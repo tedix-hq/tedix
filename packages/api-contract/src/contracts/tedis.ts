@@ -55,11 +55,11 @@ import {
 	PortableTediSnapshotPageInputSchema,
 	PortableTediSnapshotPageOutputSchema,
 } from "../schemas/portable-tedi";
-import { tedisDurableCodeProcedures } from "@tedix/api-contract/contracts/tedis-durable-code";
-import { tedisRuntimeInspectionProcedures } from "@tedix/api-contract/contracts/tedis-runtime-inspection";
-import { tedisChannelsSessionsProcedures } from "@tedix/api-contract/contracts/tedis-channels-sessions";
-import { tedisEmbeddedProcedures } from "@tedix/api-contract/contracts/tedis-embedded";
-import { tedisWidgetAccessProcedures } from "@tedix/api-contract/contracts/tedis-widget-access";
+import { createTedisDurableCodeProcedures } from "@tedix/api-contract/contracts/tedis-durable-code";
+import { createTedisRuntimeInspectionProcedures } from "@tedix/api-contract/contracts/tedis-runtime-inspection";
+import { createTedisChannelsSessionsProcedures } from "@tedix/api-contract/contracts/tedis-channels-sessions";
+import { createTedisEmbeddedProcedures } from "@tedix/api-contract/contracts/tedis-embedded";
+import { createTedisWidgetAccessProcedures } from "@tedix/api-contract/contracts/tedis-widget-access";
 
 const TediOperationsObjectiveSchema = z.object({
 	id: z.string(),
@@ -175,7 +175,7 @@ export const tedisContract = oc
 			})
 			.input(TediIdParamSchema)
 			.output(TediSetupSchema),
-		...tedisDurableCodeProcedures,
+		...createTedisDurableCodeProcedures(),
 		// =====================================================================
 		// CRUD
 		// =====================================================================
@@ -381,10 +381,10 @@ export const tedisContract = oc
 			.input(TediIdParamSchema.extend({ domainId: z.uuid() }))
 			.output(SuccessResponseSchema),
 
-		...tedisRuntimeInspectionProcedures,
-		...tedisChannelsSessionsProcedures,
-		...tedisEmbeddedProcedures,
-		...tedisWidgetAccessProcedures,
+		...createTedisRuntimeInspectionProcedures(),
+		...createTedisChannelsSessionsProcedures(),
+		...createTedisEmbeddedProcedures(),
+		...createTedisWidgetAccessProcedures(),
 
 		rotateAccessKey: oc
 			.route({

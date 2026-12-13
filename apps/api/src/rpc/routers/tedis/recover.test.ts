@@ -1,6 +1,6 @@
 import { RPCHandler } from "@orpc/server/fetch";
 import { tedisContract } from "@tedix/api-contract/contracts/tedis";
-import type { tedisRuntimeInspectionProcedures } from "@tedix/api-contract/contracts/tedis-runtime-inspection";
+import type { createTedisRuntimeInspectionProcedures } from "@tedix/api-contract/contracts/tedis-runtime-inspection";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { tedisContractRouter } from "../tedis";
 import {
@@ -19,7 +19,9 @@ describe("removed automatic runtime recovery", () => {
 		const inspectionOperations = [
 			"inspectAgentMemory",
 			"inspectRuntimeRecovery",
-		] as const satisfies readonly (keyof typeof tedisRuntimeInspectionProcedures)[];
+		] as const satisfies readonly (keyof ReturnType<
+			typeof createTedisRuntimeInspectionProcedures
+		>)[];
 		for (const operation of [
 			"rebind",
 			"decommission",

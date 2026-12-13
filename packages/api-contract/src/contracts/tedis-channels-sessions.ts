@@ -15,127 +15,130 @@ import {
 	TediSessionsBulkDeleteResponseSchema,
 } from "../schemas/tedi";
 
-export const tedisChannelsSessionsProcedures = {
-	testChannelToken: oc
-		.route({
-			method: "POST",
-			path: "/{tediId}/channels/test",
-			summary: "Test a channel bot token without saving it",
-		})
-		.input(
-			TediIdParamSchema.extend({
-				channel: z.enum(["telegram", "signal", "voice"]),
-				token: z.string().min(1),
-			}),
-		)
-		.output(ChannelTokenValidationSchema),
+export function createTedisChannelsSessionsProcedures() {
+	return {
+		testChannelToken: oc
+			.route({
+				method: "POST",
+				path: "/{tediId}/channels/test",
+				summary: "Test a channel bot token without saving it",
+			})
+			.input(
+				TediIdParamSchema.extend({
+					channel: z.enum(["telegram", "signal", "voice"]),
+					token: z.string().min(1),
+				}),
+			)
+			.output(ChannelTokenValidationSchema),
 
-	validateChannelToken: oc
-		.route({
-			method: "POST",
-			path: "/channels/test",
-			summary: "Validate a channel bot token before creating a tedi",
-		})
-		.input(
-			z.object({
-				channel: z.enum(["telegram", "signal", "voice"]),
-				token: z.string().min(1),
-			}),
-		)
-		.output(ChannelTokenValidationSchema),
+		validateChannelToken: oc
+			.route({
+				method: "POST",
+				path: "/channels/test",
+				summary: "Validate a channel bot token before creating a tedi",
+			})
+			.input(
+				z.object({
+					channel: z.enum(["telegram", "signal", "voice"]),
+					token: z.string().min(1),
+				}),
+			)
+			.output(ChannelTokenValidationSchema),
 
-	// =====================================================================
-	// CHANNEL CONFIGURATION
-	// =====================================================================
+		// =====================================================================
+		// CHANNEL CONFIGURATION
+		// =====================================================================
 
-	updateChannelConfig: oc
-		.route({
-			method: "PATCH",
-			path: "/{tediId}/channels/{channel}/config",
-			summary: "Update channel-specific configuration (groups, policies, etc.)",
-		})
-		.input(
-			TediIdParamSchema.extend({
-				channel: z.enum(["telegram", "signal", "voice"]),
-				config: TediChannelConfigSchema,
-			}),
-		)
-		.output(TediChannelConfigUpdateResponseSchema),
+		updateChannelConfig: oc
+			.route({
+				method: "PATCH",
+				path: "/{tediId}/channels/{channel}/config",
+				summary:
+					"Update channel-specific configuration (groups, policies, etc.)",
+			})
+			.input(
+				TediIdParamSchema.extend({
+					channel: z.enum(["telegram", "signal", "voice"]),
+					config: TediChannelConfigSchema,
+				}),
+			)
+			.output(TediChannelConfigUpdateResponseSchema),
 
-	listSessionStates: oc
-		.route({
-			method: "GET",
-			path: "/{tediId}/sessions/state",
-			summary: "List session organization state",
-		})
-		.input(TediIdParamSchema)
-		.output(TediSessionStateListSchema),
+		listSessionStates: oc
+			.route({
+				method: "GET",
+				path: "/{tediId}/sessions/state",
+				summary: "List session organization state",
+			})
+			.input(TediIdParamSchema)
+			.output(TediSessionStateListSchema),
 
-	updateSessionState: oc
-		.route({
-			method: "PATCH",
-			path: "/{tediId}/sessions/{sessionKey}/state",
-			summary: "Update session organization state",
-		})
-		.input(
-			TediIdParamSchema.extend({
-				sessionKey: TediSessionKeySchema,
-			}).extend(TediSessionStatePatchSchema.shape),
-		)
-		.output(TediSessionStateSchema),
+		updateSessionState: oc
+			.route({
+				method: "PATCH",
+				path: "/{tediId}/sessions/{sessionKey}/state",
+				summary: "Update session organization state",
+			})
+			.input(
+				TediIdParamSchema.extend({
+					sessionKey: TediSessionKeySchema,
+				}).extend(TediSessionStatePatchSchema.shape),
+			)
+			.output(TediSessionStateSchema),
 
-	deleteSession: oc
-		.route({
-			method: "DELETE",
-			path: "/{tediId}/sessions/{sessionKey}",
-			summary: "Delete a tedi session",
-		})
-		.input(
-			TediIdParamSchema.extend({
-				sessionKey: TediSessionKeySchema,
-			}),
-		)
-		.output(TediSessionDeleteResponseSchema),
+		deleteSession: oc
+			.route({
+				method: "DELETE",
+				path: "/{tediId}/sessions/{sessionKey}",
+				summary: "Delete a tedi session",
+			})
+			.input(
+				TediIdParamSchema.extend({
+					sessionKey: TediSessionKeySchema,
+				}),
+			)
+			.output(TediSessionDeleteResponseSchema),
 
-	deleteSessions: oc
-		.route({
-			method: "POST",
-			path: "/{tediId}/sessions/bulk-delete",
-			summary:
-				"Bulk-delete tedi sessions by explicit list or id-pattern / age filter (soft-delete; never touches agent:main:main)",
-		})
-		.input(
-			TediIdParamSchema.extend({
-				// Explicit target session keys. Takes precedence over the filter.
-				sessionKeys: z.array(TediSessionKeySchema).max(500).optional(),
-				// Case-insensitive regex matched against each conversation id
-				// (used when sessionKeys is omitted). e.g. "codex|claude|smoke".
-				idPattern: z.string().min(1).max(200).optional(),
-				// Only match conversations whose last activity is older than N days.
-				olderThanDays: z.number().int().positive().max(3650).optional(),
-				// Preview the matched set without deleting.
-				dryRun: z.boolean().optional(),
-			}),
-		)
-		.output(TediSessionsBulkDeleteResponseSchema),
+		deleteSessions: oc
+			.route({
+				method: "POST",
+				path: "/{tediId}/sessions/bulk-delete",
+				summary:
+					"Bulk-delete tedi sessions by explicit list or id-pattern / age filter (soft-delete; never touches agent:main:main)",
+			})
+			.input(
+				TediIdParamSchema.extend({
+					// Explicit target session keys. Takes precedence over the filter.
+					sessionKeys: z.array(TediSessionKeySchema).max(500).optional(),
+					// Case-insensitive regex matched against each conversation id
+					// (used when sessionKeys is omitted). e.g. "codex|claude|smoke".
+					idPattern: z.string().min(1).max(200).optional(),
+					// Only match conversations whose last activity is older than N days.
+					olderThanDays: z.number().int().positive().max(3650).optional(),
+					// Preview the matched set without deleting.
+					dryRun: z.boolean().optional(),
+				}),
+			)
+			.output(TediSessionsBulkDeleteResponseSchema),
 
-	// =====================================================================
-	// MESSAGING
-	// =====================================================================
+		// =====================================================================
+		// MESSAGING
+		// =====================================================================
 
-	sendMessage: oc
-		.route({
-			method: "POST",
-			path: "/{tediId}/message",
-			summary: "Send a message to the tedi agent",
-		})
-		.input(
-			TediIdParamSchema.extend({
-				message: z.string().min(1),
-				session: z.string().optional(),
-				channel: z.string().optional(),
-				wait: z.boolean().optional(),
-			}),
-		)
-		.output(TediSendMessageResponseSchema),
-};
+		sendMessage: oc
+			.route({
+				method: "POST",
+				path: "/{tediId}/message",
+				summary: "Send a message to the tedi agent",
+			})
+			.input(
+				TediIdParamSchema.extend({
+					message: z.string().min(1),
+					session: z.string().optional(),
+					channel: z.string().optional(),
+					wait: z.boolean().optional(),
+				}),
+			)
+			.output(TediSendMessageResponseSchema),
+	};
+}
