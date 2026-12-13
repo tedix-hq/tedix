@@ -13,11 +13,8 @@ import { createWorkspaceRunReports } from "./workspace-run-reports";
 import { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
 import { createWorkspaceOwnerStorePilots } from "./workspace-owner-store-pilots";
 import { createWorkspaceOutputQuery } from "./workspace-output-query";
-import {
-	createWorkspaceMessageQueue,
-	type QueuedRequest,
-	queuedReceipt,
-} from "./workspace-message-queue";
+import { createWorkspaceMessageQueue } from "./workspace-message-queue";
+import { createWorkspaceTurnIntake } from "./workspace-turn-intake";
 import { createWorkspaceOutputProjection } from "./workspace-output-projection";
 import {
 	createWorkspaceActivity,
@@ -107,7 +104,6 @@ import {
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
 import type { FeedOwnerReadout } from "./feed-owner-store";
 import type { CalendarOwnerReadout } from "./calendar-owner-store";
-import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
 	TenantStore,
 	tenantStoreDefinition,
@@ -123,7 +119,6 @@ import {
 	type PersonChatsOwner,
 	type PersonChatsSnapshot,
 } from "./person-chats";
-import { WorkspaceChatFocusSchema } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { ChangeRecord } from "@tedix/agent-governance/types";
 import { SqlAccountabilityAdapter, SqlComplianceAdapter } from "./adapters";
 import { type ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
@@ -148,12 +143,7 @@ import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import { callFailureText } from "./call-failure";
 import type { CreatedApp } from "./data-port";
 import { type FetchFn } from "./web";
-import {
-	resolveAttachments,
-	workspaceImageAttachment,
-	workspaceChatUpload,
-	type WorkspaceImageAttachment,
-} from "./attachments";
+import { type WorkspaceImageAttachment } from "./attachments";
 import { TenantDataPort } from "./data-port-tenant";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
 import {
@@ -169,7 +159,7 @@ import type {
 	WorkspaceScope,
 } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
-import { defaultWorkspaceModelId, type ModelPort } from "./model";
+import type { ModelPort } from "./model";
 import type { WorkspaceStorage } from "./runtime";
 import {
 	createLoaderSandbox,
@@ -189,12 +179,10 @@ import {
 import { createWorkspaceSocket } from "./workspace-socket";
 import {
 	type GuestProfile,
-	unavailableDefaultNote,
 	createWorkspaceTurnPolicy,
 } from "./workspace-turn-policy";
 import {
 	isAgentBrowserTurn,
-	appFocusPrompt,
 	type TurnPlan,
 	createWorkspacePlan,
 } from "./workspace-plan";
@@ -305,6 +293,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	readonly #socket: ReturnType<typeof createWorkspaceSocket>;
 	readonly #policy: ReturnType<typeof createWorkspaceTurnPolicy>;
+	readonly #turnIntake: ReturnType<typeof createWorkspaceTurnIntake>;
 	readonly #turnPlanning: ReturnType<typeof createWorkspacePlan>;
 	readonly #turnExecution: ReturnType<typeof createWorkspaceTurnExecution>;
 
@@ -697,6 +686,29 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			memory: this.#memory,
 			turnPolicy: this.#turnPolicy.bind(this),
 		});
+		this.#turnIntake = createWorkspaceTurnIntake({
+			...workspace,
+			events: this.#events,
+			queue: this.#queue,
+			chatSchedules: this.#chatSchedules,
+			conversations: this.#conversations,
+			guestProfiles: this.#guestProfiles,
+			running: this.#running,
+			keepaliveMs: KEEPALIVE_MS,
+			turn: this.#turn.bind(this),
+			runningTurnIn: this.#runningTurnIn.bind(this),
+			defaultAnswerer: this.#policy.defaultAnswerer,
+			defaultTediProfile: this.#policy.defaultTediProfile,
+			privateTo: this.#policy.privateTo,
+			refreshModelCatalog: this.refreshModelCatalog.bind(this),
+			configuredModels: this.configuredModels.bind(this),
+			personChatModelRef: this.personChatModelRef.bind(this),
+			localChatModels: this.#localChatModels.bind(this),
+			dataPort: this.#dataPort.bind(this),
+			continuationPrompt: this.#turnPlanning.continuationPrompt,
+			scheduleAlarm: this.#scheduleAlarm.bind(this),
+			execute: this.#execute.bind(this),
+		});
 		const scope = this.#store.get<WorkspaceScope>("activity-scope");
 		let interrupted = 0;
 		for (const row of this.#store.exec<TurnRow>(
@@ -1069,258 +1081,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		seq: number;
 		queued?: true;
 	}> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			const turnId = input.turnId ?? crypto.randomUUID();
-			const existing = this.#turn(turnId);
-			if (existing) {
-				return {
-					turnId,
-					conversationId: existing.conversation_id,
-					seq: existing.first_seq ?? this.#events.latestSeq(),
-				};
-			}
-			const waiting = this.#queue.queuedMessage(turnId);
-			if (waiting) return queuedReceipt(waiting);
-			// Resolved again when a queued message starts: the setting or the
-			// sender's right to the tedi may have changed meanwhile.
-			let defaultTedi: { tediId: string; name: string } | null = null;
-			let answererNote: string | undefined;
-			if (input.defaultTedi) {
-				const resolved = await this.#defaultAnswerer(scope, input.actorId);
-				if (resolved && "note" in resolved) answererNote = resolved.note;
-				else defaultTedi = resolved;
-				const { tediId: _picked, ...rest } = input;
-				input = defaultTedi ? { ...rest, tediId: defaultTedi.tediId } : rest;
-			}
-			await this.refreshModelCatalog(scope.organizationId);
-			const models = this.configuredModels();
-			// A person's chat with a tedi, or in their own private workspace, starts
-			// on the administrator's default for a person's chat; so does a run's
-			// report to the person who started it.
-			const personChat =
-				!input.modelId &&
-				(Boolean(input.tediId || input.runReport) ||
-					(input.actorKind === "user" &&
-						(await this.#privateTo(scope, input.actorId))));
-			const modelId =
-				input.modelId ??
-				defaultWorkspaceModelId(
-					models,
-					personChat ? this.personChatModelRef() : undefined,
-				);
-			if (!modelId)
-				throw new Error("No model is configured for workspace chat");
-			const offered = isLocalChatModelId(modelId)
-				? input.actorKind === "user" &&
-					!input.fromAppId &&
-					(await this.#localChatModels(scope, input.actorId)).some(
-						(model) => model.id === modelId,
-					)
-				: models.some((model) => model.id === modelId);
-			if (!offered)
-				throw new Error("This model is not configured for workspace chat");
-			const text = input.text.trim();
-			if (!text) throw new Error("A turn needs text");
-			const focus =
-				input.actorKind === "user" && !input.fromAppId
-					? WorkspaceChatFocusSchema.safeParse(input.focus).data
-					: undefined;
-			input = { ...input, focus };
-			const selected = await resolveAttachments(
-				this.#dataPort(scope, input.actorKind),
-				input.attachments,
-				(file, canReadChatUpload) =>
-					workspaceImageAttachment(
-						this.env.SKILL_ARTIFACTS,
-						scope,
-						file,
-						canReadChatUpload,
-					),
-				async (resourceId) => {
-					const upload = await workspaceChatUpload(
-						this.env.SKILL_ARTIFACTS,
-						scope,
-						resourceId,
-					);
-					if (!upload) return null;
-					if (
-						(upload.createdByKind === input.actorKind &&
-							upload.createdById === input.actorId) ||
-						(input.conversationId &&
-							this.#events.hasChatFile(input.conversationId, resourceId))
-					)
-						return upload;
-					return null;
-				},
-			);
-			// Resolving file bodies yields; a retried frame may have admitted this id.
-			const admitted = this.#turn(turnId);
-			if (admitted)
-				return {
-					turnId,
-					conversationId: admitted.conversation_id,
-					seq: admitted.first_seq ?? this.#events.latestSeq(),
-				};
-			const requeued = this.#queue.queuedMessage(turnId);
-			if (requeued) return queuedReceipt(requeued);
-			const now = new Date().toISOString();
-			this.#store.put("activity-scope", scope);
-			const author = {
-				authorId: input.actorId,
-				authorKind:
-					input.actorKind === "tedi" ? ("tedi" as const) : ("person" as const),
-				...(input.fromAppId ? { fromAppId: input.fromAppId } : {}),
-			};
-			const working = input.conversationId
-				? this.#runningTurnIn(input.conversationId)
-				: undefined;
-			const retried = input.retryOfTurnId
-				? this.#events.ofTurn(input.retryOfTurnId, "turn.started")[0]
-				: undefined;
-			const continueOfTurnId =
-				input.continueOfTurnId ??
-				(retried?.type === "turn.started" &&
-				retried.conversationId === input.conversationId &&
-				retried.text === text
-					? retried.continueOfTurnId
-					: undefined);
-			const continuation = continueOfTurnId
-				? this.#continuationPrompt(input.conversationId, continueOfTurnId)
-				: null;
-			if (working) {
-				if (continuation) throw new Error("A reply is already in progress");
-				// A run's report never joins a working turn, which may run code.
-				if (input.runReport || input.scheduledTask)
-					throw new Error("A turn is already working in this conversation");
-				const shown: QueuedRequest["shown"] = {
-					text,
-					...(displayText ? { displayText } : {}),
-					...(focus ? { focus } : {}),
-					...(selected.attachments.length
-						? { attachments: selected.attachments }
-						: {}),
-					...author,
-				};
-				const request: QueuedRequest = {
-					input: { ...input, modelId },
-					...(selected.images.length
-						? { imageAttachments: selected.images }
-						: {}),
-					...(displayText ? { displayText } : {}),
-					shown,
-				};
-				return queuedReceipt(
-					this.#queue.queueMessage(working, turnId, now, {
-						actorId: input.actorId,
-						actorKind: input.actorKind,
-						modelText: text + selected.context + appFocusPrompt(focus),
-						request,
-					}),
-				);
-			}
-			if (defaultTedi) {
-				const profile = await this.#defaultTediProfile(
-					scope,
-					defaultTedi.tediId,
-					text,
-					isLocalChatModelId(modelId),
-				);
-				if (profile) this.#guestProfiles.set(turnId, profile);
-				else {
-					const { tediId: _default, ...rest } = input;
-					input = rest;
-					answererNote = unavailableDefaultNote(defaultTedi.name);
-				}
-				// The profile call yields; a retried frame may have started this id.
-				const raced = this.#turn(turnId);
-				if (raced) {
-					this.#guestProfiles.delete(turnId);
-					return {
-						turnId,
-						conversationId: raced.conversation_id,
-						seq: raced.first_seq ?? this.#events.latestSeq(),
-					};
-				}
-			}
-			if (
-				isAgentBrowserTurn(input.actorKind, input.actorId) &&
-				this.#store.get(`agent-browser-chat-deleted:${input.actorId}:${turnId}`)
-			)
-				throw new Error("This test chat was already deleted");
-			if (input.scheduledTask && input.conversationId)
-				this.#chatSchedules.assertChatTaskPending(
-					input.conversationId,
-					input.scheduledTask,
-				);
-			if (input.conversationId)
-				this.#conversations.assertConversationWritable(input.conversationId);
-			const conversationId = this.#conversations.ensureConversation(
-				input.conversationId ?? null,
-				text,
-				now,
-				input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
-			);
-			this.#store.run(
-				"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind, tedi_id) VALUES (?, ?, ?, 'running', ?, ?, ?)",
-				turnId,
-				conversationId,
-				now,
-				input.actorId,
-				input.actorKind,
-				input.tediId ?? null,
-			);
-			const startEvent = {
-				type: "turn.started" as const,
-				...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
-				...(continueOfTurnId ? { continueOfTurnId } : {}),
-				turnId,
-				text,
-				...(displayText ? { displayText } : {}),
-				...(focus ? { focus } : {}),
-				...(selected.attachments.length
-					? { attachments: selected.attachments }
-					: {}),
-				...author,
-				respondingTediId:
-					input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
-				...(answererNote ? { answererNote } : {}),
-				...(input.handedFrom ? { handedFrom: input.handedFrom } : {}),
-				...(input.runReport ? { runReport: input.runReport } : {}),
-			};
-			const started = this.#events.append(conversationId, startEvent);
-			this.#store.run(
-				"UPDATE turns SET first_seq = ? WHERE turn_id = ?",
-				started.seq,
-				turnId,
-			);
-			// Decisions made while an earlier turn worked reach the model with
-			// this message; the chat shows only what the person wrote.
-			const decisions = this.#queue
-				.takeDecisionNotes(conversationId)
-				.map((note) => `${note.text}\n\n`)
-				.join("");
-			const controller = new AbortController();
-			this.#running.set(turnId, controller);
-			await this.#scheduleAlarm(Date.now() + KEEPALIVE_MS);
-			// The turn opens its own core scope, so it is not tracked on this
-			// request's shorter-lived one.
-			this.ctx.waitUntil(
-				this.#execute(
-					scope,
-					turnId,
-					conversationId,
-					{
-						...input,
-						modelId,
-						text: decisions + (continuation ?? text) + selected.context,
-						imageAttachments: selected.images,
-					},
-					controller,
-				),
-			);
-			return { turnId, conversationId, seq: started.seq };
-		});
+		return this.#turnIntake.sendTurn(scope, input, displayText);
 	}
 
 	async cancelTurn(
@@ -2090,13 +1851,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#turnPlanning.history(conversationId, limit);
 	}
 
-	#continuationPrompt(
-		conversationId: string | null | undefined,
-		turnId: string,
-	) {
-		return this.#turnPlanning.continuationPrompt(conversationId, turnId);
-	}
-
 	/**
 	 * The sender's connection inventory, read once per turn and shared by
 	 * resources.list(), available(), requestLink() and requestConnection().
@@ -2347,28 +2101,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 */
 	#turnPolicy(scope: WorkspaceScope, turnId: string) {
 		return this.#policy.turnPolicy(scope, turnId);
-	}
-
-	/**
-	 * Who answers a person who picked nobody: the workspace's default tedi
-	 * when the sender may pick it, the same rule as a picked tedi. Null when
-	 * no default is set; a note when the workspace agent answers instead.
-	 */
-	async #defaultAnswerer(
-		scope: WorkspaceScope,
-		actorId: string,
-	): Promise<{ tediId: string; name: string } | { note: string } | null> {
-		return this.#policy.defaultAnswerer(scope, actorId);
-	}
-
-	/** The default tedi's profile, or null when it fails or is slow. */
-	async #defaultTediProfile(
-		scope: WorkspaceScope,
-		tediId: string,
-		text: string,
-		personaOnly: boolean,
-	): Promise<GuestProfile | null> {
-		return this.#policy.defaultTediProfile(scope, tediId, text, personaOnly);
 	}
 
 	#takeGuestProfile(turnId: string): GuestProfile | undefined {
@@ -2624,11 +2356,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			): Promise<{ result: unknown }>;
 		};
 		return api.runWorkspaceAppOperation(input);
-	}
-
-	/** Whether this is the person's own private workspace; unreadable counts as no. */
-	async #privateTo(scope: WorkspaceScope, userId: string) {
-		return this.#policy.privateTo(scope, userId);
 	}
 
 	/** Whether nobody but this person can open the workspace, read live. */

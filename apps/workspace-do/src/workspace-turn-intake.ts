@@ -1,0 +1,363 @@
+import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
+import { WorkspaceChatFocusSchema } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import {
+	resolveAttachments,
+	workspaceImageAttachment,
+	workspaceChatUpload,
+	type WorkspaceImageAttachment,
+} from "./attachments";
+import { withWorkspaceCoreStore } from "./core-store";
+import type {
+	ActorKind,
+	TurnRequest,
+	WorkspaceEnv,
+	WorkspaceScope,
+} from "./env";
+import type { SqlEventLedger } from "./event-ledger";
+import { defaultWorkspaceModelId } from "./model";
+import type { WorkspaceStorage } from "./runtime";
+import type { TurnRow } from "./workspace-chat-rows";
+import type { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
+import type { createWorkspaceConversations } from "./workspace-conversations";
+import {
+	type QueuedRequest,
+	createWorkspaceMessageQueue,
+	queuedReceipt,
+} from "./workspace-message-queue";
+import {
+	appFocusPrompt,
+	isAgentBrowserTurn,
+	type createWorkspacePlan,
+} from "./workspace-plan";
+import type { createWorkspaceTurnExecution } from "./workspace-turn-execute";
+import {
+	type GuestProfile,
+	type createWorkspaceTurnPolicy,
+	unavailableDefaultNote,
+} from "./workspace-turn-policy";
+
+interface Host {
+	readonly env: WorkspaceEnv;
+	readonly ctx: DurableObjectState;
+	readonly store: WorkspaceStorage;
+	readonly events: Pick<
+		SqlEventLedger,
+		"latestSeq" | "hasChatFile" | "ofTurn" | "append"
+	>;
+	readonly queue: Pick<
+		ReturnType<typeof createWorkspaceMessageQueue>,
+		"queuedMessage" | "queueMessage" | "takeDecisionNotes"
+	>;
+	readonly chatSchedules: Pick<
+		ReturnType<typeof createWorkspaceChatSchedules>,
+		"assertChatTaskPending"
+	>;
+	readonly conversations: Pick<
+		ReturnType<typeof createWorkspaceConversations>,
+		"assertConversationWritable" | "ensureConversation"
+	>;
+	readonly guestProfiles: Map<string, GuestProfile>;
+	readonly running: Map<string, AbortController>;
+	readonly keepaliveMs: number;
+	bindScope(scope: WorkspaceScope): void;
+	turn(turnId: string): TurnRow | undefined;
+	runningTurnIn(conversationId: string): TurnRow | undefined;
+	defaultAnswerer: ReturnType<
+		typeof createWorkspaceTurnPolicy
+	>["defaultAnswerer"];
+	defaultTediProfile: ReturnType<
+		typeof createWorkspaceTurnPolicy
+	>["defaultTediProfile"];
+	privateTo: ReturnType<typeof createWorkspaceTurnPolicy>["privateTo"];
+	refreshModelCatalog(organizationId: string): Promise<void>;
+	configuredModels: ReturnType<
+		typeof createWorkspaceTurnExecution
+	>["configuredModels"];
+	personChatModelRef(): string | undefined;
+	localChatModels: ReturnType<
+		typeof createWorkspaceTurnExecution
+	>["localChatModels"];
+	dataPort(
+		scope: WorkspaceScope,
+		actorKind: ActorKind,
+	): Parameters<typeof resolveAttachments>[0];
+	continuationPrompt: ReturnType<
+		typeof createWorkspacePlan
+	>["continuationPrompt"];
+	scheduleAlarm(due: number): Promise<void>;
+	execute(
+		scope: WorkspaceScope,
+		turnId: string,
+		conversationId: string,
+		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
+		controller: AbortController,
+	): Promise<void>;
+}
+
+export function createWorkspaceTurnIntake(host: Host) {
+	async function sendTurn(
+		scope: WorkspaceScope,
+		input: TurnRequest,
+		displayText?: string,
+	): Promise<{
+		turnId: string;
+		conversationId: string;
+		seq: number;
+		queued?: true;
+	}> {
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+			host.bindScope(scope);
+			const turnId = input.turnId ?? crypto.randomUUID();
+			const existing = host.turn(turnId);
+			if (existing) {
+				return {
+					turnId,
+					conversationId: existing.conversation_id,
+					seq: existing.first_seq ?? host.events.latestSeq(),
+				};
+			}
+			const waiting = host.queue.queuedMessage(turnId);
+			if (waiting) return queuedReceipt(waiting);
+			// Resolved again when a queued message starts: the setting or the
+			// sender's right to the tedi may have changed meanwhile.
+			let defaultTedi: { tediId: string; name: string } | null = null;
+			let answererNote: string | undefined;
+			if (input.defaultTedi) {
+				const resolved = await host.defaultAnswerer(scope, input.actorId);
+				if (resolved && "note" in resolved) answererNote = resolved.note;
+				else defaultTedi = resolved;
+				const { tediId: _picked, ...rest } = input;
+				input = defaultTedi ? { ...rest, tediId: defaultTedi.tediId } : rest;
+			}
+			await host.refreshModelCatalog(scope.organizationId);
+			const models = host.configuredModels();
+			// A person's chat with a tedi, or in their own private workspace, starts
+			// on the administrator's default for a person's chat; so does a run's
+			// report to the person who started it.
+			const personChat =
+				!input.modelId &&
+				(Boolean(input.tediId || input.runReport) ||
+					(input.actorKind === "user" &&
+						(await host.privateTo(scope, input.actorId))));
+			const modelId =
+				input.modelId ??
+				defaultWorkspaceModelId(
+					models,
+					personChat ? host.personChatModelRef() : undefined,
+				);
+			if (!modelId)
+				throw new Error("No model is configured for workspace chat");
+			const offered = isLocalChatModelId(modelId)
+				? input.actorKind === "user" &&
+					!input.fromAppId &&
+					(await host.localChatModels(scope, input.actorId)).some(
+						(model) => model.id === modelId,
+					)
+				: models.some((model) => model.id === modelId);
+			if (!offered)
+				throw new Error("This model is not configured for workspace chat");
+			const text = input.text.trim();
+			if (!text) throw new Error("A turn needs text");
+			const focus =
+				input.actorKind === "user" && !input.fromAppId
+					? WorkspaceChatFocusSchema.safeParse(input.focus).data
+					: undefined;
+			input = { ...input, focus };
+			const selected = await resolveAttachments(
+				host.dataPort(scope, input.actorKind),
+				input.attachments,
+				(file, canReadChatUpload) =>
+					workspaceImageAttachment(
+						host.env.SKILL_ARTIFACTS,
+						scope,
+						file,
+						canReadChatUpload,
+					),
+				async (resourceId) => {
+					const upload = await workspaceChatUpload(
+						host.env.SKILL_ARTIFACTS,
+						scope,
+						resourceId,
+					);
+					if (!upload) return null;
+					if (
+						(upload.createdByKind === input.actorKind &&
+							upload.createdById === input.actorId) ||
+						(input.conversationId &&
+							host.events.hasChatFile(input.conversationId, resourceId))
+					)
+						return upload;
+					return null;
+				},
+			);
+			// Resolving file bodies yields; a retried frame may have admitted this id.
+			const admitted = host.turn(turnId);
+			if (admitted)
+				return {
+					turnId,
+					conversationId: admitted.conversation_id,
+					seq: admitted.first_seq ?? host.events.latestSeq(),
+				};
+			const requeued = host.queue.queuedMessage(turnId);
+			if (requeued) return queuedReceipt(requeued);
+			const now = new Date().toISOString();
+			host.store.put("activity-scope", scope);
+			const author = {
+				authorId: input.actorId,
+				authorKind:
+					input.actorKind === "tedi" ? ("tedi" as const) : ("person" as const),
+				...(input.fromAppId ? { fromAppId: input.fromAppId } : {}),
+			};
+			const working = input.conversationId
+				? host.runningTurnIn(input.conversationId)
+				: undefined;
+			const retried = input.retryOfTurnId
+				? host.events.ofTurn(input.retryOfTurnId, "turn.started")[0]
+				: undefined;
+			const continueOfTurnId =
+				input.continueOfTurnId ??
+				(retried?.type === "turn.started" &&
+				retried.conversationId === input.conversationId &&
+				retried.text === text
+					? retried.continueOfTurnId
+					: undefined);
+			const continuation = continueOfTurnId
+				? host.continuationPrompt(input.conversationId, continueOfTurnId)
+				: null;
+			if (working) {
+				if (continuation) throw new Error("A reply is already in progress");
+				// A run's report never joins a working turn, which may run code.
+				if (input.runReport || input.scheduledTask)
+					throw new Error("A turn is already working in this conversation");
+				const shown: QueuedRequest["shown"] = {
+					text,
+					...(displayText ? { displayText } : {}),
+					...(focus ? { focus } : {}),
+					...(selected.attachments.length
+						? { attachments: selected.attachments }
+						: {}),
+					...author,
+				};
+				const request: QueuedRequest = {
+					input: { ...input, modelId },
+					...(selected.images.length
+						? { imageAttachments: selected.images }
+						: {}),
+					...(displayText ? { displayText } : {}),
+					shown,
+				};
+				return queuedReceipt(
+					host.queue.queueMessage(working, turnId, now, {
+						actorId: input.actorId,
+						actorKind: input.actorKind,
+						modelText: text + selected.context + appFocusPrompt(focus),
+						request,
+					}),
+				);
+			}
+			if (defaultTedi) {
+				const profile = await host.defaultTediProfile(
+					scope,
+					defaultTedi.tediId,
+					text,
+					isLocalChatModelId(modelId),
+				);
+				if (profile) host.guestProfiles.set(turnId, profile);
+				else {
+					const { tediId: _default, ...rest } = input;
+					input = rest;
+					answererNote = unavailableDefaultNote(defaultTedi.name);
+				}
+				// The profile call yields; a retried frame may have started this id.
+				const raced = host.turn(turnId);
+				if (raced) {
+					host.guestProfiles.delete(turnId);
+					return {
+						turnId,
+						conversationId: raced.conversation_id,
+						seq: raced.first_seq ?? host.events.latestSeq(),
+					};
+				}
+			}
+			if (
+				isAgentBrowserTurn(input.actorKind, input.actorId) &&
+				host.store.get(`agent-browser-chat-deleted:${input.actorId}:${turnId}`)
+			)
+				throw new Error("This test chat was already deleted");
+			if (input.scheduledTask && input.conversationId)
+				host.chatSchedules.assertChatTaskPending(
+					input.conversationId,
+					input.scheduledTask,
+				);
+			if (input.conversationId)
+				host.conversations.assertConversationWritable(input.conversationId);
+			const conversationId = host.conversations.ensureConversation(
+				input.conversationId ?? null,
+				text,
+				now,
+				input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
+			);
+			host.store.run(
+				"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind, tedi_id) VALUES (?, ?, ?, 'running', ?, ?, ?)",
+				turnId,
+				conversationId,
+				now,
+				input.actorId,
+				input.actorKind,
+				input.tediId ?? null,
+			);
+			const startEvent = {
+				type: "turn.started" as const,
+				...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
+				...(continueOfTurnId ? { continueOfTurnId } : {}),
+				turnId,
+				text,
+				...(displayText ? { displayText } : {}),
+				...(focus ? { focus } : {}),
+				...(selected.attachments.length
+					? { attachments: selected.attachments }
+					: {}),
+				...author,
+				respondingTediId:
+					input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
+				...(answererNote ? { answererNote } : {}),
+				...(input.handedFrom ? { handedFrom: input.handedFrom } : {}),
+				...(input.runReport ? { runReport: input.runReport } : {}),
+			};
+			const started = host.events.append(conversationId, startEvent);
+			host.store.run(
+				"UPDATE turns SET first_seq = ? WHERE turn_id = ?",
+				started.seq,
+				turnId,
+			);
+			// Decisions made while an earlier turn worked reach the model with
+			// this message; the chat shows only what the person wrote.
+			const decisions = host.queue
+				.takeDecisionNotes(conversationId)
+				.map((note) => `${note.text}\n\n`)
+				.join("");
+			const controller = new AbortController();
+			host.running.set(turnId, controller);
+			await host.scheduleAlarm(Date.now() + host.keepaliveMs);
+			// The turn opens its own core scope, so it is not tracked on this
+			// request's shorter-lived one.
+			host.ctx.waitUntil(
+				host.execute(
+					scope,
+					turnId,
+					conversationId,
+					{
+						...input,
+						modelId,
+						text: decisions + (continuation ?? text) + selected.context,
+						imageAttachments: selected.images,
+					},
+					controller,
+				),
+			);
+			return { turnId, conversationId, seq: started.seq };
+		});
+	}
+
+	return { sendTurn };
+}
