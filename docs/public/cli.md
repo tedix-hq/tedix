@@ -614,6 +614,11 @@ terminal. When the output is piped or redirected, titles print in full.
 `work find` accepts `--project <id>`, `--disposition <value>`, `--kind <kind>`
 and `--limit <n>` to narrow the search.
 
+For accepted Work, `tedix work list` adds a WAITING column. For Work that cannot
+start yet it names what it waits for: a capability, a person's answer, a start
+date, a Check, a failure limit or a dependency id. `--json` returns the same
+text as `waiting` on each row. Try `tedix work list --readiness not-ready`.
+
 ### Message or stop a running agent
 
 When an agent is working on a Work Item, its owner or steward can send it a

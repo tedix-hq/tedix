@@ -111,6 +111,7 @@ export function terminalWidth(): number | undefined {
 
 const MIN_TITLE_WIDTH = 16;
 const READINESS_RESERVE = 24;
+const MAX_WAITING_WIDTH = 52;
 
 /** Title column width: the longest title when piped, else what the terminal leaves. */
 function titleColumnWidth(
@@ -135,6 +136,15 @@ export function renderWorkItemsTable(
 	if (items.length === 0) return dim("No work items.", color);
 	// Servers from before list readiness send rows without it.
 	const withReadiness = items.some((item) => "readiness" in item);
+	const waitingWidth = withReadiness
+		? Math.min(
+				MAX_WAITING_WIDTH,
+				Math.max(
+					"WAITING".length,
+					...items.map((item) => String(item.waiting ?? "").length),
+				),
+			)
+		: 0;
 	// id 8 + kind 13 + disposition 11 + risk 8 + priority 8 + holder 22, each
 	// followed by two spaces.
 	const fixed =
@@ -145,7 +155,7 @@ export function renderWorkItemsTable(
 		8 +
 		22 +
 		6 * 2 +
-		(withReadiness ? READINESS_RESERVE + 2 : 0);
+		(withReadiness ? READINESS_RESERVE + 2 + waitingWidth + 2 : 0);
 	const titleWidth = titleColumnWidth(
 		items.map((item) => String(item.title ?? "")),
 		width,
@@ -153,7 +163,7 @@ export function renderWorkItemsTable(
 	);
 	const lines = [
 		dim(
-			`${"ID".padEnd(8)}  ${"KIND".padEnd(13)}  ${"DISPOSITION".padEnd(11)}  ${"RISK".padEnd(8)}  ${"PRIORITY".padEnd(8)}  ${"HOLDER".padEnd(22)}  ${withReadiness ? `${"TITLE".padEnd(titleWidth)}  READINESS` : "TITLE"}`,
+			`${"ID".padEnd(8)}  ${"KIND".padEnd(13)}  ${"DISPOSITION".padEnd(11)}  ${"RISK".padEnd(8)}  ${"PRIORITY".padEnd(8)}  ${"HOLDER".padEnd(22)}  ${withReadiness ? `${"TITLE".padEnd(titleWidth)}  ${"WAITING".padEnd(waitingWidth)}  READINESS` : "TITLE"}`,
 			color,
 		),
 	];
@@ -172,7 +182,7 @@ export function renderWorkItemsTable(
 		const title = truncate(String(item.title ?? ""), titleWidth);
 		lines.push(
 			withReadiness
-				? `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${padEnd(title, titleWidth)}  ${readinessCell(item.readiness, color)}`
+				? `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${padEnd(title, titleWidth)}  ${padEnd(typeof item.waiting === "string" ? truncate(item.waiting, waitingWidth) : "", waitingWidth)}  ${readinessCell(item.readiness, color)}`
 				: `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${title}`,
 		);
 	}

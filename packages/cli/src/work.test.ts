@@ -840,6 +840,95 @@ describe("work comment mutations", () => {
 	});
 });
 
+test("work list --readiness not-ready shows what each row waits for, in the table and --json", async () => {
+	const dependency = "77777777-7777-4777-8777-777777777777";
+	const row = (id: string, state: string, reason: string) => ({
+		id,
+		title: "Work",
+		disposition: "accepted",
+		workKind: "coding",
+		riskLevel: "low",
+		projectId: null,
+		createdAt: "2026-10-07T12:00:00.000Z",
+		landedAt: null,
+		activeAttempt: null,
+		readiness: { state, ready: false, reason },
+	});
+	const respond = () => ({
+		view: "board",
+		data: [
+			row(ITEM, "dependencies_blocked", `Blocked by ${dependency}`),
+			row(
+				ATTEMPT,
+				"not_before",
+				"Waits for its start date, 2026-12-20T00:00:00.000Z. No runner starts it earlier.",
+			),
+			row(
+				"88888888-8888-4888-8888-888888888881",
+				"capability_blocked",
+				"Missing capability gh:push",
+			),
+			row(
+				"88888888-8888-4888-8888-888888888882",
+				"evaluation_required",
+				"Waiting on a person's answer to an open request",
+			),
+			row(
+				"88888888-8888-4888-8888-888888888883",
+				"evaluation_required",
+				"Attempt retry limit (3) exhausted; the owner must grant one.",
+			),
+			row(
+				"88888888-8888-4888-8888-888888888884",
+				"landed_verifying",
+				`Landed, verifying. Waiting for its independent Check ${dependency}.`,
+			),
+		],
+		pagination: { limit: 20, offset: 0, total: 6, hasMore: false },
+	});
+	const table = await capture(
+		"list",
+		makeContext({ readiness: "not-ready" }, undefined, respond, { json: false })
+			.ctx,
+	);
+	const lines = table.out.join("\n").split("\n");
+	expect(lines[0]).toContain("WAITING");
+	expect(
+		lines
+			.slice(1, 7)
+			.map(
+				(line) =>
+					/dependency|start date|capability|person|failure|check/.exec(
+						line,
+					)?.[0],
+			),
+	).toEqual([
+		"dependency",
+		"start date",
+		"capability",
+		"person",
+		"failure",
+		"check",
+	]);
+	const json = await capture(
+		"list",
+		makeContext({ readiness: "not-ready" }, undefined, respond, { json: true })
+			.ctx,
+	);
+	expect(
+		JSON.parse(json.out[0]!).data.map(
+			(item: { waiting: string }) => item.waiting,
+		),
+	).toEqual([
+		`dependency ${dependency}`,
+		"start date 2026-12-20T00:00:00.000Z",
+		"capability gh:push",
+		"person's answer",
+		"failure limit",
+		`check ${dependency}`,
+	]);
+});
+
 test("work list --epic sends the epic filter with readiness", async () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
 	const { options } = parseOptions(["work", "list", "--epic", epic]);

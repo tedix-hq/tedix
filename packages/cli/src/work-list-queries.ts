@@ -25,6 +25,7 @@ import {
 	terminalWidth,
 	truncate,
 } from "./work-render";
+import { waitingFor } from "./work-waiting";
 
 // Keep default board output bounded; native projections enforce per-page limits.
 const DEFAULT_LIST_LIMIT = 20;
@@ -446,6 +447,9 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		);
 	}
 	const items = itemsFromList(call.value);
+	// Rows with readiness say what they wait for, in the table and in --json.
+	for (const item of items)
+		if ("readiness" in item) item.waiting = waitingFor(item.readiness);
 	const pagination =
 		isRecord(call.value) && isRecord(call.value.pagination)
 			? call.value.pagination
