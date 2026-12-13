@@ -128,7 +128,6 @@ import {
 	RuntimeAdmissionDO,
 } from "./runtime-admission-do";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
-import { type RepositoryMode } from "./runtime-tool-guidance";
 import { createSkillReadTool } from "./skill-read";
 import { WorkflowImageCleanup } from "./workflow-image-cleanup";
 import { type WorkflowImageRef } from "./workflow-image-handoff";
@@ -168,11 +167,6 @@ import {
 import { RuntimeConfigCache } from "./runtime-config-cache";
 
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
-import { type ExecutionSurface } from "@tedix/api-contract/schemas/execution-evidence";
-import type {
-	DelegationAuthorityEnvelope,
-	DelegationCapabilityPlan,
-} from "@tedix/api-contract/schemas/kernel-runtime";
 import { type FacetTurnAnalyticsDataPointEvent } from "@tedix/api-contract/schemas/mcp-analytics";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { type CompiledDirective } from "@tedix/context-core/compiler";
@@ -220,10 +214,7 @@ import { type CronFirePayload, type CronTemplateLike } from "./cron";
 import { type CronBudgetSuppression } from "./cron-budget-control";
 
 import type { DoCrystallizationStateStore } from "./crystallization-store-do";
-import {
-	type DelegatedTurnAuthority,
-	type DelegationAuthorityMode,
-} from "./delegation-authority";
+import { type DelegatedTurnAuthority } from "./delegation-authority";
 import type { DoDirectiveStore } from "./directive-store-do";
 
 import { ComputerCodeRouting } from "./computer-codemode-routing";
@@ -2467,36 +2458,9 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async prepareMcpFacetTurn(input: {
-		executionRestriction?: ChatTurnParams["executionRestriction"];
-		noFunds?: boolean;
-		sessionKey: string;
-		userMessage: string;
-		conversationId: string;
-		runId: string;
-		traceId?: string;
-		workItemId?: string;
-		homeRunId?: string;
-		personChatConversationId?: string;
-		homeConversationId?: string;
-		homeWorkOrder?: boolean;
-		taskReference?: string;
-		trustedInstructionOrigin?: ChatTurnParams["trustedInstructionOrigin"];
-		personalRequest?: boolean;
-		executionSurface?: ExecutionSurface;
-		repositoryMode?: RepositoryMode;
-		authorityEnvelope?: DelegationAuthorityEnvelope;
-		capabilityPlan?: DelegationCapabilityPlan;
-		authorityMode?: DelegationAuthorityMode;
-		operatorConsent?: OperatorConsentAttestation;
-		/** Omitted ⇒ trusted; `untrusted` keeps the MCP read-only allowlist. */
-		trust?: SurfaceTrust;
-		toolsOnly?: boolean;
-	}): Promise<{
-		tools: ToolSet;
-		system: string;
-		turnBinding: ActiveTurnBinding | null;
-	}> {
+	private async prepareMcpFacetTurn(
+		input: Parameters<typeof runtimeFacetTurns.prepareMcpFacetTurn>[0],
+	) {
 		return runtimeFacetTurns.prepareMcpFacetTurn.call(
 			this.facetTurnsHost(),
 			input,
