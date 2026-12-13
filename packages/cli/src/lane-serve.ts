@@ -3160,7 +3160,13 @@ export class LaneDispatcher {
 	): Promise<DispatchItem | null | undefined> {
 		if (assignedExecutor(item) !== "any-local") return undefined;
 		const readiness = await (
-			reads ?? pollWorkReads([item.id], this.call)
+			reads ??
+			pollWorkReads(
+				new Map([[item.id, item]]),
+				this.call,
+				(readItem, nextReadiness) =>
+					this.rememberAttemptLimit(readItem, nextReadiness),
+			)
 		).readiness(item);
 		const purpose = readiness.gates?.find(
 			(gate) => gate.gate === "purpose" && gate.evaluation === "failed",

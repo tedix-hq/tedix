@@ -4,6 +4,7 @@ import { t3AgentIdentity } from "./t3-adapter";
 import { isCompatibleT3Version } from "./t3-endpoint";
 import { t3TurnResult } from "./t3-run-result";
 import type { T3ThreadState } from "./t3-schemas";
+import { normalizeT3ThreadId } from "./t3-threads";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -139,4 +140,15 @@ it("reads an agent's version, account and version flag from T3's provider row", 
 			versionAdvisory: undefined,
 		}),
 	).toEqual({});
+});
+
+it("normalizes retained T3 session keys only for thread lookups", () => {
+	for (const sessionKey of [
+		"thread-host:thread-1",
+		"t3:thread-1",
+		"thread-1",
+	]) {
+		expect(normalizeT3ThreadId(sessionKey)).toBe("thread-1");
+	}
+	expect(normalizeT3ThreadId("codex:session-1")).toBe("codex:session-1");
 });

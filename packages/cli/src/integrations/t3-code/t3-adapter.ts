@@ -25,6 +25,7 @@ import { configSchema, type T3Config, type T3ThreadState } from "./t3-schemas";
 import {
 	createT3LaneThread,
 	interruptT3Turn,
+	normalizeT3ThreadId,
 	readT3Thread,
 	sendT3Turn,
 	showT3Thread,
@@ -184,10 +185,11 @@ const adapter: T3Adapter = {
 		};
 	},
 	async attachSession(sessionId) {
-		const { thread } = await readT3Thread(sessionId, 0);
+		const threadId = normalizeT3ThreadId(sessionId);
+		const { thread } = await readT3Thread(threadId, 0);
 		return t3Session(thread, {
 			version: 1,
-			sessionId,
+			sessionId: threadId,
 			cwd: thread.worktreePath ?? process.cwd(),
 			model: `${thread.providerInstanceId}/${thread.model}`,
 			settings: {},

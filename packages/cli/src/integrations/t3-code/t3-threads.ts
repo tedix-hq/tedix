@@ -2,6 +2,10 @@ import {
 	parseT3Model,
 	type t3OptionsSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
+import {
+	currentSessionKey,
+	T3_EXECUTOR,
+} from "@tedix/api-contract/utils/retained-session-migration";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { z } from "zod";
@@ -23,6 +27,13 @@ const resumeReadBudget = 2 * 60_000;
 const firstSnapshotWait = 5_000;
 
 type Options = z.infer<typeof t3OptionsSchema>;
+
+/** Convert retained runner session keys to the bare id T3's APIs accept. */
+export function normalizeT3ThreadId(sessionKey: string) {
+	const key = currentSessionKey(sessionKey);
+	const prefix = `${T3_EXECUTOR}:`;
+	return key.startsWith(prefix) ? key.slice(prefix.length) : key;
+}
 
 function t3Selection(value: string | undefined, options?: Options) {
 	const { provider, model } = parseT3Model(value);
@@ -70,7 +81,8 @@ async function projectT3Thread(threadId: string, messages: number) {
 }
 
 /** Read over the shared connection; the T3 CLI is only the fallback. */
-export async function showT3Thread(threadId: string, messages = 4) {
+export async function showT3Thread(sessionKey: string, messages = 4) {
+	const threadId = normalizeT3ThreadId(sessionKey);
 	if (!connection.thread(threadId))
 		await connection.waitLive(firstSnapshotWait);
 	if (connection.thread(threadId)) {
@@ -150,7 +162,9 @@ export async function createT3LaneThread(
 ) {
 	const endpoint = await t3Endpoint();
 	const selected = t3Selection(model, options);
-	const threadId = resume ?? setupId ?? randomUUID();
+	const threadId = resume
+		? normalizeT3ThreadId(resume)
+		: (setupId ?? randomUUID());
 	if (!resume) {
 		const readProjects = async () => {
 			const shell = await t3Rpc(
@@ -253,12 +267,13 @@ export async function createT3LaneThread(
 }
 
 export async function sendT3Turn(threadId: string, brief: string) {
+	const normalizedThreadId = normalizeT3ThreadId(threadId);
 	return z
 		.object({ runId: runIdSchema })
 		.parse(
 			JSON.parse(
 				await t3Cli(
-					["thread", "send", "--json", id.parse(threadId), "-"],
+					["thread", "send", "--json", id.parse(normalizedThreadId), "-"],
 					undefined,
 					brief,
 				),
@@ -267,6 +282,7 @@ export async function sendT3Turn(threadId: string, brief: string) {
 }
 
 export async function interruptT3Turn(threadId: string, runId: string) {
+	const normalizedThreadId = normalizeT3ThreadId(threadId);
 	const endpoint = await t3Endpoint();
 	await t3Rpc(
 		endpoint,
@@ -274,7 +290,7 @@ export async function interruptT3Turn(threadId: string, runId: string) {
 		{
 			type: "run.interrupt",
 			commandId: randomUUID(),
-			threadId,
+			threadId: normalizedThreadId,
 			runId,
 			holdQueue: true,
 		},
