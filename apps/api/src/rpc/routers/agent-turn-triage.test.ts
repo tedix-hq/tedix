@@ -969,6 +969,54 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 	expect(unpriced.routeReason?.refused[0]?.why).toMatch(/no price/);
 });
 
+it("keeps routes without computer use out of the draw, even on the same tool", async () => {
+	const { env, sqlite } = createEnv(async () => null);
+	sqlite.exec("PRAGMA foreign_keys=OFF");
+	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	await context.db.insert(workItems).values({
+		id: "desktop-task",
+		orgId: ORG_1,
+		title: "Check a desktop window",
+		admissionSpecRevision: "test",
+		metadata: { requiredCapabilities: ["computer-use"] },
+		createdAt: new Date().toISOString(),
+	});
+	const choose = (includeDesktop: boolean) =>
+		client(context).chooseTool({
+			workItemId: "desktop-task",
+			title: "Check a desktop window",
+			tools: [
+				{
+					executor: "t3",
+					strengths: "Native threads",
+					menu: [
+						{ model: "codex/example", capabilities: ["browser"] },
+						...(includeDesktop
+							? [
+									{
+										model: "claudeAgent/frontier",
+										capabilities: ["computer-use" as const],
+									},
+								]
+							: []),
+					],
+				},
+			],
+		});
+	expect(await choose(false)).toMatchObject({
+		status: "unavailable",
+		executor: null,
+		routeReason: {
+			refused: [{ why: expect.stringContaining("computer-use") }],
+		},
+	});
+	expect(await choose(true)).toMatchObject({
+		status: "ok",
+		selectedModel: "claudeAgent/frontier",
+		scoring: { choices: [{ model: "claudeAgent/frontier" }] },
+	});
+});
+
 it("seeds a new route from its family and paces its shared subscription", async ({
 	onTestFinished,
 }) => {

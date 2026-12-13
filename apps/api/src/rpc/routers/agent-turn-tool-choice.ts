@@ -42,7 +42,11 @@ import type {
 	ChooseWorkToolResult,
 	RouteReason,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
-import { runnerChoiceEffort } from "@tedix/api-contract/schemas/runner-routing";
+import {
+	runnerCapabilitiesSchema,
+	runnerChoiceEffort,
+	type RunnerCapability,
+} from "@tedix/api-contract/schemas/runner-routing";
 import {
 	priceLaneTelemetryUsage,
 	readOrganizationAttemptPricing,
@@ -114,14 +118,16 @@ export const chooseTool = readOs.chooseTool.handler(
 		});
 		const workItemId =
 			storedVersion === null ? null : (input.workItemId ?? null);
-		// The Work's own lane policy: admission refuses a route whose lane executor is unpriced.
-		const lanePolicyParse = workItemId
-			? LaneExecutionPolicySchema.safeParse(
-					(await getWorkItemById(context.db, workItemId, organizationId))
-						?.metadata?.laneExecution,
-				)
-			: null;
-		const lanePolicy = lanePolicyParse?.success ? lanePolicyParse.data : null;
+		const metadata = workItemId
+			? (await getWorkItemById(context.db, workItemId, organizationId))
+					?.metadata
+			: undefined;
+		const lanePolicy = LaneExecutionPolicySchema.safeParse(
+			metadata?.laneExecution,
+		).data;
+		const requirements = runnerCapabilitiesSchema.safeParse(
+			metadata?.requiredCapabilities ?? [],
+		);
 		const laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]> = [];
 		const refused: RouteReason["refused"] = [];
 		const [profile, history] = await Promise.all([
@@ -148,7 +154,8 @@ export const chooseTool = readOs.chooseTool.handler(
 			workIsCheck,
 			workItemId,
 			previous: history?.data[0],
-			lanePolicy,
+			lanePolicy: lanePolicy ?? null,
+			requiredCapabilities: requirements.data ?? null,
 			laneDropped,
 			refused,
 		});
@@ -279,6 +286,7 @@ async function decideTool(
 		workItemId,
 		previous,
 		lanePolicy,
+		requiredCapabilities,
 		laneDropped,
 		refused,
 	}: {
@@ -287,6 +295,7 @@ async function decideTool(
 		workItemId: string | null;
 		previous?: WorkAttempt;
 		lanePolicy: LaneExecutionPolicy | null;
+		requiredCapabilities: RunnerCapability[] | null;
 		laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]>;
 		refused: RouteReason["refused"];
 	},
@@ -345,6 +354,20 @@ async function decideTool(
 		await Promise.all(
 			input.tools.flatMap((tool) =>
 				(tool.menu ?? [undefined]).flatMap((settings, index) => {
+					const missing = requiredCapabilities?.find(
+						(need) =>
+							!tool.capabilities?.includes(need) &&
+							!settings?.capabilities?.includes(need),
+					);
+					if (missing || !requiredCapabilities) {
+						refused.push({
+							route: refusedRouteName(tool.executor, settings),
+							why: missing
+								? `This route lacks the required capability ${missing}.`
+								: "The Work Item lists invalid required capabilities.",
+						});
+						return [];
+					}
 					// Admission refuses an unpriced lane executor, so never offer its route.
 					if (lanePolicy && laneRouteUnpriced(lanePolicy, tool.executor)) {
 						laneDropped.push({
@@ -534,6 +557,8 @@ async function decideTool(
 	let picked = scoring.chosen;
 	let probabilities: Record<string, number> | null = null;
 	let reason = scoring.summary;
+	if (!choices.size && requiredCapabilities?.length !== 0 && refused[0])
+		reason += ` ${refused[0].why}`;
 	let jevReceipt: RoutingDecisionDetail["jev"];
 	if (askingJev) {
 		picked = null;

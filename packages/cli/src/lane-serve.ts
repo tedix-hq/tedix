@@ -28,8 +28,10 @@ import {
 	effortSchema,
 	t3OptionsSchema,
 	laneLimitsSchema,
+	type RunnerCapability,
 	type RunnerModelChoice,
 	type RunnerRoutingPick,
+	runnerCapabilitiesSchema,
 	runnerChoiceEffort,
 	runnerRoutingPickSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
@@ -3136,6 +3138,12 @@ export class LaneDispatcher {
 					(capability): capability is string => typeof capability === "string",
 				)
 			: [];
+		// Send the full offer so the API can explain refusals. Check again
+		// when launching a saved pick or running without a placement request.
+		if (!options?.offer && metadata.requiredCapabilities !== undefined)
+			capabilities.push(
+				...runnerCapabilitiesSchema.parse(metadata.requiredCapabilities),
+			);
 		if (typeof capabilityBlock?.capability === "string")
 			capabilities.push(capabilityBlock.capability);
 		const excludedExecutors = Array.isArray(capabilityBlock?.excludedExecutors)
@@ -3702,7 +3710,7 @@ export class LaneDispatcher {
 		policy: RoutingPolicy,
 		paceFallbackMenu?: readonly RunnerModelChoice[],
 		load?: Record<LocalExecutor, ToolLoad>,
-		offer = this.liveOffer(policy),
+		offer?: "rules" | "all",
 	) {
 		if (
 			agentTraits(executor).requiresPolicyWorkspaceModel &&
@@ -3929,6 +3937,7 @@ export class LaneDispatcher {
 				LocalExecutor,
 				readonly (RunnerModelChoice | undefined)[]
 			>();
+			const toolCapabilities = new Map<LocalExecutor, RunnerCapability[]>();
 			const pacePressure = new Map<LocalExecutor, number[]>();
 			const providerCapacity = new Map<
 				LocalExecutor,
@@ -3959,7 +3968,13 @@ export class LaneDispatcher {
 					if (route) choices.set(route.paceFallbackChoice ?? settings, route);
 				}
 				if (choices.size) {
-					menus.set(executor, [...choices.keys()]);
+					menus.set(
+						executor,
+						[...choices].map(([settings, route]) => ({
+							...settings,
+							capabilities: route.placementCapabilities,
+						})),
+					);
 					const routes = [...choices.values()];
 					const pressures = routes.map(pressure);
 					if (routes.some((route) => route.providerCapacity))
@@ -3985,6 +4000,7 @@ export class LaneDispatcher {
 					);
 					if (!route) continue;
 					menus.set(executor, [undefined]);
+					toolCapabilities.set(executor, route.placementCapabilities);
 					if (route.providerCapacity)
 						providerCapacity.set(executor, [route.providerCapacity]);
 					const value = pressure(route);
@@ -4002,6 +4018,7 @@ export class LaneDispatcher {
 					const toolLoad = load[executor];
 					return {
 						executor,
+						capabilities: toolCapabilities.get(executor),
 						menu: menus.get(executor)?.[0] ? menus.get(executor) : undefined,
 						strengths:
 							this.policy.tools?.[executor]?.strengths ??

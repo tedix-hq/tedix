@@ -143,9 +143,22 @@ export function parseT3Model(value: string | undefined) {
 export const routingTierSchema = z.enum(["mechanical", "general", "hard"]);
 export type RoutingTier = z.infer<typeof routingTierSchema>;
 
+export const runnerCapabilitySchema = z.enum([
+	"computer-use",
+	"browser",
+	"persistent-reasoning",
+	"long-context",
+	"resume",
+	"interrupt",
+	"secrets",
+]);
+export const runnerCapabilitiesSchema = z.array(runnerCapabilitySchema);
+export type RunnerCapability = z.infer<typeof runnerCapabilitySchema>;
+
 export const runnerModelChoiceSchema = z.strictObject({
 	difficulty: routingTierSchema.optional(),
 	model: z.string().min(1).max(240),
+	capabilities: runnerCapabilitiesSchema.optional(),
 	effort: effortSchema.optional(),
 	options: z
 		.strictObject({
@@ -166,7 +179,9 @@ export type RunnerModelChoice = z.infer<typeof runnerModelChoiceSchema>;
  */
 export const RUNNER_MENU_MAX_CHOICES = 48;
 
-export function runnerChoiceEffort(choice: RunnerModelChoice) {
+export function runnerChoiceEffort(
+	choice: Pick<RunnerModelChoice, "options" | "effort">,
+) {
 	return (
 		choice.options?.reasoningEffort ?? choice.options?.effort ?? choice.effort
 	);
@@ -311,7 +326,13 @@ const routingPolicyFields = z.strictObject({
 							limits: laneLimitsSchema.optional(),
 							effort: effortSchema.optional(),
 							permission: permissionSchema.optional(),
-							capabilities: z.array(z.string().min(1)).optional(),
+							// Existing routes can also name custom organization and machine capabilities.
+							capabilities: z
+								.array(z.string().min(1))
+								.optional()
+								.describe(
+									`Route capabilities including ${runnerCapabilitySchema.options.join(", ")}`,
+								),
 							options: t3OptionsSchema.optional(),
 						})
 						.superRefine((route, context) => {

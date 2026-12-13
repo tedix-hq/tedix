@@ -8775,6 +8775,7 @@
 																"additionalProperties": false
 															},
 															"capabilities": {
+																"description": "Route capabilities including computer-use, browser, persistent-reasoning, long-context, resume, interrupt, secrets",
 																"type": "array",
 																"items": {
 																	"type": "string",
@@ -8936,6 +8937,21 @@
 																"minLength": 1,
 																"maxLength": 240
 															},
+															"capabilities": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"enum": [
+																		"computer-use",
+																		"browser",
+																		"persistent-reasoning",
+																		"long-context",
+																		"resume",
+																		"interrupt",
+																		"secrets"
+																	]
+																}
+															},
 															"effort": {
 																"type": "string",
 																"enum": [
@@ -9076,7 +9092,8 @@
 									"signalMaxAgeMs",
 									"rules"
 								],
-								"additionalProperties": false
+								"additionalProperties": false,
+								"description": "Each rule route or model menu entry can declare capabilities for Work placement. These do not grant access."
 							},
 							"runners": {
 								"maxItems": 33,
@@ -10765,8 +10782,23 @@
 					},
 					"metadata": {
 						"type": "object",
-						"propertyNames": {
-							"type": "string"
+						"properties": {
+							"requiredCapabilities": {
+								"description": "Abilities required of the selected route. Executor permissions are checked separately at admission.",
+								"type": "array",
+								"items": {
+									"type": "string",
+									"enum": [
+										"computer-use",
+										"browser",
+										"persistent-reasoning",
+										"long-context",
+										"resume",
+										"interrupt",
+										"secrets"
+									]
+								}
+							}
 						},
 						"additionalProperties": {
 							"$ref": "#/$defs/__schema0"
@@ -13204,8 +13236,23 @@
 					},
 					"metadata": {
 						"type": "object",
-						"propertyNames": {
-							"type": "string"
+						"properties": {
+							"requiredCapabilities": {
+								"description": "Abilities required of the selected route. Executor permissions are checked separately at admission.",
+								"type": "array",
+								"items": {
+									"type": "string",
+									"enum": [
+										"computer-use",
+										"browser",
+										"persistent-reasoning",
+										"long-context",
+										"resume",
+										"interrupt",
+										"secrets"
+									]
+								}
+							}
 						},
 						"additionalProperties": {
 							"$ref": "#/$defs/__schema0"

@@ -20,6 +20,7 @@ import { TediCareerStageSchema } from "./earned-delegation";
 import {
 	effortSchema,
 	RUNNER_MENU_MAX_CHOICES,
+	runnerCapabilitiesSchema,
 	runnerModelChoiceSchema,
 } from "./runner-routing";
 import { TaskFeaturesSchema } from "./task-features";
@@ -861,6 +862,9 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		.array(
 			z.strictObject({
 				executor: LocalExecutorSchema,
+				capabilities: runnerCapabilitiesSchema
+					.optional()
+					.describe("Capabilities shared by every route on this tool"),
 				menu: z
 					.array(runnerModelChoiceSchema)
 					.min(1)

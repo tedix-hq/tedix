@@ -1105,6 +1105,14 @@ deadline to select rules with `complexities`, `priorities`, and
 model. Tedix skips exhausted providers and displays unknown headroom when a
 provider has no reading.
 
+Use `metadata.requiredCapabilities` on a Work Item to require every ability
+in the list. For example, `["computer-use", "resume"]` needs a route that
+can control the computer and resume the session. A route or model menu
+entry can declare `computer-use`, `browser`, `persistent-reasoning`,
+`long-context`, `resume`, `interrupt` and `secrets`. The runner checks
+resume and interrupt support with the agent adapter when available.
+Declaring `secrets` does not give the agent access to a secret.
+
 Use `metadata.runnerCapabilities` to request capabilities such as
 `browser-use`, `computer-use`, `machine:<name>`, or
 `t3-environment:<id>`. Use `work claim-files` to let disjoint edits

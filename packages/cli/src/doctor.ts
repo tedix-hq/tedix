@@ -1,29 +1,20 @@
 import { statSync } from "node:fs";
-import { AcpAgentAdapter } from "./acp-agent-adapter";
-import { acpAgentRow, acpAgents } from "./acp-agents";
-import type { AgentAdapter, AgentProbe } from "./agent-adapter";
+import type { AgentProbe } from "./agent-adapter";
+import { agentAdapters } from "./agent-adapters";
 import {
 	assertSessionWorkspaceBinding,
 	readMcpAuthHeaders,
 } from "./auth-resolve";
-import { claudeAdapter } from "./claude-agent-adapter";
-import { codexAdapter } from "./codex-agent-adapter";
 import { readWorkspaceCredentials } from "./credential-store";
-import { cursorAdapter } from "./cursor-agent-adapter";
-import { cursorCommand } from "./cursor-config";
 import { readCachedAgentAuth } from "./external-agent-credentials";
 import { externalAgentStorePath } from "./external-agent-store";
 import { TedixHomeClient } from "./home-client";
-import t3Adapter from "./integrations/t3-code/t3-adapter";
-import { t3Command } from "./integrations/t3-code/t3-endpoint";
 import { decodeJwtPayload } from "./jwt-payload";
 import { builtInExecutors } from "./lane-routing";
-import { openCodeAdapter } from "./opencode-agent-adapter";
 import { resolveCliSelectors, resolveCliTarget } from "./organization-target";
 import { parseRunnerPolicyResult } from "./runner-policy-client";
 import { CLI_VERSION, type CliOptions } from "./shared";
 import { storedLoginHealth } from "./stored-login-health";
-import { tediCapabilities } from "./tedi-agent-adapter";
 import { compareVersions, readLatestReleaseVersion } from "./update";
 import { callConfiguredNativeTool } from "./work-native";
 
@@ -211,37 +202,8 @@ function storeCheck() {
 }
 
 type AgentId = keyof typeof builtInExecutors;
-type DiagnosticAdapter = Pick<AgentAdapter, "capabilities"> &
-	Partial<Pick<AgentAdapter, "probe">>;
-
 async function agentDiagnostics(which: (command: string) => string | null) {
-	const timeoutMs = 5_000;
-	const cursor = cursorCommand() ?? "agent";
-	const local = {
-		codex: [codexAdapter({ requestTimeoutMs: timeoutMs }), "codex"],
-		"claude-code": [claudeAdapter({ requestTimeoutMs: timeoutMs }), "claude"],
-		opencode: [openCodeAdapter({ setupTimeoutMs: timeoutMs }), "opencode"],
-		cursor: [
-			cursorAdapter({ executable: cursor, setupTimeoutMs: timeoutMs }),
-			cursor,
-		],
-		// These probes require issuing a credential or selecting a session.
-		t3: [{ capabilities: t3Adapter.capabilities }, t3Command()],
-		tedi: [{ capabilities: tediCapabilities }, undefined],
-	} satisfies Record<
-		Exclude<AgentId, keyof typeof acpAgents>,
-		[DiagnosticAdapter, string | undefined]
-	>;
-	const adapters = new Map<string, [DiagnosticAdapter, string | undefined]>(
-		Object.entries(local),
-	);
-	for (const [id, row] of Object.entries(acpAgents)) {
-		const resolved = acpAgentRow(id) ?? row;
-		adapters.set(id, [
-			new AcpAgentAdapter(resolved, { setupTimeoutMs: timeoutMs }),
-			resolved.command,
-		]);
-	}
+	const adapters = agentAdapters();
 	return Promise.all(
 		[...adapters].map(async ([id, [adapter, command]]) => {
 			let probe: AgentProbe | null = null;

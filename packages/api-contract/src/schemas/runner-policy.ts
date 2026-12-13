@@ -108,7 +108,9 @@ export type RunnerChecks = Required<z.infer<typeof runnerChecksSchema>>;
 export const organizationRunnerPolicySchema = z.strictObject({
 	checks: runnerChecksSchema.optional(),
 	// Executable commands are installed by the machine owner in a local routing file.
-	routing: organizationRoutingPolicySchema,
+	routing: organizationRoutingPolicySchema.describe(
+		"Each rule route or model menu entry can declare capabilities for Work placement. These do not grant access.",
+	),
 	runners: z
 		.array(runnerExecutorSchema)
 		.max(localExecutors.length + 1 + 24)

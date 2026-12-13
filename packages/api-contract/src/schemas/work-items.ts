@@ -16,6 +16,8 @@ import { OwnedChannelAuthorizationReceiptSchema } from "./mcp-governance";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
 import { ResolvedWorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
+import { runnerCapabilitiesSchema } from "./runner-routing";
+import { JsonValueSchema } from "./common";
 
 export const WorkItemReviewPolicySchema = z.enum([
 	"none",
@@ -606,7 +608,16 @@ export const CreateWorkItemInputSchema = z
 			.optional()
 			.describe("Optional positive calendar-day duration."),
 		provenance: JsonRecordSchema.optional(),
-		metadata: JsonRecordSchema.optional(),
+		metadata: z
+			.object({
+				requiredCapabilities: runnerCapabilitiesSchema
+					.optional()
+					.describe(
+						"Abilities required of the selected route. Executor permissions are checked separately at admission.",
+					),
+			})
+			.catchall(JsonValueSchema)
+			.optional(),
 	})
 	.strict();
 export type CreateWorkItemInput = z.infer<typeof CreateWorkItemInputSchema>;

@@ -15,12 +15,15 @@ import {
 	executionSettings,
 	effortSchema,
 	parseT3Model,
+	runnerCapabilitySchema,
 	runnerChoiceEffort,
 	type LocalExecutor,
+	type RunnerCapability,
 	type RunnerModelChoice,
 	type RoutingPolicy,
 	type RoutingTier,
 } from "@tedix/api-contract/schemas/runner-routing";
+import { agentCapabilities } from "./agent-adapters";
 import { agentTraits } from "./agent-traits";
 import { LANE_PROMPT_CONTEXT_TOKENS } from "./local-model-servers";
 import type { ProviderRecent } from "./lane-tool-load";
@@ -299,12 +302,19 @@ export function routeLocalWork(
 		);
 	if (modelChoice && primary[0] && !tiered) {
 		const base = chosenRoute || primary[0];
+		const exact = assigned.find(
+			(route) =>
+				route.model === modelChoice.model &&
+				runnerChoiceEffort(route) === runnerChoiceEffort(modelChoice),
+		);
 		const { reasoningEffort, effort, ...otherOptions } =
 			chosenRoute?.options ?? {};
 		const options = { ...otherOptions, ...modelChoice.options };
 		primary = [
 			{
 				...base,
+				capabilities:
+					exact?.capabilities ?? (base.model ? undefined : base.capabilities),
 				model: modelChoice.model,
 				effort: modelChoice.effort,
 				options: Object.keys(options).length ? options : undefined,
@@ -325,6 +335,7 @@ export function routeLocalWork(
 	const rejected: string[] = [];
 	const candidates: {
 		route: (typeof primary)[number];
+		placementCapabilities: RunnerCapability[];
 		skipped: string[];
 		model: string | undefined;
 		headroom?: number;
@@ -468,26 +479,42 @@ export function routeLocalWork(
 		}
 		// T3 providers are paced below, from their own quota.
 		let pace = executorAllowance.pace;
-		const capabilities = new Set(route.capabilities ?? []);
+		const capabilities = new Set([
+			...(route.capabilities ?? []),
+			...((paceFallbackChoice ?? modelChoice ?? tier)?.capabilities ?? []),
+		]);
+		const adapter = agentCapabilities(route.executor);
+		if (adapter) {
+			if (adapter.resume !== "none" && !traits.skipsInterruptedWorkResume)
+				capabilities.add("resume");
+			else capabilities.delete("resume");
+			if (adapter.interrupt) capabilities.add("interrupt");
+			else capabilities.delete("interrupt");
+		}
 		if (work.machine) capabilities.add(`machine:${work.machine}`);
 		if (traits.hostedMultiProvider && probe.t3) {
 			capabilities.add(`t3-environment:${probe.t3.environmentId}`);
-			if (!probe.t3.capabilities.includes("browser-use"))
+			if (probe.t3.capabilities.includes("browser-use"))
+				capabilities.add("browser");
+			else {
 				capabilities.delete("browser-use");
+				capabilities.delete("browser");
+			}
 		}
+		if (capabilities.has("browser-use")) capabilities.add("browser");
 		if (
 			work.requiresBrowser &&
-			!capabilities.has("browser-use") &&
-			!capabilities.has("computer-use") &&
-			!probe.t3?.capabilities.includes("browser-use")
+			!capabilities.has("browser") &&
+			!capabilities.has("computer-use")
 		) {
 			rejected.push(
 				`${route.executor}: has no browser or computer use capability`,
 			);
 			return;
 		}
-		if (work.capabilities?.some((need) => !capabilities.has(need))) {
-			rejected.push(`${route.executor}: lacks a required runner capability`);
+		const missing = work.capabilities?.find((need) => !capabilities.has(need));
+		if (missing) {
+			rejected.push(`${route.executor}: lacks required capability ${missing}`);
 			return;
 		}
 		if (work.requiredCapabilities?.length) {
@@ -700,6 +727,9 @@ export function routeLocalWork(
 		}
 		(steppedDown ? reduced : candidates).push({
 			route,
+			placementCapabilities: runnerCapabilitySchema.options.filter((name) =>
+				capabilities.has(name),
+			),
 			headroom,
 			pace,
 			creditPace,
@@ -750,8 +780,7 @@ export function routeLocalWork(
 						route.executor === executorKind &&
 						route.tier === modelChoice.difficulty &&
 						route.model === modelChoice.model &&
-						runnerChoiceEffort({ ...route, model: modelChoice.model }) ===
-							runnerChoiceEffort(modelChoice),
+						runnerChoiceEffort(route) === runnerChoiceEffort(modelChoice),
 				)
 			: eligible;
 		// The owner's menu may offer a model the rule lists at this tier through
@@ -827,8 +856,7 @@ export function routeLocalWork(
 									(choice) =>
 										(choice.difficulty ?? routingTiers[startAt]) === tier &&
 										choice.model === route.model &&
-										runnerChoiceEffort(choice) ===
-											runnerChoiceEffort({ ...route, model: choice.model }),
+										runnerChoiceEffort(choice) === runnerChoiceEffort(route),
 								)
 							: undefined;
 						if (!paceFallbackMenu || fallbackChoice)
@@ -946,6 +974,7 @@ export function routeLocalWork(
 			: "";
 	return {
 		...route,
+		placementCapabilities: pick.placementCapabilities,
 		tiered,
 		...(configuredExecutor(policy, route.executor)
 			? { effort: route.effort, permission: undefined }
