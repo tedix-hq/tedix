@@ -67,6 +67,15 @@ export class R2SqlQueryError extends Error {
 	}
 }
 
+/**
+ * Basin SQL answers 404 when the configured warehouse, namespace or table does
+ * not exist, e.g. an account whose payload catalog and Pipeline were never
+ * provisioned. That is missing setup, not a failed query.
+ */
+export function isMissingR2SqlStore(error: unknown): boolean {
+	return error instanceof R2SqlQueryError && error.status === 404;
+}
+
 /** Execute a SQL query against Cloudflare Basin SQL (formerly R2 SQL). */
 async function queryR2Sql<T = Record<string, unknown>>(
 	env: CloudflareEnv,

@@ -4,6 +4,7 @@ import {
 	buildDelegationChain,
 	unresolvedPrincipal,
 } from "../../lib/audit-activity";
+import { R2SqlQueryError } from "../../lib/r2-sql";
 import type { BaseContext } from "../orpc";
 import { analyticsContractRouter } from "./analytics";
 
@@ -700,6 +701,32 @@ describe("activity review trace evidence", () => {
 			traceId: "trace-payload-fail",
 			toolName: "get_info",
 		});
+	});
+
+	it("reports payloads as not configured when the R2 SQL store is missing", async () => {
+		const context = createContext(vi.fn().mockResolvedValue([]));
+		context.env = {
+			ENVIRONMENT: "test",
+			R2_SQL_WAREHOUSE: "warehouse",
+			CF_ACCOUNT_ID: "account",
+			CF_R2_SQL_TOKEN: "token",
+		} as CloudflareEnv;
+		mocks.getToolCallPayloadsFromR2.mockRejectedValue(
+			new R2SqlQueryError("R2 SQL HTTP request failed", 404),
+		);
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const client = createClient(context);
+
+		const trace = await client.getTraceActivity({ traceId: "trace-missing" });
+		const payloads = await client.getToolCallPayloads({
+			traceId: "trace-missing",
+		});
+
+		expect(trace.payloadsConfigured).toBe(false);
+		expect(payloads).toEqual({ payloads: [], configured: false });
+		expect(error).not.toHaveBeenCalled();
+		error.mockRestore();
 	});
 });
 

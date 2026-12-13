@@ -64,6 +64,7 @@ import type { AuditEventRow } from "../../lib/audit-event-output";
 import {
 	getToolCallPayloadsFromR2,
 	hasR2SqlConfig,
+	isMissingR2SqlStore,
 	R2SqlQueryError,
 } from "../../lib/r2-sql";
 import { readRecentMcpTelemetry } from "../../services/mcp-telemetry-archive";
@@ -650,6 +651,9 @@ export const getExecutionDrilldownProcedure =
 			}
 		});
 
+const MISSING_PAYLOAD_STORE_MESSAGE =
+	"[Analytics] R2 SQL payload store not found; reporting payloads as not configured";
+
 function logR2SqlFailure(message: string, error: unknown) {
 	const exception = safeExceptionTopology(error);
 	const queryError = error instanceof R2SqlQueryError ? error : undefined;
@@ -705,6 +709,10 @@ export const getToolCallPayloadsProcedure =
 				});
 				return { payloads, configured };
 			} catch (error) {
+				if (isMissingR2SqlStore(error)) {
+					console.warn(MISSING_PAYLOAD_STORE_MESSAGE);
+					return { payloads: [], configured: false };
+				}
 				logR2SqlFailure("[Analytics] R2 SQL payload query failed", error);
 				return { payloads: [], configured };
 			}
@@ -753,7 +761,7 @@ export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 		);
 		const events = await hydrateActivityRows(context, rows, organizationId);
 
-		const payloadsConfigured = hasR2SqlConfig(env);
+		let payloadsConfigured = hasR2SqlConfig(env);
 		let payloads: Awaited<ReturnType<typeof getToolCallPayloadsFromR2>> = [];
 		if (payloadsConfigured && organizationId) {
 			try {
@@ -763,7 +771,12 @@ export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 					limit: 50,
 				});
 			} catch (error) {
-				logR2SqlFailure("[Analytics] trace payload join failed", error);
+				if (isMissingR2SqlStore(error)) {
+					console.warn(MISSING_PAYLOAD_STORE_MESSAGE);
+					payloadsConfigured = false;
+				} else {
+					logR2SqlFailure("[Analytics] trace payload join failed", error);
+				}
 			}
 		}
 		return { events, payloads, payloadsConfigured };
