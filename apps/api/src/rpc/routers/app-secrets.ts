@@ -17,7 +17,8 @@ import {
 	appSecretsContract,
 	SecretIdParamSchema,
 } from "@tedix/api-contract/contracts/secrets";
-import { getAppById } from "@tedix/db/queries/app-records";
+import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
+import { requireOrgId } from "../org-scope";
 import {
 	createAppSecret,
 	deleteAppSecret as deleteAppSecretQuery,
@@ -238,23 +239,13 @@ async function requireAppAccess(
 	context: BaseContext,
 	appId: string,
 ): Promise<void> {
-	const { db, organizationId } = context;
-
-	if (!organizationId) {
-		throw createError(ErrorCodes.UNAUTHORIZED, "Organization context required");
-	}
-
-	// Verify app exists and belongs to the user's organization
-	const app = await getAppById(db, appId);
+	const app = await getAppByIdForOrganization(
+		context.db,
+		appId,
+		requireOrgId(context),
+	);
 	if (!app) {
 		throw createError(ErrorCodes.NOT_FOUND, "App not found");
-	}
-
-	if (app.organizationId !== organizationId) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"App does not belong to your organization",
-		);
 	}
 }
 
