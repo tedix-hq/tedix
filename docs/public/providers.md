@@ -20,8 +20,9 @@ a key from a model vendor such as Anthropic or Google, your own AI gateway,
 a Codex or Claude plan signed in on a runner, or a model on your own machines.
 
 To see your providers, open **Settings > Providers** in Tedix OS. Organization
-owners can change everything on the page. Admins can add a new key; other
-changes need an owner. Everyone else can look but not change anything.
+owners can change everything on the page. Signed-in admins can add a new key
+or import gateways from OpenCode. Other changes need an owner. Everyone else
+has view access.
 
 ## What the page shows
 
@@ -111,18 +112,22 @@ account of its own. Get a key from Google AI Studio.
 
 ## Add your own gateway
 
-Only owners can add a gateway.
+Only owners can use **Your gateway**. Signed-in owners and admins can use
+**Import from OpenCode** to add gateways and models from an existing setup.
 
 1. Choose **Add provider > Your gateway**.
 2. Pick the gateway type:
    - **OpenAI-compatible URL (OpenRouter, LiteLLM, Portkey)**: enter a
      **Name**, the **Address** (for example `https://openrouter.ai/api/v1`)
      and its **API key**.
-   - **Cloudflare AI Gateway**: enter your **Account id**, **Gateway id** and a
-     Cloudflare **API token** that may run AI Gateway.
+   - **Cloudflare AI Gateway**: enter a **Name**, such as `Team Cloudflare`,
+     your **Account id** and **Gateway id**, and a Cloudflare **API token**
+     that can run AI Gateway. In **Model to test**, enter a provider and model
+     your gateway can call, such as `openai/gpt-5-mini`.
 3. If your gateway needs extra HTTP headers, add them under
    **Extra headers (optional)**, one `Name: value` per line.
-4. Save. Tedix lists the gateway's models and makes one short test call.
+4. Choose **Save and test**. Tedix lists the gateway's models and makes one
+   short test call.
 5. Pick the models chat should offer and choose **Offer _n_ in chat**, for
    example **Offer 3 in chat**. You can add more models by id later.
 
