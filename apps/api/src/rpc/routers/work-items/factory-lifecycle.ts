@@ -38,7 +38,13 @@ import {
 import { changePendingWorkReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
 import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
-import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { listWorkItemVersionChanges } from "@tedix/db/queries/work-items/events";
+import {
+	type BaseContext,
+	createError,
+	createErrorWithData,
+	ErrorCodes,
+} from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import {
@@ -56,6 +62,54 @@ import {
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 import { workTriageAuthority } from "./triage-policy";
 import { assertWorkResourceReadGrants } from "./resource-read-grants";
+
+async function throwWorkItemVersionConflict(
+	context: BaseContext,
+	workItem: { id: string; orgId: string; version: number },
+	expectedWorkItemVersion: number,
+): Promise<never> {
+	const { changes, truncated } = await listWorkItemVersionChanges(context.db, {
+		orgId: workItem.orgId,
+		workItemId: workItem.id,
+		afterVersion: expectedWorkItemVersion,
+		throughVersion: workItem.version,
+	});
+	throw createErrorWithData(ErrorCodes.CONFLICT, "Work changed before update", {
+		expectedWorkItemVersion,
+		currentWorkItemVersion: workItem.version,
+		changes: changes.map((change) => ({
+			workItemVersion: change.workItemVersion,
+			eventType: change.eventType,
+			changedFields: Array.isArray(change.changedFields)
+				? change.changedFields
+						.filter((field): field is string => typeof field === "string")
+						.slice(0, 100)
+				: [],
+			occurredAt: change.occurredAt,
+		})),
+		changesTruncated: truncated,
+	});
+}
+
+async function throwWorkItemVersionConflictIfChanged(
+	context: BaseContext,
+	workItem: { id: string; orgId: string; version: number },
+	expectedWorkItemVersion: number,
+	error: unknown,
+): Promise<void> {
+	if (!(error instanceof Error) || !("code" in error)) return;
+	const conflict = error.code === "CONFLICT";
+	const staleWrite =
+		error.name === "WorkFactoryError" && error.code === "NOT_READY";
+	if (!conflict && !staleWrite) return;
+	const current = await assertWorkItemAccess(context, workItem.id);
+	if (current.version !== workItem.version)
+		await throwWorkItemVersionConflict(
+			context,
+			current,
+			expectedWorkItemVersion,
+		);
+}
 
 /**
  * A project move keeps the Work's purpose truthful: objective Work takes the
@@ -155,9 +209,10 @@ export const updateSpecificationProcedure =
 					"Set the runtime app proof target separately with the exact Work version",
 				);
 			if (input.expectedWorkItemVersion !== workItem.version)
-				throw createError(
-					ErrorCodes.CONFLICT,
-					"Work changed before proof configuration",
+				await throwWorkItemVersionConflict(
+					context,
+					workItem,
+					input.expectedWorkItemVersion,
 				);
 			if (workItem.workKind !== "coding" || workItem.disposition !== "accepted")
 				throw createError(
@@ -201,6 +256,12 @@ export const updateSpecificationProcedure =
 					runtimeAppProof: input.runtimeAppProof,
 				});
 			} catch (error) {
+				await throwWorkItemVersionConflictIfChanged(
+					context,
+					workItem,
+					input.expectedWorkItemVersion,
+					error,
+				);
 				rethrowWorkItemWriteError(error);
 			}
 		}
@@ -258,6 +319,12 @@ export const updateSpecificationProcedure =
 						updatedAt: new Date().toISOString(),
 					});
 				} catch (error) {
+					await throwWorkItemVersionConflictIfChanged(
+						context,
+						workItem,
+						input.expectedWorkItemVersion,
+						error,
+					);
 					rethrowWorkItemWriteError(error);
 				}
 			}
@@ -285,6 +352,12 @@ export const updateSpecificationProcedure =
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
 					"Idle reassignment requires an executor and exact version, without specification edits",
+				);
+			if (input.expectedWorkItemVersion !== workItem.version)
+				await throwWorkItemVersionConflict(
+					context,
+					workItem,
+					input.expectedWorkItemVersion,
 				);
 			const { idleTargetCapabilities, reassignIdleWork } =
 				await import("@tedix/db/queries/work-items/idle-reassignment");
@@ -319,6 +392,12 @@ export const updateSpecificationProcedure =
 					routingPick,
 				});
 			} catch (error) {
+				await throwWorkItemVersionConflictIfChanged(
+					context,
+					workItem,
+					input.expectedWorkItemVersion,
+					error,
+				);
 				rethrowWorkItemWriteError(error);
 			}
 		}
@@ -340,9 +419,10 @@ export const updateSpecificationProcedure =
 			input.expectedWorkItemVersion !== undefined &&
 			input.expectedWorkItemVersion !== workItem.version
 		)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Work changed before specification update",
+			await throwWorkItemVersionConflict(
+				context,
+				workItem,
+				input.expectedWorkItemVersion,
 			);
 		if (workItem.handedInAt && input.reviewPolicy !== undefined) {
 			if (
@@ -365,6 +445,12 @@ export const updateSpecificationProcedure =
 					new Date().toISOString(),
 				);
 			} catch (error) {
+				await throwWorkItemVersionConflictIfChanged(
+					context,
+					workItem,
+					input.expectedWorkItemVersion ?? workItem.version,
+					error,
+				);
 				rethrowWorkItemWriteError(error);
 			}
 		}
@@ -612,6 +698,12 @@ export const updateSpecificationProcedure =
 		} catch (error) {
 			if (error instanceof WorkItemPurposeError)
 				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+			await throwWorkItemVersionConflictIfChanged(
+				context,
+				workItem,
+				input.expectedWorkItemVersion ?? workItem.version,
+				error,
+			);
 			rethrowWorkItemWriteError(error);
 		}
 	});

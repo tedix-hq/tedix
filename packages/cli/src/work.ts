@@ -126,6 +126,8 @@ export interface WorkOptions {
 	desc?: string;
 	/** `edit`: --title and --description-file. */
 	title?: string;
+	/** `edit`: exact version fence; refresh once after a CONFLICT. */
+	expectedVersion?: string;
 	/** `create`/`edit`: --risk low|medium|high|critical. */
 	risk?: string;
 	descriptionFile?: string;
@@ -429,6 +431,10 @@ Name someone else with --owner <user|tedi|team|system>:<id>.
 Accept states the outcome in plain language with --done-when. A project is
 optional: Work with no project goes to your organization's Inbox area, so
 runners and boards still find it.
+On CONFLICT, read the Work once with \`tedix work get <id>\`, review its current
+version and changes, then retry once with an updated request and
+\`--expected-work-item-version <current-version>\`. Do not resend the same
+stale request or loop.
 Owner/admin can repair an ownerless item without recreating it:
   tedix work accept <id> --owner user:<id> --done-when "<what done looks like>"
 The owner is saved first; if acceptance fails, that assignment remains.

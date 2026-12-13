@@ -178,6 +178,7 @@ export const withFleetAuthority = base.middleware(async ({ context, next }) => {
 export async function logProcedureCall(options: {
 	context: BaseContext;
 	path: readonly string[];
+	input?: unknown;
 	next: () => Promise<unknown>;
 }): Promise<unknown> {
 	const { context, path, next } = options;
@@ -240,6 +241,18 @@ export async function logProcedureCall(options: {
 		const message = `[oRPC] ${route} - Failed in ${duration}ms:`;
 		const isClientError =
 			error instanceof ORPCError && CLIENT_ERROR_CODES.has(error.code);
+		const input = options.input;
+		const workItemId =
+			route === "workItems.updateSpecification" &&
+			error instanceof ORPCError &&
+			error.code === ErrorCodes.CONFLICT &&
+			typeof input === "object" &&
+			input !== null &&
+			"id" in input &&
+			typeof input.id === "string" &&
+			/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.id)
+				? input.id.toLowerCase()
+				: undefined;
 		const databaseUnavailable =
 			error instanceof D1ReadTimeoutError ||
 			isTransientD1ReadError(error) ||
@@ -248,6 +261,7 @@ export async function logProcedureCall(options: {
 			...(await safeErrorMetadata(error)),
 			...validationIssuePaths(error),
 			...metrics(),
+			...(workItemId ? { workItemId } : {}),
 			status: "error",
 			code: databaseUnavailable
 				? ErrorCodes.SERVICE_UNAVAILABLE

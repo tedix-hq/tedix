@@ -29,6 +29,16 @@ export function workErrorDetails(error: BoardError, id?: string) {
 		)
 	) {
 		nextCommands = [`tedix work context ${id}`, `tedix work start ${id}`];
+	} else if (
+		error.code === "CONFLICT" &&
+		id &&
+		typeof error.data?.currentWorkItemVersion === "number"
+	) {
+		const currentVersion = error.data?.currentWorkItemVersion;
+		nextCommands = [
+			`tedix work get ${id}`,
+			`Re-read once, then retry once with --expected-work-item-version ${currentVersion} and updated changes; do not resend the same request.`,
+		];
 	} else {
 		nextCommands = [`tedix work readiness ${id}`, `tedix work context ${id}`];
 	}

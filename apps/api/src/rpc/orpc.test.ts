@@ -1239,6 +1239,28 @@ describe("logProcedureCall", () => {
 		);
 	});
 
+	it("logs only the Work Item ID from a specification conflict request", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		await expect(
+			logProcedureCall({
+				context,
+				path: ["workItems", "updateSpecification"],
+				input: {
+					id: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+					title: "private Work title",
+				},
+				next: async () => {
+					throw createError(ErrorCodes.CONFLICT, "Work changed before update");
+				},
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(warn.mock.calls[0]?.[1]).toMatchObject({
+			code: "CONFLICT",
+			workItemId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		});
+		expect(JSON.stringify(warn.mock.calls)).not.toContain("private Work title");
+	});
+
 	it("never logs request payloads, tokens, messages, or validation values", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const secret = "sk_live_should_never_reach_logs";

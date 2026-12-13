@@ -102,6 +102,7 @@ export function boardErrorFromValue(value: unknown): BoardError | undefined {
 		...(code ? { code } : {}),
 		reason: workErrorReason(value),
 		...(status !== undefined ? { status } : {}),
+		...(isRecord(value.data) ? { data: value.data } : {}),
 		message: message ?? code ?? "board error",
 	};
 }

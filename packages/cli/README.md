@@ -772,6 +772,12 @@ specification. MCP callers pass `priority` to `create_work_items`,
 `accept_work_item` or `update_work_item_specification` in the discovered namespace.
 Changes record the actor and previous and new values in Work history.
 
+For `work edit`, pass `--expected-work-item-version <n>` to guard against
+overwriting a newer Work revision. If an edit returns `CONFLICT`, read the Work
+once with `tedix work get <id>`, review the reported version and changes, then
+retry once with the current version and updated intent. Do not resend the same
+request.
+
 Ready queues and execution waves put higher priority first, then use their
 existing ordering within that level. Priority changes preserve dispatch holds
 and do not supply admission, budget or risk approval. `work list`, `status`

@@ -28,6 +28,7 @@ const clientInterceptors = [
 	(options: {
 		context: BaseContext;
 		path: readonly string[];
+		input: unknown;
 		next: () => Promise<unknown>;
 	}) => logProcedureCall(options),
 	async (options: { next: () => Promise<unknown> }) => {

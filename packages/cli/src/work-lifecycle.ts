@@ -958,6 +958,16 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 	if (!id) throw new Error("work edit requires a work item id");
 	const { title, desc, descriptionFile, doneWhen, risk, priority } = ctx.work;
 	const { taskDeadline, renewPurpose, expires } = ctx.work;
+	const expectedWorkItemVersion =
+		ctx.work.expectedVersion === undefined
+			? undefined
+			: Number(ctx.work.expectedVersion);
+	if (
+		expectedWorkItemVersion !== undefined &&
+		(!Number.isSafeInteger(expectedWorkItemVersion) ||
+			expectedWorkItemVersion < 1)
+	)
+		throw new Error("--expected-work-item-version must be a positive integer");
 	if (expires !== undefined && !renewPurpose)
 		throw new Error("work edit takes --expires only with --renew-purpose");
 	const clearExecutor = ctx.work.executor?.trim() === "unassigned";
@@ -1009,6 +1019,9 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 	const call = await boardCall(ctx, "work.update_work_item_specification", {
 		id,
 		...changes,
+		...(expectedWorkItemVersion === undefined
+			? {}
+			: { expectedWorkItemVersion }),
 	});
 	if (call.error)
 		return fail(

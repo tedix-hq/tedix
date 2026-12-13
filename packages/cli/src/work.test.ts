@@ -1081,6 +1081,49 @@ describe("canonical work lifecycle", () => {
 });
 
 describe("canonical board errors and credentials", () => {
+	test("carries specification conflict details and makes one fresh read the next step", async () => {
+		const currentVersion = 9;
+		const { ctx, sources } = makeContext(
+			{ title: "Updated title", expectedVersion: String(currentVersion) },
+			undefined,
+			() => ({
+				code: "CONFLICT",
+				status: 409,
+				message: "Work changed before update",
+				data: {
+					expectedWorkItemVersion: 8,
+					currentWorkItemVersion: currentVersion,
+					changes: [
+						{
+							workItemVersion: currentVersion,
+							eventType: "work.specification_updated",
+							changedFields: ["description"],
+						},
+					],
+					changesTruncated: false,
+				},
+			}),
+		);
+		const result = await capture(`edit ${ITEM}`, ctx);
+		expect(result.code).toBe(WORK_EXIT_FAIL);
+		expect(sources).toHaveLength(1);
+		expect(sources[0]).toContain(`"expectedWorkItemVersion":${currentVersion}`);
+		expect(JSON.parse(result.out[0]!)).toMatchObject({
+			error: {
+				data: {
+					currentWorkItemVersion: currentVersion,
+					changes: [{ changedFields: ["description"] }],
+				},
+				nextCommands: [
+					`tedix work get ${ITEM}`,
+					expect.stringContaining(
+						`--expected-work-item-version ${currentVersion}`,
+					),
+				],
+			},
+		});
+	});
+
 	test("refuses owner OAuth attribution from a detected coding harness", async () => {
 		const session = "codex:33333333-3333-4333-8333-333333333333";
 		const { ctx, sources } = makeContext({ session }, undefined, undefined, {

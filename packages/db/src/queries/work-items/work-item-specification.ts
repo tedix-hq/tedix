@@ -320,6 +320,37 @@ export async function updateWorkItemSpecification(
 				{ from: prior.metadata?.[key] ?? null, to: value },
 			]),
 	);
+	const changedFields = [
+		...APPROVED_SPECIFICATION_FIELDS.filter(
+			(field) =>
+				params[field] !== undefined &&
+				JSON.stringify(params[field]) !== JSON.stringify(prior[field]),
+		),
+		...(requestedExecutor &&
+		(requestedExecutor.type !== prior.executorType ||
+			requestedExecutor.id !== prior.executorId)
+			? ["executorReference"]
+			: []),
+		...(params.laneDispatch !== undefined &&
+		JSON.stringify(params.laneDispatch) !== JSON.stringify(priorDispatch)
+			? ["laneDispatch"]
+			: []),
+		...(params.runtimeAppProof ? ["runtimeAppProof"] : []),
+		...(params.doneLooksLike !== undefined &&
+		params.doneLooksLike !== prior.acceptanceContract?.doneLooksLike
+			? ["doneLooksLike"]
+			: []),
+		...(params.taskContractDeadline !== undefined &&
+		params.taskContractDeadline !==
+			(priorTaskContract.success ? priorTaskContract.data.deadline : undefined)
+			? ["taskContractDeadline"]
+			: []),
+		...(params.reviewPolicy !== undefined &&
+		normalizeWorkReviewPolicy(params.reviewPolicy) !== prior.reviewPolicy
+			? ["reviewPolicy"]
+			: []),
+		...Object.keys(planningChange).map((field) => `planning.${field}`),
+	];
 	const updateMutation = db
 		.update(storeWorkItems)
 		.set({
@@ -453,6 +484,7 @@ export async function updateWorkItemSpecification(
 			ownerStarted:
 				dispatch && Boolean(requestedExecutor || params.laneDispatch),
 			...(projectMove ? { projectMove } : {}),
+			changedFields,
 			...(params.runtimeAppProof
 				? { runtimeAppProof: params.runtimeAppProof }
 				: {}),

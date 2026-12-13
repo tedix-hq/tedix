@@ -200,6 +200,7 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					errorName: source.name,
 					errorMessage: source.errorMessage,
 					code: source.code,
+					workItemId: source.workItemId,
 					sqlState: source.sqlState,
 					messageChars:
 						typeof source.message === "object" && source.message

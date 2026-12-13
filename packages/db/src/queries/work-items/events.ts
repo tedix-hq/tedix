@@ -147,6 +147,70 @@ export async function listWorkItemEvents(
 		.limit(params.limit ?? 100);
 }
 
+export async function listWorkItemVersionChanges(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		afterVersion: number;
+		throughVersion: number;
+		limit?: number;
+	},
+): Promise<{
+	changes: {
+		workItemVersion: number;
+		eventType: string;
+		changedFields: unknown;
+		occurredAt: string;
+	}[];
+	truncated: boolean;
+}> {
+	const workEvents = coreTable(db, d1WorkEvents);
+	const workItemVersion = jsonRead(
+		db,
+		workEvents.payload,
+		["workItemVersion"],
+		"number",
+	).mapWith(Number);
+	const changedFields = jsonRead(
+		db,
+		workEvents.payload,
+		["changedFields"],
+		"json",
+	).mapWith((value) => {
+		if (typeof value !== "string") return value;
+		try {
+			return JSON.parse(value) as unknown;
+		} catch {
+			return null;
+		}
+	});
+	const cap = Math.min(Math.max(params.limit ?? 50, 1), 50);
+	const rows = await db
+		.select({
+			workItemVersion: workItemVersion.as("work_item_version"),
+			eventType: workEvents.eventType,
+			changedFields: changedFields.as("changed_fields"),
+			occurredAt: workEvents.occurredAt,
+		})
+		.from(workEvents)
+		.where(
+			and(
+				eq(workEvents.orgId, params.orgId),
+				eq(workEvents.workItemId, params.workItemId),
+				isNotNull(workItemVersion),
+				gt(workItemVersion, params.afterVersion),
+				lte(workItemVersion, params.throughVersion),
+			),
+		)
+		.orderBy(asc(workItemVersion), asc(workEvents.sequence))
+		.limit(cap + 1);
+	return {
+		changes: rows.slice(0, cap),
+		truncated: rows.length > cap,
+	};
+}
+
 /** Ledger rows projected as the `work.item.state_changed` MCP event. */
 const CHANGE_BY_EVENT_TYPE = {
 	"work.accepted": { change: "accepted", disposition: "accepted" },

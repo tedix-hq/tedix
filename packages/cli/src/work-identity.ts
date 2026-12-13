@@ -27,6 +27,7 @@ export interface BoardError {
 	reason?: string;
 	/** Server-provided retry delay, in seconds. */
 	retryAfter?: number;
+	data?: Record<string, unknown>;
 	code?: string;
 	status?: number;
 	message: string;

@@ -35,6 +35,7 @@ import {
 	WorkItemSchema,
 	WorkItemTimestampSchema,
 	WorkPlanningLabelsSchema,
+	WorkSpecificationConflictSchema,
 } from "../schemas/work-items";
 import {
 	WorkItemKindSchema,
@@ -51,7 +52,13 @@ export const workItemAdmissionProcedures = {
 			path: "/{id}",
 			summary: "Update Work Item specification",
 			description:
-				"Update descriptive Work Item specification fields. Setting executor to codex or claude-code on accepted Work queues a fresh local session with the description as its brief. Disposition, readiness, attempts, and evidence are changed only through their dedicated operations.",
+				"Update descriptive Work Item specification fields. Setting executor to codex or claude-code on accepted Work queues a fresh local session with the description as its brief. Disposition, readiness, attempts, and evidence are changed only through their dedicated operations. On CONFLICT, re-read the Work once, use the current version and reported changes, then retry once with an updated request; never resend the same stale request or loop.",
+		})
+		.errors({
+			CONFLICT: {
+				message: "Work Item specification changed",
+				data: WorkSpecificationConflictSchema.optional(),
+			},
 		})
 		.input(
 			z.strictObject({

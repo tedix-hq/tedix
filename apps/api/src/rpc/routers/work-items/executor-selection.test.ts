@@ -11,6 +11,10 @@ vi.mock("@tedix/db/queries/projects", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/projects")>()),
 	getProjectByIdForOrganization: mocks.project,
 }));
+vi.mock("@tedix/db/queries/work-items/events", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/work-items/events")>()),
+	listWorkItemVersionChanges: async () => ({ changes: [], truncated: false }),
+}));
 vi.mock("./policy-helpers", async (original) => ({
 	...(await original<typeof import("./policy-helpers")>()),
 	assertWorkItemAccess: mocks.access,
@@ -71,7 +75,10 @@ it("passes an owner selection through the current Work version fence", async () 
 			expectedWorkItemVersion: 2,
 		}),
 	);
-	await expect(select(1)).rejects.toThrow("Work changed");
+	await expect(select(1)).rejects.toMatchObject({
+		code: "CONFLICT",
+		data: { expectedWorkItemVersion: 1, currentWorkItemVersion: item.version },
+	});
 	expect(mocks.update).toHaveBeenCalledTimes(1);
 });
 

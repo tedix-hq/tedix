@@ -115,6 +115,22 @@ export const WorkItemAcceptanceContractSchema = z
 	})
 	.strict();
 
+export const WorkSpecificationConflictSchema = z.strictObject({
+	expectedWorkItemVersion: z.number().int().positive(),
+	currentWorkItemVersion: z.number().int().positive(),
+	changes: z
+		.array(
+			z.strictObject({
+				workItemVersion: z.number().int().positive(),
+				eventType: z.string().trim().min(1).max(200),
+				changedFields: z.array(z.string().trim().min(1).max(200)).max(100),
+				occurredAt: z.iso.datetime(),
+			}),
+		)
+		.max(50),
+	changesTruncated: z.boolean(),
+});
+
 /** Rolled-up business disposition over a subtree/project. */
 export const WorkItemAggregateDispositionSchema = z.enum([
 	"empty",

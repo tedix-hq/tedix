@@ -1,4 +1,6 @@
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
+import { listWorkItemVersionChanges } from "@tedix/db/queries/work-items/events";
 import {
 	gitCommitAliases,
 	workEvents,
@@ -309,6 +311,34 @@ describe("Work Item router canonical specification reads and writes", () => {
 		for (const item of [created, updated, workItem])
 			WorkItemSchema.strict().parse(item);
 		WorkItemListRowSchema.strict().parse((await c.list({})).data[0]);
+	});
+	it("returns the current version and intervening changes on a stale specification update", async () => {
+		const owner = client("owner");
+		const created = await owner.create({ ...PURPOSE, title: "Draft" });
+		const updated = await owner.updateSpecification({
+			id: created.id,
+			title: "Reviewed",
+		});
+		await expect(
+			owner.updateSpecification({
+				id: created.id,
+				expectedWorkItemVersion: created.version,
+				description: "Stale description",
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: {
+				expectedWorkItemVersion: created.version,
+				currentWorkItemVersion: updated.version,
+				changes: [
+					{
+						workItemVersion: updated.version,
+						eventType: "work.specification_updated",
+						changedFields: ["title"],
+					},
+				],
+			},
+		});
 	});
 	it("resolves Work prefixes within the caller organization and returns ambiguity candidates", async () => {
 		const first = "abcdef01-0000-4000-8000-000000000001";
@@ -1553,6 +1583,35 @@ describe("bounded CLI projections", () => {
 				}),
 			).resolves.toMatchObject({
 				events: [{ id: uuidEventId }],
+			});
+			await pg.db.batch([
+				lifecycleEventInsert(pg.db, {
+					orgId: ORG_ID,
+					workItemId,
+					disposition: "accepted",
+					expectedVersion: 1,
+					eventType: "work.specification_updated",
+					actor: { type: "system", id: "test" },
+					occurredAt: "2026-11-26T15:50:00.000Z",
+					payload: { changedFields: ["title"] },
+				}),
+			]);
+			await expect(
+				listWorkItemVersionChanges(pg.db, {
+					orgId: ORG_ID,
+					workItemId,
+					afterVersion: 0,
+					throughVersion: 1,
+				}),
+			).resolves.toMatchObject({
+				changes: [
+					{
+						workItemVersion: 1,
+						eventType: "work.specification_updated",
+						changedFields: ["title"],
+					},
+				],
+				truncated: false,
 			});
 		} finally {
 			await pg.close();

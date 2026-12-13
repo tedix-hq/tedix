@@ -198,6 +198,8 @@ export interface CliOptions {
 	workDesc?: string;
 	/** `work edit`: new title, risk level, and a file holding the new description. */
 	workTitle?: string;
+	/** `work edit`: exact Work version to compare before applying the edit. */
+	workExpectedVersion?: string;
 	workRisk?: string;
 	workDescriptionFile?: string;
 	/** `work edit`: owner renewal of a task deadline and of operational purpose. */

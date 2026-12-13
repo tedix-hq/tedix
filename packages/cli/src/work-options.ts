@@ -29,6 +29,7 @@ const valueOptions = {
 	"--evidence-label": "workEvidenceLabel",
 	"--evidence-metadata": "workEvidenceMetadata",
 	"--title": "workTitle",
+	"--expected-work-item-version": "workExpectedVersion",
 	"--risk": "workRisk",
 	"--description-file": "workDescriptionFile",
 	"--task-deadline": "workTaskDeadline",

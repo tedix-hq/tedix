@@ -823,7 +823,7 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "update_work_item",
 		description:
-			"Update descriptive Work Item specification fields. Set executorReference to { type: 'external_agent', id: 'codex' } or { type: 'external_agent', id: 'claude-code' } on accepted Work to start a fresh local session with the description as its brief. Disposition, readiness, attempts, and evidence use dedicated lifecycle operations.",
+			"Update descriptive Work Item specification fields. Set executorReference to { type: 'external_agent', id: 'codex' } or { type: 'external_agent', id: 'claude-code' } on accepted Work to start a fresh local session with the description as its brief. Disposition, readiness, attempts, and evidence use dedicated lifecycle operations. On a version CONFLICT, re-read the Work once, reconcile your changes, and retry once with the current version. Never resend the stale request.",
 		inputSchema: UPDATE_WORK_ITEM_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "workItems/updateSpecification",

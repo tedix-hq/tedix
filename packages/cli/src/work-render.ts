@@ -25,6 +25,30 @@ export function fail(
 		);
 	} else {
 		console.error(`[${details.reason}] ${humanLine}`);
+		const currentVersion = error.data?.currentWorkItemVersion;
+		if (error.code === "CONFLICT" && typeof currentVersion === "number") {
+			const changes = Array.isArray(error.data?.changes)
+				? error.data.changes.filter(isRecord).map((change) => {
+						const fields = Array.isArray(change.changedFields)
+							? change.changedFields.filter(
+									(field): field is string => typeof field === "string",
+								)
+							: [];
+						const eventType =
+							typeof change.eventType === "string"
+								? change.eventType
+								: "Work changed";
+						return fields.length
+							? `${eventType} (${fields.join(", ")})`
+							: eventType;
+					})
+				: [];
+			console.error(
+				`Current Work version: ${currentVersion}${
+					changes.length ? `; changes: ${[...new Set(changes)].join("; ")}` : ""
+				}`,
+			);
+		}
 		if (
 			!humanLine.includes("`tedix ") &&
 			!humanLine.includes(" tedix work start ")
