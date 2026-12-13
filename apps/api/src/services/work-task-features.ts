@@ -3,15 +3,10 @@ import {
 	type TaskFeatures,
 } from "@tedix/api-contract/schemas/task-features";
 import type { DbClient } from "@tedix/db/client";
-import {
-	type ClefAnswer,
-	type ClefModelId,
-	type ClefQuestion,
-	runClef,
-} from "../lib/clef";
+import { type ClefAnswer, type ClefQuestion, runClef } from "../lib/clef";
+import { TASK_FEATURE_CLEF_MODEL } from "../lib/clef-model";
 import { organizationModelEnv } from "./unrouted-model-egress";
 
-const TASK_FEATURE_MODEL: ClefModelId = "@cf/cloudflare/clef-flash";
 const TASK_FEATURE_TIMEOUT_MS = 1_500;
 /** A feature Clef is less sure of than this is left unknown. */
 const TASK_FEATURE_MIN_PROBABILITY = 0.5;
@@ -90,7 +85,7 @@ export async function extractWorkTaskFeatures(
 ): Promise<TaskFeatures | null> {
 	try {
 		const result = await runClef(organizationModelEnv(env, db, input.orgId), {
-			modelId: TASK_FEATURE_MODEL,
+			modelId: TASK_FEATURE_CLEF_MODEL,
 			state: JSON.stringify({
 				title: input.title,
 				description: input.description.slice(0, 4_000),
