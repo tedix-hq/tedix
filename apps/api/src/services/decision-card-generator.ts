@@ -45,30 +45,88 @@ const FACE_COPY_LIMITS = [
 	"Omit optional stakes if the face is too long. Count again before returning the JSON. Keep the decision, consequence, why this reader is needed and the recommended action distinct.",
 ].join("\n");
 
-function trimFaceCopy(copy: Parameters<typeof checkDecisionCardCopy>[0]) {
+// Shorten stock phrasing without cutting a sentence, name, amount, or qualification.
+function compactFaceLine(line: string, english: boolean) {
+	const singleLine = line.replace(/\s+/gu, " ").trim();
+	if (!english) return singleLine;
+	return singleLine
+		.replace(/\b[iI]n order to\b/g, (phrase) =>
+			phrase[0] === "I" ? "To" : "to",
+		)
+		.replace(/\b[dD]ue to the fact that\b/g, (phrase) =>
+			phrase[0] === "D" ? "Because" : "because",
+		)
+		.replace(/\b[aA]t this point in time\b/g, (phrase) =>
+			phrase[0] === "A" ? "Now" : "now",
+		)
+		.replace(/\b[aA]s a result of\b/g, (phrase) =>
+			phrase[0] === "A" ? "Because of" : "because of",
+		);
+}
+
+function trimFaceCopy(
+	copy: Parameters<typeof checkDecisionCardCopy>[0],
+	decision: unknown,
+	readerLanguage?: string | null,
+) {
 	let issues = checkDecisionCardCopy(copy);
-	if (!issues.includes("face_word_limit")) return issues;
-	if (copy.stakes) {
-		delete copy.stakes;
-		issues = checkDecisionCardCopy(copy);
+	const needsFit = () => issues.includes("face_word_limit");
+	if (copy.stakes && (needsFit() || issues.includes("banned_words"))) {
+		const withoutStakes = { ...copy, stakes: undefined };
+		if (!missingDecisionFaceFacts(withoutStakes, decision).length) {
+			delete copy.stakes;
+			issues = checkDecisionCardCopy(copy);
+		}
 	}
-	if (!issues.includes("face_word_limit")) return issues;
+	if (
+		!needsFit() &&
+		!issues.includes("action_label_length") &&
+		!issues.includes("banned_words")
+	)
+		return issues;
 
 	// Keep the required two full sentences and any distinct consequence or caveat.
 	const sentences = copy.story?.match(/[^.!?。！？]+[.!?。！？]+(?:\s|$)/gu);
-	if (sentences?.length === 3 && sentences.join("") === copy.story) {
+	if (
+		needsFit() &&
+		sentences?.length === 3 &&
+		sentences.join("") === copy.story
+	) {
 		const distinct = [...new Set(sentences.map((sentence) => sentence.trim()))];
 		if (distinct.length === 2) {
 			copy.story = distinct.join(" ");
 			issues = checkDecisionCardCopy(copy);
 		}
 	}
-	// The original choices have their own labels. Never cut a consequence to fit overrides.
-	if (issues.includes("face_word_limit") && copy.actionLabels) {
+	if (
+		copy.actionLabels &&
+		(needsFit() ||
+			issues.includes("action_label_length") ||
+			issues.includes("banned_words")) &&
+		!recommendationIssues(
+			{ recommendation: copy.recommendation },
+			readerLanguage,
+		).length
+	) {
+		// The original choices have their own labels.
 		delete copy.actionLabels;
 		issues = checkDecisionCardCopy(copy);
 	}
-	return issues;
+	if (!needsFit()) return issues;
+
+	const english = !readerLanguage || /^en(?:-|$)/i.test(readerLanguage);
+	for (const field of [
+		"title",
+		"context",
+		"body",
+		"story",
+		"whyMe",
+		"recommendation",
+	] as const) {
+		const value = copy[field];
+		if (value) copy[field] = compactFaceLine(value, english);
+	}
+	return checkDecisionCardCopy(copy);
 }
 
 export function decisionCardProducerContext(
@@ -356,6 +414,8 @@ export async function generateDecisionCard(
 		request.targetId,
 	);
 	const readerLanguage = readerPreferences.language;
+	const english = !readerLanguage || /^en(?:-|$)/i.test(readerLanguage);
+	const faceDecision = filing ? undefined : decision;
 	if (containsCardSecret(readerPreferences)) {
 		onFailure?.("unsafe_preferences");
 		return null;
@@ -478,12 +538,14 @@ export async function generateDecisionCard(
 						new RegExp(`^\\s*(?:${rule.prefixes.join("|")})\\s*:\\s*`, "i"),
 						"",
 					);
+				if (
+					typeof draft?.[field] === "string" &&
+					draft[field].length > rule.maxLength
+				)
+					draft[field] = compactFaceLine(draft[field], english);
 			}
 			// Remove only a conversational lead-in to an explicit action. Never infer an answer from a fact.
-			if (
-				typeof draft?.recommendation === "string" &&
-				(!readerLanguage || /^en(?:-|$)/i.test(readerLanguage))
-			) {
+			if (typeof draft?.recommendation === "string" && english) {
 				const action = draft.recommendation.replace(
 					/^\s*(?:I would|I['’]d|we should|you should|I recommend|we recommend)\s+/i,
 					"",
@@ -553,7 +615,7 @@ export async function generateDecisionCard(
 				}
 			}
 			if (parsed.success) {
-				const issues = trimFaceCopy(parsed.data);
+				const issues = trimFaceCopy(parsed.data, faceDecision, readerLanguage);
 				if (options?.requireStory) {
 					if (!parsed.data.story) issues.push("story");
 					if (!parsed.data.whyMe) issues.push("why_me");
@@ -580,10 +642,7 @@ export async function generateDecisionCard(
 				)
 					issues.push("unsupported_fact");
 				// Filing reviews receive no decision facts beyond their reasoning.
-				const gaps = missingDecisionFaceFacts(
-					parsed.data,
-					filing ? undefined : decision,
-				);
+				const gaps = missingDecisionFaceFacts(parsed.data, faceDecision);
 				issues.push(...gaps.map(({ check }) => check));
 				if (issues.length || parsed.data.version !== copySpec.version) {
 					const failures = issues.length ? issues : ["version"];
@@ -655,9 +714,9 @@ export async function generateDecisionCard(
 							formatIsoCardDates(label, { timeZone: "UTC" }),
 						]),
 					);
+				const failures = trimFaceCopy(human, faceDecision, readerLanguage);
 				const checked =
 					DecisionCardPresentationSchema.options[1].safeParse(human);
-				const failures = checkDecisionCardCopy(human);
 				if (!checked.success || failures.length) {
 					repair = copyRepairFeedback(
 						human,

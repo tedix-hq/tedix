@@ -79,6 +79,47 @@ it("fits an over-budget story by removing a repeated sentence before repair", as
 	expect(onFailure).not.toHaveBeenCalled();
 });
 
+it("fits distinct story sentences and a long body on the first answer", async () => {
+	const draft = {
+		title: "Book the annual planning room?",
+		context: "Waiting adds a $20 fee due to the fact that demand rose.",
+		body: "The venue charges $300 for the full day due to the fact that the booking includes setup plus cleaning for every guest.",
+		whyMe: "Only you control the budget.",
+		recommendation:
+			"Decline due to the fact that everyone can still meet online.",
+	};
+	// Cross the body limit without adding a separate claim.
+	draft.body = draft.body.replace(
+		"plus cleaning",
+		"and also includes cleaning",
+	);
+	mocks.model.mockResolvedValue(JSON.stringify(draft));
+	const onFailure = vi.fn();
+	const result = await generateDecisionCard(
+		{ db: {}, env: {} } as never,
+		{
+			...request,
+			prompt:
+				"Planning can take place online. The venue charges $300 for the room, setup and cleaning. Waiting adds $20.",
+			metadata: {
+				decisionDeck: {
+					costOfWaiting: "$20",
+					options: [{ intent: "approve", cost: "$300" }],
+				},
+			},
+		},
+		onFailure,
+		{ requireStory: true },
+	);
+	expect(result).toMatchObject({
+		story:
+			"Waiting adds a $20 fee because demand rose. The venue charges $300 for the full day because the booking includes setup and also includes cleaning for every guest.",
+		recommendation: "Decline because everyone can still meet online.",
+	});
+	expect(mocks.model).toHaveBeenCalledTimes(1);
+	expect(onFailure).not.toHaveBeenCalled();
+});
+
 it("fits a wordy recommendation without changing the answer or losing either cost", async () => {
 	const draft = {
 		...copy,
