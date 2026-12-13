@@ -165,6 +165,16 @@ const dispatchScheduled = async (
 					await import("./work-attempt-lease-sweeper");
 				return runWorkMaintenanceTick(env, event.scheduledTime);
 			});
+			await trackPlatformCronPath(
+				env,
+				event,
+				"expired-attempt-cost",
+				async () => {
+					const { priceExpiredAttempts } =
+						await import("./expired-attempt-cost");
+					return priceExpiredAttempts(env, event.scheduledTime);
+				},
+			);
 			await trackPlatformCronPath(env, event, "owner-tool-queue", async () => {
 				const { createContext } = await import("../rpc/context");
 				const { runQueuedOwnerToolApprovals } =

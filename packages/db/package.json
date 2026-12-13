@@ -585,6 +585,7 @@
 		"./queries/work-items/production-verification": "./src/queries/work-items/production-verification.ts",
 		"./queries/work-items/run-block": "./src/queries/work-items/run-block.ts",
 		"./queries/work-items/attempt-expiry": "./src/queries/work-items/attempt-expiry.ts",
+		"./queries/work-items/expired-attempt-cost": "./src/queries/work-items/expired-attempt-cost.ts",
 		"./queries/work-items/attempt-reads": "./src/queries/work-items/attempt-reads.ts",
 		"./queries/work-items/attempt-repository": "./src/queries/work-items/attempt-repository.ts",
 		"./queries/work-items/attempts": "./src/queries/work-items/attempts.ts",

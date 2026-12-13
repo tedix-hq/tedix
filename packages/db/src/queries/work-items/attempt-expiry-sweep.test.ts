@@ -15,6 +15,10 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
+import {
+	listUnpricedExpiredAttempts,
+	recordExpiredAttemptCost,
+} from "@tedix/db/queries/work-items/expired-attempt-cost";
 
 const ORG = "org-1";
 const NOW = "2026-08-25T12:00:00.000Z";
@@ -30,6 +34,7 @@ function seedAttempt(params: {
 	expiresAt: string | null;
 	runtimeState?: string;
 	admissionId?: string;
+	metadata?: Record<string, unknown>;
 }) {
 	const terminal = ["failed", "expired", "finished", "cancelled"].includes(
 		params.runtimeState ?? "running",
@@ -44,9 +49,9 @@ function seedAttempt(params: {
 			`INSERT INTO work_attempts
 			 (id,admission_id,work_item_id,org_id,executor_type,executor_id,executor_session_id,
 			  external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,
-			  expires_at,finished_at)
+			  expires_at,finished_at,metadata)
 			 VALUES (?,?,?,?,'external_agent','agent-1','session-1','key-1',?,?,
-			  (SELECT count(*) + 1 FROM work_attempts WHERE org_id = ? AND work_item_id = ?),?,?,?,?)`,
+			  (SELECT count(*) + 1 FROM work_attempts WHERE org_id = ? AND work_item_id = ?),?,?,?,?,?)`,
 		)
 		.run(
 			params.id,
@@ -61,6 +66,7 @@ function seedAttempt(params: {
 			PAST,
 			params.expiresAt,
 			terminal ? PAST : null,
+			JSON.stringify(params.metadata ?? {}),
 		);
 }
 
@@ -433,5 +439,44 @@ describe("sweepElapsedWorkAttempts", () => {
 				skipped: 0,
 			},
 		);
+	});
+});
+
+describe("expired Attempt cost", () => {
+	it("prices a swept Attempt's sampled usage once, on its outcome row", async () => {
+		seedAttempt({
+			id: "a-1",
+			workItemId: "w-1",
+			expiresAt: PAST,
+			metadata: {
+				runnerMetrics: {
+					modelId: "amazon-bedrock/us.anthropic.claude-haiku-5-5",
+					usage: { input: 1000, cached: 0, output: 10, reasoning: 0 },
+				},
+			},
+		});
+		await sweepElapsedWorkAttempts(db, { now: NOW });
+		const window = { since: PAST.replace("11:", "10:"), until: NOW, limit: 10 };
+		const [row] = await listUnpricedExpiredAttempts(db, window);
+		expect(row?.id).toBe("a-1");
+		await recordExpiredAttemptCost(db, {
+			attemptId: "a-1",
+			orgId: ORG,
+			costBasis: "metered_rate",
+			estimatedCostUsd: 0.25,
+			rateVersionIds: ["rate-1"],
+			costTypeSegments: null,
+		});
+		const outcome = sqlite
+			.prepare(
+				`SELECT estimated_cost_usd, metadata FROM work_attempt_outcomes WHERE attempt_id = 'a-1'`,
+			)
+			.get() as { estimated_cost_usd: number; metadata: string };
+		expect(outcome.estimated_cost_usd).toBe(0.25);
+		expect(JSON.parse(outcome.metadata)).toMatchObject({
+			costBasis: "metered_rate",
+			rateVersionIds: ["rate-1"],
+		});
+		expect(await listUnpricedExpiredAttempts(db, window)).toEqual([]);
 	});
 });
