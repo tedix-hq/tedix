@@ -169,3 +169,108 @@ it("releases a reasonless plan hold after 24 hours but keeps one with a reason",
 		{ dispatch_state: "ready" },
 	);
 });
+
+it("releases a plan hold once its coordinator session is gone and leaves a live coordinator's hold", async () => {
+	const { sqlite, db } = fixture("medium");
+	const coordinator = "claude-code:lead-session";
+	sqlite
+		.prepare(
+			`UPDATE work_items SET dispatch_state='held', metadata=? WHERE id='work'`,
+		)
+		.run(
+			JSON.stringify({
+				agentHarness: "claude-code",
+				agentSession: coordinator,
+				laneDispatch: {
+					note: "LEAD: wait for Aaron",
+					repository: "example/ops",
+				},
+			}),
+		);
+	const report = (state: string, lastEventAt: string) =>
+		sqlite
+			.prepare(
+				`INSERT OR REPLACE INTO work_agent_sessions(id,organization_id,user_id,harness,session_key,state,state_since,last_event_at) VALUES('board','org-acme','owner','claude-code','lead-session',?,?,?)`,
+			)
+			.run(state, old, lastEventAt);
+	const held = () =>
+		sqlite.prepare("SELECT dispatch_state AS state FROM work_items").get();
+
+	report("working", "2026-12-09T06:00:00.000Z");
+	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
+		lanePlanHoldsReleased: 0,
+	});
+	expect(held()).toEqual({ state: "held" });
+
+	// An old runner request that is still open does not keep the hold.
+	sqlite
+		.prepare(
+			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,created_at) VALUES('open','org-acme','work','handoff','open','Review a Work blocker','Waiting','system','tedix',?)`,
+		)
+		.run(old);
+	report("ended", "2026-12-09T06:00:00.000Z");
+	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
+		lanePlanHoldsReleased: 1,
+	});
+	expect(held()).toEqual({ state: "ready" });
+	expect(sqlite.prepare("SELECT metadata FROM work_items").get()).toEqual({
+		metadata: JSON.stringify({
+			agentHarness: "claude-code",
+			agentSession: coordinator,
+			laneDispatch: { repository: "example/ops" },
+		}),
+	});
+	expect(
+		sqlite.prepare("SELECT event_type, payload FROM work_events").all(),
+	).toEqual([
+		{
+			event_type: "lane.plan_hold_released",
+			payload: expect.stringContaining(coordinator),
+		},
+	]);
+	expect(sqlite.prepare("SELECT body FROM work_item_comments").all()).toEqual([
+		{ body: expect.stringContaining(coordinator) },
+	]);
+	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
+		lanePlanHoldsReleased: 0,
+	});
+});
+
+it("releases a plan hold whose coordinator stopped reporting, but not one with a reason or a running Attempt", async () => {
+	const { sqlite, db } = fixture();
+	sqlite
+		.prepare(
+			`UPDATE work_items SET dispatch_state='held', metadata=? WHERE id='work'`,
+		)
+		.run(
+			JSON.stringify({
+				agentHarness: "claude-code",
+				agentSession: "claude-code:lead-session",
+				laneDispatch: { reason: "Native state is missing" },
+			}),
+		);
+	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
+		lanePlanHoldsReleased: 0,
+	});
+	sqlite.exec(
+		`UPDATE work_items SET metadata='{"agentHarness":"claude-code","agentSession":"claude-code:lead-session"}'`,
+	);
+	sqlite.exec(
+		`INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,runtime_state,executor_type,executor_id,executor_session_id,started_at,heartbeat_at) VALUES('running','org-acme','work',1,'running','external_agent','agent','session','${old}','${old}')`,
+	);
+	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
+		lanePlanHoldsReleased: 0,
+	});
+	sqlite.exec("DELETE FROM work_attempts");
+	// A hold with no recorded coordinator is left to the inactivity rule.
+	sqlite.exec(`UPDATE work_items SET metadata='{}', updated_at='${now}'`);
+	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
+		lanePlanHoldsReleased: 0,
+	});
+	sqlite.exec(
+		`UPDATE work_items SET metadata='{"agentHarness":"claude-code","agentSession":"claude-code:lead-session"}', updated_at='${old}'`,
+	);
+	expect(await recoverStuckLaneWork(db, now)).toMatchObject({
+		lanePlanHoldsReleased: 1,
+	});
+});

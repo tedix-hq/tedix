@@ -8,6 +8,9 @@ import {
 	jsonWrite,
 } from "../../core-store/dialect";
 import { noteWorkItemChange } from "../../core-store/work-change";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
+import { workAgentSessions as d1WorkAgentSessions } from "../../schema/work-agent-sessions";
 import {
 	workAttempts as d1WorkAttempts,
 	workEvents as d1WorkEvents,
@@ -34,6 +37,12 @@ const LANE_FAILURE_QUESTION_SOURCE = "lane-failure-limit";
 /** A plan hold with no reason and no activity for this long releases itself. */
 const REASONLESS_PLAN_HOLD_MS = 24 * 3_600_000;
 
+/**
+ * A reasonless plan hold whose coordinator session has not heartbeated for
+ * this long, and that nobody has edited for this long, releases itself.
+ */
+const COORDINATOR_HEARTBEAT_MS = 24 * 3_600_000;
+
 const PER_TICK = 25;
 
 /**
@@ -47,6 +56,9 @@ const PER_TICK = 25;
  *   instead of a silent hold.
  * - A dispatch-plan hold with no reason and no activity for 24 hours is
  *   released.
+ * - A dispatch-plan hold with no reason whose coordinator session has ended,
+ *   or has not heartbeated for 24 hours, is released. Holds of a coordinator
+ *   that is still reporting stay.
  */
 export async function recoverStuckLaneWork(
 	db: DbQueryClient,
@@ -55,7 +67,9 @@ export async function recoverStuckLaneWork(
 ) {
 	const rerouted = await rerouteAfterFailureLimit(db, now, limit);
 	const asked = await askAfterSecondFailure(db, now, limit);
-	const released = await releaseReasonlessPlanHolds(db, now, limit);
+	const released =
+		(await releaseOrphanedPlanHolds(db, now, limit)) +
+		(await releaseReasonlessPlanHolds(db, now, limit));
 	const checksReleased = await releasePreviouslyGrantedChecks(db, now, limit);
 	return {
 		laneRerouted: rerouted,
@@ -286,47 +300,142 @@ async function askAfterSecondFailure(
 	return done;
 }
 
-async function releaseReasonlessPlanHolds(
-	db: DbQueryClient,
-	now: string,
-	limit: number,
-) {
+function planHoldCandidates(db: DbQueryClient) {
 	const items = coreTable(db, d1WorkItems);
-	const events = coreTable(db, d1WorkEvents);
-	const comments = coreTable(db, d1WorkItemComments);
-	const cutoff = new Date(
-		Date.parse(now) - REASONLESS_PLAN_HOLD_MS,
-	).toISOString();
 	const reason = jsonRead(db, items.metadata, ["laneDispatch", "reason"]);
-	const held = and(
+	return and(
 		eq(items.disposition, "accepted"),
 		eq(items.dispatchState, "held"),
 		eq(items.executorType, "external_agent"),
 		sql`${items.riskLevel} IN ('low', 'medium')`,
 		sql`${items.handedInAt} IS NULL AND ${items.reviewWorkItemId} IS NULL`,
 		sql`coalesce(trim(${reason}), '') = ''`,
+	);
+}
+
+async function releaseReasonlessPlanHolds(
+	db: DbQueryClient,
+	now: string,
+	limit: number,
+) {
+	const items = coreTable(db, d1WorkItems);
+	const cutoff = new Date(
+		Date.parse(now) - REASONLESS_PLAN_HOLD_MS,
+	).toISOString();
+	const held = and(
+		planHoldCandidates(db),
 		sql`coalesce(${items.updatedAt}, ${items.createdAt}) <= ${cutoff}`,
 		sql`NOT EXISTS (SELECT 1 FROM work_events e WHERE e.org_id = ${items.orgId} AND e.work_item_id = ${items.id} AND e.occurred_at > ${cutoff})`,
 		sql`NOT EXISTS (SELECT 1 FROM work_item_comments c WHERE c.org_id = ${items.orgId} AND c.work_item_id = ${items.id} AND c.created_at > ${cutoff})`,
 		sql`NOT EXISTS (SELECT 1 FROM work_attempts a WHERE a.org_id = ${items.orgId} AND a.work_item_id = ${items.id} AND (a.outcome IS NULL OR a.finished_at > ${cutoff}))`,
 		sql`NOT EXISTS (SELECT 1 FROM work_interactions i WHERE i.org_id = ${items.orgId} AND i.work_item_id = ${items.id} AND i.status = 'open')`,
+		// A live coordinator's hold is its own to release.
+		sql`NOT ${coordinatorSessionLive(db, cutoff)}`,
 	);
+	return releasePlanHolds(db, now, limit, held, () => ({
+		body: "Released a dispatch-plan hold that had no reason and no activity for 24 hours. The Work can be started again.",
+	}));
+}
+
+/**
+ * The session that planned the Work is the one the platform stamped on it
+ * (`metadata.agentSession`, with its `agentHarness`). It is live while its
+ * Agent-Session record or its status-board report shows it active within the
+ * bound; a session that ended reports nothing live. Both reads use a unique
+ * key index.
+ */
+function coordinatorSessionLive(db: DbQueryClient, cutoff: string) {
+	const items = coreTable(db, d1WorkItems);
+	const session = jsonRead(db, items.metadata, ["agentSession"]);
+	const harness = jsonRead(db, items.metadata, ["agentHarness"]);
+	const agentSessions = coreTable(db, d1ExternalAgentSessions);
+	const boardSessions = coreTable(db, d1WorkAgentSessions);
+	return sql`(
+		EXISTS (SELECT 1 FROM ${agentSessions} x WHERE x.organization_id = ${items.orgId}
+			AND x.harness = ${harness} AND x.external_session_key = ${session}
+			AND x.status = 'active' AND x.last_seen_at > ${cutoff})
+		OR EXISTS (SELECT 1 FROM ${boardSessions} b WHERE b.organization_id = ${items.orgId}
+			AND b.harness = ${harness}
+			AND (b.session_key = ${session} OR b.session_key = substr(${session}, length(${harness}) + 2))
+			AND b.state <> 'ended' AND b.last_event_at > ${cutoff})
+	)`;
+}
+
+async function releaseOrphanedPlanHolds(
+	db: DbQueryClient,
+	now: string,
+	limit: number,
+) {
+	const items = coreTable(db, d1WorkItems);
+	const cutoff = new Date(
+		Date.parse(now) - COORDINATOR_HEARTBEAT_MS,
+	).toISOString();
+	const session = jsonRead(db, items.metadata, ["agentSession"]);
+	const held = and(
+		planHoldCandidates(db),
+		sql`${session} IS NOT NULL AND ${jsonRead(db, items.metadata, ["agentHarness"])} IS NOT NULL`,
+		sql`coalesce(${items.updatedAt}, ${items.createdAt}) <= ${cutoff}`,
+		sql`NOT EXISTS (SELECT 1 FROM work_attempts a WHERE a.org_id = ${items.orgId} AND a.work_item_id = ${items.id} AND a.outcome IS NULL)`,
+		sql`NOT ${coordinatorSessionLive(db, cutoff)}`,
+	);
+	return releasePlanHolds(db, now, limit, held, (row) => ({
+		body: `Released a dispatch-plan hold: its coordinator session ${row.coordinator ?? "(unknown)"} has ended or has not reported for 24 hours. The Work can be started again.`,
+		coordinator: row.coordinator,
+	}));
+}
+
+async function releasePlanHolds(
+	db: DbQueryClient,
+	now: string,
+	limit: number,
+	held: ReturnType<typeof and>,
+	describe: (row: { coordinator: string | null }) => {
+		body: string;
+		coordinator?: string | null;
+	},
+) {
+	const items = coreTable(db, d1WorkItems);
+	const events = coreTable(db, d1WorkEvents);
+	const comments = coreTable(db, d1WorkItemComments);
 	const rows = await db
-		.select({ orgId: items.orgId, id: items.id, version: items.version })
+		.select({
+			orgId: items.orgId,
+			id: items.id,
+			version: items.version,
+			metadata: items.metadata,
+			coordinator: jsonRead(db, items.metadata, ["agentSession"]).as(
+				"plan_coordinator",
+			),
+		})
 		.from(items)
 		.where(held)
-		.orderBy(asc(items.id))
+		.orderBy(asc(items.updatedAt), asc(items.id))
 		.limit(limit);
 	let done = 0;
-	const body =
-		"Released a dispatch-plan hold that had no reason and no activity for 24 hours. The Work can be started again.";
 	for (const row of rows) {
+		const { body, coordinator } = describe({
+			coordinator: row.coordinator as string | null,
+		});
+		// Keep what the owner pinned; the coordinator's note and score go.
+		const plan = isRecord(row.metadata?.laneDispatch)
+			? row.metadata.laneDispatch
+			: {};
+		const kept = Object.fromEntries(
+			["repository", "executor", "model"]
+				.filter((key) => plan[key] !== undefined && plan[key] !== null)
+				.map((key) => [key, plan[key]]),
+		);
 		const [released] = await db.batch([
 			db
 				.update(items)
 				.set({
 					dispatchState: "ready",
-					metadata: jsonWrite(db, items.metadata, ["laneDispatch"], null),
+					metadata: jsonWrite(
+						db,
+						items.metadata,
+						["laneDispatch"],
+						Object.keys(kept).length ? kept : null,
+					),
 					updatedAt: now,
 				})
 				.where(and(held, eq(items.orgId, row.orgId), eq(items.id, row.id)))
@@ -342,7 +451,7 @@ async function releaseReasonlessPlanHolds(
 						actorType: sql<string>`'system'`.as("actor_type"),
 						actorId: sql<string>`'tedix'`.as("actor_id"),
 						payload:
-							sql<string>`${jsonParameter(db, { reason: body, workItemVersion: row.version })}`.as(
+							sql<string>`${jsonParameter(db, { reason: body, workItemVersion: row.version, ...(coordinator ? { coordinatorSession: coordinator } : {}) })}`.as(
 								"payload",
 							),
 						occurredAt: sql<string>`${now}`.as("occurred_at"),
