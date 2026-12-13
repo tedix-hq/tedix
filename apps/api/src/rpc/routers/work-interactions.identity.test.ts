@@ -710,6 +710,115 @@ describe("Work interaction canonical actor projections", () => {
 		sqlite.close();
 	});
 
+	it("allows only the live Attempt's session to read a linked answer as executor", async () => {
+		const { sqlite, owner, target } = fixture();
+		const db = createD1Facade(sqlite);
+		const now = new Date();
+		const startedAt = now.toISOString();
+		const expires = new Date(now.getTime() + 60_000).toISOString();
+		const credentialExpires = new Date(now.getTime() + 600_000).toISOString();
+		const otherWorkId = crypto.randomUUID();
+		const principalId = crypto.randomUUID();
+		const activeSessionId = crypto.randomUUID();
+		const otherSessionId = crypto.randomUUID();
+		const runner = (sessionId: string) =>
+			createRouterClient(workInteractionsContractRouter, {
+				context: {
+					db: createDbClient(db),
+					env: { ENVIRONMENT: "test", DB: db },
+					organizationId: ORG_ID,
+					serviceBindingPrincipal: "mcp-edge",
+					url: new URL("https://api.test/rpc/workInteractions/get"),
+					headers: new Headers({
+						"X-Service-Binding": "true",
+						"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+						"X-Tedix-External-Agent-Principal-Id": principalId,
+						"X-Tedix-External-Agent-Session-Id": sessionId,
+						"X-Tedix-External-Agent-Client-Record-Id": `client-${sessionId}`,
+						"X-Tedix-Tedi-Scopes": "mcp:messaging.read",
+					}),
+				} as BaseContext,
+			});
+		try {
+			sqlite.exec(`
+				UPDATE work_items SET disposition='accepted' WHERE id='${WORK_ITEM_ID}';
+				INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision)
+					VALUES ('${otherWorkId}','${ORG_ID}','Unrelated Work','${startedAt}','test');
+				INSERT INTO external_agent_principals (id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+					VALUES ('${principalId}','${ORG_ID}','runner','Runner','aih_m2m','fixture','platform','fixture');
+				INSERT INTO external_agent_sessions (id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+					VALUES ('${activeSessionId}','${ORG_ID}','${principalId}','codex:runner','codex','1','fixture','fixture','1','explicit','${startedAt}','${startedAt}'),
+						('${otherSessionId}','${ORG_ID}','${principalId}','codex:other','codex','1','fixture','fixture','1','explicit','${startedAt}','${startedAt}');
+				INSERT INTO external_agent_mcp_credentials (id,organization_id,principal_id,session_id,client_record_id,mcp_server_id,mcp_server_url,issued_at,expires_at)
+					VALUES ('credential-1','${ORG_ID}','${principalId}','${activeSessionId}','client-${activeSessionId}','server','https://mcp.example.test','${startedAt}','${credentialExpires}'),
+						('credential-2','${ORG_ID}','${principalId}','${otherSessionId}','client-${otherSessionId}','server','https://mcp.example.test','${startedAt}','${credentialExpires}');
+			`);
+			const request = await createTargetedInteraction(owner);
+			const question = {
+				kind: "question" as const,
+				subject: "Need an answer",
+				prompt: "What should we do next?",
+				reason: "The recipient is responsible for this decision.",
+				requestedFrom: { type: "user" as const, id: "target-id" },
+			};
+			const unrelated = await owner.create({
+				...question,
+				workItemId: otherWorkId,
+			});
+			const privateQuestion = await owner.create({
+				...question,
+				workItemId: WORK_ITEM_ID,
+				metadata: {
+					schema: "tedix.decision-capture.v1",
+					triage: { status: "ok" },
+				},
+			});
+			const body = "Continue with the reviewed plan.";
+			await target.respond({
+				requestId: request.id,
+				expectedRequestVersion: request.version,
+				responseKind: "answer",
+				body,
+				resolvesRequest: true,
+			});
+			sqlite.exec(`
+				INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+					SELECT 'admission',org_id,id,version,admission_spec_revision,'external_agent','${principalId}','${activeSessionId}','codex:runner','admitted','${startedAt}','${expires}','${startedAt}'
+					FROM work_items WHERE id='${WORK_ITEM_ID}';
+				INSERT INTO work_attempts (id,admission_id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at)
+					VALUES ('attempt','admission','${ORG_ID}','${WORK_ITEM_ID}','external_agent','${principalId}','${activeSessionId}','codex:runner',1,'${startedAt}','${startedAt}','${expires}');
+			`);
+
+			const active = runner(activeSessionId);
+			await expect(
+				active.get({ requestId: request.id }),
+			).resolves.toMatchObject({
+				request: { id: request.id, workItemId: WORK_ITEM_ID },
+				effectiveState: "resolved",
+				canRespond: false,
+				canCancel: false,
+				responses: { data: [{ body, resolvesRequest: true }] },
+			});
+			for (const requestId of [unrelated.id, privateQuestion.id]) {
+				await expect(active.get({ requestId })).rejects.toMatchObject({
+					code: "FORBIDDEN",
+				});
+			}
+			await expect(
+				runner(otherSessionId).get({ requestId: request.id }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			vi.setSystemTime(new Date(expires));
+			await expect(active.get({ requestId: request.id })).rejects.toMatchObject(
+				{
+					code: "FORBIDDEN",
+				},
+			);
+		} finally {
+			vi.useRealTimers();
+			sqlite.close();
+		}
+	});
+
 	it("keeps captured messages out of other admins' detail and organization audit", async () => {
 		const { owner, target } = fixture();
 		const request = await owner.create({

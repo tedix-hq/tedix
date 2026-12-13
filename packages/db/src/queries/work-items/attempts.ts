@@ -91,27 +91,29 @@ import {
 	noteWorkItemChange,
 } from "../../core-store/work-change";
 
-export async function getAuthoritativeWorkItemAttempt(
+async function findAuthoritativeWorkItemAttempt(
 	db: DbQueryClient,
 	params: {
 		orgId: string;
 		workItemId: string;
-		attemptId: string;
+		attemptId?: string;
 		executor?: WorkExecutor;
 		sessionId?: string;
 		externalSessionKey?: string;
 		at?: string;
 	},
-): Promise<WorkAttempt> {
+) {
 	const at = params.at ?? new Date().toISOString();
 	const workAttempts = coreTable(db, d1WorkAttempts);
-	const attempt = (
+	return (
 		await db
 			.select()
 			.from(workAttempts)
 			.where(
 				and(
-					eq(workAttempts.id, params.attemptId),
+					params.attemptId === undefined
+						? undefined
+						: eq(workAttempts.id, params.attemptId),
 					eq(workAttempts.orgId, params.orgId),
 					eq(workAttempts.workItemId, params.workItemId),
 					params.executor
@@ -133,6 +135,46 @@ export async function getAuthoritativeWorkItemAttempt(
 			)
 			.limit(1)
 	)[0];
+}
+
+export async function hasAuthoritativeExternalWorkItemAttempt(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		executorId: string;
+		sessionId: string;
+		externalSessionKey: string;
+	},
+): Promise<boolean> {
+	if (!params.executorId || !params.sessionId || !params.externalSessionKey)
+		return false;
+	return Boolean(
+		await findAuthoritativeWorkItemAttempt(db, {
+			orgId: params.orgId,
+			workItemId: params.workItemId,
+			executor: { type: "external_agent", id: params.executorId },
+			sessionId: params.sessionId,
+			externalSessionKey: params.externalSessionKey,
+		}),
+	);
+}
+
+export async function getAuthoritativeWorkItemAttempt(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		attemptId: string;
+		executor?: WorkExecutor;
+		sessionId?: string;
+		externalSessionKey?: string;
+		at?: string;
+	},
+): Promise<WorkAttempt> {
+	const attempt = params.attemptId
+		? await findAuthoritativeWorkItemAttempt(db, params)
+		: undefined;
 	if (!attempt)
 		throw new WorkFactoryError(
 			"STALE_ATTEMPT",

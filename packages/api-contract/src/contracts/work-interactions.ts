@@ -218,7 +218,7 @@ export const workInteractionsContract = oc
 				path: "/{requestId}",
 				summary: "Get a Work request",
 				description:
-					"Read a request from your inbox (list_work_interactions) or outbox (list_work_interaction_outbox) using the row's request.id. Access to the related Work Item alone does not grant access to the request. After a refusal, use your own lists instead of retrying the ID.",
+					"Read a request from your inbox (list_work_interactions) or outbox (list_work_interaction_outbox) using its request.id. An external agent with a live Attempt can also read requests linked to that Attempt's Work Item, except private session questions.",
 			})
 			.input(GetWorkInteractionInputSchema)
 			.output(GetWorkInteractionResultSchema),

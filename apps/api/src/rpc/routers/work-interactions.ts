@@ -7,6 +7,7 @@ import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card
 import { outboundRouter } from "./work-outbound";
 import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import {
 	cancelWorkInteraction,
 	getWorkInteraction,
@@ -132,6 +133,7 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 		const delegatedOwner = DelegatedApprovalReceiptSchema.safeParse(
 			request.metadata.delegatedApproval,
 		).data?.ownerId;
+		let canReadAsExecutor = false;
 		if (
 			!isTarget &&
 			!isCreator &&
@@ -142,11 +144,22 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 					ErrorCodes.FORBIDDEN,
 					"You are neither the recipient nor the creator of this private session question. Use your request inbox or outbox instead.",
 				);
-			await requireOwnerAdminWorkReader(
-				context,
-				orgId,
-				"You are neither the recipient nor the creator of this request. Use your request inbox or outbox instead. Reading another participant's Work request",
-			);
+			canReadAsExecutor =
+				actor.type === "external_agent" &&
+				!!request.workItemId &&
+				(await hasAuthoritativeExternalWorkItemAttempt(context.db, {
+					orgId,
+					workItemId: request.workItemId,
+					executorId: actor.id,
+					sessionId: actor.sessionId,
+					externalSessionKey: actor.externalSessionKey,
+				}));
+			if (!canReadAsExecutor)
+				await requireOwnerAdminWorkReader(
+					context,
+					orgId,
+					"You are neither the recipient nor the creator of this request. Use your request inbox or outbox instead. Reading another participant's Work request",
+				);
 		}
 		const pilot = organizationInteractionPilot(context.env, request);
 		const history = pilot
@@ -167,7 +180,12 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 							afterRespondedAt: input.responseCursor?.at,
 							afterId: input.responseCursor?.id,
 						}),
-				getLatestReplyDraft(context.db, { orgId, interactionId: request.id }),
+				canReadAsExecutor
+					? null
+					: getLatestReplyDraft(context.db, {
+							orgId,
+							interactionId: request.id,
+						}),
 				getWorkInteractionAttention(context.db, {
 					orgId,
 					interactionId: request.id,
