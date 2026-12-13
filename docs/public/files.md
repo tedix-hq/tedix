@@ -1,0 +1,180 @@
+---
+sidebar:
+  order: 37
+title: "Files"
+topic: "Platform"
+resource_type: guide
+description: "What lands in Files, how to open, edit, version, share and export a document, sheet or slide, and how an agent's changes appear."
+summary: "A member's guide to the Files page: the documents, sheets, slides and apps your organization keeps, their versions, sharing and export"
+read_when:
+  - Finding a document, sheet or slide that a person or agent made
+  - Editing, versioning, sharing or exporting a file in Tedix OS
+  - Checking what an agent changed in a file and who can see it
+visibility: public
+---
+
+# Files
+
+Files is the library for things your team makes in Tedix OS. It lists the
+documents, sheets and slides that people and agents create, with their
+versions, sharing and export. Open **Files** in the sidebar to see them.
+
+Files shows what you may see: the files you made, the files shared with
+your team, and files in workspaces you can open. Each file belongs to a
+[workspace](./workspaces.md) unless it was saved outside one.
+
+## What lands in Files
+
+- **Documents** (text you write and revise), **Sheets** and **Slides**.
+  Agents and people create them the same way.
+- **Videos**, which you can open and export as PDF or PNG.
+- **Apps**, which are small tools built for a workspace. They are listed
+  with the files, under the Apps filter.
+- **Archived** files, which you can restore.
+
+Each file shows its type, its title, when it changed, and who made it. A
+card says **Created by you**, **Shared by a teammate**, **Shared by an
+agent**, **Shared by a tedi** or **Shared by automation**. A tedi is a
+named agent that belongs to your organization.
+
+## Find a file
+
+On the Files page:
+
+- Use the type filters across the top: **All**, **Documents**, **Sheets**,
+  **Slides**, **Videos**, **Apps** and **Archived**. Each shows a count.
+- Use the scope menu to choose **Yours and shared**, **Created by you**
+  or **Shared in team**.
+- Type in **Search** to find a file by its title.
+- Switch between **List view** and **Grid view** with the icons at the top right.
+
+## Open and edit a file
+
+Select a file to open it. The page shows its title, type, version number,
+when it last changed, any revision note, who made it, and a **Source** link
+to the run that made it, when there is one.
+
+Documents, sheets and slides are edited inside their workspace:
+
+1. Open the file.
+2. If the file is in an active workspace, Tedix opens it in that workspace's
+   editor. The file's own page does this for you.
+3. Make your changes and save. Each save makes a new version.
+
+A file outside a workspace opens for reading on its own page. To edit a
+file, you need author access to Tedix OS. A workspace that is view-only for
+you hides the edit actions.
+
+To make a new file, select **New** on the Files page. You can upload a file
+or create a document, a sheet or slides. Give it a title and choose the
+workspace it belongs to.
+
+To rename a file, open its **More actions** menu and choose **Rename**.
+Titles can be up to 120 characters. A new title shows to every member who
+can see the file.
+
+## Versions
+
+Every save of a document, sheet or slide is a version. Older versions stay
+readable.
+
+To see them, open the file and choose **Version history** from the file's
+menu. The list shows each version with its time, and marks the current one
+with a **Current** badge. Select a version to see **Changes from the current
+version**, which lists the changed parts.
+
+To go back to an earlier version, choose **Restore** on that version and
+confirm. Restoring does not delete anything. The old content is saved as a
+new version, with the note **Restored version** and its number. You can
+return to the newest version the same way.
+
+Use the revision note to say why you changed a file. The note appears on
+the file's page.
+
+## Share a file
+
+Select **Share** on a file to create a link. Choose who can open it:
+
+- **Only people you invite**: they sign in with the email address you add.
+- **People in your organization**: they sign in with their organization account.
+- **Anyone with the link**: anyone with the address can open it, without
+  signing in. Use this only for content that is safe to show outside your
+  organization.
+
+Shared file links are read-only. The people who open a link can read the
+file but cannot change it. You can also choose:
+
+- **Link shows**: the **Latest version**, which follows later saves, or
+  **This version**, which stays on the version you have now.
+- A **note** for yourself and an optional **expiry date**.
+
+Copy the link after you create it. To stop sharing, **turn off** the link.
+Its address is kept, so you can turn it back on. **Delete link** removes it
+for good, and that cannot be undone.
+
+## Export a file
+
+Select **Export** on a file to download it. The formats depend on the type:
+
+| File type | Formats                                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------- |
+| Document  | PDF, PNG, Word (.docx), Markdown (.md), HTML, and PDF with title and revision                                        |
+| Sheet     | PDF, PNG, Excel (.xlsx), CSV (all sheets), one CSV per sheet when there are several, and PDF with title and revision |
+| Slides    | PDF, PNG, PowerPoint (.pptx), HTML                                                                                   |
+| Video     | PDF, PNG                                                                                                             |
+
+When a drive is connected to your account, the Export menu also lists it.
+Choosing it saves a copy of a document, sheet or slide to that drive in its
+office format: Word for documents, Excel for sheets and PowerPoint for slides.
+
+The export is a copy at that moment. Later changes to the file do not
+change a download you already have.
+
+## Other file actions
+
+From a file's menu you can also:
+
+- **Duplicate** the file. The copy opens right away.
+- **Move to workspace…** to put the file in another workspace you can edit.
+- **Archive** a file. It moves to **Archived** and leaves the main list.
+- **Restore** an archived file, or **Delete permanently**, which removes it
+  for good.
+
+## How an agent's changes appear
+
+An agent can create files and change them in a workspace's chat, or when a
+skill runs. Its changes show in Files the same way a person's do:
+
+- **Each save is a version.** The agent's change appears as a new version,
+  with its revision note. Open **Version history** to see what changed.
+- **The file records who made it.** The file's details show **Made by**, the
+  skill that made the change. **See how it was made** opens the run, so you
+  can read the steps.
+- **The card says who shared it.** A file the agent created shows
+  **Shared by an agent** or **Shared by a tedi**.
+- **Review depends on the chat's approval mode.** In a workspace chat set to
+  ask first, an agent's change to a document, sheet or slide waits as a
+  review card in the conversation until someone approves it. In Auto, the
+  change is saved directly. Either way, you can restore an earlier version.
+- **The workspace Activity view lists recent file changes.** It is not a full
+  log of everything an agent did. Open the conversation to see every step
+  and approval.
+
+If an agent's change is not what you wanted, open **Version history**, pick
+the version you want and choose **Restore**. Then ask the agent for the
+change you need, or edit the file yourself.
+
+## Limits
+
+- Files you cannot access do not appear for you.
+- Archived files stay out of the main list until you restore them.
+- An agent or a link cannot change a file unless its workspace and approval
+  settings allow it. See [Workspaces](./workspaces.md) for approval modes.
+- A deleted or permanently removed file cannot be recovered from Tedix.
+  Restore a version or an archived file first if you may need it again.
+
+## Related guides
+
+- [Keep chats, files and apps together in a workspace](./workspaces.md)
+- [See what an agent may do and who approves](./workers-and-governance.md)
+- [Look up Tedix terms](./concepts.md)

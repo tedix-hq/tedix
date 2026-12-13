@@ -22,6 +22,9 @@ it holds its own data and runs its own agent in the same place. A question
 asked in a workspace is answered next to its data, not relayed to a shared
 service and back.
 
+The documents, sheets and slides in a workspace appear in
+[Files](./files.md), where you can open, version, share and export them.
+
 Workspaces belong to the organization. A workspace still links to Work
 projects, carries installed apps and connected resources, and a tedi can
 work inside one as a guest under its own name and permissions. The things a
