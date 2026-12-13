@@ -614,6 +614,20 @@ export function WorkspaceCalendarCoordinator({
 			await refresh();
 		},
 	});
+	const enableMonitoring = useMutation({
+		mutationFn: (saved: Configuration) =>
+			osApi.calendarCoordinator.activate({
+				id: saved.id,
+				expectedRevision: saved.revision,
+				actions: saved.actions,
+			}),
+		onSuccess: async (result) => {
+			setConfiguration(result);
+			setPlan(null);
+			setUndoReviewed(false);
+			await refresh();
+		},
+	});
 	const apply = useMutation({
 		mutationFn: async () => {
 			if (
@@ -732,6 +746,7 @@ export function WorkspaceCalendarCoordinator({
 		configure.isPending ||
 		preview.isPending ||
 		enable.isPending ||
+		enableMonitoring.isPending ||
 		disable.isPending ||
 		revoke.isPending ||
 		apply.isPending ||
@@ -781,6 +796,7 @@ export function WorkspaceCalendarCoordinator({
 				{configuration && (
 					<>
 						<Badge
+							role="status"
 							variant={configuration.mode === "active" ? "warning" : "outline"}
 						>
 							{coordinatorStatusText(
@@ -788,6 +804,33 @@ export function WorkspaceCalendarCoordinator({
 								status.data?.monitoring,
 							)}
 						</Badge>
+						{status.isSuccess &&
+							status.data.configuration.mode === "active" &&
+							status.data.monitoring !== "active" && (
+								<div>
+									<Button
+										type="button"
+										variant="outline"
+										disabled={busy || dirty}
+										onClick={() =>
+											enableMonitoring.mutate(status.data.configuration)
+										}
+									>
+										{enableMonitoring.isPending
+											? "Turning on monitoring…"
+											: "Turn on monitoring"}
+									</Button>
+								</div>
+							)}
+						{enableMonitoring.isError && (
+							<Alert
+								variant="destructive"
+								description={errorMessage(
+									enableMonitoring.error,
+									"Calendar monitoring could not be turned on. Try again.",
+								)}
+							/>
+						)}
 						{status.data && (
 							<Text as="p" tone="secondary">
 								{status.data.message} Last result:{" "}

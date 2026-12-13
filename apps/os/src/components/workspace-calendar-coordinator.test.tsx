@@ -1,10 +1,36 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	CalendarPreview,
+	WorkspaceCalendarCoordinator,
 	declaredCalendarTools,
 	type BoundCalendarResource,
 } from "./workspace-calendar-coordinator";
+
+const mocks = vi.hoisted(() => ({
+	list: vi.fn(),
+	status: vi.fn(),
+	activate: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({
+	osApi: {
+		calendarCoordinator: {
+			...mocks,
+			supportedAccounts: async () => [],
+		},
+		osWorkspaces: { resources: { list: async () => ({ items: [] }) } },
+		tedis: { list: async () => ({ data: [] }) },
+		skills: {
+			listByOrg: async () => ({ entries: [] }),
+			get: async () => ({ entry: null }),
+		},
+		personalResourceDelegations: { list: async () => [] },
+	},
+}));
+
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
 const RESOURCE = "22222222-2222-4222-8222-222222222222";
 const ACCOUNT = "33333333-3333-4333-8333-333333333333";
@@ -66,3 +92,71 @@ describe("calendar coordinator privacy and consent", () => {
 		expect(html).not.toContain("private-source-event");
 	});
 });
+
+it.each(["not_installed", "needs_attention"])(
+	"turns on monitoring from %s using the saved review and shows the refreshed status",
+	async (monitoring) => {
+		const configuration = {
+			id: "44444444-4444-4444-8444-444444444444",
+			revision: 7,
+			mode: "active",
+			actions: ["create"],
+			tediId: "worker",
+			skillId: "skill",
+			skillRevision: 2,
+			rollingDays: 30,
+			calendars: [],
+		};
+		const status = {
+			configuration,
+			monitoring,
+			message: "Calendar blocking enabled.",
+			lastReceipt: null,
+		};
+		const updated = { ...configuration, revision: 8 };
+		mocks.list.mockReset().mockResolvedValue([configuration]);
+		mocks.status.mockReset().mockResolvedValue(status);
+		mocks.activate.mockReset().mockImplementation(async () => {
+			mocks.status.mockResolvedValue({
+				...status,
+				configuration: updated,
+				monitoring: "active",
+			});
+			return updated;
+		});
+		const client = new QueryClient();
+		const host = document.createElement("div");
+		document.body.appendChild(host);
+		const root = createRoot(host);
+		const monitoringButton = () =>
+			Array.from(host.querySelectorAll("button")).find(
+				(button) => button.textContent === "Turn on monitoring",
+			);
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<WorkspaceCalendarCoordinator workspaceId={WORKSPACE} />
+					</QueryClientProvider>,
+				);
+			});
+			await vi.waitFor(() => expect(monitoringButton()?.disabled).toBe(false));
+			await act(async () => monitoringButton()!.click());
+			expect(mocks.activate).toHaveBeenCalledExactlyOnceWith({
+				id: configuration.id,
+				expectedRevision: configuration.revision,
+				actions: ["create"],
+			});
+			await vi.waitFor(() => {
+				expect(host.querySelector('[role="status"]')?.textContent).toContain(
+					"incoming changes are monitored",
+				);
+				expect(monitoringButton()).toBeUndefined();
+			});
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			host.remove();
+		}
+	},
+);
