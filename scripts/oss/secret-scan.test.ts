@@ -254,6 +254,24 @@ describe("public secret scan", () => {
 		).toEqual([3, 5]);
 	});
 
+	test("requires both native UUIDs and the exact encoding for a delegated T3 session", () => {
+		const command = "22222222-2222-4222-8222-222222222222";
+		const task = "33333333-3333-4333-8333-333333333333";
+		const message = `fix: a
+
+Work-Item: 11111111-1111-4111-8111-111111111111
+Agent-Session: t3:thread:delegated-task:command%3Amcp%3A${command}%3Adelegate-task%3A${task}`;
+		expect(trailerFindings(message)).toEqual([]);
+		for (const invalid of [
+			message.replace(command, "unknown"),
+			message.replace(task, "unknown"),
+			message.replace(/Agent-Session: [^:]+:/, "Agent-Session: codex:"),
+			decodeURIComponent(message),
+			message + "-review",
+		])
+			expect(trailerFindings(invalid)).toEqual([4]);
+	});
+
 	test("fails closed when origin/main is missing for an existing ref", () => {
 		const root = fixture({ "src/index.ts": "export {};\n" });
 		const base = commitFixture(root, "Ada Codex|ada@acme.dev", "chore: base");

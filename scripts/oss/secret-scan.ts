@@ -640,6 +640,12 @@ export interface PushRange {
 
 const TRAILER_LINE = /^(Work-Item|Agent-Session):\s*(.*)$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A delegated T3 thread encodes both the MCP command and task UUIDs.
+const UUID_V4 =
+	/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/;
+const T3_DELEGATED_SESSION = new RegExp(
+	`^[t]3:thread:delegated-task:command%3Amcp%3A${UUID_V4.source}%3Adelegate-task%3A${UUID_V4.source}$`,
+);
 // OpenCode generates ses_ + 12 lowercase hex characters + 14 base62 characters.
 const HARNESS_SESSION =
 	/^(?:[a-z][a-z0-9-]*:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|codex:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:owner-host|devin:[a-z]+-[a-z]+|opencode:ses_[0-9a-f]{12}[0-9A-Za-z]{14})$/;
@@ -666,7 +672,9 @@ export function trailerFindings(message: string): number[] {
 		const value = (match[2] ?? "").trim();
 		found.set(key, [...(found.get(key) ?? []), index + 1]);
 		const valid =
-			key === "work-item" ? UUID.test(value) : HARNESS_SESSION.test(value);
+			key === "work-item"
+				? UUID.test(value)
+				: HARNESS_SESSION.test(value) || T3_DELEGATED_SESSION.test(value);
 		if (!valid || index < lastBlockStart) bad.push(index + 1);
 	}
 	for (const [key, at] of found) {
