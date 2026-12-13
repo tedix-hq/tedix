@@ -194,10 +194,35 @@ export function isProviderAuthFailure(message: string | undefined): boolean {
 export const PROVIDER_ROUTE_FAILURE_NOTE =
 	"OpenCode model route unavailable (provider.no-route)";
 
+export const PROVIDER_PERMISSION_FAILURE_NOTE =
+	"Model provider account is missing a permission (provider.setup)";
+
+/**
+ * The cloud permission the provider account lacks. Bedrock reports a model
+ * it cannot subscribe to as "... is not authorized to perform:
+ * aws-marketplace:Subscribe ...", which OpenCode labels provider.auth.
+ */
+export function missingProviderPermission(message: string | undefined) {
+	return message?.match(
+		/\bnot authorized to perform:?\s+([a-z][\w-]*:[\w*-]+)/i,
+	)?.[1];
+}
+
+/** A plain note naming the missing permission; the model itself is fine. */
+export function providerPermissionFailureNote(permission: string) {
+	return `${PROVIDER_PERMISSION_FAILURE_NOTE}: grant ${permission} to the provider account this runner uses. This is provider setup, not a model failure, and other models on the same provider keep running.`;
+}
+
 /** Call only on provider error events or the lane's failure marker. */
 export function openCodeProviderFailureNote(
 	message: string | undefined,
 ): string | undefined {
+	const permission =
+		missingProviderPermission(message) ??
+		(message?.includes(PROVIDER_PERMISSION_FAILURE_NOTE)
+			? message.match(/: grant (\S+) to the provider account/)?.[1]
+			: undefined);
+	if (permission) return providerPermissionFailureNote(permission);
 	if (isProviderAuthFailure(message)) return PROVIDER_AUTH_FAILURE_NOTE;
 	if (message && /\bprovider\.no-route\b/.test(message))
 		return PROVIDER_ROUTE_FAILURE_NOTE;

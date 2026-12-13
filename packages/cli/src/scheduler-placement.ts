@@ -589,9 +589,11 @@ export function routeLocalWork(
 				rejected.push(`t3/${selected.provider}: provider is unavailable`);
 				return;
 			}
-			// An instance-wide backoff (sign-in, setup) holds every provider in it.
+			// An instance-wide backoff (sign-in, setup) holds every provider in it;
+			// a missing account permission holds only its own model route.
 			const backoff = [
 				budget?.providerBackoffs?.[providerKey],
+				budget?.providerBackoffs?.[`${selected.provider}/${selected.model}`],
 				providerKey === selected.provider
 					? undefined
 					: budget?.providerBackoffs?.[selected.provider],

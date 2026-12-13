@@ -110,6 +110,7 @@ import {
 	localExecutors,
 	openCodeProviderFailureNote,
 	PROVIDER_AUTH_FAILURE_NOTE,
+	PROVIDER_PERMISSION_FAILURE_NOTE,
 	PROVIDER_ROUTE_FAILURE_NOTE,
 	resumeThenFresh,
 	isProviderAuthFailure,
@@ -764,6 +765,7 @@ export class WorkRunner {
 		limitMessages?: string[],
 	) {
 		const auth = providerFailure === PROVIDER_AUTH_FAILURE_NOTE;
+		const setup = providerFailure?.startsWith(PROVIDER_PERMISSION_FAILURE_NOTE);
 		const limited = this.recordLimit(
 			executor,
 			message,
@@ -771,6 +773,7 @@ export class WorkRunner {
 			hostProvider,
 			limitMessages,
 		);
+		if (setup) return "provider_setup";
 		if (providerFailure) return auth ? "provider_auth" : "provider_route";
 		if (limited) return "provider_quota";
 	}
@@ -6110,12 +6113,16 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			// Older lanes may leave the provider error as bare JSON instead of a marker.
 			const runMessage = receipt.telemetry?.finalMessage ?? "";
 			const providerFailure = openCodeProviderFailureNote(runMessage);
+			const setupFailure =
+				providerFailure?.startsWith(PROVIDER_PERMISSION_FAILURE_NOTE) &&
+				!/^\s*TEDIX_LANE_RESULT\b/m.test(runMessage);
 			const providerFault =
 				exit !== 0 &&
 				!run.stop &&
 				!receipt.approvalWait &&
 				!!providerFailure &&
-				(runMessage.includes(PROVIDER_AUTH_FAILURE_NOTE) ||
+				(setupFailure ||
+					runMessage.includes(PROVIDER_AUTH_FAILURE_NOTE) ||
 					runMessage.includes(PROVIDER_ROUTE_FAILURE_NOTE) ||
 					(executorTraits.providerFailureDiagnostics &&
 						runMessage.trimStart().startsWith("{")) ||
@@ -6146,7 +6153,9 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					runMessage,
 					providerFault ? providerFailure : undefined,
 					executorTraits.perProviderBackoff
-						? t3ProviderKey(thread.modelProvider, thread.model)
+						? setupFailure
+							? `${thread.modelProvider}/${thread.model}`
+							: t3ProviderKey(thread.modelProvider, thread.model)
 						: undefined,
 					definition?.limitMessages,
 				);
@@ -6155,6 +6164,9 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						category: refusal,
 						step: "execution",
 						source: "runner",
+						...(refusal === "provider_setup" && providerFailure
+							? { detail: providerFailure }
+							: {}),
 					};
 					if (refusal === "provider_quota" && receipt.routing)
 						receipt.routing.capacityRefused = true;

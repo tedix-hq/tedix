@@ -1,8 +1,26 @@
 import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-routing";
 import { describe, expect, it } from "bun:test";
+import {
+	openCodeProviderFailureNote,
+	PROVIDER_AUTH_FAILURE_NOTE,
+} from "./lane-routing";
 import { routeLocalWork } from "./scheduler-placement";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 import { readOrganizationRoutingProfile } from "./runner-policy-client";
+
+it("names a missing provider permission instead of reporting a sign-in failure", () => {
+	// OpenCode labels Bedrock's Marketplace refusal provider.auth (status 401).
+	const raw =
+		'{"type":"provider.auth","status":401,"message":"Your subscription to the model could not be established. Reason: AccessDeniedError [AccessDeniedException]: User: arn:aws:iam::123456789012:user/runner is not authorized to perform: aws-marketplace:Subscribe on resource: * because no identity-based policy allows the aws-marketplace:Subscribe action."}';
+	const note = openCodeProviderFailureNote(raw)!;
+	expect(note).not.toBe(PROVIDER_AUTH_FAILURE_NOTE);
+	expect(note).toContain("grant aws-marketplace:Subscribe");
+	// The lane's wrapped final message reads back as the same setup failure.
+	expect(openCodeProviderFailureNote(`${note}: rejected.`)).toBe(note);
+	expect(openCodeProviderFailureNote('{"type":"provider.auth"}')).toBe(
+		PROVIDER_AUTH_FAILURE_NOTE,
+	);
+});
 
 it("reads the selected organization's routing mode and saved route preferences", async () => {
 	const mode = {

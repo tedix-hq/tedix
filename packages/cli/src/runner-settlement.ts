@@ -716,7 +716,16 @@ export class RunnerSettlement {
 					break;
 			}
 		}
-		note = [note, result?.summary, result?.note].filter(Boolean).join("\n");
+		note = [
+			receipt.failure?.category === "provider_setup"
+				? receipt.failure.detail
+				: undefined,
+			note,
+			result?.summary,
+			result?.note,
+		]
+			.filter(Boolean)
+			.join("\n");
 		// Incomplete outcomes and invalid CI declarations settle rejected.
 		// Ordinary Work can retry, subject to the failed/rejected streak wait;
 		// policy-managed lanes block a rejected verdict on this revision.

@@ -142,6 +142,7 @@ interface RunnerFailure {
 		| "credential_exchange"
 		| "provider_auth"
 		| "provider_route"
+		| "provider_setup"
 		| "provider_quota"
 		| "provider_stall"
 		| "stale_receipt"
