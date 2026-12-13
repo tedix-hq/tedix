@@ -114,16 +114,21 @@ export const facetTools = {
 			await this.ensureIdentity();
 			if (!this.state.tediId || !this.state.orgId)
 				throw new Error("Runtime admission requires stored tenant identity");
-			if (!readStoredRuntimeAdmission(this.ctx.storage, this.ctx.id.toString()))
-				throw new Error(
-					"Tool registry restoration requires existing runtime admission",
-				);
-			const admission = new RuntimeAdmissionDO(this.ctx.storage, {
-				objectId: this.ctx.id.toString(),
-				tediId: this.state.tediId,
-				orgId: this.state.orgId,
-			});
-			const accepted = await admission.assertAcceptedTurn({
+			// Dispatch admits a turn without a gate on an object that was never
+			// initialized for runtime admission (`runtimeAdmission()` is null), so
+			// restoration follows the same rule. The journaled dispatch and the
+			// active-turn check above remain the authority.
+			const admission = readStoredRuntimeAdmission(
+				this.ctx.storage,
+				this.ctx.id.toString(),
+			)
+				? new RuntimeAdmissionDO(this.ctx.storage, {
+						objectId: this.ctx.id.toString(),
+						tediId: this.state.tediId,
+						orgId: this.state.orgId,
+					})
+				: null;
+			const accepted = await admission?.assertAcceptedTurn({
 				runId,
 				sessionKey: params.sessionKey,
 				principalId: this.state.tediId,
@@ -154,13 +159,15 @@ export const facetTools = {
 					);
 					if (
 						JSON.stringify(current?.params) !== originalParams ||
-						accepted.owner.tediId !== this.state.tediId ||
-						accepted.owner.orgId !== this.state.orgId
+						(accepted &&
+							(accepted.owner.tediId !== this.state.tediId ||
+								accepted.owner.orgId !== this.state.orgId))
 					)
 						throw new Error(
 							"Original tool registry dispatch changed during restoration",
 						);
-					admission.assertAcceptedTurnSync({ runId, expected: accepted });
+					if (admission && accepted)
+						admission.assertAcceptedTurnSync({ runId, expected: accepted });
 					this.activeFacetTurnTools.set(
 						runId,
 						params.executionRestriction
