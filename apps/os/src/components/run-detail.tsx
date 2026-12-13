@@ -507,7 +507,7 @@ export function RunDetailPage() {
 			<RunTimeline runId={runId} />
 			<Collapsible>
 				<CollapsibleDefaultTrigger>
-					Tool receipts and supporting records
+					Tool calls and supporting records
 				</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
 					<div className="grid gap-6">

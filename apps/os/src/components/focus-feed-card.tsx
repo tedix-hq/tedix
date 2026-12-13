@@ -515,7 +515,7 @@ export function FeedCard({
 								<div
 									id={receiptId}
 									role="region"
-									aria-label="Receipt"
+									aria-label={OS_COPY.feed.details}
 									hidden={!receipt}
 								>
 									{receipt && (
@@ -531,7 +531,7 @@ export function FeedCard({
 												{item.explanation}
 											</Text>
 											<Link variant="record" href={item.source}>
-												Open receipt
+												{OS_COPY.feed.source}
 											</Link>
 										</div>
 									)}

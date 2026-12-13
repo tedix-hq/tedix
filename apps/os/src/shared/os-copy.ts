@@ -743,7 +743,7 @@ const ENGLISH_COPY = {
 			workCreated: "Work created.",
 			workFailed: "Could not create Work.",
 			sinceLooked: (sentence: string) => `Since you looked: ${sentence}`,
-			nothingSinceLooked: "No new receipts since you looked.",
+			nothingSinceLooked: "No new activity since you last looked.",
 			status: {
 				finished: "Finished",
 				unfinished: "Didn't finish",
@@ -774,7 +774,7 @@ const ENGLISH_COPY = {
 		mute: "Not for me",
 		comment: "Comment",
 		work: "Turn into Work",
-		source: "Open receipt",
+		source: "Open record",
 		deck: "Open Decisions",
 		new: "New since you looked",
 		due: "Time matters",

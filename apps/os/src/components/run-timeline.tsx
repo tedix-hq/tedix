@@ -384,7 +384,7 @@ function RunTimelineChart({
 			))}
 			{timeline.events.length === 0 && (
 				<Text as="p" tone="secondary">
-					No timeline receipts recorded for this run.
+					No events were recorded for this run.
 				</Text>
 			)}
 			{layout.untimed.length > 0 && (
@@ -848,7 +848,7 @@ export function RunTimelineStep({
 				!restricted &&
 				event.outcome === "failure" && (
 					<Text as="p" tone="secondary">
-						No error detail was recorded in this receipt.
+						No error details were recorded for this step.
 					</Text>
 				)}
 			<div className="grid min-w-0 gap-2">

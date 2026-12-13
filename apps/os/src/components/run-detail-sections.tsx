@@ -254,7 +254,7 @@ export function RunEvidenceSections({
 		<>
 			<RunEvidenceSection
 				title="Tool calls"
-				description="Tool calls and their provider receipts."
+				description="Which tools the run called and what each provider confirmed."
 				items={toolCalls}
 				empty="This run made no tool calls"
 				renderItem={(call) => (

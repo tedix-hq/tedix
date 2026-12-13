@@ -213,8 +213,7 @@ export function WorkRepositoryReview({
 		return (
 			<div className="grid gap-2">
 				<Text role="label" tone="secondary">
-					Retained repository result unavailable: this session has no immutable
-					result receipt.
+					No saved repository result is available for this session.
 				</Text>
 				{sharedCandidate}
 			</div>

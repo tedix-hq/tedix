@@ -140,7 +140,7 @@ export function SiteDeleteStatus() {
 							<SectionTitle>Cleanup — {receipt.name}</SectionTitle>
 							<SectionDescription>
 								{receipt.operationId
-									? `Operation ${receipt.operationId}. This receipt remains available after the site record is removed.`
+									? `Operation ${receipt.operationId}. You can still check the cleanup status here after the site is deleted.`
 									: "Checking whether the cleanup request started. This status remains available after a reload."}
 							</SectionDescription>
 						</SectionHeading>
@@ -180,8 +180,8 @@ export function SiteDeleteStatus() {
 					) : null}
 					{receipt.status === "checking" ? (
 						<Text as="p" role="body" tone="secondary">
-							The request did not return a receipt. Checking the server before
-							trying again.
+							The server hasn’t confirmed the request yet. Wait for the status
+							to update before trying again.
 						</Text>
 					) : null}
 					{receipt.status === "queued" || receipt.status === "running" ? (
