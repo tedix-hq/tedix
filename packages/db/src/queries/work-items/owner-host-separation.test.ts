@@ -13,7 +13,7 @@ import {
 	areSameWorkParty,
 	resolveCanonicalWorkParties,
 } from "../external-agent-identity/canonical-party";
-import { evaluateAndRecordWorkAdmission } from "./admissions";
+import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import {
 	decideWorkApproval,
 	listWorkApprovalInbox,

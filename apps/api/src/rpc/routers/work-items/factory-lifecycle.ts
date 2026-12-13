@@ -28,7 +28,7 @@ import { deriveWorkItemReadiness } from "@tedix/db/queries/work-items/readiness"
 import {
 	getWorkAdmissionSpecification,
 	replaceWorkAdmissionSpecification,
-} from "@tedix/db/queries/work-items/admissions";
+} from "@tedix/db/queries/work-items/admission-specifications";
 import { completeLandedWork } from "@tedix/db/queries/work-items/production-verification";
 import {
 	decideEscalatedWorkReview,

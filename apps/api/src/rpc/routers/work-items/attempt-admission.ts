@@ -1,10 +1,10 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { WorkAdmissionError } from "@tedix/db/queries/work-items/admissions";
 import {
 	prepareWorkAdmission,
-	WorkAdmissionError,
 	previewWorkAdmission,
-} from "@tedix/db/queries/work-items/admissions";
-import { getWorkAdmissionSpecification } from "@tedix/db/queries/work-items/admissions";
+} from "@tedix/db/queries/work-items/admission-record";
+import { getWorkAdmissionSpecification } from "@tedix/db/queries/work-items/admission-specifications";
 import { ensureWorkCostAlertEnvelope } from "@tedix/db/queries/work-items/budgets";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";

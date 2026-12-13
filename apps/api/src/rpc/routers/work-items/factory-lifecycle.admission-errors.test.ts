@@ -63,12 +63,15 @@ vi.mock("@tedix/db/queries/work-items/resources", async (importOriginal) => ({
 	>()),
 	releaseWorkAdmissionHolds: mocks.releaseHolds,
 }));
-vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/admissions")
-	>()),
-	replaceWorkAdmissionSpecification: mocks.replace,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/admission-specifications",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/admission-specifications")
+		>()),
+		replaceWorkAdmissionSpecification: mocks.replace,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/lane-attempt-grants", () => ({
 	grantLaneAttempt: mocks.grant,
 }));

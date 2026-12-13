@@ -1009,7 +1009,7 @@ it("loads the Deck approval inbox in fixed statements per 50 Work Items, preserv
 	expect(full.data).toHaveLength(100);
 	expect(full.data[0]).toEqual(single.data[0]);
 	const { getWorkAdmissionSpecification } =
-		await import("@tedix/db/queries/work-items/admissions");
+		await import("@tedix/db/queries/work-items/admission-specifications");
 	for (const row of full.data)
 		expect(row.admissionSpecification).toEqual(
 			await getWorkAdmissionSpecification(context.db, {

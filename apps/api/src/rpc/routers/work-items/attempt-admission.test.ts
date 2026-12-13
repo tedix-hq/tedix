@@ -9,12 +9,12 @@ import preset from "../../../services/agent-surface-assurance.fixture.json";
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
+import { WorkAdmissionError } from "@tedix/db/queries/work-items/admissions";
 import {
 	prepareWorkAdmission,
-	WorkAdmissionError,
-	getWorkAdmissionSpecification,
 	previewWorkAdmission,
-} from "@tedix/db/queries/work-items/admissions";
+} from "@tedix/db/queries/work-items/admission-record";
+import { getWorkAdmissionSpecification } from "@tedix/db/queries/work-items/admission-specifications";
 
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: vi.fn(),
@@ -25,14 +25,25 @@ vi.mock("@tedix/db/queries/work-items/attempts", () => ({
 vi.mock("@tedix/db/queries/work-items/budgets", () => ({
 	ensureWorkCostAlertEnvelope: vi.fn(async () => {}),
 }));
-vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/admissions")
-	>()),
-	prepareWorkAdmission: vi.fn(),
-	getWorkAdmissionSpecification: vi.fn(),
-	previewWorkAdmission: vi.fn(),
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/admission-record",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/admission-record")
+		>()),
+		prepareWorkAdmission: vi.fn(),
+		previewWorkAdmission: vi.fn(),
+	}),
+);
+vi.mock(
+	"@tedix/db/queries/work-items/admission-specifications",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/admission-specifications")
+		>()),
+		getWorkAdmissionSpecification: vi.fn(),
+	}),
+);
 
 const id = "e3cfb2ce-cc50-4ca6-a98c-f74b870ffb00";
 const revision = "53d33350-8cc0-4673-ae19-98fc2f64b897";

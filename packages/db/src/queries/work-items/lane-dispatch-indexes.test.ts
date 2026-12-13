@@ -1,5 +1,5 @@
 import { settleWorkItemAttempt, startWorkItemAttempt } from "./attempts";
-import { previewWorkAdmission } from "./admissions";
+import { previewWorkAdmission } from "./admission-record";
 import { settleRecoveredRepositoryShipObservations } from "../repository-observer";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";

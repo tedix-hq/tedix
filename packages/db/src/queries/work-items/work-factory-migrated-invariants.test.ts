@@ -13,13 +13,15 @@ import {
 	listWorkItemReadinessProjection,
 } from "./readiness";
 import {
-	evaluateAndRecordWorkAdmission,
-	prepareWorkAdmission,
-	previewWorkAdmission,
-	replaceWorkAdmissionSpecification,
 	WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
 	WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP,
 } from "./admissions";
+import {
+	evaluateAndRecordWorkAdmission,
+	prepareWorkAdmission,
+	previewWorkAdmission,
+} from "./admission-record";
+import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import {
 	evaluateWorkAdmissionApprovals,
 	requiredWorkAdmissionAuthorities,

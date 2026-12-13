@@ -10,11 +10,11 @@ import { installCoreChangeSink } from "../../core-store/work-change";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { type PreviewWorkAdmissionParams } from "./admissions";
 import {
 	evaluateAndRecordWorkAdmission,
 	previewWorkAdmission,
-	type PreviewWorkAdmissionParams,
-} from "./admissions";
+} from "./admission-record";
 import {
 	startWorkItemAttempt,
 	heartbeatWorkItemAttempt,

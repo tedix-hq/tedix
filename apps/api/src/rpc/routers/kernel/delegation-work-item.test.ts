@@ -27,19 +27,22 @@ import {
 	KERNEL_WORKSTATION_DISPATCH_TIMEOUT_MS,
 } from "./delegation-dispatch-staleness";
 
-vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => {
-	const original =
-		await importOriginal<
-			typeof import("@tedix/db/queries/work-items/admissions")
-		>();
-	return {
-		...original,
-		prepareWorkAdmission: vi.fn(async (_db, input) => ({
-			id: `admission:${input.workItemId}:${input.executorId}`,
-			decision: "admitted" as const,
-		})),
-	};
-});
+vi.mock(
+	"@tedix/db/queries/work-items/admission-record",
+	async (importOriginal) => {
+		const original =
+			await importOriginal<
+				typeof import("@tedix/db/queries/work-items/admission-record")
+			>();
+		return {
+			...original,
+			prepareWorkAdmission: vi.fn(async (_db, input) => ({
+				id: `admission:${input.workItemId}:${input.executorId}`,
+				decision: "admitted" as const,
+			})),
+		};
+	},
+);
 
 type RunRow = typeof kernelRuntimeRuns.$inferSelect;
 

@@ -5,7 +5,7 @@ import { WorkPrincipalTypeSchema } from "@tedix/api-contract/schemas/work-items"
 import {
 	getWorkAdmissionSpecification,
 	getWorkAdmissionSpecifications,
-} from "@tedix/db/queries/work-items/admissions";
+} from "@tedix/db/queries/work-items/admission-specifications";
 import { implement } from "@orpc/server";
 import { workApprovalsContract } from "@tedix/api-contract/contracts/work-approvals";
 import { noteWorkItemChange } from "@tedix/db/core-store/work-change";

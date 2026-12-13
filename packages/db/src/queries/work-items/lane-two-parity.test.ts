@@ -27,7 +27,7 @@ import {
 	workItems,
 } from "../../schema/work-items";
 import { getWorkApprovalProposal } from "./approvals";
-import { prepareWorkAdmission, previewWorkAdmission } from "./admissions";
+import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";
 import { deriveWorkItemReadiness } from "./readiness";
 import {
 	appendWorkAttemptSteps,

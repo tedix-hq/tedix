@@ -2,10 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import {
-	evaluateAndRecordWorkAdmission,
-	replaceWorkAdmissionSpecification,
-} from "./admissions";
+import { evaluateAndRecordWorkAdmission } from "./admission-record";
+import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import {

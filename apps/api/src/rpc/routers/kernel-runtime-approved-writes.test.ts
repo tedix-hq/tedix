@@ -38,39 +38,42 @@ const recoveryAdmissionRows = vi.hoisted(
 	() => new Map<string, Record<string, unknown>>(),
 );
 
-vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => {
-	const original =
-		await importOriginal<
-			typeof import("@tedix/db/queries/work-items/admissions")
-		>();
-	return {
-		...original,
-		prepareWorkAdmission: vi.fn(async (_db, input) => {
-			const receipt = {
-				// Admission is idempotent only while its Attempt is active.
-				id:
-					(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
-						(row) =>
-							row.workItemId === input.workItemId &&
-							row.executorId === input.executorId &&
-							!row.finishedAt,
-					)?.admissionId ?? `admission:${crypto.randomUUID()}`,
-				orgId: input.orgId,
-				workItemId: input.workItemId,
-				executorType: input.executorType,
-				executorId: input.executorId,
-				workItemVersion: input.expectedWorkItemVersion,
-				admissionSpecRevision: input.expectedAdmissionSpecRevision,
-				expiresAt: new Date(
-					Date.parse(input.now) + input.leaseTtlMs,
-				).toISOString(),
-				decision: "admitted" as const,
-			};
-			recoveryAdmissionRows.set(receipt.id, receipt);
-			return receipt;
-		}),
-	};
-});
+vi.mock(
+	"@tedix/db/queries/work-items/admission-record",
+	async (importOriginal) => {
+		const original =
+			await importOriginal<
+				typeof import("@tedix/db/queries/work-items/admission-record")
+			>();
+		return {
+			...original,
+			prepareWorkAdmission: vi.fn(async (_db, input) => {
+				const receipt = {
+					// Admission is idempotent only while its Attempt is active.
+					id:
+						(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
+							(row) =>
+								row.workItemId === input.workItemId &&
+								row.executorId === input.executorId &&
+								!row.finishedAt,
+						)?.admissionId ?? `admission:${crypto.randomUUID()}`,
+					orgId: input.orgId,
+					workItemId: input.workItemId,
+					executorType: input.executorType,
+					executorId: input.executorId,
+					workItemVersion: input.expectedWorkItemVersion,
+					admissionSpecRevision: input.expectedAdmissionSpecRevision,
+					expiresAt: new Date(
+						Date.parse(input.now) + input.leaseTtlMs,
+					).toISOString(),
+					decision: "admitted" as const,
+				};
+				recoveryAdmissionRows.set(receipt.id, receipt);
+				return receipt;
+			}),
+		};
+	},
+);
 
 vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 	const original =

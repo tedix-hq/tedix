@@ -8,7 +8,7 @@ import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
 import { policyPacks } from "../../schema/control-plane";
 import { deriveWorkItemReadiness } from "./readiness";
-import { evaluateAndRecordWorkAdmission } from "./admissions";
+import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import {
 	ensureWorkRiskApproval,
 	decideWorkApproval,

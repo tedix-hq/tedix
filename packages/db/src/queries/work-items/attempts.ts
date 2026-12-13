@@ -64,7 +64,7 @@ import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification
 import {
 	rethrowWorkAdmissionWriteError,
 	type PreparedWorkAdmission,
-} from "./admissions";
+} from "./admission-record";
 import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,

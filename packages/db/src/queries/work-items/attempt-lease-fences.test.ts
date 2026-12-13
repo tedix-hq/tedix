@@ -24,7 +24,7 @@ import {
 	workInteractionResponses,
 } from "../../schema/work-factory";
 import { addWorkItemComment } from "./comments";
-import { evaluateAndRecordWorkAdmission } from "./admissions";
+import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import {
 	heartbeatWorkItemAttempt,
 	listWorkItemAttempts,

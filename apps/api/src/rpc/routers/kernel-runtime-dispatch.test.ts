@@ -18,29 +18,32 @@ import {
 	seedTwoOwnerPlanRun,
 } from "./__tests__/kernel-runtime-db";
 
-vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => {
-	const original =
-		await importOriginal<
-			typeof import("@tedix/db/queries/work-items/admissions")
-		>();
-	return {
-		...original,
-		prepareWorkAdmission: vi.fn(async (_db, input) => ({
-			// Admission is idempotent only while its Attempt is active.
-			id:
-				(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
-					(row) =>
-						row.workItemId === input.workItemId &&
-						row.executorId === input.executorId &&
-						!row.finishedAt,
-				)?.admissionId ?? `admission:${crypto.randomUUID()}`,
-			expiresAt: new Date(
-				Date.parse(input.now) + input.leaseTtlMs,
-			).toISOString(),
-			decision: "admitted" as const,
-		})),
-	};
-});
+vi.mock(
+	"@tedix/db/queries/work-items/admission-record",
+	async (importOriginal) => {
+		const original =
+			await importOriginal<
+				typeof import("@tedix/db/queries/work-items/admission-record")
+			>();
+		return {
+			...original,
+			prepareWorkAdmission: vi.fn(async (_db, input) => ({
+				// Admission is idempotent only while its Attempt is active.
+				id:
+					(_db as { workAttemptRows: WorkAttemptRow[] }).workAttemptRows.find(
+						(row) =>
+							row.workItemId === input.workItemId &&
+							row.executorId === input.executorId &&
+							!row.finishedAt,
+					)?.admissionId ?? `admission:${crypto.randomUUID()}`,
+				expiresAt: new Date(
+					Date.parse(input.now) + input.leaseTtlMs,
+				).toISOString(),
+				decision: "admitted" as const,
+			})),
+		};
+	},
+);
 
 vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 	const original =

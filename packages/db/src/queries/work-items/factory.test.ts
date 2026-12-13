@@ -22,7 +22,7 @@ import {
 	listWorkItemsPage,
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
-import { rethrowWorkAdmissionWriteError } from "./admissions";
+import { rethrowWorkAdmissionWriteError } from "./admission-record";
 import { WorkFactoryError } from "./factory-state";
 import { idleTargetCapabilities } from "./idle-reassignment";
 import {

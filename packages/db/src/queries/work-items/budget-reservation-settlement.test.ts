@@ -18,10 +18,8 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
-import {
-	replaceWorkAdmissionSpecification,
-	WorkAdmissionSpecificationError,
-} from "./admissions";
+import { WorkAdmissionSpecificationError } from "./admissions";
+import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import {
 	heartbeatWorkItemAttempt,
 	settleWorkItemAttempt,
