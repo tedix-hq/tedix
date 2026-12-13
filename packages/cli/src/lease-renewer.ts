@@ -19,6 +19,15 @@ export function isAttemptConflict(
 	);
 }
 
+/** Retrying the same write cannot restore a missing local registration. */
+export function isMissingAgentSession(error: unknown): boolean {
+	const message =
+		isRecord(error) && typeof error.message === "string"
+			? error.message
+			: String(error);
+	return /\bAgent-Session "[^"]+" has not been started\b/.test(message);
+}
+
 /** Only for fenced heartbeat and step writes. */
 export function isAttemptRefusal(
 	error: unknown,
@@ -26,6 +35,7 @@ export function isAttemptRefusal(
 ): boolean {
 	return (
 		isAttemptConflict(error, operation) ||
+		isMissingAgentSession(error) ||
 		(isRecord(error) &&
 			(error.code === "INVALID_LEASE" || error.code === "NOT_FOUND"))
 	);

@@ -13,6 +13,7 @@ import { LEASE_WORKER_ENV, selfCommand } from "./shared";
 import {
 	createLeaseRenewer,
 	isAttemptRefusal,
+	isMissingAgentSession,
 	type LeaseRenewer,
 } from "./lease-renewer";
 
@@ -24,7 +25,7 @@ type LeaseState = {
 };
 type LeaseEvent =
 	| { kind: "renewed"; expiry: number }
-	| { kind: "lost" }
+	| { kind: "lost"; missingSession?: boolean }
 	| { kind: "log"; event: string; detail: string }
 	| { kind: "confirmed"; expiry: number };
 type Notify = (event: LeaseEvent) => void;
@@ -82,8 +83,8 @@ export function createLeaseWatch(
 		};
 		const log = (event: string, detail: string) =>
 			emit({ kind: "log", event, detail });
-		const leaseLost = () => {
-			emit({ kind: "lost" });
+		const leaseLost = (reason?: string) => {
+			emit({ kind: "lost", missingSession: isMissingAgentSession(reason) });
 			stop();
 		};
 		const stop = () => {
@@ -311,7 +312,8 @@ function serveRunCalls(calls: {
 						run.appliedMessageIds,
 					);
 				} catch (error) {
-					if (isAttemptRefusal(error, "step")) receipt.leaseRejected = true;
+					if (isAttemptRefusal(error, "step") && !isMissingAgentSession(error))
+						receipt.leaseRejected = true;
 					throw error;
 				}
 			});
@@ -353,14 +355,17 @@ export function serveLeaseWatches(
 		{ receipt: LeaseReceipt; watch: ReturnType<LeaseWatch> }
 	>();
 	const runs = calls ? serveRunCalls(calls) : undefined;
-	const lost = (id: number) => {
+	const lost = (id: number, missingSession = false) => {
 		const entry = watches.get(id);
 		if (!entry) return;
 		watches.delete(id);
 		entry.receipt.leaseRejected = true;
 		entry.watch.stop();
-		runs?.reject(entry.receipt);
-		if (process.connected) process.send?.({ id, event: { kind: "lost" } });
+		// A restored session can use the same Attempt again. Only a rejected
+		// fence permanently blocks queued step writes for that identity.
+		if (!missingSession) runs?.reject(entry.receipt);
+		if (process.connected)
+			process.send?.({ id, event: { kind: "lost", missingSession } });
 	};
 	process.on("message", (message: WatchCommand) => {
 		if ("call" in message) {
@@ -378,7 +383,7 @@ export function serveLeaseWatches(
 						if (message.run.kind === "steps" && isAttemptRefusal(error, "step"))
 							for (const [id, entry] of watches)
 								if (entry.receipt.attemptId === message.run.receipt.attemptId)
-									lost(id);
+									lost(id, isMissingAgentSession(error));
 					},
 				);
 			return;
@@ -388,7 +393,7 @@ export function serveLeaseWatches(
 			watches.set(id, {
 				receipt: message.watch.receipt,
 				watch: watch(message.watch, (event) => {
-					if (event.kind === "lost") lost(id);
+					if (event.kind === "lost") lost(id, event.missingSession);
 					else if (process.connected) process.send?.({ id, event });
 				}),
 			});

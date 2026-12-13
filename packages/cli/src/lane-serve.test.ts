@@ -1025,6 +1025,14 @@ describe("dispatcher admission", () => {
 				repo: f.dir,
 			}),
 		);
+		f.control.history.data = [
+			{
+				id: "fictional-left-attempt",
+				externalSessionKey: "codex:left-session",
+				runtimeState: "running",
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+			},
+		];
 		let release!: () => void;
 		const blocked = new Promise<void>((resolve) => {
 			release = resolve;
@@ -1077,7 +1085,8 @@ describe("dispatcher admission", () => {
 					id: attemptId,
 					externalSessionKey: session,
 					expiresAt: new Date(Date.now() + 300_000).toISOString(),
-					outcome: state === "settled" ? "succeeded" : null,
+					runtimeState: "running",
+					outcome: null,
 				},
 			];
 			if (state === "settled") {
@@ -1085,6 +1094,11 @@ describe("dispatcher admission", () => {
 				const heartbeat = f.deps.createHeartbeat!;
 				f.deps.createHeartbeat = (scope) => async (receipt) => {
 					await heartbeat(scope)(receipt);
+					// Settlement wins the race after the startup projection was read.
+					Object.assign(f.control.history.data[0]!, {
+						runtimeState: "finished",
+						outcome: "succeeded",
+					});
 					throw new CliReadError("STALE_ATTEMPT", "CONFLICT", 409);
 				};
 			}
@@ -1571,6 +1585,15 @@ describe("dispatcher admission", () => {
 			},
 		];
 		f.deps.recall = recall;
+		// The Attempt survived, but the replacement has lost the local registration.
+		const heartbeat = f.deps.createHeartbeat!;
+		f.deps.createHeartbeat = (scope) => async (receipt) => {
+			if (f.control.threadSessions.length === 1)
+				throw new Error(
+					`Agent-Session "${saved.session}" has not been started.`,
+				);
+			return heartbeat(scope)(receipt);
+		};
 		const replacement = f.restart();
 		await replacement.tick();
 		await until(() => f.releases.length === 1);

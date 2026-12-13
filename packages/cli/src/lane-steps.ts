@@ -1,7 +1,7 @@
 import type { WorkAttemptStepKind } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { scrubText } from "@tedix/context-core/trace-safety";
-import { isAttemptRefusal } from "./lease-renewer";
+import { isAttemptRefusal, isMissingAgentSession } from "./lease-renewer";
 import { agentTraits } from "./agent-traits";
 import { STEP_TEXT_LIMIT, stepText, type LaneStep } from "./lane-step-text";
 
@@ -108,7 +108,7 @@ export function createRunStepLog(options: {
 	queued?: RunStepQueue;
 	send: SendRunSteps;
 	poll?: (appliedMessageIds: string[]) => Promise<unknown>;
-	onLeaseLost?: () => void;
+	onLeaseLost?: (missingSession: boolean) => void;
 	onReply?: (result: unknown) => void;
 	onSeq?: (seq: number) => void;
 	onMessage: (message: RunMessage) => void;
@@ -169,10 +169,10 @@ export function createRunStepLog(options: {
 			} else if (isAttemptRefusal(error, "step")) {
 				const notify = !finished;
 				stop();
-				if (notify) options.onLeaseLost?.();
+				if (notify) options.onLeaseLost?.(isMissingAgentSession(error));
 				options.log(
 					"run-steps-stopped",
-					"The Attempt is stale; this run sends no more steps",
+					"The run lost its session or Attempt and sends no more steps",
 				);
 			} else if (RATE_LIMITED.test(String(error))) {
 				backoffMs = Math.min(

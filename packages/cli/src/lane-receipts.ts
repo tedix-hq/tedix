@@ -243,6 +243,8 @@ export interface Receipt {
 	interrupted?: boolean;
 	/** The server rejected this Attempt. Never renew or replay its writes. */
 	leaseRejected?: boolean;
+	/** One attempt to restore this same native session and its Tedix registration. */
+	sessionRecovery?: "pending" | "attempted";
 	transportInterrupted?: boolean;
 	approvalWait?: { id: string; expiresAt: string };
 	nativeResumeCount?: number;
@@ -602,6 +604,9 @@ export function readLaneReceipts(
 				(row.nativeResumeCount !== undefined &&
 					(!Number.isSafeInteger(row.nativeResumeCount) ||
 						Number(row.nativeResumeCount) < 0)) ||
+				(row.sessionRecovery !== undefined &&
+					row.sessionRecovery !== "pending" &&
+					row.sessionRecovery !== "attempted") ||
 				(row.leaseRejected !== undefined &&
 					typeof row.leaseRejected !== "boolean") ||
 				(row.transportInterrupted !== undefined &&
@@ -927,12 +932,24 @@ export function resumableAfterRestart(
 ): boolean {
 	return (
 		resumableReceipt(row) &&
+		attempt.id === row.attemptId &&
 		attempt.externalSessionKey === row.session &&
-		!attempt.outcome &&
+		!attemptEnded(attempt) &&
 		!!attempt.expiresAt &&
 		Date.parse(attempt.expiresAt) > Date.now() + RESTART_RESUME_MIN_LEASE_MS
 	);
 }
+export function attemptEnded(attempt: WorkAttempt): boolean {
+	return (
+		!!attempt.outcome ||
+		!!attempt.finishedAt ||
+		["finished", "failed", "expired", "cancelled"].includes(
+			attempt.runtimeState,
+		) ||
+		(!!attempt.expiresAt && Date.parse(attempt.expiresAt) <= Date.now())
+	);
+}
+
 export function receiptSessionExecutor(
 	session: string | undefined,
 ): string | undefined {

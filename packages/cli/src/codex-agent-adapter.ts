@@ -143,6 +143,9 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
 			};
 		},
 		async openSession(open) {
+			// A damaged resume record must never fall through to thread/start.
+			if (open.resume && !open.resume.sessionId)
+				throw new Error("Cannot resume Codex without its original thread ID");
 			const key = open.resume?.sessionId ?? open.setupId ?? randomUUID();
 			let setup = setups.get(key);
 			if (!setup) {
