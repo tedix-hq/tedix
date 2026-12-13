@@ -23,9 +23,6 @@ export const providerExecutionAttempts = sqliteTable(
 		runId: text("run_id"),
 		workItemId: text("work_item_id"),
 		traceId: text("trace_id"),
-		embeddedAttribution: text("embedded_attribution", {
-			mode: "json",
-		}).$type<EmbeddedUsageAttribution>(),
 		idempotencyKey: text("idempotency_key").notNull(),
 		settlementMode: text("settlement_mode", {
 			enum: ["managed", "external", "disabled"],
@@ -89,6 +86,9 @@ export const providerExecutionAttempts = sqliteTable(
 		modelRouteRevisionId: text("model_route_revision_id"),
 		/** The organization key instance that paid for this execution. */
 		providerKeyId: text("provider_key_id"),
+		embeddedAttribution: text("embedded_attribution", {
+			mode: "json",
+		}).$type<EmbeddedUsageAttribution>(),
 	},
 	(table) => [
 		uniqueIndex("uniq_provider_execution_admission").on(

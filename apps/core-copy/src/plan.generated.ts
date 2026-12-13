@@ -1093,7 +1093,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"run_id": "value",
 			"work_item_id": "value",
 			"trace_id": "value",
-			"embedded_attribution": "json",
 			"idempotency_key": "value",
 			"settlement_mode": "value",
 			"billing_reservation_id": "value",
@@ -1114,7 +1113,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"policy": "json",
 			"policy_hash": "value",
 			"model_route_revision_id": "value",
-			"provider_key_id": "value"
+			"provider_key_id": "value",
+			"embedded_attribution": "json"
 		}
 	},
 	{
@@ -5049,7 +5049,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"provider_resource": "value",
 			"provider_base_url": "value",
 			"deployment": "value",
-			"embedded_attribution": "json",
 			"run_id": "value",
 			"work_item_id": "value",
 			"billing_reservation_id": "value",
@@ -5075,7 +5074,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"success": "boolean",
 			"cached": "boolean",
 			"data_quality": "value",
-			"created_at": "value"
+			"created_at": "value",
+			"embedded_attribution": "json"
 		}
 	},
 	{

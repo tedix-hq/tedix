@@ -117,6 +117,9 @@ async function setup() {
 			"utf8",
 		),
 	);
+	sqlite.exec(
+		"ALTER TABLE provider_execution_attempts ADD COLUMN embedded_attribution TEXT",
+	);
 	sqlite.exec("INSERT INTO tedis VALUES ('tedi','org','root')");
 	const db = createDbClient(createD1Facade(sqlite));
 	await db.insert(billing.billingPlanVersions).values({

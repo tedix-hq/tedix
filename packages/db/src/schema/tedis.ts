@@ -604,9 +604,6 @@ export const tediCallCosts = sqliteTable(
 		deployment: text("deployment"),
 
 		// Attribution
-		embeddedAttribution: text("embedded_attribution", {
-			mode: "json",
-		}).$type<EmbeddedUsageAttribution>(),
 		runId: text("run_id"),
 		workItemId: text("work_item_id"),
 		billingReservationId: text("billing_reservation_id"),
@@ -667,6 +664,9 @@ export const tediCallCosts = sqliteTable(
 			.default("ok"),
 
 		createdAt: text("created_at").default(sql`(CURRENT_TIMESTAMP)`),
+		embeddedAttribution: text("embedded_attribution", {
+			mode: "json",
+		}).$type<EmbeddedUsageAttribution>(),
 	},
 	(table) => [
 		index("idx_call_costs_org").on(table.orgId, table.snapshotAt),

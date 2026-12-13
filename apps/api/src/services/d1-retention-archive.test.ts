@@ -299,6 +299,12 @@ it.each(["d1", "postgres"])(
 				monthlyCapMicros: 1_000_000,
 				now: NOW.toISOString(),
 			});
+			const embeddedAttribution = {
+				appId: "33333333-3333-4333-8333-333333333333",
+				appName: "Example app",
+				userId: "opaque-user",
+				conversationId: "tedi:ledger:embed:session",
+			};
 			const call = {
 				id: "settled-call",
 				orgId: organizationId,
@@ -314,6 +320,7 @@ it.each(["d1", "postgres"])(
 				rawReportedCostUsd: 0.05,
 				estimatedCostUsd: 0.05,
 				costBasis: "gateway_reported" as const,
+				embeddedAttribution,
 			};
 			await insertCallCosts(db, [
 				call,
@@ -322,6 +329,7 @@ it.each(["d1", "postgres"])(
 					id: "held-call",
 					gatewayLogId: "held-gateway-call",
 					dataQuality: "quarantined_no_pricing",
+					embeddedAttribution: null,
 				},
 			]);
 			const ledger = () => listOrgCallCostLedger(db, { organizationId });
@@ -348,6 +356,7 @@ it.each(["d1", "postgres"])(
 				"settled-call",
 				"held-call",
 			]);
+			expect(exactRows[0]?.embeddedAttribution).toEqual(embeddedAttribution);
 			expect(await queue()).toHaveLength(1);
 
 			const invoiceRows = await invoiceMeter();

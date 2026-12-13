@@ -8509,7 +8509,6 @@ export const providerExecutionAttempts = pgTable(
 		runId: text("run_id"),
 		workItemId: text("work_item_id"),
 		traceId: text("trace_id"),
-		embeddedAttribution: jsonb("embedded_attribution"),
 		idempotencyKey: text("idempotency_key").notNull(),
 		settlementMode: text("settlement_mode").notNull(),
 		billingReservationId: text("billing_reservation_id"),
@@ -8531,6 +8530,7 @@ export const providerExecutionAttempts = pgTable(
 		policyHash: text("policy_hash"),
 		modelRouteRevisionId: text("model_route_revision_id"),
 		providerKeyId: text("provider_key_id"),
+		embeddedAttribution: jsonb("embedded_attribution"),
 	},
 	(t) => [
 		uniqueIndex("uniq_provider_execution_admission").on(
@@ -9889,7 +9889,6 @@ export const tediCallCosts = pgTable(
 		providerResource: text("provider_resource"),
 		providerBaseUrl: text("provider_base_url"),
 		deployment: text("deployment"),
-		embeddedAttribution: jsonb("embedded_attribution"),
 		runId: text("run_id"),
 		workItemId: text("work_item_id"),
 		billingReservationId: text("billing_reservation_id"),
@@ -9932,6 +9931,7 @@ export const tediCallCosts = pgTable(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
 			),
 		),
+		embeddedAttribution: jsonb("embedded_attribution"),
 	},
 	(t) => [
 		index("idx_call_costs_org").on(t["orgId"], t["snapshotAt"]),
