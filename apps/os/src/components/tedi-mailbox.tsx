@@ -185,7 +185,7 @@ const INBOX_FILTERS: readonly { value: InboxFilter; label: string }[] = [
 function formatRecipient(
 	recipient: { email: string; name?: string | null } | null | undefined,
 ): string {
-	if (!recipient) return "Unknown sender";
+	if (!recipient) return "No sender listed";
 	return recipient.name
 		? `${recipient.name} <${recipient.email}>`
 		: recipient.email;
@@ -551,7 +551,9 @@ export function SenderPolicyCard({
 
 					<div className="grid gap-4 sm:grid-cols-2">
 						<div className="space-y-1">
-							<Label htmlFor="mailbox-untrusted-senders">Unknown senders</Label>
+							<Label htmlFor="mailbox-untrusted-senders">
+								Untrusted senders
+							</Label>
 							<Select
 								value={untrusted}
 								items={{
@@ -567,7 +569,7 @@ export function SenderPolicyCard({
 								<SelectTrigger
 									id="mailbox-untrusted-senders"
 									className="w-full"
-									aria-label="Unknown senders"
+									aria-label="Untrusted senders"
 								>
 									<SelectValue />
 								</SelectTrigger>
@@ -870,10 +872,9 @@ function ThreadMessages({
 						<Surface className="space-y-1 p-3">
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<Text role="label">
-									{message.direction === "outbound" ? "To " : "From "}
 									{message.direction === "outbound"
-										? message.to.map(formatRecipient).join(", ")
-										: formatRecipient(message.from)}
+										? `To ${message.to.map(formatRecipient).join(", ")}`
+										: `${message.from ? "From " : ""}${formatRecipient(message.from)}`}
 								</Text>
 								<Text role="caption" tone="secondary">
 									{(message.receivedAt ?? message.sentAt)

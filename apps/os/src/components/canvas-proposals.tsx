@@ -27,6 +27,7 @@ import {
 import { CodeBlock } from "@/components/kumo/code";
 import { InlineCopyText } from "@/components/kumo/clipboard-text";
 import { Input } from "@/components/kumo/input";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -56,10 +57,10 @@ import { normalizeD1Timestamp } from "@/lib/time";
 const PROPOSAL_LIST_LIMIT = 20;
 
 const PROPOSER_FALLBACK = {
-	user: "Unknown person",
-	tedi: "Unknown tedi",
-	external_agent: "Unknown agent",
-	service: "Service",
+	user: "a person",
+	tedi: "a tedi",
+	external_agent: "an agent",
+	service: "a service",
 };
 
 /** Diff rows rendered before the reviewer asks for the rest. */
@@ -419,8 +420,15 @@ export function CanvasProposals({
 					<CardContent className="grid gap-2">
 						<Text as="p" role="label" tone="secondary" className="m-0">
 							Proposed by{" "}
-							{proposal.createdByName ??
-								PROPOSER_FALLBACK[proposal.createdByKind]}
+							{proposal.createdByName || (
+								<>
+									{PROPOSER_FALLBACK[proposal.createdByKind]}{" "}
+									<CopyableId
+										value={proposal.createdById}
+										label="proposer ID"
+									/>
+								</>
+							)}
 							{" · "}
 							<RelativeTime at={normalizeD1Timestamp(proposal.createdAt)} />
 						</Text>

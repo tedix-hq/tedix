@@ -14,6 +14,7 @@ import {
 	EmptyTitle,
 } from "@/components/kumo/empty";
 import { Meter } from "@/components/kumo/meter";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { MetricGrid } from "@/components/kumo/metric-grid";
 import { MetricTile } from "@/components/metric-tile";
 import {
@@ -47,7 +48,7 @@ import { absoluteDate, absoluteTime, relativeTime } from "@/lib/time";
 export interface ExpertiseRow {
 	id: string;
 	domainId: string;
-	domainName: string;
+	domainName: string | null;
 	factCount: number;
 	avgConfidence: number;
 	competenceScore: number;
@@ -80,7 +81,7 @@ export function expertiseRows(
 		.map((entry) => ({
 			id: entry.id,
 			domainId: entry.domainId,
-			domainName: entry.domainName || "Unknown domain",
+			domainName: entry.domainName || null,
 			factCount: entry.factCount,
 			avgConfidence: entry.avgConfidence,
 			competenceScore: entry.competenceScore,
@@ -203,12 +204,15 @@ function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 					weight="medium"
 					className="min-w-0 truncate"
 				>
-					{row.domainName}
+					{row.domainName || "Domain name unavailable"}
 				</Text>
+				{!row.domainName && (
+					<CopyableId value={row.domainId} label="domain ID" />
+				)}
 			</span>
 			<Meter
 				aria-hidden
-				label={`${row.domainName} competence`}
+				label={`${row.domainName || "Domain"} competence`}
 				hideLabel
 				value={filled}
 				data-filled={filled}

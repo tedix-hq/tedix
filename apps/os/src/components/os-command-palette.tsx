@@ -821,7 +821,10 @@ export function OsCommandPalette({
 		const runCommands: PaletteCommand[] = (runs.data?.runs ?? []).map(
 			(run) => ({
 				id: `run-${run.id}`,
-				title: skillTitles.get(run.skillId) || run.skillSlug || "Unknown skill",
+				title:
+					skillTitles.get(run.skillId) ||
+					run.skillSlug ||
+					"Skill name unavailable",
 				description: `${run.status} · automation run`,
 				icon: Pulse,
 				run: () =>

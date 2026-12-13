@@ -7,6 +7,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { SectionCollection } from "@/components/kumo/page";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
@@ -176,8 +177,12 @@ export function ProjectHealth({
 										{option?.label ?? row.health}
 									</Badge>
 									<Text role="label" tone="secondary">
-										{names.get(`${row.judgedByType}:${row.judgedById}`) ??
-											"Unknown author"}{" "}
+										{names.get(`${row.judgedByType}:${row.judgedById}`) || (
+											<>
+												Author{" "}
+												<CopyableId value={row.judgedById} label="author ID" />
+											</>
+										)}{" "}
 										· {relativeTime(row.observedAt)}
 									</Text>
 								</div>

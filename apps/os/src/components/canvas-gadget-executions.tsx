@@ -37,6 +37,7 @@ import {
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { CodeBlock } from "@/components/kumo/code";
+import { CopyableId } from "@/components/kumo/page-shell";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -420,7 +421,9 @@ function ConnectionObservation({
 				],
 				[
 					"Reader",
-					directory.get(`user:${read.actingUserId}`)?.name || "Unknown reader",
+					directory.get(`user:${read.actingUserId}`)?.name || (
+						<CopyableId value={read.actingUserId} label="reader ID" />
+					),
 				],
 				[
 					"Own access",
