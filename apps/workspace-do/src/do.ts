@@ -12,6 +12,7 @@ import { createWorkspaceConversationWork } from "./workspace-conversation-work";
 import { createWorkspaceRunReports } from "./workspace-run-reports";
 import { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
 import { createWorkspaceOwnerStorePilots } from "./workspace-owner-store-pilots";
+import { createWorkspaceOutputQuery } from "./workspace-output-query";
 import {
 	createWorkspaceMessageQueue,
 	type QueuedRequest,
@@ -49,11 +50,9 @@ import {
 	checkGadgetExecutionReceiptPilot,
 	copyGadgetExecutionBody,
 	gadgetExecutionOutputKey,
-	gadgetExecutionReceiptPrefix,
 	readGadgetExecutionBody,
 } from "./gadget-execution-archive";
 import { checkGadgetStatePilot } from "./gadget-state-pilot";
-import { gadgetStatePrefix } from "./gadget-state";
 import {
 	migrateWorkspaceSchema,
 	readWorkspaceSchemaVersion,
@@ -72,10 +71,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
 import type { ChangeRecordQuery } from "./adapters";
 import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
-import type {
-	runWorkspaceRecoveryDrill,
-	WorkspaceRecoveryDrillPhase,
-} from "./workspace-recovery-drill";
+import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-drill";
 import type { Message } from "@earendil-works/pi-ai";
 import type { ConversationProjection } from "./conversation-projection";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
@@ -88,7 +84,6 @@ import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-stor
 import {
 	executeWorkspaceSkillCollaboration,
 	importWorkspaceSkillCollaboration,
-	purgeWorkspaceSkillCollaboration,
 	readWorkspaceSkillCollaborationSource,
 	type SkillCollaborationOperation,
 	type SkillCollaborationQuery,
@@ -102,10 +97,7 @@ import {
 	type DocumentTransfer,
 	type DocumentTransferPackage,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
-import {
-	purgeWorkspaceDocuments,
-	initializeWorkspaceDirectory,
-} from "@tedix/db/queries/durable-sqlite/os-outputs";
+import { initializeWorkspaceDirectory } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import {
@@ -115,7 +107,6 @@ import {
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
 import type { FeedOwnerReadout } from "./feed-owner-store";
 import type { CalendarOwnerReadout } from "./calendar-owner-store";
-import { unreferencedObjectOutputRevisions } from "@tedix/db/queries/os-workspaces/output-revision-thinning";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
 	TenantStore,
@@ -295,6 +286,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #runReports: ReturnType<typeof createWorkspaceRunReports>;
 
 	readonly #chatSchedules: ReturnType<typeof createWorkspaceChatSchedules>;
+
+	readonly #outputQuery: ReturnType<typeof createWorkspaceOutputQuery>;
 
 	readonly #ownerStorePilots: ReturnType<
 		typeof createWorkspaceOwnerStorePilots
@@ -476,6 +469,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			...workspace,
 			serializeActivity: this.#activity.serializeActivity,
 			conversationTediId: this.#conversations.conversationTediId,
+		});
+		this.#outputQuery = createWorkspaceOutputQuery({
+			...workspace,
+			db: this.db as TenantStoreDb,
+			activityRecords: this.#activityRecords,
+			projection: this.#projection,
+			initializeOutputs: this.#initializeOutputs.bind(this),
+			outputTransfers: () => this.#transfers.outputTransfers(),
 		});
 		this.#ownerStorePilots = createWorkspaceOwnerStorePilots({
 			...workspace,
@@ -982,206 +983,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		);
 	}
 
-	async outputQuery<K extends OutputQuery["op"]>(
+	outputQuery<K extends OutputQuery["op"]>(
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,
 	): Promise<OutputQueryResult<K>> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			await this.#initializeOutputs(scope);
-			const operation = query as OutputQuery;
-			if (operation.op === "purge")
-				return this.#projection.serializeOutput(async () => {
-					if (this.#store.get("output-purge-receipt"))
-						return undefined as OutputQueryResult<K>;
-					if (
-						Object.keys(this.#transfers.outputTransfers()).length ||
-						["document-transfer-owner:", "incoming-output:"].some(
-							(prefix) =>
-								Array.from(this.ctx.storage.kv.list({ prefix, limit: 1 }))
-									.length > 0,
-						)
-					)
-						throw new Error(
-							"Finish document transfers before purging workspace documents",
-						);
-					// Let a projection already writing to core finish before the caller deletes the index.
-					await this.#projection.published();
-					this.ctx.storage.transactionSync(() => {
-						purgeWorkspaceDocuments(this.db as TenantStoreDb, scope);
-						purgeWorkspaceSkillCollaboration(this.db as TenantStoreDb, scope);
-						this.#store.delete("pending-output-projections");
-						for (const [key] of this.ctx.storage.kv.list({
-							prefix: "output-excerpt:",
-						}))
-							this.#store.delete(key);
-						for (const [key] of this.ctx.storage.kv.list({
-							prefix: gadgetExecutionReceiptPrefix,
-						}))
-							this.#store.delete(key);
-						for (const [key] of this.ctx.storage.kv.list({
-							prefix: gadgetStatePrefix,
-						}))
-							this.#store.delete(key);
-						this.#store.put("output-purge-receipt", true);
-					});
-					return undefined as OutputQueryResult<K>;
-				});
-			if (operation.op === "initialize")
-				return "object" as OutputQueryResult<K>;
-			if (operation.op === "placementPlan")
-				return this.#projection.writeOutputs(async () => {
-					const key = `document-placement:${operation.planId}`;
-					const previous = this.#store.get<DocumentTransfer[]>(key) ?? [];
-					if (
-						operation.documents.some(
-							(document) =>
-								document.targetWorkspaceId !== scope.workspaceId ||
-								document.sourceWorkspaceId === scope.workspaceId,
-						)
-					)
-						throw new Error("Document placement scope mismatch");
-					const documents = [
-						...previous,
-						...operation.documents.filter(
-							(document) =>
-								!previous.some((saved) => saved.outputId === document.outputId),
-						),
-					];
-					this.#store.put(key, documents);
-					return documents as OutputQueryResult<K>;
-				});
-			if (operation.op === "resources") {
-				const run = () =>
-					executeOutputQuery(this.db as TenantStoreDb, scope, query);
-				return operation.query.operation === "get" ||
-					operation.query.operation === "find"
-					? this.#projection.serializeOutput(run)
-					: this.#projection.writeOutputs(run);
-			}
-			if (operation.op === "snapshot" || operation.op === "import")
-				throw new Error("Use the output transfer RPC");
-			let outputId =
-				operation.op === "create"
-					? operation.output.id
-					: operation.op === "mergeProposal"
-						? operation.proposal.documentId
-						: operation.op === "revise"
-							? operation.params.outputId
-							: operation.op === "update" ||
-								  operation.op === "delete" ||
-								  operation.op === "thin"
-								? operation.outputId
-								: null;
-			if (operation.op === "rebody") {
-				const revision = await executeOutputQuery(
-					this.db as TenantStoreDb,
-					scope,
-					{ op: "revision", revisionId: operation.revisionId },
-				);
-				outputId = revision?.outputId ?? null;
-			}
-			// The writer knows the body's searchable text; publish it with this save.
-			const excerpt =
-				operation.op === "create" || operation.op === "revise"
-					? operation.excerpt
-					: undefined;
-			const excerptRevisionId = !excerpt
-				? undefined
-				: operation.op === "create"
-					? operation.revision.id
-					: (operation as OutputQuery<"revise">).params.id;
-			const write = async () => {
-				if (excerptRevisionId)
-					this.#store.put(`output-excerpt:${excerptRevisionId}`, excerpt);
-				const authorizedQuery: OutputQuery =
-					operation.op === "thin"
-						? {
-								...operation,
-								revisionIds: await unreferencedObjectOutputRevisions(
-									coreQueryDb(this.env),
-									{ ...scope, outputId: operation.outputId },
-									operation.revisionIds,
-									operation.exportOrigin,
-								),
-							}
-						: operation;
-				const result = await executeOutputQuery(
-					this.db as TenantStoreDb,
-					scope,
-					authorizedQuery,
-				);
-				if (operation.op === "revise") {
-					const revised = result as OutputQueryResult<"revise">;
-					if (revised.ok)
-						return {
-							...revised,
-							projectionQueued: true,
-						} as OutputQueryResult<K>;
-				}
-				if (operation.op === "update" && result) {
-					const row = result as OutputQueryResult<"update">;
-					if (row?.currentRevisionId) {
-						// This RPC carries no requesting actor; attribute execution to the service.
-						this.#activityRecords.append({
-							...scope,
-							kind: "run",
-							id: operation.outputId,
-							revision: 1,
-							actor: { kind: "service", id: "workspace_object" },
-							changeRecordId: crypto.randomUUID(),
-							at: row.updatedAt,
-							summary: {
-								action: {
-									resource: "outputs",
-									operation:
-										operation.patch.status === "archived"
-											? "archive"
-											: operation.patch.status === "active"
-												? "restore"
-												: "update_metadata",
-									outcome: "applied",
-									surface: "workspace_object",
-									revisionId: row.currentRevisionId,
-								},
-							},
-						});
-					}
-				}
-				return result as OutputQueryResult<K>;
-			};
-			const committed = outputId
-				? this.#projection.commitOutput(scope, outputId, write)
-				: operation.op === "rebody"
-					? this.#projection.writeOutputs(write)
-					: write();
-			if (!excerptRevisionId) return committed;
-			// Publishing a revision clears its text. A save that stored no revision
-			// under this id is never published, so its text is cleared here.
-			const dropUnsavedExcerpt = async () => {
-				const saved = await executeOutputQuery(
-					this.db as TenantStoreDb,
-					scope,
-					{
-						op: "revision",
-						revisionId: excerptRevisionId,
-					},
-				);
-				if (!saved) this.#store.delete(`output-excerpt:${excerptRevisionId}`);
-			};
-			try {
-				const result = await committed;
-				if (operation.op === "revise") {
-					const revised = result as OutputQueryResult<"revise">;
-					if (!revised.ok || revised.revision.id !== excerptRevisionId)
-						await dropUnsavedExcerpt();
-				}
-				return result;
-			} catch (error) {
-				await dropUnsavedExcerpt();
-				throw error;
-			}
-		});
+		return this.#outputQuery.outputQuery(scope, query);
 	}
 
 	/**
