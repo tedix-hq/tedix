@@ -66,10 +66,15 @@ import {
 import {
 	listDeletedTenantPolicyFences,
 	listTenantToolPolicies,
+	listMachinePolicyInventory,
+} from "./mcp-governance-tenant-policy";
+import {
 	prepareTenantToolPolicy,
 	prepareHybridTenantToolPolicy,
 	prepareNativeRpcPolicy,
 	prepareMachineTenantToolPolicy,
+} from "./tenant-policy-prepare";
+import {
 	createTenantToolPolicy,
 	revokeTenantToolPolicy,
 	resolveTenantToolPolicy,
@@ -82,8 +87,7 @@ import {
 	resolveMachinePolicyCandidate,
 	resolveMachinePolicyDiscovery,
 	resolveTenantPolicyDiscovery,
-	listMachinePolicyInventory,
-} from "./mcp-governance-tenant-policy";
+} from "./tenant-policy-write";
 import {
 	resolveHomeToolApproval,
 	recordPolicyToolApproval,

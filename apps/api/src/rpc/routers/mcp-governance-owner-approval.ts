@@ -59,7 +59,7 @@ import {
 	readGatewayIdentityHeaders,
 } from "../orpc-forwarded-identity";
 import { assertGatewayOrganization, serviceOs } from "./mcp-governance-context";
-import { resolveTenantToolPolicyForGateway } from "./mcp-governance-tenant-policy";
+import { resolveTenantToolPolicyForGateway } from "./tenant-policy-resolution";
 
 const RUNNABLE_SKILL_STATES = new Set(["active", "proven", "crystallized"]);
 const LIVE_ATTEMPT_STATES = new Set([

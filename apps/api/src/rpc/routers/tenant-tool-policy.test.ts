@@ -57,9 +57,9 @@ vi.mock("./connections/policy-resolution", async (load) => ({
 }));
 import {
 	createTenantToolPolicy,
-	prepareTenantToolPolicy,
 	resolveTenantToolPolicy,
-} from "./mcp-governance-tenant-policy";
+} from "./tenant-policy-write";
+import { prepareTenantToolPolicy } from "./tenant-policy-prepare";
 
 const procedures = {
 	createTenantToolPolicy,
