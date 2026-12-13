@@ -1,6 +1,6 @@
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { isOrganizationAgentDelegationEnabled } from "@tedix/db/queries/mcp-governance";
+import { isOrganizationAgentDelegationEnabled } from "@tedix/db/queries/mcp-auto-approval";
 import type { BaseContext } from "../../orpc";
 import { isActiveOwnerOrAdmin } from "../../org-membership";
 

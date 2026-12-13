@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	set: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/mcp-governance", async (load) => ({
+vi.mock("@tedix/db/queries/mcp-auto-approval", async (load) => ({
 	...(await load<object>()),
 	listOrganizationAutoApproval: mocks.list,
 	setOrganizationAutoApprovalEntry: mocks.set,

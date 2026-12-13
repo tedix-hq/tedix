@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
 	find: vi.fn(),
 	set: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/mcp-governance", async (load) => ({
+vi.mock("@tedix/db/queries/mcp-action-type-opt-ins", async (load) => ({
 	...(await load<object>()),
 	findActionTypeOptIn: mocks.find,
 	setActionTypeOptIn: mocks.set,

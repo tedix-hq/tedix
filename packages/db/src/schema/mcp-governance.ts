@@ -46,7 +46,7 @@ export type McpToolApprovalGrantKind =
  *   - `{appSlug}:*`         — every tool in one app
  *   - `*:*`                 — every tool in every app (use sparingly)
  * Matching is EXACT-STRING-EQUALITY only against this finite candidate set
- * (see `packages/db/src/queries/mcp-governance.ts`'s `buildGrantScopeCandidates`)
+ * (see `packages/db/src/queries/mcp-grants.ts`'s `buildGrantScopeCandidates`)
  * — never a LIKE/prefix/substring match — so a grant can never accidentally
  * widen past what was explicitly typed.
  */

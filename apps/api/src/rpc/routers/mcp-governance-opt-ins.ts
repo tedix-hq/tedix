@@ -9,13 +9,15 @@ import {
 } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
 	AGENT_DELEGATION_ENTRY_VALUE,
-	findActionTypeOptIn,
-	listActionTypeOptIns as listActionTypeOptInsQuery,
 	isOrganizationAgentDelegationEnabled,
 	listOrganizationAutoApproval,
-	setActionTypeOptIn as setActionTypeOptInQuery,
 	setOrganizationAutoApprovalEntry,
-} from "@tedix/db/queries/mcp-governance";
+} from "@tedix/db/queries/mcp-auto-approval";
+import {
+	findActionTypeOptIn,
+	listActionTypeOptIns as listActionTypeOptInsQuery,
+	setActionTypeOptIn as setActionTypeOptInQuery,
+} from "@tedix/db/queries/mcp-action-type-opt-ins";
 import { emitAuditEvent } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
 import { isActiveOwnerOrAdmin } from "../org-membership";

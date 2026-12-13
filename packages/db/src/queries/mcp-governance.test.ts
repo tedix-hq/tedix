@@ -13,19 +13,25 @@ import {
 	buildGrantScope,
 	consumeGrant,
 	createGrant,
-	findActionTypeOptIn,
 	findActiveGrant,
+	resolveToolApprovalGrant,
+} from "@tedix/db/queries/mcp-grants";
+import {
+	findActionTypeOptIn,
 	listActionTypeOptIns,
+	setActionTypeOptIn,
+} from "@tedix/db/queries/mcp-action-type-opt-ins";
+import {
 	OWNED_CHANNEL_AUTHORIZATION_EVENT,
 	OWNED_CHANNEL_AUTHORIZATION_PROOF_KEY,
 	OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
-	resolveToolApprovalGrant,
-	resolveWorkItemAuthorization,
-	listOrganizationAutoApproval,
-	setActionTypeOptIn,
-	setOrganizationAutoApprovalEntry,
 	signOwnedChannelAuthorizationProof,
-} from "./mcp-governance";
+} from "@tedix/db/queries/owned-channel-authorization";
+import { resolveWorkItemAuthorization } from "@tedix/db/queries/mcp-governance";
+import {
+	listOrganizationAutoApproval,
+	setOrganizationAutoApprovalEntry,
+} from "@tedix/db/queries/mcp-auto-approval";
 
 /**
  * MCP tool-approval grant lifecycle against a REAL in-memory SQLite engine via

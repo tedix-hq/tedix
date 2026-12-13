@@ -6,7 +6,7 @@ import {
 import {
 	signOwnedChannelAuthorizationProof,
 	OWNED_CHANNEL_AUTHORIZATION_PROOF_KEY,
-} from "../mcp-governance";
+} from "@tedix/db/queries/owned-channel-authorization";
 import {
 	acceptedWorkRiskLevel,
 	workAcceptanceLabels,

@@ -8,7 +8,7 @@ import {
 	type OrganizationOwnedChannel,
 	recordOwnedChannelAuthorizationEvent,
 	signOwnedChannelAuthorizationProof,
-} from "@tedix/db/queries/mcp-governance";
+} from "@tedix/db/queries/owned-channel-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import {

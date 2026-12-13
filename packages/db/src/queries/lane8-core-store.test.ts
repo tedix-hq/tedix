@@ -77,13 +77,15 @@ import {
 	createGrant,
 	findActiveGrant,
 	consumeGrant,
+} from "@tedix/db/queries/mcp-grants";
+import {
 	getOrganizationOwnedChannel,
-	resolveWorkItemAuthorization,
 	signOwnedChannelAuthorizationProof,
 	recordOwnedChannelAuthorizationEvent,
 	OWNED_CHANNEL_AUTHORIZATION_EVENT,
 	OWNED_CHANNEL_AUTHORIZATION_REVOKED_EVENT,
-} from "./mcp-governance";
+} from "@tedix/db/queries/owned-channel-authorization";
+import { resolveWorkItemAuthorization } from "@tedix/db/queries/mcp-governance";
 
 const at = "2026-11-01T00:00:00.000Z";
 const later = "2026-11-01T01:00:00.000Z";

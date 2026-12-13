@@ -38,11 +38,9 @@ import {
 	parseToolGatewayPolicy,
 } from "@tedix/api-contract/schemas/tool-gateway";
 import { getActivePolicyPackDefinition } from "@tedix/db/queries/kernel-runtime-support";
-import {
-	listOrganizationAutoApproval,
-	resolveToolApprovalGrant,
-	resolveWorkItemAuthorization,
-} from "@tedix/db/queries/mcp-governance";
+import { listOrganizationAutoApproval } from "@tedix/db/queries/mcp-auto-approval";
+import { resolveToolApprovalGrant } from "@tedix/db/queries/mcp-grants";
+import { resolveWorkItemAuthorization } from "@tedix/db/queries/mcp-governance";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { readDelegationAutonomyLessons } from "@tedix/db/queries/work-items/delegation-autonomy";
 import {

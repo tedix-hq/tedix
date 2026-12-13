@@ -623,7 +623,7 @@ export interface ToolConfig {
 	 *
 	 * Setting this field does NOT itself create a grant. A grant only exists
 	 * once a human/operator issues one via the `packages/db/src/queries/
-	 * mcp-governance.ts` `createGrant` helper — there is no creation RPC/UI as
+	 * mcp-grants.ts` `createGrant` helper — there is no creation RPC/UI as
 	 * of this field's introduction (see docs/engineering/mcp/runtime.md). A tool declaring
 	 * `"once"`/`"always"` denies when the grant is missing, unavailable, or not
 	 * approved; explicit confirmation and agent auto-confirm cannot bypass it.

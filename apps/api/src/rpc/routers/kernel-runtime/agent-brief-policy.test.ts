@@ -6,7 +6,7 @@ const effects = vi.hoisted(() => ({
 	audit: vi.fn(async () => "id"),
 }));
 
-vi.mock("@tedix/db/queries/mcp-governance", () => ({
+vi.mock("@tedix/db/queries/mcp-auto-approval", () => ({
 	isOrganizationAgentDelegationEnabled: effects.enabled,
 }));
 vi.mock("../../org-membership", () => ({

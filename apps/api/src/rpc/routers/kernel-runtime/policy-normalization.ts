@@ -5,7 +5,7 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { firstNonSkillReferenceLine } from "@tedix/api-contract/utils/skill-reference";
 import { controlHomeRunSteering } from "./run-steering";
 import { readDelegationAutonomyLessons } from "@tedix/db/queries/work-items/delegation-autonomy";
-import { listOrganizationAutoApproval } from "@tedix/db/queries/mcp-governance";
+import { listOrganizationAutoApproval } from "@tedix/db/queries/mcp-auto-approval";
 import { resolveHomeAttachments } from "./attachment-storage";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { signOwnedChannelAuthorizationProof } from "@tedix/db/queries/mcp-governance";
+import { signOwnedChannelAuthorizationProof } from "@tedix/db/queries/owned-channel-authorization";
 import type { BaseContext } from "../../orpc";
 
 const mocks = vi.hoisted(() => ({ item: vi.fn(), member: vi.fn() }));
