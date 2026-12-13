@@ -164,9 +164,14 @@ export function readToolLoad(
 				if (finished || failed) {
 					const modifiedAt = statSync(path).mtimeMs;
 					if (now - modifiedAt > RECENT_MS) continue;
-					tool.recent.total++;
-					if (finished) tool.recent.finished++;
-					else tool.recent.failed++;
+					// A run refused for capacity is not a model failure. Its provider
+					// limit still feeds the provider backoff below.
+					const refused = failed && receipt.routing?.capacityRefused === true;
+					if (!refused) {
+						tool.recent.total++;
+						if (finished) tool.recent.finished++;
+						else tool.recent.failed++;
+					}
 					const provider =
 						receipt.routing?.providerKey ?? receipt.routing?.modelProvider;
 					if (!provider || !receipt.attemptId) continue;

@@ -21,11 +21,12 @@ const DISPATCHER_LOG_CAP_BYTES = 4 * 1024 * 1024;
  * same; logging every pass grew a busy lane's log to gigabytes in a day.
  */
 const STATE_LOG_REPEAT_MS = 60 * 60_000;
-/** The per-pass per-item events the repeat limit applies to. */
+/** The per-pass events the repeat limit applies to. */
 const STATE_LOG_EVENTS = new Set([
 	"skipped",
 	"waiting-on-user",
 	"admission-rechecked",
+	"scheduler-admission-held",
 ]);
 
 // Local diagnostics only. The watchdog, throughput and restart recovery use
@@ -168,11 +169,10 @@ export class RunnerLog {
 			this.admissionErrors.set("runner", reason);
 		// Idle reporting still sees every skip. A reason change is only
 		// a new log event for states that are not tied to a Work revision.
-		if (itemId && reason && STATE_LOG_EVENTS.has(event)) {
-			const key =
-				workVersion === undefined
-					? `${event}:${itemId}`
-					: `${event}:${itemId}:${workVersion}`;
+		if (reason && STATE_LOG_EVENTS.has(event)) {
+			const key = [event, itemId, workVersion]
+				.filter((part) => part !== undefined)
+				.join(":");
 			const prior = this.loggedStates.get(key);
 			if (
 				prior &&

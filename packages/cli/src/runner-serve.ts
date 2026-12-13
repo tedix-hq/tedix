@@ -1240,11 +1240,7 @@ export class WorkRunner {
 				if (leaving()) return false;
 				const machine = this.deps.machineAdmission.status();
 				if (machine.holdReason) {
-					this.log(
-						"scheduler-admission-held",
-						workItemId,
-						JSON.stringify(machine),
-					);
+					this.log("scheduler-admission-held", workItemId, machine.holdReason);
 					return true;
 				}
 				const acceptedProject = await this.acceptedProject();
@@ -1894,7 +1890,7 @@ export class WorkRunner {
 		}
 		const machine = this.deps.machineAdmission.status();
 		if (machine.holdReason)
-			this.log("scheduler-admission-held", undefined, JSON.stringify(machine));
+			this.log("scheduler-admission-held", undefined, machine.holdReason);
 		const preflightFailed =
 			this.options.executor !== "any-local" &&
 			this.availability[this.options.executor]?.preflightFailed;
@@ -3842,29 +3838,49 @@ export class WorkRunner {
 			this.log("tool-pick-record-failed", item.id, String(error));
 		}
 	}
+	/**
+	 * The one check that decides whether an executor may take a new run now.
+	 * Returns the first refusal reason, or undefined when it has capacity.
+	 */
+	private capacityRefusal(
+		executor: LocalExecutor,
+		load: Record<LocalExecutor, ToolLoad>,
+		now: number,
+	): string | undefined {
+		const tool = this.policy.tools?.[executor];
+		const budget = this.budgets[executor];
+		const allowance = allowanceForRouting(this.policy, executor, budget, now);
+		if (this.availability[executor]?.available !== true)
+			return (
+				this.availability[executor]?.reason ?? `${executor} is not available`
+			);
+		if (this.identityApproval(executor))
+			return `${executor} is waiting for identity approval`;
+		if ((budget?.backoffUntil ?? 0) > now)
+			return `${executor} is in backoff until ${new Date(budget!.backoffUntil!).toISOString()}`;
+		if (this.unavailable.has(executor)) return `${executor} is unavailable`;
+		if (
+			tool?.maxRunning !== undefined &&
+			(load[executor]?.running ?? 0) >= tool.maxRunning
+		)
+			return `${executor} is at its run limit (${tool.maxRunning})`;
+		if (allowance.pace?.floorReached)
+			return `${executor} has reached its usage pace floor`;
+		if (
+			budget &&
+			now - budget.observedAt <= this.policy.signalMaxAgeMs &&
+			(allowance.nearLimitLeft ?? Infinity) <=
+				nearLimitFor(this.policy, executor)
+		)
+			return `${executor} is near its usage limit`;
+		return undefined;
+	}
 	private hasToolCapacity(
 		executor: LocalExecutor,
 		load: Record<LocalExecutor, ToolLoad>,
 		now: number,
 	): boolean {
-		const tool = this.policy.tools?.[executor];
-		const budget = this.budgets[executor];
-		const allowance = allowanceForRouting(this.policy, executor, budget, now);
-		return (
-			this.availability[executor]?.available === true &&
-			!this.identityApproval(executor) &&
-			(budget?.backoffUntil ?? 0) <= now &&
-			!this.unavailable.has(executor) &&
-			(tool?.maxRunning === undefined ||
-				(load[executor]?.running ?? 0) < tool.maxRunning) &&
-			!allowance.pace?.floorReached &&
-			!(
-				budget &&
-				now - budget.observedAt <= this.policy.signalMaxAgeMs &&
-				(allowance.nearLimitLeft ?? Infinity) <=
-					nearLimitFor(this.policy, executor)
-			)
-		);
+		return this.capacityRefusal(executor, load, now) === undefined;
 	}
 	private canChooseSettings(item: DispatchItem, policy: RoutingPolicy) {
 		return (
@@ -5016,7 +5032,9 @@ export class WorkRunner {
 			this.log(
 				"scheduler-admission-held",
 				candidate.id,
-				JSON.stringify(reservation.status),
+				reason,
+				undefined,
+				candidate.version,
 			);
 			return;
 		}
@@ -5774,7 +5792,13 @@ export class WorkRunner {
 				const hold = reservation.claimExecutor(executor, maxRunning);
 				if (hold) {
 					preflightPaused = true;
-					this.log("scheduler-admission-held", item.id, hold);
+					this.log(
+						"scheduler-admission-held",
+						item.id,
+						hold,
+						undefined,
+						item.version,
+					);
 					return;
 				}
 			}
