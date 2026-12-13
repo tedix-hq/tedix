@@ -20,6 +20,7 @@ export const PLATFORM_CRON_IDS = [
 	"deck-pipeline-sweep",
 	"factory-weight-update",
 	"routing-retune",
+	"routing-calibration",
 	"decision-outcome-labeller",
 	"provider-event-maintenance",
 	"graph-projection-drain",
@@ -281,6 +282,12 @@ export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 		id: "routing-retune",
 		cron: MAINTENANCE_CRONS["routing-retune"],
 		intervalMinutes: 1_440,
+	},
+	{
+		id: "routing-calibration",
+		cron: MAINTENANCE_CRONS["routing-calibration"],
+		intervalMinutes: 1_440,
+		requiresFleet: true,
 	},
 	{
 		id: "capture-health-heartbeat",

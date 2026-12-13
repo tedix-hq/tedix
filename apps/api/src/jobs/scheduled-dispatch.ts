@@ -549,6 +549,18 @@ const dispatchScheduled = async (
 			);
 		}
 
+		if (fleetEnabled && maintenanceIsDue("routing-calibration", event)) {
+			const { coreQueryDb } = await import("@tedix/db/core-store/scope");
+			const { runRoutingCalibration } = await import("./routing-calibration");
+			await trackPlatformCronPath(env, event, "routing-calibration", () =>
+				runRoutingCalibration(
+					coreQueryDb(env),
+					env,
+					new Date(event.scheduledTime),
+				),
+			);
+		}
+
 		if (maintenanceIsDue("factory-weight-update", event)) {
 			const { coreDb } = await import("@tedix/db/core-store/scope");
 			const { updateFactoryWeights } = await import("./factory-weight-update");
