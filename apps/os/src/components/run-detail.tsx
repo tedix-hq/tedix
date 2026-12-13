@@ -678,7 +678,7 @@ function RunWaitingGate({
 									</AlertDialogTitle>
 									<AlertDialogDescription>
 										The event is non-idempotent. Confirm type{" "}
-										<strong>{eventType}</strong> with payload{" "}
+										<strong>{eventType}</strong> with details{" "}
 										<code>{eventPayloadInput}</code>.
 									</AlertDialogDescription>
 								</AlertDialogHeader>
@@ -694,7 +694,7 @@ function RunWaitingGate({
 													Array.isArray(parsed)
 												)
 													throw new Error(
-														"Event payload must be a JSON object.",
+														"This event's details could not be read.",
 													);
 												setEventPayloadError(null);
 												sendEvent.mutate({
@@ -703,7 +703,10 @@ function RunWaitingGate({
 												});
 											} catch (error) {
 												setEventPayloadError(
-													errorMessage(error, "Invalid event payload."),
+													errorMessage(
+														error,
+														"This event's details could not be read.",
+													),
 												);
 											}
 										}}

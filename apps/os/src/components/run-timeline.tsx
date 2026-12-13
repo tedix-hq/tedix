@@ -972,11 +972,11 @@ export function RunTimelineStep({
 						</div>
 						<div>
 							<Text as="dt" role="label">
-								Call and attempt
+								Call and retry
 							</Text>
 							<dd className="m-0 mt-1">
 								Call {event.count}
-								{event.attempt ? ` · attempt ${event.attempt}` : ""}
+								{event.attempt ? ` · retry ${event.attempt}` : ""}
 								{event.httpStatus ? ` · HTTP ${event.httpStatus}` : ""}
 							</dd>
 						</div>
