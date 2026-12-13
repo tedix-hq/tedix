@@ -607,7 +607,9 @@ test("connection proposals validate all choices without linking any source", asy
 });
 
 test("every chat binding method is reachable from the agent's sandbox", async () => {
-	const source = await Bun.file(new URL("./do.ts", import.meta.url)).text();
+	const source = await Bun.file(
+		new URL("./workspace-turn-execute.ts", import.meta.url),
+	).text();
 	const loopback = source.slice(
 		source.indexOf("export class WorkspaceBindingLoopback"),
 	);
