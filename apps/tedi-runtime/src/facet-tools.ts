@@ -1,3 +1,7 @@
+import {
+	ModelFallbackStepSchema,
+	type ModelFallbackStep,
+} from "@tedix/api-contract/schemas/model-fallback";
 import { configuredRuntimeTools } from "./configured-tool-surface";
 import type { ChatTurnParams } from "./chat-turn-input";
 import {
@@ -175,6 +179,33 @@ export const facetTools = {
 					if (authority) this.activeFacetTurnAuthorities.set(runId, authority);
 				},
 			);
+		});
+	},
+	/** Ledger one model fallback as a step.retry on the run's conversation. */
+	async recordModelFallback(
+		this: RuntimeFacetTurnsHost,
+		input: { runId: string; step: ModelFallbackStep },
+	): Promise<void> {
+		await this.assertChatTurnActive(input.runId);
+		// Same rebuild as a tool call: after a parent reset, or when a later turn
+		// of the session re-drives this run's pending submission, the run is
+		// admitted but its conversation is no longer pinned in memory.
+		await facetTools.restoreFacetTurnTools.call(this, input.runId);
+		const step = ModelFallbackStepSchema.parse(input.step);
+		const conversationId = this.activeFacetTurnConversations.get(input.runId);
+		if (!conversationId || !this.state.tediId)
+			throw new Error("Model fallback has no admitted conversation");
+		const platform = await this.getPlatformClient();
+		if (!platform) throw new Error("Model fallback ledger is unavailable");
+		await platform.recordRuntimeEvent({
+			id: crypto.randomUUID(),
+			tediId: this.state.tediId,
+			conversationId,
+			runId: input.runId,
+			kind: "step.retry",
+			payload: { operation: "model_fallback", ...step },
+			runtime: { backend: "cloudflare-agents" },
+			createdAt: new Date().toISOString(),
 		});
 	},
 	/** Policy auto-approval for one facet tool call; any doubt asks a person. */

@@ -20,10 +20,6 @@ import { recordMaintenanceScheduleError } from "./runtime-diagnostics";
 import { createObjectStoreTools } from "./object-store-tools";
 import { PageToolBroker } from "@tedix/chat-transport/page-tool-broker";
 import {
-	ModelFallbackStepSchema,
-	type ModelFallbackStep,
-} from "@tedix/api-contract/schemas/model-fallback";
-import {
 	type GuestBrowserViewer,
 	type GuestToolCatalogInput,
 	type GuestToolRunInput,
@@ -864,40 +860,16 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	}
 
 	/** A model switch requires a confirmed ledger write, including when the outbox is full. */
-	async recordModelFallback(input: {
-		runId: string;
-		step: ModelFallbackStep;
-	}): Promise<void> {
+	async recordModelFallback(
+		input: Parameters<typeof runtimeFacetTurns.recordModelFallback>[0],
+	): Promise<void> {
 		return withCoreStore(
 			this.env,
-			async () => {
-				await this.assertChatTurnActive(input.runId);
-				// Same rebuild as a tool call: after a parent reset, or when a later turn
-				// of the session re-drives this run's pending submission, the run is
-				// admitted but its conversation is no longer pinned in memory.
-				await runtimeFacetTurns.restoreFacetTurnTools.call(
+			() =>
+				runtimeFacetTurns.recordModelFallback.call(
 					this.facetTurnsHost(),
-					input.runId,
-				);
-				const step = ModelFallbackStepSchema.parse(input.step);
-				const conversationId = this.activeFacetTurnConversations.get(
-					input.runId,
-				);
-				if (!conversationId || !this.state.tediId)
-					throw new Error("Model fallback has no admitted conversation");
-				const platform = await this.getPlatformClient();
-				if (!platform) throw new Error("Model fallback ledger is unavailable");
-				await platform.recordRuntimeEvent({
-					id: crypto.randomUUID(),
-					tediId: this.state.tediId,
-					conversationId,
-					runId: input.runId,
-					kind: "step.retry",
-					payload: { operation: "model_fallback", ...step },
-					runtime: { backend: "cloudflare-agents" },
-					createdAt: new Date().toISOString(),
-				});
-			},
+					input,
+				),
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
