@@ -23,6 +23,8 @@ export function diffRunnerPolicies(
 		return ["Created initial organization runner policy."];
 	}
 	const lines: string[] = [];
+	const workLabel = (workItemId: string) =>
+		workTitles?.get(workItemId) || `Work ${workItemId.slice(0, 8)}`;
 
 	if (previous.backgroundModelRef !== next.backgroundModelRef)
 		lines.push(
@@ -72,12 +74,14 @@ export function diffRunnerPolicies(
 
 	lines.push(...diffRunnerProviders(previous, next));
 
-	// 2. Compare Clef settings
+	// 2. Compare who picks the model
+	const decideLabel = (decide: string) =>
+		decide === "clef" ? "Tedix picks" : "Rules only";
 	const prevDecide = previous.routing.decide ?? "clef";
 	const nextDecide = next.routing.decide ?? "clef";
 	if (prevDecide !== nextDecide) {
 		lines.push(
-			`Decision mode: ${prevDecide === "clef" ? "Clef" : "Rules only"} → ${nextDecide === "clef" ? "Clef" : "Rules only"}`,
+			`Decision mode: ${decideLabel(prevDecide)} → ${decideLabel(nextDecide)}`,
 		);
 	}
 
@@ -133,7 +137,7 @@ export function diffRunnerPolicies(
 	);
 	for (const [key, pin] of nextPins) {
 		const before = prevPins.get(key);
-		const title = workTitles?.get(pin.workItemId) || "Unknown Work Item";
+		const title = workLabel(pin.workItemId);
 		if (!before) {
 			lines.push(
 				`Pinned ${title} to ${formatProviderName(pin.executor, providers)} (${pin.model})`,
@@ -147,7 +151,7 @@ export function diffRunnerPolicies(
 	for (const [key, pin] of prevPins) {
 		if (!nextPins.has(key)) {
 			lines.push(
-				`Unpinned ${workTitles?.get(pin.workItemId) || "Unknown Work Item"} from ${formatProviderName(pin.executor, providers)}`,
+				`Unpinned ${workLabel(pin.workItemId)} from ${formatProviderName(pin.executor, providers)}`,
 			);
 		}
 	}

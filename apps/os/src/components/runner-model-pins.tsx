@@ -90,7 +90,11 @@ export function WorkModelPinsSection({
 							{pins.map((pin) => (
 								<TableRow key={`${pin.workItemId}:${pin.executor}`}>
 									<TableCell>
-										{workTitles.get(pin.workItemId) || "Unknown Work Item"}
+										{workTitles.get(pin.workItemId) ?? (
+											<span className="font-mono text-xs">
+												{pin.workItemId}
+											</span>
+										)}
 									</TableCell>
 									<TableCell>{formatProviderName(pin.executor)}</TableCell>
 									<TableCell>{pin.model}</TableCell>

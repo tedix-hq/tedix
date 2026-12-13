@@ -35,7 +35,7 @@ export function PolicyHistorySection({
 }: {
 	revisions: RunnerPolicyRevision[];
 	workTitles: ReadonlyMap<string, string>;
-	editorName: (userId: string) => string;
+	editorName: (userId: string) => string | undefined;
 	currentRevisionNumber: number | null;
 	isPending: boolean;
 	loadError: ReactNode;
@@ -69,10 +69,7 @@ export function PolicyHistorySection({
 						{revisions.map((rev, index) => {
 							const previous = revisions[index + 1]?.policy ?? null;
 							const diff = diffRunnerPolicies(previous, rev.policy, workTitles);
-							const reason = rev.reason?.replace(
-								/\bWork [\da-f]{8}(?= (?:to|pin on|from) )/gi,
-								"Unknown Work Item",
-							);
+							const reason = readableReason(rev.reason, workTitles);
 							const isCurrent = rev.revision === currentRevisionNumber;
 							return (
 								<Surface
@@ -90,8 +87,10 @@ export function PolicyHistorySection({
 													size={13}
 													className="mr-1 inline align-text-bottom"
 												/>
-												{absoluteTime(rev.updatedAt)} ·{" "}
-												{editorName(rev.updatedBy)}
+												{absoluteTime(rev.updatedAt)}
+												{editorName(rev.updatedBy)
+													? ` · ${editorName(rev.updatedBy)}`
+													: ""}
 											</Text>
 										</div>
 										{canEdit && !isCurrent && (
@@ -139,4 +138,24 @@ export function PolicyHistorySection({
 			</SettingsSectionContent>
 		</SettingsSection>
 	);
+}
+
+/**
+ * Stored reasons name Work by an 8-character id prefix so readers who cannot
+ * see the Work learn nothing from it. Show the title when this reader has it,
+ * and reword labels written by older saves.
+ */
+function readableReason(
+	reason: string | null | undefined,
+	workTitles: ReadonlyMap<string, string>,
+) {
+	return reason
+		?.replace(/\bWork ([\da-f]{8})(?= (?:to|pin on|from) )/gi, (match, prefix) => {
+			for (const [id, title] of workTitles) {
+				if (id.startsWith(prefix.toLowerCase())) return title;
+			}
+			return match;
+		})
+		.replaceAll("Unknown Work Item", "a Work Item")
+		.replace(/\bClef\b/g, "Tedix picks");
 }

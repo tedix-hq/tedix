@@ -79,8 +79,9 @@ export function SupervisionDefaultsSection({
 							Coordinate tasks across connected Macs
 						</Text>
 						<Text as="p" role="caption" tone="secondary">
-							Enrolled runners on teammates’ Macs share unassigned tasks picked
-							by Clef and fallback rules without extra CLI flags.
+							Enrolled runners on teammates’ Macs share unassigned tasks. Each
+							task uses the same model choice and fallback order, with no extra
+							CLI flags.
 						</Text>
 					</div>
 					<Switch

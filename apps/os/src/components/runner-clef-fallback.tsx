@@ -42,15 +42,17 @@ export function ClefAndFallbackSection({
 	const routes = readTierFallbackRoutes(policy, selectedTier);
 
 	return (
-		<SettingsSection aria-label="Clef decision and fallback order">
+		<SettingsSection aria-label="How Tedix picks a model for each task">
 			<SectionHeader>
 				<SectionHeading>
-					<SectionTitle>How Clef decides & fallback order</SectionTitle>
+					<SectionTitle>
+						How Tedix picks a model for each task, and what it tries next
+					</SectionTitle>
 					<SectionDescription>
-						Clef picks the runnable route with the best measured success rate.
-						Cost breaks ties. While results are thin, Clef uses the routing
-						profile&apos;s default. The fallback order applies when the runner
-						uses rules only.
+						Tedix picks the available model with the best measured success rate.
+						Cost breaks ties. Until there are enough results, it uses the routing
+						profile&apos;s default. The fallback order applies when you choose
+						fallback rules only.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -66,7 +68,7 @@ export function ClefAndFallbackSection({
 								compact
 								value={decide}
 								options={[
-									{ value: "clef", label: "Clef" },
+									{ value: "clef", label: "Tedix picks" },
 									{ value: "rules", label: "Fallback rules only" },
 								]}
 								onValueChange={(next) =>
@@ -75,7 +77,7 @@ export function ClefAndFallbackSection({
 							/>
 						) : (
 							<Text as="span" role="body">
-								{decide === "clef" ? "Clef" : "Fallback rules only"}
+								{decide === "clef" ? "Tedix picks" : "Fallback rules only"}
 							</Text>
 						)}
 					</div>

@@ -97,8 +97,7 @@ export function RunnerPolicyPanel({
 			workTitles.set(id, title);
 		}
 	}
-	const editorName = (userId: string) =>
-		directory.get(`user:${userId}`)?.name || "Unknown member";
+	const editorName = (userId: string) => directory.get(`user:${userId}`)?.name;
 
 	const [editorTarget, setEditorTarget] = useState<CellEditorTarget | null>(
 		null,
@@ -208,8 +207,10 @@ export function RunnerPolicyPanel({
 						</Badge>
 						{currentRevision ? (
 							<Text as="span" role="caption" tone="secondary">
-								Updated {absoluteTime(currentRevision.updatedAt)} by{" "}
-								{editorName(currentRevision.updatedBy)}
+								Updated {absoluteTime(currentRevision.updatedAt)}
+								{editorName(currentRevision.updatedBy)
+									? ` by ${editorName(currentRevision.updatedBy)}`
+									: ""}
 							</Text>
 						) : (
 							<Text as="span" role="caption" tone="secondary">
