@@ -506,6 +506,17 @@ export function readReceipt(path: string): Receipt {
 		migrateT3Turn(row);
 		if (!row.attemptId && typeof row.session === "string")
 			row.session = currentSessionKey(row.session);
+		// Older runners held an unproven landing even after settlement failed.
+		if (
+			row.held &&
+			typeof row.note === "string" &&
+			/^Admission held: Attempt \S+ already recorded a (failed|rejected) result for Work revision \d+\./.test(
+				row.note,
+			)
+		) {
+			delete row.held;
+			delete row.note;
+		}
 		// Old client budgets must not prevent the server from evaluating admission.
 		if (
 			(row.identicalFailures !== undefined ||

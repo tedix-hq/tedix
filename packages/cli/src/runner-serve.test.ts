@@ -1460,24 +1460,48 @@ describe("dispatcher admission", () => {
 		const settle = f.events.find((event) => event.verb === "settle")!;
 		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("failed");
 		expect(f.events.some(requestsCompletion)).toBe(false);
-		await f.restart().tick();
-		expect(f.releases).toHaveLength(1);
-		const path = join(f.dir, `${item().id}-2.json`);
-		const saved = JSON.parse(readFileSync(path, "utf8"));
-		f.control.history.data = [
-			{
-				id: saved.attemptId,
-				outcome: "failed",
-				metadata: { dispatchVersion: 2, laneResult: saved.laneResult },
-			},
-		];
-		rmSync(path);
-		const restarted = f.restart();
-		await restarted.tick();
-		await restarted.drain();
-		expect(f.releases).toHaveLength(1);
-		expect(JSON.parse(readFileSync(path, "utf8")).held).toBe(true);
 	});
+	it.each(["retained receipt", "canonical history"])(
+		"retries an unproven landing from %s",
+		async (source) => {
+			const f = fixture();
+			f.items.splice(1);
+			f.control.releaseTurnsImmediately = true;
+			const work = f.items[0]!;
+			const laneResult = {
+				...completedResult(),
+				outcome: "landed_unverified",
+				unverified: "The deploy could not be read",
+			};
+			f.control.history.data = [
+				{
+					id: "prior-failed-attempt",
+					outcome: "failed",
+					metadata: { dispatchVersion: work.version, laneResult },
+				},
+			];
+			if (source === "retained receipt")
+				writeFileSync(
+					join(f.dir, `${work.id}-${work.version}.json`),
+					JSON.stringify({
+						itemId: work.id,
+						version: work.version,
+						phase: "settled",
+						admissionState: "admitted",
+						attemptId: "prior-failed-attempt",
+						outcome: "failed",
+						laneResult,
+					}),
+				);
+			const restarted = f.restart();
+			await restarted.tick();
+			await restarted.drain();
+			expect(
+				f.events.filter((event) => event.verb === "start" && event.input),
+			).toHaveLength(1);
+			expect(f.events.filter((event) => event.verb === "edit")).toHaveLength(0);
+		},
+	);
 	// Version and outcome-text drift settle with a warning (lane-result.test.ts);
 	// only a declaration for another Work Item still fails.
 	it("rejects a completion declaration for another Work Item", async () => {

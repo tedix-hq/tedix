@@ -10,6 +10,7 @@ import {
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
+import { organizations as d1Organizations } from "../../schema/organizations";
 import { workAgentSessions as d1WorkAgentSessions } from "../../schema/work-agent-sessions";
 import {
 	workAttempts as d1WorkAttempts,
@@ -71,7 +72,8 @@ export async function recoverStuckLaneWork(
 	const asked = await askLaneFailureDecision(db, now, limit);
 	const released =
 		(await releaseOrphanedPlanHolds(db, now, limit)) +
-		(await releaseReasonlessPlanHolds(db, now, limit));
+		(await releaseReasonlessPlanHolds(db, now, limit)) +
+		(await releaseFailedResultHolds(db, now, limit));
 	const checksReleased = await releasePreviouslyGrantedChecks(db, now, limit);
 	return {
 		laneRerouted: rerouted,
@@ -444,6 +446,46 @@ async function releaseOrphanedPlanHolds(
 	}));
 }
 
+async function releaseFailedResultHolds(
+	db: DbQueryClient,
+	now: string,
+	limit: number,
+) {
+	const items = coreTable(db, d1WorkItems);
+	const held = and(
+		eq(items.disposition, "accepted"),
+		eq(items.dispatchState, "held"),
+		eq(items.executorType, "external_agent"),
+		sql`${items.handedInAt} IS NULL`,
+		sql`${jsonRead(db, items.metadata, ["laneDispatch", "reason"])} =
+			'An earlier run already recorded a result for this version of the task, so no agent starts it again.'`,
+		// Match the exact legacy note to the latest canonical Attempt.
+		sql`EXISTS (
+			SELECT 1 FROM work_attempts AS prior
+			WHERE prior.org_id = ${items.orgId} AND prior.work_item_id = ${items.id}
+				AND prior.outcome IN ('failed', 'rejected')
+				AND prior.attempt_number = (
+					SELECT max(latest.attempt_number) FROM work_attempts AS latest
+					WHERE latest.org_id = ${items.orgId} AND latest.work_item_id = ${items.id}
+				)
+				AND ${jsonRead(db, sql`prior.metadata`, ["dispatchVersion"], "number")} = ${items.version} - 1
+				AND ${jsonRead(db, items.metadata, ["laneDispatch", "note"])} =
+					('Admission held: Attempt ' || prior.id || ' already recorded a ' || prior.outcome ||
+					 ' result for Work revision ' || (${items.version} - 1) || '. A new Work revision is dispatched again.')
+		)`,
+	);
+	return releasePlanHolds(
+		db,
+		now,
+		limit,
+		held,
+		() => ({
+			body: "Released the earlier-result hold because the Attempt failed or was rejected. The normal retry limit still applies.",
+		}),
+		{ carryRetryHistory: true },
+	);
+}
+
 async function releasePlanHolds(
 	db: DbQueryClient,
 	now: string,
@@ -453,10 +495,13 @@ async function releasePlanHolds(
 		body: string;
 		coordinator?: string | null;
 	},
+	options?: { carryRetryHistory: true },
 ) {
 	const items = coreTable(db, d1WorkItems);
 	const events = coreTable(db, d1WorkEvents);
 	const comments = coreTable(db, d1WorkItemComments);
+	const organizations = coreTable(db, d1Organizations);
+	const carryRetryHistory = options?.carryRetryHistory;
 	const rows = await db
 		.select({
 			orgId: items.orgId,
@@ -468,8 +513,29 @@ async function releasePlanHolds(
 			),
 		})
 		.from(items)
-		.where(held)
-		.orderBy(asc(items.updatedAt), asc(items.id))
+		.where(
+			and(
+				held,
+				carryRetryHistory
+					? // bound-params: SQL subquery. Organization IDs add no bound parameters.
+						inArray(
+							items.orgId,
+							db.select({ id: organizations.id }).from(organizations),
+						)
+					: undefined,
+			),
+		)
+		// Seek the lane index for each organization instead of walking all Work IDs.
+		.orderBy(
+			...(carryRetryHistory
+				? [
+						asc(items.orgId),
+						asc(items.executorId),
+						asc(items.createdAt),
+						asc(items.id),
+					]
+				: [asc(items.updatedAt), asc(items.id)]),
+		)
 		.limit(limit);
 	let done = 0;
 	for (const row of rows) {
@@ -485,20 +551,36 @@ async function releasePlanHolds(
 				.filter((key) => plan[key] !== undefined && plan[key] !== null)
 				.map((key) => [key, plan[key]]),
 		);
+		const clearedPlan = jsonWrite(
+			db,
+			items.metadata,
+			["laneDispatch"],
+			Object.keys(kept).length ? kept : null,
+		);
 		const [released] = await db.batch([
 			db
 				.update(items)
 				.set({
 					dispatchState: "ready",
-					metadata: jsonWrite(
-						db,
-						items.metadata,
-						["laneDispatch"],
-						Object.keys(kept).length ? kept : null,
-					),
+					// The legacy hold bumped the Work version without changing the task.
+					metadata: carryRetryHistory
+						? jsonWrite(
+								db,
+								clearedPlan,
+								["retryHoldReleasedAtVersion"],
+								row.version,
+							)
+						: clearedPlan,
 					updatedAt: now,
 				})
-				.where(and(held, eq(items.orgId, row.orgId), eq(items.id, row.id)))
+				.where(
+					and(
+						held,
+						eq(items.orgId, row.orgId),
+						eq(items.id, row.id),
+						eq(items.version, row.version),
+					),
+				)
 				.returning({ id: items.id }),
 			db.insert(events).select(
 				db

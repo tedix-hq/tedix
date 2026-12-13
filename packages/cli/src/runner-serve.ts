@@ -2137,7 +2137,6 @@ export class WorkRunner {
 					if (
 						previous?.phase === "settled" &&
 						previous.outcome === "failed" &&
-						previous.laneResult?.outcome !== "landed_unverified" &&
 						previous.pendingCommitProof === undefined &&
 						!previous.pendingObservation
 					) {
@@ -3833,9 +3832,7 @@ export class WorkRunner {
 				(attempt) =>
 					attempt.outcome &&
 					attempt.metadata?.dispatchVersion === item.version &&
-					(attempt.outcome !== "failed" ||
-						(isRecord(attempt.metadata?.laneResult) &&
-							attempt.metadata.laneResult.outcome === "landed_unverified")) &&
+					attempt.outcome !== "failed" &&
 					attempt.outcome !== "expired" &&
 					attempt.outcome !== "rejected" &&
 					!cancelledWithoutVerdict(attempt, previous),

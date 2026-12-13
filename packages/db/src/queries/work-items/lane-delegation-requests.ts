@@ -42,7 +42,9 @@ function laneSql(db: DbQueryClient) {
 	AND ${workItems.id}=${workInteractions.workItemId}
 	AND ${workItems.disposition}='accepted'
 	AND ${workItems.version}=${blocker(meta, "workVersion", "number")}
-	AND coalesce(${workItems.executorId},'')=coalesce(${blocker(meta, "executor")},''))`;
+	AND coalesce(${workItems.executorId},'')=coalesce(${blocker(meta, "executor")},'')
+	AND NOT (coalesce(${blocker(meta, "kind")}, '') = 'execution_hold'
+		AND coalesce(${jsonRead(db, workItems.metadata, ["retryHoldReleasedAtVersion"], "number")}, 0) = ${workItems.version}))`;
 	/** The owner already posted this version's delegation, for example by hand. */
 	const delegated = sql`EXISTS (SELECT 1 FROM ${workItemComments}
 	JOIN ${workItems} ON ${workItems.orgId}=${workItemComments.orgId} AND ${workItems.id}=${workItemComments.workItemId}

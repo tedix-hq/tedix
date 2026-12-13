@@ -65,12 +65,22 @@ export function laneAgentFailures(db: object) {
 		AND NOT (${laneEnvironmentFailure(db, sql`failure.metadata`)}))`}`;
 }
 
+// A legacy runner hold advanced the Work version without changing the task.
+// Its release carries forward the previous version's failures and grants.
+function laneRetryVersionMatches(db: object, version: SQL) {
+	const items = coreTable(db, d1WorkItems);
+	return sql`(${version} = ${items.version} OR (
+		${version} = ${items.version} - 1
+		AND ${jsonRead(db, items.metadata, ["retryHoldReleasedAtVersion"], "number")} = ${items.version}
+	))`;
+}
+
 export function laneRetryGrants(db: object) {
 	const items = coreTable(db, d1WorkItems);
 	return sql<number>`${sql`(SELECT count(*) FROM work_events AS grant_event
 		WHERE grant_event.org_id = ${items.orgId} AND grant_event.work_item_id = ${items.id}
 		AND grant_event.event_type = 'lane.attempt_granted'
-		AND ${jsonRead(db, sql`grant_event.payload`, ["workItemVersion"], "number")} = ${items.version})`}`;
+		AND ${laneRetryVersionMatches(db, jsonRead(db, sql`grant_event.payload`, ["workItemVersion"], "number"))})`}`;
 }
 
 function externalLane(db: object) {
@@ -85,7 +95,7 @@ function laneFailedAttempts(db: object, now?: string) {
 			AND admission.org_id = failure.org_id AND admission.work_item_id = failure.work_item_id
 		WHERE failure.org_id = ${items.orgId} AND failure.work_item_id = ${items.id}
 		AND failure.executor_type = 'external_agent'
-		AND coalesce(admission.work_item_version, ${jsonRead(db, sql`failure.metadata`, ["dispatchVersion"], "number")}) = ${items.version}
+		AND ${laneRetryVersionMatches(db, sql`coalesce(admission.work_item_version, ${jsonRead(db, sql`failure.metadata`, ["dispatchVersion"], "number")})`)}
 		AND (failure.outcome IN ('failed', 'rejected', 'expired')
 			${now ? sql`OR (failure.outcome IS NULL AND failure.expires_at <= ${now})` : sql.empty()})`;
 }
@@ -124,7 +134,7 @@ export function laneRetryBackoff(db: object, now: string) {
 			WHERE retry_grant.org_id = ${items.orgId} AND retry_grant.work_item_id = ${items.id}
 			AND retry_grant.attempt_id = ${laneLatestTaskFailure(db)}
 			AND retry_grant.event_type = 'lane.attempt_granted' AND retry_grant.actor_type = 'user'
-			AND ${jsonRead(db, sql`retry_grant.payload`, ["workItemVersion"], "number")} = ${items.version}
+			AND ${laneRetryVersionMatches(db, jsonRead(db, sql`retry_grant.payload`, ["workItemVersion"], "number"))}
 		))
 		THEN 'Lane retry backoff is active after an Attempt failed (' || retry.cause || ').' END
 		FROM (

@@ -9,7 +9,10 @@ import {
 } from "./lane-attempt-grants";
 import { listWorkInteractionInbox } from "./interaction-inbox";
 import { recoverStuckLaneWork } from "./lane-recovery";
-import { readWorkItemReadiness } from "./readiness";
+import {
+	listWorkItemReadinessProjection,
+	readWorkItemReadiness,
+} from "./readiness";
 
 const now = "2026-12-09T12:00:00.000Z";
 const old = "2026-12-01T12:00:00.000Z";
@@ -17,6 +20,7 @@ const old = "2026-12-01T12:00:00.000Z";
 function fixture(risk = "low") {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		INSERT INTO organizations(id,name,slug) VALUES('org-acme','Example','example');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
 			('m-owner','org-acme','owner','owner','owner@example.test','owner','active');`);
 	sqlite
@@ -175,6 +179,64 @@ it("recovers an already recorded Check grant only for the latest run of the held
 		{ metadata: { reviewStep: "check", laneDispatch: { reason: null } } },
 	]);
 });
+
+it.each([
+	{ outcome: "failed", cap: 2, state: "ready" },
+	{ outcome: "rejected", cap: 1, state: "evaluation_required" },
+	{ outcome: "succeeded", cap: 2, state: "evaluation_required" },
+])(
+	"recovers the legacy $outcome hold only for failed or rejected results",
+	async ({ outcome, cap, state }) => {
+		const { sqlite, db, attempt } = fixture();
+		sqlite.exec(
+			`UPDATE work_items SET work_class='hygiene', purpose_exception_expires_at='2026-12-10T00:00:00.000Z'`,
+		);
+		attempt(1);
+		sqlite.exec(`DROP TRIGGER work_attempt_admission_update_guard;
+		UPDATE work_attempts SET outcome = '${outcome}'`);
+		const reason =
+			"An earlier run already recorded a result for this version of the task, so no agent starts it again.";
+		await db.update(workItems).set({
+			version: 4,
+			maxAttempts: cap,
+			dispatchState: "held",
+			metadata: {
+				laneDispatch: {
+					reason,
+					note: `Admission held: Attempt attempt-1 already recorded a ${outcome} result for Work revision 3. A new Work revision is dispatched again.`,
+					repository: "example/ops",
+				},
+			},
+		});
+		const read = async () =>
+			(
+				await listWorkItemReadinessProjection(db, {
+					orgId: "org-acme",
+					workItemIds: ["work"],
+					observedAt: now,
+				})
+			).data[0]!;
+		expect((await read()).readiness.reasons[0]?.detail).toBe(reason);
+		expect((await recoverStuckLaneWork(db, now)).lanePlanHoldsReleased).toBe(
+			outcome === "succeeded" ? 0 : 1,
+		);
+		const { workItem, readiness } = await read();
+		expect(workItem.version).toBe(4);
+		expect(readiness.state).toBe(state);
+		if (outcome === "rejected")
+			expect(readiness.reasons[0]?.detail).toContain("task failure limit");
+		if (outcome === "succeeded")
+			expect(readiness.reasons[0]?.detail).toBe(reason);
+		else {
+			const [stored] = await db
+				.select({ metadata: workItems.metadata })
+				.from(workItems);
+			expect(stored?.metadata?.laneDispatch).toEqual({
+				repository: "example/ops",
+			});
+		}
+	},
+);
 
 it("asks on high-risk Work without automatically retrying and retires the decision after revision", async () => {
 	const { sqlite, db, attempt } = fixture("high");
