@@ -1050,6 +1050,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"connection_instance_id": "value",
 			"resource_key": "value",
 			"mcp_app_id": "value",
+			"mcp_protocol_version": "value",
 			"event_arguments": "json",
 			"event_cursor": "value",
 			"max_wakes_per_hour": "value",

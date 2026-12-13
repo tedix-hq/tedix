@@ -1,0 +1,1 @@
+ALTER TABLE "provider_event_subscriptions" ADD COLUMN "mcp_protocol_version" text;

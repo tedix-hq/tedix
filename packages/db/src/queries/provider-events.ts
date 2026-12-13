@@ -155,6 +155,7 @@ export async function updateProviderEventSubscription(
 			| "lastError"
 			| "leaseUntil"
 			| "eventCursor"
+			| "mcpProtocolVersion"
 		>
 	>,
 	expectedLeaseUntil?: string,

@@ -87,6 +87,7 @@ beforeEach(() => {
 		mcpAppId: null,
 		eventArguments: null,
 		eventCursor: null,
+		mcpProtocolVersion: null,
 		maxWakesPerHour: null,
 		wakeWindowStartedAt: null,
 		wakeWindowCount: 0,

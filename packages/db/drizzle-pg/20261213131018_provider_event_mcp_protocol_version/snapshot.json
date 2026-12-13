@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "01cd9cbc-1ca3-40d6-8833-083790080e1a",
+	"prevIds": ["b12ef32b-9a83-4cfc-a378-6b134d8df095"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"provider_event_subscriptions",
+				"mcp_protocol_version"
+			],
+			"writes": [
+				"s|col|public.provider_event_subscriptions.mcp_protocol_version",
+				"n|col|public.provider_event_subscriptions.mcp_protocol_version",
+				"e|col|public.provider_event_subscriptions.mcp_protocol_version"
+			],
+			"reads": ["n|tbl|public.provider_event_subscriptions", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_event_subscriptions",
+				"name": "mcp_protocol_version",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

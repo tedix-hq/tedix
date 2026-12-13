@@ -9,6 +9,7 @@ export type Registration = {
 	providerChannelId: string;
 	resourceId: string | null;
 	expiresAt: string;
+	mcpProtocolVersion?: string;
 };
 export type ProviderAdapter = {
 	validateResource: (

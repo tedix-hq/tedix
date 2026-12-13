@@ -15717,6 +15717,7 @@ export const providerEventSubscriptions = pgTable(
 		connectionInstanceId: text("connection_instance_id"),
 		resourceKey: text("resource_key").notNull(),
 		mcpAppId: text("mcp_app_id"),
+		mcpProtocolVersion: text("mcp_protocol_version"),
 		eventArguments: jsonb("event_arguments"),
 		eventCursor: text("event_cursor"),
 		maxWakesPerHour: bigint("max_wakes_per_hour", { mode: "number" }),

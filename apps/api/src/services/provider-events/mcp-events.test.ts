@@ -157,7 +157,12 @@ vi.mock("@tedix/db/queries/app-records", () => ({
 	getAppByIdForOrganization: mocks.app,
 }));
 vi.mock("@tedix/db/queries/tools", () => ({ getToolsByAppId: mocks.tools }));
-vi.mock("../../lib/mcp-client", () => ({ requestMcpMethod: mocks.request }));
+vi.mock("../../lib/mcp-client", () => ({
+	requestMcpMethod: async (...args: unknown[]) => ({
+		result: await mocks.request(...args),
+		protocolVersion: "2025-06-18",
+	}),
+}));
 const SECRET = vi.hoisted(() => `whsec_${btoa("k".repeat(32))}`);
 vi.mock("@tedix/db/utils/secrets-encryption", () => ({
 	decryptSecret: async () => SECRET,
@@ -201,6 +206,7 @@ function subscription(patch: Partial<Subscription> = {}): Subscription {
 		mcpAppId: APP,
 		eventArguments: { scope: "account" },
 		eventCursor: "cursor-1",
+		mcpProtocolVersion: null,
 		maxWakesPerHour: 12,
 		wakeWindowStartedAt: null,
 		wakeWindowCount: 0,
@@ -305,6 +311,10 @@ describe("mcp_events poll → wake", () => {
 		});
 		expect(await pollMcpEvents(context, row, "token")).toMatchObject({
 			queued: 2,
+		});
+		expect(state.subscriptions.get(SUB)).toMatchObject({
+			eventCursor: "after-updates",
+			mcpProtocolVersion: "2025-06-18",
 		});
 		expect(mocks.request).toHaveBeenLastCalledWith(
 			expect.any(String),

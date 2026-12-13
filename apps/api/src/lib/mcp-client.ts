@@ -1078,8 +1078,8 @@ export async function callMcpTool(
 /**
  * One request for a JSON-RPC method the SDK has no typed helper for, such as
  * the draft SEP-3415 `events/*` extension methods. Throws on any failure; an
- * auth refusal surfaces as {@link AuthRequiredError}. The result object is
- * returned as sent and must be validated by the caller.
+ * auth refusal surfaces as {@link AuthRequiredError}. The caller validates
+ * the result object. The version comes from the successful SDK handshake.
  */
 export async function requestMcpMethod(
 	endpoint: string,
@@ -1091,7 +1091,7 @@ export async function requestMcpMethod(
 		clientCapabilities?: Record<string, unknown>;
 		timeout?: number;
 	},
-): Promise<Record<string, unknown>> {
+) {
 	const timeout = options.timeout ?? 15_000;
 	// The SDK's routing table does not include the Events extension.
 	const eventName =
@@ -1111,16 +1111,35 @@ export async function requestMcpMethod(
 				return options.fetchFn(url, { ...init, headers });
 			}
 		: options.fetchFn;
-	const session = await createMcpSession(endpoint, {
+	const sessionOptions = {
 		fetchFn,
 		headers: options.headers,
 		clientCapabilities: options.clientCapabilities,
-	});
+	};
+	let session = await createMcpSession(endpoint, sessionOptions);
 	try {
-		await session.connect({ timeout });
-		return await session.run(() =>
+		try {
+			await session.connect({ timeout });
+		} catch (error) {
+			const { sdk } = session;
+			// Some older endpoints return a 5xx to server/discover. Try the
+			// initialize handshake before sending any extension request.
+			if (
+				!(error instanceof sdk.SdkHttpError) ||
+				error.code !== sdk.SdkErrorCode.EraNegotiationFailed ||
+				error.status < 500
+			)
+				throw error;
+			await session.close();
+			session = await createMcpSession(endpoint, sessionOptions);
+			await session.connect({ timeout, prior: { kind: "legacy" } });
+		}
+		const protocolVersion = session.client.getNegotiatedProtocolVersion();
+		if (!protocolVersion) throw new Error("No negotiated MCP protocol version");
+		const result = await session.run(() =>
 			session.client.request({ method, params }, RESULT_OBJECT, { timeout }),
 		);
+		return { result, protocolVersion };
 	} finally {
 		await session.close();
 	}

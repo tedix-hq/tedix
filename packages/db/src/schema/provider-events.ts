@@ -21,6 +21,8 @@ export const providerEventSubscriptions = sqliteTable(
 		resourceKey: text("resource_key").notNull(),
 		// mcp_events: the organization's connected upstream MCP app and its event filter.
 		mcpAppId: text("mcp_app_id"),
+		// Negotiated version of the last successful MCP event registration or poll.
+		mcpProtocolVersion: text("mcp_protocol_version"),
 		eventArguments: text("event_arguments", { mode: "json" }).$type<
 			Record<string, JsonValue>
 		>(),

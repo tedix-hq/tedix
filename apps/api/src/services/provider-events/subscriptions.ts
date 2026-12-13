@@ -162,6 +162,7 @@ export async function registerSubscription(
 		wakeOnce: registration.wakeOnce ?? false,
 		resourceKey,
 		mcpAppId: mcpEvents?.appId ?? null,
+		mcpProtocolVersion: null,
 		eventArguments: mcpEvents
 			? {
 					...mcpEvents.arguments,
@@ -219,11 +220,13 @@ export async function registerSubscription(
 			await adapterFor(context, row).validateResource(token, row);
 			if (row.adapter === "mcp_events" && row.deliveryMode === "poll") {
 				const { initializeMcpEventsPollCursor } = await import("./mcp-events");
-				row.eventCursor = await initializeMcpEventsPollCursor(
+				const position = await initializeMcpEventsPollCursor(
 					context,
 					row,
 					token,
 				);
+				row.eventCursor = position.eventCursor;
+				row.mcpProtocolVersion = position.mcpProtocolVersion;
 			}
 		}
 	}
@@ -334,13 +337,10 @@ export async function renewSubscription(
 		`/webhooks/provider-events/${row.adapter}/${channelId}`,
 		origin,
 	).href;
-	const result = await adapterFor(context, row).register(
-		token,
+	const { mcpProtocolVersion, ...result } = await adapterFor(
+		context,
 		row,
-		channelId,
-		secret,
-		callback,
-	);
+	).register(token, row, channelId, secret, callback);
 	try {
 		await resolveProviderEventCredential(context, row);
 	} catch (error) {
@@ -371,7 +371,12 @@ export async function renewSubscription(
 					context.db,
 					row.organizationId,
 					row.id,
-					{ status: "active", expiresAt: result.expiresAt, lastError: null },
+					{
+						status: "active",
+						expiresAt: result.expiresAt,
+						lastError: null,
+						...(mcpProtocolVersion ? { mcpProtocolVersion } : {}),
+					},
 					expectedLeaseUntil,
 				);
 	if (

@@ -2452,6 +2452,10 @@
 		{
 			"name": "20261212120322_os_workspace_event_owner/migration.sql",
 			"sha256": "8b39bd9badd4ca5d4b91ab3ede2ea2977ba1ee1c1a444f5e37860ead59afcfe9"
+		},
+		{
+			"name": "20261213130929_provider_event_mcp_protocol_version/migration.sql",
+			"sha256": "31566a3192a21b7589549df23e1ced0293e4eb8f9d25387b90fe5372150f384e"
 		}
 	]
 }

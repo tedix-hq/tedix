@@ -1,6 +1,64 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { MCP_LIST_MAX_PAGES } from "@tedix/mcp-shared/bounded-list";
-import { callMcpTool, connectMcpServer, resetMcpEraCache } from "./mcp-client";
+import {
+	callMcpTool,
+	connectMcpServer,
+	requestMcpMethod,
+	resetMcpEraCache,
+} from "./mcp-client";
+
+it("negotiates an older event provider's version when discovery returns HTTP 500", async () => {
+	const calls: string[] = [];
+	const protocolVersion = "2025-06-18";
+	const fetchFn = async (_url: string, init?: RequestInit) => {
+		const { id, method } = JSON.parse(String(init?.body));
+		calls.push(method);
+		switch (method) {
+			case "server/discover":
+				return new Response(null, { status: 500 });
+			case "initialize":
+				return Response.json({
+					jsonrpc: "2.0",
+					id,
+					result: {
+						protocolVersion,
+						capabilities: {},
+						serverInfo: { name: "event-provider", version: "1.0.0" },
+					},
+				});
+			case "notifications/initialized":
+				return new Response(null, { status: 202 });
+			case "events/subscribe":
+				expect(new Headers(init?.headers).get("MCP-Protocol-Version")).toBe(
+					protocolVersion,
+				);
+				return Response.json({
+					jsonrpc: "2.0",
+					id,
+					result: { id: "subscription" },
+				});
+			default:
+				throw new Error(`Unexpected MCP method ${method}`);
+		}
+	};
+
+	await expect(
+		requestMcpMethod(
+			"https://provider.example/mcp",
+			"events/subscribe",
+			{},
+			{
+				fetchFn,
+			},
+		),
+	).resolves.toEqual({ result: { id: "subscription" }, protocolVersion });
+	expect(calls).toEqual([
+		"server/discover",
+		"initialize",
+		"notifications/initialized",
+		"events/subscribe",
+	]);
+});
 
 // 2026-07-28 results carry `resultType`; cacheable list pages also carry the
 // SEP-2549 freshness fields. Older-protocol fixtures send neither.

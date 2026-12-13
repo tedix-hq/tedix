@@ -155,7 +155,7 @@ async function assertEventOffered(upstream: Upstream, row: Subscription) {
 	const mode = row.deliveryMode === "poll" ? "poll" : "webhook";
 	let cursor: string | undefined;
 	for (let page = 0; page < 5; page++) {
-		const result = await callUpstream(
+		const { result } = await callUpstream(
 			upstream,
 			"events/list",
 			cursor ? { cursor } : {},
@@ -206,11 +206,15 @@ export function mcpEventsAdapter(
 		},
 		async register(token, row, _channelId, secret, callback) {
 			const upstream = await resolveMcpEventsUpstream(context, row, token);
-			const result = await callUpstream(upstream, "events/subscribe", {
-				name: row.resourceKey,
-				arguments: mcpEventSettings(row).args,
-				delivery: { mode: "webhook", url: callback, secret },
-			});
+			const { result, protocolVersion } = await callUpstream(
+				upstream,
+				"events/subscribe",
+				{
+					name: row.resourceKey,
+					arguments: mcpEventSettings(row).args,
+					delivery: { mode: "webhook", url: callback, secret },
+				},
+			);
 			if (typeof result.id !== "string" || !result.id || result.id.length > 512)
 				throw new Error(
 					"Upstream events/subscribe returned no subscription id",
@@ -226,6 +230,7 @@ export function mcpEventsAdapter(
 				providerChannelId: result.id,
 				resourceId: null,
 				expiresAt: new Date(result.refreshBefore).toISOString(),
+				mcpProtocolVersion: protocolVersion,
 			};
 		},
 		// The shared stop signature carries only the channel id, so the adapter
@@ -495,8 +500,8 @@ export async function initializeMcpEventsPollCursor(
 	context: BaseContext,
 	row: Subscription,
 	token: string,
-): Promise<string | null> {
-	const result = await callUpstream(
+) {
+	const { result, protocolVersion } = await callUpstream(
 		await resolveMcpEventsUpstream(context, row, token),
 		"events/poll",
 		{
@@ -506,9 +511,13 @@ export async function initializeMcpEventsPollCursor(
 			maxEvents: 1,
 		},
 	);
-	return typeof result.cursor === "string" && result.cursor.length <= 4096
-		? result.cursor
-		: null;
+	return {
+		eventCursor:
+			typeof result.cursor === "string" && result.cursor.length <= 4096
+				? result.cursor
+				: null,
+		mcpProtocolVersion: protocolVersion,
+	};
 }
 
 /**
@@ -536,13 +545,17 @@ export async function pollMcpEvents(
 	};
 	let cursor = row.eventCursor ?? null;
 	for (let page = 0; page < MAX_POLL_PAGES; page++) {
-		const result = await callUpstream(upstream, "events/poll", {
-			name: row.resourceKey,
-			arguments: mcpEventSettings(row).args,
-			cursor,
-			...(cursor === null ? {} : { maxAgeMs: MCP_EVENTS_POLL_MAX_AGE_MS }),
-			maxEvents: MAX_EVENTS_PER_BATCH,
-		});
+		const { result, protocolVersion } = await callUpstream(
+			upstream,
+			"events/poll",
+			{
+				name: row.resourceKey,
+				arguments: mcpEventSettings(row).args,
+				cursor,
+				...(cursor === null ? {} : { maxAgeMs: MCP_EVENTS_POLL_MAX_AGE_MS }),
+				maxEvents: MAX_EVENTS_PER_BATCH,
+			},
+		);
 		if (!Array.isArray(result.events))
 			throw new Error("Upstream events/poll returned no events array");
 		if (result.events.length > MAX_EVENTS_PER_BATCH)
@@ -579,6 +592,7 @@ export async function pollMcpEvents(
 			row.id,
 			{
 				eventCursor: cursor,
+				mcpProtocolVersion: protocolVersion,
 				...(result.events.length
 					? { lastNotificationAt: new Date().toISOString() }
 					: {}),
