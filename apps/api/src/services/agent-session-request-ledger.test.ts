@@ -2,22 +2,24 @@ import {
 	agentSessionEventBodies,
 	retainAgentSessionEventBodies,
 } from "./agent-session-event-bodies";
+import { recordAgentSessionEvents } from "@tedix/db/queries/agent-session-requests";
 import {
 	archiveAgentSessionEventBody,
 	getAgentSessionActivitySnapshot,
 	getAgentSessionRequestPrompts,
-	getAgentSessionLessonReflection,
-	getAgentSessionInferenceReflection,
 	getPreviousAgentSessionTurn,
-	hasAgentSessionLessonCoverage,
 	listAgentSessionActivity,
 	listAgentSessionActivityCoverage,
 	listRecentAgentSessionTurns,
+} from "@tedix/db/queries/agent-session-turn-reads";
+import {
+	getAgentSessionLessonReflection,
+	getAgentSessionInferenceReflection,
+	hasAgentSessionLessonCoverage,
 	recordAgentSessionLessonReflection,
 	recordAgentSessionInferenceReflection,
 	recordAgentSessionLessonCoverage,
-	recordAgentSessionEvents,
-} from "@tedix/db/queries/agent-session-requests";
+} from "@tedix/db/queries/agent-session-reflections";
 import { listAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { projects } from "@tedix/db/schema/projects";

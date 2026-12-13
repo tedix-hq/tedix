@@ -5,7 +5,7 @@ import type {
 import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";
 import type { WorkAgentSessionHarness } from "@tedix/db/schema/work-agent-sessions";
-import { getAgentSessionRequest } from "@tedix/db/queries/agent-session-requests";
+import { getAgentSessionRequest } from "@tedix/db/queries/agent-session-turn-reads";
 import {
 	getKernelRequest,
 	receiveKernelRequest,

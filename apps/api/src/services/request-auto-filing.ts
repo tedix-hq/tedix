@@ -1,9 +1,7 @@
 import * as z from "zod";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import {
-	type AgentSessionRequestOwner,
-	updateAgentSessionRequests,
-} from "@tedix/db/queries/agent-session-requests";
+import { type AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-requests";
+import { updateAgentSessionRequests } from "@tedix/db/queries/agent-session-turn-reads";
 import { attentionProjectBriefs } from "@tedix/db/queries/work-attention";
 import { getWorkAgentSession } from "@tedix/db/queries/work-agent-sessions";
 import {

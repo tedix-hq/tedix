@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/organization-members", () => ({
 				}
 			: undefined,
 }));
-vi.mock("@tedix/db/queries/agent-session-requests", () => ({
+vi.mock("@tedix/db/queries/agent-session-event-queue", () => ({
 	listPendingAgentSessionEventOwners: async () => [
 		{ organizationId: "org-example", userId: "user-ada" },
 	],

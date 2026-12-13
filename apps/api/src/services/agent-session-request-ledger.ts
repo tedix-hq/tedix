@@ -43,29 +43,37 @@ import {
 	type AgentSessionEventBodyStore,
 	hydrateAgentSessionEventBody,
 	AGENT_SESSION_REQUEST_LIST_LIMIT,
+	listAgentSessionRequestProjects,
+	listAgentSessionRequests,
+	recordAgentSessionEvents,
+	recordAgentSessionRequests,
+} from "@tedix/db/queries/agent-session-requests";
+import {
 	type AgentSessionRequestUpdate,
+	getPreviousAgentSessionTurn,
+	getAgentSessionRequestPrompts,
+	listRecentAgentSessionTurns,
+	updateAgentSessionRequests,
+} from "@tedix/db/queries/agent-session-turn-reads";
+import {
 	claimAgentSessionEvent,
+	listPendingAgentSessionEvents,
+	settleAgentSessionEvent,
+} from "@tedix/db/queries/agent-session-event-queue";
+import {
 	getAgentSessionInferenceReflection,
 	getAgentSessionLessonReflection,
 	hasAgentSessionLessonCoverage,
 	recordAgentSessionLessonCoverage,
 	recordAgentSessionInferenceReflection,
 	recordAgentSessionLessonReflection,
-	getPreviousAgentSessionTurn,
-	getAgentSessionRequestPrompts,
-	listAgentSessionRequestProjects,
-	listAgentSessionRequests,
-	listRecentAgentSessionTurns,
-	listPendingAgentSessionEvents,
-	recordAgentSessionEvents,
-	recordAgentSessionRequests,
+} from "@tedix/db/queries/agent-session-reflections";
+import {
 	retryFailedAgentSessionEvents,
 	requeueFailedAgentSessionEvents,
 	rebuildFailedAgentSession,
 	type RebuildFailedAgentSessionParams,
-	settleAgentSessionEvent,
-	updateAgentSessionRequests,
-} from "@tedix/db/queries/agent-session-requests";
+} from "@tedix/db/queries/agent-session-retry";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type {
 	AgentSessionEventKind,

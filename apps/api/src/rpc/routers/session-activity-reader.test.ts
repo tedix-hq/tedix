@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import * as runs from "@tedix/db/queries/skill-runs";
-import * as activity from "@tedix/db/queries/agent-session-requests";
+import * as activity from "@tedix/db/queries/agent-session-turn-reads";
+import * as requestLedger from "@tedix/db/queries/agent-session-requests";
 import * as delegation from "../../services/personal-resource-delegation-authority";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { workAgentSessionsContractRouter } from "./work-agent-sessions";
@@ -72,7 +73,7 @@ describe("delegated session activity reader", () => {
 			resourceAccessEnvelope: null,
 		} as never);
 		const read = vi.spyOn(activity, "listAgentSessionActivity");
-		const ledger = vi.spyOn(activity, "listAgentSessionRequests");
+		const ledger = vi.spyOn(requestLedger, "listAgentSessionRequests");
 		expect(
 			await client().listActivity({
 				since: "2026-10-01T00:00:00Z",
@@ -160,7 +161,7 @@ describe("delegated session activity reader", () => {
 		vi.spyOn(activity, "listAgentSessionActivityCoverage").mockResolvedValue(
 			[],
 		);
-		vi.spyOn(activity, "listAgentSessionRequests").mockResolvedValue([]);
+		vi.spyOn(requestLedger, "listAgentSessionRequests").mockResolvedValue([]);
 		await expect(
 			client().listActivity({
 				since: "2026-10-01T00:00:00Z",
@@ -190,7 +191,7 @@ describe("delegated session activity reader", () => {
 			[],
 		);
 		const ledger = vi
-			.spyOn(activity, "listAgentSessionRequests")
+			.spyOn(requestLedger, "listAgentSessionRequests")
 			.mockResolvedValue([
 				{
 					id,

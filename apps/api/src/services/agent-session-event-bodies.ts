@@ -1,12 +1,14 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { fencedOrganizationBucket } from "./organization-storage-write";
 import {
-	archiveAgentSessionEventBody,
 	hydrateAgentSessionEventBody,
-	listAgentSessionBodiesForRetention,
 	type AgentSessionEventBody,
 	type AgentSessionEventBodyStore,
 } from "@tedix/db/queries/agent-session-requests";
+import {
+	archiveAgentSessionEventBody,
+	listAgentSessionBodiesForRetention,
+} from "@tedix/db/queries/agent-session-turn-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
 
 type Owner = { organizationId: string; userId: string };

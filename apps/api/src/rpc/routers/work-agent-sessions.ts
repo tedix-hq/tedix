@@ -44,17 +44,17 @@ import { implement } from "@orpc/server";
 import { workAgentSessionsContract } from "@tedix/api-contract/contracts/work-agent-sessions";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getLogStores } from "@tedix/db/client";
+import { listAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import {
 	AgentSessionArchiveScopeError,
 	copyCompletedAgentSessionEvents,
 	getAgentSessionActivitySnapshot,
 	listAgentSessionActivity,
 	listAgentSessionActivityCoverage,
-	countUnprocessedAgentSessionEvents,
 	getAgentSessionRequest,
-	listAgentSessionRequests,
 	updateAgentSessionRequests,
-} from "@tedix/db/queries/agent-session-requests";
+} from "@tedix/db/queries/agent-session-turn-reads";
+import { countUnprocessedAgentSessionEvents } from "@tedix/db/queries/agent-session-retry";
 import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";
 import {
 	listTediLaneSources,

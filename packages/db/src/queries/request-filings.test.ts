@@ -5,10 +5,8 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { projects } from "../schema/projects";
 import { osWorkspaces, osWorkspaceProjects } from "../schema/os-workspaces";
 import { workspaceOutputIndex } from "../schema/workspace-feed";
-import {
-	recordAgentSessionRequests,
-	getAgentSessionRequest,
-} from "./agent-session-requests";
+import { recordAgentSessionRequests } from "./agent-session-requests";
+import { getAgentSessionRequest } from "./agent-session-turn-reads";
 import {
 	emptyAutoCreatedProjects,
 	emptyAutoCreatedWorkspaces,

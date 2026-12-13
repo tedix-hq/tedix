@@ -3,7 +3,7 @@ import * as z from "zod";
 
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getMemberByCanonicalUserId } from "@tedix/db/queries/organization-members";
-import { listPendingAgentSessionEvents } from "@tedix/db/queries/agent-session-requests";
+import { listPendingAgentSessionEvents } from "@tedix/db/queries/agent-session-event-queue";
 import { captureLocalKernelRequests } from "../kernel/request-local-source";
 import { organizationModelEnv } from "./unrouted-model-egress";
 import {

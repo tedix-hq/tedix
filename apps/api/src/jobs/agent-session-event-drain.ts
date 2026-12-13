@@ -1,5 +1,5 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { listPendingAgentSessionEventOwners } from "@tedix/db/queries/agent-session-requests";
+import { listPendingAgentSessionEventOwners } from "@tedix/db/queries/agent-session-event-queue";
 import { enqueueAgentSessionEvents } from "../services/agent-session-event-queue";
 
 /** Recover pre-deploy backlogs, interrupted continuations and expired leases. */
