@@ -51,10 +51,16 @@ export async function enqueueDueCommitmentWakes(
 	return { queued: due.length, catchupQueued: 1 };
 }
 
+/**
+ * A busy commitment session rarely finishes within the milliseconds an
+ * immediate redelivery takes, and each check reads every runtime event store.
+ */
+export const COMMITMENT_BUSY_RETRY_SECONDS = 60;
+
 export async function handleCommitmentWakeMessage(
 	env: CloudflareEnv,
 	body: unknown,
-): Promise<"ack" | "retry"> {
+): Promise<"ack" | "retry" | { retryDelaySeconds: number }> {
 	const parsed = CommitmentWakeQueueSchema.safeParse(body);
 	if (!parsed.success) return "ack";
 	const db = coreDb(env);
@@ -87,11 +93,16 @@ export async function handleCommitmentWakeMessage(
 		);
 		if (!source) return "ack";
 		const counts = await processCommitmentWakePage(env, Date.now(), { source });
-		const outcome = counts.deferred || counts.budgetExhausted ? "retry" : "ack";
+		// More pages to read continue at once; a busy session waits.
+		const outcome = counts.budgetExhausted
+			? "retry"
+			: counts.deferred
+				? { retryDelaySeconds: COMMITMENT_BUSY_RETRY_SECONDS }
+				: "ack";
 		console.log("commitment.wake.receipt", {
 			id: source.id,
 			dueAt: source.dueAt,
-			outcome,
+			outcome: typeof outcome === "string" ? outcome : "retry_delayed",
 			...counts,
 		});
 		return outcome;

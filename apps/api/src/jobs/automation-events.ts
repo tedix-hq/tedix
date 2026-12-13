@@ -35,7 +35,11 @@ import { skillsContractRouter } from "../rpc/routers/cognitive";
 import { cognitiveRuntimeContractRouter } from "../rpc/routers/cognitive-runtime";
 import { buildInternalServiceBindingContext } from "../rpc/routers/kernel/runtime-shared";
 
-export type AutomationMessageOutcome = "ack" | "retry";
+/** A delayed retry redelivers after the given seconds instead of at once. */
+export type AutomationMessageOutcome =
+	| "ack"
+	| "retry"
+	| { retryDelaySeconds: number };
 
 export const KNOWN_AUTOMATION_QUEUE_KINDS = [
 	"commitment_wake",
@@ -573,7 +577,7 @@ export interface AutomationQueueMessage {
 	timestamp?: Date;
 	body: unknown;
 	ack: () => void;
-	retry: () => void;
+	retry: (options?: { delaySeconds?: number }) => void;
 }
 
 async function consumeApiKeyUsage(
@@ -670,7 +674,8 @@ export async function consumeAutomationEvents(
 			deps,
 		);
 		if (outcome === "ack") message.ack();
-		else message.retry();
+		else if (outcome === "retry") message.retry();
+		else message.retry({ delaySeconds: outcome.retryDelaySeconds });
 	};
 	// Let a preceding wake's ingress receipt become visible before checking
 	// whether the next commitment for that session must wait. Other work stays concurrent.

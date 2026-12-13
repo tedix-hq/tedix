@@ -45,7 +45,10 @@ describe("placed relay", () => {
 			id,
 			body,
 			ack: () => settled.push(`${id}:ack`),
-			retry: () => settled.push(`${id}:retry`),
+			retry: (options?: { delaySeconds?: number }) =>
+				settled.push(
+					`${id}:retry${options?.delaySeconds ? `:${options.delaySeconds}` : ""}`,
+				),
 		});
 		await runQueuePlaced(
 			{
@@ -54,6 +57,7 @@ describe("placed relay", () => {
 					message("a", { n: 1 }),
 					message("b", { n: 2 }),
 					message("c", 3),
+					message("d", 4),
 				],
 			},
 			env,
@@ -64,17 +68,19 @@ describe("placed relay", () => {
 						{ n: 1 },
 						{ n: 2 },
 						3,
+						4,
 					]);
 					batch.messages[0]!.ack();
 					batch.messages[1]!.retry();
-					// The third is left unsettled: the platform acks it on return.
+					batch.messages[2]!.retry({ delaySeconds: 60 });
+					// The fourth is left unsettled: the platform acks it on return.
 				},
 			}),
 			async () => {
 				throw new Error("ran locally");
 			},
 		);
-		expect(settled).toEqual(["a:ack", "b:retry"]);
+		expect(settled).toEqual(["a:ack", "b:retry", "c:retry:60"]);
 	});
 
 	it("finishes waitUntil work before a relayed cron returns, and fails without a local rerun", async () => {

@@ -36,7 +36,7 @@ type QueueMessage = {
 	attempts?: number;
 	body: unknown;
 	ack: () => void;
-	retry: () => void;
+	retry: (options?: { delaySeconds?: number }) => void;
 };
 
 type QueueRun = (
@@ -45,7 +45,7 @@ type QueueRun = (
 	ctx: { waitUntil: (p: Promise<unknown>) => void },
 ) => Promise<void>;
 
-type Outcome = "ack" | "retry" | null;
+type Outcome = "ack" | "retry" | { delaySeconds: number } | null;
 
 /**
  * Jobs share this many named runners. A runner that keeps getting work stays
@@ -153,8 +153,10 @@ export async function runQueuePlaced(
 	}
 	const { outcomes } = (await response.json()) as { outcomes: Outcome[] };
 	batch.messages.forEach((message, index) => {
-		if (outcomes[index] === "ack") message.ack();
-		else if (outcomes[index] === "retry") message.retry();
+		const outcome = outcomes[index];
+		if (outcome === "ack") message.ack();
+		else if (outcome === "retry") message.retry();
+		else if (outcome) message.retry(outcome);
 	});
 }
 
@@ -200,8 +202,10 @@ export async function serveRelay(
 			ack: () => {
 				outcomes[index] = "ack";
 			},
-			retry: () => {
-				outcomes[index] = "retry";
+			retry: (options?: { delaySeconds?: number }) => {
+				outcomes[index] = options?.delaySeconds
+					? { delaySeconds: options.delaySeconds }
+					: "retry";
 			},
 		}));
 		await handlers.queue({ queue: batch.queue, messages }, env, relayCtx);

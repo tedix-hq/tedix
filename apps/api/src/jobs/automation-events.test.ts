@@ -12,6 +12,24 @@ import {
 	handleAutomationEventMessage,
 } from "./automation-events";
 
+const commitmentWake = vi.hoisted(() => ({
+	counts: { deferred: 0, budgetExhausted: 0 },
+}));
+vi.mock(
+	"@tedix/db/queries/work-items/commitment-changes",
+	async (original) => ({
+		...(await original<object>()),
+		getDueCommitmentWake: async (_db: unknown, id: string) => ({
+			id,
+			dueAt: "2026-12-13T10:00:00.000Z",
+		}),
+	}),
+);
+vi.mock("./commitment-wakes", async (original) => ({
+	...(await original<object>()),
+	processCommitmentWakePage: async () => commitmentWake.counts,
+}));
+
 const ORG = "0f0f0f0f-0000-4000-8000-000000000001";
 const TEDI = "5eed0024-0000-4000-8000-000000000024";
 
@@ -70,6 +88,31 @@ describe("handleAutomationEventMessage", () => {
 });
 
 describe("consumeAutomationEvents", () => {
+	it("delays a busy commitment session's wake but continues a long page at once", async () => {
+		using sqlite = new DatabaseSync(":memory:");
+		const queueEnv = { DB: createD1Facade(sqlite) } as unknown as CloudflareEnv;
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const deliver = async (counts: typeof commitmentWake.counts) => {
+			commitmentWake.counts = counts;
+			const delivery = {
+				body: { kind: "commitment_wake", id: "wake" },
+				ack: vi.fn(),
+				retry: vi.fn(),
+			};
+			await consumeAutomationEvents(queueEnv, [delivery]);
+			return delivery;
+		};
+		expect(
+			(await deliver({ deferred: 1, budgetExhausted: 0 })).retry.mock.calls,
+		).toEqual([[{ delaySeconds: 60 }]]);
+		expect(
+			(await deliver({ deferred: 1, budgetExhausted: 1 })).retry.mock.calls,
+		).toEqual([[]]);
+		expect(
+			(await deliver({ deferred: 0, budgetExhausted: 0 })).ack,
+		).toHaveBeenCalledOnce();
+	});
+
 	it("updates API-key usage only after queue delivery and only once per event", async () => {
 		using sqlite = new DatabaseSync(":memory:");
 		sqlite.exec(schemaDdl(organizations, apiKeys));
