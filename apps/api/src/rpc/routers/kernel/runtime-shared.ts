@@ -14,6 +14,7 @@ import {
 	sanitizeRuntimeTurnKey,
 } from "@tedix/api-contract/utils/runtime-identity";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { requireOrgIdOrInput } from "../../org-scope";
 import { hasDelegatedOutput } from "./delegated-stop";
 
 /**
@@ -403,10 +404,13 @@ export function resolveOrganizationId(
 	context: BaseContext,
 	requestedOrganizationId?: string,
 ): string {
-	const organizationId = requestedOrganizationId ?? context.organizationId;
-	if (!organizationId) {
-		throw createError(ErrorCodes.UNAUTHORIZED, "Organization context required");
-	}
+	// Only a service binding or platform principal without its own scope may
+	// name the organization; anyone else is held to the authenticated one.
+	const organizationId = requireOrgIdOrInput(
+		context,
+		requestedOrganizationId,
+		"Home runs and conversations",
+	);
 	if (
 		context.organizationId &&
 		requestedOrganizationId &&

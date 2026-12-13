@@ -91,6 +91,15 @@ describe("resolveOrganizationId", () => {
 		expect(() => resolveOrganizationId(ctx(undefined))).toThrow();
 	});
 
+	it("refuses an unscoped tenant caller naming an organization", () => {
+		expect(() =>
+			resolveOrganizationId(
+				{ authType: "user" } as Parameters<typeof resolveOrganizationId>[0],
+				"org-2",
+			),
+		).toThrow(expect.objectContaining({ code: "FORBIDDEN" }));
+	});
+
 	it("throws when the requested org differs from context", () => {
 		expect(() => resolveOrganizationId(ctx("org-1"), "org-2")).toThrow(
 			"Use the authenticated organization UUID org-1, or omit organizationId to use the current scope. Organization slugs are not accepted here.",
