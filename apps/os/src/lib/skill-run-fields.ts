@@ -20,7 +20,7 @@ export type SkillRunField = {
 	choices: { label: string; value: unknown }[];
 };
 
-/** Field text by input name; booleans are "true" or "false". */
+/** Field text by input name; booleans are "true", "false", or "" when unset. */
 export type SkillRunFieldValues = Record<string, string>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -90,9 +90,8 @@ export function skillRunFields(
 	});
 }
 
-function fieldText(field: SkillRunField, value: unknown): string {
-	if (value === undefined || value === null)
-		return field.kind === "boolean" ? "false" : "";
+function fieldText(value: unknown): string {
+	if (value === undefined || value === null) return "";
 	if (typeof value === "string") return value;
 	if (typeof value === "object") return JSON.stringify(value, null, 2);
 	return String(value);
@@ -107,7 +106,6 @@ export function initialSkillRunFieldValues(
 		fields.map((field) => [
 			field.name,
 			fieldText(
-				field,
 				params && field.name in params
 					? params[field.name]
 					: field.defaultValue,
@@ -121,7 +119,7 @@ export function skillRunFieldDefault(field: SkillRunField): string | null {
 	const { defaultValue } = field;
 	if (defaultValue === undefined || defaultValue === null) return null;
 	if (typeof defaultValue === "boolean") return defaultValue ? "Yes" : "No";
-	const text = fieldText(field, defaultValue);
+	const text = fieldText(defaultValue);
 	return text.length > 0 ? text : null;
 }
 
@@ -140,7 +138,9 @@ export function skillRunParams(
 	for (const field of fields) {
 		const raw = values[field.name] ?? "";
 		if (field.kind === "boolean") {
-			params[field.name] = raw === "true";
+			// An optional switch nobody touched has no value; sending false
+			// would trip skills that reject inputs they no longer accept.
+			if (raw !== "" || field.required) params[field.name] = raw === "true";
 			continue;
 		}
 		const text = raw.trim();

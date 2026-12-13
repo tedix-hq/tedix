@@ -12,6 +12,7 @@ const fields = skillRunFields({
 		includeRefunds: { type: "boolean", default: false },
 		limit: { type: "integer", default: 10 },
 		ids: { type: "array" },
+		legacyMode: { type: "boolean" },
 	},
 	required: ["period"],
 });
@@ -34,6 +35,25 @@ describe("skill run fields", () => {
 				includeRefunds: false,
 				limit: 10,
 				ids: [1],
+			},
+		});
+	});
+
+	it("leaves an untouched optional switch out but keeps one turned off", () => {
+		const values: Record<string, string> = {
+			...initialSkillRunFieldValues(fields),
+			period: "last_7_days",
+		};
+		expect(values["legacyMode"]).toBe("");
+		const untouched = skillRunParams(fields, values);
+		expect(untouched.ok && "legacyMode" in untouched.params).toBe(false);
+		expect(skillRunParams(fields, { ...values, legacyMode: "false" })).toEqual({
+			ok: true,
+			params: {
+				period: "last_7_days",
+				includeRefunds: false,
+				limit: 10,
+				legacyMode: false,
 			},
 		});
 	});
