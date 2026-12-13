@@ -277,11 +277,10 @@ describe("registry JSON contract", () => {
 		}, 15_000);
 	}
 
-	test("supervise activity reads live deployments and routing in both formats", async () => {
-		const args = ["-w", "fixture", "supervise", "activity"];
+	test("host-agent activity and its supervise alias read the same deployments and routing", async () => {
 		const [text, json] = await Promise.all([
-			run(args),
-			run([...args, "--json"]),
+			run(["-w", "fixture", "host-agent", "activity"]),
+			run(["-w", "fixture", "supervise", "activity", "--json"]),
 		]);
 		expect(text.code, text.stderr).toBe(0);
 		expect(text.stdout).toContain("Live deployments today (1)");

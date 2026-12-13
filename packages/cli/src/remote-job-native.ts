@@ -298,7 +298,7 @@ export async function runNativeRemoteJob(
 export async function runRemoteJobCommand(args: string[]) {
 	if (args.includes("--help")) {
 		console.log(
-			"tedix lane remote-job send|receive|inspect --input <file> -w <workspace> --organization <org>",
+			"tedix runner remote-job send|receive|inspect --input <file> -w <workspace> --organization <org>",
 		);
 		return 0;
 	}

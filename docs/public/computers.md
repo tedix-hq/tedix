@@ -143,8 +143,8 @@ a save; if Tedix refuses the change, the form shows the error.
    check **Check this Mac** in its menu.
 
 If you use the command line, the steps are in the [CLI guide](./cli.md). A
-runner added with `tedix lane serve --install` is started by the host agent,
-which `tedix supervise install` runs at login.
+runner added with `tedix runner serve --install` is started by the host agent,
+which `tedix host-agent install` runs at login.
 
 ## Pause a Mac
 
@@ -155,12 +155,12 @@ how the Mac runs Tedix:
   **Settings → Agents**, or quit Tedix. Switching off the last agent turns off
   **Open at login** too. Tedix stops taking new tasks; an agent that is midway
   through a task may take a few minutes to stop.
-- **Stop one runner:** run `tedix supervise runners disable <key>`, where
-  `<key>` is the runner's key from `tedix supervise runners`. The host agent
-  stops that runner at its next check. Run `tedix supervise runners enable
+- **Stop one runner:** run `tedix host-agent runners disable <key>`, where
+  `<key>` is the runner's key from `tedix host-agent runners`. The host agent
+  stops that runner at its next check. Run `tedix host-agent runners enable
   <key>` to start it again.
-- **Stop the host agent:** run `tedix supervise uninstall` to remove
-  the login service on macOS. Run `tedix supervise install` to add it back.
+- **Stop the host agent:** run `tedix host-agent uninstall` to remove
+  the login service on macOS. Run `tedix host-agent install` to add it back.
 
 After you pause a Mac, its agents show **Stopped** or **Not reporting** on
 the card once their reports go stale. Check the Work Item of any task that was

@@ -160,10 +160,10 @@ export function readRunnerLockWait(
 	}
 }
 
-const LANE_SERVE_COMMAND = /\slane serve(\s|$)/;
+const LANE_SERVE_COMMAND = /\s(?:lane|runner) serve(\s|$)/;
 
 /**
- * True when `pid` is a `tedix lane serve` process, so a reused pid is never
+ * True when `pid` is a `tedix runner serve` or older `tedix lane serve` process, so a reused pid is never
  * killed. Read with `ps`: the kernel argument read returns nothing for the
  * packaged CLI on macOS.
  */
@@ -460,7 +460,7 @@ export function runnerDutyFromServeOptions(options: ServeLike): RunnerDuty {
 	const selector = (name: string) => {
 		const index = options.scope.indexOf(name);
 		if (index < 0 || !options.scope[index + 1])
-			throw new Error(`lane serve --install needs ${name}`);
+			throw new Error(`runner serve --install needs ${name}`);
 		return options.scope[index + 1]!;
 	};
 	return runnerSchema.parse({

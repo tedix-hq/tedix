@@ -989,9 +989,9 @@ resumed turn.
 
 The [Scheduler](./how-work-is-organized.md#work-run-glossary) handles admission and lifecycle. A Lead is a bound
 execution session; it does not watch local report files or decide when another
-session is ready. Register inside the executing session with `tedix lane start`,
-report liveness with `tedix lane heartbeat`, and report the outcome with
-`tedix lane done` or `tedix lane fail`.
+session is ready. Register inside the executing session with `tedix session start`,
+report liveness with `tedix session heartbeat`, and report the outcome with
+`tedix session done` or `tedix session fail`.
 
 The server records a stale event after N without a heartbeat and retires the
 Attempt at 2N. N is half the server-issued lease (currently 2.5 minutes); the
@@ -1040,7 +1040,7 @@ Attempt. Event content carries identifiers, never instructions or credentials.
 
 ### Local runner
 
-`tedix lane serve --executor <codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|any-local>` runs on a
+`tedix runner serve --executor <codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|any-local>` runs on a
 person's machine and picks up Work assigned to that executor. A tedi runner
 (`--executor tedi --tedi <slug>`) has a tedi do the task in the run checkout
 through the Mac's machine tools and needs the machine's write tools switched on.
@@ -1057,7 +1057,7 @@ folder, lock and run state under `~/.tedix/dispatchers/`. On upgrade the
 host agent renames a runner's folder to the new name itself.
 
 To use the T3 executor for several projects in one organization, install one
-host agent duty per project with `tedix lane serve --executor t3 --project <UUID>
+host agent duty per project with `tedix runner serve --executor t3 --project <UUID>
 --repo <checkout> --workspace <profile> --organization <org> --install`.
 Each project has its own runner lock. When replacing an older runner
 that used the organization-wide lock, let its in-flight Attempts
@@ -1221,9 +1221,9 @@ summary document: Work completed in the last 24 hours, CI and Ship counts and
 red minutes, the queue per executor and what runs next. Counts, cadence and
 executors change through `improve_skills` on that skill, never through code.
 
-The machine only executes: one `tedix lane serve --executor <name> --project
+The machine only executes: one `tedix runner serve --executor <name> --project
 <project id> --coordinated --accept-proposed` per executor, each a runner the
-Tedix host agent starts and keeps running (`tedix lane serve --install`), with
+Tedix host agent starts and keeps running (`tedix runner serve --install`), with
 `--max` caps that fit the machine. A tedi's manifest cannot accept Work,
 so a fix or scout item the shift files stays proposed until the runner for
 its executor accepts it from the item's `## Done when` section
@@ -1448,8 +1448,8 @@ cached for one hour per credential, organization, repository and harness. Local
 matching uploads no target paths, commands or brief text. Lessons arrive with a
 soft reminder to apply them; a failed recall never prevents the action.
 
-Launchers should obtain their prompt with `tedix lane brief <brief-file>
---host codex` (or `claude`) and pass its output to the harness. `lane start`
+Launchers should obtain their prompt with `tedix session brief <brief-file>
+--host codex` (or `claude`) and pass its output to the harness. `session start`
 also prints the recalled context and enriched brief in its JSON receipt;
 `--brief-file` supplies the full brief instead of just the title. `work handoff`
 prefixes the launch prompt automatically. This path works independently of
@@ -1464,7 +1464,7 @@ when launching the session. Dispatch to another user never includes the sender's
 private lessons. `metadata.lessonRecall` records which lessons were prefixed;
 that is an offered brief, not proof the receiving model read it.
 
-`lane fail` reports the failure reason to `record_lesson_incident`. Incident
+`session fail` reports the failure reason to `record_lesson_incident`. Incident
 fingerprints link recurring failures to lessons that already existed; the record
 keeps the reported session, harness, hook trust, dispatch path and delivery state.
 A suspected delivery gap creates proposed Work, once per fingerprint, lesson and
@@ -1523,7 +1523,7 @@ Keep private log content in the matching Work evidence, outside public source.
 
 [Set up Devin](./cli.md#devin-cli-desktop-and-cloud) before assigning it local coding Work.
 Choose executor `devin` in Work or run
-`tedix lane serve --executor devin --workspace <profile> --organization <org>`.
+`tedix runner serve --executor devin --workspace <profile> --organization <org>`.
 `any-local` considers Devin only when `devin auth status` confirms it is usable.
 The runner obtains a persistent native session and resolved model through
 ACP metadata before starting an Attempt; missing metadata stops before a model

@@ -299,7 +299,7 @@ export function routeLocalWork(
 	}
 	if (primary.length === 0)
 		throw new Error(
-			`No routes configured for ${rule.name}; set an organization runner policy or pass --routing-config for a machine override`,
+			`No routes configured for ${rule.name}; set an organization runner policy or pass --placement-config for a machine override`,
 		);
 	const modelChoice =
 		pins.length || executorKind === "any-local"

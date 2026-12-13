@@ -83,9 +83,9 @@ requires the signed-in person's own `personId`, with `timeZone` and an optional
 Decisions. That returns `needsYou: null`, which the saved document should render as
 **Open Decisions** or leave blank; the live Today post supplies the current count.
 
-Independent local sessions register with `tedix lane start "<title>"
+Independent local sessions register with `tedix session start "<title>"
 --project <project-id>` after bootstrapping their own agent identity. Registration
-uses ordinary Work admission and a bounded heartbeat; `lane done` or `lane fail`
+uses ordinary Work admission and a bounded heartbeat; `session done` or `session fail`
 settles that same session's Attempt. A host's subagents share its Attempt.
 Transcript-reported sessions without registration appear as unconfirmed activity,
 not as admitted or running sessions.

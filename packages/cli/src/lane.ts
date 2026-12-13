@@ -48,26 +48,43 @@ export async function prefixLaneBrief(
 	}
 }
 
-export const laneUsage = `Start a runner to pick up Work, or run one agent session.
+export const runnerUsage = `Start a runner to pick up assigned Work on this machine.
 
-tedix lane serve --executor codex|claude-code|opencode|devin|t3|tedi|any-local [--tedi <slug>] [--project <id>] [--coordinated] [--accept-proposed] [--rules <skill-id|slug>] [--repo <path>] [--routing-config <file>] [--idle-takeover-minutes N] [--checkout-cap-gb N] [--install]
+tedix runner serve --executor codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|local-<name>|any-local [--placement-config <file>] [--tedi <slug>] [--project UUID] [--coordinated] [--accept-proposed] [--rules <OS skill UUID|slug>] [--repo path] [--idle-takeover-minutes N] [--checkout-cap-gb N] [--install] [--once]
+  --machine-tools-only   answer a tedi's machine tool calls and run no Work; the host agent starts one per machine
+tedix runner remote-job send|receive|inspect --input <file> --workspace <profile> --organization <org>
 
-${laneRunUsage}
+The previous commands tedix lane serve and tedix lane remote-job still work.`;
 
-tedix lane routing [--routing-config <file>] [--json]  # Scheduler placement rules for choosing an agent
+export const schedulerUsage = `Show how the Scheduler selects an agent for Work.
 
-tedix lane remote-job send|receive|inspect --input <file> --workspace <profile> --organization <org>
+tedix scheduler placement [--placement-config <file>] [--json]
 
-tedix lane start "<title>" --project <id> [--work-item <id>]
-tedix lane brief <brief-file> [--host codex|claude]  # enriched brief for launchers
-tedix lane done|fail "<note>" [--commit <sha> ...]
+The previous command tedix lane routing and flag --routing-config still work.`;
+
+export const sessionUsage = `${laneRunUsage}
+
+tedix session start "<title>" --project <id> [--work-item <id>]
+tedix session brief <brief-file> [--host codex|claude]  # enriched brief for launchers
+tedix session heartbeat
+tedix session done|fail "<note>" [--commit <sha> ...]
 
 Register from inside the agent session after tedix agent start.
 Uses normal Work admission and a session-scoped pointer; never inherits a launcher's
-Attempt. --work-item attaches an existing accepted item. Report liveness with
-lane heartbeat while working; capture-stop also reports it. Tedix detects stale
-and expired Attempts on its server tick, independently of this local session.
-Workspace and organization must stay the same on start and settlement.`;
+Attempt. --work-item attaches an existing accepted item. Report liveness while working.
+The capture-stop hook also reports it. Tedix detects stale and expired Attempts
+on its server tick, independently of this local session.
+Workspace and organization must stay the same on start and settlement.
+The previous tedix lane commands and --lane-transcript flag still work.`;
+
+export const laneUsage = `Previous commands still work. Use runner serve for lane serve, scheduler placement
+for lane routing and session run for lane run.
+
+${runnerUsage}
+
+${schedulerUsage}
+
+${sessionUsage}`;
 
 export function laneSession(env: NodeJS.ProcessEnv): string {
 	if (env.TEDIX_AGENT_SESSION) return env.TEDIX_AGENT_SESSION;
@@ -77,7 +94,7 @@ export function laneSession(env: NodeJS.ProcessEnv): string {
 	if (env.CLAUDE_CODE_SESSION_ID)
 		return `claude-code:${env.CLAUDE_CODE_SESSION_ID}`;
 	throw new Error(
-		"lane needs its own host session id; set TEDIX_AGENT_SESSION",
+		"An agent needs its own host session id; set TEDIX_AGENT_SESSION",
 	);
 }
 
@@ -122,21 +139,47 @@ function work(args: string[], lane: Pick<Lane, "scope" | "session">) {
 
 export async function runLane(
 	args: string[],
-	options: { json?: boolean } = {},
+	options: {
+		json?: boolean;
+		group?: "lane" | "runner" | "session" | "scheduler";
+	} = {},
 ): Promise<number> {
 	let verbIndex = 0;
 	while (
 		["-w", "--workspace", "--organization"].includes(args[verbIndex] ?? "")
 	)
 		verbIndex += 2;
-	if (args[verbIndex] === "remote-job") {
+	const group = options.group ?? "lane";
+	const action = args[verbIndex];
+	const separator = args.indexOf("--");
+	const flags = separator < 0 ? args : args.slice(0, separator);
+	const usage = {
+		lane: laneUsage,
+		runner: runnerUsage,
+		scheduler: schedulerUsage,
+		session: sessionUsage,
+	}[group];
+	if (!action || flags.includes("--help") || flags.includes("-h")) {
+		console.log(usage);
+		return 0;
+	}
+	// The old lane group combined these commands. Keep its original spellings
+	// without letting a mistyped read command start a runner or a session.
+	const owner =
+		action === "serve" || action === "remote-job"
+			? "runner"
+			: action === "routing" || action === "placement"
+				? "scheduler"
+				: "session";
+	if (group !== "lane" && group !== owner) throw new Error(usage);
+	if (action === "remote-job") {
 		const { runRemoteJobCommand } = await import("./remote-job-native");
 		return runRemoteJobCommand([
 			...args.slice(0, verbIndex),
 			...args.slice(verbIndex + 1),
 		]);
 	}
-	if (args[verbIndex] === "routing") {
+	if (action === "routing" || action === "placement") {
 		const { runLaneRouting } = await import("./lane-routing-command");
 		const { parseOptions } = await import("./options");
 		const { options: scope } = parseOptions([
@@ -149,32 +192,23 @@ export async function runLane(
 			organization: scope.organization,
 		});
 	}
-	if (args[verbIndex] === "tedi-turn") {
+	if (action === "tedi-turn") {
 		const { runTediLaneTurn } = await import("./tedi-lane-turn");
 		return runTediLaneTurn(args.slice(0, verbIndex), args.slice(verbIndex + 1));
 	}
-	if (args[verbIndex] === "serve") {
+	if (action === "serve") {
 		const { runLaneServe } = await import("./lane-serve");
 		return runLaneServe([
 			...args.slice(0, verbIndex),
 			...args.slice(verbIndex + 1),
 		]);
 	}
-	if (
-		["run", "import", "report"].includes(args[verbIndex] ?? "") &&
-		!args
-			.slice(0, args.indexOf("--") < 0 ? args.length : args.indexOf("--"))
-			.includes("--help")
-	)
+	if (["run", "import", "report"].includes(action))
 		return runLaneProcess([
-			args[verbIndex]!,
+			action,
 			...args.slice(0, verbIndex),
 			...args.slice(verbIndex + 1),
 		]);
-	if (!args.length || args.includes("--help")) {
-		console.log(laneUsage);
-		return 0;
-	}
 	const positional: string[] = [],
 		scope: string[] = [],
 		commits: string[] = [];
@@ -232,9 +266,9 @@ export async function runLane(
 	if (positional[0] === "brief") {
 		const file = positional[1];
 		if (!file || positional.length !== 2)
-			throw new Error("lane brief requires one brief file");
+			throw new Error("session brief requires one brief file");
 		const brief = readFileSync(file, "utf8");
-		if (brief.length > 1_048_576) throw new Error("Lane brief exceeds 1 MB");
+		if (brief.length > 1_048_576) throw new Error("Session brief exceeds 1 MB");
 		const result = await prefixLaneBrief(brief, scope, executorForHost(host));
 		console.log(options.json ? JSON.stringify(result.brief) : result.brief);
 		return 0;
@@ -246,7 +280,7 @@ export async function runLane(
 	} catch {}
 	const [verb, ...words] = positional;
 	const brief = briefFile ? readFileSync(briefFile, "utf8") : words.join(" ");
-	if (brief.length > 1_048_576) throw new Error("Lane brief exceeds 1 MB");
+	if (brief.length > 1_048_576) throw new Error("Session brief exceeds 1 MB");
 	const recalled =
 		verb === "start"
 			? await prefixLaneBrief(
@@ -258,11 +292,11 @@ export async function runLane(
 	const note = words.join(" ").trim();
 	if (verb === "start") {
 		if (!note || !project)
-			throw new Error("lane start requires a title and --project");
+			throw new Error("session start requires a title and --project");
 		if (lane) {
 			if (!lane.id)
 				throw new Error(
-					"Another lane start is unfinished; inspect the session's Work before retrying",
+					"Another session start is unfinished; inspect the session's Work before retrying",
 				);
 			if (!lane.phase || lane.phase === "running") {
 				work(["heartbeat", lane.id], lane);
@@ -270,7 +304,7 @@ export async function runLane(
 				return 0;
 			}
 			if (lane.phase === "settled")
-				throw new Error("Finish lane done before starting another lane");
+				throw new Error("Finish session done before starting another session");
 		} else {
 			// Keep an ambiguous creation receipt for inspection rather than duplicate it.
 			writeFileSync(path, JSON.stringify({ starting: true }), {
@@ -291,7 +325,7 @@ export async function runLane(
 		}
 		const context = work(["context", lane.id], lane);
 		if (context.projectId !== project)
-			throw new Error("The lane's Work belongs to another project");
+			throw new Error("The session's Work belongs to another project");
 		if (lane.phase === "created") {
 			if (context.disposition === "proposed")
 				work(["accept", lane.id, "--done-when", note], lane);
@@ -315,7 +349,7 @@ export async function runLane(
 		console.log(JSON.stringify({ ...lane, ...recalled }));
 	} else if (verb === "done" || verb === "fail") {
 		if (!lane?.id || !note)
-			throw new Error("lane settlement needs a registered lane and note");
+			throw new Error("Session settlement needs a registered session and note");
 		if (lane.phase !== "settled") {
 			lane.result = work(
 				[
@@ -357,7 +391,7 @@ export async function runLane(
 			);
 			if (result.status !== 0)
 				console.error(
-					"Incident recall unavailable; lane failure is still settled.",
+					"Incident recall unavailable; the failed session is still settled.",
 				);
 		}
 		unlinkSync(path);
@@ -366,7 +400,7 @@ export async function runLane(
 		);
 	} else if (verb === "heartbeat") {
 		if (lane?.id) work(["heartbeat", lane.id], lane);
-	} else throw new Error(laneUsage);
+	} else throw new Error(usage);
 	return 0;
 }
 

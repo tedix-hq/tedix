@@ -10745,12 +10745,6 @@ export async function runLaneServe(
 		| Promise<string | undefined> = newerInstalledVersion(),
 	deps?: Partial<DispatcherDeps>,
 ): Promise<number> {
-	if (args.includes("--help")) {
-		console.log(
-			"tedix lane serve --executor codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|local-<name>|any-local [--routing-config <file>] [--tedi <slug>] [--project UUID] [--coordinated] [--accept-proposed] [--rules <OS skill UUID|slug>] [--repo path] [--idle-takeover-minutes N] [--checkout-cap-gb N] [--install] [--once]\n  --machine-tools-only   answer a tedi's machine tool calls and run no Work; the host agent starts one per machine",
-		);
-		return 0;
-	}
 	const options = parseServeOptions(args);
 	if (options.install) return installLaneService(options);
 	if (options.machineToolsOnly)

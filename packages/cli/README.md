@@ -141,7 +141,7 @@ precedence. Resuming a native session keeps its recorded model.
 
 ## Runner limits
 
-All `lane serve` processes for the same Mac account share a cap of 10 runs,
+All `runner serve` processes for the same Mac account share a cap of 10 runs,
 including runs kept across runner restarts. Set this machine's cap and minimum
 available memory in `~/.tedix/machine-admission/settings.json`, for example
 `{"maxRuns":8,"minAvailableMemoryBytes":5368709120}`. This file is shared even
@@ -154,7 +154,7 @@ pressure do not hold runs. Existing runs
 continue. On macOS, available memory includes free, inactive and speculative
 pages. An unreadable memory sample or admission store also holds new runs.
 The runner records the hold in its log and readiness observations;
-`tedix lane routing` shows the machine count, cap and current hold reason
+`tedix scheduler placement` shows the machine count, cap and current hold reason
 (`machineAdmission` in its JSON output). Upgrade all runners to enforce the
 cap across every process; older runners are counted but cannot enforce it.
 
@@ -182,7 +182,7 @@ not exited.
 
 ## OpenCode cost tracking
 
-To track OpenCode lane costs through your AI Gateway, first configure OpenCode's
+To track OpenCode session costs through your AI Gateway, first configure OpenCode's
 provider address and headers for your gateway. Reference the token in its
 `cf-aig-authorization` header as `Bearer {env:CF_AI_GATEWAY_TOKEN}`.
 Keep your organization's tracking labels in its `cf-aig-metadata` header.
@@ -218,7 +218,7 @@ integration; neither proves a working MCP connection or an admitted Attempt.
 | Operation                                                                     | Surface and dependency                                                                                                                                                                     |
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Work discovery, comments, readiness, start, heartbeat, settlement, completion | MCP tools or CLI wrappers, subject to the actual identity, scopes and admission.                                                                                                           |
-| Local plugin setup, hooks, directory bindings, supervisor/dispatcher          | The existing local integration uses the CLI and local files/processes. A remote MCP call alone cannot operate this machinery.                                                              |
+| Local plugin setup, hooks, directory bindings, host agent and runner          | The existing local integration uses the CLI and local files/processes. A remote MCP call alone cannot operate this machinery.                                                              |
 | File edits, tests and Git                                                     | Host local tools; not inherently the Tedix CLI.                                                                                                                                            |
 | CLI-managed Attempt continuation                                              | The CLI retains its fence in `work-attempt-store.ts`. MCP start does not populate that store. Cross-surface continuation is unverified unless session and fence compatibility are checked. |
 | Commit attribution                                                            | Match the Work and admitted executor session to repository policy. `work trailers` is the CLI helper; do not assume an owner-host MCP session satisfies machine-identity certification.    |
@@ -314,17 +314,17 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   approved lessons and memory for semantic duplicates; each candidate stays
   proposed until reviewed through the existing learning pipeline.
 
-- **Session supervisor** (`supervise.ts`) — `tedix supervise` delivers a tedi
+- **Host agent** (`supervise.ts`) — `tedix host-agent` delivers a tedi
   auto reply that arrives after a Codex session's `await-input` stopped waiting:
   `codex queue` for an open window (confirmed in the session transcript), else a
   headless `codex exec resume` whose thread ID must match. Same delivery rules
-  and cap as the hooks; `install`/`uninstall` manage the supervisor's user LaunchAgent. It
+  and cap as the hooks; `install`/`uninstall` manage the host agent's user LaunchAgent. It
   also drains the user's own OS answers no hook delivered
   (`work interaction-undelivered`, recorded with `work interaction-ack`): a
   closed Claude Code session is resumed with `claude -p --resume`, never one
   open in a terminal; Codex reuses queue/resume. Devin resumes with
   `devin -p -r <session> --respect-workspace-trust false --prompt-file <file> --export <receipt>`;
-  this supervisor resume bypasses the workspace trust check while keeping Devin's
+  this host agent resume bypasses the workspace trust check while keeping Devin's
   permission and sandbox settings. It does not mark the workspace trusted. OpenCode
   uses `opencode run --session <session> --format json` with the answer on stdin.
   All four use shared delivery drivers, binding checks and once-only receipts.
@@ -335,7 +335,7 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   ID in their JSON stream. An unavailable originating
   chat leaves its answer undelivered; no other chat or new Work Item is chosen.
   Delegation remains an explicit `tedix work delegate` action.
-  If Codex queue withdrawal fails, the supervisor keeps a private receipt
+  If Codex queue withdrawal fails, the host agent keeps a private receipt
   across retries and restarts and starts no headless turn. Delivery remains
   unconfirmed until the transcript shows the reply or withdrawal succeeds.
   Checkouts inside macOS privacy-protected folders get a bounded access check
@@ -345,18 +345,18 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   Context and auth inspection run locally using the CLI's existing readers;
   binding checks no longer start an `auth status` child inside a five-second
   deadline. Server reads keep their existing deadlines.
-  Every two minutes the same supervisor reads each local dispatcher's bounded
+  Every two minutes the host agent reads each local runner's bounded
   health descriptor, recent log tail and active receipts, then publishes its
   running state, last admission, Work in progress and top repeated problem to
-  Tedix. It never starts, stops or restarts a dispatcher. Reports go out one
+  Tedix. Health reporting leaves runner processes alone. Reports go out one
   at a time, apart from answer delivery; a timed-out report is retried within
   45 seconds, and a failure logs its elapsed time and attempts. Reports become
-  stale after five minutes when the Mac or supervisor is unavailable.
+  stale after five minutes when the Mac or host agent is unavailable.
 
   Register accepted Work for an existing Codex chat with
   `tedix work handoff <id> --host codex --to codex:<chat-id> --launch`.
   The target must be bound to the same profile, organization and Work project.
-  This opts that item into supervisor pickup once the chat is idle and Work is
+  This opts that item into host agent pickup once the chat is idle and Work is
   ready. Repeating registration preserves its delivery receipt. The recipient
   obtains its own admission; registration and delivery do not complete Work.
 
@@ -434,8 +434,8 @@ tedix --version
 
 Set `TEDIX_CLI_VERSION` for an exact initial install. Installed standalone
 binaries update through `tedix update` or, on a machine running
-`tedix supervise`, by the supervisor's hourly check for the latest stable
-release (`TEDIX_AUTO_UPDATE=0` turns it off). The supervisor retries failed
+`tedix host-agent`, by the host agent's hourly check for the latest stable
+release (`TEDIX_AUTO_UPDATE=0` turns it off). The host agent retries failed
 checks after five minutes. For an urgent release, run
 `tedix update` to install it immediately. Check without mutation through
 `tedix update --check [version]`, and restore the retained previous binary
@@ -512,7 +512,7 @@ are never recorded. Injected test transports are excluded.
 An idle run checks for messages and Changes requests every 15 seconds, so a
 viewer sees an idle agent's checkout within 30 seconds; new steps still publish
 every five seconds and turn completion checks for follow-ups immediately. Empty
-supervisor answer reads back off to two minutes. A shared admission deferral
+host agent answer reads back off to two minutes. A shared admission deferral
 is checked at most once per five minutes for an unchanged Work revision.
 Lease renewals keep their existing cadence. Compare complete hours after all
 local runners have updated; older CLI processes do not write these counts.
@@ -658,24 +658,24 @@ the stop request carries none. Only the Work Item's owner or steward may do
 either, and an ended run is refused unless the message answers its open
 question. `--json` prints the stored message.
 
-### Local lanes
+### Local sessions
 
 Inside each independent Codex or Claude session, bootstrap its own identity
 with `tedix agent start`, then register its work before starting the brief:
 
 ```sh
-tedix lane start "Improve search results" --project <project-id>
+tedix session start "Improve search results" --project <project-id>
 # Use --work-item <id> when the brief already names accepted Work.
-tedix lane done "Validated and shipped" --commit <sha>
-# Or: tedix lane fail "The provider refused the request"
+tedix session done "Validated and shipped" --commit <sha>
+# Or: tedix session fail "The provider refused the request"
 ```
 
 The helper uses ordinary Work admission and records the session identity.
-Report liveness with `tedix lane heartbeat` while working; `capture-stop` also
-reports it. Tedix records stale lanes halfway through the server-issued lease
+Report liveness with `tedix session heartbeat` while working; `capture-stop` also
+reports it. Tedix records stale sessions halfway through the server-issued lease
 and expires them at the lease boundary on its two-minute tick. Registration
 starts no detached heartbeat process. An expired lease requires fresh admission.
-`lane done` reports success; the owning tedi verifies the result before completing
+`session done` reports success; the owning tedi verifies the result before completing
 the Work. Give the Work a tedi owner or steward, or set the project's lead tedi.
 
 Launchers must run registration **inside the child session**, preserve its
@@ -683,31 +683,31 @@ own native session id, and pass the same workspace and organization selectors
 on settlement. Do not export the launcher's `TEDIX_AGENT_SESSION` into a child.
 For a Claude subagent, pass its actual immutable child session id through
 `TEDIX_AGENT_SESSION=claude-code:<child-session-id>` and bootstrap that identity
-before registration. Independently executing lanes get their own Attempt and
+before registration. Independently executing sessions get their own Attempt and
 worktree. If the host exposes only the parent's identity, the ledger report
 links to its host Attempt and remains visibly unconfirmed until the child
 registers; a transcript report cannot grant child execution authority.
 
-## Delegated lane observations
+## Delegated session observations
 
-`lane run` registers a process on Board → Agents, sends a heartbeat while it
+`session run` registers a process on Board → Agents, sends a heartbeat while it
 runs, then reports its observed result. The child obtains its own Work Attempt;
 the wrapper grants no execution authority. Built-in Codex and Claude Code
 sessions use their own native transcripts. Omit the command to use the built-in
 session.
 
 ```sh
-tedix -w acme lane run --executor codex --project <project-id> \
+tedix -w acme session run --executor codex --project <project-id> \
   --brief brief.txt --rate-scope '<published estimate scope>'
-tedix -w acme lane import --executor codex --project <project-id> \
+tedix -w acme session import --executor codex --project <project-id> \
   --transcript rollout.jsonl                   # preview; --apply uploads
-tedix -w acme lane report --input-file <saved-receipt>
+tedix -w acme session report --input-file <saved-receipt>
 ```
 
 Devin supplies its own command and uses the configured model by default:
 
 ```sh
-tedix -w acme --organization <org> lane run --executor devin \
+tedix -w acme --organization <org> session run --executor devin \
   --project <project-id> --brief packages/cli/examples/devin-smoke.txt
 ```
 
@@ -721,40 +721,40 @@ bootstrap and Work admission. Hooks name the launcher's exact CLI executable;
 the permission profile allows its native session prefix and the selected
 profile's principal key without relying on the agent shell's PATH. Devin's
 Smart mode judges unmatched routine commands; explicit deny rules still apply.
-Headless permission rejections fail the lane even if Devin exits zero.
+Headless permission rejections fail the session even if Devin exits zero.
 Exec tool environment overrides are rejected; editor scripts and Git configuration
 cannot bypass the command-text fence through a separate environment field.
-Sandboxed lanes publish with `bun run push` through the shared queue. They
+Sandboxed sessions publish with `bun run push` through the shared queue. They
 use its single-lane path; train integration and automatic worktree cleanup
 require access to peer worktrees and stay outside the sandbox grant.
 On macOS, the sanitized Git config uses the fixed GitHub Keychain helper;
 credential files and inherited helper scripts remain excluded.
 Only the exact `.env.example` and `.dev.vars.example` filenames are readable
 for repository checks; other environment variants and all environment-file writes
-remain denied. Temporary files and Bun caches stay under the lane's ignored
+remain denied. Temporary files and Bun caches stay under the session's ignored
 `node_modules/.cache/tedix-devin` directory.
 Isolated configs retain only the existing Devin organization selection;
 if none is saved, dispatch stops before onboarding or a model turn.
 The read-only smoke uses the existing Tedix CLI login; Devin MCP authorization
 is a separate step.
-For admitted Work the dispatcher writes a lane-only store
-(`TEDIX_LANE_AGENT_STORE`) with that lane's one Agent-Session and short-lived
+For admitted Work the runner writes a session-specific store
+(`TEDIX_LANE_AGENT_STORE`) with that session's one Agent-Session and short-lived
 session credential, without the enrollment API key or M2M client. It renews the
-credential before each turn and every minute. Inside the lane the CLI reads only
+credential before each turn and every minute. Inside the session the CLI reads only
 that store and never exchanges; an expired credential says so, and a denied read
 of the host store reports access denied.
 
-Claude Code hooks report into the same lane when launched by the wrapper.
+Claude Code hooks report into the same session when launched by the wrapper.
 Owner Claude Code hooks also read tokens from their native transcript.
 OpenCode reports step tokens, and Devin exports request tokens in ATIF format.
 Other executors can write the common observation JSON to
-`TEDIX_LANE_TELEMETRY_PATH`. Set `--rate-scope` on a lane run or report, or
+`TEDIX_LANE_TELEMETRY_PATH`. Set `--rate-scope` on a session run or report, or
 `TEDIX_LANE_RATE_SCOPE` for owner hooks, to the published deployment scope.
 Missing facts stay unknown. Costs require complete
 request usage and matching published model/scope rows; cached and reasoning
 counts are subsets, and context tiers apply per request. Estimates use rates
 at report time and never rewrite historical billing. Failed final uploads keep
-a private receipt for idempotent replay under the same lane identity.
+a private receipt for idempotent replay under the same session identity.
 
 ### Work priority
 
@@ -789,14 +789,14 @@ how many finished or failed, and the models observed for each tedi and runner.
 Finished includes failures. `--json` returns the rows as an array, with `null`
 when no model was observed.
 
-### Local Work dispatcher
+### Local Work runner
 
-`tedix lane serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`
+`tedix runner serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`
 finds accepted Work with `metadata.executor: "codex"`. Named executors are
 `codex`, `claude-code`, `cursor`, `opencode`, `devin`, `t3`, and `tedi`. An idle named runner can take
 startable Work after no local runner for its assigned executor has run for 15
 minutes. `--idle-takeover-minutes` changes that interval.
-The owner/admin dispatcher records a reassignment comment and preserves the Work
+The owner/admin runner records a reassignment comment and preserves the Work
 revision, failure count and admission fences. It never takes held Work, human
 waits, retained working copies, named harness requirements, or Work with required
 capabilities or authorities. Activity reports current idle blockers; incomplete
@@ -806,18 +806,18 @@ and routes Work assigned to `metadata.executor: "any-local"`.
 Without `--project` or `--repo` it replaces the per-executor services: stop
 them before switching; the combined service preserves their retained receipts
 and running processes. With `--project`, `--repo`, or both it serves only
-that slice beside them under its own dispatcher lane, and a same-scoped
+that slice beside them under its own runner key, and a same-scoped
 runner is the only one it waits for. `--project` is optional;
 workspace and organization are pinned explicitly. Rules default to the organization's
 `lane-rules` skill; `--rules` selects another skill by UUID or slug. Set the executor on a Work
 item or post it through the Work workspace app (`tedix:app/work`, config
 `{"version":1,"projectId":"<project-uuid>"}`). Posting and acceptance remain
 separate actions. `--install` records the runner in
-`~/.tedix/supervisor-runners.json`; `tedix supervise` (`supervise-runners.ts`)
+`~/.tedix/supervisor-runners.json`; `tedix host-agent` (`supervise-runners.ts`)
 starts it as a child, restarts it with a backoff and adopts a child that
-outlived a supervisor restart, so the supervisor is the one LaunchAgent.
-A tedi's machine tool calls are answered by `tedix lane serve --machine-tools-only`,
-which the supervisor starts. Its log is `~/.tedix/dev.tedix.machine-tools.log`.
+outlived a host agent restart, so the host agent is the one LaunchAgent.
+A tedi's machine tool calls are answered by `tedix runner serve --machine-tools-only`,
+which the host agent starts. Its log is `~/.tedix/dev.tedix.machine-tools.log`.
 To allow edits in other folders, set `"machineWriteMode": "allow"` and
 `"machineFolders": {"notes": "/absolute/path/to/notes"}` on the runner that
 serves machine tools. Use absolute directory paths with no symlinks. In
@@ -828,20 +828,20 @@ If the folder is a Git checkout, the tedi can request a push to a branch on
 its configured origin. The chat card shows the branch, destination, and
 commit and asks for approval even in Auto mode.
 When a runner detects a newer CLI or receives a restart request from
-`tedix supervise runners restart <key>`, it pauses new starts and waits up
-to four minutes for active runs before exiting with code 75. The supervisor
+`tedix host-agent runners restart <key>`, it pauses new starts and waits up
+to four minutes for active runs before exiting with code 75. The host agent
 logs the wait in `~/.tedix/supervisor.log`. The replacement renews leases
 for unfinished runs, including those still checking a result before settlement.
-When a lane settles, commits already on `origin/main` count as its proof,
+When a runner settles an Attempt, commits already on `origin/main` count as its proof,
 including one landed earlier by another admitted Attempt on the same Work.
-A commit the dispatcher will not count is logged as `custody-rejected` with
-the reason in that dispatcher's `dispatcher.log`.
+A commit the runner will not count is logged as `custody-rejected` with
+the reason in that runner's `dispatcher.log`.
 
 The runners file keeps scoped `any-local` runners beside the per-executor
 runners as ordinary entries. An `any-local` entry's `project` and `repo`
-define the slice it serves and its dispatcher lane: differently scoped
+define the slice it serves and its runner key: differently scoped
 entries run side by side, and only an entry with the same `project` and
-`repo` shares a lane. This file runs a named runner for the organization
+`repo` shares that key. This file runs a named runner for the organization
 and an any-local runner limited to one project in its own checkout:
 
 ```json
@@ -876,8 +876,8 @@ and an any-local runner limited to one project in its own checkout:
 Leave `project` out to scope a runner to its checkout alone.
 
 Organizations inherit the platform's runner policy until an owner saves a
-revision. `lane serve --install` records a routing file only when you select one
-with `--routing-config <file>` or `TEDIX_LANE_ROUTING_CONFIG`. For example, this
+revision. `runner serve --install` records a routing file only when you select one
+with `--placement-config <file>` or `TEDIX_LANE_ROUTING_CONFIG`. For example, this
 file uses a single executor's own model default:
 
 ```json
@@ -902,9 +902,9 @@ Rules can match Work's tags, size, risk, or priority, in order,
 with the last rule as the default. Within a rule, routes are tried in order: an
 agent that is busy, out of budget or failing passes the task to the next one.
 An empty route list pauses automatic assignments for that rule. A rule may carry
-a `description` in your own words. `tedix lane routing` shows the policy source,
+a `description` in your own words. `tedix scheduler placement` shows the policy source,
 revision, and execution settings. Use the same workspace and organization selectors
-as the lane.
+as the runner.
 
 Weekly pacing starts with a 10 percentage point lead. It adds that lead to
 the elapsed share of the week's usable allowance and caps the result at
@@ -925,7 +925,7 @@ When same-window readings show the provider is likely to reach its floor
 before reset, or a recent model’s typical settled Attempt would use up its
 remaining headroom, routing can try a configured alternative, reduce effort, or step
 down to a lower tier configured for that provider. Exact Work model requirements
-and provider backoffs still apply. The lane log and routing note explain the
+and provider backoffs still apply. The runner log and placement note explain the
 decision. Agents & models shows the burn rate and forecast when readings support
 them.
 
@@ -941,14 +941,14 @@ When no revision exists, the read returns `current: null` and an `inherited`
 policy. To save your first revision, copy `inherited` into `policy`, edit it,
 and set `expectedRevision` to `0`. Set `runners` to the executor names
 enabled across the organization, such as `["codex", "any-local"]`. Enroll each
-machine's runners and repository paths with `lane serve --install`. The supervisor
+machine's runners and repository paths with `runner serve --install`. The host agent
 applies the organization menu to those enrollments. Before the first organization
 revision it uses the local enrollments.
 
 Lanes read changes at their next poll. A machine routing file can override the
 inherited policy. Once an organization saves a revision, its routing rules
 apply and the local file can supply executor definitions and budget files.
-Set `runnerMenuOverride: true` on a local supervisor duty to keep an enrolled
+Set `runnerMenuOverride: true` on a local host agent duty to keep an enrolled
 runner enabled on that machine when the organization menu omits it.
 
 Each route can set `effort` and `permission`. For example:
@@ -988,9 +988,9 @@ Devin has no documented effort launch flag: only `effort: "model-default"` is
 supported, and explicit effort levels are rejected before launch. Tedi routes
 use their cloud configuration and do not accept these local execution settings.
 
-`tedix lane run --reasoning high --permission '{"mode":"dontAsk"}'` also accepts
+`tedix session run --reasoning high --permission '{"mode":"dontAsk"}'` also accepts
 explicit settings for a direct Claude launch. Use a Codex permission object for
-Codex. `tedix lane routing` shows the effective settings for every route.
+Codex. `tedix scheduler placement` shows the effective settings for every route.
 
 To add a tool installed on the runner machine, put its definition in the
 machine's routing file. The organization runner policy can include the
@@ -1025,9 +1025,9 @@ model named in the definition. Without `effortFlag`, the CLI chooses its
 effort. Add usage snapshots under `budgetFiles` or list distinctive quota
 failure messages under `limitMessages` to make the runner wait after a limit.
 Configured commands support wall-clock limits and a single turn per Attempt.
-Use `tedix lane routing --routing-config <file>` to check the definition, then
-use it in an `any-local` runner or with `tedix lane serve --executor local-review
---routing-config <file>`.
+Use `tedix scheduler placement --placement-config <file>` to check the definition, then
+use it in an `any-local` runner or with `tedix runner serve --executor local-review
+--placement-config <file>`.
 
 Add tools to the routing file to describe their strengths to Clef.
 The runner reuses an eligible pick for the task revision. After a cancel,
@@ -1094,7 +1094,7 @@ unchanged, and duplicate `workItemId`+`executor` entries are rejected.
 #### T3 runner
 
 The `t3` executor runs Work through a bundled local integration.
-The dispatcher associates each admitted Attempt with its own provider thread
+The runner associates each admitted Attempt with its own provider thread
 and uses that thread for follow-ups and recovery. The desktop runner status
 reports host and compatibility problems.
 
@@ -1127,7 +1127,7 @@ Claude Code's stream reports its windows (`five_hour`, `seven_day` and
 per-model shares) during a run and the runner keeps the freshest one.
 `budgetFiles` can supply explicit native JSON/JSONL usage exports,
 including Devin `sessions_used` / `session_limit` plan observations where available.
-`tedix lane routing` (and `--json`) shows each tool's plan or credit source,
+`tedix scheduler placement` (and `--json`) shows each tool's plan or credit source,
 each reported limit's share used and reset time, or plainly what the tool
 does not expose: Devin CLI has no scriptable account read, and OpenCode
 exposes no plan quota (its one-day `stats` cost is a local estimate, not a
@@ -1160,7 +1160,7 @@ Attempt must be settled or canonically expired before fresh admission. Dead runs
 are reconciled against their exact canonical Attempt. Expired orphan process groups
 are stopped only when their saved OS start identity and native session still match;
 other live groups keep running. Once a run settles and proof collection ends,
-the dispatcher reclaims its checkout even while unrelated cleanup is in progress.
+the runner reclaims its checkout even while unrelated cleanup is in progress.
 It saves unpushed commits and unfinished changes in a Git recovery ref first.
 The runner holds new Work when its disk has less than 150 GB free and rechecks
 before requesting an Attempt. Each runner manages `runs/` with a
@@ -1168,7 +1168,7 @@ retained-checkout cap, evicting settled checkouts oldest first and the ones a
 retry may reuse last; the cap
 defaults to 10 GiB and `--checkout-cap-gb` or `TEDIX_LANE_CHECKOUT_CAP_GB`
 changes it. A run whose Attempt failed or was rejected keeps its checkout for
-24 hours so the retry continues in it; only the cap removes it sooner. On start and every ten minutes the dispatcher sweeps every
+24 hours so the retry continues in it; only the cap removes it sooner. On start and every ten minutes the runner sweeps every
 settled run instead of reclaiming one per pass, then enforces the cap. A
 removed run keeps its receipt JSON and its surviving run directory moves to
 `archive/` for inspection; the newest 100 archived run directories are kept.
@@ -1206,30 +1206,30 @@ retain their behavior when `--coordinated` is absent.
 
 `--accept-proposed` (with `--project`) lets a scheduled shift feed the queue
 without a person accepting each item: before paging accepted Work, the
-dispatcher accepts proposed Work in that project that is assigned to its
+runner accepts proposed Work in that project that is assigned to its
 executor, has an accountable owner, and whose description has a `## Done when`
-section, using that section as the acceptance contract under the dispatcher's
+section, using that section as the acceptance contract under the runner's
 own login. Proposals without the section, without an owner, or assigned
 elsewhere stay proposed. Each acceptance is
 logged as `accepted`; admission still happens on a later page like any other
 accepted item.
 
-The dispatcher creates an isolated worktree and native executor session,
+The runner creates an isolated worktree and native executor session,
 obtains its verified identity and Work Attempt, fetches the current
 revision of the selected OS rules skill, then runs the admitted session. Codex
 uses `codex exec resume`; Claude Code uses `claude -p --session-id`. Claude must
 expose its PID/session record, version and model through metadata-only control
 requests before admission. Unsupported CLI versions fail before a model turn.
-Both preserve the configured model and permissions. The existing lane wrapper
-reports telemetry; the dispatcher heartbeats and settles the exact Attempt with
+Both preserve the configured model and permissions. The existing session wrapper
+reports telemetry; the runner heartbeats and settles the exact Attempt with
 its result and parsed usage. After success it requests Work completion under
 the same session. A denied or interrupted completion stays in its receipt for
 five fast attempts, then reconciles every fifteen minutes after re-reading the
 same Work revision and original latest succeeded Attempt. Terminal Work clears
 the pending receipt; changed or unreadable authority stays retained. It never
 relaunches the worker to close the item. The server
-watcher detects stale lanes: a run whose lease is not renewed for half its
-length is recorded as stopped. The dispatcher therefore keeps renewing the
+watcher detects stale sessions: a run whose lease is not renewed for half its
+length is recorded as stopped. The runner therefore keeps renewing the
 lease after the agent finishes, until it has checked the result and sent the
 settlement. When a second or later run of a task stops, the server holds the
 task with that reason; it is listed as stuck and its next edit makes it ready
@@ -1247,11 +1247,11 @@ a still-open request keep the hold. A resolving answer, input or accepted
 handoff from the exact human permits fresh admission and another assessment;
 it grants no provider consent or permission. A declined handoff does not
 release the hold. A cancelled, expired or otherwise closed request — or a
-newer Work revision — releases the wait so the lane re-checks the item and
+newer Work revision — releases the wait so the session re-checks the item and
 asks a fresh question when it still needs a person.
 
 Codex runs receive `--output-schema` and `-o` and return only a JSON object,
-using `null` for fields that do not apply to the outcome. The dispatcher reads
+using `null` for fields that do not apply to the outcome. The runner reads
 that Attempt's result file and validates the outcome and its Work contract.
 A missing or invalid file fails the run with a reason, even if it landed a
 commit. Other executors end their final answer with one `TEDIX_LANE_RESULT`
@@ -1280,7 +1280,7 @@ test_report --evidence <uri>`) and cites it in `evidenceRefs`, `outcome:
 and completes the task without a redundant verify-only round. When deployment or
 Attempt verification evidence is still missing, use `outcome:
 "landed_unverified"` (and a `completed` claim without deployment or Attempt
-verification evidence is downgraded to `landed_unverified`) so the dispatcher
+verification evidence is downgraded to `landed_unverified`) so the runner
 queues agent verification after deployment. If any cited commit is not on
 `origin/main`, or the checkout has its own changes, the run fails as before.
 
@@ -1318,7 +1318,7 @@ authority. The immutable `proposal.ciRecovery` object contains:
   job names that must each complete successfully).
 
 The declaration cites that proposal as `ciApprovalId`; its workflow, run and
-minimum commit must match. The dispatcher reads the approved server receipt,
+minimum commit must match. The runner reads the approved server receipt,
 checks both GitHub naming fields separately and checks the authorized attempt's
 jobs across every page. A push gate cannot qualify. The authorized run must be
 the latest full run across scheduled and manually requested runs; a newer push
@@ -1330,7 +1330,7 @@ are rechecked before settlement; completion uses the existing recovery fences.
 Unavailable proof stays retained. Ordinary coding success requires
 landed commits, the declared completed skill revision, or an installed
 runtime app revision. A `completed` result may cite an existing fix with
-`commitSha`. For a commit that predates the lane's base, the dispatcher verifies
+`commitSha`. For a commit that predates the session's base, the runner verifies
 it is on `origin/main`, has exactly one matching `Work-Item` and `Agent-Session`
 trailer, and belongs to a unique admitted Attempt interval for the same Work
 revision. The original Attempt must be current or terminal (failed, expired,
@@ -1341,21 +1341,21 @@ have happened.
 For runtime apps, set Work's `metadata.artifactKind` to
 `runtime_app_revision` and `metadata.artifactRuntimeApp` to
 `{workspaceId, gadgetId, revision, revisionId}` before dispatch. All IDs must be
-UUIDs and `revision` a positive integer. The lane submits `runtime_app_revision`
+UUIDs and `revision` a positive integer. The session submits `runtime_app_revision`
 evidence for its held Attempt using
 `tedix://workspaces/<workspaceId>/gadgets/<gadgetId>/revisions/<revisionId>`.
-The dispatcher reads the active app and its current code through discovered,
+The runner reads the active app and its current code through discovered,
 authorized tools in the selected organization. Workspace, gadget, revision
 number and revision ID must match. Historical code alone does not prove an
 installed app. Unavailable proof sources defer settlement; a complete ledger
 without matching evidence or a mismatched installed revision fails proof.
 Settlement retains revision metadata and the evidence reference, without tenant
-source or an invented commit. Existing app Work stays with its owning dispatcher.
+source or an invented commit. Existing app Work stays with its owning runner.
 For Work delivered as an unpushed local branch, set `metadata.artifactKind` to
 `local_branch` and `metadata.artifactLocalBranch` to `{branch, baseCommit}`
-before dispatch; `baseCommit` is a full SHA. The lane declares the branch tip as
+before dispatch; `baseCommit` is a full SHA. The session declares the branch tip as
 `commitSha` and submits `test_report` evidence for its held Attempt. The
-dispatcher verifies that the branch and the clean retained checkout are at that
+runner verifies that the branch and the clean retained checkout are at that
 commit, that it descends from `baseCommit`, that each new commit has exactly one
 matching `Work-Item` and `Agent-Session` trailer within an admitted Attempt
 interval, and that the evidence exists. Settlement records `local_branch`
@@ -1365,9 +1365,9 @@ commits are still required.
 Devin's structured Work delivery remains separate; these lines must be carried in
 its delivered note and do not replace its success/failure envelope.
 
-A dispatcher starts every ready Work Item it may take; there is no slot count.
+A runner starts every ready Work Item it may take; there is no slot count.
 Leases, claims and per-item receipts keep each Work Item to one run. One
-dispatcher per organization and executor runs on a machine; retained live
+runner per organization and executor runs on a machine; retained live
 process groups keep their Work after restart. Completed
 receipts remain fenced. Admission failures and failed or expired executions retain
 their diagnostics and retry with exponential backoff starting at one minute, at most five times per
@@ -1405,32 +1405,31 @@ accountable owner must first get one. Sign-in, consent, MFA and secrets stay
 with the person in every case, and protected tool calls are still checked when
 the agent makes them.
 
-On macOS, add `--install` to write and load a user LaunchAgent. It starts now
-and at login, survives the launching session, and defers during dark wake.
-Use a repository outside Documents, Desktop and Downloads, where macOS lets
-background processes read it. The command prints
-the plist and service name; stop it with `launchctl bootout <service>` before
-reinstalling. No credentials or launcher identity are written into the plist.
+Use `tedix runner serve --install` with your runner options to register a duty.
+On macOS the Tedix app runs the host agent. Without the app, use
+`tedix host-agent install` to run it at login. Keep the repository outside
+Documents, Desktop and Downloads so background processes can read it.
+Use `tedix host-agent runners` to check the duty and its log.
 
-The dispatcher uses `work list`, `work get`, `work attempts`, and `work events`
+The runner uses `work list`, `work get`, `work attempts`, and `work events`
 with `--input <json>` to read full native records. Use `work edit <id> --input
 <json>` for changes such as reassigning or holding Work. `work start` and `work settle`
 accept `--input '{"metadata":{...}}'` for bounded execution receipts, while their
 normal identity and Attempt fences remain mandatory.
-`work dispatcher-health-list` reads the current organization-scoped reports;
-`dispatcher-health-record --input <json>` is the supervisor's reporting path.
+`work runner-health-list` reads the current organization-scoped reports;
+`runner-health-record --input <json>` is the host agent's reporting path.
 `work runner-rules` reads the rules every runner inherits from the installation.
 A runner gives each run those rules, followed by the organization's own rules
-skill when `lane serve --rules <skill>` names one that is active. A named skill
+skill when `runner serve --rules <skill>` names one that is active. A named skill
 that is missing or archived is reported in the runner's log and health report,
 and runs go on with the inherited rules. Without the inherited rules the runner
 admits no Work and says so.
 
 ### Controlled remote email jobs
 
-`tedix lane remote-job send|receive|inspect --input <file> -w <profile> --organization <org>`
+`tedix runner remote-job send|receive|inspect --input <file> -w <profile> --organization <org>`
 runs one explicit Instinct email pass under the caller's existing admitted
-Attempt. It never starts, heartbeats or settles an Attempt. `lane serve`
+Attempt. It never starts, heartbeats or settles an Attempt. `runner serve`
 continues to dispatch local executors; it does not poll these remote jobs.
 
 The private JSON input contains `scope`, `job`, `memberId` and `tediId`.
@@ -1493,7 +1492,7 @@ Each requires `workspace`, `organization`, `receiverId` (the external agent
 principal UUID), `projectId`, `repository` (the exact origin URL), `session`
 (an existing Codex chat UUID), and `cwd` (that chat's directory). The chat must
 already have decision capture enabled and be bound to the same workspace,
-organization and project. The supervisor reads the explicitly configured
+organization and project. The host agent reads the explicitly configured
 project's handoff audit and delivers only interactions addressed to that receiver,
 once the Work is accepted and ready. Its owner login needs audit access.
 Delivery receipts prove the chat received the request, not that Git pushed it.
@@ -1514,11 +1513,11 @@ Cloud startup hooks recognize `CLAUDE_CODE_REMOTE=true` or the explicit
 ## Migrate session credentials
 
 New CLI processes keep short-lived session tokens in private files under
-`agent-session-tokens/`, including the token a dispatcher gives each lane.
+`agent-session-tokens/`, including the token a runner gives each session.
 They do not authenticate from `external-agent-credentials.json`. Old companion
 entries expire naturally and are pruned on profile and session writes.
 
-Release and install CLI 0.41.4 or newer, then restart every runner and its lanes
+Release and install CLI 0.41.4 or newer, then restart every runner and its sessions
 before running `tedix agent migrate-store`. Do not run a development CLI against
 the host store. Ordinary writes preserve the existing profile-store version.
 The new reader accepts versions 1 and 2. Only the migration command switches to

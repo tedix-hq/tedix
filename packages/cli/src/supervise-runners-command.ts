@@ -63,7 +63,7 @@ function renderTable(rows: string[][]): string {
 		.join("\n");
 }
 
-/** `tedix supervise runners`: the configured runners and whether each runs. */
+/** `tedix host-agent runners`: the configured runners and whether each runs. */
 export function listRunners(
 	env: NodeJS.ProcessEnv,
 	options: { json?: boolean; tty?: boolean } = {},
@@ -136,7 +136,7 @@ export function listRunners(
 }
 
 /**
- * `tedix supervise runners disable|enable|remove|restart <key>`. The file is
+ * `tedix host-agent runners disable|enable|remove|restart <key>`. The file is
  * edited under its lock; the running supervisor reads it at each check and
  * starts or stops that runner. Restart asks the current runner to drain.
  */
@@ -149,7 +149,7 @@ export function changeRunner(
 		const target = findRunnerDuty(readRunnerDuties(env), key);
 		if (!target) {
 			console.error(
-				`No runner "${key}" in ${join(configDir(env), RUNNERS_FILE)}. Run tedix supervise runners for the keys.`,
+				`No runner "${key}" in ${join(configDir(env), RUNNERS_FILE)}. Run tedix host-agent runners for the keys.`,
 			);
 			return 1;
 		}
@@ -157,7 +157,7 @@ export function changeRunner(
 		if (verb === "restart") {
 			if (!target.enabled) {
 				console.error(
-					`Runner ${full} is disabled; run tedix supervise runners enable ${full} first.`,
+					`Runner ${full} is disabled; run tedix host-agent runners enable ${full} first.`,
 				);
 				return 1;
 			}

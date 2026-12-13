@@ -33,10 +33,10 @@ export function installLaneService(
 	const { replaced } = writeRunnerDuty(env, duty);
 	const supervisor =
 		loaded === undefined
-			? "run tedix supervise under your service manager"
+			? "run tedix host-agent under your service manager"
 			: loaded
-				? "running; it starts the dispatcher on its next tick"
-				: "not installed; run tedix supervise install";
+				? "running; it starts the runner on its next tick"
+				: "not installed; run tedix host-agent install";
 	console.log(
 		JSON.stringify({
 			installed: true,

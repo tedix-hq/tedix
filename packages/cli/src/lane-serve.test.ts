@@ -1731,7 +1731,16 @@ it("keeps the selected organization and workspace when dropping inherited identi
 		),
 	).toThrow("Conflicting");
 	const duty = runnerDutyFromServeOptions(
-		parseServeOptions([...args, "--repo", "/repo/a&b"], env),
+		parseServeOptions(
+			[
+				...args,
+				"--repo",
+				"/repo/a&b",
+				"--placement-config",
+				"/repo/routes.json",
+			],
+			env,
+		),
 	);
 	const served = runnerServeArgs(duty);
 	expect(

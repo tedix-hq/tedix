@@ -97,7 +97,8 @@ export function readLaneOptions(
 	const scope: string[] = [];
 	let apply = false;
 	for (let i = 1; i < before.length; i++) {
-		const key = before[i]!;
+		const key =
+			before[i] === "--session-transcript" ? "--lane-transcript" : before[i]!;
 		if (key === "--apply") {
 			apply = true;
 			continue;
@@ -123,7 +124,7 @@ export function readLaneOptions(
 				"--organization",
 			].includes(key)
 		)
-			throw new Error(`Unknown lane option ${key}`);
+			throw new Error(`Unknown session option ${key}`);
 		const value = before[++i];
 		if (!value) throw new Error(`${key} needs a value`);
 		if (["-w", "--workspace", "--organization"].includes(key))

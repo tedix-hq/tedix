@@ -28,10 +28,10 @@ self-hosted installation contacts `*.tedix.dev` until you override them. See
 ## Tedix Cloud and plugin hooks
 
 - **Tedix CLI:** sends no unsolicited analytics or crash reports. It contacts
-  Tedix for the commands you run. `tedix lane run` explicitly uploads its brief,
+  Tedix for the commands you run. `tedix session run` explicitly uploads its brief,
   redacted final message and corrections, model, token counts, tool names and
   counts, timing and outcome to your selected organization's private session
-  board. `lane import` previews a transcript; `--apply` uploads the same fields.
+  board. `session import` previews a transcript; `--apply` uploads the same fields.
   Estimates use published list rates at report time and are not invoices.
 - **Tedix Cloud:** as the operator, Tedix keeps normal server logs and the
   counters in the table below for the requests your organization sends.
@@ -66,7 +66,7 @@ below means that file.
   advertising, or error-reporting services.
 - The CLI contacts the release server when you run `tedix update`,
   `tedix update --check`, or `tedix setup`. The one background check is
-  `tedix supervise`, the background service for runner machines. Once an
+  `tedix host-agent`, the background service for runner machines. Once an
   hour it reads `latest.json` with a plain `GET` and installs a newer
   stable release. It retries failed checks after five minutes. Set
   `TEDIX_AUTO_UPDATE=0` for the host agent to turn this off.

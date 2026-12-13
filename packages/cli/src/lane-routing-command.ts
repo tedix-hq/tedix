@@ -98,7 +98,9 @@ export function routingConfigPath(
 	args: string[],
 	env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-	const at = args.indexOf("--routing-config");
+	const at = args.findIndex(
+		(arg) => arg === "--placement-config" || arg === "--routing-config",
+	);
 	if (at >= 0 && args[at + 1]) return resolve(args[at + 1]!);
 	if (env.TEDIX_LANE_ROUTING_CONFIG)
 		return resolve(env.TEDIX_LANE_ROUTING_CONFIG);

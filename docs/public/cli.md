@@ -119,8 +119,30 @@ counts as **captured**, **pending** in the outbox, **skipped** with a reason, or
 provider. The default window is seven days; pass a number from 1 to 31 after
 `check`, and use `--limit` to bound chats per host.
 
+### Run Work on this computer
+
+Use these commands to manage [how Work runs](./how-work-is-organized.md#work-run-glossary).
+If your installed CLI only recognizes the previous names, use the right column.
+Both names use the same settings, Work records and receipts.
+
+| What you want to do                     | Command                     | Previous command        |
+| --------------------------------------- | --------------------------- | ----------------------- |
+| Keep runners active and deliver replies | `tedix host-agent`          | `tedix supervise`       |
+| Pick up assigned Work                   | `tedix runner serve`        | `tedix lane serve`      |
+| Exchange a remote job                   | `tedix runner remote-job`   | `tedix lane remote-job` |
+| See how the Scheduler selects an agent  | `tedix scheduler placement` | `tedix lane routing`    |
+| Run one agent                           | `tedix session run`         | `tedix lane run`        |
+
+For `start`, `brief`, `heartbeat`, `done`, `fail`, `import` and `report`, use
+`tedix session` in place of `tedix lane`. The old commands still work.
+Use `--placement-config` for the routing file, `--session-transcript` for a
+saved report's transcript and `work start --session-run` to mark a session.
+The previous flags `--routing-config`, `--lane-transcript` and `--lane` still work.
+You can also use `work runner-health-list` and `work runner-health-record`
+in place of `work dispatcher-health-list` and `work dispatcher-health-record`.
+
 A tedi auto reply that lands after a Codex session's `await-draft` stopped
-waiting reaches nobody, so the session idles. The host agent (`tedix supervise`) checks every
+waiting reaches nobody, so the session idles. The host agent (`tedix host-agent`) checks every
 30 seconds and delivers such a reply: through `codex queue` to an open Codex
 window, or, with none open, by resuming the session headless with
 `codex exec resume`. It sends only drafts the server marked for automatic
@@ -141,11 +163,11 @@ delegations with `tedix work delegate`. The host agent reads a session's
 context in that session's checkout without changing its own working
 directory, and when a read fails its log names the exit code or signal and
 the end of the child's error output. A session with no status update for 12
-hours counts as ended, and `tedix supervise` and `tedix hooks status` remove
-status files untouched for 7 days. `tedix supervise --once` runs one check;
-`tedix supervise install` runs it at login as a user LaunchAgent on macOS
+hours counts as ended, and `tedix host-agent` and `tedix hooks status` remove
+status files untouched for 7 days. `tedix host-agent --once` runs one check;
+`tedix host-agent install` runs it at login as a user LaunchAgent on macOS
 (no `sudo`) and reinstalls over a loaded agent by waiting for the old job to
-unload and confirming the new one, and `tedix supervise uninstall` removes
+unload and confirming the new one, and `tedix host-agent uninstall` removes
 it. Activity goes to `~/.tedix/supervisor.log`. On macOS the host agent skips a
 headless resume in a folder it cannot read and logs why: macOS keeps
 background programs out of Documents, Desktop and Downloads, so keep checkouts
@@ -153,29 +175,29 @@ somewhere else, for example `~/Developer`.
 
 The [host agent](./how-work-is-organized.md#work-run-glossary) keeps runners active on this machine. They
 pick up accepted Work for one executor in one workspace each (Codex, Claude
-Code, Cursor, Antigravity, OpenCode, Devin or a tedi) and carry it out. `tedix lane serve --install` no longer
+Code, Cursor, Antigravity, OpenCode, Devin or a tedi) and carry it out. `tedix runner serve --install` no longer
 creates a background service of its own; it adds the runner to
 `~/.tedix/supervisor-runners.json`, and the host agent starts it within a
 minute, restarts it when it exits (waiting a minute, then longer after
 repeated exits, at most 15 minutes), stops it when you remove it from the
 file, and leaves a runner alone that is still running from before a
-host agent restart. One `tedix supervise install` is the only background
+host agent restart. One `tedix host-agent install` is the only background
 service you need on a machine; it also takes over runners that were installed
-as their own services earlier and removes those. `tedix supervise runners`
+as their own services earlier and removes those. `tedix host-agent runners`
 lists the runners with their project, state, process id, log file and any
 problem as a table in a terminal, or as JSON when piped or with `--json`.
 On macOS the host agent starts each runner under a utility QoS clamp
 (`taskpolicy -c utility`), which every process the runner starts inherits.
 Runners and their type-checks and test runs still use every core on an idle
 Mac, but system processes come first when it is busy.
-`tedix supervise runners disable|enable|remove|restart <key>` changes one
+`tedix host-agent runners disable|enable|remove|restart <key>` changes one
 runner. Use the key from the list or a unique prefix. For a restart, the
 runner pauses new starts and waits up to four minutes for active runs.
 Older runners that lack this feature receive a stop signal immediately.
 The host agent starts the replacement at its next check. An unknown key
 is an error. Each runner writes stderr to `~/.tedix/dev.tedix.lane-serve.<id>.log`
 and stdout to the adjacent `.log.stdout` file. When a signal stops the runner,
-`tedix status` and `tedix supervise runners` show the signal and the last
+`tedix status` and `tedix host-agent runners` show the signal and the last
 stderr line. When a log passes 8 MB, the host agent keeps the newest lines
 and marks where it dropped older ones. An unchanged skip or wait reason is
 logged once an hour instead of on every check, so a busy board's log stays
@@ -226,7 +248,7 @@ the default 20-minute cadence. The host agent runs one pass,
 waits for its result, and tries the next executor if it fails or cannot sign
 in; it never signs in for you. It keeps handling replies while the pass runs,
 prevents overlapping passes, and remembers the last start across restarts.
-`tedix supervise --once` waits for a due Lead pass and exits with an error if
+`tedix host-agent --once` waits for a due Lead pass and exits with an error if
 every executor fails. The executor used
 and any fallback appear in `supervisor.log` and runner health under
 the duty's reported task identity. A finished pass means the executor exited successfully;
@@ -471,7 +493,7 @@ with the current version. Updates fetch fresh bounded metadata, stream the
 artifact with a strict size limit, verify its size and SHA-256 hash, smoke-test
 it, and atomically replace the active macOS/Linux standalone executable under
 an exclusive install lock. One verified previous binary is retained for
-`tedix rollback`. On supported standalone installations, `tedix supervise`
+`tedix rollback`. On supported standalone installations, `tedix host-agent`
 checks for updates once an hour. Supervised runners pause new starts and
 give active tasks up to four minutes to finish before switching versions.
 
@@ -851,7 +873,7 @@ From a source checkout, after both browser logins, run this read-only smoke test
 with a project in your selected organization:
 
 ```sh
-tedix lane run --executor devin --brief packages/cli/examples/devin-smoke.txt --project <project-id>
+tedix session run --executor devin --brief packages/cli/examples/devin-smoke.txt --project <project-id>
 ```
 
 The smoke test uses a model turn and reports session telemetry. It asks Devin to
@@ -908,7 +930,7 @@ MCP settings; account sign-in and consent remain yours.
 read your Tedix profile. A configured server alone does not prove sign-in.
 Use `--dry-run` to preview setup, or `--status` to inspect configuration.
 
-Run Work with `tedix lane serve --executor antigravity`. Sessions use a Gemini
+Run Work with `tedix runner serve --executor antigravity`. Sessions use a Gemini
 model by default; `--model` overrides it. They create a native conversation
 before admission without a model call, then run `agy` in headless mode and
 read its result event. Antigravity exposes no scriptable remaining quota,

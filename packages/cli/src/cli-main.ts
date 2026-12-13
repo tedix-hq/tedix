@@ -211,7 +211,8 @@ export async function main() {
 	}
 
 	const supervisorActivity =
-		command === "supervise" && options.positionals?.[0] === "activity";
+		findTopLevelCommand(command)?.name === "host-agent" &&
+		options.positionals?.[0] === "activity";
 	// Agent identities are kept per organization, and the store reads the
 	// target from the environment, so the flag wins over an inherited value.
 	if (options.organization)
@@ -274,7 +275,7 @@ export async function main() {
 	}
 	// Validate before any login work so a usage error never touches credentials.
 	if (supervisorActivity && options.positionals?.length !== 1)
-		throw new Error("Usage: tedix supervise activity [--json]");
+		throw new Error("Usage: tedix host-agent activity [--json]");
 	const outputVerb =
 		command === "output" ? options.positionals?.[0] : undefined;
 	if (command === "output" && outputVerb !== "list" && outputVerb !== "show")

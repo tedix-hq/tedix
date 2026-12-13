@@ -84,6 +84,9 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 ];
 
 const commandOptions: Record<string, string[]> = {
+	runner: ["--placement-config", "--routing-config"],
+	scheduler: ["--placement-config", "--routing-config"],
+	session: ["--session-transcript", "--lane-transcript"],
 	usage: ["--period", "--tedi", "--source", "--model"],
 	models: ["--provider"],
 	output: ["--kind", "--format", "--revision"],

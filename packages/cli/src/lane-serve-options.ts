@@ -64,7 +64,8 @@ export function parseServeOptions(
 		once: false,
 	};
 	for (let i = 0; i < args.length; i++) {
-		const key = args[i]!;
+		const key =
+			args[i] === "--placement-config" ? "--routing-config" : args[i]!;
 		if (key === "--install") {
 			result.install = true;
 			continue;
@@ -151,7 +152,7 @@ export function parseServeOptions(
 	);
 	if (!workspace || !organization)
 		throw cliTargetError(
-			"A dispatcher needs an explicit organization and a workspace.",
+			"A runner needs an explicit organization and a workspace.",
 		);
 	selectors.set("--workspace", workspace);
 	selectors.set("--organization", organization);
@@ -164,7 +165,7 @@ export function parseServeOptions(
 		)
 	)
 		throw new Error(
-			`Missing executor definition for ${result.executor}; set --routing-config`,
+			`Missing executor definition for ${result.executor}; set --placement-config`,
 		);
 	return result;
 }

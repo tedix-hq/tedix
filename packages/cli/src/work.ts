@@ -327,7 +327,7 @@ Lifecycle:
   accept <id> --done-when "<what done looks like>" [--executor <exec>] [--owner <type>:<id>] [--priority low|normal|high|urgent]
               [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]
   priority <id> <low|normal|high|urgent>
-  start <id> [--lane] [--worktree [--worktree-root <path>]]
+  start <id> [--session-run] [--worktree [--worktree-root <path>]]
   handoff <id> --host codex|claude [--to codex:<chat-id>] [--launch]
           (policy-checked bounded context; the receiving host must verify its own
           executor and start a new Attempt — the launcher's authority never transfers)
@@ -460,7 +460,8 @@ Factory controls (--input accepts inline JSON or @path):
     epic-create kind: delivery (a feature or other result due by a date) · investigation · incident
     · customer · opportunity · legal · operations · other
   epic-detach <caseId> --input '{"workItemId":"<id>"}' (remove a Work Item from an epic)
-  dispatcher-health-list · dispatcher-health-record · runner-rules · runner-rules-skill
+  runner-health-list · runner-health-record · runner-rules · runner-rules-skill
+  The previous dispatcher-health-list and dispatcher-health-record names still work.
   provider-credential <id> --input '{"attemptId":…,"provider":"key/aws-bedrock"|"gateway/<name>"}'
     (the runner holding the Attempt: temporary credentials of the own key or gateway its route names)
   runner-policy-get · runner-policy-history · runner-policy-set
@@ -513,6 +514,10 @@ const VERBS: Record<string, VerbHandler> = {
 			(ctx: WorkContext, id: string) => workStructuredFactory(ctx, verb, id),
 		]),
 	),
+	"runner-health-list": (ctx, id) =>
+		workStructuredFactory(ctx, "dispatcher-health-list", id),
+	"runner-health-record": (ctx, id) =>
+		workStructuredFactory(ctx, "dispatcher-health-record", id),
 	epics: (ctx) => workEpics(ctx),
 	"epic-reopen": (ctx, id) => workEpicChange(ctx, "epic-reopen", id),
 	"epic-move": (ctx, id) => workEpicChange(ctx, "epic-move", id),
@@ -659,7 +664,9 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	)
 		throw new Error("--changes-from and --tool are only valid with work rules");
 	if (ctx.work.lane && verb !== "start")
-		throw new Error("--lane is only valid with work start");
+		throw new Error(
+			"--session-run (alias --lane) is only valid with work start",
+		);
 	if (ctx.work.interrupt && verb !== "message")
 		throw new Error("--interrupt is only valid with work message");
 	if (ctx.work.watch !== undefined) {

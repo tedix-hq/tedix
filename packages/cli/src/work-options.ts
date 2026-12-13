@@ -72,6 +72,7 @@ export function workOptionNames(): string[] {
 		"--tool",
 		"--commit",
 		"--worktree",
+		"--session-run",
 		"--lane",
 		"--interrupt",
 		"--operator-override",
@@ -118,6 +119,7 @@ export function parseWorkOption(
 		case "--worktree":
 			options.workWorktree = true;
 			break;
+		case "--session-run":
 		case "--lane":
 			options.workLane = true;
 			break;

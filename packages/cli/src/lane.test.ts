@@ -1,5 +1,25 @@
 import { describe, expect, it } from "bun:test";
 import { laneSession } from "./lane";
+import { readLaneOptions } from "./lane-run-options";
+
+it("keeps the transcript alias inside the session and leaves the child command untouched", () => {
+	const command = ["tool", "--session-transcript", "child.json", "--help"];
+	const { options, command: child } = readLaneOptions(
+		[
+			"run",
+			"-w",
+			"fixture",
+			"--session-transcript",
+			"agent.json",
+			"--",
+			...command,
+		],
+		undefined,
+	);
+	expect(options.get("--lane-transcript")).toBe("agent.json");
+	expect(child).toEqual(command);
+});
+
 describe("lane attribution and dispatch", () => {
 	it("uses the child identity instead of its launcher's inherited Claude id", () => {
 		expect(

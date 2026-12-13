@@ -291,7 +291,7 @@ export async function reloadSupervisorAfterUpdate(
 export async function install(env: NodeJS.ProcessEnv): Promise<number> {
 	if (process.platform !== "darwin") {
 		console.error(
-			"tedix supervise install writes a macOS LaunchAgent; elsewhere run tedix supervise under your own service manager.",
+			"tedix host-agent install writes a macOS LaunchAgent; elsewhere run tedix host-agent under your own service manager.",
 		);
 		return 1;
 	}
@@ -315,7 +315,7 @@ export async function install(env: NodeJS.ProcessEnv): Promise<number> {
 		return 1;
 	}
 	console.log(
-		`Installed ${path}; the supervisor runs now and at every login. Remove it with tedix supervise uninstall.`,
+		`Installed ${path}; the host agent runs now and at every login. Remove it with tedix host-agent uninstall.`,
 	);
 	return 0;
 }
@@ -328,6 +328,6 @@ export function uninstall(): number {
 		"bootout",
 		`gui/${process.getuid!()}/${LAUNCH_AGENT_LABEL}`,
 	]);
-	console.log("Removed the Tedix supervisor LaunchAgent.");
+	console.log("Removed the Tedix host agent LaunchAgent.");
 	return 0;
 }

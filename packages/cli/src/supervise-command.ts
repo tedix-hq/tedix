@@ -43,19 +43,20 @@ const CLI_UPDATE_INTERVAL_MS = 60 * 60_000;
 const CLI_UPDATE_RETRY_MS = 5 * 60_000;
 
 export const superviseUsage = `Run the host agent on macOS or Linux to keep runners active and deliver replies.
+The previous command, tedix supervise, still works.
 
-  tedix supervise             Check every 30 seconds until stopped
-  tedix supervise --once      Run one check and exit
-  tedix supervise install     Run it at login as a user LaunchAgent (macOS)
-  tedix supervise uninstall   Stop it and remove the LaunchAgent
+  tedix host-agent             Check every 30 seconds until stopped
+  tedix host-agent --once      Run one check and exit
+  tedix host-agent install     Run it at login as a user LaunchAgent (macOS)
+  tedix host-agent uninstall   Stop it and remove the LaunchAgent
 
-On a Mac with the Tedix app, the app runs tedix supervise itself while it is
+On a Mac with the Tedix app, the app runs tedix host-agent itself while it is
 open and removes the LaunchAgent; install is for Macs without the app.
-  tedix supervise runners [--json]
+  tedix host-agent runners [--json]
                               List the runners it keeps running (table in a terminal)
-  tedix supervise runners disable|enable|remove|restart <key>
+  tedix host-agent runners disable|enable|remove|restart <key>
                               Change one runner; the host agent applies it at its next check
-  tedix supervise activity [--json]
+  tedix host-agent activity [--json]
                               Show today's live deployments and recent routing decisions
 
 A Codex session's await-input hook waits 90 seconds for a tedi auto reply. When
@@ -79,11 +80,11 @@ Enable the optional Lead duty in ~/.tedix/supervisor-lead.json with document
 references and existing executor sessions in fallback order, including the T3 runner. It defaults to
 20 minutes; --once waits for a due pass. See the CLI guide for configuration.
 The host agent also runs every runner listed in
-~/.tedix/supervisor-runners.json (written by tedix lane serve --install) as a
-child it restarts and stops; tedix supervise runners lists them.
+~/.tedix/supervisor-runners.json (written by tedix runner serve --install) as a
+child it restarts and stops; tedix host-agent runners lists them.
 Requires decision capture for answer delivery. Log: ~/.tedix/supervisor.log.
 
-tedix supervise logs [--app] [--follow|-f] [-n <lines>]
+tedix host-agent logs [--app] [--follow|-f] [-n <lines>]
   Print the last lines (default 50) of ~/.tedix/supervisor.log, or of
   supervisor.app.log (the Desktop app's output) with --app. --follow keeps
   printing new lines and survives the file being rotated or not yet created.`;
@@ -102,7 +103,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 	if (first === "logs") {
 		const options = parseLogsArgs(args.slice(1));
 		if (typeof options === "string") {
-			console.error(`${options} Run tedix supervise --help.`);
+			console.error(`${options} Run tedix host-agent --help.`);
 			return 1;
 		}
 		const controller = new AbortController();
@@ -126,14 +127,14 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		)
 			return changeRunner(env, verb as RunnerVerb, key);
 		console.error(
-			"Usage: tedix supervise runners [--json] | disable|enable|remove|restart <key>",
+			"Usage: tedix host-agent runners [--json] | disable|enable|remove|restart <key>",
 		);
 		return 1;
 	}
 	const once = first === "--once" && args.length === 1;
 	if (args.length && !once) {
 		console.error(
-			`Unknown supervise arguments "${args.join(" ")}". Run tedix supervise --help.`,
+			`Unknown host-agent arguments "${args.join(" ")}". Run tedix host-agent --help.`,
 		);
 		return 1;
 	}
@@ -144,7 +145,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 	}
 	const release = acquireLock(env);
 	if (!release) {
-		console.error("Another tedix supervise is already running.");
+		console.error("Another tedix host-agent is already running.");
 		return once ? 0 : 1;
 	}
 	// A runner may have outlived the previous supervisor and still use these folders.

@@ -72,6 +72,7 @@ export const LOCAL_COMMANDS = [
 	"setup",
 	"dev",
 	"hooks",
+	"host-agent",
 	"supervise",
 	"learn",
 	"storage",
@@ -115,7 +116,8 @@ export function localCommandArgs(argv: string[]): string[] {
 		const arg = argv[i]!;
 		if (
 			!positionalOnly &&
-			(argv[commandIndex] === "supervise" ||
+			(argv[commandIndex] === "host-agent" ||
+				argv[commandIndex] === "supervise" ||
 				(argv[commandIndex] === "setup" && contextAction[1] === "agents") ||
 				appliesWorkspace) &&
 			(arg === "--organization" || arg.startsWith("--organization="))
@@ -136,7 +138,7 @@ export function localCommandArgs(argv: string[]): string[] {
 				throw new Error("--workspace requires a workspace name");
 			workspace = arg.slice("--workspace=".length);
 		} else {
-			args.push(arg);
+			args.push(i === commandIndex && arg === "supervise" ? "host-agent" : arg);
 			if (arg === "--") positionalOnly = true;
 		}
 	}
@@ -215,16 +217,22 @@ async function main() {
 		)
 	)
 		commandIndex += 2;
-	const laneIndex = process.argv[commandIndex] === "lane" ? commandIndex : -1;
-	if (laneIndex >= 0) {
+	const group = process.argv[commandIndex];
+	if (
+		group === "lane" ||
+		group === "runner" ||
+		group === "session" ||
+		group === "scheduler"
+	) {
 		const { runLane } = await import("./lane");
 		const laneArgs = [
-			...process.argv.slice(2, laneIndex),
-			...process.argv.slice(laneIndex + 1),
+			...process.argv.slice(2, commandIndex),
+			...process.argv.slice(commandIndex + 1),
 		];
 		const separator = laneArgs.indexOf("--");
 		const flags = separator < 0 ? laneArgs : laneArgs.slice(0, separator);
 		process.exitCode = await runLane(withoutJsonFlag(laneArgs), {
+			group,
 			json: flags.includes("--json"),
 		});
 		return;
@@ -240,16 +248,19 @@ async function main() {
 	// Installation lifecycle commands are local and never resolve gateway auth.
 	const argv = localCommandArgs(process.argv.slice(2));
 	const localCommand = argv[0];
-	const supervisorActivity =
-		localCommand === "supervise" &&
-		withoutJsonFlag(argv.slice(1))[0] === "activity";
+	const hostAction =
+		localCommand === "host-agent"
+			? withoutJsonFlag(argv.slice(1))[0]
+			: undefined;
 	const separator = argv.indexOf("--");
 	const flags = separator < 0 ? argv : argv.slice(0, separator);
 	if (
 		await rejectUnsupportedJson(
 			localCommand ?? "",
 			flags.includes("--json"),
-			(localCommand === "supervise" && !supervisorActivity) ||
+			(localCommand === "host-agent" &&
+				hostAction !== "activity" &&
+				hostAction !== "runners") ||
 				(localCommand === "setup" &&
 					!(
 						argv[1] === "agents" &&
@@ -272,7 +283,7 @@ async function main() {
 		process.exitCode = await runHooksCommand(withoutJsonFlag(argv.slice(1)));
 		return;
 	}
-	if (localCommand === "supervise" && !supervisorActivity) {
+	if (localCommand === "host-agent" && hostAction !== "activity") {
 		const { runSuperviseCommand } = await import("./supervise-command");
 		process.exitCode = await runSuperviseCommand(argv.slice(1));
 		return;

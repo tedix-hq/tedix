@@ -37,7 +37,7 @@ import {
 	updateUsage,
 } from "./usage";
 import { workUsage, workVerbNames } from "./work";
-import { laneUsage } from "./lane";
+import { laneUsage, runnerUsage, sessionUsage, schedulerUsage } from "./lane";
 import { workflowUsage } from "./workflow";
 import { factoryUsage } from "./factory";
 import { auditUsage } from "./audit";
@@ -223,7 +223,8 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		help: () => hooksUsage,
 	},
 	{
-		name: "supervise",
+		name: "host-agent",
+		aliases: ["supervise"],
 		argHint:
 			"[--once|install|uninstall|logs [--app] [--follow]|activity [--json]]",
 		surface: "mixed",
@@ -357,10 +358,49 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		verbs: workVerbNames,
 	},
 	{
-		name: "lane",
-		argHint: "start|done|fail",
+		name: "runner",
+		argHint: "serve|remote-job",
+		surface: "mixed",
+		summary: "Run assigned Work on this machine",
+		mutability: "write",
+		output: HUMAN_JSON,
+		help: () => runnerUsage,
+	},
+	{
+		name: "scheduler",
+		argHint: "placement",
+		surface: "mixed",
+		summary: "Show how the Scheduler selects an agent for Work",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: () => schedulerUsage,
+	},
+	{
+		name: "session",
+		argHint: "run|start|heartbeat|done|fail|brief|import|report",
 		surface: "gateway-recipe",
-		summary: "Start a runner or manage a local agent session",
+		summary: "Run an agent or report progress on its Attempt",
+		mutability: "write",
+		output: HUMAN_JSON,
+		help: () => sessionUsage,
+	},
+	{
+		name: "lane",
+		verbs: () => [
+			"serve",
+			"remote-job",
+			"routing",
+			"run",
+			"start",
+			"heartbeat",
+			"done",
+			"fail",
+			"brief",
+			"import",
+			"report",
+		],
+		surface: "gateway-recipe",
+		summary: "Previous names for runner, scheduler and session commands",
 		mutability: "write",
 		output: HUMAN_JSON,
 		help: () => laneUsage,
