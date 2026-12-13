@@ -23,53 +23,33 @@ const menu: ScoringChoice[] = [
 	{ key: "claude", tool: "claude-code", model: null, effort: null },
 ];
 
+function row(
+	tool: string,
+	attempts: number,
+	successes: number,
+): ScoringOutcome {
+	return {
+		tool,
+		model: null,
+		effort: null,
+		attempts,
+		successes,
+		weightedAttempts: attempts,
+		weightedSuccesses: successes,
+		costMicros: 0,
+		pricedAttempts: 0,
+	};
+}
+
 /** Historical results per task features: codex is strong on hard API work, claude on small docs. */
 const history: Array<{ features: TaskFeatures; rows: ScoringOutcome[] }> = [
 	{
 		features: hardApi,
-		rows: [
-			{
-				tool: "codex",
-				model: null,
-				effort: null,
-				attempts: 10,
-				successes: 9,
-				costMicros: 0,
-				pricedAttempts: 0,
-			},
-			{
-				tool: "claude-code",
-				model: null,
-				effort: null,
-				attempts: 10,
-				successes: 2,
-				costMicros: 0,
-				pricedAttempts: 0,
-			},
-		],
+		rows: [row("codex", 10, 9), row("claude-code", 10, 2)],
 	},
 	{
 		features: smallDocs,
-		rows: [
-			{
-				tool: "codex",
-				model: null,
-				effort: null,
-				attempts: 10,
-				successes: 2,
-				costMicros: 0,
-				pricedAttempts: 0,
-			},
-			{
-				tool: "claude-code",
-				model: null,
-				effort: null,
-				attempts: 10,
-				successes: 9,
-				costMicros: 0,
-				pricedAttempts: 0,
-			},
-		],
+		rows: [row("codex", 10, 2), row("claude-code", 10, 9)],
 	},
 ];
 
@@ -121,17 +101,7 @@ describe("task features as routing evidence", () => {
 		const thin = featureEvidence({
 			features: hardApi,
 			all: allOutcomes,
-			matched: [
-				{
-					tool: "codex",
-					model: null,
-					effort: null,
-					attempts: 3,
-					successes: 3,
-					costMicros: 0,
-					pricedAttempts: 0,
-				},
-			],
+			matched: [row("codex", 3, 3)],
 		});
 		expect(thin.basis).toBe("all-outcomes");
 		expect(thin.outcomes).toBe(allOutcomes);
