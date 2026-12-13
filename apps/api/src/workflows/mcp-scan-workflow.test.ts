@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { catalogBaseAppAutoSyncEnabled } from "./mcp-scan-workflow";
+import { catalogBaseAppAutoSyncEnabled } from "./mcp-scan-batches";
 
 describe("catalogBaseAppAutoSyncEnabled", () => {
 	it("preserves explicit manual sync in object and serialized settings", () => {

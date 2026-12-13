@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	purge: vi.fn(),
 	listChanged: vi.fn(),
 	refresh: vi.fn(),
+	scanApp: vi.fn(),
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/queries/apps", () => ({
@@ -57,6 +58,7 @@ vi.mock("../lib/mcp-subscriptions", () => ({
 vi.mock("../services/tool-review-approvals", () => ({
 	ensurePendingToolReviewApprovals: mocks.review,
 }));
+vi.mock("./mcp-scan-app", () => ({ scanApp: mocks.scanApp }));
 import { McpScanWorkflow } from "./mcp-scan-workflow";
 
 async function run() {
@@ -64,14 +66,6 @@ async function run() {
 		{} as ExecutionContext,
 		{} as CloudflareEnv,
 	);
-	vi.spyOn(
-		workflow as unknown as { scanApp: () => Promise<unknown> },
-		"scanApp",
-	).mockResolvedValue({
-		status: "healthy",
-		checkedAt: "2026-11-18T00:00:00.000Z",
-		tools: [],
-	});
 	return workflow.run(
 		{ instanceId: "workflow", payload: {} } as never,
 		{
@@ -85,6 +79,11 @@ async function run() {
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	mocks.scanApp.mockResolvedValue({
+		status: "healthy",
+		checkedAt: "2026-11-18T00:00:00.000Z",
+		tools: [],
+	});
 	mocks.apps.mockResolvedValue([
 		{
 			id: "catalog",
