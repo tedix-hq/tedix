@@ -140,12 +140,12 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 			if (request.metadata.schema === "tedix.decision-capture.v1")
 				throw createError(
 					ErrorCodes.FORBIDDEN,
-					"Session questions are private to their participants",
+					"You are neither the recipient nor the creator of this private session question. Use your request inbox or outbox instead.",
 				);
 			await requireOwnerAdminWorkReader(
 				context,
 				orgId,
-				"another participant's Work request",
+				"You are neither the recipient nor the creator of this request. Use your request inbox or outbox instead. Reading another participant's Work request",
 			);
 		}
 		const pilot = organizationInteractionPilot(context.env, request);

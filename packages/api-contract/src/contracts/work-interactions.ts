@@ -128,6 +128,8 @@ export const workInteractionsContract = oc
 				method: "GET",
 				path: "/cli-inbox",
 				summary: "Bounded CLI request (interaction) inbox",
+				description:
+					"List readable requests addressed to you, including requests routed to your lead agent if you are its owner. Use request.id from a returned row to read the full request.",
 			})
 			.input(ListWorkInteractionCliInboxInputSchema)
 			.output(ListWorkInteractionCliInboxResultSchema),
@@ -215,6 +217,8 @@ export const workInteractionsContract = oc
 				method: "GET",
 				path: "/{requestId}",
 				summary: "Get a Work request",
+				description:
+					"Read a request from your inbox (list_work_interactions) or outbox (list_work_interaction_outbox) using the row's request.id. Access to the related Work Item alone does not grant access to the request. After a refusal, use your own lists instead of retrying the ID.",
 			})
 			.input(GetWorkInteractionInputSchema)
 			.output(GetWorkInteractionResultSchema),
@@ -223,6 +227,8 @@ export const workInteractionsContract = oc
 				method: "GET",
 				path: "" as `/${string}`,
 				summary: "List the Work request inbox",
+				description:
+					"List requests addressed to the authenticated caller. Use a returned request.id with get_work_interaction. For requests you created, use list_work_interaction_outbox.",
 			})
 			.input(ListWorkInteractionInboxInputSchema)
 			.output(ListWorkInteractionInboxResultSchema),
@@ -231,6 +237,8 @@ export const workInteractionsContract = oc
 				method: "GET",
 				path: "/outbox",
 				summary: "List the Work requests (interactions) the caller created",
+				description:
+					"List requests created by the authenticated caller. Use a returned request.id with get_work_interaction.",
 			})
 			.input(ListWorkInteractionInboxInputSchema)
 			.output(ListWorkInteractionInboxResultSchema),
@@ -240,6 +248,8 @@ export const workInteractionsContract = oc
 				path: "/audit",
 				summary:
 					"List the organization's Work request (interaction) audit ledger",
+				description:
+					"List the organization's request ledger as an active human organization owner or admin. Private session questions are excluded. Agents should use list_work_interactions for received requests and list_work_interaction_outbox for sent requests.",
 			})
 			.input(ListWorkInteractionInboxInputSchema)
 			.output(ListWorkInteractionInboxResultSchema),

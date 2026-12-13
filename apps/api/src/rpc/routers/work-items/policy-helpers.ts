@@ -86,18 +86,18 @@ export async function requireOwnerAdminWorkItemAuthor(
 export async function requireOwnerAdminWorkReader(
 	context: BaseContext,
 	orgId: string,
-	view: string,
+	purpose: string,
 ): Promise<string> {
 	const membership = await verifiedActiveUserMembership(
 		context,
 		orgId,
 		"owner/admin",
-		`Reading ${view}`,
+		purpose,
 	);
 	if (membership.role !== "owner" && membership.role !== "admin")
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			`Reading ${view} requires a current active organization owner or admin membership`,
+			`${purpose} requires a current active organization owner or admin membership`,
 		);
 	return membership.userId;
 }

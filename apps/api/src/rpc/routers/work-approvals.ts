@@ -401,7 +401,7 @@ const listAuditProcedure = readOs.listAudit.handler(
 		await requireOwnerAdminWorkReader(
 			context,
 			orgId,
-			"the Work approval audit",
+			"Reading the Work approval audit",
 		);
 		const page = await listWorkApprovalInbox(context.db, {
 			orgId,

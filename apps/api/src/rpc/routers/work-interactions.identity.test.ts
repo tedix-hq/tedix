@@ -1191,9 +1191,13 @@ describe("Work interaction canonical actor projections", () => {
 		});
 		await expect(other.get({ requestId: request.id })).rejects.toMatchObject({
 			code: "FORBIDDEN",
+			message: expect.stringMatching(
+				/neither the recipient nor the creator.*owner or admin/,
+			),
 		});
 		await expect(other.listAudit({ limit: 50 })).rejects.toMatchObject({
 			code: "FORBIDDEN",
+			message: expect.stringMatching(/inbox.*outbox.*owner or admin/),
 		});
 	});
 

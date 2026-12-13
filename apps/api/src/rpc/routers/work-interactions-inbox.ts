@@ -490,7 +490,11 @@ export const listOutboxProcedure = readOs.listOutbox.handler(
 export const listAuditProcedure = readOs.listAudit.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
-		await requireOwnerAdminWorkReader(context, orgId, "the Work request audit");
+		await requireOwnerAdminWorkReader(
+			context,
+			orgId,
+			"Use your request inbox for requests addressed to you or your outbox for requests you created. Reading the organization-wide Work request audit",
+		);
 		const observedAt = new Date().toISOString();
 		const page = await listWorkInteractionInbox(context.db, {
 			orgId,
