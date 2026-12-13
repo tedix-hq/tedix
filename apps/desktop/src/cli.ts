@@ -27,7 +27,11 @@ import {
 	run,
 	shellHasLocalBin,
 } from "./shell";
-import { restartRunners, runnersRunning } from "./runners";
+import {
+	restartRunners,
+	runnersRunning,
+	supervisorWatchesUpdates,
+} from "./runners";
 import { newerTool, sameRelease } from "./version";
 
 /**
@@ -584,6 +588,8 @@ export function updateCli(): Promise<void> {
 		}
 		say(`Putting version ${version} in place…`);
 		await install(bytes, version);
+		if (linkedToApp() && supervisorWatchesUpdates())
+			return `Updated to ${version}; version ${have} is kept. Runners will restart automatically after waiting for active tasks.`;
 		const { runners } = linkedToApp() ? await reload(say) : { runners: "" };
 		return `Updated to ${version}; version ${have} is kept.${runners}`;
 	});

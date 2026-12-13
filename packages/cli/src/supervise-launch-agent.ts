@@ -1,3 +1,4 @@
+import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
 import { spawn, spawnSync } from "node:child_process";
 import {
 	existsSync,
@@ -246,6 +247,7 @@ export async function runLaunchAgentReload(
  */
 export async function reloadSupervisorAfterUpdate(
 	target: string,
+	upgrade = false,
 	run: Launchctl = systemLaunchctl(),
 	env: NodeJS.ProcessEnv = process.env,
 ): Promise<string | undefined> {
@@ -258,6 +260,21 @@ export async function reloadSupervisorAfterUpdate(
 	const program = /^\s*program = (.+)$/m.exec(loaded.output)?.[1];
 	if (loaded.status !== 0 || !program) return undefined;
 	if (realPath(program) !== realPath(target)) return undefined;
+	// Only a supervisor watching this replacement can arrange its own reload.
+	// Older supervisors, reinstalls and rollbacks still need launchctl here.
+	if (upgrade) {
+		const pid = /^\s*pid = (\d+)$/m.exec(loaded.output)?.[1];
+		try {
+			if (
+				pid &&
+				readFileSync(join(configDir(env), SUPERVISOR_UPDATE_PID), "utf8") ===
+					pid
+			)
+				return "The background service will restart automatically after waiting for active runs.";
+		} catch {
+			// No matching supervisor announced update support.
+		}
+	}
 	const byHand = `launchctl bootout ${service}; launchctl bootstrap ${domain} ${launchAgentPath()}`;
 	// Unloading the service stops everything it started, this command included.
 	if (env.XPC_SERVICE_NAME === LAUNCH_AGENT_LABEL)

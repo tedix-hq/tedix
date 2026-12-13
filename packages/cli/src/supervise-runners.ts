@@ -96,9 +96,8 @@ export const RUNNER_RESTART_MAX_MS = 15 * 60_000;
  */
 export const RUNNER_PASS_GRACE_MS = 3.5 * 60_000;
 /**
- * A runner exits with this code when a newer CLI is installed and it has no
- * Work in progress. It is restarted on the next check, with no backoff and no
- * problem recorded.
+ * A runner exits with this code once its runs finish or the update wait ends.
+ * A settled runner skips the usual crash backoff.
  */
 export const RUNNER_UPDATE_EXIT_CODE = 75;
 /**
@@ -802,6 +801,14 @@ export class RunnerDuties {
 		}));
 	}
 
+	/** Child exits are reported directly. Adopted and not-yet-adopted runners leave PID records. */
+	waitingForUpdate(): boolean {
+		return (
+			[...this.running.values()].some((entry) => entry.child) ||
+			hasRetainedRunners(this.deps.env)
+		);
+	}
+
 	/** Refresh each enrolled organization independently. A failed read keeps its menu. */
 	async refreshPolicies(read = readRunnerPolicy): Promise<void> {
 		const scopes = new Map(
@@ -1162,9 +1169,7 @@ export class RunnerDuties {
 				code === RUNNER_UPDATE_EXIT_CODE &&
 				at - entry.startedAt >= RUNNER_SETTLED_AFTER_MS
 			) {
-				this.log(
-					`${runner.executor} stopped to run the updated CLI; restarting, and its running tasks continue`,
-				);
+				this.log(`${runner.executor} exited for the updated CLI`);
 				this.record(runner, { state: "waiting", retryAt: null }, at);
 				return;
 			}

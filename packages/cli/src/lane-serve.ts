@@ -200,6 +200,7 @@ import {
 	readRunnerLockWait,
 	writeRunnerLockWait,
 } from "./supervise-runners";
+import { supervisorLog } from "./supervise-drivers";
 import { moveDispatcherLane } from "./storage-migrate";
 import { newerInstalledVersion } from "./update";
 import { closeAcpLaneState, type AcpLaneState } from "./acp-lane-session";
@@ -528,7 +529,6 @@ function runsPinnedModel(model: string, pin: string) {
 export class LaneDispatcher {
 	private static antigravityPathLogged = false;
 	private running = new Map<string, Promise<void>>();
-	private runsBlockingCliUpdate = new Set<MachineRunReservation>();
 	private cliUpdateDeadline?: number;
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
@@ -745,23 +745,32 @@ export class LaneDispatcher {
 		for (const stop of this.bridgedLeases.values()) stop();
 		this.bridgedLeases.clear();
 	};
-	/** Give active turns a bounded chance to finish while pickup continues. */
+	private get admissionClosed() {
+		return this.stopping || this.cliUpdateDeadline !== undefined;
+	}
+	get activeForUpdate() {
+		return this.running.size + this.bridgedLeases.size;
+	}
+	/** Keep leases and settlement running, but leave new starts for the replacement. */
 	canRestartForCliUpdate(version?: string): boolean {
-		if (!version || !this.runsBlockingCliUpdate.size) {
+		if (!version) {
 			this.cliUpdateDeadline = undefined;
-			return !!version;
+			return false;
 		}
 		const now = performance.now();
 		// A superseding release shares the deadline of the first one detected.
 		if (this.cliUpdateDeadline === undefined) {
 			this.cliUpdateDeadline = now + CLI_UPDATE_GRACE_MS;
-			this.log(
-				"cli-update-wait",
-				undefined,
-				`Giving active Work up to four minutes to finish before restarting onto Tedix CLI ${version}; still admitting Work`,
-			);
+			// A second update can arrive before the first recovery pass.
+			// Keep renewing inherited Attempts while the supervisor waits.
+			if (!this.bridgedLeases.size) this.bridgeLeftLeases();
+			if (this.activeForUpdate) {
+				const message = `${this.options.executor} (pid ${process.pid}) paused new starts for CLI ${version}, waiting up to four minutes for active runs (${this.activeForUpdate})`;
+				this.log("cli-update-wait", undefined, message);
+				supervisorLog(process.env, `update: ${message}`);
+			}
 		}
-		return now >= this.cliUpdateDeadline;
+		return !this.activeForUpdate || now >= this.cliUpdateDeadline;
 	}
 	/**
 	 * A spawn can be reported before exec shows the session in argv on a busy
@@ -1029,6 +1038,7 @@ export class LaneDispatcher {
 			: 30_000;
 	}
 	async tick() {
+		if (this.admissionClosed) return;
 		this.ticking = true;
 		this.rules.beginPass();
 		this.notePassProgress();
@@ -1055,18 +1065,17 @@ export class LaneDispatcher {
 	 * Starts the Work Item a person asked for in chat when its request arrives,
 	 * also in the middle of a pass, and without waiting in the call queue. An
 	 * item this runner already knows, or may not take now, is left to the pass.
-	 * Every outcome writes a log line. Returns false only when this runner is
-	 * stopping: the request then stays in the folder for
-	 * the runner that replaces it.
+	 * On shutdown or update, return false so the request stays in the folder
+	 * for the replacement runner.
 	 */
 	async startRequested(workItemId: string): Promise<boolean> {
 		return requestedRun.run({ direct: true }, async () => {
 			const leaving = () => {
-				if (!this.stopping) return false;
+				if (!this.admissionClosed) return false;
 				this.log(
 					"request-held",
 					workItemId,
-					"Runner is stopping; the request stays for the next runner",
+					"New starts are paused. The request stays for the next runner.",
 				);
 				return true;
 			};
@@ -1195,7 +1204,7 @@ export class LaneDispatcher {
 					workItemId,
 					`${String(error)}; left to the next pass`,
 				);
-				return !this.stopping;
+				return !this.admissionClosed;
 			}
 			return true;
 		});
@@ -1740,7 +1749,7 @@ export class LaneDispatcher {
 		let recheckRound = false;
 		const listed = new Set<string>();
 		let itemFailures = 0;
-		while (!this.stopping && (admissionPause ? healthSource : true)) {
+		while (!this.admissionClosed && (admissionPause ? healthSource : true)) {
 			const page = recheckRound
 				? { data: rechecks.splice(0), pagination: { hasMore: false } }
 				: await this.call<{
@@ -1790,7 +1799,7 @@ export class LaneDispatcher {
 				this.call,
 			);
 			for (let item of page.data) {
-				if (this.stopping) break;
+				if (this.admissionClosed) break;
 				if (!recheckRound && listed.has(item.id)) continue;
 				listed.add(item.id);
 				this.coordinatorSample.skips.delete(item.id);
@@ -2455,6 +2464,7 @@ export class LaneDispatcher {
 			if (reason && (await this.recordHold(row, reason))) recorded++;
 		}
 		if (
+			!this.admissionClosed &&
 			!this.preparing.size &&
 			this.options.acceptProposed &&
 			!preflightFailed &&
@@ -2570,7 +2580,8 @@ export class LaneDispatcher {
 		}
 		for (const reason of this.events.idleItems.values()) idle[reason]++;
 		recordDispatcherIdle(this.directory, idle);
-		if (!admissionPause && !this.preparing.size) await this.takeIdleWork();
+		if (!this.admissionClosed && !admissionPause && !this.preparing.size)
+			await this.takeIdleWork();
 		return true;
 	}
 	private async takeIdleWork() {
@@ -4765,7 +4776,8 @@ export class LaneDispatcher {
 		adopt?: WorkAttempt,
 		reads?: PollWorkReads,
 	) {
-		if (this.maintenance.has(candidate.id)) return;
+		if ((!adopt && this.admissionClosed) || this.maintenance.has(candidate.id))
+			return;
 		const diskHold = !adopt && this.diskHoldReason();
 		if (diskHold) {
 			this.log("disk-low", candidate.id, diskHold);
@@ -4789,7 +4801,6 @@ export class LaneDispatcher {
 		try {
 			await this.prepareAndRun(candidate, reservation, previous, adopt, reads);
 		} finally {
-			this.runsBlockingCliUpdate.delete(reservation);
 			this.finishPreparation(candidate.id);
 			reservation.release();
 		}
@@ -5098,8 +5109,6 @@ export class LaneDispatcher {
 				: routed;
 			const executor = selection.executor;
 			const executorTraits = agentTraits(executor);
-			if (executorTraits.finishBeforeCliUpdate)
-				this.runsBlockingCliUpdate.add(reservation);
 			const definition = configuredExecutor(policy, executor);
 			// An own-key or gateway route uses the selected provider with
 			// temporary credentials issued for the admitted Attempt.
@@ -6191,7 +6200,7 @@ export class LaneDispatcher {
 						assignedExecutor(item),
 						assignedExecutor(current.workItem),
 					);
-				if (this.stopping) throw new DispatcherStoppingError();
+				if (this.admissionClosed) throw new DispatcherStoppingError();
 				const health = this.availability[executor];
 				if (health?.preflightFailed)
 					throw new LocalExecutorPreflightError(health.reason);
@@ -6204,10 +6213,6 @@ export class LaneDispatcher {
 					this.log("machine-admission-held", item.id, hold);
 					return;
 				}
-				receipt.admissionState = "unknown";
-				receipt.firstTurnPending = true;
-				this.save(path, receipt);
-				admissionSent = true;
 				started = await this.call<{
 					attempt: {
 						id: string;
@@ -6247,6 +6252,14 @@ export class LaneDispatcher {
 					],
 					receipt.session,
 					receipt.executorKey,
+					() => {
+						// An update can arrive while this start waits in the call queue.
+						if (this.admissionClosed) throw new DispatcherStoppingError();
+						receipt.admissionState = "unknown";
+						receipt.firstTurnPending = true;
+						this.save(path, receipt);
+						admissionSent = true;
+					},
 				).catch((error: unknown) => {
 					// Moved after the re-read: admission refused this tool's session
 					// before creating an Attempt.
@@ -8549,7 +8562,10 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 		receipt.leaseRejected = true;
 		receipt.interrupted = true;
 		receipt.outcome = "expired";
-		if (receipt.attemptId) this.bridgedLeases.get(receipt.attemptId)?.();
+		if (receipt.attemptId) {
+			this.bridgedLeases.get(receipt.attemptId)?.();
+			this.bridgedLeases.delete(receipt.attemptId);
+		}
 		this.save(
 			this.path({ id: receipt.itemId, version: receipt.version }),
 			receipt,
@@ -10369,6 +10385,7 @@ export async function runLaneServe(
 	let stopping = false;
 	let abandoned = false;
 	let updating = false;
+	let updateTimer: ReturnType<typeof setInterval> | undefined;
 	const stopWaiting = new AbortController();
 	const stop = () => {
 		stopping = true;
@@ -10440,7 +10457,37 @@ export async function runLaneServe(
 		recordDispatcherNextCheck(directory, new Date().toISOString());
 		const lane = new LaneDispatcher(options, directory, deps);
 		dispatcher = lane;
-		if (!options.once) {
+		// A backlog pass or gateway cooldown can last longer than the update
+		// window. Close admission independently of the pickup clock.
+		let checking = false;
+		const checkUpdate = async () => {
+			if (checking || stopping) return;
+			checking = true;
+			try {
+				const newer = await installedVersion();
+				if (
+					stopping ||
+					!lane.canRestartForCliUpdate(
+						newer && supervised(key) ? newer : undefined,
+					)
+				)
+					return;
+				const reason = lane.activeForUpdate
+					? "wait ended with unfinished runs"
+					: "no active runs left";
+				supervisorLog(
+					process.env,
+					`update: ${options.executor} (pid ${process.pid}) ${reason}, restarting from CLI ${CLI_VERSION} onto ${newer}`,
+				);
+				updating = true;
+				stop();
+			} finally {
+				checking = false;
+			}
+		};
+		if (!options.once) await checkUpdate();
+		if (!options.once && !stopping) {
+			updateTimer = setInterval(() => void checkUpdate(), 5_000);
 			lane.reportThroughput(stopWaiting.signal);
 			const requests = dispatchRequestsDirectory(directory);
 			mkdirSync(requests, { recursive: true, mode: 0o700 });
@@ -10457,23 +10504,8 @@ export async function runLaneServe(
 				process.stderr.write(`Dispatcher deferred: ${String(error)}\n`);
 			}
 			if (options.once || stopping) break;
-			// Only a runner the supervisor will start again leaves for an update.
-			const newer = await installedVersion();
+			await checkUpdate();
 			if (stopping) break;
-			if (
-				lane.canRestartForCliUpdate(
-					newer && supervised(key) ? newer : undefined,
-				)
-			) {
-				process.stderr.write(
-					`Dispatcher found Tedix CLI ${newer} installed while running ${CLI_VERSION}; restarting onto it now.\n`,
-				);
-				updating = true;
-				// The same stop as SIGTERM: it also ends the start-request watcher,
-				// which otherwise keeps this process alive after it returns.
-				stop();
-				break;
-			}
 			const delay = dispatcher.nextTickDelayMs();
 			recordDispatcherNextCheck(
 				directory,
@@ -10494,6 +10526,7 @@ export async function runLaneServe(
 			);
 		return updating ? RUNNER_UPDATE_EXIT_CODE : 0;
 	} finally {
+		clearInterval(updateTimer);
 		process.off("SIGTERM", stopBySignal);
 		process.off("SIGINT", stopBySignal);
 		if (readRunnerLockWait(directory, process.pid))

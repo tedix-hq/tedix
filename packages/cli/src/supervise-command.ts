@@ -1,7 +1,10 @@
-import { SUPERVISOR_RELOAD_EXIT_CODE } from "@tedix/api-contract/utils/desktop-shell";
-import { readFileSync, writeFileSync } from "node:fs";
+import {
+	SUPERVISOR_RELOAD_EXIT_CODE,
+	SUPERVISOR_UPDATE_PID,
+} from "@tedix/api-contract/utils/desktop-shell";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AGENT_IDENTITY_ENV } from "./shared";
+import { AGENT_IDENTITY_ENV, IS_STANDALONE_BUILD } from "./shared";
 import { startRetention } from "./storage";
 import { migrateStorage } from "./storage-migrate";
 import { Supervisor, SUPERVISE_INTERVAL_MS, supervisorRead } from "./supervise";
@@ -33,7 +36,7 @@ import {
 	LIVE_HEALTH_INTERVAL_MS,
 	SUPERVISOR_BEAT_INTERVAL_MS,
 } from "./supervisor-health";
-import { installNewerRelease } from "./update";
+import { installNewerRelease, newerInstalledVersion } from "./update";
 
 /** How often the supervisor looks for a new stable CLI release. */
 const CLI_UPDATE_INTERVAL_MS = 60 * 60_000;
@@ -169,7 +172,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		supervisorLog(env, `supervisor started (pid ${process.pid})`);
 		const releaseAwake = holdAwake((message) => supervisorLog(env, message));
 		let stopped = false;
-		let reloadPending = false;
+		let reloadDeadline: number | undefined;
 		let reloading = false;
 		let exitCode = 0;
 		// Started by the Tedix app: stop when the app is gone, also after a crash.
@@ -177,31 +180,65 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		delete env.TEDIX_SUPERVISOR_PARENT;
 		const appStarted = Number.isSafeInteger(parent) && parent > 1;
 		const orphaned = () => appStarted && process.ppid !== parent;
+		const managed =
+			IS_STANDALONE_BUILD &&
+			(appStarted || env.XPC_SERVICE_NAME === LAUNCH_AGENT_LABEL);
+		const installedVersion = newerInstalledVersion();
+		const updatePid = join(configDir(env), SUPERVISOR_UPDATE_PID);
+		if (managed) writeFileSync(updatePid, String(process.pid), { mode: 0o600 });
+		const reloadFailed = () => {
+			// Keep serving if launchd could not reload this binary.
+			reloading = false;
+			reloadDeadline = undefined;
+			supervisorLog(
+				env,
+				"update: supervisor reload failed, resuming runner checks",
+			);
+		};
+		let observedUpgrade = false;
 		const tryReload = () => {
-			// Machine tools exit onto the new binary only after their calls finish.
-			if (stopped || reloading || machineTools?.isRunning()) return;
-			if (appStarted) {
-				// The app starts the supervisor again on the new binary, which
-				// adopts the runners; until then they keep running.
+			if (stopped || reloading || reloadDeadline === undefined) return;
+			// A replacement supervisor retires runners on the old binary. Give
+			// them time to leave voluntarily, including any not yet adopted.
+			if (runners?.waitingForUpdate() || machineTools?.isRunning()) {
+				if (performance.now() < reloadDeadline) return;
 				supervisorLog(
 					env,
-					"update: stopping so the Tedix app starts the supervisor on the new CLI; runners keep running",
+					"update: five-minute wait ended, proceeding with supervisor restart",
+				);
+			}
+			if (appStarted) {
+				supervisorLog(
+					env,
+					"update: stopping so the Tedix app starts the supervisor on the new CLI",
 				);
 				reloading = true;
 				exitCode = SUPERVISOR_RELOAD_EXIT_CODE;
 				stop();
 				return;
 			}
-			reloading = startLaunchAgentReload(env, () => {
-				reloading = false;
-			});
-			if (!reloading) reloadPending = false;
+			reloading = startLaunchAgentReload(env, reloadFailed);
+			if (!reloading) reloadFailed();
+		};
+		const requestReload = () => {
+			if (!managed || stopped || reloadDeadline !== undefined) return;
+			observedUpgrade = true;
+			reloadDeadline = performance.now() + 5 * 60_000;
+			supervisorLog(
+				env,
+				"update: waiting up to five minutes for runners and machine tools before restarting the supervisor",
+			);
+			tryReload();
 		};
 		// Runners are checked on their own clock: a slow question or lead pass
 		// must not delay restarting a hung runner.
 		let policyRefresh: Promise<void> | undefined;
-		const checkRunners = () => {
+		const checkRunners = async () => {
 			try {
+				if (reloadDeadline !== undefined) return tryReload();
+				if (managed && !observedUpgrade && (await installedVersion()))
+					return requestReload();
+				if (stopped || reloadDeadline !== undefined) return;
 				policyRefresh ??= runners
 					?.refreshPolicies()
 					.catch((error) =>
@@ -211,7 +248,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 						),
 					)
 					.then(() => {
-						if (!stopped) runners.tick();
+						if (!stopped && reloadDeadline === undefined) runners.tick();
 					})
 					.finally(() => {
 						policyRefresh = undefined;
@@ -222,8 +259,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 							`runners: tick failed: ${String(error).slice(0, 200)}`,
 						),
 					);
-				if (reloadPending) tryReload();
-				else machineTools?.tick();
+				machineTools?.tick();
 			} catch (error) {
 				supervisorLog(
 					env,
@@ -238,11 +274,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 			LIVE_HEALTH_INTERVAL_MS,
 		);
 		const stopRetention = startRetention(env, SUPERVISE_INTERVAL_MS);
-		const stopUpdates = startCliUpdates(env, () => {
-			if (env.XPC_SERVICE_NAME !== LAUNCH_AGENT_LABEL && !appStarted) return;
-			reloadPending = true;
-			tryReload();
-		});
+		const stopUpdates = startCliUpdates(env, requestReload);
 		const beatTimer = setInterval(
 			() => void supervisor.beat(),
 			SUPERVISOR_BEAT_INTERVAL_MS,
@@ -261,6 +293,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 			clearInterval(healthTimer);
 			stopRetention();
 			stopUpdates();
+			if (managed) rmSync(updatePid, { force: true });
 			// Detached runners survive bootout and the replacement adopts them.
 			if (!reloading) runners?.stop();
 			machineTools?.stop();
@@ -301,9 +334,8 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 
 /**
  * Install the latest stable release each hour. An explicit `tedix update`
- * can install an urgent release immediately. A runner restarts onto the newer binary
- * after its current pass, and its running tasks continue under the new
- * runner. A launchd supervisor also reloads onto the new binary, and one the
+ * can install an urgent release immediately. Runners pause pickup and wait
+ * for active runs. A launchd supervisor reloads onto the new binary, and one the
  * Tedix app started exits for the app to start it again.
  * Set TEDIX_AUTO_UPDATE=0 to turn this off.
  */
@@ -340,7 +372,7 @@ export function startCliUpdates(
 			if (result.outcome === "installed") {
 				supervisorLog(
 					env,
-					`update: installed Tedix CLI ${result.version} (was ${result.previous}); runners restart onto it after their current pass`,
+					`update: installed Tedix CLI ${result.version} (was ${result.previous})`,
 				);
 				installed();
 			} else if (result.outcome === "skipped" && result.reason !== lastSkip) {

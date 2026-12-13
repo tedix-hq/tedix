@@ -42,6 +42,7 @@ export function createDispatcherCall({
 		args: string[],
 		session?: string,
 		executorKey?: string,
+		beforeSend?: () => void,
 	): Promise<T> {
 		const env: NodeJS.ProcessEnv = {
 			...ownerEnv,
@@ -59,8 +60,9 @@ export function createDispatcherCall({
 		const workItemId =
 			args[0] === "work" && UUID_RE.test(args[2] ?? "") ? args[2] : undefined;
 		const readOperation = `${args[0]}.${projection ? args[1]!.slice(0, -"-projection".length) : args[1]}`;
-		const invoke = (input: string[], timeoutMs?: number) =>
-			deps.cli<T>(
+		const invoke = (input: string[], timeoutMs?: number) => {
+			beforeSend?.();
+			return deps.cli<T>(
 				[...scope, ...input],
 				env,
 				undefined,
@@ -68,6 +70,7 @@ export function createDispatcherCall({
 				timeoutMs,
 				(record) => log("read-phases", workItemId, JSON.stringify(record)),
 			);
+		};
 		// Reads that change nothing are tried again within one shared budget.
 		const safe =
 			(args[0] === "work" &&

@@ -15,6 +15,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, spyOn, test, vi } from "bun:test";
 import { startCliUpdates } from "./supervise-command";
+import { reloadSupervisorAfterUpdate } from "./supervise-launch-agent";
+import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
 import {
 	installNewerRelease,
 	runRollbackCommand,
@@ -180,6 +182,32 @@ function fixture(options?: {
 }
 
 describe("CLI update lifecycle", () => {
+	test.skipIf(process.platform !== "darwin")(
+		"a manual upgrade leaves a cooperating LaunchAgent in charge of its runners",
+		async () => {
+			const dir = mkdtempSync(join(tmpdir(), "tedix-supervisor-update-"));
+			const calls: string[] = [];
+			try {
+				writeFileSync(join(dir, SUPERVISOR_UPDATE_PID), "1234");
+				await reloadSupervisorAfterUpdate(
+					"/fixture/tedix",
+					true,
+					([verb]) => {
+						calls.push(verb!);
+						return {
+							status: 0,
+							output: "program = /fixture/tedix\npid = 1234\nstate = running",
+						};
+					},
+					{ TEDIX_CONFIG_DIR: dir },
+				);
+				expect(calls).toEqual(["print"]);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
+
 	test("the supervisor retries a failed check after five minutes, then resumes hourly checks", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "tedix-supervisor-update-"));
 		const stamp = join(dir, "supervisor-update-check");

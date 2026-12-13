@@ -798,88 +798,107 @@ it("waits for the predecessor to drain before taking over the dispatcher lock", 
 	}
 });
 
-it("admits queued and requested Codex Work while a CLI update waits, then restarts on schedule", async () => {
-	await using f = fixture({ autoCleanup: false });
-	f.items.splice(1);
-	f.control.checkpointNative = true;
-	f.control.uniqueAttempts = true;
-	const previous = process.env.TEDIX_CONFIG_DIR;
-	process.env.TEDIX_CONFIG_DIR = f.dir;
-	const duty = runnerDutyFromServeOptions(f.config);
-	const directory = join(f.dir, "dispatchers", runnerKey(duty));
-	const delay = spyOn(
-		LaneDispatcher.prototype,
-		"nextTickDelayMs",
-	).mockReturnValue(5);
-	const throughput = spyOn(
-		LaneDispatcher.prototype,
-		"reportThroughput",
-	).mockImplementation(() => {});
-	let elapsed = 0;
-	const clock = spyOn(performance, "now").mockImplementation(() => elapsed);
-	const resumeUpdateCheck = Promise.withResolvers<void>();
-	const originalDrain = LaneDispatcher.prototype.drain;
-	const drain = spyOn(LaneDispatcher.prototype, "drain").mockImplementation(
-		function (this: LaneDispatcher, deadline) {
-			// Let the fixture exits finish once the serve loop has chosen to restart.
-			for (const release of f.releases) release();
-			return originalDrain.call(this, deadline);
-		},
-	);
-	let updateChecks = 0;
-	let exited = false;
-	writeRunnerDuty(process.env, duty);
-	const running = runLaneServe(
-		[...runnerServeArgs(duty).slice(6), ...options.scope],
-		async () => {
-			if (!f.releases.length) return;
-			if (++updateChecks === 1) {
-				f.items.push(item(2));
-				return "999.0.0";
-			}
-			if (updateChecks === 2) await resumeUpdateCheck.promise;
-			return "999.0.1";
-		},
-		f.deps,
-	).finally(() => {
-		exited = true;
-	});
-	const starts = () =>
-		f.events.filter(
-			(event) => event.args[4] === "work" && event.verb === "start",
+it.each(["codex", "claude-code"] as const)(
+	"pauses queued and direct pickup during a CLI update until %s settles or the deadline passes",
+	async (executor) => {
+		await using f = fixture({ executor, autoCleanup: false });
+		f.items.splice(1);
+		f.control.checkpointNative = executor === "codex";
+		f.control.uniqueAttempts = true;
+		const previous = process.env.TEDIX_CONFIG_DIR;
+		process.env.TEDIX_CONFIG_DIR = f.dir;
+		const duty = runnerDutyFromServeOptions(f.config);
+		const directory = join(f.dir, "dispatchers", runnerKey(duty));
+		const delay = spyOn(
+			LaneDispatcher.prototype,
+			"nextTickDelayMs",
+		).mockReturnValue(5);
+		const throughput = spyOn(
+			LaneDispatcher.prototype,
+			"reportThroughput",
+		).mockImplementation(() => {});
+		let elapsed = 0;
+		const clock = spyOn(performance, "now").mockImplementation(() => elapsed);
+		const resumeUpdateCheck = Promise.withResolvers<void>();
+		const originalDrain = LaneDispatcher.prototype.drain;
+		const drain = spyOn(LaneDispatcher.prototype, "drain").mockImplementation(
+			function (this: LaneDispatcher, deadline) {
+				// Let the fixture exits finish once the serve loop has chosen to restart.
+				for (const release of f.releases) release();
+				return originalDrain.call(this, deadline);
+			},
 		);
-	try {
-		await until(() => updateChecks === 2 && f.releases.length === 2);
-		expect(exited).toBe(false);
-		const log = join(directory, "dispatcher.log");
-		expect(readFileSync(log, "utf8")).toContain('"event":"cli-update-wait"');
-		f.items.push(item(3));
-		const request = join(dispatchRequestsDirectory(directory), item(3).id);
-		writeFileSync(request, "");
-		await until(() => f.releases.length === 3 && !existsSync(request));
-		expect(starts().map((event) => event.args[6])).toEqual(
-			f.items.map((row) => row.id),
-		);
-		expect(readFileSync(log, "utf8")).not.toContain('"event":"request-held"');
-		elapsed = 2 * 60_000;
-		resumeUpdateCheck.resolve();
-		await until(() => updateChecks >= 3);
-		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-		elapsed = 4 * 60_000;
-		await until(() => exited);
-		expect(await running).toBe(RUNNER_UPDATE_EXIT_CODE);
-	} finally {
-		resumeUpdateCheck.resolve();
-		await f.cleanup();
-		await running;
-		drain.mockRestore();
-		clock.mockRestore();
-		delay.mockRestore();
-		throughput.mockRestore();
-		if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
-		else process.env.TEDIX_CONFIG_DIR = previous;
-	}
-});
+		let updateChecks = 0;
+		let exited = false;
+		writeRunnerDuty(process.env, duty);
+		const running = runLaneServe(
+			[...runnerServeArgs(duty).slice(6), ...options.scope],
+			async () => {
+				if (!f.releases.length && !elapsed) return;
+				if (++updateChecks === 1) {
+					f.items.push({ ...item(2), metadata: { executor } });
+					return "999.0.0";
+				}
+				if (updateChecks === 2) await resumeUpdateCheck.promise;
+				return "999.0.1";
+			},
+			f.deps,
+		).finally(() => {
+			exited = true;
+		});
+		const starts = () =>
+			f.events.filter(
+				(event) => event.args[4] === "work" && event.verb === "start",
+			);
+		try {
+			await until(() => updateChecks === 2);
+			expect(exited).toBe(false);
+			const log = join(directory, "dispatcher.log");
+			expect(readFileSync(log, "utf8")).toContain('"event":"cli-update-wait"');
+			const supervisor = join(f.dir, "supervisor.log");
+			expect(readFileSync(supervisor, "utf8")).toContain(
+				"waiting up to four minutes",
+			);
+			f.items.push({ ...item(3), metadata: { executor } });
+			const request = join(dispatchRequestsDirectory(directory), item(3).id);
+			writeFileSync(request, "");
+			await until(() =>
+				readFileSync(log, "utf8").includes('"event":"request-held"'),
+			);
+			expect(existsSync(request)).toBe(true);
+			elapsed = 2 * 60_000;
+			resumeUpdateCheck.resolve();
+			await until(() => updateChecks >= 3);
+			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+			await f.renewOnce();
+			await until(() => f.events.some((event) => event.verb === "heartbeat"));
+			if (executor === "codex") elapsed = 4 * 60_000;
+			else f.releases[0]!();
+			await until(() => exited);
+			expect(await running).toBe(RUNNER_UPDATE_EXIT_CODE);
+			expect(starts().map((event) => event.args[6])).toEqual([item().id]);
+			expect(existsSync(request)).toBe(true);
+			expect(readFileSync(supervisor, "utf8")).toContain(
+				executor === "codex"
+					? "wait ended with unfinished runs"
+					: "no active runs left",
+			);
+			if (executor === "claude-code")
+				expect(f.events.some((event) => event.verb === "settle")).toBe(true);
+		} finally {
+			elapsed = 4 * 60_000;
+			resumeUpdateCheck.resolve();
+			await f.cleanup();
+			await running;
+			drain.mockRestore();
+			clock.mockRestore();
+			delay.mockRestore();
+			throughput.mockRestore();
+			if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
+			else process.env.TEDIX_CONFIG_DIR = previous;
+		}
+	},
+);
 
 describe("dispatcher admission", () => {
 	it("starts settlement ahead of queued reads", async () => {

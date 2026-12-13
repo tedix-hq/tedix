@@ -19,6 +19,7 @@ import { readDutyStatuses } from "./supervise-duty-status";
 import {
 	hasRetainedRunners,
 	RUNNERS_FILE,
+	RUNNER_UPDATE_EXIT_CODE,
 	type RunnerChild,
 	RunnerDuties,
 	type RunnerDuty,
@@ -230,6 +231,17 @@ describe("running the dispatchers", () => {
 			version,
 		);
 	}
+
+	test("an update waits for the last runner without signaling either child", () => {
+		const f = setup();
+		f.write([runner(), runner({ executor: "t3" })]);
+		f.duties.tick();
+		f.spawned[0]!.exit(RUNNER_UPDATE_EXIT_CODE);
+		expect(f.duties.waitingForUpdate()).toBe(true);
+		expect(f.spawned[1]!.signal).toBeUndefined();
+		f.spawned[1]!.exit(RUNNER_UPDATE_EXIT_CODE);
+		expect(f.duties.waitingForUpdate()).toBe(false);
+	});
 
 	test("adopts a child that outlived the previous supervisor instead of starting a second one", () => {
 		const f = setup();

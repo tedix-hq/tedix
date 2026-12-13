@@ -1,4 +1,7 @@
-import { SUPERVISOR_RELOAD_EXIT_CODE } from "@tedix/api-contract/utils/desktop-shell";
+import {
+	SUPERVISOR_RELOAD_EXIT_CODE,
+	SUPERVISOR_UPDATE_PID,
+} from "@tedix/api-contract/utils/desktop-shell";
 import { isolatedDesktop } from "./channel";
 import { type ChildProcess, spawn } from "node:child_process";
 import {
@@ -71,6 +74,19 @@ export const runnersPaused = () => existsSync(pausedFile());
 /** The process this app started runs now. */
 export function runnersRunning(): boolean {
 	return Boolean(child && child.exitCode === null && child.signalCode === null);
+}
+
+/** Older supervisors need the app to restart them after a CLI upgrade. */
+export function supervisorWatchesUpdates(): boolean {
+	try {
+		return (
+			runnersRunning() &&
+			child?.pid ===
+				Number(readFileSync(join(configDir(), SUPERVISOR_UPDATE_PID), "utf8"))
+		);
+	} catch {
+		return false;
+	}
 }
 
 /** One line for the menu: running, or why not. */

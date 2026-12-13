@@ -103,7 +103,10 @@ export interface UpdateRuntime {
 	 * background service when it runs that file and returns one sentence on
 	 * how it went, or undefined when there was nothing to reload.
 	 */
-	reloadService?: (target: string) => Promise<string | undefined>;
+	reloadService?: (
+		target: string,
+		upgrade?: boolean,
+	) => Promise<string | undefined>;
 	// Runtime adapters can use shorter deadlines; these are not CLI options.
 	downloadIdleTimeoutMs?: number;
 	downloadTimeoutMs?: number;
@@ -1131,7 +1134,10 @@ export async function runUpdateCommand(
 		);
 	}
 	const installed = await installVersion(manifest, runtime, !options.json);
-	const service = await runtime.reloadService?.(targetPath(runtime));
+	const service = await runtime.reloadService?.(
+		targetPath(runtime),
+		comparison < 0,
+	);
 	const result = { ...installed, ...(service ? { service } : {}) };
 	console.log(
 		options.json

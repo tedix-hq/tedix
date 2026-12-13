@@ -191,13 +191,13 @@ install the supervisor restarts onto the new version too: the Tedix app starts
 it again, and a login service reloads it. A supervisor started by an older
 CLI that lacks this keeps its version until you choose Restart Runners.
 
-After such an update, or after `tedix update`, each runner in that file moves
-to the new version by itself. If a runner has active Codex Work, it keeps
-admitting Work while giving active turns up to four minutes to finish after
-it detects the update. When the grace period ends, the runner restarts after
-its current pass. Unfinished Codex turns can resume under the replacement
-runner in the same session and checkout under the same Attempt. A stopping
-runner waits up to 10 seconds for remaining tasks. The supervisor normally waits 5 seconds
+When a runner detects a newer CLI, it pauses new starts and keeps renewing
+active Attempts for up to four minutes while they finish. Requests made in
+chat stay queued. The supervisor waits up to five minutes for runners to
+exit before it reloads. See `~/.tedix/supervisor.log` for the wait and restart.
+If time runs out, the replacement runner can continue unfinished Work from
+its saved state under the same Attempt. A stopping runner waits up to
+10 seconds for remaining tasks. The supervisor normally waits 5 seconds
 before restarting an exited runner, doubling the wait for repeated exits
 within an hour up to 15 minutes. An update skips that wait, and the supervisor
 logs `runner <executor> now on <version>` when the replacement starts.
@@ -470,8 +470,8 @@ artifact with a strict size limit, verify its size and SHA-256 hash, smoke-test
 it, and atomically replace the active macOS/Linux standalone executable under
 an exclusive install lock. One verified previous binary is retained for
 `tedix rollback`. On supported standalone installations, `tedix supervise`
-checks for updates every minute. Supervised runners switch to the new
-version between passes and keep their active Work running.
+checks for updates once an hour. Supervised runners pause new starts and
+give active tasks up to four minutes to finish before switching versions.
 
 Source-checkout invocations may check releases but refuse update and rollback
 mutations, so running `bun packages/cli/src/index.ts update` cannot overwrite an
