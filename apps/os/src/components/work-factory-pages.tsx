@@ -99,7 +99,11 @@ import {
 	WorkItemApprovalRequest,
 	WorkItemCompletion,
 } from "./work-item-status";
-import { WorkRecordedOutcome, WorkItemRoutingMode } from "./work-item-attempts";
+import {
+	attemptOutcomeLabel,
+	WorkRecordedOutcome,
+	WorkItemRoutingMode,
+} from "./work-item-attempts";
 
 const WORK_LIST_HREF = "/work?tab=planned";
 
@@ -144,13 +148,18 @@ function WorkItemFacts({
 	detail,
 	principalNames,
 	nextStep,
-	latestAttemptId,
+	latestAttempt,
 }: {
 	item: WorkItem;
 	detail: GetWorkItemResult;
 	principalNames: PrincipalNames;
 	nextStep: string;
-	latestAttemptId?: string;
+	latestAttempt?: {
+		id: string;
+		attemptNumber: number;
+		outcome: string | null;
+		runtimeState: string;
+	};
 }) {
 	const parent = useQuery({
 		...workItemDetailQueryOptions(item.parentWorkItemId ?? ""),
@@ -187,7 +196,7 @@ function WorkItemFacts({
 				)}
 				<WorkItemOwnerEditor key={`${item.id}:${item.version}`} item={item} />
 			</DetailFact>
-			<DetailFact label="Executor">{executor}</DetailFact>
+			<DetailFact label="Runs on">{executor}</DetailFact>
 			<DetailFact label={OS_COPY.work.project}>
 				{detail.project ? (
 					<Link href={`/work/projects/${detail.project.id}`}>
@@ -239,11 +248,21 @@ function WorkItemFacts({
 			<DetailFact label="Work item ID">
 				<CopyableId value={item.id} label="Work item ID" />
 			</DetailFact>
-			{latestAttemptId ? (
-				<DetailFact label="Latest Attempt ID">
-					<CopyableId value={latestAttemptId} label="Attempt ID" />
-				</DetailFact>
-			) : null}
+			<DetailFact label="Latest run">
+				{latestAttempt ? (
+					<span className="grid min-w-0">
+						<span>
+							Run {latestAttempt.attemptNumber} ·{" "}
+							{attemptOutcomeLabel(latestAttempt)}
+						</span>
+						<CopyableId value={latestAttempt.id} label="Attempt ID" />
+					</span>
+				) : (
+					<Text as="span" tone="secondary">
+						No run recorded yet
+					</Text>
+				)}
+			</DetailFact>
 		</DetailFacts>
 	);
 }
@@ -431,7 +450,7 @@ export function WorkItemPage({
 						detail={detail.data}
 						principalNames={principalNames}
 						nextStep={nextStep}
-						latestAttemptId={newestAttempt?.id}
+						latestAttempt={newestAttempt}
 					/>
 				) : null
 			}

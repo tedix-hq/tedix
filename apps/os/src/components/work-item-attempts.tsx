@@ -111,7 +111,7 @@ export function WorkAttemptActivity({
 	);
 }
 
-function attemptOutcomeLabel(attempt: {
+export function attemptOutcomeLabel(attempt: {
 	outcome: string | null;
 	runtimeState: string;
 }) {

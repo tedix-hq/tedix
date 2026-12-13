@@ -332,7 +332,7 @@ function RoutingDecision({
 					))
 				) : (
 					<Text as="p" tone="secondary">
-						No linked Attempt recorded.
+						No run recorded yet.
 					</Text>
 				)}
 			</div>
