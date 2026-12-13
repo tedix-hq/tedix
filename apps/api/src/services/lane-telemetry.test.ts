@@ -575,6 +575,42 @@ describe("lane list-price estimates", () => {
 					"org-platform",
 				),
 			).toMatchObject({ costBasis: "unknown" });
+			// Expired closeouts with only heartbeat runnerMetrics price metered models,
+			// and google-vertex rates with deploymentScope "global-standard" match.
+			await publishProviderModelRate(db, {
+				...baseRate,
+				id: "vertex-global",
+				provider: "google-vertex",
+				modelId: "gemini-4-neon",
+				deploymentScope: "global-standard",
+				inputMicrousdPerMillion: 3_000_000,
+				cacheReadMicrousdPerMillion: 150_000,
+				outputMicrousdPerMillion: 15_000_000,
+			});
+			expect(
+				await attemptRunnerMetrics(
+					context,
+					null,
+					{
+						routing: {
+							executor: "opencode",
+							modelProvider: "google-vertex",
+						},
+						runnerMetrics: {
+							modelId: "gemini-4-neon",
+							usage: { input: 200, cached: 100, output: 20, reasoning: 0 },
+						},
+					},
+					"org-platform",
+				),
+			).toMatchObject({
+				harness: "opencode",
+				modelId: "gemini-4-neon",
+				costBasis: "metered_rate",
+				rateVersionIds: ["vertex-global"],
+				// 100 uncached * $3/M + 100 cached * $0.15/M + 20 output * $15/M = 615 microUSD
+				estimatedCostUsd: 0.000615,
+			});
 			expect(
 				subscriptionAttemptUnitCostUsd(
 					{

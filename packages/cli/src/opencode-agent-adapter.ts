@@ -162,7 +162,9 @@ export function openCodeExportUsage(
 						)
 					: typeof message.text === "string" && message.text.includes(tag)
 			)
-				? samples.reverse()
+				? samples.length
+					? samples.reverse()
+					: undefined
 				: undefined;
 		if (!legacy && role === "synthetic") continue;
 		if (role !== "assistant") return;
@@ -186,7 +188,7 @@ export function openCodeExportUsage(
 				typeof tokens.input !== "number" ||
 				typeof tokens.output !== "number"
 			)
-				return;
+				continue;
 			const cache = isRecord(tokens.cache) ? tokens.cache : {};
 			const cached = typeof cache.read === "number" ? cache.read : 0;
 			const cacheWrite = typeof cache.write === "number" ? cache.write : 0;
@@ -202,8 +204,9 @@ export function openCodeExportUsage(
 					cacheWrite,
 					reasoning,
 				});
-			if (!sample.success || samples.length === 10_000) return;
+			if (!sample.success) continue;
 			samples.push(sample.data);
+			if (samples.length === 10_000) return samples.reverse();
 		}
 	}
 }

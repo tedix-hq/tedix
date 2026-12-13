@@ -374,7 +374,13 @@ export async function readRunnerUsage(
 	const cachedTokens = sql`coalesce(${numeric("usage", "cached")}, ${numeric("cachedTokens")})`;
 	const bucketLength = input.hourly ? 13 : 10;
 	const bucket = sql<string>`substr(${attempts.startedAt}, 1, ${bucketLength})`;
-	const harness = sql<string>`coalesce(${metric("harness")}, ${metric("tool")}, ${attempts.executorType})`;
+	const harness = sql<string>`coalesce(
+		${metric("harness")},
+		${jsonRead(db, attempts.metadata, ["routing", "executor"])},
+		${jsonRead(db, attempts.metadata, ["runnerTelemetry", "executor"])},
+		${metric("tool")},
+		${attempts.executorType}
+	)`;
 	const model = sql<string | null>`${metric("modelId")}`;
 	const settledScope = and(
 		eq(attempts.orgId, input.orgId),

@@ -240,6 +240,66 @@ describe("attempt outcome records", () => {
 		]);
 	});
 
+	it("attributes expired external_agent runs to their routed harness instead of external_agent", async () => {
+		const { sqlite, db } = fixture();
+		seed(sqlite, "expired-codex", { admissions: [] });
+		sqlite.exec(
+			`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,status) VALUES('any-local','org','any-local','Any Local','api_key','binding','system','tedix','active');
+			 INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,status,started_at,last_seen_at) VALUES('ext-session','org','any-local','codex:ext-session','codex','1','openai','gpt-6.2-sol','1','verified','active','${NOW}','${NOW}');
+			 INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) VALUES('admission-expired-codex','org','expired-codex',1,'test-revision','external_agent','any-local','ext-session','codex:ext-session','admitted','${NOW}','2099-01-01T00:00:00.000Z','${NOW}');`,
+		);
+		const started = await startWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: "expired-codex",
+			admissionId: "admission-expired-codex",
+			executor: { type: "external_agent", id: "any-local" },
+			sessionId: "ext-session",
+			externalSessionKey: "codex:ext-session",
+			startedAt: NOW,
+			expiresAt: "2099-01-01T00:00:00.000Z",
+			metadata: {
+				routing: { executor: "codex", model: "gpt-6.2-sol" },
+			},
+		});
+		const settled = await settleWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: "expired-codex",
+			attemptId: started.attempt.id,
+			executor: { type: "external_agent", id: "any-local" },
+			sessionId: "ext-session",
+			externalSessionKey: "codex:ext-session",
+			outcome: "expired",
+			settledAt: "2026-10-01T12:06:00.000Z",
+			metadata: {
+				runnerMetrics: {
+					modelId: "gpt-6.2-sol",
+					usage: { input: 500, cached: 400, output: 10, reasoning: 0 },
+				},
+			},
+		});
+		expect(settled.attempt.metadata.runnerMetrics).toMatchObject({
+			harness: "codex",
+			tool: "codex",
+			modelId: "gpt-6.2-sol",
+		});
+		const read = await readRunnerUsage(db, {
+			orgId: "org",
+			from: NOW,
+			to: "2026-10-01T13:00:00.000Z",
+			hourly: true,
+		});
+		expect(read.groups).toEqual([
+			expect.objectContaining({
+				harness: "codex",
+				model: "gpt-6.2-sol",
+				runs: 1,
+				input: 500,
+				cached: 400,
+				output: 10,
+			}),
+		]);
+	});
+
 	it("sums each Work Item's run estimates without counting unpriced runs as $0 or reading another tenant", async () => {
 		const { sqlite, db } = fixture();
 		const insert = sqlite.prepare(

@@ -1019,9 +1019,29 @@ export async function settleWorkItemAttempt(
 					  !Array.isArray(rawTelemetry.tools)
 					? rawTelemetry.tools
 					: null;
+		const routing =
+			settlementMetadata.routing &&
+			typeof settlementMetadata.routing === "object" &&
+			!Array.isArray(settlementMetadata.routing)
+				? settlementMetadata.routing
+				: {};
+		const resolvedHarness =
+			typeof suppliedMetrics.harness === "string" && suppliedMetrics.harness
+				? suppliedMetrics.harness
+				: typeof rawTelemetry.executor === "string" && rawTelemetry.executor
+					? rawTelemetry.executor
+					: typeof routing.executor === "string" && routing.executor
+						? routing.executor
+						: null;
+		const resolvedTool =
+			typeof routing.executor === "string" && routing.executor
+				? routing.executor
+				: typeof rawTelemetry.executor === "string" && rawTelemetry.executor
+					? rawTelemetry.executor
+					: (resolvedHarness ?? prior.executorType);
 		settlementMetadata.runnerMetrics = {
-			harness: null,
-			tool: prior.executorType,
+			harness: resolvedHarness,
+			tool: resolvedTool,
 			modelVersion: null,
 			effort: null,
 			estimatedCostUsd: null,

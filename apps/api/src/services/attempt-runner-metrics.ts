@@ -30,11 +30,12 @@ export async function attemptRunnerMetrics(
 				.partial()
 				.safeParse(metadata.runnerTelemetry).data ?? null);
 	const rawTelemetry = record(metadata.runnerTelemetry);
+	const priorMetrics = record(metadata.runnerMetrics);
 	const routing = record(metadata.routing);
 	const usage =
 		telemetry?.usage ??
 		LaneTelemetryInputSchema.shape.usage.safeParse(
-			metadata.usage ?? rawTelemetry.usage,
+			metadata.usage ?? rawTelemetry.usage ?? priorMetrics.usage,
 		).data ??
 		null;
 	const tools =
@@ -48,6 +49,8 @@ export async function attemptRunnerMetrics(
 			: null;
 	const modelId =
 		telemetry?.model ??
+		text(priorMetrics.modelId) ??
+		text(priorMetrics.model) ??
 		text(routing.model) ??
 		session?.modelId ??
 		text(routing.configuredModel);
@@ -123,7 +126,12 @@ export async function attemptRunnerMetrics(
 		if (estimatedCostUsd !== null) costBasis = "metered_rate";
 	}
 	return {
-		harness: session?.harness ?? telemetry?.executor ?? null,
+		harness:
+			session?.harness ??
+			telemetry?.executor ??
+			text(priorMetrics.harness) ??
+			text(routing.executor) ??
+			null,
 		tool:
 			text(routing.executor) ?? telemetry?.executor ?? session?.harness ?? null,
 		modelId,

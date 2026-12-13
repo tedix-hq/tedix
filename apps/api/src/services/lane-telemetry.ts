@@ -130,6 +130,7 @@ function selectScopedProviderModelRates(
 		"platform",
 		"default",
 		"direct",
+		"global-standard",
 	].filter((scope): scope is string => Boolean(scope));
 	const byModel = new Map<string, typeof rates>();
 	for (const row of rates) {

@@ -75,6 +75,43 @@ it("reads OpenCode 2 usage for every assistant step in the marked turn", () => {
 	expect(openCodeExportUsage(exported, id, "previous-turn")).toBeUndefined();
 });
 
+it("keeps valid assistant steps when an aborted or streaming step lacks tokens", () => {
+	const marker = "partial-step-turn";
+	const tag = `<!-- tedix-turn:${Buffer.from(marker).toString("base64url")} -->`;
+	const exported = {
+		info: { id },
+		messages: [
+			{ type: "user", text: `Prompt\n${tag}` },
+			{
+				type: "assistant",
+				model: { providerID: "azure", id: "gpt-6.2-sol" },
+				content: [{ type: "tool" }],
+				tokens: {
+					input: 5,
+					output: 15,
+					reasoning: 0,
+					cache: { read: 100, write: 10 },
+				},
+			},
+			{
+				type: "assistant",
+				model: { providerID: "azure", id: "gpt-6.2-sol" },
+				content: [],
+			},
+		],
+	};
+	expect(openCodeExportUsage(exported, id, marker)).toEqual([
+		{
+			model: "gpt-6.2-sol",
+			input: 115,
+			output: 15,
+			cached: 100,
+			cacheWrite: 10,
+			reasoning: 0,
+		},
+	]);
+});
+
 it("still reads OpenCode 1 step usage from a marked export", () => {
 	const marker = "legacy-turn";
 	const tag = `<!-- tedix-turn:${Buffer.from(marker).toString("base64url")} -->`;
