@@ -7,6 +7,7 @@ import type {
 	WorkspaceCodeRun,
 } from "./workspace-binding-call";
 import { createWorkspaceConversationMove } from "./workspace-conversation-move";
+import { createWorkspaceConversations } from "./workspace-conversations";
 import {
 	createWorkspaceMessageQueue,
 	type QueuedRequest,
@@ -184,7 +185,7 @@ import { SqlMemoryAdapter } from "./memory-adapter";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import { callFailureText, unsavableTextError } from "./call-failure";
 import type { CreatedApp } from "./data-port";
-import { type FetchFn, WEB_SCHEMA } from "./web";
+import { type FetchFn } from "./web";
 import {
 	resolveAttachments,
 	workspaceImageAttachment,
@@ -197,7 +198,6 @@ import {
 	boundedEventText,
 	EVENT_INPUT_CHARS,
 	SqlEventLedger,
-	sumUsageTotals,
 } from "./event-ledger";
 import { SqlActivityRecords } from "./activity-records";
 import type {
@@ -206,11 +206,7 @@ import type {
 	WorkspaceEnv,
 	WorkspaceScope,
 } from "./env";
-import {
-	type WorkspaceSession,
-	workspaceSessionAccess,
-	workspaceSessionAllowed,
-} from "./session-access";
+import { workspaceSessionAccess } from "./session-access";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { defaultWorkspaceModelId, type ModelPort } from "./model";
 import type { WorkspaceStorage } from "./runtime";
@@ -233,7 +229,6 @@ import {
 	type WaitingApproval,
 	stepFailure,
 	turnFailure,
-	type UsageTotals,
 	type WireControlFrame,
 	type WireEvent,
 	type WireEventBody,
@@ -275,15 +270,6 @@ type PendingWorkReport = {
 };
 const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
 
-// Prefer a person's own message over a handoff, app request or run report.
-const CHAT_RECIPIENT_TURN = `SELECT t.turn_id FROM turns t
-LEFT JOIN events e ON e.seq = t.first_seq
-WHERE t.conversation_id = c.id ORDER BY (
-	t.actor_kind = 'user' AND json_extract(e.body, '$.handedFrom') IS NULL
-	AND json_extract(e.body, '$.fromAppId') IS NULL
-	AND json_extract(e.body, '$.runReport') IS NULL
-) DESC, t.started_at DESC, t.first_seq DESC LIMIT 1`;
-
 /** Thin `WorkspaceStorage` over the object's synchronous SQLite and KV. */
 function sqlStorage(storage: DurableObjectStorage): WorkspaceStorage {
 	return {
@@ -308,31 +294,6 @@ function sqlStorage(storage: DurableObjectStorage): WorkspaceStorage {
 			for (const [key] of storage.kv.list({ prefix })) storage.kv.delete(key);
 		},
 	};
-}
-
-/** A new conversation's name until its first reply names it: the first message. */
-function firstMessageTitle(text: string): string {
-	return text.replace(/\s+/g, " ").slice(0, 80);
-}
-
-const TITLE_PROMPT =
-	"Name this conversation in at most six words. Reply with the name only: no quotes, no full stop.";
-
-/** The model's answer as a name of at most six words, or null when it gave none. */
-function generatedTitle(answer: string): string | null {
-	const line = answer
-		.split("\n")
-		.map((part) => part.trim())
-		.find(Boolean)
-		?.replace(/^title:\s*/i, "")
-		.replace(/^["'“‘*#\s]+|["'”’*.!\s]+$/g, "");
-	const title = (line ?? "")
-		.split(/\s+/)
-		.filter(Boolean)
-		.slice(0, 6)
-		.join(" ")
-		.slice(0, 80);
-	return title || null;
 }
 
 export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
@@ -382,6 +343,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #queue: ReturnType<typeof createWorkspaceMessageQueue>;
 
 	readonly #moves: ReturnType<typeof createWorkspaceConversationMove>;
+
+	readonly #conversations: ReturnType<typeof createWorkspaceConversations>;
 
 	readonly #approvals: ReturnType<typeof createWorkspaceApprovals>;
 
@@ -457,6 +420,22 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			writesNeedApproval: true,
 		});
 		this.#staged = new StagedChanges(this.#store);
+		this.#conversations = createWorkspaceConversations({
+			env,
+			ctx,
+			store: this.#store,
+			events: this.#events,
+			bindScope: this.bindScope.bind(this),
+			diagnostics: this.#diagnostics.bind(this),
+			runningTurnIn: this.#runningTurnIn.bind(this),
+			titleModelFor: (plan) => this.titleModelFor(plan),
+			markPersonChats: (userIds) => this.#personChats.markPersonChats(userIds),
+			flushPersonChatsSoon: () => this.#personChats.flushPersonChatsSoon(),
+			afterPushes: (work) => {
+				this.#pushSerial = this.#pushSerial.then(work);
+				trackWorkspaceWaitUntil(this.ctx, this.#pushSerial);
+			},
+		});
 		const workspace = {
 			env,
 			ctx,
@@ -496,7 +475,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.#personChats = createWorkspacePersonChats({
 			...workspace,
 			serializeActivity: this.#activity.serializeActivity,
-			conversationTediId: this.#conversationTediId.bind(this),
+			conversationTediId: this.#conversations.conversationTediId,
 		});
 		this.#transfers = createWorkspaceOutputTransfers({
 			...workspace,
@@ -529,11 +508,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			db: this.db as TenantStoreDb,
 			diagnostics: this.#diagnostics.bind(this),
 			transferOutput: this.transferOutput.bind(this),
-			removeConversation: this.#removeConversation.bind(this),
+			removeConversation: this.#conversations.removeConversation,
 			personChats: this.#personChats,
-			announceConversation: this.#announceConversation.bind(this),
+			announceConversation: this.#conversations.announceConversation,
 			events: this.#events,
-			conversationTediId: this.#conversationTediId.bind(this),
+			conversationTediId: this.#conversations.conversationTediId,
 		});
 
 		this.#approvals = createWorkspaceApprovals({
@@ -590,7 +569,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			handOffTarget: this.#handOffTarget.bind(this),
 			chatDestinationService: this.chatDestinationService.bind(this),
 			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			conversationRow: this.#conversationRow.bind(this),
+			conversationRow: this.#conversations.conversationRow,
 			compliance: this.#compliance,
 			ledger: this.#ledger,
 			activity: this.#activity,
@@ -608,7 +587,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.#socket = createWorkspaceSocket({
 			diagnostics: this.#diagnostics.bind(this),
 			renameConversation: this.renameConversation.bind(this),
-			pinConversation: this.#pinConversation.bind(this),
+			pinConversation: this.#conversations.pinConversation,
 			archiveConversation: this.archiveConversation.bind(this),
 			deleteConversation: this.deleteConversation.bind(this),
 			activity: this.#activity,
@@ -621,7 +600,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			awaitTurn: this.awaitTurn.bind(this),
 			readChangeRecords: this.readChangeRecords.bind(this),
 			readEvents: this.readEvents.bind(this),
-			conversationRecipientTurn: this.#conversationRecipientTurn.bind(this),
+			conversationRecipientTurn: this.#conversations.conversationRecipientTurn,
 			approvals: this.#approvals,
 			decideApprovals: this.decideApprovals.bind(this),
 			sendCommandRules: this.#sendCommandRules.bind(this),
@@ -637,7 +616,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			approvalDefaults: this.#approvalDefaults.bind(this),
 			localChatModels: this.#localChatModels.bind(this),
 			refreshModelCatalog: this.refreshModelCatalog.bind(this),
-			listConversations: this.#listConversations.bind(this),
+			listConversations: this.#conversations.listConversations,
 			waitingApprovals: this.#waitingApprovals.bind(this),
 			configuredModels: this.configuredModels.bind(this),
 			pickedApprovalMode: this.#pickedApprovalMode.bind(this),
@@ -652,7 +631,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			control: this.#control.bind(this),
 			ctx,
 			bindScope: this.bindScope.bind(this),
-			conversationRow: this.#conversationRow.bind(this),
+			conversationRow: this.#conversations.conversationRow,
 			runningTurnIn: this.#runningTurnIn.bind(this),
 			turn: this.#turn.bind(this),
 			events: this.#events,
@@ -679,7 +658,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			takeQueuedMessages: this.takeQueuedMessages.bind(this),
 			approvals: this.#approvals,
 			showOpenAppDrafts: this.#showOpenAppDrafts.bind(this),
-			nameConversation: this.#nameConversation.bind(this),
+			nameConversation: this.#conversations.nameConversation,
 			learnFromTurn: this.#learnFromTurn.bind(this),
 			queueRunReportRetry: this.#queueRunReportRetry.bind(this),
 			forgetBrowserView: this.#forgetBrowserView.bind(this),
@@ -1462,8 +1441,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			if (input.scheduledTask && input.conversationId)
 				this.#assertChatTaskPending(input.conversationId, input.scheduledTask);
 			if (input.conversationId)
-				this.#assertConversationWritable(input.conversationId);
-			const conversationId = this.#ensureConversation(
+				this.#conversations.assertConversationWritable(input.conversationId);
+			const conversationId = this.#conversations.ensureConversation(
 				input.conversationId ?? null,
 				text,
 				now,
@@ -1622,7 +1601,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			item,
 			privateChat ? source.actor_id : null,
 		);
-		this.#conversationRow(link.conversationId);
+		this.#conversations.conversationRow(link.conversationId);
 		if (!this.#store.get(key)) {
 			this.ctx.storage.transactionSync(() => {
 				this.#store.put<StoredWorkLink>(key, {
@@ -1836,7 +1815,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			source.actor_kind !== "user"
 		)
 			throw new Error("This Work offer belongs to the person who asked");
-		this.#conversationRow(frame.conversationId);
+		this.#conversations.conversationRow(frame.conversationId);
 		const draft = TrackWorkDraftSchema.parse({
 			...offer.draft,
 			doneWhen: frame.doneWhen,
@@ -1884,7 +1863,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.#store.put("activity-scope", scope);
 		const notice = (event: WireEventBody) =>
 			this.ctx.storage.transactionSync(() => {
-				this.#ensureConversation(
+				this.#conversations.ensureConversation(
 					report.conversationId,
 					"",
 					new Date().toISOString(),
@@ -2070,7 +2049,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	listConversations(scope: WorkspaceScope): ConversationSummary[] {
 		this.bindScope(scope);
-		return this.#listConversations(this.#events.usageByConversation());
+		return this.#conversations.listConversations(
+			this.#events.usageByConversation(),
+		);
 	}
 
 	listPersonSchedules(scope: WorkspaceScope, userId: string) {
@@ -2284,71 +2265,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		);
 	}
 
-	/** The newest 200 conversations of the list, or of the archive. */
-	#listConversations(
-		usage: Map<string, UsageTotals>,
-		archived = false,
-	): ConversationSummary[] {
-		// Who sent each conversation's first message, read in one pass. With
-		// MIN() SQLite takes the other columns from that same earliest turn.
-		const starters = new Map(
-			this.#store
-				.exec<{
-					conversation_id: string;
-					actor_kind: string;
-					actor_id: string;
-				}>(
-					"SELECT conversation_id, actor_kind, actor_id, MIN(started_at) AS first_at FROM turns GROUP BY conversation_id",
-				)
-				.filter((turn) => turn.actor_kind !== "user")
-				.map((turn) => [
-					turn.conversation_id,
-					{
-						kind:
-							turn.actor_kind === "tedi"
-								? ("tedi" as const)
-								: ("agent" as const),
-						id: turn.actor_id,
-					},
-				]),
-		);
-		return this.#store
-			.exec<{
-				id: string;
-				title: string | null;
-				updated_at: string;
-				last_turn_at: string | null;
-				archived_at: string | null;
-				pinned_at: string | null;
-				running: number;
-				pending_approvals: number;
-				recipient_tedi_id: string | null;
-			}>(
-				`SELECT c.id, c.title, c.updated_at, c.last_turn_at, c.archived_at, c.pinned_at,
-				EXISTS (SELECT 1 FROM turns t WHERE t.conversation_id = c.id AND t.status = 'running') AS running,
-				(SELECT COUNT(*) FROM approvals a WHERE a.conversation_id = c.id AND a.status = 'pending') AS pending_approvals,
-				COALESCE(recipient.tedi_id, CASE recipient.actor_kind WHEN 'tedi' THEN recipient.actor_id END) AS recipient_tedi_id
-				FROM conversations c LEFT JOIN turns recipient ON recipient.turn_id = (${CHAT_RECIPIENT_TURN})
-				WHERE c.archived_at IS ${archived ? "NOT NULL" : "NULL"}
-				ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200`,
-			)
-			.map((row) => ({
-				id: row.id,
-				title: row.title,
-				updatedAt: row.updated_at,
-				lastTurnAt: row.last_turn_at,
-				...(row.running ? { running: true } : {}),
-				...(row.pending_approvals
-					? { pendingApprovals: row.pending_approvals }
-					: {}),
-				...(row.archived_at ? { archivedAt: row.archived_at } : {}),
-				...(row.pinned_at ? { pinnedAt: row.pinned_at } : {}),
-				...(usage.has(row.id) ? { usage: usage.get(row.id) } : {}),
-				...(starters.has(row.id) ? { startedBy: starters.get(row.id) } : {}),
-				tediId: row.recipient_tedi_id,
-			}));
-	}
-
 	refreshPersonalHomePage<Kind extends keyof PersonalHomeRows>(
 		owner: PersonalHomeOwner,
 		kind: Kind,
@@ -2437,25 +2353,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		);
 	}
 
-	/** Whether this workspace has the conversation; deleted ones are gone. */
 	hasConversation(scope: WorkspaceScope, conversationId: string): boolean {
-		this.bindScope(scope);
-		return (
-			this.#store.exec(
-				"SELECT 1 FROM conversations WHERE id = ?",
-				String(conversationId),
-			).length > 0
-		);
+		return this.#conversations.hasConversation(scope, conversationId);
 	}
 
 	listConversationTurnIds(scope: WorkspaceScope, conversationId: string) {
-		this.bindScope(scope);
-		return this.#store
-			.exec<{ turn_id: string }>(
-				"SELECT turn_id FROM turns WHERE conversation_id = ?",
-				conversationId,
-			)
-			.map((row) => row.turn_id);
+		return this.#conversations.listConversationTurnIds(scope, conversationId);
 	}
 
 	readTurn(scope: WorkspaceScope, turnId: string) {
@@ -2516,8 +2419,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				this.listConversationTurnIds(scope, turn.conversation_id).length !== 1
 			)
 				return "busy";
-			this.#conversationRow(turn.conversation_id);
-			this.#removeConversation(turn.conversation_id, { deletedKey });
+			this.#conversations.conversationRow(turn.conversation_id);
+			this.#conversations.removeConversation(turn.conversation_id, {
+				deletedKey,
+			});
 			return "deleted";
 		}
 		return {
@@ -2625,323 +2530,22 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#queue.takeQueuedMessages(scope, turnId);
 	}
 
-	#assertConversationWritable(conversationId: string) {
-		if (this.#store.get(`conversation-transfer:${conversationId}`))
-			throw new Error("This conversation is being moved");
-	}
-
-	#conversationRow(conversationId: string) {
-		this.#assertConversationWritable(conversationId);
-		const [row] = this.#store.exec<{
-			archived_at: string | null;
-			pinned_at: string | null;
-		}>(
-			"SELECT archived_at, pinned_at FROM conversations WHERE id = ?",
-			String(conversationId),
-		);
-		if (!row) throw new Error("Unknown conversation");
-		return row;
-	}
-
-	/**
-	 * A conversation update is a ledger event, and the ledger sends an event
-	 * only to the chats that follow its conversation. This sends it to the
-	 * chats that follow another one, so every open list changes.
-	 */
-	#announceConversation(event: WireEvent) {
-		const frame = JSON.stringify(event);
-		this.#pushSerial = this.#pushSerial.then(async () => {
-			for (const ws of this.ctx.getWebSockets()) {
-				const attachment = ws.deserializeAttachment() as
-					| (WorkspaceSession & { conversationId?: string | null })
-					| null;
-				if (
-					!attachment?.conversationId ||
-					attachment.conversationId === event.conversationId ||
-					!(await workspaceSessionAllowed(this.env, attachment))
-				)
-					continue;
-				try {
-					ws.send(frame);
-				} catch {
-					/* a closed socket is dropped by the runtime */
-				}
-			}
-		});
-		trackWorkspaceWaitUntil(this.ctx, this.#pushSerial);
-	}
-
-	/** Give a conversation a new name. Every open chat hears it. */
 	renameConversation(
 		scope: WorkspaceScope,
 		input: { conversationId: string; title: string },
 	): void {
-		this.bindScope(scope);
-		const title = String(input.title ?? "")
-			.replace(/\s+/g, " ")
-			.trim()
-			.slice(0, 80);
-		if (!title) throw new Error("A conversation needs a name");
-		this.#conversationRow(input.conversationId);
-		this.#setTitle(input.conversationId, title);
+		this.#conversations.renameConversation(scope, input);
 	}
 
-	#setTitle(conversationId: string, title: string) {
-		if (
-			!this.#store.exec(
-				"SELECT 1 FROM conversations WHERE id = ?",
-				conversationId,
-			).length ||
-			this.#store.get(`conversation-transfer:${conversationId}`)
-		)
-			return;
-		// `updated_at` moves too, so a chat that replays an older name keeps this one.
-		this.#store.run(
-			"UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
-			title,
-			new Date().toISOString(),
-			conversationId,
-		);
-		this.#announceConversation(
-			this.#events.append(conversationId, {
-				type: "conversation.updated",
-				conversationId,
-				title,
-				tediId: this.#conversationTediId(conversationId),
-			}),
-		);
-	}
-
-	/**
-	 * Name a conversation after its first reply, in one short call to the
-	 * turn's model. Runs after the reply was sent. A name a person gave, a
-	 * later reply or any failure leaves the first-message name in place.
-	 */
-	async #nameConversation(plan: TurnPlan, reply: string) {
-		const { conversationId, turnId } = plan;
-		try {
-			const [started] = this.#events.ofTurn(turnId, "turn.started");
-			if (started?.type !== "turn.started") return;
-			const placeholder = firstMessageTitle(started.text);
-			const unnamed = () => {
-				const [row] = this.#store.exec<{
-					title: string | null;
-					answered: number;
-				}>(
-					"SELECT c.title, (SELECT COUNT(*) FROM turns t WHERE t.conversation_id = c.id AND t.turn_id != ? AND t.status = 'finished') AS answered FROM conversations c WHERE c.id = ?",
-					turnId,
-					conversationId,
-				);
-				return (
-					!!placeholder && row?.title === placeholder && row.answered === 0
-				);
-			};
-			if (!unnamed()) return;
-			const model = this.titleModelFor(plan);
-			if (!model) return;
-			const answer = await model
-				.stream(
-					{
-						systemPrompt: TITLE_PROMPT,
-						messages: [
-							{
-								role: "user",
-								content: `Message:\n${started.text.slice(0, 2_000)}\n\nReply:\n${reply.slice(0, 2_000)}`,
-								timestamp: Date.now(),
-							},
-						],
-					},
-					{ maxTokens: 200, signal: AbortSignal.timeout(20_000) },
-				)
-				.result();
-			if (answer.stopReason === "error" || answer.stopReason === "aborted")
-				return;
-			const title = generatedTitle(
-				answer.content
-					.filter(
-						(block): block is { type: "text"; text: string } =>
-							block.type === "text",
-					)
-					.map((block) => block.text)
-					.join(""),
-			);
-			if (title && title !== placeholder && unnamed())
-				this.#setTitle(conversationId, title);
-		} catch (error) {
-			workspaceLog.warn("The conversation kept its first-message name", {
-				event: "workspace.conversation_title_failed",
-				error,
-				...this.#diagnostics(),
-			});
-		}
-	}
-
-	/**
-	 * Archive a conversation, or put it back. An archived conversation keeps
-	 * everything; it only leaves the list. Every open chat hears it.
-	 */
 	archiveConversation(
 		scope: WorkspaceScope,
 		input: { conversationId: string; archived: boolean },
 	): void {
-		this.bindScope(scope);
-		const row = this.#conversationRow(input.conversationId);
-		if (input.archived === (row.archived_at !== null)) return;
-		const now = new Date().toISOString();
-		const archivedAt = input.archived ? now : null;
-		this.#store.run(
-			"UPDATE conversations SET archived_at = ?, updated_at = ? WHERE id = ?",
-			archivedAt,
-			now,
-			input.conversationId,
-		);
-		this.#announceConversation(
-			this.#events.append(input.conversationId, {
-				type: "conversation.updated",
-				conversationId: input.conversationId,
-				archivedAt,
-				tediId: this.#conversationTediId(input.conversationId),
-			}),
-		);
+		this.#conversations.archiveConversation(scope, input);
 	}
 
-	#pinConversation(
-		scope: WorkspaceScope,
-		{
-			conversationId,
-			pinned,
-		}: {
-			conversationId: string;
-			pinned: boolean;
-		},
-	): void {
-		this.bindScope(scope);
-		const row = this.#conversationRow(conversationId);
-		if (pinned === (row.pinned_at !== null)) return;
-		const now = new Date().toISOString();
-		const pinnedAt = pinned ? now : null;
-		this.#store.run(
-			"UPDATE conversations SET pinned_at = ?, updated_at = ? WHERE id = ?",
-			pinnedAt,
-			now,
-			conversationId,
-		);
-		this.#announceConversation(
-			this.#events.append(conversationId, {
-				type: "conversation.updated",
-				conversationId,
-				pinnedAt,
-				tediId: this.#conversationTediId(conversationId),
-			}),
-		);
-	}
-
-	/**
-	 * Delete a conversation with its messages, replies and waiting changes.
-	 * This cannot be undone. Files the conversation saved stay in the
-	 * workspace. A conversation that is still working is refused, so no reply
-	 * writes into a conversation that is gone.
-	 */
 	deleteConversation(scope: WorkspaceScope, conversationId: string): void {
-		this.bindScope(scope);
-		this.#conversationRow(conversationId);
-		if (this.#runningTurnIn(conversationId))
-			throw new Error("Stop the reply before you delete this conversation");
-		this.#removeConversation(conversationId);
-	}
-
-	#removeConversation(
-		conversationId: string,
-		{
-			redirect,
-			deletedKey,
-		}: {
-			redirect?: ConversationAddress;
-			deletedKey?: string;
-		} = {},
-	): void {
-		// Read before the turns go; their lists drop it on the next flush.
-		const participants = conversationParticipants(this.#store, conversationId);
-		this.ctx.storage.transactionSync(() => {
-			// The web grants table exists only once a turn has used the web.
-			this.#store.run(WEB_SCHEMA);
-			for (const turn of this.#store.exec<{ turn_id: string }>(
-				"SELECT turn_id FROM turns WHERE conversation_id = ?",
-				conversationId,
-			))
-				this.#store.delete(`create-origins:${turn.turn_id}`);
-			for (const approval of this.#store.exec<{ approval_id: string }>(
-				"SELECT approval_id FROM approvals WHERE conversation_id = ?",
-				conversationId,
-			)) {
-				this.#store.delete(`approval-result:${approval.approval_id}`);
-				this.#store.delete(`approval-wait:${approval.approval_id}`);
-			}
-			for (const table of [
-				"approvals",
-				"queued_messages",
-				"messages",
-				"events",
-				"turns",
-				"web_domain_grants",
-				"chat_schedules",
-			])
-				this.#store.run(
-					`DELETE FROM ${table} WHERE conversation_id = ?`,
-					conversationId,
-				);
-			this.#store.run("DELETE FROM conversations WHERE id = ?", conversationId);
-			this.#store.delete(`decision-notes:${conversationId}`);
-			this.#store.delete(`compaction:${conversationId}`);
-			for (const prefix of [
-				"approval-mode",
-				"work-link",
-				"work-offer",
-				"work-report",
-				"work-subscribe",
-			])
-				this.#store.deleteKeysWithPrefix?.(`${prefix}:${conversationId}:`);
-			if (deletedKey) this.#store.put(deletedKey, true);
-			if (redirect) {
-				this.#store.put(`conversation-redirect:${conversationId}`, redirect);
-				this.#store.delete(`conversation-transfer:${conversationId}`);
-				this.#store.put(
-					"conversation-transfers",
-					(this.#store.get<string[]>("conversation-transfers") ?? []).filter(
-						(id) => id !== conversationId,
-					),
-				);
-			}
-		});
-		this.#personChats.markPersonChats(participants);
-		this.#personChats.flushPersonChatsSoon();
-		workspaceLog.info("Workspace conversation deleted", {
-			event: "workspace.conversation_deleted",
-			...this.#diagnostics(),
-		});
-		const usage = sumUsageTotals(this.#events.usageByConversation().values());
-		const frame = JSON.stringify({
-			type: "conversation.deleted",
-			conversationId,
-			cursor: this.#events.latestSeq(),
-			...(usage ? { usage } : {}),
-		} satisfies WireControlFrame);
-		// After the events already on their way, so no chat sees the
-		// conversation come back.
-		this.#pushSerial = this.#pushSerial.then(async () => {
-			for (const ws of this.ctx.getWebSockets()) {
-				if (
-					!(await workspaceSessionAllowed(this.env, ws.deserializeAttachment()))
-				)
-					continue;
-				try {
-					ws.send(frame);
-				} catch {
-					/* a closed socket is dropped by the runtime */
-				}
-			}
-		});
-		trackWorkspaceWaitUntil(this.ctx, this.#pushSerial);
+		this.#conversations.deleteConversation(scope, conversationId);
 	}
 
 	callBinding(
@@ -3160,7 +2764,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		conversationId: string,
 		task: NonNullable<TurnRequest["scheduledTask"]>,
 	) {
-		this.#conversationRow(conversationId);
+		this.#conversations.conversationRow(conversationId);
 		if (
 			!this.#store.exec<{ id: string }>(
 				"SELECT id FROM chat_schedules WHERE id = ? AND conversation_id = ? AND due_at = ?",
@@ -3341,59 +2945,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	#push(event: WireEvent) {
 		return this.#socket.push(event);
-	}
-
-	#conversationRecipientTurn(conversationId: string): TurnRow | undefined {
-		return this.#store.exec<TurnRow>(
-			`SELECT recipient.* FROM conversations c
-			JOIN turns recipient ON recipient.turn_id = (${CHAT_RECIPIENT_TURN})
-			WHERE c.id = ?`,
-			conversationId,
-		)[0];
-	}
-
-	#conversationTediId(conversationId: string): string | null {
-		const turn = this.#conversationRecipientTurn(conversationId);
-		return turn ? respondingTediId(turn) : null;
-	}
-
-	#ensureConversation(
-		conversationId: string | null,
-		firstText: string,
-		now: string,
-		tediId: string | null = null,
-	): string {
-		if (conversationId) {
-			const [row] = this.#store.exec<{ id: string }>(
-				"SELECT id FROM conversations WHERE id = ?",
-				conversationId,
-			);
-			if (!row) throw new Error("Unknown conversation");
-			this.#store.run(
-				"UPDATE conversations SET updated_at = ?, last_turn_at = ? WHERE id = ?",
-				now,
-				now,
-				conversationId,
-			);
-			return conversationId;
-		}
-		const id = crypto.randomUUID();
-		const title = firstMessageTitle(firstText);
-		this.#store.run(
-			"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
-			id,
-			title,
-			now,
-			now,
-			now,
-		);
-		this.#events.append(id, {
-			type: "conversation.updated",
-			conversationId: id,
-			title,
-			tediId,
-		});
-		return id;
 	}
 
 	#turn(turnId: string): TurnRow | undefined {
