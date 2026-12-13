@@ -1401,6 +1401,25 @@ describe("dispatcher admission", () => {
 		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("failed");
 		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
+	it("settles a prefixed lane result with note and summary as prose", async () => {
+		const f = fixture({ executor: "claude-code" });
+		f.items.splice(1);
+		f.control.releaseTurnsImmediately = true;
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({
+			...completedResult(),
+			note: "Recorded the paragraph in the Work comment.",
+			summary: "The linked guide was reviewed.",
+		})}`;
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		const settle = f.events.find((event) => event.verb === "settle")!;
+		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("succeeded");
+		const prose = settle.args[settle.args.indexOf("--note") + 1];
+		expect(prose).toContain("Recorded the paragraph in the Work comment.");
+		expect(prose).toContain("The linked guide was reviewed.");
+		expect(f.events.some(requestsCompletion)).toBe(true);
+	});
 	it("fails a landed but unconfirmed result that has no commit on main", async () => {
 		const f = fixture();
 		f.items.splice(1);

@@ -82,6 +82,20 @@ function interaction() {
 }
 
 describe("structured lane results", () => {
+	it("rejects settlement fields for a different declared outcome", () => {
+		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
+		const reply = JSON.stringify({
+			...base,
+			outcome: "completed",
+			note: "Work is ready.",
+			remaining: "The result is incomplete.",
+		});
+		expect(() => parseLaneResult(`TEDIX_LANE_RESULT ${reply}`)).toThrow(
+			"remaining",
+		);
+		expect(() => parseCodexLaneResult(reply)).toThrow("remaining");
+	});
+
 	it("round trips every outcome through the Codex output schema", () => {
 		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
 		const schema = z.fromJSONSchema(CodexLaneResultJsonSchema);
@@ -89,6 +103,8 @@ describe("structured lane results", () => {
 			{
 				...base,
 				outcome: "completed",
+				note: "Verified in the runner.",
+				summary: "The task is complete.",
 				evidenceRefs: ["tedix://example/evidence"],
 				existingCommits: ["a".repeat(40)],
 			},

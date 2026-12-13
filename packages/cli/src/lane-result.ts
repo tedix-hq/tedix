@@ -8,12 +8,15 @@ import { safeParseServerResponse } from "./server-response";
 
 const contractVersionSchema = z.number().int().positive();
 const evidenceRefsSchema = z.array(z.string().trim().min(1).max(2000)).max(30);
+const resultProse = z.string().trim().max(1800).optional();
 const commonFields = {
 	workItemId: z.uuid(),
 	workVersion: z.number().int().positive(),
 	contractVersion: contractVersionSchema.optional(),
 	outcomeText: z.string().min(1).max(2000),
 	evidenceRefs: evidenceRefsSchema.optional(),
+	note: resultProse,
+	summary: resultProse,
 };
 // Declarations are retained in laneResult metadata; landed commits are verified separately.
 const proof = {
@@ -218,6 +221,18 @@ const codexResultKeys = [
 		codexResultVariants.flatMap((variant) => Object.keys(variant.properties!)),
 	),
 ];
+export const laneResultKeyInstruction = [
+	`Use only these result keys. All outcomes can use ${Object.keys(commonFields).join(", ")}, and outcome. The optional note and summary strings are included in the Attempt summary. outcomeText echoes the accepted outcome.`,
+	...codexResultVariants.map(({ properties }) => {
+		const fields = properties!;
+		const outcome = (fields.outcome as { const: string }).const;
+		const additional = Object.keys(fields).filter(
+			(key) => key !== "outcome" && !Object.hasOwn(commonFields, key),
+		);
+		return `For ${outcome}, additional keys are ${additional.join(", ")}.`;
+	}),
+].join("\n");
+
 export const CodexLaneResultJsonSchema = {
 	type: "object" as const,
 	additionalProperties: false,
@@ -365,7 +380,8 @@ function parseResult(
 			if (flat && field === null && codexResultKeys.includes(key)) return false;
 			// A field that does not apply may be written as null, as the brief allows.
 			if (field === null && !variant.required?.includes(key)) return false;
-			if (Object.hasOwn(own, key)) return true;
+			// A non-null field for another outcome must fail the strict schema.
+			if (codexResultKeys.includes(key)) return true;
 			ignored.push(key);
 			return false;
 		})
