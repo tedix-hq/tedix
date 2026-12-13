@@ -1,0 +1,146 @@
+import { readFileSync } from "node:fs";
+import { ReportWorkAgentSessionStatusInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
+import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
+import { AgentRuntime } from "./agent-runtime";
+import { runSessionTurn } from "./lane-session";
+import type { hostedAgentAdapters } from "./t3";
+import type { LaneRunDeps } from "./lane-run-options";
+import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
+import type { reportLaneObservation } from "./lane-run-observations";
+
+export async function runHostedLane(
+	executor: LaneObservation["executor"],
+	adapter: NonNullable<ReturnType<typeof hostedAgentAdapters.get>>,
+	args: string[],
+	command: string[],
+	options: Map<string, string>,
+	deps: LaneRunDeps,
+	sendReport: typeof reportLaneObservation,
+	scope: string[],
+	laneRunUsage: string,
+) {
+	const projectId = options.get("--project");
+	const briefPath = options.get("--brief");
+	const workItemId = options.get("--work-item");
+	if (
+		args[0] !== "run" ||
+		command.length ||
+		!briefPath ||
+		!projectId ||
+		options.has("--reasoning") ||
+		options.has("--permission")
+	)
+		throw new Error(laneRunUsage);
+	if (
+		workItemId &&
+		(!deps.admitted || !deps.managedSession || !deps.sessionKey)
+	)
+		throw new Error(
+			"Use a dispatcher to run accepted Work under its own admitted Attempt",
+		);
+	const brief = readFileSync(briefPath, "utf8");
+	const managed =
+		(await deps.managedSession?.open()) ??
+		(await (async () => {
+			const runtime = new AgentRuntime(await adapter.load());
+			const session = await runtime.openSession({
+				cwd: deps.cwd ?? process.cwd(),
+				model: options.get("--model"),
+				settings: adapter.parseSettings(
+					JSON.parse(options.get("--model-options") ?? "{}"),
+				),
+				title: deps.label ?? "Local thread",
+			});
+			return { runtime, session };
+		})());
+	const { session } = managed;
+	const { sessionId } = session.snapshot();
+	const identity = session.identity;
+	const startedAt = new Date().toISOString();
+	const observed: LaneObservation = {
+		executor,
+		model: identity?.model ?? null,
+		provider: identity?.provider ?? null,
+		reasoningEffort: null,
+		brief: "",
+		startedAt,
+		heartbeatAt: startedAt,
+		finishedAt: null,
+		outcome: null,
+		tools: {},
+		usage: null,
+		finalMessage: "",
+		shas: [],
+		workItems: workItemId ? [workItemId] : [],
+		corrections: [],
+		source: "wrapper",
+		...(options.has("--rate-scope")
+			? { rateScope: options.get("--rate-scope")! }
+			: {}),
+	};
+	const label = (deps.label ?? "Local thread")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 120);
+	// Status is optional: a rejected report must not stop the turn or settlement.
+	const report = async (
+		state: "working" | "done" | "error",
+		telemetry: LaneObservation,
+	) => {
+		try {
+			await sendReport(
+				ReportWorkAgentSessionStatusInputSchema.parse({
+					harness: executor,
+					sessionKey: sessionId,
+					projectId,
+					workItemId,
+					state,
+					label,
+					summary: activityOutcomeText(telemetry.finalMessage)
+						.replace(/\s+/g, " ")
+						.slice(0, 200),
+					telemetry,
+				}),
+				scope,
+			);
+		} catch (error) {
+			process.stderr.write(`Agent observation failed: ${String(error)}\n`);
+		}
+	};
+	let observation: Promise<unknown> | undefined;
+	if (!workItemId && identity?.link) console.log(identity.link);
+	const result = await runSessionTurn(
+		managed,
+		brief,
+		{
+			...deps.managedSession,
+			onTurnStarted() {
+				deps.managedSession?.onTurnStarted?.();
+				if (workItemId) observation = report("working", observed);
+			},
+		},
+		{
+			...deps,
+			onUsage: (usage) => {
+				if (usage) deps.onRunnerSample?.({ model: observed.model, usage });
+			},
+		},
+	);
+	if (!workItemId) console.log(result.message);
+	const finishedAt = new Date().toISOString();
+	const telemetry: LaneObservation = {
+		...observed,
+		brief: brief.slice(0, 24000),
+		heartbeatAt: finishedAt,
+		finishedAt,
+		outcome: result.exit === 0 ? "succeeded" : "failed",
+		tools: result.tools ?? {},
+		usage: result.usage ?? null,
+		...(result.usageSamples?.length && { usageSamples: result.usageSamples }),
+		finalMessage: result.message.slice(-24000),
+	};
+	deps.onTelemetry?.(telemetry);
+	await observation;
+	await report(result.exit === 0 ? "done" : "error", telemetry);
+	return result.exit;
+}
