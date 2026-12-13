@@ -50,6 +50,14 @@ vi.mock("@tedix/db/queries/provider-installations", () => ({
 
 vi.mock("@tedix/db/queries/tedis", () => ({
 	getTediById: mocks.getTediById,
+	getTediByIdForOrganization: async (
+		db: unknown,
+		tediId: string,
+		organizationId: string,
+	) => {
+		const tedi = await mocks.getTediById(db, tediId);
+		return tedi?.organizationId === organizationId ? tedi : undefined;
+	},
 }));
 
 vi.mock("@tedix/db/queries/cognitive-runtime", () => ({
@@ -436,7 +444,7 @@ describe("tedi observability snapshot", () => {
 				to: TO,
 				limit: 10,
 			}),
-		).rejects.toThrow("Access denied to this tedi");
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(mocks.listTediObservabilityRows).not.toHaveBeenCalled();
 		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
 	});
@@ -574,7 +582,7 @@ describe("skill retrieval utility", () => {
 				to,
 				limit: 20,
 			}),
-		).rejects.toThrow("Access denied to this tedi");
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(mocks.listSkillRetrievalUtility).not.toHaveBeenCalled();
 	});
 });

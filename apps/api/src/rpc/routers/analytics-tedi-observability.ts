@@ -1,7 +1,11 @@
 import type { TediObservabilitySnapshot } from "@tedix/api-contract/schemas/analytics";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import type { TediObservabilityRuntimeRow } from "@tedix/db/queries/cognitive-runtime";
-import { getTediById } from "@tedix/db/queries/tedis";
+import {
+	getTediById,
+	getTediByIdForOrganization,
+} from "@tedix/db/queries/tedis";
+import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 
 export const OBSERVABILITY_MAX_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -10,21 +14,21 @@ export async function requireObservabilityTediAccess(
 	context: BaseContext,
 	tediId: string,
 ) {
-	const tedi = await getTediById(context.db, tediId);
+	const platform = isPlatformPrincipal(context);
+	if (!platform && context.tediId && context.tediId !== tediId) {
+		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
+	}
+	// Platform principals and a tedi reading itself without an organization
+	// resolve by id; every other caller reads only inside its organization.
+	const tedi =
+		platform || (!context.organizationId && context.tediId)
+			? await getTediById(context.db, tediId)
+			: await getTediByIdForOrganization(
+					context.db,
+					tediId,
+					requireOrgId(context),
+				);
 	if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-	if (isPlatformPrincipal(context)) return tedi;
-	if (context.tediId && context.tediId !== tediId) {
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
-	}
-	if (
-		context.organizationId &&
-		context.organizationId !== tedi.organizationId
-	) {
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
-	}
-	if (!context.organizationId && !context.tediId) {
-		throw createError(ErrorCodes.UNAUTHORIZED, "Organization context required");
-	}
 	return tedi;
 }
 

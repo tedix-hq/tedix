@@ -6,11 +6,15 @@ import {
 } from "../../services/voice-billing";
 import { implement } from "@orpc/server";
 import { voiceContract } from "@tedix/api-contract/contracts/voice";
-import { getTediById } from "@tedix/db/queries/tedis";
+import {
+	getTediById,
+	getTediByIdForOrganization,
+} from "@tedix/db/queries/tedis";
 import { synthesizeSpeech, type VoiceTtsEnv } from "@tedix/voice/tts";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import { requireOrgId } from "../org-scope";
 
 const voiceOs = implement(voiceContract).$context<BaseContext>();
 const authed = voiceOs.use(withAuth);
@@ -30,30 +34,24 @@ async function authorizeSpokenReplySubject(
 	subject: { type: "kernel" } | { type: "tedi"; tediId: string },
 ): Promise<{ organizationId: string; tediId: string | null }> {
 	if (subject.type === "kernel") {
-		if (!context.organizationId) {
-			throw createError(
-				ErrorCodes.UNAUTHORIZED,
-				"Organization context required",
-			);
-		}
-		return { organizationId: context.organizationId, tediId: null };
+		return { organizationId: requireOrgId(context), tediId: null };
 	}
 
-	const tedi = await getTediById(context.db, subject.tediId);
-	if (!tedi) {
-		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-	}
 	if (context.tediId && context.tediId !== subject.tediId) {
 		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
 	}
-	if (
-		context.organizationId &&
-		tedi.organizationId !== context.organizationId
-	) {
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
-	}
-	if (!context.organizationId && !context.tediId) {
-		throw createError(ErrorCodes.UNAUTHORIZED, "Organization context required");
+	// A tedi may speak as itself without an organization; everyone else reads
+	// the tedi only inside their own organization.
+	const tedi =
+		!context.organizationId && context.tediId
+			? await getTediById(context.db, subject.tediId)
+			: await getTediByIdForOrganization(
+					context.db,
+					subject.tediId,
+					requireOrgId(context),
+				);
+	if (!tedi) {
+		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 	}
 	return { organizationId: tedi.organizationId, tediId: tedi.id };
 }
