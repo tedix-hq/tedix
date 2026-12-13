@@ -27,7 +27,11 @@ function grantOutcome(body: string): "allowed" | "unavailable" | "other" {
 	try {
 		const json = JSON.parse(body)?.json;
 		if (json?.allowed === true) return "allowed";
-		if (json?.reason === "provider_unavailable") return "unavailable";
+		if (
+			json?.reason === "provider_unavailable" ||
+			json?.reason === "grant_store_busy"
+		)
+			return "unavailable";
 	} catch {}
 	return "other";
 }

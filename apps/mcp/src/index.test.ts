@@ -388,6 +388,43 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 	expect(apiFetch).not.toHaveBeenCalled();
 });
 
+it("backs off a busy grant store without issuing an OAuth challenge", async () => {
+	const grant =
+		await vi.importActual<typeof import("./human-mcp-grant")>(
+			"./human-mcp-grant",
+		);
+	const audience = "https://connect.mcp.tedix.dev/mcp";
+	const fetch = vi.fn(async () =>
+		Response.json({
+			json: { allowed: false, reason: "grant_store_busy", organizations: [] },
+		}),
+	);
+	const result = await grant.resolveHumanMcpSelection(
+		{
+			sub: "fixture-user",
+			iss: "https://auth.example.test",
+			exp: 2000000000,
+			aud: audience,
+			token_type: "access_token",
+			azp: "fixture-client",
+			dci: "fixture-consent",
+			scope: "mcp:apps.read",
+		},
+		createEnv({ API_SERVICE: { fetch } }),
+		{ audience, mcpServerId: "fixture-resource", multiOrganization: true },
+	);
+	if (result.ok) throw new Error("Busy grant store allowed access");
+	const response = grant.humanMcpGrantFailureResponse(
+		result,
+		new URL(audience).hostname,
+	);
+	expect(response.status).toBe(429);
+	expect(response.headers.get("Retry-After")).toBe("5");
+	expect(response.headers.has("WWW-Authenticate")).toBe(false);
+	expect(await response.json()).toMatchObject({ reason: "grant_store_busy" });
+	expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 describe("human MCP consent scope ceiling", () => {
 	it("denies an admin tool when the refreshed token exceeds the stored consent", async () => {
 		resolveGateway.mockResolvedValue({

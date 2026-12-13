@@ -49,8 +49,8 @@ export async function validateHumanMcpSelection(
 }
 
 /**
- * A grant that could not be checked is a retryable 503 and never asks the user
- * to reconnect. Policy denials do not start OAuth.
+ * Temporary grant failures ask the caller to retry without signing in again.
+ * Policy denials do not start OAuth.
  */
 export function humanMcpGrantFailureResponse(
 	result: Extract<HumanMcpSelectionResult, { ok: false }>,
@@ -67,6 +67,7 @@ export function humanMcpGrantFailureResponse(
 			},
 		);
 	}
+	const unavailableStatus = result.reason === "grant_store_busy" ? 429 : 503;
 	return Response.json(
 		result.unavailable
 			? {
@@ -86,7 +87,7 @@ export function humanMcpGrantFailureResponse(
 							: `Access denied (${result.reason}).`,
 				},
 		{
-			status: result.unavailable ? 503 : 403,
+			status: result.unavailable ? unavailableStatus : 403,
 			headers: result.unavailable ? { "Retry-After": "5" } : undefined,
 		},
 	);
@@ -224,7 +225,7 @@ export async function resolveHumanMcpSelection(
 	let failureKind: string | undefined;
 	let decision: HumanMcpGrantDecision | null = null;
 	// Only a dropped binding fetch is retried, once, inside the same budget.
-	// A 5xx or provider_unavailable answer means D1 or the provider is busy:
+	// A 5xx or an unavailable decision means D1 or the provider is busy:
 	// retrying adds load, and the gateway read cache holds that answer for
 	// five seconds anyway. Timeouts and 4xx answers are not retried either.
 	while (true) {
@@ -271,7 +272,7 @@ export async function resolveHumanMcpSelection(
 		return { ok: false, unavailable: true, reason: "grant_check_failed" };
 	if (!decision.allowed) {
 		const { reason } = decision;
-		if (reason === "provider_unavailable")
+		if (reason === "provider_unavailable" || reason === "grant_store_busy")
 			return { ok: false, unavailable: true, reason };
 		if (reason === "consent_obsolete" || reason === "provider_consent_missing")
 			return { ok: false, unavailable: false, invalidToken: true, reason };

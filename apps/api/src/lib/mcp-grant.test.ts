@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
 	disableMcpConsentSelection: vi.fn(),
 	getMcpConsentSelection: vi.fn(),
 	getMcpConsentGrant: vi.fn(),
+	finalizeMcpConsentGrant: vi.fn((db: unknown, key: unknown) =>
+		mocks.getMcpConsentGrant(db, key),
+	),
 	getMcpConsentPending: vi.fn(),
 	stageMcpConsentPending: vi.fn(),
 	promoteMcpConsentPending: vi.fn(),
@@ -88,8 +91,7 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 			touchDue: false,
 		};
 	},
-	finalizeMcpConsentGrant: (db: unknown, key: unknown) =>
-		mocks.getMcpConsentGrant(db, key),
+	finalizeMcpConsentGrant: mocks.finalizeMcpConsentGrant,
 	stageMcpConsentPending: mocks.stageMcpConsentPending,
 	promoteMcpConsentPending: mocks.promoteMcpConsentPending,
 	replaceMcpConsentSelection: mocks.replaceMcpConsentSelection,
@@ -660,6 +662,40 @@ describe("verifyHumanMcpGrant", () => {
 			).toBeNull();
 		}
 		expect(mocks.stageMcpConsentPending).not.toHaveBeenCalled();
+	});
+
+	it("retries a transient final read and checks whether the grant was revoked", async () => {
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
+		mocks.finalizeMcpConsentGrant
+			.mockRejectedValueOnce(new Error("D1_ERROR: database is locked"))
+			.mockResolvedValueOnce(null);
+		await expect(
+			verifyHumanMcpGrant({} as never, env, input),
+		).resolves.toMatchObject({
+			allowed: false,
+			reason: "consent_obsolete",
+		});
+		expect(mocks.finalizeMcpConsentGrant).toHaveBeenCalledTimes(2);
+	});
+
+	it("ends a stalled final check within the short budget without replaying it", async () => {
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
+		mocks.finalizeMcpConsentGrant.mockImplementationOnce(
+			() => new Promise(() => {}),
+		);
+		vi.useFakeTimers();
+		try {
+			const decision = verifyHumanMcpGrant({} as never, env, input);
+			await vi.advanceTimersByTimeAsync(1_250);
+			expect(mocks.finalizeMcpConsentGrant).toHaveBeenCalledTimes(1);
+			expect(VerifyHumanMcpGrantResultSchema.parse(await decision)).toEqual({
+				allowed: false,
+				reason: "grant_store_busy",
+				organizations: [],
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("ends access on the next request after a Tedix revoke or switch-off despite kept facts", async () => {

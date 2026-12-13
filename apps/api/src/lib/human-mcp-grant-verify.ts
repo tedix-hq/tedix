@@ -20,6 +20,11 @@ import {
 	finalizeMcpConsentGrant,
 } from "@tedix/db/queries/mcp-consent";
 import {
+	D1ReadTimeoutError,
+	isTransientD1ReadError,
+	withTransientD1ReadRetry,
+} from "@tedix/db/utils/d1-retry";
+import {
 	evaluateInboundClientPolicy,
 	parseStoredInboundClientPolicy,
 	recordInboundClientVerdict,
@@ -47,6 +52,7 @@ function deny(
  * while a Retry-After sleep is still running.
  */
 const PROVIDER_DEADLINE_MS = 10_000;
+const GRANT_FINALIZE_BUDGET_MS = 1_250;
 
 function providerFactsKey(
 	input: Pick<
@@ -132,7 +138,11 @@ export async function verifyHumanMcpGrant(
 		);
 		// A replica may not have a consent made moments ago, so it can only
 		// confirm access. Any refusal stays a retryable "unavailable".
-		if (route.replica && !decision.allowed)
+		if (
+			route.replica &&
+			!decision.allowed &&
+			decision.reason !== "grant_store_busy"
+		)
 			decision = deny("provider_unavailable");
 		if (inherited && decision.allowed)
 			decision = { ...decision, consentRevision: signed.consentRevision };
@@ -669,7 +679,7 @@ async function judgeLedger(
 		return deny("consent_obsolete");
 	// Activating a new approval writes, and so needs the primary.
 	if (pending && fromReplica) return deny("provider_unavailable");
-	let finalized: Awaited<ReturnType<typeof getMcpConsentGrant>> = null;
+	let finalized: Awaited<ReturnType<typeof getMcpConsentGrant>>;
 	try {
 		if (pending) {
 			await promoteMcpConsentPending(db, {
@@ -683,24 +693,31 @@ async function judgeLedger(
 		}
 		// A concurrent request may already have activated this revision, or a
 		// revoke may have won. Only an exact active grant can allow.
-		finalized = await readGrantState("finalize", () =>
-			finalizeMcpConsentGrant(
-				db,
-				grantKey,
-				ledger.touchDue && !pending && !fromReplica,
-			),
+		const touchDue = ledger.touchDue && !pending && !fromReplica;
+		finalized = await withTransientD1ReadRetry(
+			"mcp_grant.finalize",
+			() => finalizeMcpConsentGrant(db, grantKey, touchDue),
+			{
+				// Retry only a read that has already returned a transient error.
+				attempts: touchDue ? 1 : 2,
+				delayMs: 50 + Math.floor(Math.random() * 50),
+				timeoutMs: GRANT_FINALIZE_BUDGET_MS,
+			},
 		);
-		if (!finalized) return deny("consent_obsolete");
-		if (!matchesActive(finalized)) return deny("selection_mismatch");
-	} catch {
+	} catch (error) {
+		if (error instanceof D1ReadTimeoutError || isTransientD1ReadError(error))
+			return deny("grant_store_busy");
 		return deny("provider_unavailable");
+	} finally {
+		mark("finalize");
 	}
-	mark("finalize");
+	if (!finalized) return deny("consent_obsolete");
+	if (!matchesActive(finalized)) return deny("selection_mismatch");
 	return {
 		allowed: true,
 		reason: "active",
 		organizations,
-		allowedTools: finalized?.selectedTools ?? null,
+		allowedTools: finalized.selectedTools ?? null,
 		...(input.supportsConsentScopeCeiling ? { effectiveScopes } : {}),
 	};
 }

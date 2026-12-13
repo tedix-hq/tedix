@@ -31,6 +31,7 @@ export type HumanMcpGrantDecision =
 				| "scope_missing"
 				| "membership_missing"
 				| "client_not_allowed"
+				| "grant_store_busy"
 				| "provider_unavailable";
 			organizations: [];
 	  };
