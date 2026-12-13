@@ -1,0 +1,231 @@
+import { join } from "node:path";
+import { RUN_HEARTBEAT_FILE } from "./supervise-runners";
+import { isAttemptRefusal, isMissingAgentSession } from "./lease-renewer";
+import { type WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-agent-sessions";
+import {
+	type Receipt,
+	readLaneReceipts,
+	LEASE_BRIDGE_WINDOW_MS,
+	isSettlementOutcome,
+	receiptCostMicros,
+	attemptEnded,
+	needsLeaseAfterRestart,
+} from "./lane-receipts";
+import { alive } from "./lane-worktree";
+import type { WorkRunner } from "./runner-serve";
+
+export function leaseWritesStopped(receipt: Receipt) {
+	return receipt.leaseRejected || receipt.sessionRecovery === "pending";
+}
+
+export class RunnerLeases {
+	constructor(private readonly host: ReturnType<WorkRunner["leasesHost"]>) {}
+
+	/**
+	 * Renews the leases of runs a previous runner left until this runner takes
+	 * each one up. The orphan sweep that continues them comes after the policy,
+	 * probe and budget reads of a pass. On 11 Dec 2026 a runner restarting onto
+	 * an updated CLI reached it after more than six minutes; nine T3 runs that
+	 * were still working lost their five-minute leases and expired.
+	 */
+	bridgeLeftLeases() {
+		const checks: Promise<void>[] = [];
+		const wanted = new Set<string>();
+		if (Date.now() - this.host.startedAt < LEASE_BRIDGE_WINDOW_MS)
+			for (const row of readLaneReceipts(
+				this.host.directory,
+				this.host.receipts,
+			).receipts) {
+				const attemptId = row.attemptId;
+				if (
+					!attemptId ||
+					!needsLeaseAfterRestart(row) ||
+					row.sessionRecovery === "pending" ||
+					this.host.refusedBridges.has(attemptId) ||
+					this.host.settlements.has(this.host.settlementKey(row)) ||
+					this.host.running.has(row.itemId) ||
+					this.host.preparing.has(row.itemId)
+				)
+					continue;
+				wanted.add(attemptId);
+				if (this.host.bridgedLeases.has(attemptId)) continue;
+				checks.push(this.bridgeLease(row, attemptId));
+			}
+		for (const attemptId of this.host.bridgedLeases.keys())
+			if (!wanted.has(attemptId)) this.stopBridge(attemptId);
+		return Promise.all(checks);
+	}
+
+	private async bridgeLease(row: Receipt, attemptId: string) {
+		// Reserve the slot synchronously so a second restart waits for this
+		// batch. A handoff can cancel the check before it starts a watch.
+		let cancel: (() => void) | undefined;
+		const stop = () => cancel?.();
+		this.host.bridgedLeases.set(attemptId, stop);
+		try {
+			const attempt = await this.host.latestAttempt(row.itemId);
+			if (this.host.bridgedLeases.get(attemptId) !== stop) return;
+			// Full history resolves older or foreign Attempts in the orphan sweep.
+			if (
+				!attempt ||
+				attempt.id !== attemptId ||
+				attempt.externalSessionKey !== row.session
+			)
+				return this.stopBridge(attemptId);
+			if (attemptEnded(attempt)) {
+				this.stopBridge(attemptId);
+				this.host.refusedBridges.add(attemptId);
+				if (!row.t3Turn && (!row.pid || !alive(row.pid)))
+					this.host.archiveEndedRun(row, attempt);
+				return;
+			}
+			if (!(Date.parse(attempt.expiresAt ?? "") > Date.now()))
+				return this.stopBridge(attemptId);
+			const lost = (missing = false) => {
+				if (this.host.bridgedLeases.get(attemptId) !== stop) return;
+				if (missing) {
+					this.missingSession(row);
+					return;
+				}
+				// The previous runner may have settled and lost the reply.
+				// Let recovery read the outcome before changing its receipt.
+				if (row.phase === "settling" && isSettlementOutcome(row.outcome)) {
+					this.host.refusedBridges.add(attemptId);
+					this.stopBridge(attemptId);
+				} else this.rejectLease(row);
+			};
+			cancel = this.keepLease(row, lost);
+			this.host.renewLease(this.leaseIdentity(row)).catch((error) => {
+				if (isAttemptRefusal(error, "heartbeat"))
+					lost(isMissingAgentSession(error));
+				this.host.log("lease-bridge-failed", row.itemId, String(error));
+			});
+			this.host.log(
+				"lease-bridged",
+				row.itemId,
+				`Renewing Attempt ${attemptId} until this runner continues ${row.session}`,
+			);
+		} catch (error) {
+			if (this.host.bridgedLeases.get(attemptId) === stop)
+				this.stopBridge(attemptId);
+			this.host.log("lease-bridge-check-failed", row.itemId, String(error));
+		}
+	}
+
+	stopBridge(attemptId: string) {
+		this.host.bridgedLeases.get(attemptId)?.();
+		this.host.bridgedLeases.delete(attemptId);
+	}
+
+	missingSession(receipt: Receipt) {
+		if (receipt.attemptId) this.stopBridge(receipt.attemptId);
+		if (receipt.sessionRecovery === "attempted") {
+			receipt.note =
+				"Interrupted after losing the restored session. Checkout work retained.";
+			this.rejectLease(receipt);
+			return;
+		}
+		receipt.sessionRecovery = "pending";
+		delete receipt.recheckAt;
+		this.host.save(
+			this.host.path({ id: receipt.itemId, version: receipt.version }),
+			receipt,
+		);
+		this.host.log(
+			"session-missing",
+			receipt.itemId,
+			"Stopped lease writes until the original session can be resumed.",
+		);
+	}
+
+	rejectLease(receipt: Receipt) {
+		if (receipt.leaseRejected) return;
+		receipt.leaseRejected = true;
+		receipt.interrupted = true;
+		receipt.outcome = "expired";
+		if (receipt.attemptId) this.stopBridge(receipt.attemptId);
+		this.host.save(
+			this.host.path({ id: receipt.itemId, version: receipt.version }),
+			receipt,
+		);
+		this.host.log(
+			"lease-expired",
+			receipt.itemId,
+			"Attempt is no longer authoritative. Stopping this run.",
+		);
+	}
+
+	/** Only after the child has stopped. A rejected Attempt cannot settle remotely. */
+	releaseExpired(receipt: Receipt, ownRun = false) {
+		receipt.phase = "deferred";
+		receipt.outcome = "expired";
+		receipt.interrupted = true;
+		delete receipt.transportInterrupted;
+		delete receipt.pendingTurnEnd;
+		delete receipt.pendingCommitProof;
+		delete receipt.recheckAt;
+		this.host.save(
+			this.host.path({ id: receipt.itemId, version: receipt.version }),
+			receipt,
+		);
+		this.host.maintenance.scheduleCleanup(receipt, ownRun);
+	}
+
+	async renewRun(receipt: Receipt) {
+		if (receipt.leaseRejected) throw new Error("Attempt lease expired");
+		try {
+			return await this.host.renewLease(this.leaseIdentity(receipt));
+		} catch (error) {
+			if (isMissingAgentSession(error)) this.missingSession(receipt);
+			else if (isAttemptRefusal(error, "heartbeat")) this.rejectLease(receipt);
+			throw error;
+		}
+	}
+
+	/**
+	 * Renews the Attempt's lease every minute until the returned function is
+	 * called. The run's own renewal ends with its child process, while the
+	 * proof reads that follow wait their turn behind every other call of this
+	 * runner. On 15 Nov 2026 one such wait took five minutes: the server saw no
+	 * renewal for half the lease, recorded the run as stopped and took the task
+	 * off the ready list.
+	 */
+	keepLease(
+		receipt: Receipt,
+		lost = (missing = false) =>
+			missing ? this.missingSession(receipt) : this.rejectLease(receipt),
+	): () => void {
+		if (leaseWritesStopped(receipt)) return () => {};
+		return this.host.watchLease(
+			{
+				receipt: this.leaseIdentity(receipt),
+				heartbeatPath: join(this.host.directory, RUN_HEARTBEAT_FILE),
+			},
+			(event) => {
+				if (event.kind === "lost") lost(event.missingSession);
+				else if (event.kind === "log")
+					this.host.log(event.event, receipt.itemId, event.detail);
+			},
+		).stop;
+	}
+
+	leaseIdentity(receipt: Receipt): {
+		itemId: string;
+		attemptId?: string;
+		session?: string;
+		executorKey?: string;
+		costMicros?: number;
+		runnerSample?: WorkAttemptRunnerSample;
+	} {
+		const { itemId, attemptId, session, executorKey, runnerSample } = receipt;
+		const costMicros = receiptCostMicros(receipt);
+		return {
+			itemId,
+			attemptId,
+			session,
+			executorKey,
+			runnerSample,
+			...(costMicros === undefined ? {} : { costMicros }),
+		};
+	}
+}
