@@ -47,13 +47,21 @@ import { workAdmissions } from "../schema/work-factory";
 import type { DbClient } from "../client";
 import { createMigratedStore } from "./migrated-stores";
 import { organizationMembers } from "../schema/organization-members";
-import { externalAgentPrincipals } from "../schema/external-agent-identity";
+import {
+	externalAgentPrincipals,
+	externalAgentSessions,
+} from "../schema/external-agent-identity";
 import {
 	createWorkInteraction,
 	respondToWorkInteraction,
 } from "../queries/work-items/interactions";
 
 import { readWorkLeadTime } from "../queries/work-items/progress";
+import {
+	readAgentScorecardActivity,
+	readAgentScorecardHistory,
+} from "../queries/work-items/agent-scorecard";
+import { workAgentSessions } from "../schema/work-agent-sessions";
 
 const now = "2026-11-28T00:00:00.000Z";
 
@@ -194,6 +202,206 @@ for (const store of ["d1", "postgres"] as const)
 					observedAt,
 				),
 			).toEqual({ thisWeekMs: 50 * hour, lastWeekMs: null });
+		});
+
+		it("pairs scorecard Attempts with their sessions by either key form and start time", async () => {
+			const org = "scorecard-org";
+			await seedOrganization(db, org);
+			await seedOrganization(db, "scorecard-other-org");
+			await db.insert(coreTable(db, externalAgentPrincipals)).values({
+				id: "scorecard-agent",
+				organizationId: org,
+				key: "scorecard-agent",
+				displayName: "Agent",
+				credentialBindingType: "owner_user",
+				credentialBindingId: "ada",
+				createdByType: "user",
+				createdById: "ada",
+			});
+			await db.insert(coreTable(db, workItems)).values(
+				["wi-a", "wi-b"].map((id) => ({
+					id,
+					orgId: org,
+					title: id,
+					disposition: "accepted" as const,
+					admissionSpecRevision: `spec-${id}`,
+					createdAt: "2026-11-20T00:00:00.000Z",
+				})),
+			);
+			const expiresAt = "2026-11-29T00:00:00.000Z";
+			for (const [
+				id,
+				workItemId,
+				externalSessionKey,
+				attemptNumber,
+				startedAt,
+				finishedAt,
+			] of [
+				[
+					"att-bare",
+					"wi-a",
+					"bare-key",
+					1,
+					"2026-11-27T10:00:00.000Z",
+					"2026-11-27T11:00:00.000Z",
+				],
+				[
+					"att-prefixed",
+					"wi-a",
+					"claude:cc-key",
+					2,
+					"2026-11-27T12:00:00.000Z",
+					null,
+				],
+				[
+					"att-none",
+					"wi-b",
+					"missing-key",
+					1,
+					"2026-11-27T10:00:00.000Z",
+					null,
+				],
+			] as const) {
+				const executorSessionId = `executor-${id}`;
+				await db.insert(coreTable(db, externalAgentSessions)).values({
+					id: executorSessionId,
+					organizationId: org,
+					principalId: "scorecard-agent",
+					externalSessionKey,
+					harness: "codex",
+					harnessVersion: "1",
+					modelProvider: "test",
+					modelId: "test",
+					modelVersion: "1",
+					identitySource: "explicit",
+					startedAt,
+					lastSeenAt: startedAt,
+				});
+				const identity = {
+					orgId: org,
+					workItemId,
+					executorType: "external_agent" as const,
+					executorId: "scorecard-agent",
+					executorSessionId,
+					externalSessionKey,
+					expiresAt,
+				};
+				await db.insert(coreTable(db, workAdmissions)).values({
+					...identity,
+					id: `adm-${id}`,
+					workItemVersion: 1,
+					admissionSpecRevision: `spec-${workItemId}`,
+					decision: "admitted",
+					decidedAt: startedAt,
+					createdAt: startedAt,
+				});
+				await db.insert(coreTable(db, workAttempts)).values({
+					...identity,
+					id,
+					admissionId: `adm-${id}`,
+					attemptNumber,
+					runtimeState: finishedAt ? "finished" : "running",
+					outcome: finishedAt ? "succeeded" : null,
+					startedAt,
+					heartbeatAt: startedAt,
+					finishedAt,
+				});
+			}
+			const session = (
+				id: string,
+				organizationId: string,
+				harness: "codex" | "claude-code",
+				sessionKey: string,
+				workItemId: string,
+				startedAt: string,
+			) => ({
+				id,
+				organizationId,
+				userId: "ada",
+				harness,
+				sessionKey,
+				workItemId,
+				telemetry: {
+					startedAt,
+					model: "model-x",
+					usage: { input: 10, output: 5 },
+				} as never,
+				state: "working" as const,
+				stateSince: startedAt,
+				lastEventAt: startedAt,
+			});
+			await db
+				.insert(coreTable(db, workAgentSessions))
+				.values([
+					session(
+						"s-bare",
+						org,
+						"codex",
+						"bare-key",
+						"wi-a",
+						"2026-11-27 10:30:00",
+					),
+					session(
+						"s-late",
+						org,
+						"codex",
+						"bare-key-late",
+						"wi-a",
+						"2026-11-27T10:40:00.000Z",
+					),
+					session(
+						"s-after",
+						org,
+						"claude-code",
+						"bare-key",
+						"wi-a",
+						"2026-11-27T11:30:00.000Z",
+					),
+					session(
+						"s-cc",
+						org,
+						"claude-code",
+						"cc-key",
+						"wi-a",
+						"2026-11-27T12:05:00.000Z",
+					),
+					session(
+						"s-foreign",
+						"scorecard-other-org",
+						"codex",
+						"missing-key",
+						"wi-b",
+						"2026-11-27T10:30:00.000Z",
+					),
+				]);
+			const window = {
+				orgId: org,
+				since: "2026-11-26T00:00:00.000Z",
+				now: "2026-11-28T00:00:00.000Z",
+			};
+			const history = await readAgentScorecardHistory(db, {
+				...window,
+				qualityEvidence: false,
+			});
+			expect(
+				history.rows
+					.map((row) => [row.id, row.sessionId, row.inputTokens, row.model])
+					.sort(),
+			).toEqual([
+				["att-bare", "s-bare", 10, "model-x"],
+				["att-none", null, null, null],
+				["att-prefixed", "s-cc", 10, "model-x"],
+			]);
+			const activity = await readAgentScorecardActivity(db, window);
+			expect(
+				activity.localMetrics
+					.map((metric) => [metric.attemptId, metric.telemetryStartedAt])
+					.sort(),
+			).toEqual([
+				["att-bare", "2026-11-27 10:30:00"],
+				["att-bare", "2026-11-27T11:30:00.000Z"],
+				["att-prefixed", "2026-11-27T12:05:00.000Z"],
+			]);
 		});
 
 		describe("approval-simulations", () => {

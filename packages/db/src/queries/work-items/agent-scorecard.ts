@@ -39,6 +39,113 @@ const parseJsonValue = (value: unknown): unknown => {
 	}
 };
 
+/** Whole epoch seconds, read as SQLite `unixepoch` and Postgres `timestamptz` do. */
+const epochSeconds = (value: unknown): number | null => {
+	if (typeof value !== "string" || !value) return null;
+	const zoneless = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(
+		value,
+	);
+	const ms = Date.parse(zoneless ? `${value.replace(" ", "T")}Z` : value);
+	return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+};
+
+const SESSION_WORK_ID_CHUNK = 500;
+
+/**
+ * Sessions of the given Work Items. Postgres plans an Attempt/session join on
+ * an OR of key forms as a nested loop over every organization session, so the
+ * scorecard reads both sides separately and pairs them in code.
+ */
+async function readSessionsForWork(
+	db: DbQueryClient,
+	orgId: string,
+	workItemIds: string[],
+) {
+	const sessions = coreTable(db, d1Sessions);
+	const ids = [...new Set(workItemIds)];
+	const chunks: string[][] = [];
+	for (let at = 0; at < ids.length; at += SESSION_WORK_ID_CHUNK)
+		chunks.push(ids.slice(at, at + SESSION_WORK_ID_CHUNK));
+	const pages = await Promise.all(
+		chunks.map((chunk) =>
+			db
+				.select({
+					sessionId: sessions.id,
+					workItemId: sessions.workItemId,
+					harness: sessions.harness,
+					sessionKey: sessions.sessionKey,
+					telemetryStartedAt: jsonRead(db, sessions.telemetry, ["startedAt"]),
+					model: jsonRead(db, sessions.telemetry, ["model"]),
+					inputTokens: jsonRead(
+						db,
+						sessions.telemetry,
+						["usage", "input"],
+						"number",
+					).mapWith(nullableNumber),
+					outputTokens: jsonRead(
+						db,
+						sessions.telemetry,
+						["usage", "output"],
+						"number",
+					).mapWith(nullableNumber),
+					costUsd: jsonRead(
+						db,
+						sessions.telemetry,
+						["estimatedCostUsd"],
+						"number",
+					).mapWith(nullableNumber),
+				})
+				.from(sessions)
+				.where(
+					and(
+						eq(sessions.organizationId, orgId),
+						anyIds(db, sessions.workItemId, chunk),
+					),
+				),
+		),
+	);
+	const byWork = new Map<string, (typeof pages)[number]>();
+	for (const session of pages.flat()) {
+		if (!session.workItemId) continue;
+		const list = byWork.get(session.workItemId) ?? [];
+		list.push(session);
+		byWork.set(session.workItemId, list);
+	}
+	return byWork;
+}
+
+type WorkSessions = Awaited<ReturnType<typeof readSessionsForWork>>;
+
+/** An Attempt records either the bare host key or `<harness>:<key>`. */
+function sessionsForAttempt(
+	byWork: WorkSessions,
+	attempt: { workItemId: string; externalSessionKey: string | null },
+	window?: { startedAt: string; finishedAt: string },
+) {
+	const key = attempt.externalSessionKey;
+	if (!key) return [];
+	const from = window ? epochSeconds(window.startedAt) : null;
+	const to = window ? epochSeconds(window.finishedAt) : null;
+	return (byWork.get(attempt.workItemId) ?? []).filter((session) => {
+		const harness =
+			session.harness === "claude-code" ? "claude" : session.harness;
+		if (
+			session.sessionKey !== key &&
+			`${harness}:${session.sessionKey}` !== key
+		)
+			return false;
+		if (!window) return true;
+		const started = epochSeconds(session.telemetryStartedAt);
+		return (
+			started !== null &&
+			from !== null &&
+			to !== null &&
+			started >= from &&
+			started <= to
+		);
+	});
+}
+
 /** Start-time cohorts, scoped before aggregation; session reports can be overwritten. */
 export async function readAgentScorecardHistory(
 	db: DbQueryClient,
@@ -58,7 +165,6 @@ export async function readAgentScorecardHistory(
 ) {
 	const attempts = coreTable(db, d1Attempts);
 	const work = coreTable(db, d1Work);
-	const sessions = coreTable(db, d1Sessions);
 	const qualityEvidence = input.qualityEvidence ?? true;
 	const inWindow = (at: SQLWrapper) =>
 		and(
@@ -107,7 +213,7 @@ export async function readAgentScorecardHistory(
 				inWindow(interactions.createdAt),
 			),
 		);
-	const [rows, observations, asks] = await Promise.all([
+	const [attemptRows, observations, asks] = await Promise.all([
 		db
 			.select({
 				id: attempts.id,
@@ -126,62 +232,11 @@ export async function readAgentScorecardHistory(
 				tags: jsonRead(db, work.metadata, ["tags"], "json").mapWith(
 					parseJsonValue,
 				),
-				sessionId: sql<string | null>`${sessions.id}`.as(
-					"scorecard_session_id",
-				),
-				telemetryStartedAt: jsonRead(db, sessions.telemetry, ["startedAt"]),
-				model: jsonRead(db, sessions.telemetry, ["model"]),
-				inputTokens: jsonRead(
-					db,
-					sessions.telemetry,
-					["usage", "input"],
-					"number",
-				).mapWith(nullableNumber),
-				outputTokens: jsonRead(
-					db,
-					sessions.telemetry,
-					["usage", "output"],
-					"number",
-				).mapWith(nullableNumber),
-				costUsd: jsonRead(
-					db,
-					sessions.telemetry,
-					["estimatedCostUsd"],
-					"number",
-				).mapWith(nullableNumber),
 			})
 			.from(attempts)
 			.innerJoin(
 				work,
 				and(eq(work.orgId, attempts.orgId), eq(work.id, attempts.workItemId)),
-			)
-			.leftJoin(
-				sessions,
-				and(
-					eq(sessions.organizationId, attempts.orgId),
-					eq(sessions.workItemId, attempts.workItemId),
-					or(
-						eq(sessions.sessionKey, attempts.externalSessionKey),
-						eq(
-							sql`CASE WHEN ${sessions.harness} = 'claude-code' THEN 'claude' ELSE ${sessions.harness} END || ':' || ${sessions.sessionKey}`,
-							attempts.externalSessionKey,
-						),
-					),
-					gte(
-						unixTime(
-							db,
-							sql`(${jsonRead(db, sessions.telemetry, ["startedAt"])})`,
-						),
-						unixTime(db, attempts.startedAt),
-					),
-					lte(
-						unixTime(
-							db,
-							sql`(${jsonRead(db, sessions.telemetry, ["startedAt"])})`,
-						),
-						unixTime(db, sql`coalesce(${attempts.finishedAt}, ${input.now})`),
-					),
-				),
 			)
 			.where(
 				and(
@@ -199,6 +254,35 @@ export async function readAgentScorecardHistory(
 		qualityEvidence ? observationQuery : [],
 		qualityEvidence ? askQuery : [],
 	]);
+	const byWork = await readSessionsForWork(
+		db,
+		input.orgId,
+		attemptRows.map((row) => row.workItemId),
+	);
+	const noSession = {
+		sessionId: null,
+		telemetryStartedAt: null,
+		model: null,
+		inputTokens: null,
+		outputTokens: null,
+		costUsd: null,
+	};
+	const rows = attemptRows.flatMap((attempt) => {
+		const matches = sessionsForAttempt(byWork, attempt, {
+			startedAt: attempt.startedAt,
+			finishedAt: attempt.finishedAt ?? input.now,
+		});
+		if (!matches.length) return [{ ...attempt, ...noSession }];
+		return matches.map((session) => ({
+			...attempt,
+			sessionId: session.sessionId as string | null,
+			telemetryStartedAt: session.telemetryStartedAt,
+			model: session.model,
+			inputTokens: session.inputTokens,
+			outputTokens: session.outputTokens,
+			costUsd: session.costUsd,
+		}));
+	});
 	return { rows, observations, interactions: asks };
 }
 
@@ -220,7 +304,6 @@ export async function readAgentScorecardActivity(
 	const tedis = coreTable(db, d1Tedis);
 	const costs = coreTable(db, d1Costs);
 	const charges = coreTable(db, d1Charges);
-	const sessions = coreTable(db, d1Sessions);
 	const attempts = coreTable(db, d1Attempts);
 	const work = coreTable(db, d1Work);
 	const visibleWork = (workId: SQLWrapper) =>
@@ -260,7 +343,7 @@ export async function readAgentScorecardActivity(
 		machineCalls,
 		usage,
 		ledger,
-		localMetrics,
+		localAttempts,
 	] = await Promise.all([
 		db
 			.select({
@@ -386,41 +469,10 @@ export async function readAgentScorecardActivity(
 		db
 			.select({
 				attemptId: attempts.id,
-				telemetryStartedAt: jsonRead(db, sessions.telemetry, ["startedAt"]),
-				inputTokens: jsonRead(
-					db,
-					sessions.telemetry,
-					["usage", "input"],
-					"number",
-				).mapWith(nullableNumber),
-				outputTokens: jsonRead(
-					db,
-					sessions.telemetry,
-					["usage", "output"],
-					"number",
-				).mapWith(nullableNumber),
-				costUsd: jsonRead(
-					db,
-					sessions.telemetry,
-					["estimatedCostUsd"],
-					"number",
-				).mapWith(nullableNumber),
+				workItemId: attempts.workItemId,
+				externalSessionKey: attempts.externalSessionKey,
 			})
 			.from(attempts)
-			.innerJoin(
-				sessions,
-				and(
-					eq(sessions.organizationId, attempts.orgId),
-					eq(sessions.workItemId, attempts.workItemId),
-					or(
-						eq(sessions.sessionKey, attempts.externalSessionKey),
-						eq(
-							sql`CASE WHEN ${sessions.harness} = 'claude-code' THEN 'claude' ELSE ${sessions.harness} END || ':' || ${sessions.sessionKey}`,
-							attempts.externalSessionKey,
-						),
-					),
-				),
-			)
 			.where(
 				and(
 					eq(attempts.orgId, input.orgId),
@@ -429,6 +481,20 @@ export async function readAgentScorecardActivity(
 				),
 			),
 	]);
+	const byWork = await readSessionsForWork(
+		db,
+		input.orgId,
+		localAttempts.map((attempt) => attempt.workItemId),
+	);
+	const localMetrics = localAttempts.flatMap((attempt) =>
+		sessionsForAttempt(byWork, attempt).map((session) => ({
+			attemptId: attempt.attemptId,
+			telemetryStartedAt: session.telemetryStartedAt,
+			inputTokens: session.inputTokens,
+			outputTokens: session.outputTokens,
+			costUsd: session.costUsd,
+		})),
+	);
 	return {
 		agents,
 		homeRuns,
