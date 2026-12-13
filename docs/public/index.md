@@ -46,6 +46,7 @@ decision with the work.
 - [Keep chats, files and apps together in a workspace](./workspaces.md)
 - [Organize goals, projects and tasks](./how-work-is-organized.md)
 - [Answer questions and review decisions in Needs you](./needs-you.md)
+- [Add and manage tedis on the Team page](./team.md)
 - [See what an agent may do and who approves](./workers-and-governance.md)
 - [Look up Tedix terms](./concepts.md)
 
