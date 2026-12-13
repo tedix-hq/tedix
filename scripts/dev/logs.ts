@@ -238,6 +238,9 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					changedFields: source.changedFields,
 				}
 			: {}),
+		...(typeof source.statusLookup === "string"
+			? { statusLookup: source.statusLookup }
+			: {}),
 		workerOutcome: event.$workers?.outcome,
 		...error,
 		...(source.component === "tedi-runtime"
