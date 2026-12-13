@@ -125,6 +125,17 @@ export function requestOutput(
 	}
 	const { cardPresentation: legacyPresentation, ...sourceMetadata } =
 		row.metadata;
+	const triage = sourceMetadata.triage;
+	if (
+		sourceMetadata.source === "work-run-block" &&
+		triage &&
+		typeof triage === "object" &&
+		!Array.isArray(triage)
+	) {
+		// The withdrawn request belongs to a different recipient.
+		const { reroutedFrom: _reroutedFrom, ...visibleTriage } = triage;
+		sourceMetadata.triage = visibleTriage;
+	}
 	const currentPresentation =
 		presentation ??
 		(typeof row.metadata.cardRevision === "number"

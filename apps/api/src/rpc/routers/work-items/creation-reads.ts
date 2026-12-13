@@ -73,6 +73,7 @@ import {
 	listWorkItemRelations,
 } from "@tedix/db/queries/work-items/relations";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	prepareFactoryCycle,
 	replayFactoryCycle,
@@ -442,6 +443,18 @@ function groupWorkItemRelationships(
 	return grouped;
 }
 
+/**
+ * A run blocker can point at a system request addressed to a different
+ * principal. Its id is for readiness evaluation. Readers discover actionable
+ * request ids through the participant-scoped Work request lists.
+ */
+function workItemReadOutput<T extends { metadata: unknown }>(item: T): T {
+	const metadata = item.metadata;
+	if (!isRecord(metadata) || !isRecord(metadata.runBlock)) return item;
+	const { interactionId: _interactionId, ...runBlock } = metadata.runBlock;
+	return { ...item, metadata: { ...metadata, runBlock } };
+}
+
 const workList = authOs.list.use((options, input, done) =>
 	input?.includeRelationships
 		? AUTHZ.messagingRead(options, input, done)
@@ -556,7 +569,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				item.id,
 			) ?? { firstAttemptStartedAt: null };
 			return {
-				...item,
+				...workItemReadOutput(item),
 				projectName: item.projectId
 					? (projectNames.get(item.projectId) ?? null)
 					: null,
@@ -611,7 +624,7 @@ export const getManyProcedure = authOs.getMany
 		return {
 			items: ids.flatMap((id) => {
 				const row = byId.get(id);
-				return row ? [row] : [];
+				return row ? [workItemReadOutput(row)] : [];
 			}),
 			missingIds: ids.filter((id) => !byId.has(id)),
 		};
@@ -662,7 +675,7 @@ export const getByIdProcedure = authOs.getById.handler(
 		const workItem = await assertWorkItemAccess(context, id);
 		if ("view" in input && input.view) {
 			return {
-				workItem,
+				workItem: workItemReadOutput(workItem),
 				comments:
 					input.view === "comments"
 						? await listWorkItemComments(context.db, id)
@@ -700,7 +713,7 @@ export const getByIdProcedure = authOs.getById.handler(
 				}),
 			]);
 		return {
-			workItem,
+			workItem: workItemReadOutput(workItem),
 			relationPage: {
 				relations: relations.slice(0, relationLimit).map(workRelationEdge),
 				truncated: relations.length > relationLimit,

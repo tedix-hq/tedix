@@ -1137,6 +1137,44 @@ describe("Work interaction canonical actor projections", () => {
 		});
 	});
 
+	it("shows the replacement request without pointing its recipient at the withdrawn copy", async () => {
+		const { sqlite, other } = fixture();
+		try {
+			const withdrawn = "00000000-0000-4000-8000-000000000081";
+			const replacement = "00000000-0000-4000-8000-000000000082";
+			const insert = sqlite.prepare(`INSERT INTO work_interactions
+				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+				VALUES (?,?,?,'question','Review a Work blocker','Decide','system','tedix','user',?,?,?)`);
+			const createdAt = "2026-12-03T03:27:55.000Z";
+			insert.run(withdrawn, ORG_ID, WORK_ITEM_ID, "owner-id", createdAt, "{}");
+			insert.run(
+				replacement,
+				ORG_ID,
+				WORK_ITEM_ID,
+				"other-id",
+				createdAt,
+				JSON.stringify({
+					source: "work-run-block",
+					triage: { answerer: "delegate", reroutedFrom: withdrawn },
+				}),
+			);
+
+			const inbox = await other.listInbox({ limit: 50 });
+			expect(inbox.data.map((row) => row.request.id)).toEqual([replacement]);
+			expect(inbox.data[0]?.request.metadata.triage).toEqual({
+				answerer: "delegate",
+			});
+			expect(
+				(await other.get({ requestId: replacement })).request.metadata.triage,
+			).toEqual({ answerer: "delegate" });
+			await expect(other.get({ requestId: withdrawn })).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("reads stored system question IDs and skips an unreadable row instead of failing the page", async () => {
 		const { sqlite, owner } = fixture();
 		const insert = sqlite.prepare(`INSERT INTO work_interactions
