@@ -1,3 +1,4 @@
+import { createWorkspaceDataPorts } from "./workspace-data-ports";
 import { createWorkspaceBindings } from "./workspace-bindings";
 import { createWorkspaceStagedCalls } from "./workspace-staged-calls";
 import { createWorkspaceApprovals } from "./workspace-approvals";
@@ -34,10 +35,7 @@ import type {
 	WorkspaceFileRequest,
 	WorkspaceFileUndo,
 } from "@tedix/api-contract/schemas/workspace-file-action";
-import type {
-	StagedAppDraft,
-	WorkspacePublishAppDraft,
-} from "@tedix/api-contract/schemas/workspace-app-draft";
+import type { WorkspacePublishAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type {
 	AppOperations,
 	WorkspaceListAppOperations,
@@ -122,12 +120,7 @@ import {
 import type { ChangeRecord } from "@tedix/agent-governance/types";
 import { SqlAccountabilityAdapter, SqlComplianceAdapter } from "./adapters";
 import { type ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import {
-	type StagedCapture,
-	StagedChanges,
-	stagedDataPort,
-} from "./staged-changes";
-import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
+import { StagedChanges } from "./staged-changes";
 import { type AccountService } from "./accounts";
 import type { MachineService } from "./machine";
 import { type RunnerTurnPort } from "./runner-model";
@@ -144,8 +137,6 @@ import { callFailureText } from "./call-failure";
 import type { CreatedApp } from "./data-port";
 import { type FetchFn } from "./web";
 import { type WorkspaceImageAttachment } from "./attachments";
-import { TenantDataPort } from "./data-port-tenant";
-import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
 import {
 	boundedEventText,
 	EVENT_INPUT_CHARS,
@@ -161,11 +152,7 @@ import type {
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { ModelPort } from "./model";
 import type { WorkspaceStorage } from "./runtime";
-import {
-	createLoaderSandbox,
-	SANDBOX_TIMEOUT_MS,
-	validateWorkspaceAppSource,
-} from "./sandbox";
+import { createLoaderSandbox, SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { type AddedMessage, type TurnProgress } from "./turn-loop";
 import type { AgentRunReport } from "./run-report";
 import {
@@ -244,10 +231,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #running = new Map<string, AbortController>();
 	/** Applies during a model turn can satisfy a wait it has yet to declare. */
 	readonly #stagedReceipts = new Map<string, Map<string, string>>();
-	readonly #connectionInventories = new Map<
-		string,
-		Promise<AvailableWorkspaceConnection[]>
-	>();
 	/** The code run each running turn is waiting for; no entry between runs. */
 	readonly #codeRuns = new Map<string, WorkspaceCodeRun>();
 	/** Views each running turn has put in its answer. */
@@ -257,6 +240,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	#viewApp: { organizationId: string; slug: string } | null = null;
 	readonly #waiters = new Map<string, Array<() => void>>();
 
+	readonly #dataPorts: ReturnType<typeof createWorkspaceDataPorts>;
 	readonly #transfers: ReturnType<typeof createWorkspaceOutputTransfers>;
 
 	readonly #personChats: ReturnType<typeof createWorkspacePersonChats>;
@@ -360,6 +344,22 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			writesNeedApproval: true,
 		});
 		this.#staged = new StagedChanges(this.#store);
+		this.#dataPorts = createWorkspaceDataPorts({
+			env,
+			store: this.#store,
+			events: this.#events,
+			staged: this.#staged,
+			db: () => this.db as TenantStoreDb,
+			turn: this.#turn.bind(this),
+			accountService: () => this.accountService(),
+			publishAppDraft: (input) => this.publishAppDraft(input),
+			listAppOperations: (input) => this.listAppOperations(input),
+			runAppOperation: (input) => this.runAppOperation(input),
+			initializeOutputs: this.#initializeOutputs.bind(this),
+			commitOutput: (scope, outputId, write) =>
+				this.#projection.commitOutput(scope, outputId, write),
+			writeOutputs: (write) => this.#projection.writeOutputs(write),
+		});
 		this.#conversations = createWorkspaceConversations({
 			env,
 			ctx,
@@ -418,7 +418,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			runningTurnIn: this.#runningTurnIn.bind(this),
 			conversationRow: this.#conversations.conversationRow,
 			onlyOpenableBy: this.#onlyOpenableBy.bind(this),
-			tenantDataPort: this.#tenantDataPort.bind(this),
+			tenantDataPort: this.#dataPorts.tenantDataPort,
 			scheduleAlarm: this.#scheduleAlarm.bind(this),
 			subscribeConversationToWork: (link) =>
 				this.subscribeConversationToWork(link),
@@ -433,7 +433,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			staged: this.#staged,
 			browserSocketSession: this.#browserSocketSession.bind(this),
 			turn: this.#turn.bind(this),
-			tenantDataPort: this.#tenantDataPort.bind(this),
+			tenantDataPort: this.#dataPorts.tenantDataPort,
 			diagnostics: this.#diagnostics.bind(this),
 			control: this.#control.bind(this),
 			keepaliveMs: KEEPALIVE_MS,
@@ -538,12 +538,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			bindings: (...args) => this.#bindingCalls.bindings(...args),
 			queue: this.#queue,
 			deciding: this.#deciding,
-			tenantDataPort: this.#tenantDataPort.bind(this),
+			tenantDataPort: this.#dataPorts.tenantDataPort,
 		});
 
 		this.#bindingCalls = createWorkspaceBindings({
 			...workspace,
-			dataPort: this.#dataPort.bind(this),
+			dataPort: this.#dataPorts.dataPort,
 			turn: this.#turn.bind(this),
 			codeRuns: this.#codeRuns,
 			events: this.#events,
@@ -553,7 +553,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			memory: this.#memory,
 			workspaceFileAction: this.workspaceFileAction.bind(this),
 			linkConversationWork: this.#conversationWork.linkConversationWork,
-			turnConnections: this.#turnConnections.bind(this),
+			turnConnections: this.#dataPorts.turnConnections,
 			accountService: this.accountService.bind(this),
 			onlyOpenableBy: this.#onlyOpenableBy.bind(this),
 			personService: this.personService.bind(this),
@@ -574,7 +574,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			turnPolicy: this.#turnPolicy.bind(this),
 			stagedCalls: this.#stagedCalls,
 			diagnostics: this.#diagnostics.bind(this),
-			knownAppDraft: this.#knownAppDraft.bind(this),
+			knownAppDraft: this.#dataPorts.knownAppDraft,
 			approvals: this.#approvals,
 			keepaliveMs: KEEPALIVE_MS,
 		});
@@ -651,14 +651,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			codeTimeoutMs: this.codeTimeoutMs.bind(this),
 			takeQueuedMessages: this.takeQueuedMessages.bind(this),
 			approvals: this.#approvals,
-			showOpenAppDrafts: this.#showOpenAppDrafts.bind(this),
+			showOpenAppDrafts: this.#dataPorts.showOpenAppDrafts,
 			nameConversation: this.#conversations.nameConversation,
 			learnFromTurn: this.#learnFromTurn.bind(this),
 			queueRunReportRetry: this.#runReports.queueRunReportRetry,
 			forgetBrowserView: this.#forgetBrowserView.bind(this),
 			stagedReceipts: this.#stagedReceipts,
 			codeRuns: this.#codeRuns,
-			forgetTurnConnections: this.#forgetTurnConnections.bind(this),
+			forgetTurnConnections: this.#dataPorts.forgetTurnConnections,
 			viewsShown: this.#viewsShown,
 			toolImagesShown: this.#toolImagesShown,
 			turnPolicies: this.#turnPolicies,
@@ -677,7 +677,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			diagnostics: this.#diagnostics.bind(this),
 			store: this.#store,
 			turn: this.#turn.bind(this),
-			dataPort: this.#dataPort.bind(this),
+			dataPort: this.#dataPorts.dataPort,
 			staged: this.#staged,
 			modelCatalogEntries: this.#turnExecution.modelCatalogEntries,
 			takeGuestProfile: this.#takeGuestProfile.bind(this),
@@ -704,7 +704,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			configuredModels: this.configuredModels.bind(this),
 			personChatModelRef: this.personChatModelRef.bind(this),
 			localChatModels: this.#localChatModels.bind(this),
-			dataPort: this.#dataPort.bind(this),
+			dataPort: this.#dataPorts.dataPort,
 			continuationPrompt: this.#turnPlanning.continuationPrompt,
 			scheduleAlarm: this.#scheduleAlarm.bind(this),
 			execute: this.#execute.bind(this),
@@ -1116,7 +1116,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		if (status === "cancelled")
 			for (const message of this.#queue.queuedMessages(turn.conversation_id))
 				this.#queue.returnQueuedMessage(message);
-		this.#showOpenAppDrafts(turn.conversation_id, turn.turn_id);
+		this.#dataPorts.showOpenAppDrafts(turn.conversation_id, turn.turn_id);
 		if (status === "failed") {
 			workspaceLog.warn(`Workspace turn was stopped (${turn.turn_id})`, {
 				event: "workspace.turn_failed",
@@ -1136,7 +1136,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.#running.delete(turn.turn_id);
 		this.#forgetBrowserView(turn.conversation_id, turn.turn_id);
 		this.#codeRuns.delete(turn.turn_id);
-		this.#forgetTurnConnections(turn.turn_id);
+		this.#dataPorts.forgetTurnConnections(turn.turn_id);
 		this.#turnPolicies.delete(turn.turn_id);
 		this.#store.delete(`turn-checkpoint:${turn.turn_id}`);
 		this.#store.delete(`approve-all:${turn.turn_id}`);
@@ -1851,176 +1851,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#turnPlanning.history(conversationId, limit);
 	}
 
-	/**
-	 * The sender's connection inventory, read once per turn and shared by
-	 * resources.list(), available(), requestLink() and requestConnection().
-	 * A failed read is not kept, so a later call in the turn may retry.
-	 */
-	#turnConnections(scope: WorkspaceScope, turnId: string, userId: string) {
-		const key = `${turnId}:${userId}`;
-		let read = this.#connectionInventories.get(key);
-		if (!read) {
-			const api = this.accountService();
-			if (!api.availableConnections)
-				return Promise.reject(new Error("Connection discovery is unavailable"));
-			read = Promise.resolve(api.availableConnections({ ...scope, userId }));
-			this.#connectionInventories.set(key, read);
-			read.catch(() => {
-				if (this.#connectionInventories.get(key) === read)
-					this.#connectionInventories.delete(key);
-			});
-		}
-		return read;
-	}
-
-	#forgetTurnConnections(turnId: string) {
-		for (const key of this.#connectionInventories.keys())
-			if (key.startsWith(`${turnId}:`)) this.#connectionInventories.delete(key);
-	}
-
-	/**
-	 * The data a binding reads and writes. In a conversation it shows that
-	 * conversation's staged changes; with `staging`, file writes only reach
-	 * them.
-	 */
-	#dataPort(
-		scope: WorkspaceScope,
-		actorKind: ActorKind,
-		turn?: { conversationId: string; turnId: string },
-		policy?: TurnPolicy,
-		staging?: StagedCapture,
-	) {
-		const port = this.#tenantDataPort(scope, actorKind, turn, policy);
-		return turn
-			? stagedDataPort(port, this.#staged, turn.conversationId, staging)
-			: port;
-	}
-
-	#tenantDataPort(
-		scope: WorkspaceScope,
-		actorKind: ActorKind,
-		turn?: { conversationId: string; turnId: string },
-		policy?: Pick<TurnPolicy, "shared"> &
-			Partial<Pick<TurnPolicy, "mode" | "personSent">>,
-	) {
-		// The person who started the turn, also when a guest tedi answers it.
-		const started = turn ? this.#turn(turn.turnId) : undefined;
-		return new TenantDataPort({
-			...scope,
-			tenant: this.db as TenantStoreDb,
-			core: coreQueryDb(this.env),
-			bucket: this.env.R2_BUCKET,
-			workspaceFiles: this.env.SKILL_ARTIFACTS,
-			actorKind,
-			actingUserId: started?.actor_kind === "user" ? started.actor_id : null,
-			availableConnections:
-				turn && started?.actor_kind === "user"
-					? () => this.#turnConnections(scope, turn.turnId, started.actor_id)
-					: undefined,
-			// The person sent it and nobody else can open the workspace.
-			personScope: policy ? !policy.shared : false,
-			approvalMode: policy?.mode,
-			answeringTediId: started?.tedi_id ?? null,
-			conversationId: turn?.conversationId,
-			agentTurnId: turn?.turnId,
-			appDraftStaged: turn
-				? (draft) => {
-						this.#store.put(
-							`app-draft:${turn.conversationId}:${draft.proposalId}`,
-							draft,
-						);
-						const cardKey = `app-draft-card:${draft.proposalId}`;
-						if (policy?.mode !== "auto" || this.#store.get<boolean>(cardKey)) {
-							this.#store.put(cardKey, true);
-							this.#events.append(turn.conversationId, {
-								type: "app_draft.staged",
-								turnId: turn.turnId,
-								draft,
-							});
-							return;
-						}
-						// In Auto the agent publishes next, so no card yet. The turn
-						// shows one when it ends with this draft still unpublished.
-						const openKey = `app-draft-open:${turn.turnId}`;
-						this.#store.put(openKey, [
-							...(this.#store.get<StagedAppDraft[]>(openKey) ?? []).filter(
-								(open) => open.proposalId !== draft.proposalId,
-							),
-							draft,
-						]);
-					}
-				: undefined,
-			publishAppDraft: async (input) => {
-				if (!turn || !started || !policy?.personSent || policy.mode !== "auto")
-					throw new Error("Accept and publish this draft on its chat card.");
-				const draft = await this.#knownAppDraft(scope, turn, input);
-				if (
-					!draft ||
-					draft.appId !== input.appId ||
-					draft.sequence !== input.expectedSequence
-				)
-					throw new Error(
-						"Draft changed or was not staged by this conversation",
-					);
-				const published = await this.publishAppDraft({
-					...input,
-					...scope,
-					conversationId: turn.conversationId,
-					turnId: turn.turnId,
-					userId: started.actor_id,
-				});
-				const openKey = `app-draft-open:${turn.turnId}`;
-				this.#store.put(
-					openKey,
-					(this.#store.get<StagedAppDraft[]>(openKey) ?? []).filter(
-						(open) => open.proposalId !== input.proposalId,
-					),
-				);
-				return published;
-			},
-			// App steps run as the person who sent the turn; the API re-checks
-			// their workspace access and the app's grants on every call.
-			listAppOperations:
-				turn && started?.actor_kind === "user" && policy?.personSent
-					? (input) =>
-							this.listAppOperations({
-								...input,
-								...scope,
-								turnId: turn.turnId,
-								userId: started.actor_id,
-							})
-					: undefined,
-			runAppOperation:
-				turn && started?.actor_kind === "user" && policy?.personSent
-					? (input) =>
-							this.runAppOperation({
-								...input,
-								...scope,
-								turnId: turn.turnId,
-								userId: started.actor_id,
-							})
-					: undefined,
-			validateAppSource: (files, date) =>
-				validateWorkspaceAppSource(this.env.LOADER, files, date),
-			assertWorkspaceAuthority: () => this.#initializeOutputs(scope),
-			commitOutput: (outputId, write) =>
-				this.#projection.commitOutput(scope, outputId, write),
-			commitResource: (write) => this.#projection.writeOutputs(write),
-			// Saves through the API notify there; the agent's saves land here.
-			notifyOutputRevision: (notice) =>
-				notifyOutputRevision(
-					{
-						db: coreQueryDb(this.env),
-						rooms: this.env.COLLAB_ROOM,
-						env: this.env,
-						development: this.env.ENVIRONMENT === "development",
-					},
-					scope,
-					notice,
-				),
-		});
-	}
-
 	async #followFile(
 		turnId: string,
 		conversationId: string,
@@ -2266,52 +2096,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	protected chatDestinationService(): ChatDestinationService {
 		return this.env.API_SERVICE as unknown as ChatDestinationService;
-	}
-
-	/**
-	 * Before a turn ends: the card for each app draft it staged in Auto and did
-	 * not publish, so the person can accept or discard it from the chat.
-	 */
-	/**
-	 * The draft a publish names, as this conversation staged it. A draft staged
-	 * before chats kept draft cards has no record here, so it is read from its
-	 * proposal and kept: the publish can then show its card.
-	 */
-	async #knownAppDraft(
-		scope: WorkspaceScope,
-		turn: { conversationId: string; turnId: string },
-		input: { appId?: unknown; proposalId?: unknown } | undefined,
-	): Promise<StagedAppDraft | undefined> {
-		if (typeof input?.proposalId !== "string") return undefined;
-		const key = `app-draft:${turn.conversationId}:${input.proposalId}`;
-		const kept = this.#store.get<StagedAppDraft>(key);
-		if (kept || typeof input.appId !== "string") return kept;
-		const open = await this.#dataPort(scope, "user", {
-			conversationId: turn.conversationId,
-			turnId: turn.turnId,
-		})
-			.openAppDraft(input.appId)
-			.catch(() => undefined);
-		if (open?.proposalId !== input.proposalId) return undefined;
-		this.#store.put(key, open);
-		return open;
-	}
-
-	#showOpenAppDrafts(conversationId: string, turnId: string) {
-		const openKey = `app-draft-open:${turnId}`;
-		const open = this.#store.get<StagedAppDraft[]>(openKey);
-		if (!open) return;
-		this.#store.delete(openKey);
-		for (const draft of open) {
-			const cardKey = `app-draft-card:${draft.proposalId}`;
-			if (this.#store.get<boolean>(cardKey)) continue;
-			this.#store.put(cardKey, true);
-			this.#events.append(conversationId, {
-				type: "app_draft.staged",
-				turnId,
-				draft,
-			});
-		}
 	}
 
 	protected workspaceFileAction(
