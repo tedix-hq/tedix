@@ -956,8 +956,14 @@ export class RuntimeAdmissionDO {
 				!Array.isArray(journal.attempts) ||
 				journal.attempts.some((raw) => {
 					const a = record(raw);
+					const sealedInterruption =
+						stem === "pi-accounting:" &&
+						a.phase === "unknown" &&
+						a.usage === null &&
+						a.interruptedReceiptSealed === true &&
+						a.effectsSealed === true;
 					return (
-						a.phase !== "completed" ||
+						(a.phase !== "completed" && !sealedInterruption) ||
 						a.acknowledged !== true ||
 						(a.effectsStarted === true && a.effectsSealed !== true)
 					);

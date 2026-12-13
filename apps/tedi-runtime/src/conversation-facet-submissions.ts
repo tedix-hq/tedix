@@ -343,7 +343,9 @@ export const conversationSubmissions = {
 		if ((owned && owned.role !== "assistant") || (!owned && !delegatedStop))
 			throw new Error("Native Pi answer ownership mismatch");
 		await this["accounting"].begin(pending.configuration.runId);
-		await this["accounting"].assertComplete();
+		await this["accounting"].assertComplete({
+			recoverInterrupted: Boolean(owned),
+		});
 		const text = assistantMessageText(owned?.parts ?? []);
 		const ceiling = resolveFacetStepCeiling(this.state.maxSteps);
 		const checkpoint = await this["accounting"].inspect(

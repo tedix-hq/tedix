@@ -63,6 +63,8 @@ interface Attempt {
 	effectIds?: string[];
 	effectTools?: Record<string, string>;
 	effectsSealed?: boolean;
+	/** An owned conversation answer survived a reset that interrupted this attempt. */
+	interruptedReceiptSealed?: true;
 	/** Provider-generated call identities retained before Pi enters its tool phase. */
 	generatedToolCallIds?: string[];
 }
@@ -119,6 +121,7 @@ export class PiAccountingError extends Error {
 export class PiTurnAccounting {
 	private fault: Error | null = null;
 	private activeAttempt: string | null = null;
+	private readonly liveProviderAttempts = new Set<string>();
 	private runId: string | null = null;
 	private toolFence: Promise<void> = Promise.resolve();
 	private receiptFence: Promise<void> = Promise.resolve();
@@ -164,6 +167,9 @@ export class PiTurnAccounting {
 						) ||
 						typeof attempt.acknowledged !== "boolean" ||
 						typeof attempt.effectsStarted !== "boolean" ||
+						(attempt.interruptedReceiptSealed !== undefined &&
+							(attempt.interruptedReceiptSealed !== true ||
+								attempt.phase !== "unknown")) ||
 						(attempt.effectsSealed !== undefined &&
 							typeof attempt.effectsSealed !== "boolean") ||
 						(attempt.effectIds !== undefined &&
@@ -403,6 +409,7 @@ export class PiTurnAccounting {
 			await this.authority.assertActive(runId);
 			attempt.phase = "started";
 			await this.save(checkpoint);
+			this.liveProviderAttempts.add(attempt.id);
 			this.activeAttempt = attempt.id;
 			return {
 				ordinal: started,
@@ -495,9 +502,17 @@ export class PiTurnAccounting {
 		});
 		const receivedUsage = { ...usage },
 			receivedCalls = [...toolCallIds];
-		return this.serialize(() =>
-			this.persistProviderReceipt(receivedUsage, receivedCalls, captured),
-		);
+		return this.serialize(async () => {
+			try {
+				await this.persistProviderReceipt(
+					receivedUsage,
+					receivedCalls,
+					captured,
+				);
+			} finally {
+				this.liveProviderAttempts.delete(captured.attemptId);
+			}
+		});
 	}
 
 	/** A Pi tool task can recover after the provider phase; bind its exact stored attempt. */
@@ -582,6 +597,7 @@ export class PiTurnAccounting {
 					});
 			} else {
 				if (attempt.phase === "unknown") attempt.acknowledged = false;
+				delete attempt.interruptedReceiptSealed;
 				attempt.generatedToolCallIds = calls;
 				attempt.phase = "completed";
 				attempt.usage = { ...usage };
@@ -606,13 +622,36 @@ export class PiTurnAccounting {
 		return this.inspect(this.runId);
 	}
 
-	async assertComplete(): Promise<void> {
-		return this.serialize(() => this.sealComplete());
+	async assertComplete(options?: {
+		recoverInterrupted: boolean;
+	}): Promise<void> {
+		return this.serialize(() => this.sealComplete(options?.recoverInterrupted));
 	}
 
-	private async sealComplete(): Promise<void> {
+	private async sealComplete(recoverInterrupted = false): Promise<void> {
 		const checkpoint = await this.current();
 		this.assertHealthy(checkpoint);
+		if (recoverInterrupted) {
+			let recovered = false;
+			for (const attempt of checkpoint.attempts) {
+				if (
+					(attempt.phase !== "started" && attempt.phase !== "unknown") ||
+					this.liveProviderAttempts.has(attempt.id) ||
+					attempt.interruptedReceiptSealed
+				)
+					continue;
+				if (attempt.effectsStarted && !attempt.effectsSealed)
+					throw new Error(
+						"Interrupted tool effects require reconciliation before recovery",
+					);
+				// Pi retained the owned answer. Preserve any interrupted call's
+				// reservation and acknowledge it with unknown usage before sealing.
+				attempt.phase = "unknown";
+				attempt.interruptedReceiptSealed = true;
+				recovered = true;
+			}
+			if (recovered) await this.save(checkpoint);
+		}
 		await this.flush(checkpoint);
 		if (
 			checkpoint.attempts.some(

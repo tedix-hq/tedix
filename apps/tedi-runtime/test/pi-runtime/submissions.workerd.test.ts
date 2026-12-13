@@ -122,6 +122,53 @@ describe("native Pi provider and durable storage", () => {
 			expect((await accounting.usage()).totalTokens).toBe(300);
 		});
 	});
+	it("seals an interrupted inference reservation when an owned answer survives a reset", async () => {
+		const name = crypto.randomUUID();
+		const runId = "interrupted-receipt";
+		const agent = await fixture(name);
+		const original = await agent.turn(runId);
+		const before = await inspect(agent, runId);
+		const attemptId = await runInDurableObject(agent, async (actual, ctx) => {
+			// Recreate the recovery boundary between native Pi's durable answer
+			// and committing the facet result, with an earlier unsettled call.
+			const { configuration, text } = actual["configuredTurn"](runId);
+			const accounting = actual["accounting"];
+			const { providerAttempt } = await accounting.prepareProviderAttempt(
+				runId,
+				{ messages: [text], estimatedTokens: 25 },
+				{},
+			);
+			await expect(
+				accounting.assertComplete({ recoverInterrupted: true }),
+			).rejects.toThrow("Inference ended without a durable usage receipt");
+			await ctx.storage.delete(`facet-submission-result:${runId}`);
+			await ctx.storage.put("pi-facet-pending-submission", {
+				configuration,
+				submissionId: runId,
+				priorTurnCount: original.priorTurnCount,
+				turnInput: { text },
+			});
+			return providerAttempt.attemptId;
+		});
+		await abortAllDurableObjects();
+		const reopened = await fixture(name);
+		const recovered = await reopened.turn(runId);
+		expect(recovered.result.assistantText).toBe(original.result.assistantText);
+		expect(recovered.result.usage).toBeUndefined();
+		const after = await inspect(reopened, runId);
+		expect(after.requests).toEqual(before.requests);
+		expect(after.effects).toBe(before.effects);
+		expect(after.budget.usedTokens).toBe(before.budget.usedTokens + 25);
+		expect(
+			after.checkpoint.attempts.find(({ id }) => id === attemptId),
+		).toMatchObject({
+			phase: "unknown",
+			usage: null,
+			acknowledged: true,
+			effectsSealed: true,
+			interruptedReceiptSealed: true,
+		});
+	});
 	it("keeps repeated Workers AI call IDs distinct across durable tool rounds and eviction", async () => {
 		const name = crypto.randomUUID();
 		const agent = await fixture(name);
@@ -828,7 +875,22 @@ it("checks child operation completion against its real parent-run accounting che
 		await expect(adapter.prepareEvidence("complete", original)).rejects.toThrow(
 			/unsettled|accounting/,
 		);
-		await state.storage.put("pi-accounting:accounting-base", checkpoint!);
+		await state.storage.put("pi-accounting:accounting-base", {
+			...checkpoint,
+			attempts: [
+				...checkpoint!.attempts,
+				{
+					id: "interrupted-provider",
+					estimatedTokens: 25,
+					phase: "unknown",
+					usage: null,
+					acknowledged: true,
+					effectsStarted: false,
+					effectsSealed: true,
+					interruptedReceiptSealed: true,
+				},
+			],
+		});
 		const evidence = await adapter.prepareEvidence("complete", original);
 		expect(adapter.gate.completeTurn({ ...original, evidence }).status).toBe(
 			"completed",
