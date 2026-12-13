@@ -21,7 +21,7 @@ const VERDICT_PREFIX = "pre-push-verdict: ";
 const FAILED_TEST = /^\s*(?:FAIL\s|\(fail\)\s)/gm;
 /** The line each runner prints once per timed-out test or hook. */
 const TIMED_OUT =
-	/^\s*(?:Error: (?:Test|Hook) timed out in \d+ ?ms|\^ this test timed out after \d+ ?ms)/gm;
+	/^\s*(?:(?:(?:Test|Hook)Timeout)?Error: (?:Test|Hook) timed out in \d+ ?ms|\^ this test timed out after \d+ ?ms)/gm;
 /**
  * A rejection no timeout explains, whatever else the output holds. A change
  * that makes a test hang reads as a timeout; it still blocks, and the

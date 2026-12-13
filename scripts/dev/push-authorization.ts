@@ -110,7 +110,10 @@ export function authorizePush(
 			const session = trailer(root, sha, "Agent-Session");
 			if (!UUID.test(workId) || !/^[a-z][a-z0-9-]*:\S+$/.test(session))
 				throw new Error(`${sha}: invalid Work or session trailer`);
-			const work = row(read(["work", "context", workId, "--json"]));
+			// "context" also reads readiness and a lossy copy of the same
+			// Attempt we must fetch in full below.
+			const detail = row(read(["work", "get", workId, "--json"]));
+			const work = row(detail.workItem ?? detail);
 			const ledger = row(
 				read(["work", "attempts", workId, "--limit", "1", "--json"]),
 			);
@@ -203,7 +206,7 @@ if (import.meta.main) {
 				if (
 					args === command &&
 					command[0] === "work" &&
-					command[1] === "context" &&
+					command[1] === "get" &&
 					/Reference not found: #\/\$defs\//.test(failure)
 				) {
 					// The native result schema can fail before returning the Work.

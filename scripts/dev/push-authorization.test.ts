@@ -93,8 +93,8 @@ function fixture() {
 	const read = (args: string[]) =>
 		args[0] === "auth"
 			? auth
-			: args[1] === "context"
-				? work
+			: args[1] === "get"
+				? { workItem: work }
 				: { data: [attempt] };
 	return {
 		root,
@@ -150,12 +150,12 @@ if (process.env.EXPIRE_DURING_CHECK) {
 printf '%s\t%s\n' "$1 $2 $3 $4" "$PWD" >> "$AUTH_CALLS"
 case "$5 $6" in
   'auth status') reply=auth ;;
-  'work context')
+  'work get')
     if [ "$WORK_SCHEMA_ERROR" = 1 ]; then
       printf '%s\n' '{"message":"Reference not found: #/$defs/__schema0"}'
       exit 2
     fi
-    reply=work
+    reply=detail
     ;;
   code\ *) reply=work ;;
   'work attempts') reply=attempts ;;
@@ -172,6 +172,7 @@ printf '%s\n' "$body"
 			writeFileSync(join(data, `${name}.json`), `${JSON.stringify(body)}\n`);
 		writeResponse("auth", f.auth);
 		writeResponse("work", f.work);
+		writeResponse("detail", { workItem: f.work });
 		const expired = { ...f.attempt, expiresAt: "2000-01-01T00:00:00Z" };
 		writeResponse("expired", { data: [expired] });
 		const calls = join(root, "calls");
