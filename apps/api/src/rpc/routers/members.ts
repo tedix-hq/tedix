@@ -21,6 +21,7 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	acceptInvite,
 	getMemberById,
+	getMemberByIdForOrganization,
 	getMembersByOrganization,
 	listMemberRepresentatives,
 	listTedisByMemberDescopeUserIds,
@@ -649,16 +650,12 @@ export const getMemberContract = authedMembersOs.getMember
 		await requireOrganizationAccess(context, organizationId);
 
 		// Get member from D1
-		const member = await getMemberById(db, memberId);
+		const member = await getMemberByIdForOrganization(db, {
+			organizationId,
+			memberId,
+		});
 		if (!member) {
 			throw createError(ErrorCodes.NOT_FOUND, "Member not found");
-		}
-
-		if (member.organizationId !== organizationId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Member does not belong to this organization",
-			);
 		}
 
 		const [resolved] = await resolveMemberIdentities(db, organizationId, [
@@ -868,16 +865,12 @@ export const updateMemberRoleContract = authedMembersOs.updateMemberRole
 		}
 
 		// Get member from D1
-		const member = await getMemberById(db, memberId);
+		const member = await getMemberByIdForOrganization(db, {
+			organizationId,
+			memberId,
+		});
 		if (!member) {
 			throw createError(ErrorCodes.NOT_FOUND, "Member not found");
-		}
-
-		if (member.organizationId !== organizationId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Member does not belong to this organization",
-			);
 		}
 
 		// Cannot act on a member who outranks you (an admin must not modify an owner).
@@ -964,15 +957,12 @@ export const setMemberPermissionsContract = authedMembersOs.setMemberPermissions
 		await requireOrganizationAccess(context, organizationId);
 		requireAdminOrOwner(context);
 
-		const member = await getMemberById(db, memberId);
+		const member = await getMemberByIdForOrganization(db, {
+			organizationId,
+			memberId,
+		});
 		if (!member) {
 			throw createError(ErrorCodes.NOT_FOUND, "Member not found");
-		}
-		if (member.organizationId !== organizationId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Member does not belong to this organization",
-			);
 		}
 
 		// An admin must not edit an owner's authority.
@@ -1025,16 +1015,12 @@ export const removeMemberContract = authedMembersOs.removeMember
 		requireAdminOrOwner(context);
 
 		// Get member from D1
-		const member = await getMemberById(db, memberId);
+		const member = await getMemberByIdForOrganization(db, {
+			organizationId,
+			memberId,
+		});
 		if (!member) {
 			throw createError(ErrorCodes.NOT_FOUND, "Member not found");
-		}
-
-		if (member.organizationId !== organizationId) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Member does not belong to this organization",
-			);
 		}
 
 		// Cannot act on a member who outranks you; and cannot remove an owner
@@ -1148,8 +1134,11 @@ export const setMemberIdentityContract = authedMembersOs.setMemberIdentity
 	.handler(async ({ input, context }) => {
 		await requireOrganizationAccess(context, input.organizationId);
 		requireAdminOrOwner(context);
-		const member = await getMemberById(context.db, input.memberId);
-		if (!member || member.organizationId !== input.organizationId) {
+		const member = await getMemberByIdForOrganization(context.db, {
+			organizationId: input.organizationId,
+			memberId: input.memberId,
+		});
+		if (!member) {
 			throw createError(
 				ErrorCodes.NOT_FOUND,
 				"Member not found in this organization",
