@@ -25,7 +25,7 @@ import {
 	CapabilityLinkEntityError,
 	CapabilityParentError,
 	createCapability,
-	getCapabilityById,
+	getCapabilityByIdForOrganization,
 	getCapabilityBySlug,
 	getCapabilityCoverage,
 	getCapabilityTree,
@@ -55,13 +55,13 @@ async function assertCapabilityAccess(
 	context: BaseContext,
 	capabilityId: string,
 ): Promise<OrgCapability> {
-	const capability = await getCapabilityById(context.db, capabilityId);
+	const capability = await getCapabilityByIdForOrganization(
+		context.db,
+		requireOrgIdOrInput(context),
+		capabilityId,
+	);
 	if (!capability) {
 		throw createError(ErrorCodes.NOT_FOUND, "Capability not found");
-	}
-	const orgId = requireOrgIdOrInput(context);
-	if (capability.organizationId !== orgId) {
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this capability");
 	}
 	return capability;
 }
