@@ -37,6 +37,7 @@ import type { DerivedRuntimeEventSink } from "./k2-derived-events";
 /** DO-storage prefix for ledger events awaiting durable publication. */
 export const LEDGER_OUTBOX_PREFIX = "ledger-outbox:";
 const BLOCKED_PREFIX = "ledger-delivery-blocked:";
+const OUTBOX_PAGE_SIZE = 8;
 /** Spacing between outbox redrive sweeps (seconds). */
 export const LEDGER_OUTBOX_REDRIVE_SECONDS = 300;
 /** Terminal attempts before an explicit exhausted alert; evidence stays queued. */
@@ -150,21 +151,16 @@ export class RuntimeEventOutbox {
 	}
 	/** Read-only diagnostic; never redrives, publishes, or exposes event payloads. */
 	async inspectRun(runId: string): Promise<RuntimeEventOutboxRunSnapshot> {
-		const [entries, marker] = await Promise.all([
-			this.deps.storage.list<LedgerOutboxEntry>({
-				prefix: LEDGER_OUTBOX_PREFIX,
-			}),
-			this.deps.storage.get<{ pending: number; unknownDelivery?: boolean }>(
-				`${BLOCKED_PREFIX}${runId}`,
-			),
-		]);
+		const marker = await this.deps.storage.get<{
+			pending: number;
+			unknownDelivery?: boolean;
+		}>(`${BLOCKED_PREFIX}${runId}`);
 		let observational = 0;
 		let terminal = 0;
 		let oldestPendingAt: number | null = null;
 		let maxRedrives = 0;
 		const kinds: Record<string, number> = {};
-		for (const entry of entries.values()) {
-			if (entry.event.runId !== runId) continue;
+		for await (const [, entry] of this.entries(runId)) {
 			if (entry.class === "observational") observational++;
 			else terminal++;
 			kinds[entry.event.kind] = (kinds[entry.event.kind] ?? 0) + 1;
@@ -207,16 +203,32 @@ export class RuntimeEventOutbox {
 		return next;
 	}
 
-	private async hydrate(): Promise<void> {
-		this.hydrated ??= this.deps.storage
-			.list<LedgerOutboxEntry>({ prefix: LEDGER_OUTBOX_PREFIX })
-			.then((rows) => {
-				for (const key of rows.keys()) this.persisted.add(key);
-			})
-			.catch((error) => {
-				this.hydrated = undefined;
-				throw error;
+	/** Legacy storage keys need not include runId. Scan without caching payloads. */
+	private async *entries(runId?: string) {
+		let startAfter: string | undefined;
+		for (;;) {
+			const page = await this.deps.storage.list<LedgerOutboxEntry>({
+				prefix: LEDGER_OUTBOX_PREFIX,
+				startAfter,
+				limit: OUTBOX_PAGE_SIZE,
+				noCache: true,
 			});
+			for (const [key, entry] of page) {
+				startAfter = key;
+				if (runId === undefined || entry.event.runId === runId)
+					yield [key, entry] as const;
+			}
+			if (page.size < OUTBOX_PAGE_SIZE) return;
+		}
+	}
+
+	private async hydrate(): Promise<void> {
+		this.hydrated ??= (async () => {
+			for await (const [key] of this.entries()) this.persisted.add(key);
+		})().catch((error) => {
+			this.hydrated = undefined;
+			throw error;
+		});
 		await this.hydrated;
 	}
 
@@ -432,6 +444,7 @@ export class RuntimeEventOutbox {
 		const pending = await this.deps.storage.list({
 			prefix: LEDGER_OUTBOX_PREFIX,
 			limit: 1,
+			noCache: true,
 		});
 		if (pending.size > 0) await this.deps.scheduleRedrive();
 	}
@@ -447,35 +460,16 @@ export class RuntimeEventOutbox {
 			.map(([, promise]) => promise);
 		if (waiting.length > 0) await Promise.allSettled(waiting);
 
-		const allEntries = await this.deps.storage.list<LedgerOutboxEntry>({
-			prefix: LEDGER_OUTBOX_PREFIX,
-		});
-		const entries = new Map(
-			[...allEntries].filter(
-				([, entry]) => !runId || entry.event.runId === runId,
-			),
-		);
-		const blocked =
-			this.blockedRuns.has(runId ?? "") ||
-			(runId
-				? Boolean(await this.deps.storage.get(`${BLOCKED_PREFIX}${runId}`))
-				: this.blockedRuns.size > 0 ||
-					(await this.deps.storage.list({ prefix: BLOCKED_PREFIX })).size > 0);
-
-		if (entries.size === 0) return !blocked;
-		const platform = await this.deps.platform();
-		if (!platform) {
-			await this.deps.scheduleRedrive();
-			return false;
-		}
-		let remaining = 0;
-		for (const [key, entry] of entries) {
+		let platform: RuntimeEventSink | null | undefined;
+		let remaining = false;
+		for await (const [key, entry] of this.entries(runId || undefined)) {
 			// The terminal lane owns its own retry schedule; a flush must not burn
 			// its budget or block a settle behind a degraded API.
 			if (entry.class !== "observational") continue;
-			if (!retry) {
-				remaining++;
-				continue;
+			if (retry) platform ??= await this.deps.platform();
+			if (!platform) {
+				remaining = true;
+				break;
 			}
 			try {
 				await platform.recordRuntimeEvent(entry.event);
@@ -483,11 +477,19 @@ export class RuntimeEventOutbox {
 				await this.deps.storage.delete(key);
 				this.persisted.delete(key);
 			} catch {
-				remaining++;
+				remaining = true;
 			}
 		}
-		if (remaining > 0) await this.deps.scheduleRedrive();
-		return remaining === 0 && !blocked;
+		if (remaining) {
+			await this.deps.scheduleRedrive();
+			return false;
+		}
+		return runId
+			? !this.blockedRuns.has(runId) &&
+					!(await this.deps.storage.get(`${BLOCKED_PREFIX}${runId}`))
+			: this.blockedRuns.size === 0 &&
+					(await this.deps.storage.list({ prefix: BLOCKED_PREFIX, limit: 1 }))
+						.size === 0;
 	}
 
 	/**
@@ -507,39 +509,26 @@ export class RuntimeEventOutbox {
 	}
 
 	private async redriveOnce(runId?: string): Promise<boolean> {
-		const allEntries = await this.deps.storage.list<LedgerOutboxEntry>({
-			prefix: LEDGER_OUTBOX_PREFIX,
-		});
-		const entries = new Map(
-			[...allEntries].filter(
-				([, entry]) => runId === undefined || entry.event.runId === runId,
-			),
-		);
-		if (entries.size === 0) return false;
-		const platform = await this.deps.platform();
-		let remaining = 0;
-		const ordered = [...entries].sort(
-			(a, b) =>
-				Number(a[1].class !== "observational") -
-				Number(b[1].class !== "observational"),
-		);
-		for (const [key, pending] of ordered) {
+		let platform: RuntimeEventSink | undefined;
+		let remaining = false;
+		for await (const [key, pending] of this.redriveEntries(runId)) {
+			platform ??= (await this.deps.platform()) ?? undefined;
+			if (!platform) return true;
+			const sink = platform;
 			await this.serialize(pending.event.runId ?? "", async () => {
-				const entry = await this.deps.storage.get<LedgerOutboxEntry>(key);
+				const entry = await this.deps.storage.get<LedgerOutboxEntry>(key, {
+					noCache: true,
+				});
 				if (!entry) return;
 				if (
 					entry.class !== "observational" &&
 					!(await this.flush(entry.event.runId, false))
 				) {
-					remaining++;
-					return;
-				}
-				if (!platform) {
-					remaining++;
+					remaining = true;
 					return;
 				}
 				try {
-					await platform.recordRuntimeEvent(entry.event);
+					await sink.recordRuntimeEvent(entry.event);
 					this.publishDerivedAfterCanonical(entry.event);
 					await this.deps.storage.delete(key);
 					this.persisted.delete(key);
@@ -574,7 +563,7 @@ export class RuntimeEventOutbox {
 							...entry,
 							redrives: budgetFor(entry),
 						});
-						remaining++;
+						remaining = true;
 						return;
 					}
 
@@ -582,11 +571,25 @@ export class RuntimeEventOutbox {
 						...entry,
 						redrives,
 					});
-					remaining++;
+					remaining = true;
 				}
 			});
 		}
-		return remaining > 0;
+		return remaining;
+	}
+
+	private async *redriveEntries(runId?: string) {
+		let hasTerminal = false;
+		for await (const row of this.entries(runId)) {
+			if (row[1].class === "observational") yield row;
+			else hasTerminal = true;
+		}
+		// Keep observations ahead of terminals even when they span pages.
+		if (hasTerminal) {
+			for await (const row of this.entries(runId)) {
+				if (row[1].class !== "observational") yield row;
+			}
+		}
 	}
 
 	/** Fire the background publish and register it for `flush`. */

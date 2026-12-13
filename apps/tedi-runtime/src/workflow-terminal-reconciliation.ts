@@ -2,6 +2,7 @@
 
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { scrubText } from "@tedix/context-core/trace-safety";
+import { isDurableObjectTurnResetError } from "./durable-object-recovery";
 
 export const WORKFLOW_TERMINAL_RECONCILE_DELAY_SECONDS = 30;
 export const WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS = 20;
@@ -36,6 +37,7 @@ export async function armWorkflowTerminalReconciliation(
 			{ idempotent: true, retry: { maxAttempts: 3 } },
 		);
 	} catch (error) {
+		if (isDurableObjectTurnResetError(error)) throw error;
 		console.warn(
 			`[isolate.workflow] terminal reconciliation arm failed id=${workflowInstanceId}`,
 			{ exception: exceptionTopology(error) },

@@ -27,11 +27,13 @@ class FakeStorage {
 	async list<T>(opts: {
 		prefix: string;
 		limit?: number;
+		startAfter?: string;
+		noCache?: boolean;
 	}): Promise<Map<string, T>> {
 		const out = new Map<string, T>();
-		for (const [key, value] of this.rows) {
-			if (key.startsWith(opts.prefix)) {
-				out.set(key, value as T);
+		for (const key of [...this.rows.keys()].sort()) {
+			if (key.startsWith(opts.prefix) && key > (opts.startAfter ?? "")) {
+				out.set(key, this.rows.get(key) as T);
 				if (out.size === opts.limit) break;
 			}
 		}
@@ -380,6 +382,37 @@ function harness(
 	await cold.redrive();
 	assert.deepEqual(
 		recorded.slice(1).map((e) => e.kind),
+		["tool.completed", "run.completed"],
+	);
+	assert.equal(h.storage.rows.size, 0);
+}
+
+// A large backlog is read in bounded, uncached pages, with terminals still
+// fenced behind observations on later pages and stored under legacy keys.
+{
+	const h = harness(null);
+	const list = h.storage.list.bind(h.storage);
+	h.storage.list = async (opts) => {
+		assert.ok(opts.limit && opts.limit <= 8);
+		assert.equal(opts.noCache, true);
+		return list(opts);
+	};
+	await h.storage.put(`${LEDGER_OUTBOX_PREFIX}a-terminal`, {
+		event: event("commitments", "terminal", "run.completed"),
+		redrives: 0,
+		firstDroppedAt: Date.now(),
+	} satisfies LedgerOutboxEntry);
+	for (let index = 0; index < 18; index++) {
+		await h.storage.put(`${LEDGER_OUTBOX_PREFIX}z-legacy-${index}`, {
+			event: event(index === 9 ? "commitments" : "another-run", String(index)),
+			redrives: 0,
+			firstDroppedAt: Date.now(),
+			class: "observational",
+		} satisfies LedgerOutboxEntry);
+	}
+	assert.equal(await h.outbox.redrive(), false);
+	assert.deepEqual(
+		h.recorded.filter((e) => e.runId === "commitments").map((e) => e.kind),
 		["tool.completed", "run.completed"],
 	);
 	assert.equal(h.storage.rows.size, 0);
@@ -966,7 +999,11 @@ for (const failed of [false, true]) {
 	assert.equal(await h.outbox.redriveRun(""), false);
 	assert.deepEqual(h.recorded, []);
 	assert.equal(await h.outbox.redriveRun("replayed"), false);
-	assert.deepEqual(h.recorded, [...original.slice(1), original[0]]);
+	assert.deepEqual(h.recorded.at(-1), original[0]);
+	assert.deepEqual(
+		new Set(h.recorded.slice(0, -1)),
+		new Set(original.slice(1)),
+	);
 	assert.equal(h.storage.rows.size, 1);
 	assert.equal((await h.outbox.inspectRun("other-run")).observational, 1);
 	await h.outbox.redriveRun("replayed");

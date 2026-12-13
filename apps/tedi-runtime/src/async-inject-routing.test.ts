@@ -190,11 +190,20 @@ const post = (path: string, body: unknown) =>
 		ctx: { storage },
 		async schedule(...args: unknown[]) {
 			scheduled.push(args);
+			if (scheduled.length === 1)
+				throw new Error(
+					"Durable Object's isolate exceeded its memory limit and was reset",
+				);
 			return { id: "terminal-watchdog" };
 		},
 	});
+	await assert.rejects(
+		agent.markChatWorkflowStarted(WORKFLOW_ID, RUN_ID),
+		/exceeded its memory limit/,
+	);
 	assert.equal(await agent.markChatWorkflowStarted(WORKFLOW_ID, RUN_ID), true);
-	assert.equal(scheduled.length, 1);
+	assert.equal(scheduled.length, 2);
+	assert.deepEqual(scheduled[0], scheduled[1]);
 	assert.equal(scheduled[0]?.[1], "reconcileChatWorkflowTerminal");
 	assert.deepEqual(scheduled[0]?.[2], {
 		workflowInstanceId: WORKFLOW_ID,

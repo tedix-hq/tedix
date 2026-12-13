@@ -405,6 +405,34 @@ async function reconcileProbe(
 		});
 	return { agent, calls, storage };
 }
+
+// The scheduler must see a reset so it retries the same poll in a fresh alarm.
+for (const failingMethod of ["getWorkflowStatus", "schedule"] as const) {
+	const context = { runId: "run-1", sessionKey: "main" };
+	const { agent, calls, storage } = await reconcileProbe(context, {
+		status: "running",
+	});
+	const reset = new Error(
+		"SQL query failed: Durable Object's isolate exceeded its memory limit and was reset.",
+	);
+	const input = { workflowInstanceId: "wf-1", attempt: 1 };
+	Object.assign(agent, {
+		async [failingMethod]() {
+			throw reset;
+		},
+	});
+	await assert.rejects(
+		agent.reconcileChatWorkflowTerminal(input),
+		(e) => e === reset,
+	);
+	assert.deepEqual(calls, []);
+	assert.deepEqual(storage.data.get("wfctx:wf-1"), context);
+
+	const fresh = await reconcileProbe(context, { status: "complete" });
+	assert.equal(await fresh.agent.reconcileChatWorkflowTerminal(input), true);
+	assert.deepEqual(fresh.calls, ["complete:wf-1"]);
+}
+
 for (const options of [{ admitted: false }]) {
 	const probe = await reconcileProbe(
 		{ runId: "run-1", sessionKey: "main" },

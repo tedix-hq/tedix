@@ -32,7 +32,10 @@ import {
 import type { AgentTediDO } from "./do";
 import type { State } from "./runtime-state";
 import { type RecoverableCodemodeRuntimeHandle } from "./durable-codemode-recovery";
-import { isTransientWorkflowRedriveError } from "./durable-object-recovery";
+import {
+	isDurableObjectTurnResetError,
+	isTransientWorkflowRedriveError,
+} from "./durable-object-recovery";
 import { turnRetryDelaySeconds } from "./facet-turn-admission";
 import {
 	buildRunId,
@@ -417,9 +420,7 @@ export const runtimeWorkflow = {
 		},
 	): Promise<boolean> {
 		const key = `wfctx:${input.workflowInstanceId}`;
-		const context = await this.ctx.storage
-			.get<WorkflowDispatchContext>(key)
-			.catch(() => undefined);
+		const context = await this.ctx.storage.get<WorkflowDispatchContext>(key);
 		if (!context) return false;
 
 		let nativeStatus: InstanceStatus | undefined;
@@ -429,6 +430,9 @@ export const runtimeWorkflow = {
 				input.workflowInstanceId,
 			);
 		} catch (e) {
+			// The scheduler preserves this job for a fresh isolate when a reset
+			// escapes. A reset isolate cannot reliably write the successor poll.
+			if (isDurableObjectTurnResetError(e)) throw e;
 			console.warn(
 				`[isolate.workflow] terminal reconciliation status failed id=${input.workflowInstanceId}`,
 				{ exception: exceptionTopology(e) },
@@ -491,6 +495,7 @@ export const runtimeWorkflow = {
 				{ idempotent: true, retry: { maxAttempts: 3 } },
 			);
 		} catch (e) {
+			if (isDurableObjectTurnResetError(e)) throw e;
 			// The SDK may deliver another attempt callback, completion still seals
 			// success, and the coarse orphan reconciler remains the last safety net.
 			// Never turn a local scheduling failure into a false native terminal.
@@ -568,6 +573,7 @@ export const runtimeWorkflow = {
 				`[isolate.workflow] re-drove transient-reset workflow id=${workflowInstanceId} redrive=${nextRedriveCount}/${WORKFLOW_TERMINAL_MAX_REDRIVES}: ${error}`,
 			);
 		} catch (e) {
+			if (isDurableObjectTurnResetError(e)) throw e;
 			// A restart that itself fails must not leave the run un-terminalized —
 			// seal the honest failure so the kernel/Home sees a fast terminal.
 			console.warn(
@@ -588,6 +594,7 @@ export const runtimeWorkflow = {
 				{ idempotent: true, retry: { maxAttempts: 3 } },
 			);
 		} catch (e) {
+			if (isDurableObjectTurnResetError(e)) throw e;
 			console.warn(
 				`[isolate.workflow] re-drive reconcile re-arm failed id=${workflowInstanceId}`,
 				{ exception: exceptionTopology(e) },
@@ -688,18 +695,17 @@ export const runtimeWorkflow = {
 			await this.clearWorkflowDispatch(workflowInstanceId, "cancelled");
 			return false;
 		}
-		const existing = await this.ctx.storage
-			.get<WorkflowDispatchContext>(`wfctx:${workflowInstanceId}`)
-			.catch(() => undefined);
-		if (!existing || existing.runId !== runId || existing.startedAt)
-			return true;
-		await this.ctx.storage.put<WorkflowDispatchContext>(
-			`wfctx:${workflowInstanceId}`,
-			{
+		const key = `wfctx:${workflowInstanceId}`;
+		const existing = await this.ctx.storage.get<WorkflowDispatchContext>(key);
+		if (!existing || existing.runId !== runId) return true;
+		if (!existing.startedAt) {
+			await this.ctx.storage.put<WorkflowDispatchContext>(key, {
 				...existing,
 				startedAt: Date.now(),
-			},
-		);
+			});
+		}
+		// A checkpoint retry after a reset must arm the poll even if startedAt
+		// already committed. The scheduler deduplicates the pending poll.
 		await armWorkflowTerminalReconciliation(
 			workflowInstanceId,
 			this.schedule.bind(this),
