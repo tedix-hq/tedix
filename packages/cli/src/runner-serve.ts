@@ -259,7 +259,6 @@ import {
 	readLaneReceipts,
 	hasSettledOutcome,
 	retainsInterruptedWork,
-	hasRetryCheckout,
 	isSettlementOutcome,
 	receiptCostMicros,
 	undeclaredResultClaimsScopeDone,
@@ -333,6 +332,7 @@ import {
 	RunnerStoppingError,
 } from "./runner-admission";
 import { runSessionTurn } from "./runner-session";
+import { createLaneStorage } from "./lane-storage";
 
 class RunnerIdentityApprovalError extends Error {}
 
@@ -418,6 +418,21 @@ function runsPinnedModel(model: string, pin: string) {
 
 export class WorkRunner {
 	private static antigravityPathLogged = false;
+
+	private readonly storage: ReturnType<typeof createLaneStorage>;
+	private storageHost() {
+		return {
+			options: this.options,
+			deps: this.deps,
+			ownerEnv: this.ownerEnv,
+			directory: this.directory,
+			receipts: this.receipts,
+			log: this.log,
+			releasedAttempts: this.releasedAttempts,
+			maintenance: this.maintenance,
+		};
+	}
+
 	private running = new Map<string, Promise<void>>();
 	private restartDeadline?: number;
 	private identityReads = new Set<Promise<void>>();
@@ -428,7 +443,6 @@ export class WorkRunner {
 	private readonly proof: LaneResultProof;
 	private readonly call: DispatcherCall;
 	private receipts = new Map<string, { stamp: string; row: Receipt }>();
-	private reportedInvalidReceipts = new Set<string>();
 	/** Missing checkouts already logged, by Attempt and path, once per loss. */
 	private reportedMissingCheckouts = new Set<string>();
 	private releasedAttempts = new Map<string, Receipt>();
@@ -498,10 +512,6 @@ export class WorkRunner {
 		}
 	>();
 	private ownerEnv = laneChildEnv();
-	private repositorySources?: {
-		expiresAt: number;
-		byName: Promise<Map<string, string>>;
-	};
 	private deps: RunnerDeps;
 	private preflight: ReturnType<typeof cachedExecutorPreflight>;
 	private renewLease: ReturnType<typeof createLaneHeartbeat>;
@@ -630,6 +640,7 @@ export class WorkRunner {
 		this.settlement = new RunnerSettlement(this.settlementHost());
 		this.admission = new RunnerAdmission(this.admissionHost());
 		this.placement = new RunnerToolChoice(this.placementHost());
+		this.storage = createLaneStorage(this.storageHost());
 	}
 	stop = () => {
 		this.stopping = true;
@@ -828,38 +839,14 @@ export class WorkRunner {
 			Math.min(until ?? Number.POSITIVE_INFINITY, now + HELD_ITEM_RECHECK_MS),
 		);
 	}
-	/** Refresh local registrations so a new source can unblock an unchanged Work revision. */
 	private registeredSources(): Promise<Map<string, string>> {
-		const now = Date.now();
-		if (!this.repositorySources || this.repositorySources.expiresAt <= now) {
-			const folders = [
-				this.options.repo,
-				...this.deps.sourceFolders(this.ownerEnv),
-			];
-			this.repositorySources = {
-				expiresAt: now + 30_000,
-				byName: Promise.all(
-					[...new Set(folders)].map(async (folder) => ({
-						folder,
-						name: await this.deps.repository(folder).catch(() => undefined),
-					})),
-				).then((sources) => {
-					const byName = new Map<string, string>();
-					for (const { folder, name } of sources)
-						if (name && !byName.has(name.toLowerCase()))
-							byName.set(name.toLowerCase(), folder);
-					return byName;
-				}),
-			};
-		}
-		return this.repositorySources.byName;
+		return this.storage.registeredSources();
 	}
-	private async sourceFor(required: string) {
-		return (await this.registeredSources()).get(required.toLowerCase());
+	private sourceFor(required: string) {
+		return this.storage.sourceFor(required);
 	}
-	private async availableRepository(item: DispatchItem) {
-		const required = requiredRepository(item);
-		return required && (await this.sourceFor(required)) ? required : undefined;
+	private availableRepository(item: DispatchItem) {
+		return this.storage.availableRepository(item);
 	}
 	/** Project-only runners can keep the server filter. Repository runners
 	 * check the Work's target after listing, including across projects. */
@@ -886,7 +873,7 @@ export class WorkRunner {
 		return reason;
 	}
 	private path(item: Pick<DispatchItem, "id" | "version">) {
-		return join(this.directory, `${item.id}-${item.version}.json`);
+		return this.storage.path(item);
 	}
 	private readonly leases: RunnerLeases;
 	private leasesHost() {
@@ -910,48 +897,11 @@ export class WorkRunner {
 			watchLease: this.watchLease,
 		};
 	}
-
 	private scanReceipts() {
-		const scan = readLaneReceipts(this.directory, this.receipts);
-		const blockers = new Map<string, string>();
-		for (const { file, workItemIds, reason } of scan.invalid) {
-			if (!this.reportedInvalidReceipts.has(file))
-				this.log("receipt-blocked", workItemIds[0], reason);
-			for (const id of workItemIds) blockers.set(id, reason);
-		}
-		this.reportedInvalidReceipts = new Set(scan.invalid.map((row) => row.file));
-		return { receipts: scan.receipts, blockers };
+		return this.storage.scanReceipts();
 	}
 	private save(path: string, receipt: Receipt) {
-		if (
-			receipt.attemptId &&
-			this.releasedAttempts.has(receipt.attemptId) &&
-			this.releasedAttempts.get(receipt.attemptId) !== receipt
-		)
-			return;
-		if (
-			receipt.phase === "settled" ||
-			receipt.phase === "failed" ||
-			(receipt.phase === "deferred" && hasRetryCheckout(receipt))
-		)
-			receipt.retentionSettledAt ??= Date.now();
-		else delete receipt.retentionSettledAt;
-		let previouslyHeld = false;
-		if (receipt.held && existsSync(path)) {
-			try {
-				previouslyHeld = JSON.parse(readFileSync(path, "utf8")).held === true;
-			} catch {}
-		}
-		writeFileSync(`${path}.tmp`, JSON.stringify(receipt), { mode: 0o600 });
-		renameSync(`${path}.tmp`, path);
-		this.maintenance.receiptChanged(receipt.itemId);
-		if (receipt.held && !previouslyHeld)
-			recordDispatcherReliability(this.directory, {
-				id: `${receipt.itemId}:${receipt.version}`,
-				runner: receipt.session?.split(":")[0] || this.options.executor,
-				kind: "held",
-				at: new Date().toISOString(),
-			});
+		return this.storage.save(path, receipt);
 	}
 	private finishPreparation(itemId: string) {
 		this.preparing.delete(itemId);
