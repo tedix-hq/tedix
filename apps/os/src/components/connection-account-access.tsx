@@ -3,7 +3,8 @@ import {
 	STALE_ACCOUNT_DAYS,
 } from "@tedix/api-contract/schemas/connection-account-access";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { Switch } from "@/components/kumo/switch";
 import { ListEmpty, ListState } from "@/components/list-state";
 import {
@@ -25,15 +26,39 @@ type Policy =
 
 function policyLabel(
 	policy: Policy,
-	tediName: (id: string) => string,
-	skillName: (id: string, revision: number) => string,
+	tediName: (id: string) => string | undefined,
+	skillName: (id: string) => string | undefined,
 ) {
 	if (policy.mode === "all") return "Everyone in the organization";
-	const names = [
-		...policy.tediIds.map(tediName),
-		...policy.skills.map((s) => skillName(s.id, s.revision)),
+	const consumers = [
+		...policy.tediIds.map((id) => ({
+			id,
+			kind: "agent",
+			name: tediName(id),
+			revision: undefined,
+		})),
+		...policy.skills.map(({ id, revision }) => ({
+			id,
+			kind: "skill",
+			name: skillName(id),
+			revision,
+		})),
 	];
-	return names.length ? names.join(", ") : "No agents or skills";
+	if (consumers.length === 0) return "No agents or skills";
+	return consumers.map(({ id, kind, name, revision }, index) => (
+		<Fragment key={`${kind}:${id}:${revision ?? ""}`}>
+			{index > 0 ? ", " : null}
+			{name ||
+				(kind === "agent" ? "Agent name not listed" : "Skill name not listed")}
+			{revision !== undefined ? ` (revision ${revision})` : null}
+			{!name ? (
+				<>
+					{" "}
+					<CopyableId value={id} label={`${kind} ID`} />
+				</>
+			) : null}
+		</Fragment>
+	));
 }
 
 export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
@@ -44,8 +69,7 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 	);
 	const tedis = useQuery(tediRosterQueryOptions(DIRECTORY_LIMIT));
 	const skills = useQuery(skillCatalogQueryOptions(DIRECTORY_LIMIT));
-	// Names come from the other two reads, so a failure in any of them would
-	// otherwise show as "Unknown agent" or "No connected accounts yet".
+	// Wait for both directories before showing which names are missing.
 	const reads = [access, tedis, skills];
 	const combined = {
 		isPending: reads.some((read) => read.isPending),
@@ -60,12 +84,10 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 
 	const tediName = (id: string) => {
 		const tedi = tedis.data?.data.find((item) => item.id === id);
-		return tedi?.displayName || tedi?.name || "Unknown agent";
+		return tedi?.displayName || tedi?.name;
 	};
-	const skillName = (id: string, revision: number) => {
-		const skill = skills.data?.entries.find((item) => item.id === id);
-		return `${skill?.title ?? "Unknown skill"} (revision ${revision})`;
-	};
+	const skillName = (id: string) =>
+		skills.data?.entries.find((item) => item.id === id)?.title;
 	const accounts = access.data?.accounts ?? [];
 	const rows = staleOnly
 		? accounts.filter((row) => isStaleAccount(row.lastUsedAt, now))
@@ -111,32 +133,31 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 						</tr>
 					</thead>
 					<tbody>
-						{rows.map((row) => {
-							const policies = [row.providerGrants, row.accountGrants].filter(
-								(policy): policy is Policy => policy !== null,
-							);
-							return (
-								<tr
-									key={`${row.providerId}:${row.accountId ?? "default"}`}
-									data-account-row={row.accountId ?? row.providerId}
-								>
-									<td>
-										{row.providerId}
-										{row.label ? ` · ${row.label}` : ""}
-									</td>
-									<td>
-										{policies
-											.map((policy) => policyLabel(policy, tediName, skillName))
-											.join("; ")}
-									</td>
-									<td>
-										{row.lastUsedAt
-											? relativeTime(row.lastUsedAt, now)
-											: "No recorded use"}
-									</td>
-								</tr>
-							);
-						})}
+						{rows.map((row) => (
+							<tr
+								key={`${row.providerId}:${row.accountId ?? "default"}`}
+								data-account-row={row.accountId ?? row.providerId}
+							>
+								<td>
+									{row.providerId}
+									{row.label ? ` · ${row.label}` : ""}
+								</td>
+								<td>
+									{row.providerGrants
+										? policyLabel(row.providerGrants, tediName, skillName)
+										: null}
+									{row.providerGrants && row.accountGrants ? "; " : null}
+									{row.accountGrants
+										? policyLabel(row.accountGrants, tediName, skillName)
+										: null}
+								</td>
+								<td>
+									{row.lastUsedAt
+										? relativeTime(row.lastUsedAt, now)
+										: "No recorded use"}
+								</td>
+							</tr>
+						))}
 					</tbody>
 				</table>
 			</ListState>

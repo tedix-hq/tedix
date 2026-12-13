@@ -11,6 +11,7 @@ import { RunStatusChip } from "@/components/activity-runs";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { IconFrame } from "@/components/kumo/icon-frame";
+import { CopyableId } from "@/components/kumo/page-shell";
 import {
 	Empty,
 	EmptyDescription,
@@ -173,14 +174,6 @@ function dynamicDefinitionsBySkillId(
 	return map;
 }
 
-function triggerTitle(definition?: WorkflowDefinition): string {
-	return (
-		definition?.title ||
-		(definition?.kind === "dynamic_skill" && definition.skillSlug) ||
-		"Unknown skill"
-	);
-}
-
 /** Enabled triggers first, each group by soonest next fire. */
 function sortTriggers(schedules: readonly SkillSchedule[]): SkillSchedule[] {
 	return [...schedules].sort((a, b) => {
@@ -222,6 +215,9 @@ function TriggerRow({
 	notice?: string;
 }) {
 	useOsFormattingPreferences();
+	const title =
+		definition?.title ||
+		(definition?.kind === "dynamic_skill" && definition.skillSlug);
 	const owner = tediNames[schedule.tediId] ?? "a tedi";
 	const latestRun = health?.latestRun ?? null;
 	const hasFutureRun = Date.parse(schedule.nextFireAt) > Date.now();
@@ -255,8 +251,13 @@ function TriggerRow({
 					weight="medium"
 					className="break-words tracking-[-0.2px] sm:truncate"
 				>
-					{triggerTitle(definition)}
+					{title || "Skill name not listed"}
 				</Text>
+				{!title ? (
+					<span>
+						<CopyableId value={schedule.skillId} label="skill ID" />
+					</span>
+				) : null}
 				<Text
 					as="span"
 					role="label"

@@ -19,6 +19,7 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SelectItem } from "@/components/kumo/select";
@@ -129,19 +130,15 @@ function BudgetScopeLink({
 			: scopeType === "case"
 				? `/work/cases/${scopeId}`
 				: undefined;
-	const label =
-		scopeName ||
-		(scopeType === "project"
-			? "Unknown project"
-			: scopeType === "case"
-				? "Unknown work group"
-				: sentenceCase(scopeType));
-	return href ? (
-		<Link variant="record" href={href}>
-			{label}
-		</Link>
-	) : (
-		<span>{label}</span>
+	if (!href) return <span>{scopeName || sentenceCase(scopeType)}</span>;
+	const scope = scopeType === "project" ? "project" : "work group";
+	return (
+		<div className="grid justify-items-start">
+			<Link variant="record" href={href}>
+				{scopeName || `${sentenceCase(scope)} name not listed`}
+			</Link>
+			{!scopeName ? <CopyableId value={scopeId} label={`${scope} ID`} /> : null}
+		</div>
 	);
 }
 

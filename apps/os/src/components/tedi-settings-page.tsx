@@ -11,6 +11,7 @@ import {
 	SectionTitle,
 	SettingsSection,
 } from "@/components/kumo/page";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
@@ -547,8 +548,13 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 							key={assignment.id}
 							title={
 								<Text role="body" weight="medium">
-									{appNames.get(assignment.appId) || "Unknown app"}
+									{appNames.get(assignment.appId) || "App name not listed"}
 								</Text>
+							}
+							description={
+								!appNames.get(assignment.appId) ? (
+									<CopyableId value={assignment.appId} label="app ID" />
+								) : undefined
 							}
 							trailing={
 								<div className="flex items-center gap-2">

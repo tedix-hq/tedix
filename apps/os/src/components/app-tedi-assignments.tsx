@@ -34,6 +34,7 @@ import { Button } from "@/components/kumo/button";
 import { Empty, EmptyDescription } from "@/components/kumo/empty";
 import { AppTabHeader } from "@/components/app-detail-tab-shared";
 import { PageSection } from "@/components/kumo/page";
+import { CopyableId } from "@/components/kumo/page-shell";
 import {
 	Dialog,
 	DialogContent,
@@ -360,11 +361,20 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 							</TableHeader>
 							<TableBody>
 								{assignments.map((assignment) => {
-									const tediName =
-										tediNameMap.get(assignment.tediId) || "Unknown tedi";
+									const tediName = tediNameMap.get(assignment.tediId);
 									return (
 										<TableRow key={assignment.id}>
-											<TableCell className="font-medium">{tediName}</TableCell>
+											<TableCell className="font-medium">
+												{tediName || (
+													<div className="grid justify-items-start">
+														<span>Tedi name not listed</span>
+														<CopyableId
+															value={assignment.tediId}
+															label="tedi ID"
+														/>
+													</div>
+												)}
+											</TableCell>
 											<TableCell>
 												<Select
 													value={assignment.role}

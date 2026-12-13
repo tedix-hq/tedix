@@ -196,6 +196,15 @@ describe("Usage budgets", () => {
 		};
 		const page = await mount(<UsageBudgets />);
 		expect(page.host.textContent).toContain("Off");
+		expect(
+			page.host.querySelector(
+				'a[href="/work/projects/44444444-4444-4444-8444-444444444444"]',
+			)?.textContent,
+		).toBe("Project name not listed");
+		expect(
+			page.host.querySelector('button[aria-label="Copy project ID"]')
+				?.textContent,
+		).toBe("44444444-4444-4444-8444-444444444444");
 		expect(mutations("workItems.listBudgetEnvelopes")[0]).toMatchObject({
 			includeDisabled: true,
 		});

@@ -39,7 +39,7 @@ function signInDeviceLabel(device: string | null) {
 		case "browser":
 			return "Browser";
 		default:
-			return "Unknown device";
+			return "Device not reported";
 	}
 }
 

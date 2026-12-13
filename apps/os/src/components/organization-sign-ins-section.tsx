@@ -23,6 +23,7 @@ import {
 	SettingsSection,
 	SettingsSectionContent,
 } from "@/components/kumo/page";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -50,19 +51,19 @@ function deviceLabel(device: string | null) {
 		case "browser":
 			return "Browser";
 		default:
-			return "Unknown device";
+			return "Device not reported";
 	}
 }
 
 function personLabel(row: OrganizationMcpSignIn) {
-	return row.memberName || row.memberEmail || "Unknown member";
+	return row.memberName || row.memberEmail || "Member name not listed";
 }
 
 function signInDetails(row: OrganizationMcpSignIn) {
 	return [
 		row.clientName ?? "Unnamed agent",
 		deviceLabel(row.device),
-		row.serverSlug || "Unknown server",
+		row.serverSlug || "Server name not listed",
 		`created ${formatDate(row.createdAt)}`,
 		`last used ${formatDate(row.lastUsedAt)}`,
 	].join(" · ");
@@ -160,6 +161,18 @@ export function OrganizationSignInsSection({
 										description={
 											<>
 												<span className="block">{signInDetails(row)}</span>
+												{!row.memberName && !row.memberEmail ? (
+													<CopyableId
+														value={row.descopeUserId}
+														label="member ID"
+													/>
+												) : null}
+												{!row.serverSlug ? (
+													<CopyableId
+														value={row.mcpServerId}
+														label="server ID"
+													/>
+												) : null}
 												<span className="block">
 													Organizations:{" "}
 													{row.selectedTenantIds.join(", ") || "None"}
