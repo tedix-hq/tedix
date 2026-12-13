@@ -22,11 +22,8 @@ import {
 	cmsSiteCronPauseKey,
 	fixedSiteCronPauseDecision,
 } from "./cms-site-cron-pause";
-import {
-	EmDashDB,
-	digestCmsRecoverySqlite,
-	digestCmsSiteSqlite,
-} from "./emdash-db";
+import { EmDashDB } from "./emdash-db";
+import { digestCmsRecoverySqlite, digestCmsSiteSqlite } from "./emdash-digest";
 import { databaseRecoveryBookmarkAdminResponse } from "./database-admin";
 
 const drill = drillFixture;

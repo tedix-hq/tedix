@@ -4,7 +4,7 @@ import {
 } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import type { EmDashDB } from "./emdash-db";
-import { digestCmsSiteSqlite } from "./emdash-db";
+import { digestCmsSiteSqlite } from "./emdash-digest";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import {
 	signThemePreview,

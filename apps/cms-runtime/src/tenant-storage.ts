@@ -8,10 +8,10 @@ import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
 import {
 	type EmDashDBStub,
 	type DoQueryResult,
-	PLAIN_SELECT_PATTERN,
 	tenantDbQueryFamily,
 	type DoQueryStatement,
 } from "./emdash-db";
+import { PLAIN_SELECT_PATTERN } from "./emdash-permits";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type {
 	CollectionDeletionGuardInput,
