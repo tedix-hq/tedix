@@ -1261,8 +1261,10 @@ describe("Work review on hand-in", () => {
 		["Desktop", "desktop"],
 		["desktop-nightly", "desktop-nightly"],
 		["desktop-nightly", "desktop"],
+		["archive-lake", "archive-lake"],
+		["example CMS theme", "example cms theme"],
 	])(
-		"keeps a Check waiting for a Mac release (%s) until %s is published",
+		"keeps a Check waiting for an independent release (%s) until %s is published",
 		async (requested, published) => {
 			// Check a29f534c re-ran on every API/MCP/OS deploy while it waited for Tedix for Mac.
 			const { settleCheck, children, db } = await handedInCheck();
@@ -1271,7 +1273,7 @@ describe("Work review on hand-in", () => {
 				"succeeded",
 				verdictMetadata({
 					verdict: "cannot_judge",
-					missing: "Tedix for Mac is not released with the fix",
+					missing: "The requested surface has not released the fix",
 					blocked: { kind: "deploy", commitSha, surface: requested },
 				}),
 			);

@@ -970,8 +970,9 @@ export async function buildExpiredRunQuestionReview(
 	};
 }
 
+const independentSurfaces = [...RELEASE_DEPLOY_SURFACES, "archive-lake"];
 const releaseSurfaceList = sql.join(
-	RELEASE_DEPLOY_SURFACES.map((surface) => sql`${surface}`),
+	independentSurfaces.map((surface) => sql`${surface}`),
 	sql`, `,
 );
 
@@ -984,10 +985,13 @@ function deployWaitMatches(blockSurface: SQL, surface: string): SQL {
 	// An opt-in to nightly also accepts the stable build, never the reverse.
 	if (surface === "desktop")
 		return sql`${blockSurface} IN ('desktop', 'desktop-nightly')`;
-	return (RELEASE_DEPLOY_SURFACES as readonly string[]).includes(surface)
+	if (surface.endsWith(" cms theme"))
+		return sql`lower(${blockSurface}) = ${surface}`;
+	return independentSurfaces.includes(surface)
 		? sql`${blockSurface} = ${surface}`
 		: sql`(${blockSurface} IS NULL OR ${blockSurface} = ${surface}
-			OR (${surface} = 'all' AND ${blockSurface} NOT IN (${releaseSurfaceList})))`;
+			OR (${surface} = 'all' AND ${blockSurface} NOT IN (${releaseSurfaceList})
+				AND lower(${blockSurface}) NOT LIKE '% cms theme'))`;
 }
 
 /**

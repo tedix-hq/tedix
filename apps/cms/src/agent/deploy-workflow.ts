@@ -1,4 +1,9 @@
-import { withCoreStore } from "@tedix/db/core-store/scope";
+import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { getCmsSiteById } from "@tedix/db/queries/cms-sites";
+import {
+	listOpenWorkDeployBlockCommits,
+	releaseWorkDeployBlocks,
+} from "@tedix/db/queries/work-items/run-block";
 import { readThemeCandidate, stageThemeCandidate } from "./theme-candidate";
 import { identifyThemeRelease } from "./theme-release";
 import { platformThemeLock, platformThemeManifest } from "./theme-dependencies";
@@ -1385,6 +1390,49 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 						: health.rolledBackTo
 							? `Health check failed (HTTP ${health.status}) — rolled back to v${health.rolledBackTo}. Probe: ${health.probeUrl}`
 							: `Health check failed (HTTP ${health.status}) — no prior version to rollback to. Probe: ${health.probeUrl}`,
+				);
+			}
+
+			const revision = published.sourceRevision;
+			if (revision?.kind === "artifacts_commit") {
+				await guardedStep(
+					"record-live-theme",
+					{ retries: { limit: 3, delay: "10 seconds" }, timeout: "5 minutes" },
+					async () => {
+						const db = coreQueryDb(env);
+						const site = await getCmsSiteById(db, siteId);
+						if (!site || site.slug !== orgSlug)
+							throw new Error("Published CMS site unavailable");
+						const orgId = site.organizationId;
+						const surface = `${orgSlug} cms theme`;
+						const waiting = new Set(
+							await listOpenWorkDeployBlockCommits(db, orgId, surface),
+						);
+						if (!waiting.size) return;
+						const liveCommits = [revision.value];
+						waiting.delete(revision.value);
+						if (waiting.size && env.ARTIFACTS) {
+							const repo = await env.ARTIFACTS.get(
+								themeArtifactRepoName(orgSlug),
+							);
+							for (let offset = 0; waiting.size; offset += 100) {
+								const commits = await repo.log({
+									ref: revision.value,
+									limit: 100,
+									offset,
+								});
+								for (const { hash } of commits)
+									if (waiting.delete(hash)) liveCommits.push(hash);
+								if (commits.length < 100) break;
+							}
+						}
+						await releaseWorkDeployBlocks(db, {
+							orgId,
+							surface,
+							liveCommits,
+							now: new Date().toISOString(),
+						});
+					},
 				);
 			}
 

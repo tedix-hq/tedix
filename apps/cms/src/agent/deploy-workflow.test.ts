@@ -1,5 +1,10 @@
 import * as candidates from "./theme-candidate";
 import * as publishing from "./deploy-publish";
+import { getCmsSiteById } from "@tedix/db/queries/cms-sites";
+import {
+	listOpenWorkDeployBlockCommits,
+	releaseWorkDeployBlocks,
+} from "@tedix/db/queries/work-items/run-block";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { NonRetryableError } from "cloudflare:workflows";
 import { getSiteBuilderSandbox } from "../sandbox";
@@ -31,6 +36,11 @@ vi.mock("cloudflare:workflows", () => ({
 	NonRetryableError: class NonRetryableError extends Error {},
 }));
 vi.mock("../sandbox", () => ({ getSiteBuilderSandbox: vi.fn() }));
+vi.mock("@tedix/db/queries/cms-sites", () => ({ getCmsSiteById: vi.fn() }));
+vi.mock("@tedix/db/queries/work-items/run-block", () => ({
+	listOpenWorkDeployBlockCommits: vi.fn(),
+	releaseWorkDeployBlocks: vi.fn(),
+}));
 vi.mock("./cms-restore-permit", () => ({
 	CmsUnknownProcessOutcomeError: class CmsUnknownProcessOutcomeError extends Error {},
 	withExactCmsSiteRestorePermit: vi.fn(),
@@ -626,7 +636,7 @@ describe("deployment health activation fence", () => {
 			},
 		});
 	}
-	function healthFixture(firstPublication = false) {
+	function healthFixture(firstPublication = false, publishedCommit?: string) {
 		probeVersion = firstPublication ? 1 : 2;
 		const fixture = workflowFixture("site-original");
 		if (firstPublication)
@@ -670,10 +680,15 @@ describe("deployment health activation fence", () => {
 					}
 					if (name === "publish-bundle")
 						return {
+							sourceRevision: publishedCommit && {
+								kind: "artifacts_commit",
+								value: publishedCommit,
+							},
 							version: firstPublication ? 1 : 2,
 							etag: "published",
 							staticFilenames: ["app.css"],
 						};
+					if (name === "record-live-theme") return callback();
 					if (name === "snapshot-theme")
 						return { fileCount: 1, staticCount: 0 };
 					return {
@@ -686,6 +701,39 @@ describe("deployment health activation fence", () => {
 		};
 		return { ...fixture, step };
 	}
+	it("records only theme commits contained in the healthy published bundle for its owning organization", async () => {
+		const head = "a".repeat(40);
+		const ancestor = "b".repeat(40);
+		const { workflow, event, env, step } = healthFixture(false, head);
+		const log = vi.fn().mockResolvedValue([{ hash: head }, { hash: ancestor }]);
+		Object.assign(env, { ARTIFACTS: { get: async () => ({ log }) } });
+		vi.mocked(getCmsSiteById).mockResolvedValue({
+			slug: "acme",
+			organizationId: "site-owner",
+		} as Awaited<ReturnType<typeof getCmsSiteById>>);
+		vi.mocked(listOpenWorkDeployBlockCommits).mockResolvedValue([
+			ancestor,
+			"c".repeat(40),
+		]);
+		const fetcher = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(async (input) => healthyProbe(input));
+		try {
+			await workflow.run(event as never, step as never);
+			expect(log).toHaveBeenCalledWith(expect.objectContaining({ ref: head }));
+			expect(releaseWorkDeployBlocks).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					orgId: "site-owner",
+					surface: "acme cms theme",
+					liveCommits: [head, ancestor],
+				}),
+			);
+		} finally {
+			fetcher.mockRestore();
+		}
+	});
+
 	function fakeAbortTimeout() {
 		vi.useFakeTimers();
 		return vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
