@@ -111,7 +111,15 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 		.describe(
 			"On the first board page, include the capability blocker groups for accepted coding Work in readinessCounts.",
 		),
-	limit: z.number().int().min(1).max(50).default(50),
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.transform((limit) => Math.min(limit, 50))
+		.default(50)
+		.describe(
+			"Rows per page, at most 50. A larger value returns 50 rows; follow pagination.hasMore with offset for the rest.",
+		),
 	offset: z.number().int().nonnegative().default(0),
 });
 const WorkCliPaginationSchema = z.strictObject({

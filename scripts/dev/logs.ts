@@ -250,6 +250,7 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 							? (source.message as { chars?: unknown }).chars
 							: undefined,
 					causeChain: source.causeChain,
+					validationIssues: source.validationIssues,
 				}
 			: {}),
 		...(source.event === "tedi.context.request"
