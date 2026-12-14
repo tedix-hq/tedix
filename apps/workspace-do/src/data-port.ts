@@ -3,7 +3,10 @@
  * it sees this port. Outputs use the activated workspace object; core
  * directories and Work use the shared database.
  */
-import type { PublishAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type {
+	DiscardAppDraft,
+	PublishAppDraft,
+} from "@tedix/api-contract/schemas/workspace-app-draft";
 import type {
 	AppOperations,
 	ListAppOperations,
@@ -58,6 +61,8 @@ export interface AppCode {
 
 /** A pending change to an app that this conversation did not make. */
 export interface WaitingAppChange {
+	appId: string;
+	appName: string;
 	proposalId: string;
 	sequence: number;
 	/** Where it was made, as a person would say it. */
@@ -68,6 +73,12 @@ export interface WaitingAppChange {
 	outOfDate: boolean;
 	/** Files the change adds, edits or removes, compared with its own starting version. */
 	files: string[];
+	/** What the change does: the lines it removes and adds in each place, against its own starting version. */
+	edits: Array<{ path: string; removed: string[]; added: string[] }>;
+	/** Some edits were left out to keep the list short; take the change over to see all of it. */
+	editsTruncated: boolean;
+	/** Files where the newer version edited the same lines, so taking it over needs those re-applied. Empty when it combines cleanly. */
+	overlaps: string[];
 	updatedAt: string;
 }
 
@@ -433,8 +444,10 @@ export interface WorkspaceDataPort {
 		input: EditAppFilesInput & { actorId: string },
 	): Promise<AppCode>;
 	publishAppDraft(input: PublishAppDraft): Promise<CreatedApp>;
+	/** Discards this conversation's own draft; nothing is published. */
+	discardAppDraft(input: DiscardAppDraft): Promise<{ discarded: true }>;
 	/** Pending changes to an app made outside this conversation. */
-	listWaitingAppChanges(input: { appId: string }): Promise<WaitingAppChange[]>;
+	listWaitingAppChanges(input: { appId?: string }): Promise<WaitingAppChange[]>;
 	/** Moves one waiting change into this conversation's draft on the current version. */
 	takeOverAppChange(input: {
 		appId: string;

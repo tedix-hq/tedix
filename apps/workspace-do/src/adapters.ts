@@ -372,12 +372,16 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 		const askedRead =
 			hold === "ask" && (!call.riskTier || call.riskTier === "read");
 		if (!askedRead) {
-			// File tools only stage a proposal. Publishing still requires the draft decision.
+			// File tools only stage a proposal, or drop this chat's own. Publishing still requires the draft decision.
 			if (
 				call.resource === "app_draft" &&
-				["editFile", "writeFile", "restoreVersion", "takeOver"].includes(
-					call.operation,
-				) &&
+				[
+					"editFile",
+					"writeFile",
+					"restoreVersion",
+					"takeOver",
+					"discardDraft",
+				].includes(call.operation) &&
 				call.riskTier === "bounded_write" &&
 				!call.destructive
 			)

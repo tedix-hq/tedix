@@ -481,7 +481,7 @@ function AppDraftCard({
 							onClick={() =>
 								offerWorkspaceChatDraft(
 									workspaceId,
-									`Take over suggested change ${number} of the app "${gadget.name}" (change ${proposal.id}), combine it with the current version and show me the result to publish.`,
+									`Take over suggested change ${number} of the app "${gadget.name}" (change ${proposal.id}, sequence ${proposal.sequence}), combine it with the current version and show me the result to publish.`,
 								)
 							}
 						>

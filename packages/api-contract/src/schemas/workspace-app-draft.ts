@@ -20,6 +20,18 @@ export type WorkspacePublishAppDraft = z.infer<
 	typeof WorkspacePublishAppDraftSchema
 >;
 
+/** This conversation's own draft, discarded at the person's request. */
+export const DiscardAppDraftSchema = PublishAppDraftSchema.omit({
+	rationale: true,
+});
+export type DiscardAppDraft = z.infer<typeof DiscardAppDraftSchema>;
+
+export const WorkspaceDiscardAppDraftSchema =
+	WorkspacePublishAppDraftSchema.omit({ rationale: true });
+export type WorkspaceDiscardAppDraft = z.infer<
+	typeof WorkspaceDiscardAppDraftSchema
+>;
+
 export interface StagedAppDraft {
 	appId: string;
 	name: string;

@@ -37,7 +37,10 @@ import type {
 	WorkspaceFileRequest,
 	WorkspaceFileUndo,
 } from "@tedix/api-contract/schemas/workspace-file-action";
-import type { WorkspacePublishAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type {
+	WorkspaceDiscardAppDraft,
+	WorkspacePublishAppDraft,
+} from "@tedix/api-contract/schemas/workspace-app-draft";
 import type {
 	AppOperations,
 	WorkspaceListAppOperations,
@@ -356,6 +359,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			turn: this.#turn.bind(this),
 			accountService: () => this.accountService(),
 			publishAppDraft: (input) => this.publishAppDraft(input),
+			discardAppDraft: (input) => this.discardAppDraft(input),
 			listAppOperations: (input) => this.listAppOperations(input),
 			runAppOperation: (input) => this.runAppOperation(input),
 			initializeOutputs: this.#initializeOutputs.bind(this),
@@ -1895,6 +1899,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			): Promise<CreatedApp>;
 		};
 		return api.publishWorkspaceAppDraft(input);
+	}
+
+	protected async discardAppDraft(
+		input: WorkspaceDiscardAppDraft,
+	): Promise<void> {
+		const api = this.env.API_SERVICE as unknown as {
+			discardWorkspaceAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
+		};
+		await api.discardWorkspaceAppDraft(input);
 	}
 
 	protected listAppOperations(

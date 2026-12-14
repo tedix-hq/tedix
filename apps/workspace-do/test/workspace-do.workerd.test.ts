@@ -1829,7 +1829,7 @@ describe("WorkspaceDO", () => {
 			{
 				code: `export default async env => {
 			const waiting = await env.apps.waitingChanges({appId:"${appId}"});
-			if (waiting.length !== 1 || waiting[0].madeIn !== "a coding agent" || !waiting[0].outOfDate || waiting[0].files.join() !== "client.js") throw new Error("Unexpected list " + JSON.stringify(waiting));
+			if (waiting.length !== 1 || waiting[0].madeIn !== "a coding agent" || !waiting[0].outOfDate || waiting[0].files.join() !== "client.js" || waiting[0].overlaps.join() !== "client.js" || !waiting[0].edits[0].added.join().includes("Agent")) throw new Error("Unexpected list " + JSON.stringify(waiting));
 			const taken = await env.apps.takeOver({appId:"${appId}",proposalId:waiting[0].proposalId,expectedSequence:waiting[0].sequence});
 			const conflict = taken.conflicts[0];
 			if (taken.conflicts.length !== 1 || conflict.path !== "client.js" || !conflict.changed.includes("Agent") || !conflict.current.includes("Mainline") || !taken.files["client.js"].includes("Mainline")) throw new Error("Unexpected conflicts " + JSON.stringify(taken.conflicts));
@@ -1869,11 +1869,39 @@ describe("WorkspaceDO", () => {
 		);
 		expect(publishes).toHaveLength(0);
 		expect(JSON.stringify(events)).toContain(
-			"Accept and publish this draft on its chat card.",
+			"clashed with a newer version of the app, so a person checks the result",
 		);
 		expect(
 			events.filter((event) => event.type === "app_draft.staged").length,
 		).toBeGreaterThan(0);
+
+		// Asked to, the agent discards this chat's own draft, and only that.
+		await ws.scriptModel(own, [
+			{
+				code: `export default async env => {
+			const draft = await env.apps.getCode({appId:"${appId}"});
+			return env.apps.discardDraft({appId:"${appId}",proposalId:draft.proposalId,expectedSequence:draft.sequence});
+		}`,
+			},
+		]);
+		const discard = await sendUserTurn(ws, own, "Discard it", {
+			conversationId: started.conversationId,
+		});
+		await ws.awaitTurn(own, discard.turnId, 20000);
+		const discards = await runInDurableObject(
+			ws,
+			async (_instance, state) =>
+				(await state.storage.get<Array<{ proposalId: string }>>(
+					"test:appDraftDiscards",
+				)) ?? [],
+		);
+		expect(discards).toMatchObject([
+			{
+				proposalId: agentChange.id,
+				conversationId: started.conversationId,
+				userId: "u1",
+			},
+		]);
 	});
 
 	test("the agent creates a new app only after its files pass the check and the person approves", async () => {

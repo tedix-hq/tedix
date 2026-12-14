@@ -523,6 +523,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	takeOver(...args: unknown[]) {
 		return this.#call("takeOver", args);
 	}
+	discardDraft(...args: unknown[]) {
+		return this.#call("discardDraft", args);
+	}
 	operations(...args: unknown[]) {
 		return this.#call("operations", args);
 	}

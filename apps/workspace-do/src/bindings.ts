@@ -15,7 +15,10 @@ import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/w
  * executed and written to the change record exactly as a gateway tool call
  * would be. Nothing here knows about the model or the Durable Object.
  */
-import type { PublishAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type {
+	DiscardAppDraft,
+	PublishAppDraft,
+} from "@tedix/api-contract/schemas/workspace-app-draft";
 import type {
 	ListAppOperations,
 	RunAppOperation,
@@ -510,8 +513,9 @@ export function buildWorkspaceBindings(
 			return { ...page, truncated: false, nextOffset: null };
 		},
 		publishDraft: (input: PublishAppDraft) => data.publishAppDraft(input),
-		waitingChanges: (input: { appId: string }) =>
-			data.listWaitingAppChanges(input),
+		discardDraft: (input: DiscardAppDraft) => data.discardAppDraft(input),
+		waitingChanges: (input?: { appId?: string }) =>
+			data.listWaitingAppChanges(input ?? {}),
 		takeOver: (input: {
 			appId: string;
 			proposalId: string;
@@ -1174,6 +1178,12 @@ export function buildWorkspaceBindings(
 				},
 				// Moves a waiting change into this chat's draft; publishing it is decided as usual.
 				takeOver: {
+					resource: "app_draft",
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+				// Only this chat's own unpublished draft, at its person's request.
+				discardDraft: {
 					resource: "app_draft",
 					riskTier: "bounded_write",
 					blastRadius: "single_resource",

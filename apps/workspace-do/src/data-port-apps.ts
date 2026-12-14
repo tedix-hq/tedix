@@ -1,4 +1,5 @@
 import type {
+	DiscardAppDraft,
 	PublishAppDraft,
 	StagedAppDraft,
 } from "@tedix/api-contract/schemas/workspace-app-draft";
@@ -48,6 +49,7 @@ import {
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import {
+	diffAppText,
 	mergeAppFiles,
 	mergeAppText,
 } from "@tedix/api-contract/utils/app-draft-merge";
@@ -85,6 +87,7 @@ interface AppHost {
 		| "listAppOperations"
 		| "organizationId"
 		| "publishAppDraft"
+		| "discardAppDraft"
 		| "runAppOperation"
 		| "tenant"
 		| "validateAppSource"
@@ -390,6 +393,17 @@ export async function publishAppDraft(
 	return host.deps.publishAppDraft(input);
 }
 
+export async function discardAppDraft(
+	host: AppHost,
+	input: DiscardAppDraft,
+): Promise<{ discarded: true }> {
+	if (!host.deps.discardAppDraft)
+		throw new Error(
+			"Only a person's own message in a workspace chat can discard its draft; use Discard on the draft's card",
+		);
+	return host.deps.discardAppDraft(input);
+}
+
 const MADE_IN: Record<
 	"user" | "chat" | "run" | "agent_session",
 	WaitingAppChange["madeIn"]
@@ -412,29 +426,75 @@ function changedPaths(
 		.sort();
 }
 
-/** Pending changes to an app that this conversation did not make. */
+/** Bounds what waitingChanges shows of each change; takeOver returns the whole of it. */
+const WAITING_EDIT_LINES = 80;
+const WAITING_EDIT_CHARS = 6000;
+const WAITING_LINE_CHARS = 300;
+
+function changeEdits(
+	before: Record<string, string>,
+	after: Record<string, string>,
+	paths: string[],
+): Pick<WaitingAppChange, "edits" | "editsTruncated"> {
+	const result: WaitingAppChange["edits"] = [];
+	let lines = 0;
+	let chars = 0;
+	for (const path of paths) {
+		const hunks = diffAppText(before[path], after[path]);
+		if (!hunks) return { edits: result, editsTruncated: true };
+		for (const hunk of hunks) {
+			const removed = hunk.removed.map((l) => l.slice(0, WAITING_LINE_CHARS));
+			const added = hunk.added.map((l) => l.slice(0, WAITING_LINE_CHARS));
+			lines += removed.length + added.length;
+			chars += [...removed, ...added].reduce((n, l) => n + l.length, 0);
+			if (lines > WAITING_EDIT_LINES || chars > WAITING_EDIT_CHARS)
+				return { edits: result, editsTruncated: true };
+			result.push({ path, removed, added });
+		}
+	}
+	return { edits: result, editsTruncated: false };
+}
+
+/**
+ * Pending changes this conversation did not make, to one app or to every app
+ * in the workspace: what each does and whether it overlaps the newer version.
+ */
 export async function listWaitingAppChanges(
 	host: AppHost,
-	input: { appId: string },
+	input: { appId?: string },
 ): Promise<WaitingAppChange[]> {
 	const { appId } = z
-		.object({ appId: z.string().min(1) })
+		.object({ appId: z.string().min(1).optional() })
 		.strict()
-		.parse(input);
-	const app = await activeGadget(host, appId);
+		.parse(input ?? {});
+	const only = appId ? await activeGadget(host, appId) : undefined;
 	const rows = await listOsCollaborationProposals(
 		host.deps.core,
 		host.deps.organizationId,
 		{
 			workspaceId: host.deps.workspaceId,
 			documentType: "gadget",
-			documentId: app.id,
+			...(only ? { documentId: only.id } : {}),
 			statuses: ["open", "accepted"],
-			limit: 20,
+			limit: only ? 20 : 50,
 		},
 	);
 	const waiting: WaitingAppChange[] = [];
-	const bases = new Map<string, Promise<AppCode>>();
+	const apps = new Map<
+		string,
+		Promise<Awaited<ReturnType<typeof activeGadget>> | undefined>
+	>();
+	const code = new Map<string, Promise<AppCode | undefined>>();
+	const readCode = (gadgetId: string, revisionId: string) => {
+		if (!code.has(revisionId))
+			code.set(
+				revisionId,
+				getAppCode(host, { appId: gadgetId, revisionId }).catch(
+					() => undefined,
+				),
+			);
+		return code.get(revisionId)!;
+	};
 	for (const row of rows) {
 		if (
 			row.sourceAttestationVersion !== 1 ||
@@ -443,21 +503,49 @@ export async function listWaitingAppChanges(
 			continue;
 		const draft = OsAppDraftContentSchema.safeParse(JSON.parse(row.content));
 		if (!draft.success) continue;
-		if (!bases.has(row.baseRevisionId))
-			bases.set(
-				row.baseRevisionId,
-				getAppCode(host, { appId: app.id, revisionId: row.baseRevisionId }),
+		if (!apps.has(row.documentId))
+			apps.set(
+				row.documentId,
+				only
+					? Promise.resolve(only)
+					: activeGadget(host, row.documentId).catch(() => undefined),
 			);
+		const app = await apps.get(row.documentId)!;
+		if (!app?.currentRevisionId) continue;
 		// A change whose starting version cannot be read cannot be taken over either.
-		const base = await bases.get(row.baseRevisionId)!.catch(() => undefined);
+		const base = await readCode(app.id, row.baseRevisionId);
 		if (!base) continue;
+		const outOfDate = row.baseRevisionId !== app.currentRevisionId;
+		const current = outOfDate
+			? await readCode(app.id, app.currentRevisionId)
+			: base;
+		if (!current) continue;
+		const files = changedPaths(base.files, draft.data.files);
+		const manifestText = (value: unknown) => JSON.stringify(value, null, 2);
+		const overlaps = outOfDate
+			? [
+					...mergeAppFiles(base.files, draft.data.files, current.files)
+						.conflicts,
+					...(mergeAppText(
+						manifestText(base.manifest),
+						manifestText(draft.data.manifest),
+						manifestText(current.manifest),
+					).conflict
+						? ["manifest.json"]
+						: []),
+				]
+			: [];
 		waiting.push({
+			appId: app.id,
+			appName: app.name,
 			proposalId: row.id,
 			sequence: row.sequence,
 			madeIn: MADE_IN[row.sourceKind],
 			status: row.status === "accepted" ? "approved" : "waiting",
-			outOfDate: row.baseRevisionId !== app.currentRevisionId,
-			files: changedPaths(base.files, draft.data.files),
+			outOfDate,
+			files,
+			...changeEdits(base.files, draft.data.files, files),
+			overlaps: overlaps.sort(),
 			updatedAt: row.updatedAt,
 		});
 	}

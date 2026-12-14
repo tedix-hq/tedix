@@ -5,6 +5,7 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-app-operation";
 import type {
 	StagedAppDraft,
+	WorkspaceDiscardAppDraft,
 	WorkspacePublishAppDraft,
 } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
@@ -36,6 +37,7 @@ interface Host {
 	turn(turnId: string): TurnRow | undefined;
 	accountService(): AccountService;
 	publishAppDraft(input: WorkspacePublishAppDraft): Promise<CreatedApp>;
+	discardAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
 	listAppOperations(input: WorkspaceListAppOperations): Promise<AppOperations>;
 	runAppOperation(
 		input: WorkspaceRunAppOperation,
@@ -171,14 +173,20 @@ export function createWorkspaceDataPorts(host: Host) {
 				: undefined,
 			appDraftStaged: turn ? (draft) => stageAppDraft(turn, draft) : undefined,
 			publishAppDraft: async (input) => {
-				if (
-					!turn ||
-					!started ||
-					!policy?.personSent ||
-					policy.mode !== "auto" ||
-					host.store.get<boolean>(`app-draft-review:${input.proposalId}`)
-				)
-					throw new Error("Accept and publish this draft on its chat card.");
+				const waits =
+					"It is not published; it waits for Accept and publish on its chat card.";
+				if (host.store.get<boolean>(`app-draft-review:${input.proposalId}`))
+					throw new Error(
+						`This draft combines edits that clashed with a newer version of the app, so a person checks the result before it goes live, even in Auto. ${waits}`,
+					);
+				if (!turn || !started || !policy?.personSent)
+					throw new Error(
+						`Only a person's own message can publish an app draft without asking. ${waits}`,
+					);
+				if (policy.mode !== "auto")
+					throw new Error(
+						`This chat's approval mode asks before publishing app changes. ${waits}`,
+					);
 				const draft = await knownAppDraft(scope, turn, input);
 				if (
 					!draft ||
@@ -204,6 +212,36 @@ export function createWorkspaceDataPorts(host: Host) {
 				);
 				return published;
 			},
+			// Only this chat's own draft, and only when its person asks.
+			discardAppDraft:
+				turn && started?.actor_kind === "user" && policy?.personSent
+					? async (input) => {
+							const draft = await knownAppDraft(scope, turn, input);
+							if (
+								!draft ||
+								draft.appId !== input.appId ||
+								draft.sequence !== input.expectedSequence
+							)
+								throw new Error(
+									"Draft changed or was not staged by this conversation",
+								);
+							await host.discardAppDraft({
+								...input,
+								...scope,
+								conversationId: turn.conversationId,
+								turnId: turn.turnId,
+								userId: started.actor_id,
+							});
+							const openKey = `app-draft-open:${turn.turnId}`;
+							host.store.put(
+								openKey,
+								(host.store.get<StagedAppDraft[]>(openKey) ?? []).filter(
+									(open) => open.proposalId !== input.proposalId,
+								),
+							);
+							return { discarded: true as const };
+						}
+					: undefined,
 			// App steps run as the person who sent the turn; the API re-checks
 			// their workspace access and the app's grants on every call.
 			listAppOperations:

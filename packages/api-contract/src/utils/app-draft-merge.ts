@@ -38,6 +38,26 @@ function edits(base: string[], next: string[]): Edit[] | null {
 	return result;
 }
 
+/**
+ * The lines one version removes and adds compared with another, hunk by hunk.
+ * Null when the files are too large to compare line by line.
+ */
+export function diffAppText(
+	before: string | undefined,
+	after: string | undefined,
+): Array<{ removed: string[]; added: string[] }> | null {
+	const lines = (s: string | undefined) =>
+		s === undefined ? [] : (s.match(/[^\n]*\n|[^\n]+$/g) ?? []);
+	const original = lines(before);
+	const changes = edits(original, lines(after));
+	if (!changes) return null;
+	const strip = (line: string) => line.replace(/\r?\n$/, "");
+	return changes.map((change) => ({
+		removed: original.slice(change.start, change.end).map(strip),
+		added: (change.text.match(/[^\n]*\n|[^\n]+$/g) ?? []).map(strip),
+	}));
+}
+
 export function hasAppConflictMarkers(text: string): boolean {
 	return /^(<<<<<<< Draft|=======|>>>>>>> Mainline|\|\|\|\|\|\|\| Base)\r?$/m.test(
 		text,

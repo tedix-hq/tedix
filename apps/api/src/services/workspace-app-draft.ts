@@ -1,6 +1,10 @@
 import { call } from "@orpc/server";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
-import { WorkspacePublishAppDraftSchema } from "@tedix/api-contract/schemas/workspace-app-draft";
+import {
+	type WorkspaceDiscardAppDraft,
+	WorkspaceDiscardAppDraftSchema,
+	WorkspacePublishAppDraftSchema,
+} from "@tedix/api-contract/schemas/workspace-app-draft";
 import { workspaceHighestApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
@@ -8,12 +12,12 @@ import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createContext } from "../rpc/context";
 
-/** Dedicated service capability: sender/turn assertions come only from the store. */
-export async function publishWorkspaceAppDraft(
+/** A trusted, live-checked sender assertion, not a token or browser click. */
+async function senderContext(
 	env: CloudflareEnv,
-	input: unknown,
+	request: WorkspaceDiscardAppDraft,
+	options: { needsAuto: boolean },
 ) {
-	const request = WorkspacePublishAppDraftSchema.parse(input);
 	const context = createContext(
 		new Request("https://api.internal/workspace-app-draft"),
 		env,
@@ -32,15 +36,13 @@ export async function publishWorkspaceAppDraft(
 		member.kind === "external_agent" ||
 		member.kind === "browser_agent"
 	)
+		throw new Error("An active person must send the turn for this");
+	if (!workspace || workspace.status !== "active")
+		throw new Error("Workspace not found");
+	if (options.needsAuto && workspaceHighestApprovalMode(workspace) !== "auto")
 		throw new Error(
-			"An active person must send the turn to publish automatically",
+			"This workspace's agent access does not allow publishing app changes without asking. It is not published; it waits for Accept and publish on its chat card.",
 		);
-	if (
-		!workspace ||
-		workspace.status !== "active" ||
-		workspaceHighestApprovalMode(workspace) !== "auto"
-	)
-		throw new Error("Accept and publish this draft on its chat card.");
 	if (
 		!proposal ||
 		proposal.workspaceId !== request.workspaceId ||
@@ -52,8 +54,7 @@ export async function publishWorkspaceAppDraft(
 	)
 		throw new Error("Draft changed or was not staged by this conversation");
 	if (!app) throw new Error("App not found in this workspace");
-	// A trusted, live-checked sender assertion, not a token or browser click.
-	// The existing author procedures still derive and enforce their build access.
+	// The existing author procedures still derive and enforce build access.
 	context.organizationId = request.organizationId;
 	context.authType = "user";
 	context.user = {
@@ -68,6 +69,18 @@ export async function publishWorkspaceAppDraft(
 		isTenantGrantablePermission,
 	);
 	context.workspaceAgentTurnId = request.turnId;
+	return { context, app };
+}
+
+/** Dedicated service capability: sender/turn assertions come only from the store. */
+export async function publishWorkspaceAppDraft(
+	env: CloudflareEnv,
+	input: unknown,
+) {
+	const request = WorkspacePublishAppDraftSchema.parse(input);
+	const { context, app } = await senderContext(env, request, {
+		needsAuto: true,
+	});
 	const { createOsAppRuntimeRouter } =
 		await import("../rpc/routers/os-app-runtime");
 	const result = await call(
@@ -87,4 +100,24 @@ export async function publishWorkspaceAppDraft(
 		revision: result.revision.revision,
 		revisionId: result.revision.id,
 	};
+}
+
+/** Discards the sender's own conversation draft through the card's procedure. */
+export async function discardWorkspaceAppDraft(
+	env: CloudflareEnv,
+	input: unknown,
+) {
+	const request = WorkspaceDiscardAppDraftSchema.parse(input);
+	const { context } = await senderContext(env, request, { needsAuto: false });
+	const { osCollaborationProcedures } =
+		await import("../rpc/routers/os-workspace-collaboration");
+	await call(
+		osCollaborationProcedures.reject,
+		{
+			proposalId: request.proposalId,
+			expectedSequence: request.expectedSequence,
+			rationale: "Discarded in the chat at the person's request",
+		},
+		{ context },
+	);
 }

@@ -2,7 +2,10 @@ import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileRequest,
 } from "@tedix/api-contract/schemas/workspace-file-action";
-import type { WorkspacePublishAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type {
+	WorkspaceDiscardAppDraft,
+	WorkspacePublishAppDraft,
+} from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { DocumentTransferPackage } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import type { ChangeRecord } from "@tedix/agent-governance/types";
 import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
@@ -427,6 +430,13 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 				expected: item,
 			},
 		};
+	}
+
+	protected override async discardAppDraft(input: WorkspaceDiscardAppDraft) {
+		const calls =
+			(await this.ctx.storage.get<unknown[]>("test:appDraftDiscards")) ?? [];
+		calls.push(input);
+		await this.ctx.storage.put("test:appDraftDiscards", calls);
 	}
 
 	protected override async publishAppDraft(input: WorkspacePublishAppDraft) {

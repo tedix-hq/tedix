@@ -595,6 +595,17 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Discard the sender's conversation draft through the card's procedure. */
+	async discardWorkspaceAppDraft(
+		input: import("@tedix/api-contract/schemas/workspace-app-draft").WorkspaceDiscardAppDraft,
+	) {
+		return this.withStore(async () => {
+			const { discardWorkspaceAppDraft } =
+				await import("./services/workspace-app-draft");
+			return discardWorkspaceAppDraft(this.env, input);
+		});
+	}
+
 	/** Run the same file actions available to workspace authors in OS. */
 	async workspaceFileAction(
 		input: import("@tedix/api-contract/schemas/workspace-file-action").WorkspaceFileRequest,
