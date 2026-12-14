@@ -30,7 +30,12 @@ import {
 import { getWorkApprovalProposal } from "./approvals";
 import { reassignIdleWork } from "./idle-reassignment";
 import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";
-import { deriveWorkItemReadiness } from "./readiness";
+import {
+	deriveWorkItemReadiness,
+	listWorkItemReadinessProjection,
+} from "./readiness";
+import { listReadyWork } from "./scheduler";
+import { listWorkItemsPage } from "./work-item-reads";
 import {
 	appendWorkAttemptSteps,
 	listWorkAttemptSteps,
@@ -145,9 +150,135 @@ for (const store of ["d1", "postgres"] as const)
 				heartbeatAt: at,
 				expiresAt: expires,
 			});
-		}, 30000);
+		}, 120_000);
 		afterAll(async () => {
 			await close?.();
+		});
+
+		it("waits for umbrella children in readiness, dispatch and Attempt start", async () => {
+			const items = coreTable(db, workItems);
+			const orgId = "orchard";
+			const parentId = "umbrella-parent";
+			const groupedId = "grouped-parent";
+			const childId = "umbrella-child";
+			const row = {
+				orgId,
+				projectId: "trees",
+				disposition: "accepted",
+				acceptedAt: at,
+				createdAt: at,
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: "2026-12-01T00:00:00.000Z",
+				dispatchState: "ready",
+				executorType: "tedi",
+				executorId: executor.id,
+			} as const;
+			for (const [id, doneLooksLike] of [
+				[parentId, "Done when every child is verified live."],
+				[groupedId, "Publish the harvest report."],
+			] as const) {
+				await db.insert(items).values({
+					...row,
+					id,
+					title: id,
+					admissionSpecRevision: `spec-${id}`,
+					acceptanceContract: { version: 1, doneLooksLike },
+				});
+			}
+			const input = {
+				orgId,
+				workItemId: parentId,
+				expectedWorkItemVersion: 1,
+				expectedAdmissionSpecRevision: `spec-${parentId}`,
+				executorType: executor.type,
+				executorId: executor.id,
+				now: at,
+			};
+			const admission = await prepareWorkAdmission(db, {
+				...input,
+				id: "umbrella-admission",
+				leaseTtlMs: 60_000,
+			});
+			for (const [id, parentWorkItemId] of [
+				[childId, parentId],
+				["grouped-child", groupedId],
+			] as const) {
+				await db.insert(items).values({
+					...row,
+					id,
+					title: "Check the fruit",
+					admissionSpecRevision: `spec-${id}`,
+					parentWorkItemId,
+				});
+			}
+
+			const waiting = {
+				ready: false,
+				state: "dependencies_blocked",
+				reasons: [
+					{ code: "dependencies_blocked", detail: "Waiting for its children" },
+				],
+			};
+			const readiness = () =>
+				deriveWorkItemReadiness(db, {
+					orgId,
+					workItemId: parentId,
+					derivedAt: at,
+				});
+			await expect(readiness()).resolves.toMatchObject(waiting);
+			const projection = await listWorkItemReadinessProjection(db, {
+				orgId,
+				workItemIds: [parentId, groupedId],
+				observedAt: at,
+			});
+			expect(
+				projection.data.find(({ workItem }) => workItem.id === parentId)
+					?.readiness,
+			).toMatchObject(waiting);
+			expect(
+				projection.data.find(({ workItem }) => workItem.id === groupedId)
+					?.readiness,
+			).toMatchObject({ ready: true });
+
+			const dispatch = () =>
+				listWorkItemsPage(db, { orgId, dispatchReadyOnly: true, now: at });
+			const scheduled = () => listReadyWork(db, input);
+			for (const list of [await dispatch(), await scheduled()]) {
+				const ids = list.data.map((entry) =>
+					"workItem" in entry ? entry.workItem.id : entry.id,
+				);
+				expect(ids).not.toContain(parentId);
+				expect(ids).toEqual(expect.arrayContaining([groupedId, childId]));
+			}
+			expect((await previewWorkAdmission(db, input)).rejection).toEqual({
+				code: "dependencies_blocked",
+				reason: "Waiting for its children",
+			});
+			const start = () =>
+				startWorkItemAttempt(db, {
+					orgId,
+					workItemId: parentId,
+					admissionId: admission.id,
+					admission,
+					executor,
+					startedAt: at,
+					expiresAt: admission.expiresAt,
+				});
+			// The child appeared after preparation; the start batch must still refuse.
+			await expect(start()).rejects.toThrow();
+			expect((await listWorkItemAttempts(db, input)).data).toHaveLength(0);
+
+			await db
+				.update(items)
+				.set({ disposition: "cancelled" })
+				.where(eq(items.id, childId));
+			await expect(readiness()).resolves.toMatchObject({ ready: true });
+			expect((await dispatch()).data.map((item) => item.id)).toContain(
+				parentId,
+			);
+			await expect(start()).resolves.toMatchObject({
+				attempt: { runtimeState: "running" },
+			});
 		});
 
 		it("creates, reads and updates budget envelopes on both stores", async () => {

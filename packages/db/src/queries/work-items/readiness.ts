@@ -45,7 +45,12 @@ import {
 	workRunnerOwnerIds,
 } from "./approvals";
 import { findSpentCreditBudget } from "./budgets";
-import { dependencyBlocks, heldLandingAttemptId } from "./dependency-readiness";
+import {
+	dependencyBlocks,
+	heldLandingAttemptId,
+	WAITING_FOR_CHILDREN_DETAIL,
+	workWaitsForChildren,
+} from "./dependency-readiness";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -164,6 +169,7 @@ interface ReadinessFacts {
 	/** The open independent Check of this Work and what its run blocker waits for. */
 	openCheck?: { id: string; wait?: string };
 	blockingDependencyId?: string;
+	waitsForChildren: boolean;
 	hasResourceRequirement: boolean;
 	hasBudgetEnvelope: boolean;
 	availableCapabilities?: string[];
@@ -391,12 +397,17 @@ function evaluateWorkItemReadiness(
 		},
 		{
 			gate: "dependencies",
-			evaluation: blockingDependencyId || facts.humanWait ? "failed" : "passed",
-			detail: facts.humanWait
-				? HUMAN_WAIT_DETAIL
-				: blockingDependencyId
-					? `Blocked by ${blockingDependencyId}`
-					: "No non-terminal blocking dependency",
+			evaluation:
+				facts.waitsForChildren || blockingDependencyId || facts.humanWait
+					? "failed"
+					: "passed",
+			detail: facts.waitsForChildren
+				? WAITING_FOR_CHILDREN_DETAIL
+				: facts.humanWait
+					? HUMAN_WAIT_DETAIL
+					: blockingDependencyId
+						? `Blocked by ${blockingDependencyId}`
+						: "No non-terminal blocking dependency",
 		},
 		{
 			gate: "capabilities",
@@ -536,6 +547,9 @@ function evaluateWorkItemReadiness(
 		state = "evaluation_required";
 		detail = reviewWait;
 		listReason = "waiting_for_review";
+	} else if (facts.waitsForChildren && !activeAttemptId) {
+		state = "dependencies_blocked";
+		detail = WAITING_FOR_CHILDREN_DETAIL;
 	} else if (facts.contractRefusal) {
 		state = "task_contract_blocked";
 		detail = facts.contractRefusal;
@@ -697,6 +711,7 @@ interface ReadinessCapacity {
 	unverifiedLandingAttemptId: string | null;
 	settledResultFree: boolean;
 	blockingDependencyId: string | null;
+	waitsForChildren: boolean;
 	activeAttemptId: string | null;
 	hasResourceRequirement: boolean;
 	hasBudgetEnvelope: boolean;
@@ -926,6 +941,9 @@ async function loadReadinessCapacities(
 				attemptLimitAvailable: workAttemptLimitAvailable(db).as(
 					"attempt_limit_available",
 				),
+				waitsForChildren: workWaitsForChildren(db, workItems).as(
+					"waits_for_children",
+				),
 				blockingDependencyId: sql<string | null>`${sql`(
 					SELECT blocker.id FROM ${workItemRelations} relation
 					JOIN ${workItems} blocker ON blocker.org_id=${params.orgId} AND blocker.id=relation.from_work_item_id
@@ -1089,6 +1107,7 @@ async function deriveReadiness(
 		reviewExecutorId: await currentReviewExecutor(db, item, derivedAt),
 		openCheck: await openWorkCheck(db, item, derivedAt),
 		blockingDependencyId: capacity.blockingDependencyId ?? undefined,
+		waitsForChildren: capacity.waitsForChildren,
 		hasResourceRequirement: Boolean(capacity.hasResourceRequirement),
 		hasBudgetEnvelope: Boolean(capacity.hasBudgetEnvelope),
 		availableCapabilities: params.availableCapabilities,
@@ -1137,6 +1156,9 @@ export async function listWorkItemReadinessProjection(
 	const rows = await db
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+			waitsForChildren: workWaitsForChildren(db, workItems).as(
+				"waits_for_children",
+			),
 			runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
 			laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
 			latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
@@ -1400,6 +1422,7 @@ export async function listWorkItemReadinessProjection(
 				reviewExecutorId: await currentReviewExecutor(db, item, observedAt),
 				openCheck: await openWorkCheck(db, item, observedAt),
 				blockingDependencyId: blockers.get(item.id),
+				waitsForChildren: Boolean(rows[index]?.waitsForChildren),
 				hasResourceRequirement: requirements.has(item.id),
 				hasBudgetEnvelope: budgets.has(item.id),
 				approvalReceipts: boundedApprovalRows,

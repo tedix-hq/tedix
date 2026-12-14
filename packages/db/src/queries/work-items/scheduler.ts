@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/utils/capability-match";
 import { isReviewExcludedSession } from "./hand-in";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
-import { dependencyBlocks } from "./dependency-readiness";
+import { dependencyBlocks, workWaitsForChildren } from "./dependency-readiness";
 import { taskContractRefusal } from "./task-contract";
 import {
 	inheritedChildAuthority,
@@ -290,6 +290,7 @@ export async function listReadyWork(
 			and(
 				eq(workItems.orgId, p.orgId),
 				eq(workItems.disposition, "accepted"),
+				sql`NOT ${workWaitsForChildren(db, workItems)}`,
 				or(sql`NOT ${dispatchHeld}`, sql`NOT ${attemptLimitAvailable}`),
 				p.projectId ? eq(workItems.projectId, p.projectId) : undefined,
 				or(

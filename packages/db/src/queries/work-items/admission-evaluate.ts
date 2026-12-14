@@ -23,7 +23,11 @@ import {
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
 } from "./attempt-limit";
-import { dependencyBlocks } from "./dependency-readiness";
+import {
+	dependencyBlocks,
+	WAITING_FOR_CHILDREN_DETAIL,
+	workWaitsForChildren,
+} from "./dependency-readiness";
 import { taskContractRefusal } from "./task-contract";
 import { findSpentCreditBudget } from "./budgets";
 import {
@@ -178,6 +182,9 @@ async function loadAdmissionSubject(
 	const [row] = await db
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
+			waitsForChildren: workWaitsForChildren(db, workItems).as(
+				"waits_for_children",
+			),
 			approvalPolicyRows: selectOrganizationApprovalPolicyRows(
 				db,
 				workItems.orgId,
@@ -356,6 +363,14 @@ async function checkSpecification(
 		return {
 			...empty,
 			rejection: { code: "not_accepted", reason: "Work Item is not accepted" },
+		};
+	if (item.waitsForChildren && !item.runningAttemptId)
+		return {
+			...empty,
+			rejection: {
+				code: "dependencies_blocked",
+				reason: WAITING_FOR_CHILDREN_DETAIL,
+			},
 		};
 	if (isRunStopHeld(item) && !item.runningAttemptId)
 		return {

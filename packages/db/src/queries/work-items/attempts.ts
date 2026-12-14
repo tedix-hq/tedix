@@ -8,6 +8,7 @@ import { placementReleaseStatements } from "./idle-reassignment";
 import { buildWorkRunBlockStatements, workRunBlockWait } from "./run-block";
 import { workUndatedDeferralWait } from "./deferral";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
+import { workWaitsForChildren } from "./dependency-readiness";
 import { unacknowledgedOwnerUpdates } from "./owner-updates";
 import {
 	laneDispatchHasNoSettledResult,
@@ -499,6 +500,7 @@ export async function startWorkItemAttempt(
 							startedAt,
 						),
 						workAttemptLimitAvailable(db),
+						sql`NOT ${workWaitsForChildren(db, workItems)}`,
 						sql`${laneRetryBackoff(db, startedAt)} IS NULL`,
 						sql`NOT ${workHasUnresolvedHumanInteraction(db, startedAt)}`,
 						sql`${workRunBlockWait(db, startedAt)} IS NULL`,

@@ -15,7 +15,11 @@ import {
 	laneRetryGrants,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
-import { dependencyBlocks, landedResultHolds } from "./dependency-readiness";
+import {
+	dependencyBlocks,
+	landedResultHolds,
+	workWaitsForChildren,
+} from "./dependency-readiness";
 import { type WorkExecutorReference } from "@tedix/api-contract/schemas/work-attempts";
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { INTERNAL_WORK_PURPOSE_CONTEXTS } from "@tedix/api-contract/schemas/work-purpose-context";
@@ -468,6 +472,7 @@ export async function listWorkItemsPage(
 					sql`${laneRetryBackoff(db, dispatchNow)} IS NULL`,
 					laneDispatchHasNoSettledResult(db),
 					sql`NOT ${landedResultHolds(db, storeWorkItems.orgId, storeWorkItems.id)}`,
+					sql`NOT ${workWaitsForChildren(db, storeWorkItems)}`,
 				)
 			: undefined,
 		options.dispatchReadyOnly

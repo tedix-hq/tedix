@@ -9,6 +9,63 @@ import {
 import type { DbQueryClient } from "../../query-client";
 import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 
+export const WAITING_FOR_CHILDREN_DETAIL = "Waiting for its children";
+
+/**
+ * Parent links also group independently runnable Work. Only wait when the
+ * parent is marked as an umbrella or its acceptance outcome refers to children.
+ * Independent Checks have their own readiness gate.
+ */
+export function workWaitsForChildren(
+	db: DbQueryClient,
+	parent: Pick<
+		typeof workItems,
+		"id" | "orgId" | "acceptanceContract" | "metadata" | "description"
+	>,
+) {
+	const items = coreTable(db, workItems);
+	const postgres = coreStore(db) === "postgres";
+	const outcome = sql`lower(coalesce(${jsonRead(db, parent.acceptanceContract, ["doneLooksLike"])}, ''))`;
+	const quote = postgres ? sql`chr(34)` : sql`char(34)`;
+	const wordsIn = (text: SQL) =>
+		["\n", "\t", ".", ",", ":", ";", "(", ")", "/", "-", "`"].reduce(
+			(words, separator) => sql`replace(${words}, ${separator}, ' ')`,
+			sql`replace(${text}, ${quote}, ' ')`,
+		);
+	const words = sql`' ' || ${wordsIn(outcome)} || ' '`;
+	const childTitle = sql`trim(${wordsIn(sql`lower(child.title)`)})`;
+	const contains = (text: SQL, term: SQL) =>
+		postgres
+			? sql`strpos(${text}, ${term}) > 0`
+			: sql`instr(${text}, ${term}) > 0`;
+	const description = sql`lower(ltrim(coalesce(${parent.description}, '')))`;
+	return sql<boolean>`${sql`EXISTS (
+		SELECT 1 FROM ${items} child
+		WHERE child.parent_work_item_id = ${parent.id}
+			AND child.org_id = ${parent.orgId}
+			AND child.disposition NOT IN ('completed', 'cancelled')
+			AND child.review_of_work_item_id IS NULL
+			AND (
+				(${jsonType(db, parent.metadata, ["umbrella"])} = 'boolean'
+					AND ${jsonRead(db, parent.metadata, ["umbrella"], "boolean")} = TRUE)
+				OR ${description} LIKE 'epic.%'
+				OR ${description} LIKE 'epic:%'
+				OR ${description} LIKE 'umbrella.%'
+				OR ${description} LIKE 'umbrella:%'
+				OR ${words} LIKE '% children %'
+				OR ${words} LIKE '% each child %'
+				OR ${words} LIKE '% every child %'
+				OR ${words} LIKE '% all child %'
+				OR ${words} LIKE '% subtasks %'
+				OR ${contains(outcome, sql`lower(child.id)`)}
+				OR (length(child.id) = 36 AND ${contains(outcome, sql`lower(substr(child.id, 1, 8))`)})
+				OR (${childTitle} <> '' AND ${contains(words, sql`' ' || ${childTitle} || ' '`)})
+			)
+	)`}`
+		.inlineParams()
+		.mapWith(Boolean);
+}
+
 /** Keep this predicate in sync with the D1 and Postgres admission guards. */
 export function landedAndUnverified(
 	db: DbQueryClient,
