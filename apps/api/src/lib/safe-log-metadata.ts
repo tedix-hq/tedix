@@ -113,6 +113,12 @@ const INFRA_ERROR_PHRASES = [
 	"UNIQUE constraint failed",
 	"NOT NULL constraint failed",
 	"could not determine data type of parameter",
+	"too many requests",
+	"rate limit",
+	"unable to parse",
+	"unknown identifier",
+	"memory limit",
+	"query is too large",
 ] as const;
 
 function safeErrorClass(message: unknown): string[] | undefined {

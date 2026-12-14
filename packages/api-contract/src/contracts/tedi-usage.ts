@@ -29,8 +29,9 @@ const TokenTotalsSchema = z.object({
 		),
 	/** Number of AI Gateway log rows (calls) in the window. */
 	callCount: z.number(),
-	toolCallsTotal: z.number(),
-	toolCallsFailed: z.number(),
+	/** Null when Analytics Engine could not be read; never a stand-in zero. */
+	toolCallsTotal: z.number().nullable(),
+	toolCallsFailed: z.number().nullable(),
 });
 
 const SourceBreakdownEntrySchema = z.object({

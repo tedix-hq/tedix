@@ -1,3 +1,8 @@
+import {
+	safeErrorClassification,
+	safeExceptionTopology,
+} from "./safe-log-metadata";
+
 interface AEQueryResult<T = Record<string, unknown>> {
 	data: T[];
 	rows: number;
@@ -24,31 +29,101 @@ export function hasWidgetAEConfig(env: CloudflareEnv): boolean {
 	);
 }
 
+/** An Analytics Engine SQL API failure, with the query that hit it. */
+export class AEQueryError extends Error {
+	constructor(
+		readonly queryName: string,
+		readonly status: number | undefined,
+		message: string,
+		options?: ErrorOptions,
+	) {
+		super(message, options);
+		this.name = "AEQueryError";
+	}
+}
+
+// A page load fans out dozens of queries (one per Code Mode execution chunk,
+// per period, per panel). Cap how many reach the SQL API at once per isolate.
+const MAX_CONCURRENT_AE_QUERIES = 6;
+let activeAEQueries = 0;
+const waitingAEQueries: Array<() => void> = [];
+
+async function acquireAEQuerySlot(): Promise<void> {
+	if (activeAEQueries < MAX_CONCURRENT_AE_QUERIES) {
+		activeAEQueries += 1;
+		return;
+	}
+	await new Promise<void>((resolve) => waitingAEQueries.push(resolve));
+}
+
+function releaseAEQuerySlot(): void {
+	const next = waitingAEQueries.shift();
+	if (next) next();
+	else activeAEQueries -= 1;
+}
+
 /**
  * Execute a SQL query against Analytics Engine.
- * Returns typed rows or throws on error.
+ * Returns typed rows or throws an AEQueryError naming `queryName`.
  */
 export async function queryAE<T = Record<string, unknown>>(
 	env: CloudflareEnv,
 	sql: string,
+	queryName = "unnamed",
 ): Promise<AEQueryResult<T>> {
 	const url = `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`;
 
-	const response = await fetch(url, {
-		method: "POST",
-		headers: {
-			Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}`,
-			"Content-Type": "text/plain",
-		},
-		body: sql,
-	});
+	await acquireAEQuerySlot();
+	try {
+		let response: Response;
+		try {
+			response = await fetch(url, {
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}`,
+					"Content-Type": "text/plain",
+				},
+				body: sql,
+			});
+		} catch (error) {
+			throw new AEQueryError(
+				queryName,
+				undefined,
+				"AE SQL API request failed",
+				{ cause: error },
+			);
+		}
 
-	if (!response.ok) {
-		const text = await response.text();
-		throw new Error(`AE SQL API error (${response.status}): ${text}`);
+		if (!response.ok) {
+			const text = await response.text();
+			throw new AEQueryError(
+				queryName,
+				response.status,
+				`AE SQL API error (${response.status}): ${text}`,
+			);
+		}
+
+		return (await response.json()) as AEQueryResult<T>;
+	} finally {
+		releaseAEQuerySlot();
 	}
+}
 
-	return response.json() as Promise<AEQueryResult<T>>;
+/**
+ * Log an Analytics Engine failure with the procedure, query name and HTTP
+ * status. The `logs` runner shows `phase`, `status` and `query`; the AE
+ * response text is never logged.
+ */
+export function logAEQueryFailure(procedure: string, error: unknown): void {
+	const aeError = error instanceof AEQueryError ? error : undefined;
+	console.error("[Analytics] AE query failed", {
+		event: "analytics.ae_query_failed",
+		phase: procedure,
+		query: aeError?.queryName ?? "unknown",
+		status: aeError?.status,
+		...safeErrorClassification(error),
+		exception: safeExceptionTopology(error),
+	});
 }
 
 export function normalizeAEDatetime(value: string | undefined): string | null {

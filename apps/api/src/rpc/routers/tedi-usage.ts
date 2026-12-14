@@ -1,4 +1,3 @@
-import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import {
 	reviewedProviderCostSummary,
 	type ReviewedProviderCostSummary,
@@ -20,7 +19,10 @@ import {
 } from "@tedix/db/queries/tedi-usage";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { getUserToolCallMetrics } from "../../lib/analytics-engine";
-import { hasAEConfig } from "../../lib/analytics-engine-query";
+import {
+	hasAEConfig,
+	logAEQueryFailure,
+} from "../../lib/analytics-engine-query";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -268,7 +270,10 @@ const getTediUsageProcedure = authedOs.getTediUsage
 		// Enrich tool call metrics from Analytics Engine (sole source of truth
 		// for tool-call success/failure — the gateway-log ingestion has no
 		// tool-call telemetry, only model calls).
-		let aeToolCalls = { totalCalls: 0, failedCalls: 0 };
+		let aeToolCalls: { totalCalls: number; failedCalls: number } | null = {
+			totalCalls: 0,
+			failedCalls: 0,
+		};
 		if (tedi.descopeUserId && hasAEConfig(context.env)) {
 			try {
 				aeToolCalls = await getUserToolCallMetrics(
@@ -278,9 +283,8 @@ const getTediUsageProcedure = authedOs.getTediUsage
 					to,
 				);
 			} catch (err) {
-				console.warn("[TediUsage] AE query failed, using zeros", {
-					exception: safeExceptionTopology(err),
-				});
+				logAEQueryFailure("getTediUsage", err);
+				aeToolCalls = null;
 			}
 		}
 
@@ -293,8 +297,8 @@ const getTediUsageProcedure = authedOs.getTediUsage
 			estimatedCostUsd: callCostTotals.estimatedCostUsd,
 			...reviewedProviderCostSummary(callCostTotals),
 			callCount: callCostTotals.callCount,
-			toolCallsTotal: aeToolCalls.totalCalls,
-			toolCallsFailed: aeToolCalls.failedCalls,
+			toolCallsTotal: aeToolCalls?.totalCalls ?? null,
+			toolCallsFailed: aeToolCalls?.failedCalls ?? null,
 		};
 
 		const modelBreakdown = aggregateModelCosts(callCosts);
@@ -304,6 +308,8 @@ const getTediUsageProcedure = authedOs.getTediUsage
 		const cacheHitRate =
 			cacheDenominator > 0 ? totals.cacheReadTokens / cacheDenominator : null;
 		const toolSuccessRate =
+			totals.toolCallsTotal !== null &&
+			totals.toolCallsFailed !== null &&
 			totals.toolCallsTotal > 0
 				? (totals.toolCallsTotal - totals.toolCallsFailed) /
 					totals.toolCallsTotal

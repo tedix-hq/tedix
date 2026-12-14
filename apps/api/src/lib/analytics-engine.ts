@@ -76,6 +76,7 @@ async function getOrgToolCallMetrics(
 			AND ${MCP_ANALYTICS_BLOB.organizationId} = '${escapeSql(organizationId)}'
 			AND timestamp >= toDateTime('${escapeSql(toAEDatetime(from))}')
 			AND timestamp <= toDateTime('${escapeSql(toAEDatetime(to))}')`,
+		"org_tool_call_metrics",
 	);
 
 	const row = result.data[0];
@@ -147,6 +148,7 @@ async function getAppToolCallMetrics(
 					COUNT(DISTINCT ${MCP_ANALYTICS_BLOB.sessionId}) AS uniqueSessions
 				FROM ${dataset}
 				WHERE ${where}`,
+				"app_tool_call_metrics",
 			),
 		),
 	);
@@ -247,6 +249,7 @@ export async function getUserToolCallMetrics(
 			AND ${MCP_ANALYTICS_BLOB.userId} = '${escapeSql(userId)}'
 			AND timestamp >= toDateTime('${escapeSql(toAEDatetime(from))}')
 			AND timestamp <= toDateTime('${escapeSql(toAEDatetime(to))}')`,
+		"user_tool_call_metrics",
 	);
 
 	const row = result.data[0];
@@ -313,6 +316,7 @@ export async function getAppToolBreakdownFromAE(
 				AND ${MCP_ANALYTICS_BLOB.eventType} = '${MCP_EVENT.toolCall}'
 				AND ${MCP_ANALYTICS_BLOB.toolName} != ''
 			GROUP BY ${MCP_ANALYTICS_BLOB.toolName}, ${MCP_ANALYTICS_DOUBLE.success}`,
+			"tool_breakdown",
 		),
 		...correlatedToolWheres.map((where) =>
 			queryAE<ToolBreakdownRow>(
@@ -330,6 +334,7 @@ export async function getAppToolBreakdownFromAE(
 					AND ${MCP_ANALYTICS_BLOB.toolName} != ''
 					AND ${MCP_ANALYTICS_BLOB.appId} != '${escapeSql(appId)}'
 				GROUP BY ${MCP_ANALYTICS_BLOB.toolName}, ${MCP_ANALYTICS_DOUBLE.success}`,
+				"tool_breakdown_correlated",
 			),
 		),
 	];

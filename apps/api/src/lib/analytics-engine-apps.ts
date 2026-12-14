@@ -105,6 +105,7 @@ export async function getWidgetLifecycleHealthFromAE(
 				${installationId ? `AND blob9 = '${escapeSql(installationId)}'` : ""}
 				AND timestamp >= toDateTime('${escapeSql(toAEDatetime(from))}')
 			AND timestamp <= toDateTime('${escapeSql(toAEDatetime(to))}')`,
+		"widget_lifecycle_health",
 	);
 	const row = result.data[0];
 	const totalEvents = Math.round(Number(row?.totalEvents) || 0);
@@ -186,6 +187,7 @@ async function getAppSummaryRows(
 					FROM ${dataset}
 					WHERE ${where}
 					GROUP BY ${MCP_ANALYTICS_BLOB.eventType}, ${MCP_ANALYTICS_DOUBLE.success}`,
+					"app_summary_events",
 				),
 			),
 		),
@@ -199,6 +201,7 @@ async function getAppSummaryRows(
 						AND ${MCP_ANALYTICS_BLOB.authType} != ''
 					GROUP BY ${MCP_ANALYTICS_BLOB.authType}
 					ORDER BY callerType`,
+					"app_summary_caller_types",
 				),
 			),
 		),
@@ -211,6 +214,7 @@ async function getAppSummaryRows(
 					WHERE ${where}
 						AND ${MCP_ANALYTICS_BLOB.userId} != ''
 					GROUP BY ${MCP_ANALYTICS_BLOB.userId}`,
+					"app_summary_users",
 				),
 			),
 		),
@@ -357,6 +361,7 @@ export async function getExecutionDrilldownFromAE(
 			AND ${MCP_ANALYTICS_BLOB.eventType} IN ('${MCP_EVENT.codeExec}', '${MCP_EVENT.toolCall}')
 			${organizationId ? `AND ${MCP_ANALYTICS_BLOB.organizationId} = '${escapeSql(organizationId)}'` : ""}
 		ORDER BY timestamp ASC`,
+		"execution_drilldown",
 	);
 
 	let execution: {
@@ -452,6 +457,7 @@ export async function getAppTimeSeriesFromAE(
 				WHERE ${where}
 				GROUP BY bucket, ${MCP_ANALYTICS_DOUBLE.success}
 				ORDER BY bucket ASC`,
+				"app_time_series",
 			),
 		),
 	);
@@ -535,6 +541,7 @@ export async function getRecentExecutionsFromAE(
 			AND timestamp <= toDateTime('${escapeSql(toAEDatetime(to))}')
 		ORDER BY timestamp DESC
 		LIMIT ${limit}`,
+		"recent_executions",
 	);
 
 	if (result.data.length === 0) return [];
@@ -557,6 +564,7 @@ export async function getRecentExecutionsFromAE(
 			AND timestamp >= toDateTime('${escapeSql(toAEDatetime(from))}')
 			AND timestamp <= toDateTime('${escapeSql(toAEDatetime(to))}')
 		GROUP BY ${MCP_ANALYTICS_BLOB.executionId}`,
+		"recent_execution_tool_counts",
 	);
 
 	const countMap = new Map(
@@ -594,6 +602,7 @@ async function getCodeExecutionIdsForApp(
 			AND timestamp <= toDateTime('${escapeSql(toAEDatetime(to))}')
 		ORDER BY timestamp DESC
 		LIMIT ${limit}`,
+		"code_execution_ids",
 	);
 
 	return Array.from(

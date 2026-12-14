@@ -340,6 +340,35 @@ describe("analytics router freshness", () => {
 		);
 		expect(dbAll).not.toHaveBeenCalled();
 	});
+
+	it("fails instead of returning zeros when Analytics Engine rejects a query", async () => {
+		mocks.hasAEConfig.mockReturnValue(true);
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async () =>
+			new Response("Too many requests", { status: 429 })) as typeof fetch;
+		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const client = createClient(createContext());
+			await expect(
+				client.getMetrics({
+					appId: APP_ID,
+					from: "2026-12-13T00:00:00.000Z",
+					to: "2026-12-14T00:00:00.000Z",
+				}),
+			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+			expect(errorLog).toHaveBeenCalledWith(
+				"[Analytics] AE query failed",
+				expect.objectContaining({
+					phase: "getMetrics",
+					query: "code_execution_ids",
+					status: 429,
+				}),
+			);
+		} finally {
+			globalThis.fetch = realFetch;
+			errorLog.mockRestore();
+		}
+	});
 });
 
 describe("tedi observability snapshot", () => {

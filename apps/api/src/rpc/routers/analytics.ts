@@ -54,7 +54,10 @@ import {
 	getExecutionDrilldownFromAE,
 	getRecentExecutionsFromAE,
 } from "../../lib/analytics-engine-apps";
-import { hasAEConfig } from "../../lib/analytics-engine-query";
+import {
+	hasAEConfig,
+	logAEQueryFailure,
+} from "../../lib/analytics-engine-query";
 import {
 	hasCodemodeAEConfig,
 	queryCodemodeAnalyticsSummary,
@@ -344,10 +347,12 @@ export const getMetricsProcedure = authedAnalyticsOs.getMetrics
 		try {
 			return await getAppMetricsFromAE(env, appId, from, to);
 		} catch (error) {
-			console.error("[Analytics] AE query failed, returning zeros", {
-				exception: safeExceptionTopology(error),
-			});
-			return fallback;
+			logAEQueryFailure("getMetrics", error);
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Analytics could not be loaded",
+				error,
+			);
 		}
 	});
 
@@ -376,10 +381,12 @@ export const getAppToolBreakdownProcedure =
 				);
 				return { tools };
 			} catch (error) {
-				console.error("[Analytics] AE tool breakdown query failed", {
-					exception: safeExceptionTopology(error),
-				});
-				return { tools: [] };
+				logAEQueryFailure("getAppToolBreakdown", error);
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"Analytics could not be loaded",
+					error,
+				);
 			}
 		});
 
@@ -411,10 +418,12 @@ export const getAppSummaryProcedure = authedAnalyticsOs.getAppSummary
 		try {
 			return await getAppSummaryFromAE(env, appId, from, to);
 		} catch (error) {
-			console.error("[Analytics] AE app summary query failed", {
-				exception: safeExceptionTopology(error),
-			});
-			return fallback;
+			logAEQueryFailure("getAppSummary", error);
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Analytics could not be loaded",
+				error,
+			);
 		}
 	});
 
@@ -443,10 +452,12 @@ export const getAppTimeSeriesProcedure = authedAnalyticsOs.getAppTimeSeries
 			);
 			return { buckets };
 		} catch (error) {
-			console.error("[Analytics] AE time-series query failed", {
-				exception: safeExceptionTopology(error),
-			});
-			return { buckets: [] };
+			logAEQueryFailure("getAppTimeSeries", error);
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Analytics could not be loaded",
+				error,
+			);
 		}
 	});
 
@@ -476,10 +487,12 @@ export const getRecentExecutionsProcedure =
 				);
 				return { executions };
 			} catch (error) {
-				console.error("[Analytics] AE recent executions query failed", {
-					exception: safeExceptionTopology(error),
-				});
-				return { executions: [] };
+				logAEQueryFailure("getRecentExecutions", error);
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"Analytics could not be loaded",
+					error,
+				);
 			}
 		});
 
