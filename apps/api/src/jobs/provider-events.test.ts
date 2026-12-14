@@ -21,6 +21,12 @@ vi.mock("../services/provider-events/mcp-events", () => ({
 	MCP_EVENTS_RENEW_BEFORE_MS: 900_000,
 }));
 vi.mock("../rpc/orpc", () => ({ createContext: () => ({ db: {} }) }));
+vi.mock("../rpc/routers/kernel/runtime-shared", () => ({
+	buildInternalServiceBindingContext: (
+		base: object,
+		organizationId: string,
+	) => ({ ...base, organizationId }),
+}));
 vi.mock("@tedix/db/queries/provider-events", () => ({
 	pruneProviderEvents: mocks.prune,
 	dueProviderEventSubscriptions: mocks.due,
