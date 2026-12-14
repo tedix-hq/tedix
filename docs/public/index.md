@@ -65,6 +65,7 @@ decision with the work.
 - [See your computers, their agents and shared limits](./computers.md)
 - [Let tedis read and change files on your Mac](./mac-machine-tools.md)
 - [Install and manage apps for your organization](./apps.md)
+- [Connect and manage personal and organization accounts](./connections.md)
 - [Connect apps and tools through MCP](./mcp-app-platform.md)
 - [Receive findings from a personal agent](./personal-agent-inbound.md)
 - [Build a workspace app](./build-a-workspace-app.md)
