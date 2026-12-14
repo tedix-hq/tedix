@@ -812,14 +812,6 @@ function lockLaneWorktreeArgs(destination: string): string[] {
 	];
 }
 
-async function lockLaneWorktree(source: string, destination: string) {
-	try {
-		await gitOutput(source, lockLaneWorktreeArgs(destination));
-	} catch (error) {
-		if (!/already locked/i.test(String(error))) throw error;
-	}
-}
-
 export async function gitOutput(repo: string, args: string[]): Promise<string> {
 	const result = await promisify(execFile)("git", ["-C", repo, ...args], {
 		encoding: "utf8",
@@ -1440,22 +1432,29 @@ export async function provisionLaneWorktree(
 		() => pruneLaneWorktrees(source),
 		waited,
 	);
-	const registered = new Set(
+	const registered = new Map(
 		(await gitOutput(source, ["worktree", "list", "--porcelain", "-z"]))
-			.split("\0")
-			.filter((line) => line.startsWith("worktree "))
-			.map((line) => canonicalPath(line.slice("worktree ".length))),
+			.split("\0\0")
+			.filter((entry) => entry.startsWith("worktree "))
+			.map((entry) => {
+				const [path, ...attributes] = entry.split("\0");
+				const lock = attributes.find(
+					(line) => line === "locked" || line.startsWith("locked "),
+				);
+				return [canonicalPath(path!.slice("worktree ".length)), lock];
+			}),
 	);
 	const isRegistered = (path: string) => registered.has(canonicalPath(path));
 	if (isRegistered(destination)) {
-		// A locked or stale registration survives `worktree prune` after its
-		// folder was removed; `git -C` into it fails, so it is not reusable and
-		// falls through to the next free suffix like a dirty checkout.
+		const lock = registered.get(canonicalPath(destination));
+		// A missing checkout or one locked by someone else is left in place.
 		if (
+			(lock === undefined || lock === `locked ${LANE_WORKTREE_LOCK_REASON}`) &&
 			existsSync(destination) &&
 			(await checkoutCleanLaneMain(destination, head))
 		) {
-			await lockLaneWorktree(source, destination);
+			if (lock === undefined)
+				await gitOutput(source, lockLaneWorktreeArgs(destination));
 			logLaneCheckout(log, refresh, worktreeWait, started);
 			return destination;
 		}
@@ -1478,7 +1477,6 @@ export async function provisionLaneWorktree(
 		renameSync(destination, join(recovery, "repo"));
 	}
 	await addLaneWorktree(source, destination, head, addTimeoutMs, waited);
-	await lockLaneWorktree(source, destination);
 	logLaneCheckout(log, refresh, worktreeWait, started);
 	return destination;
 }

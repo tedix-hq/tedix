@@ -1939,6 +1939,51 @@ it("requires product deployment ancestry for the checkout's own repository", asy
 	).rejects.toThrow("requires the checkout's GitHub origin");
 });
 
+it("reuses a prepared checkout with the dispatcher's lock", async () => {
+	const { root, repo, git } = gitFixture();
+	const destination = join(root, "repo");
+	expect(await provisionLaneWorktree(repo, destination)).toBe(destination);
+
+	const trace = join(root, "git-trace");
+	const previousTrace = process.env.GIT_TRACE;
+	process.env.GIT_TRACE = trace;
+	try {
+		expect(await provisionLaneWorktree(repo, destination)).toBe(destination);
+	} finally {
+		if (previousTrace === undefined) delete process.env.GIT_TRACE;
+		else process.env.GIT_TRACE = previousTrace;
+	}
+	expect(readFileSync(trace, "utf8")).not.toContain("git worktree lock");
+	expect(git(["worktree", "list", "--porcelain"])).toContain(
+		"locked Tedix dispatcher checkout:",
+	);
+}, 30_000);
+
+it("leaves an externally locked checkout untouched and provisions beside it", async () => {
+	const { root, repo, git } = gitFixture();
+	const destination = join(root, "repo");
+	git(["worktree", "add", "--detach", destination]);
+	git(["worktree", "lock", "--reason", "operator hold", destination]);
+	const originalHead = git(["rev-parse", "HEAD"], destination);
+	git([
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"advance main",
+	]);
+	git(["push", "origin", "main"]);
+
+	expect(await provisionLaneWorktree(repo, destination)).toBe(
+		`${destination}-2`,
+	);
+	expect(git(["rev-parse", "HEAD"], destination)).toBe(originalHead);
+	expect(git(["worktree", "list", "--porcelain"])).toContain(
+		"locked operator hold",
+	);
+}, 30_000);
+
 it("keeps a registered worktree holding unlanded commits and provisions beside it", async () => {
 	const { root, repo, git } = gitFixture();
 	const destination = join(root, "repo");
