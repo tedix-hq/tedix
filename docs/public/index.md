@@ -56,6 +56,7 @@ decision with the work.
 - [See what an agent may do and who approves](./workers-and-governance.md)
 - [Manage approval settings and review past decisions](./approval-settings.md)
 - [Review who did what in the audit log](./audit-log.md)
+- [Inspect and archive workspaces as an owner or admin](./workspace-administration.md)
 - [Look up Tedix terms](./concepts.md)
 
 ## Connect and build
