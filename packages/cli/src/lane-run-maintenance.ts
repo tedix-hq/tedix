@@ -794,7 +794,12 @@ export class RunMaintenance {
 		return (
 			["settled", "deferred", "failed"].includes(receipt.phase) &&
 			(retained ||
-				(receipt.leaseRejected && receipt.outcome === "expired") ||
+				// A run that lost its lease (a restart whose resume waited out an
+				// executor backoff) keeps its checkout and session for the retry,
+				// like a failed run; after that window it is evicted to Git refs.
+				(receipt.leaseRejected &&
+					receipt.outcome === "expired" &&
+					!awaitsRetry(receipt)) ||
 				(!awaitsRetry(receipt) &&
 					((receipt.outcome === "expired" && !receipt.transportInterrupted) ||
 						(!retainsInterruptedWork(receipt) &&

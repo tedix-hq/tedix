@@ -2111,6 +2111,39 @@ it("keeps a failed run's checkout for its retry and evicts settled folders first
 	expect(tried.has(failed)).toBe(false);
 });
 
+it.each([
+	["keeps", 0, true],
+	["evicts after a day", 25 * 60 * 60_000, false],
+] as const)(
+	"%s the checkout of a run whose lease expired before its resume",
+	async (_label, age, kept) => {
+		const { dispatcher, dir, items, control } = fixture();
+		items.splice(0);
+		const repo = join(dir, "runs", `${item(1).id}-2`, "repo");
+		mkdirSync(repo, { recursive: true });
+		writeFileSync(
+			join(dir, `${item(1).id}-2.json`),
+			JSON.stringify({
+				itemId: item(1).id,
+				version: 2,
+				phase: "deferred",
+				outcome: "expired",
+				interrupted: true,
+				leaseRejected: true,
+				admissionState: "admitted",
+				attemptId: "attempt-expired",
+				session: "claude-code:paused-resume",
+				repo,
+				retentionSettledAt: Date.now() - age,
+			}),
+		);
+		control.cleanupRemoves = true;
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(existsSync(repo)).toBe(kept);
+	},
+);
+
 describe("structured dispatcher outcomes", () => {
 	const existing = () => ({
 		...completedResult(),
