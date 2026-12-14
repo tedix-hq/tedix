@@ -247,6 +247,7 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		source.event === "db.query.budget_exceeded"
 			? {
 					operation: source.operation,
+					procedure: source.procedure,
 					query: source.query,
 					sqlState: source.sqlState,
 					dbCode: source.dbCode,

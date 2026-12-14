@@ -116,10 +116,7 @@ export async function withD1Ledger<T>(
 		ledger.reads = undefined;
 		if (ledger.analytics?.sink) {
 			try {
-				const normalized = label.replace(
-					/\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|\d+)(?=\/|$)/gi,
-					"/:id",
-				);
+				const normalized = normalizeLabel(label);
 				// Slice by code point so a UTF-8 index never ends in a partial character.
 				let index = "";
 				let bytes = 0;
@@ -191,6 +188,19 @@ export async function withD1Ledger<T>(
 					.join(" | "),
 			});
 	}
+}
+
+function normalizeLabel(label: string): string {
+	return label.replace(
+		/\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|\d+)(?=\/|$)/gi,
+		"/:id",
+	);
+}
+
+/** The enclosing request, scheduled run or queue batch, with path IDs as `:id`. */
+export function d1InvocationLabel(): string | undefined {
+	const label = ledgers.getStore()?.label;
+	return label === undefined ? undefined : normalizeLabel(label);
 }
 
 /** Use only an organization already resolved by the ingress; never look one up. */

@@ -11,6 +11,7 @@ const logger = createLogger<{
 	elapsedMs: number;
 	attempt: number;
 	timedOut: boolean;
+	procedure: string;
 }>({ component: "db.query" });
 
 type QueryError = Error & { code?: unknown; column?: unknown; where?: unknown };
@@ -117,6 +118,8 @@ export function logQueryFailure(
 		elapsedMs?: number;
 		attempt?: number;
 		timedOut?: boolean;
+		/** The request, job or queue that issued the query. */
+		procedure?: string;
 	} = {},
 ): void {
 	if (error instanceof Error) reported.add(error);
@@ -156,11 +159,13 @@ export function logQueryBudgetExceeded(
 	error: unknown,
 	operation: string,
 	text: string | undefined,
+	procedure?: string,
 ): void {
 	if (error instanceof Error) reported.add(error);
 	logger.warn("[DB] query stopped at its time budget", {
 		event: "db.query.budget_exceeded",
 		operation,
+		procedure,
 		query: queryShape(text),
 		sqlState: "57014",
 	});

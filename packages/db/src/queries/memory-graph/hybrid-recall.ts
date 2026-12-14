@@ -353,6 +353,7 @@ export async function lexicalRecall(
 			terms: string[],
 			remainingMs: number | undefined,
 			sampledDense?: boolean,
+			densePool = LEXICAL_RECALL_DENSE_POOL,
 		): Promise<RecallCandidate[]> => {
 			const match = tsTerms(terms);
 			// The full vector @@ match decomposes into a content match or an
@@ -453,7 +454,7 @@ export async function lexicalRecall(
 					db,
 					scope,
 					contentVector,
-					LEXICAL_RECALL_DENSE_POOL,
+					densePool,
 				);
 				const denseArm = db
 					.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
@@ -551,19 +552,29 @@ export async function lexicalRecall(
 		// The sample includes every live row up to its limit, even misses.
 		// An empty sample means there are no facts to rank via either arm.
 		if (!matches.length) return [];
-		const searchSampled = (terms: string[]) => {
+		const searchSampled = (terms: string[], densePool?: number) => {
 			const termMask = terms.reduce(
 				(mask, term) => mask | (1 << parsed.indexOf(term)),
 				0,
 			);
 			const hits = matches.filter((mask) => (mask & termMask) !== 0).length;
-			return search(terms, left(), hits > 0 && hits * 2 >= matches.length);
+			return search(
+				terms,
+				left(),
+				hits > 0 && hits * 2 >= matches.length,
+				densePool,
+			);
 		};
 		const rare = selectPostgresLexicalTerms(parsed, matches);
 		if (rare.length === parsed.length) return searchSampled(parsed);
-		// If the rarer terms match no eligible fact, retry with all terms.
+		// If the rarer terms match no eligible fact, retry with all terms. Common
+		// words then make the retry dense; rank only the facts the sample just
+		// read. With the 1,024-fact pool, rationale evidence searches that found
+		// nothing spent their whole budget (14 Dec 2026).
 		const rows = await searchSampled(rare);
-		return rows.length ? rows : searchSampled(parsed);
+		return rows.length
+			? rows
+			: searchSampled(parsed, LEXICAL_RECALL_DENSITY_SAMPLE);
 	}
 	const terms = fullIndex ? parsed : await selectLexicalTerms(db, parsed);
 	if (!terms.length) return [];

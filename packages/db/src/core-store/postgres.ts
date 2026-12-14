@@ -12,6 +12,7 @@ import {
 	logQueryBudgetExceeded,
 	logQueryFailure,
 } from "../utils/query-failure";
+import { d1InvocationLabel } from "../slow-query";
 import { postgresBatch, type BatchResult, type RunAtomicBatch } from "./batch";
 import { registerPostgresClient, type CoreStoreStats } from "./client";
 
@@ -245,8 +246,17 @@ export function createPostgresStore(
 					statements.map((statement) => statement.sql),
 				)
 			)
-				logQueryBudgetExceeded(error, "postgres.batch", text);
-			else logQueryFailure(error, "postgres.batch", { text });
+				logQueryBudgetExceeded(
+					error,
+					"postgres.batch",
+					text,
+					d1InvocationLabel(),
+				);
+			else
+				logQueryFailure(error, "postgres.batch", {
+					text,
+					procedure: d1InvocationLabel(),
+				});
 			throw error;
 		});
 		return results.map((result) => ({
