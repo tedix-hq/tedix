@@ -1,4 +1,6 @@
 /** Creates and claims delegation Work Items and surfaces unblocked dependents. */
+import { ORPCError } from "@orpc/server";
+import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { HOME_DELEGATION_PURPOSE_CONTEXT } from "@tedix/api-contract/schemas/work-purpose-context";
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
@@ -15,6 +17,7 @@ import {
 } from "@tedix/db/queries/work-items/comments";
 import {
 	acceptWorkItem,
+	cancelWorkItem,
 	createWorkItem,
 } from "@tedix/db/queries/work-items/crud";
 import {
@@ -396,30 +399,70 @@ export async function createDelegationWorkItem(
 		allowMissingProject: !projectId,
 	});
 	await recordRiskApproval(acceptedWorkItem);
-	const admission = await admitWorkAttempt(context.db, {
-		workItem: acceptedWorkItem,
-		executor: { type: "tedi", id: input.assigneeTediId },
-		leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
-		now: input.createdAt,
-	});
-	await startWorkItemAttempt(context.db, {
-		workItemId: workItem.id,
-		orgId: input.organizationId,
-		admissionId: admission.id,
-		admission,
-		executor: { type: "tedi", id: input.assigneeTediId },
-		runId: input.childRunId,
-		startedAt: input.createdAt,
-		expiresAt: admission.expiresAt,
-		metadata: {
-			agentSession,
-			source: "kernelRuntime.directDelegation",
-			homeRunId: input.homeRunId,
-			childRunId: input.childRunId,
-			...(input.autonomyClass ? { autonomyClass: input.autonomyClass } : {}),
-		},
-	});
+	try {
+		const admission = await admitWorkAttempt(context.db, {
+			workItem: acceptedWorkItem,
+			executor: { type: "tedi", id: input.assigneeTediId },
+			leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+			now: input.createdAt,
+		});
+		await startWorkItemAttempt(context.db, {
+			workItemId: workItem.id,
+			orgId: input.organizationId,
+			admissionId: admission.id,
+			admission,
+			executor: { type: "tedi", id: input.assigneeTediId },
+			runId: input.childRunId,
+			startedAt: input.createdAt,
+			expiresAt: admission.expiresAt,
+			metadata: {
+				agentSession,
+				source: "kernelRuntime.directDelegation",
+				homeRunId: input.homeRunId,
+				childRunId: input.childRunId,
+				...(input.autonomyClass ? { autonomyClass: input.autonomyClass } : {}),
+			},
+		});
+	} catch (error) {
+		// No run exists for a refused delegation, so its fresh task would sit
+		// accepted with nothing to start it.
+		await cancelWorkItem(context.db, {
+			orgId: input.organizationId,
+			workItemId: workItem.id,
+			actor: { type: "system", id: "home" },
+			reason: `Home could not start this delegation: ${errorMessage(error)}`,
+			cancelledAt: input.createdAt,
+		}).catch((cancelError: unknown) => {
+			console.warn("[kernelRuntime] refused delegation task release failed", {
+				workItemId: workItem.id,
+				error: errorMessage(cancelError),
+			});
+		});
+		throw delegationAdmissionError(error, acceptedWorkItem.riskLevel);
+	}
 	return workItem.id;
+}
+
+/**
+ * Name a refused delegation plainly. An approval Home could not carry for a
+ * sensitive-sounding request is the usual cause: only a person who picks the
+ * tedi themselves vouches for its wording.
+ */
+function delegationAdmissionError(
+	error: unknown,
+	riskLevel: WorkItem["riskLevel"],
+): unknown {
+	if (!(error instanceof ORPCError) || error.code !== "CONFLICT") return error;
+	const reason = error.message.replace(/\.$/, "");
+	const riskHint =
+		reason === `Approval risk:${riskLevel} is missing`
+			? ` Its wording rates the Work ${riskLevel} risk, which needs a person's approval when an agent sends the request. Send it from Home as a person, or reword it.`
+			: "";
+	return baseErrorConstructors.CONFLICT({
+		message: `Home did not start this delegation: ${reason}.${riskHint}`,
+		data: error.data,
+		cause: error,
+	});
 }
 
 /** Hard cap for a derived Work Item title (first clause, no trailing punctuation). */
