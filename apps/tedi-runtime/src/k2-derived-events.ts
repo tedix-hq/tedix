@@ -41,27 +41,60 @@ export function deriveRuntimeEvent(
 	});
 }
 
+/** Send attempts per event; consumers dedupe on `eventId`, so resends are safe. */
+export const K2_SEND_ATTEMPTS = 3;
+const K2_RETRY_DELAYS_MS = [250, 1000];
+const K2_ERROR_MESSAGE_MAX = 200;
+
+/** K2 send failure carrying the bounded, payload-free facts operators need. */
+export class K2PublishError extends Error {
+	constructor(
+		message: string,
+		readonly retryable: boolean,
+		readonly attempts: number,
+	) {
+		super(message.slice(0, K2_ERROR_MESSAGE_MAX));
+	}
+}
+
 export class K2DerivedRuntimeEventPublisher implements DerivedRuntimeEventSink {
 	private readonly encoder = new TextEncoder();
 
-	constructor(private readonly stream: K2StreamBinding) {}
+	constructor(
+		private readonly stream: K2StreamBinding,
+		private readonly sleep: (ms: number) => Promise<void> = (ms) =>
+			new Promise((resolve) => setTimeout(resolve, ms)),
+	) {}
 
 	async publish(event: TediRuntimeEvent): Promise<void> {
 		const envelope = deriveRuntimeEvent(event);
-		const result = await this.stream.send([
-			{
-				content: this.encoder.encode(JSON.stringify(envelope)),
-				headers: {
-					"content-type": "application/json",
-					"event-type": envelope.type,
-					"schema-version": String(envelope.version),
-				},
+		const record: K2Record = {
+			content: this.encoder.encode(JSON.stringify(envelope)),
+			headers: {
+				"content-type": "application/json",
+				"event-type": envelope.type,
+				"schema-version": String(envelope.version),
 			},
-		]);
-		if (!result.success) {
-			const error = new Error(result.error?.message ?? "K2 produce failed");
-			Object.assign(error, { retryable: result.error?.retryable ?? false });
-			throw error;
+		};
+		for (let attempt = 1; ; attempt++) {
+			let failure: { message: string; retryable: boolean };
+			try {
+				const result = await this.stream.send([record]);
+				if (result.success) return;
+				failure = {
+					message: result.error?.message ?? "K2 produce failed",
+					retryable: result.error?.retryable ?? false,
+				};
+			} catch (error) {
+				// A thrown send is a transport failure, not a rejected record.
+				failure = {
+					message: error instanceof Error ? error.message : String(error),
+					retryable: true,
+				};
+			}
+			if (!failure.retryable || attempt >= K2_SEND_ATTEMPTS)
+				throw new K2PublishError(failure.message, failure.retryable, attempt);
+			await this.sleep(K2_RETRY_DELAYS_MS[attempt - 1] ?? 1000);
 		}
 	}
 }

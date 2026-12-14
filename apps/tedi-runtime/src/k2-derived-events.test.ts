@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
-import { K2DerivedRuntimeEventPublisher } from "./k2-derived-events";
+import {
+	K2_SEND_ATTEMPTS,
+	K2DerivedRuntimeEventPublisher,
+	K2PublishError,
+} from "./k2-derived-events";
 
 const runtimeEvent = {
 	id: "run-1:tool.1.completed",
@@ -33,15 +37,48 @@ const runtimeEvent = {
 	assert.equal(JSON.stringify(body).includes("must-not-leak"), false);
 }
 
-// K2 reports rejected batches in the result object rather than throwing.
+// Retryable rejections and thrown sends are retried; consumers dedupe on eventId.
 {
-	const publisher = new K2DerivedRuntimeEventPublisher({
-		async send() {
-			return {
+	const results = [
+		() => Promise.reject(new Error("Network connection lost")),
+		() =>
+			Promise.resolve({
 				success: false,
 				error: { message: "capacity", retryable: true },
-			};
+			}),
+		() => Promise.resolve({ success: true }),
+	];
+	const delays: number[] = [];
+	const publisher = new K2DerivedRuntimeEventPublisher(
+		{ send: () => results.shift()!() },
+		async (ms) => {
+			delays.push(ms);
 		},
-	});
-	await assert.rejects(() => publisher.publish(runtimeEvent), /capacity/);
+	);
+	await publisher.publish(runtimeEvent);
+	assert.equal(results.length, 0);
+	assert.equal(delays.length, 2);
+}
+
+// Exhausted or non-retryable failures surface the K2 reason for the log line.
+for (const retryable of [true, false]) {
+	let sends = 0;
+	const publisher = new K2DerivedRuntimeEventPublisher(
+		{
+			async send() {
+				sends++;
+				return { success: false, error: { message: "capacity", retryable } };
+			},
+		},
+		async () => {},
+	);
+	await assert.rejects(
+		() => publisher.publish(runtimeEvent),
+		(error: unknown) =>
+			error instanceof K2PublishError &&
+			error.message === "capacity" &&
+			error.retryable === retryable &&
+			error.attempts === (retryable ? K2_SEND_ATTEMPTS : 1),
+	);
+	assert.equal(sends, retryable ? K2_SEND_ATTEMPTS : 1);
 }

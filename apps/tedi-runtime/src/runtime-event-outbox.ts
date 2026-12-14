@@ -32,7 +32,10 @@
 
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import type { DerivedRuntimeEventSink } from "./k2-derived-events";
+import {
+	type DerivedRuntimeEventSink,
+	K2PublishError,
+} from "./k2-derived-events";
 import { runtimeFailureClasses } from "./runtime-failure-log";
 
 /** DO-storage prefix for ledger events awaiting durable publication. */
@@ -138,8 +141,15 @@ export class RuntimeEventOutbox {
 						_tr: "k2_derived_event_publish_failed",
 						tediId: event.tediId,
 						runId: event.runId,
+						eventId: event.id,
+						sequence: event.sequence ?? null,
 						kind: event.kind,
 						exception: exceptionTopology(error),
+						...(error instanceof K2PublishError && {
+							k2Error: error.message,
+							retryable: error.retryable,
+							attempts: error.attempts,
+						}),
 					}),
 				);
 			});

@@ -8,7 +8,10 @@ import {
 	RuntimeEventOutbox,
 	type RuntimeEventSink,
 } from "./runtime-event-outbox";
-import type { DerivedRuntimeEventSink } from "./k2-derived-events";
+import {
+	type DerivedRuntimeEventSink,
+	K2PublishError,
+} from "./k2-derived-events";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import { mirrorFailedTurnToLedger, mirrorTurnToLedger } from "./ledger-mirror";
 
@@ -787,15 +790,30 @@ function harness(
 		const h = harness(null, {
 			derivedEvents: {
 				async publish() {
-					throw new Error("K2 unavailable");
+					throw new K2PublishError("K2 unavailable", true, 3);
 				},
 			},
 		});
 		await h.outbox.publish(event("derived-failure", "tool"));
 		await h.settle();
 		assert.equal(h.storage.rows.size, 0, "K2 never gates canonical cleanup");
-		assert.ok(
-			warnings.some((line) => line.includes("k2_derived_event_publish_failed")),
+		const line = warnings.find((w) =>
+			w.includes("k2_derived_event_publish_failed"),
+		);
+		assert.ok(line);
+		assert.deepEqual(
+			(({ eventId, k2Error, retryable, attempts }) => ({
+				eventId,
+				k2Error,
+				retryable,
+				attempts,
+			}))(JSON.parse(line)),
+			{
+				eventId: event("derived-failure", "tool").id,
+				k2Error: "K2 unavailable",
+				retryable: true,
+				attempts: 3,
+			},
 		);
 	} finally {
 		console.warn = realWarn;
