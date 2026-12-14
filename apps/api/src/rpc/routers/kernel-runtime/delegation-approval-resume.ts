@@ -120,7 +120,7 @@ export function recordedDelegationApprovalScope(
 		approved?.status !== "approved"
 	)
 		return refused("receipt is not an approved operator delegation");
-	// Legacy operator resolutions deliberately omitted resolvedBy. Preserve that NULL; never invent a user identity.
+	// Operator resolutions record no resolvedBy. Preserve that NULL; never invent a user identity.
 	if (
 		payload.resolvedBy !== null &&
 		payload.resolvedBy !== undefined &&

@@ -260,11 +260,7 @@ export class KernelVoiceDO extends VoiceAgentBase {
 		const stop = await watchVoiceMembership(connection, ctx.request, this.env);
 		if (!stop) return;
 		this.#membershipWatches.set(connection.id, stop);
-		try {
-			(connection as { binaryType?: string }).binaryType = "arraybuffer";
-		} catch {
-			// older runtimes without settable binaryType
-		}
+		(connection as { binaryType?: string }).binaryType = "arraybuffer";
 		try {
 			const url = new URL(ctx.request.url);
 			// Edge stamps these from the validated identity headers (via ctx.request,

@@ -126,7 +126,7 @@ function fixture(userId = "canonical-user-id") {
 }
 
 describe("Work approval canonical principal identity", () => {
-	it("lists legacy system-requested proposals through the validated inbox", async () => {
+	it("lists Tedix-opened system-requested proposals through the validated inbox", async () => {
 		const { clientFor, sqlite } = fixture();
 		const proposal = { id: "00000000-0000-4000-8000-0000000000aa" };
 		sqlite

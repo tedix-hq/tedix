@@ -308,9 +308,6 @@ export async function logProcedureCall(options: {
 	}
 }
 
-// Legacy procedures removed: publicProcedure, internalProcedure, mcpProcedure
-// All routes now use contract-first design with implement() + middleware chains
-
 // =============================================================================
 // OUTPUT VALIDATION OPT-OUT
 // =============================================================================

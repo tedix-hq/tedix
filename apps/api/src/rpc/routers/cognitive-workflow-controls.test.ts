@@ -1334,24 +1334,4 @@ describe("skill workflow revoke retirement fence", () => {
 		expect(mocks.deleteFactsByRunId).not.toHaveBeenCalled();
 		expect(fetch).not.toHaveBeenCalled();
 	});
-
-	it("keeps legacy REVOKED rows as a no-op", async () => {
-		mocks.getSkillRun.mockResolvedValue({
-			...RUN,
-			status: "running",
-			error: "REVOKED",
-			workflowRetiredAt: null,
-		});
-		const fetch = vi.fn();
-		const client = workflowClient(fetch);
-
-		await expect(
-			client.revokeSkillRun({ runId: RUN.id }),
-		).resolves.toMatchObject({
-			revoked: true,
-			artifactsDeleted: 0,
-		});
-		expect(fetch).not.toHaveBeenCalled();
-		expect(mocks.retireSkillRunForRevocation).not.toHaveBeenCalled();
-	});
 });

@@ -67,7 +67,6 @@ const policy = [{ resourceType: "notion_page" as const, resourceId: allowed }];
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
-	vi.useRealTimers();
 });
 
 describe("organization connection resource gate before token retrieval", () => {
@@ -200,8 +199,6 @@ describe("own-access check on a live tool call through an organization account",
 			async () => new Response("{}", { status: input.providerStatus ?? 200 }),
 		);
 		vi.stubGlobal("fetch", probe);
-		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.setSystemTime(new Date("2026-11-02T00:00:00.000Z"));
 		return { token, personalToken, probe };
 	}
 	const readPage = () =>

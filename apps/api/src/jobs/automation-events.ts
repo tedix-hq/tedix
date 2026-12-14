@@ -45,7 +45,6 @@ export const KNOWN_AUTOMATION_QUEUE_KINDS = [
 	"commitment_wake",
 	"commitment_wake_catchup",
 	"agent_session_events",
-	"mcp_telemetry_batch",
 	"gateway_change_record",
 	"api_key_usage",
 	"request_filing",
@@ -299,73 +298,6 @@ export async function handleAutomationEventMessage(
 			await processAgentSessionEventQueue(env, parsed.data);
 			return "ack";
 		} catch {
-			return "retry";
-		}
-	}
-	if (
-		body &&
-		typeof body === "object" &&
-		"kind" in body &&
-		body.kind === "mcp_telemetry_batch"
-	) {
-		const {
-			McpTelemetryBatchQueueSchema,
-			computeTelemetryBatchCorrelation,
-			processMcpTelemetryBatch,
-		} = await import("../services/mcp-telemetry-queue");
-		const telemetry = McpTelemetryBatchQueueSchema.safeParse(body);
-		if (!telemetry.success) {
-			console.warn(
-				JSON.stringify({
-					event: "automation_events.poison_acked",
-					reason: "schema_mismatch",
-					receivedKind: "mcp_telemetry_batch",
-					messageId,
-					deliveryAttempt,
-					consumerRevision,
-					issueCount: telemetry.error.issues.length,
-					issuePaths: safeIssuePaths(telemetry.error.issues),
-				}),
-			);
-			return "ack";
-		}
-		const correlation = await computeTelemetryBatchCorrelation(
-			telemetry.data.organizationId,
-			telemetry.data.events.map((event) => event.id),
-		);
-		try {
-			await processMcpTelemetryBatch(telemetry.data);
-			console.log(
-				JSON.stringify({
-					event: "mcp_telemetry_queue.emitted",
-					receivedKind: "mcp_telemetry_batch",
-					organizationId: telemetry.data.organizationId,
-					messageId,
-					deliveryAttempt,
-					consumerRevision,
-					eventCount: correlation.eventCount,
-					correlationId: correlation.correlationId,
-					firstEventId: correlation.firstEventId,
-					lastEventId: correlation.lastEventId,
-				}),
-			);
-			return "ack";
-		} catch (error) {
-			console.warn(
-				JSON.stringify({
-					event: "mcp_telemetry_queue.retry",
-					receivedKind: "mcp_telemetry_batch",
-					organizationId: telemetry.data.organizationId,
-					messageId,
-					deliveryAttempt,
-					consumerRevision,
-					eventCount: correlation.eventCount,
-					correlationId: correlation.correlationId,
-					firstEventId: correlation.firstEventId,
-					lastEventId: correlation.lastEventId,
-					exception: safeExceptionTopology(error),
-				}),
-			);
 			return "retry";
 		}
 	}

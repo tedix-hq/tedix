@@ -993,8 +993,8 @@ export /**
  * ADR tedi-client-oauth-cimd phase 1a drift gate: compare the freshly
  * discovered authorization-server issuer against the issuer pinned on the
  * `connection_providers` row at first discovery. Drift → typed CONFLICT
- * refusal (fail closed, no re-provisioning). No row / NULL pin (legacy) →
- * pass-through; the caller pins after a successful provision.
+ * refusal (fail closed, no re-provisioning). No row / NULL pin (not yet
+ * pinned) → pass-through; the caller pins after a successful provision.
  */
 async function enforceConnectionProviderIssuerPin(input: {
 	db: BaseContext["db"];

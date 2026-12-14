@@ -462,7 +462,7 @@ export async function processSyncEvent(
 		case "upsert_tedi_expertise": {
 			const p = payloadRecord(event, "upsert_tedi_expertise");
 			// The canonical envelope owns tenant scope for this composite-key
-			// payload; older workflow hydration omitted a duplicate orgId field.
+			// payload; the projection drain does not repeat orgId in it.
 			assertCanonicalScope(event, p, "upsert_tedi_expertise", {
 				allowMissingOrgId: true,
 			});

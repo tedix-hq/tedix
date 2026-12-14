@@ -76,7 +76,7 @@ export const getUserConnections = authedOs.getUserConnections
 		// then mislead Tedix OS into showing personal "connections" for
 		// providers that should be tenant-only. Descope's connection-status list
 		// lets us avoid probing every app for user tokens; when it cannot answer,
-		// fall back to the legacy per-app probes to preserve visibility.
+		// fall back to per-app probes to preserve visibility.
 		if (apps.length > 0 && descopeTenantId) {
 			const supportsUserScope = (app: (typeof apps)[number]) => {
 				// Detect real OAuth by config (appType is unreliable — see comment
@@ -183,17 +183,9 @@ export const getUserConnections = authedOs.getUserConnections
 	});
 
 /**
- * Initiate an OAuth connection flow.
- *
- * Legacy output shape retained for callers, but URL generation delegates to
- * Descope Adaptive Connect so provider-specific OAuth params are preserved.
- */
-
-/**
- * Initiate an OAuth connection flow.
- *
- * Legacy output shape retained for callers, but URL generation delegates to
- * Descope Adaptive Connect so provider-specific OAuth params are preserved.
+ * Initiate an OAuth connection flow. CIMD providers build their own
+ * authorization URL; every other provider delegates to Descope Adaptive
+ * Connect so provider-specific OAuth params are preserved.
  */
 export const initiateConnection = authedOs.initiateConnection
 	// Adaptive Connect always writes the authenticated human's own credential.

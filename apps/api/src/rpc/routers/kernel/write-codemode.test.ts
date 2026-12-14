@@ -152,7 +152,7 @@ describe("write discovery contracts", () => {
 		await runGenerated(codeModeDiscoveryParams(value), {
 			search: async (input: { query: string }) => {
 				expect(input.query).toBe(value);
-				return [];
+				return { results: [] };
 			},
 		});
 		const params = codeModeExecutionParams("tools.write", { value });
@@ -162,25 +162,21 @@ describe("write discovery contracts", () => {
 		});
 		expect(result).toEqual({ value });
 	});
-	it.each([false, true])(
-		"reads compact search envelope (legacy array=%s)",
-		async (legacy) => {
-			const rows = [
-				{
-					callable: "os.create_os_output",
-					parameters: { properties: { kind: { enum: ["document"] } } },
-				},
-			];
-			const result = await runGenerated(
-				codeModeDiscoveryParams("create output"),
-				{
-					search: async () =>
-						legacy ? rows : { results: rows, namespaces: {}, meta: {} },
-				},
-			);
-			expect(result[0].callable).toBe("os.create_os_output");
-		},
-	);
+	it("reads the compact search envelope", async () => {
+		const rows = [
+			{
+				callable: "os.create_os_output",
+				parameters: { properties: { kind: { enum: ["document"] } } },
+			},
+		];
+		const result = await runGenerated(
+			codeModeDiscoveryParams("create output"),
+			{
+				search: async () => ({ results: rows, namespaces: {}, meta: {} }),
+			},
+		);
+		expect(result[0].callable).toBe("os.create_os_output");
+	});
 	it("drops reads and skills before the planner's cut", async () => {
 		const rows = [
 			...Array.from({ length: 12 }, (_, i) => ({
@@ -191,7 +187,7 @@ describe("write discovery contracts", () => {
 			{ callable: "work.create_work_items", annotations: {} },
 		];
 		const result = await runGenerated(codeModeDiscoveryParams("q"), {
-			search: async () => rows,
+			search: async () => ({ results: rows }),
 		});
 		expect(result.map((row: { callable: string }) => row.callable)).toEqual([
 			"work.create_work_items",
@@ -255,7 +251,7 @@ it.each([
 			_meta: metadata,
 		};
 		const result = await runGenerated(params, {
-			search: async () => [hit],
+			search: async () => ({ results: [hit] }),
 			describe: async () => hit,
 		});
 		expect(

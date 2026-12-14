@@ -55,7 +55,8 @@ export function parseScopesField(
 			);
 		}
 	} catch {
-		// Fall through to the legacy comma/whitespace format.
+		// Fall through to a comma/whitespace-separated list, the contract's
+		// space-separated string form.
 	}
 	return scopes
 		.split(/[,\s]+/)

@@ -655,30 +655,3 @@ export const createProvider = authedOs.createProvider
 			};
 		},
 	);
-
-/**
- * Create a Descope outbound app from a catalog MCP app or upstream MCP URL.
- *
- * This is the operator-friendly path for catalog MCP apps: callers provide the
- * upstream MCP URL or a catalog app selector. OAuth MCP apps use protected
- * resource + authorization-server metadata to derive the DCR endpoint and
- * scopes. API-key MCP apps create a Custom API Key connection without OAuth
- * discovery.
- */
-
-/**
- * Create a Descope outbound app from a catalog MCP app or upstream MCP URL.
- *
- * This is the operator-friendly path for catalog MCP apps: callers provide the
- * upstream MCP URL or a catalog app selector. OAuth MCP apps use protected
- * resource + authorization-server metadata to derive the DCR endpoint and
- * scopes. API-key MCP apps create a Custom API Key connection without OAuth
- * discovery.
- */
-/**
- * ADR tedi-client-oauth-cimd phase 1a drift gate: compare the freshly
- * discovered authorization-server issuer against the issuer pinned on the
- * `connection_providers` row at first discovery. Drift → typed CONFLICT
- * refusal (fail closed, no re-provisioning). No row / NULL pin (legacy) →
- * pass-through; the caller pins after a successful provision.
- */

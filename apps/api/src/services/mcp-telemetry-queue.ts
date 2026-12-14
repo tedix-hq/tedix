@@ -1,100 +1,23 @@
 /**
- * MCP telemetry archive lines and the `mcp_telemetry_batch` drain path on the
- * shared `AUTOMATION_EVENTS` queue.
+ * MCP telemetry archive lines.
  *
  * `audit.createTelemetryBatch` and `audit.createEvent` emit each MCP execution
  * event as one bounded `mcp.telemetry` console line; Workers Logpush delivers
- * those lines to the R2 archive. No audit-store write happens for telemetry
- * anymore: the queue producer and the `insertMcpAuditEventsBatch` LOGS_DB
- * write were removed once the archive went live (Work 865c00f2). The consumer
- * branch stays so messages queued before the cutover still emit their lines
- * instead of retrying a write that no longer exists.
+ * those lines to the R2 archive. No audit-store write happens for telemetry.
  */
 
-import * as z from "zod";
-import { AuditActorTypeSchema } from "@tedix/api-contract/schemas/audit";
-import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
+import type { AuditActorType } from "@tedix/api-contract/schemas/audit";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 
-/**
- * Events per queue message. The contract caps a telemetry batch at 100
- * events; after metadata spilling each inline body is at most ~4 KiB, so 20
- * events keep a message far under the queue's size limit while still
- * amortizing the consumer's per-message overhead.
- */
-const MCP_TELEMETRY_QUEUE_BATCH = 20;
-
-const McpTelemetryQueueEventSchema = z.strictObject({
-	id: z.uuid(),
-	actorId: z.string(),
-	actorType: AuditActorTypeSchema,
-	action: z
-		.string()
-		.regex(
-			/^mcp\.(?:(?:tool|code|prompt)\.(?:execute|error)|resource\.(?:read|error))$/,
-		),
-	resourceType: z.string(),
-	resourceId: z.string().optional(),
-	metadata: z.record(z.string(), JsonValueSchema).optional(),
-	occurredAt: z.string().datetime(),
-});
-
-export const McpTelemetryBatchQueueSchema = z.strictObject({
-	kind: z.literal("mcp_telemetry_batch"),
-	organizationId: z.uuid(),
-	events: z
-		.array(McpTelemetryQueueEventSchema)
-		.min(1)
-		.max(MCP_TELEMETRY_QUEUE_BATCH),
-});
-
-export type McpTelemetryBatchQueue = z.infer<
-	typeof McpTelemetryBatchQueueSchema
->;
-export type McpTelemetryQueueEvent = z.infer<
-	typeof McpTelemetryQueueEventSchema
->;
-
-export interface TelemetryBatchCorrelation {
-	correlationId: string;
-	eventCount: number;
-	firstEventId: string;
-	lastEventId: string;
-}
-
-/**
- * Deterministic opaque join key derived solely from organizationId and the
- * preassigned event UUIDs so producer and consumer logs match without mutating
- * the queue envelope or logging payload/actor content.
- */
-export async function computeTelemetryBatchCorrelation(
-	organizationId: string,
-	eventIds: readonly string[],
-): Promise<TelemetryBatchCorrelation> {
-	const sorted = [...eventIds].sort();
-	const canonical = `${organizationId}:${sorted.join(",")}`;
-	const digest = new Uint8Array(
-		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical)),
-	);
-	const hex = Array.from(digest.subarray(0, 12), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
-	return {
-		correlationId: `tqb_${hex}`,
-		eventCount: eventIds.length,
-		firstEventId: sorted[0] ?? "",
-		lastEventId: sorted[sorted.length - 1] ?? "",
-	};
-}
-
-/**
- * Drain one queued batch by emitting its archive lines. The producing handler
- * already emitted the same lines before enqueueing, so a redelivery can repeat
- * a line; the event id lets archive readers dedupe.
- */
-export async function processMcpTelemetryBatch(
-	batch: McpTelemetryBatchQueue,
-): Promise<void> {
-	await emitMcpTelemetryLines(batch.organizationId, batch.events);
+interface McpTelemetryEvent {
+	id: string;
+	actorId: string;
+	actorType: AuditActorType;
+	action: string;
+	resourceType: string;
+	resourceId?: string;
+	metadata?: Record<string, JsonValue>;
+	occurredAt: string;
 }
 
 /**
@@ -136,7 +59,7 @@ export async function hashTelemetryActor(
  */
 export async function emitMcpTelemetryLines(
 	organizationId: string,
-	events: readonly McpTelemetryQueueEvent[],
+	events: readonly McpTelemetryEvent[],
 ): Promise<void> {
 	for (const event of events) {
 		const fields: Record<string, string | number | boolean> = {};

@@ -273,7 +273,7 @@ export type FactRelationType =
 	| "promoted_from";
 
 export interface GraphEdge {
-	/** Required for writes; older read-only call sites may omit while migrating. */
+	/** Required for writes; read results omit it. */
 	orgId?: string;
 	sourceFactId: string;
 	targetFactId: string;
@@ -438,9 +438,9 @@ export interface SyncEvent {
 	/** Full entity payload for upserts (avoids re-fetching from D1) */
 	payload?:
 		| GraphFact
-		// Legacy callers may omit edge write metadata from the payload because
-		// the event envelope already carries id/orgId. The consumer normalizes
-		// this to GraphSyncEdge before invoking a writer.
+		// Edge payloads and tombstone hints may omit write metadata because the
+		// event envelope already carries id/orgId. The consumer normalizes this
+		// to GraphSyncEdge before invoking a writer.
 		| GraphEdge
 		| GraphSyncEdge
 		| GraphDomain

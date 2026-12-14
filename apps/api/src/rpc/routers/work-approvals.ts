@@ -84,8 +84,9 @@ function proposalOutput(row: ApprovalProposalRow) {
 		approverType: row.approverType,
 		approverId: row.approverId,
 		requestRationale: row.rationale,
-		// Legacy rows persist a `system` requester; the read contract admits every
-		// principal type while writes stay gated to credential actors.
+		// Risk-admission requests Tedix opens itself persist a `system` requester;
+		// the read contract admits every principal type while writes stay gated
+		// to credential actors.
 		requestedByType: row.requesterType as z.infer<
 			typeof WorkPrincipalTypeSchema
 		>,

@@ -497,7 +497,6 @@ function observation() {
 
 describe("app connection own-access checks", () => {
 	const fetchMock = vi.fn();
-	const enforced = new Date("2026-11-03T09:00:00.000Z");
 	const notionOptions = { ...collaborator, slot: notionPage };
 	function useDocumentStore(slot = notionPage) {
 		mocks.surface.mockResolvedValue(
@@ -510,8 +509,6 @@ describe("app connection own-access checks", () => {
 		);
 	}
 	beforeEach(() => {
-		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.setSystemTime(enforced);
 		vi.stubGlobal("fetch", fetchMock);
 		fetchMock.mockReset();
 		useDocumentStore();
@@ -519,7 +516,6 @@ describe("app connection own-access checks", () => {
 		mocks.ownToken.mockResolvedValue({ accessToken: "member-token" });
 	});
 	afterEach(() => {
-		vi.useRealTimers();
 		vi.unstubAllGlobals();
 	});
 	function linkOwnNotion() {
@@ -598,21 +594,6 @@ describe("app connection own-access checks", () => {
 		);
 		expect(observation().input.ownAccess).toBe("check_failed");
 		expect(mocks.gateway).not.toHaveBeenCalled();
-	});
-
-	it("serves the read in the audit week and records the would-deny", async () => {
-		vi.setSystemTime(new Date("2026-10-27T09:00:00.000Z"));
-		await dispatchApprovedRead();
-		expect(mocks.gateway).toHaveBeenCalledTimes(1);
-		const { input: seen, policy } = observation();
-		expect(seen).toMatchObject({
-			ownAccess: "no_linked_account",
-			mode: "audit",
-			wouldDeny: true,
-			containsRestrictedData: true,
-		});
-		expect(policy.allowed).toBe(true);
-		expect(policy.reasons).toContain("own_access:would_deny");
 	});
 
 	it("leaves a service-account connection unaffected", async () => {

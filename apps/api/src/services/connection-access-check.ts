@@ -8,13 +8,6 @@ import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { guardedFetch } from "@tedix/ssrf-guard";
 import { type BaseContext, ErrorCodes, createError } from "../rpc/orpc";
 
-/**
- * Reads through an organization account first run audit-only: a would-deny is
- * recorded on the receipt and the read is still served. From this instant on,
- * a would-deny refuses the read.
- */
-export const OWN_ACCESS_ENFORCED_FROM = "2026-11-02T00:00:00.000Z";
-
 /** Provider categories whose resources carry per-person sharing. */
 const DOCUMENT_STORE_CATEGORIES = new Set(["productivity", "storage"]);
 
@@ -154,7 +147,8 @@ export interface OwnAccessEvaluation {
 	/** null on a personal slot: the read already runs on the reader's own account. */
 	setting: ConnectionAccessCheck | null;
 	outcome: OwnAccessOutcome;
-	mode: "audit" | "enforce";
+	/** Receipts from the November 2026 audit week carry "audit"; every read now enforces. */
+	mode: "enforce";
 	wouldDeny: boolean;
 	denied: boolean;
 	/** True when the read may return data the reader could not open themselves. */
@@ -166,13 +160,9 @@ export async function evaluateOwnAccess(
 	context: BaseContext,
 	actingUserId: string | null,
 	resource: OwnAccessTarget,
-	options: { now?: Date; fetchFn?: typeof fetch } = {},
+	options: { fetchFn?: typeof fetch } = {},
 ): Promise<OwnAccessEvaluation> {
-	const mode =
-		(options.now ?? new Date()).getTime() >=
-		Date.parse(OWN_ACCESS_ENFORCED_FROM)
-			? "enforce"
-			: "audit";
+	const mode = "enforce";
 	if (resource.connectionScope === "user")
 		return {
 			setting: null,
@@ -200,7 +190,7 @@ export async function evaluateOwnAccess(
 		outcome,
 		mode,
 		wouldDeny,
-		denied: wouldDeny && mode === "enforce",
+		denied: wouldDeny,
 		containsRestrictedData: outcome !== "verified",
 	};
 }
@@ -219,8 +209,8 @@ export function ownAccessRefusal(
 
 /**
  * "Check each person's access" for a live tool call through a pinned
- * organization account, before its token is released. During the audit week
- * a would-deny is logged and the call proceeds; afterwards it is refused.
+ * organization account, before its token is released. A denial is logged
+ * and the call is refused.
  */
 export async function assertOwnAccessForToolCall(
 	context: BaseContext,
@@ -231,13 +221,12 @@ export async function assertOwnAccessForToolCall(
 		...target,
 		connectionScope: "tenant",
 	});
-	if (!evaluation.wouldDeny) return;
+	if (!evaluation.denied) return;
 	console.warn(
-		`[Connections] Own-access ${evaluation.denied ? "denied" : "would deny"}: provider=${target.providerId} slot=${target.connectionInstanceId} outcome=${evaluation.outcome} mode=${evaluation.mode}`,
+		`[Connections] Own-access denied: provider=${target.providerId} slot=${target.connectionInstanceId} outcome=${evaluation.outcome}`,
 	);
-	if (evaluation.denied)
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			ownAccessRefusal(target.providerId, evaluation.outcome),
-		);
+	throw createError(
+		ErrorCodes.FORBIDDEN,
+		ownAccessRefusal(target.providerId, evaluation.outcome),
+	);
 }

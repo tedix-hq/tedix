@@ -2,7 +2,7 @@
  * oRPC Router Index
  * Combined router export - NOT a barrel file
  *
- * All routers use contract-first design (no legacy endpoints).
+ * All routers use contract-first design.
  *
  * Every router here is authenticated. There is no public/unauthenticated
  * router group: a `publicRouters` split existed but was an empty object

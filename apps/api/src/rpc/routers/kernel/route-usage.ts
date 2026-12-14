@@ -130,9 +130,8 @@ function numOrNull(value: unknown): number | null {
 
 /**
  * Map an AI SDK `generateObject` `usage` object onto the bounded
- * {@link KernelRouteUsage} shape. Tolerates the v6 detailed-token fields plus
- * the deprecated `cachedInputTokens` alias, mirroring the isolate's
- * `shapeStepTelemetry` mapping. Fully defensive: any missing field → `null`.
+ * {@link KernelRouteUsage} shape from its detailed-token fields. Fully
+ * defensive: any missing field → `null`.
  */
 export function shapeRouteUsage(
 	usage: unknown,
@@ -141,17 +140,13 @@ export function shapeRouteUsage(
 	const u = (usage ?? {}) as {
 		inputTokens?: unknown;
 		outputTokens?: unknown;
-		cachedInputTokens?: unknown;
 		inputTokenDetails?: {
 			cacheReadTokens?: unknown;
 			cacheWriteTokens?: unknown;
 		};
 		outputTokenDetails?: { reasoningTokens?: unknown };
-		reasoningTokens?: unknown;
 	};
-	const cacheRead =
-		numOrNull(u.inputTokenDetails?.cacheReadTokens) ??
-		numOrNull(u.cachedInputTokens);
+	const cacheRead = numOrNull(u.inputTokenDetails?.cacheReadTokens);
 	// `LanguageModel` is `string | LanguageModelV3`; the kernel always passes the
 	// resolved model object (azure.chat(deployment)), which carries `modelId`.
 	const actual = model.attempts.at(-1);
@@ -169,9 +164,7 @@ export function shapeRouteUsage(
 		model: typeof modelId === "string" ? modelId : null,
 		inputTokens: numOrNull(u.inputTokens),
 		outputTokens: numOrNull(u.outputTokens),
-		reasoningTokens:
-			numOrNull(u.outputTokenDetails?.reasoningTokens) ??
-			numOrNull(u.reasoningTokens),
+		reasoningTokens: numOrNull(u.outputTokenDetails?.reasoningTokens),
 		cacheReadTokens: cacheRead ?? (u.inputTokens !== undefined ? 0 : null),
 		cacheWriteTokens:
 			numOrNull(u.inputTokenDetails?.cacheWriteTokens) ??

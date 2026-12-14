@@ -79,7 +79,7 @@ describe("isPrivateOrLoopbackUrl", () => {
 });
 
 describe("scope parsing", () => {
-	it("falls back to the legacy comma/whitespace format", () => {
+	it("parses a comma/whitespace-separated scope string", () => {
 		expect(parseScopesField("read, write\n  admin")).toEqual([
 			"read",
 			"write",

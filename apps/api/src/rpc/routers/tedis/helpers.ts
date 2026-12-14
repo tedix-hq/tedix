@@ -122,22 +122,13 @@ export function toTediDto(
 		overrides?: Partial<TediType>;
 	},
 ): TediType {
-	// Normalize the cached D1 runtimeStatus before output. The runtime
-	// projection cron has historically written values not in the contract
-	// enum (e.g. "stopped" before the rename). Emitting them un-normalized
-	// would fail oRPC output validation. The live override (when present)
-	// is also re-normalized in case its source changed semantics.
+	// The stored runtimeStatus column is never emitted: the status is projected
+	// from the tedi's lifecycle unless a live read supplies it.
 	const liveOverride = options?.liveRuntime ?? {};
-	const rawStatus =
-		liveOverride.runtimeStatus !== undefined
-			? liveOverride.runtimeStatus
-			: tedi.runtimeStatus;
 	const runtimeStatus =
 		liveOverride.runtimeStatus === undefined
 			? projectIsolateRuntimeStatus(tedi)
-			: rawStatus == null
-				? null
-				: normalizeLiveRuntimeStatus(rawStatus);
+			: liveOverride.runtimeStatus;
 	const dto = {
 		...tedi,
 		...liveOverride,
@@ -204,28 +195,6 @@ export function getProvisioningConfig(
 		},
 		env.TEDI_SERVICE,
 	);
-}
-
-export function normalizeLiveRuntimeStatus(
-	status: string | null | undefined,
-): "running" | "sleeping" | "starting" | "error" | "unknown" {
-	switch (status) {
-		case "running":
-		case "degraded":
-			return "running";
-		case "not_running":
-		case "sleeping":
-		case "stopped":
-			return "sleeping";
-		case "starting":
-		case "runtime_bypass":
-			return "starting";
-		case "not_responding":
-		case "error":
-			return "error";
-		default:
-			return "unknown";
-	}
 }
 
 export function projectIsolateRuntimeStatus(

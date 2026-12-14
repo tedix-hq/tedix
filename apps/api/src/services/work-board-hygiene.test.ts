@@ -115,14 +115,14 @@ describe("daily board hygiene workflow", () => {
 	});
 });
 
-it("preserves legacy acceptance criteria returned by the fresh detail read", async () => {
+it("preserves acceptance criteria returned by the fresh detail read", async () => {
 	const f = fixture();
 	f.env.MCP.tedi.get_work_items_by_id.mockResolvedValue({
 		workItem: {
 			...stub,
 			acceptanceContract: {
 				version: 1,
-				claims: [{ claim: "An existing promised outcome" }],
+				doneLooksLike: "An existing promised outcome",
 			},
 		},
 		comments: [],

@@ -381,8 +381,8 @@ async function dispatchAppSchedule(
 	const savedAt = utcMillis(app.revisionCreatedAt);
 	let firedAt = choices[trigger.id]?.nextRunAt;
 	if (!firedAt || Date.parse(firedAt) < savedAt) {
-		// Legacy switches have no cursor. Start in the ordinary scan window
-		// rather than replaying time before the rollout.
+		// A switch has no cursor until its first scan. Start in the ordinary
+		// scan window rather than replaying time before it was turned on.
 		const after = firedAt
 			? savedAt - 1
 			: Math.max(savedAt - 1, scheduledTime - APP_TRIGGER_TICK_MS);

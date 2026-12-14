@@ -326,20 +326,6 @@ export const skillsRevokeSkillRun = authedSkills.revokeSkillRun
 
 		const alreadyRevoked =
 			run.error === "REVOKED" || run.error?.startsWith("REVOKED:") === true;
-		// Legacy REVOKED rows predate the durable workflow tombstone. Their
-		// destructive cleanup already ran under the old contract, so retain the
-		// historical no-op behavior without trying to recreate deleted evidence.
-		if (alreadyRevoked && !run.workflowRetiredAt) {
-			return {
-				runId: run.id,
-				revoked: true,
-				artifactsDeleted: 0,
-				r2ObjectsDeleted: 0,
-				factsDeleted: 0,
-				musclesDeleted: 0,
-				reason: revokedSkillRunReason(run.error),
-			};
-		}
 
 		const reasonText = input.reason?.trim() ?? "";
 		const durableClaimed = Boolean(alreadyRevoked && run.workflowRetiredAt);

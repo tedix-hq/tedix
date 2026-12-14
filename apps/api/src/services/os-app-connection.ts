@@ -213,9 +213,7 @@ function observationReceipt(
 			reasons: [
 				"connection_observation",
 				`own_access:${access.outcome}`,
-				...(access.wouldDeny
-					? [access.denied ? "own_access:denied" : "own_access:would_deny"]
-					: []),
+				...(access.denied ? ["own_access:denied"] : []),
 			],
 		}),
 		createdByKind: read.tediId

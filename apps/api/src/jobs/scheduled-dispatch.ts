@@ -36,8 +36,7 @@ async function trackPlatformCronPath(
  *
  * The existing two-minute installation and quarter-hour billing ticks retain
  * their cadence. Daily, hourly and D1 retention jobs use the odd-minute trigger
- * and distinct slots in staggered-maintenance.ts. Legacy top-of-hour triggers
- * are harmless during provider rollout: no maintenance branch handles them.
+ * and distinct slots in staggered-maintenance.ts.
  *
  * Private tenant skills own supplier feeds; the Claude registry is a supplemental
  * official source.

@@ -2394,7 +2394,7 @@ describe("cognitive runtime router invariants", () => {
 	it("stopRun on an isolate tedi routes through cancelRuntimeTurn (not stopRuntimeRun)", async () => {
 		const db = createRuntimeDb();
 		const client = createRuntimeClient(createContext(db));
-		// agent runtimeKind = isolate (not legacy runtime)
+		// agent runtimeKind = isolate
 		mockTedi({ runtimeKind: "agent" });
 		mocks.cancelRuntimeTurn.mockResolvedValue({ success: true });
 

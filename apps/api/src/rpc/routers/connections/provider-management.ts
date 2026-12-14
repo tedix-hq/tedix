@@ -256,8 +256,8 @@ export const createProviderFromMcp = authedOs.createProviderFromMcp
 		// on the provider row; a rescan/reconnect that resolves this provider to
 		// a DIFFERENT issuer is refused fail-closed (authorization-server-binding
 		// rule) instead of silently re-provisioning credentials against the new
-		// AS. Legacy rows (or no row) have no pin and behave as before; they get
-		// pinned on this discovery's success.
+		// AS. A provider without a pin (or without a row) is pinned on this
+		// discovery's success.
 		await enforceConnectionProviderIssuerPin({
 			db: context.db,
 			providerId,
