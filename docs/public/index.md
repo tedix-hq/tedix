@@ -44,6 +44,7 @@ decision with the work.
 
 - [Give a Tedix agent a task and check the result](./learning-paths/first-worker.md)
 - [Keep chats, files and apps together in a workspace](./workspaces.md)
+- [Start and share workspaces with templates](./workspace-templates.md)
 - [Open, version, share and export files in Files](./files.md)
 - [Organize goals, projects and tasks](./how-work-is-organized.md)
 - [Answer questions and review decisions in Needs you](./needs-you.md)
