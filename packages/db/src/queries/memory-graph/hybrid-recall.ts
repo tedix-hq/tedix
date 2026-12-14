@@ -501,23 +501,27 @@ export async function lexicalRecall(
 					OR ${memoryFacts.id} IN (SELECT fact_id FROM ${entityHits})
 					THEN ${combinedScore} ELSE ts_rank(${contentVector}, ${match}) END`
 				: combinedScore;
+			// Keep the bounded arms on the driver side of the join. With
+			// id = ANY(ARRAY(...)), Postgres chose the organization's live-rank
+			// index and checked candidates while walking tenant facts; distinct
+			// arm IDs are few enough to drive primary-key lookups instead.
+			const candidateIds = db
+				.selectDistinct({
+					factId: sql<string>`lexical_candidate_ids.fact_id`.as("fact_id"),
+				})
+				.from(
+					sql`unnest(ARRAY(${candidates})) AS lexical_candidate_ids(fact_id)`,
+				)
+				.as("lexical_candidates");
 			const ranked = db
 				.with(
 					...(density ? [density] : []),
 					...(entityHits ? [entityHits] : []),
 				)
 				.select({ factId: memoryFacts.id, score: score.as("lexical_score") })
-				.from(memoryFacts)
-				.where(
-					and(
-						eligible(db, scope),
-						// ARRAY(...) runs the bounded union once, before the fact scan,
-						// so facts are read by primary key and eligibility only runs on
-						// candidates. With IN, the planner sometimes hashed the union
-						// and checked eligibility for every organization fact.
-						sql`${memoryFacts.id} = ANY(ARRAY(${candidates}))`,
-					),
-				)
+				.from(candidateIds)
+				.innerJoin(memoryFacts, eq(memoryFacts.id, candidateIds.factId))
+				.where(eligible(db, scope))
 				.orderBy(desc(sql.identifier("lexical_score")), memoryFacts.id)
 				.limit(40);
 			if (remainingMs === undefined) return await ranked;
