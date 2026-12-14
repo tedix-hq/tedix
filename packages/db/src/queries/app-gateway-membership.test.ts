@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
-import { setAppGatewayMembership } from "./app-records";
+import { setAppGatewayMembership } from "./app-gateway-membership";
 
 const EXISTING = {
 	appId: "00000000-0000-4000-8000-000000000001",

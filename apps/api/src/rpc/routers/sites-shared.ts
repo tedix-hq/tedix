@@ -1,11 +1,8 @@
 import { implement } from "@orpc/server";
 import { sitesContract } from "@tedix/api-contract/contracts/sites";
 import { buildTedixMcpResourceUri } from "@tedix/auth/aih-audiences";
-import {
-	createApp,
-	getAppMetadataJson,
-	upsertCmsGatewayMember,
-} from "@tedix/db/queries/app-records";
+import { createApp, getAppMetadataJson } from "@tedix/db/queries/app-records";
+import { upsertCmsGatewayMember } from "@tedix/db/queries/app-gateway-membership";
 import {
 	aggregateAppEntryMatches,
 	aggregateAppLink,

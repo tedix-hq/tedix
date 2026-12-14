@@ -18,7 +18,7 @@ import {
 	listAppReferenceMetadataByIds,
 	listAppReferenceMetadataBySlugs,
 } from "@tedix/db/queries/apps";
-import { getAggregateAllowedSourceOrganizationIds } from "@tedix/db/queries/app-records";
+import { getAggregateAllowedSourceOrganizationIds } from "@tedix/db/queries/app-aggregate-sources";
 import { listConnectionToolPoliciesByAppIds } from "@tedix/db/queries/tools";
 import { normalizeRequestedScopes } from "./url-and-scopes";
 

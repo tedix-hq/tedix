@@ -14,8 +14,8 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	filterAppConnectionResourceTools,
 	filterAppConnectionResourceToolsForApps,
-	getAggregateConnectionSourceTool,
-} from "./app-records";
+} from "./app-connection-resource-access";
+import { getAggregateConnectionSourceTool } from "./app-aggregate-sources";
 import { resolveSkillMcpAppBindings } from "./cognitive/skill-mcp-bindings";
 import {
 	getOrganizationConnectionAllowedResources,

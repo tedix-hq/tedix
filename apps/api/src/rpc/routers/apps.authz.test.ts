@@ -31,6 +31,9 @@ vi.mock("@tedix/db/queries/app-records", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getAppById: gatewayMocks.appById,
 	getAppByDomain: gatewayMocks.appByDomain,
+}));
+vi.mock("@tedix/db/queries/app-gateway-membership", async (original) => ({
+	...(await original<Record<string, unknown>>()),
 	setAppGatewayMembership: gatewayMocks.write,
 	upsertCmsGatewayMember: gatewayMocks.update,
 }));

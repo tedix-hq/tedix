@@ -1,4 +1,4 @@
-import { getAggregateConnectionSourceTool } from "@tedix/db/queries/app-records";
+import { getAggregateConnectionSourceTool } from "@tedix/db/queries/app-aggregate-sources";
 import { getOrganizationConnectionAllowedResources } from "@tedix/db/queries/connection-instances";
 import { resolveConnectionResourceAccess } from "@tedix/api-contract/utils/connection-resource-policy";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";

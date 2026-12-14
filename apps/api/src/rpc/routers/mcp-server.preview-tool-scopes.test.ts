@@ -31,6 +31,13 @@ vi.mock("@tedix/db/queries/app-records", async (importOriginal) => {
 	return {
 		...actual,
 		getAppById: mocks.getAppById,
+	};
+});
+
+vi.mock("@tedix/db/queries/app-aggregate-sources", async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return {
+		...actual,
 		getAggregateAllowedSourceOrganizationIds:
 			mocks.getAggregateAllowedSourceOrganizationIds,
 	};

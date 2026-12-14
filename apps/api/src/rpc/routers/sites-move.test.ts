@@ -29,6 +29,11 @@ vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/app-records")>()),
 	createApp: mocks.createApp,
 	deleteApp: mocks.deleteApp,
+}));
+vi.mock("@tedix/db/queries/app-gateway-membership", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/app-gateway-membership")
+	>()),
 	upsertCmsGatewayMember: mocks.upsertCmsGatewayMember,
 }));
 const CMS_APP = { id: "77777777-7777-4777-8777-777777777777", slug: "cms" };

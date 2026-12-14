@@ -18,11 +18,8 @@ import { organizations } from "../schema/organizations";
 import { providerInstallations } from "../schema/provider-installations";
 import { appTools } from "../schema/tools";
 import { createD1Facade } from "../test/d1-facade";
-import {
-	getAggregateAllowedSourceOrganizationIds,
-	getAppBySlugWithTools,
-	getAppsBySlugsWithTools,
-} from "./app-records";
+import { getAppBySlugWithTools, getAppsBySlugsWithTools } from "./app-records";
+import { getAggregateAllowedSourceOrganizationIds } from "./app-aggregate-sources";
 
 /**
  * `getAppsBySlugsWithTools` is the batched form of `getAppBySlugWithTools`.

@@ -17,14 +17,12 @@ import { apps } from "../schema/apps";
 import { appCatalog } from "../schema/catalog";
 import { appTools } from "../schema/tools";
 import { tenantToolPolicyResourceGenerations } from "../schema/tenant-tool-policy";
+import { deleteApp, getAppById, getAppsBySlugsWithTools } from "./app-records";
+import { filterAppConnectionResourceTools } from "./app-connection-resource-access";
 import {
-	filterAppConnectionResourceTools,
-	deleteApp,
-	getAppById,
-	getAppsBySlugsWithTools,
 	setAppGatewayMembership,
 	upsertCmsGatewayMember,
-} from "./app-records";
+} from "./app-gateway-membership";
 import {
 	countAutoSyncBaseApps,
 	getAppBySlugForOrg,

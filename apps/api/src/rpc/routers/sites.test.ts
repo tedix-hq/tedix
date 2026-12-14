@@ -122,6 +122,11 @@ vi.mock("@tedix/db/queries/cms-sites", () => ({
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/app-records")>()),
 	createApp: mocks.createApp,
+}));
+vi.mock("@tedix/db/queries/app-gateway-membership", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/app-gateway-membership")
+	>()),
 	upsertCmsGatewayMember: mocks.upsertCmsGatewayMember,
 }));
 vi.mock("@tedix/db/queries/organization-members", () => ({

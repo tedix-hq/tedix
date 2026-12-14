@@ -16,11 +16,11 @@ import {
 	getAppBySlugForOrg,
 	listAppReferenceMetadataBySlugs,
 } from "@tedix/db/queries/apps";
+import { getAppById } from "@tedix/db/queries/app-records";
 import {
 	getAggregateAllowedSourceOrganizationIds,
-	getAppById,
 	isAggregateSourceAllowed,
-} from "@tedix/db/queries/app-records";
+} from "@tedix/db/queries/app-aggregate-sources";
 import { requireOrgId } from "../org-scope";
 import { createSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import {

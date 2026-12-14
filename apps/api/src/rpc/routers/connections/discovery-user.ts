@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { resolvePersonalReadApproval } from "./personal-read-approval";
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import { disableProviderEventSubscriptionsByConnection } from "@tedix/db/queries/provider-events";
-import { filterAppConnectionResourceTools } from "@tedix/db/queries/app-records";
+import { filterAppConnectionResourceTools } from "@tedix/db/queries/app-connection-resource-access";
 import { getToolsByAppId } from "@tedix/db/queries/tools";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { getDescopeManagement } from "../../../lib/descope-management";

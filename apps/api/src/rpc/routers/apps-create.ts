@@ -16,8 +16,8 @@ import {
 	getAppByDomain,
 	getAppById,
 	getAppMetadataJson,
-	isAggregateSourceAllowed,
 } from "@tedix/db/queries/app-records";
+import { isAggregateSourceAllowed } from "@tedix/db/queries/app-aggregate-sources";
 import { getAppBySlug } from "@tedix/db/queries/apps";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
 import { getOrganizationById } from "@tedix/db/queries/organizations";

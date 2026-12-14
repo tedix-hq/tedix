@@ -2,10 +2,8 @@ import { implement } from "@orpc/server";
 import { appsContract } from "@tedix/api-contract/contracts/apps";
 import type { DbClient } from "@tedix/db/client";
 import { aggregateAppEntryMatches } from "@tedix/db/queries/aggregate-app-links";
-import {
-	setAppGatewayMembership,
-	getAppMetadataJson,
-} from "@tedix/db/queries/app-records";
+import { getAppMetadataJson } from "@tedix/db/queries/app-records";
+import { setAppGatewayMembership } from "@tedix/db/queries/app-gateway-membership";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { requireOrgId } from "../org-scope";

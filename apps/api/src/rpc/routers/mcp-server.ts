@@ -37,11 +37,8 @@ import {
 	toDescopeConnectionScopes,
 } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import type { DbClient } from "@tedix/db/client";
-import {
-	getAppMetadataJson,
-	getAggregateAllowedSourceOrganizationIds,
-	updateApp,
-} from "@tedix/db/queries/app-records";
+import { getAppMetadataJson, updateApp } from "@tedix/db/queries/app-records";
+import { getAggregateAllowedSourceOrganizationIds } from "@tedix/db/queries/app-aggregate-sources";
 import {
 	listPreviewSourceAppsByIds,
 	listPreviewSourceAppsBySlugs,

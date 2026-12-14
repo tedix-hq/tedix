@@ -26,10 +26,8 @@ import type { DbClient } from "../../client";
 import { apps } from "../../schema/apps";
 import { skillEntries } from "../../schema/cognitive";
 import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
-import {
-	filterAppConnectionResourceTools,
-	isAggregateSourceAllowed,
-} from "../app-records";
+import { filterAppConnectionResourceTools } from "../app-connection-resource-access";
+import { isAggregateSourceAllowed } from "../app-aggregate-sources";
 import { getToolsByAppId } from "../tools";
 import { chunkForBoundParams } from "../../utils/batch";
 import { parseSkillFrontmatterCapabilities } from "./skill-tool-metadata";
