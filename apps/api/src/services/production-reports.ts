@@ -1,0 +1,429 @@
+/**
+ * The reviewed production report catalog: what each named report reads, its
+ * scope, and its row and time limits. Statements live in
+ * `@tedix/db/queries/production-reports`; this module adds the runtime and
+ * Cloudflare inventory reads and shapes every result into aggregate rows.
+ */
+
+import {
+	PRODUCTION_REPORT_ROW_LIMIT,
+	type ProductionReportId,
+	type ProductionReportRow,
+} from "@tedix/api-contract/schemas/production-reports";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { coreStore } from "@tedix/db/core-store/dialect";
+import {
+	explainAgentScorecardReads,
+	listTediRuntimeTargetsPage,
+	readRetentionBacklogReport,
+} from "@tedix/db/queries/production-reports";
+import type { BaseContext } from "../rpc/context";
+import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
+
+export interface ProductionReportDefinition {
+	title: string;
+	description: string;
+	scope: "organization" | "platform";
+	source: "core_store" | "tedi_runtime" | "cloudflare_api";
+	timeLimitMs: number;
+	pages: boolean;
+}
+
+export interface ProductionReportRun {
+	rows: ProductionReportRow[];
+	complete: boolean;
+	nextCursor: string | null;
+	store: string | null;
+}
+
+interface RunInput {
+	context: BaseContext;
+	organizationId: string;
+	cursor?: string;
+	deadline: number;
+	now: Date;
+}
+
+export const PRODUCTION_REPORTS: Readonly<
+	Record<ProductionReportId, ProductionReportDefinition>
+> = Object.freeze({
+	retention_backlog: {
+		title: "Retention backlog per table",
+		description:
+			"For every retention-engine table: the policy keep window, an estimate of stored rows and of rows older than the window, and the oldest stored day. Uses indexed probes and planner statistics; never counts or scans a table.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 20_000,
+		pages: false,
+	},
+	legacy_guest_reminder_targets: {
+		title: "Legacy guest reminder targets",
+		description:
+			"Across live tedis, counts scheduled chat reminders and those still addressed only by the older hashed caller-and-chat target (no guestReminder owner). Reads each tedi's schedule list; pages by tedi.",
+		scope: "platform",
+		source: "tedi_runtime",
+		timeLimitMs: 25_000,
+		pages: true,
+	},
+	durable_object_inventory: {
+		title: "Durable Object inventory",
+		description:
+			"Per Durable Object namespace in the installation's Cloudflare account: its Worker and class, the number of objects and how many hold stored data. Never returns object ids. Pages by namespace.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 25_000,
+		pages: true,
+	},
+	agent_scorecard_query_plan: {
+		title: "Agent scorecard query plans",
+		description:
+			"EXPLAIN (Postgres) or EXPLAIN QUERY PLAN (D1) of the scorecard's 30-day Attempt read, 24-hour Attempt read and session read, for the caller's organization. Plans the statements without running them.",
+		scope: "organization",
+		source: "core_store",
+		timeLimitMs: 15_000,
+		pages: false,
+	},
+});
+
+/** Organizations allowed to run platform reports, from a private-overlay Worker var. */
+export function productionReportOperatorOrganizations(
+	env: BaseContext["env"],
+): Set<string> {
+	const raw =
+		(env as { PRODUCTION_REPORT_OPERATOR_ORGS?: string })
+			.PRODUCTION_REPORT_OPERATOR_ORGS ?? "";
+	return new Set(
+		raw
+			.split(",")
+			.map((value) => value.trim())
+			.filter(Boolean),
+	);
+}
+
+function cloudflareReportCredentials(env: BaseContext["env"]) {
+	const token = (env as { PRODUCTION_REPORT_CF_API_TOKEN?: string })
+		.PRODUCTION_REPORT_CF_API_TOKEN;
+	const accountId = (env as { CF_ACCOUNT_ID?: string }).CF_ACCOUNT_ID;
+	return token && accountId ? { token, accountId } : null;
+}
+
+/** Why the report cannot run for this caller, or null when it can. */
+export function productionReportUnavailableReason(
+	id: ProductionReportId,
+	env: BaseContext["env"],
+	organizationId: string,
+): string | null {
+	const definition = PRODUCTION_REPORTS[id];
+	if (
+		definition.scope === "platform" &&
+		!productionReportOperatorOrganizations(env).has(organizationId)
+	)
+		return "Platform reports run only for the installation's operator organization (PRODUCTION_REPORT_OPERATOR_ORGS).";
+	if (
+		definition.source === "cloudflare_api" &&
+		!cloudflareReportCredentials(env)
+	)
+		return "The installation has no read-only Cloudflare report token (PRODUCTION_REPORT_CF_API_TOKEN) or account id.";
+	return null;
+}
+
+async function runRetentionBacklog(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const report = await readRetentionBacklogReport(db, {
+		now: input.now,
+		deadline: input.deadline,
+	});
+	return {
+		rows: report.rows.map((row) => ({ ...row })),
+		complete: report.complete,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+async function runScorecardQueryPlan(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const plans = await explainAgentScorecardReads(db, {
+		orgId: input.organizationId,
+		now: input.now,
+	});
+	return {
+		rows: plans.map((plan) => ({ statement: plan.name, plan: plan.plan })),
+		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+const TEDI_PAGE = 50;
+const TEDI_CONCURRENCY = 5;
+const TEDI_TIMEOUT_MS = 5_000;
+const GUEST_TARGET_PREFIX = "workspace-reminder:";
+
+async function runLegacyGuestReminders(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const tedis = await listTediRuntimeTargetsPage(input.context.db, {
+		afterId: input.cursor,
+		limit: TEDI_PAGE,
+	});
+	const counts = {
+		tedisInspected: 0,
+		tedisUnavailable: 0,
+		schedules: 0,
+		guestReminders: 0,
+		legacyHashedTargets: 0,
+		tedisWithLegacyTargets: 0,
+	};
+	let lastId: string | undefined;
+	let stopped = false;
+	for (let at = 0; at < tedis.length; at += TEDI_CONCURRENCY) {
+		const remaining = input.deadline - Date.now();
+		if (remaining < TEDI_TIMEOUT_MS) {
+			stopped = true;
+			break;
+		}
+		const batch = tedis.slice(at, at + TEDI_CONCURRENCY);
+		const results = await Promise.all(
+			batch.map((tedi) =>
+				agentAdminFetch(input.context, tedi, "/__admin/schedules", {
+					method: "GET",
+					timeoutMs: TEDI_TIMEOUT_MS,
+				}),
+			),
+		);
+		for (const result of results) {
+			const body =
+				"ok" in result && result.ok && isRecord(result.json)
+					? result.json
+					: null;
+			const schedules =
+				body?.ok === true && Array.isArray(body.schedules)
+					? body.schedules
+					: null;
+			if (!schedules) {
+				counts.tedisUnavailable++;
+				continue;
+			}
+			counts.tedisInspected++;
+			let legacy = 0;
+			for (const raw of schedules) {
+				if (!isRecord(raw)) continue;
+				counts.schedules++;
+				if (
+					typeof raw.sessionTarget !== "string" ||
+					!raw.sessionTarget.startsWith(GUEST_TARGET_PREFIX)
+				)
+					continue;
+				counts.guestReminders++;
+				if (raw.guestReminder == null) legacy++;
+			}
+			counts.legacyHashedTargets += legacy;
+			if (legacy) counts.tedisWithLegacyTargets++;
+		}
+		lastId = batch.at(-1)?.id;
+	}
+	const more = stopped || tedis.length === TEDI_PAGE;
+	return {
+		rows: [counts],
+		complete: !more,
+		nextCursor: more ? (lastId ?? input.cursor ?? null) : null,
+		store: null,
+	};
+}
+
+const CF_API = "https://api.cloudflare.com/client/v4";
+const CF_OBJECT_PAGE = 10_000;
+const CF_TIMEOUT_MS = 10_000;
+
+interface NamespaceCursor {
+	namespaceId: string;
+	objectCursor?: string;
+}
+
+function parseNamespaceCursor(cursor?: string): NamespaceCursor | null {
+	if (!cursor) return null;
+	const [namespaceId, objectCursor] = cursor.split("|", 2);
+	return namespaceId
+		? { namespaceId, objectCursor: objectCursor || undefined }
+		: null;
+}
+
+async function cloudflareGet(
+	credentials: { token: string; accountId: string },
+	path: string,
+	query: Record<string, string>,
+) {
+	const url = new URL(
+		`${CF_API}/accounts/${encodeURIComponent(credentials.accountId)}${path}`,
+	);
+	for (const [key, value] of Object.entries(query))
+		url.searchParams.set(key, value);
+	const response = await fetch(url, {
+		headers: { Authorization: `Bearer ${credentials.token}` },
+		signal: AbortSignal.timeout(CF_TIMEOUT_MS),
+	});
+	const json = (await response.json().catch(() => null)) as unknown;
+	if (!response.ok || !isRecord(json) || json.success !== true)
+		throw new Error(`Cloudflare inventory read failed (${response.status})`);
+	return json;
+}
+
+async function runDurableObjectInventory(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const credentials = cloudflareReportCredentials(input.context.env);
+	if (!credentials) throw new Error("Cloudflare report token unavailable");
+	const namespaces: Array<{ id: string; script: string; className: string }> =
+		[];
+	for (let page = 1; page <= 10; page++) {
+		const json = await cloudflareGet(
+			credentials,
+			"/workers/durable_objects/namespaces",
+			{ page: String(page), per_page: "100" },
+		);
+		const result = Array.isArray(json.result) ? json.result : [];
+		for (const entry of result)
+			if (isRecord(entry) && typeof entry.id === "string")
+				namespaces.push({
+					id: entry.id,
+					script: typeof entry.script === "string" ? entry.script : "",
+					className: typeof entry.class === "string" ? entry.class : "",
+				});
+		if (result.length < 100) break;
+	}
+	namespaces.sort((a, b) => a.id.localeCompare(b.id));
+	const resume = parseNamespaceCursor(input.cursor);
+	const start = resume
+		? namespaces.findIndex((namespace) => namespace.id >= resume.namespaceId)
+		: 0;
+	const rows: ProductionReportRow[] = [];
+	let nextCursor: string | null = null;
+	for (
+		let index = start < 0 ? namespaces.length : start;
+		index < namespaces.length;
+		index++
+	) {
+		const namespace = namespaces[index]!;
+		let objectCursor =
+			resume && namespace.id === resume.namespaceId
+				? resume.objectCursor
+				: undefined;
+		let objects = 0;
+		let withStorage = 0;
+		let finished = false;
+		while (Date.now() + CF_TIMEOUT_MS < input.deadline) {
+			const json = await cloudflareGet(
+				credentials,
+				`/workers/durable_objects/namespaces/${encodeURIComponent(namespace.id)}/objects`,
+				{
+					limit: String(CF_OBJECT_PAGE),
+					...(objectCursor ? { cursor: objectCursor } : {}),
+				},
+			);
+			const result = Array.isArray(json.result) ? json.result : [];
+			objects += result.length;
+			withStorage += result.filter(
+				(entry) => isRecord(entry) && entry.hasStoredData === true,
+			).length;
+			const info = isRecord(json.result_info) ? json.result_info : null;
+			objectCursor =
+				typeof info?.cursor === "string" && info.cursor
+					? info.cursor
+					: undefined;
+			if (!objectCursor || result.length === 0) {
+				finished = true;
+				break;
+			}
+		}
+		rows.push({
+			namespaceId: namespace.id,
+			script: namespace.script,
+			className: namespace.className,
+			objects,
+			objectsWithStorage: withStorage,
+			partial:
+				!finished ||
+				Boolean(
+					resume && namespace.id === resume.namespaceId && resume.objectCursor,
+				),
+		});
+		if (!finished) {
+			nextCursor = `${namespace.id}|${objectCursor ?? ""}`;
+			break;
+		}
+		if (
+			rows.length >= PRODUCTION_REPORT_ROW_LIMIT &&
+			index + 1 < namespaces.length
+		) {
+			nextCursor = namespaces[index + 1]!.id;
+			break;
+		}
+	}
+	return { rows, complete: nextCursor === null, nextCursor, store: null };
+}
+
+const RUNNERS: Record<
+	ProductionReportId,
+	(input: RunInput) => Promise<ProductionReportRun>
+> = {
+	retention_backlog: runRetentionBacklog,
+	legacy_guest_reminder_targets: runLegacyGuestReminders,
+	durable_object_inventory: runDurableObjectInventory,
+	agent_scorecard_query_plan: runScorecardQueryPlan,
+};
+
+export async function runProductionReport(
+	id: ProductionReportId,
+	input: Omit<RunInput, "deadline">,
+): Promise<ProductionReportRun> {
+	const definition = PRODUCTION_REPORTS[id];
+	const result = await RUNNERS[id]({
+		...input,
+		deadline: Date.now() + definition.timeLimitMs,
+	});
+	const truncated = result.rows.length > PRODUCTION_REPORT_ROW_LIMIT;
+	return {
+		...result,
+		rows: result.rows.slice(0, PRODUCTION_REPORT_ROW_LIMIT),
+		complete: result.complete && !truncated,
+	};
+}
+
+/** The dated receipt posted on the Work Item: the report, when, and its aggregates. */
+export function productionReportReceipt(input: {
+	id: ProductionReportId;
+	ranAt: string;
+	durationMs: number;
+	run: ProductionReportRun;
+	cursor?: string;
+}): string {
+	const definition = PRODUCTION_REPORTS[input.id];
+	const lines = [
+		`Production report receipt: \`${input.id}\` (${definition.title}), ran ${input.ranAt} in ${input.durationMs} ms.`,
+		`Scope ${definition.scope}; source ${definition.source}${input.run.store ? ` (${input.run.store})` : ""}; ${input.run.rows.length} row(s); ${input.run.complete ? "complete" : "incomplete"}${input.cursor ? `; resumed from cursor \`${input.cursor}\`` : ""}${input.run.nextCursor ? `; next cursor \`${input.run.nextCursor}\`` : ""}.`,
+		"",
+	];
+	for (const row of input.run.rows) {
+		const { plan, ...cells } = row as ProductionReportRow & {
+			plan?: unknown;
+		};
+		lines.push(
+			`- ${Object.entries(cells)
+				.map(
+					([key, value]) => `${key}=${value === null ? "null" : String(value)}`,
+				)
+				.join(", ")}`,
+		);
+		if (Array.isArray(plan))
+			for (const step of plan) lines.push(`    ${String(step)}`);
+	}
+	const body = lines.join("\n");
+	return body.length > 3_800
+		? `${body.slice(0, 3_800)}\n… (truncated; the full result was returned to the caller)`
+		: body;
+}

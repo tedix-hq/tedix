@@ -188,6 +188,11 @@ export const apiRouter = {
 	tediMemory: lazyRouter(() =>
 		import("./tedi-memory").then((m) => m.tediMemoryContractRouter),
 	),
+	productionReports: lazyRouter(() =>
+		import("./production-reports").then(
+			(m) => m.productionReportsContractRouter,
+		),
+	),
 	repositoryObserver: lazyRouter(() =>
 		import("./repository-observer").then(
 			(m) => m.repositoryObserverContractRouter,

@@ -61,6 +61,10 @@ import {
 	readAgentScorecardActivity,
 	readAgentScorecardHistory,
 } from "../queries/work-items/agent-scorecard";
+import {
+	explainAgentScorecardReads,
+	readRetentionBacklogReport,
+} from "../queries/production-reports";
 import { workAgentSessions } from "../schema/work-agent-sessions";
 
 const now = "2026-11-28T00:00:00.000Z";
@@ -883,6 +887,29 @@ for (const store of ["d1", "postgres"] as const)
 				expect(request?.snapshot).toEqual({ commit: snapNew });
 				expect(request?.version).toBe(2);
 			});
+		});
+
+		it("plans the scorecard reads and estimates retention backlogs without reading rows", async () => {
+			const plans = await explainAgentScorecardReads(db, {
+				orgId: "production-report-org",
+				now: new Date(now),
+			});
+			expect(plans.map((plan) => plan.name)).toEqual([
+				"scorecard_history_attempts_30d",
+				"scorecard_activity_attempts_24h",
+				"scorecard_sessions_for_work_chunk",
+			]);
+			for (const { plan } of plans) {
+				expect(plan.length).toBeGreaterThan(0);
+				expect(plan.every((line) => line.trim().length > 0)).toBe(true);
+			}
+			const report = await readRetentionBacklogReport(db, {
+				now: new Date(now),
+				deadline: Date.now() + 60_000,
+			});
+			expect(report.complete).toBe(true);
+			expect(report.rows.filter((row) => row.error)).toEqual([]);
+			expect(report.rows.every((row) => row.store === store)).toBe(true);
 		});
 
 		it("lets the owner, not another member, answer a question routed to their lead agent", async () => {

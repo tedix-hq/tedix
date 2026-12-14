@@ -1,0 +1,108 @@
+import * as z from "zod";
+
+/**
+ * The reviewed production report catalog. A runner names one of these; the
+ * statements behind each id are checked-in code, never caller-supplied SQL.
+ * Adding an id is a reviewed change to this list and to the API definitions.
+ */
+export const PRODUCTION_REPORT_IDS = [
+	"retention_backlog",
+	"legacy_guest_reminder_targets",
+	"durable_object_inventory",
+	"agent_scorecard_query_plan",
+] as const;
+
+export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);
+export type ProductionReportId = z.infer<typeof ProductionReportIdSchema>;
+
+/** Most rows one call returns. */
+export const PRODUCTION_REPORT_ROW_LIMIT = 200;
+
+export const ProductionReportScopeSchema = z
+	.enum(["organization", "platform"])
+	.describe(
+		"organization: reads only the caller's organization. platform: aggregates across the installation and runs only for the installation's operator organization.",
+	);
+
+export const ProductionReportSourceSchema = z.enum([
+	"core_store",
+	"tedi_runtime",
+	"cloudflare_api",
+]);
+
+export const ProductionReportCatalogEntrySchema = z.object({
+	id: ProductionReportIdSchema,
+	title: z.string(),
+	description: z.string(),
+	scope: ProductionReportScopeSchema,
+	source: ProductionReportSourceSchema,
+	rowLimit: z.number().int().positive(),
+	timeLimitMs: z.number().int().positive(),
+	pages: z
+		.boolean()
+		.describe("True when a call can stop early and return a nextCursor."),
+	available: z
+		.boolean()
+		.describe("Whether this caller and installation can run the report now."),
+	unavailableReason: z.string().nullable(),
+});
+
+export const ListProductionReportsInputSchema = z.strictObject({});
+
+export const ListProductionReportsOutputSchema = z.object({
+	reports: z.array(ProductionReportCatalogEntrySchema),
+});
+
+export const RunProductionReportInputSchema = z.strictObject({
+	reportId: ProductionReportIdSchema.describe(
+		"A report id from list_production_reports. Any other value is refused.",
+	),
+	workItemId: z
+		.uuid()
+		.describe("The Work Item the report is for. Its receipt is posted there."),
+	attemptId: z
+		.uuid()
+		.describe("The caller's active admitted Attempt on workItemId."),
+	cursor: z
+		.string()
+		.trim()
+		.min(1)
+		.max(512)
+		.optional()
+		.describe("The nextCursor of an earlier call of the same paged report."),
+});
+
+const ReportCellSchema = z.union([
+	z.string().max(500),
+	z.number(),
+	z.boolean(),
+	z.null(),
+	z.array(z.string().max(500)).max(200),
+]);
+
+export const ProductionReportRowSchema = z.record(z.string(), ReportCellSchema);
+export type ProductionReportRow = z.infer<typeof ProductionReportRowSchema>;
+
+export const RunProductionReportOutputSchema = z.object({
+	reportId: ProductionReportIdSchema,
+	scope: ProductionReportScopeSchema,
+	source: ProductionReportSourceSchema,
+	store: z
+		.string()
+		.nullable()
+		.describe("The database the report read (d1 or postgres), if any."),
+	ranAt: z.iso.datetime(),
+	durationMs: z.number().int().nonnegative(),
+	complete: z
+		.boolean()
+		.describe("False when the row or time limit stopped the report early."),
+	nextCursor: z.string().nullable(),
+	rows: z.array(ProductionReportRowSchema).max(PRODUCTION_REPORT_ROW_LIMIT),
+	receipt: z.object({
+		workItemId: z.uuid(),
+		commentId: z.string(),
+	}),
+});
+export type RunProductionReportOutput = z.infer<
+	typeof RunProductionReportOutputSchema
+>;

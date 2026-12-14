@@ -1,0 +1,33 @@
+import "@orpc/openapi/extensions/route";
+import { oc } from "@orpc/contract";
+import { baseErrors } from "../errors";
+import {
+	ListProductionReportsInputSchema,
+	ListProductionReportsOutputSchema,
+	RunProductionReportInputSchema,
+	RunProductionReportOutputSchema,
+} from "../schemas/production-reports";
+
+export const productionReportsContract = oc.errors(baseErrors).router({
+	list: oc
+		.route({
+			method: "GET",
+			summary: "List the reviewed read-only production reports",
+			description:
+				"The named reports a runner can request instead of waiting for a database operator: what each reads, its scope, its row and time limits, and whether this caller can run it now.",
+			tags: ["internal"],
+		})
+		.input(ListProductionReportsInputSchema)
+		.output(ListProductionReportsOutputSchema),
+
+	run: oc
+		.route({
+			method: "POST",
+			summary: "Run a named read-only production report",
+			description:
+				"Runs one report from the reviewed catalog against production and returns aggregates only: counts, estimates, inventories and query plans, never stored rows or free-form SQL. The caller must hold an active admitted Attempt on workItemId; a dated receipt with the result is posted on that Work Item. Platform reports run only for the installation's operator organization. A report that reaches its row or time limit returns complete=false and a nextCursor when it can resume.",
+			tags: ["internal"],
+		})
+		.input(RunProductionReportInputSchema)
+		.output(RunProductionReportOutputSchema),
+});

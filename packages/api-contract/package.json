@@ -193,6 +193,8 @@
 		"./utils/attention-copy": "./src/utils/attention-copy.ts",
 		"./schemas/repository-observer": "./src/schemas/repository-observer.ts",
 		"./contracts/repository-observer": "./src/contracts/repository-observer.ts",
+		"./schemas/production-reports": "./src/schemas/production-reports.ts",
+		"./contracts/production-reports": "./src/contracts/production-reports.ts",
 		"./schemas/support": "./src/schemas/support.ts",
 		"./contracts/support": "./src/contracts/support.ts",
 		"./utils/support-report": "./src/utils/support-report.ts",

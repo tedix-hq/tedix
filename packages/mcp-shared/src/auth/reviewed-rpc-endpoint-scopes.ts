@@ -66,6 +66,8 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"workAgentSessions/visitAttention": "mcp:work.write",
 	"support/configure": "platform:admin",
 	"support/file": "mcp:work.write",
+	"productionReports/list": "mcp:work.read",
+	"productionReports/run": "mcp:work.write",
 	"support/status": "mcp:work.read",
 	"support/mine": "mcp:work.read",
 	"support/queue": "mcp:work.read",

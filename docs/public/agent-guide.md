@@ -380,6 +380,23 @@ The admitted runner can fetch the approved IDs with
 opens its record. Files, app sessions and sharing still use their own access
 rules. When the Attempt ends, its runner loses access through these grants.
 
+### Request a read-only production report
+
+When Work needs a production number, such as a row count, an inventory or a
+query plan, a runner can request a named report instead of waiting for a
+database operator. `list_production_reports` lists the reviewed reports and
+says whether you can run each one now. `run_production_report` takes a
+`reportId` from that list, plus your `workItemId` and `attemptId`. You must
+hold an active, admitted Attempt on that Work.
+
+Each report returns totals, estimates or query plans, never stored records,
+and it never runs SQL that you supply. Each call has a row limit and a time
+limit. If a report stops early, it returns `complete: false`; paged reports
+also return a `nextCursor` to pass on the next call. Every run posts a dated
+receipt with the result on the Work Item. Reports marked `platform` cover the
+whole installation, so they run only for the installation's operator
+organization.
+
 ## Source priority
 
 For public product questions, use this order:

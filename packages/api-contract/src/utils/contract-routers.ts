@@ -8,6 +8,7 @@
 
 import { attentionContract } from "../contracts/attention";
 import { getOpenAPIMeta } from "@orpc/openapi";
+import { productionReportsContract } from "../contracts/production-reports";
 import { repositoryObserverContract } from "../contracts/repository-observer";
 import { supportContract } from "../contracts/support";
 import { webPushContract } from "../contracts/web-push";
@@ -222,6 +223,7 @@ export const ROUTERS = {
 	waitlist: waitlistContract,
 	voice: voiceContract,
 	workItems: workItemsContract,
+	productionReports: productionReportsContract,
 	repositoryObserver: repositoryObserverContract,
 	support: supportContract,
 	workApprovals: workApprovalsContract,

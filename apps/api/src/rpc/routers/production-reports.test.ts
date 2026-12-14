@@ -1,0 +1,168 @@
+import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
+import { workAttempts, workItems } from "@tedix/db/schema/work-items";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { describe, expect, it, vi } from "vite-plus/test";
+import type { BaseContext } from "../orpc";
+import { productionReportsContractRouter } from "./production-reports";
+
+const runner = vi.hoisted(() => ({
+	agent: vi.fn<typeof import("./work-items-principal").verifiedExternalAgent>(),
+}));
+vi.mock("./work-items-principal", async (original) => {
+	const actual = await original<typeof import("./work-items-principal")>();
+	return { ...actual, verifiedExternalAgent: runner.agent };
+});
+
+const ORG_ID = "00000000-0000-4000-8000-000000000001";
+const WORK_ID = "33333333-3333-4333-8333-333333333331";
+const OTHER_WORK_ID = "33333333-3333-4333-8333-333333333332";
+const ATTEMPT_ID = "44444444-4444-4444-8444-444444444441";
+
+const agent = {
+	executor: {
+		type: "external_agent" as const,
+		id: "runner",
+		sessionId: "runner-session",
+	},
+	externalSessionKey: "opencode:runner-host",
+	harness: "opencode",
+	modelId: null,
+	modelVersion: null,
+	clientRecordId: "client-record",
+	creditEligible: false,
+	ownerBound: false,
+} as unknown as NonNullable<Awaited<ReturnType<typeof runner.agent>>>;
+
+async function fixture(env: Record<string, string> = {}) {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	const facade = createD1Facade(sqlite);
+	const db = createDbClient(facade);
+	const now = new Date().toISOString();
+	for (const id of [WORK_ID, OTHER_WORK_ID])
+		await db.insert(workItems).values({
+			admissionSpecRevision: "test",
+			id,
+			orgId: ORG_ID,
+			title: id,
+			createdAt: now,
+		});
+	await db.insert(workAttempts).values({
+		id: ATTEMPT_ID,
+		orgId: ORG_ID,
+		workItemId: WORK_ID,
+		executorType: "external_agent",
+		executorId: "runner",
+		executorSessionId: "runner-session",
+		externalSessionKey: "opencode:runner-host",
+		admissionId: "admission-1",
+		runtimeState: "running",
+		attemptNumber: 1,
+		startedAt: now,
+		heartbeatAt: now,
+		expiresAt: new Date(Date.now() + 600_000).toISOString(),
+	});
+	runner.agent.mockResolvedValue(agent);
+	const client = createRouterClient(productionReportsContractRouter, {
+		context: {
+			db,
+			env: { ENVIRONMENT: "test", DB: facade, ...env },
+			organizationId: undefined,
+			url: new URL("https://api.tedix.test/rpc/productionReports"),
+			headers: new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Org-Id": ORG_ID,
+				"X-Tedix-Tedi-Id": "55555555-5555-4555-8555-555555555555",
+				"X-Tedix-Tedi-Scopes": "mcp:work.read mcp:work.write",
+			}),
+		} as unknown as BaseContext,
+	});
+	return { client, db };
+}
+
+describe("production reports", () => {
+	it("runs a catalog report for the runner's admitted Attempt and posts its receipt", async () => {
+		const { client, db } = await fixture();
+		const result = await client.run({
+			reportId: "agent_scorecard_query_plan",
+			workItemId: WORK_ID,
+			attemptId: ATTEMPT_ID,
+		});
+		expect(result).toMatchObject({ store: "d1", complete: true });
+		expect(result.rows.map((row) => row.statement)).toEqual([
+			"scorecard_history_attempts_30d",
+			"scorecard_activity_attempts_24h",
+			"scorecard_sessions_for_work_chunk",
+		]);
+		expect(
+			result.rows.every((row) => Array.isArray(row.plan) && row.plan.length),
+		).toBe(true);
+		const [receipt] = await listWorkItemComments(db, WORK_ID);
+		expect(receipt).toMatchObject({
+			id: result.receipt.commentId,
+			authorType: "external_agent",
+			authorId: "runner",
+		});
+		expect(receipt?.body).toContain(
+			`Production report receipt: \`agent_scorecard_query_plan\``,
+		);
+		expect(receipt?.metadata).toMatchObject({
+			kind: "production_report_receipt",
+			attemptId: ATTEMPT_ID,
+		});
+	});
+
+	it("refuses ids outside the catalog, other Work, and callers without the Attempt", async () => {
+		const { client, db } = await fixture();
+		const run = (input: Record<string, unknown>) =>
+			client.run({
+				reportId: "agent_scorecard_query_plan",
+				workItemId: WORK_ID,
+				attemptId: ATTEMPT_ID,
+				...input,
+			} as Parameters<typeof client.run>[0]);
+		await expect(
+			run({ reportId: "select * from organizations" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(run({ workItemId: OTHER_WORK_ID })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		runner.agent.mockResolvedValue(null);
+		await expect(run({})).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(await listWorkItemComments(db, WORK_ID)).toEqual([]);
+	});
+
+	it("runs platform reports only for the configured operator organization", async () => {
+		const refused = await fixture();
+		const input = {
+			reportId: "retention_backlog" as const,
+			workItemId: WORK_ID,
+			attemptId: ATTEMPT_ID,
+		};
+		await expect(refused.client.run(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		const { reports } = await refused.client.list({});
+		expect(
+			reports.find((report) => report.id === "retention_backlog"),
+		).toMatchObject({ available: false });
+
+		const { client } = await fixture({
+			PRODUCTION_REPORT_OPERATOR_ORGS: `other-org, ${ORG_ID}`,
+		});
+		const result = await client.run(input);
+		expect(result.complete).toBe(true);
+		expect(result.rows.find((row) => row.table === "audit_events")).toEqual({
+			table: "audit_events",
+			store: "d1",
+			policy: "active",
+			keepDays: 90,
+			estimatedRows: 0,
+			eligibleRows: 0,
+			oldestDay: null,
+		});
+	});
+});
