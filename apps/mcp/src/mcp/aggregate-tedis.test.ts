@@ -4,7 +4,7 @@ import { TurnExecutionRestrictionSchema } from "@tedix/api-contract/schemas/turn
 import { EvaluationRequestSchema } from "@tedix/api-contract/schemas/evaluation-context";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import { describe, expect, it } from "vite-plus/test";
-import { hydrateAggregateRuntimeKinds } from "../mcp-request";
+import { hydrateAggregateRuntimeKinds } from "../mcp-request-tedis";
 import { buildAggregateTediTools } from "./aggregate-tedis";
 import { SKILL_WORKFLOW_TOOLS } from "./aggregate-tedis-skill-workflows";
 import { resolveToolRiskPolicy } from "./tool-risk-policy";

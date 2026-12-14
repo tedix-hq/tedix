@@ -1,0 +1,194 @@
+import { getApiClient } from "./lib/api-client";
+import { withStepBudget } from "./lib/step-budget";
+import { contentFreeMcpException, createMcpLogger } from "./log";
+import type { AggregateTediEntry } from "./mcp/aggregate-tedis";
+import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
+
+const log = createMcpLogger("mcp.router");
+
+/**
+ * In-memory cache for user→tedi resolution.
+ * Key: `${orgId}:${descopeUserId}`, Value: { tediId, expiresAt }
+ *
+ * This maps human callers (OAuth tokens with userId but no tediId) to their
+ * primary tedi in the organization, so memory/cognitive tools work seamlessly
+ * for both tedi service tokens and human users.
+ */
+const userTediCache = new Map<string, { tediId: string; expiresAt: number }>();
+const USER_TEDI_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+/**
+ * Resolve the primary tedi for a human user in an organization.
+ *
+ * Looks up tedis by descopeUserId match, falling back to the org's default
+ * org-scoped tedi if no personal tedi exists.
+ *
+ * Returns null if no tedi can be resolved.
+ */
+export async function resolvePrimaryTedi(
+	env: CloudflareEnv,
+	descopeUserId: string,
+	organizationId: string,
+): Promise<string | null> {
+	const cacheKey = `${organizationId}:${descopeUserId}`;
+
+	// Check cache
+	const cached = userTediCache.get(cacheKey);
+	if (cached && cached.expiresAt > Date.now()) {
+		return cached.tediId;
+	}
+
+	try {
+		const client = getApiClient({
+			serviceFetch: env.API_SERVICE,
+			orgId: organizationId,
+		});
+		const data = await client.tedis.list({ limit: 50 });
+		const tedis = data.data ?? [];
+		if (tedis.length === 0) return null;
+
+		// Resolution strategy:
+		// 1. Personal tedi owned by this user (ownerUserId match)
+		// 2. Org-scoped tedi (shared identity for the organization)
+		const personalTedi = tedis.find(
+			(t) =>
+				(t.descopeUserId === descopeUserId ||
+					t.ownerUserId === descopeUserId) &&
+				t.status === "active",
+		);
+		const orgTedi = tedis.find(
+			(t) => t.scope === "organization" && t.status === "active",
+		);
+
+		const resolved = personalTedi ?? orgTedi;
+		if (!resolved) {
+			console.warn(
+				`[resolvePrimaryTedi] No tedi found for user=${descopeUserId} in org=${organizationId}. Tedis: ${tedis.length}, checked descopeUserId/ownerUserId match.`,
+			);
+			return null;
+		}
+
+		// Cache the result
+		userTediCache.set(cacheKey, {
+			tediId: resolved.id,
+			expiresAt: Date.now() + USER_TEDI_CACHE_TTL_MS,
+		});
+
+		// Evict expired entries
+		if (userTediCache.size > 200) {
+			const now = Date.now();
+			for (const [key, value] of userTediCache) {
+				if (value.expiresAt <= now) userTediCache.delete(key);
+			}
+		}
+
+		return resolved.id;
+	} catch (error) {
+		log.warn("Primary tedi resolution failed", {
+			event: "router.primary_tedi_resolution_failed",
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
+		return null;
+	}
+}
+
+/**
+ * Hydrate D1-owned aggregate tedi fields by batched lookup. Operators only put
+ * slugs in app metadata; runtime kind and credential identity are authoritative
+ * in the `tedis` table. Paused/non-operational tedis are dropped so aggregate
+ * MCP surfaces cannot keep advertising retired workers.
+ *
+ * Source-of-truth read routes through apps/api (service binding), not a direct
+ * `@tedix/db` query, per the thin-edge invariant. The endpoint is cross-org by
+ * design (slugs are globally unique); we send `X-Tedix-Org-Id: system`.
+ *
+ * Fail-safe on the API-error path (the `try` body throws or the endpoint returns
+ * non-ok — a transient outage with the binding present): stamp every entry's
+ * runtimeKind to `agent` so the aggregate surface stays on the only supported
+ * tedi runtime kind while the API is briefly unavailable.
+ */
+export async function hydrateAggregateRuntimeKinds(
+	entries: AggregateTediEntry[],
+	env: CloudflareEnv,
+): Promise<AggregateTediEntry[]> {
+	if (entries.length === 0) return entries;
+	// Operator-authored aggregateTedis metadata may contain empty/blank slugs.
+	// The endpoint's input schema rejects empty strings (z.string().min(1)), so
+	// one bad row would 400 the whole batch and trip the transient-outage
+	// fail-safe for every entry. Filter them out instead: empty-slug entries
+	// simply stay un-hydrated (matching the old direct-D1 per-entry no-op).
+	const slugs = Array.from(
+		new Set(
+			entries
+				.map((e) => e.slug)
+				.filter((s) => typeof s === "string" && s.length > 0),
+		),
+	);
+	if (slugs.length === 0) return entries;
+	try {
+		const client = getApiClient({
+			serviceFetch: env.API_SERVICE,
+			orgId: "system",
+		});
+		type RuntimeMetaRow = {
+			slug: string;
+			id: string;
+			organizationId: string;
+			runtimeKind: string;
+			runtimeState: string;
+			status: string | null;
+		};
+		// Chunk under the endpoint's input cap (and D1's bound-parameter limit) so
+		// an arbitrarily large aggregate surface never overflows into the
+		// transient-outage fail-safe (which would stop dropping retired tedis).
+		const CHUNK = 200;
+		const rows: RuntimeMetaRow[] = [];
+		for (let i = 0; i < slugs.length; i += CHUNK) {
+			// Budgeted: awaited on the request path with no other deadline; a wedged
+			// call must degrade via the fail-safe below, not hang the surface build.
+			const payload = await withStepBudget(
+				"aggregate_tedi_runtime_hydrate",
+				UPSTREAM_ATTEMPT_TIMEOUT_MS,
+				client.tedis.listRuntimeMetaBySlugs({
+					slugs: slugs.slice(i, i + CHUNK),
+				}),
+			);
+			rows.push(...(payload.data as RuntimeMetaRow[]));
+		}
+		const bySlug = new Map<
+			string,
+			Pick<AggregateTediEntry, "tediId" | "organizationId" | "runtimeKind">
+		>();
+		const inactiveSlugs = new Set<string>();
+		for (const row of rows) {
+			if (
+				row.runtimeState === "archived" ||
+				["error", "paused", "provisioning"].includes(row.status ?? "")
+			) {
+				inactiveSlugs.add(row.slug);
+				continue;
+			}
+			bySlug.set(row.slug, {
+				tediId: row.id,
+				organizationId: row.organizationId,
+				...(row.runtimeKind === "agent"
+					? { runtimeKind: row.runtimeKind }
+					: {}),
+			});
+		}
+		return entries
+			.filter((entry) => !inactiveSlugs.has(entry.slug))
+			.map((entry) => ({ ...entry, ...bySlug.get(entry.slug) }));
+	} catch (error) {
+		log.warn("Aggregate tedi hydration failed", {
+			event: "aggregate.tedi_hydration_failed",
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
+		return entries.map((entry) => ({
+			...entry,
+			runtimeKind: "agent" as const,
+		}));
+	}
+}
