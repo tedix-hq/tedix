@@ -2,12 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	buildCalibrationRows,
 	calibrationGaps,
-	calibrationKey,
 	calibrationSuccess,
 	pickPrediction,
-	planCalibrationFilings,
+	planCalibrationAdjustments,
+	ROLLBACK_HOLD_DAYS,
 	type CalibrationAttempt,
 	type CalibrationPick,
+	type CurrentCalibration,
 } from "./routing-calibration";
 
 const pick = (
@@ -18,6 +19,8 @@ const pick = (
 	decisionId,
 	organizationId: "org_a",
 	expectedSuccess,
+	estimate: expectedSuccess,
+	offset: 0,
 	route: "codex gpt-5",
 	...extra,
 });
@@ -119,61 +122,103 @@ describe("buildCalibrationRows", () => {
 	});
 });
 
-describe("calibrationGaps", () => {
-	const rowWith = (difference: number) => ({
+describe("planCalibrationAdjustments", () => {
+	const now = new Date("2026-12-15T04:53:00.000Z");
+	/** Picks estimated at `estimate`, of which `succeeded` landed. */
+	const measured = (
+		count: number,
+		succeeded: number,
+		estimate: number,
+		extra: Partial<CalibrationPick> = {},
+	) =>
+		buildCalibrationRows(
+			Array.from({ length: count }, (_, index) =>
+				pick(`p${index}`, estimate, extra),
+			),
+			Array.from({ length: count }, (_, index) =>
+				attempt(`p${index}`, index < succeeded ? "succeeded" : "failed"),
+			),
+		);
+	const current = (
+		offset: number,
+		extra: Partial<CurrentCalibration> = {},
+	): CurrentCalibration => ({
 		organizationId: "org_a",
 		route: "codex gpt-5",
 		workKind: "research",
-		sampleCount: 20,
-		meanPrediction: 0.5,
-		actualRate: 0.5 + difference,
-		difference,
+		action: "adjusted",
+		offset,
+		createdAt: "2026-12-14T04:53:00.000Z",
+		...extra,
 	});
 
-	it("files only gaps strictly above 15 points, in either direction", () => {
-		const gaps = calibrationGaps([
-			rowWith(0.15),
-			rowWith(-0.15),
-			rowWith(0.1500001),
-			rowWith(-0.2),
+	it("corrects an underestimate so the remaining gap is under 10 points", () => {
+		const { changes, report } = planCalibrationAdjustments(
+			measured(8, 7, 0.621),
+			[],
+			now,
+		);
+		expect(changes).toHaveLength(1);
+		expect(changes[0]).toMatchObject({ action: "adjusted", previousOffset: 0 });
+		expect(changes[0]!.offset).toBeCloseTo(0.875 - 0.621, 2);
+		expect(Math.abs(report[0]!.gap)).toBeLessThan(0.01);
+		expect(calibrationGaps(report)).toEqual([]);
+	});
+
+	it("keeps an extreme correction inside the bounds", () => {
+		const { changes, report } = planCalibrationAdjustments(
+			measured(4, 4, 0.035),
+			[],
+			now,
+		);
+		expect(changes[0]!.offset).toBeLessThanOrEqual(0.9);
+		expect(report[0]!.meanCalibrated).toBeLessThanOrEqual(0.95);
+		expect(Math.abs(report[0]!.gap)).toBeLessThan(0.1);
+	});
+
+	it("does not compound on a repeat run over picks it already corrected", () => {
+		const first = planCalibrationAdjustments(measured(8, 7, 0.621), [], now);
+		const offset = first.changes[0]!.offset;
+		const again = planCalibrationAdjustments(
+			measured(8, 7, 0.621 + offset, { estimate: 0.621, offset }),
+			[current(offset)],
+			now,
+		);
+		expect(again.changes).toEqual([]);
+		expect(again.report[0]!.offset).toBe(offset);
+	});
+
+	it("rolls back a correction its own picks did worse under and holds it", () => {
+		// Corrected from 50% to 80%, yet half of the corrected picks failed.
+		const rows = measured(10, 5, 0.8, { estimate: 0.5, offset: 0.3 });
+		const { changes, report } = planCalibrationAdjustments(
+			rows,
+			[current(0.3)],
+			now,
+		);
+		expect(changes).toMatchObject([
+			{ action: "rolled_back", offset: 0, previousOffset: 0.3 },
 		]);
-		expect(gaps.map((row) => row.difference)).toEqual([0.1500001, -0.2]);
-	});
+		expect(report[0]).toMatchObject({ offset: 0, held: true });
 
-	it("treats an exact 15 point gap made of float noise as on the boundary", () => {
-		const exact = buildCalibrationRows(
-			Array.from({ length: 20 }, (_, index) => pick(`p${index}`, 0.5)),
-			Array.from({ length: 20 }, (_, index) =>
-				attempt(`p${index}`, index < 13 ? "succeeded" : "failed"),
-			),
+		const during = planCalibrationAdjustments(
+			measured(10, 9, 0.5),
+			[current(0, { action: "rolled_back", createdAt: now.toISOString() })],
+			new Date(now.getTime() + (ROLLBACK_HOLD_DAYS - 1) * 86_400_000),
 		);
-		expect(exact[0]!.difference).toBeCloseTo(0.15, 10);
-		expect(calibrationGaps(exact)).toEqual([]);
+		expect(during.changes).toEqual([]);
+		expect(during.report[0]!.held).toBe(true);
 	});
 
-	it("gives each organization, route and kind one stable key", () => {
-		expect(calibrationKey(rowWith(0.2))).toBe(
-			"routing-calibration:org_a:codex gpt-5:research",
-		);
-	});
-
-	it("files a gap once and no duplicate on repeat daily runs", () => {
-		const gaps = [rowWith(0.2)];
-		const first = planCalibrationFilings(gaps, new Set());
-		expect(first.file).toHaveLength(1);
-		const openAfterFirst = new Set([calibrationKey(gaps[0]!)]);
-		const second = planCalibrationFilings(gaps, openAfterFirst);
-		expect(second.file).toEqual([]);
-		expect(second.duplicate).toHaveLength(1);
-	});
-
-	it("files one item when two rows in one run share a key", () => {
-		const plan = planCalibrationFilings(
-			[rowWith(0.2), rowWith(-0.3)],
-			new Set(),
-		);
-		expect(plan.file).toHaveLength(1);
-		expect(plan.duplicate).toHaveLength(1);
+	it("clears a correction with no picks left in the window", () => {
+		const { changes } = planCalibrationAdjustments([], [current(0.2)], now);
+		expect(changes).toMatchObject([
+			{ action: "cleared", offset: 0, previousOffset: 0.2 },
+		]);
+		expect(
+			planCalibrationAdjustments([], [current(0, { action: "cleared" })], now)
+				.changes,
+		).toEqual([]);
 	});
 });
 
@@ -207,7 +252,41 @@ describe("pickPrediction", () => {
 					},
 				],
 			}),
-		).toEqual({ expectedSuccess: 0.4, route: "codex gpt-5 high" });
+		).toEqual({
+			expectedSuccess: 0.4,
+			estimate: 0.4,
+			offset: 0,
+			route: "codex gpt-5 high",
+		});
+	});
+
+	it("separates the calibration a pick applied from its estimate", () => {
+		expect(
+			pickPrediction({
+				chosen: "k1",
+				fallback: null,
+				summary: "",
+				choices: [
+					{
+						key: "k1",
+						tool: "codex",
+						model: "gpt-5",
+						effort: null,
+						attempts: 1,
+						measured: true,
+						expectedCostUsd: null,
+						expectedSuccess: 0.7,
+						uncalibratedSuccess: 0.5,
+						calibrationOffset: 0.2,
+					},
+				],
+			}),
+		).toEqual({
+			expectedSuccess: 0.7,
+			estimate: 0.5,
+			offset: 0.2,
+			route: "codex gpt-5",
+		});
 	});
 
 	it("returns null without a chosen route or a recorded prediction", () => {

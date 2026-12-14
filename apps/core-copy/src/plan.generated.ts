@@ -2891,6 +2891,26 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "routing_calibration_adjustments",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"route": "value",
+			"work_kind": "value",
+			"action": "value",
+			"success_offset": "value",
+			"previous_success_offset": "value",
+			"sample_count": "value",
+			"mean_estimate": "value",
+			"actual_rate": "value",
+			"reason": "value",
+			"created_at": "value"
+		}
+	},
+	{
 		"table": "routing_decisions",
 		"keys": [
 			"id"

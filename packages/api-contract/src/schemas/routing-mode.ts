@@ -187,6 +187,10 @@ export const ScoredRoutingChoiceSchema = z.object({
 	measured: z.boolean(),
 	evidenceLevel: z.enum(["route", "model", "family", "all", "none"]).optional(),
 	expectedSuccess: z.number().min(0).max(1).optional(),
+	/** The estimate before the routing calibration's offset; set only when one applied. */
+	uncalibratedSuccess: z.number().min(0).max(1).optional(),
+	/** The routing calibration's offset for this route and kind of Work, as a fraction. */
+	calibrationOffset: z.number().min(-1).max(1).optional(),
 	/** Eligible after allowance pacing, including when every route would be paced. */
 	eligible: z.boolean().optional(),
 	// Older receipts from the scored pick also carry these.

@@ -5,7 +5,6 @@ import {
 	inArray,
 	isNotNull,
 	lte,
-	ne,
 	notInArray,
 	or,
 	sql,
@@ -13,7 +12,11 @@ import {
 import { coreTable } from "../core-store/client";
 import { jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
-import { routingDecisions as d1RoutingDecisions } from "../schema/routing-mode";
+import {
+	routingCalibrationAdjustments as d1RoutingCalibrationAdjustments,
+	routingDecisions as d1RoutingDecisions,
+	type RoutingCalibrationAdjustmentRow,
+} from "../schema/routing-mode";
 import {
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
 	workAttempts as d1WorkAttempts,
@@ -100,26 +103,91 @@ export async function listRoutingCalibrationAttempts(
 		);
 }
 
-/** Calibration keys of Work Items still open for this organization. */
-export async function listOpenRoutingCalibrationKeys(
+/**
+ * Open Work Items the calibration job filed before it corrected estimates
+ * itself, with the calibration key each one carries.
+ */
+export async function listOpenRoutingCalibrationProposals(
 	db: DbQueryClient,
 	organizationId: string,
-): Promise<Set<string>> {
+) {
 	const items = coreTable(db, d1WorkItems);
-	const key = sql<string>`${jsonRead(db, items.metadata, ["calibrationKey"])}`;
-	const rows = await db
-		.select({ key: key.as("calibration_key") })
+	return db
+		.select({
+			id: items.id,
+			version: items.version,
+			key: sql<
+				string | null
+			>`${jsonRead(db, items.metadata, ["calibrationKey"])}`.as(
+				"calibration_key",
+			),
+		})
 		.from(items)
 		.where(
 			and(
 				eq(items.orgId, organizationId),
-				or(
-					eq(items.disposition, "proposed"),
-					eq(items.disposition, "accepted"),
-				),
-				isNotNull(key),
-				ne(key, ""),
+				inArray(items.disposition, ["proposed", "accepted"]),
+				eq(jsonRead(db, items.metadata, ["source"]), "routing-calibration"),
 			),
 		);
-	return new Set(rows.map((row) => row.key));
+}
+
+/** Where no later row for the same organization, route and kind of Work exists. */
+function latestAdjustment(table: typeof d1RoutingCalibrationAdjustments) {
+	return sql`not exists (select 1 from ${table} later_adjustment
+		where later_adjustment.organization_id = ${table.organizationId}
+			and later_adjustment.work_kind = ${table.workKind}
+			and later_adjustment.route = ${table.route}
+			and (later_adjustment.created_at > ${table.createdAt}
+				or (later_adjustment.created_at = ${table.createdAt}
+					and later_adjustment.id > ${table.id})))`;
+}
+
+/** Every organization's latest calibration adjustment per route and kind of Work. */
+export async function listCurrentRoutingCalibrationAdjustments(
+	db: DbQueryClient,
+) {
+	const adjustments = coreTable(db, d1RoutingCalibrationAdjustments);
+	return db
+		.select({
+			organizationId: adjustments.organizationId,
+			route: adjustments.route,
+			workKind: adjustments.workKind,
+			action: adjustments.action,
+			offset: adjustments.offset,
+			createdAt: adjustments.createdAt,
+		})
+		.from(adjustments)
+		.where(latestAdjustment(adjustments));
+}
+
+/** Current nonzero calibration offsets for one kind of Work, keyed by route. */
+export async function readRoutingCalibrationOffsets(
+	db: DbQueryClient,
+	params: { organizationId: string; workKind: string },
+): Promise<Map<string, number>> {
+	const adjustments = coreTable(db, d1RoutingCalibrationAdjustments);
+	const rows = await db
+		.select({ route: adjustments.route, offset: adjustments.offset })
+		.from(adjustments)
+		.where(
+			and(
+				eq(adjustments.organizationId, params.organizationId),
+				eq(adjustments.workKind, params.workKind),
+				latestAdjustment(adjustments),
+			),
+		);
+	return new Map(
+		rows
+			.filter((row) => row.offset !== 0)
+			.map((row) => [row.route, row.offset]),
+	);
+}
+
+/** Append one calibration change; earlier rows stay as its history. */
+export async function insertRoutingCalibrationAdjustment(
+	db: DbQueryClient,
+	row: RoutingCalibrationAdjustmentRow,
+) {
+	await db.insert(coreTable(db, d1RoutingCalibrationAdjustments)).values(row);
 }

@@ -54,6 +54,7 @@ import {
 	subscriptionAttemptUnitCostUsd,
 } from "../../services/lane-telemetry";
 import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/routing-outcome-summaries";
+import { readRoutingCalibrationOffsets } from "@tedix/db/queries/routing-calibration";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import type { BaseContext } from "../orpc";
@@ -346,9 +347,22 @@ async function decideTool(
 				})
 			: undefined;
 	const evidence = featureEvidence({ features, all: outcomes, matched });
-	const [providers, attemptPricing] = await Promise.all([
+	const [providers, attemptPricing, calibration] = await Promise.all([
 		readOrganizationProviders(context, organizationId),
 		readOrganizationAttemptPricing(context, organizationId),
+		// A calibration the store cannot read leaves the estimates uncorrected.
+		input.workKind
+			? readRoutingCalibrationOffsets(context.db, {
+					organizationId,
+					workKind: input.workKind,
+				}).catch((error) => {
+					console.warn(
+						"routing calibration offsets unavailable",
+						safeExceptionTopology(error),
+					);
+					return undefined;
+				})
+			: undefined,
 	]);
 	const choices = new Map(
 		await Promise.all(
@@ -556,6 +570,7 @@ async function decideTool(
 		outcomes: evidence.outcomes,
 		profile,
 		providers,
+		calibration,
 	});
 	const decider = askingJev ? "Jev" : "Clef";
 	let model: string = askingJev ? JEV_PICK_MODEL : MEASURED_PICK_MODEL;

@@ -2480,6 +2480,10 @@
 		{
 			"name": "20261214181818_cms-deprovision-slug-status-index/migration.sql",
 			"sha256": "1f11f5effbdbacca4d3b45115ee1eb9b2291dcef4d1ecc42ba0d6298aa235515"
+		},
+		{
+			"name": "20261214193000_routing-calibration-adjustments/migration.sql",
+			"sha256": "22eef4f0de66a67b610d2cb4e82aac43f4dacc3be47a39a335ff4e316bdc2e59"
 		}
 	]
 }

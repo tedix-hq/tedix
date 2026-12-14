@@ -21,6 +21,22 @@ import {
 /** Weight of the prior, in equivalent route results. */
 export const MIN_ROUTE_RESULTS = 5;
 
+/** A calibration offset never moves an estimate past these bounds. */
+const CALIBRATED_SUCCESS_FLOOR = 0.05;
+const CALIBRATED_SUCCESS_CEILING = 0.95;
+
+/**
+ * Shift an estimated success by a calibration offset. The shift stops at the
+ * floor or ceiling, and never moves an estimate already beyond one further out.
+ */
+export function calibrateEstimate(estimate: number, offset: number) {
+	if (!offset) return estimate;
+	const shifted = estimate + offset;
+	return offset > 0
+		? Math.min(shifted, Math.max(estimate, CALIBRATED_SUCCESS_CEILING))
+		: Math.max(shifted, Math.min(estimate, CALIBRATED_SUCCESS_FLOOR));
+}
+
 /** One runnable tool, provider, model and effort, as the picker sees it. */
 export interface ScoringChoice {
 	key: string;
@@ -77,6 +93,8 @@ const effortOf = (settings: Pick<RouteSettings, "effort">) =>
 	settings.effort ?? "model-default";
 
 const percent = (value: number) => `${Math.round(value * 100)}%`;
+const points = (value: number) =>
+	`${value > 0 ? "+" : ""}${Math.round(value * 100)} points`;
 
 export const routeLabel = (
 	route: Pick<ScoringChoice, "tool" | "model" | "effort">,
@@ -159,6 +177,9 @@ function paceReason(choice: ScoringChoice, seed: string, now: number) {
  * is unknown (older Attempts) counts for every provider of that model. A
  * recorded t3 prefix is matched against the shapes the offered
  * route is recorded in, never guessed as an instance or a provider.
+ *
+ * The nightly routing calibration's offset for a route on this kind of Work
+ * shifts the posterior's mean and keeps its weight of evidence.
  */
 export function pickRoute(input: {
 	/** Routes that can run now, in the runner's order. */
@@ -171,6 +192,8 @@ export function pickRoute(input: {
 	profile?: RoutingProfile;
 	/** The organization's providers, which say how a route's provider is named. */
 	providers: RunnerProviders;
+	/** Calibration offsets for this kind of Work, keyed by `routeLabel`. */
+	calibration?: ReadonlyMap<string, number>;
 }): RoutingScore {
 	const profile = input.profile ?? DEFAULT_ROUTING_PROFILE;
 	const identities = new Map<object, RouteIdentity>(
@@ -259,9 +282,17 @@ export function pickRoute(input: {
 		const prior = family ?? all;
 		const mean = (prior.weightedSuccesses + 1) / (prior.weightedAttempts + 2);
 		const { attempts, weightedAttempts, weightedSuccesses } = route;
-		const alpha = MIN_ROUTE_RESULTS * mean + weightedSuccesses;
-		const beta =
+		let alpha = MIN_ROUTE_RESULTS * mean + weightedSuccesses;
+		let beta =
 			MIN_ROUTE_RESULTS * (1 - mean) + (weightedAttempts - weightedSuccesses);
+		const estimate = alpha / (alpha + beta);
+		const offset = input.calibration?.get(routeLabel(choice)) ?? 0;
+		const expectedSuccess = calibrateEstimate(estimate, offset);
+		if (expectedSuccess !== estimate) {
+			const weight = alpha + beta;
+			alpha = expectedSuccess * weight;
+			beta = (1 - expectedSuccess) * weight;
+		}
 		const scored = {
 			key: choice.key,
 			tool: choice.tool,
@@ -273,7 +304,11 @@ export function pickRoute(input: {
 			verifiedSuccesses,
 			selfReportedSuccesses,
 			successRate: attempts ? successes / attempts : null,
-			expectedSuccess: alpha / (alpha + beta),
+			expectedSuccess,
+			...(expectedSuccess !== estimate && {
+				uncalibratedSuccess: estimate,
+				calibrationOffset: offset,
+			}),
 			evidenceLevel: attempts
 				? "route"
 				: family
@@ -348,8 +383,12 @@ export function pickRoute(input: {
 						? ` (${choice.verifiedSuccesses} verified + ${choice.selfReportedSuccesses} self-reported successes)`
 						: ""
 				}`;
+	const calibrated =
+		typeof choice.calibrationOffset === "number"
+			? ` (calibrated ${points(choice.calibrationOffset)})`
+			: "";
 	const summary = all.attempts
-		? `sampled: ${routeLabel(choice)}, ${percent(choice.expectedSuccess)} expected from ${evidence}`
+		? `sampled: ${routeLabel(choice)}, ${percent(choice.expectedSuccess)} expected${calibrated} from ${evidence}`
 		: `default route: ${routeLabel(choice)}, no results yet`;
 	return {
 		basis: all.attempts ? "sampled" : "default_route",

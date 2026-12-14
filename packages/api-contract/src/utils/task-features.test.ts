@@ -125,4 +125,41 @@ describe("task features as routing evidence", () => {
 			"10 own results (5 verified + 3 self-reported successes)",
 		);
 	});
+
+	it("a calibration offset moves the route's estimate and can change the pick", () => {
+		const outcomes = [row("codex", 10, 9), row("claude-code", 10, 2)];
+		const plain = pickRoute({
+			choices: menu,
+			outcomes,
+			seed: "work-1",
+			providers: {},
+			now: 0,
+		});
+		expect(plain.chosen).toBe("codex");
+		const calibrated = pickRoute({
+			choices: menu,
+			outcomes,
+			seed: "work-1",
+			providers: {},
+			now: 0,
+			calibration: new Map([
+				["codex", -0.6],
+				["claude-code", 0.6],
+			]),
+		});
+		const claude = calibrated.choices.find(
+			(choice) => choice.key === "claude",
+		)!;
+		const plainClaude = plain.choices.find(
+			(choice) => choice.key === "claude",
+		)!;
+		expect(claude.uncalibratedSuccess).toBe(plainClaude.expectedSuccess);
+		expect(claude.calibrationOffset).toBe(0.6);
+		expect(claude.expectedSuccess).toBeCloseTo(
+			plainClaude.expectedSuccess! + 0.6,
+			10,
+		);
+		expect(calibrated.chosen).toBe("claude");
+		expect(calibrated.summary).toContain("calibrated +60 points");
+	});
 });

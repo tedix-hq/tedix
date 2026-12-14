@@ -122,3 +122,48 @@ export const routingProfiles = sqliteTable(
 		primaryKey({ columns: [table.organizationId, table.scope, table.scopeId] }),
 	],
 );
+
+export const ROUTING_CALIBRATION_ACTIONS = [
+	"adjusted",
+	"rolled_back",
+	"cleared",
+] as const;
+
+/**
+ * The nightly routing calibration's corrections, one appended row per change.
+ * A route's expected success on a kind of Work is shifted by the latest row's
+ * `offset`; earlier rows keep every previous value and the reason it changed.
+ */
+export const routingCalibrationAdjustments = sqliteTable(
+	"routing_calibration_adjustments",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		/** Tool, model and effort, as `routeLabel` spells them. */
+		route: text("route").notNull(),
+		workKind: text("work_kind").notNull(),
+		action: text("action", { enum: ROUTING_CALIBRATION_ACTIONS }).notNull(),
+		/** Added to the route's estimated success, as a fraction. */
+		offset: real("success_offset").notNull(),
+		previousOffset: real("previous_success_offset").notNull(),
+		sampleCount: integer("sample_count").notNull(),
+		/** Mean estimate before calibration over the measured picks. */
+		meanEstimate: real("mean_estimate"),
+		actualRate: real("actual_rate"),
+		reason: text("reason").notNull(),
+		createdAt: text("created_at").notNull(),
+	},
+	(table) => [
+		index("routing_calibration_adjustments_key_idx").on(
+			table.organizationId,
+			table.workKind,
+			table.route,
+			table.createdAt,
+		),
+	],
+);
+
+export type RoutingCalibrationAdjustmentRow =
+	typeof routingCalibrationAdjustments.$inferSelect;

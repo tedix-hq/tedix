@@ -14626,6 +14626,38 @@ export const workspaceDeletionReceipts = pgTable(
 	},
 	(t) => [primaryKey({ columns: [t["organizationId"], t["workspaceId"]] })],
 );
+export const routingCalibrationAdjustments = pgTable(
+	"routing_calibration_adjustments",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		route: text("route").notNull(),
+		workKind: text("work_kind").notNull(),
+		action: text("action").notNull(),
+		offset: doublePrecision("success_offset").notNull(),
+		previousOffset: doublePrecision("previous_success_offset").notNull(),
+		sampleCount: bigint("sample_count", { mode: "number" }).notNull(),
+		meanEstimate: doublePrecision("mean_estimate"),
+		actualRate: doublePrecision("actual_rate"),
+		reason: text("reason").notNull(),
+		createdAt: text("created_at").notNull(),
+	},
+	(t) => [
+		index("routing_calibration_adjustments_key_idx").on(
+			t["organizationId"],
+			t["workKind"],
+			t["route"],
+			t["createdAt"],
+		),
+		foreignKey({
+			name: "routing_calibration_adjustments_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const routingDecisions = pgTable(
 	"routing_decisions",
 	{
@@ -16627,6 +16659,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(organizationStorageReceipts), organizationStorageReceipts],
 	[getTableName(organizationStorageWrites), organizationStorageWrites],
 	[getTableName(workspaceDeletionReceipts), workspaceDeletionReceipts],
+	[getTableName(routingCalibrationAdjustments), routingCalibrationAdjustments],
 	[getTableName(routingDecisions), routingDecisions],
 	[getTableName(routingModeSettings), routingModeSettings],
 	[getTableName(routingProfiles), routingProfiles],
