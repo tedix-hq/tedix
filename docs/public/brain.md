@@ -33,8 +33,9 @@ The top of the page summarizes the whole organization, as of now:
 - **Topics** and **Average confidence**: how the facts group and how sure the
   agents were.
 - **Open questions**, **To review**, **Conflicts** and **To explore**: facts or
-  gaps that need attention. Select a tile to open its tab. **To review** only
-  appears when some facts have not been used recently.
+  gaps that need attention. Select a tile to open its tab. **To review** counts
+  facts that have not been used recently, and says **Nothing to review** when
+  there are none.
 
 Below the summary, the **Fact lifecycle** chart counts facts in three stages:
 **Probation** (new facts that are still being checked), **Active** (facts in
