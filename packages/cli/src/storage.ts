@@ -26,6 +26,9 @@ settles; a settled run folder expires after 3 days and any idle run folder
 after 7, with unpushed commits kept as a restore point for 90 days; logs
 rotate at 10 MiB keeping 10 backups. Archives without a settlement time
 expire after 14 days. A live Attempt or a live process keeps its folder.
+When free disk falls within 50 GB of the 150 GB runner floor, settled run
+folders expire early, oldest first, until that headroom is back; unpushed
+work is kept as a restore point the same way.
 
 Thresholds: ~/.tedix/retention.json — compactAfterHours, expireAfterDays,
 idleDays, restoreKeepDays, logMaxMB, logKeepFiles, archiveDays.`;
@@ -42,6 +45,12 @@ function formatBytes(bytes: number): string {
 	return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
 }
 
+function pressureLine(
+	pressure: NonNullable<RetentionReport["pressure"]>,
+): string {
+	return `disk pressure: expired ${pressure.expiredRuns} settled run folder${pressure.expiredRuns === 1 ? "" : "s"} early (${formatBytes(pressure.expiredBytes)}); free ${formatBytes(pressure.freeBefore)} -> ${formatBytes(pressure.freeAfter)}, target ${formatBytes(pressure.target)}`;
+}
+
 function reportLines(report: RetentionReport): string[] {
 	const lines = [
 		`compacted ${report.compactedDirs} regenerable folder${report.compactedDirs === 1 ? "" : "s"} (${formatBytes(report.compactedBytes)})`,
@@ -51,6 +60,7 @@ function reportLines(report: RetentionReport): string[] {
 		`deleted ${report.archivesDeleted} archive${report.archivesDeleted === 1 ? "" : "s"} older than the window (${formatBytes(report.archivesBytes)})`,
 		`pruned ${report.restorePointsPruned} expired restore point${report.restorePointsPruned === 1 ? "" : "s"}`,
 	];
+	if (report.pressure) lines.push(pressureLine(report.pressure));
 	for (const run of report.protectedRuns) lines.push(`kept ${run}`);
 	for (const error of report.errors) lines.push(`error: ${error}`);
 	return lines;
@@ -141,7 +151,8 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 	return 0;
 }
 
-async function runRetentionQuietly(env: NodeJS.ProcessEnv): Promise<void> {
+/** True when disk pressure remains after the pass. */
+async function runRetentionQuietly(env: NodeJS.ProcessEnv): Promise<boolean> {
 	try {
 		const report = await runRetention({ env });
 		const reclaimed = reclaimedBytes(report);
@@ -157,15 +168,24 @@ async function runRetentionQuietly(env: NodeJS.ProcessEnv): Promise<void> {
 				env,
 				`storage: reclaimed ${formatBytes(reclaimed)}; ${report.compactedDirs} compacted, ${report.expiredRuns} expired, ${report.rotatedFiles} logs rotated${report.errors.length ? `; ${report.errors.length} errors` : ""}`,
 			);
+		if (report.pressure)
+			supervisorLog(env, `storage: ${pressureLine(report.pressure)}`);
+		return (
+			report.pressure !== undefined &&
+			report.pressure.freeAfter < report.pressure.target
+		);
 	} catch (error) {
 		supervisorLog(
 			env,
 			`storage: retention pass failed: ${(error as Error).message?.slice(0, 200)}`,
 		);
+		return false;
 	}
 }
 
 const RETENTION_INTERVAL_MS = 60 * 60_000;
+/** While free disk stays short of the target, passes repeat this often. */
+const PRESSURE_INTERVAL_MS = 10 * 60_000;
 
 /** Keep one pass in flight and move its next start to newly discovered deadlines. */
 export function startRetention(
@@ -176,13 +196,14 @@ export function startRetention(
 	let stopped = false;
 	let running = false;
 	let lastStart = 0;
+	let pressured = false;
 	const schedule = () => {
 		if (running || stopped) return;
 		clearTimeout(timer);
 		const next = nextRetentionDeadline(
 			env,
 			lastStart,
-			lastStart + RETENTION_INTERVAL_MS,
+			lastStart + (pressured ? PRESSURE_INTERVAL_MS : RETENTION_INTERVAL_MS),
 		);
 		timer = setTimeout(pass, Math.max(0, Math.ceil(next - Date.now())));
 	};
@@ -190,7 +211,7 @@ export function startRetention(
 		running = true;
 		lastStart = Date.now();
 		try {
-			await runRetentionQuietly(env);
+			pressured = await runRetentionQuietly(env);
 		} finally {
 			running = false;
 			schedule();

@@ -19,6 +19,7 @@ import {
 	renameSync,
 	rmSync,
 	statSync,
+	statfsSync,
 	symlinkSync,
 	utimesSync,
 	writeFileSync,
@@ -39,7 +40,8 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
  * folders inside settled run worktrees are compacted an hour after a run
  * goes quiet, whole run folders expire three days after settling or seven
  * days idle (unpushed commits first land in a restore point kept 90 days),
- * and per-lane, runner and supervisor logs rotate at a size cap.
+ * and per-lane, runner and supervisor logs rotate at a size cap. Near the
+ * runner's free-disk floor, settled run folders expire early, oldest first.
  * Every threshold lives in `~/.tedix/retention.json`.
  */
 
@@ -333,6 +335,7 @@ const RECEIPT_NAME = /^([0-9a-fA-F-]{36})-(\d+)\.json$/;
 interface RunReceipt {
 	name: string;
 	phase?: string;
+	outcome?: string;
 	pid?: number;
 	repo?: string;
 	mtimeMs: number;
@@ -361,6 +364,7 @@ function readReceipts(dispatcherDir: string): RunReceipt[] {
 		receipts.push({
 			name: name.slice(0, -".json".length),
 			phase: typeof row.phase === "string" ? row.phase : undefined,
+			outcome: typeof row.outcome === "string" ? row.outcome : undefined,
 			pid: typeof row.pid === "number" ? row.pid : undefined,
 			repo: typeof row.repo === "string" ? row.repo : undefined,
 			mtimeMs,
@@ -690,8 +694,24 @@ export interface RetentionReport {
 	archivesBytes: number;
 	restorePointsPruned: number;
 	restorePointsBytes: number;
+	/** Set when free disk was below the admission floor plus headroom. */
+	pressure?: {
+		freeBefore: number;
+		freeAfter: number;
+		target: number;
+		expiredRuns: number;
+		expiredBytes: number;
+	};
 	protectedRuns: string[];
 	errors: string[];
+}
+
+/** Disk pressure expiry frees space until this much is free above the floor. */
+export const PRESSURE_HEADROOM_BYTES = 50_000_000_000;
+
+function statfsFreeBytes(path: string): number {
+	const stats = statfsSync(path);
+	return Number(stats.bavail) * Number(stats.bsize);
 }
 
 export interface RetentionOptions {
@@ -702,6 +722,8 @@ export interface RetentionOptions {
 	apply?: boolean;
 	/** Per-checkout liveness probe; defaults to the dispatcher's own. */
 	inUseCheckout?: (destination: string) => boolean | Promise<boolean>;
+	/** Free bytes on the disk holding `path`; defaults to statfs. */
+	freeDiskBytes?: (path: string) => number;
 }
 
 interface RunnerPlan {
@@ -739,6 +761,23 @@ function settledTime(receipt: RunReceipt | undefined): number | undefined {
 		return receipt.settledAt ?? receipt.mtimeMs;
 }
 
+/**
+ * Under disk pressure a deferred run whose Attempt already settled also
+ * counts: its checkout only waits for a retry, which can provision again.
+ */
+function pressureSettledTime(
+	receipt: RunReceipt | undefined,
+): number | undefined {
+	const settled = settledTime(receipt);
+	if (settled !== undefined) return settled;
+	if (
+		receipt?.phase === "deferred" &&
+		receipt.outcome &&
+		receipt.settledAt !== undefined
+	)
+		return receipt.settledAt;
+}
+
 /** Find deadlines newer than the last pass, without walking checkouts. */
 export function nextRetentionDeadline(
 	env: NodeJS.ProcessEnv,
@@ -772,6 +811,7 @@ export async function runRetention({
 	now = Date.now(),
 	apply = true,
 	inUseCheckout,
+	freeDiskBytes = statfsFreeBytes,
 }: RetentionOptions = {}): Promise<RetentionReport> {
 	const config = readRetentionConfig(env, configDir);
 	const report: RetentionReport = {
@@ -810,13 +850,128 @@ export async function runRetention({
 				);
 		}
 	};
+	const measure = (path: string, skip?: Set<string>) =>
+		diskUsage(path, blocks, skip, true).bytes;
+	/**
+	 * Saves a restore point for what each checkout holds uniquely, then
+	 * removes the run folder. Returns the bytes freed, or undefined when a
+	 * checkout must be kept.
+	 */
+	const expireRun = async (
+		runsDir: string,
+		name: string,
+		runDir: string,
+		dirs: string[],
+		plannedCompaction: Set<string>,
+	): Promise<number | undefined> => {
+		const skip = new Set(plannedCompaction);
+		const checkouts: { path: string; source: string }[] = [];
+		const stash: string[] = [];
+		for (const child of dirs) {
+			if (!RUN_CHECKOUT.test(child)) continue;
+			const checkout = join(runDir, child);
+			if (existsSync(join(checkout, ".git"))) {
+				const source = await worktreeSource(checkout);
+				if (!source || !(await git(checkout, ["rev-parse", "HEAD"])).ok)
+					throw new Error(`Cannot read Git worktree ${child}`);
+				if (apply && (await createRestorePoint(checkout, name, configDir)))
+					report.restorePoints++;
+				checkouts.push({ path: checkout, source });
+			} else if (readdirSync(checkout).length) {
+				skip.add(checkout);
+				stash.push(checkout);
+			}
+		}
+		const bytes = measure(runDir, skip);
+		if (apply) {
+			for (const { path, source } of checkouts) {
+				if (
+					!(await removeExpiredCheckout(
+						path,
+						source,
+						(reason) =>
+							report.protectedRuns.push(
+								`${name}: ${basename(path)}: ${reason}`,
+							),
+						inUseCheckout,
+					))
+				)
+					return;
+			}
+			for (const path of stash) {
+				stashRunFolder(path, name, configDir, now);
+				report.restorePoints++;
+			}
+			const expired = join(runsDir, `${name}.expired-${now}`);
+			renameSync(runDir, expired);
+			rmSync(expired, { recursive: true, force: true });
+		}
+		report.expiredRuns++;
+		report.expiredBytes += bytes;
+		return bytes;
+	};
+	const pressureCandidates: {
+		runsDir: string;
+		name: string;
+		runDir: string;
+		settledAt: number;
+	}[] = [];
+	/**
+	 * When free disk is within the headroom of the admission floor, expire
+	 * settled run folders before their deadline, oldest first, until the
+	 * headroom is back. Unpushed and uncommitted work is saved first, exactly
+	 * as for a run past its deadline.
+	 */
+	const relieveDiskPressure = async () => {
+		const { MIN_FREE_DISK_BYTES } = await import("./lane-worktree");
+		const target = MIN_FREE_DISK_BYTES + PRESSURE_HEADROOM_BYTES;
+		const probe = existsSync(dispatchersDir) ? dispatchersDir : configDir;
+		const planned = () =>
+			apply
+				? 0
+				: report.compactedBytes + report.expiredBytes + report.archivesBytes;
+		const free = () => freeDiskBytes(probe) + planned();
+		const freeBefore = free();
+		if (freeBefore >= target) return;
+		const pressure = {
+			freeBefore,
+			freeAfter: freeBefore,
+			target,
+			expiredRuns: 0,
+			expiredBytes: 0,
+		};
+		report.pressure = pressure;
+		pressureCandidates.sort((a, b) => a.settledAt - b.settledAt);
+		for (const { runsDir, name, runDir } of pressureCandidates) {
+			if (pressure.freeAfter >= target) break;
+			try {
+				if (await pathInUse(runDir)) {
+					report.protectedRuns.push(`${name}: a process still uses it`);
+					continue;
+				}
+				const bytes = await expireRun(
+					runsDir,
+					name,
+					runDir,
+					runDirectories(runDir),
+					new Set(),
+				);
+				if (bytes === undefined) continue;
+				pressure.expiredRuns++;
+				pressure.expiredBytes += bytes;
+			} catch (error) {
+				report.errors.push(
+					`${name}: ${(error as Error).message?.slice(0, 200)}`,
+				);
+			}
+			pressure.freeAfter = free();
+		}
+	};
 	for (const dispatcherDir of runners) {
 		const plan = planRunner(dispatcherDir, now);
 		const archiveDir = join(dispatcherDir, "archive");
 		for (const name of runDirectories(plan.runsDir)) {
 			const runDir = join(plan.runsDir, name);
-			const measure = (path: string, skip?: Set<string>) =>
-				diskUsage(path, blocks, skip, true).bytes;
 			try {
 				if (EXPIRED_SUFFIX.test(name)) {
 					const bytes = measure(runDir);
@@ -874,59 +1029,17 @@ export async function runRetention({
 					}
 				}
 				if (expire) {
-					const skip = new Set(plannedCompaction);
-					const checkouts: { path: string; source: string }[] = [];
-					const stash: string[] = [];
-					for (const child of dirs) {
-						if (!RUN_CHECKOUT.test(child)) continue;
-						const checkout = join(runDir, child);
-						if (existsSync(join(checkout, ".git"))) {
-							const source = await worktreeSource(checkout);
-							if (!source || !(await git(checkout, ["rev-parse", "HEAD"])).ok)
-								throw new Error(`Cannot read Git worktree ${child}`);
-							if (
-								apply &&
-								(await createRestorePoint(checkout, name, configDir))
-							)
-								report.restorePoints++;
-							checkouts.push({ path: checkout, source });
-						} else if (readdirSync(checkout).length) {
-							skip.add(checkout);
-							stash.push(checkout);
-						}
-					}
-					const bytes = measure(runDir, skip);
-					if (apply) {
-						let blocked = false;
-						for (const { path, source } of checkouts) {
-							if (
-								!(await removeExpiredCheckout(
-									path,
-									source,
-									(reason) =>
-										report.protectedRuns.push(
-											`${name}: ${basename(path)}: ${reason}`,
-										),
-									inUseCheckout,
-								))
-							) {
-								blocked = true;
-								break;
-							}
-						}
-						if (blocked) continue;
-						for (const path of stash) {
-							stashRunFolder(path, name, configDir, now);
-							report.restorePoints++;
-						}
-						const expired = join(plan.runsDir, `${name}.expired-${now}`);
-						renameSync(runDir, expired);
-						rmSync(expired, { recursive: true, force: true });
-					}
-					report.expiredRuns++;
-					report.expiredBytes += bytes;
+					await expireRun(plan.runsDir, name, runDir, dirs, plannedCompaction);
 					continue;
 				}
+				const pressureAt = pressureSettledTime(receipt);
+				if (pressureAt !== undefined)
+					pressureCandidates.push({
+						runsDir: plan.runsDir,
+						name,
+						runDir,
+						settledAt: pressureAt,
+					});
 				rotateTurnLogs(runDir, dirs);
 			} catch (error) {
 				report.errors.push(
@@ -959,6 +1072,7 @@ export async function runRetention({
 		}
 	}
 
+	await relieveDiskPressure();
 	countRotations(rotateLogs(configDir, SERVICE_LOG, config, apply));
 	pruneDependencySeeds(configDir, now, config.expireAfterMs, apply);
 
