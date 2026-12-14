@@ -55,7 +55,7 @@ function ApprovalManifestActions({
 	return (
 		<ol
 			className="m-0 grid list-none gap-2 p-0"
-			aria-label="Ordered exact requests"
+			aria-label="Ordered approval requests"
 		>
 			{manifest.actions.map((action) => {
 				const request = action.approval;
@@ -215,7 +215,7 @@ export function ApprovalManifestReview({
 		retry: false,
 		mutationFn: async (choices: Record<string, Decision>) => {
 			if (!query.data)
-				throw new Error("Load the exact requests before deciding.");
+				throw new Error("Load the approval requests before deciding.");
 			return osApi.tediApprovals.resolveReviewManifest({
 				approvalRequestIds,
 				expectedManifestHash: query.data.manifestHash,
@@ -322,7 +322,10 @@ export function ApprovalManifestReview({
 		);
 	}
 	return (
-		<section aria-label="Review selected exact requests" className="grid gap-3">
+		<section
+			aria-label="Review selected approval requests"
+			className="grid gap-3"
+		>
 			{query.data && query.data.actions.length > 1 && (
 				<Text>
 					Choose which linked requests to allow. Unanswered requests stay
@@ -330,7 +333,7 @@ export function ApprovalManifestReview({
 				</Text>
 			)}
 			{query.isPending ? (
-				<LoadingArea className="h-24" label="Loading exact requests" />
+				<LoadingArea className="h-24" label="Loading approval requests" />
 			) : null}
 			{query.error ? (
 				<LoadError
@@ -392,16 +395,16 @@ export function ApprovalManifestReview({
 					</ul>
 					{result.results.some((row) => row.outcome === "unknown") ? (
 						<Alert variant="warning">
-							<AlertTitle>Reconciliation required</AlertTitle>
+							<AlertTitle>Check before approving again</AlertTitle>
 							<AlertDescription>
-								At least one exact request has an unknown outcome. Refresh and
-								review current state before making another decision.
+								We could not confirm whether one approved action finished. Check
+								its result before approving again.
 							</AlertDescription>
 						</Alert>
 					) : null}
 					<Text as="p" role="body">
-						Approved is a decision, not a claim of provider completion. Unknown
-						outcomes must be reconciled before any new action.
+						Approving records your decision. It does not confirm that the action
+						finished.
 					</Text>
 				</section>
 			) : null}
