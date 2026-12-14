@@ -543,7 +543,7 @@ function validateRoutingPolicy(
 				});
 			if (
 				route.limits?.maxTurns ||
-				route.limits?.maxTokens !== undefined ||
+				route.limits?.maxTokens ||
 				route.limits?.maxCostUsd !== undefined
 			)
 				context.addIssue({

@@ -5,9 +5,14 @@ export function withTaskBudget(
 	limits: LaneLimits,
 	budget: TaskContractTerms["budget"],
 ): LaneLimits {
+	const routeTokenCap = limits.maxTokens || undefined;
+	const taskTokenCap = budget.maxTokens || undefined;
 	return {
 		...limits,
-		maxTokens: Math.min(limits.maxTokens ?? Infinity, budget.maxTokens),
+		maxTokens:
+			routeTokenCap && taskTokenCap
+				? Math.min(routeTokenCap, taskTokenCap)
+				: (routeTokenCap ?? taskTokenCap),
 		maxCostUsd:
 			limits.usdPerMillionTokens || budget.maxCostUsd === 0
 				? Math.min(limits.maxCostUsd ?? Infinity, budget.maxCostUsd)
@@ -33,7 +38,7 @@ export function laneLimitReason(
 		return `Attempt wall time limit reached (${limits.timeoutSec} seconds)`;
 	if (limits.maxTurns && state.turns >= limits.maxTurns)
 		return `Attempt turn limit reached (${limits.maxTurns} model responses)`;
-	if (limits.maxTokens !== undefined && state.tokens >= limits.maxTokens)
+	if (limits.maxTokens && state.tokens >= limits.maxTokens)
 		return `Attempt token limit reached (${limits.maxTokens} tokens)`;
 	if (
 		limits.maxCostUsd === 0 ||
@@ -48,7 +53,7 @@ export function laneLimitReason(
 export function hasUsageLimits(limits: LaneLimits) {
 	return (
 		limits.maxTurns !== undefined ||
-		limits.maxTokens !== undefined ||
+		!!limits.maxTokens ||
 		limits.maxCostUsd !== undefined
 	);
 }
