@@ -42,6 +42,7 @@ import { semanticSearchCatalogApps } from "@tedix/db/queries/catalog/semantic-se
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import {
 	BaseAppSummary,
+	browseCatalogOs,
 	calculateCatalogInstallability,
 	calculateCatalogQuality,
 	calculateDiscoverability,
@@ -110,7 +111,7 @@ async function mapCatalogVariants(
  * List catalog apps with filtering and pagination
  * GET /catalog/apps
  */
-export const listCatalog = fleetCatalogOs.list
+export const listCatalog = browseCatalogOs.list
 	.use(AUTHZ.appsRead)
 	.handler(async ({ input, context }) => {
 		const cache = catalogListCache(context, input);
@@ -290,7 +291,7 @@ export const listCatalog = fleetCatalogOs.list
  * Get a single app by slug with full details and relations
  * GET /catalog/apps/{slug}
  */
-export const getBySlugCatalog = fleetCatalogOs.getBySlug
+export const getBySlugCatalog = browseCatalogOs.getBySlug
 	.use(AUTHZ.appsRead)
 	.handler(async ({ input, context }) => {
 		const { db } = context;
@@ -552,7 +553,7 @@ export const getBySlugCatalog = fleetCatalogOs.getBySlug
  * Get category counts
  * GET /catalog/categories
  */
-export const getCategoriesCatalog = fleetCatalogOs.getCategories
+export const getCategoriesCatalog = browseCatalogOs.getCategories
 	.use(AUTHZ.appsRead)
 	.handler(async ({ context }) => {
 		const { db } = context;

@@ -18,6 +18,7 @@ import { InstallTenantMcpAppInputSchema } from "@tedix/api-contract/schemas/cata
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import {
+	browseCatalogOs,
 	calculateCatalogInstallability,
 	tenantCatalogOs,
 	fleetCatalogOs,
@@ -230,7 +231,7 @@ export const triggerScanCatalog = fleetCatalogOs.triggerScan
  * Install a catalog app as a personalized org-owned zero-tool proxy app.
  * POST /catalog/apps/:catalogAppId/install
  */
-export const installFromCatalogProcedure = fleetCatalogOs.installFromCatalog
+export const installFromCatalogProcedure = browseCatalogOs.installFromCatalog
 	.use(AUTHZ.appsCreate)
 	.handler(async ({ input, context }) => {
 		const { db } = context;

@@ -1,9 +1,16 @@
 import {
+	base,
 	type BaseContext,
 	ErrorCodes,
 	createError,
+	requireFleetAuthority,
 	withFleetAuthority,
 } from "../../orpc";
+import {
+	isLocalDemoProject,
+	LOCAL_DEMO_ISSUER,
+	LOCAL_DEMO_USER_ID,
+} from "@tedix/auth/local-demo";
 import { withAuth } from "../../orpc-forwarded-identity";
 import type { Source } from "@tedix/api-contract/schemas/catalog";
 import type {
@@ -57,6 +64,28 @@ const catalogOs = implement(catalogContract)
 	.use(withAuth);
 
 export const fleetCatalogOs = catalogOs.use(withFleetAuthority);
+
+export function isLocalCatalogOwner({ env, user }: BaseContext): boolean {
+	const localDemoEnabled = (
+		env as CloudflareEnv & { TEDIX_LOCAL_DEMO_ENABLED?: string }
+	).TEDIX_LOCAL_DEMO_ENABLED;
+	return (
+		env.ENVIRONMENT === "development" &&
+		localDemoEnabled === "true" &&
+		isLocalDemoProject(env.DESCOPE_PROJECT_ID) &&
+		user?.iss === LOCAL_DEMO_ISSUER &&
+		user.sub === LOCAL_DEMO_USER_ID
+	);
+}
+
+// The launcher has a bundled catalog in its own database, but no fleet
+// authority. Only its authenticated local owner can use these procedures.
+export const withBundledCatalog = base.middleware(async ({ context, next }) => {
+	if (!isLocalCatalogOwner(context)) requireFleetAuthority(context.env);
+	return next({ context });
+});
+
+export const browseCatalogOs = catalogOs.use(withBundledCatalog);
 
 export const tenantCatalogOs = implement(tenantCatalogContract)
 	.$context<BaseContext>()

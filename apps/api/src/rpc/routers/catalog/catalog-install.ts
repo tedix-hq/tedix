@@ -27,6 +27,7 @@ import {
 	TenantMcpInstallResult,
 	calculateCatalogInstallability,
 	getCatalogBaseApp,
+	isLocalCatalogOwner,
 	mcpConfigRecord,
 	mergeNamespaceToolScopes,
 	metadataRecord,
@@ -295,14 +296,17 @@ export async function installTenantMcpAppFromCatalog(
 			updatedAt: new Date().toISOString(),
 		});
 		await purgeMcpAggregateCache(context.env, "tenant-catalog-install");
-		await syncDeclaredConnectionScopes({
-			db,
-			env: context.env,
-			config: nextMcpConfig,
-			appSlug: targetAggregator.slug,
-			syncProviderDefaults: false,
-			dryRun: false,
-		});
+		// Local gateways have no provider-side registration to update.
+		if (!isLocalCatalogOwner(context)) {
+			await syncDeclaredConnectionScopes({
+				db,
+				env: context.env,
+				config: nextMcpConfig,
+				appSlug: targetAggregator.slug,
+				syncProviderDefaults: false,
+				dryRun: false,
+			});
+		}
 		const serviceBindingTediId =
 			context.headers.get("X-Tedix-Tedi-Id") ??
 			context.headers.get("x-tedix-tedi-id");

@@ -26,6 +26,7 @@ import {
 } from "../../services/tool-schema-sync";
 import baseline from "../fleet-authority-guards.json";
 import { withFleetAuthority } from "../orpc";
+import { withBundledCatalog } from "./catalog/policy-quality";
 import { apiRouter } from "./index";
 
 /** Keep full nested paths: matching namespaces can hide missing procedures. */
@@ -68,6 +69,7 @@ interface ProcedureGuardState {
 	/** Procedure path inside the namespace, dot-joined for nested groups. */
 	name: string;
 	guarded: boolean;
+	bundledCatalog: boolean;
 }
 
 /**
@@ -99,12 +101,15 @@ beforeAll(async () => {
 				"~orpc": { orderedMiddlewares?: Array<{ middleware: unknown }> };
 			}
 		)["~orpc"];
+		const middlewares = (internal.orderedMiddlewares ?? []).map(
+			(entry) => entry.middleware,
+		);
+		const bundledCatalog = middlewares.includes(withBundledCatalog);
 		return {
 			namespace,
 			name: parts.join("."),
-			guarded: (internal.orderedMiddlewares ?? []).some(
-				(entry) => entry.middleware === withFleetAuthority,
-			),
+			guarded: middlewares.includes(withFleetAuthority) || bundledCatalog,
+			bundledCatalog,
 		};
 	});
 }, 120_000);
@@ -270,6 +275,20 @@ describe("fleet-authority guard coverage", () => {
 		}
 
 		expect(violations).toEqual([]);
+	});
+
+	it("limits the bundled catalog exception to browsing and organization install", () => {
+		expect(
+			inventory
+				.filter((entry) => entry.bundledCatalog)
+				.map((entry) => `${entry.namespace}.${entry.name}`)
+				.sort(),
+		).toEqual([
+			"catalog.getBySlug",
+			"catalog.getCategories",
+			"catalog.installFromCatalog",
+			"catalog.list",
+		]);
 	});
 
 	it("never guards a procedure outside a fleet-commercial namespace", () => {

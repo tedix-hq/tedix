@@ -133,9 +133,9 @@ export function isAuthInfrastructureError(
 export const base = os.$context<BaseContext>();
 
 /** Fail before a fleet-commercial handler can read provider secrets or tables. */
-export const withFleetAuthority = base.middleware(async ({ context, next }) => {
+export function requireFleetAuthority(env: BaseContext["env"]): void {
 	try {
-		assertFleetAuthorityAvailable(context.env);
+		assertFleetAuthorityAvailable(env);
 	} catch (error) {
 		if (error instanceof FleetAuthorityUnavailableError) {
 			throw createError(
@@ -147,6 +147,10 @@ export const withFleetAuthority = base.middleware(async ({ context, next }) => {
 		}
 		throw error;
 	}
+}
+
+export const withFleetAuthority = base.middleware(async ({ context, next }) => {
+	requireFleetAuthority(context.env);
 	return next({ context });
 });
 
