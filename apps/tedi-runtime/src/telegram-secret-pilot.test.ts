@@ -24,7 +24,6 @@ const oldKey = generateMasterKey();
 const newKey = generateMasterKey();
 const originalToken = `1:${crypto.randomUUID()}`;
 const replacementToken = `2:${crypto.randomUUID()}`;
-const sharedToken = `shared:${crypto.randomUUID()}`;
 
 const db = new Database(":memory:");
 const ctx = {
@@ -46,7 +45,6 @@ const env = (
 ) => ({
 	SECRETS_MASTER_KEY: masterKeys,
 	TELEGRAM_SECRET_PILOT: target,
-	TELEGRAM_BOT_TOKEN: sharedToken,
 });
 
 const responses: string[] = [];
@@ -93,7 +91,7 @@ const select = async (masterKeys: string) =>
 			// A token cached before the cutover is never used.
 			{ enabled: true, botToken: "cached-before-cutover" },
 		),
-		{ TELEGRAM_BOT_TOKEN: sharedToken },
+		{},
 		"slug",
 	);
 
@@ -114,7 +112,7 @@ assert.equal(
 	404,
 );
 
-// Before the token is imported the pilot tedi has no bot, not the shared one.
+// Before the token is imported the pilot tedi has no bot.
 assert.equal(await select(oldKey), null);
 assert.deepEqual((await call({ phase: "verify" })).json.error, "no_secret");
 

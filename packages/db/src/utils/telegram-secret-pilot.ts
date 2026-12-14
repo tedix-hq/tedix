@@ -1,6 +1,10 @@
 export const TELEGRAM_SECRET_NAME = "TELEGRAM_BOT_TOKEN";
 
-export function withoutLegacyTelegramToken<T extends object>(config: T): T {
+/**
+ * Channel config never holds a Telegram bot token: the token lives in
+ * `tedi_secrets` or, for the pilot tedi, in its own store.
+ */
+export function withoutTelegramToken<T extends object>(config: T): T {
 	const rest = { ...config } as T & {
 		botToken?: unknown;
 		bot_token?: unknown;

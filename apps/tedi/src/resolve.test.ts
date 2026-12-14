@@ -135,7 +135,7 @@ describe("resolveTedi", () => {
 	it("excludes the pilot token from both cached and fresh workstation config", async () => {
 		mocks.lookupTediByHostname.mockResolvedValue(
 			buildTedi({
-				channels: { telegram: { enabled: true, botToken: "legacy-token" } },
+				channels: { telegram: { enabled: true } },
 			}),
 		);
 		mocks.getAllTediSecrets.mockResolvedValue([

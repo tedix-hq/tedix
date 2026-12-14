@@ -17,7 +17,6 @@ import {
 	getTediSecret,
 	upsertTediSecret,
 } from "@tedix/db/queries/tedi-secrets";
-import { clearLegacyTelegramChannelToken } from "@tedix/db/queries/tedis";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	isTelegramSecretPilotTarget,
@@ -227,11 +226,6 @@ export const runTelegramSecretPilotProcedure =
 							ErrorCodes.CONFLICT,
 							"Verify owner-local recovery before retiring the shared copy",
 						);
-					await clearLegacyTelegramChannelToken(
-						context.db,
-						tedi.organizationId,
-						tedi.id,
-					);
 					await removeSharedCopy(context, tedi);
 					return receipt(verified, false);
 				}
@@ -242,13 +236,6 @@ export const runTelegramSecretPilotProcedure =
 						ErrorCodes.BAD_GATEWAY,
 						"Telegram secret pilot returned an unexpected payload",
 					);
-				// Remove plaintext before restoring the encrypted shared row. Once the
-				// designation is removed, an old channel value would win at runtime.
-				await clearLegacyTelegramChannelToken(
-					context.db,
-					tedi.organizationId,
-					tedi.id,
-				);
 				await upsertTediSecret(
 					context.db,
 					tedi.id,

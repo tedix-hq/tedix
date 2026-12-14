@@ -28,7 +28,7 @@ import { writePilotTelegramToken } from "./telegram-secret-pilot";
 import {
 	isTelegramSecretPilotTarget,
 	TELEGRAM_SECRET_NAME,
-	withoutLegacyTelegramToken,
+	withoutTelegramToken,
 } from "@tedix/db/utils/telegram-secret-pilot";
 
 /**
@@ -182,7 +182,12 @@ export const updateTediProcedure = authedTedisOs.update
 			) {
 				if (ownerLocal) {
 					await writePilotTelegramToken(context, existingTedi, token);
-				} else if (masterKey) {
+				} else {
+					if (!masterKey)
+						throw createError(
+							ErrorCodes.INTERNAL_SERVER_ERROR,
+							"Secrets encryption not configured. SECRETS_MASTER_KEY is missing.",
+						);
 					await upsertTediSecret(
 						context.db,
 						tediId,
@@ -191,13 +196,11 @@ export const updateTediProcedure = authedTedisOs.update
 						null,
 						null,
 					);
-					delete telegram.botToken;
 				}
 			}
-			updateData.channels =
-				telegram && ownerLocal
-					? { ...channelsObj, telegram: withoutLegacyTelegramToken(telegram) }
-					: channelsObj;
+			updateData.channels = telegram
+				? { ...channelsObj, telegram: withoutTelegramToken(telegram) }
+				: channelsObj;
 		}
 		if (data.installedSkills !== undefined)
 			updateData.installedSkills = data.installedSkills;

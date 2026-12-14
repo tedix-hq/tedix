@@ -3,10 +3,6 @@
  */
 
 import { updateTedi } from "@tedix/db/queries/tedis";
-import {
-	isTelegramSecretPilotTarget,
-	withoutLegacyTelegramToken,
-} from "@tedix/db/utils/telegram-secret-pilot";
 import { AUTHZ, authedTedisOs, requireTediAccess } from "./helpers";
 
 type ChannelType = "telegram" | "signal" | "voice";
@@ -85,6 +81,7 @@ export const updateChannelConfigProcedure = authedTedisOs.updateChannelConfig
 		// Security: strip keys that must only live in encrypted secrets
 		const FORBIDDEN_KEYS = new Set([
 			"botToken",
+			"bot_token",
 			"token",
 			"appToken",
 			"signingSecret",
@@ -134,13 +131,6 @@ export const updateChannelConfigProcedure = authedTedisOs.updateChannelConfig
 			...currentChannels,
 			[channelKey]: mergedChannelConfig,
 		};
-		if (
-			updatedChannels.telegram &&
-			isTelegramSecretPilotTarget(context.env, tedi.organizationId, tedi.id)
-		)
-			updatedChannels.telegram = withoutLegacyTelegramToken(
-				updatedChannels.telegram,
-			);
 
 		const updateData: Record<string, unknown> = {
 			channels: updatedChannels,

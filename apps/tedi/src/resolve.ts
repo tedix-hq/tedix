@@ -332,33 +332,11 @@ async function tediToConfig(
 		descopeProjectId?: string;
 		descopeBaseUrl?: string;
 		platformDomain?: string;
-		ownerLocalTelegram: boolean;
 	},
 	controlPlane?: {
 		runtimeProfileConfig?: RuntimeProfileConfig | null;
 	},
 ): Promise<TediConfig> {
-	// Also extract channel tokens from the channels JSON column as fallbacks
-	let channels: NonNullable<Tedi["channels"]> | null = null;
-	if (typeof tedi.channels === "string") {
-		try {
-			channels = JSON.parse(tedi.channels) as NonNullable<Tedi["channels"]>;
-		} catch {
-			channels = {} as NonNullable<Tedi["channels"]>;
-		}
-	} else {
-		channels = tedi.channels;
-	}
-
-	// Channel tokens: prefer tedi_secrets, fall back to channels config
-	if (
-		!configOptions.ownerLocalTelegram &&
-		!secrets.TELEGRAM_BOT_TOKEN &&
-		channels?.telegram?.botToken
-	) {
-		secrets.TELEGRAM_BOT_TOKEN = channels.telegram.botToken;
-	}
-
 	const platformDomain = configOptions.platformDomain;
 	const runtimeBaseUrl = platformDomain
 		? buildRuntimeBaseUrl(tedi.slug, platformDomain)
@@ -513,7 +491,6 @@ export async function resolveTedi(
 			descopeProjectId: descope?.projectId,
 			descopeBaseUrl: descope?.baseUrl,
 			platformDomain,
-			ownerLocalTelegram,
 		},
 		controlPlane,
 	);

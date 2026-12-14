@@ -142,10 +142,7 @@ export const runtimeParentTurns = {
 						this.state.telegramChannel,
 					)
 				: (this.state.telegramChannel ?? undefined),
-			this.env as {
-				TELEGRAM_BOT_TOKEN?: string;
-				TELEGRAM_WEBHOOK_SECRET?: string;
-			},
+			this.env as { TELEGRAM_WEBHOOK_SECRET?: string },
 			this.state.slug || this.state.tediId || "tedi",
 		);
 		if (!selected) return null;

@@ -37,7 +37,6 @@ import { telegramChannelIsCurrent } from "./telegram-secret-pilot";
 import {
 	isTelegramSecretPilotTarget,
 	TELEGRAM_SECRET_NAME,
-	withoutLegacyTelegramToken,
 } from "@tedix/db/utils/telegram-secret-pilot";
 import {
 	composeSystemPrompt,
@@ -52,8 +51,8 @@ export const parentTurnIdentity = {
 	/**
 	 * Read this tedi's per-tedi Telegram channel config from the body-neutral
 	 * `tedis.channels` JSON column. Returns the `telegram` sub-config with its
-	 * bot token read from `tedi_secrets`, or `null` when there is none (so the caller persists "loaded, none" and falls back to
-	 * the Worker-wide env token). Fail-soft: a read/parse error returns null.
+	 * bot token read from `tedi_secrets`, or `null` when there is none (so the
+	 * caller persists "loaded, none"). Fail-soft: a read/parse error returns null.
 	 * The Telegram secret pilot tedi gets its config without any shared token.
 	 */
 	async loadTelegramChannel(
@@ -71,18 +70,13 @@ export const parentTurnIdentity = {
 			const stored = (parsed as { telegram?: TelegramChannelLike } | null)
 				?.telegram;
 			if (pilot) {
-				return {
-					...withoutLegacyTelegramToken(stored ?? {}),
-					tokenAuthority: "owner_local",
-				};
+				return { ...stored, tokenAuthority: "owner_local" };
 			}
 			if (!stored) return null;
 			// Only the runtime sets the owner-local marker.
 			const { tokenAuthority: _marker, ...telegram } = stored;
-			if (telegram.botToken) return telegram;
-			// The API stores the token encrypted in `tedi_secrets` and strips it
-			// from the channels column. A missing secret leaves the config
-			// tokenless, so selection falls back to the Worker-wide token.
+			// The token lives encrypted in `tedi_secrets`; the channels column
+			// never holds it. A missing secret leaves Telegram off.
 			const encrypted = await getTediRuntimeEncryptedSecret(
 				coreQueryDb(this.env),
 				key,

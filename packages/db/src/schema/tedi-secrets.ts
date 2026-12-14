@@ -12,7 +12,7 @@
  * - GEMINI_API_KEY / GOOGLE_API_KEY — Google Gemini provider key per tedi
  * - OPENAI_API_KEY — Alternative AI provider
  * - TEDI_RUNTIME_ACCESS_TOKEN — Runtime access token (auto-generated on create)
- * - TELEGRAM_BOT_TOKEN — Telegram bot token (if not in channels config)
+ * - TELEGRAM_BOT_TOKEN — Telegram bot token (channel config never holds it)
  */
 
 import {

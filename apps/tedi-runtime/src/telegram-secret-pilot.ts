@@ -3,8 +3,7 @@
  *
  * `TELEGRAM_SECRET_PILOT` names the one `<orgId>:<tediId>` whose token lives
  * only in `DoTelegramSecretStore`. For that tedi the runtime never reads the
- * shared `tedi_secrets` row, a token in the channel config, or the Worker-wide
- * bot token. Every other tedi is untouched.
+ * shared `tedi_secrets` row. Every other tedi is untouched.
  *
  * The admin route is the control path the API uses to move the token in and
  * out. Requests and responses carry ciphertext and counters only.
@@ -17,7 +16,7 @@ import {
 } from "@tedix/db/utils/secrets-encryption";
 import {
 	isTelegramSecretPilotTarget,
-	withoutLegacyTelegramToken,
+	withoutTelegramToken,
 } from "@tedix/db/utils/telegram-secret-pilot";
 import { isServiceBinding, secureEqual } from "@tedix/worker-kit/request-auth";
 import { z } from "zod";
@@ -124,7 +123,7 @@ export async function ownerLocalTelegramChannel(
 	cached: TelegramChannelLike | null | undefined,
 ): Promise<TelegramChannelLike> {
 	const channel: TelegramChannelLike = {
-		...withoutLegacyTelegramToken(cached ?? {}),
+		...withoutTelegramToken(cached ?? {}),
 		tokenAuthority: "owner_local",
 	};
 	const { SECRETS_MASTER_KEY: masterKeys } = env as PilotEnv;

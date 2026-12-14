@@ -144,7 +144,6 @@ export interface TelegramGroupConfig {
 
 export interface TelegramChannelConfig {
 	enabled: boolean;
-	botToken?: string;
 	botUsername?: string;
 	botId?: string;
 	dmPolicy?: "pairing" | "allowlist" | "open" | "disabled";

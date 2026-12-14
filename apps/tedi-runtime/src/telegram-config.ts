@@ -1,14 +1,9 @@
 /**
  * Per-tedi Telegram channel selection for the agent runtime.
  *
- * The Worker-wide `TELEGRAM_BOT_TOKEN` gives every isolate tedi ONE shared bot. To
- * give a SPECIFIC tedi its own Telegram identity, the bot token lives in that
- * tedi's configured secret store. The channel configuration controls whether
- * the bot is enabled and supplies its username.
- *
- * Resolution order: per-tedi `channels.telegram` (when `enabled` + `botToken`)
- * wins. Other tedis can fall back to the Worker-wide env token. A missing
- * owner-local token leaves Telegram off for the designated tedi.
+ * Each tedi has its own bot: the token lives in that tedi's secret store and
+ * the channel configuration controls whether the bot is enabled and supplies
+ * its username. A tedi without an enabled bot token has Telegram off.
  *
  * NOTE: `TelegramChannelConfig` has no per-tedi webhook-secret field, so the
  * `X-Telegram-Bot-Api-Secret-Token` verification secret comes from the
@@ -24,13 +19,12 @@ export interface TelegramChannelLike extends TelegramTurnPolicyConfig {
 	botUsername?: string;
 	/**
 	 * Set by the runtime for a tedi whose token lives only in its own store
-	 * (`telegram-secret-pilot.ts`). Such a tedi never uses the Worker-wide token.
+	 * (`telegram-secret-pilot.ts`).
 	 */
 	tokenAuthority?: "owner_local";
 }
 
-export interface TelegramEnvFallback {
-	TELEGRAM_BOT_TOKEN?: string;
+export interface TelegramWebhookEnv {
 	TELEGRAM_WEBHOOK_SECRET?: string;
 }
 
@@ -40,34 +34,18 @@ export interface TelegramSelection {
 	secretToken?: string;
 	/** Bot @username for mention detection; falls back to the tedi slug. */
 	userName: string;
-	/** Where the token came from — for diagnostics/telemetry. */
-	source: "per_tedi" | "worker_env";
 }
 
 export function selectTelegramMessengerConfig(
 	telegram: TelegramChannelLike | undefined,
-	env: TelegramEnvFallback,
+	env: TelegramWebhookEnv,
 	slug: string,
 ): TelegramSelection | null {
+	if (!telegram?.enabled || !telegram.botToken) return null;
 	const webhookSecret = env.TELEGRAM_WEBHOOK_SECRET;
-	// Per-tedi config wins — a tedi with its own enabled bot token.
-	if (telegram?.enabled && telegram.botToken) {
-		return {
-			token: telegram.botToken,
-			...(webhookSecret ? { secretToken: webhookSecret } : {}),
-			userName: telegram.botUsername || slug,
-			source: "per_tedi",
-		};
-	}
-	if (telegram?.tokenAuthority === "owner_local") return null;
-	// Backward-compatible Worker-wide fallback (shared bot across isolate tedis).
-	if (env.TELEGRAM_BOT_TOKEN) {
-		return {
-			token: env.TELEGRAM_BOT_TOKEN,
-			...(webhookSecret ? { secretToken: webhookSecret } : {}),
-			userName: slug,
-			source: "worker_env",
-		};
-	}
-	return null;
+	return {
+		token: telegram.botToken,
+		...(webhookSecret ? { secretToken: webhookSecret } : {}),
+		userName: telegram.botUsername || slug,
+	};
 }
