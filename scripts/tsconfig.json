@@ -76,6 +76,7 @@
 		"lib/remote-d1.test.ts",
 		"local-demo-pack-seed.ts",
 		"local-installation-seed.ts",
+		"generate-local-app-catalog.ts",
 		"local-restart-smoke.ts",
 		"generate-worker-types.ts",
 		"lint-agent-names.ts",

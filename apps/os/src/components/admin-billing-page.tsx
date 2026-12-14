@@ -38,7 +38,7 @@ import { orpcErrorCode } from "@/lib/orpc-error";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { isLocalSession } from "@/lib/local-inference";
-import { LocalCapabilityNotice } from "@/components/local-capability-notice";
+import { LocalBillingNotice } from "@/components/local-capability-notice";
 
 const BillingCreditCaps = lazy(() =>
 	import("@/components/billing-credit-caps").then((module) => ({
@@ -116,7 +116,7 @@ export function AdminBillingPage({
 			}
 		>
 			{isLocalSession() ? (
-				<LocalCapabilityNotice capability="billing" />
+				<LocalBillingNotice />
 			) : agent ? (
 				<AdminBillingBody
 					readOnly

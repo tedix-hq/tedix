@@ -42,6 +42,10 @@ Name your local organization. Tedix creates your owner account and a
 first agent, called a tedi. [Save a workspace](#a-first-offline-task)
 to check that your changes persist.
 
+Open **Apps → Browse apps** to see a bundled selection from the public App
+Store. Browsing and installing supported entries does not contact Tedix Cloud.
+Tools that connect to an app provider need internet access to that provider.
+
 The launcher installs dependencies, starts the API and saves data in
 `.wrangler/run-local`. To explore a fictional company instead, run
 `bun run-local --demo`. **Use sample data only in the demo.** When its

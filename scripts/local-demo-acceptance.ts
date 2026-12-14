@@ -200,6 +200,32 @@ if (demo) {
 	);
 }
 
+const localCatalog = await osClient.catalog.list({
+	search: "bowling",
+	limit: 10,
+});
+const bowling = localCatalog.apps.find((app) => app.slug === "bowling-data");
+assert(
+	bowling?.installability.installable,
+	"Bundled catalog app was not installable",
+);
+const bowlingDetail = await osClient.catalog.getBySlug({
+	slug: "bowling-data",
+});
+assert(
+	bowlingDetail?.id === bowling.id && (bowlingDetail.tools?.length ?? 0) > 0,
+	"Local App Store details did not resolve to the bundled tools",
+);
+const installedCatalogApp = await osClient.catalog.installFromCatalog({
+	catalogAppId: bowling.id,
+	visibility: "private",
+});
+assert(
+	installedCatalogApp.catalogAppId === bowling.id &&
+		installedCatalogApp.app.organizationId === organization.id,
+	"The bundled app was not installed in the local organization",
+);
+
 const proofName = "Local API Persistence";
 const existingProof = workspaces.items.find(
 	(workspace) => workspace.name === proofName,

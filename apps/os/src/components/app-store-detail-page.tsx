@@ -58,6 +58,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { catalogCategoryLabel } from "@/lib/catalog-search";
+import { isLocalSession } from "@/lib/local-inference";
 import {
 	catalogAppDetailQueryOptions,
 	osQueryKeys,
@@ -523,7 +524,7 @@ function CatalogAppDetailContent({ app }: { app: CatalogAppDetail }) {
 				<AppLogo
 					id={app.slug ?? app.id}
 					logoUrl={app.logoUrl}
-					domain={app.website}
+					domain={isLocalSession() ? null : app.website}
 					name={app.name}
 					size="lg"
 					decorative

@@ -833,7 +833,6 @@ export async function prefetchCatalogRoute(
 	queryClient: QueryClient,
 	search: CatalogRouteSearch,
 ) {
-	if (isLocalSession()) return;
 	const input = catalogListInput(search);
 	await Promise.allSettled([
 		queryClient.ensureQueryData(catalogListQueryOptions(input)),

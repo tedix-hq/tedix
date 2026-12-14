@@ -12,7 +12,6 @@ import {
 	CatalogHealthBadge,
 } from "@/components/app-store-shared";
 import { isLocalSession } from "@/lib/local-inference";
-import { LocalCapabilityNotice } from "@/components/local-capability-notice";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
@@ -90,7 +89,7 @@ function AppCard({ app }: { app: CatalogApp }) {
 					<AppLogo
 						id={app.slug ?? app.id}
 						logoUrl={app.logoUrl}
-						domain={app.website}
+						domain={isLocalSession() ? null : app.website}
 						name={app.name}
 						size="lg"
 					/>
@@ -184,20 +183,7 @@ const SORT_OPTIONS = {
 	lastSyncedAt: "Last synced",
 } as const;
 
-export function AppStorePage(props: {
-	search: CatalogRouteSearch;
-	updateSearch: (patch: Partial<CatalogRouteSearch>) => void;
-}) {
-	if (isLocalSession())
-		return (
-			<PageShell title="Browse apps">
-				<LocalCapabilityNotice capability="catalog" />
-			</PageShell>
-		);
-	return <CloudAppStorePage {...props} />;
-}
-
-function CloudAppStorePage({
+export function AppStorePage({
 	search,
 	updateSearch,
 }: {
@@ -508,14 +494,16 @@ function CloudAppStorePage({
 					</nav>
 				) : null}
 			</ListLayout>
-			<Collapsible>
-				<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
-					Catalog diagnostics
-				</CollapsibleDefaultTrigger>
-				<CollapsibleDefaultContent>
-					<CatalogDiagnostics />
-				</CollapsibleDefaultContent>
-			</Collapsible>
+			{!isLocalSession() ? (
+				<Collapsible>
+					<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
+						Catalog diagnostics
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<CatalogDiagnostics />
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			) : null}
 		</PageShell>
 	);
 }

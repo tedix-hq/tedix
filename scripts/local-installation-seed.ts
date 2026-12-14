@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
@@ -162,7 +162,11 @@ if (import.meta.main) {
 								TEDIX_LOCAL_MODEL_IDS: process.env.TEDIX_LOCAL_MODEL_IDS,
 							})?.ids
 						: undefined,
-			}),
+			}) +
+				readFileSync(
+					new URL("./local-app-catalog.generated.sql", import.meta.url),
+					"utf8",
+				),
 		);
 		const run = spawnSync(
 			"bun",
