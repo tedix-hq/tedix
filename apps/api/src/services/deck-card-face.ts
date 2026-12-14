@@ -531,6 +531,13 @@ export async function prepareDeckCardFace(
 				? "[decision-card-face] model copy rejected; deterministic face shown"
 				: "[decision-card-face] generation failed",
 			{
+				event: presentation
+					? "decision_card_face.model_copy_rejected"
+					: "decision_card_face.generation_failed",
+				// The last rejection is the one the card ended on; count failures by it.
+				reason:
+					rejections.at(-1) ??
+					(generated ? "final_copy_check" : "no_draft_returned"),
 				checks: rejections,
 				cardType: source.metadata.decisionClass,
 				kind: card.kind,

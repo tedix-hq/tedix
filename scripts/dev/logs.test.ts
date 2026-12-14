@@ -86,3 +86,15 @@ test("narrows the gateway results by case-insensitive literal text", () => {
 		accepted,
 	]);
 });
+
+test("keeps the reason a decision card face failed", () => {
+	const source = {
+		event: "decision_card_face.generation_failed",
+		reason: "invalid_copy:body",
+		checks: ["invalid_copy:face_word_limit", "invalid_copy:body"],
+		cardType: "question",
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});

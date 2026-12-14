@@ -166,6 +166,14 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					surface: source.surface,
 				}
 			: {}),
+		...(typeof source.event === "string" &&
+		source.event.startsWith("decision_card_face.")
+			? {
+					reason: source.reason,
+					checks: source.checks,
+					cardType: source.cardType,
+				}
+			: {}),
 		...(source.event === "aggregate.prefetch_failed"
 			? { reason: source.reason, appCount: source.appCount }
 			: {}),
