@@ -4,6 +4,7 @@ import { operatorRecordTools } from "./operator-record-tools";
 import { hasOperatorRecordPlan } from "@tedix/api-contract/schemas/operator-records";
 import { type ExecutionSurface } from "@tedix/api-contract/schemas/execution-evidence";
 import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import {
@@ -113,6 +114,8 @@ export const facetMcpPrepare = {
 			/** Set only when a person picked this tedi in the chat. */
 			personChatConversationId?: string;
 			homeConversationId?: string;
+			/** The member the API dispatched this turn for, when it named one. */
+			actingUserId?: string;
 			/** Set by the API when this turn is a work order Home wrote. */
 			homeWorkOrder?: boolean;
 			/** Tasks a picked tedi's message names; context beside the message. */
@@ -334,7 +337,7 @@ export const facetMcpPrepare = {
 		const runTools: ToolSet = delegatedOnly
 			? machineTools({
 					getPlatform: () => this.getPlatformClient(),
-					commandChat: input.sessionKey,
+					commandChat: await delegatedCommandChat(input),
 					replyConversationId: input.homeConversationId,
 					waitUntil: (promise) => this.ctx.waitUntil(promise),
 					write: "commands",
@@ -679,3 +682,21 @@ export const facetMcpPrepare = {
 		};
 	},
 };
+
+/**
+ * Each delegated run has its own session key, so a computer owner's standing
+ * approval keyed on it never reached the next run. Runs the same person
+ * delegates from the same Home conversation share one command chat instead;
+ * without both, the run keeps its own key.
+ */
+async function delegatedCommandChat(input: {
+	sessionKey: string;
+	homeConversationId?: string;
+	actingUserId?: string;
+}) {
+	if (!input.homeConversationId || !input.actingUserId) return input.sessionKey;
+	const key = await sha256Hex(
+		JSON.stringify([input.actingUserId, input.homeConversationId]),
+	);
+	return `delegated:${key.slice(0, 32)}`;
+}

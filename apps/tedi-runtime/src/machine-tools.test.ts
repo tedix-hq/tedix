@@ -361,4 +361,34 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 			].includes(name),
 			name,
 		);
+
+	// The owner's "always allow" is keyed on the command chat. Later runs the
+	// same person delegates from the same Home conversation must send the same
+	// one; another person, or a run with no named person, must not.
+	const delegatedChat = async (extra: Record<string, unknown>) => {
+		const turn = await probe({ ...supervisedTurn, ...extra });
+		await (turn.tools.run_machine_command!.execute as Execute)(
+			{ machine: "Studio", command: "bun test" },
+			{},
+		);
+		return (requests.pop() as { commandChat?: string }).commandChat;
+	};
+	const home = { homeConversationId: "home:cli:repo", actingUserId: "user-a" };
+	const first = await delegatedChat(home);
+	assert.match(first ?? "", /^delegated:[0-9a-f]{32}$/);
+	assert.equal(
+		await delegatedChat({
+			...home,
+			sessionKey: "agent:main:delegation-child-2",
+		}),
+		first,
+	);
+	assert.notEqual(
+		await delegatedChat({ ...home, actingUserId: "user-b" }),
+		first,
+	);
+	assert.equal(
+		await delegatedChat({ homeConversationId: "home:cli:repo" }),
+		"agent:main:delegation-child-1",
+	);
 }
