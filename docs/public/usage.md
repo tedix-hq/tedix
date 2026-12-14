@@ -1,0 +1,162 @@
+---
+title: "Read the Usage page"
+topic: "Operate"
+resource_type: guide
+description: "See what your organization's agents used and what it cost, by model, project and provider, and set spending budgets."
+summary: "Settings > Billing > Usage: each tab, the period and Cost or Tokens switches, per-agent views, and how the page relates to credits and caps"
+read_when:
+  - Checking what agent runs cost this week or this month
+  - Comparing models by cost, tokens or success rate
+  - Finding which project or Work Item spent the most
+  - Adding a budget for a project, work group or Work Item
+visibility: public
+---
+
+# Read the Usage page
+
+The **Usage** page shows what your organization's agents used and what it
+cost: how many runs they made, which models they called, how many tokens that
+took, and an estimate in US dollars. Open it from **Settings**, under
+**Billing**, choose **Usage**. Its address is `/usage`.
+
+An agent here is an AI assistant that carries out tasks with tools, such as
+Codex, Claude, OpenCode or one of your tedis. A run is one attempt by an
+agent at one Work Item.
+
+## Who can see it
+
+Organization owners and admins see every tab. Members without billing access
+see only **Overview**, with the notice "You don’t have access to usage", and
+**Budgets**. Ask an organization owner if you need the rest.
+
+Owners also see **Billing and invoices** at the top right, which opens
+Billing.
+
+## Choose a period and a measure
+
+Above the tables, choose the period: **24h**, **7d**, **30d** or **90d**.
+The page opens on **7d**. Every tab except **Limits** and **Budgets** uses the
+period you choose. With **24h** the chart shows hours; otherwise it shows
+days. Times are in UTC.
+
+On **Overview** and **Models**, choose **Cost** to see US dollar estimates or
+**Tokens** to see measured tokens.
+
+## Overview
+
+The large number is the estimated cost for the period. Below it, **Agent
+runs** is what agent runs cost, and **Tedix credits** is how many credits the
+organization used, with their estimated value in US dollars.
+
+The chart has one bar per day (or hour). Each colour is one agent, Tedix
+credits, or Cloudflare. The strip under the chart shows each one's share, for
+example "Codex 2%" or "Tedix credits 80.3%". Hover over a bar to see its
+values.
+
+**N% of runs unpriced** counts runs with no recorded cost, for example a run
+whose agent did not report the model or its tokens. Choose it to list those
+runs, each with a link to its Work Item.
+
+## Models
+
+**Usage by model** has one row per model:
+
+| Column             | What it shows                                          |
+| ------------------ | ------------------------------------------------------ |
+| Runs               | Runs that used the model                               |
+| Tokens             | Input and output tokens, or — when none were reported  |
+| Cached %           | Share of input tokens served from the provider's cache |
+| Cost               | Estimated cost of the priced runs                      |
+| Cost per run       | Cost divided by the priced runs                        |
+| Cost per 1M tokens | Cost for each million tokens                           |
+| Unpriced runs      | Share of runs with no recorded cost                    |
+
+Choose a model name, or **View breakdown** in its row menu, to see the same
+model split by agent: runs, cost, input, cached and output tokens, and
+whether the cost is a **Metered estimate** (pay per use) or a **Subscription
+estimate** (a share of a plan such as Claude Max).
+
+## Projects
+
+**Cost by project** has one row per project, plus **No project** for runs
+outside a project. It shows runs, cost, unpriced runs and **Cost per
+completed item**. Choose a project to open it.
+
+## Results
+
+**Success by model** shows, for each model, how many runs it made, its
+**Success rate** (with the number that succeeded) and **Cost per success**.
+Success counts Work runs that finished successfully; it does not prove the
+result is correct.
+
+**Over estimate** lists Work Items that cost more than their estimate, with
+the amount used and the amount estimated. Admins also see **Routing
+settings**, where they choose which models agents use.
+
+## Providers
+
+**Providers** shows billing reported by the providers themselves, when your
+organization has it set up:
+
+- **Amazon Bedrock**: calls, tokens and the estimated AWS cost.
+- **Cloudflare billed usage**: the billed cost of each Cloudflare product,
+  with a total, and how Workers AI usage compares with the Tedix credits
+  charged for it. A day can show "Cloudflare billing pending" until
+  Cloudflare reports it.
+
+## Limits
+
+**Limits** shows each plan your agents use, such as Codex, Claude Max or
+Tedix credits. For each plan it shows the share of each allowance window
+used, when the window resets, and a dotted marker for an even pace through
+the window. **Plan usage not linked to recorded runs** lists plan use that
+recorded runs do not explain.
+
+## Budgets
+
+A budget is a spending limit for the whole organization, a project, a work
+group or one Work Item. **Budgets** lists each budget, what it has spent and
+what is left. Choose **Used up** to see only budgets that reached their
+limit.
+
+Owners and admins can add or change a budget:
+
+1. Choose **Add a budget**, or **Edit** next to an existing one.
+2. In **Applies to**, choose **Organization**, **Project**, **Work group** or
+   **Work Item**, then choose which one.
+3. Enter the **Spending limit**, for example 25 US dollars.
+4. Enter the **Amount set aside** in US dollars, or leave it at 0. It
+   cannot be more than the limit.
+5. In **At the limit**, choose **Keep going and tell owners** or **Stop work
+   at the limit**.
+6. Choose **Add budget** or **Save budget**.
+
+When editing, turn **Budget is on** off to pause a budget without deleting
+it.
+
+## Filter by agent
+
+The page has no agent filter. To compare agents:
+
+- On **Overview**, read each agent's colour in the chart and its share in the
+  strip below it.
+- On **Models**, open a model's breakdown to see it split by agent.
+- From a terminal, `tedix usage agents --period 30d` prints runs, tokens,
+  estimated cost and unpriced runs for each agent and each model.
+- For one tedi's credits, owners can use **Billing → Usage → Usage by tedi
+  and member**, or run `tedix usage cost --tedi <id>`.
+
+## How this page relates to credits and caps
+
+Tedix bills in credits; 1 credit is €0.01. This page shows US dollar
+**estimates** so you can compare agents and models, including runs on your
+own plans and keys that use no Tedix credits. It is not an invoice.
+
+- To see exact credit counts, buy credits or set monthly caps for a tedi or
+  member, owners open **Billing → Usage**. See
+  [Credits, plans and usage](./credits-and-billing.md).
+- A monthly cap limits the credits one tedi or member can use. A budget on
+  this page limits spending for the organization, a project, a work group or
+  a Work Item. Both can apply to the same run.
+- To set a spend limit on your own model key or gateway, see
+  [Providers](./providers.md).

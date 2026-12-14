@@ -83,6 +83,7 @@ decision with the work.
 
 - [Troubleshoot a CLI connection or a task](./troubleshooting.md)
 - [Check credits, plans and usage](./credits-and-billing.md)
+- [Read the Usage page: runs, models and cost](./usage.md)
 - [Add your own model keys, gateways and spend limits](./providers.md)
 - [Contact support](./support.md)
 

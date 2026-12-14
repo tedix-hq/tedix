@@ -43,7 +43,7 @@ Billing shows how many credits each of these used this month.
 ## Included allowances for runs and storage
 
 Your plan also includes monthly allowances for three meters, sized by how many
-agents your organization has. **Billing → Usage** and the **Usage** page show
+agents your organization has. **Billing → Usage** shows
 each meter's included amount, how much you have used, and any credits charged.
 While a meter is inside its allowance it costs nothing; beyond it, usage draws
 credits at these rates:
@@ -285,7 +285,8 @@ month. For example, "23% used this month". Exact credit counts appear only on
 the Billing › Usage page.
 
 - **Usage** in the account menu shows the percentage used this month.
-- The **Usage** page shows the percentage used this month and every monthly
-  limit with how much of it is used.
+- The **Usage** page shows what agent runs cost by model, project and
+  provider, each plan's limits, and your budgets. See
+  [Read the Usage page](./usage.md).
 - Home shows what share of this month's credits each conversation used once
   its work is finished. You see it if you can view billing.
