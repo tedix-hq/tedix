@@ -366,8 +366,9 @@ export async function lexicalRecall(
 			const organizationId = scope.organizationId;
 			const contentMatch = and(
 				eligibleColumns(db, scope),
-				// Keep both match branches indexable during backfill.
-				sql`(${storedVector} @@ ${match} OR (${storedVector} IS NULL AND ${fallbackVector} @@ ${match}))`,
+				// The expression GIN index covers every row, including those
+				// awaiting backfill. The stored vector is still used for scoring.
+				sql`${fallbackVector} @@ ${match}`,
 			);
 			// Drive from the entity name match so the GIN index bounds the arm;
 			// mentions and resolutions only fan out from the matching entities.
