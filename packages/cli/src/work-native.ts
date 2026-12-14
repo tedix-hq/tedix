@@ -227,8 +227,6 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	get_agent_scorecard: "workItems/getAgentScorecard",
 	accept_work_item: "workItems/accept",
 	add_work_item_comment: "workItems/addComment",
-	// Retired spelling, kept for servers that have not renamed the tool yet.
-	add_comment: "workItems/addComment",
 	edit_comment: "workItems/editComment",
 	delete_comment: "workItems/deleteComment",
 	add_work_case_comment: "workItems/addCaseComment",
@@ -285,8 +283,6 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_activity: "workItems/listActivity",
 	get_work_item_verification_outcomes: "workItems/getItemVerificationOutcomes",
 	wait_work_item: "workItems/wait",
-	// Retired name; the gateway keeps it as a hidden alias of wait_work_item.
-	wait_work_items: "workItems/wait",
 	list_work_evidence: "workItems/listEvidence",
 	list_work_items: "workItems/list",
 	list_work_resource_pools: "workItems/listResourcePools",
@@ -794,7 +790,7 @@ export async function boardCall(
 					}
 				: {}),
 		};
-		let value = destructiveApprovalReason
+		const value = destructiveApprovalReason
 			? await ctx.client.callToolWithDestructiveApproval(
 					descriptor.name,
 					input,
@@ -819,24 +815,6 @@ export async function boardCall(
 		}
 		nativeOptions(ctx);
 		validateNativeOutput(callable, detail.outputSchema, value);
-		if (
-			expectedEndpoint === "workItems/listCliProjection" &&
-			isRecord(value) &&
-			Array.isArray(value.data)
-		) {
-			// Older APIs use the priority names from before the queue rollout.
-			value = {
-				...value,
-				data: value.data.map((row: unknown) => {
-					if (!isRecord(row)) return row;
-					if (row.priority === "critical")
-						return { ...row, priority: "urgent" };
-					if (row.priority === "medium" || row.priority === undefined)
-						return { ...row, priority: "normal" };
-					return row;
-				}),
-			};
-		}
 		// The bundled projection names the fields this CLI reads; a field the
 		// server added since this release is ignored instead of refused.
 		if (projectionSchema)

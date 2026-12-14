@@ -38,7 +38,7 @@ describe("listAvailableWorkspaces", () => {
 			],
 			[{ ...discovered[0], callable: "x.list_all_mine();throw new Error()" }],
 		]) {
-			const fake = client([], discovery);
+			const fake = client([], { results: discovery });
 			await expect(
 				listAvailableWorkspaces({ client: fake.client }),
 			).rejects.toThrow("authorized organization list");

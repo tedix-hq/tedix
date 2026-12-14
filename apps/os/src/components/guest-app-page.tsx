@@ -1,10 +1,7 @@
 import { formatDateTime } from "@/lib/time";
 import { ArrowLeft, ShieldCheck } from "@phosphor-icons/react";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import {
-	AppRuntimeGuestNameSchema,
-	type AppRuntimeFiles,
-} from "@tedix/api-contract/schemas/os-app-runtime";
+import { AppRuntimeGuestNameSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { buildTranslate, type Translate } from "@tedix/widget-i18n";
 import {
@@ -70,9 +67,8 @@ type GuestOpen = {
 		workspaceId: string;
 		workspaceName?: string;
 		revision: number;
-		client: string;
-		/** Every browser file of the revision; absent from an older API. */
-		files?: Record<string, string>;
+		/** Every browser file of the revision. */
+		files: Record<string, string>;
 		recordsGuestInput?: boolean;
 		settings: Record<string, JsonValue>;
 		grants: { slot: string; operations: string[] }[];
@@ -611,12 +607,8 @@ function GuestApp({
 		[context, callServer, sessionToken, appId, target, app.role, drafts],
 	);
 	const html = useMemo(
-		() =>
-			buildAppRuntimeDocument(
-				app.app.files ??
-					({ "client.js": app.app.client } as unknown as AppRuntimeFiles),
-			),
-		[app.app.files, app.app.client],
+		() => buildAppRuntimeDocument(app.app.files),
+		[app.app.files],
 	);
 	return (
 		// Like a shared artifact: one thin bar is the only chrome, and the app

@@ -88,7 +88,6 @@ type TedixWidgetApi = {
 		translations?: TediWidgetConfig["translations"];
 		locale: string;
 		product: string;
-		prompts: string[];
 		portableTool: PortableToolCaller;
 		requireSignedPortableRoute?: boolean;
 		/** Home as the first, default target; its turns use the Home path. */
@@ -677,7 +676,6 @@ function OsQuickChatWidget() {
 							? ""
 							: config.subtitle,
 					product: config.product,
-					prompts: config.conversationStarters,
 					portableTool,
 					requireSignedPortableRoute: true,
 					...(preferenceKey ? { preferenceKey } : {}),

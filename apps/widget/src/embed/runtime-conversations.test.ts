@@ -267,11 +267,9 @@ describe("history", () => {
 		expect(Object.values(sessionStorage).join()).not.toMatch(/PRIVATE|SECRET/);
 	});
 
-	it("drops legacy storage and keeps only well-formed unique references at mount", async () => {
+	it("keeps only well-formed unique references at mount", async () => {
 		const w = await bootWidget({
 			before: () => {
-				sessionStorage.setItem("tedix:threads:demo-shop", '[{"title":"old"}]');
-				sessionStorage.setItem("tedix:thread:demo-shop", "old");
 				sessionStorage.setItem(
 					THREADS_KEY,
 					JSON.stringify([
@@ -283,8 +281,6 @@ describe("history", () => {
 				);
 			},
 		});
-		expect(sessionStorage.getItem("tedix:threads:demo-shop")).toBeNull();
-		expect(sessionStorage.getItem("tedix:thread:demo-shop")).toBeNull();
 		await w.open();
 		await openHistory(w);
 		expect(

@@ -211,7 +211,7 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 			try {
 				const found = await run(
 					"discover_runtime_events",
-					`async () => { const r = await discover.search({ query: "list_cognitive_runtime_events", limit: 3 }); const list = Array.isArray(r) ? r : (r && r.results) || []; const hit = list.find((item) => item && typeof item.callable === "string" && item.callable.endsWith(".list_cognitive_runtime_events") && item.authorized !== false); return hit ? hit.callable : null; }`,
+					`async () => { const r = await discover.search({ query: "list_cognitive_runtime_events", limit: 3 }); const list = (r && r.results) || []; const hit = list.find((item) => item && typeof item.callable === "string" && item.callable.endsWith(".list_cognitive_runtime_events") && item.authorized !== false); return hit ? hit.callable : null; }`,
 				);
 				if (typeof found === "string" && RUNTIME_EVENTS_CALLABLE.test(found))
 					eventsCallable = found;

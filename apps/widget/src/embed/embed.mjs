@@ -1197,14 +1197,6 @@ import {
 				// Storage can be unavailable (private mode, quota); memory still works.
 			}
 		};
-		{
-			try {
-				sessionStorage.removeItem(`tedix:threads:${tenant}`);
-				sessionStorage.removeItem(`tedix:thread:${tenant}`);
-			} catch {
-				// Storage can be unavailable; in-memory conversations remain usable.
-			}
-		}
 		const storedTediBindings = readTediBindings();
 		for (const id of readStoredThreads()) {
 			if (conversations.has(id)) continue;

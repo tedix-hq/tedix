@@ -256,7 +256,7 @@ async function connectCallable(
 	);
 	if (!discovery.ok) return;
 	const listed = JSON.parse(discovery.output);
-	const rows = Array.isArray(listed) ? listed : listed.results;
+	const rows = listed.results;
 	const tool = rows?.find(
 		(row: { authorized?: boolean; schemaFreshness?: { sourceRef?: string } }) =>
 			row.authorized === true && row.schemaFreshness?.sourceRef === sourceRef,
@@ -354,7 +354,7 @@ export async function readConnectionGrants(): Promise<void> {
 		);
 		if (!discovery.ok) return;
 		const listed = JSON.parse(discovery.output);
-		const rows = Array.isArray(listed) ? listed : listed.results;
+		const rows = listed.results;
 		const tool = rows?.find(
 			(row: {
 				authorized?: boolean;

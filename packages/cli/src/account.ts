@@ -58,10 +58,8 @@ export async function listAvailableWorkspaces(opts: {
 			'async () => await discover.search({ query: "list_all_mine", limit: 3, includeMetadata: true, includeParameters: true })',
 		),
 	).value;
-	// Search answers `{ results: [...] }`; older gateways answered the bare list.
-	const found = Array.isArray(discovery)
-		? discovery
-		: isRecord(discovery) && Array.isArray(discovery.results)
+	const found =
+		isRecord(discovery) && Array.isArray(discovery.results)
 			? discovery.results
 			: undefined;
 	const tool = found

@@ -58,14 +58,7 @@ const EVIDENCE_DISPOSITIONS = [
 	"superseded",
 ] as const;
 
-/**
- * `evidence` — read a Work Item's evidence ledger.
- *
- * Kept after the review plane was retired: the ~22 in-flight items accepted
- * under the old contracts carry historical `work_evidence` rows, and those
- * rows must stay readable. Nothing decides them any more — there is no
- * `review-evidence` verb — so this is a ledger view, not half a review loop.
- */
+/** `evidence` — read a Work Item's evidence ledger. */
 export async function workEvidence(
 	ctx: WorkContext,
 	id: string,

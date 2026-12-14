@@ -14,7 +14,6 @@ const app = {
 
 it.each([
 	"valid",
-	"legacyDiscovery",
 	"unauthorized",
 	"wrongEndpoint",
 	"unsafeCallable",
@@ -104,7 +103,7 @@ it.each([
 								},
 							},
 						];
-						return scenario === "legacyDiscovery" ? results : { results };
+						return { results };
 					},
 				};
 				const value = await new Function(

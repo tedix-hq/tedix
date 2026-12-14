@@ -66,13 +66,7 @@ export function saveAccount(host: AccountHost, account: PluginAccount) {
 		stop = previous.indexOf(end);
 	let next: string;
 	if (start === -1 && stop === -1) {
-		// Adopt the exact rule used before the Desktop picker was available.
-		const legacy =
-			/## Tedix plugin account on this Mac\n\nFor Codex Tedix plugin calls on this Mac, use the connected account whose\nprofile email is `[^\n`]+`, unless the user explicitly chooses\nanother account\. Select the matching link from the current tool schema\.\nIf the selected account is unavailable or ambiguous, ask before proceeding\./;
-		next =
-			host === "codex" && legacy.test(previous)
-				? previous.replace(legacy, block)
-				: previous + (previous ? "\n\n" : "") + block + "\n";
+		next = previous + (previous ? "\n\n" : "") + block + "\n";
 	} else {
 		if (
 			start < 0 ||

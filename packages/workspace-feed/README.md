@@ -54,7 +54,7 @@ interface WorkspaceChangeEvent {
 chars). For an output revision send `title`, `outputKind`, `status`,
 `excerpt`, `note`, `createdBy`/`createdAt` of the output, `skillRunId`,
 `skillId`, `accessEnvelope`, `contentSha256`, `contentBytes`, `bodyR2Key`
-when available. Legacy `workItemIds` metadata is accepted but is not projected.
+when available.
 For a chat message send `conversationId`
 and, on the first message, `title`. For a rename or archive send the same
 `revision` and `changeRecordId` as the current revision with the new `title`

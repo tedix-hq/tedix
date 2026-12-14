@@ -66,7 +66,7 @@ export async function runtimeAppRevisionProof(
 	) => {
 		const discovery = await read([
 			"code",
-			`async () => { const r = await discover.search({query:${codeModeLiteral(tool)},limit:3,includeMetadata:true}); return {tools:Array.isArray(r) ? r : r.results}; }`,
+			`async () => { const r = await discover.search({query:${codeModeLiteral(tool)},limit:3,includeMetadata:true}); return {tools:r.results}; }`,
 		]);
 		const descriptor =
 			isRecord(discovery) && Array.isArray(discovery.tools)

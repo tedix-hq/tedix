@@ -2,7 +2,7 @@ import * as z from "zod";
 
 /**
  * A tedi-drafted reply to an open decision-capture question. A review draft
- * (`delivery: "review"`, or absent on older servers) is a proposal: nothing is
+ * (`delivery: "review"`) is a proposal: nothing is
  * sent until the user accepts or edits and submits it here. An auto draft
  * (`delivery: "auto"`, chosen by the server only for reversible, non-urgent
  * turns within the session's auto-reply budget) was already handed to the
@@ -13,8 +13,7 @@ const replyDraftSchema = z.object({
 	body: z.string().trim().min(1),
 	rationale: z.string().nullable().optional(),
 	drafterId: z.string().min(1),
-	/** Any value other than "auto" is shown as a draft for review. */
-	delivery: z.string().nullable().optional(),
+	delivery: z.enum(["review", "auto"]),
 });
 
 export type InteractionReplyDraft = z.output<typeof replyDraftSchema>;
@@ -23,8 +22,7 @@ export type InteractionReplyDraft = z.output<typeof replyDraftSchema>;
 export const EDITED_MAX_RATIO = 0.3;
 
 /**
- * The detail's `latestDraft`, or null when it is absent (servers without
- * drafting), null or malformed.
+ * The detail's `latestDraft`, or null when it is null or malformed.
  */
 export function latestDraftOf(detail: unknown): InteractionReplyDraft | null {
 	if (typeof detail !== "object" || detail === null) return null;
