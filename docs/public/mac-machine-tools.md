@@ -35,10 +35,11 @@ organization. They let a tedi:
 - read commits and history (`list_commits`, `read_commit`);
 - read CI runs and their logs (`read_ci_runs`, `read_ci_job_log`);
 - check the state of the runner on the Mac (`read_runner_state`);
-- dispatch a Work Item (`dispatch_work_item`).
+- wake the Mac's runner to check one Work Item (`dispatch_work_item`).
 
-Reads stay in the Git checkout the runner keeps for your organization. They do
-not open a folder you have not approved.
+Repository reads use the Git checkout the runner keeps for your organization.
+`read_file` can also open a file under your home folder, but only when write
+tools are on (see below).
 
 **Write tools** change files and run commands. They are off until you
 switch them on for that Mac, and they also need your organization to allow
@@ -51,13 +52,16 @@ them. They let a tedi:
 - run a command, read its output and stop it (`run_command`,
   `read_command_output`, `stop_command`).
 
-When write tools are on, a tedi can also list folders and read images
-(`list_folder`, `read_image`) in your home folder, and only while a signed-in
-person is using it. Folders outside that are refused.
+When write tools are on, a tedi can also list folders (`list_folder`), read
+images (`read_image`) and read files (`read_file`) under your home folder, such
+as `~/Downloads`. It may do this in a chat with a signed-in person, or with a
+grant from you. Paths outside your home folder, such as `/etc`, are refused.
 
 Commands run as you, with the rights your Mac account has, so a command can
-reach anything your account can reach. Tedix refuses the actions listed below
-even when write tools are on; this is a short list of refusals, not a sandbox.
+reach anything your account can reach. They start in your home folder unless
+the tedi is given a work folder or an approved folder. Tedix refuses the
+actions listed below even when write tools are on; this is a short list of
+refusals, not a sandbox.
 
 ### What a tedi is never allowed to do on your Mac
 
@@ -99,8 +103,9 @@ setting applies to that Mac only.
 **For your whole organization.** In Tedix OS, open the shared supervision
 settings in the runner policy and turn off **Allow machine write tools**. When
 it is off, writes and commands are blocked on every connected Mac, whatever
-each Mac's own setting says. Only administrators can change this switch. When
-it is on, each Mac uses its own setting.
+each Mac's own setting says. Only people who can edit runner policy, such as
+admins with settings permission, can change this switch. When it is on, each
+Mac uses its own setting.
 
 Read tools stay on as long as a Mac serves machine tools for your organization.
 To stop a Mac from serving tasks, pause it in the Tedix Desktop app. Tasks run
@@ -134,7 +139,8 @@ tedix machines call <call-id> [--json]
 ```
 
 `calls` lists the most recent calls for your organization's machines from the
-last 24 hours, with each call's status and the command, path or text it carried.
+last 24 hours, reads included, with each call's status and the command, path or
+text it carried.
 `call` shows one call's result and error. Listing needs an owner or admin
 login. Reading a single call is limited to the person who queued it and
 organization admins.
