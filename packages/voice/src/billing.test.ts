@@ -1,41 +1,55 @@
 import assert from "node:assert/strict";
 
 import type {
+	AdmittedVoiceRoute,
 	VoiceBilling,
-	VoiceBillingAttempt,
+	VoiceRouteRequest,
 	VoiceUsageMeasurement,
 } from "./billing";
+import { VoiceBillingRefusal } from "./billing";
 import { type AudioAttachment, transcribeAudioAttachment } from "./stt";
+import { synthesizeSpeech } from "./tts";
 
 type Event =
-	| { type: "admit"; attempt: VoiceBillingAttempt }
-	| { type: "settle"; provider: string; usage: VoiceUsageMeasurement }
-	| { type: "release"; provider: string; reason: string };
+	| { type: "admit"; request: VoiceRouteRequest }
+	| { type: "settle"; providerId: string; usage: VoiceUsageMeasurement }
+	| { type: "release"; providerId: string; reason: string };
 
-function recordingBilling(refuse?: (attempt: VoiceBillingAttempt) => boolean): {
-	billing: VoiceBilling;
-	events: Event[];
-} {
+/** Admission that hands out `routes` in order, one per admit call. */
+function scriptedBilling(
+	routes: Array<Omit<AdmittedVoiceRoute, "hold"> | "refuse" | null>,
+): { billing: VoiceBilling; events: Event[] } {
 	const events: Event[] = [];
+	let next = 0;
 	return {
 		events,
 		billing: {
-			async admit(attempt) {
-				events.push({ type: "admit", attempt });
-				if (refuse?.(attempt))
-					throw new Error(
-						"Inference blocked by billing policy: monthly_credit_limit_reached",
+			async admit(request) {
+				events.push({ type: "admit", request });
+				const route = routes[next++] ?? null;
+				if (route === "refuse")
+					throw new VoiceBillingRefusal(
+						"provider_spend_limit_reached",
+						"Team Azure reached its monthly spend limit",
 					);
+				if (!route) return null;
 				return {
-					async settle(usage) {
-						events.push({ type: "settle", provider: attempt.provider, usage });
-					},
-					async release(reason) {
-						events.push({
-							type: "release",
-							provider: attempt.provider,
-							reason,
-						});
+					...route,
+					hold: {
+						async settle(usage) {
+							events.push({
+								type: "settle",
+								providerId: route.providerId,
+								usage,
+							});
+						},
+						async release(reason) {
+							events.push({
+								type: "release",
+								providerId: route.providerId,
+								reason,
+							});
+						},
 					},
 				};
 			},
@@ -68,47 +82,82 @@ const azureEnv = {
 	CF_AI_GATEWAY_TOKEN: "token",
 };
 
+const tenantAzure = {
+	providerId: "key/azure-openai",
+	provider: "azure-openai" as const,
+	model: "gpt-transcribe",
+	payer: "tenant" as const,
+	tenant: { resource: "fictional-eu", apiKey: "tenant-key-123" },
+};
+
 const originalFetch = globalThis.fetch;
 
 async function run() {
-	// Workers AI transcription: admitted for the size bound, settled on the
-	// measured length whisper reports.
+	const warn = console.warn;
+	console.warn = () => {};
+
+	// Admission asks with every candidate; Tedix's Azure scope only when the
+	// gateway can serve it. An own Azure key runs on its own resource with its
+	// key, never through Tedix's gateway, and settles the measured seconds.
 	{
-		const { billing, events } = recordingBilling();
+		const { billing, events } = scriptedBilling([tenantAzure]);
+		const requests: Array<{ url: string; headers: Headers }> = [];
+		globalThis.fetch = (async (url: string, init: RequestInit) => {
+			requests.push({ url: String(url), headers: new Headers(init.headers) });
+			return Response.json({
+				text: " hello ",
+				usage: { type: "duration", seconds: 1.2 },
+			});
+		}) as typeof fetch;
 		const result = await transcribeAudioAttachment(
-			{
-				AI: stubAi({ text: "hi", words: [{ end: 0.4 }, { end: 1.2 }] }),
-				AI_GATEWAY_ACCOUNT_ID: "acct",
-			},
+			{ AI: stubAi({ text: "unused" }), AI_GATEWAY_ACCOUNT_ID: "acct" },
 			AUDIO,
 			{ billing },
 		);
-		assert.equal(result.provider, "workers-ai");
-		assert.deepEqual(events, [
-			{
-				type: "admit",
-				attempt: {
+		assert.deepEqual(result, { text: "hello", provider: "azure" });
+		assert.equal(
+			requests[0]?.url,
+			"https://fictional-eu.openai.azure.com/openai/deployments/gpt-transcribe/audio/transcriptions?api-version=2025-01-01-preview",
+		);
+		assert.equal(requests[0]?.headers.get("api-key"), "tenant-key-123");
+		assert.equal(requests[0]?.headers.get("cf-aig-authorization"), null);
+		const [admit] = events;
+		assert.equal(admit?.type, "admit");
+		if (admit?.type === "admit") {
+			assert.deepEqual(admit.request.candidates, [
+				{
+					provider: "azure-openai",
+					model: "gpt-transcribe",
+					deploymentScope: null,
+				},
+				{
 					provider: "workers-ai",
 					model: "@cf/openai/whisper",
 					deploymentScope: '["workers-ai","acct"]',
-					usageKind: "voice_stt",
-					unit: "seconds",
-					estimatedQuantity: 2,
 				},
-			},
-			{
-				type: "settle",
-				provider: "workers-ai",
-				usage: { quantity: 2, measured: true },
-			},
-		]);
+			]);
+			assert.equal(admit.request.estimatedQuantity, 2);
+			assert.equal(admit.request.after, undefined);
+		}
+		assert.deepEqual(events[1], {
+			type: "settle",
+			providerId: "key/azure-openai",
+			usage: { quantity: 2, measured: true },
+		});
 	}
 
-	// A failed Azure attempt releases its hold before Workers AI is admitted.
+	// A failed route releases its hold and asks admission for the next one,
+	// naming the failed route; the admitted Tedix route then answers.
 	{
-		const { billing, events } = recordingBilling();
-		const warn = console.warn;
-		console.warn = () => {};
+		const { billing, events } = scriptedBilling([
+			tenantAzure,
+			{
+				providerId: "tedix/workers-ai",
+				provider: "workers-ai",
+				model: "@cf/openai/whisper",
+				payer: "tedix",
+			},
+		]);
 		globalThis.fetch = (async () =>
 			new Response("DeploymentNotFound", { status: 404 })) as typeof fetch;
 		const result = await transcribeAudioAttachment(
@@ -116,26 +165,43 @@ async function run() {
 			AUDIO,
 			{ billing },
 		);
-		console.warn = warn;
 		assert.equal(result.provider, "workers-ai");
+		const [first, , second] = events;
+		assert.ok(first?.type === "admit" && second?.type === "admit");
+		assert.equal(second.request.callId, first.request.callId);
+		assert.deepEqual(second.request.after, {
+			providerId: "key/azure-openai",
+			reason: "provider_failed",
+		});
 		assert.deepEqual(
 			events.map((event) =>
-				event.type === "admit"
-					? `admit:${event.attempt.provider}`
-					: `${event.type}:${event.provider}`,
+				event.type === "admit" ? "admit" : `${event.type}:${event.providerId}`,
 			),
-			[
-				"admit:azure-openai",
-				"release:azure-openai",
-				"admit:workers-ai",
-				"settle:workers-ai",
-			],
+			["admit", "release:key/azure-openai", "admit", "settle:tedix/workers-ai"],
 		);
 	}
 
-	// A refusal stops the call: no provider request and no fallback.
+	// When admission admits no move after the failure, the call fails with
+	// the provider's error and runs nothing else.
 	{
-		const { billing, events } = recordingBilling(() => true);
+		const { billing } = scriptedBilling([tenantAzure, null]);
+		const aiCalls: unknown[] = [];
+		globalThis.fetch = (async () =>
+			new Response("quota", { status: 429 })) as typeof fetch;
+		await assert.rejects(
+			transcribeAudioAttachment(
+				{ AI: stubAi({ text: "x" }, aiCalls), ...azureEnv },
+				AUDIO,
+				{ billing },
+			),
+			/Azure STT failed \(429\)/,
+		);
+		assert.equal(aiCalls.length, 0);
+	}
+
+	// A refused route sends nothing.
+	{
+		const { billing, events } = scriptedBilling(["refuse"]);
 		let fetched = false;
 		const aiCalls: unknown[] = [];
 		globalThis.fetch = (async () => {
@@ -148,12 +214,56 @@ async function run() {
 				AUDIO,
 				{ billing },
 			),
-			/billing policy: monthly_credit_limit_reached/,
+			{ code: "provider_spend_limit_reached" },
 		);
 		assert.equal(fetched, false);
 		assert.equal(aiCalls.length, 0);
 		assert.equal(events.length, 1);
 	}
+
+	// Speech on an own Workers AI key runs on that account's REST API.
+	{
+		const { billing, events } = scriptedBilling([
+			{
+				providerId: "key/workers-ai",
+				provider: "workers-ai",
+				model: "@cf/deepgram/aura-1",
+				payer: "tenant",
+				tenant: { resource: "account-9", apiKey: "cf-token-123" },
+			},
+		]);
+		const aiCalls: unknown[] = [];
+		const requests: Array<{ url: string; auth: string | null }> = [];
+		globalThis.fetch = (async (url: string, init: RequestInit) => {
+			requests.push({
+				url: String(url),
+				auth: new Headers(init.headers).get("authorization"),
+			});
+			return new Response(new Uint8Array([1, 2, 3]), {
+				headers: { "content-type": "audio/mpeg" },
+			});
+		}) as typeof fetch;
+		const speech = await synthesizeSpeech(
+			{ AI: stubAi(new Uint8Array([9]), aiCalls), ...azureEnv },
+			{ text: "Hallo", billing },
+		);
+		assert.equal(speech.provider, "workers-ai");
+		assert.deepEqual([...speech.audio], [1, 2, 3]);
+		assert.deepEqual(requests, [
+			{
+				url: "https://api.cloudflare.com/client/v4/accounts/account-9/ai/run/@cf/deepgram/aura-1",
+				auth: "Bearer cf-token-123",
+			},
+		]);
+		assert.equal(aiCalls.length, 0);
+		assert.deepEqual(events.at(-1), {
+			type: "settle",
+			providerId: "key/workers-ai",
+			usage: { quantity: 5, measured: true },
+		});
+	}
+
+	console.warn = warn;
 }
 
 try {

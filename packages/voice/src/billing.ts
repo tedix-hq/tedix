@@ -1,15 +1,19 @@
 /**
- * voice-billing — the credit admission seam for paid voice calls.
+ * voice-billing — the admission seam for paid voice calls.
  *
  * Speech-to-text and text-to-speech are priced by their own unit, not tokens:
  * audio seconds for transcription, input characters for speech. Before each
- * provider attempt the caller's {@link VoiceBilling} reserves credits for an
- * upper bound of that unit; after the attempt it settles the measured units or
- * releases the hold. A refusal for the organization (credits, caps) stops the
- * call; a refusal for one unpriced model lets the next provider run.
+ * provider attempt the caller's {@link VoiceBilling} admits one route from the
+ * organization's Providers: the organization's own Azure OpenAI or Workers AI
+ * key, or Tedix's own account billed to Tedix credits. Admission checks data
+ * residency on that final route, the key's monthly spend limit or the credit
+ * caps, and says who pays. After the attempt the route's hold settles the
+ * measured units or is released. A route that fails moves to the next one only
+ * when admission admits that move, and admission records it.
  *
- * This package only describes the attempt. The API owns pricing and the credit
- * pool (`apps/api/src/services/voice-billing.ts`).
+ * This package only describes the call and runs the admitted route. The API
+ * owns Providers, pricing and the credit pool
+ * (`apps/api/src/services/voice-billing.ts`).
  */
 
 import { aiGatewayCustomCost } from "@tedix/workers-ai/gateway-transport";
@@ -30,20 +34,49 @@ export const VOICE_GATEWAY_CUSTOM_COST = aiGatewayCustomCost({
 
 export type VoiceUsageKind = "voice_stt" | "voice_tts";
 export type VoiceUsageUnit = "seconds" | "characters";
+export type VoiceProvider = "azure-openai" | "workers-ai";
+export type VoicePayer = "tedix" | "tenant";
 
-export interface VoiceBillingAttempt {
-	provider: "azure-openai" | "workers-ai";
+/** One vendor and model the speech helper can run, first choice first. */
+export interface VoiceRouteCandidate {
+	provider: VoiceProvider;
 	/** Azure deployment, or the Workers AI model id. */
 	model: string;
 	/**
-	 * Governed-rate scope, built the same way as `providerDeploymentScope` in
-	 * `@tedix/api-contract/schemas/provider-execution`.
+	 * Governed-rate scope of Tedix's own route for this model in this Worker,
+	 * built like `providerDeploymentScope` in
+	 * `@tedix/api-contract/schemas/provider-execution`. Null when this Worker
+	 * has no Tedix route for it, so only an organization's own key can run it.
 	 */
-	deploymentScope: string;
+	deploymentScope: string | null;
+}
+
+export interface VoiceRouteRequest {
+	/** One id per speech call; every provider move of the call is recorded under it. */
+	callId: string;
 	usageKind: VoiceUsageKind;
 	unit: VoiceUsageUnit;
-	/** Upper bound of the units this attempt can consume. */
+	/** Upper bound of the units one attempt can consume. */
 	estimatedQuantity: number;
+	candidates: VoiceRouteCandidate[];
+	/** False when the caller can run only Tedix's own routes (live-call streaming). */
+	ownKeys?: boolean;
+	/** The admitted route that failed, to ask for the next one. */
+	after?: { providerId: string; reason: string };
+}
+
+/** The route admission chose for one attempt. */
+export interface VoiceRoute {
+	/** Settings > Providers id that pays, or `tedix/<provider>` for Tedix's account. */
+	providerId: string;
+	provider: VoiceProvider;
+	model: string;
+	payer: VoicePayer;
+	/**
+	 * Own-key routes only: the Azure resource or Cloudflare account and its
+	 * key. Service-only transport material; never log or record it.
+	 */
+	tenant?: { resource: string; apiKey: string };
 }
 
 export interface VoiceUsageMeasurement {
@@ -57,62 +90,58 @@ export interface VoiceBillingHold {
 	release(reason: string): Promise<void>;
 }
 
+export interface AdmittedVoiceRoute extends VoiceRoute {
+	hold?: VoiceBillingHold;
+}
+
+export interface VoiceBilling {
+	/**
+	 * Admit the first route, or with `after` the next one. Throws
+	 * {@link VoiceBillingRefusal} when no first route is admitted; returns null
+	 * when no move after a failed route is admitted.
+	 */
+	admit(request: VoiceRouteRequest): Promise<AdmittedVoiceRoute | null>;
+}
+
+/** What the API needs to settle or release a runtime attempt. */
+export interface RuntimeVoiceReceipt {
+	callId: string;
+	/** The credit hold of a Tedix-paid attempt; null when none was taken. */
+	reservationId: string | null;
+	providerId: string;
+	provider: VoiceProvider;
+	model: string;
+	payer: VoicePayer;
+	/** The Tedix rate scope that estimates an own-key attempt's cost. */
+	deploymentScope: string | null;
+}
+
 export interface RuntimeVoiceAdmission {
 	organizationId: string;
 	tediId: string;
 	userId?: string;
-	attempt: VoiceBillingAttempt;
+	request: VoiceRouteRequest;
 }
 
 export type RuntimeVoiceAdmissionResult =
-	| { reservationId: string }
-	| { refusal: Pick<VoiceBillingRefusal, "code" | "message" | "scope"> };
+	| { route: VoiceRoute; receipt: RuntimeVoiceReceipt }
+	| { route: null }
+	| { refusal: Pick<VoiceBillingRefusal, "code" | "message"> };
 
 export type RuntimeVoiceCompletion = {
 	organizationId: string;
-	reservationId: string;
+	tediId?: string;
+	receipt: RuntimeVoiceReceipt;
 } & ({ usage: VoiceUsageMeasurement } | { reason: string });
 
-export interface VoiceBilling {
-	/** Reserve credits for one provider attempt; throws when admission refuses. */
-	admit(attempt: VoiceBillingAttempt): Promise<VoiceBillingHold>;
-}
-
-/**
- * An admission refusal. `attempt` refuses only this provider and model (it has
- * no governed rate), so the next provider may still be tried; `call` refuses
- * the organization (credits, caps, subscription) and ends the call.
- */
+/** Admission refused the call: no route may run it, so nothing is sent. */
 export class VoiceBillingRefusal extends Error {
 	constructor(
 		readonly code: string,
 		message: string,
-		readonly scope: "attempt" | "call",
 	) {
 		super(message);
 		this.name = "VoiceBillingRefusal";
-	}
-}
-
-/**
- * Admit an attempt that has a fallback provider after it. Returns `null` when
- * only this attempt is refused, so the caller moves to the next provider; any
- * other refusal throws.
- */
-export async function admitWithFallback(
-	billing: VoiceBilling | undefined,
-	attempt: VoiceBillingAttempt,
-	channel: string,
-): Promise<{ hold: VoiceBillingHold | undefined } | null> {
-	try {
-		return { hold: await billing?.admit(attempt) };
-	} catch (error) {
-		if (!(error instanceof VoiceBillingRefusal) || error.scope !== "attempt")
-			throw error;
-		console.warn(
-			`[${channel}] ${attempt.provider}/${attempt.model} refused (${error.code}), trying the next provider`,
-		);
-		return null;
 	}
 }
 
@@ -188,4 +217,56 @@ export async function releaseVoiceHold(
 			`[${channel}] voice credit release failed: ${error instanceof Error ? error.message : String(error)}`,
 		);
 	}
+}
+
+/** More moves than any organization's Providers list can admit for one call. */
+const MAX_VOICE_ROUTES = 16;
+
+/**
+ * Run one speech call on admitted routes. Each attempt runs on the route
+ * admission gives; a failed attempt releases its hold and asks admission for
+ * the next route, which it may refuse. Without `billing` (a deployment with
+ * no Providers admission) Tedix's own routes run in order, unbilled.
+ */
+export async function runAdmittedVoiceCall<T>(
+	billing: VoiceBilling | undefined,
+	request: Omit<VoiceRouteRequest, "callId" | "after">,
+	channel: string,
+	call: (
+		route: VoiceRoute,
+	) => Promise<{ value: T; usage: VoiceUsageMeasurement }>,
+): Promise<{ value: T; route: VoiceRoute }> {
+	const callId = crypto.randomUUID();
+	const local: AdmittedVoiceRoute[] = request.candidates
+		.filter((candidate) => candidate.deploymentScope !== null)
+		.map((candidate) => ({
+			providerId: `tedix/${candidate.provider}`,
+			provider: candidate.provider,
+			model: candidate.model,
+			payer: "tedix",
+		}));
+	let after: VoiceRouteRequest["after"];
+	let failure: unknown = new Error(`[${channel}] no speech route is available`);
+	for (let attempt = 0; attempt < MAX_VOICE_ROUTES; attempt++) {
+		const route = billing
+			? await billing.admit({ ...request, callId, after })
+			: (local[attempt] ?? null);
+		if (!route) break;
+		const { hold, ...admitted } = route;
+		let outcome: { value: T; usage: VoiceUsageMeasurement };
+		try {
+			outcome = await call(admitted);
+		} catch (error) {
+			await releaseVoiceHold(hold, "provider_failed", channel);
+			console.warn(
+				`[${channel}] ${route.providerId} ${route.provider}/${route.model} failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			failure = error;
+			after = { providerId: route.providerId, reason: "provider_failed" };
+			continue;
+		}
+		await settleVoiceHold(hold, outcome.usage, channel);
+		return { value: outcome.value, route: admitted };
+	}
+	throw failure;
 }

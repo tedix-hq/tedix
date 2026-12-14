@@ -21,6 +21,12 @@ export const OWN_KEY_ATTEMPT_GATEWAY_ID = "provider-key-attempt";
  * never move Tedix credits, and count against that provider's spend limit.
  */
 export const PROVIDER_TEST_GATEWAY_ID = "provider-test";
+/**
+ * Ledger rows of speech calls (transcription, spoken replies) that an
+ * organization's own key paid. Like test calls they carry no execution and
+ * count against that key's spend limit.
+ */
+export const PROVIDER_VOICE_GATEWAY_ID = "provider-voice";
 
 type ProviderKeySpendParams = {
 	organizationId: string;
@@ -136,7 +142,7 @@ function directCallsWhere(
 	params: ProviderKeySpendParams,
 ) {
 	const instance = params.keyInstance;
-	const ownCall = (gatewayId: string, kind: "runner" | "test") =>
+	const ownCall = (gatewayId: string, kind: "runner" | "test" | "voice") =>
 		and(
 			eq(cost.gatewayId, gatewayId),
 			instance
@@ -158,6 +164,7 @@ function directCallsWhere(
 		or(
 			ownCall(OWN_KEY_ATTEMPT_GATEWAY_ID, "runner"),
 			ownCall(PROVIDER_TEST_GATEWAY_ID, "test"),
+			ownCall(PROVIDER_VOICE_GATEWAY_ID, "voice"),
 			bedrockMeter,
 		),
 	);

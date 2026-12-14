@@ -2,7 +2,7 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
 }));
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
 	beforeEach,
 	describe,
@@ -16,34 +16,51 @@ import { suspendBrowserAgentSeat } from "@tedix/db/queries/organization-members"
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { handleKernelVoiceTranscription } from "./voice-transcription-route";
 import { mintKernelWsToken } from "./ws-token";
 const transcribe = vi.hoisted(() => vi.fn());
-vi.mock("@tedix/voice/stt", () => ({
-	encodeBase64Audio: () => "audio-bytes",
+const policy = vi.hoisted(() => vi.fn());
+vi.mock("@tedix/voice/stt", async (original) => ({
+	...(await original<typeof import("@tedix/voice/stt")>()),
 	transcribeAudioAttachment: transcribe,
+}));
+vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	getOrganizationRunnerPolicy: policy,
+}));
+vi.mock("@tedix/db/queries/organization-secrets", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	getOrgSecret: async () => ({ encryptedValue: "sealed" }),
+}));
+vi.mock("@tedix/db/utils/secrets-encryption", async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	decryptSecret: async () => "fictional-azure-key",
 }));
 const ORG = "11111111-2222-3333-4444-555555555555",
 	KEY = "test-key";
 let env: CloudflareEnv;
 let sqlite: DatabaseSync;
 const URL = "https://api.tedix.dev/kernel/voice/transcribe";
+const { transcribeAudioAttachment: actualTranscribe } =
+	await vi.importActual<typeof import("@tedix/voice/stt")>("@tedix/voice/stt");
 beforeEach(async () => {
 	vi.resetAllMocks();
 	transcribe.mockResolvedValue({ text: "dictated text" });
-	sqlite = new DatabaseSync(":memory:");
+	policy.mockResolvedValue({});
+	// No governed voice rate is published in this database.
+	sqlite = createMigratedSqlite({ foreignKeys: false });
 	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(organizations, organizationMembers));
-	// Empty governed-rate table: no voice rate is published.
-	sqlite.exec(
-		`CREATE TABLE provider_model_rate_versions (id TEXT PRIMARY KEY, provider TEXT NOT NULL, model_id TEXT NOT NULL, deployment_scope TEXT NOT NULL, input_token_min INTEGER NOT NULL DEFAULT 0, input_token_max INTEGER, effective_from TEXT NOT NULL, input_microusd_per_million INTEGER NOT NULL, output_microusd_per_million INTEGER NOT NULL, cache_read_microusd_per_million INTEGER NOT NULL, cache_write_microusd_per_million INTEGER NOT NULL, currency TEXT NOT NULL, evidence_uri TEXT NOT NULL, evidence_digest TEXT NOT NULL, verified_at TEXT NOT NULL, published_at TEXT NOT NULL, published_by TEXT NOT NULL, change_reason TEXT NOT NULL, supersedes_rate_version_id TEXT)`,
-	);
 	env = {
 		DB: createD1Facade(sqlite),
 		PLATFORM_SERVICE_TOKEN: KEY,
+		SECRETS_MASTER_KEY: "fictional-master-key",
 		TEDIX_BILLING_SETTLEMENT_MODE: "external",
-	} as CloudflareEnv;
+		AI_GATEWAY_ACCOUNT_ID: "acct",
+		AI: {
+			run: vi.fn(async () => ({ text: "from tedix", words: [{ end: 1 }] })),
+		},
+	} as unknown as CloudflareEnv;
 	const db = createDbClient(env.DB);
 	await db.insert(organizations).values({
 		id: ORG,
@@ -146,32 +163,140 @@ describe("voice transcription", () => {
 			}),
 			{
 				gatewayMetadata: { orgId: ORG, source: "composer-dictation" },
-				billing: undefined,
+				billing: expect.objectContaining({ admit: expect.any(Function) }),
 			},
 		);
 	});
 	it("admits managed dictation against the organization's credits", async () => {
 		env.TEDIX_BILLING_SETTLEMENT_MODE = "managed";
-		transcribe.mockImplementationOnce(async (_env, _audio, options) => {
-			// No governed voice rate is published in this database.
-			await options.billing.admit({
-				provider: "workers-ai",
-				model: "@cf/openai/whisper",
-				deploymentScope: '["workers-ai","acct"]',
-				usageKind: "voice_stt",
-				unit: "seconds",
-				estimatedQuantity: 4,
-			});
-			return { text: "unreachable" };
-		});
+		transcribe.mockImplementationOnce(actualTranscribe);
 		const response = await handleKernelVoiceTranscription(
-			await upload(new File(["audio"], "clip.webm")),
+			await upload(new File(["audio"], "clip.webm", { type: "audio/webm" })),
 			env,
 		);
 		expect(response.status).toBe(403);
 		expect(await response.json()).toEqual({
 			error: "Inference blocked by billing policy: pricing_unavailable",
 			code: "pricing_unavailable",
+		});
+		expect(env.AI.run).not.toHaveBeenCalled();
+	});
+	describe("on the organization's Providers", () => {
+		const ownAzure = (extra: Record<string, unknown> = {}) => ({
+			providers: {
+				"key/azure-openai": {
+					name: "Team Azure",
+					kind: "api_key",
+					enabled: true,
+					billing: "Your own Azure account",
+					apiKey: {
+						vendor: "azure-openai",
+						endpoint: "https://fictional-team.openai.azure.com",
+						secretRef: "PROVIDER_AZURE_OPENAI_KEY",
+					},
+					efforts: [],
+					models: {},
+					...extra,
+				},
+			},
+		});
+		const requests: Array<{ url: string; apiKey: string | null }> = [];
+		function stubAzure(response: () => Response) {
+			requests.length = 0;
+			vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+				requests.push({
+					url: String(url),
+					apiKey: new Headers(init.headers).get("api-key"),
+				});
+				return response();
+			});
+			onTestFinished(() => vi.unstubAllGlobals());
+		}
+		const dictate = async () =>
+			handleKernelVoiceTranscription(
+				await upload(new File(["audio"], "clip.webm", { type: "audio/webm" })),
+				env,
+			);
+
+		it("transcribes on the organization's own key and records its tenant-paid usage", async () => {
+			transcribe.mockImplementationOnce(actualTranscribe);
+			policy.mockResolvedValue(ownAzure());
+			stubAzure(() => Response.json({ text: "from own key", duration: 2 }));
+			const response = await dictate();
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({
+				text: "from own key",
+				provider: "azure",
+			});
+			expect(requests).toEqual([
+				{
+					url: "https://fictional-team.openai.azure.com/openai/deployments/gpt-transcribe/audio/transcriptions?api-version=2025-01-01-preview",
+					apiKey: "fictional-azure-key",
+				},
+			]);
+			expect(env.AI.run).not.toHaveBeenCalled();
+			expect(
+				sqlite
+					.prepare(
+						`SELECT gateway_id AS gateway, source, provider_execution_id AS execution FROM tedi_call_costs`,
+					)
+					.all(),
+			).toEqual([
+				{
+					gateway: "provider-voice",
+					source: "key/azure-openai:voice",
+					execution: null,
+				},
+			]);
+		});
+
+		it("refuses a key at its spend limit and sends nothing", async () => {
+			transcribe.mockImplementationOnce(actualTranscribe);
+			policy.mockResolvedValue(ownAzure({ monthlySpendLimitUsd: 0 }));
+			stubAzure(() => Response.json({ text: "unreachable" }));
+			const response = await dictate();
+			expect(response.status).toBe(403);
+			expect(await response.json()).toMatchObject({
+				code: "provider_spend_limit_reached",
+			});
+			expect(requests).toEqual([]);
+			expect(env.AI.run).not.toHaveBeenCalled();
+		});
+
+		it("moves a failed own-key call to Tedix only when allowed, and records the move", async () => {
+			transcribe.mockImplementation(actualTranscribe);
+			vi.spyOn(console, "warn").mockImplementation(() => undefined);
+			vi.spyOn(console, "error").mockImplementation(() => undefined);
+			stubAzure(() => new Response("quota", { status: 429 }));
+			policy.mockResolvedValue(ownAzure());
+			expect((await dictate()).status).toBe(502);
+			expect(env.AI.run).not.toHaveBeenCalled();
+
+			policy.mockResolvedValue({
+				...ownAzure(),
+				providerFallback: "tedix_included",
+			});
+			const response = await dictate();
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({
+				text: "from tedix",
+				provider: "workers-ai",
+			});
+			expect(env.AI.run).toHaveBeenCalledOnce();
+			const moves = sqlite
+				.prepare(
+					`SELECT metadata FROM audit_delivery_outbox WHERE action = 'provider.transition'`,
+				)
+				.all() as Array<{ metadata: string }>;
+			expect(moves.map((row) => JSON.parse(row.metadata))).toEqual([
+				expect.objectContaining({
+					fromProvider: "key/azure-openai",
+					toProvider: "tedix/workers-ai",
+					fromPayer: "tenant",
+					toPayer: "tedix",
+					reason: "provider_failed",
+				}),
+			]);
 		});
 	});
 	it("returns a bounded provider failure", async () => {

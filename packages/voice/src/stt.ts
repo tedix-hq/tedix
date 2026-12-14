@@ -6,14 +6,13 @@
  * may still receive the raw attachment for their own media handling, but the
  * model-facing turn text gets the same Tedix-owned transcript block everywhere.
  *
- * Two providers behind one interface:
- *   1. Azure `gpt-transcribe` through the authenticated Tedix AI
- *      Gateway (preferred). Cloudflare Gateway BYOK supplies the Azure key;
- *      this package never receives or forwards the provider credential.
- *   2. Workers AI `@cf/openai/whisper` via the `AI` binding (no-key fallback).
- *
- * Azure is gateway-only. Missing Gateway configuration selects Workers AI;
- * there is intentionally no direct-Azure credential fallback.
+ * The organization's Providers admission picks each route (`./billing`):
+ *   - its own Azure OpenAI key: the same deployment name on its own resource,
+ *     called directly with its key;
+ *   - its own Workers AI key: `@cf/openai/whisper` on its own account;
+ *   - Tedix's Azure `gpt-transcribe` through the authenticated Tedix AI
+ *     Gateway (Gateway BYOK supplies Tedix's key; no direct-Azure fallback),
+ *     then Workers AI whisper via the `AI` binding.
  */
 
 import {
@@ -21,14 +20,13 @@ import {
 	resolveAiGatewayTransport,
 } from "@tedix/workers-ai/gateway-transport";
 import {
-	admitWithFallback,
 	azureVoiceDeploymentScope,
 	estimateAudioSeconds,
-	releaseVoiceHold,
-	settleVoiceHold,
+	runAdmittedVoiceCall,
 	VOICE_GATEWAY_CUSTOM_COST,
 	type VoiceBilling,
-	type VoiceBillingHold,
+	type VoiceRoute,
+	type VoiceRouteCandidate,
 	workersAiVoiceDeploymentScope,
 } from "./billing";
 
@@ -365,19 +363,22 @@ function validateAudioAttachment(attachment: AudioAttachment): Uint8Array {
 }
 
 /**
- * Build the gateway-only Azure transcription URL.
+ * Build the Azure transcription URL: Tedix's resource through the
+ * authenticated AI Gateway, or the organization's own resource directly.
  */
 function azureTranscriptionUrl(
 	env: VoiceSttEnv,
-	transport: AiGatewayTransport,
+	route: VoiceRoute,
+	transport: AiGatewayTransport | null,
 ): string {
-	const resource = env.AZURE_OPENAI_RESOURCE as string;
-	const deployment =
-		env.AZURE_OPENAI_STT_DEPLOYMENT ?? DEFAULT_AZURE_STT_DEPLOYMENT;
 	const apiVersion =
 		env.AZURE_OPENAI_STT_API_VERSION ?? DEFAULT_AZURE_STT_API_VERSION;
 	const query = `?api-version=${encodeURIComponent(apiVersion)}`;
-	return `${transport.providerRoot}/${resource}/${deployment}/audio/transcriptions${query}`;
+	const deployment = encodeURIComponent(route.model);
+	if (route.tenant)
+		return `https://${route.tenant.resource}.openai.azure.com/openai/deployments/${deployment}/audio/transcriptions${query}`;
+	const resource = env.AZURE_OPENAI_RESOURCE as string;
+	return `${transport!.providerRoot}/${resource}/${deployment}/audio/transcriptions${query}`;
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -388,16 +389,17 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 
 async function transcribeAzure(
 	env: VoiceSttEnv,
+	route: VoiceRoute,
 	bytes: Uint8Array,
 	attachment: AudioAttachment,
 	metadata?: VoiceGatewayMetadata,
 	language?: string,
 ): Promise<ProviderTranscript> {
-	const transport = azureSttTransport(env);
-	if (!transport) {
+	const transport = route.tenant ? null : azureSttTransport(env);
+	if (!route.tenant && !transport) {
 		throw new SttError("Azure STT requires authenticated AI Gateway BYOK");
 	}
-	const url = azureTranscriptionUrl(env, transport);
+	const url = azureTranscriptionUrl(env, route, transport);
 	const form = new FormData();
 	const fileName = attachment.fileName || "audio.wav";
 	form.append(
@@ -409,23 +411,26 @@ async function transcribeAzure(
 	);
 	const languageHint = /^[a-z]{2,3}$/i.test(language ?? "") ? language : null;
 	if (languageHint) form.append("language", languageHint);
-	form.append(
-		"model",
-		env.AZURE_OPENAI_STT_DEPLOYMENT ?? DEFAULT_AZURE_STT_DEPLOYMENT,
-	);
+	form.append("model", route.model);
+	const headers: Record<string, string> = route.tenant
+		? // The organization's own key pays; the call goes to its resource.
+			{ "api-key": route.tenant.apiKey }
+		: {
+				// On the binding transport this is the pre-authenticated sentinel.
+				"cf-aig-authorization": `Bearer ${transport!.authorization}`,
+				"cf-aig-metadata": JSON.stringify(
+					gatewayMetadata("voice-stt", metadata),
+				),
+				// Missing stored BYOK credentials must fail rather than change the payer.
+				"cf-aig-no-wholesale": "true",
+				"cf-aig-custom-cost": VOICE_GATEWAY_CUSTOM_COST,
+			};
+	const send = transport ? transport.fetch.bind(transport) : fetch;
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), AZURE_STT_TIMEOUT_MS);
 	let res: Response;
 	try {
-		const headers: Record<string, string> = {
-			// On the binding transport this is the pre-authenticated sentinel.
-			"cf-aig-authorization": `Bearer ${transport.authorization}`,
-			"cf-aig-metadata": JSON.stringify(gatewayMetadata("voice-stt", metadata)),
-			// Missing stored BYOK credentials must fail rather than change the payer.
-			"cf-aig-no-wholesale": "true",
-			"cf-aig-custom-cost": VOICE_GATEWAY_CUSTOM_COST,
-		};
-		res = await transport.fetch(url, {
+		res = await send(url, {
 			method: "POST",
 			headers,
 			body: form,
@@ -464,11 +469,45 @@ async function transcribeAzure(
 	};
 }
 
-async function transcribeWorkersAi(
+/** Whisper's output on the binding, or `result` of its REST response. */
+async function runWorkersAiWhisper(
 	env: VoiceSttEnv,
+	route: VoiceRoute,
 	bytes: Uint8Array,
 	metadata?: VoiceGatewayMetadata,
-): Promise<ProviderTranscript> {
+): Promise<{ text?: unknown; words?: Array<{ end?: unknown }> }> {
+	if (route.tenant) {
+		// The organization's own Cloudflare account and token run the model.
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), AZURE_STT_TIMEOUT_MS);
+		let res: Response;
+		try {
+			res = await fetch(
+				`${WORKERS_AI_KEY_ORIGIN}/client/v4/accounts/${encodeURIComponent(route.tenant.resource)}/ai/run/${route.model}`,
+				{
+					method: "POST",
+					headers: {
+						authorization: `Bearer ${route.tenant.apiKey}`,
+						"content-type": "application/octet-stream",
+					},
+					body: toArrayBuffer(bytes),
+					signal: controller.signal,
+				},
+			);
+		} catch (err) {
+			throw new SttError(
+				`Workers AI whisper request failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		} finally {
+			clearTimeout(timer);
+		}
+		if (!res.ok)
+			throw new SttError(`Workers AI whisper failed (${res.status})`);
+		const json = (await res.json().catch(() => null)) as {
+			result?: { text?: unknown; words?: Array<{ end?: unknown }> };
+		} | null;
+		return json?.result ?? {};
+	}
 	// `@cf/openai/whisper` wants an int array of the raw audio bytes.
 	const audio: number[] = Array.from(bytes);
 	// AI Gateway for Workers AI rides the binding's `gateway` option.
@@ -480,10 +519,26 @@ async function transcribeWorkersAi(
 				},
 			}
 		: undefined;
-	const out = (await env.AI.run(WORKERS_AI_STT_MODEL, { audio }, options)) as {
+	const ai = env.AI as unknown as {
+		run(
+			model: string,
+			input: Record<string, unknown>,
+			options?: Record<string, unknown>,
+		): Promise<unknown>;
+	};
+	return (await ai.run(route.model, { audio }, options)) as {
 		text?: unknown;
 		words?: Array<{ end?: unknown }>;
 	};
+}
+
+async function transcribeWorkersAi(
+	env: VoiceSttEnv,
+	route: VoiceRoute,
+	bytes: Uint8Array,
+	metadata?: VoiceGatewayMetadata,
+): Promise<ProviderTranscript> {
+	const out = await runWorkersAiWhisper(env, route, bytes, metadata);
 	if (typeof out.text !== "string") {
 		throw new SttError("Workers AI whisper returned no transcript text");
 	}
@@ -503,49 +558,48 @@ async function transcribeWorkersAi(
 }
 
 const WORKERS_AI_STT_MODEL = "@cf/openai/whisper";
+const WORKERS_AI_KEY_ORIGIN = "https://api.cloudflare.com";
 
 export interface TranscribeOptions {
 	gatewayMetadata?: VoiceGatewayMetadata;
 	language?: string;
-	/** Credit admission for each provider attempt; see `./billing`. */
+	/** Providers admission for each attempt; see `./billing`. */
 	billing?: VoiceBilling;
 }
 
-/** Run one provider attempt inside its credit hold. */
-async function billedAttempt(
-	hold: VoiceBillingHold | undefined,
-	estimatedSeconds: number,
-	call: () => Promise<ProviderTranscript>,
-): Promise<ProviderTranscript> {
-	let result: ProviderTranscript;
-	try {
-		result = await call();
-	} catch (error) {
-		await releaseVoiceHold(hold, "provider_failed", "voice-stt");
-		throw error;
-	}
-	await settleVoiceHold(
-		hold,
-		result.seconds === null
-			? { quantity: estimatedSeconds, measured: false }
-			: { quantity: result.seconds, measured: true },
-		"voice-stt",
-	);
-	return result;
+/** The vendors and models this Worker can transcribe on, first choice first. */
+export function sttRouteCandidates(env: VoiceSttEnv): VoiceRouteCandidate[] {
+	const deployment =
+		env.AZURE_OPENAI_STT_DEPLOYMENT ?? DEFAULT_AZURE_STT_DEPLOYMENT;
+	return [
+		{
+			provider: "azure-openai",
+			model: deployment,
+			deploymentScope: hasAzureStt(env)
+				? azureVoiceDeploymentScope(
+						env,
+						env.AZURE_OPENAI_RESOURCE as string,
+						deployment,
+					)
+				: null,
+		},
+		{
+			provider: "workers-ai",
+			model: WORKERS_AI_STT_MODEL,
+			deploymentScope: workersAiVoiceDeploymentScope(env),
+		},
+	];
 }
 
 /**
- * Transcribe a single audio attachment to text. Azure is preferred when its
- * creds exist; on an Azure error/timeout we FALL BACK to Workers AI whisper at
- * runtime rather than letting a slow/broken Azure endpoint sink the
- * voice note — `env.AI` is always present, so whisper is always reachable.
- * Throws {@link SttError} only when BOTH providers fail (or validation fails) —
- * callers fail soft (dispatch the turn with a clear "[audio transcription
- * failed]" note rather than dropping the message).
- *
- * With `billing`, each provider attempt is admitted against the organization's
- * credits first. An organization refusal throws and skips the fallback; an
- * unpriced Azure deployment falls through to Workers AI.
+ * Transcribe a single audio attachment to text on the routes the
+ * organization's Providers admit: its own Azure OpenAI or Workers AI key, or
+ * Tedix's Azure `gpt-transcribe` and then Workers AI whisper. A failed
+ * attempt moves to the next route only when admission admits the move; an
+ * admission refusal throws before any provider request.
+ * Throws {@link SttError} when every admitted route fails (or validation
+ * fails) — callers fail soft (dispatch the turn with a clear "[audio
+ * transcription failed]" note rather than dropping the message).
  */
 export async function transcribeAudioAttachment(
 	env: VoiceSttEnv,
@@ -554,61 +608,45 @@ export async function transcribeAudioAttachment(
 ): Promise<TranscriptionResult> {
 	const bytes = validateAudioAttachment(attachment);
 	const estimatedSeconds = estimateAudioSeconds(bytes.length);
-	if (hasAzureStt(env)) {
-		const deployment =
-			env.AZURE_OPENAI_STT_DEPLOYMENT ?? DEFAULT_AZURE_STT_DEPLOYMENT;
-		const admitted = await admitWithFallback(
-			options?.billing,
-			{
-				provider: "azure-openai",
-				model: deployment,
-				deploymentScope: azureVoiceDeploymentScope(
-					env,
-					env.AZURE_OPENAI_RESOURCE as string,
-					deployment,
-				),
-				usageKind: "voice_stt",
-				unit: "seconds",
-				estimatedQuantity: estimatedSeconds,
-			},
-			"voice-stt",
-		);
-		if (admitted) {
-			try {
-				const { text } = await billedAttempt(
-					admitted.hold,
-					estimatedSeconds,
-					() =>
-						transcribeAzure(
+	const { value, route } = await runAdmittedVoiceCall(
+		options?.billing,
+		{
+			usageKind: "voice_stt",
+			unit: "seconds",
+			estimatedQuantity: estimatedSeconds,
+			candidates: sttRouteCandidates(env),
+		},
+		"voice-stt",
+		async (admitted) => {
+			const transcript =
+				admitted.provider === "azure-openai"
+					? await transcribeAzure(
 							env,
+							admitted,
 							bytes,
 							attachment,
 							options?.gatewayMetadata,
 							options?.language,
-						),
-				);
-				return { text: text.trim(), provider: "azure" };
-			} catch (azureErr) {
-				const reason =
-					azureErr instanceof Error ? azureErr.message : String(azureErr);
-				console.warn(
-					`[voice-stt] Azure STT failed, falling back to Workers AI whisper: ${reason}`,
-				);
-			}
-		}
-	}
-	const hold = await options?.billing?.admit({
-		provider: "workers-ai",
-		model: WORKERS_AI_STT_MODEL,
-		deploymentScope: workersAiVoiceDeploymentScope(env),
-		usageKind: "voice_stt",
-		unit: "seconds",
-		estimatedQuantity: estimatedSeconds,
-	});
-	const { text } = await billedAttempt(hold, estimatedSeconds, () =>
-		transcribeWorkersAi(env, bytes, options?.gatewayMetadata),
+						)
+					: await transcribeWorkersAi(
+							env,
+							admitted,
+							bytes,
+							options?.gatewayMetadata,
+						);
+			return {
+				value: transcript.text,
+				usage:
+					transcript.seconds === null
+						? { quantity: estimatedSeconds, measured: false }
+						: { quantity: transcript.seconds, measured: true },
+			};
+		},
 	);
-	return { text: text.trim(), provider: "workers-ai" };
+	return {
+		text: value.trim(),
+		provider: route.provider === "azure-openai" ? "azure" : "workers-ai",
+	};
 }
 
 /**

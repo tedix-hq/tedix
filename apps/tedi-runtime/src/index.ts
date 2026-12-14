@@ -29,7 +29,6 @@ import {
 import { setD1LedgerOrganization, withD1Ledger } from "@tedix/db/slow-query";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import { requireUnrestrictedModelEgress } from "./unrouted-model-egress";
 import { mountEmbeddedCapability } from "@tedix/chat-transport/embedded-mount";
 import {
 	isServiceBinding,
@@ -650,11 +649,6 @@ const worker = {
 					{ status: 413, headers: corsHeaders },
 				);
 			try {
-				await requireUnrestrictedModelEgress(
-					env,
-					tedi.orgId ?? "",
-					"Speech transcription",
-				);
 				const result = await transcribeAudioAttachment(
 					env as unknown as Parameters<typeof transcribeAudioAttachment>[0],
 					{

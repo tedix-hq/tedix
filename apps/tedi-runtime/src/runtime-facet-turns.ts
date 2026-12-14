@@ -1,4 +1,3 @@
-import { requireUnrestrictedModelEgress } from "./unrouted-model-egress";
 import { type TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
 import {
@@ -187,12 +186,6 @@ export const runtimeFacetTurns = {
 		},
 	): Promise<{ content: string; images: TurnImagePart[] }> {
 		const hasAudio = attachments?.some((a) => a.type === "audio");
-		if (hasAudio)
-			await requireUnrestrictedModelEgress(
-				this.env,
-				this.state.orgId!,
-				"Speech transcription",
-			);
 		const hasImage = attachments?.some(
 			(a) => a.type === "image" || a.mimeType.startsWith("image/"),
 		);

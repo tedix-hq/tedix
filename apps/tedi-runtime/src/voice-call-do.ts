@@ -35,16 +35,9 @@ import {
  */
 
 import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing";
-import {
-	releaseVoiceHold,
-	settleVoiceHold,
-	workersAiVoiceDeploymentScope,
-} from "@tedix/voice/billing";
+import { releaseVoiceHold, settleVoiceHold } from "@tedix/voice/billing";
 import { ACTING_USER_HEADER } from "./mcp-authorization";
-import {
-	billStreamingTranscription,
-	runtimeVoiceBilling,
-} from "./voice-billing";
+import { admitLiveVoice, billStreamingTranscription } from "./voice-billing";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import {
 	createInstrumentedVoiceTranscriber,
@@ -239,11 +232,8 @@ export class VoiceCallDO extends VoiceAgentBase {
 				if (!callCtx) throw new Error("Missing attribution for live speech");
 				const ai = this.rawAi(() => callCtx.organizationId);
 				const quantity = Math.max(1, text.length);
-				const billing = runtimeVoiceBilling(this.env, callCtx);
-				const hold = await billing?.admit({
-					provider: "workers-ai",
+				const hold = await admitLiveVoice(this.env, callCtx, {
 					model,
-					deploymentScope: workersAiVoiceDeploymentScope(this.env),
 					usageKind: "voice_tts",
 					unit: "characters",
 					estimatedQuantity: quantity,

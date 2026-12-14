@@ -1,4 +1,3 @@
-import { requireUnrestrictedModelEgress } from "../services/unrouted-model-egress";
 import {
 	createVoiceBilling,
 	VoiceCreditRefusal,
@@ -6,7 +5,6 @@ import {
 import { encodeBase64Audio, transcribeAudioAttachment } from "@tedix/voice/stt";
 import { authenticateKernelEdge } from "./edge-auth";
 import { logKernelVoiceFailure } from "./kernel-voice-log";
-import { coreDb } from "@tedix/db/core-store/scope";
 
 const MAX_DICTATION_BYTES = 25 * 1024 * 1024;
 
@@ -31,11 +29,6 @@ export async function handleKernelVoiceTranscription(
 			{ status: 413 },
 		);
 	try {
-		await requireUnrestrictedModelEgress(
-			coreDb(env),
-			auth.identity.organizationId,
-			"Speech transcription",
-		);
 		const result = await transcribeAudioAttachment(
 			env as unknown as Parameters<typeof transcribeAudioAttachment>[0],
 			{

@@ -3,22 +3,26 @@ import {
 	type RuntimeVoiceAdmissionResult,
 	type RuntimeVoiceCompletion,
 	type VoiceBilling,
+	type VoiceRouteRequest,
 	VoiceBillingRefusal,
 	releaseVoiceHold,
 	settleVoiceHold,
 	workersAiVoiceDeploymentScope,
 } from "@tedix/voice/billing";
 
+/**
+ * Providers admission for a runtime speech call, decided by the API: the
+ * organization's own key or Tedix's account, residency on that route, spend
+ * limits and credit caps, and any move after a failed route.
+ */
 export function runtimeVoiceBilling(
-	env: Pick<Cloudflare.Env, "API_SERVICE" | "TEDIX_BILLING_SETTLEMENT_MODE">,
-	subject: Omit<RuntimeVoiceAdmission, "attempt">,
-): VoiceBilling | undefined {
-	const mode = env.TEDIX_BILLING_SETTLEMENT_MODE;
-	if (mode === "external" || mode === "disabled") return undefined;
+	env: Pick<Cloudflare.Env, "API_SERVICE">,
+	subject: Omit<RuntimeVoiceAdmission, "request">,
+): VoiceBilling {
 	return {
-		async admit(attempt) {
-			if (mode !== "managed" || !env.API_SERVICE || !subject.organizationId)
-				throw new Error("Voice credit admission is unavailable");
+		async admit(request) {
+			if (!env.API_SERVICE || !subject.organizationId)
+				throw new Error("Voice admission is unavailable");
 			const api = env.API_SERVICE as unknown as {
 				reserveRuntimeVoice(
 					input: RuntimeVoiceAdmission,
@@ -29,22 +33,61 @@ export function runtimeVoiceBilling(
 				organizationId: subject.organizationId,
 				tediId: subject.tediId,
 				userId: subject.userId,
-				attempt,
+				request,
 			});
 			if ("refusal" in decision) {
-				const { code, message, scope } = decision.refusal;
-				throw new VoiceBillingRefusal(code, message, scope);
+				const { code, message } = decision.refusal;
+				throw new VoiceBillingRefusal(code, message);
 			}
+			if (!decision.route) return null;
 			const receipt = {
 				organizationId: subject.organizationId,
-				reservationId: decision.reservationId,
+				tediId: subject.tediId,
+				receipt: decision.receipt,
 			};
 			return {
-				settle: (usage) => api.finishRuntimeVoice({ ...receipt, usage }),
-				release: (reason) => api.finishRuntimeVoice({ ...receipt, reason }),
+				...decision.route,
+				hold: {
+					settle: (usage) => api.finishRuntimeVoice({ ...receipt, usage }),
+					release: (reason) => api.finishRuntimeVoice({ ...receipt, reason }),
+				},
 			};
 		},
 	};
+}
+
+/**
+ * Admit a live-call attempt, which can run only on Tedix's Workers AI.
+ * Deployments that settle credits elsewhere record live usage themselves.
+ */
+export async function admitLiveVoice(
+	env: Pick<Cloudflare.Env, "API_SERVICE" | "TEDIX_BILLING_SETTLEMENT_MODE"> & {
+		AI_GATEWAY_ACCOUNT_ID?: string;
+	},
+	subject: Omit<RuntimeVoiceAdmission, "request">,
+	request: Pick<
+		VoiceRouteRequest,
+		"usageKind" | "unit" | "estimatedQuantity"
+	> & { model: string },
+) {
+	const mode = env.TEDIX_BILLING_SETTLEMENT_MODE;
+	if (mode === "external" || mode === "disabled") return undefined;
+	const route = await runtimeVoiceBilling(env, subject).admit({
+		callId: crypto.randomUUID(),
+		usageKind: request.usageKind,
+		unit: request.unit,
+		estimatedQuantity: request.estimatedQuantity,
+		candidates: [
+			{
+				provider: "workers-ai",
+				model: request.model,
+				deploymentScope: workersAiVoiceDeploymentScope(env),
+			},
+		],
+		ownKeys: false,
+	});
+	if (!route) throw new Error("Live voice has no admitted route");
+	return route.hold;
 }
 
 type WorkersAiRunner = {
@@ -62,23 +105,20 @@ const MAX_STREAM_SECONDS = 300;
 export function billStreamingTranscription(
 	ai: WorkersAiRunner,
 	env: Cloudflare.Env,
-	subject: Omit<RuntimeVoiceAdmission, "attempt"> | undefined,
+	subject: Omit<RuntimeVoiceAdmission, "request"> | undefined,
 	waitUntil: (work: Promise<void>) => void,
 ): WorkersAiRunner {
 	return {
 		async run(model, input, options) {
 			if (!subject)
 				throw new Error("Missing attribution for live transcription");
-			const billing = runtimeVoiceBilling(env, subject);
-			if (!billing) return ai.run(model, input, options);
-			const hold = await billing.admit({
-				provider: "workers-ai",
+			const hold = await admitLiveVoice(env, subject, {
 				model,
-				deploymentScope: workersAiVoiceDeploymentScope(env),
 				usageKind: "voice_stt",
 				unit: "seconds",
 				estimatedQuantity: MAX_STREAM_SECONDS,
 			});
+			if (!hold) return ai.run(model, input, options);
 			let result: unknown;
 			try {
 				result = await ai.run(model, input, options);

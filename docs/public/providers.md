@@ -109,6 +109,23 @@ A call pinned to one key, such as a coding route that names one key, stays
 on that key. Each move is written to the organization's audit log as
 `provider.transition`, with the provider and payer before and after.
 
+## Speech: dictation, voice notes and spoken replies
+
+Speech uses the same providers. When you have an **Azure OpenAI** or
+**Cloudflare Workers AI** key on, transcription of dictation and voice
+notes and spoken replies run on that key, in the order the page shows, and
+your key pays. An Azure key needs a deployment named after the speech model,
+for example `gpt-transcribe` for transcription and `gpt-4o-mini-tts` for
+spoken replies. Without such a key, speech runs on Tedix's account and is
+billed to your credits.
+
+The same rules apply as for other calls. A key at its spend limit is
+skipped. When your key fails, speech moves to Tedix only if **Fall back to
+Tedix included** is on, and each move is written to the audit log as
+`provider.transition`. Live voice calls always run on Tedix's account. If
+your organization requires EU processing, Tedix sends no audio to any
+provider, because no speech route is verified for EU processing yet.
+
 ## Add your own key
 
 1. Open **Settings > Providers** and choose **Add provider > Your key**.
@@ -123,9 +140,9 @@ on that key. Each move is written to the organization's audit log as
      **API key**. Add the **Base model ID** if it differs from the deployment
      name.
    - **Cloudflare Workers AI**: the **Account id** and an **API token**. Calls
-     to fixed Workers AI models, such as `@cf/openai/gpt-oss-120b`, then run
-     on your Cloudflare account with your token. Auto Router calls still run
-     on Tedix's account and use Tedix credits.
+     to fixed Workers AI models, such as `@cf/openai/gpt-oss-120b`, and speech
+     (see above) then run on your Cloudflare account with your token. Auto
+     Router calls still run on Tedix's account and use Tedix credits.
 5. Save. Tedix stores the key encrypted and makes one short test call.
    The call goes straight to the key's vendor, account and region, and
    your key pays for it. It counts toward the provider's monthly spend

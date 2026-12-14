@@ -4,19 +4,15 @@
  * Used by the API voice router and Agent-runtime speech endpoint. Callers
  * own playback and caching; this helper synthesizes one response per call.
  *
- * Two providers behind one interface
- * (mirrors stt.ts's Azure-preferred-with-Workers-AI-fallback shape):
- *   1. Azure `gpt-4o-mini-tts` through the authenticated Tedix AI Gateway.
- *      Cloudflare Gateway BYOK supplies the Azure key.
- *   2. Workers AI `@cf/deepgram/aura-1` via the `AI` binding (no-key fallback) —
- *      the SAME TTS the live-call pipeline uses.
- *
- * On any Azure error/timeout we fall back to Workers AI Aura at runtime, so a
- * slow/broken Azure endpoint can't sink the spoken reply. `env.AI` is always
- * present, so Aura is always reachable.
- *
- * Azure is gateway-only. Missing Gateway configuration selects Workers AI;
- * there is intentionally no direct-Azure credential fallback.
+ * The organization's Providers admission picks each route (`./billing`),
+ * as in stt.ts:
+ *   - its own Azure OpenAI key: the same deployment name on its own resource;
+ *   - its own Workers AI key: `@cf/deepgram/aura-1` on its own account;
+ *   - Tedix's Azure `gpt-4o-mini-tts` through the authenticated Tedix AI
+ *     Gateway (Gateway BYOK supplies Tedix's key; no direct-Azure fallback),
+ *     then Workers AI Aura via the `AI` binding — the SAME TTS the live-call
+ *     pipeline uses.
+ * A failed attempt moves to the next route only when admission admits it.
  */
 
 import {
@@ -24,14 +20,12 @@ import {
 	resolveAiGatewayTransport,
 } from "@tedix/workers-ai/gateway-transport";
 import {
-	admitWithFallback,
 	azureVoiceDeploymentScope,
-	releaseVoiceHold,
-	settleVoiceHold,
+	runAdmittedVoiceCall,
 	VOICE_GATEWAY_CUSTOM_COST,
 	type VoiceBilling,
-	type VoiceBillingAttempt,
-	type VoiceBillingHold,
+	type VoiceRoute,
+	type VoiceRouteCandidate,
 	workersAiVoiceDeploymentScope,
 } from "./billing";
 
@@ -88,7 +82,7 @@ export interface SynthesizeOptions {
 	voice?: string;
 	/** Flat primitive Gateway metadata; up to three entries reach the Gateway. */
 	gatewayMetadata?: Record<string, string | number | boolean | undefined>;
-	/** Credit admission for each provider attempt; see `./billing`. */
+	/** Providers admission for each attempt; see `./billing`. */
 	billing?: VoiceBilling;
 }
 
@@ -124,15 +118,17 @@ export function clampTtsText(text: string): string {
 
 function azureSpeechUrl(
 	env: VoiceTtsEnv,
-	transport: AiGatewayTransport,
+	route: VoiceRoute,
+	transport: AiGatewayTransport | null,
 ): string {
-	const resource = env.AZURE_OPENAI_RESOURCE as string;
-	const deployment =
-		env.AZURE_OPENAI_TTS_DEPLOYMENT ?? DEFAULT_AZURE_TTS_DEPLOYMENT;
 	const apiVersion =
 		env.AZURE_OPENAI_TTS_API_VERSION ?? DEFAULT_AZURE_TTS_API_VERSION;
 	const query = `?api-version=${encodeURIComponent(apiVersion)}`;
-	return `${transport.providerRoot}/${resource}/${deployment}/audio/speech${query}`;
+	const deployment = encodeURIComponent(route.model);
+	if (route.tenant)
+		return `https://${route.tenant.resource}.openai.azure.com/openai/deployments/${deployment}/audio/speech${query}`;
+	const resource = env.AZURE_OPENAI_RESOURCE as string;
+	return `${transport!.providerRoot}/${resource}/${deployment}/audio/speech${query}`;
 }
 
 /** Characters billed for one synthesis: Unicode code points of the input. */
@@ -172,35 +168,42 @@ function gatewayMetadata(
 }
 
 const WORKERS_AI_TTS_MODEL = "@cf/deepgram/aura-1";
+const WORKERS_AI_KEY_ORIGIN = "https://api.cloudflare.com";
 
 async function synthesizeAzure(
 	env: VoiceTtsEnv,
+	route: VoiceRoute,
 	text: string,
 	voice: string | undefined,
 	metadata: GatewayMetadata,
 ): Promise<Uint8Array> {
-	const transport = azureTtsTransport(env);
-	if (!transport) {
+	const transport = route.tenant ? null : azureTtsTransport(env);
+	if (!route.tenant && !transport) {
 		throw new TtsError("Azure TTS requires authenticated AI Gateway BYOK");
 	}
-	const url = azureSpeechUrl(env, transport);
-	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), AZURE_TTS_TIMEOUT_MS);
-	let res: Response;
-	try {
-		res = await transport.fetch(url, {
-			method: "POST",
-			headers: {
+	const url = azureSpeechUrl(env, route, transport);
+	const headers: Record<string, string> = route.tenant
+		? // The organization's own key pays; the call goes to its resource.
+			{ "api-key": route.tenant.apiKey, "Content-Type": "application/json" }
+		: {
 				// On the binding transport this is the pre-authenticated sentinel.
-				"cf-aig-authorization": `Bearer ${transport.authorization}`,
+				"cf-aig-authorization": `Bearer ${transport!.authorization}`,
 				"cf-aig-metadata": JSON.stringify(metadata),
 				// Missing stored BYOK credentials must fail rather than change the payer.
 				"cf-aig-no-wholesale": "true",
 				"cf-aig-custom-cost": VOICE_GATEWAY_CUSTOM_COST,
 				"Content-Type": "application/json",
-			},
+			};
+	const send = transport ? transport.fetch.bind(transport) : fetch;
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), AZURE_TTS_TIMEOUT_MS);
+	let res: Response;
+	try {
+		res = await send(url, {
+			method: "POST",
+			headers,
 			body: JSON.stringify({
-				model: env.AZURE_OPENAI_TTS_DEPLOYMENT ?? DEFAULT_AZURE_TTS_DEPLOYMENT,
+				model: route.model,
 				input: text,
 				voice: voice ?? env.AZURE_OPENAI_TTS_VOICE ?? DEFAULT_AZURE_TTS_VOICE,
 				response_format: "mp3",
@@ -244,12 +247,40 @@ async function coerceAudioBytes(out: unknown): Promise<Uint8Array> {
 	throw new TtsError("Workers AI TTS returned no recognizable audio");
 }
 
-async function synthesizeWorkersAi(
+async function runWorkersAiAura(
 	env: VoiceTtsEnv,
-	text: string,
-	voice: string | undefined,
+	route: VoiceRoute,
+	input: { text: string; speaker: string },
 	metadata: GatewayMetadata,
-): Promise<Uint8Array> {
+): Promise<unknown> {
+	if (route.tenant) {
+		// The organization's own Cloudflare account and token run the model.
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), AZURE_TTS_TIMEOUT_MS);
+		try {
+			const res = await fetch(
+				`${WORKERS_AI_KEY_ORIGIN}/client/v4/accounts/${encodeURIComponent(route.tenant.resource)}/ai/run/${route.model}`,
+				{
+					method: "POST",
+					headers: {
+						authorization: `Bearer ${route.tenant.apiKey}`,
+						"content-type": "application/json",
+					},
+					body: JSON.stringify(input),
+					signal: controller.signal,
+				},
+			);
+			if (!res.ok) throw new TtsError(`Workers AI Aura failed (${res.status})`);
+			return res;
+		} catch (err) {
+			if (err instanceof TtsError) throw err;
+			throw new TtsError(
+				`Workers AI Aura request failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
 	const options = hasAiGateway(env)
 		? {
 				gateway: {
@@ -268,10 +299,21 @@ async function synthesizeWorkersAi(
 			options?: Record<string, unknown>,
 		): Promise<unknown>;
 	};
-	const out = await ai.run(
-		WORKERS_AI_TTS_MODEL,
+	return ai.run(route.model, input, options);
+}
+
+async function synthesizeWorkersAi(
+	env: VoiceTtsEnv,
+	route: VoiceRoute,
+	text: string,
+	voice: string | undefined,
+	metadata: GatewayMetadata,
+): Promise<Uint8Array> {
+	const out = await runWorkersAiAura(
+		env,
+		route,
 		{ text, speaker: voice ?? DEFAULT_AURA_SPEAKER },
-		options,
+		metadata,
 	);
 	const bytes = await coerceAudioBytes(out);
 	if (bytes.byteLength === 0) {
@@ -280,14 +322,36 @@ async function synthesizeWorkersAi(
 	return bytes;
 }
 
+/** The vendors and models this Worker can synthesize on, first choice first. */
+export function ttsRouteCandidates(env: VoiceTtsEnv): VoiceRouteCandidate[] {
+	const deployment =
+		env.AZURE_OPENAI_TTS_DEPLOYMENT ?? DEFAULT_AZURE_TTS_DEPLOYMENT;
+	return [
+		{
+			provider: "azure-openai",
+			model: deployment,
+			deploymentScope: hasAzureTts(env)
+				? azureVoiceDeploymentScope(
+						env,
+						env.AZURE_OPENAI_RESOURCE as string,
+						deployment,
+					)
+				: null,
+		},
+		{
+			provider: "workers-ai",
+			model: WORKERS_AI_TTS_MODEL,
+			deploymentScope: workersAiVoiceDeploymentScope(env),
+		},
+	];
+}
+
 /**
- * Synthesize ONE spoken rendition of `text`. Azure is preferred when its creds
- * exist; on an Azure error/timeout we fall back to Workers AI Aura at runtime.
- * Throws {@link TtsError} only when BOTH providers fail — the caller fails soft.
- *
- * With `billing`, each provider attempt is admitted against the organization's
- * credits for its input characters first. An organization refusal throws and
- * skips the fallback; an unpriced Azure deployment falls through to Aura.
+ * Synthesize ONE spoken rendition of `text` on the routes the organization's
+ * Providers admit (see the module comment). A failed attempt moves to the
+ * next route only when admission admits the move; an admission refusal
+ * throws before any provider request. Throws {@link TtsError} when every
+ * admitted route fails — the caller fails soft.
  */
 export async function synthesizeSpeech(
 	env: VoiceTtsEnv,
@@ -297,72 +361,32 @@ export async function synthesizeSpeech(
 	if (!text) throw new TtsError("text is required");
 	const characters = ttsCharacterCount(text);
 	const metadata = gatewayMetadata(opts.gatewayMetadata, characters);
-	const attempt = (
-		billed: Pick<VoiceBillingAttempt, "provider" | "model" | "deploymentScope">,
-	): VoiceBillingAttempt => ({
-		...billed,
-		usageKind: "voice_tts",
-		unit: "characters",
-		estimatedQuantity: characters,
-	});
-	const billedCall = async (
-		hold: VoiceBillingHold | undefined,
-		call: () => Promise<Uint8Array>,
-	): Promise<Uint8Array> => {
-		let audio: Uint8Array;
-		try {
-			audio = await call();
-		} catch (error) {
-			await releaseVoiceHold(hold, "provider_failed", "voice-tts");
-			throw error;
-		}
-		await settleVoiceHold(
-			hold,
-			{ quantity: characters, measured: true },
-			"voice-tts",
-		);
-		return audio;
-	};
-	if (hasAzureTts(env)) {
-		const deployment =
-			env.AZURE_OPENAI_TTS_DEPLOYMENT ?? DEFAULT_AZURE_TTS_DEPLOYMENT;
-		const admitted = await admitWithFallback(
-			opts.billing,
-			attempt({
-				provider: "azure-openai",
-				model: deployment,
-				deploymentScope: azureVoiceDeploymentScope(
-					env,
-					env.AZURE_OPENAI_RESOURCE as string,
-					deployment,
-				),
-			}),
-			"voice-tts",
-		);
-		if (admitted) {
-			try {
-				const audio = await billedCall(admitted.hold, () =>
-					synthesizeAzure(env, text, opts.voice, metadata),
-				);
-				return { audio, mimeType: "audio/mpeg", provider: "azure" };
-			} catch (azureErr) {
-				const reason =
-					azureErr instanceof Error ? azureErr.message : String(azureErr);
-				console.warn(
-					`[voice-tts] Azure TTS failed, falling back to Workers AI Aura: ${reason}`,
-				);
-			}
-		}
-	}
-	const hold = await opts.billing?.admit(
-		attempt({
-			provider: "workers-ai",
-			model: WORKERS_AI_TTS_MODEL,
-			deploymentScope: workersAiVoiceDeploymentScope(env),
+	const { value, route } = await runAdmittedVoiceCall(
+		opts.billing,
+		{
+			usageKind: "voice_tts",
+			unit: "characters",
+			estimatedQuantity: characters,
+			candidates: ttsRouteCandidates(env),
+		},
+		"voice-tts",
+		async (admitted) => ({
+			value:
+				admitted.provider === "azure-openai"
+					? await synthesizeAzure(env, admitted, text, opts.voice, metadata)
+					: await synthesizeWorkersAi(
+							env,
+							admitted,
+							text,
+							opts.voice,
+							metadata,
+						),
+			usage: { quantity: characters, measured: true },
 		}),
 	);
-	const audio = await billedCall(hold, () =>
-		synthesizeWorkersAi(env, text, opts.voice, metadata),
-	);
-	return { audio, mimeType: "audio/mpeg", provider: "workers-ai" };
+	return {
+		audio: value,
+		mimeType: "audio/mpeg",
+		provider: route.provider === "azure-openai" ? "azure" : "workers-ai",
+	};
 }

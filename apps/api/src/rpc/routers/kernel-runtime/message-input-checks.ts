@@ -1,6 +1,4 @@
-import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getKernelRuntimeRunOrganizationId } from "@tedix/db/queries/kernel-run-reads";
-import { requireUnrestrictedModelEgress } from "../../../services/unrouted-model-egress";
 import { createVoiceBilling } from "../../../services/voice-billing";
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import { captureHomeKernelRequest } from "../../../kernel/request-home-source";
@@ -175,12 +173,6 @@ export async function prepareMessageInput(
 		context.authType !== "user" || userHoldsPermission(context, "tedis:update")
 			? input.startOfferedWorkflow
 			: undefined;
-	if (input.attachments?.some((a) => a.type === "audio"))
-		await requireUnrestrictedModelEgress(
-			coreQueryDb(context.env),
-			organizationId,
-			"Speech transcription",
-		);
 	const { content: turnContent, voiceTranscript } =
 		await resolveVoiceMessageContent({
 			env: context.env as unknown as VoiceSttEnv,

@@ -1,5 +1,3 @@
-import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { requireUnrestrictedModelEgress } from "../../services/unrouted-model-egress";
 import {
 	createVoiceBilling,
 	VoiceCreditRefusal,
@@ -65,11 +63,6 @@ export const voiceContractRouter = voiceOs.router({
 				input.subject,
 			);
 			try {
-				await requireUnrestrictedModelEgress(
-					coreQueryDb(context.env),
-					organizationId,
-					"Speech synthesis",
-				);
 				const speech = await synthesizeSpeech(
 					context.env as unknown as VoiceTtsEnv,
 					{

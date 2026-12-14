@@ -46,7 +46,8 @@ export type ProviderTransition = {
 	toProvider: string;
 	fromPayer: ModelPayer;
 	toPayer: ModelPayer;
-	reason: Denied["code"];
+	/** The admission refusal, or `provider_failed` when the sent call failed. */
+	reason: Denied["code"] | "provider_failed";
 };
 
 export type ProviderKeyAdmission =
