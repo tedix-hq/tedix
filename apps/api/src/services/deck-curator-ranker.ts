@@ -14,12 +14,14 @@ import {
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning";
 import { listLearningInteractions } from "@tedix/db/queries/learning-feedback";
 import { reserveDeckRankingBudget } from "@tedix/db/queries/deck-curator-budget";
-import { resolveAiGatewayTransport } from "@tedix/workers-ai/gateway-transport";
 import { requireOrgId } from "../rpc/org-scope";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { loadDeckProjection } from "./attention-projection";
-import { runDecisionCardCopyModel } from "./decision-card-copy-model";
+import {
+	runDecisionCardCopyModel,
+	selectDecisionCardCopyModel,
+} from "./decision-card-copy-model";
 
 /** Explicit paid operation. Ordinary Deck reads do not trigger model calls. */
 export async function rankCurrentDeck(
@@ -91,6 +93,9 @@ export async function rankCurrentDeck(
 		title: card.label,
 	}));
 	const deadline = Date.now() + config.runTimeoutMs;
+	// Providers selects the route (own gateway, own key or platform) once per
+	// run, before any budget is reserved. Each call is still admitted.
+	let selection: ReturnType<typeof selectDecisionCardCopyModel> | undefined;
 	for (const card of projection.cards) {
 		const unchanged = (
 			reason: DeckRankSignal["reason"],
@@ -136,13 +141,13 @@ export async function rankCurrentDeck(
 			unchanged("time_budget");
 			continue;
 		}
-		if (
-			!resolveAiGatewayTransport(
-				context.env,
-				context.env.AI_GATEWAY_LLM_ID ?? "",
-				"workers-ai",
-			)
-		) {
+		selection ??= selectDecisionCardCopyModel(context, {
+			orgId: organizationId,
+			source: "deck_curator_rank",
+			model: config.model,
+		}).catch(() => null);
+		const selected = await selection;
+		if (!selected) {
 			unchanged("model_failed");
 			continue;
 		}
@@ -174,6 +179,7 @@ export async function rankCurrentDeck(
 				orgId: organizationId,
 				source: "deck_curator_rank",
 				model: config.model,
+				selected,
 				maxTokens: 128,
 				timeoutMs: Math.max(
 					1,
