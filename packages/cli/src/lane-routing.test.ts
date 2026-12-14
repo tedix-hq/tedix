@@ -59,6 +59,47 @@ const available = {
 };
 
 describe("local capability routing", () => {
+	it("lets a Check use the original harness when the other route has no capacity", () => {
+		const policy = routingPolicySchema.parse({
+			...testRoutingPolicy,
+			rules: [
+				{
+					...testRoutingPolicy.rules.at(-1)!,
+					routes: [
+						{ executor: "codex", model: "review-example" },
+						{ executor: "claude-code", model: "review-example" },
+					],
+				},
+			],
+		});
+		const work = { executor: "any-local" };
+		const options = { preferDifferentExecutor: "codex" };
+		const now = 100_000;
+		expect(
+			routeLocalWork(work, policy, available, {}, now, options).executor,
+		).toBe("claude-code");
+		const budgets = {
+			"claude-code": {
+				source: "native" as const,
+				observedAt: now,
+				backoffUntil: now + 1,
+			},
+		};
+		expect(
+			routeLocalWork(work, policy, available, budgets, now, options).executor,
+		).toBe("codex");
+		expect(() =>
+			routeLocalWork(
+				{ ...work, excludedExecutors: ["codex"] },
+				policy,
+				available,
+				budgets,
+				now,
+				options,
+			),
+		).toThrow("No eligible local executor");
+	});
+
 	it("fails closed on another executor for a pinned Work item", () => {
 		const pinned = "33333333-3333-4333-8333-333333333333";
 		const policy = routingPolicySchema.parse({

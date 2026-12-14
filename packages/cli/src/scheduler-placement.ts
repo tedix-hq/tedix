@@ -213,6 +213,8 @@ export function routeLocalWork(
 		};
 		/** `all` draws routes from every rule instead of the matching one. */
 		offer?: "rules" | "all";
+		/** An independent Check prefers another harness among runnable routes. */
+		preferDifferentExecutor?: string;
 		/** A route on one of these servers runs only where it serves the model. */
 		localModels?: LocalModelServers;
 	},
@@ -907,6 +909,16 @@ export function routeLocalWork(
 		throw capacityPaused
 			? new LocalExecutorCapacityError(message)
 			: new Error(message);
+	}
+	if (
+		!preference &&
+		executorKind === "any-local" &&
+		options?.preferDifferentExecutor
+	) {
+		const different = candidates.filter(
+			({ route }) => route.executor !== options.preferDifferentExecutor,
+		);
+		if (different.length) candidates.splice(0, candidates.length, ...different);
 	}
 	const preferCreditPace =
 		!preference &&

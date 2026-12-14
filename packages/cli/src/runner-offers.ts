@@ -43,6 +43,11 @@ import type { WorkRunner } from "./runner-serve";
 export class RunnerOffers {
 	constructor(private readonly host: ReturnType<WorkRunner["offersHost"]>) {}
 
+	reviewExcludedLane(item: DispatchItem) {
+		const lane = this.host.reviewExcludedLane(item);
+		return typeof lane === "string" && lane !== "any-local" ? lane : undefined;
+	}
+
 	private localModelServers: ReportedProviderStatus[] = [];
 
 	private localModelServersAt = 0;
@@ -77,7 +82,6 @@ export class RunnerOffers {
 		},
 	) {
 		const metadata = item.metadata ?? {};
-		const excludedLane = this.host.reviewExcludedLane(item);
 		const block = metadata.runBlock;
 		const capabilityBlock =
 			isRecord(block) &&
@@ -103,23 +107,6 @@ export class RunnerOffers {
 					(excluded): excluded is string => typeof excluded === "string",
 				)
 			: undefined;
-		const reviewPolicy = {
-			...policy,
-			rules: policy.rules.map((rule) => {
-				let routes = rule.routes;
-				if (
-					typeof excludedLane === "string" &&
-					excludedLane !== "any-local" &&
-					excludedLane !== executor
-				) {
-					const other = routes.filter(
-						(route) => route.executor !== excludedLane,
-					);
-					if (other.length) routes = other;
-				}
-				return { ...rule, routes };
-			}),
-		};
 		const load = options?.load ?? this.toolLoad(Date.now());
 		const availability = { ...this.host.availability };
 		if (!options?.stick) {
@@ -158,7 +145,7 @@ export class RunnerOffers {
 						this.host.deps.hasRepository(this.host.options.repo)),
 				keepsTool: keepsItsTool(item),
 			},
-			reviewPolicy,
+			policy,
 			availability,
 			this.host.budgets,
 			Date.now(),
@@ -166,6 +153,7 @@ export class RunnerOffers {
 				modelChoice: options?.modelChoice,
 				paceFallbackMenu: options?.paceFallbackMenu,
 				retry: options?.retry,
+				preferDifferentExecutor: this.reviewExcludedLane(item),
 				// Auto Work routed here without Clef keeps its rule's routes.
 				offer:
 					options?.offer ??

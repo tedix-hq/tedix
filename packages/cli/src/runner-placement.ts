@@ -426,7 +426,6 @@ export class RunnerToolChoice {
 			}
 			const offered = [...menus.keys()];
 			return {
-				offered,
 				candidates: [...menus].flatMap(([executor, menu]) =>
 					menu.map((settings) => ({ executor, settings })),
 				),
@@ -465,7 +464,7 @@ export class RunnerToolChoice {
 			};
 		};
 		const live = buildOffer(this.host.offers.liveOffer());
-		const { offered, candidates } = live;
+		const { candidates } = live;
 		const menu =
 			refusedMove?.menu ??
 			createHash("sha256")
@@ -543,10 +542,27 @@ export class RunnerToolChoice {
 									answer.effort === undefined),
 					)
 				: undefined;
-		const match = (answer: ChooseWorkToolResult | undefined) =>
-			matchIn(candidates, answer);
-		let answer = await ask();
-		let target = match(answer);
+		const reviewLane = this.host.offers.reviewExcludedLane(item);
+		const differentTools = live.tools.filter(
+			({ executor }) => executor !== reviewLane,
+		);
+		const differentCandidates = candidates.filter(
+			({ executor }) => executor !== reviewLane,
+		);
+		const preferDifferent =
+			differentTools.length > 0 && differentTools.length < live.tools.length;
+		// Prefer a different harness only among runnable choices. If Clef
+		// cannot use the preferred routes, offer the remaining fallback too.
+		let answer = preferDifferent
+			? await ask({ tools: differentTools })
+			: undefined;
+		let target = matchIn(differentCandidates, answer);
+		let selectedCandidates = differentCandidates;
+		if (!target) {
+			selectedCandidates = candidates;
+			answer = await ask();
+			target = matchIn(candidates, answer);
+		}
 		if (!target && answer?.status === "ok") {
 			this.host.log(
 				"tool-choice",
@@ -554,7 +570,7 @@ export class RunnerToolChoice {
 				"Clef picked outside the offered menu; asking again with the same menu",
 			);
 			answer = await ask();
-			target = match(answer);
+			target = matchIn(candidates, answer);
 		}
 		if (!target || !answer) {
 			const reason = [
@@ -568,6 +584,9 @@ export class RunnerToolChoice {
 			await this.holdRouting(item, menu, reason);
 			return null;
 		}
+		const offered = [
+			...new Set(selectedCandidates.map(({ executor }) => executor)),
+		];
 		const hostedChoices: string[] = [];
 		const shadow =
 			!refusedMove && routeOffer(this.host.policy) === "shadow"
@@ -595,11 +614,11 @@ export class RunnerToolChoice {
 							);
 						const base = {
 							offer: "all" as const,
-							liveChoices: candidates.length,
+							liveChoices: selectedCandidates.length,
 							choices: all.candidates.length,
 						};
 						// The same offer gets the same pick; only a wider one is asked.
-						if (keys(all.candidates) === keys(candidates))
+						if (keys(all.candidates) === keys(selectedCandidates))
 							return { ...base, sameOffer: true, agrees: true };
 						const reply = all.candidates.length
 							? await ask({ tools: all.tools, shadow: true })

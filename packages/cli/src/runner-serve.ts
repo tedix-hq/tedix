@@ -2891,14 +2891,7 @@ export class WorkRunner {
 				!this.unavailable.has(duty.executor) &&
 				resolve(duty.repo) === resolve(this.options.repo),
 		);
-		// A review prefers a different model than the original, and falls back
-		// to the same one (in a fresh session) when nothing else is available.
-		const different = usable.filter(
-			(duty) => duty.executor !== this.reviewExcludedLane(item),
-		);
-		const eligible = (different.length ? different : usable).map(
-			(duty) => duty.executor as LocalExecutor,
-		);
+		const eligible = usable.map((duty) => duty.executor as LocalExecutor);
 		if (!eligible.includes(this.options.executor)) return null;
 		try {
 			await Promise.all(
