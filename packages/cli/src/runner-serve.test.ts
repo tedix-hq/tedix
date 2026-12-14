@@ -18,7 +18,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { laneTurnOutputPaths } from "./lane-output";
 import { machineAdmission } from "./scheduler-admission";
-import { WorkRunner, followUpRefusal, serveWork } from "./runner-serve";
+import { WorkRunner, serveWork } from "./runner-serve";
+import { followUpRefusal } from "./run-steering";
 import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
 import { defaultDeps } from "./runner-deps";
 import {

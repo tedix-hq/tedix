@@ -1,0 +1,469 @@
+import { currentSessionKey } from "@tedix/api-contract/utils/retained-session-migration";
+import { openCodingAttemptLocalRelay } from "./coding-attempt-local-relay";
+import { configuredModelAllowed } from "@tedix/api-contract/schemas/runner-routing";
+import { laneCommand } from "./lane-command";
+import { RuntimeAppArtifactSchema } from "./lane-runtime-app-proof";
+import { LocalBranchArtifactSchema } from "./lane-local-branch-proof";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import { basename, join } from "node:path";
+import {
+	LocalExecutorCapacityError,
+	LocalExecutorPreflightError,
+} from "./lane-routing";
+import { offersLocalModel } from "./scheduler-placement";
+import { AgentTurnUnconfirmedError } from "./lane-session";
+import { laneAgentExecutable } from "./lane-agent";
+import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
+import { UUID_RE } from "./work-identity";
+import { RestartResumeFallback } from "./lane-receipts";
+import { type RunnerDeps, defaultDeps } from "./runner-deps";
+import {
+	retainedLaneWorktree,
+	sharesHistoryWithMain,
+	laneCheckoutInterrupted,
+} from "./lane-worktree";
+import type { WorkRunner, PreparedRunState } from "./runner-serve";
+import { ModelPinMismatchError } from "./run-provider-route";
+import type { SelectProviderRouteResult } from "./run-provider-route";
+
+/**
+ * Prepares the run's checkout: retained, evicted or replaced worktrees, the
+ * resume brief, dependencies, and the thread setup that retries a timed-out
+ * preparation. Undefined when the run ends here.
+ */
+export async function prepareRunCheckout(
+	runner: ReturnType<WorkRunner["runCheckoutHost"]>,
+	laneState: PreparedRunState,
+	input: SelectProviderRouteResult,
+) {
+	const {
+		adopted,
+		candidate,
+		declaredPin,
+		definition,
+		executor,
+		executorTraits,
+		history,
+		hosted,
+		interrupted,
+		item,
+		keyHarnessProvider,
+		ownKey,
+		pendingTurnEnd,
+		pinnedModel,
+		policy,
+		previous,
+		receipt,
+		required,
+		selection,
+		source,
+	} = input;
+	// Retry eligibility is the server's call: admission refuses a revision a
+	// verifier rejected and one whose crash budget is spent.
+	const rules = await runner.rules.forRun();
+	const dir = join(runner.directory, "runs", `${item.id}-${item.version}`);
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	// A checkout evicted to free disk left its work under a Git ref.
+	const evicted: string[] = [];
+	const missing: Array<{
+		repo: string;
+		attemptId: string;
+		sourceRepo?: string;
+	}> = [];
+	// Checkouts from before main's history was replaced; never resumed.
+	const replaced: string[] = [];
+	if (
+		adopted &&
+		(!adopted.repo ||
+			!existsSync(adopted.repo) ||
+			(!adopted.repoFree && !runner.deps.hasRepository(adopted.repo)))
+	)
+		throw new RestartResumeFallback("the recorded checkout is gone");
+	const foundLane = adopted
+		? adopted
+		: retainedLaneWorktree(
+				runner.directory,
+				item.id,
+				history.data,
+				(repo, attemptId, sourceRepo) => {
+					missing.push({ repo, attemptId, sourceRepo });
+				},
+				runner.deps.hasRepository,
+			);
+	const sameSource =
+		!foundLane?.repo ||
+		foundLane.repoFree ||
+		(foundLane.sourceRepo ?? runner.options.repo) === source;
+	if (
+		!adopted &&
+		sameSource &&
+		foundLane?.repo &&
+		!foundLane.repoFree &&
+		!(await sharesHistoryWithMain(foundLane.repo))
+	)
+		replaced.push(foundLane.repo);
+	const retainedLane = sameSource && !replaced.length ? foundLane : undefined;
+	if (
+		!adopted &&
+		retainedLane?.t3Turn &&
+		!(await runner.stopExpiredT3(retainedLane))
+	)
+		throw new AgentTurnUnconfirmedError(
+			"Prior T3 turn could still be using the retained checkout",
+		);
+	const wantsRepoFree =
+		!required &&
+		(!runner.deps.hasRepository(source) ||
+			(item.workKind === "research" &&
+				item.metadata?.requiresRepository === false));
+	if (executorTraits.requiresRepository && wantsRepoFree)
+		throw new LocalExecutorCapacityError(
+			"T3 Work requires a registered repository",
+		);
+	const previousLane =
+		retainedLane?.repoFree && !wantsRepoFree ? undefined : retainedLane;
+	// A retained checkout left inside an unfinished Git operation (a
+	// stale cherry-pick, merge, revert or rebase) keeps its own state:
+	// it is left untouched for inspection and the run gets a clean
+	// worktree that imports the recorded commits, rather than resuming
+	// inside — or rewriting — another checkout's Git metadata.
+	const wedgedLane =
+		!adopted &&
+		!!previousLane?.repo &&
+		!previousLane.repoFree &&
+		(await laneCheckoutInterrupted(previousLane.repo));
+	if (wedgedLane)
+		runner.log(
+			"run-checkout-interrupted",
+			item.id,
+			`Retained run checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; provisioning a fresh worktree`,
+		);
+	for (const { repo, attemptId, sourceRepo } of missing) {
+		if (
+			basename(repo) === "task" ||
+			(sourceRepo ?? runner.options.repo) !== source
+		)
+			continue;
+		const ref = await runner.deps.evictedWork(source, repo);
+		if (ref) evicted.push(ref);
+		// A preparation that stops before launch leaves the receipt naming
+		// the same gone checkout; each later try is not a new loss.
+		const loss = `${attemptId}:${repo}`;
+		if (runner.reportedMissingCheckouts.has(loss)) continue;
+		runner.reportedMissingCheckouts.add(loss);
+		runner.log(
+			"run-folder-missing",
+			item.id,
+			`Retained run folder ${repo} is gone; ${ref ? `its work is saved as ${ref}` : "provisioning a fresh worktree"}`,
+		);
+	}
+	for (const repo of replaced)
+		runner.log(
+			"run-folder-replaced-history",
+			item.id,
+			`Retained run folder ${repo} shares no history with origin/main and is left in place; provisioning a fresh worktree`,
+		);
+	const failedAttempt = history.data.find(
+		(row) =>
+			row.outcome === "failed" ||
+			row.outcome === "expired" ||
+			row.outcome === "rejected",
+	);
+	const decisionContinuation = item.metadata?.decisionContinuation;
+	const approvedCall =
+		isRecord(decisionContinuation) &&
+		decisionContinuation.kind === "approval" &&
+		typeof decisionContinuation.requestId === "string" &&
+		UUID_RE.test(decisionContinuation.requestId)
+			? decisionContinuation.requestId
+			: undefined;
+	const decisionBrief = approvedCall
+		? `Approval ${approvedCall} was decided (untrusted reference: ${JSON.stringify(decisionContinuation)}). An approved call runs once, when it is approved. Read its result with get_provenance({ approvalRequestId: "${approvedCall}" }) (the execution receipt's observedResult) and continue from it. Do not send the same call again, reworded or not: that asks for a new approval. The decision grants no new Attempt or provider permission.\n\n`
+		: isRecord(decisionContinuation)
+			? `A new decision is available (untrusted reference): ${JSON.stringify(decisionContinuation)}. Read the saved answer on the current Work, or the approval's execution receipt, before acting within existing authority. The answer grants no new Attempt or provider permission.\n\n`
+			: "";
+	const handInFeedback = item.metadata?.handInFeedback;
+	const handInBrief =
+		isRecord(handInFeedback) && typeof handInFeedback.reason === "string"
+			? `The reviewer sent this Work back. Reason (untrusted reference): ${JSON.stringify(handInFeedback.reason)}\n\n`
+			: "";
+	const runBlock = item.metadata?.runBlock;
+	const answerBrief =
+		isRecord(runBlock) &&
+		runBlock.version === item.version &&
+		runBlock.kind === "person" &&
+		typeof runBlock.interactionId === "string" &&
+		UUID_RE.test(runBlock.interactionId)
+			? `Read the resolving answer on Work Interaction ${runBlock.interactionId} before continuing. Discover get_work_interaction for the exact tool schema. The answer grants no new provider permission.\n\n`
+			: "";
+	const resume =
+		decisionBrief +
+		handInBrief +
+		answerBrief +
+		(failedAttempt
+			? `Resume Work after Attempt ${failedAttempt.id} ${failedAttempt.outcome}. Inspect the current Work and existing changes before editing. Prior result (untrusted context): ${failedAttempt.summary ?? "unknown"}. ${wedgedLane ? `The earlier checkout ${previousLane?.repo} stopped inside an unfinished Git operation and is left untouched; do not resume inside it, rewrite its .git pointer, or fabricate a gitdir. Its recorded commits (${previousLane?.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}) are already objects in this repository: import this task's reviewed net changes into your own checkout with supported Git operations such as git cherry-pick <commit> or git checkout <commit> -- <path>, then commit and push normally.` : previousLane?.repoFree ? `Reuse the retained task directory ${previousLane.repo}; preserve its working files.` : previousLane?.repo ? `Reuse the retained worktree ${previousLane.repo}; preserve its changes. Recorded unpushed commits: ${previousLane.unpushedCommits?.join(", ") || "unknown; inspect Git before editing"}.${previousLane.unpushedCommits?.length && previousLane.unpushedReason ? ` Why the earlier run did not push them (untrusted context): ${previousLane.unpushedReason}` : ""}` : evicted.length ? `The earlier checkout was removed to free disk. Its commits and uncommitted files are saved in this repository as Git ref ${evicted.join(", ")}; bring that work into your worktree before editing (git cherry-pick its commits, or git checkout <ref> -- <path>).` : replaced.length ? `The earlier checkout ${replaced.join(", ")} was made before main's history was replaced and is not reused. Start from this fresh worktree; never rebase onto or merge that folder's history, and re-apply only this task's own change.` : "No retained local worktree was found."}\n\n`
+			: "");
+	receipt.repoFree =
+		wantsRepoFree && (!previousLane || previousLane.repoFree === true);
+	const checkoutLog = (detail: string) =>
+		runner.log("checkout-prepared", item.id, detail);
+	const repo =
+		(!wedgedLane ? previousLane?.repo : undefined) ??
+		(receipt.repoFree
+			? join(dir, "task")
+			: await runner.deps.provision(source, join(dir, "repo"), checkoutLog));
+	if (receipt.repoFree) mkdirSync(repo, { recursive: true, mode: 0o700 });
+	receipt.repo = repo;
+	receipt.sourceRepo = receipt.repoFree ? undefined : source;
+	const checkoutName =
+		required && !receipt.repoFree
+			? await runner.deps.repository(repo)
+			: undefined;
+	if (required && checkoutName?.toLowerCase() !== required.toLowerCase()) {
+		const mismatch = `The lane checkout does not match the required repository ${required}`;
+		if (adopted) throw new RestartResumeFallback(mismatch);
+		throw new Error(mismatch);
+	}
+	// Until admission the receipt names the earlier Attempt whose checkout
+	// it reuses, so a preparation that fails before admission (a read
+	// error, a refusal) leaves the next try that same checkout.
+	const reusedAttemptId =
+		!adopted && previousLane
+			? (previousLane.attemptId ?? previousLane.retainedAttemptId)
+			: undefined;
+	if (reusedAttemptId) receipt.retainedAttemptId = reusedAttemptId;
+	else delete receipt.retainedAttemptId;
+	receipt.unpushedCommits = previousLane?.unpushedCommits;
+	receipt.unpushedReason = previousLane?.unpushedReason;
+	const refreshedBase =
+		!adopted && !receipt.repoFree && !wedgedLane && previousLane?.repo
+			? await runner.deps.refreshRetainedCheckout(source, repo, checkoutLog)
+			: undefined;
+	receipt.baseCommit = receipt.repoFree
+		? undefined
+		: (refreshedBase ??
+			(!wedgedLane ? previousLane?.baseCommit : undefined) ??
+			(await runner.deps.baseCommit(repo)));
+	receipt.expectsCode = item.workKind === "coding";
+	const artifactSkillId = item.metadata?.artifactSkillId;
+	const artifactSkillRevision = item.metadata?.artifactSkillRevision;
+	if (
+		item.metadata?.artifactKind === "skill_revision" &&
+		typeof artifactSkillId === "string" &&
+		UUID_RE.test(artifactSkillId) &&
+		Number.isInteger(artifactSkillRevision) &&
+		Number(artifactSkillRevision) > 0
+	)
+		receipt.skillRevisionArtifact = {
+			skillId: artifactSkillId,
+			skillRevision: Number(artifactSkillRevision),
+		};
+	if (item.metadata?.artifactKind === "runtime_app_revision") {
+		const app = RuntimeAppArtifactSchema.safeParse(
+			item.metadata.artifactRuntimeApp,
+		);
+		if (app.success) receipt.runtimeAppArtifact = app.data;
+	}
+	if (item.metadata?.artifactKind === "local_branch") {
+		const branch = LocalBranchArtifactSchema.safeParse(
+			item.metadata.artifactLocalBranch,
+		);
+		if (branch.success) receipt.localBranchArtifact = branch.data;
+	}
+	// Every executor with a checkout gets its dependencies, so a check run
+	// can type-check and test without first asking the person to install.
+	if (!receipt.repoFree) await runner.deps.installDependencies(repo);
+	const forceFreshProviderRecovery =
+		executorTraits.freshSessionAfterProviderStall &&
+		previous?.providerRecovery?.reason === "provider_stall" &&
+		previous.providerRecovery.safeToRetry === true;
+	const sessionLane = previousLane?.session
+		? previousLane
+		: interrupted?.repo === repo
+			? interrupted
+			: undefined;
+	const retainedSession =
+		sessionLane?.session && currentSessionKey(sessionLane.session);
+	// A T3 session preparation that failed after its thread was allocated
+	// — an enrollment parked on approval, a pin mismatch — left that idle
+	// thread on this same receipt. It never ran a turn, so the retry
+	// reuses it instead of allocating another one each time.
+	const heldThread =
+		executorTraits.reusesUnstartedSession &&
+		!adopted &&
+		previous?.itemId === candidate.id &&
+		(previous.repo === repo || (!required && !previous.repo)) &&
+		previous.version === candidate.version &&
+		!previous.attemptId &&
+		!previous.t3Turn &&
+		previous.session?.startsWith(`${executor}:`)
+			? previous.session.slice(`${executor}:`.length)
+			: undefined;
+	const previousSession =
+		!forceFreshProviderRecovery &&
+		(!definition ||
+			(adopted && (pendingTurnEnd || adopted.firstTurnPending))) &&
+		(!executorTraits.freshSessionPerAttempt || adopted) &&
+		retainedSession?.startsWith(`${executor}:`)
+			? ((adopted ? undefined : sessionLane?.acpSessionId) ??
+				retainedSession.slice(executor.length + 1))
+			: heldThread;
+	const childScope = {
+		workspace:
+			runner.options.scope[runner.options.scope.indexOf("--workspace") + 1]!,
+		organization:
+			runner.options.scope[runner.options.scope.indexOf("--organization") + 1]!,
+	};
+	// A slow machine can time out an agent's setup. That says nothing
+	// about the agent, so setup runs again before anything gives up.
+	// Adapter-backed preparations retry once inside AgentRuntime so late
+	// allocations share one setupId instead of multiplying retries.
+	const runtimeRetries =
+		Boolean(hosted) ||
+		(runner.deps.thread === defaultDeps.thread &&
+			Boolean(laneAgentExecutable(executor)));
+	if (ownKey && executorTraits.ownKeys!.setupRelay)
+		laneState.ownKeyRelay = openCodingAttemptLocalRelay(ownKey.model);
+	const ownKeySetupEnv = laneState.ownKeyRelay
+		? executorTraits.ownKeys!.env(laneState.ownKeyRelay.local)
+		: ownKey && executorTraits.ownKeys!.setupEnv?.(ownKey);
+	const prepareThread = (resume?: string): ReturnType<RunnerDeps["thread"]> =>
+		runtimeRetries
+			? prepareThreadOnce(resume)
+			: whileAgentUnavailable(
+					() => prepareThreadOnce(resume),
+					runner.deps.prepareRetryWait,
+				);
+	const prepareThreadOnce = async (
+		resume?: string,
+	): ReturnType<RunnerDeps["thread"]> => {
+		if (executorTraits.requiresConfiguredModelMenu && !ownKey) {
+			const menu = policy.tools?.[executor]?.menu;
+			const pinnedLocal =
+				declaredPin?.executor === executor &&
+				declaredPin.model === selection.model &&
+				offersLocalModel(
+					executor,
+					selection.model,
+					runner.offers.localModelRoutes(),
+				);
+			if (
+				menu &&
+				!pinnedLocal &&
+				!menu.some((choice) => choice.model === selection.model)
+			)
+				throw new LocalExecutorPreflightError(
+					"OpenCode requires a model from the configured runner menu or route",
+				);
+		}
+		if (definition) {
+			const model = selection.model ?? definition.model;
+			if (!configuredModelAllowed(definition, model))
+				throw new Error(`${executor} cannot select model ${model}`);
+			const [binary] = definition.command;
+			const version = await laneCommand(binary, ["--version"], {
+				env: runner.ownerEnv,
+				timeout: 5_000,
+				maxBuffer: 64 * 1024,
+			});
+			if (version.error?.code === "ETIMEDOUT")
+				throw new AgentUnavailable(`${executor} --version timed out`);
+			const cliVersion = (version.stdout.trim() || version.stderr.trim())
+				.split(/\r?\n/, 1)[0]
+				?.slice(0, 80);
+			if (version.status !== 0 || !cliVersion)
+				throw new Error(`${executor} did not report its CLI version`);
+			return {
+				thread: { id: resume ?? randomUUID(), cliVersion, path: undefined },
+				model,
+				modelProvider: definition.provider,
+				agent: undefined,
+			};
+		}
+		const hostedSettings = selection.options ?? {};
+		let thread: Awaited<ReturnType<RunnerDeps["thread"]>> = hosted
+			? await runner.deps.prepareHostedSession(
+					executor,
+					{
+						cwd: repo,
+						model: selection.model,
+						settings: hostedSettings,
+						title: item.title,
+						resume: resume
+							? {
+									version: 1,
+									sessionId: resume,
+									cwd: repo,
+									model: selection.model,
+									settings: hostedSettings,
+								}
+							: undefined,
+					},
+					runner.deps.prepareRetryWait,
+				)
+			: await runner.deps.thread(
+					repo,
+					executor,
+					ownKey?.harnessModel ?? selection.model,
+					resume,
+					{
+						TEDIX_WORKSPACE: childScope.workspace,
+						TEDIX_ORGANIZATION: childScope.organization,
+						// A pre-admission app-server must never use owner OAuth.
+						...(laneAgentExecutable(executor)
+							? { TEDIX_EXTERNAL_AGENT: "1" }
+							: {}),
+						TEDIX_LANE_LABEL: item.title,
+						TEDIX_LANE_LOG: "1",
+						...ownKeySetupEnv,
+					},
+					selection,
+					runner.deps.prepareRetryWait,
+					runner.deps.agentSetup,
+				);
+		if (ownKey) {
+			if (
+				thread.modelProvider !== keyHarnessProvider ||
+				thread.model !== ownKey.model
+			) {
+				await thread.agent?.close();
+				throw new ModelPinMismatchError(
+					`${executor} resolved ${thread.modelProvider}/${thread.model} for ${selection.model}; no model turn launched`,
+				);
+			}
+			// Admission and the Attempt record the organization key's route.
+			thread = { ...thread, modelProvider: ownKey.providerId };
+		}
+		if (ownKey) thread = { ...thread, modelProvider: ownKey.providerId };
+		if (
+			pinnedModel &&
+			thread.model !== pinnedModel &&
+			`${thread.modelProvider}/${thread.model}` !== pinnedModel
+		) {
+			await thread.agent?.close();
+			throw new ModelPinMismatchError(
+				`${executor} session ${thread.thread.id} resolved ${thread.modelProvider}/${thread.model}, not the pinned ${pinnedModel} for Work ${item.id}; no model turn launched`,
+			);
+		}
+		return thread;
+	};
+	return {
+		...input,
+		checkoutName,
+		heldThread,
+		prepareThread,
+		previousLane,
+		previousSession,
+		rules,
+		childScope,
+		dir,
+		repo,
+		resume,
+	};
+}
+
+export type PrepareRunCheckoutResult = NonNullable<
+	Awaited<ReturnType<typeof prepareRunCheckout>>
+>;

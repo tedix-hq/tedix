@@ -1,0 +1,546 @@
+import { agentTraits } from "./agent-traits";
+import { resolveAttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	type RouteIdentity,
+	routeIdentity,
+	routeModelName,
+	t3ProviderKey,
+} from "@tedix/api-contract/utils/routing-route";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { join } from "node:path";
+import {
+	executorName,
+	resumeThenFresh,
+	isProviderAuthFailure,
+	LocalExecutorCapacityError,
+} from "./lane-routing";
+import { BOOTSTRAP_AWAITING_APPROVAL } from "./external-agent-gateway";
+import { laneAgentExecutable } from "./lane-agent";
+import { AgentUnavailable } from "./agent-unavailable";
+import { isDevinSessionBusy } from "./devin-lane-thread";
+import { RUN_HEARTBEAT_FILE } from "./supervise-runners";
+import type { LaneObservation } from "./lane-telemetry";
+import { WorkAttemptRunnerSampleSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
+import { CliReadError } from "./hooks/hook-io";
+import {
+	recordDispatcherIdentityApprovals,
+	recordDispatcherReliability,
+} from "./dispatcher-health";
+import {
+	RestartResumeFallback,
+	retainsInterruptedWork,
+	receiptCostMicros,
+} from "./lane-receipts";
+import { serialCalls } from "./lane-dispatch-calls";
+import { leaseWritesStopped } from "./runner-leases";
+import {
+	RunnerAdmission,
+	WorkRevisedDuringPreparationError,
+	RunnerStoppingError,
+} from "./runner-admission";
+import { RunnerIdentityApprovalError } from "./tick-admission";
+import type { WorkRunner, PreparedRunState } from "./runner-serve";
+import { ModelPinMismatchError } from "./run-provider-route";
+import type { PrepareRunCheckoutResult } from "./run-checkout";
+
+/**
+ * Prepares or resumes the agent thread, verifies its session identity,
+ * admits the Attempt and starts its lease watch. Undefined when the run ends
+ * before its first turn.
+ */
+export async function launchRunAgent(
+	runner: ReturnType<WorkRunner["runAgentLaunchHost"]>,
+	laneState: PreparedRunState,
+	input: PrepareRunCheckoutResult,
+) {
+	const {
+		adopted,
+		adoptedExpiry,
+		candidate,
+		checkoutName,
+		definition,
+		executor,
+		executorTraits,
+		heldThread,
+		hosted,
+		item,
+		path,
+		pendingTurnEnd,
+		pinnedModel,
+		policy,
+		prepareThread,
+		previousLane,
+		previousSession,
+		receipt,
+		required,
+		rules,
+		savedResult,
+		selectedProvider,
+		selection,
+	} = input;
+	const fresh = () => prepareThread();
+	const devinTurnEndOnly = Boolean(
+		pendingTurnEnd && executorTraits.skipsResumeOnPendingTurnEnd,
+	);
+	if (
+		adopted?.acpSessionId &&
+		adopted.acpSessionId !== previousSession &&
+		!devinTurnEndOnly
+	)
+		throw new RestartResumeFallback(
+			"the ACP provider session was replaced after admission and cannot be resumed under its original identity",
+		);
+	if (laneState.restoringSession) {
+		// Persist before opening the adapter so another restart cannot
+		// repeatedly try a session that the provider no longer has.
+		receipt.sessionRecovery = "attempted";
+		runner.save(path, receipt);
+		if (
+			!previousSession ||
+			definition ||
+			devinTurnEndOnly ||
+			(!hosted && !laneAgentExecutable(executor))
+		)
+			throw new RestartResumeFallback(
+				"the adapter cannot resume the admitted session",
+			);
+	}
+	let thread = devinTurnEndOnly
+		? {
+				thread: {
+					id: previousSession ?? "",
+					cliVersion: "",
+					path: undefined as string | undefined,
+				},
+				openSession: undefined,
+				model: adopted?.model ?? selection.model ?? "",
+				modelProvider:
+					typeof adopted?.routing?.modelProvider === "string"
+						? adopted.routing.modelProvider
+						: (executorTraits.provider ?? executor),
+				agent: undefined,
+			}
+		: await (
+				adopted
+					? prepareThread(previousSession)
+							.catch(async (error: unknown) => {
+								// Devin can hold its session lock a moment after the
+								// stopped process exits.
+								if (
+									!executorTraits.retriesBusySessionLock ||
+									!isDevinSessionBusy(error)
+								)
+									throw error;
+								await new Promise((done) => setTimeout(done, 5000));
+								return prepareThread(previousSession);
+							})
+							.catch((error: unknown) => {
+								throw new RestartResumeFallback(
+									`session ${adopted.session} could not be resumed (${String(error).slice(0, 300)})`,
+								);
+							})
+					: previousSession
+						? resumeThenFresh(async () => {
+								try {
+									return await prepareThread(previousSession);
+								} catch (error) {
+									if (error instanceof ModelPinMismatchError) {
+										laneState.sessionRecovery = `Retained ${executor} session ${previousSession} does not run the pinned model ${pinnedModel}; started a fresh session before admission.`;
+										return fresh();
+									}
+									// A held t3 thread never ran a turn, so one
+									// that can no longer be reused costs nothing to replace.
+									if (executorTraits.reusesUnstartedSession) {
+										laneState.sessionRecovery = `Retained ${executor} thread ${previousSession} could not be reused (${String(error).slice(0, 200)}); allocated a fresh thread before admission.`;
+										return fresh();
+									}
+									if (
+										!executorTraits.retriesBusySessionLock ||
+										!isDevinSessionBusy(error)
+									)
+										throw error;
+									laneState.sessionRecovery = `Devin session ${previousSession} is held by another process. Started a fresh session before admission; no Attempt retry was consumed and the other process was left running.`;
+									return fresh();
+								}
+							}, fresh)
+						: fresh()
+			).catch((error) => {
+				if (!adopted && selection.tiered && selectedProvider) {
+					// A session that came up on another model than its route
+					// asked for will do so again: the next pass takes another
+					// route instead of opening one more session to refuse.
+					const refused = runner.recordLimit(
+						executor,
+						String(error),
+						isProviderAuthFailure(String(error))
+							? "auth"
+							: error instanceof ModelPinMismatchError
+								? "preparation"
+								: undefined,
+						selectedProvider,
+					);
+					if (refused) throw new LocalExecutorCapacityError(String(error));
+				}
+				if (
+					!adopted &&
+					!executorTraits.perProviderBackoff &&
+					!(error instanceof ModelPinMismatchError) &&
+					// Still unavailable after the retries: the Work waits, but
+					// the agent is not marked broken for every other task.
+					!(error instanceof AgentUnavailable)
+				) {
+					runner.recordLimit(executor, String(error), "preparation");
+					runner.ownToolUnavailableSince ??= Date.now();
+				}
+				throw error;
+			});
+	receipt.routing!.model = thread.model;
+	receipt.routing!.modelProvider = thread.modelProvider;
+	if (hosted) {
+		const providerKey = t3ProviderKey(thread.modelProvider, thread.model);
+		receipt.routing!.providerKey = providerKey;
+		receipt.routing!.route = routeIdentity(
+			{
+				tool: executor,
+				model: `${thread.modelProvider}/${thread.model}`,
+				provider: providerKey,
+			},
+			effectiveProviders(runner.organizationPolicy?.policy),
+		);
+	} else {
+		// A direct harness that serves many providers ("azure/gpt-6.2")
+		// keeps each provider's record apart, as the T3 runner does.
+		if (executorTraits.providerFromModelPrefix && thread.modelProvider)
+			receipt.routing!.providerKey = thread.modelProvider;
+		receipt.routing!.route = {
+			harness: executor,
+			provider: thread.modelProvider,
+			model: routeModelName(thread.model),
+		} satisfies RouteIdentity;
+	}
+	if (!adopted)
+		runner.offers.recordPick(item, executor, selectedProvider, selection.tier);
+	if (!adopted && previousSession && previousSession !== heldThread)
+		receipt.inheritedProviderSession = thread.thread.id === previousSession;
+	receipt.pricing ??= resolveAttemptPricing(
+		policy,
+		executor,
+		thread.modelProvider,
+		thread.model,
+	);
+	const hostedClaude = Boolean(
+		hosted && thread.modelProvider === "claudeAgent",
+	);
+	const subscriptionLedger = hostedClaude
+		? agentTraits("claude-code").subscriptionUsageLedger
+		: executorTraits.subscriptionUsageLedger;
+	const readQuota = async (refresh = false, accountWide = false) => {
+		try {
+			if (hosted) {
+				const host = await runner.deps.t3Probe();
+				const provider = host.providers.find(
+					(provider) => provider.id === thread.modelProvider,
+				);
+				const model = accountWide ? "" : thread.model;
+				return refresh && provider?.refreshQuota
+					? await provider.refreshQuota(model)
+					: provider?.quota?.(model);
+			}
+			return (
+				await runner.deps.readBudgets(
+					policy,
+					runner.ownerEnv,
+					[executor],
+					executorTraits.planLimits?.probe ? undefined : runner.deps.t3Probe,
+					refresh,
+				)
+			)[executor];
+		} catch {
+			// The estimate is optional when the native usage reading is unavailable.
+			return undefined;
+		}
+	};
+	laneState.nativeAgent = thread.agent;
+	runner.ownToolUnavailableSince = undefined;
+	if (runner.budgets[executor]?.backoffKind === "preparation") {
+		delete runner.budgets[executor]!.backoffUntil;
+		delete runner.budgets[executor]!.backoffKind;
+		delete runner.budgets[executor]!.consecutiveLimits;
+		runner.saveBudgets();
+	}
+	if (laneState.sessionRecovery)
+		runner.log("session-busy", item.id, laneState.sessionRecovery);
+	let resumed = thread.thread.id === previousSession;
+	if (adopted && !resumed)
+		throw new RestartResumeFallback(
+			`session ${adopted.session} was replaced by ${executor}:${thread.thread.id}`,
+		);
+	const resumingInterrupted =
+		resumed &&
+		!executorTraits.skipsInterruptedWorkResume &&
+		previousLane?.version === item.version &&
+		retainsInterruptedWork(previousLane);
+	if (resumingInterrupted)
+		receipt.retainedAttemptId =
+			previousLane.attemptId ?? previousLane.retainedAttemptId;
+	if (previousSession && !resumed && !laneState.sessionRecovery)
+		runner.log(
+			"session-replaced",
+			item.id,
+			`Retained ${executor} session ${previousSession} is gone; started a fresh session before admission`,
+		);
+	let queueIdentity = runner.identityRegistration.get(executor);
+	if (!queueIdentity) {
+		queueIdentity = serialCalls();
+		runner.identityRegistration.set(executor, queueIdentity);
+	}
+	const registerSession = () =>
+		queueIdentity(async () => {
+			const blocked = runner.identityApproval(executor);
+			if (blocked && !adopted) throw new RunnerIdentityApprovalError(blocked);
+			receipt.session = adopted?.session ?? `${executor}:${thread.thread.id}`;
+			const sessionHarness = receipt.session.split(":", 1)[0]!;
+			runner.save(path, receipt);
+			return runner
+				.call<{ principalKey: string }>(
+					[
+						"agent",
+						"start",
+						"--agent-harness",
+						sessionHarness,
+						"--agent-harness-version",
+						thread.thread.cliVersion,
+						"--model-provider",
+						thread.modelProvider,
+						"--model-id",
+						thread.model,
+						"--model-version",
+						`unpinned:${thread.model}@${sessionHarness}/${thread.thread.cliVersion}`,
+					],
+					receipt.session,
+				)
+				.catch((error: unknown) => {
+					if (
+						adopted ||
+						!(error instanceof CliReadError) ||
+						!error.message.includes(BOOTSTRAP_AWAITING_APPROVAL)
+					)
+						throw error;
+					const reason = `Approve runner identity for ${executorName(executor, runner.policy)}`;
+					runner.identityApprovals[executor] = reason;
+					runner.identityRecheckAt = Date.now() + 60_000;
+					recordDispatcherIdentityApprovals(
+						runner.directory,
+						runner.identityApprovals,
+					);
+					runner.log("runner-identity-blocked", undefined, reason);
+					throw new RunnerIdentityApprovalError(reason);
+				});
+		});
+	const identity = devinTurnEndOnly
+		? { principalKey: adopted!.executorKey! }
+		: await registerSession().catch(async (error: unknown) => {
+				// The child CLI can report this refusal as a diagnostic on stderr.
+				if (
+					!executorTraits.retriesImmutableSessionConflict ||
+					!(error instanceof CliReadError) ||
+					(error.code !== "immutable_session_conflict" &&
+						!error.message.includes("A session key is immutable:"))
+				)
+					throw error;
+				if (adopted)
+					throw new RestartResumeFallback(
+						`${executor}'s CLI version or model changed for the admitted session`,
+					);
+				if (runner.stopping) throw new RunnerStoppingError();
+				// The permission policy and Work bridge both bind to the native ID.
+				// Allocate a new native session without changing the old identity.
+				const replacement = await fresh();
+				if (replacement.thread.id === thread.thread.id) throw error;
+				laneState.sessionRecovery = `${executor} session ${thread.thread.id} was registered with a different CLI version or model. Started a fresh session in the same checkout before admission.`;
+				runner.log("session-replaced", item.id, laneState.sessionRecovery);
+				thread = replacement;
+				resumed = false;
+				return registerSession();
+			});
+	if (!receipt.session || typeof identity.principalKey !== "string")
+		throw new Error("No verified executor principal");
+	receipt.executorKey = identity.principalKey;
+	const agentIdentity = {
+		session: receipt.session,
+		principal: identity.principalKey,
+	};
+	if (adopted && receipt.executorKey !== adopted.executorKey)
+		throw new RestartResumeFallback(
+			`its session now verifies as ${receipt.executorKey}, not ${adopted.executorKey}`,
+		);
+	let started: Awaited<ReturnType<RunnerAdmission["startAttempt"]>>;
+	let leaseExpiry: number;
+	if (adopted) {
+		// Already admitted: the adopted Attempt keeps its fence and lease.
+		runner.finishPreparation(candidate.id);
+		if (laneState.restoringSession) {
+			leaseExpiry = Date.parse(
+				(await runner.leases.renewRun(receipt)).expiresAt,
+			);
+			if (!(leaseExpiry > Date.now()))
+				throw new RestartResumeFallback(
+					"the restored session has no live lease",
+				);
+			laneState.restoringSession = false;
+			runner.log("session-restored", item.id, receipt.session);
+			if (savedResult) return;
+		} else leaseExpiry = adoptedExpiry!;
+	} else {
+		started = await runner.admission.startAttempt({
+			item,
+			candidate,
+			receipt,
+			path,
+			required,
+			executor,
+			checkoutName,
+			thread,
+			rules,
+			onHold: () => {
+				laneState.preflightPaused = true;
+			},
+			onSent: () => {
+				laneState.admissionSent = true;
+			},
+		});
+		if (laneState.preflightPaused) return;
+		if (typeof started?.attempt?.id !== "string")
+			throw new Error("Admission returned no Attempt");
+		laneState.admitted = true;
+		receipt.admissionState = "admitted";
+		receipt.attemptId = started.attempt.id;
+		delete receipt.limits;
+		receipt.limitState = {
+			startedAt: started.attempt.startedAt
+				? Date.parse(started.attempt.startedAt)
+				: Date.now(),
+			turns: 0,
+			tokens: 0,
+		};
+		delete receipt.retainedAttemptId;
+		receipt.phase = "admitted";
+		runner.save(path, receipt);
+		runner.finishPreparation(candidate.id);
+		if (started.workItem.version !== item.version)
+			throw new WorkRevisedDuringPreparationError(
+				item.version,
+				started.workItem.version,
+			);
+		leaseExpiry = Date.parse(started.attempt.expiresAt);
+	}
+	if (!Number.isFinite(leaseExpiry) || leaseExpiry <= Date.now())
+		throw new Error("Admission returned no live lease");
+	if (leaseWritesStopped(receipt)) return;
+	const stopExpiredChild = (missing = false) => {
+		if (leaseWritesStopped(receipt) || receipt.phase === "settled") return;
+		laneState.lease?.stop(!missing);
+		laneState.stepLog?.stop();
+		if (laneState.stepTimer) clearInterval(laneState.stepTimer);
+		if (missing) {
+			runner.leases.missingSession(receipt);
+			receipt.interrupted = true;
+		} else runner.leases.rejectLease(receipt);
+		if (laneState.childFinished) return;
+		if (laneState.nativeAgent)
+			void laneState.nativeAgent.interrupt().catch(() => {});
+		if (laneState.acp.session) {
+			void laneState.acp.session.cancel();
+			return;
+		}
+		if (!receipt.pid) return;
+		const recordStop = () =>
+			recordDispatcherReliability(runner.directory, {
+				id: receipt.attemptId!,
+				runner: receipt.session!.split(":")[0]!,
+				kind: "supervisor_kill",
+				at: new Date().toISOString(),
+				workItemId: receipt.itemId,
+			});
+		try {
+			process.kill(-receipt.pid, "SIGTERM");
+			recordStop();
+		} catch {}
+		const pid = receipt.pid;
+		laneState.killTimer = setTimeout(() => {
+			try {
+				process.kill(-pid, "SIGKILL");
+				recordStop();
+			} catch {}
+		}, 5000);
+	};
+	laneState.adoptedLease?.();
+	laneState.adoptedLease = undefined;
+	const activeLeaseReceipt = runner.leases.leaseIdentity(receipt);
+	const sampleRunner = ({
+		model,
+		usage,
+	}: Pick<LaneObservation, "model" | "usage">) => {
+		const now = Date.now();
+		const sample = WorkAttemptRunnerSampleSchema.safeParse({
+			modelId: model ?? receipt.runnerSample?.modelId ?? null,
+			usage: usage ?? receipt.runnerSample?.usage ?? null,
+			wallTimeMs: Math.max(0, now - (receipt.limitState?.startedAt ?? now)),
+		});
+		if (!sample.success) return;
+		receipt.runnerSample = sample.data;
+		laneState.lease?.update({ runnerSample: sample.data });
+	};
+	const syncLeaseCost = () => {
+		const costMicros = receiptCostMicros(receipt);
+		if (costMicros === undefined) delete activeLeaseReceipt.costMicros;
+		else activeLeaseReceipt.costMicros = costMicros;
+	};
+	laneState.lease = runner.watchLease(
+		{
+			receipt: activeLeaseReceipt,
+			expiry: leaseExpiry,
+			heartbeatPath: join(runner.directory, RUN_HEARTBEAT_FILE),
+		},
+		(event) => {
+			if (event.kind === "lost") stopExpiredChild(event.missingSession);
+			else if (event.kind === "log") {
+				runner.log(event.event, item.id, event.detail);
+			} else if (event.kind === "confirmed") {
+				runner.log(
+					"lease-confirmed",
+					item.id,
+					`Lease live until ${new Date(event.expiry).toISOString()}`,
+				);
+			} else if (!laneState.childFinished && !laneState.recordingCommits) {
+				laneState.recordingCommits = runner
+					.recordUnpushedCommits(receipt)
+					.finally(() => {
+						laneState.recordingCommits = undefined;
+					});
+			}
+		},
+	);
+	const resumedTediTurn = executorTraits.remoteTurn
+		? adopted?.tediTurn
+		: undefined;
+	return {
+		...input,
+		readQuota,
+		resumed,
+		resumedTediTurn,
+		resumingInterrupted,
+		stopExpiredChild,
+		thread,
+		agentIdentity,
+		hostedClaude,
+		sampleRunner,
+		started,
+		subscriptionLedger,
+		syncLeaseCost,
+	};
+}
+
+export type LaunchRunAgentResult = NonNullable<
+	Awaited<ReturnType<typeof launchRunAgent>>
+>;
