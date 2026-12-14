@@ -26,6 +26,9 @@ const memoryJudgmentPolicy = (mode: "shadow" | "enforce") =>
 const MemoryJudgmentPolicySchema = memoryJudgmentPolicy("shadow");
 export type MemoryJudgmentPolicy = z.infer<typeof MemoryJudgmentPolicySchema>;
 
+/** Measured clef-flash judgment p99 is 1.5–2.5s with a 3.1s maximum. */
+const JEV_MIN_TIMEOUT_MS = 4000;
+
 /** Ranking defaults on; explicit v1 tenant/purpose denials remain authoritative. */
 export const JevSettingsSchema = z.strictObject({
 	version: z.literal(1).default(1),
@@ -89,9 +92,13 @@ export function parseJevSettings(metadata: unknown): JevSettings {
 			? (metadata as Record<string, unknown>).jev
 			: undefined;
 	const parsed = JevSettingsSchema.safeParse(value === undefined ? {} : value);
-	return parsed.success
-		? parsed.data
-		: JevSettingsSchema.parse({ enabled: false });
+	if (!parsed.success) return JevSettingsSchema.parse({ enabled: false });
+	// Organizations that saved settings while the default was 2000 keep that
+	// value in metadata and still abort calls inside the measured provider tail.
+	return {
+		...parsed.data,
+		timeoutMs: Math.max(parsed.data.timeoutMs, JEV_MIN_TIMEOUT_MS),
+	};
 }
 
 export const RankSkillsInputSchema = z.strictObject({

@@ -118,6 +118,11 @@ describe("route choice probabilities and policy", () => {
 			}).enabled,
 		).toBe(false);
 	});
+	it("raises a stored 2s judgment timeout to the measured floor", () => {
+		expect(parseJevSettings({ jev: { timeoutMs: 2000 } }).timeoutMs).toBe(4000);
+		expect(parseJevSettings({ jev: { timeoutMs: 5000 } }).timeoutMs).toBe(5000);
+		expect(parseJevSettings({}).timeoutMs).toBe(4000);
+	});
 	it.each([
 		{
 			type: "choice",
