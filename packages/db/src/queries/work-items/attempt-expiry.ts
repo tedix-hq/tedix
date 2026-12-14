@@ -1,5 +1,13 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	inArray,
+	sql,
+	type SQL,
+	type SQLWrapper,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -12,6 +20,7 @@ import { buildAttemptOutcomeInsert } from "./attempt-outcomes";
 import {
 	workAttempts as d1WorkAttempts,
 	workEvents as d1WorkEvents,
+	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import {
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
@@ -32,14 +41,37 @@ interface TimedOutAttempt {
 }
 
 /**
- * Resolve the one active attempt on a Work Item whose lease has elapsed.
+ * A queued Attempt on a Check whose parent's review due time has passed never
+ * started. It no longer holds the Check, so another eligible executor can take it.
+ */
+export function unstartedOverdueCheckAttempt(
+	db: DbQueryClient,
+	attempt: {
+		orgId: SQLWrapper;
+		workItemId: SQLWrapper;
+		runtimeState: SQLWrapper;
+	},
+	at: string,
+): SQL {
+	const items = coreTable(db, d1WorkItems);
+	return sql`(${attempt.runtimeState} = 'queued' AND EXISTS (
+		SELECT 1 FROM ${items} review_parent
+		WHERE review_parent.org_id = ${attempt.orgId}
+			AND review_parent.review_work_item_id = ${attempt.workItemId}
+			AND review_parent.review_due_at < ${at}
+	))`;
+}
+
+/**
+ * Resolve the one active attempt on a Work Item whose lease has elapsed, or
+ * whose Check never started by its due time.
  *
  * The boundary is `expires_at <= at`, exactly matching
  * `getAuthoritativeWorkItemAttempt`, which requires `expires_at > at`. An
  * attempt whose lease expires on the instant is therefore never authoritative
  * and always sweepable — there is no window in which both are true, and none in
  * which neither is. A NULL `expires_at` is a lease that never elapses and is
- * never touched.
+ * never touched by the lease rule.
  *
  * `uniq_work_attempt_active` guarantees at most one row can match.
  */
@@ -65,7 +97,7 @@ export async function findTimedOutAttempt(
 						eq(workAttempts.orgId, params.orgId),
 						eq(workAttempts.workItemId, params.workItemId),
 						inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
-						sql`${workAttempts.expiresAt} IS NOT NULL AND ${workAttempts.expiresAt} <= ${params.at}`,
+						sql`((${workAttempts.expiresAt} IS NOT NULL AND ${workAttempts.expiresAt} <= ${params.at}) OR ${unstartedOverdueCheckAttempt(db, { orgId: workAttempts.orgId, workItemId: workAttempts.workItemId, runtimeState: workAttempts.runtimeState }, params.at)})`,
 					),
 				)
 				.limit(1)

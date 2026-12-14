@@ -5,6 +5,7 @@ import {
 import { workRunBlockWait } from "./run-block";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { workReviewWaitDetail } from "./hand-in";
+import { unstartedOverdueCheckAttempt } from "./attempt-expiry";
 import {
 	decodeOrganizationApprovalPolicy,
 	getOrganizationApprovalPolicy,
@@ -950,7 +951,9 @@ async function loadReadinessCapacities(
 					SELECT a.id FROM ${workAttempts} a
 					WHERE a.org_id=${params.orgId} AND a.work_item_id=${workItems.id}
 						AND a.runtime_state IN ('queued','running','waiting','retrying')
-						AND a.expires_at>${derivedAt} LIMIT 1
+						AND a.expires_at>${derivedAt}
+						AND NOT ${unstartedOverdueCheckAttempt(db, { orgId: sql.raw("a.org_id"), workItemId: sql.raw("a.work_item_id"), runtimeState: sql.raw("a.runtime_state") }, derivedAt)}
+					LIMIT 1
 				)`}`.as("active_attempt_id"),
 				hasResourceRequirement: sql<boolean>`${sql`EXISTS (
 					SELECT 1 FROM ${workResourceRequirements} r
@@ -1210,6 +1213,7 @@ export async function listWorkItemReadinessProjection(
 						anyIds(db, workAttempts.workItemId, itemIds),
 						inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
 						sql`${workAttempts.expiresAt}>${observedAt}`,
+						sql`NOT ${unstartedOverdueCheckAttempt(db, { orgId: workAttempts.orgId, workItemId: workAttempts.workItemId, runtimeState: workAttempts.runtimeState }, observedAt)}`,
 					),
 				),
 			db

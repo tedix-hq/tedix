@@ -35,7 +35,10 @@ import {
 	startWorkItemAttempt,
 } from "./attempts";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
-import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
+import {
+	findTimedOutAttempt,
+	sweepElapsedWorkAttempts,
+} from "@tedix/db/queries/work-items/attempt-expiry";
 import { completeWorkItem } from "./crud";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import { landedAndUnverified } from "./dependency-readiness";
@@ -562,7 +565,7 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
-	async function handedInCheck() {
+	async function handedInCheck(options: { startAttempt?: boolean } = {}) {
 		const { db, sqlite } = await fixture();
 		await db.update(workItems).set({
 			accountableOwnerType: "user",
@@ -587,7 +590,7 @@ describe("Work review on hand-in", () => {
 				heartbeatAt: at,
 				expiresAt: expiry,
 			});
-		await startCheck(1);
+		if (options.startAttempt !== false) await startCheck(1);
 		const settleCheck = (
 			outcome: "succeeded" | "failed" | "landed_unverified",
 			metadata?: Record<string, JsonValue>,
@@ -1329,6 +1332,45 @@ describe("Work review on hand-in", () => {
 			fix,
 		);
 		expect(await db.select().from(workInteractions)).toEqual([]);
+	});
+
+	it("offers a Check to another executor once its queued attempt misses the due time", async () => {
+		const { db, checkId, original } = await handedInCheck({
+			startAttempt: false,
+		});
+		await db.insert(workAttempts).values({
+			id: "check-queued",
+			orgId: "org",
+			workItemId: checkId,
+			executorType: "tedi",
+			executorId: "checker",
+			runtimeState: "queued",
+			attemptNumber: 1,
+			startedAt: at,
+			heartbeatAt: at,
+			expiresAt: "2026-10-30T00:00:00.000Z",
+		});
+		const due = Date.parse((await original()).reviewDueAt!);
+		const attemptGate = async (derivedAt: string) =>
+			(
+				await readWorkItemReadiness(db, {
+					orgId: "org",
+					workItemId: checkId,
+					derivedAt,
+				})
+			)?.readiness.gates.find((gate) => gate.gate === "attempt")?.evaluation;
+		expect(await attemptGate(new Date(due - 1000).toISOString())).toBe(
+			"failed",
+		);
+		const afterDue = new Date(due + 1000).toISOString();
+		expect(await attemptGate(afterDue)).toBe("passed");
+		expect(
+			await findTimedOutAttempt(db, {
+				orgId: "org",
+				workItemId: checkId,
+				at: afterDue,
+			}),
+		).toMatchObject({ id: "check-queued" });
 	});
 
 	it("converges: posts findings once, re-checks the change, asks for a rethink after three failures", async () => {
