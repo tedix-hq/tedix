@@ -47,13 +47,15 @@ import type { WorkRunner } from "./runner-serve";
 
 const ROUTING_RETRY_MINUTES = [5, 15, 60] as const;
 /**
- * The server keeps the assignment while the Work is held, has a live lease
- * or waits for a person. A new route does not change that, so the move is
- * retried only on this slower schedule or for a new revision. On 14 Dec 2026
- * these retries were most of the 280 specification CONFLICTs in eight hours.
+ * The server refuses a Clef move with NOT_READY while the Work is held, has a
+ * live lease, waits for a person or otherwise cannot move. A new route offer
+ * does not change that, so the move is not asked again until the Work itself
+ * changes, with a slow recheck for changes the listing does not show. On 14
+ * Dec 2026 timed retries still logged 30 such refusals in two hours.
  */
-const FENCED_ROUTING_RETRY_MINUTES = [60, 180] as const;
+const REFUSED_MOVE_RECHECK_MINUTES = 360;
 const ASSIGNMENT_FENCE = /assignment preserved/i;
+const REFUSED_MOVE = /\bNOT_READY\b|not startable/i;
 
 type RoutingHold = {
 	menu: string;
@@ -61,7 +63,24 @@ type RoutingHold = {
 	retryAt: number;
 	noted: boolean;
 	fenced?: boolean;
+	/** The Work state a refused move was asked on; set only for those holds. */
+	state?: string;
 };
+
+/** What the server checks before moving Work, as far as the listing shows it. */
+function moveState(item: DispatchItem): string {
+	return JSON.stringify([
+		item.version,
+		item.executorType ?? null,
+		item.executorId ?? null,
+		item.dispatchState ?? null,
+		item.disposition,
+		item.startAt ?? null,
+		Boolean(item.activeAttempt),
+		item.handedInAt ?? null,
+		(item as { updatedAt?: string | null }).updatedAt ?? null,
+	]);
+}
 
 /**
  * What Clef would pick if offered every route that can run now, recorded on
@@ -491,8 +510,10 @@ export class RunnerToolChoice {
 		if (
 			!refusedMove &&
 			hold &&
-			(hold.fenced || hold.menu === menu) &&
-			now < hold.retryAt
+			now < hold.retryAt &&
+			(hold.state === undefined
+				? hold.menu === menu
+				: hold.state === moveState(item) && (hold.fenced || hold.menu === menu))
 		)
 			return null;
 		if (candidates.length === 0) {
@@ -771,13 +792,13 @@ export class RunnerToolChoice {
 				}
 				if (!updated) {
 					const refusal = `Reassignment from ${from} to ${executor} was refused. ${String(error).slice(0, 500)}`;
-					if (!/not startable|\bNOT_READY\b/i.test(String(error))) {
+					if (!REFUSED_MOVE.test(String(error))) {
 						this.host.log("tool-choice-deferred", item.id, refusal);
 						return null;
 					}
 					const assigned = eligible.find((executor) => executor === from);
 					if (assigned) {
-						this.host.log("tool-choice-deferred", item.id, refusal);
+						this.host.log("tool-choice-held", item.id, refusal);
 						return this.chooseTool(
 							item,
 							previous,
@@ -787,12 +808,10 @@ export class RunnerToolChoice {
 						);
 					}
 					// holdRouting logs the refusal with its retry time.
-					await this.holdRouting(
-						item,
-						menu,
-						refusal,
-						ASSIGNMENT_FENCE.test(String(error)),
-					);
+					await this.holdRouting(item, menu, refusal, {
+						fenced: ASSIGNMENT_FENCE.test(String(error)),
+						state: moveState(item),
+					});
 					return null;
 				}
 			}
@@ -857,29 +876,41 @@ export class RunnerToolChoice {
 		item: DispatchItem,
 		menu: string,
 		reason: string,
-		fenced = false,
+		refused?: { fenced: boolean; state: string },
 	) {
 		const previous = this.routingHold(item);
 		const key = toolChoiceKey(item);
-		const schedule = fenced
-			? FENCED_ROUTING_RETRY_MINUTES
-			: ROUTING_RETRY_MINUTES;
-		const failures = Math.min((previous?.failures ?? 0) + 1, schedule.length);
-		const retryAt = Date.now() + schedule[failures - 1]! * 60_000;
-		const hold = {
+		const failures = Math.min(
+			(previous?.failures ?? 0) + 1,
+			ROUTING_RETRY_MINUTES.length,
+		);
+		const retryAt =
+			Date.now() +
+			(refused
+				? REFUSED_MOVE_RECHECK_MINUTES
+				: ROUTING_RETRY_MINUTES[failures - 1]!) *
+				60_000;
+		const hold: RoutingHold = {
 			menu,
 			failures,
 			retryAt,
 			noted: previous?.noted ?? false,
-			...(fenced ? { fenced } : {}),
+			...(refused?.fenced ? { fenced: true } : {}),
+			...(refused ? { state: refused.state } : {}),
 		};
 		const holds = this.routingHolds!;
 		holds.delete(key);
 		holds.set(key, hold);
 		if (holds.size > 1000) holds.delete(holds.keys().next().value!);
 		const prefix = `Routing hold for revision ${item.version}.`;
-		const body = `${prefix} ${reason.slice(0, 1_500)} Routing will retry at ${new Date(retryAt).toISOString()}${fenced ? " or when the Work changes" : " or sooner when the available routes change"}. The hold lifts when an eligible route is selected.`;
-		this.host.log("tool-choice-deferred", item.id, body);
+		const body = refused
+			? `${prefix} ${reason.slice(0, 1_500)} Routing does not ask to move this Work again until it changes${refused.fenced ? "" : " or the available routes change"}. The hold lifts when an eligible route is selected.`
+			: `${prefix} ${reason.slice(0, 1_500)} Routing will retry at ${new Date(retryAt).toISOString()} or sooner when the available routes change. The hold lifts when an eligible route is selected.`;
+		this.host.log(
+			refused ? "tool-choice-held" : "tool-choice-deferred",
+			item.id,
+			body,
+		);
 		if (!hold.noted) {
 			try {
 				const detail = await this.host.call<{

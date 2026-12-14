@@ -407,10 +407,6 @@ const routingPolicyFields = z.strictObject({
 		.optional(),
 	/** Legacy decision model setting retained for stored policies. */
 	decideModel: DecisionModelSchema.optional(),
-	/** Legacy setting accepted for stored policies. A valid pick is used at any confidence. */
-	clefMinConfidence: z.number().min(0).max(1).optional(),
-	/** Retained for older runner policies. Current runners ignore this field. */
-	explorationShare: z.number().min(0).max(1).optional(),
 	opencodeModel: z
 		.string()
 		.regex(/^[^/\s]+\/[^\s]+$/)

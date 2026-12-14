@@ -114,7 +114,6 @@ const SAMPLE_RUNNER_POLICY: OrganizationRunnerPolicy = {
 		nearLimitPercent: 10,
 		signalMaxAgeMs: 300_000,
 		decide: "clef",
-		explorationShare: 0.15,
 		tools: {
 			t3: {
 				strengths:

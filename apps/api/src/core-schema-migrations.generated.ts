@@ -118,4 +118,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261214073003_machine_devices",
 	"20261214100908_t3-identity-cutover",
 	"20261214114804_machine-devices-active-name",
+	"20261214171101_strip-unused-routing-settings",
 ];

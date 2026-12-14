@@ -65,13 +65,10 @@ export function updateClefDecisionSettings(
 	policy: OrganizationRunnerPolicy,
 	next: {
 		decide?: "clef" | "rules";
-		clefMinConfidence?: number;
 	},
 ): OrganizationRunnerPolicy {
 	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
 	if (next.decide !== undefined) cloned.routing.decide = next.decide;
-	if (next.clefMinConfidence !== undefined)
-		cloned.routing.clefMinConfidence = next.clefMinConfidence;
 	return organizationRunnerPolicySchema.parse(cloned);
 }
 

@@ -9209,16 +9209,6 @@
 											"@cf/cloudflare/clef-flash"
 										]
 									},
-									"clefMinConfidence": {
-										"type": "number",
-										"minimum": 0,
-										"maximum": 1
-									},
-									"explorationShare": {
-										"type": "number",
-										"minimum": 0,
-										"maximum": 1
-									},
 									"opencodeModel": {
 										"type": "string",
 										"pattern": "^[^/\\s]+\\/[^\\s]+$"

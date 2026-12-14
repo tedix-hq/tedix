@@ -33,7 +33,7 @@ it("keeps runner policy revisions per organization and fences a stale edit", asy
 			organizationId: string,
 			expectedRevision: number,
 			updatedBy: string,
-			explorationShare: number,
+			nearLimitPercent: number,
 			reason?: string,
 		) =>
 			appendRunnerPolicyRevision(db, {
@@ -45,9 +45,8 @@ it("keeps runner policy revisions per organization and fences a stale edit", asy
 				policy: {
 					routing: {
 						version: 1,
-						nearLimitPercent: 10,
+						nearLimitPercent,
 						signalMaxAgeMs: 300_000,
-						explorationShare,
 						rules: [
 							{ name: "default", tags: [], risks: [], sizes: [], routes: [] },
 						],
@@ -55,35 +54,35 @@ it("keeps runner policy revisions per organization and fences a stale edit", asy
 					runners: ["codex"],
 				},
 			});
-		await save("first", 0, "first-owner", 0.1);
-		await save("second", 0, "second-owner", 0.4);
-		expect(await save("first", 1, "first-owner", 0.2)).toMatchObject({
+		await save("first", 0, "first-owner", 10);
+		await save("second", 0, "second-owner", 40);
+		expect(await save("first", 1, "first-owner", 20)).toMatchObject({
 			revision: 2,
 			updatedAt,
 			updatedBy: "first-owner",
 		});
-		expect(await save("first", 1, "stale-editor", 0.3)).toBeUndefined();
+		expect(await save("first", 1, "stale-editor", 30)).toBeUndefined();
 		expect(
-			await save("first", 2, "routing-retune", 0.25, "leader established"),
+			await save("first", 2, "routing-retune", 25, "leader established"),
 		).toMatchObject({ revision: 3, reason: "leader established" });
 		expect(
 			(await listRunnerPolicyRevisions(db, "first", 20)).map(
 				({ revision, reason, policy }) => [
 					revision,
-					policy.routing.explorationShare,
+					policy.routing.nearLimitPercent,
 					reason ?? null,
 				],
 			),
 		).toEqual([
-			[3, 0.25, "leader established"],
-			[2, 0.2, null],
-			[1, 0.1, null],
+			[3, 25, "leader established"],
+			[2, 20, null],
+			[1, 10, null],
 		]);
 		expect(await listRunnerPolicyRevisions(db, "second", 20)).toMatchObject([
 			{
 				revision: 1,
 				updatedBy: "second-owner",
-				policy: { routing: { explorationShare: 0.4 } },
+				policy: { routing: { nearLimitPercent: 40 } },
 			},
 		]);
 

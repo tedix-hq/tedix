@@ -746,6 +746,9 @@ it("waits for the Work to change after the server keeps its assignment", async (
 	f.control.preflightFailures["claude-code"] = "Signed out";
 	await pass(f.create());
 	expect(moves()).toBe(1);
+	const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+	expect(log).toContain("tool-choice-held");
+	expect(log).not.toContain("tool-choice-deferred");
 	f.item.version++;
 	await pass(f.create());
 	expect(moves()).toBe(2);
