@@ -257,6 +257,25 @@ export async function logProcedureCall(options: {
 			/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.id)
 				? input.id.toLowerCase()
 				: undefined;
+		// Which kind of update lost, so a recurring CONFLICT names its caller:
+		// a runner's routing move, a version-fenced edit or an unfenced edit.
+		const specificationConflict =
+			workItemId && error instanceof ORPCError && typeof input === "object"
+				? {
+						conflict:
+							typeof error.data === "object" &&
+							error.data !== null &&
+							"currentWorkItemVersion" in error.data
+								? "stale_version"
+								: "refused",
+						update:
+							input && "idleReassignment" in input
+								? "idle_reassignment"
+								: input && "expectedWorkItemVersion" in input
+									? "versioned_edit"
+									: "edit",
+					}
+				: {};
 		const databaseUnavailable =
 			error instanceof D1ReadTimeoutError ||
 			isTransientD1ReadError(error) ||
@@ -265,7 +284,7 @@ export async function logProcedureCall(options: {
 			...(await safeErrorMetadata(error)),
 			...validationIssuePaths(error),
 			...metrics(),
-			...(workItemId ? { workItemId } : {}),
+			...(workItemId ? { workItemId, ...specificationConflict } : {}),
 			status: "error",
 			code: databaseUnavailable
 				? ErrorCodes.SERVICE_UNAVAILABLE

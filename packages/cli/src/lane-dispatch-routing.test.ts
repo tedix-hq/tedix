@@ -682,6 +682,29 @@ it("re-reads Work whose executor changed before reassignment instead of holding 
 		expect(log).not.toContain("Routing hold");
 	}
 });
+it("waits for the Work to change after the server keeps its assignment", async () => {
+	const f = fixture();
+	f.control.clefPick = "codex";
+	const fence = () =>
+		f.control.reassignErrors.set(f.item.id, {
+			error: new Error(
+				"MCP tool error: CONFLICT: NOT_READY: Work changed, is held, or is waiting for a person; assignment preserved",
+			),
+		});
+	fence();
+	await pass(f.create());
+	const moves = () =>
+		f.control.events.filter((event) => event === "edit").length;
+	expect(moves()).toBe(1);
+	// A changed route offer does not lift the hold; a new revision does.
+	fence();
+	f.control.preflightFailures["claude-code"] = "Signed out";
+	await pass(f.create());
+	expect(moves()).toBe(1);
+	f.item.version++;
+	await pass(f.create());
+	expect(moves()).toBe(2);
+});
 it("offers Clef only the executors with a runner for a project that has its own runners", async () => {
 	const f = fixture();
 	const runner = (

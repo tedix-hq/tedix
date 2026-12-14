@@ -1257,6 +1257,8 @@ describe("logProcedureCall", () => {
 		expect(warn.mock.calls[0]?.[1]).toMatchObject({
 			code: "CONFLICT",
 			workItemId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+			conflict: "refused",
+			update: "edit",
 		});
 		expect(JSON.stringify(warn.mock.calls)).not.toContain("private Work title");
 	});
