@@ -108,6 +108,35 @@ describe("own-organization billing authorization", () => {
 			);
 		});
 	}
+	it("lets a member without billing read see only their own cap", async () => {
+		creditStorage.getCreditPoolSnapshot.mockResolvedValue({
+			periodStart: "2026-12-01T00:00:00.000Z",
+			periodEnd: "2027-01-01T00:00:00.000Z",
+			memberCap: 500,
+			memberUsedCredits: 120,
+			tediCap: null,
+			tediUsedCredits: 0,
+			availableCredits: 90_000,
+		});
+		const ctx = context(["os:read"], true);
+		const client = createRouterClient(billingContractRouter, { context: ctx });
+		await expect(client.getMyCredits()).resolves.toEqual({
+			periodStart: "2026-12-01T00:00:00.000Z",
+			periodEnd: "2027-01-01T00:00:00.000Z",
+			usedCredits: 120,
+			capCredits: 500,
+			remainingCredits: 380,
+		});
+		expect(creditStorage.getCreditPoolSnapshot).toHaveBeenCalledWith(
+			ctx.db,
+			expect.objectContaining({ organizationId, subject: { userId: "owner" } }),
+		);
+		await expect(
+			createRouterClient(billingContractRouter, {
+				context: context(["billing:read"]),
+			}).getMyCredits(),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
 	it("keeps payment details, invoices and pack purchases off the billing-read grant", async () => {
 		for (const human of [false, true]) {
 			const client = createRouterClient(billingContractRouter, {

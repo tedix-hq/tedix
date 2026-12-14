@@ -421,6 +421,20 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		};
 		return structuredClone(creditUsage);
 	},
+	"billing/getMyCredits": () => ({
+		periodStart: CREDIT_PERIOD_START,
+		periodEnd: CREDIT_PERIOD_END,
+		usedCredits: 1_240,
+		capCredits: 5_000,
+		remainingCredits: 3_760,
+	}),
+	"billing/getTediCredits": () => ({
+		periodStart: CREDIT_PERIOD_START,
+		periodEnd: CREDIT_PERIOD_END,
+		usedCredits: 2_150,
+		capCredits: 10_000,
+		remainingCredits: 7_850,
+	}),
 	"billing/getOverview": () => ({
 		stripeEnvironment: "test" as const,
 		account: {

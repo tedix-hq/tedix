@@ -15,7 +15,15 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
+import type { CreditAllowance } from "@tedix/api-contract/schemas/billing";
+import {
+	creditAllowancePercent,
+	creditAllowanceRenewal,
+	creditAllowanceSummary,
+} from "@/components/credit-allowance-app";
 import type { AllowanceUsage } from "@/lib/billing-credits";
+import { settingsPagePath } from "@/lib/os-settings-pages";
+import { myCreditsQueryOptions } from "@/lib/query-options/billing";
 import {
 	homeConversationChargesQueryOptions,
 	workspaceConversationChargesQueryOptions,
@@ -33,7 +41,8 @@ function conversationUsageText(usage: AllowanceUsage): string {
  * it in words; exact credit counts stay on Billing. It needs billing read
  * access for the monthly total, stays hidden until something has settled (or
  * below `minPercent`), and never shows a guess while a read is pending or
- * failed.
+ * failed. A member with a monthly cap also sees their own credits left and
+ * when they renew; without billing read access the ring shows that cap.
  */
 export function ConversationUsageRing({
 	conversationId,
@@ -64,14 +73,25 @@ export function ConversationUsageRing({
 		// Workspace turns can finish before gateway reconciliation settles them.
 		refetchInterval: 30_000,
 	});
+	const myCredits = useQuery({
+		...myCreditsQueryOptions(),
+		staleTime: 30_000,
+		retry: false,
+	});
 	const charges = workspaceId === undefined ? homeCharges : workspaceCharges;
 	const lastCount = useRef(settledRunCount);
 	const { refetch } = charges;
+	const { refetch: refetchMyCredits } = myCredits;
 	useEffect(() => {
 		if (lastCount.current === settledRunCount) return;
 		lastCount.current = settledRunCount;
 		if (canReadBilling) void refetch();
-	}, [canReadBilling, settledRunCount, refetch]);
+		void refetchMyCredits();
+	}, [canReadBilling, settledRunCount, refetch, refetchMyCredits]);
+	const allowance =
+		!myCredits.isError && myCredits.data?.capCredits != null
+			? myCredits.data
+			: null;
 	const settled =
 		!charges.isError && charges.data && charges.data.chargeCount > 0
 			? charges.data.credits
@@ -81,6 +101,8 @@ export function ConversationUsageRing({
 		workspaceId === undefined ? undefined : workspaceCharges.data?.periodStart,
 	);
 
+	if (!canReadBilling)
+		return allowance ? <MemberAllowanceRing allowance={allowance} /> : null;
 	if (!usage || usage.percent < minPercent) return null;
 	return (
 		<PopoverRoot>
@@ -129,8 +151,75 @@ export function ConversationUsageRing({
 					</Text>
 					<Link href="/admin/billing">Billing</Link>
 				</div>
+				{allowance && (
+					<div className="mt-3 border-t border-kumo-line pt-3">
+						<MemberAllowanceDetails allowance={allowance} />
+					</div>
+				)}
 			</PopoverContent>
 		</PopoverRoot>
+	);
+}
+
+/** The member's own cap: a ring of the share used, credits left in words. */
+function MemberAllowanceRing({ allowance }: { allowance: CreditAllowance }) {
+	const percent = creditAllowancePercent(allowance) ?? 0;
+	const text = `${creditAllowanceSummary(allowance)} this month. ${creditAllowanceRenewal(allowance)}.`;
+	return (
+		<PopoverRoot>
+			<Tooltip>
+				<TooltipTrigger
+					render={
+						<PopoverTrigger
+							render={
+								<Button
+									aria-label={`Your credits: ${text}`}
+									className="chat-usage-ring"
+									data-credit-percent={percent}
+									size="icon-sm"
+									type="button"
+									variant="ghost"
+								/>
+							}
+						/>
+					}
+				>
+					<UsageRing percent={percent} />
+				</TooltipTrigger>
+				<TooltipContent>{creditAllowanceSummary(allowance)}</TooltipContent>
+			</Tooltip>
+			<PopoverContent side="top" align="end" className="w-64 p-3">
+				<MemberAllowanceDetails allowance={allowance} />
+			</PopoverContent>
+		</PopoverRoot>
+	);
+}
+
+function MemberAllowanceDetails({ allowance }: { allowance: CreditAllowance }) {
+	const percent = creditAllowancePercent(allowance) ?? 0;
+	const summary = creditAllowanceSummary(allowance);
+	return (
+		<>
+			<PopoverTitle className="text-sm font-medium">Your credits</PopoverTitle>
+			<Text as="p" role="label" className="mt-1 tabular-nums">
+				{summary}
+			</Text>
+			<Meter
+				aria-label="Share of your monthly credits used"
+				label=""
+				hideLabel
+				value={visibleShare(percent)}
+				getAriaValueText={() => summary}
+				className="mt-2 gap-0"
+				trackClassName="h-1.5"
+			/>
+			<div className="mt-2 flex items-center justify-between gap-3">
+				<Text as="span" role="label" tone="secondary">
+					{creditAllowanceRenewal(allowance)}
+				</Text>
+				<Link href={settingsPagePath("workspace")}>Details</Link>
+			</div>
+		</>
 	);
 }
 

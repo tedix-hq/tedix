@@ -34,6 +34,7 @@ import {
 	BillingPlanPricingMetadataSchema,
 	SelfServeCheckoutPlanSchema,
 	type BillingCredits,
+	type CreditAllowance,
 	type CreditRefusalCode,
 } from "@tedix/api-contract/schemas/billing";
 import {
@@ -60,6 +61,7 @@ import {
 	type CreditPoolSnapshot,
 	creditRefusalReason,
 	getCreditPoolSnapshot,
+	getCreditSubjectUsedCredits,
 	grantMemberCreditTopUp,
 	grantTopUpCredits,
 	listActiveTopUpPacks,
@@ -90,7 +92,10 @@ import {
 	countActiveBuilderSeats,
 	getMembersByOrganization,
 } from "@tedix/db/queries/organization-members";
-import { getTedisByOrganization } from "@tedix/db/queries/tedis";
+import {
+	getTediByIdForOrganization,
+	getTedisByOrganization,
+} from "@tedix/db/queries/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { buildBillingSettingsUrl } from "../../lib/billing-urls";
 import { summarizeAgentUsage } from "../../lib/agent-usage-summary";
@@ -1164,6 +1169,93 @@ const getOverviewContract = os.getOverview
 		};
 	});
 
+/** One tedi's or member's own cap, as the admission gate counts it now. */
+async function readCreditAllowance(
+	context: BaseContext,
+	organizationId: string,
+	subject: { kind: "tedi" | "member"; key: string },
+): Promise<CreditAllowance> {
+	const snapshot = await getCreditPoolSnapshot(context.db, {
+		organizationId,
+		now: new Date().toISOString(),
+		subject:
+			subject.kind === "tedi"
+				? { tediId: subject.key }
+				: { userId: subject.key },
+	});
+	if (!snapshot) {
+		throw baseErrorConstructors.NOT_FOUND({
+			message: "Billing account is not configured",
+		});
+	}
+	const cap = subject.kind === "tedi" ? snapshot.tediCap : snapshot.memberCap;
+	// The snapshot counts use (with held credits) only for a capped subject.
+	const usedCredits =
+		cap === null
+			? await getCreditSubjectUsedCredits(context.db, {
+					organizationId,
+					periodStart: snapshot.periodStart,
+					subjectKind: subject.kind,
+					subjectKey: subject.key,
+				})
+			: subject.kind === "tedi"
+				? snapshot.tediUsedCredits
+				: snapshot.memberUsedCredits;
+	return {
+		periodStart: snapshot.periodStart,
+		periodEnd: snapshot.periodEnd,
+		usedCredits,
+		capCredits: cap,
+		remainingCredits: cap === null ? null : Math.max(cap - usedCredits, 0),
+	};
+}
+
+const getMyCreditsContract = os.getMyCredits
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Every organization member reads only their own credit cap",
+			},
+			"billing:read",
+		),
+	)
+	.handler(async ({ context }) => {
+		const organizationId = billingOrganization(context);
+		const userId = context.authType === "user" ? context.user?.sub : undefined;
+		if (!userId) {
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "Only a signed-in member has a member credit cap",
+			});
+		}
+		return readCreditAllowance(context, organizationId, {
+			kind: "member",
+			key: userId,
+		});
+	});
+
+const getTediCreditsContract = os.getTediCredits
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withAuthorization("tedis:read", "tedis:read"))
+	.handler(async ({ context, input }) => {
+		const organizationId = billingOrganization(context);
+		const tedi = await getTediByIdForOrganization(
+			context.db,
+			input.tediId,
+			organizationId,
+		);
+		if (!tedi) {
+			throw baseErrorConstructors.NOT_FOUND({ message: "Tedi not found" });
+		}
+		return readCreditAllowance(context, organizationId, {
+			kind: "tedi",
+			key: tedi.id,
+		});
+	});
+
 const listPlansContract = os.listPlans
 	.use(withAuth)
 	.use(withFleetAuthority)
@@ -1775,6 +1867,8 @@ export const billingContractRouter = os.router({
 	createTopUpCheckout: createTopUpCheckoutContract,
 	createPortal: createPortalContract,
 	getOverview: getOverviewContract,
+	getMyCredits: getMyCreditsContract,
+	getTediCredits: getTediCreditsContract,
 	getDailyUsage: getDailyUsageContract,
 	getAgentUsage: getAgentUsageContract,
 	listTopUpPurchases: listTopUpPurchasesContract,

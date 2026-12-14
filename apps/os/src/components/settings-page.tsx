@@ -1,6 +1,7 @@
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { DesktopSettingsSections } from "@/components/desktop-settings";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
+import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing";
 import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
 import { CODING_MODELS_ENTRY } from "@tedix/api-contract/schemas/runner-policy";
 import { WebPushSettings } from "@/components/web-push-settings";
@@ -659,6 +660,15 @@ export function SettingsPage({
 						localInferenceEnabled={__LOCAL_INFERENCE_ENABLED__}
 						MembersLinkComponent={MembersLinkComponent}
 					/>
+					{organization && (
+						<WorkspaceAppRenderer
+							manifest={{
+								entry: CREDIT_ALLOWANCE_ENTRY,
+								capabilities: [],
+								config: {},
+							}}
+						/>
+					)}
 					{!localEvaluation &&
 						organization &&
 						["owner", "admin"].includes(organization.authority.role ?? "") && (

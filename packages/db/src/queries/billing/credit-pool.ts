@@ -1293,6 +1293,34 @@ export async function listCreditSubjectUsage(
 	return [...rows.values()];
 }
 
+/** Credits one tedi or member used this period, from the running totals. */
+export async function getCreditSubjectUsedCredits(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		periodStart: string;
+		subjectKind: "tedi" | "member";
+		subjectKey: string;
+	},
+): Promise<number> {
+	const totals = coreTable(db, schemaBillingCreditUsageTotals);
+	const [row] = await db
+		.select({
+			used: sql<number>`${totals.aiCredits} + ${totals.codeRunCredits} + ${totals.serviceCredits}`,
+		})
+		.from(totals)
+		.where(
+			and(
+				eq(totals.organizationId, input.organizationId),
+				eq(totals.periodStart, input.periodStart),
+				eq(totals.subjectKind, input.subjectKind),
+				eq(totals.subjectKey, input.subjectKey),
+			),
+		)
+		.limit(1);
+	return Number(row?.used ?? 0);
+}
+
 export interface SetCreditCapsInput {
 	organizationId: string;
 	caps: Array<{

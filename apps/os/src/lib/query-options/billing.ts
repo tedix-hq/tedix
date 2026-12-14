@@ -58,6 +58,14 @@ export const billingPlansQueryOptions = () =>
 export const billingOverviewQueryOptions = () =>
 	osQuery.billing.getOverview.queryOptions({});
 
+/** The signed-in member's own cap and renewal; needs no billing access. */
+export const myCreditsQueryOptions = () =>
+	osQuery.billing.getMyCredits.queryOptions({});
+
+/** One tedi's own cap and renewal, for its page. */
+export const tediCreditsQueryOptions = (tediId: string) =>
+	osQuery.billing.getTediCredits.queryOptions({ input: { tediId } });
+
 /** Each UTC day's share of the monthly credit allowance, by credit kind. */
 export const billingDailyUsageQueryOptions = (window: BillingUsageWindow) =>
 	osQuery.billing.getDailyUsage.queryOptions({ input: { window } });

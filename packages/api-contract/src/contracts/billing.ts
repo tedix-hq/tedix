@@ -37,6 +37,7 @@ import {
 	BillingUsageWindowSchema,
 	BillingCreditsSchema,
 	BillingOverviewSchema,
+	CreditAllowanceSchema,
 	BillingCatalogPlanSchema,
 	BillingTopUpPackSchema,
 	CheckoutInputSchema,
@@ -244,6 +245,27 @@ export const billingContract = oc
 					"Return the organization's plan, Tedix credits used and remaining this month, top-up credits, pay-as-you-go state, credit spend and consumption by tedi and member (credits.tedis and credits.members, this billing period), and the 80% and 100% notices. The pool balance is what is left, not what was spent. For spend over the last 24 hours, 7, 30 or 90 days by harness and model, call get_agent_usage.",
 			})
 			.output(BillingOverviewSchema),
+
+		getMyCredits: oc
+			.route({
+				method: "GET",
+				path: "/my-credits",
+				summary: "Get my monthly credit cap",
+				description:
+					"Any organization member: return the signed-in member's own credits used this billing period, their monthly cap with any top-ups, the credits left under it, and when it renews (periodEnd). The cap is null when the member has no cap. Does not show the organization's credits.",
+			})
+			.output(CreditAllowanceSchema),
+
+		getTediCredits: oc
+			.route({
+				method: "GET",
+				path: "/tedis/{tediId}/credits",
+				summary: "Get a tedi's monthly credit cap",
+				description:
+					"Anyone who can read tedis: return one tedi's credits used this billing period, its monthly cap, the credits left under it, and when it renews (periodEnd). The cap is null when the tedi has no cap.",
+			})
+			.input(z.object({ tediId: z.string().min(1).max(255) }))
+			.output(CreditAllowanceSchema),
 
 		getDailyUsage: oc
 			.route({

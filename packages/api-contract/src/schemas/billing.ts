@@ -595,6 +595,27 @@ export const BillingCreditsSchema = z.object({
 });
 export type BillingCredits = z.infer<typeof BillingCreditsSchema>;
 
+/**
+ * One member's or one tedi's own monthly allowance. Readable without
+ * billing access: it shows only that subject's cap, never the organization's
+ * pool.
+ */
+export const CreditAllowanceSchema = z.object({
+	periodStart: z.string(),
+	/** When the cap renews: the end of the current billing period. */
+	periodEnd: z.string(),
+	/** Credits used this period, including credits held by running work. */
+	usedCredits: CreditCountSchema,
+	/** The effective monthly cap with this period's top-ups; null when uncapped. */
+	capCredits: CreditCountSchema.nullable(),
+	/** Credits left under the cap; null when uncapped. */
+	remainingCredits: CreditCountSchema.nullable(),
+});
+export type CreditAllowance = z.infer<typeof CreditAllowanceSchema>;
+
+/** OS app showing the signed-in member's cap, or one tedi's with `config.tediId`. */
+export const CREDIT_ALLOWANCE_ENTRY = "tedix:app/credit-allowance";
+
 export const CreditRefusalCodeSchema = z.enum([
 	"billing_not_configured",
 	"subscription_inactive",

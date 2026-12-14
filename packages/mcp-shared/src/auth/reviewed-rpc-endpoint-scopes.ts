@@ -184,6 +184,9 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"billing/getAgentUsage": "mcp:billing.read",
 	"billing/getOverview": "mcp:billing.read",
 	"billing/getDailyUsage": "mcp:billing.read",
+	// A person's own cap; the API still rejects machine principals.
+	"billing/getMyCredits": "mcp:apps.read",
+	"billing/getTediCredits": "mcp:tedis.read",
 	"billing/getPaymentDetails": "platform:admin",
 	"billing/listInvoices": "platform:admin",
 	"billing/listTopUpPurchases": "platform:admin",

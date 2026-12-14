@@ -16,6 +16,8 @@ import { TediAgentRuns } from "@/components/tedi-agent-runs";
 import { TediSessions } from "@/components/tedi-sessions";
 import { TediArtifacts } from "@/components/tedi-artifacts";
 import { TediRecoveryDiagnostic } from "@/components/tedi-recovery-diagnostic";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing";
 import { useQuery } from "@tanstack/react-query";
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
 import { Badge } from "@/components/kumo/badge";
@@ -307,6 +309,15 @@ export function TediOverview({
 		<div className="grid min-w-0 gap-8">
 			<TediSetupChecklist tediId={tediId} />
 			{tediQuery.data && <TediHealth key={tediId} tediId={tediId} />}
+			{tediQuery.data && (
+				<WorkspaceAppRenderer
+					manifest={{
+						entry: CREDIT_ALLOWANCE_ENTRY,
+						capabilities: [],
+						config: { tediId },
+					}}
+				/>
+			)}
 			{tediQuery.data && <TediLearning key={tediId} tediId={tediId} />}
 			{tediQuery.data && (
 				<TediWiringView tedi={tediQuery.data} setup={setupQuery.data} />

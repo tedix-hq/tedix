@@ -15,6 +15,7 @@ import {
 	WorkspaceActivityConfigSchema,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
+import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing";
 import {
 	RUNNER_SUPERVISOR_ENTRY,
 	RunnerSupervisorConfigSchema,
@@ -215,6 +216,12 @@ const AgentIdentityStatusApp = lazy(() =>
 const AgentValidationReliabilityApp = lazy(() =>
 	import("./agent-validation-reliability-app").then((m) => ({
 		default: m.AgentValidationReliabilityApp,
+	})),
+);
+
+const CreditAllowanceApp = lazy(() =>
+	import("./credit-allowance-app").then((m) => ({
+		default: m.CreditAllowanceApp,
 	})),
 );
 
@@ -463,6 +470,14 @@ function InstalledApp({
 		);
 	if (entry === "tedix:app/account-organizations")
 		return <AccountOrganizationsApp />;
+	if (entry === CREDIT_ALLOWANCE_ENTRY) {
+		const tediId = manifest.config?.tediId;
+		return typeof tediId === "string" ? (
+			<CreditAllowanceApp key={tediId} tediId={tediId} />
+		) : (
+			<CreditAllowanceApp />
+		);
+	}
 	if (
 		entry === ORGANIZATION_DOMAIN_ENTRY &&
 		typeof manifest.config?.organizationId === "string"
