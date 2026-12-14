@@ -14,7 +14,7 @@ vi.mock("@tedix/db/queries/role-templates", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/role-templates")
 	>()),
 	copyPlatformRoleTemplate: mocks.copy,
-	getRoleTemplateById: mocks.byId,
+	getRoleTemplateByIdForOrganization: mocks.byId,
 	updateRoleTemplate: mocks.update,
 	archiveRoleTemplate: mocks.archive,
 	restoreRoleTemplate: mocks.restore,
@@ -159,8 +159,15 @@ describe("update, archive and restore role template authorization", () => {
 		mocks.byId.mockResolvedValue({ ...ownedRow, orgId: null });
 		await expect(c.update({ id: TEMPLATE, name: "x" })).rejects.toThrow();
 		await expect(c.archive({ id: TEMPLATE })).rejects.toThrow();
-		mocks.byId.mockResolvedValue({ ...ownedRow, orgId: OTHER_ORG });
-		await expect(c.restore({ id: TEMPLATE })).rejects.toThrow();
+		mocks.byId.mockResolvedValue(undefined);
+		await expect(c.restore({ id: TEMPLATE })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(mocks.byId).toHaveBeenLastCalledWith(
+			expect.anything(),
+			TEMPLATE,
+			ORG,
+		);
 		mocks.byId.mockResolvedValue(ownedRow);
 		await expect(
 			client({ userRole: "member" }).archive({ id: TEMPLATE }),

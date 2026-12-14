@@ -221,15 +221,29 @@ export async function listRoleTemplates(
 	return { data, total };
 }
 
-export async function getRoleTemplateById(
+/**
+ * Resolve a template by id only among the templates visible to one org: its
+ * own plus platform-wide (orgId null) blueprints, matching `listRoleTemplates`.
+ * Another org's row is never loaded, so a foreign id looks absent.
+ */
+export async function getRoleTemplateByIdForOrganization(
 	db: DbClient,
 	id: string,
+	organizationId: string,
 ): Promise<RoleTemplate | undefined> {
 	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const rows = await db
 		.select()
 		.from(roleTemplates)
-		.where(eq(roleTemplates.id, id));
+		.where(
+			and(
+				eq(roleTemplates.id, id),
+				or(
+					eq(roleTemplates.orgId, organizationId),
+					isNull(roleTemplates.orgId),
+				),
+			),
+		);
 	return rows[0];
 }
 

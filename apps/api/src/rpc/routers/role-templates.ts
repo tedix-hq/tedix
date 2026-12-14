@@ -26,7 +26,7 @@ import {
 	archiveRoleTemplate,
 	copyPlatformRoleTemplate,
 	createRoleTemplate,
-	getRoleTemplateById,
+	getRoleTemplateByIdForOrganization,
 	getRoleTemplateByKey,
 	listRoleTemplates,
 	restoreRoleTemplate,
@@ -120,15 +120,19 @@ async function requireEditableTemplate(
 		);
 	}
 	const orgId = requireOrgIdOrInput(context, organizationId);
-	const template = await getRoleTemplateById(context.db, id);
-	if (template && template.orgId === null) {
+	const template = await getRoleTemplateByIdForOrganization(
+		context.db,
+		id,
+		orgId,
+	);
+	if (!template) {
+		throw createError(ErrorCodes.NOT_FOUND, "Role template not found");
+	}
+	if (template.orgId === null) {
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"Platform role templates are read-only; copy one into your organization first",
 		);
-	}
-	if (!template || template.orgId !== orgId) {
-		throw createError(ErrorCodes.NOT_FOUND, "Role template not found");
 	}
 	return orgId;
 }

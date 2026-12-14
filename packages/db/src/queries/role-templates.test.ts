@@ -13,6 +13,7 @@ import {
 	archiveRoleTemplate,
 	copyPlatformRoleTemplate,
 	createRoleTemplate,
+	getRoleTemplateByIdForOrganization,
 	getRoleTemplateByKey,
 	listRoleTemplates,
 	restoreRoleTemplate,
@@ -350,6 +351,40 @@ describe("update, archive and restore org role templates", () => {
 		expect(
 			(await getRoleTemplateByKey(db, { key: "cmo", orgId: null }))?.name,
 		).toBe("CMO");
+	});
+
+	it("reads by id only among the org's own and platform templates", async () => {
+		const { db } = fixture();
+		const own = await createRoleTemplate(db, {
+			orgId: ORG,
+			key: "cmo",
+			name: "CMO",
+			persona: "SOUL",
+			createdAt: NOW,
+		});
+		const foreign = await createRoleTemplate(db, {
+			orgId: OTHER_ORG,
+			key: "cfo",
+			name: "CFO",
+			persona: "SOUL",
+			createdAt: NOW,
+		});
+		const platform = await createRoleTemplate(db, {
+			orgId: null,
+			key: "coo",
+			name: "COO",
+			persona: "SOUL",
+			createdAt: NOW,
+		});
+		expect(
+			(await getRoleTemplateByIdForOrganization(db, own.id, ORG))?.id,
+		).toBe(own.id);
+		expect(
+			(await getRoleTemplateByIdForOrganization(db, platform.id, ORG))?.id,
+		).toBe(platform.id);
+		expect(
+			await getRoleTemplateByIdForOrganization(db, foreign.id, ORG),
+		).toBeUndefined();
 	});
 
 	it("archived templates leave apply and return on restore", async () => {
