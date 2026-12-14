@@ -688,6 +688,54 @@ it("keeps exact read projections denied for missing/wrong scope and unknown alia
 	).toBe(false);
 });
 
+it("repairs stored write classifications for POST routing reads", async () => {
+	const routingReads = [
+		{ endpoint: "routingMode/history", toolId: "history_routing_mode" },
+		{ endpoint: "routingMode/resolve", toolId: "resolve_routing_mode" },
+	];
+	const fixture = makeDb(
+		routingReads.map((tool) =>
+			makeRpcTool({
+				...tool,
+				annotations: { readOnlyHint: false },
+				writeCapability: "write",
+				meta: {
+					"com.tedix/policy": {
+						riskTier: "bounded_write",
+						blastRadius: "single_resource",
+					},
+				},
+			}),
+		),
+	);
+
+	const result = await runToolSchemaSync(fixture.db, {
+		mode: "projection",
+		apply: true,
+		endpoints: [
+			...routingReads.map(({ endpoint }) => endpoint),
+			"routingMode/set",
+		],
+	});
+
+	expect(result.failed).toBe(0);
+	for (const { toolId } of routingReads) {
+		expect(
+			fixture.updates.find(({ id }) => id === `tool-${toolId}`)?.patch,
+		).toMatchObject({
+			annotations: { readOnlyHint: true },
+			writeCapability: "read",
+			meta: { "com.tedix/policy": { riskTier: "read", blastRadius: "none" } },
+		});
+	}
+	expect(fixture.inserts).toEqual([
+		expect.objectContaining({
+			annotations: expect.objectContaining({ readOnlyHint: false }),
+			writeCapability: "write",
+		}),
+	]);
+});
+
 it("re-derives a stale generated risk policy but keeps a curated one", async () => {
 	const stale = makeDb([
 		makeRpcTool({

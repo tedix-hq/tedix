@@ -663,6 +663,12 @@ export const MEMORY_GRAPH_KIND_OVERRIDES: Record<
 	"memoryGraph/stats": "read",
 };
 
+/** Routing lookups use POST to accept filters and scope; they do not write. */
+export const ROUTING_MODE_KIND_OVERRIDES = {
+	"routingMode/history": "read",
+	"routingMode/resolve": "read",
+} as const;
+
 /** Stable cross-platform workflow catalog surface. */
 export const WORKFLOW_CATALOG_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workflows/listDefinitions": "list_workflow_definitions",
