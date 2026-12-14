@@ -50,7 +50,8 @@ const workspace = z
  * them on in the runner's settings on that machine.
  *
  * With `write: "commands"`, the tedi gets only the command tools,
- * `list_machines` and `read_machine_tool_result`. The caller sets it for a
+ * `list_machines`, `read_machine_tool_result` and the read-only status tools
+ * (machine health, runner state, deployed commits). The caller sets it for a
  * run Home delegated: no person is in the chat, but a person asked for the
  * work. There is no workspace and no file tool; the machine still has to
  * accept `run_command`.
@@ -480,6 +481,10 @@ export function machineTools(input: {
 		read_machine_command_output: writeTools.read_machine_command_output,
 		stop_machine_command: writeTools.stop_machine_command,
 		list_machines: tools.list_machines,
+		// Status reads change nothing, so they need no owner approval card.
+		read_machine_health: tools.read_machine_health,
+		read_machine_runner_state: tools.read_machine_runner_state,
+		read_machine_deployed_commits: tools.read_machine_deployed_commits,
 		read_machine_tool_result: tools.read_machine_tool_result,
 	} satisfies ToolSet;
 }

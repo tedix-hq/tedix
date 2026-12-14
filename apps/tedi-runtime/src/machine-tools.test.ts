@@ -86,10 +86,14 @@ const NAMES = [
 ];
 assert.deepEqual(Object.keys(build().tools), NAMES);
 
-// A run Home delegated gets the command tools and no file or workspace tool.
+// A run Home delegated gets the command and status tools and no file or
+// workspace tool.
 assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	"list_machines",
 	"read_machine_command_output",
+	"read_machine_deployed_commits",
+	"read_machine_health",
+	"read_machine_runner_state",
 	"read_machine_tool_result",
 	"run_machine_command",
 	"stop_machine_command",
@@ -349,7 +353,7 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		for (const name of NAMES) assert.equal(name in turn.tools, false, name);
 
 	// A run Home delegated has no person in the chat. It gets the command
-	// tools and nothing else from the machines.
+	// tools and the status reads, and no file or repository read.
 	const delegated = await probe(supervisedTurn);
 	for (const name of NAMES)
 		assert.equal(
@@ -359,6 +363,9 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 				"read_machine_command_output",
 				"stop_machine_command",
 				"list_machines",
+				"read_machine_health",
+				"read_machine_runner_state",
+				"read_machine_deployed_commits",
 				"read_machine_tool_result",
 			].includes(name),
 			name,
