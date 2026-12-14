@@ -31,13 +31,7 @@ function makeInput(overrides: Record<string, unknown> = {}) {
 }
 
 {
-	const puts: Array<{ key: string; value: string; options: unknown }> = [];
 	const records: Array<Record<string, unknown>> = [];
-	const bucket = {
-		put: async (key: string, value: string, options: unknown) => {
-			puts.push({ key, value, options });
-		},
-	};
 	const platform = {
 		recordArtifact: async (input: Record<string, unknown>) => {
 			records.push(input);
@@ -50,7 +44,7 @@ function makeInput(overrides: Record<string, unknown> = {}) {
 	};
 
 	const artifactId = await recordTurnSummaryArtifact(
-		makeInput({ bucket, platform }) as never,
+		makeInput({ platform }) as never,
 	);
 
 	assert.equal(artifactId, turnSummaryArtifactId("isolate-run-turn-1"));
@@ -59,7 +53,6 @@ function makeInput(overrides: Record<string, unknown> = {}) {
 		"isolate-run-turn-1:artifact:turn_summary",
 		"private writes cannot collide with pre-cutover URI-only claims",
 	);
-	assert.equal(puts.length, 0, "does not write a mutable legacy R2 alias");
 
 	assert.equal(records.length, 1, "records exactly one platform artifact row");
 	assert.equal(records[0]?.id, artifactId);
@@ -81,51 +74,9 @@ function makeInput(overrides: Record<string, unknown> = {}) {
 	});
 }
 
-{
-	const warnings: unknown[][] = [];
-	const originalWarn = console.warn;
-	console.warn = (...args: unknown[]) => {
-		warnings.push(args);
-	};
-	try {
-		const records: Array<Record<string, unknown>> = [];
-		const bucket = {
-			put: async () => {
-				throw new Error("R2 unavailable");
-			},
-		};
-		const platform = {
-			recordArtifact: async (input: Record<string, unknown>) => {
-				records.push(input);
-			},
-		};
-
-		const artifactId = await recordTurnSummaryArtifact(
-			makeInput({ bucket, platform }) as never,
-		);
-
-		assert.equal(
-			artifactId,
-			turnSummaryArtifactId("isolate-run-turn-1"),
-			"R2 failure does not prevent platform artifact recording",
-		);
-		assert.equal(records.length, 1);
-		assert.equal(records[0]?.uri, undefined);
-		assert.equal(warnings.length, 0, "legacy bucket is never called");
-	} finally {
-		console.warn = originalWarn;
-	}
-}
-
 // ── recordDeliverableArtifact ─────────────────────────────────────────────
 {
-	const puts: Array<{ key: string; value: string; options: unknown }> = [];
 	const records: Array<Record<string, unknown>> = [];
-	const bucket = {
-		put: async (key: string, value: string, options: unknown) => {
-			puts.push({ key, value, options });
-		},
-	};
 	const platform = {
 		recordArtifact: async (input: Record<string, unknown>) => {
 			records.push(input);
@@ -139,7 +90,6 @@ function makeInput(overrides: Record<string, unknown> = {}) {
 
 	const result = await recordDeliverableArtifact({
 		platform,
-		bucket,
 		tediId: "echo",
 		conversationId: "conversation-1",
 		runId: "run-7",
@@ -160,7 +110,6 @@ function makeInput(overrides: Record<string, unknown> = {}) {
 		"private deliverables cannot collide with pre-cutover URI-only claims",
 	);
 	assert.equal(result.name, "weekly-trend-report.md");
-	assert.equal(puts.length, 0, "does not write a mutable legacy R2 alias");
 	assert.equal(records.length, 1);
 	assert.equal(records[0]?.id, result.artifactId);
 	assert.equal(records[0]?.kind, "document", "defaults kind to document");
@@ -181,13 +130,7 @@ function makeInput(overrides: Record<string, unknown> = {}) {
 
 // path-traversal in `name` is sanitized to a safe basename; bad kind → document
 {
-	const puts: Array<{ key: string }> = [];
 	const records: Array<Record<string, unknown>> = [];
-	const bucket = {
-		put: async (key: string) => {
-			puts.push({ key });
-		},
-	};
 	const platform = {
 		recordArtifact: async (input: Record<string, unknown>) => {
 			records.push(input);
@@ -195,14 +138,12 @@ function makeInput(overrides: Record<string, unknown> = {}) {
 	};
 	const result = await recordDeliverableArtifact({
 		platform,
-		bucket,
 		tediId: "echo",
 		name: "../../etc/passwd",
 		content: "x",
 		kind: "not-a-real-kind",
 	} as never);
 	assert.equal(result.ok, true);
-	assert.equal(puts.length, 0, "does not write the sanitized legacy alias");
 	assert.equal(
 		result.name,
 		"passwd",
@@ -215,45 +156,25 @@ function makeInput(overrides: Record<string, unknown> = {}) {
 	);
 }
 
-// Legacy bucket failures are irrelevant because publication is API-owned.
+// A record without a published artifact URI returns no uri.
 {
-	const warnings: unknown[][] = [];
-	const originalWarn = console.warn;
-	console.warn = (...args: unknown[]) => {
-		warnings.push(args);
+	const records: Array<Record<string, unknown>> = [];
+	const platform = {
+		recordArtifact: async (input: Record<string, unknown>) => {
+			records.push(input);
+		},
 	};
-	try {
-		const records: Array<Record<string, unknown>> = [];
-		const bucket = {
-			put: async () => {
-				throw new Error("R2 unavailable");
-			},
-		};
-		const platform = {
-			recordArtifact: async (input: Record<string, unknown>) => {
-				records.push(input);
-			},
-		};
-		const result = await recordDeliverableArtifact({
-			platform,
-			bucket,
-			tediId: "echo",
-			runId: "run-7",
-			name: "report.md",
-			content: "x",
-		} as never);
-		assert.equal(result.ok, true, "record succeeds without calling legacy R2");
-		assert.equal(
-			result.uri,
-			undefined,
-			"drops uri when the body wasn't written",
-		);
-		assert.equal(records.length, 1);
-		assert.equal(records[0]?.uri, undefined);
-		assert.equal(warnings.length, 0, "legacy bucket is never called");
-	} finally {
-		console.warn = originalWarn;
-	}
+	const result = await recordDeliverableArtifact({
+		platform,
+		tediId: "echo",
+		runId: "run-7",
+		name: "report.md",
+		content: "x",
+	} as never);
+	assert.equal(result.ok, true);
+	assert.equal(result.uri, undefined);
+	assert.equal(records.length, 1);
+	assert.equal(records[0]?.uri, undefined);
 }
 
 // ── recordWorkstationProcessArtifactRefs ─────────────────────────────────
@@ -509,15 +430,9 @@ assert.equal(
 
 {
 	const controller = new AbortController();
-	let puts = 0;
 	let records = 0;
 	const input = makeInput({
 		signal: controller.signal,
-		bucket: {
-			put: async () => {
-				puts++;
-			},
-		},
 		platform: {
 			recordArtifact: async () => {
 				records++;
@@ -529,7 +444,6 @@ assert.equal(
 		recordTurnSummaryArtifact(input as never),
 		/learning deadline/,
 	);
-	assert.equal(puts, 0, "the mutable legacy R2 write is never started");
 	assert.equal(
 		records,
 		1,

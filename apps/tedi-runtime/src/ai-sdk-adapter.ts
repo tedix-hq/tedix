@@ -327,10 +327,9 @@ const warmedRuntimes = new WeakSet<object>();
 /**
  * Wrap a `TedixMcpRuntime` (here typed as `AgentMcpRuntime`, the DO-side
  * adapter that wraps the core runtime) as an AI SDK `ToolSet`. Each tool's
- * `execute` delegates straight to `runtime.executeTool(name, args)` — which is
- * the same entry point the legacy `toolCompletion` loop calls — so per-tool
- * timeout, ledger event emission, and result truncation all still live in the
- * runtime.
+ * `execute` delegates straight to `runtime.executeTool(name, args)`, so
+ * per-tool timeout, ledger event emission, and result truncation all live in
+ * the runtime.
  *
  * Error handling: each `execute` is wrapped via {@link safeExecuteTool} so a
  * thrown tool/subagent error becomes a structured `{ ok:false, error, tool }`

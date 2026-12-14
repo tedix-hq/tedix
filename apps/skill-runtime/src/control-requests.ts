@@ -45,10 +45,7 @@ export const BenchmarkDriveTurnRequestSchema = z.object({
 
 export const ControlRequestSchema = z.object({
 	runId: z.string().min(1),
-	// Optional for one rolling-compatible release because production deploys
-	// skill-runtime before apps/api. The new API always supplies this fence;
-	// remove optionality after every caller has crossed this release.
-	expectedExecutionEpoch: z.number().int().min(0).optional(),
+	expectedExecutionEpoch: z.number().int().min(0),
 });
 
 export const CancelRequestSchema = ControlRequestSchema.extend({

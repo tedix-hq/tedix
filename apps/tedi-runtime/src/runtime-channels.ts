@@ -518,9 +518,8 @@ export const runtimeChannels = {
 				userTs: input.userTs,
 			});
 			if (facetTurn.turnError) {
-				// Same failure contract as the legacy loop: throw out of onEmail —
-				// the durable mailbox row (persisted upstream before onEmail runs)
-				// keeps the email; nothing is silently dropped.
+				// Throw out of onEmail: the durable mailbox row (persisted upstream
+				// before onEmail runs) keeps the email; nothing is silently dropped.
 				throw new Error(facetTurn.turnError);
 			}
 			return {

@@ -45,13 +45,12 @@ export type RunStatus =
 
 export function workflowEpochConflict(
 	run: { executionEpoch: number },
-	expectedExecutionEpoch: number | undefined,
+	expectedExecutionEpoch: number,
 ): {
 	error: "workflow_epoch_conflict";
 	expectedExecutionEpoch: number;
 	actualExecutionEpoch: number;
 } | null {
-	if (expectedExecutionEpoch == null) return null;
 	if (run.executionEpoch === expectedExecutionEpoch) return null;
 	return {
 		error: "workflow_epoch_conflict",

@@ -6,7 +6,7 @@ import {
 } from "@tedix/mcp-shared/protocol";
 
 /** Only the reserved, identity-injected tedi dispatch may supply a run link.
- * Legacy messages-send receipts return run_id; direct native Tasks use bare
+ * A settled run_tedi_turn result returns run_id; direct native Tasks use bare
  * run ids, while the aggregate namespaces them. Never derive a conversation.
  */
 export function recordedTediTask(

@@ -304,11 +304,7 @@ export function registerLifecycleRoutes(app: Hono<AppEnv>) {
 		let retirementClaimed = false;
 		try {
 			if (parsed.data.retireUnstarted) {
-				if (
-					parsed.data.abortUnknown ||
-					parsed.data.expectedExecutionEpoch == null ||
-					!parsed.data.reason?.trim()
-				)
+				if (parsed.data.abortUnknown || !parsed.data.reason?.trim())
 					return c.json(
 						{
 							error: "workflow_restart_retirement_invalid",

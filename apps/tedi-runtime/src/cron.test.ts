@@ -495,23 +495,6 @@ const mkTpl = (
 	assert.equal(a[0]!.expr, "0 */8 * * *");
 }
 
-// legacy D1 templates carrying the retired agentRuntime marker still reconcile
-// (unknown fields are ignored; D1 packs are not migrated for this).
-{
-	const a = planCronReconcile(
-		[
-			{
-				name: "deploy-reconciler",
-				schedule: "*/15 * * * *",
-				message: "do x",
-				agentRuntime: true,
-			} as CronTemplateLike,
-		],
-		[],
-	);
-	assert.equal(a.length, 1, "legacy agentRuntime-tagged template → scheduled");
-}
-
 // A legacy shared-session template is updated once onto its isolated history.
 {
 	const a = planCronReconcile(

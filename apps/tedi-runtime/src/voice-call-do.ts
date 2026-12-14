@@ -392,10 +392,7 @@ export class VoiceCallDO extends VoiceAgentBase {
 		try {
 			const url = new URL(ctx.request.url);
 			const slug = url.searchParams.get("slug") ?? this.callSlugFromName();
-			const isolateAgentId =
-				url.searchParams.get("agent") ??
-				url.searchParams.get("isolateAgentId") ??
-				slug;
+			const isolateAgentId = url.searchParams.get("agent") ?? slug;
 			const tediId =
 				url.searchParams.get("tedi") ??
 				ctx.request.headers.get("X-Tedi-Id") ??
@@ -406,7 +403,6 @@ export class VoiceCallDO extends VoiceAgentBase {
 				"";
 			const sessionKey =
 				url.searchParams.get("conversation") ??
-				url.searchParams.get("session_key") ??
 				this.callSessionFromName() ??
 				DEFAULT_SESSION_KEY;
 			this.#persistCtx(connection, {
