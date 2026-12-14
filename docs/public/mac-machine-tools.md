@@ -34,7 +34,13 @@ organization. They let a tedi:
   `find_files`);
 - read commits and history (`list_commits`, `read_commit`);
 - read CI runs and their logs (`read_ci_runs`, `read_ci_job_log`);
-- check the state of the runner on the Mac (`read_runner_state`);
+- check the state of the runners on the Mac (`read_runner_state`): live
+  and held runs, and how many runs were routed, admitted, settled and
+  failed in the last 30 minutes, with each failure's reason;
+- check the Mac's load, free memory, swap and free disk
+  (`read_health`);
+- compare the commit the api, mcp and os services report on `/health`
+  with main (`read_deployed_commits`);
 - wake the Mac's runner to check one Work Item (`dispatch_work_item`).
 
 Repository reads use the Git checkout the runner keeps for your organization.

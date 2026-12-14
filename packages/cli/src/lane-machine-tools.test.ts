@@ -290,3 +290,44 @@ test("a paused machine runs no call and records who asked", async () => {
 	]);
 	expect(audits[0]?.requestedBy).toEqual({ type: "tedi", id: "tedi-1" });
 });
+
+test("runner state counts the window's runs and names each failure's reason", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-runner-state-"));
+	roots.push(root);
+	const runner = join(root, "dispatchers", "a1");
+	mkdirSync(runner, { recursive: true });
+	writeFileSync(
+		join(runner, "health-source.json"),
+		JSON.stringify({ executor: "opencode", cliVersion: "1.0.0" }),
+	);
+	const ago = (minutes: number) =>
+		new Date(Date.now() - minutes * 60_000).toISOString();
+	const line = (minutes: number, event: string, reason: string) =>
+		JSON.stringify({
+			at: ago(minutes),
+			event,
+			itemId: "cd59992f-0000-4000-8000-000000000001",
+			reason,
+		});
+	writeFileSync(
+		join(runner, "dispatcher.log"),
+		[
+			line(45, "run-failed", "outside the window"),
+			line(20, "routed", "general"),
+			line(19, "admitted", "Attempt 1"),
+			line(10, "run-failed", "database is locked (SQLITE_BUSY)"),
+			line(9, "settled", "failed"),
+			line(2, "routed", "general"),
+		].join("\n"),
+	);
+	const state = await machineToolHandlers({
+		checkout: root,
+		configDir: root,
+	}).read_runner_state({});
+	expect(state).toContain(
+		"All runners, last 30 minutes: routed 2, admitted 1, settled 1, run-failed 1",
+	);
+	expect(state).toContain("failed cd59992f at ");
+	expect(state).toContain("database is locked (SQLITE_BUSY)");
+	expect(state).not.toContain("outside the window");
+});

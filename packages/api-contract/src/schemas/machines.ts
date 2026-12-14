@@ -78,6 +78,8 @@ export const MACHINE_READ_TOOL_NAMES = [
 	"read_ci_runs",
 	"read_ci_job_log",
 	"read_runner_state",
+	"read_health",
+	"read_deployed_commits",
 	"dispatch_work_item",
 ] as const;
 /**
@@ -373,7 +375,12 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 		jobId: z.string().regex(/^\d{1,20}$/, "Use the job's number"),
 		contains: z.string().trim().min(1).max(200).optional(),
 	}),
-	read_runner_state: z.strictObject({}),
+	read_runner_state: z.strictObject({
+		/** How far back the run counts and failures reach; 30 when omitted. */
+		minutes: z.number().int().min(1).max(120).optional(),
+	}),
+	read_health: z.strictObject({}),
+	read_deployed_commits: z.strictObject({}),
 	list_folder: z.strictObject({ path: HomePathSchema }),
 	read_image: z.strictObject({ path: HomePathSchema }),
 	dispatch_work_item: z.strictObject({
@@ -607,7 +614,7 @@ export const RequestMachineToolCallInputSchema = z.object({
 		.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 		.default({})
 		.describe(
-			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {}; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. A tedi needs approval for push_branch {workspace?, folder?, commit, branch, remote}.",
+			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {minutes?} counts runs routed, admitted, settled and failed with failure reasons; read_health {} reads load, free memory, swap and free disk; read_deployed_commits {} compares the api, mcp and os deployed commits with main; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. A tedi needs approval for push_branch {workspace?, folder?, commit, branch, remote}.",
 		),
 });
 

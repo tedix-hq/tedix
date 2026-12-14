@@ -441,9 +441,22 @@ export function machineTools(input: {
 				}),
 		}),
 		read_machine_runner_state: tool({
-			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, and the failures of the last 15 minutes with their reasons.${about}`,
+			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, and for the last 30 minutes (or the minutes you give) how many runs were routed, admitted, settled and failed, with each failure's reason. Read-only; needs no approval.${about}`,
+			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_runner_state.extend({
+				machine,
+			}),
+			execute: ({ machine, minutes }) =>
+				call(machine, "read_runner_state", { minutes }),
+		}),
+		read_machine_health: tool({
+			description: `Read a machine's load averages, free memory, swap use and free disk space. Read-only; needs no approval.${about}`,
 			inputSchema: z.strictObject({ machine }),
-			execute: ({ machine }) => call(machine, "read_runner_state", {}),
+			execute: ({ machine }) => call(machine, "read_health", {}),
+		}),
+		read_machine_deployed_commits: tool({
+			description: `Read the commit the api, mcp and os services report as deployed on their /health endpoints, compared with main as the machine sees it: on main, how many commits behind, or not on main. Read-only; needs no approval.${about}`,
+			inputSchema: z.strictObject({ machine }),
+			execute: ({ machine }) => call(machine, "read_deployed_commits", {}),
 		}),
 		read_machine_tool_result: tool({
 			description: `Wait for a pending machine tool call by reading its result with the callId that tool gave you. Do not request the original operation again while it is pending.${about}`,

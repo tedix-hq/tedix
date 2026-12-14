@@ -80,6 +80,8 @@ const NAMES = [
 	"read_machine_ci_runs",
 	"read_machine_ci_job_log",
 	"read_machine_runner_state",
+	"read_machine_health",
+	"read_machine_deployed_commits",
 	"read_machine_tool_result",
 ];
 assert.deepEqual(Object.keys(build().tools), NAMES);

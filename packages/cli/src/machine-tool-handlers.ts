@@ -1,5 +1,5 @@
-import { lstat, open, readdir, readFile, stat } from "node:fs/promises";
-import { homedir } from "node:os";
+import { lstat, open, readdir, readFile, stat, statfs } from "node:fs/promises";
+import { cpus, freemem, homedir, loadavg, totalmem, uptime } from "node:os";
 import { basename, join } from "node:path";
 import {
 	isMachineHomePath,
@@ -21,18 +21,21 @@ import {
 	answerChatTurnWithLocalModel,
 } from "./machine-chat-turn";
 import { alive } from "./machine-tools-identity";
+import { resolveCliApiUrl } from "./workspace-resolver";
 import { readRunnerDuties, runnersForWork } from "./supervise-runners";
 
 const FILE_LINE_LIMIT = 400;
 const LINE_LIMIT = 300;
 const FETCH_INTERVAL_MS = 60_000;
-const LOG_WINDOW_MS = 15 * 60_000;
+/** How far back read_runner_state counts runs unless the caller says. */
+const DEFAULT_WINDOW_MINUTES = 30;
 /**
  * How long a receipt without an agent process still counts as a run being
  * started: preparation is a few gateway reads of at most five minutes each.
  */
 const START_WINDOW_MS = 15 * 60_000;
-const LOG_TAIL_BYTES = 256 * 1024;
+/** A busy runner logs about 250 KB in 30 minutes; the window may reach 2 hours. */
+const LOG_TAIL_BYTES = 2 * 1024 * 1024;
 /**
  * The runner's own copy of main. A ref of its own, so refreshing it never
  * contends with the fetch that prepares a run's checkout.
@@ -46,6 +49,9 @@ const FAILURE_EVENTS = [
 	"admissions-held",
 	"restart-held",
 ];
+/** The run steps read_runner_state counts, in the order a run takes them. */
+const RUN_EVENTS = ["routed", "admitted", "settled", "run-failed"] as const;
+const SERVICES = ["api", "mcp", "os"] as const;
 const FAILURE_LINE = /##\[error\]|FAIL|error TS|AssertionError/;
 const CI_RUN_FIELDS =
 	"databaseId,workflowName,displayTitle,status,conclusion,headSha,headBranch,event,createdAt,url";
@@ -110,6 +116,7 @@ export function machineToolHandlers(options: {
 	approvedFolders?: Readonly<Record<string, string>>;
 	/** The owner's home folder. */
 	home?: string;
+	fetch?: typeof fetch;
 }): Record<(typeof MACHINE_READ_TOOL_NAMES)[number], MachineToolHandler> &
 	Partial<Record<StoredMachineToolName, MachineToolHandler>> {
 	const { checkout } = options;
@@ -181,9 +188,13 @@ export function machineToolHandlers(options: {
 		return repository;
 	}
 
-	async function runnerSection(directory: string): Promise<string> {
+	type RunCounts = Record<(typeof RUN_EVENTS)[number], number>;
+	async function runnerSection(
+		directory: string,
+		windowMs: number,
+	): Promise<{ text: string; counts: RunCounts } | undefined> {
 		const source = await readJson(join(directory, "health-source.json"));
-		if (!isRecord(source) || typeof source.executor !== "string") return "";
+		if (!isRecord(source) || typeof source.executor !== "string") return;
 		// The newest receipt of each Work Item says where its run stands.
 		const latest = new Map<string, { version: number; file: string }>();
 		for (const file of await readdir(directory).catch(() => [] as string[])) {
@@ -261,25 +272,48 @@ export function machineToolHandlers(options: {
 			}
 		}
 		const events = new Map<string, { count: number; reason: string }>();
-		for (const line of (
-			await readTail(join(directory, "dispatcher.log"))
-		).split("\n")) {
+		const counts: RunCounts = {
+			routed: 0,
+			admitted: 0,
+			settled: 0,
+			"run-failed": 0,
+		};
+		const outcomes = new Map<string, number>();
+		const failed: string[] = [];
+		const since = Date.now() - windowMs;
+		const tail = await readTail(join(directory, "dispatcher.log"));
+		let oldest = Number.POSITIVE_INFINITY;
+		for (const line of tail.split("\n")) {
 			const row = parseJson(line);
-			if (
-				isRecord(row) &&
-				typeof row.event === "string" &&
-				FAILURE_EVENTS.includes(row.event) &&
-				typeof row.at === "string" &&
-				Date.now() - Date.parse(row.at) <= LOG_WINDOW_MS
-			)
+			if (!isRecord(row) || typeof row.event !== "string") continue;
+			const at = typeof row.at === "string" ? Date.parse(row.at) : Number.NaN;
+			if (!Number.isNaN(at)) oldest = Math.min(oldest, at);
+			if (!(at >= since)) continue;
+			const reason = String(row.reason ?? "").replace(/\s+/g, " ");
+			const event = row.event as (typeof RUN_EVENTS)[number];
+			if (RUN_EVENTS.includes(event)) counts[event] += 1;
+			if (event === "settled")
+				outcomes.set(
+					reason.slice(0, 40) || "unknown",
+					(outcomes.get(reason.slice(0, 40) || "unknown") ?? 0) + 1,
+				);
+			if (event === "run-failed")
+				failed.push(
+					`${String(row.itemId ?? "unknown").slice(0, 8)} at ${String(row.at).slice(11, 16)}Z: ${reason.slice(0, 300) || "no reason recorded"}`,
+				);
+			if (FAILURE_EVENTS.includes(row.event))
 				events.set(row.event, {
 					count: (events.get(row.event)?.count ?? 0) + 1,
-					reason: String(row.reason ?? "")
-						.replace(/\s+/g, " ")
-						.slice(0, 200),
+					reason: reason.slice(0, 200),
 				});
 		}
-		return [
+		const minutesShown = Math.round(windowMs / 60_000);
+		// A full tail that starts inside the window misses its oldest lines.
+		const partial =
+			tail.length >= LOG_TAIL_BYTES / 2 && oldest > since
+				? ` (log read back to ${new Date(oldest).toISOString().slice(11, 16)}Z only)`
+				: "";
+		const text = [
 			`Runner ${source.executor} (CLI ${source.cliVersion ?? "unknown"}, ${runnerAlive ? "running" : "not running"})`,
 			`  Live runs: ${live.length}`,
 			...live.slice(0, 20).map(({ id, phase, by, pid, minutes: waited }) => {
@@ -287,16 +321,106 @@ export function machineToolHandlers(options: {
 				return `    ${id} ${phase}, ${by}${spent !== undefined ? `, ${spent} min` : ""}`;
 			}),
 			`  Held: ${held.length}`,
-			...held.slice(0, 20).map((line) => `    ${line}`),
-			`  Last 15 minutes: ${
+			...held.slice(0, 5).map((line) => `    ${line}`),
+			...(held.length > 5 ? [`    and ${held.length - 5} more`] : []),
+			`  Last ${minutesShown} minutes${partial}: routed ${counts.routed}, admitted ${counts.admitted}, settled ${counts.settled}${
+				outcomes.size
+					? ` (${[...outcomes].map(([outcome, count]) => `${outcome} x${count}`).join(", ")})`
+					: ""
+			}, run-failed ${counts["run-failed"]}`,
+			...failed.slice(-10).map((line) => `    failed ${line}`),
+			`  Other failure events: ${
 				[...events]
 					.map(
 						([event, { count, reason }]) =>
 							`${event} x${count} (latest: ${reason})`,
 					)
-					.join("; ") || "no failure events"
+					.join("; ") || "none"
 			}`,
 		].join("\n");
+		return { text, counts };
+	}
+
+	async function machineHealth(): Promise<string> {
+		const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+		const [one, five, fifteen] = loadavg().map((value) => value.toFixed(2));
+		const lines = [
+			`Load ${one} ${five} ${fifteen} (1, 5, 15 min) on ${cpus().length} cores; up ${Math.floor(uptime() / 3600)} h`,
+		];
+		if (process.platform === "darwin") {
+			const vm = await laneCommand("vm_stat", [], {
+				timeout: 10_000,
+				env: base,
+			}).catch(() => undefined);
+			const text = vm?.stdout ?? "";
+			const pageSize = Number(/page size of (\d+) bytes/.exec(text)?.[1] ?? 0);
+			const pages = (name: string) =>
+				Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)?.[1] ?? 0) *
+				pageSize;
+			lines.push(
+				pageSize
+					? `Memory ${gb(pages("free"))} free, ${gb(pages("free") + pages("inactive") + pages("speculative"))} free + inactive + speculative, of ${gb(totalmem())}`
+					: `Memory ${gb(freemem())} free of ${gb(totalmem())}`,
+			);
+			const swap = await laneCommand("sysctl", ["-n", "vm.swapusage"], {
+				timeout: 10_000,
+				env: base,
+			}).catch(() => undefined);
+			lines.push(
+				`Swap ${swap?.stdout.replace(/\s+/g, " ").trim() || "unknown"}`,
+			);
+		} else {
+			const info = await readFile("/proc/meminfo", "utf8").catch(() => "");
+			const kb = (name: string) =>
+				Number(new RegExp(`^${name}:\\s+(\\d+)`, "m").exec(info)?.[1] ?? 0) *
+				1024;
+			lines.push(
+				`Memory ${gb(freemem())} free, ${gb(kb("MemAvailable"))} available, of ${gb(totalmem())}`,
+				`Swap used ${gb(kb("SwapTotal") - kb("SwapFree"))} of ${gb(kb("SwapTotal"))}`,
+			);
+		}
+		const disk = await statfs(options.home ?? homedir()).catch(() => undefined);
+		lines.push(
+			disk
+				? `Disk ${gb(disk.bavail * disk.bsize)} free of ${gb(disk.blocks * disk.bsize)} (home volume)`
+				: "Disk unknown",
+		);
+		return lines.join("\n");
+	}
+
+	/** The commit each Tedix service reports on /health, against main. */
+	async function deployedCommits(): Promise<string> {
+		const env = options.env ?? process.env;
+		const api = new URL(resolveCliApiUrl(env.TEDIX_API_URL));
+		const main = await mainCommit();
+		const rows = await Promise.all(
+			SERVICES.map(async (service) => {
+				if (service !== "api" && !api.hostname.startsWith("api."))
+					return `${service}: no address known for ${api.hostname}`;
+				const url = new URL("/health", api);
+				url.hostname = api.hostname.replace(/^api\./, `${service}.`);
+				const health = await (options.fetch ?? fetch)(url, {
+					signal: AbortSignal.timeout(10_000),
+				})
+					.then((response) => response.json())
+					.catch(() => undefined);
+				const sha =
+					isRecord(health) && typeof health.deployedSha === "string"
+						? health.deployedSha.toLowerCase()
+						: undefined;
+				if (!sha || !/^[0-9a-f]{7,40}$/.test(sha))
+					return `${service}: ${url.host}/health named no deployed commit`;
+				if (main.startsWith(sha))
+					return `${service}: ${sha.slice(0, 10)}, main`;
+				const ancestor = await git(["merge-base", "--is-ancestor", sha, main]);
+				if (ancestor.status === 0) {
+					const behind = await git(["rev-list", "--count", `${sha}..${main}`]);
+					return `${service}: ${sha.slice(0, 10)}, ${behind.stdout.trim() || "some"} commits behind main`;
+				}
+				return `${service}: ${sha.slice(0, 10)}, ${ancestor.status === 1 ? "not on main" : "not in this machine's copy of main"}`;
+			}),
+		);
+		return [`main: ${main.slice(0, 10)}`, ...rows].join("\n");
 	}
 
 	const home = machineHome({
@@ -652,14 +776,29 @@ export function machineToolHandlers(options: {
 			throw new Error("No matching dispatcher is listening on this machine");
 		},
 
-		async read_runner_state() {
+		async read_runner_state(input) {
+			const minutes = Number(input.minutes ?? DEFAULT_WINDOW_MINUTES);
 			const root = join(options.configDir, "dispatchers");
 			const names = await readdir(root).catch(() => [] as string[]);
-			const sections = await Promise.all(
-				names.sort().map((name) => runnerSection(join(root, name))),
-			);
-			return sections.filter(Boolean).join("\n\n") || "No runners here";
+			const sections = (
+				await Promise.all(
+					names
+						.sort()
+						.map((name) => runnerSection(join(root, name), minutes * 60_000)),
+				)
+			).flatMap((section) => section ?? []);
+			if (!sections.length) return "No runners here";
+			const total = (event: (typeof RUN_EVENTS)[number]) =>
+				sections.reduce((sum, section) => sum + section.counts[event], 0);
+			return [
+				`All runners, last ${minutes} minutes: ${RUN_EVENTS.map((event) => `${event} ${total(event)}`).join(", ")}`,
+				...sections.map((section) => section.text),
+			].join("\n\n");
 		},
+
+		read_health: machineHealth,
+
+		read_deployed_commits: deployedCommits,
 
 		async run_local_chat_turn(input, context) {
 			return answerChatTurnWithLocalModel(

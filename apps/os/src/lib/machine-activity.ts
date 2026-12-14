@@ -51,6 +51,8 @@ const KINDS: Record<string, MachineActionKind> = {
 	read_ci_runs: "ci",
 	read_ci_job_log: "ci_log",
 	read_runner_state: "runner",
+	read_health: "runner",
+	read_deployed_commits: "runner",
 	edit_file: "edit",
 	write_file: "write",
 	run_command: "command",
