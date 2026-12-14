@@ -86,22 +86,24 @@ direct SQL; rejected facts default to `do_not_inject_automatically`.
 
 ## Recall
 
-`apps/api/src/integrations/cloudflare/agent-memory.ts` owns projection and
-candidate recall (profiles `org-<orgId>` and `org-<orgId>-tedi-<tediId>`).
+`apps/api/src/integrations/cloudflare/agent-memory.ts` owns the optional
+projection into profiles `org-<orgId>` and `org-<orgId>-tedi-<tediId>`.
 
-- Only candidate ids are used; the provider's synthesized answer is never
-  injected. An empty answer is a no-match signal. D1 rehydrates candidates and
-  rechecks ownership, visibility, lifecycle, review, and use policy.
-- Failed or empty recall returns nothing — it never substitutes unrelated
-  high-confidence facts. Projection is not atomic with D1; reflection
-  reconciles it.
+- `remember()` classifies and summarizes through Cloudflare's managed inference.
+  Projection runs only when Providers admits Tedix's Workers AI route, residency
+  is unrestricted, and Tedix credits are on. The binding cannot use an
+  organization-owned key or alternate route; policy-read failures skip projection.
+- The Workers API `recall()` always synthesizes an answer and has no
+  retrieval-only mode. Callers that need only fact IDs skip it; canonical D1
+  lexical, graph, temporal, and static facts remain available without model
+  egress. If a caller later needs a synthesized answer, it needs a separately
+  admitted model route.
 - Recall is untrusted input and cannot authorize actions. Context policy is
   independent of the selected model.
-- **Home** (`assembleHomeContext`) starts one bounded, fail-soft recall at DO
-  ingress (`startIngressRecall`) and falls back to static top-N facts on
-  timeout. Ordinary tedi turns get org and own-tedi recall; authenticated
-  embedded turns get session-only context; direct MCP gets only explicit memory
-  calls.
+- **Home** (`assembleHomeContext`) uses canonical D1 facts; it does not call
+  model-backed Agent Memory recall merely to retrieve candidate IDs. Ordinary
+  tedi turns get org and own-tedi context; authenticated embedded turns get
+  session-only context; direct MCP gets only explicit memory calls.
 - A private fact is reachable only by its owning tedi, including in dedup
   scans; a read without tedi identity sees only `org`/`shared` visibility.
 - A rationale arriving without fact references gets bounded auto-citations

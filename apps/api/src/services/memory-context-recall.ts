@@ -35,7 +35,6 @@ export async function recallContextMemoryFacts(
 		domainIds: [...(params.domainIds ?? [])].sort(),
 		factTypes: [...(params.factTypes ?? [])].sort(),
 		ai: Boolean(env?.AI),
-		semantic: Boolean(env?.AGENT_MEMORY),
 	});
 	const now = Date.now();
 	for (const [key, entry] of cache) if (entry.expires <= now) cache.delete(key);

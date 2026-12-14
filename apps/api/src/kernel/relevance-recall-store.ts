@@ -1,14 +1,9 @@
 /**
- * Per-conversation hand-off of the Agent Memory relevance recall between Home
- * turns.
+ * Temporary per-conversation hand-off for legacy Agent Memory candidate records.
  *
- * The recall is model-backed and multi-second: production over 3 h (n=50,
- * 2026-10-11) measured `[MemoryGraph.search] complete` totalMs min 3074 /
- * p50 5436 / p95 12334 (agentMemoryMs p50 4576), while assembly reached its
- * wait only ~1 s after ingress. A turn therefore never sees its own recall in
- * time. Instead of blocking, the kernel keeps the LAST completed recall of the
- * conversation in the KernelDO's storage and lets the next turn blend it; the
- * in-flight recall is stored when it settles so the turn after it benefits.
+ * New candidate-only callers no longer invoke Agent Memory's model-backed
+ * recall. Existing values are kept briefly for compatibility, then replaced by
+ * the empty candidate result on the next turn.
  *
  * Pure module: no agents-SDK / `cloudflare:workers` imports, injectable clock.
  */

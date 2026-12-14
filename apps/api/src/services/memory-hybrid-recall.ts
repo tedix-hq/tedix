@@ -11,7 +11,6 @@ import {
 } from "@tedix/db/queries/memory-graph/hybrid-recall";
 import type { MemoryFact } from "@tedix/db/schema/memory-graph";
 import type { SearchResult } from "@tedix/api-contract/schemas/memory-graph";
-import { recallCanonicalMemoryCandidates } from "../integrations/cloudflare/agent-memory";
 
 export type RecallProvenance = NonNullable<SearchResult["provenance"]>;
 export type RecallArm = RecallProvenance["arms"][number]["arm"];
@@ -21,9 +20,7 @@ export interface HybridRecallResult {
 	score: number;
 	provenance: RecallProvenance;
 }
-export type RecallEnvironment = Partial<
-	Pick<CloudflareEnv, "AI" | "AGENT_MEMORY">
->;
+export type RecallEnvironment = Partial<Pick<CloudflareEnv, "AI">>;
 export const HYBRID_RECALL_BUDGET_MS = 750;
 
 /** Bound optional work without leaving unhandled rejections or live timers. */
@@ -120,7 +117,7 @@ export async function recallMemoryFacts(
 	const topK = Math.min(100, Math.max(1, params.topK ?? 10));
 	let missingIndex = false;
 	const armBudget = Math.min(450, left());
-	const [lexical, semantic, graph, temporal] = await Promise.all([
+	const [lexical, graph, temporal] = await Promise.all([
 		boundRecall(
 			async () => {
 				try {
@@ -142,19 +139,6 @@ export async function recallMemoryFacts(
 			armBudget,
 			[],
 		),
-		boundRecall(
-			() =>
-				params.env?.AGENT_MEMORY
-					? recallCanonicalMemoryCandidates(params.env.AGENT_MEMORY, {
-							orgId: params.organizationId,
-							tediId: params.tediId,
-							query: params.query,
-							limit: 40,
-						})
-					: Promise.resolve([]),
-			Math.min(150, left()),
-			[],
-		),
 		boundRecall(() => graphRecall(db, params, params.query), armBudget, []),
 		boundRecall(() => temporalRecall(db, params, params.query), armBudget, []),
 	]);
@@ -174,7 +158,7 @@ export async function recallMemoryFacts(
 			.sort((a, b) => b.score - a.score || a.factId.localeCompare(b.factId))
 			.slice(0, topK);
 	}
-	const fused = fuseRecall({ lexical, semantic, graph, temporal });
+	const fused = fuseRecall({ lexical, graph, temporal });
 	// Hydrate all arm candidates before taking the rerank shortlist: private,
 	// cross-tenant or expired semantic IDs cannot displace eligible candidates.
 	const facts = await boundRecall(

@@ -474,15 +474,11 @@ export async function runKernel(args: {
 	 */
 	parentTediId?: string | null;
 	requesterTediId?: string | null;
-	/**
-	 * Semantic recall already started at DO ingress (`KernelDO.processTurn`),
-	 * so the multi-second Agent Memory call overlaps the pre-planning gap.
-	 * Absent ⇒ context assembly starts its own. See `RELEVANCE_RECALL_BUDGET_MS`.
-	 */
+	/** Legacy candidate promise forwarded while old DO values expire. */
 	relevanceCandidates?: Promise<AgentMemoryCandidate[]>;
 	/**
-	 * The conversation's last completed recall (KernelDO storage, age-checked),
-	 * blended when the in-flight one has not settled inside the budget.
+	 * Legacy stored candidates (KernelDO storage, age-checked), blended only
+	 * while older values expire.
 	 */
 	previousRelevanceRecall?: StoredRelevanceRecall | null;
 	/**
@@ -647,8 +643,7 @@ export async function runKernel(args: {
 				: {}),
 			candidateRanker,
 			agentMemory: env.AGENT_MEMORY,
-			// Reusing the ingress recall avoids a second multi-second model-backed
-			// call on a later pass; if it has settled by then, that pass is `fresh`.
+			// Preserve legacy handoff fields while conversation values expire.
 			...(relevanceCandidates ? { relevanceCandidates } : {}),
 			...(previousRelevanceRecall ? { previousRelevanceRecall } : {}),
 			...(args.previousHistoryCheckpoint

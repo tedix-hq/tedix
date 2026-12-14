@@ -1,13 +1,18 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	deleteCanonicalMemoryProjection,
 	projectCanonicalMemory,
 	reconcileCanonicalMemoryProjection,
-	recallCanonicalMemoryCandidates,
+	startRelevanceRecall,
 } from "./agent-memory";
 
 const FACT_A = "11111111-1111-4111-8111-111111111111";
-const FACT_B = "22222222-2222-4222-8222-222222222222";
+const mocks = vi.hoisted(() => ({
+	admission: vi.fn(async () => true),
+}));
+vi.mock("../../services/managed-agent-memory-admission", () => ({
+	managedAgentMemoryInferenceAllowed: mocks.admission,
+}));
 
 function namespace() {
 	const profiles = new Map<string, AgentMemoryProfile>();
@@ -38,38 +43,70 @@ function namespace() {
 	};
 }
 
+beforeEach(() => {
+	mocks.admission.mockResolvedValue(true);
+});
+
 describe("Agent Memory canonical projection", () => {
-	it("returns only deterministic fact candidates and deduplicates profiles", async () => {
+	it("projects on the admitted managed route and attributes its payer", async () => {
 		const mock = namespace();
-		const org = await mock.getProfile("org-org-1");
-		const tedi = await mock.getProfile("org-org-1-tedi-tedi-1");
-		vi.mocked(org.recall).mockResolvedValue({
-			count: 2,
-			answer: "must not be consumed",
-			candidates: [
-				{ id: "a", summary: "a", sessionId: `fact:${FACT_A}`, score: 0.7 },
-				{ id: "x", summary: "x", sessionId: "raw-session", score: 1 },
-			],
-		});
-		vi.mocked(tedi.recall).mockResolvedValue({
-			count: 2,
-			answer: "also ignored",
-			candidates: [
-				{ id: "a2", summary: "a2", sessionId: `fact:${FACT_A}`, score: 0.9 },
-				{ id: "b", summary: "b", sessionId: `fact:${FACT_B}`, score: 0.8 },
-			],
-		});
-		expect(
-			await recallCanonicalMemoryCandidates(mock.binding, {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			await projectCanonicalMemory(mock.binding, "org-org-1", {
 				orgId: "org-1",
-				tediId: "tedi-1",
+				factId: FACT_A,
+				content: "A governed fact",
+				factType: "fact",
+				confidence: 0.9,
+			});
+			expect(mocks.admission).toHaveBeenCalledWith("org-1");
+			expect(mock.getProfile).toHaveBeenCalledWith("org-org-1");
+			expect(mock.profiles.get("org-org-1")?.remember).toHaveBeenCalled();
+			expect(log).toHaveBeenCalledWith(
+				"[agent-memory.projection] complete",
+				expect.objectContaining({
+					organizationId: "org-1",
+					provider: "workers-ai",
+					payer: "tedix",
+				}),
+			);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it("skips indexing when the managed route is barred", async () => {
+		mocks.admission.mockResolvedValue(false);
+		const mock = namespace();
+		const log = vi.spyOn(console, "info").mockImplementation(() => {});
+		try {
+			await projectCanonicalMemory(mock.binding, "org-org-1", {
+				orgId: "org-1",
+				factId: FACT_A,
+				content: "A governed fact",
+				factType: "fact",
+				confidence: 0.9,
+			});
+			expect(mock.getProfile).not.toHaveBeenCalled();
+			expect(log).toHaveBeenCalledWith(
+				"[agent-memory.projection] skipped",
+				expect.objectContaining({ reason: "inference_not_admitted" }),
+			);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it("skips synthesized recall when the caller only needs fact candidates", async () => {
+		const mock = namespace();
+		await expect(
+			startRelevanceRecall(mock.binding, {
+				orgId: "org-1",
 				query: "canonical memory",
 				limit: 2,
 			}),
-		).toEqual([
-			{ factId: FACT_A, score: 0.9 },
-			{ factId: FACT_B, score: 0.8 },
-		]);
+		).resolves.toEqual([]);
+		expect(mock.getProfile).not.toHaveBeenCalled();
 	});
 
 	it("deletes a canonical fact session from every selected profile", async () => {

@@ -234,13 +234,9 @@ export const kernelTurn = {
 			// Must run before any work/persist so the reset is clean; the edge re-drives the turn on the fresh instance.
 			this["abortIfStaleCode"](input.callerVersionId);
 			this["setState"]({ ...this.state, organizationId: input.organizationId });
-			// Start the semantic recall now — before the turn body's dynamic module imports, `turnContext()`, the intercept reads
-			// and everything else on the way to context assembly. One recall can take seconds; started inside assembly it becomes
-			// the whole `planning → preparing_context` stage. Started here it overlaps the enqueue→work gap; assembly takes it
-			// only if it has settled (RELEVANCE_RECALL_BUDGET_MS, default 0) and otherwise blends the conversation's previous
-			// stored recall. The helper never rejects, and `agent-memory.ts` is a dependency-free leaf, so this adds nothing to
-			// the DO's eager module graph. Ids only: canonical D1 still hydrates and authorizes every candidate before prompt
-			// assembly.
+			// Keep the existing relevance-recall slot fail-soft while older conversation
+			// records age out. Candidate-only callers do not invoke Agent Memory's
+			// model-backed recall; context assembly uses canonical D1 facts instead.
 			const relevanceCandidates = this["startIngressRecall"](input);
 			// Persist recovery before any context read or planner handoff can strand the
 			// already-admitted run. The scheduled planner carries this exact watchdog so
@@ -298,11 +294,9 @@ export const kernelTurn = {
 	},
 
 	/**
-	 * Kick off this turn's Agent Memory recall from the raw operator message. Returns `undefined` (assembly starts its own
-	 * recall) when the binding or the message is absent. Never rejects. The recall takes seconds (p50 ~5.4 s measured) and
-	 * assembly no longer waits for it, so its result is stored per conversation when it settles and the NEXT turn blends
-	 * it (`previousRelevanceRecall`). The store runs under `waitUntil`, after this turn's prompt is built or long after
-	 * the turn settled; it never writes into the turn that started it.
+	 * Retain the ingress storage seam while the previous model-backed recall values
+	 * expire. The helper returns no candidates because this caller only consumes
+	 * fact IDs and Agent Memory's recall API always synthesizes an answer.
 	 */
 	startIngressRecall(
 		this: KernelDO,
@@ -483,8 +477,7 @@ export const kernelTurn = {
 					this["afterTurnMaintenance"](input.organizationId),
 				]);
 			}
-			// The scheduled (alarm) path has no ingress recall: start one here so its
-			// late result still lands in storage for the conversation's next turn.
+			// Keep clearing legacy candidate records on the scheduled path too.
 			const candidatesInFlight =
 				relevanceCandidates ?? this["startIngressRecall"](input);
 			const [

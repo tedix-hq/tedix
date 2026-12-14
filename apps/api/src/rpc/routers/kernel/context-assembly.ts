@@ -655,21 +655,14 @@ export async function assembleHomeContext(
 		 * reload does not re-derive a number it already holds.
 		 */
 		measuredPromptTokens?: number | null;
-		/** Agent Memory binding used only to retrieve canonical fact IDs. */
+		/** Legacy optional binding; candidate-only context does not call recall(). */
 		agentMemory?: AgentMemoryNamespace;
 		/**
-		 * A semantic recall already in flight for this turn (started at DO ingress
-		 * by `KernelDO.processTurn`, before the turn body's module imports). When
-		 * present it replaces the in-assembly `agentMemory` recall, so the
-		 * multi-second model-backed call overlaps the pre-planning gap instead of
-		 * starting here. Must never reject (see `startRelevanceRecall`).
+		 * A previously admitted or test-supplied set of relevance candidates.
+		 * Production candidate-only callers do not start Agent Memory recall().
 		 */
 		relevanceCandidates?: Promise<AgentMemoryCandidate[]>;
-		/**
-		 * The conversation's last completed recall (KernelDO storage), already
-		 * validated against the age cap. Blended when the in-flight recall is not
-		 * settled inside the budget.
-		 */
+		/** Legacy stored relevance candidates, retained during cache expiry. */
 		previousRelevanceRecall?: StoredRelevanceRecall | null;
 		/**
 		 * The conversation's last persisted compaction checkpoint (KernelDO
@@ -687,10 +680,7 @@ export async function assembleHomeContext(
 		relevanceRecallBudgetMs?: number;
 		/** Injectable epoch-ms clock for recall age/wait accounting (tests). */
 		now?: () => number;
-		/**
-		 * The current operator's message text. Used as the query for semantic
-		 * relevance recall when {@link agentMemory} is present.
-		 */
+		/** The current operator's message text, used for local context ranking. */
 		operatorMessage?: string;
 		/** Optional paid relevance ordering; never changes candidate eligibility. */
 		candidateRanker?: ContextCandidateRanker;
@@ -818,16 +808,9 @@ export async function assembleHomeContext(
 		),
 	);
 	type FlatFact = { id: string; text: string; confidence?: number };
-	// Semantic recall is independent of the roster and every other context read.
-	// Start both its vector lookup and canonical D1 hydration in the first wave;
-	// awaiting it after the main Promise.all serialized the whole path behind the
-	// slowest inventory read even though no data dependency exists. Authorization
-	// remains unchanged: Agent Memory contributes ids only, and D1 still hydrates
-	// and filters every candidate before any content reaches the prompt.
-	// The recall itself is model-backed and multi-second (see
-	// RELEVANCE_RECALL_BUDGET_MS); prefer one started at DO ingress, else start
-	// it here. Whatever has not settled inside the budget is replaced by the
-	// conversation's previous completed recall, else static facts.
+	// Candidate-only context never calls Agent Memory recall(), which always
+	// synthesizes an answer. Use a supplied legacy candidate set only while old
+	// conversation records expire; current canonical D1 facts remain available.
 	const candidatesInFlight: Promise<AgentMemoryCandidate[]> | null =
 		opts?.relevanceCandidates ??
 		(agentMemory && operatorMessage?.trim()
@@ -888,10 +871,9 @@ export async function assembleHomeContext(
 					}
 				})()
 			: Promise.resolve([]);
-	// The semantic recall above usually belongs to the previous turn (its budget
-	// is 0; see RELEVANCE_RECALL_BUDGET_MS). Rank canonical D1 memory against
-	// THIS message too: BM25, entity and calendar arms answer in milliseconds,
-	// so an exact topic or a date cue reaches the prompt on the turn it is asked.
+	// Rank canonical D1 memory against THIS message: BM25, entity and calendar
+	// arms answer in milliseconds, so an exact topic or date cue reaches the
+	// prompt on the turn it is asked.
 	const messageFactsPromise: Promise<FlatFact[]> = operatorMessage?.trim()
 		? safeRead(
 				async () =>

@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
 	temporal: vi.fn(),
 	hydrate: vi.fn(),
 	fallback: vi.fn(),
-	semantic: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/memory-graph/hybrid-recall", async (original) => ({
 	...(await original<
@@ -25,9 +24,6 @@ vi.mock("@tedix/db/queries/memory-graph/hybrid-recall", async (original) => ({
 	temporalRecall: mocks.temporal,
 	hydrateRecall: mocks.hydrate,
 	fallbackRecall: mocks.fallback,
-}));
-vi.mock("../integrations/cloudflare/agent-memory", () => ({
-	recallCanonicalMemoryCandidates: mocks.semantic,
 }));
 import { recallContextMemoryFacts } from "./memory-context-recall";
 const db = {} as DbClient;
@@ -49,7 +45,6 @@ beforeEach(() => {
 	mocks.lexical.mockResolvedValue([{ factId: "a", score: 3 }]);
 	mocks.graph.mockResolvedValue([]);
 	mocks.temporal.mockResolvedValue([]);
-	mocks.semantic.mockResolvedValue([]);
 	mocks.hydrate.mockResolvedValue([fact("a"), fact("b")]);
 	mocks.fallback.mockResolvedValue([fact("a")]);
 });
@@ -88,5 +83,14 @@ describe("hybrid memory orchestration", () => {
 		])
 			await recallContextMemoryFacts(db, { ...params, ...change });
 		expect(mocks.lexical).toHaveBeenCalledTimes(7);
+	});
+	it("keeps canonical lexical and graph candidates without managed recall", async () => {
+		mocks.lexical.mockResolvedValue([{ factId: "a", score: 3 }]);
+		mocks.graph.mockResolvedValue([{ factId: "b", score: 0.8 }]);
+		mocks.hydrate.mockResolvedValue([fact("a"), fact("b")]);
+		const rows = await recallContextMemoryFacts(db, scope);
+		expect(rows.map((row) => row.factId)).toEqual(["a", "b"]);
+		expect(mocks.lexical).toHaveBeenCalled();
+		expect(mocks.graph).toHaveBeenCalled();
 	});
 });

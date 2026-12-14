@@ -142,13 +142,12 @@ describe("conversation capability context", () => {
 });
 
 describe("assembleHomeContext read scheduling", () => {
-	it("starts independent reads and semantic recall before the roster-dependent capability wave", async () => {
+	it("starts independent reads before the roster-dependent capability wave without managed recall", async () => {
 		let releaseTedis!: (rows: never[]) => void;
 		const tediGate = new Promise<never[]>((resolve) => {
 			releaseTedis = resolve;
 		});
 		const workItemsStarted = vi.fn();
-		const recallStarted = vi.fn();
 		vi.spyOn(tediQueries, "getTedisByOrganization").mockReturnValue(
 			tediGate as ReturnType<typeof tediQueries.getTedisByOrganization>,
 		);
@@ -159,10 +158,7 @@ describe("assembleHomeContext read scheduling", () => {
 		});
 
 		const profile = {
-			recall: vi.fn(async () => {
-				recallStarted();
-				return { count: 0, candidates: [] };
-			}),
+			recall: vi.fn(async () => ({ count: 0, candidates: [] })),
 		} as unknown as AgentMemoryProfile;
 		const agentMemory = {
 			getProfile: vi.fn(async () => profile),
@@ -181,7 +177,8 @@ describe("assembleHomeContext read scheduling", () => {
 		await assembly;
 
 		expect(startsBeforeRoster).toBe(1);
-		expect(recallStarted).toHaveBeenCalledOnce();
+		expect(agentMemory.getProfile).not.toHaveBeenCalled();
+		expect(profile.recall).not.toHaveBeenCalled();
 		vi.restoreAllMocks();
 	});
 });
@@ -867,7 +864,7 @@ describe("assembleHomeContext Agent Memory recall", () => {
 		expect(context.facts).toEqual([]);
 	});
 
-	it("hydrates candidates from D1 and rejects archived facts", async () => {
+	it("uses static canonical facts without model-backed Agent Memory recall", async () => {
 		const relevant = makeFact({
 			id: "11111111-1111-4111-8111-111111111111",
 			content: "query-relevant governed fact",
@@ -904,7 +901,7 @@ describe("assembleHomeContext Agent Memory recall", () => {
 		} as unknown as AgentMemoryNamespace;
 
 		const context = await assembleHomeContext(
-			createFactsDb({ factsById: [relevant, archived] }),
+			createFactsDb({ topFacts: [relevant, archived] }),
 			ORG_ID,
 			{ agentMemory, operatorMessage: "governed recall" },
 		);
@@ -915,12 +912,11 @@ describe("assembleHomeContext Agent Memory recall", () => {
 		expect(context.facts.map((fact) => fact.text)).not.toContain(
 			"archived semantic hit",
 		);
-		expect(JSON.stringify(context)).not.toContain(
-			"untrusted synthesized answer",
-		);
+		expect(agentMemory.getProfile).not.toHaveBeenCalled();
+		expect(profile.recall).not.toHaveBeenCalled();
 	});
 
-	it("uses a recall started at DO ingress instead of issuing a second one", async () => {
+	it("uses ingress-provided legacy candidates without issuing a recall", async () => {
 		const relevant = makeFact({
 			id: "33333333-3333-4333-8333-333333333333",
 			content: "ingress-recalled fact",
@@ -958,8 +954,7 @@ describe("assembleHomeContext Agent Memory recall", () => {
 				id: "44444444-4444-4444-8444-444444444444",
 				content: "static top fact",
 			});
-			// A recall that never settles inside the budget (org-profile recall
-			// synthesizes an answer with a model call and can take seconds).
+			// A legacy candidate promise that never settles inside the budget.
 			let releaseRecall!: (value: { factId: string; score: number }[]) => void;
 			const relevanceCandidates = new Promise<
 				{ factId: string; score: number }[]

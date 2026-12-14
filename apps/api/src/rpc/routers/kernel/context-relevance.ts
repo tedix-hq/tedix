@@ -150,9 +150,8 @@ export const DEFAULT_MAX_PROMPT_TOKENS = maxPromptTokensForWindow(
 );
 
 // ── Relevance recall constants ────────────────────────────────────────────────
-// Bounded semantic recall blended ahead of the static top-N in top facts.
-// One bounded D1 search, fail-soft — the kernel hot
-// path degrades to today's flat top-N if the vector client is absent or throws.
+// Context recall uses bounded D1 searches. Relevance values below remain only
+// for expiring legacy Agent Memory candidate records.
 export const RELEVANCE_RECALL_TOP_K = 6;
 export const RELEVANCE_RECALL_MIN_CONFIDENCE = 0.3;
 /**
@@ -161,17 +160,15 @@ export const RELEVANCE_RECALL_MIN_CONFIDENCE = 0.3;
  */
 export const MESSAGE_RECALL_BUDGET_MS = 400;
 /**
- * How long assembly waits for the in-flight semantic recall before it falls
- * back to the previous completed recall of this conversation (see
- * `kernel/relevance-recall-store.ts`) or the static top-N facts.
+ * Compatibility bound for previously stored relevance candidates while they
+ * expire (see `kernel/relevance-recall-store.ts`).
  *
  * Default 0: the recall is never in time. Production over 3 h (n=50,
  * 2026-10-11) measured `[MemoryGraph.search] complete` totalMs min 3074 / p50
  * 5436 / p95 12334 (agentMemoryMs p50 4576), while the previous 2 s budget
  * expired on every turn and then fell back to static facts anyway — the wait
  * was ~2 s of the 3.1–3.5 s workStarted→plannerFirstProgress gap for nothing.
- * With 0 an already-settled recall (one microtask) still wins the race; an
- * unsettled one is handed to the next turn through DO storage.
+ * With 0 an already-settled supplied candidate promise still wins the race.
  * `KERNEL_RELEVANCE_RECALL_BUDGET_MS` overrides it per deployment.
  */
 export const RELEVANCE_RECALL_BUDGET_MS = 0;

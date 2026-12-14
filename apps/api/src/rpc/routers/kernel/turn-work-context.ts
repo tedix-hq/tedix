@@ -126,16 +126,11 @@ export interface KernelTurnWorkDeps {
 	db: DbClient;
 	env: CloudflareEnv;
 	kernel: typeof runKernel;
-	/**
-	 * Semantic recall started at DO ingress (`KernelDO.processTurn`) so the
-	 * multi-second Agent Memory call overlaps the pre-planning gap. Forwarded
-	 * verbatim to `runKernel` → `assembleHomeContext`; absent on the inline
-	 * (non-DO) path, where assembly starts its own.
-	 */
+	/** Legacy candidate promise forwarded to `runKernel` while old DO values expire. */
 	relevanceCandidates?: Promise<AgentMemoryCandidate[]>;
 	/**
-	 * The conversation's last completed recall read from KernelDO storage at
-	 * turn start (age-checked there). Forwarded to `runKernel`.
+	 * Legacy stored candidates read from KernelDO at turn start (age-checked
+	 * there). Forwarded while old values expire.
 	 */
 	previousRelevanceRecall?: StoredRelevanceRecall | null;
 	/** The conversation's persisted compaction checkpoint (KernelDO storage). */
