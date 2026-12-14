@@ -345,6 +345,21 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 	).toHaveLength(1);
 	expect(await db.select().from(workInteractions)).toHaveLength(0);
 	expect(await db.select().from(workAttemptMessages)).toHaveLength(0);
+	// A run posting through the owner's grant cannot acknowledge an update
+	// addressed to its own executor; opening one loops it on refusals.
+	await addWorkItemComment(db, {
+		id: "agent-note",
+		orgId: "org",
+		workItemId: "work",
+		authorType: "user",
+		authorId: "owner",
+		body: "Findings so far",
+		createdAt: at,
+		recordActivity: true,
+		opensOwnerUpdate: false,
+	});
+	expect(await db.select().from(workInteractions)).toHaveLength(0);
+	expect(await db.select().from(workAttemptMessages)).toHaveLength(0);
 	await addWorkItemComment(db, {
 		id: "owner-update",
 		orgId: "org",

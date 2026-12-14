@@ -75,6 +75,8 @@ export interface AddWorkItemCommentParams {
 	metadata?: Record<string, JsonValue>;
 	createdAt: string;
 	recordActivity?: boolean;
+	/** False when an agent posts with the owner's grant: it is not the owner speaking to the run. */
+	opensOwnerUpdate?: boolean;
 }
 
 /** A new decision wakes an existing deferred lane without revising its contract or source pins. */
@@ -173,12 +175,13 @@ export async function addWorkItemComment(
 		throw new Error(
 			`Work Item ${params.workItemId} was not found in organization ${params.orgId}`,
 		);
-	const { recordActivity, ...comment } = params;
+	const { recordActivity, opensOwnerUpdate, ...comment } = params;
 	const insert = db
 		.insert(workItemComments)
 		.values({ ...comment, metadata: params.metadata ?? {} })
 		.returning();
 	const ownerUpdate =
+		opensOwnerUpdate !== false &&
 		params.authorType === "user" &&
 		item.ownerType === "user" &&
 		params.authorId === item.ownerId &&

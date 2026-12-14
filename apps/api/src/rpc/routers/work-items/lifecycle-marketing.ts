@@ -354,6 +354,9 @@ export const addCommentProcedure = authOs.addComment.handler(
 				authorType: author.authorType,
 				authorId: author.authorId,
 				recordActivity: true,
+				// An agent tool call made with the owner's grant cannot answer the
+				// update it would open for its own run, so only the person opens one.
+				opensOwnerUpdate: !context.headers.get("X-Tedix-Mcp-Tool-Id"),
 				body: input.body,
 				metadata: toJsonRecord({
 					...metadata,
