@@ -23,8 +23,10 @@ import {
 } from "./t3-run-result";
 import { configSchema, type T3Config, type T3ThreadState } from "./t3-schemas";
 import {
+	archiveT3Thread,
 	createT3LaneThread,
 	interruptT3Turn,
+	listT3Threads,
 	normalizeT3ThreadId,
 	readT3Thread,
 	sendT3Turn,
@@ -195,6 +197,8 @@ const adapter: T3Adapter = {
 			settings: {},
 		});
 	},
+	listThreads: listT3Threads,
+	archiveThread: archiveT3Thread,
 	productName: T3_PRODUCT_NAME,
 	settingsPath: t3SettingsFile,
 	setup: setupT3,

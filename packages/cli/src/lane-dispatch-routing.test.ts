@@ -175,6 +175,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			landedCommits: async () => [],
 			workCommits: async () => [],
 			unpushedCommits: async () => [],
+			t3Threads: { list: async () => [], archive: async () => {} },
 			cleanup: () => false,
 			hasRepository: () => true,
 			// The routing fixture creates directories without Git metadata.

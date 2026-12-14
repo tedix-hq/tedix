@@ -54,6 +54,16 @@ export interface T3Adapter extends AgentAdapter {
 	remove?(env?: NodeJS.ProcessEnv): string[];
 	setupStatus?(env?: NodeJS.ProcessEnv): T3SetupStatus;
 	verifySetup?(): Promise<void>;
+	/** Unarchived threads; `busy` while a run, or a request in it, is open. */
+	listThreads?(): Promise<T3ThreadRow[]>;
+	/** Archive keeps the transcript; an archived thread is done. */
+	archiveThread?(threadId: string): Promise<void>;
+}
+
+export interface T3ThreadRow {
+	id: string;
+	worktreePath: string | null;
+	busy: boolean;
 }
 
 declare const __TEDIX_T3_MODULE__: string;

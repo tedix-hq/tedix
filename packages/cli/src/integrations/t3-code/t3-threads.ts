@@ -301,6 +301,72 @@ export async function sendT3Turn(
 	}
 }
 
+// Subagent thread ids percent-encode their parent command, like run ids.
+const listedThreadId = runIdSchema;
+const listedThreadSchema = z.object({
+	id: listedThreadId,
+	worktreePath: z.string().nullable(),
+	status: z.string(),
+	activeRunId: runIdSchema.nullable(),
+	pendingRuntimeRequest: z.unknown().nullish(),
+	archivedAt: z.string().nullish(),
+});
+
+/**
+ * Every unarchived thread, including the older settled ones the shared
+ * connection's shell leaves out. A row T3 changed shape for is skipped.
+ */
+export async function listT3Threads() {
+	const shell = z
+		.object({ snapshot: z.object({ threads: z.array(z.unknown()) }) })
+		.parse(
+			await t3Rpc(
+				await t3Endpoint(),
+				"orchestration.subscribeShell",
+				{},
+				"snapshot",
+			),
+		);
+	return shell.snapshot.threads.flatMap((row) => {
+		const parsed = listedThreadSchema.safeParse(row);
+		if (!parsed.success || parsed.data.archivedAt) return [];
+		const thread = parsed.data;
+		return [
+			{
+				id: thread.id,
+				worktreePath: thread.worktreePath,
+				busy:
+					thread.status === "running" ||
+					thread.activeRunId !== null ||
+					thread.pendingRuntimeRequest != null,
+			},
+		];
+	});
+}
+
+/**
+ * Archive keeps the thread and its transcript (T3 only sets `archivedAt`), so
+ * a Work Item's link still opens it. An already archived thread counts as done.
+ */
+export async function archiveT3Thread(threadId: string) {
+	try {
+		await t3Rpc(
+			await t3Endpoint(),
+			"orchestration.dispatchCommand",
+			{
+				type: "thread.archive",
+				commandId: randomUUID(),
+				threadId: listedThreadId.parse(normalizeT3ThreadId(threadId)),
+			},
+			"write",
+		);
+	} catch (error) {
+		if (error instanceof Error && /is already archived/.test(error.message))
+			return;
+		throw error;
+	}
+}
+
 export async function interruptT3Turn(threadId: string, runId: string) {
 	const normalizedThreadId = normalizeT3ThreadId(threadId);
 	const endpoint = await t3Endpoint();

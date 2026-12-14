@@ -32,6 +32,7 @@ import {
 	alive,
 	staleFolder,
 } from "./lane-worktree";
+import { archiveEndedT3Threads } from "./t3-thread-archive";
 
 /**
  * How often a runner sweeps `runs/` for settled checkouts and enforces the
@@ -46,12 +47,22 @@ const RUNS_SWEEP_KEY = "runs-sweep";
 
 /** Archived run folders kept per runner; the sweep deletes older ones. */
 const ARCHIVED_RUNS_KEPT = 100;
+/**
+ * How often a runner archives ended runs' T3 threads when no run has
+ * settled since; a backlog larger than one batch is worked off every minute.
+ */
+const T3_THREAD_SWEEP_INTERVAL_MS = 10 * 60_000;
+const T3_THREAD_BACKLOG_INTERVAL_MS = 60_000;
 export class RunMaintenance {
 	private cleanupCursor = 0;
 	private orphanCursor = 0;
 	private cleanupAfter = new Map<string, { at: number; tries: number }>();
 	private readonly tasks = new Map<string, Promise<void>>();
 	private runsSweptAt = 0;
+	private t3ThreadsSweptAt = 0;
+	private t3ThreadSweepDue = true;
+	private t3ThreadSweep: Promise<void> | undefined;
+	private readonly t3ThreadsRefused = new Set<string>();
 	private runsSweepChanged?: Set<string>;
 	/** Measured run directory sizes, kept across restarts in `run-sizes.state`. */
 	private runSizes: Record<
@@ -64,7 +75,7 @@ export class RunMaintenance {
 		private readonly options: Pick<ServeOptions, "repo" | "checkoutCapBytes">,
 		private readonly deps: Pick<
 			RunnerDeps,
-			"cleanup" | "directoryBytes" | "freeDiskBytes"
+			"cleanup" | "directoryBytes" | "freeDiskBytes" | "t3Threads"
 		>,
 		private readonly log: RunnerLog["log"],
 		private readonly runs: {
@@ -102,6 +113,7 @@ export class RunMaintenance {
 		this.runsSweepChanged?.add(itemId);
 	}
 	afterPickup(retained: Receipt[], blockers: ReadonlyMap<string, string>) {
+		this.sweepT3Threads(retained);
 		// The first pass and every interval afterwards sweep every settled run
 		// and enforce the retained cap; one task keeps cleanup sequential.
 		if (
@@ -135,7 +147,7 @@ export class RunMaintenance {
 				!this.cleanupDue(row.repo)
 			)
 				continue;
-			this.scheduleCleanup(row);
+			this.queueCleanup(row);
 			break;
 		}
 		if (!this.tasks.size) this.reclaimOrphanRun(retained, blockers);
@@ -770,13 +782,60 @@ export class RunMaintenance {
 			);
 		}
 	}
+	/** Called when a run ends: its checkout and its T3 thread are both due. */
 	scheduleCleanup(receipt: Receipt, ownRun = false) {
+		this.t3ThreadSweepDue = true;
+		this.queueCleanup(receipt, ownRun);
+	}
+	private queueCleanup(receipt: Receipt, ownRun = false) {
 		if (this.tasks.has(receipt.itemId)) return;
 		this.trackCleanup(receipt.itemId, () =>
 			this.cleanupWorktree(receipt, { ownRun }).catch((error) =>
 				this.log("cleanup-deferred", receipt.itemId, String(error)),
 			),
 		);
+	}
+	/**
+	 * Archive the T3 threads of ended runs, so the T3 host's store stops growing
+	 * with every run. Runs after a run ends, and in batches for an older backlog.
+	 * Archiving keeps each transcript; the T3 host hides the thread from its list.
+	 */
+	private sweepT3Threads(retained: Receipt[]) {
+		if (this.t3ThreadSweep || this.runs.stopping()) return;
+		// A runner whose runs never used a T3 thread has none of its own to archive.
+		if (!retained.some((row) => row.session?.startsWith("t3:"))) return;
+		const since = Date.now() - this.t3ThreadsSweptAt;
+		if (!this.t3ThreadSweepDue && since < T3_THREAD_SWEEP_INTERVAL_MS) return;
+		this.t3ThreadSweepDue = false;
+		this.t3ThreadSweep = archiveEndedT3Threads(this.deps.t3Threads, {
+			directory: this.directory,
+			receipts: retained,
+			holdsWork: (itemId) =>
+				this.runs.running.has(itemId) || this.runs.preparing.has(itemId),
+			refused: this.t3ThreadsRefused,
+		})
+			.then(({ archived, remaining }) => {
+				if (archived)
+					this.log(
+						"t3-threads-archived",
+						undefined,
+						`${archived} ended runs' threads archived; ${remaining} remain`,
+					);
+				// Work off a backlog a batch a minute instead of every ten.
+				if (remaining)
+					this.t3ThreadsSweptAt =
+						Date.now() -
+						T3_THREAD_SWEEP_INTERVAL_MS +
+						T3_THREAD_BACKLOG_INTERVAL_MS;
+				else this.t3ThreadsSweptAt = Date.now();
+			})
+			.catch((error) => {
+				this.t3ThreadsSweptAt = Date.now();
+				this.log("t3-threads-archive-deferred", undefined, String(error));
+			})
+			.finally(() => {
+				this.t3ThreadSweep = undefined;
+			});
 	}
 	private trackCleanup(itemId: string, cleanup: () => Promise<void>) {
 		const task = cleanup().finally(() => this.tasks.delete(itemId));

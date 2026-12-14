@@ -16,7 +16,12 @@ import type {
 } from "./lane-routing";
 import type { NativeModelCatalog } from "./lane-route-pool";
 import type { ExecutorBudgets } from "./scheduler-pacing";
-import { hostedAgentAdapters, loadT3, type T3Status } from "./t3";
+import {
+	hostedAgentAdapters,
+	loadT3,
+	type T3Status,
+	type T3ThreadRow,
+} from "./t3";
 import { writeLaneExternalAgentCredential } from "./external-agent-credentials";
 import { cachedExecutorProbe, executorBinary } from "./lane-executor-probe";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
@@ -102,6 +107,11 @@ export interface RunnerDeps {
 	preflight?: Parameters<typeof cachedExecutorPreflight>[2];
 	discoverLocalModelServers: typeof discoverLocalModelServers;
 	t3Probe: () => Promise<T3Status>;
+	/** The local T3 host's threads, read and archived for run cleanup. */
+	t3Threads: {
+		list(): Promise<T3ThreadRow[]>;
+		archive(threadId: string): Promise<void>;
+	};
 	prepareHostedSession: (
 		executor: LocalExecutor,
 		options: AgentOpenSession,
@@ -238,6 +248,20 @@ export const defaultDeps: RunnerDeps = {
 		return host.productName
 			? { ...status, productName: host.productName }
 			: status;
+	},
+	t3Threads: {
+		async list() {
+			const host = await loadT3();
+			if (!host.listThreads)
+				throw new Error("This T3 adapter cannot list threads");
+			return host.listThreads();
+		},
+		async archive(threadId) {
+			const host = await loadT3();
+			if (!host.archiveThread)
+				throw new Error("This T3 adapter cannot archive threads");
+			await host.archiveThread(threadId);
+		},
 	},
 	prepareHostedSession: async (executor, options, wait) => {
 		const adapter = hostedAgentAdapters.get(executor);

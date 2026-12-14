@@ -227,6 +227,7 @@ function fixture({
 		canPushRetained: async () => !!control.recoveryPush,
 		pushRetained: async (repo, env) => control.recoveryPush!(repo, env),
 		recall: async (brief) => ({ brief, recall: "", recallStatus: "none" }),
+		t3Threads: { list: async () => [], archive: async () => {} },
 		cleanup: (_source, destination) => {
 			control.cleanups++;
 			if (control.cleanupRemoves) rmSync(destination, { recursive: true });
