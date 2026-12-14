@@ -435,7 +435,7 @@ async function collaborationDecision(
 	if ("reason" in updated) {
 		throw createErrorWithData(
 			ErrorCodes.CONFLICT,
-			"Proposal is stale: mainline changed overlapping files or its base is unavailable. Re-propose on the current version.",
+			"This change can't be published as it is: the app moved on and changed files this change also edits. Ask an agent to combine them, or combine by hand.",
 			{ reason: updated.reason },
 		);
 	}

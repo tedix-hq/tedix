@@ -3609,7 +3609,7 @@ describe("app proposal stale acceptance", () => {
 				await expect(accept()).rejects.toMatchObject({
 					code: "CONFLICT",
 					data: { reason: "stale_base" },
-					message: expect.stringContaining("stale"),
+					message: expect.stringContaining("Ask an agent to combine them"),
 				});
 				expect(
 					(await c.org1.collaboration.get({ proposalId: proposal.id }))
