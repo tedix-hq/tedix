@@ -42,6 +42,7 @@ export function ownerCommentUpdateStatements(
 	const items = coreTable(db, d1Items);
 	const requests = coreTable(db, d1Interactions);
 	const messages = coreTable(db, d1Messages);
+	const responses = coreTable(db, d1Responses);
 	const prompt = ownerUpdatePrompt(p.id, p.body);
 	const liveAttempt = and(
 		eq(attempts.orgId, p.orgId),
@@ -50,6 +51,18 @@ export function ownerCommentUpdateStatements(
 		inArray(attempts.runtimeState, ACTIVE_ATTEMPT_STATES),
 		sql`${attempts.outcome} IS NULL AND ${attempts.expiresAt} > ${p.createdAt}`,
 		sql`NOT EXISTS (SELECT 1 FROM ${attempts} successor WHERE successor.org_id=${attempts.orgId} AND successor.work_item_id=${attempts.workItemId} AND successor.attempt_number>${attempts.attemptNumber})`,
+		p.ownerUpdateMode === "unless_pending"
+			? sql`NOT EXISTS (SELECT 1 FROM ${requests} pending_update
+				JOIN ${messages} pending_message ON pending_message.id=pending_update.id AND pending_message.org_id=pending_update.org_id
+				WHERE pending_update.org_id=${attempts.orgId} AND pending_update.work_item_id=${attempts.workItemId}
+				AND pending_message.attempt_id=${attempts.id}
+				AND ${jsonRead(db, sql`pending_update.metadata`, ["source"])}='owner-comment-update'
+				AND pending_update.status IN ('open', 'resolved')
+				AND NOT EXISTS (SELECT 1 FROM ${responses} acknowledgment
+					WHERE acknowledgment.org_id=pending_update.org_id AND acknowledgment.interaction_id=pending_update.id
+					AND acknowledgment.responder_type=pending_update.target_type AND acknowledgment.responder_id=pending_update.target_id
+					AND acknowledgment.response_kind='coordination_update'))`
+			: undefined,
 	);
 	return [
 		// Serialize with settlement on Postgres too, without extending the lease.

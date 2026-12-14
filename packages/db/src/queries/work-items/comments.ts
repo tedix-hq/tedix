@@ -77,6 +77,12 @@ export interface AddWorkItemCommentParams {
 	recordActivity?: boolean;
 	/** False when an agent posts with the owner's grant: it is not the owner speaking to the run. */
 	opensOwnerUpdate?: boolean;
+	/**
+	 * `unless_pending` opens no second owner update while the run has not
+	 * acknowledged an earlier one. A run posting with the owner's grant then
+	 * cannot loop on updates it opens for itself and fails to acknowledge.
+	 */
+	ownerUpdateMode?: "always" | "unless_pending";
 }
 
 /** A new decision wakes an existing deferred lane without revising its contract or source pins. */
@@ -175,7 +181,8 @@ export async function addWorkItemComment(
 		throw new Error(
 			`Work Item ${params.workItemId} was not found in organization ${params.orgId}`,
 		);
-	const { recordActivity, opensOwnerUpdate, ...comment } = params;
+	const { recordActivity, opensOwnerUpdate, ownerUpdateMode, ...comment } =
+		params;
 	const insert = db
 		.insert(workItemComments)
 		.values({ ...comment, metadata: params.metadata ?? {} })

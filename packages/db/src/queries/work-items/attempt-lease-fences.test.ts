@@ -345,8 +345,7 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 	).toHaveLength(1);
 	expect(await db.select().from(workInteractions)).toHaveLength(0);
 	expect(await db.select().from(workAttemptMessages)).toHaveLength(0);
-	// A run posting through the owner's grant cannot acknowledge an update
-	// addressed to its own executor; opening one loops it on refusals.
+	// A system note written under the owner's name is not the owner speaking.
 	await addWorkItemComment(db, {
 		id: "agent-note",
 		orgId: "org",
@@ -369,9 +368,25 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 		body: "Extend coordination to 00:04 without adding Attempts or budget.",
 		createdAt: at,
 		recordActivity: true,
+		ownerUpdateMode: "unless_pending",
+	});
+	// A run posting with the owner's CLI or MCP login opens no second update
+	// while it has not acknowledged the first, so refusals cannot loop.
+	await addWorkItemComment(db, {
+		id: "repeat-update",
+		orgId: "org",
+		workItemId: "work",
+		authorType: "user",
+		authorId: "owner",
+		body: "Acknowledgment was refused",
+		createdAt: at,
+		recordActivity: true,
+		ownerUpdateMode: "unless_pending",
 	});
 	const [request] = await db.select().from(workInteractions);
 	const [saved] = await db.select().from(workAttemptMessages);
+	expect(await db.select().from(workInteractions)).toHaveLength(1);
+	expect(await db.select().from(workAttemptMessages)).toHaveLength(1);
 	expect((await db.select().from(workAttempts))[0]).toMatchObject({
 		version: 2,
 		expiresAt: expiry,
