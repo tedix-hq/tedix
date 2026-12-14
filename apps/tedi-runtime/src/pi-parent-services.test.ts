@@ -616,46 +616,6 @@ for (const outcome of ["void", "uncertain", "foreign"] as const) {
 	assert.equal(f.gate.completes, 1);
 }
 
-const { inspectMaintenanceRecords } = await import("./pi-parent-services");
-const stored = new Map<string, unknown>([
-	[
-		"tedix:pi:maintenance:v1:isolate-corpus-audit",
-		{
-			nextRunAt: 100,
-			legacyScheduleIds: ["old"],
-			legacyCancelled: true,
-			nativeScheduleId: "native",
-		},
-	],
-]);
-const passiveStorage = {
-	kv: { list: () => new Map(stored) },
-} as unknown as DurableObjectStorage;
-assert.deepEqual(await inspectMaintenanceRecords(passiveStorage), [
-	{
-		taskId: "isolate-corpus-audit",
-		nextRunAt: 100,
-		legacyScheduleIds: ["old"],
-		legacyCancelled: true,
-		nativeScheduleId: "native",
-		recurringScheduleId: null,
-	},
-]);
-stored.set("tedix:pi:maintenance:v1:isolate-corpus-audit", {
-	nextRunAt: 100,
-	legacyScheduleIds: [],
-	legacyCancelled: true,
-	secret: "PRIVATE",
-});
-assert.throws(() => inspectMaintenanceRecords(passiveStorage));
-stored.clear();
-stored.set("tedix:pi:maintenance:v1:unknown", {
-	nextRunAt: 100,
-	legacyScheduleIds: [],
-	legacyCancelled: true,
-});
-assert.throws(() => inspectMaintenanceRecords(passiveStorage), /task identity/);
-
 {
 	const f = maintenance();
 	f.fail = true;

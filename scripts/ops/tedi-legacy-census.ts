@@ -24,9 +24,6 @@ import { parseArgs } from "node:util";
 
 const PREDICATES = [
 	"unimportedLegacyHistory",
-	"thinkScheduledTasks",
-	"maintenanceLegacyUncancelled",
-	"declaredScheduleRows",
 	"preCutoverFacetHistory",
 ] as const;
 type Counts = Record<(typeof PREDICATES)[number], number>;

@@ -71,7 +71,6 @@ class Storage {
 			new Map([...this.rows].filter(([key]) => key.startsWith(prefix))),
 	};
 	crash?: (key: string, value: any) => "before" | "after" | undefined;
-	sql: any = { exec: () => ({ toArray: () => [] }) };
 	async get<T>(key: string): Promise<T | undefined> {
 		const value = this.rows.get(key);
 		return value === undefined ? undefined : structuredClone(value);
@@ -505,63 +504,19 @@ test("maintenance callbacks retry their original effect until an acknowledgment 
 	);
 });
 
-test("legacy maintenance phase is journaled before cancellation and repaired after cancellation failure", async () => {
+test("maintenance records written with the removed legacy fields are rewritten without them", async () => {
 	const f = maintenanceFixture();
-	const due = Date.now() + 1_234_567;
-	f.rows.set("legacy", {
-		id: "legacy",
-		callback: "_runDeclaredScheduledTask",
-		payload: { taskId: "isolate-daily-log-flush" },
-		type: "scheduled",
-		time: due / 1000,
+	const key = "tedix:pi:maintenance:v1:isolate-daily-log-flush";
+	await f.storage.put(key, {
+		nextRunAt: 1_234,
+		legacyScheduleIds: ["old"],
+		legacyCancelled: true,
 	});
-	f.rows.set("customer-job", {
-		id: "customer-job",
-		callback: "onCronFire",
-		payload: { taskId: "isolate-daily-log-flush" },
-		type: "scheduled",
-		time: due / 1000,
-	});
-	f.storage.sql = {
-		exec: (query: string, taskId?: string) => ({
-			toArray: () =>
-				query.includes("sqlite_master")
-					? [{ name: "cf_think_scheduled_tasks" }]
-					: taskId === "isolate-daily-log-flush"
-						? [{ schedule_id: "legacy", next_run_at: due }]
-						: [],
-		}),
-	};
-	const originalCancel = f.host.cancelSchedule;
-	let fail = true;
-	f.host.cancelSchedule = async (id: string) => {
-		const journal = f.storage.rows.get(
-			"tedix:pi:maintenance:v1:isolate-daily-log-flush",
-		);
-		assert.equal(journal.nextRunAt, due);
-		if (fail) throw new Error("cancel temporarily unavailable");
-		return originalCancel(id);
-	};
-	await assert.rejects(f.create().ensure(), /cancel temporarily/);
-	assert.equal(f.rows.has("legacy"), true);
-	assert.equal(
-		f.storage.rows.get("tedix:pi:maintenance:v1:isolate-daily-log-flush")
-			.legacyCancelled,
-		false,
-	);
-	fail = false;
-	const originalSchedule = f.host.schedule;
-	let preserved: number | undefined;
-	f.host.schedule = async (at: Date, cb: string, payload: any, retry: any) => {
-		if (payload.taskId === "isolate-daily-log-flush") preserved = at.getTime();
-		return originalSchedule(at, cb, payload, retry);
-	};
 	await f.create().ensure();
-	assert.equal(preserved, due);
-	assert.equal(f.rows.has("legacy"), false);
-	assert.equal(f.rows.has("customer-job"), true);
-	await f.create().ensure();
-	assert.equal(f.rows.size, 6);
+	const record = f.storage.rows.get(key);
+	assert.equal("legacyScheduleIds" in record, false);
+	assert.equal("legacyCancelled" in record, false);
+	assert.equal(record.nextRunAt, 1_234);
 });
 
 const { classifyTediContextOverflow } = await import("./context-overflow");

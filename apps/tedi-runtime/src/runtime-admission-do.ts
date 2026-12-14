@@ -517,19 +517,7 @@ export class RuntimeAdmissionDO {
 		facts.push(["owner", this.owner]);
 		for (const name of Array.from(names).sort()) {
 			if (!/^[a-zA-Z0-9_]+$/.test(name)) fail("unknown storage table");
-			if (name === "cf_think_scheduled_tasks") {
-				const rows = this.storage.sql
-					.exec<Record<string, SqlStorageValue>>(`SELECT * FROM ${name}`)
-					.toArray();
-				for (const row of rows)
-					if (
-						typeof row.task_id !== "string" ||
-						(row.schedule_id !== null && typeof row.schedule_id !== "string") ||
-						(row.next_run_at !== null && typeof row.next_run_at !== "number")
-					)
-						fail("unknown maintenance configuration");
-				facts.push([name, rows]);
-			} else if (name.endsWith("_tasks") || name.endsWith("_submissions")) {
+			if (name.endsWith("_tasks") || name.endsWith("_submissions")) {
 				const rows = this.storage.sql
 					.exec<Record<string, SqlStorageValue>>(`SELECT * FROM ${name}`)
 					.toArray();

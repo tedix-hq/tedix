@@ -52,7 +52,7 @@ export class LegacyCensusSeedFacet extends DurableObject<Cloudflare.Env> {
 	}
 }
 
-/** A parent holding legacy schedule, maintenance and harness rows plus Pi facets. */
+/** A parent holding harness rows plus Pi facets. */
 export class LegacyCensusParentFixture extends DurableObject<Cloudflare.Env> {
 	private seedFacet(key: string) {
 		return this.ctx.facets.get(key, () => ({
@@ -63,36 +63,14 @@ export class LegacyCensusParentFixture extends DurableObject<Cloudflare.Env> {
 			snapshot(): Promise<string>;
 		};
 	}
-	async seed(input: { legacy: boolean; facets: FacetSeed[] }): Promise<void> {
+	async seed(input: { facets: FacetSeed[] }): Promise<void> {
 		const sql = this.ctx.storage.sql;
-		sql.exec(
-			"CREATE TABLE cf_think_scheduled_tasks(task_id TEXT, schedule_id TEXT, next_run_at INTEGER)",
-		);
-		sql.exec(
-			"CREATE TABLE cf_agents_jobs(id TEXT PRIMARY KEY, capability TEXT, fn TEXT, time INTEGER, payload TEXT)",
-		);
 		sql.exec(
 			"CREATE TABLE session_entries(id TEXT PRIMARY KEY, session_key TEXT, type TEXT, role TEXT, content TEXT, ts INTEGER)",
 		);
 		sql.exec(
 			"CREATE TABLE cf_agents_sub_agents(class TEXT, name TEXT, created_at INTEGER)",
 		);
-		sql.exec(
-			"INSERT INTO cf_agents_jobs VALUES ('native', 'scheduler', 'onParentMaintenance', 1, '{}')",
-		);
-		this.ctx.storage.kv.put("tedix:pi:maintenance:v1:isolate-corpus-audit", {
-			nextRunAt: 100,
-			legacyScheduleIds: input.legacy ? ["old"] : [],
-			legacyCancelled: !input.legacy,
-		});
-		if (input.legacy) {
-			sql.exec(
-				"INSERT INTO cf_think_scheduled_tasks VALUES ('isolate-corpus-audit', 'old', 100)",
-			);
-			sql.exec(
-				"INSERT INTO cf_agents_jobs VALUES ('old', 'scheduler', '_runDeclaredScheduledTask', 1, '{}')",
-			);
-		}
 		for (const facet of input.facets) {
 			sql.exec(
 				"INSERT INTO session_entries VALUES (?, ?, 'message', 'user', 'PRIVATE', 1)",

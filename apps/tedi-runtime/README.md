@@ -107,9 +107,7 @@ trace tokens without pending writes schedule only their expiration cleanup.
 - `/__internal/legacy-census` — fleet-scoped, service-binding-only read of one
   page of `AgentTediDO` object ids. It reports how many objects still hold
   state that only legacy code reads: un-imported Think history in a Pi facet,
-  `cf_think_scheduled_tasks` rows, maintenance records with
-  `legacyCancelled=false`, `_runDeclaredScheduledTask` schedule rows, and parent
-  history a first facet turn would still hydrate. Each object is read through a
+  and parent history a first facet turn would still hydrate. Each object is read through a
   synchronous `legacyCensus()` RPC that starts no lifecycle, and facets are
   opened with the storage-only `LegacyCensusFacet`. Waking a cold object still
   runs its class constructor. Operators run

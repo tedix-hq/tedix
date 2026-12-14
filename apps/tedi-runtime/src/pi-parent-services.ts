@@ -1,5 +1,4 @@
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import { z } from "zod";
 import type { Schedule } from "agents";
 
 export const PARENT_MAINTENANCE_TASKS = {
@@ -161,8 +160,6 @@ interface MaintenanceHost extends ParentServiceAdmissionHost {
 
 interface MaintenanceRecord {
 	nextRunAt: number;
-	legacyScheduleIds: string[];
-	legacyCancelled: boolean;
 	nativeScheduleId?: string;
 	recurringScheduleId?: string;
 }
@@ -175,27 +172,6 @@ export class ParentMaintenanceServices {
 
 	private key(taskId: ParentMaintenanceTask): string {
 		return `tedix:pi:maintenance:v1:${taskId}`;
-	}
-
-	private legacyRows(taskId: ParentMaintenanceTask): {
-		schedule_id: string | null;
-		next_run_at: number | null;
-	}[] {
-		const sql = this.host.storage.sql;
-		if (
-			sql
-				.exec(
-					"SELECT name FROM sqlite_master WHERE type='table' AND name='cf_think_scheduled_tasks'",
-				)
-				.toArray().length === 0
-		)
-			return [];
-		return sql
-			.exec<{ schedule_id: string | null; next_run_at: number | null }>(
-				"SELECT schedule_id, next_run_at FROM cf_think_scheduled_tasks WHERE task_id = ?",
-				taskId,
-			)
-			.toArray();
 	}
 
 	ensure(): Promise<boolean> {
@@ -235,46 +211,22 @@ export class ParentMaintenanceServices {
 				this.key(taskId),
 			);
 			if (!record) {
-				const rows = this.legacyRows(taskId);
-				const pending = rows
-					.map((row) => row.next_run_at)
-					.filter((value): value is number => typeof value === "number");
 				record = {
-					nextRunAt: pending.length
-						? Math.min(...pending)
-						: Date.now() + PARENT_MAINTENANCE_TASKS[taskId] * 1000,
-					legacyScheduleIds: rows
-						.map((row) => row.schedule_id)
-						.filter((value): value is string => Boolean(value)),
-					legacyCancelled: false,
+					nextRunAt: Date.now() + PARENT_MAINTENANCE_TASKS[taskId] * 1000,
 				};
-				// Persist phase before cancelling legacy alarms, so a restart cannot lose it.
 				await this.host.assertRuntimeActive();
 				await this.host.storage.put(this.key(taskId), record);
-			}
-			if (!record.legacyCancelled) {
-				for (const id of record.legacyScheduleIds) {
-					await this.host.assertRuntimeActive();
-					await this.host.cancelSchedule(id);
-					if (await this.host.getScheduleById(id))
-						throw new Error(`Legacy maintenance schedule still exists: ${id}`);
-				}
-				// Remove stranded old callback rows even if Think's mapping lost their id.
-				for (const row of await this.host.listSchedules()) {
-					const payload = row.payload as { taskId?: string } | null;
-					if (
-						String(row.callback) === "_runDeclaredScheduledTask" &&
-						payload?.taskId === taskId
-					) {
-						await this.host.assertRuntimeActive();
-						await this.host.cancelSchedule(row.id);
-						if (await this.host.getScheduleById(row.id))
-							throw new Error(
-								`Legacy maintenance schedule still exists: ${row.id}`,
-							);
-					}
-				}
-				record.legacyCancelled = true;
+			} else if ("legacyScheduleIds" in record || "legacyCancelled" in record) {
+				// Records written before the Think schedule cleanup was removed.
+				const {
+					legacyScheduleIds: _ids,
+					legacyCancelled: _cancelled,
+					...current
+				} = record as MaintenanceRecord & {
+					legacyScheduleIds?: unknown;
+					legacyCancelled?: unknown;
+				};
+				record = current;
 				await this.host.assertRuntimeActive();
 				await this.host.storage.put(this.key(taskId), record);
 			}
@@ -1226,41 +1178,4 @@ export async function consumeTelegramTurnStream(
 	} finally {
 		reader.releaseLock();
 	}
-}
-
-/** Passive projection; phase metadata never proves a completed effect. */
-export function inspectMaintenanceRecords(storage: DurableObjectStorage) {
-	const schema = z.strictObject({
-		nextRunAt: z.number().finite(),
-		legacyScheduleIds: z.array(z.string().min(1).max(512)).max(200),
-		legacyCancelled: z.boolean(),
-		nativeScheduleId: z.string().min(1).max(512).optional(),
-		recurringScheduleId: z.string().min(1).max(512).optional(),
-	});
-	const pairs = new Map(
-		storage.kv.list({ prefix: "tedix:pi:maintenance:v1:" }),
-	);
-	if (pairs.size > 200) throw new Error("Invalid maintenance inventory");
-	const result = [];
-	for (const [key, value] of [...pairs].sort(([a], [b]) =>
-		a.localeCompare(b),
-	)) {
-		const taskId = key.slice("tedix:pi:maintenance:v1:".length);
-		if (
-			!Object.keys(PARENT_MAINTENANCE_TASKS).includes(
-				taskId as ParentMaintenanceTask,
-			)
-		)
-			throw new Error("Invalid maintenance task identity");
-		const record = schema.parse(value);
-		result.push({
-			taskId,
-			nextRunAt: record.nextRunAt,
-			legacyScheduleIds: record.legacyScheduleIds,
-			legacyCancelled: record.legacyCancelled,
-			nativeScheduleId: record.nativeScheduleId ?? null,
-			recurringScheduleId: record.recurringScheduleId ?? null,
-		});
-	}
-	return result;
 }

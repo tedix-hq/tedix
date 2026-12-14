@@ -36,16 +36,13 @@ const facets: FacetSeed[] = [
 describe("legacy census", () => {
 	it("reads parent and facet storage, writes nothing and leaves no census facet running", async () => {
 		const stub = parent();
-		await stub.seed({ legacy: true, facets });
+		await stub.seed({ facets });
 		const before = await stub.snapshots(facets);
 		const result = await stub.census();
 		expect(result).toEqual({
 			receiver: "agent",
 			lifecycleStarted: false,
 			predicates: {
-				thinkScheduledTasks: true,
-				maintenanceLegacyUncancelled: true,
-				declaredScheduleRows: true,
 				unimportedLegacyHistory: true,
 				// judge:b has parent history and no completed facet turn.
 				preCutoverFacetHistory: true,
@@ -63,7 +60,6 @@ describe("legacy census", () => {
 	it("reports every predicate false for a migrated object", async () => {
 		const stub = parent();
 		await stub.seed({
-			legacy: false,
 			facets: [
 				{ ...facets[0]!, legacyRows: false },
 				{ ...facets[1]!, turnCount: 1 },
@@ -71,9 +67,6 @@ describe("legacy census", () => {
 		});
 		const result = await stub.census();
 		expect(result.predicates).toEqual({
-			thinkScheduledTasks: false,
-			maintenanceLegacyUncancelled: false,
-			declaredScheduleRows: false,
 			unimportedLegacyHistory: false,
 			preCutoverFacetHistory: false,
 		});

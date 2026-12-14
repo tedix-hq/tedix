@@ -807,9 +807,6 @@ export const TediLegacyCensusInputSchema = z.object({
 });
 const LegacyCensusCountsSchema = z.object({
 	unimportedLegacyHistory: z.number().int().nonnegative(),
-	thinkScheduledTasks: z.number().int().nonnegative(),
-	maintenanceLegacyUncancelled: z.number().int().nonnegative(),
-	declaredScheduleRows: z.number().int().nonnegative(),
 	preCutoverFacetHistory: z.number().int().nonnegative(),
 });
 export const TediLegacyCensusResponseSchema = z.object({

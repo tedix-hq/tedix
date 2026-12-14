@@ -1,8 +1,8 @@
 /**
  * Read-only census of the state that only legacy tedi-runtime code still reads.
  *
- * Operators use it to decide whether the Think-era import, schedule cleanup and
- * pre-cutover hydration paths can be removed. Every read is a synchronous
+ * Operators use it to decide whether the Think-era import and pre-cutover
+ * hydration paths can be removed. Every read is a synchronous
  * SELECT or KV get on the object's own storage. It never runs `onStart`,
  * maintenance `ensure()`, the legacy history import, schedule reconciliation
  * or a facet's start, and it returns booleans and counts only, never stored
@@ -14,7 +14,6 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
-import { inspectMaintenanceRecords } from "./pi-parent-services";
 
 type CensusStorage = Pick<DurableObjectStorage, "sql" | "kv">;
 
@@ -32,20 +31,12 @@ const FACET_READ_TIMEOUT_MS = 5_000;
 
 /** Marker PiAgent.performLegacyImport writes after importing Think history. */
 const LEGACY_IMPORT_MARKER = "pi:legacy-imported:v1";
-/** Callback Think registered for declared tasks; nothing handles it any more. */
-const DECLARED_TASK_CALLBACK = "_runDeclaredScheduledTask";
 
 export const LEGACY_CENSUS_PREDICATES = [
 	/** (1) A Pi facet lacks the import marker while legacy Think history rows exist. */
 	"unimportedLegacyHistory",
-	/** (2) The parent still holds rows in Think's cf_think_scheduled_tasks table. */
-	"thinkScheduledTasks",
-	/** (3) A tedix:pi:maintenance:v1:* record still has legacyCancelled=false. */
-	"maintenanceLegacyUncancelled",
-	/** (4) A _runDeclaredScheduledTask schedule row is still stored. */
-	"declaredScheduleRows",
 	/**
-	 * (5) Parent harness history exists for a session key that no Pi facet has
+	 * (2) Parent harness history exists for a session key that no Pi facet has
 	 * completed a turn for, so the first-facet-turn hydration path would read it.
 	 * An upper bound: the D1 half of that history is not read here.
 	 */
@@ -90,14 +81,10 @@ function hasRow(
 	storage: CensusStorage,
 	tables: Set<string>,
 	table: string,
-	where = "",
-	...bindings: SqlStorageValue[]
 ): boolean {
 	if (!tables.has(table)) return false;
 	return (
-		storage.sql
-			.exec(`SELECT 1 FROM ${table} ${where} LIMIT 1`, ...bindings)
-			.toArray().length > 0
+		storage.sql.exec(`SELECT 1 FROM ${table} LIMIT 1`).toArray().length > 0
 	);
 }
 
@@ -162,8 +149,6 @@ interface FacetRow {
 }
 
 interface ParentRead {
-	predicates: Partial<Record<LegacyCensusPredicate, boolean>>;
-	unreadable: LegacyCensusPredicate[];
 	sessionKeys: Set<string> | null;
 	facets: FacetRow[] | null;
 }
@@ -179,41 +164,6 @@ function attempt<T>(read: () => T): { ok: true; value: T } | { ok: false } {
 /** Parent-local predicates and the facet registry, all synchronous SELECTs. */
 export function readParentLegacyCensus(storage: CensusStorage): ParentRead {
 	const tables = tableNames(storage);
-	const predicates: ParentRead["predicates"] = {};
-	const unreadable: LegacyCensusPredicate[] = [];
-	const record = (name: LegacyCensusPredicate, read: () => boolean) => {
-		const result = attempt(read);
-		if (result.ok) predicates[name] = result.value;
-		else unreadable.push(name);
-	};
-	record("thinkScheduledTasks", () =>
-		hasRow(storage, tables, "cf_think_scheduled_tasks"),
-	);
-	record("maintenanceLegacyUncancelled", () =>
-		inspectMaintenanceRecords(storage as DurableObjectStorage).some(
-			(entry) => !entry.legacyCancelled,
-		),
-	);
-	// Agents 0.35 keeps schedules in its job queue; an object that has not woken
-	// since that upgrade still holds them in cf_agents_schedules.
-	record(
-		"declaredScheduleRows",
-		() =>
-			hasRow(
-				storage,
-				tables,
-				"cf_agents_jobs",
-				"WHERE fn = ?",
-				DECLARED_TASK_CALLBACK,
-			) ||
-			hasRow(
-				storage,
-				tables,
-				"cf_agents_schedules",
-				"WHERE callback = ?",
-				DECLARED_TASK_CALLBACK,
-			),
-	);
 	const sessionKeys = attempt(() => {
 		if (!tables.has("session_entries")) return new Set<string>();
 		const rows = storage.sql
@@ -241,8 +191,6 @@ export function readParentLegacyCensus(storage: CensusStorage): ParentRead {
 		return rows.map((row) => ({ className: row.class, name: row.name }));
 	});
 	return {
-		predicates,
-		unreadable,
 		sessionKeys: sessionKeys.ok ? sessionKeys.value : null,
 		facets: facets.ok ? facets.value : null,
 	};
@@ -309,8 +257,8 @@ export function censusLegacyObject(
 					ctx.facets.abort(key, new Error("legacy census read finished"));
 			}
 		}
-		const predicates = { ...parent.predicates };
-		const unreadable = [...parent.unreadable];
+		const predicates: LegacyObjectCensus["predicates"] = {};
+		const unreadable: LegacyCensusPredicate[] = [];
 		const facetsComplete = parent.facets !== null && facetsUnreadable === 0;
 		if (results.some((facet) => facet.unimportedLegacyHistory))
 			predicates.unimportedLegacyHistory = true;
