@@ -839,7 +839,7 @@ describe("Work interaction canonical actor projections", () => {
 						"X-Tedix-External-Agent-Principal-Id": principalId,
 						"X-Tedix-External-Agent-Session-Id": sessionId,
 						"X-Tedix-External-Agent-Client-Record-Id": `client-${sessionId}`,
-						"X-Tedix-Tedi-Scopes": "mcp:messaging.read",
+						"X-Tedix-Tedi-Scopes": "mcp:messaging.read mcp:messaging.write",
 					}),
 				} as BaseContext,
 			});
@@ -923,11 +923,71 @@ describe("Work interaction canonical actor projections", () => {
 				}),
 			);
 			warn.mockRestore();
+			const ownerUpdate = await owner.create({
+				kind: "coordination",
+				workItemId: WORK_ITEM_ID,
+				subject: "Acknowledge this update",
+				prompt: "Confirm that you received the update.",
+				requestedFrom: { type: "external_agent", id: principalId },
+			});
+			const otherTarget = await owner.create({
+				...question,
+				workItemId: WORK_ITEM_ID,
+			});
 			const audited = await active.listAudit({
 				workItemId: WORK_ITEM_ID,
 				limit: 50,
 			});
-			expect(audited.data.map((row) => row.request.id)).toContain(request.id);
+			expect(audited.data).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						request: expect.objectContaining({ id: ownerUpdate.id }),
+						canRespond: true,
+					}),
+					expect.objectContaining({
+						request: expect.objectContaining({ id: otherTarget.id }),
+						canRespond: false,
+					}),
+					expect.objectContaining({
+						request: expect.objectContaining({ id: request.id }),
+						canRespond: false,
+					}),
+				]),
+			);
+			await expect(
+				active.get({ requestId: ownerUpdate.id }),
+			).resolves.toMatchObject({
+				canRespond: true,
+			});
+			await expect(
+				active.get({ requestId: otherTarget.id }),
+			).resolves.toMatchObject({
+				canRespond: false,
+			});
+			await expect(
+				active.respond({
+					requestId: otherTarget.id,
+					expectedRequestVersion: otherTarget.version,
+					responseKind: "answer",
+					body: "This request is not mine.",
+					resolvesRequest: false,
+				}),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			await expect(
+				active.respond({
+					requestId: ownerUpdate.id,
+					expectedRequestVersion: ownerUpdate.version,
+					responseKind: "coordination_update",
+					body: "Received.",
+					resolvesRequest: false,
+				}),
+			).resolves.toMatchObject({
+				response: {
+					respondedByType: "external_agent",
+					respondedById: principalId,
+					respondedBySessionId: activeSessionId,
+				},
+			});
 			expect(audited.data.map((row) => row.request.id)).not.toContain(
 				privateQuestion.id,
 			);

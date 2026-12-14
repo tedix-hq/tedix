@@ -454,6 +454,7 @@ export const listCliInboxProjectionProcedure =
 function ledgerRows(
 	rows: Awaited<ReturnType<typeof listWorkInteractionInbox>>["data"],
 	canCancel: (row: { effectiveState: string }) => boolean,
+	executorId?: string,
 ) {
 	return rows.flatMap((row) => {
 		let request: ReturnType<typeof requestOutput>;
@@ -475,7 +476,11 @@ function ledgerRows(
 			{
 				request,
 				effectiveState: row.effectiveState,
-				canRespond: false,
+				canRespond:
+					executorId !== undefined &&
+					row.effectiveState === "open" &&
+					row.request.targetType === "external_agent" &&
+					row.request.targetId === executorId,
 				canCancel: canCancel(row),
 				workItem: row.workItem?.id ? row.workItem : null,
 				responseCount: row.responseCount,
@@ -516,14 +521,13 @@ export const listOutboxProcedure = readOs.listOutbox.handler(
  * The same executor rule as reading one request: an external agent with the
  * live Attempt on a Work Item reads that Work's requests.
  */
-async function isLiveExecutorOfWork(
+async function liveExecutorOfWork(
 	context: BaseContext,
 	orgId: string,
 	workItemId: string,
-): Promise<boolean> {
+) {
 	const actor = await verifiedActiveWorkActor(context, orgId).catch(() => null);
-	return (
-		actor?.type === "external_agent" &&
+	return actor?.type === "external_agent" &&
 		(await hasAuthoritativeExternalWorkItemAttempt(context.db, {
 			orgId,
 			workItemId,
@@ -531,16 +535,17 @@ async function isLiveExecutorOfWork(
 			sessionId: actor.sessionId,
 			externalSessionKey: actor.externalSessionKey,
 		}))
-	);
+		? actor
+		: null;
 }
 
 export const listAuditProcedure = readOs.listAudit.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
-		if (
-			!input.workItemId ||
-			!(await isLiveExecutorOfWork(context, orgId, input.workItemId))
-		)
+		const executor = input.workItemId
+			? await liveExecutorOfWork(context, orgId, input.workItemId)
+			: null;
+		if (!executor)
 			await requireOwnerAdminWorkReader(
 				context,
 				orgId,
@@ -560,7 +565,7 @@ export const listAuditProcedure = readOs.listAudit.handler(
 			observedAt,
 		});
 		return {
-			data: ledgerRows(page.data, () => false),
+			data: ledgerRows(page.data, () => false, executor?.id),
 			nextCursor: page.nextCursor,
 			hasMore: page.hasMore,
 			observedAt,
