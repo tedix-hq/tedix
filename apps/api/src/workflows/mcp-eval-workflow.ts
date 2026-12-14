@@ -1,5 +1,5 @@
 import { generateText, jsonSchema, stepCountIs } from "ai";
-import { configuredKernelModel } from "../rpc/routers/kernel/llm";
+import { admitEvaluationModel } from "../rpc/routers/kernel/llm";
 
 /**
  * McpEvalWorkflow - Async LLM-powered MCP tool routing evaluation
@@ -8,7 +8,8 @@ import { configuredKernelModel } from "../rpc/routers/kernel/llm";
  * 1. MCP Connect - Initialize MCP session via MCP_SERVICE binding
  * 2. Tool Discovery - List all available tools
  * 3. Test Generation - Build test suite (custom or auto-generated)
- * 4. LLM Evaluation - Run each test through its configured model and metered gateway
+ * 4. LLM Evaluation - Run each test through the model admitted from the app
+ *    owner's Providers (or the explicit calibration pin) and its metered route
  * 5. Scoring - Calculate pass/fail rates; the result is the workflow output,
  *    read with get_workflow_status
  */
@@ -36,7 +37,8 @@ import { listMcpEvalTools, type McpEvalTool } from "./mcp-eval-client";
 
 export interface McpEvalWorkflowParams {
 	appSlug: string;
-	model: string;
+	/** Calibration pin; without one the app owner's Providers choose. */
+	model?: string;
 	customTests?: Array<{
 		title: string;
 		prompt: string;
@@ -77,18 +79,15 @@ async function callLlmWithTools(
 	model: string,
 	prompt: string,
 	tools: OpenAIToolDef[],
-	// The evaluated app's owning org (apps.organizationId is NOT NULL) --
-	// threaded into the selected model transport's cf-aig-metadata so these calls
-	// are billing-attributable instead of landing as bare "surface":"kernel"
-	// with no orgId (which the tedi_call_costs org_id trigger now rejects).
+	// The evaluated app's owning org (apps.organizationId is NOT NULL): its
+	// Providers admit the model and every call is billed to it.
 	organizationId: string,
 ): Promise<{ calledTools: string[]; error?: string }> {
-	const selected = await configuredKernelModel(
-		env,
-		{ modelRef: model },
-		{ organizationId, source: "evaluation" },
-	);
-	if (!selected) throw new Error("Configured evaluation model is unavailable");
+	const selected = await admitEvaluationModel(env, { organizationId }, model);
+	if (!selected)
+		throw new Error(
+			`Evaluation model ${model} is no longer available from the app owner's Providers`,
+		);
 	const result = await generateText({
 		model: selected.model,
 		prompt,
@@ -145,7 +144,7 @@ export class McpEvalWorkflow extends WorkflowEntrypoint<
 > {
 	async run(event: WorkflowEvent<McpEvalWorkflowParams>, step: WorkflowStep) {
 		step = withCoreStoreSteps(this.env, step);
-		const { appSlug, model, customTests } = event.payload;
+		const { appSlug, customTests } = event.payload;
 		const db = coreDb(this.env);
 		const overallStart = Date.now();
 
@@ -215,6 +214,23 @@ export class McpEvalWorkflow extends WorkflowEntrypoint<
 				`Cannot bill MCP evaluation for missing app: ${appSlug}`,
 			);
 		}
+
+		// Admit once; every test then re-admits this exact ref, so a route that
+		// is switched off, hidden or capped mid-run fails rather than changes.
+		const model = await step.do("admit-evaluation-model", async () => {
+			const selected = await admitEvaluationModel(
+				this.env,
+				{ organizationId },
+				event.payload.model,
+			);
+			if (!selected)
+				throw new NonRetryableError(
+					event.payload.model
+						? `Evaluation model ${event.payload.model} is not available from the app owner's Providers`
+						: "The app owner's Providers offer no tool-capable evaluation model",
+				);
+			return selected.modelRef;
+		});
 
 		const results: EvalTestResult[] = [];
 

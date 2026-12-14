@@ -66,6 +66,7 @@ import { isLocalDemoProject, isLoopbackUrl } from "@tedix/auth/local-demo";
 import {
 	buildModelRef,
 	findCatalogEntry,
+	offeredInChat,
 	CLOUDFLARE_AUTO_MODEL_REF,
 	PLATFORM_DEFAULT_MODEL_REF,
 	type ModelOverride,
@@ -427,6 +428,68 @@ export async function configuredKernelRouteModel(
 			? kernelModel(env, { modelRef: platformRef }, scoped, config)
 			: null) ?? kernelModel(env, undefined, scoped, config)
 	);
+}
+
+/**
+ * The model an MCP evaluation of an organization's app runs on, admitted from
+ * that organization's enabled Providers (Settings > Providers). A candidate
+ * must be offered there (active, not hidden), route to one fixed model (no
+ * adaptive router, so results stay comparable) and have a kernel adapter that
+ * calls tools for this organization. A pinned ref is a calibration choice: it
+ * is admitted or refused, never replaced. Without a pin the organization's
+ * background model is tried first, then models it pays for itself, then the
+ * rest in catalog order. Organization model routes and the platform fallback
+ * ladder are not used. Each call still passes billing admission, which
+ * applies residency, the provider key and its monthly spend limit, and
+ * records the execution row with its payer.
+ */
+export async function admitEvaluationModel(
+	env: KernelEnv,
+	context: KernelGatewayContext & { organizationId: string },
+	pinnedRef?: string,
+): Promise<(SelectedKernelModel & { modelRef: string }) | null> {
+	if (isD1CoreStore(env) && !env.DB) return null;
+	const store = coreDb(env);
+	const [config, policy] = await Promise.all([
+		getPublishedModelCatalog(store),
+		getOrganizationRunnerPolicy(store, context.organizationId),
+	]);
+	const providers = effectiveProviders(policy);
+	const catalog = organizationModelCatalog(config, providers, policy);
+	const scoped = {
+		...context,
+		source: "evaluation",
+		ownKeyVendors: organizationKeyVendors(providers),
+	};
+	const candidates = pinnedRef
+		? [pinnedRef]
+		: [
+				...(policy?.backgroundModelRef ? [policy.backgroundModelRef] : []),
+				...catalog.entries
+					.filter((entry) => entry.payer === "tenant")
+					.map((entry) => entry.ref),
+				...catalog.entries.map((entry) => entry.ref),
+			];
+	for (const ref of new Set(candidates)) {
+		const entry = findCatalogEntry(ref, catalog.entries);
+		if (
+			!entry ||
+			!offeredInChat(entry) ||
+			entry.governance.routingMode !== "fixed" ||
+			!servesBackgroundModel(policy, entry.provider)
+		)
+			continue;
+		const selected = selectKernelModel(
+			env,
+			{ modelRef: ref },
+			scoped,
+			undefined,
+			catalog,
+			false,
+		);
+		if (selected) return { ...selected, modelRef: ref };
+	}
+	return null;
 }
 
 export interface KernelEnv extends BedrockEnv, LocalModelEnv {

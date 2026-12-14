@@ -7,11 +7,7 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import * as z from "zod";
-import {
-	CLOUDFLARE_AUTO_MODEL_REF,
-	ModelRefSchema,
-	parseModelRef,
-} from "../schemas/model-catalog";
+import { ModelRefSchema } from "../schemas/model-catalog";
 
 // =============================================================================
 // SCHEMAS
@@ -25,17 +21,9 @@ const EvalTestSchema = z.object({
 
 export const RunEvalInputSchema = z.object({
 	appSlug: z.string().min(1).describe("App slug to evaluate"),
-	model: ModelRefSchema.refine(
-		(ref) =>
-			["cloudflare", "azure-openai", "workers-ai"].includes(
-				parseModelRef(ref)?.provider ?? "",
-			),
-		{
-			message: "Evaluation requires a provider supported by kernel transport",
-		},
-	)
-		.default(CLOUDFLARE_AUTO_MODEL_REF)
-		.describe("Configured model ref; defaults to Cloudflare Auto Router"),
+	model: ModelRefSchema.optional().describe(
+		"Calibration pin: a model the app owner's Providers offer for tool calls. Omit to let those Providers choose.",
+	),
 	customTests: z
 		.array(EvalTestSchema)
 		.optional()

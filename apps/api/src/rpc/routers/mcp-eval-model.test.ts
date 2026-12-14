@@ -1,18 +1,12 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	modelCatalogConfig,
-	modelCatalogEntry,
-} from "@tedix/api-contract/test/model-catalog";
 import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
-	registry: vi.fn(),
+	admit: vi.fn(),
 	app: vi.fn(),
 	workflow: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getPublishedModelCatalog: mocks.registry,
-}));
+vi.mock("./kernel/llm", () => ({ admitEvaluationModel: mocks.admit }));
 vi.mock("@tedix/db/queries/apps", () => ({ getAppBySlug: mocks.app }));
 import { mcpEvalContractRouter } from "./mcp-eval";
 const context = {
@@ -35,17 +29,23 @@ const context = {
 const client = createRouterClient(mcpEvalContractRouter, { context });
 beforeEach(() => {
 	vi.clearAllMocks();
-	mocks.registry.mockResolvedValue(
-		modelCatalogConfig([modelCatalogEntry("azure-openai/sample-eval")]),
-	);
-	mocks.app.mockResolvedValue({ id: "sample-app" });
+	mocks.admit.mockResolvedValue(null);
+	mocks.app.mockResolvedValue({
+		id: "sample-app",
+		organizationId: "org-owner",
+	});
 	mocks.workflow.mockImplementation(async ({ id }: { id: string }) => ({ id }));
 });
-describe("evaluation registry boundary", () => {
-	it("rejects unregistered refs before dispatch", async () => {
+describe("evaluation model boundary", () => {
+	it("rejects a model the app owner's Providers do not admit before dispatch", async () => {
 		await expect(
-			client.run({ appSlug: "sample", model: "azure-openai/unregistered" }),
+			client.run({ appSlug: "sample", model: "anthropic/unlisted" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(mocks.admit).toHaveBeenCalledWith(
+			expect.anything(),
+			{ organizationId: "org-owner" },
+			"anthropic/unlisted",
+		);
 		expect(mocks.workflow).not.toHaveBeenCalled();
 	});
 });
