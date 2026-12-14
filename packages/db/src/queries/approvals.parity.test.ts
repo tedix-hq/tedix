@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
@@ -27,6 +28,7 @@ import {
 	expireStaleApprovals,
 } from "./approvals";
 import {
+	findHomeMachineWriteGrant,
 	getApprovalRequestsByIds,
 	getApprovalRequestById,
 	listApprovalRequests,
@@ -220,6 +222,38 @@ for (const store of ["d1", "postgres"] as const) {
 				(await listDueOwnerToolApprovals(db, now, 1)).map((row) => row.id),
 			).toEqual(["stale"]);
 		});
+		it("round trips a machine grant and its stored arguments as JSON objects", async () => {
+			const call = {
+				machine: "Studio",
+				tool: "run_command",
+				input: { command: "pwd" },
+			};
+			await createApprovalRequest(
+				db,
+				request("machine-grant", {
+					actionType: HOME_MACHINE_WRITE_ACTION,
+					payload: { call, grantKey: "test-grant" },
+				}),
+			);
+			await resolveApprovalRequest(db, "machine-grant", {
+				status: "approved",
+				resolvedBy: "user:owner",
+				machineWriteScope: "grant",
+			});
+			expect(
+				await findHomeMachineWriteGrant(db, {
+					orgId: "org",
+					tediId: "tedi",
+					ownerId: "owner",
+					grantKey: "test-grant",
+					now,
+				}),
+			).toMatchObject({
+				id: "machine-grant",
+				payload: { call, approvalScope: "grant", approvalPolicyRevision: 0 },
+			});
+		});
+
 		it("resolves once with atomic decision edges, preserves edits and rolls back an audit failure", async () => {
 			await createApprovalRequest(db, request("resolve"));
 			const batch = vi.spyOn(db, "batch");

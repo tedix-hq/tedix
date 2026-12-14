@@ -3,6 +3,7 @@ import {
 	app,
 	clipboard,
 	Menu,
+	Notification,
 	type MenuItemConstructorOptions,
 	nativeImage,
 	shell,
@@ -304,6 +305,38 @@ export function createDesktopMenu({
 	let tray: Tray | undefined;
 	let waitingCount: unknown;
 	let trayRead = 0;
+	const machineNoticesSeen = new Map<string, number>();
+	const machineNotices = new Set<Notification>();
+
+	function notifyMachineApprovals(url: string, ids: unknown): void {
+		if (!Notification.isSupported() || !Array.isArray(ids)) return;
+		const origin = new URL(url).origin;
+		const now = Date.now();
+		for (const [key, expiresAt] of machineNoticesSeen) {
+			if (expiresAt <= now) machineNoticesSeen.delete(key);
+		}
+		for (const id of ids) {
+			if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) continue;
+			const key = `${origin}/${id}`;
+			if (machineNoticesSeen.has(key)) continue;
+			machineNoticesSeen.set(key, now + 60 * 60_000);
+			const path = `/work?tab=needs-you&type=approvals&approval=${id}`;
+			const notice = new Notification({
+				title: "Machine write needs approval",
+				body: "A tedi is waiting for approval to use your computer.",
+			});
+			machineNotices.add(notice);
+			notice.once("click", () => {
+				machineNotices.delete(notice);
+				const current = windowState.os?.webContents.getURL();
+				if (current && isOsPage(current) && new URL(current).origin === origin)
+					void openOsPage(path);
+				else void shell.openExternal(new URL(path, origin).href);
+			});
+			notice.once("close", () => machineNotices.delete(notice));
+			notice.show();
+		}
+	}
 
 	function updateTrayStatus(): void {
 		const { title, tooltip, menuLabel } = trayStatus(loginBadge, waitingCount);
@@ -338,12 +371,22 @@ export function createDesktopMenu({
 			return;
 		}
 		const read = ++trayRead;
-		const count: unknown = await contents
-			.executeJavaScript(
-				`document.querySelector("data[data-tedix-waiting]")?.value`,
-			)
+		const url = contents.getURL();
+		const snapshot = await contents
+			.executeJavaScript(`({
+				count: document.querySelector("data[data-tedix-waiting]")?.value,
+				machineApprovals: Array.from(document.querySelectorAll("data[data-tedix-machine-approval]"), (node) => node.value)
+			})`)
 			.catch(() => undefined);
-		if (read !== trayRead || count === waitingCount) return;
+		if (
+			read !== trayRead ||
+			contents.isDestroyed() ||
+			contents.getURL() !== url
+		)
+			return;
+		notifyMachineApprovals(url, snapshot?.machineApprovals);
+		const count: unknown = snapshot?.count;
+		if (count === waitingCount) return;
 		waitingCount = count;
 		updateTrayStatus();
 	}

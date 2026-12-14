@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
@@ -27,7 +28,11 @@ import {
 } from "../../services/learning-interaction-recorder";
 import { startIncrementalLessons } from "../../services/lesson-incremental-dispatch";
 import { executeApprovedProvisionalPromotion } from "../../services/provisional-outcome-promotion";
-import { AUTHZ } from "../orpc-authorization";
+import {
+	assertOsApprovalAuthorization,
+	withAuthorization,
+} from "../orpc-authorization";
+import { assertHomeMachineWriteOwner } from "../../services/home-machine-write";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import {
@@ -70,15 +75,36 @@ function assertApprovalStillPending(input: {
 	);
 }
 
+export async function assertApprovalReviewAuthority(
+	context: BaseContext,
+	request: DbApprovalRequest,
+) {
+	if (request.actionType === HOME_MACHINE_WRITE_ACTION)
+		await assertHomeMachineWriteOwner(context, request);
+	else assertOsApprovalAuthorization(context);
+}
+
 export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
-	.use(AUTHZ.osApprove)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Machine writes require the authenticated computer owner. Other requests require OS approval authority.",
+			},
+			"mcp:memory.admin",
+		),
+	)
 	.handler(async ({ input, context }) => {
 		const organizationId = requireOrgId(context, "approval manifest review");
 		const manifest = await buildApprovalReviewManifest(
 			context,
 			organizationId,
 			input.approvalRequestIds,
-			false,
+			{
+				projectForViewer: false,
+				assertAccess: (request) =>
+					assertApprovalReviewAuthority(context, request),
+			},
 		);
 		if (manifest.manifestHash !== input.expectedManifestHash) {
 			throw createError(
@@ -131,6 +157,21 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 					"Approval review changed; reload the manifest before deciding",
 				);
 			}
+			const decision = input.decisions.find(
+				(entry) => entry.approvalRequestId === row.id,
+			);
+			if (
+				decision?.decision === "approve_for_grant" &&
+				(row.actionType !== HOME_MACHINE_WRITE_ACTION ||
+					typeof row.payload.grantKey !== "string")
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"This approval has no machine grant",
+				);
+			await assertApprovalReviewAuthority(context, row);
+			if (row.actionType === HOME_MACHINE_WRITE_ACTION)
+				assertApprovalStillPending(row);
 			principalByApprovalId.set(
 				approvalRequestId,
 				resolveApprovalPrincipal(context, row),
@@ -205,7 +246,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 			const decision = input.decisions.find(
 				(candidate) =>
 					candidate.approvalRequestId === action.approval.id &&
-					candidate.decision === "approve",
+					candidate.decision !== "veto",
 			);
 			if (!decision) continue;
 			const resolvedBy = principalByApprovalId.get(action.approval.id);
@@ -215,11 +256,22 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				});
 			const row = await getApprovalRequestById(context.db, action.approval.id);
 			if (!row) continue;
+			const useGrant = decision.decision === "approve_for_grant";
 			const approved = await resolveApprovalRequest(context.db, row.id, {
 				status: "approved",
+				...(row.actionType === HOME_MACHINE_WRITE_ACTION
+					? {
+							machineWriteScope: useGrant
+								? ("grant" as const)
+								: ("once" as const),
+						}
+					: {}),
 				resolvedBy,
 				resolution: decision.resolution,
-				expectedProposal: pilotProposals.get(row.id),
+				expectedProposal:
+					row.actionType === HOME_MACHINE_WRITE_ACTION
+						? row
+						: pilotProposals.get(row.id),
 			});
 			if (!approved) {
 				results.push({
@@ -336,6 +388,7 @@ export function resolveApprovalPrincipal(
 		BaseContext,
 		| "authType"
 		| "gatewayEndUserId"
+		| "browserAgentSeat"
 		| "tediId"
 		| "user"
 		| "ownerHostSessionId"
@@ -344,6 +397,22 @@ export function resolveApprovalPrincipal(
 	request: Pick<DbApprovalRequest, "payload"> &
 		Partial<Pick<DbApprovalRequest, "actionType" | "tediId">>,
 ): string {
+	if (request.actionType === HOME_MACHINE_WRITE_ACTION) {
+		if (
+			context.authType !== "user" ||
+			context.tediId ||
+			context.ownerHostSessionId ||
+			context.externalAgentPrincipalId ||
+			context.browserAgentSeat ||
+			!context.user?.sub ||
+			context.user.sub !== request.payload.approverUserId
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the signed-in computer owner can decide this write",
+			);
+		return `user:${context.user.sub}`;
+	}
 	if (request.actionType === "connection.personal_read") {
 		if (
 			context.authType !== "user" ||
@@ -412,12 +481,18 @@ export function resolveApprovalPrincipal(
 	return context.user?.sub ?? context.authType ?? "unknown";
 }
 
-// The same interned guard the approval-rules manage/sweep surface uses:
-// os:approve (or settings:manage) for humans, mcp:memory.admin for machines.
-// `approvalRules.apply` invokes this procedure per match, so the two guards
-// must stay identical.
+// Keep the approval-rules sweep's machine scope and ordinary OS approval
+// authority. A machine write has a narrower, owner-specific decision path.
 export const resolveProcedure = authedOs.resolve
-	.use(AUTHZ.osApprove)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Machine writes require the authenticated computer owner. Other requests require OS approval authority.",
+			},
+			"mcp:memory.admin",
+		),
+	)
 	.handler(async ({ input, context }) => {
 		const orgId = getOrganizationId(context);
 
@@ -431,6 +506,7 @@ export const resolveProcedure = authedOs.resolve
 				"Access denied to this approval request",
 			);
 		}
+		await assertApprovalReviewAuthority(context, observed);
 		if (
 			observed.actionType === "payment_budget_override" &&
 			orgId !== observed.orgId
@@ -511,7 +587,10 @@ export const resolveProcedure = authedOs.resolve
 		const resolvedBy = delegated
 			? `${delegated.actorType}:${delegated.actorId}`
 			: resolveApprovalPrincipal(context, existing);
-		const edited = approverEditedPayload(context, existing, input, resolvedBy);
+		const edited =
+			existing.actionType === HOME_MACHINE_WRITE_ACTION
+				? undefined
+				: approverEditedPayload(context, existing, input, resolvedBy);
 
 		const resolutionParams = {
 			status: input.status,
@@ -543,7 +622,12 @@ export const resolveProcedure = authedOs.resolve
 			...(delegated
 				? { delegatedApproval: { ...delegated, reason: input.resolution! } }
 				: {}),
-			...(edited ? { payload: edited.payload } : {}),
+			...(existing.actionType === HOME_MACHINE_WRITE_ACTION &&
+			input.status === "approved"
+				? { machineWriteScope: "once" as const, expectedProposal: existing }
+				: edited
+					? { payload: edited.payload }
+					: {}),
 		};
 		const resolved =
 			existing.actionType === "mcp.tool_catalog_change" &&

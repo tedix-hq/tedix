@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "../schemas/machines";
 import { currentDeckCuration, isCriticalDeckCard } from "./deck-curator";
 import type * as z from "zod";
 import {
@@ -513,7 +514,8 @@ export function projectDeckCards(input: {
 		);
 		const route =
 			classified.destination === "feed" &&
-			row.payload.kind === "mcp_machine_tool_call" &&
+			(row.payload.kind === "mcp_machine_tool_call" ||
+				row.actionType === HOME_MACHINE_WRITE_ACTION) &&
 			row.review.decisionMode === "approve_or_reject"
 				? { ...classified, destination: "deck" as const, reason: "person_ask" }
 				: classified;

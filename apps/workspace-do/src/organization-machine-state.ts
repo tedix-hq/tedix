@@ -313,10 +313,13 @@ export function acquireConnectionLease(
 	return { current: writeConnectionLease(sql, lease) !== "stale" };
 }
 
-function workspaceOf(input: string): string | null {
+function storedString(
+	input: string,
+	key: "workspace" | "approvedMachineOwner",
+): string | null {
 	try {
-		const { workspace } = JSON.parse(input) as { workspace?: unknown };
-		return typeof workspace === "string" ? workspace : null;
+		const value = (JSON.parse(input) as Record<string, unknown>)[key];
+		return typeof value === "string" ? value : null;
 	} catch {
 		return null;
 	}
@@ -394,6 +397,7 @@ export function claimRound(
 			WHERE id = ? AND machine_name = ? AND status = 'claimed'
 				AND claimed_by_reporter_id = ?
 				AND (tool <> ? OR (requested_by_type = 'user' AND requested_by_id = ?))
+				AND (json_extract(input, '$.approvedMachineOwner') IS NULL OR json_extract(input, '$.approvedMachineOwner') = ?)
 			RETURNING *`,
 			answer.status,
 			answer.result,
@@ -403,6 +407,7 @@ export function claimRound(
 			machineName,
 			reporterId,
 			MACHINE_LOCAL_CHAT_TURN_TOOL,
+			localChatOwner ?? null,
 			localChatOwner ?? null,
 		);
 		const stored = updated.toArray()[0];
@@ -429,6 +434,8 @@ export function claimRound(
 			existing &&
 			existing.machine_name === machineName &&
 			existing.claimed_by_reporter_id === reporterId &&
+			(storedString(existing.input, "approvedMachineOwner") ??
+				localChatOwner) === localChatOwner &&
 			(existing.tool !== MACHINE_LOCAL_CHAT_TURN_TOOL ||
 				(existing.requested_by_type === "user" &&
 					existing.requested_by_id === localChatOwner)) &&
@@ -454,12 +461,14 @@ export function claimRound(
 	const busy = new Set<string>();
 	for (const row of open)
 		if (row.status === "claimed" && FILE_MUTATIONS.includes(row.tool)) {
-			const workspace = workspaceOf(row.input);
+			const workspace = storedString(row.input, "workspace");
 			if (workspace !== null) busy.add(workspace);
 		}
 	const picked: CallRow[] = [];
 	for (const row of open) {
 		if (row.status !== "pending") continue;
+		const approvedOwner = storedString(row.input, "approvedMachineOwner");
+		if (approvedOwner && approvedOwner !== localChatOwner) continue;
 		if (
 			row.tool === MACHINE_LOCAL_CHAT_TURN_TOOL &&
 			(row.requested_by_type !== "user" ||
@@ -467,7 +476,7 @@ export function claimRound(
 		)
 			continue;
 		if (FILE_MUTATIONS.includes(row.tool)) {
-			const workspace = workspaceOf(row.input);
+			const workspace = storedString(row.input, "workspace");
 			if (workspace !== null) {
 				const blocked = busy.has(workspace);
 				busy.add(workspace);

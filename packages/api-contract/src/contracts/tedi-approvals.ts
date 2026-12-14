@@ -473,7 +473,7 @@ export const tediApprovalsContract = oc
 							z.strictObject({
 								approvalRequestId: z.string().uuid(),
 								expectedCanonicalInputHash: Sha256Schema,
-								decision: z.enum(["approve", "veto"]),
+								decision: z.enum(["approve", "approve_for_grant", "veto"]),
 								resolution: z
 									.string()
 									.max(2000)

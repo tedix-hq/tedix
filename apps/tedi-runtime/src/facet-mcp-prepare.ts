@@ -330,7 +330,7 @@ export const facetMcpPrepare = {
 		// A run Home delegated has no person in the chat, but a person asked for
 		// the work. It may run commands on the organization's machines, nothing
 		// else there: no workspace, no file tool, no agent-run tools. The API
-		// still refuses a machine whose owner has not switched commands on.
+		// requires the computer owner to approve commands.
 		const delegatedOnly = supervised && !pickedInChat;
 		const runTools: ToolSet = delegatedOnly
 			? machineTools({

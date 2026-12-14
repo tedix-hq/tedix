@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
@@ -37,7 +38,8 @@ export async function recordApprovalCardCreation(
 		targetType: "user",
 		subject: approval.description,
 		prompt: approval.description,
-		metadata: approval.payload,
+		metadata:
+			approval.actionType === HOME_MACHINE_WRITE_ACTION ? {} : approval.payload,
 		createdAt: approval.createdAt,
 	});
 }
@@ -89,6 +91,11 @@ export async function runtimePolicyResolutionGate(
 		conditions.push(
 			approvalPolicyRevisionFence(db, policyApproval.orgId, policy.revision),
 		);
+		if (
+			params.machineWriteScope === "grant" &&
+			!evaluation.automaticApprovalAllowed
+		)
+			return { allowed: false, conditions };
 		if (evaluation.requirements.length) {
 			// Editing the approved action needs a new request and fresh votes.
 			if (params.payload || params.delegatedApproval)

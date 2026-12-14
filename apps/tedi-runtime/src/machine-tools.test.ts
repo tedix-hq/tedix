@@ -93,6 +93,29 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	"stop_machine_command",
 ]);
 
+// A held Home command returns the approval card ID without polling the runner.
+{
+	const requested = build({
+		write: "commands",
+		platform: {
+			async requestMachineToolCall() {
+				return { callId, status: "pending", approvalRequestId: callId };
+			},
+			async readMachineToolCall() {
+				assert.fail("A held call is not in the machine queue");
+			},
+		},
+	});
+	const pending = await requested.run("run_machine_command", {
+		machine: "Studio",
+		command: "pwd",
+	});
+	assert.equal(
+		(pending as { approvalRequestId?: string }).approvalRequestId,
+		callId,
+	);
+}
+
 // A completed image is native model media whether it arrived immediately or by call ID.
 {
 	const image = build({

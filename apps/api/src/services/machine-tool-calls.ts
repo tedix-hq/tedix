@@ -11,6 +11,8 @@ import {
 	isMachineCommandControl,
 	isMachineWriteTool,
 	machineCallNeedsPerson,
+	needsMachineWriteApproval,
+	type HomeMachineWriteTool,
 	type MachineToolCall,
 	parseMachineToolInput,
 	type RequestMachineToolCallInputSchema,
@@ -34,6 +36,9 @@ import {
 	stopQueuedMachineCommand,
 } from "./organization-machine";
 
+type MachineWriteApproval = NonNullable<
+	Parameters<typeof writeMachineToolQueuedRecord>[0]["approval"]
+>;
 type Deps = Pick<BaseContext, "db" | "env">;
 
 export function toMachineToolCall(row: MachineToolCallRow): MachineToolCall {
@@ -87,6 +92,10 @@ export async function listOrganizationMachines(deps: Deps, orgId: string) {
  * Every refusal is recorded in the change
  * ledger; a failed record write is logged and the original error still thrown.
  */
+export type MachineCallRequest = z.infer<
+	typeof RequestMachineToolCallInputSchema
+>;
+
 export async function queueMachineToolCall(
 	deps: Deps,
 	params: {
@@ -97,11 +106,16 @@ export async function queueMachineToolCall(
 		workspaceCommandChat?: string;
 		/** Set only by the workspace chat approval path. */
 		workspaceChat?: boolean;
-		input: z.infer<typeof RequestMachineToolCallInputSchema>;
+		input: MachineCallRequest;
+		/** Set only after validating a stored human decision. */
+		approvedWrite?: { callId: string; receipt: MachineWriteApproval };
+		reviewWrite?: (
+			call: MachineCallRequest & { tool: HomeMachineWriteTool },
+		) => Promise<{ pendingId: string } | { receipt: MachineWriteApproval }>;
 	},
 ) {
 	const { orgId, requester, input } = params;
-	const callId = crypto.randomUUID();
+	const callId = params.approvedWrite?.callId ?? crypto.randomUUID();
 	const refuse = async (
 		reason: MachineToolRefusal,
 		error: Error,
@@ -118,7 +132,11 @@ export async function queueMachineToolCall(
 		});
 		return error;
 	};
-	if (input.tool === "push_branch" && !params.workspaceChat)
+	if (
+		input.tool === "push_branch" &&
+		requester.type !== "tedi" &&
+		!params.workspaceChat
+	)
 		throw await refuse(
 			"write_scope_missing",
 			createError(
@@ -216,6 +234,36 @@ export async function queueMachineToolCall(
 			),
 			machine.machineName,
 		);
+	let approval = params.approvedWrite?.receipt;
+	if (
+		requester.type === "tedi" &&
+		needsMachineWriteApproval(input.tool) &&
+		!params.workspaceChat &&
+		!approval
+	) {
+		if (!params.reviewWrite)
+			throw await refuse(
+				"write_scope_missing",
+				createError(
+					ErrorCodes.FORBIDDEN,
+					"This machine write requires its owner's approval",
+				),
+				machine.machineName,
+			);
+		const review = await params.reviewWrite({
+			...input,
+			tool: input.tool,
+			machine: machine.machineName,
+			input: checked.input,
+		});
+		if ("pendingId" in review)
+			return {
+				callId: review.pendingId,
+				status: "pending" as const,
+				approvalRequestId: review.pendingId,
+			};
+		approval = review.receipt;
+	}
 	// A write tool's record is written before the call exists: if the
 	// write fails, the request fails and nothing is queued for the
 	// machine. Its outcome stays "unknown" until the result record.
@@ -226,6 +274,7 @@ export async function queueMachineToolCall(
 		tool: input.tool,
 		input: checked.input,
 		requester,
+		approval,
 	});
 	const chat = params.workspaceCommandChat ?? input.commandChat;
 	const commandSession =
@@ -256,9 +305,14 @@ export async function queueMachineToolCall(
 			...checked.input,
 			commandSession,
 			replyConversationId,
+			approvedMachineOwner: approval?.approverId,
 		}),
 		requestedBy: { type: requester.type, id: requester.id },
 	});
+	if (!call && params.approvedWrite) {
+		const existing = await readQueuedMachineCall(deps, { orgId, id: callId });
+		if (existing) return { callId, status: existing.status };
+	}
 	if (!call)
 		throw await refuse(
 			"queue_full",

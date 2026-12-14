@@ -1,3 +1,6 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { useQuery } from "@tanstack/react-query";
+import { osQuery } from "@/lib/os-query-options";
 import { createContext, useContext, type ReactNode } from "react";
 import {
 	DecisionDeckConfigSchema,
@@ -12,6 +15,28 @@ const SharedDeckInboxContext = createContext<{
 	key: string;
 	inbox: DeckInbox;
 } | null>(null);
+
+function DesktopMachineApprovalNotices() {
+	const approvals = useQuery({
+		...osQuery.tediApprovals.list.queryOptions({
+			input: {
+				actionType: HOME_MACHINE_WRITE_ACTION,
+				status: "pending",
+				decidableOnly: true,
+			},
+		}),
+		refetchInterval: 15_000,
+		refetchIntervalInBackground: true,
+	});
+	return approvals.data?.data.map((approval) => (
+		<data
+			hidden
+			data-tedix-machine-approval
+			key={approval.id}
+			value={approval.id}
+		/>
+	));
+}
 
 /**
  * Reads the person's Decisions queue once for the whole screen. The sidebar
@@ -36,6 +61,10 @@ export function SharedDeckInboxProvider({ children }: { children: ReactNode }) {
 					value={`${inbox.count}${inbox.more ? "+" : ""}`}
 				/>
 			)}
+			{typeof navigator !== "undefined" &&
+				navigator.userAgent.includes("TedixDesktop/") && (
+					<DesktopMachineApprovalNotices />
+				)}
 			{children}
 		</SharedDeckInboxContext.Provider>
 	);

@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { ChatCircle, Check, Pulse, X } from "@phosphor-icons/react";
 import { errorMessage } from "@/lib/orpc-error";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -616,6 +617,11 @@ function ApprovalCard({
 	const item = row[0]!;
 	const repeats = row.length;
 	const [linkedOpen, setLinkedOpen] = useState(false);
+	const machineWriteId =
+		item.actionType === HOME_MACHINE_WRITE_ACTION &&
+		item.target.plane === "runtime"
+			? item.target.approvalId
+			: null;
 	const title = sanitizeUntrustedText(item.title);
 	const expiresAt = item.expiresAt;
 	const soon =
@@ -723,13 +729,19 @@ function ApprovalCard({
 				</Text>
 			) : null}
 			<SectionActions>
-				<ApprovalCardActions
-					busy={busy}
-					item={item}
-					onDecide={onDecide}
-					onRefresh={onRefresh}
-					repeats={repeats}
-				/>
+				{machineWriteId ? (
+					<Button onClick={() => setLinkedOpen(true)}>
+						Review machine write
+					</Button>
+				) : (
+					<ApprovalCardActions
+						busy={busy}
+						item={item}
+						onDecide={onDecide}
+						onRefresh={onRefresh}
+						repeats={repeats}
+					/>
+				)}
 				{item.conversationId ? (
 					<Link
 						className="inline-flex min-h-9 items-center gap-1.5 px-2 type-tedix-control"
@@ -740,6 +752,15 @@ function ApprovalCard({
 					</Link>
 				) : null}
 			</SectionActions>
+			{machineWriteId && (linkedOpen || focused) ? (
+				<ApprovalManifestReview
+					approvalRequestIds={[machineWriteId]}
+					onClose={() => {
+						setLinkedOpen(false);
+						onRefresh();
+					}}
+				/>
+			) : null}
 			<Collapsible>
 				<CollapsibleDefaultTrigger className="group/disclosure w-fit text-kumo-subtle">
 					Details
@@ -767,7 +788,7 @@ function ApprovalCard({
 							showCopyButton
 						/>
 					) : null}
-					{item.target.plane === "runtime" ? (
+					{item.target.plane === "runtime" && !machineWriteId ? (
 						<div className="mt-2 grid gap-2">
 							{linkedOpen ? (
 								<ApprovalManifestReview

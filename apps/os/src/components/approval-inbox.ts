@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 /**
  * One model for every decision waiting on a person, shared by the Activity
  * popover and the Approvals page: Home holds and runtime requests become
@@ -258,7 +259,7 @@ function runtimeApprovalItem(
 					? "The runner will finish enrollment when it retries on the same machine."
 					: payload.kind === "mcp_machine_tool_call"
 						? "The same machine session must retry this call."
-						: toolCall
+						: toolCall || approval.actionType === HOME_MACHINE_WRITE_ACTION
 							? "It runs once now."
 							: payload.kind === "home_tool_write"
 								? "The change runs now."
@@ -266,10 +267,9 @@ function runtimeApprovalItem(
 		technical: approval.description,
 		raw: {
 			description: approval.description,
-			payload:
-				payload.kind === "mcp_machine_tool_call"
-					? redactMachineApproval(approval.payload)
-					: approval.payload,
+			payload: machineApprovalData(approval.payload)
+				? redactMachineApproval(approval.payload)
+				: approval.payload,
 			evidence: approval.review.evidenceRefs,
 		},
 		conversationId: payloadText(payload, "conversationId"),

@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 import {
@@ -35,7 +36,7 @@ import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
 type Manifest = Awaited<
 	ReturnType<typeof osApi.tediApprovals.getReviewManifest>
 >;
-type Decision = "approve" | "veto";
+type Decision = "approve" | "approve_for_grant" | "veto";
 type Resolution = Awaited<
 	ReturnType<typeof osApi.tediApprovals.resolveReviewManifest>
 >;
@@ -71,9 +72,22 @@ function ApprovalManifestActions({
 					{ value: "pending" as const, label: "Keep pending", disabled },
 					{
 						value: "approve" as const,
-						label: "Choose approval",
+						label:
+							request.actionType === HOME_MACHINE_WRITE_ACTION
+								? "Approve once"
+								: "Choose approval",
 						disabled: !decidable,
 					},
+					...(request.actionType === HOME_MACHINE_WRITE_ACTION &&
+					typeof request.payload.grantKey === "string"
+						? [
+								{
+									value: "approve_for_grant" as const,
+									label: "Always for this grant",
+									disabled: !decidable,
+								},
+							]
+						: []),
 					{
 						value: "veto" as const,
 						label: "Choose veto",
@@ -234,11 +248,16 @@ export function ApprovalManifestReview({
 	};
 	const single =
 		query.data?.actions.length === 1 ? query.data.actions[0] : undefined;
+	const homeMachineWrite =
+		single?.approval.actionType === HOME_MACHINE_WRITE_ACTION &&
+		Boolean(machineApprovalData(single.approval.payload));
 	const fileQuestion =
 		single &&
 		single.approval.id === approvalRequestIds[0] &&
 		approvalRequestIds.length === 1 &&
-		exactFileQuestion(single.approval.payload);
+		(homeMachineWrite
+			? single.approval.description
+			: exactFileQuestion(single.approval.payload));
 	if (
 		single &&
 		fileQuestion &&
@@ -257,18 +276,40 @@ export function ApprovalManifestReview({
 		return (
 			<Surface
 				tier="panel"
-				render={<section aria-label="Review exact files" />}
+				render={
+					<section
+						aria-label={
+							homeMachineWrite ? "Review machine write" : "Review exact files"
+						}
+					/>
+				}
 				className="grid gap-3 p-4"
 			>
 				<Text as="h3" weight="semibold">
 					{fileQuestion}
 				</Text>
-				<Text>{single.approval.description}</Text>
+				{homeMachineWrite ? (
+					<Text tone="secondary">
+						Expires {formatDateTime(new Date(single.approval.expiresAt))}
+					</Text>
+				) : (
+					<Text>{single.approval.description}</Text>
+				)}
 				<MachineApprovalReview payload={single.approval.payload} />
 				<div className="flex flex-wrap gap-2">
 					<Button disabled={query.isFetching} onClick={() => submit("approve")}>
-						Allow once
+						{homeMachineWrite ? "Approve once" : "Allow once"}
 					</Button>
+					{homeMachineWrite &&
+						typeof single.approval.payload.grantKey === "string" && (
+							<Button
+								variant="outline"
+								disabled={query.isFetching}
+								onClick={() => submit("approve_for_grant")}
+							>
+								Always for this grant
+							</Button>
+						)}
 					<Button
 						variant="outline"
 						disabled={query.isFetching}

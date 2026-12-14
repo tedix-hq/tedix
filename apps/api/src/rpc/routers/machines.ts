@@ -27,6 +27,7 @@ import {
 	readStoredMachineToolInput,
 	runMachineClaimRound,
 } from "../../services/machine-claim-round";
+import { reviewHomeMachineWrite } from "../../services/home-machine-write";
 import { mintMachineConnectionTicket } from "../../services/machine-connections";
 import {
 	listOrganizationMachines,
@@ -110,6 +111,12 @@ const requestToolCallProcedure = os.requestToolCall
 			requester,
 			tediMayWrite: context.tediScopes?.includes(MACHINES_WRITE_SCOPE) ?? false,
 			input,
+			reviewWrite: (call) =>
+				reviewHomeMachineWrite(context, {
+					orgId,
+					tediId: requester.id,
+					call,
+				}),
 		});
 	});
 

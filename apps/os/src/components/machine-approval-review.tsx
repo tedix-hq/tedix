@@ -31,6 +31,19 @@ export function redactMachineApproval(
 	return value;
 }
 export function machineApprovalData(payload: unknown) {
+	if (
+		isRecord(payload) &&
+		payload.kind === "home_machine_write" &&
+		isRecord(payload.call)
+	) {
+		return {
+			principal: String(payload.call.machine),
+			tool: String(payload.call.tool),
+			operation: String(payload.call.tool).replaceAll("_", " "),
+			risk: "machine write",
+			args: redactMachineApproval(payload.call.input),
+		};
+	}
 	if (!isRecord(payload) || payload.kind !== "mcp_machine_tool_call")
 		return null;
 	const descriptor = isRecord(payload.descriptor) ? payload.descriptor : {};
@@ -140,7 +153,15 @@ export function MachineApprovalReview({ payload }: { payload: unknown }) {
 					</pre>
 				</CollapsibleDefaultContent>
 			</Collapsible>
-			<p>Permission applies once, to this exact action.</p>
+			{isRecord(payload) && payload.kind === "home_machine_write" ? (
+				<p>
+					Approve once to run these exact arguments. A grant also allows future
+					calls with this tool from this chat on this computer and in the same
+					workspace or folder until the time shown.
+				</p>
+			) : (
+				<p>Permission applies once, to this exact action.</p>
+			)}
 		</section>
 	);
 }

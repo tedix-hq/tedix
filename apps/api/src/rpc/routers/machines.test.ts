@@ -1,3 +1,18 @@
+import { workItems } from "@tedix/db/schema/work-items";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { tediApprovalRequests } from "@tedix/db/schema/approvals";
+import { tediApprovalExecutionReceipts } from "@tedix/db/schema/approval-simulations";
+import {
+	auditEvents,
+	auditDeliveryOutbox,
+} from "@tedix/db/schema/audit-events";
+import { decisionEdges } from "@tedix/db/schema/decision-graph";
+import {
+	osApprovalRules,
+	osApprovalPolicyRevisions,
+} from "@tedix/db/schema/os-approval-rules";
+import { dispatchApprovedHomeMachineWrite } from "../../services/home-machine-write";
+import { tediApprovalsContractRouter } from "./tedi-approvals";
 /**
  * Machines and their tool calls, through the real middleware and a real
  * database: who may queue and read a call, and which runner may claim one.
@@ -43,6 +58,7 @@ const AGENT = "00000000-0000-4000-8000-000000000403";
 const AGENT_SESSION = "00000000-0000-4000-8000-000000000404";
 const router = {
 	machines: machinesContractRouter,
+	approvals: tediApprovalsContractRouter,
 	health: dispatcherHealthContractRouter,
 };
 
@@ -65,6 +81,14 @@ function fixture() {
 			dispatcherHealthReports,
 			machineToolCalls,
 			machineToolPolls,
+			tediApprovalRequests,
+			tediApprovalExecutionReceipts,
+			auditEvents,
+			auditDeliveryOutbox,
+			decisionEdges,
+			workItems,
+			osApprovalRules,
+			osApprovalPolicyRevisions,
 		),
 	);
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example'),('${OTHER_ORG}','Other','other');
@@ -84,7 +108,14 @@ function fixture() {
 	const store = installOrganizationLogFixture();
 	const base = {
 		db: createDbClient(facade),
-		env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
+		env: {
+			ENVIRONMENT: "test",
+			DB: facade,
+			APPROVAL_WORKFLOW: {
+				create: async () => ({}),
+				get: async () => ({ sendEvent: async () => {} }),
+			},
+		} as unknown as CloudflareEnv,
 		url: new URL("https://api.tedix.test/rpc/machines"),
 	};
 	const person = (
@@ -142,6 +173,42 @@ function fixture() {
 			machineTools: ["read_file", "read_runner_state"],
 			...overrides,
 		});
+	async function decideWrite(
+		id: string,
+		decision: "approve" | "approve_for_grant" | "veto" = "approve",
+	) {
+		const approvals = person("member-subject").approvals;
+		const manifest = await approvals.getReviewManifest({
+			approvalRequestIds: [id],
+		});
+		const { results } = await approvals.resolveReviewManifest({
+			approvalRequestIds: [id],
+			expectedManifestHash: manifest.manifestHash,
+			decisions: [
+				{
+					approvalRequestId: id,
+					expectedCanonicalInputHash: manifest.actions[0]!.canonicalInputHash,
+					decision,
+				},
+			],
+		});
+		expect(results[0]?.outcome).toBe(
+			decision === "veto" ? "vetoed" : "approved",
+		);
+		const request = await getApprovalRequestById(base.db, id);
+		await dispatchApprovedHomeMachineWrite(base, request!);
+		return request!;
+	}
+	async function approvedWrite(
+		input: Parameters<
+			ReturnType<typeof runtime>["machines"]["requestToolCall"]
+		>[0],
+		tedi = "tedi-1",
+	) {
+		const pending = await runtime(tedi).machines.requestToolCall(input);
+		await decideWrite(pending.approvalRequestId!);
+		return pending;
+	}
 	/** Each organization's stored records, checked against the published record schema. */
 	const records = () =>
 		[ORG, OTHER_ORG].flatMap((organizationId) =>
@@ -162,6 +229,8 @@ function fixture() {
 		runtime,
 		report,
 		records,
+		decideWrite,
+		approvedWrite,
 	};
 }
 
@@ -435,26 +504,120 @@ describe("machines", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("refuses a branch push requested directly outside workspace chat", async () => {
+	it("holds exact Home writes for the computer owner, including a delegated command", async () => {
 		const f = fixture();
-		await f.report(f.person("member-subject"), {
-			machineTools: ["push_branch"],
+		const runner = f.person("member-subject");
+		await f.report(runner, {
+			machineTools: [
+				"run_command",
+				"write_file",
+				"edit_file",
+				"apply_patch",
+				"push_branch",
+			],
+		});
+		const request = {
+			machine: "Studio",
+			tool: "run_command" as const,
+			commandChat: "delegated-turn",
+			input: { command: "printf first" },
+		};
+		const pending = await f.runtime("tedi-1").machines.requestToolCall(request);
+		const id = pending.approvalRequestId!;
+		expect(id).toBe(pending.callId);
+		expect((await runner.machines.claimToolCalls(claim)).calls).toEqual([]);
+		expect(f.records()).toEqual([]);
+		const admin = f.person("owner-subject", ORG, {
+			user: {
+				sub: "owner-subject",
+				roles: [],
+				permissions: ["os:approve", "tedis:read", "tedis:update"],
+			},
 		});
 		await expect(
-			f.runtime("tedi-1").machines.requestToolCall({
-				machine: "Studio",
-				tool: "push_branch",
-				input: {
-					workspace: "fix-0a1b2c3d",
-					commit: "a".repeat(40),
-					branch: "review",
-					remote: "https://example.test/team/repo.git",
-				},
+			admin.approvals.getReviewManifest({ approvalRequestIds: [id] }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			admin.approvals.resolve({ id, status: "approved" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const approved = await f.decideWrite(id);
+		await dispatchApprovedHomeMachineWrite(f, approved);
+		expect(approved.payload.argsHash).toBe(await hashValue(request.input));
+		expect(f.records()).toEqual([
+			expect.objectContaining({
+				argsHash: approved.payload.argsHash,
+				approval: expect.objectContaining({
+					approvalRequestId: id,
+					boundArgsHash: approved.payload.argsHash,
+					singleUse: true,
+				}),
 			}),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: expect.stringContaining("approve the card"),
+		]);
+		await f.report(admin, {
+			machineTools: ["run_command"],
+			reporterId: "another-reporter",
 		});
+		expect(
+			(
+				await admin.machines.claimToolCalls({
+					...claim,
+					reporterId: "another-reporter",
+				})
+			).calls,
+		).toEqual([]);
+		expect((await runner.machines.claimToolCalls(claim)).calls).toEqual([
+			expect.objectContaining({ callId: id, input: request.input }),
+		]);
+
+		// Once there is a known owner again, each different input is held independently.
+		f.sqlite.exec(
+			"DELETE FROM dispatcher_health_reports WHERE reporter_id = 'another-reporter'",
+		);
+		const second = await f.runtime("tedi-1").machines.requestToolCall({
+			...request,
+			input: { command: "printf second" },
+		});
+		expect(second.approvalRequestId).toBe(second.callId);
+		expect(second.callId).not.toBe(id);
+		await f.decideWrite(second.callId, "veto");
+		expect((await runner.machines.claimToolCalls(claim)).calls).toEqual([]);
+
+		const push = await f.runtime("tedi-1").machines.requestToolCall({
+			machine: "Studio",
+			tool: "push_branch",
+			input: {
+				workspace: "fix-0a1b2c3d",
+				commit: "a".repeat(40),
+				branch: "review",
+				remote: "https://example.test/team/repo.git",
+			},
+		});
+		expect(push.approvalRequestId).toBe(push.callId);
+	});
+
+	it("keeps standing permission inside the explicitly approved grant", async () => {
+		const f = fixture();
+		const runner = f.person("member-subject");
+		await f.report(runner, { machineTools: ["run_command"] });
+		const request = {
+			machine: "Studio",
+			tool: "run_command" as const,
+			commandChat: "home-chat",
+			input: { command: "printf first" },
+		};
+		const call = (overrides = {}, tedi = "tedi-1") =>
+			f.runtime(tedi).machines.requestToolCall({ ...request, ...overrides });
+		const first = await call();
+		await f.decideWrite(first.callId, "approve_for_grant");
+		const later = await call({ input: { command: "printf second" } });
+		expect(later.approvalRequestId).toBeUndefined();
+		expect(
+			f.records().find((row) => row.source.traceId === later.callId)?.approval,
+		).toMatchObject({ approvalRequestId: first.callId, kind: "durable_grant" });
+		expect(
+			(await call({ commandChat: "other-chat" })).approvalRequestId,
+		).toBeDefined();
+		expect((await call({}, "tedi-2")).approvalRequestId).toBeDefined();
 	});
 
 	it("allows only the command requester to control it and stops a pending command before claim", async () => {
@@ -464,7 +627,7 @@ describe("machines", () => {
 		await f.report(runner, {
 			machineTools: ["run_command", "read_command_output", "stop_command"],
 		});
-		const { callId } = await machines.requestToolCall({
+		const { callId } = await f.approvedWrite({
 			machine: "Studio",
 			tool: "run_command",
 			input: { command: "bun run dev", background: true },
@@ -495,12 +658,15 @@ describe("machines", () => {
 		const runner = f.person("member-subject");
 		await f.report(runner, { machineTools: ["run_command"] });
 		const queue = (commandChat: string, tedi = "tedi-1") =>
-			f.runtime(tedi).machines.requestToolCall({
-				machine: "Studio",
-				tool: "run_command",
-				commandChat,
-				input: { command: "pwd" },
-			});
+			f.approvedWrite(
+				{
+					machine: "Studio",
+					tool: "run_command",
+					commandChat,
+					input: { command: "pwd" },
+				},
+				tedi,
+			);
 		const first = await queue("chat-1");
 		const same = await queue("chat-1");
 		const other = await queue("chat-2");
@@ -653,9 +819,7 @@ describe("machine change records", () => {
 		});
 		expect(f.records()).toEqual([]);
 
-		const { callId } = await f
-			.runtime("tedi-1")
-			.machines.requestToolCall(command);
+		const { callId } = await f.approvedWrite(command);
 		expect(f.records()).toEqual([
 			expect.objectContaining({
 				organizationId: ORG,
@@ -729,7 +893,7 @@ describe("machine change records", () => {
 			machineTools: ["run_command", "read_command_output", "stop_command"],
 		});
 		const start = (background: boolean) =>
-			f.runtime("tedi-1").machines.requestToolCall({
+			f.approvedWrite({
 				...command,
 				replyConversationId: "agent:main:chat-7",
 				input: { ...command.input, ...(background ? { background } : {}) },
@@ -817,9 +981,7 @@ describe("machine change records", () => {
 		f.store.runtime.organizationLogAppend = async () => {
 			throw new Error("The organization log store is unreachable");
 		};
-		await expect(
-			f.runtime("tedi-1").machines.requestToolCall(command),
-		).rejects.toThrow();
+		await expect(f.approvedWrite(command)).rejects.toThrow();
 		expect(
 			f.sqlite.prepare("SELECT count(*) AS n FROM machine_tool_calls").get(),
 		).toEqual({ n: 0 });
@@ -843,9 +1005,7 @@ describe("listing machine tool calls", () => {
 		);
 		const runner = f.person("member-subject");
 		await f.report(runner, writeTools);
-		const { callId } = await f
-			.runtime("tedi-1")
-			.machines.requestToolCall(command);
+		const { callId } = await f.approvedWrite(command);
 		await runner.machines.requestToolCall({
 			machine: "Studio",
 			tool: "read_file",
@@ -969,9 +1129,7 @@ describe("listing machine tool calls", () => {
 		await f.report(f.person("member-subject"), writeTools);
 		const queued = [];
 		for (let i = 0; i < 5; i++)
-			queued.push(
-				(await f.runtime("tedi-1").machines.requestToolCall(command)).callId,
-			);
+			queued.push((await f.approvedWrite(command)).callId);
 		// Three calls share one instant, so the cursor must break ties by id.
 		f.sqlite.exec(
 			`UPDATE machine_tool_calls SET created_at = '${new Date(Date.now() - 60_000).toISOString()}' WHERE id IN ('${queued.slice(0, 3).join("','")}')`,
@@ -1001,9 +1159,7 @@ describe("listing machine tool calls", () => {
 	it("returns an input whose hash is the argsHash of the call's queued record", async () => {
 		const f = fixture();
 		await f.report(f.person("member-subject"), writeTools);
-		const { callId } = await f
-			.runtime("tedi-1")
-			.machines.requestToolCall(command);
+		const { callId } = await f.approvedWrite(command);
 		const [call] = (await f.person("owner-subject").machines.listToolCalls({}))
 			.calls;
 		const queued = f

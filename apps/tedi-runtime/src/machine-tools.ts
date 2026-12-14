@@ -1,3 +1,4 @@
+import { needsMachineWriteApproval } from "@tedix/api-contract/schemas/machines";
 import { tool, type ToolSet } from "ai";
 import * as z from "zod";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
@@ -162,7 +163,7 @@ export function machineTools(input: {
 				const queued = await platform.requestMachineToolCall({
 					machine: machineName,
 					tool: name,
-					...(name === "run_command" && input.commandChat
+					...(needsMachineWriteApproval(name) && input.commandChat
 						? { commandChat: input.commandChat }
 						: {}),
 					...(name === "run_command" &&
@@ -188,6 +189,13 @@ export function machineTools(input: {
 					() => {},
 				);
 			const { platform, queued } = await submission;
+			if (queued.approvalRequestId)
+				return {
+					kind: "machine_tool_approval_pending" as const,
+					approvalRequestId: queued.approvalRequestId,
+					callId: queued.callId,
+					next: "The computer owner has an approval card in Tedix OS. Nothing has run yet. End the turn without retrying this call.",
+				};
 			const stop = () => {
 				const stopping = platform
 					.requestMachineToolCall({
@@ -312,6 +320,13 @@ export function machineTools(input: {
 				"Read a visual preview of an image saved on a Mac, such as a screenshot. Give a home-relative path such as ~/Desktop/Screenshot.png. Use the visible content to describe the image.",
 			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_image.extend({ machine }),
 			execute: ({ machine, path }) => call(machine, "read_image", { path }),
+		}),
+		push_machine_branch: tool({
+			description: `Push a commit to a separate branch on the workspace's origin, with the computer owner's approval.${about}`,
+			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.push_branch.safeExtend({
+				machine,
+			}),
+			execute: ({ machine, ...rest }) => call(machine, "push_branch", rest),
 		}),
 		run_machine_command: tool({
 			description: `Run a shell command on a machine. Each chat remembers the working folder for the home shell and for each workspace. Oversized output includes a local log path. Read it on the machine with bounded commands such as tail -c +1 and head -c 8000 in a pipeline. For a dev server or other long-lived command, set background: true and run it without shell '&'. The callId lets you read its live output or stop it. When a background command ends you are woken in this chat to report it, so end your turn instead of polling; then read its result with read_machine_tool_result. A foreground command waits up to 30 seconds for the exit code and output. All commands stop at timeoutSeconds (default 120, maximum 1800).${about}`,

@@ -135,9 +135,12 @@ export function readStoredMachineToolInput(stored: string): {
 	commandSession?: string;
 	replyConversationId?: string;
 } {
-	const { commandSession, replyConversationId, ...input } = JSON.parse(
-		stored,
-	) as MachineToolInput;
+	const {
+		commandSession,
+		replyConversationId,
+		approvedMachineOwner: _approvedMachineOwner,
+		...input
+	} = JSON.parse(stored) as MachineToolInput;
 	return {
 		input,
 		...(typeof commandSession === "string" ? { commandSession } : {}),

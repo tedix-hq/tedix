@@ -113,6 +113,7 @@ export async function buildMachineToolQueuedRecord(params: {
 	/** The checked input, exactly as it is stored for the machine. */
 	input: unknown;
 	requester: MachineToolRequester;
+	approval?: GatewayChangeRecordInput["approval"];
 }): Promise<GatewayChangeRecordInput> {
 	return {
 		id: await changeRecordId(
@@ -124,9 +125,10 @@ export async function buildMachineToolQueuedRecord(params: {
 		operation: params.tool,
 		actor: actorOf(params.orgId, params.requester),
 		source: { surface: "api", traceId: params.callId },
+		approval: params.approval,
 		decision: {
 			verdict: "allow",
-			gate: "tool_scope",
+			gate: params.approval ? "destructive_approval" : "tool_scope",
 			reason: "queued",
 			...machineToolRisk(params.tool),
 		},

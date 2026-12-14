@@ -140,6 +140,21 @@ export function machineCallClaimWindowMs(tool: StoredMachineToolName) {
 		? MACHINE_CHAT_TURN_CLAIM_WINDOW_MS
 		: MACHINE_TOOL_CALL_CLAIM_WINDOW_MS;
 }
+export const HOME_MACHINE_WRITE_ACTION = "machine.home_write";
+export const HOME_MACHINE_WRITE_TOOLS = [
+	"write_file",
+	"edit_file",
+	"apply_patch",
+	"run_command",
+	"push_branch",
+] as const;
+export type HomeMachineWriteTool = (typeof HOME_MACHINE_WRITE_TOOLS)[number];
+export function needsMachineWriteApproval(
+	tool: string,
+): tool is HomeMachineWriteTool {
+	return (HOME_MACHINE_WRITE_TOOLS as readonly string[]).includes(tool);
+}
+
 export function isMachineWriteTool(tool: string): boolean {
 	return (MACHINE_WRITE_TOOL_NAMES as readonly string[]).includes(tool);
 }
@@ -537,13 +552,14 @@ export const RequestMachineToolCallInputSchema = z.object({
 		.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 		.default({})
 		.describe(
-			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {}; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. Workspace chat can request approval for push_branch {workspace?, folder?, commit, branch, remote}.",
+			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {}; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. A tedi needs approval for push_branch {workspace?, folder?, commit, branch, remote}.",
 		),
 });
 
 export const RequestMachineToolCallResultSchema = z.object({
 	callId: MachineToolCallIdSchema,
 	status: MachineToolCallStatusSchema,
+	approvalRequestId: z.uuid().optional(),
 });
 
 export const ReadMachineToolCallInputSchema = z.object({

@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { runtimeApprovalDelegate } from "../../../services/delegated-runtime-approval";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
@@ -363,8 +364,22 @@ export async function signalApprovalWorkflow(
 			},
 		});
 	} catch (error) {
-		// D1 is canonical and the Workflow also polls it after event timeouts.
-		// A failed event only adds latency; it never loses the resolution.
+		// A running workflow polls D1 even if the signal cannot be delivered.
+		if (
+			approval.actionType === HOME_MACHINE_WRITE_ACTION &&
+			approval.status === "approved"
+		) {
+			try {
+				const { startHomeMachineWriteApprovalWorkflow } =
+					await import("../../../services/home-machine-write");
+				await startHomeMachineWriteApprovalWorkflow(context.env, approval);
+				return;
+			} catch (startError) {
+				console.error("Could not start the approved machine write workflow", {
+					exception: safeExceptionTopology(startError),
+				});
+			}
+		}
 		console.error("Failed to signal approval workflow", {
 			exception: safeExceptionTopology(error),
 		});

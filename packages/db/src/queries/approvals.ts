@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { coreTable } from "../core-store/client";
 import {
 	anyIds,
@@ -73,6 +74,7 @@ export interface ResolveApprovalRequestParams {
 	 */
 	payload?: Record<string, JsonValue>;
 	expectedProposal?: Pick<TediApprovalRequest, "orgId" | "payload">;
+	machineWriteScope?: "once" | "grant";
 	delegatedApproval?: z.infer<typeof DelegatedApprovalReceiptSchema>;
 }
 
@@ -278,6 +280,10 @@ export async function resolveApprovalRequest(
 			eq(tediApprovalRequests.payload, payload),
 		);
 	}
+	if (params.machineWriteScope)
+		conditions.push(
+			eq(tediApprovalRequests.actionType, HOME_MACHINE_WRITE_ACTION),
+		);
 	const policyGate = await runtimePolicyResolutionGate(
 		db,
 		id,
@@ -296,6 +302,17 @@ export async function resolveApprovalRequest(
 		params.status !== "cancelled" && params.resolution == null
 			? await getApprovalRequestById(db, id)
 			: undefined;
+	const approvedPayload =
+		params.status === "approved"
+			? jsonWrite(
+					db,
+					params.payload
+						? jsonParameter(db, params.payload)
+						: tediApprovalRequests.payload,
+					["approvalPolicyRevision"],
+					policyGate.policyRevision!,
+				)
+			: undefined;
 	const update = db
 		.update(tediApprovalRequests)
 		.set({
@@ -303,16 +320,16 @@ export async function resolveApprovalRequest(
 			resolvedBy: params.resolvedBy,
 			resolvedAt,
 			resolution: params.resolution ?? null,
-			...(params.status === "approved"
+			...(approvedPayload
 				? {
-						payload: jsonWrite(
-							db,
-							params.payload
-								? jsonParameter(db, params.payload)
-								: tediApprovalRequests.payload,
-							["approvalPolicyRevision"],
-							policyGate.policyRevision!,
-						),
+						payload: params.machineWriteScope
+							? jsonWrite(
+									db,
+									approvedPayload,
+									["approvalScope"],
+									params.machineWriteScope,
+								)
+							: approvedPayload,
 					}
 				: {}),
 			...(params.delegatedApproval

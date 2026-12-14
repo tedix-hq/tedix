@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { externalSessionHoldsCurrentWorkAttempt } from "@tedix/db/queries/work-items/attempt-steps";
@@ -156,6 +157,16 @@ export function approvalPayloadForViewer(
 	approval: Approval,
 ): Record<string, JsonValue> {
 	const payload = approval.payload;
+	if (approval.actionType === HOME_MACHINE_WRITE_ACTION)
+		return context.authType === "user" &&
+			context.organizationId === approval.orgId &&
+			context.user?.sub === payload.approverUserId &&
+			!context.tediId &&
+			!context.ownerHostSessionId &&
+			!context.externalAgentPrincipalId &&
+			!context.browserAgentSeat
+			? payload
+			: { kind: "home_machine_write", redacted: true };
 	if (
 		!Object.keys(payload).some(
 			(key) => key === "execution" || OUTPUT_KEYS.has(key),
@@ -172,6 +183,8 @@ export async function approvalPayloadForWorkViewer(
 	context: BaseContext,
 	approval: Approval,
 ): Promise<Record<string, JsonValue>> {
+	if (approval.actionType === HOME_MACHINE_WRITE_ACTION)
+		return approvalPayloadForViewer(context, approval);
 	return (await canReadApprovalResultForWork(context, approval))
 		? approval.payload
 		: approvalPayloadForViewer(context, approval);

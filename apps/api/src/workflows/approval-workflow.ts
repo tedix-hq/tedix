@@ -23,6 +23,7 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { expireStaleApprovals } from "@tedix/db/queries/approvals";
 import { getTediById } from "@tedix/db/queries/tedis";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { browserTakeoverWakeRequest } from "../services/browser-takeover";
 import { assertWorkApprovalWakeAccepted } from "../jobs/work-approval-redrive";
 import {
@@ -138,6 +139,23 @@ export class ApprovalWorkflow extends WorkflowEntrypoint<
 						{ db, env: this.env, authType: "service-binding" },
 						request,
 						error,
+					);
+				},
+			);
+		}
+
+		if (finalStatus === "approved") {
+			await step.do(
+				"dispatch-approved-home-machine-write",
+				{ retries: { limit: 3, delay: "5 seconds" }, timeout: "30 seconds" },
+				async () => {
+					const request = await getApprovalRequestById(db, approvalRequestId);
+					if (request?.actionType !== HOME_MACHINE_WRITE_ACTION) return;
+					const { dispatchApprovedHomeMachineWrite } =
+						await import("../services/home-machine-write");
+					await dispatchApprovedHomeMachineWrite(
+						{ db, env: this.env },
+						request,
 					);
 				},
 			);

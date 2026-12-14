@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 /**
  * oRPC Tedi Approvals Router
  * Human-in-the-loop approval queue for tedi governance
@@ -43,7 +44,11 @@ import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
 import { assertOsWorkspaceVisible } from "../../services/os-workspace-visibility";
-import { AUTHZ, userHoldsPermission } from "../orpc-authorization";
+import {
+	AUTHZ,
+	userHoldsPermission,
+	withAuthorization,
+} from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import {
 	withAuth,
@@ -66,6 +71,7 @@ import {
 	parseApprovalPayload,
 } from "./tedi-approval-payload";
 import {
+	assertApprovalReviewAuthority,
 	getOrganizationId,
 	resolveProcedure,
 	resolveReviewManifestProcedure,
@@ -241,11 +247,15 @@ const listApprovalsProcedure = authedOs.list
 
 		const limit = input?.limit ?? 50;
 		const offset = input?.offset ?? 0;
-		if (
+		const machineApprovalsOnly =
 			input?.decidableOnly &&
 			context.authType === "user" &&
 			!userHoldsPermission(context, "os:approve") &&
-			!userHoldsPermission(context, "settings:manage")
+			!userHoldsPermission(context, "settings:manage");
+		if (
+			machineApprovalsOnly &&
+			input?.actionType &&
+			input.actionType !== HOME_MACHINE_WRITE_ACTION
 		)
 			return {
 				data: [],
@@ -285,7 +295,9 @@ const listApprovalsProcedure = authedOs.list
 			tediId: input?.tediId,
 			status: input?.status,
 			clearableExpiredOnly: input?.clearableExpiredOnly,
-			actionType: input?.actionType,
+			actionType: machineApprovalsOnly
+				? HOME_MACHINE_WRITE_ACTION
+				: input?.actionType,
 			executionAttentionOnly: input?.executionAttentionOnly,
 			limit,
 			offset,
@@ -380,14 +392,27 @@ const getProvenanceProcedure = authedOs.getProvenance
 	});
 
 const getReviewManifestProcedure = authedOs.getReviewManifest
-	.use(AUTHZ.osApprove)
-	.handler(async ({ input, context }) =>
-		buildApprovalReviewManifest(
-			context,
-			requireOrgId(context, "approval manifest review"),
-			input.approvalRequestIds,
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Machine writes require the authenticated computer owner. Other requests require OS approval authority.",
+			},
+			"mcp:memory.admin",
 		),
-	);
+	)
+	.handler(async ({ input, context }) => {
+		const orgId = requireOrgId(context, "approval manifest review");
+		return buildApprovalReviewManifest(
+			context,
+			orgId,
+			input.approvalRequestIds,
+			{
+				assertAccess: (request) =>
+					assertApprovalReviewAuthority(context, request),
+			},
+		);
+	});
 
 /**
  * Try an approved owner tool call once more after a platform-side failure.

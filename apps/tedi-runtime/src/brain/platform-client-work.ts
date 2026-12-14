@@ -121,7 +121,11 @@ export interface PlatformClientWork {
 		commandChat?: string;
 		replyConversationId?: string;
 		input: Record<string, string | number | boolean>;
-	}): Promise<{ callId: string; status: MachineToolCall["status"] }>;
+	}): Promise<{
+		callId: string;
+		status: MachineToolCall["status"];
+		approvalRequestId?: string;
+	}>;
 	readMachineToolCall(params: { callId: string }): Promise<MachineToolCall>;
 	listWorkApprovalInbox(params?: {
 		proposalId?: string;
@@ -353,7 +357,11 @@ export const workMethods = {
 			replyConversationId?: string;
 			input: Record<string, string | number | boolean>;
 		},
-	): Promise<{ callId: string; status: MachineToolCall["status"] }> {
+	): Promise<{
+		callId: string;
+		status: MachineToolCall["status"];
+		approvalRequestId?: string;
+	}> {
 		return this.rpc("machines", "requestToolCall", params);
 	},
 

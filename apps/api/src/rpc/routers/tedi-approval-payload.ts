@@ -102,7 +102,10 @@ export async function buildApprovalReviewManifest(
 	context: BaseContext,
 	organizationId: string,
 	approvalRequestIds: string[],
-	projectForViewer = true,
+	options: {
+		projectForViewer?: boolean;
+		assertAccess?: (request: DbApprovalRequest) => Promise<void>;
+	} = {},
 ): Promise<ApprovalReviewManifest> {
 	const uniqueIds = [...new Set(approvalRequestIds)];
 	if (uniqueIds.length !== approvalRequestIds.length)
@@ -113,6 +116,8 @@ export async function buildApprovalReviewManifest(
 	if (rows.some((row) => !row || row.orgId !== organizationId)) {
 		throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 	}
+	if (options.assertAccess)
+		await Promise.all((rows as DbApprovalRequest[]).map(options.assertAccess));
 	const approvals = (
 		await pilotTediApprovalProposals(
 			context.env,
@@ -162,11 +167,12 @@ export async function buildApprovalReviewManifest(
 	return {
 		manifestHash: `sha256:${await canonicalDigest(snapshot)}`,
 		generatedAt: new Date().toISOString(),
-		actions: projectForViewer
-			? actions.map((action, index) => ({
-					...action,
-					approval: normalizeApprovalRequest(approvals[index]!, context),
-				}))
-			: actions,
+		actions:
+			options.projectForViewer !== false
+				? actions.map((action, index) => ({
+						...action,
+						approval: normalizeApprovalRequest(approvals[index]!, context),
+					}))
+				: actions,
 	};
 }

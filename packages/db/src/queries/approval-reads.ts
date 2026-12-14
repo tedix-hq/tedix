@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { chunkForBoundParams } from "../utils/batch";
 import { prefixedColumns } from "../utils/select";
 import { coreTable } from "../core-store/client";
@@ -93,7 +94,7 @@ export async function listApprovalRequests(
 		const personId = options.viewerUserId;
 		conditions.push(
 			sql`(${jsonRead(db, tediApprovalRequests.payload, ["approverUserId"])} IS NULL OR ${jsonRead(db, tediApprovalRequests.payload, ["approverUserId"])} = ${personId})`,
-			sql`NOT EXISTS (SELECT 1 FROM tedis AS personal WHERE personal.id = ${tediApprovalRequests.tediId} AND personal.organization_id = ${tediApprovalRequests.orgId} AND personal.scope = 'personal' AND (personal.owner_user_id IS NULL OR personal.owner_user_id <> ${personId}))`,
+			sql`(${tediApprovalRequests.actionType} = ${HOME_MACHINE_WRITE_ACTION} OR NOT EXISTS (SELECT 1 FROM tedis AS personal WHERE personal.id = ${tediApprovalRequests.tediId} AND personal.organization_id = ${tediApprovalRequests.orgId} AND personal.scope = 'personal' AND (personal.owner_user_id IS NULL OR personal.owner_user_id <> ${personId})))`,
 			sql`(NOT EXISTS (SELECT 1 FROM kernel_conversation_grants AS grants WHERE grants.organization_id = ${tediApprovalRequests.orgId} AND grants.conversation_id = ${conversationId}) OR EXISTS (SELECT 1 FROM kernel_conversation_grants AS mine WHERE mine.organization_id = ${tediApprovalRequests.orgId} AND mine.conversation_id = ${conversationId} AND mine.grantee_descope_user_id = ${personId}))`,
 			osWorkspaceChildVisibleToPredicate(db, orgId, workspaceId, {
 				userIds: [personId],
@@ -227,4 +228,36 @@ export async function listPendingApprovalRequestsForHomeRun(
 				sql`${jsonRead(db, tediApprovalRequests.payload, ["homeRunId"])} = ${input.homeRunId}`,
 			),
 		);
+}
+
+/** A standing machine decision applies only to its original owner and grant. */
+export async function findHomeMachineWriteGrant(
+	db: DbClient,
+	input: {
+		orgId: string;
+		tediId: string;
+		ownerId: string;
+		grantKey: string;
+		now: string;
+	},
+): Promise<TediApprovalRequest | undefined> {
+	const approvals = coreTable(db, d1TediApprovalRequests);
+	const [row] = await db
+		.select()
+		.from(approvals)
+		.where(
+			and(
+				eq(approvals.orgId, input.orgId),
+				eq(approvals.tediId, input.tediId),
+				eq(approvals.actionType, HOME_MACHINE_WRITE_ACTION),
+				eq(approvals.status, "approved"),
+				eq(approvals.resolvedBy, `user:${input.ownerId}`),
+				gt(approvals.expiresAt, input.now),
+				sql`${jsonRead(db, approvals.payload, ["grantKey"])} = ${input.grantKey}`,
+				sql`${jsonRead(db, approvals.payload, ["approvalScope"])} = 'grant'`,
+			),
+		)
+		.orderBy(desc(approvals.createdAt))
+		.limit(1);
+	return row;
 }

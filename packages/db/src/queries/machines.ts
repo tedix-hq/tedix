@@ -280,6 +280,7 @@ export async function createMachineToolCall(
 						)} < ${MACHINE_TOOL_CALL_MAX_WAITING}`,
 				),
 		)
+		.onConflictDoNothing({ target: machineToolCalls.id })
 		.returning();
 	return row ?? null;
 }
@@ -525,12 +526,22 @@ export async function claimMachineToolCalls(
 	const localChatOwner = params.reporterAccount?.startsWith("user:")
 		? params.reporterAccount.slice("user:".length)
 		: undefined;
+	const storedField = (input: SQLWrapper, key: string) =>
+		jsonRead(
+			db,
+			coreStore(db) === "postgres" ? sql`(${input}::jsonb)` : input,
+			[key],
+		);
 	const reporterMayUse = (row: {
 		tool: SQLWrapper;
+		input: SQLWrapper;
 		requestedByType: SQLWrapper;
 		requestedById: SQLWrapper;
-	}) =>
-		sql`(${row.tool} <> ${MACHINE_LOCAL_CHAT_TURN_TOOL} OR (${row.requestedByType} = 'user' AND ${row.requestedById} = ${localChatOwner ?? null}))`;
+	}) => {
+		const approvedOwner = storedField(row.input, "approvedMachineOwner");
+		return sql`(${approvedOwner} IS NULL OR ${approvedOwner} = ${localChatOwner ?? null})
+			AND (${row.tool} <> ${MACHINE_LOCAL_CHAT_TURN_TOOL} OR (${row.requestedByType} = 'user' AND ${row.requestedById} = ${localChatOwner ?? null}))`;
+	};
 	const partials = (params.results ?? []).flatMap((outcome) => {
 		if (!outcome.partial || !outcome.ok || !outcome.result || !localChatOwner)
 			return [];
@@ -602,12 +613,7 @@ export async function claimMachineToolCalls(
 	const next = alias(machineToolCalls, "next");
 	const earlier = alias(machineToolCalls, "earlier");
 	const fileMutations: StoredMachineToolName[] = ["edit_file", "write_file"];
-	const workspaceOf = (input: SQLWrapper) =>
-		jsonRead(
-			db,
-			coreStore(db) === "postgres" ? sql`(${input}::jsonb)` : input,
-			["workspace"],
-		);
+	const workspaceOf = (input: SQLWrapper) => storedField(input, "workspace");
 	// One file mutation per workspace may be in flight, across socket pushes
 	// and polls. Use the same order as the queue, including its tie breaker.
 	const blockedMutation = exists(
