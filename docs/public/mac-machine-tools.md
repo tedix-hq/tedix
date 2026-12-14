@@ -70,6 +70,22 @@ even when write tools are on; this is a short list of refusals, not a sandbox.
   `~/.gnupg`, `~/.netrc`, `.env` files, the GitHub CLI config and the macOS
   Keychain.
 
+## Link your Mac, or revoke a link
+
+In the Tedix Desktop app, sign in, open **Settings → This Mac**, and choose
+**Link this Mac**. Tedix records the Mac as a device of your organization,
+with who linked it and when. From then on only that Mac's runner, with the key
+Tedix gave it at linking, can answer its machine tool calls.
+
+Each linked Mac is its own device. If another linked Mac already uses the same
+name, the new one gets a number, such as **Studio (2)**, so calls always reach
+the Mac they were meant for.
+
+Linked Macs appear in Tedix OS under **Computers → Linked Macs**. The person
+who linked a Mac, or an owner or admin, can choose **Revoke**. Tedix then
+removes the Mac from the list, queues no more calls for it, and refuses its
+runner until someone links it again from the Desktop app on that Mac.
+
 ## Turn machine tools on or off
 
 You can switch machine tools off in two places. Either one is enough to stop

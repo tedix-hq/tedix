@@ -78,6 +78,7 @@ import {
 	refreshShellPath,
 	run,
 } from "./shell";
+import { linkedMacView } from "./machine-link";
 import { T3_DESKTOP_SPEC } from "./t3-target";
 import {
 	checkedTedixAccount,
@@ -118,6 +119,8 @@ export interface SetupState {
 	reachDetail: string;
 	organization: string;
 	organizationProfiles: { id: string; name: string }[];
+	/** This Mac's link to the organization, made with "Link this Mac". */
+	linkedMac?: { name: string; linkedAt: string };
 	tools: ToolRow[];
 	vaults: VaultRow[];
 	t3Name: string;
@@ -331,6 +334,7 @@ export function setupState(): SetupState {
 		reach,
 		reachDetail,
 		organization: organization(),
+		linkedMac: linkedMacView(targetOrganization),
 		organizationProfiles: profiles.map((profile) => ({
 			id: profile.org,
 			name: sharedProfile(profile)
@@ -489,6 +493,7 @@ const ACTIONS = [
 	"account-sign-in",
 	"vault-sign-in",
 	"open-sign-in",
+	"link-mac",
 ] as const;
 export type SetupAction = (typeof ACTIONS)[number];
 
@@ -500,6 +505,8 @@ const isCodeProject = (folder: string) =>
 export interface SetupHost {
 	chooseFolder: () => Promise<string | undefined>;
 	appSignIn: () => Promise<void>;
+	/** Links this Mac to the signed-in organization; returns the name it got. */
+	linkMac: () => Promise<string>;
 	openSignIn: (url: string) => Promise<void>;
 	/** Starts this Mac's runners when none run; leaves running ones alone. */
 	startRunnersIfStopped: () => Promise<void>;
@@ -516,6 +523,7 @@ export async function setupAction(
 	{
 		chooseFolder,
 		appSignIn: signInToApp,
+		linkMac,
 		openSignIn,
 		startRunnersIfStopped,
 		confirmRemove,
@@ -530,6 +538,11 @@ export async function setupAction(
 			say(appSignIn.waiting ? "Opening your browser…" : "Starting sign-in…");
 			await signInToApp();
 			return "Sign-in started.";
+		});
+	if (action === "link-mac")
+		return step(action, async (say) => {
+			say("Linking this Mac…");
+			return `Linked as ${await linkMac()}.`;
 		});
 	if (action === "open-sign-in") {
 		const pending = ["account", DESKTOP_LINK_TOOL, "run", "vault"].some(

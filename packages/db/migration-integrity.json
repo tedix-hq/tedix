@@ -2468,6 +2468,10 @@
 		{
 			"name": "20261214070719_machine_tool_grants/migration.sql",
 			"sha256": "135e312f3fb9cdfb6d96bb1c816046dca5dcea1a7e26780902ebdcf1f2d3068c"
+		},
+		{
+			"name": "20261214073001_machine_devices/migration.sql",
+			"sha256": "71e13bdc53f404673e98a69fdd8df533ac9d3607f35090fd1f4aa73c936176a1"
 		}
 	]
 }

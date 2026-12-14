@@ -4,6 +4,9 @@ import { baseErrors } from "../errors";
 import {
 	ClaimMachineToolCallsInputSchema,
 	ClaimMachineToolCallsResultSchema,
+	LinkMachineDeviceInputSchema,
+	LinkMachineDeviceResultSchema,
+	ListMachineDevicesResultSchema,
 	ListMachineToolCallsInputSchema,
 	ListMachineToolCallsResultSchema,
 	ListMachinesResultSchema,
@@ -14,6 +17,8 @@ import {
 	RequestMachineToolCallResultSchema,
 	RestoreMachineStateInputSchema,
 	RestoreMachineStateResultSchema,
+	RevokeMachineDeviceInputSchema,
+	RevokeMachineDeviceResultSchema,
 } from "../schemas/machines";
 import {
 	CreateMachineToolGrantInputSchema,
@@ -56,6 +61,35 @@ export const machinesContract = oc
 			})
 			.input(ReadMachineToolCallInputSchema)
 			.output(MachineToolCallSchema),
+		listDevices: oc
+			.route({
+				method: "GET",
+				path: "/devices",
+				summary: "List linked Macs",
+				description:
+					"List the Macs members linked to this organization from the Tedix Desktop app, with who linked each one and when. A revoked Mac is not listed.",
+			})
+			.output(ListMachineDevicesResultSchema),
+		linkDevice: oc
+			.route({
+				method: "POST",
+				path: "/devices",
+				summary: "Link this Mac",
+				description:
+					"Called by the signed-in Tedix Desktop app. Links the Mac it runs on to the organization and returns its device key once; the Mac's runner then claims tool calls only with that key. A name another linked Mac already uses gets a number added, so the two stay separate.",
+			})
+			.input(LinkMachineDeviceInputSchema)
+			.output(LinkMachineDeviceResultSchema),
+		revokeDevice: oc
+			.route({
+				method: "POST",
+				path: "/devices/{deviceId}/revoke",
+				summary: "Revoke a linked Mac",
+				description:
+					"Remove a linked Mac. From then on Tedix refuses its runner's claims and queues no calls for it. The person who linked it, or an organization owner or admin, may revoke it.",
+			})
+			.input(RevokeMachineDeviceInputSchema)
+			.output(RevokeMachineDeviceResultSchema),
 		listToolCalls: oc
 			.route({
 				method: "GET",

@@ -36,6 +36,7 @@ import {
 } from "@tedix/db/schema/external-agent-identity";
 import { GatewayChangeRecordSchema } from "@tedix/api-contract/schemas/audit";
 import {
+	machineDevices,
 	machineToolCalls,
 	machineToolGrants,
 	machineToolPolls,
@@ -86,6 +87,7 @@ function fixture() {
 			machineToolCalls,
 			machineToolGrants,
 			machineToolPolls,
+			machineDevices,
 			tediApprovalRequests,
 			tediApprovalExecutionReceipts,
 			auditEvents,
@@ -275,6 +277,81 @@ describe("machines", () => {
 					),
 				)
 				.machines.list(),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
+	it("links Macs as separate devices, claims only with the device key and refuses a revoked Mac", async () => {
+		const f = fixture();
+		const member = f.person("member-subject");
+		const first = await member.machines.linkDevice({ name: "Studio" });
+		const second = await f
+			.person("second-subject")
+			.machines.linkDevice({ name: "studio" });
+		expect(first.device).toMatchObject({
+			name: "Studio",
+			linkedBy: { userId: "member" },
+		});
+		expect(second.device.name).toBe("studio (2)");
+
+		const { devices } = await f.person("owner-subject").machines.listDevices();
+		expect(devices.map((device) => [device.name, device.canRevoke])).toEqual([
+			["Studio", true],
+			["studio (2)", true],
+		]);
+		expect(
+			(await member.machines.listDevices()).devices.map((d) => d.canRevoke),
+		).toEqual([true, false]);
+		expect(
+			(await member.machines.list()).machines.map((m) => [
+				m.machineName,
+				m.device?.deviceId,
+			]),
+		).toEqual([
+			["Studio", first.device.deviceId],
+			["studio (2)", second.device.deviceId],
+		]);
+
+		const device = { id: first.device.deviceId, key: first.key };
+		await f.report(member);
+		// The linked name needs its key; another account's runner or key is refused.
+		await expect(member.machines.claimToolCalls(claim)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			member.machines.claimToolCalls({
+				...claim,
+				device: { ...device, key: second.key },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			f.person("second-subject").machines.claimToolCalls({ ...claim, device }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(
+			(await member.machines.claimToolCalls({ ...claim, device })).calls,
+		).toEqual([]);
+
+		await expect(
+			member.machines.revokeDevice({ deviceId: second.device.deviceId }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await member.machines.revokeDevice({ deviceId: device.id });
+		await expect(
+			member.machines.claimToolCalls({ ...claim, device }),
+		).rejects.toThrow(/link was revoked/);
+		await expect(member.machines.claimToolCalls(claim)).rejects.toThrow(
+			/link was revoked/,
+		);
+		await expect(
+			member.machines.requestToolCall({
+				machine: "Studio",
+				tool: "read_file",
+				input: { path: "README.md" },
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(
+			(await member.machines.list()).machines.map((m) => m.machineName),
+		).toEqual(["studio (2)"]);
+		await expect(
+			f.runtime("tedi-1").machines.linkDevice({ name: "Studio" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 

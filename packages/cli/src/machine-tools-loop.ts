@@ -81,6 +81,7 @@ export async function answerMachineToolCall(
 export interface MachineToolClaimInput {
 	reporterId: string;
 	machineName: string;
+	device?: { id: string; key: string };
 	limit: number;
 	results?: Array<{
 		callId: string;

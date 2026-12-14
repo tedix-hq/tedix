@@ -6,6 +6,7 @@ import {
 	primaryKey,
 	sqliteTable,
 	text,
+	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import {
 	MACHINE_TOOL_CALL_STATUS_VALUES,
@@ -82,6 +83,50 @@ export const machineToolCalls = sqliteTable(
 		),
 	],
 );
+
+/**
+ * A Mac a signed-in member linked to the organization from the Desktop app.
+ * Its runner claims tool calls only with the device key handed out once at
+ * linking; Tedix keeps only the key's hash. Active devices have distinct
+ * names, so two Macs that share a name stay two devices.
+ */
+export const machineDevices = sqliteTable(
+	"machine_devices",
+	{
+		id: text("id").primaryKey(),
+		orgId: text("org_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		/** The machine name its runner reports and calls are queued for. */
+		name: text("name").notNull(),
+		/** The name in lowercase, unique among the organization's active devices. */
+		nameKey: text("name_key").notNull(),
+		/** SHA-256 of the device key, hex. */
+		keyHash: text("key_hash").notNull(),
+		/** The account whose runner may use the key, such as `user:<id>`. */
+		ownerAccount: text("owner_account").notNull(),
+		linkedByUserId: text("linked_by_user_id").notNull(),
+		linkedByName: text("linked_by_name"),
+		linkedAt: text("linked_at").notNull(),
+		lastSeenAt: text("last_seen_at"),
+		revokedAt: text("revoked_at"),
+		revokedByUserId: text("revoked_by_user_id"),
+	},
+	(table) => [
+		uniqueIndex("uq_machine_devices_active_name")
+			.on(table.orgId, table.nameKey)
+			.where(sql`revoked_at IS NULL`),
+		index("idx_machine_devices_org").on(table.orgId, table.linkedAt),
+		check(
+			"chk_machine_devices_strings",
+			sql`length(${table.name}) BETWEEN 1 AND 100
+				AND length(${table.keyHash}) = 64
+				AND (${table.linkedByName} IS NULL OR length(${table.linkedByName}) <= 200)`,
+		),
+	],
+);
+
+export type MachineDeviceRow = typeof machineDevices.$inferSelect;
 
 export type MachineToolCallRow = typeof machineToolCalls.$inferSelect;
 export type NewMachineToolCallRow = typeof machineToolCalls.$inferInsert;

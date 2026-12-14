@@ -88,6 +88,7 @@ import {
 	TaskNotifier,
 	taskNoticeText,
 } from "./task-notifications";
+import { linkThisMac } from "./machine-link";
 import { isOsHost } from "./navigation";
 import { installAdvice, readyVersion, restartToUpdate } from "./update";
 import { desktopName, desktopProtocol, isolatedDesktop } from "./channel";
@@ -1150,6 +1151,21 @@ else if (process.argv.includes("--local-model")) {
 				appSignIn: () => {
 					log("sign-in: chosen in Set up this Mac or Settings");
 					return signIn();
+				},
+				linkMac: async () => {
+					const view = windowState.os;
+					if (
+						!view ||
+						view.webContents.isDestroyed() ||
+						!isOsHost(URL.parse(view.webContents.getURL())?.host ?? "")
+					)
+						throw new Error("Open Tedix in this app and sign in first.");
+					const linked = await linkThisMac((script) =>
+						view.webContents.executeJavaScript(script),
+					);
+					// The machine-tools runner sees the link on its next pass.
+					log("link-mac: linked");
+					return linked.name;
 				},
 				openSignIn: (url) => shell.openExternal(url),
 				// Called once an agent was switched on for tasks.

@@ -38,7 +38,21 @@ import {
 	readStoredMachineToolInput,
 	runMachineClaimRound,
 } from "../../services/machine-claim-round";
+import {
+	createMachineDevice,
+	getMachineDevice,
+	listMachineDevices,
+	revokeMachineDevice,
+} from "@tedix/db/queries/machine-devices";
+import { getMemberNameByUserId } from "@tedix/db/queries/organization-members";
 import { reviewHomeMachineWrite } from "../../services/home-machine-write";
+import {
+	disconnectMachineDevice,
+	machineClaimRefusal,
+	machineDeviceKeyHash,
+	newMachineDeviceKey,
+	toMachineDevice,
+} from "../../services/machine-devices";
 import { mintMachineConnectionTicket } from "../../services/machine-connections";
 import {
 	listOrganizationMachines,
@@ -256,8 +270,22 @@ const claimToolCallsProcedure = os.claimToolCalls
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
 		const account = await machineReporterAccount(context, orgId);
+		if (!account)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the runner that reports this machine's health may claim its calls. Send a health report with this machine name from the same sign-in first",
+			);
+		const refusal = await machineClaimRefusal(context, {
+			orgId,
+			machineName: input.machineName,
+			account,
+			...(input.device ? { device: input.device } : {}),
+		});
+		if (refusal) throw createError(ErrorCodes.FORBIDDEN, refusal);
+		// A linked Mac proves itself with its device key; any other machine by
+		// the health reports its runner sent from the same sign-in.
 		if (
-			!account ||
+			!input.device &&
 			!(await isMachineReporter(context.db, {
 				orgId,
 				reporterId: input.reporterId,
@@ -274,6 +302,7 @@ const claimToolCallsProcedure = os.claimToolCalls
 			machineName: input.machineName,
 			reporterId: input.reporterId,
 			reporterAccount: account,
+			...(input.device ? { deviceId: input.device.id } : {}),
 		};
 		const [calls, connection] = await Promise.all([
 			runMachineClaimRound(
@@ -288,6 +317,134 @@ const claimToolCallsProcedure = os.claimToolCalls
 			mintMachineConnectionTicket(context.env, identity),
 		]);
 		return { calls, ...(connection ? { connection } : {}) };
+	});
+
+/** A signed-in person of the organization, not a tedi or an agent. */
+async function machineDevicePerson(context: BaseContext, orgId: string) {
+	if (
+		context.tediId ||
+		context.externalAgentPrincipalId ||
+		context.authType !== "user" ||
+		typeof context.user?.sub !== "string"
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Linked Macs are managed only by a signed-in member of the organization",
+		);
+	const membership = await verifiedActiveUserMembership(
+		context,
+		orgId,
+		"active",
+		"Managing linked Macs",
+	);
+	return {
+		subject: context.user.sub,
+		userId: membership.userId,
+		admin: membership.role === "owner" || membership.role === "admin",
+	};
+}
+
+const listDevicesProcedure = os.listDevices
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler requires a signed-in active member of the organization",
+			},
+			"mcp:work.read",
+		),
+	)
+	.use(withOrg)
+	.handler(async ({ context }) => {
+		const orgId = context.organizationId;
+		const person = await machineDevicePerson(context, orgId);
+		const rows = await listMachineDevices(context.db, { orgId });
+		return {
+			devices: rows.map((row) =>
+				toMachineDevice(
+					row,
+					person.admin || row.linkedByUserId === person.userId,
+				),
+			),
+		};
+	});
+
+const linkDeviceProcedure = os.linkDevice
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler requires a signed-in active member of the organization",
+			},
+			"mcp:work.write",
+		),
+	)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const person = await machineDevicePerson(context, orgId);
+		const email =
+			typeof context.user?.email === "string" ? context.user.email : null;
+		const linkedByName =
+			(await getMemberNameByUserId(context.db, orgId, person.subject)) ?? email;
+		const key = newMachineDeviceKey();
+		const row = await createMachineDevice(context.db, {
+			id: crypto.randomUUID(),
+			orgId,
+			name: input.name,
+			keyHash: await machineDeviceKeyHash(key),
+			ownerAccount: `user:${person.userId}`,
+			linkedByUserId: person.userId,
+			linkedByName: linkedByName?.slice(0, 200) ?? null,
+			linkedAt: new Date().toISOString(),
+		});
+		return {
+			organizationId: orgId,
+			device: toMachineDevice(row, true),
+			key,
+		};
+	});
+
+const revokeDeviceProcedure = os.revokeDevice
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler lets only the member who linked the Mac, or an owner or admin, revoke it",
+			},
+			"mcp:work.write",
+		),
+	)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const person = await machineDevicePerson(context, orgId);
+		const row = await getMachineDevice(context.db, {
+			orgId,
+			deviceId: input.deviceId,
+		});
+		if (!row || row.revokedAt)
+			throw createError(ErrorCodes.NOT_FOUND, "No such linked Mac");
+		if (!person.admin && row.linkedByUserId !== person.userId)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the person who linked this Mac, or an owner or admin, may revoke it",
+			);
+		const revokedAt = new Date().toISOString();
+		if (
+			!(await revokeMachineDevice(context.db, {
+				orgId,
+				deviceId: row.id,
+				revokedByUserId: person.userId,
+				at: revokedAt,
+			}))
+		)
+			throw createError(ErrorCodes.NOT_FOUND, "No such linked Mac");
+		await disconnectMachineDevice(context.env, {
+			orgId,
+			machineName: row.name,
+		});
+		return { deviceId: row.id, revokedAt };
 	});
 
 async function machineStateAdmin(context: BaseContext, orgId: string) {
@@ -550,6 +707,9 @@ export const machinesContractRouter = os.router({
 	requestToolCall: requestToolCallProcedure,
 	readToolCall: readToolCallProcedure,
 	listToolCalls: listToolCallsProcedure,
+	listDevices: listDevicesProcedure,
+	linkDevice: linkDeviceProcedure,
+	revokeDevice: revokeDeviceProcedure,
 	claimToolCalls: claimToolCallsProcedure,
 	exportState: exportStateProcedure,
 	restoreState: restoreStateProcedure,

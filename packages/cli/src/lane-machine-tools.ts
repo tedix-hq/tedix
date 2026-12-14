@@ -1,9 +1,14 @@
 import { rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { MACHINE_DEVICE_REVOKED_MESSAGE } from "@tedix/api-contract/schemas/machines";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { dispatcherReporterId } from "./dispatcher-health";
 import { beginFileLock } from "./local-file-lock";
+import {
+	forgetLinkedMachineDevice,
+	linkedMachineDevice,
+} from "./machine-device";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import {
 	appendMachineToolAudit,
@@ -87,8 +92,15 @@ export async function serveMachineTools(
 		machineName: identity.machineName,
 		claim: async (input) => {
 			claimed = true;
+			const device = identity.deviceId
+				? linkedMachineDevice(env, scope.organization)
+				: undefined;
 			try {
-				const result = await claim(input);
+				const result = await claim(
+					device?.deviceId === identity.deviceId && device
+						? { ...input, device: { id: device.deviceId, key: device.key } }
+						: input,
+				);
 				if (isRecord(result) && Array.isArray(result.calls)) {
 					await writeFile(
 						`${servingPath}.tmp`,
@@ -106,6 +118,9 @@ export async function serveMachineTools(
 				return result;
 			} catch (error) {
 				await clearServing();
+				// A revoked link is forgotten; the changed identity restarts this loop.
+				if (device && String(error).includes(MACHINE_DEVICE_REVOKED_MESSAGE))
+					forgetLinkedMachineDevice(env, device.deviceId);
 				throw error;
 			}
 		},

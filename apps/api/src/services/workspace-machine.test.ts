@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
-import { machineToolCalls, machineToolPolls } from "@tedix/db/schema/machines";
+import {
+	machineDevices,
+	machineToolCalls,
+	machineToolPolls,
+} from "@tedix/db/schema/machines";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
 	osWorkspaceAccessEdges,
@@ -32,6 +36,7 @@ function setup() {
 			dispatcherHealthReports,
 			machineToolCalls,
 			machineToolPolls,
+			machineDevices,
 		),
 	);
 	const now = new Date().toISOString();

@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { forgetLinkedMachineDevice } from "./machine-device";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import {
 	machineToolsIdentity,
@@ -26,6 +27,48 @@ const roots: string[] = [];
 afterEach(() => {
 	for (const root of roots.splice(0))
 		rmSync(root, { recursive: true, force: true });
+});
+
+test("a linked Mac claims under its linked name until the link is forgotten", () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-machine-device-"));
+	roots.push(root);
+	const env = { TEDIX_CONFIG_DIR: root };
+	writeFileSync(
+		join(root, RUNNERS_FILE),
+		JSON.stringify({
+			version: 1,
+			runners: [
+				{
+					organization: "org_acme",
+					workspace: "connect",
+					repo: root,
+					executor: "codex",
+					machineName: "Studio",
+				},
+			],
+		}),
+	);
+	const device = {
+		organizationId: "org_acme",
+		deviceId: "00000000-0000-4000-8000-0000000000d2",
+		key: `tdxdev_${"a".repeat(43)}`,
+		name: "Studio (2)",
+		linkedAt: "2026-12-14T08:00:00.000Z",
+	};
+	writeFileSync(
+		join(root, "machine-devices.json"),
+		JSON.stringify({
+			devices: [{ ...device, organizationId: "org_other" }, device],
+		}),
+	);
+	expect(machineToolsIdentity(env)).toMatchObject({
+		machineName: "Studio (2)",
+		deviceId: device.deviceId,
+	});
+	forgetLinkedMachineDevice(env, device.deviceId);
+	const identity = machineToolsIdentity(env);
+	expect(identity.machineName).toBe("Studio");
+	expect(identity.deviceId).toBeUndefined();
 });
 
 test("the organization policy withholds machine writes even when the local runner allows them", async () => {

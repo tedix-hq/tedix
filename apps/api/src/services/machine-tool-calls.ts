@@ -13,15 +13,23 @@ import {
 	machineCallNeedsPerson,
 	needsMachineWriteApproval,
 	type HomeMachineWriteTool,
+	type Machine,
 	type MachineToolCall,
 	parseMachineToolInput,
 	type RequestMachineToolCallInputSchema,
 } from "@tedix/api-contract/schemas/machines";
 import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
+import {
+	findMachineDeviceForName,
+	listMachineDeviceNames,
+} from "@tedix/db/queries/machine-devices";
 import { listMachines } from "@tedix/db/queries/machines";
 import { getMachineWritesOff } from "@tedix/db/queries/runner-policy";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import type { MachineToolCallRow } from "@tedix/db/schema/machines";
+import type {
+	MachineDeviceRow,
+	MachineToolCallRow,
+} from "@tedix/db/schema/machines";
 import type * as z from "zod";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {
@@ -65,11 +73,39 @@ export function toMachineToolCall(row: MachineToolCallRow): MachineToolCall {
 }
 
 /** The organization's machines; one with an open connection is online, whatever its last report. */
-export async function listOrganizationMachines(deps: Deps, orgId: string) {
-	const [machines, writesOff] = await Promise.all([
+export async function listOrganizationMachines(
+	deps: Deps,
+	orgId: string,
+): Promise<Machine[]> {
+	const [reported, writesOff, devices] = await Promise.all([
 		listMachines(deps.db, { orgId }),
 		getMachineWritesOff(deps.db, orgId),
+		listMachineDeviceNames(deps.db, { orgId }),
 	]);
+	const link = (row: MachineDeviceRow) => ({
+		deviceId: row.id,
+		linkedBy: { userId: row.linkedByUserId, name: row.linkedByName },
+		linkedAt: row.linkedAt,
+	});
+	// A revoked Mac is gone from the list even while its runner still reports.
+	const machines: Machine[] = reported.flatMap((machine) => {
+		const device = devices.get(machine.machineName.toLowerCase());
+		if (device?.revokedAt) return [];
+		return [device ? { ...machine, device: link(device) } : machine];
+	});
+	const listed = new Set(machines.map((m) => m.machineName.toLowerCase()));
+	for (const device of devices.values())
+		if (!device.revokedAt && !listed.has(device.nameKey))
+			machines.push({
+				machineName: device.name,
+				device: link(device),
+				executors: [],
+				lastSeenAt: device.lastSeenAt ?? device.linkedAt,
+				cliVersion: null,
+				machineTools: [],
+				online: false,
+			});
+	machines.sort((a, b) => a.machineName.localeCompare(b.machineName));
 	return Promise.all(
 		machines.map(async (machine) => ({
 			...machine,
@@ -177,7 +213,15 @@ export async function queueMachineToolCall(
 	const machine = (await listMachines(deps.db, { orgId })).find(
 		(candidate) => candidate.machineName.toLowerCase() === wanted,
 	);
-	if (!machine)
+	if (
+		!machine ||
+		(
+			await findMachineDeviceForName(deps.db, {
+				orgId,
+				machineName: machine.machineName,
+			})
+		)?.revokedAt
+	)
 		throw await refuse(
 			"unknown_machine",
 			createError(

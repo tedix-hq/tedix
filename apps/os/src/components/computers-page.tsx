@@ -41,6 +41,7 @@ import {
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
 import { WorkListSkeleton } from "@/components/work-surface-primitives";
+import { LinkedMacsSection } from "@/components/linked-macs";
 import { RunnersNowUnavailable } from "@/components/runners-now-block";
 import {
 	dispatcherHealthQueryOptions,
@@ -1069,11 +1070,14 @@ export function ComputersPage() {
 	if (health.isPending) return <WorkListSkeleton label="Loading computers" />;
 	if (reports.length === 0) {
 		return (
-			<Empty
-				title="No computers yet"
-				description="Set up the Tedix app on a computer so agents there can pick up Work for your organization."
-				contents={<Link href="/install">Set up this computer</Link>}
-			/>
+			<>
+				<LinkedMacsSection now={now} />
+				<Empty
+					title="No computers yet"
+					description="Set up the Tedix app on a computer so agents there can pick up Work for your organization."
+					contents={<Link href="/install">Set up this computer</Link>}
+				/>
+			</>
 		);
 	}
 
@@ -1130,6 +1134,8 @@ export function ComputersPage() {
 					/>
 				))}
 			</PageSection>
+
+			<LinkedMacsSection now={now} />
 
 			{historical.length > 0 ? (
 				<Collapsible className="min-w-0">

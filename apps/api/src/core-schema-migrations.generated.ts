@@ -115,4 +115,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261213145929_work_resource_read_grants",
 	"20261213155006_embedded_usage_attribution",
 	"20261214070720_machine_tool_grants",
+	"20261214073003_machine_devices",
 ];

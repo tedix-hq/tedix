@@ -8,6 +8,7 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { SettingsRow } from "@/components/kumo/settings-row";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
+import { absoluteDate } from "@/lib/time";
 import {
 	EXECUTOR_NAMES,
 	TEDIX_MCP_ADDRESS,
@@ -125,6 +126,55 @@ export function ClaudeCoworkFallback({ api }: { api: DesktopShellApi }) {
 
 /* ------------------------------------------------------------------ */
 /* This Mac                                                            */
+
+/** The Mac's device link: who sees it under Computers and may revoke it. */
+function LinkedMacItem({
+	state,
+	api,
+}: {
+	state: PanelState;
+	api: DesktopShellApi;
+}) {
+	const linked = state.setup.linkedMac;
+	const link = state.setup.steps["link-mac"];
+	return (
+		<PanelItem
+			api={api}
+			title={linked ? `Linked as ${linked.name}` : "Link this Mac"}
+			sub={
+				<span role="status">
+					{link?.working ??
+						link?.error ??
+						(linked
+							? `Linked on ${absoluteDate(linked.linkedAt)}. Revoke it under Computers in Tedix.`
+							: "Link this Mac to your organization so agents can use its tools. It appears under Computers, where you can revoke it.")}
+				</span>
+			}
+			tone={link?.error ? "warn" : undefined}
+			controls={
+				linked
+					? [
+							{
+								label: "Computers",
+								kind: "quiet",
+								command: { type: "openOs", path: "/computers" },
+								key: "linked-mac-computers",
+							},
+						]
+					: [
+							{
+								label: "Link this Mac",
+								kind: "plain",
+								command: { type: "setup", action: "link-mac" },
+								disabled: state.busy || Boolean(link?.working),
+								pending: "Linking…",
+								key: "link-mac",
+							},
+						]
+			}
+		/>
+	);
+}
 
 export function ThisMacBody({
 	state,
@@ -320,6 +370,9 @@ export function ThisMacBody({
 								},
 							]}
 						/>
+					) : null}
+					{showAccess && state.setup.app.state === "in" ? (
+						<LinkedMacItem api={api} state={state} />
 					) : null}
 					{state.openAtLogin !== undefined ? (
 						<SettingsRow

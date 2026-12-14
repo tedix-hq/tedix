@@ -7,6 +7,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	ListedMachineToolCall,
 	Machine,
+	MachineDevice,
 } from "@tedix/api-contract/schemas/machines";
 import type * as z from "zod";
 import type { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
@@ -51,6 +52,26 @@ import {
 	localStewardRoutes,
 } from "./office";
 import { LOCAL_CASE_ITEMS, localCases } from "./policies";
+
+/** Two Macs that share a name stay two linked devices. */
+const LOCAL_LINKED_MACS: MachineDevice[] = [
+	{
+		deviceId: "00000000-0000-4000-8000-0000000000d1",
+		name: "studio-mac",
+		linkedBy: { userId: "user-demo", name: "Demo Owner" },
+		linkedAt: "2026-12-01T09:00:00.000Z",
+		lastSeenAt: new Date(Date.now() - 60_000).toISOString(),
+		canRevoke: true,
+	},
+	{
+		deviceId: "00000000-0000-4000-8000-0000000000d2",
+		name: "studio-mac (2)",
+		linkedBy: { userId: "user-demo-2", name: "Second Member" },
+		linkedAt: "2026-12-10T15:30:00.000Z",
+		lastSeenAt: null,
+		canRevoke: true,
+	},
+];
 import { TEDIS } from "./tedis";
 import {
 	localProject,
@@ -512,6 +533,17 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			},
 		] satisfies Machine[],
 	}),
+	"machines/listDevices": () => ({
+		devices: LOCAL_LINKED_MACS.map((device) => ({ ...device })),
+	}),
+	"machines/revokeDevice": (input: { deviceId: string }) => {
+		const index = LOCAL_LINKED_MACS.findIndex(
+			(device) => device.deviceId === input.deviceId,
+		);
+		if (index < 0) throw new RpcError("NOT_FOUND", "No such linked Mac");
+		LOCAL_LINKED_MACS.splice(index, 1);
+		return { deviceId: input.deviceId, revokedAt: new Date().toISOString() };
+	},
 	"machines/listToolCalls": (input: {
 		order?: string;
 		writesOnly?: boolean;

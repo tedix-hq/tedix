@@ -160,6 +160,7 @@ const host: SetupHost = {
 		throw new Error("Non-code tasks must not ask for a project folder");
 	},
 	appSignIn: async () => {},
+	linkMac: async () => "Mac",
 	openSignIn: async () => {},
 	startRunnersIfStopped: async () => {
 		starts++;

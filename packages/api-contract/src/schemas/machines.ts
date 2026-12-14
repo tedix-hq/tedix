@@ -507,8 +507,63 @@ export function parseMachineToolInput(
 	return { ok: true, input: parsed.data as MachineToolInput };
 }
 
+/** A device key: handed out once when a Mac is linked, never shown again. */
+export const MACHINE_DEVICE_KEY_PREFIX = "tdxdev_";
+export const MachineDeviceKeySchema = z
+	.string()
+	.regex(/^tdxdev_[A-Za-z0-9_-]{43}$/, "Not a device key");
+/** The claim of a linked Mac whose device was revoked starts with this. */
+export const MACHINE_DEVICE_REVOKED_MESSAGE = "This Mac's link was revoked";
+
+/** Who linked a Mac, and when. */
+export const MachineDeviceLinkSchema = z.object({
+	deviceId: z.uuid(),
+	linkedBy: z.object({
+		userId: z.string().min(1).max(200),
+		name: z.string().max(200).nullable(),
+	}),
+	linkedAt: z.iso.datetime(),
+});
+
+/** A Mac linked to the organization from the signed-in Desktop app. */
+export const MachineDeviceSchema = MachineDeviceLinkSchema.extend({
+	name: MachineNameSchema,
+	lastSeenAt: z.iso.datetime().nullable(),
+	/** The caller may revoke it: they linked it, or they are an owner or admin. */
+	canRevoke: z.boolean(),
+});
+export type MachineDevice = z.infer<typeof MachineDeviceSchema>;
+
+export const ListMachineDevicesResultSchema = z.object({
+	devices: z.array(MachineDeviceSchema).max(500),
+});
+
+export const LinkMachineDeviceInputSchema = z.object({
+	name: MachineNameSchema.describe(
+		"The Mac's name. A name another linked Mac uses gets a number added",
+	),
+});
+
+export const LinkMachineDeviceResultSchema = z.object({
+	organizationId: z.string().min(1).max(200),
+	device: MachineDeviceSchema,
+	/** Shown only in this answer; the runner sends it with every claim. */
+	key: MachineDeviceKeySchema,
+});
+
+export const RevokeMachineDeviceInputSchema = z.object({
+	deviceId: z.uuid(),
+});
+
+export const RevokeMachineDeviceResultSchema = z.object({
+	deviceId: z.uuid(),
+	revokedAt: z.iso.datetime(),
+});
+
 export const MachineSchema = z.object({
 	machineName: MachineNameSchema,
+	/** Present for a Mac linked from the Desktop app. */
+	device: MachineDeviceLinkSchema.optional(),
 	/** The agents this machine's runners start, such as `codex`. */
 	executors: z.array(z.string().min(1).max(64)).max(100),
 	lastSeenAt: z.iso.datetime(),
@@ -602,6 +657,8 @@ export const MachineToolCallOutcomeSchema = z.object({
 export const ClaimMachineToolCallsInputSchema = z.object({
 	reporterId: z.string().trim().min(1).max(128),
 	machineName: MachineNameSchema,
+	/** A linked Mac's device and key; a linked Mac's calls are claimed only with them. */
+	device: z.object({ id: z.uuid(), key: MachineDeviceKeySchema }).optional(),
 	limit: z.number().int().min(1).max(10),
 	results: z.array(MachineToolCallOutcomeSchema).max(20).optional(),
 });

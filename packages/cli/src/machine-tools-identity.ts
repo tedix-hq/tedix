@@ -13,6 +13,7 @@ import {
 import { agentTraits } from "./agent-traits";
 import { supportsMachineImageRead } from "./lane-machine-home";
 import { claudeInstalled } from "./machine-chat-turn";
+import { linkedMachineDevice } from "./machine-device";
 import {
 	readRunnerDuties,
 	runnerKey,
@@ -43,6 +44,8 @@ export interface MachineToolsIdentity {
 	approvedFolders?: Readonly<Record<string, string>>;
 	/** The saved runner that serves machine tools, when one does. */
 	serving?: { key: string; workspace: string; organization: string };
+	/** The device this Mac is linked as in the serving organization. */
+	deviceId?: string;
 }
 
 /**
@@ -71,10 +74,15 @@ export function machineToolsIdentity(
 		enabled.find(
 			(entry) => entry.organization === duty?.organization && entry.machineName,
 		)?.machineName;
+	// A linked Mac is known by the name it was linked under, which stays
+	// apart from any other Mac of the same name.
+	const device = linkedMachineDevice(env, duty?.organization);
 	return {
 		machineName:
-			(name ?? hostname().split(".")[0] ?? "").trim().slice(0, 100) ||
-			"machine",
+			device?.name ??
+			((name ?? hostname().split(".")[0] ?? "").trim().slice(0, 100) ||
+				"machine"),
+		...(device ? { deviceId: device.deviceId } : {}),
 		machineTools: duty
 			? [
 					...MACHINE_READ_TOOL_NAMES,

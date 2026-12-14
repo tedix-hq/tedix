@@ -5825,6 +5825,33 @@ export const learningInteractionOrgSummaries = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const machineDevices = pgTable(
+	"machine_devices",
+	{
+		id: text("id").primaryKey(),
+		orgId: text("org_id").notNull(),
+		name: text("name").notNull(),
+		nameKey: text("name_key").notNull(),
+		keyHash: text("key_hash").notNull(),
+		ownerAccount: text("owner_account").notNull(),
+		linkedByUserId: text("linked_by_user_id").notNull(),
+		linkedByName: text("linked_by_name"),
+		linkedAt: text("linked_at").notNull(),
+		lastSeenAt: text("last_seen_at"),
+		revokedAt: text("revoked_at"),
+		revokedByUserId: text("revoked_by_user_id"),
+	},
+	(t) => [
+		index("idx_machine_devices_org").on(t["orgId"], t["linkedAt"]),
+		foreignKey({
+			name: "machine_devices_org_id_organizations_id_fk",
+			columns: [t["orgId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const machineProviderProbeAuthorizations = pgTable(
 	"machine_provider_probe_authorizations",
 	{
@@ -16347,6 +16374,7 @@ const tablesByName = new Map<string, PgTable>([
 		getTableName(learningInteractionOrgSummaries),
 		learningInteractionOrgSummaries,
 	],
+	[getTableName(machineDevices), machineDevices],
 	[
 		getTableName(machineProviderProbeAuthorizations),
 		machineProviderProbeAuthorizations,

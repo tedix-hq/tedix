@@ -31,6 +31,8 @@ export interface MachineConnectionIdentity {
 	machineName: string;
 	reporterId: string;
 	reporterAccount?: string;
+	/** The linked device the claim proved, when the Mac is linked. */
+	deviceId?: string;
 }
 
 /** What the connection carries to the machine for one call. */
@@ -145,6 +147,9 @@ export async function verifyMachineConnectionTicket(
 		reporterId: payload.reporterId,
 		...(typeof payload.reporterAccount === "string"
 			? { reporterAccount: payload.reporterAccount }
+			: {}),
+		...(typeof payload.deviceId === "string"
+			? { deviceId: payload.deviceId }
 			: {}),
 	};
 }

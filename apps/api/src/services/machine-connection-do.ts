@@ -318,11 +318,32 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		identity: Attachment,
 		results?: Outcome[],
 	): Promise<string[]> {
-		const [{ coreDb, withCoreStore }, { runMachineClaimRoundChecked }] =
-			await Promise.all([
-				import("@tedix/db/core-store/scope"),
-				import("./machine-claim-round"),
-			]);
+		const [
+			{ coreDb, withCoreStore },
+			{ runMachineClaimRoundChecked },
+			{ machineDeviceActive },
+		] = await Promise.all([
+			import("@tedix/db/core-store/scope"),
+			import("./machine-claim-round"),
+			import("./machine-devices"),
+		]);
+		const { deviceId } = identity;
+		if (
+			deviceId &&
+			!(await withCoreStore(this.#bindings, () =>
+				machineDeviceActive(
+					{ db: coreDb(this.#bindings) },
+					{ orgId: identity.orgId, deviceId },
+				),
+			))
+		) {
+			try {
+				socket.close(4003, "This Mac's link was revoked");
+			} catch {
+				// Already closed.
+			}
+			return [];
+		}
 		const result = await withCoreStore(this.#bindings, () =>
 			runMachineClaimRoundChecked(
 				coreDb(this.#bindings),
@@ -351,6 +372,18 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		}
 		for (const call of result.calls) socket.send(JSON.stringify(call));
 		return result.answeredCallIds;
+	}
+
+	/** Close the machine's connections: its device link was revoked. */
+	async disconnect(): Promise<void> {
+		for (const socket of this.#state.getWebSockets()) {
+			if (this.#state.getTags(socket).includes(WORK_CHANGE_TAG)) continue;
+			try {
+				socket.close(4003, "This Mac's link was revoked");
+			} catch {
+				// Already closed.
+			}
+		}
 	}
 
 	/** True while the machine holds a connection that still pings. */

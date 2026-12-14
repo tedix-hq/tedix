@@ -131,6 +131,8 @@ export interface SetupState {
 	organization: string;
 	/** Absent in Desktop versions without organization selection. */
 	organizationProfiles?: { id: string; name: string }[];
+	/** This Mac's device link to the organization; absent until linked. */
+	linkedMac?: { name: string; linkedAt: string };
 	tools: ToolRow[];
 	vaults?: VaultRow[];
 	t3Name?: string;
@@ -245,7 +247,8 @@ export type SetupAction =
 	| "sessions-off"
 	| "account-sign-in"
 	| "vault-sign-in"
-	| "open-sign-in";
+	| "open-sign-in"
+	| "link-mac";
 
 export type PanelAction =
 	| "restart"

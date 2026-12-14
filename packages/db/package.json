@@ -147,6 +147,7 @@
 		"./queries/mcp-auto-approval": "./src/queries/mcp-auto-approval.ts",
 		"./queries/owned-channel-authorization": "./src/queries/owned-channel-authorization.ts",
 		"./queries/mcp-agent-lifecycle": "./src/queries/mcp-agent-lifecycle.ts",
+		"./queries/machine-devices": "./src/queries/machine-devices.ts",
 		"./queries/machines": "./src/queries/machines.ts",
 		"./queries/machine-grants": "./src/queries/machine-grants.ts",
 		"./queries/memory-audit": "./src/queries/memory-audit.ts",

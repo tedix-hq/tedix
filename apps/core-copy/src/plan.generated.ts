@@ -2155,6 +2155,26 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "machine_devices",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"org_id": "value",
+			"name": "value",
+			"name_key": "value",
+			"key_hash": "value",
+			"owner_account": "value",
+			"linked_by_user_id": "value",
+			"linked_by_name": "value",
+			"linked_at": "value",
+			"last_seen_at": "value",
+			"revoked_at": "value",
+			"revoked_by_user_id": "value"
+		}
+	},
+	{
 		"table": "machine_provider_probe_authorizations",
 		"keys": [
 			"id"

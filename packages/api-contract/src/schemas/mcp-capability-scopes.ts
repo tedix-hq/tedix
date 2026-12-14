@@ -173,6 +173,9 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	list_machine_grants: "mcp:work",
 	grant_machine_tool: "mcp:work",
 	revoke_machine_grant: "mcp:work",
+	list_machine_devices: "mcp:work",
+	link_machine_device: "mcp:work",
+	revoke_machine_device: "mcp:work",
 	// The owner's or admin's audit read of calls with their input sits with
 	// the change ledger read it is checked against.
 	list_machine_tool_calls: "mcp:observe",
@@ -856,6 +859,8 @@ const ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	restore_machine_state: "write",
 	grant_machine_tool: "write",
 	revoke_machine_grant: "write",
+	link_machine_device: "write",
+	revoke_machine_device: "write",
 	submit_work_item_evidence: "write",
 	review_work_item_evidence: "write",
 	// "link"/"unlink" match neither the write nor read verb regexes and would
