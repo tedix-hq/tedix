@@ -175,6 +175,15 @@ const LEXICAL_RECALL_MAX_TERMS = 8;
  */
 const LEXICAL_RECALL_ARM_CANDIDATES = 100;
 
+/**
+ * Index matches the sparse content arm reads before ranking. Its LIMIT 100
+ * otherwise sorted every match by ts_rank: a term in 15,000 of 60,000 facts
+ * read and ranked them all, and cold rows cost about 0.35 ms each in
+ * production, so a few thousand matches spent the 450 ms budget (14 Dec
+ * 2026). Terms with fewer eligible matches rank exactly as before.
+ */
+const LEXICAL_RECALL_SPARSE_POOL = 256;
+
 /** Organization rows sampled to choose the content arm's plan. */
 const LEXICAL_RECALL_DENSITY_SAMPLE = 64;
 
@@ -335,9 +344,6 @@ export async function lexicalRecall(
 ): Promise<RecallCandidate[]> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	scope = { ...scope, ...normalizeTenantScope(scope) };
-	// Explicit historical clocks need the full index: recall projection expiry
-	// follows wall time. Graph-anchor searches also keep their complete corpus.
-	const fullIndex = Boolean(scope.includeGraphAnchors || scope.now);
 	const parsed = recallTerms(query);
 	if (coreStore(db) === "postgres") {
 		if (!parsed.length || (budgetMs !== undefined && budgetMs <= 0)) return [];
@@ -400,94 +406,100 @@ export async function lexicalRecall(
 					),
 				);
 			// ANY tests membership, so duplicate IDs in the bounded arms need
-			// no sort or hash. Keep the unbounded historical array distinct.
-			const union = (fullIndex
-				? pgUnion
-				: pgUnionAll) as unknown as typeof sqliteUnion;
+			// no sort or hash. Graph-anchor and explicit-clock searches use the
+			// same bounded arms: eligibleColumns already honors includeGraphAnchors
+			// and the outer eligible() applies the clock. Their former unbounded
+			// arm ranked every content match with the entity-name subquery and
+			// stopped at the budget (14 Dec 2026).
+			const union = pgUnionAll as unknown as typeof sqliteUnion;
 			let candidates;
 			let density;
 			let entityHits;
-			if (fullIndex) {
-				// Graph-anchor and explicit-clock searches keep the complete corpus.
-				candidates = union(
-					db
-						.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
-						.from(memoryFacts)
-						.where(contentMatch),
-					entityArm,
-				);
-			} else {
-				let dense: SQL | undefined;
-				if (sampledDense === undefined) {
-					// Single-term searches can choose the plan in the ranked
-					// statement without a separate round trip.
-					const sample = postgresLexicalPool(
-						db,
-						scope,
-						contentVector,
-						LEXICAL_RECALL_DENSITY_SAMPLE,
-					);
-					density = db.$with("lexical_density").as(
-						db
-							.select({
-								dense:
-									sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE ${sample.contentVector} @@ ${match}) * 2 >= count(*)`.as(
-										"dense",
-									),
-							})
-							.from(sample),
-					);
-					dense = sql`(${db.select({ dense: density.dense }).from(density)})`;
-				}
-				const sparseArm = db
-					.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
-					.from(memoryFacts)
-					.where(and(dense && sql`NOT ${dense}`, contentMatch))
-					.orderBy(
-						desc(sql`ts_rank(${contentVector}, ${match})`),
-						memoryFacts.id,
-					)
-					.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-				// Dense terms already match many of the sampled facts. Rank a
-				// larger indexed pool without scoring the entire organization.
-				const parsedFacts = postgresLexicalPool(
+			let dense: SQL | undefined;
+			if (sampledDense === undefined) {
+				// Single-term searches can choose the plan in the ranked
+				// statement without a separate round trip.
+				const sample = postgresLexicalPool(
 					db,
 					scope,
 					contentVector,
-					densePool,
+					LEXICAL_RECALL_DENSITY_SAMPLE,
 				);
-				const denseArm = db
-					.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
-					.from(parsedFacts)
-					.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
-					.orderBy(
-						desc(sql`ts_rank(${parsedFacts.contentVector}, ${match})`),
-						parsedFacts.factId,
-					)
-					.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-				entityArm
-					.orderBy(
-						desc(
-							sql`ts_rank(to_tsvector('simple', ${entity.displayName}), ${match})`,
-						),
-						mention.id,
-					)
-					.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-				// For an OR of simple words, a name can affect ts_rank only if
-				// it matched this arm. Compound terms can split into phrases
-				// whose individual lexemes still contribute to the score.
-				if (terms.every((term) => /^[\p{L}\p{N}]+$/u.test(term)))
-					entityHits = db.$with("entity_hits").as(entityArm);
-				const entityIds = entityHits
-					? db.select({ factId: entityHits.factId }).from(entityHits)
-					: entityArm;
-				candidates =
-					sampledDense === undefined
-						? union(sparseArm, denseArm, entityIds)
-						: sampledDense
-							? union(denseArm, entityIds)
-							: union(sparseArm, entityIds);
+				density = db.$with("lexical_density").as(
+					db
+						.select({
+							dense:
+								sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE ${sample.contentVector} @@ ${match}) * 2 >= count(*)`.as(
+									"dense",
+								),
+						})
+						.from(sample),
+				);
+				dense = sql`(${db.select({ dense: density.dense }).from(density)})`;
 			}
+			// Read a bounded number of index matches before ranking them. With
+			// the LIMIT in the same query level, Postgres chose a sequential scan
+			// that parsed every fact's text until enough matched. Stays raw:
+			// Drizzle's $with cannot emit AS MATERIALIZED, which plans the match
+			// read for all rows (the GIN bitmap) while the LIMIT stops it early.
+			const sparseMatches = db
+				.select({
+					factId: sql<string>`${memoryFacts.id}`.as("sparse_fact_id"),
+					contentVector: sql`${contentVector}`.as("sparse_vector"),
+				})
+				.from(memoryFacts)
+				.where(and(dense && sql`NOT ${dense}`, contentMatch));
+			const sparseArm = db
+				.select({ factId: sql<string>`sparse_matches.fact_id`.as("fact_id") })
+				.from(
+					sql`(WITH sparse_hits AS MATERIALIZED (${sparseMatches})
+					SELECT sparse_fact_id, sparse_vector FROM sparse_hits LIMIT ${LEXICAL_RECALL_SPARSE_POOL}
+					) AS sparse_matches(fact_id, content_vector)`,
+				)
+				.orderBy(
+					desc(sql`ts_rank(sparse_matches.content_vector, ${match})`),
+					sql`sparse_matches.fact_id`,
+				)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+			// Dense terms already match many of the sampled facts. Rank a
+			// larger indexed pool without scoring the entire organization.
+			const parsedFacts = postgresLexicalPool(
+				db,
+				scope,
+				contentVector,
+				densePool,
+			);
+			const denseArm = db
+				.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
+				.from(parsedFacts)
+				.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
+				.orderBy(
+					desc(sql`ts_rank(${parsedFacts.contentVector}, ${match})`),
+					parsedFacts.factId,
+				)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+			entityArm
+				.orderBy(
+					desc(
+						sql`ts_rank(to_tsvector('simple', ${entity.displayName}), ${match})`,
+					),
+					mention.id,
+				)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+			// For an OR of simple words, a name can affect ts_rank only if
+			// it matched this arm. Compound terms can split into phrases
+			// whose individual lexemes still contribute to the score.
+			if (terms.every((term) => /^[\p{L}\p{N}]+$/u.test(term)))
+				entityHits = db.$with("entity_hits").as(entityArm);
+			const entityIds = entityHits
+				? db.select({ factId: entityHits.factId }).from(entityHits)
+				: entityArm;
+			candidates =
+				sampledDense === undefined
+					? union(sparseArm, denseArm, entityIds)
+					: sampledDense
+						? union(denseArm, entityIds)
+						: union(sparseArm, entityIds);
 			// Qualify outer references in the name lookup. Drizzle can leave
 			// selected columns unqualified when the query includes a CTE.
 			const combinedScore = sql<number>`ts_rank(${contentVector} || setweight(to_tsvector('simple', coalesce((
@@ -540,7 +552,7 @@ export async function lexicalRecall(
 			]);
 			return rows;
 		};
-		if (fullIndex || parsed.length < 2) return search(parsed, budgetMs);
+		if (parsed.length < 2) return search(parsed, budgetMs);
 		const matches = await samplePostgresLexicalMatches(
 			db,
 			scope,
@@ -576,6 +588,9 @@ export async function lexicalRecall(
 			? rows
 			: searchSampled(parsed, LEXICAL_RECALL_DENSITY_SAMPLE);
 	}
+	// Explicit historical clocks need the full index: recall projection expiry
+	// follows wall time. Graph-anchor searches also keep their complete corpus.
+	const fullIndex = Boolean(scope.includeGraphAnchors || scope.now);
 	const terms = fullIndex ? parsed : await selectLexicalTerms(db, parsed);
 	if (!terms.length) return [];
 	const match = terms.map((term) => `"${term}"`).join(" OR ");
