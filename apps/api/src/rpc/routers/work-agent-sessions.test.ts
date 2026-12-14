@@ -41,6 +41,14 @@ vi.mock("../../lib/stall-attention", () => ({
 	readContinuity: continuity.read,
 	CONTINUITY_INVENTORY_REUSE_MS: 60_000,
 }));
+const runner = vi.hoisted(() => ({
+	agent: vi.fn<typeof import("./work-items-principal").verifiedExternalAgent>(),
+}));
+vi.mock("./work-items-principal", async (original) => {
+	const actual = await original<typeof import("./work-items-principal")>();
+	runner.agent.mockImplementation(actual.verifiedExternalAgent);
+	return { ...actual, verifiedExternalAgent: runner.agent };
+});
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000002";
@@ -517,6 +525,159 @@ describe("stored session event owner read", () => {
 				until: "2026-10-27T00:00:00.000Z",
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
+	it("lets a Check runner read only sessions linked to the Work it checks", async () => {
+		const { db, tediClient } = fixture();
+		const now = new Date().toISOString();
+		const checked = "33333333-3333-4333-8333-333333333331";
+		const check = "33333333-3333-4333-8333-333333333332";
+		const unrelated = "33333333-3333-4333-8333-333333333333";
+		const attemptId = "44444444-4444-4444-8444-444444444441";
+		for (const [id, reviewOfWorkItemId] of [
+			[checked, null],
+			[check, checked],
+			[unrelated, null],
+		] as const)
+			await db.insert(workItems).values({
+				admissionSpecRevision: "test",
+				id,
+				orgId: ORG_ID,
+				title: id,
+				reviewOfWorkItemId,
+				createdAt: now,
+			});
+		await db.insert(workAttempts).values([
+			{
+				id: "44444444-4444-4444-8444-444444444442",
+				orgId: ORG_ID,
+				workItemId: checked,
+				executorType: "external_agent",
+				executorId: "coder",
+				executorSessionId: "coder-session",
+				externalSessionKey: "claude-code:coder-host",
+				runtimeState: "finished",
+				outcome: "succeeded",
+				finishedAt: now,
+				attemptNumber: 1,
+				startedAt: now,
+				heartbeatAt: now,
+			},
+			{
+				id: "44444444-4444-4444-8444-444444444443",
+				orgId: ORG_ID,
+				workItemId: checked,
+				executorType: "external_agent",
+				executorId: "second-coder",
+				executorSessionId: "second-coder-session",
+				externalSessionKey: "codex:grace-host",
+				runtimeState: "finished",
+				outcome: "succeeded",
+				finishedAt: now,
+				attemptNumber: 2,
+				startedAt: now,
+				heartbeatAt: now,
+			},
+			{
+				id: attemptId,
+				orgId: ORG_ID,
+				workItemId: check,
+				executorType: "external_agent",
+				executorId: "checker",
+				executorSessionId: "checker-session",
+				externalSessionKey: "claude-code:checker-host",
+				admissionId: "admission-check",
+				runtimeState: "running",
+				attemptNumber: 1,
+				startedAt: now,
+				heartbeatAt: now,
+				expiresAt: new Date(Date.now() + 600_000).toISOString(),
+			},
+		]);
+		// Linked: sessions that held an Attempt on the checked Work. Not linked:
+		// a session that only selected it, the same key under another harness,
+		// and events with no session report.
+		for (const [userId, harness, sessionKey, workItemId] of [
+			["ada", "claude-code", "coder-host", null],
+			["grace", "codex", "grace-host", null],
+			["ada", "claude-code", "selected-only", checked],
+			["ada", "codex", "coder-host", null],
+			["ada", "claude-code", "unreported", unrelated],
+		] as const) {
+			if (sessionKey !== "unreported")
+				await db.insert(workAgentSessions).values({
+					id: `session-${harness}-${sessionKey}`,
+					organizationId: ORG_ID,
+					userId,
+					harness,
+					sessionKey,
+					workItemId,
+					state: "done",
+					lastEventAt: now,
+					stateSince: now,
+				});
+			await recordAgentSessionEvents(db, {
+				organizationId: ORG_ID,
+				userId,
+				now,
+				events: [
+					{
+						kind: "turn",
+						harness,
+						sessionKey,
+						repository: "tedix",
+						sourceAt: now,
+						sourceKey: `${harness}:${sessionKey}`,
+						body: `${harness}:${sessionKey}`,
+						activity: null,
+					},
+				],
+			});
+		}
+		const agent = {
+			executor: {
+				type: "external_agent" as const,
+				id: "checker",
+				sessionId: "checker-session",
+			},
+			externalSessionKey: "claude-code:checker-host",
+			harness: "claude-code",
+			modelId: null,
+			modelVersion: null,
+			clientRecordId: "client-record",
+			creditEligible: false,
+			ownerBound: false,
+		} as unknown as NonNullable<Awaited<ReturnType<typeof runner.agent>>>;
+		runner.agent.mockResolvedValue(agent);
+		const read = (input: { workItemId?: string; attemptId?: string }) =>
+			tediClient.listEvents({
+				since: new Date(Date.now() - 3_600_000).toISOString(),
+				...input,
+			});
+
+		const page = await read({ workItemId: check, attemptId });
+		expect(page.data.map(({ text }) => text).sort()).toEqual([
+			"claude-code:coder-host",
+			"codex:grace-host",
+		]);
+		expect(page.coverage.days.map((day) => day.eventCount)).toEqual([2]);
+		for (const refused of [
+			{ workItemId: unrelated, attemptId },
+			{ workItemId: check },
+			{ workItemId: check, attemptId: "44444444-4444-4444-8444-444444444449" },
+		])
+			await expect(read(refused)).rejects.toMatchObject({ code: "FORBIDDEN" });
+		runner.agent.mockResolvedValue({
+			...agent,
+			executor: { ...agent.executor, sessionId: "another-session" },
+		});
+		await expect(read({ workItemId: check, attemptId })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		runner.agent.mockResolvedValue(null);
+		await expect(read({ workItemId: check, attemptId })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
 });
 

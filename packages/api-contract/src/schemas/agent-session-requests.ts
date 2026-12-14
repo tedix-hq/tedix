@@ -194,7 +194,7 @@ export const AgentSessionEventCursorSchema = z.strictObject({
 		.describe("Database insertion watermark fixed by the first page."),
 });
 
-export const ListAgentSessionEventsInputSchema = z.strictObject({
+const AgentSessionEventRangeSchema = z.strictObject({
 	since: z.iso.datetime(),
 	until: z.iso
 		.datetime()
@@ -208,8 +208,22 @@ export const ListAgentSessionEventsInputSchema = z.strictObject({
 	limit: z.number().int().min(1).max(100).default(50),
 });
 
+export const ListAgentSessionEventsInputSchema =
+	AgentSessionEventRangeSchema.extend({
+		workItemId: z
+			.uuid()
+			.optional()
+			.describe(
+				"With attemptId: read the sessions linked to this Work Item instead of your own. The caller must hold this admitted Attempt; a Check also reads the Work it checks.",
+			),
+		attemptId: z
+			.uuid()
+			.optional()
+			.describe("The caller's active admitted Attempt on workItemId."),
+	});
+
 export const ListAgentSessionActivityInputSchema =
-	ListAgentSessionEventsInputSchema.extend({
+	AgentSessionEventRangeSchema.extend({
 		requests: ListAgentSessionRequestsInputSchema.optional().describe(
 			"Also read the consenting owner's derived request ledger with these filters. Never accepts an owner identity.",
 		),

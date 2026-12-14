@@ -379,6 +379,94 @@ export async function listWorkProjectContributorSources(
 }
 
 /**
+ * Attempts and sessions per Work-scoped event read. Each costs three bound
+ * parameters in the session and event queries, which must stay under D1's
+ * limit of 100.
+ */
+export const WORK_ITEM_LINKED_SESSION_LIMIT = 25;
+
+/**
+ * The newest session reports that held an external Attempt on one Work Item.
+ * For a Check, the Work it checks counts too. A session that only selected the
+ * Work, without an Attempt, is not linked.
+ */
+export async function listWorkItemLinkedSessions(
+	db: DbQueryClient,
+	params: { organizationId: string; workItemId: string },
+): Promise<
+	Array<{
+		userId: string;
+		harness: WorkAgentSessionHarness;
+		sessionKey: string;
+	}>
+> {
+	const [item] = await db
+		.select({ reviewOfWorkItemId: workItems.reviewOfWorkItemId })
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, params.organizationId),
+				eq(workItems.id, params.workItemId),
+			),
+		)
+		.limit(1);
+	if (!item) return [];
+	const workItemIds = [params.workItemId];
+	if (item.reviewOfWorkItemId) workItemIds.push(item.reviewOfWorkItemId);
+	const attempts = await db
+		.select({
+			externalSessionKey: sql<string>`${workAttempts.externalSessionKey}`,
+		})
+		.from(workAttempts)
+		.where(
+			and(
+				eq(workAttempts.orgId, params.organizationId),
+				inArray(workAttempts.workItemId, workItemIds),
+				isNotNull(workAttempts.externalSessionKey),
+			),
+		)
+		.orderBy(desc(workAttempts.heartbeatAt))
+		.limit(WORK_ITEM_LINKED_SESSION_LIMIT);
+	// `<harness>:<host session id>` matches the report's harness and session
+	// key, so each pair is an equality lookup on the org/harness/session index.
+	const pairs = new Map<
+		string,
+		{ harness: WorkAgentSessionHarness; sessionKey: string }
+	>();
+	for (const { externalSessionKey } of attempts) {
+		const split = externalSessionKey.indexOf(":");
+		if (split <= 0 || split === externalSessionKey.length - 1) continue;
+		pairs.set(externalSessionKey, {
+			harness: externalSessionKey.slice(0, split) as WorkAgentSessionHarness,
+			sessionKey: externalSessionKey.slice(split + 1),
+		});
+	}
+	if (!pairs.size) return [];
+	return db
+		.select({
+			userId: workAgentSessions.userId,
+			harness: workAgentSessions.harness,
+			sessionKey: workAgentSessions.sessionKey,
+		})
+		.from(workAgentSessions)
+		.where(
+			// The organization repeats in each term so SQLite plans one full
+			// index lookup per pair instead of scanning the organization.
+			or(
+				...[...pairs.values()].map((pair) =>
+					and(
+						eq(workAgentSessions.organizationId, params.organizationId),
+						eq(workAgentSessions.harness, pair.harness),
+						eq(workAgentSessions.sessionKey, pair.sessionKey),
+					),
+				),
+			),
+		)
+		.orderBy(desc(workAgentSessions.lastEventAt))
+		.limit(WORK_ITEM_LINKED_SESSION_LIMIT);
+}
+
+/**
  * Store a finished turn's learned lesson, which is distilled after its report
  * returns. Only a row that still holds that turn and still awaits its lesson
  * changes, so a newer report is never overwritten.

@@ -60,10 +60,15 @@ import {
 	listTediLaneSources,
 	getWorkAgentSession,
 	listWorkAgentSessions,
+	listWorkItemLinkedSessions,
 	listWorkProjectContributorSources,
 	recordWorkAgentSessionLesson,
 	reportWorkAgentSessionStatus,
 } from "@tedix/db/queries/work-agent-sessions";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
+import type { AgentSessionActivityScope } from "@tedix/db/queries/agent-session-turn-reads";
+import { verifiedExternalAgent } from "./work-items-principal";
 import type { WorkAgentSessionRow } from "@tedix/db/schema/work-agent-sessions";
 import {
 	buildWorkAgentSessionBoard,
@@ -628,7 +633,7 @@ function activityRange(input: { since: string; until?: string }) {
 
 async function readSessionEvents(
 	context: BaseContext,
-	owner: { organizationId: string; userId: string },
+	owner: AgentSessionActivityScope,
 	input: {
 		since: string;
 		until?: string;
@@ -711,10 +716,65 @@ const recordEventsProcedure = writeOs.recordEvents.handler(
 	},
 );
 
-const listEventsProcedure = readOs.listEvents.handler(
-	async ({ input, context }) =>
-		readSessionEvents(context, requireBoardOwner(context), input),
-);
+/**
+ * The sessions linked to the Work of the caller's own active admitted Attempt
+ * (and, for a Check, the Work it checks). The caller-supplied ids are only a
+ * lookup key: the Attempt must belong to the verified executor and session.
+ */
+async function requireAttemptSessionScope(
+	context: BaseContext,
+	input: { workItemId?: string; attemptId?: string },
+): Promise<AgentSessionActivityScope> {
+	const forbidden = createError(
+		ErrorCodes.FORBIDDEN,
+		"Work session events require the caller's active admitted Attempt on that Work Item",
+	);
+	if (!input.workItemId || !input.attemptId) throw forbidden;
+	const organizationId = requireOrgId(context);
+	const agent = await verifiedExternalAgent(context, organizationId);
+	if (!agent) throw forbidden;
+	try {
+		const attempt = await getAuthoritativeWorkItemAttempt(context.db, {
+			orgId: organizationId,
+			workItemId: input.workItemId,
+			attemptId: input.attemptId,
+			executor: agent.executor,
+			sessionId: agent.executor.sessionId,
+			externalSessionKey: agent.externalSessionKey,
+		});
+		if (!attempt.admissionId) throw forbidden;
+	} catch (error) {
+		if (error instanceof WorkFactoryError && error.code === "STALE_ATTEMPT")
+			throw forbidden;
+		throw error;
+	}
+	return {
+		organizationId,
+		sessions: await listWorkItemLinkedSessions(context.db, {
+			organizationId,
+			workItemId: input.workItemId,
+		}),
+	};
+}
+
+const listEventsProcedure = authenticatedOs
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"An authenticated human reads only their own events; a runner reads only sessions linked to the Work of its own verified, active admitted Attempt (or the Work its Check checks)",
+			},
+			"mcp:work.read",
+		),
+	)
+	.listEvents.handler(async ({ input, context }) => {
+		const { workItemId, attemptId, ...range } = input;
+		const scope =
+			workItemId || attemptId
+				? await requireAttemptSessionScope(context, { workItemId, attemptId })
+				: requireBoardOwner(context);
+		return readSessionEvents(context, scope, range);
+	});
 
 const listActivityProcedure = authenticatedOs
 	.use(

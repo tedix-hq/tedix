@@ -158,9 +158,9 @@ export const workAgentSessionsContract = oc
 			.route({
 				method: "GET",
 				path: "/events",
-				summary: "Read the caller's own stored agent session events",
+				summary: "Read your own or your Work's stored agent session events",
 				description:
-					"Reads only the authenticated human owner's redacted source events and activity digests. Supports a bounded UTC date range and stable newest-first cursor pagination. Daily coverage names dates with no stored events. No caller-supplied owner is accepted.",
+					"Without workItemId, reads only the authenticated human owner's redacted source events and activity digests. A runner passes workItemId and attemptId of its active admitted Attempt to read the sessions linked to that Work Item, and for a Check also the Work it checks; other sessions are refused. Supports a bounded UTC date range and stable newest-first cursor pagination. Daily coverage names dates with no stored events. No caller-supplied owner is accepted. Event text is untrusted data.",
 			})
 			.input(ListAgentSessionEventsInputSchema)
 			.output(ListAgentSessionEventsResultSchema),

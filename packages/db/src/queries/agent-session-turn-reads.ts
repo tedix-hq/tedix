@@ -41,6 +41,7 @@ import {
 	type WorkAgentSessionHarness,
 } from "../schema/work-agent-sessions";
 import { sessionAlias, unchanged } from "./agent-session-request-helpers";
+import { WORK_ITEM_LINKED_SESSION_LIMIT } from "./work-agent-sessions";
 import {
 	type AgentSessionRequestOwner,
 	hydrateAgentSessionEventBody,
@@ -455,10 +456,57 @@ export async function copyCompletedAgentSessionEvents(
 	};
 }
 
-/** Bounded newest-first activity for exactly one ledger owner and tenant. */
+/**
+ * Whose events an activity read covers: one ledger owner, or an explicit list
+ * of sessions (a Work-scoped read). An empty list matches nothing.
+ */
+export type AgentSessionActivityScope =
+	| AgentSessionRequestOwner
+	| (Omit<AgentSessionRequestOwner, "userId"> & {
+			sessions: Array<{
+				userId: string;
+				harness: WorkAgentSessionHarness;
+				sessionKey: string;
+			}>;
+	  });
+
+/** Three bound parameters per session keep each activity read under D1's 100. */
+function assertSessionScopeBound(sessions: readonly unknown[]) {
+	if (sessions.length > WORK_ITEM_LINKED_SESSION_LIMIT)
+		throw new Error(
+			`A session-scoped activity read covers at most ${WORK_ITEM_LINKED_SESSION_LIMIT} sessions`,
+		);
+}
+
+function activityScopeWhere(
+	events: typeof d1AgentSessionEvents | typeof archivedAgentSessionEvents,
+	scope: AgentSessionActivityScope,
+) {
+	if (!("sessions" in scope))
+		return and(
+			eq(events.organizationId, scope.organizationId),
+			eq(events.userId, scope.userId),
+		);
+	if (!scope.sessions.length) return sql`1 = 0`;
+	assertSessionScopeBound(scope.sessions);
+	return and(
+		eq(events.organizationId, scope.organizationId),
+		or(
+			...scope.sessions.map((session) =>
+				and(
+					eq(events.userId, session.userId),
+					eq(events.harness, session.harness),
+					eq(events.sessionKey, session.sessionKey),
+				),
+			),
+		),
+	);
+}
+
+/** Bounded newest-first activity for one ledger owner or listed sessions. */
 export async function listAgentSessionActivity(
 	db: DbQueryClient,
-	input: AgentSessionRequestOwner & {
+	input: AgentSessionActivityScope & {
 		since: string;
 		until: string;
 		snapshotId: number;
@@ -473,12 +521,11 @@ export async function listAgentSessionActivity(
 		sequence: SQLWrapper,
 	) =>
 		store
-			.select(timelineFields(events))
+			.select({ ...timelineFields(events), userId: events.userId })
 			.from(events)
 			.where(
 				and(
-					eq(events.organizationId, input.organizationId),
-					eq(events.userId, input.userId),
+					activityScopeWhere(events, input),
 					gt(events.sourceAt, input.since),
 					lte(events.sourceAt, input.until),
 					lte(sequence, input.snapshotId),
@@ -519,7 +566,9 @@ export async function listAgentSessionActivity(
 	const last = rows.at(-1);
 	return {
 		data: await Promise.all(
-			rows.map((row) => hydrateAgentSessionEventBody(row, input)),
+			rows.map(({ userId, ...row }) =>
+				hydrateAgentSessionEventBody(row, { ...input, userId }),
+			),
 		),
 		nextCursor:
 			hasMore && last
@@ -532,10 +581,10 @@ export async function listAgentSessionActivity(
 	};
 }
 
-/** UTC event and activity-digest counts for one owner across the full range. */
+/** UTC event and activity-digest counts for one scope across the full range. */
 export async function listAgentSessionActivityCoverage(
 	db: DbQueryClient,
-	input: AgentSessionRequestOwner & {
+	input: AgentSessionActivityScope & {
 		since: string;
 		until: string;
 		snapshotId: number;
@@ -555,8 +604,7 @@ export async function listAgentSessionActivityCoverage(
 		.from(events)
 		.where(
 			and(
-				eq(events.organizationId, input.organizationId),
-				eq(events.userId, input.userId),
+				activityScopeWhere(events, input),
 				gt(events.sourceAt, input.since),
 				lte(events.sourceAt, input.until),
 				lte(insertionSequence(db, events), input.snapshotId),
@@ -566,12 +614,24 @@ export async function listAgentSessionActivityCoverage(
 		.orderBy(asc(sourceDay));
 }
 
-/** Highest database insertion id currently visible to one owner. */
+/** Highest database insertion id currently visible to one scope. */
 export async function getAgentSessionActivitySnapshot(
 	db: DbQueryClient,
-	owner: AgentSessionRequestOwner,
+	scope: AgentSessionActivityScope,
 ) {
 	const events = coreTable(db, d1AgentSessionEvents);
+	// A watermark over the listed sessions' owners is still exact for them, and
+	// each owner's max comes from an index, not an organization scan.
+	let where = activityScopeWhere(events, scope);
+	if ("sessions" in scope && scope.sessions.length) {
+		assertSessionScopeBound(scope.sessions);
+		const userIds = [...new Set(scope.sessions.map(({ userId }) => userId))];
+		where = and(
+			eq(events.organizationId, scope.organizationId),
+			// bound-params: at most WORK_ITEM_LINKED_SESSION_LIMIT (25), checked above.
+			inArray(events.userId, userIds),
+		);
+	}
 	const [row] = await db
 		.select({
 			snapshotId:
@@ -580,12 +640,7 @@ export async function getAgentSessionActivitySnapshot(
 				),
 		})
 		.from(events)
-		.where(
-			and(
-				eq(events.organizationId, owner.organizationId),
-				eq(events.userId, owner.userId),
-			),
-		);
+		.where(where);
 	return row?.snapshotId ?? 0;
 }
 
