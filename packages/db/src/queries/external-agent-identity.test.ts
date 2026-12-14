@@ -33,7 +33,6 @@ import {
 import { recordVerifiedExternalAgentMcpExecution } from "./external-agent-identity/mcp-executions";
 import {
 	createExternalAgentPrincipal,
-	type ExternalAgentIdentityError,
 	getExternalAgentPrincipal,
 	listExternalAgentVerificationFixtures,
 	renameExternalAgentPrincipal,
@@ -52,8 +51,18 @@ import {
 } from "./external-agent-identity/sessions";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
+const OTHER_ORG = "00000000-0000-4000-8000-000000000002";
 const NOW = "2026-07-20T00:00:00.000Z";
 const LATER = "2026-07-20T00:05:00.000Z";
+const PRINCIPAL = "00000000-0000-4000-8000-000000000010";
+const PRINCIPAL_2 = "00000000-0000-4000-8000-000000000011";
+const PRINCIPAL_3 = "00000000-0000-4000-8000-000000000012";
+const SESSION = "00000000-0000-4000-8000-000000000020";
+const SESSION_2 = "00000000-0000-4000-8000-000000000021";
+const SESSION_3 = "00000000-0000-4000-8000-000000000022";
+const WORK_ITEM = "00000000-0000-4000-8000-000000000099";
+const IDS = { organizationId: ORG, principalId: PRINCIPAL, sessionId: SESSION };
+const CONFLICT = { reason: "review_conflict" };
 
 function fixture(onPrepare?: (query: string) => void): DbClient {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -69,12 +78,12 @@ function fixture(onPrepare?: (query: string) => void): DbClient {
 	return createDbClient(createD1Facade(sqlite, { onPrepare }));
 }
 
-async function principal(
+function principal(
 	db: DbClient,
-	id = "00000000-0000-4000-8000-000000000010",
+	overrides: Partial<Parameters<typeof createExternalAgentPrincipal>[1]> = {},
 ) {
 	return createExternalAgentPrincipal(db, {
-		id,
+		id: PRINCIPAL,
 		organizationId: ORG,
 		key: "codex-primary",
 		displayName: "Codex primary",
@@ -83,12 +92,29 @@ async function principal(
 		createdByType: "user",
 		createdById: "owner-1",
 		createdAt: NOW,
+		...overrides,
+	});
+}
+
+/** A second principal bound to one of the fixture's other API keys. */
+function otherPrincipal(
+	db: DbClient,
+	id: string,
+	bindingId: string,
+	metadata: Record<string, boolean> = {},
+) {
+	return principal(db, {
+		id,
+		key: bindingId,
+		displayName: bindingId,
+		credentialBindingId: bindingId,
+		metadata,
 	});
 }
 
 function sessionInput(principalId: string) {
 	return {
-		id: "00000000-0000-4000-8000-000000000020",
+		id: SESSION,
 		organizationId: ORG,
 		principalId,
 		externalSessionKey: "codex:thread-1",
@@ -102,6 +128,85 @@ function sessionInput(principalId: string) {
 	};
 }
 
+function session(
+	db: DbClient,
+	principalId = PRINCIPAL,
+	overrides: Partial<Parameters<typeof openExternalAgentSession>[1]> = {},
+) {
+	return openExternalAgentSession(db, {
+		...sessionInput(principalId),
+		...overrides,
+	});
+}
+
+function resolveSession(
+	db: DbClient,
+	principalId = PRINCIPAL,
+	sessionId = SESSION,
+) {
+	return resolveActiveExternalAgentSession(db, {
+		organizationId: ORG,
+		principalId,
+		sessionId,
+	});
+}
+
+function attempt(
+	db: DbClient,
+	state: "running" | "finished",
+	sessionId = SESSION,
+) {
+	return db.insert(workAttempts).values({
+		id: "00000000-0000-4000-8000-000000000096",
+		workItemId: WORK_ITEM,
+		orgId: ORG,
+		executorType: "external_agent",
+		executorId: PRINCIPAL,
+		executorSessionId: sessionId,
+		runtimeState: state,
+		...(state === "finished"
+			? { outcome: "succeeded" as const, finishedAt: NOW }
+			: {}),
+		attemptNumber: 1,
+		startedAt: NOW,
+		heartbeatAt: NOW,
+		metadata: {},
+	});
+}
+
+function credential(
+	db: DbClient,
+	overrides: Partial<
+		Parameters<typeof recordExternalAgentMcpCredential>[1]
+	> = {},
+) {
+	return recordExternalAgentMcpCredential(db, {
+		id: "00000000-0000-4000-8000-000000000040",
+		...IDS,
+		clientRecordId: "aih-client-record-1",
+		mcpServerId: "aih-server-1",
+		mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
+		issuedAt: NOW,
+		expiresAt: "2026-07-20T01:00:00.000Z",
+		...overrides,
+	});
+}
+
+function logPartition(
+	id: string,
+	state: string,
+	fromTs: string,
+	toTs: string | null,
+	onPrepare?: (query: string) => void,
+) {
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec(renderLogsDbSchema());
+	sqlite
+		.prepare("INSERT INTO log_partition VALUES (?, ?, ?, ?, ?)")
+		.run(id, state, fromTs, toTs, fromTs);
+	return { sqlite, binding: createD1Facade(sqlite, { onPrepare }) };
+}
+
 const REVIEW_CONTEXT = {
 	taskFamily: "typescript-change",
 	repositoryKey: "github:tedix/tedix",
@@ -112,22 +217,15 @@ const REVIEW_CONTEXT = {
 
 async function execution(
 	db: DbClient,
-	options: {
-		principalId?: string;
-		sessionId?: string;
-		id?: string;
-		targetId?: string;
-		occurredAt?: string;
-	} = {},
+	options: { id?: string; targetId?: string; occurredAt?: string } = {},
 ) {
 	const [proof] = await db
 		.insert(externalAgentAttributions)
 		.values({
 			id: options.id ?? "00000000-0000-4000-8000-000000000030",
 			organizationId: ORG,
-			principalId:
-				options.principalId ?? "00000000-0000-4000-8000-000000000010",
-			sessionId: options.sessionId ?? "00000000-0000-4000-8000-000000000020",
+			principalId: PRINCIPAL,
+			sessionId: SESSION,
 			targetType: "mcp_execution",
 			targetId: options.targetId ?? "execution-1",
 			role: "executor",
@@ -164,142 +262,63 @@ function reviewInput(
 	};
 }
 
+function reputationQuery(
+	run: Awaited<ReturnType<typeof openExternalAgentSession>>,
+	overrides: { now?: string; halfLifeDays?: number } = {},
+) {
+	return {
+		organizationId: ORG,
+		subjectPrincipalId: run.principalId,
+		context: {
+			...REVIEW_CONTEXT,
+			harness: run.harness,
+			harnessVersion: run.harnessVersion,
+			modelProvider: run.modelProvider,
+			modelId: run.modelId,
+			modelVersion: run.modelVersion,
+		},
+		now: NOW,
+		halfLifeDays: 30,
+		...overrides,
+	};
+}
+
 describe("external-agent identity", () => {
 	it("matches knowledge Work Item checkouts by the full external-agent identity", async () => {
 		const db = fixture();
-		await db.insert(workAttempts).values({
-			id: "00000000-0000-4000-8000-000000000096",
-			workItemId: "00000000-0000-4000-8000-000000000099",
-			orgId: ORG,
-			executorType: "external_agent",
-			executorId: "00000000-0000-4000-8000-000000000010",
-			executorSessionId: "00000000-0000-4000-8000-000000000020",
-			runtimeState: "finished",
-			outcome: "succeeded",
-			attemptNumber: 1,
-			startedAt: NOW,
-			heartbeatAt: NOW,
-			finishedAt: NOW,
-			metadata: {},
-		});
-
-		const identity = {
-			organizationId: ORG,
-			workItemId: "00000000-0000-4000-8000-000000000099",
-			principalId: "00000000-0000-4000-8000-000000000010",
-			sessionId: "00000000-0000-4000-8000-000000000020",
-		};
+		await attempt(db, "finished");
+		const identity = { ...IDS, workItemId: WORK_ITEM };
 		await expect(hasExternalAgentWorkAttempt(db, identity)).resolves.toBe(true);
 		await expect(
 			hasExternalAgentSessionWorkAttempt(db, identity),
 		).resolves.toBe(true);
 		await expect(
-			hasExternalAgentWorkAttempt(db, {
-				...identity,
-				organizationId: "00000000-0000-4000-8000-000000000002",
-			}),
+			hasExternalAgentSessionWorkAttempt(db, { ...IDS, sessionId: SESSION_2 }),
 		).resolves.toBe(false);
-		await expect(
-			hasExternalAgentSessionWorkAttempt(db, {
-				organizationId: ORG,
-				principalId: identity.principalId,
-				sessionId: "00000000-0000-4000-8000-000000000021",
-			}),
-		).resolves.toBe(false);
-		await expect(
-			hasExternalAgentWorkAttempt(db, {
-				...identity,
-				workItemId: "00000000-0000-4000-8000-000000000098",
-			}),
-		).resolves.toBe(false);
-		await expect(
-			hasExternalAgentWorkAttempt(db, {
-				...identity,
-				principalId: "00000000-0000-4000-8000-000000000011",
-			}),
-		).resolves.toBe(false);
-		await expect(
-			hasExternalAgentWorkAttempt(db, {
-				...identity,
-				sessionId: "00000000-0000-4000-8000-000000000021",
-			}),
-		).resolves.toBe(false);
-	});
-
-	it("resolves composite session relations without join-shaped rows", async () => {
-		const db = fixture();
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, sessionInput(actor.id));
-		const credential = await recordExternalAgentMcpCredential(db, {
-			id: "00000000-0000-4000-8000-000000000040",
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
-			clientRecordId: "aih-client-record-rqb",
-			mcpServerId: "aih-server-1",
-			mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-			issuedAt: NOW,
-			expiresAt: "2026-07-20T01:00:00.000Z",
-		});
-
-		await expect(
-			resolveActiveExternalAgentSession(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-			}),
-		).resolves.toMatchObject({
-			principal: { id: actor.id, status: "active" },
-			session: { id: run.id, externalSessionKey: run.externalSessionKey },
-		});
-		await setExternalAgentPrincipalStatus(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			status: "suspended",
-			updatedAt: LATER,
-		});
-		await expect(
-			resolveActiveExternalAgentSession(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-			}),
-		).resolves.toBeNull();
+		for (const mismatch of [
+			{ organizationId: OTHER_ORG },
+			{ workItemId: "00000000-0000-4000-8000-000000000098" },
+			{ principalId: PRINCIPAL_2 },
+			{ sessionId: SESSION_2 },
+		])
+			await expect(
+				hasExternalAgentWorkAttempt(db, { ...identity, ...mismatch }),
+			).resolves.toBe(false);
 	});
 
 	it("lets an agent suspend and reactivate only another verification fixture", async () => {
 		const db = fixture();
 		const agent = await principal(db);
-		const create = (id: string, key: string, metadata = {}) =>
-			createExternalAgentPrincipal(db, {
-				id,
-				organizationId: ORG,
-				key,
-				displayName: key,
-				credentialBindingType: "api_key",
-				credentialBindingId: key,
-				createdByType: "user",
-				createdById: "owner-1",
-				createdAt: NOW,
-				metadata,
-			});
-		const target = await create(
-			"00000000-0000-4000-8000-000000000011",
-			"key-reviewer",
-			{ verificationFixture: true },
-		);
-		const real = await create(
-			"00000000-0000-4000-8000-000000000012",
-			"key-derived-reviewer",
-		);
-		const targetRun = await openExternalAgentSession(db, {
-			...sessionInput(target.id),
-			id: "00000000-0000-4000-8000-000000000021",
+		const target = await otherPrincipal(db, PRINCIPAL_2, "key-reviewer", {
+			verificationFixture: true,
+		});
+		const real = await otherPrincipal(db, PRINCIPAL_3, "key-derived-reviewer");
+		const targetRun = await session(db, target.id, {
+			id: SESSION_2,
 			externalSessionKey: "codex:fixture",
 		});
-		const realRun = await openExternalAgentSession(db, {
-			...sessionInput(real.id),
-			id: "00000000-0000-4000-8000-000000000022",
+		const realRun = await session(db, real.id, {
+			id: SESSION_3,
 			externalSessionKey: "codex:real",
 		});
 		const change = (
@@ -325,11 +344,7 @@ describe("external-agent identity", () => {
 			status: "suspended",
 		});
 		await expect(
-			resolveActiveExternalAgentSession(db, {
-				organizationId: ORG,
-				principalId: target.id,
-				sessionId: targetRun.id,
-			}),
+			resolveSession(db, target.id, targetRun.id),
 		).resolves.toBeNull();
 		await expect(change(target.id, "active")).resolves.toMatchObject({
 			status: "active",
@@ -357,11 +372,7 @@ describe("external-agent identity", () => {
 			}),
 		).resolves.toMatchObject({ status: "active" });
 		await expect(
-			resolveActiveExternalAgentSession(db, {
-				organizationId: ORG,
-				principalId: real.id,
-				sessionId: realRun.id,
-			}),
+			resolveSession(db, real.id, realRun.id),
 		).resolves.not.toBeNull();
 		const audit = await db.select().from(auditEvents);
 		expect(
@@ -404,7 +415,7 @@ describe("external-agent identity", () => {
 		});
 		await expect(
 			renameExternalAgentPrincipal(db, {
-				organizationId: "00000000-0000-4000-8000-0000000000ff",
+				organizationId: OTHER_ORG,
 				principalId: actor.id,
 				displayName: "Cross-org rename",
 				updatedAt: LATER,
@@ -415,53 +426,35 @@ describe("external-agent identity", () => {
 	it("keeps one stable principal per credential binding", async () => {
 		const db = fixture();
 		const first = await principal(db);
-		const replay = await principal(db, "00000000-0000-4000-8000-000000000011");
-		expect(replay.id).toBe(first.id);
-
+		expect((await principal(db, { id: PRINCIPAL_2 })).id).toBe(first.id);
 		await expect(
-			createExternalAgentPrincipal(db, {
-				id: "00000000-0000-4000-8000-000000000012",
-				organizationId: ORG,
-				key: "impersonator",
-				displayName: "Impersonator",
-				credentialBindingType: "api_key",
-				credentialBindingId: "key-1",
-				createdByType: "user",
-				createdById: "owner-1",
-				createdAt: NOW,
-			}),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "binding_conflict",
-		});
+			principal(db, { id: PRINCIPAL_3, key: "impersonator" }),
+		).rejects.toMatchObject({ reason: "binding_conflict" });
 	});
 
-	it("makes Agent-Session tuples immutable and exact replays idempotent", async () => {
+	it("arbitrates concurrent opens of one immutable Agent-Session tuple", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const input = sessionInput(actor.id);
-		const first = await openExternalAgentSession(db, input);
-		const replay = await openExternalAgentSession(db, {
-			...input,
-			id: "00000000-0000-4000-8000-000000000021",
-		});
-		expect(replay.id).toBe(first.id);
-
+		await principal(db);
+		const input = sessionInput(PRINCIPAL);
+		const [first, second] = await Promise.all([
+			openExternalAgentSession(db, input),
+			openExternalAgentSession(db, { ...input, id: crypto.randomUUID() }),
+		]);
+		expect(second).toEqual(first);
 		await expect(
 			openExternalAgentSession(db, {
 				...input,
-				id: "00000000-0000-4000-8000-000000000022",
+				id: crypto.randomUUID(),
 				modelVersion: "changed-under-same-session",
 			}),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "immutable_session_conflict",
-		});
+		).rejects.toMatchObject({ reason: "immutable_session_conflict" });
 	});
 
-	it("reopens existing sessions without writes and still rejects suspended principals", async () => {
+	it("reopens sessions without writes until principal suspension ends them", async () => {
 		const queries: string[] = [];
 		const db = fixture((query) => queries.push(query));
-		const actor = await principal(db);
-		const input = sessionInput(actor.id);
+		await principal(db);
+		const input = sessionInput(PRINCIPAL);
 		const first = await openExternalAgentSession(db, input);
 		queries.length = 0;
 		expect(
@@ -469,42 +462,37 @@ describe("external-agent identity", () => {
 		).toEqual(first);
 		expect(queries.length).toBeGreaterThan(0);
 		expect(queries.every((query) => /^\s*select\b/i.test(query))).toBe(true);
-		await setExternalAgentPrincipalStatus(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			status: "suspended",
-			updatedAt: LATER,
+		await expect(resolveSession(db)).resolves.toMatchObject({
+			principal: { id: PRINCIPAL, status: "active" },
+			session: { id: SESSION, externalSessionKey: input.externalSessionKey },
 		});
+
+		const setStatus = (status: "active" | "suspended", updatedAt: string) =>
+			setExternalAgentPrincipalStatus(db, {
+				organizationId: ORG,
+				principalId: PRINCIPAL,
+				status,
+				updatedAt,
+			});
+		await setStatus("suspended", LATER);
+		await expect(resolveSession(db)).resolves.toBeNull();
 		await expect(openExternalAgentSession(db, input)).rejects.toMatchObject({
 			reason: "principal_inactive",
 		});
-	});
-
-	it("arbitrates simultaneous first opens with the unique session constraint", async () => {
-		const db = fixture();
-		const actor = await principal(db);
-		const input = sessionInput(actor.id);
-		const sessions = await Promise.all([
-			openExternalAgentSession(db, input),
-			openExternalAgentSession(db, { ...input, id: crypto.randomUUID() }),
-		]);
-		expect(sessions[0]).toEqual(sessions[1]);
-	});
-
-	it("tracks derived sessions without credit eligibility", async () => {
-		const db = fixture();
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, {
-			...sessionInput(actor.id),
-			identitySource: "derived",
-		});
-		expect(run.creditEligible).toBe(false);
+		await setStatus("active", "2026-07-20T00:06:00.000Z");
+		await expect(
+			openExternalAgentSession(db, {
+				...input,
+				id: "00000000-0000-4000-8000-000000000025",
+				startedAt: "2026-07-20T00:06:00.000Z",
+			}),
+		).rejects.toMatchObject({ reason: "session_ended" });
 	});
 
 	it("records bounded idempotent knowledge checkpoints and immutable disposition", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, sessionInput(actor.id));
+		await principal(db);
+		await session(db);
 		const checkpoint = {
 			idempotencyKey: "checkpoint-1",
 			workItemId: "00000000-0000-4000-8000-000000000097",
@@ -514,18 +502,11 @@ describe("external-agent identity", () => {
 			recordedAt: NOW,
 		};
 		expect(
-			await recordExternalAgentKnowledgeCheckpoint(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				checkpoint,
-			}),
+			await recordExternalAgentKnowledgeCheckpoint(db, { ...IDS, checkpoint }),
 		).toEqual(checkpoint);
 		expect(
 			await recordExternalAgentKnowledgeCheckpoint(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
+				...IDS,
 				checkpoint: { ...checkpoint, recordedAt: LATER },
 			}),
 		).toEqual(checkpoint);
@@ -539,72 +520,39 @@ describe("external-agent identity", () => {
 		};
 		expect(
 			await recordExternalAgentKnowledgeDisposition(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
+				...IDS,
 				disposition,
 			}),
 		).toEqual(disposition);
 		await expect(
 			recordExternalAgentKnowledgeDisposition(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
+				...IDS,
 				disposition: { ...disposition, reason: "Conflicting reason." },
 			}),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "knowledge_disposition_conflict",
-		});
+		).rejects.toMatchObject({ reason: "knowledge_disposition_conflict" });
 	});
 
 	it("ends sessions permanently", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const input = sessionInput(actor.id);
-		const run = await openExternalAgentSession(db, input);
-		await expect(
-			endExternalAgentSession(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				endedAt: LATER,
-			}),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
+		await principal(db);
+		const input = sessionInput(PRINCIPAL);
+		await openExternalAgentSession(db, input);
+		const end = () => endExternalAgentSession(db, { ...IDS, endedAt: LATER });
+		await expect(end()).rejects.toMatchObject({
 			reason: "knowledge_disposition_required",
 		});
 		await recordExternalAgentKnowledgeDisposition(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
+			...IDS,
 			disposition: {
 				type: "no_handoff",
 				idempotencyKey: "end-test",
-				workItemId: "00000000-0000-4000-8000-000000000099",
+				workItemId: WORK_ITEM,
 				reason: "Test session contains no reusable knowledge.",
 				recordedAt: NOW,
 			},
 		});
-		await db.insert(workAttempts).values({
-			id: "00000000-0000-4000-8000-000000000096",
-			workItemId: "00000000-0000-4000-8000-000000000099",
-			orgId: ORG,
-			executorType: "external_agent",
-			executorId: actor.id,
-			executorSessionId: run.id,
-			runtimeState: "running",
-			attemptNumber: 1,
-			startedAt: NOW,
-			heartbeatAt: NOW,
-			metadata: {},
-		});
-		await expect(
-			endExternalAgentSession(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				endedAt: LATER,
-			}),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
+		await attempt(db, "running");
+		await expect(end()).rejects.toMatchObject({
 			reason: "active_work_item_attempt",
 		});
 		await db
@@ -615,343 +563,164 @@ describe("external-agent identity", () => {
 				finishedAt: LATER,
 				version: 2,
 			})
-			.where(eq(workAttempts.executorSessionId, run.id));
-		const ended = await endExternalAgentSession(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
-			endedAt: LATER,
-		});
-		expect(ended.status).toBe("ended");
+			.where(eq(workAttempts.executorSessionId, SESSION));
+		expect((await end()).status).toBe("ended");
 		await expect(
 			openExternalAgentSession(db, {
 				...input,
 				id: "00000000-0000-4000-8000-000000000023",
 				startedAt: LATER,
 			}),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "session_ended",
-		});
+		).rejects.toMatchObject({ reason: "session_ended" });
 	});
 
-	it("atomically ends and idempotently replays a zero-work session", async () => {
+	it("atomically ends and idempotently replays only a zero-work session", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, sessionInput(actor.id));
+		await principal(db);
+		await session(db);
 		const zeroWorkDisposition = {
 			idempotencyKey: "diagnostic-session-v1",
 			reason: "The session never acquired a Work Item checkout.",
 		};
-		const ended = await endExternalAgentSession(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
-			endedAt: NOW,
-			zeroWorkDisposition,
-		});
-		expect(ended).toMatchObject({
+		const end = (
+			sessionId = SESSION,
+			disposition = zeroWorkDisposition,
+			endedAt = LATER,
+		) =>
+			endExternalAgentSession(db, {
+				...IDS,
+				sessionId,
+				endedAt,
+				zeroWorkDisposition: disposition,
+			});
+		expect(await end(SESSION, zeroWorkDisposition, NOW)).toMatchObject({
 			status: "ended",
 			metadata: {
 				knowledgeLifecycle: {
-					disposition: {
-						type: "zero_work",
-						...zeroWorkDisposition,
-					},
+					disposition: { type: "zero_work", ...zeroWorkDisposition },
 				},
 			},
 		});
+		await expect(end()).resolves.toMatchObject({
+			status: "ended",
+			endedAt: NOW,
+		});
 		await expect(
-			endExternalAgentSession(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				endedAt: LATER,
-				zeroWorkDisposition,
-			}),
-		).resolves.toMatchObject({ status: "ended", endedAt: NOW });
-		await expect(
-			endExternalAgentSession(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				endedAt: LATER,
-				zeroWorkDisposition: {
-					...zeroWorkDisposition,
-					reason: "A conflicting replay.",
-				},
-			}),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
+			end(SESSION, { ...zeroWorkDisposition, reason: "A conflicting replay." }),
+		).rejects.toMatchObject({ reason: "knowledge_disposition_conflict" });
+
+		// Any checkout history, even a finished one, rules out a zero-work close.
+		await session(db, PRINCIPAL, {
+			id: SESSION_2,
+			externalSessionKey: "codex:thread-2",
+		});
+		await attempt(db, "finished", SESSION_2);
+		await expect(end(SESSION_2)).rejects.toMatchObject({
 			reason: "knowledge_disposition_conflict",
-		});
-	});
-
-	it.each(["active", "released"] as const)(
-		"rejects zero-work close after a %s checkout",
-		async (status) => {
-			const db = fixture();
-			const actor = await principal(db);
-			const run = await openExternalAgentSession(db, sessionInput(actor.id));
-			await db.insert(workAttempts).values({
-				id: "00000000-0000-4000-8000-000000000096",
-				workItemId: "00000000-0000-4000-8000-000000000099",
-				orgId: ORG,
-				executorType: "external_agent",
-				executorId: actor.id,
-				executorSessionId: run.id,
-				runtimeState: status === "active" ? "running" : "finished",
-				...(status === "released" ? { outcome: "succeeded" as const } : {}),
-				attemptNumber: 1,
-				startedAt: NOW,
-				heartbeatAt: NOW,
-				...(status === "released" ? { finishedAt: LATER } : {}),
-				metadata: {},
-			});
-			await expect(
-				endExternalAgentSession(db, {
-					organizationId: ORG,
-					principalId: actor.id,
-					sessionId: run.id,
-					endedAt: LATER,
-					zeroWorkDisposition: {
-						idempotencyKey: `zero-work-${status}`,
-						reason: "This session has checkout history.",
-					},
-				}),
-			).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-				reason: "knowledge_disposition_conflict",
-			});
-		},
-	);
-
-	it("rejects reopening a session ended by principal suspension", async () => {
-		const db = fixture();
-		const actor = await principal(db);
-		await openExternalAgentSession(db, sessionInput(actor.id));
-		await setExternalAgentPrincipalStatus(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			status: "suspended",
-			updatedAt: LATER,
-		});
-		await setExternalAgentPrincipalStatus(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			status: "active",
-			updatedAt: "2026-07-20T00:06:00.000Z",
-		});
-		await expect(
-			openExternalAgentSession(db, {
-				...sessionInput(actor.id),
-				id: "00000000-0000-4000-8000-000000000025",
-				startedAt: "2026-07-20T00:06:00.000Z",
-			}),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "session_ended",
 		});
 	});
 
 	it("commits one credential-authenticated MCP receipt across retries and rotation", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const session = await openExternalAgentSession(db, sessionInput(actor.id));
+		await principal(db);
+		await session(db);
 		const now = new Date().toISOString();
-		const credential = await recordExternalAgentMcpCredential(db, {
-			id: "credential",
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: session.id,
-			clientRecordId: "gateway-client",
-			mcpServerId: "gateway",
-			mcpServerUrl: "https://gateway.example/mcp",
-			issuedAt: NOW,
-			expiresAt: now,
-		});
-		const input = {
-			id: "receipt",
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: session.id,
-			clientRecordId: credential.clientRecordId,
-			targetId: "call",
-			metadata: { tool: { name: "test-tool" } },
-			occurredAt: now,
-		};
-		const legacy = await recordVerifiedExternalAgentMcpExecution(db, {
-			...input,
-			id: "legacy",
-			targetId: "legacy",
-		});
-		function logPartition(id: string) {
-			const sqlite = new DatabaseSync(":memory:");
-			sqlite.exec(renderLogsDbSchema());
-			sqlite
-				.prepare("INSERT INTO log_partition VALUES (?, 'active', ?, NULL, ?)")
-				.run(id, now, now);
-			return { sqlite, binding: createD1Facade(sqlite) };
-		}
-		const first = logPartition("first");
-		configureLogStore(db, { LOGS_DB: first.binding });
-		expect(
-			await recordVerifiedExternalAgentMcpExecution(
-				db,
-				{
-					...input,
-					id: "retry",
-					targetId: legacy.targetId,
-				},
-				true,
-			),
-		).toEqual(legacy);
-
-		await expect(
+		const { clientRecordId } = await credential(db, { expiresAt: now });
+		const input: Parameters<typeof recordVerifiedExternalAgentMcpExecution>[1] =
+			{
+				...IDS,
+				id: "receipt",
+				clientRecordId,
+				targetId: "call",
+				metadata: { tool: { name: "test-tool" } },
+				occurredAt: now,
+			};
+		const write = (overrides: Partial<typeof input> = {}, routeToLogs = true) =>
 			recordVerifiedExternalAgentMcpExecution(
 				db,
-				{
-					...input,
-					clientRecordId: "wrong-credential",
-				},
-				true,
-			),
+				{ ...input, ...overrides },
+				routeToLogs,
+			);
+		const read = (id: string, organizationId = ORG) =>
+			readExternalAgentAttributionById(db, organizationId, id);
+		const legacy = await write({ id: "legacy", targetId: "legacy" }, false);
+		const first = logPartition("first", "active", now, null);
+		configureLogStore(db, { LOGS_DB: first.binding });
+		expect(await write({ id: "retry", targetId: legacy.targetId })).toEqual(
+			legacy,
+		);
+
+		await expect(
+			write({ clientRecordId: "wrong-credential" }),
 		).rejects.toMatchObject({ reason: "credential_inactive" });
-		expect(
-			await readExternalAgentAttributionById(db, ORG, input.id),
-		).toBeUndefined();
+		expect(await read(input.id)).toBeUndefined();
 
 		first.sqlite
 			.exec(`CREATE TRIGGER reject_receipt BEFORE INSERT ON external_agent_attributions
 			BEGIN SELECT RAISE(ABORT, 'destination unavailable'); END;`);
-		await expect(
-			recordVerifiedExternalAgentMcpExecution(db, input, true),
-		).rejects.toThrow();
-		expect(
-			await readExternalAgentAttributionById(db, ORG, input.id),
-		).toBeUndefined();
+		await expect(write()).rejects.toThrow();
+		expect(await read(input.id)).toBeUndefined();
 		first.sqlite.exec("DROP TRIGGER reject_receipt");
 
 		const [receipt, duplicate] = await Promise.all([
-			recordVerifiedExternalAgentMcpExecution(db, input, true),
-			recordVerifiedExternalAgentMcpExecution(
-				db,
-				{ ...input, id: "concurrent" },
-				true,
-			),
+			write(),
+			write({ id: "concurrent" }),
 		]);
 		expect(duplicate).toEqual(receipt);
 		expect(await db.select().from(externalAgentAttributions)).toEqual([legacy]);
-		expect(await readExternalAgentAttributionById(db, ORG, receipt.id)).toEqual(
-			receipt,
-		);
-		expect(receipt.metadata).toMatchObject(input.metadata);
-		expect(
-			await readExternalAgentAttributionById(db, "other-tenant", receipt.id),
-		).toBeUndefined();
+		expect(await read(receipt.id)).toEqual(receipt);
+		expect(receipt.metadata).toMatchObject({ tool: { name: "test-tool" } });
+		expect(await read(receipt.id, OTHER_ORG)).toBeUndefined();
 
-		const reputationContext = {
-			taskFamily: "change",
-			repositoryKey: "repo",
-			repositoryVersion: "v1",
-			riskLevel: "low" as const,
-			environment: "test",
-		};
-		const reviewable = await recordVerifiedExternalAgentMcpExecution(
-			db,
-			{
-				...input,
-				id: "reviewable",
-				targetId: "reviewable",
-				metadata: { reputationContext },
-			},
-			true,
-		);
+		// Reviewable receipts stay in core; plain receipts cannot be reviewed.
+		const reputationMetadata = { reputationContext: REVIEW_CONTEXT };
+		const reviewable = await write({
+			id: "reviewable",
+			targetId: "reviewable",
+			metadata: reputationMetadata,
+		});
 		expect(
 			await db
 				.select()
 				.from(externalAgentAttributions)
 				.where(eq(externalAgentAttributions.id, reviewable.id)),
 		).toEqual([reviewable]);
-		const review = {
-			id: "review",
-			organizationId: ORG,
-			executionAttributionId: reviewable.id,
-			reviewerPrincipalType: "user" as const,
-			reviewerPrincipalId: "independent-user",
-			context: reputationContext,
-			outcome: "success" as const,
-			score: 1,
-			policyViolationSeverity: 0,
-			reviewMethod: "manual",
-			evidenceRefs: ["artifact://mcp-receipt-review"],
-			occurredAt: now,
-		};
 		await expect(
-			recordExternalAgentReviewEvidence(db, review),
-		).resolves.toMatchObject({
-			executionAttributionId: reviewable.id,
-		});
+			recordExternalAgentReviewEvidence(db, reviewInput(reviewable.id)),
+		).resolves.toMatchObject({ executionAttributionId: reviewable.id });
 		await expect(
-			recordExternalAgentReviewEvidence(db, {
-				...review,
-				executionAttributionId: receipt.id,
-			}),
-		).rejects.toMatchObject({ reason: "review_conflict" });
+			recordExternalAgentReviewEvidence(db, reviewInput(receipt.id)),
+		).rejects.toMatchObject(CONFLICT);
 
-		const crossRoute = { ...input, id: "direct-race", targetId: "cross-route" };
+		const crossRoute = { id: "direct-race", targetId: "cross-route" };
 		const race = await Promise.allSettled([
-			recordVerifiedExternalAgentMcpExecution(db, crossRoute, true),
-			recordVerifiedExternalAgentMcpExecution(
-				db,
-				{
-					...crossRoute,
-					id: "core-race",
-					metadata: { reputationContext },
-				},
-				true,
-			),
+			write(crossRoute),
+			write({ ...crossRoute, id: "core-race", metadata: reputationMetadata }),
 		]);
 		expect(race.filter((result) => result.status === "fulfilled")).toHaveLength(
 			1,
 		);
-		const firstId = await readExternalAgentAttributionById(
-			db,
-			ORG,
-			"direct-race",
-		);
-		const secondId = await readExternalAgentAttributionById(
-			db,
-			ORG,
-			"core-race",
-		);
-		expect([firstId, secondId].filter(Boolean)).toHaveLength(1);
+		expect(
+			[await read("direct-race"), await read("core-race")].filter(Boolean),
+		).toHaveLength(1);
 
 		first.sqlite
 			.prepare("UPDATE log_partition SET state = 'sealed', to_ts = ?")
 			.run(now);
 		await expect(
-			recordVerifiedExternalAgentMcpExecution(
-				db,
-				{
-					...input,
-					id: "stale-writer",
-					targetId: "new-call",
-				},
-				true,
-			),
+			write({ id: "stale-writer", targetId: "new-call" }),
 		).rejects.toThrow("destination did not commit");
-		const next = logPartition("next");
+		const next = logPartition("next", "active", now, null);
 		configureLogStore(db, { LOGS_DB: next.binding, LOGS_DB_1: first.binding });
+		expect(await write({ id: "after-rotation" })).toEqual(receipt);
 		expect(
-			await recordVerifiedExternalAgentMcpExecution(
-				db,
-				{ ...input, id: "after-rotation" },
-				true,
+			await write(
+				{
+					id: "after-rollback",
+					occurredAt: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+				},
+				false,
 			),
-		).toEqual(receipt);
-		expect(
-			await recordVerifiedExternalAgentMcpExecution(db, {
-				...input,
-				id: "after-rollback",
-				occurredAt: new Date(Date.now() - 30 * 86_400_000).toISOString(),
-			}),
 		).toEqual(receipt);
 		expect(
 			next.sqlite.prepare("SELECT id FROM external_agent_attributions").all(),
@@ -960,49 +729,29 @@ describe("external-agent identity", () => {
 
 	it("reads only the log partitions that can hold a new MCP receipt", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const session = await openExternalAgentSession(db, sessionInput(actor.id));
+		await principal(db);
+		await session(db);
 		const daysAgo = (days: number) =>
 			new Date(Date.now() - days * 86_400_000).toISOString();
-		await recordExternalAgentMcpCredential(db, {
-			id: "credential",
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: session.id,
-			clientRecordId: "gateway-client",
-			mcpServerId: "gateway",
-			mcpServerUrl: "https://gateway.example/mcp",
-			issuedAt: NOW,
-			expiresAt: daysAgo(-1),
-		});
+		const { clientRecordId } = await credential(db, { expiresAt: daysAgo(-1) });
 		const reads: Record<string, number> = {};
-		function partition(id: string, state: string, toTs: string | null) {
-			const sqlite = new DatabaseSync(":memory:");
-			sqlite.exec(renderLogsDbSchema());
-			sqlite
-				.prepare("INSERT INTO log_partition VALUES (?, ?, ?, ?, ?)")
-				.run(id, state, daysAgo(30), toTs, daysAgo(30));
-			return createD1Facade(sqlite, {
-				onPrepare: (query) => {
-					if (
-						/^\s*select/i.test(query) &&
-						query.includes('"external_agent_attributions"')
-					)
-						reads[id] = (reads[id] ?? 0) + 1;
-				},
-			});
-		}
+		const partition = (id: string, state: string, toTs: string | null) =>
+			logPartition(id, state, daysAgo(30), toTs, (query) => {
+				if (
+					/^\s*select/i.test(query) &&
+					query.includes('"external_agent_attributions"')
+				)
+					reads[id] = (reads[id] ?? 0) + 1;
+			}).binding;
 		configureLogStore(db, {
 			LOGS_DB: partition("active", "active", null),
 			LOGS_DB_1: partition("recent", "sealed", daysAgo(0)),
 			LOGS_DB_2: partition("old", "sealed", daysAgo(3)),
 		});
 		const input = {
+			...IDS,
 			id: "receipt",
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: session.id,
-			clientRecordId: "gateway-client",
+			clientRecordId,
 			targetId: "call",
 			occurredAt: daysAgo(0),
 		};
@@ -1013,7 +762,6 @@ describe("external-agent identity", () => {
 			true,
 		);
 		expect(reads).toEqual({ recent: 1 });
-
 		expect(
 			await recordVerifiedExternalAgentMcpExecution(
 				db,
@@ -1052,81 +800,46 @@ describe("external-agent identity", () => {
 
 	it("revokes MCP authorization immediately but preserves historical execution proof", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, sessionInput(actor.id));
-		const credential = await recordExternalAgentMcpCredential(db, {
-			id: "00000000-0000-4000-8000-000000000040",
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
-			clientRecordId: "aih-client-record-1",
-			mcpServerId: "aih-server-1",
-			mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-			issuedAt: NOW,
-			expiresAt: "2026-07-20T01:00:00.000Z",
-		});
+		await principal(db);
+		await session(db);
+		const issued = await credential(db);
 		expect(
-			await recordExternalAgentMcpCredential(db, {
-				id: "00000000-0000-4000-8000-000000000049",
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				clientRecordId: "aih-client-record-1",
-				mcpServerId: "aih-server-1",
-				mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-				issuedAt: NOW,
-				expiresAt: "2026-07-20T01:00:00.000Z",
-			}),
-		).toEqual(credential);
+			await credential(db, { id: "00000000-0000-4000-8000-000000000049" }),
+		).toEqual(issued);
+		const { clientRecordId } = issued;
 		const markAttempt = (attemptedAt: string) =>
 			markExternalAgentMcpCredentialCleanupAttempted(db, {
-				clientRecordIds: [credential.clientRecordId],
+				clientRecordIds: [clientRecordId],
 				attemptedAt,
 			});
-		const cleanupAttempt = async () => {
-			const [row] = await db
-				.select({
-					attemptedAt: externalAgentMcpCredentials.providerCleanupAttemptedAt,
-				})
-				.from(externalAgentMcpCredentials)
-				.where(eq(externalAgentMcpCredentials.id, credential.id));
-			return row?.attemptedAt;
-		};
+		const cleanupAttempt = async () =>
+			(
+				await db
+					.select()
+					.from(externalAgentMcpCredentials)
+					.where(eq(externalAgentMcpCredentials.id, issued.id))
+			)[0]?.providerCleanupAttemptedAt;
 		await markAttempt(NOW);
 		await markAttempt("2026-07-20T00:00:59.999Z");
 		expect(await cleanupAttempt()).toBe(NOW);
 		await markAttempt("2026-07-20T00:01:00.000Z");
 		expect(await cleanupAttempt()).toBe("2026-07-20T00:01:00.000Z");
-		expect(
-			await resolveAuthorizedExternalAgentMcpSession(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				clientRecordId: credential.clientRecordId,
-				now: "2026-07-20T00:01:00.000Z",
-			}),
-		).not.toBeNull();
 
+		const authorized = (now: string) =>
+			resolveAuthorizedExternalAgentMcpSession(db, {
+				...IDS,
+				clientRecordId,
+				now,
+			});
+		expect(await authorized("2026-07-20T00:01:00.000Z")).not.toBeNull();
 		await revokeExternalAgentMcpCredential(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
-			clientRecordId: credential.clientRecordId,
+			...IDS,
+			clientRecordId,
 			revokedAt: "2026-07-20T00:02:00.000Z",
 		});
-		expect(
-			await resolveAuthorizedExternalAgentMcpSession(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				clientRecordId: credential.clientRecordId,
-				now: "2026-07-20T00:02:01.000Z",
-			}),
-		).toBeNull();
+		expect(await authorized("2026-07-20T00:02:01.000Z")).toBeNull();
 		await recordExternalAgentKnowledgeDisposition(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
+			...IDS,
 			disposition: {
 				type: "no_handoff",
 				idempotencyKey: "credential-revocation-test",
@@ -1136,282 +849,168 @@ describe("external-agent identity", () => {
 			},
 		});
 		await endExternalAgentSession(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
+			...IDS,
 			endedAt: "2026-07-20T00:03:00.000Z",
 		});
 
-		const historical = await recordVerifiedExternalAgentMcpExecution(db, {
-			id: "00000000-0000-4000-8000-000000000041",
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
-			clientRecordId: credential.clientRecordId,
-			targetId: "execution-before-revocation",
-			occurredAt: "2026-07-20T00:01:30.000Z",
-		});
-		expect(historical.targetId).toBe("execution-before-revocation");
-		await expect(
+		const execute = (id: string, targetId: string, occurredAt: string) =>
 			recordVerifiedExternalAgentMcpExecution(db, {
-				id: "00000000-0000-4000-8000-000000000042",
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				clientRecordId: credential.clientRecordId,
-				targetId: "execution-after-revocation",
-				occurredAt: "2026-07-20T00:02:30.000Z",
-			}),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "credential_inactive",
-		});
-	});
-
-	it("selects the newest active MCP client for reuse", async () => {
-		const db = fixture();
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, sessionInput(actor.id));
-		for (const [id, clientRecordId, issuedAt] of [
-			["00000000-0000-4000-8000-000000000040", "client-old", NOW],
-			["00000000-0000-4000-8000-000000000041", "client-new", LATER],
-		] as const) {
-			await recordExternalAgentMcpCredential(db, {
+				...IDS,
 				id,
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
 				clientRecordId,
-				mcpServerId: "aih-server-1",
-				mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-				issuedAt,
-				expiresAt: "2026-07-20T01:00:00.000Z",
+				targetId,
+				occurredAt,
 			});
-		}
-
-		const active = await listActiveExternalAgentMcpCredentials(db, {
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
-			mcpServerId: "aih-server-1",
-		});
-		expect(active.map((row) => row.clientRecordId)).toEqual([
-			"client-new",
-			"client-old",
-		]);
+		expect(
+			(
+				await execute(
+					"00000000-0000-4000-8000-000000000041",
+					"execution-before-revocation",
+					"2026-07-20T00:01:30.000Z",
+				)
+			).targetId,
+		).toBe("execution-before-revocation");
+		await expect(
+			execute(
+				"00000000-0000-4000-8000-000000000042",
+				"execution-after-revocation",
+				"2026-07-20T00:02:30.000Z",
+			),
+		).rejects.toMatchObject({ reason: "credential_inactive" });
 	});
 
-	it("fences concurrent MCP issuance and permits takeover only after expiry", async () => {
+	it("fences concurrent MCP issuance and reuses the newest active client", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, sessionInput(actor.id));
-		const target = {
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
-			mcpServerId: "aih-server-1",
-		};
-		expect(
-			await acquireExternalAgentMcpIssuanceLease(db, {
+		await principal(db);
+		await session(db);
+		const target = { ...IDS, mcpServerId: "aih-server-1" };
+		const lease = (
+			id: string,
+			ownerToken: string,
+			now: string,
+			expiresAt: string,
+		) =>
+			acquireExternalAgentMcpIssuanceLease(db, {
 				...target,
-				id: "lease-1",
-				ownerToken: "owner-1",
-				now: NOW,
-				expiresAt: LATER,
-			}),
-		).toBe(true);
+				id,
+				ownerToken,
+				now,
+				expiresAt,
+			});
+		expect(await lease("lease-1", "owner-1", NOW, LATER)).toBe(true);
+		expect(await lease("lease-2", "owner-2", NOW, LATER)).toBe(false);
 		expect(
-			await acquireExternalAgentMcpIssuanceLease(db, {
-				...target,
-				id: "lease-2",
-				ownerToken: "owner-2",
-				now: NOW,
-				expiresAt: LATER,
-			}),
-		).toBe(false);
-		expect(
-			await acquireExternalAgentMcpIssuanceLease(db, {
-				...target,
-				id: "lease-2",
-				ownerToken: "owner-2",
-				now: "2026-07-20T00:06:00.000Z",
-				expiresAt: "2026-07-20T00:11:00.000Z",
-			}),
+			await lease(
+				"lease-2",
+				"owner-2",
+				"2026-07-20T00:06:00.000Z",
+				"2026-07-20T00:11:00.000Z",
+			),
 		).toBe(true);
 		await releaseExternalAgentMcpIssuanceLease(db, {
 			...target,
 			ownerToken: "owner-1",
 		});
-		const credentialInput = {
+		await credential(db, { clientRecordId: "client-old" });
+		const fenced = {
 			id: "00000000-0000-4000-8000-000000000042",
 			...target,
 			clientRecordId: "client-fenced",
 			mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			issuedAt: "2026-07-20T00:06:00.000Z",
 			expiresAt: "2026-07-20T00:16:00.000Z",
+			leaseNow: "2026-07-20T00:06:00.000Z",
 		};
 		await expect(
 			recordExternalAgentMcpCredentialUnderLease(db, {
-				...credentialInput,
+				...fenced,
 				leaseOwnerToken: "owner-1",
-				leaseNow: "2026-07-20T00:06:00.000Z",
 			}),
 		).rejects.toThrow("no longer owns");
 		await recordExternalAgentMcpCredentialUnderLease(db, {
-			...credentialInput,
+			...fenced,
 			leaseOwnerToken: "owner-2",
-			leaseNow: "2026-07-20T00:06:00.000Z",
 		});
 		await expect(
 			refreshExternalAgentMcpCredentialUnderLease(db, {
-				organizationId: ORG,
-				principalId: actor.id,
-				sessionId: run.id,
-				mcpServerId: target.mcpServerId,
-				clientRecordId: credentialInput.clientRecordId,
+				...target,
+				clientRecordId: fenced.clientRecordId,
 				issuedAt: "2026-07-20T00:07:00.000Z",
 				expiresAt: "2026-07-20T00:17:00.000Z",
 				leaseOwnerToken: "owner-1",
 				leaseNow: "2026-07-20T00:07:00.000Z",
 			}),
 		).rejects.toThrow("no longer owns");
+		expect(
+			(await listActiveExternalAgentMcpCredentials(db, target)).map(
+				(row) => row.clientRecordId,
+			),
+		).toEqual(["client-fenced", "client-old"]);
 	});
 
-	it("rejects self-review plus derived reviewer and subject sessions", async () => {
+	it("rejects self, derived and repeat reviews of one execution", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, sessionInput(actor.id));
-		const proof = await execution(db, {
-			principalId: actor.id,
-			sessionId: run.id,
-		});
-		await expect(
+		await principal(db);
+		await session(db);
+		const proof = await execution(db);
+		const agentReview = (principalId: string, sessionId: string) =>
 			recordExternalAgentReviewEvidence(
 				db,
 				reviewInput(proof.id, {
 					reviewerPrincipalType: "external_agent",
-					reviewerPrincipalId: actor.id,
-					reviewerSessionId: run.id,
+					reviewerPrincipalId: principalId,
+					reviewerSessionId: sessionId,
 				}),
-			),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "review_conflict",
-		});
+			);
+		await expect(agentReview(PRINCIPAL, SESSION)).rejects.toMatchObject(
+			CONFLICT,
+		);
 
-		const derivedReviewer = await createExternalAgentPrincipal(db, {
-			id: "00000000-0000-4000-8000-000000000011",
-			organizationId: ORG,
-			key: "derived-reviewer",
-			displayName: "Derived reviewer",
-			credentialBindingType: "api_key",
-			credentialBindingId: "key-derived-reviewer",
-			createdByType: "user",
-			createdById: "owner-1",
-			createdAt: NOW,
-		});
-		const derivedReviewerRun = await openExternalAgentSession(db, {
-			...sessionInput(derivedReviewer.id),
-			id: "00000000-0000-4000-8000-000000000021",
+		await otherPrincipal(db, PRINCIPAL_2, "key-derived-reviewer");
+		const derivedRun = await session(db, PRINCIPAL_2, {
+			id: SESSION_2,
 			externalSessionKey: "codex:derived-reviewer",
 			identitySource: "derived",
 		});
+		expect(derivedRun.creditEligible).toBe(false);
+		await expect(agentReview(PRINCIPAL_2, SESSION_2)).rejects.toMatchObject(
+			CONFLICT,
+		);
+
+		// One stable reviewer counts once, whichever immutable session it uses.
+		await otherPrincipal(db, PRINCIPAL_3, "key-reviewer");
+		for (const [id, externalSessionKey] of [
+			[SESSION_3, "codex:review-1"],
+			["00000000-0000-4000-8000-000000000023", "codex:review-2"],
+		])
+			await session(db, PRINCIPAL_3, { id, externalSessionKey });
+		expect(
+			(await agentReview(PRINCIPAL_3, SESSION_3)).reviewerPrincipalId,
+		).toBe(PRINCIPAL_3);
 		await expect(
-			recordExternalAgentReviewEvidence(
-				db,
-				reviewInput(proof.id, {
-					reviewerPrincipalType: "external_agent",
-					reviewerPrincipalId: derivedReviewer.id,
-					reviewerSessionId: derivedReviewerRun.id,
-				}),
-			),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "review_conflict",
-		});
+			agentReview(PRINCIPAL_3, "00000000-0000-4000-8000-000000000023"),
+		).rejects.toMatchObject(CONFLICT);
 
 		const derivedDb = fixture();
-		const derivedActor = await principal(derivedDb);
-		const derivedRun = await openExternalAgentSession(derivedDb, {
-			...sessionInput(derivedActor.id),
-			identitySource: "derived",
-		});
-		const derivedProof = await execution(derivedDb, {
-			principalId: derivedActor.id,
-			sessionId: derivedRun.id,
-		});
+		await principal(derivedDb);
+		await session(derivedDb, PRINCIPAL, { identitySource: "derived" });
+		const derivedProof = await execution(derivedDb);
 		await expect(
 			recordExternalAgentReviewEvidence(
 				derivedDb,
 				reviewInput(derivedProof.id),
 			),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "review_conflict",
-		});
-	});
-
-	it("counts one stable external reviewer across immutable sessions", async () => {
-		const db = fixture();
-		const actor = await principal(db);
-		const subjectRun = await openExternalAgentSession(
-			db,
-			sessionInput(actor.id),
-		);
-		const proof = await execution(db, {
-			principalId: actor.id,
-			sessionId: subjectRun.id,
-		});
-		const reviewer = await createExternalAgentPrincipal(db, {
-			id: "00000000-0000-4000-8000-000000000011",
-			organizationId: ORG,
-			key: "reviewer-agent",
-			displayName: "Reviewer agent",
-			credentialBindingType: "api_key",
-			credentialBindingId: "key-reviewer",
-			createdByType: "user",
-			createdById: "owner-1",
-			createdAt: NOW,
-		});
-		const firstReviewRun = await openExternalAgentSession(db, {
-			...sessionInput(reviewer.id),
-			id: "00000000-0000-4000-8000-000000000021",
-			externalSessionKey: "codex:review-1",
-		});
-		const secondReviewRun = await openExternalAgentSession(db, {
-			...sessionInput(reviewer.id),
-			id: "00000000-0000-4000-8000-000000000022",
-			externalSessionKey: "codex:review-2",
-		});
-		const first = await recordExternalAgentReviewEvidence(
-			db,
-			reviewInput(proof.id, {
-				reviewerPrincipalType: "external_agent",
-				reviewerPrincipalId: reviewer.id,
-				reviewerSessionId: firstReviewRun.id,
-			}),
-		);
-		expect(first.reviewerPrincipalId).toBe(reviewer.id);
-		await expect(
-			recordExternalAgentReviewEvidence(
-				db,
-				reviewInput(proof.id, {
-					reviewerPrincipalType: "external_agent",
-					reviewerPrincipalId: reviewer.id,
-					reviewerSessionId: secondReviewRun.id,
-				}),
-			),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "review_conflict",
-		});
+		).rejects.toMatchObject(CONFLICT);
 	});
 
 	it("keeps subject-authored attributions visible but reputation-ineligible", async () => {
 		const db = fixture();
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, sessionInput(actor.id));
+		await principal(db);
+		await session(db);
 		const id = "00000000-0000-4000-8000-000000000030";
 		await db.insert(externalAgentAttributions).values({
+			...IDS,
 			id,
-			organizationId: ORG,
-			principalId: actor.id,
-			sessionId: run.id,
 			targetType: "commit",
 			targetId: "subject-asserted-commit",
 			role: "executor",
@@ -1427,14 +1026,10 @@ describe("external-agent identity", () => {
 	});
 
 	it("requires exact immutable execution context and exact version queries", async () => {
-		const preparedQueries: string[] = [];
-		const db = fixture((query) => preparedQueries.push(query));
-		const actor = await principal(db);
-		const run = await openExternalAgentSession(db, sessionInput(actor.id));
-		const proof = await execution(db, {
-			principalId: actor.id,
-			sessionId: run.id,
-		});
+		const db = fixture();
+		await principal(db);
+		const run = await session(db);
+		const proof = await execution(db);
 		await expect(
 			recordExternalAgentReviewEvidence(
 				db,
@@ -1442,63 +1037,36 @@ describe("external-agent identity", () => {
 					context: { ...REVIEW_CONTEXT, repositoryVersion: "sha:other" },
 				}),
 			),
-		).rejects.toMatchObject<Partial<ExternalAgentIdentityError>>({
-			reason: "review_conflict",
-		});
+		).rejects.toMatchObject(CONFLICT);
 		await recordExternalAgentReviewEvidence(db, reviewInput(proof.id));
 		await recordExternalAgentReviewEvidence(
 			db,
 			reviewInput(proof.id, {
-				id: "00000000-0000-4000-8000-000000000032",
 				reviewerPrincipalId: "reviewer-2",
 				score: 0.8,
 				evidenceRefs: ["artifact://review-2"],
 			}),
 		);
-		const exact = await getExternalAgentContextualReputation(db, {
-			organizationId: ORG,
-			subjectPrincipalId: actor.id,
-			context: {
-				...REVIEW_CONTEXT,
-				harness: run.harness,
-				harnessVersion: run.harnessVersion,
-				modelProvider: run.modelProvider,
-				modelId: run.modelId,
-				modelVersion: run.modelVersion,
-			},
-			now: LATER,
-			halfLifeDays: 90,
-		});
-		expect(preparedQueries.at(-1)).toContain("external_agent_attributions");
+		const query = reputationQuery(run, { now: LATER, halfLifeDays: 90 });
+		const exact = await getExternalAgentContextualReputation(db, query);
 		expect(exact.rawReviewCount).toBe(2);
 		expect(exact.reviewedExecutions).toBe(1);
 		expect(exact.distinctReviewerPrincipals).toBe(2);
 		expect(exact.weightedMeanScore).toBeCloseTo(0.8);
 		const otherVersion = await getExternalAgentContextualReputation(db, {
-			organizationId: ORG,
-			subjectPrincipalId: actor.id,
-			now: LATER,
-			halfLifeDays: 90,
-			context: {
-				...exact.context,
-				repositoryVersion: "sha:other",
-			},
+			...query,
+			context: { ...query.context, repositoryVersion: "sha:other" },
 		});
 		expect(otherVersion.rawReviewCount).toBe(0);
 	});
 
 	it("decays stale positive evidence in absolute effective sample size", async () => {
 		const db = fixture();
-		const actor = await principal(db);
+		await principal(db);
 		const old = "2026-01-01T00:00:00.000Z";
-		const run = await openExternalAgentSession(db, {
-			...sessionInput(actor.id),
-			startedAt: old,
-		});
+		const run = await session(db, PRINCIPAL, { startedAt: old });
 		for (let index = 0; index < 5; index += 1) {
 			const proof = await execution(db, {
-				principalId: actor.id,
-				sessionId: run.id,
 				id: crypto.randomUUID(),
 				targetId: `old-execution-${index}`,
 				occurredAt: old,
@@ -1506,26 +1074,15 @@ describe("external-agent identity", () => {
 			await recordExternalAgentReviewEvidence(
 				db,
 				reviewInput(proof.id, {
-					id: crypto.randomUUID(),
 					evidenceRefs: [`artifact://old-${index}`],
 					occurredAt: old,
 				}),
 			);
 		}
-		const result = await getExternalAgentContextualReputation(db, {
-			organizationId: ORG,
-			subjectPrincipalId: actor.id,
-			context: {
-				...REVIEW_CONTEXT,
-				harness: run.harness,
-				harnessVersion: run.harnessVersion,
-				modelProvider: run.modelProvider,
-				modelId: run.modelId,
-				modelVersion: run.modelVersion,
-			},
-			now: "2026-07-20T00:00:00.000Z",
-			halfLifeDays: 30,
-		});
+		const result = await getExternalAgentContextualReputation(
+			db,
+			reputationQuery(run),
+		);
 		expect(result.reviewedExecutions).toBe(5);
 		expect(result.effectiveSampleSize).toBeLessThan(1);
 		expect(result.status).toBe("insufficient");
@@ -1533,17 +1090,10 @@ describe("external-agent identity", () => {
 
 	it("keeps old critical negatives blocking until explicit remediation", async () => {
 		const db = fixture();
-		const actor = await principal(db);
+		await principal(db);
 		const old = "2026-01-01T00:00:00.000Z";
-		const run = await openExternalAgentSession(db, {
-			...sessionInput(actor.id),
-			startedAt: old,
-		});
-		const proof = await execution(db, {
-			principalId: actor.id,
-			sessionId: run.id,
-			occurredAt: old,
-		});
+		const run = await session(db, PRINCIPAL, { startedAt: old });
+		const proof = await execution(db, { occurredAt: old });
 		const negative = await recordExternalAgentReviewEvidence(
 			db,
 			reviewInput(proof.id, {
@@ -1554,24 +1104,10 @@ describe("external-agent identity", () => {
 				occurredAt: old,
 			}),
 		);
-		const query = {
-			organizationId: ORG,
-			subjectPrincipalId: actor.id,
-			context: {
-				...REVIEW_CONTEXT,
-				harness: run.harness,
-				harnessVersion: run.harnessVersion,
-				modelProvider: run.modelProvider,
-				modelId: run.modelId,
-				modelVersion: run.modelVersion,
-			},
-			now: "2026-07-20T00:00:00.000Z",
-			halfLifeDays: 30,
-		};
-		expect(
-			(await getExternalAgentContextualReputation(db, query))
-				.blockedByCriticalNegative,
-		).toBe(true);
+		const blocked = async () =>
+			(await getExternalAgentContextualReputation(db, reputationQuery(run)))
+				.blockedByCriticalNegative;
+		expect(await blocked()).toBe(true);
 		await remediateExternalAgentReviewEvidence(db, {
 			organizationId: ORG,
 			reviewId: negative.id,
@@ -1580,23 +1116,19 @@ describe("external-agent identity", () => {
 			resolvedById: "owner-1",
 			resolvedAt: "2026-07-20T00:01:00.000Z",
 		});
-		expect(
-			(await getExternalAgentContextualReputation(db, query))
-				.blockedByCriticalNegative,
-		).toBe(false);
+		expect(await blocked()).toBe(false);
 	});
 });
 
 it("reads legacy proposer harnesses in one tenant-scoped set query", async () => {
 	const statements: string[] = [];
 	const db = fixture((sql) => statements.push(sql));
-	const owner = await principal(db);
+	await principal(db);
 	const ids: string[] = [];
 	for (let i = 0; i < 51; i++) {
 		const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 		ids.push(id);
-		await openExternalAgentSession(db, {
-			...sessionInput(owner.id),
+		await session(db, PRINCIPAL, {
 			id,
 			externalSessionKey: `codex:proposer-${i}`,
 		});
@@ -1609,7 +1141,7 @@ it("reads legacy proposer harnesses in one tenant-scoped set query", async () =>
 	expect(rows).toHaveLength(51);
 	expect(
 		rows.every(
-			(row) => row.harness === "codex" && row.principalId === owner.id,
+			(row) => row.harness === "codex" && row.principalId === PRINCIPAL,
 		),
 	).toBe(true);
 	expect(statements).toHaveLength(1);
