@@ -40,19 +40,22 @@ import {
 	isOwnerApprovalReplayCall,
 	ownerToolApproval,
 } from "./owner-tool-approval";
+import { callerIsAgent, checkApprovalCaller } from "./approval-caller-checks";
 import {
-	callerIsAgent,
-	checkApprovalCaller,
 	lookupGrantStage,
 	replayHomeApprovalStage,
 	replayOwnerApprovalStage,
+} from "./approval-grant-replay";
+import {
 	automaticApprovalChecks,
 	checkPolicyCandidates,
-	classifyApproval,
-	checkPlatformAuthorization,
+} from "./approval-automatic";
+import { classifyApproval } from "./approval-classify";
+import { checkPlatformAuthorization } from "./approval-platform-authorization";
+import {
 	requestDestructiveConfirmation,
 	checkStatelessConfirmation,
-} from "./destructive-approval-stages";
+} from "./approval-confirmation";
 
 export async function requireDestructiveToolApproval(
 	agent: ApprovalContext,
