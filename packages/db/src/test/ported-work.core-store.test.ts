@@ -781,11 +781,11 @@ for (const store of ["d1", "postgres"] as const)
 					const page = await readCommitAliasCountPage(db, location, "zzzz");
 					expect(page).toEqual([]);
 				}
-				const attemptPage = await readCommitAliasCountPage(
-					db,
-					"work_attempts.metadata",
-					"",
-				);
+				// The shared store also holds scorecard Attempts from earlier tests,
+				// so keep only this fixture's rows.
+				const attemptPage = (
+					await readCommitAliasCountPage(db, "work_attempts.metadata", "")
+				).filter((row) => row.id.startsWith("ca2-"));
 				expect(attemptPage).toHaveLength(1);
 				expect(attemptPage[0]?.id).toBe("ca2-att");
 				expect(attemptPage[0]?.state).toBe("running");
