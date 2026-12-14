@@ -66,6 +66,7 @@ import {
 	createCatalogVectorClient,
 	deleteCatalogApp as deleteCatalogSearchItem,
 } from "@tedix/db/vector/catalog";
+import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { syncCatalogToolsToApp } from "@tedix/db/queries/catalog/sync-tools-to-app";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/health-metrics";
@@ -1077,6 +1078,7 @@ const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 			// The search index holds the listing text; the index sync only
 			// re-adds enabled rows, so one delete keeps it out.
 			const vectorClient = createCatalogVectorClient(context.env);
+			using _released = releaseOnExit(vectorClient);
 			if (vectorClient) await deleteCatalogSearchItem(vectorClient, id);
 			return null;
 		}

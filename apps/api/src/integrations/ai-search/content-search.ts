@@ -1,3 +1,4 @@
+import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { contentSearchInstanceId } from "./content-index";
 
@@ -66,9 +67,11 @@ export async function searchContent(
 	}
 
 	try {
-		const result = await env.CONTENT_AI_SEARCH.get(
+		const instance = env.CONTENT_AI_SEARCH.get(
 			contentSearchInstanceId(options.appId),
-		).search({
+		);
+		using _released = releaseOnExit(instance);
+		const result = await instance.search({
 			query,
 			ai_search_options: {
 				retrieval: {

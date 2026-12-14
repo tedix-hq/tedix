@@ -7,6 +7,7 @@ import {
 	upsertContentSourceDocument,
 } from "@tedix/db/queries/content-sources";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 
 const CONTENT_METADATA_FIELDS = [
 	{ field_name: "canonicalUrl", data_type: "text" as const },
@@ -67,6 +68,7 @@ async function getOrCreateContentSearchInstance(
 ): Promise<AiSearchInstance> {
 	const id = contentSearchInstanceId(appId);
 	const existing = namespace.get(id);
+	let reuse = false;
 	try {
 		const info = await existing.info();
 		const fieldNames = new Set(
@@ -98,12 +100,16 @@ async function getOrCreateContentSearchInstance(
 					: {}),
 			});
 		}
+		reuse = true;
 		return existing;
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		if (!message.includes("ai_search_not_found")) {
 			throw error;
 		}
+	} finally {
+		// The caller owns the handle it receives; any other one is released here.
+		if (!reuse) releaseOnExit(existing)[Symbol.dispose]();
 	}
 
 	try {
@@ -121,6 +127,7 @@ async function getOrCreateContentSearchInstance(
 		try {
 			await raced.info();
 		} catch {
+			releaseOnExit(raced)[Symbol.dispose]();
 			throw createError;
 		}
 		return raced;
@@ -265,6 +272,7 @@ export async function indexContentDocument(
 			env.CONTENT_AI_SEARCH,
 			input.appId,
 		);
+		using _released = releaseOnExit(instance);
 		// AI Search indexing is asynchronous. Persist the accepted item immediately
 		// instead of holding the ingestion step open while the projection is built:
 		// production indexing can outlive a Worker request, even though the upload

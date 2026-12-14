@@ -15,6 +15,8 @@
  * 4. Fetch full app details from D1 by ID
  */
 
+import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -187,6 +189,7 @@ const AI_SEARCH_INSTANCE_NAME = "catalog";
 /**
  * Get the AI Search instance for catalog search.
  * Returns null if the AI_SEARCH binding is not configured (graceful degradation).
+ * The instance is an RPC stub in workerd: the caller releases it when done.
  */
 export function createCatalogVectorClient(env: {
 	AI_SEARCH?: CatalogAiSearchNamespace;
@@ -211,6 +214,8 @@ export async function getOrCreateCatalogVectorClient(env: {
 		await client.info();
 		return client;
 	} catch (error) {
+		// The caller never sees this handle, so release it here.
+		using _released = releaseOnExit(client);
 		const message = error instanceof Error ? error.message : String(error);
 		if (!message.includes("ai_search_not_found")) {
 			throw error;

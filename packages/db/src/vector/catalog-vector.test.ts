@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	type CatalogAiSearchInstance,
 	bulkUpsertCatalogApps,
+	getOrCreateCatalogVectorClient,
 	searchCatalogApps,
 } from "./catalog-vector";
 
@@ -167,5 +168,39 @@ describe("bulkUpsertCatalogApps", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+});
+
+describe("getOrCreateCatalogVectorClient", () => {
+	it("releases the probed handle it does not return", async () => {
+		const released = vi.fn();
+		const probed = {
+			...clientWithSearch(vi.fn()),
+			[Symbol.dispose]: released,
+			info: vi.fn().mockRejectedValue(new Error("ai_search_not_found")),
+		};
+		const created = clientWithSearch(vi.fn());
+		const AI_SEARCH = {
+			get: vi.fn(() => probed),
+			create: vi.fn(async () => created),
+		};
+
+		await expect(getOrCreateCatalogVectorClient({ AI_SEARCH })).resolves.toBe(
+			created,
+		);
+		expect(released).toHaveBeenCalledTimes(1);
+
+		const kept = vi.fn();
+		const existing = {
+			...clientWithSearch(vi.fn()),
+			[Symbol.dispose]: kept,
+			info: vi.fn().mockResolvedValue({}),
+		};
+		await expect(
+			getOrCreateCatalogVectorClient({
+				AI_SEARCH: { ...AI_SEARCH, get: () => existing },
+			}),
+		).resolves.toBe(existing);
+		expect(kept).not.toHaveBeenCalled();
 	});
 });

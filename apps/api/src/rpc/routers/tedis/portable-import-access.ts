@@ -4,6 +4,7 @@ import { CreateTediInputSchema } from "@tedix/api-contract/schemas/tedi";
 import type { PortableTediImportBeginInputSchema } from "@tedix/api-contract/schemas/portable-tedi";
 import { verifyPortableTediManifest } from "@tedix/api-contract/utils/portable-tedi";
 import { updateTedi } from "@tedix/db/queries/tedis";
+import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import type * as z from "zod";
 import { issuePortableImportTicket } from "../../../lib/portable-import-ticket";
 import { createTediForPortableImport } from "./create";
@@ -60,6 +61,7 @@ export async function beginPortableTediImport(
 			readOnly: false,
 			setDefaultBranch: "main",
 		});
+		using _released = releaseOnExit(repo);
 		remote = repo.remote;
 		gitToken = repo.token.split("?expires=")[0] ?? "";
 		if (!gitToken)

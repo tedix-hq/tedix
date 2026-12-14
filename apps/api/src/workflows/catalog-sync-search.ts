@@ -6,6 +6,7 @@ import {
 	type CatalogAppVectorInput,
 	getOrCreateCatalogVectorClient,
 } from "@tedix/db/vector/catalog";
+import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 const CATALOG_VECTOR_PAGE_SIZE = 100;
@@ -32,6 +33,7 @@ export async function reconcileSearch(
 			},
 			async () => {
 				const vectorClient = await getOrCreateCatalogVectorClient(env);
+				using _released = releaseOnExit(vectorClient);
 				return vectorClient !== null;
 			},
 		)) as boolean;
@@ -70,6 +72,7 @@ export async function reconcileSearch(
 					},
 					async () => {
 						const vectorClient = await getOrCreateCatalogVectorClient(env);
+						using _released = releaseOnExit(vectorClient);
 						if (!vectorClient) {
 							return {
 								vectorSynced: 0,

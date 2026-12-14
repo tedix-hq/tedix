@@ -21,6 +21,7 @@ import {
 	updateAppCatalogSyncLog,
 } from "@tedix/db/queries/catalog/sync-logs";
 import { createCatalogVectorClient } from "@tedix/db/vector/catalog";
+import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { getCatalogAppBySlugWithRelations } from "@tedix/db/queries/catalog/list-with-relations";
 import {
 	getCatalogCategories,
@@ -177,6 +178,7 @@ export const listCatalog = browseCatalogOs.list
 					{ exception: safeExceptionTopology(error) },
 				);
 			} finally {
+				using _released = releaseOnExit(vectorClient);
 				semanticSearchMs = Date.now() - startedAt;
 			}
 		}

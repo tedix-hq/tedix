@@ -3,6 +3,7 @@ import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getPortableTediControlBindings } from "@tedix/db/queries/portable-tedi/snapshot";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import type { Tedi } from "@tedix/db/schema/tedis";
+import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { issuePortableSnapshotTicket } from "../../../lib/portable-snapshot-ticket";
 import {
 	AUTHZ,
@@ -139,6 +140,7 @@ export async function issuePortableGitReadAccess(
 		}
 		throw error;
 	}
+	using _released = releaseOnExit(repo);
 	const { remote } = await repo.info();
 	const issued = await repo.createToken("read", READ_TOKEN_TTL_SECONDS);
 	const token = issued.plaintext.split("?expires=")[0];

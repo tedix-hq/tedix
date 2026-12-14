@@ -27,6 +27,7 @@ import {
 	getOrCreateCatalogVectorClient,
 	upsertCatalogApp,
 } from "@tedix/db/vector/catalog";
+import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import {
 	createCatalogScanFetch,
 	resolveCatalogBuilderSite,
@@ -301,6 +302,7 @@ export async function processBatch(
 			// Update vector index with latest health/tool metadata (best-effort)
 			try {
 				const vectorClient = await getOrCreateCatalogVectorClient(env);
+				using _released = releaseOnExit(vectorClient);
 				if (vectorClient) {
 					await upsertCatalogApp(vectorClient, {
 						id: app.id,
