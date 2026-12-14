@@ -91,9 +91,22 @@ export const issueAttemptProviderCredentialProcedure =
 					ErrorCodes.CONFLICT,
 					route?.problem ?? `${input.provider} cannot run this Attempt`,
 				);
+			const {
+				codingRouteResidencyProblem,
+				relaySpendLimitProblem,
+				mintAttemptGatewayKey,
+			} = await import("../../../services/attempt-gateway-relay");
+			// Direct credentials reach the provider without Tedix seeing the
+			// calls, so the route must be verified for every kind of input. The
+			// relay checks each call's own input again.
+			const residency = await codingRouteResidencyProblem(
+				context.db,
+				workItem.orgId,
+				route,
+				route.vendor === "aws-bedrock" ? ["text", "image"] : ["text"],
+			);
+			if (residency) throw createError(ErrorCodes.FORBIDDEN, residency);
 			if (route.vendor !== "aws-bedrock") {
-				const { relaySpendLimitProblem, mintAttemptGatewayKey } =
-					await import("../../../services/attempt-gateway-relay");
 				const limited = await relaySpendLimitProblem(
 					context.db,
 					workItem.orgId,

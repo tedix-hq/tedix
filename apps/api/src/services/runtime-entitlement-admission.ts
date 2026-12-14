@@ -34,7 +34,11 @@ import {
 } from "@tedix/db/queries/provider-executions";
 import type { NewProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import { resolveBillingSettlementMode } from "../lib/billing-settlement-mode";
-import { authorizeDataResidency, DataResidencyError } from "./data-residency";
+import {
+	authorizeDataResidency,
+	authorizeRouteResidency,
+	DataResidencyError,
+} from "./data-residency";
 import { RuntimeEntitlementDenialCodeSchema } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { recordResidencyExecution } from "@tedix/db/queries/data-residency";
 import { authorizeRuntimeBudget } from "./runtime-budget-admission";
@@ -249,6 +253,12 @@ export async function authorizeRuntimeInference(
 			);
 			tenantRouteRevisionId = resolved!.revisionId;
 		}
+		const modality =
+			input.request.metadata?.residencyModality === "image"
+				? "image"
+				: input.request.metadata?.residencyModality === "text"
+					? "text"
+					: "unknown";
 		let residency =
 			identity.provider === "tenant"
 				? null
@@ -258,12 +268,7 @@ export async function authorizeRuntimeInference(
 						execution: identity,
 						masterKey: input.env.SECRETS_MASTER_KEY,
 						now,
-						modality:
-							input.request.metadata?.residencyModality === "image"
-								? "image"
-								: input.request.metadata?.residencyModality === "text"
-									? "text"
-									: "unknown",
+						modality,
 					});
 		if (residency)
 			identity = freezeProviderExecutionIdentity(residency.member.execution);
@@ -294,6 +299,22 @@ export async function authorizeRuntimeInference(
 		if (ownKey) identity = freezeProviderExecutionIdentity(ownKey.identity);
 		// The organization's own key or model route pays upstream: no credits move.
 		const tenantPaid = tenantRouteRevisionId !== null || ownKey !== null;
+		// Its key, gateway or model route sends to the endpoint, account and
+		// region it names, so residency is checked on that final route. A
+		// fallback hop is admitted as its own call and checked the same way.
+		const finalRoute = identity;
+		const readRouteResidency = () =>
+			tenantPaid
+				? authorizeRouteResidency({
+						db: residencyDb,
+						organizationId: input.request.organizationId,
+						execution: finalRoute,
+						now: input.nowMs ?? Date.now(),
+						modalities: [modality],
+					})
+				: Promise.resolve(null);
+		enterPhase("route_residency");
+		const routeResidency = await readRouteResidency();
 		// AI Gateway prices Azure from Cloudflare's public list; senders override it
 		// with this governed rate. The estimated input picks the context band.
 		const rateRead =
@@ -450,14 +471,13 @@ export async function authorizeRuntimeInference(
 						execution: identity,
 						masterKey: input.env.SECRETS_MASTER_KEY,
 						now: input.nowMs ?? Date.now(),
-						modality:
-							input.request.metadata?.residencyModality === "image"
-								? "image"
-								: input.request.metadata?.residencyModality === "text"
-									? "text"
-									: "unknown",
+						modality,
 					})
 		).then(
+			(value) => ({ ok: true, value }) as const,
+			(error: unknown) => ({ ok: false, error }) as const,
+		);
+		const routeResidencyRead = readRouteResidency().then(
 			(value) => ({ ok: true, value }) as const,
 			(error: unknown) => ({ ok: false, error }) as const,
 		);
@@ -493,17 +513,33 @@ export async function authorizeRuntimeInference(
 				"Data residency changed while this request was queued. Retry the turn with the current setting.",
 			);
 		residency = currentResidency;
+		const routeResult = await routeResidencyRead;
+		if (!routeResult.ok) throw routeResult.error;
+		const currentRoute = routeResult.value;
+		if (
+			Boolean(currentRoute) !== Boolean(routeResidency) ||
+			(routeResidency &&
+				currentRoute &&
+				(currentRoute.policy.revision !== routeResidency.policy.revision ||
+					currentRoute.member.memberKey !== routeResidency.member.memberKey ||
+					currentRoute.member.revision !== routeResidency.member.revision))
+		)
+			throw new DataResidencyError(
+				"RESIDENCY_POLICY_UNAVAILABLE",
+				"Data residency changed while this request was queued. Retry the turn with the current setting.",
+			);
 		const rate = await rateRead;
-		if (residency) {
+		const residencyEvidence = residency ?? currentRoute;
+		if (residencyEvidence) {
 			await recordResidencyExecution(input.db, {
 				executionId: persisted.id,
 				organizationId: candidate.organizationId,
-				policyRevision: residency.policy.revision,
-				memberKey: residency.member.memberKey,
-				poolRevision: residency.member.revision,
+				policyRevision: residencyEvidence.policy.revision,
+				memberKey: residencyEvidence.member.memberKey,
+				poolRevision: residencyEvidence.member.revision,
 				providerOrigin: identity.providerOrigin!,
-				evidenceRef: residency.member.evidenceRef,
-				credentialRef: residency.member.credentialRef,
+				evidenceRef: residencyEvidence.member.evidenceRef,
+				credentialRef: residencyEvidence.member.credentialRef,
 				createdAt: new Date(now).toISOString(),
 			});
 		}
@@ -550,11 +586,11 @@ export async function authorizeRuntimeInference(
 			...decision,
 			attributionVersion: 3,
 			executionId: persisted.id,
-			sendBefore: residency
+			sendBefore: residencyEvidence
 				? new Date(
 						Math.min(
 							Date.parse(persisted.sendBefore),
-							Date.parse(residency.member.expiresAt),
+							Date.parse(residencyEvidence.member.expiresAt),
 							(input.nowMs ?? Date.now()) + 10_000,
 						),
 					).toISOString()

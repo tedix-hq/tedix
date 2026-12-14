@@ -7,6 +7,7 @@ import {
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
+import { publishResidencyProvider } from "@tedix/db/queries/data-residency";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { recordOwnKeyAttemptUsage } from "../../../services/own-key-attempt-usage";
@@ -440,6 +441,134 @@ describe("own-key credentials for an Attempt", () => {
 		expect((await relay(undefined, Date.now() + 600_000)).status).toBe(403);
 		expect(upstream).toHaveBeenCalledTimes(1);
 		vi.unstubAllGlobals();
+	});
+
+	it("runs a pinned runner's Attempt for an EU-only organization only on a verified EU route", async () => {
+		const as = fixture({
+			modelProvider: "gateway/acme",
+			model: "openai/gpt-6-mini",
+		});
+		const gateway = (baseUrl: string) => ({
+			"gateway/acme": {
+				name: "Acme gateway",
+				kind: "gateway",
+				enabled: true,
+				billing: "Your own gateway",
+				useForCodingWork: true,
+				gateway: {
+					type: "openai-compatible",
+					baseUrl,
+					keySecretRef: "ACME_GATEWAY_KEY",
+				},
+				efforts: [],
+				models: { "openai/gpt-6-mini": {} },
+			},
+		});
+		mocks.providers.mockResolvedValue(gateway("https://llm.example.com/v1"));
+		const context = as("runner");
+		const env = {
+			SECRETS_MASTER_KEY: "master",
+			PLATFORM_SERVICE_TOKEN: "platform-token",
+			API_URL: "https://api.example.com",
+		};
+		Object.assign(context, { env });
+		databases
+			.at(-1)!
+			.exec(
+				`INSERT INTO organization_residency_policies(organization_id,mode,revision,updated_at,updated_by) VALUES('${org}','eu',1,'2026-12-10T00:00:00.000Z','owner')`,
+			);
+		const publish = (
+			memberKey: string,
+			origin: string,
+			modalities: ("text" | "image")[],
+		) =>
+			publishResidencyProvider(
+				context.db,
+				{
+					memberKey,
+					revision: 1,
+					execution: {
+						provider: "tenant",
+						requestModel: "gateway/acme/openai/gpt-6-mini",
+						gatewayAccountId: null,
+						gatewayId: null,
+						transportKind: "direct-https",
+						apiKind: "tenant-chat",
+						providerResource: null,
+						providerOrigin: origin,
+						deployment: "openai/gpt-6-mini",
+					},
+					modalities,
+					jurisdiction: "eu",
+					credentialRef: "ACME_GATEWAY_KEY",
+					evidenceRef: "https://evidence.example/acme-eu",
+					expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+					enabled: true,
+				},
+				"operator",
+				"2026-12-10T00:00:00.000Z",
+			);
+		// Only a different endpoint is verified EU: no credential, no key read.
+		await publish("acme-eu", "https://llm.eu.example.com", ["text"]);
+		await expect(call(context, "gateway/acme")).rejects.toThrow(
+			"https://llm.example.com is not a verified EU endpoint",
+		);
+		expect(mocks.secret).not.toHaveBeenCalled();
+		// Moving the gateway to the verified EU endpoint admits the Attempt.
+		mocks.providers.mockResolvedValue(gateway("https://llm.eu.example.com/v1"));
+		const credential = await call(context, "gateway/acme");
+		if (credential.vendor === "aws-bedrock")
+			throw new Error("Expected relay credential");
+		const upstream = vi.fn(async (_url: string, _init: RequestInit) =>
+			Response.json({
+				choices: [],
+				usage: { prompt_tokens: 1, completion_tokens: 1 },
+			}),
+		);
+		vi.stubGlobal("fetch", upstream);
+		const relay = (content: unknown) =>
+			handleAttemptGatewayRequest(
+				new Request(`${credential.baseUrl}/chat/completions`, {
+					method: "POST",
+					headers: { authorization: `Bearer ${credential.apiKey}` },
+					body: JSON.stringify({
+						model: "openai/gpt-6-mini",
+						messages: [{ role: "user", content }],
+					}),
+				}),
+				env,
+				() => {},
+				Date.now(),
+				context.db,
+			);
+		expect((await relay("hello")).status).toBe(200);
+		// The EU entry covers text only: an image is refused, never sent elsewhere.
+		const image = await relay([
+			{ type: "image_url", image_url: { url: "data:image/png;base64,AA" } },
+		]);
+		expect(image.status).toBe(403);
+		expect(upstream).toHaveBeenCalledTimes(1);
+		expect(upstream.mock.calls[0]![0]).toBe(
+			"https://llm.eu.example.com/v1/chat/completions",
+		);
+		// The gateway moving out of the EU stops a key minted while it was in.
+		mocks.providers.mockResolvedValue(gateway("https://llm.example.com/v1"));
+		expect((await relay("hello")).status).toBe(403);
+		expect(upstream).toHaveBeenCalledTimes(1);
+		// Direct Bedrock credentials in a US region are never issued.
+		const bedrock = fixture({
+			modelProvider: "key/aws-bedrock",
+			model: "us.amazon.nova-micro-v1:0",
+		});
+		databases
+			.at(-1)!
+			.exec(
+				`INSERT INTO organization_residency_policies(organization_id,mode,revision,updated_at,updated_by) VALUES('${org}','eu',1,'2026-12-10T00:00:00.000Z','owner')`,
+			);
+		await expect(call(bedrock("runner"))).rejects.toThrow(
+			"EU model processing",
+		);
+		expect(mocks.session).not.toHaveBeenCalled();
 	});
 
 	it("counts direct Bedrock usage from the meter in covered regions and from settlement elsewhere", async () => {

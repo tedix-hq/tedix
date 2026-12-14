@@ -1,5 +1,6 @@
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
+import { modelInputModality } from "@tedix/api-contract/schemas/data-residency";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
 import { VENDOR_KEY_ORIGINS } from "@tedix/api-contract/schemas/provider-execution";
 import {
@@ -17,6 +18,11 @@ import {
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { resolveGatewayHeaders } from "./provider-key-admission";
+import {
+	authorizeRouteResidency,
+	DataResidencyError,
+	type ResidencyDestination,
+} from "./data-residency";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
@@ -142,6 +148,96 @@ function relayUpstreamBaseUrl(
 	}
 }
 
+/** The key or gateway an Attempt's coding route sends its model calls to. */
+export type CodingRouteTarget = { providerId: string; model: string } & (
+	| { vendor: "gateway"; baseUrl: string }
+	| { vendor: "azure-openai"; resource: string }
+	| { vendor: "aws-bedrock"; region: string; accountId: string }
+	| { vendor: Exclude<CodingRelayVendor, "azure-openai"> }
+);
+
+/**
+ * Where a coding route's calls are processed: the endpoint (with its region),
+ * account and model. The relay and direct credentials reach it without
+ * Tedix's AI Gateway, so no gateway account sits in between.
+ */
+export function codingRouteDestination(
+	route: CodingRouteTarget,
+): ResidencyDestination {
+	const direct = { gatewayAccountId: null, gatewayId: null };
+	switch (route.vendor) {
+		case "gateway":
+			return {
+				...direct,
+				provider: "tenant",
+				requestModel: `${route.providerId}/${route.model}`,
+				providerOrigin: new URL(route.baseUrl).origin,
+				providerResource: null,
+				deployment: route.model,
+			};
+		case "azure-openai":
+			return {
+				...direct,
+				provider: "azure-openai",
+				requestModel: route.model,
+				providerOrigin: `https://${route.resource.toLowerCase()}.openai.azure.com`,
+				providerResource: route.resource,
+				deployment: route.model,
+			};
+		case "aws-bedrock":
+			return {
+				...direct,
+				provider: "aws-bedrock",
+				requestModel: route.model,
+				providerOrigin: route.model.startsWith("anthropic.")
+					? `https://bedrock-mantle.${route.region}.api.aws`
+					: `https://bedrock-runtime.${route.region}.amazonaws.com`,
+				providerResource: route.accountId,
+				deployment: route.model,
+			};
+		default: {
+			const provider =
+				route.vendor === "google" ? "google-ai-studio" : route.vendor;
+			return {
+				...direct,
+				provider,
+				requestModel: route.model,
+				providerOrigin: VENDOR_KEY_ORIGINS[provider],
+				providerResource: null,
+				deployment: route.model,
+			};
+		}
+	}
+}
+
+/**
+ * Why the organization's data residency refuses this coding route for the
+ * given kinds of input, or null. An EU-only organization runs an Attempt only
+ * on a route whose exact endpoint, account and model are verified EU.
+ */
+export async function codingRouteResidencyProblem(
+	db: DbClient,
+	orgId: string,
+	route: CodingRouteTarget,
+	modalities: ReadonlyArray<"text" | "image" | "unknown">,
+	now = Date.now(),
+): Promise<string | null> {
+	try {
+		await authorizeRouteResidency({
+			db,
+			organizationId: orgId,
+			execution: codingRouteDestination(route),
+			now,
+			modalities,
+		});
+		return null;
+	} catch (error) {
+		if (error instanceof DataResidencyError)
+			return error.message.slice(error.code.length + 2);
+		throw error;
+	}
+}
+
 /** Why the provider's monthly spend limit refuses another call, or null. */
 export async function relaySpendLimitProblem(
 	db: DbClient,
@@ -262,6 +358,15 @@ export async function handleAttemptGatewayRequest(
 	}
 	if (body.model !== claims.model)
 		return error(400, `This Attempt runs ${claims.model} only`);
+	// Checked per call on the input it carries; a refused call is never retried elsewhere.
+	const residency = await codingRouteResidencyProblem(
+		db,
+		claims.orgId,
+		route,
+		[modelInputModality(JSON.stringify(body))],
+		now,
+	);
+	if (residency) return error(403, residency);
 	// A stream reports its usage only when asked; the ledger needs it.
 	if (body.background === true)
 		return error(

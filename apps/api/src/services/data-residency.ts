@@ -161,21 +161,80 @@ async function readResidencyPolicyWithRetry(
 	}
 }
 
-export async function authorizeDataResidency(input: {
-	db: DbClient;
-	organizationId: string;
-	execution: ProviderExecutionIdentity;
-	masterKey?: string;
-	now: number;
-	modality?: "text" | "image" | "unknown";
-}) {
+/**
+ * Where a call admitted on the organization's own key, gateway or model route
+ * is processed. A null gateway account means the call reaches the endpoint
+ * directly, without Cloudflare AI Gateway in between.
+ */
+export type ResidencyDestination = Pick<
+	ProviderExecutionIdentity,
+	| "provider"
+	| "requestModel"
+	| "providerOrigin"
+	| "providerResource"
+	| "deployment"
+	| "gatewayAccountId"
+	| "gatewayId"
+	| "autoRouting"
+>;
+
+/**
+ * The verified EU catalog entry for the destination an organization's own
+ * key, gateway or model route sends to. It must name the same provider,
+ * endpoint (which carries the region), account and deployment, and cover every
+ * modality the call can carry; a call through an AI Gateway must also name
+ * that gateway. The organization's own credential pays, so the entry's
+ * credential is not used.
+ */
+export function eligibleResidencyDestination(
+	members: ResidencyProvider[],
+	execution: ResidencyDestination,
+	now: number,
+	modalities: ReadonlyArray<"text" | "image" | "unknown">,
+) {
+	const eligible = members.filter((member) => isCurrentEuProvider(member, now));
+	if (!eligible.length)
+		throw new DataResidencyError(
+			"EU_PROVIDER_POOL_REQUIRED",
+			"This organization requires EU model processing. An administrator must add an enabled EU-hosted provider/model to the provider catalog, with its exact regional endpoint, deployment, current processing evidence and credential reference.",
+		);
+	const member = execution.autoRouting
+		? undefined
+		: eligible.find((candidate) => {
+				const target = candidate.execution;
+				return (
+					!target.autoRouting &&
+					modalities.length > 0 &&
+					modalities.every(
+						(modality) =>
+							modality !== "unknown" && candidate.modalities.includes(modality),
+					) &&
+					target.provider === execution.provider &&
+					target.providerOrigin === execution.providerOrigin &&
+					target.providerResource === execution.providerResource &&
+					(execution.gatewayAccountId === null ||
+						(target.gatewayAccountId === execution.gatewayAccountId &&
+							target.gatewayId === execution.gatewayId)) &&
+					(target.deployment ?? target.requestModel) ===
+						(execution.deployment ?? execution.requestModel)
+				);
+			});
+	if (!member || !execution.providerOrigin)
+		throw new DataResidencyError(
+			"EU_PROVIDER_ROUTE_REQUIRED",
+			`This organization requires EU model processing, and ${execution.providerOrigin ?? "this destination"} is not a verified EU endpoint for this model. An administrator must add the exact regional endpoint, account and deployment to the EU provider catalog with current processing evidence. No model request was sent.`,
+		);
+	return member;
+}
+
+async function readEuResidencyCatalog(
+	db: DbClient,
+	organizationId: string,
+	now: number,
+) {
 	let policy;
 	try {
-		policy = await readResidencyPolicyWithRetry(
-			input.db,
-			input.organizationId,
-			input.now,
-		);
+		policy = await readResidencyPolicyWithRetry(db, organizationId, now);
 	} catch {
 		throw new DataResidencyError(
 			"RESIDENCY_POLICY_UNAVAILABLE",
@@ -188,15 +247,61 @@ export async function authorizeDataResidency(input: {
 			"RESIDENCY_POLICY_UNAVAILABLE",
 			"The organization's data residency setting is invalid. Ask an administrator to repair it.",
 		);
-	let members;
 	try {
-		members = await listResidencyProviders(input.db);
+		return { policy, members: await listResidencyProviders(db) };
 	} catch {
 		throw new DataResidencyError(
 			"RESIDENCY_POLICY_UNAVAILABLE",
 			"The EU provider catalog could not be verified. An administrator must repair the provider evidence/configuration. No model request was sent.",
 		);
 	}
+}
+
+/**
+ * Residency of the final route a call or Attempt is admitted to when the
+ * organization's own key, gateway or model route pays: null when the
+ * organization is unrestricted, the verified EU entry when it requires EU
+ * processing, and a `DataResidencyError` otherwise.
+ */
+export async function authorizeRouteResidency(input: {
+	db: DbClient;
+	organizationId: string;
+	execution: ResidencyDestination;
+	now: number;
+	modalities: ReadonlyArray<"text" | "image" | "unknown">;
+}) {
+	const catalog = await readEuResidencyCatalog(
+		input.db,
+		input.organizationId,
+		input.now,
+	);
+	if (!catalog) return null;
+	return {
+		policy: catalog.policy,
+		member: eligibleResidencyDestination(
+			catalog.members,
+			input.execution,
+			input.now,
+			input.modalities,
+		),
+	};
+}
+
+export async function authorizeDataResidency(input: {
+	db: DbClient;
+	organizationId: string;
+	execution: ProviderExecutionIdentity;
+	masterKey?: string;
+	now: number;
+	modality?: "text" | "image" | "unknown";
+}) {
+	const catalog = await readEuResidencyCatalog(
+		input.db,
+		input.organizationId,
+		input.now,
+	);
+	if (!catalog) return null;
+	const { policy, members } = catalog;
 	const member = eligibleResidencyProvider(
 		members,
 		input.execution,

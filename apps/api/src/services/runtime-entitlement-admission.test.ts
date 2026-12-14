@@ -15,6 +15,19 @@ const mocks = vi.hoisted(() => ({
 	insert: vi.fn(),
 	rate: vi.fn(),
 	capability: vi.fn(),
+	residencyPolicy: vi.fn(),
+	residencyPool: vi.fn(),
+	residencyReceipt: vi.fn(),
+	gateway: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/data-residency", () => ({
+	getOrganizationResidencyPolicy: mocks.residencyPolicy,
+	listResidencyProviders: mocks.residencyPool,
+	recordResidencyExecution: mocks.residencyReceipt,
+}));
+vi.mock("./provider-key-admission", async (original) => ({
+	...(await original<typeof import("./provider-key-admission")>()),
+	admitGatewayProvider: mocks.gateway,
 }));
 vi.mock("@tedix/db/queries/control-plane/capability", () => ({
 	resolveCapability: mocks.capability,
@@ -87,6 +100,8 @@ function request(mode: "managed" | "external" | "disabled") {
 }
 beforeEach(() => {
 	vi.clearAllMocks();
+	mocks.residencyPolicy.mockResolvedValue(null);
+	mocks.residencyPool.mockResolvedValue([]);
 	mocks.rate.mockResolvedValue({ status: "unpriced", reason: "missing_rate" });
 	mocks.find.mockResolvedValue(null);
 	mocks.budget.mockImplementation(async (input) => {
@@ -298,6 +313,143 @@ describe("provider execution admission", () => {
 			expect.objectContaining({ modelRouteRevisionId: "route-rev-1" }),
 			undefined,
 		);
+	});
+	describe("an EU-only organization's tenant routes", () => {
+		const tenantRoute = (origin: string, deployment = "litellm-chat") => ({
+			provider: "tenant" as const,
+			requestModel: "azure/chat",
+			gatewayAccountId: null,
+			gatewayId: null,
+			transportKind: "direct-https" as const,
+			apiKind: "tenant-chat" as const,
+			providerResource: null,
+			providerOrigin: origin,
+			deployment,
+		});
+		const euMember = (execution: ReturnType<typeof tenantRoute>) => ({
+			memberKey: "acme-eu",
+			revision: 1,
+			execution,
+			modalities: ["text" as const],
+			jurisdiction: "eu" as const,
+			credentialRef: "ORG_LLM_KEY",
+			evidenceRef: "https://evidence.example/acme-eu",
+			expiresAt: "2026-12-01T00:00:00.000Z",
+			enabled: true,
+		});
+		const admit = (
+			execution: ReturnType<typeof tenantRoute>,
+			metadata: Record<string, unknown> = {},
+		) =>
+			authorizeRuntimeInference({
+				plane: "organization_kernel" as const,
+				db: {} as never,
+				env: {
+					TEDIX_BILLING_SETTLEMENT_MODE: "external",
+					SECRETS_MASTER_KEY: "secret",
+				},
+				request: {
+					...request("external"),
+					idempotencyKey: crypto.randomUUID(),
+					execution,
+					metadata: { residencyModality: "text", ...metadata },
+				},
+				nowMs: now,
+			});
+		beforeEach(() => {
+			mocks.residencyPolicy.mockResolvedValue({ mode: "eu", revision: 3 });
+			mocks.capability.mockResolvedValue({
+				capability: "model-route",
+				owner: "organization",
+				revisionId: "route-rev-1",
+				version: 1,
+				publishedAt: null,
+				definition: {
+					modelRoutes: {
+						version: 1,
+						routes: ["eu", "us"].map((id) => ({
+							id,
+							api: "openai-chat",
+							baseUrl: `https://${id}.gateway.example.com/v1`,
+							auth: {
+								kind: "bearer",
+								header: "authorization",
+								credentialRef: "ORG_LLM_KEY",
+							},
+							models: { "azure/chat": "litellm-chat" },
+						})),
+						defaultRouteId: "eu",
+						backup: [{ routeId: "us" }],
+						platformFallback: false,
+					},
+				},
+			});
+		});
+		it("admits a verified EU model route and refuses its non-EU backup hop", async () => {
+			const eu = tenantRoute("https://eu.gateway.example.com");
+			mocks.residencyPool.mockResolvedValue([euMember(eu)]);
+			await expect(
+				admit(eu, { modelRouteRevisionId: "route-rev-1" }),
+			).resolves.toMatchObject({
+				allowed: true,
+				tenantPaid: true,
+				sendBefore: expect.any(String),
+			});
+			expect(mocks.residencyReceipt).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					memberKey: "acme-eu",
+					policyRevision: 3,
+					providerOrigin: "https://eu.gateway.example.com",
+				}),
+			);
+			// The fallback hop is admitted as its own call: no retry crosses residency.
+			mocks.insert.mockClear();
+			await expect(
+				admit(tenantRoute("https://us.gateway.example.com"), {
+					modelRouteRevisionId: "route-rev-1",
+				}),
+			).resolves.toMatchObject({
+				allowed: false,
+				code: "eu_provider_route_required",
+			});
+			// So is an image on the text-only EU entry.
+			await expect(
+				admit(eu, {
+					modelRouteRevisionId: "route-rev-1",
+					residencyModality: "image",
+				}),
+			).resolves.toMatchObject({
+				allowed: false,
+				code: "eu_provider_route_required",
+			});
+			expect(mocks.insert).not.toHaveBeenCalled();
+			expect(mocks.budget).toHaveBeenCalledTimes(1);
+		});
+		it("refuses the organization's gateway at an unverified endpoint", async () => {
+			const gateway = {
+				...tenantRoute("https://llm.example.com", "openai/gpt-6-mini"),
+				requestModel: "gateway/acme/openai/gpt-6-mini",
+			};
+			mocks.gateway.mockResolvedValue({
+				kind: "key",
+				providerKeyId: "gateway/acme",
+				apiKey: "gateway-key",
+				identity: gateway,
+			});
+			mocks.residencyPool.mockResolvedValue([
+				euMember({ ...gateway, providerOrigin: "https://llm.eu.example.com" }),
+			]);
+			await expect(admit(gateway)).resolves.toMatchObject({
+				allowed: false,
+				code: "eu_provider_route_required",
+			});
+			mocks.residencyPool.mockResolvedValue([euMember(gateway)]);
+			await expect(admit(gateway)).resolves.toMatchObject({
+				allowed: true,
+				providerKeyId: "gateway/acme",
+			});
+		});
 	});
 	it("rejects cross-account replay of the admission key", async () => {
 		const input = {
