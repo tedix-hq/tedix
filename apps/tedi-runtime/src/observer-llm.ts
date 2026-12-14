@@ -1,6 +1,5 @@
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
-import { isVendorKeyModelProvider } from "@tedix/workers-ai/vendor-key";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 /** Observer inference follows the configured provider and propagates failures. */
 
@@ -90,12 +89,16 @@ async function observerViaLanguageModel(
 /** Explicit Workers AI model selection. */
 async function observerViaWorkersAi(
 	opts: ConfiguredObserverCallOptions,
+	modelId: string,
+	ownKey: boolean,
 ): Promise<string> {
-	const modelId = opts.modelRef?.startsWith("workers-ai/")
-		? opts.modelRef.slice("workers-ai/".length)
-		: opts.env.TEDI_WORKERS_AI_MODEL?.trim() || "";
 	const result = await callWorkersAi(
-		workersAiClient(opts.env, opts.beforeDispatch, opts.metadata?.actingUserId),
+		workersAiClient(
+			opts.env,
+			opts.beforeDispatch,
+			opts.metadata?.actingUserId,
+			ownKey,
+		),
 		modelId,
 		{
 			messages: opts.messages,
@@ -164,25 +167,23 @@ export async function observerCompletion(
 					},
 				),
 			);
-		// These run through the same route and admission as a chat turn on the
-		// model, so an organization's own key or gateway pays for its calls.
-		if (
-			entry.provider === "aws-bedrock" ||
-			entry.provider === "gateway" ||
-			isVendorKeyModelProvider(entry.provider)
-		)
-			return await observerViaLanguageModel(
+		// Only an Azure catalog entry reaches platform Azure.
+		if (entry.provider === "azure-openai")
+			return await azureObserverCompletion(opts);
+		// Every other ref runs the route and admission a chat turn on the model
+		// uses, so the catalog's payer (Tedix, or the organization's own key or
+		// gateway) pays for the call. A provider without a route fails here.
+		const route = resolveModelRoute(opts.env, entry.ref, catalog?.entries);
+		if (route.apiType === "workers-ai")
+			return await observerViaWorkersAi(
 				opts,
-				modelForRoute(
-					resolveModelRoute(opts.env, entry.ref, catalog?.entries),
-					opts.metadata,
-					undefined,
-					opts.beforeDispatch,
-				),
+				route.modelId,
+				route.ownKey === true,
 			);
-		if (opts.modelRef?.startsWith("workers-ai/"))
-			return await observerViaWorkersAi(opts);
-		return await azureObserverCompletion(opts);
+		return await observerViaLanguageModel(
+			opts,
+			modelForRoute(route, opts.metadata, undefined, opts.beforeDispatch),
+		);
 	} catch (error) {
 		opts.signal?.throwIfAborted();
 		throw error;

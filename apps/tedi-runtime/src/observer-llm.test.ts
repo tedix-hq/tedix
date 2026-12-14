@@ -502,3 +502,85 @@ for (const providerRate of [
 		globalThis.fetch = savedFetch;
 	}
 }
+
+// A ref on the organization's own key or gateway runs its admitted route and
+// never reaches platform Azure; a provider with no route fails before any send.
+for (const [ref, expectedWire] of [
+	["anthropic/claude-fixture", "/anthropic/"],
+	["gateway/fixture-gw/fixture-model", "https://gateway.example.test/v1"],
+	["google-vertex/fixture-model", null],
+] as const) {
+	const savedFetch = globalThis.fetch;
+	const wires: string[] = [];
+	const admitted: string[] = [];
+	const wire = async (input: RequestInfo | URL, init?: RequestInit) => {
+		wires.push(new Request(input, init).url);
+		throw new Error("controlled-wire-reached");
+	};
+	globalThis.fetch = wire as typeof fetch;
+	try {
+		const call = configured_observerCompletion({
+			env: {
+				AZURE_OPENAI_RESOURCE: "fixture",
+				AZURE_OPENAI_API_VERSION: "test",
+				AZURE_OBSERVER_DEPLOYMENT: "fixture-observer-default",
+				AI_GATEWAY_ACCOUNT_ID: "account",
+				AI_GATEWAY_LLM_ID: "gateway",
+				CF_AI_GATEWAY_TOKEN: "token",
+				SECRETS_MASTER_KEY: "fixture-signing-secret",
+				TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
+				AI: { fetch: wire, run: wire },
+				API_SERVICE: {
+					fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+						const body = await new Request(input, init).text();
+						admitted.push(body);
+						const request = JSON.parse(body) as {
+							json?: { execution?: unknown };
+							execution?: unknown;
+						};
+						const response = (await wireGuardAdmission().json()) as {
+							json: Record<string, unknown>;
+						};
+						response.json.providerExecution =
+							request.json?.execution ?? request.execution;
+						response.json.tenantPaid = true;
+						response.json.providerApiKey = "fictional-org-key";
+						response.json.providerKeyId =
+							"22222222-2222-4222-8222-222222222222";
+						return Response.json(response);
+					},
+				},
+			} as never,
+			modelRef: ref,
+			modelCatalog: modelCatalogConfig([
+				modelCatalogEntry("azure-openai/fixture-observer-default"),
+				modelCatalogEntry(ref, {
+					payer: "tenant",
+					...(ref.startsWith("gateway/")
+						? { gatewayBaseUrl: "https://gateway.example.test/v1" }
+						: {}),
+				}),
+			]),
+			metadata: { orgId: "org", tediId: "fixture-tedi" },
+			messages: [{ role: "user", content: "fixture" }],
+			beforeDispatch: privateCapturedGuard(() => {}),
+		});
+		if (expectedWire === null) {
+			await assert.rejects(call, /Unsupported model route/);
+			assert.equal(admitted.length, 0, `${ref} is never admitted`);
+		} else {
+			await assert.rejects(call, /controlled-wire-reached/);
+			assert.ok(
+				wires.some((url) => url.includes(expectedWire)),
+				`${ref} reached its own route: ${wires.join(", ")}`,
+			);
+			assert.ok(admitted.some((body) => body.includes(ref.split("/").pop()!)));
+		}
+		assert.ok(
+			!wires.some((url) => /azure|fixture-observer-default/.test(url)),
+			`${ref} never reaches platform Azure: ${wires.join(", ")}`,
+		);
+	} finally {
+		globalThis.fetch = savedFetch;
+	}
+}
