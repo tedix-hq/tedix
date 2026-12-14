@@ -171,6 +171,7 @@ export async function recordMcpAccessDenial(input: {
 				},
 				"edge_access",
 				reason,
+				ctx,
 			);
 		} catch (error) {
 			console.error(

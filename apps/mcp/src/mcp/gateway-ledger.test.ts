@@ -12,8 +12,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	GatewayAccountabilityAdapter,
+	LEDGER_BACKGROUND_WRITE_TIMEOUT_MS,
 	admitGatewayCall,
 	guardGatewayCall,
+	recordGatewayRefusal,
 } from "./gateway-adapters";
 import type { ServerContext } from "./server-context";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
@@ -23,6 +25,7 @@ import * as registerWidget from "./utils/register-widget";
 import { registerDynamicTool } from "./widget-tool-registration";
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
@@ -158,6 +161,69 @@ describe("durable gateway ledger", () => {
 		expect(refused.decision.verdict).toBe("deny");
 		expect(refused.failure?.isError).toBe(true);
 		expect(execute).not.toHaveBeenCalled();
+	});
+	it("counts a write that lands after its try timed out as stored", async () => {
+		vi.useFakeTimers();
+		const { context, stored } = setup();
+		const agent = context();
+		const append = agent.apiClient.audit.appendChangeRecord;
+		let calls = 0;
+		// A busy isolate holds the first append past its timer; the retry fails.
+		agent.apiClient.audit.appendChangeRecord = (async (
+			input: ChangeRecordInput,
+		) => {
+			calls++;
+			if (calls === 1) {
+				await new Promise((resolve) =>
+					setTimeout(resolve, LEDGER_BACKGROUND_WRITE_TIMEOUT_MS + 1500),
+				);
+				return append(input);
+			}
+			throw new Error("storage unavailable");
+		}) as typeof append;
+		const background: Promise<unknown>[] = [];
+		Object.assign(agent, {
+			ctx: { waitUntil: (work: Promise<unknown>) => background.push(work) },
+		});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const result = await guardGatewayCall(
+			{ agent, tool, args: {}, annotations: { destructiveHint: false } },
+			async () => ok,
+		);
+		expect(result.record.sequence).toBe(0);
+		await vi.runAllTimersAsync();
+		await Promise.all(background);
+		expect(stored()).toHaveLength(1);
+		expect(error).not.toHaveBeenCalled();
+		expect(warn.mock.calls.join("\n")).toContain(
+			"gateway_change_record_stored_after_retry",
+		);
+	});
+	it("retries an edge refusal record in the background", async () => {
+		vi.useFakeTimers();
+		const { context, stored } = setup();
+		const agent = context();
+		const append = agent.apiClient.audit.appendChangeRecord;
+		let calls = 0;
+		agent.apiClient.audit.appendChangeRecord = (async (
+			input: ChangeRecordInput,
+		) => {
+			if (++calls === 1) throw new Error("storage unavailable");
+			return append(input);
+		}) as typeof append;
+		const background: Promise<unknown>[] = [];
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const record = await recordGatewayRefusal(
+			{ agent, tool, annotations: undefined, args: {} },
+			"edge_access",
+			"forbidden",
+			{ waitUntil: (work: Promise<unknown>) => background.push(work) },
+		);
+		expect(record.sequence).toBe(0);
+		await vi.runAllTimersAsync();
+		await Promise.all(background);
+		expect(stored()).toEqual([expect.objectContaining({ id: record.id })]);
 	});
 });
 

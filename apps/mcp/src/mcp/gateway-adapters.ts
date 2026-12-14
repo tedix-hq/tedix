@@ -26,9 +26,12 @@
  * back with `get` or `list`. Sequence is storage order, so a background
  * write can land after a later refusal: use `recordedAt` for call order.
  *
- * A ledger outage must not take tool calls down with it. A failed or slow
- * write is logged as `gateway_change_record_write_failed`; an awaited one
- * then also returns `sequence` 0. Refusal telemetry is a separate stream.
+ * A ledger outage must not take tool calls down with it. An awaited write
+ * that fails or is slow returns `sequence` 0 and keeps retrying in the
+ * background, where an earlier try that lands late still counts. A record
+ * never confirmed is logged as `gateway_change_record_lost`; one confirmed
+ * only after a failed try as `gateway_change_record_stored_after_retry`.
+ * Refusal telemetry is a separate stream.
  */
 import { verifiedPersonalAgent } from "@tedix/api-contract/utils/personal-agent-attribution";
 import { requestPhaseTimings } from "./phase-timings";
@@ -318,6 +321,36 @@ export const LEDGER_BACKGROUND_DEADLINE_MS = 25_000;
  */
 export const LEDGER_WRITE_RETRY_MS = [1000, 3000, 10_000] as const;
 
+/** One append in flight: `stored` is the API call, `settled` whether it stored. */
+interface PendingWrite {
+	stored: Promise<ChangeRecord>;
+	settled: Promise<boolean>;
+}
+
+const sleep = (ms: number) =>
+	new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const errorMessage = (error: unknown) =>
+	error instanceof Error ? error.message : String(error);
+
+/** `promise`, or a rejection once `ms` pass; the timer is always cleared. */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			promise,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(
+					() => reject(new Error("change record write timed out")),
+					ms,
+				);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 export interface GatewayLedgerOptions {
 	/** Work usage measurement includes successful reads and liveness calls. */
 	recordAllCalls?: boolean;
@@ -329,6 +362,11 @@ export interface GatewayLedgerOptions {
 	policyDigest?: string;
 	/** The call's org tool-gateway holder; read at append, after execution. */
 	toolGateway?: ToolGatewayRouteState;
+	/**
+	 * Keeps unconfirmed writes retrying after the response when the ledger
+	 * context has no `ctx`, as for a refusal at the edge.
+	 */
+	backgroundContext?: Pick<ExecutionContext, "waitUntil">;
 }
 
 /**
@@ -458,7 +496,7 @@ export class GatewayAccountabilityAdapter implements AccountabilityAdapter {
 		};
 		const refused =
 			input.outcome === "denied" || input.outcome === "needs_approval";
-		const context = this.agent.ctx;
+		const context = this.agent.ctx ?? this.options.backgroundContext;
 		let record: ChangeRecord;
 		if (
 			!this.options.recordAllCalls &&
@@ -470,15 +508,22 @@ export class GatewayAccountabilityAdapter implements AccountabilityAdapter {
 		) {
 			record = Object.freeze(unstored);
 		} else if (!refused && context) {
-			context.waitUntil(this.storeWithRetry(unstored, 0));
+			context.waitUntil(this.storeWithRetry(unstored));
 			record = Object.freeze(unstored);
 		} else {
-			record = Object.freeze(
-				await this.store(unstored).catch(() => {
-					context?.waitUntil(this.storeWithRetry(unstored, 1));
-					return unstored;
-				}),
-			);
+			const write = this.send(unstored);
+			try {
+				record = Object.freeze(
+					await withTimeout(write.stored, LEDGER_WRITE_TIMEOUT_MS),
+				);
+			} catch (error) {
+				if (context) {
+					context.waitUntil(this.storeWithRetry(unstored, write, error));
+				} else {
+					this.logLost(unstored, [errorMessage(error)]);
+				}
+				record = Object.freeze(unstored);
+			}
 		}
 		const { agent } = this;
 		if (
@@ -516,103 +561,130 @@ export class GatewayAccountabilityAdapter implements AccountabilityAdapter {
 		}
 		return record;
 	}
+	/** Send one append. `stored` settles with the write; `settled` never rejects. */
+	private send(record: ChangeRecord): PendingWrite {
+		const { sequence: _unstored, ...input } = record;
+		// A missing client or a synchronous throw becomes a failed write.
+		const stored = (async () => this.client.appendChangeRecord(input))();
+		return {
+			stored,
+			settled: stored.then(
+				() => true,
+				() => false,
+			),
+		};
+	}
+
 	/**
-	 * Write the record, retrying after each failure with the waits in
-	 * `LEDGER_WRITE_RETRY_MS`, starting at try `attempt`. No try runs past
-	 * `LEDGER_BACKGROUND_DEADLINE_MS`; a record still not stored by then, or
-	 * after the last try, is logged as lost.
+	 * Confirm the record in the background. A try that fails or outlasts
+	 * `LEDGER_BACKGROUND_WRITE_TIMEOUT_MS` is retried after the waits in
+	 * `LEDGER_WRITE_RETRY_MS`, but an earlier try still in flight keeps
+	 * counting: whichever write the API confirms first stores the record. A
+	 * busy isolate can hold an append past its timer without the API having
+	 * seen it, so a late confirmation is a stored record, not a failure.
+	 * Nothing runs past `LEDGER_BACKGROUND_DEADLINE_MS`. A record confirmed
+	 * after a failed try is logged as `gateway_change_record_stored_after_retry`;
+	 * one never confirmed is logged as `gateway_change_record_lost`.
 	 */
 	private async storeWithRetry(
 		record: ChangeRecord,
-		attempt: number,
+		first?: PendingWrite,
+		firstError?: unknown,
 	): Promise<void> {
 		const deadline = Date.now() + LEDGER_BACKGROUND_DEADLINE_MS;
-		for (let next = attempt; ; next++) {
-			if (next > 0) {
-				const wait = LEDGER_WRITE_RETRY_MS[next - 1];
+		const errors: string[] = first ? [errorMessage(firstError)] : [];
+		let confirmed = false;
+		let confirm!: () => void;
+		const anyConfirmed = new Promise<void>((resolve) => {
+			confirm = resolve;
+		});
+		const watch = (write: PendingWrite) => {
+			void write.settled.then((ok) => {
+				if (ok) {
+					confirmed = true;
+					confirm();
+				}
+			});
+		};
+		if (first) watch(first);
+		for (let attempt = first ? 1 : 0; !confirmed; attempt++) {
+			if (attempt > 0) {
+				const wait = LEDGER_WRITE_RETRY_MS[attempt - 1];
 				if (wait === undefined || Date.now() + wait >= deadline) break;
-				await new Promise((resolve) => setTimeout(resolve, wait));
+				await Promise.race([anyConfirmed, sleep(wait)]);
+				if (confirmed) break;
 			}
 			const remaining = deadline - Date.now();
 			if (remaining <= 0) break;
+			const write = this.send(record);
+			watch(write);
 			try {
-				await this.store(
-					record,
-					Math.min(LEDGER_BACKGROUND_WRITE_TIMEOUT_MS, remaining),
-					next,
-				);
-				return;
-			} catch {
-				// Logged by `store`; try again.
+				await Promise.race([
+					anyConfirmed,
+					withTimeout(
+						write.stored,
+						Math.min(LEDGER_BACKGROUND_WRITE_TIMEOUT_MS, remaining),
+					),
+				]);
+				confirmed = true;
+			} catch (error) {
+				errors.push(errorMessage(error));
 			}
 		}
+		if (!confirmed) {
+			// A try may still land in the time left before the deadline.
+			const remaining = deadline - Date.now();
+			if (remaining > 0) await Promise.race([anyConfirmed, sleep(remaining)]);
+		}
+		if (!confirmed) {
+			this.logLost(record, errors);
+			return;
+		}
+		if (errors.length === 0) return;
+		console.warn(
+			JSON.stringify({
+				level: "warn",
+				event: "gateway_change_record_stored_after_retry",
+				message:
+					"A gateway change record was confirmed after a slow or failed write try; the change history is complete.",
+				failedTries: errors.length,
+				errors,
+				...this.recordFields(record),
+			}),
+		);
+	}
+
+	private logLost(record: ChangeRecord, errors: string[]): void {
 		console.error(
 			JSON.stringify({
 				level: "error",
 				event: "gateway_change_record_lost",
 				message:
-					"A gateway tool call has no stored change record after every retry.",
-				changeRecordId: record.id,
-				recordedAt: record.recordedAt,
-				organizationId: this.agent.app?.organizationId,
-				traceId: record.source.traceId,
-				resource: record.resource,
-				operation: record.operation,
-				outcome: record.outcome,
+					"A gateway tool call has no confirmed change record after every try; the call was not blocked.",
+				errors,
+				...this.recordFields(record),
 			}),
 		);
 	}
 
-	/**
-	 * One insert through the API, bounded so a stalled ledger holds nothing
-	 * up for long. A failure is logged here and rethrown. A write that timed
-	 * out may still land; a retry with the same id stores nothing new.
-	 */
-	private async store(
-		record: ChangeRecord,
-		timeoutMs = LEDGER_WRITE_TIMEOUT_MS,
-		attempt = 0,
-	): Promise<ChangeRecord> {
-		const { sequence: _unstored, ...input } = record;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		try {
-			return await Promise.race([
-				this.client.appendChangeRecord(input),
-				new Promise<never>((_, reject) => {
-					timer = setTimeout(
-						() => reject(new Error("change record write timed out")),
-						timeoutMs,
-					);
-				}),
-			]);
-		} catch (error) {
-			console.error(
-				JSON.stringify({
-					level: "error",
-					event: "gateway_change_record_write_failed",
-					message:
-						"A gateway change record write was not confirmed; the call was not blocked. A retry stores it or logs gateway_change_record_lost.",
-					error: error instanceof Error ? error.message : String(error),
-					attempt,
-					changeRecordId: record.id,
-					organizationId: this.agent.app?.organizationId,
-					appId: this.agent.appId,
-					traceId: record.source.traceId,
-					surface: record.source.surface,
-					resource: record.resource,
-					operation: record.operation,
-					actorId: record.actor.id,
-					outcome: record.outcome,
-					gate: record.decision.gate,
-					reason: record.decision.reason,
-					argsHash: record.argsHash,
-				}),
-			);
-			throw error;
-		} finally {
-			clearTimeout(timer);
-		}
+	private recordFields(record: ChangeRecord) {
+		return {
+			changeRecordId: record.id,
+			recordedAt: record.recordedAt,
+			organizationId: this.agent.app?.organizationId,
+			appId: this.agent.appId,
+			traceId: record.source.traceId,
+			surface: record.source.surface,
+			resource: record.resource,
+			operation: record.operation,
+			actorId: record.actor.id,
+			outcome: record.outcome,
+			gate: record.decision.gate,
+			reason: record.decision.reason,
+			argsHash: record.argsHash,
+		};
 	}
+
 	async list(query: LedgerQuery = {}): Promise<ChangeRecord[]> {
 		const records: ChangeRecord[] = [];
 		let afterSequence = query.afterSequence;
@@ -646,12 +718,14 @@ export async function recordGatewayRefusal(
 	gates: GatewayRefusedCall,
 	gate: ComplianceDecision["gate"],
 	reason: string,
+	backgroundContext?: GatewayLedgerOptions["backgroundContext"],
 ): Promise<ChangeRecord> {
 	const call = describeGatewayCall(gates);
 	const subject = workItemSubject(gates.tool, gates.args);
 	return new GatewayAccountabilityAdapter(gates.agent, {
 		...(subject ? { subject } : {}),
 		policyDigest: await gatewayPolicyDigest(gates),
+		...(backgroundContext ? { backgroundContext } : {}),
 	}).append({
 		resource: call.resource,
 		operation: call.operation,
