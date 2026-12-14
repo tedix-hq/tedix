@@ -6,7 +6,7 @@ import {
 	BillingPlanPricingMetadataSchema,
 	SelfServeCheckoutPlanSchema,
 } from "@tedix/api-contract/schemas/billing";
-import { listActiveTopUpPacks } from "@tedix/db/queries/billing/credit-pool";
+import { listActiveTopUpPacks } from "@tedix/db/queries/billing/credit-top-ups";
 import { listActiveBillingAgents } from "@tedix/db/queries/billing/active-agents";
 import {
 	getActiveBillingPlanByKey,

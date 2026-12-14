@@ -40,7 +40,7 @@ import {
 import { runtimeSubmissions as schemaRuntimeSubmissions } from "../../schema/runtime-submissions";
 import { tedis as schemaTedis } from "../../schema/tedis";
 import { workspaceOutputIndex as schemaWorkspaceOutputIndex } from "../../schema/workspace-feed";
-import { buildCreditConsumptionStatements } from "./credit-pool";
+import { buildCreditConsumptionStatements } from "./credit-consumption";
 import { getBillingEntitlement } from "./plans";
 
 /** Automatic (scheduled or system) run starts count toward background work. */

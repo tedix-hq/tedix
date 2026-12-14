@@ -34,10 +34,20 @@ vi.mock("@tedix/db/queries/billing/credit-pool", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/billing/credit-pool")
 	>()),
+	getCreditPoolSnapshot: creditStorage.getCreditPoolSnapshot,
+}));
+vi.mock("@tedix/db/queries/billing/credit-limits", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/billing/credit-limits")
+	>()),
+	setCreditCaps: creditStorage.setCreditCaps,
+}));
+vi.mock("@tedix/db/queries/billing/credit-top-ups", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/billing/credit-top-ups")
+	>()),
 	setAccountCredits: creditStorage.setAccountCredits,
 	setPayAsYouGo: creditStorage.setPayAsYouGo,
-	setCreditCaps: creditStorage.setCreditCaps,
-	getCreditPoolSnapshot: creditStorage.getCreditPoolSnapshot,
 }));
 
 const rateStorage = vi.hoisted(() => ({ list: vi.fn(), publish: vi.fn() }));

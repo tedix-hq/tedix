@@ -7,7 +7,9 @@ let walletCharge: Record<string, unknown> = {
 	replayed: false,
 	credits: 1,
 };
-vi.mock("@tedix/db/queries/billing/credit-pool", () => ({ admitCodeRun }));
+vi.mock("@tedix/db/queries/billing/credit-consumption", () => ({
+	admitCodeRun,
+}));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("../billing-wallet", () => ({
 	walletStub: () => ({

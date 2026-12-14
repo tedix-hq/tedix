@@ -42,6 +42,11 @@ vi.mock("@tedix/db/queries/billing/meters", async (original) => ({
 vi.mock("@tedix/db/queries/billing/credit-pool", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/billing/credit-pool")>()),
 	getCreditPoolSnapshot: storage.snapshot,
+}));
+vi.mock("@tedix/db/queries/billing/credit-limits", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/billing/credit-limits")
+	>()),
 	listMemberCreditTopUps: storage.memberTopUps,
 	listCreditNotices: async () => [
 		{ threshold: 80, reachedAt: "2026-09-18T00:00:00.000Z" },

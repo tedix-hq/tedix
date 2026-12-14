@@ -11,7 +11,7 @@ import {
 import {
 	grantTopUpCredits,
 	setAccountCredits,
-} from "@tedix/db/queries/billing/credit-pool";
+} from "@tedix/db/queries/billing/credit-top-ups";
 import {
 	correctBillingAccountPeriod,
 	getBillingEntitlement,

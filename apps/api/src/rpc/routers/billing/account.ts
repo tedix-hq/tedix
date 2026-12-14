@@ -15,9 +15,9 @@ import {
 	type CreditPoolSnapshot,
 	creditRefusalReason,
 	getCreditPoolSnapshot,
-	getCreditSubjectUsedCredits,
-	listActiveTopUpPacks,
 } from "@tedix/db/queries/billing/credit-pool";
+import { getCreditSubjectUsedCredits } from "@tedix/db/queries/billing/credit-limits";
+import { listActiveTopUpPacks } from "@tedix/db/queries/billing/credit-top-ups";
 import {
 	activeAgentsAmountMicros,
 	getPlanAgentPricing,

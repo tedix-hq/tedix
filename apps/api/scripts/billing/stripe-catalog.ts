@@ -15,7 +15,7 @@ const httpsUrl = z.url().refine((value) => value.startsWith("https://"), {
 	message: "Expected an HTTPS URL",
 });
 
-/** Pay-as-you-go credits are metered under this event (see billing/credit-pool). */
+/** Pay-as-you-go credits are metered under this event (see billing/credit-consumption). */
 export const CREDIT_METER_EVENT_NAME = "tedix_credits";
 
 /** One credit in EUR cents: EUR 0.01. */

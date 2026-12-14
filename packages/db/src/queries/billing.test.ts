@@ -36,19 +36,21 @@ import {
 import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { admitCodeRun } from "./billing/credit-consumption";
 import {
-	admitCodeRun,
-	getCreditPoolSnapshot,
 	grantMemberCreditTopUp,
-	grantTopUpCredits,
 	listCreditNotices,
 	listCreditSubjectUsage,
 	listMemberCreditTopUps,
 	resetCreditSubjectUsage,
-	setAccountCredits,
 	setCreditCaps,
+} from "./billing/credit-limits";
+import { getCreditPoolSnapshot } from "./billing/credit-pool";
+import {
+	grantTopUpCredits,
+	setAccountCredits,
 	setPayAsYouGo,
-} from "./billing/credit-pool";
+} from "./billing/credit-top-ups";
 import { listDailyCreditUsage } from "./billing/dashboard";
 import { recordBillingProviderReconciliation } from "./billing/health";
 import {

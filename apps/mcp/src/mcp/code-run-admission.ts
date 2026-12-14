@@ -6,7 +6,7 @@ import { CODE_RUN_CREDITS } from "@tedix/api-contract/utils/credit-pricing";
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreStoreReady } from "../lib/core-store";
-import { admitCodeRun } from "@tedix/db/queries/billing/credit-pool";
+import { admitCodeRun } from "@tedix/db/queries/billing/credit-consumption";
 import type { ModelAuthoredLoaderCall } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import {
 	type WalletChargeInput,

@@ -16,7 +16,7 @@ import {
 	forfeitRefundedTopUp,
 	getTopUpPackVersion,
 	grantTopUpCredits,
-} from "@tedix/db/queries/billing/credit-pool";
+} from "@tedix/db/queries/billing/credit-top-ups";
 import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
 import {
 	getActiveBillingPlanForStripeCatalog,

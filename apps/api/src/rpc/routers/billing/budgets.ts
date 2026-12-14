@@ -6,8 +6,8 @@ import {
 	listCreditSubjectUsage,
 	resetCreditSubjectUsage,
 	setCreditCaps,
-	setPayAsYouGo,
-} from "@tedix/db/queries/billing/credit-pool";
+} from "@tedix/db/queries/billing/credit-limits";
+import { setPayAsYouGo } from "@tedix/db/queries/billing/credit-top-ups";
 import {
 	getBillingServiceCreditSnapshot,
 	setBillingServiceCreditControls,

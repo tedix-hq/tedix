@@ -13,10 +13,12 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	type CreditPoolSnapshot,
 	getCreditPoolSnapshot,
+} from "@tedix/db/queries/billing/credit-pool";
+import {
 	listCreditNotices,
 	listCreditSubjectUsage,
 	listMemberCreditTopUps,
-} from "@tedix/db/queries/billing/credit-pool";
+} from "@tedix/db/queries/billing/credit-limits";
 import { getBillingEntitlement } from "@tedix/db/queries/billing/plans";
 import { getMembersByOrganization } from "@tedix/db/queries/organization-members";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";

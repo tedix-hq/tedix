@@ -6,7 +6,7 @@ import {
 } from "@tedix/api-contract/utils/credit-pricing";
 import { sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { buildCreditConsumptionStatements } from "./credit-pool";
+import { buildCreditConsumptionStatements } from "./credit-consumption";
 import { coreTable } from "../../core-store/client";
 import { billingProviderUsage } from "../../schema/billing";
 

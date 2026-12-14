@@ -28,7 +28,8 @@ import {
 	billingUsageReservations as schemaBillingUsageReservations,
 } from "../../schema/billing";
 import { tediCallCosts } from "../../schema/tedis";
-import { buildCreditConsumptionStatements, parseCreditFx } from "./credit-pool";
+import { parseCreditFx } from "./credit-pool";
+import { buildCreditConsumptionStatements } from "./credit-consumption";
 
 /**
  * A bound dedupe key that can be SQL NULL. Postgres cannot infer the type of

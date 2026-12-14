@@ -44,7 +44,6 @@ import {
 } from "../schema/billing";
 import {
 	type CreditRefusalCode,
-	buildCreditConsumptionStatements,
 	type CreditPoolCte,
 	creditAdmissionPredicate,
 	creditCapacityCte,
@@ -52,6 +51,7 @@ import {
 	creditRefusalReason,
 	getCreditPoolSnapshot,
 } from "./billing/credit-pool";
+import { buildCreditConsumptionStatements } from "./billing/credit-consumption";
 
 export interface BillingServiceCreditSnapshot {
 	serviceKey: BillingServiceKey;
