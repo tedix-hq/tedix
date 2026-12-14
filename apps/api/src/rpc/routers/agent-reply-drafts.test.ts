@@ -54,6 +54,10 @@ const descopeClients = vi.hoisted(() => ({
 		): Promise<{ id: string; tags: string[]; scopes: string[] }[]> => [],
 	),
 }));
+vi.mock("../../services/jev-judgment", async () => ({
+	executeJevJudgment: (await import("../../lib/clef-binding.test-fixture"))
+		.clefOnTestBinding,
+}));
 vi.mock("@tedix/auth/aih-client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/auth/aih-client")>()),
 	searchDescopeMcpServerClients: descopeClients.search,

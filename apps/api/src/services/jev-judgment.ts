@@ -6,16 +6,33 @@ import type { DbClient } from "@tedix/db/client";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import {
 	callJev,
+	JEV_MODEL,
 	JevOffMenuError,
 	JevResponseError,
 } from "@tedix/workers-ai/jev";
+import { buildModelRef } from "@tedix/api-contract/schemas/model-catalog";
+import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	effectiveProviders,
+	orderedProviders,
+	tedixCreditsOff,
+	tedixFallbackAllowed,
+} from "@tedix/api-contract/utils/runner-providers";
+import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
+import {
+	recordProviderTransitions,
+	type ProviderTransition,
+} from "./provider-key-admission";
+import { recordProviderKeyUsage } from "./provider-key-usage";
 import { resolveProviderModelRate } from "./provider-model-pricing";
 import {
 	computeCostMicros,
 	type ProviderTokenRates,
 } from "@tedix/db/utils/model-pricing";
 import {
+	applyKernelProviderCredential,
 	billingPolicyDenialCode,
+	kernelRegionalExecution,
 	reserveKernelBilling,
 } from "../rpc/routers/kernel/billing-reservation";
 import {
@@ -83,6 +100,63 @@ export function resetJevTimeoutCooldowns() {
 	timeoutCooldowns.clear();
 }
 
+/** One Settings > Providers source a decision may run on, in the order tried. */
+export interface DecisionSource {
+	id: string;
+	kind: "tedix_included" | "api_key";
+	/** An own key comes earlier in source order. */
+	afterTenant: boolean;
+}
+
+/**
+ * The Providers sources that can serve a decision model, in source order.
+ * Clef runs on Workers AI: an enabled own Workers AI key pays, or Tedix's
+ * Cloudflare account while Tedix credits are on (after an own key, only with
+ * fallback to Tedix included). TypeSafe Jev runs only on Tedix's Cloudflare
+ * account. A source that hides the model is skipped. Admission checks each
+ * source again, with residency on the final route and the key's spend limit.
+ */
+export function planDecisionSources(
+	policy: OrganizationRunnerPolicy | null | undefined,
+	model: string,
+): DecisionSource[] {
+	const ownKeys = model !== JEV_MODEL;
+	const sources: DecisionSource[] = [];
+	let afterTenant = false;
+	for (const [id, source] of orderedProviders(
+		effectiveProviders(policy),
+		policy?.sourceOrder,
+	)) {
+		if (
+			!source.enabled ||
+			source.models[model]?.hidden ||
+			!source.chatProviders?.includes("workers-ai")
+		)
+			continue;
+		if (source.kind === "api_key") {
+			if (!ownKeys || source.apiKey?.vendor !== "workers-ai") continue;
+			sources.push({ id, kind: "api_key", afterTenant });
+			afterTenant = true;
+		} else if (
+			source.kind === "tedix_included" &&
+			!tedixCreditsOff(policy) &&
+			(!afterTenant || tedixFallbackAllowed(policy)) &&
+			!sources.some((planned) => planned.kind === "tedix_included")
+		)
+			sources.push({ id, kind: "tedix_included", afterTenant });
+	}
+	return sources;
+}
+
+/** Refusals that belong to one source, so the next source may still serve. */
+const SOURCE_DENIALS = new Set([
+	"provider_spend_limit_reached",
+	"provider_key_unavailable",
+	"model_route_unavailable",
+	"eu_provider_route_required",
+	"eu_provider_credential_required",
+]);
+
 export interface JevJudgmentInput<
 	Q extends Record<string, JevQuestion>,
 > extends JevRequest<Q> {
@@ -104,12 +178,111 @@ export interface JevJudgmentInput<
 	holdUsagePersistence?: (work: Promise<void>) => void;
 }
 
-/** One admitted dispatch; receipt retries never replay inference or switch providers.
- * Adopted semantic judgments use this by default. Ranking's experimental policy is caller-owned.
+/**
+ * One decision on the organization's Providers: each planned source is
+ * admitted in turn, and a source whose own refusal (key, spend limit,
+ * residency, route) stops it moves the decision to the next one, written as
+ * a provider.transition with the payer before and after. Each admitted
+ * dispatch is sent once; receipt retries never replay inference.
+ * Null, with `onUnavailable`, when no source serves the decision: callers
+ * then keep their non-model behavior.
  */
 export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 	input: JevJudgmentInput<Q>,
 ): Promise<JevResult<Q> | null> {
+	const { db, env, context, source, model, signal } = input;
+	const transport = input.transport ?? env.JEV_TRANSPORT ?? "cloudflare";
+	if (!context.organizationId || signal?.aborted) {
+		input.onUnavailable?.(
+			signal?.aborted ? "aborted_or_timeout" : "missing_organization",
+		);
+		return null;
+	}
+	const organizationId = context.organizationId;
+	const cooldown = cooldownKey(organizationId, source, model, transport);
+	if (inCooldown(cooldown, Date.now())) {
+		console.info(
+			`[jev-judgment] judgment skipped reason=skipped_recent_timeout source=${source}`,
+		);
+		input.onUnavailable?.("skipped_recent_timeout");
+		return null;
+	}
+	const decisionModel = model ?? JEV_MODEL;
+	let policy: OrganizationRunnerPolicy | null;
+	try {
+		policy = (await getOrganizationRunnerPolicy(db, organizationId)) ?? null;
+	} catch {
+		// Without the organization's Providers nothing may decide who pays.
+		console.warn(
+			`[jev-judgment] judgment unavailable reason=providers_unavailable source=${source}`,
+		);
+		input.onUnavailable?.("providers_unavailable");
+		return null;
+	}
+	const sources = planDecisionSources(
+		policy,
+		transport === "direct" ? JEV_MODEL : decisionModel,
+	);
+	if (sources.length === 0) {
+		const reason = tedixCreditsOff(policy)
+			? "billing_tedix_credits_off"
+			: "billing_model_route_unavailable";
+		console.info(
+			`[jev-judgment] judgment unavailable reason=${reason} source=${source}`,
+		);
+		input.onUnavailable?.(reason);
+		return null;
+	}
+	const decisionId = crypto.randomUUID();
+	const transitions: ProviderTransition[] = [];
+	const payer = (planned: DecisionSource) =>
+		planned.kind === "api_key" ? ("tenant" as const) : ("tedix" as const);
+	try {
+		for (const [index, planned] of sources.entries()) {
+			const next = sources[index + 1];
+			const outcome = await judgeOnSource(input, planned, {
+				transport,
+				cooldown,
+				moveOnDenial: next !== undefined,
+			});
+			if (outcome.kind === "done") return outcome.result;
+			transitions.push({
+				fromProvider: planned.id,
+				toProvider: next!.id,
+				fromPayer: payer(planned),
+				toPayer: payer(next!),
+				reason: outcome.code as ProviderTransition["reason"],
+			});
+		}
+		return null;
+	} finally {
+		if (transitions.length)
+			await recordProviderTransitions(db, {
+				organizationId,
+				idempotencyKey: `decision:${decisionId}`,
+				model: decisionModel,
+				transitions,
+			}).catch(() =>
+				console.warn("[jev-judgment] provider transition not recorded", {
+					source,
+				}),
+			);
+	}
+}
+
+/** One admission and one dispatch on one planned source. */
+async function judgeOnSource<Q extends Record<string, JevQuestion>>(
+	input: JevJudgmentInput<Q>,
+	planned: DecisionSource,
+	options: {
+		transport: "cloudflare" | "direct" | string;
+		cooldown: string;
+		/** A later source exists, so a refusal of this one moves on. */
+		moveOnDenial: boolean;
+	},
+): Promise<
+	{ kind: "done"; result: JevResult<Q> | null } | { kind: "next"; code: string }
+> {
 	const {
 		db,
 		env,
@@ -120,41 +293,37 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 		billingSource,
 		sessionType,
 		model,
-		transport = env.JEV_TRANSPORT ?? "cloudflare",
 		timeoutMs = 2000,
 		signal,
 		onExecutionAttempts,
 	} = input;
-	if (!context.organizationId || signal?.aborted) {
-		input.onUnavailable?.(
-			signal?.aborted ? "aborted_or_timeout" : "missing_organization",
-		);
-		return null;
-	}
-	const cooldown = cooldownKey(
-		context.organizationId,
-		source,
-		model,
-		transport,
-	);
-	if (inCooldown(cooldown, Date.now())) {
-		console.info(
-			`[jev-judgment] judgment skipped reason=skipped_recent_timeout source=${source}`,
-		);
-		input.onUnavailable?.("skipped_recent_timeout");
-		return null;
-	}
+	const { transport } = options;
 	let admitted: KernelGatewayContext | undefined;
+	let ownKeyPaid = false;
 	let admittedRate: (ProviderTokenRates & { id: string }) | undefined;
 	let failureReason = "transport_configuration_or_request";
 	const attempts: KernelExecutionAttempt[] = [];
-	const billingContext = {
+	const decisionModel = model ?? JEV_MODEL;
+	const billingContext: KernelGatewayContext = {
 		...context,
 		source,
 		executionAttempts: attempts,
+		// Clef is a Workers AI model, so admission checks this exact source:
+		// enabled, model not hidden, credits and fallback, then its key.
+		...(decisionModel !== JEV_MODEL && transport !== "direct"
+			? {
+					providerSource: {
+						id: planned.id,
+						modelRef: buildModelRef("workers-ai", decisionModel),
+						kind: planned.kind,
+						afterTenant: planned.afterTenant,
+					},
+				}
+			: {}),
 	};
 	const client = {
 		env: { ...env, JEV_TRANSPORT: transport },
+		ownKeyFromProviders: planned.kind === "api_key",
 		authorize: async ({
 			execution,
 			body,
@@ -196,7 +365,27 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 			context.executionAttempts?.push(...attempts);
 			onExecutionAttempts?.(attempts);
 			failureReason = "dispatch_failed";
-			return { attribution: kernelGatewayMetadata(admitted) };
+			const own = kernelRegionalExecution(admitted);
+			const reserved = admitted;
+			ownKeyPaid =
+				own?.provider === "workers-ai" &&
+				own.transportKind === "direct-https" &&
+				Boolean(reserved.executionId);
+			return {
+				attribution: kernelGatewayMetadata(reserved),
+				...(ownKeyPaid
+					? {
+							ownKey: {
+								execution: own!,
+								executionId: reserved.executionId!,
+								organizationId: context.organizationId!,
+								applyCredential: (headers: Headers) => {
+									applyKernelProviderCredential(reserved, headers);
+								},
+							},
+						}
+					: {}),
+			};
 		},
 	};
 	async function recordUsage(
@@ -217,6 +406,34 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 			cacheWriteTokens: 0,
 		};
 		attempt.usage = tokens;
+		if (ownKeyPaid) {
+			// The organization's key paid: a tenant-paid receipt that counts
+			// toward the key's monthly spend limit, and no credits move.
+			const { recorded } = await recordProviderKeyUsage({
+				db,
+				env,
+				request: {
+					organizationId: context.organizationId!,
+					executionId: admitted.executionId,
+					inputTokens: usage.input_tokens,
+					outputTokens: usage.output_tokens,
+					callDurationMs,
+				},
+			}).catch(() => ({ recorded: false }));
+			if (!recorded) {
+				console.error(
+					"[jev-judgment] own-key usage not persisted; reconciliation required",
+					{
+						executionId: admitted.executionId,
+						organizationId: context.organizationId,
+						inputTokens: usage.input_tokens,
+						outputTokens: usage.output_tokens,
+					},
+				);
+				throw new JevUsagePersistenceError(admitted.executionId);
+			}
+			return;
+		}
 		if (!admittedRate) throw new Error("Missing admitted Jev rate");
 		const micros = computeCostMicros(admittedRate, tokens);
 		const priced = {
@@ -314,7 +531,7 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 		if (input.holdUsagePersistence)
 			input.holdUsagePersistence(persistence.catch(() => undefined));
 		else await persistence;
-		return result;
+		return { kind: "done", result };
 	} catch (error) {
 		if (error instanceof JevUsagePersistenceError) throw error;
 		if (error instanceof JevResponseError && error.usage) {
@@ -325,6 +542,9 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 			else await persistence;
 		}
 		const denial = billingPolicyDenialCode(error);
+		// Nothing was sent on this source; the next one may still serve.
+		if (denial && options.moveOnDenial && SOURCE_DENIALS.has(denial))
+			return { kind: "next", code: denial };
 		let reason = failureReason;
 		if (error instanceof JevResponseError)
 			reason = error.status
@@ -339,11 +559,12 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 			reason = "aborted_or_timeout";
 		const elapsedMs = Math.round(performance.now() - callStartedAt);
 		if (error instanceof Error && error.message === "Jev request timed out")
-			startCooldown(cooldown, Date.now());
+			startCooldown(options.cooldown, Date.now());
 		console.warn(
 			`[jev-judgment] judgment unavailable reason=${reason} source=${source} elapsedMs=${elapsedMs} timeoutMs=${timeoutMs}`,
 			{
 				executionId: admitted?.executionId ?? null,
+				payer: planned.kind === "api_key" ? "tenant" : "tedix",
 				failure:
 					error instanceof JevResponseError
 						? "provider_response"
@@ -358,6 +579,6 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 		input.onUnavailable?.(
 			error instanceof JevOffMenuError ? "off_menu" : reason,
 		);
-		return null;
+		return { kind: "done", result: null };
 	}
 }

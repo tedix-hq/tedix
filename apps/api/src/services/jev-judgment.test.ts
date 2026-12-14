@@ -20,6 +20,19 @@ const mocks = vi.hoisted(() => ({
 	rate: vi.fn(),
 	price: vi.fn(),
 	insert: vi.fn(),
+	policy: vi.fn(),
+	ownKeyUsage: vi.fn(),
+	transitions: vi.fn(),
+	regional: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/runner-policy", () => ({
+	getOrganizationRunnerPolicy: mocks.policy,
+}));
+vi.mock("./provider-key-usage", () => ({
+	recordProviderKeyUsage: mocks.ownKeyUsage,
+}));
+vi.mock("./provider-key-admission", () => ({
+	recordProviderTransitions: mocks.transitions,
 }));
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: mocks.org,
@@ -38,6 +51,7 @@ vi.mock(
 			typeof import("../rpc/routers/kernel/billing-reservation")
 		>()),
 		reserveKernelBilling: mocks.reserve,
+		kernelRegionalExecution: mocks.regional,
 	}),
 );
 vi.mock("./provider-model-pricing", () => ({
@@ -98,6 +112,9 @@ beforeEach(() => {
 		reason: null,
 	});
 	mocks.insert.mockResolvedValue([]);
+	mocks.policy.mockResolvedValue(undefined);
+	mocks.ownKeyUsage.mockResolvedValue({ recorded: true });
+	mocks.transitions.mockResolvedValue(undefined);
 	mocks.reserve.mockImplementation(async (_env, input) => {
 		input.context.executionAttempts.push({
 			identity,
@@ -222,5 +239,154 @@ describe("shared Jev execution", () => {
 			mocks.insert.mock.calls[0]![1][0].callDurationMs,
 		).toBeGreaterThanOrEqual(0);
 		expect(attempts[0]!.usage!.inputTokens).toBe(100);
+	});
+});
+
+const CLEF = "@cf/cloudflare/clef-flash";
+const ownKey = (extra: Record<string, unknown> = {}) => ({
+	name: "Our Cloudflare",
+	kind: "api_key",
+	enabled: true,
+	billing: "Our Cloudflare account",
+	efforts: [],
+	chatProviders: ["workers-ai"],
+	apiKey: { vendor: "workers-ai", accountId: "acct-own", secretRef: "cf" },
+	models: {},
+	...extra,
+});
+const tedixCloudflare = (extra: Record<string, unknown> = {}) => ({
+	name: "Cloudflare Workers AI",
+	kind: "tedix_included",
+	enabled: true,
+	billing: "Cloudflare credits",
+	efforts: [],
+	chatProviders: ["workers-ai", "cloudflare"],
+	models: {},
+	...extra,
+});
+const ownIdentity = {
+	provider: "workers-ai",
+	requestModel: CLEF,
+	gatewayAccountId: null,
+	gatewayId: null,
+	transportKind: "direct-https",
+	apiKind: "workers-ai-chat",
+	providerResource: "acct-own",
+	providerOrigin: "https://api.cloudflare.com",
+	deployment: null,
+};
+const denied = (code: string) =>
+	Object.assign(new Error(`Inference blocked by billing policy: ${code}`), {
+		code: "FORBIDDEN",
+	});
+
+describe("decisions through the organization's Providers", () => {
+	it("pays an admitted Clef decision with the own key, after moving off a capped key", async () => {
+		mocks.policy.mockResolvedValue({
+			providers: {
+				"cf-capped": ownKey(),
+				"cf-own": ownKey(),
+				"workers-ai": tedixCloudflare(),
+			},
+			sourceOrder: ["cf-capped", "cf-own", "workers-ai"],
+		});
+		mocks.reserve
+			.mockRejectedValueOnce(denied("provider_spend_limit_reached"))
+			.mockImplementationOnce(async (_env, input) => {
+				input.context.executionAttempts.push({
+					identity: ownIdentity,
+					occurredAt: "2026-12-14T00:00:00Z",
+					executionId: "exec-own",
+				});
+				return { ...input.context, executionId: "exec-own" };
+			});
+		mocks.regional.mockReturnValue(ownIdentity);
+		let granted: { ownKey?: { execution: unknown } } | undefined;
+		mocks.call.mockImplementation(async (client) => {
+			granted = await client.authorize({ execution: identity, body: "{}" });
+			return {
+				model: "clef-flash",
+				usage: { input_tokens: 40, output_tokens: 2 },
+				answers: { decision: { type: "noul", noul: 0.9 } },
+			};
+		});
+		expect(await execute({ model: CLEF })).not.toBeNull();
+		expect(
+			mocks.reserve.mock.calls.map(([, input]) => input.context.providerSource),
+		).toEqual([
+			expect.objectContaining({ id: "cf-capped", kind: "api_key" }),
+			expect.objectContaining({
+				id: "cf-own",
+				kind: "api_key",
+				modelRef: `workers-ai/${CLEF}`,
+				afterTenant: true,
+			}),
+		]);
+		expect(granted?.ownKey?.execution).toBe(ownIdentity);
+		expect(mocks.call.mock.calls.at(-1)![0].ownKeyFromProviders).toBe(true);
+		// The key paid: a tenant receipt, never a Tedix credit row.
+		expect(mocks.ownKeyUsage.mock.calls[0]![0].request).toMatchObject({
+			organizationId: "org-1",
+			executionId: "exec-own",
+			inputTokens: 40,
+			outputTokens: 2,
+		});
+		expect(mocks.insert).not.toHaveBeenCalled();
+		expect(mocks.transitions.mock.calls[0]![1].transitions).toEqual([
+			{
+				fromProvider: "cf-capped",
+				toProvider: "cf-own",
+				fromPayer: "tenant",
+				toPayer: "tenant",
+				reason: "provider_spend_limit_reached",
+			},
+		]);
+	});
+
+	it("sends nothing while Tedix credits are off and no own key serves the decision", async () => {
+		vi.spyOn(console, "info").mockImplementation(() => {});
+		mocks.policy.mockResolvedValue({
+			providers: { "workers-ai": tedixCloudflare() },
+			tedixCredits: "off",
+		});
+		const onUnavailable = vi.fn();
+		for (const model of [CLEF, "typesafe/jev"] as const)
+			expect(await execute({ model, onUnavailable })).toBeNull();
+		expect(onUnavailable.mock.calls).toEqual([
+			["billing_tedix_credits_off"],
+			["billing_tedix_credits_off"],
+		]);
+		expect(mocks.reserve).not.toHaveBeenCalled();
+		expect(mocks.call).not.toHaveBeenCalled();
+	});
+
+	it("keeps the non-model result when the model is hidden or admission refuses the last source", async () => {
+		vi.spyOn(console, "info").mockImplementation(() => {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const onUnavailable = vi.fn();
+		mocks.policy.mockResolvedValue({
+			providers: {
+				"workers-ai": tedixCloudflare({ models: { [CLEF]: { hidden: true } } }),
+			},
+		});
+		expect(await execute({ model: CLEF, onUnavailable })).toBeNull();
+		expect(onUnavailable).toHaveBeenLastCalledWith(
+			"billing_model_route_unavailable",
+		);
+		expect(mocks.reserve).not.toHaveBeenCalled();
+
+		// An own key without fallback to Tedix: its refusal ends the decision.
+		mocks.policy.mockResolvedValue({
+			providers: { "cf-own": ownKey(), "workers-ai": tedixCloudflare() },
+			sourceOrder: ["cf-own", "workers-ai"],
+		});
+		mocks.reserve.mockRejectedValue(denied("eu_provider_route_required"));
+		expect(await execute({ model: CLEF, onUnavailable })).toBeNull();
+		expect(onUnavailable).toHaveBeenLastCalledWith(
+			"billing_eu_provider_route_required",
+		);
+		expect(mocks.reserve).toHaveBeenCalledTimes(1);
+		expect(mocks.transitions).not.toHaveBeenCalled();
+		expect(mocks.insert).not.toHaveBeenCalled();
 	});
 });

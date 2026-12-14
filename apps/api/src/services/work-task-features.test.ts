@@ -3,6 +3,11 @@ import { extractWorkTaskFeatures } from "./work-task-features";
 
 vi.mock("./unrouted-model-egress", () => ({
 	organizationModelEnv: (env: unknown) => env,
+	modelEnvOrganization: () => undefined,
+}));
+vi.mock("./jev-judgment", async () => ({
+	executeJevJudgment: (await import("../lib/clef-binding.test-fixture"))
+		.clefOnTestBinding,
 }));
 
 const work = {

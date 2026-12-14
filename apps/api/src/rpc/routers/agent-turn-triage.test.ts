@@ -12,8 +12,10 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
 }));
-vi.mock("../../services/jev-judgment", () => ({
-	executeJevJudgment: vi.fn(),
+vi.mock("../../services/jev-judgment", async () => ({
+	executeJevJudgment: vi.fn(
+		(await import("../../lib/clef-binding.test-fixture")).clefOnTestBinding,
+	),
 }));
 vi.mock("../../services/work-task-features", () => ({
 	extractWorkTaskFeatures: vi.fn(async () => null),

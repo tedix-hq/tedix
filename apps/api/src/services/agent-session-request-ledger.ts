@@ -312,10 +312,7 @@ export function workersAiLedgerModel(
 	model.routeProjects = true;
 	model.skipInference = async (input) => {
 		await assertModelEgressAllowed(env);
-		return skipLedgerInference(
-			{ AI: env.AI, AI_GATEWAY_LLM_ID: env.AI_GATEWAY_LLM_ID ?? "" },
-			input,
-		);
+		return skipLedgerInference(env, { ...input, organizationId });
 	};
 	model.bookkeepingReflectionIdentity = {
 		status: LEDGER_SOL_MODEL,

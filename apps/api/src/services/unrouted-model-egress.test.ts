@@ -31,7 +31,6 @@ import {
 } from "./unrouted-model-egress";
 import { runDistillModel } from "./lesson-distiller";
 import { fetchLedgerGatewayCompletion } from "./ledger-gateway-completion";
-import { runClef } from "../lib/clef";
 import { createVoiceGatewayAi } from "../kernel/voice-gateway-ai";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 beforeEach(() => {
@@ -48,16 +47,6 @@ describe("auxiliary model egress under organization residency", () => {
 		expect(
 			await runDistillModel(scoped as never, "fictional prompt"),
 		).toBeNull();
-		expect(
-			(
-				await runClef(scoped as never, {
-					modelId: "@cf/cloudflare/clef",
-					state: "fictional",
-					questions: {},
-					surface: "fixture",
-				})
-			).ok,
-		).toBe(false);
 		expect(send).not.toHaveBeenCalled();
 		expect(scoped).not.toBe(env);
 		expect(env.AI.run).toBe(send);

@@ -8,6 +8,7 @@ import { assertProviderDispatchReady } from "./gateway-transport";
 import {
 	authorizedProviderDispatch,
 	type WorkersAiClient,
+	type WorkersAiOwnKey,
 	type WorkersAiTransportEnv,
 } from "./transport";
 
@@ -323,6 +324,26 @@ export function parseJevResult<Q extends Record<string, JevQuestion>>(
 	return { model: value.model, answers: value.answers as JevAnswers<Q>, usage };
 }
 
+/**
+ * A Clef decision on the organization's own Cloudflare account and API token.
+ * It cannot pass through Tedix's AI Gateway; only that token leaves, and a
+ * redirect is returned unfollowed so the token goes nowhere else.
+ */
+function sendOwnKey(
+	ownKey: WorkersAiOwnKey,
+	account: string,
+	model: DecisionModel,
+	body: string,
+	signal: AbortSignal,
+): Promise<Response> {
+	const headers = new Headers({ "Content-Type": "application/json" });
+	ownKey.applyCredential(headers);
+	return fetch(
+		`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`,
+		{ method: "POST", body, signal, headers, redirect: "manual" },
+	);
+}
+
 /** One admission, one native Cloudflare send. No implicit retry or provider switch. */
 export async function callJev<const Q extends Record<string, JevQuestion>>(
 	client: JevClient,
@@ -338,8 +359,10 @@ export async function callJev<const Q extends Record<string, JevQuestion>>(
 	const token = (
 		direct ? client.env.TYPESAFE_API_KEY : client.env.CF_WORKERS_AI_TOKEN
 	)?.trim();
+	// A decision the organization's own Workers AI key may pay needs no Tedix
+	// token here: admission hands out the key, or the call stops below.
 	if (
-		!token ||
+		(!token && !client.ownKeyFromProviders) ||
 		(!direct && (!accountId || !/^[a-zA-Z0-9_-]+$/.test(accountId)))
 	)
 		throw new Error("Jev transport credential or account is missing");
@@ -354,6 +377,21 @@ export async function callJev<const Q extends Record<string, JevQuestion>>(
 		attribution: request.attribution,
 		signal: requestSignal,
 	});
+	const ownKey = authorization.ownKey;
+	const ownAccount = ownKey?.execution.providerResource;
+	if (
+		ownKey &&
+		(direct ||
+			model === JEV_MODEL ||
+			ownKey.execution.provider !== "workers-ai" ||
+			!ownAccount ||
+			!/^[a-zA-Z0-9_-]+$/.test(ownAccount))
+	)
+		throw new Error("Jev own-key route must be a Workers AI account");
+	if (!ownKey && !token)
+		throw new Error(
+			"Jev runs here only on the organization's own key, and admission did not hand one out",
+		);
 	const dispatch = authorizedProviderDispatch(
 		client.beforeDispatch,
 		authorization,
@@ -401,35 +439,37 @@ export async function callJev<const Q extends Record<string, JevQuestion>>(
 		};
 		assertProviderDispatchReady(dispatch.beforeDispatch);
 		controller.signal.throwIfAborted();
-		const response = await fetch(
-			direct
-				? "https://api.typesafe.ai/v1/systemone"
-				: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run${model === JEV_MODEL ? "" : `/${model}`}`,
-			{
-				method: "POST",
-				body,
-				signal: controller.signal,
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
-					...(!direct
-						? {
-								"cf-aig-gateway-id": gatewayId!,
-								"cf-aig-collect-log": "true",
-								"cf-aig-collect-log-payload": "false",
-								"cf-aig-skip-cache": "true",
-								// Third-party Jev must use the governed provider-owned billing lane.
-								...(model === JEV_MODEL
-									? { "cf-aig-no-wholesale": "true" }
-									: {}),
-								"cf-aig-metadata": JSON.stringify({
-									decision_trace_id: decisionTraceId,
-								}),
-							}
-						: {}),
-				},
-			},
-		);
+		const response = await (ownKey
+			? sendOwnKey(ownKey, ownAccount!, model, body, controller.signal)
+			: fetch(
+					direct
+						? "https://api.typesafe.ai/v1/systemone"
+						: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run${model === JEV_MODEL ? "" : `/${model}`}`,
+					{
+						method: "POST",
+						body,
+						signal: controller.signal,
+						headers: {
+							Authorization: `Bearer ${token}`,
+							"Content-Type": "application/json",
+							...(!direct
+								? {
+										"cf-aig-gateway-id": gatewayId!,
+										"cf-aig-collect-log": "true",
+										"cf-aig-collect-log-payload": "false",
+										"cf-aig-skip-cache": "true",
+										// Third-party Jev must use the governed provider-owned billing lane.
+										...(model === JEV_MODEL
+											? { "cf-aig-no-wholesale": "true" }
+											: {}),
+										"cf-aig-metadata": JSON.stringify({
+											decision_trace_id: decisionTraceId,
+										}),
+									}
+								: {}),
+						},
+					},
+				));
 		if (!response.ok)
 			throw new JevResponseError(
 				`Jev returned HTTP ${response.status}`,

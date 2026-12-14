@@ -9,6 +9,12 @@ import { DataResidencyError } from "./data-residency";
 
 type EgressCheck = (options?: { admitted?: boolean }) => Promise<void>;
 const checks = new WeakMap<object, EgressCheck>();
+const organizations = new WeakMap<object, string>();
+
+/** The organization an env was bound to with `organizationModelEnv`. */
+export function modelEnvOrganization(env: object): string | undefined {
+	return organizations.get(env);
+}
 
 export async function requireUnrestrictedModelEgress(
 	db: DbQueryClient,
@@ -114,6 +120,7 @@ export function organizationModelEnv<
 		);
 	const scoped = { ...env };
 	checks.set(scoped, check);
+	organizations.set(scoped, organizationId);
 	if (env.AI && typeof env.AI === "object") {
 		scoped.AI = new Proxy(env.AI, {
 			get(target, property) {

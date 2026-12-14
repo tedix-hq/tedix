@@ -140,6 +140,24 @@ Tedix included**, and each move is written as `provider.transition`. If your
 organization requires EU processing, no PDF is sent for conversion, because
 no conversion route is verified for EU processing yet.
 
+## Small decisions: Clef and Jev
+
+Tedix makes many small yes-or-no and pick-one decisions with the Clef and
+Jev models. Examples: which runner takes a Work Item, whether a new Work
+proposal needs review, whether an agent's message needs you, and whether a
+drafted reply may be sent. These decisions use the same providers. Clef runs
+on your **Cloudflare Workers AI** key when you have one on, in the order the
+page shows, and your key pays. Otherwise it runs on Tedix's Cloudflare
+account and is billed to your credits. Jev runs only on Tedix's account.
+
+A provider that hides the model is skipped, and so is a key at its spend
+limit. Tedix moves to its own account after your key only if **Fall back to
+Tedix included** is on. With Tedix credits off and no key that can run Clef,
+nothing is sent. Each decision's cost shows under the provider that paid.
+When no provider can make a decision, Tedix makes it without a model, as if
+the model were unavailable. For example, Work routing then uses measured
+results and rules, and a drafted reply waits for your review.
+
 ## Add your own key
 
 1. Open **Settings > Providers** and choose **Add provider > Your key**.

@@ -18,8 +18,8 @@ const MIN_CONFIDENCE = 0.8;
 
 /** Only a confident, unanimous unchanged decision may suppress generation. */
 export async function skipLedgerInference(
-	env: Pick<CloudflareEnv, "AI" | "AI_GATEWAY_LLM_ID">,
-	input: LedgerInferenceGateInput,
+	env: Parameters<typeof runClef>[0],
+	input: LedgerInferenceGateInput & { organizationId: string },
 ): Promise<boolean> {
 	const questions: Record<string, ClefQuestion> = {};
 	const expected: Record<string, string> = {};
@@ -88,6 +88,7 @@ export async function skipLedgerInference(
 				state: input.state,
 				questions,
 				surface: `agent-session-${input.surface}-gate`,
+				organizationId: input.organizationId,
 			})
 		: { ok: false as const, reason: "input_limit", latencyMs: 0 };
 	const skip =
