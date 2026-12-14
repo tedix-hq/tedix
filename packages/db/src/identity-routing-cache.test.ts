@@ -41,8 +41,10 @@ import {
 	beginOrganizationStorageDeletion,
 	listIdentityRoutingCacheKeys,
 	pruneExpiredIdentityRoutingCacheKeys,
+	organizationStorageFenceDeadline,
 	readOrganizationStorageFence,
 	registerIdentityRoutingCacheKey,
+	shareOrganizationStorageFenceChecks,
 } from "./queries/deletion-inventory";
 import {
 	configureIdentityRoutingCache,
@@ -163,6 +165,14 @@ async function fixture(store: "d1" | "postgres") {
 		ledgerPrepare,
 		newCoreClient,
 		newLedgerClient: () => createDbClient(ledgerBinding),
+		// A separate binding object has its own fence checks, like a new isolate.
+		newIsolateLedger: () =>
+			createDbClient(
+				createD1Facade({
+					prepare: ledgerPrepare,
+					exec: (text) => ledgerSqlite.exec(text),
+				}),
+			),
 		count: () => queries,
 	};
 }
@@ -245,7 +255,7 @@ it("refreshes primary storage reads off the request path and rejects KV hits onc
 			sql.includes('from "organization_storage_deletions"'),
 		);
 	// An aging check still admits while one detached query refreshes it.
-	vi.setSystemTime(Date.now() + 271_000);
+	vi.setSystemTime(Date.now() + 331_000);
 	const aging = readOrganizationStorageFence(ledger, "org-one")!;
 	expect(aging).toBeGreaterThan(Date.now());
 	expect(readOrganizationStorageFence(ledger, "org-one")).toBe(aging);
@@ -267,7 +277,9 @@ it("refreshes primary storage reads off the request path and rejects KV hits onc
 
 	await beginOrganizationStorageDeletion(ledger, "org-one");
 	// KV can still contain the old entry while a purge waits out its grace period.
-	expect(entries.size).toBe(1);
+	expect(
+		[...entries.keys()].filter((key) => key.startsWith("identity-routing:")),
+	).toHaveLength(1);
 	vi.setSystemTime(Date.now() + 601_000);
 	load.mockResolvedValueOnce({ id: "source-result" });
 	kv.put.mockClear();
@@ -279,6 +291,36 @@ it("refreshes primary storage reads off the request path and rejects KV hits onc
 			sql.startsWith('insert into "organization_storage_writes"'),
 		),
 	).toBe(false);
+});
+
+it("lets a new isolate adopt a recent passing fence check without extending it", async () => {
+	const { kv, ledger, ledgerPrepare, newIsolateLedger } = await fixture("d1");
+	const fenceReads = () =>
+		ledgerPrepare.mock.calls.filter(([sql]) =>
+			sql.startsWith(
+				'select "organization_id" from "organization_storage_deletions"',
+			),
+		);
+	const isolate = () => {
+		const client = newIsolateLedger();
+		shareOrganizationStorageFenceChecks(client, kv);
+		return client;
+	};
+	const first = await organizationStorageFenceDeadline(isolate(), "org-one");
+	expect(fenceReads()).toHaveLength(1);
+
+	vi.setSystemTime(Date.now() + 120_000);
+	expect(await organizationStorageFenceDeadline(isolate(), "org-one")).toBe(
+		first,
+	);
+	expect(fenceReads()).toHaveLength(1);
+
+	// A copy older than the refresh point is ignored, so the purge fence is seen.
+	await beginOrganizationStorageDeletion(ledger, "org-one");
+	vi.setSystemTime(Date.now() + 200_000);
+	expect(await organizationStorageFenceDeadline(isolate(), "org-one")).toBe(0);
+	expect(fenceReads()).toHaveLength(2);
+	expect(kv.put).toHaveBeenCalledTimes(1);
 });
 
 it("returns source results while one guarded fill runs through cleanup", async () => {

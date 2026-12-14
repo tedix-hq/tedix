@@ -4,6 +4,7 @@ import {
 	organizationStorageFenceDeadline,
 	readOrganizationStorageFence,
 	registerIdentityRoutingCacheKey,
+	shareOrganizationStorageFenceChecks,
 	withOrganizationStorageWrite,
 } from "./queries/deletion-inventory";
 
@@ -63,6 +64,7 @@ export function configureIdentityRoutingCache(
 	waitUntil?: (promise: Promise<void>) => void,
 ) {
 	if (!kv) return;
+	shareOrganizationStorageFenceChecks(ledger, kv);
 	let filling = cacheFills.get(kv);
 	if (!filling) {
 		filling = new Map();

@@ -30,6 +30,10 @@ vi.mock("./deletion-inventory", async (original) => ({
 	...(await original<typeof import("./deletion-inventory")>()),
 	deleteOrganizationWorkspaceDocuments: vi.fn(async () => {}),
 }));
+// Reach the storage fence; the inference gate reads core policy this fixture lacks.
+vi.mock("./managed-agent-memory-admission", () => ({
+	managedAgentMemoryInferenceAllowed: vi.fn(async () => true),
+}));
 
 function fixture() {
 	const platform = new DatabaseSync(":memory:", {
@@ -119,7 +123,20 @@ function fixture() {
 			AGENT_MEMORY: memory,
 		},
 	} as unknown as BaseContext;
-	return { db, platform, logs, bucket, objects, kv, entries, memory, context };
+	// Fence-check copies hold only a timestamp and expire before the purge's grace ends.
+	const cacheEntries = () =>
+		[...entries.keys()].filter((key) => key.startsWith("identity-routing:"));
+	return {
+		db,
+		platform,
+		logs,
+		bucket,
+		objects,
+		kv,
+		cacheEntries,
+		memory,
+		context,
+	};
 }
 
 it("keeps receipts across cleanup failures, fences four stores and preserves another tenant", async () => {
@@ -131,7 +148,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 		["organization-id", "purge-org"],
 		async () => ({ id: "purge-org" }),
 	);
-	expect(f.entries.size).toBe(1);
+	expect(f.cacheEntries()).toHaveLength(1);
 	await expect(
 		purgeOrganizationStorage(f.context, "purge-org"),
 	).rejects.toThrow("admitted organization storage writes");
@@ -196,7 +213,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 		new Set(["agent-memory", "r2", "logs-db", "kv"]),
 	);
 	expect(f.memory.deleteProfile).toHaveBeenCalledOnce();
-	expect(f.entries.size).toBe(0);
+	expect(f.cacheEntries()).toEqual([]);
 	expect([...f.objects.keys()]).toEqual([
 		"os-output-revisions/v1/other-org/one",
 	]);

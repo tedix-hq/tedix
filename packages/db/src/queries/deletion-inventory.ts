@@ -152,6 +152,47 @@ const MAX_FENCE_ENTRIES = 1_024;
 type FenceCheck = { deadline: number; refreshAt: number };
 // Sessions are request-scoped; share only plain state per stable D1 binding.
 const fenceChecks = new WeakMap<object, Map<string, FenceCheck>>();
+/** KV that holds only the start time of another isolate's passing primary check. */
+export interface OrganizationStorageFenceShare {
+	get(key: string): Promise<string | null>;
+	put(
+		key: string,
+		value: string,
+		options: { expiration: number },
+	): Promise<unknown>;
+}
+const fenceShares = new WeakMap<object, OrganizationStorageFenceShare>();
+const FENCE_SHARE_PREFIX = "organization-storage-fence:v1:";
+const FENCE_REFRESH_JITTER_MS = 60_000;
+
+/**
+ * Lets new isolates on this D1 binding reuse a passing check another isolate
+ * made, instead of each waiting on the primary. A copy carries the original
+ * pre-query anchor, so a stale or late copy only shortens reuse.
+ */
+export function shareOrganizationStorageFenceChecks(
+	db: DbQueryClient,
+	kv: OrganizationStorageFenceShare,
+) {
+	fenceShares.set(getD1BindingKey(db.$client), kv);
+}
+
+async function readSharedFenceCheck(
+	kv: OrganizationStorageFenceShare,
+	organizationId: string,
+) {
+	const stored = await kv
+		.get(FENCE_SHARE_PREFIX + organizationId)
+		.catch(() => null);
+	const checkedAt = stored ? Number(JSON.parse(stored)?.checkedAt) : NaN;
+	const now = Date.now();
+	// Adopt only checks young enough that this isolate would not refresh them yet.
+	return Number.isFinite(checkedAt) &&
+		checkedAt <= now &&
+		checkedAt + FENCE_REFRESH_AFTER_MS > now
+		? checkedAt
+		: undefined;
+}
 
 function organizationStorageFenceChecks(db: DbQueryClient) {
 	const key = getD1BindingKey(db.$client);
@@ -168,17 +209,35 @@ async function checkOrganizationStorageFence(
 	checks: Map<string, FenceCheck>,
 	organizationId: string,
 ) {
+	const share = fenceShares.get(getD1BindingKey(db.$client));
+	const shared = share
+		? await readSharedFenceCheck(share, organizationId).catch(() => undefined)
+		: undefined;
 	// Anchor before the query so a delayed result cannot extend reuse.
-	const observedAt = Date.now();
-	const deleted = await isOrganizationStorageDeleted(db, organizationId);
+	const observedAt = shared ?? Date.now();
+	const deleted =
+		shared === undefined &&
+		(await isOrganizationStorageDeleted(db, organizationId));
 	const deadline =
 		deleted || checks.get(organizationId)?.deadline === 0
 			? 0
 			: observedAt + ORGANIZATION_STORAGE_FENCE_TTL_MS;
+	if (share && shared === undefined && deadline !== 0)
+		void share
+			.put(
+				FENCE_SHARE_PREFIX + organizationId,
+				JSON.stringify({ checkedAt: observedAt }),
+				{ expiration: Math.ceil(deadline / 1000) },
+			)
+			.catch(() => {});
 	checks.delete(organizationId);
 	checks.set(organizationId, {
 		deadline,
-		refreshAt: observedAt + FENCE_REFRESH_AFTER_MS,
+		// Spread refreshes so isolates holding one shared check do not all query at once.
+		refreshAt:
+			observedAt +
+			FENCE_REFRESH_AFTER_MS +
+			Math.random() * FENCE_REFRESH_JITTER_MS,
 	});
 	if (checks.size > MAX_FENCE_ENTRIES) {
 		const oldest = checks.keys().next();

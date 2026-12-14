@@ -1,6 +1,9 @@
 import { env } from "cloudflare:workers";
 import { createDbSession } from "@tedix/db/client";
-import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory";
+import {
+	shareOrganizationStorageFenceChecks,
+	withOrganizationStorageWrite,
+} from "@tedix/db/queries/deletion-inventory";
 import type { OrganizationStorageSource } from "@tedix/db/schema/deletion-inventory";
 
 const BUCKET_IDENTITY = Symbol.for("tedix.storageBucketIdentity");
@@ -18,6 +21,8 @@ export function organizationStorageWrite<T>(
 	write: () => Promise<T>,
 ) {
 	const ledger = createDbSession(env.DB, null, "first-primary").db;
+	if (env.IDENTITY_ROUTING_KV)
+		shareOrganizationStorageFenceChecks(ledger, env.IDENTITY_ROUTING_KV);
 	return withOrganizationStorageWrite(ledger, organizationId, source, write);
 }
 
