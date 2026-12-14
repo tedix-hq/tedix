@@ -87,10 +87,14 @@ export type DispatchItem = Pick<
 
 export function dispatchPlan(item: DispatchItem) {
 	const stored = (item.metadata?.laneDispatch as
-		| { state?: WorkItem["dispatchState"] }
+		| { state?: WorkItem["dispatchState"]; reason?: unknown }
 		| undefined) ?? { state: undefined };
+	// Releasing a granted Check hold stored `reason: null` until 14 Dec 2026;
+	// those Checks were skipped by every runner, so read null as no reason.
+	const { reason, ...plan } = stored;
 	return LaneDispatchPlanSchema.safeParse({
-		...stored,
+		...plan,
+		...(reason === null ? {} : { reason }),
 		state: item.dispatchState ?? stored.state,
 	});
 }

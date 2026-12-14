@@ -13,12 +13,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonRead,
-	jsonType,
-	jsonWrite,
-} from "../../core-store/dialect";
+import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
 import {
 	workAttempts as d1WorkAttempts,
@@ -77,12 +72,16 @@ export function buildReleaseGrantedCheckVerdictHold(
 ) {
 	const items = coreTable(db, d1WorkItems);
 	// A grant belongs to this Work version. Releasing the dispatch hold
-	// preserves that version, just as a task failure grant does.
+	// preserves that version, just as a task failure grant does. The reason is
+	// removed, not nulled: runners reject a plan whose reason is null and skip it.
 	return db
 		.update(items)
 		.set({
 			dispatchState: "ready",
-			metadata: jsonWrite(db, items.metadata, ["laneDispatch", "reason"], null),
+			metadata:
+				coreStore(db) === "postgres"
+					? sql`coalesce(${items.metadata}, '{}'::jsonb) #- '{laneDispatch,reason}'`
+					: sql`json_remove(coalesce(${items.metadata}, '{}'), '$.laneDispatch.reason')`,
 			updatedAt: now,
 		})
 		.where(

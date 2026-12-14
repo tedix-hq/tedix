@@ -176,9 +176,7 @@ it("recovers an already recorded Check grant only for the latest run of the held
 	expect((await recoverStuckLaneWork(db, now)).laneCheckHoldsReleased).toBe(0);
 	expect(
 		await db.select({ metadata: workItems.metadata }).from(workItems),
-	).toEqual([
-		{ metadata: { reviewStep: "check", laneDispatch: { reason: null } } },
-	]);
+	).toEqual([{ metadata: { reviewStep: "check", laneDispatch: {} } }]);
 });
 
 it.each([
