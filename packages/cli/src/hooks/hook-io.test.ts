@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { DispatchReadTrace } from "../dispatch-read-trace";
+import { retryRead } from "../read-retry";
+import { readJsonChild } from "./hook-io";
 
 test("dispatch diagnostics discard foreign, oversized and secret-bearing stderr fields", () => {
 	let record: Record<string, any> = {};
@@ -32,4 +34,50 @@ test("dispatch diagnostics discard foreign, oversized and secret-bearing stderr 
 	expect(JSON.stringify(record)).not.toMatch(
 		/private-work|secret-token|secret token|authorization|body/,
 	);
+});
+
+test("a read whose own process stalled past the deadline gives the child the lost time", async () => {
+	const read = readJsonChild(
+		process.execPath,
+		["-e", "setTimeout(() => console.log('{\"ok\":true}'), 1_600)"],
+		500,
+	);
+	// The dispatcher's event loop is blocked; the starved child answers after.
+	const until = performance.now() + 1_500;
+	while (performance.now() < until);
+	expect(await read).toEqual({ ok: true });
+});
+
+test("a read cut short after the budget is spent gets one more slice", async () => {
+	let clock = 0;
+	const deadline = () => {
+		clock += 1_000;
+		throw new Error("Tedix CLI read deadline elapsed");
+	};
+	const options = {
+		operation: "work.get",
+		budgetMs: 900,
+		attemptMs: 300,
+		log: () => {},
+		now: () => clock,
+		wait: async () => {},
+		random: () => 0.5,
+	};
+	const slices: number[] = [];
+	expect(
+		await retryRead(async (timeoutMs) => {
+			slices.push(timeoutMs);
+			if (slices.length === 1) deadline();
+			return "read";
+		}, options),
+	).toBe("read");
+	expect(slices[1]).toBeGreaterThanOrEqual(300);
+	let calls = 0;
+	await expect(
+		retryRead(async () => {
+			calls++;
+			return deadline();
+		}, options),
+	).rejects.toThrow("read deadline elapsed");
+	expect(calls).toBe(2);
 });

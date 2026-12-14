@@ -47,7 +47,13 @@ export function transientReadFailure(error: unknown): boolean {
 	);
 }
 
-/** Retries share a monotonic deadline; each child must enforce its supplied slice. */
+/**
+ * Retries share a monotonic deadline; each child must enforce its supplied slice.
+ * A read cut short by its deadline is retried once with a fresh slice even
+ * after the budget is spent: on 14 Dec 2026, under load average 131, the
+ * dispatcher's own event loop stalled for minutes, so one slow read used the
+ * whole budget and ready Work was skipped although the server answered in 1 s.
+ */
 export async function retryRead<T>(
 	operation: (timeoutMs: number) => Promise<T>,
 	options: {
@@ -59,6 +65,8 @@ export async function retryRead<T>(
 		wait?: (ms: number) => Promise<unknown>;
 		random?: () => number;
 		signal?: AbortSignal;
+		/** False when the caller's own deadline cannot outlive the budget. */
+		deadlineRetry?: boolean;
 	},
 ): Promise<T> {
 	const now = options.now ?? (() => performance.now());
@@ -67,7 +75,9 @@ export async function retryRead<T>(
 		((ms: number) => sleep(ms, undefined, { signal: options.signal }));
 	const random = options.random ?? Math.random;
 	const started = now();
-	const remaining = () => Math.max(0, options.budgetMs - (now() - started));
+	let extraMs = 0;
+	const remaining = () =>
+		Math.max(0, options.budgetMs + extraMs - (now() - started));
 	const id = crypto.randomUUID();
 	const log = (event: string, attempt: number, extra = {}) =>
 		(options.log ?? ((line) => console.error(line)))(
@@ -92,13 +102,21 @@ export async function retryRead<T>(
 		try {
 			const value = await operation(timeoutMs);
 			options.signal?.throwIfAborted();
-			if (remaining() <= 0) throw new Error("Read deadline elapsed");
 			log("succeeded", attempt);
 			return value;
 		} catch (error) {
 			const delayMs = Math.round(
 				Math.min(2_000, 250 * 2 ** (attempt - 1)) * (0.5 + random()),
 			);
+			if (
+				options.deadlineRetry !== false &&
+				extraMs === 0 &&
+				attempt < 4 &&
+				isReadDeadline(error)
+			) {
+				extraMs = Math.max(0, delayMs + options.attemptMs - remaining());
+				if (extraMs > 0) log("deadline-extended", attempt, { extraMs });
+			}
 			if (
 				!transientReadFailure(error) ||
 				attempt >= 4 ||

@@ -305,6 +305,9 @@ export async function readBoundedStdin(limit: number): Promise<string> {
 
 export const HOOK_READ_STDOUT_LIMIT = 4_194_304;
 
+/** A deadline timer this late shows the reading process was not scheduled. */
+const STALL_CREDIT_MIN_MS = 1_000;
+
 /** The production child collector, also exercised with real fictional child streams. */
 export function readJsonChild(
 	command: string,
@@ -391,13 +394,32 @@ export function readJsonChild(
 		const hardDeadlineAt =
 			performance.now() +
 			Math.max(timeoutMs, options.maxTimeoutMs ?? timeoutMs);
+		let armedAt = performance.now(),
+			armedMs = timeoutMs,
+			stallCredited = false;
+		const arm = (ms: number) => {
+			armedAt = performance.now();
+			armedMs = ms;
+			timer = setTimeout(expire, ms);
+		};
 		const expire = () => {
+			// A timer that fires long after it was due means this process was
+			// not running (machine load, sleep), and the child was starved with
+			// it. On 14 Dec 2026 such reads had sent their request yet were
+			// killed with no time left to answer. Give back the lost time once.
+			const lateMs = performance.now() - armedAt - armedMs;
+			if (!stallCredited && lateMs > STALL_CREDIT_MIN_MS) {
+				stallCredited = true;
+				options.trace?.mark("stallCreditedAt");
+				arm(Math.min(lateMs, timeoutMs));
+				return;
+			}
 			const grace = Math.min(
 				options.deadlineGraceMs?.() ?? 0,
 				hardDeadlineAt - performance.now(),
 			);
 			if (grace > 0 && Number.isFinite(grace)) {
-				timer = setTimeout(expire, grace);
+				arm(grace);
 				return;
 			}
 			fail(new Error("Tedix CLI read deadline elapsed"));

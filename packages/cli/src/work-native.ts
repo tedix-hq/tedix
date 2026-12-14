@@ -721,6 +721,8 @@ export async function boardCall(
 						budgetMs,
 						attemptMs: Math.min(20_000, budgetMs / 3),
 						signal: ctx.signal,
+						// Each slice is capped at the command deadline.
+						deadlineRetry: false,
 					},
 				);
 			} finally {
