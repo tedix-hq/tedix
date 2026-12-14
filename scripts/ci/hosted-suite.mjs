@@ -18,7 +18,6 @@ export const HOSTED_WORKFLOW = "hosted-suite.yml";
 export const DEPLOYED_TITLE = "Post-deploy tests @ ";
 export const WATCH_TITLE =
 	"Post-deploy watch (tests skip if live commit unchanged, unknown, or no tests affected)";
-const LEGACY_WATCH_TITLE = "Post-deploy tests (watch)";
 export const NIGHTLY_CRON = "17 2 * * *";
 export const STATUS_CONTEXT = "Hosted suite / post-deploy";
 const SHA = /^[0-9a-f]{40}$/;
@@ -168,7 +167,7 @@ export function ranTests(jobs) {
 }
 
 export function testedPostDeploySha(run, jobs) {
-	const watch = [WATCH_TITLE, LEGACY_WATCH_TITLE].includes(run.display_title);
+	const watch = run.display_title === WATCH_TITLE;
 	if (!watch && !deployedRunSha(run)) return null;
 	return ranTests(jobs) ? testedSha(run, jobs) : null;
 }
@@ -294,10 +293,7 @@ export async function plan(env = process.env) {
 		const base = await greenBase(runs, sha, {
 			runId: env.GITHUB_RUN_ID,
 			testedOf: async (run) => {
-				if (
-					![WATCH_TITLE, LEGACY_WATCH_TITLE].includes(run.display_title) &&
-					!deployedRunSha(run)
-				)
+				if (run.display_title !== WATCH_TITLE && !deployedRunSha(run))
 					return null;
 				const jobs = [];
 				for (let page = 1; ; page++) {
@@ -353,11 +349,7 @@ export async function plan(env = process.env) {
 
 /** Job conclusions from this attempt, separate from whether a run can clear an incident. */
 export function postDeployResult({ projectId, repository, run, jobs }) {
-	if (
-		!deployedRunSha(run) &&
-		![WATCH_TITLE, LEGACY_WATCH_TITLE].includes(run.display_title)
-	)
-		return null;
+	if (!deployedRunSha(run) && run.display_title !== WATCH_TITLE) return null;
 	// Only the aggregate names the commit selected by plan. A requested SHA
 	// in the title is not proof planning succeeded.
 	const sha = aggregateSha(jobs);
@@ -403,8 +395,7 @@ export function hostedObservation({
 	if (!SHA.test(tested ?? ""))
 		throw new Error("An exact tested commit is required");
 	const deployed =
-		deployedRunSha(run) !== null ||
-		[WATCH_TITLE, LEGACY_WATCH_TITLE].includes(run.display_title);
+		deployedRunSha(run) !== null || run.display_title === WATCH_TITLE;
 	const failed = jobs.filter((job) =>
 		["failure", "timed_out", "action_required"].includes(job.conclusion),
 	);

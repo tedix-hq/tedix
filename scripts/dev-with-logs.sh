@@ -171,11 +171,8 @@ vp run "${TASK_SELECTION[@]}" --parallel --log labeled "$DEV_TASK" 2>&1 | tee "$
 			my $clean = $line;
 			$clean =~ s/\e\[[0-9;]*m//g;
 
-			# Vite+ 0.2.7 labels lines `[@tedix/<app>#<task>] msg`; older
-			# releases used `@tedix/<app>:dev: msg`. Accept both so archived
-			# logs and future output both split per app.
-			if ($clean =~ /^\[\@tedix\/([^#\]]+)#[^\]]*\]\s?(.*)$/
-					|| $clean =~ /^\@tedix\/([^:]+):dev:\s?(.*)$/) {
+			# Vite+ labels lines `[@tedix/<app>#<task>] msg`.
+			if ($clean =~ /^\[\@tedix\/([^#\]]+)#[^\]]*\]\s?(.*)$/) {
 				my ($app, $message) = ($1, $2);
 				my $fh = handle_for($app);
 				print {$fh} $message, "\n";
