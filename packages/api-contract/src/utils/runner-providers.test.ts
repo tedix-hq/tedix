@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { organizationModelCatalog, routeOffered } from "./runner-providers";
+import {
+	organizationModelCatalog,
+	orderedProviders,
+	providerKeyPlan,
+	routeOffered,
+} from "./runner-providers";
 import { payerFallbackPolicy } from "../schemas/model-catalog-config";
 import type { ModelCatalogConfig } from "../schemas/model-catalog-config";
 import type { RunnerProviders } from "../schemas/runner-policy";
@@ -101,5 +106,70 @@ describe("fallback payers", () => {
 			tedixCredits: "off",
 		});
 		expect(off.providerFallback).toBe("own_only");
+	});
+});
+
+describe("providerKeyPlan", () => {
+	const model = "us.amazon.nova-micro-v1:0";
+	const key = (models: Record<string, { hidden?: boolean }>) => ({
+		name: "Bedrock",
+		kind: "api_key",
+		enabled: true,
+		apiKey: { vendor: "aws-bedrock" },
+		models,
+	});
+	const keys = {
+		"key/aws-bedrock": key({ [model]: { hidden: true } }),
+		"key/aws-bedrock-a": key({}),
+		"key/aws-bedrock-b": key({ [model]: {} }),
+		"key/aws-bedrock-c": key({ [model]: {} }),
+	} as unknown as RunnerProviders;
+	const plan = (
+		extra: Partial<Parameters<typeof providerKeyPlan>[0]> = {},
+		sourceOrder = ["key/aws-bedrock-c"],
+	) =>
+		providerKeyPlan({
+			providers: Object.fromEntries(orderedProviders(keys, sourceOrder)),
+			vendor: "aws-bedrock",
+			model,
+			tedixAccount: true,
+			...extra,
+		});
+
+	it("tries keys that offer the model in source order, then the rest, and a key that hides it last", () => {
+		expect(plan().keys.map((k) => k.id)).toEqual([
+			"key/aws-bedrock-c",
+			"key/aws-bedrock-b",
+			"key/aws-bedrock-a",
+			"key/aws-bedrock",
+		]);
+	});
+
+	it("stops with own providers only and falls back to Tedix only when allowed", () => {
+		expect(plan().exhausted).toBe("stop");
+		expect(
+			plan({ policy: { providerFallback: "tedix_included" } }).exhausted,
+		).toBe("tedix");
+		expect(
+			plan({
+				policy: { providerFallback: "tedix_included", tedixCredits: "off" },
+			}).exhausted,
+		).toBe("stop");
+		expect(
+			plan({
+				policy: { providerFallback: "tedix_included" },
+				tedixAccount: false,
+			}).exhausted,
+		).toBe("stop");
+	});
+
+	it("keeps a pin on its one key, even when that key hides the model", () => {
+		const pinned = plan({
+			pin: "key/aws-bedrock",
+			policy: { providerFallback: "tedix_included" },
+		});
+		expect(pinned.keys.map((k) => k.id)).toEqual(["key/aws-bedrock"]);
+		expect(pinned.exhausted).toBe("stop");
+		expect(plan({ pin: "key/gone" }).pinProblem).toContain("key/gone");
 	});
 });

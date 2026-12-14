@@ -49,6 +49,7 @@ import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import {
 	admitGatewayProvider,
 	admitProviderKey,
+	recordProviderTransitions,
 } from "./provider-key-admission";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import {
@@ -275,7 +276,19 @@ export async function authorizeRuntimeInference(
 					organizationId: input.request.organizationId,
 					identity,
 					now,
+					// A call pinned to one own key (its provider id) stays on it.
+					pin:
+						typeof input.request.metadata?.providerKeyId === "string"
+							? input.request.metadata.providerKeyId
+							: null,
 				});
+		if (providerKey?.transitions?.length)
+			await recordProviderTransitions(input.db, {
+				organizationId: input.request.organizationId,
+				idempotencyKey: input.request.idempotencyKey,
+				model: identity.requestModel,
+				transitions: providerKey.transitions,
+			});
 		if (providerKey?.kind === "denied") return providerKey.response;
 		const ownKey = providerKey?.kind === "key" ? providerKey : null;
 		if (ownKey) identity = freezeProviderExecutionIdentity(ownKey.identity);

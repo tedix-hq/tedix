@@ -96,8 +96,18 @@ Providers**:
   who pays after (Tedix).
 
 A call that Tedix pays for never moves to your own key or gateway. If Tedix
-credits are off, a failing own key or gateway always stops the call. A key
-that reached its monthly spend limit also stops the call.
+credits are off, a failing own key or gateway always stops the call.
+
+Tedix picks the key before it sends a call. With two keys for the same vendor,
+for example two Amazon Bedrock keys, it tries them in the order the page
+shows. A key that lists the model comes before one that does not list it,
+and a key that hides the model comes last. When a key cannot be used, because
+it reached its monthly spend limit or needs testing, the call moves to the
+next key. When no key is left, the choice above applies: the call stops, or
+it moves to Tedix's account for that vendor and is billed to your credits.
+A call pinned to one key, such as a coding route that names one key, stays
+on that key. Each move is written to the organization's audit log as
+`provider.transition`, with the provider and payer before and after.
 
 ## Add your own key
 

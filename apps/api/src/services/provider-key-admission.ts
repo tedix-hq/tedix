@@ -6,13 +6,20 @@ import {
 	workersAiKeyExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
-import type { ApiKeyVendor } from "@tedix/api-contract/schemas/runner-providers";
+import type { ModelPayer } from "@tedix/api-contract/schemas/model-catalog";
+import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
+import type {
+	ApiKeyVendor,
+	RunnerProvider,
+} from "@tedix/api-contract/schemas/runner-providers";
 import type { AuthorizeRuntimeInferenceResponse } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	azureKeyResource,
 	gatewayForModelRef,
+	effectiveProviders,
+	orderedProviders,
 	parseAwsKeySecret,
-	providerKeyFor,
+	providerKeyPlan,
 } from "@tedix/api-contract/utils/runner-providers";
 import type { DbClient } from "@tedix/db/client";
 import {
@@ -20,25 +27,44 @@ import {
 	providerKeySpendMonthStart,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
+import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
-import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
+import {
+	getOrganizationProviders,
+	getOrganizationRunnerPolicy,
+} from "@tedix/db/queries/runner-policy";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 
 type Denied = Extract<AuthorizeRuntimeInferenceResponse, { allowed: false }>;
 
+/**
+ * One move of a call from the provider admission tried to the next one:
+ * between the organization's own keys, or from an own key to Tedix's account.
+ */
+export type ProviderTransition = {
+	fromProvider: string;
+	toProvider: string;
+	fromPayer: ModelPayer;
+	toPayer: ModelPayer;
+	reason: Denied["code"];
+};
+
 export type ProviderKeyAdmission =
-	| { kind: "none" }
-	| { kind: "denied"; response: Denied }
+	| { kind: "none"; transitions?: ProviderTransition[] }
+	| { kind: "denied"; response: Denied; transitions?: ProviderTransition[] }
 	| ({
 			kind: "key";
 			providerKeyId: string;
 			identity: ProviderExecutionIdentity;
+			transitions?: ProviderTransition[];
 	  } & (
 			| { awsCredentials: { accessKeyId: string; secretAccessKey: string } }
 			| { apiKey: string; extraHeaders?: Record<string, string> }
 	  ));
 
-const deny = (code: Denied["code"], message: string): ProviderKeyAdmission => ({
+type KeyRefusal = Extract<ProviderKeyAdmission, { kind: "denied" }>;
+
+const deny = (code: Denied["code"], message: string): KeyRefusal => ({
 	kind: "denied",
 	response: { allowed: false, code, message, entitlement: null },
 });
@@ -69,9 +95,17 @@ const KEY_ONLY_VENDOR_NAMES: Record<string, string> = {
 /**
  * The organization's own key with the vendor of this call (Settings >
  * Providers), when one is on. Every call of the organization to that vendor
- * then runs on the key, is paid by the organization (no Tedix credits) and
- * counts against the provider's monthly spend limit. A key that cannot be
- * used refuses the call instead of falling back to Tedix's account.
+ * then runs on a key, is paid by the organization (no Tedix credits) and
+ * counts against that key's monthly spend limit.
+ *
+ * The key is picked before the call is sent, in Providers source order
+ * (`providerKeyPlan`): a key that cannot be used (untested, unreadable, at its
+ * spend limit) moves the call to the next key that may run the model. A call
+ * pinned to one key (`pin`, the key's provider id) stays on it. When no key
+ * can run it, the call stops unless the organization allowed fallback to
+ * Tedix included and Tedix has an account with the vendor; it then runs on
+ * Tedix's account and Tedix credits pay. Every move comes back in
+ * `transitions` with the provider and payer before and after.
  *
  * - Amazon Bedrock runs in the key's own AWS account and region.
  * - Azure OpenAI runs on the key's resource, on the deployment of the same
@@ -88,6 +122,7 @@ export async function admitProviderKey(input: {
 	organizationId: string;
 	identity: ProviderExecutionIdentity;
 	now: number;
+	pin?: string | null;
 }): Promise<ProviderKeyAdmission> {
 	const vendor = input.identity.provider;
 	const keyVendor = KEY_VENDORS[vendor];
@@ -99,23 +134,78 @@ export async function admitProviderKey(input: {
 	)
 		return { kind: "none" };
 	const keyOnlyName = KEY_ONLY_VENDOR_NAMES[vendor];
-	const providers = await getOrganizationProviders(
+	const policy = await getOrganizationRunnerPolicy(
 		input.db,
 		input.organizationId,
 	);
-	const found = providerKeyFor(
-		providers,
-		keyVendor,
-		input.identity.requestModel,
+	const providers = Object.fromEntries(
+		orderedProviders(effectiveProviders(policy), policy?.sourceOrder),
 	);
-	if (!found)
+	const plan = providerKeyPlan({
+		providers,
+		policy,
+		vendor: keyVendor,
+		model: input.identity.requestModel,
+		pin: input.pin,
+		tedixAccount: !keyOnlyName,
+	});
+	if (plan.pinProblem)
+		return deny(
+			"provider_key_unavailable",
+			`This call is pinned to a key that cannot run it: ${plan.pinProblem}. An organization owner can check it on Settings > Providers.`,
+		);
+	if (!plan.keys.length)
 		return keyOnlyName
 			? deny(
 					"provider_key_unavailable",
 					`${keyOnlyName} models run only on your organization's own ${keyOnlyName} key. An organization owner can add one on Settings > Providers.`,
 				)
 			: { kind: "none" };
+	const transitions: ProviderTransition[] = [];
+	let refused: KeyRefusal | null = null;
+	for (const [index, found] of plan.keys.entries()) {
+		const result = await admitOneKey(input, providers, found);
+		if (result.kind === "key")
+			return transitions.length ? { ...result, transitions } : result;
+		refused ??= result;
+		const next = plan.keys[index + 1];
+		if (next)
+			transitions.push({
+				fromProvider: found.id,
+				toProvider: next.id,
+				fromPayer: "tenant",
+				toPayer: "tenant",
+				reason: result.response.code,
+			});
+		else if (plan.exhausted === "tedix") {
+			transitions.push({
+				fromProvider: found.id,
+				toProvider: `tedix/${vendor}`,
+				fromPayer: "tenant",
+				toPayer: "tedix",
+				reason: result.response.code,
+			});
+			return { kind: "none", transitions };
+		}
+	}
+	// Own providers only, or a pin: the call stops on the first key's reason.
+	return transitions.length ? { ...refused!, transitions } : refused!;
+}
+
+/** Admit the call on one own key, or say why that key cannot run it. */
+async function admitOneKey(
+	input: {
+		db: DbClient;
+		masterKey: string | undefined;
+		organizationId: string;
+		identity: ProviderExecutionIdentity;
+		now: number;
+	},
+	providers: RunnerProviders,
+	found: { id: string; provider: RunnerProvider },
+): Promise<Exclude<ProviderKeyAdmission, { kind: "none" }>> {
 	const { provider } = found;
+	const vendor = input.identity.provider;
 	const key = provider.apiKey!;
 	const resource =
 		vendor === "aws-bedrock" || vendor === "workers-ai"
@@ -205,6 +295,43 @@ export async function admitProviderKey(input: {
 						})
 					: input.identity,
 	};
+}
+
+/**
+ * Write one audit row per provider move of a call, with the provider and
+ * payer before and after. The row id derives from the call's idempotency
+ * key, so a retried admission does not write the move twice.
+ */
+export async function recordProviderTransitions(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		idempotencyKey: string;
+		model: string;
+		transitions: readonly ProviderTransition[];
+	},
+) {
+	for (const [index, step] of input.transitions.entries()) {
+		const digest = await crypto.subtle.digest(
+			"SHA-256",
+			new TextEncoder().encode(
+				`${input.organizationId}\n${input.idempotencyKey}\n${index}`,
+			),
+		);
+		await insertAuditEvent(db, {
+			id: `provider-transition:${[...new Uint8Array(digest)]
+				.map((byte) => byte.toString(16).padStart(2, "0"))
+				.join("")}`,
+			organizationId: input.organizationId,
+			actorId: "inference-admission",
+			actorType: "service",
+			action: "provider.transition",
+			resourceType: "provider_execution",
+			resourceId: input.idempotencyKey,
+			metadata: { ...step, model: input.model, ordinal: index + 1 },
+			ignoreDuplicates: true,
+		});
+	}
 }
 
 /**

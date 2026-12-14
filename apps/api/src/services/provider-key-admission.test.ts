@@ -15,11 +15,16 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	providers: vi.fn(),
+	policy: vi.fn(),
 	spend: vi.fn(),
 	secret: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getOrganizationProviders: mocks.providers,
+	getOrganizationRunnerPolicy: async (db: unknown, org: string) => ({
+		providers: await mocks.providers(db, org),
+		...mocks.policy(),
+	}),
 }));
 vi.mock("@tedix/db/queries/billing/provider-key-spend", async (original) => ({
 	...(await original<object>()),
@@ -61,13 +66,14 @@ const withKey = (extra: Partial<RunnerProviders[string]> = {}) => ({
 	},
 });
 
-const admit = (identity = tedixBedrock) =>
+const admit = (identity = tedixBedrock, pin?: string) =>
 	admitProviderKey({
 		db: {} as never,
 		masterKey: "master",
 		organizationId: "org-1",
 		identity,
 		now: Date.parse("2026-12-09T12:00:00Z"),
+		pin,
 	});
 
 const anthropic = vendorKeyExecutionIdentity({
@@ -80,6 +86,7 @@ const anthropic = vendorKeyExecutionIdentity({
 
 describe("admitProviderKey", () => {
 	beforeEach(() => {
+		mocks.policy.mockReturnValue({});
 		mocks.secret.mockResolvedValue({
 			encryptedValue: "TESTKEYID0000000001:secretsecretsecretsecret",
 		});
@@ -175,6 +182,119 @@ describe("admitProviderKey", () => {
 		expect(await admit()).toMatchObject({
 			kind: "denied",
 			response: { code: "provider_key_unavailable" },
+		});
+	});
+
+	describe("two keys for one model", () => {
+		const europe = "key/aws-bedrock-europe";
+		const twoKeys = () => {
+			const providers = withKey({
+				models: { [tedixBedrock.requestModel]: {} },
+				monthlySpendLimitUsd: 5,
+			});
+			const original = providers["key/aws-bedrock"];
+			return {
+				...providers,
+				[europe]: {
+					...original,
+					apiKey: { ...original.apiKey, region: "eu-west-1" },
+					monthlySpendLimitUsd: 1,
+				},
+			} as RunnerProviders;
+		};
+		const capped = (...ids: string[]) =>
+			mocks.spend.mockImplementation(
+				async (_db, query: { keyInstance?: { id: string } }) => ({
+					costUsd: ids.includes(query.keyInstance?.id ?? "") ? 10 : 0,
+					calls: 1,
+				}),
+			);
+
+		beforeEach(() => {
+			mocks.providers.mockResolvedValue(twoKeys());
+			mocks.policy.mockReturnValue({
+				sourceOrder: [europe, "key/aws-bedrock"],
+			});
+		});
+
+		it("takes the first key in Providers source order and moves to the next at its limit", async () => {
+			capped();
+			expect(await admit()).toMatchObject({
+				kind: "key",
+				providerKeyId: europe,
+			});
+			capped(europe);
+			const result = await admit();
+			expect(result).toMatchObject({
+				kind: "key",
+				providerKeyId: "key/aws-bedrock",
+				identity: { providerResource: "222222222222" },
+			});
+			expect(result.transitions).toEqual([
+				{
+					fromProvider: europe,
+					toProvider: "key/aws-bedrock",
+					fromPayer: "tenant",
+					toPayer: "tenant",
+					reason: "provider_spend_limit_reached",
+				},
+			]);
+		});
+
+		it("stops with own providers only when every key is capped", async () => {
+			capped(europe, "key/aws-bedrock");
+			const result = await admit();
+			expect(result).toMatchObject({
+				kind: "denied",
+				response: { code: "provider_spend_limit_reached" },
+			});
+			expect(result.transitions?.map((step) => step.toPayer)).toEqual([
+				"tenant",
+			]);
+		});
+
+		it("runs on Tedix's account only when the organization allowed Tedix included", async () => {
+			capped(europe, "key/aws-bedrock");
+			mocks.policy.mockReturnValue({
+				sourceOrder: [europe, "key/aws-bedrock"],
+				providerFallback: "tedix_included",
+			});
+			const result = await admit();
+			expect(result.kind).toBe("none");
+			expect(result.transitions?.at(-1)).toEqual({
+				fromProvider: "key/aws-bedrock",
+				toProvider: "tedix/aws-bedrock",
+				fromPayer: "tenant",
+				toPayer: "tedix",
+				reason: "provider_spend_limit_reached",
+			});
+			mocks.policy.mockReturnValue({
+				providerFallback: "tedix_included",
+				tedixCredits: "off",
+			});
+			expect((await admit()).kind).toBe("denied");
+		});
+
+		it("keeps a pinned call on its key, even at its limit with Tedix included", async () => {
+			capped(europe);
+			mocks.policy.mockReturnValue({
+				sourceOrder: [europe, "key/aws-bedrock"],
+				providerFallback: "tedix_included",
+			});
+			const result = await admit(tedixBedrock, europe);
+			expect(result).toMatchObject({
+				kind: "denied",
+				response: { code: "provider_spend_limit_reached" },
+			});
+			expect(result.transitions).toBeUndefined();
+			expect(await admit(tedixBedrock, "key/aws-bedrock")).toMatchObject({
+				kind: "key",
+				providerKeyId: "key/aws-bedrock",
+			});
+			expect(await admit(tedixBedrock, "key/openai")).toMatchObject({
+				kind: "denied",
+				response: { code: "provider_key_unavailable" },
+			});
 		});
 	});
 

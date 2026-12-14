@@ -518,27 +518,94 @@ export const providerKeyId = (vendor: ApiKeyVendor) => `key/${vendor}`;
 export const providerKeyInstanceSecretName = (instance: string) =>
 	`PROVIDER_${instance.replaceAll("-", "").toUpperCase()}_KEY`;
 
-/** Prefer the first enabled key that lists this model, then the vendor default. */
+/**
+ * The enabled keys of a vendor that may run this model, first choice first.
+ * `providers` must be in Providers source order (`orderedProviders`). Keys
+ * that list the model come first, then keys that do not list it. A key that
+ * hides the model comes last: it still runs the model for tedis already
+ * pinned to it, but never ahead of a key that offers it.
+ */
+export function providerKeyCandidates(
+	providers: RunnerProviders,
+	vendor: ApiKeyVendor,
+	model?: string,
+): Array<{ id: string; provider: RunnerProvider }> {
+	const keys = Object.entries(providers)
+		.filter(
+			([, provider]) =>
+				provider.enabled &&
+				provider.kind === "api_key" &&
+				provider.apiKey?.vendor === vendor,
+		)
+		.map(([id, provider]) => ({ id, provider }));
+	if (!model) return keys;
+	const rank = ({ provider }: { provider: RunnerProvider }) =>
+		provider.models[model]?.hidden
+			? 2
+			: Object.hasOwn(provider.models, model)
+				? 0
+				: 1;
+	// Array sort is stable, so source order holds within each rank.
+	return keys.sort((a, b) => rank(a) - rank(b));
+}
+
+/** The first key `providerKeyCandidates` gives. */
 export function providerKeyFor(
 	providers: RunnerProviders,
 	vendor: ApiKeyVendor,
 	model?: string,
 ): { id: string; provider: RunnerProvider } | null {
-	const entries = Object.entries(providers).filter(
-		([, provider]) =>
-			provider.enabled &&
+	return providerKeyCandidates(providers, vendor, model)[0] ?? null;
+}
+
+/**
+ * How admission picks the key for one call, before it is sent.
+ *
+ * - Without a pin, the keys of `providerKeyCandidates` are tried in order.
+ * - A pin (`providerKeyId`) keeps the call on that one key; it never moves.
+ * - When every key fails, the call stops unless the organization allowed
+ *   fallback to Tedix included and Tedix has an account with the vendor;
+ *   then it runs on Tedix's account (`exhausted: "tedix"`).
+ */
+export function providerKeyPlan(input: {
+	providers: RunnerProviders;
+	policy?: Pick<
+		OrganizationRunnerPolicy,
+		"providerFallback" | "tedixCredits"
+	> | null;
+	vendor: ApiKeyVendor;
+	model: string;
+	pin?: string | null;
+	/** Whether Tedix runs this vendor's calls on an account of its own. */
+	tedixAccount: boolean;
+}): {
+	keys: Array<{ id: string; provider: RunnerProvider }>;
+	exhausted: "stop" | "tedix";
+	pinProblem?: string;
+} {
+	if (input.pin) {
+		const provider = input.providers[input.pin];
+		const usable =
+			provider?.enabled &&
 			provider.kind === "api_key" &&
-			provider.apiKey?.vendor === vendor,
-	);
-	const entry =
-		(model &&
-			entries.find(
-				([, provider]) =>
-					Object.hasOwn(provider.models, model) &&
-					!provider.models[model]?.hidden,
-			)) ||
-		entries[0];
-	return entry ? { id: entry[0], provider: entry[1] } : null;
+			provider.apiKey?.vendor === input.vendor;
+		return usable
+			? { keys: [{ id: input.pin, provider }], exhausted: "stop" }
+			: {
+					keys: [],
+					exhausted: "stop",
+					pinProblem: provider
+						? `${provider.name} is off or is not a ${input.vendor} key`
+						: `${input.pin} is not one of the organization's keys`,
+				};
+	}
+	return {
+		keys: providerKeyCandidates(input.providers, input.vendor, input.model),
+		exhausted:
+			input.tedixAccount && tedixFallbackAllowed(input.policy)
+				? "tedix"
+				: "stop",
+	};
 }
 
 /** Vendors that offer model listing for a saved own key. */
