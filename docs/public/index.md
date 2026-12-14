@@ -57,6 +57,7 @@ decision with the work.
 - [Publish and activate policy packs for your tedis](./policy-packs.md)
 - [Manage approval settings and review past decisions](./approval-settings.md)
 - [Review who did what in the audit log](./audit-log.md)
+- [Rename your organization, manage members and set its appearance](./organization-settings.md)
 - [Inspect and archive workspaces as an owner or admin](./workspace-administration.md)
 - [Look up Tedix terms](./concepts.md)
 
