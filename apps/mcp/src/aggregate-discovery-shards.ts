@@ -16,15 +16,16 @@
  * current definitions before authorization and execution.
  *
  * A schema sync rolls the activation epoch, which changes every shard key.
- * Missing shards are rebuilt one organization at a time in waitUntil. Every
- * shard write also replaces that mount's last shard under an epoch-free key,
- * which purges keep. Until the new shard exists Connect serves that previous
- * shard; after a deploy every call failed with "The discovery index is
- * refreshing" for about five minutes (4 Dec 2026). A mount with no readable
- * shard is left out of the response, which is marked degraded: on 8-11 Dec
- * one previous-shard read past its budget failed searches while nine other
- * organizations' shards were already loaded. Connect returns a retryable
- * error only when no selected mount has a readable shard.
+ * Missing shards are rebuilt one organization at a time in a separate
+ * invocation (`refreshDiscoveryShards`). Every shard write also replaces that
+ * mount's last shard under an epoch-free key, which purges keep. Until the new
+ * shard exists Connect serves that previous shard; after a deploy every call
+ * failed with "The discovery index is refreshing" for about five minutes
+ * (4 Dec 2026). A mount with no readable shard is left out of the response,
+ * which is marked degraded: on 8-11 Dec one previous-shard read past its
+ * budget failed searches while nine other organizations' shards were already
+ * loaded. Connect returns a retryable error only when no selected mount has a
+ * readable shard.
  *
  * Shards of one selection are written together, so they age together. A shard
  * past its refresh age is still served (its epoch key fences tool contracts)
@@ -540,33 +541,96 @@ export async function loadDiscoveryShards(
 }
 
 /**
- * Hydrates one organization after the response so its stale shard is rewritten
- * (`compileDiscoveryShard` runs inside the uncached build). One refresh per
- * shard key per isolate; a failure only leaves the stale shard in place.
+ * Rebuilds shards outside the serving invocation. Waiting on a rebuild in the
+ * serving request's waitUntil still bills its CPU to that request: Connect
+ * calls that compiled ten shards after the response used 5,098-8,091 ms of
+ * Worker CPU against 0-27 ms to build their server (14 Dec 2026). The serving
+ * request instead calls `DiscoveryShardRebuildEntrypoint` through its
+ * `ctx.exports` loopback binding, a separate invocation with its own CPU,
+ * and only waits on that call. One call per request carries every mount, so
+ * the trace's invocation count stays small.
  */
-let shardRefreshes: Promise<unknown> = Promise.resolve();
+export type DiscoveryShardRebuild = {
+	entries: AggregateAppEntry[];
+	activationEpoch: string;
+	rootSlug: string;
+};
 
-export function refreshDiscoveryShard(
-	entry: AggregateAppEntry,
-	activationEpoch: string,
-	hydrate: () => Promise<unknown>,
-	ctx?: Pick<ExecutionContext, "waitUntil">,
-): void {
-	const key = discoveryShardR2Key(entry, activationEpoch);
-	if (discoveryShardRefreshInFlight.has(key)) return;
-	discoveryShardRefreshInFlight.add(key);
-	const run = shardRefreshes
-		.then(hydrate)
-		.catch((error: unknown) => {
+type DiscoveryShardRebuilder = {
+	rebuild(input: DiscoveryShardRebuild): Promise<unknown>;
+};
+
+/**
+ * Hydrates each mount in turn, so its shard is rewritten
+ * (`compileDiscoveryShard` runs inside the uncached build), and releases one
+ * graph before loading the next. A failure only leaves that mount's previous
+ * shard in place.
+ */
+export async function rebuildDiscoveryShards(
+	entries: AggregateAppEntry[],
+	hydrate: (entry: AggregateAppEntry) => Promise<unknown>,
+): Promise<void> {
+	for (const entry of entries) {
+		try {
+			await hydrate(entry);
+			await shardWrites;
+		} catch (error) {
 			log.warn("Discovery shard refresh failed", {
 				event: "aggregate.discovery_shard_refresh_failed",
 				outcome: "unavailable",
 				error: contentFreeMcpException(error),
 			});
+		}
+	}
+}
+
+/** One rebuild call per isolate at a time; one per shard key in flight. */
+let shardRefreshes: Promise<unknown> = Promise.resolve();
+
+export function refreshDiscoveryShards(
+	input: DiscoveryShardRebuild,
+	ctx: Pick<ExecutionContext, "waitUntil"> & { exports?: unknown },
+	hydrateInProcess: (entry: AggregateAppEntry) => Promise<unknown>,
+): void {
+	const keys = new Map<AggregateAppEntry, string>();
+	for (const entry of input.entries) {
+		const key = discoveryShardR2Key(entry, input.activationEpoch);
+		if (discoveryShardRefreshInFlight.has(key)) continue;
+		discoveryShardRefreshInFlight.add(key);
+		keys.set(entry, key);
+	}
+	if (keys.size === 0) return;
+	const entries = [...keys.keys()];
+	const rebuilder = (
+		ctx.exports as
+			| { DiscoveryShardRebuildEntrypoint?: DiscoveryShardRebuilder }
+			| undefined
+	)?.DiscoveryShardRebuildEntrypoint;
+	console.log(
+		JSON.stringify({
+			_cm: "aggregate",
+			event: "discovery_shard_rebuild_requested",
+			entryCount: entries.length,
+			separateInvocation: Boolean(rebuilder),
+		}),
+	);
+	const run = shardRefreshes
+		.then(() =>
+			rebuilder
+				? rebuilder.rebuild({ ...input, entries })
+				: rebuildDiscoveryShards(entries, hydrateInProcess),
+		)
+		.catch((error: unknown) => {
+			log.warn("Discovery shard rebuild failed", {
+				event: "aggregate.discovery_shard_rebuild_failed",
+				outcome: "unavailable",
+				error: contentFreeMcpException(error),
+			});
 		})
 		.finally(() => {
-			discoveryShardRefreshInFlight.delete(key);
+			for (const key of keys.values())
+				discoveryShardRefreshInFlight.delete(key);
 		});
 	shardRefreshes = run;
-	if (ctx) ctx.waitUntil(run);
+	ctx.waitUntil(run);
 }

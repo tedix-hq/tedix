@@ -20,7 +20,7 @@ import { aggregateAndPrefixTools } from "./aggregate-surface";
 import { readAggregateActivationEpoch } from "./aggregate-activation-epoch";
 import {
 	loadDiscoveryShards,
-	refreshDiscoveryShard,
+	refreshDiscoveryShards,
 	loadDiscoveryToolDefinition,
 	isDiscoveryShardTool,
 } from "./aggregate-discovery-shards";
@@ -717,11 +717,11 @@ export async function handleMcpRequest(
 				)
 			: null;
 	const hydratedAggregateApps = useDiscoveryIndex ? [] : filteredAggregateApps;
-	// Missing shards rebuild serially in waitUntil while the previous shard of
-	// each mount is served. A mount with no readable shard (never built, or its
-	// read timed out) is left out of this response, which still serves every
-	// other mount's index. Fail closed only when no mount has one, instead of
-	// falling back to a giant live catalog.
+	// Missing shards rebuild serially in a separate invocation while the
+	// previous shard of each mount is served. A mount with no readable shard
+	// (never built, or its read timed out) is left out of this response, which
+	// still serves every other mount's index. Fail closed only when no mount has
+	// one, instead of falling back to a giant live catalog.
 	const refreshEntries = shardDiscovery
 		? [
 				...shardDiscovery.hydrate,
@@ -729,12 +729,15 @@ export async function handleMcpRequest(
 				...(shardDiscovery.refresh ? [shardDiscovery.refresh] : []),
 			]
 		: discoveryMounts;
-	for (const refresh of refreshEntries) {
-		if (!activation?.cacheable) break;
-		refreshDiscoveryShard(
-			refresh,
-			activation.value,
-			() =>
+	if (activation?.cacheable && refreshEntries.length)
+		refreshDiscoveryShards(
+			{
+				entries: refreshEntries,
+				activationEpoch: activation.value,
+				rootSlug: resolvedApp.app.slug,
+			},
+			ctx,
+			(refresh) =>
 				aggregateAndPrefixTools(
 					[{ ...refresh, projection: "contract" }],
 					env,
@@ -744,9 +747,7 @@ export async function handleMcpRequest(
 					activation,
 					false,
 				),
-			ctx,
 		);
-	}
 	if (
 		useDiscoveryIndex &&
 		(!shardDiscovery ||

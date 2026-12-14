@@ -50,7 +50,9 @@ import {
 	loadDiscoveryShards,
 	loadDiscoveryToolDefinition,
 	MAX_DISCOVERY_SHARD_L1_ROWS,
+	refreshDiscoveryShards,
 } from "./aggregate-discovery-shards";
+import { DiscoveryShardRebuildEntrypoint } from "./discovery-shard-rebuild";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import { CACHE_TIER_BUDGET_MS } from "./lib/step-budget";
 
@@ -342,6 +344,49 @@ describe("aggregate snapshot memory", () => {
 				activation,
 				false,
 			);
+
+		it("builds missing shards in the rebuild invocation, not the serving one", async () => {
+			const rebuildWaitUntil = vi.fn();
+			const rebuildCtx = { waitUntil: rebuildWaitUntil };
+			const entrypoint = new DiscoveryShardRebuildEntrypoint(
+				rebuildCtx as never,
+				env as never,
+			);
+			const servingWork: Promise<unknown>[] = [];
+			const hydrateInProcess = vi.fn(async () => undefined);
+			refreshDiscoveryShards(
+				{
+					entries: mounts,
+					activationEpoch: activation.value,
+					rootSlug: "connect",
+				},
+				{
+					waitUntil: (promise) => servingWork.push(promise),
+					exports: { DiscoveryShardRebuildEntrypoint: entrypoint },
+				},
+				hydrateInProcess,
+			);
+			await Promise.all(servingWork);
+
+			// The serving request only waits on the call; shard writes belong to
+			// the rebuild invocation.
+			expect(servingWork).toHaveLength(1);
+			expect(hydrateInProcess).not.toHaveBeenCalled();
+			expect(rebuildWaitUntil).toHaveBeenCalled();
+			expect(pending).toHaveLength(0);
+			for (const mount of mounts)
+				expect(
+					r2.objects.has(discoveryShardR2Key(mount, activation.value)),
+				).toBe(true);
+			const shards = await loadDiscoveryShards(
+				env,
+				mounts,
+				new Set(),
+				activation.value,
+			);
+			expect(shards?.hydrate).toEqual([]);
+			expect(shards?.tools.length).toBeGreaterThan(0);
+		});
 
 		it("bounds retained shard rows and reuses a shard a request still holds", async () => {
 			const rowsPerShard = Math.ceil(MAX_DISCOVERY_SHARD_L1_ROWS / 2);
