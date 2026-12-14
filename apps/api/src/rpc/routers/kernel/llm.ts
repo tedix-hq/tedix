@@ -10,9 +10,13 @@ import {
 } from "@tedix/db/queries/runner-policy";
 import {
 	effectiveProviders,
+	gatewayForModelRef,
+	orderedProviders,
 	organizationModelCatalog,
 	providerKeyFor,
 	servesBackgroundModel,
+	tedixCreditsOff,
+	tedixFallbackAllowed,
 } from "@tedix/api-contract/utils/runner-providers";
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
 import {
@@ -50,6 +54,7 @@ import { kernelFallbackHooks } from "./model-fallback";
 import {
 	azureExecutionIdentity,
 	freezeProviderExecutionIdentity,
+	gatewayExecutionIdentity,
 	localModelExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
@@ -87,6 +92,7 @@ import {
 } from "ai";
 import {
 	reserveKernelBilling,
+	applyKernelGatewayCredential,
 	applyKernelProviderCredential,
 	kernelProviderRate,
 	kernelRegionalExecution,
@@ -101,6 +107,8 @@ import {
 	type KernelWorkersAiEnv,
 	kernelWorkersAiClient,
 } from "./workers-ai-client";
+import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
+import { recordGatewayUsage } from "../../../services/gateway-usage";
 
 const KERNEL_AVAILABLE_PROVIDERS: ReadonlySet<ModelProviderId> = new Set([
 	"azure-openai",
@@ -490,6 +498,173 @@ export async function admitEvaluationModel(
 		if (selected) return { ...selected, modelRef: ref };
 	}
 	return null;
+}
+
+/** Ordered, fixed model candidates for bounded CMS and AEO structured calls. */
+export async function* structuredKernelModels(
+	env: KernelEnv,
+	context: KernelGatewayContext & { organizationId: string },
+	pinnedRef?: string,
+): AsyncGenerator<{ model: LanguageModel; modelRef: string }> {
+	if (isD1CoreStore(env) && !env.DB) return;
+	const store = coreDb(env);
+	const [config, policy] = await Promise.all([
+		getPublishedModelCatalog(store),
+		getOrganizationRunnerPolicy(store, context.organizationId),
+	]);
+	const providers = effectiveProviders(policy);
+	const catalog = organizationModelCatalog(config, providers, policy);
+	const background = policy?.backgroundModelRef;
+	const entries = pinnedRef
+		? catalog.entries.filter((entry) => entry.ref === pinnedRef)
+		: [
+				...catalog.entries.filter((entry) => entry.ref === background),
+				...catalog.entries.filter((entry) => entry.ref !== background),
+			];
+	let afterTenant = false;
+	for (const [id, source] of orderedProviders(providers, policy?.sourceOrder)) {
+		if (!source.enabled) continue;
+		const { kind } = source;
+		if (kind !== "tedix_included" && kind !== "api_key" && kind !== "gateway")
+			continue;
+		const tedix = kind === "tedix_included";
+		if (
+			tedix &&
+			(tedixCreditsOff(policy) ||
+				(afterTenant && !tedixFallbackAllowed(policy)))
+		)
+			continue;
+		for (const entry of entries) {
+			if (!offeredInChat(entry) || entry.governance.routingMode !== "fixed")
+				continue;
+			const gateway =
+				source.kind === "gateway"
+					? gatewayForModelRef(providers, entry.ref)
+					: null;
+			if (
+				source.kind === "gateway"
+					? gateway?.id !== id
+					: !source.chatProviders?.includes(entry.provider)
+			)
+				continue;
+			if (
+				tedix &&
+				!["azure-openai", "aws-bedrock", "workers-ai"].includes(entry.provider)
+			)
+				continue;
+			// Workers AI's structured adapter uses JSON mode. Use the published
+			// default known to support it, or the other gpt-oss size.
+			if (
+				entry.provider === "workers-ai" &&
+				!/^@cf\/openai\/gpt-oss-(20|120)b$/.test(entry.modelId)
+			)
+				continue;
+			const scoped = {
+				...context,
+				providerSource: {
+					id,
+					modelRef: entry.ref,
+					kind,
+					afterTenant,
+					gatewayBaseUrl: gateway?.baseUrl,
+				},
+				ownKeyVendors: organizationKeyVendors({ [id]: source }),
+			};
+			if (!tedix) afterTenant = true;
+			const endpoint =
+				source.apiKey?.vendor === "azure-openai"
+					? source.apiKey.endpoint
+					: undefined;
+			const modelEnv = endpoint
+				? {
+						...env,
+						AZURE_OPENAI_BASE_URL: endpoint,
+						AZURE_CHAT_DEPLOYMENT: entry.modelId,
+					}
+				: env;
+			const selected = gateway
+				? structuredGatewayModel(modelEnv, scoped, entry.ref, gateway)
+				: selectKernelModel(
+						modelEnv,
+						{ modelRef: entry.ref },
+						scoped,
+						undefined,
+						catalog,
+						false,
+					);
+			if (selected) yield { model: selected.model, modelRef: entry.ref };
+		}
+	}
+}
+
+function structuredGatewayModel(
+	env: KernelEnv,
+	context: KernelGatewayContext & { organizationId: string },
+	ref: string,
+	gateway: NonNullable<ReturnType<typeof gatewayForModelRef>>,
+) {
+	const url = `${gateway.baseUrl}/chat/completions`;
+	if (modelRouteTargetBlockReason(url)) return null;
+	const execution = gatewayExecutionIdentity({
+		ref,
+		baseUrl: gateway.baseUrl,
+		model: gateway.model,
+	});
+	const provider = createOpenAICompatible({
+		name: "tenant-gateway",
+		baseURL: gateway.baseUrl,
+		supportsStructuredOutputs: true,
+		fetch: async (target, init) => {
+			if (String(target) !== url || init?.method !== "POST")
+				throw new Error("Unexpected organization gateway request");
+			init.signal?.throwIfAborted();
+			const admitted = await reserveKernelBilling(env, {
+				context,
+				execution,
+				body: init.body,
+			});
+			const headers = new Headers(init.headers);
+			if (
+				!applyKernelGatewayCredential(admitted, headers) ||
+				!admitted.executionId
+			)
+				throw new Error("Organization gateway credentials were not admitted");
+			init.signal?.throwIfAborted();
+			const started = Date.now();
+			let response: Response | undefined;
+			try {
+				response = await fetch(url, { ...init, headers, redirect: "manual" });
+				return response;
+			} finally {
+				try {
+					await recordGatewayUsage(env, {
+						organizationId: context.organizationId,
+						executionId: admitted.executionId,
+						usage: response?.ok
+							? chatCompletionUsage(
+									await response
+										.clone()
+										.json()
+										.catch(() => null),
+								)
+							: null,
+						success: response?.ok === true,
+						occurredAt: new Date(started).toISOString(),
+						callDurationMs: Date.now() - started,
+					});
+				} catch (error) {
+					console.warn(
+						"[structured-inference] organization gateway usage not recorded",
+						{
+							executionId: admitted.executionId,
+							error: error instanceof Error ? error.name : "unknown",
+						},
+					);
+				}
+			}
+		},
+	});
+	return { model: provider.chatModel(gateway.model) };
 }
 
 export interface KernelEnv extends BedrockEnv, LocalModelEnv {
@@ -1097,7 +1272,13 @@ function selectKernelModel(
 	}
 	if (registered.provider === "aws-bedrock") {
 		const route = bedrockGatewayRoute(env, registered.modelId);
-		if (!route) return null;
+		if (
+			!route ||
+			(gatewayContext.providerSource &&
+				!route.tedixPaid &&
+				!gatewayContext.ownKeyVendors?.has("aws-bedrock"))
+		)
+			return null;
 		const model = bedrockGatewayModel(route, async ({ execution, body }) => {
 			const admitted = await reserveKernelBilling(env, {
 				context: gatewayContext,

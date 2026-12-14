@@ -14,9 +14,8 @@ import "@orpc/openapi/extensions/route";
  * full rationale):
  * - No persistence. Request/response research only, same shape as `seo.ts`'s
  *   research procedures before their receipts are read back.
- * - No credit metering. This calls the plain Workers AI binding directly
- *   (a plain non-kernel call), not
- *   `seo.ts`'s DataForSEO credit-reservation pipeline.
+ * - Probe inference is admitted and metered through the organization's
+ *   Providers policy.
  *
  * Auth: same org-scoped `apps:read` guard as `seo.ts`'s research procedures —
  * this is read-only research, no app/tenant resource is mutated.
@@ -25,6 +24,7 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
+import { AeoQueryIntentSchema } from "../schemas/aeo";
 
 // =============================================================================
 // SHARED SCHEMAS
@@ -45,6 +45,7 @@ const BrandMentionSchema = z.object({
 
 const AeoQueryResultSchema = z.object({
 	query: z.string(),
+	intent: AeoQueryIntentSchema.optional(),
 	/** Full raw text returned by the model for this query. */
 	responseText: z.string(),
 	mentioned: z.boolean(),
@@ -159,7 +160,7 @@ export const aeoContract = oc
 						.array(z.string().trim().min(1).max(100))
 						.max(10)
 						.optional(),
-					/** Workers AI model id override. Defaults to a capable instruct model. */
+					/** Optional model ref or legacy Workers AI model ID, subject to Providers policy. */
 					modelId: z.string().trim().min(1).optional(),
 				}),
 			)

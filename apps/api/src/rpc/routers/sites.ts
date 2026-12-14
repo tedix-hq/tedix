@@ -681,6 +681,7 @@ export const proposeCmsEditorDraftProcedure =
 				context.env,
 				site.organizationId,
 				input,
+				context.descopeUserId ?? context.user?.sub,
 			);
 			const actor = auditActor(context);
 			await emitAuditEvent(context.db, {

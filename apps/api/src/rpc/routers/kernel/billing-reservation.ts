@@ -17,10 +17,26 @@ import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 
 const providerCredentials = new WeakMap<
 	KernelGatewayContext,
-	{ apiKey: string; execution: ProviderExecutionIdentity; ownKey: boolean }
+	{
+		apiKey: string;
+		execution: ProviderExecutionIdentity;
+		ownKey: boolean;
+		headers?: Record<string, string>;
+	}
 >();
 export function kernelRegionalExecution(context: KernelGatewayContext) {
 	return providerCredentials.get(context)?.execution;
+}
+export function applyKernelGatewayCredential(
+	context: KernelGatewayContext,
+	headers: Headers,
+): boolean {
+	const key = providerCredentials.get(context);
+	if (key?.execution.apiKind !== "tenant-chat" || !key.ownKey) return false;
+	headers.set("authorization", `Bearer ${key.apiKey}`);
+	for (const [name, value] of Object.entries(key.headers ?? {}))
+		headers.set(name, value);
+	return true;
 }
 const providerRates = new WeakMap<KernelGatewayContext, AdmittedProviderRate>();
 const providerKeys = new WeakMap<
@@ -170,6 +186,7 @@ export async function reserveKernelBilling(
 		db: coreDb(env),
 		env,
 		plane: "organization_kernel",
+		providerSource: context.providerSource,
 		request: {
 			organizationId: context.organizationId,
 			tediId: context.tediId ?? null,
@@ -232,6 +249,7 @@ export async function reserveKernelBilling(
 			apiKey: decision.providerApiKey,
 			execution: decision.providerExecution ?? input.execution,
 			ownKey: Boolean(decision.providerKeyId),
+			headers: decision.providerHeaders,
 		});
 	return result;
 }

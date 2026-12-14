@@ -560,6 +560,7 @@
 		"./schemas/provider-model-pricing": "./src/schemas/provider-model-pricing.ts",
 		"./schemas/provider-execution": "./src/schemas/provider-execution.ts",
 		"./schemas/cms-editor-proposals": "./src/schemas/cms-editor-proposals.ts",
+		"./schemas/aeo": "./src/schemas/aeo.ts",
 		"./schemas/site-theme-candidate": "./src/schemas/site-theme-candidate.ts",
 		"./schemas/site-versions": "./src/schemas/site-versions.ts",
 		"./schemas/cms-template": "./src/schemas/cms-template.ts",

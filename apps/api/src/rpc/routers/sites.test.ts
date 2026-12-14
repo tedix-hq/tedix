@@ -1448,6 +1448,7 @@ describe("CMS draft proposal authority", () => {
 		expect(mocks.propose.mock.lastCall?.slice(1)).toEqual([
 			organization.id,
 			input,
+			"owner-1",
 		]);
 		expect(mocks.audit).toHaveBeenCalledWith(
 			expect.anything(),

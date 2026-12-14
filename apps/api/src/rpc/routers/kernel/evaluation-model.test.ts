@@ -49,6 +49,7 @@ vi.mock("../../../services/runtime-budget-admission", () => ({
 vi.mock("../../../services/data-residency", async (original) => ({
 	...(await original<object>()),
 	authorizeDataResidency: async () => null,
+	authorizeRouteResidency: async () => null,
 }));
 vi.mock("@tedix/db/queries/provider-executions", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/provider-executions")>()),

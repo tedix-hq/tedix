@@ -27,7 +27,13 @@ import type {
 	WorkersAiClient,
 	WorkersAiTransportEnv,
 } from "@tedix/workers-ai/transport";
-import { reserveKernelBilling } from "./billing-reservation";
+import {
+	applyKernelProviderCredential,
+	kernelRegionalExecution,
+	reserveKernelBilling,
+} from "./billing-reservation";
+import { recordProviderKeyUsage } from "../../../services/provider-key-usage";
+import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	type KernelGatewayContext,
 	kernelGatewayMetadata,
@@ -56,6 +62,27 @@ export function kernelWorkersAiClient(
 ): WorkersAiClient {
 	return {
 		env,
+		recordOwnKeyUsage: async ({
+			organizationId,
+			executionId,
+			usage,
+			callDurationMs,
+		}) => {
+			if (usage.promptTokens === null || usage.completionTokens === null)
+				return;
+			await recordProviderKeyUsage({
+				db: coreDb(env),
+				env,
+				request: {
+					organizationId,
+					executionId,
+					inputTokens: usage.promptTokens,
+					outputTokens: usage.completionTokens,
+					cachedInputTokens: usage.cachedInputTokens,
+					callDurationMs,
+				},
+			});
+		},
 		authorize: async ({ execution, body }) => {
 			const reserved = await reserveKernelBilling(env, {
 				context,
@@ -63,7 +90,25 @@ export function kernelWorkersAiClient(
 				body,
 				source: billingSource,
 			});
-			return { attribution: kernelGatewayMetadata(reserved) };
+			const own = kernelRegionalExecution(reserved);
+			return {
+				attribution: kernelGatewayMetadata(reserved),
+				...(own?.provider === "workers-ai" &&
+				own.transportKind === "direct-https" &&
+				reserved.executionId &&
+				reserved.organizationId
+					? {
+							ownKey: {
+								execution: own,
+								executionId: reserved.executionId,
+								organizationId: reserved.organizationId,
+								applyCredential: (headers) => {
+									applyKernelProviderCredential(reserved, headers);
+								},
+							},
+						}
+					: {}),
+			};
 		},
 	};
 }

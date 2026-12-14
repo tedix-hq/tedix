@@ -7,6 +7,7 @@ import {
 	encodeAiGatewayAttribution,
 } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/mcp-analytics";
+import type { InferenceProviderSource } from "../../../services/runtime-entitlement-admission";
 import {
 	cloudflareAutoRouterReceipt,
 	type CloudflareAutoRouterReceipt,
@@ -108,6 +109,8 @@ export interface KernelGatewayContext {
 	modelRouteRevisionId?: string;
 	/** Own-key vendors the organization has switched on; Home may select their models. */
 	ownKeyVendors?: ReadonlySet<string>;
+	/** A background call selects one Providers source before admission. */
+	providerSource?: InferenceProviderSource;
 	billingReservationId?: string;
 	executionId?: string;
 	executionAttempts?: KernelExecutionAttempt[];

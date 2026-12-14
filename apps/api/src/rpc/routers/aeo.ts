@@ -1,4 +1,3 @@
-import { organizationModelEnv } from "../../services/unrouted-model-egress";
 /**
  * oRPC AEO (Answer Engine Optimization) Router
  *
@@ -15,13 +14,7 @@ import { organizationModelEnv } from "../../services/unrouted-model-egress";
  *   shape as `seo.ts`'s `researchKeywords`/`getSerpResults` before their
  *   receipts are read back — a caller that wants a trend re-runs this and
  *   stores results itself. No new D1 table/migration for v1.
- * - No credit metering. `seo.ts`'s DataForSEO managed-credit pipeline
- *   (`runSeoResearch`: atomic reservation → provider call → settle/release)
- *   is deliberately NOT reused or copied here — wiring a new paid-inference
- *   product-metering surface is separate, riskier work than this task's
- *   scope. This procedure calls the plain Workers AI binding directly
- *   (`env.AI.run(...)`, no billing reservation) — already-provisioned
- *   Worker capacity, not a new spend surface.
+ * - The organization's Providers policy admits each probe and meters its usage.
  *
  * Auth model: org-scoped `apps:read` — same guard as `seo.ts`'s research
  * procedures. Read-only research; no app/tenant resource is mutated.
@@ -29,6 +22,7 @@ import { organizationModelEnv } from "../../services/unrouted-model-egress";
 
 import { implement } from "@orpc/server";
 import { aeoContract } from "@tedix/api-contract/contracts/aeo";
+import { isUserToken } from "@tedix/auth/jwt";
 import { scanAgentReadiness } from "../../services/aeo-agent-readiness";
 import {
 	DEFAULT_AEO_QUERIES,
@@ -42,12 +36,6 @@ import { withAuth } from "../orpc-forwarded-identity";
 
 const aeoOs = implement(aeoContract).$context<BaseContext>();
 const authedOs = aeoOs.use(withAuth);
-
-// gpt-oss-120b: same agentic-bench-winning Workers AI default the kernel uses
-// (see rpc/routers/kernel/llm.ts resolveKernelWorkersAiModel) — strict JSON,
-// zero empty turns, cheap output. AEO probing needs plain prose, not JSON
-// mode, but the same model is a reasonable, already-vetted default.
-const DEFAULT_MODEL_ID = "@cf/openai/gpt-oss-120b";
 
 export const scanHostname = authedOs.scanHostname
 	.use(AUTHZ.appsRead)
@@ -63,72 +51,57 @@ export const scanHostname = authedOs.scanHostname
 		}
 	});
 
-async function queryModel(
-	env: CloudflareEnv,
-	modelId: string,
-	query: string,
-): Promise<string> {
-	const response = (await env.AI.run(
-		modelId as keyof AiModels,
-		{
-			messages: [{ role: "user", content: query }],
-			max_tokens: 512,
-		},
-		env.AI_GATEWAY_LLM_ID
-			? {
-					gateway: {
-						id: env.AI_GATEWAY_LLM_ID,
-						metadata: { surface: "aeo" },
-					},
-				}
-			: undefined,
-	)) as AiTextGenerationOutput;
-	return typeof response?.response === "string" ? response.response : "";
-}
-
 export const measureCitationRate = authedOs.measureCitationRate
 	.use(AUTHZ.appsRead)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
-		// Org attribution only (no org-scoped resource is read/written) — this
-		// still proves the caller is a real tenant, matching every other
-		// research procedure in this app.
-
+		const { probeAeoQuery } = await import("../../services/aeo-probe");
 		const queries =
 			input.queries && input.queries.length > 0
 				? input.queries
 				: [...DEFAULT_AEO_QUERIES];
-		const modelId = input.modelId?.trim() || DEFAULT_MODEL_ID;
 		const competitors = input.competitors ?? [];
+		const runId = crypto.randomUUID();
+		const userId =
+			context.descopeUserId ??
+			(context.user && isUserToken(context.user)
+				? context.user.sub
+				: undefined);
 
 		const scores = [];
+		let model: string | undefined;
 		for (const query of queries) {
-			let responseText: string;
-			try {
-				responseText = await queryModel(
-					organizationModelEnv(context.env, context.db, context.organizationId),
-					modelId,
-					query,
-				);
-			} catch (error) {
+			const probe = await probeAeoQuery(context.env, {
+				organizationId: context.organizationId,
+				userId,
+				runId,
+				query,
+				modelId: model ?? input.modelId,
+			});
+			if (!probe)
 				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
-					`AEO probe failed for query "${query}": ${
-						error instanceof Error ? error.message : String(error)
-					}`,
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"No model is available for the AEO probe under this organization's Providers policy.",
 				);
-			}
-			scores.push(
-				scoreAeoQuery(query, responseText, input.targetBrand, competitors),
-			);
+			model = probe.modelRef;
+			scores.push({
+				...scoreAeoQuery(
+					query,
+					probe.responseText,
+					input.targetBrand,
+					competitors,
+				),
+				intent: probe.intent,
+			});
 		}
 
 		return {
 			measurementKind: "brand_mention" as const,
 			targetBrand: input.targetBrand,
-			model: modelId,
+			model: model!,
 			results: scores.map((score) => ({
 				query: score.query,
+				intent: score.intent,
 				responseText: score.responseText,
 				mentioned: score.target.mentioned,
 				position: score.target.position,

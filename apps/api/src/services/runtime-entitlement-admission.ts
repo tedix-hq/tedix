@@ -1,6 +1,14 @@
 import { EmbeddedUsageAttributionSchema } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
+import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	effectiveProviders,
+	gatewayForModelRef,
+	tedixCreditsOff,
+	tedixFallbackAllowed,
+} from "@tedix/api-contract/utils/runner-providers";
+import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import {
 	captureCloudflareAutoRouting,
 	type AiGatewayTransportEnv,
@@ -61,6 +69,14 @@ import {
 	safeExceptionTopology,
 } from "../lib/safe-log-metadata";
 
+export type InferenceProviderSource = {
+	id: string;
+	modelRef: string;
+	kind: "tedix_included" | "api_key" | "gateway";
+	afterTenant: boolean;
+	gatewayBaseUrl?: string;
+};
+
 export async function authorizeRuntimeInference(
 	input: {
 		db: DbClient;
@@ -79,6 +95,8 @@ export async function authorizeRuntimeInference(
 				// which reaches apps/api only over its service binding.
 				plane: "organization_kernel" | "workspace_object";
 				request: Omit<AuthorizeRuntimeInferenceInput, "originToken">;
+				/** Set only by a server-owned background model selector, never by RPC input. */
+				providerSource?: InferenceProviderSource;
 		  }
 	) & {
 			nowMs?: number;
@@ -192,6 +210,48 @@ export async function authorizeRuntimeInference(
 		const gatewayCall =
 			identity.provider === "tenant" &&
 			gatewayProviderOfRef(identity.requestModel) !== null;
+		let pinnedKey: string | null = null;
+		let tedixSource = false;
+		if (input.plane !== "remote_runtime" && input.providerSource) {
+			const { id, modelRef, kind, afterTenant, gatewayBaseUrl } =
+				input.providerSource;
+			const model = parseModelRef(modelRef);
+			const policy = await getOrganizationRunnerPolicy(
+				residencyDb,
+				input.request.organizationId,
+			);
+			const providers = effectiveProviders(policy);
+			const source = providers[id];
+			const gatewayModel = gatewayCall && gatewayProviderOfRef(modelRef) === id;
+			const slug = gatewayModel ? identity.deployment : model?.modelId;
+			tedixSource = source?.kind === "tedix_included";
+			if (
+				!model ||
+				!slug ||
+				!source?.enabled ||
+				source.kind !== kind ||
+				source.models[slug]?.hidden ||
+				(gatewayModel
+					? source.kind !== "gateway" ||
+						identity.requestModel !== modelRef ||
+						gatewayForModelRef(providers, modelRef)?.baseUrl !== gatewayBaseUrl
+					: !source.chatProviders?.includes(model.provider) ||
+						slug !== identity.requestModel ||
+						identity.provider !==
+							(model.provider === "google"
+								? "google-ai-studio"
+								: model.provider)) ||
+				(tedixSource &&
+					(tedixCreditsOff(policy) ||
+						(afterTenant && !tedixFallbackAllowed(policy))))
+			)
+				return {
+					allowed: false,
+					code: "model_route_unavailable",
+					entitlement: null,
+				};
+			if (source.kind === "api_key") pinnedKey = id;
+		}
 		if (identity.provider === "tenant" && !gatewayCall) {
 			const pinned =
 				typeof input.request.metadata?.modelRouteRevisionId === "string"
@@ -260,7 +320,7 @@ export async function authorizeRuntimeInference(
 					? "text"
 					: "unknown";
 		let residency =
-			identity.provider === "tenant"
+			identity.provider === "tenant" || pinnedKey
 				? null
 				: await authorizeDataResidency({
 						db: residencyDb,
@@ -273,20 +333,22 @@ export async function authorizeRuntimeInference(
 		if (residency)
 			identity = freezeProviderExecutionIdentity(residency.member.execution);
 		enterPhase("provider_key");
-		const providerKey = residency
-			? null
-			: await (gatewayCall ? admitGatewayProvider : admitProviderKey)({
-					db: residencyDb,
-					masterKey: input.env.SECRETS_MASTER_KEY,
-					organizationId: input.request.organizationId,
-					identity,
-					now,
-					// A call pinned to one own key (its provider id) stays on it.
-					pin:
-						typeof input.request.metadata?.providerKeyId === "string"
-							? input.request.metadata.providerKeyId
-							: null,
-				});
+		const providerKey =
+			residency || tedixSource
+				? null
+				: await (gatewayCall ? admitGatewayProvider : admitProviderKey)({
+						db: residencyDb,
+						masterKey: input.env.SECRETS_MASTER_KEY,
+						organizationId: input.request.organizationId,
+						identity,
+						now,
+						// A call pinned to one own key (its provider id) stays on it.
+						pin:
+							pinnedKey ??
+							(typeof input.request.metadata?.providerKeyId === "string"
+								? input.request.metadata.providerKeyId
+								: null),
+					});
 		if (providerKey?.transitions?.length)
 			await recordProviderTransitions(input.db, {
 				organizationId: input.request.organizationId,
@@ -296,6 +358,12 @@ export async function authorizeRuntimeInference(
 			});
 		if (providerKey?.kind === "denied") return providerKey.response;
 		const ownKey = providerKey?.kind === "key" ? providerKey : null;
+		if (pinnedKey && !ownKey)
+			return {
+				allowed: false,
+				code: "provider_key_unavailable",
+				entitlement: null,
+			};
 		if (ownKey) identity = freezeProviderExecutionIdentity(ownKey.identity);
 		// The organization's own key or model route pays upstream: no credits move.
 		const tenantPaid = tenantRouteRevisionId !== null || ownKey !== null;
