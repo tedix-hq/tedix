@@ -18,6 +18,7 @@ import type {
 	AuthorizeRuntimeInferenceResponse,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
+	AZURE_ORGANIZATION_KEY_RESOURCE,
 	freezeProviderExecutionIdentity,
 	gatewayProviderOfRef,
 	providerDeploymentScope,
@@ -309,6 +310,18 @@ export async function authorizeRuntimeInference(
 				entitlement: null,
 			};
 		if (ownKey) identity = freezeProviderExecutionIdentity(ownKey.identity);
+		// Without Tedix's own Azure resource, only the organization's key can run Azure.
+		if (
+			identity.provider === "azure-openai" &&
+			identity.providerResource === AZURE_ORGANIZATION_KEY_RESOURCE
+		)
+			return {
+				allowed: false,
+				code: "provider_key_unavailable",
+				message:
+					"Azure OpenAI models run here only on your organization's own Azure OpenAI key. An organization owner can add one on Settings > Providers.",
+				entitlement: null,
+			};
 		// The organization's own key or gateway pays upstream: no credits move.
 		const tenantPaid = ownKey !== null;
 		// Its key, gateway or model route sends to the endpoint, account and

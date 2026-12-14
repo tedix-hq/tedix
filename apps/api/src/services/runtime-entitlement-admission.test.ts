@@ -1,6 +1,10 @@
 import * as coreStoreScope from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
-import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	AZURE_ORGANIZATION_KEY_RESOURCE,
+	providerDeploymentScope,
+} from "@tedix/api-contract/schemas/provider-execution";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	afterEach,
 	beforeEach,
@@ -14,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 	find: vi.fn(),
 	insert: vi.fn(),
 	rate: vi.fn(),
+	providers: vi.fn(),
 	residencyPolicy: vi.fn(),
 	residencyPool: vi.fn(),
 	residencyReceipt: vi.fn(),
@@ -36,11 +41,17 @@ vi.mock("./provider-key-admission", async (original) => {
 			mocks.providerKey(...args),
 	};
 });
+vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/runner-policy")>()),
+	getOrganizationRunnerPolicy: async () => ({
+		providers: await mocks.providers(),
+	}),
+}));
 vi.mock("@tedix/db/queries/organization-secrets", () => ({
 	getOrgSecret: async () => ({ encryptedValue: "sealed" }),
 }));
 vi.mock("@tedix/db/utils/secrets-encryption", () => ({
-	decryptSecret: async () => "org-key",
+	decryptSecret: async () => "fixture-org-key",
 }));
 vi.mock("./runtime-budget-admission", () => ({
 	authorizeRuntimeBudget: mocks.budget,
@@ -108,6 +119,7 @@ beforeEach(() => {
 	mocks.residencyPolicy.mockResolvedValue(null);
 	mocks.residencyPool.mockResolvedValue([]);
 	mocks.rate.mockResolvedValue({ status: "unpriced", reason: "missing_rate" });
+	mocks.providers.mockResolvedValue(platformRunnerPolicy.providers);
 	mocks.find.mockResolvedValue(null);
 	mocks.budget.mockImplementation(async (input) => {
 		if (input.execution) mocks.find.mockResolvedValue(input.execution);
@@ -180,6 +192,73 @@ describe("provider execution admission", () => {
 				cacheWriteMicrousdPerMillion: 1_250_000,
 			},
 		});
+	});
+	it("runs Azure on the organization's own key without Tedix's Azure resource", async () => {
+		const placeholder = {
+			...execution,
+			providerResource: AZURE_ORGANIZATION_KEY_RESOURCE,
+			providerOrigin: `https://${AZURE_ORGANIZATION_KEY_RESOURCE}.openai.azure.com`,
+		};
+		const admit = () =>
+			authorizeRuntimeInference({
+				plane: "organization_kernel",
+				db: {} as never,
+				env: {
+					TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+					SECRETS_MASTER_KEY: "master",
+				},
+				request: { ...request("managed"), execution: placeholder },
+				nowMs: now,
+			});
+		// No Azure key: Tedix pays nothing and has no resource to send to.
+		await expect(admit()).resolves.toMatchObject({
+			allowed: false,
+			code: "provider_key_unavailable",
+		});
+		expect(mocks.budget).not.toHaveBeenCalled();
+		mocks.providers.mockResolvedValue({
+			...platformRunnerPolicy.providers,
+			"key/azure-openai": {
+				name: "Azure OpenAI (your key)",
+				kind: "api_key",
+				enabled: true,
+				billing: "Your own key",
+				apiKey: {
+					vendor: "azure-openai",
+					endpoint: "https://org-resource.openai.azure.com",
+					secretRef: "PROVIDER_AZURE_OPENAI_KEY",
+				},
+				chatProviders: ["azure-openai"],
+				efforts: [],
+				models: {},
+			},
+		});
+		const result = await admit();
+		expect(result).toMatchObject({
+			allowed: true,
+			tenantPaid: true,
+			providerKeyId: "key/azure-openai",
+			providerApiKey: "fixture-org-key",
+			providerExecution: {
+				providerResource: "org-resource",
+				providerOrigin: "https://org-resource.openai.azure.com",
+				deployment: "custom",
+			},
+		});
+		// The organization pays: no credit hold, settled outside the wallet.
+		expect(mocks.budget).toHaveBeenCalledWith(
+			expect.objectContaining({ tenantPaid: true, execution: undefined }),
+		);
+		expect(mocks.insert).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				settlementMode: "external",
+				billingReservationId: null,
+				providerKeyId: "key/azure-openai",
+				providerResource: "org-resource",
+			}),
+			undefined,
+		);
 	});
 	it("rejects a residency change during budget admission", async () => {
 		vi.mocked(authorizeDataResidency)

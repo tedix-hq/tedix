@@ -510,15 +510,19 @@ test("Workers AI selection requires both explicit exact models and an executable
 	expect(() => createWorkspaceModel({}, attribution, admission().port)).toThrow(
 		"No model is configured",
 	);
-	for (const modelId of [
-		"@cf/fixture/not-allowed",
-		"azure-openai/not-configured",
-		"",
-		"auto",
-	])
+	for (const modelId of ["@cf/fixture/not-allowed", "", "auto"])
 		expect(() =>
 			createWorkspaceModel(workersEnv, attribution, admission().port, modelId),
 		).toThrow("not configured");
+	// Azure needs Tedix's gateway route; the resource comes from admission.
+	expect(() =>
+		createWorkspaceModel(
+			{},
+			attribution,
+			admission().port,
+			"azure-openai/fixture-org-deployment",
+		),
+	).toThrow("not configured");
 });
 
 test.each([
@@ -946,9 +950,9 @@ test.each([
 	["monthly_credit_limit_reached", "This month's Tedix credits are used up"],
 	[
 		"tedi_monthly_credit_cap_reached",
-		"This tedi reached the monthly credit cap",
+		"This tedi reached its monthly credit cap",
 	],
-	["member_monthly_credit_cap_reached", "You reached the monthly credit cap"],
+	["member_monthly_credit_cap_reached", "You reached your monthly credit cap"],
 ] as const)(
 	"a refused call (%s) never reaches the provider and says why",
 	async (code, reason) => {
@@ -1311,4 +1315,69 @@ test("Gemini chat sends only the organization's own Google key through the gatew
 	);
 	expect(sent.headers.get("x-goog-api-key")).toBe("fixture-google-org-key");
 	expect(sent.headers.get("cf-aig-collect-log")).toBe("true");
+});
+
+test("Azure chat runs on the organization's own key without Tedix's Azure resource", async () => {
+	const requests: Request[] = [];
+	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+		requests.push(new Request(input, init));
+		const event = {
+			type: "response.completed",
+			response: {
+				id: "fixture-response",
+				status: "completed",
+				model: "fixture-org-deployment",
+				output: [],
+				usage: { input_tokens: 9, output_tokens: 2, total_tokens: 11 },
+			},
+		};
+		return new Response(`data: ${JSON.stringify(event)}\n\n`, {
+			headers: { "Content-Type": "text/event-stream" },
+		});
+	});
+	// Tedix's gateway only: no AZURE_OPENAI_RESOURCE, base URL or deployment.
+	const env = {
+		AI_GATEWAY_ACCOUNT_ID: "fixture-account",
+		AI_GATEWAY_LLM_ID: "fixture-gateway",
+		CF_AI_GATEWAY_TOKEN: "fixture-token",
+	};
+	expect(
+		catalogWorkspaceModels(env, [
+			modelCatalogEntry("azure-openai/fixture-org-deployment"),
+		]).map(({ id }) => id),
+	).toEqual(["azure-openai/fixture-org-deployment"]);
+	const admitted = admission((input) =>
+		allowed({
+			settlementMode: "external",
+			reservationId: null,
+			tenantPaid: true,
+			providerKeyId: "key/azure-openai",
+			providerApiKey: "fixture-azure-org-key",
+			providerExecution: {
+				...input.execution,
+				providerResource: "org-resource",
+				providerOrigin: "https://org-resource.openai.azure.com",
+			},
+		}),
+	);
+	const model = createWorkspaceModel(
+		env,
+		attribution,
+		admitted.port,
+		"azure-openai/fixture-org-deployment",
+	);
+	const result = await model.stream(context).result();
+	expect(result.stopReason).toBe("stop");
+	expect(admitted.authorized[0]?.execution).toMatchObject({
+		provider: "azure-openai",
+		requestModel: "fixture-org-deployment",
+		providerResource: "-organization-key",
+	});
+	const sent = requests[0]!;
+	expect(sent.url).toBe(
+		"https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway/azure-openai/org-resource/openai/v1/responses",
+	);
+	expect(sent.headers.get("api-key")).toBe("fixture-azure-org-key");
+	expect(sent.headers.get("cf-aig-collect-log")).toBe("true");
+	expect(admitted.released).toEqual([]);
 });

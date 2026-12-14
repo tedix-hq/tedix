@@ -38,6 +38,7 @@ import { withModelFallback } from "@tedix/workers-ai/model-fallback";
 import { fallbackPayerAllowed } from "@tedix/api-contract/schemas/model-fallback";
 import { kernelFallbackHooks } from "./model-fallback";
 import {
+	AZURE_ORGANIZATION_KEY_RESOURCE,
 	azureExecutionIdentity,
 	gatewayExecutionIdentity,
 	gatewayProviderOfRef,
@@ -715,15 +716,16 @@ export function kernelGatewayFetch(
 
 /**
  * Resolve the Azure resource root (no trailing slash, no `/openai` suffix) from
- * either an explicit base URL or a resource name. Returns `null` when neither is
- * configured — the fail-soft analogue of the isolate's throwing `azureBaseUrl`.
+ * either an explicit base URL or a resource name. Without Tedix's own resource
+ * the call names the organization-key placeholder: admission replaces it with
+ * the resource of the organization's Azure key or refuses the call.
  */
-function resolveAzureBaseUrl(env: KernelEnv): string | null {
+function resolveAzureBaseUrl(env: KernelEnv): string {
 	const explicit = env.AZURE_OPENAI_BASE_URL?.trim();
 	if (explicit) return explicit.replace(/\/+$/, "");
-	const resource = env.AZURE_OPENAI_RESOURCE?.trim();
-	if (resource) return `https://${resource}.openai.azure.com`;
-	return null;
+	const resource =
+		env.AZURE_OPENAI_RESOURCE?.trim() || AZURE_ORGANIZATION_KEY_RESOURCE;
+	return `https://${resource}.openai.azure.com`;
 }
 
 /** Size the prompt for the model actually selected for this operation. */
@@ -1149,15 +1151,14 @@ function selectKernelModel(
 	if (!gatewayFetch) return null;
 
 	const baseURL = resolveAzureBaseUrl(env);
-	if (!baseURL) return null;
 
+	// The registered catalog entry names the deployment; Tedix's own deployment
+	// is only the default for a selection that names none.
 	const envDeployment = env.AZURE_CHAT_DEPLOYMENT?.trim();
-	if (!envDeployment) return null;
-
-	let deployment = envDeployment;
+	let deployment = envDeployment || registered.modelId;
 	if (effectiveOverride) {
 		const selection = resolveModelSelection({
-			defaultRef: buildModelRef("azure-openai", envDeployment),
+			defaultRef: buildModelRef("azure-openai", deployment),
 			override: effectiveOverride,
 			availableProviders: new Set(["azure-openai"]),
 			catalog: catalog?.entries,

@@ -1,6 +1,9 @@
 import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import { requestInferenceOriginGuard } from "./runtime-inference-origin";
-import { azureExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	AZURE_ORGANIZATION_KEY_RESOURCE,
+	azureExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 /**
  * Azure OpenAI LLM client wrapper for the isolate tedi runtime.
  *
@@ -10,7 +13,9 @@ import { azureExecutionIdentity } from "@tedix/api-contract/schemas/provider-exe
  *
  * Endpoint shape:
  *   `${baseUrl}/openai/deployments/${deployment}/chat/completions?api-version=...`
- * where baseUrl = AZURE_OPENAI_BASE_URL || `https://${RESOURCE}.openai.azure.com`
+ * where baseUrl = AZURE_OPENAI_BASE_URL || `https://${RESOURCE}.openai.azure.com`.
+ * Without either, a call names AZURE_ORGANIZATION_KEY_RESOURCE and runs only
+ * on the organization's own Azure key, whose resource admission supplies.
  *
  * NOTE: AZURE_OPENAI_BASE_URL is expected to be the RESOURCE ROOT (no
  * `/openai/v1` suffix), matching the observer contract.
@@ -157,37 +162,34 @@ interface ChatCompletionMessage {
 export function azureBaseUrl(env: AzureChatEnv): string {
 	const explicit = env.AZURE_OPENAI_BASE_URL?.trim();
 	if (explicit) return explicit.replace(/\/+$/, "");
-	const resource = env.AZURE_OPENAI_RESOURCE?.trim();
-	if (!resource)
-		throw new Error(
-			"Azure OpenAI not configured: set AZURE_OPENAI_BASE_URL or AZURE_OPENAI_RESOURCE",
-		);
-	return `https://${resource}.openai.azure.com`;
+	return `https://${azureResourceName(env)}.openai.azure.com`;
 }
 
 /**
  * Resolve the Azure OpenAI resource name for the AI Gateway path
  * (`…/azure-openai/{resource}/…`), from `AZURE_OPENAI_RESOURCE` or an explicit
- * `https://{resource}.openai.azure.com` base URL.
+ * `https://{resource}.openai.azure.com` base URL. Without Tedix's own
+ * resource the call names the organization-key placeholder; admission
+ * replaces it with the organization's resource or refuses the call.
  */
-function azureResourceName(env: AzureChatEnv): string | null {
+function azureResourceName(env: AzureChatEnv): string {
 	const resource = env.AZURE_OPENAI_RESOURCE?.trim();
 	if (resource) return resource;
 	const explicit = env.AZURE_OPENAI_BASE_URL?.trim();
 	const match = explicit?.match(/^https:\/\/([^.]+)\.openai\.azure\.com/i);
-	return match?.[1] ?? null;
+	return match?.[1] ?? AZURE_ORGANIZATION_KEY_RESOURCE;
 }
 
 /**
- * Chat-completions URL. When `AI_GATEWAY_ACCOUNT_ID` + `AI_GATEWAY_LLM_ID` and a
- * resolvable resource name are all present, route through the AI Gateway Azure
+ * Chat-completions URL. When `AI_GATEWAY_ACCOUNT_ID` + `AI_GATEWAY_LLM_ID` are
+ * present, route through the AI Gateway Azure
  * provider path so the call is counted and attributable. Missing configuration
  * is an error; there is no direct provider route.
  * https://developers.cloudflare.com/ai-gateway/providers/azureopenai/
  */
 /**
- * True when chat routes through the AI Gateway: account + gateway id + a
- * resolvable resource AND a `CF_AI_GATEWAY_TOKEN`. The gateway is an Authenticated
+ * True when chat routes through the AI Gateway: account + gateway id AND a
+ * `CF_AI_GATEWAY_TOKEN`. The gateway is an Authenticated
  * Gateway, so without the token a request would 401. Authenticated Gateway
  * requests omit provider credentials so Cloudflare's stored BYOK key is authoritative.
  */
@@ -196,7 +198,7 @@ export function azureGatewayTransport(
 	beforeDispatch?: ProviderBeforeDispatch,
 ): AiGatewayTransport | null {
 	const gatewayId = env.AI_GATEWAY_LLM_ID?.trim();
-	if (!gatewayId || !azureResourceName(env)) return null;
+	if (!gatewayId) return null;
 	return resolveAiGatewayTransport(
 		env,
 		gatewayId,
@@ -239,11 +241,7 @@ export function azureGatewayPrefix(env: AzureChatEnv): string {
 }
 
 export function azureChatUrl(env: AzureChatEnv, deployment: string): string {
-	const resource = azureResourceName(env);
-	if (!resource) {
-		throw new Error("Azure OpenAI requires authenticated AI Gateway BYOK");
-	}
-	return `${azureGatewayPrefix(env)}${resource}/${deployment}/chat/completions?api-version=${env.AZURE_OPENAI_API_VERSION}`;
+	return `${azureGatewayPrefix(env)}${azureResourceName(env)}/${deployment}/chat/completions?api-version=${env.AZURE_OPENAI_API_VERSION}`;
 }
 
 /**

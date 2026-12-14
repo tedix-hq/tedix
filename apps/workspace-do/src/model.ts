@@ -26,6 +26,7 @@ import {
 } from "@tedix/workers-ai/customer-gateway";
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
 import {
+	AZURE_ORGANIZATION_KEY_RESOURCE,
 	azureExecutionIdentity,
 	gatewayExecutionIdentity,
 	localModelExecutionIdentity,
@@ -126,13 +127,24 @@ export function configured(value: string | undefined): string | undefined {
 	return trimmed && trimmed !== PLACEHOLDER ? trimmed : undefined;
 }
 
+/**
+ * Tedix's AI Gateway route to Azure. An Azure call needs only this: the
+ * organization's own key brings its resource, and admission names it.
+ */
+function azureGatewayRouteConfigured(env: AzureGatewayEnv): boolean {
+	return Boolean(
+		configured(env.AI_GATEWAY_ACCOUNT_ID) &&
+		configured(env.AI_GATEWAY_LLM_ID) &&
+		configured(env.CF_AI_GATEWAY_TOKEN),
+	);
+}
+
+/** Tedix's own Azure resource and deployment, which Tedix-paid calls run on. */
 export function azureGatewayConfigured(env: AzureGatewayEnv): boolean {
 	return Boolean(
 		configured(env.AZURE_OPENAI_RESOURCE) &&
 		configured(env.AZURE_CHAT_DEPLOYMENT) &&
-		configured(env.AI_GATEWAY_ACCOUNT_ID) &&
-		configured(env.AI_GATEWAY_LLM_ID) &&
-		configured(env.CF_AI_GATEWAY_TOKEN),
+		azureGatewayRouteConfigured(env),
 	);
 }
 
@@ -298,8 +310,9 @@ export function defaultWorkspaceModelId(
 /**
  * What the workspace chat offers: the administrator's published catalog, in
  * its order and with its names, limited to entries this deployment can run.
- * Every Azure entry is offered when the Azure gateway is configured: an entry
- * names its own deployment on the one configured resource.
+ * Every Azure entry is offered when the Azure gateway route is configured: an
+ * entry names its own deployment, on the organization's own Azure key when it
+ * has one and otherwise on Tedix's resource.
  */
 export function catalogWorkspaceModels(
 	env: WorkspaceModelEnv,
@@ -340,7 +353,7 @@ function runnableWorkspaceModelId(
 	if (!id) return null;
 	const runs =
 		entry.provider === "azure-openai"
-			? azureGatewayConfigured(env)
+			? azureGatewayRouteConfigured(env)
 			: vendor
 				? Boolean(vendorKeyTransport(env, vendor))
 				: entry.provider === "aws-bedrock"
@@ -474,9 +487,9 @@ export function createWorkspaceModel(
 			admission,
 			modelId.slice("aws-bedrock/".length),
 		);
-	// A catalog entry's Azure deployment runs on the configured resource.
+	// A catalog entry's Azure deployment runs on the admitted resource.
 	const deployment =
-		modelId && azureGatewayConfigured(env)
+		modelId && azureGatewayRouteConfigured(env)
 			? azureDeploymentOf(modelId)
 			: undefined;
 	const ownKeyWorkersAi = ownKey && Boolean(modelId?.startsWith("@cf/"));
@@ -504,14 +517,17 @@ export function createAzureGatewayModel(
 	deploymentName?: string,
 	supportsImages = false,
 ): ModelPort {
-	const resource = configured(env.AZURE_OPENAI_RESOURCE);
+	// Admission sends the call to the organization's own resource when it has
+	// an Azure key; Tedix's resource serves only Tedix-paid calls.
+	const resource =
+		configured(env.AZURE_OPENAI_RESOURCE) ?? AZURE_ORGANIZATION_KEY_RESOURCE;
 	const deployment = deploymentName ?? configured(env.AZURE_CHAT_DEPLOYMENT);
 	const account = configured(env.AI_GATEWAY_ACCOUNT_ID);
 	const gateway = configured(env.AI_GATEWAY_LLM_ID);
 	const token = configured(env.CF_AI_GATEWAY_TOKEN);
-	if (!resource || !deployment || !account || !gateway || !token) {
+	if (!deployment || !account || !gateway || !token) {
 		throw new Error(
-			"Workspace model is not configured: AZURE_OPENAI_RESOURCE, AZURE_CHAT_DEPLOYMENT, AI_GATEWAY_ACCOUNT_ID, AI_GATEWAY_LLM_ID and CF_AI_GATEWAY_TOKEN are required",
+			"Workspace model is not configured: an Azure deployment, AI_GATEWAY_ACCOUNT_ID, AI_GATEWAY_LLM_ID and CF_AI_GATEWAY_TOKEN are required",
 		);
 	}
 	// https://developers.cloudflare.com/ai-gateway/providers/azureopenai/

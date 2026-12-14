@@ -6,6 +6,7 @@ import {
 	platformRunnerPolicy,
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { AZURE_ORGANIZATION_KEY_RESOURCE } from "@tedix/api-contract/schemas/provider-execution";
 import * as publishedCatalog from "@tedix/db/queries/model-catalog";
 import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
 import * as runnerPolicy from "@tedix/db/queries/runner-policy";
@@ -93,6 +94,26 @@ describe("kernelModel provider selection", () => {
 				typeof selected?.model === "object" && selected.model.modelId,
 			).toBe(deployment);
 		}
+	});
+
+	it("selects an Azure deployment for the organization's own key without Tedix's Azure resource", () => {
+		const {
+			AZURE_OPENAI_RESOURCE: _resource,
+			AZURE_CHAT_DEPLOYMENT: _deployment,
+			...gatewayOnly
+		} = AZURE_ENV;
+		const selected = kernelModel(gatewayOnly, {
+			modelRef: "azure-openai/gpt-6.1-sol",
+		});
+		// Admission swaps in the key's resource, or refuses the call.
+		expect(selected?.pricingIdentity).toMatchObject({
+			provider: "azure-openai",
+			requestModel: "gpt-6.1-sol",
+			providerResource: AZURE_ORGANIZATION_KEY_RESOURCE,
+		});
+		expect(typeof selected?.model === "object" && selected.model.modelId).toBe(
+			"gpt-6.1-sol",
+		);
 	});
 
 	it("uses authenticated Gateway BYOK instead of forwarding the Worker Azure key", () => {

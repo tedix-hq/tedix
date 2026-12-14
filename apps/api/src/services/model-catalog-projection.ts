@@ -93,8 +93,9 @@ export interface ModelCatalogEnv extends Omit<BedrockEnv, "AI"> {
 
 /**
  * Which providers the SERVING Worker can actually reach, derived from presence
- * checks only. The Azure predicate mirrors `configuredKernelModel()`'s own bail-outs
- * (authenticated gateway BYOK + a resource/base URL + a deployment); Workers AI
+ * checks only. Azure needs the authenticated gateway plus either Tedix's own
+ * resource/base URL and deployment or the organization's own Azure key, which
+ * brings its resource; Workers AI
  * needs only the `AI` binding. Anthropic, OpenAI and Google (the Gemini API)
  * need only the gateway: they run on an organization's own key, which its
  * providers config adds.
@@ -102,6 +103,7 @@ export interface ModelCatalogEnv extends Omit<BedrockEnv, "AI"> {
  */
 export function wiredProviders(
 	env: ModelCatalogEnv,
+	providers?: RunnerProviders,
 ): ReadonlySet<ModelProviderId> {
 	const wired = new Set<ModelProviderId>();
 	const gatewayByok = Boolean(
@@ -114,8 +116,8 @@ export function wiredProviders(
 	);
 	if (
 		gatewayByok &&
-		azureEndpoint &&
-		Boolean(env.AZURE_CHAT_DEPLOYMENT?.trim())
+		((azureEndpoint && Boolean(env.AZURE_CHAT_DEPLOYMENT?.trim())) ||
+			(providers && providerKeyFor(providers, "azure-openai")))
 	) {
 		wired.add("azure-openai");
 	}
@@ -348,7 +350,7 @@ export async function buildModelCatalogProjection(
 		? resolveAiGatewayAdmissionPolicy(policySources)
 		: {};
 
-	const wired = wiredProviders(input.env);
+	const wired = wiredProviders(input.env, providers);
 	const evaluated = evaluateModelCatalog(catalog.entries, {
 		wiredProviders: wired,
 		entitlement: entitlementInput(entitlement, nowMs),

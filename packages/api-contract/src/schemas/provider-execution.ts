@@ -526,6 +526,15 @@ export function autoRoutedPricingIdentity(
 		: null;
 }
 
+/**
+ * The Azure resource a call names before admission when Tedix has no Azure
+ * resource of its own. Admission replaces it with the resource of the
+ * organization's Azure key (Settings > Providers) and refuses the call when
+ * there is none. Azure resource names cannot start with a hyphen, so no real
+ * resource answers to it.
+ */
+export const AZURE_ORGANIZATION_KEY_RESOURCE = "-organization-key";
+
 /** Parse the final trusted transport URL, never gateway custom metadata. */
 export function azureExecutionIdentity(input: {
 	url: string;
