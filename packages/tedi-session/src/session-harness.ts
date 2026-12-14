@@ -202,6 +202,8 @@ export interface TediSessionCompactOptions {
 	keepRecentTokens?: number;
 	/** Serialized transcript budget, including the previous rolling summary. */
 	maxSummaryInputBytes?: number;
+	/** compactSession never throws; this names the error it swallowed. */
+	onError?: (error: unknown) => void;
 }
 
 export interface BuildContextOptions {

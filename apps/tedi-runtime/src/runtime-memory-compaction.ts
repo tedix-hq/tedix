@@ -103,6 +103,8 @@ export type CompactionSummaryObserver = {
 	onDispatchReady?: () => void;
 	/** The summarizer returns null on any failure; this names the cause. */
 	onFailure?: (error: unknown) => void;
+	/** The provider answered, so its result is known even when unusable. */
+	onReturned?: () => void;
 };
 
 export async function summarizeAdmittedCompaction(
@@ -131,7 +133,9 @@ export async function summarizeAdmittedCompaction(
 		},
 		async (call) => {
 			try {
-				return await observerCompletion(call);
+				const text = await observerCompletion(call);
+				observer?.onReturned?.();
+				return text;
 			} catch (error) {
 				observer?.onFailure?.(error);
 				throw error;
@@ -221,7 +225,13 @@ export async function runCompaction(
 	});
 	let modelCalled = false;
 	let dispatchReady = false;
+	// The provider answered, so nothing about its result is unknown: the pass
+	// has no summary to commit (empty reply, or the branch moved on). It is
+	// settled as not compacted instead of failing every retry.
+	let providerReturned = false;
+	let knownNoCommit = false;
 	let summarizerFailure: unknown;
+	let compactionFailure: unknown;
 	const result = await this.sessionRepo.compactSession(
 		sessionKey,
 		async (entries, previousSummary) => {
@@ -247,6 +257,9 @@ export async function runCompaction(
 					onFailure: (error) => {
 						summarizerFailure = error;
 					},
+					onReturned: () => {
+						providerReturned = true;
+					},
 				},
 			).catch((error: unknown) => {
 				summarizerFailure = error;
@@ -254,6 +267,7 @@ export async function runCompaction(
 			});
 			if (!summary?.trim()) {
 				summarizerFailure ??= new Error("Compaction summary empty");
+				knownNoCommit = providerReturned;
 				throw new Error(
 					"Compaction model result unknown; reconciliation required",
 				);
@@ -281,11 +295,17 @@ export async function runCompaction(
 				sessionKey,
 				input: original.input,
 			});
-			if (sourceChanged())
+			if (sourceChanged()) {
+				knownNoCommit = true;
+				compactionFailure = new Error("Compaction source branch changed");
 				throw new Error("Compaction source branch changed before commit");
+			}
 			return summary;
 		},
 		{
+			onError: (error) => {
+				compactionFailure = error;
+			},
 			keepRecentTokens: original.input.options.keepRecentTokens,
 			// Leave room for the system prompt, summary wrappers and provider JSON.
 			// The transport still checks the exact serialized body before dispatch.
@@ -300,10 +320,16 @@ export async function runCompaction(
 		logTediRuntimeFailure("tedi.runtime.compaction_failed", summarizerFailure);
 		modelCalled = false;
 	}
-	if (modelCalled && !result?.compacted)
-		throw new Error(
-			"Compaction dispatched without verified commit; reconciliation required",
+	if (modelCalled && !result?.compacted) {
+		logTediRuntimeFailure(
+			"tedi.runtime.compaction_failed",
+			summarizerFailure ?? compactionFailure,
 		);
+		if (!knownNoCommit)
+			throw new Error(
+				"Compaction dispatched without verified commit; reconciliation required",
+			);
+	}
 	const settle = async () => {
 		const current = this.ctx.storage.kv.get<Journal>(key);
 		if (

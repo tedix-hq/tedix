@@ -1061,6 +1061,54 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 		).rejects.toThrow(/already dispatched/);
 		expect(modelCalls).toBe(1);
 		expect(adapter.gate.claim(uncertain)?.status).toBe("running");
+		for (const known of ["empty-reply", "moved-on"])
+			for (let n = 0; n < 4; n++)
+				parent.sessionRepo.appendTurn({
+					sessionKey: known,
+					role: n % 2 ? "assistant" : "user",
+					content: `${known} source ${n}`,
+					ts: n + 1,
+				});
+		let knownCalls = 0;
+		for (const known of ["empty-reply", "moved-on"]) {
+			const operation = await parent.prepareCompaction(known, {
+				keepRecentTokens: 0,
+			});
+			parent.summarizeAdmittedCompaction = async (
+				..._args: [
+					unknown,
+					unknown,
+					string,
+					unknown,
+					string,
+					{ onDispatchReady(): void; onReturned(): void },
+				]
+			) => {
+				knownCalls++;
+				_args[5].onDispatchReady();
+				_args[5].onReturned();
+				if (known === "empty-reply") return null;
+				parent.sessionRepo.appendTurn({
+					sessionKey: known,
+					role: "user",
+					content: "arrived while the provider answered",
+					ts: 10,
+				});
+				return "summary of an older branch";
+			};
+			// The provider answered, so the pass has no unknown result to reconcile.
+			await parent.onCompactSession({
+				sessionKey: known,
+				operationId: operation,
+			});
+			expect(adapter.gate.claim(operation)?.status).toBe("completed");
+			expect(
+				parent.sessionRepo
+					.getBranch(known)
+					.some((entry: { type: string }) => entry.type === "compaction"),
+			).toBe(false);
+		}
+		expect(knownCalls).toBe(2);
 		for (let n = 0; n < 4; n++)
 			parent.sessionRepo.appendTurn({
 				sessionKey: "race",

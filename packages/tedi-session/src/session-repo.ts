@@ -863,8 +863,9 @@ export class TediSessionRepo implements SessionHarnessBackend {
 				markerTs: marker.ts,
 				checkpoint,
 			};
-		} catch {
+		} catch (error) {
 			// Best-effort: never propagate a compaction failure into the turn.
+			opts?.onError?.(error);
 			return { compacted: false };
 		}
 	}
