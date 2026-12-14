@@ -50,6 +50,15 @@ vi.mock("@tedix/db/queries/workflow-runs", () => ({
 vi.mock("@tedix/db/vector/catalog", () => ({
 	getOrCreateCatalogVectorClient: vi.fn(),
 }));
+vi.mock("@tedix/db/queries/mcp-subscription-targets", () => ({
+	listMcpInventoryApps: async (_db: unknown, ids: string[]) =>
+		ids.map((id) => ({
+			id,
+			slug: id,
+			primaryDomain: null,
+			customMcpDomain: null,
+		})),
+}));
 vi.mock("../lib/mcp-subscriptions", () => ({
 	publishMcpCatalogInventoryEvents: mocks.inventoryEvents,
 	purgeMcpAggregateCache: mocks.purge,

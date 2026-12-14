@@ -1,3 +1,7 @@
+import {
+	appResolutionCacheKeys,
+	type AppResolutionIdentity,
+} from "./app-resolution-cache-keys";
 import { safeExceptionTopology } from "./safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
 import { listMcpSubscriptionTargetsForCatalogApp } from "@tedix/db/queries/mcp-subscription-targets";
@@ -171,39 +175,33 @@ export type McpListChangedMethod =
 	| "notifications/prompts/list_changed"
 	| "notifications/resources/list_changed";
 
-type McpSubscriptionTarget = Pick<
-	McpSubscriptionPublishInput,
-	"appId" | "appIds" | "organizationId"
-> & {
-	appResolutionKeys?: string[];
+/** Every changed app with the addresses it is resolved by. */
+type McpSubscriptionTarget = {
+	apps: ReadonlyArray<AppResolutionIdentity & { id: string }>;
+	organizationId?: string | null;
 };
 
 async function invalidateMcpInventory(
 	env: CloudflareEnv,
 	target: McpSubscriptionTarget,
 ): Promise<boolean> {
-	// Callers that do not own the app routing record cannot safely guess cache
-	// keys. They retain the legacy notification-only behavior until their
-	// mutation seam can supply the exact slug/domain identities.
-	if (target.appResolutionKeys === undefined) return true;
 	const service = env.MCP_SERVICE;
 	if (!service) return false;
 	const requests = [
-		...(target.appId
-			? [
-					new Request("https://mcp/__internal/purge-discovery-cache", {
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							"X-Service-Binding": "true",
-						},
-						body: JSON.stringify({
-							appId: target.appId,
-							appResolutionKeys: target.appResolutionKeys ?? [],
-						}),
+		...target.apps.map(
+			(app) =>
+				new Request("https://mcp/__internal/purge-discovery-cache", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Service-Binding": "true",
+					},
+					body: JSON.stringify({
+						appId: app.id,
+						appResolutionKeys: appResolutionCacheKeys([app]),
 					}),
-				]
-			: []),
+				}),
+		),
 		new Request("https://mcp/__internal/purge-aggregate-cache", {
 			method: "POST",
 			headers: {
@@ -227,7 +225,7 @@ async function invalidateMcpInventory(
 		return true;
 	} catch (error) {
 		console.warn("[MCP inventory cache] purge failed", {
-			appId: target.appId,
+			appIds: target.apps.map((app) => app.id),
 			exception: safeExceptionTopology(error),
 		});
 		return false;
@@ -320,10 +318,15 @@ export async function publishMcpListChangedEvents(
 	target: McpSubscriptionTarget,
 	methods: readonly McpListChangedMethod[],
 ): Promise<void> {
+	if (target.apps.length === 0) return;
 	if (!(await invalidateMcpInventory(env, target))) return;
+	const appIds = target.apps.map((app) => app.id);
 	for (const method of methods) {
-		const { appResolutionKeys: _appResolutionKeys, ...publishTarget } = target;
-		await publishMcpSubscriptionEvent(env, { ...publishTarget, method });
+		await publishMcpSubscriptionEvent(env, {
+			appIds,
+			organizationId: target.organizationId,
+			method,
+		});
 	}
 }
 

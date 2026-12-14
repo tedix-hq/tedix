@@ -33,6 +33,15 @@ vi.mock("../services/tool-schema-sync", () => ({
 	pruneRetiredToolProjections: mocks.pruneRetired,
 }));
 
+vi.mock("@tedix/db/queries/mcp-subscription-targets", () => ({
+	listMcpInventoryApps: async (_db: unknown, ids: string[]) =>
+		ids.map((id) => ({
+			id,
+			slug: id,
+			primaryDomain: null,
+			customMcpDomain: null,
+		})),
+}));
 vi.mock("../lib/mcp-subscriptions", () => ({
 	publishMcpListChangedEvents: mocks.publish,
 }));

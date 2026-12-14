@@ -101,7 +101,7 @@ function makeToolRow(overrides: Record<string, unknown> = {}) {
 }
 
 function makeHarness(permissions = ["apps:read", "apps:update"]) {
-	const published: Array<{ appId?: string; method: string }> = [];
+	const published: Array<{ appIds?: string[]; method: string }> = [];
 	const invalidations: Array<{ url: string; body: unknown }> = [];
 	const pending: Promise<unknown>[] = [];
 	const env = {
@@ -110,7 +110,7 @@ function makeHarness(permissions = ["apps:read", "apps:update"]) {
 			fetch: async (req: Request) => {
 				const body = await req.json();
 				if (req.url.endsWith("/subscriptions/publish")) {
-					published.push(body as { appId?: string; method: string });
+					published.push(body as { appIds?: string[]; method: string });
 				} else {
 					invalidations.push({ url: req.url, body });
 				}
@@ -330,7 +330,7 @@ describe("app-tools mutation subscription publishes", () => {
 			"notifications/resources/list_changed",
 		]);
 		for (const event of published) {
-			expect(event.appId).toBe(APP_ID);
+			expect(event.appIds).toEqual([APP_ID]);
 		}
 		expect(invalidations).toEqual([
 			{

@@ -1,3 +1,4 @@
+import { listMcpInventoryApps } from "@tedix/db/queries/mcp-subscription-targets";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
@@ -859,7 +860,7 @@ const propagateToolsCatalog = fleetCatalogOs.propagateTools
 				context.waitUntil,
 				context.env,
 				{
-					appIds: changedAppIds,
+					apps: await listMcpInventoryApps(db, changedAppIds),
 				},
 				CATALOG_APP_INVENTORY_METHODS,
 			);
@@ -892,7 +893,7 @@ const syncCatalogToolsToAppCatalog = fleetCatalogOs.syncCatalogToolsToApp
 					context.waitUntil,
 					context.env,
 					{
-						appId: result.appId,
+						apps: await listMcpInventoryApps(db, [result.appId]),
 					},
 					CATALOG_APP_INVENTORY_METHODS,
 				);

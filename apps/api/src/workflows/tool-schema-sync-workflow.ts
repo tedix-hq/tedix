@@ -1,3 +1,4 @@
+import { listMcpInventoryApps } from "@tedix/db/queries/mcp-subscription-targets";
 /**
  * ToolSchemaSyncWorkflow
  *
@@ -365,7 +366,9 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 							await import("../lib/mcp-subscriptions");
 						await publishMcpListChangedEvents(
 							this.env,
-							{ appId: aggregate.appId },
+							{
+								apps: await listMcpInventoryApps(db(), [aggregate.appId]),
+							},
 							[
 								"notifications/tools/list_changed",
 								"notifications/resources/list_changed",

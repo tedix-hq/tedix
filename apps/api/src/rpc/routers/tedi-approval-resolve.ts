@@ -720,12 +720,8 @@ export const resolveProcedure = authedOs.resolve
 					context.waitUntil,
 					context.env,
 					{
-						appId: app.id,
+						apps: [app],
 						organizationId: resolved.orgId,
-						appResolutionKeys: [
-							`mcp-subdomain:${app.slug}`,
-							...(app.customMcpDomain ? [`custom:${app.customMcpDomain}`] : []),
-						],
 					},
 					[
 						"notifications/tools/list_changed",

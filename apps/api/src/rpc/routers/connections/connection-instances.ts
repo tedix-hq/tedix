@@ -1,3 +1,4 @@
+import { appResolutionCacheKeys } from "../../../lib/app-resolution-cache-keys";
 import { filterAppConnectionResourceTools } from "@tedix/db/queries/app-connection-resource-access";
 import { getToolsByAppId } from "@tedix/db/queries/tools";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
@@ -117,12 +118,6 @@ export const bindConnectionInstance = authedOs.bindConnectionInstance
 			},
 		});
 		if (context.env.MCP_SERVICE) {
-			const keys = [
-				`mcp-subdomain:${app.slug}`,
-				...[app.primaryDomain, app.customMcpDomain]
-					.filter(Boolean)
-					.map((domain) => `custom:${domain}`),
-			];
 			const response = await context.env.MCP_SERVICE.fetch(
 				new Request("https://internal/__internal/purge-discovery-cache", {
 					method: "POST",
@@ -130,7 +125,10 @@ export const bindConnectionInstance = authedOs.bindConnectionInstance
 						"Content-Type": "application/json",
 						"X-Service-Binding": "true",
 					},
-					body: JSON.stringify({ appId: app.id, appResolutionKeys: keys }),
+					body: JSON.stringify({
+						appId: app.id,
+						appResolutionKeys: appResolutionCacheKeys([app]),
+					}),
 				}),
 			);
 			if (

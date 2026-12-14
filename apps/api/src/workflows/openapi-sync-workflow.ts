@@ -151,13 +151,7 @@ export class OpenApiSyncWorkflow extends WorkflowEntrypoint<
 							await publishMcpListChangedEvents(
 								this.env,
 								{
-									appId,
-									appResolutionKeys: [
-										`mcp-subdomain:${app.slug}`,
-										...(app.customMcpDomain
-											? [`custom:${app.customMcpDomain}`]
-											: []),
-									],
+									apps: [app],
 								},
 								[
 									"notifications/tools/list_changed",

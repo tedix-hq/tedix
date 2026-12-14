@@ -62,21 +62,44 @@ describe("purgeMcpAggregateCache", () => {
 });
 
 describe("publishMcpListChangedEvents", () => {
+	const FIXTURE_APP = {
+		id: "app-fixture",
+		slug: "fixture",
+		primaryDomain: "fixture.example.test",
+		customMcpDomain: "mcp.fixture.example.test",
+	};
+
 	it("retries a transient service failure once", async () => {
 		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
 		let attempts = 0;
+		const purges: unknown[] = [];
 		try {
 			await publishMcpListChangedEvents(
-				makeEnv(async () => {
+				makeEnv(async (request) => {
+					if (request.url.includes("/__internal/purge-")) {
+						purges.push(await request.json());
+						return Response.json({ ok: true });
+					}
 					attempts++;
 					return attempts === 1
 						? new Response(null, { status: 503 })
 						: Response.json({ ok: true });
 				}),
-				{ appId: "app-fixture" },
+				{ apps: [FIXTURE_APP] },
 				["notifications/resources/list_changed"],
 			);
 
+			expect(purges).toEqual([
+				{
+					appId: "app-fixture",
+					appResolutionKeys: [
+						"mcp-subdomain:fixture",
+						"custom:fixture.example.test",
+						"custom:mcp.fixture.example.test",
+					],
+				},
+				{ reason: "inventory-list-changed" },
+			]);
 			expect(attempts).toBe(2);
 			expect(warning).not.toHaveBeenCalled();
 		} finally {
@@ -90,11 +113,13 @@ describe("publishMcpListChangedEvents", () => {
 		let attempts = 0;
 		try {
 			const publish = publishMcpListChangedEvents(
-				makeEnv(async () => {
+				makeEnv(async (request) => {
+					if (request.url.includes("/__internal/purge-"))
+						return Response.json({ ok: true });
 					attempts++;
 					return new Promise<Response>(() => {});
 				}),
-				{ appId: "app-fixture" },
+				{ apps: [FIXTURE_APP] },
 				["notifications/resources/list_changed"],
 			);
 			await vi.runAllTimersAsync();
@@ -106,8 +131,8 @@ describe("publishMcpListChangedEvents", () => {
 				{
 					event: "mcp.subscription.publish_failed",
 					method: "notifications/resources/list_changed",
-					appId: "app-fixture",
-					appIds: undefined,
+					appId: undefined,
+					appIds: ["app-fixture"],
 					attempts: 2,
 					cause: "timeout",
 				},

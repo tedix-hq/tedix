@@ -74,7 +74,12 @@ const appToolsOs = implement(appToolsContract).$context<BaseContext>();
  */
 function publishToolInventoryEventsSoon(
 	context: BaseContext,
-	app: { id: string; slug: string; customMcpDomain: string | null },
+	app: {
+		id: string;
+		slug: string;
+		primaryDomain: string | null;
+		customMcpDomain: string | null;
+	},
 	orgId: string,
 	promptListChanged: boolean,
 ): void {
@@ -82,12 +87,8 @@ function publishToolInventoryEventsSoon(
 		context.waitUntil,
 		context.env,
 		{
-			appId: app.id,
+			apps: [app],
 			organizationId: orgId,
-			appResolutionKeys: [
-				`mcp-subdomain:${app.slug}`,
-				...(app.customMcpDomain ? [`custom:${app.customMcpDomain}`] : []),
-			],
 		},
 		[
 			"notifications/tools/list_changed",

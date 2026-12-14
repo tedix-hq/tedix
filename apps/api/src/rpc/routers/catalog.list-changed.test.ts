@@ -61,6 +61,15 @@ vi.mock(
 		createBaseAppFromCatalog: mocks.createBaseAppFromCatalog,
 	}),
 );
+vi.mock("@tedix/db/queries/mcp-subscription-targets", () => ({
+	listMcpInventoryApps: async (_db: unknown, ids: string[]) =>
+		ids.map((id) => ({
+			id,
+			slug: id,
+			primaryDomain: null,
+			customMcpDomain: null,
+		})),
+}));
 vi.mock("./catalog/policy-quality", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	getCatalogBaseApp: mocks.getCatalogBaseApp,
@@ -97,7 +106,10 @@ function makeHarness() {
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 		MCP_SERVICE: {
 			fetch: async (req: Request) => {
-				if (new URL(req.url).pathname === "/__internal/purge-aggregate-cache") {
+				const path = new URL(req.url).pathname;
+				if (path === "/__internal/purge-discovery-cache")
+					return Response.json({ ok: true });
+				if (path === "/__internal/purge-aggregate-cache") {
 					purges.push(((await req.json()) as { reason: string }).reason);
 					return Response.json({ ok: true });
 				}
@@ -176,7 +188,7 @@ describe("catalog syncCatalogToolsToApp subscription publishes", () => {
 			},
 		);
 		for (const event of published) {
-			expect(event.appId).toBe(TARGET_APP_ID);
+			expect(event.appIds).toEqual([TARGET_APP_ID]);
 		}
 	});
 
@@ -336,7 +348,7 @@ describe("catalog reconcile aggregate cache activation", () => {
 			dryRun: false,
 			customForkAppIds: [],
 		});
-		expect(purges).toEqual(["catalog.reconcile_app schema sync"]);
+		expect(purges).toContain("catalog.reconcile_app schema sync");
 		await flush();
 	});
 	it("returns per-tool rejections after syncing the remaining catalog tools", async () => {
@@ -363,7 +375,7 @@ describe("catalog reconcile aggregate cache activation", () => {
 		expect(JSON.parse(stage?.data?.rejectedTools ?? "null")).toEqual([
 			{ toolName: "delete_notes", action: "skipped", reason },
 		]);
-		expect(purges).toEqual(["catalog.reconcile_app schema sync"]);
+		expect(purges).toContain("catalog.reconcile_app schema sync");
 		await flush();
 	});
 	it("does not invalidate caches for a dry-run reconciliation", async () => {

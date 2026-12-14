@@ -1,3 +1,4 @@
+import { listMcpInventoryApps } from "@tedix/db/queries/mcp-subscription-targets";
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { listBaseAppsForCatalogApp } from "@tedix/db/queries/apps";
@@ -442,8 +443,8 @@ async function syncAutoSyncBaseApps(
 	// for changed installs so a released schema is listed at once.
 	if (changedApps.length > 0) {
 		await purgeMcpAggregateCache(env, "mcp scan base-app sync");
-		for (const appId of changedApps)
-			await publishMcpListChangedEvents(env, { appId }, [
+		for (const changedApp of await listMcpInventoryApps(db, changedApps))
+			await publishMcpListChangedEvents(env, { apps: [changedApp] }, [
 				"notifications/tools/list_changed",
 			]).catch((error: unknown) =>
 				console.warn("[MCP Scan] tools/list_changed publish failed", {

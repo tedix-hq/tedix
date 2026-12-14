@@ -1,3 +1,4 @@
+import { listMcpInventoryApps } from "@tedix/db/queries/mcp-subscription-targets";
 import {
 	publishMcpListChangedEventsSoon,
 	purgeMcpAggregateCache,
@@ -310,7 +311,7 @@ export const reconcileCatalogAppProcedure = fleetCatalogOs.reconcileApp
 						context.waitUntil,
 						context.env,
 						{
-							appId: baseApp.id,
+							apps: await listMcpInventoryApps(db, [baseApp.id]),
 						},
 						CATALOG_APP_INVENTORY_METHODS,
 					);
@@ -395,7 +396,7 @@ export const reconcileCatalogAppProcedure = fleetCatalogOs.reconcileApp
 					context.waitUntil,
 					context.env,
 					{
-						appIds: propagationAppIds,
+						apps: await listMcpInventoryApps(db, propagationAppIds),
 					},
 					CATALOG_APP_INVENTORY_METHODS,
 				);

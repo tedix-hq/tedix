@@ -1,3 +1,7 @@
+import {
+	appResolutionCacheKeys,
+	type AppResolutionIdentity,
+} from "../../lib/app-resolution-cache-keys";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import type { BaseContext } from "../orpc";
 
@@ -8,23 +12,6 @@ import type { BaseContext } from "../orpc";
  * mcpConfig change is visible immediately rather than waiting out the TTL.
  * Failure is non-fatal — the TTL/stale-while-revalidate backstop covers it.
  */
-export type AppResolutionIdentity = {
-	slug: string;
-	primaryDomain?: string | null;
-	customMcpDomain?: string | null;
-};
-
-function appResolutionCacheKeys(apps: AppResolutionIdentity[]): string[] {
-	const keys = new Set<string>();
-	for (const app of apps) {
-		if (app.slug) keys.add(`mcp-subdomain:${app.slug}`);
-		for (const domain of [app.primaryDomain, app.customMcpDomain]) {
-			if (domain) keys.add(`custom:${domain}`);
-		}
-	}
-	return [...keys];
-}
-
 export async function purgeMcpDiscoveryCache(
 	env: BaseContext["env"],
 	appId: string,

@@ -1,3 +1,4 @@
+import { listMcpInventoryApps } from "@tedix/db/queries/mcp-subscription-targets";
 import attentionAppViews from "@tedix/api-contract/assets/attention-app-views.v2.json";
 import type {
 	ToolSchemaSyncInput,
@@ -364,12 +365,14 @@ async function runToolProjectionSync(
  * told to re-read a half-projected tool surface.
  */
 export async function publishToolSchemaSyncEvents(
+	db: DbClient,
 	env: CloudflareEnv | undefined,
 	result: ToolSchemaSyncResult,
 ): Promise<void> {
 	if (!env || !result.apply) return;
 	if (result.created + result.updated + result.deleted === 0) return;
-	await publishMcpListChangedEvents(env, { appId: result.appId }, [
+	const apps = await listMcpInventoryApps(db, [result.appId]);
+	await publishMcpListChangedEvents(env, { apps }, [
 		"notifications/tools/list_changed",
 		"notifications/resources/list_changed",
 	]);
@@ -674,7 +677,7 @@ export async function runToolSchemaSync(
 				mode,
 			},
 		);
-		await publishToolSchemaSyncEvents(env, projectionResult);
+		await publishToolSchemaSyncEvents(db, env, projectionResult);
 		return projectionResult;
 	}
 
@@ -1020,6 +1023,6 @@ export async function runToolSchemaSync(
 		failed,
 		items,
 	};
-	await publishToolSchemaSyncEvents(env, result);
+	await publishToolSchemaSyncEvents(db, env, result);
 	return result;
 }
