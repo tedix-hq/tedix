@@ -106,8 +106,10 @@ were. Archiving stopped its share and invite links, so check whether they
 still work after you restore it, and create new ones if needed.
 
 Permanent deletion is available only from the **Archived** view. Use it only
-for a test workspace, because deletion removes its member list, invite links
-and saved versions of its apps and documents.
+for a test workspace. Deletion removes its member list, invite links, and its
+apps with their saved versions. Its documents and files, chats, skills,
+schedules, projects and run records are kept. The delete is refused while a share link is still active, so revoke
+those links first.
 
 ## Limits
 
