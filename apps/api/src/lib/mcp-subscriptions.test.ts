@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	purgeMcpAggregateCache,
 	invalidateMcpSkillDiscovery,
 	publishMcpInteractionResponse,
+	publishMcpListChangedEvents,
 } from "./mcp-subscriptions";
 
 describe("publishMcpInteractionResponse", () => {
@@ -57,6 +58,64 @@ describe("purgeMcpAggregateCache", () => {
 			body: { reason: "tenant-catalog-install" },
 		});
 		expect(requests[0].headers.get("X-Service-Binding")).toBe("true");
+	});
+});
+
+describe("publishMcpListChangedEvents", () => {
+	it("retries a transient service failure once", async () => {
+		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+		let attempts = 0;
+		try {
+			await publishMcpListChangedEvents(
+				makeEnv(async () => {
+					attempts++;
+					return attempts === 1
+						? new Response(null, { status: 503 })
+						: Response.json({ ok: true });
+				}),
+				{ appId: "app-fixture" },
+				["notifications/resources/list_changed"],
+			);
+
+			expect(attempts).toBe(2);
+			expect(warning).not.toHaveBeenCalled();
+		} finally {
+			warning.mockRestore();
+		}
+	});
+
+	it("logs the event and final cause after one retry times out", async () => {
+		vi.useFakeTimers();
+		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+		let attempts = 0;
+		try {
+			const publish = publishMcpListChangedEvents(
+				makeEnv(async () => {
+					attempts++;
+					return new Promise<Response>(() => {});
+				}),
+				{ appId: "app-fixture" },
+				["notifications/resources/list_changed"],
+			);
+			await vi.runAllTimersAsync();
+			await publish;
+
+			expect(attempts).toBe(2);
+			expect(warning).toHaveBeenCalledExactlyOnceWith(
+				"[MCP subscriptions] publish failed",
+				{
+					event: "mcp.subscription.publish_failed",
+					method: "notifications/resources/list_changed",
+					appId: "app-fixture",
+					appIds: undefined,
+					attempts: 2,
+					cause: "timeout",
+				},
+			);
+		} finally {
+			warning.mockRestore();
+			vi.useRealTimers();
+		}
 	});
 });
 

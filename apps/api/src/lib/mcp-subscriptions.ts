@@ -70,6 +70,9 @@ export async function publishMcpInteractionResponse(
 
 /** Deadline for best-effort MCP service notifications and cache purges. */
 const MCP_SERVICE_TIMEOUT_MS = 2_000;
+const MCP_SUBSCRIPTION_PUBLISH_ATTEMPTS = 2;
+
+class McpServiceTimeoutError extends Error {}
 
 /**
  * Run one MCP service call, including response parsing, within a deadline.
@@ -87,7 +90,7 @@ async function withMcpServiceDeadline<T>(
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(() => {
 					controller.abort();
-					reject(new Error("MCP service call timed out"));
+					reject(new McpServiceTimeoutError("MCP service call timed out"));
 				}, MCP_SERVICE_TIMEOUT_MS);
 			}),
 		]);
@@ -118,36 +121,49 @@ async function publishMcpSubscriptionEvent(
 ): Promise<void> {
 	const service = env.MCP_SERVICE;
 	if (!service) return;
-	try {
-		const response = await withMcpServiceDeadline((signal) =>
-			service.fetch(
-				new Request("https://mcp/__internal/subscriptions/publish", {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						"X-Service-Binding": "true",
-					},
-					body: JSON.stringify(input),
-					signal,
-				}),
-			),
-		);
-		if (!response.ok) {
-			console.warn("[MCP subscriptions] publish failed", {
-				status: response.status,
-				method: input.method,
-				appId: input.appId,
-				appIds: input.appIds,
-			});
+	let failure:
+		| { cause: "http_status"; status: number }
+		| { cause: "timeout" }
+		| {
+				cause: "exception";
+				exception: ReturnType<typeof safeExceptionTopology>;
+		  }
+		| undefined;
+	let attempts = 0;
+	while (attempts < MCP_SUBSCRIPTION_PUBLISH_ATTEMPTS) {
+		attempts++;
+		try {
+			const response = await withMcpServiceDeadline((signal) =>
+				service.fetch(
+					new Request("https://mcp/__internal/subscriptions/publish", {
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							"X-Service-Binding": "true",
+						},
+						body: JSON.stringify(input),
+						signal,
+					}),
+				),
+			);
+			if (response.ok) return;
+			failure = { cause: "http_status", status: response.status };
+			if (response.status < 500 && response.status !== 429) break;
+		} catch (error) {
+			failure =
+				error instanceof McpServiceTimeoutError
+					? { cause: "timeout" }
+					: { cause: "exception", exception: safeExceptionTopology(error) };
 		}
-	} catch (error) {
-		console.warn("[MCP subscriptions] publish failed", {
-			method: input.method,
-			appId: input.appId,
-			appIds: input.appIds,
-			exception: safeExceptionTopology(error),
-		});
 	}
+	console.warn("[MCP subscriptions] publish failed", {
+		event: "mcp.subscription.publish_failed",
+		method: input.method,
+		appId: input.appId,
+		appIds: input.appIds,
+		attempts,
+		...failure,
+	});
 }
 
 export type McpListChangedMethod =
