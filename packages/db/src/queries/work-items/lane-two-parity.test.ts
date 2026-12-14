@@ -30,10 +30,8 @@ import {
 import { getWorkApprovalProposal } from "./approvals";
 import { reassignIdleWork } from "./idle-reassignment";
 import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";
-import {
-	deriveWorkItemReadiness,
-	listWorkItemReadinessProjection,
-} from "./readiness";
+import { deriveWorkItemReadiness } from "./readiness";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { listReadyWork } from "./scheduler";
 import { listWorkItemsPage } from "./work-item-reads";
 import {

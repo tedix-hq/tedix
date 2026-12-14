@@ -8,10 +8,8 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createWorkItem, acceptWorkItem } from "./crud";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
-import {
-	deriveWorkItemReadiness,
-	listWorkItemReadinessProjection,
-} from "./readiness";
+import { deriveWorkItemReadiness } from "./readiness";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 import {
 	WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
 	WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP,

@@ -13,7 +13,7 @@ import {
 	listWorkItemsPage,
 	type ListWorkItemsPageOptions,
 } from "@tedix/db/queries/work-items/work-item-reads";
-import { listWorkItemReadinessProjection } from "./readiness";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 
 export interface WorkListReadiness {
 	state: WorkItemReadiness;

@@ -6,10 +6,8 @@ import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
-import {
-	deriveWorkItemReadiness,
-	listWorkItemReadinessProjection,
-} from "./readiness";
+import { deriveWorkItemReadiness } from "./readiness";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { listReadyWork } from "./scheduler";
 import { startWorkItemAttempt } from "./attempts";
 import { decideWorkApproval } from "./approvals";

@@ -8,10 +8,8 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
-import {
-	deriveWorkItemReadiness,
-	listWorkItemReadinessProjection,
-} from "./readiness";
+import { deriveWorkItemReadiness } from "./readiness";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 
 const migration = "20261022073425_work_items_lane_dispatch_indexes";
 const backfill = "20261115163121_lane_ready_requires_state";

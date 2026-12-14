@@ -9,10 +9,8 @@ import {
 } from "./lane-attempt-grants";
 import { listWorkInteractionInbox } from "./interaction-inbox";
 import { recoverStuckLaneWork } from "./lane-recovery";
-import {
-	listWorkItemReadinessProjection,
-	readWorkItemReadiness,
-} from "./readiness";
+import { readWorkItemReadiness } from "./readiness";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 
 const now = "2026-12-09T12:00:00.000Z";
 const old = "2026-12-01T12:00:00.000Z";

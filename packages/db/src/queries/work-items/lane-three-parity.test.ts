@@ -1,5 +1,6 @@
 import { settleWorkItemAttempt } from "./attempts";
-import { deriveWorkItemReadiness, hasLaneResultHold } from "./readiness";
+import { deriveWorkItemReadiness } from "./readiness";
+import { hasLaneResultHold } from "./readiness-details";
 import {
 	createChildWorkItem,
 	inheritedChildAuthority,

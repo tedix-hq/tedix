@@ -1,6 +1,6 @@
 import { ScoredRoutingChoiceSchema } from "@tedix/api-contract/schemas/routing-mode";
+import { hasLaneResultHold } from "@tedix/db/queries/work-items/readiness-details";
 import {
-	hasLaneResultHold,
 	readWorkItemReadiness,
 	type WorkItemReadinessResult,
 	type WorkItemReadinessGateName,

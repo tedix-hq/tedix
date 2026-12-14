@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tedix/db/queries/work-items/readiness", () => mocks);
+vi.mock("@tedix/db/queries/work-items/readiness-projection", () => mocks);
 
 import { workItemsContractRouter } from "./work-items";
 

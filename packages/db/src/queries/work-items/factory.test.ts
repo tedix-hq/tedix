@@ -25,10 +25,8 @@ import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
 import { rethrowWorkAdmissionWriteError } from "./admission-record";
 import { WorkFactoryError } from "./factory-state";
 import { idleTargetCapabilities } from "./idle-reassignment";
-import {
-	deriveWorkItemReadiness,
-	listWorkItemReadinessProjection,
-} from "./readiness";
+import { deriveWorkItemReadiness } from "./readiness";
+import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { scanWorkListReadiness } from "./list-readiness";
 
 const NOW = "2026-08-20T12:00:00.000Z";

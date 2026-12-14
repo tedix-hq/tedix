@@ -86,12 +86,7 @@ vi.mock(
 		grantLaneAttempt: mocks.grant,
 	}),
 );
-vi.mock("@tedix/db/queries/work-items/readiness", async (importOriginal) => ({
-	hasLaneResultHold: (
-		await importOriginal<
-			typeof import("@tedix/db/queries/work-items/readiness")
-		>()
-	).hasLaneResultHold,
+vi.mock("@tedix/db/queries/work-items/readiness", () => ({
 	deriveWorkItemReadiness: mocks.readiness,
 	readWorkItemReadiness: async () => ({
 		workItem,

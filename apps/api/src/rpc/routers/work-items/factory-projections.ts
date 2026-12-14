@@ -25,7 +25,7 @@ import {
 	summarizeWorkVerificationOutcomes,
 } from "@tedix/db/queries/work-items/verification-outcomes";
 import { readWorkLeadTime } from "@tedix/db/queries/work-items/progress";
-import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness";
+import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc-authorization";
 import { authOs } from "./policy-helpers";

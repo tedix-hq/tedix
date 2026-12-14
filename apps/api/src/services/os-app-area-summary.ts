@@ -1,7 +1,5 @@
-import {
-	listWorkItemReadinessProjection,
-	type WorkItemReadinessProjectionCursor,
-} from "@tedix/db/queries/work-items/readiness";
+import type { WorkItemReadinessProjectionCursor } from "@tedix/db/queries/work-items/readiness";
+import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
 import {
 	countContinuityResults,
 	countProjectLandedAndOpen,

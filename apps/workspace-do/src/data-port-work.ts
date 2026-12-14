@@ -18,7 +18,7 @@ import {
 	getDispatcherHealthSettings,
 	listDispatcherHealthReports,
 } from "@tedix/db/queries/work-items/dispatcher-health";
-import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness";
+import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import {
