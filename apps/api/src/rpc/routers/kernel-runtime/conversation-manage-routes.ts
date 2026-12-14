@@ -23,7 +23,7 @@ import { purgeKernelConversation } from "@tedix/db/queries/kernel-conversations"
 import { cleanupExactKernelToolResults } from "../../../services/kernel-tool-result-retention";
 import { clearConversationSessionPolicies } from "@tedix/db/queries/conversation-session-policies";
 import { authed } from "./policy-normalization";
-import { listKernelConversationsFromIndex } from "./run-reads-streams";
+import { listKernelConversationsFromIndex } from "./kernel-conversation-index";
 import { cancelKernelRunCore } from "./kernel-run-cancel-steer";
 
 export const listConversationsRoute = authed.listConversations

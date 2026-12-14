@@ -16,7 +16,7 @@
  * renders. New rows are classified at the emission site. Older explicit
  * dispatches are recognized by their fixed receipt and child run metadata.
  *
- * Precedent: `isHomeMessageEvent` (kernel-runtime/run-reads-streams.ts)
+ * Precedent: `isHomeMessageEvent` (kernel-runtime/kernel-conversation-index.ts)
  * already hides two classes of kernel machinery from the rendered transcript
  * with metadata predicates (`dispatchMode === "kernel-inbox-wake"`,
  * `source === "kernelRuntime.planAssignmentCompletion"`). This module is the

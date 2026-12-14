@@ -24,7 +24,7 @@ import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 import { authed, readOrgGovernancePolicy } from "./policy-normalization";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
 import { homeDelegationApprovalExpiresAt } from "../../../kernel/progress-ledger";
-import { emptyKernelRunSet } from "./run-reads-streams";
+import { emptyKernelRunSet } from "./kernel-conversation-index";
 import { withDelegationResolutionRecovery } from "./delegation-resolution-recovery";
 import { summarizeRunSetReconciliation } from "./reconciliation-observability";
 

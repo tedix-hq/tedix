@@ -271,7 +271,7 @@ describe("recorded operator delegation approval continuation", () => {
 	it("round-trips the actual public replay into a usable digest without hidden fields", async () => {
 		const f = await eventSetFixture();
 		const { kernelStreamRow, buildRunEventStreamPage } =
-			await import("./run-reads-streams");
+			await import("./run-event-stream");
 		const page = buildRunEventStreamPage(f.events.map(kernelStreamRow), {
 			runId: f.run.id,
 		});

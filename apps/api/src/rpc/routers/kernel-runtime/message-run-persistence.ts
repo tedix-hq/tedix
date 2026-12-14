@@ -44,7 +44,7 @@ import {
 	kernelDelegateRunner,
 	remainingKernelTurnBudgetMs,
 } from "./policy-normalization";
-import { ensureKernelHarnessStampOnResult } from "./run-reads-streams";
+import { ensureKernelHarnessStampOnResult } from "./kernel-harness-stamp";
 import { buildKernelTurnWorkDeps } from "./turn-delegation";
 import { runWorkstationWorkOrderDispatch } from "./workstation-dispatch";
 import type { BaseContext } from "../../context";

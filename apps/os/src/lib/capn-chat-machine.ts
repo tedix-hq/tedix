@@ -165,7 +165,7 @@ const CAPN_HANDSHAKE_TIMEOUT_MS = 15_000;
  *   rolled onto without owing us anything yet.
  *
  * ANCHORING (load-bearing). `snapshot()` serves ONE PAGE — `RUN_EVENT_STREAM_PAGE`
- * is 200 rows in `run-reads-streams.ts`, and the returned cursor is
+ * is 200 rows in `run-event-stream.ts`, and the returned cursor is
  * `pageStart + servedRows`, i.e. a PAGE boundary, not the run's end. So the
  * same-run branch above can prove STALE from any probe, but it can only prove
  * HEALTHY from a probe anchored at this client's own cursor: `snapshot(null)`

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	buildRunEventStreamPage,
 	buildSelectedRunEventStreamPage,
-} from "./kernel-runtime/run-reads-streams";
+} from "./kernel-runtime/run-event-stream";
 
 const ev = (
 	id: string,

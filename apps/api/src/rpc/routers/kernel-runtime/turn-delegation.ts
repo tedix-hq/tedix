@@ -89,10 +89,8 @@ import {
 	readOrgGovernancePolicy,
 	readSessionWriteAllowlist,
 } from "./policy-normalization";
-import {
-	assertKernelApprovalStillPending,
-	reconcileInboxWakeRuns,
-} from "./run-reads-streams";
+import { assertKernelApprovalStillPending } from "./run-reads-streams";
+import { reconcileInboxWakeRuns } from "./inbox-wake-reconcile";
 import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 import {
 	requestHomeDelegationAgentReview,

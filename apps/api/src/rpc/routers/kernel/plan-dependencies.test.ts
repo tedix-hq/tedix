@@ -10,7 +10,7 @@ import {
 } from "@tedix/db/queries/work-items/relations";
 import { describe, expect, it } from "vite-plus/test";
 import { userContext } from "../../test-context";
-import { createHomePlanDependencyRelations } from "../kernel-runtime/run-reads-streams";
+import { createHomePlanDependencyRelations } from "../kernel-runtime/home-plan-relations";
 import { isTerminalBlockerStatus } from "./runtime-shared";
 import { buildModelHomePlan } from "./plan-dispatch";
 import {

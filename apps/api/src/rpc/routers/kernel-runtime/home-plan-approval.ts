@@ -47,7 +47,7 @@ import {
 	readKernelPlanFromRun,
 	readOrgGovernancePolicy,
 } from "./policy-normalization";
-import { createHomePlanDependencyRelations } from "./run-reads-streams";
+import { createHomePlanDependencyRelations } from "./home-plan-relations";
 import { HomePlanAssignmentsCoreResult } from "./turn-delegation";
 import {
 	admitWorkAttempt,

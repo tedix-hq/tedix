@@ -21,13 +21,15 @@ import {
 import { authed, normalizeHomeMessage } from "./policy-normalization";
 import {
 	isHomeMessageEvent,
-	readChildRunStatuses,
 	readKernelRunRecordsForConversation,
+} from "./kernel-conversation-index";
+import { readChildRunStatuses } from "./home-plan-relations";
+import {
 	RUN_EVENT_STREAM_PAGE,
 	longPollDelayMs,
 	buildSelectedRunEventStreamPage,
 	kernelStreamRow,
-} from "./run-reads-streams";
+} from "./run-event-stream";
 import {
 	collapseHomeDelegationNarration,
 	readHomeNarrationClass,

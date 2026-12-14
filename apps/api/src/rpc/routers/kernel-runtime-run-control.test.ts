@@ -1,5 +1,5 @@
 import "./__tests__/kernel-runtime-work-mocks";
-import { reconcileInboxWakeRuns } from "./kernel-runtime/run-reads-streams";
+import { reconcileInboxWakeRuns } from "./kernel-runtime/inbox-wake-reconcile";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
 import {

@@ -1,7 +1,7 @@
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it } from "vite-plus/test";
 import { normalizeHomeRunRecord } from "./kernel/run-store-normalization";
-import { readChildRunStatuses } from "./kernel-runtime/run-reads-streams";
+import { readChildRunStatuses } from "./kernel-runtime/home-plan-relations";
 import {
 	ORG_ID,
 	normalizeKernelRuntimeEventInsert,

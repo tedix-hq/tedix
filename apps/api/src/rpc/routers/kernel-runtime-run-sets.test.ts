@@ -1,5 +1,5 @@
 import "./__tests__/kernel-runtime-work-mocks";
-import { reconcileInboxWakeRuns } from "./kernel-runtime/run-reads-streams";
+import { reconcileInboxWakeRuns } from "./kernel-runtime/inbox-wake-reconcile";
 import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests";
 import * as kernelRequestSource from "../../kernel/request-home-source";
 import { receivedKernelRequest } from "../../kernel/request-coordinator";

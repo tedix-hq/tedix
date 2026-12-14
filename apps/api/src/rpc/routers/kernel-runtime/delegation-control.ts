@@ -65,7 +65,7 @@ import {
 	childStreamRow,
 	kernelStreamRow,
 	resolveDelegatedChildRunRef,
-} from "./run-reads-streams";
+} from "./run-event-stream";
 import {
 	kernelDelegationRecommendationFromRun,
 	rejectKernelPlanAssignmentsCore,
