@@ -261,6 +261,19 @@ use models from your own gateway, or from Anthropic, OpenAI or Google Gemini
 with your own key. With Tedix credits off, Amazon Bedrock, Azure OpenAI and
 Workers AI also require your own key.
 
+## Pin a tedi evidence judge
+
+An organization owner can set `judge.modelRef` in the runner policy using
+`tedix work runner-policy-set`. Pick a fixed model from your enabled Providers
+and check it against known verdicts before pinning it. The judge uses that
+model independently of chat and background jobs. Its calls follow the
+provider's key, gateway, billing and spend limits.
+
+If the pinned model is no longer in the organization's catalog, the judge
+stops unless the policy names a tested replacement in
+`judge.equivalentModelRef`. Once a turn selects a model, an admission denial
+or provider failure stops that turn.
+
 ## What agents use for coding Work
 
 Coding Work runs on a runner machine, not in Tedix. The agent there uses one

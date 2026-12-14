@@ -76,10 +76,8 @@ export interface AzureChatEnv extends BedrockEnv {
 	/** Default model id for an explicit Workers AI selection. */
 	TEDI_WORKERS_AI_MODEL?: string;
 	/**
-	 * Optional exact `provider/model-id` pin for blind evidence-judge turns.
-	 * Unlike the ordinary chat path, a configured judge never crosses providers
-	 * through the circuit breaker: an unavailable pinned verifier fails closed so
-	 * calibration and sealed verdict identity cannot silently change together.
+	 * Legacy default for organizations with no judge policy. The model must
+	 * still be in the organization's Providers catalog and pass admission.
 	 */
 	TEDI_JUDGE_MODEL_REF?: string;
 	/**

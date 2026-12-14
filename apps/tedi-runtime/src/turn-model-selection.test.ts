@@ -2,6 +2,13 @@ import {
 	modelCatalogEntry,
 	modelCatalogConfig,
 } from "@tedix/api-contract/test/model-catalog";
+import {
+	gatewayExecutionIdentity,
+	workersAiKeyChatUrl,
+	workersAiKeyExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
+import { runnerProviderSchema } from "@tedix/api-contract/schemas/runner-providers";
+import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
 const fixtureCatalog = modelCatalogConfig([
 	modelCatalogEntry("azure-openai/gpt-5.6-terra", {}),
 	modelCatalogEntry("azure-openai/gpt-6.1-terra", {}),
@@ -123,7 +130,7 @@ assert.throws(
 			...azureEnv,
 			TEDI_JUDGE_MODEL_REF: "azure-openai/not-in-the-catalog",
 		}),
-	/Invalid TEDI_JUDGE_MODEL_REF/,
+	/Judge model azure-openai\/not-in-the-catalog is unavailable/,
 	"a typoed verifier pin must fail closed instead of selecting the chat default",
 );
 
@@ -163,7 +170,7 @@ assert.equal(
 	"cloudflare/auto",
 );
 
-const wireGuardAdmission = () =>
+const wireGuardAdmission = (overrides?: Record<string, unknown>) =>
 	Response.json({
 		json: {
 			allowed: true,
@@ -174,9 +181,197 @@ const wireGuardAdmission = () =>
 			reservationId: null,
 			expiresAt: null,
 			estimatedCredits: null,
+			...overrides,
 		},
 	});
 const { generateText } = await import("ai");
+
+const workersRef = "workers-ai/@cf/openai/gpt-oss-120b";
+const gatewayRef = "gateway/fixture/verifier-v1";
+const gatewayBase = "https://gateway.example.com/v1";
+const providerSettings = { enabled: true, billing: "Own account", efforts: [] };
+const judgeProviders = {
+	"key/workers-ai": runnerProviderSchema.parse({
+		...providerSettings,
+		name: "Fixture Workers AI",
+		kind: "api_key",
+		apiKey: {
+			vendor: "workers-ai",
+			accountId: "tenantaccount",
+			secretRef: "FIXTURE_WORKERS_KEY",
+		},
+		chatProviders: ["workers-ai"],
+		models: { "@cf/openai/gpt-oss-120b": {} },
+	}),
+	"gateway/fixture": runnerProviderSchema.parse({
+		...providerSettings,
+		name: "Fixture gateway",
+		kind: "gateway",
+		gateway: {
+			type: "openai-compatible",
+			baseUrl: gatewayBase,
+			keySecretRef: "FIXTURE_GATEWAY_KEY",
+		},
+		models: { "verifier-v1": {} },
+	}),
+};
+
+for (const route of [
+	{
+		ref: workersRef,
+		keyId: "key/workers-ai",
+		execution: workersAiKeyExecutionIdentity({
+			account: "tenantaccount",
+			model: "@cf/openai/gpt-oss-120b",
+		}),
+		usageMethod: "recordProviderKeyUsage",
+	},
+	{
+		ref: gatewayRef,
+		keyId: "gateway/fixture",
+		execution: gatewayExecutionIdentity({
+			ref: gatewayRef,
+			baseUrl: gatewayBase,
+			model: "verifier-v1",
+		}),
+		usageMethod: "recordGatewayUsage",
+	},
+]) {
+	const catalog = organizationModelCatalog(fixtureCatalog, judgeProviders, {
+		judge: { modelRef: route.ref },
+		tedixCredits: "off",
+	});
+	assert.equal(
+		catalog.entries.find((entry) => entry.ref === route.ref)?.payer,
+		"tenant",
+	);
+	const ownKey = route.keyId.startsWith("key/");
+	const executionId = "cc345678-1234-4123-8123-123456789abc";
+	const savedFetch = globalThis.fetch;
+	const calls: string[] = [];
+	let deny = false;
+	const env = {
+		AZURE_OPENAI_API_VERSION: "test",
+		AZURE_CHAT_DEPLOYMENT: "default-chat",
+		TEDI_JUDGE_MODEL_REF: "azure-openai/not-in-the-catalog",
+		...(ownKey ? { AI_GATEWAY_ACCOUNT_ID: "platform-account" } : {}),
+		SECRETS_MASTER_KEY: "fixture-signing-secret",
+		TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
+		API_SERVICE: {
+			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+				const request = new Request(input, init);
+				const { json } = (await request.json()) as {
+					json: {
+						execution: { requestModel: string };
+						executionId: string;
+						organizationId: string;
+					};
+				};
+				assert.equal(json.organizationId, "org");
+				if (request.url.endsWith("/authorizeInference")) {
+					calls.push("admission");
+					assert.equal(
+						json.execution.requestModel,
+						route.execution.requestModel,
+					);
+					if (deny)
+						return Response.json({
+							json: {
+								allowed: false,
+								code: "provider_key_unavailable",
+								message: "The pinned judge credential is unavailable",
+								entitlement: null,
+							},
+						});
+					return wireGuardAdmission({
+						executionId,
+						providerExecution: route.execution,
+						providerKeyId: route.keyId,
+						providerApiKey: "fixture-tenant-token",
+					});
+				}
+				assert.ok(request.url.endsWith(`/${route.usageMethod}`));
+				assert.equal(json.executionId, executionId);
+				calls.push("usage receipt");
+				return Response.json({ json: { recorded: true } });
+			},
+		} as Fetcher,
+	};
+	globalThis.fetch = async (input, init) => {
+		assert.deepEqual(calls, ["admission"]);
+		calls.push("provider");
+		assert.equal(
+			String(input),
+			ownKey
+				? workersAiKeyChatUrl(route.execution)
+				: `${gatewayBase}/chat/completions`,
+		);
+		assert.equal(
+			new Headers(init?.headers).get("authorization"),
+			"Bearer fixture-tenant-token",
+		);
+		return Response.json({
+			choices: [
+				{
+					index: 0,
+					message: { role: "assistant", content: "Supported" },
+					finish_reason: "stop",
+				},
+			],
+			usage: { prompt_tokens: 12, completion_tokens: 2, total_tokens: 14 },
+		});
+	};
+	try {
+		const selected = selectJudgeModelForTurn(
+			env,
+			{ orgId: "org", tediId: "fixture-tedi" },
+			fixtureOriginGuard(),
+			catalog,
+		);
+		const invoke = () =>
+			generateText({
+				model: selected.model,
+				prompt: "Fictional evidence",
+				maxRetries: 0,
+			});
+		assert.equal((await invoke()).text, "Supported");
+		assert.deepEqual(calls, ["admission", "provider", "usage receipt"]);
+		calls.length = 0;
+		deny = true;
+		await assert.rejects(
+			invoke(),
+			/The pinned judge credential is unavailable/,
+		);
+		assert.deepEqual(
+			calls,
+			["admission"],
+			"the judge cannot dispatch or fall back after admission refuses",
+		);
+	} finally {
+		globalThis.fetch = savedFetch;
+	}
+}
+
+{
+	const unavailable = organizationModelCatalog(
+		fixtureCatalog,
+		{ "key/workers-ai": judgeProviders["key/workers-ai"] },
+		{ judge: { modelRef: gatewayRef } },
+	);
+	assert.throws(
+		() => selectJudgeModelForTurn(azureEnv, undefined, undefined, unavailable),
+		/Judge model gateway\/fixture\/verifier-v1 is unavailable/,
+	);
+	const withEquivalent = {
+		...unavailable,
+		judge: { modelRef: gatewayRef, equivalentModelRef: workersRef },
+	};
+	assert.deepEqual(
+		selectJudgeModelForTurn(azureEnv, undefined, undefined, withEquivalent)
+			.identity,
+		{ provider: "workers-ai", model: "@cf/openai/gpt-oss-120b" },
+	);
+}
 
 // Real adapter and service-bound billing, with no provider or financial writes.
 for (const route of [

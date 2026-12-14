@@ -166,7 +166,7 @@ assert.doesNotMatch(
 	assert.throws(
 		() =>
 			selectJudgeModelForTurn({ TEDI_JUDGE_MODEL_REF: "nope/model" } as never),
-		/Invalid TEDI_JUDGE_MODEL_REF/,
+		/Judge model nope\/model is unavailable/,
 	);
 	const unpinned = {
 		AZURE_OPENAI_RESOURCE: "fixture",

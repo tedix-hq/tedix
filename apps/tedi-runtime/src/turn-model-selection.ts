@@ -47,7 +47,6 @@ import {
 	resolveAiStreamDeadlines,
 } from "./ai-sdk-adapter";
 import { type AigMetadata, type AzureChatEnv } from "./llm";
-import { type WorkersAiEnv } from "./workers-ai-client";
 
 /**
  * Token for the final-step stop rule the turn loop applies (`toolChoice:
@@ -220,12 +219,10 @@ export function selectChatModelForTurn(
 }
 
 /**
- * Resolve the blind evidence judge's model. A configured
- * `TEDI_JUDGE_MODEL_REF` pins BOTH provider and model and intentionally ignores
- * ordinary adaptive routing: switching to a differently calibrated
- * verifier is a correctness change, not an availability fallback. Invalid or
- * unavailable pins fail closed. With no pin, the judge falls back to the shared
- * chat selection above.
+ * A judge pins a calibrated model from the organization's Providers catalog.
+ * Only a named equivalent can replace a pin missing from the turn's catalog.
+ * Once selected, the turn keeps that model through admission and dispatch;
+ * the chat fallback ladder never applies to a verdict.
  */
 export function selectJudgeModelForTurn(
 	env: AzureChatEnv,
@@ -233,11 +230,30 @@ export function selectJudgeModelForTurn(
 	beforeDispatch?: ProviderBeforeDispatch,
 	catalog?: ModelCatalogConfig,
 ) {
-	const pinnedRef = env.TEDI_JUDGE_MODEL_REF?.trim();
-	if (!pinnedRef || pinnedRef === CLOUDFLARE_AUTO_MODEL_REF)
+	const policy = catalog?.judge;
+	const pinnedRef =
+		policy?.modelRef ??
+		(env.TEDI_JUDGE_MODEL_REF?.trim() || CLOUDFLARE_AUTO_MODEL_REF);
+	const equivalentRef = policy?.equivalentModelRef;
+	const selected =
+		findCatalogEntry(pinnedRef, catalog?.entries) ??
+		(equivalentRef
+			? findCatalogEntry(equivalentRef, catalog?.entries)
+			: undefined);
+	if (!selected)
+		throw new Error(
+			`Judge model ${pinnedRef} is unavailable in the organization's Providers${equivalentRef ? `; approved equivalent ${equivalentRef} is also unavailable` : ""}`,
+		);
+	if (
+		policy &&
+		(selected.ref === CLOUDFLARE_AUTO_MODEL_REF ||
+			selected.governance.routingMode !== "fixed")
+	)
+		throw new Error(`Judge model ${selected.ref} must be a fixed model`);
+	try {
 		return selectChatModelForTurn(
 			env,
-			{ modelRef: CLOUDFLARE_AUTO_MODEL_REF },
+			{ modelRef: selected.ref },
 			metadata,
 			undefined,
 			undefined,
@@ -246,52 +262,12 @@ export function selectJudgeModelForTurn(
 			undefined,
 			catalog,
 		);
-	const pinned = findCatalogEntry(pinnedRef, catalog?.entries);
-	if (!pinned) {
-		throw new Error(`Invalid TEDI_JUDGE_MODEL_REF: ${pinnedRef}`);
+	} catch (cause) {
+		const reason = cause instanceof Error ? cause.message : String(cause);
+		throw new Error(`Judge model ${selected.ref} is unavailable: ${reason}`, {
+			cause,
+		});
 	}
-	if (pinned.provider === "azure-openai" || pinned.provider === "aws-bedrock") {
-		return {
-			model: withModelStreamDeadlines(
-				modelForRoute(
-					resolveModelRoute(env, pinnedRef),
-					metadata,
-					undefined,
-					beforeDispatch,
-				),
-				pinnedRef,
-				resolveAiStreamDeadlines(env.TEDI_AI_REQUEST_TIMEOUT_MS),
-			),
-			identity: {
-				provider: pinned.provider,
-				model: pinned.modelId,
-			},
-		};
-	}
-	if (pinned.provider === "workers-ai") {
-		if (!(env as unknown as WorkersAiEnv).AI) {
-			throw new Error(
-				`TEDI_JUDGE_MODEL_REF provider is unavailable: ${pinnedRef}`,
-			);
-		}
-		return {
-			model: withModelStreamDeadlines(
-				modelForRoute(
-					resolveModelRoute(env, pinnedRef),
-					metadata,
-					undefined,
-					beforeDispatch,
-				),
-				pinnedRef,
-				resolveAiStreamDeadlines(env.TEDI_AI_REQUEST_TIMEOUT_MS),
-			),
-			identity: {
-				provider: "workers-ai" as const,
-				model: pinned.modelId,
-			},
-		};
-	}
-	throw new Error(`TEDI_JUDGE_MODEL_REF provider is unavailable: ${pinnedRef}`);
 }
 
 /**

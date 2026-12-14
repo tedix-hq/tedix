@@ -9863,6 +9863,19 @@
 							"backgroundModelRef": {
 								"type": "string"
 							},
+							"judge": {
+								"type": "object",
+								"properties": {
+									"modelRef": {
+										"type": "string"
+									},
+									"equivalentModelRef": {
+										"type": "string"
+									}
+								},
+								"required": ["modelRef"],
+								"additionalProperties": false
+							},
 							"tedixCredits": {
 								"type": "string",
 								"enum": ["on", "off"]

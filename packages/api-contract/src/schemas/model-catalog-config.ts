@@ -83,12 +83,20 @@ export function payerFallbackPolicy(
 	return { ...policy, ladder };
 }
 
-/** Published system policy data; never merged with tenant-supplied model metadata. */
+/** An owner-calibrated judge and, optionally, a fixed model approved as equivalent. */
+export const JudgeModelPolicySchema = z.strictObject({
+	modelRef: ModelRefSchema,
+	equivalentModelRef: ModelRefSchema.optional(),
+});
+
+/** Published system policy data and its organization-specific Providers projection. */
 export const ModelCatalogConfigSchema = z
 	.strictObject({
 		version: z.literal(1),
 		entries: ModelCatalogEntriesSchema,
 		fallback: ModelFallbackPolicySchema,
+		// Keep the pin even when Providers no longer offers it, so the judge can fail closed.
+		judge: JudgeModelPolicySchema.optional(),
 		/**
 		 * Set on an organization's own catalog: whether a failing own provider
 		 * may fall back to a model Tedix pays for. Absent means own providers only.

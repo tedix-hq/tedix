@@ -6,6 +6,7 @@ import {
 	type WorkItemRiskLevel,
 } from "@tedix/api-contract/schemas/work-item-fields";
 import { ModelRefSchema } from "./model-catalog";
+import { JudgeModelPolicySchema } from "./model-catalog-config";
 import { LocalExecutorSchema as executorSchema } from "./local-executor";
 import {
 	localExecutors,
@@ -134,6 +135,8 @@ export const organizationRunnerPolicySchema = z.strictObject({
 		.optional(),
 	/** Model for conversation titles, default routing and conversation summaries. */
 	backgroundModelRef: ModelRefSchema.optional(),
+	/** Fixed model calibrated for blind evidence judging, independent of chat and background work. */
+	judge: JudgeModelPolicySchema.optional(),
 	/**
 	 * "off": Tedix runs no AI billed to Tedix credits for the organization.
 	 * Chat answers through a coding agent signed in on the sender's own

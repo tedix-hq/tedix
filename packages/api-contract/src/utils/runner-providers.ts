@@ -301,7 +301,10 @@ export function enabledChatProviders(
 export function organizationModelCatalog(
 	catalog: ModelCatalogConfig,
 	providers: RunnerProviders,
-	policy?: Pick<OrganizationRunnerPolicy, "providerFallback" | "tedixCredits">,
+	policy?: Pick<
+		OrganizationRunnerPolicy,
+		"providerFallback" | "tedixCredits" | "judge"
+	>,
 ): ModelCatalogConfig {
 	const serving = Object.values(providers).filter(
 		(provider) => provider.enabled && provider.chatProviders?.length,
@@ -337,6 +340,7 @@ export function organizationModelCatalog(
 		...catalog,
 		entries,
 		fallback: { ...catalog.fallback, ladder },
+		...(policy?.judge ? { judge: policy.judge } : {}),
 		providerFallback: tedixFallbackAllowed(policy)
 			? "tedix_included"
 			: "own_only",
