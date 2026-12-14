@@ -1,4 +1,4 @@
-import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/attempt-outcomes";
+import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/work-cost-queries";
 import { ownKeyCodingRoute } from "@tedix/api-contract/utils/runner-providers";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { createChildWorkItem } from "@tedix/db/queries/work-items/child-delegation";

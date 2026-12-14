@@ -16,7 +16,7 @@ import {
 	jsonParameter,
 	jsonWrite,
 } from "../../core-store/dialect";
-import { buildAttemptOutcomeInsert } from "./attempt-outcomes";
+import { buildAttemptOutcomeInsert } from "./attempt-outcome-insert";
 import {
 	workAttempts as d1WorkAttempts,
 	workEvents as d1WorkEvents,

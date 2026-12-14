@@ -4,7 +4,7 @@ import {
 	canonicalSettlementMetadata,
 	createCommitResolver,
 } from "@tedix/db/queries/git-commit-aliases";
-import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/attempt-outcomes";
+import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/work-cost-queries";
 import { grantLaneAttempt } from "@tedix/db/queries/work-items/lane-attempt-grants";
 import { isOrganizationOwnerLeadAgent } from "@tedix/db/queries/work-items/delegated-approvals";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";

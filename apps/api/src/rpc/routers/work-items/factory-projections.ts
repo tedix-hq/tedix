@@ -13,10 +13,8 @@ import {
 	listOrgWorkAttempts,
 	listOrgWorkRecovery,
 } from "@tedix/db/queries/work-items/projections";
-import {
-	summarizeWorkAttemptOutcomes,
-	summarizeWorkCostVariance,
-} from "@tedix/db/queries/work-items/attempt-outcomes";
+import { summarizeWorkAttemptOutcomes } from "@tedix/db/queries/work-items/attempt-outcomes";
+import { summarizeWorkCostVariance } from "@tedix/db/queries/work-items/work-cost-queries";
 import { WorkItemCheckVerdictSchema } from "@tedix/api-contract/schemas/work-items";
 import {
 	readWorkVerificationOutcomes,

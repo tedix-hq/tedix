@@ -46,9 +46,9 @@ import { getRunnerChecks } from "../runner-policy";
 import { workAttemptFailureReason } from "./attempt-failure";
 import {
 	buildAttemptOutcomeInsert,
-	buildWorkCostAlertComment,
 	buildMarkAttemptOutcomesReworked,
-} from "./attempt-outcomes";
+} from "./attempt-outcome-insert";
+import { buildWorkCostAlertComment } from "./work-cost-queries";
 import { buildHandInStatements, isReviewExcludedSession } from "./hand-in";
 import {
 	assertWorkReviewPolicyChange,

@@ -1,0 +1,673 @@
+import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
+import { MAX_SUBSCRIPTION_WINDOW_MINUTES } from "@tedix/api-contract/schemas/work-agent-sessions";
+import {
+	and,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNull,
+	lt,
+	lte,
+	or,
+	sql,
+} from "drizzle-orm";
+import { coreTable } from "../../core-store/client";
+import { coreStore, jsonRead } from "../../core-store/dialect";
+import type { DbQueryClient } from "../../query-client";
+import {
+	type WorkItemKind,
+	workAttemptOutcomes as d1WorkAttemptOutcomes,
+	workAttempts as d1WorkAttempts,
+	workEvents as d1WorkEvents,
+	workItemComments as d1WorkItemComments,
+	workItems as d1WorkItems,
+} from "../../schema/work-items";
+import {
+	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
+	workBudgetReservations as d1WorkBudgetReservations,
+} from "../../schema/work-factory";
+import { projects as d1Projects } from "../../schema/projects";
+import { allocateSubscriptionCosts } from "./subscription-costs";
+
+/** Post once when this settlement takes cumulative Work spend over the limit. */
+export function buildWorkCostAlertComment(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workItemId: string;
+		attemptId: string;
+		settleEventId: string;
+		actualCostMicros: number;
+		settledAt: string;
+	},
+) {
+	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
+	const reservations = coreTable(db, d1WorkBudgetReservations);
+	const events = coreTable(db, d1WorkEvents);
+	const comments = coreTable(db, d1WorkItemComments);
+	const total = sql`(SELECT SUM(r.consumed_micros) FROM ${reservations} r
+		WHERE r.org_id=${p.orgId} AND r.envelope_id="work_budget_envelopes"."id"
+		AND r.work_item_id=${p.workItemId} AND r.state='consumed')`;
+	return db.insert(comments).select(
+		db
+			.select({
+				id: sql<string>`${crypto.randomUUID()}`.as("comment_id"),
+				orgId: envelopes.orgId,
+				workItemId: envelopes.scopeId,
+				authorType: sql<"system">`'system'`.as("author_type"),
+				body: sql<string>`'Work cost exceeded its alert limit. Settled spend is $'
+			|| ROUND(1.0 * ${total} / 1000000, 6)
+			|| ' against a limit of $' || ROUND(1.0 * ${envelopes.limitMicros} / 1000000, 6)
+			|| ' USD.'`.as("body"),
+				createdAt: sql<string>`${p.settledAt}`.as("created_at"),
+			})
+			.from(envelopes)
+			.where(
+				and(
+					eq(envelopes.orgId, p.orgId),
+					eq(envelopes.scopeType, "work_item"),
+					eq(envelopes.scopeId, p.workItemId),
+					eq(envelopes.currency, "USD"),
+					eq(envelopes.mode, "alert"),
+					eq(envelopes.enabled, true),
+					sql`${envelopes.limitMicros} > 0`,
+					sql`${total} > ${envelopes.limitMicros} AND ${total} - ${p.actualCostMicros} <= ${envelopes.limitMicros}`,
+					sql`EXISTS (SELECT 1 FROM ${events} e WHERE e.id=${p.settleEventId}
+			AND e.org_id=${p.orgId} AND e.work_item_id=${p.workItemId}
+			AND e.attempt_id=${p.attemptId})`,
+				),
+			),
+	);
+}
+
+export function observedCostMicros(
+	db: DbQueryClient,
+	outcomes: typeof d1WorkAttemptOutcomes,
+) {
+	const costBasis = jsonRead(db, outcomes.metadata, ["costBasis"]);
+	const actual = jsonRead(
+		db,
+		outcomes.metadata,
+		["actualCostMicros"],
+		"number",
+	);
+	return sql`CASE WHEN ${costBasis} IN ('metered_rate', 'subscription_share')
+		THEN COALESCE(${actual}, ${outcomes.costMicros}, ROUND(${outcomes.estimatedCostUsd} * 1000000)) END`;
+}
+
+/**
+ * What the finished runs of each Work Item cost together, for the Work list.
+ * It sums the runner's estimate the way the Work item page does: a run that
+ * reported none, or $0 on an unknown cost basis, is counted in `unreported`
+ * and never added as $0, so a partial total can say it is partial.
+ */
+export async function sumWorkItemRunCosts(
+	db: DbQueryClient,
+	params: { orgId: string; workItemIds: string[] },
+) {
+	const totals = new Map<
+		string,
+		{ usd: number | null; runs: number; unreported: number }
+	>();
+	const ids = [...new Set(params.workItemIds)];
+	if (!ids.length) return totals;
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const estimate = outcomes.estimatedCostUsd;
+	const reported = sql`CASE WHEN ${estimate} < 0 THEN NULL
+		WHEN ${estimate} = 0 AND ${jsonRead(db, outcomes.metadata, ["costBasis"])} = 'unknown' THEN NULL
+		ELSE ${estimate} END`;
+	// D1 binds at most 100 parameters; 90 IDs plus the org stay under it.
+	const chunk = coreStore(db) === "postgres" ? ids.length : 90;
+	for (let offset = 0; offset < ids.length; offset += chunk) {
+		const rows = await db
+			.select({
+				workItemId: outcomes.workItemId,
+				usd: sql<number | null>`SUM(${reported})`.as("run_cost_usd"),
+				runs: sql<number>`COUNT(*)`.mapWith(Number).as("run_count"),
+				reported: sql<number>`COUNT(${reported})`
+					.mapWith(Number)
+					.as("run_cost_reported"),
+			})
+			.from(outcomes)
+			.where(
+				and(
+					eq(outcomes.orgId, params.orgId),
+					inArray(outcomes.workItemId, ids.slice(offset, offset + chunk)),
+				),
+			)
+			.groupBy(outcomes.workItemId);
+		for (const row of rows) {
+			const usd = row.usd === null ? null : Number(row.usd);
+			totals.set(row.workItemId, {
+				usd: row.reported > 0 && Number.isFinite(usd) ? usd : null,
+				runs: row.runs,
+				unreported: row.runs - row.reported,
+			});
+		}
+	}
+	return totals;
+}
+
+/** Settled runner usage grouped by UTC charge time for subscription costs and start time for other usage. */
+export async function readRunnerUsage(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		from: string;
+		to: string;
+		hourly: boolean;
+		attemptPricing?: RoutingPolicy["attemptPricing"];
+	},
+) {
+	const attempts = coreTable(db, d1WorkAttempts);
+	const items = coreTable(db, d1WorkItems);
+	const projects = coreTable(db, d1Projects);
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const metric = (key: string) =>
+		jsonRead(db, attempts.metadata, ["runnerMetrics", key]);
+	const numeric = (...path: string[]) =>
+		jsonRead(db, attempts.metadata, ["runnerMetrics", ...path], "number");
+	const basis = metric("costBasis");
+	// An expired Attempt row is immutable, so the expiry pricing job stores the
+	// price of its last usage sample on the outcome row instead.
+	const expiryCost = sql`CASE WHEN ${jsonRead(db, outcomes.metadata, ["costBasis"])} = 'metered_rate'
+		AND ${outcomes.estimatedCostUsd} >= 0 THEN ${outcomes.estimatedCostUsd} END`;
+	const cost = sql`coalesce(CASE WHEN ${basis} = 'metered_rate'
+		AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END,
+		${expiryCost})`;
+	const provider = sql<string | null>`coalesce(
+		${jsonRead(db, attempts.metadata, ["routing", "modelProvider"])},
+		${jsonRead(db, attempts.metadata, ["runnerTelemetry", "provider"])}
+	)`;
+	const planProvider = sql`${provider} IN ('codex', 'openai', 'claudeAgent', 'anthropic', 'claude-code')`;
+	// Older settlement code could fall back to API prices on subscription runs.
+	// A plan-route run without a cost basis (an expired one keeps only its last
+	// usage sample) takes its share of the plan's observed movement.
+	const subscription = sql`(${basis} = 'subscription_share' OR
+		(${jsonRead(db, attempts.metadata, ["runnerCostBasis"])} = 'subscription_share'
+		AND (coalesce(${basis}, 'unknown') = 'unknown' OR ${planProvider})) OR
+		(coalesce(${basis}, 'unknown') = 'unknown' AND ${expiryCost} IS NULL
+		AND ${planProvider}))`;
+	const other = sql`NOT coalesce(${subscription}, false)`;
+	const inputTokens = sql`coalesce(${numeric("usage", "input")}, ${numeric("tokensIn")})`;
+	const outputTokens = sql`coalesce(${numeric("usage", "output")}, ${numeric("tokensOut")})`;
+	const cachedTokens = sql`coalesce(${numeric("usage", "cached")}, ${numeric("cachedTokens")})`;
+	const bucketLength = input.hourly ? 13 : 10;
+	const bucket = sql<string>`substr(${attempts.startedAt}, 1, ${bucketLength})`;
+	const harness = sql<string>`coalesce(
+		${metric("harness")},
+		${jsonRead(db, attempts.metadata, ["routing", "executor"])},
+		${jsonRead(db, attempts.metadata, ["runnerTelemetry", "executor"])},
+		${metric("tool")},
+		${attempts.executorType}
+	)`;
+	const model = sql<string | null>`${metric("modelId")}`;
+	const settledScope = and(
+		eq(attempts.orgId, input.orgId),
+		lt(attempts.startedAt, input.to),
+		lte(attempts.finishedAt, input.to),
+		or(
+			eq(attempts.executorType, "external_agent"),
+			eq(attempts.executorType, "tedi"),
+		),
+	);
+	const startedInReport = and(
+		settledScope,
+		gte(attempts.startedAt, input.from),
+	);
+	const reportStart = Date.parse(input.from);
+	// A quota step can use readings and tokens from the beginning of its cycle.
+	const quotaHistoryStart = new Date(
+		reportStart - MAX_SUBSCRIPTION_WINDOW_MINUTES * 60_000,
+	).toISOString();
+	const workOf = and(
+		eq(items.orgId, attempts.orgId),
+		eq(items.id, attempts.workItemId),
+	);
+	const projectOf = and(
+		eq(projects.orgId, items.orgId),
+		eq(projects.id, items.projectId),
+	);
+	const outcomeOf = and(
+		eq(outcomes.orgId, attempts.orgId),
+		eq(outcomes.attemptId, attempts.id),
+	);
+	const [groups, unpriced, subscriptionRuns, projectGroups] = await db.batch([
+		db
+			.select({
+				bucket: bucket.as("usage_bucket"),
+				harness: harness.as("usage_harness"),
+				model: model.as("usage_model"),
+				basis: sql<
+					string | null
+				>`CASE WHEN ${cost} IS NOT NULL THEN 'metered_rate' END`.as(
+					"usage_basis",
+				),
+				runs: sql<number>`count(*)`.mapWith(Number).as("usage_runs"),
+				costUsd: sql<number | null>`sum(${cost})`
+					.mapWith(Number)
+					.as("usage_cost_usd"),
+				input: sql<number | null>`sum(${inputTokens})`
+					.mapWith(Number)
+					.as("usage_input"),
+				output: sql<number | null>`sum(${outputTokens})`
+					.mapWith(Number)
+					.as("usage_output"),
+				cached: sql<number | null>`sum(${cachedTokens})`
+					.mapWith(Number)
+					.as("usage_cached"),
+				cacheEligibleInput: sql<
+					number | null
+				>`sum(CASE WHEN ${cachedTokens} IS NOT NULL THEN ${inputTokens} END)`
+					.mapWith(Number)
+					.as("usage_cache_eligible_input"),
+			})
+			.from(attempts)
+			.leftJoin(outcomes, outcomeOf)
+			.where(and(startedInReport, other))
+			.groupBy(
+				sql.raw("usage_bucket"),
+				sql.raw("usage_harness"),
+				sql.raw("usage_model"),
+				sql.raw("usage_basis"),
+			),
+		db
+			.select({
+				attemptId: attempts.id,
+				workItemId: attempts.workItemId,
+				startedAt: attempts.startedAt,
+				harness: harness.as("unpriced_harness"),
+				model: model.as("unpriced_model"),
+			})
+			.from(attempts)
+			.leftJoin(outcomes, outcomeOf)
+			.where(and(startedInReport, other, sql`${cost} IS NULL`))
+			.orderBy(desc(attempts.startedAt), desc(attempts.id))
+			.limit(50),
+		db
+			.select({
+				attemptId: attempts.id,
+				workItemId: attempts.workItemId,
+				startedAt: attempts.startedAt,
+				finishedAt: attempts.finishedAt,
+				turnFinishedAt: jsonRead(db, attempts.metadata, [
+					"runnerTelemetry",
+					"finishedAt",
+				]).as("subscription_turn_finished"),
+				harness: harness.as("subscription_harness"),
+				model: model.as("subscription_model"),
+				provider: provider.as("subscription_provider"),
+				input: sql<number | null>`${inputTokens}`
+					.mapWith(Number)
+					.as("subscription_input"),
+				output: sql<number | null>`${outputTokens}`
+					.mapWith(Number)
+					.as("subscription_output"),
+				cached: sql<number | null>`${cachedTokens}`
+					.mapWith(Number)
+					.as("subscription_cached"),
+				reading: jsonRead(
+					db,
+					attempts.metadata,
+					["runnerMetrics", "subscription"],
+					"json",
+				).as("subscription_reading"),
+				launch: jsonRead(
+					db,
+					attempts.metadata,
+					["runnerMetrics", "planUsageAtStart"],
+					"json",
+				).as("subscription_launch"),
+				settledCostUsd: sql<
+					number | null
+				>`CASE WHEN ${basis} = 'subscription_share'
+					AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END`
+					.mapWith(Number)
+					.as("subscription_settled_cost"),
+				projectId: sql<string | null>`${items.projectId}`.as(
+					"subscription_project_id",
+				),
+				projectName: sql<string | null>`${projects.name}`.as(
+					"subscription_project_name",
+				),
+			})
+			.from(attempts)
+			.leftJoin(items, workOf)
+			.leftJoin(projects, projectOf)
+			.leftJoin(outcomes, outcomeOf)
+			.where(
+				and(
+					settledScope,
+					subscription,
+					gte(attempts.finishedAt, quotaHistoryStart),
+				),
+			),
+		// One row per project, so the read stays bounded by the org's projects.
+		db
+			.select({
+				projectId: sql<string | null>`${items.projectId}`.as(
+					"project_usage_id",
+				),
+				name: sql<string | null>`${projects.name}`.as("project_usage_name"),
+				runs: sql<number>`count(*)`.mapWith(Number).as("project_usage_runs"),
+				unpricedRuns:
+					sql<number>`sum(CASE WHEN ${cost} IS NULL THEN 1 ELSE 0 END)`
+						.mapWith(Number)
+						.as("project_usage_unpriced"),
+				costUsd: sql<number | null>`sum(${cost})`
+					.mapWith(Number)
+					.as("project_usage_cost_usd"),
+			})
+			.from(attempts)
+			.leftJoin(items, workOf)
+			.leftJoin(projects, projectOf)
+			.leftJoin(outcomes, outcomeOf)
+			.where(and(startedInReport, other))
+			.groupBy(sql.raw("project_usage_id"), sql.raw("project_usage_name")),
+	]);
+	const { costs, planMovement } = allocateSubscriptionCosts(
+		subscriptionRuns,
+		input.from,
+		input.to,
+		input.attemptPricing,
+	);
+	const key = (
+		row: Pick<
+			(typeof groups)[number],
+			"bucket" | "harness" | "model" | "basis"
+		>,
+	) => JSON.stringify([row.bucket, row.harness, row.model, row.basis]);
+	const byGroup = new Map(groups.map((group) => [key(group), group]));
+	const byProject = new Map(projectGroups.map((row) => [row.projectId, row]));
+	const add = (a: number | null, b: number | null) =>
+		a === null && b === null ? null : (a ?? 0) + (b ?? 0);
+	for (const {
+		attemptId,
+		workItemId,
+		startedAt,
+		harness,
+		model,
+		input: tokensIn,
+		output,
+		cached,
+		projectId,
+		projectName,
+	} of subscriptionRuns) {
+		const allocation = costs.get(attemptId);
+		if (
+			allocation ? allocation.chargedAt < reportStart : startedAt < input.from
+		)
+			continue;
+		const costUsd = allocation?.usd ?? null;
+		const bucket = (
+			allocation ? new Date(allocation.chargedAt).toISOString() : startedAt
+		).slice(0, bucketLength);
+		const basis = costUsd === null ? null : "subscription_share";
+		const cacheEligibleInput = cached === null ? null : tokensIn;
+		const groupKey = key({ bucket, harness, model, basis });
+		const group = byGroup.get(groupKey);
+		if (group) {
+			group.runs++;
+			group.costUsd = add(group.costUsd, costUsd);
+			group.input = add(group.input, tokensIn);
+			group.output = add(group.output, output);
+			group.cached = add(group.cached, cached);
+			group.cacheEligibleInput = add(
+				group.cacheEligibleInput,
+				cacheEligibleInput,
+			);
+		} else {
+			byGroup.set(groupKey, {
+				bucket,
+				harness,
+				model,
+				basis,
+				runs: 1,
+				costUsd,
+				input: tokensIn,
+				output,
+				cached,
+				cacheEligibleInput,
+			});
+		}
+		const project = byProject.get(projectId);
+		if (project) {
+			project.runs++;
+			project.costUsd = add(project.costUsd, costUsd);
+			if (costUsd === null) project.unpricedRuns++;
+		} else {
+			byProject.set(projectId, {
+				projectId,
+				name: projectName,
+				runs: 1,
+				unpricedRuns: costUsd === null ? 1 : 0,
+				costUsd,
+			});
+		}
+		if (costUsd === null)
+			unpriced.push({ attemptId, workItemId, startedAt, harness, model });
+	}
+	unpriced.sort(
+		(a, b) =>
+			b.startedAt.localeCompare(a.startedAt) ||
+			b.attemptId.localeCompare(a.attemptId),
+	);
+	return {
+		groups: [...byGroup.values()],
+		unpriced: unpriced.slice(0, 50),
+		projects: [...byProject.values()].sort(
+			(a, b) =>
+				(b.costUsd ?? -1) - (a.costUsd ?? -1) ||
+				b.runs - a.runs ||
+				(a.name ?? "").localeCompare(b.name ?? ""),
+		),
+		planMovement,
+	};
+}
+
+export async function listWorkOverEstimate(
+	db: DbQueryClient,
+	input: { orgId: string; from: string; to: string },
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const actual = observedCostMicros(db, outcomes);
+	const expected = jsonRead(
+		db,
+		outcomes.metadata,
+		["expectedCostUsd"],
+		"number",
+	);
+	const actualUsd = sql<number>`SUM(${actual}) / 1000000.0`;
+	const expectedUsd = sql<number>`SUM(${expected})`;
+	return db
+		.select({
+			workItemId: outcomes.workItemId,
+			actualUsd: actualUsd.mapWith(Number).as("over_actual_usd"),
+			expectedUsd: expectedUsd.mapWith(Number).as("over_expected_usd"),
+		})
+		.from(outcomes)
+		.where(
+			and(
+				eq(outcomes.orgId, input.orgId),
+				gte(outcomes.finishedAt, input.from),
+				lt(outcomes.finishedAt, input.to),
+				sql`${actual} IS NOT NULL AND ${expected} > 0`,
+			),
+		)
+		.groupBy(outcomes.workItemId)
+		.having(sql`${actualUsd} > ${expectedUsd}`)
+		.orderBy(desc(sql`${actualUsd} - ${expectedUsd}`), outcomes.workItemId)
+		.limit(10);
+}
+
+export async function estimateObservedWorkCost(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workKind: WorkItemKind;
+		tool: string;
+		model: string;
+		since: string;
+	},
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const [row] = await db
+		.select({
+			expectedCostUsd: sql<
+				number | null
+			>`AVG(${observedCostMicros(db, outcomes)}) / 1000000.0`
+				.mapWith(Number)
+				.as("expected_cost_usd"),
+		})
+		.from(outcomes)
+		.where(
+			and(
+				eq(outcomes.orgId, p.orgId),
+				eq(outcomes.workKind, p.workKind),
+				eq(outcomes.tool, p.tool),
+				eq(outcomes.model, p.model),
+				gte(outcomes.finishedAt, p.since),
+			),
+		);
+	return row?.expectedCostUsd ?? null;
+}
+
+export async function summarizeWorkCostVariance(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		projectId?: string;
+		workKind?: WorkItemKind;
+		since: string;
+		until: string;
+		limit?: number;
+	},
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const envelopes = coreTable(db, d1WorkBudgetEnvelopes);
+	const actual = observedCostMicros(db, outcomes);
+	const expected = jsonRead(
+		db,
+		outcomes.metadata,
+		["expectedCostUsd"],
+		"number",
+	);
+	const cohort = db.$with("cost_variance_attempts").as(
+		db
+			.select({
+				workItemId: outcomes.workItemId,
+				attemptId: outcomes.attemptId,
+				workKind: outcomes.workKind,
+				tool: outcomes.tool,
+				model: outcomes.model,
+				finishedAt: outcomes.finishedAt,
+				actual: sql<number | null>`${actual}`.as("actual_micros"),
+				expected: sql<number | null>`ROUND(${expected} * 1000000)`.as(
+					"expected_micros",
+				),
+			})
+			.from(outcomes)
+			.where(
+				and(
+					eq(outcomes.orgId, p.orgId),
+					gte(outcomes.finishedAt, p.since),
+					lte(outcomes.finishedAt, p.until),
+					p.projectId ? eq(outcomes.projectId, p.projectId) : undefined,
+					p.workKind ? eq(outcomes.workKind, p.workKind) : undefined,
+				),
+			),
+	);
+	const paired = sql`${cohort.actual} IS NOT NULL AND ${cohort.expected} > 0`;
+	const totalActual = sql`SUM(${cohort.actual})`;
+	const totals = {
+		attempts: sql<number>`COUNT(*)`.mapWith(Number).as("cost_attempts"),
+		unpricedAttempts: sql<number>`COUNT(*) - COUNT(${cohort.actual})`
+			.mapWith(Number)
+			.as("cost_unpriced"),
+		actualCostMicros: sql<number | null>`${totalActual}`
+			.mapWith(Number)
+			.as("cost_actual"),
+		expectedCostMicros: sql<number | null>`SUM(${cohort.expected})`
+			.mapWith(Number)
+			.as("cost_expected"),
+		variance: sql<
+			number | null
+		>`1.0 * SUM(CASE WHEN ${paired} THEN ${cohort.actual} END)
+			/ NULLIF(SUM(CASE WHEN ${paired} THEN ${cohort.expected} END), 0)`
+			.mapWith(Number)
+			.as("cost_variance"),
+	};
+	const [byAgentAndModel, worstWorkItems, unpricedAttempts] = await db.batch([
+		db
+			.with(cohort)
+			.select({
+				workKind: cohort.workKind,
+				agent: cohort.tool,
+				model: cohort.model,
+				...totals,
+			})
+			.from(cohort)
+			.groupBy(cohort.workKind, cohort.tool, cohort.model)
+			.orderBy(
+				desc(totals.attempts),
+				cohort.workKind,
+				cohort.tool,
+				cohort.model,
+			)
+			.limit(p.limit ?? 500),
+		db
+			.with(cohort)
+			.select({
+				workItemId: cohort.workItemId,
+				...totals,
+				alertLimitMicros: sql<number>`${envelopes.limitMicros}`
+					.mapWith(Number)
+					.as("cost_alert_limit"),
+				overAlertMicros: sql<number>`${totalActual} - ${envelopes.limitMicros}`
+					.mapWith(Number)
+					.as("cost_over_limit"),
+			})
+			.from(cohort)
+			.innerJoin(
+				envelopes,
+				and(
+					eq(envelopes.orgId, p.orgId),
+					eq(envelopes.scopeType, "work_item"),
+					eq(envelopes.scopeId, cohort.workItemId),
+					eq(envelopes.currency, "USD"),
+					eq(envelopes.mode, "alert"),
+					eq(envelopes.enabled, true),
+					sql`${envelopes.limitMicros} > 0`,
+				),
+			)
+			.groupBy(cohort.workItemId, envelopes.limitMicros)
+			.having(sql`${totalActual} > ${envelopes.limitMicros}`)
+			.orderBy(
+				desc(sql`${totalActual} - ${envelopes.limitMicros}`),
+				cohort.workItemId,
+			)
+			.limit(10),
+		db
+			.with(cohort)
+			.select({
+				workItemId: cohort.workItemId,
+				attemptId: cohort.attemptId,
+				workKind: cohort.workKind,
+				agent: cohort.tool,
+				model: cohort.model,
+			})
+			.from(cohort)
+			.where(isNull(cohort.actual))
+			.orderBy(desc(cohort.finishedAt), cohort.attemptId)
+			.limit(51),
+	]);
+	return {
+		since: p.since,
+		until: p.until,
+		byAgentAndModel,
+		worstWorkItems,
+		unpricedAttempts: unpricedAttempts.slice(0, 50),
+		unpricedAttemptsTruncated: unpricedAttempts.length > 50,
+	};
+}

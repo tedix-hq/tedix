@@ -25,7 +25,7 @@ import {
 	upsertMcpPaymentPolicy,
 } from "@tedix/db/queries/mcp-payments";
 import { getTediOrganizationId } from "@tedix/db/queries/tedis";
-import { readRunnerUsage } from "@tedix/db/queries/work-items/attempt-outcomes";
+import { readRunnerUsage } from "@tedix/db/queries/work-items/work-cost-queries";
 import { usageTotals } from "../../lib/agent-usage-summary";
 import { readOrganizationAttemptPricing } from "../../services/lane-telemetry";
 import type {

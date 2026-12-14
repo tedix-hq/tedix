@@ -1,7 +1,8 @@
 import { createRouterClient } from "@orpc/server";
 import * as billingDashboard from "@tedix/db/queries/billing/dashboard";
 import * as callCosts from "@tedix/db/queries/tedi-usage";
-import * as runnerUsage from "@tedix/db/queries/work-items/attempt-outcomes";
+import * as attemptOutcomes from "@tedix/db/queries/work-items/attempt-outcomes";
+import * as runnerUsage from "@tedix/db/queries/work-items/work-cost-queries";
 import * as dispatcherHealth from "@tedix/db/queries/work-items/dispatcher-health";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -737,7 +738,7 @@ describe("Cloudflare account costs require platform authority", () => {
 			.spyOn(runnerUsage, "listWorkOverEstimate")
 			.mockResolvedValue([]);
 		using outcomes = vi
-			.spyOn(runnerUsage, "summarizeWorkAttemptOutcomes")
+			.spyOn(attemptOutcomes, "summarizeWorkAttemptOutcomes")
 			.mockResolvedValue({ observedAt: "2026-10-08T12:00:00.000Z", rows: [] });
 		using reports = vi
 			.spyOn(dispatcherHealth, "listDispatcherHealthReports")

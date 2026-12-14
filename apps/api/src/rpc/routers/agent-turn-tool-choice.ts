@@ -53,7 +53,7 @@ import {
 	readOrganizationProviders,
 	subscriptionAttemptUnitCostUsd,
 } from "../../services/lane-telemetry";
-import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/attempt-outcomes";
+import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/routing-outcome-summaries";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import type { BaseContext } from "../orpc";

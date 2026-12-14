@@ -62,7 +62,7 @@ import {
 } from "./resources";
 import { readWorkWaitPage } from "./wait";
 import { getScopedWorkItem } from "./factory-state";
-import { summarizeWorkCostVariance } from "./attempt-outcomes";
+import { summarizeWorkCostVariance } from "./work-cost-queries";
 
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";

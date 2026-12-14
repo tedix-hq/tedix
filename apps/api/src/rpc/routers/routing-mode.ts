@@ -46,11 +46,13 @@ import {
 } from "@tedix/db/queries/routing-mode";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
-	summarizeRoutingWindowOutcomes,
 	summarizeWorkAttemptOutcomes,
-	type RoutingWindowCounts,
 	type WorkAttemptOutcomeSummaryRow,
 } from "@tedix/db/queries/work-items/attempt-outcomes";
+import {
+	summarizeRoutingWindowOutcomes,
+	type RoutingWindowCounts,
+} from "@tedix/db/queries/work-items/routing-outcome-summaries";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
