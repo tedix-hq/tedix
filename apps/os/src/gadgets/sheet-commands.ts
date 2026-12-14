@@ -1,0 +1,503 @@
+import type {
+	OsWorkbookCellFormat,
+	OsWorkbookPivot,
+	OsWorkbookSheet,
+} from "@tedix/api-contract/schemas/os-output-content";
+import {
+	OS_SHEET_MAX_COLUMNS as MAX_COLUMNS,
+	OS_SHEET_MAX_ROWS as MAX_ROWS,
+} from "@tedix/api-contract/utils/os-output-limits";
+import {
+	osWorkbookPivotFields,
+	workbookRangeText,
+} from "@tedix/api-contract/utils/os-workbook-pivot";
+import {
+	jumpToDataEdge,
+	type Bounds,
+	type Coordinate,
+} from "../lib/sheet-grid";
+import {
+	autoSum,
+	fillRange,
+	insertColumns,
+	insertRows,
+	sortRange,
+} from "../lib/workbook-structure";
+import { refreshPivotSheet } from "../lib/workbook-visuals";
+import type { SheetState } from "./sheet-client";
+import type { createSheetFind } from "./sheet-find";
+import type { createSheetFormulaEditor } from "./sheet-formula-editor";
+import { HEAD, ROW } from "./sheet-grid-paint";
+import type { createSheetMenus } from "./sheet-menus";
+import type { createSheetSync, SheetClientBridge } from "./sheet-sync";
+
+type Sync = ReturnType<typeof createSheetSync>;
+type Editor = ReturnType<typeof createSheetFormulaEditor>;
+type Menus = ReturnType<typeof createSheetMenus>;
+type Find = ReturnType<typeof createSheetFind>;
+
+interface CommandsContext {
+	state: SheetState;
+	root: HTMLElement;
+	grid: HTMLElement;
+	formula: HTMLInputElement;
+	tabs: HTMLSelectElement;
+	formatToggles: HTMLButtonElement[];
+	alignToggles: HTMLButtonElement[];
+	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
+	bridge: SheetClientBridge;
+	sheet: () => OsWorkbookSheet;
+	bounds: () => Bounds;
+	dimensions: () => { rows: number; columns: number };
+	touched: Set<string>;
+	put: (
+		row: number,
+		column: number,
+		input: string,
+		format?: OsWorkbookCellFormat,
+	) => void;
+	cellAt: (row: number, column: number) => Element | undefined;
+	choose: (row: number, column: number, extend?: boolean) => void;
+	reveal: (point?: Coordinate) => void;
+	selectAll: () => void;
+	syncChrome: () => void;
+	syncGrid: () => void;
+	sync: Pick<
+		Sync,
+		| "undo"
+		| "redo"
+		| "landed"
+		| "editable"
+		| "note"
+		| "retainSoon"
+		| "syncRetainedDraft"
+		| "ensure"
+		| "edit"
+		| "rangeWorkbook"
+		| "workbook"
+		| "history"
+		| "undoLanded"
+		| "external"
+		| "save"
+	>;
+	editor: Pick<
+		Editor,
+		"commitCell" | "commitFormula" | "startEdit" | "advance"
+	>;
+	// Created after this module; read when a key or button needs them.
+	structure: Menus["structure"];
+	gridMenu: Menus["gridMenu"];
+	findBar: Find["findBar"];
+	showMatch: Find["showMatch"];
+	openFind: Find["openFind"];
+}
+
+export function createSheetCommands(ctx: CommandsContext) {
+	const {
+		state,
+		root,
+		grid,
+		formula,
+		tabs,
+		formatToggles,
+		alignToggles,
+		q,
+		bridge,
+		sheet,
+		bounds,
+		dimensions,
+		touched,
+		put,
+		cellAt,
+		choose,
+		reveal,
+		selectAll,
+		syncChrome,
+		syncGrid,
+	} = ctx;
+	const {
+		undo,
+		redo,
+		landed,
+		editable,
+		note,
+		retainSoon,
+		syncRetainedDraft,
+		ensure,
+		edit,
+		rangeWorkbook,
+		workbook,
+		history,
+		undoLanded,
+		external,
+		save,
+	} = ctx.sync;
+	const { commitCell, commitFormula, startEdit, advance } = ctx.editor;
+	function format(patch: Partial<OsWorkbookCellFormat> | null) {
+		commitCell();
+		const b = bounds();
+		edit(() => {
+			ensure(b.rowEnd, b.columnEnd);
+			for (let row = b.rowStart; row <= b.rowEnd; row++)
+				for (let col = b.columnStart; col <= b.columnEnd; col++) {
+					const cell = sheet().rows[row]![col] ?? { input: "", value: null };
+					sheet().rows[row]![col] = {
+						...cell,
+						...(patch
+							? { format: { ...cell.format, ...patch } }
+							: { format: undefined }),
+					};
+				}
+		});
+	}
+	function clear() {
+		commitCell();
+		const b = bounds();
+		edit(() => {
+			for (let row = b.rowStart; row <= b.rowEnd; row++)
+				for (let col = b.columnStart; col <= b.columnEnd; col++)
+					if (sheet().rows[row]?.[col]) put(row, col, "");
+		});
+	}
+	function switchTab(id: string) {
+		if (state.busy || !state.draft || !state.available || state.destroyed)
+			return;
+		commitCell();
+		commitFormula();
+		if (id === sheet().id) return;
+		touched.delete(id);
+		state.tabBounds = undefined;
+		state.draft.workbook!.activeSheetId = id;
+		state.selection = {
+			anchor: { row: 0, column: 0 },
+			focus: { row: 0, column: 0 },
+		};
+		grid.scrollTop = grid.scrollLeft = 0;
+		syncGrid();
+		bridge.reportFocus?.(null);
+		if (state.dirty) retainSoon();
+	}
+
+	const arrows: Record<string, { row: number; column: number }> = {
+		ArrowUp: { row: -1, column: 0 },
+		ArrowDown: { row: 1, column: 0 },
+		ArrowLeft: { row: 0, column: -1 },
+		ArrowRight: { row: 0, column: 1 },
+	};
+	grid.onkeydown = (event) => {
+		if (
+			event.isComposing ||
+			state.editing ||
+			!state.draft ||
+			state.busy ||
+			!state.available
+		)
+			return;
+		const mod = event.ctrlKey || event.metaKey,
+			key = event.key.toLowerCase();
+		if (mod && key === "f") {
+			event.preventDefault();
+			ctx.openFind();
+			return;
+		}
+		if (mod && key === "g" && !ctx.findBar.hidden) {
+			event.preventDefault();
+			ctx.showMatch(event.shiftKey ? -1 : 1);
+			return;
+		}
+		if (mod && ["s", "z", "y", "a", "b", "i", "u", "d", "r"].includes(key)) {
+			event.preventDefault();
+			if (key === "s") void save(true);
+			else if (
+				key === "z" &&
+				!event.shiftKey &&
+				state.offering &&
+				landed.undoable
+			)
+				// The agent's change is the newest one: undo takes that back first.
+				undoLanded();
+			else if (key === "z")
+				history(event.shiftKey ? redo : undo, event.shiftKey ? undo : redo);
+			else if (key === "y") history(redo, undo);
+			else if (key === "a") selectAll();
+			else if (["b", "i", "u"].includes(key)) {
+				const name =
+					key === "b" ? "bold" : key === "i" ? "italic" : "underline";
+				format({
+					[name]:
+						!sheet().rows[state.selection.focus.row]?.[
+							state.selection.focus.column
+						]?.format?.[name],
+				});
+			} else
+				workbook((w) =>
+					fillRange(w, sheet().id, bounds(), key === "d" ? "down" : "right"),
+				);
+			return;
+		}
+		const delta = arrows[event.key];
+		if (delta) {
+			event.preventDefault();
+			const point = mod
+				? jumpToDataEdge(sheet(), state.selection.focus, delta)
+				: {
+						row: state.selection.focus.row + delta.row,
+						column: state.selection.focus.column + delta.column,
+					};
+			choose(point.row, point.column, event.shiftKey);
+			reveal();
+		} else if (event.key === "Tab" || event.key === "Enter") {
+			event.preventDefault();
+			advance(
+				event.key === "Tab" ? "horizontal" : "vertical",
+				event.shiftKey ? -1 : 1,
+			);
+		} else if (event.key === "Home" || event.key === "End") {
+			event.preventDefault();
+			choose(
+				mod
+					? event.key === "Home"
+						? 0
+						: dimensions().rows - 1
+					: state.selection.focus.row,
+				event.key === "Home" ? 0 : dimensions().columns - 1,
+				event.shiftKey,
+			);
+			reveal();
+		} else if (event.key === "PageDown" || event.key === "PageUp") {
+			event.preventDefault();
+			const page = Math.max(
+				1,
+				Math.floor(((grid.clientHeight || 420) - HEAD) / ROW) - 1,
+			);
+			choose(
+				Math.max(
+					0,
+					state.selection.focus.row + (event.key === "PageDown" ? page : -page),
+				),
+				state.selection.focus.column,
+				event.shiftKey,
+			);
+			reveal();
+		} else if (event.key === "F2") {
+			event.preventDefault();
+			startEdit();
+		} else if (
+			event.key === "ContextMenu" ||
+			(event.key === "F10" && event.shiftKey)
+		) {
+			event.preventDefault();
+			reveal();
+			const cell = cellAt(
+					state.selection.focus.row,
+					state.selection.focus.column,
+				),
+				box = cell?.getBoundingClientRect();
+			if (cell && box) ctx.gridMenu(cell, { x: box.left + 8, y: box.bottom });
+		} else if (event.key === "Delete" || event.key === "Backspace") {
+			event.preventDefault();
+			clear();
+		} else if (event.key.length === 1 && !mod && !event.altKey) {
+			event.preventDefault();
+			startEdit(event.key);
+		}
+	};
+	formula.onkeydown = (event) => {
+		if (event.isComposing) return;
+		if (event.key === "Enter") {
+			event.preventDefault();
+			commitFormula();
+			grid.focus();
+		} else if (event.key === "Escape") {
+			event.preventDefault();
+			state.formulaDirty = false;
+			formula.blur();
+			syncChrome();
+			grid.focus();
+			syncRetainedDraft();
+			external();
+		} else if (
+			(event.ctrlKey || event.metaKey) &&
+			event.key.toLowerCase() === "s"
+		) {
+			event.preventDefault();
+			void save(true);
+		}
+	};
+	root.addEventListener("keydown", (event) => {
+		if (
+			!event.defaultPrevented &&
+			(event.ctrlKey || event.metaKey) &&
+			event.key.toLowerCase() === "s"
+		) {
+			event.preventDefault();
+			void save(true);
+		}
+	});
+	for (const button of formatToggles)
+		button.onclick = () => {
+			const key = button.dataset.format as
+				| "bold"
+				| "italic"
+				| "underline"
+				| "strike"
+				| "wrap";
+			format({
+				[key]:
+					!sheet().rows[state.selection.focus.row]?.[
+						state.selection.focus.column
+					]?.format?.[key],
+			});
+		};
+	q<HTMLInputElement>("#font-size").onchange = (event) =>
+		format({
+			fontSize: Math.max(
+				6,
+				Math.min(
+					96,
+					Math.round(Number((event.target as HTMLInputElement).value) || 13),
+				),
+			),
+		});
+	q<HTMLInputElement>("#text-color").onchange = (event) =>
+		format({ textColor: (event.target as HTMLInputElement).value });
+	q<HTMLInputElement>("#fill-color").onchange = (event) =>
+		format({ fillColor: (event.target as HTMLInputElement).value });
+	q<HTMLSelectElement>("#align").onchange = (event) =>
+		format({
+			horizontalAlign: (event.target as HTMLSelectElement).value as
+				| "left"
+				| "right"
+				| "center",
+		});
+	q<HTMLSelectElement>("#number-format").onchange = (event) =>
+		format({
+			numberFormat: (event.target as HTMLSelectElement)
+				.value as OsWorkbookCellFormat["numberFormat"],
+		});
+	q<HTMLInputElement>("#decimals").onchange = (event) =>
+		format({
+			decimals: Math.max(
+				0,
+				Math.min(
+					15,
+					Math.round(Number((event.target as HTMLInputElement).value) || 0),
+				),
+			),
+		});
+	// The icon buttons drive the same fields the dropdown and number box did.
+	const setField = (selector: string, value: string) => {
+		const field = q<HTMLInputElement | HTMLSelectElement>(selector);
+		field.value = value;
+		field.dispatchEvent(new Event("change", { bubbles: true }));
+	};
+	for (const button of alignToggles)
+		button.onclick = () => setField("#align", button.dataset.align!);
+	const stepDecimals = (by: number) =>
+		setField(
+			"#decimals",
+			String(
+				Math.max(
+					0,
+					Math.min(15, Number(q<HTMLInputElement>("#decimals").value) + by),
+				),
+			),
+		);
+	q("#dec-less").onclick = () => stepDecimals(-1);
+	q("#dec-more").onclick = () => stepDecimals(1);
+	q("#clear-format").onclick = () => format(null);
+	q("#undo").onclick = () => history(undo, redo);
+	q("#redo").onclick = () => history(redo, undo);
+	q("#clear").onclick = clear;
+	q("#add-row").onclick = () => {
+		if (!editable()) return;
+		if (sheet().rows.length >= MAX_ROWS) {
+			note(
+				`A sheet can hold up to ${bridge.format.count(MAX_ROWS)} rows.`,
+				true,
+			);
+			return;
+		}
+		workbook((w) => insertRows(w, sheet().id, sheet().rows.length, 1));
+	};
+	q("#add-column").onclick = () => {
+		if (!editable()) return;
+		if (sheet().columns.length >= MAX_COLUMNS) {
+			note(`A sheet can hold up to ${MAX_COLUMNS} columns.`, true);
+			return;
+		}
+		workbook((w) => insertColumns(w, sheet().id, sheet().columns.length, 1));
+	};
+	q("#add-sheet").onclick = () => ctx.structure("add-sheet");
+	q("#add-pivot").onclick = () => {
+		if (!editable()) return;
+		const current = sheet(),
+			selected = bounds();
+		ensure(selected.rowEnd, selected.columnEnd);
+		const fields = osWorkbookPivotFields(current, selected);
+		if (fields.length < 2) {
+			note("Select a row label and at least one value column.", true);
+			return;
+		}
+		if (state.draft!.workbook!.sheets.length >= 32) {
+			note("A workbook can hold up to 32 sheets.", true);
+			return;
+		}
+		const pivot: OsWorkbookPivot = {
+			sourceSheetId: current.id,
+			sourceRange: workbookRangeText(selected),
+			rowField: fields[0]!.name,
+			columnField: fields.length >= 3 ? fields[1]!.name : "",
+			valueField: fields.length >= 3 ? fields[2]!.name : fields[1]!.name,
+			aggregate: "sum",
+			showRowTotals: true,
+			showColumnTotals: true,
+			filterField: "",
+			filterValues: [],
+		};
+		let name = "Pivot",
+			suffix = 2;
+		while (
+			state.draft!.workbook!.sheets.some(
+				(item) => item.name.toLowerCase() === name.toLowerCase(),
+			)
+		)
+			name = `Pivot ${suffix++}`;
+		const next = refreshPivotSheet(
+			current,
+			pivot,
+			`pivot-${crypto.randomUUID()}`,
+			name,
+		);
+		if (!next) {
+			note("This selection is too large or does not fit a pivot table.", true);
+			return;
+		}
+		workbook((value) => ({
+			...value,
+			activeSheetId: next.id,
+			sheets: [...value.sheets, next],
+		}));
+	};
+	tabs.onchange = () => switchTab(tabs.value);
+	q("#sum").onclick = () => workbook((w) => autoSum(w, sheet().id, bounds()));
+	q("#fill-down").onclick = () =>
+		rangeWorkbook((w) => fillRange(w, sheet().id, bounds(), "down"));
+	q("#fill-right").onclick = () =>
+		rangeWorkbook((w) => fillRange(w, sheet().id, bounds(), "right"));
+	for (const [id, direction] of [
+		["#sort-asc", "ascending"],
+		["#sort-desc", "descending"],
+	] as const)
+		q(id).onclick = () =>
+			workbook((w) =>
+				sortRange(
+					w,
+					sheet().id,
+					bounds(),
+					state.selection.focus.column,
+					direction,
+				),
+			);
+	return { format, clear, switchTab };
+}
