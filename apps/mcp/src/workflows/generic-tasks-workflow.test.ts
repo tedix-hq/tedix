@@ -131,6 +131,11 @@ function seedTask(overrides: Row = {}): string {
 	return taskId;
 }
 
+function payloadFor(taskId: string) {
+	const row = rows.find((r) => r.taskId === taskId)!;
+	return { taskId, taskRowId: row.id, orgId: row.orgId };
+}
+
 beforeEach(() => {
 	rows.length = 0;
 });
@@ -147,7 +152,10 @@ describe("GenericTasksWorkflow", () => {
 			});
 		});
 		const taskId = seedTask();
-		await makeWorkflow(fetchImpl).run({ payload: { taskId } } as never, step);
+		await makeWorkflow(fetchImpl).run(
+			{ payload: payloadFor(taskId) } as never,
+			step,
+		);
 
 		const row = rows.find((r) => r.taskId === taskId)!;
 		expect(row.status).toBe("cancelled");
@@ -186,7 +194,7 @@ describe("GenericTasksWorkflow", () => {
 			});
 		}
 		await makeWorkflow(fetchImpl).run(
-			{ payload: { taskId, taskRowId: boundRowId } } as never,
+			{ payload: { taskId, taskRowId: boundRowId, orgId: "org-1" } } as never,
 			step,
 		);
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -236,7 +244,10 @@ describe("GenericTasksWorkflow caller-auth replay", () => {
 				},
 			},
 		});
-		await makeWorkflow(fetchImpl).run({ payload: { taskId } } as never, step);
+		await makeWorkflow(fetchImpl).run(
+			{ payload: payloadFor(taskId) } as never,
+			step,
+		);
 
 		// Only the membership check fired; the tool dispatch did not.
 		const dispatchCall = fetchImpl.mock.calls.find(
@@ -315,13 +326,13 @@ describe("GenericTasksWorkflow dispatch step-split / idempotency", () => {
 
 		// First attempt: dispatch completes, terminal-write throws → step retried.
 		await expect(
-			wf.run({ payload: { taskId } } as never, retryingStep),
+			wf.run({ payload: payloadFor(taskId) } as never, retryingStep),
 		).rejects.toThrow("simulated terminal-write failure");
 		expect(dispatches).toBe(1);
 
 		// Retry the run: `dispatch` is memoized (not re-run), only `write-terminal`
 		// re-executes — so the side effect is not dispatched a second time.
-		await wf.run({ payload: { taskId } } as never, retryingStep);
+		await wf.run({ payload: payloadFor(taskId) } as never, retryingStep);
 		expect(dispatches).toBe(1);
 		const afterRetry = rows.find((r) => r.taskId === taskId)!;
 		expect(afterRetry.status).toBe("completed");

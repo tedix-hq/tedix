@@ -73,6 +73,16 @@ describe("requestState codec (SDK-backed)", () => {
 				signingKey: SIGNING_KEY,
 			}),
 		).resolves.toMatchObject({ ok: true });
+		// A state minted for a machine caller cannot open a user's gate.
+		await expect(
+			verifyRequestState({
+				requestState: await signRequestState(mintInput()),
+				toolId: "delete_app",
+				organizationId: "org-1",
+				subjectUserId: "user-a",
+				signingKey: SIGNING_KEY,
+			}),
+		).resolves.toEqual({ ok: false, reason: "user_mismatch" });
 	});
 
 	it("rejects an expired token (>5 minutes old)", async () => {

@@ -36,10 +36,8 @@ import {
 import {
 	aggregateRevalidateInFlight,
 	aggregateSurfaceCache,
-	aggregateSurfaceCacheKey,
 	aggregateSurfaceInFlight,
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
-	DISCOVERY_SHARD_LAST_PREFIX,
 	serializeAggregateSnapshot,
 	writeAggregateR2,
 } from "./aggregate-surface-cache";
@@ -445,40 +443,6 @@ describe("aggregate snapshot memory", () => {
 			).toEqual(new Set(["org-acme-unified"]));
 			expect(selectDiscoveryMounts(mounts, null)).toBe(mounts);
 			expect(selectDiscoveryMounts(mounts, new Set(["flow"]))).toBe(mounts);
-		});
-
-		it("serves a legacy previous shard while the first compressed shard rebuilds", async () => {
-			await loadConnect();
-			await settleBackground();
-			discoveryShardCache.clear();
-			const mount = mounts[0]!;
-			const currentLast = discoveryShardLastR2Key(mount);
-			const stored = r2.objects.get(currentLast)!;
-			expect(stored.httpMetadata?.contentEncoding).toBe("gzip");
-			const body = await new Response(
-				new Blob([stored.body])
-					.stream()
-					.pipeThrough(new DecompressionStream("gzip")),
-			).text();
-			expect(stored.body).toBeInstanceOf(ArrayBuffer);
-			expect((stored.body as ArrayBuffer).byteLength).toBeLessThan(body.length);
-			r2.objects.delete(currentLast);
-			const legacyLast = `${DISCOVERY_SHARD_LAST_PREFIX}${hashAggregateCacheKey(
-				aggregateSurfaceCacheKey([mount], "discovery-shard-v4", "last"),
-			)}`;
-			r2.objects.set(legacyLast, {
-				body,
-				customMetadata: stored.customMetadata,
-			});
-
-			const shards = await loadDiscoveryShards(
-				env,
-				[mount],
-				new Set(),
-				"epoch-after-sync",
-			);
-			expect(shards?.rebuild).toEqual([mount]);
-			expect(shards?.tools).toHaveLength(JSON.parse(body).tools.length);
 		});
 
 		it("serves readable previous shards when one mount has none after an epoch roll", async () => {

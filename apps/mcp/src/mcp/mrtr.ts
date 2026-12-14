@@ -50,7 +50,7 @@ interface RequestStatePayload {
 	toolId: string;
 	/** Org boundary the state is valid in. */
 	org: string;
-	/** Canonical human subject. Omitted for machine callers and legacy states. */
+	/** Canonical human subject. Omitted for machine callers. */
 	user?: string;
 	binding?: string;
 }
@@ -173,7 +173,7 @@ export async function verifyRequestState(input: {
 	if (payload.org !== input.organizationId) {
 		return { ok: false, reason: "org_mismatch" };
 	}
-	if (payload.user !== undefined && payload.user !== input.subjectUserId) {
+	if (payload.user !== (input.subjectUserId || undefined)) {
 		return { ok: false, reason: "user_mismatch" };
 	}
 	if (payload.binding !== input.requestBinding) {

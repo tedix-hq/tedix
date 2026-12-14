@@ -166,7 +166,7 @@ function buildInputRequests(
  * Deterministic internal row id for one (organization, public handle) pair.
  *
  * D1 uses the primary key to arbitrate concurrent creates of the same handle
- * within an organization. Existing rows can still carry random ids.
+ * within an organization.
  */
 async function genericTaskRowId(
 	orgId: string,

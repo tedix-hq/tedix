@@ -79,10 +79,11 @@ it.each(["postgres", "d1"] as const)(
 			};
 			for (const cancelled of [false, true]) {
 				const taskId = `generic-${crypto.randomUUID()}`;
+				const taskRowId = crypto.randomUUID();
 				await withCoreStore(env, async () => {
 					const db = coreDb(env);
 					await db.insert(coreTable(db, mcpTasks)).values({
-						id: crypto.randomUUID(),
+						id: taskRowId,
 						taskId,
 						orgId: "org-example",
 						appId: "app-example",
@@ -97,7 +98,10 @@ it.each(["postgres", "d1"] as const)(
 						},
 					});
 				});
-				await workflow.run({ payload: { taskId } } as never, step as never);
+				await workflow.run(
+					{ payload: { taskId, taskRowId, orgId: "org-example" } } as never,
+					step as never,
+				);
 				await withCoreStore(env, async () => {
 					const db = coreDb(env);
 					const table = coreTable(db, mcpTasks);
@@ -139,15 +143,16 @@ it.each(["postgres", "d1"] as const)(
 					});
 				});
 			}
+			// Another organization's row id never resolves under this org.
 			await workflow.run(
 				{
-					payload: { taskId, taskRowId: pg ? foreignRowId : undefined },
+					payload: { taskId, taskRowId: foreignRowId, orgId: "org-a" },
 				} as never,
 				step as never,
 			);
 			expect(fetch).toHaveBeenCalledTimes(1);
 			await workflow.run(
-				{ payload: { taskId, taskRowId: boundRowId } } as never,
+				{ payload: { taskId, taskRowId: boundRowId, orgId: "org-a" } } as never,
 				step as never,
 			);
 			await withCoreStore(env, async () => {

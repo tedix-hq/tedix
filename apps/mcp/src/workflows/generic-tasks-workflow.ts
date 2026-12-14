@@ -77,9 +77,9 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 export interface GenericTasksWorkflowParams {
 	/** Public MCP task id (`generic-<uuid>`) — the protocol handle. */
 	taskId: string;
-	/** Older instances carry only the public handle, or the handle and row id. */
-	taskRowId?: string;
-	orgId?: string;
+	/** Internal row id and organization that bind the handle to one row. */
+	taskRowId: string;
+	orgId: string;
 }
 
 interface JsonRpcErrorObject {
@@ -295,25 +295,18 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 					orgId: mcpTasks.orgId,
 					appId: mcpTasks.appId,
 				};
-				// Legacy handle-only runs may proceed only if the handle is unique.
-				const conditions = [eq(mcpTasks.taskId, taskId)];
-				if (requestedOrg !== undefined)
-					conditions.push(eq(mcpTasks.orgId, requestedOrg));
-				if (taskRowId !== undefined)
-					conditions.push(eq(mcpTasks.id, taskRowId));
-				const rows = await db
+				const [row] = await db
 					.select(columns)
 					.from(mcpTasks)
-					.where(and(...conditions))
-					.limit(2);
-				if (rows.length > 1) {
-					console.warn(
-						"[GenericTasksWorkflow] ambiguous task handle; refusing to resolve a row",
-						{ taskId, matchingRows: rows.length },
-					);
-					return null;
-				}
-				return rows[0] ?? null;
+					.where(
+						and(
+							eq(mcpTasks.taskId, taskId),
+							eq(mcpTasks.orgId, requestedOrg),
+							eq(mcpTasks.id, taskRowId),
+						),
+					)
+					.limit(1);
+				return row ?? null;
 			}),
 		);
 

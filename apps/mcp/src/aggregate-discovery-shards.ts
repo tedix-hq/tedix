@@ -56,9 +56,7 @@ import { filterAggregateAppsForCodeNamespaces } from "./codemode-targeting";
 
 const log = createMcpLogger("mcp.router");
 
-// Older workers still read v4 as JSON during a rolling deploy.
 const DISCOVERY_SHARD_FORMAT = "discovery-shard-v5";
-const LEGACY_DISCOVERY_SHARD_FORMAT = "discovery-shard-v4";
 /** Past this age a shard is served and one organization is refreshed. */
 export const DISCOVERY_SHARD_STALE_AFTER_MS = 3_600_000;
 const DISCOVERY_SHARD_L1_TTL_MS = 120_000;
@@ -132,13 +130,9 @@ export function discoveryShardR2Key(
 
 /** The mount's most recently written shard, kept across epochs and purges. */
 export function discoveryShardLastR2Key(entry: AggregateAppEntry): string {
-	return lastShardKey(entry, DISCOVERY_SHARD_FORMAT);
-}
-
-function lastShardKey(entry: AggregateAppEntry, format: string): string {
 	const { projection: _projection, ...mount } = entry;
 	return `${DISCOVERY_SHARD_LAST_PREFIX}${hashAggregateCacheKey(
-		aggregateSurfaceCacheKey([mount], format, "last"),
+		aggregateSurfaceCacheKey([mount], DISCOVERY_SHARD_FORMAT, "last"),
 	)}`;
 }
 
@@ -383,32 +377,29 @@ async function readDiscoveryShard(
 async function readShardWithinBudget(
 	env: CloudflareEnv,
 	key: string,
-	legacyPreviousKey?: string,
+	previous = false,
 ) {
 	const bucket = env.AGGREGATE_CACHE;
 	if (!bucket) return null;
 	const cached = discoveryShardCache.get(key);
 	if (cached && cached.expiresAt > Date.now()) return cached;
-	const step = legacyPreviousKey
+	const step = previous
 		? "aggregate_discovery_shard_last_read"
 		: "aggregate_discovery_shard_read";
 	let abandoned = false;
 	try {
-		return await withCacheReadBudget(step, async () => {
-			const read = await readDiscoveryShard(bucket, key, () => abandoned);
-			return read || abandoned || !legacyPreviousKey
-				? read
-				: readDiscoveryShard(bucket, legacyPreviousKey, () => abandoned);
-		});
+		return await withCacheReadBudget(step, () =>
+			readDiscoveryShard(bucket, key, () => abandoned),
+		);
 	} catch (error) {
 		abandoned = true;
 		if (!(error instanceof StepBudgetExceededError)) {
 			log.warn(
-				legacyPreviousKey
+				previous
 					? "Previous discovery shard read failed"
 					: "Discovery shard read failed",
 				{
-					event: legacyPreviousKey
+					event: previous
 						? "aggregate.discovery_shard_last_read_failed"
 						: "aggregate.discovery_shard_read_failed",
 					outcome: "unavailable",
@@ -469,7 +460,7 @@ export async function loadDiscoveryShards(
 					: await readShardWithinBudget(
 							env,
 							discoveryShardLastR2Key(entry),
-							lastShardKey(entry, LEGACY_DISCOVERY_SHARD_FORMAT),
+							true,
 						);
 			return { current, previous };
 		}),

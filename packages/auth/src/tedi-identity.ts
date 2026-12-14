@@ -162,8 +162,7 @@ export const TEDI_BODY_GENERATION_STATUSES = [
 export type TediBodyGenerationStatus =
 	(typeof TEDI_BODY_GENERATION_STATUSES)[number];
 
-// `agent` is the Agent-runtime body kind (mirrors runtime_kind='agent'). The
-// legacy `isolate` alias was backfilled to `agent` and dropped.
+// `agent` is the Agent-runtime body kind (mirrors runtime_kind='agent').
 export const TEDI_BODY_KINDS = ["agent", "workstation"] as const;
 export type TediBodyKind = (typeof TEDI_BODY_KINDS)[number];
 
