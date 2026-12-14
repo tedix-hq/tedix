@@ -35,6 +35,11 @@ export const cmsDeprovisionOperations = sqliteTable(
 	},
 	(table) => [
 		index("cms_deprovision_operations_org_idx").on(table.organizationId),
+		index("cms_deprovision_operations_slug_status_created_idx").on(
+			table.slug,
+			table.status,
+			table.createdAt,
+		),
 	],
 );
 

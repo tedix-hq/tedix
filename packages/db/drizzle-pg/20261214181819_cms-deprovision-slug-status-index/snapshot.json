@@ -1,0 +1,70 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "86659b4c-5d46-40e8-a674-26fb6fd54b03",
+	"prevIds": ["82425fab-1cce-4819-9666-c3949f04aa55"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"cms_deprovision_operations",
+				"cms_deprovision_operations_slug_status_created_idx"
+			],
+			"writes": [
+				"s|idx|public.cms_deprovision_operations_slug_status_created_idx",
+				"n|idx|public.cms_deprovision_operations_slug_status_created_idx",
+				"e|idx|public.cms_deprovision_operations_slug_status_created_idx",
+				"n|rel|public.cms_deprovision_operations_slug_status_created_idx"
+			],
+			"reads": [
+				"n|tbl|public.cms_deprovision_operations",
+				"n|sch|public",
+				"n|col|public.cms_deprovision_operations.slug",
+				"n|col|public.cms_deprovision_operations.status",
+				"n|col|public.cms_deprovision_operations.created_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "cms_deprovision_operations",
+				"name": "cms_deprovision_operations_slug_status_created_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "slug",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "status",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

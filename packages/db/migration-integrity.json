@@ -2476,6 +2476,10 @@
 		{
 			"name": "20261214100748_t3-identity-cutover/migration.sql",
 			"sha256": "a27641fe0a7cdacf0d484d20d9d543028b8b1974357144dc8c4f63910d34f695"
+		},
+		{
+			"name": "20261214181818_cms-deprovision-slug-status-index/migration.sql",
+			"sha256": "1f11f5effbdbacca4d3b45115ee1eb9b2291dcef4d1ecc42ba0d6298aa235515"
 		}
 	]
 }

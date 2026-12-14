@@ -2810,6 +2810,11 @@ export const cmsDeprovisionOperations = pgTable(
 	},
 	(t) => [
 		index("cms_deprovision_operations_org_idx").on(t["organizationId"]),
+		index("cms_deprovision_operations_slug_status_created_idx").on(
+			t["slug"],
+			t["status"],
+			t["createdAt"],
+		),
 		foreignKey({
 			name: "cms_deprovision_operations_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],

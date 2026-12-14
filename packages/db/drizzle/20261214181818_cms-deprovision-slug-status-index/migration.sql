@@ -1,0 +1,1 @@
+CREATE INDEX `cms_deprovision_operations_slug_status_created_idx` ON `cms_deprovision_operations` (`slug`,`status`,`created_at`);
