@@ -2,10 +2,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { DbQueryClient } from "./query-client";
 import {
 	isOrganizationStorageDeleted,
+	organizationStorageFenceDeadlines,
 	registerIdentityRoutingCacheKey,
+	rememberOrganizationStorageFence,
 	withOrganizationStorageWrite,
 } from "./queries/deletion-inventory";
-import { getD1BindingKey } from "./slow-query";
 
 /** KV contains payloads; the uncached primary generation remains the authority. */
 export interface IdentityRoutingKv {
@@ -31,15 +32,13 @@ const bindings = new WeakMap<
 	}
 >();
 // Core clients are request-scoped. Share only plain state through stable binding identities.
-const storageReads = new WeakMap<object, Map<string, number>>();
 const cacheFills = new WeakMap<IdentityRoutingKv, Map<string, FillState>>();
 const FILL_COOLDOWN_MS = 60_000;
 const TTL_SECONDS = 300;
 // A purge deletes KV entries six minutes after its fence starts
-// (organization-storage-purge.ts), so a KV read reuses a fence check for at
-// most a sixth of that grace.
-const STORAGE_READ_TTL_MS = 60_000;
-const MAX_STORAGE_READ_ENTRIES = 1_024;
+// (organization-storage-purge.ts). KV reads and storage writes share one
+// isolate fence check, reused for at most a sixth of that grace.
+const MAX_FILL_ENTRIES = 1_024;
 const snapshots = new AsyncLocalStorage<{
 	db: DbQueryClient;
 	version?: Promise<string | undefined>;
@@ -67,12 +66,7 @@ export function configureIdentityRoutingCache(
 	waitUntil?: (promise: Promise<void>) => void,
 ) {
 	if (!kv) return;
-	const ledgerKey = getD1BindingKey(ledger.$client);
-	let readAllowedUntil = storageReads.get(ledgerKey);
-	if (!readAllowedUntil) {
-		readAllowedUntil = new Map();
-		storageReads.set(ledgerKey, readAllowedUntil);
-	}
+	const readAllowedUntil = organizationStorageFenceDeadlines(ledger);
 	let filling = cacheFills.get(kv);
 	if (!filling) {
 		filling = new Map();
@@ -92,7 +86,7 @@ export function identityRoutingCacheConfigured(db: DbQueryClient) {
 	return bindings.has(db);
 }
 
-/** Applies only to KV reads. The purge's six-minute KV grace outlasts this TTL. */
+/** Storage writes admit from the same deadline; the purge's grace outlasts its TTL. */
 async function refreshStorageReadDeadline(
 	ledger: DbQueryClient,
 	readAllowedUntil: Map<string, number>,
@@ -103,26 +97,12 @@ async function refreshStorageReadDeadline(
 	// Anchor freshness before the primary query so a delayed result cannot
 	// extend the time during which a pre-fence observation can be reused.
 	const deleted = await isOrganizationStorageDeleted(ledger, owner);
-	return rememberStorageReadDeadline(readAllowedUntil, owner, now, deleted);
-}
-
-function rememberStorageReadDeadline(
-	readAllowedUntil: Map<string, number>,
-	owner: string,
-	startedAt: number,
-	deleted: boolean,
-) {
-	const deadline =
-		deleted || readAllowedUntil.get(owner) === 0
-			? 0
-			: startedAt + STORAGE_READ_TTL_MS;
-	readAllowedUntil.delete(owner);
-	readAllowedUntil.set(owner, deadline);
-	if (readAllowedUntil.size > MAX_STORAGE_READ_ENTRIES) {
-		const oldest = readAllowedUntil.keys().next();
-		if (!oldest.done) readAllowedUntil.delete(oldest.value);
-	}
-	return deadline;
+	return rememberOrganizationStorageFence(
+		readAllowedUntil,
+		owner,
+		now,
+		deleted,
+	);
 }
 
 export async function readIdentityRoutingValue<T>(
@@ -238,16 +218,7 @@ export async function readIdentityRoutingValue<T>(
 					await kv.put(key, body, { expiration });
 					return;
 				}
-				const startedAt = Date.now();
 				await withOrganizationStorageWrite(ledger, owner, "kv", async () => {
-					// Admission already checked the same primary deletion fence.
-					// Reuse it for reads only. Every write still needs admission.
-					rememberStorageReadDeadline(
-						readAllowedUntil,
-						owner,
-						startedAt,
-						false,
-					);
 					await registerIdentityRoutingCacheKey(
 						ledger,
 						owner,
@@ -262,7 +233,7 @@ export async function readIdentityRoutingValue<T>(
 			filling.delete(key);
 			const state = { until: Infinity };
 			filling.set(key, state);
-			if (filling.size > MAX_STORAGE_READ_ENTRIES)
+			if (filling.size > MAX_FILL_ENTRIES)
 				filling.delete(filling.keys().next().value!);
 			const fill = put(0).then(
 				() => {

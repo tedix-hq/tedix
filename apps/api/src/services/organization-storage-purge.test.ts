@@ -134,8 +134,13 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	expect(f.entries.size).toBe(1);
 	await expect(
 		purgeOrganizationStorage(f.context, "purge-org"),
-	).rejects.toThrow("legacy identity-routing");
-	expect(f.memory.deleteProfile).toHaveBeenCalledOnce();
+	).rejects.toThrow("admitted organization storage writes");
+	expect(f.memory.deleteProfile).not.toHaveBeenCalled();
+	// The fill's admission check stays valid in this isolate for a minute.
+	await expect(
+		fencedOrganizationBucket(f.bucket, "purge-org").put(),
+	).resolves.toEqual({});
+	vi.setSystemTime(Date.now() + 61_000);
 	await expect(
 		projectCanonicalMemory(
 			f.memory as unknown as AgentMemoryNamespace,
@@ -153,7 +158,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	await expect(
 		fencedOrganizationBucket(f.bucket, "purge-org").put(),
 	).rejects.toThrow("purged");
-	expect(f.bucket.put).not.toHaveBeenCalled();
+	expect(f.bucket.put).toHaveBeenCalledOnce();
 	expect(() =>
 		f.logs.exec(
 			"INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, timestamp) VALUES ('late', 'purge-org', 'actor', 'user', 'test', 'test', 1)",
@@ -176,7 +181,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 		async () => ({ id: "purge-org", changed: true }),
 	);
 	expect(f.kv.put).toHaveBeenCalledTimes(puts);
-	vi.setSystemTime(Date.now() + 420_000);
+	vi.setSystemTime(Date.now() + 360_000);
 	f.bucket.delete.mockRejectedValueOnce(new Error("R2 unavailable"));
 	await expect(
 		purgeOrganizationStorage(f.context, "purge-org"),
@@ -219,25 +224,24 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	).resolves.toBe("allowed");
 });
 
-it("does not report cleanup complete while a previously admitted write is in flight", async () => {
+it("makes the purge wait for an admitted write that outlives the fast path", async () => {
 	const f = fixture();
+	vi.useFakeTimers();
 	let finish!: () => void;
-	let entered!: () => void;
-	const started = new Promise<void>((resolve) => {
-		entered = resolve;
-	});
 	const pending = withOrganizationStorageWrite(
 		f.db,
 		"purge-org",
 		"r2",
-		async () => {
-			entered();
-			await new Promise<void>((resolve) => {
+		() =>
+			new Promise<void>((resolve) => {
 				finish = resolve;
-			});
-		},
+			}),
 	);
-	await started;
+	await vi.advanceTimersByTimeAsync(29_000);
+	expect(
+		f.platform.prepare("SELECT id FROM organization_storage_writes").all(),
+	).toEqual([]);
+	await vi.advanceTimersByTimeAsync(1_000);
 	await beginOrganizationStorageDeletion(f.db, "purge-org");
 	await expect(
 		assertOrganizationStorageDrained(f.db, "purge-org"),

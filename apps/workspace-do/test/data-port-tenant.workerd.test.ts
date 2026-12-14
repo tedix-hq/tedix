@@ -204,12 +204,7 @@ describe("workspace agent data storage", () => {
 
 	test("rejects revision and sheet-block R2 writes after the organization purge fence", async () => {
 		const organizationId = "org_output_fence_fixture";
-		const first = await storeOutputBody(
-			env.R2_BUCKET,
-			organizationId,
-			"before purge",
-		);
-		expect(await env.R2_BUCKET.head(first.bodyR2Key)).not.toBeNull();
+		// A pre-fence write would let this isolate reuse its fence check for a minute.
 		await beginOrganizationStorageDeletion(
 			createDbQueryClient(env.DB),
 			organizationId,

@@ -269,7 +269,7 @@ it("reuses primary storage reads briefly and rejects KV hits once the purge fenc
 });
 
 it("returns source results while one guarded fill runs through cleanup", async () => {
-	const { kv, ledger, ledgerPrepare, newCoreClient, newLedgerClient } =
+	const { kv, ledgerPrepare, newCoreClient, newLedgerClient } =
 		await fixture("d1");
 	let markStarted!: () => void;
 	let release!: () => void;
@@ -300,22 +300,24 @@ it("returns source results while one guarded fill runs through cleanup", async (
 	try {
 		expect(await filling).toEqual(value);
 		await started;
-		expect(await ledger.select().from(organizationStorageWrites)).toHaveLength(
-			1,
-		);
 		vi.setSystemTime(Date.now() + 61_000);
 		expect(await read()).toEqual(value);
 		expect(background).toHaveLength(1);
+		// The concurrent miss neither repeats admission nor writes the ledger.
 		expect(
 			ledgerPrepare.mock.calls.filter(([sql]) =>
-				sql.startsWith('insert into "organization_storage_writes"'),
+				sql.includes('from "organization_storage_deletions"'),
 			),
 		).toHaveLength(1);
+		expect(
+			ledgerPrepare.mock.calls.some(([sql]) =>
+				sql.includes('"organization_storage_writes"'),
+			),
+		).toBe(false);
 	} finally {
 		release();
 		await Promise.all(background);
 	}
-	expect(await ledger.select().from(organizationStorageWrites)).toHaveLength(0);
 	expect(await read()).toEqual(value);
 	expect(background).toHaveLength(1);
 });

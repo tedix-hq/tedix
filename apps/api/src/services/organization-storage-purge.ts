@@ -2,6 +2,7 @@ import { createDbSession, getLogStores } from "@tedix/db/client";
 import {
 	assertOrganizationStorageDrained,
 	beginOrganizationStorageDeletion,
+	ORGANIZATION_STORAGE_WRITE_GRACE_MS,
 	listIdentityRoutingCacheKeys,
 	listOrganizationDeletionSkillRuns,
 	readOrganizationStorageReceipts,
@@ -27,7 +28,6 @@ export async function purgeOrganizationStorage(
 ) {
 	const ledger = createDbSession(context.env.DB, null, "first-primary").db;
 	const fence = await beginOrganizationStorageDeletion(ledger, organizationId);
-	await assertOrganizationStorageDrained(ledger, organizationId);
 	const inventory = await inventoryOwnerDeletion(
 		context,
 		{ kind: "organization", organizationId },
@@ -68,6 +68,15 @@ export async function purgeOrganizationStorage(
 		partitions.set(directory.id, partition);
 		await fenceOrganizationLogPartition(partition.db, organizationId, runIds);
 	}
+	// Writers admit from isolate fence checks without a ledger row while short.
+	if (
+		Date.now() <
+		Date.parse(fence.startedAt) + ORGANIZATION_STORAGE_WRITE_GRACE_MS
+	)
+		throw new Error(
+			"Waiting for admitted organization storage writes to finish; retry cleanup after three minutes",
+		);
+	await assertOrganizationStorageDrained(ledger, organizationId);
 	for (const target of inventory.sources.flatMap((source) => source.targets)) {
 		if (target.kind === "agent-memory") {
 			await clean("agent-memory", target.profileName, async () => {

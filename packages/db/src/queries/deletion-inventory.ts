@@ -1,10 +1,11 @@
-import { and, eq, lt, notExists, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import type {
 	DeletionInventoryOwner,
 	DeletionInventorySourceResult,
 } from "@tedix/api-contract/schemas/deletion-inventory";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
+import { getD1BindingKey } from "../slow-query";
 import { skillRuns } from "../schema/cognitive";
 import {
 	deletionInventorySources as sources,
@@ -132,37 +133,95 @@ export async function isOrganizationStorageDeleted(
 	);
 }
 
-/** Admission and the fence race in one primary statement, never a read followed by an insert. */
+/** A write or KV read reuses one primary fence check for at most this long. */
+export const ORGANIZATION_STORAGE_FENCE_TTL_MS = 60_000;
+/** Only writes still running after this long hold a ledger row for the purge to wait on. */
+const LONG_WRITE_MS = 30_000;
+/**
+ * The purge starts cleanup this long after its fence. Writes admitted from an
+ * isolate's fence check either finish within it or registered a ledger row.
+ */
+export const ORGANIZATION_STORAGE_WRITE_GRACE_MS = 180_000;
+const MAX_FENCE_ENTRIES = 1_024;
+// Sessions are request-scoped; share only plain deadlines per stable D1 binding.
+const fenceDeadlines = new WeakMap<object, Map<string, number>>();
+
+/** Organization id to the time a "not deleted" check stops admitting; 0 once fenced. */
+export function organizationStorageFenceDeadlines(db: DbQueryClient) {
+	const key = getD1BindingKey(db.$client);
+	let deadlines = fenceDeadlines.get(key);
+	if (!deadlines) {
+		deadlines = new Map();
+		fenceDeadlines.set(key, deadlines);
+	}
+	return deadlines;
+}
+
+/** observedAt must be taken before the query so a delayed result cannot extend reuse. */
+export function rememberOrganizationStorageFence(
+	deadlines: Map<string, number>,
+	organizationId: string,
+	observedAt: number,
+	deleted: boolean,
+) {
+	const deadline =
+		deleted || deadlines.get(organizationId) === 0
+			? 0
+			: observedAt + ORGANIZATION_STORAGE_FENCE_TTL_MS;
+	deadlines.delete(organizationId);
+	deadlines.set(organizationId, deadline);
+	if (deadlines.size > MAX_FENCE_ENTRIES) {
+		const oldest = deadlines.keys().next();
+		if (!oldest.done) deadlines.delete(oldest.value);
+	}
+	return deadline;
+}
+
+/**
+ * Admits from the isolate's fence check and keeps short writes off the primary.
+ * The purge's grace covers the check's reuse window and short writes.
+ */
 export async function withOrganizationStorageWrite<T>(
 	db: DbQueryClient,
 	organizationId: string,
 	source: OrganizationStorageSource,
 	write: () => Promise<T>,
 ): Promise<T> {
+	const deadlines = organizationStorageFenceDeadlines(db);
+	let deadline = deadlines.get(organizationId);
+	if (deadline === undefined || (deadline !== 0 && deadline <= Date.now())) {
+		const observedAt = Date.now();
+		const deleted = await isOrganizationStorageDeleted(db, organizationId);
+		deadline = rememberOrganizationStorageFence(
+			deadlines,
+			organizationId,
+			observedAt,
+			deleted,
+		);
+	}
+	if (deadline === 0) throw new Error("Organization storage has been purged");
+	if (deadline <= Date.now())
+		throw new Error(
+			"Organization storage fence check expired; retry the write",
+		);
+	const pending = Promise.resolve().then(write);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const outlived = await Promise.race([
+		pending.then(
+			() => false,
+			() => false,
+		),
+		new Promise<boolean>((resolve) => {
+			timer = setTimeout(() => resolve(true), LONG_WRITE_MS);
+		}),
+	]);
+	clearTimeout(timer);
+	if (!outlived) return pending;
+	// Registered inside the grace, so the purge's drain check sees it.
 	const id = crypto.randomUUID();
-	const admitted = await db
-		.insert(writes)
-		.select(
-			db
-				.select({
-					id: sql<string>`${id}`.as("id"),
-					organizationId: sql<string>`${organizationId}`.as("organization_id"),
-					source: sql<OrganizationStorageSource>`${source}`.as("source"),
-				})
-				.from(sql`(select 1) as storage_admission`)
-				.where(
-					notExists(
-						db
-							.select({ id: deletions.organizationId })
-							.from(deletions)
-							.where(eq(deletions.organizationId, organizationId)),
-					),
-				),
-		)
-		.returning({ id: writes.id });
-	if (!admitted.length) throw new Error("Organization storage has been purged");
+	await db.insert(writes).values({ id, organizationId, source });
 	try {
-		return await write();
+		return await pending;
 	} finally {
 		await db.delete(writes).where(eq(writes.id, id));
 	}
