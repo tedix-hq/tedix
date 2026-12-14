@@ -665,6 +665,10 @@ it("runs Bedrock with the admitted Attempt's temporary credentials and keeps the
 		JSON.parse(env!.OPENCODE_CONFIG_CONTENT!).providers["amazon-bedrock"]
 			.settings;
 	expect(setup.model).toBe(`amazon-bedrock/${model}`);
+	// Runs that share one OpenCode database fail with "database is locked".
+	expect(setup.env?.OPENCODE_DB).toMatch(
+		/\/runs\/[^/]+\/opencode\/opencode\.db$/,
+	);
 	expect(settings(setup.env).region).toBe(apiKey.region);
 	expect(settings(setup.env).credentials.accessKeyId).toBeTruthy();
 	expect(JSON.stringify(settings(setup.env))).not.toContain(

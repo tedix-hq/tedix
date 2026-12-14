@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { laneChildEnv } from "./lane-child-env";
 
 function readGatewayToken(): string | undefined {
@@ -26,4 +28,17 @@ export function openCodeLaneEnv(
 		if (token) child.CF_AI_GATEWAY_TOKEN = token;
 	}
 	return child;
+}
+
+/**
+ * Every OpenCode process on the Mac shared ~/.local/share/opencode/opencode.db,
+ * and concurrent runner sessions failed with "database is locked". A runner
+ * run keeps its OpenCode sessions in its own database in the run folder, so
+ * run cleanup removes it with the checkout. auth.json and mcp-auth.json stay
+ * in the shared data directory; a new database imports them when it opens.
+ */
+export function openCodeRunDatabase(checkout: string): string {
+	const directory = join(dirname(checkout), "opencode");
+	mkdirSync(directory, { recursive: true, mode: 0o700 });
+	return join(directory, "opencode.db");
 }

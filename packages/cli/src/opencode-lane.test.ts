@@ -235,3 +235,48 @@ it("never sends a pending brief again after a restart and fails the unobserved t
 	}
 	expect(agent.count("sends")).toBe(1);
 });
+
+it("keeps every process of a runner run on the run's own OpenCode database", async () => {
+	const dir = fixture();
+	const agent = openCodeAgent(dir, "reply({ stopReason: 'end_turn' });");
+	const log = join(dir, "launches");
+	const script = readFileSync(agent.executable, "utf8");
+	const firstLineEnd = script.indexOf("\n") + 1;
+	writeFileSync(
+		agent.executable,
+		script.slice(0, firstLineEnd) +
+			`require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.argv.slice(2), process.env.OPENCODE_DB ?? null]) + '\\n');\n` +
+			script.slice(firstLineEnd),
+	);
+	const database = join(dir, "run", "opencode", "opencode.db");
+	const adapter = openCodeAdapter({
+		executable: agent.executable,
+		env: { OPENCODE_DB: database },
+		// The lane's turn environment copies the runner's, which may name the shared database.
+		turnEnv: () => ({ OPENCODE_DB: join(dir, "shared", "opencode.db") }),
+	});
+	try {
+		const session = await new AgentRuntime(adapter).openSession({
+			cwd: dir,
+			model: "fictional/model",
+			settings: {},
+		});
+		await session.startTurn({ text: "brief", marker: "turn-1" });
+		for await (const event of session.events)
+			if (event.type === "turn_terminal") break;
+		await session.close();
+	} finally {
+		await adapter.shutdown();
+	}
+	const launches = readFileSync(log, "utf8")
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line) as [string[], string | null]);
+	expect(launches.filter(([args]) => args[0] === "acp")).toHaveLength(2);
+	// The background service reads the shared database, so export runs standalone.
+	expect(launches).toContainEqual([
+		["session", "export", id, "--standalone"],
+		database,
+	]);
+	for (const [, launched] of launches) expect(launched).toBe(database);
+});

@@ -105,7 +105,10 @@ export function openCodeExportStallState(
 }
 
 // OpenCode 2 has `session export`; OpenCode 1 has only the top-level `export`.
-const exportCommands = (sessionId: string) => [
+// The background service reads the shared database, so a session kept in a
+// run's own database is exported by a private server.
+const exportCommands = (sessionId: string, database: string | undefined) => [
+	...(database ? [["session", "export", sessionId, "--standalone"]] : []),
 	["session", "export", sessionId],
 	["export", sessionId, "--pure"],
 ];
@@ -113,10 +116,15 @@ const exportCommands = (sessionId: string) => [
 async function exportSession(
 	executable: string,
 	turn: { sessionId: string; cwd: string },
+	database: string | undefined,
 ): Promise<unknown> {
-	for (const args of exportCommands(turn.sessionId)) {
+	for (const args of exportCommands(turn.sessionId, database)) {
 		const result = await agentProcess(executable, args, {
-			env: { ...openCodeLaneEnv(), OPENCODE_DISABLE_AUTOUPDATE: "true" },
+			env: {
+				...openCodeLaneEnv(),
+				...(database && { OPENCODE_DB: database }),
+				OPENCODE_DISABLE_AUTOUPDATE: "true",
+			},
 			cwd: turn.cwd,
 			timeoutMs: 10_000,
 			maxOutputBytes: 16 * 1024 * 1024,
@@ -230,6 +238,10 @@ export function openCodeAdapter(
 	options: OpenCodeAdapterOptions = {},
 ): AgentAdapter & { shutdown(): Promise<void> } {
 	const executable = options.executable ?? "opencode";
+	// The runner's per-run database; every process of the lane must use it.
+	const database = options.env?.OPENCODE_DB;
+	const withDatabase = (env: NodeJS.ProcessEnv | undefined) =>
+		database ? { ...env, OPENCODE_DB: database } : env;
 	return acpLaneAdapter(
 		{
 			label: "OpenCode",
@@ -243,7 +255,7 @@ export function openCodeAdapter(
 				cancelGraceMs: 5000,
 				childLiveness: true,
 			},
-			env: openCodeLaneEnv,
+			env: () => withDatabase(openCodeLaneEnv())!,
 			// The variant in the provider/model route sets OpenCode's effort.
 			settings: (settings) => ({
 				permissionMode:
@@ -267,9 +279,10 @@ export function openCodeAdapter(
 		},
 		{
 			...options,
+			turnEnv: () => withDatabase(options.turnEnv?.()),
 			async readUsage(turn) {
 				return openCodeExportUsage(
-					await exportSession(executable, turn),
+					await exportSession(executable, turn, database),
 					turn.sessionId,
 					turn.marker,
 				);
@@ -282,7 +295,7 @@ export function openCodeAdapter(
 							marker: turn.marker,
 						})
 					: openCodeExportStallState(
-							await exportSession(executable, turn),
+							await exportSession(executable, turn, database),
 							turn.sessionId,
 							turn.marker,
 						);

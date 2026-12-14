@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
 import { cursorCommand } from "./cursor-config";
+import { openCodeRunDatabase } from "./opencode-lane-env";
 import { createDevinLaneThread } from "./devin-lane-thread";
 import localExecutorModels from "./local-executor-models.json";
 import type { AgentStepParser } from "./lane-step-parsers";
@@ -67,6 +68,8 @@ export interface AgentTraits {
 	program?: { resolve: () => string; nativeAdapter?: true };
 	/** Model provider recorded in telemetry when the route names none. */
 	provider?: string;
+	/** Environment that keeps a runner run's harness state in its own run folder. */
+	runEnv?: (checkout: string) => NodeJS.ProcessEnv;
 	/** Corresponding T3 driver and standalone read-only plan-usage protocol. */
 	planLimits?: {
 		driver: string;
@@ -613,6 +616,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 	},
 	opencode: {
 		program: { resolve: () => "opencode", nativeAdapter: true },
+		runEnv: (checkout) => ({ OPENCODE_DB: openCodeRunDatabase(checkout) }),
 		supervisorResume: {
 			argv: (session) => [
 				"opencode",

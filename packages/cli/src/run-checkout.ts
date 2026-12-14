@@ -415,6 +415,7 @@ export async function prepareRunCheckout(
 							: {}),
 						TEDIX_LANE_LABEL: item.title,
 						TEDIX_LANE_LOG: "1",
+						...executorTraits.runEnv?.(repo),
 						...ownKeySetupEnv,
 					},
 					selection,
