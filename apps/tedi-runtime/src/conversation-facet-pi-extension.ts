@@ -8,6 +8,8 @@ import {
 } from "./repository-feedback-wait";
 import { selectRetainIndex } from "@tedix/context-core/compaction-boundary";
 import { type Message } from "@earendil-works/pi-ai";
+import { estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
+import { KEEP_RECENT_TOKENS } from "./pi-compaction";
 import {
 	defineTask,
 	hook,
@@ -567,9 +569,6 @@ export const conversationPiExtension = {
 									})),
 									20,
 								)?.retainFrom ?? 0;
-							const tailIds = new Set(
-								virtualEntries.slice(retainFrom).map((entry) => entry.id),
-							);
 							const headIds = new Set(
 								(await this["ctx"].storage.get<number[]>(
 									"pi-protected-head-ids:v1",
@@ -584,15 +583,41 @@ export const conversationPiExtension = {
 									(entry) => entry.id !== nativeHead?.id,
 								),
 							];
-							const tailEntries = selected.filter(
-								(entry) => tailIds.has(entry.id) && !headIds.has(entry.id),
+							const partition = (tailIds: ReadonlySet<number>) => {
+								const tailEntries = selected.filter(
+									(entry) => tailIds.has(entry.id) && !headIds.has(entry.id),
+								);
+								return {
+									tailEntries,
+									tail: tailEntries.flatMap((entry) => entry.model ?? []),
+									middle: selected
+										.filter(
+											(entry) =>
+												!headIds.has(entry.id) && !tailIds.has(entry.id),
+										)
+										.flatMap((entry) => entry.model ?? []),
+								};
+							};
+							let { tailEntries, tail, middle } = partition(
+								new Set(
+									virtualEntries.slice(retainFrom).map((entry) => entry.id),
+								),
 							);
-							const tail = tailEntries.flatMap((entry) => entry.model ?? []);
-							const middle = selected
-								.filter(
-									(entry) => !headIds.has(entry.id) && !tailIds.has(entry.id),
-								)
-								.flatMap((entry) => entry.model ?? []);
+							// The last-20-rows guarantee is by count. After a provider length
+							// refusal it must not keep what only a summary can shrink: a short
+							// history of large rows, or one long tool turn, would otherwise leave
+							// nothing to summarize or no smaller request. Pi's own token-bounded
+							// cut then decides what stays verbatim.
+							if (
+								compaction.reason === "overflow" &&
+								(!middle.length ||
+									tail.reduce(
+										(tokens, message) =>
+											tokens + estimateMessageTokens(message),
+										0,
+									) > KEEP_RECENT_TOKENS)
+							)
+								({ tailEntries, tail, middle } = partition(new Set()));
 							if (!middle.length) return { kind: "decline" as const };
 							const summary = await this["summarizeCompaction"](
 								middle.map((message) => ({

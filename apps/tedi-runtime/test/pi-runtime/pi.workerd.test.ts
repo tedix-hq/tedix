@@ -616,6 +616,19 @@ it("maps Tedix Azure overflow to native compaction rather than transient retries
 	expect(await agent.summaryFixture()).toContain("retained-row-");
 });
 
+it("compacts an overflowing history shorter than the protected last20 rows", async () => {
+	const agent = await fixture(crypto.randomUUID());
+	await agent.turn("overflow-head");
+	await agent.seedCompactionEntries(12, 0, false, 40_000);
+	await agent.setup("overflow");
+	const result = await agent.turn("overflow-short");
+	expect(result.result.assistantText).toContain("owned answer");
+	expect((await inspect(agent)).stats).toMatchObject({ requests: 3 });
+	const summary = await agent.summaryFixture();
+	expect(summary).toContain("retained-row-");
+	expect(summary).not.toContain("retained-row-11:");
+});
+
 it("answers a CTO turn after its serialized context hits the request byte ceiling", async () => {
 	const agent = await fixture(crypto.randomUUID());
 	await agent.turn(
