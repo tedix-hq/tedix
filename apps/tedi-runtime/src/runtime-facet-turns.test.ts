@@ -20,7 +20,7 @@ const offered = {
 };
 const agent = mcpFacetTurnProbe({
 	fields: {
-		// Select the injected child gateway without constructing a remote client.
+		// This probe supplies native tools and has no MCP identity.
 		state: { slug: "reader", systemPrompt: "SYSTEM" },
 		workspaceAiTools: () => offered,
 	},
@@ -66,8 +66,12 @@ assert.deepEqual(
 assert.ok(prepared.tools.tedix_mcp_code);
 await assert.rejects(
 	mcpFacetTurnProbe({
-		mcpRuntime: { ensureSynced: async () => {}, executeTool: async () => [] },
-		fields: { state: { slug: "reader" } },
+		fields: {
+			state: { slug: "reader" },
+			async getMcpRuntime() {
+				throw new Error("supervised turn must not use the shared runtime");
+			},
+		},
 	}).prepareMcpFacetTurn({
 		...input,
 		capabilityPlan: {
@@ -79,7 +83,7 @@ await assert.rejects(
 			outputIds: [],
 		},
 	}),
-	/Delegation preflight failed: source.read is unavailable or unauthorized/,
+	/Delegation preflight failed: child MCP credential unavailable/,
 );
 
 // Direct personal requests cannot reuse or overwrite a concurrent scheduled
@@ -108,6 +112,34 @@ assert.equal(
 	1,
 	"personal request must not use the scheduled MCP client",
 );
+
+// Reproduce a healthy server-list response that takes longer than the
+// 250 ms cold-start guard. No capability plan forces a separate preflight.
+let listed = false;
+const slowChild = mcpFacetTurnProbe({
+	fields: {
+		env: {
+			API_URL: "https://api.example.test",
+			API_SERVICE: {
+				async fetch(request: Request) {
+					assert.equal(
+						new URL(request.url).pathname,
+						"/rpc/mcpCredentials/listServers",
+					);
+					assert.equal(request.headers.get("X-Tedix-Tedi-Id"), "tedi-1");
+					await new Promise((resolve) => setTimeout(resolve, 300));
+					listed = true;
+					return Response.json({ json: { servers: [] } });
+				},
+			},
+		},
+		async getMcpRuntime() {
+			throw new Error("supervised turn must use its own runtime");
+		},
+	},
+});
+await slowChild.prepareMcpFacetTurn(input);
+assert.ok(listed, "supervised setup waits for the child's MCP inventory");
 
 const personalReadGuidance = /google_gmail_tedix\.search_threads/;
 for (const request of [

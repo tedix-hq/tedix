@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { MCP_FACET_TURN_INPUT, mcpFacetTurnProbe } from "../test/tedi-do";
+import { AgentMcpRuntime } from "./mcp-client-runtime";
 
 /**
  * Child start-up runs its independent steps together: the platform client
@@ -40,34 +41,26 @@ const release = (name: string) => {
 	resolve();
 };
 
+// This script runs in its own process. Stub the isolated runtime, which must
+// be constructed even when the shared runtime is already available.
+AgentMcpRuntime.prototype.ensureSynced = async () => step("sync");
+AgentMcpRuntime.prototype.executeTool = async () => {
+	await step("preflight");
+	return [
+		{
+			callable: "globex.list_invoices",
+			authorized: true,
+			missingScopes: [],
+			parameters: { type: "object" },
+		},
+	];
+};
+
+let platformReady: Promise<void> | undefined;
 const agent = mcpFacetTurnProbe({
 	fields: {
-		// No tediId: the supervised path reuses the injected runtime below.
-		state: { slug: "reader", systemPrompt: "SYSTEM" },
-		async getMcpRuntime() {
-			return {
-				async ensureSynced() {
-					await step("sync");
-				},
-				async executeTool() {
-					await step("preflight");
-					return [
-						{
-							callable: "globex.list_invoices",
-							authorized: true,
-							missingScopes: [],
-							parameters: { type: "object" },
-						},
-					];
-				},
-				bindTurn() {},
-				getSystemInstructions() {
-					return "";
-				},
-			};
-		},
 		async getPlatformClient() {
-			await step("platform");
+			await (platformReady ??= step("platform"));
 			return { setEpisodeTrace() {} };
 		},
 		async cognitiveAddenda() {

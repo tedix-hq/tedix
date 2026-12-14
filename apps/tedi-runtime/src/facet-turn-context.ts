@@ -7,24 +7,24 @@ export function identityValue(
 
 /**
  * Cold-start guard: how long turn setup waits for the initial MCP sync in
- * {@link AgentTediDO.getMcpRuntime} and for an ordinary isolated turn's sync.
+ * {@link AgentTediDO.getMcpRuntime} and for a personal request's isolated sync.
  * `ensureSynced()`'s own legs are bounded: the credential fetches by
  * `AbortSignal` (mcp-client-runtime.ts) and each per-server connect by the
  * runtime's 10s `connectTimeoutMs`, with servers connected in parallel so one
  * slow server cannot fail the others. This guard is deliberately far shorter:
  * the turn proceeds while the sync keeps running, and the first tool access
- * joins it. A delegation that must verify callables first uses
- * {@link PREFLIGHT_MCP_SYNC_TIMEOUT_MS} instead.
+ * joins it. A supervised delegation uses
+ * {@link SUPERVISED_MCP_SYNC_TIMEOUT_MS} instead.
  */
 export const COLD_MCP_SYNC_TIMEOUT_MS = 250;
 
 /**
- * Sync budget when the turn must verify delegated callables before inference.
+ * Sync budget for the supervised tedi's own connections before inference.
  * Above the core's per-server connect ceiling (a slow but healthy cold connect
  * still lands) and under the 60s `prepare-context` catch-all, so a hang still
- * fails as a readable preflight error instead of a wedge.
+ * surfaces as a sync failure.
  */
-export const PREFLIGHT_MCP_SYNC_TIMEOUT_MS = 30_000;
+export const SUPERVISED_MCP_SYNC_TIMEOUT_MS = 30_000;
 
 /**
  * Per-turn provider-call discipline for interactive/delegated turns.

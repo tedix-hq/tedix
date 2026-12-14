@@ -68,7 +68,7 @@ import { captureWorkstationTurnContext } from "./workstation-turn-context";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import {
 	COLD_MCP_SYNC_TIMEOUT_MS,
-	PREFLIGHT_MCP_SYNC_TIMEOUT_MS,
+	SUPERVISED_MCP_SYNC_TIMEOUT_MS,
 	CODE_MODE_BATCHING_NOTE,
 } from "./facet-turn-context";
 
@@ -176,11 +176,13 @@ export const facetMcpPrepare = {
 		const runtimeModule = import("./mcp-client-runtime");
 		runtimeModule.catch(() => undefined);
 		const isolatedRequest = supervised || input.personalRequest === true;
-		const mcpRuntime =
-			isolatedRequest && this.state.tediId
+		const tediId = this.state.tediId;
+		const mcpRuntime = !isolatedRequest
+			? await this.getMcpRuntime()
+			: tediId
 				? new (await runtimeModule).AgentMcpRuntime(
 						this.env,
-						this.state.tediId,
+						tediId,
 						this.state.orgId,
 						(event) => this.publishRuntimeObservation(event),
 						(conversationId) =>
@@ -196,34 +198,46 @@ export const facetMcpPrepare = {
 								}
 							: undefined,
 					)
-				: await this.getMcpRuntime();
+				: null;
 		let mcpSyncMs = 0;
-		// A capability-planned delegation verifies its callables through the
-		// child's own credential before inference, so that read needs a synced
-		// connection, not the 250 ms cold-start guard that lets an ordinary turn
-		// proceed tool-less. Live cto delegations on 3-4 Nov 2026 hit the guard on
-		// every cold start: the preflight then ran against zero connections and the
-		// turn died 12 minutes later with no visible reason (Work a713079a).
 		const preflightRequired = Boolean(
 			supervised && input.capabilityPlan && !input.executionRestriction,
 		);
 		let syncFailure: { error: unknown; reported: boolean } | undefined;
 		if (isolatedRequest && mcpRuntime) {
 			const syncStartedAt = Date.now();
-			try {
-				await withTimeout(
-					mcpRuntime.ensureSynced(),
-					preflightRequired
-						? PREFLIGHT_MCP_SYNC_TIMEOUT_MS
-						: COLD_MCP_SYNC_TIMEOUT_MS,
-					"supervised MCP sync",
+			const sync = mcpRuntime.ensureSynced();
+			if (supervised) {
+				// The cold-start guard can expire during a healthy server-list read.
+				// Wait for the child's own connections before assembling its tools.
+				try {
+					await withTimeout(
+						sync,
+						SUPERVISED_MCP_SYNC_TIMEOUT_MS,
+						"supervised MCP sync",
+					);
+				} catch (error) {
+					if (preflightRequired) syncFailure = { error, reported: false };
+					console.warn(
+						"[isolate-mcp] supervised MCP sync unavailable; no parent credential fallback",
+						{ exception: exceptionTopology(error) },
+					);
+				}
+			} else {
+				sync.catch((error) =>
+					console.warn("[isolate-mcp] personal-request MCP sync failed", {
+						exception: exceptionTopology(error),
+					}),
 				);
-			} catch (error) {
-				if (preflightRequired) syncFailure = { error, reported: false };
-				console.warn(
-					"[isolate-mcp] supervised MCP sync unavailable; no parent credential fallback",
-					{ exception: exceptionTopology(error) },
-				);
+				try {
+					await withTimeout(
+						sync,
+						COLD_MCP_SYNC_TIMEOUT_MS,
+						"personal-request MCP sync",
+					);
+				} catch {
+					// A pending sync can be joined on first tool access.
+				}
 			}
 			mcpSyncMs = Date.now() - syncStartedAt;
 		}
@@ -282,7 +296,7 @@ export const facetMcpPrepare = {
 						const syncStartedAt = Date.now();
 						await withTimeout(
 							mcpRuntime.ensureSynced({ force: true }),
-							PREFLIGHT_MCP_SYNC_TIMEOUT_MS,
+							SUPERVISED_MCP_SYNC_TIMEOUT_MS,
 							"supervised MCP sync",
 						);
 						mcpSyncMs += Date.now() - syncStartedAt;
