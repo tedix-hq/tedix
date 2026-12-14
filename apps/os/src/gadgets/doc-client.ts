@@ -64,6 +64,21 @@ type Saved = {
 type Draft = { revision: number; content: DocumentContent };
 type DocNode = Editor["state"]["doc"];
 type Action = [label: string, run: () => void];
+type DocPopover = {
+	pop: HTMLElement;
+	owner?: HTMLElement;
+	kind: "menu" | "dialog" | "slash";
+	content?: HTMLElement;
+	onClose?: (restoreFocus: boolean) => void;
+};
+export type DocPopovers = {
+	showPop: (
+		popover: DocPopover,
+		position?: { left: number; top: number; alignRight?: boolean },
+	) => void;
+	closePop: (pop: HTMLElement, restoreFocus?: boolean) => void;
+	isPopOpen: (pop: HTMLElement) => boolean;
+};
 export interface DocClientBridge {
 	call<T = unknown>(method: string, args?: unknown): Promise<T>;
 }
@@ -875,12 +890,30 @@ export async function mountDocClient(
 	const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
 	const run = () => editor!.chain().focus();
 
-	function place(card: HTMLElement, left: number, top: number) {
-		card.hidden = false;
-		card.style.left = `${Math.max(8, Math.min(left, innerWidth - card.offsetWidth - 8))}px`;
-		card.style.top = `${Math.max(8, Math.min(top, innerHeight - card.offsetHeight - 8))}px`;
-	}
-	function openLink() {
+	let openPop: DocPopover | undefined;
+	const isPopOpen: DocPopovers["isPopOpen"] = (pop) => openPop?.pop === pop;
+	const closePop: DocPopovers["closePop"] = (pop, restoreFocus = false) => {
+		if (openPop?.pop !== pop) return;
+		const { onClose } = openPop;
+		openPop = undefined;
+		pop.hidden = true;
+		onClose?.(restoreFocus);
+	};
+	const showPop: DocPopovers["showPop"] = (popover, position) => {
+		const { pop } = popover;
+		if (openPop && openPop.pop !== pop) closePop(openPop.pop);
+		openPop = popover;
+		pop.hidden = false;
+		if (!position) return;
+		const left = position.left - (position.alignRight ? pop.offsetWidth : 0);
+		pop.style.left = `${Math.max(8, Math.min(left, innerWidth - pop.offsetWidth - 8))}px`;
+		pop.style.top = `${Math.max(8, Math.min(position.top, innerHeight - pop.offsetHeight - 8))}px`;
+	};
+	const popovers = { showPop, closePop, isPopOpen };
+	const focusEditorOnClose = (restoreFocus: boolean) => {
+		if (restoreFocus) editor?.commands.focus();
+	};
+	function openLink(owner?: HTMLElement) {
 		if (!editor?.isEditable) return;
 		linkInput.value = String(editor.getAttributes("link").href ?? "");
 		let left = 16,
@@ -892,31 +925,11 @@ export async function mountDocClient(
 		} catch {
 			// No layout to measure: open under the toolbar.
 		}
-		place(linkForm, left, top);
+		showPop(
+			{ pop: linkForm, owner, kind: "dialog", onClose: focusEditorOnClose },
+			{ left, top },
+		);
 		linkInput.select();
-	}
-	function closePopups(focus = false) {
-		if (
-			focus &&
-			!(
-				linkForm.hidden &&
-				menu.hidden &&
-				appearanceMenu.hidden &&
-				colors.hidden &&
-				shortcuts.hidden
-			)
-		)
-			editor?.commands.focus();
-		linkForm.hidden =
-			blockMenu.hidden =
-			tablePicker.hidden =
-			tableMenu.hidden =
-			menu.hidden =
-			appearanceMenu.hidden =
-			slash.hidden =
-			colors.hidden =
-			shortcuts.hidden =
-				true;
 	}
 	async function addImage(file: File) {
 		if (!editor?.isEditable) return;
@@ -964,7 +977,7 @@ export async function mountDocClient(
 			return editor;
 		},
 		run,
-		place,
+		popovers,
 		addList,
 		slash,
 		visitor,
@@ -994,29 +1007,28 @@ export async function mountDocClient(
 			return dirty;
 		},
 	});
-	const { more, blockStyle, paintButton, tablePickerButton, showShortcuts } =
-		mountDocToolbar({
-			get editor() {
-				return editor;
-			},
-			run,
-			place,
-			closePopups,
-			addList,
-			toolbar,
-			menu,
-			colors,
-			shortcuts,
-			imageInput,
-			editable,
-			visitor,
-			mac,
-			controls,
-			buttons,
-			openLink,
-			openTablePicker: (anchor) => openTablePicker(anchor),
-			docExport,
-		});
+	const { blockStyle, paintButton, showShortcuts } = mountDocToolbar({
+		get editor() {
+			return editor;
+		},
+		run,
+		popovers,
+		focusEditorOnClose,
+		addList,
+		toolbar,
+		menu,
+		colors,
+		shortcuts,
+		imageInput,
+		editable,
+		visitor,
+		mac,
+		controls,
+		buttons,
+		openLink,
+		openTablePicker: (anchor) => openTablePicker(anchor),
+		docExport,
+	});
 	const appearanceButton = document.createElement("button");
 	appearanceButton.type = "button";
 	appearanceButton.className = "doc-appearance-button";
@@ -1026,12 +1038,18 @@ export async function mountDocClient(
 	appearanceButton.setAttribute("aria-haspopup", "dialog");
 	appearanceButton.onmousedown = (event) => event.preventDefault();
 	appearanceButton.onclick = () => {
-		const open = appearanceMenu.hidden;
-		closePopups();
-		if (!open) return;
+		if (isPopOpen(appearanceMenu)) return closePop(appearanceMenu);
 		showAppearance();
 		const box = appearanceButton.getBoundingClientRect();
-		place(appearanceMenu, box.right - 250, box.bottom + 4);
+		showPop(
+			{
+				pop: appearanceMenu,
+				owner: appearanceButton,
+				kind: "dialog",
+				onClose: focusEditorOnClose,
+			},
+			{ left: box.right - 250, top: box.bottom + 4 },
+		);
 	};
 	toolbar.append(appearanceButton);
 	const appearanceGrid = document.createElement("div");
@@ -1076,7 +1094,7 @@ export async function mountDocClient(
 		setAppearance(value.typeface, !value.wide);
 	};
 	appearanceMenu.append(appearanceGrid, wideButton);
-	menu.onclick = () => closePopups();
+	menu.onclick = () => closePop(menu);
 	menu.onkeydown = (event) => {
 		const items = [...menu.querySelectorAll("button")],
 			step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -1108,13 +1126,13 @@ export async function mountDocClient(
 			else chain.setLink({ href });
 			chain.run();
 		}
-		closePopups();
+		closePop(linkForm);
 	};
 	// Pressing Apply must not take focus from the field and close the card.
 	get(".doc-link button").onmousedown = (event) => event.preventDefault();
 	linkForm.addEventListener("focusout", (event) => {
 		if (!linkForm.contains(event.relatedTarget as Node | null))
-			linkForm.hidden = true;
+			closePop(linkForm);
 	});
 	imageInput.onchange = () => {
 		const file = imageInput.files?.[0];
@@ -1154,8 +1172,7 @@ export async function mountDocClient(
 			return editor;
 		},
 		run,
-		place,
-		closePopups,
+		popovers,
 		page,
 		tablePicker,
 		tableMenu,
@@ -1166,8 +1183,7 @@ export async function mountDocClient(
 		get editor() {
 			return editor;
 		},
-		place,
-		closePopups,
+		popovers,
 		addList,
 		page,
 		blockMenu,
@@ -1181,53 +1197,37 @@ export async function mountDocClient(
 	const keydown = (event: KeyboardEvent) => {
 		const key = event.key.toLowerCase(),
 			mod = event.metaKey || event.ctrlKey;
+		const target = event.target as Node;
+		if (!root.contains(target) && !(key === "escape" && openPop)) return;
 		// Whole blocks: Esc selects them, then arrows, Backspace, Cmd+D and Enter.
-		const popupOpen =
-			!slash.hidden ||
-			!menu.hidden ||
-			!appearanceMenu.hidden ||
-			!linkForm.hidden ||
-			!blockMenu.hidden ||
-			!colors.hidden ||
-			!shortcuts.hidden;
 		if (
 			editor?.isEditable &&
-			!popupOpen &&
-			editor.view.dom.contains(event.target as Node) &&
+			!openPop &&
+			editor.view.dom.contains(target) &&
 			blockSelectionKey(editor, event)
 		) {
 			event.preventDefault();
 			event.stopPropagation();
 			return;
 		}
-		if (!slash.hidden && /^(arrow(up|down)|enter|tab|escape)$/.test(key)) {
+		if (
+			openPop?.kind === "slash" &&
+			/^(arrow(up|down)|enter|tab|escape)$/.test(key)
+		) {
 			if (!handleSlashKey(key)) return;
-			// The editor must not also move the caret or break the line.
-			event.stopPropagation();
 		} else if (mod && key === "z" && !event.shiftKey && offering) {
 			// The agent's change is the newest one: undo takes that back first.
 			undoLanded();
 			event.stopPropagation();
 		} else if (key === "escape") {
-			if (
-				linkForm.hidden &&
-				menu.hidden &&
-				appearanceMenu.hidden &&
-				colors.hidden &&
-				shortcuts.hidden &&
-				blockMenu.hidden &&
-				tableMenu.hidden &&
-				tablePicker.hidden
-			)
-				return;
-			closePopups(true);
+			if (!openPop) return;
+			closePop(openPop.pop, true);
 		} else if (mod && key === "s") void save();
 		else if (mod && key === "/") {
 			event.preventDefault();
 			event.stopPropagation();
-			const open = shortcuts.hidden;
-			closePopups();
-			if (open) showShortcuts();
+			if (isPopOpen(shortcuts)) closePop(shortcuts);
+			else showShortcuts();
 		} else if (mod && key === "k") openLink();
 		else if (editor?.isEditable && mod && event.shiftKey && key === "x")
 			run().toggleStrike().run();
@@ -1275,22 +1275,12 @@ export async function mountDocClient(
 		event.stopPropagation();
 	};
 	const pointerdown = (event: Event) => {
+		if (!openPop) return;
+		const { pop, owner, content = pop } = openPop;
 		const target = event.target as Node;
-		if (!menu.contains(target) && !more.contains(target)) menu.hidden = true;
-		if (!appearanceMenu.contains(target) && !appearanceButton.contains(target))
-			appearanceMenu.hidden = true;
-		if (!slash.contains(target)) slash.hidden = true;
-		if (!blockMenu.contains(target) && !handle.contains(target))
-			blockMenu.hidden = true;
-		if (
-			!tableMenu.contains(target) &&
-			!tablePills.some((pill) => pill.contains(target))
-		)
-			tableMenu.hidden = true;
-		if (!tablePicker.contains(target) && !tablePickerButton?.contains(target))
-			tablePicker.hidden = true;
-		if (!colors.contains(target) && !paintButton?.contains(target))
-			colors.hidden = true;
+		if (content.contains(target) || owner?.contains(target)) return;
+		// The shortcuts backdrop is outside its card, but restores editor focus.
+		closePop(pop, pop.contains(target));
 	};
 	const flush = (event: Event) => {
 		if (
@@ -1407,8 +1397,8 @@ export async function mountDocClient(
 	window.addEventListener("scroll", onScroll, { passive: true });
 	window.addEventListener("resize", onResize, { passive: true });
 	document.addEventListener("visibilitychange", flush);
-	document.addEventListener("pointerdown", pointerdown);
-	root.addEventListener("keydown", keydown, true);
+	document.addEventListener("pointerdown", pointerdown, true);
+	document.addEventListener("keydown", keydown, true);
 	paint();
 	await queue(load);
 	return {
@@ -1421,6 +1411,7 @@ export async function mountDocClient(
 		save,
 		destroy() {
 			destroyed = true;
+			if (openPop) closePop(openPop.pop);
 			for (const timer of [
 				saveTimer,
 				draftTimer,
@@ -1445,8 +1436,8 @@ export async function mountDocClient(
 			window.removeEventListener("scroll", onScroll);
 			window.removeEventListener("resize", onResize);
 			document.removeEventListener("visibilitychange", flush);
-			document.removeEventListener("pointerdown", pointerdown);
-			root.removeEventListener("keydown", keydown, true);
+			document.removeEventListener("pointerdown", pointerdown, true);
+			document.removeEventListener("keydown", keydown, true);
 		},
 	};
 }

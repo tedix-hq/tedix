@@ -1,10 +1,10 @@
 import type { Editor } from "./doc-engine";
+import type { DocPopovers } from "./doc-client";
 
 export function createDocTables(context: {
 	editor: Editor | undefined;
 	run: () => ReturnType<Editor["chain"]>;
-	place: (card: HTMLElement, left: number, top: number) => void;
-	closePopups: (focus?: boolean) => void;
+	popovers: DocPopovers;
 	page: HTMLElement;
 	tablePicker: HTMLElement;
 	tableMenu: HTMLElement;
@@ -13,8 +13,7 @@ export function createDocTables(context: {
 }) {
 	const {
 		run,
-		place,
-		closePopups,
+		popovers: { showPop, closePop },
 		page,
 		tablePicker,
 		tableMenu,
@@ -25,7 +24,6 @@ export function createDocTables(context: {
 	/** "Insert table": an 8 × 8 grid; pointer or arrow keys choose the size. */
 	function openTablePicker(anchor: HTMLElement) {
 		if (!context.editor) return;
-		closePopups();
 		let columns = 3,
 			rows = 3;
 		const label = document.createElement("p");
@@ -43,7 +41,7 @@ export function createDocTables(context: {
 			);
 		};
 		const insert = () => {
-			closePopups(true);
+			closePop(tablePicker);
 			run().insertTable({ rows, cols: columns, withHeaderRow: true }).run();
 		};
 		for (let index = 0; index < 64; index++) {
@@ -83,7 +81,10 @@ export function createDocTables(context: {
 		tablePicker.replaceChildren(title, grid, label);
 		paintGrid();
 		const box = anchor.getBoundingClientRect();
-		place(tablePicker, box.left, box.bottom + 4);
+		showPop(
+			{ pop: tablePicker, owner: anchor, kind: "dialog" },
+			{ left: box.left, top: box.bottom + 4 },
+		);
 		grid.focus();
 	}
 	let tableCell: HTMLElement | undefined;
@@ -140,7 +141,7 @@ export function createDocTables(context: {
 			node.onmousedown = (event) => event.preventDefault();
 			node.onclick = () => {
 				run();
-				closePopups(true);
+				closePop(tableMenu);
 			};
 			return node;
 		};
@@ -173,10 +174,12 @@ export function createDocTables(context: {
 							true,
 						),
 					];
-		closePopups();
 		tableMenu.replaceChildren(...items);
 		const box = anchor.getBoundingClientRect();
-		place(tableMenu, box.left, box.bottom + 4);
+		showPop(
+			{ pop: tableMenu, owner: anchor, kind: "menu" },
+			{ left: box.left, top: box.bottom + 4 },
+		);
 	}
 	const [columnPill, rowPill, addRowBar, addColumnBar] = tablePills;
 	for (const node of tablePills)

@@ -251,6 +251,70 @@ const saveStatus = (root: HTMLElement) =>
 	root.querySelector<HTMLElement>(".editor-save-status")!;
 
 describe("portable rich Doc client", () => {
+	it("shares one popup between the block grip and More, and dismisses it on pointerdown or Escape", async () => {
+		const { root, editor } = await fixture().mount();
+		const grip = root.querySelector<HTMLButtonElement>(".doc-handle")!;
+		const block = root.querySelector<HTMLElement>(".doc-block-menu")!;
+		const more = root.querySelector<HTMLButtonElement>(".doc-more")!;
+		const menu = root.querySelector<HTMLElement>(
+			'[role="menu"][aria-label="More"]',
+		)!;
+		const pointerDown = (target: Element) =>
+			target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+		const openBlock = () => press(grip, { key: "Enter" });
+
+		vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: 1, inside: 0 });
+		editor.view.dom.dispatchEvent(
+			new MouseEvent("mousemove", { bubbles: true }),
+		);
+		openBlock();
+		expect(block.hidden).toBe(false);
+		pointerDown(grip);
+		pointerDown(block.querySelector("button")!);
+		expect(block.hidden).toBe(false);
+
+		// A child can consume the pointer event after the capture listener sees it.
+		editor.view.dom.addEventListener(
+			"pointerdown",
+			(event) => event.stopPropagation(),
+			{ once: true },
+		);
+		pointerDown(editor.view.dom);
+		expect(block.hidden).toBe(true);
+		openBlock();
+		expect(press(block.querySelector("button")!, { key: "Escape" })).toBe(
+			false,
+		);
+		expect(block.hidden).toBe(true);
+
+		openBlock();
+		more.click();
+		expect(block.hidden).toBe(true);
+		expect(menu.hidden).toBe(false);
+		openBlock();
+		expect(menu.hidden).toBe(true);
+		expect(block.hidden).toBe(false);
+
+		more.click();
+		pointerDown(more);
+		more.click();
+		expect(menu.hidden).toBe(true);
+		more.click();
+		expect(press(document.body, { key: "Escape" })).toBe(false);
+		expect(menu.hidden).toBe(true);
+	});
+
+	it("keeps a dismissed slash menu closed on transactions at the same slash", async () => {
+		const { root, editor } = await fixture().mount();
+		const slash = root.querySelector<HTMLElement>(".doc-slash")!;
+		editor.commands.insertContent("/");
+		expect(slash.hidden).toBe(false);
+		expect(press(editor.view.dom, { key: "Escape" })).toBe(false);
+		expect(slash.hidden).toBe(true);
+		editor.view.dispatch(editor.state.tr);
+		expect(slash.hidden).toBe(true);
+	});
+
 	it("keeps edits made during a save and saves them next, one save at a time", async () => {
 		const test = fixture(),
 			{ root, editor, mounted } = await test.mount();

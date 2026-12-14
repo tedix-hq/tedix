@@ -5,14 +5,15 @@ import {
 import { applyDocumentStyle, type Editor } from "./doc-engine";
 import { editorIcon, type EditorIcon } from "./editor-icons";
 import type { createDocExport } from "./doc-export";
+import type { DocPopovers } from "./doc-client";
 
 const PALETTE = [{ label: "Default", name: "" }, ...DOCUMENT_COLOR_OPTIONS];
 
 export function mountDocToolbar(context: {
 	editor: Editor | undefined;
 	run: () => ReturnType<Editor["chain"]>;
-	place: (card: HTMLElement, left: number, top: number) => void;
-	closePopups: (focus?: boolean) => void;
+	popovers: DocPopovers;
+	focusEditorOnClose: (restoreFocus: boolean) => void;
 	addList: (name: "bulletList" | "orderedList" | "taskList") => unknown;
 	toolbar: HTMLElement;
 	menu: HTMLElement;
@@ -28,14 +29,14 @@ export function mountDocToolbar(context: {
 		active?: () => boolean;
 		can?: () => boolean;
 	}[];
-	openLink: () => void;
+	openLink: (owner: HTMLElement) => void;
 	openTablePicker: (anchor: HTMLElement) => void;
 	docExport: ReturnType<typeof createDocExport>;
 }) {
 	const {
 		run,
-		place,
-		closePopups,
+		popovers: { showPop, closePop, isPopOpen },
+		focusEditorOnClose,
 		addList,
 		toolbar,
 		menu,
@@ -53,7 +54,6 @@ export function mountDocToolbar(context: {
 	} = context;
 	let blockStyle: HTMLSelectElement | undefined;
 	let paintButton: HTMLButtonElement | undefined;
-	let tablePickerButton: HTMLButtonElement | undefined;
 	const keys = (key: string, shift = false) =>
 		mac
 			? ` ⌘${shift ? "⇧" : ""}${key}`
@@ -164,12 +164,17 @@ export function mountDocToolbar(context: {
 			);
 		// Text color and highlight from one small palette.
 		const paint = button(toolbar, "Text color and highlight", undefined, () => {
-			const open = colors.hidden;
-			closePopups();
-			if (!open) return;
-			colors.hidden = false;
+			if (isPopOpen(colors)) return closePop(colors);
 			const box = paint.getBoundingClientRect();
-			place(colors, box.left, box.bottom + 4);
+			showPop(
+				{
+					pop: colors,
+					owner: paint,
+					kind: "dialog",
+					onClose: focusEditorOnClose,
+				},
+				{ left: box.left, top: box.bottom + 4 },
+			);
 			colors.querySelector("button")?.focus();
 		});
 		paint.innerHTML =
@@ -216,7 +221,7 @@ export function mountDocToolbar(context: {
 						color
 							? run().setHighlight({ color }).run()
 							: run().unsetHighlight().run();
-					closePopups(true);
+					closePop(colors, true);
 				};
 				grid.append(swatch);
 			}
@@ -246,14 +251,17 @@ export function mountDocToolbar(context: {
 				() => context.editor!.isActive(name),
 			);
 		divider();
-		button(toolbar, "Link" + keys("K"), "link", openLink, () =>
-			context.editor!.isActive("link"),
+		const linkButton = button(
+			toolbar,
+			"Link" + keys("K"),
+			"link",
+			() => openLink(linkButton),
+			() => context.editor!.isActive("link"),
 		);
 		if (!visitor) button(toolbar, "Image", "image", () => imageInput.click());
 		const tableButton = button(toolbar, "Table", "table", () =>
 			openTablePicker(tableButton),
 		);
-		tablePickerButton = tableButton;
 		const row = document.createElement("div");
 		row.setAttribute("role", "group");
 		menu.append(row);
@@ -275,10 +283,7 @@ export function mountDocToolbar(context: {
 		button(menu, "Collapsible section", undefined, addSection);
 		button(menu, "Divider", undefined, () => run().setHorizontalRule().run());
 		divider(menu);
-		button(menu, "Keyboard shortcuts" + keys("/"), undefined, () => {
-			closePopups();
-			showShortcuts();
-		});
+		button(menu, "Keyboard shortcuts" + keys("/"), undefined, showShortcuts);
 		divider(menu);
 	} else {
 		const note = document.createElement("span");
@@ -295,19 +300,19 @@ export function mountDocToolbar(context: {
 	for (const node of menu.querySelectorAll("button"))
 		node.setAttribute("role", "menuitem");
 	const more = button(toolbar, "More", "more", () => {
-		const open = menu.hidden;
-		closePopups();
-		if (!open) return;
+		if (isPopOpen(menu)) return closePop(menu);
 		const box = more.getBoundingClientRect();
-		menu.hidden = false;
-		place(menu, box.right - menu.offsetWidth, box.bottom + 4);
+		showPop(
+			{ pop: menu, owner: more, kind: "menu", onClose: focusEditorOnClose },
+			{ left: box.right, top: box.bottom + 4, alignRight: true },
+		);
 	});
 	buttons.pop();
 	more.className = "doc-more";
 	more.setAttribute("aria-haspopup", "menu");
 	// Opened from the keyboard: carry on with the keyboard.
 	more.addEventListener("click", (event) => {
-		if (!event.detail && !menu.hidden) menu.querySelector("button")?.focus();
+		if (!event.detail && isPopOpen(menu)) menu.querySelector("button")?.focus();
 	});
 	/** The keyboard shortcuts sheet: every key, and the Markdown that types blocks. */
 	function showShortcuts() {
@@ -435,11 +440,13 @@ export function mountDocToolbar(context: {
 		card.setAttribute("aria-label", "Keyboard shortcuts");
 		card.append(title, sub, columns);
 		shortcuts.replaceChildren(card);
-		shortcuts.hidden = false;
+		showPop({
+			pop: shortcuts,
+			kind: "dialog",
+			content: card,
+			onClose: focusEditorOnClose,
+		});
 	}
-	shortcuts.addEventListener("mousedown", (event) => {
-		if (event.target === shortcuts) closePopups(true);
-	});
 
-	return { more, blockStyle, paintButton, tablePickerButton, showShortcuts };
+	return { blockStyle, paintButton, showShortcuts };
 }

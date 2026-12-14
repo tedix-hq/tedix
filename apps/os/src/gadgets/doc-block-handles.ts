@@ -15,11 +15,11 @@ import {
 	currentDocumentStyle,
 	type Editor,
 } from "./doc-engine";
+import type { DocPopovers } from "./doc-client";
 
 export function mountDocBlockHandles(context: {
 	editor: Editor | undefined;
-	place: (card: HTMLElement, left: number, top: number) => void;
-	closePopups: (focus?: boolean) => void;
+	popovers: DocPopovers;
 	addList: (name: "bulletList" | "orderedList" | "taskList") => unknown;
 	page: HTMLElement;
 	blockMenu: HTMLElement;
@@ -31,8 +31,7 @@ export function mountDocBlockHandles(context: {
 	mac: boolean;
 }) {
 	const {
-		place,
-		closePopups,
+		popovers: { showPop, closePop, isPopOpen },
 		addList,
 		page,
 		blockMenu,
@@ -80,7 +79,7 @@ export function mountDocBlockHandles(context: {
 		hovered = undefined;
 	}
 	page.addEventListener("mousemove", (event) => {
-		if (!context.editor?.isEditable || drag || !blockMenu.hidden || sweep)
+		if (!context.editor?.isEditable || drag || isPopOpen(blockMenu) || sweep)
 			return;
 		if (gutter.contains(event.target as Node)) return;
 		const target = unitAtY(event.clientY);
@@ -90,7 +89,7 @@ export function mountDocBlockHandles(context: {
 		if (
 			!drag &&
 			!gutter.contains(event.relatedTarget as Node) &&
-			blockMenu.hidden
+			!isPopOpen(blockMenu)
 		)
 			hideHandles();
 	});
@@ -287,7 +286,6 @@ export function mountDocBlockHandles(context: {
 	/** The actions for a block, or for the selected blocks. */
 	function openBlockMenu(unit: Unit) {
 		if (!context.editor) return;
-		closePopups();
 		const range = blockSelection(context.editor);
 		const count = range ? range.to - range.from + 1 : 1;
 		const several = count > 1;
@@ -336,7 +334,7 @@ export function mountDocBlockHandles(context: {
 					})
 					.run();
 				apply();
-				closePopups();
+				closePop(blockMenu);
 			};
 			grid.append(item);
 		}
@@ -356,7 +354,7 @@ export function mountDocBlockHandles(context: {
 			item.onmousedown = (event) => event.preventDefault();
 			item.onclick = () => {
 				run();
-				closePopups();
+				closePop(blockMenu);
 				hideHandles();
 			};
 			return item;
@@ -464,7 +462,10 @@ export function mountDocBlockHandles(context: {
 			),
 		);
 		const box = handle.getBoundingClientRect();
-		place(blockMenu, box.left, box.bottom + 4);
+		showPop(
+			{ pop: blockMenu, owner: handle, kind: "menu" },
+			{ left: box.left, top: box.bottom + 4 },
+		);
 		blockMenu.querySelector("button")?.focus();
 	}
 	// ---- Block selection: Esc, Shift+arrows, or a sweep in the margin ----

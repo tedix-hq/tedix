@@ -1,9 +1,10 @@
 import { applyDocumentStyle, type Editor } from "./doc-engine";
+import type { DocPopovers } from "./doc-client";
 
 export function createDocSlashMenu(context: {
 	editor: Editor | undefined;
 	run: () => ReturnType<Editor["chain"]>;
-	place: (card: HTMLElement, left: number, top: number) => void;
+	popovers: DocPopovers;
 	addList: (name: "bulletList" | "orderedList" | "taskList") => unknown;
 	slash: HTMLElement;
 	visitor: boolean;
@@ -12,7 +13,7 @@ export function createDocSlashMenu(context: {
 }) {
 	const {
 		run,
-		place,
+		popovers: { showPop, closePop },
 		addList,
 		slash,
 		visitor,
@@ -181,7 +182,7 @@ export function createDocSlashMenu(context: {
 		if (at < 0 || slashOff === at || (!found.length && query.length > 4)) {
 			slashLine = -1;
 			slashFound = [];
-			slash.hidden = true;
+			closePop(slash);
 			return;
 		}
 		if (slashLine !== at || slashQuery !== query) slashPick = 0;
@@ -227,7 +228,17 @@ export function createDocSlashMenu(context: {
 		} catch {
 			// No layout to measure: open under the toolbar.
 		}
-		place(slash, left, top);
+		showPop(
+			{
+				pop: slash,
+				kind: "slash",
+				// Transactions at the same slash must not reopen a dismissed list.
+				onClose: () => {
+					slashOff = slashLine;
+				},
+			},
+			{ left, top },
+		);
 		slash.children[slashPick]?.scrollIntoView?.({ block: "nearest" });
 	}
 	/** The typed "/" and filter make way for what was chosen. */
@@ -235,8 +246,8 @@ export function createDocSlashMenu(context: {
 		if (!context.editor || slashLine < 0) return;
 		const from = slashLine,
 			to = context.editor.state.selection.from;
-		slash.hidden = true;
 		slashLine = -1;
+		closePop(slash);
 		run().deleteRange({ from, to }).run();
 		item.add();
 	}
@@ -244,8 +255,7 @@ export function createDocSlashMenu(context: {
 	function handleSlashKey(key: string) {
 		const choices = slashFound.length;
 		if (key === "escape") {
-			slashOff = slashLine;
-			slash.hidden = true;
+			closePop(slash);
 		} else if (key.startsWith("arrow")) {
 			if (choices)
 				slashPick =
@@ -254,8 +264,7 @@ export function createDocSlashMenu(context: {
 		} else if (slashFound[slashPick]) chooseSlash(slashFound[slashPick]!);
 		else {
 			// Nothing to choose: the list closes and the key does its usual job.
-			slashOff = slashLine;
-			slash.hidden = true;
+			closePop(slash);
 			return false;
 		}
 		return true;
