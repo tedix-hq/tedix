@@ -20,17 +20,22 @@ export type NewMachineToolGrantParams = Omit<
 	"revokedAt" | "revokedBy"
 >;
 
-export async function createMachineToolGrant(
+/** Store all the grants in one statement, so none is stored without the rest. */
+export async function createMachineToolGrants(
 	db: DbQueryClient,
-	params: NewMachineToolGrantParams,
-): Promise<MachineToolGrantRow> {
+	params: NewMachineToolGrantParams[],
+): Promise<MachineToolGrantRow[]> {
 	const grants = coreTable(db, schemaMachineToolGrants);
-	const [row] = await db
+	const rows = await db
 		.insert(grants)
-		.values({ ...params, revokedAt: null, revokedBy: null })
+		.values(
+			params.map((grant) => ({ ...grant, revokedAt: null, revokedBy: null })),
+		)
 		.returning();
-	if (!row) throw new Error("Machine grant was not stored");
-	return row;
+	if (rows.length !== params.length)
+		throw new Error("Machine grants were not stored");
+	const byId = new Map(rows.map((row) => [row.id, row]));
+	return params.map((grant) => byId.get(grant.id) as MachineToolGrantRow);
 }
 
 /** Active grants of one grantee on one machine, whatever case the name has. */

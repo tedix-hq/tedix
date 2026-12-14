@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	MACHINE_GRANT_DEFAULT_MINUTES,
+	MACHINE_GRANT_MAX_MINUTES,
 	MACHINE_GRANT_WRITE_TOOLS,
 	type MachineGrantTool,
 	type MachineToolGrant,
@@ -8,10 +9,10 @@ import {
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { Input } from "@/components/kumo/input";
 import { KumoSelect } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
@@ -32,6 +33,8 @@ const DURATIONS = [
 	{ value: String(MACHINE_GRANT_DEFAULT_MINUTES), label: "2 hours" },
 	{ value: "480", label: "8 hours" },
 	{ value: "1440", label: "24 hours" },
+	{ value: String(7 * 1440), label: "7 days" },
+	{ value: String(MACHINE_GRANT_MAX_MINUTES), label: "30 days" },
 ];
 
 function GrantRow({
@@ -98,15 +101,17 @@ function NewGrantForm({
 	const [tool, setTool] = useState<MachineGrantTool>("run_command");
 	const [command, setCommand] = useState("");
 	const [minutes, setMinutes] = useState(String(MACHINE_GRANT_DEFAULT_MINUTES));
+	const commands = command
+		.split("\n")
+		.map((line) => line.trim())
+		.filter(Boolean);
 	const create = useMutation({
 		mutationFn: () =>
 			osApi.machines.createGrant({
 				machine: machineChoice,
 				tediId: tediChoice,
 				tool,
-				...(tool === "run_command" && command.trim()
-					? { command: command.trim() }
-					: {}),
+				...(tool === "run_command" && commands.length > 0 ? { commands } : {}),
 				durationMinutes: Number(minutes),
 			}),
 		onSuccess: () => setCommand(""),
@@ -158,17 +163,17 @@ function NewGrantForm({
 				/>
 			</div>
 			{tool === "run_command" ? (
-				<Input
-					aria-label="Command"
-					placeholder="git status:*"
-					maxLength={500}
+				<Textarea
+					aria-label="Commands, one per line"
+					placeholder={"git status:*\ngh:*"}
 					value={command}
 					onChange={(event) => setCommand(event.target.value)}
 				/>
 			) : null}
 			<Text as="span" role="label" tone="secondary">
-				`git status` allows only that command; `git status:*` also allows
-				arguments after it. Leave it empty to allow any command.
+				One command per line. `git status` allows only that command; `git
+				status:*` also allows arguments after it. Leave it empty to allow any
+				command.
 			</Text>
 			{create.error ? (
 				<Text as="span" role="label" tone="error">

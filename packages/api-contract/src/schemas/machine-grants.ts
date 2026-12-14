@@ -1,10 +1,11 @@
 /**
  * Standing machine grants: a machine's owner lets one tedi make one kind of
- * call on that machine for a limited time, without a chat with a signed-in
+ * call on that machine for up to 30 days, without a chat with a signed-in
  * person and without an approval card for each call. A grant names one tool,
  * or every write tool, and may narrow it to one approved folder and, for
  * `run_command`, one command: `git status` exactly, or `git status:*` for that
- * command followed by any arguments.
+ * command followed by any arguments. One request may grant several commands
+ * at once; each becomes its own grant that is listed and revoked apart.
  */
 
 import * as z from "zod";
@@ -27,7 +28,9 @@ export const MachineGrantToolSchema = z.enum(MACHINE_GRANT_TOOL_VALUES);
 export type MachineGrantTool = z.infer<typeof MachineGrantToolSchema>;
 
 export const MACHINE_GRANT_DEFAULT_MINUTES = 120;
-export const MACHINE_GRANT_MAX_MINUTES = 24 * 60;
+export const MACHINE_GRANT_MAX_MINUTES = 30 * 24 * 60;
+/** The most commands one request may grant. */
+export const MACHINE_GRANT_MAX_COMMANDS = 20;
 
 /** `git status` runs only that; `git status:*` also takes arguments after it. */
 const MACHINE_GRANT_PREFIX_SUFFIX = ":*";
@@ -150,6 +153,14 @@ export const CreateMachineToolGrantInputSchema = z
 		command: MachineGrantCommandSchema.optional().describe(
 			"For run_command only: the command, such as `git status`, or `git status:*` to allow arguments after it",
 		),
+		commands: z
+			.array(MachineGrantCommandSchema)
+			.min(1)
+			.max(MACHINE_GRANT_MAX_COMMANDS)
+			.optional()
+			.describe(
+				"For run_command only, instead of command: several commands granted at once, such as [`gh:*`, `cf:*`]; each becomes its own grant",
+			),
 		folder: MachineFolderNameSchema.optional().describe(
 			"Only calls in this approved folder",
 		),
@@ -158,15 +169,32 @@ export const CreateMachineToolGrantInputSchema = z
 			.int()
 			.min(1)
 			.max(MACHINE_GRANT_MAX_MINUTES)
-			.default(MACHINE_GRANT_DEFAULT_MINUTES),
+			.default(MACHINE_GRANT_DEFAULT_MINUTES)
+			.describe(
+				"How long the grant lasts: two hours unless given, at most 30 days",
+			),
 	})
 	.refine(
-		(input) => input.command === undefined || input.tool === "run_command",
+		(input) =>
+			(input.command === undefined && input.commands === undefined) ||
+			input.tool === "run_command",
 		{
 			message: "A command applies only to run_command",
 			path: ["command"],
 		},
+	)
+	.refine(
+		(input) => input.command === undefined || input.commands === undefined,
+		{ message: "Give command or commands, not both", path: ["commands"] },
 	);
+
+export const CreateMachineToolGrantsResultSchema = z.object({
+	/** One grant per command, in the order given; one grant without commands. */
+	grants: z
+		.array(MachineToolGrantSchema)
+		.min(1)
+		.max(MACHINE_GRANT_MAX_COMMANDS),
+});
 
 export const RevokeMachineToolGrantInputSchema = z.strictObject({
 	grantId: z.uuid(),

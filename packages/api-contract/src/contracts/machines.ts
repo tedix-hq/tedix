@@ -22,6 +22,7 @@ import {
 } from "../schemas/machines";
 import {
 	CreateMachineToolGrantInputSchema,
+	CreateMachineToolGrantsResultSchema,
 	ListMachineToolGrantsInputSchema,
 	ListMachineToolGrantsResultSchema,
 	MachineToolGrantSchema,
@@ -145,10 +146,10 @@ export const machinesContract = oc
 				path: "/grants",
 				summary: "Grant a tedi a machine tool",
 				description:
-					"Let one tedi use one tool on one machine for a limited time, two hours unless another duration is given and at most 24 hours. Narrow it to one approved folder and, for run_command, one command: `git status` runs only that, `git status:*` also takes arguments, and never a command with ; & | ` $ < > ( ). Only the machine's signed-in owner can grant. The machine must still accept the tool.",
+					"Let one tedi use one tool on one machine for a limited time, two hours unless another duration is given and at most 30 days. Narrow it to one approved folder and, for run_command, one command or up to 20 commands at once: `git status` runs only that, `git status:*` also takes arguments, and never a command with ; & | ` $ < > ( ). Each command becomes its own grant, listed and revoked apart, and each call it covers is recorded with the grant's id. Only the machine's signed-in owner can grant. The machine must still accept the tool.",
 			})
 			.input(CreateMachineToolGrantInputSchema)
-			.output(MachineToolGrantSchema),
+			.output(CreateMachineToolGrantsResultSchema),
 		revokeGrant: oc
 			.route({
 				method: "POST",

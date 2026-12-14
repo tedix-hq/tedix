@@ -742,7 +742,10 @@ describe("machines", () => {
 		await expect(
 			f.runtime("tedi-1").machines.createGrant(gitStatus),
 		).rejects.toMatchObject(refused);
-		const grant = await owner.machines.createGrant(gitStatus);
+		const {
+			grants: [grant],
+		} = await owner.machines.createGrant(gitStatus);
+		if (!grant) throw new Error("Grant was not created");
 		expect(grant).toMatchObject({
 			machine: "Studio",
 			rule: "run_command(git status:*)",
@@ -808,12 +811,86 @@ describe("machines", () => {
 			(await owner.machines.listGrants({ includeInactive: true })).grants,
 		).toEqual([expect.objectContaining({ active: false })]);
 
-		const again = await owner.machines.createGrant(gitStatus);
+		const {
+			grants: [again],
+		} = await owner.machines.createGrant(gitStatus);
 		expect(await run("git status")).toMatchObject({ status: "pending" });
 		expect(
-			await owner.machines.revokeGrant({ grantId: again.grantId }),
+			await owner.machines.revokeGrant({ grantId: again?.grantId ?? "" }),
 		).toMatchObject({ active: false });
 		await expect(run("git status")).rejects.toMatchObject(refused);
+	});
+
+	it("grants several commands for up to 30 days in one request, each its own grant and record", async () => {
+		const f = fixture();
+		const owner = f.person("member-subject");
+		await f.report(owner, { machineTools: ["run_command"] });
+		const unattended = TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
+			(scope) => scope !== MACHINES_WRITE_SCOPE,
+		);
+		const run = (command: string) =>
+			f.runtime("tedi-1", unattended).machines.requestToolCall({
+				machine: "Studio",
+				tool: "run_command",
+				input: { command },
+			});
+		const week = {
+			machine: "Studio",
+			tediId: "tedi-1",
+			tool: "run_command" as const,
+			durationMinutes: 7 * 24 * 60,
+		};
+		await expect(
+			owner.machines.createGrant({
+				...week,
+				commands: ["gh:*"],
+				durationMinutes: 30 * 24 * 60 + 1,
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			owner.machines.createGrant({
+				...week,
+				command: "gh:*",
+				commands: ["cf:*"],
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+		const { grants } = await owner.machines.createGrant({
+			...week,
+			commands: ["cf:*", "gh:*", "tedix:*", "bun run logs:*"],
+		});
+		expect(grants.map((grant) => grant.rule)).toEqual([
+			"run_command(cf:*)",
+			"run_command(gh:*)",
+			"run_command(tedix:*)",
+			"run_command(bun run logs:*)",
+		]);
+		const [first] = grants;
+		if (!first) throw new Error("Grants were not created");
+		expect(Date.parse(first.expiresAt) - Date.parse(first.createdAt)).toBe(
+			7 * 24 * 3_600_000,
+		);
+		expect((await owner.machines.listGrants({})).grants).toHaveLength(4);
+
+		const logs = await run("bun run logs -- --service tedix-api --since 20m");
+		expect(logs.approvalRequestId).toBeUndefined();
+		const logsGrant = grants.find(
+			(grant) => grant.command === "bun run logs:*",
+		);
+		expect(
+			f.records().find((row) => row.source.traceId === logs.callId)?.approval,
+		).toMatchObject({
+			kind: "durable_grant",
+			policy: { ruleId: `machine_grant:${logsGrant?.grantId}` },
+		});
+		await expect(run("bun install")).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await owner.machines.revokeGrant({ grantId: logsGrant?.grantId ?? "" });
+		await expect(run("bun run logs")).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(await run("gh pr list")).toMatchObject({ status: "pending" });
 	});
 
 	it("lets a verified MCP runner list and revoke grants only on its enrolled Mac", async () => {
@@ -827,14 +904,13 @@ describe("machines", () => {
 			machineTools: ["read_file"],
 		});
 		const input = { tediId: "tedi-1", tool: "read_file" as const };
-		const studio = await owner.machines.createGrant({
-			...input,
-			machine: "Studio",
-		});
-		const laptop = await owner.machines.createGrant({
-			...input,
-			machine: "Laptop",
-		});
+		const {
+			grants: [studio],
+		} = await owner.machines.createGrant({ ...input, machine: "Studio" });
+		const {
+			grants: [laptop],
+		} = await owner.machines.createGrant({ ...input, machine: "Laptop" });
+		if (!studio || !laptop) throw new Error("Grants were not created");
 		await f.db.update(externalAgentPrincipals).set({
 			credentialBindingType: "aih_m2m",
 			createdById: "owner-subject",

@@ -25,7 +25,7 @@ import {
 	listMachineToolCallsInRange,
 } from "@tedix/db/queries/machines";
 import {
-	createMachineToolGrant,
+	createMachineToolGrants,
 	getMachineToolGrant,
 	listMachineToolGrants,
 	revokeMachineToolGrant,
@@ -643,37 +643,43 @@ const createGrantProcedure = os.createGrant
 		if (!tedi || tedi.retiredAt !== null)
 			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 		const createdAt = new Date();
-		const row = await createMachineToolGrant(context.db, {
-			id: crypto.randomUUID(),
-			orgId,
-			machineName: machine.machineName,
-			granteeType: "tedi",
-			granteeId: tedi.id,
-			tool: input.tool,
-			command: input.command ?? null,
-			folder: input.folder ?? null,
-			grantedBy: person.id,
-			createdAt: createdAt.toISOString(),
-			expiresAt: new Date(
-				createdAt.getTime() + input.durationMinutes * 60_000,
-			).toISOString(),
-		});
-		const grant = toMachineToolGrant(row);
-		await insertAuditEvent(context.db, {
-			organizationId: orgId,
-			actorId: person.id,
-			actorType: "user",
-			action: "machine_grant.created",
-			resourceType: "machine_tool_grant",
-			resourceId: row.id,
-			metadata: {
-				machine: row.machineName,
-				tediId: row.granteeId,
-				rule: grant.rule,
-				expiresAt: row.expiresAt,
-			},
-		});
-		return grant;
+		const expiresAt = new Date(
+			createdAt.getTime() + input.durationMinutes * 60_000,
+		).toISOString();
+		const commands = input.commands ?? [input.command ?? null];
+		const rows = await createMachineToolGrants(
+			context.db,
+			[...new Set(commands)].map((command) => ({
+				id: crypto.randomUUID(),
+				orgId,
+				machineName: machine.machineName,
+				granteeType: "tedi" as const,
+				granteeId: tedi.id,
+				tool: input.tool,
+				command,
+				folder: input.folder ?? null,
+				grantedBy: person.id,
+				createdAt: createdAt.toISOString(),
+				expiresAt,
+			})),
+		);
+		const grants = rows.map((row) => toMachineToolGrant(row));
+		for (const grant of grants)
+			await insertAuditEvent(context.db, {
+				organizationId: orgId,
+				actorId: person.id,
+				actorType: "user",
+				action: "machine_grant.created",
+				resourceType: "machine_tool_grant",
+				resourceId: grant.grantId,
+				metadata: {
+					machine: grant.machine,
+					tediId: grant.tediId,
+					rule: grant.rule,
+					expiresAt: grant.expiresAt,
+				},
+			});
+		return { grants };
 	});
 
 const revokeGrantProcedure = os.revokeGrant
