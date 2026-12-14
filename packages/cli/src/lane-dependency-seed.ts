@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
 	type Dirent,
 	existsSync,
@@ -24,6 +24,13 @@ import { dlopen, FFIType, ptr } from "bun:ffi";
  *
  * Each folder with its own Bun lockfile (the root and nested projects such
  * as CMS templates) has its own seed, keyed by its path and lockfile.
+ *
+ * Deleting a checkout's dependency folders costs one file-system event per
+ * file (about 165,000 for this repository) and frees almost nothing, since
+ * the clone shares its blocks with the seed. So a checkout being removed or
+ * compacted moves them aside as a spare (`<key>.spare-<id>`, a few renames),
+ * and the next checkout with the same lockfile takes a spare before it
+ * clones the seed.
  */
 
 const darwin =
@@ -41,6 +48,49 @@ const LOCK_STALE_MS = 15 * 60_000;
 const LOCKFILES = ["bun.lock", "bun.lockb"];
 const SKIP = new Set([".git", "node_modules", ".compact-trash", ".worktrees"]);
 const SEED_NAME = /^[a-f0-9]{32}$/;
+const SPARE_NAME = /^[a-f0-9]{32}\.spare-[a-f0-9-]{36}$/;
+/** Spares kept per lockfile; a checkout past this many is deleted instead. */
+const SPARES_PER_SEED = 8;
+
+function sparesOf(seeds: string, key: string): string[] {
+	try {
+		return readdirSync(seeds).filter(
+			(name) => SPARE_NAME.test(name) && name.startsWith(`${key}.spare-`),
+		);
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Moves the folders of one claimed spare into `dir`, skipping any the
+ * checkout already has or has no parent for, then drops what is left.
+ */
+function takeSpare(seeds: string, key: string, dir: string): boolean {
+	for (const name of sparesOf(seeds, key)) {
+		const claimed = join(seeds, `${name}.claimed-${process.pid}`);
+		try {
+			// The rename is the claim: a concurrent restorer gets ENOENT.
+			renameSync(join(seeds, name), claimed);
+		} catch {
+			continue;
+		}
+		let moved = false;
+		for (const rel of seedFolders(claimed)) {
+			const target = join(dir, rel);
+			if (!existsSync(dirname(target)) || existsSync(target)) continue;
+			try {
+				renameSync(join(claimed, rel), target);
+				moved = true;
+			} catch {
+				break;
+			}
+		}
+		rmSync(claimed, { recursive: true, force: true });
+		if (moved) return true;
+	}
+	return false;
+}
 
 function clone(source: string, target: string): boolean {
 	return (
@@ -130,7 +180,8 @@ export function restoreDependencySeeds(
 		const dir = root.rel ? join(repo, root.rel) : repo;
 		const seed = join(seeds, root.key);
 		if (existsSync(join(dir, "node_modules")) || !existsSync(seed)) continue;
-		let cloned = false;
+		// Folders a spare lacks are still cloned from the seed below.
+		let cloned = takeSpare(seeds, root.key, dir);
 		for (const rel of seedFolders(seed)) {
 			const target = join(dir, rel);
 			// A folder the checkout lacks belongs to an older layout.
@@ -224,7 +275,49 @@ export function saveDependencySeeds(
 	return saved;
 }
 
-/** Removes seeds no worktree has used for `maxAgeMs`. */
+/**
+ * Moves the dependency folders of every install root in `repo` aside as a
+ * spare, so removing the checkout does not delete them file by file. Only a
+ * root whose lockfile already has a seed qualifies: that lockfile installed
+ * cleanly here, and the next checkout installing it takes the spare. Call it
+ * only once nothing runs in the checkout. Returns how many roots were moved.
+ */
+export function recycleDependencyFolders(
+	repo: string,
+	configDir: string,
+): number {
+	if (!darwin) return 0;
+	const seeds = dependencySeedsDir(configDir);
+	let recycled = 0;
+	for (const root of installRoots(repo)) {
+		if (
+			!root.folders.includes("node_modules") ||
+			!existsSync(join(seeds, root.key)) ||
+			sparesOf(seeds, root.key).length >= SPARES_PER_SEED
+		)
+			continue;
+		const dir = root.rel ? join(repo, root.rel) : repo;
+		const spare = join(seeds, `${root.key}.spare-${randomUUID()}`);
+		// Built under a name restorers ignore, then published with one rename.
+		const staging = `${spare}.staging`;
+		try {
+			for (const rel of root.folders) {
+				const target = join(staging, rel);
+				mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+				renameSync(join(dir, rel), target);
+			}
+			renameSync(staging, spare);
+			recycled++;
+		} catch {
+			// Never publish a half-moved spare; what moved would have been
+			// deleted with the checkout anyway.
+			rmSync(staging, { recursive: true, force: true });
+		}
+	}
+	return recycled;
+}
+
+/** Removes seeds and spares no worktree has used for `maxAgeMs`. */
 export function pruneDependencySeeds(
 	configDir: string,
 	now: number,
@@ -243,7 +336,11 @@ export function pruneDependencySeeds(
 		const path = join(seeds, name);
 		try {
 			const age = now - statSync(path).mtimeMs;
-			if (SEED_NAME.test(name) ? age < maxAgeMs : age < LOCK_STALE_MS) continue;
+			const kept =
+				SEED_NAME.test(name) || SPARE_NAME.test(name)
+					? maxAgeMs
+					: LOCK_STALE_MS;
+			if (age < kept) continue;
 		} catch {
 			continue;
 		}

@@ -33,6 +33,7 @@ import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import {
 	pruneDependencySeeds,
+	recycleDependencyFolders,
 	saveDependencySeeds,
 } from "./lane-dependency-seed";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
@@ -1135,10 +1136,12 @@ export async function runRetention({
 						)
 							continue;
 						// Keep what check scripts installed (nested projects such as
-						// CMS templates) so the next run clones it instead.
+						// CMS templates) so the next run clones it instead, then move
+						// the dependency folders aside rather than delete each file.
 						if (apply)
 							try {
 								saveDependencySeeds(checkout, configDir, true);
+								recycleDependencyFolders(checkout, configDir);
 							} catch {}
 						const result = await compactRegenerableDirs(
 							checkout,

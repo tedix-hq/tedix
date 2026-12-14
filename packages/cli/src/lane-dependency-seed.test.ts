@@ -1,0 +1,59 @@
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, expect, test } from "bun:test";
+import {
+	dependencySeedsDir,
+	pruneDependencySeeds,
+	recycleDependencyFolders,
+	restoreDependencySeeds,
+	saveDependencySeeds,
+} from "./lane-dependency-seed";
+
+const root = mkdtempSync(join(tmpdir(), "tedix-seed-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+function checkout(name: string, installed: boolean): string {
+	const repo = join(root, name);
+	mkdirSync(join(repo, "packages/a"), { recursive: true });
+	writeFileSync(join(repo, "bun.lock"), "lockfile v1\n");
+	if (installed) {
+		mkdirSync(join(repo, "node_modules/dep"), { recursive: true });
+		writeFileSync(join(repo, "node_modules/dep/index.js"), "");
+		mkdirSync(join(repo, "packages/a/node_modules"), { recursive: true });
+	}
+	return repo;
+}
+
+test.skipIf(process.platform !== "darwin")(
+	"a removed checkout's dependencies move into the next checkout instead of being deleted",
+	() => {
+		const config = join(root, "config");
+		const first = checkout("first", true);
+		expect(saveDependencySeeds(first, config)).toBe(1);
+		const inode = statSync(join(first, "node_modules/dep/index.js")).ino;
+
+		expect(recycleDependencyFolders(first, config)).toBe(1);
+		expect(existsSync(join(first, "node_modules"))).toBe(false);
+		expect(existsSync(join(first, "packages/a/node_modules"))).toBe(false);
+
+		// A spare outlives the 15-minute lock window and is kept like a seed.
+		const later = Date.now() + 60 * 60_000;
+		expect(pruneDependencySeeds(config, later, 24 * 60 * 60_000)).toEqual([]);
+
+		const next = checkout("next", false);
+		expect(restoreDependencySeeds(next, config)).toBe(1);
+		// Same inode: the spare was moved in, not cloned or reinstalled.
+		expect(statSync(join(next, "node_modules/dep/index.js")).ino).toBe(inode);
+		expect(existsSync(join(next, "packages/a/node_modules"))).toBe(true);
+		expect(readdirSync(dependencySeedsDir(config))).toHaveLength(1);
+	},
+);

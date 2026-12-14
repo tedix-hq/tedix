@@ -21,6 +21,8 @@ import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { beginFileLock } from "./local-file-lock";
 import { runFolderSettled } from "./lane-run-guard";
 import { leaseMayBeLive } from "./lane-dispatch-skips";
+import { recycleDependencyFolders } from "./lane-dependency-seed";
+import { tedixConfigDir } from "./lane-retention";
 import {
 	type Receipt,
 	readLaneReceipts,
@@ -760,6 +762,9 @@ export async function cleanupLaneWorktree(
 				await run(source, lockLaneWorktreeArgs(destination));
 			return false;
 		}
+		try {
+			recycleDependencyFolders(destination, tedixConfigDir(process.env));
+		} catch {}
 		await rm(destination, { recursive: true, force: true, maxRetries: 3 });
 	} catch {
 		if (lock !== undefined)
