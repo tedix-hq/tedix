@@ -832,3 +832,34 @@ export function executorBackoff(
 		backoffStartedAt: now,
 	};
 }
+
+/**
+ * The tool stayed too slow to answer through its own retries. Pause the lane
+ * briefly (1, 2, 4 … 15 min) instead of trying the next ready item against
+ * the same slow tool; a later successful preparation clears the pause. A
+ * longer backoff already in place is kept.
+ */
+export function unavailableBackoff(
+	previous: BudgetSnapshot | undefined,
+	now = Date.now(),
+): BudgetSnapshot {
+	if (
+		(previous?.backoffUntil ?? 0) > now &&
+		previous?.backoffKind !== "preparation"
+	)
+		return previous!;
+	const consecutiveLimits = (previous?.consecutiveLimits ?? 0) + 1;
+	const duration = Math.min(
+		15 * 60_000,
+		60_000 * 2 ** Math.min(consecutiveLimits - 1, 4),
+	);
+	return {
+		...previous,
+		source: "error",
+		observedAt: now,
+		consecutiveLimits,
+		backoffKind: "preparation",
+		backoffUntil: Math.max(previous?.backoffUntil ?? 0, now + duration),
+		backoffStartedAt: now,
+	};
+}

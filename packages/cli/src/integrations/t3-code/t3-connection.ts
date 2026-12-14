@@ -75,6 +75,7 @@ export class T3Connection {
 	private socket: WebSocket | undefined;
 	private connecting: Promise<WebSocket> | undefined;
 	private auth: { sessionId: string; token: string } | undefined;
+	private issuing: Promise<{ sessionId: string; token: string }> | undefined;
 	private readonly pending = new Map<string, Pending>();
 	private nextId = 0;
 	private readonly shell = new Map<string, T3ShellThread>();
@@ -166,20 +167,41 @@ export class T3Connection {
 		return this.connecting;
 	}
 
-	close() {
+	/**
+	 * Close the socket. The bearer stays for the next connection unless
+	 * `revoke` is set: issuing one spawns the T3 CLI, which a busy T3 may not
+	 * answer, so a dispatcher reuses one bearer across runs.
+	 */
+	close({ revoke = true }: { revoke?: boolean } = {}) {
 		clearTimeout(this.idleTimer);
 		const socket = this.socket;
 		this.drop("T3 connection closed");
 		socket?.close();
+		if (!revoke) return;
 		const auth = this.auth;
 		this.auth = undefined;
 		if (auth) void this.deps.revoke(auth.sessionId).catch(() => {});
 	}
 
+	/** This connection's bearer, issued once and reused until T3 rejects it. */
+	async bearer() {
+		if (!this.auth) {
+			this.issuing ??= this.deps.issue().finally(() => {
+				this.issuing = undefined;
+			});
+			this.auth = await this.issuing;
+		}
+		return this.auth.token;
+	}
+
+	/** A rejected upgrade usually means the bearer expired or was revoked. */
+	rejected(token: string) {
+		if (this.auth?.token === token) this.auth = undefined;
+	}
+
 	private async open() {
 		const endpoint = await this.deps.endpoint();
-		this.auth ??= await this.deps.issue();
-		const token = this.auth.token;
+		const token = await this.bearer();
 		return new Promise<WebSocket>((resolve, reject) => {
 			const socket = new WebSocket(endpoint, {
 				headers: { Authorization: `Bearer ${token}` },
@@ -211,8 +233,7 @@ export class T3Connection {
 			socket.onerror = () => {
 				clearTimeout(opening);
 				if (this.socket !== socket) {
-					// A rejected upgrade usually means the bearer expired or was revoked.
-					this.auth = undefined;
+					this.rejected(token);
 					reject(new T3Unavailable("T3 server is unreachable"));
 				}
 			};
@@ -306,7 +327,8 @@ export class T3Connection {
 		clearTimeout(this.idleTimer);
 		if (this.holders > 0 || this.pending.size > 0) return;
 		this.idleTimer = setTimeout(() => {
-			if (this.holders === 0 && this.pending.size === 0) this.close();
+			if (this.holders === 0 && this.pending.size === 0)
+				this.close({ revoke: false });
 		}, idleClose);
 		(this.idleTimer as { unref?: () => void }).unref?.();
 	}

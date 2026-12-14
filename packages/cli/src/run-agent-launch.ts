@@ -17,6 +17,7 @@ import {
 import { BOOTSTRAP_AWAITING_APPROVAL } from "./external-agent-gateway";
 import { laneAgentExecutable } from "./lane-agent";
 import { AgentUnavailable } from "./agent-unavailable";
+import { unavailableBackoff } from "./scheduler-pacing";
 import { isDevinSessionBusy } from "./devin-lane-thread";
 import { RUN_HEARTBEAT_FILE } from "./supervise-runners";
 import type { LaneObservation } from "./lane-telemetry";
@@ -191,6 +192,18 @@ export async function launchRunAgent(
 				) {
 					runner.recordLimit(executor, String(error), "preparation");
 					runner.ownToolUnavailableSince ??= Date.now();
+				}
+				if (!adopted && error instanceof AgentUnavailable) {
+					const next = unavailableBackoff(runner.budgets[executor]);
+					if (next !== runner.budgets[executor]) {
+						runner.budgets[executor] = next;
+						runner.saveBudgets();
+						runner.log(
+							"executor-backoff",
+							item.id,
+							`${executor} did not answer; pausing this lane until ${new Date(next.backoffUntil!).toISOString()}`,
+						);
+					}
 				}
 				throw error;
 			});

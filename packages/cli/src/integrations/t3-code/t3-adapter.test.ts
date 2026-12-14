@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 import { t3AgentIdentity } from "./t3-adapter";
-import { T3Unavailable } from "./t3-connection";
+import { T3Connection, T3Unavailable } from "./t3-connection";
 import {
 	isCompatibleT3Version,
 	isT3StatementFailure,
@@ -166,4 +166,48 @@ it("treats T3's store failure as retryable and keeps the logged cause", () => {
 	expect(
 		t3CliFailure(["thread", "send"], "Thread not found"),
 	).not.toBeInstanceOf(T3Unavailable);
+});
+
+it("reuses one T3 bearer across reconnects and drops it only when T3 rejects it", async () => {
+	const accepted = new Set(["token-1", "token-2"]);
+	const server = Bun.serve({
+		port: 0,
+		fetch(request, server) {
+			const token = request.headers.get("authorization")?.slice(7) ?? "";
+			if (!accepted.has(token)) return new Response(null, { status: 401 });
+			return server.upgrade(request) ? undefined : new Response(null);
+		},
+		websocket: { message() {} },
+	});
+	const issued: string[] = [];
+	const revoked: string[] = [];
+	const connection = new T3Connection({
+		endpoint: async () => new URL(`ws://127.0.0.1:${server.port}/ws`),
+		issue: async () => {
+			const token = `token-${issued.length + 1}`;
+			issued.push(token);
+			return { sessionId: token, token };
+		},
+		revoke: async (sessionId) => {
+			revoked.push(sessionId);
+		},
+	});
+	try {
+		await connection.connect();
+		// An idle close between runs keeps the bearer, so the next run spawns no T3 CLI.
+		connection.close({ revoke: false });
+		await connection.connect();
+		expect(issued).toEqual(["token-1"]);
+		expect(revoked).toEqual([]);
+		connection.close({ revoke: false });
+		accepted.delete("token-1");
+		await expect(connection.connect()).rejects.toBeInstanceOf(T3Unavailable);
+		await new Promise((done) => setTimeout(done, 1_100));
+		await connection.connect();
+		expect(issued).toEqual(["token-1", "token-2"]);
+	} finally {
+		connection.close();
+		server.stop(true);
+	}
+	expect(revoked).toEqual(["token-2"]);
 });

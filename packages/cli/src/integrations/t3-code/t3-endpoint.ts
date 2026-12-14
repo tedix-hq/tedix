@@ -5,7 +5,7 @@ import { z } from "zod";
 import { laneChildEnv } from "../../lane-child-env";
 import { agentProcess } from "../../agent-process";
 import { T3Connection, T3Unavailable } from "./t3-connection";
-import { id, sessionSchema } from "./t3-schemas";
+import { sessionSchema } from "./t3-schemas";
 
 export const minimumT3Version = "0.1.13";
 const minimumT3VersionParts = [0, 1, 13] as const;
@@ -23,6 +23,13 @@ export function isCompatibleT3Version(raw: string): boolean {
 	return true;
 }
 export const requestTimeout = 15_000;
+/**
+ * A start-up call (version check, bearer) spawns the T3 CLI, which waits on
+ * T3's busy store; it gets longer than a read before the run is skipped.
+ */
+const startupTimeout = 60_000;
+/** The CLI version only changes on an upgrade, so check it this seldom. */
+const versionCheckTtl = 15 * 60_000;
 /** One bearer per runner process; T3 closes the socket when it expires. */
 const sessionTtl = "12h";
 
@@ -36,18 +43,23 @@ export function t3Command(env = process.env) {
 	);
 }
 
-export async function t3Cli(args: string[], cwd?: string, input?: string) {
+export async function t3Cli(
+	args: string[],
+	cwd?: string,
+	input?: string,
+	timeoutMs = requestTimeout,
+) {
 	const result = await agentProcess(t3Command(), args, {
 		cwd,
 		env: laneChildEnv(),
-		timeoutMs: requestTimeout,
+		timeoutMs,
 		input,
 	});
 	if (result.error?.code === "ENOENT")
 		throw Object.assign(new Error("T3 CLI is missing"), { code: "ENOENT" });
 	if (result.error?.code === "ETIMEDOUT" || result.signal)
 		throw new T3Unavailable(
-			`T3 ${args.slice(0, 2).join(" ")} did not answer within ${requestTimeout / 1000} s`,
+			`T3 ${args.slice(0, 2).join(" ")} did not answer within ${timeoutMs / 1000} s`,
 		);
 	if (result.error) throw result.error;
 	if (result.status !== 0) throw t3CliFailure(args, result.stderr);
@@ -93,12 +105,26 @@ export function t3CliFailure(args: string[], stderr: string) {
 	);
 }
 
-async function resolveT3Endpoint() {
-	const version = await t3Cli(["--version"]);
-	if (!isCompatibleT3Version(version))
-		throw new Error(
-			`T3 CLI ${minimumT3Version} or newer required (found ${version || "unknown"})`,
+let cliChecked: { key: string; at: number } | undefined;
+
+async function resolveT3Endpoint(key: string) {
+	if (
+		!cliChecked ||
+		cliChecked.key !== key ||
+		Date.now() - cliChecked.at > versionCheckTtl
+	) {
+		const version = await t3Cli(
+			["--version"],
+			undefined,
+			undefined,
+			startupTimeout,
 		);
+		if (!isCompatibleT3Version(version))
+			throw new Error(
+				`T3 CLI ${minimumT3Version} or newer required (found ${version || "unknown"})`,
+			);
+		cliChecked = { key, at: Date.now() };
+	}
 	const root = process.env.T3CODE_HOME || join(homedir(), ".t3");
 	let runtime: { origin: string; serverVersion: string };
 	try {
@@ -137,7 +163,7 @@ export let endpointCache:
 	| { url: URL; version: string; at: number; key: string }
 	| undefined;
 
-/** The version check spawns the T3 CLI, so reuse a recent answer. */
+/** Re-read T3's advertised server each minute; the CLI check is cached longer. */
 export async function t3Endpoint() {
 	const key = JSON.stringify([t3Command(), process.env.T3CODE_HOME]);
 	if (
@@ -145,33 +171,38 @@ export async function t3Endpoint() {
 		endpointCache.key !== key ||
 		Date.now() - endpointCache.at > 60_000
 	) {
-		const resolved = await resolveT3Endpoint();
+		const resolved = await resolveT3Endpoint(key);
 		endpointCache = { ...resolved, at: Date.now(), key };
 	}
 	return new URL(endpointCache.url);
 }
 
-/** Shared by every thread this process drives; see T3Connection. */
+/** Shared by every thread this process drives, with one bearer; see T3Connection. */
 export const connection = new T3Connection({
 	endpoint: t3Endpoint,
 	async issue() {
 		try {
 			return sessionSchema.parse(
 				JSON.parse(
-					await t3Cli([
-						"auth",
-						"session",
-						"issue",
-						"--ttl",
-						sessionTtl,
-						"--label",
-						"Tedix runner",
-						"--scope",
-						"orchestration:read",
-						"--scope",
-						"orchestration:operate",
-						"--json",
-					]),
+					await t3Cli(
+						[
+							"auth",
+							"session",
+							"issue",
+							"--ttl",
+							sessionTtl,
+							"--label",
+							"Tedix runner",
+							"--scope",
+							"orchestration:read",
+							"--scope",
+							"orchestration:operate",
+							"--json",
+						],
+						undefined,
+						undefined,
+						startupTimeout,
+					),
 				),
 			);
 		} catch (error) {
@@ -189,8 +220,8 @@ export const connection = new T3Connection({
 });
 
 /**
- * Requests share this process's T3 connection. A snapshot of a stream still uses
- * a temporary client with only orchestration access.
+ * Requests share this process's T3 connection. A snapshot of a stream opens a
+ * temporary socket with that connection's bearer, so it spawns no T3 CLI.
  */
 export async function t3Rpc(
 	endpoint: URL,
@@ -199,71 +230,57 @@ export async function t3Rpc(
 	mode: "read" | "snapshot" | "write" = "read",
 ) {
 	if (mode !== "snapshot") return connection.request(tag, payload);
-	const auth = z
-		.object({ sessionId: id, token: z.string().min(1) })
-		.parse(
-			JSON.parse(
-				await t3Cli([
-					"auth",
-					"session",
-					"issue",
-					"--ttl",
-					"1m",
-					"--label",
-					"Tedix runner",
-					"--scope",
-					"orchestration:read",
-					"--json",
-				]),
-			),
+	const token = await connection.bearer();
+	return await new Promise<unknown>((resolve, reject) => {
+		let opened = false;
+		const socket = new WebSocket(endpoint, {
+			headers: { Authorization: `Bearer ${token}` },
+		});
+		const finish = (error?: string, value?: unknown, unavailable = true) => {
+			clearTimeout(timer);
+			socket.onclose = null;
+			socket.close();
+			if (error)
+				reject(unavailable ? new T3Unavailable(error) : new Error(error));
+			else resolve(value);
+		};
+		const timer = setTimeout(
+			() => finish("T3 server did not answer"),
+			requestTimeout,
 		);
-	try {
-		return await new Promise<unknown>((resolve, reject) => {
-			const socket = new WebSocket(endpoint, {
-				headers: { Authorization: `Bearer ${auth.token}` },
-			});
-			const finish = (error?: string, value?: unknown, unavailable = true) => {
-				clearTimeout(timer);
-				socket.onclose = null;
-				socket.close();
-				if (error)
-					reject(unavailable ? new T3Unavailable(error) : new Error(error));
-				else resolve(value);
-			};
-			const timer = setTimeout(
-				() => finish("T3 server did not answer"),
-				requestTimeout,
+		socket.onopen = () => {
+			opened = true;
+			socket.send(
+				JSON.stringify({
+					_tag: "Request",
+					id: "1",
+					tag,
+					payload,
+					headers: [],
+				}),
 			);
-			socket.onopen = () =>
-				socket.send(
-					JSON.stringify({
-						_tag: "Request",
-						id: "1",
-						tag,
-						payload,
-						headers: [],
-					}),
-				);
-			socket.onmessage = ({ data }) => {
-				try {
-					const message = JSON.parse(String(data));
-					if (message.requestId !== "1") return;
-					if (message._tag === "Exit")
-						return message.exit?._tag === "Success"
-							? finish(undefined, message.exit.value)
-							: finish(`T3 server refused ${tag}`, undefined, false);
-					if (message._tag === "Chunk" && mode === "snapshot")
-						finish(undefined, message.values?.[0]);
-				} catch {
-					finish("T3 server returned an invalid response", undefined, false);
-				}
-			};
-			socket.onerror = () => finish("T3 server is unreachable");
-			socket.onclose = () => finish("T3 server closed the connection");
-		});
-	} finally {
-		await t3Cli(["auth", "session", "revoke", auth.sessionId]).catch(() => {
-			// The bearer expires after one minute even if revocation is unreachable.
-		});
-	}
+		};
+		socket.onmessage = ({ data }) => {
+			try {
+				const message = JSON.parse(String(data));
+				if (message.requestId !== "1") return;
+				if (message._tag === "Exit")
+					return message.exit?._tag === "Success"
+						? finish(undefined, message.exit.value)
+						: finish(`T3 server refused ${tag}`, undefined, false);
+				if (message._tag === "Chunk" && mode === "snapshot")
+					finish(undefined, message.values?.[0]);
+			} catch {
+				finish("T3 server returned an invalid response", undefined, false);
+			}
+		};
+		socket.onerror = () => {
+			if (!opened) connection.rejected(token);
+			finish("T3 server is unreachable");
+		};
+		socket.onclose = () => finish("T3 server closed the connection");
+	});
 }
+
+// The bearer outlives idle sockets; revoke it once this process has nothing left to do.
+process.once("beforeExit", () => connection.close());
