@@ -22,8 +22,8 @@ the same data as JSON.
 
 Automatic cleanup runs at supervisor start and at settlement deadlines. Regenerable folders
 (node_modules, dist, build, …) leave a settled run's worktree an hour after it
-settles; a settled run folder expires after 3 days and any idle run folder
-after 7, with unpushed commits kept as a restore point for 90 days; logs
+settles; a settled run folder expires after 3 days, or after 7 idle days
+for a deferred run whose Attempt ended. Unpushed commits are kept as a restore point for 90 days; logs
 rotate at 10 MiB keeping 10 backups. Archives without a settlement time
 expire after 14 days. A live Attempt or a live process keeps its folder.
 When free disk falls within 50 GB of the 150 GB runner floor, settled run

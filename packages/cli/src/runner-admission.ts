@@ -23,6 +23,7 @@ import {
 } from "./lane-dispatch-skips";
 import { type RunnerDeps } from "./runner-deps";
 import { MIN_FREE_DISK_BYTES } from "./lane-worktree";
+import { tryRunFolderLock } from "./lane-run-guard";
 import type { WorkRunner } from "./runner-serve";
 
 /**
@@ -206,8 +207,20 @@ export class RunnerAdmission {
 			);
 			return;
 		}
-		this.host.preparing.add(candidate.id);
+		// Supervisor retention runs outside this process's maintenance queue.
+		// Hold the same lock from before checkout selection through settlement.
+		let folderLock;
 		try {
+			folderLock = tryRunFolderLock(this.host.directory, candidate.id);
+			if (!folderLock) {
+				this.host.log(
+					"cleanup-wait",
+					candidate.id,
+					"Run folder is in use; retrying next pass",
+				);
+				return;
+			}
+			this.host.preparing.add(candidate.id);
 			await this.host.prepareAndRun(
 				candidate,
 				reservation,
@@ -216,6 +229,13 @@ export class RunnerAdmission {
 				reads,
 			);
 		} finally {
+			// Settle-time cleanup may outlast the run slot. Keep its folder
+			// locked until the last async removal finishes.
+			if (folderLock && this.host.maintenance.has(candidate.id))
+				void this.host.maintenance
+					.settled(candidate.id)
+					.then(folderLock.release);
+			else folderLock?.release();
 			this.host.finishPreparation(candidate.id);
 			reservation.release();
 		}

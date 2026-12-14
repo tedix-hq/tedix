@@ -1,4 +1,5 @@
 import type { RunnerLog } from "./runner-log";
+import { runFolderSettled, tryRunFolderLock } from "./lane-run-guard";
 import type { ServeOptions } from "./lane-serve-options";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
@@ -331,6 +332,7 @@ export class RunMaintenance {
 		this.archiveRun(run, itemId);
 	}
 	private archiveRun(run: string, itemId: string) {
+		if (!runFolderSettled(run)) return;
 		const archive = join(this.directory, "archive");
 		mkdirSync(archive, { recursive: true, mode: 0o700 });
 		renameSync(run, join(archive, `${basename(run)}-${Date.now()}`));
@@ -348,6 +350,7 @@ export class RunMaintenance {
 				return;
 			const recovery = join(run, name);
 			if (!name.startsWith("repo.orphan-") || !staleFolder(recovery)) continue;
+			if (!runFolderSettled(run)) return;
 			await rm(recovery, { recursive: true, force: true });
 			this.log("recovery-removed", itemId, recovery);
 		}
@@ -789,10 +792,13 @@ export class RunMaintenance {
 	}
 	private queueCleanup(receipt: Receipt, ownRun = false) {
 		if (this.tasks.has(receipt.itemId)) return;
-		this.trackCleanup(receipt.itemId, () =>
-			this.cleanupWorktree(receipt, { ownRun }).catch((error) =>
-				this.log("cleanup-deferred", receipt.itemId, String(error)),
-			),
+		this.trackCleanup(
+			receipt.itemId,
+			() =>
+				this.cleanupWorktree(receipt, { ownRun }).catch((error) =>
+					this.log("cleanup-deferred", receipt.itemId, String(error)),
+				),
+			ownRun,
 		);
 	}
 	/**
@@ -837,8 +843,17 @@ export class RunMaintenance {
 				this.t3ThreadSweep = undefined;
 			});
 	}
-	private trackCleanup(itemId: string, cleanup: () => Promise<void>) {
-		const task = cleanup().finally(() => this.tasks.delete(itemId));
+	private trackCleanup(
+		itemId: string,
+		cleanup: () => Promise<void>,
+		ownRun = false,
+	) {
+		const lock = ownRun ? undefined : tryRunFolderLock(this.directory, itemId);
+		if (!ownRun && !lock) return Promise.resolve();
+		const task = cleanup().finally(() => {
+			lock?.release();
+			this.tasks.delete(itemId);
+		});
 		this.tasks.set(itemId, task);
 		return task;
 	}

@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -13,6 +13,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cleanupLaneWorktree } from "./lane-worktree";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { createRestorePoint, runRetention } from "./lane-retention";
+import { tryRunFolderLock } from "./lane-run-guard";
 
 /**
  * MUST spawn git with {@link detachedGitEnv}: the pre-push hook runs suites
@@ -82,37 +83,62 @@ function envOf(f: Fixture): NodeJS.ProcessEnv {
 }
 
 describe("runRetention compaction", () => {
-	test("a live Attempt keeps its run folder and regenerable dirs", async () => {
+	test("an unsettled Attempt keeps its idle folder after its process exits", async () => {
 		const f = fixture({ settled: false });
 		const repo = join(f.runsDir, `${ITEM}-1`, "repo");
 		mkdirSync(join(repo, "node_modules"));
 		writeFileSync(join(repo, "node_modules", "x"), "x");
-		// A detached child leads its own process group, so kill(-pid, 0) sees it.
-		const child = spawn("sleep", ["30"], { detached: true });
-		try {
-			writeFileSync(
-				join(f.dispatcherDir, `${ITEM}-1.json`),
-				JSON.stringify({ phase: "running", pid: child.pid, repo }),
-			);
-			const report = await runRetention({
-				env: envOf(f),
-				now: Date.now() + 10 * DAY,
-			});
-			expect(report.compactedDirs).toBe(0);
-			expect(report.expiredRuns).toBe(0);
-			expect(existsSync(join(repo, "node_modules", "x"))).toBe(true);
-		} finally {
-			if (child.pid) {
-				try {
-					process.kill(-child.pid, "SIGKILL");
-				} catch {}
-				child.kill("SIGKILL");
-			}
-		}
+		const report = await runRetention({
+			env: envOf(f),
+			now: Date.now() + 10 * DAY,
+		});
+		expect(report.compactedDirs).toBe(0);
+		expect(report.expiredRuns).toBe(0);
+		expect(existsSync(join(repo, "node_modules", "x"))).toBe(true);
 	});
 });
 
 describe("runRetention expiry", () => {
+	test("keeps a checkout claimed by a retry before it replaces the settled receipt", async () => {
+		const f = fixture();
+		const lock = tryRunFolderLock(f.dispatcherDir, ITEM)!;
+		try {
+			const report = await runRetention({
+				env: envOf(f),
+				freeDiskBytes: () => 0,
+			});
+			expect(report.expiredRuns).toBe(0);
+			expect(existsSync(join(f.runsDir, `${ITEM}-1`, "repo", ".git"))).toBe(
+				true,
+			);
+		} finally {
+			lock.release();
+		}
+	});
+
+	test("rechecks settlement after the child exits and before deleting a reused checkout", async () => {
+		const f = fixture();
+		const repo = join(f.runsDir, `${ITEM}-1`, "repo");
+		const report = await runRetention({
+			env: envOf(f),
+			now: Date.now() + 4 * DAY,
+			inUseCheckout: () => {
+				writeFileSync(
+					join(f.dispatcherDir, `${ITEM}-2.json`),
+					JSON.stringify({ phase: "settling", repo }),
+				);
+				return false;
+			},
+		});
+		expect(report.protectedRuns.join()).toContain(
+			"run settlement is not confirmed",
+		);
+		expect(report.expiredRuns).toBe(0);
+		expect(git(repo, ["rev-parse", "HEAD"])).toBe(
+			git(f.source, ["rev-parse", "HEAD"]),
+		);
+	});
+
 	test("keeps a checkout if the required Git bundle cannot be written", async () => {
 		const f = fixture();
 		const repo = join(f.runsDir, `${ITEM}-1`, "repo");

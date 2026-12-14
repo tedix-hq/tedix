@@ -19,6 +19,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { beginFileLock } from "./local-file-lock";
+import { runFolderSettled } from "./lane-run-guard";
 import { leaseMayBeLive } from "./lane-dispatch-skips";
 import {
 	type Receipt,
@@ -535,6 +536,12 @@ export async function cleanupLaneWorktree(
 	preserve?: () => Promise<unknown>,
 ): Promise<boolean> {
 	let failure = "";
+	const canRemove = () => {
+		if (runFolderSettled(dirname(destination))) return true;
+		refused("run settlement is not confirmed");
+		return false;
+	};
+	if (!canRemove()) return false;
 	const run = async (repo: string, args: string[]) => {
 		try {
 			return await promisify(execFile)("git", ["-C", repo, ...args], {
@@ -627,6 +634,7 @@ export async function cleanupLaneWorktree(
 			refused("saving the files of a checkout Git no longer knows failed");
 			return false;
 		}
+		if (!canRemove()) return false;
 		await rm(destination, { recursive: true, force: true });
 		// The registration of a half-deleted checkout may outlive its folder.
 		await withLaneWorktreeLock(source, "worktree prune", () =>
@@ -747,6 +755,11 @@ export async function cleanupLaneWorktree(
 	// lock, and drop its registration with one prune. Retries cover a leaked
 	// installer that recreates ignored files during removal.
 	try {
+		if (!canRemove()) {
+			if (lock !== undefined)
+				await run(source, lockLaneWorktreeArgs(destination));
+			return false;
+		}
 		await rm(destination, { recursive: true, force: true, maxRetries: 3 });
 	} catch {
 		if (lock !== undefined)

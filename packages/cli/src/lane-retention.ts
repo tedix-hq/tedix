@@ -28,6 +28,7 @@ import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
+import { runFolderSettled, tryRunFolderLock } from "./lane-run-guard";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import {
@@ -63,7 +64,7 @@ export interface RetentionConfig {
 	compactAfterMs: number;
 	/** A settled run folder is removed after this long. */
 	expireAfterMs: number;
-	/** Any run folder with no activity for this long is removed. */
+	/** A deferred run whose Attempt ended is removed after this long idle. */
 	idleMs: number;
 	/** Restore points under `~/.tedix/restore-points` are kept this long. */
 	restoreKeepMs: number;
@@ -325,8 +326,6 @@ function alive(pid: number): boolean {
 
 const LIVE_PHASES = new Set(["preparing", "admitted", "running", "settling"]);
 const TERMINAL_PHASES = new Set(["settled", "failed"]);
-/** A receipt this fresh may belong to a dispatcher mid-restart. */
-const LIVE_RECEIPT_GRACE_MS = 30 * 60_000;
 const EXPIRED_SUFFIX = /\.expired-\d+$/;
 const RUN_CHECKOUT =
 	/^(?:repo|task)(?:-\d+)?$|^repo\.orphan-|^lane-[a-f0-9-]{36}$/;
@@ -376,12 +375,6 @@ function readReceipts(dispatcherDir: string): RunReceipt[] {
 		});
 	}
 	return receipts;
-}
-
-function receiptLive(receipt: RunReceipt, now: number): boolean {
-	if (!receipt.phase || !LIVE_PHASES.has(receipt.phase)) return false;
-	if (receipt.pid !== undefined) return alive(receipt.pid);
-	return now - receipt.mtimeMs < LIVE_RECEIPT_GRACE_MS;
 }
 
 /** Newest mtime under `root`, pruning regenerable folders, `.git` and trash. */
@@ -736,7 +729,7 @@ interface RunnerPlan {
 	liveRunDirs: Set<string>;
 }
 
-function planRunner(dispatcherDir: string, now: number): RunnerPlan {
+function planRunner(dispatcherDir: string): RunnerPlan {
 	const receipts = new Map<string, RunReceipt>();
 	const liveNames = new Set<string>();
 	const liveRunDirs = new Set<string>();
@@ -747,7 +740,11 @@ function planRunner(dispatcherDir: string, now: number): RunnerPlan {
 		const actualRun =
 			runPath && dirname(runPath) === runsDir ? runPath : undefined;
 		if (actualRun) receipts.set(basename(actualRun), receipt);
-		if (!receiptLive(receipt, now)) continue;
+		if (
+			!LIVE_PHASES.has(receipt.phase ?? "") &&
+			!(receipt.pid && alive(receipt.pid))
+		)
+			continue;
 		liveNames.add(receipt.name);
 		if (actualRun) liveRunDirs.add(actualRun);
 	}
@@ -869,6 +866,7 @@ export async function runRetention({
 		dirs: string[],
 		plannedCompaction: Set<string>,
 	): Promise<number | undefined> => {
+		if (!runFolderSettled(runDir)) return;
 		const skip = new Set(plannedCompaction);
 		const checkouts: { path: string; source: string }[] = [];
 		const stash: string[] = [];
@@ -903,6 +901,7 @@ export async function runRetention({
 				)
 					return;
 			}
+			if (!runFolderSettled(runDir)) return;
 			for (const path of stash) {
 				stashRunFolder(path, name, configDir, now);
 				report.restorePoints++;
@@ -949,7 +948,13 @@ export async function runRetention({
 		pressureCandidates.sort((a, b) => a.settledAt - b.settledAt);
 		for (const { runsDir, name, runDir } of pressureCandidates) {
 			if (pressure.freeAfter >= target) break;
+			let lock;
 			try {
+				if (
+					apply &&
+					!(lock = tryRunFolderLock(dirname(runsDir), name.slice(0, 36)))
+				)
+					continue;
 				if (await pathInUse(runDir)) {
 					report.protectedRuns.push(`${name}: a process still uses it`);
 					continue;
@@ -968,15 +973,18 @@ export async function runRetention({
 				report.errors.push(
 					`${name}: ${(error as Error).message?.slice(0, 200)}`,
 				);
+			} finally {
+				lock?.release();
 			}
 			pressure.freeAfter = free();
 		}
 	};
 	for (const dispatcherDir of runners) {
-		const plan = planRunner(dispatcherDir, now);
+		const plan = planRunner(dispatcherDir);
 		const archiveDir = join(dispatcherDir, "archive");
 		for (const name of runDirectories(plan.runsDir)) {
 			const runDir = join(plan.runsDir, name);
+			let lock;
 			try {
 				if (EXPIRED_SUFFIX.test(name)) {
 					const bytes = await measure(runDir);
@@ -988,17 +996,26 @@ export async function runRetention({
 				if (plan.liveNames.has(name) || plan.liveRunDirs.has(resolve(runDir)))
 					continue;
 				const receipt = plan.receipts.get(name);
+				if (!receipt) continue;
 				const settledAt = settledTime(receipt);
 				const activity =
-					settledAt ?? Math.max(newestActivity(runDir), receipt?.mtimeMs ?? 0);
+					settledAt ?? Math.max(newestActivity(runDir), receipt.mtimeMs);
 				const compact = now - activity >= config.compactAfterMs;
 				const expire =
 					settledAt !== undefined
 						? now - settledAt >= config.expireAfterMs
 						: now - activity >= config.idleMs;
-				if ((compact || expire) && (await pathInUse(runDir))) {
-					report.protectedRuns.push(`${name}: a process still uses it`);
-					continue;
+				if (compact || expire) {
+					if (
+						apply &&
+						!(lock = tryRunFolderLock(dispatcherDir, name.slice(0, 36)))
+					)
+						continue;
+					if (!runFolderSettled(runDir)) continue;
+					if (await pathInUse(runDir)) {
+						report.protectedRuns.push(`${name}: a process still uses it`);
+						continue;
+					}
 				}
 				const dirs = runDirectories(runDir);
 				const plannedCompaction = new Set<string>();
@@ -1050,6 +1067,8 @@ export async function runRetention({
 				report.errors.push(
 					`${name}: ${(error as Error).message?.slice(0, 200)}`,
 				);
+			} finally {
+				lock?.release();
 			}
 		}
 
