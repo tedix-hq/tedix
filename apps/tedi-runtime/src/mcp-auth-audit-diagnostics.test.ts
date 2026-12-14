@@ -4,11 +4,8 @@ import {
 	encodeTediMcpCaller,
 	TEDI_MCP_AUTH_CONTEXT_HEADER,
 } from "./mcp-authorization";
-import {
-	handleMcp,
-	rejectUnauthorizedToolCall,
-	type AgentMcpTools,
-} from "./mcp-mount";
+import { handleMcp, type AgentMcpTools } from "./mcp-mount";
+import { rejectUnauthorizedToolCall } from "./mcp-tool-authorization";
 
 const originalError = console.error;
 const failures: unknown[][] = [];

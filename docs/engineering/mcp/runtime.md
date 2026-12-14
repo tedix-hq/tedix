@@ -326,7 +326,7 @@ that release workflow has no automatic publication trigger.
 ## Tedi MCP Server
 
 Every tedi exposes `{slug}.tedi.tedix.dev/mcp` on the same transport. Tools are
-registered in `apps/tedi-runtime/src/mcp-mount.ts` (conversation tools,
+registered in `apps/tedi-runtime/src/platform-tools.ts` (conversation tools,
 `run_tedi_turn`, peer messaging, workspace/repo, workstation, artifacts,
 `cron`, approvals). Scopes follow `tedi:<category>.<action>`.
 

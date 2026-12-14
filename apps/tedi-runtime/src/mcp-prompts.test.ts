@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import {
 	deriveTediPromptDescriptors,
 	registerTediPrompts,
-} from "./mcp-prompts";
+} from "./tedi-prompts";
 
 assert.deepEqual(
 	deriveTediPromptDescriptors({

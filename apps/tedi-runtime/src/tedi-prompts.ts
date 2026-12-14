@@ -1,5 +1,9 @@
 import type { createMcpServer } from "@tedix/mcp-shared/server";
-import { artifactFileContent } from "./mcp-artifact-resources";
+import type {
+	McpCompletionRequest,
+	McpCompletionResult,
+} from "@tedix/mcp-shared/transport";
+import { artifactFileContent } from "./tedi-artifact-resources";
 import type { AgentMcpTools } from "./mcp-mount";
 
 /** Artifacts repo prefix that holds this tedi's MCP prompt files. */
@@ -175,4 +179,65 @@ export async function registerTediPrompts(
 			},
 		);
 	});
+}
+
+/**
+ * Argument autocompletion for the tedi's own tools.
+ * Candidates come from bounded reads the surface already owns:
+ * `session_key`/`conversationId` from the conversation summaries, artifact
+ * `path`/`prefix` from the Artifacts repo listing. Best-effort — a failed
+ * candidate read degrades to no suggestions, never an error.
+ */
+export function buildTediCompletionHandler(
+	tools: Pick<AgentMcpTools, "conversationsList" | "listArtifactFiles">,
+): (input: McpCompletionRequest) => Promise<McpCompletionResult> {
+	const pick = (
+		values: Array<string | null | undefined>,
+		partial: string,
+	): McpCompletionResult => ({
+		values: [
+			...new Set(
+				values.filter(
+					(value): value is string =>
+						typeof value === "string" && value.length > 0,
+				),
+			),
+		]
+			.filter((value) => value.toLowerCase().startsWith(partial))
+			.slice(0, 25),
+	});
+	return async ({ argument }) => {
+		const argName = argument.name.trim().toLowerCase();
+		const partial = (argument.value ?? "").toLowerCase();
+		try {
+			if (argName === "session_key" || argName === "conversationid") {
+				const result = (await tools.conversationsList({ limit: 100 })) as {
+					conversations?: Array<{ sessionKey?: string }>;
+				};
+				return pick(
+					(result.conversations ?? []).map((entry) => entry.sessionKey),
+					partial,
+				);
+			}
+			if (
+				(argName === "path" || argName === "prefix") &&
+				tools.listArtifactFiles
+			) {
+				const result = (await tools.listArtifactFiles({ limit: 200 })) as {
+					// Live DO shape is a plain string[] of paths
+					// (listArtifactFilesTool in do.ts); tolerate object entries too.
+					files?: Array<string | { path?: string; name?: string }>;
+				};
+				return pick(
+					(result.files ?? []).map((file) =>
+						typeof file === "string" ? file : (file.path ?? file.name),
+					),
+					partial,
+				);
+			}
+		} catch {
+			// Best-effort completion: candidate-source failures yield no values.
+		}
+		return { values: [] };
+	};
 }

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { buildTediCompletionHandler } from "./mcp-mount";
+import { buildTediCompletionHandler } from "./tedi-prompts";
 
 const handler = buildTediCompletionHandler({
 	conversationsList: async () => ({

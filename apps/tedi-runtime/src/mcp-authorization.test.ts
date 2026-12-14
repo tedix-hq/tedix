@@ -14,9 +14,9 @@ import {
 import {
 	type AgentMcpTools,
 	handleMcp,
-	rejectUnauthorizedToolCall,
 	type TediMcpAuditEvent,
 } from "./mcp-mount";
+import { rejectUnauthorizedToolCall } from "./mcp-tool-authorization";
 
 const reader = {
 	method: "jwt" as const,
