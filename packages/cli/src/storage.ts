@@ -24,7 +24,7 @@ once per copy, and measuring stops after 40 s. --full walks everything with
 no time limit and counts shared APFS extents once.
 Clean reports what it freed as the change in free disk; --dry-run estimates
 it from private blocks and hardlinks. Clean stops starting new work after
-8 minutes and leaves the rest to the next pass. --json prints the same data
+6 minutes and leaves the rest to the next pass. --json prints the same data
 as JSON.
 
 Automatic cleanup runs at supervisor start, hourly and at settlement deadlines;
@@ -202,7 +202,8 @@ function summaryLine(report: RetentionReport): string {
 }
 
 /** `tedix storage clean` stops starting new work after this long. */
-const CLEAN_BUDGET_MS = 8 * 60_000;
+// A run folder already started can take about two more minutes to remove.
+const CLEAN_BUDGET_MS = 6 * 60_000;
 /** `tedix storage` stops measuring after this long. */
 const REPORT_BUDGET_MS = 40_000;
 /** A supervisor pass stops starting new work after this long. */
