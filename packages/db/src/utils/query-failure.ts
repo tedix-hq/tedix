@@ -40,6 +40,7 @@ const D1_SCHEMA_ERROR =
 const D1_INFRA_ERROR =
 	/^(?:D1 DB is overloaded(?:\. Please try again later\.)?|D1 DB storage operation exceeded timeout|database is locked|database reset|internal error|Network connection lost|query timed out|storage caused object to be reset|reset because its code was updated)$/i;
 const DB_IDENTIFIER = /^[a-z_][\w$.]{0,127}$/i;
+const PG_POOL_WAIT_TIMEOUT = "timeout exceeded when trying to connect";
 
 function diagnostics(error: unknown, timedOut: boolean) {
 	if (timedOut) return { dbMessage: "D1 identity read timed out" };
@@ -47,6 +48,9 @@ function diagnostics(error: unknown, timedOut: boolean) {
 	for (const cause of causes(error)) {
 		const { code, message, column, where } = cause;
 		if (typeof message !== "string") continue;
+		// pg-pool's own wait timeout: the query never reached Postgres.
+		if (message === PG_POOL_WAIT_TIMEOUT)
+			return { dbMessage: "Postgres pool wait timed out" };
 		if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) {
 			const safeMessage =
 				PG_PARAMETER_ERROR.test(message) || PG_SCHEMA_ERROR.test(message);
