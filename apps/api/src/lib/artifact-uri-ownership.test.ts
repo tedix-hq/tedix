@@ -11,19 +11,20 @@ const inspect = (uri: string | null | undefined) =>
 	inspectArtifactUriOwnership({ ...OWNER, uri });
 
 describe("inspectArtifactUriOwnership", () => {
-	it("accepts direct artifacts and exact-row legacy workstation keys", () => {
+	it("accepts direct artifacts and same-organization workstation keys", () => {
 		for (const uri of [
 			`r2://test-tedi-artifacts/${OWNER.tediId}/artifacts/deliverable/report.md`,
 			`r2://test-tedi-artifacts/${OWNER.tediId}/artifacts/deliverable/bundle/a/`,
-			`r2://test-tedi-artifacts/tedis/${OWNER.tediId}/workstations/coding/processes/p/terminal/stdout.log`,
-			`r2://tedi-storage/tedis/${OWNER.tediId}/workstations/coding/processes/p/terminal/stdout.log`,
+			`r2://test-tedi-artifacts/orgs/${OWNER.organizationId}/tedis/${PEER}/workstations/coding/processes/p/terminal/stdout.log`,
+			`r2://tedi-storage/orgs/${OWNER.organizationId}/tedis/${OWNER.tediId}/workstations/coding/processes/p/terminal/stdout.log`,
 		]) {
 			expect(inspect(uri)).toMatchObject({ kind: "owned-r2" });
 		}
 	});
 
-	it("denies cross-org, malformed peer, other-bucket, and foreign direct keys", () => {
+	it("denies cross-org, organization-less, malformed peer, other-bucket, and foreign direct keys", () => {
 		for (const uri of [
+			`r2://test-tedi-artifacts/tedis/${OWNER.tediId}/workstations/coding/processes/p/terminal/stdout.log`,
 			`r2://test-tedi-artifacts/orgs/org-2/tedis/${PEER}/workstations/coding/processes/p/terminal/evidence.json`,
 			`r2://test-tedi-artifacts/orgs/${OWNER.organizationId}/tedis/not-a-uuid/workstations/coding/processes/p/terminal/evidence.json`,
 			`r2://test-skill-artifacts/${OWNER.tediId}/artifacts/report.md`,

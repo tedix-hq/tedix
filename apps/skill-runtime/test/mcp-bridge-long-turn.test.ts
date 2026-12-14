@@ -380,7 +380,7 @@ test("workflow retries retain turn identity while different batches get distinct
 });
 
 for (const pending of [false, true]) {
-	test(`reserved tedi dispatch signs its ${pending ? "polled task" : "legacy run"} reference before returning the result`, async () => {
+	test(`reserved tedi dispatch signs its ${pending ? "polled task" : "settled run"} reference before returning the result`, async () => {
 		let runId = "";
 		let taskId = "";
 		const calls: string[] = [];
@@ -459,7 +459,7 @@ for (const pending of [false, true]) {
 		assert.equal(ref.executionEpoch, props.executionEpoch);
 		assert.equal(ref.stepName, workflow.stepName);
 		assert.equal(ref.attempt, 3);
-		assert.equal(ref.taskId, taskId);
+		assert.equal(ref.taskId, `tedi:tedi-1:${runId}`);
 		assert.equal(ref.runId, runId);
 		assert.equal(ref.sensitiveOutput, false);
 		const { signature, ...unsigned } = ref;

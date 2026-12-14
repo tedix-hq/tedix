@@ -372,7 +372,7 @@ async function tediToConfig(
 		id: tedi.id,
 		slug: tedi.slug,
 		displayName: tedi.displayName || tedi.name,
-		organizationId: tedi.organizationId || null,
+		organizationId: tedi.organizationId,
 		organizationDescopeTenantId: null,
 		ownerUserId: tedi.ownerUserId ?? null,
 		platformDomain,

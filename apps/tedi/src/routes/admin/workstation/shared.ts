@@ -447,7 +447,5 @@ export function r2PrefixForTedi(c: Context<AppEnv>): string {
 	const configured = c.get("r2Prefix");
 	if (typeof configured === "string" && configured) return configured;
 	const tediConfig = c.get("tediConfig");
-	return tediConfig.organizationId
-		? `orgs/${tediConfig.organizationId}/tedis/${tediConfig.id}`
-		: `tedis/${tediConfig.id}`;
+	return `orgs/${tediConfig.organizationId}/tedis/${tediConfig.id}`;
 }

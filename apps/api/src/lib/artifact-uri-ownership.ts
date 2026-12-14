@@ -50,7 +50,7 @@ function hasSafeKeyShape(key: string): boolean {
  * Same-organization peer workstation evidence is intentional: independent
  * tedis review one another's execution receipts. The organization segment is
  * therefore authoritative for `orgs/.../workstations`, while direct artifact
- * and legacy organization-less workstation keys remain bound to the row tedi.
+ * keys remain bound to the row tedi.
  */
 export function inspectArtifactUriOwnership(input: {
 	uri: string | null | undefined;
@@ -72,7 +72,6 @@ export function inspectArtifactUriOwnership(input: {
 	}
 
 	const directArtifactPrefix = `${tediId}/artifacts/`;
-	const legacyWorkstationPrefix = `tedis/${tediId}/workstations/`;
 	const organizationWorkstationPrefix = `orgs/${organizationId}/tedis/`;
 	const organizationWorkstationRemainder = key.startsWith(
 		organizationWorkstationPrefix,
@@ -85,11 +84,7 @@ export function inspectArtifactUriOwnership(input: {
 		UUID_SEGMENT.test(peerSegments[0] ?? "") &&
 		peerSegments[1] === "workstations";
 
-	if (
-		!key.startsWith(directArtifactPrefix) &&
-		!key.startsWith(legacyWorkstationPrefix) &&
-		!isOrganizationWorkstation
-	) {
+	if (!key.startsWith(directArtifactPrefix) && !isOrganizationWorkstation) {
 		return { kind: "invalid-r2" };
 	}
 	return { kind: "owned-r2", bucket: PRIMARY_ARTIFACT_BUCKET, key };

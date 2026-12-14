@@ -94,7 +94,7 @@ export interface TediConfig {
 	displayName: string;
 	environment?: string;
 	// Organization that owns this tedi (for JWT org ownership checks)
-	organizationId: string | null;
+	organizationId: string;
 	/**
 	 * Descope tenant ID that owns this tedi.
 	 * Used to validate Descope JWT tenant claims since `organizationId` is a D1 UUID.

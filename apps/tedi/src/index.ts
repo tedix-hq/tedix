@@ -392,10 +392,7 @@ app.use("*", async (c, next) => {
 	c.set("workstationRuntimeSelection", selectedWorkstation);
 	c.set("tediConfig", tediConfig);
 	c.set("tediId", tediConfig.id);
-	const r2Prefix = tediConfig.organizationId
-		? `orgs/${tediConfig.organizationId}/tedis/${tediConfig.id}`
-		: `tedis/${tediConfig.id}`;
-	c.set("r2Prefix", r2Prefix);
+	c.set("r2Prefix", `orgs/${tediConfig.organizationId}/tedis/${tediConfig.id}`);
 
 	// Status is a passive D1 observation. Do not construct or configure the
 	// workstation runtime here: on a cold Worker isolate the Durable Object configures the

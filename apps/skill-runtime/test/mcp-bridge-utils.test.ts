@@ -942,9 +942,9 @@ assert.deepEqual(
 	recordedTediTask({ task: { id: "tedi:tedi-1:run:with:colons" } }, "tedi-1"),
 	{ taskId: "tedi:tedi-1:run:with:colons", runId: "run:with:colons" },
 );
-assert.deepEqual(recordedTediTask({ run_id: "legacy-run" }, "tedi-1"), {
-	taskId: "legacy-run",
-	runId: "legacy-run",
+assert.deepEqual(recordedTediTask({ run_id: "settled-run" }, "tedi-1"), {
+	taskId: "tedi:tedi-1:settled-run",
+	runId: "settled-run",
 });
 assert.equal(recordedTediTask({ conversationId: "not-a-run" }, "tedi-1"), null);
 assert.equal(

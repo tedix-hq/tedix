@@ -7,7 +7,8 @@ import {
 
 /** Only the reserved, identity-injected tedi dispatch may supply a run link.
  * A settled run_tedi_turn result returns run_id; direct native Tasks use bare
- * run ids, while the aggregate namespaces them. Never derive a conversation.
+ * run ids, while the aggregate namespaces them. Record every link in the
+ * aggregate's `tedi:{tediId}:{runId}` form. Never derive a conversation.
  */
 export function recordedTediTask(
 	result: unknown,
@@ -35,7 +36,9 @@ export function recordedTediTask(
 		return { taskId, runId };
 	}
 	if (result.run_id !== undefined && result.run_id !== taskId) return null;
-	return { taskId, runId: taskId };
+	const canonicalTaskId = `tedi:${tediId}:${taskId}`;
+	if (canonicalTaskId.length > 512) return null;
+	return { taskId: canonicalTaskId, runId: taskId };
 }
 
 /**
