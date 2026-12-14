@@ -922,6 +922,9 @@ function describeLockHolder(holder: LockHolder): string {
 /** Reports a lock wait and, if another process held it, the longest holder seen. */
 type LockWaited = (ms: number, holder?: string) => void;
 
+/** The last in-process waiter for each Git directory lock. */
+const inProcessGitDirLocks = new Map<string, Promise<void>>();
+
 async function withGitDirLock<T>(
 	source: string,
 	name: string,
@@ -929,13 +932,28 @@ async function withGitDirLock<T>(
 	operation: () => Promise<T>,
 	waited?: LockWaited,
 ): Promise<T> {
-	const lockDir = join(await gitCommonDir(source), name);
-	const lock = beginFileLock(lockDir);
 	const started = Date.now();
+	const lockDir = join(await gitCommonDir(source), name);
+	// Waiters in one process queue here, so only one of them polls the file
+	// lock. Each poll reads every claim synchronously; 38 polling waiters in
+	// one dispatcher starved its event loop, and the holder's finished git
+	// stayed unreaped for minutes, stretching lock waits past 50 minutes.
+	const previous = inProcessGitDirLocks.get(lockDir) ?? Promise.resolve();
+	let finished!: () => void;
+	const tail = previous.then(
+		() =>
+			new Promise<void>((resolve) => {
+				finished = resolve;
+			}),
+	);
+	inProcessGitDirLocks.set(lockDir, tail);
+	await previous;
+	let lock: ReturnType<typeof beginFileLock> | undefined;
 	let blocker: LockHolder | undefined;
 	const holderPath = join(lockDir, LOCK_HOLDER_FILE);
 	let record: string | undefined;
 	try {
+		lock = beginFileLock(lockDir);
 		while (!lock.ready()) {
 			const holder = readLockHolder(lockDir);
 			// A record left by a crashed holder names nobody.
@@ -965,7 +983,10 @@ async function withGitDirLock<T>(
 		} catch {
 			// A missing holder record needs no cleanup.
 		}
-		lock.release();
+		lock?.release();
+		finished();
+		if (inProcessGitDirLocks.get(lockDir) === tail)
+			inProcessGitDirLocks.delete(lockDir);
 	}
 }
 
