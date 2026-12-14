@@ -54,6 +54,7 @@ import {
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { listAutoLinkFacts, createAutoLinkEdge } from "./auto-linking";
 import { findCitationDependents } from "./fact-citations";
+import { readMarks as d1ReadMarks } from "../../schema/read-marks";
 import { insertSessionFeedbackLesson } from "./session-feedback";
 import { coreTable } from "../../core-store/client";
 import { tedis } from "../../schema/tedis";
@@ -112,7 +113,7 @@ for (const store of ["d1", "postgres"] as const)
 			| undefined;
 		beforeAll(async () => {
 			const parents =
-				"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other'),('citations','Citations','citations'),('ports','Ports','ports')";
+				"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other'),('citations','Citations','citations'),('ports','Ports','ports'),('decay','Decay','decay')";
 			if (store === "d1") {
 				const sqlite = createMigratedSqlite();
 				sqlite.exec(parents);
@@ -279,6 +280,51 @@ for (const store of ["d1", "postgres"] as const)
 			expect((await getMemoryHealthFindings(db, scope)).findings).toHaveLength(
 				5,
 			);
+		});
+
+		it("decays a whole organization in bounded chunks and skips facts read this week", async () => {
+			const scope = { organizationId: "decay" };
+			const old = "2024-01-01T00:00:00.000Z";
+			const ids = ["d1", "d2", "d3", "d4", "d5"];
+			for (const [index, id] of ids.entries())
+				await createFact(db, {
+					id,
+					...scope,
+					content: `Decay ${id}`,
+					factType: "technical",
+					createdAt: `2024-01-01T00:00:0${index}.000Z`,
+					updatedAt: old,
+					confidence: 0.8,
+				});
+			const today = new Date().toISOString();
+			await db.insert(coreTable(db, d1ReadMarks)).values({
+				organizationId: "decay",
+				kind: "lesson",
+				rowId: "d2",
+				lastReadOn: today.slice(0, 10),
+				updatedAt: today,
+			});
+			// An exhausted budget stops after one chunk instead of one
+			// org-wide UPDATE; the next run continues with the rest.
+			expect(
+				await decayConfidence(db, scope, 0.99, 0.1, {
+					chunkRows: 2,
+					budgetMs: 0,
+				}),
+			).toBe(2);
+			expect(
+				await decayConfidence(db, scope, 0.99, 0.1, { chunkRows: 2 }),
+			).toBe(2);
+			const confidences = await Promise.all(
+				ids.map(async (id) => (await getFactById(db, scope, id))?.confidence),
+			);
+			expect(confidences[1]).toBe(0.8);
+			for (const index of [0, 2, 3, 4])
+				expect(confidences[index]).toBeLessThan(0.8);
+			// Decayed rows carry today's updated_at, so a repeat run is a no-op.
+			expect(
+				await decayConfidence(db, scope, 0.99, 0.1, { chunkRows: 2 }),
+			).toBe(0);
 		});
 
 		it("recalls current facts across lexical, graph and date paths without exposing held or foreign rows", async () => {

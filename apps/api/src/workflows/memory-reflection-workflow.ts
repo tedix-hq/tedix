@@ -483,7 +483,7 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 				),
 		);
 
-		// Step 4: Decay confidence (single SQL UPDATE — idempotent over short windows)
+		// Step 4: Decay confidence in bounded chunks (idempotent over short windows)
 		const confidenceUpdated = await step.do(
 			"decay-confidence",
 			{ retries: { limit: 2, delay: "2 seconds" }, timeout: "30 seconds" },

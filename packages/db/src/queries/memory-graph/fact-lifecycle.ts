@@ -46,7 +46,15 @@ export async function decayConfidence(
 	tenantScope: TenantScope,
 	decayFactor: number = 0.99,
 	minConfidence: number = 0.1,
-	options?: { tediId?: string; domainId?: string; factIds?: string[] },
+	options?: {
+		tediId?: string;
+		domainId?: string;
+		factIds?: string[];
+		/** Rows per UPDATE statement. */
+		chunkRows?: number;
+		/** Stop starting new chunks after this long; the next run continues. */
+		budgetMs?: number;
+	},
 ): Promise<number> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
@@ -99,16 +107,67 @@ export async function decayConfidence(
 	const usageBoostSql = sql`${min}(2.0, ${max}(0.3, CAST(COALESCE(${memoryFacts.usageCount}, 0) AS REAL) / ${max}(1, COALESCE(${memoryFacts.accessCount}, 1))))`;
 
 	const loss = sql`CASE WHEN ${memoryFacts.priority} = 'core' THEN ${(1 - decayFactor) / 10} ELSE ${1 - decayFactor} END`;
-	const rows = await db
-		.update(memoryFacts)
-		.set({
-			confidence: sql`${max}(${minConfidence}, ${memoryFacts.confidence} * (1.0 - ${coreStore(db) === "postgres" ? sql`(${loss})::double precision` : loss} / ${usageBoostSql}))`,
-			updatedAt: now.toISOString(),
-		})
-		.where(and(...baseConditions))
-		.returning({ id: memoryFacts.id });
-	return rows.length;
+	const confidence = sql`${max}(${minConfidence}, ${memoryFacts.confidence} * (1.0 - ${coreStore(db) === "postgres" ? sql`(${loss})::double precision` : loss} / ${usageBoostSql}))`;
+
+	// One org-wide UPDATE rewrote every stale fact of the tenant (and all of
+	// memory_facts' indexes) in a single statement: ~55-60 s for the largest
+	// organization, past the 60 s statement timeout (57014, 14 Dec 2026), and
+	// the step's retries then queued behind the still-running statement's row
+	// locks. Decay in short chunks instead: each chunk commits on its own, a
+	// decayed row leaves the `updated_at < oneDayAgo` set, so a later chunk or
+	// the next run continues where this one stopped. A concurrent run blocks
+	// on at most one chunk and then re-checks the guard instead of decaying
+	// the same rows twice.
+	const chunkRows = Math.max(1, options?.chunkRows ?? DECAY_CHUNK_ROWS);
+	const deadline = Date.now() + (options?.budgetMs ?? DECAY_BUDGET_MS);
+	let decayed = 0;
+	// Rows before the last chunk's updated_at that were not selected failed
+	// the read-mark or recency filter; skip them instead of rescanning.
+	let fromUpdatedAt: string | null = null;
+	for (;;) {
+		const candidates = await db
+			.select({ id: memoryFacts.id, updatedAt: memoryFacts.updatedAt })
+			.from(memoryFacts)
+			.where(
+				and(
+					...baseConditions,
+					fromUpdatedAt === null
+						? undefined
+						: sql`${memoryFacts.updatedAt} >= ${fromUpdatedAt}`,
+				),
+			)
+			.orderBy(
+				asc(memoryFacts.updatedAt),
+				asc(memoryFacts.createdAt),
+				asc(memoryFacts.id),
+			)
+			.limit(chunkRows);
+		if (candidates.length === 0) break;
+		const rows = await db
+			.update(memoryFacts)
+			.set({ confidence, updatedAt: now.toISOString() })
+			.where(
+				and(
+					...baseConditions,
+					anyIds(
+						db,
+						memoryFacts.id,
+						candidates.map((row) => row.id),
+					),
+				),
+			)
+			.returning({ id: memoryFacts.id });
+		decayed += rows.length;
+		if (candidates.length < chunkRows || Date.now() >= deadline) break;
+		fromUpdatedAt = candidates.at(-1)?.updatedAt ?? null;
+	}
+	return decayed;
 }
+
+/** Small enough that one chunk's UPDATE stays far below the statement timeout. */
+const DECAY_CHUNK_ROWS = 500;
+/** Leaves room inside the reflection workflow's 30 s decay step. */
+const DECAY_BUDGET_MS = 15_000;
 
 export async function archiveLowConfidence(
 	db: DbClient,
