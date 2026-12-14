@@ -66,11 +66,13 @@ export async function runWorkAttemptLeaseSweeperTick(
 	scheduledTime: number,
 	dueIds?: string[],
 ): Promise<Record<string, number>> {
+	const { expiryRunnerSamplePricer } = await import("./expired-attempt-cost");
 	return {
 		...(await sweepElapsedWorkAttempts(coreQueryDb(env), {
 			now: new Date(scheduledTime).toISOString(),
 			limit: MAX_ATTEMPTS_PER_TICK,
 			dueIds,
+			priceRunnerSample: expiryRunnerSamplePricer(env),
 		})),
 	};
 }

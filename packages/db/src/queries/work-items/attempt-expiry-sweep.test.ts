@@ -443,16 +443,58 @@ describe("sweepElapsedWorkAttempts", () => {
 });
 
 describe("expired Attempt cost", () => {
-	it("prices a swept Attempt's sampled usage once, on its outcome row", async () => {
+	const usage = { input: 1000, cached: 0, output: 10, reasoning: 0 };
+
+	it("writes the sweep's price onto the expired Attempt and its outcome row", async () => {
+		seedAttempt({
+			id: "a-1",
+			workItemId: "w-1",
+			expiresAt: PAST,
+			metadata: { runnerMetrics: { modelId: "bedrock-model", usage } },
+		});
+		await sweepElapsedWorkAttempts(db, {
+			now: NOW,
+			priceRunnerSample: async ({ metadata }) => ({
+				...(metadata.runnerMetrics as Record<string, never>),
+				costBasis: "metered_rate",
+				estimatedCostUsd: 0.25,
+				rateVersionIds: ["rate-1"],
+			}),
+		});
+		const attempt = sqlite
+			.prepare(
+				`SELECT runtime_state, metadata FROM work_attempts WHERE id = 'a-1'`,
+			)
+			.get() as { runtime_state: string; metadata: string };
+		expect(attempt.runtime_state).toBe("expired");
+		expect(JSON.parse(attempt.metadata).runnerMetrics).toEqual({
+			modelId: "bedrock-model",
+			usage,
+			costBasis: "metered_rate",
+			estimatedCostUsd: 0.25,
+			rateVersionIds: ["rate-1"],
+		});
+		const outcome = sqlite
+			.prepare(
+				`SELECT estimated_cost_usd, metadata FROM work_attempt_outcomes WHERE attempt_id = 'a-1'`,
+			)
+			.get() as { estimated_cost_usd: number; metadata: string };
+		expect(outcome.estimated_cost_usd).toBe(0.25);
+		expect(JSON.parse(outcome.metadata)).toMatchObject({
+			costBasis: "metered_rate",
+			rateVersionIds: ["rate-1"],
+		});
+		const window = { since: PAST.replace("11:", "10:"), until: NOW, limit: 10 };
+		expect(await listUnpricedExpiredAttempts(db, window)).toEqual([]);
+	});
+
+	it("prices the outcome row of an Attempt that expired unpriced", async () => {
 		seedAttempt({
 			id: "a-1",
 			workItemId: "w-1",
 			expiresAt: PAST,
 			metadata: {
-				runnerMetrics: {
-					modelId: "amazon-bedrock/us.anthropic.claude-haiku-5-5",
-					usage: { input: 1000, cached: 0, output: 10, reasoning: 0 },
-				},
+				runnerMetrics: { modelId: "bedrock-model", usage },
 			},
 		});
 		await sweepElapsedWorkAttempts(db, { now: NOW });

@@ -167,6 +167,10 @@ export function budgetSettlementValues(
  *
  * `chk_work_attempt_terminal_state` requires `runtime_state`, `outcome` and
  * `finished_at` to move together; they are set in one statement for that reason.
+ *
+ * `runnerMetrics`, when given, replaces the Attempt's last runner sample in the
+ * same statement. A terminal Attempt row is immutable, so this is the last write
+ * that can carry the price of that sample; the outcome row copies it.
  */
 export function buildAttemptExpiryStatements(
 	db: DbQueryClient,
@@ -174,6 +178,7 @@ export function buildAttemptExpiryStatements(
 		timedOut: TimedOutAttempt;
 		at: string;
 		reapedBy: "admission" | "sweeper";
+		runnerMetrics?: Record<string, JsonValue>;
 	},
 ) {
 	const { timedOut, at } = params;
@@ -183,6 +188,14 @@ export function buildAttemptExpiryStatements(
 	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
 	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
 	const workEvents = coreTable(db, d1WorkEvents);
+	const metadata = params.runnerMetrics
+		? jsonWrite(
+				db,
+				workAttempts.metadata,
+				["runnerMetrics"],
+				params.runnerMetrics,
+			)
+		: sql`${workAttempts.metadata}`;
 	const expireAttempt = db
 		.update(workAttempts)
 		.set({
@@ -191,8 +204,8 @@ export function buildAttemptExpiryStatements(
 			finishedAt: at,
 			version: sql`${workAttempts.version} + 1`,
 			metadata: sql`CASE WHEN ${workAttempts.executorType} = 'external_agent'
-				THEN ${jsonWrite(db, workAttempts.metadata, ["failureClass"], "environment")}
-				ELSE ${workAttempts.metadata} END`,
+				THEN ${jsonWrite(db, metadata, ["failureClass"], "environment")}
+				ELSE ${metadata} END`,
 		})
 		.where(
 			and(
@@ -343,7 +356,20 @@ export interface SweepElapsedWorkAttemptsResult {
  */
 export async function sweepElapsedWorkAttempts(
 	db: DbQueryClient,
-	options: { now?: string; limit?: number; dueIds?: string[] } = {},
+	options: {
+		now?: string;
+		limit?: number;
+		dueIds?: string[];
+		/**
+		 * Price an Attempt whose last runner sample has unpriced token usage.
+		 * Returns the priced sample, written in the expiry statement itself.
+		 */
+		priceRunnerSample?: (attempt: {
+			id: string;
+			orgId: string;
+			metadata: Record<string, JsonValue>;
+		}) => Promise<Record<string, JsonValue> | null>;
+	} = {},
 ): Promise<SweepElapsedWorkAttemptsResult> {
 	const at = options.now ?? new Date().toISOString();
 	const limit = Math.min(Math.max(Math.trunc(options.limit ?? 100), 1), 200);
@@ -356,6 +382,7 @@ export async function sweepElapsedWorkAttempts(
 			workItemId: workAttempts.workItemId,
 			expiresAt: workAttempts.expiresAt,
 			version: workAttempts.version,
+			metadata: workAttempts.metadata,
 		})
 		.from(workAttempts)
 		.where(
@@ -375,7 +402,22 @@ export async function sweepElapsedWorkAttempts(
 		expired: 0,
 		skipped: 0,
 	};
-	for (const candidate of candidates) {
+	for (const { metadata, ...candidate } of candidates) {
+		const sample = metadata?.runnerMetrics;
+		const runnerMetrics =
+			options.priceRunnerSample &&
+			sample &&
+			typeof sample === "object" &&
+			!Array.isArray(sample) &&
+			sample.usage &&
+			typeof sample.usage === "object" &&
+			sample.costBasis === undefined
+				? await options.priceRunnerSample({
+						id: candidate.id,
+						orgId: candidate.orgId,
+						metadata,
+					})
+				: null;
 		// One batch per Attempt: D1 batches are the transaction primitive, and an
 		// Attempt's own retirement must be all-or-nothing. Retiring several in one
 		// batch would need a per-row event id, which SQL cannot mint uniquely here.
@@ -384,6 +426,7 @@ export async function sweepElapsedWorkAttempts(
 				timedOut: candidate,
 				at,
 				reapedBy: "sweeper",
+				...(runnerMetrics && { runnerMetrics }),
 			}),
 		);
 		if (expiredRows.length > 0) result.expired += 1;

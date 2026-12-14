@@ -5,14 +5,95 @@ import {
 	recordExpiredAttemptCost,
 } from "@tedix/db/queries/work-items/expired-attempt-cost";
 import { createContext } from "../rpc/context";
+import type { BaseContext } from "../rpc/orpc";
 import { attemptRunnerMetrics } from "../services/attempt-runner-metrics";
 
 const LOOKBACK_MS = 6 * 60 * 60_000;
 
+function record(value: JsonValue | undefined): Record<string, JsonValue> {
+	return value && typeof value === "object" && !Array.isArray(value)
+		? value
+		: {};
+}
+
+function jobContext(env: CloudflareEnv): BaseContext {
+	return createContext(
+		new Request("https://api.internal/expired-attempt-cost"),
+		env,
+	);
+}
+
 /**
  * Settlement prices an Attempt's token usage; an Attempt that expires keeps
- * only its last runner sample. Price those samples from the same stored
- * routing and telemetry, so expired runs do not show as cost unknown.
+ * only its last runner sample. Price that sample from the same stored routing
+ * and telemetry, and return it with costBasis, estimatedCostUsd and
+ * rateVersionIds added.
+ */
+async function priceRunnerSample(
+	context: BaseContext,
+	attempt: { orgId: string; metadata: Record<string, JsonValue> },
+): Promise<Record<string, JsonValue>> {
+	const metadata = attempt.metadata;
+	const sample = record(metadata.runnerMetrics);
+	const metrics = await attemptRunnerMetrics(
+		context,
+		null,
+		{
+			...metadata,
+			runnerTelemetry: {
+				...(typeof sample.modelId === "string"
+					? { model: sample.modelId }
+					: {}),
+				...record(metadata.runnerTelemetry),
+				...(sample.usage ? { usage: sample.usage } : {}),
+			},
+		},
+		attempt.orgId,
+	);
+	return {
+		...sample,
+		costBasis: String(metrics.costBasis ?? "unknown"),
+		estimatedCostUsd:
+			typeof metrics.estimatedCostUsd === "number"
+				? metrics.estimatedCostUsd
+				: null,
+		rateVersionIds: Array.isArray(metrics.rateVersionIds)
+			? metrics.rateVersionIds.filter(
+					(id): id is string => typeof id === "string",
+				)
+			: [],
+		costTypeSegments: metrics.costTypeSegments ?? null,
+	};
+}
+
+/**
+ * The lease sweep prices an elapsed Attempt's last sample in its expiry
+ * statement, so the expired Attempt and its outcome row carry the cost. A
+ * pricing failure leaves the sample unpriced; it never holds the sweep back.
+ */
+export function expiryRunnerSamplePricer(env: CloudflareEnv) {
+	let context: BaseContext | undefined;
+	return async (attempt: {
+		id: string;
+		orgId: string;
+		metadata: Record<string, JsonValue>;
+	}) => {
+		try {
+			context ??= jobContext(env);
+			return await priceRunnerSample(context, attempt);
+		} catch (error) {
+			console.warn("[expired-attempt-cost] pricing failed", {
+				attemptId: attempt.id,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return null;
+		}
+	};
+}
+
+/**
+ * An Attempt reaped by the next admission expires without the sweep's
+ * pricing. Its row is terminal, so price its outcome row instead.
  */
 export async function priceExpiredAttempts(
 	env: CloudflareEnv,
@@ -25,52 +106,22 @@ export async function priceExpiredAttempts(
 		limit: 25,
 	});
 	if (!rows.length) return { observed: 0, priced: 0 };
-	const context = createContext(
-		new Request("https://api.internal/expired-attempt-cost"),
-		env,
-	);
+	const context = jobContext(env);
 	let priced = 0;
 	for (const row of rows) {
-		const metadata = (row.metadata ?? {}) as Record<string, JsonValue>;
-		const sample = metadata.runnerMetrics;
-		const usage =
-			sample && typeof sample === "object" && !Array.isArray(sample)
-				? sample.usage
-				: undefined;
-		const model =
-			sample && typeof sample === "object" && !Array.isArray(sample)
-				? sample.modelId
-				: undefined;
-		const metrics = await attemptRunnerMetrics(
-			context,
-			null,
-			{
-				...metadata,
-				runnerTelemetry: {
-					...(typeof model === "string" ? { model } : {}),
-					...(metadata.runnerTelemetry &&
-					typeof metadata.runnerTelemetry === "object" &&
-					!Array.isArray(metadata.runnerTelemetry)
-						? metadata.runnerTelemetry
-						: {}),
-					...(usage ? { usage } : {}),
-				},
-			},
-			row.orgId,
-		);
+		const metrics = await priceRunnerSample(context, {
+			orgId: row.orgId,
+			metadata: (row.metadata ?? {}) as Record<string, JsonValue>,
+		});
 		await recordExpiredAttemptCost(db, {
 			attemptId: row.id,
 			orgId: row.orgId,
-			costBasis: String(metrics.costBasis ?? "unknown"),
+			costBasis: String(metrics.costBasis),
 			estimatedCostUsd:
 				typeof metrics.estimatedCostUsd === "number"
 					? metrics.estimatedCostUsd
 					: null,
-			rateVersionIds: Array.isArray(metrics.rateVersionIds)
-				? metrics.rateVersionIds.filter(
-						(id): id is string => typeof id === "string",
-					)
-				: [],
+			rateVersionIds: metrics.rateVersionIds as string[],
 			costTypeSegments: metrics.costTypeSegments ?? null,
 		});
 		if (typeof metrics.estimatedCostUsd === "number") priced += 1;
