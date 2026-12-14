@@ -1,133 +1,78 @@
 import { GadgetReviewFeedback } from "./card-review-gadget-feedback";
 import { useFactoryDelivery } from "@/lib/use-factory-delivery";
-import { workRefreshOptions } from "@/lib/work-refresh";
 import type {
 	DecisionDeckConfig,
 	DeckRoutingPolicy,
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DecisionRailContext } from "@/components/decision-context-rail";
-import { FactoryAgentHandoff } from "@/components/factory-agent-handoff";
-import { useCardSchedule } from "@/lib/use-card-schedule";
-import {
-	CaretLeft,
-	CaretRight,
-	ClockCountdown,
-	SkipForward,
-	ThumbsDown,
-	ThumbsUp,
-	Lightning,
-} from "@phosphor-icons/react";
 import type {
 	CardReviewConfig,
 	CardReviewSource,
 } from "@tedix/api-contract/schemas/os-card-review";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { isConflictError } from "@/lib/orpc-error";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useContext, useEffect, useState } from "react";
 import {
 	buildCardReviewWebMcpTools,
 	type CardReviewActionResult,
 	type CardReviewController,
 } from "@/components/card-review-webmcp-tools";
-import { Button } from "@/components/kumo/button";
-import { SegmentedControl } from "@/components/kumo/segmented-control";
-import { Kbd } from "@/components/kumo/kbd";
-import { Progress } from "@/components/kumo/progress";
-import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import {
 	cardActionKind,
-	routeFactoryCard,
-	cardSheetsForSource,
-	cardsFromSheet,
-	cellText,
-	columnIndex,
 	DEFAULT_RESULT_COLUMN,
 	doItLabel,
-	factoryLearningClass,
-	factoryVerdictLearning,
 	formatReason,
-	isOpen,
-	type MissingColumns,
 	needsOrganise,
-	pendingRules,
 	type PendingRule,
 	plainWhy,
 	reasonChips,
 	resultParts,
 	type ReviewCard,
-	reviewQueue,
-	rowWrite,
-	ruleTextById,
 	runParams,
-	scoredCards,
 	snoozeUntil,
 	type Verdict,
 	verdictCells,
-	whyThisCard,
 } from "@tedix/api-contract/utils/card-review";
-import {
-	canvasOutputsQueryOptions,
-	outputDetailQueryOptions,
-	workspaceSchedulesQueryOptions,
-} from "@/lib/query-options/workspaces";
+import { workspaceSchedulesQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
-import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { dayAndTime } from "@/lib/workspace-schedules";
 import { DecisionLearningFeedback } from "@/components/decision-learning-feedback";
 import { decisionText } from "@/shared/os-copy";
 import { copyText } from "@/hooks/use-copy-text";
 import { useOsLocale } from "@/lib/use-os-locale";
-import { scoreLearning } from "@tedix/api-contract/utils/decision-learning";
-import { WorkDecisionCard } from "@/components/work-decision-card";
 import {
-	FactoryCardRevisionPanel,
 	canReviseFactoryCard,
 	requestFactoryCardRevision,
 } from "@/components/factory-card-revision-panel";
-import { DeckClosure } from "@/components/feed-deck-primitives";
-import { OS_COPY } from "@/shared/os-copy";
 import { useAppWebMcpTools } from "@/lib/webmcp/use-app-webmcp-tools";
 import { LoadingArea } from "@/components/loading-area";
 import {
 	CardReadNotice,
 	WaitingList,
 	LastResult,
-	AllowOrganising,
-	AllowOrganisingStep,
 	type NeedsAccess,
-	UndoButton,
 	PendingRules,
 	CaughtUp,
 } from "./card-review-panels";
 import {
 	type Cell,
 	type DecidedEntry,
-	type SheetState,
-	SNOOZE_STORAGE_KEY,
 	type Tally,
 	type UndoEntry,
 	type VerdictWrite,
-	cardReadFailures,
-	readSnoozes,
-	sheetState,
-	writeSnoozes,
 } from "./card-review-state";
-import {
-	FaceChips,
-	RankedFor,
-	ReasonPicker,
-	SourceLine,
-	SwipeCard,
-} from "./card-review-swipe-card";
 import { useCardReviewGestures } from "./use-card-review-gestures";
-
-/** How long a run_skill Do it waits for its outcome before saying it is still working. */
-const RUN_WAIT_MS = 150_000;
-const RUN_POLL_MS = 2_500;
-const RUN_FIRST_POLL_MS = 400;
+import { useCardReviewSheets } from "./use-card-review-sheets";
+import { useCardReviewQueue } from "./use-card-review-queue";
+import { useCardReviewLearning } from "./use-card-review-learning";
+import {
+	waitForCardOutcome,
+	writeCardSheetRow,
+} from "./card-review-sheet-writes";
+import { CardReviewDeckView } from "./card-review-deck-view";
+import { CardReviewSummary } from "./card-review-summary";
+import { CardReviewOpenCard } from "./card-review-open-card";
 
 /**
  * The card review app: one factory card at a time, decided by a swipe, a key
@@ -154,234 +99,43 @@ export function CardReviewApp({
 	useOsLocale();
 	const queryClient = useQueryClient();
 	const rail = useContext(DecisionRailContext);
-	const learningModel = useQuery(
-		osQuery.learningFeedback.model.queryOptions({ input: {} }),
-	);
-	const profile = useQuery(userProfileQueryOptions());
-	const snoozeKey = profile.data?.id
-		? `${SNOOZE_STORAGE_KEY}:${location.host}:${profile.data.id}`
-		: null;
-	const [learningEventId, setLearningEventId] = useState<string | null>(null);
+	const { learningEventId, recordChoice } = useCardReviewLearning();
 	const sources = config.sources;
 	const delivery = useFactoryDelivery(sources, classPolicies, routing);
-	const recordChoice = useCallback(
-		async (
-			card: ReviewCard,
-			source: CardReviewSource,
-			choice: string,
-			reason = "",
-		) => {
-			try {
-				const recorded = await osApi.learningFeedback.recordInteraction({
-					clientEventId: crypto.randomUUID(),
-					eventKind:
-						choice === "not_useful"
-							? "rejected"
-							: ["later", "skip"].includes(choice)
-								? "ignored"
-								: "accepted",
-					scope: { kind: "personal" },
-					surface: "decision_deck",
-					targetType: "output",
-					targetId: card.outputId,
-					metadata: {
-						...factoryVerdictLearning(source, card, reason),
-						decisionChoice: choice,
-						rowIndex: card.rowIndex,
-						...(rail
-							? {
-									railOpenedBeforeDecision: rail.openedBefore(
-										`${card.outputId}:${card.rowIndex}`,
-									),
-								}
-							: {}),
-						reason,
-					},
-				});
-				setLearningEventId(recorded.event.id);
-				void queryClient.invalidateQueries({
-					queryKey: osQuery.learningFeedback.key(),
-				});
-				return recorded.event.id;
-			} catch {
-				// A learning outage must not turn a saved factory verdict into a failed action.
-				return undefined;
-			}
-		},
-		[queryClient, rail],
-	);
+	const {
+		sheets,
+		cards,
+		allCards,
+		missing,
+		rules,
+		loading,
+		unreadable,
+		retrying,
+		retryFailed,
+	} = useCardReviewSheets(sources);
 
-	const outputLists = useQueries({
-		queries: sources.map((source) => ({
-			...canvasOutputsQueryOptions(source.workspaceId),
-			...workRefreshOptions,
-		})),
+	const {
+		channels,
+		activeChannel,
+		setChannel,
+		setSkipped,
+		snoozes,
+		saveSnoozes,
+		snoozed,
+		now,
+		timeZone,
+		queue,
+		inChannel,
+		decidedCount,
+		hiddenOpen,
+	} = useCardReviewQueue({
+		cards,
+		sources,
+		quiet: delivery.quiet,
+		inDeck,
+		focusCardKey,
+		routing,
 	});
-
-	const sheetRefs = useMemo(() => {
-		const cards: {
-			sourceIndex: number;
-			id: string;
-			title: string;
-			createdAt: string;
-		}[] = [];
-		const rules: { sourceIndex: number; id: string }[] = [];
-		const feedback: { sourceIndex: number; id: string }[] = [];
-		sources.forEach((source, sourceIndex) => {
-			const items = outputLists[sourceIndex]?.data?.items ?? [];
-			for (const output of cardSheetsForSource(source, items))
-				cards.push({
-					sourceIndex,
-					id: output.id,
-					title: output.title,
-					createdAt: output.createdAt,
-				});
-			const titled = (title: string | undefined) =>
-				title === undefined
-					? undefined
-					: items.find(
-							(o) =>
-								o.kind === "sheet" &&
-								o.status === "active" &&
-								o.title.trim() === title,
-						);
-			const rulesSheet = titled(source.rules?.sheetTitle);
-			if (rulesSheet) rules.push({ sourceIndex, id: rulesSheet.id });
-			const feedbackSheet = titled(source.feedbackSheetTitle);
-			if (feedbackSheet) feedback.push({ sourceIndex, id: feedbackSheet.id });
-		});
-		return { cards, rules, feedback };
-	}, [sources, outputLists]);
-
-	const detailIds = useMemo(
-		() => [
-			...new Set([
-				...sheetRefs.cards.map((s) => s.id),
-				...sheetRefs.rules.map((s) => s.id),
-			]),
-		],
-		[sheetRefs],
-	);
-	const details = useQueries({
-		queries: detailIds.map((id) => ({
-			...outputDetailQueryOptions(id),
-			...workRefreshOptions,
-		})),
-	});
-	const sheets = useMemo(() => {
-		const map = new Map<string, SheetState>();
-		detailIds.forEach((id, index) => {
-			const data = details[index]?.data;
-			const state = sheetState(
-				data?.currentRevision.content,
-				data?.currentRevision.revision,
-			);
-			if (state) map.set(id, state);
-		});
-		return map;
-	}, [detailIds, details]);
-
-	const { cards, allCards, missing } = useMemo(() => {
-		const all: ReviewCard[] = [];
-		const gaps: MissingColumns[] = [];
-		for (const ref of sheetRefs.cards) {
-			const state = sheets.get(ref.id);
-			const source = sources[ref.sourceIndex];
-			if (!state || !source) continue;
-			const result = cardsFromSheet({
-				source,
-				sourceIndex: ref.sourceIndex,
-				outputId: ref.id,
-				sheetTitle: ref.title,
-				runCreatedAt: ref.createdAt,
-				body: state.body,
-			});
-			if ("missing" in result) gaps.push(result.missing);
-			else all.push(...result.cards);
-		}
-		return { cards: scoredCards(all, sources), allCards: all, missing: gaps };
-	}, [sheetRefs, sheets, sources]);
-
-	const rules = useMemo(() => {
-		const pending: PendingRule[] = [];
-		const text = new Map<number, Map<string, string>>();
-		for (const ref of sheetRefs.rules) {
-			const source = sources[ref.sourceIndex];
-			const state = sheets.get(ref.id);
-			if (!source || !state) continue;
-			pending.push(
-				...pendingRules({
-					source,
-					sourceIndex: ref.sourceIndex,
-					outputId: ref.id,
-					body: state.body,
-				}),
-			);
-			text.set(ref.sourceIndex, ruleTextById(source, state.body));
-		}
-		return { pending, text };
-	}, [sheetRefs, sheets, sources]);
-
-	const channels = useMemo(
-		() => [...new Set(cards.map((card) => card.channel))],
-		[cards],
-	);
-	const [channel, setChannel] = useState<string | null>(null);
-	const activeChannel =
-		channel !== null && channels.includes(channel) ? channel : null;
-	const [skipped, setSkipped] = useState<string[]>([]);
-	const [storedSnoozes, setStoredSnoozes] = useState<{
-		key: string | null;
-		value: Record<string, string>;
-	}>(() => ({ key: snoozeKey, value: readSnoozes(snoozeKey) }));
-	const snoozes =
-		storedSnoozes.key === snoozeKey
-			? storedSnoozes.value
-			: readSnoozes(snoozeKey);
-	const setSnoozes = (value: Record<string, string>) =>
-		setStoredSnoozes({ key: snoozeKey, value });
-	const { now, timeZone } = useCardSchedule();
-	const queue = (() => {
-		const reviewable = cards.filter((card) => !delivery.quiet(card));
-		const pending = reviewQueue(
-			inDeck
-				? reviewable.filter(
-						(card) =>
-							card.key === focusCardKey ||
-							routeFactoryCard(card, routing, now, learningModel.data)
-								.destination === "deck",
-					)
-				: reviewable,
-			{
-				channel: activeChannel,
-				snoozes,
-				skipped,
-				now,
-				timeZone,
-			},
-		);
-		const model = learningModel.data;
-		if (!model?.config.enabled) return pending;
-		const score = (card: ReviewCard) =>
-			scoreLearning(
-				{
-					id: card.key,
-					classId: factoryLearningClass(
-						sources[card.sourceIndex]?.label ?? "",
-						card.type,
-					),
-					source: "decision_deck",
-					channel: card.channel,
-				},
-				model,
-				now,
-			).score;
-		return pending.sort((a, b) => score(b) - score(a));
-	})();
-	const inChannel = cards.filter(
-		(card) => activeChannel === null || card.channel === activeChannel,
-	);
-	const decidedCount = inChannel.filter((card) => !isOpen(card)).length;
 	const scheduleLists = useQueries({
 		queries: [...new Set(sources.map((s) => s.workspaceId))].map((id) =>
 			workspaceSchedulesQueryOptions(id),
@@ -396,18 +150,9 @@ export function CardReviewApp({
 				.filter((schedule) => schedule.enabled && schedule.nextRunAt)
 				.map((schedule) => schedule.nextRunAt!)
 				.sort()[0] ?? null);
-	// Open cards this view leaves out: other channels, or routed away from the Deck.
-	const hiddenOpen = cards.filter(
-		(card) =>
-			isOpen(card) &&
-			!delivery.quiet(card) &&
-			!(snoozes[card.key] && snoozes[card.key]! > now.toISOString()) &&
-			!queue.some((row) => row.key === card.key),
-	).length;
 	const cardSheets = [
 		...new Map(cards.map((card) => [card.outputId, card.sheetTitle])),
 	];
-	const progressLabel = `${queue.length} ${decisionText("waiting")} · ${decidedCount} ${decisionText("decided")} · ${inChannel.length} ${decisionText("total")}`;
 	const [departingCard, setDepartingCard] = useState<ReviewCard | null>(null);
 	// The Waiting list browses without a skip: browseKey pins the card on
 	// screen and never writes a learning choice.
@@ -457,98 +202,13 @@ export function CardReviewApp({
 
 	/** Write named cells of one sheet row, retrying once on a concurrent edit. */
 	const writeRow = useCallback(
-		async (
+		(
 			outputId: string,
 			rowIndex: number,
 			cellsByColumn: Record<string, Cell>,
 			note: string,
-		): Promise<Record<string, Cell>> => {
-			const options = outputDetailQueryOptions(outputId);
-			for (let attempt = 0; ; attempt += 1) {
-				const detail =
-					attempt === 0
-						? (queryClient.getQueryData(options.queryKey) ??
-							(await queryClient.fetchQuery(options)))
-						: await queryClient.fetchQuery({ ...options, staleTime: 0 });
-				const state = sheetState(
-					detail?.currentRevision.content,
-					detail?.currentRevision.revision,
-				);
-				if (!state) throw new Error("This sheet can no longer be read");
-				const previous = Object.fromEntries(
-					Object.keys(cellsByColumn).map((name) => [
-						name,
-						state.body.rows[rowIndex]?.[
-							columnIndex(state.body.columns, name)
-						] ?? null,
-					]),
-				);
-				const { startColumn, cells } = rowWrite(
-					state.body,
-					rowIndex,
-					cellsByColumn,
-				);
-				try {
-					const result = await osApi.osWorkspaces.outputs.setSheetRange({
-						outputId,
-						startRow: rowIndex,
-						startColumn,
-						cells,
-						expectedRevision: state.revision,
-						note,
-					});
-					queryClient.setQueryData(options.queryKey, (old) =>
-						old
-							? {
-									...old,
-									output: result.output,
-									currentRevision: result.revision,
-								}
-							: old,
-					);
-					return previous;
-				} catch (error) {
-					if (attempt === 0 && isConflictError(error)) continue;
-					throw error;
-				}
-			}
-		},
-		[queryClient],
-	);
-
-	/**
-	 * The outcome cell a run writes into the card row, read fresh until a newer
-	 * revision of the sheet carries it (a retried card keeps its last outcome
-	 * until the new run writes).
-	 */
-	const waitForOutcome = useCallback(
-		async (outputId: string, rowIndex: number, column: string) => {
-			const options = outputDetailQueryOptions(outputId);
-			const before =
-				queryClient.getQueryData(options.queryKey)?.currentRevision.revision ??
-				0;
-			const until = Date.now() + RUN_WAIT_MS;
-			for (let attempt = 0; Date.now() < until; attempt += 1) {
-				await new Promise((resolve) =>
-					setTimeout(resolve, attempt === 0 ? RUN_FIRST_POLL_MS : RUN_POLL_MS),
-				);
-				const detail = await queryClient.fetchQuery({
-					...options,
-					staleTime: 0,
-				});
-				const state = sheetState(
-					detail?.currentRevision.content,
-					detail?.currentRevision.revision,
-				);
-				const index = state ? columnIndex(state.body.columns, column) : -1;
-				const value =
-					state && state.revision > before && index >= 0
-						? cellText(state.body.rows[rowIndex]?.[index])
-						: "";
-				if (value) return value;
-			}
-			return null;
-		},
+		) =>
+			writeCardSheetRow(queryClient, outputId, rowIndex, cellsByColumn, note),
 		[queryClient],
 	);
 
@@ -597,7 +257,8 @@ export function CardReviewApp({
 					};
 				}
 				const result =
-					(await waitForOutcome(
+					(await waitForCardOutcome(
+						queryClient,
 						current.outputId,
 						current.rowIndex,
 						from.columns.result ?? DEFAULT_RESULT_COLUMN,
@@ -622,7 +283,7 @@ export function CardReviewApp({
 				setRunning(null);
 			}
 		},
-		[waitForOutcome],
+		[queryClient],
 	);
 
 	const decide = useCallback(
@@ -723,8 +384,7 @@ export function CardReviewApp({
 	const snooze = useCallback((): CardReviewActionResult => {
 		if (!card) return { ok: false, error: "No card is open" };
 		const next = { ...snoozes, [card.key]: snoozeUntil(new Date()) };
-		setSnoozes(next);
-		writeSnoozes(snoozeKey, next);
+		saveSnoozes(next);
 		setUndo({
 			kind: "snooze",
 			label: decisionText("Snoozed until tomorrow"),
@@ -732,7 +392,7 @@ export function CardReviewApp({
 		});
 		if (source) void recordChoice(card, source, "later");
 		return { ok: true };
-	}, [card, snoozes, snoozeKey, source, recordChoice]);
+	}, [card, snoozes, saveSnoozes, source, recordChoice]);
 
 	// After the owner allows organising, the action they chose runs again on a
 	// fresh card face, so the earlier "allow first" note does not linger.
@@ -806,8 +466,7 @@ export function CardReviewApp({
 		if (undo.kind === "snooze") {
 			const next = { ...snoozes };
 			delete next[undo.key];
-			setSnoozes(next);
-			writeSnoozes(snoozeKey, next);
+			saveSnoozes(next);
 		} else if (undo.kind === "skip") {
 			setSkipped((keys) => keys.filter((key) => key !== undo.key));
 		} else {
@@ -819,7 +478,7 @@ export function CardReviewApp({
 		}
 		setUndo(null);
 		return { ok: true };
-	}, [busy, snoozes, snoozeKey, undo, revertVerdict]);
+	}, [busy, snoozes, saveSnoozes, undo, revertVerdict]);
 
 	/** Reopen a card decided in this session: clear its verdict and show it again. */
 	const reopen = useCallback(
@@ -886,10 +545,6 @@ export function CardReviewApp({
 				? current.filter((c) => c !== chip)
 				: [...current, chip],
 		);
-
-	const loading =
-		outputLists.some((q) => q.isPending) ||
-		details.some((q) => q.isPending && q.fetchStatus !== "idle");
 
 	// Agent tools drive the same state and callbacks as the buttons above.
 	const controller: CardReviewController = {
@@ -972,168 +627,45 @@ export function CardReviewApp({
 		toggleChip,
 	});
 
-	// Only reads that carry cards block the view, and only once their quiet
-	// retries are spent. A rules sheet adds suggestions; its failure hides them.
-	const unreadable = cardReadFailures(
-		sources,
-		outputLists,
-		sheetRefs.cards.map((ref) => ({
-			...ref,
-			query: details[detailIds.indexOf(ref.id)],
-		})),
-	);
 	const failed = unreadable.length > 0;
 	const readFailure = failed && (
 		<CardReadNotice
 			failures={unreadable}
-			retrying={[...outputLists, ...details].some((q) => q.isFetching)}
-			onRetry={() => {
-				for (const query of [...outputLists, ...details])
-					if (query.isError) void query.refetch();
-			}}
+			retrying={retrying}
+			onRetry={retryFailed}
 		/>
 	);
 	const reviewed = tally.useful + tally.notUseful + tally.doIt;
 	if (inDeck)
 		return (
-			<div
-				data-card-review
-				className="fd-decision-stack grid min-w-0 gap-4"
-				data-has-next={queue.length > 1}
-			>
-				<DecisionLearningFeedback eventId={learningEventId} />
-				<FactoryAgentHandoff
-					sources={sources}
-					routing={routing}
-					policies={classPolicies}
-				/>
-				{failed ? (
-					readFailure
-				) : card && source ? (
-					<>
-						{needsAccess?.cardKey === card.key && (
-							<AllowOrganising
-								access={needsAccess}
-								onAllowed={retryAfterAllow}
-							/>
-						)}
-						<WorkDecisionCard
-							key={`${card.key}:${allowedRetries}`}
-							autoFocus
-							kind="decision"
-							title={(
-								card.action ||
-								plainWhy(card.why) ||
-								card.sourceText
-							).slice(0, 500)}
-							askedBy={source.label}
-							body={card.draft}
-							pending={revisionPending || busy}
-							content={
-								<div className="grid min-w-0 gap-3">
-									<FaceChips card={card} />
-									<RankedFor text={whyThisCard(source, card)} />
-									<SourceLine text={card.sourceText} />
-									{card.draft && <Text>{card.draft}</Text>}
-									{card.draft && sheets.get(card.outputId) && (
-										<FactoryCardRevisionPanel
-											key={card.key}
-											card={card}
-											source={source}
-											revision={sheets.get(card.outputId)!.revision}
-											onPending={setRevisionPending}
-										/>
-									)}
-								</div>
-							}
-							why={<Text>{plainWhy(card.why)}</Text>}
-							rejectReasons={source.scoring?.skipReasonChips.map(
-								(chip) => chip.label,
-							)}
-							actions={[
-								// A drafting action already records that the suggestion was useful.
-								...(source.doIt === "run_skill" && card.action && actionLabel
-									? []
-									: [
-											{
-												id: "useful",
-												label: decisionText("Useful"),
-												intent: "approve" as const,
-												description: decisionText(
-													"Records that this suggestion is useful; does not carry it out.",
-												),
-											},
-										]),
-								{
-									id: "not_useful",
-									label: decisionText("Not useful"),
-									intent: "reject",
-									description: decisionText(
-										"Records that this suggestion is not useful.",
-									),
-								},
-								...(card.action && actionLabel
-									? [
-											{
-												id: "do_it",
-												label: actionLabel,
-												intent: "approve" as const,
-												description: decisionText(
-													source.doIt === "approve"
-														? "Marks this suggestion to do; it does not carry it out."
-														: source.doIt === "copy_and_open"
-															? "Copies the draft and opens the source for you to finish."
-															: "Starts the configured action.",
-												),
-											},
-										]
-									: []),
-								{ id: "later", label: decisionText("Later"), intent: "later" },
-							]}
-							onDecisionSettled={() => {
-								setDepartingCard(null);
-								if (focusCardKey) onFocusHandled?.();
-							}}
-							onDecision={async (feedback) => {
-								setDepartingCard(card);
-								const result =
-									feedback.action === "later"
-										? snooze()
-										: await decide(
-												feedback.action as Verdict["kind"],
-												formatReason(
-													feedback.reason ? [feedback.reason] : [],
-													feedback.feedback ?? "",
-												),
-											);
-								if (!result.ok)
-									throw "needsAccess" in result && result.needsAccess
-										? new AllowOrganisingStep(result.error)
-										: new Error(result.error);
-							}}
-						/>
-					</>
-				) : loading ? (
-					<Text>{OS_COPY.feed.loading}</Text>
-				) : focusCardKey ? (
-					<Text>That decision is no longer available in this view.</Text>
-				) : (
-					<DeckClosure
-						title={
-							cards.length
-								? OS_COPY.feedDeckVisual.clear
-								: decisionText("No cards yet")
-						}
-						summary={
-							reviewed
-								? OS_COPY.feedDeckVisual.doneToday(reviewed)
-								: decisionText(
-										"New cards appear here after the next factory run.",
-									)
-						}
-					/>
-				)}
-			</div>
+			<CardReviewDeckView
+				learningEventId={learningEventId}
+				sources={sources}
+				routing={routing}
+				classPolicies={classPolicies}
+				readFailure={readFailure}
+				card={card}
+				source={source}
+				actionLabel={actionLabel}
+				sheetRevision={card ? sheets.get(card.outputId)?.revision : undefined}
+				needsAccess={needsAccess}
+				onAllowed={retryAfterAllow}
+				allowedRetries={allowedRetries}
+				pending={revisionPending || busy}
+				onRevisionPending={setRevisionPending}
+				loading={loading}
+				focusCardKey={focusCardKey}
+				hasCards={cards.length > 0}
+				hasNext={queue.length > 1}
+				reviewed={reviewed}
+				onDeparting={setDepartingCard}
+				onDecisionSettled={() => {
+					setDepartingCard(null);
+					if (focusCardKey) onFocusHandled?.();
+				}}
+				decide={decide}
+				snooze={snooze}
+			/>
 		);
 
 	return (
@@ -1150,72 +682,22 @@ export function CardReviewApp({
 				<PendingRules rules={rules.pending} onDecide={decideRule} />
 			)}
 
-			<header className="flex flex-wrap items-center justify-between gap-2">
-				{channels.length > 1 ? (
-					<SegmentedControl
-						ariaLabel={decisionText("Show cards from")}
-						compact
-						value={activeChannel ?? ""}
-						options={[
-							{ value: "", label: decisionText("All") },
-							...channels.map((value) => ({
-								value,
-								label: value,
-							})),
-						]}
-						onValueChange={(value) => setChannel(value || null)}
-					/>
-				) : (
-					<Text as="span" role="label" tone="secondary">
-						{channels[0] ?? sources.map((s) => s.label).join(" · ")}
-					</Text>
-				)}
-				{allCards.length > 0 && (
-					<Button
-						size="sm"
-						variant="ghost"
-						aria-label={`${decisionText("See every open card")}: ${progressLabel}`}
-						aria-pressed={browsing}
-						data-card-review-progress
-						onClick={() => setBrowsing(true)}
-					>
-						{progressLabel}
-					</Button>
-				)}
-			</header>
-			<FactoryAgentHandoff
+			<CardReviewSummary
 				sources={sources}
 				routing={routing}
-				policies={classPolicies}
+				classPolicies={classPolicies}
+				channels={channels}
+				activeChannel={activeChannel}
+				onChannel={setChannel}
+				hasCards={allCards.length > 0}
+				waiting={queue.length}
+				decidedCount={decidedCount}
+				inChannel={inChannel}
+				quiet={delivery.quiet}
+				missing={missing}
+				browsing={browsing}
+				onBrowse={() => setBrowsing(true)}
 			/>
-			{inChannel.some((card) => delivery.quiet(card)) && (
-				<section aria-label="Updates" className="flex flex-col gap-2">
-					{inChannel
-						.filter((card) => delivery.quiet(card))
-						.map((card) => (
-							<Text key={card.key} as="p" role="caption" tone="secondary">
-								Update: {card.why || card.sourceText}
-							</Text>
-						))}
-				</section>
-			)}
-			{inChannel.length > 0 && (
-				<Progress
-					aria-label="Cards reviewed"
-					value={Math.round((decidedCount / inChannel.length) * 100)}
-				/>
-			)}
-
-			{missing.length > 0 && (
-				<Alert variant="warning">
-					<AlertTitle>Some sheets do not match the app settings</AlertTitle>
-					<AlertDescription>
-						{missing
-							.map((m) => `${m.sheetTitle}: no ${m.missing.join(", ")} column`)
-							.join(". ")}
-					</AlertDescription>
-				</Alert>
-			)}
 
 			{lastResult && (
 				<LastResult
@@ -1242,189 +724,39 @@ export function CardReviewApp({
 					onBack={() => setBrowsing(false)}
 				/>
 			) : card && source ? (
-				<>
-					{needsAccess?.cardKey === card.key && (
-						<AllowOrganising access={needsAccess} onAllowed={retryAfterAllow} />
-					)}
-					{queue.length > 1 && position >= 0 && (
-						<nav
-							aria-label={decisionText("Move between cards")}
-							data-card-review-paging
-							className="flex items-center justify-between gap-2"
-						>
-							<Button
-								size="sm"
-								variant="ghost"
-								icon={<CaretLeft aria-hidden />}
-								disabled={!canPage}
-								onClick={() => page(-1)}
-								aria-keyshortcuts="ArrowLeft"
-							>
-								{decisionText("Previous")}
-							</Button>
-							<Text
-								as="span"
-								role="caption"
-								tone="secondary"
-								aria-live="polite"
-								data-card-review-position
-							>
-								{OS_COPY.decisionDeck.position(position + 1, queue.length)}
-							</Text>
-							<Button
-								size="sm"
-								variant="ghost"
-								icon={<CaretRight aria-hidden />}
-								disabled={!canPage}
-								onClick={() => page(1)}
-								aria-keyshortcuts="ArrowRight"
-							>
-								{decisionText("Next")}
-							</Button>
-						</nav>
-					)}
-					<SwipeCard
-						key={card.key}
-						card={card}
-						ruleText={rules.text.get(card.sourceIndex)}
-						rankedFor={whyThisCard(source, card)}
-						onSwipe={(direction) =>
-							void decide(direction === "right" ? "useful" : "not_useful")
-						}
-						disabled={busy || revisionPending}
-					/>
-					{card.draft && sheets.get(card.outputId) && (
-						<FactoryCardRevisionPanel
-							key={`revise:${card.key}`}
-							card={card}
-							source={source}
-							revision={sheets.get(card.outputId)!.revision}
-							onPending={setRevisionPending}
-						/>
-					)}
-					<ReasonPicker
-						chips={chips}
-						allChips={allChips}
-						selected={selectedChips}
-						onToggle={toggleChip}
-						note={note}
-						onNote={setNote}
-					/>
-					{/* On a phone the decision bar stays under the thumb while the card scrolls. */}
-					<div className="flex flex-col gap-2 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:border-t max-sm:border-kumo-line max-sm:bg-kumo-base max-sm:py-2">
-						<div className="grid grid-cols-2 gap-2">
-							<Button
-								size="lg"
-								variant="outline"
-								className="h-14! w-full justify-center"
-								icon={<ThumbsDown aria-hidden />}
-								disabled={busy || revisionPending}
-								onClick={() => void decide("not_useful")}
-								aria-keyshortcuts="N"
-							>
-								{decisionText("Not useful")}
-							</Button>
-							<Button
-								size="lg"
-								variant="outline"
-								className="h-14! w-full justify-center"
-								icon={<ThumbsUp aria-hidden />}
-								disabled={busy || revisionPending}
-								onClick={() => void decide("useful")}
-								aria-keyshortcuts="U"
-							>
-								{decisionText("Useful")}
-							</Button>
-							{actionLabel !== null && (
-								<Button
-									size="lg"
-									className="col-span-2 h-14! w-full justify-center"
-									icon={<Lightning aria-hidden />}
-									disabled={busy || revisionPending}
-									loading={running === card.key}
-									onClick={() => void decide("do_it")}
-									aria-keyshortcuts="D"
-								>
-									{running === card.key
-										? `Doing it: ${actionLabel}…`
-										: actionLabel}
-								</Button>
-							)}
-						</div>
-						<div className="flex flex-wrap items-center justify-between gap-2">
-							<div className="flex gap-1">
-								<Button
-									size="sm"
-									variant="ghost"
-									icon={<ClockCountdown aria-hidden />}
-									onClick={snooze}
-									aria-keyshortcuts="S"
-								>
-									{decisionText("Snooze")}
-								</Button>
-								<Button
-									size="sm"
-									variant="ghost"
-									icon={<SkipForward aria-hidden />}
-									onClick={skip}
-									disabled={queue.length < 2}
-									aria-keyshortcuts="K"
-								>
-									{decisionText("Skip")}
-								</Button>
-							</div>
-							<UndoButton undo={undo} busy={busy} onUndo={undoLast} />
-						</div>
-					</div>
-					<Text
-						as="p"
-						role="caption"
-						tone="secondary"
-						className="hidden text-center sm:block"
-					>
-						<Kbd>←</Kbd> <Kbd>→</Kbd> previous or next · <Kbd>N</Kbd> not useful
-						· <Kbd>U</Kbd> useful ·{" "}
-						{actionLabel !== null && (
-							<>
-								<Kbd>D</Kbd> do it ·{" "}
-							</>
-						)}
-						<Kbd>S</Kbd> snooze · <Kbd>K</Kbd> skip · <Kbd>W</Kbd> waiting ·{" "}
-						<Kbd>1</Kbd>–<Kbd>{allChips.length}</Kbd> reasons · <Kbd>Z</Kbd>{" "}
-						undo
-					</Text>
-					{source.doIt === "approve" && actionLabel !== null && (
-						<Text
-							as="p"
-							role="caption"
-							tone="secondary"
-							className="text-center"
-						>
-							{actionLabel} only saves your choice. Nothing is sent or changed
-							yet.
-						</Text>
-					)}
-					{source.doIt === "run_skill" && actionLabel !== null && (
-						<Text
-							as="p"
-							role="caption"
-							tone="secondary"
-							className="text-center"
-						>
-							Tedix does this now. It never sends mail or deletes anything;
-							bigger jobs become a Work item.
-						</Text>
-					)}
-				</>
+				<CardReviewOpenCard
+					card={card}
+					source={source}
+					ruleText={rules.text.get(card.sourceIndex)}
+					sheetRevision={sheets.get(card.outputId)?.revision}
+					needsAccess={needsAccess}
+					onAllowed={retryAfterAllow}
+					position={position}
+					total={queue.length}
+					canPage={canPage}
+					onPage={page}
+					chips={chips}
+					allChips={allChips}
+					selectedChips={selectedChips}
+					onToggleChip={toggleChip}
+					note={note}
+					onNote={setNote}
+					actionLabel={actionLabel}
+					busy={busy}
+					revisionPending={revisionPending}
+					onRevisionPending={setRevisionPending}
+					running={running === card.key}
+					undo={undo}
+					decide={(verdict) => void decide(verdict)}
+					onSnooze={snooze}
+					onSkip={skip}
+					onUndo={undoLast}
+				/>
 			) : (
 				<CaughtUp
 					reviewed={reviewed}
 					toDo={tally.doIt}
-					snoozed={
-						inChannel.filter(
-							(c) => snoozes[c.key] && snoozes[c.key]! > now.toISOString(),
-						).length
-					}
+					snoozed={inChannel.filter(snoozed).length}
 					hasCards={inChannel.length > 0}
 					undo={undo}
 					busy={busy}
