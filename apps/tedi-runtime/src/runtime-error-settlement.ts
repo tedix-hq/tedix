@@ -32,9 +32,6 @@ export function runtimeErrorWorkflowResult(
 			"Requested model is not configured or its provider is unavailable" &&
 		message !==
 			"Default model is not configured in the trusted model catalog" &&
-		message !== "Pending Think submission prevents Pi transcript migration" &&
-		message !==
-			"Pending Think facet receipt requires reconciliation before Pi migration" &&
 		message !== "Pending Pi submission lost its original run configuration" &&
 		// Pi accounting persists receipt faults per run, so every retry rereads them.
 		message !== "Conflicting inference receipt" &&

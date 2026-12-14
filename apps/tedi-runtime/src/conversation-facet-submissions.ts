@@ -209,10 +209,7 @@ export const conversationSubmissions = {
 		if (!input.regenerationOf && input.freshHistory)
 			await this.session.clearMessages();
 		this["heapProxy"] = new TurnHeapProxy();
-		const text =
-			prior === 0 && !input.freshHistory
-				? (input.firstTurnText ?? input.text)
-				: input.text;
+		const text = input.text;
 		if (input.images?.length && input.durableSubmissionId)
 			throw new Error("Durable image turns require private imageRefs");
 		this["setState"]({ ...this.state, imageRefs: input.imageRefs ?? [] });

@@ -177,7 +177,6 @@ export interface ConfiguredConversationTurn {
 	regenerationOf?: string;
 	configuration: ConversationTurnConfiguration;
 	text: string;
-	firstTurnText?: string;
 	images?: TurnImagePart[];
 	imageRefs?: WorkflowImageRef[];
 	freshHistory?: boolean;

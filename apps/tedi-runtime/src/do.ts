@@ -75,7 +75,6 @@ import { ActionReceiptJournal } from "./action-receipts";
 import type { BridgeTurnInput, RecentTurn } from "./bridge-turn-input";
 import { FacetDispatchJournal } from "./facet-dispatch-journal";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
-import { censusLegacyObject, type LegacyObjectCensus } from "./legacy-census";
 import { readStoredRuntimeAdmission } from "./runtime-admission-do";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { createSkillReadTool } from "./skill-read";
@@ -1491,15 +1490,6 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 			},
 		});
 	}
-	/**
-	 * Read-only legacy census (legacy-census.ts). Deliberately not `async`: the
-	 * Agents SDK starts the lifecycle, and so onStart, before an async RPC
-	 * method on a cold object. This entry reads storage without starting it.
-	 */
-	legacyCensus(): Promise<LegacyObjectCensus> {
-		return censusLegacyObject(this.ctx, "agent", this.lifecycle.isStarted());
-	}
-
 	async cleanupOrphanSchedules(input?: { expectedSlugs?: string[] }): Promise<{
 		doName: string;
 		tediId: string;

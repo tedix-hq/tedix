@@ -6,9 +6,8 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { classifyTediContextOverflow } from "./context-overflow";
 import { createModels, type Api, type Model } from "@earendil-works/pi-ai";
-import type { SessionMessage } from "agents/sessions";
 import { summarizeContextEntries } from "./pi-compaction";
-import { sessionUserInput, legacySessionMessages } from "./pi-session-messages";
+import { sessionUserInput } from "./pi-session-messages";
 import { createPiEventProjection } from "./pi-event-projection";
 import type { PiApplicationProjection, PiContext } from "./pi-types";
 import {
@@ -454,12 +453,6 @@ export const conversationProjection = {
 			models: () => models,
 			input: async (message) =>
 				sessionUserInput(await this["imageBridge"]().project(message)),
-			legacy: async (message) =>
-				legacySessionMessages(
-					(await this["imageBridge"]().project(message, {
-						legacy: true,
-					})) as SessionMessage,
-				),
 			message: (entry) => this.projectDisplayMessage(entry),
 			event: createPiEventProjection((entry) =>
 				this.projectDisplayMessage(entry),

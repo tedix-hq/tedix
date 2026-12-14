@@ -14,8 +14,7 @@ mock.module("cloudflare:workers", () => ({
 mock.module("cloudflare:email", () => ({ EmailMessage: class {} }));
 const { memoryStorage, tediDo } = await import("../test/tedi-do");
 const { PiAgent } = await import("./pi-agent");
-const { sessionUserInput, legacySessionMessages } =
-	await import("./pi-session-messages");
+const { sessionUserInput } = await import("./pi-session-messages");
 const { createPiEventProjection, piViewShowsSettlement } =
 	await import("./pi-event-projection");
 import type { SessionMessage } from "agents/sessions";
@@ -102,65 +101,8 @@ assert.deepEqual(sessionUserInput(image), [
 	{ type: "text", text: "inspect" },
 	{ type: "image", mimeType: "image/png", data: "aGVsbG8=" },
 ]);
-const replay = legacySessionMessages({
-	id: "settled",
-	role: "assistant",
-	parts: [
-		{ type: "text", text: "Done" },
-		{
-			type: "dynamic-tool",
-			toolName: "read",
-			toolCallId: "owned-call",
-			state: "output-available",
-			input: { path: "/one" },
-			output: { ok: true },
-		},
-	],
-});
-assert.equal(replay[0]?.role, "assistant");
-assert.equal(replay[1]?.role, "toolResult");
-assert.deepEqual(
-	replay[0]?.role === "assistant"
-		? replay[0].content.find((block) => block.type === "toolCall")
-		: null,
-	{
-		type: "toolCall",
-		id: "owned-call",
-		name: "read",
-		arguments: { path: "/one" },
-	},
-);
-assert.equal(
-	replay[1]?.role === "toolResult" ? replay[1].toolCallId : null,
-	"owned-call",
-);
-assert.throws(
-	() =>
-		legacySessionMessages({
-			id: "unfinished",
-			role: "assistant",
-			parts: [
-				{
-					type: "dynamic-tool",
-					toolName: "exec",
-					toolCallId: "pending",
-					state: "input-available",
-					input: {},
-				},
-			],
-		}),
-	/Unsettled legacy tool/,
-);
-assert.deepEqual(
-	legacySessionMessages({
-		id: "empty",
-		role: "assistant",
-		parts: [{ type: "step-start" }],
-	}),
-	[],
-);
 {
-	// A 180k imported history must compact before generation in the 200k window.
+	// A 180k history must compact before generation in the 200k window.
 	const settings = conversationCompactionSettings(200_000);
 	assert.equal(200_000 - settings.reserveTokens, 170_000);
 	assert.equal(settings.keepRecentTokens, 20_000);

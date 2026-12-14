@@ -41,10 +41,10 @@ try {
 	]);
 
 	logTediConversationTurnFailure(
-		new Error(`${privateText}: Legacy assistant has no model content`, {
+		new Error(`${privateText}: context_length_exceeded`, {
 			cause: new Error(`no such column: ${privateText}`),
 		}),
-		"load_history",
+		"run_turn",
 		"error",
 	);
 	assert.deepEqual(errors.pop(), [
@@ -52,9 +52,9 @@ try {
 			component: "tedi-runtime",
 			event: "tedi.facet.conversation_turn_failed",
 			errorName: "Error",
-			stage: "load_history",
+			stage: "run_turn",
 			exception: { type: "Error", cause: { type: "Error" } },
-			messageClass: ["Legacy assistant has no model content", "no such column"],
+			messageClass: ["context_length_exceeded", "no such column"],
 		},
 	]);
 

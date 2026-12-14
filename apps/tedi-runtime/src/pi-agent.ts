@@ -12,7 +12,6 @@ import { workflowImageUri } from "./workflow-image-handoff";
 import { type FinalReportStop, finalReportPrompt } from "./facet-turn-stop";
 import { type FacetAdmissionCustody } from "./runtime-admission-do";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
-import { readFacetLegacyCensus, type LegacyFacetCensus } from "./legacy-census";
 import type { AdmissionOwner } from "./runtime-admission";
 export type FacetAdmissionResponse =
 	| { enabled: false; root?: NativeRootProof; custody?: FacetAdmissionCustody }
@@ -60,11 +59,7 @@ import {
 } from "./pi-facet-admission";
 import { piNativeSession } from "./pi-native-session";
 import {} from "./pi-parent-services";
-import {
-	Sessions,
-	type SessionMessage,
-	type SessionMessagePart,
-} from "agents/sessions";
+import { type SessionMessage, type SessionMessagePart } from "agents/sessions";
 import { PiHarness } from "agents/harness/pi";
 import {
 	Harness,
@@ -84,15 +79,12 @@ import type {
 	PiSubmissionInspection,
 } from "./pi-types";
 
-/** Read-only old Sessions are used solely for idempotent passive migration. */
 export abstract class PiAgent<
 	Env extends Cloudflare.Env,
 	State,
 > extends PiFacetAdmission<Env, State> {
-	protected readonly legacySessions = new Sessions();
 	protected readonly piRegistry: Registry = createRegistry();
 	private projectionReady?: PiApplicationProjection;
-	private imported?: Promise<void>;
 	private messageCache: SessionMessage[] = [];
 	private readonly uiDisplays = new Map<number, SessionMessage>();
 	protected abstract projection(): PiApplicationProjection;
@@ -137,13 +129,8 @@ export abstract class PiAgent<
 		if (requiresInertReceiver(ctx.storage, ctx.id.toString()))
 			return new InertRuntimeDO(ctx, env) as unknown as PiAgent<Env, State>;
 		super(ctx, env);
-		// Legacy storage goes first. PiHarness's onStart supplies durable wake/recovery.
-		this.lifecycle.use(this.legacySessions).use(this.piHarness);
-	}
-
-	/** Census read for a facet that is already running; synchronous so it starts nothing. */
-	legacyCensusFacet(): LegacyFacetCensus {
-		return readFacetLegacyCensus(this.ctx.storage, "runtime");
+		// PiHarness's onStart supplies durable wake/recovery.
+		this.lifecycle.use(this.piHarness);
 	}
 
 	get messages(): SessionMessage[] {
@@ -167,18 +154,6 @@ export abstract class PiAgent<
 
 	async nativeConversation(): Promise<Conversation> {
 		return piNativeSession.nativeConversation(this);
-	}
-
-	async importLegacyHistory(): Promise<void> {
-		return piNativeSession.importLegacyHistory(this);
-	}
-
-	private async performLegacyImport(): Promise<void> {
-		return piNativeSession.performLegacyImport(this);
-	}
-
-	private async assertLegacySubmissionsSettled(): Promise<void> {
-		return piNativeSession.assertLegacySubmissionsSettled(this);
 	}
 
 	async forkForRegeneration(operationId: string): Promise<void> {
@@ -242,7 +217,6 @@ export abstract class PiAgent<
 		return withCoreStore(
 			this.env,
 			async () => {
-				await this.importLegacyHistory();
 				await this.refreshMessages();
 				return [...this.messageCache];
 			},
@@ -300,7 +274,6 @@ export abstract class PiAgent<
 		return withCoreStore(
 			this.env,
 			async () => {
-				await this.importLegacyHistory();
 				if (!(await this.waitUntilStable({ timeout: 30_000 }))) {
 					throw new Error(
 						"Pi conversation has unfinished work; configuration denied",
@@ -350,9 +323,7 @@ export abstract class PiAgent<
 			pending.configuration.runId !== source.parentRunId ||
 			pending.configuration.sessionKey !== accepted.sessionKey ||
 			!equal(pending.configuration, source.configuration) ||
-			![source.turn.text, source.turn.firstTurnText].includes(
-				pending.turnInput.text,
-			) ||
+			pending.turnInput.text !== source.turn.text ||
 			!equal(pending.turnInput.images, source.turn.images) ||
 			!equal(pending.turnInput.imageRefs, source.turn.imageRefs)
 		)
@@ -408,7 +379,6 @@ export abstract class PiAgent<
 				const operationId =
 					options.submissionId ?? options.requestId ?? messages[0].id;
 				await this.assertConfiguredSubmission(operationId, messages[0]);
-				await this.importLegacyHistory();
 				await this.ctx.storage.put(
 					`pi-operation-conversation:${operationId}`,
 					(await this.nativeConversation()).id,

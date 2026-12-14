@@ -27,7 +27,6 @@
 		"db/history-ledger.ts",
 		"db/verify-history-ledger.ts",
 		"db/core-copy.ts",
-		"ops/tedi-legacy-census.ts",
 		"bump.ts",
 		"bump.test.ts",
 		"billing-catalog.test.ts",

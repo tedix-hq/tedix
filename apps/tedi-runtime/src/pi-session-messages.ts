@@ -1,11 +1,7 @@
 import type {
-	AssistantMessage,
 	ImageContent,
-	JsonObject,
-	Message,
 	TextContent,
 	ToolResultMessage,
-	Usage,
 } from "@earendil-works/pi-ai";
 import { type SessionMessage, type SessionMessagePart } from "agents/sessions";
 import { type UserInput, type EntryRecord } from "@earendil-works/pi-durable";
@@ -18,7 +14,6 @@ export class PiApplicationSession {
 			PiAgent<Cloudflare.Env, unknown>,
 			| "refreshMessages"
 			| "messages"
-			| "importLegacyHistory"
 			| "waitUntilStable"
 			| "piHarness"
 			| "onPiMessagesCleared"
@@ -30,7 +25,6 @@ export class PiApplicationSession {
 		return this.agent.messages.find((message) => message.id === id) ?? null;
 	}
 	async clearMessages(): Promise<void> {
-		await this.agent.importLegacyHistory();
 		if (!(await this.agent.waitUntilStable({ timeout: 30_000 })))
 			throw new Error("Cannot reset active Pi conversation");
 		await (await this.agent.nativePiSession()).reset();
@@ -39,49 +33,22 @@ export class PiApplicationSession {
 	}
 }
 
-function jsonObject(input: unknown): JsonObject {
-	if (!input || typeof input !== "object" || Array.isArray(input))
-		throw new Error("Legacy tool arguments are not an object");
-	// Round-trip rejects cycles, bigint, and values that cannot enter Pi's durable state.
-	const encoded = JSON.stringify(input);
-	if (!encoded) throw new Error("Legacy tool arguments are not JSON");
-	return JSON.parse(encoded) as JsonObject;
-}
-function text(input: unknown): string {
-	if (typeof input === "string") return input;
-	const encoded = JSON.stringify(input);
-	if (encoded === undefined)
-		throw new Error("Legacy tool result has no serializable value");
-	return encoded;
-}
 function image(part: SessionMessagePart): ImageContent {
 	if (!part.url || !part.mediaType?.startsWith("image/"))
-		throw new Error("Unsupported legacy file media type");
+		throw new Error("Unsupported file media type");
 	const separator = part.url.indexOf(",");
 	if (
 		!part.url.startsWith("data:") ||
 		separator < 0 ||
 		!part.url.slice(0, separator).endsWith(";base64")
 	) {
-		throw new Error("Legacy image requires materialized base64 data URL");
+		throw new Error("Image requires a materialized base64 data URL");
 	}
 	return {
 		type: "image",
 		mimeType: part.mediaType,
 		data: part.url.slice(separator + 1),
 	};
-}
-/** Context-only imported usage, never sent to accounting. Original metadata stays in legacy storage. */
-const importedUsage: Usage = {
-	input: 0,
-	output: 0,
-	cacheRead: 0,
-	cacheWrite: 0,
-	totalTokens: 0,
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-};
-function timestamp(message: SessionMessage): number {
-	return message.createdAt?.getTime() ?? 0;
 }
 export function sessionUserInput(message: string | SessionMessage): UserInput {
 	if (typeof message === "string") return message;
@@ -97,84 +64,6 @@ export function sessionUserInput(message: string | SessionMessage): UserInput {
 	}
 	if (!result.length) throw new Error("User message has no model input");
 	return result;
-}
-
-/** Passive import. Tool results are contributed after their owning assistant call. */
-export function legacySessionMessages(
-	message: SessionMessage,
-): readonly Message[] {
-	const at = timestamp(message);
-	if (message.role === "user")
-		return [
-			{ role: "user", content: sessionUserInput(message), timestamp: at },
-		];
-	if (message.role === "system") {
-		if (message.parts.some((part) => part.type !== "text"))
-			throw new Error("Unsupported legacy system part");
-		return [
-			{
-				role: "system",
-				content: message.parts.map((part) => part.text ?? "").join("\n"),
-				timestamp: at,
-			},
-		];
-	}
-	if (message.role !== "assistant")
-		throw new Error(`Unsupported legacy role: ${message.role}`);
-	const content: AssistantMessage["content"] = [];
-	const outputs: ToolResultMessage[] = [];
-	for (const part of message.parts) {
-		if (part.type === "step-start") continue;
-		if (part.type === "text" && typeof part.text === "string")
-			content.push({ type: "text", text: part.text });
-		else if (part.type === "reasoning")
-			content.push({
-				type: "thinking",
-				thinking: part.text ?? part.reasoning ?? "",
-			});
-		else if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
-			const name =
-				part.toolName ??
-				(part.type.startsWith("tool-") ? part.type.slice(5) : undefined);
-			if (!name || !part.toolCallId)
-				throw new Error("Legacy tool part has no stable call identity");
-			if (part.state !== "output-available" && part.state !== "output-error") {
-				throw new Error(
-					`Unsettled legacy tool prevents Pi import: ${part.toolCallId}`,
-				);
-			}
-			content.push({
-				type: "toolCall",
-				id: part.toolCallId,
-				name,
-				arguments: jsonObject(part.input),
-			});
-			outputs.push({
-				role: "toolResult",
-				toolCallId: part.toolCallId,
-				toolName: name,
-				content: [{ type: "text", text: text(part.output ?? part.result) }],
-				isError: part.state === "output-error",
-				timestamp: at,
-			});
-		} else throw new Error(`Unsupported legacy assistant part: ${part.type}`);
-	}
-	// An empty legacy turn (e.g. only step markers from a failed reply) carries
-	// nothing for the model; failing here would lock the conversation forever.
-	if (!content.length) return [];
-	return [
-		{
-			role: "assistant",
-			content,
-			api: "tedix",
-			provider: "tedix",
-			model: "legacy-context",
-			usage: importedUsage,
-			stopReason: outputs.length ? "toolUse" : "stop",
-			timestamp: at,
-		},
-		...outputs,
-	];
 }
 
 export function entrySessionMessage(entry: EntryRecord): SessionMessage | null {

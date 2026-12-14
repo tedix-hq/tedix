@@ -239,7 +239,6 @@ export class PiImageBridge {
 	}
 	async project(
 		message: string | SessionMessage,
-		options: { legacy?: boolean } = {},
 	): Promise<string | SessionMessage> {
 		if (typeof message === "string") {
 			if (message.includes("[tedix-image:"))
@@ -268,7 +267,8 @@ export class PiImageBridge {
 				throw new Error("Invalid native image URL");
 			const descriptor = {
 				...owner,
-				legacy: options.legacy === true,
+				// Hashed into the token: stays false so stored tokens keep matching.
+				legacy: false,
 				messageId: message.id,
 				partIndex: index,
 				url: part.url,
@@ -325,7 +325,7 @@ export class PiImageBridge {
 					throw new Error("Native image descriptor ownership mismatch");
 				const url = new URL(descriptor.url);
 				// Native workflow attachments are scoped to the current admitted turn.
-				// Passive legacy contributions retain their original model media semantics.
+				// Images imported from Think history (stored before Pi) keep their original model media semantics.
 				if (
 					currentImageUrls !== undefined &&
 					url.protocol === "tedix-r2:" &&

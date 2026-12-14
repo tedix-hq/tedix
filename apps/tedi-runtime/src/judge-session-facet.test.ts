@@ -34,7 +34,7 @@ const selectJudgeModelForTurn = (
  * (`evidence:judge:*`) runs on its own Pi facet. These assertions pin the
  * invariants that make that safe: structural blindness (tool-free Pi
  * facet, per-conversation history), parent-owned ledger, shared model
- * selection, fail-soft hydration, and the complete removal of the pilot
+ * selection, and the complete removal of the pilot
  * flag/scaffolding.
  */
 import assert from "node:assert/strict";
@@ -109,7 +109,7 @@ const wranglerSource = readFileSync(join(here, "..", "wrangler.jsonc"), "utf8");
 	assert.deepEqual(result.modelIdentity, JUDGE_IDENTITY);
 }
 
-// --- the judge runner: first-turn hydration only, fail-soft errors ---
+// --- the judge runner: the claim goes in unchanged, fail-soft errors ---
 {
 	const judge = {
 		sessionKey: "evidence:judge:c",
@@ -132,10 +132,7 @@ const wranglerSource = readFileSync(join(here, "..", "wrangler.jsonc"), "utf8");
 		}),
 		/Unit accepted input changed/,
 	);
-	assert.match(
-		first.calls[1]!,
-		/^judge:Prior turns[\s\S]*earlier question[\s\S]*claim$/,
-	);
+	assert.equal(first.calls[1], "judge:claim");
 	const later = facetRunnerProbe({ priorTurnCount: 2 });
 	await later.agent.runJudgeFacetTurn(judge);
 	assert.equal(later.calls[1], "judge:claim");

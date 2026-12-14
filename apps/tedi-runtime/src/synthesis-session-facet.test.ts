@@ -162,7 +162,6 @@ assert.equal(typeof runtimeWorker.SynthesisSessionFacet, "function");
 	const workflow = facetWorkflowTurnProbe({
 		fields: {
 			cognitiveAddenda: forbidden,
-			hydrateFirstFacetTurnText: forbidden,
 			async runSynthesisFacetTurn(input: Record<string, unknown>) {
 				synthesized.push(input);
 				return {
@@ -186,7 +185,6 @@ assert.equal(typeof runtimeWorker.SynthesisSessionFacet, "function");
 				systemPrompt: "SECRET HELD-OUT LABEL",
 			},
 			cognitiveAddenda: forbidden,
-			hydrateFirstFacetTurnText: forbidden,
 		},
 	});
 	await parent.agent.runSynthesisFacetTurn({

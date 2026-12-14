@@ -42,7 +42,6 @@ type RuntimeFailureEvent =
 	| "tedi.facet.judge_turn_failed"
 	| "tedi.facet.synthesis_turn_failed"
 	| "tedi.facet.conversation_turn_failed"
-	| "tedi.pi.legacy_message_skipped"
 	| "tedi.pi.report"
 	| "tedi.facet.sse_turn_failed"
 	| "tedi.workstation.repo_clone_failed"
@@ -76,11 +75,6 @@ function retryableFlag(error: unknown): boolean | undefined {
  * reports which fixed phrases occur; the message text itself is never logged.
  */
 const SAFE_FAILURE_PHRASES = [
-	"Legacy assistant has no model content",
-	"Unsettled legacy tool prevents Pi import",
-	"Unsupported legacy",
-	"requires reconciliation before Pi",
-	"Legacy tool part has no stable call identity",
 	"context_length_exceeded",
 	"no such column",
 	"no such table",
@@ -269,7 +263,6 @@ export function logTediProxiedToolFailure(tool: string, error: unknown): void {
 export type ConversationTurnStage =
 	| "configure"
 	| "open_facet"
-	| "load_history"
 	| "run_turn"
 	| "finish_receipt";
 

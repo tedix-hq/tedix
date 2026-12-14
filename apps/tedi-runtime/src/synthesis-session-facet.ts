@@ -18,11 +18,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { PiAgent } from "./pi-agent";
-import {
-	sessionUserInput,
-	legacySessionMessages,
-	entrySessionMessage,
-} from "./pi-session-messages";
+import { sessionUserInput, entrySessionMessage } from "./pi-session-messages";
 import { piEventFrames } from "./pi-event-projection";
 import type { TedixSdkModel } from "./pi-model";
 import {
@@ -162,7 +158,6 @@ export class SynthesisSessionFacet extends PiAgent<
 		});
 		return {
 			input: async (value) => sessionUserInput(value),
-			legacy: async (value) => legacySessionMessages(value),
 			message: entrySessionMessage,
 			event: piEventFrames,
 			models: () => models,

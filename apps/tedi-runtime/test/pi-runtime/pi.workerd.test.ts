@@ -514,9 +514,7 @@ it("regeneration forks before exact admitted input and keeps authored UI identit
 	const prompt = JSON.stringify((await inspect(agent)).stats.prompts.at(-1));
 	expect(prompt.split("input branch-original").length - 1).toBe(1);
 	expect(prompt).not.toContain(original.result.assistantText);
-	const history = JSON.parse(
-		await agent.legacyHistoryJson(),
-	) as SessionMessage[];
+	const history = JSON.parse(await agent.historyJson()) as SessionMessage[];
 	expect(history.filter((message) => message.role === "user")).toMatchObject([
 		{
 			id: "ui:branch-original",
@@ -524,58 +522,9 @@ it("regeneration forks before exact admitted input and keeps authored UI identit
 		},
 	]);
 	await abortAllDurableObjects();
-	expect(JSON.parse(await (await fixture(name)).legacyHistoryJson())).toEqual(
+	expect(JSON.parse(await (await fixture(name)).historyJson())).toEqual(
 		history,
 	);
-});
-
-it("passively imports populated legacy tools and URL/private images across later turns and eviction", async () => {
-	const name = crypto.randomUUID();
-	const agent = await fixture(name);
-	await agent.seedLegacyHistory();
-	await agent.turn("after-legacy");
-	let view = await inspect(agent);
-	expect(view.stats.requests).toBe(1);
-	let prompt = JSON.stringify(view.stats.prompts.at(-1));
-	expect(prompt).toContain("retained legacy context");
-	expect(prompt).toContain("retained legacy answer");
-	expect(prompt).toContain("legacy-owned-tool");
-	expect(prompt).toContain("https://images.example.test/original.png");
-	expect(prompt).toContain('"0":104');
-	await abortAllDurableObjects();
-	const restarted = await fixture(name);
-	await restarted.turn("future-legacy");
-	view = await inspect(restarted);
-	expect(view.stats.requests).toBe(2);
-	prompt = JSON.stringify(view.stats.prompts.at(-1));
-	expect(prompt).toContain("https://images.example.test/original.png");
-	expect(prompt).toContain('"0":104');
-	const history = JSON.parse(
-		await restarted.legacyHistoryJson(),
-	) as SessionMessage[];
-	expect(history.find((message) => message.id === "legacy-user")).toBeDefined();
-	expect(
-		history.find((message) => message.id === "legacy-answer"),
-	).toBeDefined();
-});
-it("blocks legacy transcript migration for an actual pending legacy submission", async () => {
-	const name = crypto.randomUUID();
-	const agent = await fixture(name);
-	await agent.seedLegacyPending();
-	await abortAllDurableObjects();
-	const restarted = await fixture(name);
-	await runInDurableObject(restarted, async (actual, state) => {
-		await expect(actual.importLegacyHistory()).rejects.toThrow(
-			"Pending Think submission prevents Pi transcript migration",
-		);
-		expect(await state.storage.get("pi:legacy-imported:v1")).toBeUndefined();
-		expect([
-			...state.storage.sql.exec(
-				"SELECT status FROM cf_think_submissions WHERE submission_id = 'legacy-pending'",
-			),
-		]).toEqual([{ status: "running" }]);
-	});
-	expect((await inspect(restarted)).stats.requests).toBe(0);
 });
 
 it("denies a fourth cold resumption of the same unfinished native tool without real progress", async () => {

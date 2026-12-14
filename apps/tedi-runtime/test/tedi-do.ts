@@ -671,7 +671,6 @@ export function facetRunnerProbe(
 		async runConfiguredConversationTurn(input: {
 			configuration: Record<string, unknown>;
 			text: string;
-			firstTurnText?: string;
 			freshHistory?: boolean;
 		}) {
 			if (input.freshHistory) {
@@ -679,9 +678,7 @@ export function facetRunnerProbe(
 				return { priorTurnCount: 4, result: result() };
 			}
 			const configured = await configure("configure")(input.configuration);
-			calls.push(
-				`run:${configured.priorTurnCount === 0 ? (input.firstTurnText ?? input.text) : input.text}`,
-			);
+			calls.push(`run:${input.text}`);
 			return { ...configured, result: result() };
 		},
 		async streamConfiguredConversationTurn(input: {
@@ -734,11 +731,6 @@ export function facetRunnerProbe(
 		}),
 		modelOverrideForSurface: () => null,
 		modelOverrideForTurn: () => null,
-		sessionHarness: {
-			async buildContext() {
-				return [{ role: "user", content: "earlier question", ts: 0 }];
-			},
-		},
 		emitFacetTurnDatapoint(event: Record<string, unknown>) {
 			datapoints.push(event);
 		},

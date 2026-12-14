@@ -1,10 +1,4 @@
 import { DurableObject } from "cloudflare:workers";
-import {
-	censusLegacyObject,
-	readFacetLegacyCensus,
-	type LegacyFacetCensus,
-	type LegacyObjectCensus,
-} from "./legacy-census";
 import { readStoredRuntimeAdmission } from "./runtime-admission-do";
 
 type Storage = Pick<DurableObjectStorage, "sql" | "transactionSync">;
@@ -30,18 +24,8 @@ export function requiresInertReceiver(storage: Storage, objectId: string) {
 	return holdsHistoricalReplaySeals(storage);
 }
 
-/**
- * Storage-preserving receiver for a non-admitted object. No lifecycle; the
- * only RPC is the read-only legacy census, which starts no runtime code.
- */
+/** Storage-preserving receiver for a non-admitted object. No lifecycle and no RPC. */
 export class InertRuntimeDO extends DurableObject<Cloudflare.Env> {
-	legacyCensus(): Promise<LegacyObjectCensus> {
-		return censusLegacyObject(this.ctx, "inert", false);
-	}
-	/** Reached when an inert facet is already running; reports "runtime" so it is never aborted. */
-	legacyCensusFacet(): LegacyFacetCensus {
-		return readFacetLegacyCensus(this.ctx.storage, "runtime");
-	}
 	override async fetch(): Promise<Response> {
 		return new Response("runtime object is not admitted", { status: 423 });
 	}

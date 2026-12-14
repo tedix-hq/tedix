@@ -40,7 +40,6 @@ import {
 	handleMasterKeyFingerprint,
 	MASTER_KEY_FINGERPRINT_PATH,
 } from "./master-key-fingerprint";
-import { handleLegacyCensus, LEGACY_CENSUS_PATH } from "./legacy-census-route";
 import { targetsInternalRoute } from "./internal-route";
 import {
 	isSessionObjectivePilotTarget,
@@ -118,8 +117,6 @@ export {
 export { ConversationFacet } from "./conversation-facet";
 export { JudgeSessionFacet } from "./judge-session-facet";
 export { SynthesisSessionFacet } from "./synthesis-session-facet";
-// Storage-only reader the legacy census opens facets with; see legacy-census.ts.
-export { LegacyCensusFacet } from "./legacy-census";
 // Re-export the DO classes and workflow so wrangler can locate them by name.
 // These are referenced from `durable_objects.bindings[*].class_name` and
 // `workflows[*].class_name` in `wrangler.jsonc`.
@@ -181,14 +178,6 @@ const worker = {
 		) {
 			return handleMasterKeyFingerprint(env);
 		}
-
-		// Fleet-scoped like the fingerprint above: a page of object ids, not a
-		// tedi. A public caller falls through to the internal-route refusal.
-		if (
-			url.pathname === LEGACY_CENSUS_PATH &&
-			isServiceBinding(request.headers)
-		)
-			return handleLegacyCensus(request, env);
 
 		// `/__internal/*` is the DO's privileged control surface. Only a trusted
 		// service-binding hop (apps/api via packages/provisioning, apps/mcp) may

@@ -44,7 +44,6 @@ import {
 	type RuntimeWorkstationHost,
 } from "./runtime-workstation";
 import type { BridgeTurnInput } from "./bridge-turn-input";
-import { type FacetHistoryInput } from "./facet-history-context";
 import { type LearningTelemetry } from "./learning-telemetry";
 import { RuntimeAdmissionDO } from "./runtime-admission-do";
 import { WorkflowImageCleanup } from "./workflow-image-cleanup";
@@ -1282,15 +1281,6 @@ export abstract class AgentTediDOHostMethods extends Agent<
 		input: Parameters<typeof runtimeFacetTurns.runConversationFacetTurn>[0],
 	) {
 		return runtimeFacetTurns.runConversationFacetTurn.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
-
-	protected async hydrateFirstFacetTurnText(
-		input: FacetHistoryInput,
-	): Promise<string> {
-		return runtimeFacetTurns.hydrateFirstFacetTurnText.call(
 			this.facetTurnsHost(),
 			input,
 		);

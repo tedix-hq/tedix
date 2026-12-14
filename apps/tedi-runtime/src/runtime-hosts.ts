@@ -534,8 +534,6 @@ export const runtimeHosts = {
 			get runtimeConfigCache() {
 				return parent["runtimeConfigCache"];
 			},
-			hydrateFirstFacetTurnText: (...args) =>
-				parent["hydrateFirstFacetTurnText"](...args),
 			get actionReceiptJournal() {
 				return parent["actionReceiptJournal"];
 			},

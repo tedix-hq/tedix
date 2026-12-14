@@ -91,7 +91,6 @@ export interface RuntimeFacetTurnsHost {
 	modelOverrideForSurface: AgentTediDO["modelOverrideForSurface"];
 	observerDeploymentForTurn: AgentTediDO["observerDeploymentForTurn"];
 	runtimeConfigCache: AgentTediDO["runtimeConfigCache"];
-	hydrateFirstFacetTurnText: AgentTediDO["hydrateFirstFacetTurnText"];
 	actionReceiptJournal: AgentTediDO["actionReceiptJournal"];
 	prepareNativeConversationImages: AgentTediDO["prepareNativeConversationImages"];
 	sessionRepo: AgentTediDO["sessionRepo"];

@@ -965,7 +965,6 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"tedis/getWidgetContact": "mcp:tedis.read",
 	"tedis/identifyEmbeddedProviderContact": "platform:admin",
 	"tedis/inspectAgentMemory": "platform:admin",
-	"tedis/inspectRuntimeLegacyCensus": "platform:admin",
 	"tedis/inspectRuntimeOutbox": "platform:admin",
 	"tedis/inspectRuntimeRecovery": "platform:admin",
 	"tedis/inventoryDeletion": "platform:admin",

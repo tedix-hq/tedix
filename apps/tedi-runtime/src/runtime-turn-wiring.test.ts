@@ -1,35 +1,6 @@
 import assert from "node:assert/strict";
 import { tediDo } from "../test/tedi-do";
 
-// A resumed facet owns its history; a first turn excludes the current user row.
-{
-	const reads: unknown[] = [];
-	const agent = tediDo({
-		sessionHarness: {
-			async buildContext(...args: unknown[]) {
-				reads.push(args);
-				return [{ role: "assistant", content: "earlier answer" }];
-			},
-		},
-	});
-	const input = {
-		sessionKey: "chat:example",
-		runId: "run",
-		userTs: 42,
-		text: "question",
-		priorTurnCount: 1,
-	};
-	assert.equal(await agent.hydrateFirstFacetTurnText(input), "question");
-	assert.deepEqual(reads, []);
-	assert.match(
-		await agent.hydrateFirstFacetTurnText({ ...input, priorTurnCount: 0 }),
-		/assistant: earlier answer/,
-	);
-	assert.deepEqual(reads, [
-		[input.sessionKey, { excludeUserTs: 42, requireContent: true }],
-	]);
-}
-
 // Missing approval transport retains the original request and schedules bounded retries.
 {
 	const scheduled: unknown[][] = [];

@@ -48,10 +48,6 @@ import {
 	settledChatTurnReceipt,
 } from "./durable-messages-send";
 import {
-	type FacetHistoryInput,
-	hydrateFacetHistory,
-} from "./facet-history-context";
-import {
 	type FacetStreamFrame,
 	parseFacetStreamFrames,
 } from "./facet-stream-frames";
@@ -77,13 +73,6 @@ import {
 	workflowImageUri,
 } from "./workflow-image-handoff";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
-
-/**
- * Char cap for hydrating a pre-cutover MCP/mesh conversation's parent-side
- * history into its ConversationFacet's first turn.
- * Wider than the judge cap: mesh conversations legitimately carry context.
- */
-const CONVERSATION_FACET_HYDRATION_CHAR_CAP = 12_000;
 
 export const facetConversationTurns = {
 	async runConversationFacetTurn(
@@ -276,17 +265,6 @@ export const facetConversationTurns = {
 				stage = "open_facet";
 				const facet = await this.subAgent(ConversationFacet, facetName);
 				using _facet = releaseOnExit(facet);
-				const turnCountHint = await facet.completedTurnCount();
-				stage = "load_history";
-				const firstTurnText = input.freshHistory
-					? input.guardedUserText
-					: await this.hydrateFirstFacetTurnText({
-							runId: input.runId,
-							priorTurnCount: turnCountHint,
-							sessionKey: input.sessionKey,
-							text: input.guardedUserText,
-							userTs: input.userTs,
-						});
 				stage = "run_turn";
 				return await executeRuntimeAdapterTurn({
 					adapter: cloudflareRuntimeAdapter(scope, facet),
@@ -297,7 +275,6 @@ export const facetConversationTurns = {
 					payload: {
 						configuration: turnConfiguration,
 						text: input.guardedUserText,
-						firstTurnText,
 						freshHistory: input.freshHistory,
 						durableSubmissionId,
 						...(input.images?.length ? { images: input.images } : {}),
@@ -370,26 +347,6 @@ export const facetConversationTurns = {
 			this.activeFacetTurnConversations.delete(input.runId);
 			this.activeFacetTurnAuthorities.delete(input.runId);
 		}
-	},
-	/**
-	 * Pre-cutover continuity: on a conversation's FIRST facet turn, prepend a
-	 * capped render of its harness history so the facet doesn't start blind.
-	 * Fail-soft — the facet's own history is canonical thereafter. Shared by
-	 * the MCP/mesh turn and the Tedix OS SSE turn.
-	 */
-	async hydrateFirstFacetTurnText(
-		this: RuntimeFacetTurnsHost,
-		input: FacetHistoryInput,
-	): Promise<string> {
-		return hydrateFacetHistory(
-			input,
-			() =>
-				this.sessionHarness.buildContext(input.sessionKey, {
-					excludeUserTs: input.userTs,
-					requireContent: true,
-				}),
-			CONVERSATION_FACET_HYDRATION_CHAR_CAP,
-		);
 	},
 	/**
 	 * Facet-per-conversation Tedix OS SSE turn: run a
@@ -546,22 +503,13 @@ export const facetConversationTurns = {
 				system: input.system,
 				toolDescriptors,
 			};
-			const turnCountHint = await facet.completedTurnCount();
-			firstFacetTurn = turnCountHint === 0;
-			const text = await this.hydrateFirstFacetTurnText({
-				runId: input.runId,
-				priorTurnCount: turnCountHint,
-				sessionKey: input.sessionKey,
-				text: input.userText,
-				userTs: input.userTs,
-			});
+			firstFacetTurn = (await facet.completedTurnCount()) === 0;
 			const stream = await facet.streamConfiguredConversationTurn({
 				configuration: turnConfiguration,
 				durableSubmissionId: input.durableSubmissionId ?? input.runId,
 				originalUiMessage,
 				regenerationOf: input.regenerationOf,
 				text: input.userText,
-				firstTurnText: text,
 				...(imageRefs.length ? { imageRefs } : {}),
 			});
 			const reader = stream.getReader();

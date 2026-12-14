@@ -21,8 +21,6 @@ export interface PiSubmissionInspection {
 export interface PiApplicationProjection {
 	/** Fail closed on unsupported parts; never erase tool or image history. */
 	input(message: string | SessionMessage): Promise<UserInput>;
-	/** Native passive import, retaining every model message contributed by the row. */
-	legacy(message: SessionMessage): Promise<EntryRecord["model"]>;
 	message(entry: EntryRecord): SessionMessage | null;
 	/** UI transport frames only: this must not drive or settle the native run. */
 	event(view: ConversationView): readonly Record<string, unknown>[];

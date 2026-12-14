@@ -81,8 +81,7 @@ export const facetMcpPrepare = {
 	 * session isolation and concurrent admission; the parent keeps the
 	 * canonical harness appends, run events, and the deterministic runId dedup
 	 * contract, and serves the turn's real tools through the per-runId proxy
-	 * registry. Pre-cutover history hydrates fail-soft (capped) into the
-	 * facet's first turn. Any facet error surfaces as a normal turn error —
+	 * registry. Any facet error surfaces as a normal turn error —
 	 * never a dropped turn.
 	 */
 	/**

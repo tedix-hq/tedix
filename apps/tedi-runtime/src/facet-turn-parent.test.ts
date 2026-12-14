@@ -93,7 +93,7 @@ const capabilityPlan = (allowedToolIds: string[]) => ({
 	outputIds: [],
 });
 
-// ── the facet runner: registry lifecycle, fresh vs hydrated history ──────────
+// ── the facet runner: registry lifecycle and fresh history ───────────────────
 const facetInput = {
 	sessionKey: "main",
 	guardedUserText: "hello",
@@ -187,14 +187,11 @@ for (const stream of [false, true]) {
 	assert.deepEqual(result, { assistantText: "", turnError: "facet evicted" });
 	assert.equal(probe.agent.activeFacetTurnTools.size, 0);
 
-	// The first facet turn hydrates capped parent history; later turns do not,
-	// and a fresh-history turn bypasses configuration + hydration entirely.
+	// Every turn sends the user text unchanged; a fresh-history turn
+	// bypasses configuration entirely.
 	const first = facetRunnerProbe({ priorTurnCount: 0 });
 	await first.agent.runConversationFacetTurn(facetInput);
-	assert.match(first.calls[1]!, /earlier question[\s\S]*hello$/);
-	const later = facetRunnerProbe({ priorTurnCount: 3 });
-	await later.agent.runConversationFacetTurn(facetInput);
-	assert.equal(later.calls[1], "run:hello");
+	assert.equal(first.calls[1], "run:hello");
 	const fresh = facetRunnerProbe({ priorTurnCount: 0 });
 	await fresh.agent.runConversationFacetTurn({
 		...facetInput,

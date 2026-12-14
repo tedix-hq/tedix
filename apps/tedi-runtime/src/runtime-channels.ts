@@ -288,8 +288,7 @@ export const runtimeChannels = {
 		const augmentedSystem = `${baseSystemPrompt}${emailSystemAddendum}${emailTurnSystemAddendum(trust)}`;
 
 		// The turn runs on the email conversation's own
-		// ConversationFacet. History hydration is facet-owned (first-turn capped
-		// harness render, same as the MCP/Tedix OS cutovers); the inbound body is
+		// ConversationFacet, which owns its history; the inbound body is
 		// wrapped as untrusted for the MODEL only — harness/ledger keep the raw
 		// preamble appended above, matching the MCP path's guard convention.
 		let result: Awaited<ReturnType<typeof this.completeEmailTurn>>;

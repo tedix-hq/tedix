@@ -12,8 +12,6 @@ import {
 const configurationAndMigrationFences = [
 	"Requested model is not configured or its provider is unavailable",
 	"Default model is not configured in the trusted model catalog",
-	"Pending Think submission prevents Pi transcript migration",
-	"Pending Think facet receipt requires reconciliation before Pi migration",
 	"Pending Pi submission lost its original run configuration",
 ] as const;
 

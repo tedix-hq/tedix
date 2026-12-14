@@ -11,8 +11,6 @@ import {
 	TediRuntimeStatusSchema,
 	TediScheduleListResponseSchema,
 	TediRuntimeOutboxDiagnosticResponseSchema,
-	TediLegacyCensusInputSchema,
-	TediLegacyCensusResponseSchema,
 	TediRuntimeRecoveryQuerySchema,
 	TediRuntimeRecoveryDiagnosticResponseSchema,
 	TelegramSecretPilotPhaseSchema,
@@ -116,18 +114,6 @@ export function createTedisRuntimeInspectionProcedures() {
 				}),
 			)
 			.output(TediRuntimeOutboxDiagnosticResponseSchema),
-
-		inspectRuntimeLegacyCensus: oc
-			.route({
-				method: "POST",
-				path: "/runtime-legacy-census",
-				summary: "Count tedi runtime objects that still hold legacy state",
-				description:
-					"Platform-admin-only, read-only census of one page of AgentTediDO object ids. Reads each object's storage without starting it and returns aggregate counts per legacy predicate, their union, and inspected and unreadable totals. Never returns ids or payloads.",
-				tags: ["internal"],
-			})
-			.input(TediLegacyCensusInputSchema)
-			.output(TediLegacyCensusResponseSchema),
 
 		inspectAgentMemory: oc
 			.route({
