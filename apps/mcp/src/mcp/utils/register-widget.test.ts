@@ -129,8 +129,9 @@ describe("register-widget MCP Apps ui/ dialect parity", () => {
 	});
 });
 
-describe("registerWidgetTool task handles", () => {
-	async function callWidgetTool(
+describe("registerWidgetTool over MCP", () => {
+	async function connectWidgetTool(
+		tool: AppTool,
 		result: Record<string, unknown>,
 		tasks: boolean,
 	) {
@@ -148,7 +149,7 @@ describe("registerWidgetTool task handles", () => {
 						}
 					: undefined,
 			} as unknown as ServerContext,
-			tool: sampleTool,
+			tool,
 			widgetRoute: "/search-listings",
 			widgetVersion: "deadbeef",
 			appContext: {
@@ -156,8 +157,8 @@ describe("registerWidgetTool task handles", () => {
 				slug: "demo",
 				defaultWidgetDomain: WIDGET_DOMAIN,
 			} as never,
-			inputSchema: jsonSchemaToInputSchema(sampleTool.inputSchema, {
-				toolId: sampleTool.toolId,
+			inputSchema: jsonSchemaToInputSchema(tool.inputSchema, {
+				toolId: tool.toolId,
 				lenient: false,
 			}),
 			outputSchema: jsonSchemaToOutputSchema({
@@ -190,11 +191,56 @@ describe("registerWidgetTool task handles", () => {
 			capabilities: {},
 			clientInfo: { name: "test", version: "1" },
 		});
+		return request;
+	}
+
+	async function callWidgetTool(
+		result: Record<string, unknown>,
+		tasks: boolean,
+	) {
+		const request = await connectWidgetTool(sampleTool, result, tasks);
 		return request(2, "tools/call", {
 			name: sampleTool.toolId,
 			arguments: {},
 		});
 	}
+
+	it.each([
+		{ visibility: ["model"], accessible: true, expected: ["model"] },
+		{ visibility: ["app"], accessible: true, expected: ["app"] },
+		{ visibility: undefined, accessible: false, expected: ["model"] },
+		{ visibility: undefined, accessible: null, expected: ["model", "app"] },
+	])(
+		"lists configured widget visibility $visibility with accessibility $accessible",
+		async ({ visibility, accessible, expected }) => {
+			const request = await connectWidgetTool(
+				{
+					...sampleTool,
+					widgetAccessible: accessible,
+					meta: visibility
+						? { ui: { visibility, resourceUri: "ui://other/widget.html" } }
+						: null,
+				},
+				{},
+				false,
+			);
+			const response = await request(2, "tools/list", {});
+			expect(response.result?.tools).toMatchObject([
+				{
+					name: sampleTool.toolId,
+					_meta: {
+						ui: {
+							resourceUri: "ui://widgets/mcp-app/demo/search-listings.html",
+							visibility: expected,
+						},
+						"openai/widgetAccessible": accessible ?? true,
+						"openai/outputTemplate":
+							"ui://widgets/apps-sdk/demo/search-listings.html",
+					},
+				},
+			]);
+		},
+	);
 
 	const handle = {
 		content: [{ type: "text", text: "Task started" }],

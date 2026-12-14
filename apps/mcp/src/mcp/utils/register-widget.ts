@@ -246,16 +246,34 @@ export function buildToolMeta(
 		| string[]
 		| null;
 
+	const meta =
+		tool.meta && typeof tool.meta === "object" && !Array.isArray(tool.meta)
+			? tool.meta
+			: {};
+	const ui = meta.ui;
+	const configuredVisibility =
+		ui && typeof ui === "object" && "visibility" in ui ? ui.visibility : null;
+	const widgetAccessible = tool.widgetAccessible ?? true;
+	// An explicit MCP Apps audience takes precedence over the accessibility default.
+	let visibility: ("model" | "app")[] = widgetAccessible
+		? ["model", "app"]
+		: ["model"];
+	if (
+		Array.isArray(configuredVisibility) &&
+		configuredVisibility.length === 1
+	) {
+		const audience = configuredVisibility[0];
+		if (audience === "model" || audience === "app") visibility = [audience];
+	}
+
 	return {
-		...(tool.meta && typeof tool.meta === "object" && !Array.isArray(tool.meta)
-			? (tool.meta as Record<string, unknown>)
-			: {}),
+		...meta,
 
 		// Output template points to Apps SDK resource
 		"openai/outputTemplate": resourceUris.appsSdk,
 
 		// Widget accessibility
-		"openai/widgetAccessible": tool.widgetAccessible ?? true,
+		"openai/widgetAccessible": widgetAccessible,
 
 		// Visibility (user or public)
 		...(tool.visibility && {
@@ -281,7 +299,7 @@ export function buildToolMeta(
 		// MCP-App profile resource reference
 		ui: {
 			resourceUri: resourceUris.mcpApp,
-			visibility: ["model", "app"] as const,
+			visibility,
 		},
 
 		// Tedix namespace — tool provenance for the MCP plugin
