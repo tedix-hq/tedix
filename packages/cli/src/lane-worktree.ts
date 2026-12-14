@@ -9,6 +9,7 @@ import {
 	realpathSync,
 	renameSync,
 	statSync,
+	writeFileSync,
 } from "node:fs";
 import { rm } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -565,16 +566,16 @@ export async function cleanupLaneWorktree(
 		const list = await run(source, ["worktree", "list", "--porcelain", "-z"]);
 		if (!list) return undefined;
 		const target = canonicalPath(destination);
-		const entry = list.stdout
-			.split("\0\0")
-			.map((block) => block.split("\0"))
-			.find(
-				(lines) =>
-					lines[0]?.startsWith("worktree ") &&
-					canonicalPath(lines[0].slice("worktree ".length)) === target,
-			);
+		const entries = list.stdout.split("\0\0").map((block) => block.split("\0"));
+		const index = entries.findIndex(
+			(lines) =>
+				lines[0]?.startsWith("worktree ") &&
+				canonicalPath(lines[0].slice("worktree ".length)) === target,
+		);
 		return {
-			lock: entry?.find(
+			// The first entry is the main working tree, never a run checkout.
+			linked: index > 0,
+			lock: entries[index]?.find(
 				(line) => line === "locked" || line.startsWith("locked "),
 			),
 		};
@@ -682,7 +683,13 @@ export async function cleanupLaneWorktree(
 		refused("git worktree list failed");
 		return false;
 	}
-	const { lock } = registered;
+	const { lock, linked } = registered;
+	// Deleting the folder replaces `git worktree remove`, which refused a
+	// folder that is not a linked worktree of this source.
+	if (!linked) {
+		refused("not a registered worktree of the source");
+		return false;
+	}
 	// A lock someone else placed keeps the checkout; only release our own.
 	if (lock && lock !== `locked ${LANE_WORKTREE_LOCK_REASON}`) {
 		refused("locked by someone else");
@@ -727,33 +734,27 @@ export async function cleanupLaneWorktree(
 			return false;
 		}
 	}
-	const locked =
+	if (
 		lock !== undefined &&
-		(await run(source, ["worktree", "unlock", destination])) !== undefined;
-	try {
-		await promisify(execFile)(
-			"git",
-			[
-				"-C",
-				source,
-				"worktree",
-				"remove",
-				...(changes.length || holdsWork ? ["--force"] : []),
-				destination,
-			],
-			{
-				timeout: 30 * 60_000,
-				env: detachedGitEnv(),
-			},
-		);
-		// A leaked installer can recreate ignored files during Git's removal.
-		await rm(destination, { recursive: true, force: true });
-		return true;
-	} catch {
-		if (locked) await run(source, lockLaneWorktreeArgs(destination));
-		refused("git worktree remove failed");
+		(await run(source, ["worktree", "unlock", destination])) === undefined
+	) {
+		refused("git worktree unlock failed");
 		return false;
 	}
+	// `git worktree remove` of a multi-GB checkout took minutes. Everything
+	// worth keeping is saved above, so delete the folder directly, without a
+	// lock, and drop its registration with one prune. Retries cover a leaked
+	// installer that recreates ignored files during removal.
+	try {
+		await rm(destination, { recursive: true, force: true, maxRetries: 3 });
+	} catch {
+		if (lock !== undefined)
+			await run(source, lockLaneWorktreeArgs(destination));
+		refused("removing the checkout folder failed");
+		return false;
+	}
+	await withLaneWorktreeLock(source, () => run(source, ["worktree", "prune"]));
+	return true;
 }
 
 /**
@@ -869,19 +870,25 @@ export async function gitSucceeds(
 	}
 }
 
-async function withGitDirLock<T>(
-	source: string,
-	name: string,
-	operation: () => Promise<T>,
-): Promise<T> {
-	const common = await gitOutput(source, [
+function gitCommonDir(repo: string): Promise<string> {
+	return gitOutput(repo, [
 		"rev-parse",
 		"--path-format=absolute",
 		"--git-common-dir",
 	]);
-	const lock = beginFileLock(join(common, name));
+}
+
+async function withGitDirLock<T>(
+	source: string,
+	name: string,
+	operation: () => Promise<T>,
+	waited?: (ms: number) => void,
+): Promise<T> {
+	const lock = beginFileLock(join(await gitCommonDir(source), name));
+	const started = Date.now();
 	try {
 		while (!lock.ready()) await sleep(50);
+		waited?.(Date.now() - started);
 		return await operation();
 	} finally {
 		lock.release();
@@ -893,8 +900,9 @@ async function withGitDirLock<T>(
 function withLaneWorktreeLock<T>(
 	source: string,
 	operation: () => Promise<T>,
+	waited?: (ms: number) => void,
 ): Promise<T> {
-	return withGitDirLock(source, "tedix-worktree-lock", operation);
+	return withGitDirLock(source, "tedix-worktree-lock", operation, waited);
 }
 
 // Refreshing the shared checkout rewrites its index under index.lock; an
@@ -904,8 +912,9 @@ function withLaneWorktreeLock<T>(
 function withLaneSourceLock<T>(
 	source: string,
 	operation: () => Promise<T>,
+	waited?: (ms: number) => void,
 ): Promise<T> {
-	return withGitDirLock(source, "tedix-source-lock", operation);
+	return withGitDirLock(source, "tedix-source-lock", operation, waited);
 }
 
 // Run checkouts share refs/remotes/origin/main with the dispatcher's source
@@ -938,40 +947,53 @@ export async function fetchOriginMain(
  * can take minutes. Git names metadata after the checkout basename, so use a
  * UUID before moving to the run path: a removed registration can never alias
  * another run. Keep the registration locked throughout checkout and move.
+ * Only registration and move hold the shared worktree lock; the locked
+ * registration keeps `worktree prune` away while its files are written.
  */
 async function addLaneWorktree(
 	source: string,
 	destination: string,
 	head: string,
 	timeoutMs: number,
+	waited?: (ms: number) => void,
 ) {
 	const staging = join(dirname(destination), `lane-${randomUUID()}`);
 	try {
+		await withLaneWorktreeLock(
+			source,
+			() =>
+				gitOutput(source, [
+					"worktree",
+					"add",
+					"--quiet",
+					"--no-checkout",
+					"--detach",
+					"--lock",
+					"--reason",
+					LANE_WORKTREE_LOCK_REASON,
+					staging,
+					head,
+				]),
+			waited,
+		);
 		await promisify(execFile)(
 			"git",
-			[
-				"-C",
-				source,
-				"worktree",
-				"add",
-				"--quiet",
-				"--detach",
-				"--lock",
-				"--reason",
-				LANE_WORKTREE_LOCK_REASON,
-				staging,
-				head,
-			],
+			["-C", staging, "reset", "--hard", "--quiet"],
 			{ encoding: "utf8", timeout: timeoutMs },
 		);
-		await gitOutput(source, [
-			"worktree",
-			"move",
-			"--force",
-			"--force",
-			staging,
-			destination,
-		]);
+		await withLaneWorktreeLock(
+			source,
+			() =>
+				gitOutput(source, [
+					"worktree",
+					"move",
+					"--force",
+					"--force",
+					staging,
+					destination,
+				]),
+			waited,
+		);
 	} catch (error) {
 		const failure = error as { killed?: boolean; stderr?: string };
 		await gitOutput(source, [
@@ -992,45 +1014,115 @@ async function addLaneWorktree(
 	}
 }
 
-function fetchLaneMain(source: string): Promise<string> {
-	return withLaneSourceLock(source, async () => {
-		const originMain = ["origin", "refs/heads/main:refs/remotes/origin/main"];
+/**
+ * A fetch of origin/main this recent is reused instead of queuing another.
+ * After a restart each dispatcher prepares dozens of runs at once; one fetch
+ * and merge per preparation behind the shared source lock left 78 waiters
+ * and about one admission every few minutes. Preparations within this
+ * window share one fetch, as worktrees of one mirror usually do.
+ */
+const SOURCE_REFRESH_REUSE_MS = 45_000;
+const SOURCE_REFRESH_STAMP = "tedix-source-refreshed";
+const sourceRefreshes = new Map<string, Promise<LaneMainRefresh>>();
+
+interface LaneMainRefresh {
+	head: string;
+	fetched: boolean;
+	sourceWaitMs: number;
+}
+
+/** Reports how one checkout preparation waited on the shared Git locks. */
+export type LaneCheckoutLog = (detail: string) => void;
+
+async function fetchLaneMain(source: string): Promise<LaneMainRefresh> {
+	const started = Date.now();
+	// Preparations in this process join a refresh that is already running.
+	let refresh = sourceRefreshes.get(source);
+	const joined = !!refresh;
+	if (!refresh) {
+		refresh = refreshLaneMain(source).finally(() =>
+			sourceRefreshes.delete(source),
+		);
+		sourceRefreshes.set(source, refresh);
+	}
+	const result = await refresh;
+	return joined
+		? { head: result.head, fetched: false, sourceWaitMs: Date.now() - started }
+		: result;
+}
+
+async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
+	const stamp = join(await gitCommonDir(source), SOURCE_REFRESH_STAMP);
+	const recent = () => {
 		try {
-			await gitOutput(source, ["fetch", ...originMain]);
-		} catch (error) {
-			if (
-				!/^fatal: (?:pack has \d+ unresolved deltas?|unresolved deltas left after unpacking)$/m.test(
-					String(error),
-				)
-			)
-				throw error;
-			// A full pack can restore a delta base that negotiation assumed we had.
-			await gitOutput(source, [
-				"fetch",
-				"--refetch",
-				"--no-auto-maintenance",
-				"--no-prune",
-				"--no-prune-tags",
-				"--no-tags",
-				...originMain,
-			]);
+			const age = Date.now() - statSync(stamp).mtimeMs;
+			return age >= 0 && age < SOURCE_REFRESH_REUSE_MS;
+		} catch {
+			return false;
 		}
-		const fetched = await gitOutput(source, [
-			"rev-parse",
-			"refs/remotes/origin/main",
-		]);
-		if (
-			!(await gitOutput(source, ["status", "--porcelain"])) &&
-			(await gitSucceeds(source, [
-				"merge-base",
-				"--is-ancestor",
-				"HEAD",
-				fetched,
-			]))
-		)
-			await gitOutput(source, ["merge", "--ff-only", fetched]);
-		return fetched;
-	});
+	};
+	const current = () =>
+		gitOutput(source, ["rev-parse", "refs/remotes/origin/main"]);
+	// Another dispatcher fetched moments ago: use origin/main without queuing.
+	if (recent())
+		return { head: await current(), fetched: false, sourceWaitMs: 0 };
+	let sourceWaitMs = 0;
+	return withLaneSourceLock(
+		source,
+		async () => {
+			if (recent())
+				return { head: await current(), fetched: false, sourceWaitMs };
+			const originMain = ["origin", "refs/heads/main:refs/remotes/origin/main"];
+			try {
+				await gitOutput(source, ["fetch", ...originMain]);
+			} catch (error) {
+				if (
+					!/^fatal: (?:pack has \d+ unresolved deltas?|unresolved deltas left after unpacking)$/m.test(
+						String(error),
+					)
+				)
+					throw error;
+				// A full pack can restore a delta base that negotiation assumed we had.
+				await gitOutput(source, [
+					"fetch",
+					"--refetch",
+					"--no-auto-maintenance",
+					"--no-prune",
+					"--no-prune-tags",
+					"--no-tags",
+					...originMain,
+				]);
+			}
+			const fetched = await current();
+			if (
+				!(await gitOutput(source, ["status", "--porcelain"])) &&
+				(await gitSucceeds(source, [
+					"merge-base",
+					"--is-ancestor",
+					"HEAD",
+					fetched,
+				]))
+			)
+				await gitOutput(source, ["merge", "--ff-only", fetched]);
+			writeFileSync(stamp, `${fetched}\n`);
+			return { head: fetched, fetched: true, sourceWaitMs };
+		},
+		(ms) => {
+			sourceWaitMs = ms;
+		},
+	);
+}
+
+function logLaneCheckout(
+	log: LaneCheckoutLog | undefined,
+	refresh: LaneMainRefresh,
+	worktreeWaitMs: number,
+	started: number,
+) {
+	const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+	log?.(
+		`origin/main ${refresh.fetched ? "fetched" : "reused"} after ${seconds(refresh.sourceWaitMs)} waiting for the source lock; ${seconds(worktreeWaitMs)} waiting for the worktree lock; ready in ${seconds(Date.now() - started)}`,
+	);
 }
 
 async function checkoutCleanLaneMain(
@@ -1056,8 +1148,12 @@ async function checkoutCleanLaneMain(
 export async function refreshRetainedLaneWorktree(
 	source: string,
 	repo: string,
+	log?: LaneCheckoutLog,
 ) {
-	const head = await fetchLaneMain(source);
+	const started = Date.now();
+	const refresh = await fetchLaneMain(source);
+	logLaneCheckout(log, refresh, 0, started);
+	const { head } = refresh;
 	return (await checkoutCleanLaneMain(repo, head)) ? head : undefined;
 }
 
@@ -1074,10 +1170,17 @@ export async function refreshRetainedLaneWorktree(
 export async function provisionLaneWorktree(
 	source: string,
 	destination: string,
+	log?: LaneCheckoutLog,
 	addTimeoutMs = 5 * 60_000,
 ): Promise<string> {
-	const head = await fetchLaneMain(source);
-	await withLaneWorktreeLock(source, () => pruneLaneWorktrees(source));
+	const started = Date.now();
+	const refresh = await fetchLaneMain(source);
+	const { head } = refresh;
+	let worktreeWaitMs = 0;
+	const waited = (ms: number) => {
+		worktreeWaitMs += ms;
+	};
+	await withLaneWorktreeLock(source, () => pruneLaneWorktrees(source), waited);
 	const registered = new Set(
 		(await gitOutput(source, ["worktree", "list", "--porcelain", "-z"]))
 			.split("\0")
@@ -1094,6 +1197,7 @@ export async function provisionLaneWorktree(
 			(await checkoutCleanLaneMain(destination, head))
 		) {
 			await lockLaneWorktree(source, destination);
+			logLaneCheckout(log, refresh, worktreeWaitMs, started);
 			return destination;
 		}
 	}
@@ -1114,9 +1218,8 @@ export async function provisionLaneWorktree(
 		const recovery = mkdtempSync(`${destination}.orphan-`);
 		renameSync(destination, join(recovery, "repo"));
 	}
-	await withLaneWorktreeLock(source, () =>
-		addLaneWorktree(source, destination, head, addTimeoutMs),
-	);
+	await addLaneWorktree(source, destination, head, addTimeoutMs, waited);
 	await lockLaneWorktree(source, destination);
+	logLaneCheckout(log, refresh, worktreeWaitMs, started);
 	return destination;
 }

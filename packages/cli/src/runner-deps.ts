@@ -138,7 +138,11 @@ export interface RunnerDeps {
 	writeLaneCredential: typeof writeLaneExternalAgentCredential;
 	waitForIdentity: typeof waitForLaneProcessIdentity;
 	darkWake: () => boolean | Promise<boolean>;
-	provision: (source: string, destination: string) => string | Promise<string>;
+	provision: (
+		source: string,
+		destination: string,
+		log?: (detail: string) => void,
+	) => string | Promise<string>;
 	refreshRetainedCheckout: typeof refreshRetainedLaneWorktree;
 	installDependencies: typeof installLaneDependencies;
 	/** Pause between setup attempts while an agent is unavailable. */
@@ -309,8 +313,8 @@ export const defaultDeps: RunnerDeps = {
 		const stats = statfsSync(path);
 		return Number(stats.bavail) * Number(stats.bsize);
 	},
-	provision: (source, destination) =>
-		provisionLaneWorktree(source, destination),
+	provision: (source, destination, log) =>
+		provisionLaneWorktree(source, destination, log),
 	refreshRetainedCheckout: refreshRetainedLaneWorktree,
 	installDependencies: installLaneDependencies,
 	baseCommit: (repo) => gitOutput(repo, ["rev-parse", "HEAD"]),

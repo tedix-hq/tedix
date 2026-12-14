@@ -4258,11 +4258,13 @@ export class WorkRunner {
 					: "");
 			receipt.repoFree =
 				wantsRepoFree && (!previousLane || previousLane.repoFree === true);
+			const checkoutLog = (detail: string) =>
+				this.log("checkout-prepared", item.id, detail);
 			const repo =
 				(!wedgedLane ? previousLane?.repo : undefined) ??
 				(receipt.repoFree
 					? join(dir, "task")
-					: await this.deps.provision(source, join(dir, "repo")));
+					: await this.deps.provision(source, join(dir, "repo"), checkoutLog));
 			if (receipt.repoFree) mkdirSync(repo, { recursive: true, mode: 0o700 });
 			receipt.repo = repo;
 			receipt.sourceRepo = receipt.repoFree ? undefined : source;
@@ -4288,7 +4290,7 @@ export class WorkRunner {
 			receipt.unpushedReason = previousLane?.unpushedReason;
 			const refreshedBase =
 				!adopted && !receipt.repoFree && !wedgedLane && previousLane?.repo
-					? await this.deps.refreshRetainedCheckout(source, repo)
+					? await this.deps.refreshRetainedCheckout(source, repo, checkoutLog)
 					: undefined;
 			receipt.baseCommit = receipt.repoFree
 				? undefined
