@@ -51,19 +51,11 @@ import { RuntimeEntitlementDenialCodeSchema } from "@tedix/api-contract/schemas/
 import { recordResidencyExecution } from "@tedix/db/queries/data-residency";
 import { authorizeRuntimeBudget } from "./runtime-budget-admission";
 import { resolveProviderModelRate } from "./provider-model-pricing";
-import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
-import {
-	MODEL_ROUTE_DEFINITION_KEY,
-	parseModelRoutePolicy,
-	tenantModelRouteHops,
-} from "@tedix/api-contract/schemas/model-route";
-import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import {
 	admitGatewayProvider,
 	admitProviderKey,
 	recordProviderTransitions,
 } from "./provider-key-admission";
-import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	safeErrorClassification,
 	safeExceptionTopology,
@@ -198,18 +190,21 @@ export async function authorizeRuntimeInference(
 			(value) => ({ ok: true, value }) as const,
 			(error: unknown) => ({ ok: false, error }) as const,
 		);
-		// Organization model-route hop: the caller claims the org's own key and
-		// declared origin. Verify against the org's PINNED capability revision —
-		// the run's revision, not the current head — so an override landing
-		// mid-run cannot change what an admitted call does, and a foreign org's
-		// pin resolves to nothing here.
-		let tenantRouteRevisionId: string | null = null;
-		let tenantApiKey: string | null = null;
-		// A call to the organization's own gateway (Settings > Providers) is
-		// admitted against its providers, not a model-route revision.
+		// The organization's own endpoint is reachable only as a gateway on
+		// Settings > Providers, where its base URL, key, monthly limit and
+		// fallback rules apply. A tenant call naming anything else (such as a
+		// model-route capability hop) is refused before any key is read.
 		const gatewayCall =
 			identity.provider === "tenant" &&
 			gatewayProviderOfRef(identity.requestModel) !== null;
+		if (identity.provider === "tenant" && !gatewayCall)
+			return {
+				allowed: false,
+				code: "model_route_unavailable",
+				message:
+					"Organization endpoints run only as gateways on Settings > Providers.",
+				entitlement: null,
+			};
 		let pinnedKey: string | null = null;
 		let tedixSource = false;
 		if (input.plane !== "remote_runtime" && input.providerSource) {
@@ -251,67 +246,6 @@ export async function authorizeRuntimeInference(
 					entitlement: null,
 				};
 			if (source.kind === "api_key") pinnedKey = id;
-		}
-		if (identity.provider === "tenant" && !gatewayCall) {
-			const pinned =
-				typeof input.request.metadata?.modelRouteRevisionId === "string"
-					? input.request.metadata.modelRouteRevisionId
-					: null;
-			const resolved = await resolveCapability(
-				residencyDb,
-				input.request.organizationId,
-				"model-route",
-				pinned,
-			);
-			const policy = parseModelRoutePolicy(
-				resolved?.definition?.[MODEL_ROUTE_DEFINITION_KEY],
-			);
-			const hop =
-				policy && resolved?.owner === "organization"
-					? tenantModelRouteHops(policy, identity.requestModel).find(
-							(candidate) => {
-								try {
-									return (
-										new URL(candidate.route.baseUrl).origin ===
-											identity.providerOrigin &&
-										candidate.upstreamModelId === identity.deployment
-									);
-								} catch {
-									return false;
-								}
-							},
-						)
-					: null;
-			if (!hop || !input.env.SECRETS_MASTER_KEY) {
-				return {
-					allowed: false,
-					code: "model_route_unavailable",
-					message:
-						"The organization's model route does not map this request on the pinned revision.",
-					entitlement: null,
-				};
-			}
-			const secret = await getOrgSecret(
-				residencyDb,
-				input.request.organizationId,
-				hop.route.auth.credentialRef,
-			);
-			// Secret rotation keeps calls working; revocation stops them here.
-			if (!secret) {
-				return {
-					allowed: false,
-					code: "model_route_unavailable",
-					message:
-						"The credential reference on the organization's model route does not resolve.",
-					entitlement: null,
-				};
-			}
-			tenantApiKey = await decryptSecret(
-				input.env.SECRETS_MASTER_KEY,
-				input.request.organizationId,
-				secret.encryptedValue,
-			);
-			tenantRouteRevisionId = resolved!.revisionId;
 		}
 		const modality =
 			input.request.metadata?.residencyModality === "image"
@@ -375,8 +309,8 @@ export async function authorizeRuntimeInference(
 				entitlement: null,
 			};
 		if (ownKey) identity = freezeProviderExecutionIdentity(ownKey.identity);
-		// The organization's own key or model route pays upstream: no credits move.
-		const tenantPaid = tenantRouteRevisionId !== null || ownKey !== null;
+		// The organization's own key or gateway pays upstream: no credits move.
+		const tenantPaid = ownKey !== null;
 		// Its key, gateway or model route sends to the endpoint, account and
 		// region it names, so residency is checked on that final route. A
 		// fallback hop is admitted as its own call and checked the same way.
@@ -457,8 +391,6 @@ export async function authorizeRuntimeInference(
 			deploymentScope: providerDeploymentScope(identity),
 			authorizedAt: new Date(now).toISOString(),
 			sendBefore: new Date(sendBefore).toISOString(),
-			// The organization model-route revision this call runs on.
-			modelRouteRevisionId: tenantRouteRevisionId,
 			providerKeyId: ownKey?.providerKeyId ?? null,
 		};
 		enterPhase("replay_read_result");
@@ -624,14 +556,6 @@ export async function authorizeRuntimeInference(
 		return {
 			...(residency
 				? { providerApiKey: residency.apiKey, providerExecution: identity }
-				: {}),
-			...(tenantRouteRevisionId && tenantApiKey
-				? {
-						providerApiKey: tenantApiKey,
-						providerExecution: identity,
-						tenantPaid: true as const,
-						modelRouteRevisionId: tenantRouteRevisionId,
-					}
 				: {}),
 			...(ownKey
 				? {

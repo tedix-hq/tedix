@@ -1,9 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 
-import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
-import { estimateModelsDevCost } from "../../../services/models-dev-catalog";
-import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
-import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	getOrganizationProviders,
 	getOrganizationRunnerPolicy,
@@ -25,18 +22,7 @@ import {
 	vendorKeyGatewayModel,
 	vendorKeyGatewayRoute,
 } from "@tedix/workers-ai/vendor-key";
-import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
-import {
-	buildTenantPaidCallRow,
-	chatCompletionUsage,
-} from "../../../services/tenant-paid-usage";
-import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
-import {
-	MODEL_ROUTE_DEFINITION_KEY,
-	parseModelRoutePolicy,
-	tenantModelRouteHops,
-} from "@tedix/api-contract/schemas/model-route";
-import { tenantRouteChatModel } from "@tedix/workers-ai/tenant-route";
+import { chatCompletionUsage } from "../../../services/tenant-paid-usage";
 import {
 	bedrockGatewayModel,
 	bedrockGatewayRoute,
@@ -53,8 +39,8 @@ import { fallbackPayerAllowed } from "@tedix/api-contract/schemas/model-fallback
 import { kernelFallbackHooks } from "./model-fallback";
 import {
 	azureExecutionIdentity,
-	freezeProviderExecutionIdentity,
 	gatewayExecutionIdentity,
+	gatewayProviderOfRef,
 	localModelExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
@@ -142,10 +128,6 @@ export async function configuredKernelModel(
 	if (isD1CoreStore(env) && !env.DB) return null;
 	const store = coreDb(env);
 	const config = await getPublishedModelCatalog(store);
-	// An organization's model-route override replaces the platform route for
-	// its own runs. The run pins the resolved revision (context), and the
-	// admission fence re-verifies that pin per call — an override landing
-	// mid-run changes nothing the run already selected.
 	const gatewayContext =
 		typeof context === "string" ? { organizationId: context } : context;
 	if (gatewayContext?.organizationId)
@@ -162,232 +144,34 @@ async function resolveKernelModel(
 	override: ModelOverride | { modelRef?: unknown } | null | undefined,
 	gatewayContext: KernelGatewayContext | undefined,
 ): Promise<SelectedKernelModel | null> {
-	const ref =
-		typeof (override ?? { modelRef: env.KERNEL_MODEL_REF?.trim() }).modelRef ===
-		"string"
-			? (override ?? { modelRef: env.KERNEL_MODEL_REF?.trim() }).modelRef
-			: null;
-	if (gatewayContext?.organizationId && typeof ref === "string") {
-		const resolved = await resolveCapability(
+	const ref = (override ?? { modelRef: env.KERNEL_MODEL_REF?.trim() }).modelRef;
+	// A model on the organization's own gateway runs only as that Providers
+	// source: admission re-reads the source, its base URL, key and monthly
+	// limit on every call, and no other provider takes over when it fails.
+	if (
+		gatewayContext?.organizationId &&
+		typeof ref === "string" &&
+		gatewayProviderOfRef(ref)
+	) {
+		const policy = await getOrganizationRunnerPolicy(
 			store,
 			gatewayContext.organizationId,
-			"model-route",
-			gatewayContext.modelRouteRevisionId,
 		);
-		if (resolved?.owner === "organization") {
-			gatewayContext.modelRouteRevisionId = resolved.revisionId;
-			const policy = parseModelRoutePolicy(
-				resolved.definition?.[MODEL_ROUTE_DEFINITION_KEY],
-			);
-			const hops = policy ? tenantModelRouteHops(policy, ref) : [];
-			if (hops.length === 0 && !policy?.platformFallback) {
-				// A broken override stops the call; never a silent platform fallback.
-				throw baseErrorConstructors.SERVICE_UNAVAILABLE({
-					message: `Organization model routes do not serve model ${ref}`,
-				});
-			}
-			if (hops.length > 0) {
-				const models: LanguageModelV2[] = [];
-				for (const hop of hops) {
-					const secret = await getOrgSecret(
-						store,
-						gatewayContext.organizationId,
-						hop.route.auth.credentialRef,
-					);
-					if (!secret || !env.SECRETS_MASTER_KEY) {
-						throw baseErrorConstructors.SERVICE_UNAVAILABLE({
-							message:
-								"Organization model route credential reference does not resolve",
-						});
-					}
-					const apiKey = await decryptSecret(
-						env.SECRETS_MASTER_KEY,
-						gatewayContext.organizationId,
-						secret.encryptedValue,
-					);
-					models.push(
-						tenantRouteChatModel({
-							route: hop.route,
-							upstreamModelId: hop.upstreamModelId,
-							apiKey,
-							fetchImpl: tenantKernelFetch(
-								env,
-								gatewayContext,
-								hop.route.baseUrl,
-								ref,
-								hop.upstreamModelId,
-							),
-						}),
-					);
-				}
-				if (policy?.platformFallback) {
-					const platform = kernelModel(env, override, gatewayContext, config);
-					if (platform) models.push(platform.model as LanguageModelV2);
-				}
-				const model =
-					models.length === 1 ? models[0]! : chainedLanguageModel(models);
-				const selected = {
-					modelRef: ref,
-					model,
-					forOperation: () => selected,
-					pricingIdentity: null,
-					attempts: [] as NonNullable<
-						KernelGatewayContext["executionAttempts"]
-					>,
-				};
-				return selected;
-			}
-		}
+		const catalog = organizationModelCatalog(
+			config,
+			effectiveProviders(policy),
+			policy,
+		);
+		const [selected] = providerKernelModels(
+			env,
+			{ ...gatewayContext, organizationId: gatewayContext.organizationId },
+			catalog,
+			catalog.entries.filter((entry) => entry.ref === ref),
+			policy,
+		);
+		return selected ?? null;
 	}
 	return kernelModel(env, override, gatewayContext, config);
-}
-
-/**
- * Chain ordered model hops: a failing hop hands the call to the next — the
- * organization backup chain, then the opt-in platform hop. The last failure
- * is the error the caller sees.
- */
-type LanguageModelV2 = Extract<LanguageModel, { specificationVersion: "v2" }>;
-
-function chainedLanguageModel(models: LanguageModelV2[]): LanguageModelV2 {
-	const [first] = models;
-	const attempt =
-		(kind: "doGenerate" | "doStream") =>
-		(options: Parameters<LanguageModelV2["doGenerate"]>[0]) => {
-			const chain = async (remaining: LanguageModelV2[]): Promise<unknown> => {
-				const [head, ...tail] = remaining;
-				try {
-					return await (kind === "doGenerate"
-						? head!.doGenerate(options)
-						: head!.doStream(options));
-				} catch (error) {
-					if (tail.length === 0) throw error;
-					return chain(tail);
-				}
-			};
-			return chain(models);
-		};
-	return {
-		...first!,
-		doGenerate: attempt("doGenerate") as LanguageModelV2["doGenerate"],
-		doStream: attempt("doStream") as LanguageModelV2["doStream"],
-	};
-}
-
-/**
- * The billing-admitted fetch for a tenant hop: plan/entitlement admission
- * still runs per call (reserveKernelBilling) under the `tenant` provider
- * identity, so a revoked plan or route stops the call — while the hop itself
- * bills 0 credits (`tenant_paid`).
- */
-function tenantKernelFetch(
-	env: KernelEnv,
-	context: KernelGatewayContext,
-	baseUrl: string,
-	requestModel: string,
-	upstreamModelId: string,
-): typeof fetch {
-	let origin: string;
-	try {
-		origin = new URL(baseUrl).origin;
-	} catch {
-		origin = baseUrl;
-	}
-	const execution = freezeProviderExecutionIdentity({
-		provider: "tenant",
-		requestModel,
-		gatewayAccountId: null,
-		gatewayId: null,
-		transportKind: "direct-https",
-		apiKind: "tenant-chat",
-		providerResource: null,
-		providerOrigin: origin,
-		deployment: upstreamModelId,
-	});
-	return async (url, init) => {
-		const admitted = await reserveKernelBilling(env, {
-			context,
-			execution,
-			body: init?.body,
-		});
-		const occurredAt = new Date().toISOString();
-		const started = performance.now();
-		let response: Response | undefined;
-		try {
-			response = await fetch(url, init);
-			return response;
-		} finally {
-			await recordTenantPaidCall(env, {
-				context: admitted,
-				execution,
-				response,
-				occurredAt,
-				callDurationMs: performance.now() - started,
-			});
-		}
-	};
-}
-
-/**
- * Meter one organization-key call: its token usage joins the turn's attempt
- * evidence and the call appears in organization usage at 0 credits. A failed
- * write is logged; it never fails the call the organization already paid for.
- */
-async function recordTenantPaidCall(
-	env: KernelEnv,
-	input: {
-		context: KernelGatewayContext;
-		execution: ProviderExecutionIdentity;
-		response: Response | undefined;
-		occurredAt: string;
-		callDurationMs: number;
-	},
-): Promise<void> {
-	const { context, execution, response } = input;
-	if (!context.organizationId || !context.executionId) return;
-	try {
-		const usage =
-			response?.ok === true
-				? chatCompletionUsage(await response.clone().json())
-				: null;
-		const attempt = context.executionAttempts?.find(
-			(candidate) => candidate.executionId === context.executionId,
-		);
-		if (attempt && usage) attempt.usage = usage;
-		const estimate = usage
-			? await estimateModelsDevCost(
-					coreQueryDb(env),
-					{
-						providerOrigin: execution.providerOrigin ?? "",
-						modelId: execution.deployment ?? execution.requestModel,
-					},
-					usage,
-				).catch(() => null)
-			: null;
-		await insertCallCosts(coreDb(env), [
-			buildTenantPaidCallRow({
-				organizationId: context.organizationId,
-				tediId: context.tediId ?? null,
-				runId: context.runId ?? null,
-				workItemId: context.workItemId ?? null,
-				executionId: context.executionId,
-				requestModel: execution.requestModel,
-				upstreamModelId: execution.deployment ?? execution.requestModel,
-				providerOrigin: execution.providerOrigin ?? "",
-				usage,
-				estimate,
-				success: response?.ok === true,
-				occurredAt: input.occurredAt,
-				callDurationMs: input.callDurationMs,
-			}),
-		]);
-	} catch (error) {
-		console.error("[kernel] organization-key usage not recorded", {
-			organizationId: context.organizationId,
-			executionId: context.executionId,
-			error: error instanceof Error ? error.name : "unknown",
-		});
-	}
 }
 
 /** Select a background route from Providers, without a model fallback after admission. */
@@ -475,8 +259,7 @@ export async function configuredKernelPlanningModel(
  * calls tools for this organization. A pinned ref is a calibration choice: it
  * is admitted or refused, never replaced. Without a pin the organization's
  * background model is tried first, then models it pays for itself, then the
- * rest in catalog order. Organization model routes and the platform fallback
- * ladder are not used. Each call still passes billing admission, which
+ * rest in catalog order. The platform fallback ladder is not used. Each call still passes billing admission, which
  * applies residency, the provider key and its monthly spend limit, and
  * records the execution row with its payer.
  */

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
+import {
+	platformRunnerPolicy,
+	type OrganizationRunnerPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { rankCurrentDeck } from "./deck-curator-ranker";
 
 // The ranker, card-copy model and kernel route selection run for real; only
@@ -11,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 	config: vi.fn(),
 	history: vi.fn(),
 	reserve: vi.fn(),
-	capability: vi.fn(),
+	policy: vi.fn(),
 	admit: vi.fn(),
 }));
 vi.mock("../rpc/routers/work-items-principal", () => ({
@@ -29,29 +33,30 @@ vi.mock("@tedix/db/queries/learning-feedback", () => ({
 vi.mock("@tedix/db/queries/deck-curator-budget", () => ({
 	reserveDeckRankingBudget: mocks.reserve,
 }));
-vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getPublishedModelCatalog: async () => ({ version: 1, entries: [] }),
-}));
+vi.mock("@tedix/db/queries/model-catalog", async () => {
+	const { modelCatalogConfig, modelCatalogEntry } =
+		await import("@tedix/api-contract/test/model-catalog");
+	return {
+		getPublishedModelCatalog: async () =>
+			modelCatalogConfig([modelCatalogEntry("azure-openai/gpt-6-luna")]),
+	};
+});
 vi.mock("@tedix/db/queries/runner-policy", () => ({
-	getOrganizationProviders: async () => ({}),
-	getOrganizationRunnerPolicy: async () => null,
-}));
-vi.mock("@tedix/db/queries/control-plane/capability", () => ({
-	resolveCapability: mocks.capability,
-}));
-vi.mock("@tedix/db/queries/organization-secrets", () => ({
-	getOrgSecret: async () => ({ encryptedValue: "sealed" }),
-}));
-vi.mock("@tedix/db/utils/secrets-encryption", () => ({
-	decryptSecret: async () => "own-gateway-key",
+	getOrganizationProviders: async () => mocks.policy()?.providers ?? {},
+	getOrganizationRunnerPolicy: async () => mocks.policy(),
 }));
 vi.mock("../rpc/routers/kernel/billing-reservation", async (original) => ({
 	...(await original<object>()),
 	reserveKernelBilling: mocks.admit,
+	// Admission resolves the gateway key; this fake stands in for it.
+	applyKernelGatewayCredential: (_context: unknown, headers: Headers) => {
+		headers.set("authorization", "Bearer own-gateway-key");
+		return true;
+	},
 }));
 
-const MODEL = "@cf/qwen/qwen3.8-27b";
-// No Workers AI binding and no platform AI Gateway: only the organization's route.
+const MODEL = "gateway/own/own-qwen";
+// No Workers AI binding and no platform AI Gateway: only the organization's gateway.
 const context = {
 	db: {},
 	organizationId: "fictional-org",
@@ -70,34 +75,24 @@ const card = (id: string, kind = "decision") => ({
 	dueAt: null,
 	score: 0,
 });
-const ownGatewayRoute = {
-	capability: "model-route",
-	owner: "organization",
-	revisionId: "route-rev-1",
-	version: 1,
-	publishedAt: null,
-	definition: {
-		modelRoutes: {
-			version: 1,
-			routes: [
-				{
-					id: "own-gateway",
-					api: "openai-chat",
-					baseUrl: "https://gateway.example.com/v1",
-					auth: {
-						kind: "bearer",
-						header: "authorization",
-						credentialRef: "ORG_LLM_KEY",
-					},
-					models: { [MODEL]: "own-qwen" },
-				},
-			],
-			defaultRouteId: "own-gateway",
-			backup: [],
-			platformFallback: false,
+const ownGatewayPolicy = {
+	...platformRunnerPolicy,
+	providers: {
+		...platformRunnerPolicy.providers,
+		"gateway/own": {
+			name: "Own gateway",
+			kind: "gateway",
+			enabled: true,
+			billing: "Own gateway",
+			gateway: {
+				type: "openai-compatible",
+				baseUrl: "https://gateway.example.com/v1",
+				keySecretRef: "ORG_LLM_KEY",
+			},
+			models: { "own-qwen": {} },
 		},
 	},
-};
+} satisfies OrganizationRunnerPolicy;
 const fetchMock = vi.fn();
 
 beforeEach(() => {
@@ -112,7 +107,11 @@ beforeEach(() => {
 	});
 	mocks.config.mockResolvedValue(
 		DecisionLearningConfigSchema.parse({
-			deckCuratorRanker: { enabled: true, perRunReservationMicros: 5000 },
+			deckCuratorRanker: {
+				enabled: true,
+				model: MODEL,
+				perRunReservationMicros: 5000,
+			},
 		}),
 	);
 	mocks.history.mockResolvedValue(
@@ -130,8 +129,12 @@ beforeEach(() => {
 		})),
 	);
 	mocks.reserve.mockResolvedValue(true);
-	mocks.capability.mockResolvedValue(ownGatewayRoute);
-	mocks.admit.mockImplementation(async (_env, { context }) => context);
+	mocks.policy.mockReturnValue(ownGatewayPolicy);
+	// Admission resolves the gateway key; the fake echoes it as admitted.
+	mocks.admit.mockImplementation(async (_env, { context }) => ({
+		...context,
+		executionId: "execution-1",
+	}));
 	fetchMock.mockResolvedValue(
 		Response.json({
 			choices: [
@@ -167,7 +170,11 @@ it("ranks through the organization's own gateway with no platform Workers AI tra
 		context: {
 			organizationId: "fictional-org",
 			source: "deck_curator_rank",
-			modelRouteRevisionId: "route-rev-1",
+			providerSource: {
+				id: "gateway/own",
+				kind: "gateway",
+				gatewayBaseUrl: "https://gateway.example.com/v1",
+			},
 		},
 		execution: {
 			provider: "tenant",
@@ -197,8 +204,8 @@ it("keeps the unranked deck when admission refuses the own-gateway call", async 
 	expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it("reserves no budget when no configured route serves the ranking model", async () => {
-	mocks.capability.mockResolvedValue(null);
+it("reserves no budget when no Providers gateway serves the ranking model", async () => {
+	mocks.policy.mockReturnValue(null);
 
 	const result = await rankCurrentDeck(context, input);
 

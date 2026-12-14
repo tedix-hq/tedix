@@ -101,15 +101,9 @@ export interface KernelGatewayContext {
 	workItemId?: string;
 	sessionKey?: string;
 	source?: string;
-	/**
-	 * The model-route policy revision this context pinned (organization model
-	 * routes, Work 2acc5d63). Set once at resolution; admission echoes it so a
-	 * run keeps its revision when the org override changes.
-	 */
-	modelRouteRevisionId?: string;
 	/** Own-key vendors the organization has switched on; Home may select their models. */
 	ownKeyVendors?: ReadonlySet<string>;
-	/** A background call selects one Providers source before admission. */
+	/** A Providers call (background, or chat on the organization's gateway) names its source for admission. */
 	providerSource?: InferenceProviderSource;
 	billingReservationId?: string;
 	executionId?: string;

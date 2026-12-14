@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
 	find: vi.fn(),
 	insert: vi.fn(),
 	rate: vi.fn(),
-	capability: vi.fn(),
 	residencyPolicy: vi.fn(),
 	residencyPool: vi.fn(),
 	residencyReceipt: vi.fn(),
@@ -37,9 +36,6 @@ vi.mock("./provider-key-admission", async (original) => {
 			mocks.providerKey(...args),
 	};
 });
-vi.mock("@tedix/db/queries/control-plane/capability", () => ({
-	resolveCapability: mocks.capability,
-}));
 vi.mock("@tedix/db/queries/organization-secrets", () => ({
 	getOrgSecret: async () => ({ encryptedValue: "sealed" }),
 }));
@@ -253,77 +249,43 @@ describe("provider execution admission", () => {
 			authorizeRuntimeInference({ ...input, nowMs: now + 600000 }),
 		).rejects.toThrow(/expired/);
 	});
-	it("records the organization model-route revision a tenant call runs on", async () => {
-		mocks.capability.mockResolvedValue({
-			capability: "model-route",
-			owner: "organization",
-			revisionId: "route-rev-1",
-			version: 1,
-			publishedAt: null,
-			definition: {
-				modelRoutes: {
-					version: 1,
-					routes: [
-						{
-							id: "litellm",
-							api: "openai-chat",
-							baseUrl: "https://gateway.example.com/v1",
-							auth: {
-								kind: "bearer",
-								header: "authorization",
-								credentialRef: "ORG_LLM_KEY",
-							},
-							models: { "azure/chat": "litellm-chat" },
-						},
-					],
-					defaultRouteId: "litellm",
-					backup: [],
-					platformFallback: false,
+	it("refuses an organization endpoint that is not a Providers gateway", async () => {
+		// A model-route capability hop names the org's endpoint directly; it would
+		// skip the gateway's base URL pin, monthly limit and fallback rules.
+		await expect(
+			authorizeRuntimeInference({
+				plane: "organization_kernel" as const,
+				db: {} as never,
+				env: {
+					TEDIX_BILLING_SETTLEMENT_MODE: "external",
+					SECRETS_MASTER_KEY: "secret",
 				},
-			},
-		});
-		const admitted = await authorizeRuntimeInference({
-			plane: "organization_kernel" as const,
-			db: {} as never,
-			env: {
-				TEDIX_BILLING_SETTLEMENT_MODE: "external",
-				SECRETS_MASTER_KEY: "secret",
-			},
-			request: {
-				...request("external"),
-				execution: {
-					provider: "tenant" as const,
-					requestModel: "azure/chat",
-					gatewayAccountId: null,
-					gatewayId: null,
-					transportKind: "direct-https" as const,
-					apiKind: "tenant-chat" as const,
-					providerResource: null,
-					providerOrigin: "https://gateway.example.com",
-					deployment: "litellm-chat",
+				request: {
+					...request("external"),
+					execution: {
+						provider: "tenant" as const,
+						requestModel: "azure/chat",
+						gatewayAccountId: null,
+						gatewayId: null,
+						transportKind: "direct-https" as const,
+						apiKind: "tenant-chat" as const,
+						providerResource: null,
+						providerOrigin: "https://gateway.example.com",
+						deployment: "litellm-chat",
+					},
+					metadata: { modelRouteRevisionId: "route-rev-1" },
 				},
-				metadata: { modelRouteRevisionId: "route-rev-1" },
-			},
-			nowMs: now,
+				nowMs: now,
+			}),
+		).resolves.toMatchObject({
+			allowed: false,
+			code: "model_route_unavailable",
 		});
-		expect(mocks.capability).toHaveBeenCalledWith(
-			expect.anything(),
-			"org",
-			"model-route",
-			"route-rev-1",
-		);
-		expect(admitted).toMatchObject({
-			allowed: true,
-			tenantPaid: true,
-			modelRouteRevisionId: "route-rev-1",
-		});
-		expect(mocks.insert).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ modelRouteRevisionId: "route-rev-1" }),
-			undefined,
-		);
+		expect(mocks.gateway).not.toHaveBeenCalled();
+		expect(mocks.budget).not.toHaveBeenCalled();
+		expect(mocks.insert).not.toHaveBeenCalled();
 	});
-	describe("an EU-only organization's tenant routes", () => {
+	describe("an EU-only organization's gateway", () => {
 		const tenantRoute = (origin: string, deployment = "litellm-chat") => ({
 			provider: "tenant" as const,
 			requestModel: "azure/chat",
@@ -367,73 +329,6 @@ describe("provider execution admission", () => {
 			});
 		beforeEach(() => {
 			mocks.residencyPolicy.mockResolvedValue({ mode: "eu", revision: 3 });
-			mocks.capability.mockResolvedValue({
-				capability: "model-route",
-				owner: "organization",
-				revisionId: "route-rev-1",
-				version: 1,
-				publishedAt: null,
-				definition: {
-					modelRoutes: {
-						version: 1,
-						routes: ["eu", "us"].map((id) => ({
-							id,
-							api: "openai-chat",
-							baseUrl: `https://${id}.gateway.example.com/v1`,
-							auth: {
-								kind: "bearer",
-								header: "authorization",
-								credentialRef: "ORG_LLM_KEY",
-							},
-							models: { "azure/chat": "litellm-chat" },
-						})),
-						defaultRouteId: "eu",
-						backup: [{ routeId: "us" }],
-						platformFallback: false,
-					},
-				},
-			});
-		});
-		it("admits a verified EU model route and refuses its non-EU backup hop", async () => {
-			const eu = tenantRoute("https://eu.gateway.example.com");
-			mocks.residencyPool.mockResolvedValue([euMember(eu)]);
-			await expect(
-				admit(eu, { modelRouteRevisionId: "route-rev-1" }),
-			).resolves.toMatchObject({
-				allowed: true,
-				tenantPaid: true,
-				sendBefore: expect.any(String),
-			});
-			expect(mocks.residencyReceipt).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					memberKey: "acme-eu",
-					policyRevision: 3,
-					providerOrigin: "https://eu.gateway.example.com",
-				}),
-			);
-			// The fallback hop is admitted as its own call: no retry crosses residency.
-			mocks.insert.mockClear();
-			await expect(
-				admit(tenantRoute("https://us.gateway.example.com"), {
-					modelRouteRevisionId: "route-rev-1",
-				}),
-			).resolves.toMatchObject({
-				allowed: false,
-				code: "eu_provider_route_required",
-			});
-			// So is an image on the text-only EU entry.
-			await expect(
-				admit(eu, {
-					modelRouteRevisionId: "route-rev-1",
-					residencyModality: "image",
-				}),
-			).resolves.toMatchObject({
-				allowed: false,
-				code: "eu_provider_route_required",
-			});
-			expect(mocks.insert).not.toHaveBeenCalled();
-			expect(mocks.budget).toHaveBeenCalledTimes(1);
 		});
 		it("refuses the organization's gateway at an unverified endpoint", async () => {
 			const gateway = {

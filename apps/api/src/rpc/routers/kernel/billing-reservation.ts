@@ -206,9 +206,6 @@ export async function reserveKernelBilling(
 				source: context.source ?? "kernel",
 				residencyModality: modelInputModality(input.body),
 				...(input.tedixAccountOnly ? { tedixAccountOnly: true } : {}),
-				...(context.modelRouteRevisionId
-					? { modelRouteRevisionId: context.modelRouteRevisionId }
-					: {}),
 			},
 		},
 	});

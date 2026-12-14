@@ -27,6 +27,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { kernelGatewayMetadata } from "./gateway-attribution";
 import {
 	azureGatewayByokHeaders,
+	configuredKernelModel,
 	type KernelEnv,
 	kernelModel as selectKernelModel,
 } from "./llm";
@@ -473,6 +474,142 @@ describe("kernel background payer", () => {
 			}
 		},
 	);
+
+	it("runs kernel chat on the organization's gateway as its Providers source, paid by the organization", async () => {
+		using sqlite = new DatabaseSync(":memory:");
+		sqlite.exec("PRAGMA foreign_keys=OFF");
+		sqlite.exec(
+			schemaDdl(
+				...Object.values(tables).filter((value): value is SQLiteTable =>
+					is(value, SQLiteTable),
+				),
+				organizationResidencyPolicies,
+			),
+		);
+		const DB = createD1Facade(sqlite);
+		const env = {
+			...AZURE_ENV,
+			DB,
+			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+			SECRETS_MASTER_KEY: btoa("a".repeat(32)),
+		};
+		await createOrgSecret(createDbClient(DB), {
+			name: "TEST_GATEWAY_KEY",
+			organizationId,
+			encryptedValue: await encryptSecret(
+				env.SECRETS_MASTER_KEY,
+				organizationId,
+				"test-credential",
+			),
+		});
+		let policy: OrganizationRunnerPolicy = {
+			...platformRunnerPolicy,
+			sourceOrder: ["gateway/test", "key/google"],
+			providers,
+		};
+		// The published catalog has no gateway entry; Providers supplies it.
+		vi.spyOn(publishedCatalog, "getPublishedModelCatalog").mockResolvedValue(
+			catalog,
+		);
+		vi.spyOn(runnerPolicy, "getOrganizationRunnerPolicy").mockImplementation(
+			async () => policy,
+		);
+		vi.spyOn(runnerPolicy, "getOrganizationProviders").mockImplementation(
+			async () => policy.providers ?? {},
+		);
+		const budget = vi
+			.spyOn(runtimeBudget, "authorizeRuntimeBudget")
+			.mockResolvedValue({
+				allowed: true,
+				settlementMode: "managed",
+				reservationId: null,
+				expiresAt: null,
+				estimatedCredits: null,
+			});
+		const admit = vi.spyOn(inferenceAdmission, "authorizeRuntimeInference");
+		const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+			Response.json({
+				choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
+				usage: { prompt_tokens: 5, completion_tokens: 1 },
+			}),
+		);
+		const prompt = [
+			{
+				role: "user" as const,
+				content: [{ type: "text" as const, text: "hi" }],
+			},
+		];
+		try {
+			const selected = await configuredKernelModel(
+				env,
+				{ modelRef: gatewayRef },
+				{ organizationId, runId: "run-1" },
+			);
+			expect(selected?.modelRef).toBe(gatewayRef);
+			const model = selected!.model as Extract<
+				LanguageModel,
+				{ specificationVersion: "v2" }
+			>;
+			const result = await model.doGenerate({ prompt });
+			expect(result.content).toEqual([{ type: "text", text: "ok" }]);
+			expect(admit.mock.calls[0]?.[0]).toMatchObject({
+				plane: "organization_kernel",
+				providerSource: {
+					id: "gateway/test",
+					modelRef: gatewayRef,
+					kind: "gateway",
+					gatewayBaseUrl: "https://gateway.example.com/v1",
+				},
+				request: {
+					execution: { provider: "tenant", requestModel: gatewayRef },
+				},
+			});
+			expect(budget).toHaveBeenCalledWith(
+				expect.objectContaining({ tenantPaid: true }),
+			);
+			const [url, init] = sent.mock.calls[0]!;
+			expect(String(url)).toBe(
+				"https://gateway.example.com/v1/chat/completions",
+			);
+			expect(new Headers(init?.headers).get("authorization")).toBe(
+				"Bearer test-credential",
+			);
+			expect(
+				sqlite
+					.prepare(
+						"SELECT provider, provider_key_id, settlement_mode, billing_reservation_id, run_id FROM provider_execution_attempts",
+					)
+					.all(),
+			).toEqual([
+				{
+					provider: "tenant",
+					provider_key_id: "gateway/test",
+					settlement_mode: "external",
+					billing_reservation_id: null,
+					run_id: "run-1",
+				},
+			]);
+			expect(
+				sqlite.prepare("SELECT org_id, cost_reason FROM tedi_call_costs").all(),
+			).toEqual([{ org_id: organizationId, cost_reason: "tenant_paid" }]);
+
+			// A gateway switched off after selection stops the next call at
+			// admission; no other provider takes it over.
+			policy = {
+				...policy,
+				providers: {
+					...providers,
+					"gateway/test": { ...providers["gateway/test"], enabled: false },
+				},
+			};
+			await expect(model.doGenerate({ prompt })).rejects.toThrow(
+				/model_route_unavailable/,
+			);
+			expect(sent).toHaveBeenCalledOnce();
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
 });
 
 it("does not execute registered refs without their publication snapshot or arbitrary Azure deployments", () => {
