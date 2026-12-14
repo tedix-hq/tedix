@@ -2,6 +2,7 @@ import {
 	budgetSettlementValues,
 	buildAttemptExpiryStatements,
 	findTimedOutAttempt,
+	type RunnerSamplePricer,
 } from "@tedix/db/queries/work-items/attempt-expiry";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
 import { placementReleaseStatements } from "./idle-reassignment";
@@ -273,6 +274,8 @@ export async function startWorkItemAttempt(
 		expiresAt: string;
 		metadata?: Record<string, JsonValue>;
 		startedAt?: string;
+		/** Prices the last runner sample of the elapsed Attempt this start reaps. */
+		priceRunnerSample?: RunnerSamplePricer;
 	},
 ): Promise<{ workItem: WorkItem; attempt: WorkAttempt; resumed: boolean }> {
 	const startedAt = params.startedAt ?? new Date().toISOString();
@@ -396,6 +399,7 @@ export async function startWorkItemAttempt(
 		orgId: params.orgId,
 		workItemId: params.workItemId,
 		at: startedAt,
+		priceRunnerSample: params.priceRunnerSample,
 	});
 	const [
 		expireTimedOut,
@@ -408,6 +412,9 @@ export async function startWorkItemAttempt(
 				timedOut,
 				at: startedAt,
 				reapedBy: "admission",
+				...(timedOut.runnerMetrics && {
+					runnerMetrics: timedOut.runnerMetrics,
+				}),
 			})
 		: buildAttemptExpiryStatements(db, {
 				// No elapsed lease: keep the batch shape static with statements

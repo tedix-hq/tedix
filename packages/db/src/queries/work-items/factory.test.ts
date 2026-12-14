@@ -646,16 +646,45 @@ describe("artifact-neutral work factory", () => {
 				settledAt: NOW,
 			}),
 		).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
-		const second = await startWorkItemAttempt(
-			db,
-			tediAttemptInput("work", "two"),
-		);
+		// The reaped Attempt's last runner sample is priced in its expiry
+		// statement: its row is immutable once expired.
+		const usage = { input: 1000, cached: 0, output: 10, reasoning: 0 };
+		sqlite
+			.prepare(
+				"UPDATE work_attempts SET metadata=?, version=version+1 WHERE id=?",
+			)
+			.run(
+				JSON.stringify({ runnerMetrics: { modelId: "bedrock-model", usage } }),
+				first.attempt.id,
+			);
+		const second = await startWorkItemAttempt(db, {
+			...tediAttemptInput("work", "two"),
+			priceRunnerSample: async ({ metadata }) => ({
+				...(metadata.runnerMetrics as Record<string, never>),
+				costBasis: "metered_rate",
+				estimatedCostUsd: 0.25,
+				rateVersionIds: ["rate-1"],
+			}),
+		});
 		expect(second.attempt.attemptNumber).toBe(2);
+		const expired = sqlite
+			.prepare("SELECT runtime_state, metadata FROM work_attempts WHERE id=?")
+			.get(first.attempt.id) as { runtime_state: string; metadata: string };
+		expect(expired.runtime_state).toBe("expired");
+		expect(JSON.parse(expired.metadata).runnerMetrics).toEqual({
+			modelId: "bedrock-model",
+			usage,
+			costBasis: "metered_rate",
+			estimatedCostUsd: 0.25,
+			rateVersionIds: ["rate-1"],
+		});
 		expect(
 			sqlite
-				.prepare("SELECT runtime_state FROM work_attempts WHERE id=?")
+				.prepare(
+					"SELECT estimated_cost_usd FROM work_attempt_outcomes WHERE attempt_id=?",
+				)
 				.get(first.attempt.id),
-		).toEqual({ runtime_state: "expired" });
+		).toEqual({ estimated_cost_usd: 0.25 });
 	});
 
 	it("settles when a same-Attempt heartbeat lands between the settle's read and write", async () => {

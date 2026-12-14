@@ -1,5 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import type { RunnerSamplePricer } from "@tedix/db/queries/work-items/attempt-expiry";
 import {
 	listUnpricedExpiredAttempts,
 	recordExpiredAttemptCost,
@@ -67,17 +68,17 @@ async function priceRunnerSample(
 }
 
 /**
- * The lease sweep prices an elapsed Attempt's last sample in its expiry
- * statement, so the expired Attempt and its outcome row carry the cost. A
- * pricing failure leaves the sample unpriced; it never holds the sweep back.
+ * The lease sweep and the next admission price an elapsed Attempt's last
+ * sample in its expiry statement, so the expired Attempt and its outcome row
+ * carry the cost. A pricing failure leaves the sample unpriced; it never holds
+ * the sweep or the admission back.
  */
-export function expiryRunnerSamplePricer(env: CloudflareEnv) {
-	let context: BaseContext | undefined;
-	return async (attempt: {
-		id: string;
-		orgId: string;
-		metadata: Record<string, JsonValue>;
-	}) => {
+export function expiryRunnerSamplePricer(
+	env: CloudflareEnv,
+	requestContext?: BaseContext,
+): RunnerSamplePricer {
+	let context = requestContext;
+	return async (attempt) => {
 		try {
 			context ??= jobContext(env);
 			return await priceRunnerSample(context, attempt);
@@ -92,8 +93,8 @@ export function expiryRunnerSamplePricer(env: CloudflareEnv) {
 }
 
 /**
- * An Attempt reaped by the next admission expires without the sweep's
- * pricing. Its row is terminal, so price its outcome row instead.
+ * An Attempt whose expiry was not priced (a pricing failure, or a start path
+ * that passes no pricer) still gets the price on its outcome row.
  */
 export async function priceExpiredAttempts(
 	env: CloudflareEnv,

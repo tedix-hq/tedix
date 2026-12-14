@@ -41,6 +41,37 @@ interface TimedOutAttempt {
 }
 
 /**
+ * Prices an expiring Attempt's last runner sample. Returns the sample with
+ * costBasis, estimatedCostUsd and rateVersionIds added, or null to leave it
+ * unpriced.
+ */
+export type RunnerSamplePricer = (attempt: {
+	id: string;
+	orgId: string;
+	metadata: Record<string, JsonValue>;
+}) => Promise<Record<string, JsonValue> | null>;
+
+/**
+ * A terminal Attempt row is immutable, so an Attempt whose last runner sample
+ * has unpriced token usage is priced before it expires, whichever path reaps it.
+ */
+async function priceExpiringSample(
+	attempt: { id: string; orgId: string; metadata: Record<string, JsonValue> },
+	price: RunnerSamplePricer | undefined,
+) {
+	const sample = attempt.metadata?.runnerMetrics;
+	return price &&
+		sample &&
+		typeof sample === "object" &&
+		!Array.isArray(sample) &&
+		sample.usage &&
+		typeof sample.usage === "object" &&
+		sample.costBasis === undefined
+		? price(attempt)
+		: null;
+}
+
+/**
  * A queued Attempt on a Check whose parent's review due time has passed never
  * started. It no longer holds the Check, so another eligible executor can take it.
  */
@@ -82,10 +113,17 @@ export function unstartedOverdueCheckAttempt(
  */
 export async function findTimedOutAttempt(
 	db: DbQueryClient,
-	params: { orgId: string; workItemId: string; at: string },
-): Promise<TimedOutAttempt | null> {
+	params: {
+		orgId: string;
+		workItemId: string;
+		at: string;
+		priceRunnerSample?: RunnerSamplePricer;
+	},
+): Promise<
+	(TimedOutAttempt & { runnerMetrics: Record<string, JsonValue> | null }) | null
+> {
 	const workAttempts = coreTable(db, d1WorkAttempts);
-	return (
+	const found =
 		(
 			await db
 				.select({
@@ -95,6 +133,7 @@ export async function findTimedOutAttempt(
 					workItemId: workAttempts.workItemId,
 					expiresAt: workAttempts.expiresAt,
 					version: workAttempts.version,
+					metadata: workAttempts.metadata,
 				})
 				.from(workAttempts)
 				.where(
@@ -106,8 +145,16 @@ export async function findTimedOutAttempt(
 					),
 				)
 				.limit(1)
-		)[0] ?? null
-	);
+		)[0] ?? null;
+	if (!found) return null;
+	const { metadata, ...timedOut } = found;
+	return {
+		...timedOut,
+		runnerMetrics: await priceExpiringSample(
+			{ id: timedOut.id, orgId: timedOut.orgId, metadata },
+			params.priceRunnerSample,
+		),
+	};
 }
 
 /**
@@ -360,15 +407,8 @@ export async function sweepElapsedWorkAttempts(
 		now?: string;
 		limit?: number;
 		dueIds?: string[];
-		/**
-		 * Price an Attempt whose last runner sample has unpriced token usage.
-		 * Returns the priced sample, written in the expiry statement itself.
-		 */
-		priceRunnerSample?: (attempt: {
-			id: string;
-			orgId: string;
-			metadata: Record<string, JsonValue>;
-		}) => Promise<Record<string, JsonValue> | null>;
+		/** Written in the expiry statement itself. */
+		priceRunnerSample?: RunnerSamplePricer;
 	} = {},
 ): Promise<SweepElapsedWorkAttemptsResult> {
 	const at = options.now ?? new Date().toISOString();
@@ -403,21 +443,10 @@ export async function sweepElapsedWorkAttempts(
 		skipped: 0,
 	};
 	for (const { metadata, ...candidate } of candidates) {
-		const sample = metadata?.runnerMetrics;
-		const runnerMetrics =
-			options.priceRunnerSample &&
-			sample &&
-			typeof sample === "object" &&
-			!Array.isArray(sample) &&
-			sample.usage &&
-			typeof sample.usage === "object" &&
-			sample.costBasis === undefined
-				? await options.priceRunnerSample({
-						id: candidate.id,
-						orgId: candidate.orgId,
-						metadata,
-					})
-				: null;
+		const runnerMetrics = await priceExpiringSample(
+			{ id: candidate.id, orgId: candidate.orgId, metadata },
+			options.priceRunnerSample,
+		);
 		// One batch per Attempt: D1 batches are the transaction primitive, and an
 		// Attempt's own retirement must be all-or-nothing. Retiring several in one
 		// batch would need a per-row event id, which SQL cannot mint uniquely here.

@@ -10,6 +10,7 @@ import { isOrganizationOwnerLeadAgent } from "@tedix/db/queries/work-items/deleg
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
+import { expiryRunnerSamplePricer } from "../../../jobs/expired-attempt-cost";
 import {
 	normalizeNativeStewardCloseoutInput,
 	assertNativeStewardCloseout,
@@ -250,6 +251,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 							? toJsonRecord(input.metadata)
 							: undefined,
 					startedAt,
+					priceRunnerSample: expiryRunnerSamplePricer(context.env, context),
 				});
 			} catch (error) {
 				if (pilot && claim) {
