@@ -40,7 +40,7 @@ export type AppReferenceMetadataPath =
 	| typeof OPENAPI_SYNC_CONNECTION_PROVIDER_ID_PATH;
 
 /** `json_extract` guarded so a malformed metadata row reads as NULL. */
-function metadataAt(db: DbClient, path: AppReferenceMetadataPath): SQL {
+function metadataAt(db: object, path: AppReferenceMetadataPath): SQL {
 	const apps = coreTable(db, schemaApps);
 	if (coreStore(db) === "postgres")
 		return jsonRead(db, apps.metadata, path.slice(2).split("."));
@@ -96,7 +96,7 @@ function scanColumns(db: DbClient) {
 }
 
 /** True when any active or inactive aggregate entry satisfies `predicate`. */
-function anyAggregateEntry(db: DbClient, predicate: SQL): SQL {
+function anyAggregateEntry(db: object, predicate: SQL): SQL {
 	if (coreStore(db) === "postgres") {
 		const apps = coreTable(db, schemaApps);
 		const array = (key: string) => {
@@ -110,12 +110,20 @@ function anyAggregateEntry(db: DbClient, predicate: SQL): SQL {
 		OR EXISTS (SELECT 1 FROM json_each(coalesce(${metadataAt(db, INACTIVE_AGGREGATE_APPS_PATH)}, '[]')) WHERE json_type(value) = 'object' AND ${predicate}))`;
 }
 
-function aggregateArraysPresent(db: DbClient): SQL {
+function aggregateArraysPresent(db: object): SQL {
 	if (coreStore(db) === "postgres") {
 		const apps = coreTable(db, schemaApps);
 		return sql`(${jsonType(db, apps.metadata, ["mcpConfig", "aggregateApps"])} = 'array' OR ${jsonType(db, apps.metadata, ["mcpConfig", "inactiveAggregateApps"])} = 'array')`;
 	}
 	return sql`(json_type(coalesce(${metadataAt(db, AGGREGATE_APPS_PATH)}, 'null')) = 'array' OR json_type(coalesce(${metadataAt(db, INACTIVE_AGGREGATE_APPS_PATH)}, 'null')) = 'array')`;
+}
+
+/** An `apps` row holds at least one aggregate entry without an `appId`. */
+export function aggregateEntryMissingAppId(db: object): SQL {
+	return sql`(${aggregateArraysPresent(db)} AND ${anyAggregateEntry(
+		db,
+		sql`coalesce(${jsonRead(db, sql`value`, ["appId"])}, '') = ''`,
+	)})`;
 }
 
 /** Apps holding at least one aggregate entry without an `appId`. */
@@ -132,11 +140,7 @@ export async function listAppsWithAggregateEntriesMissingAppId(
 				options.organizationId
 					? eq(apps.organizationId, options.organizationId)
 					: undefined,
-				aggregateArraysPresent(db),
-				anyAggregateEntry(
-					db,
-					sql`coalesce(${jsonRead(db, sql`value`, ["appId"])}, '') = ''`,
-				),
+				aggregateEntryMissingAppId(db),
 			),
 		)
 		.orderBy(apps.id);

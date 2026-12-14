@@ -15,6 +15,7 @@ import { coreStore } from "@tedix/db/core-store/dialect";
 import {
 	explainAgentScorecardReads,
 	listTediRuntimeTargetsPage,
+	readLegacyAppMetadataReport,
 	readRetentionBacklogReport,
 } from "@tedix/db/queries/production-reports";
 import type { BaseContext } from "../rpc/context";
@@ -81,6 +82,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		scope: "organization",
 		source: "core_store",
 		timeLimitMs: 15_000,
+		pages: false,
+	},
+	legacy_app_metadata_shapes: {
+		title: "Legacy app metadata shapes",
+		description:
+			"Across every app: how many store metadata as a JSON string or non-JSON text, still hold old scopeSync keys (registerPath, syncPathTemplate, syncMethod) or blogConfig.language, have aggregate entries without appId, are catalog base apps without a boolean autoSync, or are OpenAPI apps with a top-level connectionLabel; and how many catalog sync logs are labelled only by a *-live file marker. One counting read per table.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 20_000,
 		pages: false,
 	},
 });
@@ -153,6 +163,18 @@ async function runScorecardQueryPlan(
 	});
 	return {
 		rows: plans.map((plan) => ({ statement: plan.name, plan: plan.plan })),
+		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+async function runLegacyAppMetadataShapes(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	return {
+		rows: [{ ...(await readLegacyAppMetadataReport(db)) }],
 		complete: true,
 		nextCursor: null,
 		store: coreStore(db),
@@ -375,6 +397,7 @@ const RUNNERS: Record<
 	legacy_guest_reminder_targets: runLegacyGuestReminders,
 	durable_object_inventory: runDurableObjectInventory,
 	agent_scorecard_query_plan: runScorecardQueryPlan,
+	legacy_app_metadata_shapes: runLegacyAppMetadataShapes,
 };
 
 export async function runProductionReport(
