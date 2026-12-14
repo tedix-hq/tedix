@@ -6,7 +6,7 @@ import { parseAwsKeySecret } from "@tedix/api-contract/utils/runner-providers";
 import type { z } from "zod";
 import type { ResidencyDestination } from "./data-residency";
 import { listProviderKeyModels } from "./provider-key-models";
-import { testCallUsage, type ProviderTestGuard } from "./provider-test-guard";
+import { testCallUsage, type ProviderTestGuard } from "./provider-test-usage";
 
 export type ProviderKeyTestResult = z.infer<typeof testProviderKeyResultSchema>;
 

@@ -3,7 +3,7 @@ import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import type { z } from "zod";
 import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
 import type { ResidencyDestination } from "./data-residency";
-import { testCallUsage, type ProviderTestGuard } from "./provider-test-guard";
+import { testCallUsage, type ProviderTestGuard } from "./provider-test-usage";
 
 export type GatewayProbeResult = z.infer<typeof testRunnerGatewayResultSchema>;
 
