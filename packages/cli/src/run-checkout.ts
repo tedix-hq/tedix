@@ -1,4 +1,3 @@
-import { currentSessionKey } from "@tedix/api-contract/utils/retained-session-migration";
 import { openCodingAttemptLocalRelay } from "./coding-attempt-local-relay";
 import { configuredModelAllowed } from "@tedix/api-contract/schemas/runner-routing";
 import { laneCommand } from "./lane-command";
@@ -284,8 +283,7 @@ export async function prepareRunCheckout(
 		: interrupted?.repo === repo
 			? interrupted
 			: undefined;
-	const retainedSession =
-		sessionLane?.session && currentSessionKey(sessionLane.session);
+	const retainedSession = sessionLane?.session;
 	// A T3 session preparation that failed after its thread was allocated
 	// — an enrollment parked on approval, a pin mismatch — left that idle
 	// thread on this same receipt. It never ran a turn, so the retry

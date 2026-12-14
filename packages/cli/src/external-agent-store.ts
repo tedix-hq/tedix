@@ -13,11 +13,6 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CLI_VERSION, IS_STANDALONE_BUILD } from "./shared";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	currentSessionKey,
-	LEGACY_T3_STORAGE_NAME,
-	T3_EXECUTOR,
-} from "@tedix/api-contract/utils/retained-session-migration";
 import { credentialDirectory } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import { beginFileLock, withFileLockSync } from "./local-file-lock";
@@ -335,10 +330,7 @@ function coerceSession(value: unknown): StoredExternalAgentSession | null {
 	};
 }
 
-function coerceProfile(
-	value: unknown,
-	migration: { changed: boolean },
-): StoredExternalAgentProfile | null {
+function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 	if (!isRecord(value)) return null;
 	const required = [
 		"organizationId",
@@ -365,21 +357,8 @@ function coerceProfile(
 	if (isRecord(value.sessions)) {
 		for (const [sessionKey, candidate] of Object.entries(value.sessions)) {
 			const session = coerceSession(candidate);
-			if (!session) continue;
-			const boundKey = session.externalSessionKey;
-			const currentKey = currentSessionKey(boundKey);
-			if (sessionKey !== boundKey && sessionKey !== currentKey) continue;
-			// A current session can already occupy the lookup key. Keep both
-			// bindings in that case so an admitted older session stays reachable.
-			const current: unknown = value.sessions[currentKey];
-			const key =
-				currentKey !== boundKey &&
-				isRecord(current) &&
-				current.externalSessionKey === currentKey
-					? boundKey
-					: currentKey;
-			sessions[key] = session;
-			migration.changed ||= key !== sessionKey;
+			if (!session || sessionKey !== session.externalSessionKey) continue;
+			sessions[sessionKey] = session;
 		}
 	}
 	return {
@@ -405,10 +384,7 @@ function coerceProfile(
 	};
 }
 
-function readStoreSnapshot(
-	migration: { changed: boolean },
-	options?: ExternalAgentStoreOptions,
-): ExternalAgentStore {
+function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
 	const path = externalAgentStorePath(options);
 	if (!existsSync(path)) return { version: 1, workspaces: {} };
 	try {
@@ -422,7 +398,7 @@ function readStoreSnapshot(
 		}
 		const workspaces: Record<string, StoredExternalAgentProfile> = {};
 		for (const [workspace, candidate] of Object.entries(parsed.workspaces)) {
-			const profile = coerceProfile(candidate, migration);
+			const profile = coerceProfile(candidate);
 			if (profile) workspaces[workspace] = profile;
 		}
 		const bootstrapApprovals: Record<string, PendingBootstrapApproval> = {};
@@ -448,21 +424,6 @@ function readStoreSnapshot(
 			for (const [alias, target] of Object.entries(parsed.profileAliases))
 				if (typeof target === "string" && workspaces[target])
 					profileAliases[alias] = target;
-		for (const [alias, target] of Object.entries(profileAliases)) {
-			const current = currentProfileAlias(alias);
-			if (current === alias) continue;
-			profileAliases[current] ??= target;
-			delete profileAliases[alias];
-			migration.changed = true;
-		}
-		// Keep physical slots stable so cached credentials keep their paths.
-		for (const slot of Object.keys(workspaces)) {
-			const current = currentProfileAlias(slot);
-			if (current === slot || workspaces[current] || profileAliases[current])
-				continue;
-			profileAliases[current] = slot;
-			migration.changed = true;
-		}
 		if (typeof parsed.minimumCliVersion === "string")
 			requireSessionStoreVersion(parsed.minimumCliVersion);
 		return {
@@ -487,25 +448,8 @@ function readStoreSnapshot(
 	}
 }
 
-function currentProfileAlias(slot: string): string {
-	if (profileSlotFamily(slot) !== LEGACY_T3_STORAGE_NAME) return slot;
-	return slot.replace(`#${LEGACY_T3_STORAGE_NAME}`, `#${T3_EXECUTOR}`);
-}
-
 function storeLock(options?: ExternalAgentStoreOptions): string {
 	return join(resolveStoreDir(options), "locks", "external-agent-store");
-}
-
-function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
-	const migration = { changed: false };
-	const store = readStoreSnapshot(migration, options);
-	if (!migration.changed) return store;
-	return withFileLockSync(storeLock(options), () => {
-		migration.changed = false;
-		const current = readStoreSnapshot(migration, options);
-		if (migration.changed) writeStore(current, options);
-		return current;
-	});
 }
 
 function writeStore(
@@ -533,7 +477,7 @@ function mutateStore<T>(
 	operation: (store: ExternalAgentStore) => T,
 ): T {
 	return withFileLockSync(storeLock(options), () => {
-		const store = readStoreSnapshot({ changed: false }, options);
+		const store = readStore(options);
 		pruneIdleSessions(store, options);
 		// Legacy companion cleanup runs here, under the store lock older CLIs
 		// used for that file, so renewals never wait on it.
@@ -656,34 +600,19 @@ export function principalServesSession(
 	sessionKey: string | undefined,
 ): boolean {
 	const family = sessionKey?.includes(":")
-		? harnessFamily(currentSessionKey(sessionKey))
+		? harnessFamily(sessionKey)
 		: undefined;
-	// Principal keys are immutable too. Classify them without renaming them.
-	const name = principalKey.toLowerCase();
-	const legacyOwner =
-		name.startsWith(LEGACY_T3_STORAGE_NAME) &&
-		/^[-_:]?$/.test(name.charAt(LEGACY_T3_STORAGE_NAME.length));
-	const owner = harnessFamily(legacyOwner ? "t3" : principalKey);
+	const owner = harnessFamily(principalKey);
 	return !family || !owner || owner === family;
-}
-
-function storedSessionIndex(
-	sessions: StoredExternalAgentProfile["sessions"],
-	key: string,
-): string {
-	return Object.hasOwn(sessions, key) ? key : currentSessionKey(key);
 }
 
 export function storedSessionByKey(
 	profile: StoredExternalAgentProfile,
 	key: string,
 ): StoredExternalAgentSession | undefined {
-	const index = storedSessionIndex(profile.sessions, key);
-	if (!Object.hasOwn(profile.sessions, index)) return undefined;
-	const session = profile.sessions[index];
-	return key === index || session?.externalSessionKey === key
-		? session
-		: undefined;
+	if (!Object.hasOwn(profile.sessions, key)) return undefined;
+	const session = profile.sessions[key];
+	return session?.externalSessionKey === key ? session : undefined;
 }
 
 /**
@@ -697,6 +626,26 @@ export function storedSessionByKey(
  * A lane store holds only the slot its dispatcher copied, so a harness slot
  * with no shared profile beside it is still that harness's slot.
  */
+function slotServesSession(
+	slot: string,
+	principalKey: string,
+	aliases: Record<string, string> | undefined,
+	sessionKey: string | undefined,
+): boolean {
+	if (!principalServesSession(principalKey, sessionKey)) return false;
+	const family = sessionKey?.includes(":")
+		? harnessFamily(sessionKey)
+		: undefined;
+	if (!family) return true;
+	const slotFamily =
+		profileSlotFamily(slot) ??
+		Object.entries(aliases ?? {})
+			.find(([, target]) => target === slot)?.[0]
+			?.split("@")[0]
+			?.split("#")[1];
+	return !slotFamily || slotFamily === family;
+}
+
 export function externalAgentProfileSlot(
 	workspace: string,
 	sessionKey?: string,
@@ -710,13 +659,13 @@ export function externalAgentProfileSlot(
 	const principals = Object.entries(store.workspaces).filter(
 		([slot, profile]) =>
 			slot.startsWith(`${workspace}@principal-`) &&
-			principalServesSession(profile.key, sessionKey) &&
+			slotServesSession(slot, profile.key, store.profileAliases, sessionKey) &&
 			(!organization || profileNamesOrganization(profile, organization)),
 	);
 	const matching = Object.entries(store.workspaces).filter(
 		([slot, profile]) =>
 			profileSlotWorkspace(slot) === workspace &&
-			principalServesSession(profile.key, sessionKey) &&
+			slotServesSession(slot, profile.key, store.profileAliases, sessionKey) &&
 			(!organization || profileNamesOrganization(profile, organization)) &&
 			sessionKey &&
 			storedSessionByKey(profile, sessionKey),
@@ -750,7 +699,7 @@ export function externalAgentProfileSlot(
 	for (const [alias, target] of Object.entries(store.profileAliases ?? {}))
 		workspaces[alias] = workspaces[target]!;
 	const family = sessionKey?.includes(":")
-		? harnessFamily(currentSessionKey(sessionKey))
+		? harnessFamily(sessionKey)
 		: undefined;
 	let slot = workspace;
 	if (family) {
@@ -843,7 +792,7 @@ export function ownHarnessSessionKey(
 	options?: ExternalAgentStoreOptions,
 ): string {
 	const family = sessionKey.includes(":")
-		? harnessFamily(currentSessionKey(sessionKey))
+		? harnessFamily(sessionKey)
 		: undefined;
 	if (!family) return sessionKey;
 	const borrowed = Object.entries(readStore(options).workspaces).some(
@@ -937,14 +886,13 @@ export function writeExternalAgentSession(
 				"External-agent profile disappeared during session issuance; inspect agent status before retrying.",
 			);
 		assertProfileIdentity(current, profile);
-		const sessions = { ...current.sessions };
-		const key = session.externalSessionKey;
-		const canonical = currentSessionKey(key);
-		const existing = sessions[canonical];
-		if (key === canonical && existing && existing.externalSessionKey !== key)
-			sessions[existing.externalSessionKey] = existing;
-		const index = existing?.externalSessionKey === canonical ? key : canonical;
-		sessions[index] = { ...session, openedAt: new Date().toISOString() };
+		const sessions = {
+			...current.sessions,
+			[session.externalSessionKey]: {
+				...session,
+				openedAt: new Date().toISOString(),
+			},
+		};
 		const updated = {
 			...current,
 			sessions,
@@ -1004,9 +952,7 @@ export function removeExternalAgentSession(
 			credentialPath(workspace, credentialBinding(profile, session), options),
 			{ force: true },
 		);
-		delete profile.sessions[
-			storedSessionIndex(profile.sessions, externalSessionKey)
-		];
+		delete profile.sessions[externalSessionKey];
 	});
 }
 

@@ -11,6 +11,7 @@ import {
 import { policyExecutors, readRoutingPolicy } from "./lane-routing";
 import { beginFileLock } from "./local-file-lock";
 import {
+	enrolledRunnerKey,
 	workspacelessRunnerKey,
 	readRunnerDuties,
 	RUNNER_STOP_DRAIN_MS,
@@ -196,7 +197,7 @@ export async function runServeLifecycle(
 		project: options.project,
 		repo: scoped ? options.repo : undefined,
 	};
-	const key = runnerKey({ ...lane, workspace });
+	const key = enrolledRunnerKey(process.env, { ...lane, workspace });
 	const configDirectory =
 		process.env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
 	// A lane enrolled before the workspace joined its key keeps its runs,
@@ -278,7 +279,11 @@ export async function runServeLifecycle(
 					...policyExecutors(readRoutingPolicy(options.routingConfig)),
 					"any-local" as const,
 				].map((executor) =>
-					runnerKey({ organization: org, workspace, executor }),
+					enrolledRunnerKey(process.env, {
+						organization: org,
+						workspace,
+						executor,
+					}),
 				)
 			: [key]) {
 			const lock = beginFileLock(join(directory, "..", lockKey, "lock"));

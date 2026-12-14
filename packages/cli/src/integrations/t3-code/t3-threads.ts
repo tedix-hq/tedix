@@ -2,10 +2,6 @@ import {
 	parseT3Model,
 	type t3OptionsSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
-import {
-	currentSessionKey,
-	T3_EXECUTOR,
-} from "@tedix/api-contract/utils/retained-session-migration";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { z } from "zod";
@@ -29,11 +25,11 @@ const firstSnapshotWait = 5_000;
 
 type Options = z.infer<typeof t3OptionsSchema>;
 
-/** Convert retained runner session keys to the bare id T3's APIs accept. */
+/** Convert runner session keys to the bare id T3's APIs accept. */
 export function normalizeT3ThreadId(sessionKey: string) {
-	const key = currentSessionKey(sessionKey);
-	const prefix = `${T3_EXECUTOR}:`;
-	return key.startsWith(prefix) ? key.slice(prefix.length) : key;
+	return sessionKey.startsWith("t3:")
+		? sessionKey.slice("t3:".length)
+		: sessionKey;
 }
 
 function t3Selection(value: string | undefined, options?: Options) {

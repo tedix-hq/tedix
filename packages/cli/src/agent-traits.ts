@@ -1,5 +1,4 @@
 import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
-import { LEGACY_T3_STORAGE_NAME } from "@tedix/api-contract/utils/retained-session-migration";
 import { randomUUID } from "node:crypto";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
@@ -166,12 +165,6 @@ export interface AgentTraits {
 	requiresSandboxStatusCheck: boolean;
 	/** Runs one dispatcher per project when its runner names a project. */
 	dispatcherPerProject: boolean;
-	/**
-	 * The name in this executor's dispatcher folder key, when it differs from
-	 * the executor name. A renamed executor keeps its folders, so their runs,
-	 * receipts and checkouts stay with the same lane.
-	 */
-	dispatcherKeyName?: string;
 	/** Re-checks cached availability right before skipping/dispatching. */
 	requiresPreDispatchAvailabilityCheck: boolean;
 	/** Tracks per-provider pick load for multi-provider routing. */
@@ -703,8 +696,6 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 	},
 	t3: {
 		dispatcherPerProject: true,
-		// Named before the T3 rename (Work 4b480f1b).
-		dispatcherKeyName: LEGACY_T3_STORAGE_NAME,
 		probeKind: "hosted",
 		tracksProviderLoad: true,
 		skipsLocalPreflight: true,

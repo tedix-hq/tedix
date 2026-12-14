@@ -1,7 +1,3 @@
-import {
-	currentSessionKey,
-	migrateT3Turn,
-} from "@tedix/api-contract/utils/retained-session-migration";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { createHash } from "node:crypto";
 import { open, readdir, readFile, stat } from "node:fs/promises";
@@ -210,7 +206,6 @@ export async function readActiveRuns(
 		try {
 			const parsed: unknown = JSON.parse(text);
 			if (!isRecord(parsed)) continue;
-			migrateT3Turn(parsed);
 			const record: {
 				phase?: unknown;
 				pid?: unknown;
@@ -224,7 +219,7 @@ export async function readActiveRuns(
 			} = parsed;
 			const observedT3 =
 				typeof record.session === "string" &&
-				currentSessionKey(record.session).startsWith("t3:") &&
+				record.session.startsWith("t3:") &&
 				typeof record.t3Turn?.runId === "string" &&
 				isAlive(dispatcher?.pid);
 			if (isLivePhase(record.phase) && (isAlive(record.pid) || observedT3)) {

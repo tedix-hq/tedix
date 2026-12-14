@@ -243,7 +243,9 @@ const CHECK_GAP_MS = 90_000;
 export const EXIT_WINDOW_MS = 60 * 60_000;
 
 const text = z.string().trim().min(1);
+const runnerKeyPattern = /^[0-9a-f]{16}$/;
 const runnerSchema = z.object({
+	key: z.string().regex(runnerKeyPattern).optional(),
 	workspace: text,
 	organization: text,
 	executor: runnerExecutorSchema,
@@ -300,30 +302,52 @@ function laneScope(
 		Partial<Pick<RunnerDuty, "project" | "repo">>,
 ) {
 	const traits = agentTraits(runner.executor);
-	const name = traits.dispatcherKeyName ?? runner.executor;
 	if (traits.dispatcherPerProject && runner.project)
-		return `${name}:${runner.project}`;
+		return `${runner.executor}:${runner.project}`;
 	if (runner.executor === "any-local" && (runner.project ?? runner.repo))
 		return `${runner.executor}:${runner.project ?? "-"}:${runner.repo ?? "-"}`;
-	return name;
+	return runner.executor;
 }
 
 function laneHash(input: string) {
 	return createHash("sha256").update(input).digest("hex").slice(0, 16);
 }
 
-/**
- * The dispatcher directory name: one lane per workspace, organization and
- * executor. T3 runner duties use one dispatcher per project. Scoped
- * any-local duties carry both the project and the repo in their key.
- */
-export function runnerKey(
+function derivedRunnerKey(
 	runner: Pick<RunnerDuty, "workspace" | "organization" | "executor"> &
 		Partial<Pick<RunnerDuty, "project" | "repo">>,
 ) {
 	return laneHash(
 		`${runner.organization}:${runner.workspace}:${laneScope(runner)}`,
 	);
+}
+
+/**
+ * The dispatcher directory name: one lane per workspace, organization and
+ * executor, or an explicit folder key saved on the duty. T3 runner duties use
+ * one dispatcher per project. Scoped any-local duties carry both the project
+ * and the repo in their key.
+ */
+export function runnerKey(
+	runner: Pick<RunnerDuty, "workspace" | "organization" | "executor"> &
+		Partial<Pick<RunnerDuty, "project" | "repo" | "key">>,
+) {
+	return runner.key ?? derivedRunnerKey(runner);
+}
+
+export function enrolledRunnerKey(
+	env: NodeJS.ProcessEnv,
+	runner: Pick<RunnerDuty, "workspace" | "organization" | "executor"> &
+		Partial<Pick<RunnerDuty, "project" | "repo">>,
+) {
+	const derived = derivedRunnerKey(runner);
+	try {
+		const duty = readRunnerDuties(env).find(
+			(entry) => derivedRunnerKey(entry) === derived,
+		);
+		if (duty) return runnerKey(duty);
+	} catch {}
+	return derived;
 }
 
 /**
@@ -556,10 +580,15 @@ export function writeRunnerDuty(
 	return withRunnersLock(env, () => {
 		const runners = readRunnerDuties(env);
 		const key = runnerKey(runner);
-		const index = runners.findIndex((entry) => runnerKey(entry) === key);
+		const derived = derivedRunnerKey(runner);
+		const index = runners.findIndex(
+			(entry) =>
+				runnerKey(entry) === key || derivedRunnerKey(entry) === derived,
+		);
 		// Keep machine settings that are edited in this file across a reinstall.
 		if (index >= 0)
 			runners[index] = {
+				key: runners[index]!.key,
 				machineName: runners[index]!.machineName,
 				runnerMenuOverride: runners[index]!.runnerMenuOverride,
 				machineWriteMode: runners[index]!.machineWriteMode,

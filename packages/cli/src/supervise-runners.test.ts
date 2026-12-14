@@ -170,8 +170,7 @@ describe("running the dispatchers", () => {
 		}
 	});
 
-	test("T3 runners keep the dispatcher folders named before the T3 rename", () => {
-		// A new key would leave each lane's runs, receipts and checkouts behind.
+	test("runner duties preserve an explicit dispatcher folder key", () => {
 		const t3 = {
 			organization: "org-a",
 			workspace: "connect",
@@ -179,15 +178,18 @@ describe("running the dispatchers", () => {
 		} as const;
 		expect(runnerKey(t3)).toBe(
 			createHash("sha256")
-				.update("org-a:connect:thread-host")
+				.update("org-a:connect:t3")
 				.digest("hex")
 				.slice(0, 16),
 		);
 		expect(runnerKey({ ...t3, project: "p1" })).toBe(
 			createHash("sha256")
-				.update("org-a:connect:thread-host:p1")
+				.update("org-a:connect:t3:p1")
 				.digest("hex")
 				.slice(0, 16),
+		);
+		expect(runnerKey({ ...t3, key: "b7fedc9baa3aaf33" })).toBe(
+			"b7fedc9baa3aaf33",
 		);
 	});
 

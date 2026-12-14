@@ -9,7 +9,6 @@ import { RunMaintenance } from "./lane-run-maintenance";
 import { RunnerLog } from "./runner-log";
 import { DispatcherRules } from "./lane-dispatch-rules";
 import { type ServeOptions } from "./lane-serve-options";
-import { currentSessionKey } from "@tedix/api-contract/utils/retained-session-migration";
 import { agentTraits } from "./agent-traits";
 import { openCodingAttemptLocalRelay } from "./coding-attempt-local-relay";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
@@ -1773,9 +1772,8 @@ export class WorkRunner {
 	}
 
 	private async stopExpiredT3(row: Receipt): Promise<boolean> {
-		const key = row.session && currentSessionKey(row.session);
-		const threadId = key?.startsWith("t3:")
-			? key.slice("t3:".length)
+		const threadId = row.session?.startsWith("t3:")
+			? row.session.slice("t3:".length)
 			: undefined;
 		if (!threadId || !row.t3Turn) return false;
 		try {
@@ -2321,7 +2319,7 @@ export class WorkRunner {
 						resultCorrectionRequested: adopted.resultCorrectionRequested,
 						answerBeforeResultCorrection: adopted.answerBeforeResultCorrection,
 						tediTurn: adopted.tediTurn,
-						...(currentSessionKey(adopted.session ?? "").startsWith("t3:")
+						...(adopted.session?.startsWith("t3:")
 							? {
 									t3Turn: adopted.t3Turn,
 									limitState: adopted.limitState,

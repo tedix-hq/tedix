@@ -793,7 +793,7 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 			itemId: f.item.id,
 			version: f.item.version,
 			phase: "preparing",
-			session: `thread-host:${threadId}`,
+			session: `t3:${threadId}`,
 		}),
 	);
 	const dispatcher = f.create({ repo: process.cwd() });

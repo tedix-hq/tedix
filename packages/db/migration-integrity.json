@@ -2472,6 +2472,10 @@
 		{
 			"name": "20261214073001_machine_devices/migration.sql",
 			"sha256": "71e13bdc53f404673e98a69fdd8df533ac9d3607f35090fd1f4aa73c936176a1"
+		},
+		{
+			"name": "20261214100748_t3-identity-cutover/migration.sql",
+			"sha256": "a27641fe0a7cdacf0d484d20d9d543028b8b1974357144dc8c4f63910d34f695"
 		}
 	]
 }

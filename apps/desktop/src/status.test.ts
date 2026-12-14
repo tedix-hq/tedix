@@ -23,8 +23,8 @@ test("readActiveRuns observes a retained turn receipt using the dispatcher's PID
 			join(dir, "existing-1.json"),
 			JSON.stringify({
 				phase: "running",
-				session: "thread-host:existing",
-				threadHostTurn: { runId: "turn" },
+				session: "t3:existing",
+				t3Turn: { runId: "turn" },
 			}),
 		);
 		const tasks = await readActiveRuns(dir, (pid) => pid === 1001);

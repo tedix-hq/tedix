@@ -1,7 +1,3 @@
-import {
-	currentSessionKey,
-	migrateT3Turn,
-} from "@tedix/api-contract/utils/retained-session-migration";
 import { agentTraits } from "./agent-traits";
 import { resolveAttemptPricing } from "@tedix/api-contract/schemas/runner-policy";
 import { type LaneLimits } from "@tedix/api-contract/schemas/runner-routing";
@@ -503,9 +499,6 @@ export function laneHoldReason(row: Receipt): string | undefined {
 export function readReceipt(path: string): Receipt {
 	const row = JSON.parse(readFileSync(path, "utf8"));
 	if (isRecord(row)) {
-		migrateT3Turn(row);
-		if (!row.attemptId && typeof row.session === "string")
-			row.session = currentSessionKey(row.session);
 		// Older runners held an unproven landing even after settlement failed.
 		if (
 			row.held &&
@@ -967,7 +960,7 @@ export function attemptEnded(attempt: WorkAttempt): boolean {
 export function receiptSessionExecutor(
 	session: string | undefined,
 ): string | undefined {
-	return session && currentSessionKey(session).split(":", 1)[0];
+	return session?.split(":", 1)[0];
 }
 
 /** A saved result still needs a lease for proof and settlement, never another turn. */

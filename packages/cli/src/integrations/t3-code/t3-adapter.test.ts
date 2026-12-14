@@ -147,12 +147,8 @@ it("reads an agent's version, account and version flag from T3's provider row", 
 	).toEqual({});
 });
 
-it("normalizes retained T3 session keys only for thread lookups", () => {
-	for (const sessionKey of [
-		"thread-host:thread-1",
-		"t3:thread-1",
-		"thread-1",
-	]) {
+it("normalizes T3 session keys for thread lookups", () => {
+	for (const sessionKey of ["t3:thread-1", "thread-1"]) {
 		expect(normalizeT3ThreadId(sessionKey)).toBe("thread-1");
 	}
 	expect(normalizeT3ThreadId("codex:session-1")).toBe("codex:session-1");
