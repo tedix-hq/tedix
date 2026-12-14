@@ -67,7 +67,13 @@ interface CachedResolvedApp {
 	value: ResolvedApp | null;
 	expiresAt: number;
 	epoch: string | null;
-	epochCheckedUntil?: number;
+}
+
+interface ResolutionEpoch {
+	// null is a confirmed missing marker. undefined cannot authorize cache use.
+	epoch: string | null | undefined;
+	expiresAt: number;
+	refreshAt: number;
 }
 
 const APP_RESOLUTION_TTL_MS = 60_000;
@@ -76,41 +82,12 @@ const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
 const appResolutionCache = new Map<string, CachedResolvedApp>();
 const appResolutionInFlight = new Map<string, Promise<ResolvedApp | null>>();
-// Concurrent requests for one hot app join one epoch read instead of each
-// opening an R2 GET. Entries live only while the read is pending.
-const appResolutionEpochProbes = new Map<
-	string,
-	{ startedAt: number; epoch: Promise<string | null | undefined> }
->();
+const resolutionEpochs = new Map<string, ResolutionEpoch>();
 
-// ── L2: durable GLOBAL app-resolution cache (R2 bucket AGGREGATE_CACHE) ──
-//
-// L1 above is an isolate-local Map, so it dies with the isolate. Every cold
-// isolate in every colo therefore re-resolves from scratch, and resolving means
-// `apps.getBySlugWithTools` — which for the aggregate gateway app hydrates
-// hundreds of tools' raw input_schema out of apps/api.
-//
-// That is on the handshake's critical path: MCP version negotiation
-// (`client.connect()`) resolves the app before it can answer, so a cold or
-// overloaded apps/api can push the handshake past its client budget.
-//
-// R2 is account-global and durable, so the first cold isolate in any colo gets a
-// precomputed surface instead of paying apps/api. Mirrors the L3 aggregate cache
-// in index.ts, with two deliberate differences:
-//
-//   * Shorter hard TTL (10 min, not 1h). App resolution is more
-//     staleness-sensitive than the tool surface — it decides which app a
-//     hostname is — so the serve-stale ceiling is tighter.
-//   * negative results are never written here. A miss is cheap to recompute,
-//     and caching "no such app" globally would hide a newly-created app from
-//     every colo at once. Negatives stay L1-only at 5s, as before.
-//
-// Fully fail-safe: any R2 error falls through to the live resolve.
+// Once the isolate has checked the epoch, it can reuse an R2 snapshot
+// across colos without hydrating hundreds of tool schemas from apps/api.
+// Negative results stay local so a new app isn't hidden across all colos.
 const APP_RESOLUTION_R2_HARD_TTL_MS = 600_000;
-
-// Give the cache fence a short head start over a live API resolve. A slow
-// fence makes both cache tiers ineligible for this request.
-const APP_RESOLUTION_EPOCH_PROBE_MS = 200;
 
 /**
  * Wedge-eviction bound for one shared resolver in `appResolutionInFlight`.
@@ -134,110 +111,85 @@ function appResolutionEpochR2Key(cacheKey: string): string {
 	return `app-resolution-epoch/v1/${encodeURIComponent(cacheKey)}`;
 }
 
-async function readAppResolutionEpoch(
-	env: CloudflareEnv,
+async function refreshResolutionEpoch(
+	bucket: R2Bucket,
 	cacheKey: string,
-	reason: "cold" | "expired" | "unchecked",
-): Promise<string | null | undefined> {
-	const bucket = env.AGGREGATE_CACHE;
-	if (!bucket) return null;
-	const startedAt = Date.now();
+	entry: ResolutionEpoch,
+	startedAt: number,
+): Promise<void> {
 	let r2HeadersMs: number | undefined;
-	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
-		const epoch = await Promise.race([
+		const epoch = await withStepBudget(
+			"app_resolution_epoch_read",
+			CACHE_TIER_BUDGET_MS,
 			(async () => {
 				const object = await bucket.get(appResolutionEpochR2Key(cacheKey));
 				r2HeadersMs = Date.now() - startedAt;
 				if (!object) return null;
 				const metadataEpoch = object.customMetadata?.epoch;
 				if (metadataEpoch) {
-					// The epoch and body are written together. Release the body
-					// without waiting for it on the request path.
 					void object.body.cancel().catch(() => {});
 					return metadataEpoch;
 				}
 				const value = (await object.json()) as { epoch?: unknown };
-				return typeof value?.epoch === "string" ? value.epoch : undefined;
+				if (typeof value?.epoch !== "string")
+					throw new Error("Invalid app resolution epoch");
+				return value.epoch;
 			})(),
-			new Promise<undefined>((resolve) => {
-				timer = setTimeout(() => {
-					log.warn("App resolution epoch probe is slow, resolving from API", {
-						event: "resolution.epoch_probe_bypassed",
-						step: "app_resolution_epoch_read",
-						budgetMs: APP_RESOLUTION_EPOCH_PROBE_MS,
-						resourceKey: cacheKey,
-						reason,
-						r2HeadersMs,
-					});
-					resolve(undefined);
-				}, APP_RESOLUTION_EPOCH_PROBE_MS);
-			}),
-		]);
-		if (epoch !== undefined && Math.random() < 0.1) {
+			cacheKey,
+			"warn",
+		);
+		// Update only this read's entry. A purge or replacement detaches it,
+		// so a late R2 response cannot republish an obsolete epoch.
+		entry.epoch = epoch;
+		entry.expiresAt = startedAt + APP_RESOLUTION_EPOCH_TTL_MS;
+		if (Math.random() < 0.1) {
 			log.info("App resolution epoch read completed", {
 				event: "cache_read.completed",
 				step: "app_resolution_epoch_read",
 				durationMs: Date.now() - startedAt,
 				r2HeadersMs,
-				reason,
 				outcome: "ok",
 			});
 		}
-		return epoch;
 	} catch (error) {
+		entry.refreshAt = 0;
+		if (error instanceof StepBudgetExceededError) return;
 		log.warn("App resolution epoch read failed", {
 			event: "resolution.epoch_read_failed",
 			outcome: "unavailable",
 			error: contentFreeMcpException(error),
 		});
-		return undefined;
-	} finally {
-		if (timer) clearTimeout(timer);
 	}
 }
 
-/**
- * Join this isolate's pending epoch read for the key or start one. A joiner
- * keeps its own probe budget and its reuse window starts at the shared read,
- * so it never sees an older fence than one taken when the read began.
- */
-async function probeAppResolutionEpoch(
+function currentResolutionEpoch(
 	env: CloudflareEnv,
 	cacheKey: string,
-	reason: "cold" | "expired" | "unchecked",
-): Promise<{ startedAt: number; epoch: string | null | undefined }> {
-	const pending = appResolutionEpochProbes.get(cacheKey);
-	if (!pending) {
-		const probe = {
-			startedAt: Date.now(),
-			epoch: readAppResolutionEpoch(env, cacheKey, reason),
+	ctx?: Pick<ExecutionContext, "waitUntil">,
+): string | null | undefined {
+	const bucket = env.AGGREGATE_CACHE;
+	if (!bucket) return null;
+	const now = Date.now();
+	const cached = resolutionEpochs.get(cacheKey);
+	const epoch = cached && cached.expiresAt > now ? cached.epoch : undefined;
+	// Refresh halfway through the window on active hosts. Other requests
+	// never join the read or extend the five-second deadline on a hit.
+	if (ctx && (!cached || now >= cached.refreshAt)) {
+		const entry = {
+			epoch,
+			expiresAt: cached?.expiresAt ?? 0,
+			refreshAt: now + APP_RESOLUTION_EPOCH_TTL_MS / 2,
 		};
-		appResolutionEpochProbes.set(cacheKey, probe);
-		void probe.epoch.finally(() => {
-			if (appResolutionEpochProbes.get(cacheKey) === probe)
-				appResolutionEpochProbes.delete(cacheKey);
-		});
-		return { startedAt: probe.startedAt, epoch: await probe.epoch };
+		setBoundedCacheEntry(
+			resolutionEpochs,
+			cacheKey,
+			entry,
+			MAX_APP_RESOLUTION_CACHE_ENTRIES,
+		);
+		ctx.waitUntil(refreshResolutionEpoch(bucket, cacheKey, entry, now));
 	}
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	try {
-		const epoch = await Promise.race([
-			pending.epoch,
-			new Promise<undefined>((resolve) => {
-				timer = setTimeout(
-					() => resolve(undefined),
-					Math.max(
-						1,
-						pending.startedAt + APP_RESOLUTION_EPOCH_PROBE_MS - Date.now(),
-					),
-				);
-			}),
-		]);
-		return { startedAt: pending.startedAt, epoch };
-	} finally {
-		if (timer) clearTimeout(timer);
-	}
+	return epoch;
 }
 
 /**
@@ -275,8 +227,8 @@ export async function purgeAppResolutionCacheKeys(
 			),
 		);
 	}
-	// A read that started before the new fence must not serve a later caller.
-	for (const key of keys) appResolutionEpochProbes.delete(key);
+	// Detach any pre-purge refresh before waiting for older resolvers.
+	for (const key of keys) resolutionEpochs.delete(key);
 	await Promise.allSettled(
 		keys.flatMap((key) =>
 			[...appResolutionInFlight.entries()]
@@ -449,29 +401,14 @@ export async function resolveAppFromHostname(
 		hostnameInfo.type === "subdomain"
 			? `mcp-subdomain:${hostnameInfo.appSlug ?? "unknown"}`
 			: `custom:${hostnameInfo.customDomain ?? "unknown"}`;
-	// Recheck a newly loaded app before reusing its epoch. A load can outlast
-	// a purge. Only a completed probe of this exact entry buys a short window,
-	// measured from the start of the probe and never renewed by local hits.
-	const started = Date.now();
-	const cached = appResolutionCache.get(cacheKey);
-	if (
-		cached?.value &&
-		cached.expiresAt > started &&
-		(cached.epochCheckedUntil ?? 0) > started
-	)
-		return cached.value;
-	const probe = await probeAppResolutionEpoch(
-		env,
-		cacheKey,
-		!cached ? "cold" : cached.expiresAt <= started ? "expired" : "unchecked",
-	);
-	const epoch = probe.epoch;
+	// Only an epoch known before the load can fence it. A cold or expired
+	// marker sends this request straight to the API without filling either tier.
+	const epoch = currentResolutionEpoch(env, cacheKey, ctx);
 	const canUseCache = epoch !== undefined;
-	if (canUseCache && cached && appResolutionCache.get(cacheKey) === cached) {
-		if (Date.now() < cached.expiresAt && cached.epoch === epoch) {
-			cached.epochCheckedUntil = probe.startedAt + APP_RESOLUTION_EPOCH_TTL_MS;
+	const cached = appResolutionCache.get(cacheKey);
+	if (canUseCache && cached) {
+		if (Date.now() < cached.expiresAt && cached.epoch === epoch)
 			return cached.value;
-		}
 		appResolutionCache.delete(cacheKey);
 	}
 	const loadKey = canUseCache
@@ -483,12 +420,7 @@ export async function resolveAppFromHostname(
 		headers: { "X-Tedix-Tedi-Scopes": "apps:read" },
 	});
 
-	// L2 before the network. A fresh durable entry means this cold isolate never
-	// touches apps/api at all, which is the whole point: only one isolate per TTL
-	// per app pays the 694-tool hydration, globally, instead of every cold isolate
-	// in every colo. A stale entry is deliberately not served here — the live
-	// resolve is the correct path while apps/api is healthy, and staleness stays
-	// bounded by the same 60s contract L1 already had.
+	// A stale snapshot is only eligible for fallback if the live lookup fails.
 	const fromDurable = async (): Promise<ResolvedApp | null | undefined> => {
 		if (!canUseCache) return undefined;
 		const durable = await readAppResolutionR2(env, cacheKey, epoch);
