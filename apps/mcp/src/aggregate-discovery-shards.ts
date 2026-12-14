@@ -64,18 +64,56 @@ const DISCOVERY_SHARD_L1_TTL_MS = 120_000;
 /** An unchanged graph seen by another isolate does not rewrite its shard. */
 const DISCOVERY_SHARD_REFRESH_MS = 600_000;
 const MAX_DISCOVERY_SHARD_L1_ENTRIES = 64;
+/**
+ * Rows the shard L1 retains across requests. A shard row serializes to about
+ * 1.8 KB, so one ~21k-row Connect selection parses to tens of megabytes. An
+ * entry-count bound alone let two selections (or one selection's current and
+ * previous shards) stay resident together, and a 41 s Code Mode request in
+ * that isolate ended `exceededMemory` on 14 Dec 2026. This keeps about one
+ * selection warm; rows a running request still holds stay reusable through
+ * `releasedDiscoveryShards` instead of being parsed a second time.
+ */
+export const MAX_DISCOVERY_SHARD_L1_ROWS = 24_000;
 const EMPTY_INPUT_SCHEMA = { type: "object" } as const;
 
 type DiscoveryShard = {
 	tools: InternalAppTool[];
 	toolScopes: Record<string, string[]>;
 };
+type CachedDiscoveryShard = DiscoveryShard & {
+	builtAt: number;
+	expiresAt: number;
+};
 
 /** Parsed shards per R2 key; rows are shared so catalog projections are reused. */
-export const discoveryShardCache = new Map<
+export const discoveryShardCache = new Map<string, CachedDiscoveryShard>();
+/** Shards evicted from the L1 that an in-flight request may still hold. */
+const releasedDiscoveryShards = new Map<
 	string,
-	DiscoveryShard & { builtAt: number; expiresAt: number }
+	WeakRef<CachedDiscoveryShard>
 >();
+
+function retainDiscoveryShard(key: string, shard: CachedDiscoveryShard): void {
+	releasedDiscoveryShards.delete(key);
+	discoveryShardCache.delete(key);
+	discoveryShardCache.set(key, shard);
+	let rows = 0;
+	for (const cached of discoveryShardCache.values())
+		rows += cached.tools.length;
+	for (const [oldKey, oldest] of discoveryShardCache) {
+		if (
+			oldKey === key ||
+			(rows <= MAX_DISCOVERY_SHARD_L1_ROWS &&
+				discoveryShardCache.size <= MAX_DISCOVERY_SHARD_L1_ENTRIES)
+		)
+			break;
+		discoveryShardCache.delete(oldKey);
+		releasedDiscoveryShards.set(oldKey, new WeakRef(oldest));
+		rows -= oldest.tools.length;
+	}
+	for (const [oldKey, ref] of releasedDiscoveryShards)
+		if (!ref.deref()) releasedDiscoveryShards.delete(oldKey);
+}
 /** Shard keys whose organization this isolate is already refreshing. */
 export const discoveryShardRefreshInFlight = new Set<string>();
 /** Organization graphs this isolate already compiled, per shard key. */
@@ -310,10 +348,12 @@ async function readDiscoveryShard(
 		return null;
 	}
 	const builtAt = Number(object.customMetadata?.builtAt);
-	if (cached?.builtAt === builtAt) {
+	const reusable = cached ?? releasedDiscoveryShards.get(key)?.deref();
+	if (reusable?.builtAt === builtAt) {
 		await object.body?.cancel();
-		cached.expiresAt = now + DISCOVERY_SHARD_L1_TTL_MS;
-		return cached;
+		reusable.expiresAt = now + DISCOVERY_SHARD_L1_TTL_MS;
+		retainDiscoveryShard(key, reusable);
+		return reusable;
 	}
 	const shard =
 		object.httpMetadata?.contentEncoding === "gzip"
@@ -329,17 +369,14 @@ async function readDiscoveryShard(
 		discoveryShardCache,
 		now - DISCOVERY_SHARD_L1_TTL_MS,
 	);
-	for (const key of discoveryShardCache.keys()) {
-		if (discoveryShardCache.size < MAX_DISCOVERY_SHARD_L1_ENTRIES) break;
-		discoveryShardCache.delete(key);
-	}
-	discoveryShardCache.set(key, {
+	const parsed = {
 		tools: shard.tools,
 		toolScopes: shard.toolScopes ?? {},
 		builtAt,
 		expiresAt: now + DISCOVERY_SHARD_L1_TTL_MS,
-	});
-	return discoveryShardCache.get(key)!;
+	};
+	retainDiscoveryShard(key, parsed);
+	return parsed;
 }
 
 async function readShardWithinBudget(

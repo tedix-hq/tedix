@@ -49,6 +49,7 @@ import {
 	discoveryShardR2Key,
 	loadDiscoveryShards,
 	loadDiscoveryToolDefinition,
+	MAX_DISCOVERY_SHARD_L1_ROWS,
 } from "./aggregate-discovery-shards";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import { CACHE_TIER_BUDGET_MS } from "./lib/step-budget";
@@ -341,6 +342,39 @@ describe("aggregate snapshot memory", () => {
 				activation,
 				false,
 			);
+
+		it("bounds retained shard rows and reuses a shard a request still holds", async () => {
+			const rowsPerShard = Math.ceil(MAX_DISCOVERY_SHARD_L1_ROWS / 2);
+			const shardMounts = ["a", "b", "c"].map((slug) => ({
+				slug,
+				prefix: slug,
+				organizationId: `org-${slug}`,
+				organizationMount: true,
+			}));
+			for (const mount of shardMounts)
+				r2.objects.set(discoveryShardR2Key(mount, activation.value), {
+					body: JSON.stringify({
+						tools: Array.from({ length: rowsPerShard }, (_, i) => ({
+							toolId: `${mount.slug}__tool_${i}`,
+						})),
+						toolScopes: {},
+					}),
+					customMetadata: { builtAt: String(Date.now()) },
+				});
+			const load = (mount: AggregateAppEntry) =>
+				loadDiscoveryShards(env, [mount], new Set(), activation.value);
+
+			const held = await load(shardMounts[0]!);
+			for (const mount of shardMounts.slice(1)) await load(mount);
+			const retained = [...discoveryShardCache.values()].reduce(
+				(rows, shard) => rows + shard.tools.length,
+				0,
+			);
+			expect(retained).toBeLessThanOrEqual(MAX_DISCOVERY_SHARD_L1_ROWS);
+			// Evicted from the L1 but still held: the same rows, not a second parse.
+			const again = await load(shardMounts[0]!);
+			expect(again?.tools[0]).toBe(held?.tools[0]);
+		});
 
 		it("loads only the indexed organization named by a bounded request", async () => {
 			await loadConnect();
