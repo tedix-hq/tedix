@@ -313,6 +313,7 @@ function rejectsInput(tool: { inputSchema: unknown }, input: unknown) {
 							id: 12,
 							workflow_id: 1,
 							name: "Tests",
+							path: ".github/workflows/tests.yml@refs/heads/main",
 							status: "completed",
 							conclusion: "failure",
 							html_url: "https://example.test/runs/12",
@@ -380,6 +381,7 @@ function rejectsInput(tool: { inputSchema: unknown }, input: unknown) {
 	assert.deepEqual(status.workflows, [
 		{
 			workflow: "Tests",
+			file: "tests.yml",
 			status: "completed",
 			result: "failure",
 			startedAt: "2026-11-19T10:05:00Z",
@@ -396,12 +398,45 @@ function rejectsInput(tool: { inputSchema: unknown }, input: unknown) {
 		},
 		{
 			workflow: "Lint",
+			file: null,
 			status: "in_progress",
 			result: null,
 			startedAt: null,
 			url: null,
 		},
 	]);
+}
+// A named workflow file lists its newest runs on the default branch with
+// each run's commit and result, not the newest run of every workflow.
+{
+	const { run, requests } = build((url) => {
+		if (
+			url.pathname === "/repos/acme/shop/actions/workflows/full-suite.yml/runs"
+		)
+			return {
+				body: {
+					workflow_runs: [
+						{
+							name: "Deploy gate",
+							head_sha: SHA,
+							head_branch: "main",
+							event: "push",
+							status: "completed",
+							conclusion: "failure",
+							created_at: "2026-11-19T13:33:00Z",
+						},
+					],
+				},
+			};
+		return undefined;
+	});
+	const runs = await run("read_ci_status", { workflow: "full-suite.yml" });
+	assert.equal(runs.kind, "workflow_runs");
+	assert.equal(requests[0]!.url.searchParams.get("branch"), "main");
+	assert.deepEqual(
+		[runs.runs[0].headSha, runs.runs[0].event, runs.runs[0].result],
+		[SHA, "push", "failure"],
+	);
 }
 // The number of failed workflows, jobs and error reads is capped, so one
 // status read cannot fan out without limit.
