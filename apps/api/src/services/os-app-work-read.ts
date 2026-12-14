@@ -1,4 +1,5 @@
 import { call } from "@orpc/server";
+import { readTedixDeployment } from "./deployed-revisions";
 import { AppRuntimeWorkReadSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import type { OsCreatedByKind } from "@tedix/api-contract/schemas/os-collaboration";
@@ -215,61 +216,6 @@ async function readWorkData(
 		};
 	}
 	return { data: result, receipt };
-}
-
-const DEPLOYED_SHA = /^[a-f0-9]{40}$/;
-
-/**
- * Read the commit each surface serves right now from its own version
- * endpoint: the API's build stamp, the OS `/version.json` and the MCP
- * `/health`. A surface that does not answer reports `sha: null`.
- */
-async function readTedixDeployment(env: BaseContext["env"]) {
-	const read = async (
-		url: string | undefined,
-		key: "sha" | "deployedSha",
-		fetcher: Pick<Fetcher, "fetch"> = { fetch: (u, i) => fetch(u, i) },
-	) => {
-		if (!url) return null;
-		try {
-			// Workers rejects `redirect: "error"`; "manual" leaves a redirect
-			// as a non-ok response, so it still reads as no answer.
-			const response = await fetcher.fetch(url, {
-				headers: { Accept: "application/json" },
-				redirect: "manual",
-				signal: AbortSignal.timeout(5_000),
-			});
-			if (!response.ok) return null;
-			const sha = String(
-				((await response.json()) as Record<string, unknown>)[key] ?? "",
-			);
-			return DEPLOYED_SHA.test(sha) ? sha : null;
-		} catch {
-			return null;
-		}
-	};
-	const endpoint = (base: string | undefined, path: string) =>
-		base ? new URL(path, base).href : undefined;
-	const api = endpoint(env.API_URL, "/health");
-	const os = endpoint(env.OS_URL, "/version.json");
-	const mcp = endpoint(env.MCP_URL, "/health");
-	const apiSha = String(env.GIT_SHA ?? "");
-	const [osSha, mcpSha] = await Promise.all([
-		read(os, "sha"),
-		read(mcp, "deployedSha", env.MCP_SERVICE),
-	]);
-	return {
-		readAt: new Date().toISOString(),
-		surfaces: [
-			{
-				surface: "api",
-				url: api ?? null,
-				sha: DEPLOYED_SHA.test(apiSha) ? apiSha : null,
-			},
-			{ surface: "os", url: os ?? null, sha: osSha },
-			{ surface: "mcp", url: mcp ?? null, sha: mcpSha },
-		],
-	};
 }
 
 const RUNNER_MACHINES_READ = 5;

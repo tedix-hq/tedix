@@ -1028,6 +1028,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"waitlist/list": "platform:admin",
 	"waitlist/updateWaitlistStatus": "platform:admin",
 	"workFleet/getControlTower": "mcp:work.read",
+	"workFleet/getDeployedRevisions": "mcp:work.read",
 	"workItems/addComment": "mcp:work.write",
 	"workItems/editComment": "mcp:work.write",
 	"workItems/deleteComment": "mcp:work.write",

@@ -96,3 +96,19 @@ export const WorkFleetControlTowerSchema = z.strictObject({
 });
 
 export type WorkFleetControlTower = z.infer<typeof WorkFleetControlTowerSchema>;
+
+export const TedixDeploymentSchema = z.strictObject({
+	readAt: z.iso.datetime(),
+	surfaces: z.array(
+		z.strictObject({
+			surface: z.enum(["api", "os", "mcp", "tedi", "tedi-runtime"]),
+			url: z.string().nullable(),
+			/** The commit the surface serves; null when it did not answer. */
+			sha: z
+				.string()
+				.regex(/^[a-f0-9]{40}$/)
+				.nullable(),
+		}),
+	),
+});
+export type TedixDeployment = z.infer<typeof TedixDeploymentSchema>;
