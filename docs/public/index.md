@@ -51,6 +51,7 @@ decision with the work.
 - [Add and manage tedis on the Team page](./team.md)
 - [See what your agents know in Brain](./brain.md)
 - [See what an agent may do and who approves](./workers-and-governance.md)
+- [Review who did what in the audit log](./audit-log.md)
 - [Look up Tedix terms](./concepts.md)
 
 ## Connect and build

@@ -1,0 +1,146 @@
+---
+sidebar:
+  order: 41
+title: "Review the audit log"
+topic: "Working with agents"
+resource_type: guide
+description: "Use the Activity log in Tedix OS to see who or which agent did what, find an approval, filter the events and export them for a review."
+summary: "A guide for organization members reading, filtering and exporting the audit log"
+read_when:
+  - Checking who changed something, or which agent did it
+  - Finding when an approval was requested or granted
+  - Preparing a file of recorded events for a review
+visibility: public
+---
+
+# Review the audit log
+
+The audit log is the organization's record of what happened and who did it.
+In Tedix OS it appears as **Activity log** at `/audit`. To start, open
+**Settings** and choose **Activity log** under **History**. Use it to answer
+questions such as "who archived this workspace?", "which agent ran this
+skill?" and "when was this approval requested?".
+
+Reading and exporting need the organization's activity-read permission,
+which the viewer, member, admin and owner roles all include. You cannot edit
+or delete events from this page.
+
+## Open the log
+
+1. Open **Settings**.
+2. Under **History**, choose **Activity log**.
+
+The page shows a count of events, newest first, with a **Refresh** button and
+an **Export** menu above them.
+
+## What each event records
+
+On a wide screen the events are a table with these columns. On a narrow
+screen each event is a short card with the same information.
+
+| Column       | What it tells you                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| **Actor**    | Who or what acted: a name, a type badge and the start of its ID.                                                 |
+| **Action**   | What was done, such as "Workspace created" or "Approval requested".                                              |
+| **Resource** | The kind of thing it was done to and its ID, such as `workspace` or `approval`.                                  |
+| **Source**   | The network address the request came from, or a dash when none was recorded.                                     |
+| **When**     | How long ago it happened. Hover over it to see the exact time. In the cards, the address appears after the time. |
+
+The type badge in **Actor** tells people and agents apart:
+
+- **Person**: a signed-in member of your organization.
+- **Tedi**: one of your organization's tedis, the agents you manage on the
+  [Team page](./team.md). The row shows the tedi's name.
+- **Coding assistant**: an outside agent such as Codex or Claude working
+  through a connection.
+- **Tedix**, **Service**, **API key**: Tedix itself, an automated service or
+  an API key.
+
+A tedi's actions are recorded under the tedi, not under the person who asked
+for the work. Open the event's details to see who or what was involved.
+
+### Open an event's details
+
+Choose **Details** on a row. The **Audit event** window shows the exact
+action name, resource type and ID, the actor's type and ID, the source
+address, the browser or app used, the event ID, and the organization ID. IDs have a
+copy button.
+
+**Metadata** at the bottom shows extra facts recorded with the event. For
+actions by an agent it can include the agent's session, the Work Item it
+belonged to and the risk level. If nothing more was recorded, it says so.
+
+### Find an approval
+
+Approvals appear as events with the resource type `approval` or
+`approval_request`:
+
+- **Approval requested** shows which tedi asked, and the event's metadata
+  describes the request.
+- **Approval approved** shows who or what approved it.
+
+The resource ID is the approval's ID, so you can match a request to its
+answer. To see only these events, set **Action** to `approval.requested` or
+`approval.approved`. See [What an AI assistant may do and who says
+yes](./workers-and-governance.md) for how approvals work. To answer a pending
+approval, use [Needs you](./needs-you.md).
+
+## Filter the events
+
+Above the table is a filter row. Each filter matches exactly, so type or
+choose the full value. Choose **Apply** to use the filters. They are saved in
+the page address, so you can share or bookmark a filtered view.
+
+| Filter            | What to enter                                                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Action**        | The exact action name, such as `approval.requested`. The field suggests common settings actions. Hover over an action in the table to see its exact name. |
+| **Resource type** | The exact type, such as `organization`, `workspace` or `approval`.                                                                                        |
+| **Actor**         | An actor ID. The field suggests people, tedis and agents from the events already loaded, by name. You can paste any actor ID.                             |
+| **From**, **To**  | A first and last day. Both days are included, using your local time. **To** must be the same day as **From** or later.                                    |
+
+Above the filters, the tabs next to **Events** narrow the log to one resource
+type. They offer **All** and the most common types in the newest events. For
+a type that is not listed, use the **Resource type** filter.
+
+The heading shows how many events match. **Clear** removes every filter. If
+nothing matches, the page says **No audit events match this filter**.
+
+The page shows 20 events at a time. Use **Previous** and **Next** at the
+bottom to move between pages.
+
+On a narrow screen, the filters sit behind a **Filters** heading that
+summarizes what is active. Open it to change them.
+
+## Export events for a review
+
+1. Filter the log to the events you want to review. For example, set **From**
+   and **To** to the review period.
+2. Choose **Export**.
+3. Choose **Spreadsheet (.csv)** or **JSON Lines (.jsonl)**.
+
+Your browser downloads a file named `audit-events-` followed by the date and
+time. The file holds every event that matches your filters, not only the page
+you are looking at. Without filters it holds all events.
+
+- **Spreadsheet (.csv)** opens in a spreadsheet app. It has one row per event
+  with the time, event ID, actor type and ID, action, resource type and
+  resource ID. When events record them, extra columns follow for the agent
+  session, the Work Item, the risk level, the approval rules that applied and
+  a trace ID that support can use. The last column holds all the extra facts
+  recorded with the event.
+- **JSON Lines (.jsonl)** has one complete event per line. Use it when a
+  script or another tool will read the file.
+
+An export holds up to 5,000 of the newest matching events. If more match,
+the file name ends with `-truncated-` and the number of events it holds, and
+a message under the buttons says **Exported the newest 5,000 events; narrow
+the filters to export the rest.** In a JSON Lines file, the last line also
+says it was cut short. Narrow the date range and export again for each
+period. If an export fails, the page shows the reason in red.
+
+## Limits to keep in mind
+
+- The log records actions Tedix saw. It does not prove that an action's result
+  was correct.
+- If the page cannot find a person's or coding assistant's name, it shows
+  **Name unavailable**. The ID in the details still identifies the actor.
