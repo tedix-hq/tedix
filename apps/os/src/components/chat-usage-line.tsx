@@ -1,3 +1,4 @@
+import { Coins } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/kumo/button";
@@ -41,8 +42,8 @@ function conversationUsageText(usage: AllowanceUsage): string {
  * it in words; exact credit counts stay on Billing. It needs billing read
  * access for the monthly total, stays hidden until something has settled (or
  * below `minPercent`), and never shows a guess while a read is pending or
- * failed. A member with a monthly cap also sees their own credits left and
- * when they renew; without billing read access the ring shows that cap.
+ * failed. Without billing read access, the toolbar shows the member's own
+ * credit usage or remaining allowance and when it renews.
  */
 export function ConversationUsageRing({
 	conversationId,
@@ -88,10 +89,7 @@ export function ConversationUsageRing({
 		if (canReadBilling) void refetch();
 		void refetchMyCredits();
 	}, [canReadBilling, settledRunCount, refetch, refetchMyCredits]);
-	const allowance =
-		!myCredits.isError && myCredits.data?.capCredits != null
-			? myCredits.data
-			: null;
+	const allowance = myCredits.isError ? null : myCredits.data;
 	const settled =
 		!charges.isError && charges.data && charges.data.chargeCount > 0
 			? charges.data.credits
@@ -151,7 +149,7 @@ export function ConversationUsageRing({
 					</Text>
 					<Link href="/admin/billing">Billing</Link>
 				</div>
-				{allowance && (
+				{allowance?.capCredits != null && (
 					<div className="mt-3 border-t border-kumo-line pt-3">
 						<MemberAllowanceDetails allowance={allowance} />
 					</div>
@@ -161,10 +159,10 @@ export function ConversationUsageRing({
 	);
 }
 
-/** The member's own cap: a ring of the share used, credits left in words. */
+/** The member's credit details, with a ring when a monthly cap applies. */
 function MemberAllowanceRing({ allowance }: { allowance: CreditAllowance }) {
-	const percent = creditAllowancePercent(allowance) ?? 0;
-	const text = `${creditAllowanceSummary(allowance)} this month. ${creditAllowanceRenewal(allowance)}.`;
+	const percent = creditAllowancePercent(allowance);
+	const text = `${creditAllowanceSummary(allowance)}. ${creditAllowanceRenewal(allowance)}.`;
 	return (
 		<PopoverRoot>
 			<Tooltip>
@@ -175,7 +173,7 @@ function MemberAllowanceRing({ allowance }: { allowance: CreditAllowance }) {
 								<Button
 									aria-label={`Your credits: ${text}`}
 									className="chat-usage-ring"
-									data-credit-percent={percent}
+									data-credit-percent={percent ?? undefined}
 									size="icon-sm"
 									type="button"
 									variant="ghost"
@@ -184,9 +182,13 @@ function MemberAllowanceRing({ allowance }: { allowance: CreditAllowance }) {
 						/>
 					}
 				>
-					<UsageRing percent={percent} />
+					{percent === null ? (
+						<Coins aria-hidden size={16} />
+					) : (
+						<UsageRing percent={percent} />
+					)}
 				</TooltipTrigger>
-				<TooltipContent>{creditAllowanceSummary(allowance)}</TooltipContent>
+				<TooltipContent>{text}</TooltipContent>
 			</Tooltip>
 			<PopoverContent side="top" align="end" className="w-64 p-3">
 				<MemberAllowanceDetails allowance={allowance} />
@@ -196,7 +198,7 @@ function MemberAllowanceRing({ allowance }: { allowance: CreditAllowance }) {
 }
 
 function MemberAllowanceDetails({ allowance }: { allowance: CreditAllowance }) {
-	const percent = creditAllowancePercent(allowance) ?? 0;
+	const percent = creditAllowancePercent(allowance);
 	const summary = creditAllowanceSummary(allowance);
 	return (
 		<>
@@ -204,15 +206,17 @@ function MemberAllowanceDetails({ allowance }: { allowance: CreditAllowance }) {
 			<Text as="p" role="label" className="mt-1 tabular-nums">
 				{summary}
 			</Text>
-			<Meter
-				aria-label="Share of your monthly credits used"
-				label=""
-				hideLabel
-				value={visibleShare(percent)}
-				getAriaValueText={() => summary}
-				className="mt-2 gap-0"
-				trackClassName="h-1.5"
-			/>
+			{percent !== null && (
+				<Meter
+					aria-label="Share of your monthly credits used"
+					label=""
+					hideLabel
+					value={visibleShare(percent)}
+					getAriaValueText={() => summary}
+					className="mt-2 gap-0"
+					trackClassName="h-1.5"
+				/>
+			)}
 			<div className="mt-2 flex items-center justify-between gap-3">
 				<Text as="span" role="label" tone="secondary">
 					{creditAllowanceRenewal(allowance)}
