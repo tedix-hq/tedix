@@ -52,8 +52,8 @@ If the list cannot load, choose **Retry**.
 ## Inspect one workspace
 
 1. On **Inspect workspaces**, find the workspace.
-2. Open its **Actions** menu (the **⋯** button on the row, or right-click the
-   row) and choose **Inspect**.
+2. Open the row's **Actions** menu (the **⋯** button at the end of the row)
+   and choose **Inspect**.
 3. In the dialog, optionally type a reason, up to 500 characters. The reason
    is kept in the activity log. Choose **Start inspection**.
 
@@ -99,7 +99,7 @@ The dialog lists what happens:
 ## Restore an archived workspace
 
 1. Open **Workspaces** and choose the **Archived** view.
-2. Find the workspace and choose **Restore**.
+2. Find the workspace, open its **⋯** menu, and choose **Restore**.
 
 A restored workspace returns with its documents, apps and resources as they
 were. Archiving stopped its share and invite links, so check whether they
