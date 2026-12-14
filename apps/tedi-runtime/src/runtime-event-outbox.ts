@@ -33,6 +33,7 @@
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import type { DerivedRuntimeEventSink } from "./k2-derived-events";
+import { runtimeFailureClasses } from "./runtime-failure-log";
 
 /** DO-storage prefix for ledger events awaiting durable publication. */
 export const LEDGER_OUTBOX_PREFIX = "ledger-outbox:";
@@ -351,28 +352,11 @@ export class RuntimeEventOutbox {
 		) {
 			this.persisted.add(key); // Reserve before await, across concurrent runs.
 			try {
-				await this.deps.storage.put<LedgerOutboxEntry>(key, {
-					event,
-					redrives: 0,
-					firstDroppedAt: Date.now(),
-					class: "observational",
-				});
+				await this.persistEvent(key, event, "observational");
 				this.persisted.add(key);
 				durable = true;
-			} catch (err) {
+			} catch {
 				this.persisted.delete(key);
-				// A failed local put must not break the turn either; fall through to
-				// a background-only attempt.
-				console.warn(
-					JSON.stringify({
-						_tr: "ledger_outbox_persist_failed",
-						tediId: event.tediId,
-						runId: event.runId,
-						kind: event.kind,
-						delivery: "background_without_durability",
-						exception: exceptionTopology(err),
-					}),
-				);
 			}
 		} else if (hydrated && !this.saturated) {
 			this.saturated = true;
@@ -430,13 +414,41 @@ export class RuntimeEventOutbox {
 				this.markerQueues.delete(runId);
 		}
 		const key = outboxKey(event);
-		await this.deps.storage.put<LedgerOutboxEntry>(key, {
-			event,
-			redrives: 0,
-			firstDroppedAt: Date.now(),
-			class: "terminal",
-		});
+		await this.persistEvent(key, event, "terminal");
 		this.persisted.add(key);
+	}
+
+	private async persistEvent(
+		key: string,
+		event: TediRuntimeEvent,
+		lane: "terminal" | "observational",
+	): Promise<void> {
+		try {
+			// The publisher already holds this payload. Do not keep another
+			// copy in the storage cache after the write lands.
+			await this.deps.storage.put<LedgerOutboxEntry>(
+				key,
+				{ event, redrives: 0, firstDroppedAt: Date.now(), class: lane },
+				{ noCache: true },
+			);
+		} catch (error) {
+			console.warn(
+				JSON.stringify({
+					_tr: "ledger_outbox_persist_failed",
+					component: "tedi-runtime",
+					tediId: event.tediId,
+					runId: event.runId,
+					kind: event.kind,
+					delivery:
+						lane === "terminal"
+							? "not_queued"
+							: "background_without_durability",
+					exception: exceptionTopology(error),
+					...runtimeFailureClasses(error),
+				}),
+			);
+			throw error;
+		}
 	}
 
 	/** Recover a missing alarm without publishing evidence on the startup path. */
@@ -543,34 +555,29 @@ export class RuntimeEventOutbox {
 					);
 				} catch (err) {
 					const redrives = entry.redrives + 1;
-					if (redrives >= budgetFor(entry)) {
-						if (entry.redrives < budgetFor(entry))
-							console.error(
-								JSON.stringify({
-									_tr:
-										entry.class === "observational"
-											? "ledger_observational_exhausted"
-											: "ledger_terminal_exhausted",
-									kind: entry.event.kind,
-									tediId: entry.event.tediId,
-									runId: entry.event.runId,
-									redrives,
-									firstDroppedAt: entry.firstDroppedAt,
-									exception: exceptionTopology(err),
-								}),
-							);
-						await this.deps.storage.put(key, {
-							...entry,
-							redrives: budgetFor(entry),
-						});
-						remaining = true;
-						return;
+					const budget = budgetFor(entry);
+					if (redrives === budget) {
+						console.error(
+							JSON.stringify({
+								_tr:
+									entry.class === "observational"
+										? "ledger_observational_exhausted"
+										: "ledger_terminal_exhausted",
+								kind: entry.event.kind,
+								tediId: entry.event.tediId,
+								runId: entry.event.runId,
+								redrives,
+								firstDroppedAt: entry.firstDroppedAt,
+								exception: exceptionTopology(err),
+							}),
+						);
 					}
 
-					await this.deps.storage.put<LedgerOutboxEntry>(key, {
-						...entry,
-						redrives,
-					});
+					await this.deps.storage.put<LedgerOutboxEntry>(
+						key,
+						{ ...entry, redrives: Math.min(redrives, budget) },
+						{ noCache: true },
+					);
 					remaining = true;
 				}
 			});

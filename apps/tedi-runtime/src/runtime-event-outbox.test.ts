@@ -15,7 +15,11 @@ import { mirrorFailedTurnToLedger, mirrorTurnToLedger } from "./ledger-mirror";
 /** Minimal Map-backed stand-in for the DO storage surface the outbox touches. */
 class FakeStorage {
 	readonly rows = new Map<string, unknown>();
-	async put<T>(key: string, value: T): Promise<void> {
+	async put<T>(
+		key: string,
+		value: T,
+		_options?: DurableObjectPutOptions,
+	): Promise<void> {
 		this.rows.set(key, value);
 	}
 	async get<T>(key: string): Promise<T | undefined> {
@@ -208,16 +212,29 @@ function harness(
 	assert.equal(h.storage.rows.size, 1, "diagnostics do not discard evidence");
 }
 
-// A failed local put still attempts background delivery and reports the
-// storage exception without leaking its message.
+// Report both lanes' storage failures without logging raw messages.
 {
 	const secret = "private-token-from-storage";
+	const failure = new Error(secret, {
+		cause: new TypeError(
+			`Durable Object reset because its code was updated. ${secret}`,
+		),
+	});
+	const terminalFailure = new Error(
+		`Durable Object's isolate exceeded its memory limit and was reset. ${secret}`,
+	);
 	const h = harness(null);
 	const put = h.storage.put.bind(h.storage);
-	h.storage.put = async <T>(key: string, value: T) => {
-		if (key.startsWith(LEDGER_OUTBOX_PREFIX))
-			throw new Error(secret, { cause: new TypeError(secret) });
-		await put(key, value);
+	h.storage.put = async <T>(
+		key: string,
+		value: T,
+		options?: DurableObjectPutOptions,
+	) => {
+		if (key.startsWith(LEDGER_OUTBOX_PREFIX)) {
+			assert.deepEqual(options, { noCache: true });
+			throw key.endsWith(":terminal") ? terminalFailure : failure;
+		}
+		await put(key, value, options);
 	};
 	const lines: string[] = [];
 	const realWarn = console.warn;
@@ -225,17 +242,32 @@ function harness(
 	try {
 		await h.outbox.publish(event("storage-run", secret));
 		await h.settle();
+		assert.equal(h.recorded.length, 1, "background delivery proceeds");
+		await assert.rejects(
+			h.outbox.enqueueTerminal(event("storage-run", "terminal", "run.failed")),
+			(error) => error === terminalFailure,
+		);
+		assert.equal(h.redrives, 0, "a failed terminal put does not arm redrive");
 	} finally {
 		console.warn = realWarn;
 	}
-	assert.equal(h.recorded.length, 1, "background delivery proceeds");
 	assert.ok(!lines.some((line) => line.includes(secret)));
-	const persist = lines
+	const failures = lines
 		.map((line) => JSON.parse(line))
-		.find((line) => line._tr === "ledger_outbox_persist_failed");
-	assert.equal(persist?.runId, "storage-run");
-	assert.equal(persist?.delivery, "background_without_durability");
-	assert.equal(persist?.exception.cause?.type, "TypeError");
+		.filter((line) => line._tr === "ledger_outbox_persist_failed");
+	assert.deepEqual(
+		failures.map((line) => [line.kind, line.delivery]),
+		[
+			["tool.completed", "background_without_durability"],
+			["run.failed", "not_queued"],
+		],
+	);
+	assert.ok(failures.every((log) => log.runId === "storage-run"));
+	assert.equal(failures[0].exception.cause?.type, "TypeError");
+	assert.deepEqual(failures[0].messageClass, [
+		"reset because its code was updated",
+	]);
+	assert.deepEqual(failures[1].messageClass, ["exceeded its memory limit"]);
 }
 
 // 3. Observational entries give up after their (short) budget with the

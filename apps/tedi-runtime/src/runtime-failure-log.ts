@@ -92,6 +92,7 @@ const SAFE_FAILURE_PHRASES = [
 	"overloaded",
 	"storage caused object to be reset",
 	"reset because its code was updated",
+	"exceeded its memory limit",
 	"Inference blocked by billing policy",
 	"Inference admission service temporarily unavailable",
 	"Billing admission returned an invalid response",
@@ -150,7 +151,7 @@ function failureName(error: unknown): string {
 	return exceptionTopology(error).type;
 }
 
-function failureClasses(error: unknown): {
+export function runtimeFailureClasses(error: unknown): {
 	messageClass?: string[];
 	exceptionNames?: string[];
 } {
@@ -202,7 +203,7 @@ export function logTediRuntimeFailure(
 		...details,
 		...(retryable !== undefined ? { retryable } : {}),
 		exception: exceptionTopology(error),
-		...failureClasses(error),
+		...runtimeFailureClasses(error),
 	});
 }
 
@@ -258,7 +259,7 @@ export function logTediProxiedToolFailure(tool: string, error: unknown): void {
 		errorName: thrownClassName(error),
 		...(status !== undefined ? { status } : {}),
 		exception: exceptionTopology(error),
-		...failureClasses(error),
+		...runtimeFailureClasses(error),
 	});
 }
 
