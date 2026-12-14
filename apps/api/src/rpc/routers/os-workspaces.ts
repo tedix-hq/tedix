@@ -71,19 +71,23 @@ import {
 	blueprintsRevisions,
 	blueprintsRevise,
 	blueprintsPublish,
-	blueprintsPreflight,
-	blueprintsInstantiate,
 	blueprintsSetVisibility,
+} from "./os-workspace-blueprints";
+import { blueprintsPreflight } from "./blueprint-preflight";
+import { blueprintsInstantiate } from "./blueprint-materialize";
+import {
 	blueprintsGallery,
 	blueprintsGalleryPage,
 	blueprintsGalleryStarter,
 	blueprintsSetFeatured,
 	blueprintsInstantiateFromGallery,
+} from "./blueprint-gallery";
+import {
 	blueprintsExport,
 	blueprintsImport,
 	workspacesPreviewBlueprintUpgrade,
 	workspacesDecideBlueprintUpgrade,
-} from "./os-workspace-blueprints";
+} from "./blueprint-package";
 
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = osWorkspacesOs.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
