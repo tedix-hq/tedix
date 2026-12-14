@@ -57,6 +57,11 @@ export function unstartedOverdueCheckAttempt(
 	return sql`(${attempt.runtimeState} = 'queued' AND EXISTS (
 		SELECT 1 FROM ${items} review_parent
 		WHERE review_parent.org_id = ${attempt.orgId}
+			AND review_parent.id = (
+				SELECT check_item.review_of_work_item_id FROM ${items} check_item
+				WHERE check_item.org_id = ${attempt.orgId}
+					AND check_item.id = ${attempt.workItemId}
+			)
 			AND review_parent.review_work_item_id = ${attempt.workItemId}
 			AND review_parent.review_due_at < ${at}
 	))`;
