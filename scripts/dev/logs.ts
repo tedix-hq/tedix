@@ -264,6 +264,9 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					changedFields: source.changedFields,
 				}
 			: {}),
+		...(Array.isArray(source.invalidFields)
+			? { invalidFields: source.invalidFields }
+			: {}),
 		...(typeof source.statusLookup === "string"
 			? { statusLookup: source.statusLookup }
 			: {}),

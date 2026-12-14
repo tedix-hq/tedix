@@ -101,4 +101,21 @@ describe("recurring work", () => {
 			{ title: "Meal receipts November 2026" },
 		]);
 	});
+
+	it("files templates saved with the old priority scale and skips only a broken one", async () => {
+		const { sqlite, db } = fixture([
+			{ ...receipts, priority: "medium" },
+			{ ...receipts, key: "broken", dayOfMonth: 40 },
+		]);
+		const counts = await fileRecurringWork(
+			db,
+			new Date("2026-11-03T10:00:00.000Z"),
+		);
+		expect(counts).toEqual({ filed: 1, existing: 0, failed: 1 });
+		expect(
+			sqlite.prepare("SELECT title, priority_level FROM work_items").all(),
+		).toEqual([
+			{ title: "Meal receipts November 2026", priority_level: "normal" },
+		]);
+	});
 });

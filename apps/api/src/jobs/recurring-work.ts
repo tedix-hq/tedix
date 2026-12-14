@@ -9,8 +9,8 @@
  */
 
 import {
-	ProjectMetadataSchema,
 	type RecurringWorkTemplate,
+	RecurringWorkTemplateSchema,
 } from "@tedix/api-contract/schemas/work-attention";
 import type { DbClient } from "@tedix/db/client";
 import { listProjectsWithRecurringWork } from "@tedix/db/queries/projects";
@@ -73,21 +73,48 @@ function itemDescription(
 		: undefined;
 }
 
+/**
+ * Templates saved before Work priorities became low/normal/high/urgent keep
+ * the old scale. Map them the way the Work Item migration mapped stored rows.
+ */
+const LEGACY_PRIORITIES: Record<string, string> = {
+	medium: "normal",
+	critical: "urgent",
+};
+
+function withCurrentPriority(template: unknown): unknown {
+	if (!template || typeof template !== "object") return template;
+	const { priority } = template as { priority?: unknown };
+	return typeof priority === "string" && priority in LEGACY_PRIORITIES
+		? { ...template, priority: LEGACY_PRIORITIES[priority] }
+		: template;
+}
+
 export async function fileRecurringWork(
 	db: DbClient,
 	now: Date,
 ): Promise<{ filed: number; existing: number; failed: number }> {
 	const counts = { filed: 0, existing: 0, failed: 0 };
 	for (const project of await listProjectsWithRecurringWork(db)) {
-		const metadata = ProjectMetadataSchema.safeParse(project.metadata ?? {});
-		if (!metadata.success) {
-			counts.failed += 1;
-			console.warn("[recurring-work] project metadata is invalid", {
-				projectId: project.id,
-			});
-			continue;
-		}
-		for (const template of metadata.data.recurringWork ?? []) {
+		const stored = (project.metadata as { recurringWork?: unknown } | null)
+			?.recurringWork;
+		const templates: unknown[] = Array.isArray(stored) ? stored : [];
+		// Each template is read on its own: one bad template skips only itself.
+		for (const [index, raw] of templates.entries()) {
+			const parsed = RecurringWorkTemplateSchema.safeParse(
+				withCurrentPriority(raw),
+			);
+			if (!parsed.success) {
+				counts.failed += 1;
+				console.warn("[recurring-work] project metadata is invalid", {
+					projectId: project.id,
+					invalidFields: parsed.error.issues.map((issue) =>
+						["recurringWork", index, ...issue.path].join("."),
+					),
+				});
+				continue;
+			}
+			const template = parsed.data;
 			if (!template.enabled) continue;
 			const period = recurringWorkPeriod(now, template.dayOfMonth);
 			if (!period) continue;
