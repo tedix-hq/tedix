@@ -1,0 +1,135 @@
+name: Desktop release request
+
+# Desktop signing and publication stay with the private operations publisher.
+# A successful main certification opens an unpublished release request.
+
+on:
+  workflow_run:
+    workflows:
+      - Deploy gate (push) and full test run
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  request:
+    concurrency:
+      group: desktop-release-request-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    if: >-
+      github.repository == 'tedix-hq/tedix' &&
+      github.event.repository.private == false &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find desktop changes since the previous successful main certification
+        id: range
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+        run: |
+          set -euo pipefail
+
+          runs="$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/full-suite-hourly.yml/runs?branch=main&event=push&status=success&per_page=100")"
+          base_sha="$(jq -r \
+            --argjson run_number "$RUN_NUMBER" \
+            '[.workflow_runs[]
+              | select(.run_number < $run_number and .event == "push" and
+                .head_branch == "main" and .conclusion == "success")]
+             | sort_by(.run_number)
+             | last
+             | .head_sha // empty' <<<"$runs")"
+
+          if [ -z "$base_sha" ]; then
+            base_sha="$(git rev-parse "${HEAD_SHA}^" 2>/dev/null || true)"
+          fi
+          if [ -z "$base_sha" ]; then
+            base_sha="$HEAD_SHA"
+          fi
+
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          changed_files="$(git diff --name-only "$base_sha...$HEAD_SHA" -- apps/desktop/)"
+          if [ -n "$changed_files" ]; then
+            echo "desktop_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "desktop_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or refresh the unpublished Desktop release request
+        if: steps.range.outputs.desktop_changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ steps.range.outputs.base_sha }}
+          HEAD_SHA: ${{ steps.range.outputs.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+
+          tag="desktop-release-request-${HEAD_SHA}"
+          short_sha="${HEAD_SHA:0:12}"
+          title="Desktop release request (${short_sha})"
+          compare_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${BASE_SHA}...${HEAD_SHA}"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}"
+          body="$(cat <<EOF
+          Automated Desktop release request after successful main certification.
+
+          - Commit range: ${BASE_SHA}...${HEAD_SHA}
+          - Compare changes: ${compare_url}
+          - Successful CI run: ${run_url}
+
+          Private operations owns building, signing, notarizing, and publishing
+          the Desktop release. This draft has no release artifacts and must not
+          be published as-is.
+          EOF
+          )"
+
+          releases="$(gh api \
+            "repos/${GITHUB_REPOSITORY}/releases?per_page=100")"
+          release_id="$(jq -r \
+            --arg tag "$tag" \
+            '[.[] | select(.tag_name == $tag and .draft == true)]
+             | first
+             | .id // empty' <<<"$releases")"
+          if [ -n "$release_id" ]; then
+            is_draft="$(gh api \
+              "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+              --jq '.draft')"
+            if [ "$is_draft" != true ]; then
+              echo "Refusing to modify a published release for ${tag}" >&2
+              exit 1
+            fi
+            gh api --method PATCH \
+              "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+              -f name="$title" \
+              -f body="$body"
+          else
+            gh api --method POST \
+              "repos/${GITHUB_REPOSITORY}/releases" \
+              -f tag_name="$tag" \
+              -f target_commitish="$HEAD_SHA" \
+              -f name="$title" \
+              -f body="$body" \
+              -F draft=true \
+              -F prerelease=false
+          fi
