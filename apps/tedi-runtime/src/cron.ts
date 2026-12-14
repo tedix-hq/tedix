@@ -55,7 +55,13 @@ export function resolveCronSessionKey(
 	if (boundSessionKey) return boundSessionKey;
 	if (target?.startsWith("session:")) {
 		const key = target.slice("session:".length).trim();
-		if (key) return key;
+		if (key) {
+			// Census for removing this escape hatch (Work 9e119a7a, tedi-14).
+			console.warn("[legacy-census] cron sessionTarget session: prefix used", {
+				census: "tedi-14",
+			});
+			return key;
+		}
 	}
 	return DEFAULT_SESSION_KEY;
 }

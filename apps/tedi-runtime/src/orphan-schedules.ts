@@ -8,8 +8,14 @@ export function durableObjectReference(host: RuntimeCronHost): string {
 		return host.name;
 	} catch {
 		// Legacy Agent objects created before PartyServer persisted its name can
-		// still be addressed by an opaque Durable Object id.
-		return host.ctx.id.toString();
+		// still be addressed by an opaque Durable Object id. The log is the census
+		// that decides when this fallback can go (Work 9e119a7a, tedi-13).
+		const objectId = host.ctx.id.toString();
+		console.warn("[legacy-census] Agent object without a persisted name", {
+			census: "tedi-13",
+			objectId,
+		});
+		return objectId;
 	}
 }
 
