@@ -48,6 +48,7 @@ export async function readToolDefinitionsL2<T>(
 	cacheKey: string,
 	resource?: string,
 	onExpired?: () => void,
+	ctx?: object,
 ): Promise<ToolDefinitionsRead<T> | null> {
 	try {
 		if (typeof caches === "undefined" || !caches.default) return null;
@@ -75,6 +76,8 @@ export async function readToolDefinitionsL2<T>(
 				};
 			},
 			resource,
+			undefined,
+			ctx,
 		);
 	} catch (error) {
 		// A budget trip already emitted its structured diagnosis line.

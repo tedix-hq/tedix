@@ -294,7 +294,7 @@ async function aggregateAndPrefixToolsCached(
 	const loadPromise = (async () => {
 		// L2 (durable, cross-isolate) before the expensive live rebuild.
 		const l2 = cacheSnapshot
-			? await readAggregateL2(cacheKey, { reuse: cached })
+			? await readAggregateL2(cacheKey, { reuse: cached, ctx })
 			: null;
 		if (l2) {
 			rememberAggregateSurface(cacheKey, l2.surface, retain, l2.generation);

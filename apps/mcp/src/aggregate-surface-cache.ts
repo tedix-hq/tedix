@@ -438,6 +438,8 @@ export async function readAggregateL2(
 				);
 			},
 			cacheKey,
+			undefined,
+			options.ctx,
 		).catch((error: unknown) => {
 			abandoned = true;
 			throw error;

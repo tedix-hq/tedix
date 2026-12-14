@@ -26,6 +26,8 @@
  * Background cache writes are not budgeted steps: {@link runCacheWrite} limits
  * how many one request uploads at once, so budgeted reads keep a free
  * connection slot, and reports a write that is still slow as `cache_write.slow`.
+ * {@link withCacheReadBudget} gives a request's fan-out reads their own lane, so
+ * a read's budget measures the read and not its wait for a connection.
  */
 
 import { createMcpLogger } from "../log";
@@ -98,33 +100,78 @@ export function withStepBudget<T>(
 	});
 }
 
-/** Sample completed cache reads alongside the budget errors. A timed-out
- * read is a censored observation, so it does not enter the completion sample. */
-export function withCacheReadBudget<T>(
+/**
+ * Budgeted cache reads one request runs at a time. With the two write slots
+ * this fills the invocation's six connections. A source-app prefetch started
+ * one Cache API read per source (30 in one request on 13 Dec 2026); the runtime
+ * queued all but six, and the queued reads tripped their budget together.
+ * Sampled completed reads took about 30 ms at p50 and 0.1 s at p90.
+ */
+export const MAX_CONCURRENT_CACHE_READS = 4;
+const cacheReadLanes = new WeakMap<object, CacheLane>();
+
+/**
+ * Bound one durable-cache read by {@link CACHE_TIER_BUDGET_MS} and sample
+ * completed reads. With `ctx`, the read first waits for a slot in its
+ * request's read lane and the budget starts when it runs. A read that gets no
+ * slot within the budget is skipped as `cache_read.lane_busy`; callers see the
+ * same {@link StepBudgetExceededError} and fall through. A timed-out read is a
+ * censored observation, so it does not enter the completion sample.
+ */
+export async function withCacheReadBudget<T>(
 	step: string,
 	read: () => Promise<T>,
 	resource?: string,
 	timeoutLevel?: "warn" | "error",
+	ctx?: object,
 ): Promise<T> {
+	const lane = ctx ? laneFor(cacheReadLanes, ctx) : undefined;
+	const queuedAt = Date.now();
+	if (
+		lane &&
+		!(await enterLane(lane, MAX_CONCURRENT_CACHE_READS, CACHE_TIER_BUDGET_MS))
+	) {
+		log.warn("Cache read lane busy", {
+			event: "cache_read.lane_busy",
+			step,
+			queuedMs: Date.now() - queuedAt,
+			resourceKey: resource,
+			outcome: "unavailable",
+		});
+		throw new StepBudgetExceededError(step, CACHE_TIER_BUDGET_MS);
+	}
 	const startedAt = Date.now();
-	const result = withStepBudget(
+	let pending: Promise<T>;
+	try {
+		pending = read();
+	} catch (error) {
+		if (lane) leaveLane(lane, MAX_CONCURRENT_CACHE_READS);
+		throw error;
+	}
+	// The slot stays held until the read settles: an abandoned read still holds
+	// its connection.
+	if (lane)
+		void pending
+			.catch(() => {})
+			.finally(() => leaveLane(lane, MAX_CONCURRENT_CACHE_READS));
+	const value = await withStepBudget(
 		step,
 		CACHE_TIER_BUDGET_MS,
-		read(),
+		pending,
 		resource,
 		timeoutLevel,
 	);
-	if (Math.random() >= 0.1) return result;
-	return result.then((value) => {
+	if (Math.random() < 0.1) {
 		log.info("Cache read completed", {
 			event: "cache_read.completed",
 			step,
 			durationMs: Date.now() - startedAt,
+			queuedMs: startedAt - queuedAt,
 			outcome: "ok",
 			reason: value == null ? "miss" : undefined,
 		});
-		return value;
-	});
+	}
+	return value;
 }
 
 /**
@@ -144,8 +191,51 @@ export const MAX_CONCURRENT_CACHE_WRITES = 2;
  */
 export const CACHE_WRITE_SLOW_MS = 10_000;
 
-type CacheWriteLane = { active: number; waiting: Array<() => void> };
-const cacheWriteLanes = new WeakMap<object, CacheWriteLane>();
+type CacheLane = { active: number; waiting: Array<() => void> };
+const cacheWriteLanes = new WeakMap<object, CacheLane>();
+
+function laneFor(lanes: WeakMap<object, CacheLane>, ctx: object): CacheLane {
+	let lane = lanes.get(ctx);
+	if (!lane) {
+		lane = { active: 0, waiting: [] };
+		lanes.set(ctx, lane);
+	}
+	return lane;
+}
+
+/** Take a slot, waiting at most `waitMs` when given. A finishing holder hands
+ * its slot to the first waiter (see {@link leaveLane}). */
+function enterLane(
+	lane: CacheLane,
+	max: number,
+	waitMs?: number,
+): Promise<boolean> {
+	if (lane.active < max) {
+		lane.active++;
+		return Promise.resolve(true);
+	}
+	return new Promise<boolean>((resolve) => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const take = () => {
+			if (timer) clearTimeout(timer);
+			resolve(true);
+		};
+		lane.waiting.push(take);
+		if (waitMs !== undefined) {
+			timer = setTimeout(() => {
+				const index = lane.waiting.indexOf(take);
+				if (index >= 0) lane.waiting.splice(index, 1);
+				resolve(false);
+			}, waitMs);
+		}
+	});
+}
+
+function leaveLane(lane: CacheLane, max: number): void {
+	const next = lane.active <= max ? lane.waiting.shift() : undefined;
+	if (next) next();
+	else lane.active--;
+}
 
 /**
  * Run one background cache write in its request's write lane and report it if
@@ -164,22 +254,11 @@ export async function runCacheWrite<T>(
 		immediate?: boolean;
 	} = {},
 ): Promise<T> {
-	let lane: CacheWriteLane | undefined;
-	if (options.ctx) {
-		lane = cacheWriteLanes.get(options.ctx);
-		if (!lane) {
-			lane = { active: 0, waiting: [] };
-			cacheWriteLanes.set(options.ctx, lane);
-		}
-	}
+	const lane = options.ctx ? laneFor(cacheWriteLanes, options.ctx) : undefined;
 	const queuedAt = Date.now();
 	if (lane) {
-		if (options.immediate || lane.active < MAX_CONCURRENT_CACHE_WRITES) {
-			lane.active++;
-		} else {
-			// The finishing write hands its slot over; see release below.
-			await new Promise<void>((resolve) => lane!.waiting.push(resolve));
-		}
+		if (options.immediate) lane.active++;
+		else await enterLane(lane, MAX_CONCURRENT_CACHE_WRITES);
 	}
 	const startedAt = Date.now();
 	const timer = setTimeout(() => {
@@ -195,14 +274,7 @@ export async function runCacheWrite<T>(
 		return await start();
 	} finally {
 		clearTimeout(timer);
-		if (lane) {
-			const next =
-				lane.active <= MAX_CONCURRENT_CACHE_WRITES
-					? lane.waiting.shift()
-					: undefined;
-			if (next) next();
-			else lane.active--;
-		}
+		if (lane) leaveLane(lane, MAX_CONCURRENT_CACHE_WRITES);
 	}
 }
 

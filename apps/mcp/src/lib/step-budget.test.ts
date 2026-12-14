@@ -1,5 +1,12 @@
-import { expect, it } from "vite-plus/test";
-import { MAX_CONCURRENT_CACHE_WRITES, runCacheWrite } from "./step-budget";
+import { expect, it, vi } from "vite-plus/test";
+import {
+	CACHE_TIER_BUDGET_MS,
+	MAX_CONCURRENT_CACHE_READS,
+	MAX_CONCURRENT_CACHE_WRITES,
+	runCacheWrite,
+	StepBudgetExceededError,
+	withCacheReadBudget,
+} from "./step-budget";
 
 // Snapshot writes that queue past the lane starve reads of connection slots;
 // writes that never leave the queue leave every cache tier empty.
@@ -39,4 +46,68 @@ it("runs a request's cache writes two at a time and finishes every one", async (
 	}
 	await Promise.all(writes);
 	expect(peak).toBe(MAX_CONCURRENT_CACHE_WRITES);
+});
+
+// A fan-out of reads used to queue inside the runtime and trip every budget at
+// once; a slot that is never released would skip every later read.
+it("runs a request's cache reads four at a time and skips one that waits too long", async () => {
+	vi.useFakeTimers();
+	try {
+		const ctx = {};
+		let active = 0;
+		let peak = 0;
+		const finishers: Array<() => void> = [];
+		const read = () =>
+			withCacheReadBudget(
+				"example_read",
+				() => {
+					active++;
+					peak = Math.max(peak, active);
+					return new Promise<string>((resolve) =>
+						finishers.push(() => {
+							active--;
+							resolve("hit");
+						}),
+					);
+				},
+				undefined,
+				undefined,
+				ctx,
+			);
+		const reads = Array.from({ length: 6 }, read);
+		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS - 1);
+		expect(active).toBe(MAX_CONCURRENT_CACHE_READS);
+		finishers.splice(0, MAX_CONCURRENT_CACHE_READS).forEach((f) => f());
+		await vi.advanceTimersByTimeAsync(0);
+		// The two queued reads start now, each with a full budget of its own.
+		expect(active).toBe(2);
+		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS - 1);
+		finishers.splice(0).forEach((f) => f());
+		await expect(Promise.all(reads)).resolves.toEqual(Array(6).fill("hit"));
+		expect(peak).toBe(MAX_CONCURRENT_CACHE_READS);
+
+		// Held reads keep their slots past their own budget trip.
+		const held = Promise.allSettled(
+			Array.from({ length: MAX_CONCURRENT_CACHE_READS }, read),
+		);
+		const skipped = Promise.allSettled([read()]);
+		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
+		const [outcome] = await skipped;
+		expect(outcome.status).toBe("rejected");
+		expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(
+			StepBudgetExceededError,
+		);
+		expect(active).toBe(MAX_CONCURRENT_CACHE_READS);
+		finishers.splice(0).forEach((f) => f());
+		await held;
+		expect(active).toBe(0);
+		// Every slot came back, so the next read runs at once.
+		const next = read();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(active).toBe(1);
+		finishers.splice(0).forEach((f) => f());
+		await expect(next).resolves.toBe("hit");
+	} finally {
+		vi.useRealTimers();
+	}
 });

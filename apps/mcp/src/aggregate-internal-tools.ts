@@ -178,6 +178,7 @@ export async function loadInternalTools(
 						() => {
 							expired = true;
 						},
+						ctx,
 					);
 			if (durable?.payload.app) {
 				stale = toInternalResolveResult(upstreamSlug, durable.payload);
