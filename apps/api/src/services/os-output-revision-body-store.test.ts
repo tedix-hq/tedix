@@ -80,11 +80,11 @@ describe("output revision body store", () => {
 		expect(storage.objects.size).toBe(2);
 	});
 
-	it("reads legacy inline bodies and prefers verified inline content without an R2 read", async () => {
+	it("rejects inline bodies without a pointer and serves verified carried-back content without an R2 read", async () => {
 		const storage = bucket();
-		expect(
-			(await hydrateOutputRevision(revision("legacy"), storage)).content,
-		).toBe("legacy");
+		await expect(
+			hydrateOutputRevision(revision("legacy"), storage),
+		).rejects.toThrow("body is unavailable");
 		const metadata = await storeOutputRevisionBody(storage, "org-1", "inline");
 		storage.objects.clear();
 		expect(

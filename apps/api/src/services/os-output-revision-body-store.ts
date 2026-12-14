@@ -101,21 +101,22 @@ export async function storeOutputRevisionBody(
 }
 
 /**
- * A row written since November 2026 keeps `content = ''` and a pointer; its
- * body is read from R2. A legacy row still carrying its inline body (until the
- * scheduled offload clears it) is served from that body without an R2 read.
+ * Every stored row keeps `content = ''` and a pointer; its body is read from
+ * R2. A row a writer just returned carries its stored bytes back inline and is
+ * served from them, after the digest check, without an R2 read.
  */
 export async function readOutputRevisionStorage(
 	row: OsOutputRevisionRow,
 	bucket: OutputBodyBucket | undefined = env.R2_BUCKET,
 	lap?: (stage: string) => void,
 ): Promise<OsOutputRevisionRow> {
+	if (!row.contentSha256 || !row.bodyR2Key)
+		throw new Error("Output revision body is unavailable");
 	let content = row.content;
 	let bytes: Uint8Array;
-	const offloaded = content == null || (content === "" && row.bodyR2Key);
+	const offloaded = content == null || content === "";
 	if (offloaded) {
-		if (!row.contentSha256 || !row.bodyR2Key || !bucket)
-			throw new Error("Output revision body is unavailable");
+		if (!bucket) throw new Error("Output revision body is unavailable");
 		if (
 			row.bodyR2Key !==
 			outputRevisionBodyKey(row.organizationId, row.contentSha256)
@@ -147,11 +148,11 @@ export async function readOutputRevisionStorage(
 	} else {
 		bytes = new TextEncoder().encode(content);
 	}
-	if (row.contentSha256 && (await sha256Hex(bytes)) !== row.contentSha256)
+	if ((await sha256Hex(bytes)) !== row.contentSha256)
 		throw new Error("Output revision body digest mismatch");
 	if (row.contentBytes != null && bytes.byteLength !== row.contentBytes)
 		throw new Error("Output revision body length mismatch");
-	if (offloaded && row.bodyR2Key && bucket)
+	if (offloaded && bucket)
 		rememberBody(row.bodyR2Key, bucket, content, bytes.byteLength);
 	return { ...row, content };
 }
