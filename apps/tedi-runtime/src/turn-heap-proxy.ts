@@ -6,9 +6,21 @@ export function payloadSize(value: unknown): { chars: number; bytes: number } {
 	const visit = (part: unknown): void => {
 		if (typeof part === "string") {
 			chars += part.length;
-			for (const char of part) {
-				const code = char.codePointAt(0)!;
-				bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+			// UTF-8 length by code unit; a string iterator per character cost
+			// ~10 ms per model round on a full prompt.
+			for (let index = 0; index < part.length; index++) {
+				const code = part.charCodeAt(index);
+				if (code < 0x80) bytes += 1;
+				else if (code < 0x800) bytes += 2;
+				else if (
+					code >= 0xd800 &&
+					code < 0xdc00 &&
+					index + 1 < part.length &&
+					(part.charCodeAt(index + 1) & 0xfc00) === 0xdc00
+				) {
+					bytes += 4;
+					index++;
+				} else bytes += 3;
 			}
 		} else if (part instanceof ArrayBuffer || ArrayBuffer.isView(part)) {
 			bytes += part.byteLength;

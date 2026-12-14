@@ -252,6 +252,15 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					causeChain: source.causeChain,
 				}
 			: {}),
+		...(source.event === "tedi.context.request"
+			? {
+					stepNumber: source.stepNumber,
+					estimatedSystemTokens: source.estimatedSystemTokens,
+					estimatedConversationTokens: source.estimatedConversationTokens,
+					estimatedToolTokens: source.estimatedToolTokens,
+					toolCount: source.toolCount,
+				}
+			: {}),
 		...(source.event === "db.query.slow"
 			? {
 					operation: source.operation,

@@ -425,10 +425,7 @@ export class ConversationFacet extends PiAgent<
 			generation: configureFacetGeneration({ runId: null }, input),
 		};
 	}
-	protected selectModelForTurn(): {
-		model: TedixSdkModel;
-		identity: SelectedConversationModelIdentity;
-	} {
+	private turnModelRefs(): { turnRef: string; modelRef: string } {
 		const turnRef =
 			(this.state.finalReportStop?.continueWithTools &&
 			this.state.finalReportStop.modelRef
@@ -439,6 +436,13 @@ export class ConversationFacet extends PiAgent<
 			this.runFallback.from === turnRef
 				? this.runFallback.to
 				: turnRef;
+		return { turnRef, modelRef };
+	}
+	protected selectModelForTurn(): {
+		model: TedixSdkModel;
+		identity: SelectedConversationModelIdentity;
+	} {
+		const { turnRef, modelRef } = this.turnModelRefs();
 		const selected = selectChatModelForTurn(
 			this.env as unknown as AzureChatEnv,
 			modelRef ? { modelRef } : null,
@@ -511,12 +515,35 @@ export class ConversationFacet extends PiAgent<
 	private async checkNativeToolBudget(): Promise<boolean> {
 		return conversationBudgets.checkNativeToolBudget.call(this);
 	}
+	private piModelCache?: {
+		modelRef: string;
+		routing: unknown;
+		catalog: unknown;
+		model: typeof PI_MODEL;
+	};
+	/**
+	 * Pi reads settings and its model catalog about a hundred times per model
+	 * round. Building a provider model each time cost most of a round's CPU, so
+	 * keep the result until an input that decides the selection changes.
+	 */
 	private selectedPiModel(): typeof PI_MODEL {
+		const { modelRef } = this.turnModelRefs();
+		const routing = this.state.adaptiveRouting;
+		const catalog = this.state.modelCatalog;
+		const cached = this.piModelCache;
+		if (
+			cached?.modelRef === modelRef &&
+			cached.routing === routing &&
+			cached.catalog === catalog
+		)
+			return cached.model;
 		const selected = this.selectModelForTurn();
 		const ref = `${selected.identity.provider}/${selected.identity.model}`;
-		const entry = findCatalogEntry(ref, this.state.modelCatalog?.entries);
+		const entry = findCatalogEntry(ref, catalog?.entries);
 		const budget = resolveModelInputBudgetTokens(ref, entry?.contextTokens);
-		return { ...PI_MODEL, contextWindow: budget };
+		const model = { ...PI_MODEL, contextWindow: budget };
+		this.piModelCache = { modelRef, routing, catalog, model };
+		return model;
 	}
 	protected piConfiguration(): AgentChange {
 		return {
