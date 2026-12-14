@@ -1078,6 +1078,53 @@ it("pins a default contract on ordinary parent admission without changing ordina
 	}
 });
 
+it("settles owner-adopted Work with an empty allocation under ordinary spending rules and keeps its deadline", async () => {
+	const f = fixture();
+	try {
+		f.seed("adopted");
+		const terms = { ...taskContract, budget: { maxTokens: 0, maxCostUsd: 0 } };
+		f.sqlite
+			.prepare(
+				`UPDATE work_items SET acceptance_contract=?, metadata=json_set(metadata, '$.ownerAdoptedDelegation', json(?)) WHERE id='adopted'`,
+			)
+			.run(
+				JSON.stringify({
+					version: 1,
+					doneLooksLike: "Finish",
+					taskContract: terms,
+				}),
+				JSON.stringify({
+					parentAttemptId: "old-parent",
+					adoptedAt: now,
+					adoptedBy: "owner",
+				}),
+			);
+		const run = await f.start("adopted");
+		expect(await getAdmittedTaskContract(f.db, run.attempt)).toEqual(terms);
+		const heartbeat = await heartbeatWorkItemAttempt(f.db, {
+			orgId: "org",
+			workItemId: "adopted",
+			attemptId: run.attempt.id,
+			executor: { type: "tedi", id: "tedi" },
+			heartbeatAt: "2026-08-20T01:00:30.000Z",
+			leaseTtlMs: 180_000,
+		});
+		expect(heartbeat.expiresAt).toBe(terms.deadline);
+		const settled = await settleWorkItemAttempt(f.db, {
+			orgId: "org",
+			workItemId: "adopted",
+			attemptId: run.attempt.id,
+			executor: { type: "tedi", id: "tedi" },
+			outcome: "succeeded",
+			costMicros: 5,
+			settledAt: "2026-08-20T01:00:31.000Z",
+		});
+		expect(settled.attempt.outcome).toBe("succeeded");
+	} finally {
+		f.sqlite.close();
+	}
+});
+
 it("reports contract refusals in readiness and scheduling without spending child attempts", async () => {
 	const f = fixture();
 	try {

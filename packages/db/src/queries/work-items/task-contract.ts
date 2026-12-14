@@ -15,6 +15,13 @@ export async function getAdmittedTaskContract(
 	db: DbQueryClient,
 	attempt: Pick<WorkAttempt, "orgId" | "workItemId" | "admissionId">,
 ) {
+	return (await getAdmittedTaskContractSnapshot(db, attempt))?.terms ?? null;
+}
+
+export async function getAdmittedTaskContractSnapshot(
+	db: DbQueryClient,
+	attempt: Pick<WorkAttempt, "orgId" | "workItemId" | "admissionId">,
+) {
 	const workEvents = coreTable(db, d1WorkEvents);
 	if (!attempt.admissionId) return null;
 	const [event] = await db
@@ -30,7 +37,12 @@ export async function getAdmittedTaskContract(
 		)
 		.limit(1);
 	const parsed = TaskContractTermsSchema.safeParse(event?.payload.taskContract);
-	return parsed.success ? parsed.data : null;
+	return parsed.success
+		? {
+				terms: parsed.data,
+				adoptedEmptyAllocation: event?.payload.adoptedEmptyAllocation === true,
+			}
+		: null;
 }
 
 /** Shared by admission and both readiness projections; reads never repair authority. */

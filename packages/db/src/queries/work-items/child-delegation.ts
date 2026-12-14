@@ -332,6 +332,7 @@ export async function createChildWorkItem(
 	};
 	delete metadata.executor;
 	delete metadata.laneDispatch;
+	delete metadata.ownerAdoptedDelegation;
 	const rootQuery = db
 		.select({ id: storeWorkItems.id })
 		.from(storeWorkItems)

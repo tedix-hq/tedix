@@ -617,8 +617,8 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 			{},
 	);
 	const taskBudget = item.acceptanceContract?.taskContract?.budget;
-	if (executorTraits.usageLimits && taskBudget)
-		receipt.limits = withTaskBudget(receipt.limits, taskBudget);
+	if (executorTraits.usageLimits)
+		receipt.limits = withTaskBudget(receipt.limits, taskBudget, metadata);
 	receipt.limitState ??= { startedAt: Date.now(), turns: 0, tokens: 0 };
 	if (!adopted && (hosted || executorTraits.planLimits)) {
 		const startedAt = receipt.limitState.startedAt;

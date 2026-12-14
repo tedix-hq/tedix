@@ -1,10 +1,13 @@
 import type { LaneLimits } from "@tedix/api-contract/schemas/runner-routing";
 import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
+import { hasAdoptedEmptyTaskBudget } from "@tedix/api-contract/utils/task-contract-terms";
 
 export function withTaskBudget(
 	limits: LaneLimits,
-	budget: TaskContractTerms["budget"],
+	budget: TaskContractTerms["budget"] | undefined,
+	workMetadata?: Record<string, unknown> | null,
 ): LaneLimits {
+	if (!budget || hasAdoptedEmptyTaskBudget(budget, workMetadata)) return limits;
 	const routeTokenCap = limits.maxTokens || undefined;
 	const taskTokenCap = budget.maxTokens || undefined;
 	return {

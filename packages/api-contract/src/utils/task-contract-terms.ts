@@ -2,6 +2,24 @@ import {
 	TaskReturnedValueSchema,
 	type TaskContractTerms,
 } from "../schemas/task-contract-terms";
+import { isRecord } from "./is-record";
+
+/** An owner-adopted child can retain its old, empty delegation allocation. */
+export function hasAdoptedEmptyTaskBudget(
+	budget: TaskContractTerms["budget"] | undefined,
+	metadata: Record<string, unknown> | null | undefined,
+): boolean {
+	const adoption = metadata?.ownerAdoptedDelegation;
+	return (
+		budget?.maxTokens === 0 &&
+		budget.maxCostUsd === 0 &&
+		!metadata?.childDelegation &&
+		isRecord(adoption) &&
+		typeof adoption.parentAttemptId === "string" &&
+		typeof adoption.adoptedAt === "string" &&
+		typeof adoption.adoptedBy === "string"
+	);
+}
 
 export function assertChildTaskContract(
 	parent: TaskContractTerms,

@@ -17,7 +17,7 @@ import {
 	laneRetryBackoff,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
-import { getAdmittedTaskContract } from "./task-contract";
+import { getAdmittedTaskContractSnapshot } from "./task-contract";
 import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contract-terms";
 import {
 	workDelegationAncestors,
@@ -952,25 +952,30 @@ export async function settleWorkItemAttempt(
 			at: settledAt,
 		});
 		if (params.outcome === "succeeded" && prior.metadata.taskContract) {
-			const contract = await getAdmittedTaskContract(db, prior);
-			if (!contract)
+			const snapshot = await getAdmittedTaskContractSnapshot(db, prior);
+			if (!snapshot)
 				throw new WorkFactoryError(
 					"NOT_READY",
 					"Admitted task contract is missing",
 				);
-			try {
-				validateTaskReturnedValue(contract, params.metadata?.taskResult);
-			} catch (error) {
-				throw new WorkFactoryError(
-					"NOT_READY",
-					error instanceof Error ? error.message : "Invalid task result",
-				);
+			// The renewed deadline still applies; the ended parent's empty
+			// allocation does not govern the owner's new run or its result.
+			if (!snapshot.adoptedEmptyAllocation) {
+				const contract = snapshot.terms;
+				try {
+					validateTaskReturnedValue(contract, params.metadata?.taskResult);
+				} catch (error) {
+					throw new WorkFactoryError(
+						"NOT_READY",
+						error instanceof Error ? error.message : "Invalid task result",
+					);
+				}
+				if ((params.costMicros ?? 0) > contract.budget.maxCostUsd * 1_000_000)
+					throw new WorkFactoryError(
+						"NOT_READY",
+						"Task settlement exceeds budget",
+					);
 			}
-			if ((params.costMicros ?? 0) > contract.budget.maxCostUsd * 1_000_000)
-				throw new WorkFactoryError(
-					"NOT_READY",
-					"Task settlement exceeds budget",
-				);
 		}
 		const runtimeState: WorkAttemptRuntimeState =
 			params.outcome === "succeeded" ||

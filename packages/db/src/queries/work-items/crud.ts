@@ -167,6 +167,7 @@ export async function createWorkItem(
 	// Unspecified review keeps the normal escalation rules; only a human can opt out.
 	const storedMetadata = { ...params.metadata };
 	delete storedMetadata.reviewSkippedByUser;
+	delete storedMetadata.ownerAdoptedDelegation;
 	if (createdBy?.type === "user" && params.reviewPolicy === "none")
 		storedMetadata.reviewSkippedByUser = true;
 	const insert = db

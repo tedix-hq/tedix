@@ -1,4 +1,5 @@
 import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
+import { hasAdoptedEmptyTaskBudget } from "@tedix/api-contract/utils/task-contract-terms";
 import { evaluateOrganizationApprovalPolicy } from "@tedix/api-contract/utils/organization-approval-policy";
 import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
 import { and, eq, exists, sql } from "drizzle-orm";
@@ -367,6 +368,9 @@ function buildWorkAdmissionStatements(
 				payload: {
 					taskContract: terms,
 					defaulted: !explicitTerms,
+					...(hasAdoptedEmptyTaskBudget(explicitTerms?.budget, item.metadata)
+						? { adoptedEmptyAllocation: true }
+						: {}),
 					workVersion: p.expectedWorkItemVersion,
 					admissionSpecRevision: p.expectedAdmissionSpecRevision,
 				},
