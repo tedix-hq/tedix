@@ -125,6 +125,12 @@ on that key. Each move is written to the organization's audit log as
    - **Cloudflare Workers AI**: the **Account id** and an **API token**. Tedix
      tests this key, but chat does not use Workers AI keys yet.
 5. Save. Tedix stores the key encrypted and makes one short test call.
+   The call goes straight to the key's vendor, account and region, and
+   your key pays for it. It counts toward the provider's monthly spend
+   limit and shows in its usage. If your organization requires EU
+   processing and the key's endpoint is not a verified EU endpoint, or the
+   provider already reached its spend limit, Tedix sends no test call and
+   says why.
 
 If the test call passes, the key is saved and on, and the model that answered
 joins your chat model list. If it fails, the key is saved but off, with the

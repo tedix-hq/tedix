@@ -1,16 +1,12 @@
 import { AwsV4Signer } from "aws4fetch";
-import { bedrockExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import { VENDOR_KEY_ORIGINS } from "@tedix/api-contract/schemas/provider-execution";
 import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
 import type { testProviderKeyResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
 import { parseAwsKeySecret } from "@tedix/api-contract/utils/runner-providers";
-import { signBedrockOwnKey } from "@tedix/workers-ai/bedrock";
-import {
-	resolveAiGatewayTransport,
-	type AiGatewayProvider,
-	type AiGatewayTransportEnv,
-} from "@tedix/workers-ai/gateway-transport";
 import type { z } from "zod";
+import type { ResidencyDestination } from "./data-residency";
 import { listProviderKeyModels } from "./provider-key-models";
+import { testCallUsage, type ProviderTestGuard } from "./provider-test-guard";
 
 export type ProviderKeyTestResult = z.infer<typeof testProviderKeyResultSchema>;
 
@@ -142,23 +138,34 @@ async function awsAccount(
 	return account;
 }
 
+/** Where a test call goes and how it is sent, straight to the key's vendor. */
+type TestCall = {
+	destination: ResidencyDestination;
+	url: string;
+	headers: HeadersInit;
+	body: string;
+};
+
+const direct = { gatewayAccountId: null, gatewayId: null } as const;
+
 /**
  * Send one short call with an organization's own key and report whether the
- * vendor answered. Calls go through Tedix's AI Gateway, where a key sent with
- * the request replaces the gateway's stored one; a Workers AI token calls its
- * own Cloudflare account. A Bedrock key also reports its AWS account, which
- * admission needs to run calls in that account.
+ * vendor answered. The call goes straight to the key's vendor, account and
+ * region, so it needs only that key and none of Tedix's own provider
+ * accounts. Before the call the guard checks the organization's data
+ * residency and the provider's spend limit; after it, the guard records the
+ * usage the organization's key paid. A Bedrock key also reports its AWS
+ * account, which admission needs to run calls in that account.
  */
 export async function testProviderKey(input: {
-	env: AiGatewayTransportEnv & { AI_GATEWAY_LLM_ID?: string };
-	organizationId: string;
 	apiKey: RunnerProviderApiKey;
 	secret: string;
 	model?: string;
 	connectionOnly?: boolean;
+	guard?: ProviderTestGuard;
 	fetchImpl?: typeof fetch;
-}): Promise<ProviderKeyTestResult> {
-	const { apiKey, secret } = input;
+}): Promise<ProviderKeyTestResult & { refused?: true }> {
+	const { apiKey, secret, guard } = input;
 	const fetchImpl = input.fetchImpl ?? fetch;
 	let model =
 		input.model ??
@@ -168,8 +175,13 @@ export async function testProviderKey(input: {
 	const startedAt = Date.now();
 	const done = (
 		result: Partial<Pick<ProviderKeyTestResult, "status" | "models">> &
-			Omit<ProviderKeyTestResult, "latencyMs" | "model" | "status" | "models">,
-	): ProviderKeyTestResult => ({
+			Omit<
+				ProviderKeyTestResult,
+				"latencyMs" | "model" | "status" | "models"
+			> & {
+				refused?: true;
+			},
+	): ProviderKeyTestResult & { refused?: true } => ({
 		model,
 		latencyMs: Date.now() - startedAt,
 		models: [],
@@ -180,51 +192,6 @@ export async function testProviderKey(input: {
 		apiKey.vendor === "aws-bedrock" ? parseAwsKeySecret(secret) : null;
 	const secrets = aws ? [aws.accessKeyId, aws.secretAccessKey] : [secret];
 	try {
-		if (apiKey.vendor === "workers-ai") {
-			const response = await fetchImpl(
-				`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(apiKey.accountId ?? "")}/ai/run/${model}`,
-				{
-					method: "POST",
-					headers: {
-						authorization: `Bearer ${secret}`,
-						"content-type": "application/json",
-					},
-					body: JSON.stringify({
-						messages: [{ role: "user", content: PROMPT }],
-						max_tokens: 8,
-					}),
-					redirect: "manual",
-					signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
-				},
-			);
-			if (input.connectionOnly) {
-				await response.body?.cancel();
-				return done({ ok: response.ok });
-			}
-			return response.ok
-				? done({ ok: true })
-				: done({ ok: false, ...(await failure(response, secrets)) });
-		}
-		const segment: AiGatewayProvider =
-			apiKey.vendor === "google" ? "google-ai-studio" : apiKey.vendor;
-		const transport = resolveAiGatewayTransport(
-			input.env,
-			input.env.AI_GATEWAY_LLM_ID ?? "",
-			segment,
-		);
-		if (!transport)
-			return done({ ok: false, error: "Tedix's AI Gateway is not configured" });
-		const metadata = JSON.stringify({
-			orgId: input.organizationId,
-			source: input.connectionOnly
-				? "provider-connection-check"
-				: "provider-key-test",
-		});
-		const gatewayHeaders = {
-			"cf-aig-authorization": `Bearer ${transport.authorization}`,
-			"cf-aig-metadata": metadata,
-			"cf-aig-skip-cache": "true",
-		};
 		let models: string[] = [];
 		let listed = false;
 		if (
@@ -233,14 +200,7 @@ export async function testProviderKey(input: {
 			apiKey.vendor === "google"
 		) {
 			try {
-				models = (
-					await listProviderKeyModels({
-						apiKey,
-						secret,
-						fetchImpl: transport.fetch,
-						gateway: { root: transport.providerRoot, headers: gatewayHeaders },
-					})
-				)
+				models = (await listProviderKeyModels({ apiKey, secret, fetchImpl }))
 					.filter(Boolean)
 					.slice(0, 500);
 				listed = true;
@@ -251,9 +211,28 @@ export async function testProviderKey(input: {
 			if (!input.model && listed)
 				model = pickSmallModel(apiKey.vendor, models) ?? model;
 		}
-		let request: { url: string; headers: HeadersInit; body: string };
+		let call: TestCall;
 		let accountId: string | undefined;
-		if (apiKey.vendor === "aws-bedrock") {
+		const json = { "content-type": "application/json" };
+		if (apiKey.vendor === "workers-ai") {
+			const account = apiKey.accountId ?? "";
+			call = {
+				destination: {
+					...direct,
+					provider: "workers-ai",
+					requestModel: model,
+					providerOrigin: "https://api.cloudflare.com",
+					providerResource: account,
+					deployment: model,
+				},
+				url: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${model}`,
+				headers: { ...json, authorization: `Bearer ${secret}` },
+				body: JSON.stringify({
+					messages: [{ role: "user", content: PROMPT }],
+					max_tokens: 8,
+				}),
+			};
+		} else if (apiKey.vendor === "aws-bedrock") {
 			if (!aws)
 				return done({
 					ok: false,
@@ -261,15 +240,11 @@ export async function testProviderKey(input: {
 				});
 			const region = apiKey.region ?? "us-east-1";
 			accountId = await awsAccount(aws, region, fetchImpl);
-			const execution = bedrockExecutionIdentity({
-				account: accountId,
-				region,
-				model,
-				gatewayAccountId: input.env.AI_GATEWAY_ACCOUNT_ID ?? "gateway",
-				gatewayId: input.env.AI_GATEWAY_LLM_ID ?? "gateway",
-				transportKind: transport.kind,
-			});
-			const messages = execution.apiKind === "bedrock-messages";
+			// Anthropic models on Bedrock answer on Mantle's Messages API.
+			const messages = model.startsWith("anthropic.");
+			const origin = messages
+				? `https://bedrock-mantle.${region}.api.aws`
+				: `https://bedrock-runtime.${region}.amazonaws.com`;
 			const body = JSON.stringify(
 				messages
 					? {
@@ -282,104 +257,139 @@ export async function testProviderKey(input: {
 							inferenceConfig: { maxTokens: 8 },
 						},
 			);
-			const signed = await signBedrockOwnKey({
-				providerRoot: transport.providerRoot,
-				suffix: messages
-					? "/messages"
-					: `/model/${encodeURIComponent(model)}/converse`,
-				messages,
+			const signed = await new AwsV4Signer({
+				url: `${origin}${messages ? "/anthropic/v1/messages" : `/model/${encodeURIComponent(model)}/converse`}`,
+				method: "POST",
+				headers: messages
+					? { ...json, "anthropic-version": "2023-06-01" }
+					: json,
 				body,
-				contentType: "application/json",
-				key: { ...aws, execution },
-			});
-			const headers = new Headers(signed.headers);
-			for (const [name, value] of Object.entries(gatewayHeaders))
-				headers.set(name, value);
-			if (messages) headers.set("anthropic-version", "2023-06-01");
-			request = { url: signed.url, headers, body };
-		} else if (apiKey.vendor === "anthropic") {
-			request = {
-				url: `${transport.providerRoot}/v1/messages`,
-				headers: {
-					...gatewayHeaders,
-					"x-api-key": secret,
-					"anthropic-version": "2023-06-01",
-					"content-type": "application/json",
+				...aws,
+				region,
+				service: messages ? "bedrock-mantle" : "bedrock",
+			}).sign();
+			call = {
+				destination: {
+					...direct,
+					provider: "aws-bedrock",
+					requestModel: model,
+					providerOrigin: origin,
+					providerResource: accountId,
+					deployment: model,
 				},
-				body: JSON.stringify({
-					model,
-					max_tokens: 8,
-					messages: [{ role: "user", content: PROMPT }],
-				}),
+				url: signed.url.href,
+				headers: signed.headers,
+				body,
 			};
-		} else if (apiKey.vendor === "google") {
-			request = {
-				url: `${transport.providerRoot}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-				headers: {
-					...gatewayHeaders,
-					"x-goog-api-key": secret,
-					"content-type": "application/json",
-				},
-				body: JSON.stringify({
-					contents: [{ role: "user", parts: [{ text: PROMPT }] }],
-					generationConfig: { maxOutputTokens: 16 },
-				}),
-			};
-		} else if (apiKey.vendor === "openai") {
-			request = {
-				url: `${transport.providerRoot}/chat/completions`,
-				headers: {
-					...gatewayHeaders,
-					authorization: `Bearer ${secret}`,
-					"content-type": "application/json",
-				},
-				body: JSON.stringify({
-					model,
-					max_completion_tokens: 16,
-					messages: [{ role: "user", content: PROMPT }],
-				}),
-			};
-		} else {
-			const resource = /^https:\/\/([a-z0-9-]+)\.openai\.azure\.com/i.exec(
-				apiKey.endpoint ?? "",
-			)?.[1];
+		} else if (apiKey.vendor === "azure-openai") {
+			const resource = /^https:\/\/([a-z0-9-]+)\.openai\.azure\.com/i
+				.exec(apiKey.endpoint ?? "")?.[1]
+				?.toLowerCase();
 			if (!resource)
 				return done({
 					ok: false,
 					error:
 						"Use the Azure OpenAI resource address, e.g. https://example.openai.azure.com",
 				});
-			request = {
-				url: `${transport.providerRoot}/${resource}/${encodeURIComponent(model)}/chat/completions?api-version=2024-10-21`,
-				headers: {
-					...gatewayHeaders,
-					"api-key": secret,
-					"content-type": "application/json",
+			const origin = `https://${resource}.openai.azure.com`;
+			call = {
+				destination: {
+					...direct,
+					provider: "azure-openai",
+					requestModel: model,
+					providerOrigin: origin,
+					providerResource: resource,
+					deployment: model,
 				},
+				url: `${origin}/openai/deployments/${encodeURIComponent(model)}/chat/completions?api-version=2024-10-21`,
+				headers: { ...json, "api-key": secret },
 				body: JSON.stringify({
 					max_completion_tokens: 16,
 					messages: [{ role: "user", content: PROMPT }],
 				}),
 			};
+		} else {
+			const provider =
+				apiKey.vendor === "google" ? "google-ai-studio" : apiKey.vendor;
+			const origin = VENDOR_KEY_ORIGINS[provider];
+			const destination: ResidencyDestination = {
+				...direct,
+				provider,
+				requestModel: model,
+				providerOrigin: origin,
+				providerResource: null,
+				deployment: model,
+			};
+			call =
+				apiKey.vendor === "anthropic"
+					? {
+							destination,
+							url: `${origin}/v1/messages`,
+							headers: {
+								...json,
+								"x-api-key": secret,
+								"anthropic-version": "2023-06-01",
+							},
+							body: JSON.stringify({
+								model,
+								max_tokens: 8,
+								messages: [{ role: "user", content: PROMPT }],
+							}),
+						}
+					: apiKey.vendor === "google"
+						? {
+								destination,
+								url: `${origin}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+								headers: { ...json, "x-goog-api-key": secret },
+								body: JSON.stringify({
+									contents: [{ role: "user", parts: [{ text: PROMPT }] }],
+									generationConfig: { maxOutputTokens: 16 },
+								}),
+							}
+						: {
+								destination,
+								url: `${origin}/v1/chat/completions`,
+								headers: { ...json, authorization: `Bearer ${secret}` },
+								body: JSON.stringify({
+									model,
+									max_completion_tokens: 16,
+									messages: [{ role: "user", content: PROMPT }],
+								}),
+							};
 		}
-		const response = await transport.fetch(request.url, {
+		const account = accountId ? { accountId } : {};
+		const refused = guard ? await guard.admit(call.destination) : null;
+		if (refused)
+			return done({
+				ok: false,
+				error: refused.slice(0, 300),
+				refused: true,
+				...account,
+			});
+		const response = await fetchImpl(call.url, {
 			method: "POST",
-			headers: request.headers,
-			body: request.body,
+			headers: call.headers,
+			body: call.body,
 			redirect: "manual",
 			signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
 		});
-		const account = accountId ? { accountId } : {};
-		if (input.connectionOnly) {
-			await response.body?.cancel();
-			return done({ ok: response.ok, ...account });
-		}
 		if (!response.ok)
-			return done({
-				ok: false,
-				...(await failure(response, secrets)),
-				...account,
-			});
+			return input.connectionOnly
+				? (await response.body?.cancel(), done({ ok: false, ...account }))
+				: done({
+						ok: false,
+						...(await failure(response, secrets)),
+						...account,
+					});
+		const usage = testCallUsage(await response.json().catch(() => null));
+		if (usage && guard)
+			await guard.record(call.destination, usage).catch((cause: unknown) =>
+				console.warn("Provider test usage row failed", {
+					vendor: apiKey.vendor,
+					message: String(cause).slice(0, 200),
+				}),
+			);
+		if (input.connectionOnly) return done({ ok: true, ...account });
 		return done({
 			ok: true,
 			status: listed && models.length === 0 ? "no_models" : "ok",

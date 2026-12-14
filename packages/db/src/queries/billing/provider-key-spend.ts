@@ -15,6 +15,12 @@ import { BEDROCK_METER_GATEWAY_ID } from "./bedrock-usage";
 
 /** Ledger rows of runner Attempts that ran on an organization's own key or gateway. */
 export const OWN_KEY_ATTEMPT_GATEWAY_ID = "provider-key-attempt";
+/**
+ * Ledger rows of admin test calls (Test button, daily connection check) that
+ * an organization's own key or gateway paid. They carry no execution, so they
+ * never move Tedix credits, and count against that provider's spend limit.
+ */
+export const PROVIDER_TEST_GATEWAY_ID = "provider-test";
 
 type ProviderKeySpendParams = {
 	organizationId: string;
@@ -130,12 +136,13 @@ function directCallsWhere(
 	params: ProviderKeySpendParams,
 ) {
 	const instance = params.keyInstance;
-	const runner = and(
-		eq(cost.gatewayId, OWN_KEY_ATTEMPT_GATEWAY_ID),
-		instance
-			? eq(cost.source, `${instance.id}:runner`)
-			: like(cost.model, `${params.gatewayProviderId}/%`),
-	);
+	const ownCall = (gatewayId: string, kind: "runner" | "test") =>
+		and(
+			eq(cost.gatewayId, gatewayId),
+			instance
+				? eq(cost.source, `${instance.id}:${kind}`)
+				: like(cost.model, `${params.gatewayProviderId}/%`),
+		);
 	const bedrockMeter =
 		instance?.includeBedrockMeter && instance.region && params.providerResource
 			? and(
@@ -148,12 +155,13 @@ function directCallsWhere(
 		eq(cost.orgId, params.organizationId),
 		gte(cost.snapshotAt, params.since),
 		eq(cost.provider, params.provider),
-		or(runner, bedrockMeter),
+		or(
+			ownCall(OWN_KEY_ATTEMPT_GATEWAY_ID, "runner"),
+			ownCall(PROVIDER_TEST_GATEWAY_ID, "test"),
+			bedrockMeter,
+		),
 	);
 }
-
-const hasDirectCalls = (params: ProviderKeySpendParams) =>
-	params.provider !== "workers-ai";
 
 export type ProviderKeyUsageRow = {
 	/** UTC day, `YYYY-MM-DD`. */
@@ -187,19 +195,17 @@ export async function listProviderKeyUsage(
 		.innerJoin(execution, eq(execution.id, cost.executionId))
 		.where(keyCallsWhere(cost, execution, params, params.since))
 		.groupBy(day, cost.model);
-	const direct = hasDirectCalls(params)
-		? await db
-				.select({
-					day,
-					model: cost.model,
-					costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
-					calls: sql<number | string | null>`SUM(${cost.sessionCount})`,
-					tokens: sql<number | string | null>`SUM(${cost.totalTokens})`,
-				})
-				.from(cost)
-				.where(directCallsWhere(cost, params))
-				.groupBy(day, cost.model)
-		: [];
+	const direct = await db
+		.select({
+			day,
+			model: cost.model,
+			costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
+			calls: sql<number | string | null>`SUM(${cost.sessionCount})`,
+			tokens: sql<number | string | null>`SUM(${cost.totalTokens})`,
+		})
+		.from(cost)
+		.where(directCallsWhere(cost, params))
+		.groupBy(day, cost.model);
 	const merged = new Map<string, ProviderKeyUsageRow>();
 	for (const r of [...joined, ...direct]) {
 		const key = `${r.day}\u0000${r.model}`;
@@ -226,7 +232,8 @@ export async function listProviderKeyUsage(
  * organization's own gateway and a Workers AI key's calls land when the
  * sending Worker reports their usage. Direct Bedrock calls are recorded
  * using the runner's settlement or the CloudWatch residual after gateway
- * calls have been subtracted.
+ * calls have been subtracted. Admin test calls land when the test reports
+ * their usage.
  */
 export async function sumProviderKeySpend(
 	db: DbClient,
@@ -242,15 +249,13 @@ export async function sumProviderKeySpend(
 		.from(cost)
 		.innerJoin(execution, eq(execution.id, cost.executionId))
 		.where(keyCallsWhere(cost, execution, params, params.since));
-	const [direct] = hasDirectCalls(params)
-		? await db
-				.select({
-					costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
-					calls: sql<number | string | null>`SUM(${cost.sessionCount})`,
-				})
-				.from(cost)
-				.where(directCallsWhere(cost, params))
-		: [];
+	const [direct] = await db
+		.select({
+			costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
+			calls: sql<number | string | null>`SUM(${cost.sessionCount})`,
+		})
+		.from(cost)
+		.where(directCallsWhere(cost, params));
 	return {
 		costUsd:
 			(Number(row?.costUsd ?? 0) || 0) + (Number(direct?.costUsd ?? 0) || 0),

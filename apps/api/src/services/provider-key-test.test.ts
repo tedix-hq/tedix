@@ -1,17 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { pickSmallModel, testProviderKey } from "./provider-key-test";
 
-const env = {
-	AI_GATEWAY_ACCOUNT_ID: "acct",
-	CF_AI_GATEWAY_TOKEN: "gw-token",
-	AI_GATEWAY_LLM_ID: "llm",
-};
+// No Tedix AI Gateway or platform provider account is configured: a test
+// needs only the key under test.
 const SECRET = "sk-secret-value";
 
 const run = (connectionOnly = false) =>
 	testProviderKey({
-		env,
-		organizationId: "org_1",
 		apiKey: { vendor: "openai" as const, secretRef: "OPENAI_KEY" },
 		secret: SECRET,
 		connectionOnly,
@@ -90,8 +85,6 @@ it("calls the listed model and reports it", async () => {
 		},
 	);
 	const result = await testProviderKey({
-		env,
-		organizationId: "org_1",
 		apiKey: { vendor: "anthropic", secretRef: "ANTHROPIC_KEY" },
 		secret: SECRET,
 	});
@@ -127,8 +120,6 @@ it("tests a Google key on the cheapest Gemini model it lists for generateContent
 		},
 	);
 	const result = await testProviderKey({
-		env,
-		organizationId: "org_1",
 		apiKey: { vendor: "google", secretRef: "PROVIDER_GOOGLE_KEY" },
 		secret: SECRET,
 	});
@@ -139,7 +130,66 @@ it("tests a Google key on the cheapest Gemini model it lists for generateContent
 	});
 	const call = sent.find((request) => request.method === "POST")!;
 	expect(call.url).toBe(
-		"https://gateway.ai.cloudflare.com/v1/acct/llm/google-ai-studio/v1beta/models/gemini-3.5-flash-lite:generateContent",
+		"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
 	);
 	expect(call.headers.get("x-goog-api-key")).toBe(SECRET);
+});
+
+describe("admission and usage of the test call", () => {
+	const azure = {
+		vendor: "azure-openai" as const,
+		secretRef: "AZURE_KEY",
+		endpoint: "https://Contoso-EU.openai.azure.com",
+		deployment: "gpt-5-mini",
+	};
+
+	it("sends nothing when the guard refuses the destination", async () => {
+		const fetch = vi.fn(async () => Response.json({}));
+		vi.stubGlobal("fetch", fetch);
+		const admit = vi.fn(async () => "Not a verified EU endpoint");
+		const record = vi.fn();
+		const result = await testProviderKey({
+			apiKey: azure,
+			secret: SECRET,
+			guard: { admit, record },
+		});
+		expect(fetch).not.toHaveBeenCalled();
+		expect(result).toMatchObject({
+			ok: false,
+			refused: true,
+			error: "Not a verified EU endpoint",
+		});
+		expect(admit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				provider: "azure-openai",
+				providerOrigin: "https://contoso-eu.openai.azure.com",
+				providerResource: "contoso-eu",
+				deployment: "gpt-5-mini",
+				gatewayAccountId: null,
+			}),
+		);
+		expect(record).not.toHaveBeenCalled();
+	});
+
+	it("calls the key's own resource and records the usage it paid", async () => {
+		const fetch = vi.fn(async () =>
+			Response.json({ usage: { prompt_tokens: 12, completion_tokens: 1 } }),
+		);
+		vi.stubGlobal("fetch", fetch);
+		const record = vi.fn(async () => {});
+		const result = await testProviderKey({
+			apiKey: azure,
+			secret: SECRET,
+			guard: { admit: async () => null, record },
+		});
+		expect(result).toMatchObject({ ok: true, model: "gpt-5-mini" });
+		expect(fetch).toHaveBeenCalledExactlyOnceWith(
+			"https://contoso-eu.openai.azure.com/openai/deployments/gpt-5-mini/chat/completions?api-version=2024-10-21",
+			expect.objectContaining({ method: "POST" }),
+		);
+		expect(record).toHaveBeenCalledWith(
+			expect.objectContaining({ providerResource: "contoso-eu" }),
+			{ inputTokens: 12, outputTokens: 1 },
+		);
+	});
 });

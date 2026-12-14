@@ -21,6 +21,7 @@ import {
 import { resolveGatewayHeaders } from "../../services/provider-key-admission";
 import { probeGateway } from "../../services/gateway-probe";
 import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
+import { providerTestGuard } from "../../services/provider-test-guard";
 import { listProviderKeyModels as listVendorModels } from "../../services/provider-key-models";
 import {
 	lastProviderKeyCalls,
@@ -499,7 +500,28 @@ async function probeOrganizationGateway(
 		throw baseErrorConstructors.NOT_FOUND({
 			message: `Add the organization secret for the ${extra.missing} header in Settings > Secrets first`,
 		});
-	return probeGateway({ baseUrl, apiKey, extraHeaders: extra.headers, model });
+	const providers = await getOrganizationProviders(context.db, organizationId);
+	const providerId =
+		Object.entries(providers).find(
+			([, provider]) =>
+				provider.gateway &&
+				gatewayEndpoint(provider.gateway).secretRef === secretRef,
+		)?.[0] ?? null;
+	const { refused: _refused, ...result } = await probeGateway({
+		baseUrl,
+		apiKey,
+		extraHeaders: extra.headers,
+		model,
+		providerId: providerId ?? undefined,
+		guard: providerTestGuard({
+			db: context.db,
+			env: context.env,
+			organizationId,
+			providers,
+			providerId,
+		}),
+	});
+	return result;
 }
 
 const testRunnerGateway = os.testRunnerGateway
@@ -580,9 +602,15 @@ const testProviderKey = os.testProviderKey
 						await getPublishedModelCatalog(context.db).catch(() => null)
 					)?.entries.find((entry) => entry.provider === "aws-bedrock")?.modelId
 				: undefined);
-		return runProviderKeyTest({
-			env: context.env,
+		const providers = await getOrganizationProviders(
+			context.db,
 			organizationId,
+		);
+		const providerId =
+			Object.entries(providers).find(
+				([, provider]) => provider.apiKey?.secretRef === secretRef,
+			)?.[0] ?? null;
+		const { refused: _refused, ...result } = await runProviderKeyTest({
 			apiKey: input.apiKey,
 			secret: await decryptSecret(
 				masterKey,
@@ -590,7 +618,15 @@ const testProviderKey = os.testProviderKey
 				secret.encryptedValue,
 			),
 			model,
+			guard: providerTestGuard({
+				db: context.db,
+				env: context.env,
+				organizationId,
+				providers,
+				providerId,
+			}),
 		});
+		return result;
 	});
 
 const listProviderKeyModels = os.listProviderKeyModels

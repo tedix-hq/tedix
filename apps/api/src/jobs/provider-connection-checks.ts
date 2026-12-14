@@ -2,6 +2,7 @@ import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import {
 	listDueProviderConnectionChecks,
 	saveProviderConnectionCheck,
@@ -10,6 +11,7 @@ import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { probeGatewayConnection } from "../services/gateway-probe";
 import { resolveGatewayHeaders } from "../services/provider-key-admission";
 import { testProviderKey } from "../services/provider-key-test";
+import { providerTestGuard } from "../services/provider-test-guard";
 import { PlatformCronPathError } from "./platform-cron-receipts";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -41,7 +43,7 @@ export async function runProviderConnectionChecks(
 		: undefined;
 
 	async function check(candidate: (typeof due)[number]) {
-		const { organizationId, provider } = candidate;
+		const { organizationId, providerId, provider } = candidate;
 		const gateway = provider.gateway && gatewayEndpoint(provider.gateway);
 		const key = provider.apiKey;
 		const secretRef = gateway ? gateway.secretRef : key?.secretRef;
@@ -56,7 +58,14 @@ export async function runProviderConnectionChecks(
 		const value = secret
 			? await decryptSecret(masterKey, organizationId, secret.encryptedValue)
 			: null;
-		let ok = false;
+		const guard = providerTestGuard({
+			db,
+			env,
+			organizationId,
+			providers: await getOrganizationProviders(db, organizationId),
+			providerId,
+		});
+		let outcome: "ok" | "failed" | "refused" = "failed";
 		if (value && gateway) {
 			const model = Object.keys(provider.models).find(
 				(slug) => !provider.models[slug]?.hidden,
@@ -67,31 +76,34 @@ export async function runProviderConnectionChecks(
 				organizationId,
 				gateway.headerSecretRefs,
 			);
-			ok =
-				extra.ok &&
-				(await probeGatewayConnection({
+			if (extra.ok)
+				outcome = await probeGatewayConnection({
 					baseUrl: gateway.baseUrl,
 					apiKey: value,
 					extraHeaders: extra.headers,
 					model,
-				}));
+					providerId,
+					guard,
+				});
 		} else if (value && key) {
-			ok = (
-				await testProviderKey({
-					env,
-					organizationId,
-					apiKey: key,
-					secret: value,
-					model: key.vendor === "aws-bedrock" ? bedrockModel : undefined,
-					connectionOnly: true,
-				})
-			).ok;
+			const result = await testProviderKey({
+				apiKey: key,
+				secret: value,
+				model: key.vendor === "aws-bedrock" ? bedrockModel : undefined,
+				connectionOnly: true,
+				guard,
+			});
+			outcome = result.refused ? "refused" : result.ok ? "ok" : "failed";
 		}
+		// Residency or the spend limit kept the call from being sent: the last
+		// result stands, and the next tick tries again.
+		if (outcome === "refused") return "refused";
+		const ok = outcome === "ok";
 		await saveProviderConnectionCheck(db, candidate, { checkedAt, ok });
 		return ok;
 	}
 
-	const counts = { working: 0, error: 0, changed: 0 };
+	const counts = { working: 0, error: 0, changed: 0, refused: 0 };
 	const failures: unknown[] = [];
 	for (let start = 0; start < due.length; start += CONCURRENCY) {
 		const batch = await Promise.allSettled(
@@ -100,6 +112,7 @@ export async function runProviderConnectionChecks(
 		for (const result of batch) {
 			if (result.status === "rejected") failures.push(result.reason);
 			else if (result.value === undefined) counts.changed++;
+			else if (result.value === "refused") counts.refused++;
 			else if (result.value) counts.working++;
 			else counts.error++;
 		}

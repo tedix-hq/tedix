@@ -29,6 +29,11 @@ const membership = vi.hoisted(() => ({
 	getRequestOrganizationMembership: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/runner-policy", () => runnerPolicy);
+// Unrestricted residency: gateway tests are admitted.
+vi.mock("@tedix/db/queries/data-residency", () => ({
+	getOrganizationResidencyPolicy: vi.fn(async () => null),
+	listResidencyProviders: vi.fn(async () => []),
+}));
 vi.mock("../org-membership", () => membership);
 const gatewayMocks = vi.hoisted(() => ({
 	getOrgSecret: vi.fn(),

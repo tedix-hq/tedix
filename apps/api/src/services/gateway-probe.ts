@@ -2,6 +2,8 @@ import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-r
 import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import type { z } from "zod";
 import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-provider-io";
+import type { ResidencyDestination } from "./data-residency";
+import { testCallUsage, type ProviderTestGuard } from "./provider-test-guard";
 
 export type GatewayProbeResult = z.infer<typeof testRunnerGatewayResultSchema>;
 
@@ -46,32 +48,105 @@ async function send(
 	});
 }
 
+/**
+ * Where a gateway's test call is processed, named as admission names the
+ * gateway's chat calls: its provider id and model at the gateway's origin.
+ */
+function gatewayDestination(
+	baseUrl: string,
+	providerId: string | undefined,
+	model: string,
+): ResidencyDestination {
+	return {
+		provider: "tenant",
+		requestModel: `${providerId ?? "gateway"}/${model}`,
+		providerOrigin: new URL(baseUrl).origin,
+		providerResource: null,
+		deployment: model,
+		gatewayAccountId: null,
+		gatewayId: null,
+	};
+}
+
+/**
+ * Send the tiny chat call once the guard admits it, and record the usage the
+ * gateway's own key paid. Returns null when the guard refused the call.
+ */
+async function sendTestChat(
+	fetchImpl: typeof fetch,
+	input: {
+		baseUrl: string;
+		apiKey: string;
+		extraHeaders: Readonly<Record<string, string>>;
+		providerId?: string;
+		guard?: ProviderTestGuard;
+	},
+	model: string,
+): Promise<{ refused: string } | { response: Response }> {
+	const destination = gatewayDestination(
+		input.baseUrl,
+		input.providerId,
+		model,
+	);
+	const refused = input.guard ? await input.guard.admit(destination) : null;
+	if (refused) return { refused };
+	const response = await send(
+		fetchImpl,
+		`${input.baseUrl}/chat/completions`,
+		input.apiKey,
+		input.extraHeaders,
+		tinyChat(model),
+	);
+	if (response.ok && input.guard) {
+		const usage = testCallUsage(
+			await response
+				.clone()
+				.json()
+				.catch(() => null),
+		);
+		if (usage)
+			await input.guard.record(destination, usage).catch((cause: unknown) =>
+				console.warn("Gateway test usage row failed", {
+					message: String(cause).slice(0, 200),
+				}),
+			);
+	}
+	return { response };
+}
+
 /** A scheduled check makes one request using the saved gateway's chat headers. */
 export async function probeGatewayConnection(input: {
 	baseUrl: string;
 	apiKey: string;
 	extraHeaders: Readonly<Record<string, string>>;
 	model?: string;
+	providerId?: string;
+	guard?: ProviderTestGuard;
 	fetchImpl?: typeof fetch;
-}): Promise<boolean> {
+}): Promise<"ok" | "failed" | "refused"> {
 	const { baseUrl, apiKey, model, fetchImpl = fetch } = input;
-	if (modelRouteTargetBlockReason(baseUrl)) return false;
+	if (modelRouteTargetBlockReason(baseUrl)) return "failed";
 	try {
+		if (model) {
+			const sent = await sendTestChat(fetchImpl, input, model);
+			if ("refused" in sent) return "refused";
+			await sent.response.body?.cancel();
+			return sent.response.ok ? "ok" : "failed";
+		}
 		const response = await send(
 			fetchImpl,
-			model ? `${baseUrl}/chat/completions` : `${baseUrl}/models`,
+			`${baseUrl}/models`,
 			apiKey,
 			input.extraHeaders,
-			model ? tinyChat(model) : undefined,
 		);
-		if (response.ok && !model) {
-			const body = (await response.json()) as { data?: unknown };
-			return Array.isArray(body.data) && body.data.length > 0;
+		if (!response.ok) {
+			await response.body?.cancel();
+			return "failed";
 		}
-		await response.body?.cancel();
-		return response.ok;
+		const body = (await response.json()) as { data?: unknown };
+		return Array.isArray(body.data) && body.data.length > 0 ? "ok" : "failed";
 	} catch {
-		return false;
+		return "failed";
 	}
 }
 
@@ -85,8 +160,11 @@ export async function probeGateway(input: {
 	/** Extra headers the gateway needs, as chat sends them. */
 	extraHeaders?: Readonly<Record<string, string>>;
 	model?: string;
+	/** The saved provider the gateway belongs to, if it is saved. */
+	providerId?: string;
+	guard?: ProviderTestGuard;
 	fetchImpl?: typeof fetch;
-}): Promise<GatewayProbeResult> {
+}): Promise<GatewayProbeResult & { refused?: true }> {
 	const fetchImpl = input.fetchImpl ?? fetch;
 	const blocked = modelRouteTargetBlockReason(input.baseUrl);
 	if (blocked)
@@ -142,13 +220,20 @@ export async function probeGateway(input: {
 		};
 	const started = Date.now();
 	try {
-		const response = await send(
+		const sent = await sendTestChat(
 			fetchImpl,
-			`${input.baseUrl}/chat/completions`,
-			input.apiKey,
-			input.extraHeaders ?? {},
-			tinyChat(model),
+			{ ...input, extraHeaders: input.extraHeaders ?? {} },
+			model,
 		);
+		if ("refused" in sent)
+			return {
+				status: "unreachable",
+				models,
+				...(modelsError ? { modelsError } : {}),
+				call: { ok: false, model, latencyMs: 0, error: short(sent.refused) },
+				refused: true,
+			};
+		const { response } = sent;
 		const latencyMs = Date.now() - started;
 		if (!response.ok)
 			return {
@@ -165,6 +250,7 @@ export async function probeGateway(input: {
 					),
 				},
 			};
+		await response.body?.cancel();
 		return {
 			status: listed && models.length === 0 ? "no_models" : "ok",
 			models,

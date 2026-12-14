@@ -148,6 +148,46 @@ describe("Bedrock usage ledger reads", () => {
 		]);
 	});
 
+	it("counts an admin test call toward only the key it tested", async () => {
+		const db = await fixture();
+		await db.insert(tediCallCosts).values({
+			id: "test-call",
+			gatewayLogId: "provider-test:1",
+			gatewayId: "provider-test",
+			source: "key/aws-bedrock-europe:test",
+			orgId: "org-customer",
+			snapshotAt: AT,
+			model: "m",
+			provider: "aws-bedrock",
+			inputTokens: 10,
+			estimatedCostUsd: 0.1,
+			sessionType: "kernel",
+			sessionCount: 1,
+		});
+		const key = {
+			vendor: "aws-bedrock" as const,
+			accountId: ACCOUNT,
+			region: "eu-west-1",
+			secretRef: "EU",
+		};
+		const params = { organizationId: "org-customer", since: window.from };
+		expect(
+			await sumProviderKeySpend(db, {
+				...params,
+				...providerKeySpendAttribution({}, "key/aws-bedrock-europe", key),
+			}),
+		).toEqual({ costUsd: 0.35, calls: 2 });
+		expect(
+			await sumProviderKeySpend(db, {
+				...params,
+				...providerKeySpendAttribution({}, "key/aws-bedrock", {
+					...key,
+					region: "us-east-1",
+				}),
+			}),
+		).toEqual({ costUsd: 0.5, calls: 2 });
+	});
+
 	it("totals metered rows and every gateway call the account served", async () => {
 		const db = await fixture();
 		expect(
