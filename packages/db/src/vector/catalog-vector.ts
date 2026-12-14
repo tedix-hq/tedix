@@ -385,7 +385,8 @@ export async function searchCatalogApps(
 	query: string,
 	options: CatalogSearchOptions = {},
 ): Promise<CatalogSearchResult[]> {
-	const topK = options.topK ?? 20;
+	// The Workers binding rejects max_num_results above 50.
+	const topK = Math.min(options.topK ?? 20, 50);
 	const filters = buildCatalogFilter(options);
 
 	console.log(

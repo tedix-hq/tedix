@@ -107,6 +107,26 @@ async function mapCatalogVariants(
 // PROCEDURE IMPLEMENTATIONS
 // =============================================================================
 
+function catalogSearchFailureReason(error: unknown, hasClient: boolean) {
+	if (error instanceof Error) {
+		if (
+			error.name === "AiSearchNotFoundError" ||
+			error.message.includes("ai_search_not_found")
+		) {
+			return "index_missing";
+		}
+		if (
+			error.name === "TimeoutError" ||
+			/\b(?:timed out|timeout)\b/i.test(error.message)
+		) {
+			return "timeout";
+		}
+		if (error.message.includes("max_num_results"))
+			return "invalid_result_limit";
+	}
+	return hasClient ? "search_error" : "binding_error";
+}
+
 /**
  * List catalog apps with filtering and pagination
  * GET /catalog/apps
@@ -131,26 +151,33 @@ export const listCatalog = browseCatalogOs.list
 		let semanticMatches: Array<{ id: string; score: number }> | undefined;
 		let semanticSearchMs: number | undefined;
 		if (normalizedSearch) {
-			const vectorClient = createCatalogVectorClient(context.env);
-			if (vectorClient) {
-				const startedAt = Date.now();
-				try {
+			const startedAt = Date.now();
+			let vectorClient: ReturnType<typeof createCatalogVectorClient> = null;
+			try {
+				vectorClient = createCatalogVectorClient(context.env);
+				if (vectorClient) {
 					semanticMatches = await semanticSearchCatalogApps(
 						vectorClient,
 						normalizedSearch,
 						{
 							source: input.source,
 							connectorType: input.connectorType,
-							topK: Math.min(100, Math.max(40, offset + limit * 2)),
+							topK: Math.max(40, offset + limit * 2),
 						},
 					);
-				} catch (error) {
-					console.warn("[Catalog Search] AI Search unavailable; using D1", {
-						exception: safeExceptionTopology(error),
-					});
-				} finally {
-					semanticSearchMs = Date.now() - startedAt;
+				} else {
+					console.warn(
+						"[Catalog Search] AI Search unavailable; using D1 (binding_missing)",
+					);
 				}
+			} catch (error) {
+				const reason = catalogSearchFailureReason(error, vectorClient !== null);
+				console.warn(
+					`[Catalog Search] AI Search unavailable; using D1 (${reason})`,
+					{ exception: safeExceptionTopology(error) },
+				);
+			} finally {
+				semanticSearchMs = Date.now() - startedAt;
 			}
 		}
 		const { apps, total, listingRows, baseAppRows } = await withCachedCoreRead(

@@ -22,7 +22,7 @@ function clientWithSearch(
 }
 
 describe("searchCatalogApps", () => {
-	it("uses hybrid retrieval with reranking and supported metadata filters", async () => {
+	it("caps retrieval at 50 and retains reranking and metadata filters", async () => {
 		const search = vi.fn(async () => ({
 			search_query: "email automation",
 			chunks: [
@@ -50,7 +50,7 @@ describe("searchCatalogApps", () => {
 			searchCatalogApps(client, "email automation", {
 				connectorType: "MCP",
 				source: "official",
-				topK: 40,
+				topK: 72,
 			}),
 		).resolves.toEqual([
 			{
@@ -69,7 +69,7 @@ describe("searchCatalogApps", () => {
 			query: "email automation",
 			ai_search_options: {
 				retrieval: {
-					max_num_results: 40,
+					max_num_results: 50,
 					retrieval_type: "hybrid",
 					filters: { source: "official", connectorType: "MCP" },
 				},
