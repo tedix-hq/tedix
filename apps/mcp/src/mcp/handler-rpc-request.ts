@@ -1,6 +1,7 @@
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
+import { z } from "zod";
 import { createMcpLogger } from "../log";
 import type { RpcToolResult, ToolExecutionContext } from "./handler";
 import { resolveRpcOrganizationId } from "./handler-caller-scope";
@@ -25,6 +26,7 @@ import { readToolConfigExtension } from "./tool-config-extensions";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
 
 const log = createMcpLogger("mcp.tool_handler");
+const workItemIdSchema = z.uuid();
 
 interface RpcToolRequest {
 	params: Record<string, unknown>;
@@ -53,6 +55,23 @@ export async function buildRpcToolRequest(
 	} else {
 		// No paramMap — pass all input through
 		Object.assign(params, input);
+	}
+
+	// Code Mode inner calls can reach the transport without SDK input validation.
+	if (
+		transport === "rpc" &&
+		endpoint === "workItems/listEvents" &&
+		!workItemIdSchema.safeParse(params.id).success
+	) {
+		return {
+			status: 400,
+			data: {
+				code: "BAD_REQUEST",
+				error:
+					"Pass the full Work Item UUID in the id field to list its events.",
+				retryable: false,
+			},
+		};
 	}
 
 	const aggregateConfig = {

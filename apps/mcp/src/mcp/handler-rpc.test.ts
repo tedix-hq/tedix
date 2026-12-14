@@ -54,6 +54,33 @@ function headersFromFetch(
 	return input instanceof Request ? input.headers : new Headers(init?.headers);
 }
 
+it("keeps Work event reads without a valid id off the API binding", async () => {
+	const id = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
+	const input = { id, limit: 2, afterSequence: 0 };
+	const apiFetch = vi.fn(async (request: Request) => {
+		expect(await request.json()).toMatchObject({ json: input });
+		return Response.json({ json: { events: [], nextSequence: null } });
+	});
+	const context = ctx({ transport: "rpc", endpoint: "workItems/listEvents" });
+	context.env.API_SERVICE = { fetch: apiFetch } as unknown as Fetcher;
+	const handler = new ToolHandler();
+
+	for (const args of [{ limit: 2 }, { id: id.slice(0, 8), limit: 2 }]) {
+		expect(await handler.execute(args, context)).toMatchObject({
+			status: 400,
+			data: {
+				code: "BAD_REQUEST",
+				error: expect.stringContaining("in the id field"),
+				retryable: false,
+			},
+		});
+	}
+	expect(apiFetch).not.toHaveBeenCalled();
+
+	expect((await handler.execute(input, context)).status).toBe(200);
+	expect(apiFetch).toHaveBeenCalledOnce();
+});
+
 describe("native policy dispatch guard", () => {
 	it("does not send when approval verification fails and cannot send twice", async () => {
 		const apiFetch = vi.fn(async () => Response.json({ json: { ok: true } }));
