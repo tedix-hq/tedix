@@ -31,7 +31,7 @@ export const JevSettingsSchema = z.strictObject({
 	version: z.literal(1).default(1),
 	enabled: z.boolean().default(true),
 	transport: z.enum(["cloudflare", "direct"]).default("cloudflare"),
-	timeoutMs: z.number().int().min(100).max(5000).default(2000),
+	timeoutMs: z.number().int().min(100).max(5000).default(4000),
 	purposes: z
 		.strictObject({
 			contextRanking: z

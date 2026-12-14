@@ -7,7 +7,11 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { executeJevJudgment, JevMissingRateError } from "./jev-judgment";
+import {
+	executeJevJudgment,
+	JevMissingRateError,
+	resetJevTimeoutCooldowns,
+} from "./jev-judgment";
 import type { KernelExecutionAttempt } from "../rpc/routers/kernel/gateway-attribution";
 const mocks = vi.hoisted(() => ({
 	org: vi.fn(),
@@ -72,6 +76,7 @@ function execute(
 }
 beforeEach(() => {
 	vi.clearAllMocks();
+	resetJevTimeoutCooldowns();
 	mocks.org.mockResolvedValue({
 		metadata: {
 			jev: { enabled: true, purposes: { contextRanking: { enabled: true } } },
@@ -141,6 +146,27 @@ describe("shared Jev execution", () => {
 		expect(await execute({ context: {} })).toBeNull();
 		expect(await execute({ signal: AbortSignal.abort() })).toBeNull();
 		expect(mocks.call).not.toHaveBeenCalled();
+	});
+	it("skips dispatch explicitly after a provider timeout instead of aborting again", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "info").mockImplementation(() => {});
+		mocks.call.mockImplementation(async (client) => {
+			await client.authorize({ execution: identity, body: "{}" });
+			throw new Error("Jev request timed out");
+		});
+		const onUnavailable = vi.fn();
+		expect(await execute({ onUnavailable })).toBeNull();
+		expect(onUnavailable).toHaveBeenLastCalledWith("aborted_or_timeout");
+		expect(warn.mock.calls[0]![0]).toContain("elapsedMs=");
+		expect(await execute({ onUnavailable })).toBeNull();
+		expect(onUnavailable).toHaveBeenLastCalledWith("skipped_recent_timeout");
+		expect(mocks.call).toHaveBeenCalledTimes(1);
+		expect(warn).toHaveBeenCalledTimes(1);
+		await execute({
+			source: "system:other-purpose",
+			onUnavailable,
+		});
+		expect(mocks.call).toHaveBeenCalledTimes(2);
 	});
 	it("requires governed rate and admission even for default adopted purposes", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});

@@ -43,6 +43,46 @@ export class JevMissingRateError extends Error {
 	}
 }
 
+/**
+ * After a provider timeout, the same purpose skips dispatch for this long and
+ * reports `skipped_recent_timeout`. A slow provider then costs one wait per
+ * isolate and window, not one per call, and no in-flight call is aborted.
+ */
+const TIMEOUT_COOLDOWN_MS = 30_000;
+const MAX_COOLDOWN_ENTRIES = 64;
+const timeoutCooldowns = new Map<string, number>();
+
+function cooldownKey(
+	organizationId: string,
+	source: string,
+	model: string | undefined,
+	transport: string,
+) {
+	return `${organizationId}|${source}|${model ?? "default"}|${transport}`;
+}
+
+function inCooldown(key: string, now: number) {
+	const until = timeoutCooldowns.get(key);
+	if (until === undefined) return false;
+	if (until > now) return true;
+	timeoutCooldowns.delete(key);
+	return false;
+}
+
+function startCooldown(key: string, now: number) {
+	if (timeoutCooldowns.size >= MAX_COOLDOWN_ENTRIES)
+		for (const [entry, until] of timeoutCooldowns)
+			if (until <= now) timeoutCooldowns.delete(entry);
+	if (timeoutCooldowns.size >= MAX_COOLDOWN_ENTRIES)
+		timeoutCooldowns.delete(timeoutCooldowns.keys().next().value!);
+	timeoutCooldowns.set(key, now + TIMEOUT_COOLDOWN_MS);
+}
+
+/** Test seam: forget recorded timeouts. */
+export function resetJevTimeoutCooldowns() {
+	timeoutCooldowns.clear();
+}
+
 export interface JevJudgmentInput<
 	Q extends Record<string, JevQuestion>,
 > extends JevRequest<Q> {
@@ -89,6 +129,19 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 		input.onUnavailable?.(
 			signal?.aborted ? "aborted_or_timeout" : "missing_organization",
 		);
+		return null;
+	}
+	const cooldown = cooldownKey(
+		context.organizationId,
+		source,
+		model,
+		transport,
+	);
+	if (inCooldown(cooldown, Date.now())) {
+		console.info(
+			`[jev-judgment] judgment skipped reason=skipped_recent_timeout source=${source}`,
+		);
+		input.onUnavailable?.("skipped_recent_timeout");
 		return null;
 	}
 	let admitted: KernelGatewayContext | undefined;
@@ -284,14 +337,21 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 				["AbortError", "TimeoutError"].includes(error.name))
 		)
 			reason = "aborted_or_timeout";
-		console.warn(`[jev-judgment] judgment unavailable reason=${reason}`, {
-			executionId: admitted?.executionId ?? null,
-			failure:
-				error instanceof JevResponseError
-					? "provider_response"
-					: "dispatch_or_admission",
-			status: error instanceof JevResponseError ? (error.status ?? null) : null,
-		});
+		const elapsedMs = Math.round(performance.now() - callStartedAt);
+		if (error instanceof Error && error.message === "Jev request timed out")
+			startCooldown(cooldown, Date.now());
+		console.warn(
+			`[jev-judgment] judgment unavailable reason=${reason} source=${source} elapsedMs=${elapsedMs} timeoutMs=${timeoutMs}`,
+			{
+				executionId: admitted?.executionId ?? null,
+				failure:
+					error instanceof JevResponseError
+						? "provider_response"
+						: "dispatch_or_admission",
+				status:
+					error instanceof JevResponseError ? (error.status ?? null) : null,
+			},
+		);
 		if (reason === "rate_missing_rate" && input.reportMissingRate)
 			throw new JevMissingRateError();
 		if (input.reportOffMenu && error instanceof JevOffMenuError) throw error;
