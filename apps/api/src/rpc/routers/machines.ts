@@ -64,7 +64,10 @@ import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";
-import { machineReporterAccount } from "./machines-principal";
+import {
+	machineReporterAccount,
+	requireMachineGrantRunner,
+} from "./machines-principal";
 import {
 	assertTediAccess,
 	verifiedActiveUserMembership,
@@ -511,10 +514,7 @@ const restoreStateProcedure = os.restoreState
 		});
 	});
 
-/**
- * A person signed in to their own session. Grants are made and revoked only
- * by people: a tedi, an external agent or a forwarded agent call is refused.
- */
+/** A person signed in to their own session. Creating grants requires this identity. */
 async function machineGrantPerson(context: BaseContext, orgId: string) {
 	if (
 		context.authType !== "user" ||
@@ -526,7 +526,7 @@ async function machineGrantPerson(context: BaseContext, orgId: string) {
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Machine grants are made and revoked only by a signed-in member",
+			"Machine grant access requires a signed-in member",
 		);
 	const membership = await verifiedActiveUserMembership(context, orgId);
 	return {
@@ -534,6 +534,19 @@ async function machineGrantPerson(context: BaseContext, orgId: string) {
 		subject: context.user.sub,
 		admin: membership.role === "owner" || membership.role === "admin",
 	};
+}
+
+async function machineGrantActor(
+	context: BaseContext,
+	orgId: string,
+	tool: Parameters<typeof requireMachineGrantRunner>[2],
+) {
+	if (context.externalAgentPrincipalId) {
+		const runner = await requireMachineGrantRunner(context, orgId, tool);
+		return { type: "external_agent" as const, ...runner };
+	}
+	const person = await machineGrantPerson(context, orgId);
+	return { type: "user" as const, ...person };
 }
 
 const listGrantsProcedure = os.listGrants
@@ -549,7 +562,15 @@ const listGrantsProcedure = os.listGrants
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
-		const person = await machineGrantPerson(context, orgId);
+		const actor = await machineGrantActor(
+			context,
+			orgId,
+			"list_machine_grants",
+		);
+		const wanted = input.machine?.toLowerCase();
+		if (actor.machine && wanted && wanted !== actor.machine)
+			return { grants: [] };
+		const machine = actor.machine ?? wanted;
 		const at = new Date().toISOString();
 		const rows = await listMachineToolGrants(context.db, {
 			orgId,
@@ -563,24 +584,22 @@ const listGrantsProcedure = os.listGrants
 					}
 				: {}),
 		});
-		const wanted = input.machine?.toLowerCase();
 		const named = rows.filter(
 			(row) =>
 				row.granteeType === "tedi" &&
-				(wanted === undefined || row.machineName.toLowerCase() === wanted),
+				(machine === undefined || row.machineName.toLowerCase() === machine),
 		);
+		if (actor.type === "external_agent" || actor.admin)
+			return { grants: named.map((row) => toMachineToolGrant(row, at)) };
 		const owned = new Set<string>();
-		if (!person.admin)
-			for (const name of new Set(
-				named.map((row) => row.machineName.toLowerCase()),
-			))
-				if ((await machineOwner(context, orgId, name))?.id === person.id)
-					owned.add(name);
+		for (const name of new Set(
+			named.map((row) => row.machineName.toLowerCase()),
+		))
+			if ((await machineOwner(context, orgId, name))?.id === actor.id)
+				owned.add(name);
 		return {
 			grants: named
-				.filter(
-					(row) => person.admin || owned.has(row.machineName.toLowerCase()),
-				)
+				.filter((row) => owned.has(row.machineName.toLowerCase()))
 				.map((row) => toMachineToolGrant(row, at)),
 		};
 	});
@@ -668,32 +687,38 @@ const revokeGrantProcedure = os.revokeGrant
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
-		const person = await machineGrantPerson(context, orgId);
+		const actor = await machineGrantActor(
+			context,
+			orgId,
+			"revoke_machine_grant",
+		);
 		const existing = await getMachineToolGrant(context.db, {
 			orgId,
 			id: input.grantId,
 		});
 		if (
 			!existing ||
-			(!person.admin &&
-				(await machineOwner(context, orgId, existing.machineName))?.id !==
-					person.id)
+			(actor.type === "external_agent"
+				? existing.machineName.toLowerCase() !== actor.machine
+				: !actor.admin &&
+					(await machineOwner(context, orgId, existing.machineName))?.id !==
+						actor.id)
 		)
 			throw createError(ErrorCodes.NOT_FOUND, "Machine grant not found");
 		const at = new Date().toISOString();
 		const row = await revokeMachineToolGrant(context.db, {
 			orgId,
 			id: existing.id,
-			revokedBy: person.id,
+			revokedBy: actor.id,
 			at,
 		});
 		if (!row)
 			throw createError(ErrorCodes.NOT_FOUND, "Machine grant not found");
-		if (row.revokedAt === at && row.revokedBy === person.id)
+		if (row.revokedAt === at && row.revokedBy === actor.id)
 			await insertAuditEvent(context.db, {
 				organizationId: orgId,
-				actorId: person.id,
-				actorType: "user",
+				actorId: actor.id,
+				actorType: actor.type,
 				action: "machine_grant.revoked",
 				resourceType: "machine_tool_grant",
 				resourceId: row.id,

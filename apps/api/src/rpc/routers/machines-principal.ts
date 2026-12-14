@@ -1,5 +1,8 @@
+import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
-import type { BaseContext } from "../orpc";
+import { getMemberByUserId } from "@tedix/db/queries/organization-members";
+import { machineOwner } from "../../services/machine-owner";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import {
 	verifiedActiveUserMembership,
 	verifiedExternalAgent,
@@ -35,4 +38,71 @@ export async function machineReporterAccount(
 		return `user:${membership.userId}`;
 	}
 	return null;
+}
+
+/**
+ * An enrolled runner can inspect or end grants on its own Mac through the
+ * corresponding MCP tool. The enrollment records who enrolled it and which
+ * Mac it was for; neither is authority without a live session and current
+ * ownership of that Mac. The runner does not inherit the enrollee's org role.
+ */
+export async function requireMachineGrantRunner(
+	context: BaseContext,
+	orgId: string,
+	tool: "list_machine_grants" | "revoke_machine_grant",
+) {
+	const denied = () =>
+		createError(
+			ErrorCodes.FORBIDDEN,
+			"Machine grant access requires the Mac owner's active enrolled runner",
+		);
+	const scope =
+		tool === "list_machine_grants" ? "mcp:work.read" : "mcp:work.write";
+	const toolId = context.serviceBindingAuthorization?.toolId;
+	const principalId = context.externalAgentPrincipalId;
+	const sessionId = context.externalAgentSessionId;
+	const clientRecordId = context.externalAgentClientRecordId;
+	if (
+		context.authType !== "service-binding" ||
+		context.serviceBindingPrincipal !== "mcp-edge" ||
+		context.tediId ||
+		(toolId !== tool && toolId !== `tedix__${tool}`) ||
+		!(context.exchangedToken?.scopes ?? context.tediScopes)?.includes(scope) ||
+		!principalId ||
+		!sessionId ||
+		!clientRecordId
+	)
+		throw denied();
+
+	const session = await resolveAuthorizedExternalAgentMcpSession(context.db, {
+		organizationId: orgId,
+		principalId,
+		sessionId,
+		clientRecordId,
+		now: new Date().toISOString(),
+	});
+	const principal = session?.principal;
+	const name = principal?.metadata.machineName;
+	if (
+		principal?.credentialBindingType !== "aih_m2m" ||
+		principal.createdByType !== "user" ||
+		principal.metadata.provisionedBy !== "tedix-cli" ||
+		typeof name !== "string" ||
+		!name.trim()
+	)
+		throw denied();
+
+	const machine = name.trim().toLowerCase();
+	const [enroller, owner] = await Promise.all([
+		getMemberByUserId(context.db, orgId, principal.createdById),
+		machineOwner(context, orgId, machine),
+	]);
+	if (
+		enroller?.status !== "active" ||
+		enroller.kind !== "human" ||
+		!owner ||
+		owner.id !== enroller.userId
+	)
+		throw denied();
+	return { machine, id: principal.id };
 }

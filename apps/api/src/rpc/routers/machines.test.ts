@@ -29,8 +29,10 @@ import {
 	MACHINES_WRITE_SCOPE,
 } from "@tedix/api-contract/schemas/machines";
 import { createDbClient } from "@tedix/db/client";
+import { apiKeys } from "@tedix/db/schema/api-keys";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
 import {
+	externalAgentMcpCredentials,
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "@tedix/db/schema/external-agent-identity";
@@ -81,6 +83,8 @@ function fixture() {
 			organizations,
 			organizationMembers,
 			tedis,
+			apiKeys,
+			externalAgentMcpCredentials,
 			externalAgentPrincipals,
 			externalAgentSessions,
 			dispatcherHealthReports,
@@ -232,6 +236,7 @@ function fixture() {
 		store,
 		db: base.db,
 		env: base.env,
+		base,
 		person,
 		runtime,
 		report,
@@ -809,6 +814,109 @@ describe("machines", () => {
 			await owner.machines.revokeGrant({ grantId: again.grantId }),
 		).toMatchObject({ active: false });
 		await expect(run("git status")).rejects.toMatchObject(refused);
+	});
+
+	it("lets a verified MCP runner list and revoke grants only on its enrolled Mac", async () => {
+		const f = fixture();
+		// Even a runner enrolled by an org owner only manages its own Mac.
+		const owner = f.person("owner-subject");
+		await f.report(owner, { machineTools: ["read_file"] });
+		await f.report(owner, {
+			reporterId: "reporter-2",
+			machineName: "Laptop",
+			machineTools: ["read_file"],
+		});
+		const input = { tediId: "tedi-1", tool: "read_file" as const };
+		const studio = await owner.machines.createGrant({
+			...input,
+			machine: "Studio",
+		});
+		const laptop = await owner.machines.createGrant({
+			...input,
+			machine: "Laptop",
+		});
+		await f.db.update(externalAgentPrincipals).set({
+			credentialBindingType: "aih_m2m",
+			createdById: "owner-subject",
+			metadata: { provisionedBy: "tedix-cli", machineName: "STUDIO" },
+		});
+		const clientRecordId = "session:cli";
+		await f.db.insert(externalAgentMcpCredentials).values({
+			id: "credential",
+			organizationId: ORG,
+			principalId: AGENT,
+			sessionId: AGENT_SESSION,
+			clientRecordId,
+			mcpServerId: "server",
+			mcpServerUrl: "https://example.test/mcp",
+			issuedAt: new Date().toISOString(),
+			expiresAt: new Date(Date.now() + 60_000).toISOString(),
+		});
+		const throughMcp = (tool: string, overrides: Record<string, string> = {}) =>
+			createRouterClient(router, {
+				context: {
+					...f.base,
+					organizationId: ORG,
+					serviceBindingPrincipal: "mcp-edge",
+					headers: new Headers({
+						"X-Service-Binding": "true",
+						"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+						"X-Tedix-External-Agent-Principal-Id": AGENT,
+						"X-Tedix-External-Agent-Session-Id": AGENT_SESSION,
+						"X-Tedix-External-Agent-Client-Record-Id": clientRecordId,
+						"X-Tedix-Mcp-Tool-Id": `tedix__${tool}`,
+						"X-Tedix-Tedi-Scopes": "mcp:work.read mcp:work.write",
+						...overrides,
+					}),
+				} satisfies BaseContext,
+			}).machines;
+		const list = () => throughMcp("list_machine_grants");
+		const revoke = () => throughMcp("revoke_machine_grant");
+		expect((await list().listGrants({})).grants).toEqual([studio]);
+		expect((await list().listGrants({ machine: "Laptop" })).grants).toEqual([]);
+		await expect(
+			revoke().revokeGrant({ grantId: laptop.grantId }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		const refused = { code: "FORBIDDEN" };
+		await expect(
+			throughMcp("revoke_machine_grant", {
+				"X-Tedix-Tedi-Scopes": "mcp:work.read",
+			}).revokeGrant({ grantId: studio.grantId }),
+		).rejects.toMatchObject(refused);
+		await expect(
+			list().revokeGrant({ grantId: studio.grantId }),
+		).rejects.toMatchObject(refused);
+		await expect(
+			throughMcp("create_machine_grant").createGrant({
+				...input,
+				machine: "Studio",
+			}),
+		).rejects.toMatchObject(refused);
+		expect(
+			await revoke().revokeGrant({ grantId: studio.grantId }),
+		).toMatchObject({
+			grantId: studio.grantId,
+			active: false,
+		});
+		expect((await list().listGrants({})).grants).toEqual([]);
+		expect(
+			f.sqlite
+				.prepare(
+					"SELECT actor_id, actor_type FROM audit_events WHERE action = 'machine_grant.revoked'",
+				)
+				.get(),
+		).toEqual({ actor_id: AGENT, actor_type: "external_agent" });
+		await f.db
+			.update(externalAgentPrincipals)
+			.set({ createdById: "member-subject" });
+		await expect(list().listGrants({})).rejects.toMatchObject(refused);
+		await f.db
+			.update(externalAgentPrincipals)
+			.set({ createdById: "owner-subject" });
+		await f.db.update(externalAgentSessions).set({ status: "ended" });
+		await expect(list().listGrants({})).rejects.toMatchObject(refused);
 	});
 
 	it("allows only the command requester to control it and stops a pending command before claim", async () => {
