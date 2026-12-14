@@ -325,7 +325,7 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		name: "heartbeat_work_attempt",
 		remoteName: "heartbeat_work_attempt",
 		description:
-			"Heartbeat the exact active attempt fence; stale or expired attempts are rejected.",
+			"A CONFLICT (STALE_ATTEMPT) response is terminal for this Attempt: stop this run immediately and never call this heartbeat again for it. Read the Work Item before requesting a new Attempt.",
 		inputSchema: HEARTBEAT_ATTEMPT_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "workItems/heartbeatAttempt",
