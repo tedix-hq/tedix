@@ -77,7 +77,7 @@ const ImageGenerationInput = z.object({
 		.string()
 		.optional()
 		.describe(
-			"Optional Gemini image model override; defaults to tenant/platform config",
+			"Optional image model from the organization's gateway in Settings > Providers",
 		),
 	seed: z
 		.number()

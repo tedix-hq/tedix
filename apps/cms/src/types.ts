@@ -1,3 +1,7 @@
+import type {
+	CmsGenerationInput,
+	CmsGenerationResult,
+} from "@tedix/api-contract/schemas/cms-generation";
 import type { SiteBuilderSandboxRuntime } from "./container/site-builder-sandbox";
 import type { CmsDeployWorkflowParams } from "./agent/deploy-admission";
 import type { ImageGenerationWorkflowParams } from "./agent/image-generation-workflow";
@@ -7,7 +11,9 @@ import type { CmsPlatformHostEnv } from "./platform-hosts";
 export type ArtifactsBinding = Pick<Artifacts, "get" | "create">;
 
 export interface AppBindings extends CmsPlatformHostEnv {
-	API_SERVICE: Fetcher;
+	API_SERVICE: Fetcher & {
+		generateCmsModel(input: CmsGenerationInput): Promise<CmsGenerationResult>;
+	};
 	SITE_BUILDER_SANDBOX: DurableObjectNamespace<SiteBuilderSandboxRuntime>;
 	DB: D1Database;
 	SITE_BUILDER_STORAGE: R2Bucket;
@@ -23,29 +29,6 @@ export interface AppBindings extends CmsPlatformHostEnv {
 	CF_ACCOUNT_ID: string;
 	PLATFORM_SERVICE_TOKEN?: string;
 	CMS_INTERNAL_AUTH_TOKEN?: string;
-	GEMINI_API_KEY: string;
-	/**
-	 * Required AI Gateway attribution/observability for Gemini blog generation.
-	 * The tool fails closed when any value is absent; it never calls the provider
-	 * directly.
-	 */
-	AI_GATEWAY_ACCOUNT_ID?: string;
-	AI_GATEWAY_ID?: string;
-	CF_AI_GATEWAY_TOKEN?: string;
-	/**
-	 * Workers AI binding. Carries the AI Gateway request for every provider
-	 * listed in `AI_GATEWAY_BINDING_PROVIDERS` — see
-	 * `@tedix/workers-ai/gateway-transport`. Opt a provider out through that
-	 * allowlist, never by removing this binding.
-	 */
-	AI?: Ai;
-	/**
-	 * Comma-separated allowlist of AI Gateway provider segments served by an
-	 * in-account gateway, which therefore ride the Workers AI binding instead of
-	 * public HTTPS. Listing `google-ai-studio` routes Gemini blog generation over
-	 * the binding.
-	 */
-	AI_GATEWAY_BINDING_PROVIDERS?: string;
 	/**
 	 * JSON map of org-slug → Emdash PAT (ec_pat_...) for service-to-service CMS calls.
 	 * Used when the forwarded auth is an API key rather than a Descope user JWT.

@@ -71,8 +71,13 @@ A subset of read-mostly tools (`SANDBOX_FREE_CMS_PROXY_TOOLS` in
 `src/agent/cms-proxy-runtime.ts`) can be served without spinning up the
 sandbox container, via `callSandboxFreeCmsProxyTool` in `src/agent/cms-proxy.ts`.
 
-`src/agent/blog-generation.ts` adds Gemini-backed MCP tools for generating
-blog posts (with FAQ items) through the CMS REST proxy.
+To generate blog posts or editorial images, configure an organization gateway
+in Settings > Providers and list the models it serves. Set the organization's
+background model to the text route `gateway/<name>/<model>`. Pass the image
+route in the image tool's `model` field or save it in the site's image generation
+defaults. The text model must support JSON output. The image model must return
+inline images from Chat Completions using the `image` output modality.
+Generation runs on the organization's gateway and counts toward its spend limit.
 
 ## HTTP Routes
 
@@ -126,11 +131,11 @@ Workflow's own instance status, so `mapWorkflowStatus`/
 | `DEPLOY_WORKFLOW`           | Workflow                   | `DeployWorkflow`                                                |
 | `IMAGE_GENERATION_WORKFLOW` | Workflow                   | `ImageGenerationWorkflow`                                       |
 | `CMS_DISPATCH`              | Service binding            | The CMS runtime Worker that serves built tenant sites           |
+| `API_SERVICE`               | Service binding            | Admits CMS generation through the site owner’s Providers        |
 
 Required secrets (`bindings.secret()`): `DESCOPE_PROJECT_ID`,
 `DESCOPE_BASE_URL`, `DESCOPE_MANAGEMENT_KEY`, `CF_ACCOUNT_ID`,
-`PLATFORM_SERVICE_TOKEN`,
-`CMS_INTERNAL_AUTH_TOKEN`, `GEMINI_API_KEY`, `CF_AI_GATEWAY_TOKEN`.
+`PLATFORM_SERVICE_TOKEN`, `CMS_INTERNAL_AUTH_TOKEN`.
 
 ## Development
 

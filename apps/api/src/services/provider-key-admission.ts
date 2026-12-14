@@ -400,6 +400,7 @@ export async function admitGatewayProvider(input: {
 	organizationId: string;
 	identity: ProviderExecutionIdentity;
 	now: number;
+	expectedBaseUrl?: string;
 }): Promise<ProviderKeyAdmission> {
 	if (
 		input.identity.provider !== "tenant" ||
@@ -421,6 +422,8 @@ export async function admitGatewayProvider(input: {
 	if (
 		!found ||
 		!identity ||
+		(input.expectedBaseUrl !== undefined &&
+			found.baseUrl !== input.expectedBaseUrl) ||
 		identity.providerOrigin !== input.identity.providerOrigin ||
 		identity.deployment !== input.identity.deployment
 	)

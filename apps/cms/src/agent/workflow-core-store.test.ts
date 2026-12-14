@@ -1,5 +1,5 @@
 import { AsyncResource } from "node:async_hooks";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createCoreStore } from "@tedix/db/core-store/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOrganizationBySlug } from "@tedix/db/queries/organizations";
@@ -10,7 +10,6 @@ import { expect, it, vi } from "vite-plus/test";
 import { DeployWorkflow } from "./deploy-workflow";
 import { ImageGenerationWorkflow } from "./image-generation-workflow";
 import { withExactCmsSiteRestorePermit } from "./cms-restore-permit";
-import { requireUnrestrictedCmsModels } from "./data-residency";
 import { mediaUpload } from "./cms-proxy-media";
 import { callCmsRest } from "./cms-proxy-rest";
 
@@ -43,15 +42,6 @@ vi.mock("./deploy-staging", async (original) => ({
 	...(await original<typeof import("./deploy-staging")>()),
 	cleanupStagedBundle: vi.fn(async () => 1),
 }));
-vi.mock("./data-residency", () => ({ requireUnrestrictedCmsModels: vi.fn() }));
-vi.mock("@tedix/db/queries/tedi-usage", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/tedi-usage")>()),
-	getProviderSpendWindowTotals: vi.fn(async () => ({
-		costUsd: 0,
-		unpricedCalls: 0,
-	})),
-	insertCallCosts: vi.fn(),
-}));
 vi.mock("./cms-proxy-media", () => ({ mediaUpload: vi.fn() }));
 vi.mock("./cms-proxy-rest", () => ({ callCmsRest: vi.fn() }));
 
@@ -64,18 +54,20 @@ it.each(["d1", "postgres"] as const)(
 		const close = vi.fn(async () => {});
 		try {
 			if (pg) {
-				const migrations = new URL(
-					"../../../../packages/db/drizzle-pg/",
-					import.meta.url,
-				);
-				for (const directory of readdirSync(migrations).sort()) {
-					if (!/^\d/.test(directory)) continue;
-					const migration = readFileSync(
-						new URL(`${directory}/migration.sql`, migrations),
-						"utf8",
+				const migration = readFileSync(
+					new URL(
+						"../../../../packages/db/drizzle-pg/20261125174940_core/migration.sql",
+						import.meta.url,
+					),
+					"utf8",
+				).split("--> statement-breakpoint");
+				// These are the only tables read by the scoped step callbacks.
+				for (const table of ["organizations", "cms_sites"]) {
+					const ddl = migration.find((sql) =>
+						sql.trimStart().startsWith(`CREATE TABLE "${table}" (`),
 					);
-					for (const sql of migration.split("--> statement-breakpoint"))
-						await pg.engine.exec(sql);
+					if (!ddl) throw new Error(`Missing Postgres fixture table ${table}`);
+					await pg.engine.exec(ddl);
 				}
 				vi.mocked(createCoreStore).mockResolvedValue({ db: pg.db, close });
 			}
@@ -87,6 +79,14 @@ it.each(["d1", "postgres"] as const)(
 				CORE_STORE: dialect,
 				DB: sqlite ? createD1Facade(sqlite) : undefined,
 				SITE_BUILDER_STORAGE: { get: async () => null, put: async () => {} },
+				API_SERVICE: {
+					generateCmsModel: vi.fn(async () => ({
+						modality: "image",
+						model: "tenant-image-deployment",
+						mimeType: "image/png",
+						dataBase64: "aW1hZ2U=",
+					})),
+				},
 			};
 			const query = async () => {
 				expect(
@@ -99,7 +99,6 @@ it.each(["d1", "postgres"] as const)(
 					return operation();
 				},
 			);
-			vi.mocked(requireUnrestrictedCmsModels).mockImplementation(query);
 			vi.mocked(mediaUpload).mockImplementation(async () => {
 				await query();
 				return {
@@ -126,22 +125,6 @@ it.each(["d1", "postgres"] as const)(
 					],
 				};
 			});
-			vi.stubGlobal(
-				"fetch",
-				vi.fn(async () =>
-					Response.json({
-						candidates: [
-							{
-								content: {
-									parts: [
-										{ inlineData: { mimeType: "image/png", data: "aW1hZ2U=" } },
-									],
-								},
-							},
-						],
-					}),
-				),
-			);
 			const steps: string[] = [];
 			const step = {
 				do: async (
@@ -193,12 +176,24 @@ it.each(["d1", "postgres"] as const)(
 						payload: {
 							orgSlug: "example",
 							prompt: "A landscape",
+							model: "gateway/example/editorial-image",
 							attachTo: { collection: "posts", id: "item" },
 						},
 					} as never,
 					step as never,
 				),
-			).toMatchObject({ media: { id: "media" }, attached: { id: "item" } });
+			).toMatchObject({
+				model: "tenant-image-deployment",
+				media: { id: "media" },
+				attached: { id: "item" },
+			});
+			expect(env.API_SERVICE.generateCmsModel).toHaveBeenCalledWith(
+				expect.objectContaining({
+					modality: "image",
+					orgSlug: "example",
+					model: "gateway/example/editorial-image",
+				}),
+			);
 			expect(steps).toEqual([
 				"load-candidate",
 				"stage-candidate",
@@ -208,10 +203,9 @@ it.each(["d1", "postgres"] as const)(
 				"upload-media",
 				"attach-to-content",
 			]);
-			if (pg) expect(close).toHaveBeenCalledTimes(steps.length);
+			if (pg) expect(close).toHaveBeenCalledTimes(steps.length - 1);
 			if (pg) expect(pending).toHaveLength(2);
 		} finally {
-			vi.unstubAllGlobals();
 			engine.emitDestroy();
 			sqlite?.close();
 			await pg?.close();

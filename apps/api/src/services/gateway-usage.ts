@@ -1,3 +1,4 @@
+import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
 import {
 	gatewayProviderOfRef,
 	VENDOR_KEY_ORIGINS,
@@ -14,6 +15,7 @@ import {
 	computeCost,
 	type ProviderTokenUsage,
 } from "@tedix/db/utils/model-pricing";
+import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import { estimateModelsDevCost } from "./models-dev-catalog";
 import { buildTenantPaidCallRow } from "./tenant-paid-usage";
 
@@ -82,8 +84,9 @@ export async function estimateGatewayCost(
  * and the gateway model's saved prices otherwise.
  */
 export async function recordGatewayUsage(
-	env: CoreStoreEnv,
+	env: CoreStoreEnv & { D1_REQUESTS?: AnalyticsEngineDataset },
 	input: RecordGatewayUsageInput,
+	options?: { cmsModality: "text" | "image" },
 ): Promise<{ recorded: boolean }> {
 	const db = coreQueryDb(env);
 	const [execution] = await getProviderExecutionsByIds(db, [input.executionId]);
@@ -115,23 +118,32 @@ export async function recordGatewayUsage(
 				},
 			).catch(() => null)
 		: null;
-	const rows = await insertCallCosts(coreDb(env), [
-		buildTenantPaidCallRow({
-			organizationId: execution.organizationId,
-			tediId: execution.tediId,
-			runId: execution.runId,
-			workItemId: execution.workItemId,
-			executionId: execution.id,
-			embeddedAttribution: execution.embeddedAttribution,
-			requestModel: execution.requestModel,
-			upstreamModelId: execution.deployment,
-			providerOrigin: execution.providerOrigin,
-			usage: input.usage,
-			estimate,
-			success: input.success,
-			occurredAt: input.occurredAt,
-			callDurationMs: input.callDurationMs,
-		}),
-	]);
+	const row = buildTenantPaidCallRow({
+		organizationId: execution.organizationId,
+		tediId: execution.tediId,
+		runId: execution.runId,
+		workItemId: execution.workItemId,
+		executionId: execution.id,
+		embeddedAttribution: execution.embeddedAttribution,
+		requestModel: execution.requestModel,
+		upstreamModelId: execution.deployment,
+		providerOrigin: execution.providerOrigin,
+		usage: input.usage,
+		estimate,
+		success: input.success,
+		occurredAt: input.occurredAt,
+		callDurationMs: input.callDurationMs,
+	});
+	if (options) {
+		row.usageKind =
+			options.cmsModality === "image" ? "image_generation" : "text_generation";
+		if (options.cmsModality === "image") {
+			row.usageUnit = "images";
+			row.usageQuantity = 1;
+		}
+	}
+	const rows = await insertCallCosts(coreDb(env), [row]);
+	if (options)
+		emitCallCostDataPoints(env.D1_REQUESTS, rows.map(callCostAnalyticsEvent));
 	return { recorded: rows.length > 0 };
 }

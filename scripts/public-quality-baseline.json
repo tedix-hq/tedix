@@ -25,8 +25,6 @@
 		"apps/cms-runtime/src/marketing.ts\tconfig-hardcoded-product-host",
 		"apps/cms-runtime/src/tenant-cache-key.ts\tconfig-hardcoded-product-host",
 		"apps/cms-runtime/src/tenant-egress-policy.ts\tconfig-hardcoded-product-host",
-		"apps/cms/src/agent/blog-generation.ts\tconfig-hardcoded-model-id",
-		"apps/cms/src/agent/image-generation-workflow.ts\tconfig-hardcoded-model-id",
 		"apps/docs/src/ai-search.ts\tconfig-hardcoded-model-id",
 		"apps/docs/src/authoring.ts\tconfig-hardcoded-email",
 		"apps/mcp/src/mcp/aggregate-tedis-email.ts\tconfig-hardcoded-email",

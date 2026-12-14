@@ -100,8 +100,7 @@ export function buildSiteBuilderMcpServer(
 		registerCmsProxyTools(server, cmsCtx);
 		registerBlogGenerationTool(server, {
 			cms: cmsCtx,
-			geminiApiKey: ctx.geminiApiKey,
-			geminiGateway: ctx.geminiGateway,
+			generateModel: ctx.generateModel,
 		});
 		const toolCount = Object.keys(
 			(server as any)._registeredTools ?? {},

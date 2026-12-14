@@ -487,6 +487,18 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Generate for an active CMS site through its organization's Providers. */
+	async generateCmsModel(
+		input: import("@tedix/api-contract/schemas/cms-generation").CmsGenerationInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/cms-generation").CmsGenerationResult
+	> {
+		return this.withStore(async () => {
+			const { generateCmsModel } = await import("./services/cms-generation");
+			return generateCmsModel(this.env, input);
+		});
+	}
+
 	/** Record the usage of a workspace chat call to the organization's own gateway. */
 	async recordGatewayUsage(
 		input: import("@tedix/api-contract/schemas/runtime-entitlements").RecordGatewayUsageInput,

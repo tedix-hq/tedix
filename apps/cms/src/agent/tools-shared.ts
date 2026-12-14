@@ -355,10 +355,7 @@ export interface SiteBuilderToolContext {
 	internalAuthToken?: string;
 	/** Service binding to the CMS dispatch worker. */
 	cmsDispatch?: Fetcher;
-	/** Gemini key for Site Builder-owned AI generation tools. */
-	geminiApiKey?: string;
-	/** AI Gateway routing for the Gemini blog-generation tool (google-ai-studio provider). */
-	geminiGateway?: import("./blog-generation").GeminiGatewayConfig;
+	generateModel: import("../types").AppBindings["API_SERVICE"]["generateCmsModel"];
 	/** R2 bucket containing deployed tenant bundles and hot theme assets. */
 	bundlesBucket: R2Bucket;
 	/** Cloudflare Artifacts binding for Git-backed tenant theme source repos. */

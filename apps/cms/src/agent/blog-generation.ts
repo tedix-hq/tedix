@@ -1,8 +1,5 @@
 import type { McpServer } from "@tedix/mcp-shared/server";
-import {
-	type AiGatewayTransport,
-	resolveAiGatewayTransport,
-} from "@tedix/workers-ai/gateway-transport";
+import type { AppBindings } from "../types";
 import * as z from "zod";
 import { type CmsProxyContext } from "./cms-proxy-runtime";
 import { callCmsRest } from "./cms-proxy-rest";
@@ -19,15 +16,6 @@ type ToolResult = {
 	isError?: true;
 };
 
-interface GeminiResponse {
-	candidates?: Array<{
-		content?: {
-			parts?: Array<{ text?: string }>;
-		};
-	}>;
-	error?: { message?: string };
-}
-
 interface GeneratedFaqItem {
 	question: string;
 	answer: string;
@@ -41,66 +29,9 @@ interface GeneratedBlogPost {
 	faq?: GeneratedFaqItem[];
 }
 
-export interface GeminiGatewayConfig {
-	beforeSend?: () => Promise<void>;
-	accountId?: string;
-	gatewayId?: string;
-	token?: string;
-	/**
-	 * Workers AI binding. When `bindingProviders` lists `google-ai-studio` this
-	 * carries the gateway request instead of public HTTPS + token. Opt a provider
-	 * out through `bindingProviders`, never by unbinding `AI`.
-	 */
-	binding?: Ai;
-	/** `AI_GATEWAY_BINDING_PROVIDERS` — see `@tedix/workers-ai/gateway-transport`. */
-	bindingProviders?: string;
-}
-
 interface BlogGenerationContext {
 	cms: CmsProxyContext;
-	geminiApiKey?: string;
-	geminiGateway?: GeminiGatewayConfig;
-}
-
-/** Blog generation is cost-attributed only when it traverses the authenticated gateway. */
-export function requireGeminiGateway(
-	gw?: GeminiGatewayConfig,
-): AiGatewayTransport {
-	const gatewayId = gw?.gatewayId?.trim();
-	const transport = gatewayId
-		? resolveAiGatewayTransport(
-				{
-					AI: gw?.binding,
-					AI_GATEWAY_ACCOUNT_ID: gw?.accountId,
-					CF_AI_GATEWAY_TOKEN: gw?.token,
-					AI_GATEWAY_BINDING_PROVIDERS: gw?.bindingProviders,
-				},
-				gatewayId,
-				"google-ai-studio",
-			)
-		: null;
-	if (!transport) {
-		throw new Error(
-			"AI Gateway is required for Gemini blog generation; configure AI_GATEWAY_ACCOUNT_ID, AI_GATEWAY_ID, and either AI_GATEWAY_BINDING_PROVIDERS (with the AI binding) or CF_AI_GATEWAY_TOKEN.",
-		);
-	}
-	return transport;
-}
-
-function geminiUrl(transport: AiGatewayTransport, model: string): string {
-	return `${transport.providerRoot}/v1/models/${model}:generateContent`;
-}
-
-function geminiHeaders(
-	apiKey: string,
-	transport: AiGatewayTransport,
-): Record<string, string> {
-	return {
-		"Content-Type": "application/json",
-		"x-goog-api-key": apiKey,
-		// On the binding transport this is the pre-authenticated sentinel.
-		"cf-aig-authorization": `Bearer ${transport.authorization}`,
-	};
+	generateModel: AppBindings["API_SERVICE"]["generateCmsModel"];
 }
 
 interface PortableSpan {
@@ -195,23 +126,13 @@ export function registerBlogGenerationTool(
 		{
 			title: "Generate Blog Post",
 			description:
-				"Generate a GEO/AEO-oriented blog post with Gemini. Optionally creates a full draft in this tenant CMS and writes native Emdash SEO metadata.",
+				"Generate a GEO/AEO-oriented blog post with the organization's configured model. Optionally creates a full draft in this tenant CMS and writes native Emdash SEO metadata.",
 			inputSchema: schema(GenerateBlogPostInput),
 		},
 		async (rawArgs: any) => {
 			const args = GenerateBlogPostInput.parse(rawArgs);
-			if (!ctx.geminiApiKey) {
-				return errorResult(
-					"GEMINI_API_KEY is not configured on CMS. Add it as a cms Worker secret before using generate_blog_post_ai.",
-				);
-			}
-
 			try {
-				const generated = await generateBlogPost(
-					ctx.geminiApiKey,
-					args,
-					ctx.geminiGateway,
-				);
+				const generated = await generateBlogPost(ctx, args);
 				const slug = args.slug?.trim() ? slugify(args.slug) : generated.slug;
 				const seoTitle = args.seoTitle?.trim() || generated.title;
 				const seoDescription =
@@ -303,9 +224,8 @@ export function registerBlogGenerationTool(
 }
 
 async function generateBlogPost(
-	apiKey: string,
+	ctx: BlogGenerationContext,
 	input: GenerateBlogPostArgs,
-	gateway?: GeminiGatewayConfig,
 ): Promise<GeneratedBlogPost> {
 	const competitorBlock = input.competitorContent
 		.map((c, i) => {
@@ -340,45 +260,15 @@ async function generateBlogPost(
 		competitorBlock || "(none provided)",
 	].join("\n");
 
-	const model = "gemini-2.5-flash";
-	const transport = requireGeminiGateway(gateway);
-	await gateway?.beforeSend?.();
-	const resp = await transport.fetch(geminiUrl(transport, model), {
-		method: "POST",
-		headers: geminiHeaders(apiKey, transport),
-		body: JSON.stringify({
-			systemInstruction: {
-				role: "system",
-				parts: [{ text: systemPrompt }],
-			},
-			contents: [
-				{
-					role: "user",
-					parts: [{ text: userPrompt }],
-				},
-			],
-			generationConfig: {
-				temperature: 0.6,
-				responseMimeType: "application/json",
-				maxOutputTokens: 16000,
-			},
-		}),
+	const result = await ctx.generateModel({
+		modality: "text",
+		orgSlug: ctx.cms.orgSlug,
+		system: systemPrompt,
+		prompt: userPrompt,
 	});
-
-	if (!resp.ok) {
-		const text = await resp.text().catch(() => "");
-		throw new Error(
-			`Gemini ${model} failed (${resp.status}): ${text.slice(0, 300)}`,
-		);
-	}
-
-	const json = (await resp.json()) as GeminiResponse;
-	if (json.error) {
-		throw new Error(`Gemini error: ${json.error.message ?? "unknown"}`);
-	}
-
-	const text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-	if (!text) throw new Error("Gemini returned empty content");
+	if (result.modality !== "text")
+		throw new Error("CMS model returned an unexpected response");
+	const text = result.text;
 
 	const parsed = parseGeneratedJson(text);
 	const title = parsed.title?.trim() || input.keyword;

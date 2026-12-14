@@ -5,7 +5,6 @@ import {
 	type CmsHumanAuthResolution,
 } from "./agent/cms-human-auth";
 import type { CmsProxyContext } from "./agent/cms-proxy-runtime";
-import { requireUnrestrictedCmsModels } from "./agent/data-residency";
 import { type DeployContext, listVersions, rollback } from "./agent/deploy";
 import { startCmsDeployWorkflow } from "./agent/deploy-admission";
 import {
@@ -165,15 +164,7 @@ export async function buildSiteBuilderContext(
 		isPlatformAdmin: auth.platformAdmin,
 		mediaMaintenanceAuthorized: auth.platformAdmin || auth.cmsMaintenance,
 		cmsDispatch: env.CMS_DISPATCH,
-		geminiApiKey: env.GEMINI_API_KEY,
-		geminiGateway: {
-			beforeSend: () => requireUnrestrictedCmsModels(coreQueryDb(env), orgSlug),
-			accountId: env.AI_GATEWAY_ACCOUNT_ID,
-			gatewayId: env.AI_GATEWAY_ID,
-			token: env.CF_AI_GATEWAY_TOKEN,
-			binding: env.AI,
-			bindingProviders: env.AI_GATEWAY_BINDING_PROVIDERS,
-		},
+		generateModel: (input) => env.API_SERVICE.generateCmsModel(input),
 		db: coreQueryDb(env),
 		getSandboxForOrg: (slug: string) => {
 			assertOrgOperationAllowed(slug, "open sandbox for");

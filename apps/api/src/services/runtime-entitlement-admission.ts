@@ -342,6 +342,10 @@ export async function authorizeRuntimeInference(
 						organizationId: input.request.organizationId,
 						identity,
 						now,
+						expectedBaseUrl:
+							input.plane !== "remote_runtime"
+								? input.providerSource?.gatewayBaseUrl
+								: undefined,
 						// A call pinned to one own key (its provider id) stays on it.
 						pin:
 							pinnedKey ??
