@@ -2,9 +2,16 @@ export class ResponseSelectionError extends Error {}
 
 export function readResponseFields(
 	input: Record<string, unknown>,
+	allowArrayNotation = false,
 ): string[] | undefined {
 	if (!Object.hasOwn(input, "_fields")) return undefined;
-	const fields = input._fields;
+	let fields = input._fields;
+	if (allowArrayNotation && Array.isArray(fields)) {
+		// Dotted paths already traverse arrays, so events[].id means events.id.
+		fields = fields.map((path: unknown) =>
+			typeof path === "string" ? path.replace(/\[\](?=\.|$)/g, "") : path,
+		);
+	}
 	if (
 		!Array.isArray(fields) ||
 		fields.some(

@@ -109,10 +109,10 @@ export function workReadFields(
 const projectedTools = new WeakMap<AppTool, AppTool>();
 const sourceOutputSchemas = new WeakMap<ToolJsonSchema, ToolJsonSchema>();
 const detailSchema = {
-	type: "string",
-	enum: ["compact", "full", "summary"],
+	type: ["string", "null"],
+	enum: ["compact", "full", "summary", null],
 	description:
-		'Work reads are compact by default. "summary" also selects compact. Pass "full" for the original response, including Work event payloads.',
+		'Work reads are compact by default. Null uses the default, and "summary" selects compact. Pass "full" for the original response, including Work event payloads.',
 };
 
 export function workReadSourceOutputSchema(tool: AppTool) {
@@ -124,10 +124,10 @@ export function readWorkDetail(
 	detail: unknown,
 ): "compact" | "full" | undefined {
 	if (detail === "summary") return "compact";
-	if (detail === undefined || detail === "compact" || detail === "full")
-		return detail;
+	if (detail == null) return undefined;
+	if (detail === "compact" || detail === "full") return detail;
 	throw new ResponseSelectionError(
-		'detail must be "compact", "summary", or "full"',
+		'detail must be "compact", "summary", "full", or null',
 	);
 }
 

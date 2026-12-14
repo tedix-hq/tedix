@@ -2,6 +2,11 @@ import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { copyCatalogTool } from "./catalog-projection";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { ChooseWorkToolResultSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
+import {
+	ListWorkAttemptCliProjectionResultSchema,
+	WorkAttemptCliRowSchema,
+} from "@tedix/api-contract/schemas/work-cli-projections";
+import * as z from "zod";
 import { zodToStructuredOutputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import { createGatewayLedgerApi } from "../../test/gateway-ledger";
 import { createMcpServer } from "@tedix/mcp-shared/server";
@@ -202,7 +207,32 @@ describe("Work tool handler errors", () => {
 		});
 	});
 
-	it("returns compact Work events for summary detail", async () => {
+	it.each(["summary", null])(
+		"returns compact Work events for %s detail",
+		async (detail) => {
+			const agent = makeAgent({
+				status: 200,
+				data: {
+					events: [{ id: "event-1", payload: { summary: "Work started" } }],
+					nextSequence: null,
+				},
+			});
+			const tool: AppTool = {
+				...makeTool(),
+				toolId: "tedix__list_work_item_events",
+				config: { transport: "rpc", endpoint: "workItems/listEvents" },
+			};
+
+			const result = await executeTool(agent, tool, { detail }, options);
+
+			expect(result.structuredContent).toEqual({
+				events: [{ id: "event-1" }],
+				nextSequence: null,
+			});
+		},
+	);
+
+	it("selects event fields using explicit array notation", async () => {
 		const agent = makeAgent({
 			status: 200,
 			data: {
@@ -210,22 +240,18 @@ describe("Work tool handler errors", () => {
 				nextSequence: null,
 			},
 		});
-		const tool: AppTool = {
-			...makeTool(),
-			toolId: "tedix__list_work_item_events",
-			config: { transport: "rpc", endpoint: "workItems/listEvents" },
-		};
-
 		const result = await executeTool(
 			agent,
-			tool,
-			{ detail: "summary" },
+			{
+				...makeTool(),
+				toolId: "tedix__list_work_item_events",
+				config: { transport: "rpc", endpoint: "workItems/listEvents" },
+			},
+			{ _fields: ["events[].payload.summary"] },
 			options,
 		);
-
 		expect(result.structuredContent).toEqual({
-			events: [{ id: "event-1" }],
-			nextSequence: null,
+			events: [{ payload: { summary: "Work started" } }],
 		});
 	});
 
@@ -247,7 +273,7 @@ describe("Work tool handler errors", () => {
 		expect(result).toMatchObject({
 			isError: true,
 			structuredContent: {
-				error: 'detail must be "compact", "summary", or "full"',
+				error: 'detail must be "compact", "summary", "full", or null',
 			},
 			_meta: {
 				"tedix/error": {
@@ -296,6 +322,59 @@ describe("Work tool handler errors", () => {
 			if (featuresDeclared)
 				expect(result.structuredContent).toHaveProperty("features", features);
 			else expect(result.structuredContent).not.toHaveProperty("features");
+			expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
+		},
+	);
+
+	it.each([false, true])(
+		"returns Attempt CLI rows in the advertised shape (checkout repository declared: %s)",
+		async (repositoryDeclared) => {
+			const at = "2026-12-13T14:38:07.000Z";
+			const row = {
+				id: "00000000-0000-4000-8000-000000000001",
+				attemptNumber: 1,
+				runtimeState: "running",
+				outcome: null,
+				executorType: "external_agent",
+				executorId: "agent",
+				externalSessionKey: null,
+				startedAt: at,
+				heartbeatAt: at,
+				expiresAt: null,
+				finishedAt: null,
+				summary: null,
+			};
+			const checkoutRepository = "example/web";
+			const agent = makeAgent({
+				status: 200,
+				data: { data: [{ ...row, checkoutRepository }], nextCursor: null },
+			});
+			const schema = repositoryDeclared
+				? ListWorkAttemptCliProjectionResultSchema
+				: ListWorkAttemptCliProjectionResultSchema.extend({
+						data: z
+							.array(WorkAttemptCliRowSchema.omit({ checkoutRepository: true }))
+							.max(100),
+					});
+			const result = await executeTool(
+				agent,
+				{
+					...makeTool(),
+					toolId: "tedix__list_work_attempt_cli_rows",
+					config: {
+						transport: "rpc",
+						endpoint: "workItems/listAttemptCliProjection",
+					},
+					schemaSource: "orpc",
+					outputSchema: zodToStructuredOutputJsonSchema(schema),
+				},
+				{},
+				options,
+			);
+			expect(result.structuredContent).toEqual({
+				data: [repositoryDeclared ? { ...row, checkoutRepository } : row],
+				nextCursor: null,
+			});
 			expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
 		},
 	);

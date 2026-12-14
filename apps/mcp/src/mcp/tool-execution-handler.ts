@@ -490,7 +490,7 @@ function prepareHandlerArguments(
 		toolConfig.endpoint === "workItems/list" &&
 		typeof agent.requestMeta?.["tedix/embedded-session"] === "string";
 	const responseFields =
-		readResponseFields(effectiveArgs) ??
+		readResponseFields(effectiveArgs, workRead !== undefined) ??
 		(workDetail === "full" ||
 		(workDetail === undefined && (cliFullRead || embeddedWorkList))
 			? undefined
@@ -640,6 +640,35 @@ async function shapeToolResult(input: {
 	) {
 		const { features: _features, ...advertisedResult } = result.data;
 		result.data = advertisedResult;
+	}
+	// The single-item CLI projection added an optional checkoutRepository.
+	// Calls holding the preceding closed row schema still need their rows.
+	if (
+		toolConfig.endpoint === "workItems/listAttemptCliProjection" &&
+		toolConfig.transport === "rpc" &&
+		result.status < 400 &&
+		tool.schemaSource === "orpc" &&
+		isRecord(result.data) &&
+		Array.isArray(result.data.data)
+	) {
+		const dataSchema = tool.outputSchema?.properties?.data;
+		const rowSchema = isRecord(dataSchema) ? dataSchema.items : undefined;
+		if (
+			isRecord(rowSchema) &&
+			rowSchema.additionalProperties === false &&
+			isRecord(rowSchema.properties) &&
+			!Object.hasOwn(rowSchema.properties, "checkoutRepository")
+		) {
+			result.data = {
+				...result.data,
+				data: result.data.data.map((row: unknown) => {
+					if (!isRecord(row) || !Object.hasOwn(row, "checkoutRepository"))
+						return row;
+					const { checkoutRepository: _checkoutRepository, ...rest } = row;
+					return rest;
+				}),
+			};
+		}
 	}
 	let structuredContent: unknown = handler.buildStructuredContent(
 		themeSource !== undefined && isRecord(result.data)
