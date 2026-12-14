@@ -178,8 +178,9 @@ export function activityOutcomeText(text: string): string {
 
 /**
  * People-facing Activity text: known outcome codes become words; ids and
- * other `snake_case` tokens are dropped. Older stored events still carry them,
- * so both the feed builders and the Activity card pass text through here.
+ * other `snake_case` tokens are dropped. Agents write them into titles,
+ * summaries and questions, so the feed builders and the Activity card pass
+ * text through here.
  */
 export function plainFeedText(
 	text: string,

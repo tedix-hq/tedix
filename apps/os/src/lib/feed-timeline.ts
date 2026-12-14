@@ -82,7 +82,7 @@ export function activityHeadline(
 	item: ActivityFeedItem,
 	boilerplate: readonly string[] = [],
 ) {
-	// Older stored events can still carry codes and ids; people see words.
+	// Agent-written subjects, factory rows and titles carry codes and ids; people see words.
 	const plain = (text: string) => plainFeedText(text, OS_COPY.feed);
 	const plainSentence = plain(item.sentence);
 	const [first, ...rest] = plainSentence.split(SENTENCE_BREAK);

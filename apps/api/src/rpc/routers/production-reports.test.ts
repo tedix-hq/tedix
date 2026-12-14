@@ -301,4 +301,42 @@ describe("production reports", () => {
 			newestSnapshotAt: "2026-11-22T23:59:00.000Z",
 		});
 	});
+
+	it("counts stored rows still in a legacy display shape", async () => {
+		const { client, db } = await fixture({
+			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
+		});
+		const now = new Date().toISOString();
+		await db.insert(workAttempts).values({
+			id: "44444444-4444-4444-8444-444444444442",
+			orgId: ORG_ID,
+			workItemId: OTHER_WORK_ID,
+			executorType: "tedi",
+			executorId: "55555555-5555-4555-8555-555555555555",
+			admissionId: "admission-2",
+			runtimeState: "finished",
+			attemptNumber: 1,
+			startedAt: now,
+			heartbeatAt: now,
+			expiresAt: now,
+			finishedAt: now,
+			outcome: "succeeded",
+			summary: "Delegated tedi returned a draft.",
+		});
+		const result = await client.run({
+			reportId: "legacy_display_states",
+			workItemId: WORK_ID,
+			attemptId: ATTEMPT_ID,
+		});
+		expect(result).toMatchObject({ store: "d1", complete: true });
+		expect(result.rows.map((row) => [row.path, row.rows])).toEqual([
+			["mcp-28", 1],
+			["clients-20", 0],
+			["clients-21", 0],
+			["clients-21", 0],
+			["clients-21", 0],
+			["clients-21", 0],
+			["clients-21", 0],
+		]);
+	});
 });

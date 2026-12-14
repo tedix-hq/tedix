@@ -14,6 +14,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"legacy_billing_retirement",
 	"legacy_skill_run_fallbacks",
 	"unreserved_token_calls",
+	"legacy_display_states",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);

@@ -25,6 +25,7 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
+import { tediArtifacts as schemaTediArtifacts } from "../schema/cognitive-runtime";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import {
@@ -60,6 +61,8 @@ import {
 	tedis as schemaTedis,
 } from "../schema/tedis";
 import { aggregateEntryMissingAppId } from "./app-reference-maintenance";
+import { workInteractions as schemaWorkInteractions } from "../schema/work-factory";
+import { workAttempts as schemaWorkAttempts } from "../schema/work-items";
 import {
 	D1_RETENTION_TABLES,
 	D1RetentionEstimateDeadlineError,
@@ -760,4 +763,141 @@ export async function readLegacySkillRunFallbacksReport(
 		cronLedgerRows: cronCounts?.cronLedgerRows ?? 0,
 		cronLedgerRowsLast24h: cronCounts?.cronLedgerRowsLast24h ?? 0,
 	};
+}
+
+/** One stored shape an old display path still handles, and how many rows hold it. */
+export interface LegacyDisplayStateRow {
+	path: string;
+	state: string;
+	rows: number;
+}
+
+const LEGACY_DELEGATION_PREFIXES = [
+	"Delegated tedi returned%",
+	"Delegated tedi reported%",
+	"Delegated tedi produced%",
+	"Delegated tedi failed%",
+];
+
+/** Markdown a decision-capture subject can still carry when an older CLI wrote it. */
+const MARKDOWN_INLINE = ["**", "`", "~~", "]("];
+const MARKDOWN_LEADING = ["#%", "> %", "- %", "* %", "+ %", "[ ] %", "[x] %"];
+
+/**
+ * Counts of stored rows still in a shape only an old display path handles
+ * (Work 37410d0e). Each count is one aggregate statement across every
+ * organization; none returns stored text.
+ */
+export async function countLegacyDisplayStates(
+	db: DbQueryClient,
+): Promise<LegacyDisplayStateRow[]> {
+	const attempts = coreTable(db, schemaWorkAttempts);
+	const interactions = coreTable(db, schemaWorkInteractions);
+	const delegationText = (column: SQL) =>
+		or(
+			...LEGACY_DELEGATION_PREFIXES.map((prefix) =>
+				likeText(db, column, prefix),
+			),
+		);
+	const feedSentence = jsonRead(db, attempts.metadata, ["feedSentence"]);
+	const subject = sql`${interactions.subject}`;
+	const skillRuns = coreTable(db, schemaSkillRuns);
+	const artifacts = coreTable(db, schemaTediArtifacts);
+	const callCosts = coreTable(db, schemaTediCallCosts);
+	const rollups = coreTable(db, schemaBillingCostRollups);
+	const skills = coreTable(db, schemaSkillEntries);
+	const statements: Array<{
+		path: string;
+		state: string;
+		query: PromiseLike<Array<{ rows: number }>>;
+	}> = [
+		{
+			path: "mcp-28",
+			state:
+				"attempt summary or feed sentence starts with 'Delegated tedi <verb>'",
+			query: db
+				.select({ rows: count() })
+				.from(attempts)
+				.where(
+					or(
+						delegationText(sql`${attempts.summary}`),
+						delegationText(feedSentence),
+					),
+				),
+		},
+		{
+			path: "clients-20",
+			state: "decision-capture subject with Markdown markers",
+			query: db
+				.select({ rows: count() })
+				.from(interactions)
+				.where(
+					and(
+						eq(
+							jsonRead(db, interactions.metadata, ["schema"]),
+							"tedix.decision-capture.v1",
+						),
+						or(
+							...MARKDOWN_INLINE.map((marker) =>
+								containsText(db, subject, marker),
+							),
+							...MARKDOWN_LEADING.map((pattern) =>
+								likeText(db, subject, pattern),
+							),
+						),
+					),
+				),
+		},
+		{
+			path: "clients-21",
+			state:
+				"skill run without revision evidence (legacy_run_missing_revision_evidence)",
+			query: db
+				.select({ rows: count() })
+				.from(skillRuns)
+				.where(isNull(skillRuns.skillRevision)),
+		},
+		{
+			path: "clients-21",
+			state: "artifact without access classification (unverified_legacy)",
+			query: db
+				.select({ rows: count() })
+				.from(artifacts)
+				.where(isNull(artifacts.accessClassification)),
+		},
+		{
+			path: "clients-21",
+			state: "call cost with cost basis legacy_estimate",
+			query: db
+				.select({ rows: count() })
+				.from(callCosts)
+				.where(sql`${callCosts.costBasis} = 'legacy_estimate'`),
+		},
+		{
+			path: "clients-21",
+			state: "cost rollup with cost basis legacy_estimate",
+			query: db
+				.select({ rows: count() })
+				.from(rollups)
+				.where(eq(rollups.costBasis, "legacy_estimate")),
+		},
+		{
+			path: "clients-21",
+			state: "skill with no lifecycle state",
+			query: db
+				.select({ rows: count() })
+				.from(skills)
+				.where(isNull(skills.lifecycleState)),
+		},
+	];
+	const results = [];
+	for (const statement of statements) {
+		const [row] = await statement.query;
+		results.push({
+			path: statement.path,
+			state: statement.state,
+			rows: Number(row?.rows ?? 0),
+		});
+	}
+	return results;
 }

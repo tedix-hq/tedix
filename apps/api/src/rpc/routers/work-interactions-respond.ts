@@ -10,6 +10,7 @@ import {
 	preferredVerificationDelegate,
 } from "@tedix/db/queries/work-items/delegated-approvals";
 import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approvals";
+import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
 import {
 	safeErrorMetadata,
 	safeExceptionTopology,
@@ -86,6 +87,12 @@ export const createProcedure = writeOs.create.handler(
 	async ({ input, context }) => {
 		input = {
 			...input,
+			// Agents write session-question subjects in Markdown; every caller,
+			// whatever its CLI version, stores the plain line.
+			subject:
+				input.metadata?.schema === "tedix.decision-capture.v1"
+					? markdownLineToPlainText(input.subject) || input.subject
+					: input.subject,
 			dueAt:
 				sourceInteractionDeadline(input.dueAt, input.metadata) ?? undefined,
 		};

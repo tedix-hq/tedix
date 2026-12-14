@@ -13,6 +13,7 @@ import {
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { coreStore } from "@tedix/db/core-store/dialect";
 import {
+	countLegacyDisplayStates,
 	explainAgentScorecardReads,
 	listTediRuntimeTargetsPage,
 	readLegacyAppMetadataReport,
@@ -123,6 +124,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		title: "Token calls without a wallet hold",
 		description:
 			"Successful non-tenant token calls ingested since 2026-11-23 without a reservation or wallet hold, split into calls declared free and unexplained calls. Declared free: the admission settled externally (the organization pays the provider) or with billing disabled; the organization's own key or account paid (runner Attempts, provider tests, speech, skills, document conversion, the Bedrock meter); a document conversion Cloudflare does not charge; or a Vertex call on Tedix's credential recorded as usage evidence. Unexplained: no execution record, a missing execution record, or a managed execution whose call lost its hold. Returns totals, up to 120 groups by source, session type, provider and admission, and up to 60 organizations with the most unexplained calls.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+	},
+	legacy_display_states: {
+		title: "Stored rows still in a legacy display shape",
+		description:
+			"Across the installation, counts rows that only an old display path still handles: delegation results with the pre-2026-10-27 'Delegated tedi …' text, session-question subjects with Markdown markers, skill runs without revision evidence, artifacts without an access classification, legacy_estimate cost rows and skills with no lifecycle state. One count per state; never returns stored text.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
@@ -271,6 +281,19 @@ async function runLegacySkillRunFallbacks(
 	const db = input.context.db;
 	return {
 		rows: [{ ...(await readLegacySkillRunFallbacksReport(db, input.now)) }],
+		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+async function runLegacyDisplayStates(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const rows = await countLegacyDisplayStates(db);
+	return {
+		rows: rows.map((row) => ({ ...row })),
 		complete: true,
 		nextCursor: null,
 		store: coreStore(db),
@@ -527,6 +550,7 @@ const RUNNERS: Record<
 	legacy_billing_retirement: runLegacyBillingRetirement,
 	legacy_skill_run_fallbacks: runLegacySkillRunFallbacks,
 	unreserved_token_calls: runUnreservedTokenCalls,
+	legacy_display_states: runLegacyDisplayStates,
 };
 
 export async function runProductionReport(

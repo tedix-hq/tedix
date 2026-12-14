@@ -1,8 +1,9 @@
 /**
  * One line of agent Markdown as plain text, for titles such as a
  * decision-capture Interaction subject: block markers, emphasis, code ticks and
- * link syntax go, code-span text stays verbatim, whitespace collapses. Shared
- * by the CLI (new subjects) and Tedix OS (rows written before the CLI did it).
+ * link syntax go, code-span text stays verbatim, whitespace collapses. The CLI
+ * and the API's create path apply it; Tedix OS still applies it to rows stored
+ * before the API did (Work 37410d0e).
  *
  * The input is agent-written, so link and autolink syntax is removed by
  * single-pass scans rather than regexes whose unbounded classes backtrack
