@@ -228,8 +228,8 @@ const answer = {
 		},
 	});
 	const { frames } = await probe.run({ text: "question" });
-	const terminal = frames.at(-1);
-	assert.equal(terminal?.kind, "error");
+	const terminal = frames.at(-1) as { kind: string; message: string };
+	assert.equal(terminal.kind, "error");
 	assert.match(terminal.message, /this tedi reached its monthly credit cap/i);
 	assert.match(terminal.message, /raise it in Billing > Usage/);
 }
