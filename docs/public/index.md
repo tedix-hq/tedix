@@ -49,6 +49,7 @@ decision with the work.
 - [Open, version, share and export files in Files](./files.md)
 - [Organize goals, projects and tasks](./how-work-is-organized.md)
 - [Track a result with work groups](./work-groups.md)
+- [Catch up on requests and unread updates in the Inbox](./inbox.md)
 - [Answer questions and review decisions in Needs you](./needs-you.md)
 - [Add and manage tedis on the Team page](./team.md)
 - [See what your agents know in Brain](./brain.md)
