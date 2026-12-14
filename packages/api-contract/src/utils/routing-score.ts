@@ -11,7 +11,10 @@ import type {
 	RoutingScoreSchema,
 	ScoredRoutingChoiceSchema,
 } from "../schemas/routing-mode";
-import type { RoutingProfile } from "../schemas/routing-profile";
+import {
+	DEFAULT_MAX_ROUTE_SHARE,
+	type RoutingProfile,
+} from "../schemas/routing-profile";
 import {
 	DEFAULT_ROUTING_PROFILE,
 	routeEnabled,
@@ -20,6 +23,12 @@ import {
 
 /** Weight of the prior, in equivalent route results. */
 export const MIN_ROUTE_RESULTS = 5;
+
+/** Fewer recent picks than this say nothing about one route's share. */
+const MIN_SHARE_PICKS = 10;
+
+/** Draws this close to the best draw count as a tie. */
+const ROUTE_TIE_BAND = 0.03;
 
 /** A calibration offset never moves an estimate past these bounds. */
 const CALIBRATED_SUCCESS_FLOOR = 0.05;
@@ -169,6 +178,24 @@ function paceReason(choice: ScoringChoice, seed: string, now: number) {
 }
 
 /**
+ * Holds a route back while it already has more than the profile's share of
+ * the recent picks, so one route cannot take most of the Work unless the
+ * profile allows it. Too few recent picks say nothing about share.
+ */
+function shareReason(
+	choice: ScoringChoice,
+	picks: ReadonlyMap<string, number> | undefined,
+	limit = DEFAULT_MAX_ROUTE_SHARE,
+) {
+	if (!picks || limit >= 1) return null;
+	let total = 0;
+	for (const count of picks.values()) total += count;
+	const own = picks.get(choice.key) ?? 0;
+	if (total < MIN_SHARE_PICKS || (own + 1) / (total + 1) <= limit) return null;
+	return `${routeLabel(choice)} held: ${percent(own / total)} of the last ${total} picks, past the ${percent(limit)} limit`;
+}
+
+/**
  * Draw once from each route's Beta posterior. A new route starts from
  * its model family's results, then all results if its family is new.
  *
@@ -194,6 +221,8 @@ export function pickRoute(input: {
 	providers: RunnerProviders;
 	/** Calibration offsets for this kind of Work, keyed by `routeLabel`. */
 	calibration?: ReadonlyMap<string, number>;
+	/** Recent picks per route key. A route past the profile's share limit waits. */
+	recentPicks?: ReadonlyMap<string, number>;
 }): RoutingScore {
 	const profile = input.profile ?? DEFAULT_ROUTING_PROFILE;
 	const identities = new Map<object, RouteIdentity>(
@@ -236,6 +265,7 @@ export function pickRoute(input: {
 	);
 	const seed = input.seed ?? input.title ?? "";
 	const now = input.now ?? Date.now();
+	const recentPicks = input.recentPicks;
 	const emptyPool = () => ({
 		attempts: 0,
 		weightedAttempts: 0,
@@ -328,7 +358,9 @@ export function pickRoute(input: {
 		return {
 			choice: scored,
 			draw: a / (a + gamma(beta, random)),
-			paced: paceReason(choice, seed, now),
+			paced:
+				paceReason(choice, seed, now) ??
+				shareReason(choice, recentPicks, profile.maxRouteShare),
 			familyAttempts: family?.attempts ?? 0,
 		};
 	});
@@ -356,13 +388,15 @@ export function pickRoute(input: {
 			);
 		}
 		const top = pool.reduce((a, b) => (b.draw > a.draw ? b : a));
+		// Menu order is not a prior on success. It only decides a near tie that
+		// price cannot: the route listed first wins.
 		return pool.reduce((best, candidate) => {
+			if (top.draw - candidate.draw > ROUTE_TIE_BAND) return best;
 			const price = candidate.choice.expectedCostUsd;
 			const current = best.choice.expectedCostUsd;
-			return top.draw - candidate.draw <= 0.03 &&
-				price !== null &&
-				current !== null &&
-				price < current
+			if (price !== null && current !== null && price !== current)
+				return price < current ? candidate : best;
+			return candidates.indexOf(candidate) < candidates.indexOf(best)
 				? candidate
 				: best;
 		}, top);

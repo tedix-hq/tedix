@@ -89,8 +89,28 @@ export const ListRunnerThroughputInputSchema = z.strictObject({
 	),
 	hours: z.number().int().min(1).max(48).default(12),
 });
+export const RoutePicksReportSchema = z
+	.strictObject({
+		decisions: count,
+		firstInMenu: count,
+		byMenuPosition: z.record(z.string(), count),
+		routes: z.array(
+			z.strictObject({
+				route: z.string(),
+				picks: count,
+				share: z.number().min(0).max(1),
+				meanMenuPosition: z.number().min(1),
+				firstInMenu: count,
+			}),
+		),
+	})
+	.describe(
+		"Clef's picks over the same hours, organization-wide: how often it chose the route listed first in the runner's menu (position 1) against later ones, and each route's share. Shadow and repeated requests are not counted.",
+	);
+export type RoutePicksReport = z.infer<typeof RoutePicksReportSchema>;
 export const ListRunnerThroughputResultSchema = z.strictObject({
 	machineName: MachineNameSchema,
+	routePicks: RoutePicksReportSchema,
 	hours: z.array(
 		z.strictObject({
 			hourStartedAt: z.iso.datetime(),

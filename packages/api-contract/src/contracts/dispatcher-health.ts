@@ -86,7 +86,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-throughput",
 				summary: "List recent hourly runner throughput for a machine",
 				description:
-					"Read UTC hours with recorded runner activity or awake time. Awake seconds are an observed lower bound across the machine's lanes. Work types and routes count admissions. Skip and deferral counts show the five most frequent categories of each per hour.",
+					"Read UTC hours with recorded runner activity or awake time. Awake seconds are an observed lower bound across the machine's lanes. Work types and routes count admissions. Skip and deferral counts show the five most frequent categories of each per hour. routePicks reports Clef's picks over the same hours against the runner's menu order: how many went to the route listed first, the count at each menu position, and each route's share.",
 			})
 			.input(ListRunnerThroughputInputSchema)
 			.output(ListRunnerThroughputResultSchema),

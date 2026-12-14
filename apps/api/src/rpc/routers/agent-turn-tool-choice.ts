@@ -7,7 +7,11 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { WorkAttempt, WorkItemKind } from "@tedix/db/schema/work-items";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
+import {
+	insertRoutingDecision,
+	listRoutingPicksSince,
+} from "@tedix/db/queries/routing-mode";
+import { countRoutePicks } from "@tedix/api-contract/utils/route-picks";
 import type { RoutingProfile } from "@tedix/api-contract/schemas/routing-profile";
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
 import {
@@ -83,6 +87,7 @@ const MEASURED_PICK_MODEL = "tedix/measured-v1";
 const JEV_PICK_MODEL = "typesafe/jev";
 const CLEF_ROUTE_TIMEOUT_MS = 1_500;
 const CLEF_ROUTE_MIN_PROBABILITY = 0.3;
+const ROUTE_SHARE_WINDOW_MS = 6 * 3_600_000;
 
 function clefUnavailableReason(code: string) {
 	switch (code) {
@@ -347,23 +352,38 @@ async function decideTool(
 				})
 			: undefined;
 	const evidence = featureEvidence({ features, all: outcomes, matched });
-	const [providers, attemptPricing, calibration] = await Promise.all([
-		readOrganizationProviders(context, organizationId),
-		readOrganizationAttemptPricing(context, organizationId),
-		// A calibration the store cannot read leaves the estimates uncorrected.
-		input.workKind
-			? readRoutingCalibrationOffsets(context.db, {
-					organizationId,
-					workKind: input.workKind,
-				}).catch((error) => {
-					console.warn(
-						"routing calibration offsets unavailable",
-						safeExceptionTopology(error),
-					);
-					return undefined;
-				})
-			: undefined,
-	]);
+	const [providers, attemptPricing, calibration, recentPicks] =
+		await Promise.all([
+			readOrganizationProviders(context, organizationId),
+			readOrganizationAttemptPricing(context, organizationId),
+			// A calibration the store cannot read leaves the estimates uncorrected.
+			input.workKind
+				? readRoutingCalibrationOffsets(context.db, {
+						organizationId,
+						workKind: input.workKind,
+					}).catch((error) => {
+						console.warn(
+							"routing calibration offsets unavailable",
+							safeExceptionTopology(error),
+						);
+						return undefined;
+					})
+				: undefined,
+			// Without the recent picks no route is held back for its share.
+			input.shadow
+				? undefined
+				: listRoutingPicksSince(context.db, {
+						organizationId,
+						since: new Date(now - ROUTE_SHARE_WINDOW_MS).toISOString(),
+						limit: 2000,
+					}).then(countRoutePicks, (error) => {
+						console.warn(
+							"recent routing picks unavailable",
+							safeExceptionTopology(error),
+						);
+						return undefined;
+					}),
+		]);
 	const choices = new Map(
 		await Promise.all(
 			input.tools.flatMap((tool) =>
@@ -571,6 +591,7 @@ async function decideTool(
 		profile,
 		providers,
 		calibration,
+		recentPicks,
 	});
 	const decider = askingJev ? "Jev" : "Clef";
 	let model: string = askingJev ? JEV_PICK_MODEL : MEASURED_PICK_MODEL;

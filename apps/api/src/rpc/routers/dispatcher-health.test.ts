@@ -443,6 +443,7 @@ describe("dispatcher health router", () => {
 		);
 		await expect(tedi.listRunnerThroughput(input)).resolves.toMatchObject({
 			machineName: first.machineName,
+			routePicks: { decisions: 0, firstInMenu: 0, routes: [] },
 			hours: [
 				{
 					hourStartedAt: "2026-10-30T10:00:00.000Z",

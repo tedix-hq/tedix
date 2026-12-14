@@ -59,7 +59,11 @@ import {
 } from "@tedix/db/queries/work-items/dispatcher-health";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
-import { listRecentRoutingDecisions } from "@tedix/db/queries/routing-mode";
+import {
+	listRecentRoutingDecisions,
+	listRoutingPicksSince,
+} from "@tedix/db/queries/routing-mode";
+import { reportRoutePicks } from "@tedix/api-contract/utils/route-picks";
 import { listLiveWorkDeployments } from "@tedix/db/queries/work-items/events";
 import { subscribeToChangeSignal } from "../../services/work-change-signal";
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
@@ -969,13 +973,20 @@ export const listRunnerThroughput = os.listRunnerThroughput
 	.handler(async ({ context, input }) => {
 		const organizationId = requireOrgId(context);
 		const end = (Math.floor(Date.now() / RUNNER_HOUR_MS) + 1) * RUNNER_HOUR_MS;
-		const rows = await readRunnerThroughput(
-			context.db,
-			organizationId,
-			input.machineName,
-			new Date(end - input.hours * RUNNER_HOUR_MS),
-			new Date(end),
-		);
+		const [rows, picks] = await Promise.all([
+			readRunnerThroughput(
+				context.db,
+				organizationId,
+				input.machineName,
+				new Date(end - input.hours * RUNNER_HOUR_MS),
+				new Date(end),
+			),
+			listRoutingPicksSince(context.db, {
+				organizationId,
+				since: new Date(end - input.hours * RUNNER_HOUR_MS).toISOString(),
+				limit: 5000,
+			}),
+		]);
 		const byHour = new Map<number, { mask: bigint; result: ThroughputHour }>();
 		for (const { hour, snapshot } of rows) {
 			const time = hour.getTime();
@@ -1005,6 +1016,7 @@ export const listRunnerThroughput = os.listRunnerThroughput
 		}
 		return {
 			machineName: input.machineName,
+			routePicks: reportRoutePicks(picks),
 			hours: [...byHour.values()].map(({ result, mask }) => ({
 				...result,
 				skipReasons: topRunnerReasons(result.skipReasons),

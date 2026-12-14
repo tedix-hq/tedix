@@ -8,6 +8,7 @@ import {
 	eq,
 	getColumns,
 	gte,
+	isNull,
 	lt,
 	lte,
 	or,
@@ -149,6 +150,33 @@ export async function listRecentRoutingDecisions(
 		.where(eq(routingDecisions.organizationId, params.organizationId))
 		.orderBy(desc(routingDecisions.createdAt))
 		.limit(Math.min(Math.max(params.limit, 1), 100));
+}
+
+/** Clef's picks since a time, newest first, with the decision detail that lists the menu. */
+export async function listRoutingPicksSince(
+	db: DbQueryClient,
+	params: { organizationId: string; since: string; limit: number },
+) {
+	const decisions = coreTable(db, d1RoutingDecisions);
+	return db
+		.select({
+			id: decisions.id,
+			workItemId: decisions.workItemId,
+			workVersion: decisions.workVersion,
+			fingerprint: decisions.fingerprint,
+			detail: decisions.detail,
+		})
+		.from(decisions)
+		.where(
+			and(
+				eq(decisions.organizationId, params.organizationId),
+				eq(decisions.status, "ok"),
+				or(isNull(decisions.decider), eq(decisions.decider, "Clef")),
+				gte(decisions.createdAt, params.since),
+			),
+		)
+		.orderBy(desc(decisions.createdAt))
+		.limit(Math.min(Math.max(params.limit, 1), 5000));
 }
 
 export async function listRoutingHistory(

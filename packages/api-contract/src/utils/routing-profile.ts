@@ -36,6 +36,9 @@ export function applyRoutingProfilePatch(
 				...patch.routeDescriptions,
 			},
 		}),
+		...((patch.maxRouteShare ?? profile.maxRouteShare) !== undefined && {
+			maxRouteShare: patch.maxRouteShare ?? profile.maxRouteShare,
+		}),
 	};
 }
 
@@ -48,19 +51,19 @@ export function readStoredRoutingProfilePatch(
 	value: unknown,
 ): RoutingProfilePatch | null {
 	if (!value || typeof value !== "object") return null;
-	const { defaultRoute, routes, routeDescriptions } = value as Record<
-		string,
-		unknown
-	>;
+	const { defaultRoute, routes, routeDescriptions, maxRouteShare } =
+		value as Record<string, unknown>;
 	const parsed = RoutingProfilePatchSchema.safeParse({
 		defaultRoute,
 		routes,
 		routeDescriptions,
+		maxRouteShare,
 	});
 	return parsed.success &&
 		(parsed.data.defaultRoute !== undefined ||
 			parsed.data.routes?.length ||
-			parsed.data.routeDescriptions !== undefined)
+			parsed.data.routeDescriptions !== undefined ||
+			parsed.data.maxRouteShare !== undefined)
 		? parsed.data
 		: null;
 }
