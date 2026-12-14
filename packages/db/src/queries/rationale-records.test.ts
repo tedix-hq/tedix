@@ -21,14 +21,61 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	assertRationaleExecutionLinked,
 	compareSkillWorkflowArtifactPaths,
+	completeRationaleRecord,
 	countRationaleRunToolEvents,
 	createRationaleRecord,
 	createRationaleRecordIdempotent,
+	deleteRationaleRecord,
+	getRationaleRecordById,
 	getRecentCompletedByCategory,
 	resolveOutcomeStatusForProof,
 	skillWorkflowDispatchOutcome,
 	skillWorkflowToolCallRefs,
+	updateRationaleEvidence,
 } from "./rationale-records";
+
+it("only completes, updates evidence, and deletes within the record's organization", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	try {
+		sqlite.exec(schemaDdl({ foreignKeys: false }, tediRationaleRecords));
+		const db = createDbClient(createD1Facade(sqlite));
+		sqlite.exec(`INSERT INTO tedi_rationale_records
+			(id, tedi_id, org_id, action, rationale, created_at)
+			VALUES ('record', 'tedi', 'owner-org', 'Review', 'Example', '2026-11-01')`);
+		const completion = {
+			outcome: "Reviewed",
+			outcomeStatus: "partial" as const,
+			completedAt: "2026-11-02",
+		};
+		const evidence = { source: "review" };
+		const original = await getRationaleRecordById(db, "record");
+
+		await expect(
+			completeRationaleRecord(db, "record", "other-org", completion),
+		).resolves.toBeUndefined();
+		await expect(
+			updateRationaleEvidence(db, "record", "other-org", evidence),
+		).resolves.toBeUndefined();
+		await expect(
+			deleteRationaleRecord(db, "record", "other-org"),
+		).resolves.toBe(false);
+		await expect(getRationaleRecordById(db, "record")).resolves.toEqual(
+			original,
+		);
+
+		await expect(
+			completeRationaleRecord(db, "record", "owner-org", completion),
+		).resolves.toMatchObject(completion);
+		await expect(
+			updateRationaleEvidence(db, "record", "owner-org", evidence),
+		).resolves.toMatchObject({ evidence });
+		await expect(
+			deleteRationaleRecord(db, "record", "owner-org"),
+		).resolves.toBe(true);
+	} finally {
+		sqlite.close();
+	}
+});
 
 it("selects the latest non-pending rationale for the requested tedi and category", async () => {
 	const sqlite = new DatabaseSync(":memory:");

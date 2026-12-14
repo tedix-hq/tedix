@@ -578,37 +578,46 @@ export async function createRationaleRecordIdempotent(
 }
 
 /**
- * Complete a rationale record with outcome
- */
-/**
  * Update the evidence JSON column on a rationale record
  */
 export async function updateRationaleEvidence(
 	db: DbClient,
 	id: string,
+	orgId: string,
 	evidence: Record<string, JsonValue>,
 ): Promise<TediRationaleRecord | undefined> {
 	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	const results = await db
 		.update(tediRationaleRecords)
 		.set({ evidence })
-		.where(eq(tediRationaleRecords.id, id))
+		.where(
+			and(
+				eq(tediRationaleRecords.id, id),
+				eq(tediRationaleRecords.orgId, orgId),
+			),
+		)
 		.returning();
 	return results[0];
 }
 
 /**
- * Delete a rationale record by ID
- * Returns true if a row was deleted, false if not found
+ * Delete a rationale record by ID within its organization.
+ * Returns true if a row was deleted, false if no row matched.
  */
 export async function deleteRationaleRecord(
 	db: DbClient,
 	id: string,
+	orgId: string,
 ): Promise<boolean> {
 	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
 	const results = await db
 		.delete(tediRationaleRecords)
-		.where(eq(tediRationaleRecords.id, id))
+		.where(
+			and(
+				eq(tediRationaleRecords.id, id),
+				eq(tediRationaleRecords.orgId, orgId),
+			),
+		)
 		.returning({ id: tediRationaleRecords.id });
 	return results.length > 0;
 }
@@ -651,6 +660,7 @@ export async function closeStalePendingRationaleRecords(
 export async function completeRationaleRecord(
 	db: DbClient,
 	id: string,
+	orgId: string,
 	params: CompleteRationaleRecordParams,
 ): Promise<TediRationaleRecord | undefined> {
 	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
@@ -666,7 +676,12 @@ export async function completeRationaleRecord(
 			proofRef: params.proofRef ?? null,
 			completedAt: params.completedAt,
 		})
-		.where(eq(tediRationaleRecords.id, id))
+		.where(
+			and(
+				eq(tediRationaleRecords.id, id),
+				eq(tediRationaleRecords.orgId, orgId),
+			),
+		)
 		.returning();
 	return results[0];
 }

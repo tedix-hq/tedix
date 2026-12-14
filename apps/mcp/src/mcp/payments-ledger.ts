@@ -166,7 +166,7 @@ async function writeAuditAndRationale(params: {
 			createdAt: new Date().toISOString(),
 		});
 		const receiptRef = params.paymentResponse?.receiptId ?? params.eventId;
-		await completeRationaleRecord(params.db, rationaleRecordId, {
+		await completeRationaleRecord(params.db, rationaleRecordId, orgId, {
 			outcome:
 				params.status === "settled"
 					? `Paid MCP tool ${params.tool.toolId} settled with receipt ${receiptRef}.`

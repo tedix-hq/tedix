@@ -279,6 +279,7 @@ async function ensureRationaleEvidenceForOutcome(
 	const updated = await updateRationaleEvidence(
 		context.db,
 		record.id,
+		record.orgId,
 		toJsonRecord(enriched),
 	);
 	return parseEvidencePayload(updated?.evidence ?? enriched);
@@ -445,15 +446,20 @@ const createProcedure = authOs.create
 		// Proof gate: a `success` close needs a span-checkable proof ref;
 		// for write+close the record's own execution link is the proof span.
 		if (input.outcomeStatus && responseRecord.outcomeStatus === "pending") {
-			const completedRecord = await completeRationaleRecord(context.db, id, {
-				outcome: input.outcome ?? input.rationale,
-				outcomeStatus: input.outcomeStatus,
-				proofRef:
-					input.outcomeStatus === "success"
-						? deriveWriteAndCloseProofRef(input)
-						: input.proofRef,
-				completedAt: new Date().toISOString(),
-			});
+			const completedRecord = await completeRationaleRecord(
+				context.db,
+				id,
+				orgId,
+				{
+					outcome: input.outcome ?? input.rationale,
+					outcomeStatus: input.outcomeStatus,
+					proofRef:
+						input.outcomeStatus === "success"
+							? deriveWriteAndCloseProofRef(input)
+							: input.proofRef,
+					completedAt: new Date().toISOString(),
+				},
+			);
 			if (completedRecord) {
 				responseRecord = completedRecord;
 				// decision.completed for the write-and-close path (see complete proc).
@@ -679,12 +685,17 @@ const completeProcedure = authOs.complete
 		// Proof gate: completeRationaleRecord resolves a proof-less
 		// `success` claim to `unverified`. All downstream success-gated effects
 		// key on the RESOLVED status (`completed.outcomeStatus`), never the claim.
-		const completed = await completeRationaleRecord(context.db, input.id, {
-			outcome: input.outcome,
-			outcomeStatus: input.outcomeStatus,
-			proofRef: input.proofRef,
-			completedAt: new Date().toISOString(),
-		});
+		const completed = await completeRationaleRecord(
+			context.db,
+			input.id,
+			orgId ?? existing.orgId,
+			{
+				outcome: input.outcome,
+				outcomeStatus: input.outcomeStatus,
+				proofRef: input.proofRef,
+				completedAt: new Date().toISOString(),
+			},
+		);
 		if (!completed) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -889,7 +900,11 @@ const deleteProcedure = authOs.delete
 				"Access denied to this rationale record",
 			);
 		}
-		const deleted = await deleteRationaleRecord(context.db, input.id);
+		const deleted = await deleteRationaleRecord(
+			context.db,
+			input.id,
+			orgId ?? record.orgId,
+		);
 		if (!deleted) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
