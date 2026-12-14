@@ -1,7 +1,12 @@
 import { afterEach, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 import { t3AgentIdentity } from "./t3-adapter";
-import { isCompatibleT3Version } from "./t3-endpoint";
+import { T3Unavailable } from "./t3-connection";
+import {
+	isCompatibleT3Version,
+	isT3StatementFailure,
+	t3CliFailure,
+} from "./t3-endpoint";
 import { t3TurnResult } from "./t3-run-result";
 import type { T3ThreadState } from "./t3-schemas";
 import { normalizeT3ThreadId } from "./t3-threads";
@@ -151,4 +156,18 @@ it("normalizes retained T3 session keys only for thread lookups", () => {
 		expect(normalizeT3ThreadId(sessionKey)).toBe("thread-1");
 	}
 	expect(normalizeT3ThreadId("codex:session-1")).toBe("codex:session-1");
+});
+
+it("treats T3's store failure as retryable and keeps the logged cause", () => {
+	const error = t3CliFailure(
+		["thread", "send"],
+		"[12:00:01] error SqlError: database or disk is full\nInternal error: Failed to execute statement\n",
+	);
+	expect(error).toBeInstanceOf(T3Unavailable);
+	expect(isT3StatementFailure(error)).toBe(true);
+	expect(error.message).toContain("Failed to execute statement");
+	expect(error.message).toContain("disk is full");
+	expect(
+		t3CliFailure(["thread", "send"], "Thread not found"),
+	).not.toBeInstanceOf(T3Unavailable);
 });

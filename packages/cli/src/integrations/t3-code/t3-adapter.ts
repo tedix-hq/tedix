@@ -432,6 +432,7 @@ function t3Session(
 				const turnId = await sendT3Turn(
 					snapshot.sessionId,
 					`${text}\n\n${marker}`,
+					marker,
 				);
 				snapshot.pending = { marker, turnId };
 				observe(turnId, marker);

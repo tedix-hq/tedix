@@ -32,6 +32,26 @@ const shellThreadSchema = z.object({
 });
 export type T3ShellThread = z.infer<typeof shellThreadSchema>;
 
+/** Name what T3 answered, so a refusal under load is not a bare "refused". */
+function refusal(exit: unknown) {
+	let cause = "";
+	try {
+		cause = JSON.stringify(exit) ?? "";
+	} catch {
+		// An unprintable answer has no cause to show.
+	}
+	cause = cause.slice(0, 400);
+	if (/Failed to execute statement/i.test(cause)) {
+		console.error(`[t3] request failed in T3's store: ${cause}`);
+		return new T3Unavailable(`T3 server could not store the request: ${cause}`);
+	}
+	return new Error(
+		cause
+			? `T3 server refused the request: ${cause}`
+			: "T3 server refused the request",
+	);
+}
+
 type Pending = {
 	resolve: (value: unknown) => void;
 	reject: (error: Error) => void;
@@ -245,7 +265,7 @@ export class T3Connection {
 		this.pending.delete(message.requestId);
 		clearTimeout(pending.timer);
 		if (message.exit?._tag === "Success") pending.resolve(message.exit.value);
-		else pending.reject(new Error("T3 server refused the request"));
+		else pending.reject(refusal(message.exit));
 	}
 
 	private applyShell(item: unknown) {

@@ -14,6 +14,7 @@ import { laneCommand } from "../../lane-command";
 import { T3Unavailable } from "./t3-connection";
 import {
 	connection,
+	isT3StatementFailure,
 	requestTimeout,
 	t3Cli,
 	t3Endpoint,
@@ -266,19 +267,42 @@ export async function createT3LaneThread(
 	return thread;
 }
 
-export async function sendT3Turn(threadId: string, brief: string) {
+/**
+ * Send a brief. T3 fails a statement now and then under load; one retry
+ * follows, after checking by marker that the first send was not applied.
+ */
+export async function sendT3Turn(
+	threadId: string,
+	brief: string,
+	marker: string,
+) {
 	const normalizedThreadId = normalizeT3ThreadId(threadId);
-	return z
-		.object({ runId: runIdSchema })
-		.parse(
-			JSON.parse(
-				await t3Cli(
-					["thread", "send", "--json", id.parse(normalizedThreadId), "-"],
-					undefined,
-					brief,
+	const send = async () =>
+		z
+			.object({ runId: runIdSchema })
+			.parse(
+				JSON.parse(
+					await t3Cli(
+						["thread", "send", "--json", id.parse(normalizedThreadId), "-"],
+						undefined,
+						brief,
+					),
 				),
-			),
-		).runId;
+			).runId;
+	try {
+		return await send();
+	} catch (error) {
+		if (!isT3StatementFailure(error)) throw error;
+		console.error(
+			`[t3] retrying send to ${normalizedThreadId} after: ${(error as Error).message}`,
+		);
+		const sent = (await readT3Thread(normalizedThreadId, 12)).messages.filter(
+			(row) => row.role === "user" && row.text.endsWith(marker),
+		);
+		if (sent.length > 1) throw error;
+		if (sent[0]?.runId) return sent[0].runId;
+		return await send();
+	}
 }
 
 export async function interruptT3Turn(threadId: string, runId: string) {
