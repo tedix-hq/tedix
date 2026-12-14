@@ -3,9 +3,13 @@ import { coreTable } from "../core-store/client";
 import { organizations as schemaOrganizations } from "../schema/organizations";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import type { DbQueryClient } from "../query-client";
-import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
 import { getActiveSystemPolicyDefinition } from "./control-plane/system-policy";
-import { getOrganizationProviders } from "./runner-policy";
+import { getOrganizationRunnerPolicy } from "./runner-policy";
+import {
+	effectiveProviders,
+	orderedProviders,
+	organizationModelCatalog,
+} from "@tedix/api-contract/utils/runner-providers";
 
 /**
  * The platform's published catalog as published, for validating platform
@@ -26,11 +30,14 @@ export async function getModelCatalogConfig(
 	db: DbQueryClient,
 	organizationId: string | null,
 ) {
-	const [catalog, providers] = await Promise.all([
+	const [catalog, policy] = await Promise.all([
 		getPublishedModelCatalog(db),
-		getOrganizationProviders(db, organizationId),
+		getOrganizationRunnerPolicy(db, organizationId),
 	]);
-	return organizationModelCatalog(catalog, providers);
+	const providers = Object.fromEntries(
+		orderedProviders(effectiveProviders(policy), policy?.sourceOrder),
+	);
+	return organizationModelCatalog(catalog, providers, policy);
 }
 
 /** The organization's chat model choices; null when it has made none. */

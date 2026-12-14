@@ -39,6 +39,10 @@ export const ModelProviderIdSchema = z.enum([
 ]);
 export type ModelProviderId = z.infer<typeof ModelProviderIdSchema>;
 
+/** Who pays for a call to a model: Tedix (credits) or the organization's own key or gateway. */
+export const ModelPayerSchema = z.enum(["tedix", "tenant"]);
+export type ModelPayer = z.infer<typeof ModelPayerSchema>;
+
 /** Separator between the provider and model-id segments of a model-ref. */
 export const MODEL_REF_SEPARATOR = "/";
 
@@ -174,6 +178,11 @@ export const ModelCatalogEntrySchema = z
 		 * Admission checks it against the organization's providers on each call.
 		 */
 		gatewayBaseUrl: z.url().max(500).optional(),
+		/**
+		 * Who pays for calls to this model for one organization. Set only on an
+		 * organization's own catalog, from its providers.
+		 */
+		payer: ModelPayerSchema.optional(),
 	})
 	.superRefine((entry, ctx) => {
 		if (

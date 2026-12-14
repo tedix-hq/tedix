@@ -1,5 +1,9 @@
 import * as z from "zod";
-import { ModelRefSchema } from "./model-catalog";
+import {
+	ModelPayerSchema,
+	ModelRefSchema,
+	type ModelPayer,
+} from "./model-catalog";
 import platformDefault from "../assets/model-fallback.v1.json";
 
 const modelRef = ModelRefSchema;
@@ -47,6 +51,9 @@ export const ModelFallbackStepSchema = z
 			"quota_exhausted",
 			"provider_unavailable",
 		]),
+		/** Who paid for the call that failed, and who pays for the next one. */
+		fromPayer: ModelPayerSchema,
+		toPayer: ModelPayerSchema,
 		ordinal: z.number().int().min(1).max(5),
 		policyVersion: z.literal(1),
 	})
@@ -76,4 +83,30 @@ export function fallbackFailureReason(
 	)
 		return "quota_exhausted";
 	return null;
+}
+
+/**
+ * Whether a call may move from one payer to the other. Calls Tedix pays for
+ * never move to an own key or gateway; an own provider moves to Tedix only
+ * when the organization allowed it.
+ */
+export function fallbackPayerAllowed(
+	from: ModelPayer,
+	to: ModelPayer,
+	tedixIncluded: boolean,
+): boolean {
+	return from === to || (from === "tenant" && tedixIncluded);
+}
+
+/** Raised when an own provider failed and the organization chose own providers only. */
+export class OwnProviderFallbackStoppedError extends Error {
+	readonly reason: ModelFallbackReason;
+	constructor(ref: string, reason: ModelFallbackReason, cause: unknown) {
+		super(
+			`${ref} on the organization's own provider failed (${reason.replaceAll("_", " ")}). This organization allows own providers only, so the call stopped and no call was made on Tedix credits. An organization owner can allow fallback to Tedix included on Settings > Providers.`,
+			{ cause },
+		);
+		this.name = "OwnProviderFallbackStoppedError";
+		this.reason = reason;
+	}
 }

@@ -142,6 +142,13 @@ export const organizationRunnerPolicySchema = z.strictObject({
 	 */
 	tedixCredits: z.enum(["on", "off"]).optional(),
 	/**
+	 * What a call does when the organization's own key or gateway fails.
+	 * "own_only" stops it; "tedix_included" lets it move to a model Tedix
+	 * runs and bills. Omitted means "own_only". A call Tedix pays for never
+	 * moves to the organization's own key or gateway.
+	 */
+	providerFallback: z.enum(["own_only", "tedix_included"]).optional(),
+	/**
 	 * The order sources are tried in, by provider instance id, first choice
 	 * first. Providers it does not name follow in their listed order.
 	 */

@@ -1,10 +1,15 @@
 import {
 	fallbackFailureReason,
+	fallbackPayerAllowed,
 	ModelFallbackPolicySchema,
+	OwnProviderFallbackStoppedError,
 	type ModelFallbackPolicy,
 	type ModelFallbackStep,
 } from "@tedix/api-contract/schemas/model-fallback";
-import { CLOUDFLARE_AUTO_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	CLOUDFLARE_AUTO_MODEL_REF,
+	type ModelPayer,
+} from "@tedix/api-contract/schemas/model-catalog";
 import { IncompleteAutoRouterStreamError } from "./auto-router-stream";
 import {
 	ModelStreamDeadlineError,
@@ -38,6 +43,10 @@ export interface ModelFallbackOptions<T> {
 	deadlines?: ModelStreamDeadlines;
 	load(): Promise<ModelFallbackPolicy>;
 	resolve(ref: string): T | null | Promise<T | null>;
+	/** Who pays for calls to a model; a candidate that would change payer needs the organization's choice. */
+	payer(ref: string): ModelPayer;
+	/** The organization allows an own provider to fall back to Tedix included. */
+	tedixIncluded: boolean;
 	/** Must durably record the transition before another provider can execute. */
 	record(step: ModelFallbackStep): Promise<void>;
 }
@@ -52,6 +61,8 @@ export function withModelStreamDeadlines<T extends object>(
 		primaryRef,
 		deadlines,
 		load: async () => ({ version: 1, maxTransitions: 0, ladder: {} }),
+		payer: () => "tedix",
+		tedixIncluded: false,
 		resolve: () => null,
 		record: async () => {},
 	});
@@ -148,10 +159,21 @@ export function withModelFallback<T extends object>(
 							)
 								throw error;
 							candidates = [...(policy.ladder[ref] ?? []), ...candidates];
+							const from = options.payer(ref);
 							const next = candidates.find(
-								(candidate) => !visited.has(candidate),
+								(candidate) =>
+									!visited.has(candidate) &&
+									fallbackPayerAllowed(
+										from,
+										options.payer(candidate),
+										options.tedixIncluded,
+									),
 							);
-							if (!next) throw error;
+							if (!next) {
+								if (from === "tenant" && !options.tedixIncluded)
+									throw new OwnProviderFallbackStoppedError(ref, reason, error);
+								throw error;
+							}
 							candidates = candidates.filter((candidate) => candidate !== next);
 							const resolved = await bounded(
 								Promise.resolve(options.resolve(next)),
@@ -162,6 +184,8 @@ export function withModelFallback<T extends object>(
 									from: ref,
 									to: next,
 									reason,
+									fromPayer: from,
+									toPayer: options.payer(next),
 									ordinal: transitions + 1,
 									policyVersion: policy.version,
 								}),

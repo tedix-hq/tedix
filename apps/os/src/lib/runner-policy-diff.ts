@@ -172,6 +172,15 @@ export function diffRunnerPolicies(
 	if ((previous.tedixCredits ?? "on") !== (next.tedixCredits ?? "on"))
 		lines.push(`Tedix credits turned ${next.tedixCredits ?? "on"}`);
 	if (
+		(previous.providerFallback ?? "own_only") !==
+		(next.providerFallback ?? "own_only")
+	)
+		lines.push(
+			next.providerFallback === "tedix_included"
+				? "Own providers may fall back to Tedix included"
+				: "Own providers stop instead of falling back to Tedix included",
+		);
+	if (
 		(previous.sourceOrder ?? []).join(",") !==
 		(next.sourceOrder ?? []).join(",")
 	)

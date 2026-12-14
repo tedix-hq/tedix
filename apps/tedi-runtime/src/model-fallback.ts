@@ -2,6 +2,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import {
+	payerFallbackPolicy,
 	validateCatalogFallback,
 	type ModelCatalogConfig,
 } from "@tedix/api-contract/schemas/model-catalog-config";
@@ -20,5 +21,8 @@ export async function loadTediModelFallback(
 	const config =
 		catalog ??
 		(await getModelCatalogConfig(coreDb(env), organizationId ?? null));
-	return validateCatalogFallback(config.fallback, config.entries);
+	return payerFallbackPolicy(
+		validateCatalogFallback(config.fallback, config.entries),
+		config,
+	);
 }

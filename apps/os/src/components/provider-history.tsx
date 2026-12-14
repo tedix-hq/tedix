@@ -58,6 +58,15 @@ function providerChanges(
 		lines.push(
 			`Turned Tedix credits ${tedixCreditsOff(revision.policy) ? "off" : "on"}`,
 		);
+	if (
+		(previous.providerFallback ?? "own_only") !==
+		(revision.policy.providerFallback ?? "own_only")
+	)
+		lines.push(
+			revision.policy.providerFallback === "tedix_included"
+				? "Allowed own providers to fall back to Tedix included"
+				: "Own providers stop instead of falling back to Tedix included",
+		);
 	const relativeOrder = (policy: RunnerPolicyRevision["policy"]) =>
 		orderedProviders(effectiveProviders(policy), policy.sourceOrder)
 			.map(([id]) => id)

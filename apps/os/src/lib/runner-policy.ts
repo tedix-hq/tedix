@@ -103,6 +103,15 @@ export function setTedixCredits(
 	return on ? rest : { ...rest, tedixCredits: "off" };
 }
 
+/** Let a failing own key or gateway fall back to Tedix included, or stop the call. */
+export function setProviderFallback(
+	policy: OrganizationRunnerPolicy,
+	tedixIncluded: boolean,
+): OrganizationRunnerPolicy {
+	const { providerFallback: _previous, ...rest } = policy;
+	return tedixIncluded ? { ...rest, providerFallback: "tedix_included" } : rest;
+}
+
 /** Move one source a place up or down; the whole order is saved. */
 export function moveSource(
 	policy: OrganizationRunnerPolicy,

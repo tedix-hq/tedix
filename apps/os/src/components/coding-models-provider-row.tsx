@@ -77,6 +77,67 @@ export function TedixCreditsRow({
 	);
 }
 
+/**
+ * What happens when the organization's own key or gateway fails. Off, the call
+ * stops with the reason. On, it moves to a model Tedix runs and bills to
+ * credits. Calls Tedix pays for never move to an own key or gateway.
+ */
+export function ProviderFallbackRow({
+	tedixIncluded,
+	creditsOff,
+	canEdit,
+	busy,
+	onChange,
+}: {
+	tedixIncluded: boolean;
+	creditsOff: boolean;
+	canEdit: boolean;
+	busy: boolean;
+	onChange: (tedixIncluded: boolean) => void;
+}) {
+	return (
+		<Surface className="flex items-center justify-between gap-3 px-4 py-3">
+			<span className="flex min-w-0 items-center gap-2">
+				<Text as="span" weight="medium">
+					Fall back to Tedix included
+				</Text>
+				<Popover>
+					<PopoverTrigger
+						render={
+							<Button
+								size="icon-xs"
+								variant="ghost"
+								aria-label="What falling back to Tedix included does"
+							/>
+						}
+					>
+						<Info aria-hidden size={14} />
+					</PopoverTrigger>
+					<PopoverContent className="max-w-80 p-3" align="start">
+						<Text role="caption">
+							{creditsOff
+								? "Tedix credits are off, so a failing own key or gateway always stops the call."
+								: tedixIncluded
+									? "When your own key or gateway fails, the call moves to a model Tedix runs and bills to your credits. Each switch is recorded with who paid before and after."
+									: "When your own key or gateway fails, the call stops with the reason and nothing is billed to your Tedix credits. Turn this on to let it move to a model Tedix runs."}{" "}
+							A call that Tedix pays for never moves to your own key or gateway.
+						</Text>
+					</PopoverContent>
+				</Popover>
+				<Text as="span" role="caption" tone="secondary">
+					{tedixIncluded && !creditsOff ? "On" : "Own providers only"}
+				</Text>
+			</span>
+			<Switch
+				aria-label="Fall back to Tedix included"
+				checked={tedixIncluded && !creditsOff}
+				disabled={!canEdit || busy || creditsOff}
+				onCheckedChange={(checked) => onChange(checked === true)}
+			/>
+		</Surface>
+	);
+}
+
 export function ProviderRow({
 	position,
 	provider,

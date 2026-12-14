@@ -3,6 +3,7 @@ import {
 	findCatalogEntry,
 	offeredInChat,
 	type ModelCatalogEntry,
+	type ModelPayer,
 	type ModelProviderId,
 } from "../schemas/model-catalog";
 import type { ModelCatalogConfig } from "../schemas/model-catalog-config";
@@ -63,6 +64,39 @@ export function effectiveProviders(
 	policy: Pick<OrganizationRunnerPolicy, "providers"> | null | undefined,
 ): RunnerProviders {
 	return policy?.providers ?? platformRunnerPolicy.providers ?? {};
+}
+
+/**
+ * Who pays for a call to this model on the organization's providers, decided
+ * the way admission decides it: a model of a vendor the organization has an
+ * enabled own key for runs on that key, and Anthropic, OpenAI, Google and
+ * gateway models run only on the organization's own key or gateway. Anything
+ * else runs on Tedix's accounts.
+ */
+export function modelPayer(
+	providers: RunnerProviders,
+	entry: Pick<ModelCatalogEntry, "provider" | "modelId">,
+): ModelPayer {
+	switch (entry.provider) {
+		case "gateway":
+		case "anthropic":
+		case "openai":
+		case "google":
+		case "local-openai":
+			return "tenant";
+		case "azure-openai":
+		case "aws-bedrock":
+			return providerKeyFor(providers, entry.provider, entry.modelId)
+				? "tenant"
+				: "tedix";
+		case "workers-ai":
+			return entry.modelId.startsWith("@cf/") &&
+				providerKeyFor(providers, "workers-ai", entry.modelId)
+				? "tenant"
+				: "tedix";
+		default:
+			return "tedix";
+	}
 }
 
 /** Fixed chat providers with a kernel adapter for background calls. */
@@ -262,6 +296,7 @@ export function enabledChatProviders(
 export function organizationModelCatalog(
 	catalog: ModelCatalogConfig,
 	providers: RunnerProviders,
+	policy?: Pick<OrganizationRunnerPolicy, "providerFallback" | "tedixCredits">,
 ): ModelCatalogConfig {
 	const serving = Object.values(providers).filter(
 		(provider) => provider.enabled && provider.chatProviders?.length,
@@ -279,6 +314,8 @@ export function organizationModelCatalog(
 		...gatewayCatalogEntries(providers),
 	];
 	entries.push(...keyCatalogEntries(providers, entries));
+	for (const [index, entry] of entries.entries())
+		entries[index] = { ...entry, payer: modelPayer(providers, entry) };
 	const kept = (ref: string) => Boolean(findCatalogEntry(ref, entries));
 	const ladder = Object.fromEntries(
 		Object.entries(catalog.fallback.ladder)
@@ -295,8 +332,26 @@ export function organizationModelCatalog(
 		...catalog,
 		entries,
 		fallback: { ...catalog.fallback, ladder },
+		providerFallback: tedixFallbackAllowed(policy)
+			? "tedix_included"
+			: "own_only",
 		...(catalog.defaults ? { defaults } : {}),
 	};
+}
+
+/**
+ * Whether an own provider may fall back to a model Tedix pays for. Off by
+ * default, and never while Tedix credits are off.
+ */
+export function tedixFallbackAllowed(
+	policy:
+		| Pick<OrganizationRunnerPolicy, "providerFallback" | "tedixCredits">
+		| null
+		| undefined,
+): boolean {
+	return (
+		policy?.providerFallback === "tedix_included" && !tedixCreditsOff(policy)
+	);
 }
 
 /** Provider ids of an organization's own gateways: `gateway/<name>`. */

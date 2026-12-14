@@ -9877,6 +9877,10 @@
 								"type": "string",
 								"enum": ["on", "off"]
 							},
+							"providerFallback": {
+								"type": "string",
+								"enum": ["own_only", "tedix_included"]
+							},
 							"sourceOrder": {
 								"maxItems": 64,
 								"type": "array",

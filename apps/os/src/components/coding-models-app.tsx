@@ -51,7 +51,11 @@ import {
 	ProviderGatewayDialog,
 } from "@/components/provider-gateway-dialog";
 import { ProviderOpenCodeImportDialog } from "@/components/provider-opencode-import-dialog";
-import { moveSource, setTedixCredits } from "@/lib/runner-policy";
+import {
+	moveSource,
+	setProviderFallback,
+	setTedixCredits,
+} from "@/lib/runner-policy";
 import {
 	describeProviderTest,
 	diffRunnerPolicies,
@@ -81,7 +85,11 @@ import {
 	resolveProviderSummaries,
 } from "@/lib/runner-policy-providers-read";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
-import { ProviderRow, TedixCreditsRow } from "./coding-models-provider-row";
+import {
+	ProviderFallbackRow,
+	ProviderRow,
+	TedixCreditsRow,
+} from "./coding-models-provider-row";
 import { ProviderDetails, type DetailsTab } from "./coding-models-details";
 import { type ProviderActions } from "./coding-models-actions";
 import { AddProviderDialog, AddProviderMenu } from "./coding-models-setup";
@@ -691,6 +699,13 @@ export function CodingModelsApp() {
 						canEdit={canEdit}
 						busy={save.isPending}
 						onChange={(on) => commit(() => setTedixCredits(policy, on))}
+					/>
+					<ProviderFallbackRow
+						tedixIncluded={policy.providerFallback === "tedix_included"}
+						creditsOff={tedixCreditsOff(policy)}
+						canEdit={canEdit}
+						busy={save.isPending}
+						onChange={(on) => commit(() => setProviderFallback(policy, on))}
 					/>
 					<BackgroundModelField
 						policy={policy}

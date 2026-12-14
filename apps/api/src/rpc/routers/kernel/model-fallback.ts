@@ -1,5 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import {
+	payerFallbackPolicy,
 	validateCatalogFallback,
 	type ModelCatalogConfig,
 } from "@tedix/api-contract/schemas/model-catalog-config";
@@ -15,10 +16,13 @@ export function kernelFallbackHooks(
 ) {
 	return {
 		load: async () =>
-			validateCatalogFallback(
-				(await getOrganizationModelFallback(db, scope.organizationId)) ??
-					catalog.fallback,
-				catalog.entries,
+			payerFallbackPolicy(
+				validateCatalogFallback(
+					(await getOrganizationModelFallback(db, scope.organizationId)) ??
+						catalog.fallback,
+					catalog.entries,
+				),
+				catalog,
 			),
 		record: async (step: ModelFallbackStep) => {
 			const run = await getKernelRuntimeRun(db, {

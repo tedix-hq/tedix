@@ -5,8 +5,10 @@ import {
 	type ModelCatalogEntry,
 	offeredInChat,
 	ModelRefSchema,
+	PLATFORM_DEFAULT_MODEL_REF,
 } from "./model-catalog";
 import {
+	fallbackPayerAllowed,
 	ModelFallbackPolicySchema,
 	type ModelFallbackPolicy,
 } from "./model-fallback";
@@ -33,12 +35,65 @@ export function validateCatalogFallback(
 	return policy;
 }
 
+/**
+ * The fallback ladder as the organization's payer choice allows it. A call
+ * Tedix pays for never moves to an own key or gateway. An own provider
+ * moves to Tedix only when the organization allowed it, and then to the
+ * Tedix-paid default models when its ladder names none. Models of a catalog
+ * without payers count as Tedix-paid.
+ */
+export function payerFallbackPolicy(
+	policy: ModelFallbackPolicy,
+	catalog: Pick<
+		ModelCatalogConfig,
+		"entries" | "defaults" | "providerFallback"
+	>,
+): ModelFallbackPolicy {
+	const payerOf = (ref: string) =>
+		findCatalogEntry(ref, catalog.entries)?.payer ?? "tedix";
+	const tedixIncluded = catalog.providerFallback === "tedix_included";
+	const targets = [
+		...new Set([
+			catalog.defaults?.kernelRouteModelRef,
+			PLATFORM_DEFAULT_MODEL_REF,
+			catalog.defaults?.workersAiModelRef,
+		]),
+	].filter((ref): ref is string => {
+		const entry = ref ? findCatalogEntry(ref, catalog.entries) : undefined;
+		return Boolean(
+			entry && entry.lifecycle === "active" && payerOf(ref!) === "tedix",
+		);
+	});
+	const ladder: Record<string, string[]> = {};
+	for (const ref of new Set([
+		...Object.keys(policy.ladder),
+		...catalog.entries.map((entry) => entry.ref),
+	])) {
+		if (!findCatalogEntry(ref, catalog.entries)) continue;
+		const from = payerOf(ref);
+		const next = (policy.ladder[ref] ?? []).filter(
+			(to) =>
+				findCatalogEntry(to, catalog.entries) &&
+				fallbackPayerAllowed(from, payerOf(to), tedixIncluded),
+		);
+		if (from === "tenant" && tedixIncluded)
+			next.push(...targets.filter((to) => to !== ref && !next.includes(to)));
+		if (next.length) ladder[ref] = next.slice(0, 5);
+	}
+	return { ...policy, ladder };
+}
+
 /** Published system policy data; never merged with tenant-supplied model metadata. */
 export const ModelCatalogConfigSchema = z
 	.strictObject({
 		version: z.literal(1),
 		entries: ModelCatalogEntriesSchema,
 		fallback: ModelFallbackPolicySchema,
+		/**
+		 * Set on an organization's own catalog: whether a failing own provider
+		 * may fall back to a model Tedix pays for. Absent means own providers only.
+		 */
+		providerFallback: z.enum(["own_only", "tedix_included"]).optional(),
 		defaults: z
 			.strictObject({
 				kernelRouteModelRef: ModelRefSchema.optional(),

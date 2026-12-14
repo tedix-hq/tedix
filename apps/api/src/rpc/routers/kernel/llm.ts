@@ -45,6 +45,7 @@ import {
 	type BedrockEnv,
 } from "@tedix/workers-ai/gateway-transport";
 import { withModelFallback } from "@tedix/workers-ai/model-fallback";
+import { fallbackPayerAllowed } from "@tedix/api-contract/schemas/model-fallback";
 import { kernelFallbackHooks } from "./model-fallback";
 import {
 	azureExecutionIdentity,
@@ -396,7 +397,7 @@ export async function configuredKernelRouteModel(
 	const providers = effectiveProviders(policy);
 	const ref = policy?.backgroundModelRef;
 	if (ref) {
-		const catalog = organizationModelCatalog(config, providers);
+		const catalog = organizationModelCatalog(config, providers, policy);
 		const entry = findCatalogEntry(ref, catalog.entries);
 		if (!entry || !servesBackgroundModel(policy, entry.provider)) return null;
 		// Admission still resolves the credential and enforces spend at dispatch.
@@ -772,6 +773,9 @@ export function kernelModel(
 		},
 		catalog,
 	);
+	const payerOf = (ref: string) =>
+		findCatalogEntry(ref, catalog.entries)?.payer ?? "tedix";
+	const tedixIncluded = catalog.providerFallback === "tedix_included";
 	selected.forRouteOperation = () => {
 		const route = selectKernelModel(
 			env,
@@ -788,7 +792,15 @@ export function kernelModel(
 			const policy = await hooks.load();
 			if (policy.maxTransitions < 1) return null;
 			for (const ref of policy.ladder[primaryRef] ?? []) {
-				if (ref === primaryRef) continue;
+				if (
+					ref === primaryRef ||
+					!fallbackPayerAllowed(
+						payerOf(primaryRef),
+						payerOf(ref),
+						tedixIncluded,
+					)
+				)
+					continue;
 				const next = selectKernelModel(
 					env,
 					{ modelRef: ref },
@@ -801,6 +813,8 @@ export function kernelModel(
 					from: primaryRef,
 					to: ref,
 					reason: "provider_unavailable",
+					fromPayer: payerOf(primaryRef),
+					toPayer: payerOf(ref),
 					ordinal: 1,
 					policyVersion: policy.version,
 				});
@@ -815,6 +829,8 @@ export function kernelModel(
 		{
 			primaryRef,
 			load: hooks.load,
+			payer: payerOf,
+			tedixIncluded,
 			record: async (step) => {
 				await hooks.record(step);
 				selected.modelRef = step.to;

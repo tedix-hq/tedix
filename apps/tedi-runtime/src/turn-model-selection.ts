@@ -161,6 +161,8 @@ export function selectChatModelForTurn(
 			primaryRef,
 			deadlines: resolveAiStreamDeadlines(env.TEDI_AI_REQUEST_TIMEOUT_MS),
 			load: fallback.load,
+			payer: (ref) => findCatalogEntry(ref, catalog?.entries)?.payer ?? "tedix",
+			tedixIncluded: catalog?.providerFallback === "tedix_included",
 			resolve: (modelRef) => {
 				if (!findCatalogEntry(modelRef, catalog?.entries)) return null;
 				if (

@@ -82,6 +82,23 @@ your credits. Then:
   gateways. Where you have none, the call is refused with a message that
   says so.
 
+## When your own key or gateway fails
+
+When a call to your own key or gateway fails because the vendor is
+unavailable or out of credits or quota, the organization chooses what happens
+next. Owners set this with **Fall back to Tedix included** on **Settings >
+Providers**:
+
+- **Off** (the default, shown as **Own providers only**): the call stops with
+  the reason, and Tedix makes no call that is billed to your credits.
+- **On**: the call moves to a model Tedix runs and bills to your credits. The
+  run records the switch, including who paid before (your own provider) and
+  who pays after (Tedix).
+
+A call that Tedix pays for never moves to your own key or gateway. If Tedix
+credits are off, a failing own key or gateway always stops the call. A key
+that reached its monthly spend limit also stops the call.
+
 ## Add your own key
 
 1. Open **Settings > Providers** and choose **Add provider > Your key**.
