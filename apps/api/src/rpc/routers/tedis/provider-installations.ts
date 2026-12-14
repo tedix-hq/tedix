@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { providerWidgetTediSelection } from "@tedix/api-contract/schemas/embedded-widget-access";
 import { resolveEmbeddedTediSelection } from "../../../services/embedded-tedi-selection";
@@ -143,12 +144,12 @@ export const createEmbeddedProviderSessionProcedure =
 				installation.providerOrganizationId,
 			),
 		]);
+		const published = installation.provenance?.portableWebMcp as
+			| { profile?: PortableWebMcpProfile; revision?: number }
+			| undefined;
 		const webMcpProfile =
-			(
-				installation.provenance?.portableWebMcp as
-					| { profile?: PortableWebMcpProfile }
-					| undefined
-			)?.profile ?? providerOrganization?.metadata?.tediWidget?.webMcpProfile;
+			published?.profile ??
+			providerOrganization?.metadata?.tediWidget?.webMcpProfile;
 		const portableAdmission = admitPortableWebMcpProfile({
 			profile: webMcpProfile,
 			hostTenantNamespace: installation.hostTenantNamespace,
@@ -162,6 +163,29 @@ export const createEmbeddedProviderSessionProcedure =
 		const rejectedPortableTools = portableAdmission.diagnostics.filter(
 			(item) => item.status === "rejected",
 		);
+		if (webMcpProfile && rejectedPortableTools.length) {
+			const profileRevision =
+				published?.profile && published.revision
+					? published.revision
+					: await sha256Hex(JSON.stringify(webMcpProfile));
+			const details = {
+				installationId: installation.id,
+				profileRevision,
+				rejected: rejectedPortableTools.map(({ callable, reason }) => ({
+					callable,
+					reason,
+				})),
+			};
+			// The conditional put elects one reporter even across concurrent isolates.
+			// If storage is unavailable, keep the diagnostic and the embedded session.
+			const receipt = await context.env.TEDI_R2_BUCKET.put(
+				`portable-webmcp/rejections/${installation.id}/${profileRevision}`,
+				JSON.stringify(details),
+				{ onlyIf: { etagDoesNotMatch: "*" } },
+			).catch(() => undefined);
+			if (receipt !== null)
+				console.error("Portable WebMCP profile tools were rejected", details);
+		}
 		const selectedPortableRoute = input.portableRouteAssertion
 			? resolveProviderRouteAssertion(
 					portableAdmission.profile,
@@ -173,15 +197,6 @@ export const createEmbeddedProviderSessionProcedure =
 				ErrorCodes.FORBIDDEN,
 				"Provider route assertion does not match an admitted route and target",
 			);
-		if (rejectedPortableTools.length > 0) {
-			console.error("Portable WebMCP profile tools were rejected", {
-				installationId: installation.id,
-				rejected: rejectedPortableTools.map((item) => ({
-					callable: item.callable,
-					reason: item.reason,
-				})),
-			});
-		}
 		if (!workspace || workspace.status !== "active") {
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 				message: "Embedded Tedi installation workspace is unavailable",

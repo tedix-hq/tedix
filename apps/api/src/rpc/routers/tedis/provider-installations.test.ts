@@ -479,6 +479,51 @@ describe("provider embedded session exchange", () => {
 		);
 	});
 
+	it("reports rejected tools once per published revision across session exchanges", async () => {
+		const installation = await mocks.resolve();
+		const ctx = context();
+		const receipts = new Set<string>();
+		ctx.env.TEDI_R2_BUCKET = {
+			put: vi.fn(async (key, _body, options) => {
+				expect(options).toEqual({ onlyIf: { etagDoesNotMatch: "*" } });
+				if (receipts.has(key)) return null;
+				receipts.add(key);
+				return { key };
+			}),
+		} as unknown as R2Bucket;
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const client = createRouterClient(router, { context: ctx });
+		try {
+			for (const revision of [5, 5, 6]) {
+				mocks.resolve.mockResolvedValue({
+					...installation,
+					provenance: {
+						portableWebMcp: { revision, profile: portableProfile },
+					},
+				});
+				await client.createEmbeddedProviderSession(input());
+			}
+			expect(log.mock.calls).toEqual(
+				[5, 6].map((profileRevision) => [
+					"Portable WebMCP profile tools were rejected",
+					{
+						installationId: INSTALLATION,
+						profileRevision,
+						rejected: [
+							{
+								callable: "acme_staging.orders_list",
+								reason: "tool_unavailable",
+							},
+						],
+					},
+				]),
+			);
+			expect(mocks.issue).toHaveBeenCalledTimes(3);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
 	it("passes only the authenticated provider's asserted route to session signing", async () => {
 		const multiRoute = {
 			version: 1 as const,

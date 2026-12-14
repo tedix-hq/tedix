@@ -139,73 +139,76 @@ describe("admitPortableWebMcpProfile", () => {
 		).toBe(true);
 	});
 
-	it("admits only the explicit tenant Work surface", () => {
-		const tenantProfile = {
-			version: 1 as const,
-			routes: [
-				{
-					id: "work",
-					match: { pathname: "/m/dashboard" },
-					tools: [
-						{
-							authority: "tedix_tenant" as const,
-							callable: "work.list_work_items",
-							name: "list_work_items",
-							description: "List tenant Work Items",
-							inputSchema: {
-								type: "object" as const,
-								additionalProperties: false as const,
+	it.each(["work.add_work_item_comment", "work.add_comment"])(
+		"admits %s as the canonical tenant comment action",
+		(callable) => {
+			const tenantProfile = {
+				version: 1 as const,
+				routes: [
+					{
+						id: "work",
+						match: { pathname: "/m/dashboard" },
+						tools: [
+							{
+								authority: "tedix_tenant" as const,
+								callable: "work.list_work_items",
+								name: "list_work_items",
+								description: "List tenant Work Items",
+								inputSchema: {
+									type: "object" as const,
+									additionalProperties: false as const,
+								},
+								annotations: { readOnlyHint: true as const },
 							},
-							annotations: { readOnlyHint: true as const },
-						},
-						{
-							authority: "tedix_tenant" as const,
-							callable: "work.add_work_item_comment",
-							name: "add_work_comment",
-							description: "Add a tenant Work Item comment",
-							inputSchema: {
-								type: "object" as const,
-								additionalProperties: false as const,
+							{
+								authority: "tedix_tenant" as const,
+								callable,
+								name: "add_work_comment",
+								description: "Add a tenant Work Item comment",
+								inputSchema: {
+									type: "object" as const,
+									additionalProperties: false as const,
+								},
+								action: {
+									prepareCallable: "work.list_work_item_events",
+									convergeCallable: "work.list_work_item_events",
+									confirmationTitle: "Add this Work comment?",
+									confirmationLabel: "Add comment",
+									prepareFields: ["id"],
+									convergeFields: ["id"],
+								},
+								annotations: { readOnlyHint: false as const },
 							},
-							action: {
-								prepareCallable: "work.list_work_item_events",
-								convergeCallable: "work.list_work_item_events",
-								confirmationTitle: "Add this Work comment?",
-								confirmationLabel: "Add comment",
-								prepareFields: ["id"],
-								convergeFields: ["id"],
+							{
+								authority: "tedix_tenant" as const,
+								callable: "work.complete_work_item",
+								name: "complete_work_item",
+								description: "Forbidden lifecycle mutation",
+								inputSchema: {
+									type: "object" as const,
+									additionalProperties: false as const,
+								},
+								annotations: { readOnlyHint: true as const },
 							},
-							annotations: { readOnlyHint: false as const },
-						},
-						{
-							authority: "tedix_tenant" as const,
-							callable: "work.complete_work_item",
-							name: "complete_work_item",
-							description: "Forbidden lifecycle mutation",
-							inputSchema: {
-								type: "object" as const,
-								additionalProperties: false as const,
-							},
-							annotations: { readOnlyHint: true as const },
-						},
-					],
-				},
-			],
-		};
-		const result = admitPortableWebMcpProfile({
-			profile: tenantProfile,
-			hostTenantNamespace: "acme",
-			catalogTools: [],
-		});
-		expect(
-			result.profile?.routes[0]?.tools.map((tool) => tool.callable),
-		).toEqual(["work.list_work_items", "work.add_work_item_comment"]);
-		expect(result.diagnostics.at(-1)).toEqual({
-			callable: "work.complete_work_item",
-			status: "rejected",
-			reason: "namespace_mismatch",
-		});
-	});
+						],
+					},
+				],
+			};
+			const result = admitPortableWebMcpProfile({
+				profile: tenantProfile,
+				hostTenantNamespace: "acme",
+				catalogTools: [],
+			});
+			expect(
+				result.profile?.routes[0]?.tools.map((tool) => tool.callable),
+			).toEqual(["work.list_work_items", "work.add_work_item_comment"]);
+			expect(result.diagnostics.at(-1)).toEqual({
+				callable: "work.complete_work_item",
+				status: "rejected",
+				reason: "namespace_mismatch",
+			});
+		},
+	);
 });
 
 describe("publicPortableWebMcpInputSchema", () => {

@@ -201,7 +201,14 @@ export function admitPortableWebMcpProfile(input: {
 	);
 	const diagnostics = new Map<string, PortableWebMcpAdmissionDiagnostic>();
 	const routes = input.profile.routes.flatMap((route) => {
-		const tools = route.tools.filter((tool) => {
+		const tools = route.tools.flatMap((declared) => {
+			// Older tenant profiles name the comment action by its former callable.
+			// Sign and execute the canonical name only after the usual write checks.
+			const tool =
+				declared.authority === "tedix_tenant" &&
+				declared.callable === "work.add_comment"
+					? { ...declared, callable: "work.add_work_item_comment" }
+					: declared;
 			const separator = tool.callable.indexOf(".");
 			const namespace = tool.callable.slice(0, separator);
 			const toolId = tool.callable.slice(separator + 1);
@@ -320,7 +327,7 @@ export function admitPortableWebMcpProfile(input: {
 				}
 			}
 			diagnostics.set(tool.callable, diagnostic);
-			return diagnostic.status === "admitted";
+			return diagnostic.status === "admitted" ? [tool] : [];
 		});
 		return tools.length > 0 ? [{ ...route, tools }] : [];
 	});

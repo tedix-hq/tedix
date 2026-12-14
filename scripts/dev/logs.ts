@@ -156,6 +156,13 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		event: source.event ?? source._tr ?? source.eventType,
 		level: source.level,
 		outcome: source.outcome,
+		...(source.message === "Portable WebMCP profile tools were rejected"
+			? {
+					installationId: source.installationId,
+					profileRevision: source.profileRevision,
+					rejected: source.rejected,
+				}
+			: {}),
 		...(source.event === "tool_execution.handler_failed"
 			? { reason: source.reason }
 			: {}),
