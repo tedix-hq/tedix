@@ -90,7 +90,9 @@ current version's text.
 2. Edit the **Name**, **Description** or **Definition (JSON)** as needed.
 3. Optionally enter **What changed**. Describe the change in a sentence so
    the next reviewer knows why it was made.
-4. Choose **Publish** to save the new version.
+4. Optionally tick **Archive this policy pack with the new version** to archive
+   the pack when the new version is saved.
+5. Choose **Publish** to save the new version.
 
 Publishing saves the version but does not change any tedi. A tedi follows a
 version only after you activate it, as described below.
