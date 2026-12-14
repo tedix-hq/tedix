@@ -22,6 +22,41 @@
  * instance id, which is the enforcement — not a best-effort dedup table.
  */
 
+import type { DbClient } from "@tedix/db/client";
+import { searchFacts } from "@tedix/db/queries/memory-graph/fact-search";
+import {
+	advancePlatformCronCheckpoint,
+	getPlatformCronCheckpoint,
+} from "@tedix/db/queries/platform-cron-executions";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+
+export const RECENT_REFLECTION_FACT_LIMIT = 100;
+const NO_TRANSITION_BACKOFF_MS = 4 * 60 * 60 * 1000;
+
+function checkpointKey(organizationId: string, tediId: string) {
+	return `reflection-no-transition:${JSON.stringify([organizationId, tediId])}`;
+}
+
+function windowDigest(facts: ReadonlyArray<{ id: string }>) {
+	return sha256Hex(JSON.stringify(facts.map((fact) => fact.id).sort()));
+}
+
+export async function recordUnchangedReflection(
+	db: DbClient,
+	organizationId: string,
+	tediId: string,
+	startedAt: Date,
+	facts: ReadonlyArray<{ id: string }>,
+) {
+	const retryAt = new Date(startedAt.getTime() + NO_TRANSITION_BACKOFF_MS);
+	// ISO time first so a slow older workflow cannot replace a newer window.
+	await advancePlatformCronCheckpoint(db, {
+		scheduleId: checkpointKey(organizationId, tediId),
+		through: `${retryAt.toISOString()}|${await windowDigest(facts)}`,
+		mode: "newer",
+	});
+}
+
 /** The ledger event kind emitted once per real session compaction cut. */
 export const COMPACTION_EVENT_KIND = "context.compacted";
 
@@ -95,6 +130,7 @@ export interface CompactionReflectionWorkflowBinding {
 }
 
 export interface StartCompactionReflectionInput {
+	db: DbClient;
 	workflow: CompactionReflectionWorkflowBinding | undefined;
 	eventId: string;
 	organizationId: string;
@@ -104,7 +140,7 @@ export interface StartCompactionReflectionInput {
 export type CompactionReflectionOutcome =
 	| { status: "started"; instanceId: string }
 	| { status: "duplicate"; instanceId: string }
-	| { status: "skipped"; reason: "no_binding" }
+	| { status: "skipped"; reason: "no_binding" | "unchanged_facts" }
 	| { status: "failed"; reason: string };
 
 /**
@@ -124,6 +160,22 @@ export async function startCompactionReflection(
 	if (!input.workflow) return { status: "skipped", reason: "no_binding" };
 	const instanceId = buildCompactionReflectionInstanceId(input.eventId);
 	try {
+		const { db, organizationId, tediId } = input;
+		const checkpoint = await getPlatformCronCheckpoint(
+			db,
+			checkpointKey(organizationId, tediId),
+		);
+		const [retryAt, digest] = checkpoint?.split("|") ?? [];
+		if (retryAt && Date.now() < Date.parse(retryAt)) {
+			const facts = await searchFacts(
+				db,
+				{ organizationId, tediId, limit: RECENT_REFLECTION_FACT_LIMIT },
+				"ids",
+			);
+			if ((await windowDigest(facts)) === digest) {
+				return { status: "skipped", reason: "unchanged_facts" };
+			}
+		}
 		await input.workflow.create({
 			id: instanceId,
 			params: {

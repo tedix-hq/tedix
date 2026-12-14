@@ -42,10 +42,20 @@ export interface FactSearchParams extends TenantScope {
 	offset?: number;
 }
 
+export function searchFacts(
+	db: DbClient,
+	params: FactSearchParams,
+	projection: "ids",
+): Promise<Pick<MemoryFact, "id">[]>;
+export function searchFacts(
+	db: DbClient,
+	params: FactSearchParams,
+): Promise<MemoryFact[]>;
 export async function searchFacts(
 	db: DbClient,
 	params: FactSearchParams,
-): Promise<MemoryFact[]> {
+	projection?: "ids",
+) {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	params = { ...params, ...normalizeTenantScope(params) };
 	const conditions = [eq(memoryFacts.organizationId, params.organizationId)];
@@ -76,8 +86,9 @@ export async function searchFacts(
 		);
 	}
 
-	return db
-		.select()
+	const select =
+		projection === "ids" ? db.select({ id: memoryFacts.id }) : db.select();
+	return select
 		.from(memoryFacts)
 		.where(and(...conditions))
 		.orderBy(

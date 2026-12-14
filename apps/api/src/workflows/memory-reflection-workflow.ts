@@ -20,7 +20,7 @@ import { organizationModelEnv } from "../services/unrouted-model-egress";
  * Triggered by:
  * - Nightly organization enrichment (04:10 UTC)
  * - Manual via memory_reflect MCP tool
- * - Event-driven after N new facts
+ * - A runtime context.compacted event, unless its recent fact window is backed off
  */
 
 import {
@@ -72,6 +72,10 @@ import { reconcileCanonicalMemoryProjection } from "../integrations/cloudflare/a
 import { reconcileTaskMemory } from "../services/task-memory-state";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import {
+	RECENT_REFLECTION_FACT_LIMIT,
+	recordUnchangedReflection,
+} from "../services/compaction-reflection";
 
 interface ReflectionParams {
 	organizationId: string;
@@ -355,7 +359,7 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 			async () => {
 				const params: Parameters<typeof searchFacts>[1] = {
 					organizationId,
-					limit: scope === "full" ? 500 : 100,
+					limit: scope === "full" ? 500 : RECENT_REFLECTION_FACT_LIMIT,
 				};
 				if (tediId) params.tediId = tediId;
 				const candidates = await searchFacts(db, params);
@@ -759,6 +763,17 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 			probationExpired: probationExpireResult.count,
 		});
 		if (transitions.total === 0) {
+			if (scope === "recent" && tediId) {
+				await step.do("record-unchanged-reflection", async () => {
+					await recordUnchangedReflection(
+						db,
+						organizationId,
+						tediId,
+						event.timestamp,
+						facts,
+					);
+				});
+			}
 			console.warn(
 				`[Reflection] consolidation produced no state transitions (org ${organizationId}): ${factsCount} facts reviewed, 0 promoted/demoted/merged/archived — a run that only appends facts fails the WS4 quota`,
 			);

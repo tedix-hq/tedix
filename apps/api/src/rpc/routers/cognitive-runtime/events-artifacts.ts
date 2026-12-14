@@ -630,6 +630,7 @@ export const recordEventRoute = authed.recordEvent
 		// compaction record itself.
 		if (isCompactionEventKind(event.kind)) {
 			const reflectionWork = startCompactionReflection({
+				db: context.db,
 				workflow: context.env.MEMORY_REFLECTION_WORKFLOW,
 				eventId: event.id,
 				organizationId: tedi.organizationId,
