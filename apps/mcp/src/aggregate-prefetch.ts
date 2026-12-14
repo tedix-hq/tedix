@@ -1,5 +1,6 @@
 import type { AggregateAppEntry } from "./aggregate-types";
 import { getApiClient } from "./lib/api-client";
+import { StepBudgetExceededError, withStepBudget } from "./lib/step-budget";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 import {
 	internalToolCacheKey,
@@ -24,15 +25,8 @@ const AGGREGATE_PREFETCH_CHUNK = 20;
 /**
  * Coalescing window for aggregate prefetches.
  *
- * A nested aggregate's entries are only discovered once its parent resolves,
- * so each nested level would call the prefetch again with a single entry and
- * pay a full cold apps/api round trip. Parents resolve concurrently, so those
- * nested prefetches land within a short window of each other — a coalescing
- * problem, not a recursion problem. Buffering arrivals and flushing them as
- * one chunked batch leaves recursion semantics untouched, and subsumes the
- * earlier same-set single-flight guard (concurrent rebuilds of the same
- * aggregate merge into one buffer and issue exactly one batched call).
- * Rationale: `docs/engineering/mcp/runtime.md`.
+ * Nested aggregates can discover their sources at different times. Give nearby
+ * arrivals a chance to share an API call.
  */
 const AGGREGATE_PREFETCH_COALESCE_MS = 25;
 
@@ -45,69 +39,80 @@ type AggregatePrefetchRequest = {
 	projection?: "contract";
 };
 
-type AggregatePrefetchBatch = {
-	buffer: Map<
-		string,
-		{
-			request: AggregatePrefetchRequest;
-			resolve: (result: UpstreamAppWithTools) => void;
-			reject: (error: unknown) => void;
-		}
-	>;
-	flush: Promise<void> | null;
+type PrefetchItem = {
+	request: AggregatePrefetchRequest;
+	resolve: (result: UpstreamAppWithTools) => void;
+	reject: (error: unknown) => void;
 };
 
-const aggregatePrefetchBatches = new WeakMap<Fetcher, AggregatePrefetchBatch>();
+type AggregatePrefetchQueue = {
+	buffer: PrefetchItem[];
+	draining: boolean;
+};
 
-/**
- * The batch shares one upstream-attempt budget. Entries that did not finish
- * prefetching fall back to direct resolution.
- */
-const AGGREGATE_PREFETCH_TIMEOUT_MS = UPSTREAM_ATTEMPT_TIMEOUT_MS;
+const aggregatePrefetchQueues = new WeakMap<object, AggregatePrefetchQueue>();
 
 async function flushAggregatePrefetch(
 	serviceFetch: Fetcher,
-	batch: AggregatePrefetchBatch,
+	requests: PrefetchItem[],
 ): Promise<void> {
-	const buffered = batch.buffer;
-	batch.buffer = new Map();
-	batch.flush = null;
-	if (buffered.size === 0) return;
-
-	const requests = [...buffered.entries()];
 	const started = Date.now();
-	const client = getApiClient({ serviceFetch });
 	let calls = 0;
-	// Each response can contain megabytes of schemas. Starting every chunk
-	// together keeps those response bodies beside the live aggregate graph.
 	for (
 		let offset = 0;
 		offset < requests.length;
 		offset += AGGREGATE_PREFETCH_CHUNK
 	) {
 		const chunk = requests.slice(offset, offset + AGGREGATE_PREFETCH_CHUNK);
+		const remaining = UPSTREAM_ATTEMPT_TIMEOUT_MS - (Date.now() - started);
+		const controller = new AbortController();
 		try {
-			const remaining = AGGREGATE_PREFETCH_TIMEOUT_MS - (Date.now() - started);
 			if (remaining <= 0)
-				throw new Error("Aggregate prefetch deadline elapsed");
+				throw new StepBudgetExceededError(
+					"aggregate_prefetch_flush",
+					UPSTREAM_ATTEMPT_TIMEOUT_MS,
+				);
+			const client = getApiClient({ serviceFetch });
 			calls++;
-			const { results } = await withUpstreamAttemptDeadline(
-				client.apps.getBySlugsWithTools(
-					{ apps: chunk.map(([, item]) => item.request) },
-					{ signal: AbortSignal.timeout(remaining) },
-				),
+			const { results } = await withStepBudget(
+				"aggregate_prefetch_batch",
 				remaining,
+				client.apps.getBySlugsWithTools(
+					{ apps: chunk.map((item) => item.request) },
+					{ signal: controller.signal },
+				),
 			);
-			for (const [index, [, item]] of chunk.entries()) {
+			let incomplete = 0;
+			for (const [index, item] of chunk.entries()) {
 				const result = results[index];
 				if (result?.slug === item.request.slug) item.resolve(result);
-				else item.reject(new Error("Incomplete tool definitions batch"));
+				else {
+					incomplete++;
+					item.reject(new Error("Incomplete tool definitions batch"));
+				}
 			}
+			if (incomplete > 0)
+				log.warn("Aggregate prefetch failed", {
+					event: "aggregate.prefetch_failed",
+					outcome: "unavailable",
+					reason: "incomplete_batch_response",
+					appCount: incomplete,
+					durationMs: Date.now() - started,
+				});
 		} catch (error) {
-			for (const [, item] of chunk) item.reject(error);
+			controller.abort();
+			for (const item of chunk) item.reject(error);
 			log.warn("Aggregate prefetch failed", {
 				event: "aggregate.prefetch_failed",
 				outcome: "unavailable",
+				reason:
+					error instanceof StepBudgetExceededError
+						? error.step === "aggregate_prefetch_flush"
+							? "batch_not_started_before_deadline"
+							: "upstream_timeout"
+						: "upstream_request_failed",
+				appCount: chunk.length,
+				budgetMs: UPSTREAM_ATTEMPT_TIMEOUT_MS,
 				durationMs: Date.now() - started,
 				error: contentFreeMcpException(error),
 			});
@@ -124,12 +129,28 @@ async function flushAggregatePrefetch(
 	);
 }
 
+async function drainAggregatePrefetch(
+	serviceFetch: Fetcher,
+	queue: AggregatePrefetchQueue,
+): Promise<void> {
+	await new Promise<void>((resolve) =>
+		setTimeout(resolve, AGGREGATE_PREFETCH_COALESCE_MS),
+	);
+	// Keep one schema batch in flight per invocation. Arrivals during a flush
+	// share the next batch instead of competing for Worker connections.
+	while (queue.buffer.length > 0) {
+		const requests = queue.buffer;
+		queue.buffer = [];
+		await flushAggregatePrefetch(serviceFetch, requests);
+	}
+	queue.draining = false;
+}
+
 export async function prefetchAggregateEntries(
 	entries: AggregateAppEntry[],
 	env: CloudflareEnv,
 	visited: Set<string>,
 	activationEpoch: string,
-	cacheable: boolean,
 	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<void> {
 	const wanted = new Map<string, AggregatePrefetchRequest>();
@@ -144,7 +165,7 @@ export async function prefetchAggregateEntries(
 		};
 		const cacheKey = internalToolCacheKey(entry, selection, activationEpoch);
 		if (wanted.has(cacheKey)) continue;
-		if (cacheable && internalToolInFlight.has(cacheKey)) continue;
+		if (internalToolInFlight.has(cacheKey)) continue;
 		wanted.set(cacheKey, {
 			slug: entry.slug,
 			...(entry.appId ? { appId: entry.appId } : {}),
@@ -155,63 +176,28 @@ export async function prefetchAggregateEntries(
 		});
 	}
 	if (wanted.size === 0) return;
-	let batch = aggregatePrefetchBatches.get(env.API_SERVICE);
-	if (!batch) {
-		batch = { buffer: new Map(), flush: null };
-		aggregatePrefetchBatches.set(env.API_SERVICE, batch);
-	}
+	const queue = (ctx && aggregatePrefetchQueues.get(ctx)) ?? {
+		buffer: [],
+		draining: false,
+	};
+	if (ctx) aggregatePrefetchQueues.set(ctx, queue);
 
-	const activeBatch = batch;
 	await Promise.all(
 		[...wanted].map(async ([cacheKey, request]) => {
 			const fetchUpstream = () =>
 				new Promise<UpstreamAppWithTools>((resolve, reject) => {
-					const existing = activeBatch.buffer.get(cacheKey);
-					if (existing) {
-						const priorResolve = existing.resolve;
-						const priorReject = existing.reject;
-						existing.resolve = (result) => {
-							priorResolve(result);
-							resolve(result);
-						};
-						existing.reject = (error) => {
-							priorReject(error);
-							reject(error);
-						};
-					} else activeBatch.buffer.set(cacheKey, { request, resolve, reject });
-					activeBatch.flush ??= new Promise<void>((done) => {
-						setTimeout(
-							() => done(flushAggregatePrefetch(env.API_SERVICE, activeBatch)),
-							AGGREGATE_PREFETCH_COALESCE_MS,
-						);
-					});
+					queue.buffer.push({ request, resolve, reject });
+					if (!queue.draining) {
+						queue.draining = true;
+						const job = drainAggregatePrefetch(env.API_SERVICE, queue);
+						ctx?.waitUntil(job);
+					}
 				});
 			try {
-				if (cacheable)
-					await loadInternalTools(cacheKey, request.slug, fetchUpstream, ctx);
-				else await fetchUpstream();
+				await loadInternalTools(cacheKey, request.slug, fetchUpstream, ctx);
 			} catch {
 				// Prefetch is optional; direct resolution reports a failed cold load.
 			}
 		}),
 	);
-}
-
-/** Bound one prefetch so a wedged upstream cannot delay the per-entry fallback. */
-function withUpstreamAttemptDeadline<T>(
-	promise: Promise<T>,
-	timeoutMs: number,
-): Promise<T> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const deadline = new Promise<never>((_, reject) => {
-		timer = setTimeout(
-			() =>
-				reject(new Error(`aggregate prefetch timed out after ${timeoutMs}ms`)),
-			timeoutMs,
-		);
-	});
-	promise.catch(() => {});
-	return Promise.race([promise, deadline]).finally(() => {
-		if (timer) clearTimeout(timer);
-	});
 }

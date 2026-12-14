@@ -67,6 +67,9 @@ vi.mock("./mcp/server-factory", async (importOriginal) => {
 });
 
 import { aggregateAndPrefixTools } from "./aggregate-surface";
+import { prefetchAggregateEntries } from "./aggregate-prefetch";
+import { resolveUpstreamToolsInternally } from "./aggregate-internal-tools";
+import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 import { executeMcpTransport } from "./mcp/handler-mcp-transport";
 import type { ToolExecutionContext } from "./mcp/handler";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
@@ -224,6 +227,79 @@ describe("aggregate entry resolution is batched", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
+	});
+
+	it("coalesces late nested prefetches behind the invocation's active batch", async () => {
+		vi.useFakeTimers();
+		const slugs = ["first-prefetch", "late-prefetch-a", "late-prefetch-b"];
+		installFixtures(slugs.map((slug) => ({ slug, tools: [tool(slug)] })));
+		const fetchBatch = getBySlugsWithTools.getMockImplementation()!;
+		const releaseFirstBatch = Promise.withResolvers<void>();
+		getBySlugsWithTools.mockImplementationOnce(async (input) => {
+			await releaseFirstBatch.promise;
+			return fetchBatch(input);
+		});
+		const env = createEnv();
+		const ctx = createExecutionContext();
+		const prefetch = (slug: string) =>
+			prefetchAggregateEntries([{ slug }], env, new Set(), "test-late", ctx);
+		const first = prefetch(slugs[0]!);
+		await vi.advanceTimersByTimeAsync(30);
+		const late = slugs.slice(1).map(prefetch);
+		try {
+			await vi.advanceTimersByTimeAsync(30);
+			expect(getBySlugsWithTools).toHaveBeenCalledTimes(1);
+		} finally {
+			releaseFirstBatch.resolve();
+		}
+		await vi.advanceTimersByTimeAsync(30);
+		await Promise.all([first, ...late]);
+		expect(getBySlugsWithTools.mock.calls.map(([input]) => input.apps)).toEqual(
+			[[{ slug: slugs[0] }], [{ slug: slugs[1] }, { slug: slugs[2] }]],
+		);
+	});
+
+	it("cancels a timed-out prefetch, logs its cause, and lets joiners share a fallback", async () => {
+		vi.useFakeTimers();
+		const slug = "timed-prefetch";
+		installFixtures([{ slug, tools: [tool(slug)] }]);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const env = createEnv();
+		const ctx = createExecutionContext();
+		getBySlugsWithTools.mockImplementationOnce(() => new Promise(() => {}));
+		const prefetch = prefetchAggregateEntries(
+			[{ slug }],
+			env,
+			new Set(),
+			"test-timeout",
+			ctx,
+		);
+		await vi.advanceTimersByTimeAsync(30);
+		const resolve = () =>
+			resolveUpstreamToolsInternally(
+				{ slug },
+				env,
+				undefined,
+				"test-timeout",
+				true,
+				ctx,
+			);
+		const sources = Promise.all([resolve(), resolve()]);
+		expect(getBySlugWithTools).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(UPSTREAM_ATTEMPT_TIMEOUT_MS);
+		await prefetch;
+		expect(
+			(await sources).map(({ tools }) => tools.map((t) => t.toolId)),
+		).toEqual([[slug], [slug]]);
+		expect(getBySlugWithTools).toHaveBeenCalledTimes(1);
+		expect(getBySlugsWithTools.mock.calls[0]?.[1].signal.aborted).toBe(true);
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "aggregate.prefetch_failed",
+				reason: "upstream_timeout",
+				appCount: 1,
+			}),
+		);
 	});
 
 	it("resolves a large aggregate without overlapping full-schema prefetch batches", async () => {

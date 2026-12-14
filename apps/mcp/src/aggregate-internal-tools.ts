@@ -159,9 +159,28 @@ export async function loadInternalTools(
 	fetchUpstream: () => Promise<UpstreamAppWithTools>,
 	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<InternalResolveResult> {
-	const cached = internalToolCache.get(cacheKey);
+	let cached = internalToolCache.get(cacheKey);
 	if (cached && cached.expiresAt > Date.now()) return cached.result;
-	if (cached && internalToolInFlight.has(cacheKey)) return cached.result;
+	const existing = internalToolInFlight.get(cacheKey);
+	if (existing) {
+		if (cached) return cached.result;
+		try {
+			return await waitForInternalTools(cacheKey, upstreamSlug, existing);
+		} catch (error) {
+			if (
+				error instanceof StepBudgetExceededError &&
+				error.step === "internal_tool_join"
+			)
+				throw error;
+			// The shared prefetch may have failed. Recheck the map so concurrent
+			// joiners share one replacement instead of issuing duplicate calls.
+			cached = internalToolCache.get(cacheKey);
+			if (cached && cached.expiresAt > Date.now()) return cached.result;
+			const replacement = internalToolInFlight.get(cacheKey);
+			if (replacement)
+				return waitForInternalTools(cacheKey, upstreamSlug, replacement);
+		}
+	}
 	let serveStale: ((result: InternalResolveResult) => void) | undefined;
 	const staleReady = new Promise<InternalResolveResult>((resolve) => {
 		serveStale = resolve;
@@ -223,6 +242,14 @@ export async function loadInternalTools(
 	});
 	ctx?.waitUntil(pending.catch(() => {}));
 	if (cached) return cached.result;
+	return waitForInternalTools(cacheKey, upstreamSlug, pending);
+}
+
+async function waitForInternalTools(
+	cacheKey: string,
+	upstreamSlug: string,
+	pending: Promise<InternalResolveResult>,
+): Promise<InternalResolveResult> {
 	try {
 		return await withStepBudget(
 			"internal_tool_join",
@@ -231,10 +258,7 @@ export async function loadInternalTools(
 			upstreamSlug,
 		);
 	} catch (error) {
-		if (
-			error instanceof StepBudgetExceededError &&
-			internalToolInFlight.get(cacheKey) === pending
-		)
+		if (internalToolInFlight.get(cacheKey) === pending)
 			internalToolInFlight.delete(cacheKey);
 		throw error;
 	}
@@ -365,11 +389,6 @@ export async function resolveUpstreamToolsInternally(
 			const client = getApiClient({
 				serviceFetch: env.API_SERVICE,
 			});
-			// Budgeted: this raw service-binding call previously had no deadline, so
-			// one wedged call pinned this slug's shared in-flight promise (and every
-			// joiner) until isolate recycle. Same budget as any single apps/api
-			// attempt; a trip throws → the catch below degrades (`resolutionFailed`)
-			// and the settled promise is evicted so the next request retries fresh.
 			const selectionInput = {
 				...(selection?.projection ? { projection: selection.projection } : {}),
 				...(selection?.endpointPrefixes?.length
@@ -379,34 +398,38 @@ export async function resolveUpstreamToolsInternally(
 			};
 			// An id-linked entry resolves through the batched endpoint, the one
 			// path that resolves by id under the aggregate ownership rule.
-			const fetchUpstream = (): Promise<UpstreamAppWithTools> =>
-				withStepBudget(
+			const fetchUpstream = async (): Promise<UpstreamAppWithTools> => {
+				const controller = new AbortController();
+				const options = { signal: controller.signal };
+				const request = {
+					slug: upstreamSlug,
+					...(source.hostOrganizationId
+						? { hostOrganizationId: source.hostOrganizationId }
+						: {}),
+					...selectionInput,
+				};
+				const pending = source.appId
+					? client.apps
+							.getBySlugsWithTools(
+								{ apps: [{ ...request, appId: source.appId }] },
+								options,
+							)
+							.then(({ results: [result] }) => {
+								if (result?.slug !== upstreamSlug)
+									throw new Error("Incomplete tool definitions batch");
+								return result;
+							})
+					: client.apps.getBySlugWithTools(request, options);
+				return withStepBudget(
 					"internal_tool_resolve",
 					UPSTREAM_ATTEMPT_TIMEOUT_MS,
-					source.appId
-						? client.apps
-								.getBySlugsWithTools({
-									apps: [
-										{
-											slug: upstreamSlug,
-											appId: source.appId,
-											...(source.hostOrganizationId
-												? { hostOrganizationId: source.hostOrganizationId }
-												: {}),
-											...selectionInput,
-										},
-									],
-								})
-								.then(({ results }) => results[0] ?? { app: null, tools: [] })
-						: client.apps.getBySlugWithTools({
-								slug: upstreamSlug,
-								...(source.hostOrganizationId
-									? { hostOrganizationId: source.hostOrganizationId }
-									: {}),
-								...selectionInput,
-							}),
+					pending,
 					upstreamSlug,
-				);
+				).catch((error: unknown) => {
+					controller.abort();
+					throw error;
+				});
+			};
 			if (cacheable)
 				return await loadInternalTools(
 					cacheKey,
@@ -420,6 +443,9 @@ export async function resolveUpstreamToolsInternally(
 				event: "aggregate.source_resolution_failed",
 				appSlug: upstreamSlug,
 				outcome: "unavailable",
+				...(err instanceof StepBudgetExceededError
+					? { reason: "timeout", step: err.step, budgetMs: err.budgetMs }
+					: { reason: "upstream_request_failed" }),
 				error: contentFreeMcpException(err),
 			});
 			return {

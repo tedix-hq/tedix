@@ -401,6 +401,7 @@ async function aggregateAndPrefixToolsCached(
 			visited.size === 0
 				? await readAggregateR2(env, cacheKey, {
 						allowExpired: true,
+						ctx,
 					})
 				: null;
 		if (expired) {
@@ -458,6 +459,7 @@ async function aggregateAndPrefixToolsCached(
 		undefined,
 		cacheSnapshot,
 		visited.size > 0,
+		ctx,
 	);
 }
 
@@ -484,17 +486,8 @@ async function aggregateAndPrefixToolsUncached(
 	// existing `_cm:"rpc"`/`_cm:"exec"` lines). Only the top frame (visited.size
 	// === 0) logs; nested recursion contributes timings but stays quiet.
 	const aggregateStart = Date.now();
-	// one upstream call per 20 apps instead of one per app. Everything below is
-	// unchanged and still correct if this seeds nothing.
 	if (cacheable) {
-		await prefetchAggregateEntries(
-			entries,
-			env,
-			visited,
-			activationEpoch,
-			cacheable,
-			ctx,
-		);
+		await prefetchAggregateEntries(entries, env, visited, activationEpoch, ctx);
 	}
 	const entryTimings: Array<{ slug: string; resolveMs: number }> = [];
 	const results = await Promise.all(

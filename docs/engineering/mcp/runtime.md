@@ -243,9 +243,11 @@ Aggregators bundle dozens of apps, so resolution degrades rather than hangs
 (`apps/mcp/src/index.ts`):
 
 - Entries are prefetched in chunks of 20 via `apps.getBySlugsWithTools`.
-  Results are positional, so `app: null` stays distinct from `tools: []`. The
-  prefetch only seeds caches; on failure entries resolve one at a time. Nested
-  aggregates' late requests are coalesced into one batch.
+  Each invocation runs one batch at a time; late arrivals from nested aggregates
+  are grouped into the next batch. Results are positional, so `app: null` stays
+  distinct from `tools: []`. On failure, missing sources fall back to direct
+  resolution, and concurrent callers for the same source share its in-flight
+  load. `aggregate.prefetch_failed` records the reason and affected app count.
 - Each source app's raw tool definitions are also kept per colo in the Cache
   API (`aggregate-tool-definitions-cache.ts`), keyed like the per-isolate
   `internalToolCache` (activation epoch, source, selection). Snapshot

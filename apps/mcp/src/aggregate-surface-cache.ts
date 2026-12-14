@@ -16,11 +16,9 @@ import {
 } from "./lib/cache-key-hash";
 import { compressCacheJsonStream } from "./lib/cache-compression";
 import {
-	CACHE_TIER_BUDGET_MS,
 	runCacheWrite,
 	StepBudgetExceededError,
 	withCacheReadBudget,
-	withStepBudget,
 } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 const log = createMcpLogger("mcp.router");
@@ -580,10 +578,9 @@ export async function readAggregateR2(
 		// Budgeted (get + body read together): this read also backs the
 		// join-deadline and degraded-rebuild stale fallbacks, where an unbudgeted
 		// R2 hang turned "serve stale instead of waiting" into a silent hang.
-		const read = await withStepBudget(
+		const read = await withCacheReadBudget(
 			"aggregate_r2_read",
-			CACHE_TIER_BUDGET_MS,
-			(async () => {
+			async () => {
 				const obj = await bucket.get(aggregateR2Key(cacheKey));
 				if (!obj) return null;
 				const isGzip =
@@ -625,8 +622,10 @@ export async function readAggregateR2(
 					() => abandoned,
 					releaseReusedSurface(cacheKey, options.reuse),
 				);
-			})(),
+			},
 			cacheKey,
+			undefined,
+			options.ctx,
 		).catch((error: unknown) => {
 			abandoned = true;
 			throw error;
@@ -787,6 +786,7 @@ export async function joinAggregateLoad(
 	deadlineMs: number = AGGREGATE_JOIN_DEADLINE_MS,
 	cacheSnapshot = true,
 	nested = false,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<AggregatedMcpSurface> {
 	// Nested deadline fallbacks parsed 9–25 MB snapshots alongside the live build
 	// in the same isolate. Let their budgeted load finish without a second graph.
@@ -807,7 +807,10 @@ export async function joinAggregateLoad(
 		if (timer) clearTimeout(timer);
 	}
 
-	const expired = await readAggregateR2(env, cacheKey, { allowExpired: true });
+	const expired = await readAggregateR2(env, cacheKey, {
+		allowExpired: true,
+		ctx,
+	});
 	if (expired) {
 		console.warn(
 			JSON.stringify({

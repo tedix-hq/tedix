@@ -159,6 +159,12 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		...(source.event === "tool_execution.handler_failed"
 			? { reason: source.reason }
 			: {}),
+		...(source.event === "aggregate.prefetch_failed"
+			? { reason: source.reason, appCount: source.appCount }
+			: {}),
+		...(source.event === "aggregate.source_resolution_failed"
+			? { reason: source.reason, step: source.step, appSlug: source.appSlug }
+			: {}),
 		...(source.event === "jwt.validation_failed"
 			? {
 					reason: source.reason,
