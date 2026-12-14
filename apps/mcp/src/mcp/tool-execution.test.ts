@@ -207,7 +207,7 @@ describe("Work tool handler errors", () => {
 		});
 	});
 
-	it.each(["summary", null])(
+	it.each(["summary", null, true, "unknown"])(
 		"returns compact Work events for %s detail",
 		async (detail) => {
 			const agent = makeAgent({
@@ -253,37 +253,6 @@ describe("Work tool handler errors", () => {
 		expect(result.structuredContent).toEqual({
 			events: [{ payload: { summary: "Work started" } }],
 		});
-	});
-
-	it("rejects invalid Work detail before dispatch with a caller error", async () => {
-		const agent = makeAgent({ status: 200, data: {} });
-		const tool: AppTool = {
-			...makeTool(),
-			toolId: "tedix__list_work_item_events",
-			config: { transport: "rpc", endpoint: "workItems/listEvents" },
-		};
-
-		const result = await executeTool(
-			agent,
-			tool,
-			{ detail: "unknown" },
-			options,
-		);
-
-		expect(result).toMatchObject({
-			isError: true,
-			structuredContent: {
-				error: 'detail must be "compact", "summary", "full", or null',
-			},
-			_meta: {
-				"tedix/error": {
-					code: "INVALID_RESPONSE_SELECTION",
-					status: 400,
-					retryable: false,
-				},
-			},
-		});
-		expect(agent.toolHandler.execute).not.toHaveBeenCalled();
 	});
 
 	it.each([false, true])(

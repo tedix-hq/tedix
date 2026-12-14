@@ -1,5 +1,4 @@
 import type { ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
-import { ResponseSelectionError } from "./field-selection";
 import type { AppTool } from "./server-context";
 
 const item = [
@@ -112,7 +111,7 @@ const detailSchema = {
 	type: ["string", "null"],
 	enum: ["compact", "full", "summary", null],
 	description:
-		'Work reads are compact by default. Null uses the default, and "summary" selects compact. Pass "full" for the original response, including Work event payloads.',
+		'Work reads are compact by default. Null uses the default. "summary" and unrecognized detail hints select compact. Pass "full" for the original response, including Work event payloads.',
 };
 
 export function workReadSourceOutputSchema(tool: AppTool) {
@@ -123,12 +122,8 @@ export function workReadSourceOutputSchema(tool: AppTool) {
 export function readWorkDetail(
 	detail: unknown,
 ): "compact" | "full" | undefined {
-	if (detail === "summary") return "compact";
 	if (detail == null) return undefined;
-	if (detail === "compact" || detail === "full") return detail;
-	throw new ResponseSelectionError(
-		'detail must be "compact", "summary", "full", or null',
-	);
+	return detail === "full" ? "full" : "compact";
 }
 
 /** Advertise the gateway argument and both result shapes without editing stored tool rows. */
