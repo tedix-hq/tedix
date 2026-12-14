@@ -1,34 +1,44 @@
 import {
 	capServiceLogs,
+	diskShort,
 	nextRetentionDeadline,
 	readRetentionConfig,
+	REGENERABLE_DIRECTORIES,
 	runRetention,
 	tedixConfigDir,
 	type RetentionReport,
 } from "./lane-retention";
-import { measureStorage } from "./storage-blocks";
+import { measureStorage, quickStorage } from "./storage-blocks";
 import { supervisorLog } from "./supervise-drivers";
 
 export const storageUsage = `Show what Tedix uses on disk, or reclaim it now
 
   tedix storage              Disk use by area under ~/.tedix
+  tedix storage --full       Walk everything and count shared APFS extents once (slow)
   tedix storage clean        Run compaction, expiry and log rotation now
   tedix storage clean --dry-run   Report what clean would reclaim, change nothing
 
-Disk use counts allocated blocks with shared APFS extents counted once.
-Clean estimates what it can reclaim from private blocks and hardlinks.
-Shared APFS blocks can also be freed if every copy is removed. --json prints
-the same data as JSON.
+Disk use counts allocated blocks. By default regenerable folders
+(node_modules, dist, build, …) are counted but not walked, APFS clones count
+once per copy, and measuring stops after 40 s. --full walks everything with
+no time limit and counts shared APFS extents once.
+Clean reports what it freed as the change in free disk; --dry-run estimates
+it from private blocks and hardlinks. Clean stops starting new work after
+8 minutes and leaves the rest to the next pass. --json prints the same data
+as JSON.
 
-Automatic cleanup runs at supervisor start and at settlement deadlines. Regenerable folders
+Automatic cleanup runs at supervisor start, hourly and at settlement deadlines;
+each pass stops starting new work after 20 minutes. While a pass runs, the
+supervisor log gets a progress line every 10 minutes. Regenerable folders
 (node_modules, dist, build, …) leave a settled run's worktree an hour after it
 settles; a settled run folder expires after 3 days, or after 7 idle days
 for a deferred run whose Attempt ended. Unpushed commits are kept as a restore point for 90 days; logs
 rotate at 10 MiB keeping 10 backups. Archives without a settlement time
 expire after 14 days. A live Attempt or a live process keeps its folder.
 When free disk falls within 50 GB of the 150 GB runner floor, settled run
-folders expire early, oldest first, until that headroom is back; unpushed
-work is kept as a restore point the same way.
+folders expire early, oldest first and before anything else, until that
+headroom is back; unpushed work is kept as a restore point the same way.
+Passes then repeat every 10 minutes and log the free disk each time.
 
 Thresholds: ~/.tedix/retention.json — compactAfterHours, expireAfterDays,
 idleDays, restoreKeepDays, logMaxMB, logKeepFiles, archiveDays.`;
@@ -61,6 +71,10 @@ function reportLines(report: RetentionReport): string[] {
 		`pruned ${report.restorePointsPruned} expired restore point${report.restorePointsPruned === 1 ? "" : "s"}`,
 	];
 	if (report.pressure) lines.push(pressureLine(report.pressure));
+	if (report.deferred)
+		lines.push(
+			`left ${report.deferred} folder${report.deferred === 1 ? "" : "s"} for the next pass (time budget reached)`,
+		);
 	for (const run of report.protectedRuns) lines.push(`kept ${run}`);
 	for (const error of report.errors) lines.push(`error: ${error}`);
 	return lines;
@@ -102,7 +116,14 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 	const env = { ...process.env };
 	const configDir = tedixConfigDir(env);
 	if (clean) {
-		const report = await runRetention({ env, configDir, apply: !dryRun });
+		const report = await runRetention({
+			env,
+			configDir,
+			apply: !dryRun,
+			deadline: Date.now() + CLEAN_BUDGET_MS,
+		});
+		if (!dryRun)
+			supervisorLog(env, `storage: tedix storage clean ${summaryLine(report)}`);
 		if (json) {
 			console.log(
 				JSON.stringify(
@@ -123,7 +144,13 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 		}
 		return report.errors.length ? 1 : 0;
 	}
-	const { areas, total } = measureStorage(configDir);
+	const full = args.includes("--full");
+	const { areas, total, unwalked, partial } = full
+		? measureStorage(configDir)
+		: await quickStorage(configDir, {
+				unwalked: REGENERABLE_DIRECTORIES,
+				deadline: Date.now() + REPORT_BUDGET_MS,
+			});
 	const config = readRetentionConfig(env, configDir);
 	if (json) {
 		console.log(
@@ -132,6 +159,8 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 					root: configDir,
 					total,
 					areas,
+					unwalkedRegenerable: unwalked,
+					partial,
 					retention: config,
 				},
 				null,
@@ -141,33 +170,76 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 		return 0;
 	}
 	console.log(`Tedix storage under ${configDir}`);
-	console.log("  measured as allocated blocks; shared APFS extents count once");
-	for (const area of areas)
+	console.log(
+		full
+			? "  measured as allocated blocks; shared APFS extents count once"
+			: "  measured as allocated blocks; APFS clones count per copy (--full counts shared extents once)",
+	);
+	for (const area of areas) {
+		const counted = `${area.files} files, ${area.dirs} dirs`;
+		const detail = !area.partial
+			? counted
+			: area.files || area.dirs
+				? `partly measured, ${counted}`
+				: "not measured";
 		console.log(
-			`  ${formatBytes(area.bytes).padStart(10)}  ${area.name}  (${area.files} files, ${area.dirs} dirs)`,
+			`  ${formatBytes(area.bytes).padStart(10)}  ${area.name}  (${detail})`,
 		);
-	console.log(`  ${formatBytes(total.bytes).padStart(10)}  total`);
+	}
+	console.log(
+		`  ${formatBytes(total.bytes).padStart(10)}  total${partial ? " (at least; the 40 s measuring budget ran out)" : ""}`,
+	);
+	if (unwalked)
+		console.log(
+			`  ${unwalked} regenerable folder${unwalked === 1 ? "" : "s"} (node_modules, dist, …) counted but not walked; --full walks them`,
+		);
 	console.log("clean now: tedix storage clean");
 	return 0;
 }
 
+function summaryLine(report: RetentionReport): string {
+	return `reclaimed ${formatBytes(reclaimedBytes(report))}; ${report.compactedDirs} compacted, ${report.expiredRuns} expired, ${report.rotatedFiles} logs rotated${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
+}
+
+/** `tedix storage clean` stops starting new work after this long. */
+const CLEAN_BUDGET_MS = 8 * 60_000;
+/** `tedix storage` stops measuring after this long. */
+const REPORT_BUDGET_MS = 40_000;
+/** A supervisor pass stops starting new work after this long. */
+const PASS_BUDGET_MS = 20 * 60_000;
+/** A running pass logs where it is this often. */
+const PROGRESS_INTERVAL_MS = 10 * 60_000;
+
 /** True when disk pressure remains after the pass. */
 async function runRetentionQuietly(env: NodeJS.ProcessEnv): Promise<boolean> {
+	const started = Date.now();
+	let step = "starting";
+	const progress = setInterval(
+		() =>
+			supervisorLog(
+				env,
+				`storage: pass running for ${Math.round((Date.now() - started) / 60_000)} min; now ${step}`,
+			),
+		PROGRESS_INTERVAL_MS,
+	);
 	try {
-		const report = await runRetention({ env });
-		const reclaimed = reclaimedBytes(report);
+		const report = await runRetention({
+			env,
+			deadline: started + PASS_BUDGET_MS,
+			progress: (next) => {
+				step = next;
+			},
+		});
 		if (
 			report.compactedDirs ||
 			report.expiredRuns ||
 			report.rotatedFiles ||
 			report.archivesDeleted ||
 			report.restorePointsPruned ||
+			report.deferred ||
 			report.errors.length
 		)
-			supervisorLog(
-				env,
-				`storage: reclaimed ${formatBytes(reclaimed)}; ${report.compactedDirs} compacted, ${report.expiredRuns} expired, ${report.rotatedFiles} logs rotated${report.errors.length ? `; ${report.errors.length} errors` : ""}`,
-			);
+			supervisorLog(env, `storage: ${summaryLine(report)}`);
 		if (report.pressure)
 			supervisorLog(env, `storage: ${pressureLine(report.pressure)}`);
 		return (
@@ -180,6 +252,8 @@ async function runRetentionQuietly(env: NodeJS.ProcessEnv): Promise<boolean> {
 			`storage: retention pass failed: ${(error as Error).message?.slice(0, 200)}`,
 		);
 		return false;
+	} finally {
+		clearInterval(progress);
 	}
 }
 
@@ -218,6 +292,13 @@ export function startRetention(
 		}
 	};
 	const discovery = setInterval(() => {
+		// Free disk can fall back into the headroom between hourly passes.
+		if (!pressured)
+			void diskShort(env).then((short) => {
+				if (!short || pressured) return;
+				pressured = true;
+				schedule();
+			});
 		schedule();
 		try {
 			capServiceLogs(env);

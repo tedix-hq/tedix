@@ -488,15 +488,23 @@ async function regenerableDirs(repo: string): Promise<string[]> {
 	return approved;
 }
 
+/**
+ * With `freeBytes`, an applied compaction reports the change in free disk
+ * instead of walking every dependency file it removes.
+ */
 export async function compactRegenerableDirs(
 	repo: string,
 	runDir: string,
 	apply = true,
 	blocks = new StorageBlocks(true),
 	skip = new Set<string>(),
+	freeBytes?: () => number,
+	deadline?: number,
 ): Promise<{ dirs: number; bytes: number }> {
 	const approved = await regenerableDirs(repo);
 	const trash = join(runDir, ".compact-trash");
+	const delta = apply && freeBytes !== undefined;
+	const before = delta ? freeBytes() : 0;
 	let bytes = 0;
 	let moved = 0;
 	try {
@@ -507,19 +515,22 @@ export async function compactRegenerableDirs(
 				mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
 				renameSync(source, target);
 			} else skip.add(source);
-			bytes += (
-				await diskUsageYielding(
-					apply ? target : source,
-					blocks,
-					undefined,
-					true,
-				)
-			).bytes;
+			if (!delta)
+				bytes += (
+					await diskUsageYielding(
+						apply ? target : source,
+						blocks,
+						undefined,
+						true,
+						deadline,
+					)
+				).bytes;
 			moved++;
 		}
 	} finally {
 		if (apply) await rm(trash, { recursive: true, force: true });
 	}
+	if (delta) bytes = Math.max(0, freeBytes() - before);
 	return { dirs: moved, bytes };
 }
 
@@ -593,11 +604,20 @@ export async function createRestorePoint(
 		]);
 		if (!untracked.ok)
 			throw new Error("Cannot list untracked files for the restore point");
-		if (untracked.stdout) {
+		// A half-removed checkout can lose its .gitignore; its dependency
+		// folders then list as untracked, and copying 66k node_modules files
+		// one by one stalled a retention pass for over ten minutes.
+		const files = untracked.stdout
+			.split("\0")
+			.filter(
+				(rel) =>
+					rel &&
+					!rel.split("/").some((part) => REGENERABLE_DIRECTORIES.has(part)),
+			);
+		if (files.length) {
 			const filesDir = join(dir, `${base}-files`);
 			const staged = mkdtempSync(join(dir, `${base}-files.tmp-`));
 			try {
-				const files = untracked.stdout.split("\0").filter(Boolean);
 				for (const rel of files) {
 					const source = join(checkout, rel);
 					const target = join(staged, rel);
@@ -698,6 +718,8 @@ export interface RetentionReport {
 		expiredRuns: number;
 		expiredBytes: number;
 	};
+	/** Folders left for the next pass because the time budget ran out. */
+	deferred: number;
 	protectedRuns: string[];
 	errors: string[];
 }
@@ -710,6 +732,21 @@ function statfsFreeBytes(path: string): number {
 	return Number(stats.bavail) * Number(stats.bsize);
 }
 
+/** True when free disk is within the pressure headroom of the runner floor. */
+export async function diskShort(env: NodeJS.ProcessEnv): Promise<boolean> {
+	const { MIN_FREE_DISK_BYTES } = await import("./lane-worktree");
+	const configDir = tedixConfigDir(env);
+	const dispatchers = join(configDir, "dispatchers");
+	try {
+		return (
+			statfsFreeBytes(existsSync(dispatchers) ? dispatchers : configDir) <
+			MIN_FREE_DISK_BYTES + PRESSURE_HEADROOM_BYTES
+		);
+	} catch {
+		return false;
+	}
+}
+
 export interface RetentionOptions {
 	env?: NodeJS.ProcessEnv;
 	configDir?: string;
@@ -720,6 +757,13 @@ export interface RetentionOptions {
 	inUseCheckout?: (destination: string) => boolean | Promise<boolean>;
 	/** Free bytes on the disk holding `path`; defaults to statfs. */
 	freeDiskBytes?: (path: string) => number;
+	/**
+	 * Epoch ms after which no new folder is started; the rest is counted as
+	 * deferred. A folder already started finishes.
+	 */
+	deadline?: number;
+	/** Called with the step the pass is starting, for progress logs. */
+	progress?: (step: string) => void;
 }
 
 interface RunnerPlan {
@@ -812,6 +856,8 @@ export async function runRetention({
 	apply = true,
 	inUseCheckout,
 	freeDiskBytes = statfsFreeBytes,
+	deadline = Number.POSITIVE_INFINITY,
+	progress = () => {},
 }: RetentionOptions = {}): Promise<RetentionReport> {
 	const config = readRetentionConfig(env, configDir);
 	const report: RetentionReport = {
@@ -826,6 +872,7 @@ export async function runRetention({
 		archivesBytes: 0,
 		restorePointsPruned: 0,
 		restorePointsBytes: 0,
+		deferred: 0,
 		protectedRuns: [],
 		errors: [],
 	};
@@ -852,8 +899,27 @@ export async function runRetention({
 	};
 	// The supervisor keeps running while it cleans: scans and deletions of
 	// run folders yield to its event loop instead of holding it for minutes.
+	// A dry run's estimate stops at the deadline and undercounts.
 	const measure = async (path: string, skip?: Set<string>) =>
-		(await diskUsageYielding(path, blocks, skip, true)).bytes;
+		(await diskUsageYielding(path, blocks, skip, true, deadline)).bytes;
+	const probe = existsSync(dispatchersDir) ? dispatchersDir : configDir;
+	const freeNow = () => freeDiskBytes(probe);
+	/**
+	 * Bytes a removal frees. An applied pass reads the change in free disk:
+	 * walking each run folder's dependency files first took minutes per run,
+	 * and a pass over 144 runs did not finish. A dry run walks to estimate.
+	 */
+	const reclaim = async (path: string, remove: () => Promise<unknown>) => {
+		if (!apply) return measure(path);
+		const before = freeNow();
+		await remove();
+		return Math.max(0, freeNow() - before);
+	};
+	const outOfTime = () => {
+		if (Date.now() < deadline) return false;
+		report.deferred++;
+		return true;
+	};
 	/**
 	 * Saves a restore point for what each checkout holds uniquely, then
 	 * removes the run folder. Returns the bytes freed, or undefined when a
@@ -885,7 +951,8 @@ export async function runRetention({
 				stash.push(checkout);
 			}
 		}
-		const bytes = await measure(runDir, skip);
+		const before = apply ? freeNow() : 0;
+		const estimate = apply ? 0 : await measure(runDir, skip);
 		if (apply) {
 			for (const { path, source } of checkouts) {
 				if (
@@ -910,6 +977,7 @@ export async function runRetention({
 			renameSync(runDir, expired);
 			await rm(expired, { recursive: true, force: true });
 		}
+		const bytes = apply ? Math.max(0, freeNow() - before) : estimate;
 		report.expiredRuns++;
 		report.expiredBytes += bytes;
 		return bytes;
@@ -920,6 +988,28 @@ export async function runRetention({
 		runDir: string;
 		settledAt: number;
 	}[] = [];
+	for (const dispatcherDir of runners) {
+		const plan = planRunner(dispatcherDir);
+		for (const name of runDirectories(plan.runsDir)) {
+			const runDir = join(plan.runsDir, name);
+			if (
+				EXPIRED_SUFFIX.test(name) ||
+				plan.liveNames.has(name) ||
+				plan.liveRunDirs.has(resolve(runDir))
+			)
+				continue;
+			const settledAt = pressureSettledTime(plan.receipts.get(name));
+			if (settledAt !== undefined)
+				pressureCandidates.push({
+					runsDir: plan.runsDir,
+					name,
+					runDir,
+					settledAt,
+				});
+		}
+	}
+	/** Run folders the pressure pass already expired (planned, in a dry run). */
+	const relieved = new Set<string>();
 	/**
 	 * When free disk is within the headroom of the admission floor, expire
 	 * settled run folders before their deadline, oldest first, until the
@@ -929,12 +1019,11 @@ export async function runRetention({
 	const relieveDiskPressure = async () => {
 		const { MIN_FREE_DISK_BYTES } = await import("./lane-worktree");
 		const target = MIN_FREE_DISK_BYTES + PRESSURE_HEADROOM_BYTES;
-		const probe = existsSync(dispatchersDir) ? dispatchersDir : configDir;
 		const planned = () =>
 			apply
 				? 0
 				: report.compactedBytes + report.expiredBytes + report.archivesBytes;
-		const free = () => freeDiskBytes(probe) + planned();
+		const free = () => freeNow() + planned();
 		const freeBefore = free();
 		if (freeBefore >= target) return;
 		const pressure = {
@@ -949,6 +1038,8 @@ export async function runRetention({
 		for (const { runsDir, name, runDir } of pressureCandidates) {
 			if (pressure.freeAfter >= target) break;
 			let lock;
+			if (outOfTime()) continue;
+			progress(`expiring ${name} under disk pressure`);
 			try {
 				if (
 					apply &&
@@ -967,6 +1058,7 @@ export async function runRetention({
 					new Set(),
 				);
 				if (bytes === undefined) continue;
+				relieved.add(runDir);
 				pressure.expiredRuns++;
 				pressure.expiredBytes += bytes;
 			} catch (error) {
@@ -979,16 +1071,24 @@ export async function runRetention({
 			pressure.freeAfter = free();
 		}
 	};
+	// Oldest settled runs go first when the disk is short: a sweep over every
+	// run folder can take longer than the disk has.
+	progress("checking free disk");
+	await relieveDiskPressure();
 	for (const dispatcherDir of runners) {
 		const plan = planRunner(dispatcherDir);
 		const archiveDir = join(dispatcherDir, "archive");
 		for (const name of runDirectories(plan.runsDir)) {
 			const runDir = join(plan.runsDir, name);
 			let lock;
+			if (relieved.has(runDir)) continue;
+			if (outOfTime()) continue;
+			progress(`run folder ${name}`);
 			try {
 				if (EXPIRED_SUFFIX.test(name)) {
-					const bytes = await measure(runDir);
-					if (apply) await rm(runDir, { recursive: true, force: true });
+					const bytes = await reclaim(runDir, () =>
+						rm(runDir, { recursive: true, force: true }),
+					);
 					report.expiredRuns++;
 					report.expiredBytes += bytes;
 					continue;
@@ -1022,9 +1122,10 @@ export async function runRetention({
 				if (compact) {
 					const trash = join(runDir, ".compact-trash");
 					if (existsSync(trash)) {
-						report.compactedBytes += await measure(trash);
-						if (apply) await rm(trash, { recursive: true, force: true });
-						else plannedCompaction.add(trash);
+						report.compactedBytes += await reclaim(trash, () =>
+							rm(trash, { recursive: true, force: true }),
+						);
+						if (!apply) plannedCompaction.add(trash);
 					}
 					for (const child of dirs) {
 						const checkout = join(runDir, child);
@@ -1045,6 +1146,8 @@ export async function runRetention({
 							apply,
 							blocks,
 							plannedCompaction,
+							freeNow,
+							deadline,
 						);
 						report.compactedDirs += result.dirs;
 						report.compactedBytes += result.bytes;
@@ -1054,14 +1157,6 @@ export async function runRetention({
 					await expireRun(plan.runsDir, name, runDir, dirs, plannedCompaction);
 					continue;
 				}
-				const pressureAt = pressureSettledTime(receipt);
-				if (pressureAt !== undefined)
-					pressureCandidates.push({
-						runsDir: plan.runsDir,
-						name,
-						runDir,
-						settledAt: pressureAt,
-					});
 				rotateTurnLogs(runDir, dirs);
 			} catch (error) {
 				report.errors.push(
@@ -1079,24 +1174,26 @@ export async function runRetention({
 			const runName = name.slice(0, separator);
 			const receipt = plan.receipts.get(runName);
 			const settledAt = settledTime(receipt);
-			const deadline =
+			const expiresAt =
 				settledAt === undefined
 					? (stamp > 0 ? stamp : statSync(path).mtimeMs) +
 						config.archiveMaxAgeMs
 					: settledAt + config.expireAfterMs;
-			if (now < deadline) {
+			if (now < expiresAt) {
 				rotateTurnLogs(path, runDirectories(path));
 				continue;
 			}
+			if (outOfTime()) continue;
+			progress(`archive ${name}`);
 			if (await pathInUse(path)) continue;
-			const usage = await diskUsageYielding(path, blocks, undefined, true);
-			if (apply) await rm(path, { recursive: true, force: true });
+			report.archivesBytes += await reclaim(path, () =>
+				rm(path, { recursive: true, force: true }),
+			);
 			report.archivesDeleted++;
-			report.archivesBytes += usage.bytes;
 		}
 	}
 
-	await relieveDiskPressure();
+	progress("rotating logs");
 	countRotations(rotateLogs(configDir, SERVICE_LOG, config, apply));
 	pruneDependencySeeds(configDir, now, config.expireAfterMs, apply);
 
@@ -1106,10 +1203,12 @@ export async function runRetention({
 			const path = join(pointsDir, name);
 			const stat = lstatSync(path);
 			if (now - stat.mtimeMs < config.restoreKeepMs) continue;
-			const usage = await diskUsageYielding(path, blocks, undefined, true);
-			if (apply) await rm(path, { recursive: true, force: true });
+			if (outOfTime()) continue;
+			progress(`restore point ${name}`);
+			report.restorePointsBytes += await reclaim(path, () =>
+				rm(path, { recursive: true, force: true }),
+			);
 			report.restorePointsPruned++;
-			report.restorePointsBytes += usage.bytes;
 		}
 	}
 	return report;

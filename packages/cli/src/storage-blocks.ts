@@ -6,6 +6,7 @@ import {
 	readdirSync,
 	type Stats,
 } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 
@@ -250,18 +251,21 @@ const SCAN_SLICE_MS = 20;
  * holds hundreds of thousands of files; scanned in one piece it kept a
  * dispatcher's event loop for minutes, and a Git directory lock that process
  * held or was next in line for stayed taken while every other lane waited.
- * This scan hands the event loop back every few milliseconds.
+ * This scan hands the event loop back every few milliseconds. Past
+ * `deadline` it stops and returns what it counted so far.
  */
 export async function diskUsageYielding(
 	root: string,
 	blocks = new StorageBlocks(),
 	skip?: ReadonlySet<string>,
 	includeRoot = false,
+	deadline = Number.POSITIVE_INFINITY,
 ): Promise<DiskUsage> {
 	const usage: DiskUsage = { bytes: 0, files: 0, dirs: 0 };
 	let slice = Date.now();
 	for (const _ of walkDiskUsage(usage, root, blocks, skip, includeRoot)) {
 		if (Date.now() - slice < SCAN_SLICE_MS) continue;
+		if (slice >= deadline) break;
 		await new Promise((resolve) => setImmediate(resolve));
 		slice = Date.now();
 	}
@@ -270,26 +274,147 @@ export async function diskUsageYielding(
 
 export interface StorageArea extends DiskUsage {
 	name: string;
+	/** The time budget ran out before this area was fully walked. */
+	partial?: boolean;
 }
 
-export function measureStorage(root: string): {
+export interface StorageMeasurement {
 	areas: StorageArea[];
 	total: DiskUsage;
-} {
+	/** Regenerable folders counted but not walked. */
+	unwalked: number;
+	/** The time budget ran out; partial areas undercount. */
+	partial: boolean;
+}
+
+function measurement(areas: StorageArea[]): StorageMeasurement {
 	const total: DiskUsage = { bytes: 0, files: 0, dirs: 0 };
+	for (const area of areas) {
+		total.bytes += area.bytes;
+		total.files += area.files;
+		total.dirs += area.dirs;
+	}
+	areas.sort((a, b) => b.bytes - a.bytes);
+	return { areas, total, unwalked: 0, partial: false };
+}
+
+/** Every file walked, shared APFS extents counted once. No time limit. */
+export function measureStorage(root: string): StorageMeasurement {
 	let names: string[];
 	try {
 		names = readdirSync(root);
 	} catch {
-		return { areas: [], total };
+		return measurement([]);
 	}
 	const blocks = new StorageBlocks();
-	const areas = names.map((name) => {
-		const usage = diskUsage(join(root, name), blocks, undefined, true);
-		total.bytes += usage.bytes;
-		total.files += usage.files;
-		total.dirs += usage.dirs;
-		return { name, ...usage };
-	});
-	return { areas: areas.sort((a, b) => b.bytes - a.bytes), total };
+	return measurement(
+		names.map((name) => ({
+			name,
+			...diskUsage(join(root, name), blocks, undefined, true),
+		})),
+	);
+}
+
+interface QuickArea extends StorageArea {
+	/** Directories queued or being read. */
+	pending: number;
+}
+
+/**
+ * A report that finishes on a busy runner. A full walk of ~/.tedix with 144
+ * run folders did not print within 100 s: run checkouts hold hundreds of
+ * thousands of dependency files, and one APFS attribute call per file cost
+ * several times the walk itself. This walk counts allocated blocks (hardlinks
+ * once, APFS clones once per copy), counts folders named in `unwalked`
+ * without walking them, keeps `width` directory reads in flight across all
+ * areas, and stops at `deadline`, marking the areas it did not finish.
+ */
+export async function quickStorage(
+	root: string,
+	{
+		unwalked,
+		deadline,
+		width = 32,
+	}: { unwalked: ReadonlySet<string>; deadline: number; width?: number },
+): Promise<StorageMeasurement> {
+	let names: string[];
+	try {
+		names = await readdir(root);
+	} catch {
+		return measurement([]);
+	}
+	const links = new Set<string>();
+	let skipped = 0;
+	const queue: { area: QuickArea; path: string }[] = [];
+	const count = (area: QuickArea, path: string, stat: Stats, name?: string) => {
+		if (!stat.isDirectory()) {
+			area.files++;
+			if (stat.nlink > 1) {
+				const key = `${stat.dev}:${stat.ino}`;
+				if (links.has(key)) return;
+				links.add(key);
+			}
+			area.bytes += stat.blocks * 512;
+			return;
+		}
+		area.dirs++;
+		area.bytes += stat.blocks * 512;
+		if (name !== undefined && unwalked.has(name)) {
+			skipped++;
+			return;
+		}
+		area.pending++;
+		queue.push({ area, path });
+	};
+	const areas: QuickArea[] = [];
+	await Promise.all(
+		names.map(async (name) => {
+			const area: QuickArea = { name, bytes: 0, files: 0, dirs: 0, pending: 0 };
+			areas.push(area);
+			const path = join(root, name);
+			const stat = await lstat(path).catch(() => undefined);
+			if (stat) count(area, path, stat);
+		}),
+	);
+	let active = 0;
+	let partial = false;
+	const worker = async () => {
+		for (;;) {
+			if (Date.now() >= deadline) {
+				partial ||= queue.length > 0 || active > 0;
+				return;
+			}
+			const job = queue.pop();
+			if (!job) {
+				if (!active) return;
+				await new Promise((resolve) => setTimeout(resolve, 2));
+				continue;
+			}
+			active++;
+			try {
+				const children = await readdir(job.path).catch(() => []);
+				const stats = await Promise.all(
+					children.map((child) =>
+						lstat(join(job.path, child)).catch(() => undefined),
+					),
+				);
+				stats.forEach((stat, index) => {
+					const child = children[index]!;
+					if (stat) count(job.area, join(job.path, child), stat, child);
+				});
+			} finally {
+				job.area.pending--;
+				active--;
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: width }, worker));
+	const result = measurement(
+		areas.map(({ pending, ...area }) =>
+			pending > 0 ? { ...area, partial: true } : area,
+		),
+	);
+	result.unwalked = skipped;
+	result.partial = partial;
+	return result;
 }

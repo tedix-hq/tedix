@@ -1,0 +1,5 @@
+---
+"@tedix/cli": patch
+---
+
+`tedix storage` and `tedix storage clean` finish on a busy runner again. On a runner with over a hundred run folders, the report printed nothing within 100 s, and clean and the supervisor's cleanup ran for half an hour or more without logging anything. The report now counts dependency folders such as node_modules without walking into them, reads folders in parallel, and stops measuring after 40 s, marking any area it did not finish. `tedix storage --full` still walks everything. When free disk is within 50 GB of the runner floor, clean and the supervisor now remove the oldest finished runs first. When cleanup actually deletes, it reports the space freed as the change in free disk instead of walking every file. Clean stops starting new work after 8 minutes and a supervisor pass after 20; anything left waits for the next pass. A long pass writes a progress line to the supervisor log every 10 minutes. Restore points no longer copy dependency folders from a checkout that has lost its `.gitignore`.
