@@ -1964,6 +1964,69 @@ it("reuses a prepared checkout with the dispatcher's lock", async () => {
 	);
 }, 30_000);
 
+it("reuses a recent origin/main when the refresh fetch fails", async () => {
+	const { root, repo, git } = gitFixture();
+	const head = git(["rev-parse", "HEAD"]);
+	expect(await provisionLaneWorktree(repo, join(root, "first"))).toBe(
+		join(root, "first"),
+	);
+	git(["remote", "set-url", "origin", join(root, "missing.git")]);
+	const stamp = join(repo, ".git", "tedix-source-refreshed");
+	const age = (minutes: number) => {
+		const at = new Date(Date.now() - minutes * 60_000);
+		utimesSync(stamp, at, at);
+	};
+
+	age(5);
+	const logs: string[] = [];
+	const second = join(root, "second");
+	expect(
+		await provisionLaneWorktree(repo, second, (line) => logs.push(line)),
+	).toBe(second);
+	expect(git(["rev-parse", "HEAD"], second)).toBe(head);
+	expect(logs.join("\n")).toContain("reused because the refresh failed");
+
+	age(20);
+	await expect(
+		provisionLaneWorktree(repo, join(root, "third")),
+	).rejects.toThrow("missing.git");
+}, 30_000);
+
+it("prepares from the fetched origin/main when the source checkout cannot move", async () => {
+	const { root, repo, git } = gitFixture();
+	const before = git(["rev-parse", "HEAD"]);
+	const other = join(root, "other");
+	git(["clone", join(root, "origin.git"), other], root);
+	git(
+		[
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.com",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"landed",
+		],
+		other,
+	);
+	git(["push", "origin", "main"], other);
+	const landed = git(["rev-parse", "HEAD"], other);
+	// Another Git command holds the source index, so the merge fails.
+	writeFileSync(join(repo, ".git", "index.lock"), "");
+
+	const logs: string[] = [];
+	const checkout = join(root, "checkout");
+	expect(
+		await provisionLaneWorktree(repo, checkout, (line) => logs.push(line)),
+	).toBe(checkout);
+	expect(git(["rev-parse", "HEAD"], checkout)).toBe(landed);
+	expect(git(["rev-parse", "HEAD"])).toBe(before);
+	expect(logs.join("\n")).toContain("source checkout not moved forward");
+}, 30_000);
+
 it("leaves an externally locked checkout untouched and provisions beside it", async () => {
 	const { root, repo, git } = gitFixture();
 	const destination = join(root, "repo");

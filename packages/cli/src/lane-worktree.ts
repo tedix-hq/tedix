@@ -1251,6 +1251,14 @@ async function addLaneWorktree(
  * window share one fetch, as worktrees of one mirror usually do.
  */
 const SOURCE_REFRESH_REUSE_MS = 45_000;
+/**
+ * A refresh that fails reuses origin/main fetched this recently. On 14 Dec
+ * 2026 one Mac runner (18 cores, load average near 125, 17 GB swapped) had
+ * fetches that normally finish in under 1 s run past the 60 s limit; each
+ * timeout failed every preparation waiting on it, 11 at once. The checkout
+ * still rebases onto the newest origin/main before it lands.
+ */
+const SOURCE_REFRESH_FALLBACK_MS = 15 * 60_000;
 const SOURCE_REFRESH_STAMP = "tedix-source-refreshed";
 const sourceRefreshes = new Map<string, Promise<LaneMainRefresh>>();
 
@@ -1260,6 +1268,12 @@ interface LaneMainRefresh {
 	sourceWaitMs: number;
 	/** The longest holder of the source lock while this refresh waited. */
 	sourceHolder?: string;
+	/** How long the fetch itself ran under the source lock. */
+	fetchMs?: number;
+	/** Why the fetch failed when an earlier origin/main was reused instead. */
+	fallback?: { error: string; ageMs: number };
+	/** Why the source checkout's own files were left behind origin/main. */
+	sourceUpdateError?: string;
 }
 
 /** Reports how one checkout preparation waited on the shared Git locks. */
@@ -1283,20 +1297,22 @@ async function fetchLaneMain(source: string): Promise<LaneMainRefresh> {
 				fetched: false,
 				sourceWaitMs: Date.now() - started,
 				sourceHolder: result.sourceHolder,
+				fallback: result.fallback,
 			}
 		: result;
 }
 
 async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 	const stamp = join(await gitCommonDir(source), SOURCE_REFRESH_STAMP);
-	const recent = () => {
+	const stampAge = () => {
 		try {
 			const age = Date.now() - statSync(stamp).mtimeMs;
-			return age >= 0 && age < SOURCE_REFRESH_REUSE_MS;
+			return age >= 0 ? age : undefined;
 		} catch {
-			return false;
+			return undefined;
 		}
 	};
+	const recent = () => (stampAge() ?? Infinity) < SOURCE_REFRESH_REUSE_MS;
 	const current = () =>
 		gitOutput(source, ["rev-parse", "refs/remotes/origin/main"]);
 	// Another dispatcher fetched moments ago: use origin/main without queuing.
@@ -1316,6 +1332,7 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 					sourceHolder,
 				};
 			const originMain = ["origin", "refs/heads/main:refs/remotes/origin/main"];
+			const fetchStarted = Date.now();
 			try {
 				await sourceLockGit(source, ["fetch", ...originMain]);
 			} catch (error) {
@@ -1336,25 +1353,54 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 					...originMain,
 				]);
 			}
+			const fetchMs = Date.now() - fetchStarted;
 			const fetched = await current();
-			if (
-				!(await sourceLockGit(source, ["status", "--porcelain"])) &&
-				(await gitSucceeds(source, [
-					"merge-base",
-					"--is-ancestor",
-					"HEAD",
-					fetched,
-				]))
-			)
-				await sourceLockGit(source, ["merge", "--ff-only", fetched]);
 			writeFileSync(stamp, `${fetched}\n`);
-			return { head: fetched, fetched: true, sourceWaitMs, sourceHolder };
+			// Checkouts start from origin/main, so moving the source's own
+			// files forward is optional. On 14 Dec, 39 of 81 failed setups
+			// were this status or merge timing out on an overloaded host after
+			// the fetch had already succeeded.
+			let sourceUpdateError: string | undefined;
+			try {
+				if (
+					!(await sourceLockGit(source, ["status", "--porcelain"])) &&
+					(await gitSucceeds(source, [
+						"merge-base",
+						"--is-ancestor",
+						"HEAD",
+						fetched,
+					]))
+				)
+					await sourceLockGit(source, ["merge", "--ff-only", fetched]);
+			} catch (error) {
+				sourceUpdateError = String(error).split("\n")[0]!;
+			}
+			return {
+				head: fetched,
+				fetched: true,
+				sourceWaitMs,
+				sourceHolder,
+				fetchMs,
+				sourceUpdateError,
+			};
 		},
 		(ms, holder) => {
 			sourceWaitMs = ms;
 			sourceHolder = holder;
 		},
-	);
+	).catch(async (error: unknown): Promise<LaneMainRefresh> => {
+		const ageMs = stampAge();
+		if (ageMs === undefined || ageMs >= SOURCE_REFRESH_FALLBACK_MS) throw error;
+		const head = await current().catch(() => undefined);
+		if (!head) throw error;
+		return {
+			head,
+			fetched: false,
+			sourceWaitMs,
+			sourceHolder,
+			fallback: { error: String(error).split("\n")[0]!, ageMs },
+		};
+	});
 	if (refresh.fetched) void startSourceMaintenance(source);
 	return refresh;
 }
@@ -1366,8 +1412,16 @@ function logLaneCheckout(
 	started: number,
 ) {
 	const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+	const origin = refresh.fallback
+		? `origin/main from ${seconds(refresh.fallback.ageMs)} ago reused because the refresh failed (${refresh.fallback.error})`
+		: refresh.fetched
+			? `origin/main fetched in ${seconds(refresh.fetchMs ?? 0)}`
+			: "origin/main reused";
+	const sourceUpdate = refresh.sourceUpdateError
+		? `; source checkout not moved forward (${refresh.sourceUpdateError})`
+		: "";
 	log?.(
-		`origin/main ${refresh.fetched ? "fetched" : "reused"} after ${seconds(refresh.sourceWaitMs)} waiting for the source lock${refresh.sourceHolder ? ` (held by ${refresh.sourceHolder})` : ""}; ${seconds(worktreeWait.ms)} waiting for the worktree lock${worktreeWait.holder ? ` (held by ${worktreeWait.holder})` : ""}; ready in ${seconds(Date.now() - started)}`,
+		`${origin} after ${seconds(refresh.sourceWaitMs)} waiting for the source lock${refresh.sourceHolder ? ` (held by ${refresh.sourceHolder})` : ""}; ${seconds(worktreeWait.ms)} waiting for the worktree lock${worktreeWait.holder ? ` (held by ${worktreeWait.holder})` : ""}; ready in ${seconds(Date.now() - started)}${sourceUpdate}`,
 	);
 }
 
