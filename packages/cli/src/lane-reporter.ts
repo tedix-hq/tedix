@@ -50,6 +50,7 @@ export function createLaneReporter(
 					oauthProvider: auth.oauthProvider,
 					discoveryCache: fileDiscoveryCache(),
 					timeoutMs: 60_000,
+					trafficComponent: "runner-report",
 				});
 				context = {
 					client,

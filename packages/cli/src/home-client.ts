@@ -161,6 +161,7 @@ export interface TedixHomeClientOptions {
 	credentialProvider?: () => Promise<Record<string, string>>;
 	headers: Record<string, string>;
 	oauthProvider?: OAuthClientProvider & {
+		requestAccessToken?: () => Promise<string | undefined>;
 		authorizeInteractive?: (
 			options: Parameters<
 				typeof import("@modelcontextprotocol/client").auth
@@ -358,8 +359,7 @@ export class TedixHomeClient {
 		this.#transport = options.oauthProvider
 			? new StreamableHTTPClientTransport(new URL(this.#options.url), {
 					authProvider: {
-						token: async () =>
-							(await options.oauthProvider?.tokens())?.access_token,
+						token: () => this.#requestAccessToken(),
 						onUnauthorized: async ({ response, serverUrl, fetchFn }) => {
 							// Own the entire transaction, including verifier creation, not
 							// just the callback. Parallel pollers must never run auth twice.
@@ -451,6 +451,13 @@ export class TedixHomeClient {
 			};
 		}
 		this.#connectFn = options.connect;
+	}
+
+	async #requestAccessToken(): Promise<string | undefined> {
+		const provider = this.#oauthProvider;
+		return provider?.requestAccessToken
+			? provider.requestAccessToken()
+			: (await provider?.tokens())?.access_token;
 	}
 
 	#runOAuthTransaction(
@@ -1040,7 +1047,9 @@ export class TedixHomeClient {
 			"Content-Type": "application/json",
 			Accept: "text/event-stream",
 		});
-		const token = (await this.#oauthProvider?.tokens())?.access_token;
+		options.signal?.throwIfAborted();
+		const token = await this.#requestAccessToken();
+		options.signal?.throwIfAborted();
 		if (token) headers.set("Authorization", `Bearer ${token}`);
 		const response = await this.#fetch(this.#options.url, {
 			method: "POST",

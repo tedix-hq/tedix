@@ -10,6 +10,8 @@ const components = [
 	"dispatcher",
 	"runner-heartbeat",
 	"runner-steps",
+	"runner-report",
+	"machine-tools",
 	"lane",
 ] as const;
 export type CliTrafficComponent =

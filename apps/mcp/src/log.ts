@@ -42,6 +42,10 @@ export type McpLogFields = {
 	tediId: string;
 	/** OAuth client ID or CIMD URL. Never a credential — an identifier. */
 	clientId: string;
+	/** Fixed diagnostic label for the client that sent a rejected token. */
+	client: string;
+	/** CLI release or source build version, when supplied in its expected format. */
+	cliVersion: string;
 	/** How the caller authenticated. Same closed union as the analytics plane. */
 	authType: NonNullable<McpEvent["authType"]>;
 	/** Descope MCP server (inbound app) identifier. */

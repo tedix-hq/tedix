@@ -128,6 +128,7 @@ export function createMachineToolClaimer(scope: string[]) {
 					oauthProvider: auth.oauthProvider,
 					discoveryCache: fileDiscoveryCache(),
 					timeoutMs: 20_000,
+					trafficComponent: "machine-tools",
 				}),
 				nativeCacheScope: JSON.stringify([target.workspace, auth.source]),
 				workspace: target.workspace,

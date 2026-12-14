@@ -37,6 +37,9 @@ import {
 import {
 	accessTokenHash,
 	renewStoredSession,
+	sessionAccessTokenExpiry,
+	sessionNeedsRefresh,
+	sessionRefreshDeferralMessage,
 	type SessionRefreshOutcome,
 } from "./stored-session-renewal";
 
@@ -378,6 +381,43 @@ export class WorkspaceOAuthProvider implements OAuthClientProvider {
 		return this.#tokens;
 	}
 
+	async requestAccessToken(): Promise<string | undefined> {
+		const saved = this.#credential;
+		if (!this.#options.persist || !saved) return this.#tokens?.access_token;
+		if (
+			sessionNeedsRefresh({
+				...saved,
+				oauthTokens: this.#tokens,
+				accessTokenExpiresAtSeconds: this.#accessTokenExpiresAtSeconds,
+			})
+		) {
+			const outcome = await (this.#proactiveRenewal ??=
+				this.refreshSession().finally(() => {
+					this.#proactiveRenewal = undefined;
+				}));
+			if (outcome !== "refreshed" && outcome !== "not-needed") {
+				throw new Error(
+					sessionRefreshDeferralMessage(outcome) ??
+						`Stored login renewal failed (${outcome}). No MCP request was sent.`,
+				);
+			}
+		}
+		const token = this.#tokens?.access_token;
+		const currentExpiry = sessionAccessTokenExpiry({
+			oauthTokens: this.#tokens,
+			accessTokenExpiresAtSeconds: this.#accessTokenExpiresAtSeconds,
+		});
+		if (
+			!token ||
+			(currentExpiry !== undefined && currentExpiry <= Date.now() / 1000)
+		) {
+			throw new Error(
+				"Stored login has no usable access token. Run `tedix login` to reconnect.",
+			);
+		}
+		return token;
+	}
+
 	/** SDK refresh retries must repeat only the issuer-reported grant. */
 	scopeForRefresh(tokens: StoredOAuthTokens): string | undefined {
 		return tokens.scope?.trim() || undefined;
@@ -553,11 +593,14 @@ export class WorkspaceOAuthProvider implements OAuthClientProvider {
 	): Promise<SessionRefreshOutcome> {
 		return renewStoredSession(this, {
 			workspace: this.#options.workspace,
+			expectedCredential: this.#credential,
 			rejectedTokenHash: rejectedAccessToken
 				? accessTokenHash(rejectedAccessToken)
 				: undefined,
 		});
 	}
+
+	#proactiveRenewal: Promise<SessionRefreshOutcome> | undefined;
 
 	credential(): WorkspaceCredential {
 		const tokens = this.#tokens;

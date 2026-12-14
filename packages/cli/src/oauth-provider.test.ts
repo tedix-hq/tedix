@@ -13,6 +13,7 @@ import {
 	TEDIX_OAUTH_CLIENT_ID,
 	WorkspaceOAuthProvider,
 } from "./oauth-provider";
+import { TedixHomeClient } from "./home-client";
 import { refreshStoredSession } from "./stored-session-renewal";
 
 isolateRenewalTests();
@@ -97,6 +98,66 @@ describe("WorkspaceOAuthProvider", () => {
 
 describe("proactive session refresh", () => {
 	const NOW = 1_800_000_000;
+
+	test("a long-lived MCP client adopts a sibling renewal before sending discovery", async () => {
+		const clock = spyOn(Date, "now").mockReturnValue(NOW * 1000);
+		const workspace = "long-lived-mcp";
+		const oldToken = jwt({ sub: "user-1", exp: NOW + 300 });
+		const freshToken = jwt({ sub: "user-1", exp: NOW + 900 });
+		const credential = {
+			loginId: "user-1",
+			org: "org_acme",
+			mcpUrl: MCP_URL,
+			accessTokenExpiresAtSeconds: NOW + 900,
+			oauthTokens: {
+				access_token: oldToken,
+				refresh_token: "refresh",
+				token_type: "Bearer",
+			},
+		};
+		writeWorkspaceCredentials(workspace, credential);
+		const provider = new WorkspaceOAuthProvider({
+			mcpUrl: MCP_URL,
+			workspace,
+			persist: true,
+		});
+		const sent: (string | null)[] = [];
+		const client = new TedixHomeClient({
+			url: MCP_URL,
+			headers: {},
+			oauthProvider: provider,
+			fetch: async (_url, init) => {
+				sent.push(new Headers(init?.headers).get("Authorization"));
+				const { id } = JSON.parse(String(init?.body));
+				return Response.json({ jsonrpc: "2.0", id, result: {} });
+			},
+		});
+		try {
+			await client.discoverProtocol();
+			clock.mockReturnValue((NOW + 181) * 1000);
+			writeWorkspaceCredentials(workspace, {
+				...credential,
+				oauthTokens: { ...credential.oauthTokens, access_token: freshToken },
+			});
+			await client.discoverProtocol();
+			expect(sent).toEqual([`Bearer ${oldToken}`, `Bearer ${freshToken}`]);
+
+			clock.mockReturnValue((NOW + 900) * 1000);
+			writeWorkspaceCredentials(workspace, {
+				...credential,
+				loginId: "user-2",
+				oauthTokens: {
+					...credential.oauthTokens,
+					access_token: jwt({ sub: "user-2", exp: NOW + 1800 }),
+				},
+			});
+			await expect(client.discoverProtocol()).rejects.toThrow("renewal failed");
+			expect(sent).toHaveLength(2);
+		} finally {
+			clock.mockRestore();
+			await client.close();
+		}
+	});
 
 	test("rejects a refresh response that widens the saved grant", async () => {
 		const provider = new WorkspaceOAuthProvider({

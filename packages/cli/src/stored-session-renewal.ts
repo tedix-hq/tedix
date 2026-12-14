@@ -61,6 +61,19 @@ export function accessTokenHash(token: string): string {
 	return createHash("sha256").update(token).digest("hex");
 }
 
+export function sessionAccessTokenExpiry(
+	credential: Pick<
+		WorkspaceCredential,
+		"accessTokenExpiresAtSeconds" | "oauthTokens"
+	>,
+): number | undefined {
+	const token = credential.oauthTokens?.access_token;
+	const exp = token ? decodeJwtPayload(token)?.exp : undefined;
+	return typeof exp === "number" && Number.isFinite(exp)
+		? exp
+		: credential.accessTokenExpiresAtSeconds;
+}
+
 /** Whether a stored session is expired or close enough that it should be renewed first. */
 export function sessionNeedsRefresh(
 	credential: Pick<
@@ -76,18 +89,15 @@ export function sessionNeedsRefresh(
 	if (credential.oauthRefreshInvalidated || credential.oauthRefreshPending)
 		return true;
 	if (!credential.oauthTokens?.refresh_token) return false;
+	if (!credential.oauthTokens.access_token) return true;
 	if (
 		rejectedTokenHash &&
-		credential.oauthTokens.access_token &&
 		accessTokenHash(credential.oauthTokens.access_token) === rejectedTokenHash
 	)
 		return true;
 	// A missing/zero expiry is unknown, not fresh — renew rather than gamble.
-	if (!credential.accessTokenExpiresAtSeconds) return true;
-	return (
-		credential.accessTokenExpiresAtSeconds - nowSeconds <=
-		SESSION_REFRESH_SKEW_SECONDS
-	);
+	const expiresAt = sessionAccessTokenExpiry(credential);
+	return !expiresAt || expiresAt - nowSeconds <= SESSION_REFRESH_SKEW_SECONDS;
 }
 
 export type SessionRefreshOutcome =
@@ -676,12 +686,27 @@ export async function renewStoredSession(
 		command?: [string, string[]];
 		waitMs?: number;
 		rejectedTokenHash?: string;
+		expectedCredential?: WorkspaceCredential;
 	} = {},
 ): Promise<SessionRefreshOutcome> {
 	const workspace = options.workspace ?? provider.workspace;
 	if (!workspace) return refreshStoredSession(provider, options);
-	let stored = readWorkspaceCredentials(workspace);
-	provider.reloadCredential(stored ?? undefined);
+	const loadCredential = () => {
+		const stored = readWorkspaceCredentials(workspace);
+		const expected = options.expectedCredential;
+		// A long-running MCP connection must not adopt a different sign-in
+		// saved under the same workspace name.
+		if (
+			expected &&
+			(stored?.loginId !== expected.loginId ||
+				stored?.mcpUrl !== expected.mcpUrl ||
+				stored?.org !== expected.org)
+		)
+			return null;
+		provider.reloadCredential(stored ?? undefined);
+		return stored;
+	};
+	let stored = loadCredential();
 	if (!stored) return "unavailable";
 	if (stored.oauthRefreshInvalidated) return "invalidated";
 	if (stored.oauthRefreshPending) {
@@ -690,8 +715,7 @@ export async function renewStoredSession(
 		const lock = await acquireCredentialLock(workspace);
 		if (!lock) return "failed";
 		try {
-			stored = readWorkspaceCredentials(workspace);
-			provider.reloadCredential(stored ?? undefined);
+			stored = loadCredential();
 			if (!stored) return "unavailable";
 			if (stored.oauthRefreshInvalidated) return "invalidated";
 			if (stored.oauthRefreshPending) return "uncertain";
@@ -753,7 +777,10 @@ export async function renewStoredSession(
 	if (stderr) process.stderr.write(stderr);
 	const outcome = stdout.trim();
 	if (!exited || !SESSION_REFRESH_OUTCOMES.has(outcome)) return "failed";
-	if (outcome === "refreshed" || outcome === "not-needed")
-		provider.reloadCredential(readWorkspaceCredentials(workspace) ?? undefined);
+	if (
+		(outcome === "refreshed" || outcome === "not-needed") &&
+		!loadCredential()
+	)
+		return "unavailable";
 	return outcome as SessionRefreshOutcome;
 }

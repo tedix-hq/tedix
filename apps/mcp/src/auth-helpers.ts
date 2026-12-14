@@ -46,6 +46,37 @@ import { extractRequiredScopes } from "./mcp-tool-scopes";
 const authLog = createMcpLogger("mcp.auth.jwt");
 const BROWSER_CAPABILITY_SCOPES = new Set<string>(CAPABILITY_SCOPES);
 
+// These hints are untrusted. Log only fixed client labels, never raw headers.
+function jwtFailureClient(headers: Headers): string {
+	if (isTrustedBrowserBridge(headers)) return "browser-bridge";
+	const component = headers.get("x-tedix-component");
+	switch (component) {
+		case "cli":
+		case "supervisor":
+		case "dispatcher":
+		case "runner-heartbeat":
+		case "runner-steps":
+		case "runner-report":
+		case "machine-tools":
+		case "lane":
+			return component;
+	}
+	if (component && /^hook:[a-z-]{1,60}$/.test(component)) return "cli-hook";
+	const product = headers.get("user-agent")?.split(/[ /]/, 1)[0]?.toLowerCase();
+	switch (product) {
+		case "claude":
+		case "claude-code":
+		case "chatgpt":
+		case "codex":
+		case "cursor":
+		case "opencode":
+		case "bun":
+			return product;
+		default:
+			return "unknown";
+	}
+}
+
 function jwtFailureReason(error: unknown): string {
 	if (!(error instanceof TokenValidationError)) return "unknown";
 	if (error.code === "TOKEN_EXPIRED") return "expired";
@@ -413,10 +444,16 @@ export async function validateAuth(
 		} catch (error) {
 			const message =
 				error instanceof Error ? error.message : "Token validation failed";
+			const cliVersion = request.headers.get("x-tedix-cli-version");
 			authLog.warn("JWT validation failed", {
 				event: "jwt.validation_failed",
 				outcome: "denied",
 				reason: jwtFailureReason(error),
+				client: jwtFailureClient(request.headers),
+				...(cliVersion &&
+				/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:\+[a-f0-9]{9,12})?$/.test(cliVersion)
+					? { cliVersion }
+					: {}),
 				...(m2mIssuerShape === "legacy"
 					? { unverifiedIssuerShape: m2mIssuerShape }
 					: {}),

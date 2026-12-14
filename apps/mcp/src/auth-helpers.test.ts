@@ -246,9 +246,43 @@ describe("validateAuth audience enforcement", () => {
 			validateTokenMock.mockRejectedValueOnce(error);
 			await validateAuth(request, env, { expectedAudience });
 			const event = warn.mock.calls.at(-1)?.[0];
-			expect(event).toMatchObject({ event: "jwt.validation_failed", reason });
+			expect(event).toMatchObject({
+				event: "jwt.validation_failed",
+				reason,
+				client: "unknown",
+			});
 			expect(JSON.stringify(event)).not.toContain("secret token");
 			expect(JSON.stringify(event)).not.toContain("eyJ.test.token");
+		}
+	});
+
+	it("logs a fixed client label without copying request header values", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		validateTokenMock.mockRejectedValue(
+			new TokenValidationError("expired", "TOKEN_EXPIRED"),
+		);
+		for (const [component, userAgent, client] of [
+			["machine-tools", "Bun/1.0", "machine-tools"],
+			["hook:private-value", "Bun/1.0", "cli-hook"],
+			["private-value", "codex/1.0 private-value", "codex"],
+			["private-value", "private-value", "unknown"],
+		] as const) {
+			const headers = new Headers(request.headers);
+			headers.set("x-tedix-component", component);
+			headers.set("user-agent", userAgent);
+			headers.set(
+				"x-tedix-cli-version",
+				component === "machine-tools" ? "1.2.3+abcdef012" : "private-value",
+			);
+			await validateAuth(new Request(request.url, { headers }), env, {
+				expectedAudience,
+			});
+			const event = warn.mock.calls.at(-1)?.[0];
+			expect(event).toMatchObject({ event: "jwt.validation_failed", client });
+			expect(event?.cliVersion).toBe(
+				component === "machine-tools" ? "1.2.3+abcdef012" : undefined,
+			);
+			expect(JSON.stringify(event)).not.toContain("private-value");
 		}
 	});
 
