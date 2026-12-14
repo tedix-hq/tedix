@@ -155,3 +155,32 @@ it("withholds source secrets before generation and secret-bearing cached output"
 	expect(await prepareDeckCardFace(context, card)).toBeNull();
 	expect(await prepareDeckCardFace(context, card, false)).toBeNull();
 });
+
+it("retries an exhausted face from the previous writer and respects the new backoff", async () => {
+	await prepareDeckCardFace(context, card);
+	const [row] = store.values();
+	row!.value = {
+		fingerprint: row!.value.fingerprint,
+		attempts: 4,
+		failed: true,
+	};
+	mocks.generate.mockReset().mockResolvedValue(null);
+
+	expect(await prepareDeckCardFace(context, card)).toBeNull();
+	expect(mocks.generate).toHaveBeenCalledTimes(1);
+
+	mocks.generate.mockResolvedValue(copy);
+	expect(await prepareDeckCardFace(context, card)).toBeNull();
+	expect(mocks.generate).toHaveBeenCalledTimes(1);
+	expect(
+		await prepareDeckCardFace(
+			context,
+			card,
+			true,
+			undefined,
+			undefined,
+			undefined,
+			true,
+		),
+	).toEqual(copy);
+});

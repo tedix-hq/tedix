@@ -50,6 +50,7 @@ import {
 type ReaderPreferences = Awaited<ReturnType<typeof cardReaderPreferences>>;
 
 const RETRY_DELAYS = [60000, 300000, 1800000] as const;
+const FACE_WRITER_REVISION = 2;
 
 function displayDeckCard(
 	card: DeckCard,
@@ -397,9 +398,13 @@ export async function prepareDeckCardFace(
 				? 1
 				: 0;
 	// A user retry resets failed work, but never steals an in-flight claim.
-	const manualRetry = retry && sameSource && stored.value.failed === true;
-	if (stored?.value.fingerprint === fingerprint) {
-		if (stored.value.failed) onUnavailable?.();
+	// Retry failures from the previous writer once under the new writer.
+	const resetFailure =
+		sameSource &&
+		stored.value.failed === true &&
+		(retry || stored.value.writerRevision !== FACE_WRITER_REVISION);
+	if (sameSource) {
+		if (stored.value.failed && !resetFailure) onUnavailable?.();
 		const copy = DecisionCardPresentationSchema.safeParse(
 			stored.value.presentation,
 		).data;
@@ -413,7 +418,7 @@ export async function prepareDeckCardFace(
 		)
 			return copy;
 		if (
-			!manualRetry &&
+			!resetFailure &&
 			(previousAttempts > RETRY_DELAYS.length ||
 				(typeof stored.value.retryAt === "number" &&
 					stored.value.retryAt > Date.now()))
@@ -423,7 +428,7 @@ export async function prepareDeckCardFace(
 		}
 	}
 	if (!generate) return null;
-	const attempts = (manualRetry ? 0 : previousAttempts) + 1;
+	const attempts = (resetFailure ? 0 : previousAttempts) + 1;
 	const claim = await putUserConfig(context.db, {
 		...key,
 		expectedRevision: stored?.revision ?? 0,
@@ -458,6 +463,7 @@ export async function prepareDeckCardFace(
 					? Date.now() + RETRY_DELAYS[attempts - 1]!
 					: 0,
 				failed: true,
+				writerRevision: FACE_WRITER_REVISION,
 			},
 		});
 		return null;

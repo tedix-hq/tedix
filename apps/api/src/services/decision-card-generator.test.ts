@@ -56,25 +56,42 @@ it("keeps secrets out of model inputs and never resubmits secret-bearing output 
 	expect(mocks.model).toHaveBeenCalledTimes(1);
 });
 
-it("fits an over-budget story by removing a repeated sentence before repair", async () => {
-	const reason =
-		"The owner asked for a separate browser to protect their personal profile.";
-	const consequence = "Agreeing lets the assistant check the sample page.";
+it("assembles a short face on the first answer without dropping either cost", async () => {
 	mocks.model.mockResolvedValue(
 		JSON.stringify({
-			...copy,
-			story: `${reason} ${consequence} ${reason}`,
-			whyMe: "Only you can authorize access.",
+			title: "Book the annual planning room?",
+			context:
+				"Waiting until the team has discussed its schedules and picked a later date to make a decision about the planning room booking increases the charge by $20.",
+			body: "The workflow for booking the venue for the annual planning meeting charges a flat fee of $300 regardless of how many people attend.",
+			whyMe: "Only you control the budget.",
+			recommendation: "Decline because everyone can meet online.",
+			short: {
+				context: "Waiting adds $20.",
+				body: "The workflow charges $300 for the venue.",
+			},
 		}),
 	);
 	const onFailure = vi.fn();
 	const result = await generateDecisionCard(
 		{ db: {}, env: {} } as never,
-		request,
+		{
+			...request,
+			prompt:
+				"Planning can take place online. The venue charges $300. Waiting adds $20.",
+			metadata: {
+				decisionDeck: {
+					costOfWaiting: "$20",
+					options: [{ intent: "approve", cost: "$300" }],
+				},
+			},
+		},
 		onFailure,
-		{ requireContext: true, requireStory: true },
+		{ requireStory: true },
 	);
-	expect(result).toMatchObject({ story: `${reason} ${consequence}` });
+	expect(result).toMatchObject({
+		story: "Waiting adds $20. The process charges $300 for the venue.",
+		recommendation: "Decline because everyone can meet online.",
+	});
 	expect(mocks.model).toHaveBeenCalledTimes(1);
 	expect(onFailure).not.toHaveBeenCalled();
 });
