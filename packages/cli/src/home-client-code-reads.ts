@@ -70,6 +70,45 @@ export async function readHomeRun(
 }
 
 /**
+ * Read one Home run through its compact projection, so a run with large
+ * metadata comes back as fields rather than an oversized-result handle. A
+ * gateway without the projection still answers with the full read.
+ */
+export async function readHomeRunSummary(
+	this: CodeReadClient,
+	homeRunId: string,
+): Promise<unknown> {
+	const full = async () => {
+		const payload = await callHomeTool.call(
+			this,
+			"read_home_run",
+			{ runId: homeRunId },
+			{ retryable: true },
+		);
+		const normalized = await resolveCodeResult.call(this, payload);
+		return normalized.truncated ? payload : normalized.value;
+	};
+	let payload: unknown;
+	try {
+		payload = await callHomeTool.call(
+			this,
+			"read_home_run_compact",
+			{ runId: homeRunId },
+			{ retryable: true },
+		);
+	} catch (error) {
+		if (/read_home_run_compact/.test(String((error as Error)?.message)))
+			return full();
+		throw error;
+	}
+	const normalized = await resolveCodeResult.call(this, payload);
+	if (normalized.truncated) return payload;
+	return isRecord(normalized.value) && isRecord(normalized.value.run)
+		? normalized.value
+		: full();
+}
+
+/**
  * Read Home transcript messages, projected to the fields the CLI renders.
  *
  * A raw `read_home_messages` row carries its whole `runtime.metadata` — the

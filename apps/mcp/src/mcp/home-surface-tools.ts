@@ -608,6 +608,15 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		readProjection: "messages",
 	},
 	{
+		name: "read_home_run_compact",
+		description:
+			"Read one Home run's summary fields for terminal clients, with clipped answers and previews.",
+		inputSchema: READ_HOME_RUN_SCHEMA,
+		annotations: READ_ONLY,
+		rpcEndpoint: "kernelRuntime/readRun",
+		readProjection: "run",
+	},
+	{
 		name: "read_home_run_set_compact",
 		description:
 			"Read Home run summaries for terminal clients, with clipped answers and previews.",

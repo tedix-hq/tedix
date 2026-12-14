@@ -308,7 +308,7 @@ const EXTERNAL_AGENT_SELF_LIFECYCLE_RPC_TOOLS: Record<string, string> = {
 // Keep that existing grant while raw kernel RPC tools retain tedis authority.
 const HOME_RPC_ALIASES: Record<string, readonly string[]> = {
 	"kernelRuntime/enqueueMessage": ["ask"],
-	"kernelRuntime/readRun": ["read_home_run"],
+	"kernelRuntime/readRun": ["read_home_run", "read_home_run_compact"],
 	"kernelRuntime/readRunEvents": ["read_home_run_events"],
 	"kernelRuntime/readMessages": [
 		"read_home_messages",

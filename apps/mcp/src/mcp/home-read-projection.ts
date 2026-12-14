@@ -1,6 +1,11 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
-export type HomeReadProjection = "messages" | "runSet" | "tree" | "title";
+export type HomeReadProjection =
+	| "messages"
+	| "run"
+	| "runSet"
+	| "tree"
+	| "title";
 
 /** Run-row fields the CLI reads (summaries, latest-run recovery, HomeRunSchema). */
 const HOME_RUN_SET_RUN_KEYS = [
@@ -128,6 +133,8 @@ export function projectHomeRead(
 				),
 				nextCursor: payload.nextCursor ?? undefined,
 			};
+		case "run":
+			return { run: projectRun(payload.run) };
 		case "runSet": {
 			const runSet = isRecord(payload.runSet) ? payload.runSet : payload;
 			return {

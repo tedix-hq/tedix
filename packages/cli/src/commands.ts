@@ -113,10 +113,73 @@ export const EXIT_RUN_UNSETTLED = 3;
 async function handleRun(args: string, ctx: CommandContext): Promise<number> {
 	const [homeRunId] = firstWord(args);
 	if (!homeRunId) throw new Error("run requires a homeRunId");
-	const payload = await ctx.client.readHomeRun(homeRunId);
-	printRunPayload(payload, ctx);
+	const payload = await ctx.client.readHomeRunSummary(homeRunId);
+	printRunPayload(await withRunReply(payload, ctx), ctx);
 	// Reading a run keeps its read-success exit contract, regardless of run status.
 	return 0;
+}
+
+const RUN_REPLY_PAGES = 5;
+
+/**
+ * A delegated run's reply is a transcript message, not a run field. Find the
+ * run's output message (or its last assistant message) in its conversation
+ * and add it as `assistantMessage`, which the run summary already prints.
+ */
+async function withRunReply(
+	payload: unknown,
+	ctx: CommandContext,
+): Promise<unknown> {
+	if (!isRecord(payload) || !isRecord(payload.run)) return payload;
+	if (isRecord(payload.assistantMessage)) return payload;
+	const run = payload.run;
+	const conversationId = stringField(run.conversationId);
+	const runId = stringField(run.id);
+	if (
+		!conversationId ||
+		!runId ||
+		!isSettledHomeStatus(stringField(run.status))
+	)
+		return payload;
+	const outputId = stringField(run.outputMessageId);
+	let cursor: string | undefined;
+	let fallback: Record<string, unknown> | undefined;
+	try {
+		for (let page = 0; page < RUN_REPLY_PAGES; page++) {
+			const result = await ctx.client.readHomeMessages({
+				conversationId,
+				...(cursor ? { cursor } : {}),
+			});
+			const messages =
+				isRecord(result) && Array.isArray(result.messages)
+					? result.messages.filter(isRecord)
+					: [];
+			const exact = messages.find((message) => message.id === outputId);
+			fallback ??= messages
+				.filter(
+					(message) =>
+						message.runId === runId &&
+						message.role === "assistant" &&
+						stringField(message.content),
+				)
+				.at(-1);
+			const reply = exact ?? fallback;
+			if (reply && (exact || !outputId))
+				return { ...payload, assistantMessage: reply };
+			cursor =
+				isRecord(result) && typeof result.nextCursor === "string"
+					? result.nextCursor
+					: undefined;
+			if (!cursor) break;
+		}
+	} catch {
+		// The run itself was read; a missing transcript only loses the reply.
+	}
+	return fallback ? { ...payload, assistantMessage: fallback } : payload;
+}
+
+function stringField(value: unknown): string | undefined {
+	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 export function printRunPayload(payload: unknown, ctx: CommandContext): void {

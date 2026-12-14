@@ -17,6 +17,7 @@ import {
 	callHomeTool,
 	readHomeRun,
 	readHomeMessages,
+	readHomeRunSummary,
 	readHomeRunSet,
 	readHomeConversationTitle,
 	listHomeConversations,
@@ -1166,6 +1167,10 @@ export class TedixHomeClient {
 		return unwrapToolResult(result, "ask");
 	}
 
+	/** One run's summary fields, small enough that the gateway never hands back a result handle. */
+	async readHomeRunSummary(homeRunId: string): Promise<unknown> {
+		return readHomeRunSummary.call(this, homeRunId);
+	}
 	async readHomeRun(homeRunId: string, signal?: AbortSignal): Promise<unknown> {
 		return readHomeRun.call(this, homeRunId, signal);
 	}
