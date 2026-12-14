@@ -512,8 +512,12 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			},
 			{
 				filter: input?.readiness,
+				waitingFor: input?.waitingFor,
+				includeWaitingFor: input?.includeWaitingFor,
 				rows:
-					input?.includeReadiness === true || input?.readiness !== undefined,
+					input?.includeReadiness === true ||
+					input?.includeWaitingFor === true ||
+					input?.readiness !== undefined,
 				counts: input?.includeReadiness === true,
 				reasonCounts: input?.includeReadiness === true,
 				groupReadyByProject: input?.groupReadyByProject,
@@ -574,7 +578,10 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				projectName: item.projectId
 					? (projectNames.get(item.projectId) ?? null)
 					: null,
-				...(input?.includeReadiness || input?.readiness
+				...(input?.includeReadiness ||
+				input?.includeWaitingFor ||
+				input?.readiness ||
+				input?.waitingFor
 					? { readiness: readiness.get(item.id) ?? null }
 					: {}),
 				...(includeRelationships

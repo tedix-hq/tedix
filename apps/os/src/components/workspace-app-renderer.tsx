@@ -68,6 +68,8 @@ import {
 } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type { ActivityFeedNavigation } from "@/components/activity-feed-app";
 import type { ComputersNavigation } from "@/components/computers-app";
+import { PLANNED_WORK_ENTRY } from "@/lib/work-home-search";
+import type { PlannedWorkNavigation } from "./work-items-view";
 import {
 	OUTBOUND_REVIEW_ENTRY,
 	OutboundReviewConfigSchema,
@@ -269,6 +271,10 @@ const ProjectTodayTotalsApp = lazy(() =>
 	})),
 );
 
+const PlannedWorkApp = lazy(() =>
+	import("./work-items-view").then((m) => ({ default: m.PlannedWorkApp })),
+);
+
 export function WorkspaceAppRenderer({
 	manifest,
 	browserView,
@@ -276,6 +282,7 @@ export function WorkspaceAppRenderer({
 	gadgetId,
 	activityFeed,
 	computers,
+	plannedWork,
 	pageWidth,
 	sessionControls,
 }: {
@@ -286,11 +293,18 @@ export function WorkspaceAppRenderer({
 	gadgetId?: string;
 	activityFeed?: ActivityFeedNavigation;
 	computers?: ComputersNavigation;
+	plannedWork?: PlannedWorkNavigation;
 	pageWidth?: ComponentProps<typeof Page>["width"];
 	sessionControls?: boolean;
 }) {
 	if (manifest.entry === BROWSER_VIEW_ENTRY && browserView)
 		return <BrowserViewApp view={browserView} />;
+	if (manifest.entry === PLANNED_WORK_ENTRY)
+		return (
+			<Suspense fallback={<WorkListSkeleton />}>
+				<PlannedWorkApp navigation={plannedWork} config={manifest.config} />
+			</Suspense>
+		);
 	if (manifest.entry.trim() === COMPUTERS_ENTRY) {
 		const config = ComputersConfigSchema.safeParse(manifest.config);
 		if (config.success) {

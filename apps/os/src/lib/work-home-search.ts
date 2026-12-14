@@ -7,6 +7,10 @@ import {
 	WorkItemKindSchema,
 } from "@tedix/api-contract/schemas/work-item-fields";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-items";
+import {
+	WorkWaitKindSchema,
+	type WorkWaitKind,
+} from "@tedix/api-contract/schemas/work-readiness";
 
 export const WORK_TABS = [
 	"needs-you",
@@ -28,6 +32,7 @@ export type NeedsYouType = (typeof NEEDS_YOU_TYPES)[number];
 /** The lists under Planned. Without one it shows all work. */
 export const PLANNED_VIEWS = ["projects", "goals", "groups"] as const;
 export type PlannedView = (typeof PLANNED_VIEWS)[number];
+export const PLANNED_WORK_ENTRY = "tedix:app/planned-work";
 
 export type WorkHomeSearch = {
 	/** Without a tab, Work opens Needs you when anything waits, else In progress. */
@@ -53,6 +58,7 @@ export type WorkHomeSearch = {
 	executor?: WorkExecutor;
 	/** All work: keep accepted Work that can start now, or Work that cannot yet. */
 	readiness?: "ready" | "not_ready";
+	waitingFor?: WorkWaitKind;
 	/** All work and Done: title text (2+ characters filter), one priority, one owner. */
 	q?: string;
 	priority?: WorkItem["priority"];
@@ -107,6 +113,7 @@ export function workHomeSearch(
 			? (search.executor as WorkExecutor)
 			: undefined,
 		readiness: oneOf(["ready", "not_ready"] as const, search.readiness),
+		waitingFor: oneOf(WorkWaitKindSchema.options, search.waitingFor),
 		q:
 			typeof search.q === "string" && search.q.trim()
 				? search.q.slice(0, 200)

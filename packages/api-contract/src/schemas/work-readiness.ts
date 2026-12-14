@@ -247,10 +247,21 @@ export const WorkBudgetEnvelopeProjectionSchema = z.object({
  * One accepted Work Item's readiness in a list: the result `work readiness`
  * and runner admission give, not the internal dispatch column.
  */
+export const WorkWaitKindSchema = z.enum([
+	"capability",
+	"person",
+	"start_date",
+	"check",
+	"failure_limit",
+	"other",
+]);
+export type WorkWaitKind = z.infer<typeof WorkWaitKindSchema>;
+
 export const WorkListReadinessSchema = z
 	.strictObject({
 		state: WorkItemReadinessStateSchema,
 		ready: z.boolean(),
+		waitingFor: WorkWaitKindSchema.optional(),
 		reason: z
 			.string()
 			.max(2_000)

@@ -10019,6 +10019,22 @@
 						"enum": ["ready", "not_ready"],
 						"description": "Keep only accepted Work whose readiness is ready, or only accepted Work that cannot start yet. Evaluates at most 500 accepted Work Items."
 					},
+					"waitingFor": {
+						"description": "Keep accepted Work with this primary reason for waiting. Evaluates at most 500 accepted Work Items.",
+						"type": "string",
+						"enum": [
+							"capability",
+							"person",
+							"start_date",
+							"check",
+							"failure_limit",
+							"other"
+						]
+					},
+					"includeWaitingFor": {
+						"description": "Include the primary wait category on not-ready rows.",
+						"type": "boolean"
+					},
 					"groupReadyByProject": {
 						"description": "On the first page, include readiness counts and break down the ready count by project.",
 						"type": "boolean",

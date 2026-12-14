@@ -13,11 +13,14 @@ import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsLocale } from "@/lib/use-os-locale";
 import {
 	type PlannedView,
+	PLANNED_WORK_ENTRY,
 	WORK_TABS,
 	type WorkHomeSearch,
 	type WorkTab,
 } from "@/lib/work-home-search";
 import { OS_COPY } from "@/shared/os-copy";
+import { ConfiguredApp } from "./configured-app";
+import { useInstalledApp } from "@/lib/use-work-apps";
 import {
 	inProgressHeadline,
 	useInProgress,
@@ -108,6 +111,10 @@ export function WorkPage({
 	const needsYou = useNeedsYouList();
 	const progress = useInProgress();
 	const tab = search.tab ?? defaultWorkTab(needsYou);
+	const plannedApp = useInstalledApp(
+		PLANNED_WORK_ENTRY,
+		tab === "planned" && !search.plan,
+	);
 	useDocumentTitle(tab ? `${TAB_LABELS[tab]} · Work` : "Work");
 	const counts: Partial<Record<WorkTab, string>> = {
 		...(needsYou.ready && needsYou.total > 0
@@ -181,12 +188,20 @@ export function WorkPage({
 			) : tab === "planned" ? (
 				search.plan === undefined ? (
 					<Suspense fallback={<ListLoading />}>
-						<WorkItemsView
-							toolbarLead={plannedLead}
-							filters={search}
-							onFiltersChange={(filters) =>
-								navigate({ tab: "planned", ...filters })
-							}
+						<ConfiguredApp
+							lookup={plannedApp}
+							fallback={{
+								entry: PLANNED_WORK_ENTRY,
+								config: {},
+								capabilities: [],
+							}}
+							failureTitle="Planned work unavailable"
+							plannedWork={{
+								toolbarLead: plannedLead,
+								filters: search,
+								onFiltersChange: (filters) =>
+									navigate({ tab: "planned", ...filters }),
+							}}
 						/>
 						<WorkContinuityPanel />
 					</Suspense>

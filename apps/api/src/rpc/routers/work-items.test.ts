@@ -1304,6 +1304,25 @@ describe("bounded CLI projections", () => {
 			readiness: "ready",
 		});
 		expect(epicReady.data).toEqual([]);
+		// The two older rows wait for a capability, beyond the first unfiltered row.
+		sqlite
+			.prepare(`UPDATE work_items SET start_at=NULL,
+			metadata=json_object('runBlock',json_object('kind','capability','version',version,'reroute',json('false'),'detail','Waiting for an executor with inventory access'))
+			WHERE id IN (?,?)`)
+			.run(ids[0], ids[1]);
+		const capabilities = await c.list({
+			waitingFor: "capability",
+			offset: 1,
+			limit: 1,
+		});
+		expect(capabilities.pagination).toMatchObject({ total: 2, hasMore: false });
+		expect(capabilities.data[0]).toMatchObject({
+			id: ids[0],
+			readiness: {
+				waitingFor: "capability",
+				reason: "Waiting for an executor with inventory access",
+			},
+		});
 	});
 	it("groups the total ready count by project before paging", async () => {
 		const objectiveId = "00000000-0000-4000-8000-000000000020";

@@ -71,6 +71,7 @@ import {
 import {
 	WorkListReadinessCountsSchema,
 	WorkListReadinessFilterSchema,
+	WorkWaitKindSchema,
 	WorkListReadinessSchema,
 } from "@tedix/api-contract/schemas/work-readiness";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
@@ -249,6 +250,13 @@ export const workItemsContract = oc
 							),
 						dispatchReadyOnly: z.boolean().optional(),
 						readiness: WorkListReadinessFilterSchema.optional(),
+						waitingFor: WorkWaitKindSchema.optional().describe(
+							"Keep accepted Work with this primary reason for waiting. Evaluates at most 500 accepted Work Items.",
+						),
+						includeWaitingFor: z
+							.boolean()
+							.optional()
+							.describe("Include the primary wait category on not-ready rows."),
 						groupReadyByProject: z
 							.literal(true)
 							.optional()

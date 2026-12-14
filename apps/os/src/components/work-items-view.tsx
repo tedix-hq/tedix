@@ -18,7 +18,7 @@ import {
 import { type WorkItem } from "@tedix/api-contract/schemas/work-items";
 import { FunnelSimple, MagnifyingGlass } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
-import type { z } from "zod";
+import { z } from "zod";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -71,6 +71,7 @@ import {
 	osQuery,
 	projectListQueryOptions,
 	workItemPagesQueryOptions,
+	workNeedsYouInteractionsQueryOptions,
 	workTriageQueryOptions,
 } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -91,6 +92,7 @@ type WorkItemsFilters = Pick<
 	| "kind"
 	| "executor"
 	| "readiness"
+	| "waitingFor"
 	| "q"
 	| "priority"
 	| "owner"
@@ -156,7 +158,7 @@ const NOT_READY_LABELS: Partial<Record<ReadinessState, string>> = {
 	evaluation_required: "Needs a decision before it can start",
 	approval_blocked: "Waiting for approval",
 	dependencies_blocked: "Waiting for another task",
-	not_before: "Waiting for its start date",
+	not_before: "Cannot start yet",
 	landed_verifying: "Delivered, checking",
 	already_running: "Work in progress",
 };
@@ -165,6 +167,14 @@ const READINESS_FILTER_LABELS = {
 	not_ready: "Cannot start yet",
 } as const;
 const ALL = "all";
+const WAIT_LABELS = {
+	capability: "Capability",
+	person: "A person’s answer",
+	start_date: "Start date",
+	check: "Independent check",
+	failure_limit: "Failure limit",
+	other: "Other reason",
+} satisfies Record<NonNullable<WorkItemsFilters["waitingFor"]>, string>;
 
 const due = (item: WorkItemRow) => item.deadline || item.dueDate;
 
@@ -353,6 +363,7 @@ function FilterSelect<T extends string>({
 	onChange,
 	className,
 	showLabel = false,
+	anyLabel,
 }: {
 	label: string;
 	value: T | undefined;
@@ -361,9 +372,10 @@ function FilterSelect<T extends string>({
 	className?: string;
 	/** A visible label above the control; the toolbar row relies on aria-label. */
 	showLabel?: boolean;
+	anyLabel?: string;
 }) {
 	const id = useId();
-	const items = { [ALL]: `Any ${label.toLowerCase()}`, ...options };
+	const items = { [ALL]: anyLabel ?? `Any ${label.toLowerCase()}`, ...options };
 	const select = (
 		<Select
 			value={value ?? ALL}
@@ -435,7 +447,74 @@ type RowContext = {
 	items: readonly WorkItemRow[];
 	principalNames?: Map<string, string>;
 	now: number;
+	planned: boolean;
+	requests: Map<string, string>;
+	capabilityLinks?: Record<string, string>;
 };
+
+function WaitingFor({
+	item,
+	context,
+}: {
+	item: WorkItemRow;
+	context: RowContext;
+}) {
+	const wait = item.readiness;
+	if (!wait || wait.ready) return <>—</>;
+	const detail = wait.reason ?? "Reason unavailable";
+	let label = plainWorkText(detail);
+	let href: string | undefined;
+	switch (wait.waitingFor) {
+		case "capability": {
+			const block = item.metadata?.runBlock;
+			label =
+				isRecord(block) &&
+				block.version === item.version &&
+				block.detail === detail &&
+				typeof block.capability === "string"
+					? block.capability
+					: detail
+							.replace(
+								/^(?:Waiting for an executor with |Missing capability )/i,
+								"",
+							)
+							.replace(/ \(runner wrote:.*$/s, "")
+							.replace(/\. Update the Work when the blocker clears\.$/, "");
+			if (
+				context.capabilityLinks &&
+				Object.hasOwn(context.capabilityLinks, label)
+			)
+				href = context.capabilityLinks[label];
+			break;
+		}
+		case "person": {
+			label = WAIT_LABELS.person;
+			break;
+		}
+		case "start_date": {
+			const date =
+				/^(?:Waits for its start date, |Waiting until )(\S+?)\.(?:\s|$)/.exec(
+					detail,
+				)?.[1] ?? item.startAt;
+			if (date) label = workDate(date, true);
+			break;
+		}
+		case "check":
+			label = WAIT_LABELS.check;
+			if (item.reviewWorkItemId) href = workItemHref(item.reviewWorkItemId);
+			break;
+		case "failure_limit":
+			label = "Failure limit reached";
+			break;
+	}
+	const request = context.requests.get(item.id);
+	if (!href && request) href = `/work/interactions/${request}`;
+	return (
+		<span className="line-clamp-2 break-words" title={detail}>
+			{href ? <Link href={href}>{label}</Link> : label}
+		</span>
+	);
+}
 
 function rowFacts(item: WorkItemRow, context: RowContext) {
 	const owner = workOwnerName(
@@ -512,6 +591,18 @@ function workColumns(context: RowContext): TableColumn<WorkItemRow>[] {
 				<StatusCell item={item} next={rowFacts(item, context).next?.label} />
 			),
 		},
+		...(context.planned
+			? [
+					{
+						header: "Waiting for",
+						width: "12rem",
+						cellClassName: "whitespace-normal",
+						accessor: (item: WorkItemRow) => (
+							<WaitingFor item={item} context={context} />
+						),
+					},
+				]
+			: []),
 		{
 			header: "Owner / runs on",
 			width: "11rem",
@@ -658,37 +749,44 @@ function WorkRow({
 	const title = plainWorkText(item.title);
 	return (
 		<li className="flex min-w-0 items-start">
-			<Link
-				variant="collection"
-				href={workItemHref(item.id)}
-				className="flex min-h-16 w-full min-w-0 flex-1 items-start py-3 ps-4 pe-2"
-			>
-				<span className="grid min-w-0 flex-1 gap-1">
-					<Text
-						as="strong"
-						role="body"
-						weight="medium"
-						className="line-clamp-2 break-words"
-					>
-						{title}
-					</Text>
-					<span className="flex min-w-0 flex-wrap items-center gap-2">
-						<Badge variant={dispositionVariant(item.disposition)}>
-							{OS_COPY.work.dispositions[item.disposition]}
-						</Badge>
-						{facts.next ? (
-							<Text as="span" role="label" tone="secondary">
-								{facts.next.label}
-							</Text>
-						) : null}
+			<div className="min-w-0 flex-1">
+				<Link
+					variant="collection"
+					href={workItemHref(item.id)}
+					className="flex min-h-16 w-full min-w-0 flex-1 items-start py-3 ps-4 pe-2"
+				>
+					<span className="grid min-w-0 flex-1 gap-1">
+						<Text
+							as="strong"
+							role="body"
+							weight="medium"
+							className="line-clamp-2 break-words"
+						>
+							{title}
+						</Text>
+						<span className="flex min-w-0 flex-wrap items-center gap-2">
+							<Badge variant={dispositionVariant(item.disposition)}>
+								{OS_COPY.work.dispositions[item.disposition]}
+							</Badge>
+							{facts.next ? (
+								<Text as="span" role="label" tone="secondary">
+									{facts.next.label}
+								</Text>
+							) : null}
+						</span>
+						<Text as="span" role="label" tone="secondary" className="truncate">
+							{facts.owner} · {facts.project ?? OS_COPY.work.noProject} ·{" "}
+							<UpdatedTime item={item} />
+							{facts.cost.text !== "—" ? ` · ${facts.cost.text}` : ""}
+						</Text>
 					</span>
-					<Text as="span" role="label" tone="secondary" className="truncate">
-						{facts.owner} · {facts.project ?? OS_COPY.work.noProject} ·{" "}
-						<UpdatedTime item={item} />
-						{facts.cost.text !== "—" ? ` · ${facts.cost.text}` : ""}
-					</Text>
-				</span>
-			</Link>
+				</Link>
+				{context.planned && item.readiness && !item.readiness.ready && (
+					<div className="px-4 pb-2 type-tedix-label">
+						Waiting for: <WaitingFor item={item} context={context} />
+					</div>
+				)}
+			</div>
 			<span className="shrink-0 pe-2 pt-3">
 				<RowActionsMenu label={`Actions for ${title}`}>
 					{actions}
@@ -701,9 +799,13 @@ function WorkRow({
 function WorkTable({
 	items,
 	principalNames,
+	planned,
+	capabilityLinks,
 }: {
 	items: readonly WorkItemRow[];
 	principalNames?: Map<string, string>;
+	planned: boolean;
+	capabilityLinks?: Record<string, string>;
 }) {
 	const now = useNow(
 		items.some((item) => item.disposition === "accepted"),
@@ -745,7 +847,44 @@ function WorkTable({
 			await refresh();
 		},
 	});
-	const context: RowContext = { items, principalNames, now };
+	const inbox = useQuery({
+		...workNeedsYouInteractionsQueryOptions(),
+		enabled:
+			planned &&
+			items.some(
+				(item) =>
+					item.readiness?.waitingFor === "person" ||
+					item.readiness?.waitingFor === "capability",
+			),
+	});
+	const requests = new Map<string, string>();
+	const waitingItems = new Map(items.map((item) => [item.id, item]));
+	for (const { request, effectiveState } of inbox.data?.data ?? []) {
+		if (effectiveState !== "open" || !request.workItemId) continue;
+		const item = waitingItems.get(request.workItemId);
+		if (!item || requests.has(item.id)) continue;
+		const block = item.metadata?.runBlock;
+		const matchesRunBlock =
+			isRecord(block) &&
+			block.version === item.version &&
+			block.interactionId === request.id &&
+			block.kind === item.readiness?.waitingFor;
+		const matchesQuestion =
+			item.readiness?.waitingFor === "person" &&
+			request.requestedFromType === "user" &&
+			["question", "input", "handoff"].includes(request.kind) &&
+			request.metadata.source !== "work-run-block" &&
+			request.metadata.source !== "lane-failure-limit";
+		if (matchesRunBlock || matchesQuestion) requests.set(item.id, request.id);
+	}
+	const context: RowContext = {
+		items,
+		principalNames,
+		now,
+		planned,
+		requests,
+		capabilityLinks,
+	};
 	const actions = (item: WorkItemRow) => (
 		<WorkRowActions
 			item={item}
@@ -764,7 +903,9 @@ function WorkTable({
 				columns={workColumns(context)}
 				rowKey="id"
 				scrollLabel="Work Items"
-				tableClassName="table-fixed min-w-[60rem]"
+				tableClassName={
+					planned ? "table-fixed min-w-[72rem]" : "table-fixed min-w-[60rem]"
+				}
 				rowActions={actions}
 				rowActionsLabel={(item) => `Actions for ${plainWorkText(item.title)}`}
 				collectionItem={(item) => (
@@ -810,6 +951,7 @@ function allWorkQuery(filters: WorkItemsFilters) {
 		...(filters.kind ? { workKind: filters.kind } : {}),
 		executor: filters.executor,
 		...(filters.readiness ? { readiness: filters.readiness } : {}),
+		...(filters.waitingFor ? { waitingFor: filters.waitingFor } : {}),
 		...(titleText(filters) ? { titleContains: titleText(filters) } : {}),
 		...(filters.priority ? { priority: filters.priority } : {}),
 		...(filters.owner ? { accountableOwnerId: filters.owner } : {}),
@@ -949,6 +1091,7 @@ function MoreFilters({
 		filters.executor,
 		done ? undefined : filters.group,
 		done ? undefined : filters.readiness,
+		done ? undefined : filters.waitingFor,
 	].filter(Boolean).length;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -1022,11 +1165,62 @@ function MoreFilters({
 						label="Can start"
 						value={filters.readiness}
 						options={READINESS_FILTER_LABELS}
-						onChange={(readiness) => change({ readiness })}
+						onChange={(readiness) =>
+							change({
+								readiness,
+								...(readiness === "ready" ? { waitingFor: undefined } : {}),
+							})
+						}
+					/>
+				)}
+				{!done && (
+					<FilterSelect
+						showLabel
+						label="Waiting for"
+						anyLabel="Any reason"
+						value={filters.waitingFor}
+						options={WAIT_LABELS}
+						onChange={(waitingFor) =>
+							change({
+								waitingFor,
+								...(waitingFor && filters.readiness === "ready"
+									? { readiness: undefined }
+									: {}),
+							})
+						}
 					/>
 				)}
 			</PopoverContent>
 		</Popover>
+	);
+}
+
+export type PlannedWorkNavigation = {
+	filters: WorkItemsFilters;
+	onFiltersChange: (filters: WorkItemsFilters) => void;
+	toolbarLead?: ReactNode;
+};
+
+// An organization can link named capabilities to their setup or reference page.
+const capabilityLinksSchema = z.record(
+	z.string(),
+	z.string().regex(/^\/(?!\/)[^\s\\]*$/),
+);
+
+export function PlannedWorkApp({
+	navigation,
+	config,
+}: {
+	navigation?: PlannedWorkNavigation;
+	config?: Record<string, unknown>;
+}) {
+	const [filters, setFilters] = useState<WorkItemsFilters>({});
+	const links = capabilityLinksSchema.safeParse(config?.capabilityLinks).data;
+	return (
+		<WorkItemsView
+			{...(navigation ?? { filters, onFiltersChange: setFilters })}
+			capabilityLinks={links}
+		/>
 	);
 }
 
@@ -1042,17 +1236,20 @@ export function WorkItemsView({
 	onFiltersChange,
 	done = false,
 	toolbarLead,
+	capabilityLinks,
 }: {
 	filters: WorkItemsFilters;
 	onFiltersChange: (filters: WorkItemsFilters) => void;
 	done?: boolean;
 	/** The page's segmented filter, first in the one toolbar. */
 	toolbarLead?: ReactNode;
+	capabilityLinks?: Record<string, string>;
 }) {
 	const filters = done
 		? {
 				...requested,
 				group: undefined,
+				waitingFor: undefined,
 				status:
 					requested.status === "cancelled"
 						? ("cancelled" as const)
@@ -1063,7 +1260,7 @@ export function WorkItemsView({
 		workItemPagesQueryOptions({
 			...allWorkQuery(filters),
 			includeCost: true,
-			...(done ? {} : { includeReadiness: true }),
+			...(done ? {} : { includeReadiness: true, includeWaitingFor: true }),
 		}),
 	);
 	const readinessCounts = done
@@ -1095,6 +1292,7 @@ export function WorkItemsView({
 			kind: filters.kind,
 			executor: filters.executor,
 			readiness: filters.readiness,
+			waitingFor: filters.waitingFor,
 			q: filters.q,
 			priority: filters.priority,
 			owner: filters.owner,
@@ -1134,7 +1332,8 @@ export function WorkItemsView({
 		filters.goal ||
 		filters.group ||
 		filters.executor ||
-		filters.readiness,
+		filters.readiness ||
+		filters.waitingFor,
 	);
 	const summary = [
 		pages.hasNextPage
@@ -1201,7 +1400,12 @@ export function WorkItemsView({
 					)
 				}
 			>
-				<WorkTable items={items} principalNames={principalNames} />
+				<WorkTable
+					items={items}
+					principalNames={principalNames}
+					planned={!done}
+					capabilityLinks={capabilityLinks}
+				/>
 				<PageToolbar appearance="inline">
 					<Text tone="secondary" aria-live="polite">
 						{summary}

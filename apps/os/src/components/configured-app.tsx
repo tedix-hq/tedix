@@ -35,12 +35,14 @@ export function ConfiguredApp({
 	failureTitle,
 	pageWidth,
 	computers,
+	plannedWork,
 }: {
 	lookup: AppLookup;
 	fallback: OsGadgetManifest;
 	failureTitle: string;
 	pageWidth?: ComponentProps<typeof Page>["width"];
 	computers?: ComputersNavigation;
+	plannedWork?: ComponentProps<typeof WorkspaceAppRenderer>["plannedWork"];
 }) {
 	const { installed, complete, pending, retry } = lookup;
 	const manifest = installed?.manifest ?? (complete ? fallback : undefined);
@@ -54,6 +56,7 @@ export function ConfiguredApp({
 			workspaceId={installed?.gadget.workspaceId}
 			pageWidth={width}
 			computers={computers}
+			plannedWork={plannedWork}
 		/>
 	);
 	const frame = (content: ReactNode) =>

@@ -8,6 +8,7 @@ import {
 	type WorkListReadinessFilter,
 } from "@tedix/db/queries/work-items/list-readiness";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import type { WorkWaitKind } from "@tedix/api-contract/schemas/work-readiness";
 
 /**
  * One Work list page with readiness from the check `work readiness` and
@@ -19,6 +20,8 @@ export async function readWorkListPage(
 	options: ListWorkItemsPageOptions & { limit: number; offset: number },
 	request: {
 		filter?: WorkListReadinessFilter;
+		waitingFor?: WorkWaitKind;
+		includeWaitingFor?: boolean;
 		rows: boolean;
 		counts: boolean;
 		reasonCounts?: boolean;
@@ -27,10 +30,14 @@ export async function readWorkListPage(
 ) {
 	const observedAt = new Date().toISOString();
 	const { limit, offset, ...filters } = options;
+	const includeWaitingFor = Boolean(
+		request.includeWaitingFor || request.waitingFor,
+	);
 	const scan =
 		request.filter ||
+		request.waitingFor ||
 		((request.counts || request.groupReadyByProject) && offset === 0)
-			? await scanWorkListReadiness(db, filters, observedAt)
+			? await scanWorkListReadiness(db, filters, observedAt, includeWaitingFor)
 			: undefined;
 	let readinessCounts;
 	if (scan && offset === 0) {
@@ -56,9 +63,12 @@ export async function readWorkListPage(
 					ready,
 				}))
 			: undefined;
-	if (request.filter && scan) {
-		const ready = request.filter === "ready";
-		const matching = scan.rows.filter((row) => row.readiness.ready === ready);
+	if ((request.filter || request.waitingFor) && scan) {
+		const matching = scan.rows.filter(
+			({ readiness }) =>
+				(!request.filter || readiness.ready === (request.filter === "ready")) &&
+				(!request.waitingFor || readiness.waitingFor === request.waitingFor),
+		);
 		return {
 			data: matching.slice(offset, offset + limit).map((row) => row.item),
 			total: matching.length,
@@ -91,6 +101,7 @@ export async function readWorkListPage(
 			orgId: options.orgId,
 			workItemIds: missing,
 			observedAt,
+			includeWaitingFor,
 		}))
 			readiness.set(id, row);
 	return { ...page, readiness, readinessCounts, readyByProject };

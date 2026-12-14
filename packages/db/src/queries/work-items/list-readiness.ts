@@ -6,6 +6,7 @@
  * keep most dispatch-ready Work from starting.
  */
 import type { DbQueryClient } from "../../query-client";
+import type { WorkWaitKind } from "@tedix/api-contract/schemas/work-readiness";
 import type { WorkItem, WorkItemReadiness } from "../../schema/work-items";
 import {
 	listWorkItemsPage,
@@ -16,6 +17,7 @@ import { listWorkItemReadinessProjection } from "./readiness";
 export interface WorkListReadiness {
 	state: WorkItemReadiness;
 	ready: boolean;
+	waitingFor?: WorkWaitKind;
 	/** The one-line reason it cannot start; null when it is ready. */
 	reason: string | null;
 }
@@ -32,10 +34,47 @@ interface WorkListReadinessEntry {
 	summaryReason: string;
 }
 
+function waitKind(code: string, detail: string): WorkWaitKind {
+	switch (code) {
+		case "waiting_for_executor":
+		case "capability_blocked":
+			return "capability";
+		case "waiting_for_person":
+			return "person";
+		case "waiting_for_check":
+			return "check";
+		case "waiting_for_review":
+			return /(?:independent Check|independent executor|^Handed in\. Check )/.test(
+				detail,
+			)
+				? "check"
+				: "other";
+		case "not_before":
+			return "start_date";
+		case "failure_limit":
+			return "failure_limit";
+		case "deferred":
+			// Older deferrals stored just the runner's explanation.
+			if (
+				/^(?:Waiting for an executor with |Missing capability )/i.test(detail)
+			)
+				return "capability";
+			if (detail.startsWith("Waiting until ")) return "start_date";
+			return "other";
+		default:
+			return "other";
+	}
+}
+
 /** Readiness of each accepted Work Item among `workItemIds`; others are absent. */
 export async function readWorkListReadiness(
 	db: DbQueryClient,
-	params: { orgId: string; workItemIds: readonly string[]; observedAt: string },
+	params: {
+		orgId: string;
+		workItemIds: readonly string[];
+		observedAt: string;
+		includeWaitingFor?: boolean;
+	},
 ) {
 	const ids = [...new Set(params.workItemIds)];
 	const result = new Map<string, WorkListReadinessEntry>();
@@ -55,17 +94,23 @@ export async function readWorkListReadiness(
 		),
 	);
 	for (const page of pages)
-		for (const { workItem, readiness } of page.data)
+		for (const { workItem, readiness } of page.data) {
+			const summaryReason = readiness.listReason ?? readiness.state;
+			const reason = readiness.ready
+				? null
+				: (readiness.reasons[0]?.detail ?? "Readiness gave no reason");
 			result.set(workItem.id, {
 				row: {
 					state: readiness.state,
 					ready: readiness.ready,
-					reason: readiness.ready
-						? null
-						: (readiness.reasons[0]?.detail ?? "Readiness gave no reason"),
+					reason,
+					...(params.includeWaitingFor && reason
+						? { waitingFor: waitKind(summaryReason, reason) }
+						: {}),
 				},
-				summaryReason: readiness.listReason ?? readiness.state,
+				summaryReason,
 			});
+		}
 	return result;
 }
 
@@ -91,6 +136,7 @@ export async function scanWorkListReadiness(
 	db: DbQueryClient,
 	options: Omit<ListWorkItemsPageOptions, "limit" | "offset">,
 	observedAt: string,
+	includeWaitingFor = false,
 ): Promise<WorkListReadinessScan> {
 	const counts: WorkListReadinessScan["counts"] = {
 		ready: 0,
@@ -125,6 +171,7 @@ export async function scanWorkListReadiness(
 		orgId: options.orgId,
 		workItemIds: items.map((item) => item.id),
 		observedAt,
+		includeWaitingFor,
 	});
 	const rows = items.flatMap((item) => {
 		const entry = readiness.get(item.id);

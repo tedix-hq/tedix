@@ -1048,6 +1048,8 @@ export const workItemPagesQueryOptions = (
 		| "executor"
 		| "readiness"
 		| "includeReadiness"
+		| "waitingFor"
+		| "includeWaitingFor"
 		| "titleContains"
 		| "priority"
 		| "accountableOwnerId"
