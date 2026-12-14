@@ -29,6 +29,7 @@ function grantOutcome(body: string): "allowed" | "unavailable" | "other" {
 		if (json?.allowed === true) return "allowed";
 		if (
 			json?.reason === "provider_unavailable" ||
+			json?.reason === "provider_timeout" ||
 			json?.reason === "grant_store_busy"
 		)
 			return "unavailable";
@@ -94,8 +95,7 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 						const current = entries.get(key);
 						if (current?.pending === pending) {
 							if (response.ttlMs <= 0) entries.delete(key);
-							// A provider timeout can take ten seconds. Give the unavailable
-							// answer its retry window after it arrives. Authority reads
+							// Give the unavailable answer its retry window after it arrives. Authority reads
 							// still expire from request start and grants are never retained.
 							else
 								current.expiresAt =

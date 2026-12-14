@@ -46,12 +46,8 @@ function deny(
 	return { allowed: false, reason, organizations: [] };
 }
 
-/**
- * The MCP edge gives this check 15 s. Provider reads stop retrying in time
- * for the request to answer "retry later" with a 503 instead of being cut off
- * while a Retry-After sleep is still running.
- */
-const PROVIDER_DEADLINE_MS = 10_000;
+/** Shared by all parallel provider reads, including their retry delays. */
+const PROVIDER_BUDGET_MS = 2_000;
 const GRANT_FINALIZE_BUDGET_MS = 1_250;
 
 function providerFactsKey(
@@ -131,7 +127,6 @@ export async function verifyHumanMcpGrant(
 			env,
 			signed,
 			mark,
-			started + PROVIDER_DEADLINE_MS,
 			options.defer,
 			options.replicaDb,
 			route,
@@ -141,7 +136,8 @@ export async function verifyHumanMcpGrant(
 		if (
 			route.replica &&
 			!decision.allowed &&
-			decision.reason !== "grant_store_busy"
+			decision.reason !== "grant_store_busy" &&
+			decision.reason !== "provider_timeout"
 		)
 			decision = deny("provider_unavailable");
 		if (inherited && decision.allowed)
@@ -275,7 +271,6 @@ async function verifyHumanMcpGrantStages(
 	env: CloudflareEnv,
 	input: VerifySignedHumanMcpGrantInput,
 	mark: (stage: string) => void,
-	deadline: number,
 	defer: ((promise: Promise<unknown>) => void) | undefined,
 	replicaDb: (() => DbClient) | undefined,
 	route: {
@@ -368,6 +363,7 @@ async function verifyHumanMcpGrantStages(
 	if (facts) {
 		mark("provider_cache");
 	} else {
+		const deadline = Date.now() + PROVIDER_BUDGET_MS;
 		const loaded = await loadProviderFacts(
 			db,
 			env,
@@ -377,7 +373,11 @@ async function verifyHumanMcpGrantStages(
 			deadline,
 			ledger.resourceOwner,
 		);
-		if ("denied" in loaded) return deny(loaded.denied);
+		if ("denied" in loaded) {
+			if (loaded.denied === "provider_unavailable" && Date.now() >= deadline)
+				return deny("provider_timeout");
+			return deny(loaded.denied);
+		}
 		facts = loaded.facts;
 		if (cacheable && facts.consentScopes)
 			providerFactsCache.set(factsKey, facts);

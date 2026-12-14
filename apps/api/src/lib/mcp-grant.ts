@@ -32,6 +32,7 @@ export type HumanMcpGrantDecision =
 				| "membership_missing"
 				| "client_not_allowed"
 				| "grant_store_busy"
+				| "provider_timeout"
 				| "provider_unavailable";
 			organizations: [];
 	  };

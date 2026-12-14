@@ -67,7 +67,12 @@ export function humanMcpGrantFailureResponse(
 			},
 		);
 	}
-	const unavailableStatus = result.reason === "grant_store_busy" ? 429 : 503;
+	const unavailableStatus =
+		result.reason === "provider_timeout"
+			? 504
+			: result.reason === "grant_store_busy"
+				? 429
+				: 503;
 	return Response.json(
 		result.unavailable
 			? {
@@ -97,7 +102,7 @@ type HumanMcpGrantDecision = Awaited<
 	ReturnType<ApiClient["organizations"]["verifyMultiOrgMcpGrant"]>
 >;
 
-/** Whole grant check, retries included; the API's provider deadline is 10 s. */
+/** Whole grant check, including ledger reads and binding retries. */
 const HUMAN_MCP_GRANT_BUDGET_MS = 15_000;
 const HUMAN_MCP_GRANT_ATTEMPTS = 2;
 /** A retry needs room for the API's D1 reads to answer, not just start. */
@@ -272,7 +277,11 @@ export async function resolveHumanMcpSelection(
 		return { ok: false, unavailable: true, reason: "grant_check_failed" };
 	if (!decision.allowed) {
 		const { reason } = decision;
-		if (reason === "provider_unavailable" || reason === "grant_store_busy")
+		if (
+			reason === "provider_unavailable" ||
+			reason === "provider_timeout" ||
+			reason === "grant_store_busy"
+		)
 			return { ok: false, unavailable: true, reason };
 		if (reason === "consent_obsolete" || reason === "provider_consent_missing")
 			return { ok: false, unavailable: false, invalidToken: true, reason };

@@ -678,6 +678,29 @@ describe("verifyHumanMcpGrant", () => {
 		expect(mocks.finalizeMcpConsentGrant).toHaveBeenCalledTimes(2);
 	});
 
+	it("returns a retryable timeout when a provider read exhausts its deadline", async () => {
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
+		vi.useFakeTimers();
+		try {
+			const start = Date.now();
+			mocks.searchDescopeMcpServerClients.mockImplementationOnce(
+				async (_env, _input, { deadline }) => {
+					vi.setSystemTime(deadline);
+					throw new Error("provider request timed out");
+				},
+			);
+			const result = await verifyHumanMcpGrant({} as never, env, input);
+			expect(Date.now() - start).toBe(2_000);
+			expect(VerifyHumanMcpGrantResultSchema.parse(result)).toMatchObject({
+				allowed: false,
+				reason: "provider_timeout",
+			});
+			expect(mocks.finalizeMcpConsentGrant).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("ends a stalled final check within the short budget without replaying it", async () => {
 		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
 		mocks.finalizeMcpConsentGrant.mockImplementationOnce(
