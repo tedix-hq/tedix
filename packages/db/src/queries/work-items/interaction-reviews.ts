@@ -37,6 +37,44 @@ export interface ReviewWorkInteractionParams {
 	now: string;
 }
 
+function isSameReviewedDecision(
+	request: WorkInteraction | null | undefined,
+	p: ReviewWorkInteractionParams,
+): request is WorkInteraction {
+	if (!request || p.expectedVersion > request.version) return false;
+	const rawFollow = request.metadata.followThrough;
+	const follow =
+		rawFollow && typeof rawFollow === "object" && !Array.isArray(rawFollow)
+			? rawFollow
+			: undefined;
+	if (p.action === "continued") {
+		const receipt = follow?.receipt;
+		return (
+			request.status === "resolved" &&
+			Boolean(p.responseId) &&
+			Boolean(p.evidenceId) &&
+			receipt !== null &&
+			typeof receipt === "object" &&
+			!Array.isArray(receipt) &&
+			receipt.responseId === p.responseId &&
+			receipt.evidenceId === p.evidenceId
+		);
+	}
+	if (typeof follow?.reviewedAt !== "string") return false;
+	if (p.action === "close") {
+		return (
+			request.status === "cancelled" &&
+			typeof follow.reaskedAt !== "string" &&
+			follow.note === p.note
+		);
+	}
+	return (
+		request.status === "open" &&
+		typeof follow.reaskedAt === "string" &&
+		follow.reaskNote === p.note
+	);
+}
+
 /** Only the original asker (and exact harness session) owns the next step. */
 export async function reviewWorkInteraction(
 	db: DbQueryClient,
@@ -61,6 +99,8 @@ export async function reviewWorkInteraction(
 			"Only the original ask owner may review or continue it",
 		);
 	}
+	if (p.action !== "continued" && isSameReviewedDecision(request, p))
+		return request;
 	const rawFollow = request.metadata.followThrough;
 	const follow =
 		rawFollow && typeof rawFollow === "object" && !Array.isArray(rawFollow)
@@ -132,14 +172,7 @@ export async function reviewWorkInteraction(
 				"CONFLICT",
 				"Owner continuation action evidence was not found after the answer",
 			);
-		if (
-			follow?.receipt &&
-			typeof follow.receipt === "object" &&
-			!Array.isArray(follow.receipt) &&
-			follow.receipt.responseId === p.responseId &&
-			follow.receipt.evidenceId === p.evidenceId
-		)
-			return request;
+		if (isSameReviewedDecision(request, p)) return request;
 		continuation = {
 			responseId: answer.id,
 			evidenceId: p.evidenceId,
@@ -244,8 +277,11 @@ export async function reviewWorkInteraction(
 			: []),
 	]);
 	const updated = rows[0];
-	if (!updated)
+	if (!updated) {
+		const current = await getWorkInteraction(db, p);
+		if (isSameReviewedDecision(current, p)) return current;
 		throw new WorkControlError("CONFLICT", "Interaction changed during review");
+	}
 	return updated;
 }
 

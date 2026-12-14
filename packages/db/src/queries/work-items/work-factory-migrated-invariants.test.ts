@@ -2139,6 +2139,65 @@ it("guards owner follow-through on a human ask with migrated D1 triggers", async
 	});
 });
 
+it("returns the current decision when the same interaction review races or is retried", async () => {
+	const sqlite = migrated();
+	seedCore(sqlite);
+	seedTedi(sqlite);
+	sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	await createWorkInteraction(db, {
+		id: "review-race",
+		orgId: "org",
+		workItemId: "work",
+		kind: "question",
+		subject: "Review the handoff",
+		prompt: "Is this still needed?",
+		creator: { type: "tedi", id: "tedi" },
+		targetType: "user",
+		targetId: "user",
+		now: "2026-08-20T22:00:00.000Z",
+	});
+	const review = {
+		orgId: "org",
+		interactionId: "review-race",
+		expectedVersion: 1,
+		actor: { type: "tedi" as const, id: "tedi" },
+		action: "close" as const,
+		note: "The handoff is no longer needed.",
+		now: "2026-08-24T08:00:00.000Z",
+	};
+	const [first, concurrentRetry] = await Promise.all([
+		reviewWorkInteraction(db, review),
+		reviewWorkInteraction(db, review),
+	]);
+	expect(first).toMatchObject({ status: "cancelled", version: 2 });
+	expect(concurrentRetry).toEqual(first);
+	await expect(
+		reviewWorkInteraction(db, { ...review, note: "A different decision." }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+	await createWorkInteraction(db, {
+		id: "reask-retry",
+		orgId: "org",
+		workItemId: "work",
+		kind: "question",
+		subject: "Review the request",
+		prompt: "Is this still needed?",
+		creator: { type: "tedi", id: "tedi" },
+		targetType: "user",
+		targetId: "user",
+		now: "2026-08-20T22:00:00.000Z",
+	});
+	const reask = {
+		...review,
+		interactionId: "reask-retry",
+		action: "reask" as const,
+		note: "Please confirm the handoff.",
+	};
+	const reasked = await reviewWorkInteraction(db, reask);
+	expect(await reviewWorkInteraction(db, reask)).toEqual(reasked);
+	sqlite.close();
+});
+
 async function laneFixture(onPrepare?: (query: string) => void) {
 	const sqlite = migrated();
 	seedCore(sqlite);
