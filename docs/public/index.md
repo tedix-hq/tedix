@@ -55,6 +55,7 @@ decision with the work.
 - [See what your agents know in Brain](./brain.md)
 - [See what an agent may do and who approves](./workers-and-governance.md)
 - [Publish and activate policy packs for your tedis](./policy-packs.md)
+- [Choose the model a tedi uses with runtime profiles](./runtime-profiles.md)
 - [Manage approval settings and review past decisions](./approval-settings.md)
 - [Review who did what in the audit log](./audit-log.md)
 - [Rename your organization, manage members and set its appearance](./organization-settings.md)
