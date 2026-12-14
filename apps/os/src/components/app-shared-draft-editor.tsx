@@ -11,7 +11,7 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { useCollabDoc } from "@/lib/use-collab-doc";
 
@@ -78,14 +78,22 @@ export function AppSharedDraftEditor({
 				manifest: JSON.parse(manifest ?? ""),
 				files,
 			});
-			const saved = await osApi.osAppRuntime.saveDraft({
-				workspaceId,
-				gadgetId,
-				proposalId: proposal.id,
-				expectedRevisionId: stamp.revisionId,
-				expectedSequence: stamp.revision,
-				content: draft,
-			});
+			const saved = await osApi.osAppRuntime
+				.saveDraft({
+					workspaceId,
+					gadgetId,
+					proposalId: proposal.id,
+					expectedRevisionId: stamp.revisionId,
+					expectedSequence: stamp.revision,
+					content: draft,
+				})
+				.catch((error: unknown) => {
+					throw new Error(
+						isConflictError(error)
+							? "This change was updated while you were editing. Copy your edits, then close and reopen Edit."
+							: "Tedix couldn’t save your edits. Check your changes and click Save shared draft to try again.",
+					);
+				});
 			room.groundCommit(
 				basis,
 				saved.proposal.sequence,

@@ -2,7 +2,12 @@ import type {
 	OsGadget,
 	OsGadgetRevision,
 } from "@tedix/api-contract/schemas/os-gadgets";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQueries,
+	useQueryClient,
+	useQuery,
+} from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
 	useWorkspaceEventStreamOpen,
@@ -13,7 +18,7 @@ import { AppSharedDraftEditor } from "@/components/app-shared-draft-editor";
 import { AppRuntimeSandbox } from "@/components/app-runtime-panel";
 import { ProposalDiff } from "@/components/canvas-proposals";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { errorMessage } from "@/lib/orpc-error";
+import { isNotFoundError, orpcErrorCode } from "@/lib/orpc-error";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -125,6 +130,33 @@ export function AppRuntimeDrafts({
 	const liveCode = useQuery(
 		appRuntimeCodeQueryOptions(workspaceId, gadget.id, revision.id),
 	);
+	const liveFiles = liveCode.data?.code?.files ?? null;
+	const baseIds = [
+		...new Set(drafts.map(({ proposal }) => proposal.baseRevisionId)),
+	].filter((id) => id !== revision.id);
+	const bases = useQueries({
+		queries: baseIds.map((id) =>
+			appRuntimeCodeQueryOptions(workspaceId, gadget.id, id),
+		),
+	});
+	const baseById = new Map(baseIds.map((id, index) => [id, bases[index]!]));
+	const comparisons = drafts.map(({ proposal, content }) => {
+		const base = baseById.get(proposal.baseRevisionId) ?? liveCode;
+		const baseFiles = base.data?.code?.files;
+		const changedPaths = baseFiles
+			? [...new Set([...Object.keys(baseFiles), ...Object.keys(content.files)])]
+					.filter((path) => baseFiles[path] !== content.files[path])
+					.sort()
+			: [];
+		return {
+			changedPaths,
+			liveOverlap:
+				baseFiles && liveFiles
+					? changedPaths.filter((path) => baseFiles[path] !== liveFiles[path])
+					: [],
+			missingBase: base.data?.code === null || isNotFoundError(base.error),
+		};
+	});
 	const [previewing, setPreviewing] = useState<string | null>(null);
 	return (
 		<section className="grid min-w-0 gap-3" aria-label="Drafts" data-app-drafts>
@@ -139,29 +171,42 @@ export function AppRuntimeDrafts({
 					{mergeBlockedReason}
 				</Text>
 			)}
-			{drafts.map((draft, index) => (
-				<AppDraftCard
-					key={draft.proposal.id}
-					number={index + 1}
-					only={drafts.length === 1}
-					workspaceId={workspaceId}
-					gadget={gadget}
-					revision={revision}
-					draft={draft}
-					liveFiles={liveCode.data?.code?.files ?? null}
-					previewing={previewing === draft.proposal.id}
-					onPreviewChange={(open) =>
-						setPreviewing(open ? draft.proposal.id : null)
-					}
-					mergeBlockedReason={mergeBlockedReason}
-					onMerged={onMerged}
-				/>
-			))}
+			{drafts.map((draft, index) => {
+				const comparison = comparisons[index]!;
+				const overlappingNumbers = comparisons.flatMap(
+					({ changedPaths }, otherIndex) =>
+						otherIndex !== index &&
+						comparison.changedPaths.some((path) => changedPaths.includes(path))
+							? [otherIndex + 1]
+							: [],
+				);
+				return (
+					<AppDraftCard
+						key={draft.proposal.id}
+						number={index + 1}
+						only={drafts.length === 1}
+						workspaceId={workspaceId}
+						gadget={gadget}
+						revision={revision}
+						draft={draft}
+						liveFiles={liveFiles}
+						liveOverlap={comparison.liveOverlap}
+						missingBase={comparison.missingBase}
+						overlappingNumbers={overlappingNumbers}
+						previewing={previewing === draft.proposal.id}
+						onPreviewChange={(open) =>
+							setPreviewing(open ? draft.proposal.id : null)
+						}
+						mergeBlockedReason={mergeBlockedReason}
+						onMerged={onMerged}
+					/>
+				);
+			})}
 		</section>
 	);
 }
 
-/** The server refused to publish because the app changed the same files. */
+/** The server could not move the draft onto the current version. */
 function staleBase(error: unknown): boolean {
 	const data = (error as { data?: { reason?: unknown } } | null)?.data;
 	return data?.reason === "stale_base";
@@ -175,6 +220,9 @@ function AppDraftCard({
 	revision,
 	draft,
 	liveFiles,
+	liveOverlap,
+	missingBase,
+	overlappingNumbers,
 	previewing,
 	onPreviewChange,
 	mergeBlockedReason,
@@ -187,6 +235,9 @@ function AppDraftCard({
 	revision: OsGadgetRevision;
 	draft: AppDraft;
 	liveFiles: Parameters<typeof appDraftFileChanges>[0]["files"];
+	liveOverlap: readonly string[];
+	missingBase: boolean;
+	overlappingNumbers: readonly number[];
 	previewing: boolean;
 	onPreviewChange: (open: boolean) => void;
 	mergeBlockedReason?: string;
@@ -212,32 +263,39 @@ function AppDraftCard({
 			),
 		[content, liveFiles, revision.manifest],
 	);
-	const callServer = useMemo(
-		() =>
-			createAppRuntimeServerCall(
-				{
-					open: () =>
-						osApi.osAppRuntime.draft({
-							workspaceId,
-							gadgetId: gadget.id,
-							proposalId: proposal.id,
-						}),
-					call: osAppRuntimeCall,
-				},
-				{
-					workspaceId,
-					gadgetId: gadget.id,
-					revisionId: proposal.baseRevisionId,
-				},
-			),
-		[
-			workspaceId,
-			gadget.id,
-			proposal.id,
-			proposal.sequence,
-			proposal.baseRevisionId,
-		],
-	);
+	const callServer = useMemo(() => {
+		const call = createAppRuntimeServerCall(
+			{
+				open: () =>
+					osApi.osAppRuntime.draft({
+						workspaceId,
+						gadgetId: gadget.id,
+						proposalId: proposal.id,
+					}),
+				call: osAppRuntimeCall,
+			},
+			{
+				workspaceId,
+				gadgetId: gadget.id,
+				revisionId: proposal.baseRevisionId,
+			},
+		);
+		return async (...args: Parameters<typeof call>) => {
+			try {
+				return await call(...args);
+			} catch {
+				throw new Error(
+					"The preview couldn’t reach the app. Click Hide preview, then Preview to try again.",
+				);
+			}
+		};
+	}, [
+		workspaceId,
+		gadget.id,
+		proposal.id,
+		proposal.sequence,
+		proposal.baseRevisionId,
+	]);
 	const baseMoved = proposal.baseRevisionId !== revision.id;
 	const chatShown = useWorkspaceChatDraftHost(workspaceId);
 	const [merged, setMerged] = useState<{
@@ -269,7 +327,7 @@ function AppDraftCard({
 		]);
 	const accept = useMutation({
 		retry: false,
-		mutationFn: async () => {
+		mutationFn: async (_reviewedSequence: number) => {
 			if (mergeBlockedReason) throw new Error(mergeBlockedReason);
 			const rationale =
 				reason.trim() || "Accepted and published from the app's review.";
@@ -325,10 +383,32 @@ function AppDraftCard({
 			}),
 		onSuccess: settle,
 	});
-	const busy = accept.isPending || reject.isPending || editing;
-	const error = accept.error ?? reject.error ?? rebase.error;
+	const busy =
+		accept.isPending || reject.isPending || rebase.isPending || editing;
+	const error = reject.error ?? rebase.error ?? accept.error;
 	const approved = proposal.status === "accepted";
-	const applyFailed = approved && accept.isError;
+	const publishLabel = approved ? "Publish now" : "Accept and publish";
+	const baseUnavailable = baseMoved && missingBase;
+	const publishWasStale =
+		accept.variables === draft.proposal.sequence && staleBase(accept.error);
+	const needsCombine = liveOverlap.length > 0 || publishWasStale;
+	const combineLabel = chatShown
+		? "Ask an agent to combine them"
+		: "Combine by hand";
+	const errorCode = orpcErrorCode(error);
+	const needsRefresh =
+		(errorCode === "CONFLICT" && !staleBase(error)) ||
+		(errorCode === "NOT_FOUND" && !baseUnavailable);
+	const retryLabel = reject.isError
+		? "Discard"
+		: rebase.isError
+			? "Combine by hand"
+			: publishLabel;
+	const errorText = needsRefresh
+		? "This change or the app was updated while you were working. Click Refresh changes and review the result before trying again."
+		: errorCode === "FORBIDDEN" || errorCode === "UNAUTHORIZED"
+			? "You need build access to finish this action. Click Preview to review the change, then ask a workspace builder to take over."
+			: `Tedix couldn’t ${reject.isError ? "discard this change" : rebase.isError ? "compare the files" : "finish publishing"}. Click ${retryLabel} to try again.`;
 	const title = `Suggested change ${number}`;
 	const made = relativeTime(proposal.updatedAt);
 
@@ -368,18 +448,35 @@ function AppDraftCard({
 					onClose={() => setEditing(false)}
 				/>
 			)}
-			{baseMoved && (
+			{overlappingNumbers.length > 0 && (
 				<Text as="p" role="label" tone="warning" className="m-0">
-					The app was updated after this change was suggested. Publishing still
-					works when the two touched different files. If they overlap, ask an
-					agent to combine them, or combine them by hand.
+					{overlappingNumbers
+						.map((other) => `Overlaps with change ${other}.`)
+						.join(" ")}{" "}
+					{!baseMoved &&
+						!needsCombine &&
+						`Click ${publishLabel} to publish this one first, or review it again after publishing the other change.`}
 				</Text>
 			)}
-			{baseMoved && (
+			{(baseMoved || needsCombine) && (
+				<Text as="p" role="label" tone="warning" className="m-0">
+					{baseUnavailable
+						? `Version ${proposal.baseRevision}, where this change started, is unavailable. Open Code to make a new change on version ${revision.revision}, or click Discard to remove this one.`
+						: needsCombine
+							? `${
+									liveOverlap.length
+										? `This change and version ${revision.revision} both edited ${liveOverlap.join(", ")}.`
+										: "Tedix couldn’t bring this change up to date automatically."
+								} Click ${combineLabel} to prepare it for review.`
+							: `The app moved to version ${revision.revision} after this change was suggested. Click ${publishLabel} to check it against that version and publish if the files can be combined.`}
+				</Text>
+			)}
+			{(baseMoved || needsCombine) && !baseUnavailable && (
 				<div className="flex flex-wrap items-center gap-2">
 					{chatShown && (
 						<Button
 							size="sm"
+							variant={needsCombine ? "default" : "secondary"}
 							disabled={busy || !!mergeBlockedReason}
 							onClick={() =>
 								offerWorkspaceChatDraft(
@@ -393,9 +490,12 @@ function AppDraftCard({
 					)}
 					<Button
 						size="sm"
-						variant={chatShown ? "secondary" : "default"}
-						disabled={busy || rebase.isPending || !!mergeBlockedReason}
-						onClick={() => rebase.mutate()}
+						variant={needsCombine && !chatShown ? "default" : "secondary"}
+						disabled={busy || !!mergeBlockedReason}
+						onClick={() => {
+							reject.reset();
+							rebase.mutate();
+						}}
 					>
 						{rebase.isPending ? "Comparing…" : "Combine by hand"}
 					</Button>
@@ -417,15 +517,24 @@ function AppDraftCard({
 						manifest={merged.manifest}
 						files={merged.files}
 						onSave={async (content) => {
-							await osApi.osAppRuntime.saveDraft({
-								workspaceId,
-								gadgetId: gadget.id,
-								expectedRevisionId: merged.revisionId,
-								proposalId: proposal.id,
-								expectedSequence: proposal.sequence,
-								content,
-							});
+							await osApi.osAppRuntime
+								.saveDraft({
+									workspaceId,
+									gadgetId: gadget.id,
+									expectedRevisionId: merged.revisionId,
+									proposalId: proposal.id,
+									expectedSequence: proposal.sequence,
+									content,
+								})
+								.catch((error: unknown) => {
+									throw new Error(
+										orpcErrorCode(error) === "CONFLICT"
+											? "The app or change moved while you were editing. Copy your edits, then click Combine by hand again."
+											: "Tedix couldn’t save the combined files. Check your edits and click Save as draft to try again.",
+									);
+								});
 							setMerged(null);
+							accept.reset();
 							await settle();
 						}}
 					/>
@@ -491,19 +600,19 @@ function AppDraftCard({
 				</div>
 			)}
 			<div className="flex flex-wrap items-center gap-2">
-				<Button
-					size="sm"
-					disabled={busy || !!mergeBlockedReason}
-					onClick={() => accept.mutate()}
-				>
-					{approved
-						? accept.isPending
-							? "Publishing…"
-							: "Publish now"
-						: accept.isPending
-							? "Publishing…"
-							: "Accept and publish"}
-				</Button>
+				{!needsCombine && !baseUnavailable && (
+					<Button
+						size="sm"
+						disabled={busy || !!mergeBlockedReason}
+						onClick={() => {
+							reject.reset();
+							rebase.reset();
+							accept.mutate(draft.proposal.sequence);
+						}}
+					>
+						{accept.isPending ? "Publishing…" : publishLabel}
+					</Button>
+				)}
 				<Button
 					size="sm"
 					variant="secondary"
@@ -527,7 +636,11 @@ function AppDraftCard({
 					size="sm"
 					variant="ghost"
 					disabled={busy}
-					onClick={() => reject.mutate()}
+					onClick={() => {
+						if (!publishWasStale) accept.reset();
+						rebase.reset();
+						reject.mutate();
+					}}
 				>
 					{reject.isPending ? "Discarding…" : "Discard"}
 				</Button>
@@ -550,20 +663,35 @@ function AppDraftCard({
 				Publishing updates the app for everyone in this workspace. Earlier
 				versions stay in History.
 			</Text>
-			{error && (
-				<Alert variant="destructive">
-					<AlertTitle>
-						{applyFailed
-							? "This change is approved but not published yet"
-							: "Could not complete your decision"}
-					</AlertTitle>
-					<AlertDescription>
-						{staleBase(error)
-							? "The app changed the same files since this change was made. Ask an agent to combine them, or combine them by hand, then publish."
-							: errorMessage(error)}
-					</AlertDescription>
-				</Alert>
-			)}
+			{error &&
+				!staleBase(error) &&
+				!(baseUnavailable && isNotFoundError(error)) && (
+					<Alert variant="destructive">
+						<AlertTitle>
+							{approved && error === accept.error
+								? "This change is approved but not published yet"
+								: "Could not finish your action"}
+						</AlertTitle>
+						<AlertDescription>
+							{errorText}
+							{needsRefresh && (
+								<Button
+									size="sm"
+									variant="secondary"
+									disabled={busy}
+									onClick={async () => {
+										await settle();
+										accept.reset();
+										reject.reset();
+										rebase.reset();
+									}}
+								>
+									Refresh changes
+								</Button>
+							)}
+						</AlertDescription>
+					</Alert>
+				)}
 		</Surface>
 	);
 }

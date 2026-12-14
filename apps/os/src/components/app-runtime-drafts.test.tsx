@@ -30,6 +30,12 @@ vi.mock("@/components/app-draft-editor", () => ({
 	AppDraftEditor: () => null,
 }));
 vi.mock("@/components/canvas-proposals", () => ({ ProposalDiff: () => null }));
+import type { AppDraft } from "@/lib/app-runtime-drafts";
+import { appRuntimeCodeQueryOptions } from "@/lib/os-query-options";
+import {
+	hostWorkspaceChatDrafts,
+	receiveWorkspaceChatDrafts,
+} from "@/lib/workspace-chat-draft-handoff";
 import { AppRuntimeDrafts } from "./app-runtime-drafts";
 
 const manifest = { entry: "tedix:runtime/v1", capabilities: [] };
@@ -104,12 +110,31 @@ describe("app draft publishing", () => {
 		vi.unstubAllGlobals();
 	});
 
-	function mount() {
+	function mount({
+		drafts = [{ proposal, content }] as AppDraft[],
+		live = { ...revision, id: "base", revision: 1 },
+		sources = {} as Record<string, Record<string, string> | null>,
+	} = {}) {
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		vi.useFakeTimers();
 		const client = new QueryClient({
 			defaultOptions: { queries: { enabled: false } },
 		});
+		for (const [id, files] of Object.entries(sources)) {
+			client.setQueryData(
+				appRuntimeCodeQueryOptions(gadget.workspaceId, gadget.id, id).queryKey,
+				{
+					code: files && {
+						revisionId: id,
+						revision: id === live.id ? live.revision : proposal.baseRevision,
+						filesSha256: "0".repeat(64),
+						files,
+						codeLength: Object.values(files).join("").length,
+						createdAt: revision.createdAt,
+					},
+				},
+			);
+		}
 		const view = document.createElement("div");
 		const root = createRoot(view);
 		collaboration.accept.mockResolvedValue({
@@ -121,8 +146,8 @@ describe("app draft publishing", () => {
 					<AppRuntimeDrafts
 						workspaceId={gadget.workspaceId}
 						gadget={gadget}
-						revision={{ ...revision, id: "base", revision: 1 }}
-						drafts={[{ proposal, content }]}
+						revision={live}
+						drafts={drafts}
 						onMerged={() => {}}
 					/>
 				</QueryClientProvider>,
@@ -148,7 +173,7 @@ describe("app draft publishing", () => {
 		});
 	}
 
-	it("surfaces a stale-base conflict without retrying the merge", async () => {
+	it("offers a refresh for a sequence conflict without retrying the merge", async () => {
 		const { click, view } = mount();
 		collaboration.merge.mockRejectedValue(
 			Object.assign(new Error("The app version changed"), { code: "CONFLICT" }),
@@ -158,8 +183,127 @@ describe("app draft publishing", () => {
 		await advance(751);
 
 		expect(collaboration.merge).toHaveBeenCalledTimes(1);
-		expect(view.querySelector('[role="alert"]')?.textContent).toContain(
-			"The app version changed",
+		const alert = view.querySelector('[role="alert"]');
+		expect(alert?.textContent).toContain("Click Refresh changes");
+		expect(alert?.textContent).not.toContain("The app version changed");
+		await click("Refresh changes");
+	});
+
+	it("points back to Publish now after transient publish retries are exhausted", async () => {
+		const { click, view } = mount();
+		collaboration.merge.mockRejectedValue(
+			Object.assign(new Error("Internal database details"), {
+				code: "SERVICE_UNAVAILABLE",
+			}),
 		);
+		await click("Accept and publish");
+		await advance(751);
+
+		expect(collaboration.merge).toHaveBeenCalledTimes(3);
+		const alert = view.querySelector('[role="alert"]');
+		expect(alert?.textContent).toContain("Click Publish now to try again");
+		expect(alert?.textContent).not.toContain("Internal database details");
+	});
+
+	it("offers to combine when the server cannot move the change onto the current version", async () => {
+		const { click, view } = mount();
+		collaboration.accept.mockRejectedValue(
+			Object.assign(new Error("Proposal stale internals"), {
+				code: "CONFLICT",
+				data: { reason: "stale_base" },
+			}),
+		);
+		await click("Accept and publish");
+		await advance(1);
+
+		expect(collaboration.merge).not.toHaveBeenCalled();
+		expect(view.textContent).toContain(
+			"Click Combine by hand to prepare it for review",
+		);
+		expect(view.textContent).not.toContain("Proposal stale internals");
+	});
+
+	it("names live and waiting overlaps using each draft’s starting version", async () => {
+		const receive = vi.fn();
+		const closeHost = hostWorkspaceChatDrafts(gadget.workspaceId, vi.fn());
+		const closeReceiver = receiveWorkspaceChatDrafts(
+			gadget.workspaceId,
+			receive,
+		);
+		const base = { "client.js": "old client", "server.js": "server" };
+		const other = {
+			...proposal,
+			id: "other",
+			baseRevisionId: "other-base",
+			baseRevision: 10,
+		};
+		const third = {
+			...proposal,
+			id: "third",
+			baseRevisionId: "other-base",
+			baseRevision: 10,
+		};
+		const { view, click } = mount({
+			live: { ...revision, revision: 12 },
+			drafts: [
+				{ proposal, content },
+				{
+					proposal: other,
+					content: {
+						...content,
+						files: { ...base, "client.js": "other edit" },
+					},
+				},
+				{
+					proposal: third,
+					content: {
+						...content,
+						files: {
+							...base,
+							"client.js": "older client",
+							"server.js": "other server",
+						},
+					},
+				},
+			],
+			sources: {
+				base,
+				"other-base": { ...base, "client.js": "older client" },
+				latest: { ...base, "client.js": "published client" },
+			},
+		});
+		try {
+			const first = view.querySelector(`[data-app-draft="${proposal.id}"]`);
+			expect(first?.textContent).toContain(
+				"This change and version 12 both edited client.js.",
+			);
+			expect(first?.textContent).toContain("Overlaps with change 2.");
+			expect(first?.textContent).not.toContain("Overlaps with change 3.");
+			expect(first?.textContent).toContain("Combine by hand");
+			expect(first?.textContent).toContain("Discard");
+			expect(first?.textContent).not.toContain("Accept and publish");
+			await click("Ask an agent to combine them");
+			expect(receive).toHaveBeenCalledWith(
+				expect.stringContaining(proposal.id),
+			);
+		} finally {
+			await act(async () => {
+				closeReceiver();
+				closeHost();
+			});
+		}
+	});
+
+	it("names the missing starting version and gives a usable next step", () => {
+		const { view } = mount({ live: revision, sources: { base: null } });
+
+		expect(view.textContent).toContain(
+			"Version 1, where this change started, is unavailable.",
+		);
+		expect(view.textContent).toContain(
+			"Open Code to make a new change on version 2",
+		);
+		expect(view.textContent).toContain("Discard");
+		expect(view.textContent).not.toContain("Combine by hand");
 	});
 });
