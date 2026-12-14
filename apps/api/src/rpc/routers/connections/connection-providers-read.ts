@@ -1,6 +1,8 @@
-import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { getDescopeManagement } from "../../../lib/descope-management";
+import {
+	getDescopeManagement,
+	isLocalWithoutDescope,
+} from "../../../lib/descope-management";
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
@@ -152,12 +154,7 @@ export async function readConnectionProviders(context: BaseContext) {
 export const listProviders = authedOs.listProviders
 	.use(AUTHZ.appsRead)
 	.handler(({ context }) => {
-		const { env } = context;
-		if (
-			env.ENVIRONMENT === "development" &&
-			isLocalDemoProject(env.DESCOPE_PROJECT_ID) &&
-			!env.DESCOPE_MANAGEMENT_KEY
-		) {
+		if (isLocalWithoutDescope(context.env)) {
 			requireOrgId(context);
 			return { data: [] };
 		}

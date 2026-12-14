@@ -1,4 +1,7 @@
-import { getDescopeManagement } from "../../../lib/descope-management";
+import {
+	getDescopeManagement,
+	isLocalWithoutDescope,
+} from "../../../lib/descope-management";
 import {
 	connectionRefreshState,
 	isMissingUserToken,
@@ -284,8 +287,9 @@ export async function readConnectionsOverview(
 	const userId =
 		input.scope === "organization" ? undefined : requireUserId(context);
 	const scope = userId ? "user" : "tenant";
+	const descope = !isLocalWithoutDescope(context.env);
 	const [catalog, references, org, templates] = await Promise.all([
-		readConnectionProviders(context),
+		descope ? readConnectionProviders(context) : { data: [] },
 		collectReferencedProviders(context.db, organizationId, {
 			includeToolReferences: true,
 		}),
@@ -294,7 +298,7 @@ export async function readConnectionsOverview(
 	]);
 	const { byDescopeAppId: templateByAppId } =
 		buildConnectionProviderMaps(templates);
-	const client = getDescopeManagement(context.env, true);
+	const client = descope ? getDescopeManagement(context.env, true) : null;
 	const providers = catalog.data
 		.map((provider) => ConnectionProviderSchema.parse(provider))
 		.filter(
@@ -348,7 +352,7 @@ export async function readConnectionsOverview(
 				try {
 					if (rememberedMissingToken(missKey, Date.now())) {
 						credential = { state: "missing", expiresAt: null, scopes: [] };
-					} else if (scope === "user" || org?.descopeTenantId) {
+					} else if (client && (scope === "user" || org?.descopeTenantId)) {
 						const operation =
 							scope === "user"
 								? client.management.outboundApplication.fetchToken(

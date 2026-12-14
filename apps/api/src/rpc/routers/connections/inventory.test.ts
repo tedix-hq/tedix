@@ -1,7 +1,9 @@
 import { call } from "@orpc/server";
 import { ConnectionInventoryInputSchema } from "@tedix/api-contract/schemas/connections";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import { apiKeyContext, userContext } from "../../test-context";
+import { readConnectionProviders } from "./connection-providers-read";
 import {
 	foldDefaultAccounts,
 	getConnectionsOverview,
@@ -16,16 +18,30 @@ const mocks = vi.hoisted(() => ({
 	upstreamHealth: [] as Array<[string, unknown]>,
 }));
 
-vi.mock("../../../lib/descope-management", () => ({
-	getDescopeManagement: () => ({
-		management: {
-			outboundApplication: {
-				fetchToken: mocks.fetchToken,
-				fetchTenantToken: mocks.fetchToken,
+vi.mock("../../../lib/descope-management", async (original) => {
+	const real =
+		await original<typeof import("../../../lib/descope-management")>();
+	return {
+		...real,
+		// A local install keeps the real missing-key check.
+		getDescopeManagement: (
+			env: Parameters<typeof real.getDescopeManagement>[0] & {
+				ENVIRONMENT?: string;
 			},
-		},
-	}),
-}));
+			required?: boolean,
+		) =>
+			env.ENVIRONMENT === "development"
+				? real.getDescopeManagement(env, required as false)
+				: {
+						management: {
+							outboundApplication: {
+								fetchToken: mocks.fetchToken,
+								fetchTenantToken: mocks.fetchToken,
+							},
+						},
+					},
+	};
+});
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: vi.fn(async () => ({ descopeTenantId: "tenant-1" })),
 }));
@@ -275,6 +291,34 @@ describe("readGoogleAccountEmail", () => {
 		).resolves.toBeNull();
 		expect(fetcher).not.toHaveBeenCalled();
 	});
+});
+
+it("returns an empty overview on a local install without Descope", async () => {
+	const context = userContext({
+		permissions: ["apps:read"],
+		env: {
+			ENVIRONMENT: "development",
+			DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
+		} as unknown as CloudflareEnv,
+	});
+	mocks.instances.mockResolvedValue([
+		{ id: "instance-1", providerId: "present", label: "Work", tokenIds: [] },
+	]);
+	for (const scope of ["organization", "personal"] as const) {
+		const overview = await call(
+			getConnectionsOverview,
+			ConnectionInventoryInputSchema.parse({ scope }),
+			{ context },
+		);
+		expect(overview).toMatchObject({
+			rows: [],
+			total: 0,
+			verificationComplete: true,
+			issues: [],
+		});
+	}
+	expect(readConnectionProviders).not.toHaveBeenCalled();
+	expect(mocks.fetchToken).not.toHaveBeenCalled();
 });
 
 describe("safe default API-key reference inventory", () => {
