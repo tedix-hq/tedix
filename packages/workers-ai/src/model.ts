@@ -370,7 +370,12 @@ export function workersAiModel(
 	// every call this model makes. Each app owns its own encoder.
 	attribution?: Record<string, string>,
 ): LanguageModelV2 {
-	if (!client.env?.AI && !usingWorkersAiGateway(client.env)) {
+	// An own key from Providers reaches admission without a Tedix route.
+	if (
+		!client.env?.AI &&
+		!usingWorkersAiGateway(client.env) &&
+		!client.ownKeyFromProviders
+	) {
 		throw new Error(
 			"workersAiModel: no Workers AI transport available (needs the `AI` binding or a configured AI Gateway + CF_WORKERS_AI_TOKEN)",
 		);

@@ -112,6 +112,57 @@ describe("admitProviderKey", () => {
 		});
 	});
 
+	it("moves a fixed Workers AI call with no Tedix route to the key's account; Auto Router stays Tedix's", async () => {
+		mocks.providers.mockResolvedValue({
+			"key/workers-ai": {
+				name: "Workers AI (your key)",
+				kind: "api_key",
+				enabled: true,
+				billing: "Your own key",
+				apiKey: {
+					vendor: "workers-ai",
+					accountId: "tenantaccount1",
+					secretRef: "PROVIDER_WORKERS_AI_KEY",
+				},
+				chatProviders: ["workers-ai"],
+				efforts: [],
+				models: {},
+			},
+		} as RunnerProviders);
+		// What a sender proposes with no `AI` binding and no Workers AI gateway.
+		const proposed = {
+			provider: "workers-ai" as const,
+			requestModel: "@cf/openai/gpt-oss-120b",
+			gatewayAccountId: "gateway-account",
+			gatewayId: null,
+			transportKind: "workers-ai-binding" as const,
+			apiKind: "workers-ai-chat" as const,
+			providerResource: null,
+			providerOrigin: null,
+			deployment: null,
+		};
+		expect(await admit(proposed)).toMatchObject({
+			kind: "key",
+			providerKeyId: "key/workers-ai",
+			apiKey: "TESTKEYID0000000001:secretsecretsecretsecret",
+			identity: {
+				transportKind: "direct-https",
+				providerResource: "tenantaccount1",
+				providerOrigin: "https://api.cloudflare.com",
+				gatewayAccountId: null,
+				requestModel: "@cf/openai/gpt-oss-120b",
+			},
+		});
+		expect(
+			await admit({
+				...proposed,
+				requestModel: "cloudflare/auto",
+				gatewayId: "llm",
+				transportKind: "gateway-https",
+			}),
+		).toEqual({ kind: "none" });
+	});
+
 	it("refuses once this month's spend reaches the limit", async () => {
 		mocks.providers.mockResolvedValue(
 			withKey({ monthlySpendLimitUsd: 0.01 }) as RunnerProviders,

@@ -1199,7 +1199,12 @@ function selectKernelModel(
 		effectiveOverride.modelRef.startsWith("workers-ai/")
 	) {
 		const workersAiEnv = env as KernelWorkersAiEnv;
-		if (workersAiEnv.AI || usingWorkersAiGateway(workersAiEnv)) {
+		// The organization's own Workers AI key (Settings > Providers) needs no
+		// Tedix route here: admission moves the call to the key's account.
+		const ownKey =
+			registered.modelId.startsWith("@cf/") &&
+			Boolean(gatewayContext.ownKeyVendors?.has("workers-ai"));
+		if (ownKey || workersAiEnv.AI || usingWorkersAiGateway(workersAiEnv)) {
 			const modelId = resolveKernelWorkersAiModel(
 				{
 					...env,
@@ -1211,7 +1216,12 @@ function selectKernelModel(
 				modelRef: registered.ref,
 				model: observeKernelModel(
 					workersAiModel(
-						kernelWorkersAiClient(workersAiEnv, gatewayContext),
+						kernelWorkersAiClient(
+							workersAiEnv,
+							gatewayContext,
+							undefined,
+							ownKey,
+						),
 						modelId,
 					) as LanguageModel,
 					attempts,

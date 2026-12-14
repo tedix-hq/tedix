@@ -64,6 +64,8 @@ export interface ResolvedModelRoute {
 	modelRef: string;
 	modelId: string;
 	environment: Readonly<AzureChatEnv>;
+	/** A Workers AI model the organization's own key pays (Settings > Providers). */
+	ownKey?: boolean;
 }
 
 /**
@@ -156,6 +158,11 @@ export function resolveModelRoute(
 	if (parsed.provider !== "workers-ai")
 		throw new Error("Unsupported model route API");
 	const transport = workersAiGatewayTransport(environment);
+	// The organization's catalog marks a model its own key pays; admission
+	// moves such a call to the key's account, so no Tedix route is needed.
+	const ownKey =
+		parsed.modelId.startsWith("@cf/") &&
+		findCatalogEntry(modelRef, catalog)?.payer === "tenant";
 	return {
 		apiType: "workers-ai",
 		baseUrl: transport?.providerRoot ?? "binding://workers-ai",
@@ -168,6 +175,7 @@ export function resolveModelRoute(
 		modelRef,
 		modelId: parsed.modelId,
 		environment,
+		...(ownKey ? { ownKey } : {}),
 	};
 }
 
@@ -296,6 +304,7 @@ export function modelForRoute(
 			route.modelId,
 			metadata,
 			beforeDispatch,
+			route.ownKey,
 		);
 	return cloudflareAutoRouterModel(
 		workersAiClient(

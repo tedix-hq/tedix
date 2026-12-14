@@ -8,6 +8,9 @@ import {
 } from "@tedix/api-contract/schemas/runner-policy";
 import * as publishedCatalog from "@tedix/db/queries/model-catalog";
 import * as runnerPolicy from "@tedix/db/queries/runner-policy";
+import * as inferenceAdmission from "../../../services/runtime-entitlement-admission";
+import * as providerKeyUsage from "../../../services/provider-key-usage";
+import type { LanguageModel } from "ai";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { kernelGatewayMetadata } from "./gateway-attribution";
 import {
@@ -169,6 +172,104 @@ it("selects an Anthropic model only when the organization's own key is on", () =
 		provider: "anthropic",
 		requestModel: "claude-sonnet-5-5",
 	});
+});
+
+it("runs a fixed Workers AI model on the organization's own key with no Tedix Workers AI route", async () => {
+	const modelRef = "workers-ai/@cf/meta/llama-3.1-8b-instruct-fast";
+	// No `AI` binding and no Workers AI gateway; only the platform account.
+	const env = {
+		DB: {} as D1Database,
+		AI_GATEWAY_ACCOUNT_ID: "account",
+		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+	} as unknown as KernelEnv;
+	expect(
+		selectKernelModel(env, { modelRef }, { organizationId: "org-1" }, catalog),
+	).toBeNull();
+	// Auto Router stays Tedix-managed: an own Workers AI key does not run it.
+	expect(
+		selectKernelModel(
+			env,
+			{ modelRef: "cloudflare/auto" },
+			{ organizationId: "org-1", ownKeyVendors: new Set(["workers-ai"]) },
+			catalog,
+		),
+	).toBeNull();
+	const selected = selectKernelModel(
+		env,
+		{ modelRef },
+		{ organizationId: "org-1", ownKeyVendors: new Set(["workers-ai"]) },
+		catalog,
+	);
+	expect(selected?.modelRef).toBe(modelRef);
+	const authorize = vi
+		.spyOn(inferenceAdmission, "authorizeRuntimeInference")
+		.mockResolvedValue({
+			allowed: true,
+			// The organization's key pays: no credits are held.
+			settlementMode: "managed",
+			attributionVersion: 3,
+			executionId: "12345678-1234-4123-8123-123456789abc",
+			sendBefore: "2099-01-01T00:00:00.000Z",
+			expiresAt: null,
+			estimatedCredits: null,
+			reservationId: null,
+			tenantPaid: true,
+			providerKeyId: "key/workers-ai",
+			providerApiKey: "tenant-token",
+			providerExecution: {
+				provider: "workers-ai",
+				requestModel: "@cf/meta/llama-3.1-8b-instruct-fast",
+				gatewayAccountId: null,
+				gatewayId: null,
+				transportKind: "direct-https",
+				apiKind: "workers-ai-chat",
+				providerResource: "tenantaccount1",
+				providerOrigin: "https://api.cloudflare.com",
+				deployment: null,
+			},
+		});
+	const recorded = vi
+		.spyOn(providerKeyUsage, "recordProviderKeyUsage")
+		.mockResolvedValue({ recorded: true } as never);
+	const sent = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+		Response.json({
+			choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
+			usage: { prompt_tokens: 5, completion_tokens: 1 },
+		}),
+	);
+	try {
+		const model = selected!.model as Extract<
+			LanguageModel,
+			{ specificationVersion: "v2" }
+		>;
+		const result = await model.doGenerate({
+			prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+		});
+		expect(result.content).toEqual([{ type: "text", text: "ok" }]);
+		expect(authorize.mock.calls[0]![0].request.execution).toMatchObject({
+			provider: "workers-ai",
+			transportKind: "workers-ai-binding",
+			gatewayAccountId: "account",
+		});
+		expect(sent).toHaveBeenCalledOnce();
+		const [url, init] = sent.mock.calls[0]!;
+		expect(String(url)).toBe(
+			"https://api.cloudflare.com/client/v4/accounts/tenantaccount1/ai/v1/chat/completions",
+		);
+		expect(new Headers(init?.headers).get("authorization")).toBe(
+			"Bearer tenant-token",
+		);
+		expect(recorded.mock.calls[0]![0].request).toMatchObject({
+			organizationId: "org-1",
+			executionId: "12345678-1234-4123-8123-123456789abc",
+			inputTokens: 5,
+			outputTokens: 1,
+		});
+	} finally {
+		authorize.mockRestore();
+		recorded.mockRestore();
+		sent.mockRestore();
+	}
 });
 
 it("uses the saved own-key background model with credits off, including on route operations", async () => {

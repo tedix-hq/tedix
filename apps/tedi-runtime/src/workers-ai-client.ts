@@ -43,10 +43,9 @@ import { type AigMetadata, aigMetadataRecord } from "./llm";
 export type WorkersAiRuntimeEnv = WorkersAiTransportEnv & BillingReservationEnv;
 
 /**
- * {@link WorkersAiRuntimeEnv} with the `AI` binding required. Either transport
- * path suffices at runtime, but the binding is always bound in this Worker (it
- * also backs `env.AI.toMarkdown`), and the provider-choice sites gate on its
- * presence.
+ * {@link WorkersAiRuntimeEnv} with the `AI` binding required, for the sites
+ * that run Workers AI on Tedix's account. A model the organization's own key
+ * pays (Settings > Providers) needs neither the binding nor the gateway.
  */
 export interface WorkersAiEnv extends WorkersAiRuntimeEnv {
 	AI: Ai;
@@ -63,9 +62,12 @@ export function workersAiClient(
 	beforeDispatch?: ProviderBeforeDispatch,
 	/** Member behind the turn; the shared transport carries only Gateway metadata. */
 	actingUserId?: string,
+	/** The organization's own Workers AI key on Providers pays this model. */
+	ownKeyFromProviders = false,
 ): WorkersAiClient {
 	return {
 		env,
+		ownKeyFromProviders,
 		recordOwnKeyUsage: async ({
 			organizationId,
 			executionId,
@@ -122,16 +124,24 @@ export function workersAiClient(
 /**
  * Build a Workers AI `LanguageModelV2` for this Worker: the shared adapter with
  * both seams already bound. Model selection is the caller's job
- * (`selectWorkersAiModel` in `@tedix/workers-ai/model-select`).
+ * (`selectWorkersAiModel` in `@tedix/workers-ai/model-select`). With
+ * `ownKeyFromProviders` the call reaches admission even when this Worker has
+ * no `AI` binding or Workers AI gateway, and runs on the key's account.
  */
 export function workersAiRuntimeModel(
-	env: WorkersAiEnv,
+	env: WorkersAiRuntimeEnv,
 	modelId: string,
 	metadata?: AigMetadata,
 	beforeDispatch?: ProviderBeforeDispatch,
+	ownKeyFromProviders = false,
 ): ReturnType<typeof workersAiModel> {
 	return workersAiModel(
-		workersAiClient(env, beforeDispatch, metadata?.actingUserId),
+		workersAiClient(
+			env,
+			beforeDispatch,
+			metadata?.actingUserId,
+			ownKeyFromProviders,
+		),
 		modelId,
 		aigMetadataRecord(metadata) ?? undefined,
 	);

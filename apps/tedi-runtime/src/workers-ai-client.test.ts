@@ -204,6 +204,101 @@ for (const route of ["run", "binding", "https"] as const) {
 	assert.notEqual(sent.get("a"), sent.get("b"));
 }
 
+// An own Workers AI key from Providers runs with no `AI` binding or Workers AI gateway.
+{
+	const savedFetch = globalThis.fetch;
+	const proposed: any[] = [];
+	const usage: any[] = [];
+	const wires: Request[] = [];
+	const env = {
+		SECRETS_MASTER_KEY: secret,
+		TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
+		AI_GATEWAY_ACCOUNT_ID: "account",
+		API_SERVICE: {
+			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+				const call = new Request(input, init);
+				const envelope = (await call.json()) as any;
+				const request = envelope.json ?? envelope;
+				if (call.url.includes("recordProviderKeyUsage")) {
+					usage.push(request);
+					return Response.json({ json: { recorded: true } });
+				}
+				proposed.push(request.execution);
+				return Response.json({
+					json: {
+						allowed: true,
+						settlementMode: "disabled",
+						attributionVersion: 3,
+						executionId: "12345678-1234-4123-8123-123456789abc",
+						sendBefore: "2099-01-01T00:00:00.000Z",
+						reservationId: null,
+						expiresAt: null,
+						estimatedCredits: null,
+						tenantPaid: true,
+						providerKeyId: "key/workers-ai",
+						providerApiKey: "tenant-token",
+						providerExecution: {
+							provider: "workers-ai",
+							requestModel: "@cf/fixture/own-key",
+							gatewayAccountId: null,
+							gatewayId: null,
+							transportKind: "direct-https",
+							apiKind: "workers-ai-chat",
+							providerResource: "tenantaccount1",
+							providerOrigin: "https://api.cloudflare.com",
+							deployment: null,
+						},
+					},
+				});
+			},
+		},
+	};
+	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		wires.push(new Request(input, init));
+		return Response.json({
+			choices: [{ message: { content: "ok" }, finish_reason: "stop" }],
+			usage: { prompt_tokens: 4, completion_tokens: 1 },
+		});
+	}) as typeof fetch;
+	const { modelForRoute, resolveModelRoute } = await import("./model-route");
+	const ref = "workers-ai/@cf/fixture/own-key";
+	const route = resolveModelRoute(env as never, ref, [
+		{ ...modelCatalogEntry(ref), payer: "tenant" },
+	]);
+	try {
+		assert.equal(route.ownKey, true);
+		const model = modelForRoute(
+			route,
+			{ orgId: "org", tediId: "tedi" },
+			undefined,
+			fixtureGuard(),
+		) as any;
+		const result = await model.doGenerate({
+			prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+		});
+		assert.deepEqual(result.content, [{ type: "text", text: "ok" }]);
+		assert.equal(proposed[0].transportKind, "workers-ai-binding");
+		assert.equal(wires.length, 1);
+		assert.equal(
+			wires[0]!.url,
+			"https://api.cloudflare.com/client/v4/accounts/tenantaccount1/ai/v1/chat/completions",
+		);
+		assert.equal(wires[0]!.headers.get("authorization"), "Bearer tenant-token");
+		assert.equal(wires[0]!.headers.has("cf-aig-authorization"), false);
+		assert.equal(usage.length, 1);
+		assert.equal(usage[0].executionId, "12345678-1234-4123-8123-123456789abc");
+		assert.equal(usage[0].inputTokens, 4);
+		assert.equal(usage[0].outputTokens, 1);
+		// A Tedix-paid model of the same catalog still needs Tedix's route.
+		assert.equal(
+			resolveModelRoute(env as never, ref, [modelCatalogEntry(ref)]).ownKey,
+			undefined,
+		);
+	} finally {
+		globalThis.fetch = savedFetch;
+	}
+}
+
 // Abort during actual HMAC signing, after the package passes the original signal.
 for (const route of ["run", "binding", "https", "auto"] as const) {
 	const savedFetch = globalThis.fetch;

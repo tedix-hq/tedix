@@ -224,6 +224,21 @@ function workersAiTransport(env: WorkspaceModelEnv) {
 		: null;
 }
 
+/**
+ * A Workers AI model the organization's own key pays (Settings > Providers).
+ * Admission moves its calls to the key's Cloudflare account, so it runs
+ * without Tedix's Workers AI binding or gateway on this deployment.
+ */
+export function ownKeyWorkersAiEntry(
+	entry: Pick<ModelCatalogEntry, "provider" | "modelId" | "payer"> | undefined,
+): boolean {
+	return (
+		entry?.provider === "workers-ai" &&
+		entry.payer === "tenant" &&
+		entry.modelId.startsWith("@cf/")
+	);
+}
+
 function workersAiModels(env: WorkspaceModelEnv): string[] {
 	const raw = env.AI_GATEWAY_AUTO_ALLOWED_MODELS;
 	if (
@@ -332,7 +347,9 @@ function runnableWorkspaceModelId(
 					? Boolean(bedrockKeyTransport(env))
 					: entry.provider === "gateway"
 						? Boolean(entry.gatewayBaseUrl)
-						: runnable.has(id);
+						: runnable.has(id) ||
+							(ownKeyWorkersAiEntry(entry) &&
+								Boolean(configured(env.AI_GATEWAY_ACCOUNT_ID)));
 	return runs ? id : null;
 }
 
@@ -343,6 +360,8 @@ export interface BackgroundModelRoute {
 	/** The id `createWorkspaceModel` runs it by. */
 	modelId: string;
 	gatewayBaseUrl?: string;
+	/** The organization's own Workers AI key pays it; see {@link ownKeyWorkersAiEntry}. */
+	ownKey?: boolean;
 }
 
 /**
@@ -380,6 +399,7 @@ export function backgroundWorkspaceModel(
 		ref,
 		modelId,
 		...(entry.gatewayBaseUrl ? { gatewayBaseUrl: entry.gatewayBaseUrl } : {}),
+		...(ownKeyWorkersAiEntry(entry) ? { ownKey: true } : {}),
 	};
 }
 
@@ -391,6 +411,8 @@ export function createWorkspaceModel(
 	supportsImages = false,
 	/** The catalog's address for a model on the organization's own gateway. */
 	gatewayBaseUrl?: string,
+	/** The organization's own Workers AI key pays this model; see {@link ownKeyWorkersAiEntry}. */
+	ownKey = false,
 ): ModelPort {
 	if (requestedId?.startsWith("gateway/")) {
 		if (!gatewayBaseUrl)
@@ -457,9 +479,12 @@ export function createWorkspaceModel(
 		modelId && azureGatewayConfigured(env)
 			? azureDeploymentOf(modelId)
 			: undefined;
+	const ownKeyWorkersAi = ownKey && Boolean(modelId?.startsWith("@cf/"));
 	if (
 		!modelId ||
-		(!deployment && !choices.some((model) => model.id === modelId))
+		(!deployment &&
+			!ownKeyWorkersAi &&
+			!choices.some((model) => model.id === modelId))
 	)
 		throw new Error(
 			requestedId === undefined
@@ -467,7 +492,7 @@ export function createWorkspaceModel(
 				: "This model is not configured for workspace chat",
 		);
 	return modelId.startsWith("@cf/")
-		? createWorkersAiModel(env, call, admission, modelId)
+		? createWorkersAiModel(env, call, admission, modelId, ownKeyWorkersAi)
 		: createAzureGatewayModel(env, call, admission, deployment, supportsImages);
 }
 
@@ -946,13 +971,27 @@ function createWorkersAiModel(
 	call: WorkspaceModelCall,
 	admission: InferenceAdmissionPort,
 	modelId: string,
+	ownKey = false,
 ): ModelPort {
 	const transport = workersAiTransport(env);
-	if (!transport && !directWorkersAiConfigured(env))
+	const direct = !transport && directWorkersAiConfigured(env);
+	// An own key needs no Tedix route, only the account that names the call.
+	if (
+		!transport &&
+		!direct &&
+		!(ownKey && configured(env.AI_GATEWAY_ACCOUNT_ID))
+	)
 		throw new Error("Workers AI transport is not configured");
+	// Admission sends an own-key call itself; this sends the rest.
 	const send = transport
 		? (request: Request) => transport.fetch(request)
-		: (request: Request) => directWorkersAiResponse(env, modelId, request);
+		: direct
+			? (request: Request) => directWorkersAiResponse(env, modelId, request)
+			: async (): Promise<Response> => {
+					throw new Error(
+						"Workers AI runs here only on the organization's own key, and admission did not hand one out",
+					);
+				};
 	const noRetries =
 		env.ENVIRONMENT === "development" && !!env.TEDIX_LOCAL_WORKERS_AI_ROUTE;
 	const execution = ProviderExecutionIdentitySchema.parse({

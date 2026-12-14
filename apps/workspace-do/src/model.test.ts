@@ -1166,6 +1166,106 @@ test("Bedrock chat without an own key is refused and its hold released", async (
 	expect(admitted.released).toHaveLength(1);
 });
 
+test("a Workers AI own key runs chat with no Tedix Workers AI binding or gateway", async () => {
+	// Only the platform account that names the call; no `AI`, no gateway.
+	const env = { AI_GATEWAY_ACCOUNT_ID: "fixture-account" };
+	const ownKeyEntry = modelCatalogEntry("workers-ai/@cf/fixture/own-key", {
+		label: "Own key",
+		payer: "tenant",
+	});
+	const tedixEntry = modelCatalogEntry("workers-ai/@cf/fixture/tedix", {
+		label: "Tedix",
+		payer: "tedix",
+	});
+	expect(catalogWorkspaceModels(env, [ownKeyEntry, tedixEntry])).toEqual([
+		{ id: "@cf/fixture/own-key", label: "Own key" },
+	]);
+	const requests: Request[] = [];
+	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+		requests.push(new Request(input as RequestInfo, init));
+		return Response.json({
+			choices: [{ message: { content: "42" }, finish_reason: "stop" }],
+			usage: { prompt_tokens: 9, completion_tokens: 2 },
+		});
+	});
+	const usage: unknown[] = [];
+	const admitted = admission(() =>
+		allowed({
+			reservationId: null,
+			expiresAt: null,
+			estimatedCredits: null,
+			tenantPaid: true,
+			providerKeyId: "key/workers-ai",
+			providerApiKey: "fixture-tenant-token",
+			providerExecution: {
+				provider: "workers-ai",
+				requestModel: "@cf/fixture/own-key",
+				gatewayAccountId: null,
+				gatewayId: null,
+				transportKind: "direct-https",
+				apiKind: "workers-ai-chat",
+				providerResource: "tenantaccount1",
+				providerOrigin: "https://api.cloudflare.com",
+				deployment: null,
+			},
+		}),
+	);
+	admitted.port.recordProviderKeyUsage = async (input) => {
+		usage.push(input);
+	};
+	const model = createWorkspaceModel(
+		env,
+		attribution,
+		admitted.port,
+		"@cf/fixture/own-key",
+		false,
+		undefined,
+		true,
+	);
+	const result = await model.stream(context).result();
+	expect(result.stopReason).toBe("stop");
+	expect(JSON.stringify(result.content)).toContain("42");
+	expect(admitted.authorized[0]?.execution).toMatchObject({
+		provider: "workers-ai",
+		requestModel: "@cf/fixture/own-key",
+		transportKind: "workers-ai-binding",
+	});
+	expect(requests).toHaveLength(1);
+	expect(requests[0]!.url).toBe(
+		"https://api.cloudflare.com/client/v4/accounts/tenantaccount1/ai/v1/chat/completions",
+	);
+	expect(requests[0]!.headers.get("authorization")).toBe(
+		"Bearer fixture-tenant-token",
+	);
+	expect(requests[0]!.headers.has("cf-aig-authorization")).toBe(false);
+	expect(usage).toEqual([
+		expect.objectContaining({
+			organizationId: "fixture-org",
+			executionId: EXECUTION_ID,
+			inputTokens: 9,
+			outputTokens: 2,
+		}),
+	]);
+	expect(admitted.released).toHaveLength(0);
+
+	// Admission keeping the call on Tedix's account sends nothing here.
+	requests.length = 0;
+	const tedix = admission();
+	await createWorkspaceModel(
+		env,
+		attribution,
+		tedix.port,
+		"@cf/fixture/own-key",
+		false,
+		undefined,
+		true,
+	)
+		.stream(context)
+		.result();
+	expect(requests).toHaveLength(0);
+	expect(tedix.released).toHaveLength(1);
+});
+
 test("Gemini chat sends only the organization's own Google key through the gateway", async () => {
 	const requests: Request[] = [];
 	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

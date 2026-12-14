@@ -136,6 +136,15 @@ export interface WorkersAiClient {
 	/** Optional for non-DO clients; supplied authority is checked at every actual wire send. */
 	beforeDispatch?: ProviderBeforeDispatch;
 	/**
+	 * Settings > Providers has the organization's own Workers AI key for this
+	 * model. Such a call needs no Tedix Workers AI route (`AI` binding or AI
+	 * Gateway) on this deployment: it is proposed on `AI_GATEWAY_ACCOUNT_ID`,
+	 * admission moves it to the key's account, and a call admission leaves on
+	 * Tedix's account stops before it is sent. Admission still decides the
+	 * payer; this only lets the call reach it.
+	 */
+	ownKeyFromProviders?: boolean;
+	/**
 	 * Reports the tokens of a call that ran on the organization's own key, so
 	 * its spend is recorded. A failure here never fails the call.
 	 */
@@ -736,7 +745,13 @@ export async function callWorkersAi(
 	requestSignal?.throwIfAborted();
 	const { env } = client;
 	const transport = workersAiGatewayTransport(env);
-	if (!transport && !env.AI) throw new Error("env.AI binding is missing");
+	const tedixRoute = transport !== null || Boolean(env.AI);
+	if (!tedixRoute && !client.ownKeyFromProviders)
+		throw new Error("env.AI binding is missing");
+	if (!tedixRoute && !env.AI_GATEWAY_ACCOUNT_ID?.trim())
+		throw new Error(
+			"Workers AI on an own key needs AI_GATEWAY_ACCOUNT_ID to name the call to admission",
+		);
 	const body = chatBody(modelId, req, transport !== null);
 	const serialized = JSON.stringify(body);
 	requestSignal?.throwIfAborted();
@@ -785,6 +800,11 @@ export async function callWorkersAi(
 			}
 		: null;
 	const ownKey = authorization.ownKey;
+	// Admission left the call on Tedix's account, which this deployment cannot reach.
+	if (!ownKey && !tedixRoute)
+		throw new Error(
+			"Workers AI runs here only on the organization's own key, and admission did not hand one out",
+		);
 	const startedAt = Date.now();
 	const result = ownKey
 		? await callViaOwnKey(

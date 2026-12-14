@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-import { callWorkersAi, type WorkersAiTransportEnv } from "./transport";
+import { workersAiKeyExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	callWorkersAi,
+	type WorkersAiAuthorize,
+	type WorkersAiClient,
+	type WorkersAiTransportEnv,
+} from "./transport";
 
 const BINDING_GATEWAY_ENV: WorkersAiTransportEnv = {
 	AI_GATEWAY_ACCOUNT_ID: "account",
@@ -26,5 +32,99 @@ describe("authorization", () => {
 			),
 		).rejects.toThrow("inference entitlement exhausted");
 		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+});
+
+describe("own key from Providers", () => {
+	// Neither Tedix's `AI` binding nor a Workers AI gateway is configured.
+	const NO_TEDIX_ROUTE: WorkersAiTransportEnv = {
+		AI_GATEWAY_ACCOUNT_ID: "platform-account",
+	};
+	const MODEL = "@cf/openai/gpt-oss-120b";
+	const tenantExecution = workersAiKeyExecutionIdentity({
+		account: "tenantaccount1",
+		model: MODEL,
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	function client(authorize: WorkersAiAuthorize, ownKeyFromProviders = true) {
+		const recordOwnKeyUsage = vi.fn<
+			NonNullable<WorkersAiClient["recordOwnKeyUsage"]>
+		>(async () => {});
+		return {
+			recordOwnKeyUsage,
+			client: {
+				env: NO_TEDIX_ROUTE,
+				ownKeyFromProviders,
+				authorize,
+				recordOwnKeyUsage,
+			} satisfies WorkersAiClient,
+		};
+	}
+
+	it("runs on the tenant's account and key and records tenant-paid usage", async () => {
+		const fetchSpy = vi.fn(async (_url: string, _init?: RequestInit) =>
+			Response.json({
+				choices: [{ message: { content: "hi" }, finish_reason: "stop" }],
+				usage: { prompt_tokens: 7, completion_tokens: 3 },
+			}),
+		);
+		vi.stubGlobal("fetch", fetchSpy);
+		const authorize = vi.fn<WorkersAiAuthorize>(async () => ({
+			ownKey: {
+				execution: tenantExecution,
+				executionId: "execution-1",
+				organizationId: "org-1",
+				applyCredential: (headers) =>
+					headers.set("authorization", "Bearer tenant-token"),
+			},
+		}));
+		const { client: own, recordOwnKeyUsage } = client(authorize);
+		const result = await callWorkersAi(own, MODEL, {
+			messages: [{ role: "user", content: "hello" }],
+		});
+		expect(result.text).toBe("hi");
+		expect(authorize.mock.calls[0]![0].execution).toMatchObject({
+			provider: "workers-ai",
+			requestModel: MODEL,
+			gatewayAccountId: "platform-account",
+			transportKind: "workers-ai-binding",
+		});
+		expect(fetchSpy).toHaveBeenCalledOnce();
+		const [url, init] = fetchSpy.mock.calls[0]!;
+		expect(url).toBe(
+			"https://api.cloudflare.com/client/v4/accounts/tenantaccount1/ai/v1/chat/completions",
+		);
+		const headers = new Headers(init?.headers);
+		expect(headers.get("authorization")).toBe("Bearer tenant-token");
+		expect(headers.has("cf-aig-authorization")).toBe(false);
+		expect(recordOwnKeyUsage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				organizationId: "org-1",
+				executionId: "execution-1",
+				usage: { promptTokens: 7, completionTokens: 3 },
+			}),
+		);
+	});
+
+	it("stops unsent when admission keeps the call on Tedix's account", async () => {
+		const fetchSpy = vi.fn();
+		vi.stubGlobal("fetch", fetchSpy);
+		const { client: tedix, recordOwnKeyUsage } = client(async () => ({}));
+		await expect(callWorkersAi(tedix, MODEL, { messages: [] })).rejects.toThrow(
+			"only on the organization's own key",
+		);
+		expect(fetchSpy).not.toHaveBeenCalled();
+		expect(recordOwnKeyUsage).not.toHaveBeenCalled();
+	});
+
+	it("never reaches admission without a Tedix route or an own key", async () => {
+		const authorize = vi.fn<WorkersAiAuthorize>(async () => ({}));
+		await expect(
+			callWorkersAi(client(authorize, false).client, MODEL, { messages: [] }),
+		).rejects.toThrow("env.AI binding is missing");
+		expect(authorize).not.toHaveBeenCalled();
 	});
 });

@@ -59,9 +59,12 @@ export function kernelWorkersAiClient(
 	env: KernelWorkersAiEnv,
 	context?: KernelGatewayContext | string,
 	billingSource?: BillingUsageSource,
+	/** The organization's own Workers AI key on Providers pays this model. */
+	ownKeyFromProviders = false,
 ): WorkersAiClient {
 	return {
 		env,
+		ownKeyFromProviders,
 		recordOwnKeyUsage: async ({
 			organizationId,
 			executionId,

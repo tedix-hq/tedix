@@ -119,6 +119,7 @@ function admittedTurnModel(env: WorkspaceEnv, plan: TurnPlan): ModelPort {
 		plan.modelId,
 		plan.supportsImages,
 		plan.gatewayBaseUrl,
+		plan.ownKey,
 	);
 }
 
@@ -136,6 +137,7 @@ export function admittedBackgroundModel(
 		...plan,
 		modelId: route.modelId,
 		gatewayBaseUrl: route.gatewayBaseUrl,
+		ownKey: route.ownKey,
 		supportsImages: false,
 	});
 }

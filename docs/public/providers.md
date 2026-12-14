@@ -122,8 +122,10 @@ on that key. Each move is written to the organization's audit log as
    - **Azure OpenAI**: the **Endpoint**, the **Deployment**, and the
      **API key**. Add the **Base model ID** if it differs from the deployment
      name.
-   - **Cloudflare Workers AI**: the **Account id** and an **API token**. Tedix
-     tests this key, but chat does not use Workers AI keys yet.
+   - **Cloudflare Workers AI**: the **Account id** and an **API token**. Calls
+     to fixed Workers AI models, such as `@cf/openai/gpt-oss-120b`, then run
+     on your Cloudflare account with your token. Auto Router calls still run
+     on Tedix's account and use Tedix credits.
 5. Save. Tedix stores the key encrypted and makes one short test call.
    The call goes straight to the key's vendor, account and region, and
    your key pays for it. It counts toward the provider's monthly spend
