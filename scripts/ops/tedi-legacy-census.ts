@@ -28,7 +28,6 @@ const PREDICATES = [
 	"maintenanceLegacyUncancelled",
 	"declaredScheduleRows",
 	"preCutoverFacetHistory",
-	"legacyFacetWakeRows",
 ] as const;
 type Counts = Record<(typeof PREDICATES)[number], number>;
 
@@ -46,7 +45,6 @@ interface CensusPage {
 	lifecycleStarted: number;
 	partial: number;
 	counts: Counts;
-	legacyFacetWakeRowCount: number;
 	union: number;
 	unreadableByPredicate: Counts;
 	facets: { inspected: number; unreadable: number };
@@ -233,7 +231,6 @@ export function addPage(total: CensusPage, page: CensusPage): void {
 		"inert",
 		"lifecycleStarted",
 		"partial",
-		"legacyFacetWakeRowCount",
 		"union",
 	] as const)
 		total[key] += page[key];
@@ -272,7 +269,6 @@ async function main() {
 		lifecycleStarted: 0,
 		partial: 0,
 		counts: emptyCounts(),
-		legacyFacetWakeRowCount: 0,
 		union: 0,
 		unreadableByPredicate: emptyCounts(),
 		facets: { inspected: 0, unreadable: 0 },
@@ -290,12 +286,7 @@ async function main() {
 			if (
 				!response?.ok ||
 				!response.page ||
-				response.page.requested !== ids.length ||
-				!Number.isSafeInteger(response.page.legacyFacetWakeRowCount) ||
-				!Number.isSafeInteger(response.page.counts?.legacyFacetWakeRows) ||
-				!Number.isSafeInteger(
-					response.page.unreadableByPredicate?.legacyFacetWakeRows,
-				)
+				response.page.requested !== ids.length
 			)
 				throw new Error("unexpected census response");
 			addPage(total, response.page);

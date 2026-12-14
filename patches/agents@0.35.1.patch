@@ -41,35 +41,7 @@
  	}
  	/** One job's current row when it still exists and is still due. */
  	dueRow(id, nowMs) {
-@@ -2006,7 +2006,26 @@
- * whether any wake moved.
- */
- function _facetWakesDueNow() {
--	if (!_classPrivateFieldGet2(_jobQueue, this).hasJobs()) return false;
-+	const queue = _classPrivateFieldGet2(_jobQueue, this);
-+	if (!queue.hasJobs()) return false;
-+	// Keep wakes armed by Tedix's pre-0.35 facet alarm transport across deploys.
-+	const legacyOwner = "dynamic-agents";
-+	const legacyPrefix = "cf-agents:facet-lifecycle:";
-+	const legacyWakes = queue.list(legacyOwner).filter((job) => job.fn === "facet-lifecycle-alarm" && job.id.startsWith(legacyPrefix));
-+	if (legacyWakes.length) _classPrivateFieldGet2(_ctx, this).storage.transactionSync(() => {
-+		for (const job of legacyWakes) {
-+			const key = job.id.slice(legacyPrefix.length);
-+			const owner = facetWakeOwner(key);
-+			const id = facetWakeJobId(key);
-+			if (!queue.get(owner, id)) queue.push(owner, {
-+				id,
-+				fn: "wake",
-+				time: job.time,
-+				payload: { key, data: JSON.stringify(job.payload.ownerPath), stamp: 0 }
-+			});
-+			queue.cancel(legacyOwner, job.id);
-+		}
-+	});
- 	const now = Date.now();
- 	const prefix = `${FACET_WAKE}:`;
- 	const rows = _classPrivateFieldGet2(_ctx, this).storage.sql.exec(`SELECT capability, time FROM cf_agents_jobs
-@@ -2398,4 +2417,4 @@
+@@ -2398,4 +2398,4 @@
  //#endregion
  export { setLifecycleRouteTransport as a, setLifecycleHostInvoker as i, forgetFacetWakes as n, abortWithoutAlarmRetry as o, setLifecycleEventSink as r, Lifecycle as t };
  

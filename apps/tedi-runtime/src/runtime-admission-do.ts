@@ -559,7 +559,7 @@ export class RuntimeAdmissionDO {
 				if (
 					this.storage.sql
 						.exec(
-							"SELECT id FROM cf_agents_jobs WHERE capability LIKE 'cf:facet-wake:%' OR (capability = 'dynamic-agents' AND fn = 'facet-lifecycle-alarm') LIMIT 1",
+							"SELECT id FROM cf_agents_jobs WHERE capability LIKE 'cf:facet-wake:%' LIMIT 1",
 						)
 						.toArray().length
 				)

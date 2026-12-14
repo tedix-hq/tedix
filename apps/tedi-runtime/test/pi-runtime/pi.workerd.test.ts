@@ -872,7 +872,7 @@ describe("registered facet admission", () => {
 		}
 		expect(JSON.parse(await parent.admittedInspect()).stats.effects).toBe(1);
 	});
-	it("migrates a parked private Pi wake and dispatches it through the native root alarm", async () => {
+	it("dispatches a parked private Pi wake through the native root alarm", async () => {
 		const name = crypto.randomUUID();
 		let parent = await selected(name);
 		await parent.admittedTurn("before-wake");
@@ -889,13 +889,6 @@ describe("registered facet admission", () => {
 				)
 				.toArray();
 			expect(wake).toBeDefined();
-			// Simulate the persisted row written by the previous SDK patch.
-			state.storage.sql.exec(
-				"UPDATE cf_agents_jobs SET id=?, time=0, capability='dynamic-agents', fn='facet-lifecycle-alarm', payload=? WHERE id=?",
-				`cf-agents:facet-lifecycle:${wake!.id.slice("facet:".length)}`,
-				JSON.stringify(address),
-				wake!.id,
-			);
 		});
 		await abortAllDurableObjects();
 		parent = await selected(name);
@@ -906,13 +899,6 @@ describe("registered facet admission", () => {
 			.toBeGreaterThanOrEqual(wakeStartedAt + 60_000);
 		expect(JSON.parse(await parent.admittedInspect()).stats.requests).toBe(2);
 		await runInDurableObject(parent, async (actual, state) => {
-			expect(
-				state.storage.sql
-					.exec(
-						"SELECT id FROM cf_agents_jobs WHERE fn='facet-lifecycle-alarm'",
-					)
-					.toArray(),
-			).toHaveLength(0);
 			const unregistered = [
 				address.ownerPath[0],
 				{ className: "ConversationFacet", name: "unregistered" },
