@@ -1,0 +1,142 @@
+---
+sidebar:
+  order: 33
+title: "Chat with Home and tedis"
+topic: "Platform"
+resource_type: guide
+description: "Start a chat in Tedix OS, pick who answers, attach files, answer approval cards, steer or stop a run, and find past conversations."
+summary: "How an organization member starts and runs a chat with Home or a tedi, and how to find it again"
+read_when:
+  - Starting a chat with Home or a tedi in Tedix OS
+  - Attaching files, choosing a model, or answering an approval card in chat
+  - Stopping, steering or finding an earlier conversation
+visibility: public
+---
+
+# Chat with Home and tedis
+
+Chat is where you ask your organization's agents for help. **Home** is the
+default agent for your organization. It picks the right help for your request.
+A **tedi** is a named agent your organization has set up for a specific job,
+such as checking orders or drafting replies. You can send a message to Home or
+choose a tedi yourself. An agent is an AI assistant that can use tools to carry
+out tasks under your organization's access rules.
+
+Open **Chat** in your organization's Tedix OS, or go to `/chat`. Chat needs an
+account in an organization you belong to. Your role decides which tools and
+approvals you can use.
+
+## Start a chat
+
+1. Open **Chat**. Opening `/chat` starts a new conversation.
+2. Type your request in the **Message** box. Press **Enter** to send, or
+   **Shift+Enter** for a new line.
+3. Check the name on the send-target button at the right of the box, such as
+   **Home (picks for you)** or a tedi's name. Your message goes to that agent.
+
+To start again without losing older chats, choose **New** above the
+conversation list.
+
+Each new chat is saved in your private workspace, so only you can see it
+unless you move it. You can also start a chat from a workspace; see
+[Keep chats, files and apps together in a workspace](./workspaces.md).
+
+## Pick a tedi or model
+
+- **Who answers:** Select the send-target button and choose **Home (picks for
+  you)** or one of the tedis listed. Choose a tedi when you know which one
+  should handle the job. Wait for the button to show a name before you send;
+  it reads **Loading…** until your organization's list is ready.
+- **Which model:** Open the model menu next to the send button. Starred models
+  are your favorites. Models that are unavailable are listed separately. Your organization's plan and
+  limits still apply; see [Check credits, plans and usage](./credits-and-billing.md).
+- **Who sees the chat:** The tedi's answers and any approvals appear in the
+  same conversation, so you can review them in one place.
+
+## Attach files
+
+Select **+** (Composer options) and choose **Attach files**. You can also
+drop files onto the message box. A message can include up to 5 attachments.
+Each file shows its name with an **×** button; select it to remove the file
+before you send.
+
+Inside a workspace, the file button uploads a file to that workspace and adds
+a link to your message. Some models cannot read images. If the send button is
+unavailable after you attach an image, choose another model or remove the
+image.
+
+The **+** menu also lets you **Use a skill…**, **Read from connected app**, or
+ask for **Create document**, **Create sheet** or **Create presentation**. Each
+of these adds a sentence to your message so you can add your own details
+before you send.
+
+## Answer an approval card
+
+When an agent needs permission for an action, a yellow card appears in the
+conversation. It names the action, the tedi or Home that asked, and when the
+request expires. Open **Details** to see the exact arguments before you decide.
+
+- **Approve** allows this one action. The agent continues.
+- **Reject** stops the action. The agent is told you declined.
+- **Decide for me** appears on some requests. Use it only when you are happy
+  for the decision to be handled for you; the decision is still recorded with
+  the request.
+- **Always allow this session** appears for some actions. It allows the same
+  kind of action for the rest of this browser session only. It is not kept
+  after you sign out.
+
+If a card says **Your account cannot decide this approval**, ask an owner or
+admin in your organization to review it. Sign-in and consent requests are
+always for you, never for an agent.
+
+The decision is saved with the request. To check what happened afterward, open
+the linked Work Item or see [Answer what needs you](./needs-you.md) and
+[Review who did what in the audit log](./audit-log.md).
+
+## Stop, steer or retry a run
+
+While an agent is working, the send button becomes a **Stop** button. Select it
+to stop the run. It shows **Stopping** while the stop is in progress.
+
+To change direction, type a new message while the run is still going and send
+it. The box then reads **Queue steering message**, and your text is delivered
+to the agent as an update to the run. Use this to correct a detail, not to
+start a new topic; for a new topic, wait for the run to end or stop it first.
+
+If a run fails, a **Retry** control appears on that run.
+
+## Find past conversations
+
+- **Search:** Type in the search box above the conversation list. Search looks
+  at titles and, for workspace chats, at the words in your messages.
+- **Older chats:** Select **Show older conversations** at the bottom of the
+  list.
+- **Archived chats:** Open the list's options menu (⋯) and choose **Show
+  archived**. Select a chat's menu and choose **Restore** to bring it back.
+- **Automated chats:** Chats that an automation started, such as checks or
+  scheduled work, are hidden by default. Choose **Show automated chats** to see
+  them.
+- **Other workspaces:** Chats you took part in inside your other workspaces are
+  listed with your chats.
+
+Each chat's menu also has these actions:
+
+- **Rename** from the pencil icon in the chat header.
+- **Pin** or **Unpin** to keep a chat at the top.
+- **Copy link** to copy a link that opens that chat.
+- **Download as Markdown** to save a copy of the messages.
+- **Move to…** to move a workspace chat to another workspace you can use.
+- **Archive** to hide a chat without deleting it.
+- **Delete** to remove a chat and its messages. This cannot be undone. Files
+  saved in a workspace stay there.
+
+Home's main conversation cannot be deleted or archived.
+
+## Related guides
+
+- [Answer what needs you](./needs-you.md) for approvals and questions that
+  wait in Work.
+- [Add and manage tedis on the Team page](./team.md) for setting up tedis.
+- [See what an agent may do and who approves](./workers-and-governance.md) for
+  permissions.
+- [Look up Tedix terms](./concepts.md) for the words used here.
