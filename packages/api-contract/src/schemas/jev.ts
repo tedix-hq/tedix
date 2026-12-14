@@ -40,14 +40,6 @@ export const JevSettingsSchema = z.strictObject({
 			contextRanking: z
 				.strictObject({
 					enabled: z.boolean().default(true),
-					minConfidence: z
-						.number()
-						.min(0.5)
-						.max(1)
-						.optional()
-						.describe(
-							"Legacy v1 field retained for stored policy; not an applicability threshold.",
-						),
 					minApplicability: z.number().min(0.5).max(1).default(0.6),
 					maxCandidates: z.number().int().min(1).max(40).default(40),
 				})
@@ -55,14 +47,6 @@ export const JevSettingsSchema = z.strictObject({
 			skillRanking: z
 				.strictObject({
 					enabled: z.boolean().default(true),
-					minConfidence: z
-						.number()
-						.min(0.5)
-						.max(1)
-						.optional()
-						.describe(
-							"Legacy v1 field retained for stored policy; not an applicability threshold.",
-						),
 					minApplicability: z.number().min(0.5).max(1).default(0.6),
 					maxCandidates: z.number().int().min(1).max(40).default(40),
 				})

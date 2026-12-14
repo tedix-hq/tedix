@@ -69,8 +69,6 @@ export interface RowDependentTarget {
 	 * pack); dependents that need tenant scope are skipped without it.
 	 */
 	orgId?: string | null;
-	/** The tedi's current slug; matches legacy slug-based org settings. */
-	slug?: string | null;
 }
 
 export interface RowDependent {
@@ -124,7 +122,6 @@ async function listTediDependents(
 	db: DbQueryClient,
 	orgId: string,
 	tediId: string,
-	tediSlug: string | null,
 ): Promise<RowDependent[]> {
 	const osWorkspaces = coreTable(db, d1OsWorkspaces);
 	const projects = coreTable(db, d1Projects);
@@ -317,9 +314,7 @@ async function listTediDependents(
 		stewardship?.workKindStewards ?? {},
 	).filter(([, stewardId]) => stewardId === tediId);
 	const ownedChannel = metadata?.ownedChannel;
-	const isChannelPublisher =
-		ownedChannel?.publisherTediId === tediId ||
-		(tediSlug !== null && ownedChannel?.publisherTediSlug === tediSlug);
+	const isChannelPublisher = ownedChannel?.publisherTediId === tediId;
 	if (stewardedProjectIds.length > 0 || stewardedKindEntries.length > 0) {
 		const stewardedProjects = (
 			await Promise.all(
@@ -1122,12 +1117,7 @@ export async function listRowDependents(
 	switch (target.kind) {
 		case "tedi": {
 			if (!target.orgId) return [];
-			return listTediDependents(
-				db,
-				target.orgId,
-				target.id,
-				target.slug ?? null,
-			);
+			return listTediDependents(db, target.orgId, target.id);
 		}
 		case "project": {
 			if (!target.orgId) return [];

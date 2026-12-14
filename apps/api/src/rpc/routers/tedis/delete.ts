@@ -255,7 +255,6 @@ export const deleteTediProcedure = authedTedisOs.delete
 				kind: "tedi",
 				id: tedi.id,
 				orgId: tedi.organizationId,
-				slug: tedi.slug,
 				noun: "tedi",
 				action: "retired",
 			},

@@ -322,7 +322,6 @@ export function inventoryOwnerDeletion(
 						kind: "tedi",
 						id: tedi.id,
 						orgId: tedi.organizationId,
-						slug: tedi.slug,
 					})
 				).map(({ key, blocksArchive }) => ({
 					kind: "dependent",

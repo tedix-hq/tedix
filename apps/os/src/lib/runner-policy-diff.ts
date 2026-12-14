@@ -74,18 +74,7 @@ export function diffRunnerPolicies(
 
 	lines.push(...diffRunnerProviders(previous, next));
 
-	// 2. Compare who picks the model
-	const decideLabel = (decide: string) =>
-		decide === "clef" ? "Tedix picks" : "Rules only";
-	const prevDecide = previous.routing.decide ?? "clef";
-	const nextDecide = next.routing.decide ?? "clef";
-	if (prevDecide !== nextDecide) {
-		lines.push(
-			`Decision mode: ${decideLabel(prevDecide)} → ${decideLabel(nextDecide)}`,
-		);
-	}
-
-	// 3. Compare enabled runners
+	// 2. Compare enabled runners
 	const prevRunners = new Set(previous.runners);
 	const nextRunners = new Set(next.runners);
 	for (const r of nextRunners) {
@@ -126,7 +115,7 @@ export function diffRunnerPolicies(
 		lines.push("Updated shared OpenCode providers and vault references");
 	}
 
-	// 4. Compare Work model pins
+	// 3. Compare Work model pins
 	const pinKey = (p: { workItemId: string; executor: string }) =>
 		`${p.workItemId}:${p.executor}`;
 	const prevPins = new Map(
@@ -156,7 +145,7 @@ export function diffRunnerPolicies(
 		}
 	}
 
-	// 5. Compare fallback order if nothing else changed or order shifted
+	// 4. Compare fallback order if nothing else changed or order shifted
 	for (const tier of ROUTING_TIERS) {
 		const prevOrder = readTierFallbackRoutes(previous, tier)
 			.map((r) => r.label)

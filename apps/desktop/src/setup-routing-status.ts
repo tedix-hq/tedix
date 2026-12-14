@@ -32,7 +32,7 @@ export interface Routing {
 	usage?: Record<string, { text: string; near: boolean }>;
 	/**
 	 * When Clef picks the tool for each task: what each tool is good at, by
-	 * executor id. Absent when the rules decide or no strengths are set.
+	 * executor id. Absent when fewer than two tools have strengths.
 	 */
 	clef?: { tool: string; strengths: string }[];
 }
@@ -110,7 +110,7 @@ async function readRouting(): Promise<void> {
 	try {
 		const parsed = JSON.parse(result.output) as {
 			path?: unknown;
-			policy?: { rules?: unknown; decide?: unknown; tools?: unknown };
+			policy?: { rules?: unknown; tools?: unknown };
 			tools?: unknown;
 		};
 		const parsedTools = Array.isArray(parsed.tools) ? parsed.tools : [];
@@ -180,10 +180,7 @@ async function readRouting(): Promise<void> {
 						: "",
 			}))
 			.filter((entry) => entry.strengths);
-		const clef =
-			parsed.policy?.decide !== "rules" && strengths.length >= 2
-				? strengths
-				: undefined;
+		const clef = strengths.length >= 2 ? strengths : undefined;
 		routing = rules.length
 			? {
 					rules,

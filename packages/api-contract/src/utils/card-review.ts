@@ -221,7 +221,6 @@ export function sourceParts(text: string): { label: string; links: string[] } {
 }
 
 export type ReviewCard = {
-	scheduleDates?: string[];
 	metadata?: Record<string, string>;
 	key: string;
 	sourceIndex: number;

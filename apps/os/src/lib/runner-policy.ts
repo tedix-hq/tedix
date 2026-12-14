@@ -61,17 +61,6 @@ export function toggleDirectRunner(
 	return organizationRunnerPolicySchema.parse(cloned);
 }
 
-export function updateClefDecisionSettings(
-	policy: OrganizationRunnerPolicy,
-	next: {
-		decide?: "clef" | "rules";
-	},
-): OrganizationRunnerPolicy {
-	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
-	if (next.decide !== undefined) cloned.routing.decide = next.decide;
-	return organizationRunnerPolicySchema.parse(cloned);
-}
-
 export function updateOrganizationSupervisionSettings(
 	policy: OrganizationRunnerPolicy,
 	next: {

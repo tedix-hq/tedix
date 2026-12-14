@@ -238,13 +238,8 @@ export async function verifyOwnedChannelAuthorizationProof(
 /** An organization's owned-channel settings from `metadata.ownedChannel`. */
 export interface OrganizationOwnedChannel {
 	channel: string;
-	/**
-	 * The configured publisher tedi's stable id. Slug-only legacy configs are
-	 * resolved to the id of the active tedi holding that slug here, so callers
-	 * never match on a slug a retirement can release.
-	 */
+	/** The configured publisher tedi's stable id. */
 	publisherTediId: string | null;
-	publisherTediSlug: string | null;
 	collection: string | null;
 	locales: string[];
 }
@@ -280,27 +275,9 @@ export async function getOrganizationOwnedChannel(
 		typeof row?.config === "string" ? recordFromDbJson(row.config) : null;
 	const channel = trimmedText(config?.channel);
 	if (!config || !channel) return null;
-	const publisherTediSlug = trimmedText(config.publisherTediSlug);
-	let publisherTediId = trimmedText(config.publisherTediId);
-	if (!publisherTediId && publisherTediSlug) {
-		const tedis = coreTable(db, d1Tedis);
-		const [publisher] = await db
-			.select({ id: tedis.id })
-			.from(tedis)
-			.where(
-				and(
-					eq(tedis.organizationId, organizationId),
-					eq(tedis.slug, publisherTediSlug),
-					eq(tedis.status, "active"),
-				),
-			)
-			.limit(1);
-		publisherTediId = publisher?.id ?? null;
-	}
 	return {
 		channel,
-		publisherTediId,
-		publisherTediSlug,
+		publisherTediId: trimmedText(config.publisherTediId),
 		collection: trimmedText(config.collection),
 		locales: Array.isArray(config.locales)
 			? config.locales.flatMap((locale) => trimmedText(locale) ?? [])

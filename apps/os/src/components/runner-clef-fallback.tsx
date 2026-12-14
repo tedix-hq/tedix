@@ -28,16 +28,13 @@ export function ClefAndFallbackSection({
 	policy,
 	canEdit,
 	busy,
-	onUpdateClef,
 	onMoveRoute,
 }: {
 	policy: OrganizationRunnerPolicy;
 	canEdit: boolean;
 	busy: boolean;
-	onUpdateClef: (next: { decide?: "clef" | "rules" }) => void;
 	onMoveRoute: (tier: RoutingTier, fromIndex: number, toIndex: number) => void;
 }) {
-	const decide = policy.routing.decide ?? "clef";
 	const [selectedTier, setSelectedTier] = useState<RoutingTier>("general");
 	const routes = readTierFallbackRoutes(policy, selectedTier);
 
@@ -51,38 +48,11 @@ export function ClefAndFallbackSection({
 					<SectionDescription>
 						Tedix picks the available model with the best measured success rate.
 						Cost breaks ties. Until there are enough results, it uses the routing
-						profile&apos;s default. The fallback order applies when you choose
-						fallback rules only.
+						profile&apos;s default.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent className="grid gap-4">
-				<div className="flex flex-wrap items-center gap-4">
-					<div className="grid gap-1">
-						<Text as="span" role="label" weight="medium">
-							Decision maker
-						</Text>
-						{canEdit ? (
-							<SegmentedControl<"clef" | "rules">
-								ariaLabel="Decision maker"
-								compact
-								value={decide}
-								options={[
-									{ value: "clef", label: "Tedix picks" },
-									{ value: "rules", label: "Fallback rules only" },
-								]}
-								onValueChange={(next) =>
-									!busy && onUpdateClef({ decide: next })
-								}
-							/>
-						) : (
-							<Text as="span" role="body">
-								{decide === "clef" ? "Tedix picks" : "Fallback rules only"}
-							</Text>
-						)}
-					</div>
-				</div>
-
 				<div className="grid gap-2">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<Text as="h4" role="control" weight="medium" tone="strong">

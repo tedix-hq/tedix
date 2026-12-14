@@ -113,7 +113,6 @@ const SAMPLE_RUNNER_POLICY: OrganizationRunnerPolicy = {
 		version: 1,
 		nearLimitPercent: 10,
 		signalMaxAgeMs: 300_000,
-		decide: "clef",
 		tools: {
 			t3: {
 				strengths:

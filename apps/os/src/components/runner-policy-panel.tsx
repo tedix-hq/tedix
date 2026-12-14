@@ -35,7 +35,6 @@ import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import {
 	TIER_LABELS,
 	toggleDirectRunner,
-	updateClefDecisionSettings,
 	updateOrganizationSupervisionSettings,
 } from "@/lib/runner-policy";
 import { diffRunnerPolicies } from "@/lib/runner-policy-diff";
@@ -292,9 +291,6 @@ export function RunnerPolicyPanel({
 						policy={activePolicy}
 						canEdit={canEdit}
 						busy={saveMutation.isPending}
-						onUpdateClef={(next) =>
-							commitPolicy(updateClefDecisionSettings(activePolicy, next))
-						}
 						onMoveRoute={(tier, fromIndex, toIndex) =>
 							commitPolicy(
 								moveTierFallbackRoute(activePolicy, tier, fromIndex, toIndex),

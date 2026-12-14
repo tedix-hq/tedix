@@ -76,7 +76,7 @@ const GATEWAY_ROUTE = {
 const DIRECT_ROUTE = { appSlug: "acme-cms", toolId: "content_publish" };
 const OWNED_CHANNEL_SETTINGS = {
 	channel: OWNED_CHANNEL,
-	publisherTediSlug: PUBLISHER_SLUG,
+	publisherTediId: SUBJECT,
 	collection: "posts",
 	locales: ["en"],
 };
@@ -988,7 +988,7 @@ describe("Work Item owned-channel authorization — real SQLite", () => {
 			reason: "no_current_user_authorization",
 		});
 		sqlite?.exec(
-			`UPDATE organizations SET metadata = json_set(json_remove(metadata, '$.ownedChannel.publisherTediSlug'), '$.ownedChannel.collection', 'posts')`,
+			`UPDATE organizations SET metadata = json_set(json_remove(metadata, '$.ownedChannel.publisherTediId'), '$.ownedChannel.collection', 'posts')`,
 		);
 		await expect(
 			resolveWorkItemAuthorization(db, ownedChannelCall),
@@ -1439,8 +1439,10 @@ describe("Work Item owned-channel authorization — real SQLite", () => {
 					.run(leafId);
 			} else if (mutation === "non-publisher") {
 				sqlite
-					.prepare("UPDATE tedis SET slug = 'cto' WHERE id = ?")
-					.run(SUBJECT);
+					.prepare(
+						"UPDATE organizations SET metadata = json_set(metadata, '$.ownedChannel.publisherTediId', 'tedi-other') WHERE id = ?",
+					)
+					.run(ORG);
 			} else {
 				await db.insert(workItems).values({
 					id: "child-1",
@@ -1463,10 +1465,7 @@ describe("Work Item owned-channel authorization — real SQLite", () => {
 				resolveWorkItemAuthorization(db, ownedChannelCall),
 			).resolves.toMatchObject({
 				approved: false,
-				reason:
-					mutation === "non-publisher"
-						? "owned_channel_not_configured"
-						: "no_active_tedi_leaf",
+				reason: "no_active_tedi_leaf",
 			});
 		}
 	});

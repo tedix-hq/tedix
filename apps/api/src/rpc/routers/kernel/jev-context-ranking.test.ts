@@ -149,7 +149,7 @@ describe("Jev context selection boundary", () => {
 			{
 				jev: {
 					enabled: true,
-					purposes: { contextRanking: { enabled: true, minConfidence: 0 } },
+					purposes: { contextRanking: { enabled: true, minApplicability: 0 } },
 				},
 			},
 		]) {

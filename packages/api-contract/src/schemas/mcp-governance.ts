@@ -268,12 +268,6 @@ export const SetOrganizationAutoApprovalInputSchema = z.discriminatedUnion(
 export const OwnedChannelNameSchema = z.string().trim().min(1).max(200);
 /** Content collection an owned-channel receipt covers, for example `posts`. */
 export const OwnedChannelCollectionSchema = z.string().trim().min(1).max(100);
-/** Slug of the tedi an organization lets publish to its owned channel. */
-export const OwnedChannelPublisherSlugSchema = z
-	.string()
-	.trim()
-	.min(1)
-	.max(100);
 /** Id of the tedi an organization lets publish to its owned channel. */
 export const OwnedChannelPublisherTediIdSchema = z.uuid();
 

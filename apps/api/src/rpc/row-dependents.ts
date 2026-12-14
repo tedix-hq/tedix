@@ -22,8 +22,6 @@ export async function assertRowDependentsClear(
 		id: string;
 		/** The row's own organization; falls back to the caller's org. */
 		orgId?: string | null;
-		/** The tedi's current slug, for legacy slug-based org settings. */
-		slug?: string | null;
 		/** What the row is called in the refusal, e.g. "tedi" or "project". */
 		noun: string;
 		/** What was attempted, e.g. "archived" or "retired". */
@@ -54,7 +52,6 @@ export async function assertRowDependentsClear(
 			kind: target.kind,
 			id: target.id,
 			orgId,
-			slug: target.slug ?? null,
 		},
 		readGrantCount,
 	);

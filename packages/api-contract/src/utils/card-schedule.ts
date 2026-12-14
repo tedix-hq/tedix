@@ -43,7 +43,6 @@ export function calendarDay(date: Date, timeZone?: string) {
 function cardDates(
 	card: object,
 	match: (name: string) => boolean,
-	includeLegacy = false,
 ): string[] {
 	const fields = (value: object) =>
 		Object.entries(value)
@@ -53,13 +52,7 @@ function cardDates(
 		"metadata" in card && card.metadata && typeof card.metadata === "object"
 			? card.metadata
 			: {};
-	const dates =
-		includeLegacy &&
-		"scheduleDates" in card &&
-		Array.isArray(card.scheduleDates)
-			? card.scheduleDates
-			: [];
-	return [...fields(card), ...fields(metadata), ...dates]
+	return [...fields(card), ...fields(metadata)]
 		.filter(
 			(value): value is string =>
 				typeof value === "string" &&
@@ -70,7 +63,7 @@ function cardDates(
 }
 
 export function cardScheduleDates(card: object): string[] {
-	return cardDates(card, isCardScheduleField, true);
+	return cardDates(card, isCardScheduleField);
 }
 
 /** Date-only values are local calendar dates; timestamps use the viewer's timezone. */
@@ -113,7 +106,6 @@ export function factoryCardDeadline(card: {
 	dueAt?: string | null;
 	dueDate?: string | null;
 	deadline?: string | null;
-	scheduleDates?: string[];
 	metadata?: Record<string, unknown>;
 	action: string | null;
 	why: string;
@@ -123,9 +115,6 @@ export function factoryCardDeadline(card: {
 		DEADLINE_FIELDS.has(normalizedField(name)),
 	);
 	if (structured.length) return structured.sort()[0]!;
-	// Legacy untyped dates can supply a deadline, but never hide a card.
-	const legacy = cardDates(card, () => false, true);
-	if (legacy.length) return legacy.sort()[0]!;
 	const sourceDate = new Date(card.runCreatedAt);
 	if (!Number.isFinite(sourceDate.getTime())) return null;
 	const dates = new Set<string>();

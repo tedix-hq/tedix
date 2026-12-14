@@ -565,7 +565,7 @@ for (const store of ["d1", "postgres"] as const)
 						},
 						ownedChannel: {
 							channel: "test",
-							publisherTediSlug: "publisher",
+							publisherTediId: "publisher",
 							collection: "posts",
 							locales: ["en"],
 						},

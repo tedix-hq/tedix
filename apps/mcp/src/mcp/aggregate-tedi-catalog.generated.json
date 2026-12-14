@@ -9050,10 +9050,6 @@
 											]
 										}
 									},
-									"decide": {
-										"type": "string",
-										"enum": ["clef", "rules"]
-									},
 									"routeOffer": {
 										"type": "string",
 										"enum": ["rules", "shadow", "all"]
@@ -9200,14 +9196,6 @@
 											"required": ["strengths"],
 											"additionalProperties": false
 										}
-									},
-									"decideModel": {
-										"type": "string",
-										"enum": [
-											"typesafe/jev",
-											"@cf/cloudflare/clef",
-											"@cf/cloudflare/clef-flash"
-										]
 									},
 									"opencodeModel": {
 										"type": "string",
