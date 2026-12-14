@@ -56,6 +56,39 @@ export interface AppCode {
 	otherDraftCount?: number;
 }
 
+/** A pending change to an app that this conversation did not make. */
+export interface WaitingAppChange {
+	proposalId: string;
+	sequence: number;
+	/** Where it was made, as a person would say it. */
+	madeIn: "another chat" | "a skill run" | "a coding agent" | "Code";
+	/** "approved" was accepted on its card but not published yet. */
+	status: "waiting" | "approved";
+	/** The app has a newer version than the one this change was made on. */
+	outOfDate: boolean;
+	/** Files the change adds, edits or removes, compared with its own starting version. */
+	files: string[];
+	updatedAt: string;
+}
+
+/** A file the change and the newer app version both edited. */
+export interface AppChangeConflict {
+	path: string;
+	/** The file as the change found it; absent when the change added it. */
+	original?: string;
+	/** The file as the change left it; absent when the change removed it. */
+	changed?: string;
+	/** The file in the current version; the draft keeps this text until you re-apply the change. */
+	current?: string;
+}
+
+export interface TakenOverAppChange extends AppCode {
+	proposalId: string;
+	sequence: number;
+	/** Files kept at the current version because both sides edited them. */
+	conflicts: AppChangeConflict[];
+}
+
 export interface AppVersion {
 	revision: number;
 	revisionId: string;
@@ -400,6 +433,14 @@ export interface WorkspaceDataPort {
 		input: EditAppFilesInput & { actorId: string },
 	): Promise<AppCode>;
 	publishAppDraft(input: PublishAppDraft): Promise<CreatedApp>;
+	/** Pending changes to an app made outside this conversation. */
+	listWaitingAppChanges(input: { appId: string }): Promise<WaitingAppChange[]>;
+	/** Moves one waiting change into this conversation's draft on the current version. */
+	takeOverAppChange(input: {
+		appId: string;
+		proposalId: string;
+		expectedSequence: number;
+	}): Promise<TakenOverAppChange>;
 	/** The steps an app declares, with their input shape and effect. */
 	listAppOperations(input: ListAppOperations): Promise<AppOperations>;
 	/** Runs one declared app step as the person who sent the turn. */

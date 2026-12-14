@@ -510,6 +510,13 @@ export function buildWorkspaceBindings(
 			return { ...page, truncated: false, nextOffset: null };
 		},
 		publishDraft: (input: PublishAppDraft) => data.publishAppDraft(input),
+		waitingChanges: (input: { appId: string }) =>
+			data.listWaitingAppChanges(input),
+		takeOver: (input: {
+			appId: string;
+			proposalId: string;
+			expectedSequence: number;
+		}) => data.takeOverAppChange(input),
 		editFile: (input: {
 			appId: string;
 			path: string;
@@ -1132,6 +1139,7 @@ export function buildWorkspaceBindings(
 				versions: { riskTier: "read", blastRadius: "none" },
 				readFile: { riskTier: "read", blastRadius: "none" },
 				grep: { riskTier: "read", blastRadius: "none" },
+				waitingChanges: { riskTier: "read", blastRadius: "none" },
 				// The name and source check; the save itself is the gate above.
 				create: {
 					resource: "app_check",
@@ -1160,6 +1168,12 @@ export function buildWorkspaceBindings(
 					blastRadius: "single_resource",
 				},
 				restoreVersion: {
+					resource: "app_draft",
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+				// Moves a waiting change into this chat's draft; publishing it is decided as usual.
+				takeOver: {
 					resource: "app_draft",
 					riskTier: "bounded_write",
 					blastRadius: "single_resource",

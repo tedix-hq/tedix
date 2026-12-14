@@ -17,6 +17,7 @@ import {
 	OsBlueprintResourceRequirementSchema,
 } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { OsCollaborationSourceKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import {
 	OsOutputKindSchema,
 	OsSheetCellSchema,
@@ -1070,6 +1071,13 @@ export const OsAppDraftContentSchema = z.strictObject({
 	manifest: OsGadgetManifestSchema,
 	files: AppRuntimeFilesSchema,
 	sourceBlueprintRevisionId: z.string().uuid().optional(),
+	/** Set when a workspace chat took this change over from where it was made. */
+	takenOver: z
+		.strictObject({
+			fromSourceKind: OsCollaborationSourceKindSchema,
+			at: z.iso.datetime(),
+		})
+		.optional(),
 });
 export type OsAppDraftContent = z.infer<typeof OsAppDraftContentSchema>;
 export const OsBlueprintAppUpdateDraftInputSchema = z.object({

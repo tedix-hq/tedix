@@ -317,6 +317,58 @@ export async function rebaseOsAppDraft(
 	return result;
 }
 
+/**
+ * Moves another source's undecided app draft into one workspace chat, on the
+ * app's current revision. The chat then edits and publishes it as its own;
+ * an earlier approval no longer counts, so a person decides again.
+ */
+export async function takeOverOsAppDraft(
+	db: DbQueryClient,
+	params: OsCollaborationProposalScope & {
+		expectedSequence: number;
+		conversationId: string;
+		baseRevisionId: string;
+		baseRevision: number;
+		content: string;
+	},
+): Promise<OsCollaborationProposalRow | undefined> {
+	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
+	const [row] = await db
+		.update(osCollaborationProposals)
+		.set({
+			content: params.content,
+			baseRevisionId: params.baseRevisionId,
+			baseRevision: params.baseRevision,
+			sourceKind: "chat",
+			sourceId: params.conversationId,
+			status: "open",
+			sequence: sql`${osCollaborationProposals.sequence} + 1`,
+			decisionRationale: null,
+			decisionEvidenceRefs: "[]",
+			decidedByKind: null,
+			decidedById: null,
+			decidedAt: null,
+			updatedAt: new Date().toISOString(),
+		})
+		.where(
+			and(
+				eq(osCollaborationProposals.organizationId, params.organizationId),
+				eq(osCollaborationProposals.id, params.proposalId),
+				eq(osCollaborationProposals.documentType, "gadget"),
+				inArray(osCollaborationProposals.status, ["open", "accepted"]),
+				eq(osCollaborationProposals.sequence, params.expectedSequence),
+				eq(osCollaborationProposals.sourceAttestationVersion, 1),
+				or(
+					ne(osCollaborationProposals.sourceKind, "chat"),
+					ne(osCollaborationProposals.sourceId, params.conversationId),
+				),
+			),
+		)
+		.returning();
+	if (row) await announceOsWorkspaceChange(db, row.workspaceId, "drafts");
+	return row;
+}
+
 type StaleProposalResult = { reason: "stale_base" };
 
 /** Compare every intervening revision, including changes later reverted. */

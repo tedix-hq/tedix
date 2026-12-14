@@ -113,6 +113,34 @@ export function createWorkspaceDataPorts(host: Host) {
 	) {
 		// The person who started the turn, also when a guest tedi answers it.
 		const started = turn ? host.turn(turn.turnId) : undefined;
+		const stageAppDraft = (
+			turn: { conversationId: string; turnId: string },
+			draft: StagedAppDraft,
+		) => {
+			host.store.put(
+				`app-draft:${turn.conversationId}:${draft.proposalId}`,
+				draft,
+			);
+			const cardKey = `app-draft-card:${draft.proposalId}`;
+			if (policy?.mode !== "auto" || host.store.get<boolean>(cardKey)) {
+				host.store.put(cardKey, true);
+				host.events.append(turn.conversationId, {
+					type: "app_draft.staged",
+					turnId: turn.turnId,
+					draft,
+				});
+				return;
+			}
+			// In Auto the agent publishes next, so no card yet. The turn
+			// shows one when it ends with this draft still unpublished.
+			const openKey = `app-draft-open:${turn.turnId}`;
+			host.store.put(openKey, [
+				...(host.store.get<StagedAppDraft[]>(openKey) ?? []).filter(
+					(open) => open.proposalId !== draft.proposalId,
+				),
+				draft,
+			]);
+		};
 		return new TenantDataPort({
 			...scope,
 			tenant: host.db(),
@@ -131,35 +159,25 @@ export function createWorkspaceDataPorts(host: Host) {
 			answeringTediId: started?.tedi_id ?? null,
 			conversationId: turn?.conversationId,
 			agentTurnId: turn?.turnId,
-			appDraftStaged: turn
-				? (draft) => {
-						host.store.put(
-							`app-draft:${turn.conversationId}:${draft.proposalId}`,
-							draft,
-						);
-						const cardKey = `app-draft-card:${draft.proposalId}`;
-						if (policy?.mode !== "auto" || host.store.get<boolean>(cardKey)) {
-							host.store.put(cardKey, true);
-							host.events.append(turn.conversationId, {
-								type: "app_draft.staged",
-								turnId: turn.turnId,
-								draft,
-							});
-							return;
+			appDraftTakenOver: turn
+				? (draft, conflicted) => {
+						// An agent that resolved conflicts never publishes on its own.
+						if (conflicted) {
+							host.store.put(`app-draft-review:${draft.proposalId}`, true);
+							host.store.put(`app-draft-card:${draft.proposalId}`, true);
 						}
-						// In Auto the agent publishes next, so no card yet. The turn
-						// shows one when it ends with this draft still unpublished.
-						const openKey = `app-draft-open:${turn.turnId}`;
-						host.store.put(openKey, [
-							...(host.store.get<StagedAppDraft[]>(openKey) ?? []).filter(
-								(open) => open.proposalId !== draft.proposalId,
-							),
-							draft,
-						]);
+						stageAppDraft(turn, draft);
 					}
 				: undefined,
+			appDraftStaged: turn ? (draft) => stageAppDraft(turn, draft) : undefined,
 			publishAppDraft: async (input) => {
-				if (!turn || !started || !policy?.personSent || policy.mode !== "auto")
+				if (
+					!turn ||
+					!started ||
+					!policy?.personSent ||
+					policy.mode !== "auto" ||
+					host.store.get<boolean>(`app-draft-review:${input.proposalId}`)
+				)
 					throw new Error("Accept and publish this draft on its chat card.");
 				const draft = await knownAppDraft(scope, turn, input);
 				if (

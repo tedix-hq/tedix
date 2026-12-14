@@ -29,7 +29,11 @@ its code runs beside the data.
    on acceptance, or discards the draft on rejection. Decisions in the app
    pane also resolve the chat card, which stays in the transcript.
    Restoring a previous revision preserves history; a moved base requires
-   rebasing before acceptance.
+   rebasing before acceptance. `env.apps.waitingChanges` lists changes made
+   elsewhere, and `env.apps.takeOver`, when a person with build access asks,
+   moves one into this conversation's draft on the current revision. Files
+   both sides edited keep the current text and return all three versions for
+   the agent to combine; such a draft always waits for its card, even in Auto.
    `env.apps.create({ name, files })` makes a new app. Its name and files
    are checked first (the same source check an app edit gets), so a card is
    shown only for an app that loads. Creating the app and granting optional

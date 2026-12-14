@@ -226,7 +226,7 @@ interface Apps {
   registerSchedule(input: { appId: string; expectedRevisionId: string; schedule: { id: string; kind: "schedule"; cron: string; method: string; args?: unknown[] } }): Promise<{ gadgetId: string; triggerId: string; name: string; enabled: false; message: string }>;
   /** Workspace resources the saved gadget may use. Match each slot to resources.list(). */
   access(input: { appId: string }): Promise<Array<{ slot: string; operations: string[] }>>;
-  /** Read this chat's draft or saved source, or an earlier revision. otherDraftCount counts pending changes from elsewhere, without exposing their files or IDs. The person reviews and publishes those in the app's Code tab; this chat cannot publish them. */
+  /** Read this chat's draft or saved source, or an earlier revision. otherDraftCount counts pending changes made elsewhere; list them with waitingChanges. */
   getCode(input: { appId: string; revisionId?: string }): Promise<AppCode>;
   /** Saved versions of this app, newest first. Read-only. */
   versions(input: { appId: string }): Promise<Array<{ revision: number; revisionId: string; current: boolean; savedAt: string; savedBy: "person" | "agent" | "automation" }>>;
@@ -240,6 +240,10 @@ interface Apps {
   writeFile(input: {appId:string; path:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number; content:string}): Promise<AppCode>;
   /** Stage an earlier version's files as this chat's draft, replacing the whole file set; settings and access stay as they are now. Publishing it saves a new version; history is kept. */
   restoreVersion(input: {appId:string; revisionId:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number}): Promise<AppCode>;
+  /** Pending changes to this app made elsewhere: in another chat, a skill run, a coding agent, or by hand in Code. files are the ones each change edits. */
+  waitingChanges(input: {appId:string}): Promise<Array<{proposalId:string; sequence:number; madeIn:"another chat"|"a skill run"|"a coding agent"|"Code"; status:"waiting"|"approved"; outOfDate:boolean; files:string[]; updatedAt:string}>>;
+  /** Only when the person asks: move one waiting change into this chat's draft on the app's current version, then edit or publish it like any draft of this chat. Needs build access and no other draft of this app in this chat. Files both the change and the current version edited keep the current text; conflicts gives the three versions of each, so re-apply the change with editFile or writeFile. Never publishes. */
+  takeOver(input: {appId:string; proposalId:string; expectedSequence:number}): Promise<AppCode & {proposalId:string; sequence:number; conflicts:Array<{path:string; original?:string; changed?:string; current?:string}>}>;
   /** Publish only this conversation's staged draft at the exact sequence last written. Auto runs for a person's own message within the workspace's configured limit; other modes wait for Accept and publish on the draft card. Read only refuses. After success, say plainly which app and changes you published and the new version. */
   publishDraft(input: {appId:string; proposalId:string; expectedSequence:number; rationale:string}): Promise<{id:string; name:string; revision:number; revisionId:string}>;
   list(options?: { status?: "active" | "archived" }): Promise<Array<{ id: string; name: string; description: string | null; status: string; updatedAt: string }>>;

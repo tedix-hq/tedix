@@ -35,6 +35,10 @@ import {
 } from "@/lib/app-runtime-drafts";
 import { relativeTime } from "@/lib/time";
 import {
+	offerWorkspaceChatDraft,
+	useWorkspaceChatDraftHost,
+} from "@/lib/workspace-chat-draft-handoff";
+import {
 	appRuntimeCodeQueryOptions,
 	collaborationProposalsQueryOptions,
 	osQueryKeys,
@@ -235,6 +239,7 @@ function AppDraftCard({
 		],
 	);
 	const baseMoved = proposal.baseRevisionId !== revision.id;
+	const chatShown = useWorkspaceChatDraftHost(workspaceId);
 	const [merged, setMerged] = useState<{
 		revisionId: string;
 		manifest: string;
@@ -348,7 +353,9 @@ function AppDraftCard({
 							: "Waiting for you"}
 				</Badge>
 				<Text as="span" role="label" tone="secondary">
-					{DRAFT_ORIGIN[proposal.sourceKind]}
+					{content.takenOver
+						? `${DRAFT_ORIGIN[content.takenOver.fromSourceKind]} · taken over in a chat`
+						: DRAFT_ORIGIN[proposal.sourceKind]}
 					{made ? ` · ${made}` : ""}
 				</Text>
 			</div>
@@ -364,19 +371,35 @@ function AppDraftCard({
 			{baseMoved && (
 				<Text as="p" role="label" tone="warning" className="m-0">
 					The app was updated after this change was suggested. Publishing still
-					works when the two touched different files. If they overlap, click
-					Update to latest to combine them, or ask the agent to make the change
-					again.
+					works when the two touched different files. If they overlap, ask an
+					agent to combine them, or combine them by hand.
 				</Text>
 			)}
 			{baseMoved && (
-				<Button
-					size="sm"
-					disabled={busy || rebase.isPending || !!mergeBlockedReason}
-					onClick={() => rebase.mutate()}
-				>
-					{rebase.isPending ? "Comparing…" : "Update to latest"}
-				</Button>
+				<div className="flex flex-wrap items-center gap-2">
+					{chatShown && (
+						<Button
+							size="sm"
+							disabled={busy || !!mergeBlockedReason}
+							onClick={() =>
+								offerWorkspaceChatDraft(
+									workspaceId,
+									`Take over suggested change ${number} of the app "${gadget.name}" (change ${proposal.id}), combine it with the current version and show me the result to publish.`,
+								)
+							}
+						>
+							Ask an agent to combine them
+						</Button>
+					)}
+					<Button
+						size="sm"
+						variant={chatShown ? "secondary" : "default"}
+						disabled={busy || rebase.isPending || !!mergeBlockedReason}
+						onClick={() => rebase.mutate()}
+					>
+						{rebase.isPending ? "Comparing…" : "Combine by hand"}
+					</Button>
+				</div>
 			)}
 			{merged && (
 				<div className="grid gap-2" aria-label="Merge review">
@@ -536,7 +559,7 @@ function AppDraftCard({
 					</AlertTitle>
 					<AlertDescription>
 						{staleBase(error)
-							? "The app changed the same files since this change was made. Click Update to latest to combine them, then publish."
+							? "The app changed the same files since this change was made. Ask an agent to combine them, or combine them by hand, then publish."
 							: errorMessage(error)}
 					</AlertDescription>
 				</Alert>

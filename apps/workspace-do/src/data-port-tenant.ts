@@ -43,6 +43,8 @@ import {
 import type {
 	AppCode,
 	AppVersion,
+	TakenOverAppChange,
+	WaitingAppChange,
 	CreateAppInput,
 	CreatedApp,
 	EditAppFilesInput,
@@ -81,6 +83,8 @@ import {
 	editAppFiles,
 	openAppDraft,
 	publishAppDraft,
+	listWaitingAppChanges,
+	takeOverAppChange,
 	listAppOperations,
 	runAppOperation,
 	readableFileTitles,
@@ -144,6 +148,8 @@ export interface TenantDataPortDeps {
 	 */
 	agentTurnId?: string;
 	appDraftStaged?: (draft: StagedAppDraft) => void;
+	/** A change this chat took over; one with conflicts always waits for its card. */
+	appDraftTakenOver?: (draft: StagedAppDraft, conflicted: boolean) => void;
 	publishAppDraft?: (input: PublishAppDraft) => Promise<CreatedApp>;
 	listAppOperations?: (input: ListAppOperations) => Promise<AppOperations>;
 	runAppOperation?: (input: RunAppOperation) => Promise<{ result: unknown }>;
@@ -441,6 +447,20 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 
 	async publishAppDraft(input: PublishAppDraft): Promise<CreatedApp> {
 		return publishAppDraft(this.host, input);
+	}
+
+	async listWaitingAppChanges(input: {
+		appId: string;
+	}): Promise<WaitingAppChange[]> {
+		return listWaitingAppChanges(this.host, input);
+	}
+
+	async takeOverAppChange(input: {
+		appId: string;
+		proposalId: string;
+		expectedSequence: number;
+	}): Promise<TakenOverAppChange> {
+		return takeOverAppChange(this.host, input);
 	}
 
 	async listAppOperations(input: ListAppOperations): Promise<AppOperations> {

@@ -14,6 +14,7 @@ import {
 	mergeOsCollaborationProposal as mergeProposal,
 	splitGadgetProposalContent,
 	updateOsCollaborationProposalPreview,
+	takeOverOsAppDraft,
 } from "./collaboration";
 
 import { createDurableSqliteFixture } from "../../test/durable-sqlite-fixture";
@@ -1108,6 +1109,37 @@ describe("app proposal stale base", () => {
 			)
 			.get() as { files: string };
 		expect(JSON.parse(code.files)).toEqual(expectedFiles);
+	});
+
+	it("moves an approved change into one chat only at its sequence and never from that chat", async () => {
+		const { db } = fixture();
+		await seedProposal(db, {
+			documentType: "gadget",
+			documentId: "gadget-1",
+			baseRevisionId: "gadget-rev-1",
+			status: "accepted",
+		});
+		const takeOver = (expectedSequence: number) =>
+			takeOverOsAppDraft(db, {
+				organizationId: "org-1",
+				proposalId: "proposal-1",
+				expectedSequence,
+				conversationId: "chat-1",
+				baseRevisionId: "gadget-rev-2",
+				baseRevision: 2,
+				content: "{}",
+			});
+		expect(await takeOver(1)).toBeUndefined();
+		expect(await takeOver(0)).toMatchObject({
+			status: "open",
+			sequence: 1,
+			sourceKind: "chat",
+			sourceId: "chat-1",
+			baseRevisionId: "gadget-rev-2",
+			decidedAt: null,
+			createdById: "ada-coding-agents",
+		});
+		expect(await takeOver(1)).toBeUndefined();
 	});
 
 	it("rebases an approved draft again when the app moved before it was published", async () => {

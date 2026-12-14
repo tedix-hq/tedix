@@ -131,8 +131,10 @@ import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { EVENT_PAGE_CHARS } from "../src/event-ledger";
 import {
 	getOsAppEditDraft,
+	getOsCollaborationProposal,
 	decideOsCollaborationProposal,
 	mergeOsCollaborationProposal,
+	proposeOsAppFileEdits,
 } from "@tedix/db/queries/os-workspaces/collaboration";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
 import {
@@ -1759,6 +1761,119 @@ describe("WorkspaceDO", () => {
 		await expect(
 			data.getAppCode({ appId: "editable", revisionId: "app-before" }),
 		).rejects.toThrow("not found in this workspace");
+	});
+
+	test("a chat takes over a coding agent's out-of-date change, keeps the newer work and leaves publishing to the card", async () => {
+		const own = { ...scope, workspaceId: crypto.randomUUID() };
+		const appId = crypto.randomUUID();
+		const { db, files } = await seedEditableApp(own, appId);
+		await privateTo(own, "u1");
+		const ws = workspace(own);
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const current = async () =>
+			(await testEnv.DB.prepare(
+				"SELECT current_revision_id AS id FROM os_gadgets WHERE id = ?",
+			)
+				.bind(appId)
+				.first<{ id: string }>())!.id;
+		const firstRevisionId = await current();
+		const manifest = {
+			entry: "tedix:runtime/v1",
+			capabilities: [],
+			config: { version: 1 },
+		};
+		const propose = (sourceKind: "agent_session" | "user", after: string) =>
+			proposeOsAppFileEdits(
+				db,
+				{
+					...own,
+					gadgetId: appId,
+					sourceKind,
+					sourceId: sourceKind === "user" ? "u1" : "codex:fictional",
+					baseRevisionId: firstRevisionId,
+					baseRevision: 1,
+					content: { manifest, files } as never,
+					edits: [{ path: "client.js", before: "Before", after }],
+					createdByKind: sourceKind === "user" ? "user" : "external_agent",
+					createdById: sourceKind === "user" ? "u1" : "fictional-agent",
+				},
+				async () => {},
+			);
+		const agentChange = await propose("agent_session", "Agent");
+		// Someone else publishes an edit to the same line first.
+		const mainline = await propose("user", "Mainline");
+		await decideOsCollaborationProposal(db, {
+			organizationId: own.organizationId,
+			proposalId: mainline.id,
+			expectedSequence: 0,
+			decision: "accepted",
+			rationale: "Accept",
+			evidenceRefs: "[]",
+			decidedByKind: "user",
+			decidedById: "u1",
+		});
+		const published = await mergeOsCollaborationProposal(db, {
+			organizationId: own.organizationId,
+			proposalId: mainline.id,
+			expectedSequence: 0,
+			revisionId: crypto.randomUUID(),
+			rationale: "Accept",
+			evidenceRefs: "[]",
+			mergedByKind: "user",
+			mergedById: "u1",
+		});
+		expect(published.ok).toBe(true);
+		const secondRevisionId = await current();
+
+		await ws.scriptModel(own, [
+			{
+				code: `export default async env => {
+			const waiting = await env.apps.waitingChanges({appId:"${appId}"});
+			if (waiting.length !== 1 || waiting[0].madeIn !== "a coding agent" || !waiting[0].outOfDate || waiting[0].files.join() !== "client.js") throw new Error("Unexpected list " + JSON.stringify(waiting));
+			const taken = await env.apps.takeOver({appId:"${appId}",proposalId:waiting[0].proposalId,expectedSequence:waiting[0].sequence});
+			const conflict = taken.conflicts[0];
+			if (taken.conflicts.length !== 1 || conflict.path !== "client.js" || !conflict.changed.includes("Agent") || !conflict.current.includes("Mainline") || !taken.files["client.js"].includes("Mainline")) throw new Error("Unexpected conflicts " + JSON.stringify(taken.conflicts));
+			const again = await env.apps.waitingChanges({appId:"${appId}"});
+			if (again.length !== 0) throw new Error("Taken change still listed as elsewhere");
+			const combined = await env.apps.editFile({appId:"${appId}",path:"client.js",expectedRevisionId:taken.revisionId,proposalId:taken.proposalId,expectedSequence:taken.sequence,before:"Mainline",after:"Mainline and Agent"});
+			return env.apps.publishDraft({appId:"${appId}",proposalId:combined.proposalId,expectedSequence:combined.sequence,rationale:"Combined"});
+		}`,
+			},
+		]);
+		const started = await sendUserTurn(ws, own, "Combine the waiting change");
+		await ws.awaitTurn(own, started.turnId, 20000);
+		const events = await ws.readEvents(own, {
+			conversationId: started.conversationId,
+		});
+		const taken = await getOsCollaborationProposal(db, {
+			organizationId: own.organizationId,
+			proposalId: agentChange.id,
+		});
+		expect(taken).toMatchObject({
+			status: "open",
+			sourceKind: "chat",
+			sourceId: started.conversationId,
+			baseRevisionId: secondRevisionId,
+			createdByKind: "external_agent",
+		});
+		const content = JSON.parse(taken!.content);
+		expect(content.files["client.js"]).toBe(
+			"export default () => 'Mainline and Agent';",
+		);
+		expect(content.takenOver.fromSourceKind).toBe("agent_session");
+		// Auto does not publish a change whose conflicts the agent resolved.
+		const publishes = await runInDurableObject(
+			ws,
+			async (_instance, state) =>
+				(await state.storage.get<unknown[]>("test:appDraftPublishes")) ?? [],
+		);
+		expect(publishes).toHaveLength(0);
+		expect(JSON.stringify(events)).toContain(
+			"Accept and publish this draft on its chat card.",
+		);
+		expect(
+			events.filter((event) => event.type === "app_draft.staged").length,
+		).toBeGreaterThan(0);
 	});
 
 	test("the agent creates a new app only after its files pass the check and the person approves", async () => {

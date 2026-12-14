@@ -515,6 +515,12 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	publishDraft(...args: unknown[]) {
 		return this.#call("publishDraft", args);
 	}
+	waitingChanges(...args: unknown[]) {
+		return this.#call("waitingChanges", args);
+	}
+	takeOver(...args: unknown[]) {
+		return this.#call("takeOver", args);
+	}
 	operations(...args: unknown[]) {
 		return this.#call("operations", args);
 	}
