@@ -13,6 +13,7 @@ import {
 	foreignKey,
 	uniqueIndex,
 	index,
+	check,
 	type AnyPgColumn,
 	type PgTable,
 } from "drizzle-orm/pg-core";
@@ -5842,6 +5843,9 @@ export const machineDevices = pgTable(
 		revokedByUserId: text("revoked_by_user_id"),
 	},
 	(t) => [
+		uniqueIndex("uq_machine_devices_active_name")
+			.on(t["orgId"], t["nameKey"])
+			.where(sql`${t["revokedAt"]} IS NULL`),
 		index("idx_machine_devices_org").on(t["orgId"], t["linkedAt"]),
 		foreignKey({
 			name: "machine_devices_org_id_organizations_id_fk",
@@ -5850,6 +5854,10 @@ export const machineDevices = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+		check(
+			"chk_machine_devices_strings",
+			sql`length(${t["name"]}) BETWEEN 1 AND 100 AND length(${t["keyHash"]}) = 64 AND (${t["linkedByName"]} IS NULL OR length(${t["linkedByName"]}) <= 200)`,
+		),
 	],
 );
 export const machineProviderProbeAuthorizations = pgTable(

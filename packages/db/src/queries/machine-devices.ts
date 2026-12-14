@@ -80,9 +80,22 @@ export async function createMachineDevice(
 			await db.insert(machineDevices).values(row);
 			return row;
 		} catch (error) {
-			if (attempt >= 2 || !/UNIQUE/i.test(String(error))) throw error;
+			if (attempt >= 2 || !isActiveNameConflict(error)) throw error;
 		}
 	}
+}
+
+function isActiveNameConflict(error: unknown): boolean {
+	for (let cause = error; cause;) {
+		if (
+			/UNIQUE constraint failed: machine_devices\.org_id, machine_devices\.name_key\b|duplicate key value violates unique constraint "uq_machine_devices_active_name"/i.test(
+				String(cause),
+			)
+		)
+			return true;
+		cause = cause instanceof Error ? cause.cause : undefined;
+	}
+	return false;
 }
 
 /** The organization's active devices, oldest link first. */

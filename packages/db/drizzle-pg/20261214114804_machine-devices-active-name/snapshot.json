@@ -1,0 +1,89 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "96c7c3d1-7b66-43e3-accc-7bb032a3a9c8",
+	"prevIds": ["273c526c-c2a4-40fa-856b-ff266f9cd0bf"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"machine_devices",
+				"uq_machine_devices_active_name"
+			],
+			"writes": [
+				"s|idx|public.uq_machine_devices_active_name",
+				"n|idx|public.uq_machine_devices_active_name",
+				"e|idx|public.uq_machine_devices_active_name",
+				"n|rel|public.uq_machine_devices_active_name"
+			],
+			"reads": [
+				"n|tbl|public.machine_devices",
+				"n|sch|public",
+				"n|col|public.machine_devices.org_id",
+				"n|col|public.machine_devices.name_key"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "machine_devices"],
+			"writes": [
+				"s|ck|public.machine_devices.chk_machine_devices_strings",
+				"n|ck|public.machine_devices.chk_machine_devices_strings",
+				"e|ck|public.machine_devices.chk_machine_devices_strings",
+				"n|con|public.machine_devices.chk_machine_devices_strings"
+			],
+			"reads": [
+				"n|tbl|public.machine_devices",
+				"n|sch|public",
+				"n|col|public.machine_devices.name",
+				"n|col|public.machine_devices.key_hash",
+				"n|col|public.machine_devices.linked_by_name"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "machine_devices",
+				"name": "uq_machine_devices_active_name",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "name_key",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"revoked_at\" IS NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "machine_devices",
+				"name": "chk_machine_devices_strings",
+				"value": "length(\"name\") BETWEEN 1 AND 100 AND length(\"key_hash\") = 64 AND (\"linked_by_name\" IS NULL OR length(\"linked_by_name\") <= 200)",
+				"entityType": "checks"
+			}
+		}
+	]
+}
