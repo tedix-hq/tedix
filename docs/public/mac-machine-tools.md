@@ -1,0 +1,158 @@
+---
+sidebar:
+  order: 17
+title: "Let tedis use your Mac"
+topic: "Guide"
+resource_type: guide
+description: "See what a tedi can read and change on your Mac, turn machine tools on or off, find the local record of what it ran, and know which rules apply."
+summary: "Machine tools: what tedis can do on a linked Mac, how to switch them off, where to see calls, and the approvals that apply"
+read_when:
+  - Deciding whether a tedi may read or edit files on your Mac
+  - Turning machine tools on or off for one Mac or for your organization
+  - Checking what a tedi ran on your Mac
+visibility: public
+---
+
+# Let tedis use your Mac
+
+A **tedi** is a Tedix assistant that does tasks for your organization. Sometimes
+a tedi needs to look at code or files that live on your Mac. **Machine tools**
+are the tools that let it do that. Each Mac you link to Tedix answers those
+calls.
+
+This guide covers the tools a tedi can use on your Mac, how to switch them
+off, where to see what it did, and which rules still apply.
+
+## What a tedi can do on your Mac
+
+Machine tools have two levels.
+
+**Read tools** are on whenever your Mac serves machine tools for your
+organization. They let a tedi:
+
+- read a file (`read_file`) and search code or find files (`search_code`,
+  `find_files`);
+- read commits and history (`list_commits`, `read_commit`);
+- read CI runs and their logs (`read_ci_runs`, `read_ci_job_log`);
+- check the state of the runner on the Mac (`read_runner_state`);
+- dispatch a Work Item (`dispatch_work_item`).
+
+Reads stay in the Git checkout the runner keeps for your organization. They do
+not open a folder you have not approved.
+
+**Write tools** change files and run commands. They are off until you
+switch them on for that Mac, and they also need your organization to allow
+them. They let a tedi:
+
+- open and close a work folder for a task (`open_workspace`, `close_workspace`);
+- write or edit a file, or apply a patch (`write_file`, `edit_file`,
+  `apply_patch`);
+- push a branch from its work folder (`push_branch`);
+- run a command, read its output and stop it (`run_command`,
+  `read_command_output`, `stop_command`).
+
+When write tools are on, a tedi can also list folders and read images
+(`list_folder`, `read_image`) in your home folder, and only while a signed-in
+person is using it. Folders outside that are refused.
+
+Commands run as you, with the rights your Mac account has, so a command can
+reach anything your account can reach. Tedix refuses the actions listed below
+even when write tools are on; this is a short list of refusals, not a sandbox.
+
+### What a tedi is never allowed to do on your Mac
+
+- Run `sudo`.
+- Run `git push` directly. Pushes go through the repository's own push command.
+- Sign in or out of a tool such as `tedix`, `gh`, `wrangler`, `npm`, `codex` or
+  `claude`. Signing in stays with you.
+- Read or change the Tedix runner's own settings and credentials.
+- Read or change credential files and stores, such as `~/.ssh`, `~/.aws`,
+  `~/.gnupg`, `~/.netrc`, `.env` files, the GitHub CLI config and the macOS
+  Keychain.
+
+## Turn machine tools on or off
+
+You can switch machine tools off in two places. Either one is enough to stop
+writes.
+
+**On one Mac.** In the Tedix Desktop app on that Mac, open **Settings → This
+Mac**, expand **Advanced**, and find **Task details**. Turn **Let tedis edit
+files and run commands** on or off. When it is off, tedis can only read. This
+setting applies to that Mac only.
+
+**For your whole organization.** In Tedix OS, open the shared supervision
+settings in the runner policy and turn off **Allow machine write tools**. When
+it is off, writes and commands are blocked on every connected Mac, whatever
+each Mac's own setting says. Only administrators can change this switch. When
+it is on, each Mac uses its own setting.
+
+Read tools stay on as long as a Mac serves machine tools for your organization.
+To stop a Mac from serving tasks, pause it in the Tedix Desktop app. Tasks run
+only while Tedix is open. For more about a Mac's agents, see
+[Computers and shared limits](./computers.md).
+
+## See what a tedi did on your Mac
+
+There are two records. They share a **call ID**, so you can match them.
+
+**On the Mac: `~/.tedix/machine-tools/audit.jsonl`.** Each line is one call the
+Mac answered, with:
+
+- `callId`: the call ID shown by `tedix machines calls`;
+- `tool`: the tool name, for example `run_command`;
+- `inputSha256`: a hash of the input. The input itself is not written here; it
+  stays in Tedix;
+- `write`: whether the tool is a write tool;
+- `ok` and `error`: whether it worked, and why not;
+- `startedAt` and `durationMs`: when it started and how long it took.
+
+The file is created when the first call is answered. When it grows past 2 MB,
+it is renamed to `audit.jsonl.1` and a new file starts. Only one older copy is
+kept. You can read the file with any text editor or with `tail`.
+
+**In Tedix: `tedix machines calls`.** From a terminal, run:
+
+```
+tedix machines calls [machine] [--limit <n>] [--json]
+tedix machines call <call-id> [--json]
+```
+
+`calls` lists the most recent calls for your organization's machines from the
+last 24 hours, with each call's status and the command, path or text it carried.
+`call` shows one call's result and error. Listing needs an owner or admin
+login. Reading a single call is limited to the person who queued it and
+organization admins.
+
+To see which machines report in and which machine tools each one accepts, run
+`tedix machines list`. Use `-w <profile>` or your usual workspace selector if
+you have more than one profile.
+
+For the organization-wide record of who did what, see
+[Review the audit log](./audit-log.md).
+
+## Approvals and rules that apply
+
+- **Your switches come first.** Writes need the Mac's own switch and the
+  organization's switch to be on. Turning either one off stops writes at once.
+- **A write from a tedi chat waits for the Mac's owner.** When a tedi asks to
+  write or run a command during a Tedix OS Home chat, the request appears as
+  **Review machine write** in Work approvals, and the Desktop app shows a
+  notification, **Machine write needs approval**. Only the computer's owner can
+  approve it. Nothing runs until they do. Check this on your own Mac before you
+  rely on it, because this approval path has not been confirmed in a live
+  check yet.
+- **Refused actions stay refused.** The list above applies even when write
+  tools are on. Those actions need you to do them yourself.
+- **Tedi approval rules still apply.** A tedi's changes to Work, workspaces and
+  apps follow the approval rules your organization has set. See
+  [What an AI assistant may do and who says yes](./workers-and-governance.md).
+- **Signing in is always yours.** A tedi cannot complete a sign-in, consent or
+  verification step for you.
+
+## Related
+
+- [Desktop app (beta)](./desktop-app.md): install the Mac app and sign in.
+- [Computers and shared limits](./computers.md): see your Macs and their agents.
+- [Agent guide: local runner](./agent-guide.md#local-runner): developer
+  reference for `tedix runner serve`.
+- [Telemetry and network contact](./telemetry.md): what your Mac sends to Tedix.
