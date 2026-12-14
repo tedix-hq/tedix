@@ -739,7 +739,6 @@ export const inviteMemberContract = authedMembersOs.inviteMember
 			organizationId,
 			email,
 			role,
-			undefined,
 			actor.actorId,
 		).catch((error: unknown) => {
 			if (isD1ConstraintError(error)) {

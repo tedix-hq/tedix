@@ -687,7 +687,6 @@ export async function addMember(
  * @param organizationId - Organization ID
  * @param email - Email to invite
  * @param role - Role to assign
- * @param descopeUserId - Descope user ID if already created in Descope
  * @param invitedBy - Initiating principal id
  */
 export async function inviteMember(
@@ -695,7 +694,6 @@ export async function inviteMember(
 	organizationId: string,
 	email: string,
 	role: MemberRole = "member",
-	descopeUserId?: string,
 	invitedBy?: string,
 ): Promise<OrganizationMember> {
 	const organizationMembers = coreTable(db, d1OrganizationMembers);
@@ -719,13 +717,11 @@ export async function inviteMember(
 			throw new Error(`User ${email} is already a member of this organization`);
 		}
 		// Re-send invite for deactivated/invited users
-		// Update descopeUserId if we now have it
 		return updateMember(db, existing.id, {
 			status: "invited",
 			role,
 			invitedAt: now,
 			invitedBy,
-			...(descopeUserId && { descopeUserId }),
 		});
 	}
 
@@ -738,7 +734,7 @@ export async function inviteMember(
 		// constraint before its email could be sent. Keep the pre-acceptance
 		// placeholder unique and replace it with the verified Descope subject in
 		// `acceptInvite`.
-		descopeUserId: descopeUserId || `pending:${id}`,
+		descopeUserId: `pending:${id}`,
 		email: email.toLowerCase(),
 		role,
 		status: "invited",
