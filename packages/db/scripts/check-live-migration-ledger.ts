@@ -113,12 +113,6 @@ export function readInstallationD1(sql: string): unknown {
 	return remoteD1CfQuerySync({
 		databaseId,
 		sql,
-		env: {
-			...process.env,
-			CLOUDFLARE_ACCOUNT_ID:
-				process.env.CLOUDFLARE_ACCOUNT_ID?.trim() ||
-				process.env.CF_ACCOUNT_ID?.trim(),
-		},
 	});
 }
 

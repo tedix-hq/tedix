@@ -730,9 +730,9 @@
 		"db:migrate:chain-check": "bun scripts/check-d1-migration-chain.ts",
 		"db:migrate:check": "python3 scripts/admit-db-check.py bun scripts/check-migration-suite.ts",
 		"db:migrate:apply": "bun run db:migrate:check && bun scripts/apply-production-migrations.ts",
-		"db:migrate": "sh -c 'CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-${CLOUDFLARE_D1_API_TOKEN:?set CLOUDFLARE_API_TOKEN to a D1-scoped token}} CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-${CF_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID}} bun run db:migrate:apply'",
-		"db:migrate:list": "sh -c 'CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-${CLOUDFLARE_D1_API_TOKEN:?set CLOUDFLARE_API_TOKEN to a D1-scoped token}} CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-${CF_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID}} bun scripts/check-live-migration-ledger.ts'",
-		"db:drift:check": "sh -c 'CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-${CLOUDFLARE_D1_API_TOKEN:?set CLOUDFLARE_API_TOKEN to a D1-scoped token}} CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-${CF_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID}} node ../../node_modules/jiti/lib/jiti-cli.mjs scripts/check-live-drift.ts'",
+		"db:migrate": "sh -c 'CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-${CLOUDFLARE_D1_API_TOKEN:?set CLOUDFLARE_API_TOKEN to a D1-scoped token}} CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID} bun run db:migrate:apply'",
+		"db:migrate:list": "sh -c 'CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-${CLOUDFLARE_D1_API_TOKEN:?set CLOUDFLARE_API_TOKEN to a D1-scoped token}} CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID} bun scripts/check-live-migration-ledger.ts'",
+		"db:drift:check": "sh -c 'CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-${CLOUDFLARE_D1_API_TOKEN:?set CLOUDFLARE_API_TOKEN to a D1-scoped token}} CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:?set CLOUDFLARE_ACCOUNT_ID} node ../../node_modules/jiti/lib/jiti-cli.mjs scripts/check-live-drift.ts'",
 		"db:studio": "sh -c 'CLOUDFLARE_D1_DATABASE_ID=${CLOUDFLARE_D1_DATABASE_ID:?set CLOUDFLARE_D1_DATABASE_ID to the d1_databases[0].database_id in packages/db/wrangler.jsonc} bun run --silent drizzle-kit -- studio'",
 		"db:migrate:collision-check": "drizzle-kit check"
 	},

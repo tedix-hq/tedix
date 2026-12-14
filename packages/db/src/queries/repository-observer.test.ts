@@ -825,36 +825,6 @@ it("claims five incidents without overlap and retries failures behind untouched 
 	).toBe("in_progress");
 });
 
-it("skips legacy escalations without closing unresolved red Work", async () => {
-	const { db, sqlite } = fixture();
-	sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi-example','org-example','Owner','owner');
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES ('member','org-example','subject','user-example','user@example.test','member','active')`);
-	await createRepositoryObservation(db, event);
-	await db.insert(workInteractions).values({
-		id: "legacy-escalation",
-		createdAt: event.now,
-		orgId: event.orgId,
-		workItemId: event.id,
-		kind: "coordination",
-		subject: "Red Ship",
-		prompt: "Decision needed",
-		creatorType: "tedi",
-		creatorId: event.ownerTediId,
-		targetType: "user",
-		targetId: "user-example",
-		metadata: {
-			reason:
-				"Red Ship needs a decision after diagnosis or the single repair attempt",
-		},
-	});
-	expect(
-		await overdueRepositoryObservations(db, "2026-10-17T13:00:00.000Z"),
-	).toHaveLength(0);
-	expect(
-		(await getRepositoryObservation(db, event.orgId, event.id))?.disposition,
-	).toBe("proposed");
-});
-
 it.each(["completed", "cancelled"])(
 	"ages a push after its red follow-up is %s",
 	async (disposition) => {

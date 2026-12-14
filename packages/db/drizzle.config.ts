@@ -10,7 +10,7 @@
  * 5. Run `bun run db:studio` to inspect database visually
  *
  * REQUIRED ENV VARS (read from the shell environment; see README.md):
- * - CLOUDFLARE_ACCOUNT_ID (legacy CF_ACCOUNT_ID is also accepted)
+ * - CLOUDFLARE_ACCOUNT_ID
  * - CLOUDFLARE_D1_DATABASE_ID (the `d1_databases[0].database_id` in this
  *   package's wrangler.jsonc; required by `db:studio` and `drizzle-kit push`)
  * - CLOUDFLARE_D1_API_TOKEN
@@ -60,9 +60,7 @@ export default defineConfig({
 		// database (`db:migrate`, `db:drift:check`, `db:studio`) reads the real
 		// account, database, and token from the shell environment.
 		accountId:
-			process.env.CLOUDFLARE_ACCOUNT_ID ??
-			process.env.CF_ACCOUNT_ID ??
-			"generation-only",
+			process.env.CLOUDFLARE_ACCOUNT_ID ?? "generation-only",
 		databaseId: process.env.CLOUDFLARE_D1_DATABASE_ID ?? "generation-only",
 		token: process.env.CLOUDFLARE_D1_API_TOKEN ?? "generation-only",
 	},

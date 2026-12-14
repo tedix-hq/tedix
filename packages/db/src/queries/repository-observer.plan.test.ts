@@ -27,7 +27,6 @@ const LEGACY_OVERDUE = `SELECT id FROM work_items
 		AND coalesce(json_extract(metadata, '$.latestReport.stillRed'), json_extract(metadata, '$.report.stillRed'), 1) = 1
 		AND json_extract(metadata, '$.observerEscalatedAt') IS NULL
 		AND coalesce(json_extract(metadata, '$.observerRetryAt'), '') <= ?1
-		AND NOT EXISTS (SELECT 1 FROM work_interactions i WHERE i.org_id = work_items.org_id AND i.work_item_id = work_items.id AND i.kind = 'coordination' AND json_extract(i.metadata, '$.reason') = 'Red Ship needs a decision after diagnosis or the single repair attempt')
 	ORDER BY coalesce(json_extract(metadata, '$.observerRetryAt'), ''), deadline, id LIMIT 5`;
 const LEGACY_AGED = `SELECT id FROM work_items
 	WHERE json_extract(metadata, '$.repositoryObserver') = 1

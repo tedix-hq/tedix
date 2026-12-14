@@ -212,7 +212,7 @@ export async function syncCatalogAppFromStore(
 		feedKey !== null && rawData?.[SNAPSHOT_FEED_MARKER] === feedKey;
 
 	// The catalog feed coalesces listings from multiple platforms into one
-	// row. Older imports used its merged row ID for Claude as well as ChatGPT.
+	// row; its Claude entries are keyed by the Claude directory ID.
 	const feed = feedKey === null ? undefined : input.rawData?.[feedKey];
 	if (
 		input.source === "claude" &&
@@ -224,40 +224,17 @@ export async function syncCatalogAppFromStore(
 		feed.id !== input.sourceAppId &&
 		feed.directoryId === input.sourceAppId
 	) {
-		const legacy = await getCatalogStoreListingBySourceId(
-			db,
-			"claude",
-			feed.id,
-		);
 		const native = await getCatalogStoreListingBySourceId(
 			db,
 			"claude",
 			input.sourceAppId,
 		);
-		if (
-			legacy &&
-			(await getCatalogAppById(db, legacy.catalogAppId))?.status ===
-				"SUPPRESSED"
-		)
-			return null;
 		if (native) {
 			const app = await getCatalogAppById(db, native.catalogAppId);
 			if (!app || app.status === "SUPPRESSED") return null;
 			// A direct registry listing keeps its original metadata and owner.
 			if (!fromFeed(native.rawData))
 				return { app, storeListing: native, created: false };
-		} else if (legacy && fromFeed(legacy.rawData)) {
-			// Keep the original listing row and app association. A concurrent
-			// native insert can retry through the native branch above.
-			await db
-				.update(appCatalogStoreListings)
-				.set({ sourceAppId: input.sourceAppId })
-				.where(
-					and(
-						eq(appCatalogStoreListings.id, legacy.id),
-						eq(appCatalogStoreListings.sourceAppId, feed.id),
-					),
-				);
 		}
 	}
 

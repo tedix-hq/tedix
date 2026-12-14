@@ -222,7 +222,7 @@ export function checkLiveDrift(
 				`Could not read the live production schema: ${error instanceof Error ? error.message : String(error)}\n` +
 				// remote-d1: operator reproduction text, not an invocation.
 				`command: cf d1 query <DB database_id from packages/db/wrangler.jsonc> --sql "<sqlite_master / pragma_table_info>"\n` +
-				`requires: CLOUDFLARE_API_TOKEN with D1:read on account ${process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || process.env.CF_ACCOUNT_ID?.trim() || "<CLOUDFLARE_ACCOUNT_ID is unset>"}\n` +
+				`requires: CLOUDFLARE_API_TOKEN with D1:read on account ${process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || "<CLOUDFLARE_ACCOUNT_ID is unset>"}\n` +
 				`elapsed: ${Date.now() - startedAt}ms`,
 		};
 	}

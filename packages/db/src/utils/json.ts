@@ -33,23 +33,19 @@ export function toJsonRecord(value: unknown): Record<string, JsonValue> {
 	return json;
 }
 
-/** Stable JSON text across SQLite TEXT and Postgres jsonb; invalid legacy text is preserved. */
+/** Stable JSON text across SQLite TEXT and Postgres jsonb. */
 export function normalizeStoredJsonText(value: string | null): string | null {
 	if (value === null) return null;
-	try {
-		const parsed: JsonValue = JSON.parse(value);
-		return JSON.stringify(parsed, (_key, entry: JsonValue) =>
-			entry && typeof entry === "object" && !Array.isArray(entry)
-				? Object.fromEntries(
-						Object.keys(entry)
-							.sort()
-							.map((key) => [key, entry[key]]),
-					)
-				: entry,
-		);
-	} catch {
-		return value;
-	}
+	const parsed: JsonValue = JSON.parse(value);
+	return JSON.stringify(parsed, (_key, entry: JsonValue) =>
+		entry && typeof entry === "object" && !Array.isArray(entry)
+			? Object.fromEntries(
+					Object.keys(entry)
+						.sort()
+						.map((key) => [key, entry[key]]),
+				)
+			: entry,
+	);
 }
 
 /**

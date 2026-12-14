@@ -74,8 +74,8 @@ export const connectionProviders = sqliteTable(
 		// The RFC 8414-validated authorization-server issuer recorded on first
 		// successful MCP OAuth discovery. Later discovery producing a different
 		// issuer refuses fail-closed instead of silently re-provisioning (the MCP
-		// draft spec's authorization-server-binding rule). NULL = legacy row /
-		// never discovered; behaves exactly as before pinning existed.
+		// draft spec's authorization-server-binding rule). NULL = no MCP OAuth
+		// discovery has run (always for API-key providers).
 		pinnedIssuer: text("pinned_issuer"),
 		// RFC 9207: whether that issuer's AS metadata advertised
 		// `authorization_response_iss_parameter_supported: true` at pin time.
@@ -115,7 +115,7 @@ export const connectionProviders = sqliteTable(
 export type ConnectionProviderRow = typeof connectionProviders.$inferSelect;
 export type NewConnectionProviderRow = typeof connectionProviders.$inferInsert;
 
-/** Ownership of live Descope outbound apps; absent legacy apps remain platform-only. */
+/** Organization ownership of live Descope outbound apps; an app without a row is platform-owned. */
 export const connectionProviderOwnership = sqliteTable(
 	"connection_provider_ownership",
 	{

@@ -65,7 +65,7 @@ describe("catalog removal-request suppression", () => {
 		);
 	});
 
-	it("preserves direct Claude metadata and a suppressed legacy key on a catalog feed rekey", async () => {
+	it("preserves direct Claude metadata when the catalog feed carries the same listing", async () => {
 		const native = {
 			...listing,
 			source: "claude" as const,
@@ -82,13 +82,6 @@ describe("catalog removal-request suppression", () => {
 		};
 		const replay = await syncCatalogAppFromStore(db, imported, feed);
 		expect(replay?.storeListing).toEqual(saved?.storeListing);
-		const legacy = await syncCatalogAppFromStore(db, {
-			...native,
-			sourceAppId: "old-key",
-			baseUrl: "https://legacy.test/mcp",
-		});
-		await updateCatalogApp(db, legacy.app.id, { status: "SUPPRESSED" });
-		expect(await syncCatalogAppFromStore(db, imported, feed)).toBeNull();
 	});
 
 	it("scrubs personal fields from the app and its store listings", async () => {

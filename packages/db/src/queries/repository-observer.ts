@@ -460,8 +460,6 @@ export async function overdueRepositoryObservations(
 				sql`coalesce(${reportFlag(db, workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(db, workItems.metadata, ["report", "stillRed"])}, 1) = 1`,
 				sql`${jsonRead(db, workItems.metadata, ["observerEscalatedAt"])} IS NULL`,
 				sql`coalesce(${jsonRead(db, workItems.metadata, ["observerRetryAt"])}, '') <= ${now}`,
-				// Skip deliveries made before durable maintenance progress existed.
-				sql`NOT EXISTS (SELECT 1 FROM work_interactions i WHERE i.org_id = ${workItems.orgId} AND i.work_item_id = ${workItems.id} AND i.kind = 'coordination' AND ${jsonRead(db, sql`i.metadata`, ["reason"])} = 'Red Ship needs a decision after diagnosis or the single repair attempt')`,
 			),
 		)
 		.orderBy(
