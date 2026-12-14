@@ -184,3 +184,57 @@ it("retries an exhausted face from the previous writer and respects the new back
 		),
 	).toEqual(copy);
 });
+
+it("renders a rejected decision face from its own fields, or not at all", async () => {
+	const decided: DeckCard = {
+		...card,
+		id: "decision:fictional:1",
+		factory: undefined,
+		decision: {
+			version: 1,
+			kind: "decision",
+			classId: "fictional.venue",
+			proposal: "Book the planning room for the March offsite.",
+			whyNow:
+				"The venue releases the room on Friday. Later bookings cost more.",
+			recommendation: "Book it because the team already chose this date.",
+			reversibility: "two_way",
+			tasteOrStrategy: false,
+			protectedEffects: [],
+			blastRadius: "Only the offsite booking.",
+			confidence: null,
+			costOfWaiting: "The room may be gone after Friday.",
+			reasoning: "The team picked the date last week.",
+			lessons: [],
+			options: [
+				{
+					id: "book",
+					label: "Book",
+					intent: "approve",
+					consequence: "The whole team can meet in person on one day.",
+					cost: "No cost.",
+				},
+				{
+					id: "skip",
+					label: "Skip",
+					intent: "reject",
+					consequence: "Leaves the room unbooked.",
+					cost: "No cost.",
+				},
+			],
+		},
+	};
+	mocks.generate.mockResolvedValue(null);
+	expect(await prepareDeckCardFace(context, decided)).toMatchObject({
+		title: "Book the planning room for the March offsite?",
+		context: "The venue releases the room on Friday.",
+		body: "The whole team can meet in person on one day.",
+		recommendation: "Book it because the team already chose this date.",
+	});
+
+	// A field that fails a copy check leaves the card without a face.
+	store.clear();
+	const unclear = structuredClone(decided);
+	unclear.decision!.recommendation = "The team already chose this date.";
+	expect(await prepareDeckCardFace(context, unclear)).toBeNull();
+});

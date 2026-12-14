@@ -31,8 +31,12 @@ import {
 	checkDecisionCardCopy,
 	decisionCardFaceText,
 	decisionCardFallbackTitle,
+	hasRelativeCardDates,
+	recommendationIssues,
 	renderDecisionCardDates,
 } from "@tedix/api-contract/utils/decision-card-copy";
+import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
+import { missingDecisionFaceFacts } from "./decision-card-face-facts";
 import {
 	formatDraftPreferences,
 	loadDraftPreferenceBase,
@@ -276,6 +280,71 @@ function faceKeepsSubject(
 	);
 }
 
+/** The first whole sentence of a source line; decision text is never cut mid-sentence. */
+function firstSentence(value: unknown) {
+	if (typeof value !== "string") return null;
+	const line = value.replace(/\s+/gu, " ").trim();
+	const sentence = /^.+?[.!?。！？](?=\s|$)/u.exec(line)?.[0] ?? line;
+	return sentence || null;
+}
+
+/**
+ * When the writer cannot meet the copy checks, the face is assembled from the
+ * decision's own fields: why now, what yes does, and its recommendation. A face
+ * that still fails a check is not shown.
+ */
+function deterministicDeckCardFace(
+	card: DeckCard,
+	source: ReturnType<typeof deckCardWritingSource>,
+): DecisionCardPresentation | null {
+	const decision = card.decision;
+	if (!decision) return null;
+	const step = nextStepCard(source);
+	const approve = decision.options.find(
+		(option) => option.intent === "approve",
+	);
+	const proposal = firstSentence(decision.proposal)?.replace(
+		/[.!?。！？]+$/u,
+		"",
+	);
+	const context = firstSentence(decision.whyNow);
+	const body = step
+		? NEXT_STEP_BODY[step]
+		: firstSentence(approve?.consequence);
+	const recommendation = firstSentence(decision.recommendation);
+	const whyMe =
+		firstSentence(source.metadata.reason) ?? "This decision was sent to you.";
+	if (!proposal || !context || !body || !recommendation) return null;
+	const sentence = (line: string) =>
+		/[.!?。！？]$/u.test(line) ? line : `${line}.`;
+	const face = DecisionCardPresentationSchema.options[1].safeParse({
+		version: 2,
+		title: `${proposal}?`,
+		context,
+		story: `${sentence(context)} ${sentence(body)}`,
+		whyMe,
+		body,
+		recommendation,
+		effectStatus: "known",
+	});
+	if (!face.success) return null;
+	const copy = face.data;
+	const facts = {
+		...decision,
+		options: decision.options.map(({ effect: _, ...option }) => option),
+	};
+	if (
+		containsCardSecret(copy) ||
+		checkDecisionCardCopy(copy).length ||
+		recommendationIssues(copy).length ||
+		hasRelativeCardDates(JSON.stringify(copy)) ||
+		missingDecisionFaceFacts(copy, facts).length ||
+		!faceKeepsSubject(copy, source)
+	)
+		return null;
+	return copy;
+}
+
 /** Per-person display projection in the existing personalization store, guarded against duplicate model work. */
 export async function prepareDeckCardFace(
 	context: BaseContext,
@@ -435,23 +504,40 @@ export async function prepareDeckCardFace(
 		value: { fingerprint, attempts, retryAt: Date.now() + 60000 },
 	});
 	if (!claim.ok) return null;
-	const presentation = await generateDecisionCard(
+	// A rejected draft the writer repairs on its second try is not a failure.
+	const rejections: string[] = [];
+	const generated = await generateDecisionCard(
 		context,
 		{
 			...source,
 			orgId,
 			targetId: viewerId,
 		},
-		(reason) =>
-			console.warn("[decision-card-face] generation failed", { reason }),
+		(reason) => rejections.push(reason),
 		{ timeoutMs: 20000, requireContext: true, requireStory: true },
 	);
-	if (
-		!presentation ||
-		presentation.version !== 2 ||
-		!presentation.context ||
-		checkDecisionCardCopy(presentation).length
-	) {
+	const written =
+		generated &&
+		generated.version === 2 &&
+		generated.context &&
+		!checkDecisionCardCopy(generated).length
+			? generated
+			: null;
+	const presentation = written ?? deterministicDeckCardFace(card, source);
+	if (!written) {
+		// Check names and the card type only; never card text.
+		console.warn(
+			presentation
+				? "[decision-card-face] model copy rejected; deterministic face shown"
+				: "[decision-card-face] generation failed",
+			{
+				checks: rejections,
+				cardType: source.metadata.decisionClass,
+				kind: card.kind,
+			},
+		);
+	}
+	if (!presentation) {
 		onUnavailable?.();
 		await putUserConfig(context.db, {
 			...key,

@@ -40,7 +40,7 @@ const RAW_IDENTIFIER = new RegExp(copySpec.rawIdentifierPattern, "i");
 const FACE_WORD_TARGET = 36;
 const FACE_WORDING = [
 	"Write the title, context, body, whyMe and recommendation as separate lines. Code joins context and body and supplies the question mark.",
-	"Also return a short object with shorter versions of title, context, body and whyMe. Each alternative must stand on its own and keep the same meaning, names, dates, costs and caveats. Use everyday words in both versions. Code chooses what fits.",
+	'Also return an object named "short" with shorter versions of title, context, body and whyMe. Each alternative must stand on its own and keep the same meaning, names, dates, costs and caveats. Use everyday words in both versions. Code chooses what fits.',
 	"Start English recommendations with an explicit answer like 'Yes:', 'No:' or 'Wait:', or the offered action itself. Follow with a specific reason of at least three words. Choose the answer from the source.",
 ].join("\n");
 
@@ -54,7 +54,14 @@ function* faceWordingCandidates(
 		yield {};
 		return;
 	}
-	const { short, story: _story, ...draft } = value as Record<string, unknown>;
+	// The writer sometimes names the alternatives "shorter"; both mean the same object.
+	const {
+		short: named,
+		shorter,
+		story: _story,
+		...draft
+	} = value as Record<string, unknown>;
+	const short = named ?? shorter;
 	yield { ...draft };
 	if (!short || typeof short !== "object") return;
 	const alternate = short as Record<string, unknown>;
