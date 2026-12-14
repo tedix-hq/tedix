@@ -72,10 +72,13 @@ assert.deepEqual(splitFinalReport("Done: read a.ts."), {
 // A stopped turn always settles with text: report + notice even when the loop
 // produced nothing; Home can identify the structured stop notice. The
 // technical part rides behind markers so it stays in evidence, not in chat.
-const notice = stoppedTurnNotice("provider-call ceiling reached (5/5 steps)");
-assert.equal(
+const notice = stoppedTurnNotice(
+	"provider-call ceiling reached (5/5 steps)",
+	"step_ceiling",
+);
+assert.match(
 	notice,
-	"[Turn stopped early: provider-call ceiling reached (5/5 steps). Partial results above; remaining work was not attempted.]",
+	/^\[Turn stopped early: provider-call ceiling reached \(5\/5 steps\)\. Partial results above;.*raise the tedi's per-turn step limit.*\]$/,
 );
 assert.equal(
 	composeStoppedTurnText({

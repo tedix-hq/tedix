@@ -1,4 +1,6 @@
 import { finalStepToolChoice } from "./turn-model-selection";
+import { isDelegatedToolCallBudgetStop } from "./delegation-budget";
+import type { FacetBudgetStopReason } from "./conversation-facet";
 
 /**
  * Step-ceiling and forced-final-report mechanics shared by the conversation
@@ -187,9 +189,44 @@ export function technicalReportBlock(technical: string): string {
 	return `[technical-report]\n${technical}\n[/technical-report]`;
 }
 
-/** Model-free notice appended after every early stop. */
-export function stoppedTurnNotice(reason: string): string {
-	return `[Turn stopped early: ${reason}. Partial results above; remaining work was not attempted.]`;
+const FACET_BUDGET_GUIDANCE = {
+	step_ceiling:
+		"For a longer chat turn, ask an admin to raise the tedi's per-turn step limit, or split the request into smaller turns.",
+	delegation_tool_calls:
+		"Ask the person who set the delegation budget to allow more tool calls on a new run.",
+	delegation_tokens:
+		"Ask the person who set the delegation budget to allow more tokens on a new run.",
+	delegation_deadline:
+		"Ask the person who set the delegation budget to allow more time on a new run.",
+	delegation_usd:
+		"Ask the person who set the delegation budget to review the USD limit; this run requires cost tracking before it can use a model.",
+	delegation_budget: "",
+} satisfies Record<string, string>;
+
+export type FacetBudgetName = keyof typeof FACET_BUDGET_GUIDANCE;
+
+export function facetBudgetName(stop: {
+	kind: FacetBudgetStopReason;
+	reason: string;
+}): FacetBudgetName {
+	if (stop.kind === "step_ceiling") return "step_ceiling";
+	if (isDelegatedToolCallBudgetStop(stop.reason))
+		return "delegation_tool_calls";
+	if (stop.reason.startsWith("delegated token budget"))
+		return "delegation_tokens";
+	if (stop.reason.startsWith("delegated wall-clock deadline"))
+		return "delegation_deadline";
+	if (stop.reason.startsWith("delegated USD budget")) return "delegation_usd";
+	return "delegation_budget";
+}
+
+/** Keep guidance inside the marker so Home still recognizes a notice-only stop. */
+export function stoppedTurnNotice(
+	reason: string,
+	budgetName: FacetBudgetName,
+): string {
+	const guidance = FACET_BUDGET_GUIDANCE[budgetName];
+	return `[Turn stopped early: ${reason}. Partial results above; remaining work was not attempted.${guidance ? ` ${guidance}` : ""}]`;
 }
 
 /**

@@ -159,6 +159,13 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		...(source.event === "tool_execution.handler_failed"
 			? { reason: source.reason }
 			: {}),
+		...(source.event === "tedi.facet.budget_stopped"
+			? {
+					reason: source.reason,
+					budgetName: source.budgetName,
+					surface: source.surface,
+				}
+			: {}),
 		...(source.event === "aggregate.prefetch_failed"
 			? { reason: source.reason, appCount: source.appCount }
 			: {}),

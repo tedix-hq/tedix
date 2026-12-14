@@ -6,6 +6,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import {
 	logTediConversationTurnFailure,
+	logTediFacetBillingBudgetStop,
 	logTediFacetBudgetStop,
 	logTediProxiedToolFailure,
 	logTediPiReport,
@@ -180,15 +181,28 @@ try {
 			messageClass: ["timed out"],
 		},
 	]);
-	logTediFacetBudgetStop("sse", "step_ceiling");
+	logTediFacetBudgetStop("sse", "delegation_budget", "delegation_tool_calls");
 	assert.deepEqual(errors.pop(), [
 		{
 			component: "tedi-runtime",
 			event: "tedi.facet.budget_stopped",
 			surface: "sse",
-			reason: "step_ceiling",
+			reason: "delegation_budget",
+			budgetName: "delegation_tool_calls",
 		},
 	]);
+	logTediFacetBillingBudgetStop("sse", "monthly_credit_limit_reached");
+	assert.deepEqual(errors.pop(), [
+		{
+			component: "tedi-runtime",
+			event: "tedi.facet.budget_stopped",
+			surface: "sse",
+			reason: "billing_policy_denied",
+			budgetName: "monthly_credit_limit_reached",
+		},
+	]);
+	logTediFacetBillingBudgetStop("sse", "provider_key_unavailable");
+	assert.equal(errors.length, 0);
 	logTediRuntimeDiagnostic("tedi.runtime.turn_mirror_unavailable");
 	assert.deepEqual(JSON.parse(warnings.pop()?.[0] as string), {
 		_tr: "mirror_skipped",

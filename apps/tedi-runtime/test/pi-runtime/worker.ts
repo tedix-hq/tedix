@@ -1258,11 +1258,15 @@ export class PiConversationFixture extends ProductionConversationFacet {
 			},
 		});
 	}
-	async streamTurn(id: string, approval = false) {
+	async streamTurn(
+		id: string,
+		approval = false,
+		maxSteps: number | null = null,
+	) {
 		return this.streamConfiguredConversationTurn({
 			text: `input ${id}`,
 			durableSubmissionId: id,
-			configuration: this.configuration(id, approval),
+			configuration: this.configuration(id, approval, maxSteps),
 		});
 	}
 	async regenerate(originalId: string, newId: string) {

@@ -5,6 +5,7 @@ import type { AgentEmail } from "agents/email";
 import { jsonSchema, tool, type ToolSet } from "ai";
 import { parseInboundEmailMime } from "./email-mime-parser";
 import { type NativeAcpTurnInput } from "./acp-channel";
+import { billingPolicyDeniedWorkflowResult } from "./billing-reservation-client";
 import { adaptiveLearningModeForTurn } from "./adaptive-learning";
 import { preparedTedixMcpAITools, tedixMcpAITools } from "./ai-sdk-adapter";
 import type { RecentTurn } from "./bridge-turn-input";
@@ -39,7 +40,10 @@ import {
 import { createPageToolSet, PAGE_TOOLS_SYSTEM_NOTE } from "./page-tool-broker";
 import { cacheOrderedSystemPrompt } from "./prompt-cache";
 import { CODE_MODE_BATCHING_NOTE } from "./facet-turn-context";
-import { logTediRuntimeFailure } from "./runtime-failure-log";
+import {
+	logTediFacetBillingBudgetStop,
+	logTediRuntimeFailure,
+} from "./runtime-failure-log";
 import { WORKSPACE_TOOLS_NOTE } from "./runtime-tool-guidance";
 import { parseLastEventId } from "./sse-resume";
 import { type FacetTurnUsage } from "./step-telemetry";
@@ -917,8 +921,10 @@ export const runtimeChannels = {
 					);
 					return;
 				}
+				const billingDenied = billingPolicyDeniedWorkflowResult(err);
+				if (billingDenied)
+					logTediFacetBillingBudgetStop("sse", billingDenied.billingCode);
 				// Keep the failure observable without logging session or provider text.
-				// The customer-facing error frame keeps its existing behavior.
 				logTediRuntimeFailure("tedi.runtime.stream_turn_failed", err, "error");
 				if (!isEphemeralSession(sessionKey)) {
 					await this.emitFailureTraceBundle({
@@ -940,7 +946,10 @@ export const runtimeChannels = {
 						error: msg,
 					});
 				}
-				this.chatStreamHub.emit(sseRunId, { kind: "error", message: msg });
+				this.chatStreamHub.emit(sseRunId, {
+					kind: "error",
+					message: billingDenied?.text ?? msg,
+				});
 				this.chatStreamHub.closeRun(sseRunId);
 			}
 		};

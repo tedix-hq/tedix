@@ -218,6 +218,23 @@ const answer = {
 }
 
 {
+	const probe = chatTurnProbe({
+		async facetTurn() {
+			return {
+				assistantText: "",
+				turnError:
+					"Model turn failed: Inference blocked by billing policy: tedi_monthly_credit_cap_reached",
+			};
+		},
+	});
+	const { frames } = await probe.run({ text: "question" });
+	const terminal = frames.at(-1);
+	assert.equal(terminal?.kind, "error");
+	assert.match(terminal.message, /this tedi reached its monthly credit cap/i);
+	assert.match(terminal.message, /raise it in Billing > Usage/);
+}
+
+{
 	// After `done` closes the response, the pump (held by waitUntil) must still
 	// wait for the canonical ledger enqueue rather than leave only a user row.
 	const events: string[] = [];

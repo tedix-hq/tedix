@@ -13,6 +13,7 @@ import {
 	assertAiRequestSize,
 	AiRequestTooLargeError,
 } from "../../src/ai-request-guard";
+import { parseFacetStreamFrames } from "../../src/facet-stream-frames";
 const fixture = (name: string) =>
 	getAgentByName(
 		(
@@ -197,6 +198,22 @@ describe("Production ConversationFacet on native Pi", () => {
 		expect(next.result.assistantText).toContain("owned answer 2");
 		expect((await inspect(agent)).stats.requests).toBe(2);
 	});
+	it("streams the step-limit notice when the owned answer needs no closing report", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.setup("tool");
+		await agent.enableFacetTool();
+		const stream = await agent.streamTurn("stream-ceiling", false, 1);
+		const { frames } = parseFacetStreamFrames(
+			await new Response(stream).text(),
+		);
+		expect(frames.at(-1)).toMatchObject({
+			kind: "done",
+			stopReason: "step_ceiling",
+			budgetName: "step_ceiling",
+			text: expect.stringContaining("raise the tedi's per-turn step limit"),
+		});
+		expect((await inspect(agent)).stats.requests).toBe(1);
+	});
 	it("compares tools-off text with the owned-answer whitespace normalization", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		await agent.setup("padded");
@@ -240,9 +257,11 @@ describe("Production ConversationFacet on native Pi", () => {
 		};
 		const turn = await agent.turn("delegated-limit", input);
 		expect(turn.result.stopReason).toBe("delegation_budget");
+		expect(turn.result.budgetName).toBe("delegation_tool_calls");
 		expect(turn.result.assistantText).toContain(
 			"tool-call budget reached (1/1)",
 		);
+		expect(turn.result.assistantText).toContain("allow more tool calls");
 		// The closing report is the only extra inference, and it can call no tool.
 		const stats = (await inspect(agent)).stats;
 		expect(stats).toMatchObject({ requests: 2, effects: 1, receipts: 2 });

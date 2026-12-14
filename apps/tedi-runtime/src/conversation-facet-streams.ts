@@ -49,7 +49,7 @@ export const conversationStreams = {
 		const storage = await this.piHarness.storage();
 		return {
 			stop: () => watch.stop(),
-			drain: async (requestId: string) => {
+			drain: async (requestId: string, optional = false) => {
 				for (;;) {
 					const next = new Promise<void>((resolve) => advanced.add(resolve));
 					const stored = await storage.submissionByRequest(
@@ -57,7 +57,8 @@ export const conversationStreams = {
 						requestId,
 						BACKGROUND_CONTEXT,
 					);
-					if (piViewShowsSettlement(view, stored)) return;
+					if ((optional && !stored) || piViewShowsSettlement(view, stored))
+						return;
 					await Promise.race([next, ended]);
 				}
 			},
@@ -106,7 +107,7 @@ export const conversationStreams = {
 											stopEvents = frames.stop;
 											drained = () => frames.drain(submissionId);
 											reportDrained = () =>
-												frames.drain(`${submissionId}:final-report`);
+												frames.drain(`${submissionId}:final-report`, true);
 											for (const approval of await this.pendingToolApprovals())
 												approvalSink({
 													type: "tool-approval-request",
@@ -116,6 +117,7 @@ export const conversationStreams = {
 										},
 									);
 									await drained?.();
+									// A settled stop can reuse an answer or skip the closing report.
 									if (result.stopReason) await reportDrained?.();
 									await stopEvents?.();
 									stopEvents = undefined;
@@ -128,6 +130,9 @@ export const conversationStreams = {
 										...(result.usage ? { usage: result.usage } : {}),
 										...(result.stopReason
 											? { stopReason: result.stopReason }
+											: {}),
+										...(result.budgetName
+											? { budgetName: result.budgetName }
 											: {}),
 									});
 								} catch (error) {
@@ -222,7 +227,10 @@ export const conversationStreams = {
 								);
 								await frames.drain(pending.submissionId);
 								if (completed.result.stopReason)
-									await frames.drain(`${pending.submissionId}:final-report`);
+									await frames.drain(
+										`${pending.submissionId}:final-report`,
+										true,
+									);
 								await frames.stop();
 								const result = completed.result;
 								send({
@@ -234,6 +242,9 @@ export const conversationStreams = {
 									...(result.usage ? { usage: result.usage } : {}),
 									...(result.stopReason
 										? { stopReason: result.stopReason }
+										: {}),
+									...(result.budgetName
+										? { budgetName: result.budgetName }
 										: {}),
 								});
 							} catch (error) {

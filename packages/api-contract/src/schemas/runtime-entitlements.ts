@@ -157,9 +157,9 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	monthly_credit_limit_reached:
 		"This month's Tedix credits are used up. Buy a top-up or turn on pay-as-you-go.",
 	tedi_monthly_credit_cap_reached:
-		"This tedi reached the monthly credit cap an admin set for it.",
+		"This tedi reached its monthly credit cap. An organization owner can raise it in Billing > Usage > Usage by tedi and member.",
 	member_monthly_credit_cap_reached:
-		"You reached the monthly credit cap an admin set for you.",
+		"You reached your monthly credit cap. An organization owner can raise it or top it up in Billing > Usage > Usage by tedi and member.",
 	pricing_unavailable: "Model pricing is not available yet.",
 	model_tier_not_allowed: "This model tier is not allowed by the current plan.",
 	work_budget_exhausted:

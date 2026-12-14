@@ -14,6 +14,7 @@ import { attributableConversationModel } from "./turn-model-attribution";
 import { TurnHeapProxy } from "./turn-heap-proxy";
 import {
 	resolveFacetStepCeiling,
+	facetBudgetName,
 	stoppedTurnNotice,
 	emptyTurnModelError,
 	finalReportReason,
@@ -437,10 +438,12 @@ export const conversationSubmissions = {
 			await this["accounting"].assertComplete();
 			this["setState"]({ ...this.state, finalReportStop: null });
 		}
+		const budgetName = stop ? facetBudgetName(stop) : null;
 		const assistantText = composeStoppedTurnText({
 			assistantText: text,
 			finalReport: report,
-			notice: stop ? stoppedTurnNotice(stop.reason) : null,
+			notice:
+				stop && budgetName ? stoppedTurnNotice(stop.reason, budgetName) : null,
 		});
 		const reportError = emptyTurnModelError({
 			assistantText,
@@ -460,7 +463,7 @@ export const conversationSubmissions = {
 			turnCount: pending.priorTurnCount + 1,
 			turnMs: Date.now() - at,
 			...(usage.totalTokens == null ? {} : { usage }),
-			...(stop ? { stopReason: stop.kind } : {}),
+			...(stop && budgetName ? { stopReason: stop.kind, budgetName } : {}),
 		};
 		this["ctx"].storage.transactionSync(() => {
 			this["ctx"].storage.kv.put(`facet-submission-result:${id}`, {

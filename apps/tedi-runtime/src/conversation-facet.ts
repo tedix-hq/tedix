@@ -135,6 +135,8 @@ export interface ConversationFacetTurnResult {
 	 * provider-call ceiling fired). The turn still settles normally with a
 	 * clear notice appended to the assistant text. */
 	stopReason?: FacetBudgetStopReason;
+	/** Specific budget, when available in the stored facet receipt. */
+	budgetName?: import("./facet-turn-stop").FacetBudgetName;
 	/**
 	 * Aggregate model-reported token usage for the turn, summed across the
 	 * facet's native Pi provider calls (persisted in the run accounting journal).

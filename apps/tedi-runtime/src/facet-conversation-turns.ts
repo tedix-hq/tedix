@@ -312,7 +312,11 @@ export const facetConversationTurns = {
 			console.log("[runtime-adapter] turn returned", receipt);
 			firstFacetTurn = priorTurnCount === 0;
 			if (result.stopReason) {
-				logTediFacetBudgetStop("conversation", result.stopReason);
+				logTediFacetBudgetStop(
+					"conversation",
+					result.stopReason,
+					result.budgetName ?? result.stopReason,
+				);
 			}
 			console.log("[conversation-facet] turn complete", {
 				facetName,
@@ -619,7 +623,11 @@ export const facetConversationTurns = {
 			const settled: Extract<FacetStreamFrame, { kind: "done" }> = done;
 			firstFacetTurn = settled.turnCount === 1;
 			if (settled.stopReason) {
-				logTediFacetBudgetStop("sse", settled.stopReason);
+				logTediFacetBudgetStop(
+					"sse",
+					settled.stopReason,
+					settled.budgetName ?? settled.stopReason,
+				);
 			}
 			console.log("[conversation-facet] sse turn complete", {
 				facetName,

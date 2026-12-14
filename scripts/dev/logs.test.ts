@@ -23,6 +23,18 @@ test("keeps the step name so cache budget errors can be counted by step", () => 
 	);
 });
 
+test("keeps the specific budget name on facet stop events", () => {
+	const source = {
+		event: "tedi.facet.budget_stopped",
+		surface: "conversation",
+		reason: "delegation_budget",
+		budgetName: "delegation_tool_calls",
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
+
 test("keeps the organization and byte count for skill cache measurements", () => {
 	const source = {
 		event: "skill_cache.payload_measured",

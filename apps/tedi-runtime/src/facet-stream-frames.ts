@@ -5,6 +5,7 @@
  */
 
 import type { FacetBudgetStopReason } from "./conversation-facet";
+import type { FacetBudgetName } from "./facet-turn-stop";
 import type { FacetTurnUsage } from "./step-telemetry";
 
 /** One newline-delimited frame on the facet→parent turn stream. */
@@ -26,6 +27,7 @@ export type FacetStreamFrame =
 			/** Present when the mid-turn budget gate stopped the loop early —
 			 * the parent logs loudly and threads it into the settled turn. */
 			stopReason?: FacetBudgetStopReason;
+			budgetName?: FacetBudgetName;
 	  }
 	| { kind: "error"; message: string }
 	// The raw AI SDK chunk body (a JSON string with a `type` field:
