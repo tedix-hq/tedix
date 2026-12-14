@@ -2791,17 +2791,11 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		}
 	}
 	private async redriveTransientWorkflow(
-		key: string,
-		context: WorkflowDispatchContext,
-		workflowInstanceId: string,
-		error: string,
+		...args: Parameters<typeof runtimeWorkflow.redriveTransientWorkflow>
 	): Promise<void> {
 		return runtimeWorkflow.redriveTransientWorkflow.call(
 			this.workflowHost(),
-			key,
-			context,
-			workflowInstanceId,
-			error,
+			...args,
 		);
 	}
 	private async recordWorkflowDispatch(

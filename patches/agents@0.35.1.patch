@@ -32,6 +32,15 @@
  	const connector = new BrowserConnector(ctx, connectorOptions(options, ctx));
 --- a/dist/durable-object-lifecycle-C_rPJ07l.js
 +++ b/dist/durable-object-lifecycle-C_rPJ07l.js
+@@ -338,6 +338,6 @@
+-	/** Raw due rows at `nowMs`, ordered by due time. */
++	/** Snapshot only dispatch metadata; dueRow reads the current payload one job at a time. */
+ 	due(nowMs) {
+-		return _assertClassBrand(_JobQueue_brand, this, _sql).call(this, "SELECT * FROM cf_agents_jobs WHERE time <= ? ORDER BY time ASC", Math.floor(nowMs));
++		return _assertClassBrand(_JobQueue_brand, this, _sql).call(this, "SELECT id, capability, attempts FROM cf_agents_jobs WHERE time <= ? ORDER BY time ASC", Math.floor(nowMs));
+ 	}
+ 	/** One job's current row when it still exists and is still due. */
+ 	dueRow(id, nowMs) {
 @@ -2006,7 +2006,26 @@
  * whether any wake moved.
  */
@@ -95,6 +104,31 @@
  }
  //#endregion
  export { KeepAlive as n, DEFAULT_KEEP_ALIVE_INTERVAL_MS as t };
+--- a/dist/scheduler-CQ1aOw8V.js
++++ b/dist/scheduler-CQ1aOw8V.js
+@@ -1107,14 +1107,18 @@
+ /** Find the job an idempotent insert deduplicates onto, if any. */
+ function _findMatchingJob(timing, callback, payloadJson) {
+-	for (const owned of _assertClassBrand(_Scheduler_brand, this, _ownedJobs).call(this)) {
+-		const { job, timing: candidate } = owned;
++	const { sql } = this.lifecycle.storage;
++	if (!hasTable(sql, "cf_agents_jobs")) return;
++	// Re-arming a poll should not load and parse the entire scheduler backlog.
++	const rows = sql.exec("SELECT id, payload FROM cf_agents_jobs WHERE capability = ? AND fn = ? ORDER BY time ASC", this.capabilityId, callback);
++	for (const row of rows) {
++		const candidate = typeof row.payload === "string" ? JSON.parse(row.payload) : void 0;
++		if (!isSchedulerJobPayload(candidate)) continue;
+ 		if (candidate.type !== timing.type) continue;
+-		if (job.fn !== callback) continue;
+ 		if (candidate.owner_path) continue;
+ 		if (JSON.stringify(candidate.payload) !== payloadJson) continue;
+ 		if (timing.type === "cron" && candidate.cron !== timing.cron) continue;
+ 		if (timing.type === "interval" && candidate.intervalSeconds !== timing.intervalSeconds) continue;
+-		return owned;
++		return { job: this.lifecycle.jobs.get(row.id), timing: candidate };
+ 	}
+ }
+ function _jobToSchedule(job, timing) {
 --- a/dist/src-DSadBy1w.js
 +++ b/dist/src-DSadBy1w.js
 @@ -243,6 +243,14 @@

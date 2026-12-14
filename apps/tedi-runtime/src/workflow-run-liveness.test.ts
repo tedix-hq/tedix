@@ -114,7 +114,7 @@ for (const kind of ["run.completed", "run.failed", "run.canceled"] as const) {
 	await agent.redriveTransientWorkflow(
 		`wfctx:${workflowInstanceId}`,
 		original,
-		workflowInstanceId,
+		{ workflowInstanceId, attempt: 0 },
 		"isolate exceeded its memory limit",
 	);
 	await agent.reconcileChatWorkflowStart({ workflowInstanceId, attempt: 0 });

@@ -65,6 +65,15 @@ import {
 import { type WorkstationProcessCancelInput } from "./workstation";
 import { type WorkstationTurnContext } from "./workstation-turn-context";
 
+type WorkflowTerminalPoll = {
+	workflowInstanceId: string;
+	attempt: number;
+	/** Distinguishes a new poll series from alarms for the previous run. */
+	redriveCount?: number;
+	/** The recurring Work lease owns the next observation. */
+	renewal?: boolean;
+};
+
 export interface RuntimeWorkflowHost {
 	getPlatformClient: AgentTediDO["getPlatformClient"];
 	suppressCronAfterBudgetFailure(
@@ -78,12 +87,7 @@ export interface RuntimeWorkflowHost {
 	): Promise<void>;
 	settleWorkflowSuccess(workflowId: string, result?: unknown): Promise<void>;
 	ctx: DurableObjectState<{}>;
-	reconcileChatWorkflowTerminal(input: {
-		workflowInstanceId: string;
-		attempt: number;
-		/** The recurring Work lease owns the next observation. */
-		renewal?: boolean;
-	}): Promise<boolean>;
+	reconcileChatWorkflowTerminal(input: WorkflowTerminalPoll): Promise<boolean>;
 	broadcast: AgentTediDO["broadcast"];
 	broadcastWorkflowFailure(workflowId: string, error: string): void;
 	mirrorWorkflowFailure(
@@ -108,12 +112,9 @@ export interface RuntimeWorkflowHost {
 		imageCleanup?: "terminal" | "cancelled",
 	): Promise<void>;
 	workflowTerminalReconciliations: Map<string, Promise<boolean>>;
-	reconcileChatWorkflowTerminalInner(input: {
-		workflowInstanceId: string;
-		attempt: number;
-		/** The recurring Work lease owns the next observation. */
-		renewal?: boolean;
-	}): Promise<boolean>;
+	reconcileChatWorkflowTerminalInner(
+		input: WorkflowTerminalPoll,
+	): Promise<boolean>;
 	getWorkflowStatus: AgentTediDO["getWorkflowStatus"];
 	onWorkflowComplete(
 		workflowName: string,
@@ -123,7 +124,7 @@ export interface RuntimeWorkflowHost {
 	redriveTransientWorkflow(
 		key: string,
 		context: WorkflowDispatchContext,
-		workflowInstanceId: string,
+		poll: WorkflowTerminalPoll,
 		error: string,
 	): Promise<void>;
 	recordWorkflowRetryOwnership(
@@ -390,12 +391,7 @@ export const runtimeWorkflow = {
 
 	async reconcileChatWorkflowTerminal(
 		this: RuntimeWorkflowHost,
-		input: {
-			workflowInstanceId: string;
-			attempt: number;
-			/** The recurring Work lease owns the next observation. */
-			renewal?: boolean;
-		},
+		input: WorkflowTerminalPoll,
 	): Promise<boolean> {
 		return reconcileWorkflowOnce(
 			this.workflowTerminalReconciliations,
@@ -406,12 +402,7 @@ export const runtimeWorkflow = {
 
 	async reconcileChatWorkflowTerminalInner(
 		this: RuntimeWorkflowHost,
-		input: {
-			workflowInstanceId: string;
-			attempt: number;
-			/** The recurring Work lease owns the next observation. */
-			renewal?: boolean;
-		},
+		input: WorkflowTerminalPoll,
 	): Promise<boolean> {
 		const key = `wfctx:${input.workflowInstanceId}`;
 		const context = await this.ctx.storage.get<WorkflowDispatchContext>(key);
@@ -458,12 +449,7 @@ export const runtimeWorkflow = {
 			// (b) DEPLOY-WINDOW DO RESETS: a deploy/OOM/storage reset retired the DO
 			// mid-step (a cron fired into an active deploy). Re-drive rather than
 			// seal `lastSuccess:false` — this is a runtime loss, not a turn failure.
-			await this.redriveTransientWorkflow(
-				key,
-				context,
-				input.workflowInstanceId,
-				terminalError,
-			);
+			await this.redriveTransientWorkflow(key, context, input, terminalError);
 			return false;
 		}
 		if (decision.action === "fail") {
@@ -472,32 +458,27 @@ export const runtimeWorkflow = {
 		}
 
 		if (input.renewal) return false;
-		if (input.attempt >= WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS) {
+		const redriveCount = context.redriveCount ?? 0;
+		// If the isolate reset after restart but before re-arming, this older
+		// alarm still owns the first poll of the new series.
+		const attempt =
+			(input.redriveCount ?? 0) === redriveCount ? input.attempt + 1 : 0;
+		if (attempt > WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS) {
 			console.warn(
 				`[isolate.workflow] terminal reconciliation remains nonterminal id=${input.workflowInstanceId} status=${nativeStatus?.status ?? "lookup-failed"}; retaining dispatch context`,
 			);
 			return false;
 		}
-		try {
-			await this.schedule(
-				workflowTerminalReconcileDelaySeconds(input.attempt + 1),
-				"reconcileChatWorkflowTerminal",
-				{
-					workflowInstanceId: input.workflowInstanceId,
-					attempt: input.attempt + 1,
-				},
-				{ idempotent: true, retry: { maxAttempts: 3 } },
-			);
-		} catch (e) {
-			if (isDurableObjectTurnResetError(e)) throw e;
-			// The SDK may deliver another attempt callback, completion still seals
-			// success, and the coarse orphan reconciler remains the last safety net.
-			// Never turn a local scheduling failure into a false native terminal.
-			console.warn(
-				`[isolate.workflow] terminal reconciliation schedule failed id=${input.workflowInstanceId}`,
-				{ exception: exceptionTopology(e) },
-			);
-		}
+		await this.schedule(
+			workflowTerminalReconcileDelaySeconds(attempt),
+			"reconcileChatWorkflowTerminal",
+			{
+				workflowInstanceId: input.workflowInstanceId,
+				attempt,
+				redriveCount: redriveCount || undefined,
+			},
+			{ idempotent: true, retry: { maxAttempts: 3 } },
+		);
 		return false;
 	},
 
@@ -516,9 +497,10 @@ export const runtimeWorkflow = {
 		this: RuntimeWorkflowHost,
 		key: string,
 		context: WorkflowDispatchContext,
-		workflowInstanceId: string,
+		poll: WorkflowTerminalPoll,
 		error: string,
 	): Promise<void> {
+		const { workflowInstanceId } = poll;
 		const nextRedriveCount = (context.redriveCount ?? 0) + 1;
 		if (
 			await workflowRunIsTerminal(await this.getPlatformClient(), context.runId)
@@ -527,26 +509,36 @@ export const runtimeWorkflow = {
 			await this.clearFanoutSlot(workflowInstanceId);
 			return;
 		}
+		const now = Date.now();
+		const notBefore =
+			context.redriveNotBefore ??
+			now + turnRetryDelaySeconds(context.runId) * 1000;
 		try {
 			await this.assertChatTurnActive(context.runId);
-			const now = Date.now();
-			const notBefore =
-				context.redriveNotBefore ??
-				now + turnRetryDelaySeconds(context.runId) * 1000;
-			if (notBefore > now) {
-				await this.ctx.storage.put<WorkflowDispatchContext>(key, {
-					...context,
-					redriveNotBefore: notBefore,
-					latestAttemptError: error,
-				});
-				await this.schedule(
-					Math.ceil((notBefore - now) / 1000),
-					"reconcileChatWorkflowTerminal",
-					{ workflowInstanceId, attempt: 0 },
-					{ idempotent: true, retry: { maxAttempts: 3 } },
-				);
-				return;
-			}
+		} catch (e) {
+			if (isDurableObjectTurnResetError(e)) throw e;
+			await this.settleWorkflowFailure(workflowInstanceId, error);
+			return;
+		}
+		if (notBefore > now) {
+			await this.ctx.storage.put<WorkflowDispatchContext>(key, {
+				...context,
+				redriveNotBefore: notBefore,
+				latestAttemptError: error,
+			});
+			await this.schedule(
+				Math.ceil((notBefore - now) / 1000),
+				"reconcileChatWorkflowTerminal",
+				{
+					workflowInstanceId,
+					attempt: poll.attempt + 1,
+					redriveCount: poll.redriveCount,
+				},
+				{ idempotent: true, retry: { maxAttempts: 3 } },
+			);
+			return;
+		}
+		try {
 			await this.ctx.storage.put<WorkflowDispatchContext>(key, {
 				...context,
 				redriveCount: nextRedriveCount,
@@ -580,20 +572,12 @@ export const runtimeWorkflow = {
 		// Re-arm terminal reconciliation to keep watching the re-driven instance.
 		// Its natural onWorkflowComplete/onWorkflowError also settle it; this is
 		// the poll safety net, mirroring the defer path's re-arm.
-		try {
-			await this.schedule(
-				WORKFLOW_TERMINAL_RECONCILE_DELAY_SECONDS,
-				"reconcileChatWorkflowTerminal",
-				{ workflowInstanceId, attempt: 0 },
-				{ idempotent: true, retry: { maxAttempts: 3 } },
-			);
-		} catch (e) {
-			if (isDurableObjectTurnResetError(e)) throw e;
-			console.warn(
-				`[isolate.workflow] re-drive reconcile re-arm failed id=${workflowInstanceId}`,
-				{ exception: exceptionTopology(e) },
-			);
-		}
+		await this.schedule(
+			WORKFLOW_TERMINAL_RECONCILE_DELAY_SECONDS,
+			"reconcileChatWorkflowTerminal",
+			{ workflowInstanceId, attempt: 0, redriveCount: nextRedriveCount },
+			{ idempotent: true, retry: { maxAttempts: 3 } },
+		);
 	},
 
 	/** Persist workflow context so terminal callbacks can seal the exact run. */

@@ -20,7 +20,10 @@ import {
 import { cronToolInput } from "./cron-tool-input";
 import { CRON_BUDGET_SUPPRESSION_STORAGE_KEY } from "./cron-budget-control";
 import { cronTurnMaxSteps } from "./cron-turn-outcome";
-import { WORKFLOW_TERMINAL_MAX_REDRIVES } from "./workflow-terminal-reconciliation";
+import {
+	WORKFLOW_TERMINAL_MAX_REDRIVES,
+	WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS,
+} from "./workflow-terminal-reconciliation";
 
 const payload = { name: "reflect", message: "Run the reflection cycle." };
 const row = { id: "schedule-1", time: 1_700_000_000 };
@@ -431,6 +434,45 @@ for (const failingMethod of ["getWorkflowStatus", "schedule"] as const) {
 	const fresh = await reconcileProbe(context, { status: "complete" });
 	assert.equal(await fresh.agent.reconcileChatWorkflowTerminal(input), true);
 	assert.deepEqual(fresh.calls, ["complete:wf-1"]);
+}
+
+// A reset after the native restart must not exhaust the new poll series.
+{
+	const { agent, calls } = await reconcileProbe(
+		{ runId: "run-1", sessionKey: "main", redriveNotBefore: 1 },
+		{
+			status: "errored",
+			error: { message: "Durable Object reset because its code was updated" },
+		},
+	);
+	const reset = new Error(
+		"Durable Object's isolate exceeded its memory limit and was reset",
+	);
+	const lastPoll = {
+		workflowInstanceId: "wf-1",
+		attempt: WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS,
+	};
+	Object.assign(agent, {
+		async schedule() {
+			throw reset;
+		},
+	});
+	await assert.rejects(agent.reconcileChatWorkflowTerminal(lastPoll), reset);
+	assert.deepEqual(calls, ['restart:wf-1:{"resetTracking":false}']);
+
+	const scheduled: unknown[] = [];
+	Object.assign(agent, {
+		async getWorkflowStatus() {
+			return { status: "running" };
+		},
+		async schedule(_delay: number, _callback: string, payload: unknown) {
+			scheduled.push(payload);
+		},
+	});
+	await agent.reconcileChatWorkflowTerminal(lastPoll);
+	assert.deepEqual(scheduled, [
+		{ workflowInstanceId: "wf-1", attempt: 0, redriveCount: 1 },
+	]);
 }
 
 for (const options of [{ admitted: false }]) {
