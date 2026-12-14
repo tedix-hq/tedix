@@ -334,11 +334,26 @@ export async function selectProviderRoute(
 	// temporary credentials issued for the admitted Attempt.
 	const ownProviders = effectiveProviders(runner.organizationPolicy?.policy);
 	const gatewayRoute = gatewayCodingRoute(ownProviders, selection.model);
+	const directKeyRoute = ownKeyCodingRoute(ownProviders, selection.model);
+	// A Bedrock key's Anthropic models go through Tedix's relay as Anthropic
+	// Messages, so the key's spend limit applies to every call.
 	const keyRoute =
-		ownKeyCodingRoute(ownProviders, selection.model) ??
-		(gatewayRoute && !("problem" in gatewayRoute)
-			? { ...gatewayRoute, vendor: "gateway" as const }
-			: gatewayRoute);
+		directKeyRoute &&
+		!("problem" in directKeyRoute) &&
+		directKeyRoute.vendor === "aws-bedrock" &&
+		directKeyRoute.model.startsWith("anthropic.") &&
+		executorTraits.ownKeys?.providers.anthropic
+			? {
+					providerId: directKeyRoute.providerId,
+					provider: directKeyRoute.provider,
+					model: directKeyRoute.model,
+					vendor: "anthropic" as const,
+					transport: "relay" as const,
+				}
+			: (directKeyRoute ??
+				(gatewayRoute && !("problem" in gatewayRoute)
+					? { ...gatewayRoute, vendor: "gateway" as const }
+					: gatewayRoute));
 	const keyHarnessProvider =
 		keyRoute &&
 		!("problem" in keyRoute) &&

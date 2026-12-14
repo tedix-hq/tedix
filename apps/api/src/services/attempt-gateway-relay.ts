@@ -6,8 +6,10 @@ import { VENDOR_KEY_ORIGINS } from "@tedix/api-contract/schemas/provider-executi
 import {
 	gatewayCodingRoute,
 	ownKeyCodingRoute,
+	parseAwsKeySecret,
 	type CodingRelayVendor,
 } from "@tedix/api-contract/utils/runner-providers";
+import { AwsV4Signer } from "aws4fetch";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
@@ -113,13 +115,28 @@ type RelayRoute = {
 	| { vendor: "gateway" }
 	| { vendor: Exclude<CodingRelayVendor, "azure-openai"> }
 	| { vendor: "azure-openai"; resource: string }
+	| { vendor: "aws-bedrock"; region: string; accountId: string }
 );
 
 /**
- * How the relayed calls are counted: the provider and resource chat records
- * for the same key, so one monthly spend limit covers chat and coding.
+ * Whether the relay can carry a Bedrock key's calls for this model: Anthropic
+ * models, as Anthropic Messages on Bedrock's Mantle endpoint, the API chat
+ * uses for them. Other Bedrock models need direct AWS credentials.
  */
-function relaySpendIdentity(route: RelayRoute) {
+export function bedrockRelayModel(model: string) {
+	return model.startsWith("anthropic.");
+}
+
+/**
+ * How the relayed calls are counted: the provider and resource chat records
+ * for the same key, so one monthly spend limit covers chat and coding. The
+ * organization's providers decide whether a Bedrock key also counts the
+ * CloudWatch meter of its account and region.
+ */
+function relaySpendIdentity(
+	route: RelayRoute,
+	providers: RunnerProviders = {},
+) {
 	if (route.vendor === "gateway")
 		return {
 			provider: "tenant" as const,
@@ -127,7 +144,7 @@ function relaySpendIdentity(route: RelayRoute) {
 			gatewayProviderId: route.providerId,
 		};
 	return providerKeySpendAttribution(
-		{},
+		providers,
 		route.providerId,
 		route.provider.apiKey!,
 	);
@@ -138,6 +155,8 @@ function relayUpstreamBaseUrl(
 	route: Exclude<RelayRoute, { vendor: "gateway" }>,
 ) {
 	switch (route.vendor) {
+		case "aws-bedrock":
+			return `https://bedrock-mantle.${route.region}.api.aws/anthropic/v1`;
 		case "azure-openai":
 			return `https://${route.resource}.openai.azure.com/openai/v1`;
 		case "google":
@@ -238,19 +257,26 @@ export async function codingRouteResidencyProblem(
 	}
 }
 
-/** Why the provider's monthly spend limit refuses another call, or null. */
+/**
+ * Why the provider's monthly spend limit refuses another call, or null. The
+ * sum holds every recorded call of the key: chat, earlier relayed calls of
+ * this and concurrent Attempts, direct Bedrock Attempts and the CloudWatch
+ * meter. Checked before each relayed call, so a limit is overshot by at most
+ * the calls already in flight when it is reached.
+ */
 export async function relaySpendLimitProblem(
 	db: DbClient,
 	orgId: string,
 	route: RelayRoute,
 	now = new Date(),
+	providers: RunnerProviders = {},
 ) {
 	const limit = route.provider.monthlySpendLimitUsd;
 	if (limit === undefined) return null;
 	const since = providerKeySpendMonthStart(now);
 	const spent = await sumProviderKeySpend(db, {
 		organizationId: orgId,
-		...relaySpendIdentity(route),
+		...relaySpendIdentity(route, providers),
 		since,
 	});
 	return spent.costUsd >= limit
@@ -311,7 +337,11 @@ export async function handleAttemptGatewayRequest(
 		gateway && !("problem" in gateway)
 			? { ...gateway, vendor: "gateway" as const }
 			: (gateway ?? ownKeyCodingRoute(providers, ref));
-	if (!route || "problem" in route || route.vendor === "aws-bedrock")
+	if (
+		!route ||
+		"problem" in route ||
+		(route.vendor === "aws-bedrock" && !bedrockRelayModel(route.model))
+	)
 		return error(409, `${claims.provider} cannot run this Attempt`);
 	// Recheck the organization's authorization after minting before using its key.
 	if (route.provider.useForCodingWork !== true)
@@ -324,6 +354,7 @@ export async function handleAttemptGatewayRequest(
 		claims.orgId,
 		route,
 		new Date(now),
+		providers,
 	);
 	if (limited) return error(429, limited);
 	if (path === "/models" && request.method === "GET")
@@ -332,11 +363,15 @@ export async function handleAttemptGatewayRequest(
 			data: [{ id: claims.model, object: "model", owned_by: claims.provider }],
 		});
 	const vendor = route.vendor;
+	// A Bedrock key's Anthropic models speak Anthropic Messages.
+	const protocol = vendor === "aws-bedrock" ? "anthropic" : vendor;
 	const allowed =
-		vendor === "anthropic"
-			? path === "/messages" || path === "/messages/count_tokens"
-			: path === "/chat/completions" ||
-				(vendor === "openai" && path === "/responses");
+		vendor === "aws-bedrock"
+			? path === "/messages"
+			: vendor === "anthropic"
+				? path === "/messages" || path === "/messages/count_tokens"
+				: path === "/chat/completions" ||
+					(vendor === "openai" && path === "/responses");
 	if (!allowed || request.method !== "POST")
 		return error(
 			404,
@@ -358,6 +393,17 @@ export async function handleAttemptGatewayRequest(
 	}
 	if (body.model !== claims.model)
 		return error(400, `This Attempt runs ${claims.model} only`);
+	// As in chat: Bedrock's published rates price standard inference and
+	// five-minute cache writes only, and the limit needs a priced call.
+	if (
+		vendor === "aws-bedrock" &&
+		(body.service_tier !== undefined ||
+			/"ttl"\s*:\s*"1h"/.test(JSON.stringify(body)))
+	)
+		return error(
+			400,
+			"Bedrock service tiers and one-hour cache writes are unavailable for a Work Attempt",
+		);
 	// Checked per call on the input it carries; a refused call is never retried elsewhere.
 	const residency = await codingRouteResidencyProblem(
 		db,
@@ -400,13 +446,43 @@ export async function handleAttemptGatewayRequest(
 			409,
 			`The ${route.provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
 		);
+	const awsKey =
+		route.vendor === "aws-bedrock" ? parseAwsKeySecret(apiKey) : null;
+	if (route.vendor === "aws-bedrock" && !awsKey)
+		return error(
+			409,
+			`The ${route.provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
+		);
 	const { applyGatewayKey, nativeProviderUsage, tapGatewayUsage } =
 		await import("@tedix/workers-ai/customer-gateway");
-	const headers = new Headers({
+	const payload = JSON.stringify(body);
+	let headers = new Headers({
 		"content-type": "application/json",
 		accept: request.headers.get("accept") ?? "application/json",
 	});
-	if (route.vendor === "gateway") {
+	if (route.vendor === "aws-bedrock" && awsKey) {
+		// Signed like chat's Bedrock Messages calls: the Anthropic headers
+		// are added after signing, so only host, date and type are signed.
+		headers = new Headers(
+			(
+				await new AwsV4Signer({
+					url: target,
+					method: "POST",
+					headers,
+					body: payload,
+					...awsKey,
+					region: route.region,
+					service: "bedrock-mantle",
+				}).sign()
+			).headers,
+		);
+		headers.set(
+			"anthropic-version",
+			request.headers.get("anthropic-version") ?? "2023-06-01",
+		);
+		const beta = request.headers.get("anthropic-beta");
+		if (beta) headers.set("anthropic-beta", beta);
+	} else if (route.vendor === "gateway") {
 		const extra = await resolveGatewayHeaders(
 			db,
 			env.SECRETS_MASTER_KEY!,
@@ -435,7 +511,7 @@ export async function handleAttemptGatewayRequest(
 	const upstream = await fetch(target, {
 		method: "POST",
 		headers,
-		body: JSON.stringify(body),
+		body: payload,
 		signal: request.signal,
 		// Workers rejects `redirect: "error"`; a redirect comes back as non-ok.
 		redirect: "manual",
@@ -452,7 +528,7 @@ export async function handleAttemptGatewayRequest(
 		(usage) => {
 			if (!usage) return;
 			waitUntil(
-				recordAttemptGatewayCall(env, db, claims, baseUrl, route, {
+				recordAttemptGatewayCall(env, db, claims, baseUrl, route, providers, {
 					inputTokens: usage.inputTokens ?? 0,
 					outputTokens: usage.outputTokens ?? 0,
 					cacheReadTokens: usage.cacheReadTokens ?? 0,
@@ -467,8 +543,8 @@ export async function handleAttemptGatewayRequest(
 			);
 		},
 		path !== "/chat/completions" &&
-			(vendor === "anthropic" || vendor === "openai")
-			? (body, previous) => nativeProviderUsage(vendor, body, previous)
+			(protocol === "anthropic" || protocol === "openai")
+			? (body, previous) => nativeProviderUsage(protocol, body, previous)
 			: undefined,
 	);
 }
@@ -483,6 +559,7 @@ async function recordAttemptGatewayCall(
 	claims: AttemptGatewayClaims,
 	baseUrl: string,
 	route: RelayRoute,
+	providers: RunnerProviders,
 	usage: {
 		inputTokens: number;
 		outputTokens: number;
@@ -493,7 +570,7 @@ async function recordAttemptGatewayCall(
 	if (usage.inputTokens + usage.outputTokens === 0) return [];
 	const { vendor } = route;
 	const providerOrigin = new URL(baseUrl).origin;
-	const spend = relaySpendIdentity(route);
+	const spend = relaySpendIdentity(route, providers);
 	const estimate = await (
 		vendor === "gateway"
 			? estimateGatewayCost(

@@ -180,17 +180,28 @@ for is estimated in the billing ledger from the public
 OpenCode on a runner machine can do coding Work on your organization's own
 Amazon Bedrock key. Use a route or a Work model pin that names the key and one
 of its models, for example executor `opencode` with model
-`key/aws-bedrock/us.amazon.nova-micro-v1:0`. When the run is admitted, Tedix
-gives the runner temporary AWS credentials made from the key for that run
-only. They last up to four hours and are never written to the machine; the key
-itself stays in Tedix. The run shows `key/aws-bedrock` as its provider. When
-it ends, the Work Attempt keeps its token totals. For accounts and regions
-with CloudWatch usage metering enabled, the billing ledger counts that usage
-when the meter processes it. Elsewhere, the Attempt records it at settlement
-at the published Bedrock price (or the models.dev price). Either way, the
-usage counts toward the key's monthly spend limit and uses no Tedix credits. A key
-that is off, does not list the model, or has reached its limit does not get
-credentials.
+`key/aws-bedrock/us.amazon.nova-micro-v1:0`. The run shows `key/aws-bedrock`
+as its provider, and its usage counts toward the key's monthly spend limit
+together with the key's chat calls. It uses no Tedix credits.
+
+For an Anthropic model on the key, such as
+`key/aws-bedrock/anthropic.claude-sonnet-4-6`, OpenCode sends its model calls
+to Tedix, which passes them to Bedrock with your key, as chat does. Tedix
+checks the spend limit before every call and records each answered call in the
+billing ledger, so runs on the same key, side by side or one after another,
+stop at the limit. Only calls already in progress when the limit is reached
+can go over it.
+
+For other Bedrock models, Tedix gives the runner temporary AWS credentials made
+from the key for that run only. They last up to four hours and are never
+written to the machine; the key itself stays in Tedix. Tedix cannot check
+these calls one by one, so a key with a monthly spend limit does not get them:
+choose an Anthropic model or remove the limit. When the run ends, the Work
+Attempt keeps its token totals. For accounts and regions with CloudWatch usage
+metering enabled, the billing ledger counts that usage when the meter
+processes it. Elsewhere, the Attempt records it at settlement at the published
+Bedrock price (or the models.dev price). A key that is off, does not list the
+model, or has reached its limit gets no credentials.
 
 ## Run coding Work on your own Anthropic, OpenAI, Gemini or Azure key
 

@@ -3,11 +3,6 @@ import {
 	ownKeyCodingRoute,
 	parseAwsKeySecret,
 } from "@tedix/api-contract/utils/runner-providers";
-import {
-	providerKeySpendAttribution,
-	providerKeySpendMonthStart,
-	sumProviderKeySpend,
-} from "@tedix/db/queries/billing/provider-key-spend";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
@@ -32,12 +27,13 @@ const runnerOs = authOs.use(
 	),
 );
 
-const usd = (value: number) => `$${value.toFixed(2)}`;
-
 /**
  * Temporary credentials for the own key or gateway an admitted Attempt was
  * routed to. The Attempt must still be live and held by the caller, and its
- * recorded route must name that key or gateway. Its monthly spend limit applies.
+ * recorded route must name that key or gateway. Its monthly spend limit applies
+ * to every call: relayed calls are checked one by one, so a key with a limit
+ * never gets direct AWS credentials, whose calls Tedix cannot see until
+ * CloudWatch or the Attempt's settlement reports them.
  */
 export const issueAttemptProviderCredentialProcedure =
 	runnerOs.issueAttemptProviderCredential.handler(
@@ -92,10 +88,29 @@ export const issueAttemptProviderCredentialProcedure =
 					route?.problem ?? `${input.provider} cannot run this Attempt`,
 				);
 			const {
+				bedrockRelayModel,
 				codingRouteResidencyProblem,
 				relaySpendLimitProblem,
 				mintAttemptGatewayKey,
 			} = await import("../../../services/attempt-gateway-relay");
+			const relayed =
+				route.vendor !== "aws-bedrock" || input.transport === "relay";
+			if (
+				route.vendor === "aws-bedrock" &&
+				relayed &&
+				!bedrockRelayModel(route.model)
+			)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					`Tedix's relay runs only Anthropic models on ${route.provider.name}; ${route.model} needs direct AWS credentials`,
+				);
+			if (!relayed && route.provider.monthlySpendLimitUsd !== undefined)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					bedrockRelayModel(route.model)
+						? `${route.provider.name} has a monthly spend limit, which Tedix applies to each call through its relay. Update the Tedix CLI on this runner to run ${route.model} on it.`
+						: `${route.provider.name} has a monthly spend limit, which Tedix applies to each call only through its relay, and the relay runs only Anthropic models on Bedrock. Choose an Anthropic model, or an organization owner can remove the limit on Settings > Providers.`,
+				);
 			// Direct credentials reach the provider without Tedix seeing the
 			// calls, so the route must be verified for every kind of input. The
 			// relay checks each call's own input again.
@@ -103,14 +118,16 @@ export const issueAttemptProviderCredentialProcedure =
 				context.db,
 				workItem.orgId,
 				route,
-				route.vendor === "aws-bedrock" ? ["text", "image"] : ["text"],
+				relayed ? ["text"] : ["text", "image"],
 			);
 			if (residency) throw createError(ErrorCodes.FORBIDDEN, residency);
-			if (route.vendor !== "aws-bedrock") {
+			if (relayed) {
 				const limited = await relaySpendLimitProblem(
 					context.db,
 					workItem.orgId,
 					route,
+					new Date(),
+					providers,
 				);
 				if (limited) throw createError(ErrorCodes.CONFLICT, limited);
 				const minted = await mintAttemptGatewayKey(context.env, {
@@ -127,28 +144,13 @@ export const issueAttemptProviderCredentialProcedure =
 				});
 				return {
 					provider: route.providerId,
-					vendor: route.vendor,
+					vendor:
+						route.vendor === "aws-bedrock"
+							? ("anthropic" as const)
+							: route.vendor,
 					model: route.model,
 					...minted,
 				};
-			}
-			const limit = route.provider.monthlySpendLimitUsd;
-			if (limit !== undefined) {
-				const since = providerKeySpendMonthStart();
-				const spent = await sumProviderKeySpend(context.db, {
-					organizationId: workItem.orgId,
-					...providerKeySpendAttribution(
-						providers,
-						route.providerId,
-						route.provider.apiKey!,
-					),
-					since,
-				});
-				if (spent.costUsd >= limit)
-					throw createError(
-						ErrorCodes.CONFLICT,
-						`${route.provider.name} reached its monthly spend limit of ${usd(limit)}: ${usd(spent.costUsd)} spent since ${since.slice(0, 10)}. An organization owner can raise or remove the limit on Settings > Providers.`,
-					);
 			}
 			const secretRef = route.provider.apiKey!.secretRef;
 			const secret = await getOrgSecret(context.db, workItem.orgId, secretRef);

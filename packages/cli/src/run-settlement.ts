@@ -156,6 +156,7 @@ export async function settleRun(
 					JSON.stringify({
 						attemptId: receipt.attemptId,
 						provider: ownKey.providerId,
+						...("transport" in ownKey ? { transport: ownKey.transport } : {}),
 					}),
 				],
 				receipt.session,

@@ -6,7 +6,7 @@ import {
 	azureKeyResource,
 	providerKeyId,
 } from "@tedix/api-contract/utils/runner-providers";
-import { and, desc, eq, gte, isNull, like, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, like, lt, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
@@ -292,6 +292,32 @@ export async function sumProviderKeySpend(
 			(Number(row?.costUsd ?? 0) || 0) + (Number(direct?.costUsd ?? 0) || 0),
 		calls: (Number(row?.calls ?? 0) || 0) + (Number(direct?.calls ?? 0) || 0),
 	};
+}
+
+/**
+ * Whether Tedix's relay recorded any call of this Attempt. Relayed calls
+ * already have ledger rows, so the Attempt's settlement must not add its own.
+ */
+export async function hasRelayedAttemptCalls(
+	db: DbClient,
+	params: { organizationId: string; attemptId: string },
+): Promise<boolean> {
+	const cost = coreTable(db, schemaTediCallCosts);
+	// A range on the unique log id: relayed rows are `<gateway>:<attempt>:<call>`.
+	// The organization is checked on the row: filtering on it makes SQLite
+	// walk the organization's index instead.
+	const prefix = `${OWN_KEY_ATTEMPT_GATEWAY_ID}:${params.attemptId}:`;
+	const rows = await db
+		.select({ orgId: cost.orgId })
+		.from(cost)
+		.where(
+			and(
+				gte(cost.gatewayLogId, prefix),
+				lt(cost.gatewayLogId, `${prefix.slice(0, -1)};`),
+			),
+		)
+		.limit(1);
+	return rows[0]?.orgId === params.organizationId;
 }
 
 /** First instant of the current UTC month: monthly spend limits reset then. */

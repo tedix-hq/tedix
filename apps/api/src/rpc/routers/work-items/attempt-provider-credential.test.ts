@@ -571,6 +571,166 @@ describe("own-key credentials for an Attempt", () => {
 		expect(mocks.session).not.toHaveBeenCalled();
 	});
 
+	it("holds one Bedrock key's chat, relayed and direct coding calls to its monthly limit", async () => {
+		const claude = "anthropic.claude-sonnet-4-6";
+		const nova = "us.amazon.nova-micro-v1:0";
+		const context = fixture({
+			modelProvider: "key/aws-bedrock",
+			model: claude,
+		})("runner");
+		const sqlite = databases.at(-1)!;
+		const env = {
+			SECRETS_MASTER_KEY: "master",
+			PLATFORM_SERVICE_TOKEN: "platform-token",
+			API_URL: "https://api.example.com",
+		};
+		Object.assign(context, { env });
+		const limited = {
+			...key,
+			monthlySpendLimitUsd: 1,
+			models: { [claude]: {}, [nova]: {} },
+		};
+		mocks.providers.mockResolvedValue({ "key/aws-bedrock": limited });
+		const issue = (transport?: "relay") =>
+			Promise.resolve().then(() =>
+				issueAttemptProviderCredentialProcedure["~orpc"].handler!({
+					context,
+					input: {
+						id: work,
+						attemptId: attempt,
+						provider: "key/aws-bedrock",
+						...(transport ? { transport } : {}),
+					},
+					path: [],
+					procedure: issueAttemptProviderCredentialProcedure,
+					signal: undefined,
+					lastEventId: undefined,
+				} as never),
+			);
+		// Direct AWS credentials would run unseen past the limit; the relay is required.
+		await expect(issue()).rejects.toThrow("Update the Tedix CLI");
+		expect(mocks.session).not.toHaveBeenCalled();
+		const credential = await issue("relay");
+		expect(credential).toMatchObject({
+			provider: "key/aws-bedrock",
+			vendor: "anthropic",
+			model: claude,
+		});
+		if (credential.vendor === "aws-bedrock")
+			throw new Error("Expected relay credential");
+		const stream = [
+			{
+				type: "message_start",
+				message: { usage: { input_tokens: 100, output_tokens: 1 } },
+			},
+			{ type: "message_delta", usage: { output_tokens: 20 } },
+		]
+			.map((event) => `data: ${JSON.stringify(event)}\n\n`)
+			.join("");
+		const upstream = vi.fn(
+			async (_url: string, _init: RequestInit) =>
+				new Response(stream, {
+					headers: { "content-type": "text/event-stream" },
+				}),
+		);
+		vi.stubGlobal("fetch", upstream);
+		const pending: Promise<unknown>[] = [];
+		const relay = () =>
+			handleAttemptGatewayRequest(
+				new Request(`${credential.baseUrl}/messages`, {
+					method: "POST",
+					headers: { "x-api-key": credential.apiKey },
+					body: JSON.stringify({ model: claude, stream: true }),
+				}),
+				env,
+				(work) => pending.push(work),
+				Date.now(),
+				context.db,
+			);
+		const answered = await relay();
+		expect(await answered.text()).toBe(stream);
+		await Promise.all(pending);
+		expect(upstream.mock.calls[0]![0]).toBe(
+			"https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages",
+		);
+		const sent = new Headers(upstream.mock.calls[0]![1].headers);
+		expect(sent.get("authorization")).toMatch(
+			/^AWS4-HMAC-SHA256 Credential=FICTIONALKEYID0001\/\d{8}\/us-east-1\/bedrock-mantle\//,
+		);
+		expect(sent.get("x-api-key")).toBeNull();
+		// The relay wrote a row per call; settlement adds none for this Attempt.
+		const settle = (attemptId: string, model: string) =>
+			recordOwnKeyAttemptUsage(context, {
+				orgId: org,
+				workItemId: work,
+				attemptId,
+				metadata: { routing: { modelProvider: "key/aws-bedrock", model } },
+				runnerMetrics: {
+					usage: { input: 100, output: 20 },
+					costBasis: "metered_rate",
+					estimatedCostUsd: 0.25,
+				},
+				settledAt: new Date().toISOString(),
+			});
+		await expect(settle(attempt, claude)).resolves.toEqual({
+			recorded: false,
+		});
+		sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
+		// A direct runner on the same key reports its usage at settlement.
+		await expect(
+			settle("55555555-5555-4555-8555-555555555555", nova),
+		).resolves.toEqual({ recorded: true });
+		// Chat on the same key, recorded from its AI Gateway log.
+		sqlite.exec(`INSERT INTO provider_execution_attempts(id,organization_id,source,idempotency_key,settlement_mode,provider,request_model,gateway_account_id,gateway_id,transport_kind,api_kind,provider_resource,provider_origin,deployment,deployment_scope,authorized_at,send_before,provider_key_id)
+			VALUES('chat-execution','${org}','chat','chat-call','external','aws-bedrock','${claude}','gateway-account','gateway','gateway-https','bedrock-messages','123456789012','https://bedrock-mantle.us-east-1.api.aws','${claude}','regional','2026-12-01T00:00:00.000Z','2026-12-01T00:05:00.000Z','key/aws-bedrock')`);
+		await insertCallCosts(context.db, [
+			{
+				id: "chat-row",
+				orgId: org,
+				gatewayId: "gateway",
+				gatewayLogId: "chat-row",
+				provider: "aws-bedrock",
+				providerResource: key.apiKey.accountId,
+				snapshotAt: new Date().toISOString(),
+				model: claude,
+				estimatedCostUsd: 0.25,
+				executionId: "chat-execution",
+			},
+		]);
+		await expect(
+			sumProviderKeySpend(context.db, {
+				organizationId: org,
+				...providerKeySpendAttribution(
+					{ "key/aws-bedrock": limited },
+					"key/aws-bedrock",
+					key.apiKey,
+				),
+				since: new Date(Date.now() - 3_600_000).toISOString(),
+			}),
+		).resolves.toEqual({ costUsd: 0.75, calls: 3 });
+		expect(await (await relay()).text()).toBe(stream);
+		await Promise.all(pending);
+		sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
+		// The fourth call reached the limit: the next call and credential are refused.
+		expect((await relay()).status).toBe(429);
+		await expect(issue("relay")).rejects.toThrow(
+			"reached its monthly spend limit",
+		);
+		expect(upstream).toHaveBeenCalledTimes(2);
+	});
+
+	it("gives direct AWS credentials for a model the relay cannot run only without a spend limit", async () => {
+		const context = fixture({
+			modelProvider: "key/aws-bedrock",
+			model: "us.amazon.nova-micro-v1:0",
+		})("runner");
+		mocks.providers.mockResolvedValue({
+			"key/aws-bedrock": { ...key, monthlySpendLimitUsd: 50 },
+		});
+		await expect(call(context)).rejects.toThrow("Choose an Anthropic model");
+		expect(mocks.session).not.toHaveBeenCalled();
+	});
+
 	it("counts direct Bedrock usage from the meter in covered regions and from settlement elsewhere", async () => {
 		const routing = {
 			modelProvider: "key/aws-bedrock",

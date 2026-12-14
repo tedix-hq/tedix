@@ -540,6 +540,7 @@ async function runProviderRoute(
 		"name" | "kind" | "apiKey" | "gateway"
 	>,
 	credential: Record<string, unknown>,
+	transport?: "relay",
 ) {
 	const f = fixture({ executor });
 	f.items.splice(1);
@@ -618,7 +619,11 @@ async function runProviderRoute(
 	});
 	expect(requests).toEqual([
 		{
-			input: { attemptId: "fictional-attempt", provider },
+			input: {
+				attemptId: "fictional-attempt",
+				provider,
+				...(transport ? { transport } : {}),
+			},
 			session: start.env.TEDIX_AGENT_SESSION,
 			executorKey: "local-acme",
 		},
@@ -681,6 +686,37 @@ it("runs Bedrock with the admitted Attempt's temporary credentials and keeps the
 				: [readFileSync(join(dir, entry.name), "utf8")],
 		);
 	expect(written(f.dir).join("\n")).not.toContain(keys.secretAccessKey);
+});
+
+it("runs a Bedrock key's Anthropic model through Tedix's relay so its spend limit applies per call", async () => {
+	const model = "anthropic.claude-sonnet-4-6";
+	const apiKey = "attempt-scoped-key";
+	const baseUrl = "https://api.example.com/work-attempts/gateway/v1";
+	const { setup, turn } = await runProviderRoute(
+		"opencode",
+		"key/aws-bedrock",
+		model,
+		"anthropic",
+		{
+			name: "Amazon Bedrock key",
+			kind: "api_key",
+			apiKey: {
+				vendor: "aws-bedrock",
+				region: "us-east-1",
+				accountId: "123456789012",
+				secretRef: "PROVIDER_AWS_BEDROCK_KEY",
+			},
+		},
+		{ vendor: "anthropic", apiKey, baseUrl, expiresAt: "2099-01-01T00:00:00Z" },
+		"relay",
+	);
+	const config = (env?: NodeJS.ProcessEnv) =>
+		JSON.parse(env!.OPENCODE_CONFIG_CONTENT!).providers.anthropic;
+	expect(setup.model).toBe(`anthropic/${model}`);
+	expect(config(setup.env).settings.apiKey).not.toBe(apiKey);
+	expect(turn.model).toBe(`anthropic/${model}`);
+	expect(config(turn.env).settings).toEqual({ baseURL: baseUrl, apiKey });
+	expect(turn.env?.OPENCODE_CONFIG_CONTENT).not.toContain("amazon-bedrock");
 });
 
 it("passes an Anthropic relay credential to Claude Code after admitting the pinned route", async () => {

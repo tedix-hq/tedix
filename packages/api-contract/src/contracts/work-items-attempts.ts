@@ -161,7 +161,7 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/attempts/{attemptId}/provider-credential",
 			summary: "Issue an Attempt's own-key or gateway provider credential",
 			description:
-				"Called by the runner holding the Attempt when its route runs on one of the organization's own keys or gateways. Returns a credential for this Attempt that expires on its own: temporary AWS credentials for Bedrock or an Attempt-scoped relay key for Anthropic, OpenAI, the Gemini API, Azure OpenAI or a gateway. The key itself is never returned. Refused for an Attempt routed elsewhere, a key or gateway that is off, or one over its monthly spend limit.",
+				"Called by the runner holding the Attempt when its route runs on one of the organization's own keys or gateways. Returns a credential for this Attempt that expires on its own: an Attempt-scoped relay key for Anthropic, OpenAI, the Gemini API, Azure OpenAI, a gateway or a Bedrock key's Anthropic models (with transport relay), or temporary AWS credentials for a Bedrock key without a monthly spend limit. The relay checks the spend limit on every call. The key itself is never returned. Refused for an Attempt routed elsewhere, a key or gateway that is off, one over its monthly spend limit, or direct AWS credentials for a key with a spend limit.",
 		})
 		.input(issueAttemptProviderCredentialInputSchema)
 		.output(issueAttemptProviderCredentialResultSchema),

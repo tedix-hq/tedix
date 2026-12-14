@@ -118,14 +118,22 @@ export const issueAttemptProviderCredentialInputSchema = z.strictObject({
 		.describe(
 			"The own-key or gateway provider the Attempt's route names, e.g. key/aws-bedrock or gateway/acme",
 		),
+	transport: z
+		.literal("relay")
+		.optional()
+		.describe(
+			"For a Bedrock key running an Anthropic model: reach it through Tedix's relay as Anthropic Messages, so the key's spend limit applies to every call",
+		),
 });
 /**
  * A credential for one Attempt that expires on its own; the organization's key
- * itself never leaves Tedix. Bedrock uses temporary AWS session credentials.
- * Anthropic, OpenAI, Gemini API, Azure OpenAI and gateways use the relay at
- * `baseUrl` while the Attempt is live, for its routed model and within the
- * provider's spend limit. The relay calls an Azure key's own resource, on the
- * deployment named by the model.
+ * itself never leaves Tedix. Anthropic, OpenAI, Gemini API, Azure OpenAI and
+ * gateways use the relay at `baseUrl` while the Attempt is live, for its
+ * routed model and within the provider's spend limit. The relay calls an
+ * Azure key's own resource, on the deployment named by the model. A Bedrock
+ * key's Anthropic models use the relay when the runner asks for it and answer
+ * as Anthropic Messages (vendor `anthropic`). Otherwise Bedrock uses temporary
+ * AWS session credentials, which only a key without a spend limit gets.
  */
 export const issueAttemptProviderCredentialResultSchema = z.discriminatedUnion(
 	"vendor",

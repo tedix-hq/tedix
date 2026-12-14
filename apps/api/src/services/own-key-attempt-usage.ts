@@ -1,6 +1,9 @@
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "@tedix/db/queries/billing/provider-key-spend";
+import {
+	hasRelayedAttemptCalls,
+	OWN_KEY_ATTEMPT_GATEWAY_ID,
+} from "@tedix/db/queries/billing/provider-key-spend";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
@@ -28,7 +31,8 @@ const count = (value: JsonValue | undefined) =>
  * keyed by the Attempt, carries no execution (so it never charges Tedix
  * credits) and counts against the key's monthly spend limit. In metered
  * regions CloudWatch supplies the ledger usage, and the Attempt keeps its
- * own metrics for Work attribution.
+ * own metrics for Work attribution. An Attempt whose calls went through
+ * Tedix's relay already has a row per call, so none is added.
  */
 export async function recordOwnKeyAttemptUsage(
 	context: BaseContext,
@@ -59,6 +63,13 @@ export async function recordOwnKeyAttemptUsage(
 	const inputTokens = count(usage.input);
 	const outputTokens = count(usage.output);
 	if (inputTokens + outputTokens === 0) return { recorded: false };
+	if (
+		await hasRelayedAttemptCalls(context.db, {
+			organizationId: input.orgId,
+			attemptId: input.attemptId,
+		})
+	)
+		return { recorded: false };
 	if (bedrockMeterCredentials(context.env as BedrockMeterCredentialsEnv)) {
 		const policy = await loadBedrockUsageMeterPolicy(context.db);
 		if (
