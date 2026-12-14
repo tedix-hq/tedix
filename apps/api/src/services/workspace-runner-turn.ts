@@ -18,11 +18,13 @@ import { listMachines, listMachineOwners } from "@tedix/db/queries/machines";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import {
 	getOrganizationProviders,
 	getTedixCreditsOff,
 } from "@tedix/db/queries/runner-policy";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health";
+import { authorizeRouteResidency } from "./data-residency";
 import { pushMachineToolCalls } from "./machine-connections";
 import { listOrganizationMachines } from "./machine-tool-calls";
 import {
@@ -40,6 +42,9 @@ export const NO_RUNNER_FOR_CHAT =
 
 export const CLAUDE_SUBSCRIPTION_OFF =
 	"Claude is turned off for this organization under Providers, so chat cannot answer through Claude Code on your computer. Turn Claude on under Providers.";
+
+const CLAUDE_SUBSCRIPTION_LIMIT_UNVERIFIABLE =
+	"Claude has a monthly spend limit in Providers, but computer chat cannot verify subscription spend against it. Chat is paused to avoid exceeding the limit.";
 
 /** The organization's enabled Claude subscription provider, by its Providers id. */
 function enabledClaudeSubscription(
@@ -72,6 +77,117 @@ function reportedProviders(
 		)
 		.sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))[0];
 	return newest?.duty?.providers ?? [];
+}
+
+async function routeResidencyRefusal(
+	db: ReturnType<typeof coreDb>,
+	orgId: string,
+	local: boolean,
+	model: string,
+) {
+	try {
+		await authorizeRouteResidency({
+			db,
+			organizationId: orgId,
+			execution: local
+				? {
+						provider: "local-openai",
+						requestModel: model,
+						providerOrigin: null,
+						providerResource: null,
+						deployment: null,
+						gatewayAccountId: null,
+						gatewayId: null,
+					}
+				: {
+						provider: "anthropic",
+						requestModel: "claudeAgent",
+						providerOrigin: "https://api.anthropic.com",
+						providerResource: null,
+						deployment: null,
+						gatewayAccountId: null,
+						gatewayId: null,
+					},
+			now: Date.now(),
+			modalities: ["text"],
+		});
+		return null;
+	} catch (error) {
+		return error instanceof Error
+			? error.message
+			: "The organization's data residency setting could not be verified. No model request was sent.";
+	}
+}
+
+function localModelFromCall(input: string | null) {
+	try {
+		const value: unknown = JSON.parse(input ?? "");
+		if (
+			value &&
+			typeof value === "object" &&
+			"server" in value &&
+			typeof value.server === "string" &&
+			"model" in value &&
+			typeof value.model === "string"
+		)
+			return `${value.server}/${value.model}`;
+	} catch {
+		// An invalid stored input cannot change the completed call's identity.
+	}
+	return "local/unknown";
+}
+
+/** Record one completed computer-chat turn without inventing token or cost data. */
+async function recordWorkspaceChatUsage(
+	db: ReturnType<typeof coreDb>,
+	orgId: string,
+	call: NonNullable<Awaited<ReturnType<typeof readQueuedMachineCall>>>,
+) {
+	if (call.status !== "done") return;
+	const local = call.tool === MACHINE_LOCAL_CHAT_TURN_TOOL;
+	await insertCallCosts(db, [
+		{
+			id: crypto.randomUUID(),
+			orgId,
+			tediId: null,
+			gatewayLogId: `workspace-chat:${call.id}`,
+			gatewayId: "workspace-chat",
+			snapshotAt: call.finishedAt ?? new Date().toISOString(),
+			model: local ? localModelFromCall(call.input) : "claudeAgent",
+			provider: local ? "local" : "anthropic",
+			providerResource: null,
+			providerBaseUrl: local ? null : "https://api.anthropic.com",
+			deployment: null,
+			runId: call.id,
+			workItemId: null,
+			billingReservationId: null,
+			sessionType: "unattributed",
+			source: local
+				? "workspace_chat:local_no_charge"
+				: "workspace_chat:subscription_no_tenant_charge",
+			usageKind: "workspace_chat_turn",
+			usageUnit: "turn",
+			usageQuantity: 1,
+			inputTokens: 0,
+			outputTokens: 0,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+			totalTokens: 0,
+			estimatedCostUsd: null,
+			executionId: null,
+			callDurationMs: null,
+			rawReportedCostUsd: null,
+			rateVersionId: null,
+			costBasis: "unknown",
+			costReason: local
+				? "local_no_charge"
+				: "personal_subscription_no_tenant_charge",
+			sessionCount: 1,
+			success: true,
+			cached: false,
+			dataQuality: "ok",
+		},
+	]);
 }
 
 async function localChatModels(
@@ -160,6 +276,15 @@ export async function useRunnerChatTurn(
 				call.requestedById !== member.userId
 			)
 				return refused("This chat turn was not found.");
+			if (call.status === "done") {
+				try {
+					await recordWorkspaceChatUsage(deps.db, orgId, call);
+				} catch (error) {
+					console.error("[workspace chat] usage record failed", {
+						exception: error instanceof Error ? error.name : "unknown",
+					});
+				}
+			}
 			return {
 				status: "call",
 				callStatus: call.status,
@@ -210,8 +335,10 @@ export async function useRunnerChatTurn(
 					"Tedix credits are on for this organization, so chat does not use Claude Code on your computer.",
 				);
 			const providers = await getOrganizationProviders(deps.db, orgId);
-			const claude = enabledClaudeSubscription(providers);
-			if (!claude) return refused(CLAUDE_SUBSCRIPTION_OFF);
+			const claudeId = enabledClaudeSubscription(providers);
+			if (!claudeId) return refused(CLAUDE_SUBSCRIPTION_OFF);
+			if (providers[claudeId]?.monthlySpendLimitUsd !== undefined)
+				return refused(CLAUDE_SUBSCRIPTION_LIMIT_UNVERIFIABLE);
 			const [machines, owners, reports] = await Promise.all([
 				listOrganizationMachines(deps, orgId),
 				listMachineOwners(deps.db, { orgId }),
@@ -224,8 +351,12 @@ export async function useRunnerChatTurn(
 						owners.get(candidate.machineName.toLowerCase()) === account &&
 						candidate.machineTools.includes(MACHINE_CHAT_TURN_TOOL) &&
 						reportedProviders(reports, candidate.machineName, account).some(
-							({ id, kind, connected }) =>
-								id === claude && kind === "subscription" && connected,
+							({ id, kind, connected, allowanceLeftPercent, backoffUntil }) =>
+								id === claudeId &&
+								kind === "subscription" &&
+								connected &&
+								allowanceLeftPercent !== 0 &&
+								!(backoffUntil && Date.parse(backoffUntil) > Date.now()),
 						),
 				)
 				.sort(
@@ -238,6 +369,13 @@ export async function useRunnerChatTurn(
 			tool = MACHINE_CHAT_TURN_TOOL;
 			turn = request.turn;
 		}
+		const residencyRefusal = await routeResidencyRefusal(
+			deps.db,
+			orgId,
+			local,
+			local ? String((turn as { model?: unknown }).model ?? "unknown") : "",
+		);
+		if (residencyRefusal) return refused(residencyRefusal);
 		const checked = parseMachineToolInput(tool, turn);
 		if (!checked.ok) return refused(`The chat turn: ${checked.message}`);
 		const call = await createQueuedMachineCall(deps, {
