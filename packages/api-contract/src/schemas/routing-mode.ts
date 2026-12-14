@@ -173,8 +173,12 @@ export const ScoredRoutingChoiceSchema = z.object({
 		.optional(),
 	/** Settled results on this route for this kind of Work. */
 	attempts: z.number().int().nonnegative(),
-	/** Verified successes among those results. Older receipts omit this. */
+	/** Successes among those results, verified or self-reported. Older receipts omit this. */
 	successes: z.number().int().nonnegative().optional(),
+	/** Successes confirmed by a Check, review or approval, or settled as succeeded. Older receipts omit this. */
+	verifiedSuccesses: z.number().int().nonnegative().optional(),
+	/** Landings not yet confirmed or refuted, counted below a verified success. Older receipts omit this. */
+	selfReportedSuccesses: z.number().int().nonnegative().optional(),
 	/** Measured success rate; null without results. Older receipts omit this. */
 	successRate: z.number().min(0).max(1).nullable().optional(),
 	expectedCostUsd: z.number().nonnegative().nullable(),

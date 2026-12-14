@@ -20,6 +20,7 @@ import {
 	type WorkItemKind,
 	workAttempts as d1WorkAttempts,
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
+	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { personalWorkFeedPredicate } from "./personal-feed";
@@ -175,6 +176,13 @@ function taskFeatureMatch(
 	return matches.length ? and(...matches) : undefined;
 }
 
+/**
+ * Success credit of a landing nobody has confirmed yet. A Check, review or
+ * approval that completes its Work raises it to a full success; a send-back,
+ * failed Check or rework drops it to none.
+ */
+export const SELF_REPORTED_WEIGHT = 0.5;
+
 /** Counts and usage for routing, excluding failures outside the model's control. */
 export async function summarizeRoutingOutcomes(
 	db: DbQueryClient,
@@ -193,7 +201,35 @@ export async function summarizeRoutingOutcomes(
 	const items = coreTable(db, d1WorkItems);
 	const cost = observedCostMicros(db, outcomes);
 	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
-	const success = sql`${outcomes.outcome} in ('succeeded', 'landed_unverified') and ${outcomes.reworkedAt} is null`;
+	const events = coreTable(db, d1WorkEvents);
+	// `|| ''` keeps the planner on the per-item event index instead
+	// of walking the organization's events of that type or time range.
+	const laterEvent = (type: string, extra?: SQL) =>
+		sql`exists (select 1 from ${events} later_event
+			where later_event.org_id = ${outcomes.orgId}
+				and later_event.work_item_id = ${outcomes.workItemId}
+				and later_event.event_type || '' = ${type}
+				and later_event.occurred_at || '' >= ${outcomes.finishedAt}
+				and later_event.occurred_at || '' <= ${params.until}
+				${extra ? sql`and ${extra}` : sql``})`;
+	// A landing is refuted when a person sent it back, a Check failed it or a
+	// later Attempt reworked it, and confirmed when its Work completed through
+	// a Check, review or approval. Until then it is only self-reported.
+	const evidence = sql`(case
+		when ${outcomes.reworkedAt} is not null then 'failed'
+		when ${outcomes.outcome} = 'succeeded' then 'verified'
+		when ${outcomes.outcome} <> 'landed_unverified' then 'failed'
+		when exists (select 1 from ${events} sent_back
+			where sent_back.attempt_id = ${outcomes.attemptId}
+				and sent_back.event_type = 'work.hand_in_sent_back'
+				and sent_back.occurred_at <= ${params.until}) then 'failed'
+		when ${laterEvent("work.review_failed")} then 'failed'
+		when ${laterEvent(
+			"work.completed",
+			sql`${jsonRead(db, sql`later_event.payload`, ["verification", "method"])} in ('check', 'review', 'approval')`,
+		)} then 'verified'
+		else 'self_reported' end)`;
+	const successCredit = sql`(case ${evidence} when 'verified' then 1.0 when 'self_reported' then ${sql.raw(String(SELF_REPORTED_WEIGHT))} else 0 end)`;
 	const ageDays =
 		coreStore(db) === "postgres"
 			? sql`extract(epoch from (${params.until}::timestamptz - ${outcomes.finishedAt}::timestamptz))::double precision / 86400`
@@ -242,16 +278,20 @@ export async function summarizeRoutingOutcomes(
 			effort: outcomes.effort,
 			provider: sql<string | null>`${provider}`.as("g_provider_key"),
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
-			successes: sql<number>`sum(case when ${success} then 1 else 0 end)`
-				.mapWith(Number)
-				.as("g_successes"),
+			verifiedSuccesses:
+				sql<number>`sum(case when ${evidence} = 'verified' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_verified_successes"),
+			selfReportedSuccesses:
+				sql<number>`sum(case when ${evidence} = 'self_reported' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_self_reported_successes"),
 			weightedAttempts: sql<number>`sum(${weight})`
 				.mapWith(Number)
 				.as("g_weighted_attempts"),
-			weightedSuccesses:
-				sql<number>`sum(case when ${success} then ${weight} else 0 end)`
-					.mapWith(Number)
-					.as("g_weighted_successes"),
+			weightedSuccesses: sql<number>`sum(${successCredit} * ${weight})`
+				.mapWith(Number)
+				.as("g_weighted_successes"),
 			costMicros: sql<number>`coalesce(sum(${cost}), 0)`
 				.mapWith(Number)
 				.as("g_cost_micros"),
@@ -312,5 +352,11 @@ export async function summarizeRoutingOutcomes(
 		)
 		.groupBy(...group)
 		.orderBy(desc(sql`count(*)`), ...group)
-		.limit(200);
+		.limit(200)
+		.then((rows) =>
+			rows.map((row) => ({
+				...row,
+				successes: row.verifiedSuccesses + row.selfReportedSuccesses,
+			})),
+		);
 }

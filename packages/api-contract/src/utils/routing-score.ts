@@ -52,6 +52,10 @@ export interface ScoringOutcome {
 	attempts: number;
 	/** Succeeded or landed without verification, and not reworked later. */
 	successes: number;
+	/** Succeeded, or landed and later confirmed by a Check, review or approval. */
+	verifiedSuccesses?: number;
+	/** Landed but not yet confirmed or refuted; weighted below a verified success. */
+	selfReportedSuccesses?: number;
 	weightedAttempts: number;
 	weightedSuccesses: number;
 	/** Reported spend over all Attempts, in micro-USD. */
@@ -232,12 +236,16 @@ export function pickRoute(input: {
 	const candidates = runnable.map((choice) => {
 		const route = emptyPool();
 		let successes = 0;
+		let verifiedSuccesses = 0;
+		let selfReportedSuccesses = 0;
 		let costMicros = 0;
 		let pricedAttempts = 0;
 		for (const row of input.outcomes) {
 			if (!same(row, choice)) continue;
 			addOutcome(route, row);
 			successes += row.successes;
+			verifiedSuccesses += row.verifiedSuccesses ?? row.successes;
+			selfReportedSuccesses += row.selfReportedSuccesses ?? 0;
 			costMicros += row.costMicros;
 			pricedAttempts += row.pricedAttempts;
 		}
@@ -262,6 +270,8 @@ export function pickRoute(input: {
 			route: identityOf(choice),
 			attempts,
 			successes,
+			verifiedSuccesses,
+			selfReportedSuccesses,
 			successRate: attempts ? successes / attempts : null,
 			expectedSuccess: alpha / (alpha + beta),
 			evidenceLevel: attempts
@@ -333,7 +343,11 @@ export function pickRoute(input: {
 	const evidence =
 		choice.evidenceLevel === "all"
 			? `${all.attempts} ${results(all.attempts)} across all routes`
-			: `${choice.attempts} own${other > 0 ? ` + ${other} family` : ""} ${results(familyAttempts || choice.attempts)}`;
+			: `${choice.attempts} own${other > 0 ? ` + ${other} family` : ""} ${results(familyAttempts || choice.attempts)}${
+					choice.attempts
+						? ` (${choice.verifiedSuccesses} verified + ${choice.selfReportedSuccesses} self-reported successes)`
+						: ""
+				}`;
 	const summary = all.attempts
 		? `sampled: ${routeLabel(choice)}, ${percent(choice.expectedSuccess)} expected from ${evidence}`
 		: `default route: ${routeLabel(choice)}, no results yet`;

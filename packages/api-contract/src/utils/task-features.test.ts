@@ -106,4 +106,23 @@ describe("task features as routing evidence", () => {
 		expect(thin.basis).toBe("all-outcomes");
 		expect(thin.outcomes).toBe(allOutcomes);
 	});
+
+	it("the pick reason separates verified from self-reported successes", () => {
+		const score = pickRoute({
+			choices: [menu[1]!],
+			outcomes: [
+				{
+					...row("claude-code", 10, 8),
+					verifiedSuccesses: 5,
+					selfReportedSuccesses: 3,
+				},
+			],
+			seed: "work-1",
+			providers: {},
+			now: 0,
+		});
+		expect(score.summary).toContain(
+			"10 own results (5 verified + 3 self-reported successes)",
+		);
+	});
 });

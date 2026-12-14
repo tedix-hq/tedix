@@ -932,6 +932,61 @@ describe("attempt outcome records", () => {
 		).toMatchObject([{ attempts: 2, successes: 1 }]);
 	});
 
+	it("credits a landing below a verified success until a Check confirms or fails it", async () => {
+		const { sqlite, db } = fixture();
+		const until = "2026-10-01T13:00:00.000Z";
+		for (const id of ["confirmed", "refuted", "pending"]) {
+			seed(sqlite, id);
+			const { attempt } = await start(db, id, "a1", NOW);
+			await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: id,
+				attemptId: attempt.id,
+				executor: { type: "tedi", id: "worker" },
+				outcome: "succeeded",
+				settledAt: until,
+			});
+		}
+		sqlite.exec(
+			"UPDATE work_attempt_outcomes SET outcome = 'landed_unverified'",
+		);
+		const summary = async () =>
+			(
+				await summarizeRoutingOutcomes(db, {
+					orgId: "org",
+					since: NOW,
+					until: "2026-10-02T00:00:00.000Z",
+				})
+			)[0];
+		const before = await summary();
+		expect(before).toMatchObject({
+			attempts: 3,
+			successes: 3,
+			verifiedSuccesses: 0,
+			selfReportedSuccesses: 3,
+		});
+		expect(before!.weightedSuccesses).toBeCloseTo(before!.weightedAttempts / 2);
+		const event = sqlite.prepare(
+			"INSERT INTO work_events (id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES (?,'org',?,?,'system','check',?,'2026-10-01T14:00:00.000Z')",
+		);
+		event.run(
+			"passed",
+			"confirmed",
+			"work.completed",
+			JSON.stringify({ verification: { method: "check" } }),
+		);
+		event.run("failed", "refuted", "work.review_failed", "{}");
+		const after = await summary();
+		expect(after).toMatchObject({
+			attempts: 3,
+			successes: 2,
+			verifiedSuccesses: 1,
+			selfReportedSuccesses: 1,
+		});
+		// One full and one half success out of three equally weighted results.
+		expect(after!.weightedSuccesses).toBeCloseTo(after!.weightedAttempts / 2);
+	});
+
 	it("matches routing results on the task features Clef recorded, and only those", async () => {
 		const { sqlite, db } = fixture();
 		const until = "2026-10-01T13:00:00.000Z";
