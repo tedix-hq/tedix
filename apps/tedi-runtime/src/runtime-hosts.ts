@@ -1,4 +1,5 @@
 import { readOwnedRuntimeWorkflow } from "./runtime-workflow-diagnostic";
+import { loadAttachmentImageFacts } from "./attachment-image-route";
 import { type RuntimeChannelsHost } from "./runtime-channels";
 import { type RuntimeCronHost } from "./runtime-cron";
 import { identityValue, unknownRecord } from "./facet-turn-context";
@@ -551,6 +552,8 @@ export const runtimeHosts = {
 				parent["isWorkflowRunCanceled"](...args),
 			resolveAttachmentTurn: (...args) =>
 				parent["resolveAttachmentTurn"](...args),
+			attachmentImageFacts: () =>
+				loadAttachmentImageFacts(parent["env"], parent.state.orgId!),
 			prepareWorkflowImages: (...args) =>
 				parent["prepareWorkflowImages"](...args),
 			recordWorkflowDispatch: (...args) =>

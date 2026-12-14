@@ -12,7 +12,10 @@ import {
 	adaptiveLearningModeForTurn,
 } from "./adaptive-learning";
 import type { RecentTurn } from "./bridge-turn-input";
-import { isVisionCapableChatDeployment } from "./chat-attachments";
+import {
+	attachmentImageModelRef,
+	type AttachmentImageFacts,
+} from "./attachment-image-route";
 import { runtimeVoiceBilling } from "./voice-billing";
 import { describeTurnImages } from "./image-description";
 import { observerCompletion } from "./observer-llm";
@@ -98,6 +101,8 @@ export interface RuntimeFacetTurnsHost {
 	imageCleanupJournal: AgentTediDO["imageCleanupJournal"];
 	isWorkflowRunCanceled: AgentTediDO["isWorkflowRunCanceled"];
 	resolveAttachmentTurn: AgentTediDO["resolveAttachmentTurn"];
+	/** The organization's model catalog and image residency for this turn. */
+	attachmentImageFacts: () => Promise<AttachmentImageFacts>;
 	prepareWorkflowImages: AgentTediDO["prepareWorkflowImages"];
 	recordWorkflowDispatch: AgentTediDO["recordWorkflowDispatch"];
 	clearWorkflowDispatch: AgentTediDO["clearWorkflowDispatch"];
@@ -155,12 +160,13 @@ export const runtimeFacetTurns = {
 	 * through authenticated BYOK on the configured gateway.
 	 *
 	 * Non-audio attachments resolve as model-facing content AND/OR a note:
-	 *   - When the pinned chat deployment is vision-capable, `image/*` files are
-	 *     FAIL-SOFT resolved into model image content parts (capped per-image
-	 *     size + total count; oversized / non-image / over-count / unsupported
-	 *     mime fall back to the note). The returned `images` are EMPTY whenever
-	 *     the model is not vision-capable, so a text-only or audio turn is
-	 *     byte-for-byte unaffected.
+	 *   - When the model this turn runs on declares image input in the
+	 *     organization's catalog, and its residency admits images on that route,
+	 *     `image/*` files are FAIL-SOFT resolved into model image content parts
+	 *     (capped per-image size + total count; oversized / non-image /
+	 *     over-count / unsupported mime fall back to the note). The returned
+	 *     `images` are EMPTY whenever that model cannot take them, so a
+	 *     text-only or audio turn is byte-for-byte unaffected.
 	 *   - Everything not sent as an image part is surfaced via a compact context
 	 *     note listing the file(s) so the operator and model know they arrived —
 	 *     we never silently drop an attachment.
@@ -172,7 +178,13 @@ export const runtimeFacetTurns = {
 		this: RuntimeFacetTurnsHost,
 		userText: string,
 		attachments: AudioAttachment[] | undefined,
-		turn?: { runId: string; sessionKey: string; actingUserId?: string },
+		turn?: {
+			runId: string;
+			sessionKey: string;
+			actingUserId?: string;
+			/** The turn's own model, when it replaces the tedi's chat model. */
+			modelRef?: string;
+		},
 	): Promise<{ content: string; images: TurnImagePart[] }> {
 		const hasAudio = attachments?.some((a) => a.type === "audio");
 		if (hasAudio)
@@ -181,7 +193,30 @@ export const runtimeFacetTurns = {
 				this.state.orgId!,
 				"Speech transcription",
 			);
-		const deployment = this.env.AZURE_CHAT_DEPLOYMENT;
+		const hasImage = attachments?.some(
+			(a) => a.type === "image" || a.mimeType.startsWith("image/"),
+		);
+		let imageModel: { ref: string; facts: AttachmentImageFacts } | null = null;
+		if (hasImage) {
+			await this.ensureModelPolicy();
+			// Unreadable admission facts leave the image as a note, never a failed turn.
+			const facts = await this.attachmentImageFacts().catch((error) => {
+				console.warn("[isolate.do] attachment image facts unavailable", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+				return null;
+			});
+			const ref =
+				facts &&
+				attachmentImageModelRef({
+					env: this.env,
+					modelRef:
+						turn?.modelRef ?? this.modelOverrideForSurface("chat")?.modelRef,
+					facts,
+					now: Date.now(),
+				});
+			if (facts && ref) imageModel = { ref, facts };
+		}
 		const resolved = await resolveVoiceMessageContent({
 			env: this.env as unknown as VoiceSttEnv,
 			content: userText,
@@ -195,7 +230,7 @@ export const runtimeFacetTurns = {
 					})
 				: undefined,
 			includeNonAudioAttachmentNote: true,
-			resolveImages: isVisionCapableChatDeployment(deployment),
+			resolveImages: imageModel !== null,
 			gatewayMetadata: {
 				orgId: this.state.orgId,
 				tediId: this.state.tediId,
@@ -205,17 +240,25 @@ export const runtimeFacetTurns = {
 		});
 		// Image bytes persist only under admitted custody, which new tedis no
 		// longer receive. Without it the model gets a text description instead.
-		if (this.runtimeAdmission() !== null || !resolved.images.length)
+		if (
+			this.runtimeAdmission() !== null ||
+			!resolved.images.length ||
+			!imageModel
+		)
 			return { content: resolved.content, images: resolved.images };
+		const { ref, facts } = imageModel;
 		const description = await describeTurnImages(
 			resolved.images,
 			({ messages, images }) =>
 				observerCompletion({
 					env: this.env,
 					beforeDispatch: this.observerBeforeDispatch(),
-					// Billing attributes the call's credits to the turn's run.
+					// The turn's own model describes the image, so the same
+					// provider and payer that run the turn see it, and billing
+					// attributes the call to the turn's run.
 					metadata: this.tediAigMetadata("chat:image-description", turn),
-					modelRef: `azure-openai/${deployment}`,
+					modelRef: ref,
+					modelCatalog: facts.catalog,
 					messages,
 					images,
 					maxCompletionTokens: 1500,

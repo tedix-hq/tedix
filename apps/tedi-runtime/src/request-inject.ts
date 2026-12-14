@@ -335,6 +335,7 @@ export async function injectTurn(
 							runId,
 							sessionKey,
 							actingUserId,
+							...(turnModel ? { modelRef: turnModel.modelRef } : {}),
 						});
 					} catch (e) {
 						const error =

@@ -8,40 +8,6 @@ import type { AudioAttachment } from "@tedix/voice/stt";
  */
 const MAX_CHAT_ATTACHMENTS = 8;
 
-/**
- * Azure chat deployments known to be multimodal (vision) on this runtime. The
- * isolate body is pinned to a single `AZURE_CHAT_DEPLOYMENT` (GPT-6.1 Sol by default);
- * image attachments only reach the model when that deployment is vision-capable.
- * If the deployment ever changes to a non-vision model, image resolution FAILS
- * SOFT to the filename note (the existing behavior) — this is the runtime
- * vision-capability guard the multimodal turn path checks. Match is by prefix so
- * dated/region-suffixed deployment names still resolve.
- */
-const VISION_CHAT_DEPLOYMENT_PREFIXES = [
-	"gpt-6.1-sol",
-	"gpt-6-astra",
-	"gpt-6-sol",
-	"gpt-6-luna",
-	"gpt-5.6",
-	"gpt-5",
-	"gpt-4.1",
-	"gpt-4o",
-	"gpt-4-vision",
-	"gpt-4-turbo",
-] as const;
-
-/** True when the pinned Azure chat deployment is vision-capable. Drives the
- * FAIL-SOFT decision to inline image attachments vs. fall back to the note. */
-export function isVisionCapableChatDeployment(
-	deployment: string | undefined,
-): boolean {
-	if (!deployment) return false;
-	const normalized = deployment.trim().toLowerCase();
-	return VISION_CHAT_DEPLOYMENT_PREFIXES.some((prefix) =>
-		normalized.startsWith(prefix),
-	);
-}
-
 export function sanitizeChatAttachments(
 	value: unknown,
 ): AudioAttachment[] | undefined {

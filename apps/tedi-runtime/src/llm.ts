@@ -314,8 +314,8 @@ export function azureChatHeaders(
 export interface ObserverCallOptions {
 	env: AzureChatEnv & { AZURE_OBSERVER_DEPLOYMENT: string };
 	messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
-	/** Image URLs (`data:` or https) appended to the last user message. Only
-	 * this Azure call sends them; the routed observer paths reject them. */
+	/** Image URLs (`data:` or https) appended to the last user message.
+	 * Cloudflare Auto Router and Workers AI observer paths reject them. */
 	images?: string[];
 	temperature?: number;
 	maxCompletionTokens?: number;

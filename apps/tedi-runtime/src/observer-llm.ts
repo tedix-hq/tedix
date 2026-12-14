@@ -1,5 +1,6 @@
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
+import { isVendorKeyModelProvider } from "@tedix/workers-ai/vendor-key";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 /** Observer inference follows the configured provider and propagates failures. */
 
@@ -34,17 +35,45 @@ export interface ConfiguredObserverCallOptions extends Omit<
 	modelCatalog?: ModelCatalogConfig;
 }
 
+/** A `data:` or https image URL as a model file part; SDK V4 tags file data. */
+function imageFilePart(url: string, specificationVersion: string) {
+	const inline = /^data:([^;,]+);base64,(.*)$/s.exec(url);
+	const data = inline ? inline[2]! : new URL(url);
+	return {
+		type: "file",
+		mediaType: inline ? inline[1]! : "image/*",
+		data:
+			specificationVersion !== "v4"
+				? data
+				: data instanceof URL
+					? { type: "url", url: data }
+					: { type: "data", data },
+	};
+}
+
 async function observerViaLanguageModel(
 	opts: ConfiguredObserverCallOptions,
 	model: Exclude<LanguageModel, string>,
 ): Promise<string> {
+	const lastUser = opts.messages.findLastIndex(
+		(message) => message.role === "user",
+	);
+	if (opts.images?.length && lastUser < 0)
+		throw new Error("Observer images need a user message");
 	const result = await model.doGenerate({
-		prompt: opts.messages.map((message) =>
+		prompt: opts.messages.map((message, index) =>
 			message.role === "system"
 				? { role: "system", content: message.content }
 				: {
 						role: message.role,
-						content: [{ type: "text", text: message.content }],
+						content: [
+							{ type: "text", text: message.content },
+							...(index === lastUser
+								? (opts.images ?? []).map((url) =>
+										imageFilePart(url, model.specificationVersion),
+									)
+								: []),
+						],
 					},
 		),
 		temperature: opts.temperature ?? 0.3,
@@ -114,12 +143,12 @@ export async function observerCompletion(
 	try {
 		// No ref = the observer's env default Azure deployment (the runtime's
 		// model policy resolves `cloudflare/auto` to no ref for this surface).
-		const routed =
-			opts.modelRef === CLOUDFLARE_AUTO_MODEL_REF ||
-			entry.provider === "workers-ai" ||
-			entry.provider === "aws-bedrock";
-		if (routed && opts.images?.length)
-			throw new Error("Observer images need an Azure vision deployment");
+		if (
+			opts.images?.length &&
+			(opts.modelRef === CLOUDFLARE_AUTO_MODEL_REF ||
+				entry.provider === "workers-ai")
+		)
+			throw new Error("Observer images need a model that accepts images");
 		if (opts.modelRef === CLOUDFLARE_AUTO_MODEL_REF)
 			return await observerViaLanguageModel(
 				opts,
@@ -135,11 +164,17 @@ export async function observerCompletion(
 					},
 				),
 			);
-		if (entry.provider === "aws-bedrock")
+		// These run through the same route and admission as a chat turn on the
+		// model, so an organization's own key or gateway pays for its calls.
+		if (
+			entry.provider === "aws-bedrock" ||
+			entry.provider === "gateway" ||
+			isVendorKeyModelProvider(entry.provider)
+		)
 			return await observerViaLanguageModel(
 				opts,
 				modelForRoute(
-					resolveModelRoute(opts.env, entry.ref),
+					resolveModelRoute(opts.env, entry.ref, catalog?.entries),
 					opts.metadata,
 					undefined,
 					opts.beforeDispatch,

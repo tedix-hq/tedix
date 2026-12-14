@@ -57,18 +57,27 @@ import { type WorkersAiEnv } from "./workers-ai-client";
  */
 export const FINAL_STEP_STOP_RULE = "toolChoice:none";
 
-/** Select the configured model and apply recorded availability fallback when supplied. */
-export function selectChatModelForTurn(
+/**
+ * The model ref a turn runs on before any availability fallback. Turn model
+ * selection and attachment handling both read it, so an image is judged
+ * against the model that will actually receive it.
+ */
+export function selectChatModelRef(
 	env: AzureChatEnv,
 	modelOverride?: ModelOverride | { modelRef?: unknown } | null,
-	metadata?: AigMetadata,
-	onRequest?: (request: ModelRequestTelemetry) => void,
 	adaptiveRouting?: AdaptiveRoutingContext | null,
-	beforeDispatch?: ProviderBeforeDispatch,
-	promptCacheKey?: string | null,
-	fallback?: Pick<ModelFallbackOptions<object>, "load" | "record">,
 	catalog?: ModelCatalogConfig,
-): { model: LanguageModel; identity: SelectedConversationModelIdentity } {
+): string {
+	return chatModelChoice(env, modelOverride, adaptiveRouting, catalog)
+		.primaryRef;
+}
+
+function chatModelChoice(
+	env: AzureChatEnv,
+	modelOverride: ModelOverride | { modelRef?: unknown } | null | undefined,
+	adaptiveRouting: AdaptiveRoutingContext | null | undefined,
+	catalog: ModelCatalogConfig | undefined,
+) {
 	// The catalog is already narrowed to the organization's enabled providers.
 	const sanitized = sanitizeModelOverride(modelOverride, {
 		availableProviders: catalogProviders(catalog),
@@ -122,6 +131,23 @@ export function selectChatModelForTurn(
 				  /^(?:aws-bedrock|anthropic|openai|google|gateway)\//.test(overrideRef)
 				? overrideRef
 				: `azure-openai/${deployment}`;
+	return { primaryRef, deployment, useAuto, useWorkersAI, workersAiId };
+}
+
+/** Select the configured model and apply recorded availability fallback when supplied. */
+export function selectChatModelForTurn(
+	env: AzureChatEnv,
+	modelOverride?: ModelOverride | { modelRef?: unknown } | null,
+	metadata?: AigMetadata,
+	onRequest?: (request: ModelRequestTelemetry) => void,
+	adaptiveRouting?: AdaptiveRoutingContext | null,
+	beforeDispatch?: ProviderBeforeDispatch,
+	promptCacheKey?: string | null,
+	fallback?: Pick<ModelFallbackOptions<object>, "load" | "record">,
+	catalog?: ModelCatalogConfig,
+): { model: LanguageModel; identity: SelectedConversationModelIdentity } {
+	const { primaryRef, deployment, useAuto, useWorkersAI, workersAiId } =
+		chatModelChoice(env, modelOverride, adaptiveRouting, catalog);
 	const route = resolveModelRoute(env, primaryRef, catalog?.entries);
 	const model = modelForRoute(
 		route,
