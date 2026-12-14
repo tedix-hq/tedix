@@ -21,7 +21,7 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Label } from "@/components/kumo/label";
 import { Textarea } from "@/components/kumo/textarea";
 import { getAuthenticatedOsApi, osApi } from "@/lib/api";
-import { artifactReleaseTargetQueryOptions } from "@/lib/os-query-options";
+import { artifactReleaseTargetQueryOptions } from "@/lib/query-options/home";
 import { useStepUpAuth } from "@/lib/step-up-auth";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

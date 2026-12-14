@@ -9,7 +9,8 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { osQuery, workItemDetailQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import {
 	plainWorkText,
 	workChecklist,

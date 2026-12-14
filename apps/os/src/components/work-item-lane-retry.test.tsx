@@ -7,11 +7,9 @@ import {
 } from "@tanstack/react-query";
 import { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { expect, it, vi } from "vite-plus/test";
-import {
-	operationalContextQueryOptions,
-	workItemReadinessQueryOptions,
-	workInteractionDetailQueryOptions,
-} from "@/lib/os-query-options";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
+import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
 import { WorkItemLaneRetry } from "./work-item-status";
 
@@ -207,14 +205,17 @@ it("lets the Needs you recipient grant a retry directly from the decision", asyn
 			expectedWorkItemVersion: 3,
 			reason: "Allowed one more run from Needs you.",
 		});
-		await act(async () => {
-			await vi.waitFor(() => expect(mocks.get).toHaveBeenCalled());
+		await vi.waitFor(async () => {
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(mocks.get).toHaveBeenCalled();
+			expect(
+				[...container.querySelectorAll("button")].some(
+					(button) => button.textContent === "Allow one more run",
+				),
+			).toBe(false);
 		});
-		expect(
-			[...container.querySelectorAll("button")].some(
-				(button) => button.textContent === "Allow one more run",
-			),
-		).toBe(false);
 	} finally {
 		await act(async () => root.unmount());
 		vi.unstubAllGlobals();

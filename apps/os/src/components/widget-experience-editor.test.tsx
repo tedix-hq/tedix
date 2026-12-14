@@ -17,6 +17,8 @@ vi.mock("@/lib/os-query-options", () => ({
 			},
 		},
 	},
+}));
+vi.mock("@/lib/query-options/admin", () => ({
 	organizationDetailQueryOptions: (id: string) => ({
 		queryKey: ["organization", id],
 	}),

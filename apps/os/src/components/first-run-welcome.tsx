@@ -19,12 +19,12 @@ import {
 } from "@/lib/this-computer";
 import { buildAppRuntimeDocument } from "@/lib/app-runtime-host";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
+import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import {
-	modelCatalogQueryOptions,
 	operationalContextQueryOptions,
 	userPreferencesQueryOptions,
 	userProfileQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
 import kit from "../../../../plugins/tedix/skills/tedix-build-app/assets/ui-kit.js?raw";
 import client from "@/gadgets/welcome/client.js?raw";
 

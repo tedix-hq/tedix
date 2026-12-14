@@ -18,11 +18,8 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { versionSavedBy } from "@/components/output-version-history";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
-import {
-	appRuntimeRevisionsQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { appRuntimeRevisionsQueryOptions } from "@/lib/query-options/workspace-apps";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 /**

@@ -9,7 +9,8 @@ import { Input } from "@/components/kumo/input";
 import { LoadError } from "@/components/kumo/alert";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
-import { gadgetReviewQueryOptions, osQuery } from "@/lib/os-query-options";
+import { gadgetReviewQueryOptions } from "@/lib/query-options/workspaces";
+import { osQuery } from "@/lib/os-query-options";
 
 type Decision = OsReviewFeedback["decision"];
 type Card = OsReviewBatch["cards"][number];

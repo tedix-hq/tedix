@@ -59,8 +59,8 @@ import {
 	appGatewayMembershipsQueryOptions,
 	appListQueryOptions,
 	appMetricsQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 const GATEWAY_APPS_LIMIT = 100;
 

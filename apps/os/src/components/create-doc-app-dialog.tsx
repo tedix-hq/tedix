@@ -28,9 +28,8 @@ import {
 	canvasOutputsQueryOptions,
 	activeWorkspacesQueryOptions,
 	workspaceResourcesQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 export function CreateOutputAppDialog({
 	createImmediately = false,

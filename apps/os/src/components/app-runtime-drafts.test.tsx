@@ -31,7 +31,7 @@ vi.mock("@/components/app-draft-editor", () => ({
 }));
 vi.mock("@/components/canvas-proposals", () => ({ ProposalDiff: () => null }));
 import type { AppDraft } from "@/lib/app-runtime-drafts";
-import { appRuntimeCodeQueryOptions } from "@/lib/os-query-options";
+import { appRuntimeCodeQueryOptions } from "@/lib/query-options/workspace-apps";
 import {
 	hostWorkspaceChatDrafts,
 	receiveWorkspaceChatDrafts,

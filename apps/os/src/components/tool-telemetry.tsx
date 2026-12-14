@@ -30,7 +30,7 @@ import {
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
-import { runtimeEventsInfiniteOptions } from "@/lib/os-query-options";
+import { runtimeEventsInfiniteOptions } from "@/lib/query-options/tedis";
 import { absoluteTime, formatDurationMs, relativeTime } from "@/lib/time";
 import {
 	deriveToolBreakdown,

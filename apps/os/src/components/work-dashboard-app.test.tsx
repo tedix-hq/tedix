@@ -12,11 +12,9 @@ import type {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import {
-	osQuery,
-	workDashboardReadyQueryOptions,
-	workMapQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workDashboardReadyQueryOptions } from "@/lib/query-options/work";
+import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkDashboardApp } from "./work-dashboard-app";
 
 vi.mock("./decision-deck-app", () => ({ DecisionDeckApp: () => null }));

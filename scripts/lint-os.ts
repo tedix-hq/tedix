@@ -52,7 +52,7 @@ const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const OS_SRC = join(REPO_ROOT, "apps/os/src");
 
 /** Where the generated keys live — named in every failure message. */
-const QUERY_OPTIONS_MODULE = "apps/os/src/lib/os-query-options.ts";
+const QUERY_OPTIONS_MODULE = "apps/os/src/lib/query-options/";
 
 // ---------------------------------------------------------------------------
 // Scan
@@ -399,7 +399,8 @@ export function scanWebMcpSource(
 			node.type === "ImportDeclaration" ? moduleSpecifier(node) : undefined;
 		if (
 			imported !== undefined &&
-			BANNED_MODULE_SCOPE_IMPORTS.has(imported) &&
+			(BANNED_MODULE_SCOPE_IMPORTS.has(imported) ||
+				imported.startsWith("@/lib/query-options/")) &&
 			!isTypeOnlyImport(node, source)
 		) {
 			findings.push({
@@ -418,7 +419,8 @@ export function scanWebMcpSource(
 				: undefined;
 		if (
 			reExported !== undefined &&
-			BANNED_MODULE_SCOPE_IMPORTS.has(reExported) &&
+			(BANNED_MODULE_SCOPE_IMPORTS.has(reExported) ||
+				reExported.startsWith("@/lib/query-options/")) &&
 			node.exportKind !== "type"
 		) {
 			findings.push({

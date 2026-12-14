@@ -45,20 +45,22 @@ import {
 } from "@/components/kumo/command-palette";
 import { SHOW_LIST_SHORTCUTS_EVENT } from "@/components/use-list-shortcuts";
 import { Kbd } from "@/components/kumo/kbd";
+import { appListQueryOptions } from "@/lib/query-options/apps";
 import {
-	appListQueryOptions,
 	commandPaletteOutputLibraryQueryOptions,
 	commandPaletteWorkspaceAppsQueryOptions,
 	commandPaletteWorkspaceOutputsQueryOptions,
 	commandPaletteWorkspacesQueryOptions,
-	skillCatalogQueryOptions,
-	skillRunHistoryQueryOptions,
-	tediRosterQueryOptions,
-	workItemListQueryOptions,
 	workspaceAppSearchQueryOptions,
 	workspacePreferencesQueryOptions,
 	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import {
+	skillCatalogQueryOptions,
+	skillRunHistoryQueryOptions,
+} from "@/lib/query-options/skills";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { workItemListQueryOptions } from "@/lib/query-options/work";
 import { canvasDocKey } from "@/lib/canvas-search";
 import { clearAppRuntimeCodeStore } from "@/lib/app-runtime-code-store";
 import { desktopShell } from "@/lib/desktop-shell";

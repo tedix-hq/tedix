@@ -29,11 +29,9 @@ import {
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	dispatcherHealthQueryOptions,
-	osQuery,
-	workItemDetailQueryOptions,
-} from "@/lib/os-query-options";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
+import { osQuery } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import {
 	TIER_LABELS,
 	toggleDirectRunner,

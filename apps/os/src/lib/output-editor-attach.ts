@@ -6,11 +6,10 @@ import type {
 import {
 	appRuntimeCodeQueryOptions,
 	canvasGadgetDetailQueryOptions,
-	osQuery,
-	osQueryKeys,
 	workspaceOpenQueryOptions,
-	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspace-apps";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 
 type EditorKind = Exclude<OsOutput["kind"], "video">;
 

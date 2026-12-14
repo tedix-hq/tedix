@@ -42,8 +42,8 @@ import {
 	harnessEvalSummaryQueryOptions,
 	harnessTraceBundlesQueryOptions,
 	harnessVersionsQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/harness";
+import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

@@ -10,11 +10,8 @@ import { ChatCard } from "@/components/workspace-chat-card";
 import { OpenCreatedApp } from "@/components/workspace-chat-step-detail";
 import { osApi } from "@/lib/api";
 import { appDraftContent, appDraftFileChanges } from "@/lib/app-runtime-drafts";
-import {
-	appRuntimeCodeQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { appRuntimeCodeQueryOptions } from "@/lib/query-options/workspace-apps";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 /** The transcript keeps the draft's identity; the proposal owns its live decision. */
 export function WorkspaceChatAppDraft({

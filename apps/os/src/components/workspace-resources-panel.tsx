@@ -55,14 +55,14 @@ import { Textarea } from "@/components/kumo/textarea";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { osApi, osChatMutationApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { osQuery } from "@/lib/os-query-options";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { userConnectionsQueryOptions } from "@/lib/query-options/connections";
 import {
-	projectListQueryOptions,
-	osQuery,
-	tediRosterQueryOptions,
-	userConnectionsQueryOptions,
 	workspaceResourcesQueryOptions,
 	workspaceWorkProjectsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 
 const resourceReferenceSchema = z
 	.object({

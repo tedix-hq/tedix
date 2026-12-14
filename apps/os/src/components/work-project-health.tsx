@@ -17,9 +17,9 @@ import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	factoryHealthQueryOptions,
-	osQueryKeys,
 	projectHealthJudgmentsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/projects";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

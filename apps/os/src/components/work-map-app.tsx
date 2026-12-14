@@ -28,7 +28,7 @@ import {
 	WorkReadFailure,
 	WorkSurface,
 } from "./work-surface-primitives";
-import { workMapQueryOptions } from "@/lib/os-query-options";
+import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { absoluteTime, formatDurationMs } from "@/lib/time";
 
 /** Lanes must show a stop within a minute: poll at least every 10 s while open. */

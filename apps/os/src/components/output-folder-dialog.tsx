@@ -24,9 +24,9 @@ import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import {
 	canvasOutputsQueryOptions,
-	osQueryKeys,
 	workspaceOutputFoldersQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 /**
  * Apply a pin or folder change to the workspace's Files list before the

@@ -26,7 +26,7 @@ vi.mock("@/lib/api", () => ({
 		},
 	}),
 }));
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/home", () => ({
 	artifactReleaseTargetQueryOptions: (tediId: string, artifactId: string) => ({
 		queryKey: ["release", tediId, artifactId],
 		queryFn: () => api.get(artifactId),

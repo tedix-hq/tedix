@@ -15,9 +15,11 @@ import {
 import {
 	appClientErrorStatusQueryOptions,
 	canvasGadgetDetailQueryOptions,
+} from "@/lib/query-options/workspace-apps";
+import {
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import { ResourceCard } from "@/components/resource-card";
 import {
 	appKindLabel,

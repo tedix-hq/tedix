@@ -31,7 +31,7 @@ import { osApi } from "@/lib/api";
 import { type CreditUsage, parseCreditCap } from "@/lib/billing-credits";
 import { formatCount, formatCredits } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
-import { billingOverviewQueryOptions } from "@/lib/os-query-options";
+import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
 
 const GROUPS = { tedis: "Tedis", members: "Members" } as const;
 

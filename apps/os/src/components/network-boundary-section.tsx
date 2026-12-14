@@ -26,7 +26,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { mcpNetworkConfigQueryOptions } from "@/lib/os-query-options";
+import { mcpNetworkConfigQueryOptions } from "@/lib/query-options/connections";
 import { errorMessage } from "@/lib/orpc-error";
 
 function parseHostnames(text: string): string[] {

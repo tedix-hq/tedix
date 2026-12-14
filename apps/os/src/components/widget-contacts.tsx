@@ -6,7 +6,8 @@ import type {
 	EmbeddedContactCompany,
 } from "@tedix/api-contract/schemas/embedded-contact";
 import { evaluateEmbeddedWidgetAccess } from "@tedix/api-contract/schemas/embedded-widget-access";
-import { osQuery, appAnalyticsRange } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { appAnalyticsRange } from "@/lib/query-options/apps";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";

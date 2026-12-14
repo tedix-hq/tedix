@@ -29,15 +29,15 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
+import { membersListQueryOptions } from "@/lib/query-options/admin";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	membersListQueryOptions,
-	osQuery,
 	tediCoreMemoryQueryOptions,
 	tediCoreMemoryRevisionsQueryOptions,
 	tediCoreMemoryVersionsQueryOptions,
 	tediMemoryNoteQueryOptions,
 	tediMemoryNoteRevisionsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/memory";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { absoluteTime, relativeTime } from "@/lib/time";

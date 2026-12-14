@@ -21,8 +21,8 @@ import { formatNumber } from "@/lib/format";
 import {
 	appServerStorageQueryOptions,
 	appStateRecordsQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspace-apps";
+import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 /** A whole-app download stops here, so one export cannot run unbounded. */

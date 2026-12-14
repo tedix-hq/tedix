@@ -48,11 +48,9 @@ import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
-import {
-	appSecretsListQueryOptions,
-	operationalContextQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+import { appSecretsListQueryOptions } from "@/lib/query-options/apps";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { osQuery } from "@/lib/os-query-options";
 
 interface AdapterSecretProps {
 	appId: string;

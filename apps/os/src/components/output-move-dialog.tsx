@@ -21,10 +21,8 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
-import {
-	activeWorkspacesQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { LoadingArea } from "@/components/loading-area";
 
 /**

@@ -2,7 +2,7 @@ import { resolveOsTenant } from "@/shared/os-tenant";
 import { useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
 import { OsIdentityContext, type OsIdentity } from "./os-identity-context";
-import { userProfileQueryOptions } from "./os-query-options";
+import { userProfileQueryOptions } from "./query-options/admin";
 
 export type { OsIdentity } from "./os-identity-context";
 

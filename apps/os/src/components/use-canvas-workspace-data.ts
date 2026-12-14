@@ -28,17 +28,19 @@ import { useWorkspaceWebMcpTools } from "@/components/workspace-webmcp-tools";
 import { osApi } from "@/lib/api";
 import {
 	activeWorkspacesQueryOptions,
-	canvasGadgetDetailQueryOptions,
-	appRuntimeCodeQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputLibraryQueryOptions,
 	canvasOutputsQueryOptions,
-	osQueryKeys,
 	outputDetailQueryOptions,
-	workItemDetailQueryOptions,
 	workspaceResourcesQueryOptions,
+} from "@/lib/query-options/workspaces";
+import {
+	canvasGadgetDetailQueryOptions,
+	appRuntimeCodeQueryOptions,
 	workspaceOpenQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspace-apps";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import { canEditOutputs } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWorkspaceTabDetails } from "@/lib/use-workspace-tab-details";

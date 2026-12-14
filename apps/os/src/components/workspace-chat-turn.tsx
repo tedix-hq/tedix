@@ -50,7 +50,7 @@ import { BROWSER_VIEW_ENTRY } from "@/components/browser-view-app";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
-import { canvasGadgetsQueryOptions } from "@/lib/os-query-options";
+import { canvasGadgetsQueryOptions } from "@/lib/query-options/workspaces";
 import { useNow } from "@/lib/use-now";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { ClipboardText } from "@/components/kumo/clipboard-text";

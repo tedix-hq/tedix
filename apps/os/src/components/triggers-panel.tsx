@@ -30,12 +30,12 @@ import {
 import { Text } from "@/components/kumo/text";
 import { Pagination } from "@/components/kumo/pagination";
 import { osApi } from "@/lib/api";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	skillSchedulesQueryOptions,
 	workflowDefinitionHealthQueryOptions,
 	workflowDefinitionsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsFormattingPreferences, osTimeZone } from "@/lib/format";

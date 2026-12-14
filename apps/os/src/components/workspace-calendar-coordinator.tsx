@@ -55,12 +55,10 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import {
-	osQuery,
-	skillDetailQueryOptions,
-	tediRosterQueryOptions,
-	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { skillDetailQueryOptions } from "@/lib/query-options/skills";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 
 type Configuration = z.infer<typeof CalendarConfigurationSchema>;
 type Plan = z.infer<typeof CalendarPlanSchema>;

@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	tediDetailQueryOptions,
 	tediNamesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
 import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
 
 /**

@@ -54,7 +54,7 @@ import { Text } from "@/components/kumo/text";
 import {
 	workflowRunArtifactQueryOptions,
 	workflowRunTimelineQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/runs";
 import {
 	isTimelineWait,
 	layoutRunTimeline,

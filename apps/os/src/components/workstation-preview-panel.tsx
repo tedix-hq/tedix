@@ -4,7 +4,7 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { workstationPreviewQueryOptions } from "@/lib/os-query-options";
+import { workstationPreviewQueryOptions } from "@/lib/query-options/work";
 import { formatDateTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { decodeWorkstationInspectionText } from "@/components/workstation-inspection-panel";

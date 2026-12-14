@@ -7,11 +7,11 @@ import { Button } from "@/components/kumo/button";
 import { Card, CardContent } from "@/components/kumo/card";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	workspaceResourcesQueryOptions,
 	workspaceSchedulesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 
 export function PersonalReadConsentApp({
 	workspaceId,

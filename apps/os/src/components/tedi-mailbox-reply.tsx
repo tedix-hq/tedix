@@ -8,11 +8,8 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { toast } from "@/components/kumo/toast";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	osQuery,
-	osQueryKeys,
-	tediEmailTrustedRecipientsQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { tediEmailTrustedRecipientsQueryOptions } from "@/lib/query-options/tedis";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 type Recipient = { email: string; name?: string | null };

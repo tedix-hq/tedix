@@ -17,7 +17,7 @@ import { absoluteTime } from "@/lib/time";
 import {
 	attemptRepositoryLogQueryOptions,
 	attemptRepositoryTreeQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 /** Active Attempt snapshot; settled results use the recorded immutable receipt. */

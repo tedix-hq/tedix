@@ -33,7 +33,8 @@ import {
 import type { CardFeedbackAnchor } from "@tedix/api-contract/schemas/card-revisions";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { osApi } from "@/lib/api";
-import { osQuery, workAttentionQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import {
 	CARD_SECRET_MESSAGE,

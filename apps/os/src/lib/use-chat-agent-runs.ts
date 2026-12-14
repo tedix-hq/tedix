@@ -8,7 +8,7 @@ import {
 import {
 	homeChildRunActivityQueryOptions,
 	homeChildRunEvidenceQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
 
 /** Matches the live delegation card, so both share one request. */
 const ACTIVITY_POLL_MS = 5_000;

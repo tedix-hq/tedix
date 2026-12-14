@@ -59,10 +59,8 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { catalogCategoryLabel } from "@/lib/catalog-search";
 import { isLocalSession } from "@/lib/local-inference";
-import {
-	catalogAppDetailQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { catalogAppDetailQueryOptions } from "@/lib/query-options/apps";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 export function CatalogToolList({
 	tools,

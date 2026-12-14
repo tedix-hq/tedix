@@ -65,17 +65,17 @@ import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { osApi } from "@/lib/api";
 import { errorMessage, isNotFoundError } from "@/lib/orpc-error";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	skillCatalogQueryOptions,
 	skillDetailQueryOptions,
 	skillRunsQueryOptions,
 	skillRunStatusQueryOptions,
 	skillSpecificSchedulesQueryOptions,
-	tediRosterQueryOptions,
 	workflowDefinitionHealthQueryOptions,
 	WORKFLOW_DEFINITIONS_LIMIT,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { skillDraftReason } from "@/lib/skill-draft-reason";
 import { skillFolderPaths } from "@/lib/skill-folders";
 import {

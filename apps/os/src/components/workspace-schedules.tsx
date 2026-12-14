@@ -22,11 +22,11 @@ import { useOsFormattingPreferences } from "@/lib/format";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	workspaceResourcesQueryOptions,
 	workspaceSchedulesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import {
 	lastRunFailure,
 	lastRunLine,
@@ -279,7 +279,10 @@ function PauseScheduleButton({
 			</Button>
 			{toggle.isError && (
 				<Text as="p" role="label" tone="error" className="m-0">
-					{errorMessage(toggle.error, "Could not change that schedule. Try again.")}
+					{errorMessage(
+						toggle.error,
+						"Could not change that schedule. Try again.",
+					)}
 				</Text>
 			)}
 		</>
@@ -324,7 +327,10 @@ function UnlinkSkillButton({
 			</Button>
 			{unlink.isError && (
 				<Text as="p" role="label" tone="error" className="m-0">
-					{errorMessage(unlink.error, "Could not unlink that skill. Try again.")}
+					{errorMessage(
+						unlink.error,
+						"Could not unlink that skill. Try again.",
+					)}
 				</Text>
 			)}
 		</>

@@ -7,7 +7,7 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
-import { osSharesQueryOptions } from "@/lib/os-query-options";
+import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {

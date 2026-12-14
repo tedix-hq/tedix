@@ -3,7 +3,7 @@ import type { OsInviteSuggestion } from "@tedix/api-contract/schemas/os-collabor
 import { type ClipboardEventHandler, useEffect, useState } from "react";
 import { Combobox } from "@/components/kumo/combobox";
 import { Text } from "@/components/kumo/text";
-import { inviteSuggestionsQueryOptions } from "@/lib/os-query-options";
+import { inviteSuggestionsQueryOptions } from "@/lib/query-options/workspaces";
 
 const SEARCH_DELAY_MS = 200;
 const MIN_SEARCH_LENGTH = 2;

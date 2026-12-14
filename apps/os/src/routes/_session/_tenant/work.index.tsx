@@ -3,9 +3,9 @@ import { STALLED_AFTER_HOURS } from "@/components/work-in-progress";
 import { WorkPage } from "@/components/work-page";
 import {
 	firstDecisionPageOptions,
-	workAppsQueryOptions,
 	workMapQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
+import { workAppsQueryOptions } from "@/lib/query-options/workspace-apps";
 import { workHomeSearch } from "@/lib/work-home-search";
 
 export const Route = createFileRoute("/_session/_tenant/work/")({

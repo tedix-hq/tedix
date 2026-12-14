@@ -8,7 +8,7 @@ import {
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
-import { providerAuditMutationOptions } from "@/lib/os-query-options";
+import { providerAuditMutationOptions } from "@/lib/query-options/connections";
 
 /** Checks provider settings (scopes, redirect and endpoint URLs) on demand. */
 export function ProviderAuditPanel() {

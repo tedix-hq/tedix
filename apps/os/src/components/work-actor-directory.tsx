@@ -9,10 +9,10 @@ import { PersonalAgentIdentitySchema } from "@tedix/api-contract/schemas/os-work
 import {
 	membersListQueryOptions,
 	operationalContextQueryOptions,
-	tediRosterQueryOptions,
 	userProfileQueryOptions,
 	workExternalPrincipalsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 
 export function WorkActorDirectory({ children }: { children: ReactNode }) {
 	const context = useQuery(operationalContextQueryOptions());

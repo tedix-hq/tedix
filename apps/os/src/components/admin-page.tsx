@@ -8,10 +8,8 @@ import { Collection, PageSection, SectionTitle } from "@/components/kumo/page";
 import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { ListState } from "@/components/list-state";
-import {
-	billingOverviewQueryOptions,
-	connectionsOverviewQueryOptions,
-} from "@/lib/os-query-options";
+import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
+import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
 import { ADMIN_OVERVIEW_LABEL } from "@/lib/os-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

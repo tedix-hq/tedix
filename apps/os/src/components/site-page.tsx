@@ -54,7 +54,7 @@ import {
 	siteDeprovisionPlanQueryOptions,
 	siteDeprovisionStatusQueryOptions,
 	docsSiteWorkspaceQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/sites";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { resolveOsTenant } from "@/shared/os-tenant";
 

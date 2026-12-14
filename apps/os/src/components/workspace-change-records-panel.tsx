@@ -6,7 +6,7 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
-import { workspaceChangeRecordsInfiniteOptions } from "@/lib/os-query-options";
+import { workspaceChangeRecordsInfiniteOptions } from "@/lib/query-options/workspaces";
 import { absoluteTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 

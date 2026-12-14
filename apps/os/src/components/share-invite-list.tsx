@@ -9,7 +9,7 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { shareInviteesQueryOptions } from "@/lib/os-query-options";
+import { shareInviteesQueryOptions } from "@/lib/query-options/workspaces";
 import { formatDateTime } from "@/lib/time";
 import { Prohibit } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

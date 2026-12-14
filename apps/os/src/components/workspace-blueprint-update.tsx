@@ -29,11 +29,8 @@ import { Text } from "@/components/kumo/text";
 import { Toolbar } from "@/components/kumo/toolbar";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	blueprintDetailQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { blueprintDetailQueryOptions } from "@/lib/query-options/workspaces";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 type Candidate = { id: string; revision: number };
 

@@ -32,13 +32,11 @@ import {
 	type DecisionDeckConfig,
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { osApi } from "@/lib/api";
-import {
-	osQuery,
-	projectListQueryOptions,
-	userProfileQueryOptions,
-	workItemListQueryOptions,
-	workInteractionDetailQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import { workItemListQueryOptions } from "@/lib/query-options/work";
+import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 import {
 	decisionDeadlinePassed,
 	workIsUnowned,

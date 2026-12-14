@@ -47,7 +47,7 @@ import {
 	dispatcherHealthQueryOptions,
 	workRunnerAttemptsQueryOptions,
 	workRunningAttemptsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
 import { sentenceCase } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { workRefreshOptions } from "@/lib/work-refresh";

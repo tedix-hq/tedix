@@ -10,10 +10,8 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
-import {
-	appGatewayMembershipQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { appGatewayMembershipQueryOptions } from "@/lib/query-options/apps";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 export function AppGatewayMembership({
 	appId,

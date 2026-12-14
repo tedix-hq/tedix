@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminSectionLayout } from "@/components/admin-layout";
-import { operationalContextQueryOptions } from "@/lib/os-query-options";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 
 export const Route = createFileRoute("/_session/_tenant/admin")({
 	// Warm the authority read the layout gate renders from. allSettled-style

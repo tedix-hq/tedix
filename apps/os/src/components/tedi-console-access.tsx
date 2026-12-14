@@ -3,7 +3,8 @@ import { Label } from "@/components/kumo/label";
 import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { osQuery, activeWorkspacesQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	SectionHeader,

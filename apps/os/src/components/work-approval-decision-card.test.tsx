@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vite-plus/test";
 import { osApi } from "@/lib/api";
-import { osQuery, workItemReadinessQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { WorkApprovalDecisionCard } from "./work-approval-decision-card";
 import type { WorkDecisionCard } from "./work-decision-card";
 

@@ -25,10 +25,10 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import {
 	canvasOutputsQueryOptions,
-	osQuery,
 	workspaceCollaboratorsQueryOptions,
 	workspacePresenceQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, dayHeading, dayKey, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useTediNames } from "@/lib/use-tedi-names";

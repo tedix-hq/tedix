@@ -5,11 +5,9 @@ import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Switch } from "@/components/kumo/switch";
-import {
-	osQuery,
-	skillCatalogQueryOptions,
-	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 
 const DIRECTORY_LIMIT = 100;
 

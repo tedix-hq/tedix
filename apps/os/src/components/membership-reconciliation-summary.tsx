@@ -9,7 +9,7 @@ import {
 } from "@/components/kumo/card";
 import { Text } from "@/components/kumo/text";
 import { errorMessage } from "@/lib/orpc-error";
-import { membershipReconciliationQueryOptions } from "@/lib/os-query-options";
+import { membershipReconciliationQueryOptions } from "@/lib/query-options/admin";
 
 /** Members in D1 that Descope lacks, and Descope users D1 lacks. */
 export function summarizeDivergences(divergences: MembershipDivergence[]) {

@@ -18,12 +18,10 @@ import {
 import { Surface } from "./kumo/surface";
 import { Text } from "./kumo/text";
 import { WorkListSkeleton, WorkReadFailure } from "./work-surface-primitives";
-import {
-	osQuery,
-	projectListQueryOptions,
-	userProfileQueryOptions,
-	workItemPagesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import { workItemPagesQueryOptions } from "@/lib/query-options/work";
 import { useOsPreferences } from "@/lib/use-os-preferences";
 import {
 	EMPTY_FEED_PREFERENCES,

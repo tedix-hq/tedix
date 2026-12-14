@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
 	input: vi.fn(),
 	room: {} as UseCollabDocResult,
 }));
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/work", () => ({
 	repositoryCandidateQueryOptions: (id: string, attemptId: string) => ({
 		queryKey: ["candidate-editor-test", id, attemptId],
 		queryFn: () => h.read(id, attemptId),

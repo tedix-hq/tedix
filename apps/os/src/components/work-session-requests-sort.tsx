@@ -8,11 +8,9 @@ import { Text } from "@/components/kumo/text";
 import { LedgerRow } from "@/components/work-ledger-row";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	agentSessionRequestsQueryOptions,
-	osQueryKeys,
-	projectListQueryOptions,
-} from "@/lib/os-query-options";
+import { agentSessionRequestsQueryOptions } from "@/lib/query-options/work-operations";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 
 type SessionRequest = z.infer<typeof AgentSessionRequestSchema>;
 

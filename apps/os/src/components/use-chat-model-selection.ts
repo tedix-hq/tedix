@@ -2,7 +2,8 @@ import { homeChatModelRef } from "@/lib/home-chat-model";
 import { useQuery } from "@tanstack/react-query";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runtime";
 import { useMemo, useState } from "react";
-import { modelCatalogQueryOptions, osQuery } from "@/lib/os-query-options";
+import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import { osQuery } from "@/lib/os-query-options";
 import { modelsForNewSelection } from "@/lib/model-selection";
 import {
 	useChatModelPreference,

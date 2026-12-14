@@ -19,11 +19,9 @@ import { SectionEyebrow } from "@/components/section-eyebrow";
 import { availabilityLabel } from "@/components/workspace-resources-panel";
 import { WorkspaceListRow } from "@/components/workspace-list-row";
 import { osApi } from "@/lib/api";
-import {
-	canvasGadgetDetailQueryOptions,
-	osQuery,
-	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
+import { osQuery } from "@/lib/os-query-options";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 
 /** One resource an app declares, joined to what the workspace attached for it. */
 export type AppConnectionRow = {

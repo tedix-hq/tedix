@@ -73,9 +73,8 @@ import { Text } from "@/components/kumo/text";
 import {
 	activeOutputLibraryQueryOptions,
 	archivedOutputLibraryQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import {
 	canEditOutputs,
 	outputOpenAffordance,

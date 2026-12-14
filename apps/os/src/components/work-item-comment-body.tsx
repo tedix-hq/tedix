@@ -4,7 +4,8 @@ import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { absoluteTime } from "@/lib/time";
-import { osQuery, workItemDetailQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 
 /** When the author last changed a comment, if they did. */
 export function commentEditedAt(

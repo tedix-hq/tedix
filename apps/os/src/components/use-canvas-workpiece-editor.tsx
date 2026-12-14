@@ -19,7 +19,7 @@ import {
 	type CanvasSearch,
 	type CanvasWorkpieceMode,
 } from "@/lib/canvas-search";
-import { outputDetailQueryOptions } from "@/lib/os-query-options";
+import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	attachOutputEditor,
 	outputEditorKind,

@@ -25,7 +25,7 @@ import {
 	deriveSkillAnatomy,
 	recordedStepsByName,
 } from "@/lib/skill-anatomy";
-import { workflowRunInspectQueryOptions } from "@/lib/os-query-options";
+import { workflowRunInspectQueryOptions } from "@/lib/query-options/runs";
 import { formatDurationMs } from "@/lib/time";
 
 const TERMINAL = new Set(["completed", "failed", "canceled"]);

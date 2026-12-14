@@ -20,7 +20,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
-import { traceActivityQueryOptions } from "@/lib/os-query-options";
+import { traceActivityQueryOptions } from "@/lib/query-options/apps";
 import { PrincipalName } from "./activity-review";
 import { coverageTitle, formatActivityTime } from "./format";
 

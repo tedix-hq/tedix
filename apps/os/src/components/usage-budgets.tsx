@@ -38,12 +38,12 @@ import {
 } from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
 import { formatNumber, formatUsdMicros, sentenceCase } from "@/lib/format";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	workBudgetEnvelopesQueryOptions,
-	workItemDetailQueryOptions,
 	workSchedulerQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	MutationError,

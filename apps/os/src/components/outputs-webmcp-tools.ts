@@ -76,7 +76,7 @@ export interface OutputsWebMcpDeps {
 
 interface OutputsWebMcpRuntime {
 	osApi: (typeof import("@/lib/api"))["osApi"];
-	outputDetailQueryOptions: (typeof import("@/lib/os-query-options"))["outputDetailQueryOptions"];
+	outputDetailQueryOptions: (typeof import("@/lib/query-options/workspaces"))["outputDetailQueryOptions"];
 	osQueryKeys: (typeof import("@/lib/os-query-options"))["osQueryKeys"];
 	osQueryClient: QueryClient;
 }
@@ -99,11 +99,12 @@ function loadRuntime(): Promise<OutputsWebMcpRuntime> {
 	runtimePromise ??= Promise.all([
 		import("@/lib/api"),
 		import("@/lib/os-query-options"),
+		import("@/lib/query-options/workspaces"),
 		import("@/router"),
-	]).then(([api, queryOptions, router]) => ({
+	]).then(([api, { osQueryKeys }, { outputDetailQueryOptions }, router]) => ({
 		osApi: api.osApi,
-		outputDetailQueryOptions: queryOptions.outputDetailQueryOptions,
-		osQueryKeys: queryOptions.osQueryKeys,
+		outputDetailQueryOptions,
+		osQueryKeys,
 		osQueryClient: router.osQueryClient,
 	}));
 	return runtimePromise;

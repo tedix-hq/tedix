@@ -53,7 +53,7 @@ import { Text } from "@/components/kumo/text";
 import {
 	capabilityScopesQueryOptions,
 	memberQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
 
 const GROUP_LABELS: Record<PermissionGroup, string> = {
 	apps: "Apps",

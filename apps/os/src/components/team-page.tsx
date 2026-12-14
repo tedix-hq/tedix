@@ -62,7 +62,7 @@ import {
 	TEDI_ROSTER_LIMIT,
 	runtimeEntitlementsQueryOptions,
 	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 type TediStatusFilter = "all" | NonNullable<TediType["status"]> | "unknown";

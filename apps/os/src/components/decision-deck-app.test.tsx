@@ -15,13 +15,13 @@ import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-
 import { DECISION_DECK_EXAMPLES } from "../../dev/decision-deck-fixture";
 import { DecisionDeckApp } from "./decision-deck-app";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
+import { osQuery } from "@/lib/os-query-options";
+import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 import {
-	osQuery,
-	pendingApprovalsQueryOptions,
-	projectListQueryOptions,
 	userProfileQueryOptions,
 	userPreferencesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

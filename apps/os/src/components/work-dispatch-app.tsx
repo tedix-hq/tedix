@@ -21,11 +21,9 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import {
-	osQuery,
-	userProfileQueryOptions,
-	workItemReadinessQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { absoluteTime } from "@/lib/time";
 import { workStatusDetail } from "@/lib/work-display";
 import { OS_COPY } from "@/shared/os-copy";

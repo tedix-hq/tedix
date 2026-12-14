@@ -10,7 +10,7 @@ import { Button } from "@/components/kumo/button";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { workspaceResourcesQueryOptions } from "@/lib/os-query-options";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 
 function isRunner(resource: OsWorkspaceResource) {
 	return (

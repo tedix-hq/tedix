@@ -12,11 +12,12 @@ const SRC = resolve(process.cwd(), "src");
 function sourceFiles(directory: string): string[] {
 	return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
 		const filePath = join(directory, entry.name);
+		if (filePath === join(SRC, "lib", "query-options")) return [];
 		if (entry.isDirectory()) return sourceFiles(filePath);
 		if (![".ts", ".tsx"].includes(extname(filePath))) return [];
 		if (filePath.includes(".test.")) return [];
 		if (filePath.endsWith("routeTree.gen.ts")) return [];
-		// os-query-options.ts DEFINES every generated key; counting it as a
+		// The shared module defines generated keys; counting it as a
 		// caller would make every domain look generated.
 		if (filePath.endsWith(join("lib", "os-query-options.ts"))) return [];
 		return [filePath];

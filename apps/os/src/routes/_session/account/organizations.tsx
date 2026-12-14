@@ -19,7 +19,7 @@ import { useOsOnboardingState } from "@/account/use-os-onboarding-state";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { myWorkspacesDirectoryQueryOptions } from "@/lib/os-query-options";
+import { myWorkspacesDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
 import { AccountFrame } from "@/account/account-frame";
 import { useDocumentTitle } from "@/lib/use-document-title";

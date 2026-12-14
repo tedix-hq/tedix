@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({ data: { authority: mocks.authority } }),
 }));
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/work", () => ({
 	workRepositoryReviewQueryOptions: (input: unknown) => ({
 		queryKey: ["repository-review-test", input],
 		queryFn: () => mocks.read(input),

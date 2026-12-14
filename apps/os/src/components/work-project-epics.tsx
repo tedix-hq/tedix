@@ -5,7 +5,7 @@ import { SectionCollection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { WORK_STREAM_STAGE_LABELS } from "@/components/work-cases-pages";
 import { WorkReadFailure } from "@/components/work-surface-primitives";
-import { workCaseListQueryOptions } from "@/lib/os-query-options";
+import { workCaseListQueryOptions } from "@/lib/query-options/work";
 import { absoluteDate } from "@/lib/time";
 
 const OPEN_EPIC_STAGES = [

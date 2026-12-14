@@ -17,11 +17,11 @@ import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	skillCatalogQueryOptions,
 	skillDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
 
 /** The skill address the server mints from a title (skill-validation slugify). */
 function skillSlug(title: string): string {

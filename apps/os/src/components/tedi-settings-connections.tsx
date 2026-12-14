@@ -13,11 +13,8 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	connectionProvidersQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { SettingsRecordRow } from "./tedi-settings-forms";
 
 export function TediConnectionsSection({

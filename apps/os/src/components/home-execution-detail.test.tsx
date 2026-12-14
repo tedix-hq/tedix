@@ -10,7 +10,7 @@ const reads = vi.hoisted(() => ({
 	trace: vi.fn(),
 	toolResult: vi.fn(),
 }));
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/home", () => ({
 	homeRunQueryOptions: (runId: string) => ({
 		queryKey: ["run", runId],
 		queryFn: () => reads.run(runId),
@@ -23,6 +23,8 @@ vi.mock("@/lib/os-query-options", () => ({
 		queryKey: ["child"],
 		queryFn: async () => ({}),
 	}),
+}));
+vi.mock("@/lib/os-query-options", () => ({
 	osQuery: {
 		kernelRuntime: {
 			readToolResult: {

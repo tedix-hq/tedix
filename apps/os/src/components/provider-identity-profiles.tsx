@@ -23,7 +23,8 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { appListQueryOptions, osQuery } from "@/lib/os-query-options";
+import { appListQueryOptions } from "@/lib/query-options/apps";
+import { osQuery } from "@/lib/os-query-options";
 
 export function ProviderIdentityProfiles({
 	canChange,

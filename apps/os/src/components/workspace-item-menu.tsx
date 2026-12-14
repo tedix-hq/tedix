@@ -48,7 +48,7 @@ import { fileActionRefusal } from "@/lib/file-action-refusal";
 import {
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import {
 	refreshWorkspaceItems,
 	useArchiveWorkspaceItem,

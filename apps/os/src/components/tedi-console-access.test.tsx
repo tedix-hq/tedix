@@ -22,11 +22,9 @@ vi.mock("@/components/kumo/toast", () => ({
 	toast: { success: vi.fn(), error: vi.fn() },
 }));
 import { TediConsoleAccess } from "./tedi-console-access";
-import {
-	activeWorkspacesQueryOptions,
-	operationalContextQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { osQuery } from "@/lib/os-query-options";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

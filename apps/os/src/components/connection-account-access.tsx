@@ -7,11 +7,9 @@ import { Fragment, useState } from "react";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { Switch } from "@/components/kumo/switch";
 import { ListEmpty, ListState } from "@/components/list-state";
-import {
-	osQuery,
-	skillCatalogQueryOptions,
-	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { relativeTime } from "@/lib/time";
 
 const DIRECTORY_LIMIT = 100;

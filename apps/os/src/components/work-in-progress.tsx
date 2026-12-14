@@ -33,11 +33,9 @@ import {
 	WorkListSkeleton,
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
-import {
-	userProfileQueryOptions,
-	workItemsReadinessQueryOptions,
-	workMapQueryOptions,
-} from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import { workItemsReadinessQueryOptions } from "@/lib/query-options/work";
+import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { relativeTime } from "@/lib/time";
 import { WorkRoleApp } from "./work-role-app";
 

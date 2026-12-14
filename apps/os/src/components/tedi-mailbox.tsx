@@ -57,15 +57,14 @@ import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQuery,
-	osQueryKeys,
 	tediDetailQueryOptions,
 	tediEmailAddressesQueryOptions,
 	tediEmailInboxQueryOptions,
 	tediEmailThreadQueryOptions,
 	tediEmailTrustedRecipientsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	formatBytes,

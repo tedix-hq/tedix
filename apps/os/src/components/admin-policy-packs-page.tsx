@@ -39,12 +39,12 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { formatCount } from "@/lib/format";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	policyPackRevisionsQueryOptions,
 	policyPacksQueryOptions,
 	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
 import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

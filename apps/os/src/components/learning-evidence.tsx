@@ -37,7 +37,7 @@ import { isAuthorizationError } from "@/lib/orpc-error";
 import {
 	latestGrowthSnapshotQueryOptions,
 	tediExpertiseQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/memory";
 import { absoluteDate, absoluteTime, relativeTime } from "@/lib/time";
 
 // ---------------------------------------------------------------------------

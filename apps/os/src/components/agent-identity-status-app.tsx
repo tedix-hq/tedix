@@ -18,9 +18,9 @@ import { OsIdentityContext } from "@/lib/os-identity-context";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	externalAgentPrincipalStatusPagesQueryOptions,
-	osQuery,
 	setExternalAgentPrincipalStatusMutationOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
+import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 type Status = z.infer<typeof ExternalAgentPrincipalStatusSchema>;

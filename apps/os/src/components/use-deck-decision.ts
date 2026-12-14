@@ -1,11 +1,8 @@
 import { useRef, useState } from "react";
 import { matchQuery, useQueryClient } from "@tanstack/react-query";
 import { removeOptimisticDeckCard } from "@/lib/optimistic-deck-decision";
-import {
-	osQuery,
-	osQueryKeys,
-	pendingApprovalsQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
 import { toast } from "./kumo/toast";
 
 export function useDeckDecision() {

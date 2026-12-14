@@ -12,7 +12,7 @@ import {
 } from "vite-plus/test";
 
 const reads = vi.hoisted(() => ({ artifact: vi.fn(), activity: vi.fn() }));
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/runs", () => ({
 	workflowRunTimelineQueryOptions: (runId: string) => ({
 		queryKey: ["timeline", runId],
 		queryFn: async () => ({}),

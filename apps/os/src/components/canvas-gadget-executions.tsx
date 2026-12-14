@@ -55,11 +55,9 @@ import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
-import {
-	gadgetExecutionsQueryOptions,
-	osQuery,
-	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+import { gadgetExecutionsQueryOptions } from "@/lib/query-options/workspace-apps";
+import { osQuery } from "@/lib/os-query-options";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { absoluteTime, formatDurationBetween, relativeTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import {

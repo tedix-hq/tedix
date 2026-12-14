@@ -45,13 +45,15 @@ import {
 } from "@/components/kumo/tabs";
 import { osApi } from "@/lib/api";
 import { PortableWebMcpBuilder } from "@/components/portable-webmcp-builder";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	operationalContextQueryOptions,
 	organizationDetailQueryOptions,
+} from "@/lib/query-options/admin";
+import {
 	appAnalyticsRange,
 	widgetLifecycleHealthQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
 import { resolveTediWidgetConfig } from "@/lib/tedi-widget-config";
 
 type Tab = "experience" | "customers" | "settings" | "performance";

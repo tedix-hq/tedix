@@ -70,11 +70,11 @@ import {
 } from "@tedix/api-contract/utils/card-review";
 import {
 	canvasOutputsQueryOptions,
-	osQuery,
 	outputDetailQueryOptions,
 	workspaceSchedulesQueryOptions,
-	userProfileQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { dayAndTime } from "@/lib/workspace-schedules";
 import { DecisionLearningFeedback } from "@/components/decision-learning-feedback";
 import { decisionText } from "@/shared/os-copy";

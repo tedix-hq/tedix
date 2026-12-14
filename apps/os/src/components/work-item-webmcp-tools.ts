@@ -24,12 +24,12 @@ import { deriveToolSchema } from "@/lib/webmcp/derive-schema";
  * Read-only except for comments; there is no accept/start/settle/decide tool.
  *
  * `@/lib/api` reads `window.location` at module scope, so it (and
- * `@/lib/os-query-options`, which imports it) is loaded lazily at execute
+ * `@/lib/query-options/work`, which imports it) is loaded lazily at execute
  * time. This keeps the component tree importable in a node test environment.
  */
 
 type ApiModule = typeof import("@/lib/api");
-type OptionsModule = typeof import("@/lib/os-query-options");
+type OptionsModule = typeof import("@/lib/query-options/work");
 
 interface WorkItemWebMcpRuntime {
 	api: ApiModule;
@@ -43,7 +43,7 @@ const clientOptions = (options?: WebMcpToolExecuteOptions) =>
 const loadRuntime = (): Promise<WorkItemWebMcpRuntime> =>
 	(runtime ??= Promise.all([
 		import("@/lib/api"),
-		import("@/lib/os-query-options"),
+		import("@/lib/query-options/work"),
 	]).then(([api, options]) => ({ api, options })));
 
 const EVENT_PAYLOAD_SUMMARY_LENGTH = 200;

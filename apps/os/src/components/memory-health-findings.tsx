@@ -36,7 +36,7 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
-import { memoryHealthFindingsQueryOptions } from "@/lib/os-query-options";
+import { memoryHealthFindingsQueryOptions } from "@/lib/query-options/memory";
 import { absoluteTime } from "@/lib/time";
 
 // ---------------------------------------------------------------------------

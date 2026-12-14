@@ -82,9 +82,9 @@ import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import {
 	appRuntimeCodeQueryOptions,
 	canvasGadgetDetailQueryOptions,
-	osQueryKeys,
-	canvasGadgetsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspace-apps";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { canvasGadgetsQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	type CollabCommitBasis,
 	type CollabDocCanonical,

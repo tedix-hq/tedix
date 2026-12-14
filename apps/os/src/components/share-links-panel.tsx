@@ -48,7 +48,7 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { osApi } from "@/lib/api";
-import { osSharesQueryOptions } from "@/lib/os-query-options";
+import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import {

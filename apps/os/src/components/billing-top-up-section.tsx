@@ -21,7 +21,8 @@ import { osApi } from "@/lib/api";
 import { type CreditTopUpPack } from "@/lib/billing-credits";
 import { formatBillingAmount } from "@/lib/billing-price";
 import { errorMessage } from "@/lib/orpc-error";
-import { billingTopUpPacksQueryOptions, osQuery } from "@/lib/os-query-options";
+import { billingTopUpPacksQueryOptions } from "@/lib/query-options/billing";
+import { osQuery } from "@/lib/os-query-options";
 
 function topUpReturnUrl(state: "topup-success" | "topup-cancelled") {
 	return `${window.location.origin}/admin/billing?checkout=${state}`;

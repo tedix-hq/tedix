@@ -27,7 +27,7 @@ import { Text } from "@/components/kumo/text";
 import { toolCallTarget } from "@/components/run-trace";
 import type { osApi } from "@/lib/api";
 import type { CostReading } from "@/lib/cost-reading";
-import { workItemListQueryOptions } from "@/lib/os-query-options";
+import { workItemListQueryOptions } from "@/lib/query-options/work";
 import { TONE_BADGE_VARIANTS } from "@/lib/status-tone";
 import { formatDurationMs } from "@/lib/time";
 

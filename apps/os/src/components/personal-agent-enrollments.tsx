@@ -19,11 +19,8 @@ import { KumoSelect } from "@/components/kumo/select";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
-import {
-	osQuery,
-	osQueryKeys,
-	projectListQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { errorMessage } from "@/lib/orpc-error";
 
 /** Enroll, list and revoke findings-only personal agents. */

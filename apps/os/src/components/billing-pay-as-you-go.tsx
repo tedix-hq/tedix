@@ -26,7 +26,7 @@ import {
 import { formatBillingAmount } from "@/lib/billing-price";
 import { formatCount } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
-import { billingOverviewQueryOptions } from "@/lib/os-query-options";
+import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
 
 function capEuros(micros: number | null): string {
 	return micros === null ? "" : String(micros / 1_000_000);

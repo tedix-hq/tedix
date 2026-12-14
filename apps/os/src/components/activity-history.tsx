@@ -29,9 +29,9 @@ import {
 import {
 	approvalHistoryQueryOptions,
 	approvalExecutionAttentionQueryOptions,
-	osQueryKeys,
 	recentToolActivityQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/approvals";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";

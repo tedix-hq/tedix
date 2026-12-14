@@ -17,11 +17,9 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	osQueryKeys,
-	skillMoveMutationOptions,
-	tediNamesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { skillMoveMutationOptions } from "@/lib/query-options/skills";
+import { tediNamesQueryOptions } from "@/lib/query-options/tedis";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 
 const checkBadges = {

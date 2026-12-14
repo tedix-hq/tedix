@@ -76,15 +76,15 @@ import {
 	sentenceCase,
 } from "@/lib/format";
 import { scheduleInWords } from "@/lib/skill-schedule-words";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	SKILL_SCHEDULES_LIMIT,
 	skillCatalogQueryOptions,
 	skillPromotionRequestsQueryOptions,
 	skillSchedulesQueryOptions,
 	workflowDefinitionHealthQueryOptions,
 	workflowDefinitionsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";

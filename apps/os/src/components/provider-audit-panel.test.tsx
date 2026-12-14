@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { ProviderAuditPanel } from "./provider-audit-panel";
 
 const { audit } = vi.hoisted(() => ({ audit: vi.fn() }));
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/connections", () => ({
 	providerAuditMutationOptions: () => ({ mutationFn: audit }),
 }));
 

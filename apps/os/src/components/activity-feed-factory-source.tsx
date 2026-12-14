@@ -12,7 +12,7 @@ import type { FeedSourceState } from "@/components/activity-feed-sources";
 import {
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import {
 	cardSheetsForSource,
 	cardsFromSheet,

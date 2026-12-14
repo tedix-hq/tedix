@@ -22,7 +22,7 @@ import { MemoryEntityMergeReview } from "@/components/memory-entity-merge-review
 import {
 	memoryEntityListQueryOptions,
 	type MemoryEntityFilters,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/memory";
 
 const ALL = "all";
 

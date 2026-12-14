@@ -27,10 +27,8 @@ import { CopyableId } from "@/components/kumo/page-shell";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import {
-	organizationSignInsQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { organizationSignInsQueryOptions } from "@/lib/query-options/admin";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 function formatDate(value: string | null) {
 	if (!value) return "Never";

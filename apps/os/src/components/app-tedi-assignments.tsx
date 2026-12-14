@@ -64,12 +64,12 @@ import {
 } from "@/components/kumo/table";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	TEDI_ROSTER_LIMIT,
-	tediAppAssignmentsByAppQueryOptions,
 	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
+import { tediAppAssignmentsByAppQueryOptions } from "@/lib/query-options/apps";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteDate } from "@/lib/time";
 

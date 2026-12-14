@@ -49,10 +49,9 @@ import { ArchivedApps } from "@/components/archived-apps";
 import {
 	activeWorkspacesQueryOptions,
 	archivedWorkspacesQueryOptions,
-	osQuery,
-	osQueryKeys,
 	workspacePreferencesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { absoluteTime, formatDateTime } from "@/lib/time";
 import { useSetWorkspaceFavorite } from "@/lib/workspace-favorite";
 import {

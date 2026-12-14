@@ -39,9 +39,9 @@ import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
 import {
 	learningFeedbackSummaryQueryOptions,
 	learningImprovementsQueryOptions,
-	osQuery,
 	recurringLearningIssuesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/memory";
+import { osQuery } from "@/lib/os-query-options";
 import { absoluteDate, absoluteTime, relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

@@ -40,7 +40,7 @@ import { ShareControls } from "@/components/share-controls";
 import {
 	outputDetailQueryOptions,
 	workspaceDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { canEditOutputs, READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";

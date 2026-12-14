@@ -21,7 +21,7 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { tediPinHistoryQueryOptions } from "@/lib/os-query-options";
+import { tediPinHistoryQueryOptions } from "@/lib/query-options/tedis";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 const KIND_LABELS: Record<TediControlPlaneBindingHistory["kind"], string> = {

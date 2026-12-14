@@ -12,11 +12,11 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	provisionalOutcomesQueryOptions,
 	provisionalPromotionRequestsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/approvals";
 import { relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 

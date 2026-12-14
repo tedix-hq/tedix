@@ -21,7 +21,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ConnectionCapabilities } from "@/components/connection-capabilities";
-import { tediSetupQueryOptions } from "@/lib/os-query-options";
+import { tediSetupQueryOptions } from "@/lib/query-options/tedis";
 
 function needsSetupAction(item: TediSetup["items"][number]) {
 	return item.state !== "ready" && item.actionable !== false;

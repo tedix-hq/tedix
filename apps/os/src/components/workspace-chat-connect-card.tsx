@@ -14,7 +14,7 @@ import {
 import {
 	connectionProvidersQueryOptions,
 	connectionsOverviewQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/connections";
 import { errorMessage } from "@/lib/orpc-error";
 import type { ChatConnectionRequest } from "@/lib/workspace-chat-state";
 

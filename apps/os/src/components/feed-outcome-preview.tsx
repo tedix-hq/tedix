@@ -7,10 +7,8 @@ import { RichPreview } from "@/components/feed-deck-primitives";
 import { Button } from "@/components/kumo/button";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
-import {
-	osQuery,
-	workEvidencePreviewQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workEvidencePreviewQueryOptions } from "@/lib/query-options/work";
 
 /** Only governed evidence is embedded; outside URLs remain source links. A compact preview shows only a verified thumbnail or a failure. */
 export function FeedOutcomePreview({

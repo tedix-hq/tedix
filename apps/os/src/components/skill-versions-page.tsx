@@ -35,7 +35,7 @@ import {
 import {
 	skillDetailQueryOptions,
 	skillRevisionsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import {
 	type SkillVersionRow,

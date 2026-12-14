@@ -24,11 +24,9 @@ import {
 } from "@tedix/api-contract/schemas/outbound";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { osApi } from "@/lib/api";
-import {
-	osQuery,
-	tediRosterQueryOptions,
-	workAttentionQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";

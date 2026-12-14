@@ -8,7 +8,7 @@ import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { osApi } from "@/lib/api";
-import { userPreferencesQueryOptions } from "@/lib/os-query-options";
+import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
 
 const WORKERS_AI_PREFIX = "workers-ai/";

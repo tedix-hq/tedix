@@ -25,7 +25,7 @@ import {
 	WorkActorDirectoryContext,
 } from "./work-actor-avatar";
 import { useQuery } from "@tanstack/react-query";
-import { workItemDetailQueryOptions } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import {
 	Sheet,
 	SheetContent,

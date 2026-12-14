@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { userPreferencesQueryOptions } from "@/lib/os-query-options";
+import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 
 /** Re-evaluate open queues across midnight, including tabs kept open overnight. */
 export function useCardSchedule() {

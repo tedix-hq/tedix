@@ -35,11 +35,8 @@ import { Text } from "@/components/kumo/text";
 import { appLabel, plainToolTitle } from "@/lib/approval-titles";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	approvalRulesQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { approvalRulesQueryOptions } from "@/lib/query-options/approvals";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 

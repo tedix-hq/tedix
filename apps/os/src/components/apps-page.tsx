@@ -79,12 +79,14 @@ import {
 } from "@/lib/connections-actions";
 import {
 	appGatewayMembershipsQueryOptions,
-	connectionProvidersQueryOptions,
-	installedAppConnectionsQueryOptions,
 	installedAppEligibilityQueryOptions,
 	installedAppsQueryOptions,
+} from "@/lib/query-options/apps";
+import {
+	connectionProvidersQueryOptions,
+	installedAppConnectionsQueryOptions,
 	userConnectionsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/connections";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	useOsFormattingPreferences,

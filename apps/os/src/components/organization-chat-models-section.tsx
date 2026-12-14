@@ -33,11 +33,8 @@ import { Text } from "@/components/kumo/text";
 import { chatProviderName, chatModelFilter } from "@/lib/model-selection";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	modelCatalogQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 const PLATFORM_DEFAULT = "__platform_default__";
 const ALL_PROVIDERS = "__all_providers__";

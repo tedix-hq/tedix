@@ -32,11 +32,11 @@ import {
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	TEDI_ROSTER_LIMIT,
 	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
 
 export type AggregatedTediSurface = "full" | "collaboration";
 

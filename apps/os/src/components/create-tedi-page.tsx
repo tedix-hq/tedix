@@ -44,10 +44,9 @@ import { Surface } from "@/components/kumo/surface";
 import { osApi } from "@/lib/api";
 import {
 	modelCatalogQueryOptions,
-	osQuery,
-	osQueryKeys,
 	tediDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { initialModelRef, modelsForNewSelection } from "@/lib/model-selection";
 import {

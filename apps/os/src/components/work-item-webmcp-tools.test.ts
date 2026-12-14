@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { buildWorkItemWebMcpTools } from "@/components/work-item-webmcp-tools";
 import { osApi } from "@/lib/api";
-import { workItemDetailQueryOptions } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 
 vi.mock("@/lib/api", () => ({
 	osApi: {

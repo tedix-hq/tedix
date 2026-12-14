@@ -90,9 +90,9 @@ import {
 	homeConversationsQueryPrefix,
 	homeMessagesQueryKey,
 	homeRunSetQueryKey,
-	osQueryKeys,
-	pendingApprovalsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
 const RUN_STATUS_BY_KIND: Record<string, TediRunStatus> = {
 	"run.started": "running",
 	"run.completed": "completed",

@@ -16,7 +16,7 @@ import { SkillBundleTree } from "@/components/skill-bundle-tree";
 import {
 	skillDetailQueryOptions,
 	skillRunsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
 
 /**
  * The saved version as a developer reads it: the files, what a run does step

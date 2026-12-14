@@ -1,9 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-	osQuery,
-	osQueryKeys,
-	workspacePreferencesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { workspacePreferencesQueryOptions } from "@/lib/query-options/workspaces";
 
 /**
  * Pin or unpin a workspace for the signed-in person. The pin shows at once in

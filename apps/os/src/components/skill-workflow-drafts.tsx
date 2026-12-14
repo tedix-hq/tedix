@@ -57,17 +57,17 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { errorDetails, errorMessage, orpcErrorCode } from "@/lib/orpc-error";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { runArtifactsQueryOptions } from "@/lib/query-options/runs";
 import {
-	osQueryKeys,
-	runArtifactsQueryOptions,
 	skillDetailQueryOptions,
 	skillRevisionsQueryOptions,
 	skillRunStatusQueryOptions,
 	skillRunToolCallsQueryOptions,
 	skillRunsQueryOptions,
 	skillWorkflowDraftsQueryOptions,
-	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { hasActiveSkillRun } from "@/lib/skill-runs-search";
 import { plainChangeMessage } from "@/lib/skill-versions";
 import { useCanManageTedis } from "@/lib/tedi-permissions";

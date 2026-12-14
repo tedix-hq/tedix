@@ -11,7 +11,7 @@ import {
 	homeChildRunTreeQueryOptions,
 	homeRunSetQueryKey,
 	homeRunSteeringQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
 import { controllableRun } from "@/components/chat-polling";
 import { pollingBackoff } from "@/lib/polling-backoff";
 import { chatDraftKey, restoreChatDraft } from "@/components/chat-transcript";

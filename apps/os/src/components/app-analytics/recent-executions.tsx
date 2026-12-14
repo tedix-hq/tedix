@@ -23,7 +23,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
-import { executionDrilldownQueryOptions } from "@/lib/os-query-options";
+import { executionDrilldownQueryOptions } from "@/lib/query-options/apps";
 import { coverageLabel, coverageTitle, formatTimestamp } from "./format";
 import { ToolCallPayloadRow } from "./payloads";
 

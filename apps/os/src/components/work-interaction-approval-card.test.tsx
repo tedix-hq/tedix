@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
 import { DeckFooterContext } from "./deck-presentation-context";
-import { workInteractionDetailQueryOptions } from "@/lib/os-query-options";
+import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 import { osApi } from "@/lib/api";
 vi.mock("@/components/kumo/toast", () => ({ toast: { success: vi.fn() } }));
 vi.mock("@/lib/api", () => ({

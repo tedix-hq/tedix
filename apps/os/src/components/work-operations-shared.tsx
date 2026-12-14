@@ -20,9 +20,9 @@ import { Text } from "@/components/kumo/text";
 import { normalizeD1Timestamp, formatDateTime } from "@/lib/time";
 import {
 	membersListQueryOptions,
-	tediRosterQueryOptions,
 	workExternalPrincipalsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { workPrincipalTooltip, workStatusDetail } from "@/lib/work-display";
 
 export function namedWorkPrincipal(

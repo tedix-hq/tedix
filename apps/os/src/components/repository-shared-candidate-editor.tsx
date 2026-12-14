@@ -9,7 +9,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
-import { repositoryCandidateQueryOptions } from "@/lib/os-query-options";
+import { repositoryCandidateQueryOptions } from "@/lib/query-options/work";
 import { errorMessage } from "@/lib/orpc-error";
 import { useWorkspaceVerificationPaused } from "@/lib/workspace-verification";
 import { useCollabDoc } from "@/lib/use-collab-doc";

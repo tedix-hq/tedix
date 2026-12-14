@@ -25,8 +25,8 @@ import { osApi } from "@/lib/api";
 import {
 	MEMBERS_PAGE_SIZE,
 	membersListQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 export function memberIdentityLabel(member: Member): string {
 	const name = member.name || member.email;

@@ -1,6 +1,6 @@
 import { useQueries } from "@tanstack/react-query";
 import { formatNumber } from "@/lib/format";
-import { runnerThroughputQueryOptions } from "@/lib/os-query-options";
+import { runnerThroughputQueryOptions } from "@/lib/query-options/work-operations";
 import { absoluteTime } from "@/lib/time";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
 import {

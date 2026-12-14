@@ -13,12 +13,10 @@ import { OsRouterLink } from "@/components/kumo/link-provider";
 import { SidebarMenu, SidebarMenuButton } from "@/components/kumo/sidebar";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import {
-	dispatcherHealthQueryOptions,
-	osQuery,
-	userConnectionsQueryOptions,
-	userProfileQueryOptions,
-} from "@/lib/os-query-options";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
+import { osQuery } from "@/lib/os-query-options";
+import { userConnectionsQueryOptions } from "@/lib/query-options/connections";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 
 interface GetStartedStep {
 	id: string;

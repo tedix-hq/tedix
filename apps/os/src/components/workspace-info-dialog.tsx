@@ -15,9 +15,9 @@ import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import {
 	canvasOutputsQueryOptions,
-	osQuery,
 	workspaceCollaboratorsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 const UNAVAILABLE = "Not available";

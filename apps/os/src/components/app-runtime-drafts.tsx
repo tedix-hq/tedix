@@ -43,12 +43,9 @@ import {
 	offerWorkspaceChatDraft,
 	useWorkspaceChatDraftHost,
 } from "@/lib/workspace-chat-draft-handoff";
-import {
-	appRuntimeCodeQueryOptions,
-	collaborationProposalsQueryOptions,
-	osQueryKeys,
-	osQuery,
-} from "@/lib/os-query-options";
+import { appRuntimeCodeQueryOptions } from "@/lib/query-options/workspace-apps";
+import { collaborationProposalsQueryOptions } from "@/lib/query-options/workspaces";
+import { osQueryKeys, osQuery } from "@/lib/os-query-options";
 
 const DRAFT_LIST_LIMIT = 20;
 /**

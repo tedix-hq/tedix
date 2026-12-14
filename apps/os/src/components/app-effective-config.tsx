@@ -7,7 +7,7 @@ import { Text } from "@/components/kumo/text";
 import {
 	appConfigVersionsQueryOptions,
 	appEffectiveConfigQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	AppTabError,

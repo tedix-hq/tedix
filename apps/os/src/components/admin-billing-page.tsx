@@ -29,10 +29,8 @@ import type {
 	AdminBillingSection,
 	BillingCheckoutState,
 } from "@/lib/admin-billing-search";
-import {
-	billingOverviewQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 import { orpcErrorCode } from "@/lib/orpc-error";
 import { OsIdentityContext } from "@/lib/os-identity-context";

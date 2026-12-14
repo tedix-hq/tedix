@@ -23,10 +23,8 @@ import {
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { ListEmpty, ListState } from "@/components/list-state";
-import {
-	projectListQueryOptions,
-	workTriageQueryOptions,
-} from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { workTriageQueryOptions } from "@/lib/query-options/work";
 import { relativeTime } from "@/lib/time";
 import { useDeckCount } from "@/lib/use-deck-count";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";

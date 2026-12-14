@@ -13,7 +13,7 @@ import { CodeInline } from "@/components/kumo/code";
 import { Text } from "@/components/kumo/text";
 import { AppEditDiff, AppEditUndo } from "@/components/app-edit-approval";
 import { appEditRequestFrom } from "@/lib/app-edit-approval";
-import { workspaceDetailQueryOptions } from "@/lib/os-query-options";
+import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
 import { type ChatApproval } from "@/lib/workspace-chat-state";
 import { approvalSubject } from "@/components/workspace-chat-approval-tray";
 import {

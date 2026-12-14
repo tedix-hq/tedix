@@ -26,7 +26,7 @@ import { Text } from "@/components/kumo/text";
 import { WorkProposalVerdictEventDetails } from "@/components/work-proposal-verdict";
 import { WorkRepositoryReview } from "@/components/work-repository-review";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
-import { workEvidencePreviewQueryOptions } from "@/lib/os-query-options";
+import { workEvidencePreviewQueryOptions } from "@/lib/query-options/work";
 import { absoluteTime } from "@/lib/time";
 import { workPrincipalTooltip } from "@/lib/work-display";
 import {

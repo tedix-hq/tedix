@@ -7,10 +7,8 @@ import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { SkillChip } from "@/components/skill-chip";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
-import {
-	appListQueryOptions,
-	skillToolCoverageQueryOptions,
-} from "@/lib/os-query-options";
+import { appListQueryOptions } from "@/lib/query-options/apps";
+import { skillToolCoverageQueryOptions } from "@/lib/query-options/skills";
 
 type CoverageRow = {
 	key: string;

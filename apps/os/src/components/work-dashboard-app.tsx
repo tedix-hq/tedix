@@ -24,13 +24,13 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { workActorReference } from "@/lib/work-actor";
 import { workPrincipalTooltip, workStatusDetail } from "@/lib/work-display";
+import { osQuery } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 import {
-	osQuery,
-	projectListQueryOptions,
 	workDashboardReadyQueryOptions,
 	workItemsReadinessQueryOptions,
-	workMapQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
+import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { formatCount } from "@/lib/format";
 import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
 import { useCardSchedule } from "@/lib/use-card-schedule";

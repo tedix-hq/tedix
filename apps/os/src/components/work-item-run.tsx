@@ -18,12 +18,12 @@ import { Text } from "@/components/kumo/text";
 import { cn } from "@/lib/utils";
 import { osApi } from "@/lib/api";
 import { osTimeZone } from "@/lib/format";
+import { osQuery } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import {
-	osQuery,
-	userProfileQueryOptions,
 	workItemAttemptsQueryOptions,
 	workItemRunStepsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 import { pollingBackoff } from "@/lib/polling-backoff";
 import { absoluteTime, relativeTime, formatDateTime } from "@/lib/time";
 

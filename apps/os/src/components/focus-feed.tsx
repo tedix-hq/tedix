@@ -60,11 +60,9 @@ import {
 } from "@/lib/feed-timeline";
 import { osLocale } from "@/lib/format";
 import { osApi } from "@/lib/api";
-import {
-	osQuery,
-	projectListQueryOptions,
-	userPreferencesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import {
 	approvalFeedItems,
 	correctionFeedItems,

@@ -17,7 +17,7 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
-import { workRepositoryReviewQueryOptions } from "@/lib/os-query-options";
+import { workRepositoryReviewQueryOptions } from "@/lib/query-options/work";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { RepositorySharedCandidate } from "@/components/repository-shared-candidate-editor";
 import { WorkAttemptRepositoryPanel } from "@/components/work-attempt-repository-panel";

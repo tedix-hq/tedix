@@ -17,6 +17,8 @@ vi.mock("@/lib/use-os-preferences", () => ({
 }));
 vi.mock("@/lib/os-query-options", () => ({
 	osQueryKeys: { skills: () => ["skills"] },
+}));
+vi.mock("@/lib/query-options/skills", () => ({
 	skillLowQualityQueryOptions: (limit: number, offset: number) => ({
 		queryKey: ["skills", "audit", limit, offset],
 		queryFn: () => api.audit(),

@@ -12,7 +12,8 @@ import {
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { osQueryKeys, skillDetailQueryOptions } from "@/lib/os-query-options";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { skillDetailQueryOptions } from "@/lib/query-options/skills";
 
 /**
  * Archives the skills ticked in the list in one step. Skills that something

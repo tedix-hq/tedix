@@ -68,12 +68,12 @@ import {
 	tediChatConversationId,
 	type TediChatListRow,
 } from "@/lib/chat-tedi-conversations";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import {
-	activeWorkspacesQueryOptions,
 	homeConversationsQueryKey,
-	osQuery,
 	workspaceChatSearchKey,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
+import { osQuery } from "@/lib/os-query-options";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 
 // ---------------------------------------------------------------------------

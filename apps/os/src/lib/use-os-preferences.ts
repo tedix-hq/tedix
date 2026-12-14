@@ -21,11 +21,11 @@ import { osApi } from "@/lib/api";
 import { applyOsPreferences } from "@/lib/os-presentation";
 import { setOrganizationTheme } from "@/lib/organization-theme";
 import { setPresentationAppearance } from "@/lib/presentation-appearance";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	operationalContextQueryOptions,
 	userPreferencesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
 import {
 	type OsThemePreference,
 	setThemePreference,

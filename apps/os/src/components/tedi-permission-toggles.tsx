@@ -16,10 +16,8 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { humanize } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	osQueryKeys,
-	tediPermissionsQueryOptions,
-} from "@/lib/os-query-options";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { tediPermissionsQueryOptions } from "@/lib/query-options/tedis";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 export const PERMISSION_LEVEL_LABELS: Record<

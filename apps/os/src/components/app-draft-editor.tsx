@@ -9,7 +9,8 @@ import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { osQueryKeys, workspaceOpenQueryOptions } from "@/lib/os-query-options";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { workspaceOpenQueryOptions } from "@/lib/query-options/workspace-apps";
 
 export function AppDraftEditor({
 	manifest,

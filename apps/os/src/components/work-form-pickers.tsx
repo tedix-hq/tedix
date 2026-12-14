@@ -2,11 +2,11 @@ import type { AnyFieldApi } from "@tanstack/react-form";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
 import {
-	projectPortfolioQueryOptions,
 	workCaseListQueryOptions,
 	workItemListQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 import {
 	OperationPicker,
 	type PickerStatus,

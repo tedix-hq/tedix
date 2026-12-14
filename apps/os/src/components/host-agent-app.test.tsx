@@ -3,7 +3,8 @@ import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatc
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
+import { osQuery } from "@/lib/os-query-options";
 import { TooltipProvider } from "./kumo/tooltip";
 import { HostAgentApp } from "./host-agent-app";
 

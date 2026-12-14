@@ -60,11 +60,9 @@ import {
 	skillRunLogFilter,
 	skillRunResultLine,
 } from "@/lib/skill-runs-search";
-import {
-	osQueryKeys,
-	runSensitiveDataLatchQueryOptions,
-	skillRunsQueryOptions,
-} from "@/lib/os-query-options";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { runSensitiveDataLatchQueryOptions } from "@/lib/query-options/runs";
+import { skillRunsQueryOptions } from "@/lib/query-options/skills";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";

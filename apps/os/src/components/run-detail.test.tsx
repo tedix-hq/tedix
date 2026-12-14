@@ -65,7 +65,8 @@ vi.mock("@tanstack/react-router", () => ({
 
 const { RunDetailPage } = await import("./run-detail");
 const { RunTechnicalSection } = await import("./run-detail-sections");
-const q = await import("@/lib/os-query-options");
+const runs = await import("@/lib/query-options/runs");
+const { osQueryKeys } = await import("@/lib/os-query-options");
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -144,19 +145,22 @@ describe("run recovery actions", () => {
 
 	it("retries a failed run only through the engine-verified token", async () => {
 		const { click, invalidated } = await mount(<RunDetailPage />, (client) => {
-			client.setQueryData(q.workflowRunInspectQueryOptions("run-1").queryKey, {
-				run: {
-					id: "run-1",
-					status: "failed",
-					tediId: "tedi-1",
-					skillId: "skill-1",
-				},
-				revision: { skillSlug: "customer-export" },
-				steps: [],
-				toolCalls: [],
-				warnings: [],
-			} as never);
-			client.setQueryData(q.workflowRetryCandidatesQueryOptions().queryKey, {
+			client.setQueryData(
+				runs.workflowRunInspectQueryOptions("run-1").queryKey,
+				{
+					run: {
+						id: "run-1",
+						status: "failed",
+						tediId: "tedi-1",
+						skillId: "skill-1",
+					},
+					revision: { skillSlug: "customer-export" },
+					steps: [],
+					toolCalls: [],
+					warnings: [],
+				} as never,
+			);
+			client.setQueryData(runs.workflowRetryCandidatesQueryOptions().queryKey, {
 				candidates: [{ runId: "run-1", restartId: "restart-7" }],
 			} as never);
 		});
@@ -169,33 +173,36 @@ describe("run recovery actions", () => {
 			restartId: "restart-7",
 			confirmDestructive: true,
 		});
-		expect(invalidated).toContainEqual(q.osQueryKeys.skills());
+		expect(invalidated).toContainEqual(osQueryKeys.skills());
 	});
 
 	it("confirms a non-idempotent workflow event before sending it", async () => {
 		const { click } = await mount(<RunDetailPage />, (client) =>
-			client.setQueryData(q.workflowRunInspectQueryOptions("run-1").queryKey, {
-				run: {
-					id: "run-1",
-					status: "paused",
-					tediId: "tedi-1",
-					skillId: "skill-1",
-				},
-				revision: { skillSlug: "customer-export" },
-				steps: [
-					{
-						path: "epochs/0/steps/wait/1/attempts/1.json",
-						name: "wait",
-						count: 1,
-						executionEpoch: 0,
-						kind: "wait_for_event",
-						status: "waiting",
-						data: { eventType: "customer.confirmed" },
+			client.setQueryData(
+				runs.workflowRunInspectQueryOptions("run-1").queryKey,
+				{
+					run: {
+						id: "run-1",
+						status: "paused",
+						tediId: "tedi-1",
+						skillId: "skill-1",
 					},
-				],
-				toolCalls: [],
-				warnings: [],
-			} as never),
+					revision: { skillSlug: "customer-export" },
+					steps: [
+						{
+							path: "epochs/0/steps/wait/1/attempts/1.json",
+							name: "wait",
+							count: 1,
+							executionEpoch: 0,
+							kind: "wait_for_event",
+							status: "waiting",
+							data: { eventType: "customer.confirmed" },
+						},
+					],
+					toolCalls: [],
+					warnings: [],
+				} as never,
+			),
 		);
 		await click("Review event");
 		expect(

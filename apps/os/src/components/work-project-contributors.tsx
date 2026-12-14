@@ -23,7 +23,7 @@ import {
 	AGENT_HARNESS_LABEL,
 	AgentStateBadge,
 } from "@/components/work-agents-page";
-import { workProjectContributorsQueryOptions } from "@/lib/os-query-options";
+import { workProjectContributorsQueryOptions } from "@/lib/query-options/work-operations";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 

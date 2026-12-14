@@ -24,7 +24,8 @@ import { osApi } from "@/lib/api";
 import { type CreditPlan } from "@/lib/billing-credits";
 import { formatBillingAmount, formatCurrencyAmount } from "@/lib/billing-price";
 import { errorMessage } from "@/lib/orpc-error";
-import { billingPlansQueryOptions, osQuery } from "@/lib/os-query-options";
+import { billingPlansQueryOptions } from "@/lib/query-options/billing";
+import { osQuery } from "@/lib/os-query-options";
 
 const STATUSES = {
 	trial: "Trial",

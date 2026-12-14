@@ -26,12 +26,11 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { PolicyDiffList } from "@/components/tedi-policy-history";
 import { osApi } from "@/lib/api";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQuery,
-	osQueryKeys,
 	tediRosterQueryOptions,
 	workspaceTemplateSetDiffQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
 
 const ROSTER_LIMIT = 100;
 const BLANK_STARTER = "blank";

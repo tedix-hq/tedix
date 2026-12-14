@@ -25,7 +25,7 @@ import {
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { OfficeReadError } from "@/components/office-read-error";
-import { officeOperationsQueryOptions } from "@/lib/os-query-options";
+import { officeOperationsQueryOptions } from "@/lib/query-options/work-operations";
 import { normalizeD1Timestamp, formatDateTime } from "@/lib/time";
 
 const REASONS = {

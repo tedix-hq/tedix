@@ -19,7 +19,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { formatCount, formatUsdMicros } from "@/lib/format";
-import { costDrilldownQueryOptions } from "@/lib/os-query-options";
+import { costDrilldownQueryOptions } from "@/lib/query-options/billing";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 type Period = "24h" | "7d" | "30d";

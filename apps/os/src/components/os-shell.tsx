@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { toast } from "@/components/kumo/toast";
-import {
-	connectionsOverviewQueryOptions,
-	userProfileQueryOptions,
-} from "@/lib/os-query-options";
+import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { useConnectionCompleteListener } from "@/lib/connections-actions";
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import { Kbd } from "@/components/kumo/kbd";

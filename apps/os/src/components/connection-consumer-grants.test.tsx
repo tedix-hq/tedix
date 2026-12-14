@@ -22,11 +22,9 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { ConnectionConsumerGrantsEditor } from "./connection-consumer-grants";
-import {
-	osQuery,
-	skillCatalogQueryOptions,
-	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

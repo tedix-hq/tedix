@@ -15,7 +15,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
-import { toolCallPayloadsQueryOptions } from "@/lib/os-query-options";
+import { toolCallPayloadsQueryOptions } from "@/lib/query-options/apps";
 import { prettyJson } from "./format";
 
 // =============================================================================

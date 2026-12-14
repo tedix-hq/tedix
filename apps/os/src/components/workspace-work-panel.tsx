@@ -45,15 +45,15 @@ import {
 	WorkspacePaneSkeleton,
 } from "@/components/workspace-pane";
 import { osApi } from "@/lib/api";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 import {
-	projectListQueryOptions,
 	projectActiveAttemptsQueryOptions,
 	workCaseListQueryOptions,
 	WORKSPACE_WORK_PAGE_SIZE,
 	workspaceWorkItemsQueryOptions,
-	workspaceWorkProjectsQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
+import { workspaceWorkProjectsQueryOptions } from "@/lib/query-options/workspaces";
+import { osQuery } from "@/lib/os-query-options";
 
 import { WORK_PROGRESS, workProgress } from "@/lib/workspace-work-progress";
 

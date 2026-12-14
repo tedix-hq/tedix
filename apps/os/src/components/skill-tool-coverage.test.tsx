@@ -14,7 +14,7 @@ const harness = vi.hoisted(() => ({
 	audit: vi.fn(),
 }));
 
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/apps", () => ({
 	appListQueryOptions: () => ({
 		queryKey: ["apps"],
 		queryFn: () =>
@@ -23,6 +23,8 @@ vi.mock("@/lib/os-query-options", () => ({
 				pagination: { hasMore: false },
 			}),
 	}),
+}));
+vi.mock("@/lib/query-options/skills", () => ({
 	skillToolCoverageQueryOptions: (appId?: string) => ({
 		queryKey: ["coverage", appId],
 		queryFn: () => harness.audit(appId),

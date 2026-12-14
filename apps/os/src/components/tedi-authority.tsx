@@ -51,10 +51,10 @@ import {
 	earnedDelegationActivitiesQueryOptions,
 	earnedDelegationDecisionsQueryOptions,
 	earnedDelegationProfileQueryOptions,
-	osQueryKeys,
 	tediDetailQueryOptions,
-	tediRuntimeToolsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { tediRuntimeToolsQueryOptions } from "@/lib/query-options/apps";
 import { TediPermissionToggles } from "@/components/tedi-permission-toggles";
 import { TediPolicyHistory } from "@/components/tedi-policy-history";
 import { TediChangeTrail } from "@/components/tedi-change-trail";

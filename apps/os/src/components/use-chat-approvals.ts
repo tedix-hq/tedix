@@ -18,8 +18,8 @@ import type { ConversationStreamStatus } from "@/lib/conversation-stream";
 import {
 	homeMessagesQueryKey,
 	homeRunSetQueryKey,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 /**
  * A pending approval needs one canonical re-read whenever its stream becomes

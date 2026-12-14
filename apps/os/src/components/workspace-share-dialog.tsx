@@ -10,10 +10,8 @@ import {
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { TooltipProvider } from "@/components/kumo/tooltip";
 import { SHARE_DIALOG_CLASS } from "@/components/share-controls";
-import {
-	canvasGadgetDetailQueryOptions,
-	outputDetailQueryOptions,
-} from "@/lib/os-query-options";
+import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
+import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import { WorkspaceAccess } from "./workspace-access-panel";
 import { ItemLinks, type WorkspaceShareItem } from "./workspace-item-access";
 

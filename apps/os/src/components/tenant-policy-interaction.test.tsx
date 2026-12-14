@@ -228,12 +228,14 @@ vi.mock("@/lib/os-query-options", () => {
 			},
 			mcpServer: { previewToolScopes: query("tools", { toolScopes: {} }) },
 		},
-		appListQueryOptions: () => ({
-			queryKey: ["apps"],
-			queryFn: async () => ({ data: [{ id: "root", name: "Sample app" }] }),
-		}),
 	};
 });
+vi.mock("@/lib/query-options/apps", () => ({
+	appListQueryOptions: () => ({
+		queryKey: ["apps"],
+		queryFn: async () => ({ data: [{ id: "root", name: "Sample app" }] }),
+	}),
+}));
 import { TenantToolPolicies } from "./tenant-tool-policies";
 let dispose: (() => void) | undefined;
 afterEach(() => {

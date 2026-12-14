@@ -23,7 +23,8 @@ import {
 import { groupRunnerProblems } from "@/lib/runner-skip-reasons";
 import { isAgentLane } from "@/lib/computer-agent-rows";
 import { absoluteTime, formatDurationMs } from "@/lib/time";
-import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
+import { osQuery } from "@/lib/os-query-options";
 import {
 	TEDIX_DESKTOP_DOWNLOAD_URL,
 	TEDIX_SUPERVISE_SETUP_URL,

@@ -19,7 +19,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { workstationInspectionStatusQueryOptions } from "@/lib/os-query-options";
+import { workstationInspectionStatusQueryOptions } from "@/lib/query-options/work";
 import {
 	repositoryInspectionRetryDelay,
 	retryRepositoryInspection,

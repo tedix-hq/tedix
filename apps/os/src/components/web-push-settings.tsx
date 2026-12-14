@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	activeWorkspacesQueryOptions,
-	osQuery,
-	projectListQueryOptions,
-} from "@/lib/os-query-options";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
+import { osQuery } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { Button } from "@/components/kumo/button";
 import { LoadError } from "@/components/kumo/alert";
 import { Switch } from "@/components/kumo/switch";

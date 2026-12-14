@@ -25,8 +25,8 @@ import {
 import {
 	projectDetailQueryOptions,
 	projectRollupQueryOptions,
-	workItemListQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/projects";
+import { workItemListQueryOptions } from "@/lib/query-options/work";
 import { sentenceCase } from "@/lib/format";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useWorkPrincipalNames } from "./work-operations-shared";

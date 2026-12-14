@@ -3,7 +3,7 @@ import type { TediOperationsSummary } from "@tedix/api-contract/contracts/tedis"
 import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
 import { humanize, sentenceCase } from "@/lib/format";
-import { tediOperationsSummaryQueryOptions } from "@/lib/os-query-options";
+import { tediOperationsSummaryQueryOptions } from "@/lib/query-options/tedis";
 import { relativeTime } from "@/lib/time";
 
 function when(iso: string | null | undefined) {

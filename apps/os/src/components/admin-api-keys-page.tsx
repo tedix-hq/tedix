@@ -115,8 +115,8 @@ import {
 	apiKeyListQueryOptions,
 	EXPIRING_API_KEYS_WINDOW_DAYS,
 	expiringApiKeysQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { useStepUpAuth, useStepUpResume } from "@/lib/step-up-auth";
 import { normalizeD1Timestamp, relativeTime, formatDateTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";

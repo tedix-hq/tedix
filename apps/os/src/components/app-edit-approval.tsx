@@ -16,8 +16,8 @@ import {
 	appRuntimeCodeQueryOptions,
 	appRuntimeRevisionsQueryOptions,
 	canvasGadgetDetailQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspace-apps";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 
 const KIND_LABEL = {

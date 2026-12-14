@@ -12,7 +12,7 @@ import { Text } from "@/components/kumo/text";
 import { useTheme } from "@/hooks/use-theme";
 import { formatPercentPoints } from "@/lib/format";
 import { orpcErrorCode } from "@/lib/orpc-error";
-import { billingDailyUsageQueryOptions } from "@/lib/os-query-options";
+import { billingDailyUsageQueryOptions } from "@/lib/query-options/billing";
 import { formatDateTime } from "@/lib/time";
 
 type Day = DailyUsage[number];

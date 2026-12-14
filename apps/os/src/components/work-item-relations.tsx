@@ -20,12 +20,12 @@ import {
 	WorkListSkeleton,
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	workItemBlockersQueryOptions,
 	workItemChildrenQueryOptions,
 	workItemDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 import { OS_COPY } from "@/shared/os-copy";
 
 type Related = {

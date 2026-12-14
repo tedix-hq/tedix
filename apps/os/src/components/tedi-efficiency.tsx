@@ -30,7 +30,7 @@ import {
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
-import { tediUsageQueryOptions } from "@/lib/os-query-options";
+import { tediUsageQueryOptions } from "@/lib/query-options/billing";
 
 export const EFFICIENCY_PERIODS = [
 	{ id: "live", label: "Live" },

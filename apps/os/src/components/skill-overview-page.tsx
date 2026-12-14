@@ -35,13 +35,13 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import { installedAppEligibilityQueryOptions } from "@/lib/query-options/apps";
 import {
-	installedAppEligibilityQueryOptions,
 	skillDetailQueryOptions,
 	skillRetrievalOutcomesQueryOptions,
 	skillRunsQueryOptions,
 	skillRunStatusQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
 import { deriveSkillDocumentUse } from "@/lib/skill-documents";
 import { inputLabel } from "@/lib/skill-anatomy";
 import {

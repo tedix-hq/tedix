@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
 	membersListQueryOptions,
 	operationalContextQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
 
 export function useChatMentionPeople(enabled: boolean) {
 	const context = useQuery({ ...operationalContextQueryOptions(), enabled });

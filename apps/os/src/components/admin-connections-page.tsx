@@ -89,10 +89,8 @@ import {
 } from "@/lib/connections-actions";
 import { connectionAccountMode } from "@tedix/api-contract/utils/connection-account-mode";
 import { osApi, osDirectReadApi } from "@/lib/api";
-import {
-	connectionsOverviewQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { NetworkBoundarySection } from "@/components/network-boundary-section";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";

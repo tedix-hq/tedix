@@ -22,10 +22,14 @@ import {
 } from "@/lib/admin-payments-search";
 import {
 	activeOutputLibraryQueryOptions,
-	appListQueryOptions,
 	activeWorkspacesQueryOptions,
-	API_KEYS_PAGE_SIZE,
-	apiKeyListQueryOptions,
+	canvasGadgetsQueryOptions,
+	canvasOutputsQueryOptions,
+	outputDetailQueryOptions,
+	workspacePreferencesQueryOptions,
+} from "@/lib/query-options/workspaces";
+import {
+	appListQueryOptions,
 	appAdaptersListQueryOptions,
 	appAnalyticsRange,
 	appAnalyticsSummaryQueryOptions,
@@ -40,40 +44,66 @@ import {
 	appToolsListQueryOptions,
 	contentSourcesQueryOptions,
 	tediAppAssignmentsByAppQueryOptions,
-	auditSearchQueryOptions,
-	EXPIRING_API_KEYS_WINDOW_DAYS,
-	expiringApiKeysQueryOptions,
-	billingOverviewQueryOptions,
-	canvasGadgetsQueryOptions,
-	canvasOutputsQueryOptions,
-	connectionsOverviewQueryOptions,
-	earnedDelegationProfileQueryOptions,
-	homeRunQueryOptions,
-	homeRunTraceQueryOptions,
 	catalogAppDetailQueryOptions,
 	catalogCategoriesQueryOptions,
 	catalogListQueryOptions,
+	installedAppEligibilityQueryOptions,
+	tediAppAssignmentsQueryOptions,
+} from "@/lib/query-options/apps";
+import {
+	API_KEYS_PAGE_SIZE,
+	apiKeyListQueryOptions,
+	auditSearchQueryOptions,
+	EXPIRING_API_KEYS_WINDOW_DAYS,
+	expiringApiKeysQueryOptions,
 	MEMBERS_PAGE_SIZE,
-	behaviorChecksQueryOptions,
 	membersListQueryOptions,
-	mcpPaymentsEventsQueryOptions,
-	mcpPaymentsPoliciesQueryOptions,
-	mcpPaymentsSpendSummaryQueryOptions,
-	modelCatalogQueryOptions,
-	latestGrowthSnapshotQueryOptions,
-	activeHarnessVersionQueryOptions,
-	harnessEvalRunsQueryOptions,
-	harnessVersionsQueryOptions,
-	learningImprovementsQueryOptions,
-	recurringLearningIssuesQueryOptions,
 	operationalContextQueryOptions,
 	organizationDetailQueryOptions,
 	organizationFeaturesQueryOptions,
-	outputDetailQueryOptions,
+} from "@/lib/query-options/admin";
+import {
+	billingOverviewQueryOptions,
+	mcpPaymentsEventsQueryOptions,
+	mcpPaymentsPoliciesQueryOptions,
+	mcpPaymentsSpendSummaryQueryOptions,
+} from "@/lib/query-options/billing";
+import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
+import {
+	earnedDelegationProfileQueryOptions,
+	behaviorChecksQueryOptions,
+	modelCatalogQueryOptions,
 	runtimeEventsQueryOptions,
+	tediPermissionsQueryOptions,
+	tediDetailQueryOptions,
+	tediDomainsQueryOptions,
+	tediEmailAddressesQueryOptions,
+	tediEmailInboxQueryOptions,
+	tediRosterQueryOptions,
+	tediRuntimeStatusQueryOptions,
+	tediSecretsQueryOptions,
+	TEDI_ROSTER_LIMIT,
+} from "@/lib/query-options/tedis";
+import {
+	homeRunQueryOptions,
+	homeRunTraceQueryOptions,
+} from "@/lib/query-options/home";
+import {
+	latestGrowthSnapshotQueryOptions,
+	learningImprovementsQueryOptions,
+	recurringLearningIssuesQueryOptions,
+	tediExpertiseQueryOptions,
+	tediCoreMemoryQueryOptions,
+	tediKnowledgeMapQueryOptions,
+} from "@/lib/query-options/memory";
+import {
+	activeHarnessVersionQueryOptions,
+	harnessEvalRunsQueryOptions,
+	harnessVersionsQueryOptions,
+} from "@/lib/query-options/harness";
+import {
 	SKILL_CATALOG_LIMIT,
 	skillCatalogQueryOptions,
-	installedAppEligibilityQueryOptions,
 	skillDetailQueryOptions,
 	skillReliabilityQueryOptions,
 	skillRevisionsQueryOptions,
@@ -81,32 +111,22 @@ import {
 	skillSchedulesQueryOptions,
 	skillSpecificSchedulesQueryOptions,
 	SKILL_SCHEDULES_LIMIT,
-	tediPermissionsQueryOptions,
-	tediAppAssignmentsQueryOptions,
-	tediDetailQueryOptions,
-	tediDomainsQueryOptions,
-	tediEmailAddressesQueryOptions,
-	tediEmailInboxQueryOptions,
-	tediExpertiseQueryOptions,
-	tediCoreMemoryQueryOptions,
-	tediKnowledgeMapQueryOptions,
-	tediRationaleQueryOptions,
-	tediRosterQueryOptions,
-	tediRuntimeStatusQueryOptions,
-	tediSecretsQueryOptions,
-	TEDI_ROSTER_LIMIT,
 	workflowDefinitionHealthQueryOptions,
 	workflowDefinitionsQueryOptions,
 	WORKFLOW_DEFINITIONS_LIMIT,
+} from "@/lib/query-options/skills";
+import { tediRationaleQueryOptions } from "@/lib/query-options/runs";
+import {
 	workGraphItemsQueryOptions,
 	workItemRelationsQueryOptions,
+} from "@/lib/query-options/work";
+import {
 	dispatcherHealthQueryOptions,
-	sidebarAppQueryOptions,
 	workResourcePoolsQueryOptions,
 	workRunnerAttemptsQueryOptions,
 	workRunningAttemptsQueryOptions,
-	workspacePreferencesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
+import { sidebarAppQueryOptions } from "@/lib/query-options/workspace-apps";
 import { SKILLS_PAGE_SIZE, type SkillsSearch } from "@/lib/skills-search";
 import type { CatalogRouteSearch } from "@/lib/catalog-search";
 import { catalogListInput } from "@/lib/catalog-search";
@@ -302,7 +322,7 @@ export async function prefetchHomeExecutionRoute(
  * Each call passes the SAME input constant its surface passes. A generated key
  * encodes the complete input, so a loader that guessed the limit would warm a
  * different cache entry than the component reads and the prefetch would be
- * silently dead — which is why those limits live in `os-query-options.ts`.
+ * silently dead — which is why those limits live beside the domain query factories.
  */
 
 export async function prefetchWorkspacesRoute(queryClient: QueryClient) {

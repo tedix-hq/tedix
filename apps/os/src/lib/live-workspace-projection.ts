@@ -3,14 +3,13 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { ConversationStreamStatus } from "@/lib/conversation-stream";
 import {
 	activeWorkspacesQueryOptions,
-	canvasGadgetDetailQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
-	osQuery,
-	osQueryKeys,
 	workspaceCollaboratorsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 /**
  * A workspace event is only actionable when the server names its workspace.

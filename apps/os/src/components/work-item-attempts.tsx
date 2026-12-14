@@ -23,7 +23,7 @@ import {
 import { settingsPagePath } from "@/lib/os-settings-pages";
 import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import type { RoutingModeSource } from "@tedix/api-contract/schemas/routing-mode";
-import { workItemRoutingModeQueryOptions } from "@/lib/os-query-options";
+import { workItemRoutingModeQueryOptions } from "@/lib/query-options/work";
 import { absoluteTime } from "@/lib/time";
 
 export type WorkAttemptActivityFields = {

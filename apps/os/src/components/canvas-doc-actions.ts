@@ -6,7 +6,7 @@ import {
 	type CanvasMobilePane,
 	type CanvasSearch,
 } from "@/lib/canvas-search";
-import { canvasOutputsQueryOptions } from "@/lib/os-query-options";
+import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
 import { fetchGadgetDetail, linkedOutputIdFromManifest } from "./canvas-docs";
 import type { QueryClient } from "@tanstack/react-query";
 import type { UseNavigateResult } from "@tanstack/react-router";

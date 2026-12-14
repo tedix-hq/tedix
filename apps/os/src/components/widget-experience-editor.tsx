@@ -49,10 +49,8 @@ import {
 } from "@/components/kumo/select";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	osQuery,
-	organizationDetailQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { organizationDetailQueryOptions } from "@/lib/query-options/admin";
 import {
 	resolveTediWidgetConfig,
 	type TediWidgetConfig,

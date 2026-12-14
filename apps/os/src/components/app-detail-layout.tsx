@@ -29,7 +29,7 @@ import { KumoTabs } from "@/components/kumo/tabs";
 import { toast } from "@/components/kumo/toast";
 import { copyText } from "@/hooks/use-copy-text";
 import { orpcErrorCode } from "@/lib/orpc-error";
-import { appDetailQueryOptions } from "@/lib/os-query-options";
+import { appDetailQueryOptions } from "@/lib/query-options/apps";
 
 const APP_DETAIL_TABS = [
 	{ value: "overview", label: "Overview", suffix: "" },

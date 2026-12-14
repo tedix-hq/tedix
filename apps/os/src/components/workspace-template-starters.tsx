@@ -16,8 +16,8 @@ import { errorMessage } from "@/lib/orpc-error";
 import {
 	BLUEPRINT_GALLERY_LIMIT,
 	blueprintGalleryQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 
 /** How many templates the empty workspace list offers. */

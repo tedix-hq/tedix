@@ -82,15 +82,19 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import { useWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	SKILL_CATALOG_LIMIT,
 	skillCatalogQueryOptions,
+} from "@/lib/query-options/skills";
+import {
 	tediDetailQueryOptions,
 	tediRosterQueryOptions,
+} from "@/lib/query-options/tedis";
+import {
 	workspaceDetailQueryOptions,
 	workspacePresenceQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import {
 	readWorkspaceChatDraft,
 	writeWorkspaceChatDraft,

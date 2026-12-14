@@ -7,11 +7,11 @@ import { toast } from "@/components/kumo/toast";
 import { Text } from "@/components/kumo/text";
 import { Surface } from "@/components/kumo/surface";
 import { uploadWorkspaceFile } from "@/lib/workspace-file-upload";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	canvasOutputsQueryOptions,
 	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 
 const RECONCILIATION_RETRY_MS = 1_000;
 

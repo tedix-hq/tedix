@@ -54,10 +54,10 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import {
 	docsSiteWorkspaceQueryOptions,
-	osQuery,
 	sitesQueryOptions,
 	sitesReconciliationQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/sites";
+import { osQuery } from "@/lib/os-query-options";
 
 function GitHubDocsForm({ onClose }: { onClose: () => void }) {
 	const queryClient = useQueryClient();

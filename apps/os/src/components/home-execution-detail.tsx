@@ -75,9 +75,9 @@ import {
 	homeChildRunEvidenceQueryOptions,
 	homeRunQueryOptions,
 	homeRunTraceQueryOptions,
-	modelCatalogQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
+import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import { osQuery } from "@/lib/os-query-options";
 import {
 	absoluteTime,
 	formatDurationBetween,

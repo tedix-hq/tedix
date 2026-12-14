@@ -26,7 +26,7 @@ import {
 	useUpdateSkillSchedule,
 } from "@/components/skill-schedule-controls";
 import { Text } from "@/components/kumo/text";
-import { skillSpecificSchedulesQueryOptions } from "@/lib/os-query-options";
+import { skillSpecificSchedulesQueryOptions } from "@/lib/query-options/skills";
 import { errorMessage } from "@/lib/orpc-error";
 import { osLocale, osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { inputLabel } from "@/lib/skill-anatomy";

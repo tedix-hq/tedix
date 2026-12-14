@@ -49,7 +49,7 @@ import {
 	appRecentExecutionsQueryOptions,
 	appTimeSeriesQueryOptions,
 	appToolBreakdownQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
 import { HumanActivityReviewSection } from "./app-analytics/activity-review";
 import { CodeModeAnalyticsSection } from "./app-analytics/code-mode-section";
 import { RecentActivitySection } from "./app-analytics/recent-activity";

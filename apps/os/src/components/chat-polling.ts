@@ -3,7 +3,7 @@ import { isHomeRouteRetryable } from "@tedix/api-contract/utils/home-route-retry
 import { useQuery } from "@tanstack/react-query";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runtime";
 import { provisionalSendMessageId } from "@/lib/provisional-send";
-import { homeRunSetQueryOptions } from "@/lib/os-query-options";
+import { homeRunSetQueryOptions } from "@/lib/query-options/home";
 import { pollingBackoff } from "@/lib/polling-backoff";
 import {
 	ACTIVE_PROJECTION_RECONCILE_MS,

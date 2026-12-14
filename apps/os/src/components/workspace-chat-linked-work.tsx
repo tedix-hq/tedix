@@ -11,12 +11,12 @@ import { Textarea } from "@/components/kumo/textarea";
 import { agentRunFromToolResult } from "@/lib/agent-run-result";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import {
-	dispatcherHealthQueryOptions,
 	workItemDetailQueryOptions,
 	workItemReadinessQueryOptions,
-	workspaceWorkOfferProjectsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
+import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { OperationPicker } from "@/components/work-operations-shared";
 import { type ChatTurn } from "@/lib/workspace-chat-state";
 

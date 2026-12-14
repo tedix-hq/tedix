@@ -63,29 +63,35 @@ vi.mock("@/lib/os-query-options", () => {
 				getWorkspaceDraftProposal: endpoint("proposal", harness.getProposal),
 			},
 		},
-		membersListQueryOptions: (input: unknown) => ({
-			queryKey: ["members", input],
-			queryFn: () => harness.members(input),
-		}),
-		skillDetailQueryOptions: (id: string) => ({
-			queryKey: ["skill", id],
-			queryFn: () => harness.getSource(id),
-		}),
-		// Read by the shared draft dialog an owner opens from a saved proposal.
-		skillRunsQueryOptions: (id: string) => ({
-			queryKey: ["runs", id],
-			queryFn: () => Promise.resolve({ runs: [] }),
-		}),
-		tediRosterQueryOptions: () => ({
-			queryKey: ["tedis"],
-			queryFn: () => Promise.resolve({ data: [] }),
-		}),
-		skillRevisionsQueryOptions: (id: string) => ({
-			queryKey: ["revisions", id],
-		}),
 		osQueryKeys: { skills: () => ["skill"], skillRuns: () => ["runs"] },
 	};
 });
+vi.mock("@/lib/query-options/admin", () => ({
+	membersListQueryOptions: (input: unknown) => ({
+		queryKey: ["members", input],
+		queryFn: () => harness.members(input),
+	}),
+}));
+vi.mock("@/lib/query-options/skills", () => ({
+	skillDetailQueryOptions: (id: string) => ({
+		queryKey: ["skill", id],
+		queryFn: () => harness.getSource(id),
+	}),
+	// Read by the shared draft dialog an owner opens from a saved proposal.
+	skillRunsQueryOptions: (id: string) => ({
+		queryKey: ["runs", id],
+		queryFn: () => Promise.resolve({ runs: [] }),
+	}),
+	skillRevisionsQueryOptions: (id: string) => ({
+		queryKey: ["revisions", id],
+	}),
+}));
+vi.mock("@/lib/query-options/tedis", () => ({
+	tediRosterQueryOptions: () => ({
+		queryKey: ["tedis"],
+		queryFn: () => Promise.resolve({ data: [] }),
+	}),
+}));
 vi.mock("@tanstack/react-router", () => ({
 	Link: (props: { children?: unknown }) => <a>{String(props.children)}</a>,
 }));

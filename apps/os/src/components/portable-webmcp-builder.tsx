@@ -22,7 +22,7 @@ import {
 } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import { osApi } from "@/lib/api";
-import { portableWebMcpConfigurationsQueryOptions } from "@/lib/os-query-options";
+import { portableWebMcpConfigurationsQueryOptions } from "@/lib/query-options/connections";
 import { LoadingArea } from "@/components/loading-area";
 
 type Configuration = Awaited<

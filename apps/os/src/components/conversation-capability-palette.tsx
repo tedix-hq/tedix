@@ -41,7 +41,7 @@ import {
 	activeCapabilitiesQueryOptions,
 	conversationArtifactPinsQueryOptions,
 	conversationCapabilitiesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
 import { LoadingArea } from "@/components/loading-area";
 
 const REPLAY_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;

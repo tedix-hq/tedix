@@ -4,7 +4,7 @@ import {
 	BLUEPRINTS_LIST_LIMIT,
 	blueprintGalleryQueryOptions,
 	blueprintListQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import { ListPending } from "@/routes/-pending";
 import { BlueprintsPage } from "@/components/blueprints-page";
 

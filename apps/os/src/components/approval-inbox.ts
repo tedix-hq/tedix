@@ -37,13 +37,15 @@ import {
 import {
 	clearableExpiredApprovalsQueryOptions,
 	focusedApprovalQueryOptions,
-	homeRunSetQueryOptions,
-	operationalContextQueryOptions,
-	osQueryKeys,
 	pendingApprovalsQueryOptions,
+} from "@/lib/query-options/approvals";
+import {
+	homeRunSetQueryOptions,
 	pendingHomeDelegationsQueryOptions,
-	workPendingApprovalsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { workPendingApprovalsQueryOptions } from "@/lib/query-options/work";
 import { useTediNames } from "@/lib/use-tedi-names";
 import {
 	approvalAttentionCount,

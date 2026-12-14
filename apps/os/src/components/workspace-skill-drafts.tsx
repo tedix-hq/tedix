@@ -36,12 +36,10 @@ import { SkillWorkflowDraftDialog } from "@/components/skill-workflow-drafts";
 import { osApi } from "@/lib/api";
 import { errorDetails, errorMessage } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
-import {
-	membersListQueryOptions,
-	osQuery,
-	skillDetailQueryOptions,
-	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+import { membersListQueryOptions } from "@/lib/query-options/admin";
+import { osQuery } from "@/lib/os-query-options";
+import { skillDetailQueryOptions } from "@/lib/query-options/skills";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 export function WorkspaceSkillDrafts({

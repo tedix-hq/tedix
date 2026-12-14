@@ -7,10 +7,8 @@ import { Pagination } from "@/components/kumo/pagination";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { osApi } from "@/lib/api";
-import {
-	osQueryKeys,
-	skillLowQualityQueryOptions,
-} from "@/lib/os-query-options";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { skillLowQualityQueryOptions } from "@/lib/query-options/skills";
 import { SKILLS_PAGE_SIZE } from "@/lib/skills-search";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

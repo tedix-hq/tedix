@@ -68,7 +68,7 @@ import {
 	humanize,
 	sentenceCase,
 } from "@/lib/format";
-import { auditSearchQueryOptions } from "@/lib/os-query-options";
+import { auditSearchQueryOptions } from "@/lib/query-options/admin";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import {

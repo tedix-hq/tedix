@@ -74,17 +74,17 @@ import { absoluteDate, absoluteTime, formatDateTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { WaveChart } from "@/lib/work-wave-chart";
 import type { WorkWave } from "@/lib/work-wave-bars";
+import { membersListQueryOptions } from "@/lib/query-options/admin";
+import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
 import {
-	membersListQueryOptions,
-	projectPortfolioQueryOptions,
 	workCaseDetailQueryOptions,
 	workCaseListQueryOptions,
 	workItemDetailQueryOptions,
 	workItemListQueryOptions,
 	workItemsReadinessQueryOptions,
-	workMapQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
+import { workMapQueryOptions } from "@/lib/query-options/work-operations";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	WORK_ITEM_STATE_LABELS,
 	WORK_ITEM_STATE_VARIANTS,

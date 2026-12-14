@@ -27,25 +27,27 @@ import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
  * item lands as `proposed` and waits for a human to accept it on the board.
  *
  * `@/lib/api` reads `window.location` at module scope, so it (and
- * `@/lib/os-query-options`, which imports it) is loaded lazily at execute
+ * `@/lib/query-options/work`, which imports it) is loaded lazily at execute
  * time. This keeps `work-shell.tsx` importable in a node test environment.
  */
 
 type ApiModule = typeof import("@/lib/api");
-type OptionsModule = typeof import("@/lib/os-query-options");
+type OptionsModule = typeof import("@/lib/query-options/work");
 type OsApi = ApiModule["osApi"];
 
 interface WorkWebMcpRuntime {
 	api: ApiModule;
 	options: OptionsModule;
+	osQuery: (typeof import("@/lib/os-query-options"))["osQuery"];
 }
 
 let runtime: Promise<WorkWebMcpRuntime> | null = null;
 const loadRuntime = (): Promise<WorkWebMcpRuntime> =>
 	(runtime ??= Promise.all([
 		import("@/lib/api"),
+		import("@/lib/query-options/work"),
 		import("@/lib/os-query-options"),
-	]).then(([api, options]) => ({ api, options })));
+	]).then(([api, options, { osQuery }]) => ({ api, options, osQuery })));
 
 const clientOptions = (options?: WebMcpToolExecuteOptions) =>
 	options?.signal ? ([{ signal: options.signal }] as const) : ([] as const);
@@ -139,13 +141,16 @@ function workItemDeepLink(id: string): string {
 export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 	const { queryClient } = deps;
 
-	async function invalidateWorkCaches(options: OptionsModule): Promise<void> {
+	async function invalidateWorkCaches({
+		options,
+		osQuery,
+	}: WorkWebMcpRuntime): Promise<void> {
 		await Promise.all([
 			queryClient.invalidateQueries({
 				queryKey: options.workReadinessProjectionQueryOptions().queryKey,
 			}),
 			queryClient.invalidateQueries({
-				queryKey: options.osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key({ type: "query" }),
 			}),
 		]);
 	}
@@ -273,7 +278,8 @@ export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 			try {
 				const title = optionalString(args["title"]);
 				if (!title) return webMcpError("title is required");
-				const { api, options } = await loadRuntime();
+				const runtime = await loadRuntime();
+				const { api } = runtime;
 				const input = {
 					title,
 					...(optionalString(args["description"])
@@ -299,7 +305,7 @@ export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 					input,
 					...clientOptions(executeOptions),
 				);
-				await invalidateWorkCaches(options);
+				await invalidateWorkCaches(runtime);
 				return webMcpResult(
 					{
 						id: created.id,

@@ -10,7 +10,7 @@ import {
 	workAttemptOutcomesQueryOptions,
 	workFailedAttemptsQueryOptions,
 	workVerificationOutcomesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { WorkListSkeleton, WorkReadFailure } from "./work-surface-primitives";
 

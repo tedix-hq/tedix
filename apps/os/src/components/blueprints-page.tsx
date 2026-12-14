@@ -29,8 +29,8 @@ import { osApi } from "@/lib/api";
 import {
 	BLUEPRINTS_LIST_LIMIT,
 	blueprintListQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { absoluteTime, relativeTime } from "@/lib/time";

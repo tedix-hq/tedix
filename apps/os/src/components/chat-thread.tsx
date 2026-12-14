@@ -57,9 +57,9 @@ import {
 	homeMessagesQueryKey,
 	homeMessagesQueryOptions,
 	homeRunSetQueryKey,
-	operationalContextQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { assistantLinkedOutputIds } from "@/lib/output-navigation";
 import { ContextUsedInspector } from "@/components/chat-context-used";
 import { DirectReadPanel } from "@/components/chat-direct-read-composer";

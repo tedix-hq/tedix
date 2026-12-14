@@ -29,12 +29,12 @@ import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
  * `costSummary` rollup instead and leave ledger USD to the visible page.
  *
  * `@/lib/api` reads `window.location` at module scope, so it (and
- * `@/lib/os-query-options`, which imports it) is loaded lazily at execute
+ * `@/lib/query-options/runs`, which imports it) is loaded lazily at execute
  * time. This keeps the component tree importable in a node test environment.
  */
 
 type ApiModule = typeof import("@/lib/api");
-type OptionsModule = typeof import("@/lib/os-query-options");
+type OptionsModule = typeof import("@/lib/query-options/runs");
 
 interface RunWebMcpRuntime {
 	api: ApiModule;
@@ -48,7 +48,7 @@ const clientOptions = (options?: WebMcpToolExecuteOptions) =>
 const loadRuntime = (): Promise<RunWebMcpRuntime> =>
 	(runtime ??= Promise.all([
 		import("@/lib/api"),
-		import("@/lib/os-query-options"),
+		import("@/lib/query-options/runs"),
 	]).then(([api, options]) => ({ api, options })));
 
 const RATIONALE_TEXT_LIMIT = 400;

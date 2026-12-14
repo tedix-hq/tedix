@@ -66,8 +66,8 @@ import {
 import {
 	appDetailQueryOptions,
 	contentSourcesQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 
 type SyncInterval = "daily" | "weekly" | "monthly" | "disabled";

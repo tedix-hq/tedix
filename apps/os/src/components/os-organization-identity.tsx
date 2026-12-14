@@ -1,6 +1,6 @@
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { osApi } from "@/lib/api";
-import { myWorkspacesDirectoryQueryOptions } from "@/lib/os-query-options";
+import { myWorkspacesDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { useWorkspaceDirectory } from "@/lib/workspace-switcher";
 import { resolveOsTenant } from "@/shared/os-tenant";
 

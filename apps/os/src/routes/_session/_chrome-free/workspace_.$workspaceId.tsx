@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { workspaceDetailQueryOptions } from "@/lib/os-query-options";
+import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { lazy, Suspense } from "react";
 import { resolveOsTenant } from "@/shared/os-tenant";

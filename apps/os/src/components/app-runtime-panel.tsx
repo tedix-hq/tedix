@@ -92,14 +92,16 @@ import {
 } from "@/lib/app-runtime-host";
 import {
 	appRuntimeCodeQueryOptions,
+	appClientErrorStatusQueryOptions,
+	workspaceOpenQueryOptions,
+} from "@/lib/query-options/workspace-apps";
+import {
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
 	outputImageQueryOptions,
-	osQueryKeys,
-	appClientErrorStatusQueryOptions,
-	workspaceOpenQueryOptions,
 	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	AppRuntimeConfigSchema,
 	type AppRuntimeExportFormat,

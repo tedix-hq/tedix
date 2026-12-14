@@ -40,9 +40,8 @@ import {
 import {
 	activeWorkspacesQueryOptions,
 	canvasOutputsQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 type Props = {
 	workspaceId?: string;

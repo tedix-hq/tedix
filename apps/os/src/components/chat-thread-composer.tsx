@@ -42,11 +42,11 @@ import { Textarea } from "@/components/kumo/textarea";
 import { isStoppableRunStatus } from "@/components/chat-cards";
 import { WorkspaceFileUpload } from "./workspace-file-upload";
 import type { useActiveTedis, usePickableTedis } from "@/lib/use-tedi-names";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	SKILL_CATALOG_LIMIT,
 	skillCatalogQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import {
 	ChatSkillPicker,

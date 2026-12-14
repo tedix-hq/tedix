@@ -4,13 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Breadcrumbs } from "@/components/kumo/breadcrumbs";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { resolveOsShellRouteContext } from "@/lib/os-shell-navigation";
+import { appDetailQueryOptions } from "@/lib/query-options/apps";
 import {
-	appDetailQueryOptions,
 	outputDetailQueryOptions,
-	skillDetailQueryOptions,
-	sitesQueryOptions,
 	workspaceDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { skillDetailQueryOptions } from "@/lib/query-options/skills";
+import { sitesQueryOptions } from "@/lib/query-options/sites";
 
 function OutputBreadcrumbs({ pathname, id }: { pathname: string; id: string }) {
 	const { data } = useQuery(outputDetailQueryOptions(id));

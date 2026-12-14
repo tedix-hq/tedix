@@ -23,7 +23,7 @@ import {
 } from "@/lib/format";
 import { MEMORY_PAGE_SIZE } from "@/lib/memory-browser";
 import { getOsSurface } from "@/lib/os-navigation";
-import { memoryHealthQueryOptions } from "@/lib/os-query-options";
+import { memoryHealthQueryOptions } from "@/lib/query-options/memory";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { ASK_MEMORY_ENTRY } from "@tedix/api-contract/schemas/memory-graph";

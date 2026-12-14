@@ -5,7 +5,7 @@ import {
 	type QueryClient,
 } from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
-import { userProfileQueryOptions } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 
 type Routing = Parameters<
 	typeof osApi.learningFeedback.recordDeckRoutings

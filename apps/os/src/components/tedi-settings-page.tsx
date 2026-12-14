@@ -47,16 +47,17 @@ import { errorMessage } from "@/lib/orpc-error";
 import { tediRoleLabel } from "@/lib/tedi-description";
 import {
 	modelCatalogQueryOptions,
-	appListQueryOptions,
-	osQuery,
-	osQueryKeys,
 	tediDetailQueryOptions,
 	tediDomainsQueryOptions,
 	tediRuntimeStatusQueryOptions,
-	tediAppAssignmentsQueryOptions,
 	tediSecretsQueryOptions,
 	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
+import {
+	appListQueryOptions,
+	tediAppAssignmentsQueryOptions,
+} from "@/lib/query-options/apps";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { useStepUpAuth } from "@/lib/step-up-auth";
 import {
 	TEDIS_CREATE_DENIED_REASON,

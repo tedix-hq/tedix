@@ -41,11 +41,13 @@ vi.mock("@/components/work-repository-review", () => ({
 		);
 	},
 }));
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/work", () => ({
 	workItemDetailQueryOptions: (id: string) => ({
 		queryKey: ["canvas-repo-work-test", id],
 		queryFn: () => mocks.work(id),
 	}),
+}));
+vi.mock("@/lib/os-query-options", () => ({
 	osQuery: {
 		workItems: {
 			listAttempts: {

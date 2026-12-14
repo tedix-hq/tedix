@@ -30,7 +30,11 @@ vi.mock("@/lib/os-query-options", () => ({
 			},
 		},
 	},
+}));
+vi.mock("@/lib/query-options/workspace-apps", () => ({
 	canvasGadgetDetailQueryOptions: vi.fn(),
+}));
+vi.mock("@/lib/query-options/workspaces", () => ({
 	workspaceResourcesQueryOptions: vi.fn(),
 }));
 

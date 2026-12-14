@@ -64,11 +64,11 @@ import { sentenceCase } from "@/lib/format";
 import {
 	workInteractionDetailQueryOptions,
 	workInteractionsQueryOptions,
-	workItemReadinessQueryOptions,
-	osQueryKeys,
 	workSchedulerQueryOptions,
 	workUrgentInteractionsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
+import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { workHref } from "@/lib/work-home-search";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { usePushConversation } from "@/lib/use-push-conversation";

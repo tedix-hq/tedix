@@ -19,11 +19,8 @@ import { Text } from "@/components/kumo/text";
 import { TypedConfirmDialog } from "@/components/typed-confirm-dialog";
 import { osApi } from "@/lib/api";
 import { OS_COPY } from "@/shared/os-copy";
-import {
-	osQuery,
-	osQueryKeys,
-	osSharesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
 
 /**
  * Permanently delete an archived workspace. The lists mirror

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
-import { skillPortfolioBalanceQueryOptions } from "@/lib/os-query-options";
+import { skillPortfolioBalanceQueryOptions } from "@/lib/query-options/skills";
 
 /** A share counts as within the envelope when it is this close to its target. */
 const TOLERANCE = 0.1;

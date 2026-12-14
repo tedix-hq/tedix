@@ -33,12 +33,10 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { osApi } from "@/lib/api";
-import {
-	dispatcherHealthQueryOptions,
-	modelCatalogQueryOptions,
-	operationalContextQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
+import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { osQuery } from "@/lib/os-query-options";
 import {
 	ProviderKeyDialog,
 	type ProviderKeySettings,

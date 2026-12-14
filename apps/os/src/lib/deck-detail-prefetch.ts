@@ -1,8 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import {
-	osQuery,
-	workInteractionDetailQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 
 export const DECK_DETAIL_WINDOW = 4;
 type Job = { users: number; started: boolean };

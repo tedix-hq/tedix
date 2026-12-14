@@ -67,7 +67,7 @@ const {
 	DEFAULT_KEY_SCOPES,
 	ROTATE_API_KEY_STEP_UP_INTENT,
 } = await import("./admin-api-keys-page");
-const q = await import("@/lib/os-query-options");
+const q = await import("@/lib/query-options/admin");
 
 const ORG = "org-1";
 const KEY = {

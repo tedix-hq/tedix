@@ -26,7 +26,8 @@ import {
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { modelCatalogQueryOptions, osQueryKeys } from "@/lib/os-query-options";
+import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 
 export function OrganizationModelFallbackForm({

@@ -23,7 +23,7 @@ import {
 import {
 	skillWorkflowRevisionCompareQueryOptions,
 	skillWorkflowRevisionSourceQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/skills";
 import { cn } from "@/lib/utils";
 
 export type SkillVersionFiles = {

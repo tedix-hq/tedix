@@ -5,7 +5,8 @@ import type {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { billingOverviewQueryOptions, osQuery } from "@/lib/os-query-options";
+import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
+import { osQuery } from "@/lib/os-query-options";
 import { handleLocalRpc } from "../../dev/local-fixtures";
 import { AdminBillingPage } from "./admin-billing-page";
 import { ComputePage } from "./compute-page";

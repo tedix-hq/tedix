@@ -3,10 +3,8 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	homeConversationWaitsQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+import { homeConversationWaitsQueryOptions } from "@/lib/query-options/home";
+import { osQuery } from "@/lib/os-query-options";
 import { formatDateTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";
 import type { HomeConversationWait } from "@tedix/api-contract/schemas/kernel-runtime";

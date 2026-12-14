@@ -43,10 +43,8 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { osApi } from "@/lib/api";
-import {
-	organizationInboundClientsQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { organizationInboundClientsQueryOptions } from "@/lib/query-options/admin";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 
 type Entry = McpInboundClientPolicy["entries"][number];

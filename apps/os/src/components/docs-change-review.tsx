@@ -18,7 +18,7 @@ import { absoluteTime, normalizeD1Timestamp } from "@/lib/time";
 import {
 	docsChangeDiffQueryOptions,
 	docsSiteWorkspaceQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/sites";
 
 export const REVIEWABLE_DOCS_CHANGE_STATUSES: ReadonlyArray<
 	DocsChange["status"]

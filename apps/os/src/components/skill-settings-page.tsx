@@ -20,10 +20,8 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillInputsList } from "@/components/skill-inputs-list";
 import { SkillMoveDialog } from "@/components/skill-move-dialog";
 import { SkillSchedulePage } from "@/components/skill-schedule-page";
-import {
-	installedAppEligibilityQueryOptions,
-	skillDetailQueryOptions,
-} from "@/lib/os-query-options";
+import { installedAppEligibilityQueryOptions } from "@/lib/query-options/apps";
+import { skillDetailQueryOptions } from "@/lib/query-options/skills";
 import { osLocale, osTimeZone, useOsFormattingPreferences } from "@/lib/format";
 import { scheduleInWords } from "@/lib/skill-schedule-words";
 import {

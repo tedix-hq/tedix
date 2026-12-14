@@ -55,10 +55,10 @@ import { PersonalAgentEnrollments } from "@/components/personal-agent-enrollment
 import { PersonalAgentValue } from "@/components/personal-agent-value";
 import {
 	membersListQueryOptions,
-	runtimeEntitlementsQueryOptions,
-	userConnectionsQueryOptions,
 	userPreferencesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
+import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
+import { userConnectionsQueryOptions } from "@/lib/query-options/connections";
 import { desktopShell } from "@/lib/desktop-shell";
 import { errorMessage } from "@/lib/orpc-error";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";

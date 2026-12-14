@@ -10,7 +10,8 @@ import {
 	factoryClassStandings,
 	stableAuditSample,
 } from "@tedix/api-contract/utils/factory-class-autonomy";
-import { osQuery, userProfileQueryOptions } from "./os-query-options";
+import { osQuery } from "./os-query-options";
+import { userProfileQueryOptions } from "./query-options/admin";
 import { workRefreshOptions } from "./work-refresh";
 
 /** Personal evidence and one stable audit draw shared by the count, queue and class strip. */

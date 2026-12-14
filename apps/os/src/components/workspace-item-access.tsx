@@ -9,13 +9,13 @@ import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { ShareLinksPanel } from "@/components/share-links-panel";
 import { shareStatus } from "@/components/share-status";
+import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import {
-	canvasGadgetDetailQueryOptions,
 	osSharesQueryOptions,
 	outputDetailQueryOptions,
 	shareInviteesQueryOptions,
 	workspaceCollaboratorsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { PersonRow, SectionHeading } from "./workspace-share-rows";
 import { personLabel, ROLE_LABEL } from "./workspace-share-text";

@@ -3,7 +3,7 @@ import { LoadingArea } from "@/components/loading-area";
 import { LoadError } from "@/components/kumo/alert";
 import { PortfolioApp } from "@/components/work-portfolio-page";
 import { OrganizationPortfolioForm } from "@/components/organization-portfolio-form";
-import { organizationDetailQueryOptions } from "@/lib/os-query-options";
+import { organizationDetailQueryOptions } from "@/lib/query-options/admin";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OS_COPY } from "@/shared/os-copy";
 

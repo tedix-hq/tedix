@@ -62,13 +62,13 @@ import {
 import { useCopyText } from "@/hooks/use-copy-text";
 import { osApi } from "@/lib/api";
 import { formatNameList } from "@/lib/format";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import {
-	osQueryKeys,
-	operationalContextQueryOptions,
 	osSharesQueryOptions,
 	workspaceCollaboratorsQueryOptions,
 	workspacePresenceQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import { relativeTime } from "@/lib/time";
 import {
 	EveryoneRow,

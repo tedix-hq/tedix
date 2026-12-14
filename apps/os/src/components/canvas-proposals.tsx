@@ -40,11 +40,11 @@ import {
 } from "@/lib/diff/diff-model";
 import { lineSegments } from "@/lib/diff/diff-segments";
 import { errorMessage } from "@/lib/orpc-error";
+import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import {
-	canvasGadgetDetailQueryOptions,
 	collaborationProposalsQueryOptions,
 	outputDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import { cn } from "@/lib/utils";
 import {
 	useWorkspaceEventStreamOpen,

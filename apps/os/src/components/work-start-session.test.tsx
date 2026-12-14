@@ -5,11 +5,9 @@ import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import type { WorkItemReadinessSchema } from "@tedix/api-contract/schemas/work-readiness";
 import type * as z from "zod";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	osQuery,
-	userProfileQueryOptions,
-	workItemReadinessQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
+import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { WorkExecutorChoice } from "./work-dispatch-app";
 
 const mocks = vi.hoisted(() => ({ update: vi.fn() }));

@@ -60,11 +60,11 @@ import {
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
+import { activeHarnessVersionQueryOptions } from "@/lib/query-options/harness";
 import {
-	activeHarnessVersionQueryOptions,
 	tediDetailQueryOptions,
 	tediSetupQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
 import { tediRoleLabel } from "@/lib/tedi-description";
 
 /** Key facts beside every tab: what a person checks before acting. */

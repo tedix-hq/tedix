@@ -50,11 +50,8 @@ import { mentionedPeople, notifyChatPosted } from "@/lib/workspace-chat-notify";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
 import { toast } from "@/components/kumo/toast";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
-import {
-	modelCatalogQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import { useTediNames } from "@/lib/use-tedi-names";
 import {

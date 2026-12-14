@@ -37,10 +37,8 @@ import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import {
-	organizationSsoStatusQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { organizationSsoStatusQueryOptions } from "@/lib/query-options/admin";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 interface SsoSectionProps {
 	organizationId: string;

@@ -37,8 +37,8 @@ import { errorMessage } from "@/lib/orpc-error";
 import {
 	organizationPurposeActiveQueryOptions,
 	organizationPurposeRevisionsQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { formatDateTime } from "@/lib/time";
 

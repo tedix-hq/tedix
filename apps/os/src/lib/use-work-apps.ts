@@ -16,7 +16,7 @@ import {
 	installedAppQueryOptions,
 	sidebarAppQueryOptions,
 	workAppsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspace-apps";
 
 export const defaultWorkApps = {
 	feed: {

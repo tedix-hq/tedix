@@ -20,7 +20,8 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
-import { osQuery, tediNamesQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { tediNamesQueryOptions } from "@/lib/query-options/tedis";
 
 export function BrainSharedKnowledge() {
 	useOsFormattingPreferences();

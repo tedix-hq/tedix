@@ -16,10 +16,8 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import {
-	blueprintDetailQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { blueprintDetailQueryOptions } from "@/lib/query-options/workspaces";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	useOsFormattingPreferences,
 	formatCount,

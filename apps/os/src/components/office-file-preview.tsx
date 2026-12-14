@@ -28,11 +28,8 @@ import {
 	editableCopyKind,
 	editableCopyTitle,
 } from "@/lib/office-file-copy";
-import {
-	osQuery,
-	osQueryKeys,
-	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 
 /** Larger files are offered as a download; reading them would stall the page. */
 export const OFFICE_PREVIEW_MAX_BYTES = 20 * 1024 * 1024;

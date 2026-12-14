@@ -9,11 +9,11 @@ import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { WorkRepositoryReview } from "@/components/work-repository-review";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	workItemDetailQueryOptions,
 	type WorkFactoryCursor,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { LoadingArea } from "@/components/loading-area";
 

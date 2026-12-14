@@ -28,7 +28,8 @@ import { customDomainSchema } from "@/components/tedi-settings-forms";
 import { osApi } from "@/lib/api";
 import { humanize } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
-import { osQuery, sitesQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { sitesQueryOptions } from "@/lib/query-options/sites";
 
 type DomainClaim = NonNullable<
 	Awaited<ReturnType<typeof osApi.sites.getCmsDomain>>

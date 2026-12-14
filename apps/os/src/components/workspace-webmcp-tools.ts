@@ -33,12 +33,12 @@ import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
  * the page's own bounds.
  *
  * `@/lib/api` reads `window.location` at module scope, so it (and
- * `@/lib/os-query-options`, which imports it) is loaded lazily at execute
+ * `@/lib/query-options/workspaces`, which imports it) is loaded lazily at execute
  * time. This keeps the component tree importable in a node test environment.
  */
 
 type ApiModule = typeof import("@/lib/api");
-type OptionsModule = typeof import("@/lib/os-query-options");
+type OptionsModule = typeof import("@/lib/query-options/workspaces");
 
 interface WorkspaceWebMcpRuntime {
 	api: ApiModule;
@@ -52,7 +52,7 @@ const clientOptions = (options?: WebMcpToolExecuteOptions) =>
 const loadRuntime = (): Promise<WorkspaceWebMcpRuntime> =>
 	(runtime ??= Promise.all([
 		import("@/lib/api"),
-		import("@/lib/os-query-options"),
+		import("@/lib/query-options/workspaces"),
 	]).then(([api, options]) => ({ api, options })));
 
 /** The page's own executions bound (GADGET_EXECUTION_LIMIT in canvas-gadget-executions). */

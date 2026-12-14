@@ -6,15 +6,15 @@ import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { WorkItemRunSection } from "@/components/work-item-run-section";
 import { osApi } from "@/lib/api";
+import { osQuery } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import {
-	osQuery,
-	userProfileQueryOptions,
 	workItemAttemptsQueryOptions,
 	workItemDetailQueryOptions,
 	workItemListQueryOptions,
 	workItemReadinessQueryOptions,
 	workItemRunStepsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 
 type Session = z.output<
 	typeof ListWorkAgentSessionsResultSchema

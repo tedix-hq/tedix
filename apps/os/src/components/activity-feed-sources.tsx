@@ -4,7 +4,7 @@ import { workRefreshOptions } from "@/lib/work-refresh";
 import { WorkReadReporter } from "@/components/work-read-region";
 import { useEffect, useMemo, useRef } from "react";
 import type { ActivityFeedItem } from "@tedix/api-contract/schemas/os-activity-feed";
-import { operationalContextQueryOptions } from "@/lib/os-query-options";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import {
 	activityWorkPagesQueryOptions,
 	activityResultPagesQueryOptions,

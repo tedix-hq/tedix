@@ -11,7 +11,7 @@ import {
 } from "@/components/kumo/page";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
-import { workflowStepRecordsQueryOptions } from "@/lib/os-query-options";
+import { workflowStepRecordsQueryOptions } from "@/lib/query-options/runs";
 
 /** Pause is offered while the run is running, Resume while it is paused. */
 export function SkillRunPauseResume({

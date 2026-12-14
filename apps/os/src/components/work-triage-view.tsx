@@ -64,13 +64,13 @@ import {
 } from "@/components/use-list-shortcuts";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { osQuery } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import {
-	osQuery,
-	projectListQueryOptions,
-	userProfileQueryOptions,
 	workNeedsProjectQueryOptions,
 	workTriageQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { plainWorkText, workDate } from "@/lib/work-detail";
 import { OS_COPY } from "@/shared/os-copy";

@@ -19,7 +19,7 @@ import type { AllowanceUsage } from "@/lib/billing-credits";
 import {
 	homeConversationChargesQueryOptions,
 	workspaceConversationChargesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
 import { useCanReadBilling, useCreditShare } from "@/lib/use-credit-share";
 
 /** The usage words, exported for tests. */

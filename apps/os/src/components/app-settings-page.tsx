@@ -88,8 +88,8 @@ import {
 	appDetailQueryOptions,
 	appSecretsListQueryOptions,
 	mcpServerStatusQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 

@@ -8,7 +8,7 @@ import {
 	type CanvasDocSelection,
 	type CanvasWorkpieceSelection,
 } from "@/lib/canvas-search";
-import { canvasGadgetDetailQueryOptions } from "@/lib/os-query-options";
+import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import { outputIdFromHref } from "@/lib/output-navigation";
 
 export function nextCanvasDocAfterClose(

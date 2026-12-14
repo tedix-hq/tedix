@@ -1,7 +1,7 @@
 import { FileText, Plus, UploadSimple } from "@phosphor-icons/react";
 import { useRef, useState, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { canvasOutputsQueryOptions } from "@/lib/os-query-options";
+import { canvasOutputsQueryOptions } from "@/lib/query-options/workspaces";
 import { LoadingArea } from "@/components/loading-area";
 import { Text } from "@/components/kumo/text";
 import { Button } from "@/components/kumo/button";

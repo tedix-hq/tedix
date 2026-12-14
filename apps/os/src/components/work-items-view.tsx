@@ -67,13 +67,13 @@ import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { copyText } from "@/hooks/use-copy-text";
 import { osApi } from "@/lib/api";
+import { osQuery } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 import {
-	osQuery,
-	projectListQueryOptions,
 	workItemPagesQueryOptions,
-	workNeedsYouInteractionsQueryOptions,
 	workTriageQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
+import { workNeedsYouInteractionsQueryOptions } from "@/lib/query-options/work-operations";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { formatAttemptCostUsd } from "@/lib/work-attempt-telemetry";

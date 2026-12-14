@@ -78,14 +78,13 @@ import {
 	usePrincipalOptions,
 	useWorkItemOptions,
 } from "@/components/work-form-pickers";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQuery,
-	osQueryKeys,
 	workApprovalsQueryOptions,
 	workItemsAwaitingMyApprovalQueryOptions,
 	workItemReadinessQueryOptions,
-	workSchedulerQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
+import { workSchedulerQueryOptions } from "@/lib/query-options/work-operations";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { usePushConversation } from "@/lib/use-push-conversation";

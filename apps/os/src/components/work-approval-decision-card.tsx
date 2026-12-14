@@ -18,11 +18,9 @@ import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { Link } from "@/components/kumo/link";
 import { osApi } from "@/lib/api";
-import {
-	osQuery,
-	workItemReadinessQueryOptions,
-	workSchedulerQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
+import { workSchedulerQueryOptions } from "@/lib/query-options/work-operations";
 import { OS_COPY } from "@/shared/os-copy";
 
 export function WorkApprovalDecisionCard({

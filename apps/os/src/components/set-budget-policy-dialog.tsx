@@ -14,10 +14,8 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { KumoSelect } from "@/components/kumo/select";
-import {
-	mcpPaymentsSetBudgetPolicyMutationOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+import { mcpPaymentsSetBudgetPolicyMutationOptions } from "@/lib/query-options/billing";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 const WINDOW_ITEMS = [
 	{ value: "3600", label: "1 hour" },

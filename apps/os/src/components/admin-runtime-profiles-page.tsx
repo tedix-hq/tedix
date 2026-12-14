@@ -42,13 +42,13 @@ import {
 } from "@/components/tedi-policy-history";
 import { osApi } from "@/lib/api";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	runtimeProfileDiffQueryOptions,
 	runtimeProfileRevisionsQueryOptions,
 	runtimeProfilesQueryOptions,
 	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
 import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 
 export function RuntimeProfileDiff({

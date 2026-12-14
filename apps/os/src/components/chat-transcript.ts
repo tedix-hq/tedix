@@ -16,7 +16,7 @@ import { plainFailure } from "@/lib/delegation-activity";
 import {
 	homeMessagesQueryKey,
 	homeRunSetQueryKey,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/home";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	directReadError,

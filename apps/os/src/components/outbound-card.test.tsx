@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { OutboundRecord } from "@tedix/api-contract/schemas/outbound";
 import { LOCAL_OUTBOUND } from "../../dev/outbound-fixture";
-import { osQuery, tediRosterQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { OutboundReviewCard } from "./outbound-card";
 
 function card(record: OutboundRecord) {

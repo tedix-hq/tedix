@@ -10,7 +10,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { formatCount, formatUsdMicros } from "@/lib/format";
-import { costLedgerQueryOptions } from "@/lib/os-query-options";
+import { costLedgerQueryOptions } from "@/lib/query-options/billing";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 type Period = "24h" | "7d" | "30d";

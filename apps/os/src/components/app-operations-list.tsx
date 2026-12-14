@@ -5,7 +5,7 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { AppOperationRunPanel } from "@/components/app-operation-run-panel";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { appOperationsQueryOptions } from "@/lib/os-query-options";
+import { appOperationsQueryOptions } from "@/lib/query-options/workspace-apps";
 
 const EFFECT_LABEL = {
 	read: "Reads",

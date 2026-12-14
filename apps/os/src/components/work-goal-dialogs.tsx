@@ -21,8 +21,8 @@ import {
 	goalCreateMutationOptions,
 	goalDeleteMutationOptions,
 	goalUpdateMutationOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 /** The statuses a person sets; deleting a goal retires it as failed. */
 const GOAL_STATUS_CHOICES = [

@@ -27,7 +27,7 @@ import {
 import { Meter } from "@/components/kumo/meter";
 import { allowanceUsage } from "@/lib/billing-credits";
 import { isLocalSession } from "@/lib/local-inference";
-import { billingOverviewQueryOptions } from "@/lib/os-query-options";
+import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import type { OsIdentity } from "@/lib/use-os-identity";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";

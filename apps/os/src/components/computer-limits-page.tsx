@@ -29,11 +29,11 @@ import {
 } from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	workResourcePoolsQueryOptions,
 	workSchedulerQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
 import { absoluteTime } from "@/lib/time";
 import {
 	MutationError,

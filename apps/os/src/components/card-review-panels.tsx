@@ -24,10 +24,8 @@ import {
 	resultParts,
 	type ReviewCard,
 } from "@tedix/api-contract/utils/card-review";
-import {
-	osQuery,
-	workspaceSchedulesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workspaceSchedulesQueryOptions } from "@/lib/query-options/workspaces";
 import { decisionText } from "@/shared/os-copy";
 import { relativeTime } from "@/lib/time";
 import { OS_COPY } from "@/shared/os-copy";

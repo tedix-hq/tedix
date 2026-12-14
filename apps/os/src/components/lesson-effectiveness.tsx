@@ -19,7 +19,7 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { TelemetryStat } from "@/components/tool-telemetry";
 import { formatCount, formatNumber } from "@/lib/format";
-import { lessonEffectivenessQueryOptions } from "@/lib/os-query-options";
+import { lessonEffectivenessQueryOptions } from "@/lib/query-options/work-operations";
 
 const WEEK_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 

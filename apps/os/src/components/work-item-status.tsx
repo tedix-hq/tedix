@@ -19,13 +19,13 @@ import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { osQuery } from "@/lib/os-query-options";
 import {
-	osQuery,
 	workItemAttemptsQueryOptions,
 	workItemDetailQueryOptions,
 	workItemPendingApprovalsQueryOptions,
 	workItemReadinessQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";

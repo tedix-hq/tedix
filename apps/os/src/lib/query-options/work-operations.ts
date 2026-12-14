@@ -1,0 +1,233 @@
+import { queryOptions } from "@tanstack/react-query";
+import * as z from "zod";
+import { pollingBackoff } from "@/lib/polling-backoff";
+import { osQuery } from "@/lib/os-query-options";
+import {
+	WORK_INTERACTIONS_LIMIT,
+	WORK_CAPACITY_LIMIT,
+} from "@/lib/query-options/work";
+
+export type WorkInteractionListView = "inbox" | "outbox" | "audit";
+
+export const workInteractionsQueryOptions = (
+	cursor?: { at: string; id: string },
+	view: WorkInteractionListView = "inbox",
+	states?: Array<"open" | "resolved" | "cancelled" | "expired">,
+) => {
+	const input = {
+		limit: WORK_INTERACTIONS_LIMIT,
+		...(cursor ? { cursor } : {}),
+		...(states ? { states } : {}),
+	};
+	if (view === "outbox")
+		return osQuery.workInteractions.listOutbox.queryOptions({ input });
+	if (view === "audit")
+		return osQuery.workInteractions.listAudit.queryOptions({ input });
+	return osQuery.workInteractions.listInbox.queryOptions({ input });
+};
+
+/** Start Decisions with a small page; the remaining requests use the returned cursor. */
+export const firstDecisionPageOptions = (projectId?: string, limit = 50) =>
+	osQuery.workInteractions.listInbox.queryOptions({
+		input: { projectId, limit: Math.min(limit, 5), states: ["open"] },
+	});
+
+export const decisionWorkApprovalsOptions = (projectId?: string, limit = 50) =>
+	osQuery.workApprovals.listInbox.queryOptions({
+		input: { projectId, limit, statuses: ["pending"] },
+	});
+
+/** The open requests addressed to the caller: the Needs you list and its count. */
+export const workNeedsYouInteractionsQueryOptions = () =>
+	osQuery.workInteractions.listInbox.queryOptions({
+		input: { limit: 100, states: ["open"] },
+		refetchInterval: (query) =>
+			pollingBackoff(query, 30_000, 300_000, query.state.data?.data),
+	});
+
+const inboxUrgencyMetadata = z.object({
+	notification: z
+		.object({ state: z.string().optional() })
+		.nullish()
+		.catch(null),
+	attention: z.object({ kind: z.string().optional() }).nullish().catch(null),
+	triage: z.object({ urgency: z.string().optional() }).nullish().catch(null),
+});
+
+/** Match the server's urgency precedence without a second inbox request. */
+export const workUrgentInteractionsQueryOptions = () =>
+	queryOptions({
+		...workNeedsYouInteractionsQueryOptions(),
+		select: (page) => ({
+			...page,
+			data: page.data.filter(({ request }) => {
+				const metadata = inboxUrgencyMetadata.parse(request.metadata);
+				return (
+					metadata.notification?.state === "immediate" ||
+					(metadata.attention?.kind !== "fyi" &&
+						metadata.triage?.urgency === "now")
+				);
+			}),
+		}),
+	});
+
+export const WORK_OFFICE_REFETCH_MS = 30_000;
+
+/** Include resolved requests so answers do not disappear from today's totals. */
+export const workOfficeKnocksQueryOptions = () =>
+	osQuery.workInteractions.listInbox.queryOptions({
+		input: { limit: 100 },
+		refetchInterval: (query) =>
+			pollingBackoff(query, 30_000, 300_000, query.state.data?.data),
+		refetchOnWindowFocus: true,
+	});
+
+/** Reply-draft outcomes for the caller's questions since `since` (ISO). */
+export const replyDraftAcceptanceQueryOptions = (since: string) =>
+	osQuery.agentTurnTriage.getReplyDraftAcceptance.queryOptions({
+		input: { since },
+		refetchInterval: WORK_OFFICE_REFETCH_MS,
+	});
+
+/** Captured turns, drafts and lesson deliveries for the caller since `since`. */
+export const captureHealthQueryOptions = (since: string) =>
+	osQuery.agentTurnTriage.getCaptureHealth.queryOptions({
+		input: { since },
+		refetchInterval: WORK_OFFICE_REFETCH_MS,
+	});
+
+/** The caller's drafting tedis this week and today, ranked by replies that stood. */
+export const replyDraftLeaderboardQueryOptions = (
+	since: string,
+	todaySince: string,
+) =>
+	osQuery.agentTurnTriage.getReplyDraftLeaderboard.queryOptions({
+		input: { since, todaySince },
+		refetchInterval: WORK_OFFICE_REFETCH_MS,
+	});
+
+/** The lessons the caller's sessions receive, newest first. */
+export const notebookLessonsQueryOptions = () =>
+	osQuery.agentTurnTriage.listLessons.queryOptions({
+		input: { limit: 50 },
+		refetchInterval: WORK_OFFICE_REFETCH_MS,
+	});
+
+/** Delivered vs holdout corrections for the caller's lessons over recent weeks. */
+export const lessonEffectivenessQueryOptions = (weeks: number) =>
+	osQuery.agentTurnTriage.getLessonEffectiveness.queryOptions({
+		input: { weeks },
+	});
+
+export const workInteractionDetailQueryOptions = (
+	requestId: string,
+	responseCursor?: { at: string; id: string },
+) =>
+	osQuery.workInteractions.get.queryOptions({
+		input: {
+			requestId,
+			responseLimit: WORK_INTERACTIONS_LIMIT,
+			...(responseCursor ? { responseCursor } : {}),
+		},
+	});
+
+export const dispatcherHealthQueryOptions = () =>
+	osQuery.dispatcherHealth.list.queryOptions({});
+
+/** Hourly admissions and outcomes one machine reported over the last 12 hours. */
+export const runnerThroughputQueryOptions = (machineName: string) =>
+	osQuery.dispatcherHealth.listRunnerThroughput.queryOptions({
+		input: { machineName, hours: 12 },
+	});
+
+/** Recent attempts the Runners view joins to runner reports for titles and outcomes. */
+export const workRunnerAttemptsQueryOptions = () =>
+	osQuery.workItems.listAttemptProjection.queryOptions({
+		input: { includeLaneState: false, limit: 100 },
+	});
+
+/** Every running Attempt, so each hosted agent session gets its own row. */
+export const workRunningAttemptsQueryOptions = () =>
+	osQuery.workItems.listAttemptProjection.queryOptions({
+		input: { includeLaneState: false, runtimeStates: ["running"], limit: 100 },
+	});
+
+export const workMapQueryOptions = (stalledAfterHours: number) =>
+	osQuery.workMap.read.queryOptions({ input: { stalledAfterHours } });
+
+/** Polled every 10s: the board is a glance surface for live local sessions. */
+export const WORK_AGENT_SESSIONS_REFETCH_MS = 10_000;
+
+type OfficeCursor = { at: string; id: string } | undefined;
+
+/** Pages back through the retained 24 hours with the server's cursor. */
+export const officeOperationsQueryOptions = () =>
+	osQuery.workAgentSessions.listOperations.infiniteOptions({
+		input: (before: OfficeCursor) => ({ limit: 100, before }),
+		initialPageParam: undefined as OfficeCursor,
+		getNextPageParam: (page) => page.nextBefore ?? undefined,
+		retry: false,
+		refetchInterval: 30_000,
+		refetchOnWindowFocus: true,
+	});
+
+export const attentionLayoutQueryOptions = () =>
+	osQuery.workAgentSessions.getAttentionLayout.queryOptions({ input: {} });
+
+export const workAttentionQueryOptions = (workspaceId?: string) =>
+	osQuery.workAgentSessions.attention.queryOptions({
+		input: { utcOffsetMinutes: new Date().getTimezoneOffset(), workspaceId },
+		staleTime: 0,
+	});
+
+export const workAgentSessionsQueryOptions = (includeEnded = false) =>
+	osQuery.workAgentSessions.list.queryOptions({
+		input: includeEnded ? { includeEnded: true } : {},
+		refetchInterval: WORK_AGENT_SESSIONS_REFETCH_MS,
+		refetchOnWindowFocus: true,
+	});
+
+/** The caller's private request ledger: what they asked their local agents. */
+export const agentSessionRequestsQueryOptions = () =>
+	osQuery.workAgentSessions.listRequests.queryOptions({
+		input: { limit: 200 },
+		retry: false,
+		retryOnMount: false,
+		refetchInterval: WORK_AGENT_SESSIONS_REFETCH_MS,
+		refetchOnWindowFocus: true,
+	});
+
+export const workProjectContributorsQueryOptions = (projectId: string) =>
+	osQuery.workAgentSessions.contributors.queryOptions({
+		input: { projectId },
+		refetchInterval: WORK_AGENT_SESSIONS_REFETCH_MS,
+		refetchOnWindowFocus: true,
+	});
+
+export const workSchedulerQueryOptions = () =>
+	osQuery.workScheduler.listReady.queryOptions({
+		input: { limit: 50, candidateLimit: 200 },
+	});
+
+export const workResourcePoolsQueryOptions = (
+	cursor?: string,
+	resourceKey?: string,
+	saturatedOnly = false,
+) =>
+	osQuery.workItems.listResourcePools.queryOptions({
+		input: {
+			limit: WORK_CAPACITY_LIMIT,
+			...(cursor ? { cursor } : {}),
+			...(resourceKey ? { resourceKey } : {}),
+			...(saturatedOnly ? { saturatedOnly: true } : {}),
+		},
+	});
+
+export const workBudgetEnvelopesQueryOptions = (cursor?: string) =>
+	osQuery.workItems.listBudgetEnvelopes.queryOptions({
+		input: {
+			limit: WORK_CAPACITY_LIMIT,
+			includeDisabled: true,
+			...(cursor ? { cursor } : {}),
+		},
+	});

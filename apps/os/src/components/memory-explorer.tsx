@@ -36,10 +36,8 @@ import {
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
-import {
-	tediKnowledgeMapQueryOptions,
-	tediRationaleQueryOptions,
-} from "@/lib/os-query-options";
+import { tediKnowledgeMapQueryOptions } from "@/lib/query-options/memory";
+import { tediRationaleQueryOptions } from "@/lib/query-options/runs";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 // ---------------------------------------------------------------------------

@@ -31,11 +31,9 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 	}),
 }));
 import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
-import {
-	modelCatalogQueryOptions,
-	operationalContextQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { osQuery } from "@/lib/os-query-options";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

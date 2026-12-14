@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
-import { workInteractionDetailQueryOptions } from "@/lib/os-query-options";
+import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
 
 const { get, respond, routeOwnershipRequest } = vi.hoisted(() => ({

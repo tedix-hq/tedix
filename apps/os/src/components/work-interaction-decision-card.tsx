@@ -59,13 +59,12 @@ import { rowReviewSpec } from "@tedix/api-contract/utils/row-review";
 import { WorkRowReviewCard } from "@/components/work-row-review-card";
 import { OperationPicker } from "@/components/work-operations-shared";
 import { osApi } from "@/lib/api";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQuery,
-	osQueryKeys,
 	workAttentionQueryOptions,
 	workSchedulerQueryOptions,
 	workInteractionDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
 import {
 	decisionCaptureSummary,
 	interactionSubject,

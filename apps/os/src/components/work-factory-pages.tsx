@@ -74,7 +74,7 @@ import {
 	workItemEvidenceQueryOptions,
 	workItemReadinessQueryOptions,
 	workProposalVerdictQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { workPrincipalTooltip } from "@/lib/work-display";

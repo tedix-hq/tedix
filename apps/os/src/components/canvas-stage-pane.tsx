@@ -49,10 +49,8 @@ import {
 	type CanvasMobilePane,
 	type CanvasWorkpieceMode,
 } from "@/lib/canvas-search";
-import {
-	canvasGadgetDetailQueryOptions,
-	outputDetailQueryOptions,
-} from "@/lib/os-query-options";
+import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
+import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	WorkspaceConnectionsBody,
 	missingWorkpieceCopy,

@@ -91,7 +91,7 @@ function render(request: ChatConnectionRequest) {
 	return card;
 }
 
-import { connectionProvidersQueryOptions } from "@/lib/os-query-options";
+import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
 
 describe("the Connect card in workspace chat", () => {
 	it("reconnects the exact expired account and updates the same card after confirmation", async () => {

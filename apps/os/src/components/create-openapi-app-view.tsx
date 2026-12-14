@@ -7,7 +7,8 @@ import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { appListQueryOptions, osQuery } from "@/lib/os-query-options";
+import { appListQueryOptions } from "@/lib/query-options/apps";
+import { osQuery } from "@/lib/os-query-options";
 
 const GATEWAY_SLUG_SUFFIX = "-unified";
 /** Tool sync runs in a workflow after the app exists; look again until it lands. */

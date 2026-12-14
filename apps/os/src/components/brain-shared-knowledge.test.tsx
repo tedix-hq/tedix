@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
-import { osQuery, tediNamesQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { tediNamesQueryOptions } from "@/lib/query-options/tedis";
 import { BrainSharedKnowledge } from "./brain-shared-knowledge";
 
 it("shows skill use and fact citations by owner, with directional peer runs", () => {

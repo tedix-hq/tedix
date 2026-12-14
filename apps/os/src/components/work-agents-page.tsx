@@ -55,10 +55,8 @@ import {
 import { DeckAttentionMetrics } from "@/components/deck-attention-metrics";
 import { ChatSessionRun } from "@/components/chat-session-run";
 import { RunnersNowBlock } from "@/components/runners-now-block";
-import {
-	projectListQueryOptions,
-	workAgentSessionsQueryOptions,
-} from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { workAgentSessionsQueryOptions } from "@/lib/query-options/work-operations";
 import {
 	formatCount,
 	formatPercent,

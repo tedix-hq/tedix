@@ -14,7 +14,8 @@ import { usePickableTedis } from "@/lib/use-tedi-names";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { osQuery, workItemDetailQueryOptions } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import type { WorkItemCommentMention } from "@tedix/api-contract/schemas/work-items";
 
 function moveMentions(

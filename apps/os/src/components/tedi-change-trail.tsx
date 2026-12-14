@@ -28,7 +28,7 @@ import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import type { osApi } from "@/lib/api";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
-import { tediChangeTrailQueryOptions } from "@/lib/os-query-options";
+import { tediChangeTrailQueryOptions } from "@/lib/query-options/tedis";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";
 import type { ActorDirectory } from "@/lib/work-actor";

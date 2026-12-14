@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Banner, BannerAction } from "@/components/kumo/banner";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
-import { dispatcherHealthQueryOptions } from "@/lib/os-query-options";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
 import {
 	type RunnersNow,
 	type RunnersNowAction,

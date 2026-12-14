@@ -17,10 +17,8 @@ import { SkillChip } from "@/components/skill-chip";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
-import {
-	osQueryKeys,
-	skillPromotionCandidatesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { skillPromotionCandidatesQueryOptions } from "@/lib/query-options/skills";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useTediNames } from "@/lib/use-tedi-names";
 

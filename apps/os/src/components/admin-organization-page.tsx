@@ -29,7 +29,7 @@ import { SettingsSectionLayout } from "@/components/settings-section-navigation"
 import {
 	organizationDetailQueryOptions,
 	organizationFeaturesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
 
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

@@ -15,7 +15,7 @@ import {
 	SavedOutputContentView,
 } from "@/components/output-content";
 import { outputWorkshopKindLabel } from "@/components/output-workshop";
-import { outputDetailQueryOptions } from "@/lib/os-query-options";
+import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	attachOutputEditor,
 	outputEditorKind,

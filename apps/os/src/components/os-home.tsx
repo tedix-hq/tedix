@@ -27,9 +27,9 @@ import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
 import {
 	activeOutputLibraryQueryOptions,
 	activeWorkspacesQueryOptions,
-	osQuery,
 	workspacePreferencesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { useOsIdentity } from "@/lib/use-os-identity";

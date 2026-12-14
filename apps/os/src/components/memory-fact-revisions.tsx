@@ -9,10 +9,8 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { isNotFoundError } from "@/lib/orpc-error";
-import {
-	memoryFactRevisionsQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+import { memoryFactRevisionsQueryOptions } from "@/lib/query-options/memory";
+import { osQuery } from "@/lib/os-query-options";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 
 type Revision = Awaited<

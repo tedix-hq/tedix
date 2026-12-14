@@ -32,8 +32,8 @@ import {
 	behaviorCheckRunQueryOptions,
 	behaviorCheckRunsQueryOptions,
 	behaviorChecksQueryOptions,
-	operationalContextQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 type Definition = z.infer<typeof TenantBehavioralEvalDefinitionSchema>;

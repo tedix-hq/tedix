@@ -30,7 +30,7 @@ import {
 import {
 	activeWorkspacesQueryOptions,
 	workspacePreferencesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import { useSetWorkspaceFavorite } from "@/lib/workspace-favorite";
 import {
 	groupWorkspaceLibrary,

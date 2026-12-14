@@ -9,7 +9,7 @@ vi.mock("@/lib/use-os-preferences", () => ({
 		data: { authority: { role: session.role } },
 	}),
 }));
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/harness", () => ({
 	kernelTraceBundlesQueryOptions: (limit: number) => ({
 		queryKey: ["kernel-traces", limit],
 	}),

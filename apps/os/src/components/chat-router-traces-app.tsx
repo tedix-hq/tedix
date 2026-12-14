@@ -23,7 +23,7 @@ import { formatBytes, useOsFormattingPreferences } from "@/lib/format";
 import {
 	kernelTraceBundleFileQueryOptions,
 	kernelTraceBundlesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/harness";
 import { absoluteTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

@@ -5,7 +5,7 @@ import { Text } from "@/components/kumo/text";
 import {
 	catalogRecentChangesQueryOptions,
 	catalogSyncLogsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
 import { relativeTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 

@@ -94,7 +94,7 @@ import {
 import {
 	outputDetailQueryOptions,
 	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import {
 	formatNumber,
 	formatCount,

@@ -55,7 +55,7 @@ import {
 	SelectItem,
 } from "@/components/kumo/select";
 import { Combobox } from "@/components/kumo/combobox";
-import { userProfileQueryOptions } from "@/lib/os-query-options";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { shouldIgnorePageShortcut } from "@/lib/keyboard";
 
 const RAIL_SECTIONS = [

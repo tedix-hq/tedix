@@ -6,7 +6,7 @@ import { Input } from "@/components/kumo/input";
 import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import { docsSiteWorkspaceQueryOptions } from "@/lib/os-query-options";
+import { docsSiteWorkspaceQueryOptions } from "@/lib/query-options/sites";
 
 /** Copies a public repository into a docs site so its files appear in the docs workspace. */
 export function SiteImportRepository({ siteId }: { siteId: string }) {

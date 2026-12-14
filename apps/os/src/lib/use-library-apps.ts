@@ -2,8 +2,8 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import {
 	activeWorkspacesQueryOptions,
 	canvasGadgetsQueryOptions,
-	userProfileQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 
 export function useLibraryApps() {
 	const workspaces = useQuery(activeWorkspacesQueryOptions());

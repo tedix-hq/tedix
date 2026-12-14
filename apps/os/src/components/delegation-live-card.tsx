@@ -4,7 +4,7 @@ import {
 	type DelegationWork,
 } from "@/components/chat-delegation-cards";
 import { delegationLiveState } from "@/lib/delegation-activity";
-import { homeChildRunActivityQueryOptions } from "@/lib/os-query-options";
+import { homeChildRunActivityQueryOptions } from "@/lib/query-options/home";
 import { useNow } from "@/lib/use-now";
 import { pollingBackoff } from "@/lib/polling-backoff";
 

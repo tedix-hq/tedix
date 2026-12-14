@@ -30,9 +30,8 @@ import { osApi } from "@/lib/api";
 import {
 	BLUEPRINT_GALLERY_LIMIT,
 	blueprintGalleryQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { SURFACE_ICONS } from "@/lib/surface-icons";

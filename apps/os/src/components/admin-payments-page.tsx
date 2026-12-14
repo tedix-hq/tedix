@@ -122,8 +122,8 @@ import {
 	mcpPaymentsRequestBudgetOverrideMutationOptions,
 	mcpPaymentsReservationsQueryOptions,
 	mcpPaymentsSpendSummaryQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/billing";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";

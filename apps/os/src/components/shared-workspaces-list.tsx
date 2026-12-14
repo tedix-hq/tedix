@@ -10,10 +10,8 @@ import { LeaveWorkspaceDialog } from "@/components/workspace-leave";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import {
-	osQueryKeys,
-	sharedWorkspacesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { sharedWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { relativeTime } from "@/lib/time";
 
 /**

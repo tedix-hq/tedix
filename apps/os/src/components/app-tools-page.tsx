@@ -88,9 +88,8 @@ import {
 	APP_TOOLS_PAGE_SIZE,
 	appAdaptersListQueryOptions,
 	appToolsListQueryOptions,
-	osQuery,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 // ---------------------------------------------------------------------------
 // Pure helpers (exported for tests)

@@ -71,15 +71,17 @@ import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences } from "@/lib/format";
 import {
 	RUN_RATIONALE_LIMIT,
-	WORKFLOW_DEFINITIONS_LIMIT,
-	osQueryKeys,
 	runArtifactsQueryOptions,
-	tediCallCostsQueryOptions,
 	tediRationaleQueryOptions,
-	workflowDefinitionHealthQueryOptions,
 	workflowRetryCandidatesQueryOptions,
 	workflowRunInspectQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/runs";
+import {
+	WORKFLOW_DEFINITIONS_LIMIT,
+	workflowDefinitionHealthQueryOptions,
+} from "@/lib/query-options/skills";
+import { osQueryKeys } from "@/lib/os-query-options";
+import { tediCallCostsQueryOptions } from "@/lib/query-options/billing";
 import { errorMessage, isNotFoundError } from "@/lib/orpc-error";
 import { absoluteTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";

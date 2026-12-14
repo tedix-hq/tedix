@@ -21,7 +21,7 @@ import {
 import {
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import { useVisibleCardSources } from "@/lib/use-visible-card-sources";
 
 export function useFactoryCardCount(

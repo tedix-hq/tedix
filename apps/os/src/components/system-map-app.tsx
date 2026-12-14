@@ -19,12 +19,10 @@ import {
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import {
-	activeWorkspacesQueryOptions,
-	connectionsOverviewQueryOptions,
-	skillCatalogQueryOptions,
-	tediRosterQueryOptions,
-} from "@/lib/os-query-options";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
+import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
+import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import {
 	buildSystemMap,
 	validateSystemMap,

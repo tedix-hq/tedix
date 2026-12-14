@@ -12,9 +12,9 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import {
 	orgGraphHealthQueryOptions,
-	osQueryKeys,
 	workGraphHealthQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { workRefreshOptions } from "@/lib/work-refresh";
 

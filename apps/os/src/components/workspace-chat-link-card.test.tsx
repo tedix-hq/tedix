@@ -5,6 +5,8 @@ import { ConnectionLinkCard } from "./workspace-chat-link-card";
 vi.mock("@/lib/api", () => ({ osApi: {} }));
 vi.mock("@/lib/os-query-options", () => ({
 	osQuery: {},
+}));
+vi.mock("@/lib/query-options/workspaces", () => ({
 	workspaceResourcesQueryOptions: vi.fn(),
 }));
 (

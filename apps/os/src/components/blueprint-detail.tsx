@@ -31,8 +31,8 @@ import {
 	blueprintDetailQueryOptions,
 	blueprintRevisionsQueryOptions,
 	blueprintGalleryQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	useOsFormattingPreferences,
 	formatCount,

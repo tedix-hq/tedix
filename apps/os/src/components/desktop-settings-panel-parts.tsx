@@ -8,7 +8,7 @@ import {
 	CollapsibleContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { myWorkspacesDirectoryQueryOptions } from "@/lib/os-query-options";
+import { myWorkspacesDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";

@@ -8,10 +8,8 @@ import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
-import {
-	connectionProvidersQueryOptions,
-	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	sourceLabel,
 	sourceOrigin,

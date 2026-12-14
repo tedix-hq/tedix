@@ -13,10 +13,8 @@ import { Alert, LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import {
-	osQuery,
-	workspaceSchedulesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workspaceSchedulesQueryOptions } from "@/lib/query-options/workspaces";
 
 const PERSONAL_ACCESS_LABELS: Record<PersonalAccessLevelValue, string> = {
 	none: "No access",

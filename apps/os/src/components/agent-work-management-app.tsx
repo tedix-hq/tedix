@@ -24,10 +24,10 @@ import { absoluteTime } from "@/lib/time";
 import {
 	disableExternalAgentPrincipalMutationOptions,
 	externalAgentSessionsQueryOptions,
-	osQuery,
 	workExternalPrincipalsQueryOptions,
-	projectListQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
+import { osQuery } from "@/lib/os-query-options";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 type Grant = z.infer<typeof ExternalAgentWorkManagementGrantSchema>;

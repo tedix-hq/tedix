@@ -21,12 +21,12 @@ import { SectionEyebrow } from "@/components/section-eyebrow";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
 import {
-	skillCatalogQueryOptions,
 	workspaceResourcesQueryOptions,
 	workspaceSkillSuggestionsQueryOptions,
 	workspaceSchedulesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 
 const SEARCH_LIMIT = 20;
 

@@ -66,12 +66,14 @@ import { OS_COPY } from "@/shared/os-copy";
 import { plainWorkText } from "@/lib/work-detail";
 import {
 	factoryScoreboardQueryOptions,
-	osQuery,
+	projectPortfolioQueryOptions,
+} from "@/lib/query-options/projects";
+import { osQuery } from "@/lib/os-query-options";
+import {
 	goalEpicListQueryOptions,
 	goalListQueryOptions,
-	projectPortfolioQueryOptions,
-	workNeedsYouInteractionsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work";
+import { workNeedsYouInteractionsQueryOptions } from "@/lib/query-options/work-operations";
 import {
 	isProjectOverdue,
 	projectTargetLabel,

@@ -175,8 +175,8 @@ dispose on a persisted event.
 `useWebMcpTools` (`src/lib/webmcp/`). Read those modules and their tests.
 The rules that break silently are these:
 
-- **No module-scope value imports of `@/lib/api`, `@/router`, or
-  `@/lib/os-query-options`.** Defer to execute-time memoized dynamic imports.
+- **No module-scope value imports of `@/lib/api`, `@/router`,
+  `@/lib/os-query-options`, or `@/lib/query-options/*`.** Defer to execute-time memoized dynamic imports.
   `api.ts` reads `window.location` at module scope and `@/router` drags in
   the route tree — either one breaks node-env suites that import the host
   components, with no error at the import site. `vi.mock` intercepts dynamic

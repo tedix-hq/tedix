@@ -28,8 +28,8 @@ import { Text } from "@/components/kumo/text";
 import {
 	notebookLessonsQueryOptions,
 	replyDraftLeaderboardQueryOptions,
-	userProfileQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { normalizeD1Timestamp } from "@/lib/time";
 
 type ReplyDraftLeaderboard = z.infer<

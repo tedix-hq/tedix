@@ -7,10 +7,8 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Text } from "@/components/kumo/text";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { osApi } from "@/lib/api";
-import {
-	osQuery,
-	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 
 type LinkResult = {
 	added: Array<{ id: string; name: string }>;

@@ -48,7 +48,7 @@ import {
 import type { osApi } from "@/lib/api";
 import { callCostRunReading, queryReading } from "@/lib/cost-reading";
 import { formatCount, formatPercent, formatBytes } from "@/lib/format";
-import { workItemDetailQueryOptions } from "@/lib/os-query-options";
+import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import { formatDurationMs } from "@/lib/time";
 
 function RunArtifactRow({

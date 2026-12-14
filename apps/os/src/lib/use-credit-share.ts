@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type AllowanceUsage, allowanceShare } from "@/lib/billing-credits";
 import { isLocalSession } from "@/lib/local-inference";
-import { billingOverviewQueryOptions } from "@/lib/os-query-options";
+import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 export function useCanReadBilling(): boolean {

@@ -27,7 +27,7 @@ import { sentenceCase } from "@/lib/format";
 import {
 	appConfigVersionsQueryOptions,
 	appDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	AppTabError,

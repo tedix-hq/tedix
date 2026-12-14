@@ -12,9 +12,9 @@ import type { DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision
 import {
 	decisionWorkApprovalsOptions,
 	firstDecisionPageOptions,
-	osQuery,
-	pendingApprovalsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
+import { osQuery } from "@/lib/os-query-options";
+import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
 import {
 	projectDeckCards,
 	type DeckRoutingReceipt,

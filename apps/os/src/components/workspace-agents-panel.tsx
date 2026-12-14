@@ -19,12 +19,14 @@ import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
 import {
 	skillRunsQueryOptions,
 	skillDetailQueryOptions,
-	tediDetailQueryOptions,
+} from "@/lib/query-options/skills";
+import { tediDetailQueryOptions } from "@/lib/query-options/tedis";
+import {
 	workspaceCollaboratorsQueryOptions,
 	workspaceDetailQueryOptions,
 	workspaceResourcesQueryOptions,
 	workspaceSchedulesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
 import { relativeTime } from "@/lib/time";
 import {
 	AGENT_RUN_STATE_LABELS,

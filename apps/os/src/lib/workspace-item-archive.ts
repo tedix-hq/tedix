@@ -11,14 +11,14 @@ import {
 	canvasDocsFromSearch,
 	canvasDocsSearchValue,
 } from "@/lib/canvas-search";
+import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import {
-	canvasGadgetDetailQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
-	osQueryKeys,
 	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQueryKeys } from "@/lib/os-query-options";
 
 export type WorkspaceArchiveTarget = { title: string } & (
 	| { outputId: string; workspaceId: string | null; gadgetId?: string }

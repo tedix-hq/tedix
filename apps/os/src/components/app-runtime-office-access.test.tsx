@@ -12,9 +12,9 @@ import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-c
 import {
 	canvasOutputsQueryOptions,
 	workspaceResourcesQueryOptions,
-	workspaceOpenQueryOptions,
 	outputDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { workspaceOpenQueryOptions } from "@/lib/query-options/workspace-apps";
 
 const lifecycle = vi.hoisted(() => ({
 	mounts: 0,

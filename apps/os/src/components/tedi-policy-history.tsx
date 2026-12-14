@@ -31,12 +31,12 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	osQueryKeys,
 	policyPackDiffQueryOptions,
 	policyPackRevisionsQueryOptions,
 	tediDetailQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/tedis";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { absoluteTime, relativeTime } from "@/lib/time";
 

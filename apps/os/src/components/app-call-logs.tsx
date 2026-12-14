@@ -13,7 +13,7 @@ import {
 } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
-import { gadgetExecutionsQueryOptions } from "@/lib/os-query-options";
+import { gadgetExecutionsQueryOptions } from "@/lib/query-options/workspace-apps";
 import { cn } from "@/lib/utils";
 
 const traceSchema = z.object({

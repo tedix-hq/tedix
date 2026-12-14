@@ -61,10 +61,10 @@ import {
 	appDetailQueryOptions,
 	appGatewayMembershipQueryOptions,
 	appMetricsQueryOptions,
-	connectionsOverviewQueryOptions,
 	contentSourcesQueryOptions,
 	installedAppEligibilityQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
+import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
 import { osDirectReadApi } from "@/lib/api";
 import { useCanManageApps } from "@/lib/app-permissions";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

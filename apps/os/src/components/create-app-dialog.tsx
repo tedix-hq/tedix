@@ -70,11 +70,10 @@ import {
 	blueprintGalleryQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
-	osQuery,
 	outputDetailQueryOptions,
-	osQueryKeys,
 	workspaceResourcesQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/workspaces";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
 /** Templates read for their app definition when the dialog opens, per source. */
 const STARTER_SCAN_LIMIT = 25;

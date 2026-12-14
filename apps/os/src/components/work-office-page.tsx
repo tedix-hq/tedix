@@ -57,13 +57,13 @@ import {
 	captureHealthQueryOptions,
 	notebookLessonsQueryOptions,
 	replyDraftAcceptanceQueryOptions,
-	tediRosterQueryOptions,
-	userProfileQueryOptions,
 	workAgentSessionsQueryOptions,
 	workInteractionDetailQueryOptions,
 	workOfficeKnocksQueryOptions,
 	workUrgentInteractionsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/work-operations";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { normalizeD1Timestamp, relativeTime, startOfToday } from "@/lib/time";
 import { cn } from "@/lib/utils";

@@ -109,8 +109,8 @@ import { osApi } from "@/lib/api";
 import {
 	MEMBERS_PAGE_SIZE,
 	membersListQueryOptions,
-	osQueryKeys,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/admin";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { normalizeD1Timestamp, relativeTime } from "@/lib/time";
 import { useOsIdentity } from "@/lib/use-os-identity";

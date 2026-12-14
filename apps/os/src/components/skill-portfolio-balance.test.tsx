@@ -14,7 +14,7 @@ const harness = vi.hoisted(() => ({
 	balance: vi.fn(),
 }));
 
-vi.mock("@/lib/os-query-options", () => ({
+vi.mock("@/lib/query-options/skills", () => ({
 	skillPortfolioBalanceQueryOptions: () => ({
 		queryKey: ["balance"],
 		queryFn: () => harness.balance(),

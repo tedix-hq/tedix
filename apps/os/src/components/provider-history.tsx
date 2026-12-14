@@ -32,10 +32,8 @@ import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { osApi } from "@/lib/api";
-import {
-	operationalContextQueryOptions,
-	osQuery,
-} from "@/lib/os-query-options";
+import { operationalContextQueryOptions } from "@/lib/query-options/admin";
+import { osQuery } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { diffRunnerProviders } from "@/lib/runner-policy-diff";
 import { absoluteTime } from "@/lib/time";

@@ -11,7 +11,7 @@ import {
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import type { osApi } from "@/lib/api";
-import { runUsefulnessQueryOptions } from "@/lib/os-query-options";
+import { runUsefulnessQueryOptions } from "@/lib/query-options/runs";
 import { TONE_BADGE_VARIANTS } from "@/lib/status-tone";
 
 type RunUsefulness = Awaited<ReturnType<typeof osApi.skills.getRunUsefulness>>;

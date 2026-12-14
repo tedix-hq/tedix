@@ -67,7 +67,7 @@ import {
 	catalogHealthSummaryQueryOptions,
 	catalogListQueryOptions,
 	catalogStatsQueryOptions,
-} from "@/lib/os-query-options";
+} from "@/lib/query-options/apps";
 
 type CatalogListData = Awaited<
 	ReturnType<typeof import("@/lib/api").osApi.catalog.list>
