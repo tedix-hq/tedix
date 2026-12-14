@@ -1,0 +1,35 @@
+import { formatNumber } from "@/lib/format";
+import { formatDateTime as formatOsDateTime } from "@/lib/time";
+
+export function asText(value: unknown): string {
+	return typeof value === "string" ? value : "";
+}
+
+export function formatMoney(amount: number | string, currency: string | null) {
+	const numeric = typeof amount === "number" ? amount : Number(amount);
+	const unit = currency ?? "USDC";
+	if (!Number.isFinite(numeric)) return "—";
+	return `${formatNumber(numeric, {
+		minimumFractionDigits: numeric < 1 ? 2 : 0,
+		maximumFractionDigits: 6,
+	})} ${unit}`;
+}
+
+export function formatDateTime(value: string) {
+	return formatOsDateTime(new Date(value.replace(" ", "T")), {
+		month: "short",
+		day: "numeric",
+		hour: "2-digit",
+		minute: "2-digit",
+	});
+}
+
+export function formatDuration(seconds: number) {
+	if (seconds % 86_400 === 0) return `${seconds / 86_400}d`;
+	if (seconds % 3600 === 0) return `${seconds / 3600}h`;
+	return `${Math.round(seconds / 60)}m`;
+}
+
+export function shortId(value: string) {
+	return `${value.slice(0, 8)}...`;
+}
