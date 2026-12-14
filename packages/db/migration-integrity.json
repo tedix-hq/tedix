@@ -2464,6 +2464,10 @@
 		{
 			"name": "20261213154854_embedded_usage_attribution/migration.sql",
 			"sha256": "51f7f07c16547737110d777a753f8e2a14a2c974f16954db341c99dad762bec5"
+		},
+		{
+			"name": "20261214070719_machine_tool_grants/migration.sql",
+			"sha256": "135e312f3fb9cdfb6d96bb1c816046dca5dcea1a7e26780902ebdcf1f2d3068c"
 		}
 	]
 }

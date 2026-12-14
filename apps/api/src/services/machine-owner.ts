@@ -1,0 +1,23 @@
+import { listMachineOwners } from "@tedix/db/queries/machines";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/organization-members";
+import type { BaseContext } from "../rpc/orpc";
+
+type Deps = Pick<BaseContext, "db">;
+
+/**
+ * The active human member whose runners report this machine, or undefined
+ * when no one account reports it.
+ */
+export async function machineOwner(deps: Deps, orgId: string, machine: string) {
+	const owner = (await listMachineOwners(deps.db, { orgId })).get(
+		machine.toLowerCase(),
+	);
+	if (!owner?.startsWith("user:")) return undefined;
+	const member = await getMemberByCanonicalUserId(
+		deps.db,
+		orgId,
+		owner.slice(5),
+	);
+	if (member?.status === "active" && member.kind === "human" && member.userId)
+		return { id: member.userId, subject: member.descopeUserId };
+}

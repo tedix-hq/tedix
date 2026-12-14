@@ -2217,6 +2217,27 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "machine_tool_grants",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"org_id": "value",
+			"machine_name": "value",
+			"grantee_type": "value",
+			"grantee_id": "value",
+			"tool": "value",
+			"command": "value",
+			"folder": "value",
+			"granted_by": "value",
+			"created_at": "value",
+			"expires_at": "value",
+			"revoked_at": "value",
+			"revoked_by": "value"
+		}
+	},
+	{
 		"table": "machine_tool_polls",
 		"keys": [
 			"machine_name",

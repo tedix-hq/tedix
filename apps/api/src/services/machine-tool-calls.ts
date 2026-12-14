@@ -17,6 +17,7 @@ import {
 	parseMachineToolInput,
 	type RequestMachineToolCallInputSchema,
 } from "@tedix/api-contract/schemas/machines";
+import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
 import { listMachines } from "@tedix/db/queries/machines";
 import { getMachineWritesOff } from "@tedix/db/queries/runner-policy";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -30,6 +31,7 @@ import {
 	writeMachineToolRefusedRecord,
 } from "./machine-change-records";
 import { machineConnected, pushMachineToolCalls } from "./machine-connections";
+import { machineGrantApproval } from "./machine-grants";
 import {
 	createQueuedMachineCall,
 	readQueuedMachineCall,
@@ -87,7 +89,9 @@ export async function listOrganizationMachines(deps: Deps, orgId: string) {
 /**
  * Queue one call for a machine. Refused when a tedi asks for a write tool or
  * a read under the owner's home folder outside a chat with a signed-in person,
- * or when the machine is unknown or does not accept the tool. A known offline
+ * unless an active grant from the machine's owner covers the call (which also
+ * stands in for the owner's approval card), or when the machine is unknown or
+ * does not accept the tool. A known offline
  * machine can pick the call up when it reconnects within the claim window.
  * Every refusal is recorded in the change
  * ledger; a failed record write is logged and the original error still thrown.
@@ -144,16 +148,29 @@ export async function queueMachineToolCall(
 				"Push a branch from workspace chat, where the person can approve the card",
 			),
 		);
-	if (
+	// Outside a chat with a signed-in person, a tedi needs a standing grant
+	// from the machine's owner; which grant covers the call is decided once
+	// its input is checked.
+	const grantRequired =
 		requester.type === "tedi" &&
 		machineCallNeedsPerson(input.tool, input.input) &&
-		!params.tediMayWrite
+		!params.tediMayWrite;
+	if (
+		grantRequired &&
+		(
+			await listActiveMachineToolGrantsFor(deps.db, {
+				orgId,
+				machineName: input.machine,
+				grantee: requester,
+				at: new Date().toISOString(),
+			})
+		).length === 0
 	)
 		throw await refuse(
 			"write_scope_missing",
 			createError(
 				ErrorCodes.FORBIDDEN,
-				"A tedi can read a person's folders, change files or run commands on a machine only from a chat with a signed-in person",
+				"A tedi can read a person's folders, change files or run commands on a machine only from a chat with a signed-in person, or with a grant from the machine's owner",
 			),
 		);
 	const wanted = input.machine.toLowerCase();
@@ -196,6 +213,28 @@ export async function queueMachineToolCall(
 			createError(ErrorCodes.BAD_REQUEST, `${input.tool}: ${checked.message}`),
 			machine.machineName,
 		);
+	const grantApproval =
+		requester.type === "tedi" &&
+		!params.approvedWrite &&
+		(grantRequired ||
+			(needsMachineWriteApproval(input.tool) && !params.workspaceChat))
+			? await machineGrantApproval(deps, {
+					orgId,
+					tediId: requester.id,
+					machineName: machine.machineName,
+					tool: input.tool,
+					input: checked.input,
+				})
+			: undefined;
+	if (grantRequired && !grantApproval)
+		throw await refuse(
+			"write_scope_missing",
+			createError(
+				ErrorCodes.FORBIDDEN,
+				`No active grant from the owner of ${machine.machineName} covers this ${input.tool} call`,
+			),
+			machine.machineName,
+		);
 	if (isMachineCommandControl(input.tool)) {
 		const target = await readQueuedMachineCall(deps, {
 			orgId,
@@ -234,7 +273,7 @@ export async function queueMachineToolCall(
 			),
 			machine.machineName,
 		);
-	let approval = params.approvedWrite?.receipt;
+	let approval = params.approvedWrite?.receipt ?? grantApproval;
 	if (
 		requester.type === "tedi" &&
 		needsMachineWriteApproval(input.tool) &&

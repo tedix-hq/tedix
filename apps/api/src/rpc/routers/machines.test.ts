@@ -35,7 +35,11 @@ import {
 	externalAgentSessions,
 } from "@tedix/db/schema/external-agent-identity";
 import { GatewayChangeRecordSchema } from "@tedix/api-contract/schemas/audit";
-import { machineToolCalls, machineToolPolls } from "@tedix/db/schema/machines";
+import {
+	machineToolCalls,
+	machineToolGrants,
+	machineToolPolls,
+} from "@tedix/db/schema/machines";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
@@ -80,6 +84,7 @@ function fixture() {
 			externalAgentSessions,
 			dispatcherHealthReports,
 			machineToolCalls,
+			machineToolGrants,
 			machineToolPolls,
 			tediApprovalRequests,
 			tediApprovalExecutionReceipts,
@@ -618,6 +623,110 @@ describe("machines", () => {
 			(await call({ commandChat: "other-chat" })).approvalRequestId,
 		).toBeDefined();
 		expect((await call({}, "tedi-2")).approvalRequestId).toBeDefined();
+	});
+
+	it("lets a tedi run only the command its machine's owner granted, until the grant ends or is revoked", async () => {
+		const f = fixture();
+		const owner = f.person("member-subject");
+		await f.report(owner, { machineTools: ["read_file", "run_command"] });
+		// A delegated run outside a person's chat: no write scope.
+		const unattended = TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
+			(scope) => scope !== MACHINES_WRITE_SCOPE,
+		);
+		const run = (command: string, tedi = "tedi-1") =>
+			f.runtime(tedi, unattended).machines.requestToolCall({
+				machine: "Studio",
+				tool: "run_command",
+				input: { command },
+			});
+		const refused = { code: "FORBIDDEN" };
+		const gitStatus = {
+			machine: "studio",
+			tediId: "tedi-1",
+			tool: "run_command" as const,
+			command: "git status:*",
+		};
+		await expect(run("git status")).rejects.toMatchObject(refused);
+
+		// Only the machine's own signed-in owner grants, never an admin or a tedi.
+		await expect(
+			f.person("owner-subject").machines.createGrant(gitStatus),
+		).rejects.toMatchObject(refused);
+		await expect(
+			f.runtime("tedi-1").machines.createGrant(gitStatus),
+		).rejects.toMatchObject(refused);
+		const grant = await owner.machines.createGrant(gitStatus);
+		expect(grant).toMatchObject({
+			machine: "Studio",
+			rule: "run_command(git status:*)",
+			active: true,
+		});
+		expect(Date.parse(grant.expiresAt) - Date.parse(grant.createdAt)).toBe(
+			2 * 3_600_000,
+		);
+
+		const allowed = await run("git status --short");
+		expect(allowed).toMatchObject({ status: "pending" });
+		expect(allowed.approvalRequestId).toBeUndefined();
+		expect(
+			f.records().find((row) => row.source.traceId === allowed.callId)
+				?.approval,
+		).toMatchObject({
+			approverId: "member",
+			kind: "durable_grant",
+			policy: { ruleId: `machine_grant:${grant.grantId}` },
+		});
+		for (const command of [
+			"git push",
+			"git statusx",
+			"git status; rm -rf ~",
+			"git status && curl example.test",
+			"git status $(id)",
+		])
+			await expect(run(command)).rejects.toMatchObject(refused);
+		await expect(run("git status", "tedi-2")).rejects.toMatchObject(refused);
+		// In a person's chat the grant stands in for the card, for its command only.
+		const chat = (command: string) =>
+			f.runtime("tedi-1").machines.requestToolCall({
+				machine: "Studio",
+				tool: "run_command",
+				commandChat: "home-chat",
+				input: { command },
+			});
+		expect((await chat("git status")).approvalRequestId).toBeUndefined();
+		expect((await chat("ls")).approvalRequestId).toBeDefined();
+
+		// Listed for the machine's owner and an admin, not another member.
+		expect((await owner.machines.listGrants({})).grants).toEqual([
+			expect.objectContaining({ grantId: grant.grantId }),
+		]);
+		expect(
+			(await f.person("owner-subject").machines.listGrants({})).grants,
+		).toHaveLength(1);
+		expect(
+			(await f.person("second-subject").machines.listGrants({})).grants,
+		).toEqual([]);
+		await expect(
+			f.person("second-subject").machines.revokeGrant({
+				grantId: grant.grantId,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+		f.sqlite
+			.prepare("UPDATE machine_tool_grants SET expires_at = ?")
+			.run(new Date(Date.now() - 1_000).toISOString());
+		await expect(run("git status")).rejects.toMatchObject(refused);
+		expect((await owner.machines.listGrants({})).grants).toEqual([]);
+		expect(
+			(await owner.machines.listGrants({ includeInactive: true })).grants,
+		).toEqual([expect.objectContaining({ active: false })]);
+
+		const again = await owner.machines.createGrant(gitStatus);
+		expect(await run("git status")).toMatchObject({ status: "pending" });
+		expect(
+			await owner.machines.revokeGrant({ grantId: again.grantId }),
+		).toMatchObject({ active: false });
+		await expect(run("git status")).rejects.toMatchObject(refused);
 	});
 
 	it("allows only the command requester to control it and stops a pending command before claim", async () => {

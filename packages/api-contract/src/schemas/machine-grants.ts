@@ -1,0 +1,173 @@
+/**
+ * Standing machine grants: a machine's owner lets one tedi make one kind of
+ * call on that machine for a limited time, without a chat with a signed-in
+ * person and without an approval card for each call. A grant names one tool,
+ * or every write tool, and may narrow it to one approved folder and, for
+ * `run_command`, one command: `git status` exactly, or `git status:*` for that
+ * command followed by any arguments.
+ */
+
+import * as z from "zod";
+import {
+	isMachineCommandControl,
+	isMachineWriteTool,
+	MACHINE_TOOL_NAMES,
+	MachineFolderNameSchema,
+	MachineNameSchema,
+	type MachineToolInput,
+} from "./machines";
+
+/** A grant for every write tool at once. */
+export const MACHINE_GRANT_WRITE_TOOLS = "write_tools" as const;
+export const MACHINE_GRANT_TOOL_VALUES = [
+	...MACHINE_TOOL_NAMES,
+	MACHINE_GRANT_WRITE_TOOLS,
+] as const;
+export const MachineGrantToolSchema = z.enum(MACHINE_GRANT_TOOL_VALUES);
+export type MachineGrantTool = z.infer<typeof MachineGrantToolSchema>;
+
+export const MACHINE_GRANT_DEFAULT_MINUTES = 120;
+export const MACHINE_GRANT_MAX_MINUTES = 24 * 60;
+
+/** `git status` runs only that; `git status:*` also takes arguments after it. */
+const MACHINE_GRANT_PREFIX_SUFFIX = ":*";
+/**
+ * Characters that let a command run another command, redirect or substitute.
+ * A prefix grant never covers a command that holds one, so `git status:*`
+ * cannot cover `git status; rm -rf ~`.
+ */
+const SHELL_CONTROL = /[;&|`$<>()\\\n\r]/;
+
+export const MachineGrantCommandSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(500)
+	.refine(
+		(command) => {
+			const base = command.endsWith(MACHINE_GRANT_PREFIX_SUFFIX)
+				? command.slice(0, -MACHINE_GRANT_PREFIX_SUFFIX.length).trim()
+				: command;
+			return base.length > 0 && !SHELL_CONTROL.test(base);
+		},
+		{
+			message:
+				"Give one command without ; & | ` $ < > ( ) or a line break, such as `git status` or `git status:*`",
+		},
+	);
+
+export interface MachineGrantScope {
+	tool: MachineGrantTool;
+	command: string | null;
+	folder: string | null;
+}
+
+/** The grant as one rule, such as `run_command(git status:*)`. */
+export function machineGrantRule(grant: MachineGrantScope): string {
+	const inside = [grant.command, grant.folder && `folder ${grant.folder}`]
+		.filter(Boolean)
+		.join(", ");
+	return inside ? `${grant.tool}(${inside})` : grant.tool;
+}
+
+function commandCovered(pattern: string, command: string): boolean {
+	const wanted = command.trim();
+	if (!pattern.endsWith(MACHINE_GRANT_PREFIX_SUFFIX)) return wanted === pattern;
+	const base = pattern.slice(0, -MACHINE_GRANT_PREFIX_SUFFIX.length).trim();
+	if (SHELL_CONTROL.test(wanted)) return false;
+	return wanted === base || wanted.startsWith(`${base} `);
+}
+
+/**
+ * True when the grant covers this checked call. A command grant also covers
+ * reading and stopping the tedi's own background commands.
+ */
+export function machineGrantCovers(
+	grant: MachineGrantScope,
+	tool: string,
+	input: MachineToolInput,
+): boolean {
+	const control = isMachineCommandControl(tool);
+	const toolCovered =
+		grant.tool === tool ||
+		(grant.tool === MACHINE_GRANT_WRITE_TOOLS && isMachineWriteTool(tool)) ||
+		(grant.tool === "run_command" && control);
+	if (!toolCovered) return false;
+	// Reading or stopping names an earlier call; its owner is checked apart.
+	if (control) return true;
+	if (grant.folder !== null && input.folder !== grant.folder) return false;
+	if (grant.command !== null)
+		return (
+			tool === "run_command" &&
+			typeof input.command === "string" &&
+			commandCovered(grant.command, input.command)
+		);
+	return true;
+}
+
+export const MachineToolGrantSchema = z.object({
+	grantId: z.uuid(),
+	machine: MachineNameSchema,
+	tediId: z.string().min(1),
+	tool: MachineGrantToolSchema,
+	command: z.string().nullable(),
+	folder: z.string().nullable(),
+	/** The grant as one rule, such as `run_command(git status:*)`. */
+	rule: z.string(),
+	grantedBy: z.string(),
+	createdAt: z.iso.datetime(),
+	expiresAt: z.iso.datetime(),
+	revokedAt: z.iso.datetime().nullable(),
+	/** Neither revoked nor past `expiresAt`. */
+	active: z.boolean(),
+});
+export type MachineToolGrant = z.infer<typeof MachineToolGrantSchema>;
+
+export const ListMachineToolGrantsInputSchema = z.strictObject({
+	machine: MachineNameSchema.optional().describe(
+		"Only grants for this machine, named as `list_machines` returns it",
+	),
+	tediId: z.string().min(1).max(200).optional(),
+	includeInactive: z
+		.boolean()
+		.default(false)
+		.describe("Also list expired and revoked grants of the last 7 days"),
+});
+
+export const ListMachineToolGrantsResultSchema = z.object({
+	grants: z.array(MachineToolGrantSchema).max(200),
+});
+
+export const CreateMachineToolGrantInputSchema = z
+	.strictObject({
+		machine: MachineNameSchema.describe(
+			"The machine's name, as `list_machines` returns it",
+		),
+		tediId: z.string().min(1).max(200),
+		tool: MachineGrantToolSchema.describe(
+			"One machine tool, or write_tools for every tool that changes files or runs commands",
+		),
+		command: MachineGrantCommandSchema.optional().describe(
+			"For run_command only: the command, such as `git status`, or `git status:*` to allow arguments after it",
+		),
+		folder: MachineFolderNameSchema.optional().describe(
+			"Only calls in this approved folder",
+		),
+		durationMinutes: z
+			.number()
+			.int()
+			.min(1)
+			.max(MACHINE_GRANT_MAX_MINUTES)
+			.default(MACHINE_GRANT_DEFAULT_MINUTES),
+	})
+	.refine(
+		(input) => input.command === undefined || input.tool === "run_command",
+		{
+			message: "A command applies only to run_command",
+			path: ["command"],
+		},
+	);
+
+export const RevokeMachineToolGrantInputSchema = z.strictObject({
+	grantId: z.uuid(),
+});

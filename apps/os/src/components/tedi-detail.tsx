@@ -6,6 +6,7 @@ import {
 import { TediSetupChecklist } from "@/components/tedi-setup";
 import type { MachineCallsSearch } from "@/lib/machine-calls-search";
 import { MachineToolCallHistoryPanel } from "@/components/machine-activity";
+import { MachineGrantsPanel } from "@/components/machine-grants";
 import { TediCodeExecutions } from "@/components/tedi-code-executions";
 import { TediHealth } from "@/components/tedi-health";
 import { TediLearning } from "@/components/tedi-learning";
@@ -320,6 +321,7 @@ export function TediOverview({
 				search={machineCalls}
 				onSearchChange={onMachineCallsChange}
 			/>
+			<MachineGrantsPanel tediId={tediId} />
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Technical details</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>

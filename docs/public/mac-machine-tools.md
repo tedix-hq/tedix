@@ -141,6 +141,15 @@ For the organization-wide record of who did what, see
   approve it. Nothing runs until they do. Check this on your own Mac before you
   rely on it, because this approval path has not been confirmed in a live
   check yet.
+- **A grant lets one tedi skip the wait for one kind of call.** Under
+  **Machine grants**, in the Desktop app's This Mac settings (Advanced) or on a
+  tedi's page in Tedix OS, the Mac's owner can let one tedi use one tool on
+  that Mac for 2, 8 or 24 hours. For commands, name the command: `git status`
+  allows only that command, and `git status:*` also allows arguments, such as
+  `git status --short`. A command that chains or redirects, such as
+  `git status; rm -rf ~`, is never covered. Any other call still needs a chat
+  with you or your approval. The grant ends on its own, or when you select
+  **Revoke**. Organization owners and admins can see and revoke every grant.
 - **Refused actions stay refused.** The list above applies even when write
   tools are on. Those actions need you to do them yourself.
 - **Tedi approval rules still apply.** A tedi's changes to Work, workspaces and

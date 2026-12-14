@@ -148,6 +148,7 @@
 		"./queries/owned-channel-authorization": "./src/queries/owned-channel-authorization.ts",
 		"./queries/mcp-agent-lifecycle": "./src/queries/mcp-agent-lifecycle.ts",
 		"./queries/machines": "./src/queries/machines.ts",
+		"./queries/machine-grants": "./src/queries/machine-grants.ts",
 		"./queries/memory-audit": "./src/queries/memory-audit.ts",
 		"./queries/memory-graph/agent-lessons": "./src/queries/memory-graph/agent-lessons.ts",
 		"./queries/memory-graph/auto-linking": "./src/queries/memory-graph/auto-linking.ts",

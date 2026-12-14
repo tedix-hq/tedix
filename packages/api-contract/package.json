@@ -400,6 +400,7 @@
 		"./schemas/dispatcher-health": "./src/schemas/dispatcher-health.ts",
 		"./schemas/runner-throughput": "./src/schemas/runner-throughput.ts",
 		"./schemas/machines": "./src/schemas/machines.ts",
+		"./schemas/machine-grants": "./src/schemas/machine-grants.ts",
 		"./schemas/earned-delegation": "./src/schemas/earned-delegation.ts",
 		"./schemas/evaluation-context": "./src/schemas/evaluation-context.ts",
 		"./schemas/turn-execution-restriction": "./src/schemas/turn-execution-restriction.ts",

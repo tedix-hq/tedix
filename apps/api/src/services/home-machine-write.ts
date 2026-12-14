@@ -7,8 +7,6 @@ import {
 } from "@tedix/api-contract/schemas/machines";
 import { findHomeMachineWriteGrant } from "@tedix/db/queries/approval-reads";
 import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
-import { listMachineOwners } from "@tedix/db/queries/machines";
-import { getMemberByCanonicalUserId } from "@tedix/db/queries/organization-members";
 import { getOrganizationApprovalPolicy } from "@tedix/db/queries/os-approval-rules";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
@@ -18,25 +16,12 @@ import {
 	queueMachineToolCall,
 	type MachineCallRequest,
 } from "./machine-tool-calls";
+import { machineOwner } from "./machine-owner";
 import { readQueuedMachineCall } from "./organization-machine";
 import { sendPushToDevices, webPushKeys } from "./web-push";
 
 type Deps = Pick<BaseContext, "db" | "env">;
 const TTL_HOURS = 1;
-
-async function machineOwner(deps: Deps, orgId: string, machine: string) {
-	const owner = (await listMachineOwners(deps.db, { orgId })).get(
-		machine.toLowerCase(),
-	);
-	if (!owner?.startsWith("user:")) return undefined;
-	const member = await getMemberByCanonicalUserId(
-		deps.db,
-		orgId,
-		owner.slice(5),
-	);
-	if (member?.status === "active" && member.kind === "human" && member.userId)
-		return { id: member.userId, subject: member.descopeUserId };
-}
 
 export async function assertHomeMachineWriteOwner(
 	context: BaseContext,

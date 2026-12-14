@@ -92,6 +92,7 @@
 	"learning_interaction_events.idx_learning_event_decision_history_personal: expression or partial index must be ported by its lane",
 	"learning_interaction_events.idx_learning_event_decision_history_shared: expression or partial index must be ported by its lane",
 	"machine_tool_calls.chk_machine_tool_calls_bounds: check must be ported by its lane",
+	"machine_tool_grants.chk_machine_tool_grants_bounds: check must be ported by its lane",
 	"memory_facts.idx_memory_facts_org_recall_time: expression or partial index must be ported by its lane",
 	"memory_facts.idx_memory_facts_org_recall_until: expression or partial index must be ported by its lane",
 	"memory_facts.idx_memory_facts_org_confirmed_lessons: expression or partial index must be ported by its lane",

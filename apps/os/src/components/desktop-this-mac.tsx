@@ -24,6 +24,7 @@ import {
 	type PanelActionDesc,
 } from "@/lib/desktop-panel";
 import { SessionsPanel } from "./desktop-sessions-panel";
+import { MachineGrantsPanel } from "./machine-grants";
 import {
 	CopyButton,
 	FailNote,
@@ -476,6 +477,9 @@ export function ThisMacBody({
 			</PanelGroup>
 
 			<SettingsDisclosure label="Advanced">
+				{serving !== undefined && status.machineName ? (
+					<MachineGrantsPanel machine={status.machineName} />
+				) : null}
 				{(serving !== undefined ||
 					(organizations && status.runners.length > 0) ||
 					attention.length > 0 ||

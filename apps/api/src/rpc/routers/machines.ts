@@ -21,8 +21,19 @@ import {
 } from "@tedix/api-contract/schemas/machines";
 import {
 	isMachineReporter,
+	listMachines,
 	listMachineToolCallsInRange,
 } from "@tedix/db/queries/machines";
+import {
+	createMachineToolGrant,
+	getMachineToolGrant,
+	listMachineToolGrants,
+	revokeMachineToolGrant,
+} from "@tedix/db/queries/machine-grants";
+import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
+import { toMachineToolGrant } from "../../services/machine-grants";
+import { machineOwner } from "../../services/machine-owner";
 import {
 	readStoredMachineToolInput,
 	runMachineClaimRound,
@@ -343,6 +354,197 @@ const restoreStateProcedure = os.restoreState
 		});
 	});
 
+/**
+ * A person signed in to their own session. Grants are made and revoked only
+ * by people: a tedi, an external agent or a forwarded agent call is refused.
+ */
+async function machineGrantPerson(context: BaseContext, orgId: string) {
+	if (
+		context.authType !== "user" ||
+		typeof context.user?.sub !== "string" ||
+		context.tediId ||
+		context.externalAgentPrincipalId ||
+		context.ownerHostSessionId ||
+		context.browserAgentSeat
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Machine grants are made and revoked only by a signed-in member",
+		);
+	const membership = await verifiedActiveUserMembership(context, orgId);
+	return {
+		id: membership.userId,
+		subject: context.user.sub,
+		admin: membership.role === "owner" || membership.role === "admin",
+	};
+}
+
+const listGrantsProcedure = os.listGrants
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The handler lists grants only for machines the signed-in member owns, or every grant for an owner or admin",
+			},
+			"mcp:work.read",
+		),
+	)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const person = await machineGrantPerson(context, orgId);
+		const at = new Date().toISOString();
+		const rows = await listMachineToolGrants(context.db, {
+			orgId,
+			at,
+			...(input.tediId === undefined ? {} : { granteeId: input.tediId }),
+			...(input.includeInactive
+				? {
+						endedSince: new Date(
+							Date.parse(at) - MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS,
+						).toISOString(),
+					}
+				: {}),
+		});
+		const wanted = input.machine?.toLowerCase();
+		const named = rows.filter(
+			(row) =>
+				row.granteeType === "tedi" &&
+				(wanted === undefined || row.machineName.toLowerCase() === wanted),
+		);
+		const owned = new Set<string>();
+		if (!person.admin)
+			for (const name of new Set(
+				named.map((row) => row.machineName.toLowerCase()),
+			))
+				if ((await machineOwner(context, orgId, name))?.id === person.id)
+					owned.add(name);
+		return {
+			grants: named
+				.filter(
+					(row) => person.admin || owned.has(row.machineName.toLowerCase()),
+				)
+				.map((row) => toMachineToolGrant(row, at)),
+		};
+	});
+
+const createGrantProcedure = os.createGrant
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only the signed-in member who owns the machine may grant a tedi a tool on it; the handler checks it",
+			},
+			"mcp:work.write",
+		),
+	)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const person = await machineGrantPerson(context, orgId);
+		const wanted = input.machine.toLowerCase();
+		const machine = (await listMachines(context.db, { orgId })).find(
+			(candidate) => candidate.machineName.toLowerCase() === wanted,
+		);
+		if (!machine)
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				`No machine named "${input.machine}" reports to this organization`,
+			);
+		const owner = await machineOwner(context, orgId, machine.machineName);
+		if (owner?.id !== person.id || owner.subject !== person.subject)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the signed-in owner of this machine can grant tools on it",
+			);
+		const tedi = await getTediByIdForOrganization(
+			context.db,
+			input.tediId,
+			orgId,
+		);
+		if (!tedi || tedi.retiredAt !== null)
+			throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+		const createdAt = new Date();
+		const row = await createMachineToolGrant(context.db, {
+			id: crypto.randomUUID(),
+			orgId,
+			machineName: machine.machineName,
+			granteeType: "tedi",
+			granteeId: tedi.id,
+			tool: input.tool,
+			command: input.command ?? null,
+			folder: input.folder ?? null,
+			grantedBy: person.id,
+			createdAt: createdAt.toISOString(),
+			expiresAt: new Date(
+				createdAt.getTime() + input.durationMinutes * 60_000,
+			).toISOString(),
+		});
+		const grant = toMachineToolGrant(row);
+		await insertAuditEvent(context.db, {
+			organizationId: orgId,
+			actorId: person.id,
+			actorType: "user",
+			action: "machine_grant.created",
+			resourceType: "machine_tool_grant",
+			resourceId: row.id,
+			metadata: {
+				machine: row.machineName,
+				tediId: row.granteeId,
+				rule: grant.rule,
+				expiresAt: row.expiresAt,
+			},
+		});
+		return grant;
+	});
+
+const revokeGrantProcedure = os.revokeGrant
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only the machine's signed-in owner or an organization owner or admin may revoke its grants; the handler checks it",
+			},
+			"mcp:work.write",
+		),
+	)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const orgId = context.organizationId;
+		const person = await machineGrantPerson(context, orgId);
+		const existing = await getMachineToolGrant(context.db, {
+			orgId,
+			id: input.grantId,
+		});
+		if (
+			!existing ||
+			(!person.admin &&
+				(await machineOwner(context, orgId, existing.machineName))?.id !==
+					person.id)
+		)
+			throw createError(ErrorCodes.NOT_FOUND, "Machine grant not found");
+		const at = new Date().toISOString();
+		const row = await revokeMachineToolGrant(context.db, {
+			orgId,
+			id: existing.id,
+			revokedBy: person.id,
+			at,
+		});
+		if (!row)
+			throw createError(ErrorCodes.NOT_FOUND, "Machine grant not found");
+		if (row.revokedAt === at && row.revokedBy === person.id)
+			await insertAuditEvent(context.db, {
+				organizationId: orgId,
+				actorId: person.id,
+				actorType: "user",
+				action: "machine_grant.revoked",
+				resourceType: "machine_tool_grant",
+				resourceId: row.id,
+				metadata: { machine: row.machineName, tediId: row.granteeId },
+			});
+		return toMachineToolGrant(row, at);
+	});
+
 export const machinesContractRouter = os.router({
 	list: listProcedure,
 	requestToolCall: requestToolCallProcedure,
@@ -351,4 +553,7 @@ export const machinesContractRouter = os.router({
 	claimToolCalls: claimToolCallsProcedure,
 	exportState: exportStateProcedure,
 	restoreState: restoreStateProcedure,
+	listGrants: listGrantsProcedure,
+	createGrant: createGrantProcedure,
+	revokeGrant: revokeGrantProcedure,
 });

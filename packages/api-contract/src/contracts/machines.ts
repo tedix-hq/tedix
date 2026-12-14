@@ -15,6 +15,13 @@ import {
 	RestoreMachineStateInputSchema,
 	RestoreMachineStateResultSchema,
 } from "../schemas/machines";
+import {
+	CreateMachineToolGrantInputSchema,
+	ListMachineToolGrantsInputSchema,
+	ListMachineToolGrantsResultSchema,
+	MachineToolGrantSchema,
+	RevokeMachineToolGrantInputSchema,
+} from "../schemas/machine-grants";
 
 export const machinesContract = oc
 	.route({ tags: ["machines"], prefix: "/machines" })
@@ -88,6 +95,36 @@ export const machinesContract = oc
 			})
 			.input(RestoreMachineStateInputSchema)
 			.output(RestoreMachineStateResultSchema),
+		listGrants: oc
+			.route({
+				method: "GET",
+				path: "/grants",
+				summary: "List machine grants",
+				description:
+					"List the standing grants that let a tedi use a tool on a machine without asking each time, such as run_command(git status:*), with when each one ends. A machine's owner sees the grants for their machines; an organization owner or admin sees every grant.",
+			})
+			.input(ListMachineToolGrantsInputSchema)
+			.output(ListMachineToolGrantsResultSchema),
+		createGrant: oc
+			.route({
+				method: "POST",
+				path: "/grants",
+				summary: "Grant a tedi a machine tool",
+				description:
+					"Let one tedi use one tool on one machine for a limited time, two hours unless another duration is given and at most 24 hours. Narrow it to one approved folder and, for run_command, one command: `git status` runs only that, `git status:*` also takes arguments, and never a command with ; & | ` $ < > ( ). Only the machine's signed-in owner can grant. The machine must still accept the tool.",
+			})
+			.input(CreateMachineToolGrantInputSchema)
+			.output(MachineToolGrantSchema),
+		revokeGrant: oc
+			.route({
+				method: "POST",
+				path: "/grants/{grantId}/revoke",
+				summary: "Revoke a machine grant",
+				description:
+					"End a machine grant now. The machine's owner, or an organization owner or admin, can revoke it. Calls already queued still run.",
+			})
+			.input(RevokeMachineToolGrantInputSchema)
+			.output(MachineToolGrantSchema),
 	});
 
 export type MachinesContract = typeof machinesContract;

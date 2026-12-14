@@ -11,6 +11,7 @@ import {
 	MACHINE_TOOL_CALL_STATUS_VALUES,
 	MACHINE_STORED_TOOL_NAMES,
 } from "@tedix/api-contract/schemas/machines";
+import { MACHINE_GRANT_TOOL_VALUES } from "@tedix/api-contract/schemas/machine-grants";
 import { organizations } from "./organizations";
 
 /** Last successful tool-queue poll per machine, keyed by its lowercase name. */
@@ -84,3 +85,52 @@ export const machineToolCalls = sqliteTable(
 
 export type MachineToolCallRow = typeof machineToolCalls.$inferSelect;
 export type NewMachineToolCallRow = typeof machineToolCalls.$inferInsert;
+
+/**
+ * A standing grant from a machine's owner: one tedi may use one tool (or
+ * every write tool) on that machine until `expiresAt`, optionally only in one
+ * approved folder and, for `run_command`, only one command or command prefix.
+ */
+export const machineToolGrants = sqliteTable(
+	"machine_tool_grants",
+	{
+		id: text("id").primaryKey(),
+		orgId: text("org_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		/** As the machine reports it; matched without regard to case. */
+		machineName: text("machine_name").notNull(),
+		granteeType: text("grantee_type", {
+			enum: MACHINE_TOOL_CALL_REQUESTER_TYPE_VALUES,
+		}).notNull(),
+		granteeId: text("grantee_id").notNull(),
+		tool: text("tool", { enum: MACHINE_GRANT_TOOL_VALUES }).notNull(),
+		command: text("command"),
+		folder: text("folder"),
+		/** The machine owner's user id when the grant was made. */
+		grantedBy: text("granted_by").notNull(),
+		createdAt: text("created_at").notNull(),
+		expiresAt: text("expires_at").notNull(),
+		revokedAt: text("revoked_at"),
+		revokedBy: text("revoked_by"),
+	},
+	(table) => [
+		index("idx_machine_tool_grants_grantee").on(
+			table.orgId,
+			table.granteeType,
+			table.granteeId,
+			table.expiresAt,
+		),
+		index("idx_machine_tool_grants_org_expires").on(
+			table.orgId,
+			table.expiresAt,
+		),
+		check(
+			"chk_machine_tool_grants_bounds",
+			sql`(${table.command} IS NULL OR length(${table.command}) <= 500)
+				AND (${table.folder} IS NULL OR length(${table.folder}) <= 40)`,
+		),
+	],
+);
+
+export type MachineToolGrantRow = typeof machineToolGrants.$inferSelect;

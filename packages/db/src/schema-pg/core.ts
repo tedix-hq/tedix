@@ -5915,6 +5915,40 @@ export const machineToolCalls = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const machineToolGrants = pgTable(
+	"machine_tool_grants",
+	{
+		id: text("id").primaryKey(),
+		orgId: text("org_id").notNull(),
+		machineName: text("machine_name").notNull(),
+		granteeType: text("grantee_type").notNull(),
+		granteeId: text("grantee_id").notNull(),
+		tool: text("tool").notNull(),
+		command: text("command"),
+		folder: text("folder"),
+		grantedBy: text("granted_by").notNull(),
+		createdAt: text("created_at").notNull(),
+		expiresAt: text("expires_at").notNull(),
+		revokedAt: text("revoked_at"),
+		revokedBy: text("revoked_by"),
+	},
+	(t) => [
+		index("idx_machine_tool_grants_grantee").on(
+			t["orgId"],
+			t["granteeType"],
+			t["granteeId"],
+			t["expiresAt"],
+		),
+		index("idx_machine_tool_grants_org_expires").on(t["orgId"], t["expiresAt"]),
+		foreignKey({
+			name: "machine_tool_grants_org_id_organizations_id_fk",
+			columns: [t["orgId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const machineToolPolls = pgTable(
 	"machine_tool_polls",
 	{
@@ -16319,6 +16353,7 @@ const tablesByName = new Map<string, PgTable>([
 	],
 	[getTableName(machineProviderProbeResults), machineProviderProbeResults],
 	[getTableName(machineToolCalls), machineToolCalls],
+	[getTableName(machineToolGrants), machineToolGrants],
 	[getTableName(machineToolPolls), machineToolPolls],
 	[getTableName(mcpConsentGrants), mcpConsentGrants],
 	[getTableName(mcpConsentPending), mcpConsentPending],
