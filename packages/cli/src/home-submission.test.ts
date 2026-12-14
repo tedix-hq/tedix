@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import type { AskHomeInput, McpCallOptions } from "./home-client";
+import type { McpCallOptions } from "./home-client";
+import type { AskHomeInput } from "./home-client-home-api";
 import { askHomeOnce } from "./home-submission";
 
 const timers: ReturnType<typeof setTimeout>[] = [];

@@ -19,7 +19,7 @@ import {
 	isSettledHomeStatus,
 	settledStatusFromTerminal,
 } from "./home-payload";
-import { type ReadHomeRunEventsInput } from "./home-client";
+import type { ReadHomeRunEventsInput } from "./home-client-home-api";
 import { beginFileLock } from "./local-file-lock";
 import type { RawMcpClient } from "./mcp-call";
 import { parseServerResponse } from "./server-response";

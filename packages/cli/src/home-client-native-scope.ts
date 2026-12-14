@@ -22,8 +22,8 @@ import {
 import type {
 	createCliRequestTrace,
 	TedixHomeClientOptions,
-	McpCallOptions,
-} from "./home-client";
+} from "./home-client-transport";
+import type { McpCallOptions } from "./home-client";
 import { parseMcpResponsePayload } from "./home-payload";
 import { CLI_VERSION } from "./shared";
 

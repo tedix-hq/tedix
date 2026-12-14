@@ -1,21 +1,16 @@
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import type {
-	TedixHomeClient,
-	McpCallOptions,
-	ReadHomeMessagesInput,
-	ReadHomeRunSetInput,
-	ListHomeConversationsInput,
-	ListKernelTraceBundlesInput,
-	ReadChildRunEvidenceInput,
-	ReadChildRunTreeInput,
-	ReadHomeRunEventsInput,
-} from "./home-client";
+import type { TedixHomeClient, McpCallOptions } from "./home-client";
+import type { HomeClientTransport } from "./home-client-transport";
+import { McpCreateTaskResultSchema } from "@tedix/api-contract/schemas/mcp-tasks";
+import { McpTaskResponseError } from "@tedix/mcp-shared/task-polling";
 import {
 	normalizeCodeResult,
 	resolveCodeResult as resolveGatewayCodeResult,
 } from "./code-result";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
+	homePayloadFromTask,
+	unwrapToolResult,
 	type HomeRunEventsPage,
 	HOME_RUN_EVENTS_START,
 	HOME_RUN_EVENTS_PAGE,
@@ -24,10 +19,72 @@ import {
 	parseHomeRunEventsPage,
 } from "./home-payload";
 
-type CodeReadClient = Pick<TedixHomeClient, "callTool">;
+export interface AskHomeInput {
+	content: string;
+	conversationId: string;
+	delegateToTediId?: string;
+	/** Exact verify command the delegated tedi must run and quote before it reports. */
+	verifyCommand?: string;
+	metadata?: Record<string, unknown>;
+}
+
+export interface ReadHomeMessagesInput {
+	conversationId: string;
+	cursor?: string;
+	limit?: number;
+}
+
+export interface ReadHomeRunSetInput {
+	conversationId: string;
+	limit?: number;
+}
+
+export interface ListHomeConversationsInput {
+	channel?: string;
+	cursor?: string;
+	includeArchived?: boolean;
+	limit?: number;
+	search?: string;
+}
+
+export interface ListKernelTraceBundlesInput {
+	harnessVersionId?: string;
+	limit?: number;
+	runId?: string;
+}
+
+export interface ReadChildRunEvidenceInput {
+	artifactLimit?: number;
+	childRunId: string;
+	delegatedTediId: string;
+	limit?: number;
+}
+
+export interface ReadChildRunTreeInput {
+	conversationId: string;
+	limit?: number;
+}
+
+export interface ReadHomeRunEventsInput {
+	childRunId?: string;
+	delegatedTediId?: string;
+	homeRunId: string;
+	/** Array-index resume cursor as a string. Omit or "0" reads from the start. */
+	offset?: string;
+	/** Long-poll hint in milliseconds. The server returns sooner when new events arrive. */
+	waitMs?: number;
+	/** Maximum events in one page. Bounded so the gateway does not truncate the result. */
+	limit?: number;
+}
+
+type HomeToolClient = Pick<TedixHomeClient, "callTool">;
+type WithDestructiveApproval = (
+	reason: string,
+	call: () => Promise<unknown>,
+) => Promise<unknown>;
 
 export async function callHomeTool(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	toolName: string,
 	args: Record<string, unknown>,
 	options: McpCallOptions = {},
@@ -49,7 +106,7 @@ export async function callHomeTool(
  * Only a result the gateway could not keep stays `truncated: true`, and the
  * callers above then shrink their page as before.
  */
-async function resolveCodeResult(this: CodeReadClient, payload: unknown) {
+async function resolveCodeResult(this: HomeToolClient, payload: unknown) {
 	return resolveGatewayCodeResult(
 		(source) => this.callTool("code", { code: source }, { retryable: true }),
 		payload,
@@ -57,7 +114,7 @@ async function resolveCodeResult(this: CodeReadClient, payload: unknown) {
 }
 
 export async function readHomeRun(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	homeRunId: string,
 	signal?: AbortSignal,
 ): Promise<unknown> {
@@ -75,7 +132,7 @@ export async function readHomeRun(
  * gateway without the projection still answers with the full read.
  */
 export async function readHomeRunSummary(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	homeRunId: string,
 ): Promise<unknown> {
 	const full = async () => {
@@ -119,7 +176,7 @@ export async function readHomeRunSummary(
  * fit (one message with a very long answer can be over budget on its own).
  */
 export async function readHomeMessages(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	input: ReadHomeMessagesInput,
 ): Promise<unknown> {
 	let limit = Math.max(1, input.limit ?? HOME_MESSAGES_PAGE);
@@ -160,7 +217,7 @@ export async function readHomeMessages(
  * return the unwrapped `{ runSet }` payload rather than the gateway envelope.
  */
 export async function readHomeRunSet(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	input: ReadHomeRunSetInput,
 ): Promise<unknown> {
 	let limit = Math.max(1, input.limit ?? HOME_RUN_SET_PAGE);
@@ -186,7 +243,7 @@ export async function readHomeRunSet(
 }
 
 export async function readHomeConversationTitle(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	conversationId: string,
 ): Promise<string | undefined> {
 	let cursor: string | undefined;
@@ -214,7 +271,7 @@ export async function readHomeConversationTitle(
 }
 
 export async function listHomeConversations(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	input: ListHomeConversationsInput,
 ): Promise<unknown> {
 	return callHomeTool.call(
@@ -232,7 +289,7 @@ export async function listHomeConversations(
 }
 
 export async function readDelegatedTediTraces(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	input: {
 		tediId: string;
 		runId?: string;
@@ -252,7 +309,7 @@ export async function readDelegatedTediTraces(
 }
 
 export async function listKernelTraceBundles(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	input: ListKernelTraceBundlesInput,
 ): Promise<unknown> {
 	return callHomeTool.call(
@@ -270,7 +327,7 @@ export async function listKernelTraceBundles(
 }
 
 export async function readHomeTrace(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	homeRunId: string,
 ): Promise<unknown> {
 	return callHomeTool.call(
@@ -282,7 +339,7 @@ export async function readHomeTrace(
 }
 
 export async function readChildRunEvidence(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	input: ReadChildRunEvidenceInput,
 ): Promise<unknown> {
 	return callHomeTool.call(
@@ -306,7 +363,7 @@ export async function readChildRunEvidence(
  * the page while the gateway still truncates it.
  */
 export async function readChildRunTree(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	input: ReadChildRunTreeInput,
 ): Promise<unknown> {
 	let limit = input.limit ? Math.max(1, input.limit) : undefined;
@@ -335,7 +392,7 @@ export async function readChildRunTree(
 }
 
 export async function readHomeRunEvents(
-	this: CodeReadClient,
+	this: HomeToolClient,
 	input: ReadHomeRunEventsInput,
 	signal?: AbortSignal,
 ): Promise<HomeRunEventsPage> {
@@ -388,4 +445,175 @@ export async function readHomeRunEvents(
 		}
 		limit = Math.max(1, Math.floor(limit / 2));
 	}
+}
+
+export async function askHome(
+	transport: Pick<HomeClientTransport, "rawCall">,
+	input: AskHomeInput,
+	options: McpCallOptions = {},
+): Promise<unknown> {
+	const result = await transport.rawCall(
+		"ask",
+		{
+			content: input.content,
+			conversationId: input.conversationId,
+			...(input.delegateToTediId
+				? { delegateToTediId: input.delegateToTediId }
+				: {}),
+			...(input.verifyCommand ? { verifyCommand: input.verifyCommand } : {}),
+			...(input.metadata ? { metadata: input.metadata } : {}),
+		},
+		options,
+	);
+	if (isRecord(result) && result.resultType === "task") {
+		const task = McpCreateTaskResultSchema.safeParse(result);
+		if (!task.success) {
+			throw new McpTaskResponseError("tools/call ask", task.error.issues);
+		}
+		// A native Task response is already the durable acknowledgement. Do not
+		// hide it behind a second Code Mode read: that recreates the blocking
+		// request the Tasks extension is designed to avoid and can lose the only
+		// authoritative run id when the follow-up request times out.
+		// The create acknowledgement can race Home's persist-first run envelope:
+		// that row may already say `completed` before the asynchronous turn body
+		// has stored its answer. Always enter the tasks/get poll path once so the
+		// task handler's durable completion fence owns terminality.
+		return homePayloadFromTask({ ...task.data, status: "working" });
+	}
+	return unwrapToolResult(result, "ask");
+}
+
+export async function renameConversation(
+	this: HomeToolClient,
+	input: {
+		conversationId: string;
+		title: string;
+	},
+): Promise<unknown> {
+	return callHomeTool.call(this, "rename_conversation", {
+		conversationId: input.conversationId,
+		title: input.title,
+	});
+}
+
+export async function pinConversation(
+	this: HomeToolClient,
+	input: {
+		conversationId: string;
+		pinned: boolean;
+	},
+): Promise<unknown> {
+	return callHomeTool.call(this, "pin_conversation", {
+		conversationId: input.conversationId,
+		pinned: input.pinned,
+	});
+}
+
+export async function deleteConversation(
+	this: HomeToolClient,
+	input: {
+		conversationId: string;
+	},
+): Promise<unknown> {
+	return callHomeTool.call(this, "delete_conversation", {
+		conversationId: input.conversationId,
+		confirmDestructive: true,
+		reason: `CLI delete command for ${input.conversationId}`,
+	});
+}
+
+/**
+ * Run a Code Mode snippet on the gateway's single `code` tool. `source` is a
+ * JS async function (e.g. `async () => await discover.search({ query })`)
+ * executed in the gateway's V8 sandbox against the org's namespaced tool
+ * providers. Returns the unwrapped result, or throws if the code errored.
+ */
+export async function runCode(
+	this: HomeToolClient,
+	source: string,
+): Promise<unknown> {
+	return this.callTool("code", { code: source });
+}
+
+/**
+ * Run one Code Mode snippet that is expected to invoke a destructive tool.
+ *
+ * The explicit reason exists only for this serialized call, so the MCP
+ * connection's elicitation handler cannot accidentally approve an unrelated
+ * concurrent request.
+ */
+export async function runCodeWithDestructiveApproval(
+	this: HomeToolClient,
+	withDestructiveApproval: WithDestructiveApproval,
+	source: string,
+	reason: string,
+): Promise<unknown> {
+	return withDestructiveApproval(reason, () =>
+		this.callTool(
+			"code",
+			{ code: source },
+			{ destructiveApprovalReason: reason },
+		),
+	);
+}
+
+export async function respondHomeApproval(
+	this: HomeToolClient,
+	input: {
+		homeRunId: string;
+		decision: "approve" | "reject";
+		note?: string;
+	},
+): Promise<unknown> {
+	return callHomeTool.call(this, "respond_home_approval", {
+		runId: input.homeRunId,
+		decision: input.decision,
+		...(input.note ? { note: input.note } : {}),
+	});
+}
+
+export async function retryDelegation(
+	this: HomeToolClient,
+	workItemId: string,
+): Promise<unknown> {
+	return callHomeTool.call(this, "retry_delegation", { workItemId });
+}
+
+export async function cancelHomeRun(
+	this: HomeToolClient,
+	withDestructiveApproval: WithDestructiveApproval,
+	input: {
+		homeRunId: string;
+		reason?: string;
+	},
+): Promise<unknown> {
+	const reason = input.reason?.trim();
+	if (!reason) {
+		throw new Error("A cancellation reason is required");
+	}
+	return withDestructiveApproval(reason, () =>
+		callHomeTool.call(
+			this,
+			"cancel_home_run",
+			{
+				confirmDestructive: true,
+				runId: input.homeRunId,
+				reason,
+			},
+			{ destructiveApprovalReason: reason },
+		),
+	);
+}
+
+export async function steerHomeRun(
+	this: HomeToolClient,
+	input: {
+		homeRunId: string;
+		instruction: string;
+	},
+): Promise<unknown> {
+	return callHomeTool.call(this, "steer_home_run", {
+		runId: input.homeRunId,
+		instruction: input.instruction,
+	});
 }

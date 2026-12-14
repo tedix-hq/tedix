@@ -1,5 +1,6 @@
 import { isAuthError, isRecoverableTurnError } from "./operator/runtime-errors";
-import { type AskHomeInput, type TedixHomeClient } from "./home-client";
+import type { TedixHomeClient } from "./home-client";
+import type { AskHomeInput } from "./home-client-home-api";
 import {
 	type HomeRunSummary,
 	latestRunFromSet,

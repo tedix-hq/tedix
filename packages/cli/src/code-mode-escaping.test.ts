@@ -1,5 +1,5 @@
 import { expect, it, spyOn } from "bun:test";
-import { callHomeTool } from "./home-client-code-reads";
+import { callHomeTool } from "./home-client-home-api";
 import { parseOptions } from "./options";
 import { runSkillCommand, type SkillContext } from "./skill";
 
