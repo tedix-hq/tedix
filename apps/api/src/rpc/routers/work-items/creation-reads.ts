@@ -520,6 +520,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 					input?.readiness !== undefined,
 				counts: input?.includeReadiness === true,
 				reasonCounts: input?.includeReadiness === true,
+				includeCapabilityBlockers: input?.includeCapabilityBlockers,
 				groupReadyByProject: input?.groupReadyByProject,
 			},
 		);
@@ -1012,6 +1013,8 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 				filter: input.readiness,
 				rows: withReadiness,
 				reasonCounts: input.includeReadinessReasons,
+				includeCapabilityBlockers:
+					input.view === "board" && input.includeCapabilityBlockers,
 				// Counting evaluates every accepted match, so only accepted lists pay for it.
 				counts:
 					withReadiness &&

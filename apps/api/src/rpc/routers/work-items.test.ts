@@ -1323,6 +1323,45 @@ describe("bounded CLI projections", () => {
 				reason: "Waiting for an executor with inventory access",
 			},
 		});
+		// Backward compatibility: the first row has a structured blocker and
+		// a recorded wait; the second still has only the legacy reason.
+		sqlite
+			.prepare("UPDATE work_items SET work_kind='coding' WHERE id IN (?, ?)")
+			.run(ids[0], ids[1]);
+		sqlite
+			.prepare(`UPDATE work_items SET metadata=json_set(metadata,
+				'$.runBlock.capability', 'inventory access',
+				'$.runBlock.firstBlockedAt', '2026-08-21T00:00:00.000Z',
+				'$.runBlock.settledAt', '2026-08-22T00:00:00.000Z') WHERE id=?`)
+			.run(ids[0]);
+		for (const report of [
+			await c.list({
+				readiness: "ready",
+				includeCapabilityBlockers: true,
+				limit: 1,
+			}),
+			await c.listCliProjection({
+				view: "board",
+				disposition: "accepted",
+				workKind: "coding",
+				includeCapabilityBlockers: true,
+				limit: 1,
+			}),
+		]) {
+			expect(report).toMatchObject({
+				readinessCounts: {
+					capabilityBlockers: [
+						{
+							capability: "inventory access",
+							count: 2,
+							oldestWaitSince: "2026-08-21T00:00:00.000Z",
+							workItemId: ids[0],
+							grantPath: expect.stringContaining("connection owner"),
+						},
+					],
+				},
+			});
+		}
 	});
 	it("groups the total ready count by project before paging", async () => {
 		const objectiveId = "00000000-0000-4000-8000-000000000020";

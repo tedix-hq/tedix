@@ -141,7 +141,20 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 	client.setQueryData(workDashboardReadyQueryOptions({ projectId }).queryKey, {
 		data: [],
 		pagination: { total: 4, limit: 1, offset: 0, hasMore: true },
-		readinessCounts: { ready: 4, notReady: 13, truncated: false },
+		readinessCounts: {
+			ready: 4,
+			notReady: 13,
+			truncated: false,
+			capabilityBlockers: [
+				{
+					capability: "work.scope authorization",
+					count: 3,
+					oldestWaitSince: oldDate,
+					workItemId: projectId,
+					grantPath: "Work owner: revise and accept the Work scope.",
+				},
+			],
+		},
 	});
 	const host = document.createElement("div");
 	const root = createRoot(host);
@@ -189,6 +202,19 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 			project: projectId,
 		});
 		expect(ready.parentElement?.nextElementSibling?.textContent).toBe("4");
+		const blockers = host.querySelector(
+			'section[aria-labelledby="dash-capability-blockers"]',
+		);
+		expect(blockers?.textContent).toContain(
+			"work.scope authorization · 3 items",
+		);
+		expect(blockers?.textContent).toContain("Oldest recorded wait:");
+		expect(blockers?.textContent).toContain(
+			"Work owner: revise and accept the Work scope.",
+		);
+		expect(blockers?.querySelector("a")?.getAttribute("href")).toBe(
+			`/work/items/${projectId}`,
+		);
 
 		const stuck = host.querySelector('section[aria-labelledby="dash-stuck"]')!;
 		const reason = (label: string) =>

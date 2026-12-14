@@ -8,6 +8,7 @@ import {
 	WorkItemVerificationResultSchema,
 } from "@tedix/api-contract/schemas/work-items";
 import { WorkItemRiskLevelSchema } from "@tedix/api-contract/schemas/work-item-fields";
+import { WorkListReadinessCountsSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { dim, green } from "./format";
 import { stripControlChars } from "./terminal";
@@ -23,7 +24,11 @@ import {
 	workExecutorReferenceArg,
 } from "./work-identity";
 import { listLedgerPage } from "./work-ledger-queries";
-import { projectArg, resolveWorkItemId } from "./work-list-queries";
+import {
+	listWorkItems,
+	projectArg,
+	resolveWorkItemId,
+} from "./work-list-queries";
 import { boardCall } from "./work-native";
 import {
 	fail,
@@ -401,7 +406,45 @@ export async function workReadiness(
 	ctx: WorkContext,
 	id: string,
 ): Promise<number> {
-	if (!id) throw new Error("work readiness requires a work item id");
+	if (!id) {
+		const scope = projectArg(ctx.work.project);
+		const call = await listWorkItems(ctx, {
+			...scope,
+			disposition: "accepted",
+			workKind: "coding",
+			includeCapabilityBlockers: true,
+			limit: 1,
+		});
+		if (call.error)
+			return fail(
+				ctx,
+				call.error,
+				`Could not read coding Work readiness: ${call.error.message}`,
+			);
+		const counts = WorkListReadinessCountsSchema.safeParse(
+			isRecord(call.value) ? call.value.readinessCounts : undefined,
+		);
+		if (!counts.success || !counts.data.capabilityBlockers)
+			throw new Error(
+				"This server did not return capability blockers for coding Work.",
+			);
+		const { capabilityBlockers, truncated } = counts.data;
+		return ok(ctx, { ...scope, capabilityBlockers, truncated }, () => {
+			console.log("Capabilities blocking coding Work");
+			if (truncated)
+				console.log("Partial results: first 500 accepted coding items.");
+			if (!capabilityBlockers.length)
+				console.log("No recorded capability blockers.");
+			for (const group of capabilityBlockers) {
+				console.log(
+					`  ${stripControlChars(group.capability)} · ${group.count} ${group.count === 1 ? "item" : "items"} · oldest recorded wait since ${group.oldestWaitSince ?? "unknown"}`,
+				);
+				console.log(
+					`    ${stripControlChars(group.grantPath)} Work: ${group.workItemId}`,
+				);
+			}
+		});
+	}
 	id = await resolveWorkItemId(ctx, id);
 	const call = await boardCall(ctx, "work.get_work_item_readiness", { id });
 	if (call.error)

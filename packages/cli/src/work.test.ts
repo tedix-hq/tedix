@@ -632,6 +632,43 @@ test("work list ends with reason totals even when more rows are available", asyn
 	);
 });
 
+test("work readiness without an item reports grouped blockers for the project", async () => {
+	const group = {
+		capability: "work.scope authorization",
+		count: 2,
+		oldestWaitSince: "2026-08-21T00:00:00.000Z",
+		workItemId: ITEM,
+		grantPath: "Work owner: revise and accept the Work scope.",
+	};
+	const { ctx, sources } = makeContext(
+		{ project: ITEM },
+		undefined,
+		() => ({
+			view: "board",
+			data: [],
+			pagination: { limit: 1, offset: 0, total: 0, hasMore: false },
+			readinessCounts: {
+				ready: 4,
+				notReady: 2,
+				truncated: false,
+				capabilityBlockers: [group],
+			},
+		}),
+		{ json: true },
+	);
+	const { code, out, err } = await capture("readiness", ctx);
+	expect(code).toBe(0);
+	expect(err).toEqual([]);
+	expect(JSON.parse(out[0]!)).toEqual({
+		projectId: ITEM,
+		capabilityBlockers: [group],
+		truncated: false,
+	});
+	expect(sources[0]).toContain(`"projectId":"${ITEM}"`);
+	expect(sources[0]).toContain('"includeCapabilityBlockers":true');
+	expect(sources[0]).toContain('"workKind":"coding"');
+});
+
 test.each([
 	[1.23, "$1.23"],
 	[null, "cost unknown"],

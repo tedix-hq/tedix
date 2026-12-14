@@ -269,6 +269,12 @@ export const workItemsContract = oc
 							.describe(
 								"Add each accepted row's readiness (the `work readiness` result and its one-line reason) and, on the first page, readinessCounts (ready, notReady and notReadyByReason) over the accepted Work these filters select. With projectId and disposition accepted this answers a project's readiness by reason in one call.",
 							),
+						includeCapabilityBlockers: z
+							.boolean()
+							.optional()
+							.describe(
+								"On the first page, include the capability blocker groups for accepted coding Work in readinessCounts.",
+							),
 						includeDelivery: z.boolean().optional(),
 						includeCost: z
 							.boolean()

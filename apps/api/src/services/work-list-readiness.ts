@@ -3,6 +3,7 @@ import {
 	type ListWorkItemsPageOptions,
 } from "@tedix/db/queries/work-items/work-item-reads";
 import {
+	groupWorkCapabilityBlockers,
 	readWorkListReadiness,
 	scanWorkListReadiness,
 	type WorkListReadinessFilter,
@@ -25,6 +26,7 @@ export async function readWorkListPage(
 		rows: boolean;
 		counts: boolean;
 		reasonCounts?: boolean;
+		includeCapabilityBlockers?: boolean;
 		groupReadyByProject?: boolean;
 	},
 ) {
@@ -36,15 +38,22 @@ export async function readWorkListPage(
 	const scan =
 		request.filter ||
 		request.waitingFor ||
-		((request.counts || request.groupReadyByProject) && offset === 0)
+		((request.counts ||
+			request.groupReadyByProject ||
+			request.includeCapabilityBlockers) &&
+			offset === 0)
 			? await scanWorkListReadiness(db, filters, observedAt, includeWaitingFor)
 			: undefined;
 	let readinessCounts;
 	if (scan && offset === 0) {
 		const { notReadyByReason, ...totals } = scan.counts;
-		readinessCounts = request.reasonCounts
-			? { ...totals, notReadyByReason }
-			: totals;
+		readinessCounts = {
+			...totals,
+			...(request.reasonCounts ? { notReadyByReason } : {}),
+			...(request.includeCapabilityBlockers
+				? { capabilityBlockers: groupWorkCapabilityBlockers(scan.rows) }
+				: {}),
+		};
 	}
 	const projectCounts = new Map<string | null, number>();
 	if (request.groupReadyByProject && scan && offset === 0) {

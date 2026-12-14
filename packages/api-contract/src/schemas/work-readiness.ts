@@ -276,10 +276,23 @@ export const WorkListReadinessFilterSchema = z
 	.describe(
 		"Keep only accepted Work whose readiness is ready, or only accepted Work that cannot start yet. Evaluates at most 500 accepted Work Items.",
 	);
+const WorkCapabilityBlockerSchema = z.strictObject({
+	capability: z.string(),
+	count: z.number().int().positive(),
+	oldestWaitSince: z.iso.datetime().nullable(),
+	workItemId: z.uuid(),
+	grantPath: z.string(),
+});
 export const WorkListReadinessCountsSchema = z
 	.strictObject({
 		ready: z.number().int().nonnegative(),
 		notReady: z.number().int().nonnegative(),
+		capabilityBlockers: z
+			.array(WorkCapabilityBlockerSchema)
+			.optional()
+			.describe(
+				"Accepted coding Work grouped by its recorded primary capability blocker. The linked item has the oldest recorded wait, or is an example if no wait timestamp was recorded.",
+			),
 		notReadyByReason: z
 			.record(z.string(), z.number().int().positive())
 			.optional()

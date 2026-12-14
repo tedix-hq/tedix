@@ -1021,6 +1021,7 @@ export const workDashboardReadyQueryOptions = (
 			...scope,
 			disposition: "accepted",
 			readiness: "ready",
+			includeCapabilityBlockers: true,
 			groupReadyByProject:
 				scope.projectId || scope.goalId || scope.epicId ? undefined : true,
 			limit: 1,
@@ -1028,6 +1029,7 @@ export const workDashboardReadyQueryOptions = (
 		select: ({ readinessCounts, readyByProject }) => ({
 			count: readinessCounts?.ready,
 			truncated: readinessCounts?.truncated,
+			capabilityBlockers: readinessCounts?.capabilityBlockers,
 			byProject: readyByProject,
 		}),
 	});

@@ -722,6 +722,59 @@ export function WorkDashboardApp({
 				</Surface>
 			</div>
 
+			{ready.data?.capabilityBlockers && (
+				<section
+					aria-labelledby="dash-capability-blockers"
+					className="grid gap-2"
+				>
+					<SectionTitle id="dash-capability-blockers">
+						Capabilities blocking coding Work
+					</SectionTitle>
+					{(agentChoice || ready.data.truncated) && (
+						<Text role="caption" tone="secondary">
+							{agentChoice && "All agents. "}
+							{ready.data.truncated &&
+								"Partial results: first 500 accepted items."}
+						</Text>
+					)}
+					{ready.data.capabilityBlockers.length === 0 ? (
+						<Text role="body" tone="secondary">
+							No recorded capability blockers.
+						</Text>
+					) : (
+						<ul className="grid gap-2">
+							{ready.data.capabilityBlockers.map((group) => (
+								<li key={group.capability}>
+									<Surface className="grid gap-1 p-3">
+										<Text role="label">
+											{group.capability} · {formatCount(group.count)}{" "}
+											{group.count === 1 ? "item" : "items"}
+										</Text>
+										<Text role="caption" tone="secondary">
+											Oldest recorded wait:{" "}
+											{group.oldestWaitSince
+												? formatDurationMs(
+														Math.max(
+															0,
+															now - Date.parse(group.oldestWaitSince),
+														),
+													)
+												: "unknown"}
+										</Text>
+										<Text role="body">{group.grantPath}</Text>
+										<Link href={`/work/items/${group.workItemId}`}>
+											{group.oldestWaitSince
+												? "Open oldest recorded wait"
+												: "Open an affected item"}
+										</Link>
+									</Surface>
+								</li>
+							))}
+						</ul>
+					)}
+				</section>
+			)}
+
 			{organizationScope && areaApps.data && (
 				<WorkDashboardAreas
 					areas={areas}

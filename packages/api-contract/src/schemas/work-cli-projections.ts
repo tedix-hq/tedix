@@ -105,6 +105,12 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 		.describe(
 			"Include the per-reason breakdown when returning readiness totals.",
 		),
+	includeCapabilityBlockers: z
+		.boolean()
+		.optional()
+		.describe(
+			"On the first board page, include the capability blocker groups for accepted coding Work in readinessCounts.",
+		),
 	limit: z.number().int().min(1).max(50).default(50),
 	offset: z.number().int().nonnegative().default(0),
 });

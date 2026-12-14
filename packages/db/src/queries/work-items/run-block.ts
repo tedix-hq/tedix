@@ -414,14 +414,17 @@ export async function buildWorkRunBlockStatements(
 	else if (review && !target)
 		detail = `${detail}. No verification delegate or steward is configured; the review request is sent when one is`;
 	const previous = item.metadata?.runBlock;
-	const previousReview =
+	const sameCapabilityBlock =
 		isRecord(previous) &&
 		previous.kind === "capability" &&
 		previous.version === item.version &&
 		block.kind === "capability" &&
-		previous.capability === block.capability &&
-		typeof previous.interactionId === "string"
-			? previous.interactionId
+		previous.capability === block.capability
+			? previous
+			: null;
+	const previousReview =
+		typeof sameCapabilityBlock?.interactionId === "string"
+			? sameCapabilityBlock.interactionId
 			: null;
 	const kind = block.kind === "person" ? "question" : "handoff";
 	const existing =
@@ -496,7 +499,14 @@ export async function buildWorkRunBlockStatements(
 		settledAt,
 		...(review && block.kind !== "person" ? { handoff: review } : {}),
 		...(block.kind === "capability"
-			? { reroute: false, excludedExecutors }
+			? {
+					reroute: false,
+					excludedExecutors,
+					firstBlockedAt:
+						sameCapabilityBlock?.firstBlockedAt ??
+						sameCapabilityBlock?.settledAt ??
+						settledAt,
+				}
 			: {}),
 	});
 	statements.push(

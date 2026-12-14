@@ -7,6 +7,7 @@
  */
 import type { DbQueryClient } from "../../query-client";
 import type { WorkWaitKind } from "@tedix/api-contract/schemas/work-readiness";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkItem, WorkItemReadiness } from "../../schema/work-items";
 import {
 	listWorkItemsPage,
@@ -34,6 +35,58 @@ interface WorkListReadinessEntry {
 	summaryReason: string;
 }
 
+const CAPABILITY_WAIT_PREFIX =
+	/^(?:Waiting for an executor with |Missing capability )/i;
+
+function capabilityGrantPath(capability: string): string {
+	if (capability.startsWith("cloudflare:"))
+		return "Cloudflare account admin: grant scoped access to the required resource.";
+	if (capability === "platform:admin")
+		return "Tedix platform admin: handle the platform-only operation or arrange approved scoped access.";
+	if (/^dispatcher(?: |:|$)/.test(capability))
+		return "Runner operator: route the Work to an authorized runner.";
+	if (/^work\.scope(?: |$)/.test(capability))
+		return "Work owner: revise and accept the Work scope.";
+	if (/^(?:connections\.|mcp:)/.test(capability))
+		return "Tedix organization owner or admin: review connection or agent access.";
+	return "Provider or connection owner: grant scoped access. The Work owner can reroute or revise the Work.";
+}
+
+function recordedCapabilityBlocker(
+	item: WorkItem,
+	summaryReason: string,
+	detail: string | null,
+) {
+	if (item.workKind !== "coding" || !detail) return;
+	if (waitKind(summaryReason, detail) !== "capability") return;
+	const block = item.metadata?.runBlock;
+	const currentBlock =
+		summaryReason === "waiting_for_executor" &&
+		isRecord(block) &&
+		block.kind === "capability" &&
+		block.version === item.version
+			? block
+			: undefined;
+	const capability =
+		typeof currentBlock?.capability === "string"
+			? currentBlock.capability.trim()
+			: (CAPABILITY_WAIT_PREFIX.test(detail)
+					? detail
+							.replace(CAPABILITY_WAIT_PREFIX, "")
+							.split(/ \(runner wrote:|\. No verification delegate/, 1)[0]
+					: undefined
+				)?.trim();
+	if (!capability) return;
+	const waitSince = currentBlock?.firstBlockedAt ?? currentBlock?.settledAt;
+	const waitTime = typeof waitSince === "string" ? Date.parse(waitSince) : NaN;
+	return {
+		capability,
+		oldestWaitSince: Number.isFinite(waitTime)
+			? new Date(waitTime).toISOString()
+			: null,
+	};
+}
+
 function waitKind(code: string, detail: string): WorkWaitKind {
 	switch (code) {
 		case "waiting_for_executor":
@@ -55,10 +108,7 @@ function waitKind(code: string, detail: string): WorkWaitKind {
 			return "failure_limit";
 		case "deferred":
 			// Older deferrals stored just the runner's explanation.
-			if (
-				/^(?:Waiting for an executor with |Missing capability )/i.test(detail)
-			)
-				return "capability";
+			if (CAPABILITY_WAIT_PREFIX.test(detail)) return "capability";
 			if (detail.startsWith("Waiting until ")) return "start_date";
 			return "other";
 		default:
@@ -118,13 +168,62 @@ export interface WorkListReadinessScan {
 	/** Unfiltered by readiness, including the exact accepted count beyond the scan cap. */
 	firstPage?: { data: WorkItem[]; total: number };
 	/** Accepted rows in list order with their readiness. */
-	rows: { item: WorkItem; readiness: WorkListReadiness }[];
+	rows: {
+		item: WorkItem;
+		readiness: WorkListReadiness;
+		summaryReason: string;
+	}[];
 	counts: {
 		ready: number;
 		notReady: number;
 		notReadyByReason: Record<string, number>;
 		truncated: boolean;
 	};
+}
+
+export function groupWorkCapabilityBlockers(
+	rows: WorkListReadinessScan["rows"],
+) {
+	const groups = new Map<
+		string,
+		{
+			capability: string;
+			count: number;
+			oldestWaitSince: string | null;
+			workItemId: string;
+			grantPath: string;
+		}
+	>();
+	for (const { item, readiness, summaryReason } of rows) {
+		const blocker = recordedCapabilityBlocker(
+			item,
+			summaryReason,
+			readiness.reason,
+		);
+		if (!blocker) continue;
+		const { capability, oldestWaitSince } = blocker;
+		const group = groups.get(capability);
+		if (!group) {
+			groups.set(capability, {
+				...blocker,
+				count: 1,
+				workItemId: item.id,
+				grantPath: capabilityGrantPath(capability),
+			});
+			continue;
+		}
+		group.count++;
+		if (
+			oldestWaitSince &&
+			(!group.oldestWaitSince || oldestWaitSince < group.oldestWaitSince)
+		) {
+			group.oldestWaitSince = oldestWaitSince;
+			group.workItemId = item.id;
+		}
+	}
+	return [...groups.values()].sort(
+		(a, b) => b.count - a.count || a.capability.localeCompare(b.capability),
+	);
 }
 
 /**
@@ -183,7 +282,7 @@ export async function scanWorkListReadiness(
 			counts.notReadyByReason[summaryReason] =
 				(counts.notReadyByReason[summaryReason] ?? 0) + 1;
 		}
-		return [{ item, readiness: row }];
+		return [{ item, readiness: row, summaryReason }];
 	});
 	return { rows, counts, firstPage: first };
 }

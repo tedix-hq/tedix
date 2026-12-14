@@ -318,6 +318,7 @@ Find and inspect Work Items:
   find <query>          Search by title, description or ID prefix
   show <id>             Read the brief, latest Attempt and readiness (also: context <id>)
   readiness <id>        See what is blocking a start
+  readiness [--project <id>]  List capability blockers across accepted coding Work
   get <id>              Read the underlying record
   Add --json for machine-readable output.
 
