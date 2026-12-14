@@ -81,7 +81,7 @@ vi.mock(
 vi.mock("@tedix/db/queries/mcp-upstream-health", () => ({
 	listUpstreamHealthByApp: vi.fn(async () => new Map(mocks.upstreamHealth)),
 }));
-vi.mock("./discovery-user", () => ({
+vi.mock("./connection-providers-read", () => ({
 	readConnectionProviders: vi.fn(async () => ({
 		data: ["present", "missing", "expired", "restricted", "unknown"].map(
 			(state) => ({

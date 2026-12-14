@@ -23,7 +23,8 @@ vi.mock("../../../lib/descope-management", () => ({
 	}),
 }));
 
-const { recordProviderRegistration } = await import("./discovery-user");
+const { recordProviderRegistration } =
+	await import("./connection-providers-read");
 
 const reviewBy = new Date(Date.now() + 90 * 86_400_000)
 	.toISOString()

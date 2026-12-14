@@ -20,20 +20,26 @@ import {
 } from "./connections/credentials-tedi";
 import {
 	auditProviderSettings,
+	listProviders,
 	recordProviderRegistration,
+	setProviderAccountMode,
+} from "./connections/connection-providers-read";
+import {
+	bindConnectionInstance,
+	createConnectionInstance,
+	preparePersonalConnection,
+	renameConnectionInstance,
+	setConnectionAccessCheck,
+} from "./connections/connection-instances";
+import {
+	getUserConnections,
+	initiateConnection,
+} from "./connections/connection-initiate";
+import {
 	disconnectProvider,
 	fetchOrgToken,
 	fetchToken,
-	getUserConnections,
-	initiateConnection,
-	listProviders,
-	setProviderAccountMode,
-	createConnectionInstance,
-	renameConnectionInstance,
-	setConnectionAccessCheck,
-	preparePersonalConnection,
-	bindConnectionInstance,
-} from "./connections/discovery-user";
+} from "./connections/connection-tokens";
 import {
 	adaptiveConnect,
 	createProviderFromMcp,

@@ -36,7 +36,7 @@ import {
 import { listUpstreamHealthByApp } from "@tedix/db/queries/mcp-upstream-health";
 import { collectReferencedProviders } from "./provider-registration";
 import { mapConnectionRecord } from "./url-and-scopes";
-import { readConnectionProviders } from "./discovery-user";
+import { readConnectionProviders } from "./connection-providers-read";
 import { defaultTenantCredentialReference } from "../../../services/default-connection-reference";
 
 type CredentialResponse = {
