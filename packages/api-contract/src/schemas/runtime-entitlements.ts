@@ -155,11 +155,11 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 	subscription_inactive: "Your subscription needs attention.",
 	billing_period_inactive: "Your billing period needs to be renewed.",
 	monthly_credit_limit_reached:
-		"This month's Tedix credits are used up. Buy a top-up or turn on pay-as-you-go.",
+		"This month's Tedix credits are used up. An organization owner or admin can buy a top-up or turn on pay-as-you-go in Billing.",
 	tedi_monthly_credit_cap_reached:
-		"This tedi reached its monthly credit cap. An organization owner can raise it in Billing > Usage > Usage by tedi and member.",
+		"This tedi reached its monthly credit cap. An organization owner or admin can raise it in Billing > Usage > Usage by tedi and member.",
 	member_monthly_credit_cap_reached:
-		"You reached your monthly credit cap. An organization owner can raise it or top it up in Billing > Usage > Usage by tedi and member.",
+		"You reached your monthly credit cap. An organization owner or admin can raise it or grant extra credits in Billing > Usage > Usage by tedi and member.",
 	pricing_unavailable: "Model pricing is not available yet.",
 	model_tier_not_allowed: "This model tier is not allowed by the current plan.",
 	work_budget_exhausted:
@@ -179,6 +179,47 @@ export function runtimeInferenceDenialMessage(
 	code: RuntimeEntitlementDenialCode,
 ): string {
 	return `${RUNTIME_INFERENCE_DENIAL_REASONS[code]} (${code})`;
+}
+
+/**
+ * When used-up monthly credits and caps come back: the billing period end,
+ * e.g. "Credits and caps renew on January 1, 2027 (UTC)." Without a readable
+ * period end it still says when, in words.
+ */
+export function creditRenewalSentence(
+	periodEnd: string | null | undefined,
+): string {
+	const ms = periodEnd ? Date.parse(periodEnd) : Number.NaN;
+	if (!Number.isFinite(ms))
+		return "Credits and caps renew when the next billing period starts.";
+	const date = new Date(ms).toLocaleDateString("en-US", {
+		timeZone: "UTC",
+		year: "numeric",
+		month: "long",
+		day: "numeric",
+	});
+	return `Credits and caps renew on ${date} (UTC).`;
+}
+
+/** Denials that lift when the billing period renews. */
+export function isMonthlyCreditDenial(code: string): boolean {
+	return (
+		code === "monthly_credit_limit_reached" ||
+		code === "tedi_monthly_credit_cap_reached" ||
+		code === "member_monthly_credit_cap_reached"
+	);
+}
+
+/**
+ * The server's extra sentence in a `Inference blocked by billing policy:
+ * <code> — <detail>` error, such as the renewal date; "" when it has none.
+ */
+export function billingPolicyDenialDetail(errorMessage: string): string {
+	return (
+		errorMessage.match(
+			/Inference blocked by billing policy: [a-z_]+ — ([^\n]+)/,
+		)?.[1] ?? ""
+	).trim();
 }
 
 const microusdPerMillion = z

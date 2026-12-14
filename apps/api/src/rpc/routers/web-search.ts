@@ -12,6 +12,7 @@ import {
 	reserveBillingServiceCredits,
 	settleBillingServiceCreditUsage,
 } from "@tedix/db/queries/billing-service-credits";
+import { creditRenewalSentence } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
@@ -39,24 +40,29 @@ const searchOs = webSearchOs.use(withAuth).use(
 	),
 );
 
-/** Why a search was not admitted, in words the tedi can pass on. */
+/**
+ * Why a search was not admitted, in words the tedi can pass on: monthly
+ * limits name the day they renew (`periodEnd`) and who can lift them.
+ */
 export function webSearchCreditMessage(
 	code: BillingServiceCreditDenialCode,
+	periodEnd: string | null | undefined,
 ): string {
+	const renews = creditRenewalSentence(periodEnd);
 	switch (code) {
 		case "monthly_credit_limit_reached":
-			return "This month's Tedix credits are used up. An admin can buy a top-up or turn on pay-as-you-go.";
+			return `This month's Tedix credits are used up. ${renews} An organization owner or admin can buy a top-up or turn on pay-as-you-go in Billing.`;
 		case "tedi_monthly_credit_cap_reached":
-			return "This tedi reached the monthly credit cap an admin set for it.";
+			return `This tedi reached the monthly credit cap an admin set for it. ${renews} An organization owner or admin can raise the cap in Billing > Usage > Usage by tedi and member.`;
 		case "member_monthly_credit_cap_reached":
-			return "The monthly credit cap an admin set was reached.";
+			return `The monthly credit cap an admin set was reached. ${renews} An organization owner or admin can raise the cap or grant extra credits in Billing > Usage > Usage by tedi and member.`;
 		case "service_disabled":
 			return "Web search is turned off for this organization.";
 		case "service_monthly_credit_limit":
 		case "service_tedi_credit_limit":
-			return "The monthly web search credit limit was reached.";
+			return `The monthly web search credit limit was reached. ${renews} An organization owner or admin can raise or remove the limit in the organization's service-credit controls.`;
 		case "provider_cost_limit":
-			return "The organization's web search spending limit was reached.";
+			return `The organization's monthly web search spending limit was reached. ${renews} An organization owner or admin can raise or remove the limit in the organization's service-credit controls.`;
 		case "rate_card_unavailable":
 			return "Web search pricing is temporarily unavailable.";
 		default:
@@ -114,7 +120,10 @@ const search = searchOs.search
 			if (!decision.allowed)
 				return {
 					status: "unavailable" as const,
-					message: webSearchCreditMessage(decision.code),
+					message: webSearchCreditMessage(
+						decision.code,
+						decision.snapshot?.periodEnd,
+					),
 				};
 		}
 		const policy = WebSearchPolicySchema.parse(

@@ -30,6 +30,7 @@ import {
 import type { AuthorizeRuntimeInferenceResponse } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	RuntimeEntitlementDenialCodeSchema,
+	billingPolicyDenialDetail,
 	runtimeInferenceDenialMessage,
 	BillingSettlementModeSchema,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
@@ -135,7 +136,7 @@ export function billingPolicyDeniedWorkflowResult(
 							"",
 						)
 						.trim() || runtimeInferenceDenialMessage(billingCode)
-				: `I couldn't complete that turn. ${runtimeInferenceDenialMessage(billingCode)} An organization owner can review Billing at /admin/billing.`,
+				: `I couldn't complete that turn. ${[runtimeInferenceDenialMessage(billingCode), billingPolicyDenialDetail(errorMessage(error))].filter(Boolean).join(" ")} An organization owner can review Billing at /admin/billing.`,
 		stopReason: BILLING_POLICY_DENIED_STOP_REASON,
 		error: errorMessage(error),
 		billingCode,

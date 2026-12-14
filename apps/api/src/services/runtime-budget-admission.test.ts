@@ -203,7 +203,7 @@ describe("runtime entitlement inference admission", () => {
 	);
 
 	it.each(["member_monthly_credit_cap_reached"] as const)(
-		"returns the wallet refusal %s unchanged",
+		"returns the wallet refusal %s with its renewal date",
 		async (code) => {
 			mocks.wallet.mockResolvedValueOnce({ allowed: false, code });
 			const result = await authorizeRuntimeBudget({
@@ -213,7 +213,11 @@ describe("runtime entitlement inference admission", () => {
 				execution: { billingReservationId: "hold-1" } as never,
 				nowMs,
 			});
-			expect(result).toMatchObject({ allowed: false, code });
+			expect(result).toMatchObject({
+				allowed: false,
+				code,
+				message: "Credits and caps renew on September 1, 2026 (UTC).",
+			});
 			// The fence may already be written (it runs beside the hold); no hold
 			// exists, so nothing is released.
 			expect(mocks.wallet).toHaveBeenCalledTimes(1);

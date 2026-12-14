@@ -1,6 +1,10 @@
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
 import { walletRpc } from "../lib/wallet-rpc";
+import {
+	creditRenewalSentence,
+	isMonthlyCreditDenial,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { isolateColo } from "@tedix/worker-kit/colo";
 import {
 	creditRefusalReason,
@@ -76,7 +80,25 @@ function markAdmission(input: {
 	}
 }
 
-export async function authorizeRuntimeBudget(input: {
+/**
+ * {@link decideRuntimeBudget}, with a credit or cap refusal naming the date
+ * the billing period renews them.
+ */
+export async function authorizeRuntimeBudget(
+	input: Parameters<typeof decideRuntimeBudget>[0],
+): Promise<RuntimeBudgetDecision> {
+	const decision = await decideRuntimeBudget(input);
+	if (decision.allowed || !isMonthlyCreditDenial(decision.code))
+		return decision;
+	return {
+		...decision,
+		message: creditRenewalSentence(
+			decision.entitlement?.effectivePeriod.endsAt,
+		),
+	};
+}
+
+async function decideRuntimeBudget(input: {
 	db: DbClient;
 	env:
 		| CloudflareEnv

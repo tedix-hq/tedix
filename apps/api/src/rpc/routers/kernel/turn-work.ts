@@ -22,7 +22,10 @@
  */
 
 import { StewardCloseoutTargetsSchema } from "@tedix/api-contract/schemas/work-items";
-import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
+	billingPolicyDenialDetail,
+	runtimeInferenceDenialMessage,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { runWorkflowConfirmIntercept } from "./turn-work-intercepts";
 import type { KernelRouteAttempt } from "./route-planner";
 import { isHomeAnswerIncompleteError } from "./route-streams";
@@ -93,8 +96,9 @@ const KERNEL_MODEL_UNAVAILABLE_MESSAGE =
  */
 function renderKernelBillingBlockedMessage(
 	code: BillingPolicyDenialCode,
+	detail: string,
 ): string {
-	return `I couldn't run this turn. ${runtimeInferenceDenialMessage(code)} An organization owner can review Billing at /admin/billing. For runtime entitlement settings, review the Team page's Runtime entitlement card.`;
+	return `I couldn't run this turn. ${[runtimeInferenceDenialMessage(code), detail].filter(Boolean).join(" ")} An organization owner can review Billing at /admin/billing. For runtime entitlement settings, review the Team page's Runtime entitlement card.`;
 }
 
 export type KernelTurnWorkResult = Awaited<
@@ -215,6 +219,7 @@ export async function runKernelTurnWork(
 	const routeAttempts: KernelRouteAttempt[] = [];
 	let billingDenialCode: BillingPolicyDenialCode | null = null;
 	let residencyDenialMessage: string | null = null;
+	let billingDenialDetail = "";
 	// The answer began but did not finish (output or step limit).
 	let answerIncomplete = false;
 	let kernelResult = await deps
@@ -325,6 +330,9 @@ export async function runKernelTurnWork(
 		.catch((e) => {
 			answerIncomplete = isHomeAnswerIncompleteError(e);
 			billingDenialCode = billingPolicyDenialCode(e);
+			billingDenialDetail = billingPolicyDenialDetail(
+				e instanceof Error ? e.message : String(e),
+			);
 			if (
 				billingDenialCode?.startsWith("eu_") ||
 				billingDenialCode === "residency_policy_unavailable"
@@ -507,7 +515,10 @@ export async function runKernelTurnWork(
 		: modelUnavailable
 			? billingDenialCode
 				? (residencyDenialMessage ??
-					renderKernelBillingBlockedMessage(billingDenialCode))
+					renderKernelBillingBlockedMessage(
+						billingDenialCode,
+						billingDenialDetail,
+					))
 				: answerIncomplete
 					? routeRetryScheduled
 						? HOME_ANSWER_STOPPED_RETRY_SCHEDULED_MESSAGE

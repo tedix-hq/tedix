@@ -108,7 +108,7 @@ test.each([
 
 test("a failed reply keeps a reason already written for a person", () => {
 	const reason =
-		"This month's Tedix credits are used up. Buy a top-up or turn on pay-as-you-go. (monthly_credit_limit_reached)";
+		"This month's Tedix credits are used up. An organization owner or admin can buy a top-up or turn on pay-as-you-go in Billing. (monthly_credit_limit_reached) Credits and caps renew on January 1, 2027 (UTC).";
 	expect(turnFailure(reason)).toEqual({ error: reason, errorKind: "other" });
 });
 

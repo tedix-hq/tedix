@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { creditRenewalSentence } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { recordBillingProviderUsage } from "@tedix/db/queries/billing/provider-usage";
 import {
 	getBillingServiceCreditSnapshot,
@@ -142,31 +143,31 @@ function seoReservationIdempotencyKey(
 	].join(":");
 }
 
-function mapCreditDenial(code: BillingServiceCreditDenialCode): never {
+function mapCreditDenial(
+	code: BillingServiceCreditDenialCode,
+	periodEnd?: string | null,
+): never {
+	const renews = creditRenewalSentence(periodEnd);
+	const limitOwner =
+		"An organization owner or admin can raise or remove the limit in the organization's service-credit controls.";
 	const messages: Record<BillingServiceCreditDenialCode, string> = {
 		billing_not_configured: "Billing is not configured for this tenant.",
 		subscription_inactive:
 			"SEO research is unavailable because the tenant subscription is inactive.",
 		billing_period_inactive:
 			"SEO research is unavailable outside the active billing period.",
-		monthly_credit_limit_reached:
-			"This month's Tedix credits are used up. An admin can buy a top-up or turn on pay-as-you-go.",
-		tedi_monthly_credit_cap_reached:
-			"This tedi reached the monthly credit cap an admin set for it.",
-		member_monthly_credit_cap_reached:
-			"You reached the monthly credit cap an admin set for you.",
+		monthly_credit_limit_reached: `This month's Tedix credits are used up. ${renews} An organization owner or admin can buy a top-up or turn on pay-as-you-go in Billing.`,
+		tedi_monthly_credit_cap_reached: `This tedi reached the monthly credit cap an admin set for it. ${renews} An organization owner or admin can raise the cap in Billing > Usage > Usage by tedi and member.`,
+		member_monthly_credit_cap_reached: `You reached the monthly credit cap an admin set for you. ${renews} An organization owner or admin can raise the cap or grant you extra credits in Billing > Usage > Usage by tedi and member.`,
 		service_disabled: "SEO research is disabled for this tenant.",
 		rate_card_unavailable: "SEO research pricing is temporarily unavailable.",
 		request_already_reserved:
 			"This SEO request is already in progress. Reuse the original result instead of submitting it again.",
 		request_already_settled:
 			"This SEO request was already completed. Reuse the original result instead of submitting it again.",
-		service_monthly_credit_limit:
-			"The tenant's monthly SEO credit limit was reached.",
-		service_tedi_credit_limit:
-			"This tedi's monthly SEO credit limit was reached.",
-		provider_cost_limit:
-			"The tenant's managed SEO provider-spend safety limit was reached.",
+		service_monthly_credit_limit: `The tenant's monthly SEO credit limit was reached. ${renews} ${limitOwner}`,
+		service_tedi_credit_limit: `This tedi's monthly SEO credit limit was reached. ${renews} ${limitOwner}`,
+		provider_cost_limit: `The tenant's monthly managed SEO provider-spend safety limit was reached. ${renews} ${limitOwner}`,
 	};
 	throw createError(
 		code === "rate_card_unavailable"
@@ -231,7 +232,8 @@ export async function runSeoResearch<T>(
 		},
 		now: new Date(nowMs).toISOString(),
 	});
-	if (!decision.allowed) return mapCreditDenial(decision.code);
+	if (!decision.allowed)
+		return mapCreditDenial(decision.code, decision.snapshot?.periodEnd);
 	if (decision.replayed) return mapCreditDenial("request_already_reserved");
 
 	const { reservation } = decision;
