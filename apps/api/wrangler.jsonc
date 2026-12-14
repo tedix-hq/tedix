@@ -94,6 +94,8 @@
 		"CF_OS_CUSTOM_ORIGIN": "configured-via-private-overlay",
 		// The one organization whose coordination requests use its own store. Empty = none.
 		"ORGANIZATION_INTERACTION_PILOT": "",
+		// Comma-separated organization ids that may run platform production reports. Empty = none.
+		"PRODUCTION_REPORT_OPERATOR_ORGS": "",
 	},
 	"d1_databases": [
 		{
@@ -563,6 +565,8 @@
 				"GRAPH_DB_USER": "configured-via-private-overlay",
 				// The one organization whose coordination requests use its own store. Empty = none.
 				"ORGANIZATION_INTERACTION_PILOT": "",
+				// Comma-separated organization ids that may run platform production reports. Empty = none.
+				"PRODUCTION_REPORT_OPERATOR_ORGS": "",
 			},
 			"hyperdrive": [
 				{
