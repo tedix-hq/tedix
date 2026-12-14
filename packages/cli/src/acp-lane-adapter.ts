@@ -44,7 +44,11 @@ export interface AcpLaneAdapterOptions {
 }
 
 /** Setup is idempotent per key: a retry after a deadline joins the same allocation. */
-function idempotentSetup<T>(label: string, timeoutMs: number) {
+function idempotentSetup<T>(
+	label: string,
+	timeoutMs: number,
+	describe: (key: string) => string | undefined,
+) {
 	const opening = new Map<string, Promise<T>>();
 	return async (key: string, run: () => Promise<T>) => {
 		let pending = opening.get(key);
@@ -65,7 +69,7 @@ function idempotentSetup<T>(label: string, timeoutMs: number) {
 						() =>
 							reject(
 								new AgentUnavailable(
-									`${label} setup timed out; the same allocation continues and is not repeated`,
+									`${label} setup timed out${describe(key) ? ` ${describe(key)}` : ""}; the same allocation continues and is not repeated`,
 								),
 							),
 						timeoutMs,
@@ -89,14 +93,19 @@ export function acpLaneAdapter(
 	options: AcpLaneAdapterOptions = {},
 ): AgentAdapter & { shutdown(): Promise<void> } {
 	const setupEnv = () => ({ ...profile.env(), ...options.env });
+	// A cold agent start on a busy runner took over 60 s before its first reply.
+	const setupTimeoutMs = options.setupTimeoutMs ?? 120_000;
+	const allocators = new Map<string, AcpAgentAdapter>();
 	const setup = idempotentSetup<{ sessionId: string; version: string }>(
 		profile.label,
-		options.setupTimeoutMs ?? 120_000,
+		setupTimeoutMs,
+		(key) => allocators.get(key)?.setupTimeline(),
 	);
 	let turns: AcpAgentAdapter | undefined;
 	const turnAdapter = () =>
 		(turns ??= new AcpAgentAdapter(profile.row, {
 			env: { ...profile.env(), ...options.turnEnv?.() },
+			setupTimeoutMs,
 			stallProof: options.stallProof,
 			readUsage: options.readUsage,
 			connect: options.connect,
@@ -126,40 +135,40 @@ export function acpLaneAdapter(
 				model: open.model,
 				settings,
 			};
-			const prepared = await setup(
-				resume?.sessionId ?? open.setupId ?? randomUUID(),
-				async () => {
-					// No deadline of its own: stopping this process could lose an accepted allocation.
-					const allocator = new AcpAgentAdapter(profile.row, {
-						env: setupEnv(),
-						setupTimeoutMs: 10 * 60_000,
-						connect: options.connect,
+			const key = resume?.sessionId ?? open.setupId ?? randomUUID();
+			const prepared = await setup(key, async () => {
+				// No deadline of its own: stopping this process could lose an accepted allocation.
+				const allocator = new AcpAgentAdapter(profile.row, {
+					env: setupEnv(),
+					setupTimeoutMs: 10 * 60_000,
+					connect: options.connect,
+				});
+				allocators.set(key, allocator);
+				try {
+					const session = await allocator.openSession({
+						cwd: open.cwd,
+						model: open.model,
+						settings,
+						...(resume && { resume }),
 					});
-					try {
-						const session = await allocator.openSession({
-							cwd: open.cwd,
-							model: open.model,
-							settings,
-							...(resume && { resume }),
-						});
-						const sessionId = session.snapshot().sessionId;
-						if (resume && sessionId !== resume.sessionId)
-							throw new Error(
-								`${profile.label} cannot reopen session ${resume.sessionId}`,
-							);
-						const { info } = allocator.metadata(session);
-						return {
-							sessionId,
-							version:
-								typeof info.version === "string" && info.version
-									? info.version
-									: "unknown",
-						};
-					} finally {
-						await allocator.shutdown();
-					}
-				},
-			);
+					const sessionId = session.snapshot().sessionId;
+					if (resume && sessionId !== resume.sessionId)
+						throw new Error(
+							`${profile.label} cannot reopen session ${resume.sessionId}`,
+						);
+					const { info } = allocator.metadata(session);
+					return {
+						sessionId,
+						version:
+							typeof info.version === "string" && info.version
+								? info.version
+								: "unknown",
+					};
+				} finally {
+					allocators.delete(key);
+					await allocator.shutdown();
+				}
+			});
 			const identity = profile.describe(open.model);
 			options.onPrepared?.({
 				thread: { id: prepared.sessionId, cliVersion: prepared.version },

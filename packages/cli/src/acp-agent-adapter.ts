@@ -83,9 +83,44 @@ interface Opened {
 	agentPid?: number;
 }
 
+/** When each setup step of one process started and ended, for timeout reports. */
+interface SetupClock {
+	started: number;
+	steps: { name: string; ms: number }[];
+	current?: { name: string; at: number };
+	connection?: AcpConnection;
+}
+
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+function setupClock(): SetupClock {
+	return { started: Date.now(), steps: [] };
+}
+
+async function step<T>(clock: SetupClock, name: string, run: Promise<T>) {
+	clock.current = { name, at: Date.now() };
+	const value = await run;
+	clock.steps.push({ name, ms: Date.now() - clock.current.at });
+	clock.current = undefined;
+	return value;
+}
+
+/** For example "after 120.0 s: start and initialize 41.2 s, session/resume 78.8 s with no reply". */
+function setupTimeline(clock: SetupClock) {
+	const now = Date.now();
+	const steps = clock.steps.map(({ name, ms }) => `${name} ${seconds(ms)}`);
+	if (clock.current)
+		steps.push(
+			`${clock.current.name} ${seconds(now - clock.current.at)} with no reply`,
+		);
+	return `after ${seconds(now - clock.started)}: ${steps.join(", ") || "process start"}`;
+}
+
 function record(value: unknown): Record<string, unknown> {
 	return isRecord(value) ? value : {};
 }
+
+class AcpSetupTimeout extends AgentUnavailable {}
 
 function initialize(connection: AcpConnection) {
 	return connection.call("initialize", {
@@ -97,6 +132,7 @@ function initialize(connection: AcpConnection) {
 
 export class AcpAgentAdapter implements AgentAdapter {
 	private opening = new Map<string, Promise<Opened>>();
+	private clocks = new Map<string, SetupClock>();
 	private sessions = new Set<Opened>();
 	private stopping?: Promise<void>;
 	constructor(
@@ -125,7 +161,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 		const cwd = process.cwd();
 		const connection = this.connect(cwd, this.row.args);
 		try {
-			await this.deadline(initialize(connection), "ACP probe timed out");
+			await this.deadline(initialize(connection), () => "ACP probe timed out");
 			return { installed: true, signedIn: null, models: null, quota: null };
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "ENOENT")
@@ -138,18 +174,31 @@ export class AcpAgentAdapter implements AgentAdapter {
 
 	private deadline<T>(
 		promise: Promise<T>,
-		message = "ACP setup timed out; allocation remains unconfirmed and is not repeated",
+		message: () => string = () =>
+			"ACP setup timed out; allocation remains unconfirmed and is not repeated",
 	) {
 		let timer: ReturnType<typeof setTimeout>;
 		return Promise.race([
 			promise,
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(
-					() => reject(new AgentUnavailable(message)),
+					() => reject(new AcpSetupTimeout(message())),
 					this.config.setupTimeoutMs ?? 30_000,
 				);
 			}),
 		]).finally(() => clearTimeout(timer));
+	}
+
+	private clock(key: string) {
+		const clock = setupClock();
+		this.clocks.set(key, clock);
+		return clock;
+	}
+
+	/** How far the latest setup got, for a caller that keeps its own deadline. */
+	setupTimeline() {
+		const clock = [...this.clocks.values()].at(-1);
+		return clock && setupTimeline(clock);
 	}
 
 	async openSession(input: AgentOpenSession): Promise<AgentSession> {
@@ -157,11 +206,20 @@ export class AcpAgentAdapter implements AgentAdapter {
 		const key = input.resume?.sessionId ?? input.setupId ?? randomUUID();
 		let opening = this.opening.get(key);
 		if (!opening) {
-			opening = this.open(input);
+			opening = input.resume
+				? this.reopen(key, input)
+				: this.open(input, this.clock(key));
 			this.opening.set(key, opening);
 		}
-		// A timeout leaves the same allocation in flight. Never repeat session/new.
-		const opened = await this.deadline(opening);
+		// A reopen keeps its own deadlines. A new session's timeout leaves the
+		// same allocation in flight. Never repeat session/new.
+		const opened = await (input.resume
+			? opening
+			: this.deadline(
+					opening,
+					() =>
+						`ACP setup timed out ${setupTimeline(this.clocks.get(key)!)}; allocation remains unconfirmed and is not repeated`,
+				));
 		if (
 			opened.snapshot.cwd !== input.cwd ||
 			!isDeepStrictEqual(opened.snapshot.settings, input.settings) ||
@@ -172,6 +230,36 @@ export class AcpAgentAdapter implements AgentAdapter {
 			);
 		this.opening.set(opened.snapshot.sessionId, opening);
 		return this.observe(opened);
+	}
+
+	/**
+	 * Reopening an existing session allocates nothing, so a process that is
+	 * still starting when the budget ends is stopped and replaced once.
+	 */
+	private async reopen(key: string, input: AgentOpenSession): Promise<Opened> {
+		const timelines: string[] = [];
+		for (;;) {
+			const clock = this.clock(key);
+			const opening = this.open(input, clock);
+			try {
+				return await this.deadline(opening);
+			} catch (error) {
+				if (!(error instanceof AcpSetupTimeout)) throw error;
+				timelines.push(setupTimeline(clock));
+				void opening.then(
+					(opened) => {
+						this.sessions.delete(opened);
+						return opened.connection.stop();
+					},
+					() => {},
+				);
+				await clock.connection?.stop();
+				if (timelines.length > 1)
+					throw new AgentUnavailable(
+						`ACP session reopen timed out twice, first ${timelines[0]}; then ${timelines[1]}`,
+					);
+			}
+		}
 	}
 
 	private connect(cwd: string, args: string[], sessionId?: string) {
@@ -191,7 +279,10 @@ export class AcpAgentAdapter implements AgentAdapter {
 		);
 	}
 
-	private async open(input: AgentOpenSession): Promise<Opened> {
+	private async open(
+		input: AgentOpenSession,
+		clock: SetupClock,
+	): Promise<Opened> {
 		const permission = input.settings.permissionMode;
 		const mapping =
 			typeof permission === "string"
@@ -202,6 +293,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 			...(typeof mapping === "object" ? (mapping.args ?? []) : []),
 		];
 		const connection = this.connect(input.cwd, args, input.resume?.sessionId);
+		clock.connection = connection;
 		const opened: Opened = {
 			connection,
 			snapshot: {
@@ -267,7 +359,11 @@ export class AcpAgentAdapter implements AgentAdapter {
 			if (opened.active) this.finish(opened, undefined, error);
 		};
 		try {
-			const initialized = await initialize(connection);
+			const initialized = await step(
+				clock,
+				"start and initialize",
+				initialize(connection),
+			);
 			opened.info = record(initialized.agentInfo);
 			const capabilities = record(initialized.agentCapabilities);
 			opened.capabilities = capabilities;
@@ -280,7 +376,11 @@ export class AcpAgentAdapter implements AgentAdapter {
 				offered.includes(id),
 			);
 			if (authMethod)
-				await connection.call("authenticate", { methodId: authMethod });
+				await step(
+					clock,
+					"authenticate",
+					connection.call("authenticate", { methodId: authMethod }),
+				);
 			const sessionCapabilities = record(capabilities.sessionCapabilities);
 			let method = "session/new";
 			if (input.resume) {
@@ -296,16 +396,20 @@ export class AcpAgentAdapter implements AgentAdapter {
 			}
 			const persisted =
 				record(capabilities._meta)["cognition.ai/persistOnCreate"] === true;
-			const metadata = await connection.call(method, {
-				cwd: input.cwd,
-				mcpServers: [],
-				...(method !== "session/new"
-					? { sessionId: input.resume!.sessionId }
-					: {}),
-				...(persisted
-					? { _meta: { "cognition.ai/persistOnCreate": true } }
-					: {}),
-			});
+			const metadata = await step(
+				clock,
+				method,
+				connection.call(method, {
+					cwd: input.cwd,
+					mcpServers: [],
+					...(method !== "session/new"
+						? { sessionId: input.resume!.sessionId }
+						: {}),
+					...(persisted
+						? { _meta: { "cognition.ai/persistOnCreate": true } }
+						: {}),
+				}),
+			);
 			const id =
 				metadata.sessionId ??
 				(method !== "session/new" ? input.resume!.sessionId : undefined);
@@ -319,17 +423,21 @@ export class AcpAgentAdapter implements AgentAdapter {
 			if (input.model && model.resolved !== input.model) {
 				const target = findMatchingFamilyOption(input.model, model.available);
 				const select = async (configId: string, value: string) => {
-					const result = await connection
-						.call("session/set_config_option", {
-							sessionId: id,
-							configId,
-							value,
-						})
-						.catch((error) => {
-							throw new Error(
-								`ACP refused requested model ${input.model}; observed ${model.resolved ?? "none"}; available: ${model.available.join(", ")}; ${String(error)}`,
-							);
-						});
+					const result = await step(
+						clock,
+						`set ${configId}`,
+						connection
+							.call("session/set_config_option", {
+								sessionId: id,
+								configId,
+								value,
+							})
+							.catch((error) => {
+								throw new Error(
+									`ACP refused requested model ${input.model}; observed ${model.resolved ?? "none"}; available: ${model.available.join(", ")}; ${String(error)}`,
+								);
+							}),
+					);
 					model = mergeAcpModelState(model, readAcpModelState(result));
 					opened.metadata = { ...opened.metadata, ...result };
 				};
@@ -353,10 +461,14 @@ export class AcpAgentAdapter implements AgentAdapter {
 							`ACP refused requested model ${input.model}; observed ${model.resolved ?? "none"}`,
 						);
 				} else {
-					await connection.call(this.row.model.fallbackMethod, {
-						sessionId: id,
-						modelId: input.model,
-					});
+					await step(
+						clock,
+						this.row.model.fallbackMethod,
+						connection.call(this.row.model.fallbackMethod, {
+							sessionId: id,
+							modelId: input.model,
+						}),
+					);
 				}
 			}
 			opened.snapshot.model = input.model ?? model.resolved;
@@ -373,11 +485,15 @@ export class AcpAgentAdapter implements AgentAdapter {
 						"ACP agent does not offer a thinking-level config option",
 					);
 				if (option.currentValue !== effort)
-					await connection.call("session/set_config_option", {
-						sessionId: id,
-						configId: option.id,
-						value: effort,
-					});
+					await step(
+						clock,
+						`set ${option.id}`,
+						connection.call("session/set_config_option", {
+							sessionId: id,
+							configId: option.id,
+							value: effort,
+						}),
+					);
 			}
 			if (typeof permission === "string") {
 				if (!mapping)
@@ -392,7 +508,11 @@ export class AcpAgentAdapter implements AgentAdapter {
 						throw new Error(
 							`ACP agent does not offer permission mode ${modeId}`,
 						);
-					await connection.call("session/set_mode", { sessionId: id, modeId });
+					await step(
+						clock,
+						"session/set_mode",
+						connection.call("session/set_mode", { sessionId: id, modeId }),
+					);
 				}
 			}
 			opened.events.push({ type: "session_status", status: "ready" });
@@ -691,6 +811,7 @@ export class AcpAgentAdapter implements AgentAdapter {
 		).then(() => {
 			this.sessions.clear();
 			this.opening.clear();
+			this.clocks.clear();
 		}));
 	}
 }
