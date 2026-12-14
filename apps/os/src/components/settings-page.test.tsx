@@ -263,10 +263,16 @@ describe("SettingsPage", () => {
 			container.querySelector<HTMLButtonElement>(
 				`button[aria-label="${label}"]`,
 			);
-		await vi.waitFor(async () => {
-			await flush();
-			expect(action("Suspend First agent")).toBeTruthy();
-		});
+		// The first render of this page in a fresh worker lazy-loads three app
+		// panels and runs a cold React pass; on a busy Mac that alone took up to
+		// ~900 ms, so vitest's 1 s waitFor default failed focused runs.
+		await vi.waitFor(
+			async () => {
+				await flush();
+				expect(action("Suspend First agent")).toBeTruthy();
+			},
+			{ timeout: 10_000 },
+		);
 		expect(action("Suspend Later agent")).toBeNull();
 		const more = [...container.querySelectorAll("button")].find(
 			(button) => button.textContent?.trim() === "Load more agents",
