@@ -32,6 +32,16 @@ export type WorkspaceDiscardAppDraft = z.infer<
 	typeof WorkspaceDiscardAppDraftSchema
 >;
 
+/** Ends every refusal that leaves a draft waiting on its chat card; nothing failed. */
+export const APP_DRAFT_WAITS_FOR_CARD =
+	"It is not published; it waits for Accept and publish on its chat card.";
+
+/** What publishDraft returns when the draft waits for a person instead. */
+export interface AppDraftWaiting {
+	published: false;
+	reason: string;
+}
+
 export interface StagedAppDraft {
 	appId: string;
 	name: string;

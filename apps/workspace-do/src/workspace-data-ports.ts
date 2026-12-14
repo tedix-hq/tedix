@@ -3,8 +3,9 @@ import type {
 	WorkspaceListAppOperations,
 	WorkspaceRunAppOperation,
 } from "@tedix/api-contract/schemas/workspace-app-operation";
-import type {
-	StagedAppDraft,
+import {
+	APP_DRAFT_WAITS_FOR_CARD,
+	type StagedAppDraft,
 	WorkspaceDiscardAppDraft,
 	WorkspacePublishAppDraft,
 } from "@tedix/api-contract/schemas/workspace-app-draft";
@@ -173,8 +174,7 @@ export function createWorkspaceDataPorts(host: Host) {
 				: undefined,
 			appDraftStaged: turn ? (draft) => stageAppDraft(turn, draft) : undefined,
 			publishAppDraft: async (input) => {
-				const waits =
-					"It is not published; it waits for Accept and publish on its chat card.";
+				const waits = APP_DRAFT_WAITS_FOR_CARD;
 				if (host.store.get<boolean>(`app-draft-review:${input.proposalId}`))
 					throw new Error(
 						`This draft combines edits that clashed with a newer version of the app, so a person checks the result before it goes live, even in Auto. ${waits}`,

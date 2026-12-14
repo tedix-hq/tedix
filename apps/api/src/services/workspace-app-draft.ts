@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import {
+	APP_DRAFT_WAITS_FOR_CARD,
 	type WorkspaceDiscardAppDraft,
 	WorkspaceDiscardAppDraftSchema,
 	WorkspacePublishAppDraftSchema,
@@ -41,7 +42,7 @@ async function senderContext(
 		throw new Error("Workspace not found");
 	if (options.needsAuto && workspaceHighestApprovalMode(workspace) !== "auto")
 		throw new Error(
-			"This workspace's agent access does not allow publishing app changes without asking. It is not published; it waits for Accept and publish on its chat card.",
+			`This workspace's agent access does not allow publishing app changes without asking. ${APP_DRAFT_WAITS_FOR_CARD}`,
 		);
 	if (
 		!proposal ||

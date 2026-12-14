@@ -1593,8 +1593,17 @@ describe("WorkspaceDO", () => {
 			expect(
 				events.filter((event) => event.type === "app_draft.staged"),
 			).toHaveLength(scenario.publish || scenario.mode === "read_only" ? 0 : 2);
+			const failed = events.filter(
+				(event) => event.type === "step.finished" && event.status === "error",
+			);
 			if (scenario.mode === "read_only")
 				expect(JSON.stringify(events)).toContain("Read only");
+			// A draft left waiting on its card is not a failed step.
+			else expect(failed).toHaveLength(0);
+			if (!scenario.publish && scenario.mode !== "read_only")
+				expect(JSON.stringify(events)).toContain(
+					"Waiting for review on its card",
+				);
 		},
 	);
 

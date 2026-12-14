@@ -21,7 +21,11 @@ import type {
 	WorkspaceFileState,
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import { isWorkspaceFileAction } from "./file-actions";
-import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import {
+	APP_DRAFT_WAITS_FOR_CARD,
+	type AppDraftWaiting,
+	type StagedAppDraft,
+} from "@tedix/api-contract/schemas/workspace-app-draft";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import type { Actor, Source } from "@tedix/agent-governance/types";
 import { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
@@ -683,6 +687,21 @@ export function createWorkspaceBindings(host: Host) {
 		}
 		const policy = await host.turnPolicy(scope, turn.turnId);
 		if (!decided) host.stagedCalls.expireStaged(turn.conversationId);
+		const draftWaits = (
+			stepId: string,
+			started: number,
+			reason: string,
+		): { ok: true; value: AppDraftWaiting } => {
+			host.events.append(turn.conversationId, {
+				type: "step.finished",
+				turnId: turn.turnId,
+				stepId,
+				status: "ok",
+				durationMs: Date.now() - started,
+				summary: "Waiting for review on its card",
+			});
+			return { ok: true, value: { published: false, reason } };
+		};
 		let ownComputer = false;
 		const target = bindings(
 			scope,
@@ -807,6 +826,9 @@ export function createWorkspaceBindings(host: Host) {
 						turnId: turn.turnId,
 						draft,
 					});
+					// Waiting for a person on the card is an answer, not a failure.
+					if (message.includes(APP_DRAFT_WAITS_FOR_CARD))
+						return draftWaits(stepId, started, message);
 				}
 			}
 			if (error instanceof AccountReadHeld) {
@@ -892,12 +914,12 @@ export function createWorkspaceBindings(host: Host) {
 					return staged;
 				}
 				// The staged draft already owns the decision card and its sequence.
-				if (binding === "apps" && method === "publishDraft") {
-					const message =
-						"Approval required: accept and publish the staged app draft on its chat card. It is not published yet.";
-					finishStep({ ok: false, error: message });
-					return { ok: false, error: message };
-				}
+				if (binding === "apps" && method === "publishDraft")
+					return draftWaits(
+						stepId,
+						started,
+						`This chat's approval mode asks before publishing app changes. ${APP_DRAFT_WAITS_FOR_CARD}`,
+					);
 				// The same change asked for again gets no second card.
 				const [waiting] = host.store.exec<{ approval_id: string }>(
 					"SELECT approval_id FROM approvals WHERE conversation_id = ? AND binding = ? AND method = ? AND args_hash = ? AND status = 'pending' LIMIT 1",
