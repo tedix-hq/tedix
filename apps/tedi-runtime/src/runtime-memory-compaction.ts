@@ -1,8 +1,10 @@
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import {
+	branchFingerprint,
 	type CompactionResult,
 	DEFAULT_KEEP_RECENT_TOKENS,
-	type TediSessionRepo,
+	type SessionBranchFingerprint,
+	type SessionEntry,
 } from "@tedix/tedi-session/session-repo";
 import { resolveMaxAiRequestBytes } from "./ai-request-guard";
 import { buildCompactionLedgerPayload } from "./compaction-ledger";
@@ -58,9 +60,8 @@ export async function prepareCompaction(
 				? (this.observerDeploymentForTurn() ?? null)
 				: null,
 		},
-		source: JSON.parse(
-			JSON.stringify(this.sessionRepo.getBranch(sessionKey)),
-		) as ReturnType<TediSessionRepo["getBranch"]>,
+		// The raw branch is the whole session history; journal its identity only.
+		source: branchFingerprint(this.sessionRepo.getBranch(sessionKey)),
 	};
 	const operationId = `${this.state.tediId}:compaction:${await this.runtimeReceiptHash(input)}`;
 	await this.acceptRuntimeTurn(operationId, sessionKey, input);
@@ -157,7 +158,8 @@ export async function runCompaction(
 				modelRef: string | null;
 				deployment: string | null;
 			};
-			source: ReturnType<TediSessionRepo["getBranch"]>;
+			/** Journals written before the fingerprint hold the full branch. */
+			source: SessionBranchFingerprint | SessionEntry[];
 		};
 		stage: "accepted" | "running" | "completed";
 		result?: CompactionResult | null;
@@ -170,6 +172,15 @@ export async function runCompaction(
 		original.input.kind !== "session-compaction"
 	)
 		throw new Error("Missing original compaction operation");
+	const expectedSource = JSON.stringify(
+		Array.isArray(original.input.source)
+			? branchFingerprint(original.input.source)
+			: original.input.source,
+	);
+	const sourceChanged = () =>
+		JSON.stringify(
+			branchFingerprint(this.sessionRepo.getBranch(sessionKey)),
+		) !== expectedSource;
 	const admission = this.runtimeAdmission();
 	await admission?.assertOriginalClaim({
 		runId: operationId,
@@ -205,11 +216,7 @@ export async function runCompaction(
 			JSON.stringify(current.input) !== JSON.stringify(original.input)
 		)
 			throw new Error("Compaction already dispatched; reconciliation required");
-		if (
-			JSON.stringify(this.sessionRepo.getBranch(sessionKey)) !==
-			JSON.stringify(original.input.source)
-		)
-			throw new Error("Compaction source branch changed");
+		if (sourceChanged()) throw new Error("Compaction source branch changed");
 		this.ctx.storage.kv.put(key, { ...current, stage: "running" });
 	});
 	let modelCalled = false;
@@ -223,10 +230,7 @@ export async function runCompaction(
 				sessionKey,
 				input: original.input,
 			});
-			if (
-				JSON.stringify(this.sessionRepo.getBranch(sessionKey)) !==
-				JSON.stringify(original.input.source)
-			)
+			if (sourceChanged())
 				throw new Error("Compaction source branch changed before model");
 			if (!entries.some((entry) => entry.content.trim())) return null;
 			modelCalled = true;
@@ -277,10 +281,7 @@ export async function runCompaction(
 				sessionKey,
 				input: original.input,
 			});
-			if (
-				JSON.stringify(this.sessionRepo.getBranch(sessionKey)) !==
-				JSON.stringify(original.input.source)
-			)
+			if (sourceChanged())
 				throw new Error("Compaction source branch changed before commit");
 			return summary;
 		},

@@ -290,7 +290,7 @@ export function pathToRoot(
 	let current: SessionEntry | undefined = start;
 	while (current && !seen.has(current.id)) {
 		seen.add(current.id);
-		path.unshift(current);
+		path.push(current);
 		if (current.parentId) {
 			current = byId.get(current.parentId);
 			continue;
@@ -299,7 +299,39 @@ export function pathToRoot(
 		const idx = indexById.get(current.id);
 		current = idx != null && idx > 0 ? sameSession[idx - 1] : undefined;
 	}
-	return path;
+	return path.reverse();
+}
+
+/**
+ * Small identity for a branch. Entries are append-only and never updated, so
+ * their ids determine the branch content. Callers that must detect a changed
+ * branch compare this instead of holding or serializing the whole history,
+ * which grows for as long as the session lives.
+ */
+export type SessionBranchFingerprint = {
+	entries: number;
+	leafId: string | null;
+	idsHash: string;
+};
+
+export function branchFingerprint(
+	branch: ReadonlyArray<Pick<SessionEntry, "id">>,
+): SessionBranchFingerprint {
+	// FNV-1a over the ids, separated so ["ab","c"] and ["a","bc"] differ.
+	let hash = 0x811c9dc5;
+	for (const entry of branch) {
+		for (let i = 0; i < entry.id.length; i++) {
+			hash ^= entry.id.charCodeAt(i);
+			hash = Math.imul(hash, 0x01000193);
+		}
+		hash ^= 0x0a;
+		hash = Math.imul(hash, 0x01000193);
+	}
+	return {
+		entries: branch.length,
+		leafId: branch.at(-1)?.id ?? null,
+		idsHash: (hash >>> 0).toString(16).padStart(8, "0"),
+	};
 }
 
 /**

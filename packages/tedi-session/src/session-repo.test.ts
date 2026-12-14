@@ -10,7 +10,11 @@ import type {
 	TediSessionDurableState,
 } from "./session-harness";
 import { SessionHarness } from "./session-harness";
-import { deriveIdempotencyKey, TediSessionRepo } from "./session-repo";
+import {
+	branchFingerprint,
+	deriveIdempotencyKey,
+	TediSessionRepo,
+} from "./session-repo";
 
 interface StoredRow {
 	id: string;
@@ -306,6 +310,28 @@ const noDurable = async (): Promise<TediSessionDurableState> => ({
 	assert.ok(
 		projectedContents.length < 6 + 1,
 		"some pre-cut turns are skipped from the view",
+	);
+
+	// The compaction journal identifies the branch by fingerprint, not a copy.
+	const branch = repo.getBranch("chat:A");
+	assert.deepEqual(
+		branch.map((e) => e.ts),
+		[...branch.map((e) => e.ts)].sort((a, b) => a - b),
+		"branch stays root-first",
+	);
+	const before = branchFingerprint(branch);
+	assert.deepEqual(branchFingerprint(repo.getBranch("chat:A")), before);
+	assert.equal(before.entries, 7);
+	repo.appendTurn({
+		role: "user",
+		content: "later",
+		sessionKey: "chat:A",
+		ts: 7,
+	});
+	assert.notDeepEqual(
+		branchFingerprint(repo.getBranch("chat:A")),
+		before,
+		"an appended turn changes the fingerprint",
 	);
 }
 
