@@ -1,0 +1,174 @@
+/** Platform credit authority: included credits, operator top-ups, internal plans and billing periods. */
+
+import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
+import { assignInternalPlan } from "@tedix/db/queries/billing/internal-plan";
+import { getOrganizationFeatures } from "@tedix/db/queries/organizations";
+import {
+	getRuntimeEntitlement,
+	runtimeEntitlementIsActive,
+} from "@tedix/db/queries/runtime-entitlements";
+import {
+	grantTopUpCredits,
+	setAccountCredits,
+} from "@tedix/db/queries/billing/credit-pool";
+import {
+	correctBillingAccountPeriod,
+	getBillingEntitlement,
+} from "@tedix/db/queries/billing/plans";
+import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
+import { AUTHZ } from "../../orpc-authorization";
+import { withFleetAuthority } from "../../orpc";
+import { withAuth } from "../../orpc-forwarded-identity";
+import {
+	os,
+	requireCreditPool,
+	requirePlatformBillingAuthority,
+} from "./shared";
+
+export const setAccountCreditsContract = os.setAccountCredits
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ context, input }) => {
+		const actor = requirePlatformBillingAuthority(context);
+		const now = new Date().toISOString();
+		let result: Awaited<ReturnType<typeof setAccountCredits>>;
+		try {
+			result = await setAccountCredits(context.db, {
+				organizationId: input.organizationId,
+				includedCreditsOverride: input.includedCreditsOverride,
+				reason: input.reason,
+				actor: { id: actor, type: context.authType ?? "user" },
+				now,
+			});
+		} catch (error) {
+			throw baseErrorConstructors.CONFLICT({
+				message:
+					error instanceof Error ? error.message : "Credit override failed",
+			});
+		}
+		if (!result) {
+			throw baseErrorConstructors.NOT_FOUND({
+				message: "Billing account is not configured",
+			});
+		}
+		const snapshot = await requireCreditPool(
+			context,
+			input.organizationId,
+			now,
+		);
+		return {
+			organizationId: input.organizationId,
+			includedCredits: snapshot.includedCredits,
+			includedCreditsOverride: snapshot.includedCreditsOverride,
+			entitlementVersion: result.entitlementVersion,
+		};
+	});
+
+export const grantTopUpCreditsContract = os.grantTopUpCredits
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ context, input }) => {
+		const actor = requirePlatformBillingAuthority(context);
+		const now = new Date();
+		const expires = new Date(now);
+		expires.setUTCMonth(expires.getUTCMonth() + TOP_UP_VALID_MONTHS);
+		const topUp = await grantTopUpCredits(context.db, {
+			id: crypto.randomUUID(),
+			organizationId: input.organizationId,
+			credits: input.credits,
+			sourceType: "operator_grant",
+			sourceRef: actor,
+			idempotencyKey: `operator-top-up:${input.organizationId}:${input.idempotencyKey}`,
+			expiresAt: expires.toISOString(),
+			metadata: { actor, reason: input.reason },
+			now: now.toISOString(),
+		});
+		return {
+			topUpId: topUp.id,
+			credits: topUp.credits,
+			expiresAt: topUp.expiresAt,
+		};
+	});
+
+export const assignInternalPlanContract = os.assignInternalPlan
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ context, input }) => {
+		const actor = requirePlatformBillingAuthority(context);
+		const now = new Date().toISOString();
+		let assignment: { alreadyAssigned: boolean };
+		try {
+			assignment = await assignInternalPlan(
+				context.db,
+				input,
+				{ id: actor, type: context.authType ?? "user" },
+				now,
+			);
+		} catch (error) {
+			throw baseErrorConstructors.CONFLICT({
+				message:
+					error instanceof Error
+						? error.message
+						: "Internal plan assignment failed",
+			});
+		}
+		const entitlement = await getBillingEntitlement(
+			context.db,
+			input.organizationId,
+		);
+		const runtime = await getRuntimeEntitlement(
+			context.db,
+			input.organizationId,
+		);
+		const features = await getOrganizationFeatures(
+			context.db,
+			input.organizationId,
+		);
+		if (
+			!entitlement ||
+			!runtime ||
+			!features ||
+			entitlement.account.billingMode !== "internal"
+		) {
+			throw baseErrorConstructors.CONFLICT({
+				message:
+					"Internal plan assignment was superseded; read current entitlement",
+			});
+		}
+		return {
+			organizationId: input.organizationId,
+			planVersionId: entitlement.plan.id,
+			billingMode: "internal" as const,
+			...assignment,
+			features,
+			runtime,
+			active: runtimeEntitlementIsActive(runtime, Date.parse(now)),
+			settlementMode: resolveBillingSettlementMode(context.env),
+			allowOverage: entitlement.plan.allowOverage,
+		};
+	});
+
+export const correctBillingPeriodContract = os.correctBillingPeriod
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(AUTHZ.platformAdmin)
+	.handler(async ({ context, input }) => {
+		const actor = requirePlatformBillingAuthority(context);
+		const account = await correctBillingAccountPeriod(context.db, {
+			organizationId: input.organizationId,
+			periodStart: input.periodStart,
+			periodEnd: input.periodEnd,
+			now: new Date().toISOString(),
+			reason: `${input.reason} (by ${actor})`,
+		});
+		return {
+			organizationId: account.organizationId,
+			periodStart: account.periodStart,
+			periodEnd: account.periodEnd,
+			entitlementVersion: account.entitlementVersion,
+		};
+	});

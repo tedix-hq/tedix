@@ -1,0 +1,402 @@
+/** Stripe Checkout and Customer Portal sessions. */
+
+import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { checkoutBusinessTermsParams } from "../../../lib/checkout-business-terms";
+import {
+	BillingPlanPricingMetadataSchema,
+	SelfServeCheckoutPlanSchema,
+} from "@tedix/api-contract/schemas/billing";
+import { listActiveTopUpPacks } from "@tedix/db/queries/billing/credit-pool";
+import { listActiveBillingAgents } from "@tedix/db/queries/billing/active-agents";
+import {
+	getActiveBillingPlanByKey,
+	getBillingEntitlement,
+} from "@tedix/db/queries/billing/plans";
+import { countActiveBuilderSeats } from "@tedix/db/queries/organization-members";
+import { buildBillingSettingsUrl } from "../../../lib/billing-urls";
+import { getStripe } from "../../../lib/stripe";
+import {
+	planSellsPayAsYouGo,
+	STRIPE_CREDIT_PAYG_LOOKUP_KEY,
+	stripeCheckoutIdempotencyKey,
+	stripePlanPriceLookupKey,
+} from "../../../lib/stripe-billing";
+import {
+	getStripeEnvironmentConfig,
+	resolveStripeEnvironment,
+} from "../../../lib/stripe-environment";
+import { withAuthorization } from "../../orpc-authorization";
+import { withFleetAuthority } from "../../orpc";
+import { withAuth } from "../../orpc-forwarded-identity";
+import {
+	os,
+	requireManagedSettlement,
+	requireOrganizationBillingAuthority,
+} from "./shared";
+
+async function topUpCheckoutIdempotencyKey(input: {
+	organizationId: string;
+	packVersionId: string;
+	priceId: string;
+	stripeEnvironment: "test" | "live";
+	successUrl: string;
+	cancelUrl: string;
+	nowMs: number;
+}): Promise<string> {
+	const bucket = Math.floor(input.nowMs / (30 * 60 * 1_000));
+	const digest = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(
+			[
+				input.organizationId,
+				input.packVersionId,
+				input.priceId,
+				input.stripeEnvironment,
+				input.successUrl,
+				input.cancelUrl,
+				String(bucket),
+			].join("\n"),
+		),
+	);
+	return `tedix:credit-top-up-checkout:${Array.from(new Uint8Array(digest))
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("")}`;
+}
+
+async function requireStripePriceByLookupKey(
+	stripe: Awaited<ReturnType<typeof getStripe>>,
+	lookupKey: string,
+): Promise<string> {
+	const prices = await stripe.prices.list({
+		active: true,
+		lookup_keys: [lookupKey],
+		limit: 1,
+	});
+	const price = prices.data[0];
+	if (!price) {
+		throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
+			message: `Stripe has no active price with lookup key ${lookupKey}`,
+		});
+	}
+	return price.id;
+}
+
+export const createCheckoutContract = os.createCheckout
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withAuthorization("billing:manage", "billing:write"))
+	.handler(async ({ context, input }) => {
+		requireManagedSettlement(context);
+		requireOrganizationBillingAuthority(context);
+		const { env, organizationId } = context;
+		if (!organizationId) {
+			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
+		}
+
+		const stripeEnvironment = resolveStripeEnvironment(env);
+		const stripeConfig = getStripeEnvironmentConfig(env, stripeEnvironment);
+		const stripe = await getStripe(stripeConfig.secretKey);
+		const entitlement = await getBillingEntitlement(context.db, organizationId);
+		if (!entitlement) {
+			throw baseErrorConstructors.NOT_FOUND({
+				message: "Billing account not found",
+			});
+		}
+
+		const plan = await getActiveBillingPlanByKey(
+			context.db,
+			input.tier,
+			new Date().toISOString(),
+		);
+		if (!plan) {
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: `Invalid tier: ${input.tier}`,
+			});
+		}
+
+		if (
+			entitlement.account.stripeEnvironment === stripeEnvironment &&
+			entitlement.account.stripeSubscriptionId &&
+			["active", "trial", "past_due"].includes(entitlement.account.status)
+		) {
+			throw baseErrorConstructors.CONFLICT({
+				message:
+					"An existing Stripe subscription is already linked. Use the billing portal to manage it.",
+			});
+		}
+
+		const selfServe = SelfServeCheckoutPlanSchema.safeParse(input.tier).success;
+		if (selfServe && input.interval !== "month") {
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: "Solo, Startup and Agency are billed monthly.",
+			});
+		}
+
+		const osUrl = env.OS_URL;
+		const successUrl =
+			input.successUrl ?? buildBillingSettingsUrl({ osUrl, state: "success" });
+		const cancelUrl =
+			input.cancelUrl ?? buildBillingSettingsUrl({ osUrl, state: "cancelled" });
+
+		// Reuse an existing customer. Subscription-mode Checkout creates one
+		// automatically when `customer` is omitted; `customer_creation` is valid
+		// only for payment-mode sessions.
+		const customerId =
+			entitlement.account.stripeEnvironment === stripeEnvironment
+				? (entitlement.account.stripeCustomerId ?? undefined)
+				: undefined;
+
+		// Base subscription, plus the metered pay-as-you-go credit price on a
+		// plan that offers it. Nothing is metered until an admin opts in.
+		const priceId = await requireStripePriceByLookupKey(
+			stripe,
+			stripePlanPriceLookupKey(plan, input.interval),
+		);
+		const lineItems: Array<{ price: string; quantity?: number }> = [
+			{ price: priceId, quantity: 1 },
+		];
+		if (selfServe) {
+			const pricing = BillingPlanPricingMetadataSchema.safeParse(
+				plan.metadata.pricing,
+			);
+			if (!pricing.success) {
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: "This plan is unavailable for checkout.",
+				});
+			}
+			const [builders, agents] = await Promise.all([
+				countActiveBuilderSeats(context.db, organizationId),
+				listActiveBillingAgents(context.db, {
+					organizationId,
+					periodStart: entitlement.account.periodStart,
+					periodEnd: entitlement.account.periodEnd,
+				}),
+			]);
+			const { includedBuilderSeats, maxBuilderSeats, maxActiveAgents } =
+				pricing.data;
+			if (
+				(maxBuilderSeats !== null && builders > maxBuilderSeats) ||
+				(maxActiveAgents !== null && agents.length > maxActiveAgents)
+			) {
+				throw baseErrorConstructors.BAD_REQUEST({
+					message: `${plan.name} does not cover this organization's builder or active agent count. Choose another plan.`,
+				});
+			}
+
+			const quantities = [
+				{ unit: "builder_seat", quantity: builders - includedBuilderSeats },
+				{ unit: "active_agent", quantity: agents.length },
+			] as const;
+			for (const { unit, quantity } of quantities) {
+				if (quantity <= 0) continue;
+				const price = await requireStripePriceByLookupKey(
+					stripe,
+					stripePlanPriceLookupKey(plan, "month", unit),
+				);
+				lineItems.push({ price, quantity });
+			}
+		}
+
+		const payAsYouGoPriceId = planSellsPayAsYouGo(plan)
+			? await requireStripePriceByLookupKey(
+					stripe,
+					STRIPE_CREDIT_PAYG_LOOKUP_KEY,
+				)
+			: null;
+		if (payAsYouGoPriceId) {
+			lineItems.push({ price: payAsYouGoPriceId });
+		}
+
+		const checkoutNowMs = Date.now();
+		const checkoutBucket = Math.floor(checkoutNowMs / (30 * 60 * 1_000));
+		// Stable within the idempotency bucket and always 30-60 minutes ahead.
+		const expiresAt = (checkoutBucket + 2) * 30 * 60;
+		const idempotencyKey = await stripeCheckoutIdempotencyKey({
+			organizationId,
+			planVersionId: plan.id,
+			lineItems,
+			customerId,
+			interval: input.interval,
+			successUrl,
+			cancelUrl,
+			nowMs: checkoutNowMs,
+		});
+		const session = await stripe.checkout.sessions.create(
+			{
+				mode: "subscription",
+				customer: customerId,
+				...checkoutBusinessTermsParams({
+					hasExistingCustomer: customerId !== undefined,
+				}),
+				client_reference_id: organizationId,
+				line_items: lineItems,
+				success_url: successUrl,
+				cancel_url: cancelUrl,
+				expires_at: expiresAt,
+				metadata: {
+					organizationId,
+					tier: input.tier,
+					planVersionId: plan.id,
+					stripeEnvironment,
+				},
+				subscription_data: {
+					metadata: {
+						organizationId,
+						tier: input.tier,
+						planVersionId: plan.id,
+						stripeEnvironment,
+					},
+				},
+			},
+			{ idempotencyKey },
+		);
+
+		if (!session.url) {
+			throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
+				message: "Failed to create checkout session",
+			});
+		}
+
+		return {
+			checkoutUrl: session.url,
+			sessionId: session.id,
+			stripeEnvironment,
+		};
+	});
+
+export const createTopUpCheckoutContract = os.createTopUpCheckout
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withAuthorization("billing:manage", "billing:write"))
+	.handler(async ({ context, input }) => {
+		requireManagedSettlement(context);
+		requireOrganizationBillingAuthority(context);
+		const { env, organizationId } = context;
+		if (!organizationId) {
+			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
+		}
+		const stripeEnvironment = resolveStripeEnvironment(env);
+		const now = new Date();
+		const pack = (
+			await listActiveTopUpPacks(context.db, {
+				stripeEnvironment,
+				now: now.toISOString(),
+			})
+		).find((candidate) => candidate.packKey === input.packKey);
+		if (!pack) {
+			throw baseErrorConstructors.NOT_FOUND({
+				message: "Credit top-up pack is not available",
+			});
+		}
+		const entitlement = await getBillingEntitlement(context.db, organizationId);
+		if (
+			!entitlement ||
+			!["trial", "active"].includes(entitlement.account.status)
+		) {
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "An active billing account is required to buy credits",
+			});
+		}
+		const stripeConfig = getStripeEnvironmentConfig(env, stripeEnvironment);
+		const stripe = await getStripe(stripeConfig.secretKey);
+		const priceId = await requireStripePriceByLookupKey(
+			stripe,
+			pack.stripeLookupKey,
+		);
+		const successUrl =
+			input.successUrl ??
+			buildBillingSettingsUrl({ osUrl: env.OS_URL, state: "topup-success" });
+		const cancelUrl =
+			input.cancelUrl ??
+			buildBillingSettingsUrl({ osUrl: env.OS_URL, state: "topup-cancelled" });
+		const nowMs = now.getTime();
+		const bucket = Math.floor(nowMs / (30 * 60 * 1_000));
+		const customerParams: Record<string, unknown> = {};
+		if (
+			entitlement.account.stripeEnvironment === stripeEnvironment &&
+			entitlement.account.stripeCustomerId
+		) {
+			customerParams.customer = entitlement.account.stripeCustomerId;
+		} else {
+			customerParams.customer_creation = "always";
+		}
+		const idempotencyKey = await topUpCheckoutIdempotencyKey({
+			organizationId,
+			packVersionId: pack.id,
+			priceId,
+			stripeEnvironment,
+			successUrl,
+			cancelUrl,
+			nowMs,
+		});
+		const topUpMetadata = {
+			checkoutKind: "credit_top_up",
+			organizationId,
+			packVersionId: pack.id,
+			stripeEnvironment,
+		};
+		const session = await stripe.checkout.sessions.create(
+			{
+				mode: "payment",
+				allowed_payment_method_types: ["card"],
+				...customerParams,
+				...checkoutBusinessTermsParams({
+					hasExistingCustomer: "customer" in customerParams,
+				}),
+				client_reference_id: organizationId,
+				line_items: [{ price: priceId, quantity: 1 }],
+				success_url: successUrl,
+				cancel_url: cancelUrl,
+				expires_at: (bucket + 2) * 30 * 60,
+				metadata: topUpMetadata,
+				payment_intent_data: { metadata: topUpMetadata },
+			},
+			{ idempotencyKey },
+		);
+		if (!session.url) {
+			throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
+				message: "Failed to create credit top-up checkout session",
+			});
+		}
+		return {
+			checkoutUrl: session.url,
+			sessionId: session.id,
+			stripeEnvironment,
+		};
+	});
+
+export const createPortalContract = os.createPortal
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withAuthorization("billing:manage", "billing:write"))
+	.handler(async ({ context, input }) => {
+		requireManagedSettlement(context);
+		requireOrganizationBillingAuthority(context);
+		const { env, organizationId } = context;
+		if (!organizationId) {
+			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
+		}
+
+		const stripeEnvironment = resolveStripeEnvironment(env);
+		const stripeConfig = getStripeEnvironmentConfig(env, stripeEnvironment);
+		const entitlement = await getBillingEntitlement(context.db, organizationId);
+		if (
+			!entitlement?.account.stripeCustomerId ||
+			entitlement.account.stripeEnvironment !== stripeEnvironment
+		) {
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: "No active subscription. Subscribe first.",
+			});
+		}
+
+		const stripe = await getStripe(stripeConfig.secretKey);
+
+		const portalSession = await stripe.billingPortal.sessions.create({
+			customer: entitlement.account.stripeCustomerId,
+			configuration: stripeConfig.portalConfigurationId,
+			return_url:
+				input.returnUrl ?? buildBillingSettingsUrl({ osUrl: env.OS_URL }),
+		});
+
+		return { portalUrl: portalSession.url, stripeEnvironment };
+	});

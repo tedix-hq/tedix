@@ -50,10 +50,8 @@ vi.mock("../../lib/stripe-environment", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../lib/stripe-environment")>()),
 	resolveStripeEnvironment: resolveEnvironment,
 }));
-import {
-	billingContractRouter,
-	requirePlatformBillingAuthority,
-} from "./billing";
+import { billingContractRouter } from "./billing";
+import { requirePlatformBillingAuthority } from "./billing/shared";
 
 const organizationId = "5eed0026-0000-4000-8000-000000000026";
 function context(scopes: string[], human = false): BaseContext {
