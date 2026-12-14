@@ -245,7 +245,10 @@ for (const failure of [
 			const journal = await ctx.storage.get<{ stage: string }>(
 				`runtime-admission-workflow:${runId}`,
 			);
-			expect(journal?.stage).toBe(failure ? "uncertain" : "dispatched");
+			expect(journal?.stage).toBe("dispatching");
+			expect(
+				await ctx.storage.get(`runtime-admission-workflow-started:${runId}`),
+			).toBe(failure ? undefined : id);
 			if (!failure) {
 				const artifact = await ctx.storage.get<{ content: string }>(
 					"actual-artifact",
@@ -329,6 +332,9 @@ it("native journal serializes conflicting concurrent submissions without runtime
 		expect(dispatches).toBe(1);
 		expect(
 			await ctx.storage.get("runtime-admission-workflow:same-run"),
-		).toEqual({ params: turn, id: "native-id", stage: "dispatched" });
+		).toEqual({ params: turn, id: "native-id", stage: "dispatching" });
+		expect(
+			await ctx.storage.get("runtime-admission-workflow-started:same-run"),
+		).toBe("native-id");
 	});
 });

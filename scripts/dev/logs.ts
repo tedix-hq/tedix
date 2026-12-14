@@ -243,6 +243,10 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 						source.dispatchFailure === "journal_write_failed"
 							? source.stage
 							: undefined,
+					journalException:
+						source.dispatchFailure === "journal_write_failed"
+							? source.exception
+							: undefined,
 					changedFields: source.changedFields,
 				}
 			: {}),

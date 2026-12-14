@@ -1,4 +1,5 @@
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
+import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import type { ChatTurnParams } from "./chat-turn-input";
@@ -24,7 +25,10 @@ import {
 	readStoredRuntimeAdmission,
 	RuntimeAdmissionDO,
 } from "./runtime-admission-do";
-import { logTediRuntimeFailure } from "./runtime-failure-log";
+import {
+	logTediRuntimeFailure,
+	runtimeFailureClasses,
+} from "./runtime-failure-log";
 import { type NativeRootProof } from "./runtime-inference-origin";
 import type { RuntimeParentTurnsHost } from "./runtime-parent-turns";
 
@@ -268,6 +272,7 @@ export const parentTurnAdmission = {
 	): Promise<void> {
 		const admission = this.runtimeAdmission();
 		const key = `runtime-admission-workflow:${params.runId}`;
+		const startedKey = `runtime-admission-workflow-started:${params.runId}`;
 		const assertAdmitted = async (phase: "before_journal" | "before_start") => {
 			try {
 				await admission?.assertAcceptedTurn({
@@ -293,12 +298,19 @@ export const parentTurnAdmission = {
 				return await write();
 			} catch (error) {
 				if (error instanceof WorkflowDispatchError) throw error;
-				throw new WorkflowDispatchError(
+				const failure = new WorkflowDispatchError(
 					error instanceof Error ? error.message : "Dispatch journal failed",
 					"journal_write_failed",
 					{ stage },
 					{ cause: error },
 				);
+				console.warn("[isolate.do] workflow dispatch journal write failed", {
+					component: "tedi-runtime",
+					...workflowDispatchDiagnostics(failure),
+					exception: exceptionTopology(error),
+					...runtimeFailureClasses(error),
+				});
+				throw failure;
 			}
 		};
 		await assertAdmitted("before_journal");
@@ -309,7 +321,7 @@ export const parentTurnAdmission = {
 					params: typeof params;
 					id: string;
 					stage: string;
-				}>(key);
+				}>(key, { noCache: true });
 				if (prior) {
 					const changedFields = changedDispatchFields(prior, {
 						params,
@@ -321,35 +333,29 @@ export const parentTurnAdmission = {
 							"original_dispatch_changed",
 							{ changedFields },
 						);
+					if (
+						!options.reconfirmStarted &&
+						(prior.stage === "dispatched" ||
+							(await storage.get(startedKey)) === prior.id)
+					)
+						return "done";
+					return "uncertain";
 				}
-				if (prior?.stage === "dispatched" && !options.reconfirmStarted)
-					return "done";
-				if (prior) return "uncertain";
-				await storage.put(key, {
-					params,
-					id: options.id,
-					stage: "dispatching",
-				});
+				await storage.put(
+					key,
+					{ params, id: options.id, stage: "dispatching" },
+					{ noCache: true },
+				);
 				return "dispatch";
 			}),
 		);
 		if (dispatch === "done") return;
-		// After a confirmed start the native instance is the receipt; a lost
-		// journal write is recovered by the next delivery's receipt lookup.
+		// The original input stays immutable. Record only the instance id after
+		// start; if this write fails, redelivery checks the native instance.
 		const recordStarted = async () => {
-			try {
-				await journal("dispatched", () =>
-					this.ctx.storage.put(key, {
-						params,
-						id: options.id,
-						stage: "dispatched",
-					}),
-				);
-			} catch (error) {
-				console.warn("[isolate.do] workflow dispatch journal write failed", {
-					...workflowDispatchDiagnostics(error),
-				});
-			}
+			await journal("dispatched", () =>
+				this.ctx.storage.put(startedKey, options.id),
+			).catch(() => undefined);
 		};
 		// The instance id is deterministic, so the native service is the receipt
 		// for an earlier dispatch whose outcome this journal did not record.
@@ -394,11 +400,7 @@ export const parentTurnAdmission = {
 				await recordStarted();
 				return;
 			}
-			// The "dispatching" journal already reads as uncertain on redelivery,
-			// so a failed write here must not replace the start failure.
-			await this.ctx.storage
-				.put(key, { params, id: options.id, stage: "uncertain" })
-				.catch(() => undefined);
+			// Redelivery checks the native receipt using the original journal.
 			throw new WorkflowDispatchError(
 				error instanceof Error ? error.message : "Native workflow start failed",
 				"native_start_failed",

@@ -130,11 +130,9 @@ for (const failure of [
 	);
 	assert.equal(
 		prior?.stage,
-		failure === "dispatch"
-			? "uncertain"
-			: failure === "admission-after"
-				? "dispatching"
-				: undefined,
+		failure === "dispatch" || failure === "admission-after"
+			? "dispatching"
+			: undefined,
 	);
 	// A start the native service never received is retried on redelivery
 	// under the same id instead of failing as uncertain forever.
@@ -168,52 +166,85 @@ for (const failure of [
 		assert.equal(dispatches, 1);
 	}
 }
-// A native instance created despite a failed or unrecorded dispatch is the
-// receipt: redelivery acknowledges it instead of failing as uncertain forever.
+// If the confirmation write fails, redelivery recovers the original input and
+// confirms the existing instance without starting it again or rewriting input.
 {
 	const params = { runId: "run", sessionKey: "chat:fixture" };
+	const key = "runtime-admission-workflow:run";
+	const startedKey = "runtime-admission-workflow-started:run";
 	const storage = memoryStorage();
-	let exists = false;
+	const put = storage.put;
+	let failReceipt = true;
+	storage.put = async (key, value) => {
+		if (key === startedKey && failReceipt)
+			throw new Error(
+				"Internal error in Durable Object storage caused object to be reset; private detail",
+			);
+		await put(key, value);
+	};
 	let dispatches = 0;
+	let lookups = 0;
 	const agent = tediDo({
 		ctx: { storage },
 		runtimeAdmission: () => null,
 		env: {
 			CHAT_TURN_WORKFLOW: {
 				get: async () => {
-					if (!exists) throw new Error("instance.not_found");
+					lookups++;
 					return { status: async () => ({ status: "running" }) };
 				},
 			},
 		},
 		runWorkflow: async () => {
 			dispatches++;
-			exists = true;
-			throw new Error("network connection lost");
 		},
 	});
 	const options = { id: "workflow", agentBinding: "TEDI_AGENT" } as const;
+	const warnings: unknown[][] = [];
+	const warn = console.warn;
+	try {
+		console.warn = (...args: unknown[]) => warnings.push(args);
+		await agent.dispatchAdmittedChatWorkflow(
+			"CHAT_TURN_WORKFLOW",
+			params,
+			options,
+		);
+	} finally {
+		console.warn = warn;
+	}
+	assert.deepEqual(warnings, [
+		[
+			"[isolate.do] workflow dispatch journal write failed",
+			{
+				component: "tedi-runtime",
+				dispatchFailure: "journal_write_failed",
+				stage: "dispatched",
+				exception: { type: "Error" },
+				messageClass: ["storage caused object to be reset"],
+			},
+		],
+	]);
+	assert.deepEqual(await storage.get(key), {
+		params,
+		id: "workflow",
+		stage: "dispatching",
+	});
+	assert.equal(await storage.get(startedKey), undefined);
+	failReceipt = false;
 	await agent.dispatchAdmittedChatWorkflow(
 		"CHAT_TURN_WORKFLOW",
 		params,
 		options,
 	);
-	const key = "runtime-admission-workflow:run";
-	assert.equal(
-		(await storage.get<{ stage: string }>(key))?.stage,
-		"dispatched",
-	);
-	await storage.put(key, { params, id: "workflow", stage: "uncertain" });
+	assert.equal(await storage.get(startedKey), "workflow");
 	await agent.dispatchAdmittedChatWorkflow(
 		"CHAT_TURN_WORKFLOW",
 		params,
 		options,
 	);
-	assert.equal(
-		(await storage.get<{ stage: string }>(key))?.stage,
-		"dispatched",
-	);
+	assert.equal(lookups, 1);
 	assert.equal(dispatches, 1);
+	assert.equal(storage.writes.filter((write) => write.key === key).length, 1);
 }
 // The start watchdog starts a missing instance from its admitted journal;
 // restarting an instance that was never created can only fail.
@@ -223,8 +254,9 @@ for (const failure of [
 		"runtime-admission-workflow:run": {
 			params,
 			id: "workflow",
-			stage: "dispatched",
+			stage: "dispatching",
 		},
+		"runtime-admission-workflow-started:run": "workflow",
 		"wfctx:workflow": { ...params, restartCount: 0, admittedAt: 1 },
 	});
 	const missing = async () => {
@@ -253,11 +285,6 @@ for (const failure of [
 	assert.deepEqual(started, [
 		{ input: params, options: { id: "workflow", agentBinding: "TEDI_AGENT" } },
 	]);
-	assert.equal(
-		(await storage.get<{ stage: string }>("runtime-admission-workflow:run"))
-			?.stage,
-		"dispatched",
-	);
 }
 // An unmirrored local row has no canonical run/outcome evidence.
 {

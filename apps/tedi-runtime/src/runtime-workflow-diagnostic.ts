@@ -98,19 +98,21 @@ export async function readOwnedRuntimeWorkflow(input: {
 	} catch {
 		return unavailable("RUN_ASSOCIATION_MISMATCH");
 	}
-	const dispatchTiming = await readDispatchTiming(
-		input.storage,
-		record.id,
-		input.runId,
-	);
+	const [dispatchTiming, startedId] = await Promise.all([
+		readDispatchTiming(input.storage, record.id, input.runId),
+		input.storage
+			.get(`runtime-admission-workflow-started:${input.runId}`)
+			.catch(() => undefined),
+	]);
+	const stage = startedId === record.id ? "dispatched" : record.stage;
 	const associated = {
 		...base,
 		association: "verified",
 		nativeWorkflowId: record.id,
 		dispatchStage: ["dispatching", "dispatched", "uncertain"].includes(
-			String(record.stage),
+			String(stage),
 		)
-			? record.stage
+			? stage
 			: null,
 		...(dispatchTiming ? { dispatchTiming } : {}),
 	};

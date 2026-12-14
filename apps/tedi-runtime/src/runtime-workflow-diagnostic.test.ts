@@ -40,6 +40,7 @@ const original = {
 	},
 };
 let record: unknown = original;
+let startedId: string | undefined;
 let dispatchContext: Record<string, unknown> | undefined;
 let nativeStatus: unknown = {
 	status: "queued",
@@ -63,6 +64,7 @@ const env = {
 const storage = {
 	get: async (key: string) => {
 		keys.push(key);
+		if (key === `runtime-admission-workflow-started:${runId}`) return startedId;
 		return key.startsWith("wfctx:") ? dispatchContext : record;
 	},
 } as unknown as Pick<DurableObjectStorage, "get">;
@@ -93,12 +95,15 @@ for (const [status, expected] of [
 	assert.equal(result.status, expected);
 	assert.equal(result.association, "verified");
 	assert.equal(result.nativeWorkflowId, "client-1");
+	assert.ok("dispatchStage" in result && result.dispatchStage === "dispatched");
 	assert.equal(JSON.stringify(result).includes("private"), false);
 }
 assert.ok(
 	keys.every(
 		(key) =>
-			key === `runtime-admission-workflow:${runId}` || key === "wfctx:client-1",
+			key === `runtime-admission-workflow:${runId}` ||
+			key === `runtime-admission-workflow-started:${runId}` ||
+			key === "wfctx:client-1",
 	),
 );
 assert.ok(gets.every((id) => id === "client-1"));
@@ -145,7 +150,8 @@ for (const changed of [
 	assert.equal(result.status, "not_available");
 	assert.equal(gets.length, n);
 }
-record = original;
+record = { ...original, stage: "dispatching" };
+startedId = original.id;
 // A verified association reports how long the native instance waited for its
 // first checkpoint, so a queued delay is attributable.
 const admittedAt = Date.now() - 90_000;
@@ -162,6 +168,7 @@ nativeStatus = { status: "queued" };
 {
 	const result = await readOwnedRuntimeWorkflow(scope);
 	assert.equal(result.status, "queued");
+	assert.ok("dispatchStage" in result && result.dispatchStage === "dispatched");
 	const timing = "dispatchTiming" in result ? result.dispatchTiming : undefined;
 	assert.ok(timing);
 	assert.equal(timing.admittedAt, admittedAt);
