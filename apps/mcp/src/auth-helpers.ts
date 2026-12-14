@@ -208,7 +208,10 @@ export async function validateAuth(
 			match?.[1] !== env.PLATFORM_SERVICE_TOKEN
 		) {
 			return new Response(
-				JSON.stringify({ error: "Invalid service binding token" }),
+				JSON.stringify({
+					error: "invalid_service_binding_token",
+					message: "Invalid service binding token",
+				}),
 				{ status: 401, headers: { "Content-Type": "application/json" } },
 			);
 		}
@@ -264,7 +267,10 @@ export async function validateAuth(
 	const match = authHeader.match(/^Bearer\s+(.+)$/i);
 	if (!match?.[1]) {
 		return new Response(
-			JSON.stringify({ error: "Invalid Authorization header format" }),
+			JSON.stringify({
+				error: "invalid_request",
+				message: "Invalid Authorization header format",
+			}),
 			{
 				status: 401,
 				headers: {
@@ -493,7 +499,7 @@ export async function validateAuth(
 				);
 			}
 
-			return new Response(JSON.stringify({ error: "Invalid token", message }), {
+			return new Response(JSON.stringify({ error: "invalid_token", message }), {
 				status: 401,
 				headers: {
 					"Content-Type": "application/json",
@@ -511,7 +517,7 @@ export async function validateAuth(
 	if (token.startsWith("sk_")) {
 		return new Response(
 			JSON.stringify({
-				error: "Invalid token",
+				error: "invalid_token",
 				message:
 					"API keys (sk_*) are not accepted for MCP access. Use a Descope OAuth token instead.",
 			}),
@@ -530,13 +536,16 @@ export async function validateAuth(
 	}
 
 	// Unknown format
-	return new Response(JSON.stringify({ error: "Invalid token" }), {
-		status: 401,
-		headers: {
-			"Content-Type": "application/json",
-			"WWW-Authenticate": buildWwwAuthenticate(hostname, "invalid_token"),
+	return new Response(
+		JSON.stringify({ error: "invalid_token", message: "Invalid token" }),
+		{
+			status: 401,
+			headers: {
+				"Content-Type": "application/json",
+				"WWW-Authenticate": buildWwwAuthenticate(hostname, "invalid_token"),
+			},
 		},
-	});
+	);
 }
 
 /** Keep the selected bearer without forwarding a redundant bootstrap secret. */

@@ -378,10 +378,16 @@ export async function handleInternalSubscriptionPublish(
 	env: CloudflareEnv,
 ): Promise<Response> {
 	if (!isServiceBinding(request.headers)) {
-		return new Response(JSON.stringify({ error: "Forbidden" }), {
-			status: 403,
-			headers: { "Content-Type": "application/json" },
-		});
+		return new Response(
+			JSON.stringify({
+				error: "forbidden",
+				message: "This internal route accepts only Tedix service calls.",
+			}),
+			{
+				status: 403,
+				headers: { "Content-Type": "application/json" },
+			},
+		);
 	}
 	let body: McpSubscriptionPublishBody;
 	try {

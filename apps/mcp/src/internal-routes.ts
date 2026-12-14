@@ -8,6 +8,15 @@ import { deliverDueEventWebhooks } from "./event-webhooks";
 import { settleFlowWatchTask } from "./mcp/flow-watch-task";
 import { purgeAppResolutionCacheKeys } from "./resolution";
 
+const SERVICE_CALLS_ONLY = {
+	error: "forbidden",
+	message: "This internal route accepts only Tedix service calls.",
+};
+const IDENTITY_PROOF_UNAVAILABLE = {
+	error: "identity_proof_unavailable",
+	message: "Identity proof unavailable",
+};
+
 export async function handleInternalRoutes(
 	request: Request,
 	url: URL,
@@ -19,7 +28,7 @@ export async function handleInternalRoutes(
 		url.pathname === "/_internal/tenant-tool-policy/probe-machine"
 	) {
 		if (!isServiceBinding(request.headers))
-			return Response.json({ error: "Forbidden" }, { status: 403 });
+			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		try {
 			const body = (await request.json()) as Record<string, unknown>;
 			if (
@@ -45,10 +54,7 @@ export async function handleInternalRoutes(
 			});
 			return Response.json(result);
 		} catch {
-			return Response.json(
-				{ error: "Identity proof unavailable" },
-				{ status: 503 },
-			);
+			return Response.json(IDENTITY_PROOF_UNAVAILABLE, { status: 503 });
 		}
 	}
 
@@ -57,7 +63,7 @@ export async function handleInternalRoutes(
 		url.pathname === "/_internal/tenant-tool-policy/probe-profile"
 	) {
 		if (!isServiceBinding(request.headers))
-			return Response.json({ error: "Forbidden" }, { status: 403 });
+			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		try {
 			const body = (await request.json()) as Record<string, unknown>;
 			if (
@@ -93,15 +99,9 @@ export async function handleInternalRoutes(
 						accountRevisionDigest: digest,
 						...(credentialSummary ? { credentialSummary } : {}),
 					})
-				: Response.json(
-						{ error: "Identity proof unavailable" },
-						{ status: 403 },
-					);
+				: Response.json(IDENTITY_PROOF_UNAVAILABLE, { status: 403 });
 		} catch {
-			return Response.json(
-				{ error: "Identity proof unavailable" },
-				{ status: 503 },
-			);
+			return Response.json(IDENTITY_PROOF_UNAVAILABLE, { status: 503 });
 		}
 	}
 
@@ -114,7 +114,7 @@ export async function handleInternalRoutes(
 			url.pathname === "/_internal/tenant-tool-policy/prepare-native")
 	) {
 		if (!isServiceBinding(request.headers))
-			return Response.json({ error: "Forbidden" }, { status: 403 });
+			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		try {
 			const body = (await request.json()) as Record<string, unknown>;
 			if (
@@ -160,7 +160,7 @@ export async function handleInternalRoutes(
 	// Installation-wide usage reports are available only over service bindings.
 	if (request.method === "POST" && url.pathname === "/__internal/tool-counts") {
 		if (!isServiceBinding(request.headers))
-			return Response.json({ error: "Forbidden" }, { status: 403 });
+			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		const { day } = (await request.json()) as { day?: unknown };
 		if (
 			typeof day !== "string" ||
@@ -181,7 +181,7 @@ export async function handleInternalRoutes(
 		url.pathname === "/__internal/invalidate-skill-discovery-cache"
 	) {
 		if (!isServiceBinding(request.headers))
-			return Response.json({ error: "Forbidden" }, { status: 403 });
+			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		const body = (await request.json()) as { organizationId?: unknown };
 		if (
 			typeof body.organizationId !== "string" ||
@@ -203,7 +203,7 @@ export async function handleInternalRoutes(
 		url.pathname === "/__internal/invalidate-scope-cache"
 	) {
 		if (!isServiceBinding(request.headers)) {
-			return new Response(JSON.stringify({ error: "Forbidden" }), {
+			return new Response(JSON.stringify(SERVICE_CALLS_ONLY), {
 				status: 403,
 				headers: { "Content-Type": "application/json" },
 			});
@@ -244,7 +244,7 @@ export async function handleInternalRoutes(
 		url.pathname === "/__internal/purge-aggregate-cache"
 	) {
 		if (!isServiceBinding(request.headers)) {
-			return new Response(JSON.stringify({ error: "Forbidden" }), {
+			return new Response(JSON.stringify(SERVICE_CALLS_ONLY), {
 				status: 403,
 				headers: { "Content-Type": "application/json" },
 			});
@@ -280,7 +280,7 @@ export async function handleInternalRoutes(
 		url.pathname === "/__internal/purge-discovery-cache"
 	) {
 		if (!isServiceBinding(request.headers)) {
-			return new Response(JSON.stringify({ error: "Forbidden" }), {
+			return new Response(JSON.stringify(SERVICE_CALLS_ONLY), {
 				status: 403,
 				headers: { "Content-Type": "application/json" },
 			});
@@ -328,7 +328,7 @@ export async function handleInternalRoutes(
 		url.pathname === "/__internal/flow-watch/finished"
 	) {
 		if (!isServiceBinding(request.headers))
-			return Response.json({ error: "Forbidden" }, { status: 403 });
+			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		const body = await request.json().catch(() => null);
 		return Response.json({
 			ok: true,
@@ -342,7 +342,7 @@ export async function handleInternalRoutes(
 		url.pathname === "/__internal/events/deliver"
 	) {
 		if (!isServiceBinding(request.headers))
-			return Response.json({ error: "Forbidden" }, { status: 403 });
+			return Response.json(SERVICE_CALLS_ONLY, { status: 403 });
 		return Response.json({
 			ok: true,
 			...(await deliverDueEventWebhooks(env)),

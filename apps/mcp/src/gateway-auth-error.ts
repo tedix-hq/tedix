@@ -96,15 +96,6 @@ const hints = new Map([
 	],
 ]);
 
-const legacyCodes = new Map([
-	["Authentication required", "authentication_required"],
-	["Invalid token", "invalid_token"],
-	["Invalid Authorization header format", "invalid_request"],
-	["Invalid service binding token", "invalid_service_binding_token"],
-	["Forbidden", "forbidden"],
-	["Identity proof unavailable", "identity_proof_unavailable"],
-]);
-
 type AuthErrorFields = {
 	error: string;
 	message?: string;
@@ -115,7 +106,7 @@ type AuthErrorFields = {
 };
 
 export function gatewayAuthError(fields: AuthErrorFields, status: 401 | 403) {
-	const error = legacyCodes.get(fields.error) ?? fields.error;
+	const { error } = fields;
 	const required = fields.required_scopes ?? [];
 	const missing = fields.missing_scopes ?? [];
 	let message =
@@ -137,9 +128,7 @@ export function gatewayAuthError(fields: AuthErrorFields, status: 401 | 403) {
 	}
 	return {
 		error,
-		message:
-			fields.message ??
-			(legacyCodes.has(fields.error) ? fields.error : message),
+		message: fields.message ?? message,
 		required_scopes: required,
 		missing_scopes: missing,
 		hint:
