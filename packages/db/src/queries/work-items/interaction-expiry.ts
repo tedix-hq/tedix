@@ -122,6 +122,8 @@ function interactionTtlHoursSql(db: DbQueryClient, request = false) {
 }
 
 const OBSOLETE_REQUEST_REASONS = {
+	handoff_idle:
+		"The handoff had no activity within the organization's request window.",
 	request_unanswered:
 		"Nobody answered within the organization's request window.",
 	original_request_closed: "Its original request is no longer open.",
@@ -288,11 +290,25 @@ export async function sweepObsoleteWorkInteractions(
 	const unanswered = sql`NOT EXISTS (SELECT 1 FROM ${workInteractionResponses} WHERE ${workInteractionResponses.orgId}=${workInteractions.orgId} AND ${workInteractionResponses.interactionId}=${workInteractions.id})`;
 	const passedExpiry = sql`(${workInteractions.expiresAt} IS NOT NULL AND ${workInteractions.expiresAt}<=${p.now})`;
 	const staleCoordination = sql`(${workInteractions.kind}='coordination' AND ${workInteractions.targetType}='user' AND ${workInteractions.expiresAt} IS NULL AND ${interactionDay(db, sql`coalesce(${jsonRead(db, workInteractions.metadata, ["notification", "refreshedAt"])}, ${jsonRead(db, workInteractions.metadata, ["refreshedAt"])}, ${workInteractions.createdAt})`)} <= ${interactionDay(db, sql`${p.now}`)} - ${interactionTtlHoursSql(db)} / 24.0)`;
-	const staleAsk = sql`(${workInteractions.kind} IN ('question','input','handoff') AND ${workInteractions.targetType}='user' AND ${workInteractions.source} ${coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`} 'lane-dispatch-blocker' AND coalesce(${workInteractions.source}, '') <> ${LANE_FAILURE_DECISION_SOURCE} AND ${workInteractions.expiresAt} IS NULL AND ${interactionDay(db, workInteractions.createdAt)} <= ${interactionDay(db, sql`${p.now}`)} - ${interactionTtlHoursSql(db, true)} / 24.0)`;
+	const workHandoff = sql`(${workInteractions.kind}='handoff' AND ${workInteractions.workItemId} IS NOT NULL)`;
+	const requestCutoff = sql`${interactionDay(db, sql`${p.now}`)} - ${interactionTtlHoursSql(db, true)} / 24.0`;
+	const usesRequestWindow = sql`${workInteractions.expiresAt} IS NULL AND coalesce(${workInteractions.source}, '') NOT IN ('lane-dispatch-blocker', ${LANE_FAILURE_DECISION_SOURCE})`;
+	const staleAsk = sql`(${usesRequestWindow} AND NOT ${workHandoff} AND ${workInteractions.kind} IN ('question','input','handoff') AND ${workInteractions.targetType}='user' AND ${interactionDay(db, workInteractions.createdAt)} <= ${requestCutoff})`;
+	const lastResponse = sql`(SELECT max(${workInteractionResponses.respondedAt}) FROM ${workInteractionResponses} WHERE ${workInteractionResponses.orgId}=${workInteractions.orgId} AND ${workInteractionResponses.interactionId}=${workInteractions.id})`;
+	// Compare stored ISO instants as text: metadata is caller-supplied and a
+	// malformed refresh timestamp must not abort the organization's Postgres sweep.
+	const lastActivity = sql`${coreStore(db) === "postgres" ? sql`greatest` : sql`max`}(${workInteractions.createdAt},
+		coalesce(${lastResponse}, ''), coalesce(${jsonRead(db, workInteractions.metadata, ["notification", "refreshedAt"])}, ''),
+		coalesce(${jsonRead(db, workInteractions.metadata, ["refreshedAt"])}, ''))`;
+	const handoffCutoff =
+		coreStore(db) === "postgres"
+			? sql`to_char((${p.now}::timestamptz - ${interactionTtlHoursSql(db, true)} * interval '1 hour') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+			: sql`strftime('%Y-%m-%dT%H:%M:%fZ', ${p.now}, '-' || ${interactionTtlHoursSql(db, true)} || ' hours')`;
+	const staleHandoff = sql`(${workHandoff} AND ${usesRequestWindow} AND ${lastActivity} <= ${handoffCutoff})`;
 	const terminalWork = sql`(${workInteractions.kind} IN ('question','input','handoff') AND EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.orgId}=${workInteractions.orgId} AND ${workItems.id}=${workInteractions.workItemId} AND ${workItems.disposition} IN ('completed','cancelled')))`;
 	const triageUnavailable = sql`(${jsonRead(db, workInteractions.metadata, ["schema"])}='tedix.decision-capture.v1' AND ${jsonRead(db, workInteractions.metadata, ["triage", "status"])} ${coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`} 'ok')`;
 	const legacyProposal = sql`(${jsonRead(db, workInteractions.metadata, ["schema"])}='tedix.work-proposal.v1' AND ${workInteractions.expiresAt} IS NULL AND ${interactionDay(db, workInteractions.createdAt)}<=${interactionDay(db, sql`${p.now}`)}-14)`;
-	const obsolete = sql`(${staleLaneReminder(db, p.now)} OR ${passedExpiry} OR ${staleCoordination} OR ${staleAsk} OR ${terminalWork} OR ${triageUnavailable} OR ${legacyProposal})`;
+	const obsolete = sql`(${staleHandoff} OR (${workHandoff} AND ${passedExpiry}) OR (${unanswered} AND (${staleLaneReminder(db, p.now)} OR ${passedExpiry} OR ${staleCoordination} OR ${staleAsk} OR ${terminalWork} OR ${triageUnavailable} OR ${legacyProposal})))`;
 	for (const org of orgs) {
 		if (writes + 2 > budget) break;
 		const checkpointId = `${EXPIRY_SCAN}:${org.id}`;
@@ -309,6 +325,7 @@ export async function sweepObsoleteWorkInteractions(
                     WHEN ${triageUnavailable} THEN 'triage_unavailable'
                     WHEN ${terminalWork} THEN 'work_closed'
                     WHEN ${staleCoordination} THEN 'coordination_stale'
+                    WHEN ${workHandoff} THEN 'handoff_idle'
                     WHEN ${staleAsk} THEN 'request_unanswered'
                     ELSE 'proposal_unanswered' END`.as("obsolete_cause"),
 			})
@@ -317,7 +334,6 @@ export async function sweepObsoleteWorkInteractions(
 				and(
 					eq(workInteractions.orgId, org.id),
 					eq(workInteractions.status, "open"),
-					unanswered,
 					obsolete,
 				),
 			)
@@ -386,7 +402,6 @@ export async function sweepObsoleteWorkInteractions(
 							eq(workInteractions.id, row.id),
 							eq(workInteractions.version, row.version),
 							eq(workInteractions.status, "open"),
-							unanswered,
 							coreStore(db) === "postgres"
 								? sql`${workInteractions.metadata}=${jsonParameter(db, row.metadata)}`
 								: sql`json(${workInteractions.metadata})=json(${JSON.stringify(row.metadata)})`,

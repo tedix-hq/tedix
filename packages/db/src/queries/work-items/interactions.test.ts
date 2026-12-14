@@ -726,6 +726,25 @@ describe("obsolete Work interactions", () => {
 		sqlite.prepare("SELECT status FROM work_interactions WHERE id=?").get(id)
 			?.status;
 
+	it("expires a delegated Work handoff one request window after its last refresh", async () => {
+		const f = sweepFixture();
+		f.sqlite
+			.prepare(
+				`UPDATE work_interactions SET kind='handoff', metadata=?, created_at='2026-08-01T12:00:00.000Z' WHERE id='mine'`,
+			)
+			.run(
+				JSON.stringify({
+					source: "work-run-block",
+					refreshedAt: "2026-08-14T12:00:00.000Z",
+				}),
+			);
+		await sweep(f, "2026-08-21T11:59:59.999Z");
+		expect(statusOf(f.sqlite, "mine")).toBe("open");
+		await sweep(f);
+		expect(statusOf(f.sqlite, "mine")).toBe("expired");
+		expect(noteFor(f.sqlite, "mine")?.cause).toBe("handoff_idle");
+	});
+
 	it("closes question, input and handoff requests on terminal Work at any age, recording the reason", async () => {
 		for (const disposition of ["completed", "cancelled"]) {
 			const f = sweepFixture();

@@ -34,6 +34,8 @@ describe("obsolete interaction expiry on postgres", () => {
 			INSERT INTO work_interactions(id,org_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,expires_at,created_at,metadata)
 			VALUES ('stale','org','question','open','Pick a lunch date','Choose Friday or Monday','system','tedix','user','person','2026-11-01T00:00:00.000Z','2026-10-01T00:00:00.000Z','{}'),
 				('fresh','org','question','open','Pick a lunch date','Choose Friday or Monday','system','tedix','user','person',NULL,'2026-11-27T00:00:00.000Z','{}');
+			INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+			VALUES ('handoff','org','work','handoff','open','Review a Work blocker','Review routing','system','tedix','tedi','delegate','2026-11-01T00:00:00.000Z','{"source":"work-run-block"}');
 		`);
 	});
 	afterAll(() => close());
@@ -44,7 +46,7 @@ describe("obsolete interaction expiry on postgres", () => {
 			limit: 100,
 			dryRun: false,
 		});
-		expect(result).toMatchObject({ observed: 1, candidates: 1, expired: 1 });
+		expect(result).toMatchObject({ observed: 2, candidates: 2, expired: 2 });
 		const status = async (id: string) =>
 			(
 				await engine.query<{ status: string }>(
@@ -54,5 +56,20 @@ describe("obsolete interaction expiry on postgres", () => {
 			).rows[0]?.status;
 		expect(await status("stale")).toBe("expired");
 		expect(await status("fresh")).toBe("open");
+		expect(await status("handoff")).toBe("expired");
+		expect(
+			(
+				await engine.query(
+					"SELECT metadata FROM work_item_comments WHERE work_item_id='work'",
+				)
+			).rows,
+		).toEqual([
+			{
+				metadata: expect.objectContaining({
+					cause: "handoff_idle",
+					requestId: "handoff",
+				}),
+			},
+		]);
 	});
 });

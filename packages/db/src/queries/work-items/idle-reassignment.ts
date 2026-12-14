@@ -10,7 +10,7 @@ import {
 	capabilityKeys,
 	findMissingCapability,
 } from "@tedix/api-contract/utils/capability-match";
-import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
+import { reassignmentWait } from "./reassignment-wait";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -28,7 +28,6 @@ import {
 	workItemComments as d1WorkItemComments,
 	workEvents as d1WorkEvents,
 } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
 import {
 	getScopedWorkItem,
 	selectedStoredColumns,
@@ -40,8 +39,6 @@ import {
 	workAssignmentPayload,
 } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { laneAgentFailures } from "./attempt-limit";
-import { isReviewWork } from "./human-wait";
-import { isProposalDigest } from "./proposal-digests";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
@@ -255,7 +252,6 @@ export async function reassignIdleWork(
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workItemComments = coreTable(db, d1WorkItemComments);
 	const workEvents = coreTable(db, d1WorkEvents);
-	const workInteractions = coreTable(db, d1WorkInteractions);
 	const item = await getScopedWorkItem(db, input.orgId, input.workItemId);
 	const now = input.now ?? new Date().toISOString();
 	const age = Date.parse(now) - Date.parse(input.unavailableSince);
@@ -353,6 +349,7 @@ export async function reassignIdleWork(
 		eq(workItems.version, input.expectedVersion),
 		eq(workItems.executorType, "external_agent"),
 		eq(workItems.executorId, input.fromExecutor),
+		eq(workItems.dispatchState, "ready"),
 		eq(workItems.disposition, "accepted"),
 		eq(workItems.admissionSpecRevision, item.admissionSpecRevision),
 		sql`(${workItems.startAt} IS NULL OR ${workItems.startAt} <= ${now})`,
@@ -379,13 +376,7 @@ export async function reassignIdleWork(
 					AND coalesce(${jsonRead(db, workAttempts.metadata, ["laneResult", "blocked", "kind"])}, '') = 'capability'
 				))))`,
 		sql`${laneAgentFailures(db)} < 3`,
-		// Informational cards do not block reassignment.
-		sql`NOT EXISTS (SELECT 1 FROM ${workInteractions} WHERE ${workInteractions.orgId} = ${input.orgId} AND ${workInteractions.workItemId} = ${item.id} AND ${workInteractions.status} = 'open'
-			AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt} > ${now})
-			AND NOT ${isProposalDigest(db)}
-			AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') <> ${COMMITMENT_REMINDER_SOURCE}
-			AND (${capabilityReroute ? sql`NOT (${workInteractions.kind} = 'handoff' AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') = 'work-run-block')` : sql`true`})
-			AND NOT (${isReviewWork(db)} AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') = 'deadline-decisions'))`,
+		sql`${reassignmentWait(db, now)} IS NULL`,
 	);
 	const why =
 		input.detail ??

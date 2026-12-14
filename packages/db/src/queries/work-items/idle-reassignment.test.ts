@@ -3,6 +3,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { reassignIdleWork } from "./idle-reassignment";
+import { deriveWorkItemReadiness } from "./readiness";
 
 const now = "2026-11-07T22:00:00.000Z";
 function fixture() {
@@ -212,6 +213,17 @@ it("reassigns after a coordination request expires even with an open proposal di
 		)
 		.run(input.unavailableSince);
 	const requests = sqlite.prepare("SELECT * FROM work_interactions").all();
+	const readiness = (derivedAt: string) =>
+		deriveWorkItemReadiness(db, {
+			orgId: input.orgId,
+			workItemId: input.workItemId,
+			derivedAt,
+		});
+	expect(
+		(await readiness("2026-11-07T21:59:59.999Z")).reassignmentWait,
+	).toContain(
+		`interaction-cancel latest --input '{"expectedRequestVersion":1}'`,
+	);
 	await expect(
 		reassignIdleWork(db, {
 			...input,
@@ -223,6 +235,7 @@ it("reassigns after a coordination request expires even with an open proposal di
 		sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get()?.n,
 	).toBe(0);
 	const moved = await reassignIdleWork(db, input);
+	expect((await readiness(now)).reassignmentWait).toBeUndefined();
 	expect(moved.executorId).toBe("opencode");
 	expect(sqlite.prepare("SELECT * FROM work_interactions").all()).toEqual(
 		requests,

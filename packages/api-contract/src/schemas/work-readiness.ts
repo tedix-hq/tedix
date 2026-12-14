@@ -54,6 +54,7 @@ export const WorkItemReadinessSchema = z.object({
 	workItemId: z.uuid(),
 	state: WorkItemReadinessStateSchema,
 	ready: z.boolean(),
+	reassignmentWait: z.string().optional(),
 	attemptLimitReached: z.literal(true).optional(),
 	laneRetry: z
 		.object({

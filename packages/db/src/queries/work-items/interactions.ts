@@ -1006,10 +1006,11 @@ export async function cancelWorkInteraction(
 		sql`${workInteractions.targetType} = ${p.actor.type}`,
 		eq(workInteractions.targetId, p.actor.id),
 	);
-	// The accountable owner of the Work may close a request that asks one of the
-	// Work's agents (a reminder), since only that agent can answer it.
-	const isWorkOwnerOfAgentRequest = and(
-		sql`${workInteractions.targetType} IN ('tedi', 'external_agent')`,
+	const isWorkOwnerOfCancellableRequest = and(
+		or(
+			eq(workInteractions.kind, "handoff"),
+			sql`${workInteractions.targetType} IN ('tedi', 'external_agent')`,
+		),
 		exists(
 			db
 				.select({ one: sql`1` })
@@ -1041,7 +1042,7 @@ export async function cancelWorkInteraction(
 					eq(workInteractions.status, "open"),
 					...(p.actorIsAdmin
 						? []
-						: [or(isCreator, isRecipient, isWorkOwnerOfAgentRequest)]),
+						: [or(isCreator, isRecipient, isWorkOwnerOfCancellableRequest)]),
 				),
 			)
 			.returning(interactionColumns(db))

@@ -3,6 +3,7 @@ import {
 	findMissingCapability,
 } from "@tedix/api-contract/utils/capability-match";
 import { workRunBlockWait } from "./run-block";
+import { reassignmentWait } from "./reassignment-wait";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { workReviewWaitDetail } from "./hand-in";
 import { unstartedOverdueCheckAttempt } from "./attempt-expiry";
@@ -113,6 +114,7 @@ export interface WorkItemReadinessResult {
 	workItemId: string;
 	state: WorkItemReadiness;
 	ready: boolean;
+	reassignmentWait?: string;
 	reasons: WorkItemReadinessReason[];
 	/** Distinguishes list summary reasons that share a readiness state. */
 	listReason?: string;
@@ -149,6 +151,7 @@ export interface WorkItemReadinessProjectionRow {
 }
 
 interface ReadinessFacts {
+	reassignmentWait?: string | null;
 	approvalPolicy: OrganizationApprovalPolicy;
 	humanWait: boolean;
 	runBlockWait?: string | null;
@@ -604,6 +607,9 @@ function evaluateWorkItemReadiness(
 			state: "landed_verifying",
 			ready: false,
 			listReason: "waiting_for_check",
+			...(facts.reassignmentWait && {
+				reassignmentWait: facts.reassignmentWait,
+			}),
 			reasons,
 			derivedAt,
 			gates,
@@ -613,6 +619,7 @@ function evaluateWorkItemReadiness(
 		workItemId: item.id,
 		state,
 		ready: state === "ready",
+		...(facts.reassignmentWait && { reassignmentWait: facts.reassignmentWait }),
 		listReason,
 		...(listReason === "failure_limit" ? { attemptLimitReached: true } : {}),
 		reasons,
@@ -700,6 +707,7 @@ async function readinessInheritedAuthority(
 
 type ReadinessParams = Parameters<typeof deriveReadiness>[1];
 interface ReadinessCapacity {
+	reassignmentWait: string | null;
 	approvalPolicy: OrganizationApprovalPolicy;
 	runBlockWait: string | null;
 	laneRetryWait: string | null;
@@ -919,6 +927,9 @@ async function loadReadinessCapacities(
 					})
 					.as("deferral_history"),
 				runBlockWait: workRunBlockWait(db, derivedAt).as("run_block_wait"),
+				reassignmentWait: reassignmentWait(db, derivedAt).as(
+					"reassignment_wait",
+				),
 				laneRetryWait: laneRetryBackoff(db, derivedAt).as("lane_retry_wait"),
 				latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
 				unverifiedLandingAttemptId: heldLandingAttemptId(
@@ -1068,6 +1079,7 @@ async function deriveReadiness(
 	return evaluateWorkItemReadiness({
 		approvalPolicy: capacity.approvalPolicy,
 		runBlockWait: capacity.runBlockWait,
+		reassignmentWait: capacity.reassignmentWait,
 		deferralWait:
 			capacity.runBlockWait ??
 			capacity.laneRetryWait ??
@@ -1160,6 +1172,9 @@ export async function listWorkItemReadinessProjection(
 				"waits_for_children",
 			),
 			runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
+			reassignmentWait: reassignmentWait(db, observedAt).as(
+				"reassignment_wait",
+			),
 			laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
 			latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
 			unverifiedLandingAttemptId: heldLandingAttemptId(
@@ -1401,6 +1416,7 @@ export async function listWorkItemReadinessProjection(
 				approvalPolicy,
 				humanWait: Boolean(rows[index]?.humanWait),
 				runBlockWait: rows[index]?.runBlockWait,
+				reassignmentWait: rows[index]?.reassignmentWait,
 				deferralWait:
 					rows[index]?.runBlockWait ??
 					rows[index]?.laneRetryWait ??
