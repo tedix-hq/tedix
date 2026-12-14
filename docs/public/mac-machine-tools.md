@@ -90,6 +90,25 @@ who linked a Mac, or an owner or admin, can choose **Revoke**. Tedix then
 removes the Mac from the list, queues no more calls for it, and refuses its
 runner until someone links it again from the Desktop app on that Mac.
 
+## Ask a tedi to use the browser or screen on your Mac
+
+In a chat with the tedi, name your linked Mac, the page or app it may use, and
+where to save the screenshot. For example: “On my linked Studio Mac, open the
+public status page in a browser, tell me whether it says Operational, and save
+a screenshot in the Status workspace.”
+
+The Mac must be online with machine writes enabled, and a local agent route
+must be configured for `browser` or `computer-use`, as appropriate. The agent
+needs permission to upload to the chosen workspace, and the tedi needs access
+to read it. Use a workspace appropriate for what the screenshot contains.
+Sign-in, MFA and consent stay with you.
+
+The tedi uses `start_agent_run` with `desktop` to create a Work Item in the
+project and limit pickup to the linked device. The agent records its answer and
+attaches the screenshot as Work evidence. The tedi uses `read_agent_run` to read
+the answer and then passes the screenshot's evidence ID as `screenshotEvidenceId`
+to the same tool to see the image.
+
 ## Turn machine tools on or off
 
 You can switch machine tools off in two places. Either one is enough to stop

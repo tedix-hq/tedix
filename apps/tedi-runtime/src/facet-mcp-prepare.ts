@@ -351,6 +351,8 @@ export const facetMcpPrepare = {
 							: undefined,
 						conversationId: input.conversationId,
 						runId: input.runId,
+						allowDesktop:
+							!input.trustedInstructionOrigin && input.trust !== "untrusted",
 					}),
 					...machineTools({
 						getPlatform: () => this.getPlatformClient(),

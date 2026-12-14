@@ -544,7 +544,13 @@ export const workItemAttemptsProcedures = {
 			path: "/{id}/evidence/{evidenceId}/preview",
 			summary: "Preview governed Work Item evidence",
 		})
-		.input(z.object({ id: z.uuid(), evidenceId: z.uuid() }))
+		.input(
+			z.object({
+				id: z.uuid(),
+				evidenceId: z.uuid(),
+				agentRunScreenshot: z.literal(true).optional(),
+			}),
+		)
 		.output(WorkEvidencePreviewSchema),
 
 	wait: oc

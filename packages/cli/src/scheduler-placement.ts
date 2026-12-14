@@ -2,6 +2,7 @@ import {
 	capabilityKeys,
 	findMissingCapability,
 } from "@tedix/api-contract/utils/capability-match";
+import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
 import {
 	vendorModelName,
 	t3ProviderKey,
@@ -518,6 +519,13 @@ export function routeLocalWork(
 			else capabilities.delete("interrupt");
 		}
 		if (work.machine) capabilities.add(`machine:${work.machine}`);
+		if (
+			work.linkedDesktopId &&
+			!traits.remoteTurn &&
+			!traits.hostedMultiProvider &&
+			adapter
+		)
+			capabilities.add(linkedDesktopCapability(work.linkedDesktopId));
 		if (traits.hostedMultiProvider && probe.t3) {
 			capabilities.add(`t3-environment:${probe.t3.environmentId}`);
 			if (probe.t3.capabilities.includes("browser-use"))

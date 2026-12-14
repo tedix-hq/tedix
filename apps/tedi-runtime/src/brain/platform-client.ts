@@ -332,6 +332,12 @@ export class HttpPlatformClient implements PlatformClient {
 		return workMethods.listWorkAttemptSteps.apply(this.request, args);
 	}
 
+	async previewAgentRunScreenshot(
+		...args: Parameters<typeof workMethods.previewAgentRunScreenshot>
+	) {
+		return workMethods.previewAgentRunScreenshot.apply(this.request, args);
+	}
+
 	async sendWorkAttemptMessage(
 		...args: Parameters<typeof workMethods.sendWorkAttemptMessage>
 	) {

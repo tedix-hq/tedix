@@ -26,6 +26,8 @@ export interface RoutingWork {
 	requiredCapabilities?: readonly string[];
 	excludedExecutors?: readonly string[];
 	machine?: string;
+	/** This host's linked device, while the owner has machine writes enabled. */
+	linkedDesktopId?: string;
 	requiresRepository?: boolean;
 	requiresBrowser?: boolean;
 	/** A person kept this Work on its assigned tool; it never falls through. */

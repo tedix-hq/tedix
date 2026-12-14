@@ -27,6 +27,13 @@ import {
 	previewWorkEvidence,
 	resolveWorkEvidenceRow,
 } from "../../../services/work-evidence-resolution";
+import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
+import {
+	AGENT_RUN_SCREENSHOT_CLAIM,
+	AgentRunDesktopTargetSchema,
+} from "@tedix/api-contract/schemas/work-agent-runs";
+import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
+import type { BaseContext } from "../../orpc";
 
 export type WorkActor = {
 	type: "user" | "tedi" | "external_agent" | "team" | "system";
@@ -112,9 +119,53 @@ export const listEvidenceProcedure = factoryOs.listEvidence.handler(
 	},
 );
 
+export function desktopRunTarget(
+	context: BaseContext,
+	item: Awaited<ReturnType<typeof assertWorkItemAccess>>,
+) {
+	if (
+		context.authType !== "service-binding" ||
+		!context.tediId ||
+		!context.tediScopes?.includes(WORK_RUN_STEER_SCOPE) ||
+		item.stewardType !== "tedi" ||
+		item.stewardId !== context.tediId ||
+		item.executorType !== "external_agent" ||
+		item.metadata?.source !== AGENT_RUN_SOURCE
+	)
+		return undefined;
+	return AgentRunDesktopTargetSchema.safeParse(item.metadata.localDesktop).data;
+}
+
+export function isDesktopRunScreenshot(
+	row: NonNullable<Awaited<ReturnType<typeof getWorkItemEvidence>>>,
+	workspaceId: string,
+) {
+	const prefix = `tedix://workspaces/${workspaceId}/files/`;
+	return (
+		row.attemptId !== null &&
+		row.submittedByType === "external_agent" &&
+		row.disposition !== "rejected" &&
+		row.disposition !== "superseded" &&
+		row.claimKey === AGENT_RUN_SCREENSHOT_CLAIM &&
+		row.kind === "screenshot" &&
+		row.uri.startsWith(prefix) &&
+		/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(
+			row.uri.slice(prefix.length),
+		)
+	);
+}
+
 export const previewEvidenceProcedure = factoryOs.previewEvidence.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
+		const target = input.agentRunScreenshot
+			? desktopRunTarget(context, workItem)
+			: undefined;
+		if (input.agentRunScreenshot && !target)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only this local run's supervising tedi can read the screenshot",
+			);
 		const evidence = await getWorkItemEvidence(context.db, {
 			orgId: workItem.orgId,
 			workItemId: workItem.id,
@@ -122,7 +173,9 @@ export const previewEvidenceProcedure = factoryOs.previewEvidence.handler(
 		});
 		if (!evidence)
 			throw createError(ErrorCodes.NOT_FOUND, "Work evidence not found");
-		return previewWorkEvidence(context, evidence);
+		if (target && !isDesktopRunScreenshot(evidence, target.workspaceId))
+			throw createError(ErrorCodes.NOT_FOUND, "Local run screenshot not found");
+		return previewWorkEvidence(context, evidence, input.agentRunScreenshot);
 	},
 );
 

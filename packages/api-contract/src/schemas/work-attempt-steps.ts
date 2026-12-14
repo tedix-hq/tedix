@@ -4,6 +4,7 @@
  */
 
 import * as z from "zod";
+import { WorkAttemptOutcomeSchema } from "./work-attempts";
 
 /**
  * The one machine scope that reads a run's steps and steers the run and nothing
@@ -248,6 +249,13 @@ export const ListWorkAttemptStepsResultSchema = z.object({
 		),
 	runner: WorkAttemptRunnerInfoSchema.optional(),
 	capabilities: WorkAttemptRunCapabilitiesSchema.optional(),
+	desktopResult: z
+		.object({
+			outcome: WorkAttemptOutcomeSchema.nullable(),
+			summary: z.string().max(4_000).nullable(),
+			screenshots: z.array(z.object({ id: z.uuid(), uri: z.string() })).max(5),
+		})
+		.optional(),
 });
 export type ListWorkAttemptStepsResult = z.infer<
 	typeof ListWorkAttemptStepsResultSchema

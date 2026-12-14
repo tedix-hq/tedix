@@ -4,6 +4,10 @@ import {
 	type RunnerModelChoice,
 	runnerCapabilitiesSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
+import {
+	AgentRunDesktopTargetSchema,
+	linkedDesktopCapability,
+} from "@tedix/api-contract/schemas/work-agent-runs";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -16,6 +20,7 @@ import {
 	policyExecutors,
 	type LocalExecutor,
 	type ExecutorAvailability,
+	LocalExecutorPreflightError,
 } from "./lane-routing";
 import { routeLocalWork, type LocalModelServers } from "./scheduler-placement";
 import {
@@ -27,6 +32,8 @@ import {
 import { probeTediLane } from "./lane-executor-probe";
 import { configuredLocalServers } from "./local-model-servers";
 import { machineToolsIdentity } from "./machine-tools-identity";
+import { machineDevicesPath } from "./machine-device";
+import { machineToolsPaused } from "./machine-tools-audit";
 import { recordDispatcherProviders } from "./dispatcher-health";
 import { readToolLoad, recordToolPick, type ToolLoad } from "./lane-tool-load";
 import { localRouteBackoffs } from "./lane-route-health";
@@ -111,6 +118,29 @@ export class RunnerOffers {
 			: undefined;
 		const load = options?.load ?? this.toolLoad(Date.now());
 		const availability = { ...this.host.availability };
+		const machine = machineToolsIdentity(this.host.ownerEnv);
+		let linkedDesktopId: string | undefined;
+		if (metadata.localDesktop !== undefined) {
+			const desktop = AgentRunDesktopTargetSchema.safeParse(
+				metadata.localDesktop,
+			).data;
+			if (
+				!desktop ||
+				process.platform !== "darwin" ||
+				desktop.deviceId !== machine.deviceId ||
+				!machine.write ||
+				this.host.organizationPolicy?.policy.machineWriteMode === "off" ||
+				machineToolsPaused(dirname(machineDevicesPath(this.host.ownerEnv)))
+			)
+				throw new LocalExecutorPreflightError(
+					"Local desktop Work requires its linked Mac with machine writes on and machine tools resumed.",
+				);
+			linkedDesktopId = desktop.deviceId;
+			capabilities.push(
+				desktop.capability,
+				linkedDesktopCapability(linkedDesktopId),
+			);
+		}
 		if (!options?.stick) {
 			for (const executor of policyExecutors(policy)) {
 				const reason = this.host.identityApproval(executor);
@@ -138,7 +168,8 @@ export class RunnerOffers {
 						? item.requiredCapabilities
 						: undefined,
 				excludedExecutors,
-				machine: machineToolsIdentity(this.host.ownerEnv).machineName,
+				machine: machine.machineName,
+				linkedDesktopId,
 				requiresBrowser: item.workKind === "browser",
 				requiresRepository:
 					Boolean(requiredRepository(item)) ||

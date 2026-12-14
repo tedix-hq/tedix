@@ -307,7 +307,12 @@ export interface ListWorkAttemptStepsResult {
 	outcome: WorkAttempt["outcome"];
 	attempt?: Pick<
 		WorkAttempt,
-		"executorType" | "executorId" | "externalSessionKey" | "runId" | "metadata"
+		| "executorType"
+		| "executorId"
+		| "externalSessionKey"
+		| "runId"
+		| "metadata"
+		| "summary"
 	>;
 	steps: WorkAttemptStepRow[];
 	messages: WorkAttemptMessageRow[];
@@ -494,6 +499,7 @@ export async function listWorkAttemptSteps(
 			externalSessionKey: attempt.externalSessionKey,
 			runId: attempt.runId,
 			metadata: attempt.metadata,
+			summary: attempt.summary,
 		},
 		steps,
 		messages,

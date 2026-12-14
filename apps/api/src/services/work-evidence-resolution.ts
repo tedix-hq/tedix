@@ -617,16 +617,17 @@ const WORKSPACE_FILE_REF =
 export async function previewWorkEvidence(
 	context: BaseContext,
 	row: WorkEvidence,
+	agentRunScreenshot?: true,
 ) {
 	const file = WORKSPACE_FILE_REF.exec(row.uri);
 	if (file?.[1] && file[2]) {
 		const { previewWorkspaceFileImage } =
 			await import("../lib/workspace-file-routes");
-		return previewWorkspaceFileImage(context, {
-			canonicalUri: row.uri,
-			workspaceId: file[1],
-			resourceId: file[2],
-		});
+		return previewWorkspaceFileImage(
+			context,
+			{ canonicalUri: row.uri, workspaceId: file[1], resourceId: file[2] },
+			agentRunScreenshot,
+		);
 	}
 	let resolved;
 	try {

@@ -6,7 +6,10 @@ import {
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { createContext, type BaseContext } from "../rpc/orpc";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { getFile } from "../rpc/routers/os-workspace-files";
+import {
+	getFile,
+	readAgentRunWorkspaceFile,
+} from "../rpc/routers/os-workspace-files";
 import {
 	readWorkspaceFileManifest,
 	verifyWorkspaceFileSignature,
@@ -28,15 +31,19 @@ const IMAGE_PREVIEW_BYTES = 512 * 1024;
 export async function previewWorkspaceFileImage(
 	context: BaseContext,
 	params: { canonicalUri: string; workspaceId: string; resourceId: string },
+	agentRunScreenshot?: true,
 ) {
 	const unavailable = (reason: string) =>
 		({ status: "unavailable", reason }) as const;
 	let file;
 	try {
-		file = await createRouterClient(getFile, { context })({
-			workspaceId: params.workspaceId,
-			resourceId: params.resourceId,
-		});
+		const { workspaceId, resourceId } = params;
+		file = agentRunScreenshot
+			? await readAgentRunWorkspaceFile(context, workspaceId, resourceId)
+			: await createRouterClient(getFile, { context })({
+					workspaceId,
+					resourceId,
+				});
 	} catch (error) {
 		if (error instanceof ORPCError) return unavailable("not_found");
 		throw error;

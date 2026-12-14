@@ -6,6 +6,25 @@
 import * as z from "zod";
 import { WorkAttemptStepKindSchema } from "./work-attempt-steps";
 import { WorkAttemptOutcomeSchema } from "@tedix/api-contract/schemas/work-attempts";
+import { MachineNameSchema } from "@tedix/api-contract/schemas/machines";
+
+export const AgentRunDesktopInputSchema = z.strictObject({
+	machine: MachineNameSchema.describe(
+		"The exact name of an online linked Mac.",
+	),
+	capability: z.enum(["browser", "computer-use"]),
+	workspaceId: z
+		.uuid()
+		.describe("The OS workspace authorized to hold the screenshot."),
+});
+export const AgentRunDesktopTargetSchema = AgentRunDesktopInputSchema.extend({
+	deviceId: z.uuid(),
+});
+export const AGENT_RUN_SCREENSHOT_CLAIM = "local_agent_screenshot";
+
+export function linkedDesktopCapability(deviceId: string) {
+	return `linked-desktop:${deviceId}`;
+}
 
 /**
  * Session key prefix of the session, seen by no person, in which a tedi gets

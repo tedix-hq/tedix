@@ -1,4 +1,5 @@
 import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-routing";
+import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
 import { describe, expect, it } from "bun:test";
 import {
 	openCodeProviderFailureNote,
@@ -59,6 +60,50 @@ const available = {
 };
 
 describe("local capability routing", () => {
+	it("requires both the exact linked device and the requested desktop capability", () => {
+		const policy = routingPolicySchema.parse({
+			...testRoutingPolicy,
+			rules: [
+				{
+					...testRoutingPolicy.rules.at(-1)!,
+					routes: [
+						{
+							executor: "codex",
+							model: "review-example",
+							capabilities: ["browser"],
+						},
+						{ executor: "claude-code", model: "review-example" },
+					],
+				},
+			],
+		});
+		const work = {
+			executor: "any-local",
+			capabilities: ["browser", linkedDesktopCapability("device-a")],
+		};
+		expect(
+			routeLocalWork(
+				{ ...work, linkedDesktopId: "device-a" },
+				policy,
+				available,
+				{},
+			).executor,
+		).toBe("codex");
+		for (const linkedDesktopId of [undefined, "device-b"]) {
+			expect(() =>
+				routeLocalWork({ ...work, linkedDesktopId }, policy, available, {}),
+			).toThrow("No eligible local executor");
+		}
+		expect(() =>
+			routeLocalWork(
+				{ ...work, linkedDesktopId: "device-a" },
+				policy,
+				{ ...available, codex: { available: false } },
+				{},
+			),
+		).toThrow("No eligible local executor");
+	});
+
 	it("lets a Check use the original harness when the other route has no capacity", () => {
 		const policy = routingPolicySchema.parse({
 			...testRoutingPolicy,

@@ -9,7 +9,10 @@ import type {
 	WorkAttemptSchema,
 	WorkExecutorReference,
 } from "@tedix/api-contract/schemas/work-attempts";
-import type { WorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
+import type {
+	WorkEvidencePreviewSchema,
+	WorkEvidenceSchema,
+} from "@tedix/api-contract/schemas/work-evidence";
 import type {
 	WorkItem,
 	WorkItemAcceptanceContractSchema,
@@ -94,6 +97,10 @@ export interface PlatformClientWork {
 		afterSeq?: number;
 		limit?: number;
 	}): Promise<ListWorkAttemptStepsResult>;
+	previewAgentRunScreenshot(params: {
+		workItemId: string;
+		evidenceId: string;
+	}): Promise<typeof WorkEvidencePreviewSchema._output>;
 	/** Follow-up for the run in progress; the server needs its owner or steward. */
 	sendWorkAttemptMessage(params: {
 		workItemId: string;
@@ -295,6 +302,17 @@ export const workMethods = {
 			id: params.workItemId,
 			afterSeq: params.afterSeq,
 			limit: params.limit,
+		});
+	},
+
+	async previewAgentRunScreenshot(
+		this: PlatformClientRequest,
+		params: { workItemId: string; evidenceId: string },
+	): Promise<typeof WorkEvidencePreviewSchema._output> {
+		return this.rpc("workItems", "previewEvidence", {
+			id: params.workItemId,
+			evidenceId: params.evidenceId,
+			agentRunScreenshot: true,
 		});
 	},
 

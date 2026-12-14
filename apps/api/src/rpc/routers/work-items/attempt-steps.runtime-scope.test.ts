@@ -9,6 +9,7 @@
 
 import { createRouterClient } from "@orpc/server";
 import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
+import { AGENT_RUN_SCREENSHOT_CLAIM } from "@tedix/api-contract/schemas/work-agent-runs";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -31,6 +32,7 @@ import {
 	updateSpecificationProcedure,
 } from "./factory-lifecycle";
 import { getReadinessProcedure } from "./work-item-readiness";
+import { previewEvidenceProcedure } from "./work-item-evidence";
 import {
 	acceptTriageProcedure,
 	listTriageProcedure,
@@ -56,6 +58,7 @@ const router = {
 	listTriage: listTriageProcedure,
 	markDuplicate: markDuplicateProcedure,
 	listAttemptSteps: listAttemptStepsProcedure,
+	previewEvidence: previewEvidenceProcedure,
 	sendAttemptMessage: sendAttemptMessageProcedure,
 	stopAttempt: stopAttemptProcedure,
 	appendAttemptSteps: appendAttemptStepsProcedure,
@@ -125,6 +128,83 @@ const acceptance = {
 	id: WORK_ITEM_ID,
 	acceptanceContract: { version: 1 as const, doneLooksLike: "The test passes" },
 };
+
+it("returns only the supervising tedi's current local result and scoped screenshots", async () => {
+	const { sqlite, runtimeClient, startRun } = fixture();
+	startRun();
+	const deviceId = "00000000-0000-4000-8000-000000000310";
+	const screenshotId = "00000000-0000-4000-8000-000000000311";
+	const wrongWorkspaceId = "00000000-0000-4000-8000-000000000312";
+	const resourceId = "00000000-0000-4000-8000-000000000313";
+	const uri = `tedix://workspaces/${PROJECT_ID}/files/${resourceId}`;
+	sqlite
+		.prepare(
+			"UPDATE work_items SET executor_type = 'external_agent', metadata = ? WHERE id = ?",
+		)
+		.run(
+			JSON.stringify({
+				source: "tedi.start_agent_run",
+				localDesktop: {
+					machine: "Studio",
+					deviceId,
+					capability: "browser",
+					workspaceId: PROJECT_ID,
+				},
+			}),
+			WORK_ITEM_ID,
+		);
+	const insert = sqlite.prepare(`INSERT INTO work_evidence
+		(id, work_item_id, org_id, attempt_id, claim_key, kind, uri, submitted_by_type, submitted_by_id, submitted_at)
+		VALUES (?, ?, ?, ?, ?, 'screenshot', ?, 'external_agent', 'codex', '2026-11-19T00:00:00.000Z')`);
+	insert.run(
+		screenshotId,
+		WORK_ITEM_ID,
+		ORG_ID,
+		ATTEMPT_ID,
+		AGENT_RUN_SCREENSHOT_CLAIM,
+		uri,
+	);
+	insert.run(
+		wrongWorkspaceId,
+		WORK_ITEM_ID,
+		ORG_ID,
+		ATTEMPT_ID,
+		AGENT_RUN_SCREENSHOT_CLAIM,
+		`tedix://workspaces/${OTHER_ORG_ID}/files/${resourceId}`,
+	);
+	sqlite
+		.prepare(`UPDATE work_attempts
+			SET runtime_state = 'finished', outcome = 'succeeded', finished_at = ?,
+				summary = ?, version = version + 1 WHERE id = ?`)
+		.run(new Date().toISOString(), "Status page says Operational", ATTEMPT_ID);
+	const input = { id: WORK_ITEM_ID, limit: 1 };
+	const starter = runtimeClient(STARTER_TEDI_ID);
+	const bystander = runtimeClient(BYSTANDER_TEDI_ID);
+	await expect(starter.listAttemptSteps(input)).resolves.toMatchObject({
+		desktopResult: {
+			outcome: "succeeded",
+			summary: "Status page says Operational",
+			screenshots: [{ id: screenshotId, uri }],
+		},
+	});
+	await expect(bystander.listAttemptSteps(input)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	await expect(
+		bystander.previewEvidence({
+			id: WORK_ITEM_ID,
+			evidenceId: screenshotId,
+			agentRunScreenshot: true,
+		}),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		starter.previewEvidence({
+			id: WORK_ITEM_ID,
+			evidenceId: wrongWorkspaceId,
+			agentRunScreenshot: true,
+		}),
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
 
 it("lets only the opted-in project lead route and resolve routine proposals", async () => {
 	const { sqlite, runtimeClient } = fixture();

@@ -3,6 +3,7 @@ import type { ToolSet } from "ai";
 import { MCP_FACET_TURN_INPUT, mcpFacetTurnProbe } from "../test/tedi-do";
 import { RpcCallError } from "@tedix/api-client/internal";
 import type { PlatformClient } from "./brain/platform-client";
+import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
 import {
 	agentRunTools,
 	personChatConversationForInject,
@@ -33,12 +34,14 @@ function refusal(status: number, message: string) {
 function build(
 	platform: Partial<PlatformClient> | null,
 	sessionKey = "agent:main:chat-7",
+	allowDesktop = false,
 ) {
 	const tools: ToolSet = agentRunTools({
 		getPlatform: async () => platform as PlatformClient | null,
 		sessionKey,
 		conversationId: `fictional-tedi:${sessionKey}`,
 		runId: "run-7",
+		allowDesktop,
 	});
 	const run = (name: string, input: unknown) =>
 		(tools[name]!.execute as Execute)(input, { toolCallId: "call-1" });
@@ -63,6 +66,108 @@ assert.deepEqual(Object.keys(build({}).tools), [
 	"send_agent_run_message",
 	"stop_agent_run",
 ]);
+
+{
+	const deviceId = "33333333-3333-4333-8333-333333333333";
+	const desktop = {
+		machine: "Studio",
+		capability: "browser",
+		workspaceId: project,
+	};
+	const args = { ...start, desktop, executor: "any-local" };
+	let created: Parameters<PlatformClient["createWorkItem"]>[0] | undefined;
+	let wake: Parameters<PlatformClient["requestMachineToolCall"]>[0] | undefined;
+	const platform: Partial<PlatformClient> = {
+		listMachines: async () => {
+			const machine = {
+				machineName: "Studio",
+				executors: ["any-local"],
+				machineTools: ["dispatch_work_item", "open_workspace"] as const,
+				online: true,
+				lastSeenAt: "2026-11-19T12:00:00.000Z",
+				cliVersion: null,
+			};
+			return {
+				machines: [
+					{
+						...machine,
+						machineName: "Other Mac",
+						machineTools: [...machine.machineTools],
+					},
+					{
+						...machine,
+						machineTools: [...machine.machineTools],
+						device: {
+							deviceId,
+							linkedBy: { userId: "owner", name: null },
+							linkedAt: machine.lastSeenAt,
+						},
+					},
+				],
+			};
+		},
+		createWorkItem: async (params) => {
+			created = params;
+			return { id: item } as Awaited<
+				ReturnType<PlatformClient["createWorkItem"]>
+			>;
+		},
+		acceptWorkItem: async () =>
+			({ id: item }) as Awaited<ReturnType<PlatformClient["acceptWorkItem"]>>,
+		requestMachineToolCall: async (params) => {
+			wake = params;
+			return { callId: item, status: "pending" };
+		},
+		readMachineToolCall: async () => ({
+			callId: item,
+			tool: "dispatch_work_item",
+			machine: "Studio",
+			status: "done",
+			createdAt: "2026-11-19T12:00:00.000Z",
+		}),
+		previewAgentRunScreenshot: async () => ({
+			status: "available",
+			canonicalUri: "tedix://example",
+			digest: "fixture",
+			text: "",
+			truncated: false,
+			imageDataUrl: "data:image/png;base64,aW1hZ2U=",
+			mediaType: "image/png",
+		}),
+	};
+	const { run } = build(platform, undefined, true);
+	assert.equal(
+		((await build(platform).run("start_agent_run", args)) as { kind: string })
+			.kind,
+		"agent_run_error",
+	);
+	assert.equal(
+		(
+			(await run("start_agent_run", {
+				...args,
+				desktop: { ...desktop, machine: "Other Mac" },
+			})) as { kind: string }
+		).kind,
+		"agent_run_error",
+	);
+	assert.equal(Boolean(created), false);
+	await run("start_agent_run", args);
+	assert.equal(created?.workKind, "research");
+	assert.deepEqual(created?.metadata?.runnerCapabilities, [
+		"browser",
+		linkedDesktopCapability(deviceId),
+	]);
+	assert.equal(wake?.machine, "Studio");
+	assert.deepEqual(
+		(
+			(await run("read_agent_run", {
+				workItemId: item,
+				screenshotEvidenceId: deviceId,
+			})) as { value: unknown[] }
+		).value[1],
+		{ type: "image-data", data: "aW1hZ2U=", mediaType: "image/png" },
+	);
+}
 
 // A start creates the task for the chosen agent in this conversation, then
 // accepts it; the result is what the chat card reads.

@@ -262,7 +262,11 @@ export async function selectProviderRoute(
 						resuming: true,
 					});
 				} catch (error) {
-					if (error instanceof LocalExecutorPreflightError) throw error;
+					if (
+						error instanceof LocalExecutorPreflightError ||
+						item.metadata?.localDesktop
+					)
+						throw error;
 					const metadata = item.metadata ?? {};
 					const rule = ruleFor(
 						{

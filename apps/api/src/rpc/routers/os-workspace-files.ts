@@ -556,40 +556,73 @@ export const saveChatFile = author.resources.saveChatFile.handler(
 	},
 );
 
+async function requirePublishedFile(
+	context: BaseContext,
+	organizationId: string,
+	workspaceId: string,
+	resourceId: string,
+) {
+	const resource = await getResourceListCopy(queryDb(context), {
+		organizationId,
+		workspaceId,
+		resourceId,
+	});
+	if (
+		!resource ||
+		resource.status !== "active" ||
+		resource.providerId !== "tedix" ||
+		resource.resourceType !== "file"
+	)
+		missing();
+	const manifest = await readWorkspaceFileManifest(
+		context.env,
+		organizationId,
+		workspaceId,
+		resourceId,
+	);
+	if (!manifest) missing();
+	return manifest;
+}
+
+/** Used after the native agent-run evidence read has checked Work access. */
+export async function readAgentRunWorkspaceFile(
+	context: BaseContext,
+	workspaceId: string,
+	resourceId: string,
+) {
+	const workspace = await requireWorkspace(context, workspaceId);
+	const manifest = await requirePublishedFile(
+		context,
+		workspace.organizationId,
+		workspaceId,
+		resourceId,
+	);
+	return {
+		mimeType: manifest.mimeValidated
+			? manifest.mimeType
+			: "application/octet-stream",
+		size: manifest.size,
+	};
+}
+
 export const getFile = read.resources.getFile
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const organizationId = context.organizationId;
 		await requireWorkspace(context, input.workspaceId);
 		const { workspaceId, resourceId, chat } = input;
-		let manifest: WorkspaceFileManifest | null;
-		if (chat) {
-			manifest = await requireChatFile(context, organizationId, {
-				workspaceId,
-				resourceId,
-				chat,
-			});
-		} else {
-			const resource = await getResourceListCopy(queryDb(context), {
-				organizationId,
-				workspaceId,
-				resourceId,
-			});
-			if (
-				!resource ||
-				resource.status !== "active" ||
-				resource.providerId !== "tedix" ||
-				resource.resourceType !== "file"
-			)
-				missing();
-			manifest = await readWorkspaceFileManifest(
-				context.env,
-				organizationId,
-				workspaceId,
-				resourceId,
-			);
-			if (!manifest) missing();
-		}
+		const manifest = chat
+			? await requireChatFile(context, organizationId, {
+					workspaceId,
+					resourceId,
+					chat,
+				})
+			: await requirePublishedFile(
+					context,
+					organizationId,
+					workspaceId,
+					resourceId,
+				);
 		const exp = Math.floor(Date.now() / 1000) + 300;
 		const sig = await workspaceFileSignature(
 			context.env.SECRETS_MASTER_KEY,

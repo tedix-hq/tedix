@@ -13,6 +13,8 @@ import {
 	sendWorkAttemptMessage,
 } from "@tedix/db/queries/work-items/attempt-steps";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
+import { AGENT_RUN_SCREENSHOT_CLAIM } from "@tedix/api-contract/schemas/work-agent-runs";
 import { findWorkToolApprovalWait } from "@tedix/db/queries/work-items/tool-approval-wait";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import {
@@ -27,6 +29,7 @@ import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withTimeout } from "../kernel/runtime-shared";
 import { resolveAttemptIdentity } from "./work-item-attempts";
+import { desktopRunTarget, isDesktopRunScreenshot } from "./work-item-evidence";
 import {
 	assertWorkItemAccess,
 	authOs,
@@ -218,6 +221,12 @@ export const copySettledAttemptStepsProcedure = authOs.copySettledAttemptSteps
 export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
+		const desktop = desktopRunTarget(context, workItem);
+		if (context.tediId && workItem.metadata?.localDesktop && !desktop)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only this local run's supervising tedi can read its result",
+			);
 		try {
 			const result = await listWorkAttemptSteps(context.db, {
 				orgId: workItem.orgId,
@@ -282,9 +291,33 @@ export const listAttemptStepsProcedure = readerOs.listAttemptSteps.handler(
 						).catch(() => messages);
 				}
 			}
+			const desktopEvidence =
+				desktop && result.attemptId
+					? await listWorkItemEvidence(context.db, {
+							orgId: workItem.orgId,
+							workItemId: workItem.id,
+							attemptId: result.attemptId,
+							claimKey: AGENT_RUN_SCREENSHOT_CLAIM,
+							limit: 10,
+						})
+					: undefined;
 			return {
 				attemptId: result.attemptId,
 				live: result.live,
+				...(desktop
+					? {
+							desktopResult: {
+								outcome: result.outcome,
+								summary: result.attempt?.summary?.slice(0, 4_000) ?? null,
+								screenshots: (desktopEvidence?.data ?? [])
+									.filter((row) =>
+										isDesktopRunScreenshot(row, desktop.workspaceId),
+									)
+									.slice(0, 5)
+									.map(({ id, uri }) => ({ id, uri })),
+							},
+						}
+					: {}),
 				steps: result.steps.map((step) => ({
 					seq: step.seq,
 					at: step.at,
