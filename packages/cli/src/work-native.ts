@@ -235,6 +235,8 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	append_work_attempt_steps: "workItems/appendAttemptSteps",
 	send_work_attempt_message: "workItems/sendAttemptMessage",
 	stop_work_attempt: "workItems/stopAttempt",
+	pause_work_attempt: "workItems/pauseAttempt",
+	resume_work_attempt: "workItems/resumeAttempt",
 	attach_work_case_item: "workItems/attachCaseWorkItem",
 	detach_work_case_item: "workItems/detachCaseWorkItem",
 	restore_work_filing: "workItems/restoreFiling",

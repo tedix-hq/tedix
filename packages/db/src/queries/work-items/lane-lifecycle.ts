@@ -61,7 +61,7 @@ export async function readLaneState(
 			>`CASE
 		WHEN NOT coalesce(${isLane(db, workAttempts.metadata)}, FALSE) THEN NULL
 		WHEN ${workAttempts.outcome} IN ('failed','expired','cancelled') OR ${workAttempts.expiresAt} <= ${now} AND ${workAttempts.outcome} IS NULL THEN 'failed'
-		WHEN ${workAttempts.outcome} IS NULL AND ${instant(db, now)} >= (${instant(db, workAttempts.heartbeatAt)} + ${instant(db, workAttempts.expiresAt)}) / 2 THEN 'stale'
+		WHEN ${workAttempts.outcome} IS NULL AND ${workAttempts.runtimeState} <> 'waiting' AND ${instant(db, now)} >= (${instant(db, workAttempts.heartbeatAt)} + ${instant(db, workAttempts.expiresAt)}) / 2 THEN 'stale'
 		WHEN EXISTS (SELECT 1 FROM work_interactions i WHERE i.org_id=${workAttempts.orgId} AND i.work_item_id=${workAttempts.workItemId} AND i.status='open' AND i.target_type='user' AND i.kind IN ('question','input','handoff') AND (i.expires_at IS NULL OR i.expires_at>${now})) THEN 'needs-human'
 		WHEN EXISTS (SELECT 1 FROM agent_session_requests r JOIN external_agent_principals p ON p.organization_id=r.organization_id AND p.credential_binding_type='owner_user' AND p.credential_binding_id=r.user_id WHERE r.organization_id=${workAttempts.orgId} AND p.id=${workAttempts.executorId} AND r.harness || ':' || r.session_key=${workAttempts.externalSessionKey} AND r.project_id=${workItems.projectId} AND r.status_changed_at>=${workAttempts.startedAt} AND r.status='waiting_on_user') THEN 'blocked'
 		WHEN ${workAttempts.outcome}='succeeded' THEN 'done'
@@ -105,6 +105,8 @@ export async function recordStaleLanes(
 		// lets the sweep read the few live Attempts instead of every Attempt
 		// ever made.
 		sql`${workAttempts.runtimeState} IN ('queued', 'running', 'waiting', 'retrying')`,
+		// A paused Attempt ('waiting') sends no heartbeats until it resumes.
+		sql`${workAttempts.runtimeState} <> 'waiting'`,
 		coreStore(db) === "postgres"
 			? sql`(${instant(db, workAttempts.heartbeatAt)} + ${instant(db, workAttempts.expiresAt)}) / 2 <= ${instant(db, now)}`
 			: sql`strftime('%Y-%m-%dT%H:%M:%fZ', (julianday(${workAttempts.heartbeatAt}) + julianday(${workAttempts.expiresAt})) / 2) <= ${now}`,

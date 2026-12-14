@@ -33,6 +33,15 @@ import {
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempt-reads";
 import { recordWorkAttemptRepository } from "@tedix/db/queries/work-items/attempt-repository";
+import {
+	findCurrentWorkItemAttempt,
+	PAUSED_ATTEMPT_RUNTIME_STATE,
+	pauseWorkItemAttempt,
+	presentedAttemptRuntimeState,
+	resumeWorkItemAttempt,
+	type WorkAttemptPause,
+} from "@tedix/db/queries/work-items/attempt-pause";
+import type { WorkAttempt } from "@tedix/db/schema/work-items";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { createError, createErrorWithData, ErrorCodes } from "../../orpc";
@@ -41,6 +50,7 @@ import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import {
 	assertTediAccess,
 	stampExternalAgentMetadata,
+	verifiedActiveWorkActor,
 	verifiedExternalAgent,
 	verifiedActiveUserMembership,
 } from "../work-items-principal";
@@ -456,6 +466,12 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 					`STALE_ATTEMPT: Attempt ${input.attemptId} is no longer current. Stop this run and do not retry the heartbeat. Check the Work Item before requesting a new Attempt.`,
 					{ reason: error.code, attemptId: input.attemptId, retryable: false },
 				);
+			if (error instanceof WorkFactoryError && error.code === "ATTEMPT_PAUSED")
+				throw createErrorWithData(ErrorCodes.CONFLICT, error.message, {
+					reason: error.code,
+					attemptId: input.attemptId,
+					retryable: false,
+				});
 			rethrowWorkItemWriteError(error);
 		}
 	},
@@ -768,6 +784,7 @@ export const listAttemptsProcedure = factoryOs.listAttempts.handler(
 			data: await Promise.all(
 				page.data.map(async (row) => ({
 					...row,
+					runtimeState: presentedAttemptRuntimeState(row.runtimeState),
 					metadata: await canonicalSettlementMetadata(resolver, row.metadata),
 				})),
 			),
@@ -824,6 +841,7 @@ export const listAttemptCliProjectionProcedure =
 				p.data.map(async (row) =>
 					WorkAttemptCliRowSchema.strip().parse({
 						...row,
+						runtimeState: presentedAttemptRuntimeState(row.runtimeState),
 						runnerMetrics: row.metadata.runnerMetrics,
 						route: WorkAttemptCliRouteSchema.safeParse(row.metadata.routing)
 							.data,
@@ -839,3 +857,125 @@ export const listAttemptCliProjectionProcedure =
 				: null,
 		});
 	});
+
+function refuseAttemptRuntimePilot(context: { env: object }, orgId: string) {
+	if (organizationAttemptPilot(context.env, orgId))
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"Pausing and resuming Attempts is not available yet for an organization on the Attempt runtime pilot",
+		);
+}
+
+function presentPausedAttempt(result: {
+	attempt: WorkAttempt;
+	pause: WorkAttemptPause;
+}) {
+	return {
+		attempt: {
+			...result.attempt,
+			runtimeState: presentedAttemptRuntimeState(result.attempt.runtimeState),
+		},
+		pause: result.pause,
+	};
+}
+
+export const pauseAttemptProcedure = factoryOs.pauseAttempt.handler(
+	async ({ input, context }) => {
+		const workItem = await assertWorkItemAccess(context, input.id);
+		refuseAttemptRuntimePilot(context, workItem.orgId);
+		const target = input.attemptId
+			? await getRecordedWorkItemAttempt(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					attemptId: input.attemptId,
+				})
+			: await findCurrentWorkItemAttempt(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					state: "running",
+				});
+		if (!target)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"No running Attempt on this Work Item to pause",
+			);
+		// The Attempt's own agent may pause it from any of its runner sessions
+		// (the machine's scheduler runs in another process); anyone else must
+		// be allowed to stop the run.
+		const actor = await verifiedActiveWorkActor(context, workItem.orgId);
+		const holder =
+			actor.type !== "user" &&
+			actor.type === target.executorType &&
+			actor.id === target.executorId
+				? { type: actor.type, id: actor.id }
+				: undefined;
+		const requester = holder
+			? actor
+			: await workItemStewardActor(context, workItem, "completion");
+		try {
+			return presentPausedAttempt(
+				await pauseWorkItemAttempt(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					attemptId: target.id,
+					requester: {
+						type: requester.type,
+						id: requester.id,
+						sessionId:
+							"sessionId" in requester ? requester.sessionId : undefined,
+					},
+					holder,
+					reason: input.reason,
+					expectedWorkItemVersion: input.expectedWorkItemVersion,
+					holdMs:
+						input.holdMinutes === undefined
+							? undefined
+							: input.holdMinutes * 60_000,
+				}),
+			);
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	},
+);
+
+export const resumeAttemptProcedure = factoryOs.resumeAttempt.handler(
+	async ({ input, context }) => {
+		const workItem = await assertWorkItemAccess(context, input.id);
+		refuseAttemptRuntimePilot(context, workItem.orgId);
+		const { executor, external } = await resolveAttemptIdentity(
+			context,
+			workItem.orgId,
+		);
+		const attemptId =
+			input.attemptId ??
+			(
+				await findCurrentWorkItemAttempt(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					state: PAUSED_ATTEMPT_RUNTIME_STATE,
+				})
+			)?.id;
+		if (!attemptId)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"No paused Attempt on this Work Item to resume",
+			);
+		try {
+			return presentPausedAttempt(
+				await resumeWorkItemAttempt(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					attemptId,
+					executor,
+					sessionId:
+						executor.type === "external_agent" ? executor.sessionId : undefined,
+					externalSessionKey: external?.externalSessionKey,
+					leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+				}),
+			);
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	},
+);

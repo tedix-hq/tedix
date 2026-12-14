@@ -598,6 +598,7 @@
 		"./queries/work-items/expired-attempt-cost": "./src/queries/work-items/expired-attempt-cost.ts",
 		"./queries/work-items/attempt-reads": "./src/queries/work-items/attempt-reads.ts",
 		"./queries/work-items/attempt-repository": "./src/queries/work-items/attempt-repository.ts",
+		"./queries/work-items/attempt-pause": "./src/queries/work-items/attempt-pause.ts",
 		"./queries/work-items/attempts": "./src/queries/work-items/attempts.ts",
 		"./queries/work-items/attempt-outcome-insert": "./src/queries/work-items/attempt-outcome-insert.ts",
 		"./queries/work-items/attempt-outcomes": "./src/queries/work-items/attempt-outcomes.ts",

@@ -852,6 +852,8 @@ const ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	list_work_attempt_steps: "read",
 	send_work_attempt_message: "write",
 	stop_work_attempt: "write",
+	pause_work_attempt: "write",
+	resume_work_attempt: "write",
 	// "request" and "claim" match neither verb regex and would fall to the
 	// admin tier; the API procedure decides who may call.
 	request_machine_tool: "write",

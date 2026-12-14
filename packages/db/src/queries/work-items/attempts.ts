@@ -5,6 +5,7 @@ import {
 } from "@tedix/db/queries/work-items/attempt-expiry";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
 import { placementReleaseStatements } from "./idle-reassignment";
+import { PAUSED_ATTEMPT_RUNTIME_STATE } from "./attempt-pause";
 import { buildWorkRunBlockStatements, workRunBlockWait } from "./run-block";
 import { workUndatedDeferralWait } from "./deferral";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
@@ -619,6 +620,31 @@ export async function startWorkItemAttempt(
 	};
 }
 
+/** Live states a heartbeat extends; a paused Attempt waits for resume. */
+const HEARTBEAT_ATTEMPT_STATES = ACTIVE_ATTEMPT_STATES.filter(
+	(state) => state !== PAUSED_ATTEMPT_RUNTIME_STATE,
+);
+
+async function pausedAttemptExists(
+	db: DbQueryClient,
+	p: { orgId: string; workItemId: string; attemptId: string },
+) {
+	const workAttempts = coreTable(db, d1WorkAttempts);
+	const [row] = await db
+		.select({ id: workAttempts.id })
+		.from(workAttempts)
+		.where(
+			and(
+				eq(workAttempts.id, p.attemptId),
+				eq(workAttempts.orgId, p.orgId),
+				eq(workAttempts.workItemId, p.workItemId),
+				eq(workAttempts.runtimeState, PAUSED_ATTEMPT_RUNTIME_STATE),
+			),
+		)
+		.limit(1);
+	return Boolean(row);
+}
+
 export async function heartbeatWorkItemAttempt(
 	db: DbQueryClient,
 	params: {
@@ -690,7 +716,7 @@ export async function heartbeatWorkItemAttempt(
 				params.externalSessionKey
 					? eq(workAttempts.externalSessionKey, params.externalSessionKey)
 					: isNull(workAttempts.externalSessionKey),
-				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+				inArray(workAttempts.runtimeState, HEARTBEAT_ATTEMPT_STATES),
 				sql`${workAttempts.heartbeatAt} <= ${heartbeatAt}`,
 				sql`${workAttempts.expiresAt} > ${heartbeatAt}`,
 				sql`NOT EXISTS (SELECT 1 FROM work_attempts successor WHERE successor.org_id=${workAttempts.orgId} AND successor.work_item_id=${workAttempts.workItemId} AND successor.attempt_number>${workAttempts.attemptNumber})`,
@@ -717,7 +743,7 @@ export async function heartbeatWorkItemAttempt(
 				params.externalSessionKey
 					? eq(workAttempts.externalSessionKey, params.externalSessionKey)
 					: isNull(workAttempts.externalSessionKey),
-				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+				inArray(workAttempts.runtimeState, HEARTBEAT_ATTEMPT_STATES),
 				sql`NOT EXISTS (SELECT 1 FROM work_attempts successor WHERE successor.org_id=${workAttempts.orgId} AND successor.work_item_id=${workAttempts.workItemId} AND successor.attempt_number>${workAttempts.attemptNumber})`,
 			),
 		);
@@ -756,6 +782,11 @@ export async function heartbeatWorkItemAttempt(
 		extendBudgets,
 	]);
 	const attempt = heartbeatRows[0];
+	if (!attempt && (await pausedAttemptExists(db, params)))
+		throw new WorkFactoryError(
+			"ATTEMPT_PAUSED",
+			`Attempt ${params.attemptId} is paused. Stop the agent, keep its checkout and session, and resume the Attempt before heartbeating again.`,
+		);
 	if (!attempt)
 		throw new WorkFactoryError(
 			"STALE_ATTEMPT",

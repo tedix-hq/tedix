@@ -103,6 +103,8 @@
 		"workItems/sendAttemptMessage",
 		"workItems/settleAttempt",
 		"workItems/startAttempt",
+		"workItems/pauseAttempt",
+		"workItems/resumeAttempt",
 		"workItems/stopAttempt",
 		"workItems/submitEvidence",
 		"workItems/updateCase",

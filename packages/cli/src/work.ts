@@ -54,6 +54,8 @@ import { workCheckpoint } from "./work-checkpoint";
 import {
 	workStart,
 	workHeartbeat,
+	workPause,
+	workResume,
 	workAccept,
 	workEdit,
 	workSettle,
@@ -413,6 +415,11 @@ Run in progress (owner or steward only; --json prints the stored message):
               takes only an answer to its open question.
   stop <id> [--reason <why>]   ends the agent and settles the Attempt as cancelled;
               --reason is saved as a comment on the Work Item.
+  pause <id> [--reason <why>] [--expected-version <n>]   pauses the running Attempt;
+              it keeps its checkout and session and does not count as a failed run.
+              Its own agent may also pause it.
+  resume <id>   the paused Attempt's own session continues it on the same Work
+              version; refused when the Work changed since the pause.
 
 Use parent <id> <parent|none> to change or clear a parent later.
 --project files the item under a portfolio project and inherits its goal (--objective). For example:
@@ -551,6 +558,8 @@ const VERBS: Record<string, VerbHandler> = {
 	"authorize-blog": (ctx, id) => workAuthorizeBlog(ctx, id),
 	"revoke-blog": (ctx, id) => workRevokeBlog(ctx, id),
 	heartbeat: (ctx, id) => workHeartbeat(ctx, id),
+	pause: (ctx, id) => workPause(ctx, id),
+	resume: (ctx, id) => workResume(ctx, id),
 	settle: (ctx, id) => workSettle(ctx, id),
 	"submit-evidence": (ctx, id) => workSubmitEvidence(ctx, id),
 	complete: (ctx, id) => workComplete(ctx, id),

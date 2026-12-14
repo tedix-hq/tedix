@@ -46,6 +46,9 @@ import {
 } from "@tedix/api-contract/schemas/work-evidence";
 import { WorkAdmissionRejectionSchema } from "@tedix/api-contract/schemas/work-readiness";
 import {
+	PauseWorkAttemptInputSchema,
+	ResumeWorkAttemptInputSchema,
+	WorkAttemptPauseResultSchema,
 	WorkAttemptRepositoryLifecycleSchema,
 	WorkAttemptRepositoryReadRequestSchema,
 	WorkAttemptRepositoryReadResultSchema,
@@ -129,6 +132,28 @@ export const workItemAttemptsProcedures = {
 			}),
 		)
 		.output(WorkAttemptSchema),
+
+	pauseAttempt: oc
+		.route({
+			method: "POST",
+			path: "/{id}/attempts/pause",
+			summary: "Pause a running Attempt",
+			description:
+				"Pause the running Attempt on a Work Item. It keeps its identity, executor and session, so its runner can keep the checkout and agent session; the Work stays held for it until it resumes or its pause hold ends. Heartbeats are refused while it is paused. A pause is not a failed run and does not count against the failure limit. The Attempt's own agent (any of its runner sessions) or the Work Item's owner or steward may pause it.",
+		})
+		.input(PauseWorkAttemptInputSchema)
+		.output(WorkAttemptPauseResultSchema),
+
+	resumeAttempt: oc
+		.route({
+			method: "POST",
+			path: "/{id}/attempts/resume",
+			summary: "Resume a paused Attempt",
+			description:
+				"Resume a paused Attempt under its own executor and session fence and renew its lease. Refused when the Work changed version since the pause: settle the Attempt and start a new one instead.",
+		})
+		.input(ResumeWorkAttemptInputSchema)
+		.output(WorkAttemptPauseResultSchema),
 
 	issueAttemptProviderCredential: oc
 		.route({

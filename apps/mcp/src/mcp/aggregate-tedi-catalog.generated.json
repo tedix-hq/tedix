@@ -12166,6 +12166,81 @@
 			"credentialDerivedTediActor": true
 		},
 		{
+			"name": "pause_work_attempt",
+			"remoteName": "pause_work_attempt",
+			"description": "Pause the running Attempt on a Work Item with a reason. It keeps its identity and session, its runner keeps the checkout, heartbeats are refused until it resumes, and it does not count against the failure limit. The Attempt's own agent or the Work Item's owner or steward may pause it.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"attemptId": {
+						"description": "The running Attempt to pause; omitted pauses the current one.",
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"reason": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 2000
+					},
+					"expectedWorkItemVersion": {
+						"description": "Refuse the pause unless the Work is at this version.",
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					},
+					"holdMinutes": {
+						"description": "How long the Attempt may stay paused before its lease expires; default 1440 (one day).",
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 10080
+					}
+				},
+				"required": ["id", "reason"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false
+			},
+			"rpcEndpoint": "workItems/pauseAttempt",
+			"includeTediIdParam": false,
+			"credentialDerivedTediActor": true
+		},
+		{
+			"name": "resume_work_attempt",
+			"remoteName": "resume_work_attempt",
+			"description": "Resume your own paused Attempt on the same Work version and renew its lease. Refused when the Work changed since the pause.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"attemptId": {
+						"description": "The paused Attempt to resume; omitted resumes the current one.",
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					}
+				},
+				"required": ["id"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false
+			},
+			"rpcEndpoint": "workItems/resumeAttempt",
+			"includeTediIdParam": false,
+			"credentialDerivedTediActor": true
+		},
+		{
 			"name": "submit_work_evidence",
 			"remoteName": "submit_work_evidence",
 			"description": "Submit typed evidence from the exact active attempt against one acceptance claim.",

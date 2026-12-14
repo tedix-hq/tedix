@@ -4,6 +4,7 @@ import { JsonRecordSchema } from "@tedix/api-contract/schemas/work-item-fields";
 export const WorkAttemptStatusSchema = z.enum([
 	"queued",
 	"running",
+	"paused",
 	"waiting",
 	"retrying",
 	"failed",
@@ -596,3 +597,56 @@ export const WorkAttemptSummarySchema = z.object({
 		})
 		.optional(),
 });
+
+/** Why and when an Attempt was paused, and the Work version it may resume on. */
+export const WorkAttemptPauseSchema = z.object({
+	pausedAt: z.iso.datetime(),
+	reason: z.string().max(2_000),
+	workItemVersion: z.number().int().positive(),
+	pausedBy: z.object({
+		type: z.string().max(40),
+		id: z.string().max(300),
+		sessionId: z.string().max(300).nullable(),
+	}),
+	resumedAt: z.iso.datetime().optional(),
+});
+
+export const PauseWorkAttemptInputSchema = z.strictObject({
+	id: z.uuid(),
+	attemptId: z
+		.uuid()
+		.optional()
+		.describe("The running Attempt to pause; omitted pauses the current one."),
+	reason: z.string().trim().min(1).max(2_000),
+	expectedWorkItemVersion: z
+		.number()
+		.int()
+		.positive()
+		.optional()
+		.describe("Refuse the pause unless the Work is at this version."),
+	holdMinutes: z
+		.number()
+		.int()
+		.min(1)
+		.max(10_080)
+		.optional()
+		.describe(
+			"How long the Attempt may stay paused before its lease expires; default 1440 (one day).",
+		),
+});
+
+export const ResumeWorkAttemptInputSchema = z.strictObject({
+	id: z.uuid(),
+	attemptId: z
+		.uuid()
+		.optional()
+		.describe("The paused Attempt to resume; omitted resumes the current one."),
+});
+
+export const WorkAttemptPauseResultSchema = z.object({
+	attempt: WorkAttemptSchema,
+	pause: WorkAttemptPauseSchema,
+});
+export type WorkAttemptPauseResult = z.infer<
+	typeof WorkAttemptPauseResultSchema
+>;

@@ -637,6 +637,7 @@ export function rethrowWorkItemWriteError(error: unknown): never {
 		}
 		if (
 			code === "STALE_ATTEMPT" ||
+			code === "ATTEMPT_PAUSED" ||
 			code === "EVIDENCE_CONFLICT" ||
 			code === "NOT_READY"
 		) {

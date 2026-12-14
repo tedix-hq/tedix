@@ -658,6 +658,14 @@ the stop request carries none. Only the Work Item's owner or steward may do
 either, and an ended run is refused unless the message answers its open
 question. `--json` prints the stored message.
 
+`work pause <id> [--reason <why>]` pauses the running Attempt
+(`pause_work_attempt`). The Attempt keeps its id, agent session and checkout,
+heartbeats are refused while it is paused, and a pause does not count as a
+failed run. The Attempt's own agent, from any of its runner sessions, or the
+Work Item's owner or steward may pause it; it stays held for one day unless it
+resumes. `work resume <id>` (`resume_work_attempt`) lets the same agent session
+continue it; it is refused when the Work changed version since the pause.
+
 ### Local sessions
 
 Inside each independent Codex or Claude session, bootstrap its own identity

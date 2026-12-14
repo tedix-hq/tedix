@@ -83,6 +83,7 @@ function fixture(statistics: Statistics) {
 	add("stale-running", { heartbeatAt: at(10 * MINUTE) });
 	add("stale-other-org", { org: OTHER_ORG, heartbeatAt: at(12 * MINUTE) });
 	add("stale-queued", { state: "queued", heartbeatAt: at(11 * MINUTE) });
+	// Past the midpoint, but paused: the sweep must skip it.
 	add("stale-waiting", { state: "waiting", heartbeatAt: at(9 * MINUTE) });
 	add("stale-retrying", { state: "retrying", heartbeatAt: at(8 * MINUTE) });
 	// Two heartbeats in the same instant: the id breaks the tie.
@@ -211,8 +212,10 @@ describe.each<{ statistics: Statistics }>([
 			"stale-tie-b",
 			"stale-lane-as-number",
 		]);
-		expect(await recordStaleLanes(db, now)).toBe(expected.length);
-		expect(recorded(sqlite).map((row) => String(row.id))).toEqual(expected);
+		// A paused Attempt ('waiting') sends no heartbeats, so it is not stale.
+		const stale = expected.filter((id) => id !== "stale-waiting");
+		expect(await recordStaleLanes(db, now)).toBe(stale.length);
+		expect(recorded(sqlite).map((row) => String(row.id))).toEqual(stale);
 		expect(recorded(sqlite)[2]).toEqual({
 			id: "stale-other-org",
 			org_id: OTHER_ORG,
@@ -220,7 +223,7 @@ describe.each<{ statistics: Statistics }>([
 			heartbeat: at(12 * MINUTE),
 		});
 		// One read of the candidates, then one guarded insert per candidate.
-		expect(plans).toHaveLength(1 + expected.length);
+		expect(plans).toHaveLength(1 + stale.length);
 		// The read walks the live Attempts, through either index that holds
 		// only those or seeks them; never the table or an index of all rows.
 		expect(plans[0]).toMatch(
@@ -233,9 +236,9 @@ describe.each<{ statistics: Statistics }>([
 			expect(plan).toContain("SEARCH e USING INDEX");
 		}
 		// Recorded once: nothing is due until a heartbeat changes.
-		expect(ids(sqlite, LEGACY, now)).toEqual([]);
+		expect(ids(sqlite, LEGACY, now)).toEqual(["stale-waiting"]);
 		expect(await recordStaleLanes(db, now)).toBe(0);
-		expect(recorded(sqlite)).toHaveLength(expected.length);
+		expect(recorded(sqlite)).toHaveLength(stale.length);
 	});
 
 	it("is not yet due one millisecond before the midpoint", async () => {

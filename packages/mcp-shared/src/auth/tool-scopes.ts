@@ -658,6 +658,8 @@ const TEDI_WORK_BOARD_TOOL_NAMES = new Set([
 	"report_dispatcher_health",
 	"run_work_graph_steward",
 	"send_work_attempt_message",
+	"pause_work_attempt",
+	"resume_work_attempt",
 	"settle_work_attempt",
 	"start_work_attempt",
 	"stop_work_attempt",

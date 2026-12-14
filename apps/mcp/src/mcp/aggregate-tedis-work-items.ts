@@ -53,6 +53,12 @@ const SEND_ATTEMPT_MESSAGE_SCHEMA = zodToToolInputJsonSchema(
 const STOP_ATTEMPT_SCHEMA = zodToToolInputJsonSchema(
 	procedureInputSchema(workItemsContract.stopAttempt),
 );
+const PAUSE_ATTEMPT_SCHEMA = zodToToolInputJsonSchema(
+	procedureInputSchema(workItemsContract.pauseAttempt),
+);
+const RESUME_ATTEMPT_SCHEMA = zodToToolInputJsonSchema(
+	procedureInputSchema(workItemsContract.resumeAttempt),
+);
 const GET_READINESS_SCHEMA = zodToToolInputJsonSchema(
 	procedureInputSchema(workItemsContract.getReadiness),
 );
@@ -375,6 +381,28 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		inputSchema: STOP_ATTEMPT_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "workItems/stopAttempt",
+		includeTediIdParam: false,
+		credentialDerivedTediActor: true,
+	},
+	{
+		name: "pause_work_attempt",
+		remoteName: "pause_work_attempt",
+		description:
+			"Pause the running Attempt on a Work Item with a reason. It keeps its identity and session, its runner keeps the checkout, heartbeats are refused until it resumes, and it does not count against the failure limit. The Attempt's own agent or the Work Item's owner or steward may pause it.",
+		inputSchema: PAUSE_ATTEMPT_SCHEMA,
+		annotations: MUTATING,
+		rpcEndpoint: "workItems/pauseAttempt",
+		includeTediIdParam: false,
+		credentialDerivedTediActor: true,
+	},
+	{
+		name: "resume_work_attempt",
+		remoteName: "resume_work_attempt",
+		description:
+			"Resume your own paused Attempt on the same Work version and renew its lease. Refused when the Work changed since the pause.",
+		inputSchema: RESUME_ATTEMPT_SCHEMA,
+		annotations: MUTATING,
+		rpcEndpoint: "workItems/resumeAttempt",
 		includeTediIdParam: false,
 		credentialDerivedTediActor: true,
 	},

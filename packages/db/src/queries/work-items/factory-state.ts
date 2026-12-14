@@ -59,6 +59,7 @@ export class WorkFactoryError extends Error {
 			| "NOT_FOUND"
 			| "NOT_READY"
 			| "STALE_ATTEMPT"
+			| "ATTEMPT_PAUSED"
 			| "ACCEPTANCE_REQUIRED"
 			| "EVIDENCE_REQUIRED"
 			| "INDEPENDENT_REVIEW_REQUIRED"

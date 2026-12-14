@@ -1,4 +1,8 @@
 import {
+	PAUSED_ATTEMPT_RUNTIME_STATE,
+	presentedAttemptRuntimeState,
+} from "@tedix/db/queries/work-items/attempt-pause";
+import {
 	readAgentScorecardActivity,
 	readAgentScorecardHistory,
 } from "@tedix/db/queries/work-items/agent-scorecard";
@@ -97,7 +101,9 @@ export const listAttemptProjectionProcedure =
 			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
 			projectId: input.projectId,
 			workItemId: input.workItemId,
-			runtimeStates: input.runtimeStates,
+			runtimeStates: input.runtimeStates?.map((state) =>
+				state === "paused" ? PAUSED_ATTEMPT_RUNTIME_STATE : state,
+			),
 			outcomes: input.outcomes,
 			executorType: input.executorType,
 			cursor: input.cursor,
@@ -111,6 +117,9 @@ export const listAttemptProjectionProcedure =
 					...row,
 					attempt: {
 						...row.attempt,
+						runtimeState: presentedAttemptRuntimeState(
+							row.attempt.runtimeState,
+						),
 						summary: boundAttemptProjectionSummary(row.attempt.summary),
 					},
 					laneState:

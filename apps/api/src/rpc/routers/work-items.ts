@@ -70,6 +70,8 @@ import {
 import { getReadinessProcedure } from "./work-items/work-item-readiness";
 import {
 	heartbeatAttemptProcedure,
+	pauseAttemptProcedure,
+	resumeAttemptProcedure,
 	listAttemptCliProjectionProcedure,
 	listAttemptsProcedure,
 	settleAttemptProcedure,
@@ -213,6 +215,8 @@ export const workItemsContractRouter = workItemsOs.router({
 	addRelation: addRelationProcedure,
 	startAttempt: startAttemptProcedure,
 	heartbeatAttempt: heartbeatAttemptProcedure,
+	pauseAttempt: pauseAttemptProcedure,
+	resumeAttempt: resumeAttemptProcedure,
 	issueAttemptProviderCredential: issueAttemptProviderCredentialProcedure,
 	appendAttemptSteps: appendAttemptStepsProcedure,
 	listAttemptSteps: listAttemptStepsProcedure,

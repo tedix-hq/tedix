@@ -216,6 +216,68 @@ export async function workStart(
 	});
 }
 
+/**
+ * Pause the running Attempt. Its own agent (any runner session of it) or the
+ * Work's owner or steward may pause; the runner keeps checkout and session.
+ */
+export async function workPause(ctx: WorkContext, id: string): Promise<number> {
+	if (!id) throw new Error("work pause requires a work item id");
+	const callable = mutationCallable(ctx.work.as, "work.pause_work_attempt");
+	id = await resolveWorkItemId(ctx, id);
+	const expected = ctx.work.expectedVersion?.trim();
+	if (expected && !/^[1-9]\d*$/.test(expected))
+		throw new Error("--expected-version must be a positive integer");
+	const attemptId = cachedAttemptId(ctx, id) ?? undefined;
+	const call = await boardCall(ctx, callable, {
+		id,
+		...(attemptId ? { attemptId } : {}),
+		reason: ctx.work.reason?.trim() || "Paused with tedix work pause",
+		...(expected ? { expectedWorkItemVersion: Number(expected) } : {}),
+	});
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			`Could not pause ${id}: ${call.error.message}`,
+		);
+	return ok(ctx, call.value, () => {
+		const pause = isRecord(call.value) ? call.value.pause : undefined;
+		const version = isRecord(pause) ? pause.workItemVersion : undefined;
+		console.log(
+			`${green("Paused", ctx.color)} the Attempt on ${id}${version ? ` at Work version ${version}` : ""}. It keeps its checkout and session; run \`tedix work resume ${id}\` from the same agent session to continue.`,
+		);
+	});
+}
+
+/** Resume this session's paused Attempt on the Work version it paused on. */
+export async function workResume(
+	ctx: WorkContext,
+	id: string,
+): Promise<number> {
+	if (!id) throw new Error("work resume requires a work item id");
+	const callable = mutationCallable(ctx.work.as, "work.resume_work_attempt");
+	id = await resolveWorkItemId(ctx, id);
+	const attemptId = cachedAttemptId(ctx, id) ?? undefined;
+	const call = await boardCall(ctx, callable, {
+		id,
+		...(attemptId ? { attemptId } : {}),
+	});
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			`Could not resume ${id}: ${call.error.message}`,
+		);
+	const attempt = isRecord(call.value) ? call.value.attempt : undefined;
+	if (isRecord(attempt) && typeof attempt.id === "string")
+		ctx.attemptStore.set(workAttemptKey(ctx, id), attempt.id);
+	return ok(ctx, call.value, () =>
+		console.log(
+			`${green("Resumed", ctx.color)} the Attempt on ${id}. Keep heartbeating it as before.`,
+		),
+	);
+}
+
 export async function workHeartbeat(
 	ctx: WorkContext,
 	id: string,
@@ -275,7 +337,11 @@ export async function workHeartbeat(
 				if (touch.error) {
 					if (isAttemptRefusal(touch.error, "heartbeat")) {
 						// A later hook must not send another heartbeat for this Attempt.
-						if (isAttemptConflict(touch.error))
+						// A paused Attempt keeps its id so `work resume` can continue it.
+						if (
+							isAttemptConflict(touch.error) &&
+							!/\bATTEMPT_PAUSED\b/.test(touch.error.message)
+						)
 							ctx.attemptStore.remove(workAttemptKey(ctx, id), attemptId);
 						result = fail(
 							ctx,
