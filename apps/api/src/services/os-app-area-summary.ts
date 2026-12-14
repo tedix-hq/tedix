@@ -3,7 +3,7 @@ import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/re
 import {
 	countContinuityResults,
 	countProjectLandedAndOpen,
-} from "@tedix/db/queries/work-items/stall-recovery";
+} from "@tedix/db/queries/work-items/stall-receipts";
 import { requireOrgId } from "../rpc/org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { excludedAgentReviewProjectId } from "./agent-review-access";

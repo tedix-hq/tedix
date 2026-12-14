@@ -5,15 +5,17 @@ import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";
 import { PlatformCronPathError } from "./platform-cron-receipts";
 import {
 	countContinuityResults,
+	getStallReceipt,
+	hasContinuityFix,
+	listStallIncidents,
+} from "@tedix/db/queries/work-items/stall-receipts";
+import {
 	type StallRecoveryCursor,
 	getStallRecoveryCheckpoint,
 	advanceStallRecoveryCheckpoint,
-	getStallReceipt,
-	hasContinuityFix,
 	readStallRecoveryPage,
-	listStallIncidents,
-	type ContinuityScope,
-} from "@tedix/db/queries/work-items/stall-recovery";
+} from "@tedix/db/queries/work-items/stall-recovery-checkpoints";
+import { type ContinuityScope } from "@tedix/db/queries/work-items/stall-recovery";
 import {
 	recordLearningInteraction,
 	proposeLearningImprovement,

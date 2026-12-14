@@ -3,10 +3,8 @@ import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import {
-	listContinuityScopes,
-	getStallReceipt,
-} from "@tedix/db/queries/work-items/stall-recovery";
+import { listContinuityScopes } from "@tedix/db/queries/work-items/continuity-history";
+import { getStallReceipt } from "@tedix/db/queries/work-items/stall-receipts";
 import {
 	assessContinuity,
 	recoverStall,

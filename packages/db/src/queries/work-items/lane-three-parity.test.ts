@@ -22,14 +22,14 @@ import {
 } from "./cases";
 import { listEpicWorkWaves } from "./progress";
 import { listActiveWorkItemBlockers } from "./relations";
+import { listContinuityScopes } from "./continuity-history";
 import {
-	listContinuityScopes,
 	readStallRecoveryPage,
 	getStallRecoveryCheckpoint,
 	advanceStallRecoveryCheckpoint,
-	listStallReceipts,
 	type StallRecoveryCursor,
-} from "./stall-recovery";
+} from "./stall-recovery-checkpoints";
+import { listStallReceipts } from "./stall-receipts";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq, sql } from "drizzle-orm";

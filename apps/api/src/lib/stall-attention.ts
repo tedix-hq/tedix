@@ -1,10 +1,10 @@
 import type { DbClient } from "@tedix/db/client";
+import { type ContinuityScope } from "@tedix/db/queries/work-items/stall-recovery";
 import {
-	type ContinuityScope,
 	listStallReceipts,
-	listContinuityScopes,
 	listContinuityHumanAsks,
-} from "@tedix/db/queries/work-items/stall-recovery";
+} from "@tedix/db/queries/work-items/stall-receipts";
+import { listContinuityScopes } from "@tedix/db/queries/work-items/continuity-history";
 import { assessContinuity } from "../jobs/stall-recovery";
 
 /** How long a page read or an agent's attention read may reuse an inventory. */

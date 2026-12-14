@@ -7,11 +7,13 @@ import {
 	CONTINUITY_SCOPE_BATCH_SIZE,
 	CONTINUITY_SCOPES_PER_STATEMENT,
 	CONTINUITY_WORK_ITEMS_PER_STATEMENT,
-	listContinuityScopes,
-	readStallRecoveryPage,
-	type StallRecoveryCursor,
 	type ContinuityScope,
 } from "./stall-recovery";
+import { listContinuityScopes } from "./continuity-history";
+import {
+	readStallRecoveryPage,
+	type StallRecoveryCursor,
+} from "./stall-recovery-checkpoints";
 
 const ORG = "fictional-orchard";
 const OTHER_ORG = "fictional-forest";

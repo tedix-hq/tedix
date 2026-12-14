@@ -5,10 +5,10 @@ import { createD1Facade } from "../../test/d1-facade";
 import {
 	advanceStallRecoveryCheckpoint,
 	getStallRecoveryCheckpoint,
-	listContinuityScopes,
 	readStallRecoveryPage,
 	type StallRecoveryCursor,
-} from "./stall-recovery";
+} from "./stall-recovery-checkpoints";
+import { listContinuityScopes } from "./continuity-history";
 
 const sqlite = createMigratedSqlite();
 let queries: string[] = [];
