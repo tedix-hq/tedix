@@ -202,6 +202,37 @@ function setup() {
 	return { ...f, propose, accept, rows };
 }
 
+describe("Work interaction creation metadata", () => {
+	it("rejects row-review metadata on a coordination update", async () => {
+		const f = fixture();
+		try {
+			await expect(
+				f.owner.create({
+					workItemId: WORK_ITEM_ID,
+					kind: "coordination",
+					subject: "Review rows",
+					prompt: "Confirm or correct each row.",
+					requestedFrom: { type: "user", id: "owner-id" },
+					metadata: {
+						schema: "tedix.row-review.v1",
+						rowReview: {
+							sheet: {
+								outputId: "22222222-2222-4222-8222-222222222222",
+								title: "Vouchers",
+								revision: 3,
+							},
+							columns: { status: "Status", correction: "Correction" },
+							rows: [{ row: 0, label: "Rewe", proposal: "Meal" }],
+						},
+					},
+				}),
+			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
+		} finally {
+			f.sqlite.close();
+		}
+	});
+});
+
 describe("Work proposal acceptance", () => {
 	it("puts a member's onboarding proposal in their inbox, outside the owner's inbox", async () => {
 		const f = setup();
