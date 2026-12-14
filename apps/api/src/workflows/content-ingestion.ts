@@ -1,5 +1,9 @@
 import { fetchContentSource } from "../lib/content-source-fetch";
-import { requireUnrestrictedModelEgress } from "../services/unrouted-model-egress";
+import {
+	convertDocumentToMarkdown,
+	DocumentConversionFailed,
+	DocumentConversionRefusal,
+} from "../services/document-conversion";
 /**
  * ContentIngestionWorkflow - Cloudflare Workflow for ingesting content sources
  *
@@ -59,8 +63,8 @@ interface ScrapedPage {
 // ============================================================================
 
 /**
- * Download a PDF and convert it to markdown with the Workers AI `toMarkdown`
- * binding.
+ * Download a PDF and convert it to markdown with Workers AI `toMarkdown`, on a
+ * route the owning organization's Providers admit.
  *
  * `toMarkdown` does the extraction inside the runtime, so no PDF library ships
  * in the apps/api bundle (a Workers bundle is a single file: `await import()`
@@ -70,14 +74,11 @@ interface ScrapedPage {
  * Caps at ~2 MB to avoid Worker subrequest body limits + isolate memory pressure.
  */
 async function extractPdf(
-	ai: Ai | undefined,
+	env: CloudflareEnv,
+	organizationId: string,
 	url: string,
 ): Promise<ScrapedPage | null> {
 	const PDF_MAX_BYTES = 2 * 1024 * 1024;
-
-	if (!ai) {
-		throw new NonRetryableError("AI binding not configured");
-	}
 
 	const resp = await fetchContentSource(url, {
 		headers: {
@@ -95,14 +96,22 @@ async function extractPdf(
 		);
 	}
 
-	const converted = await ai.toMarkdown({
-		name: url.split("/").pop() || "document.pdf",
-		blob: new Blob([buf], { type: "application/pdf" }),
+	const converted = await convertDocumentToMarkdown(
+		env,
+		{ organizationId, surface: "content-ingest" },
+		{
+			name: url.split("/").pop() || "document.pdf",
+			blob: new Blob([buf], { type: "application/pdf" }),
+		},
+	).catch((error: unknown) => {
+		// A refused route or a PDF that will not parse fails the retry too.
+		if (
+			error instanceof DocumentConversionRefusal ||
+			error instanceof DocumentConversionFailed
+		)
+			throw new NonRetryableError(error.message);
+		throw error;
 	});
-	if (converted.format === "error") {
-		// A PDF that will not parse will not parse on the retry either.
-		throw new NonRetryableError(`PDF conversion failed: ${converted.error}`);
-	}
 
 	const { title, body } = splitConvertedPdf(converted.data, url);
 	if (body.trim().length === 0) {
@@ -395,18 +404,13 @@ export class ContentIngestionWorkflow extends WorkflowEntrypoint<
 						let page: ScrapedPage | null;
 						let browserTelemetry: IngestionBrowserTelemetry | undefined;
 						if (isPdfSource) {
-							const residencyDb = coreDb(this.env);
-							const owner = await getAppById(residencyDb, appId);
+							const ownerDb = coreDb(this.env);
+							const owner = await getAppById(ownerDb, appId);
 							if (!owner?.organizationId)
 								throw new Error(
 									"PDF processing requires organization attribution",
 								);
-							await requireUnrestrictedModelEgress(
-								residencyDb,
-								owner.organizationId,
-								"PDF model conversion",
-							);
-							page = await extractPdf(this.env.AI, url);
+							page = await extractPdf(this.env, owner.organizationId, url);
 						} else {
 							const browserEnv = this.env as CloudflareEnv & {
 								CLOUDFLARE_API_TOKEN?: string;

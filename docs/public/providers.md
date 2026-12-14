@@ -126,6 +126,20 @@ Tedix included** is on, and each move is written to the audit log as
 your organization requires EU processing, Tedix sends no audio to any
 provider, because no speech route is verified for EU processing yet.
 
+## PDF text: content sources, workspace files and Drive PDFs
+
+Reading text from a PDF, whether from a content source, a file uploaded to
+a workspace or a Google Drive PDF, uses Workers AI document conversion. With
+a **Cloudflare Workers AI** key on, the PDF is converted on your Cloudflare
+account with that key, in the order the page shows. Without one, it is
+converted on Tedix's account while Tedix credits are on. Cloudflare does not
+charge for PDF conversion, so each conversion appears in usage at no cost.
+
+A key at its spend limit is skipped, a move to Tedix follows **Fall back to
+Tedix included**, and each move is written as `provider.transition`. If your
+organization requires EU processing, no PDF is sent for conversion, because
+no conversion route is verified for EU processing yet.
+
 ## Add your own key
 
 1. Open **Settings > Providers** and choose **Add provider > Your key**.

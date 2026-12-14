@@ -1,7 +1,3 @@
-vi.mock("@tedix/db/queries/data-residency", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
-	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
-}));
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import type { BaseContext } from "../rpc/orpc";
@@ -40,13 +36,9 @@ function providerFetch(metadataMime = "application/pdf") {
 	}) as unknown as typeof fetch;
 }
 
-const ai = {
-	toMarkdown: vi.fn(async () => ({
-		format: "markdown" as const,
-		data: "# certificate.pdf\n## Metadata\n- Title=Certificate\n## Contents\n### Page 1\nLegal entity Example Company\n### Page 2\nTax ID EXAMPLE-123",
-		tokens: 20,
-	})),
-} as unknown as Pick<Ai, "toMarkdown">;
+const convert = vi.fn(async () => ({
+	data: "# certificate.pdf\n## Metadata\n- Title=Certificate\n## Contents\n### Page 1\nLegal entity Example Company\n### Page 2\nTax ID EXAMPLE-123",
+}));
 
 describe("Workspace Google Drive PDF read", () => {
 	it("reads only the bound file and returns page text with a byte hash", async () => {
@@ -60,7 +52,7 @@ describe("Workspace Google Drive PDF read", () => {
 				pageLimit: 1,
 				charOffset: 0,
 			},
-			{ resolveToken: async () => "secret-token", fetchImpl, ai },
+			{ resolveToken: async () => "secret-token", fetchImpl, convert },
 		);
 		expect(result).toMatchObject({
 			resourceId: resource.id,
@@ -77,10 +69,7 @@ describe("Workspace Google Drive PDF read", () => {
 
 	it("rejects a provider revision that changes between metadata and bytes", async () => {
 		let metadataReads = 0;
-		const localAi = { toMarkdown: vi.fn() } as unknown as Pick<
-			Ai,
-			"toMarkdown"
-		>;
+		const localConvert = vi.fn();
 		const fetchImpl = vi.fn(async (url: string | URL | Request) => {
 			if (new URL(String(url)).searchParams.get("alt") === "media") {
 				return new Response(pdfBytes);
@@ -104,10 +93,14 @@ describe("Workspace Google Drive PDF read", () => {
 					pageLimit: 1,
 					charOffset: 0,
 				},
-				{ resolveToken: async () => "secret-token", fetchImpl, ai: localAi },
+				{
+					resolveToken: async () => "secret-token",
+					fetchImpl,
+					convert: localConvert,
+				},
 			),
 		).rejects.toThrow("changed during the read");
-		expect(localAi.toMarkdown).not.toHaveBeenCalled();
+		expect(localConvert).not.toHaveBeenCalled();
 	});
 
 	it("rejects non-PDF metadata before downloading content", async () => {
@@ -122,7 +115,7 @@ describe("Workspace Google Drive PDF read", () => {
 					pageLimit: 1,
 					charOffset: 0,
 				},
-				{ resolveToken: async () => "secret-token", fetchImpl, ai },
+				{ resolveToken: async () => "secret-token", fetchImpl, convert },
 			),
 		).rejects.toThrow("not a PDF");
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -149,7 +142,7 @@ describe("Workspace Google Drive PDF read", () => {
 					pageLimit: 1,
 					charOffset: 0,
 				},
-				{ resolveToken: async () => "secret-token", fetchImpl, ai },
+				{ resolveToken: async () => "secret-token", fetchImpl, convert },
 			),
 		).rejects.toThrow("2 MB");
 	});
@@ -166,7 +159,7 @@ describe("Workspace Google Drive PDF read", () => {
 					pageLimit: 1,
 					charOffset: 0,
 				},
-				{ resolveToken, fetchImpl: providerFetch(), ai },
+				{ resolveToken, fetchImpl: providerFetch(), convert },
 			),
 		).rejects.toThrow("file ID is invalid");
 		expect(resolveToken).not.toHaveBeenCalled();

@@ -1,4 +1,3 @@
-import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import {
@@ -14,7 +13,10 @@ import {
 import { confirmOsWorkspaceFile } from "../../services/os-workspace-outputs";
 import { attachOutputEditor } from "../../services/os-output-editor";
 import { getOsOutput } from "../../services/workspace-output-storage";
-import { requireUnrestrictedModelEgress } from "../../services/unrouted-model-egress";
+import {
+	convertDocumentToMarkdown,
+	DocumentConversionFailed,
+} from "../../services/document-conversion";
 import {
 	ensureResourceProjection,
 	getOsWorkspaceResource,
@@ -48,26 +50,24 @@ const os = implement(osWorkspacesContract)
 	.use(osAudit(OS_WORKSPACES_AUDIT));
 const author = os.use(AUTHZ.osAuthor);
 const read = os.use(AUTHZ.osRead);
-/** PDF text through the model converter, only where the organization's data rules allow it. */
+/** PDF text through a conversion route the organization's Providers admit. */
 function pdfConverter(
 	context: BaseContext,
 	organizationId: string,
-): PdfToMarkdown | undefined {
-	const ai = context.env.AI;
-	if (!ai) return undefined;
+): PdfToMarkdown {
 	return async (bytes, name) => {
-		await requireUnrestrictedModelEgress(
-			coreQueryDb(context.env),
-			organizationId,
-			"PDF text reading",
-		);
-		const converted = await ai.toMarkdown({
-			name,
-			blob: new Blob([bytes], { type: "application/pdf" }),
-		});
-		if (converted.format === "error")
-			throw createError(ErrorCodes.BAD_GATEWAY, "PDF text conversion failed");
-		return converted.data;
+		try {
+			const converted = await convertDocumentToMarkdown(
+				context.env,
+				{ organizationId, surface: "workspace-file" },
+				{ name, blob: new Blob([bytes], { type: "application/pdf" }) },
+			);
+			return converted.data;
+		} catch (error) {
+			if (error instanceof DocumentConversionFailed)
+				throw createError(ErrorCodes.BAD_GATEWAY, "PDF text conversion failed");
+			throw error;
+		}
 	};
 }
 

@@ -1,5 +1,7 @@
-import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { requireUnrestrictedModelEgress } from "./unrouted-model-egress";
+import {
+	convertDocumentToMarkdown,
+	DocumentConversionFailed,
+} from "./document-conversion";
 import { getManagementClient } from "@tedix/auth/client";
 import {
 	fetchConnectionTokenByScopes,
@@ -34,7 +36,8 @@ type DriveFileMetadata = {
 type ReadDependencies = {
 	resolveToken?: () => Promise<string | null>;
 	fetchImpl?: typeof fetch;
-	ai?: Pick<Ai, "toMarkdown">;
+	/** PDF to Markdown; defaults to a route the organization's Providers admit. */
+	convert?: (file: { name: string; blob: Blob }) => Promise<{ data: string }>;
 	requestTimeoutMs?: number;
 	bodyIdleTimeoutMs?: number;
 };
@@ -336,27 +339,25 @@ export async function readWorkspaceDrivePdf(
 			"Google Drive PDF changed during the read; retry for one consistent revision",
 		);
 	}
-	const ai = dependencies.ai ?? context.env.AI;
-	if (!ai)
-		throw createError(
-			ErrorCodes.BAD_GATEWAY,
-			"PDF text conversion is unavailable",
-		);
-	await requireUnrestrictedModelEgress(
-		coreQueryDb(context.env),
-		input.resource.organizationId,
-		"PDF model conversion",
-	);
-	const converted = await ai.toMarkdown({
+	const convert =
+		dependencies.convert ??
+		((file: { name: string; blob: Blob }) =>
+			convertDocumentToMarkdown(
+				context.env,
+				{ organizationId: input.resource.organizationId, surface: "drive-pdf" },
+				file,
+			));
+	const converted = await convert({
 		name: metadata.name,
 		blob: new Blob([bytes], { type: "application/pdf" }),
+	}).catch((error: unknown) => {
+		if (error instanceof DocumentConversionFailed)
+			throw createError(
+				ErrorCodes.UNPROCESSABLE_CONTENT,
+				"PDF text conversion failed",
+			);
+		throw error;
 	});
-	if (converted.format === "error") {
-		throw createError(
-			ErrorCodes.UNPROCESSABLE_CONTENT,
-			"PDF text conversion failed",
-		);
-	}
 	const { body } = splitConvertedPdf(converted.data, metadata.name);
 	const allPages = splitPdfPages(body);
 	const pages = allPages

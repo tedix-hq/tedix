@@ -33,6 +33,14 @@ export const PROVIDER_VOICE_GATEWAY_ID = "provider-voice";
  * the skill runtime. They count against that key's spend limit.
  */
 export const OWN_KEY_SKILL_GATEWAY_ID = "provider-key-skill";
+/**
+ * Ledger rows of document conversions (PDF to Markdown) that an
+ * organization's own Workers AI key ran. Their source is
+ * `<provider id>:document:<surface>`; they count against that key's limit.
+ */
+export const PROVIDER_DOCUMENT_GATEWAY_ID = "provider-document";
+/** Ledger rows of document conversions on Tedix's Workers AI binding. */
+export const TEDIX_DOCUMENT_GATEWAY_ID = "tedix-document";
 
 type ProviderKeySpendParams = {
 	organizationId: string;
@@ -175,6 +183,12 @@ function directCallsWhere(
 			ownCall(PROVIDER_TEST_GATEWAY_ID, "test"),
 			ownCall(PROVIDER_VOICE_GATEWAY_ID, "voice"),
 			ownCall(OWN_KEY_SKILL_GATEWAY_ID, "skill"),
+			and(
+				eq(cost.gatewayId, PROVIDER_DOCUMENT_GATEWAY_ID),
+				instance
+					? like(cost.source, `${instance.id}:document:%`)
+					: like(cost.model, `${params.gatewayProviderId}/%`),
+			),
 			bedrockMeter,
 		),
 	);

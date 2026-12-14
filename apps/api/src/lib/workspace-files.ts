@@ -20,6 +20,7 @@ import {
 	type WorkspaceFileText,
 } from "@tedix/api-contract/utils/workspace-file-text";
 import { DataResidencyError } from "../services/data-residency";
+import { DocumentConversionRefusal } from "../services/document-conversion";
 import { splitConvertedPdf } from "../workflows/content-ingestion-pdf";
 
 export async function readWorkspaceFileManifest(
@@ -290,7 +291,11 @@ export async function readWorkspaceFileContent(
 			? none("no_text")
 			: { blocks: [], text: { status: "text", text } };
 	} catch (error) {
-		if (error instanceof DataResidencyError) return none("not_allowed");
+		if (
+			error instanceof DataResidencyError ||
+			error instanceof DocumentConversionRefusal
+		)
+			return none("not_allowed");
 		console.warn("Workspace file text could not be read", {
 			format,
 			error: error instanceof Error ? error.message : String(error),
