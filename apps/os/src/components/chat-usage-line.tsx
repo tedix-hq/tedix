@@ -30,6 +30,7 @@ import {
 	workspaceConversationChargesQueryOptions,
 } from "@/lib/query-options/home";
 import { useCanReadBilling, useCreditShare } from "@/lib/use-credit-share";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 /** The usage words, exported for tests. */
 function conversationUsageText(usage: AllowanceUsage): string {
@@ -59,6 +60,8 @@ export function ConversationUsageRing({
 	settledRunCount: number;
 }) {
 	const canReadBilling = useCanReadBilling();
+	const context = useOsOperationalContext();
+	const canReadMyCredits = context.data?.panelAccess?.myCredits === true;
 	const homeCharges = useQuery({
 		...homeConversationChargesQueryOptions(conversationId),
 		enabled: canReadBilling && workspaceId === undefined,
@@ -76,6 +79,7 @@ export function ConversationUsageRing({
 	});
 	const myCredits = useQuery({
 		...myCreditsQueryOptions(),
+		enabled: canReadMyCredits,
 		staleTime: 30_000,
 		retry: false,
 	});
@@ -87,9 +91,16 @@ export function ConversationUsageRing({
 		if (lastCount.current === settledRunCount) return;
 		lastCount.current = settledRunCount;
 		if (canReadBilling) void refetch();
-		void refetchMyCredits();
-	}, [canReadBilling, settledRunCount, refetch, refetchMyCredits]);
-	const allowance = myCredits.isError ? null : myCredits.data;
+		if (canReadMyCredits) void refetchMyCredits();
+	}, [
+		canReadBilling,
+		canReadMyCredits,
+		settledRunCount,
+		refetch,
+		refetchMyCredits,
+	]);
+	const allowance =
+		canReadMyCredits && !myCredits.isError ? myCredits.data : null;
 	const settled =
 		!charges.isError && charges.data && charges.data.chargeCount > 0
 			? charges.data.credits
@@ -99,6 +110,12 @@ export function ConversationUsageRing({
 		workspaceId === undefined ? undefined : workspaceCharges.data?.periodStart,
 	);
 
+	if (!canReadBilling && !canReadMyCredits && context.isSuccess)
+		return (
+			<Text role="caption" tone="secondary">
+				Credits unavailable for this account
+			</Text>
+		);
 	if (!canReadBilling)
 		return allowance ? <MemberAllowanceRing allowance={allowance} /> : null;
 	if (!usage || usage.percent < minPercent) return null;

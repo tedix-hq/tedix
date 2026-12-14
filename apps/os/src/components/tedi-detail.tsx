@@ -327,7 +327,7 @@ export function TediOverview({
 			<TediAgentRuns tediId={tediId} />
 			<TediSessions tediId={tediId} />
 			<TediArtifacts tediId={tediId} />
-			<TediCodeExecutions tediId={tediId} />
+			<TediCodeExecutions />
 			<MachineToolCallHistoryPanel
 				search={machineCalls}
 				onSearchChange={onMachineCallsChange}

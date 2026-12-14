@@ -36,6 +36,7 @@ import {
 import { withAuthorization } from "../../orpc-authorization";
 import { type BaseContext, withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
+import { memberCreditUserId, MY_CREDITS_SCOPE } from "../../human-panel-access";
 import {
 	os,
 	requireManagedSettlement,
@@ -279,12 +280,12 @@ export const getMyCreditsContract = os.getMyCredits
 				handlerOwnedUserAuthorization:
 					"Every organization member reads only their own credit cap",
 			},
-			"billing:read",
+			MY_CREDITS_SCOPE,
 		),
 	)
 	.handler(async ({ context }) => {
 		const organizationId = billingOrganization(context);
-		const userId = context.authType === "user" ? context.user?.sub : undefined;
+		const userId = memberCreditUserId(context);
 		if (!userId) {
 			throw baseErrorConstructors.FORBIDDEN({
 				message: "Only a signed-in member has a member credit cap",

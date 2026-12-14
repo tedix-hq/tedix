@@ -431,6 +431,12 @@ export const OsOperationalContextSchema = z.object({
 	organization: OsContextOrganizationSchema,
 	authority: OsCallerAuthoritySchema,
 	purpose: OsPurposeStatusSchema,
+	panelAccess: z
+		.object({
+			myCredits: z.boolean(),
+			agentSessions: z.boolean(),
+		})
+		.optional(),
 });
 export type OsOperationalContext = z.infer<typeof OsOperationalContextSchema>;
 

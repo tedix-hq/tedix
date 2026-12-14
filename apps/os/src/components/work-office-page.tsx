@@ -67,6 +67,7 @@ import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { normalizeD1Timestamp, relativeTime, startOfToday } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 /** Knocks whose answer is looked up (one detail read each). */
 const KNOCKS_SHOWN = 12;
@@ -662,9 +663,18 @@ export function sessionActivity(seen: SeenSession[], now: number) {
 	return { active, idle };
 }
 
-function Activity() {
+function Activity({
+	canReadSessions,
+	checkingAccess,
+}: {
+	canReadSessions: boolean;
+	checkingAccess: boolean;
+}) {
 	useOsFormattingPreferences();
-	const sessions = useQuery(workAgentSessionsQueryOptions());
+	const sessions = useQuery({
+		...workAgentSessionsQueryOptions(),
+		enabled: canReadSessions,
+	});
 	const tedis = useQuery({ ...tediRosterQueryOptions(100), retry: false });
 	const knocks = useQuery(workOfficeKnocksQueryOptions());
 	const now = Date.now();
@@ -743,7 +753,16 @@ function Activity() {
 					<Text as="span" role="label" tone="secondary" className="w-14">
 						Sessions
 					</Text>
-					{sessions.isError ? (
+					{checkingAccess ? (
+						<Skeleton
+							className="h-4 w-48"
+							aria-label="Checking session access"
+						/>
+					) : !canReadSessions ? (
+						<Text tone="secondary">
+							Agent sessions are unavailable for this account.
+						</Text>
+					) : sessions.isError ? (
 						<OfficeReadError resource="sessions" error={sessions.error} />
 					) : sessions.isPending ? (
 						<Skeleton className="h-4 w-48" aria-label="Loading sessions" />
@@ -903,7 +922,12 @@ function Notebook({ since }: { since: string }) {
 
 export function OfficeApp() {
 	const since = startOfToday();
-	const requests = useQuery(agentSessionRequestsQueryOptions());
+	const context = useOsOperationalContext();
+	const canReadSessions = context.data?.panelAccess?.agentSessions === true;
+	const requests = useQuery({
+		...agentSessionRequestsQueryOptions(),
+		enabled: canReadSessions,
+	});
 	return (
 		<PageShell
 			width="lg"
@@ -915,7 +939,10 @@ export function OfficeApp() {
 			<Knocks since={since} />
 			<div className="grid gap-5">
 				<TodayTiles since={since} />
-				<Activity />
+				<Activity
+					canReadSessions={canReadSessions}
+					checkingAccess={context.isPending}
+				/>
 			</div>
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Decision context</CollapsibleDefaultTrigger>
@@ -930,7 +957,12 @@ export function OfficeApp() {
 			<OfficeLeaderboard />
 			<Notebook since={since} />
 			<SupportAttention />
-			{requests.data && (
+			{!context.isPending && !canReadSessions && (
+				<Text tone="secondary">
+					Session requests are unavailable for this account.
+				</Text>
+			)}
+			{canReadSessions && requests.data && (
 				<>
 					<SessionRequestsSort rows={requests.data.data} />
 					<SessionRequestsSection
@@ -939,7 +971,7 @@ export function OfficeApp() {
 					/>
 				</>
 			)}
-			{requests.isError && (
+			{canReadSessions && requests.isError && (
 				<OfficeReadError resource="your requests" error={requests.error} />
 			)}
 		</PageShell>

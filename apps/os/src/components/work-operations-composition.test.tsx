@@ -7,7 +7,7 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
-import { act, type ReactNode } from "react";
+import { act, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -60,6 +60,11 @@ vi.mock("./decision-deck-app", () => ({ DecisionDeckApp: () => null }));
 
 const { UsageBudgets } = await import("./usage-budgets");
 const { WorkDashboardApp } = await import("./work-dashboard-app");
+const { AgentsApp } = await import("./work-agents-page");
+const { OfficeApp } = await import("./work-office-page");
+const { CreditAllowanceApp } = await import("./credit-allowance-app");
+const { ConversationUsageRing } = await import("./chat-usage-line");
+const { TediCodeExecutions } = await import("./tedi-code-executions");
 
 afterEach(() => {
 	api.calls.length = 0;
@@ -102,8 +107,9 @@ async function mount(element: ReactNode) {
 	});
 	await router.load();
 	document.body.append(host);
+	const root = createRoot(host);
 	await act(async () =>
-		createRoot(host).render(
+		root.render(
 			<QueryClientProvider client={client}>
 				<RouterProvider router={router} />
 			</QueryClientProvider>,
@@ -150,7 +156,12 @@ async function mount(element: ReactNode) {
 		});
 		await settle();
 	};
-	return { host, type, submit };
+	const unmount = async () => {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	};
+	return { host, type, submit, unmount };
 }
 
 async function settle() {
@@ -162,6 +173,98 @@ async function settle() {
 
 const mutations = (path: string) =>
 	api.calls.filter((call) => call.path === path).map((call) => call.input);
+
+function ChatUsageWithSettlement() {
+	const [settledRunCount, setSettledRunCount] = useState(0);
+	return (
+		<>
+			<ConversationUsageRing
+				conversationId="chat"
+				settledRunCount={settledRunCount}
+			/>
+			<button type="button" onClick={() => setSettledRunCount(1)}>
+				Settle chat run
+			</button>
+		</>
+	);
+}
+
+it.each([false, true])(
+	"gates private panel reads before calling the API (access=%s)",
+	async (access) => {
+		viewport(false);
+		api.reads["userSettings.getContext"] = {
+			authority: { permissions: ["tedis:read"] },
+			panelAccess: { myCredits: access, agentSessions: access },
+		};
+		api.reads["workAgentSessions.list"] = { sessions: [], counts: {} };
+		api.reads["workAgentSessions.listOperations"] = { rows: [] };
+		api.reads["billing.getMyCredits"] = {
+			periodStart: "2026-12-01",
+			periodEnd: "2027-01-01",
+			capCredits: null,
+			usedCredits: 120,
+			remainingCredits: null,
+		};
+		const { host, unmount } = await mount(
+			<>
+				<AgentsApp config={{ version: 1 }} />
+				<OfficeApp />
+				<CreditAllowanceApp />
+				<ChatUsageWithSettlement />
+				<TediCodeExecutions />
+			</>,
+		);
+		try {
+			for (const procedure of [
+				"billing.getMyCredits",
+				"workAgentSessions.list",
+				"workAgentSessions.listRequests",
+			]) {
+				expect(
+					api.calls.some((call) => call.path === procedure),
+					procedure,
+				).toBe(access);
+			}
+			expect(
+				api.calls.some((call) => call.path === "tedis.listTediCodeExecutions"),
+			).toBe(false);
+			expect(host.textContent).toContain(
+				"Code execution history requires a Tedix MCP connection",
+			);
+			if (access) {
+				expect(host.textContent).toContain("120 credits used, no monthly cap");
+				expect(
+					host.querySelector(
+						'button[aria-label^="Your credits: 120 credits used, no monthly cap"]',
+					),
+				).not.toBeNull();
+			} else {
+				expect(host.textContent).toContain(
+					"Agent sessions are unavailable for this account.",
+				);
+				expect(host.textContent).toContain(
+					"Session requests are unavailable for this account.",
+				);
+				expect(host.textContent).toContain(
+					"Credits are unavailable for this account.",
+				);
+			}
+			const initialCreditReads = mutations("billing.getMyCredits").length;
+			await act(async () => {
+				[...host.querySelectorAll("button")]
+					.find((button) => button.textContent === "Settle chat run")!
+					.click();
+			});
+			await settle();
+			expect(mutations("billing.getMyCredits")).toHaveLength(
+				initialCreditReads + (access ? 1 : 0),
+			);
+		} finally {
+			await unmount();
+		}
+	},
+);
 
 /** The approvals inbox lists only what this account may decide. */
 const asApprover = () => {

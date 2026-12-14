@@ -4,6 +4,10 @@ import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";
+import {
+	AGENT_SESSION_READ_SCOPE,
+	boardOwnerIdentity,
+} from "../human-panel-access";
 
 export const sessionsOs = implement(
 	workAgentSessionsContract,
@@ -25,7 +29,7 @@ export const readOs = authenticatedOs.use(
 			handlerOwnedUserAuthorization:
 				"The board is private to one human: handlers accept only an authenticated user principal and scope every row to its own organization and canonical user id",
 		},
-		"mcp:work.read",
+		AGENT_SESSION_READ_SCOPE,
 	),
 );
 export const layoutReadOs = authenticatedOs.use(
@@ -82,12 +86,9 @@ export const projectReadOs = authenticatedOs.use(
 );
 
 /** The caller's organization and canonical user id, or FORBIDDEN. */
-export function requireBoardOwner(context: BaseContext): {
-	organizationId: string;
-	userId: string;
-	descopeUserId: string;
-} {
-	if (context.authType !== "user" || !context.user?.sub || !context.userId) {
+export function requireBoardOwner(context: BaseContext) {
+	const owner = boardOwnerIdentity(context);
+	if (!owner) {
 		throw createError(
 			ErrorCodes.FORBIDDEN,
 			"The agent session board requires an authenticated human user",
@@ -95,7 +96,6 @@ export function requireBoardOwner(context: BaseContext): {
 	}
 	return {
 		organizationId: requireOrgId(context),
-		userId: context.userId,
-		descopeUserId: context.user.sub,
+		...owner,
 	};
 }

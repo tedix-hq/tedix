@@ -18,6 +18,7 @@ import {
 	myCreditsQueryOptions,
 	tediCreditsQueryOptions,
 } from "@/lib/query-options/billing";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 /** "3,760 credits left of 5,000" or, without a cap, "1,240 credits used". */
 export function creditAllowanceSummary(allowance: CreditAllowance): string {
@@ -69,15 +70,20 @@ export function CreditAllowanceMeter({
  * `tediId` is set: what is left and when it renews. Needs no billing access.
  */
 export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
+	const context = useOsOperationalContext();
+	const canReadCredits =
+		tediId !== undefined || context.data?.panelAccess?.myCredits === true;
 	const query = useQuery({
 		...(tediId === undefined
 			? myCreditsQueryOptions()
 			: tediCreditsQueryOptions(tediId)),
+		enabled: canReadCredits,
 		staleTime: 60_000,
 	});
-	// No managed billing here, or no member cap for this caller: nothing to show.
 	const code = (query.error as { code?: unknown } | null)?.code;
-	if (code === "FORBIDDEN" || code === "NOT_FOUND") return null;
+	if (canReadCredits && code === "NOT_FOUND") return null;
+	const checkingAccess = tediId === undefined && context.isPending;
+	const unavailable = !canReadCredits || code === "FORBIDDEN";
 	return (
 		<PageSection>
 			<SectionHeader>
@@ -92,8 +98,13 @@ export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			{query.isPending && <ListSkeleton rows={1} rowClassName="h-12" />}
-			{query.isError && (
+			{(checkingAccess || (canReadCredits && query.isPending)) && (
+				<ListSkeleton rows={1} rowClassName="h-12" />
+			)}
+			{!checkingAccess && unavailable && (
+				<Text tone="secondary">Credits are unavailable for this account.</Text>
+			)}
+			{!unavailable && query.isError && (
 				<LoadError
 					title="Credits could not be loaded"
 					error={query.error}
@@ -104,7 +115,9 @@ export function CreditAllowanceApp({ tediId }: { tediId?: string }) {
 					help="Refresh the page to try again."
 				/>
 			)}
-			{query.data && <CreditAllowanceMeter allowance={query.data} />}
+			{!unavailable && query.data && (
+				<CreditAllowanceMeter allowance={query.data} />
+			)}
 		</PageSection>
 	);
 }

@@ -53,6 +53,7 @@ import {
 } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import { humanPanelAccess } from "../human-panel-access";
 
 const os = implement(userSettingsContract).$context<BaseContext>();
 
@@ -278,6 +279,7 @@ const getContext = os.getContext
 			},
 			authority: callerAuthority(context),
 			purpose,
+			panelAccess: humanPanelAccess(context),
 		};
 	});
 

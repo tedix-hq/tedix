@@ -355,6 +355,39 @@ describe("operational context", () => {
 		});
 	});
 
+	it("projects private panel access independently of billing administrator permissions", async () => {
+		const member = userContext({
+			env: {
+				...env,
+				TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+				TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+			},
+			organizationId: ORG_1,
+			permissions: ["os:read"],
+			userRole: "viewer",
+		});
+		const getPanelAccess = async (overrides: Partial<BaseContext>) =>
+			(await client({ ...member, ...overrides }).getContext({})).panelAccess;
+
+		expect(await getPanelAccess({})).toEqual({
+			myCredits: true,
+			agentSessions: true,
+		});
+		expect(await getPanelAccess({ oidcScopes: ["apps:read"] })).toEqual({
+			myCredits: false,
+			agentSessions: false,
+		});
+		expect(await getPanelAccess({ userId: undefined })).toEqual({
+			myCredits: true,
+			agentSessions: false,
+		});
+		expect(
+			await getPanelAccess({
+				env: { ...member.env, TEDIX_BILLING_SETTLEMENT_MODE: "disabled" },
+			}),
+		).toEqual({ myCredits: false, agentSessions: true });
+	});
+
 	it("reports the caller's effective permissions, not the raw token claims", async () => {
 		// `member` implies more than the token lists; the projection must match
 		// what the guards actually admit, which is the union.
@@ -461,6 +494,10 @@ describe("operational context", () => {
 		expect(result.authority.permissions).toEqual([]);
 		expect(result.authority.machineScopes).toEqual(["apps:read", "tools:read"]);
 		expect(result.authority.role).toBeNull();
+		expect(result.panelAccess).toEqual({
+			myCredits: false,
+			agentSessions: false,
+		});
 	});
 
 	it("distinguishes an unauthored charter from one the caller may not read", async () => {

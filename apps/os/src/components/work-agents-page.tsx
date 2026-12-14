@@ -57,6 +57,7 @@ import { ChatSessionRun } from "@/components/chat-session-run";
 import { RunnersNowBlock } from "@/components/runners-now-block";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { workAgentSessionsQueryOptions } from "@/lib/query-options/work-operations";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	formatCount,
 	formatPercent,
@@ -506,7 +507,23 @@ function SessionDetails({ session }: { session: AgentSession }) {
 const NO_SESSIONS_HELP =
 	"In the Tedix app, open Settings → This Mac → Advanced. Switch on “Show my sessions in Tedix” for your project, then start a new session with the Tedix plugin enabled.";
 
-export function AgentsApp({
+export function AgentsApp(props: Parameters<typeof AgentSessionsBoard>[0]) {
+	const context = useOsOperationalContext();
+	if (context.data?.panelAccess?.agentSessions === true) {
+		return <AgentSessionsBoard {...props} />;
+	}
+	return (
+		<PageShell width="xl" data-workspace-app-entry="agents" title="Sessions">
+			<Text tone="secondary">
+				{context.isPending
+					? "Checking access…"
+					: "Agent sessions are unavailable for this account."}
+			</Text>
+		</PageShell>
+	);
+}
+
+function AgentSessionsBoard({
 	config,
 	sessionControls,
 }: {

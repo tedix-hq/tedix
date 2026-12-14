@@ -8,7 +8,6 @@ import { Text } from "@/components/kumo/text";
 import { LedgerRow } from "@/components/work-ledger-row";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { agentSessionRequestsQueryOptions } from "@/lib/query-options/work-operations";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 
@@ -56,13 +55,10 @@ export function SessionRequestsSort({
 			});
 		},
 	});
-	const latest = useQuery(agentSessionRequestsQueryOptions());
 	const names = new Map(
 		(projects.data?.data ?? []).map((project) => [project.id, project.name]),
 	);
-	const filed = (latest.data?.data ?? rows).filter(
-		(row) => waiting.has(row.id) && row.projectId,
-	);
+	const filed = rows.filter((row) => waiting.has(row.id) && row.projectId);
 	return (
 		<div className="grid gap-3" data-session-requests-sort>
 			<div className="flex flex-wrap items-center gap-3">
