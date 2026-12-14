@@ -152,7 +152,7 @@ import type {
 	WorkspaceScope,
 } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
-import type { ModelPort } from "./model";
+import type { BackgroundModelRoute, ModelPort } from "./model";
 import type { WorkspaceStorage } from "./runtime";
 import { createLoaderSandbox, SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { type AddedMessage, type TurnProgress } from "./turn-loop";
@@ -175,6 +175,7 @@ import {
 	createWorkspacePlan,
 } from "./workspace-plan";
 import {
+	admittedBackgroundModel,
 	COMPATIBILITY_DATE,
 	type LoopEvent,
 	type CodeRunEffects,
@@ -655,6 +656,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			env,
 			configuredModels: this.configuredModels.bind(this),
 			modelFor: this.modelFor.bind(this),
+			backgroundModelRoute: this.backgroundModelRoute.bind(this),
+			backgroundModel: this.backgroundModel.bind(this),
 			runnerTurnPort: this.runnerTurnPort.bind(this),
 			plan: this.#plan.bind(this),
 			sandbox: this.#sandbox,
@@ -1927,8 +1930,23 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	/** The model that names a new conversation; null skips naming. */
-	protected titleModelFor(plan: TurnPlan): ModelPort | null {
+	protected titleModelFor(plan: TurnPlan): Promise<ModelPort | null> {
 		return this.#turnExecution.titleModelFor(plan);
+	}
+
+	/** The organization's background model; a test subclass supplies its own policy. */
+	protected backgroundModelRoute(
+		organizationId: string,
+	): Promise<BackgroundModelRoute | null> {
+		return this.#turnExecution.backgroundModelRoute(organizationId);
+	}
+
+	/** The organization's background model, admitted; a test subclass returns a scripted one. */
+	protected backgroundModel(
+		plan: TurnPlan,
+		route: BackgroundModelRoute,
+	): ModelPort {
+		return admittedBackgroundModel(this.env, plan, route);
 	}
 
 	#localChatModels(scope: WorkspaceScope, userId: string) {

@@ -1,6 +1,13 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
-import { modelCatalogEntry } from "@tedix/api-contract/test/model-catalog";
+import {
+	modelCatalogConfig,
+	modelCatalogEntry,
+} from "@tedix/api-contract/test/model-catalog";
+import {
+	type OrganizationRunnerPolicy,
+	platformRunnerPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import type {
 	AuthorizeRuntimeInferenceResponse,
@@ -9,6 +16,7 @@ import type {
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { InferenceAdmissionPort } from "./admission";
 import {
+	backgroundWorkspaceModel,
 	catalogWorkspaceModels,
 	configuredWorkspaceModels,
 	createAzureGatewayModel,
@@ -295,6 +303,54 @@ const configuredEnv = {
 	AI_GATEWAY_LLM_ID: "fixture-gateway",
 	CF_AI_GATEWAY_TOKEN: "fixture-token",
 };
+
+test("background calls use only the organization's admitted background model", () => {
+	const platformRef = "azure-openai/fixture-deployment";
+	const catalog = modelCatalogConfig([modelCatalogEntry(platformRef)], {
+		defaults: { kernelRouteModelRef: platformRef },
+	});
+	const ownRef = "anthropic/fixture-title-model";
+	const ownKey: OrganizationRunnerPolicy = {
+		...platformRunnerPolicy,
+		tedixCredits: "off",
+		backgroundModelRef: ownRef,
+		providers: {
+			"key/anthropic": {
+				name: "Anthropic",
+				kind: "api_key",
+				enabled: true,
+				billing: "Own key",
+				efforts: [],
+				apiKey: { vendor: "anthropic", secretRef: "PROVIDER_ANTHROPIC_KEY" },
+				chatProviders: ["anthropic"],
+				models: { "fixture-title-model": {} },
+			},
+		},
+	};
+	expect(backgroundWorkspaceModel(configuredEnv, catalog, ownKey)).toEqual({
+		ref: ownRef,
+		modelId: ownRef,
+	});
+	// A chosen model the organization cannot pay for is skipped, never
+	// replaced by the platform's Tedix-paid default.
+	expect(
+		backgroundWorkspaceModel(configuredEnv, catalog, {
+			...ownKey,
+			providers: {},
+		}),
+	).toBeNull();
+	// No choice: the platform's default, while Tedix credits are on.
+	expect(backgroundWorkspaceModel(configuredEnv, catalog, undefined)).toEqual({
+		ref: platformRef,
+		modelId: platformRef,
+	});
+	expect(
+		backgroundWorkspaceModel(configuredEnv, catalog, {
+			...platformRunnerPolicy,
+			tedixCredits: "off",
+		}),
+	).toBeNull();
+});
 
 test("the model catalog exposes only a fully configured supported deployment", async () => {
 	const { configuredWorkspaceModels } = await import("./model");

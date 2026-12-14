@@ -1,3 +1,8 @@
+import {
+	type OrganizationRunnerPolicy,
+	platformRunnerPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
+import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
@@ -193,6 +198,17 @@ type Stub = DurableObjectStub &
 		readPersonCalls(scope: WorkspaceScope): Promise<unknown[]>;
 		readSystemPrompts(scope: WorkspaceScope): Promise<string[]>;
 		readModelCalls(scope: WorkspaceScope): Promise<string[][]>;
+		scriptBackgroundModel(
+			scope: WorkspaceScope,
+			choice: {
+				catalog: ModelCatalogConfig;
+				policy?: OrganizationRunnerPolicy;
+				title: string;
+			},
+		): Promise<void>;
+		readBackgroundCalls(
+			scope: WorkspaceScope,
+		): Promise<Array<{ modelId: string; turnModelId?: string }>>;
 	};
 /** Write raw store rows once for a test; the store has no RPC that accepts them. */
 async function insertRows(
@@ -8341,6 +8357,59 @@ describe("managing conversations", () => {
 			close: () => socket.close(1000, "test complete"),
 		};
 	}
+
+	test("names a conversation through the organization's background model, never the turn's", async () => {
+		const { ws, privateScope } = await fixture();
+		const backgroundRef = "anthropic/fictional-title-model";
+		await ws.scriptBackgroundModel(privateScope, {
+			catalog: {
+				version: 1,
+				entries: [],
+				fallback: { version: 1, maxTransitions: 0, ladder: {} },
+			},
+			policy: {
+				...platformRunnerPolicy,
+				tedixCredits: "off",
+				backgroundModelRef: backgroundRef,
+				providers: {
+					"key/anthropic": {
+						name: "Anthropic",
+						kind: "api_key",
+						enabled: true,
+						billing: "Own key",
+						efforts: [],
+						apiKey: {
+							vendor: "anthropic",
+							secretRef: "PROVIDER_ANTHROPIC_KEY",
+						},
+						chatProviders: ["anthropic"],
+						models: { "fictional-title-model": {} },
+					},
+				},
+			},
+			title: "Lisbon trip plan",
+		});
+		await ws.scriptModel(privateScope, [{ text: "Here is a plan." }]);
+		const { turnId, conversationId } = await sendUserTurn(
+			ws,
+			privateScope,
+			"Plan a trip to Lisbon",
+			{ modelId: "faux" },
+		);
+		await ws.awaitTurn(privateScope, turnId, 20_000);
+		await vi.waitFor(async () =>
+			expect(
+				(await ws.listConversations(privateScope)).find(
+					(chat) => chat.id === conversationId,
+				)?.title,
+			).toBe("Lisbon trip plan"),
+		);
+		expect(await ws.readBackgroundCalls(privateScope)).toEqual([
+			{ modelId: backgroundRef, turnModelId: "faux" },
+		]);
+		// The turn's own model answered the turn and nothing else.
+		expect(await ws.readModelCalls(privateScope)).toHaveLength(1);
+	});
 
 	test("a staged output preview is private to the sender's subscribed conversation and requires output access", async () => {
 		const { ws, privateScope, say } = await fixture();

@@ -42,9 +42,17 @@ import {
 } from "@tedix/api-contract/schemas/local-model";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
+	findCatalogEntry,
 	type ModelCatalogEntry,
 	offeredInChat,
 } from "@tedix/api-contract/schemas/model-catalog";
+import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
+import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	effectiveProviders,
+	organizationModelCatalog,
+	servesBackgroundModel,
+} from "@tedix/api-contract/utils/runner-providers";
 import { repairJsonUnicode } from "@tedix/chat-transport/repair-json-unicode";
 import { signBedrockOwnKey } from "@tedix/workers-ai/bedrock";
 import {
@@ -283,41 +291,96 @@ export function catalogWorkspaceModels(
 	entries: readonly ModelCatalogEntry[],
 ): WorkspaceModelChoice[] {
 	const runnable = new Set(configuredWorkspaceModels(env).map(({ id }) => id));
-	const azure = azureGatewayConfigured(env);
 	const models: WorkspaceModelChoice[] = [];
 	for (const entry of entries) {
 		if (!offeredInChat(entry)) continue;
-		const vendor =
-			entry.provider === "anthropic" || entry.provider === "openai"
-				? entry.provider
-				: entry.provider === "google"
-					? "google-ai-studio"
-					: null;
-		const id =
-			entry.provider === "workers-ai"
-				? entry.modelId
-				: entry.provider === "azure-openai" ||
-					  entry.provider === "local-openai" ||
-					  entry.provider === "gateway" ||
-					  entry.provider === "aws-bedrock" ||
-					  vendor
-					? entry.ref
-					: null;
-		if (!id) continue;
-		if (
-			entry.provider === "azure-openai"
-				? azure
-				: vendor
-					? Boolean(vendorKeyTransport(env, vendor))
-					: entry.provider === "aws-bedrock"
-						? Boolean(bedrockKeyTransport(env))
-						: entry.provider === "gateway"
-							? Boolean(entry.gatewayBaseUrl)
-							: runnable.has(id)
-		)
-			models.push({ id, label: entry.label });
+		const id = runnableWorkspaceModelId(env, entry, runnable);
+		if (id) models.push({ id, label: entry.label });
 	}
 	return models;
+}
+
+/** The id `createWorkspaceModel` runs a catalog entry by; null when this deployment cannot. */
+function runnableWorkspaceModelId(
+	env: WorkspaceModelEnv,
+	entry: ModelCatalogEntry,
+	runnable: ReadonlySet<string>,
+): string | null {
+	const vendor =
+		entry.provider === "anthropic" || entry.provider === "openai"
+			? entry.provider
+			: entry.provider === "google"
+				? "google-ai-studio"
+				: null;
+	const id =
+		entry.provider === "workers-ai"
+			? entry.modelId
+			: entry.provider === "azure-openai" ||
+				  entry.provider === "local-openai" ||
+				  entry.provider === "gateway" ||
+				  entry.provider === "aws-bedrock" ||
+				  vendor
+				? entry.ref
+				: null;
+	if (!id) return null;
+	const runs =
+		entry.provider === "azure-openai"
+			? azureGatewayConfigured(env)
+			: vendor
+				? Boolean(vendorKeyTransport(env, vendor))
+				: entry.provider === "aws-bedrock"
+					? Boolean(bedrockKeyTransport(env))
+					: entry.provider === "gateway"
+						? Boolean(entry.gatewayBaseUrl)
+						: runnable.has(id);
+	return runs ? id : null;
+}
+
+/** The model the organization chose for background calls, such as naming a chat. */
+export interface BackgroundModelRoute {
+	/** Catalog ref of the chosen model. */
+	ref: string;
+	/** The id `createWorkspaceModel` runs it by. */
+	modelId: string;
+	gatewayBaseUrl?: string;
+}
+
+/**
+ * The organization's background model, never the turn's: the runner policy's
+ * `backgroundModelRef`, or the platform's background default when it chose
+ * none. Null when that model is not in the organization's catalog, its
+ * provider may not serve background calls (Tedix-paid with Tedix credits
+ * off, or a vendor without the organization's key), or this deployment
+ * cannot run it. A null route skips the call; it never falls back to the
+ * turn's model or to another provider. Admission still checks residency and
+ * spend on every call.
+ */
+export function backgroundWorkspaceModel(
+	env: WorkspaceModelEnv,
+	catalog: ModelCatalogConfig,
+	policy: OrganizationRunnerPolicy | undefined,
+): BackgroundModelRoute | null {
+	const ref =
+		policy?.backgroundModelRef ?? catalog.defaults?.kernelRouteModelRef;
+	if (!ref) return null;
+	const entries = organizationModelCatalog(
+		catalog,
+		effectiveProviders(policy),
+		policy,
+	).entries;
+	const entry = findCatalogEntry(ref, entries);
+	if (!entry || !servesBackgroundModel(policy, entry.provider)) return null;
+	const modelId = runnableWorkspaceModelId(
+		env,
+		entry,
+		new Set(configuredWorkspaceModels(env).map(({ id }) => id)),
+	);
+	if (!modelId) return null;
+	return {
+		ref,
+		modelId,
+		...(entry.gatewayBaseUrl ? { gatewayBaseUrl: entry.gatewayBaseUrl } : {}),
+	};
 }
 
 export function createWorkspaceModel(

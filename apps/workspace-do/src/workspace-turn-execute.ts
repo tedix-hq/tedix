@@ -14,8 +14,12 @@ import type { ModelCatalogEntry } from "@tedix/api-contract/schemas/model-catalo
 import {
 	getModelCatalogConfig,
 	getOrganizationChatModelPreferences,
+	getPublishedModelCatalog,
 } from "@tedix/db/queries/model-catalog";
-import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
+import {
+	getOrganizationRunnerPolicy,
+	getTedixCreditsOff,
+} from "@tedix/db/queries/runner-policy";
 import {
 	isLocalChatModelId,
 	type RunnerChatTurnInput,
@@ -45,6 +49,8 @@ import {
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { apiInferenceAdmission } from "./admission";
 import {
+	backgroundWorkspaceModel,
+	type BackgroundModelRoute,
 	catalogWorkspaceModels,
 	createWorkspaceModel,
 	type ModelPort,
@@ -114,6 +120,24 @@ function admittedTurnModel(env: WorkspaceEnv, plan: TurnPlan): ModelPort {
 		plan.supportsImages,
 		plan.gatewayBaseUrl,
 	);
+}
+
+/**
+ * The organization's background model for a call beside the turn, such as
+ * naming its conversation. It is admitted like the turn's own calls, so
+ * residency, spend limits and the payer are decided for this model.
+ */
+export function admittedBackgroundModel(
+	env: WorkspaceEnv,
+	plan: TurnPlan,
+	route: BackgroundModelRoute,
+): ModelPort {
+	return admittedTurnModel(env, {
+		...plan,
+		modelId: route.modelId,
+		gatewayBaseUrl: route.gatewayBaseUrl,
+		supportsImages: false,
+	});
 }
 
 /** What the loop reports while it runs; the object turns it into wire events. */
@@ -646,6 +670,13 @@ interface WorkspaceTurnExecutionHost {
 	readonly env: WorkspaceEnv;
 	readonly configuredModels: () => WorkspaceModelChoice[];
 	readonly modelFor: (plan: TurnPlan) => ModelPort;
+	readonly backgroundModelRoute: (
+		organizationId: string,
+	) => Promise<BackgroundModelRoute | null>;
+	readonly backgroundModel: (
+		plan: TurnPlan,
+		route: BackgroundModelRoute,
+	) => ModelPort;
 	readonly runnerTurnPort: (plan: TurnPlan) => RunnerTurnPort;
 	readonly plan: (
 		scope: WorkspaceScope,
@@ -921,9 +952,25 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 		return admittedTurnModel(host.env, plan);
 	}
 
-	/** The model that names a new conversation; null skips naming. */
-	function titleModelFor(plan: TurnPlan): ModelPort | null {
-		return host.modelFor(plan);
+	/**
+	 * The model that names a new conversation: the organization's background
+	 * model, never the turn's. Null skips naming.
+	 */
+	async function titleModelFor(plan: TurnPlan): Promise<ModelPort | null> {
+		const route = await host.backgroundModelRoute(plan.scope.organizationId);
+		return route ? host.backgroundModel(plan, route) : null;
+	}
+
+	/** The organization's background model as its runner policy reads now. */
+	async function backgroundModelRoute(
+		organizationId: string,
+	): Promise<BackgroundModelRoute | null> {
+		const db = coreQueryDb(host.env);
+		const [catalog, policy] = await Promise.all([
+			getPublishedModelCatalog(db),
+			getOrganizationRunnerPolicy(db, organizationId),
+		]);
+		return backgroundWorkspaceModel(host.env, catalog, policy);
 	}
 
 	/**
@@ -1170,10 +1217,12 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					});
 					if (result.stopReason !== "aborted") {
 						answered = true;
-						// Never delays the reply; a failure is logged and dropped. With
-						// Tedix credits off nothing Tedix pays for runs after the reply.
+						// Never delays the reply; a failure is logged and dropped. Naming
+						// uses the organization's background model, which with Tedix
+						// credits off must run on its own key. A chat with a model on the
+						// sender's computer is never sent elsewhere to be named.
 						if (
-							!onRunner &&
+							!local &&
 							!report &&
 							!isAgentBrowserTurn(input.actorKind, input.actorId)
 						)
@@ -1400,6 +1449,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 		personChatModelRef,
 		modelFor,
 		titleModelFor,
+		backgroundModelRoute,
 		localChatModels,
 		runnerTurnPort,
 		execute,

@@ -61,7 +61,7 @@ interface Host {
 	bindScope(scope: WorkspaceScope): void;
 	diagnostics(): Partial<WorkspaceLogFields>;
 	runningTurnIn(conversationId: string): TurnRow | undefined;
-	titleModelFor(plan: TurnPlan): ModelPort | null;
+	titleModelFor(plan: TurnPlan): Promise<ModelPort | null>;
 	markPersonChats(userIds: readonly string[]): void;
 	flushPersonChatsSoon(): void;
 	/** Run after the socket frames already on their way. */
@@ -305,7 +305,8 @@ export function createWorkspaceConversations(host: Host) {
 
 	/**
 	 * Name a conversation after its first reply, in one short call to the
-	 * turn's model. Runs after the reply was sent. A name a person gave, a
+	 * organization's background model, never the turn's. Runs after the reply
+	 * was sent; without an admitted background model nothing is sent. A name a person gave, a
 	 * later reply or any failure leaves the first-message name in place.
 	 */
 	async function nameConversation(plan: TurnPlan, reply: string) {
@@ -328,7 +329,7 @@ export function createWorkspaceConversations(host: Host) {
 				);
 			};
 			if (!unnamed()) return;
-			const model = host.titleModelFor(plan);
+			const model = await host.titleModelFor(plan);
 			if (!model) return;
 			const answer = await model
 				.stream(

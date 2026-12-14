@@ -29,7 +29,13 @@ import type { TurnPlan } from "../src/workspace-plan";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
-import type { ModelPort } from "../src/model";
+import {
+	type BackgroundModelRoute,
+	backgroundWorkspaceModel,
+	type ModelPort,
+} from "../src/model";
+import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
+import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { CONTINUE_AFTER_REVIEW_TOOL, RUN_CODE_TOOL } from "../src/prompt";
 import type { AccountService } from "../src/accounts";
 import type { MachineService } from "../src/machine";
@@ -196,18 +202,68 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		this.#script = steps;
 	}
 
-	#titleReply: string | null = null;
+	#background: {
+		catalog: ModelCatalogConfig;
+		policy?: OrganizationRunnerPolicy;
+		title: string;
+	} | null = null;
+	#backgroundCalls: Array<{ modelId: string; turnModelId?: string }> = [];
 
-	/** Name new conversations with this answer; without it, naming is off. */
-	scriptTitle(scope: WorkspaceScope, answer: string) {
+	/**
+	 * Choose background models from this catalog and runner policy, and answer
+	 * every background call with `title`. Without it, no background model runs.
+	 */
+	scriptBackgroundModel(
+		scope: WorkspaceScope,
+		choice: {
+			catalog: ModelCatalogConfig;
+			policy?: OrganizationRunnerPolicy;
+			title: string;
+		},
+	) {
 		this.bindScope(scope);
-		this.#titleReply = answer;
+		this.#background = choice;
 	}
 
-	protected override titleModelFor(plan: TurnPlan): ModelPort | null {
-		return this.#titleReply === null
-			? null
-			: scriptedModel([{ text: this.#titleReply }], plan.modelId);
+	/** The background model calls so far, with the model of the turn they followed. */
+	readBackgroundCalls(scope: WorkspaceScope) {
+		this.bindScope(scope);
+		return this.#backgroundCalls;
+	}
+
+	protected override async backgroundModelRoute(): Promise<BackgroundModelRoute | null> {
+		if (!this.#background) return null;
+		// A deployment with Tedix's AI Gateway, which own-key models run through.
+		return backgroundWorkspaceModel(
+			{
+				...this.env,
+				AI_GATEWAY_ACCOUNT_ID: "fictional-account",
+				AI_GATEWAY_LLM_ID: "fictional-gateway",
+				CF_AI_GATEWAY_TOKEN: "fictional-token",
+			},
+			this.#background.catalog,
+			this.#background.policy,
+		);
+	}
+
+	protected override backgroundModel(
+		plan: TurnPlan,
+		route: BackgroundModelRoute,
+	): ModelPort {
+		const model = scriptedModel(
+			[{ text: this.#background?.title ?? "" }],
+			route.modelId,
+		);
+		return {
+			...model,
+			stream: (context, options) => {
+				this.#backgroundCalls.push({
+					modelId: route.modelId,
+					turnModelId: plan.modelId,
+				});
+				return model.stream(context, options);
+			},
+		};
 	}
 
 	failNextModelCall(scope: WorkspaceScope, message: string) {
