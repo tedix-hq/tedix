@@ -24,7 +24,10 @@
  * cache prices are zero, so the shared reserve and settle path prices units
  * exactly as it prices tokens. A Tedix route with no governed rate is not
  * admitted (`pricing_unavailable`); voice settles from the rate, never from
- * AI Gateway's reported cost.
+ * AI Gateway's reported cost. An own-key call is priced from the governed
+ * rate of the same vendor model on any deployment, so its spend does not
+ * depend on Tedix having a deployment of the model; a key with a monthly
+ * spend limit is not admitted for a model that has no such rate.
  */
 
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
@@ -43,7 +46,10 @@ import {
 	tedixCreditsOff,
 	tedixFallbackAllowed,
 } from "@tedix/api-contract/utils/runner-providers";
-import { resolveDirectProviderUsagePrice } from "@tedix/db/queries/billing/provider-model-rates";
+import {
+	resolveDirectProviderUsagePrice,
+	resolveVendorModelUsagePrice,
+} from "@tedix/db/queries/billing/provider-model-rates";
 import {
 	PROVIDER_VOICE_GATEWAY_ID,
 	providerKeySpendAttribution,
@@ -127,6 +133,25 @@ function priceUnits(
 			deploymentScope: attempt.deploymentScope,
 			occurredAt,
 		},
+		{
+			inputTokens: quantity,
+			outputTokens: 0,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+		},
+	);
+}
+
+/** Price units on an organization's own key, independent of Tedix's deployments. */
+function priceOwnKeyUnits(
+	db: DbClient,
+	route: Pick<VoiceRoute, "provider" | "model">,
+	quantity: number,
+	occurredAt: string,
+) {
+	return resolveVendorModelUsagePrice(
+		db,
+		{ provider: route.provider, modelId: route.model, occurredAt },
 		{
 			inputTokens: quantity,
 			outputTokens: 0,
@@ -247,8 +272,6 @@ type PlannedRoute =
 			provider: VoiceProvider;
 			model: string;
 			key: RunnerProvider;
-			/** The Tedix rate scope that estimates this key's cost. */
-			deploymentScope: string | null;
 	  }
 	| {
 			payer: "tedix";
@@ -289,7 +312,6 @@ export function planVoiceRoutes(
 										provider: candidate.provider,
 										model: candidate.model,
 										key,
-										deploymentScope: candidate.deploymentScope,
 									},
 								]
 							: [];
@@ -318,7 +340,12 @@ export function planVoiceRoutes(
 }
 
 type RouteAdmission =
-	| { kind: "route"; route: VoiceRoute; reservationId: string | null }
+	| {
+			kind: "route";
+			route: VoiceRoute;
+			reservationId: string | null;
+			providerResource?: string;
+	  }
 	| { kind: "next"; code: RuntimeEntitlementDenialCode };
 
 function residencyRefusal(error: unknown): never {
@@ -330,12 +357,17 @@ function residencyRefusal(error: unknown): never {
 	throw error;
 }
 
-/** Admit one own key: residency on its endpoint, its spend limit, its secret. */
+/**
+ * Admit one own key: residency on its endpoint, its spend limit, its secret.
+ * A key with a spend limit is admitted only for a model it can be priced on,
+ * so every call it answers counts toward that limit.
+ */
 async function admitOwnKeyRoute(
 	env: VoiceBillingEnv,
 	db: DbClient,
 	organizationId: string,
 	policy: OrganizationRunnerPolicy | null,
+	request: VoiceRouteRequest,
 	route: Extract<PlannedRoute, { payer: "tenant" }>,
 	now: number,
 ): Promise<RouteAdmission> {
@@ -367,6 +399,15 @@ async function admitOwnKeyRoute(
 	}).catch(residencyRefusal);
 	const limit = route.key.monthlySpendLimitUsd;
 	if (limit !== undefined) {
+		assertQuantity(request.estimatedQuantity, "estimate");
+		const quote = await priceOwnKeyUnits(
+			db,
+			route,
+			request.estimatedQuantity,
+			new Date(now).toISOString(),
+		);
+		if (quote.costUsd === null)
+			return { kind: "next", code: "pricing_unavailable" };
 		const since = providerKeySpendMonthStart(new Date(now));
 		const spent = await sumProviderKeySpend(db, {
 			organizationId,
@@ -395,6 +436,7 @@ async function admitOwnKeyRoute(
 	return {
 		kind: "route",
 		reservationId: null,
+		providerResource: resource,
 		route: {
 			providerId: route.providerId,
 			provider: route.provider,
@@ -522,6 +564,7 @@ export async function admitVoiceRoute(
 							db,
 							subject.organizationId,
 							policy,
+							request,
 							planned,
 							nowMs,
 						)
@@ -536,7 +579,9 @@ export async function admitVoiceRoute(
 						provider: planned.provider,
 						model: planned.model,
 						payer: planned.payer,
-						deploymentScope: planned.deploymentScope,
+						deploymentScope:
+							planned.payer === "tedix" ? planned.deploymentScope : null,
+						providerResource: admitted.providerResource ?? null,
 					},
 				};
 			refusal ??= admitted.code;
@@ -560,7 +605,11 @@ export async function admitVoiceRoute(
 			);
 }
 
-/** Write the tenant-paid ledger row of an answered own-key speech call. */
+/**
+ * Write the tenant-paid ledger row of an answered own-key speech call from
+ * its receipt: the key may since have been changed or removed, and the row
+ * must still name the key and resource that paid.
+ */
 async function recordOwnKeyVoiceCall(
 	env: VoiceBillingEnv,
 	db: DbClient,
@@ -574,28 +623,14 @@ async function recordOwnKeyVoiceCall(
 ) {
 	const { receipt } = input;
 	assertQuantity(input.usage.quantity, "usage");
-	const policy = await getOrganizationRunnerPolicy(db, input.organizationId);
-	const key = effectiveProviders(policy)[receipt.providerId]?.apiKey;
-	const resource =
-		key?.vendor === "azure-openai"
-			? azureKeyResource(key.endpoint)
-			: key?.vendor === "workers-ai"
-				? key.accountId
-				: undefined;
-	if (!key || key.vendor !== receipt.provider || !resource)
-		throw new Error("Voice provider key not found");
-	const priced = receipt.deploymentScope
-		? await priceUnits(
-				db,
-				{
-					provider: receipt.provider,
-					model: receipt.model,
-					deploymentScope: receipt.deploymentScope,
-				},
-				input.usage.quantity,
-				now,
-			).catch(() => null)
-		: null;
+	const resource = receipt.providerResource;
+	if (!resource) throw new Error("Voice receipt names no provider resource");
+	const priced = await priceOwnKeyUnits(
+		db,
+		receipt,
+		input.usage.quantity,
+		now,
+	).catch(() => null);
 	const costUsd = priced?.costUsd ?? null;
 	const inserted = await insertCallCosts(db, [
 		{

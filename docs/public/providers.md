@@ -119,10 +119,13 @@ for example `gpt-transcribe` for transcription and `gpt-4o-mini-tts` for
 spoken replies. Without such a key, speech runs on Tedix's account and is
 billed to your credits.
 
-The same rules apply as for other calls. A key at its spend limit is
-skipped. When your key fails, speech moves to Tedix only if **Fall back to
-Tedix included** is on, and each move is written to the audit log as
-`provider.transition`. Live voice calls always run on Tedix's account. If
+The same rules apply as for other calls. Each speech call on your key is
+priced at Tedix's published rate for that speech model and counts toward
+the key's spend limit. A key at its spend limit is skipped, and so is a key
+with a spend limit when Tedix has no published rate for the speech model,
+because its calls could not be counted. When your key fails, speech moves
+to Tedix only if **Fall back to Tedix included** is on, and each move is
+written to the audit log as `provider.transition`. Live voice calls always run on Tedix's account. If
 your organization requires EU processing, Tedix sends no audio to any
 provider, because no speech route is verified for EU processing yet.
 

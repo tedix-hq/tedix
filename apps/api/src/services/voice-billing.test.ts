@@ -249,6 +249,61 @@ describe("voice Providers admission", () => {
 		expect(count("billing_usage_charges")).toBe(0);
 	});
 
+	it("prices a capped key without a Tedix deployment and refuses it when no rate prices it", async () => {
+		// This Worker has no Tedix Azure speech deployment; another one published the rate.
+		const noTedixAzure = request({
+			candidates: [
+				{
+					provider: "azure-openai",
+					model: "gpt-transcribe",
+					deploymentScope: null,
+				},
+			],
+			estimatedQuantity: 10_000,
+		});
+		const priced = setup({ providers: ownAzure({ monthlySpendLimitUsd: 1 }) });
+		priced.publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		const first = await priced.billing.admit(noTedixAzure);
+		expect(first?.payer).toBe("tenant");
+		// 20,000 s x 75 micros = USD 1.50, over the USD 1 limit.
+		await first!.hold!.settle({ quantity: 20_000, measured: true });
+		expect(
+			priced.sqlite
+				.prepare(`SELECT estimated_cost_usd AS cost FROM tedi_call_costs`)
+				.get(),
+		).toEqual({ cost: 1.5 });
+		await expect(priced.billing.admit(noTedixAzure)).rejects.toMatchObject({
+			code: "provider_spend_limit_reached",
+		});
+
+		const unpriced = setup({
+			providers: ownAzure({ monthlySpendLimitUsd: 1 }),
+		});
+		await expect(unpriced.billing.admit(noTedixAzure)).rejects.toMatchObject({
+			code: "pricing_unavailable",
+		});
+	});
+
+	it("records the admitted key's payer even when the key is removed before settlement", async () => {
+		const { billing, publishRate, sqlite } = setup({ providers: ownAzure() });
+		publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		const route = await billing.admit(request());
+		mocks.policy.mockResolvedValue({});
+		await route!.hold!.settle({ quantity: 60, measured: true });
+		expect(
+			sqlite
+				.prepare(
+					`SELECT source, provider_resource AS resource, estimated_cost_usd AS cost
+					FROM tedi_call_costs`,
+				)
+				.get(),
+		).toEqual({
+			source: "key/azure-openai:voice",
+			resource: "fictional-team",
+			cost: 0.0045,
+		});
+	});
+
 	it("refuses a key at its spend limit, and moves to Tedix only when fallback is allowed", async () => {
 		const own = setup({ providers: ownAzure({ monthlySpendLimitUsd: 0 }) });
 		own.publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);

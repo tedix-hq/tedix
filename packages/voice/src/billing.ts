@@ -112,8 +112,14 @@ export interface RuntimeVoiceReceipt {
 	provider: VoiceProvider;
 	model: string;
 	payer: VoicePayer;
-	/** The Tedix rate scope that estimates an own-key attempt's cost. */
+	/** The Tedix rate scope of a Tedix-paid attempt; null on an own key. */
 	deploymentScope: string | null;
+	/**
+	 * The Azure resource or Cloudflare account of the own key that was
+	 * admitted, so settlement records the payer even if the key has since
+	 * been removed; null on Tedix's routes.
+	 */
+	providerResource: string | null;
 }
 
 export interface RuntimeVoiceAdmission {

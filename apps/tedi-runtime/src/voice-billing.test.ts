@@ -31,6 +31,7 @@ const receipt = (
 	model: "@cf/deepgram/flux",
 	payer: "tedix",
 	deploymentScope: '["workers-ai","account-1"]',
+	providerResource: null,
 	...extra,
 });
 const env = {
@@ -145,6 +146,7 @@ const env = {
 		model: "gpt-transcribe",
 		payer: "tenant",
 		deploymentScope: null,
+		providerResource: "fictional-team",
 	});
 	const billing = runtimeVoiceBilling(env, subject);
 	const aiCalls: unknown[] = [];

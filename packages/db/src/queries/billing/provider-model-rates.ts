@@ -297,6 +297,63 @@ export async function resolveDirectProviderUsagePrice(
 	};
 }
 
+/**
+ * Price one call on an organization's own key from Tedix's governed rates for
+ * the same vendor model, whatever deployment published them: the tenant's own
+ * resource has no rate of its own, and the price must not depend on whether
+ * this Worker has a Tedix deployment of the model. When deployments publish
+ * different prices, the highest one is used so a spend limit is never
+ * under-counted. Unresolvable usage returns a reason, never a zero.
+ */
+export async function resolveVendorModelUsagePrice(
+	db: DbQueryClient | D1Database,
+	identity: { provider: string; modelId: string; occurredAt: string },
+	usage: ProviderTokenUsage,
+): Promise<{
+	costUsd: number | null;
+	rateVersionId: string | null;
+	reason: string | null;
+}> {
+	const inputTokens = usage.inputTokens;
+	if (
+		typeof inputTokens !== "number" ||
+		!Number.isSafeInteger(inputTokens) ||
+		inputTokens < 0
+	)
+		return { costUsd: null, rateVersionId: null, reason: "invalid_usage" };
+	const query = "prepare" in db ? createDbQueryClient(db) : db;
+	const occurredAt = new Date(identity.occurredAt).toISOString();
+	const rates = coreTable(query, schemaProviderModelRateVersions);
+	const rows = await query
+		.select()
+		.from(rates)
+		.where(
+			and(
+				eq(rates.provider, identity.provider),
+				eq(rates.modelId, identity.modelId),
+				lte(rates.inputTokenMin, inputTokens),
+				sql`(${rates.inputTokenMax} IS NULL OR ${rates.inputTokenMax} > ${inputTokens})`,
+				lte(rates.effectiveFrom, occurredAt),
+				sql`NOT EXISTS (SELECT 1 FROM provider_model_rate_versions AS correction WHERE correction.supersedes_rate_version_id = ${rates.id} AND correction.effective_from <= ${occurredAt})`,
+			),
+		)
+		.orderBy(asc(rates.id));
+	let best: { micros: bigint; id: string } | null = null;
+	for (const row of rows) {
+		const micros = computeCostMicros(row, usage);
+		if (micros === null)
+			return { costUsd: null, rateVersionId: null, reason: "invalid_usage" };
+		if (!best || micros > best.micros) best = { micros, id: row.id };
+	}
+	if (!best)
+		return { costUsd: null, rateVersionId: null, reason: "missing_rate" };
+	return {
+		costUsd: Number(best.micros) / 1_000_000,
+		rateVersionId: best.id,
+		reason: null,
+	};
+}
+
 /** Current list-price estimates use published rows without rewriting historical usage. */
 export async function listEffectiveProviderModelRates(
 	db: DbQueryClient,

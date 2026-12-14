@@ -250,13 +250,32 @@ describe("voice transcription", () => {
 			]);
 		});
 
-		it("refuses a key at its spend limit and sends nothing", async () => {
-			transcribe.mockImplementationOnce(actualTranscribe);
-			policy.mockResolvedValue(ownAzure({ monthlySpendLimitUsd: 0 }));
+		it("refuses a capped key that no rate prices, or that is at its limit, and sends nothing", async () => {
+			transcribe.mockImplementation(actualTranscribe);
+			policy.mockResolvedValue(ownAzure({ monthlySpendLimitUsd: 1 }));
 			stubAzure(() => Response.json({ text: "unreachable" }));
-			const response = await dictate();
-			expect(response.status).toBe(403);
-			expect(await response.json()).toMatchObject({
+			const unpriced = await dictate();
+			expect(unpriced.status).toBe(403);
+			expect(await unpriced.json()).toMatchObject({
+				code: "pricing_unavailable",
+			});
+
+			// Any deployment's governed rate prices the organization's own key.
+			sqlite.exec(
+				`INSERT INTO provider_model_rate_versions (
+					id, provider, model_id, deployment_scope, effective_from,
+					input_microusd_per_million, output_microusd_per_million,
+					cache_read_microusd_per_million, cache_write_microusd_per_million,
+					currency, evidence_uri, evidence_digest, verified_at, published_at,
+					published_by, change_reason
+				) VALUES ('rate-azure','azure-openai','gpt-transcribe','["elsewhere"]',
+					'2026-01-01T00:00:00.000Z',75000000,0,0,0,'USD','https://example.test/voice',
+					'digest','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z','test','fixture')`,
+			);
+			policy.mockResolvedValue(ownAzure({ monthlySpendLimitUsd: 0 }));
+			const capped = await dictate();
+			expect(capped.status).toBe(403);
+			expect(await capped.json()).toMatchObject({
 				code: "provider_spend_limit_reached",
 			});
 			expect(requests).toEqual([]);
