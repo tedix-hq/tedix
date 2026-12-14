@@ -568,9 +568,11 @@ const listGrantsProcedure = os.listGrants
 			"list_machine_grants",
 		);
 		const wanted = input.machine?.toLowerCase();
-		if (actor.machine && wanted && wanted !== actor.machine)
+		const enrolledMachine =
+			actor.type === "external_agent" ? actor.machine : undefined;
+		if (enrolledMachine && wanted && wanted !== enrolledMachine)
 			return { grants: [] };
-		const machine = actor.machine ?? wanted;
+		const machine = enrolledMachine ?? wanted;
 		const at = new Date().toISOString();
 		const rows = await listMachineToolGrants(context.db, {
 			orgId,
