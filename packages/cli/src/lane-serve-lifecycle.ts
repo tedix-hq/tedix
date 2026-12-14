@@ -1,4 +1,3 @@
-import { runnerLogFields } from "./runner-log";
 import { parseServeOptions } from "./lane-serve-options";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -221,7 +220,7 @@ export async function runServeLifecycle(
 				join(directory, "dispatcher.log"),
 				`${JSON.stringify({
 					at: new Date().toISOString(),
-					...runnerLogFields("runner-directory-moved"),
+					event: "runner-directory-moved",
 					reason: line,
 				})}\n`,
 				{ mode: 0o600 },

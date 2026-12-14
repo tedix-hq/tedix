@@ -44,7 +44,7 @@ export class RunnerPlacement {
 			this.policy = parseRoutingPolicy(raw);
 			this.policyRaw = raw;
 			this.log(
-				"routing-config-override",
+				"placement-config-override",
 				undefined,
 				`Routing file: ${options.routingConfig}`,
 			);
@@ -57,7 +57,7 @@ export class RunnerPlacement {
 				const raw = readFileSync(cache, "utf8");
 				this.policy = parseRoutingPolicy(raw);
 				this.log(
-					"routing-cache-loaded",
+					"placement-cache-loaded",
 					undefined,
 					`Routing cached policy: ${cache}`,
 				);
@@ -194,7 +194,7 @@ export class RunnerPlacement {
 			const detail = `Could not read routing config ${path}; keeping last valid configuration (${String(error)})`;
 			if (this.lastPolicyError !== detail) {
 				this.lastPolicyError = detail;
-				this.log("routing-config-invalid", undefined, detail);
+				this.log("placement-config-invalid", undefined, detail);
 			}
 			return this.policy;
 		}
@@ -219,7 +219,7 @@ export class RunnerPlacement {
 			this.lastPolicyError = undefined;
 			this.availability.tedi = this.tediStatus();
 			this.log(
-				"routing-config-reloaded",
+				"placement-config-reloaded",
 				undefined,
 				`Reloaded routing policy from ${path}`,
 			);
@@ -227,7 +227,7 @@ export class RunnerPlacement {
 			const detail = `Invalid routing config ${path}; keeping last valid configuration (${String(error)})`;
 			if (this.lastPolicyError !== detail) {
 				this.lastPolicyError = detail;
-				this.log("routing-config-invalid", undefined, detail);
+				this.log("placement-config-invalid", undefined, detail);
 			}
 		}
 		return this.policy;

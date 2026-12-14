@@ -1121,9 +1121,9 @@ These Work records are retained for at least 30 days;
 rotating the local runner log does not delete them. Runs made before the
 runner update may have no routing receipt.
 
-For local diagnostics, check `event` and `legacyEvent` on the same line of
-`dispatcher.log`. Older files have only `event`. Count a matching line once.
-The runner also writes these names to standard error.
+For local diagnostics, check `event` in `dispatcher.log`; the runner also
+writes these names to standard error. Log files from older CLI versions use the
+previous names.
 
 | Event                        | Previous name              |
 | ---------------------------- | -------------------------- |
