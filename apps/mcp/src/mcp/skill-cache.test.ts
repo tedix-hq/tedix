@@ -9,7 +9,7 @@ import {
  * Regression: the skill-summary cache must be org-partitioned. Shared base
  * apps (one appId aggregated by many orgs) previously collided on an
  * (appId, tediId) key, serving one org's listByApp result to another org's
- * tool enrichment from L1/L2.
+ * tool enrichment from the cache.
  */
 
 function stubApiClient(summariesByCall: { id: string; title: string }[]) {
@@ -51,26 +51,22 @@ describe("getCachedSkillSummaries org partitioning", () => {
 	});
 });
 
-it("reuses one compact durable entry for a cold batch in either app order", async () => {
-	const durable = new Map<string, Response>();
-	const match = vi.fn(async (request: Request) =>
-		durable.get(request.url)?.clone(),
-	);
-	const put = vi.fn(async (request: Request, response: Response) => {
-		durable.set(request.url, response);
-	});
+it("fetches a cold batch directly and reuses the in-memory summaries in either app order", async () => {
+	const match = vi.fn();
+	const put = vi.fn();
 	const listSummariesByApps = vi.fn(async () => ({
 		summariesByApp: {
 			"app-a": [
 				{
 					id: "skill-a",
-					title: "Skill A",
+					title: "Café guide",
 					description: "Fallback guidance",
 					toolIds: ["tool-a"],
 					tags: ["unused"],
 					revision: 1,
 				},
 			],
+			"app-b": [],
 		},
 	}));
 	const input = {
@@ -79,31 +75,38 @@ it("reuses one compact durable entry for a cold batch in either app order", asyn
 		orgId: crypto.randomUUID(),
 	};
 	vi.stubGlobal("caches", { default: { match, put } });
-	const now = Date.now();
-	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+	const info = vi.spyOn(console, "info").mockImplementation(() => {});
 	try {
-		await getCachedSkillSummariesForApps(input);
-		expect(put).toHaveBeenCalledTimes(1);
-
-		// Expire the isolate-local entries and leave the colo entry available.
-		clock.mockReturnValue(now + 300_001);
-		const hit = await getCachedSkillSummariesForApps({
-			...input,
-			appIds: ["app-b", "app-a"],
-		});
-		expect(match).toHaveBeenCalledTimes(2);
-		expect(listSummariesByApps).toHaveBeenCalledTimes(1);
-		expect(hit.get("app-a")).toEqual([
+		const cold = await getCachedSkillSummariesForApps(input);
+		expect(cold.get("app-a")).toEqual([
 			{
 				id: "skill-a",
-				title: "Skill A",
+				title: "Café guide",
 				summary: "Fallback guidance",
 				toolIds: ["tool-a"],
 			},
 		]);
-		expect(hit.get("app-b")).toEqual([]);
+		expect(cold.get("app-b")).toEqual([]);
+		const hit = await getCachedSkillSummariesForApps({
+			...input,
+			appIds: ["app-b", "app-a"],
+		});
+		expect(hit).toEqual(cold);
+		expect(listSummariesByApps).toHaveBeenCalledTimes(1);
+		expect(match).not.toHaveBeenCalled();
+		expect(put).not.toHaveBeenCalled();
+		expect(info).toHaveBeenCalledExactlyOnceWith({
+			component: "mcp.skill_cache",
+			message: "Measured skill cache payload",
+			event: "skill_cache.payload_measured",
+			organizationId: input.orgId,
+			appCount: 2,
+			payloadBytes: new TextEncoder().encode(
+				JSON.stringify(Object.fromEntries(cold)),
+			).byteLength,
+		});
 	} finally {
-		clock.mockRestore();
+		info.mockRestore();
 		vi.unstubAllGlobals();
 	}
 });

@@ -167,6 +167,13 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		source.event === "cache_read.completed"
 			? { step: source.step }
 			: {}),
+		...(source.event === "skill_cache.payload_measured"
+			? {
+					organizationId: source.organizationId,
+					appCount: source.appCount,
+					payloadBytes: source.payloadBytes,
+				}
+			: {}),
 		...(source.event === "d1.retention.call_cost_settlement"
 			? {
 					runId: source.runId,

@@ -18,6 +18,18 @@ test("keeps the step name so cache budget errors can be counted by step", () => 
 	);
 });
 
+test("keeps the organization and byte count for skill cache measurements", () => {
+	const source = {
+		event: "skill_cache.payload_measured",
+		organizationId: "org-example",
+		appCount: 51,
+		payloadBytes: 4301,
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
+
 test("uses the thrown error as the title for Worker exceptions", () => {
 	const resetMessage =
 		"Durable Object's isolate exceeded its memory limit and was reset.";

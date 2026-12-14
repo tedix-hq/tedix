@@ -1,9 +1,11 @@
-import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { Buffer } from "node:buffer";
 import type { ApiClient } from "../lib/api-client";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
-import { CACHE_TIER_BUDGET_MS, withStepBudget } from "../lib/step-budget";
+import { withStepBudget } from "../lib/step-budget";
+import { createMcpLogger } from "../log";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "../upstream";
 
+const log = createMcpLogger("mcp.skill_cache");
 const SKILL_SUMMARY_CACHE_TTL_MS = 5 * 60_000;
 const SKILL_SUMMARY_NEGATIVE_CACHE_TTL_MS = 30_000;
 const SKILL_SUMMARY_FETCH_TIMEOUT_MS = 2_500;
@@ -135,7 +137,8 @@ function projectSkillSummary(
 	};
 }
 
-// L1: in-memory per-isolate. Lost on isolate recycle.
+// Isolate-local only: a Cache API lookup can stall before the API fallback
+// even starts, so cold misses go straight to the bounded API call.
 const skillSummaryCache = new Map<
 	string,
 	{ summaries: CachedSkillSummary[]; expiresAt: number }
@@ -165,60 +168,25 @@ function skillSummaryCacheKey(params: {
 		// X-Tedix-Org-Id the apiClient was built with). Shared base apps are
 		// aggregated by many orgs under the same appId, so omitting the org
 		// here would serve one org's skill summaries to another org's
-		// enrichment on the same isolate/colo.
+		// enrichment on the same isolate.
 		orgId: params.orgId ?? "no-org",
 		tediId: params.tediId ?? "",
 		limit: params.limit ?? null,
 	});
 }
 
-// L2 survives isolate recycling in the same colo. Store only successful reads
-// and use one entry for a batch so cache I/O stays bounded on a cold isolate.
-const SKILL_SUMMARY_L2_TTL_SECONDS = SKILL_SUMMARY_CACHE_TTL_MS / 1000;
-function skillSummaryL2Request(key: string): Request {
-	return new Request(
-		`https://skill-cache.mcp.tedix.internal/v2/${encodeURIComponent(key)}`,
-	);
-}
-async function readSkillSummaryL2<T>(key: string): Promise<T | null> {
-	try {
-		if (typeof caches === "undefined" || !caches.default) return null;
-		return await withStepBudget(
-			"skill_summary_l2_read",
-			CACHE_TIER_BUDGET_MS,
-			(async () => {
-				const hit = await caches.default.match(skillSummaryL2Request(key));
-				if (!hit) return null;
-				return (await hit.json()) as T;
-			})(),
-		);
-	} catch {
-		return null;
-	}
-}
-async function writeSkillSummaryL2(
-	key: string,
+function measureSkillSummaryPayload(
+	organizationId: string | undefined,
 	summaries: CachedSkillSummary[] | Record<string, CachedSkillSummary[]>,
-): Promise<void> {
-	try {
-		if (typeof caches === "undefined" || !caches.default) return;
-		// Budgeted: awaited on the request path, so a wedged put must fail open.
-		await withStepBudget(
-			"skill_summary_l2_write",
-			CACHE_TIER_BUDGET_MS,
-			caches.default.put(
-				skillSummaryL2Request(key),
-				new Response(JSON.stringify(summaries), {
-					headers: {
-						"Content-Type": "application/json",
-						"Cache-Control": `max-age=${SKILL_SUMMARY_L2_TTL_SECONDS}`,
-					},
-				}),
-			),
-		);
-	} catch {
-		// swallow — never let the cache break enrichment
-	}
+	appCount: number,
+): void {
+	// Measure the same UTF-8 JSON body the former Cache API tier would store.
+	log.info("Measured skill cache payload", {
+		event: "skill_cache.payload_measured",
+		organizationId,
+		appCount,
+		payloadBytes: Buffer.byteLength(JSON.stringify(summaries)),
+	});
 }
 
 export async function getCachedSkillSummaries(params: {
@@ -246,15 +214,6 @@ export async function getCachedSkillSummaries(params: {
 	// per app across the whole fan-out.
 	if (breakerIsOpen()) return [];
 
-	// L2 (durable, cross-isolate) before the remote listByApp fan-out.
-	const l2 = await readSkillSummaryL2<CachedSkillSummary[]>(key);
-	if (l2) {
-		cacheSkillSummaries(key, {
-			summaries: l2,
-			expiresAt: Date.now() + SKILL_SUMMARY_CACHE_TTL_MS,
-		});
-		return l2;
-	}
 	try {
 		const result = await withTimeout(
 			params.apiClient.skills.listByApp({
@@ -267,14 +226,12 @@ export async function getCachedSkillSummaries(params: {
 			`skills.listByApp(${params.appId})`,
 		);
 		const summaries = (result.summaries ?? []).map(projectSkillSummary);
+		measureSkillSummaryPayload(params.orgId, summaries, 1);
 		recordSkillSummarySuccess();
 		cacheSkillSummaries(key, {
 			summaries,
 			expiresAt: Date.now() + SKILL_SUMMARY_CACHE_TTL_MS,
 		});
-		// Only successful reads are written durably — a flap-induced empty
-		// (the catch branch) must not poison the colo for 5 minutes.
-		await writeSkillSummaryL2(key, summaries);
 		return summaries;
 	} catch (error) {
 		recordSkillSummaryFailure();
@@ -300,9 +257,8 @@ export async function getCachedSkillSummaries(params: {
  * isolate), so collapsing one request per app into one request removes a cold
  * isolate initialisation per app per rebuild.
  *
- * L1/L2 caching, the negative cache and the circuit breaker all still apply;
- * only the transport shape changes. A cache hit never reaches the network, and
- * an open breaker returns `[]` for the remaining apps without a round trip.
+ * A cache hit never reaches the API, and an open breaker returns `[]` for
+ * the remaining apps without a round trip.
  */
 export async function getCachedSkillSummariesForApps(params: {
 	apiClient: ApiClient;
@@ -326,43 +282,29 @@ export async function getCachedSkillSummariesForApps(params: {
 	}
 
 	if (missing.length === 0) return out;
-	// Hash the sorted scoped keys so app order is immaterial and large batches
-	// still fit in a Cache API request URL.
-	const batchKey =
-		"batch:" +
-		(await sha256Hex(
-			JSON.stringify(
-				missing
-					.map((appId) => skillSummaryCacheKey({ ...params, appId }))
-					.sort(),
-			),
-		));
-	let byApp =
-		await readSkillSummaryL2<Record<string, CachedSkillSummary[]>>(batchKey);
-	if (!byApp && breakerIsOpen()) {
+	if (breakerIsOpen()) {
 		for (const appId of missing) out.set(appId, []);
 		return out;
 	}
 
 	try {
-		const cacheMiss = byApp === null;
-		if (!byApp) {
-			const result = await withTimeout(
-				params.apiClient.skills.listSummariesByApps({
-					appIds: missing,
-					tediId: params.tediId,
-					...(params.limit ? { limit: params.limit } : {}),
-				}),
-				SKILL_SUMMARY_BATCH_FETCH_TIMEOUT_MS,
-				`skills.listSummariesByApps(${missing.length} apps)`,
-			);
-			recordSkillSummarySuccess();
-			byApp = Object.fromEntries(
-				Object.entries(result.summariesByApp ?? {}).map(
-					([appId, summaries]) => [appId, summaries.map(projectSkillSummary)],
-				),
-			);
-		}
+		const result = await withTimeout(
+			params.apiClient.skills.listSummariesByApps({
+				appIds: missing,
+				tediId: params.tediId,
+				...(params.limit ? { limit: params.limit } : {}),
+			}),
+			SKILL_SUMMARY_BATCH_FETCH_TIMEOUT_MS,
+			`skills.listSummariesByApps(${missing.length} apps)`,
+		);
+		const byApp = Object.fromEntries(
+			Object.entries(result.summariesByApp ?? {}).map(([appId, summaries]) => [
+				appId,
+				summaries.map(projectSkillSummary),
+			]),
+		);
+		measureSkillSummaryPayload(params.orgId, byApp, missing.length);
+		recordSkillSummarySuccess();
 		const expiresAt = Date.now() + SKILL_SUMMARY_CACHE_TTL_MS;
 		for (const appId of missing) {
 			const summaries = byApp[appId] ?? [];
@@ -372,7 +314,6 @@ export async function getCachedSkillSummariesForApps(params: {
 			});
 			out.set(appId, summaries);
 		}
-		if (cacheMiss) await writeSkillSummaryL2(batchKey, byApp);
 	} catch (error) {
 		recordSkillSummaryBatchFailure();
 		console.warn(
