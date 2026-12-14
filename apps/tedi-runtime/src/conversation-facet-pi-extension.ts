@@ -305,12 +305,19 @@ export const conversationPiExtension = {
 						approval.status !== "rejected" &&
 						Date.now() < task.input.expiresAt
 					) {
-						const status = await withCoreStore(this["env"], () =>
-							nativeToolPolicyApproval(
-								this["env"],
-								this.state.aigMetadata,
-								approval,
-							),
+						// A resumed approval check can inherit the turn's closed pool.
+						const status = await withCoreStore(
+							this["env"],
+							() =>
+								nativeToolPolicyApproval(
+									this["env"],
+									this.state.aigMetadata,
+									approval,
+								),
+							undefined,
+							undefined,
+							"pi_tool_approval_wait",
+							true,
 						);
 						approval.status =
 							status === "pending"

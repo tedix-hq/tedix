@@ -85,6 +85,7 @@ const SAFE_FAILURE_PHRASES = [
 	"SQLITE_ERROR",
 	"SQLITE_BUSY",
 	"D1_ERROR",
+	"Cannot use a pool after calling end on the pool",
 	"Network connection lost",
 	"exceeded timeout",
 	"timed out",
@@ -188,6 +189,7 @@ export function logTediRuntimeFailure(
 				reason?: Extract<ReportInfo, { reason: unknown }>["reason"];
 				callback?: Extract<ReportInfo, { kind: "host_error" }>["callback"];
 				errorMessage?: string;
+				sqlState?: string;
 		  }
 		| { parserCode: (typeof POSTAL_ERROR_CODES)[number] | "unknown" }
 		| { errorName: string; stage: ConversationTurnStage },
@@ -316,13 +318,33 @@ export function logTediEmailParseFailure(error: unknown): void {
 	});
 }
 
+/** Keep only the database error code, including when Drizzle wraps the error. */
+function postgresSqlState(error: unknown): string | undefined {
+	for (
+		let depth = 0;
+		depth < 8 && error !== null && typeof error === "object";
+		depth++
+	) {
+		try {
+			const { code, cause } = error as { code?: unknown; cause?: unknown };
+			if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+			error = cause;
+		} catch {
+			return undefined;
+		}
+	}
+	return undefined;
+}
+
 /** Host failures retain a bounded message; other reports omit thrown payloads. */
 export function logTediPiReport(report: Report): void {
 	const { error, ...info } = report;
 	const task = "task" in info ? info.task : undefined;
-	writePiReport(() =>
-		logTediRuntimeFailure("tedi.pi.report", error, "error", {
+	writePiReport(() => {
+		const sqlState = postgresSqlState(error);
+		return logTediRuntimeFailure("tedi.pi.report", error, "error", {
 			reportType: info.kind,
+			...(sqlState !== undefined ? { sqlState } : {}),
 			...(task
 				? { taskId: task.id, conversationId: task.conversationId }
 				: "conversationId" in info
@@ -335,8 +357,8 @@ export function logTediPiReport(report: Report): void {
 						errorMessage: serializeException(error).message,
 					}
 				: {}),
-		}),
-	);
+		});
+	});
 }
 
 /** A missing platform client has no exception to project. */

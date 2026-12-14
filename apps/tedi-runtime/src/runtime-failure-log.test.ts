@@ -254,6 +254,18 @@ try {
 		if ("reason" in report) assert.equal(fields.reason, report.reason);
 	}
 	logTediPiReport({
+		kind: "task_faulted",
+		task,
+		reason: "threw",
+		error: Object.assign(new Error(privateText), {
+			code: privateText,
+			cause: { code: "42703", message: privateText },
+		}),
+	});
+	const databaseReport = errors.pop()?.[0] as Record<string, unknown>;
+	assert.equal(databaseReport.sqlState, "42703");
+	assert.ok(!JSON.stringify(databaseReport).includes(privateText));
+	logTediPiReport({
 		kind: "host_error",
 		callback: "settings",
 		error: new Error("x".repeat(2000)),

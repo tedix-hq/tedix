@@ -251,6 +251,9 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 			: {}),
 		workerOutcome: event.$workers?.outcome,
 		...error,
+		...(source.event === "tedi.pi.report"
+			? { reportType: source.reportType, sqlState: source.sqlState }
+			: {}),
 		...(source.component === "tedi-runtime"
 			? {
 					...(typeof source.errorName === "string"
