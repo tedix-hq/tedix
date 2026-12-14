@@ -757,6 +757,27 @@ describe("decideDelegationDispatch", () => {
 		expect(d.reason).toContain("high risk");
 	});
 
+	it.each([
+		["Verify billing.get_agent_usage for the CTO tedi and report it", "auto"],
+		[
+			"Call billing.update_plan to move globex to the team plan",
+			"needs_approval",
+		],
+		["Change the billing plan for globex", "needs_approval"],
+	])(
+		"rates an agent ask by its action, not a read tool name: %s",
+		(workOrderContent, mode) => {
+			const d = decideDelegationDispatch({
+				route: makeRoute({ risk: "low" }),
+				card: makeCard({ requiresApproval: false }),
+				speaker: { approvalAuthority: false, policyDelegationAuthority: true },
+				gating: { org: { autonomy: { version: 1, maxRisk: "medium" } } },
+				workOrderContent,
+			});
+			expect(d.mode).toBe(mode);
+		},
+	);
+
 	it("HOLDS (not boot_unavailable) an embodied-effort route to a 'standby' Agents-runtime target without autonomy", () => {
 		// Standby is the default tier of an Agents-runtime tedi; its Durable
 		// Object wakes on the dispatched message. Without standing autonomy the
