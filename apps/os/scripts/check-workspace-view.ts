@@ -13,6 +13,7 @@ import {
 	checkAppConfigVersions,
 } from "./workspace-view/app-pages";
 import { checkConnectedAgents } from "./workspace-view/connected-agents";
+import { checkTeam } from "./workspace-view/team-page";
 import { saveBaselines } from "./workspace-view/report";
 import { checkWithTestSignIn } from "./workspace-view/sign-in-fixture";
 import {
@@ -35,6 +36,7 @@ async function checkOsView() {
 	const pagesCheck = process.argv[2] === "--computers";
 	const verifyPayments = process.argv[2] === "--payments-budget";
 	const billing = process.argv[2] === "--billing";
+	const team = process.argv[2] === "--team";
 	const appBindings = process.argv[2] === "--app-bindings";
 	const configVersions = process.argv[2] === "--app-config-versions";
 	const timeline = process.argv[2] === "--workspace-timeline";
@@ -63,7 +65,7 @@ async function checkOsView() {
 	const interaction = process.argv[2] === "--interaction";
 	const connectedAgents = process.argv[2] === "--connected-agents";
 	const id =
-		pagesCheck || billing || verifyPayments
+		pagesCheck || billing || verifyPayments || team
 			? ""
 			: z
 					.uuid()
@@ -184,6 +186,22 @@ async function checkOsView() {
 						agentSessionId,
 						screenshotDir,
 						(Number.isFinite(minutes) && minutes > 0 ? minutes : 20) * 60_000,
+					),
+				),
+			);
+			return;
+		}
+		if (team) {
+			console.log(
+				JSON.stringify(
+					await checkTeam(
+						page,
+						osUrl,
+						authorization,
+						agentSessionId,
+						z.uuid().parse(claims.organizationId),
+						process.argv[3] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
+						process.argv[4],
 					),
 				),
 			);

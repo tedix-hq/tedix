@@ -56,6 +56,26 @@ export function agentConnectedAgentsDocument(url: URL): boolean {
 	return url.pathname === "/account/settings/connected-agents" && !url.search;
 }
 
+/** The Members tab's page and filters, each named once. */
+const teamSearch: Record<string, (value: string) => boolean> = {
+	tab: (value) => value === "members",
+	page: (value) => /^[1-9][0-9]{0,3}$/.test(value),
+	role: (value) => /^[a-z_]{1,32}$/.test(value),
+	status: (value) => /^[a-z_]{1,32}$/.test(value),
+};
+
+/**
+ * Team, read-only: an agent sees only the Members tab, and each member's
+ * View access dialog with the scopes their permissions grant.
+ */
+export function agentTeamDocument(url: URL): boolean {
+	if (url.pathname !== "/team") return false;
+	for (const [key, value] of url.searchParams)
+		if (!teamSearch[key]?.(value) || url.searchParams.getAll(key).length !== 1)
+			return false;
+	return true;
+}
+
 export function agentBillingDocument(url: URL): boolean {
 	return (
 		url.pathname === "/admin/billing" &&
@@ -119,6 +139,7 @@ export type AgentPageDocument =
 	| { billing: true }
 	| { payments: true }
 	| { connectedAgents: true }
+	| { team: true }
 	| { appId: string };
 
 export const agentBillingLedgerPath = "/api/rpc/orgUsage/getBillingLedger";
@@ -127,11 +148,17 @@ const principalsPath = "/api/rpc/externalAgentIdentity/listPrincipalStatusPage";
 // change, which the API allows only on a verification fixture other than the
 // agent itself, and only between active and suspended.
 const principalStatusPath = "/api/rpc/externalAgentIdentity/setPrincipalStatus";
+const membersPath = "/api/rpc/members/listMembers";
+const memberPath = "/api/rpc/members/getMember";
+const capabilityScopesPath = "/api/rpc/members/listCapabilityScopes";
 /** Reads and changes whose organization must be this host's organization. */
 const organizationBoundPaths = new Set([
 	agentBillingLedgerPath,
 	principalsPath,
 	principalStatusPath,
+	membersPath,
+	memberPath,
+	capabilityScopesPath,
 ]);
 const billingLedgerInput = z.strictObject({
 	organizationId: z.string(),
@@ -150,6 +177,10 @@ const packResult = `async (value) => { const text = JSON.stringify(value); const
 const dropWorkItemDescriptions = `(result) => ({ ...result, data: result.data.map((item) => ({ ...item, description: null })) })`;
 const dropProjectText = `(project) => ({ ...project, description: null, metadata: null })`;
 const dropProjectListText = `(result) => ({ ...result, data: result.data.map(${dropProjectText}) })`;
+// Team shows who each member is, their role, status and permissions. Sign-in
+// identifiers and who invited or represents them stay out of an agent's page.
+const keepMemberView = `(member) => ({ ...member, descopeUserId: "", userId: null, representedUserId: null, invitedBy: null })`;
+const keepMemberListView = `(result) => ({ ...result, data: result.data.map(${keepMemberView}) })`;
 const keepReadAttemptMetadata = `(result) => { const pick = (value, keys) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(keys.filter((key) => value[key] !== undefined).map((key) => [key, value[key]])) : undefined; return { ...result, data: result.data.map((row) => { const source = row.attempt.metadata; const metadata = pick(source, ["agentHarness", "host", "agentSession", "machineName", "runnerSubscription"]) ?? {}; const runnerMetrics = pick(source?.runnerMetrics, ["subscription"]); const routing = pick(source?.routing, ["executor", "modelProvider", "providerKey"]); if (runnerMetrics) metadata.runnerMetrics = runnerMetrics; if (routing) metadata.routing = routing; return { ...row, attempt: { ...row.attempt, metadata } }; }) }; }`;
 
 type Validate = (
@@ -321,6 +352,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		{ projectsContract },
 		{ mcpPaymentsContract: payments },
 		{ externalAgentIdentityContract: identity },
+		{ membersContract: members },
 	] = await Promise.all([
 		import("@tedix/api-contract/contracts/os-workspaces"),
 		import("@tedix/api-contract/contracts/dispatcher-health"),
@@ -330,6 +362,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		import("@tedix/api-contract/contracts/projects"),
 		import("@tedix/api-contract/contracts/mcp-payments"),
 		import("@tedix/api-contract/contracts/external-agent-identity"),
+		import("@tedix/api-contract/contracts/members"),
 	]);
 	const workApps = osWorkspacesContract.gadgets.workApps["~orpc"];
 	const health = dispatcherHealthContract.list["~orpc"];
@@ -362,6 +395,32 @@ async function pageReads(): Promise<Map<string, Read>> {
 		limit: z.number().int().optional(),
 	});
 	return new Map<string, Read>([
+		// Team: the member list and one member's access, with the description
+		// of each capability scope. The gateway checks the agent's own
+		// settings read grant; member changes never reach it from here.
+		[
+			membersPath,
+			read(
+				"members.list_members",
+				members.listMembers["~orpc"],
+				keepMemberListView,
+			),
+		],
+		[
+			memberPath,
+			read(
+				"members.get_member",
+				members.getMember["~orpc"],
+				`({ data }) => ({ data: (${keepMemberView})(data) })`,
+			),
+		],
+		[
+			capabilityScopesPath,
+			read(
+				"members.list_capability_scopes",
+				members.listCapabilityScopes["~orpc"],
+			),
+		],
 		// Connected agents: the page's agent list and status change run as the
 		// verification-fixture tools, so an agent never lists or changes a real
 		// agent.
@@ -619,6 +678,9 @@ const readPaths = new Set([
 	"/api/rpc/mcpPayments/listAccounts",
 	"/api/rpc/mcpPayments/listReservations",
 	principalsPath,
+	membersPath,
+	memberPath,
+	capabilityScopesPath,
 ]);
 
 const openedWorkspace = z.object({
@@ -703,13 +765,15 @@ export async function handleAgentBrowserPage(
 			? appDetailPath
 			: "connectedAgents" in document
 				? principalsPath
-				: "payments" in document
-					? "/api/rpc/mcpPayments/listPolicies"
-					: "billing" in document
-						? billingOverviewPath
-						: "sidebar" in document
-							? "/api/rpc/osWorkspaces/gadgets/workApps"
-							: "/api/rpc/osWorkspaces/workspaces/get";
+				: "team" in document
+					? membersPath
+					: "payments" in document
+						? "/api/rpc/mcpPayments/listPolicies"
+						: "billing" in document
+							? billingOverviewPath
+							: "sidebar" in document
+								? "/api/rpc/osWorkspaces/gadgets/workApps"
+								: "/api/rpc/osWorkspaces/workspaces/get";
 	const write =
 		!document &&
 		(configVersionWritePaths.has(path) ||
@@ -730,13 +794,15 @@ export async function handleAgentBrowserPage(
 							? { appId: document.appId }
 							: "connectedAgents" in document
 								? { organizationId: gateway.organizationId }
-								: "payments" in document
-									? { limit: 1 }
-									: "sidebar" in document
-										? { limit: 1, sidebar: document.sidebar }
-										: "workspaceId" in document
-											? { workspaceId: document.workspaceId }
-											: {},
+								: "team" in document
+									? { organizationId: gateway.organizationId, limit: 1 }
+									: "payments" in document
+										? { limit: 1 }
+										: "sidebar" in document
+											? { limit: 1, sidebar: document.sidebar }
+											: "workspaceId" in document
+												? { workspaceId: document.workspaceId }
+												: {},
 				);
 		if (
 			organizationBoundPaths.has(path) &&

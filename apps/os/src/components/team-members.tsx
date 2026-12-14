@@ -9,6 +9,8 @@
  * never from the hostname or a path segment. Manage affordances (invite, role
  * change, permission overrides, removal) render only when the caller's
  * authority carries `team:manage`; the list itself is the `team:read` surface.
+ * A verified agent session uses the organization its gateway session is bound
+ * to and never gets manage affordances.
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,6 +33,7 @@ import {
 	Users,
 } from "@phosphor-icons/react";
 import {
+	useContext,
 	useState,
 	type ClipboardEvent,
 	type ComponentPropsWithoutRef,
@@ -113,6 +116,7 @@ import {
 import { osQueryKeys } from "@/lib/os-query-options";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { normalizeD1Timestamp, relativeTime } from "@/lib/time";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -425,7 +429,24 @@ export function TeamMembersPanel({
 }) {
 	const context = useOsOperationalContext();
 	const identity = useOsIdentity();
+	const agent = useContext(OsIdentityContext);
 
+	// A verified agent session has no member permissions. The OS answers its
+	// member reads through the agent's own gateway grant and refuses every
+	// member change, so it gets the list and View access without controls.
+	if (agent?.agentSession && agent.agentOrganizationId)
+		return (
+			<TeamMembersPanelBody
+				canManage={false}
+				identityEmail=""
+				isPersonalOrg={false}
+				onPageChange={onPageChange}
+				organizationId={agent.agentOrganizationId}
+				page={page}
+				filters={filters}
+				onFiltersChange={onFiltersChange ?? (() => {})}
+			/>
+		);
 	if (context.isPending) return <MembersPanelPending />;
 	if (context.isError || !context.data) {
 		return (

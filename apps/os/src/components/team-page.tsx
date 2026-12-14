@@ -5,7 +5,7 @@ import { copyText } from "@/hooks/use-copy-text";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { useQuery } from "@tanstack/react-query";
 import { getOsSurface } from "@/lib/os-navigation";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import {
 	LoadError,
 	Alert,
@@ -52,6 +52,7 @@ import {
 } from "@/components/team-members";
 import { TeamRolesPanel } from "@/components/team-roles";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import {
 	TEAM_TABS,
 	type TediRosterSort,
@@ -310,7 +311,7 @@ export function TeamEmpty() {
 // ---------------------------------------------------------------------------
 
 export function TeamPage({
-	tab = "tedis",
+	tab: requestedTab = "tedis",
 	page = 1,
 	onTabChange,
 	onPageChange,
@@ -335,13 +336,20 @@ export function TeamPage({
 	onPageChange?: (page: number) => void;
 }) {
 	const surface = getOsSurface("team");
+	// A verified agent session reads only the member list and each member's
+	// access, so it gets the Members tab alone.
+	const agent = useContext(OsIdentityContext)?.agentSession === true;
+	const tab = agent ? "members" : requestedTab;
+	const tabs = agent
+		? TEAM_TABS.filter((entry) => entry.id === "members")
+		: TEAM_TABS;
 
 	return (
 		<Tabs
 			className="min-h-0 flex-1"
 			value={tab}
 			onValueChange={(value) => {
-				const next = TEAM_TABS.find((entry) => entry.id === value);
+				const next = tabs.find((entry) => entry.id === value);
 				if (next) onTabChange?.(next.id);
 			}}
 		>
@@ -365,7 +373,7 @@ export function TeamPage({
 				}
 				tabs={
 					<TabsList aria-label="Team sections" variant="line">
-						{TEAM_TABS.map((entry) => (
+						{tabs.map((entry) => (
 							<TabsTrigger key={entry.id} value={entry.id}>
 								{entry.label}
 							</TabsTrigger>

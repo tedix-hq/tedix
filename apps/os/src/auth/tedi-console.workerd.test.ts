@@ -454,6 +454,169 @@ describe("agent Workspace checks", () => {
 		expect(api).not.toHaveBeenCalled();
 	});
 
+	it("opens Team read-only through the agent's own member reads in its organization", async () => {
+		const organizationId = "55555555-5555-4555-8555-555555555555";
+		const host = "https://team-check.os.tedix.dev";
+		const audience = "https://team-check-unified.mcp.tedix.dev/mcp";
+		const token = await agentToken(organizationId, audience, [
+			"mcp:settings.read",
+		]);
+		const member = {
+			id: "66666666-6666-4666-8666-666666666666",
+			organizationId,
+			descopeUserId: "",
+			userId: null,
+			email: "ada@acme.example",
+			name: "Ada",
+			avatarUrl: null,
+			role: "member",
+			customPermissions: null,
+			status: "active",
+			invitedAt: null,
+			invitedBy: null,
+			inviteAcceptedAt: null,
+			lastActiveAt: null,
+			createdAt: null,
+			updatedAt: null,
+		};
+		const scopes = [
+			{
+				scope: "mcp:work.read",
+				label: "work read",
+				description: "View Work",
+				humanOnly: false,
+			},
+		];
+		const toolCalls: string[] = [];
+		const gateway = vi.fn(async (request: Request) => {
+			expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
+			const body = (await request.json()) as {
+				id: number;
+				method: string;
+				params: { arguments: { code: string } };
+			};
+			if (body.method === "server/discover")
+				return Response.json({
+					id: body.id,
+					result: { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] },
+				});
+			const code = body.params.arguments.code;
+			toolCalls.push(code);
+			const value = code.includes("members.list_capability_scopes(")
+				? { data: scopes }
+				: code.includes("members.get_member(")
+					? { data: member }
+					: {
+							data: [member],
+							pagination: { limit: 25, offset: 0, total: 1, hasMore: false },
+						};
+			return Response.json({
+				id: body.id,
+				result: {
+					structuredContent: { executionId, result: await packed(value) },
+				},
+			});
+		});
+		const api = vi.fn(async () => Response.json({}));
+		const env = {
+			ASSETS: { fetch: async () => new Response("OS shell") },
+			API_SERVICE: { fetch: api },
+			MCP_SERVICE: { fetch: gateway },
+		};
+		const resolve = async () => ({
+			provisioned: true,
+			organizationId,
+			descopeTenantId: "tenant-acme",
+		});
+		const call = (path: string, input?: object, bearer = token) =>
+			handleOsRequest(
+				new Request(`${host}${path}`, {
+					headers: {
+						Authorization: `Bearer ${bearer}`,
+						Accept: input ? "application/json" : "text/html",
+					},
+					...(input
+						? { method: "POST", body: JSON.stringify({ json: input }) }
+						: {}),
+				}),
+				env,
+				resolve,
+			);
+
+		for (const path of ["/team", "/team?tab=members&page=1&status=active"]) {
+			const document = await call(path);
+			expect(document.status).toBe(200);
+			expect(document.headers.get("X-Tedix-Gateway-Execution-Id")).toBe(
+				executionId,
+			);
+			expect(toolCalls.at(-1)).toContain(
+				`members.list_members(${JSON.stringify({ organizationId, limit: 1, offset: 0 })})`,
+			);
+		}
+		const list = await call("/api/rpc/members/listMembers", {
+			organizationId,
+			limit: 25,
+			offset: 0,
+		});
+		expect(list.status).toBe(200);
+		expect(
+			((await list.json()) as { json: { data: unknown[] } }).json.data,
+		).toEqual([member]);
+		const access = await call("/api/rpc/members/getMember", {
+			organizationId,
+			memberId: member.id,
+		});
+		expect(access.status).toBe(200);
+		const described = await call("/api/rpc/members/listCapabilityScopes", {
+			organizationId,
+		});
+		expect(await described.json()).toEqual({ json: { data: scopes } });
+
+		gateway.mockClear();
+		// Another organization's members, member changes and the other Team
+		// tabs never reach the gateway or the human API.
+		const otherOrganizationId = "77777777-7777-4777-8777-777777777777";
+		for (const [path, input] of [
+			["/api/rpc/members/listMembers", {}],
+			["/api/rpc/members/getMember", { memberId: member.id }],
+			["/api/rpc/members/listCapabilityScopes", {}],
+		] as const)
+			expect(
+				(await call(path, { ...input, organizationId: otherOrganizationId }))
+					.status,
+			).toBe(403);
+		for (const write of [
+			"setMemberPermissions",
+			"updateMemberRole",
+			"removeMember",
+			"inviteMember",
+		])
+			expect(
+				(
+					await call(`/api/rpc/members/${write}`, {
+						organizationId,
+						memberId: member.id,
+						role: "admin",
+						permissions: ["team:manage"],
+						email: "eve@acme.example",
+					})
+				).status,
+			).toBe(403);
+		for (const path of ["/team?tab=tedis", "/team?tab=roles", "/team/new"])
+			expect((await call(path)).status).toBe(403);
+		expect(
+			(
+				await call(
+					"/api/rpc/members/listCapabilityScopes",
+					{ organizationId },
+					await agentToken("other-org", audience),
+				)
+			).status,
+		).toBe(401);
+		expect(gateway).not.toHaveBeenCalled();
+		expect(api).not.toHaveBeenCalled();
+	});
+
 	it("rejects a human credential, a different organization and mutation requests before reaching the gateway", async () => {
 		const service = { fetch: vi.fn() };
 		const gateway = { service, tenantSlug: "acme", organizationId: "acme-org" };

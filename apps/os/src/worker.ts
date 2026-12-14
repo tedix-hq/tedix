@@ -44,6 +44,7 @@ import {
 	agentBillingDocument,
 	agentPaymentsDocument,
 	agentSidebarDocument,
+	agentTeamDocument,
 	agentWorkspaceDocument,
 	handleAgentBrowserPage,
 	isAgentPageRequest,
@@ -385,7 +386,9 @@ export async function handleOsRequest(
 						? ({ billing: true } as const)
 						: agentConnectedAgentsDocument(url)
 							? ({ connectedAgents: true } as const)
-							: agentAppDocument(url, appFixture);
+							: agentTeamDocument(url)
+								? ({ team: true } as const)
+								: agentAppDocument(url, appFixture);
 	const agentDocument = Boolean(
 		agentClaims &&
 		agentGateway &&

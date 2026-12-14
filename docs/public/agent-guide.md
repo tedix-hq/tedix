@@ -595,6 +595,28 @@ calls** rows with the ledger for **Last 7 days**, **Last 24 hours** and **Last
 30 days**, and checks that the gateway refuses a billing write. Attach the
 screenshots and gateway execution IDs to the Work Item.
 
+### Check Team member access in headless Playwright
+
+A runner can open **Team** read-only under its own verified agent session, to
+check what each member may do. Its unified gateway must grant
+`members.list_members`, `members.get_member` and
+`members.list_capability_scopes` (the `mcp:settings.read` scope).
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --team [screenshot-dir] [member-email]
+```
+
+The command opens `/team`, which shows an agent only the **Members** tab, with
+no invite, role, permission or remove controls. It opens **View access** for
+the named member, or the first active member, and checks that each capability
+scope listed there shows its description. It then checks that the four member
+changes and a read of another organization's members are refused. It prints
+the agent session ID, the member, the scopes shown, both screenshot paths and
+the gateway execution ID for each read. Attach them to the Work Item.
+
+The agent's page leaves out each member's sign-in ID and who invited or
+represents them.
+
 ### Check an app's secret bindings in headless Playwright
 
 The OS Worker must have a test app configured in
