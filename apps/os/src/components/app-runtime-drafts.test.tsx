@@ -124,6 +124,7 @@ describe("app draft publishing", () => {
 			client.setQueryData(
 				appRuntimeCodeQueryOptions(gadget.workspaceId, gadget.id, id).queryKey,
 				{
+					manifest: id === live.id ? live.manifest : manifest,
 					code: files && {
 						revisionId: id,
 						revision: id === live.id ? live.revision : proposal.baseRevision,
@@ -269,14 +270,21 @@ describe("app draft publishing", () => {
 			sources: {
 				base,
 				"other-base": { ...base, "client.js": "older client" },
-				latest: { ...base, "client.js": "published client" },
+				latest: {
+					...base,
+					"client.js": "published client",
+					"new.txt": "published file",
+				},
 			},
 		});
 		try {
 			const first = view.querySelector(`[data-app-draft="${proposal.id}"]`);
 			expect(first?.textContent).toContain(
-				"This change and version 12 both edited client.js.",
+				"This change and versions published since version 1 both edited client.js.",
 			);
+			expect(first?.textContent).toContain("Conflicting changes");
+			expect(first?.textContent).toContain("See what changed · 1 file");
+			expect(first?.textContent).not.toContain("new.txt");
 			expect(first?.textContent).toContain("Overlaps with change 2.");
 			expect(first?.textContent).not.toContain("Overlaps with change 3.");
 			expect(first?.textContent).toContain("Combine by hand");

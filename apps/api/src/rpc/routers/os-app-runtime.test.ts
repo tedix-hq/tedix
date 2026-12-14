@@ -1716,7 +1716,7 @@ describe("app chat drafts", () => {
 		});
 		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(2);
 	});
-	it("undo restores the complete prior file set after an accepted addition", async () => {
+	it("catches up waiting drafts after publish and restore, keeping approvals and overlaps", async () => {
 		const f = await chatFixture();
 		const original = await getOsGadgetCode(f.db, {
 			organizationId: "org-1",
@@ -1724,19 +1724,58 @@ describe("app chat drafts", () => {
 		});
 		const [base] = await f.db.select().from(osGadgetRevisions);
 		const files = JSON.parse(original!.files);
-		const draft = await f.client.saveDraft({
-			...scope,
-			expectedRevisionId: revisionId,
-			content: {
-				manifest: JSON.parse(base!.manifest),
-				files: { ...files, "notes.txt": "Added in draft" },
-			},
+		const save = (baseRevisionId: string, draftFiles: Record<string, string>) =>
+			f.client.saveDraft({
+				...scope,
+				expectedRevisionId: baseRevisionId,
+				content: {
+					manifest: JSON.parse(base!.manifest),
+					files: draftFiles,
+				},
+			});
+		const draft = await save(revisionId, {
+			...files,
+			"notes.txt": "Added in draft",
+		});
+		const waiting = await save(revisionId, {
+			...files,
+			"waiting.txt": "Waiting",
+		});
+		const overlap = await save(revisionId, {
+			...files,
+			"notes.txt": "Different notes",
 		});
 		const accepted = await f.client.acceptEdit({
 			...scope,
 			proposalId: draft.proposal.id,
 			expectedSequence: 0,
 			rationale: "Review added file",
+		});
+		const get = async (proposalId: string) =>
+			(await f.collaboration.get({ proposalId })).proposal;
+		expect(await get(waiting.proposal.id)).toMatchObject({
+			status: "open",
+			baseRevisionId: accepted.revision.id,
+			baseRevision: 2,
+			sequence: 1,
+			content: {
+				files: {
+					...files,
+					"waiting.txt": "Waiting",
+					"notes.txt": "Added in draft",
+				},
+			},
+		});
+		const approved = await save(accepted.revision.id, {
+			...files,
+			"notes.txt": "Added in draft",
+			"approved.txt": "Approved",
+		});
+		await f.collaboration.accept({
+			proposalId: approved.proposal.id,
+			expectedSequence: 0,
+			rationale: "Keep this approval",
+			evidenceRefs: ["test:reviewed"],
 		});
 		const restored = await f.client.restoreRevision({
 			...scope,
@@ -1749,6 +1788,35 @@ describe("app chat drafts", () => {
 		});
 		expect(JSON.parse(saved!.files)).toEqual(files);
 		expect(restored.revision.revision).toBe(3);
+		const published = await get(approved.proposal.id);
+		expect(published).toMatchObject({
+			status: "merged",
+			baseRevisionId: restored.revision.id,
+			sequence: 1,
+			resultRevision: 4,
+			decisionRationale: "Keep this approval",
+			mergeEvidenceRefs: ["test:reviewed"],
+			mergeRationale: expect.stringContaining("using the existing approval"),
+		});
+		expect(await get(waiting.proposal.id)).toMatchObject({
+			status: "open",
+			baseRevisionId: published.resultRevisionId,
+			baseRevision: 4,
+			sequence: 2,
+			content: {
+				files: {
+					...files,
+					"waiting.txt": "Waiting",
+					"approved.txt": "Approved",
+				},
+			},
+		});
+		expect(await get(overlap.proposal.id)).toMatchObject({
+			status: "open",
+			baseRevisionId: revisionId,
+			sequence: 1,
+			content: { conflictingPaths: ["notes.txt"] },
+		});
 	});
 
 	it("fences simultaneous first edits instead of creating two pending drafts", async () => {

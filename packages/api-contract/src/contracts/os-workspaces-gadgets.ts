@@ -243,7 +243,12 @@ export const gadgetsContract = oc.router({
 					),
 			}),
 		)
-		.output(z.object({ code: AppRuntimeCodeSchema.nullable() })),
+		.output(
+			z.object({
+				code: AppRuntimeCodeSchema.nullable(),
+				manifest: OsGadgetRevisionSchema.shape.manifest.optional(),
+			}),
+		),
 	archive: oc
 		.route({
 			method: "POST",

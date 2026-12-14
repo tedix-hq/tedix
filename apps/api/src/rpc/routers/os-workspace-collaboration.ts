@@ -2,10 +2,13 @@ import { loadAppRuntimeRevision } from "../../services/os-app-runtime-code";
 import { mergeBlueprintApp } from "../../services/os-blueprint-upgrade";
 import { requireSavableText } from "../../lib/savable-text";
 import { validateAppSource } from "../../services/os-app-validation";
+import {
+	appDraftCatchUpHooks,
+	closeAppDraft,
+} from "../../services/os-app-draft-lifecycle";
 import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
 import { resolveOsWorkspacePrincipal } from "../../services/os-workspace-visibility";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
-import { serviceBindingFetch } from "@tedix/api-client/internal";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
@@ -26,10 +29,12 @@ import { listAnalyticsOrganizationMembers } from "@tedix/db/queries/analytics-hy
 import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principals";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
 import {
+	catchUpOsAppDrafts,
 	createOsCollaborationProposal,
 	decideOsCollaborationProposal,
 	getOsCollaborationProposal,
 	listOsCollaborationProposals,
+	mergeOsCollaborationProposal as mergeGadgetProposal,
 	updateOsCollaborationProposalPreview,
 } from "@tedix/db/queries/os-workspaces/collaboration";
 import {
@@ -123,6 +128,7 @@ async function validateProposalContent(
 		// never taken from client content.
 		if ("sourceBlueprintRevisionId" in draft)
 			delete draft.sourceBlueprintRevisionId;
+		if ("conflictingPaths" in draft) delete draft.conflictingPaths;
 		if (isAppRuntimeManifest(draft.manifest) !== Boolean(draft.files)) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
@@ -387,41 +393,6 @@ async function requireAppDraftBuilder(
 		);
 }
 
-async function closeAppDraft(
-	context: BaseContext,
-	proposal: OsCollaborationProposalRow,
-	merged: boolean,
-) {
-	if (
-		proposal.documentType !== "gadget" ||
-		!OsAppDraftContentSchema.safeParse(JSON.parse(proposal.content)).success
-	)
-		return;
-	const response = await serviceBindingFetch(context.env.TEDI_SERVICE)(
-		"https://tedi-runtime/__internal/workspace-app/close-draft",
-		{
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				"X-Service-Binding": "true",
-			},
-			body: JSON.stringify({
-				organizationId: proposal.organizationId,
-				workspaceId: proposal.workspaceId,
-				gadgetId: proposal.documentId,
-				proposalId: proposal.id,
-				baseRevisionId: proposal.baseRevisionId,
-				merged,
-			}),
-		},
-	);
-	if (!response.ok)
-		throw createError(
-			ErrorCodes.BAD_GATEWAY,
-			"App draft cleanup failed; retry the decision",
-		);
-}
-
 type CollaborationDecisionInput = Parameters<
 	Parameters<typeof authorOs.collaboration.accept.handler>[0]
 >[0]["input"];
@@ -441,7 +412,7 @@ async function collaborationDecision(
 		proposal.status === "rejected" &&
 		proposal.sequence === input.expectedSequence
 	) {
-		await closeAppDraft(context, proposal, false);
+		await closeAppDraft(context.env, proposal, false);
 		return { proposal: mapCollaborationProposal(proposal) };
 	}
 	const creator = resolveCreator(context);
@@ -468,7 +439,7 @@ async function collaborationDecision(
 			{ reason: updated.reason },
 		);
 	}
-	if (decision === "rejected") await closeAppDraft(context, updated, false);
+	if (decision === "rejected") await closeAppDraft(context.env, updated, false);
 	return { proposal: mapCollaborationProposal(updated) };
 }
 
@@ -509,7 +480,16 @@ const collaborationMerge = authorOs.collaboration.merge.handler(
 			proposal.documentType === "gadget" &&
 			proposal.resultRevisionId
 		) {
-			await closeAppDraft(context, proposal, true);
+			await closeAppDraft(context.env, proposal, true);
+			await catchUpOsAppDrafts(
+				queryDb(context),
+				{
+					organizationId: proposal.organizationId,
+					workspaceId: proposal.workspaceId,
+					gadgetId: proposal.documentId,
+				},
+				appDraftCatchUpHooks(context.env),
+			);
 			const revision = await getOsGadgetRevision(queryDb(context), {
 				organizationId: proposal.organizationId,
 				revisionId: proposal.resultRevisionId,
@@ -525,7 +505,7 @@ const collaborationMerge = authorOs.collaboration.merge.handler(
 			};
 		}
 		const creator = resolveCreator(context);
-		const result = await mergeOsCollaborationProposal(queryDb(context), {
+		const params = {
 			organizationId: proposal.organizationId,
 			proposalId: proposal.id,
 			expectedSequence: input.expectedSequence,
@@ -534,7 +514,17 @@ const collaborationMerge = authorOs.collaboration.merge.handler(
 			evidenceRefs: JSON.stringify(input.evidenceRefs),
 			mergedByKind: creator.kind,
 			mergedById: creator.id,
-		});
+		};
+		const db = queryDb(context);
+		const result =
+			proposal.documentType === "gadget"
+				? await mergeGadgetProposal(
+						db,
+						params,
+						undefined,
+						appDraftCatchUpHooks(context.env),
+					)
+				: await mergeOsCollaborationProposal(db, params);
 		if (!result.ok) {
 			if (result.reason === "proposal_conflict") {
 				throw createError(
@@ -570,7 +560,7 @@ const collaborationMerge = authorOs.collaboration.merge.handler(
 				currentRevision,
 			);
 		}
-		await closeAppDraft(context, result.proposal, true);
+		await closeAppDraft(context.env, result.proposal, true);
 		return {
 			proposal: mapCollaborationProposal(result.proposal),
 			revision:

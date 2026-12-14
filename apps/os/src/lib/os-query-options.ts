@@ -13,9 +13,12 @@ import {
 	type AppRuntimeLoadedCode,
 } from "@/lib/app-runtime-code-store";
 import type { BillingUsageWindow } from "@tedix/api-contract/schemas/billing";
-import type { AppRuntimeCode } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-apps";
-import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
+import type { AppRuntimeCode } from "@tedix/api-contract/schemas/os-app-runtime";
+import type {
+	OsGadgetManifest,
+	OsSidebarPage,
+} from "@tedix/api-contract/schemas/os-gadgets";
 import type { LearningSubjectKind } from "@tedix/api-contract/schemas/learning-feedback";
 import type { KernelTraceBundleFileNameSchema } from "@tedix/api-contract/contracts/harness";
 import type { MemoryEntityTypeSchema } from "@tedix/api-contract/contracts/memory-entities";
@@ -517,9 +520,16 @@ export const appRuntimeCodeQueryOptions = (
 		input: { workspaceId, gadgetId, revisionId },
 		...(revisionId ? { staleTime: Number.POSITIVE_INFINITY } : {}),
 		// The loader below always fills in the files.
-		select: (data) => data as { code: AppRuntimeLoadedCode | null },
+		select: (data) =>
+			data as {
+				code: AppRuntimeLoadedCode | null;
+				manifest?: OsGadgetManifest;
+			},
 	}),
-	queryFn: (): Promise<{ code: AppRuntimeCode | null }> =>
+	queryFn: (): Promise<{
+		code: AppRuntimeCode | null;
+		manifest?: OsGadgetManifest;
+	}> =>
 		loadAppRuntimeCode((knownFilesSha256) =>
 			osApi.osWorkspaces.gadgets.getCode({
 				workspaceId,

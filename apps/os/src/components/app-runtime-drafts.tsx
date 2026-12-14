@@ -141,19 +141,33 @@ export function AppRuntimeDrafts({
 	});
 	const baseById = new Map(baseIds.map((id, index) => [id, bases[index]!]));
 	const comparisons = drafts.map(({ proposal, content }) => {
-		const base = baseById.get(proposal.baseRevisionId) ?? liveCode;
+		const base =
+			proposal.baseRevisionId === revision.id
+				? liveCode
+				: baseById.get(proposal.baseRevisionId)!;
 		const baseFiles = base.data?.code?.files;
-		const changedPaths = baseFiles
-			? [...new Set([...Object.keys(baseFiles), ...Object.keys(content.files)])]
-					.filter((path) => baseFiles[path] !== content.files[path])
-					.sort()
-			: [];
+		const changes = baseFiles
+			? appDraftFileChanges(
+					{
+						files: baseFiles,
+						manifest:
+							proposal.baseRevisionId === revision.id
+								? revision.manifest
+								: base.data?.manifest,
+					},
+					content,
+				)
+			: null;
+		const changedPaths = changes?.map(({ path }) => path) ?? [];
+		const liveOverlap = new Set(content.conflictingPaths);
+		if (baseFiles && liveFiles) {
+			for (const path of changedPaths)
+				if (baseFiles[path] !== liveFiles[path]) liveOverlap.add(path);
+		}
 		return {
+			changes,
 			changedPaths,
-			liveOverlap:
-				baseFiles && liveFiles
-					? changedPaths.filter((path) => baseFiles[path] !== liveFiles[path])
-					: [],
+			liveOverlap: [...liveOverlap],
 			missingBase: base.data?.code === null || isNotFoundError(base.error),
 		};
 	});
@@ -189,7 +203,7 @@ export function AppRuntimeDrafts({
 						gadget={gadget}
 						revision={revision}
 						draft={draft}
-						liveFiles={liveFiles}
+						changes={comparison.changes}
 						liveOverlap={comparison.liveOverlap}
 						missingBase={comparison.missingBase}
 						overlappingNumbers={overlappingNumbers}
@@ -219,7 +233,7 @@ function AppDraftCard({
 	gadget,
 	revision,
 	draft,
-	liveFiles,
+	changes,
 	liveOverlap,
 	missingBase,
 	overlappingNumbers,
@@ -234,7 +248,7 @@ function AppDraftCard({
 	gadget: OsGadget;
 	revision: OsGadgetRevision;
 	draft: AppDraft;
-	liveFiles: Parameters<typeof appDraftFileChanges>[0]["files"];
+	changes: AppDraftFileChange[] | null;
 	liveOverlap: readonly string[];
 	missingBase: boolean;
 	overlappingNumbers: readonly number[];
@@ -255,14 +269,6 @@ function AppDraftCard({
 	const [reason, setReason] = useState("");
 	const [noting, setNoting] = useState(false);
 	const [editing, setEditing] = useState(false);
-	const changes = useMemo(
-		() =>
-			appDraftFileChanges(
-				{ manifest: revision.manifest, files: liveFiles },
-				content,
-			),
-		[content, liveFiles, revision.manifest],
-	);
 	const callServer = useMemo(() => {
 		const call = createAppRuntimeServerCall(
 			{
@@ -423,14 +429,26 @@ function AppDraftCard({
 				<Text as="h3" role="body" weight="semibold" className="m-0">
 					{only ? "Suggested change" : title}
 				</Text>
-				<Badge variant={proposal.status === "accepted" ? "info" : "secondary"}>
-					{proposal.status === "accepted"
-						? baseMoved
-							? "Approved · out of date"
-							: "Approved · not published yet"
-						: baseMoved
-							? "Out of date"
-							: "Waiting for you"}
+				<Badge
+					variant={
+						needsCombine
+							? "error"
+							: proposal.status === "accepted"
+								? "info"
+								: "secondary"
+					}
+				>
+					{needsCombine
+						? approved
+							? "Approved · conflicting changes"
+							: "Conflicting changes"
+						: approved
+							? baseMoved
+								? "Approved · out of date"
+								: "Approved · not published yet"
+							: baseMoved
+								? "Out of date"
+								: "Waiting for you"}
 				</Badge>
 				<Text as="span" role="label" tone="secondary">
 					{content.takenOver
@@ -465,7 +483,7 @@ function AppDraftCard({
 						: needsCombine
 							? `${
 									liveOverlap.length
-										? `This change and version ${revision.revision} both edited ${liveOverlap.join(", ")}.`
+										? `This change and versions published since version ${proposal.baseRevision} both edited ${liveOverlap.join(", ")}.`
 										: "Tedix couldn’t bring this change up to date automatically."
 								} Click ${combineLabel} to prepare it for review.`
 							: `The app moved to version ${revision.revision} after this change was suggested. Click ${publishLabel} to check it against that version and publish if the files can be combined.`}
@@ -540,9 +558,15 @@ function AppDraftCard({
 					/>
 				</div>
 			)}
-			{changes.length === 0 ? (
+			{!changes ? (
 				<Text as="p" role="label" tone="secondary" className="m-0">
-					This change matches the app as it is now.
+					{missingBase
+						? "The original version is unavailable for comparison."
+						: "Loading what this changes…"}
+				</Text>
+			) : changes.length === 0 ? (
+				<Text as="p" role="label" tone="secondary" className="m-0">
+					This change matches version {proposal.baseRevision}.
 				</Text>
 			) : (
 				<Collapsible className="type-tedix-control">

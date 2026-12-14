@@ -58,30 +58,27 @@ export type AppDraftFileChange = {
 const APP_MANIFEST_PATH = "manifest.json";
 
 /**
- * What a draft changes against the live revision, file by file: the manifest
+ * What a draft changes against its base revision, file by file: the manifest
  * first, then the app's files in name order. Unchanged files are left out.
  */
 export function appDraftFileChanges(
-	live: { manifest: OsGadgetManifest; files: AppRuntimeFiles | null },
+	base: { manifest?: OsGadgetManifest; files: AppRuntimeFiles },
 	draft: OsAppDraftContent,
 ): AppDraftFileChange[] {
 	const changes: AppDraftFileChange[] = [];
-	const manifestBefore = canonicalJsonText(live.manifest);
-	const manifestAfter = canonicalJsonText(draft.manifest);
-	if (manifestBefore !== manifestAfter)
-		changes.push({
-			path: APP_MANIFEST_PATH,
-			kind: "changed",
-			before: manifestBefore,
-			after: manifestAfter,
-		});
-	const liveFiles: Record<string, string> = live.files ?? {};
+	if (base.manifest) {
+		const before = canonicalJsonText(base.manifest);
+		const after = canonicalJsonText(draft.manifest);
+		if (before !== after)
+			changes.push({ path: APP_MANIFEST_PATH, kind: "changed", before, after });
+	}
+	const baseFiles: Record<string, string> = base.files;
 	const draftFiles: Record<string, string> = draft.files;
 	const paths = [
-		...new Set([...Object.keys(liveFiles), ...Object.keys(draftFiles)]),
+		...new Set([...Object.keys(baseFiles), ...Object.keys(draftFiles)]),
 	].sort();
 	for (const path of paths) {
-		const before = liveFiles[path];
+		const before = baseFiles[path];
 		const after = draftFiles[path];
 		if (before === after) continue;
 		changes.push({

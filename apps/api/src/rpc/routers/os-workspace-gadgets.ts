@@ -2,6 +2,7 @@ import { ensureWorkspaceTediRole } from "../../services/os-workspace-tedi-role";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { upgradeStaleOutputEditor } from "../../services/os-output-editor";
 import { validateAppSource } from "../../services/os-app-validation";
+import { appDraftCatchUpHooks } from "../../services/os-app-draft-lifecycle";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { getPersonalResourceDelegation } from "@tedix/db/queries/personal-resource-delegations";
 import {
@@ -37,6 +38,7 @@ import {
 	updateOsGadget,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { osGadgetCodeSha256 } from "@tedix/db/queries/os-workspaces/gadget-code";
+import { catchUpOsAppDrafts } from "@tedix/db/queries/os-workspaces/collaboration";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
 	appRuntimeCodeLength,
@@ -244,6 +246,16 @@ export const gadgetsRevise = authorOs.gadgets.revise.handler(
 				latest?.revision ?? null,
 			);
 		}
+		if (runtimeApp)
+			await catchUpOsAppDrafts(
+				db,
+				{
+					organizationId: gadget.organizationId,
+					workspaceId: gadget.workspaceId,
+					gadgetId: gadget.id,
+				},
+				appDraftCatchUpHooks(context.env),
+			);
 		const advanced = await getOsGadget(db, {
 			organizationId: gadget.organizationId,
 			gadgetId: gadget.id,
@@ -285,6 +297,7 @@ export const gadgetsGetCode = readOs.gadgets.getCode.handler(
 				input.knownFilesSha256.includes(known.filesSha256)
 			)
 				return {
+					manifest: mapGadgetRevision(revision).manifest,
 					code: {
 						revisionId: revision.id,
 						revision: revision.revision,
@@ -297,6 +310,7 @@ export const gadgetsGetCode = readOs.gadgets.getCode.handler(
 		const row = await getOsGadgetCode(db, scope);
 		if (!row) return { code: null };
 		return {
+			manifest: mapGadgetRevision(revision).manifest,
 			code: {
 				revisionId: revision.id,
 				revision: revision.revision,

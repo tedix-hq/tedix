@@ -3,6 +3,7 @@ import {
 	OsAppDraftContentSchema,
 	type OsAppDraftContent,
 } from "@tedix/api-contract/schemas/os-blueprints";
+import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
 import {
 	and,
 	asc,
@@ -370,6 +371,10 @@ export async function takeOverOsAppDraft(
 }
 
 type StaleProposalResult = { reason: "stale_base" };
+type RebasedAppProposal = Pick<
+	OsCollaborationProposalRow,
+	"content" | "baseRevisionId" | "baseRevision"
+>;
 
 /** Compare every intervening revision, including changes later reverted. */
 async function rebaseStaleAppProposal(
@@ -377,11 +382,7 @@ async function rebaseStaleAppProposal(
 	proposal: OsCollaborationProposalRow,
 	currentRevisionId: string,
 ): Promise<
-	| Pick<
-			OsCollaborationProposalRow,
-			"content" | "baseRevisionId" | "baseRevision"
-	  >
-	| StaleProposalResult
+	RebasedAppProposal | (StaleProposalResult & { conflictingPaths?: string[] })
 > {
 	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
 	const osGadgetCode = coreTable(db, d1OsGadgetCode);
@@ -460,25 +461,30 @@ async function rebaseStaleAppProposal(
 	}
 	const proposedManifestChanged =
 		manifestText(base) !== manifestText(draft.data);
-	if (
-		proposedFiles.some((name) => mainlineFiles.has(name)) ||
-		(proposedManifestChanged && mainlineManifestChanged)
-	)
-		return stale;
+	const conflictingPaths = proposedFiles.filter((name) =>
+		mainlineFiles.has(name),
+	);
+	if (proposedManifestChanged && mainlineManifestChanged)
+		conflictingPaths.push("manifest.json");
+	if (conflictingPaths.length)
+		return { ...stale, conflictingPaths: conflictingPaths.sort() };
 	const files = { ...latest.files };
 	for (const name of proposedFiles) {
 		if (Object.hasOwn(draft.data.files, name))
 			files[name] = draft.data.files[name]!;
 		else delete files[name];
 	}
+	const rebased = OsAppDraftContentSchema.safeParse({
+		...draft.data,
+		conflictingPaths: undefined,
+		manifest: proposedManifestChanged ? draft.data.manifest : latest.manifest,
+		files,
+	});
+	if (!rebased.success) return stale;
 	return {
 		baseRevisionId: current.id,
 		baseRevision: current.revision,
-		content: JSON.stringify({
-			...draft.data,
-			manifest: proposedManifestChanged ? draft.data.manifest : latest.manifest,
-			files,
-		}),
+		content: JSON.stringify(rebased.data),
 	};
 }
 
@@ -541,7 +547,7 @@ async function decideOsCollaborationProposalUnannounced(
 					proposal,
 					gadget.currentRevisionId,
 				);
-				if ("reason" in rebased) return rebased;
+				if ("reason" in rebased) return { reason: rebased.reason };
 				acceptance = rebased;
 			}
 			// Mainline and a concurrent rebase must still match the snapshots read above.
@@ -692,6 +698,7 @@ async function mergeOsCollaborationProposalUnannounced(
 		};
 	},
 	commitOutput?: CommitCollaborationOutput,
+	catchUp?: { from: OsCollaborationProposalRow; to: RebasedAppProposal },
 ): Promise<MergeOsCollaborationProposalResult> {
 	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const osGadgets = coreTable(db, d1OsGadgets);
@@ -705,7 +712,14 @@ async function mergeOsCollaborationProposalUnannounced(
 		!proposal ||
 		(proposal.status !== "accepted" &&
 			!(proposal.documentType === "output" && proposal.status === "merged")) ||
-		proposal.sequence !== params.expectedSequence
+		proposal.sequence !== params.expectedSequence ||
+		(catchUp &&
+			(proposal.baseRevisionId !== catchUp.from.baseRevisionId ||
+				proposal.content !== catchUp.from.content ||
+				proposal.decidedAt !== catchUp.from.decidedAt ||
+				proposal.decidedById !== catchUp.from.decidedById ||
+				proposal.decidedByKind !== catchUp.from.decidedByKind ||
+				proposal.decisionEvidenceRefs !== catchUp.from.decisionEvidenceRefs))
 	) {
 		return { ok: false, reason: "proposal_conflict" };
 	}
@@ -719,10 +733,20 @@ async function mergeOsCollaborationProposalUnannounced(
 	);
 
 	if (proposal.documentType === "gadget") {
-		const { manifest, code } = splitGadgetProposalContent(proposal.content);
+		const rebased = catchUp?.to;
+		const publishing = rebased ?? proposal;
+		const draftFence = and(
+			proposalFence,
+			eq(osCollaborationProposals.baseRevisionId, proposal.baseRevisionId),
+			eq(osCollaborationProposals.content, proposal.content),
+			catchUp && proposal.decidedAt
+				? eq(osCollaborationProposals.decidedAt, proposal.decidedAt)
+				: undefined,
+		);
+		const { manifest, code } = splitGadgetProposalContent(publishing.content);
 		assertOsGadgetManifestRenders(manifest);
 		const draft = code
-			? OsAppDraftContentSchema.safeParse(JSON.parse(proposal.content))
+			? OsAppDraftContentSchema.safeParse(JSON.parse(publishing.content))
 			: null;
 		const sourceBlueprintRevisionId = draft?.success
 			? draft.data.sourceBlueprintRevisionId
@@ -752,10 +776,9 @@ async function mergeOsCollaborationProposalUnannounced(
 						id: sql<string>`${params.revisionId}`.as("id"),
 						organizationId: osCollaborationProposals.organizationId,
 						gadgetId: osCollaborationProposals.documentId,
-						revision:
-							sql<number>`${osCollaborationProposals.baseRevision} + 1`.as(
-								"revision",
-							),
+						revision: sql<number>`${publishing.baseRevision + 1}`.as(
+							"revision",
+						),
 						manifest: sql<string>`${manifest}`.as("manifest"),
 						sourceArtifactRef: sql<string | null>`null`.as(
 							"source_artifact_ref",
@@ -776,13 +799,11 @@ async function mergeOsCollaborationProposalUnannounced(
 								osCollaborationProposals.organizationId,
 							),
 							eq(osGadgets.workspaceId, osCollaborationProposals.workspaceId),
-							eq(
-								osGadgets.currentRevisionId,
-								osCollaborationProposals.baseRevisionId,
-							),
+							catchUp ? eq(osGadgets.status, "active") : undefined,
+							eq(osGadgets.currentRevisionId, publishing.baseRevisionId),
 						),
 					)
-					.where(proposalFence),
+					.where(draftFence),
 			)
 			.returning();
 		const advancePointer = db
@@ -815,13 +836,14 @@ async function mergeOsCollaborationProposalUnannounced(
 				and(
 					eq(osGadgets.id, proposal.documentId),
 					eq(osGadgets.organizationId, params.organizationId),
-					eq(osGadgets.currentRevisionId, proposal.baseRevisionId),
+					eq(osGadgets.currentRevisionId, publishing.baseRevisionId),
 					revisionWritten,
 				),
 			);
 		const settle = db
 			.update(osCollaborationProposals)
 			.set({
+				...(rebased ? { ...rebased, sequence: proposal.sequence + 1 } : {}),
 				status: "merged",
 				mergeRationale: params.rationale,
 				mergeEvidenceRefs: params.evidenceRefs,
@@ -829,10 +851,10 @@ async function mergeOsCollaborationProposalUnannounced(
 				mergedById: params.mergedById,
 				mergedAt: now,
 				resultRevisionId: params.revisionId,
-				resultRevision: proposal.baseRevision + 1,
+				resultRevision: publishing.baseRevision + 1,
 				updatedAt: now,
 			})
-			.where(and(proposalFence, pointerAdvanced))
+			.where(and(draftFence, pointerAdvanced))
 			.returning();
 		// The code statements select from the revision just written, so they land
 		// only when the fenced revision insert did: one batch, no half-recorded app.
@@ -993,6 +1015,132 @@ async function mergeOsCollaborationProposalUnannounced(
 		: { ok: false, reason: "proposal_conflict" };
 }
 
+export interface AppDraftCatchUpHooks {
+	canPublish?: (content: OsAppDraftContent) => Promise<boolean>;
+	onPublished?: (proposal: OsCollaborationProposalRow) => Promise<void>;
+}
+
+/** Reconcile against the latest pointer; a publish may itself advance it. */
+export async function catchUpOsAppDrafts(
+	db: DbQueryClient,
+	scope: { organizationId: string; workspaceId: string; gadgetId: string },
+	hooks: AppDraftCatchUpHooks = {},
+): Promise<void> {
+	const gadgets = coreTable(db, d1OsGadgets);
+	const proposals = coreTable(db, d1OsCollaborationProposals);
+	const gadgetScope = and(
+		eq(gadgets.id, scope.gadgetId),
+		eq(gadgets.organizationId, scope.organizationId),
+		eq(gadgets.workspaceId, scope.workspaceId),
+		eq(gadgets.status, "active"),
+	);
+	for (;;) {
+		const [gadget] = await db
+			.select({ currentRevisionId: gadgets.currentRevisionId })
+			.from(gadgets)
+			.where(gadgetScope);
+		const currentId = gadget?.currentRevisionId;
+		if (!currentId) break;
+		const waiting = await db
+			.select()
+			.from(proposals)
+			.where(
+				and(
+					eq(proposals.organizationId, scope.organizationId),
+					eq(proposals.workspaceId, scope.workspaceId),
+					eq(proposals.documentType, "gadget"),
+					eq(proposals.documentId, scope.gadgetId),
+					inArray(proposals.status, ["accepted", "open"]),
+					ne(proposals.baseRevisionId, currentId),
+				),
+			)
+			.orderBy(
+				asc(proposals.status),
+				asc(proposals.decidedAt),
+				asc(proposals.id),
+			);
+		let refresh = false;
+		for (const proposal of waiting) {
+			const draft = OsAppDraftContentSchema.safeParse(
+				JSON.parse(proposal.content),
+			);
+			if (!draft.success) continue;
+			const rebased = await rebaseStaleAppProposal(db, proposal, currentId);
+			let update: Partial<RebasedAppProposal>;
+			if ("reason" in rebased) {
+				const paths = rebased.conflictingPaths;
+				if (
+					!paths ||
+					JSON.stringify(paths) === JSON.stringify(draft.data.conflictingPaths)
+				)
+					continue;
+				update = {
+					content: JSON.stringify({ ...draft.data, conflictingPaths: paths }),
+				};
+			} else {
+				const content = OsAppDraftContentSchema.parse(
+					JSON.parse(rebased.content),
+				);
+				if (
+					proposal.status === "accepted" &&
+					proposal.decidedByKind &&
+					proposal.decidedById &&
+					!Object.values(content.files).some(hasAppConflictMarkers)
+				) {
+					// Leave the old base in place if the combined source cannot be
+					// validated. The approval and original edits remain intact.
+					if (hooks.canPublish && !(await hooks.canPublish(content))) continue;
+					const merged = await mergeOsCollaborationProposalUnannounced(
+						db,
+						{
+							...scope,
+							proposalId: proposal.id,
+							expectedSequence: proposal.sequence,
+							revisionId: crypto.randomUUID(),
+							rationale: `Published automatically after catching up to version ${rebased.baseRevision}, using the existing approval.`,
+							evidenceRefs: proposal.decisionEvidenceRefs,
+							mergedByKind: proposal.decidedByKind,
+							mergedById: proposal.decidedById,
+						},
+						undefined,
+						{ from: proposal, to: rebased },
+					);
+					if (merged.ok) await hooks.onPublished?.(merged.proposal);
+					refresh = true;
+					break;
+				}
+				update = rebased;
+			}
+			const [updated] = await db
+				.update(proposals)
+				.set({
+					...update,
+					sequence: proposal.sequence + 1,
+					updatedAt: new Date().toISOString(),
+				})
+				.where(
+					and(
+						eq(proposals.id, proposal.id),
+						eq(proposals.organizationId, scope.organizationId),
+						eq(proposals.sequence, proposal.sequence),
+						eq(proposals.status, proposal.status),
+						eq(proposals.baseRevisionId, proposal.baseRevisionId),
+						eq(proposals.content, proposal.content),
+						sql`exists (select 1 from ${gadgets} where ${gadgetScope}
+						and ${gadgets.currentRevisionId} = ${currentId})`,
+					),
+				)
+				.returning({ id: proposals.id });
+			if (!updated) {
+				refresh = true;
+				break;
+			}
+		}
+		if (!refresh) break;
+	}
+	await announceOsWorkspaceChange(db, scope.workspaceId, "drafts");
+}
+
 export async function mergeOsCollaborationProposal(
 	db: DbQueryClient,
 	params: OsCollaborationProposalScope & {
@@ -1010,6 +1158,7 @@ export async function mergeOsCollaborationProposal(
 		};
 	},
 	commitOutput?: CommitCollaborationOutput,
+	catchUpHooks?: AppDraftCatchUpHooks,
 ): Promise<MergeOsCollaborationProposalResult> {
 	const result = await mergeOsCollaborationProposalUnannounced(
 		db,
@@ -1017,11 +1166,17 @@ export async function mergeOsCollaborationProposal(
 		commitOutput,
 	);
 	if (result.ok) {
-		await announceOsWorkspaceChange(
-			db,
-			result.proposal.workspaceId,
-			result.proposal.documentType === "gadget" ? "drafts" : "proposals",
-		);
+		const { organizationId, workspaceId, documentType, documentId } =
+			result.proposal;
+		if (documentType === "gadget") {
+			await catchUpOsAppDrafts(
+				db,
+				{ organizationId, workspaceId, gadgetId: documentId },
+				catchUpHooks,
+			);
+		} else {
+			await announceOsWorkspaceChange(db, workspaceId, "proposals");
+		}
 	}
 	return result;
 }

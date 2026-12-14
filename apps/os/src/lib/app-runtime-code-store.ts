@@ -6,6 +6,7 @@ import type {
 	AppRuntimeCode,
 	AppRuntimeFiles,
 } from "@tedix/api-contract/schemas/os-app-runtime";
+import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 /**
@@ -26,6 +27,10 @@ const MAX_STORED = 24;
 const MAX_KNOWN = 32;
 
 export type AppRuntimeLoadedCode = AppRuntimeCode & { files: AppRuntimeFiles };
+type AppRuntimeCodeRead<Code> = {
+	code: Code | null;
+	manifest?: OsGadgetManifest;
+};
 
 const memory = new Map<string, AppRuntimeFiles>();
 
@@ -109,22 +114,24 @@ async function storeFiles(
 export async function loadAppRuntimeCode(
 	read: (
 		knownFilesSha256: string[] | undefined,
-	) => Promise<{ code: AppRuntimeCode | null }>,
-): Promise<{ code: AppRuntimeLoadedCode | null }> {
+	) => Promise<AppRuntimeCodeRead<AppRuntimeCode>>,
+): Promise<AppRuntimeCodeRead<AppRuntimeLoadedCode>> {
 	const known = await knownAppRuntimeFiles();
-	const { code } = await read(known.length > 0 ? known : undefined);
+	const { code, ...revision } = await read(
+		known.length > 0 ? known : undefined,
+	);
 	if (!code) return { code: null };
 	if (code.files) {
 		await storeFiles(code.filesSha256, code.files);
-		return { code: { ...code, files: code.files } };
+		return { ...revision, code: { ...code, files: code.files } };
 	}
 	const files = await readStoredFiles(code.filesSha256);
-	if (files) return { code: { ...code, files } };
+	if (files) return { ...revision, code: { ...code, files } };
 	// The copy went away between listing and reading it: ask for the files.
-	const fresh = (await read(undefined)).code;
+	const { code: fresh, ...freshRevision } = await read(undefined);
 	if (!fresh?.files) return { code: null };
 	await storeFiles(fresh.filesSha256, fresh.files);
-	return { code: { ...fresh, files: fresh.files } };
+	return { ...freshRevision, code: { ...fresh, files: fresh.files } };
 }
 
 /**

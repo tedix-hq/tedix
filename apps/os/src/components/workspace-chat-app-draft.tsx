@@ -52,7 +52,7 @@ export function WorkspaceChatAppDraft({
 		...appRuntimeCodeQueryOptions(
 			workspaceId,
 			draft.appId,
-			draft.baseRevisionId,
+			proposal?.baseRevisionId ?? draft.baseRevisionId,
 		),
 		enabled: review,
 	});
@@ -61,7 +61,7 @@ export function WorkspaceChatAppDraft({
 		base.data?.code && content
 			? appDraftFileChanges(
 					{
-						manifest: content.manifest,
+						manifest: base.data.manifest,
 						files: base.data.code.files,
 					},
 					content,

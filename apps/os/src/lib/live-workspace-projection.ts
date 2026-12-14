@@ -126,6 +126,7 @@ function workspacePrefixQueryKeys(workspaceId: string): QueryKey[] {
 	const input = { workspaceId };
 	return [
 		osQueryKeys.workApps(),
+		osQuery.osWorkspaces.gadgets.get.key({ type: "query", input }),
 		osQuery.osCollaborators.access.key({ type: "query", input }),
 		workspaceCollaboratorsQueryOptions(workspaceId).queryKey,
 		osQuery.osWorkspaces.collaboration.list.key({ type: "query", input }),

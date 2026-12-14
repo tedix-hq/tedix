@@ -1071,6 +1071,8 @@ export const OsAppDraftContentSchema = z.strictObject({
 	manifest: OsGadgetManifestSchema,
 	files: AppRuntimeFilesSchema,
 	sourceBlueprintRevisionId: z.string().uuid().optional(),
+	/** Paths also edited in a published version since this draft's base. */
+	conflictingPaths: z.array(z.string()).optional(),
 	/** Set when a workspace chat took this change over from where it was made. */
 	takenOver: z
 		.strictObject({

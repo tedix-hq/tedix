@@ -227,7 +227,11 @@ export const saveDraft = author.saveDraft.handler(
 		);
 		// A saved edit never sets the blueprint release pin; a rebased
 		// blueprint draft keeps the one the server recorded.
-		const { sourceBlueprintRevisionId: _clientPin, ...draft } = input.content;
+		const {
+			sourceBlueprintRevisionId: _clientPin,
+			conflictingPaths: _clientConflicts,
+			...draft
+		} = input.content;
 		const content = JSON.stringify(draft);
 		if (input.proposalId) {
 			await requireDraft(
