@@ -4886,6 +4886,7 @@ export class WorkRunner {
 						runner: receipt.session!.split(":")[0]!,
 						kind: "supervisor_kill",
 						at: new Date().toISOString(),
+						workItemId: receipt.itemId,
 					});
 				try {
 					process.kill(-receipt.pid, "SIGTERM");

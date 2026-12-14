@@ -52,6 +52,7 @@ const ReliabilityJournalSchema = z.object({
 				runner: z.string().min(1).max(64),
 				kind: z.enum(["held", "supervisor_kill"]),
 				at: z.iso.datetime(),
+				workItemId: z.string().max(300).optional(),
 			}),
 		)
 		.max(10_000),
@@ -507,11 +508,30 @@ export function dispatcherReliability(
 		else row.supervisorKills++;
 		runners.set(event.runner, row);
 	}
+	const recentKills = parsed.data.events
+		.filter((event) => {
+			const at = Date.parse(event.at);
+			return (
+				event.kind === "supervisor_kill" &&
+				at >= now - RELIABILITY_WINDOW_MS &&
+				at <= now
+			);
+		})
+		.slice(-20)
+		.map((event) => ({
+			at: event.at,
+			runner: event.runner,
+			attemptId: event.id,
+			...(event.workItemId && UUID_RE.test(event.workItemId)
+				? { workItemId: event.workItemId }
+				: {}),
+		}));
 	return {
 		coverageStartedAt: parsed.data.coverageStartedAt,
 		windowStartedAt: new Date(now - RELIABILITY_WINDOW_MS).toISOString(),
 		observedAt: new Date(now).toISOString(),
 		runners: [...runners.values()],
+		...(recentKills.length ? { recentKills } : {}),
 	};
 }
 

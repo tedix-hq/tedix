@@ -179,6 +179,18 @@ export const DispatcherReliabilitySchema = z
 				}),
 			)
 			.max(100),
+		/** The newest runs the runner stopped, with the Work they belonged to. */
+		recentKills: z
+			.array(
+				z.object({
+					at: z.iso.datetime(),
+					runner: z.string().trim().min(1).max(64),
+					attemptId: z.string().min(1).max(300),
+					workItemId: z.uuid().optional(),
+				}),
+			)
+			.max(20)
+			.optional(),
 	})
 	.refine(
 		(value) =>
@@ -343,6 +355,7 @@ export const SupervisorMachineEventsSchema = z.object({
 			z.object({
 				repo: z.string().trim().min(1).max(64),
 				waiting: z.number().int().min(0).max(10_000),
+				oldestWaitingSince: z.iso.datetime().nullable().optional(),
 				holderSince: z.iso.datetime().nullable(),
 				lastTrainFinishedAt: z.iso.datetime().nullable(),
 				failedGatesLastHour: z.number().int().min(0).max(10_000),
@@ -429,6 +442,8 @@ export const DispatcherHealthReportSchema = z.object({
 	ageSeconds: z.number().int().nonnegative(),
 	staleAfterSeconds: z.number().int().positive(),
 	stale: z.boolean(),
+	/** Stale while its machine still reports: the supervisor no longer runs it. */
+	retired: z.boolean().optional(),
 });
 
 export const ListDispatcherHealthResultSchema = z.object({

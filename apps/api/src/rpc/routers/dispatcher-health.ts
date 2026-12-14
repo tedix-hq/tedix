@@ -109,6 +109,23 @@ function toReport(
 	};
 }
 
+/**
+ * A stale lane whose machine still sends fresh reports was retired: its
+ * supervisor no longer runs it. A stale lane on a silent machine may still be
+ * live, so it stays `retired: false`.
+ */
+function withRetiredLanes<T extends { reporterId: string; stale: boolean }>(
+	reports: T[],
+): (T & { retired: boolean })[] {
+	const reporting = new Set(
+		reports.filter((row) => !row.stale).map((row) => row.reporterId),
+	);
+	return reports.map((row) => ({
+		...row,
+		retired: row.stale && reporting.has(row.reporterId),
+	}));
+}
+
 const reportProcedure = os.report
 	.use(withAuthorization("tedis:update", "work:write"))
 	.handler(async ({ input, context }) => {
@@ -711,7 +728,9 @@ export const listDispatcherHealthProcedure = os.list
 					? []
 					: listRunnerPolicyRevisions(context.db, orgId, 1),
 			]);
-		const reports = rows.map((row) => toReport(row, now, staleAfterSeconds));
+		const reports = withRetiredLanes(
+			rows.map((row) => toReport(row, now, staleAfterSeconds)),
+		);
 		const fresh = reports.filter(
 			(row) =>
 				!row.stale &&

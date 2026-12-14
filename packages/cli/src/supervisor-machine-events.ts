@@ -109,10 +109,18 @@ function pushQueues(env: NodeJS.ProcessEnv, now: number) {
 		const queueDir = join(common, "push-queue");
 		if (!existsSync(queueDir)) continue;
 		try {
-			const waiting = readdirSync(queueDir).filter((name) => {
+			const tickets = readdirSync(queueDir).filter((name) => {
 				const pid = Number(name.split("-")[1]);
 				return Number.isInteger(pid) && pid > 0 && processAlive(pid);
-			}).length;
+			});
+			const waiting = tickets.length;
+			// A ticket name starts with its arrival time; zero marks a priority push.
+			const arrivals = tickets
+				.map((name) => Number(name.split("-")[0]))
+				.filter((at) => Number.isFinite(at) && at > 0);
+			const oldestWaitingSince = arrivals.length
+				? new Date(Math.min(...arrivals)).toISOString()
+				: null;
 			const holder = lastJsonLine(join(common, "push-queue.lock"));
 			const holderSince =
 				typeof holder?.pid === "number" &&
@@ -138,6 +146,7 @@ function pushQueues(env: NodeJS.ProcessEnv, now: number) {
 			queues.push({
 				repo: repo.slice(0, 64),
 				waiting,
+				oldestWaitingSince,
 				holderSince,
 				lastTrainFinishedAt:
 					typeof train?.finishedAt === "number"
