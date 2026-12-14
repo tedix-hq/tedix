@@ -55,7 +55,6 @@ import {
 	routeModelName,
 	t3ProviderKey,
 } from "@tedix/api-contract/utils/routing-route";
-import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import {
 	effectiveProviders,
 	gatewayCodingRoute,
@@ -124,8 +123,6 @@ import { ruleFor } from "./lane-route-pool";
 import {
 	executorBackoff,
 	describePace,
-	nearLimitFor,
-	withPreviousUsage,
 	type AttemptQuotaSample,
 	type ExecutorBudgets,
 } from "./scheduler-pacing";
@@ -135,7 +132,6 @@ import {
 	cachedExecutorProbe,
 	probeExecutorVersion,
 } from "./lane-executor-probe";
-import { toolAvailability } from "./scheduler-placement-command";
 import { runnerOnMenu } from "./runner-policy-client";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import { AgentRuntime } from "./agent-runtime";
@@ -146,7 +142,6 @@ import { UUID_RE } from "./work-identity";
 import { devinAvailability, isDevinSessionBusy } from "./devin-lane-thread";
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
-import { reapLaneProcess } from "./lane-process-recovery";
 import type { MachineRunReservation } from "./scheduler-admission";
 import {
 	runnersForWork,
@@ -190,26 +185,17 @@ import {
 	saveLoginRecovery,
 } from "./login-recovery";
 import {
-	recordDispatcherAdmissionPoll,
-	recordDispatcherIdle,
-	recordDispatcherHold,
-	peerDispatcherIdentityApprovals,
 	readDispatcherIdentityApprovals,
 	recordDispatcherIdentityApprovals,
 	recordT3Name,
 	recordT3Problem,
-	observeDispatcherSkip,
 	recordDispatcherSkips,
 	type DispatcherSkipObservation,
 	recordDispatcherNextCheck,
 	recordDispatcherReliability,
 	type LocalDispatcherHealth,
 } from "./dispatcher-health";
-import {
-	observeUnavailableRunners,
-	idleReason,
-	type UnavailableRunner,
-} from "./lane-idle";
+import { type UnavailableRunner } from "./lane-idle";
 import {
 	type WorkAttempt,
 	MAX_FOLLOW_UP_TURNS,
@@ -223,16 +209,11 @@ import {
 	RestartResumeFallback,
 	runnerFailure,
 	type Receipt,
-	laneNotBefore,
 	notBeforeRetryAt,
 	isSharedDeferral,
-	savedAdmissionReasons,
-	isNotBeforeDeferral,
-	missingExecutorCapability,
 	admissionRetryAt,
 	hasLandedUnverifiedResult,
 	ownerRenewalNote,
-	laneHoldReason,
 	readReceipt,
 	readLaneReceipts,
 	hasSettledOutcome,
@@ -240,12 +221,8 @@ import {
 	isSettlementOutcome,
 	receiptCostMicros,
 	type OpenCodeTerminalEvidence,
-	readOpenCodeTerminalEvidence,
 	attemptEnded,
-	resumableAfterRestart,
 	receiptSessionExecutor,
-	hasRetiredQuestion,
-	nativePreparationTimedOut,
 	orphanStopNote,
 } from "./lane-receipts";
 import {
@@ -261,11 +238,9 @@ import {
 	requiredRepository,
 	assignedExecutor,
 	isLocalAssignment,
-	matchesLaneAssignment,
 	leaseMayBeLive,
 	revisionDispatchSkip,
 	dispatchSkip,
-	liveDispatchSkip,
 	FAILOVER_WAIT_MS,
 	keepsItsTool,
 	unavailableDetail,
@@ -314,21 +289,17 @@ import {
 	createLaneServeLifecycle,
 	runServeLifecycle,
 } from "./lane-serve-lifecycle";
+import { readGatewayState } from "./tick-gateway-reads";
+import { takeOverRetainedRuns } from "./tick-takeover";
+import { admitListedWork, RunnerIdentityApprovalError } from "./tick-admission";
+import { deliverRetainedRecords } from "./tick-delivery";
 
-class RunnerIdentityApprovalError extends Error {}
-
-/** How often an `--accept-proposed` dispatcher sweeps proposals. */
-const PROPOSAL_SWEEP_INTERVAL_MS = 5 * 60_000;
 /**
  * How long a per-item answer that kept the item waiting stands before the
  * dispatcher reads that item again. Every lane shares one login's gateway
  * budget, so a wait that cannot end this pass must not cost a read each pass.
  */
 const HELD_ITEM_RECHECK_MS = 5 * 60_000;
-/** A pass with this many failed item checks stops: the fault is likely shared. */
-const PASS_ITEM_FAILURE_LIMIT = 3;
-/** When an item whose check failed is checked again; later passes skip it until then. */
-const ITEM_FAILURE_RECHECK_MS = 60_000;
 /** A deferred wait with no declared recheck time is revisited after this delay. */
 const DEFERRED_RETRY_MS = 60 * 60_000;
 /**
@@ -1151,1358 +1122,242 @@ export class WorkRunner {
 		}
 	}
 
+	private tickGatewayHost() {
+		const runner = this;
+		return {
+			log: this.log,
+			deps: this.deps,
+			options: this.options,
+			directory: this.directory,
+			ownerEnv: this.ownerEnv,
+			events: this.events,
+			rules: this.rules,
+			routing: this.routing,
+			offers: this.offers,
+			availability: this.availability,
+			slowProbes: this.slowProbes,
+			configuredProbes: this.configuredProbes,
+			get budgets() {
+				return runner.budgets;
+			},
+			get policy() {
+				return runner.policy;
+			},
+			get health() {
+				return runner.health;
+			},
+			set health(value) {
+				runner.health = value;
+			},
+			get healthCheckedAt() {
+				return runner.healthCheckedAt;
+			},
+			set healthCheckedAt(value) {
+				runner.healthCheckedAt = value;
+			},
+			get unavailable() {
+				return runner.unavailable;
+			},
+			set unavailable(value) {
+				runner.unavailable = value;
+			},
+			get peerIdentityApprovals() {
+				return runner.peerIdentityApprovals;
+			},
+			set peerIdentityApprovals(value) {
+				runner.peerIdentityApprovals = value;
+			},
+			cooldownUntil: this.cooldownUntil.bind(this),
+			resumeIdentityApprovals: this.resumeIdentityApprovals.bind(this),
+			devinStatus: this.devinStatus.bind(this),
+			t3Availability: this.t3Availability.bind(this),
+			saveBudgets: this.saveBudgets.bind(this),
+		};
+	}
+	private tickTakeoverHost() {
+		const runner = this;
+		return {
+			log: this.log,
+			call: this.call,
+			admission: this.admission,
+			leases: this.leases,
+			availability: this.availability,
+			get budgets() {
+				return runner.budgets;
+			},
+			directory: this.directory,
+			ownerEnv: this.ownerEnv,
+			get policy() {
+				return runner.policy;
+			},
+			offers: this.offers,
+			attemptQuota: this.attemptQuota,
+			preparing: this.preparing,
+			running: this.running,
+			recheckAfter: this.recheckAfter,
+			releasedAttempts: this.releasedAttempts,
+			settlementChecked: this.settlementChecked,
+			settlement: this.settlement,
+			get stopping() {
+				return runner.stopping;
+			},
+			path: this.path.bind(this),
+			save: this.save.bind(this),
+			holdRecheck: this.holdRecheck.bind(this),
+			scanReceipts: this.scanReceipts.bind(this),
+			recordUnpushedCommits: this.recordUnpushedCommits.bind(this),
+			recoverOrphan: this.recoverOrphan.bind(this),
+			recoverPendingTurnEnd: this.recoverPendingTurnEnd.bind(this),
+			resumeAfterRestart: this.resumeAfterRestart.bind(this),
+			stopExpiredT3: this.stopExpiredT3.bind(this),
+			stopForResume: this.stopForResume.bind(this),
+			reconcileOpenCodeTerminalEvidence:
+				this.reconcileOpenCodeTerminalEvidence.bind(this),
+		};
+	}
+	private tickAdmissionHost() {
+		const runner = this;
+		return {
+			log: this.log,
+			logSkipped: this.logSkipped.bind(this),
+			call: this.call,
+			deps: this.deps,
+			options: this.options,
+			directory: this.directory,
+			events: this.events,
+			admission: this.admission,
+			availability: this.availability,
+			offers: this.offers,
+			placement: this.placement,
+			proof: this.proof,
+			maintenance: this.maintenance,
+			running: this.running,
+			preparing: this.preparing,
+			awaitingCleanup: this.awaitingCleanup,
+			delegated: this.delegated,
+			itemFailureHolds: this.itemFailureHolds,
+			recheckAfter: this.recheckAfter,
+			revisionSkips: this.revisionSkips,
+			settlementChecked: this.settlementChecked,
+			get previousSkips() {
+				return runner.previousSkips;
+			},
+			get coordinatorSample() {
+				return runner.coordinatorSample;
+			},
+			get admissionClosed() {
+				return runner.admissionClosed;
+			},
+			get isCoordinated() {
+				return runner.isCoordinated;
+			},
+			get policy() {
+				return runner.policy;
+			},
+			get stopping() {
+				return runner.stopping;
+			},
+			path: this.path.bind(this),
+			save: this.save.bind(this),
+			cooldownUntil: this.cooldownUntil.bind(this),
+			acceptedProject: this.acceptedProject.bind(this),
+			availableRepository: this.availableRepository.bind(this),
+			devinStatus: this.devinStatus.bind(this),
+			failOver: this.failOver.bind(this),
+			heldRunState: this.heldRunState.bind(this),
+			holdFailedItem: this.holdFailedItem.bind(this),
+			holdRecheck: this.holdRecheck.bind(this),
+			identityApproval: this.identityApproval.bind(this),
+			needsProjectFolder: this.needsProjectFolder.bind(this),
+			pollRevisionSkip: this.pollRevisionSkip.bind(this),
+			reassignRoutedWork: this.reassignRoutedWork.bind(this),
+			releaseWaits: this.releaseWaits.bind(this),
+			requestDelegation: this.requestDelegation.bind(this),
+			retrySettlement: this.retrySettlement.bind(this),
+			selectAuto: this.selectAuto.bind(this),
+		};
+	}
+	private tickDeliveryHost() {
+		const runner = this;
+		return {
+			log: this.log,
+			call: this.call,
+			options: this.options,
+			directory: this.directory,
+			events: this.events,
+			maintenance: this.maintenance,
+			running: this.running,
+			preparing: this.preparing,
+			get admissionClosed() {
+				return runner.admissionClosed;
+			},
+			get isCoordinated() {
+				return runner.isCoordinated;
+			},
+			get policy() {
+				return runner.policy;
+			},
+			get stopping() {
+				return runner.stopping;
+			},
+			get coordinatorSample() {
+				return runner.coordinatorSample;
+			},
+			set coordinatorSample(value) {
+				runner.coordinatorSample = value;
+			},
+			get proposalsSweptAt() {
+				return runner.proposalsSweptAt;
+			},
+			set proposalsSweptAt(value) {
+				runner.proposalsSweptAt = value;
+			},
+			get reconciliationCursor() {
+				return runner.reconciliationCursor;
+			},
+			set reconciliationCursor(value) {
+				runner.reconciliationCursor = value;
+			},
+			acceptedProject: this.acceptedProject.bind(this),
+			availableRepository: this.availableRepository.bind(this),
+			acceptProposedWork: this.acceptProposedWork.bind(this),
+			reconcileRetained: this.reconcileRetained.bind(this),
+			recordHold: this.recordHold.bind(this),
+			recordNotBefore: this.recordNotBefore.bind(this),
+			takeIdleWork: this.takeIdleWork.bind(this),
+		};
+	}
 	private async runTick(
 		skips: Map<string, DispatcherSkipObservation>,
 		observedAt: string,
 	) {
-		const observeSkip = (
-			item: DispatchItem,
-			reason: string,
-			retryAt?: string | number | null,
-		) => {
-			if (
-				item.disposition !== "accepted" ||
-				!matchesLaneAssignment(item, this.options.executor)
-			)
-				return;
-			skips.set(
-				item.id,
-				observeDispatcherSkip(
-					item,
-					reason,
-					observedAt,
-					this.previousSkips.get(item.id),
-					retryAt,
-				),
-			);
-		};
-		const deferItemRead = (
-			item: DispatchItem,
-			event: string,
-			error: unknown,
-			retryAt?: number,
-		) => {
-			const reason = String(error);
-			observeSkip(item, reason, retryAt);
-			this.log(event, item.id, reason);
-		};
 		if (this.stopping || (await this.deps.darkWake())) {
 			this.log("deferred", undefined, "Stopping or macOS dark wake");
 			return;
 		}
 		await this.leases.bridgeLeftLeases();
 		if (await this.holdForLogin()) return;
-		// A read started now only queues behind the machine-wide gateway
-		// cooldown, and each queued read joins the burst that renews it.
-		const cooldownUntil = this.cooldownUntil();
-		if (cooldownUntil > Date.now()) {
-			this.log(
-				"deferred",
-				undefined,
-				`Gateway rate limit for this login until ${new Date(cooldownUntil).toISOString()}`,
-			);
-			return;
-		}
-		await this.rules.declare();
-		await this.routing.refresh();
-		this.events.idleItems.clear();
-		this.peerIdentityApprovals = peerDispatcherIdentityApprovals(
-			this.directory,
-			this.options.scope,
+		if (!(await readGatewayState(this.tickGatewayHost()))) return;
+		const { retained, blockers, diskHold } = await takeOverRetainedRuns(
+			this.tickTakeoverHost(),
 		);
-		await this.resumeIdentityApprovals();
-		if (Date.now() - this.healthCheckedAt >= 60_000) {
-			this.health = this.deps.health(this.ownerEnv);
-			this.healthCheckedAt = Date.now();
-			this.unavailable = observeUnavailableRunners(
-				this.health,
-				this.unavailable,
-				{
-					workspace:
-						this.options.scope[this.options.scope.indexOf("--workspace") + 1]!,
-					organization:
-						this.options.scope[
-							this.options.scope.indexOf("--organization") + 1
-						]!,
-				},
-				Date.now(),
-				policyExecutors(this.policy),
-			);
-		}
-		const observed = await this.deps.budgets(this.policy, this.ownerEnv);
-		await Promise.all(
-			policyExecutors(this.policy).map(async (executor) => {
-				const definition = configuredExecutor(this.policy, executor);
-				const traits = agentTraits(executor);
-				let probe =
-					traits.probeKind === "hosted"
-						? await this.t3Availability(executor)
-						: traits.probeKind === "remote-workspace"
-							? this.offers.tediStatus()
-							: definition
-								? await this.configuredProbes(definition.command[0])
-								: await this.deps.available(executor);
-				const slow = probe.slow ?? (probe.transient ? probe.reason : undefined);
-				if (!slow) this.slowProbes.delete(executor);
-				else if (!this.slowProbes.has(executor)) {
-					this.slowProbes.add(executor);
-					this.log("executor-probe-slow", undefined, slow);
-				}
-				if (
-					traits.requiresSandboxStatusCheck &&
-					probe.available &&
-					(this.options.executor === executor ||
-						this.options.executor === "any-local")
-				) {
-					const status = await this.devinStatus();
-					if (!status.available)
-						probe = { available: false, reason: status.reason };
-				}
-				// Discovered models are offered, and preflighted, like configured ones.
-				if (traits.modelCatalog && probe.available)
-					await this.routing.readModelCatalog(executor);
-				if (
-					this.options.executor === executor ||
-					this.options.executor === "any-local"
-				) {
-					probe = await this.offers.checkPreflight(executor, probe);
-				}
-				this.availability[executor] = probe;
-				const prior = this.budgets[executor];
-				const observedUsage = observed[executor];
-				const reading =
-					observedUsage &&
-					(observedUsage.previousUsage
-						? observedUsage
-						: withPreviousUsage(observedUsage, prior));
-				const nearLimit = nearLimitFor(this.policy, executor);
-				// A fresh native reading still above the near-limit disproves a
-				// recorded limit backoff: the window was not spent after all.
-				// Setup and sign-in waits are not quota findings and stay.
-				const quotaDisproved =
-					prior?.backoffUntil !== undefined &&
-					prior.backoffKind === undefined &&
-					reading?.source === "native" &&
-					Date.now() - reading.observedAt <= this.policy.signalMaxAgeMs &&
-					(reading.remainingPercent ?? 0) > nearLimit;
-				this.budgets[executor] = {
-					...reading!,
-					subscriptionUse: probe.available
-						? this.offers.weeklySubscriptionUse(
-								executor,
-								traits.subscriptionUsageLedger,
-								reading,
-							)
-						: undefined,
-					...(prior?.providerBackoffs
-						? { providerBackoffs: prior.providerBackoffs }
-						: {}),
-					...(prior?.backoffUntil !== undefined && !quotaDisproved
-						? {
-								backoffUntil: prior.backoffUntil,
-								backoffStartedAt: prior.backoffStartedAt,
-								consecutiveLimits: prior.consecutiveLimits,
-								backoffKind: prior.backoffKind,
-							}
-						: {}),
-				};
-				if (quotaDisproved)
-					this.log(
-						"executor-backoff-cleared",
-						undefined,
-						`${executor}: fresh reading shows ${reading!.remainingPercent}% remaining, above the ${nearLimit}% near-limit; recorded limit backoff cleared`,
-					);
-			}),
-		);
-		this.saveBudgets();
-		// A sibling's failed native setup must also exclude idle takeover and Auto.
-		const shared = toolAvailability(
-			this.ownerEnv,
-			Date.now(),
-			{
-				root:
-					basename(dirname(this.directory)) === "dispatchers"
-						? dirname(this.directory)
-						: this.directory,
-				single: basename(dirname(this.directory)) !== "dispatchers",
-			},
-			this.policy,
-		);
-		for (const tool of shared) {
-			if (
-				!tool.available &&
-				(this.budgets[tool.executor]?.backoffUntil ?? 0) <= Date.now()
-			)
-				this.availability[tool.executor] = {
-					available: false,
-					transient: true,
-					reason: tool.description,
-				};
-		}
-		const diskHold = this.admission.diskHoldReason();
-		if (diskHold) this.log("disk-low", undefined, diskHold);
-		let offset = 0;
-		this.settlementChecked.clear();
-		const { receipts: retained, blockers } = this.scanReceipts();
-		this.attemptQuota.clear();
-		const now = Date.now();
-		this.offers.refreshCreditSpend(retained, now);
-		const recent = now - 7 * 86_400_000;
-		for (const row of retained) {
-			const model = row.routing?.configuredModel;
-			const executor = row.routing?.executor;
-			const usage = row.subscriptionUsage;
-			const price = row.pricing;
-			const finishedAt = Date.parse(row.telemetry?.finishedAt ?? "");
-			if (
-				row.phase !== "settled" ||
-				!row.attemptId ||
-				!(finishedAt >= recent) ||
-				typeof model !== "string" ||
-				typeof executor !== "string" ||
-				price?.basis !== "subscription_share" ||
-				price.windowMinutes !== 7 * 24 * 60
-			)
-				continue;
-			const measured = usage && usage.after - usage.before;
-			const windowUsd =
-				(price.monthlyPriceUsd * price.windowMinutes) / (30 * 24 * 60);
-			const percent =
-				row.subscriptionShareUsd !== undefined
-					? (100 * row.subscriptionShareUsd) / windowUsd
-					: measured;
-			if (
-				percent === undefined ||
-				!Number.isFinite(percent) ||
-				percent <= 0 ||
-				percent > 100
-			)
-				continue;
-			const key = JSON.stringify([executor, model]);
-			const samples = this.attemptQuota.get(key) ?? [];
-			samples.push({
-				percent,
-				window: usage?.window ?? price.window,
-				resetAt: usage?.resetAt,
+		const { admissionPause, healthSource, preflightFailed } =
+			await admitListedWork(this.tickAdmissionHost(), {
+				skips,
+				observedAt,
+				retained,
+				blockers,
+				diskHold,
 			});
-			this.attemptQuota.set(key, samples);
-		}
-		const holdOrphan = (row: Receipt, error: unknown) => {
-			const reason = String(error);
-			blockers.set(row.itemId, reason);
-			this.log("orphan-recovery-deferred", row.itemId, reason);
-		};
-		for (const row of retained) {
-			if (hasSettledOutcome(row)) continue;
-			if (row.leaseRejected && row.phase !== "deferred") {
-				if (this.running.has(row.itemId) || this.preparing.has(row.itemId))
-					continue;
-				if (
-					(row.t3Turn && !(await this.stopExpiredT3(row))) ||
-					!(await this.stopForResume(row))
-				) {
-					holdOrphan(row, "Cannot confirm the expired run stopped");
-					continue;
-				}
-				this.leases.releaseExpired(row);
-				continue;
-			}
-			if (
-				row.admissionState === "unknown" &&
-				row.pid &&
-				alive(row.pid) &&
-				!row.attemptId &&
-				row.session &&
-				row.executorKey &&
-				!this.running.has(row.itemId)
-			) {
-				await this.recoverOrphan(row).catch((error) => holdOrphan(row, error));
-				continue;
-			}
-			const orphanKey = `orphan:${row.itemId}:${row.attemptId}`;
-			if (
-				row.phase !== "deferred" &&
-				row.session &&
-				row.attemptId &&
-				(row.pid ||
-					((row.t3Turn || row.nativeAgentTurn) &&
-						!this.running.has(row.itemId)) ||
-					(!this.running.has(row.itemId) &&
-						!this.preparing.has(row.itemId) &&
-						(row.phase === "admitted" ||
-							(row.phase === "settling" &&
-								!isSettlementOutcome(row.outcome))))) &&
-				Date.now() >= (this.recheckAfter.get(orphanKey) ?? 0)
-			) {
-				const history = await this.call<{
-					data: WorkAttempt[];
-					nextCursor: string | null;
-				}>([
-					"work",
-					"attempts",
-					row.itemId,
-					"--input",
-					JSON.stringify({ limit: 100 }),
-				]).catch((error) => holdOrphan(row, error));
-				if (!history || row.leaseRejected) continue;
-				const attempt = history.data.find(
-					(attempt) => attempt.id === row.attemptId,
-				);
-				const processDead = !row.pid || !alive(row.pid);
-				if (
-					row.pendingTurnEnd &&
-					attempt?.externalSessionKey === row.session &&
-					!attemptEnded(attempt) &&
-					attempt.expiresAt &&
-					Date.parse(attempt.expiresAt) > Date.now() &&
-					processDead &&
-					!this.running.has(row.itemId) &&
-					!this.preparing.has(row.itemId)
-				) {
-					if (
-						row.sessionRecovery !== "pending" &&
-						Date.now() < row.pendingTurnEnd.retryAt
-					) {
-						if (Date.parse(attempt.expiresAt) - Date.now() < 5 * 60_000)
-							await this.leases
-								.renewRun(row)
-								.catch((error) =>
-									this.log(
-										"turn-end-lease-renew-failed",
-										row.itemId,
-										String(error).slice(0, 300),
-									),
-								);
-						if (row.leaseRejected) this.leases.releaseExpired(row);
-						continue;
-					}
-					if (!this.stopping) {
-						this.recheckAfter.delete(orphanKey);
-						this.recoverPendingTurnEnd(row, attempt);
-					}
-					continue;
-				}
-				if (
-					attempt?.externalSessionKey === row.session &&
-					!attemptEnded(attempt) &&
-					attempt.expiresAt &&
-					Date.parse(attempt.expiresAt) > Date.now() &&
-					processDead &&
-					!row.t3Turn &&
-					!row.nativeAgentTurn &&
-					!this.running.has(row.itemId) &&
-					!this.preparing.has(row.itemId) &&
-					!row.pendingTurnEnd &&
-					(row.phase !== "settling" || !isSettlementOutcome(row.outcome)) &&
-					row.pendingCommitProof === undefined &&
-					!row.completionPending
-				) {
-					const evidence = readOpenCodeTerminalEvidence(row);
-					if (
-						evidence.kind === "terminal_result" ||
-						evidence.kind === "terminal_error"
-					) {
-						this.recheckAfter.delete(orphanKey);
-						await this.reconcileOpenCodeTerminalEvidence(row, evidence);
-						this.releasedAttempts.set(row.attemptId, row);
-						this.running.delete(row.itemId);
-						continue;
-					}
-				}
-				// The runner that started this run stopped while it ran (the Tedix
-				// app quit or restarted): no one collects its output or renews its
-				// lease. Continue the same native session under the same Attempt.
-				if (
-					attempt &&
-					resumableAfterRestart(row, attempt) &&
-					!this.stopping &&
-					!this.running.has(row.itemId) &&
-					!this.preparing.has(row.itemId)
-				) {
-					const resumeExecutor = receiptSessionExecutor(
-						row.session,
-					) as LocalExecutor;
-					if (this.availability[resumeExecutor]?.preflightFailed) {
-						if (row.phase === "settling" && !isSettlementOutcome(row.outcome)) {
-							row.phase = "admitted";
-							this.save(
-								this.path({ id: row.itemId, version: row.version }),
-								row,
-							);
-						}
-						this.log(
-							"restart-resume-paused",
-							row.itemId,
-							this.availability[resumeExecutor]?.reason ??
-								"The executor preflight check failed",
-						);
-						continue;
-					}
-					if (await this.stopForResume(row)) {
-						this.recheckAfter.delete(orphanKey);
-						this.resumeAfterRestart(row, attempt);
-						continue;
-					}
-				}
-				if (
-					attempt?.externalSessionKey === row.session &&
-					!attemptEnded(attempt) &&
-					attempt.expiresAt &&
-					Date.parse(attempt.expiresAt) > Date.now() &&
-					processDead &&
-					!this.running.has(row.itemId) &&
-					!this.preparing.has(row.itemId) &&
-					!row.pendingTurnEnd &&
-					// A run that ended and waits for its settlement, commit proof or
-					// completion has no process by design; its own settlement follows.
-					(row.phase !== "settling" || !isSettlementOutcome(row.outcome)) &&
-					row.pendingCommitProof === undefined &&
-					!row.completionPending
-				) {
-					row.phase = "settling";
-					row.outcome = "failed";
-					row.note =
-						row.note || "Recorded agent process is dead; local work retained";
-					row.failure ??= {
-						category: "runner_error",
-						step: "process_recovery",
-						source: "runner",
-					};
-					await this.recordUnpushedCommits(row);
-					await this.settlement.settle(row);
-					this.releasedAttempts.set(row.attemptId, row);
-					this.running.delete(row.itemId);
-					continue;
-				}
-				// A live lease is read again when it runs out; a process that
-				// cannot be verified stays as it is until the window passes.
-				const leaseEnds =
-					attempt && !attemptEnded(attempt) && attempt.expiresAt
-						? Date.parse(attempt.expiresAt)
-						: Number.NaN;
-				this.holdRecheck(
-					orphanKey,
-					leaseEnds > Date.now() ? leaseEnds : undefined,
-				);
-				if (
-					attempt?.externalSessionKey === row.session &&
-					attemptEnded(attempt)
-				) {
-					if (row.t3Turn && !(await this.stopExpiredT3(row))) {
-						this.log(
-							"orphan-unverified",
-							row.itemId,
-							"T3 run could not be confirmed stopped; retaining the checkout and Attempt receipt",
-						);
-						continue;
-					}
-					if (
-						processDead ||
-						(row.processIdentity &&
-							(await reapLaneProcess(
-								row.pid!,
-								row.session,
-								row.processIdentity,
-								row.repo,
-							)))
-					) {
-						row.note = orphanStopNote(row);
-						this.recheckAfter.delete(orphanKey);
-						await this.recoverOrphan(row, history);
-						this.releasedAttempts.set(row.attemptId, row);
-						this.running.delete(row.itemId);
-					} else {
-						// Never stop a process we cannot prove is this run's, but say so:
-						// a silent skip leaves an expired run alive with no trace.
-						this.log(
-							"orphan-unverified",
-							row.itemId,
-							row.processIdentity
-								? `Process ${row.pid} no longer matches the identity recorded at launch; not stopped`
-								: `No process identity was recorded for process ${row.pid} at launch; not stopped`,
-						);
-					}
-				}
-			}
-		}
-		const machine = this.deps.machineAdmission.status();
-		if (machine.holdReason)
-			this.log("scheduler-admission-held", undefined, machine.holdReason);
-		const preflightFailed =
-			this.options.executor !== "any-local" &&
-			this.availability[this.options.executor]?.preflightFailed;
-		const laneHold =
-			diskHold ??
-			(preflightFailed ? "The executor preflight check failed" : null);
-		const admissionPause = laneHold ?? machine.holdReason;
-		const healthSource = existsSync(join(this.directory, "health-source.json"));
-		recordDispatcherHold(this.directory, laneHold);
-		// Owner-answer reads and previously unready starts must wait until the
-		// whole list is walked, so they cannot delay fresh starts on later pages.
-		const rechecks: DispatchItem[] = [];
-		let recheckRound = false;
-		const listed = new Set<string>();
-		let itemFailures = 0;
-		const acceptedProject = await this.acceptedProject();
-		while (!this.admissionClosed && (admissionPause ? healthSource : true)) {
-			const page = recheckRound
-				? { data: rechecks.splice(0), pagination: { hasMore: false } }
-				: await this.call<{
-						data: DispatchItem[];
-						pagination: { hasMore: boolean };
-					}>([
-						"work",
-						"list",
-						"--input",
-						JSON.stringify({
-							// The gateway trims Work reads to a few fields unless asked; routing needs
-							// metadata (the dispatch plan pin, tags, run block).
-							detail: "full",
-							disposition: "accepted",
-							...(this.options.executor === "any-local"
-								? {
-										executor: [...policyExecutors(this.policy), "any-local"],
-									}
-								: {
-										executor: this.isCoordinated
-											? [this.options.executor, "any-local"]
-											: this.options.executor,
-									}),
-							dispatchReadyOnly: true,
-							projectId: acceptedProject,
-							limit: 100,
-							offset,
-						}),
-					]).catch((error: unknown) => {
-						if (!admissionPause) throw error;
-						this.log("idle-observation-unavailable", undefined, String(error));
-					});
-			if (!page) break;
-			if (
-				!Array.isArray(page.data) ||
-				typeof page.pagination?.hasMore !== "boolean"
-			) {
-				if (admissionPause) break;
-				throw new Error("Malformed dispatch page");
-			}
-			if (!admissionPause && offset === 0 && !recheckRound)
-				recordDispatcherAdmissionPoll(this.directory);
-			const reads = pollWorkReads(
-				new Map(
-					page.data
-						.filter((item) => !this.admission.attemptLimitHold(item))
-						.map((item) => [item.id, item]),
-				),
-				this.call,
-				(item, readiness) =>
-					this.admission.rememberAttemptLimit(item, readiness),
-			);
-			for (let item of page.data) {
-				if (this.admissionClosed) break;
-				if (!recheckRound && listed.has(item.id)) continue;
-				listed.add(item.id);
-				this.coordinatorSample.skips.delete(item.id);
-				const attemptLimit = this.admission.attemptLimitHold(item);
-				if (attemptLimit) {
-					observeSkip(item, attemptLimit);
-					continue;
-				}
-				const failedUntil =
-					this.itemFailureHolds.get(`${item.id}:${item.version}`) ?? 0;
-				if (Date.now() < failedUntil) {
-					observeSkip(item, "Its last check failed", failedUntil);
-					continue;
-				}
-				try {
-					const blocker = blockers.get(item.id);
-					if (blocker) {
-						observeSkip(item, blocker);
-						continue;
-					}
-					const pause =
-						admissionPause ?? this.deps.machineAdmission.status().holdReason;
-					if (pause) {
-						observeSkip(item, pause);
-						continue;
-					}
-					let reason =
-						this.needsProjectFolder(item) ??
-						(await this.pollRevisionSkip(item)) ??
-						liveDispatchSkip(item, []);
-					let current = item;
-					// The owner's answer arrives as a comment, which only the per-item
-					// read shows; an unanswered item is read again after the window.
-					// A delegation found once stands for this revision: preparation
-					// reads the comments again before any admission.
-					const heldKey = `delegation:${item.id}:${item.version}`;
-					if (reason?.startsWith(OWNER_HOLD) && this.delegated.has(heldKey))
-						reason = undefined;
-					if (
-						reason?.startsWith(OWNER_HOLD) &&
-						item.accountableOwnerType === "user" &&
-						item.accountableOwnerId &&
-						Date.now() >= (this.recheckAfter.get(heldKey) ?? 0)
-					) {
-						if (!recheckRound) {
-							rechecks.push(item);
-							continue;
-						}
-						const detail = await this.call<{
-							workItem: DispatchItem;
-							comments: WorkItemComment[];
-						}>([
-							"work",
-							"get",
-							item.id,
-							"--input",
-							'{"detail":"full","view":"comments"}',
-						]).catch((error) => {
-							this.holdRecheck(heldKey);
-							deferItemRead(
-								item,
-								"delegation-read-deferred",
-								error,
-								this.recheckAfter.get(heldKey),
-							);
-						});
-						if (!detail) continue;
-						current = { ...item, ...detail.workItem };
-						reason = dispatchSkip(
-							current,
-							detail.comments ?? [],
-							this.options.executor,
-							this.isCoordinated,
-							await this.availableRepository(current),
-							this.options.project,
-						);
-						if (reason) this.holdRecheck(heldKey);
-						else {
-							this.recheckAfter.delete(heldKey);
-							if (this.delegated.size > 2048) this.delegated.clear();
-							this.delegated.add(heldKey);
-						}
-					}
-					const assigned = assignedExecutor(item);
-					const assignedTraits =
-						typeof assigned === "string" ? agentTraits(assigned) : undefined;
-					if (!reason && assignedTraits?.requiresSandboxStatusCheck) {
-						const status = await this.devinStatus();
-						if (!status.available) {
-							observeSkip(item, status.reason);
-							this.logSkipped(item, status.reason);
-							continue;
-						}
-					}
-					if (
-						!reason &&
-						typeof assigned === "string" &&
-						assignedTraits?.requiresPreDispatchAvailabilityCheck &&
-						!this.availability[assigned as LocalExecutor]?.available
-					) {
-						const detail =
-							this.availability[assigned as LocalExecutor]?.reason ??
-							`${assigned} is unavailable`;
-						observeSkip(item, detail);
-						this.logSkipped(item, detail);
-						continue;
-					}
-					if (reason) {
-						observeSkip(current, reason);
-						this.logSkipped(current, reason);
-						await this.requestDelegation(current, reason);
-						continue;
-					}
-					if (
-						retained.some(
-							(row) =>
-								row.itemId === item.id &&
-								row.laneResult?.outcome === "already_satisfied" &&
-								(row.pendingCommitProof !== undefined || row.completionPending),
-						)
-					) {
-						const reason =
-							"Existing outcome proof or completion remains retained";
-						observeSkip(item, reason);
-						this.logSkipped(item, reason);
-						continue;
-					}
-					const waits = retained.filter(
-						(row) =>
-							row.itemId === item.id &&
-							row.laneResult?.outcome === "waiting_on_user" &&
-							!row.waitResponseId &&
-							row.waitReleasedAt === undefined,
-					);
-					if (waits.length && !(await this.releaseWaits(waits, item.version))) {
-						const reason =
-							"Existing Interaction has no verified resolving human response";
-						observeSkip(item, reason);
-						this.log("waiting-on-user", item.id, reason);
-						continue;
-					}
-					let previous: Receipt | undefined;
-					try {
-						if (existsSync(this.path(item)))
-							previous = readReceipt(this.path(item));
-					} catch (error) {
-						deferItemRead(item, "receipt-read-deferred", error);
-						continue;
-					}
-					const identityApproval =
-						typeof assigned === "string"
-							? this.identityApproval(assigned)
-							: undefined;
-					if (identityApproval) {
-						observeSkip(item, identityApproval);
-						await this.failOver(
-							item,
-							new RunnerIdentityApprovalError(identityApproval),
-						);
-						continue;
-					}
-					if (
-						previous?.preparationFailure?.message.includes(
-							BOOTSTRAP_AWAITING_APPROVAL,
-						)
-					) {
-						delete previous.preparationFailure;
-						this.save(this.path(item), previous);
-					}
-					if (
-						previous?.held &&
-						previous.note ===
-							"Two hard-tier Attempts failed. Split the remaining outcome into smaller Work Items before another Attempt."
-					) {
-						// This old local hold could include environment failures. The
-						// server now decides from the classified Attempt history.
-						delete previous.held;
-						this.save(this.path(item), previous);
-					}
-					if (
-						previous?.phase === "settled" &&
-						(previous.outcome === "cancelled" ||
-							previous.outcome === "rejected") &&
-						previous.admissionState === "admitted" &&
-						!previous.held &&
-						previous.pendingCommitProof === undefined &&
-						!previous.pendingObservation &&
-						!previous.completionPending &&
-						!this.running.has(item.id) &&
-						!this.maintenance.has(item.id) &&
-						(!previous.pid || !alive(previous.pid)) &&
-						Date.now() >= (previous.recheckAt ?? 0)
-					) {
-						// Older reconciliation parked retryable results as terminal receipts.
-						// Canonical history must permit retry before releasing the receipt.
-						const history = await this.proof
-							.admissionHistory(item.id, undefined, undefined, reads.attempts)
-							.catch((error) => {
-								observeSkip(item, String(error));
-								this.log("receipt-recovery-held", item.id, String(error));
-							});
-						if (!history) continue;
-						const attempt = history.data.find(
-							(row) =>
-								row.id === previous.attemptId &&
-								row.externalSessionKey === previous.session &&
-								row.metadata?.dispatchVersion === item.version,
-						);
-						if (
-							attempt &&
-							(attempt.outcome === "rejected" ||
-								cancelledWithoutVerdict(attempt, previous))
-						) {
-							previous.phase = "deferred";
-							this.save(this.path(item), previous);
-							this.log("receipt-reconciled", item.id, attempt.id);
-						}
-					}
-					// Readiness can release an admission pause, but cannot erase an
-					// agent's saved wait, including after a dispatcher restart.
-					if (
-						previous?.phase === "deferred" &&
-						(previous.sharedDeferral ||
-							(previous.admissionRetryAt !== undefined &&
-								((previous.notBeforeDeferred &&
-									isSharedDeferral(previous.note)) ||
-									savedAdmissionReasons(previous.note).some(
-										(reason) =>
-											isRecord(reason) && isSharedDeferral(reason.detail),
-									)))) &&
-						!(
-							previous.laneResult?.outcome === "deferred" &&
-							previous.laneResult.notBefore
-						) &&
-						!previous.held &&
-						!previous.approvalWait &&
-						!hasRetiredQuestion(previous)
-					) {
-						const key = `shared-deferral:${item.id}:${item.version}`;
-						if (Date.now() < (this.recheckAfter.get(key) ?? 0)) {
-							observeSkip(
-								item,
-								previous.note ?? "Deferred Work is not ready",
-								previous.admissionRetryAt ?? previous.recheckAt,
-							);
-							continue;
-						}
-						this.holdRecheck(key);
-						const readiness = await this.call<QueueReadiness>(
-							["work", "readiness", item.id],
-							previous.session,
-							previous.executorKey,
-						).catch((error) =>
-							deferItemRead(
-								item,
-								"retained-readiness-deferred",
-								error,
-								this.recheckAfter.get(key),
-							),
-						);
-						if (!readiness) continue;
-						if (!readiness.ready) {
-							this.admission.rememberAttemptLimit(item, readiness);
-							observeSkip(
-								item,
-								readiness.reasons[0]?.detail ?? "Deferred Work is not ready",
-								previous.admissionRetryAt ?? previous.recheckAt,
-							);
-							continue;
-						}
-						previous.recheckAt = 0;
-						delete previous.admissionRetryAt;
-						delete previous.sharedDeferral;
-						delete previous.notBeforeDeferred;
-						this.save(this.path(item), previous);
-					}
-					if (Date.now() < (previous?.admissionRetryAt ?? 0)) {
-						if (previous?.note && !isNotBeforeDeferral(previous))
-							this.events.admissionErrors.set(item.id, previous.note);
-						observeSkip(
-							item,
-							previous?.note ?? "Admission retry is deferred",
-							previous?.admissionRetryAt,
-						);
-						continue;
-					}
-					if (Date.now() < (previous?.preparationFailure?.retryAt ?? 0)) {
-						this.events.admissionErrors.set(
-							item.id,
-							previous!.preparationFailure!.message,
-						);
-						await this.failOver(
-							item,
-							new Error(previous!.preparationFailure!.message),
-						);
-						observeSkip(
-							item,
-							previous?.note ?? "Preparation retry is deferred",
-							previous?.preparationFailure?.retryAt,
-						);
-						continue;
-					}
-					if (
-						previous?.phase === "settling" &&
-						!this.running.has(item.id) &&
-						!this.maintenance.has(item.id) &&
-						(!previous.pid || !alive(previous.pid)) &&
-						Date.now() >= (previous.recheckAt ?? 0)
-					) {
-						// The retained-receipt sweep yields to every preparation, so a busy
-						// lane never reaches it. Retry settlement before the skip check so
-						// a terminal Attempt defers and this revision can be re-admitted.
-						this.settlementChecked.add(this.path(item));
-						await this.retrySettlement(previous);
-						continue;
-					}
-					if (
-						previous?.phase === "settled" &&
-						previous.outcome === "succeeded" &&
-						previous.completionPending === undefined
-					) {
-						previous.completionPending = true;
-						this.save(this.path(item), previous);
-					}
-					const previousProcessFinished =
-						previous &&
-						(hasSettledOutcome(previous) ||
-							hasRetiredQuestion(previous) ||
-							((previous.waitResponseId !== undefined ||
-								previous.waitReleasedAt !== undefined) &&
-								previous.outcome === "cancelled" &&
-								previous.admissionState === "admitted"));
-					if (
-						previous?.phase === "deferred" &&
-						nativePreparationTimedOut(previous)
-					)
-						previous.held = false;
-					const decision = item.metadata?.decisionContinuation;
-					if (
-						previous?.approvalWait &&
-						previous.phase === "deferred" &&
-						previous.version === item.version
-					) {
-						const approved =
-							isRecord(decision) &&
-							decision.kind === "approval" &&
-							decision.requestId === previous.approvalWait.id;
-						if (!approved) {
-							const key = `approval-wait:${item.id}:${item.version}`;
-							if (
-								Date.now() <
-								Math.max(
-									previous.recheckAt ?? 0,
-									this.recheckAfter.get(key) ?? 0,
-								)
-							)
-								continue;
-							const readiness = await this.call<QueueReadiness>(
-								["work", "readiness", item.id],
-								previous.session,
-								previous.executorKey,
-							).catch((error) => {
-								this.holdRecheck(key, Date.now() + 60_000);
-								deferItemRead(
-									item,
-									"retained-readiness-deferred",
-									error,
-									this.recheckAfter.get(key),
-								);
-							});
-							if (!readiness) continue;
-							if (!readiness.ready) {
-								this.admission.rememberAttemptLimit(item, readiness);
-								previous.recheckAt = Date.now() + 60_000;
-								this.save(this.path(item), previous);
-								continue;
-							}
-						}
-						previous.recheckAt = 0;
-					}
-					if (
-						previous?.version === item.version &&
-						hasRetiredQuestion(previous)
-					) {
-						observeSkip(
-							item,
-							"Waiting for an answer to the run's question. This ended run cannot accept answer messages. An organization owner/admin or the item's tedi owner/steward must record the answer in the Work description with update_work_item. The revised task can start a fresh Attempt; a Work comment alone does not resume it.",
-						);
-						continue;
-					}
-					if (
-						previous?.phase === "deferred" &&
-						previous.laneResult?.outcome === "deferred" &&
-						!previous.held &&
-						isRecord(decision) &&
-						typeof decision.responseId === "string" &&
-						UUID_RE.test(decision.responseId) &&
-						decision.responseId !== previous.decisionResponseId
-					) {
-						previous.recheckAt = 0;
-						this.save(this.path(item), previous);
-					}
-
-					if (
-						previous?.phase === "deferred" &&
-						previous.laneResult?.outcome === "deferred" &&
-						!previous.laneResult.notBefore &&
-						!previous.held &&
-						!previous.approvalWait &&
-						!hasRetiredQuestion(previous) &&
-						Date.now() < (previous.recheckAt ?? 0)
-					) {
-						const key = `deferral:${item.id}:${item.version}`;
-						if (Date.now() >= (this.recheckAfter.get(key) ?? 0)) {
-							const readiness = await reads.readiness(item).catch((error) => {
-								this.holdRecheck(key, previous.recheckAt);
-								deferItemRead(
-									item,
-									"readiness-deferred",
-									error,
-									this.recheckAfter.get(key),
-								);
-							});
-							if (!readiness) continue;
-							// Only canonical readiness can release a saved wait after a
-							// dependency or approval change; a restart is not a change.
-							if (
-								readiness.ready &&
-								readiness.gates?.some(
-									(gate) =>
-										gate.gate === "not_before" && gate.evaluation === "passed",
-								)
-							) {
-								previous.recheckAt = 0;
-								this.save(this.path(item), previous);
-							} else this.holdRecheck(key, previous.recheckAt);
-						}
-					}
-
-					if (
-						previous?.phase === "settled" &&
-						previous.outcome === "failed" &&
-						previous.pendingCommitProof === undefined &&
-						!previous.pendingObservation
-					) {
-						previous.phase = "deferred";
-					}
-					if (
-						this.running.has(item.id) ||
-						this.awaitingCleanup.has(item.id) ||
-						this.preparing.has(item.id)
-					) {
-						// A newer revision waits for this runner's in-flight preparation,
-						// which re-reads the Work and stops before admission.
-						const held = await this.heldRunState(
-							item.id,
-							retained
-								.filter((row) => row.itemId === item.id && row.attemptId)
-								.sort((a, b) => b.version - a.version)[0],
-						).catch((error) => ({
-							released: false,
-							state: `Attempt state unread: ${String(error).slice(0, 200)}`,
-						}));
-						const reason = held.released
-							? "Its ended run was released; a fresh Attempt can start on the next pass"
-							: "Already preparing or running here";
-						observeSkip(item, reason);
-						this.logSkipped(item, `${reason} (${held.state})`);
-						continue;
-					}
-					if (
-						previous &&
-						(previous.admissionState === "unknown" ||
-							previous.held ||
-							(previous.attemptId && previous.phase !== "deferred") ||
-							!["deferred", "failed", "preparing"].includes(previous.phase) ||
-							(previous.pid &&
-								alive(previous.pid) &&
-								!previousProcessFinished) ||
-							Date.now() < (previous.recheckAt ?? 0))
-					) {
-						const reason =
-							"This Work revision has a retained receipt or pending reconciliation";
-						if (
-							previous.admissionState === "not_sent" &&
-							previous.note &&
-							!isNotBeforeDeferral(previous)
-						)
-							this.events.admissionErrors.set(item.id, previous.note);
-						observeSkip(
-							item,
-							`${reason}${previous.note ? `: ${previous.note}` : ""}`,
-							previous.recheckAt && Date.now() < previous.recheckAt
-								? previous.recheckAt
-								: undefined,
-						);
-						this.logSkipped(
-							item,
-							`${reason}${previous.note ? `: ${previous.note}` : ""}`,
-						);
-						continue;
-					}
-					if (
-						!recheckRound &&
-						(previous?.note?.startsWith("Error: Admission not ready:") ||
-							isNotBeforeDeferral(previous) ||
-							(assigned === "any-local" && previous?.preparationFailure))
-					) {
-						rechecks.push(item);
-						continue;
-					}
-					const selected = await this.selectAuto(item, previous, reads);
-					if (selected === null) continue;
-					if (selected) {
-						if (
-							selected.id !== item.id ||
-							selected.version !== item.version ||
-							assignedExecutor(selected) !== this.options.executor ||
-							this.stopping ||
-							this.running.has(item.id)
-						)
-							continue;
-						item = selected;
-					} else {
-						const availability = this.availability[assigned as LocalExecutor];
-						if (
-							assigned === this.options.executor &&
-							availability &&
-							!availability.available &&
-							(availability.transient || availability.preflightFailed)
-						) {
-							observeSkip(item, availability.reason ?? "Executor unavailable");
-							await this.failOver(item, new Error(availability.reason));
-							continue;
-						}
-						if ((await this.placement.chooseTool(item, previous)) !== false) {
-							observeSkip(item, "Waiting for an eligible routing decision");
-							continue;
-						}
-					}
-					// A capacity pause is never held, so it would cost a Work read on
-					// every retry; routing is local and preparation routes again.
-					const route = (() => {
-						try {
-							return this.placement.canChooseSettings(item, this.policy)
-								? this.placement.routeWithPick(item, this.policy, previous)
-										.route
-								: this.offers.route(item, undefined, this.policy, {
-										stick: true,
-									});
-						} catch (error) {
-							if (error instanceof LocalExecutorCapacityError) return error;
-						}
-					})();
-					if (route instanceof LocalExecutorCapacityError) {
-						const paused = route;
-						if (paused instanceof LocalExecutorPreflightError) {
-							observeSkip(item, "The executor preflight check failed");
-						} else {
-							observeSkip(item, paused.message);
-							this.logSkipped(item, String(paused));
-						}
-						if (this.options.executor === "any-local")
-							await this.placement.noteAllAtLimits(item);
-						else await this.failOver(item, paused);
-						continue;
-					}
-					if (!route && this.placement.canChooseSettings(item, this.policy))
-						continue;
-					const reassignment =
-						route && (await this.reassignRoutedWork(item, route));
-					if (reassignment) {
-						observeSkip(item, reassignment.reason, reassignment.retryAt);
-						this.logSkipped(item, reassignment.reason);
-						continue;
-					}
-					if (
-						previous?.session &&
-						previous.executorKey &&
-						route &&
-						route.executor === previous.routing?.executor &&
-						missingExecutorCapability(savedAdmissionReasons(previous.note))
-					) {
-						// The link belongs to the principal. Recheck it without opening
-						// a new thread, after fresh candidates across all pages.
-						const readiness = await this.call<QueueReadiness>(
-							["work", "readiness", item.id],
-							previous.session,
-							previous.executorKey,
-						).catch((error) =>
-							deferItemRead(item, "retained-readiness-deferred", error),
-						);
-						if (
-							!readiness ||
-							this.admission.rememberAttemptLimit(item, readiness)
-						)
-							continue;
-						const missing =
-							readiness.ready === false &&
-							Array.isArray(readiness.reasons) &&
-							missingExecutorCapability(readiness.reasons);
-						if (missing) {
-							previous.admissionRefusals =
-								(previous.admissionRefusals ?? 0) + 1;
-							previous.admissionRetryAt = admissionRetryAt(
-								previous.admissionRefusals,
-							);
-							this.save(this.path(item), previous);
-							observeSkip(item, missing, previous.admissionRetryAt);
-							continue;
-						}
-					}
-					const task = this.admission
-						.execute(item, previous, undefined, reads)
-						.catch((error) => this.log("failed", item.id, String(error)))
-						.finally(() => {
-							if (this.running.get(item.id) === task)
-								this.running.delete(item.id);
-						});
-					this.running.set(item.id, task);
-				} catch (error) {
-					// A failed write or helper call for one item ends only that
-					// item's check. It used to end the pass, and the next pass met
-					// the same item first: on 8 Dec 2026 such errors ended 269
-					// passes on two runners. A fault shared by every task still
-					// ends the pass.
-					const reason = String(error);
-					if (
-						this.stopping ||
-						sharedRunnerProblem(reason) ||
-						this.cooldownUntil() > Date.now() ||
-						++itemFailures >= PASS_ITEM_FAILURE_LIMIT
-					)
-						throw error;
-					const until = Date.now() + ITEM_FAILURE_RECHECK_MS;
-					this.holdFailedItem(`${item.id}:${item.version}`, until);
-					this.events.admissionErrors.set(item.id, reason);
-					observeSkip(item, reason, until);
-					this.log(
-						"item-check-failed",
-						item.id,
-						`${reason}; checked again after ${new Date(until).toISOString()}`,
-					);
-				}
-			}
-			if (!admissionPause && !page.pagination.hasMore && rechecks.length) {
-				recheckRound = true;
-				continue;
-			}
-			// A paused runner only needs a bounded sample for health telemetry.
-			if (admissionPause || !page.pagination.hasMore) break;
-			offset += page.data.length;
-			if (!page.data.length)
-				throw new Error("Dispatch pagination made no progress");
-		}
-		if (!admissionPause && !this.stopping) {
-			for (const itemId of this.revisionSkips.keys())
-				if (!listed.has(itemId)) this.revisionSkips.delete(itemId);
-		}
-		// Historical delivery must not queue ahead of admission or lease renewal.
-		// Live orphan fences above remain synchronous even while Work is running.
-		if (!this.stopping && !this.preparing.size) {
-			for (let n = 0; n < retained.length; n++) {
-				const row = retained[this.reconciliationCursor++ % retained.length]!;
-				if (!hasSettledOutcome(row) && row.pid && alive(row.pid)) continue;
-				if (await this.reconcileRetained(row, this.running.size > 0)) break;
-			}
-		}
-		// A few per pass: each record costs a Work read on the login's budget.
-		for (let n = 0, recorded = 0; n < retained.length && recorded < 3; n++) {
-			const row = retained[n]!;
-			if (
-				this.stopping ||
-				this.running.has(row.itemId) ||
-				this.maintenance.has(row.itemId)
-			)
-				continue;
-			const notBefore = laneNotBefore(row);
-			if (notBefore) {
-				if (await this.recordNotBefore(row, notBefore)) recorded++;
-				continue;
-			}
-			const reason = row.holdRecorded ? undefined : laneHoldReason(row);
-			if (reason && (await this.recordHold(row, reason))) recorded++;
-		}
-		if (
-			!this.admissionClosed &&
-			!this.preparing.size &&
-			this.options.acceptProposed &&
-			!preflightFailed &&
-			this.options.project &&
-			Date.now() - this.proposalsSweptAt >= PROPOSAL_SWEEP_INTERVAL_MS
-		) {
-			this.proposalsSweptAt = Date.now();
-			await this.acceptProposedWork();
-		}
-
-		this.maintenance.afterPickup(retained, blockers);
-		const hasCapacity = !this.preparing.size;
-		const idle = {
-			observedAt: new Date().toISOString(),
-			held: 0,
-			waitingOnPerson: 0,
-			noCoordinator: 0,
-			other: 0,
-			complete: hasCapacity && !this.isCoordinated,
-		};
-		if (
-			hasCapacity &&
-			this.isCoordinated &&
-			Date.now() - this.coordinatorSample.at >= 60_000 &&
-			healthSource &&
-			!admissionPause
-		) {
-			const previous = this.coordinatorSample;
-			this.coordinatorSample = {
-				at: Date.now(),
-				skips: new Map(),
-				complete: false,
-			};
-			try {
-				const acceptedProject = await this.acceptedProject();
-				for (let offset = 0; offset < 1000; offset += 100) {
-					const page = await this.call<{
-						data: DispatchItem[];
-						pagination: { hasMore: boolean };
-					}>([
-						"work",
-						"list",
-						"--input",
-						JSON.stringify({
-							// The gateway trims Work reads to a few fields unless asked; routing needs
-							// metadata (the dispatch plan pin, tags, run block).
-							detail: "full",
-							disposition: "accepted",
-							executor:
-								this.options.executor === "any-local"
-									? [...policyExecutors(this.policy), "any-local"]
-									: this.options.executor,
-							projectId: acceptedProject,
-							limit: 100,
-							offset,
-						}),
-					]);
-					if (
-						!Array.isArray(page.data) ||
-						typeof page.pagination?.hasMore !== "boolean"
-					)
-						break;
-					for (const item of page.data) {
-						const reason = dispatchSkip(
-							item,
-							[],
-							this.options.executor,
-							this.isCoordinated,
-							await this.availableRepository(item),
-							this.options.project,
-						);
-						if (
-							reason &&
-							(reason === "Work has no ready coordinator selection" ||
-								reason.startsWith("Coordinator hold"))
-						)
-							this.coordinatorSample.skips.set(
-								item.id,
-								observeDispatcherSkip(
-									item,
-									reason,
-									observedAt,
-									Date.now() - previous.at < 120_000
-										? previous.skips.get(item.id)
-										: undefined,
-								),
-							);
-					}
-					if (!page.pagination.hasMore) {
-						this.coordinatorSample.complete = true;
-						break;
-					}
-					if (!page.data.length) break;
-				}
-			} catch (error) {
-				this.log("idle-observation-unavailable", undefined, String(error));
-			}
-		}
-		if (hasCapacity && this.isCoordinated && this.coordinatorSample.at) {
-			idle.complete = this.coordinatorSample.complete;
-			idle.observedAt = new Date(this.coordinatorSample.at).toISOString();
-			for (const [id, skip] of this.coordinatorSample.skips) {
-				if (!this.events.idleItems.has(id))
-					this.events.idleItems.set(id, idleReason(skip.reason));
-				if (
-					!admissionPause &&
-					Date.now() - this.coordinatorSample.at < 120_000 &&
-					skip.repeated &&
-					!skips.has(id)
-				)
-					skips.set(id, skip);
-			}
-		}
-		for (const reason of this.events.idleItems.values()) idle[reason]++;
-		recordDispatcherIdle(this.directory, idle);
-		if (!this.admissionClosed && !admissionPause && !this.preparing.size)
-			await this.takeIdleWork();
+		await deliverRetainedRecords(this.tickDeliveryHost(), {
+			skips,
+			observedAt,
+			retained,
+			blockers,
+			admissionPause,
+			healthSource,
+			preflightFailed,
+		});
 		return true;
 	}
 	private async takeIdleWork() {
