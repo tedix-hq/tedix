@@ -18,11 +18,6 @@ import { recordProviderKeyUsage } from "./provider-key-usage";
 import { walletRpc } from "../lib/wallet-rpc";
 import { releaseInferenceReservation } from "./workspace-inference-admission";
 
-/** Embeddings Cloudflare AI Search builds for tenant content and queries. */
-export const AI_SEARCH_EMBEDDING_MODEL = "@cf/qwen/qwen3-vl-embedding-2b";
-/** Reranks the shortlist of a memory recall. */
-export const MEMORY_RERANK_MODEL = "@cf/baai/bge-reranker-base";
-
 /**
  * The tenant retrieval calls that send content to a model. The platform
  * public docs index (apps/docs) is Tedix's own and is not admitted here.

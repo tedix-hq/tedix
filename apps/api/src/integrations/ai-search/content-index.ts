@@ -1,7 +1,7 @@
+import { AI_SEARCH_EMBEDDING_MODEL } from "@tedix/api-contract/schemas/retrieval-models";
 import { getAppById } from "@tedix/db/queries/app-records";
 import {
 	admitRetrievalCall,
-	AI_SEARCH_EMBEDDING_MODEL,
 	recordRetrievalUsage,
 	retrievalTokenEstimate,
 	type RetrievalAdmissionEnv,

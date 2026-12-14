@@ -467,6 +467,7 @@
 		"./schemas/runtime-submissions": "./src/schemas/runtime-submissions.ts",
 		"./schemas/runtime-entitlements": "./src/schemas/runtime-entitlements.ts",
 		"./schemas/retrieval-admission": "./src/schemas/retrieval-admission.ts",
+		"./schemas/retrieval-models": "./src/schemas/retrieval-models.ts",
 		"./schemas/tedi": "./src/schemas/tedi.ts",
 		"./schemas/tedi-durable-code": "./src/schemas/tedi-durable-code.ts",
 		"./schemas/tenant-behavioral-evals": "./src/schemas/tenant-behavioral-evals.ts",

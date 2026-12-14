@@ -553,11 +553,10 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 				throw new Error(
 					"AI Search needs the CMS site's organization. No model request was sent.",
 				);
-			const {
-				admitRetrievalCall,
-				AI_SEARCH_EMBEDDING_MODEL,
-				retrievalTokenEstimate,
-			} = await import("./services/retrieval-model-admission");
+			const { admitRetrievalCall, retrievalTokenEstimate } =
+				await import("./services/retrieval-model-admission");
+			const { AI_SEARCH_EMBEDDING_MODEL } =
+				await import("@tedix/api-contract/schemas/retrieval-models");
 			const surface =
 				request.operation === "index"
 					? ("cms_ai_search_index" as const)

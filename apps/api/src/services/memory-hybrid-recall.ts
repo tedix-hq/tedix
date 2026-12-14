@@ -1,3 +1,4 @@
+import { MEMORY_RERANK_MODEL } from "@tedix/api-contract/schemas/retrieval-models";
 import type { DbClient } from "@tedix/db/client";
 import {
 	fallbackRecall,
@@ -13,7 +14,6 @@ import type { MemoryFact } from "@tedix/db/schema/memory-graph";
 import type { SearchResult } from "@tedix/api-contract/schemas/memory-graph";
 import {
 	admitRetrievalCall,
-	MEMORY_RERANK_MODEL,
 	recordRetrievalUsage,
 	retrievalTokenEstimate,
 	runOwnKeyWorkersAi,

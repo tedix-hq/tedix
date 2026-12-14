@@ -1,4 +1,5 @@
 import { modelCatalogEntry } from "@tedix/api-contract/test/model-catalog";
+import { PLATFORM_RETRIEVAL_MODELS } from "@tedix/api-contract/schemas/retrieval-models";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	aiGatewayModelTierAllowed,
@@ -43,6 +44,21 @@ describe("AI Gateway admission policy", () => {
 		expect(aiGatewayModelTierAllowed("azure-openai", "unknown", policy)).toBe(
 			false,
 		);
+	});
+
+	it("admits search embeddings and memory ranking without a catalog entry", () => {
+		// They are not chat catalog models; refusing them disabled tenant
+		// content search and memory ranking for every organization.
+		const policy = resolveAiGatewayAdmissionPolicy({
+			organization: { allowedModelTiers: ["economy"] },
+		});
+		for (const model of PLATFORM_RETRIEVAL_MODELS)
+			expect(aiGatewayModelTierAllowed("workers-ai", model, policy, [])).toBe(
+				true,
+			);
+		expect(
+			aiGatewayModelTierAllowed("workers-ai", "@cf/unknown/embedding", policy),
+		).toBe(false);
 	});
 });
 

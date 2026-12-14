@@ -1,9 +1,9 @@
+import { AI_SEARCH_EMBEDDING_MODEL } from "@tedix/api-contract/schemas/retrieval-models";
 import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
 import {
 	admitRetrievalCall,
-	AI_SEARCH_EMBEDDING_MODEL,
 	recordRetrievalUsage,
 	RetrievalAdmissionError,
 	retrievalTokenEstimate,

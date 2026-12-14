@@ -4,6 +4,7 @@ import {
 	type ModelCatalogEntry,
 } from "@tedix/api-contract/schemas/model-catalog";
 import { DecisionModelSchema } from "@tedix/api-contract/schemas/jev";
+import { PLATFORM_RETRIEVAL_MODELS } from "@tedix/api-contract/schemas/retrieval-models";
 import { JEV_DIRECT_MODEL } from "@tedix/workers-ai/jev";
 import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi";
 
@@ -21,13 +22,17 @@ export function resolveAiGatewayAdmissionPolicy(input: {
 
 /**
  * Platform decision models (the closed Jev/Clef set, including the pinned
- * direct-TypeSafe wire id) are invoked by platform features, never selected
- * from the catalog, so catalog membership cannot gate them. Org and tedi tier
- * policy constrains selectable models only; credit reservation still applies.
+ * direct-TypeSafe wire id) and the retrieval models of search indexing and
+ * memory ranking are invoked by platform features, never selected from the
+ * catalog, so catalog membership cannot gate them. Org and tedi tier policy
+ * constrains selectable models only; credit reservation, caps and residency
+ * still apply.
  */
 function isPlatformDecisionModel(model: string): boolean {
 	return (
-		DecisionModelSchema.safeParse(model).success || model === JEV_DIRECT_MODEL
+		DecisionModelSchema.safeParse(model).success ||
+		model === JEV_DIRECT_MODEL ||
+		PLATFORM_RETRIEVAL_MODELS.includes(model)
 	);
 }
 
