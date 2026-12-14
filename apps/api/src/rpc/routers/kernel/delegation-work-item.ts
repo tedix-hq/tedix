@@ -497,7 +497,10 @@ export function delegationWorkItemTitle(
 		.trim()
 		.replace(/\s+/g, " ");
 	if (!flat) return "Home delegation";
-	const clause = flat.split(/[.!?;:\n]|\s[—–-]\s/)[0]?.trim() ?? flat;
+	// A period ends a sentence only before a space or the end, so a quoted tool
+	// such as billing.get_agent_usage stays whole: cut at its dot, the title
+	// read "Verify billing" and acceptance rated the read ask high risk.
+	const clause = flat.split(/[!?;:\n]|\.(?=\s|$)|\s[—–-]\s/)[0]?.trim() ?? flat;
 	const stripped = clause
 		.replace(
 			/^(?:(?:hi|hello|hey|hola)[,!\s]+)?(?:please|por favor)[,\s]+/i,
