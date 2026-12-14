@@ -1,10 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DbQueryClient } from "./query-client";
 import {
-	isOrganizationStorageDeleted,
-	organizationStorageFenceDeadlines,
+	organizationStorageFenceDeadline,
+	readOrganizationStorageFence,
 	registerIdentityRoutingCacheKey,
-	rememberOrganizationStorageFence,
 	withOrganizationStorageWrite,
 } from "./queries/deletion-inventory";
 
@@ -26,7 +25,6 @@ const bindings = new WeakMap<
 		kv: IdentityRoutingKv;
 		ledger: DbQueryClient;
 		waitUntil?: (promise: Promise<void>) => void;
-		readAllowedUntil: Map<string, number>;
 		requestStorageReads: Map<string, Promise<number>>;
 		filling: Map<string, FillState>;
 	}
@@ -35,9 +33,8 @@ const bindings = new WeakMap<
 const cacheFills = new WeakMap<IdentityRoutingKv, Map<string, FillState>>();
 const FILL_COOLDOWN_MS = 60_000;
 const TTL_SECONDS = 300;
-// A purge deletes KV entries six minutes after its fence starts
-// (organization-storage-purge.ts). KV reads and storage writes share one
-// isolate fence check, reused for at most a sixth of that grace.
+// A purge deletes KV entries after its write grace (organization-storage-purge.ts).
+// KV reads and storage writes share one isolate fence check that expires within it.
 const MAX_FILL_ENTRIES = 1_024;
 const snapshots = new AsyncLocalStorage<{
 	db: DbQueryClient;
@@ -66,7 +63,6 @@ export function configureIdentityRoutingCache(
 	waitUntil?: (promise: Promise<void>) => void,
 ) {
 	if (!kv) return;
-	const readAllowedUntil = organizationStorageFenceDeadlines(ledger);
 	let filling = cacheFills.get(kv);
 	if (!filling) {
 		filling = new Map();
@@ -76,7 +72,6 @@ export function configureIdentityRoutingCache(
 		kv,
 		ledger,
 		waitUntil,
-		readAllowedUntil,
 		requestStorageReads: new Map(),
 		filling,
 	});
@@ -84,25 +79,6 @@ export function configureIdentityRoutingCache(
 
 export function identityRoutingCacheConfigured(db: DbQueryClient) {
 	return bindings.has(db);
-}
-
-/** Storage writes admit from the same deadline; the purge's grace outlasts its TTL. */
-async function refreshStorageReadDeadline(
-	ledger: DbQueryClient,
-	readAllowedUntil: Map<string, number>,
-	owner: string,
-) {
-	const now = Date.now();
-
-	// Anchor freshness before the primary query so a delayed result cannot
-	// extend the time during which a pre-fence observation can be reused.
-	const deleted = await isOrganizationStorageDeleted(ledger, owner);
-	return rememberOrganizationStorageFence(
-		readAllowedUntil,
-		owner,
-		now,
-		deleted,
-	);
 }
 
 export async function readIdentityRoutingValue<T>(
@@ -113,14 +89,7 @@ export async function readIdentityRoutingValue<T>(
 ): Promise<T> {
 	const binding = bindings.get(db);
 	if (!binding) return load();
-	const {
-		kv,
-		ledger,
-		waitUntil,
-		readAllowedUntil,
-		requestStorageReads,
-		filling,
-	} = binding;
+	const { kv, ledger, waitUntil, requestStorageReads, filling } = binding;
 	const snapshot = snapshots.getStore();
 	const version =
 		snapshot?.db === db
@@ -155,16 +124,11 @@ export async function readIdentityRoutingValue<T>(
 			) {
 				const deadlines = await Promise.all(
 					entry.owners.map((owner) => {
-						const cached = readAllowedUntil.get(owner);
-						if (cached === 0 || (cached !== undefined && cached > Date.now()))
-							return cached;
+						const cached = readOrganizationStorageFence(ledger, owner);
+						if (cached !== undefined) return cached;
 						let read = requestStorageReads.get(owner);
 						if (!read) {
-							read = refreshStorageReadDeadline(
-								ledger,
-								readAllowedUntil,
-								owner,
-							);
+							read = organizationStorageFenceDeadline(ledger, owner);
 							requestStorageReads.set(owner, read);
 						}
 						return read;
@@ -210,7 +174,7 @@ export async function readIdentityRoutingValue<T>(
 		if (
 			body.length <= 524288 &&
 			owners.length &&
-			owners.every((owner) => readAllowedUntil.get(owner) !== 0)
+			owners.every((owner) => readOrganizationStorageFence(ledger, owner) !== 0)
 		) {
 			const put = async (index: number): Promise<void> => {
 				const owner = owners[index];

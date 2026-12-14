@@ -53,8 +53,9 @@ holds shared platform tables.
   do not clear it without establishing that its executor can no longer write.
   Retrying the same organization reuses its inventory and per-target receipts,
   including WorkspaceDO receipts. KV v2 registers hashed keys by owner; legacy
-  v1 entries must expire before KV cleanup can issue its receipt (six minutes
-  after fencing). Agent Memory receipts acknowledge the provider's profile
+  v1 entries must expire before KV cleanup can issue its receipt. Cleanup
+  starts twelve minutes after fencing, once writes admitted from isolates'
+  cached fence checks have finished or registered. Agent Memory receipts acknowledge the provider's profile
   deletion request; the provider performs physical purge asynchronously.
   Apply platform migrations and logs migration `0023` to every attached logs
   partition, deploy API, workspace objects and tedi runtime, and drain old

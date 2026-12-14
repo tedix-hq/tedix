@@ -133,48 +133,95 @@ export async function isOrganizationStorageDeleted(
 	);
 }
 
-/** A write or KV read reuses one primary fence check for at most this long. */
-export const ORGANIZATION_STORAGE_FENCE_TTL_MS = 60_000;
+/**
+ * A write or KV read reuses one primary fence check for at most this long.
+ * The primary sits a long round trip away and queues reads behind writes, so
+ * active isolates refresh the check in the background instead of on requests.
+ */
+export const ORGANIZATION_STORAGE_FENCE_TTL_MS = 600_000;
+const FENCE_REFRESH_AFTER_MS = 300_000;
+const FENCE_REFRESH_RETRY_MS = 30_000;
 /** Only writes still running after this long hold a ledger row for the purge to wait on. */
 const LONG_WRITE_MS = 30_000;
 /**
  * The purge starts cleanup this long after its fence. Writes admitted from an
  * isolate's fence check either finish within it or registered a ledger row.
  */
-export const ORGANIZATION_STORAGE_WRITE_GRACE_MS = 180_000;
+export const ORGANIZATION_STORAGE_WRITE_GRACE_MS = 720_000;
 const MAX_FENCE_ENTRIES = 1_024;
-// Sessions are request-scoped; share only plain deadlines per stable D1 binding.
-const fenceDeadlines = new WeakMap<object, Map<string, number>>();
+type FenceCheck = { deadline: number; refreshAt: number };
+// Sessions are request-scoped; share only plain state per stable D1 binding.
+const fenceChecks = new WeakMap<object, Map<string, FenceCheck>>();
 
-/** Organization id to the time a "not deleted" check stops admitting; 0 once fenced. */
-export function organizationStorageFenceDeadlines(db: DbQueryClient) {
+function organizationStorageFenceChecks(db: DbQueryClient) {
 	const key = getD1BindingKey(db.$client);
-	let deadlines = fenceDeadlines.get(key);
-	if (!deadlines) {
-		deadlines = new Map();
-		fenceDeadlines.set(key, deadlines);
+	let checks = fenceChecks.get(key);
+	if (!checks) {
+		checks = new Map();
+		fenceChecks.set(key, checks);
 	}
-	return deadlines;
+	return checks;
 }
 
-/** observedAt must be taken before the query so a delayed result cannot extend reuse. */
-export function rememberOrganizationStorageFence(
-	deadlines: Map<string, number>,
+async function checkOrganizationStorageFence(
+	db: DbQueryClient,
+	checks: Map<string, FenceCheck>,
 	organizationId: string,
-	observedAt: number,
-	deleted: boolean,
 ) {
+	// Anchor before the query so a delayed result cannot extend reuse.
+	const observedAt = Date.now();
+	const deleted = await isOrganizationStorageDeleted(db, organizationId);
 	const deadline =
-		deleted || deadlines.get(organizationId) === 0
+		deleted || checks.get(organizationId)?.deadline === 0
 			? 0
 			: observedAt + ORGANIZATION_STORAGE_FENCE_TTL_MS;
-	deadlines.delete(organizationId);
-	deadlines.set(organizationId, deadline);
-	if (deadlines.size > MAX_FENCE_ENTRIES) {
-		const oldest = deadlines.keys().next();
-		if (!oldest.done) deadlines.delete(oldest.value);
+	checks.delete(organizationId);
+	checks.set(organizationId, {
+		deadline,
+		refreshAt: observedAt + FENCE_REFRESH_AFTER_MS,
+	});
+	if (checks.size > MAX_FENCE_ENTRIES) {
+		const oldest = checks.keys().next();
+		if (!oldest.done) checks.delete(oldest.value);
 	}
 	return deadline;
+}
+
+/**
+ * The isolate's still-valid fence deadline (0 once fenced), or undefined when
+ * the caller must wait for a primary check. An aging check is refreshed in a
+ * detached query; later requests read only its result, never its I/O.
+ */
+export function readOrganizationStorageFence(
+	db: DbQueryClient,
+	organizationId: string,
+): number | undefined {
+	const checks = organizationStorageFenceChecks(db);
+	const check = checks.get(organizationId);
+	const now = Date.now();
+	if (!check || (check.deadline !== 0 && check.deadline <= now)) return;
+	if (check.deadline !== 0 && check.refreshAt <= now) {
+		check.refreshAt = now + FENCE_REFRESH_RETRY_MS;
+		void checkOrganizationStorageFence(db, checks, organizationId).catch(
+			() => {},
+		);
+	}
+	return check.deadline;
+}
+
+/** Time until which organization storage admits; 0 once the purge fenced it. */
+export async function organizationStorageFenceDeadline(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return (
+		readOrganizationStorageFence(db, organizationId) ??
+		checkOrganizationStorageFence(
+			db,
+			organizationStorageFenceChecks(db),
+			organizationId,
+		)
+	);
 }
 
 /**
@@ -187,18 +234,7 @@ export async function withOrganizationStorageWrite<T>(
 	source: OrganizationStorageSource,
 	write: () => Promise<T>,
 ): Promise<T> {
-	const deadlines = organizationStorageFenceDeadlines(db);
-	let deadline = deadlines.get(organizationId);
-	if (deadline === undefined || (deadline !== 0 && deadline <= Date.now())) {
-		const observedAt = Date.now();
-		const deleted = await isOrganizationStorageDeleted(db, organizationId);
-		deadline = rememberOrganizationStorageFence(
-			deadlines,
-			organizationId,
-			observedAt,
-			deleted,
-		);
-	}
+	const deadline = await organizationStorageFenceDeadline(db, organizationId);
 	if (deadline === 0) throw new Error("Organization storage has been purged");
 	if (deadline <= Date.now())
 		throw new Error(

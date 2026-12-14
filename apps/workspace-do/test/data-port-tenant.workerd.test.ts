@@ -204,7 +204,7 @@ describe("workspace agent data storage", () => {
 
 	test("rejects revision and sheet-block R2 writes after the organization purge fence", async () => {
 		const organizationId = "org_output_fence_fixture";
-		// A pre-fence write would let this isolate reuse its fence check for a minute.
+		// A pre-fence write would let this isolate reuse its fence check for ten minutes.
 		await beginOrganizationStorageDeletion(
 			createDbQueryClient(env.DB),
 			organizationId,

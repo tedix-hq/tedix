@@ -74,7 +74,7 @@ export async function purgeOrganizationStorage(
 		Date.parse(fence.startedAt) + ORGANIZATION_STORAGE_WRITE_GRACE_MS
 	)
 		throw new Error(
-			"Waiting for admitted organization storage writes to finish; retry cleanup after three minutes",
+			"Waiting for admitted organization storage writes to finish; retry cleanup after twelve minutes",
 		);
 	await assertOrganizationStorageDrained(ledger, organizationId);
 	for (const target of inventory.sources.flatMap((source) => source.targets)) {
@@ -111,12 +111,8 @@ export async function purgeOrganizationStorage(
 			await clean("kv", "IDENTITY_ROUTING_KV", async () => {
 				const kv = context.env.IDENTITY_ROUTING_KV;
 				if (!kv) throw new Error("Identity routing KV binding unavailable");
-				// v1 had no directory and all entries had a five-minute TTL. v2 never reads it.
-				// This grace also lets v2's short isolate-local read checks expire before cleanup.
-				if (Date.now() < Date.parse(fence.startedAt) + 360_000)
-					throw new Error(
-						"Waiting for legacy identity-routing KV entries to expire; retry cleanup after six minutes",
-					);
+				// Already past the write grace, which outlasts v1's five-minute TTL
+				// and v2's isolate-local read checks. v2 never reads v1 entries.
 				for (const { key } of await listIdentityRoutingCacheKeys(
 					ledger,
 					organizationId,

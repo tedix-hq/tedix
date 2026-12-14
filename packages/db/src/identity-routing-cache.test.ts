@@ -41,6 +41,7 @@ import {
 	beginOrganizationStorageDeletion,
 	listIdentityRoutingCacheKeys,
 	pruneExpiredIdentityRoutingCacheKeys,
+	readOrganizationStorageFence,
 	registerIdentityRoutingCacheKey,
 } from "./queries/deletion-inventory";
 import {
@@ -219,7 +220,7 @@ it("keeps live directory entries and prunes the oldest expired keys in bounded b
 	]);
 });
 
-it("reuses primary storage reads briefly and rejects KV hits once the purge fence is visible", async () => {
+it("refreshes primary storage reads off the request path and rejects KV hits once the purge fence is visible", async () => {
 	const { entries, kv, ledger, ledgerPrepare, newCoreClient, newLedgerClient } =
 		await fixture("d1");
 	const load = vi.fn(async () => ({ id: "org-one" }));
@@ -239,23 +240,35 @@ it("reuses primary storage reads briefly and rejects KV hits once the purge fenc
 	vi.setSystemTime(Date.now() + 30_000);
 	await read();
 	expect(ledgerPrepare).not.toHaveBeenCalled();
+	const fenceReads = () =>
+		ledgerPrepare.mock.calls.filter(([sql]) =>
+			sql.includes('from "organization_storage_deletions"'),
+		);
+	// An aging check still admits while one detached query refreshes it.
+	vi.setSystemTime(Date.now() + 271_000);
+	const aging = readOrganizationStorageFence(ledger, "org-one")!;
+	expect(aging).toBeGreaterThan(Date.now());
+	expect(readOrganizationStorageFence(ledger, "org-one")).toBe(aging);
+	await vi.waitFor(() =>
+		expect(readOrganizationStorageFence(ledger, "org-one")).toBeGreaterThan(
+			aging,
+		),
+	);
+	expect(fenceReads()).toHaveLength(1);
 
-	vi.setSystemTime(Date.now() + 31_000);
+	ledgerPrepare.mockClear();
+	vi.setSystemTime(Date.now() + 601_000);
 	const requestDb = newCoreClient();
 	configureIdentityRoutingCache(requestDb, kv, newLedgerClient());
 	const readInRequest = () =>
 		readIdentityRoutingValue(requestDb, ["organization-id", "org-one"], load);
 	await Promise.all([readInRequest(), readInRequest()]);
-	expect(
-		ledgerPrepare.mock.calls.filter(([sql]) =>
-			sql.includes('from "organization_storage_deletions"'),
-		),
-	).toHaveLength(1);
+	expect(fenceReads()).toHaveLength(1);
 
 	await beginOrganizationStorageDeletion(ledger, "org-one");
 	// KV can still contain the old entry while a purge waits out its grace period.
 	expect(entries.size).toBe(1);
-	vi.setSystemTime(Date.now() + 61_000);
+	vi.setSystemTime(Date.now() + 601_000);
 	load.mockResolvedValueOnce({ id: "source-result" });
 	kv.put.mockClear();
 	ledgerPrepare.mockClear();

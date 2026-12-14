@@ -136,11 +136,11 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 		purgeOrganizationStorage(f.context, "purge-org"),
 	).rejects.toThrow("admitted organization storage writes");
 	expect(f.memory.deleteProfile).not.toHaveBeenCalled();
-	// The fill's admission check stays valid in this isolate for a minute.
+	// The fill's admission check stays valid in this isolate for ten minutes.
 	await expect(
 		fencedOrganizationBucket(f.bucket, "purge-org").put(),
 	).resolves.toEqual({});
-	vi.setSystemTime(Date.now() + 61_000);
+	vi.setSystemTime(Date.now() + 601_000);
 	await expect(
 		projectCanonicalMemory(
 			f.memory as unknown as AgentMemoryNamespace,
@@ -181,7 +181,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 		async () => ({ id: "purge-org", changed: true }),
 	);
 	expect(f.kv.put).toHaveBeenCalledTimes(puts);
-	vi.setSystemTime(Date.now() + 360_000);
+	vi.setSystemTime(Date.now() + 120_000);
 	f.bucket.delete.mockRejectedValueOnce(new Error("R2 unavailable"));
 	await expect(
 		purgeOrganizationStorage(f.context, "purge-org"),
