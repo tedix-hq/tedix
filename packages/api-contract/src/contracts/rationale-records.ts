@@ -67,10 +67,13 @@ export const rationaleRecordsContract = oc
 					evidence: z.record(z.string(), z.unknown()).default({}),
 					approvalRequestId: z.uuid().optional(),
 					objectiveId: z.uuid().optional(),
+					// Runtime run ids embed the caller's request key: a memory-reflection
+					// wake for a quiet conversation can exceed 256 characters. 512 matches
+					// the proofRef and toolCallRefs limits that carry the same id.
 					runId: z
 						.string()
 						.min(1)
-						.max(256)
+						.max(512)
 						.optional()
 						.describe(
 							"Execution link: the runtime run this decision belongs to",
