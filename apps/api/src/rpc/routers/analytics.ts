@@ -68,6 +68,7 @@ import {
 	getToolCallPayloadsFromR2,
 	hasR2SqlConfig,
 	isMissingR2SqlStore,
+	R2SqlInputError,
 	R2SqlQueryError,
 } from "../../lib/r2-sql";
 import { readRecentMcpTelemetry } from "../../services/mcp-telemetry-archive";
@@ -722,6 +723,9 @@ export const getToolCallPayloadsProcedure =
 				});
 				return { payloads, configured };
 			} catch (error) {
+				if (error instanceof R2SqlInputError) {
+					throw createError(ErrorCodes.BAD_REQUEST, error.message);
+				}
 				if (isMissingR2SqlStore(error)) {
 					console.warn(MISSING_PAYLOAD_STORE_MESSAGE);
 					return { payloads: [], configured: false };
@@ -787,7 +791,8 @@ export const getTraceActivityProcedure = authedAnalyticsOs.getTraceActivity
 				if (isMissingR2SqlStore(error)) {
 					console.warn(MISSING_PAYLOAD_STORE_MESSAGE);
 					payloadsConfigured = false;
-				} else {
+				} else if (!(error instanceof R2SqlInputError)) {
+					// A trace id that fails the allowlist has no stored payloads.
 					logR2SqlFailure("[Analytics] trace payload join failed", error);
 				}
 			}

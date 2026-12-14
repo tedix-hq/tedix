@@ -68,6 +68,14 @@ export class R2SqlQueryError extends Error {
 }
 
 /**
+ * A correlation id or tool name failed the allowlist, so no query was sent.
+ * This is a caller mistake, not a failed query.
+ */
+export class R2SqlInputError extends Error {
+	override name = "R2SqlInputError";
+}
+
+/**
  * Basin SQL answers 404 when the configured warehouse, namespace or table does
  * not exist, e.g. an account whose payload catalog and Pipeline were never
  * provisioned. That is missing setup, not a failed query.
@@ -241,7 +249,7 @@ export function buildToolCallPayloadsQuery(
 	// Tenant scoping is not optional: without it any analytics:read holder
 	// could read another org's tool payloads given a circulating trace id.
 	if (!SQL_ID_RE.test(options.organizationId)) {
-		throw new Error("Invalid organizationId for payload query");
+		throw new R2SqlInputError("Invalid organizationId for payload query");
 	}
 	const wheres: string[] = [
 		`${quoteIdent("organizationId")} = '${escapeSql(options.organizationId)}'`,
@@ -249,12 +257,12 @@ export function buildToolCallPayloadsQuery(
 
 	if (options.traceId) {
 		if (!SQL_ID_RE.test(options.traceId)) {
-			throw new Error("Invalid traceId for payload query");
+			throw new R2SqlInputError("Invalid traceId for payload query");
 		}
 		wheres.push(`${quoteIdent("traceId")} = '${escapeSql(options.traceId)}'`);
 	} else if (options.executionId) {
 		if (!SQL_ID_RE.test(options.executionId)) {
-			throw new Error("Invalid executionId for payload query");
+			throw new R2SqlInputError("Invalid executionId for payload query");
 		}
 		wheres.push(
 			`${quoteIdent("executionId")} = '${escapeSql(options.executionId)}'`,
@@ -263,7 +271,7 @@ export function buildToolCallPayloadsQuery(
 
 	if (options.toolName) {
 		if (!SQL_TOOL_NAME_RE.test(options.toolName)) {
-			throw new Error("Invalid toolName for payload query");
+			throw new R2SqlInputError("Invalid toolName for payload query");
 		}
 		wheres.push(`${quoteIdent("toolName")} = '${escapeSql(options.toolName)}'`);
 	}

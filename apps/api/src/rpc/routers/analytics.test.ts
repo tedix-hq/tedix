@@ -765,6 +765,34 @@ describe("activity review trace evidence", () => {
 		expect(error).not.toHaveBeenCalled();
 		error.mockRestore();
 	});
+
+	it("rejects a malformed payload id as a bad request, not a query failure", async () => {
+		const context = createContext(vi.fn().mockResolvedValue([]));
+		context.env = {
+			ENVIRONMENT: "test",
+			R2_SQL_WAREHOUSE: "warehouse",
+			CF_ACCOUNT_ID: "account",
+			CF_R2_SQL_TOKEN: "token",
+		} as CloudflareEnv;
+		const original =
+			await vi.importActual<typeof import("../../lib/r2-sql")>(
+				"../../lib/r2-sql",
+			);
+		mocks.getToolCallPayloadsFromR2.mockImplementation(
+			original.getToolCallPayloadsFromR2,
+		);
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const client = createClient(context);
+
+		await expect(
+			client.getToolCallPayloads({ traceId: "00-not a trace id" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		const trace = await client.getTraceActivity({ traceId: "not a trace id" });
+
+		expect(trace.payloads).toEqual([]);
+		expect(error).not.toHaveBeenCalled();
+		error.mockRestore();
+	});
 });
 
 describe("codemode analytics summary", () => {
