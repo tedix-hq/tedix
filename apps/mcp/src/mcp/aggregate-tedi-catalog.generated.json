@@ -10025,7 +10025,7 @@
 						"const": true
 					},
 					"includeReadiness": {
-						"description": "Add each accepted row's readiness (the `work readiness` result and its one-line reason) and, on the first page, readinessCounts over the accepted Work these filters select.",
+						"description": "Add each accepted row's readiness (the `work readiness` result and its one-line reason) and, on the first page, readinessCounts (ready, notReady and notReadyByReason) over the accepted Work these filters select. With projectId and disposition accepted this answers a project's readiness by reason in one call.",
 						"type": "boolean"
 					},
 					"includeDelivery": {

@@ -515,6 +515,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				rows:
 					input?.includeReadiness === true || input?.readiness !== undefined,
 				counts: input?.includeReadiness === true,
+				reasonCounts: input?.includeReadiness === true,
 				groupReadyByProject: input?.groupReadyByProject,
 			},
 		);

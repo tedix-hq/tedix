@@ -259,7 +259,7 @@ export const workItemsContract = oc
 							.boolean()
 							.optional()
 							.describe(
-								"Add each accepted row's readiness (the `work readiness` result and its one-line reason) and, on the first page, readinessCounts over the accepted Work these filters select.",
+								"Add each accepted row's readiness (the `work readiness` result and its one-line reason) and, on the first page, readinessCounts (ready, notReady and notReadyByReason) over the accepted Work these filters select. With projectId and disposition accepted this answers a project's readiness by reason in one call.",
 							),
 						includeDelivery: z.boolean().optional(),
 						includeCost: z
