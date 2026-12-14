@@ -38,6 +38,42 @@ const refused = (message: string): RunnerChatTurnResult => ({
 export const NO_RUNNER_FOR_CHAT =
 	"Tedix credits are off, so chat answers through Claude Code signed in on your own computer, and none of your computers offers that yet. Start the Tedix runner on your Mac with Claude Code signed in (tedix supervise), or switch Tedix credits back on under Providers.";
 
+export const CLAUDE_SUBSCRIPTION_OFF =
+	"Claude is turned off for this organization under Providers, so chat cannot answer through Claude Code on your computer. Turn Claude on under Providers.";
+
+/** The organization's enabled Claude subscription provider, by its Providers id. */
+function enabledClaudeSubscription(
+	providers: Awaited<ReturnType<typeof getOrganizationProviders>>,
+): string | null {
+	return (
+		Object.entries(providers).find(
+			([, provider]) =>
+				provider.enabled &&
+				provider.kind === "subscription" &&
+				provider.executor === "claude-code",
+		)?.[0] ?? null
+	);
+}
+
+/** The providers a person's computer reported in its newest health report. */
+function reportedProviders(
+	reports: Awaited<ReturnType<typeof listDispatcherHealthReports>>,
+	machineName: string,
+	account: string,
+) {
+	const key = machineName.toLowerCase();
+	// An offline runner still has a last reported inventory and can claim a queued turn.
+	const newest = reports
+		.filter(
+			(report) =>
+				report.machineName?.toLowerCase() === key &&
+				report.reportedBy === account &&
+				report.duty?.providers !== undefined,
+		)
+		.sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))[0];
+	return newest?.duty?.providers ?? [];
+}
+
 async function localChatModels(
 	db: ReturnType<typeof coreDb>,
 	orgId: string,
@@ -68,24 +104,15 @@ async function localChatModels(
 	>();
 	const account = `user:${userId}`;
 	for (const machine of machines) {
-		const key = machine.machineName.toLowerCase();
 		if (
-			owners.get(key) !== account ||
+			owners.get(machine.machineName.toLowerCase()) !== account ||
 			!machine.machineTools.includes(MACHINE_LOCAL_CHAT_TURN_TOOL)
 		)
 			continue;
-		// An offline runner still has a last reported inventory and can claim a queued turn.
-		const newest = reports
-			.filter(
-				(report) =>
-					report.machineName?.toLowerCase() === key &&
-					report.reportedBy === account &&
-					report.duty?.providers !== undefined,
-			)
-			.sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))[0];
+		const providers = reportedProviders(reports, machine.machineName, account);
 		for (const server of enabled) {
 			const providerId = `opencode/${server}`;
-			const provider = newest?.duty?.providers?.find(
+			const provider = providers.find(
 				({ id, kind }) => id === providerId && kind === "local",
 			);
 			if (!provider?.connected) continue;
@@ -182,16 +209,24 @@ export async function useRunnerChatTurn(
 				return refused(
 					"Tedix credits are on for this organization, so chat does not use Claude Code on your computer.",
 				);
-			const [machines, owners] = await Promise.all([
+			const providers = await getOrganizationProviders(deps.db, orgId);
+			const claude = enabledClaudeSubscription(providers);
+			if (!claude) return refused(CLAUDE_SUBSCRIPTION_OFF);
+			const [machines, owners, reports] = await Promise.all([
 				listOrganizationMachines(deps, orgId),
 				listMachineOwners(deps.db, { orgId }),
+				listDispatcherHealthReports(deps.db, orgId),
 			]);
+			const account = `user:${member.userId}`;
 			const selected = machines
 				.filter(
 					(candidate) =>
-						owners.get(candidate.machineName.toLowerCase()) ===
-							`user:${member.userId}` &&
-						candidate.machineTools.includes(MACHINE_CHAT_TURN_TOOL),
+						owners.get(candidate.machineName.toLowerCase()) === account &&
+						candidate.machineTools.includes(MACHINE_CHAT_TURN_TOOL) &&
+						reportedProviders(reports, candidate.machineName, account).some(
+							({ id, kind, connected }) =>
+								id === claude && kind === "subscription" && connected,
+						),
 				)
 				.sort(
 					(a, b) =>
