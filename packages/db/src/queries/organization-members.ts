@@ -688,7 +688,7 @@ export async function addMember(
  * @param email - Email to invite
  * @param role - Role to assign
  * @param descopeUserId - Descope user ID if already created in Descope
- * @param invitedBy - Initiating principal id (legacy callers may use a provider subject)
+ * @param invitedBy - Initiating principal id
  */
 export async function inviteMember(
 	db: DbClient,

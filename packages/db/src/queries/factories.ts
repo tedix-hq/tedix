@@ -686,8 +686,9 @@ export interface ListFactoryHealthParams {
 	artifactBucket?: Pick<R2Bucket, "get">;
 }
 
-// The tedi email tool was renamed from email_send to send_tedi_email; runs
-// recorded before the rename keep the old method name.
+// The tedi email tool was renamed from email_send to send_tedi_email. Stored
+// workflows can still declare email_send: the skill-runtime bridge calls the
+// new tool, but its receipt keeps the declared method name.
 const TEDI_EMAIL_SEND_METHODS = ["send_tedi_email", "email_send"];
 
 async function countFactoryEmailSends(

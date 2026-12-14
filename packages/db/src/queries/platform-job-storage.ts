@@ -277,7 +277,7 @@ const UNSETTLED_GATEWAY_SCAN_WINDOW = 20_000;
 const UNSETTLED_GATEWAY_FULL_SWEEP_MS = 24 * 60 * 60 * 1_000;
 
 export interface UnsettledGatewayCallScan {
-	/** Omitted by older callers for the reserved-token settlement queue. */
+	/** Set only on the unreserved queue; absent on the reserved-token settlement queue. */
 	queue?: "legacy";
 	/** `full` starts a paged backstop at rowid zero; `incremental` continues it. */
 	mode: "full" | "incremental";

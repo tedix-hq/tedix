@@ -1,9 +1,4 @@
-/**
- * Core app record and hydrated-surface queries.
- *
- * Kept separate from the compatibility query barrel so an app lookup does not
- * evaluate every unrelated DB query module in a fresh Worker isolate.
- */
+/** Core app record and hydrated-surface queries. */
 
 import { readIdentityRoutingValue } from "../identity-routing-cache";
 import {
