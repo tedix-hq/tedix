@@ -25,7 +25,16 @@ vi.mock("@tedix/db/queries/memory-graph/hybrid-recall", async (original) => ({
 	hydrateRecall: mocks.hydrate,
 	fallbackRecall: mocks.fallback,
 }));
+vi.mock("./runtime-entitlement-admission", () => ({
+	authorizeRuntimeInference: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/provider-executions", () => ({
+	getProviderExecutionsByIds: vi.fn(async () => []),
+}));
 import { recallContextMemoryFacts } from "./memory-context-recall";
+import { recallMemoryFacts } from "./memory-hybrid-recall";
+import { DataResidencyError } from "./data-residency";
+import { authorizeRuntimeInference } from "./runtime-entitlement-admission";
 const db = {} as DbClient;
 const fact = (id: string) =>
 	({
@@ -92,5 +101,119 @@ describe("hybrid memory orchestration", () => {
 		expect(rows.map((row) => row.factId)).toEqual(["a", "b"]);
 		expect(mocks.lexical).toHaveBeenCalled();
 		expect(mocks.graph).toHaveBeenCalled();
+	});
+});
+
+describe("memory rerank admission", () => {
+	const rerankScope = { ...scope, query: "rerank cobalt" };
+	const allowed = (extra: Record<string, unknown> = {}) => ({
+		allowed: true as const,
+		settlementMode: "managed" as const,
+		attributionVersion: 3 as const,
+		executionId: "5eed0040-0000-4000-8000-0000000000e2",
+		sendBefore: new Date(Date.now() + 60_000).toISOString(),
+		reservationId: "hold-2",
+		expiresAt: new Date(Date.now() + 60_000).toISOString(),
+		estimatedCredits: 1,
+		...extra,
+	});
+	const environment = () => ({
+		DB: {} as never,
+		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+		AI_GATEWAY_ACCOUNT_ID: "tedix-account",
+		AI: {
+			run: vi.fn(async () => ({
+				response: [
+					{ id: 0, score: 0.1 },
+					{ id: 1, score: 0.9 },
+				],
+			})),
+		} as never as Ai,
+	});
+	beforeEach(() => {
+		mocks.lexical.mockResolvedValue([
+			{ factId: "a", score: 3 },
+			{ factId: "b", score: 2 },
+		]);
+	});
+
+	it("reranks on Tedix's account for an allowed organization", async () => {
+		vi.mocked(authorizeRuntimeInference).mockResolvedValue(allowed());
+		const env = environment();
+		const rows = await recallMemoryFacts(db, { ...rerankScope, env });
+		expect(rows.map((row) => row.factId)).toEqual(["b", "a"]);
+		expect(env.AI.run).toHaveBeenCalledOnce();
+		expect(
+			vi.mocked(authorizeRuntimeInference).mock.calls[0]![0].request,
+		).toMatchObject({
+			organizationId: "fictional-a",
+			metadata: { source: "memory_rerank" },
+			execution: {
+				provider: "workers-ai",
+				requestModel: "@cf/baai/bge-reranker-base",
+			},
+		});
+	});
+
+	it("keeps the fused order and sends nothing for a restricted organization", async () => {
+		vi.mocked(authorizeRuntimeInference).mockRejectedValue(
+			new DataResidencyError(
+				"EU_PROVIDER_ROUTE_REQUIRED",
+				"Not verified for EU.",
+			),
+		);
+		const env = environment();
+		const rows = await recallMemoryFacts(db, { ...rerankScope, env });
+		expect(rows.map((row) => row.factId)).toEqual(["a", "b"]);
+		expect(env.AI.run).not.toHaveBeenCalled();
+	});
+
+	it("sends the rerank on the organization's own Workers AI key", async () => {
+		vi.mocked(authorizeRuntimeInference).mockResolvedValue(
+			allowed({
+				reservationId: null,
+				expiresAt: null,
+				estimatedCredits: null,
+				tenantPaid: true,
+				providerKeyId: "workers-ai-own",
+				providerApiKey: "own-cloudflare-token",
+				providerExecution: {
+					provider: "workers-ai",
+					requestModel: "@cf/baai/bge-reranker-base",
+					gatewayAccountId: null,
+					gatewayId: null,
+					transportKind: "direct-https",
+					apiKind: "workers-ai-chat",
+					providerResource: "fictionalaccount",
+					providerOrigin: "https://api.cloudflare.com",
+					deployment: null,
+				},
+			}),
+		);
+		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			Response.json({
+				result: {
+					response: [
+						{ id: 0, score: 0.2 },
+						{ id: 1, score: 0.7 },
+					],
+				},
+			}),
+		);
+		try {
+			const env = environment();
+			const rows = await recallMemoryFacts(db, { ...rerankScope, env });
+			expect(rows.map((row) => row.factId)).toEqual(["b", "a"]);
+			expect(env.AI.run).not.toHaveBeenCalled();
+			const [url, init] = fetch.mock.calls[0]!;
+			expect(url).toBe(
+				"https://api.cloudflare.com/client/v4/accounts/fictionalaccount/ai/run/@cf/baai/bge-reranker-base",
+			);
+			expect(new Headers(init?.headers).get("authorization")).toBe(
+				"Bearer own-cloudflare-token",
+			);
+		} finally {
+			fetch.mockRestore();
+		}
 	});
 });

@@ -1,5 +1,11 @@
 import { getAppById } from "@tedix/db/queries/app-records";
-import { requireUnrestrictedModelEgress } from "../../services/unrouted-model-egress";
+import {
+	admitRetrievalCall,
+	AI_SEARCH_EMBEDDING_MODEL,
+	recordRetrievalUsage,
+	retrievalTokenEstimate,
+	type RetrievalAdmissionEnv,
+} from "../../services/retrieval-model-admission";
 import type { ContentNativeMediaType } from "@tedix/api-contract/contracts/content";
 import type { DbClient } from "@tedix/db/client";
 import {
@@ -17,10 +23,11 @@ const CONTENT_METADATA_FIELDS = [
 	{ field_name: "digest", data_type: "text" as const },
 ];
 
-export interface ContentIndexEnv {
-	CONTENT_CMS_BUCKET: R2Bucket;
-	CONTENT_AI_SEARCH: AiSearchNamespace;
-}
+export type ContentIndexEnv = RetrievalAdmissionEnv &
+	Parameters<typeof recordRetrievalUsage>[1] & {
+		CONTENT_CMS_BUCKET: R2Bucket;
+		CONTENT_AI_SEARCH: AiSearchNamespace;
+	};
 
 interface ContentDocumentBase {
 	appId: string;
@@ -60,7 +67,7 @@ export function contentSearchInstanceId(appId: string): string {
 const OCR_INDEXING_OPTIONS = { use_ocr: true } as NonNullable<
 	AiSearchConfig["indexing_options"]
 > & { use_ocr: true };
-const MULTIMODAL_EMBEDDING_MODEL = "@cf/qwen/qwen3-vl-embedding-2b";
+const MULTIMODAL_EMBEDDING_MODEL = AI_SEARCH_EMBEDDING_MODEL;
 
 async function getOrCreateContentSearchInstance(
 	namespace: AiSearchNamespace,
@@ -204,11 +211,7 @@ export async function indexContentDocument(
 	const app = await getAppById(db, input.appId);
 	if (!app?.organizationId)
 		throw new Error("Model indexing requires organization attribution");
-	await requireUnrestrictedModelEgress(
-		db,
-		app.organizationId,
-		"Content embeddings and OCR",
-	);
+	const organizationId = app.organizationId;
 	const canonicalUrl = new URL(input.canonicalUrl).toString();
 	let content: string | Blob;
 	let digestInput: string | ArrayBuffer;
@@ -239,73 +242,106 @@ export async function indexContentDocument(
 		);
 	}
 	const documentId = crypto.randomUUID();
+	// Admitted before the content is stored or sent: residency, caps and the
+	// payer are settled for the final route, and a refusal sends nothing.
+	const admission = await admitRetrievalCall(env, {
+		organizationId,
+		surface: "content_index",
+		model: MULTIMODAL_EMBEDDING_MODEL,
+		inputTokens: retrievalTokenEstimate(
+			typeof content === "string" ? content.length : content.size,
+		),
+		tedixAccountOnly: true,
+	});
+	let sent = false;
+	const settle = () =>
+		recordRetrievalUsage(db, env, admission, {
+			sent,
+			// AI Search reports no token counts; markdown is estimated from its
+			// length, native files read with OCR stay unpriced.
+			inputTokens:
+				typeof content === "string"
+					? retrievalTokenEstimate(content.length)
+					: null,
+		}).catch((error: unknown) => {
+			console.error("[Content AI Search] Usage record failed", {
+				exception: error instanceof Error ? error.name : "unknown",
+			});
+		});
 
-	await env.CONTENT_CMS_BUCKET.put(objectKey, content, {
-		httpMetadata: {
-			contentType:
-				content instanceof Blob ? content.type : "text/markdown; charset=utf-8",
-		},
-		customMetadata: {
+	try {
+		await env.CONTENT_CMS_BUCKET.put(objectKey, content, {
+			httpMetadata: {
+				contentType:
+					content instanceof Blob
+						? content.type
+						: "text/markdown; charset=utf-8",
+			},
+			customMetadata: {
+				canonicalUrl,
+				sourceRevision,
+				visibility: input.visibility,
+				digest,
+			},
+		});
+
+		const document = await upsertContentSourceDocument(db, {
+			id: documentId,
+			appId: input.appId,
+			sourceId: input.sourceId ?? null,
 			canonicalUrl,
 			sourceRevision,
 			visibility: input.visibility,
+			objectKey,
 			digest,
-		},
-	});
+			title: input.title,
+			contentType: input.contentType,
+			aiSearchStatus: "pending",
+		});
 
-	const document = await upsertContentSourceDocument(db, {
-		id: documentId,
-		appId: input.appId,
-		sourceId: input.sourceId ?? null,
-		canonicalUrl,
-		sourceRevision,
-		visibility: input.visibility,
-		objectKey,
-		digest,
-		title: input.title,
-		contentType: input.contentType,
-		aiSearchStatus: "pending",
-	});
-
-	try {
-		const instance = await getOrCreateContentSearchInstance(
-			env.CONTENT_AI_SEARCH,
-			input.appId,
-		);
-		using _released = releaseOnExit(instance);
-		// AI Search indexing is asynchronous. Persist the accepted item immediately
-		// instead of holding the ingestion step open while the projection is built:
-		// production indexing can outlive a Worker request, even though the upload
-		// itself has succeeded and the item becomes searchable moments later.
-		const item = await instance.items.upload(
-			`${urlDigest.slice(0, 32)}${extension}`,
-			content,
-			{
-				metadata: {
-					canonicalUrl,
-					sourceRevision,
-					visibility: input.visibility,
-					objectKey,
-					digest,
+		try {
+			const instance = await getOrCreateContentSearchInstance(
+				env.CONTENT_AI_SEARCH,
+				input.appId,
+			);
+			using _released = releaseOnExit(instance);
+			sent = true;
+			// AI Search indexing is asynchronous. Persist the accepted item immediately
+			// instead of holding the ingestion step open while the projection is built:
+			// production indexing can outlive a Worker request, even though the upload
+			// itself has succeeded and the item becomes searchable moments later.
+			const item = await instance.items.upload(
+				`${urlDigest.slice(0, 32)}${extension}`,
+				content,
+				{
+					metadata: {
+						canonicalUrl,
+						sourceRevision,
+						visibility: input.visibility,
+						objectKey,
+						digest,
+					},
 				},
-			},
-		);
-		await updateContentSourceDocumentProjection(db, document.id, {
-			aiSearchItemId: item.id,
-			aiSearchStatus:
-				item.status === "error"
-					? "failed"
-					: item.status === "completed"
-						? "completed"
-						: "pending",
-			aiSearchError: item.error ?? null,
-		});
-		return { id: document.id, objectKey, digest, itemId: item.id };
-	} catch (error) {
-		await updateContentSourceDocumentProjection(db, document.id, {
-			aiSearchStatus: "failed",
-			aiSearchError: error instanceof Error ? error.message : String(error),
-		});
-		throw error;
+			);
+			await updateContentSourceDocumentProjection(db, document.id, {
+				aiSearchItemId: item.id,
+				aiSearchStatus:
+					item.status === "error"
+						? "failed"
+						: item.status === "completed"
+							? "completed"
+							: "pending",
+				aiSearchError: item.error ?? null,
+			});
+			return { id: document.id, objectKey, digest, itemId: item.id };
+		} catch (error) {
+			await updateContentSourceDocumentProjection(db, document.id, {
+				aiSearchStatus: "failed",
+				aiSearchError: error instanceof Error ? error.message : String(error),
+			});
+			throw error;
+		}
+	} finally {
+		await settle();
 	}
 }

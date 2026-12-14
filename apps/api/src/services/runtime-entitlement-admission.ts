@@ -333,8 +333,14 @@ export async function authorizeRuntimeInference(
 		if (residency)
 			identity = freezeProviderExecutionIdentity(residency.member.execution);
 		enterPhase("provider_key");
+		// Cloudflare AI Search embeds inside Tedix's own account and cannot use
+		// an organization's key, so such a call is admitted on Tedix's account
+		// (credits-off and caps still apply). Only the in-API kernel may ask.
+		const tedixAccountOnly =
+			input.plane === "organization_kernel" &&
+			input.request.metadata?.tedixAccountOnly === true;
 		const providerKey =
-			residency || tedixSource
+			residency || tedixSource || tedixAccountOnly
 				? null
 				: await (gatewayCall ? admitGatewayProvider : admitProviderKey)({
 						db: residencyDb,

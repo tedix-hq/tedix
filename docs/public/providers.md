@@ -274,6 +274,26 @@ stops unless the policy names a tested replacement in
 `judge.equivalentModelRef`. Once a turn selects a model, an admission denial
 or provider failure stops that turn.
 
+## Search and memory ranking
+
+Indexing and searching your content, CMS site search and memory ranking send
+text to Workers AI models. Each call goes through the same checks as chat
+before anything is sent: your data residency setting, your spend limits and
+who pays.
+
+- **Memory ranking** runs on your Workers AI key when Providers send Workers
+  AI to it, and on Tedix credits otherwise.
+- **Content and CMS search** run on Tedix's Cloudflare account and use Tedix
+  credits, even when you have a Workers AI key: that key cannot reach
+  Tedix's search index. With Tedix credits off, indexing and search stop
+  with a message.
+- An organization that requires EU processing cannot use these features yet:
+  Workers AI has no verified EU route. Nothing is sent. Memory recall still
+  works, without ranking.
+
+The usage shows on the organization that paid. Tedix's own public docs
+search is separate and is not billed to you.
+
 ## What agents use for coding Work
 
 Coding Work runs on a runner machine, not in Tedix. The agent there uses one

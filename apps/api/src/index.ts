@@ -534,6 +534,85 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/**
+	 * Admit a CMS tenant's AI Search upload or query before the CMS runtime
+	 * sends it: the site's organization pays, its residency and caps apply,
+	 * and a refusal throws before any content leaves.
+	 */
+	async admitCmsAiSearch(
+		input: import("@tedix/api-contract/schemas/retrieval-admission").CmsAiSearchAdmissionInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/retrieval-admission").CmsAiSearchAdmission
+	> {
+		return this.withStore(async () => {
+			const [
+				{ CmsAiSearchAdmissionInputSchema },
+				{ coreDb },
+				{ getCmsSiteById },
+			] = await Promise.all([
+				import("@tedix/api-contract/schemas/retrieval-admission"),
+				import("@tedix/db/core-store/scope"),
+				import("@tedix/db/queries/cms-sites"),
+			]);
+			const request = CmsAiSearchAdmissionInputSchema.parse(input);
+			const site = await getCmsSiteById(coreDb(this.env), request.siteId);
+			if (!site?.organizationId)
+				throw new Error(
+					"AI Search needs the CMS site's organization. No model request was sent.",
+				);
+			const {
+				admitRetrievalCall,
+				AI_SEARCH_EMBEDDING_MODEL,
+				retrievalTokenEstimate,
+			} = await import("./services/retrieval-model-admission");
+			const surface =
+				request.operation === "index"
+					? ("cms_ai_search_index" as const)
+					: ("cms_ai_search_query" as const);
+			const admission = await admitRetrievalCall(this.env, {
+				organizationId: site.organizationId,
+				surface,
+				model: AI_SEARCH_EMBEDDING_MODEL,
+				inputTokens: retrievalTokenEstimate(request.inputCharacters),
+				tedixAccountOnly: true,
+			});
+			return {
+				organizationId: admission.organizationId,
+				surface,
+				model: admission.model,
+				payer: "tedix",
+				executionId: admission.executionId,
+				billingReservationId: admission.billingReservationId,
+			};
+		});
+	}
+
+	/** Record what an admitted CMS AI Search call used, or return its hold. */
+	async recordCmsAiSearchUsage(
+		input: import("@tedix/api-contract/schemas/retrieval-admission").RecordCmsAiSearchUsageInput,
+	): Promise<void> {
+		return this.withStore(async () => {
+			const [{ RecordCmsAiSearchUsageInputSchema }, { coreDb }] =
+				await Promise.all([
+					import("@tedix/api-contract/schemas/retrieval-admission"),
+					import("@tedix/db/core-store/scope"),
+				]);
+			const request = RecordCmsAiSearchUsageInputSchema.parse(input);
+			const { recordRetrievalUsage, retrievalTokenEstimate } =
+				await import("./services/retrieval-model-admission");
+			await recordRetrievalUsage(
+				coreDb(this.env),
+				this.env,
+				{ ...request.admission, ownKey: null },
+				{
+					sent: request.sent,
+					inputTokens: retrievalTokenEstimate(request.inputCharacters),
+					callDurationMs: request.callDurationMs,
+				},
+			);
+		});
+	}
+
 	/** Return the hold of a workspace chat call that never used it. */
 	async releaseInferenceReservation(
 		input: import("@tedix/api-contract/schemas/runtime-entitlements").ReleaseInferenceReservationInput,

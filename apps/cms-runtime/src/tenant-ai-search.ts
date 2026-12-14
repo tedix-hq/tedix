@@ -1,5 +1,13 @@
 import { RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
-import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
+import type {
+	CmsAiSearchAdmission,
+	CmsAiSearchAdmissionInput,
+	RecordCmsAiSearchUsageInput,
+} from "@tedix/api-contract/schemas/retrieval-admission";
+import {
+	CmsRestoreFenceUnavailableError,
+	withSharedCmsRestorePermit,
+} from "./tenant-restore-fence";
 import {
 	assertTenantAiSearchLogicalName,
 	tenantAiSearchCreateConfig,
@@ -25,9 +33,18 @@ export interface TenantAiSearchNamespace {
 	create(config: Record<string, unknown>): Promise<AiSearchInstance>;
 }
 
+/** The API's admission for tenant model calls (its InternalEntrypoint). */
+export interface CmsAiSearchAdmissionService {
+	admitCmsAiSearch(
+		input: CmsAiSearchAdmissionInput,
+	): Promise<CmsAiSearchAdmission>;
+	recordCmsAiSearchUsage(input: RecordCmsAiSearchUsageInput): Promise<void>;
+}
+
 interface TenantAiSearchEnv {
 	AI_SEARCH: TenantAiSearchNamespace;
 	DB_DO: DurableObjectNamespace;
+	API_SERVICE?: CmsAiSearchAdmissionService;
 }
 
 interface TenantAiSearchProps {
@@ -45,6 +62,62 @@ async function withAiSearchPermit<T>(
 	return withSharedCmsRestorePermit(env, identity, run);
 }
 
+/**
+ * Uploads and queries send tenant content to AI Search's embedding model on
+ * Tedix's account. The API admits each one for the site's organization first
+ * (residency, caps, payer); a refusal throws before anything is sent, and the
+ * usage is recorded on that organization afterwards.
+ */
+async function withModelAdmission<T>(
+	env: TenantAiSearchEnv,
+	identity: TenantAiSearchProps,
+	operation: CmsAiSearchAdmissionInput["operation"],
+	inputCharacters: number,
+	run: () => Promise<T>,
+): Promise<T> {
+	const api = env.API_SERVICE;
+	if (!api)
+		throw new Error(
+			"AI Search needs the API service to admit this model call. No model request was sent.",
+		);
+	const admission = await api.admitCmsAiSearch({
+		siteId: identity.siteId,
+		operation,
+		inputCharacters,
+	});
+	let sent = false;
+	const startedAt = Date.now();
+	try {
+		const result = await run();
+		sent = true;
+		return result;
+	} catch (error) {
+		// A restore-fence refusal raises before the provider is reached.
+		sent = !(error instanceof CmsRestoreFenceUnavailableError);
+		throw error;
+	} finally {
+		await api
+			.recordCmsAiSearchUsage({
+				admission,
+				sent,
+				inputCharacters,
+				callDurationMs: Date.now() - startedAt,
+			})
+			.catch((error: unknown) => {
+				console.error("[cms-runtime] AI Search usage record failed", {
+					error: error instanceof Error ? error.name : "unknown",
+				});
+			});
+	}
+}
+
+function queryCharacters(params: Record<string, unknown>): number {
+	const query = params.query ?? params.messages;
+	return typeof query === "string"
+		? query.length
+		: JSON.stringify(query ?? "").length;
+}
+
 class TenantAiSearchItems extends RpcTarget {
 	constructor(
 		private readonly items: AiSearchItems,
@@ -58,8 +131,15 @@ class TenantAiSearchItems extends RpcTarget {
 		content: string,
 		options?: { metadata?: Record<string, unknown> },
 	) {
-		return withAiSearchPermit(this.env, this.identity, () =>
-			this.items.upload(name, content, options),
+		return withModelAdmission(
+			this.env,
+			this.identity,
+			"index",
+			content.length,
+			() =>
+				withAiSearchPermit(this.env, this.identity, () =>
+					this.items.upload(name, content, options),
+				),
 		);
 	}
 	delete(itemId: string) {
@@ -99,7 +179,13 @@ class TenantAiSearchInstance extends RpcTarget {
 		);
 	}
 	search(params: Record<string, unknown>) {
-		return this.instance.search(params);
+		return withModelAdmission(
+			this.env,
+			this.identity,
+			"query",
+			queryCharacters(params),
+			() => this.instance.search(params),
+		);
 	}
 }
 

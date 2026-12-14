@@ -1,10 +1,18 @@
 import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import type { DbClient } from "@tedix/db/client";
+import {
+	admitRetrievalCall,
+	AI_SEARCH_EMBEDDING_MODEL,
+	recordRetrievalUsage,
+	RetrievalAdmissionError,
+	retrievalTokenEstimate,
+} from "../../services/retrieval-model-admission";
 import { contentSearchInstanceId } from "./content-index";
 
-export interface AiSearchEnv {
+export type AiSearchEnv = Parameters<typeof recordRetrievalUsage>[1] & {
 	CONTENT_AI_SEARCH?: AiSearchNamespace;
-}
+};
 
 export interface ContentSearchSource {
 	url: string;
@@ -49,6 +57,9 @@ export async function searchContent(
 	query: string,
 	options: {
 		appId: string;
+		/** The organization that owns the app; its route, residency and caps apply. */
+		organizationId: string;
+		db: DbClient;
 		limit?: number;
 		resolveDocuments: (
 			appId: string,
@@ -66,6 +77,26 @@ export async function searchContent(
 		};
 	}
 
+	let admission;
+	try {
+		// The query is embedded on Tedix's account: admitted for this
+		// organization before it is sent, and refused without sending.
+		admission = await admitRetrievalCall(env, {
+			organizationId: options.organizationId,
+			surface: "content_search",
+			model: AI_SEARCH_EMBEDDING_MODEL,
+			inputTokens: retrievalTokenEstimate(query.length),
+			tedixAccountOnly: true,
+		});
+	} catch (error) {
+		const message =
+			error instanceof RetrievalAdmissionError ||
+			(error instanceof Error && error.name === "DataResidencyError")
+				? error.message
+				: `Search was not admitted: ${error instanceof Error ? error.message : String(error)}`;
+		return { success: false, sources: [], query, total: 0, error: message };
+	}
+	const startedAt = Date.now();
 	try {
 		const instance = env.CONTENT_AI_SEARCH.get(
 			contentSearchInstanceId(options.appId),
@@ -177,5 +208,15 @@ export async function searchContent(
 			total: 0,
 			error: message,
 		};
+	} finally {
+		await recordRetrievalUsage(options.db, env, admission, {
+			sent: true,
+			inputTokens: retrievalTokenEstimate(query.length),
+			callDurationMs: Date.now() - startedAt,
+		}).catch((error: unknown) => {
+			console.error("[Content AI Search] Usage record failed", {
+				exception: safeExceptionTopology(error),
+			});
+		});
 	}
 }

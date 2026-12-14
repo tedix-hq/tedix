@@ -154,6 +154,8 @@ export async function reserveKernelBilling(
 		source?: AuthorizeRuntimeInferenceInput["source"];
 		/** Structured providers supply conservative token bounds instead of chat-body heuristics. */
 		tokenEstimates?: { input: number; output: number };
+		/** The call can run only on Tedix's own account, never an organization key. */
+		tedixAccountOnly?: boolean;
 	},
 ): Promise<KernelGatewayContext> {
 	const context: KernelGatewayContext =
@@ -203,6 +205,7 @@ export async function reserveKernelBilling(
 			metadata: {
 				source: context.source ?? "kernel",
 				residencyModality: modelInputModality(input.body),
+				...(input.tedixAccountOnly ? { tedixAccountOnly: true } : {}),
 				...(context.modelRouteRevisionId
 					? { modelRouteRevisionId: context.modelRouteRevisionId }
 					: {}),

@@ -19,16 +19,24 @@ const mocks = vi.hoisted(() => ({
 	residencyPool: vi.fn(),
 	residencyReceipt: vi.fn(),
 	gateway: vi.fn(),
+	providerKey: vi.fn(),
+	actualProviderKey: undefined as unknown as (...args: never[]) => unknown,
 }));
 vi.mock("@tedix/db/queries/data-residency", () => ({
 	getOrganizationResidencyPolicy: mocks.residencyPolicy,
 	listResidencyProviders: mocks.residencyPool,
 	recordResidencyExecution: mocks.residencyReceipt,
 }));
-vi.mock("./provider-key-admission", async (original) => ({
-	...(await original<typeof import("./provider-key-admission")>()),
-	admitGatewayProvider: mocks.gateway,
-}));
+vi.mock("./provider-key-admission", async (original) => {
+	const actual = await original<typeof import("./provider-key-admission")>();
+	mocks.actualProviderKey = actual.admitProviderKey;
+	return {
+		...actual,
+		admitGatewayProvider: mocks.gateway,
+		admitProviderKey: (...args: Parameters<typeof actual.admitProviderKey>) =>
+			mocks.providerKey(...args),
+	};
+});
 vi.mock("@tedix/db/queries/control-plane/capability", () => ({
 	resolveCapability: mocks.capability,
 }));
@@ -100,6 +108,7 @@ function request(mode: "managed" | "external" | "disabled") {
 }
 beforeEach(() => {
 	vi.clearAllMocks();
+	mocks.providerKey.mockReset().mockImplementation(mocks.actualProviderKey);
 	mocks.residencyPolicy.mockResolvedValue(null);
 	mocks.residencyPool.mockResolvedValue([]);
 	mocks.rate.mockResolvedValue({ status: "unpriced", reason: "missing_rate" });
@@ -469,6 +478,71 @@ describe("provider execution admission", () => {
 				},
 			}),
 		).rejects.toThrow(/identity conflict/);
+	});
+});
+
+describe("Tedix-account-only retrieval calls", () => {
+	const searchRequest = {
+		...request("external"),
+		source: "system" as const,
+		execution: {
+			provider: "workers-ai" as const,
+			requestModel: "@cf/qwen/qwen3-vl-embedding-2b",
+			gatewayAccountId: "tedix-account",
+			gatewayId: null,
+			transportKind: "workers-ai-binding" as const,
+			apiKind: "workers-ai-chat" as const,
+			providerResource: null,
+			providerOrigin: null,
+			deployment: null,
+		},
+		metadata: { source: "content_index", tedixAccountOnly: true },
+	};
+	const ownKey = {
+		kind: "key" as const,
+		providerKeyId: "workers-ai-own",
+		apiKey: "own-cloudflare-token",
+		identity: {
+			...searchRequest.execution,
+			gatewayAccountId: null,
+			transportKind: "direct-https" as const,
+			providerResource: "fictionalaccount",
+			providerOrigin: "https://api.cloudflare.com",
+		},
+	};
+
+	it("keeps a kernel AI Search call on Tedix's account, off the organization's key", async () => {
+		mocks.providerKey.mockResolvedValueOnce(ownKey);
+		const decision = await authorizeRuntimeInference({
+			plane: "organization_kernel",
+			db: {} as DbClient,
+			env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
+			request: searchRequest,
+			nowMs: now,
+		});
+		expect(decision).toMatchObject({ allowed: true });
+		expect(decision).not.toHaveProperty("providerKeyId");
+		expect(mocks.providerKey).not.toHaveBeenCalled();
+		expect(mocks.budget.mock.calls[0]![0].tenantPaid).toBe(false);
+	});
+
+	it("ignores the flag outside the in-API kernel", async () => {
+		mocks.providerKey.mockResolvedValueOnce(ownKey);
+		const decision = await authorizeRuntimeInference({
+			plane: "workspace_object",
+			db: {} as DbClient,
+			env: {
+				TEDIX_BILLING_SETTLEMENT_MODE: "external",
+				SECRETS_MASTER_KEY: "secret",
+			},
+			request: searchRequest,
+			nowMs: now,
+		});
+		expect(mocks.providerKey).toHaveBeenCalledOnce();
+		expect(decision).toMatchObject({
+			allowed: true,
+			providerKeyId: "workers-ai-own",
+		});
 	});
 });
 

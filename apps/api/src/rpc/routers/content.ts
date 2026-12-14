@@ -1,8 +1,6 @@
-import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { fetchContentSource } from "../../lib/content-source-fetch";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import { requireUnrestrictedModelEgress } from "../../services/unrouted-model-egress";
 /**
  * Content oRPC Router
  *
@@ -408,14 +406,11 @@ export const answerContentProcedure = authedContentOs.answer
 			}
 
 			// CF AI Search → return raw sources (no LLM answer generation)
-			await requireUnrestrictedModelEgress(
-				coreQueryDb(env),
-				app.organizationId,
-				"Content query embeddings",
-			);
 			const aiEnv = env as unknown as AiSearchEnv;
 			const result = await aiSearchContent(aiEnv, query, {
 				appId,
+				organizationId: app.organizationId,
+				db,
 				limit,
 				resolveDocuments: (resolvedAppId, objectKeys) =>
 					resolveContentDocuments(db, resolvedAppId, objectKeys),
@@ -449,7 +444,8 @@ export const searchContentProcedure = authedContentOs.search
 		const { appId, q, limit, category: _category } = input;
 
 		try {
-			const app = await getAppForOrg(db, requireOrgId(context), appId);
+			const organizationId = requireOrgId(context);
+			const app = await getAppForOrg(db, organizationId, appId);
 			if (!app) {
 				return {
 					success: false,
@@ -463,6 +459,8 @@ export const searchContentProcedure = authedContentOs.search
 			const aiEnv = env as unknown as AiSearchEnv;
 			const result = await aiSearchContent(aiEnv, q, {
 				appId,
+				organizationId,
+				db,
 				limit,
 				resolveDocuments: (resolvedAppId, objectKeys) =>
 					resolveContentDocuments(db, resolvedAppId, objectKeys),

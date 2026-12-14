@@ -17,6 +17,7 @@ import {
 	releaseCmsRestoreFence,
 } from "@tedix/db/queries/cms-restore-fences";
 import {
+	type CmsAiSearchAdmissionService,
 	TenantAiSearch,
 	type TenantAiSearchNamespace,
 } from "./tenant-ai-search";
@@ -113,10 +114,33 @@ async function site() {
 	return { siteId, slug, instanceId: `instance-${siteId}`, restoreEpoch: 0 };
 }
 
+/** The API's admission for an organization whose route is allowed. */
+function admissionService() {
+	return {
+		admitCmsAiSearch: vi.fn(
+			async (input: { operation: "index" | "query" }) => ({
+				organizationId: "org-fictional",
+				surface:
+					input.operation === "index"
+						? ("cms_ai_search_index" as const)
+						: ("cms_ai_search_query" as const),
+				model: "@cf/qwen/qwen3-vl-embedding-2b",
+				payer: "tedix" as const,
+				executionId: "5eed0040-0000-4000-8000-0000000000e3",
+				billingReservationId: "hold-3",
+			}),
+		),
+		recordCmsAiSearchUsage: vi.fn(
+			async (_input: { sent: boolean }): Promise<void> => undefined,
+		),
+	} satisfies CmsAiSearchAdmissionService;
+}
+
 function facade(
 	identity: Awaited<ReturnType<typeof site>>,
 	namespace: TenantAiSearchNamespace,
 	namespaceDb: DurableObjectNamespace = coordinators,
+	api: CmsAiSearchAdmissionService = admissionService(),
 ): TenantAiSearch {
 	const coordinator = namespaceDb.get(
 		namespaceDb.idFromName(identity.slug),
@@ -125,6 +149,7 @@ function facade(
 		ctx: { props: identity },
 		env: {
 			AI_SEARCH: namespace,
+			API_SERVICE: api,
 			DB_DO: {
 				idFromName: (name: string) => namespaceDb.idFromName(name),
 				get: () => ({
@@ -376,5 +401,48 @@ describe("tenant AI Search restore permit", () => {
 			service.update,
 		])
 			expect(call).not.toHaveBeenCalled();
+	});
+});
+
+describe("tenant AI Search model admission", () => {
+	test("admits and records an allowed organization's upload and query", async () => {
+		const identity = await site();
+		const service = provider();
+		const api = admissionService();
+		const instance = facade(identity, service.namespace, coordinators, api).get(
+			TENANT_AI_SEARCH_LOGICAL_NAME,
+		);
+		await instance.items.upload("page", "body text");
+		await instance.search({ query: "body" });
+		expect(service.upload).toHaveBeenCalledOnce();
+		expect(service.search).toHaveBeenCalledOnce();
+		expect(api.admitCmsAiSearch.mock.calls.map(([call]) => call)).toEqual([
+			{ siteId: identity.siteId, operation: "index", inputCharacters: 9 },
+			{ siteId: identity.siteId, operation: "query", inputCharacters: 4 },
+		]);
+		expect(
+			api.recordCmsAiSearchUsage.mock.calls.map(([call]) => call.sent),
+		).toEqual([true, true]);
+	});
+
+	test("sends nothing for a restricted organization", async () => {
+		const identity = await site();
+		const service = provider();
+		const api = admissionService();
+		api.admitCmsAiSearch.mockRejectedValue(
+			new Error("EU_PROVIDER_ROUTE_REQUIRED: not verified for EU processing"),
+		);
+		const instance = facade(identity, service.namespace, coordinators, api).get(
+			TENANT_AI_SEARCH_LOGICAL_NAME,
+		);
+		await expect(instance.items.upload("page", "body")).rejects.toThrow(
+			"EU_PROVIDER_ROUTE_REQUIRED",
+		);
+		await expect(instance.search({ query: "body" })).rejects.toThrow(
+			"EU_PROVIDER_ROUTE_REQUIRED",
+		);
+		expect(service.upload).not.toHaveBeenCalled();
+		expect(service.search).not.toHaveBeenCalled();
+		expect(api.recordCmsAiSearchUsage).not.toHaveBeenCalled();
 	});
 });

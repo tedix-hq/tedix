@@ -24,9 +24,6 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: policy,
 }));
-vi.mock("@tedix/db/queries/app-records", () => ({
-	getAppById: async () => ({ organizationId: "org_lark" }),
-}));
 import {
 	organizationModelEnv,
 	assertModelEgressAllowed,
@@ -36,7 +33,6 @@ import { runDistillModel } from "./lesson-distiller";
 import { fetchLedgerGatewayCompletion } from "./ledger-gateway-completion";
 import { runClef } from "../lib/clef";
 import { createVoiceGatewayAi } from "../kernel/voice-gateway-ai";
-import { indexContentDocument } from "../integrations/ai-search/content-index";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -102,34 +98,6 @@ describe("auxiliary model egress under organization residency", () => {
 			"EU_PROVIDER_ROUTE_REQUIRED",
 		);
 		expect(send).not.toHaveBeenCalled();
-	});
-	it("blocks image/OCR embeddings before object upload or search-index transmission", async () => {
-		const put = vi.fn(),
-			get = vi.fn();
-		await expect(
-			indexContentDocument(
-				{} as never,
-				{
-					CONTENT_CMS_BUCKET: { put } as never,
-					CONTENT_AI_SEARCH: { get } as never,
-				},
-				{
-					appId: "example-app",
-					appSlug: "guide",
-					canonicalUrl: "https://example.test/image.png",
-					title: "Fictional image",
-					contentType: "docs",
-					visibility: "private",
-					nativeFile: {
-						name: "image.png",
-						mediaType: "image/png",
-						content: new ArrayBuffer(4),
-					},
-				},
-			),
-		).rejects.toThrow("EU_PROVIDER_ROUTE_REQUIRED");
-		expect(put).not.toHaveBeenCalled();
-		expect(get).not.toHaveBeenCalled();
 	});
 	it("sends reservation and execution receipt only after managed credit admission", async () => {
 		const surface = "activity-feed-outcome";

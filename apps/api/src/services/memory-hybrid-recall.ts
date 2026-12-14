@@ -11,6 +11,14 @@ import {
 } from "@tedix/db/queries/memory-graph/hybrid-recall";
 import type { MemoryFact } from "@tedix/db/schema/memory-graph";
 import type { SearchResult } from "@tedix/api-contract/schemas/memory-graph";
+import {
+	admitRetrievalCall,
+	MEMORY_RERANK_MODEL,
+	recordRetrievalUsage,
+	retrievalTokenEstimate,
+	runOwnKeyWorkersAi,
+	type RetrievalAdmissionEnv,
+} from "./retrieval-model-admission";
 
 export type RecallProvenance = NonNullable<SearchResult["provenance"]>;
 export type RecallArm = RecallProvenance["arms"][number]["arm"];
@@ -20,8 +28,14 @@ export interface HybridRecallResult {
 	score: number;
 	provenance: RecallProvenance;
 }
-export type RecallEnvironment = Partial<Pick<CloudflareEnv, "AI">>;
+export type RecallEnvironment = Partial<Pick<CloudflareEnv, "AI">> &
+	Partial<RetrievalAdmissionEnv>;
 export const HYBRID_RECALL_BUDGET_MS = 750;
+type RerankResponse = {
+	response?: Array<{ id?: number; score?: number }>;
+};
+/** Admission (route, residency, caps) plus the rerank call itself. */
+const RERANK_BUDGET_MS = 300;
 
 /** Bound optional work without leaving unhandled rejections or live timers. */
 export async function boundRecall<T>(
@@ -205,10 +219,41 @@ export async function recallMemoryFacts(
 					})),
 					top_k: shortlist.length,
 				};
-				const response = await ai.run("@cf/baai/bge-reranker-base", input);
-				return response.response;
+				const inputTokens = retrievalTokenEstimate(
+					input.query.length +
+						input.contexts.reduce((sum, item) => sum + item.text.length, 0),
+				);
+				// The organization's Providers choose the route (its own Workers AI
+				// key or Tedix's account); residency and caps are checked on that
+				// route, and a refusal keeps the fused order without sending.
+				const env = params.env as RetrievalAdmissionEnv;
+				const admission = await admitRetrievalCall(env, {
+					organizationId: params.organizationId,
+					surface: "memory_rerank",
+					model: MEMORY_RERANK_MODEL,
+					inputTokens,
+					tedixAccountOnly: false,
+				});
+				const startedAt = Date.now();
+				try {
+					const response: RerankResponse = admission.ownKey
+						? await runOwnKeyWorkersAi<RerankResponse>(admission, input)
+						: await ai.run(MEMORY_RERANK_MODEL, input);
+					return response.response;
+				} finally {
+					await recordRetrievalUsage(
+						db,
+						env as Parameters<typeof recordRetrievalUsage>[1],
+						admission,
+						{
+							sent: true,
+							inputTokens,
+							callDurationMs: Date.now() - startedAt,
+						},
+					).catch(() => undefined);
+				}
 			},
-			Math.min(100, left()),
+			Math.min(RERANK_BUDGET_MS, left()),
 			undefined,
 		);
 		if (reranked) {
