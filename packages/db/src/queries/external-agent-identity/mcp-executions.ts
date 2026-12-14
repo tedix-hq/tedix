@@ -121,12 +121,14 @@ export async function recordVerifiedExternalAgentMcpExecution(
 		return inserted;
 	};
 	// A routed insert is conflict-checked on the active partition itself, so
-	// the pre-read skips it. A conflict or an empty insert falls back to the
-	// full read below.
+	// the pre-read skips it. A core insert needs no partition read for a recent
+	// occurrence. A conflict or an empty insert falls back to the full read
+	// below.
 	let existing = await readExternalAgentMcpAttributionBeforeWrite(
 		db,
 		key,
 		input.occurredAt,
+		routeMcpToLogs,
 		routeMcpToLogs ? getLogStores(db)?.logs : undefined,
 	);
 	if (!existing) {

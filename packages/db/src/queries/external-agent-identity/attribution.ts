@@ -100,13 +100,17 @@ async function partitionMayHoldReceipt(
  * Look for an existing MCP receipt before a write. Core is always read. A
  * logs partition is read only when it can hold the receipt: for an occurrence
  * newer than the retention floor, no row has been moved, so a partition sealed
- * before the occurrence cannot hold it. `skip` names the active partition the
- * caller's own conflict-checked insert already covers.
+ * before the occurrence cannot hold it. `routed` is true when the caller writes
+ * receipts to logs: `skip` then names the active partition its own
+ * conflict-checked insert already covers. A caller that writes to core can only
+ * meet a recent receipt in logs if the organization was routed earlier, so it
+ * reads no partition for a recent occurrence.
  */
 export async function readExternalAgentMcpAttributionBeforeWrite(
 	db: DbClient,
 	key: AttributionKey,
 	occurredAt: string,
+	routed: boolean,
 	skip?: DbClient,
 ): Promise<ExternalAgentAttribution | undefined> {
 	const read = (store: DbClient) => {
@@ -124,6 +128,7 @@ export async function readExternalAgentMcpAttributionBeforeWrite(
 		Number.isFinite(occurredAtMs) &&
 		occurredAtMs >
 			Date.now() - (EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS - 1) * DAY_MS;
+	if (recent && !routed) return undefined;
 	const pages = await Promise.all(
 		(getLogStores(db)?.partitions ?? []).map(async ({ db: store }) => {
 			if (store === skip) return [];

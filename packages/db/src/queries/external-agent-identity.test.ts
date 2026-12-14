@@ -950,6 +950,7 @@ describe("external-agent identity", () => {
 			await recordVerifiedExternalAgentMcpExecution(db, {
 				...input,
 				id: "after-rollback",
+				occurredAt: new Date(Date.now() - 30 * 86_400_000).toISOString(),
 			}),
 		).toEqual(receipt);
 		expect(
@@ -1029,6 +1030,13 @@ describe("external-agent identity", () => {
 		).rejects.toMatchObject({ reason: "binding_conflict" });
 
 		for (const key of Object.keys(reads)) delete reads[key];
+		await recordVerifiedExternalAgentMcpExecution(db, {
+			...input,
+			id: "core-write",
+			targetId: "core-call",
+		});
+		expect(reads).toEqual({});
+
 		await recordVerifiedExternalAgentMcpExecution(
 			db,
 			{
