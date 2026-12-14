@@ -1110,6 +1110,68 @@ describe("app proposal stale base", () => {
 		expect(JSON.parse(code.files)).toEqual(expectedFiles);
 	});
 
+	it("rebases an approved draft again when the app moved before it was published", async () => {
+		const { db, sqlite } = fixture();
+		recordAppRevision(sqlite, 1, appFiles);
+		const files = { ...appFiles, "client.js": "draft" };
+		await seedProposal(db, {
+			documentType: "gadget",
+			documentId: "gadget-1",
+			baseRevisionId: "gadget-rev-1",
+			content: JSON.stringify({ manifest: appManifest, files }),
+		});
+		const accept = () =>
+			decideOsCollaborationProposal(db, {
+				...decision,
+				expectedSequence: 0,
+				decision: "accepted",
+			});
+		const merge = (revisionId: string) =>
+			mergeOsCollaborationProposal(db, {
+				...decision,
+				expectedSequence: 0,
+				revisionId,
+				mergedByKind: "user",
+				mergedById: "u-1",
+			});
+		expect(await accept()).toMatchObject({ status: "accepted" });
+		recordAppRevision(sqlite, 2, { ...appFiles, "server.js": "server-v2" });
+		expect(await merge("gadget-rev-x")).toMatchObject({ ok: false });
+
+		expect(await accept()).toMatchObject({
+			status: "accepted",
+			baseRevisionId: "gadget-rev-2",
+		});
+		const merged = await merge("gadget-rev-3");
+		expect(merged).toMatchObject({ ok: true, revision: { revision: 3 } });
+
+		// An approved draft that overlaps the newer version stays as it was.
+		recordAppRevision(sqlite, 4, { ...appFiles, "client.js": "mainline" });
+		await seedProposal(db, {
+			id: "proposal-2",
+			documentType: "gadget",
+			documentId: "gadget-1",
+			baseRevisionId: "gadget-rev-3",
+			baseRevision: 3,
+			status: "accepted",
+			content: JSON.stringify({ manifest: appManifest, files }),
+		});
+		expect(
+			await decideOsCollaborationProposal(db, {
+				...decision,
+				proposalId: "proposal-2",
+				expectedSequence: 0,
+				decision: "accepted",
+			}),
+		).toEqual({ reason: "stale_base" });
+		expect(
+			await getOsCollaborationProposal(db, {
+				...decision,
+				proposalId: "proposal-2",
+			}),
+		).toMatchObject({ status: "accepted", baseRevisionId: "gadget-rev-3" });
+	});
+
 	it("fences a mainline advance between reading and accepting a disjoint rebase", async () => {
 		const { db, sqlite } = fixture();
 		recordAppRevision(sqlite, 1, appFiles);

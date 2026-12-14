@@ -450,11 +450,17 @@ async function decideOsCollaborationProposalUnannounced(
 		  >
 		| undefined;
 	let acceptanceFence;
+	let reaccept = false;
 	if (params.decision === "accepted") {
 		const proposal = await getOsCollaborationProposal(db, params);
+		// An approved app draft whose publish did not land before the app moved
+		// is approved again: that rebases it onto the current revision, or
+		// reports stale_base when the same files changed.
+		reaccept =
+			proposal?.status === "accepted" && proposal.documentType === "gadget";
 		if (
 			!proposal ||
-			proposal.status !== "open" ||
+			(proposal.status !== "open" && !reaccept) ||
 			proposal.sequence !== params.expectedSequence
 		)
 			return undefined;
@@ -498,7 +504,7 @@ async function decideOsCollaborationProposalUnannounced(
 		}
 	}
 	const allowedStatuses =
-		params.decision === "accepted"
+		params.decision === "accepted" && !reaccept
 			? (["open"] as const)
 			: (["open", "accepted"] as const);
 	const now = new Date().toISOString();

@@ -226,7 +226,7 @@ interface Apps {
   registerSchedule(input: { appId: string; expectedRevisionId: string; schedule: { id: string; kind: "schedule"; cron: string; method: string; args?: unknown[] } }): Promise<{ gadgetId: string; triggerId: string; name: string; enabled: false; message: string }>;
   /** Workspace resources the saved gadget may use. Match each slot to resources.list(). */
   access(input: { appId: string }): Promise<Array<{ slot: string; operations: string[] }>>;
-  /** Read this chat's draft or saved source, or an earlier revision. otherDraftCount counts pending changes from elsewhere, without exposing their files or IDs. Open the app and click Review to review those changes; this chat cannot publish them. */
+  /** Read this chat's draft or saved source, or an earlier revision. otherDraftCount counts pending changes from elsewhere, without exposing their files or IDs. The person reviews and publishes those in the app's Code tab; this chat cannot publish them. */
   getCode(input: { appId: string; revisionId?: string }): Promise<AppCode>;
   /** Saved versions of this app, newest first. Read-only. */
   versions(input: { appId: string }): Promise<Array<{ revision: number; revisionId: string; current: boolean; savedAt: string; savedBy: "person" | "agent" | "automation" }>>;

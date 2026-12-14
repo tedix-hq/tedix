@@ -157,6 +157,12 @@ export function AppRuntimeDrafts({
 	);
 }
 
+/** The server refused to publish because the app changed the same files. */
+function staleBase(error: unknown): boolean {
+	const data = (error as { data?: { reason?: unknown } } | null)?.data;
+	return data?.reason === "stale_base";
+}
+
 function AppDraftCard({
 	number,
 	only,
@@ -263,7 +269,8 @@ function AppDraftCard({
 			const rationale =
 				reason.trim() || "Accepted and published from the app's review.";
 			let sequence = proposal.sequence;
-			if (proposal.status === "open") {
+			// Approving again rebases an approved draft whose app moved on.
+			if (proposal.status === "open" || baseMoved) {
 				const accepted = await osApi.osWorkspaces.collaboration.accept({
 					proposalId: proposal.id,
 					expectedSequence: sequence,
@@ -332,10 +339,12 @@ function AppDraftCard({
 					{only ? "Suggested change" : title}
 				</Text>
 				<Badge variant={proposal.status === "accepted" ? "info" : "secondary"}>
-					{baseMoved
-						? "Out of date"
-						: proposal.status === "accepted"
-							? "Approved · not published yet"
+					{proposal.status === "accepted"
+						? baseMoved
+							? "Approved · out of date"
+							: "Approved · not published yet"
+						: baseMoved
+							? "Out of date"
 							: "Waiting for you"}
 				</Badge>
 				<Text as="span" role="label" tone="secondary">
@@ -355,8 +364,9 @@ function AppDraftCard({
 			{baseMoved && (
 				<Text as="p" role="label" tone="warning" className="m-0">
 					The app was updated after this change was suggested. Publishing still
-					works when the two touched different files. If they overlap, ask the
-					agent to make the change again.
+					works when the two touched different files. If they overlap, click
+					Update to latest to combine them, or ask the agent to make the change
+					again.
 				</Text>
 			)}
 			{baseMoved && (
@@ -460,7 +470,7 @@ function AppDraftCard({
 			<div className="flex flex-wrap items-center gap-2">
 				<Button
 					size="sm"
-					disabled={busy || !!mergeBlockedReason || (baseMoved && approved)}
+					disabled={busy || !!mergeBlockedReason}
 					onClick={() => accept.mutate()}
 				>
 					{approved
@@ -524,7 +534,11 @@ function AppDraftCard({
 							? "This change is approved but not published yet"
 							: "Could not complete your decision"}
 					</AlertTitle>
-					<AlertDescription>{errorMessage(error)}</AlertDescription>
+					<AlertDescription>
+						{staleBase(error)
+							? "The app changed the same files since this change was made. Click Update to latest to combine them, then publish."
+							: errorMessage(error)}
+					</AlertDescription>
 				</Alert>
 			)}
 		</Surface>
