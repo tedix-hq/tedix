@@ -2,16 +2,24 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { WORKERS_AI_KEY_ORIGIN } from "@tedix/api-contract/schemas/provider-execution";
 import { getOrganizationResidencyPolicy } from "@tedix/db/queries/data-residency";
 import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
 import { DataResidencyError } from "./data-residency";
 
-const checks = new WeakMap<object, () => Promise<void>>();
+type EgressCheck = (options?: { admitted?: boolean }) => Promise<void>;
+const checks = new WeakMap<object, EgressCheck>();
 
 export async function requireUnrestrictedModelEgress(
 	db: DbQueryClient,
 	organizationId: string,
 	operation: string,
+	/**
+	 * `admitted`: the call goes through provider admission next, which picks
+	 * the payer (the organization's own key on Providers, or Tedix credits)
+	 * and refuses a Tedix-paid call while Tedix credits are off.
+	 */
+	options: { admitted?: boolean } = {},
 ): Promise<void> {
 	if (!organizationId.trim())
 		throw new DataResidencyError(
@@ -32,6 +40,7 @@ export async function requireUnrestrictedModelEgress(
 			"EU_PROVIDER_ROUTE_REQUIRED",
 			`This organization requires EU model processing. ${operation} has no verified regional adapter yet and is blocked. An administrator must configure a supported EU provider route before using this feature.`,
 		);
+	if (options.admitted) return;
 	// These calls run on Tedix's own model accounts; a failed read refuses too.
 	if (await getTedixCreditsOff(db, organizationId).catch(() => true))
 		throw new DataResidencyError(
@@ -96,11 +105,12 @@ export function organizationModelEnv<
 		billWorkersAiSurface?: string | readonly string[];
 	} = {},
 ): T {
-	const check = () =>
+	const check: EgressCheck = (checkOptions) =>
 		requireUnrestrictedModelEgress(
 			env.CORE_STORE || "DB" in env ? coreQueryDb(env) : db,
 			organizationId,
 			"This auxiliary model feature",
+			checkOptions,
 		);
 	const scoped = { ...env };
 	checks.set(scoped, check);
@@ -110,30 +120,35 @@ export function organizationModelEnv<
 				const value = Reflect.get(target, property, target);
 				if (property === "run" && typeof value === "function")
 					return async (model: string, body: unknown, request?: AiOptions) => {
-						await check();
-						request?.signal?.throwIfAborted();
 						const configured = options.billWorkersAiSurface;
 						const requested = request?.gateway?.metadata?.surface;
 						const source =
 							typeof configured === "string"
 								? configured
 								: configured?.find((surface) => surface === requested);
-						let admittedExecutionId: string | null = null;
-						let admittedReservationId: string | null = null;
-						if (
+						const admit = Boolean(
 							source &&
 							env.TEDIX_BILLING_SETTLEMENT_MODE === "managed" &&
 							(!request?.gateway ||
-								request.gateway.metadata?.surface === source)
-						) {
+								request.gateway.metadata?.surface === source),
+						);
+						await check({ admitted: admit });
+						request?.signal?.throwIfAborted();
+						let admittedExecutionId: string | null = null;
+						let admittedReservationId: string | null = null;
+						let ownKey: OwnWorkersAiKey | null = null;
+						if (admit && source) {
 							const gateway = request?.gateway;
 							const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
 							if (!gateway?.id || !gatewayAccountId)
 								throw new Error(
 									"Workers AI credit admission requires a gateway and account",
 								);
-							const { reserveKernelBilling, kernelRegionalExecution } =
-								await import("../rpc/routers/kernel/billing-reservation");
+							const {
+								reserveKernelBilling,
+								kernelRegionalExecution,
+								applyKernelProviderCredential,
+							} = await import("../rpc/routers/kernel/billing-reservation");
 							const { kernelGatewayMetadata } =
 								await import("../rpc/routers/kernel/gateway-attribution");
 							const admitted = await reserveKernelBilling(env, {
@@ -152,10 +167,25 @@ export function organizationModelEnv<
 								},
 								body: JSON.stringify(body),
 							});
-							if (kernelRegionalExecution(admitted))
-								throw new Error(
-									"This Workers AI call has no regional provider route",
-								);
+							// Admission may move the call onto the organization's own
+							// Cloudflare account (Settings > Providers); it then runs
+							// there with that key, never on Tedix's binding.
+							const routed = kernelRegionalExecution(admitted);
+							if (routed) {
+								if (
+									routed.provider !== "workers-ai" ||
+									routed.transportKind !== "direct-https" ||
+									!routed.providerResource
+								)
+									throw new Error(
+										"This Workers AI call has no regional provider route",
+									);
+								ownKey = {
+									account: routed.providerResource,
+									applyCredential: (headers) =>
+										applyKernelProviderCredential(admitted, headers),
+								};
+							}
 							admittedExecutionId = admitted.executionId ?? null;
 							admittedReservationId = admitted.billingReservationId ?? null;
 							request = {
@@ -184,6 +214,13 @@ export function organizationModelEnv<
 						const priorLogId = (target as { aiGatewayLogId?: unknown })
 							.aiGatewayLogId;
 						options.onDispatch?.();
+						if (ownKey)
+							return runOnOwnWorkersAiKey(ownKey, model, body, request, {
+								db,
+								env,
+								organizationId,
+								executionId: admittedExecutionId,
+							});
 						const outcome = await value.call(target, model, body, request);
 						const currentLogId = (target as { aiGatewayLogId?: unknown })
 							.aiGatewayLogId;
@@ -251,6 +288,68 @@ export function organizationModelEnv<
 	return scoped;
 }
 
-export async function assertModelEgressAllowed(env: object): Promise<void> {
-	await checks.get(env)?.();
+export async function assertModelEgressAllowed(
+	env: object,
+	options?: { admitted?: boolean },
+): Promise<void> {
+	await checks.get(env)?.(options);
+}
+
+type OwnWorkersAiKey = {
+	account: string;
+	applyCredential: (headers: Headers) => void;
+};
+
+/**
+ * The same `run` call on the organization's own Cloudflare account. Only the
+ * organization's token leaves; Tedix's binding and gateway are not used, and
+ * the call's usage counts toward that key's spend limit.
+ */
+async function runOnOwnWorkersAiKey(
+	key: OwnWorkersAiKey,
+	model: string,
+	body: unknown,
+	request: AiOptions | undefined,
+	usage: {
+		db: DbQueryClient;
+		env: object;
+		organizationId: string;
+		executionId: string | null;
+	},
+): Promise<unknown> {
+	const headers = new Headers({ "content-type": "application/json" });
+	key.applyCredential(headers);
+	const startedAt = Date.now();
+	const response = await fetch(
+		`${WORKERS_AI_KEY_ORIGIN}/client/v4/accounts/${encodeURIComponent(key.account)}/ai/run/${model}`,
+		{
+			method: "POST",
+			headers,
+			body: JSON.stringify(body),
+			signal: request?.signal,
+			// A redirect would carry the token elsewhere.
+			redirect: "manual",
+		},
+	);
+	if (!response.ok) {
+		await response.body?.cancel();
+		throw new Error(`Workers AI account HTTP ${response.status}`);
+	}
+	const outcome = ((await response.json()) as { result?: unknown }).result;
+	const tokens = extractAiBindingTokenUsage(outcome);
+	if (tokens && usage.executionId) {
+		const { recordProviderKeyUsage } = await import("./provider-key-usage");
+		await recordProviderKeyUsage({
+			db: usage.db as never,
+			env: usage.env as never,
+			request: {
+				organizationId: usage.organizationId,
+				executionId: usage.executionId,
+				inputTokens: tokens.inputTokens,
+				outputTokens: tokens.outputTokens,
+				callDurationMs: Date.now() - startedAt,
+			},
+		}).catch(() => undefined);
+	}
+	return outcome;
 }

@@ -245,15 +245,19 @@ const mineSessionLessonsProcedure = writeOs.mineSessionLessons.handler(
 			}
 		const { mineLearningFeed, clefLessonRouter } =
 			await import("../../services/learning-feed-miner");
-		const { modelLessonDistiller } =
+		const { modelLessonDistiller, LEARNING_MODEL_SURFACES } =
 			await import("../../services/lesson-distiller");
 		const run = mineLearningFeed(context.db, {
 			orgId: organizationId,
 			route: clefLessonRouter(
-				organizationModelEnv(context.env, context.db, organizationId),
+				organizationModelEnv(context.env, context.db, organizationId, {
+					billWorkersAiSurface: LEARNING_MODEL_SURFACES,
+				}),
 			),
 			distill: modelLessonDistiller(
-				organizationModelEnv(context.env, context.db, organizationId),
+				organizationModelEnv(context.env, context.db, organizationId, {
+					billWorkersAiSurface: LEARNING_MODEL_SURFACES,
+				}),
 			),
 		});
 		// Code Mode stops waiting after 15 s; a large run keeps going in the

@@ -58,6 +58,7 @@ export async function processAgentSessionEventQueue(
 			"agent-session-request-observer",
 			"agent-session-status-gate",
 			"agent-session-lesson-gate",
+			"agent-session-ledger-support",
 		],
 	});
 	const model = workersAiLedgerModel(

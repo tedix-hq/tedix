@@ -2,11 +2,13 @@ import { azureExecutionIdentity } from "@tedix/api-contract/schemas/provider-exe
 import type { RuntimeEntitlementUsageSourceSchema } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	aiGatewayCustomCost,
+	regionalAzureGatewayUrl,
 	resolveAiGatewayTransport,
 	type AiGatewayTransportEnv,
 } from "@tedix/workers-ai/gateway-transport";
 import type { z } from "zod";
 import {
+	applyKernelProviderCredential,
 	kernelProviderRate,
 	kernelRegionalExecution,
 	reserveKernelBilling,
@@ -24,7 +26,10 @@ export type LedgerGatewayEnv = AiGatewayTransportEnv & {
 /**
  * The caller owns organization egress admission before invoking this transport.
  * Each call is admitted as a provider execution so Gateway cost ingestion can
- * attribute and price its log from that record.
+ * attribute and price its log from that record. Admission picks the route:
+ * Tedix's Azure resource through Gateway BYOK, or the organization's own
+ * Azure key on Providers, which this sends to that key's resource with that
+ * key so the call is never booked to one account and sent on another.
  */
 export async function fetchLedgerGatewayCompletion(
 	env: LedgerGatewayEnv,
@@ -71,19 +76,38 @@ export async function fetchLedgerGatewayCompletion(
 		}),
 		body,
 	});
-	if (kernelRegionalExecution(admitted))
-		throw new Error("Ledger model calls have no regional provider route");
+	const routed = kernelRegionalExecution(admitted);
+	if (
+		routed &&
+		(routed.provider !== "azure-openai" || !routed.providerResource)
+	)
+		throw new Error("Ledger model calls have no route for this provider");
 	const rate = kernelProviderRate(admitted);
-	return transport.fetch(url, {
-		method: "POST",
-		headers: {
-			"content-type": "application/json",
-			"cf-aig-authorization": `Bearer ${transport.authorization}`,
-			"cf-aig-no-wholesale": "true",
-			"cf-aig-metadata": JSON.stringify(kernelGatewayMetadata(admitted)),
-			...(rate ? { "cf-aig-custom-cost": aiGatewayCustomCost(rate) } : {}),
-		},
-		body,
-		signal: AbortSignal.timeout(24_000),
+	const headers = new Headers({
+		"content-type": "application/json",
+		"cf-aig-authorization": `Bearer ${transport.authorization}`,
+		"cf-aig-no-wholesale": "true",
+		"cf-aig-metadata": JSON.stringify(kernelGatewayMetadata(admitted)),
+		...(rate ? { "cf-aig-custom-cost": aiGatewayCustomCost(rate) } : {}),
 	});
+	// The admitted key replaces Gateway BYOK; without one, BYOK pays.
+	const ownCredential = applyKernelProviderCredential(admitted, headers);
+	if (routed && !ownCredential)
+		throw new Error("Ledger model route was admitted without its credential");
+	const response = await transport.fetch(
+		routed ? regionalAzureGatewayUrl(url, routed) : url,
+		{
+			method: "POST",
+			headers,
+			body,
+			signal: AbortSignal.timeout(24_000),
+			// A redirect would carry the organization's key elsewhere.
+			...(routed ? { redirect: "manual" as const } : {}),
+		},
+	);
+	if (routed && response.status >= 300 && response.status < 400) {
+		await response.body?.cancel();
+		throw new Error(`Azure OpenAI redirect rejected (HTTP ${response.status})`);
+	}
+	return response;
 }

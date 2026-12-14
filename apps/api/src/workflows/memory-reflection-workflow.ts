@@ -60,6 +60,7 @@ import { gradeRecentKernelRoutes } from "../services/kernel-route-eval";
 import { retireIneffectiveLessons } from "../services/lesson-effectiveness";
 import {
 	modelLessonDistiller,
+	LEARNING_MODEL_SURFACES,
 	runDistillModel,
 } from "../services/lesson-distiller";
 import {
@@ -612,10 +613,14 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 					return await mineLearningFeed(db, {
 						orgId: organizationId,
 						route: clefLessonRouter(
-							organizationModelEnv(this.env, db, organizationId),
+							organizationModelEnv(this.env, db, organizationId, {
+								billWorkersAiSurface: LEARNING_MODEL_SURFACES,
+							}),
 						),
 						distill: modelLessonDistiller(
-							organizationModelEnv(this.env, db, organizationId),
+							organizationModelEnv(this.env, db, organizationId, {
+								billWorkersAiSurface: LEARNING_MODEL_SURFACES,
+							}),
 						),
 					});
 				} catch (e) {

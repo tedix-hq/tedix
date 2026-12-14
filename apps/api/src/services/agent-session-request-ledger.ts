@@ -134,7 +134,8 @@ async function reflectWithGateway(
 	prompt: string,
 	surface: string,
 ): Promise<string | null> {
-	await assertModelEgressAllowed(env);
+	// The Gateway completion is admitted: admission picks the payer.
+	await assertModelEgressAllowed(env, { admitted: true });
 	const filing = surface === "agent-session-project-routing";
 	try {
 		const response = await fetchLedgerGatewayCompletion(env, {
