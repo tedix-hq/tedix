@@ -1,3 +1,6 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
 	DataTable,
 	RowActionsMenu,
@@ -6,13 +9,18 @@ import {
 import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import {
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuLinkItem,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuSeparator,
 } from "@/components/kumo/dropdown-menu";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { toast } from "@/components/kumo/toast";
 import { copyText } from "@/hooks/use-copy-text";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import type { Project } from "@tedix/api-contract/contracts/projects";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { OS_COPY } from "@/shared/os-copy";
 import { plainWorkText } from "@/lib/work-detail";
 import { Link } from "@/components/kumo/link";
@@ -22,6 +30,21 @@ import { ProjectTargetDate } from "@/components/project-target-date";
 import { isProjectOverdue } from "@/lib/project-target-date";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteDate, absoluteTime } from "@/lib/time";
+import { osApi } from "@/lib/api";
+import { osQuery } from "@/lib/os-query-options";
+import { workNeedsYouInteractionsQueryOptions } from "@/lib/query-options/work-operations";
+import { useNow } from "@/lib/use-now";
+import {
+	isOpen,
+	PRIORITY_LABELS,
+	rowFacts,
+	UpdatedTime,
+	WaitingFor,
+	workColumns,
+	workItemHref,
+	type RowContext,
+	type WorkItemRow,
+} from "@/components/work-items-columns";
 import {
 	dispositionVariant,
 	workOwnerName,
@@ -244,5 +267,266 @@ export function ProjectSummary({
 				)}
 			</DetailFact>
 		</DetailFacts>
+	);
+}
+
+/** Row actions: open, copy the link, change priority and cancel open Work. */
+function WorkRowActions({
+	item,
+	onPriority,
+	onCancel,
+}: {
+	item: WorkItemRow;
+	onPriority: (item: WorkItemRow, priority: WorkItem["priority"]) => void;
+	onCancel: (item: WorkItemRow) => void;
+}) {
+	return (
+		<>
+			<DropdownMenuLinkItem
+				render={
+					<OsRouterLink
+						to="/work/items/$workItemId"
+						params={{ workItemId: item.id }}
+					/>
+				}
+			>
+				Open
+			</DropdownMenuLinkItem>
+			<DropdownMenuItem
+				onClick={async () => {
+					if (
+						await copyText(`${window.location.origin}${workItemHref(item.id)}`)
+					)
+						toast.success("Link copied");
+					else toast.warning("Copy it by hand; the clipboard is blocked");
+				}}
+			>
+				{OS_COPY.work.copyLink}
+			</DropdownMenuItem>
+			{isOpen(item) ? (
+				<>
+					<DropdownMenuSeparator />
+					<DropdownMenuLabel>Change priority</DropdownMenuLabel>
+					<DropdownMenuRadioGroup
+						value={item.priority}
+						onValueChange={(value) => {
+							if (value !== item.priority)
+								onPriority(item, value as WorkItem["priority"]);
+						}}
+					>
+						{(Object.keys(PRIORITY_LABELS) as WorkItem["priority"][]).map(
+							(priority) => (
+								<DropdownMenuRadioItem key={priority} value={priority}>
+									{PRIORITY_LABELS[priority]}
+								</DropdownMenuRadioItem>
+							),
+						)}
+					</DropdownMenuRadioGroup>
+					<DropdownMenuSeparator />
+					<DropdownMenuItem variant="danger" onClick={() => onCancel(item)}>
+						Cancel Work Item…
+					</DropdownMenuItem>
+				</>
+			) : null}
+		</>
+	);
+}
+
+function WorkRow({
+	item,
+	context,
+	actions,
+}: {
+	item: WorkItemRow;
+	context: RowContext;
+	actions: ReactNode;
+}) {
+	const facts = rowFacts(item, context);
+	const title = plainWorkText(item.title);
+	return (
+		<li className="flex min-w-0 items-start">
+			<div className="min-w-0 flex-1">
+				<Link
+					variant="collection"
+					href={workItemHref(item.id)}
+					className="flex min-h-16 w-full min-w-0 flex-1 items-start py-3 ps-4 pe-2"
+				>
+					<span className="grid min-w-0 flex-1 gap-1">
+						<Text
+							as="strong"
+							role="body"
+							weight="medium"
+							className="line-clamp-2 break-words"
+						>
+							{title}
+						</Text>
+						<span className="flex min-w-0 flex-wrap items-center gap-2">
+							<Badge variant={dispositionVariant(item.disposition)}>
+								{OS_COPY.work.dispositions[item.disposition]}
+							</Badge>
+							{facts.next ? (
+								<Text as="span" role="label" tone="secondary">
+									{facts.next.label}
+								</Text>
+							) : null}
+						</span>
+						<Text as="span" role="label" tone="secondary" className="truncate">
+							{facts.owner} · {facts.project ?? OS_COPY.work.noProject} ·{" "}
+							<UpdatedTime item={item} />
+							{facts.cost.text !== "—" ? ` · ${facts.cost.text}` : ""}
+						</Text>
+					</span>
+				</Link>
+				{context.planned && item.readiness && !item.readiness.ready && (
+					<div className="px-4 pb-2 type-tedix-label">
+						Waiting for: <WaitingFor item={item} context={context} />
+					</div>
+				)}
+			</div>
+			<span className="shrink-0 pe-2 pt-3">
+				<RowActionsMenu label={`Actions for ${title}`}>
+					{actions}
+				</RowActionsMenu>
+			</span>
+		</li>
+	);
+}
+
+export function WorkTable({
+	items,
+	principalNames,
+	planned,
+	capabilityLinks,
+}: {
+	items: readonly WorkItemRow[];
+	principalNames?: Map<string, string>;
+	planned: boolean;
+	capabilityLinks?: Record<string, string>;
+}) {
+	const now = useNow(
+		items.some((item) => item.disposition === "accepted"),
+		60_000,
+	);
+	const client = useQueryClient();
+	const refresh = () =>
+		client.invalidateQueries({ queryKey: osQuery.workItems.key() });
+	const priority = useMutation({
+		mutationFn: ({
+			item,
+			value,
+		}: {
+			item: WorkItemRow;
+			value: WorkItem["priority"];
+		}) =>
+			osApi.workItems.updateSpecification({
+				id: item.id,
+				expectedWorkItemVersion: item.version,
+				priority: value,
+			}),
+		onSuccess: (_result, { value }) => {
+			toast.success(`Priority set to ${PRIORITY_LABELS[value].toLowerCase()}`);
+			return refresh();
+		},
+		onError: (error) =>
+			toast.error(
+				error instanceof Error ? error.message : "Priority was not changed",
+			),
+	});
+	const [cancelling, setCancelling] = useState<WorkItemRow | null>(null);
+	const [confirmOpen, setConfirmOpen] = useState(false);
+	const cancel = useMutation({
+		mutationFn: (item: WorkItemRow) =>
+			osApi.workItems.cancel({ id: item.id, reason: "Cancelled from Work" }),
+		onSuccess: async () => {
+			setConfirmOpen(false);
+			toast.success("Work Item cancelled");
+			await refresh();
+		},
+	});
+	const inbox = useQuery({
+		...workNeedsYouInteractionsQueryOptions(),
+		enabled:
+			planned &&
+			items.some(
+				(item) =>
+					item.readiness?.waitingFor === "person" ||
+					item.readiness?.waitingFor === "capability",
+			),
+	});
+	const requests = new Map<string, string>();
+	const waitingItems = new Map(items.map((item) => [item.id, item]));
+	for (const { request, effectiveState } of inbox.data?.data ?? []) {
+		if (effectiveState !== "open" || !request.workItemId) continue;
+		const item = waitingItems.get(request.workItemId);
+		if (!item || requests.has(item.id)) continue;
+		const block = item.metadata?.runBlock;
+		const matchesRunBlock =
+			isRecord(block) &&
+			block.version === item.version &&
+			block.interactionId === request.id &&
+			block.kind === item.readiness?.waitingFor;
+		const matchesQuestion =
+			item.readiness?.waitingFor === "person" &&
+			request.requestedFromType === "user" &&
+			["question", "input", "handoff"].includes(request.kind) &&
+			request.metadata.source !== "work-run-block" &&
+			request.metadata.source !== "lane-failure-limit";
+		if (matchesRunBlock || matchesQuestion) requests.set(item.id, request.id);
+	}
+	const context: RowContext = {
+		items,
+		principalNames,
+		now,
+		planned,
+		requests,
+		capabilityLinks,
+	};
+	const actions = (item: WorkItemRow) => (
+		<WorkRowActions
+			item={item}
+			onPriority={(row, value) => priority.mutate({ item: row, value })}
+			onCancel={(row) => {
+				cancel.reset();
+				setCancelling(row);
+				setConfirmOpen(true);
+			}}
+		/>
+	);
+	return (
+		<>
+			<DataTable
+				data={[...items]}
+				columns={workColumns(context)}
+				rowKey="id"
+				scrollLabel="Work Items"
+				tableClassName={
+					planned ? "table-fixed min-w-[72rem]" : "table-fixed min-w-[60rem]"
+				}
+				rowActions={actions}
+				rowActionsLabel={(item) => `Actions for ${plainWorkText(item.title)}`}
+				collectionItem={(item) => (
+					<WorkRow item={item} context={context} actions={actions(item)} />
+				)}
+				collectionLabel="Work Items"
+			/>
+			<ConfirmDialog
+				open={confirmOpen}
+				onOpenChange={setConfirmOpen}
+				title="Cancel this Work Item?"
+				description={
+					cancelling
+						? `“${plainWorkText(cancelling.title)}” stops and leaves the open list. Its runs and history stay on the record.`
+						: ""
+				}
+				confirmLabel="Cancel Work Item"
+				pendingLabel="Cancelling…"
+				retryLabel="Try again"
+				cancelLabel="Keep it"
+				destructive
+				isPending={cancel.isPending}
+				error={cancel.error}
+				onConfirm={() => cancelling && cancel.mutate(cancelling)}
+			/>
+		</>
 	);
 }
