@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { AgentUsageTotalsSchema } from "./billing";
 import { JsonValueSchema } from "./common";
 
 export const McpPaymentEventTypeSchema = z.enum([
@@ -145,6 +146,12 @@ export const McpPaymentSpendSummaryOutputSchema = z.object({
 			totalAmount: z.number(),
 		}),
 	),
+	/**
+	 * Agent runs over the same window, totalled as get_agent_usage does. Paid
+	 * tool spend above does not include model usage. Absent when the read is
+	 * narrowed to a tedi, app or tool.
+	 */
+	agentUsage: AgentUsageTotalsSchema.optional(),
 });
 export type McpPaymentSpendSummaryOutput = z.infer<
 	typeof McpPaymentSpendSummaryOutputSchema

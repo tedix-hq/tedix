@@ -352,22 +352,32 @@ export async function readRunnerUsage(
 	const attempts = coreTable(db, d1WorkAttempts);
 	const items = coreTable(db, d1WorkItems);
 	const projects = coreTable(db, d1Projects);
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
 	const metric = (key: string) =>
 		jsonRead(db, attempts.metadata, ["runnerMetrics", key]);
 	const numeric = (...path: string[]) =>
 		jsonRead(db, attempts.metadata, ["runnerMetrics", ...path], "number");
 	const basis = metric("costBasis");
-	const cost = sql`CASE WHEN ${basis} = 'metered_rate'
-		AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END`;
+	// An expired Attempt row is immutable, so the expiry pricing job stores the
+	// price of its last usage sample on the outcome row instead.
+	const expiryCost = sql`CASE WHEN ${jsonRead(db, outcomes.metadata, ["costBasis"])} = 'metered_rate'
+		AND ${outcomes.estimatedCostUsd} >= 0 THEN ${outcomes.estimatedCostUsd} END`;
+	const cost = sql`coalesce(CASE WHEN ${basis} = 'metered_rate'
+		AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END,
+		${expiryCost})`;
 	const provider = sql<string | null>`coalesce(
 		${jsonRead(db, attempts.metadata, ["routing", "modelProvider"])},
 		${jsonRead(db, attempts.metadata, ["runnerTelemetry", "provider"])}
 	)`;
+	const planProvider = sql`${provider} IN ('codex', 'openai', 'claudeAgent', 'anthropic', 'claude-code')`;
 	// Older settlement code could fall back to API prices on subscription runs.
+	// A plan-route run without a cost basis (an expired one keeps only its last
+	// usage sample) takes its share of the plan's observed movement.
 	const subscription = sql`(${basis} = 'subscription_share' OR
 		(${jsonRead(db, attempts.metadata, ["runnerCostBasis"])} = 'subscription_share'
-		AND (coalesce(${basis}, 'unknown') = 'unknown' OR
-		${provider} IN ('codex', 'openai', 'claudeAgent', 'anthropic', 'claude-code'))))`;
+		AND (coalesce(${basis}, 'unknown') = 'unknown' OR ${planProvider})) OR
+		(coalesce(${basis}, 'unknown') = 'unknown' AND ${expiryCost} IS NULL
+		AND ${planProvider}))`;
 	const other = sql`NOT coalesce(${subscription}, false)`;
 	const inputTokens = sql`coalesce(${numeric("usage", "input")}, ${numeric("tokensIn")})`;
 	const outputTokens = sql`coalesce(${numeric("usage", "output")}, ${numeric("tokensOut")})`;
@@ -408,6 +418,10 @@ export async function readRunnerUsage(
 		eq(projects.orgId, items.orgId),
 		eq(projects.id, items.projectId),
 	);
+	const outcomeOf = and(
+		eq(outcomes.orgId, attempts.orgId),
+		eq(outcomes.attemptId, attempts.id),
+	);
 	const [groups, unpriced, subscriptionRuns, projectGroups] = await db.batch([
 		db
 			.select({
@@ -416,7 +430,9 @@ export async function readRunnerUsage(
 				model: model.as("usage_model"),
 				basis: sql<
 					string | null
-				>`CASE WHEN ${cost} IS NOT NULL THEN ${basis} END`.as("usage_basis"),
+				>`CASE WHEN ${cost} IS NOT NULL THEN 'metered_rate' END`.as(
+					"usage_basis",
+				),
 				runs: sql<number>`count(*)`.mapWith(Number).as("usage_runs"),
 				costUsd: sql<number | null>`sum(${cost})`
 					.mapWith(Number)
@@ -437,6 +453,7 @@ export async function readRunnerUsage(
 					.as("usage_cache_eligible_input"),
 			})
 			.from(attempts)
+			.leftJoin(outcomes, outcomeOf)
 			.where(and(startedInReport, other))
 			.groupBy(
 				sql.raw("usage_bucket"),
@@ -453,6 +470,7 @@ export async function readRunnerUsage(
 				model: model.as("unpriced_model"),
 			})
 			.from(attempts)
+			.leftJoin(outcomes, outcomeOf)
 			.where(and(startedInReport, other, sql`${cost} IS NULL`))
 			.orderBy(desc(attempts.startedAt), desc(attempts.id))
 			.limit(50),
@@ -506,6 +524,7 @@ export async function readRunnerUsage(
 			.from(attempts)
 			.leftJoin(items, workOf)
 			.leftJoin(projects, projectOf)
+			.leftJoin(outcomes, outcomeOf)
 			.where(
 				and(
 					settledScope,
@@ -532,6 +551,7 @@ export async function readRunnerUsage(
 			.from(attempts)
 			.leftJoin(items, workOf)
 			.leftJoin(projects, projectOf)
+			.leftJoin(outcomes, outcomeOf)
 			.where(and(startedInReport, other))
 			.groupBy(sql.raw("project_usage_id"), sql.raw("project_usage_name")),
 	]);

@@ -329,7 +329,7 @@ const AgentUsageModelSchema = z.object({
 	harness: z.string(),
 	model: z.string().nullable(),
 });
-const AgentUsageTotalsSchema = z.object({
+export const AgentUsageTotalsSchema = z.object({
 	runs: z.number().int().nonnegative(),
 	unpricedRuns: z.number().int().nonnegative(),
 	/** Input plus output tokens; null when no run measured tokens. */

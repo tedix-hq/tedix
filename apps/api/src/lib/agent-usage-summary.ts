@@ -8,7 +8,7 @@ import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricin
 type Group = AgentUsage["groups"][number];
 type Totals = AgentUsageSummary["total"];
 
-function usageTotals(groups: Group[]) {
+export function usageTotals(groups: Group[]) {
 	let runs = 0;
 	let priced = 0;
 	let cost = 0;

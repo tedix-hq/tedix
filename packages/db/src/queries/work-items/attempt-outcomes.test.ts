@@ -8,6 +8,7 @@ import { workAttemptOutcomes } from "../../schema/work-items";
 import { listWorkItemAttempts } from "./attempt-reads";
 import { settleWorkItemAttempt, startWorkItemAttempt } from "./attempts";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
+import { recordExpiredAttemptCost } from "./expired-attempt-cost";
 import {
 	readRunnerUsage,
 	summarizeRoutingOutcomes,
@@ -298,6 +299,114 @@ describe("attempt outcome records", () => {
 				cached: 400,
 				output: 10,
 			}),
+		]);
+	});
+
+	it("prices expired runs from their outcome row and plan runs from the provider's weekly movement", async () => {
+		const { sqlite, db } = fixture();
+		const midnight = Date.parse("2026-10-02T00:00:00.000Z");
+		const iso = (minute: number) =>
+			new Date(midnight + minute * 60_000).toISOString();
+		// Expired runs keep the last runner sample the lease sweep finds.
+		for (const [id, metadata] of [
+			[
+				"expired-bedrock",
+				{
+					routing: { executor: "t3", modelProvider: "opencode" },
+					runnerMetrics: {
+						modelId: "amazon-bedrock/us.anthropic.claude-haiku-5-5",
+						usage: { input: 50, cached: 0, output: 5, reasoning: 0 },
+					},
+				},
+			],
+			[
+				"expired-codex",
+				{
+					routing: { executor: "codex", modelProvider: "openai" },
+					runnerMetrics: {
+						modelId: "gpt-6.2-sol",
+						usage: { input: 300, cached: 0, output: 0, reasoning: 0 },
+					},
+				},
+			],
+		] as const) {
+			seed(sqlite, id, {
+				projectId: "alpha",
+				admissionWindow: { decidedAt: iso(-10), expiresAt: iso(3) },
+			});
+			sqlite
+				.prepare(
+					"INSERT INTO work_attempts (id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata) VALUES (?,?,?,'org','tedi','worker','running',1,?,?,?,?)",
+				)
+				.run(
+					`attempt-${id}`,
+					`admission-${id}-a1`,
+					id,
+					iso(0),
+					iso(1),
+					iso(3),
+					JSON.stringify(metadata),
+				);
+		}
+		expect((await sweepElapsedWorkAttempts(db, { now: iso(5) })).expired).toBe(
+			2,
+		);
+		await recordExpiredAttemptCost(db, {
+			attemptId: "attempt-expired-bedrock",
+			orgId: "org",
+			costBasis: "metered_rate",
+			estimatedCostUsd: 0.25,
+			rateVersionIds: [],
+			costTypeSegments: null,
+		});
+		seed(sqlite, "settled-codex", { projectId: "alpha" });
+		const { attempt } = await start(db, "settled-codex", "a1", iso(0));
+		await settleWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: "settled-codex",
+			attemptId: attempt.id,
+			executor: { type: "tedi", id: "worker" },
+			outcome: "succeeded",
+			settledAt: iso(9),
+			metadata: {
+				routing: { executor: "codex", modelProvider: "openai" },
+				runnerMetrics: {
+					harness: "codex",
+					costBasis: "subscription_share",
+					usage: { input: 100, output: 0 },
+					subscription: {
+						window: "Weekly",
+						windowMinutes: 10_080,
+						monthlyPriceUsd: 200,
+						resetAt: midnight + 24 * 60 * 60_000,
+						before: 11,
+						beforeAt: midnight,
+						after: 12,
+						afterAt: midnight + 10 * 60_000,
+					},
+				},
+			},
+		});
+		const { groups, unpriced, projects } = await readRunnerUsage(db, {
+			orgId: "org",
+			from: iso(-1),
+			to: iso(60),
+			hourly: true,
+		});
+		const cost = (harness: string) =>
+			groups
+				.filter((row) => row.harness === harness)
+				.reduce((sum, row) => sum + (row.costUsd ?? Number.NaN), 0);
+		expect(unpriced).toEqual([]);
+		expect(cost("t3")).toBe(0.25);
+		// One percent of a $200 plan's week, shared 300:100 by tokens.
+		const movement = (200 * 10_080) / (30 * 24 * 60) / 100;
+		expect(cost("codex")).toBeCloseTo(movement);
+		expect(groups.find((row) => row.input === 300)?.costUsd).toBeCloseTo(
+			movement * 0.75,
+		);
+		expect(projects).toEqual([
+			expect.objectContaining({ projectId: "alpha", runs: 3, unpricedRuns: 0 }),
 		]);
 	});
 

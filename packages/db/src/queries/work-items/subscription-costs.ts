@@ -67,6 +67,7 @@ export function allocateSubscriptionCosts(
 	const until = Date.parse(to);
 	const since = Date.parse(from);
 	const windows = new Map<string, QuotaWindow>();
+	const unobserved: { provider: string; run: SettledRun }[] = [];
 	for (const run of runs) {
 		const provider = quotaProvider(run);
 		const reading = RunnerSubscriptionUsageSchema.safeParse(
@@ -83,7 +84,21 @@ export function allocateSubscriptionCosts(
 		);
 		const launchWindow = weekly?.length === 1 ? weekly[0] : undefined;
 		const observedResetAt = reading?.resetAt ?? launchWindow?.resetAt;
-		if (!observedResetAt) continue;
+		if (!observedResetAt) {
+			// An expired run keeps no plan reading; it joins its provider's window below.
+			const finishedAt = runFinishedAt(run, undefined);
+			if (Number.isFinite(finishedAt) && finishedAt <= until)
+				unobserved.push({
+					provider,
+					run: {
+						id: run.attemptId,
+						finishedAt,
+						tokens: (run.input ?? 0) + (run.output ?? 0),
+						costUsd: run.settledCostUsd,
+					},
+				});
+			continue;
+		}
 		const windowMinutes = reading?.windowMinutes ?? WEEK_MINUTES;
 		// The provider's cycle reset joins the native and hosted observations, whose
 		// window labels can differ. Keep explicitly named model windows separate.
@@ -136,13 +151,7 @@ export function allocateSubscriptionCosts(
 				window.configuredPrices.add(configured.monthlyPriceUsd);
 		}
 		const tokens = (run.input ?? 0) + (run.output ?? 0);
-		const turnFinishedAt =
-			typeof run.turnFinishedAt === "string"
-				? Date.parse(run.turnFinishedAt)
-				: NaN;
-		const finishedAt = Number.isFinite(turnFinishedAt)
-			? turnFinishedAt
-			: (reading?.afterAt ?? Date.parse(run.finishedAt ?? ""));
+		const finishedAt = runFinishedAt(run, reading?.afterAt);
 		if (finishedAt < resetAt && finishedAt <= until)
 			window.runs.push({
 				id: run.attemptId,
@@ -150,6 +159,19 @@ export function allocateSubscriptionCosts(
 				tokens,
 				costUsd: run.settledCostUsd,
 			});
+	}
+
+	for (const { provider, run } of unobserved) {
+		const open = [...windows.values()].filter(
+			(window) =>
+				window.provider === provider &&
+				run.finishedAt >= window.resetAt - window.windowMinutes * 60_000 &&
+				run.finishedAt < window.resetAt,
+		);
+		// The account-wide weekly window, never a model-specific allowance.
+		const shared = open.filter((window) => window.name === "weekly");
+		const window = shared.length === 1 ? shared[0] : undefined;
+		window?.runs.push(run);
 	}
 
 	const costs = new Map<string, { usd: number; chargedAt: number }>();
@@ -249,4 +271,17 @@ export function allocateSubscriptionCosts(
 		}
 	}
 	return { costs, planMovement };
+}
+
+function runFinishedAt(
+	run: SubscriptionRun,
+	readingAfterAt: number | undefined,
+) {
+	const turnFinishedAt =
+		typeof run.turnFinishedAt === "string"
+			? Date.parse(run.turnFinishedAt)
+			: NaN;
+	return Number.isFinite(turnFinishedAt)
+		? turnFinishedAt
+		: (readingAfterAt ?? Date.parse(run.finishedAt ?? ""));
 }

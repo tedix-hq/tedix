@@ -25,6 +25,9 @@ import {
 	upsertMcpPaymentPolicy,
 } from "@tedix/db/queries/mcp-payments";
 import { getTediOrganizationId } from "@tedix/db/queries/tedis";
+import { readRunnerUsage } from "@tedix/db/queries/work-items/attempt-outcomes";
+import { usageTotals } from "../../lib/agent-usage-summary";
+import { readOrganizationAttemptPricing } from "../../services/lane-telemetry";
 import type {
 	McpPaymentAccount,
 	McpPaymentEvent,
@@ -500,23 +503,39 @@ const spendSummaryProcedure = authedOs.spendSummary
 	.use(AUTHZ.billingRead)
 	.handler(async ({ input, context }) => {
 		const organizationId = await resolveOrganizationId(context);
-		const since = toSqlTimestamp(
-			new Date(Date.now() - input.lastHours * 60 * 60 * 1000),
-		);
-		const summary = await getMcpPaymentSpendSummary(context.db, {
-			organizationId,
-			tediId: input.tediId,
-			appSlug: input.appSlug,
-			toolId: input.toolId,
-			since,
-			limit: input.limit,
-		});
+		const now = Date.now();
+		const from = new Date(now - input.lastHours * 60 * 60 * 1000);
+		const since = toSqlTimestamp(from);
+		const narrowed = Boolean(input.tediId || input.appSlug || input.toolId);
+		const [summary, agentRuns] = await Promise.all([
+			getMcpPaymentSpendSummary(context.db, {
+				organizationId,
+				tediId: input.tediId,
+				appSlug: input.appSlug,
+				toolId: input.toolId,
+				since,
+				limit: input.limit,
+			}),
+			narrowed
+				? undefined
+				: readOrganizationAttemptPricing(context, organizationId).then(
+						(attemptPricing) =>
+							readRunnerUsage(context.db, {
+								orgId: organizationId,
+								from: from.toISOString(),
+								to: new Date(now).toISOString(),
+								hourly: input.lastHours <= 24,
+								attemptPricing,
+							}),
+					),
+		]);
 
 		return {
 			lastHours: input.lastHours,
 			since,
 			summary,
 			totals: buildSpendTotals(summary),
+			agentUsage: agentRuns ? usageTotals(agentRuns.groups) : undefined,
 		};
 	});
 
