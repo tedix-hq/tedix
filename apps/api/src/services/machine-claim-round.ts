@@ -47,7 +47,13 @@ export async function runMachineClaimRoundChecked(
 	const pilot = options.bindings
 		? organizationMachinePilot(options.bindings, params.orgId)
 		: undefined;
-	let rows: { id: string; tool: StoredMachineToolName; input: string }[];
+	let rows: {
+		id: string;
+		tool: StoredMachineToolName;
+		input: string;
+		requestedByType: "user" | "tedi";
+		requestedById: string;
+	}[];
 	let storedCalls: Parameters<typeof writeMachineToolResultRecords>[0]["calls"];
 	let answeredCallIds: string[];
 	const epoch = options.epoch ?? (options.stillCurrent ? 0 : undefined);
@@ -112,6 +118,7 @@ export async function runMachineClaimRoundChecked(
 				tool: call.tool,
 				input,
 				...(commandSession === undefined ? {} : { commandSession }),
+				requestedBy: { type: call.requestedByType, id: call.requestedById },
 			};
 		}),
 	};

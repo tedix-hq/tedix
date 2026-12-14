@@ -46,6 +46,13 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   The app menu is short too: About, **Check for Updates…**, **Settings…**
   (`Cmd+,`), Hide and Quit; **File → New Chat** is `Cmd+N`. Opened at login, Tedix
   starts in the menu bar without a window.
+- **See and pause machine tools.** On a Mac that serves machine tools, the
+  menu bar menu has **Pause Machine Tools** (or **Resume Machine Tools**) and
+  a line for machine writes waiting for your approval. **Settings → This
+  Mac → Machine tools** lists the latest calls from
+  `~/.tedix/machine-tools/audit.jsonl` with who asked, and the waiting
+  approvals. Pausing writes `~/.tedix/machine-tools/paused.json`; the CLI then
+  refuses every new call until you resume.
 - **Use the Dock menu.** Right-click the Dock icon for **New Chat…**, **Tedix Home**, **Settings…** and a link to waiting decisions when the Dock badge shows a count.
 - **Run this Mac's runners.** The app starts `tedix supervise`, which runs
   the runners in `~/.tedix/supervisor-runners.json`, as its own child

@@ -185,6 +185,18 @@ export interface RunningTask {
 	startedAt?: number;
 }
 
+/** One call this Mac answered, from its local machine-tools audit. */
+export interface MachineToolActivity {
+	callId: string;
+	tool: string;
+	write: boolean;
+	ok: boolean;
+	startedAt: string;
+	durationMs: number;
+	error?: string;
+	requestedBy?: { type: "user" | "tedi"; id: string };
+}
+
 export interface Status {
 	cliFound: boolean;
 	cliVersion: string;
@@ -198,6 +210,9 @@ export interface Status {
 	activeTasks: RunningTask[];
 	machineToolsUp: boolean;
 	machineToolsEvent: string;
+	/** The next two are missing from apps without the machine activity list. */
+	machineToolsPaused?: boolean;
+	machineToolCalls?: MachineToolActivity[];
 }
 
 export interface PanelState {
@@ -310,6 +325,8 @@ export interface DesktopShellApi {
 	openAtLogin(on: boolean): Promise<void>;
 	/** Missing from apps that cannot notify about tasks yet. */
 	taskNotifications?(on: boolean): Promise<void>;
+	/** Missing from apps that cannot pause machine tools yet. */
+	pauseMachineTools?(paused: boolean): Promise<void>;
 	onState(listener: (state: PanelState) => void): void;
 	restartRunner(index: number): Promise<void>;
 	appearance(mode: Appearance): Promise<void>;

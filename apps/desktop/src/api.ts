@@ -120,6 +120,8 @@ export interface PanelApi {
 	openOs(path: string): Promise<void>;
 	openAtLogin(on: boolean): Promise<void>;
 	taskNotifications(on: boolean): Promise<void>;
+	/** Stops this Mac answering machine tool calls until called with false. */
+	pauseMachineTools(paused: boolean): Promise<void>;
 	onState(listener: (state: PanelState) => void): void;
 	/** Restarts one runner; the others and their tasks keep running. */
 	restartRunner(index: number): Promise<void>;

@@ -41,6 +41,7 @@ export interface PushedMachineToolCall {
 	tool: StoredMachineToolName;
 	input: MachineToolInput;
 	commandSession?: string;
+	requestedBy?: { type: "user" | "tedi"; id: string };
 }
 
 type ConnectionEnv = {

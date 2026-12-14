@@ -14,6 +14,8 @@ const api: PanelApi = {
 	openOs: (path) => ipcRenderer.invoke("open-os", path),
 	openAtLogin: (on) => ipcRenderer.invoke("open-at-login", on),
 	taskNotifications: (on) => ipcRenderer.invoke("task-notifications", on),
+	pauseMachineTools: (paused) =>
+		ipcRenderer.invoke("machine-tools-pause", paused),
 	onState: (listener) => {
 		ipcRenderer.on("state", (_event, state) => listener(state));
 	},

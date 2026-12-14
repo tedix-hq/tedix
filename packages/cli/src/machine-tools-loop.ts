@@ -6,6 +6,7 @@ import {
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_STORED_TOOL_NAMES,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
+	MachineToolRequesterSchema,
 	parseMachineToolInput,
 } from "@tedix/api-contract/schemas/machines";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -19,6 +20,7 @@ import { type MachineToolHandler, parseJson } from "./machine-tool-handlers";
 import { MACHINE_TOOL_CONNECTED_MS } from "./machine-tools-identity";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import {
+	MACHINE_TOOLS_PAUSED_MESSAGE,
 	type MachineToolAuditRecord,
 	machineToolInputHash,
 } from "./machine-tools-audit";
@@ -163,6 +165,13 @@ export interface MachineSocket {
 export const openMachineSocket = (url: string, ticket: string): MachineSocket =>
 	new WebSocket(url, [`bearer-${ticket}`]) as unknown as MachineSocket;
 
+function requester(
+	value: unknown,
+): Pick<MachineToolAuditRecord, "requestedBy"> {
+	const parsed = MachineToolRequesterSchema.safeParse(value);
+	return parsed.success ? { requestedBy: parsed.data } : {};
+}
+
 type MachineToolOutcome = NonNullable<MachineToolClaimInput["results"]>[number];
 
 /**
@@ -180,6 +189,8 @@ export function createMachineToolsLoop(options: {
 	claim: (input: MachineToolClaimInput) => Promise<unknown>;
 	handlers: Partial<Record<string, MachineToolHandler>>;
 	writeUnavailable?: () => string | undefined;
+	/** True while the owner paused machine tools: new calls fail at once. */
+	paused?: () => boolean;
 	/** Tool name and outcome only: never an input or an answer. */
 	log: (event: string, reason: string) => void;
 	/** Records each answered call on this machine. */
@@ -233,8 +244,9 @@ export function createMachineToolsLoop(options: {
 		lastCallAt = Date.now();
 		const startedAt = lastCallAt;
 		const tool = String(call.tool);
-		const unavailable =
-			isMachineWriteTool(tool) && options.writeUnavailable?.();
+		const unavailable = options.paused?.()
+			? MACHINE_TOOLS_PAUSED_MESSAGE
+			: isMachineWriteTool(tool) && options.writeUnavailable?.();
 		const work = (
 			unavailable
 				? Promise.resolve({ ok: false as const, error: unavailable })
@@ -267,6 +279,7 @@ export function createMachineToolsLoop(options: {
 				tool: tool.slice(0, 40),
 				inputSha256: machineToolInputHash(call.input),
 				write: isMachineWriteTool(tool),
+				...requester(call.requestedBy),
 				ok: outcome.ok,
 				startedAt: new Date(startedAt).toISOString(),
 				durationMs: Date.now() - startedAt,
@@ -477,6 +490,11 @@ export function createMachineToolsLoop(options: {
 			answer(call, call.callId);
 		}
 		const offered = isRecord(value) ? value.connection : undefined;
+		if (options.paused?.()) {
+			// Paused: no open connection, so nothing arrives between polls.
+			if (socket) closeConnection();
+			return MACHINE_TOOL_IDLE_MS;
+		}
 		if (
 			options.openSocket &&
 			!socket &&

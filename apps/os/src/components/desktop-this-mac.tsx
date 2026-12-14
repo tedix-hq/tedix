@@ -24,6 +24,7 @@ import {
 	versionItem,
 	type PanelActionDesc,
 } from "@/lib/desktop-panel";
+import { MachineToolsPanel } from "./desktop-machine-tools";
 import { SessionsPanel } from "./desktop-sessions-panel";
 import { MachineGrantsPanel } from "./machine-grants";
 import {
@@ -528,6 +529,10 @@ export function ThisMacBody({
 					</Button>
 				</SettingsRow>
 			</PanelGroup>
+
+			{serving !== undefined && state.setup.app.state === "in" ? (
+				<MachineToolsPanel api={api} state={state} />
+			) : null}
 
 			<SettingsDisclosure label="Advanced">
 				{serving !== undefined && status.machineName ? (

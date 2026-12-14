@@ -42,6 +42,7 @@ export function createDesktopMenu({
 	openOsPage,
 	getHelp,
 	pauseAsked,
+	pauseMachineTools,
 	restartRunners,
 	registerNewChatHotkey,
 	quitFrom,
@@ -58,6 +59,7 @@ export function createDesktopMenu({
 	openOsPage: (path: string) => Promise<void>;
 	getHelp: () => Promise<void>;
 	pauseAsked: () => Promise<void>;
+	pauseMachineTools: (paused: boolean) => Promise<void>;
 	restartRunners: () => Promise<void>;
 	registerNewChatHotkey: () => void;
 	quitFrom: (source: string) => void;
@@ -304,6 +306,8 @@ export function createDesktopMenu({
 
 	let tray: Tray | undefined;
 	let waitingCount: unknown;
+	/** Machine writes waiting for the person's approval, as the page last said. */
+	let machineApprovals = 0;
 	let trayRead = 0;
 	const machineNoticesSeen = new Map<string, number>();
 	const machineNotices = new Set<Notification>();
@@ -367,6 +371,7 @@ export function createDesktopMenu({
 			loginBadge ||
 			settings().taskNotifications === false
 		) {
+			machineApprovals = 0;
 			if (waitingCount !== undefined) clearTrayCount();
 			return;
 		}
@@ -385,6 +390,9 @@ export function createDesktopMenu({
 		)
 			return;
 		notifyMachineApprovals(url, snapshot?.machineApprovals);
+		machineApprovals = Array.isArray(snapshot?.machineApprovals)
+			? snapshot.machineApprovals.length
+			: 0;
 		const count: unknown = snapshot?.count;
 		if (count === waitingCount) return;
 		waitingCount = count;
@@ -429,6 +437,21 @@ export function createDesktopMenu({
 						{
 							label: `Machine edits: ${status.machineWrite ? "on" : "off"}`,
 							click: () => openSettings("this-mac"),
+						},
+						...(machineApprovals > 0
+							? [
+									{
+										label: `${machineApprovals} machine ${machineApprovals === 1 ? "write" : "writes"} to approve`,
+										click: () =>
+											void openOsPage("/work?tab=needs-you&type=approvals"),
+									},
+								]
+							: []),
+						{
+							label: status.machineToolsPaused
+								? "Resume Machine Tools"
+								: "Pause Machine Tools",
+							click: () => void pauseMachineTools(!status.machineToolsPaused),
 						},
 					]),
 			{ type: "separator" },

@@ -663,6 +663,11 @@ export const ClaimMachineToolCallsInputSchema = z.object({
 	results: z.array(MachineToolCallOutcomeSchema).max(20).optional(),
 });
 
+export const MachineToolRequesterSchema = z.object({
+	type: z.enum(["user", "tedi"]),
+	id: z.string().min(1).max(200),
+});
+
 export const ClaimMachineToolCallsResultSchema = z.object({
 	calls: z
 		.array(
@@ -677,6 +682,8 @@ export const ClaimMachineToolCallsResultSchema = z.object({
 					z.string(),
 					z.union([z.string(), z.number(), z.boolean()]),
 				),
+				/** Who asked, so the machine's own record can name them. */
+				requestedBy: MachineToolRequesterSchema.optional(),
 			}),
 		)
 		.max(10),

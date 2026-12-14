@@ -22,6 +22,11 @@ import {
 	sharedProfile,
 	storedLoginEnv,
 } from "./cli-profiles";
+import {
+	type MachineToolActivity,
+	machineToolsPaused,
+	readMachineToolActivity,
+} from "./machine-tools-activity";
 import { readRunnerFile, servingRunner } from "./runners-file";
 import { configDir, findTedix, lastLine, run } from "./shell";
 
@@ -87,6 +92,10 @@ export interface Status {
 	activeTasks: RunningTask[];
 	machineToolsUp: boolean;
 	machineToolsEvent: string;
+	/** The owner paused machine tools: this Mac answers no new call. */
+	machineToolsPaused: boolean;
+	/** The calls this Mac answered most recently, newest first. */
+	machineToolCalls: MachineToolActivity[];
 }
 
 async function json(
@@ -454,6 +463,8 @@ export async function loadStatus(localOnly: boolean): Promise<Status> {
 			process.platform !== "win32" &&
 			(await run("pgrep", ["-f", "--", "--machine-tools-only"])).ok,
 		machineToolsEvent: await machineToolsEvent(),
+		machineToolsPaused: machineToolsPaused(configDir()),
+		machineToolCalls: await readMachineToolActivity(configDir()),
 	};
 	const tedix = findTedix();
 	if (!tedix) return { ...status, cliFound: false };
@@ -582,7 +593,7 @@ export function summary(status: Status): string {
 	return [
 		`${running} of ${enabled.length} runners running`,
 		`${status.activeRuns} active ${status.activeRuns === 1 ? "run" : "runs"}`,
-		`machine tools ${status.machineToolsUp ? "running" : "not running"}`,
+		`machine tools ${status.machineToolsPaused ? "paused" : status.machineToolsUp ? "running" : "not running"}`,
 		`CLI ${status.cliVersion}`,
 	]
 		.filter(Boolean)

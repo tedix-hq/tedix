@@ -445,7 +445,12 @@ describe("machines", () => {
 			MACHINE_CLAIM_CALLS_MESSAGE,
 		);
 		expect(socket.sent.slice(1).map((text) => JSON.parse(text))).toEqual([
-			{ callId, tool: "read_file", input: { path: "README.md" } },
+			{
+				callId,
+				tool: "read_file",
+				input: { path: "README.md" },
+				requestedBy: { type: "user", id: expect.any(String) },
+			},
 		]);
 
 		await connection.webSocketMessage(
@@ -932,6 +937,7 @@ describe("machines", () => {
 				callId,
 				tool: "read_file",
 				input: { path: "README.md", startLine: 1, endLine: 40 },
+				requestedBy: { type: "tedi", id: "tedi-1" },
 			},
 		]);
 		expect(

@@ -108,6 +108,12 @@ admins with settings permission, can change this switch. When it is on, each
 Mac uses its own setting.
 
 Read tools stay on as long as a Mac serves machine tools for your organization.
+To stop all machine tool calls on a Mac, open **Settings → This Mac** in the
+Tedix Desktop app and choose **Pause machine tools**, or choose it from the
+menu bar icon. While it is paused, the Mac runs no new call, and each call
+that arrives fails at once with a note that you paused it. Choose **Resume
+machine tools** to allow calls again. The app writes
+`~/.tedix/machine-tools/paused.json` while machine tools are paused.
 To stop a Mac from serving tasks, pause it in the Tedix Desktop app. Tasks run
 only while Tedix is open. For more about a Mac's agents, see
 [Computers and shared limits](./computers.md).
@@ -124,12 +130,18 @@ Mac answered, with:
 - `inputSha256`: a hash of the input. The input itself is not written here; it
   stays in Tedix;
 - `write`: whether the tool is a write tool;
+- `requestedBy`: who asked for the call, a tedi or a member, by ID;
 - `ok` and `error`: whether it worked, and why not;
 - `startedAt` and `durationMs`: when it started and how long it took.
 
 The file is created when the first call is answered. When it grows past 2 MB,
 it is renamed to `audit.jsonl.1` and a new file starts. Only one older copy is
 kept. You can read the file with any text editor or with `tail`.
+
+**In the Tedix Desktop app: Settings → This Mac → Machine tools.** It lists the
+calls this Mac answered most recently, from the same file, with who asked and
+whether each call worked. Machine writes that wait for your approval are listed
+there too; choose **Review** to approve or decline one.
 
 **In Tedix: `tedix machines calls`.** From a terminal, run:
 

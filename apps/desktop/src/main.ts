@@ -22,6 +22,7 @@ import {
 	prepareLocalAgentGateway,
 } from "./local-agent";
 import { openLocalModelChat } from "./local-model-window";
+import { setMachineToolsPaused } from "./machine-tools-activity";
 import { configDir } from "./shell";
 import {
 	app,
@@ -263,6 +264,18 @@ function noticeTaskEnds(current: Status): void {
 		notification.on("close", () => taskNotices.delete(notification));
 		notification.show();
 	}
+}
+
+/** Writes or removes the file the machine-tools process checks on every call. */
+async function pauseMachineTools(paused: boolean): Promise<void> {
+	try {
+		setMachineToolsPaused(configDir(), paused);
+		log(`machine tools: ${paused ? "paused" : "resumed"}`);
+	} catch (error) {
+		lastOutput = error instanceof Error ? error.message : String(error);
+		log(`machine tools: pause not saved: ${lastOutput}`);
+	}
+	await refresh();
 }
 
 async function refresh(): Promise<void> {
@@ -828,6 +841,7 @@ const desktopMenu = createDesktopMenu({
 	openOsPage,
 	getHelp,
 	pauseAsked,
+	pauseMachineTools,
 	restartRunners,
 	registerNewChatHotkey,
 	quitFrom,
@@ -1252,6 +1266,10 @@ else if (process.argv.includes("--local-model")) {
 			fromLocalPage(event);
 			app.setLoginItemSettings({ openAtLogin: on === true });
 			return publish();
+		});
+		ipcMain.handle("machine-tools-pause", (event, paused: unknown) => {
+			fromLocalPage(event);
+			return pauseMachineTools(paused === true);
 		});
 		ipcMain.handle("task-notifications", (event, on: unknown) => {
 			fromLocalPage(event);

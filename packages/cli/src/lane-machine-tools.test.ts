@@ -12,6 +12,10 @@ import { join } from "node:path";
 import { forgetLinkedMachineDevice } from "./machine-device";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import {
+	MACHINE_TOOLS_PAUSED_MESSAGE,
+	type MachineToolAuditRecord,
+} from "./machine-tools-audit";
+import {
 	machineToolsIdentity,
 	machineWriteUnavailable,
 	reportedMachineToolsIdentity,
@@ -236,4 +240,53 @@ test("a tedi reads the owner's folders but never credential locations or anythin
 			})
 		).ok,
 	).toBe(false);
+});
+
+test("a paused machine runs no call and records who asked", async () => {
+	let paused = true;
+	let ran = 0;
+	const sent: MachineToolClaimInput["results"][] = [];
+	const audits: MachineToolAuditRecord[] = [];
+	const call = (callId: string) => ({
+		callId,
+		tool: "run_command",
+		input: { command: "true" },
+		requestedBy: { type: "tedi", id: "tedi-1" },
+	});
+	let next = [call("while-paused")];
+	const runner = createMachineToolsLoop({
+		reporterId: "test",
+		machineName: "Studio",
+		claim: async (input) => {
+			sent.push(input.results);
+			const calls = next;
+			next = [];
+			return { calls };
+		},
+		handlers: {
+			run_command: async () => {
+				ran += 1;
+				return "ran";
+			},
+		},
+		paused: () => paused,
+		log: () => {},
+		audit: (record) => audits.push(record),
+	});
+	await runner.cycle();
+	await runner.inFlight();
+	paused = false;
+	next = [call("after-resume")];
+	await runner.cycle();
+	await runner.inFlight();
+	await runner.cycle();
+	expect(ran).toBe(1);
+	expect(sent[1]).toEqual([
+		{ callId: "while-paused", ok: false, error: MACHINE_TOOLS_PAUSED_MESSAGE },
+	]);
+	expect(audits.map((record) => [record.callId, record.ok])).toEqual([
+		["while-paused", false],
+		["after-resume", true],
+	]);
+	expect(audits[0]?.requestedBy).toEqual({ type: "tedi", id: "tedi-1" });
 });

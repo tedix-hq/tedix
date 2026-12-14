@@ -13,6 +13,7 @@ import { machineToolHandlers } from "./machine-tool-handlers";
 import {
 	appendMachineToolAudit,
 	machineToolAuditPath,
+	machineToolsPaused,
 } from "./machine-tools-audit";
 import {
 	MACHINE_TOOL_CONNECTED_MS,
@@ -134,6 +135,7 @@ export async function serveMachineTools(
 		}),
 		writeUnavailable: () =>
 			identity.write ? machineWritePolicyReason(writePolicy) : undefined,
+		paused: () => machineToolsPaused(configDir),
 		log,
 		audit: (record) =>
 			appendMachineToolAudit(machineToolAuditPath(configDir), record),
