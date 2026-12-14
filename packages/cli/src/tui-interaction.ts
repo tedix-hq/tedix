@@ -1,4 +1,7 @@
-import type { ApprovalPromptState, QuestionPromptState } from "./ink-repl";
+import type {
+	ApprovalPromptState,
+	QuestionPromptState,
+} from "./ink-repl-types";
 
 export interface InteractionContext {
 	question: string | null;

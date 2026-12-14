@@ -26,7 +26,7 @@ import type {
 	SessionPickerItem,
 	SessionPickerState,
 	TranscriptItem,
-} from "./ink-repl";
+} from "./ink-repl-types";
 import type { ActivityDisplayMode, RunState } from "./live-panel";
 
 type UpdateHandler = (state: ReplState) => void;

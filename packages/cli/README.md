@@ -386,7 +386,7 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   `-w/--workspace`, `TEDIX_WORKSPACE`, or `tedix use <name>`. An explicit
   `TEDIX_MCP_BEARER_TOKEN`/`TEDIX_MCP_API_KEY` can replace the stored login;
   raw Tedix API keys are not accepted as MCP credentials.
-- **Ink REPL** (`ink-repl.tsx`, `ink-bridge.ts`, `composer.ts`,
+- **Ink REPL** (`ink-repl.tsx` and its `ink-repl-*` modules, `ink-bridge.ts`, `composer.ts`,
   `composer-input.tsx`) — the default interactive mode: readline-history
   navigation with `Ctrl-R` reverse search, `/slash` command menu with Tab
   completion, `@path` Tab-complete file attachment, multiline input via

@@ -5,7 +5,7 @@
  * This module owns EVERYTHING that happens to a single keystroke once it
  * reaches the composer's own text field: character insertion, cursor
  * movement, word-level jump/delete, line-kill (Ctrl-K/Ctrl-U), and submit.
- * Keys that belong to the OUTER ink-repl.tsx useInput hook (slash-menu nav,
+ * Keys that belong to the OUTER ink-repl-keyboard.ts useInput hook (slash-menu nav,
  * history recall, Ctrl-C/Ctrl-D/Ctrl-L) are explicit no-ops here so both
  * hooks agree on ownership without either one needing to call
  * stopPropagation (ink's input emitter has no such concept — every useInput
@@ -154,7 +154,7 @@ export function applyComposerKey(
 		}
 	}
 
-	// Keys owned by the OUTER ink-repl.tsx useInput hook (slash-menu nav,
+	// Keys owned by the OUTER ink-repl-keyboard.ts useInput hook (slash-menu nav,
 	// history recall, Ctrl-C, Ctrl-D quit, Ctrl-L clear-screen) — no-op here so
 	// neither hook double-handles nor a stray letter leaks into the text.
 	if (
