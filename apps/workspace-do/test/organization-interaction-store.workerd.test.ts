@@ -955,6 +955,131 @@ test("a reservation is fenced, held by heartbeats, and freed on release", async 
 	).toMatchObject({ error: { code: "NOT_READY" } });
 });
 
+test("a paused Attempt keeps its lease until its own holder resumes it on the same Work version", async () => {
+	const owner = store(orgId);
+	const db = createDbQueryClient(env.DB);
+	const held = await claimConfirmed(owner, "pause");
+	await owner.pilotResourceReserve({
+		orgId,
+		workItemId: "pause",
+		fence: held.fence,
+		resources: [
+			{ poolId: "pool", resourceKey: "pause-device", quantity: 1, capacity: 1 },
+		],
+		now,
+		expiresAt: leaseEnd,
+	});
+	const pause = {
+		orgId,
+		workItemId: "pause",
+		attemptId: held.attemptId,
+		requester: { type: "user", id: "steward" },
+		reason: "urgent Work needs the slot",
+		pausedAt: "2026-12-01T12:01:00.000Z",
+	} as const;
+	expect(
+		await owner.pilotAttemptPause({ ...pause, attemptId: "older-attempt" }),
+	).toEqual(stale);
+	expect(
+		await owner.pilotAttemptPause({
+			...pause,
+			holder: { type: "external_agent", id: "stranger" },
+		}),
+	).toEqual(stale);
+	const paused = await owner.pilotAttemptPause(pause);
+	if (!("ok" in paused)) throw new Error(JSON.stringify(paused));
+	expect(paused.ok.attempt).toMatchObject({
+		runtimeState: "waiting",
+		outcome: null,
+		executorSessionId: lease.sessionId,
+	});
+	expect(paused.ok.pause.workItemVersion).toBe(1);
+	expect(
+		await owner.pilotAttemptHeartbeat({
+			...heldBy("pause", held.attemptId, lease.executorId),
+			leaseTtlMs: 60_000,
+			heartbeatAt: "2026-12-01T12:02:00.000Z",
+		}),
+	).toEqual({ error: expect.objectContaining({ code: "ATTEMPT_PAUSED" }) });
+
+	// Past the running lease, the pause hold still blocks the Work and its resources.
+	const later = "2026-12-01T12:30:00.000Z";
+	expect(
+		await owner.pilotAttemptClaim({
+			...lease,
+			executorId: "rival",
+			orgId,
+			workItemId: "pause",
+			now: later,
+		}),
+	).toEqual({ error: expect.objectContaining({ code: "NOT_READY" }) });
+	expect(
+		await owner.pilotResourceReserve({
+			orgId,
+			workItemId: "pause-rival",
+			fence: await claim(owner, "pause-rival", later),
+			resources: [
+				{
+					poolId: "pool",
+					resourceKey: "pause-device",
+					quantity: 1,
+					capacity: 1,
+				},
+			],
+			now: later,
+			expiresAt: "2026-12-01T13:00:00.000Z",
+		}),
+	).toMatchObject({ error: { code: "NOT_READY" } });
+
+	const resume = {
+		...heldBy("pause", held.attemptId, lease.executorId),
+		leaseTtlMs: 300_000,
+		resumedAt: "2026-12-01T12:31:00.000Z",
+	};
+	expect(
+		await owner.pilotAttemptResume({ ...resume, sessionId: "other-session" }),
+	).toEqual(stale);
+	const resumed = await owner.pilotAttemptResume(resume);
+	if (!("ok" in resumed)) throw new Error(JSON.stringify(resumed));
+	expect(resumed.ok.attempt).toMatchObject({
+		id: held.attemptId,
+		runtimeState: "running",
+		expiresAt: "2026-12-01T12:36:00.000Z",
+	});
+	expect(
+		await owner.pilotAttemptHeartbeat({
+			...heldBy("pause", held.attemptId, lease.executorId),
+			leaseTtlMs: 300_000,
+			heartbeatAt: "2026-12-01T12:32:00.000Z",
+		}),
+	).toMatchObject({ ok: { runtimeState: "running" } });
+
+	// A Work revision during the pause refuses resume.
+	const revised = await claimConfirmed(owner, "pause-revised");
+	expect(
+		await owner.pilotAttemptPause({
+			...pause,
+			workItemId: "pause-revised",
+			attemptId: revised.attemptId,
+		}),
+	).toMatchObject({ ok: { attempt: { runtimeState: "waiting" } } });
+	await db
+		.update(workItems)
+		.set({ version: 2 })
+		.where(eq(workItems.id, "pause-revised"));
+	expect(
+		await owner.pilotAttemptResume({
+			...resume,
+			...heldBy("pause-revised", revised.attemptId, lease.executorId),
+		}),
+	).toEqual({
+		error: expect.objectContaining({
+			code: "NOT_READY",
+			message: expect.stringContaining("WORK_VERSION_CHANGED"),
+		}),
+	});
+});
+
 test("session revocation outlives the store instance and ended sessions never reopen", async () => {
 	const owner = store(orgId);
 	const session = { orgId, principalId: "agent", sessionId: "revoked" };

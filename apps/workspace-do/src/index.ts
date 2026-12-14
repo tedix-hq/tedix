@@ -86,7 +86,9 @@ import type {
 	OrganizationAttemptClaimInput,
 	OrganizationAttemptConfirmInput,
 	OrganizationAttemptHeartbeatInput,
+	OrganizationAttemptPauseInput,
 	OrganizationAttemptReleaseInput,
+	OrganizationAttemptResumeInput,
 	OrganizationAttemptRuntime,
 	OrganizationAttemptSettleInput,
 } from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
@@ -198,6 +200,8 @@ export class InternalEntrypoint
 			pilotAttemptRelease: OrganizationAttemptRuntime["organizationAttemptRelease"];
 			pilotAttemptHeartbeat: OrganizationAttemptRuntime["organizationAttemptHeartbeat"];
 			pilotAttemptSettle: OrganizationAttemptRuntime["organizationAttemptSettle"];
+			pilotAttemptPause: OrganizationAttemptRuntime["organizationAttemptPause"];
+			pilotAttemptResume: OrganizationAttemptRuntime["organizationAttemptResume"];
 			pilotAttemptReplay: OrganizationAttemptRuntime["organizationAttemptReplay"];
 			pilotDispatchShadowSample: OrganizationDispatchShadowRuntime["organizationDispatchShadowSample"];
 			pilotResourceReserve: OrganizationWorkStateRuntime["organizationResourceReserve"];
@@ -281,6 +285,14 @@ export class InternalEntrypoint
 
 	organizationAttemptHeartbeat(input: OrganizationAttemptHeartbeatInput) {
 		return this.#interactionStore(input.orgId).pilotAttemptHeartbeat(input);
+	}
+
+	organizationAttemptPause(input: OrganizationAttemptPauseInput) {
+		return this.#interactionStore(input.orgId).pilotAttemptPause(input);
+	}
+
+	organizationAttemptResume(input: OrganizationAttemptResumeInput) {
+		return this.#interactionStore(input.orgId).pilotAttemptResume(input);
 	}
 
 	organizationAttemptReplay(input: OrganizationAttemptSettleInput) {

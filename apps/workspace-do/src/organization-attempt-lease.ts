@@ -177,6 +177,20 @@ export function assertCurrentHolder(
 	return row;
 }
 
+/**
+ * A lease bound to another Attempt makes a caller naming this one stale,
+ * whoever the caller is. A pause may come from someone other than the holder.
+ */
+export function assertLeaseNamesAttempt(
+	sql: SqlStorage,
+	workItemId: string,
+	attemptId: string,
+) {
+	const row = readLease(sql, workItemId);
+	if (row?.attempt_id != null && row.attempt_id !== attemptId)
+		refuse("STALE_ATTEMPT", `Attempt ${attemptId} is no longer authoritative`);
+}
+
 export function extendLease(
 	sql: SqlStorage,
 	workItemId: string,

@@ -1,4 +1,8 @@
 import type { heartbeatWorkItemAttempt } from "../work-items/attempt-heartbeat";
+import type {
+	pauseWorkItemAttempt,
+	resumeWorkItemAttempt,
+} from "../work-items/attempt-pause";
 import type { settleWorkItemAttempt } from "../work-items/attempt-settlement";
 
 /** Who asks for a lease; the same identity the shared store fences on. */
@@ -35,6 +39,13 @@ export type OrganizationAttemptHeartbeatInput = Parameters<
 export type OrganizationAttemptSettleInput = Parameters<
 	typeof settleWorkItemAttempt
 >[1];
+export type OrganizationAttemptPauseInput = Parameters<
+	typeof pauseWorkItemAttempt
+>[1];
+export type OrganizationAttemptResumeInput = Parameters<
+	typeof resumeWorkItemAttempt
+>[1];
+type PausedAttempt = Awaited<ReturnType<typeof pauseWorkItemAttempt>>;
 
 /** Serializable form of a refused call; the caller rebuilds the typed error. */
 export type OrganizationAttemptError = {
@@ -81,6 +92,17 @@ export interface OrganizationAttemptRuntime {
 			Awaited<ReturnType<typeof heartbeatWorkItemAttempt>>
 		>
 	>;
+	/**
+	 * Pause the Attempt the lease names. The lease keeps its fence and holder
+	 * and follows the pause hold, so no other caller can claim the Work.
+	 */
+	organizationAttemptPause(
+		input: OrganizationAttemptPauseInput,
+	): Promise<OrganizationAttemptResult<PausedAttempt>>;
+	/** Resume a paused Attempt; only the lease's exact holder may. */
+	organizationAttemptResume(
+		input: OrganizationAttemptResumeInput,
+	): Promise<OrganizationAttemptResult<PausedAttempt>>;
 	/**
 	 * The stored receipt for an exact settlement retry, or null when the
 	 * Attempt has not settled. Runs before any check that needs a live Attempt.

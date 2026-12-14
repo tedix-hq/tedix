@@ -194,6 +194,14 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return attempts.pilotAttemptHeartbeat(this.#pilotHost, input);
 	}
 
+	pilotAttemptPause(input: Parameters<typeof attempts.pilotAttemptPause>[1]) {
+		return attempts.pilotAttemptPause(this.#pilotHost, input);
+	}
+
+	pilotAttemptResume(input: Parameters<typeof attempts.pilotAttemptResume>[1]) {
+		return attempts.pilotAttemptResume(this.#pilotHost, input);
+	}
+
 	pilotAttemptReplay(input: Parameters<typeof attempts.pilotAttemptReplay>[1]) {
 		return attempts.pilotAttemptReplay(this.#pilotHost, input);
 	}

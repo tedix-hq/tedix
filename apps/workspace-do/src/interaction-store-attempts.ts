@@ -5,7 +5,9 @@ import type {
 	OrganizationAttemptConfirmInput,
 	OrganizationAttemptError,
 	OrganizationAttemptHeartbeatInput,
+	OrganizationAttemptPauseInput,
 	OrganizationAttemptReleaseInput,
+	OrganizationAttemptResumeInput,
 	OrganizationAttemptResult,
 	OrganizationAttemptRuntime,
 	OrganizationAttemptSettleInput,
@@ -13,6 +15,7 @@ import type {
 import {
 	AttemptLeaseError,
 	assertCurrentHolder,
+	assertLeaseNamesAttempt,
 	claimLease,
 	confirmLease,
 	endLease,
@@ -142,21 +145,75 @@ export async function pilotAttemptHeartbeat(
 			const { heartbeatWorkItemAttempt } =
 				await import("@tedix/db/queries/work-items/attempt-heartbeat");
 			const attempt = await heartbeatWorkItemAttempt(db, input);
-			if (attempt.expiresAt) {
-				const lease = readLease(sql, input.workItemId);
-				extendLease(sql, input.workItemId, input.attemptId, attempt.expiresAt);
-				// Reservations follow the lease: a live holder keeps counting.
-				if (lease?.attempt_id === input.attemptId)
-					extendResources(
-						sql,
-						input.workItemId,
-						lease.fence,
-						attempt.expiresAt,
-					);
-			}
+			followAttemptLease(sql, input, attempt.expiresAt);
 			return attempt;
 		},
 		assertHolder,
+	);
+}
+
+/** The lease and its reservations end when the shared Attempt's lease does. */
+function followAttemptLease(
+	sql: SqlStorage,
+	input: { workItemId: string; attemptId: string },
+	expiresAt: string | null,
+) {
+	if (!expiresAt) return;
+	const lease = readLease(sql, input.workItemId);
+	extendLease(sql, input.workItemId, input.attemptId, expiresAt);
+	// Reservations follow the lease: a live or paused holder keeps counting.
+	if (lease?.attempt_id === input.attemptId)
+		extendResources(sql, input.workItemId, lease.fence, expiresAt);
+}
+
+/**
+ * Pause the Attempt this lease names. The holder's own agent or a steward
+ * may ask, so only the Attempt is fenced here; the shared store checks who.
+ * The lease stays active with its fence and holder for the pause hold, so a
+ * claim for the same Work is refused until resume or expiry.
+ */
+export async function pilotAttemptPause(
+	host: InteractionStorePilotHost,
+	input: OrganizationAttemptPauseInput,
+): ReturnType<OrganizationAttemptRuntime["organizationAttemptPause"]> {
+	return attemptCall(
+		host,
+		input.orgId,
+		async (sql, db) => {
+			const { pauseWorkItemAttempt } =
+				await import("@tedix/db/queries/work-items/attempt-pause");
+			const paused = await pauseWorkItemAttempt(db, input);
+			followAttemptLease(sql, input, paused.attempt.expiresAt);
+			return paused;
+		},
+		(sql) => assertLeaseNamesAttempt(sql, input.workItemId, input.attemptId),
+	);
+}
+
+/** Resume under the lease's exact holder, executor session and fence. */
+export async function pilotAttemptResume(
+	host: InteractionStorePilotHost,
+	input: OrganizationAttemptResumeInput,
+): ReturnType<OrganizationAttemptRuntime["organizationAttemptResume"]> {
+	return attemptCall(
+		host,
+		input.orgId,
+		async (sql, db) => {
+			const { resumeWorkItemAttempt } =
+				await import("@tedix/db/queries/work-items/attempt-pause");
+			const resumed = await resumeWorkItemAttempt(db, input);
+			followAttemptLease(sql, input, resumed.attempt.expiresAt);
+			return resumed;
+		},
+		(sql) =>
+			assertCurrentHolder(sql, {
+				executorType: input.executor.type,
+				executorId: input.executor.id,
+				sessionId: input.sessionId,
+				externalSessionKey: input.externalSessionKey,
+				workItemId: input.workItemId,
+				attemptId: input.attemptId,
+			}),
 	);
 }
 

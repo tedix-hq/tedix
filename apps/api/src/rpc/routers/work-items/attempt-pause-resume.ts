@@ -16,19 +16,14 @@ import {
 	rethrowWorkItemWriteError,
 	factoryOs,
 } from "./policy-helpers";
-import { organizationAttemptPilot } from "../../../services/organization-interactions";
+import {
+	organizationAttemptPilot,
+	unwrapOrganizationAttempt,
+} from "../../../services/organization-interactions";
 import {
 	WORK_ATTEMPT_LEASE_TTL_MS,
 	resolveAttemptIdentity,
 } from "./attempt-start";
-
-function refuseAttemptRuntimePilot(context: { env: object }, orgId: string) {
-	if (organizationAttemptPilot(context.env, orgId))
-		throw createError(
-			ErrorCodes.CONFLICT,
-			"Pausing and resuming Attempts is not available yet for an organization on the Attempt runtime pilot",
-		);
-}
 
 function presentPausedAttempt(result: {
 	attempt: WorkAttempt;
@@ -46,7 +41,6 @@ function presentPausedAttempt(result: {
 export const pauseAttemptProcedure = factoryOs.pauseAttempt.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
-		refuseAttemptRuntimePilot(context, workItem.orgId);
 		const target = input.attemptId
 			? await getRecordedWorkItemAttempt(context.db, {
 					orgId: workItem.orgId,
@@ -76,26 +70,33 @@ export const pauseAttemptProcedure = factoryOs.pauseAttempt.handler(
 		const requester = holder
 			? actor
 			: await workItemStewardActor(context, workItem, "completion");
+		const pause = {
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+			attemptId: target.id,
+			requester: {
+				type: requester.type,
+				id: requester.id,
+				sessionId: "sessionId" in requester ? requester.sessionId : undefined,
+			},
+			holder,
+			reason: input.reason,
+			expectedWorkItemVersion: input.expectedWorkItemVersion,
+			holdMs:
+				input.holdMinutes === undefined
+					? undefined
+					: input.holdMinutes * 60_000,
+		};
 		try {
+			// A pilot organization's lease lives in its organization store,
+			// which pauses the shared Attempt and holds the lease with it.
+			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
 			return presentPausedAttempt(
-				await pauseWorkItemAttempt(context.db, {
-					orgId: workItem.orgId,
-					workItemId: workItem.id,
-					attemptId: target.id,
-					requester: {
-						type: requester.type,
-						id: requester.id,
-						sessionId:
-							"sessionId" in requester ? requester.sessionId : undefined,
-					},
-					holder,
-					reason: input.reason,
-					expectedWorkItemVersion: input.expectedWorkItemVersion,
-					holdMs:
-						input.holdMinutes === undefined
-							? undefined
-							: input.holdMinutes * 60_000,
-				}),
+				pilot
+					? unwrapOrganizationAttempt(
+							await pilot.organizationAttemptPause(pause),
+						)
+					: await pauseWorkItemAttempt(context.db, pause),
 			);
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
@@ -106,7 +107,6 @@ export const pauseAttemptProcedure = factoryOs.pauseAttempt.handler(
 export const resumeAttemptProcedure = factoryOs.resumeAttempt.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
-		refuseAttemptRuntimePilot(context, workItem.orgId);
 		const { executor, external } = await resolveAttemptIdentity(
 			context,
 			workItem.orgId,
@@ -125,18 +125,24 @@ export const resumeAttemptProcedure = factoryOs.resumeAttempt.handler(
 				ErrorCodes.CONFLICT,
 				"No paused Attempt on this Work Item to resume",
 			);
+		const resume = {
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+			attemptId,
+			executor,
+			sessionId:
+				executor.type === "external_agent" ? executor.sessionId : undefined,
+			externalSessionKey: external?.externalSessionKey,
+			leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+		};
 		try {
+			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
 			return presentPausedAttempt(
-				await resumeWorkItemAttempt(context.db, {
-					orgId: workItem.orgId,
-					workItemId: workItem.id,
-					attemptId,
-					executor,
-					sessionId:
-						executor.type === "external_agent" ? executor.sessionId : undefined,
-					externalSessionKey: external?.externalSessionKey,
-					leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
-				}),
+				pilot
+					? unwrapOrganizationAttempt(
+							await pilot.organizationAttemptResume(resume),
+						)
+					: await resumeWorkItemAttempt(context.db, resume),
 			);
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
