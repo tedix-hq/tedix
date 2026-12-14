@@ -16,6 +16,8 @@ import type { WorkspaceDO } from "./do";
 /** What a queued message needs to start a turn of its own. */
 export interface QueuedRequest {
 	input: TurnRequest;
+	/** The model resolved when queued, used only to keep local turns separate. */
+	selectedModelId?: string;
 	imageAttachments?: WorkspaceImageAttachment[];
 	displayText?: string;
 	shown: Pick<
@@ -295,8 +297,13 @@ export function createWorkspaceMessageQueue(host: Host) {
 		const taken: AddedMessage[] = [];
 		for (const message of queuedMessages(turn.conversation_id)) {
 			const request = JSON.parse(message.request) as QueuedRequest;
-			// Keep an explicitly local message out of another model's context.
-			if (isLocalChatModelId(request.input.modelId)) break;
+			// A model pick must reach its own admission, not join another model's
+			// context. Local defaults also need their own runner turn.
+			if (
+				request.input.modelId ||
+				isLocalChatModelId(request.selectedModelId ?? request.input.modelId)
+			)
+				break;
 			// A message addressed to someone else needs their own turn: another
 			// tedi, or the workspace agent while a picked tedi answers.
 			const addressed = request.input.tediId ?? null;

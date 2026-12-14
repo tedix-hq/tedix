@@ -8167,6 +8167,48 @@ describe("a message sent while the agent works", () => {
 		},
 	);
 
+	test("keeps an explicitly picked model in its own queued turn", async () => {
+		const ws = workspace(midTurnScope);
+		await ws.scriptModel(midTurnScope, [
+			{ code: SLOW_STEP },
+			{ text: "First answer." },
+		]);
+		const first = await sendUserTurn(ws, midTurnScope, "Start work");
+		const pickedId = crypto.randomUUID();
+		const queued = await sendUserTurn(ws, midTurnScope, "Use my model", {
+			turnId: pickedId,
+			conversationId: first.conversationId,
+			modelId: "faux",
+		});
+		expect(queued).toMatchObject({ turnId: first.turnId, queued: true });
+		await ws.awaitTurn(midTurnScope, first.turnId, 20_000);
+		await vi.waitFor(
+			async () => {
+				expect(
+					await ws.awaitTurn(midTurnScope, pickedId, 20_000),
+				).toMatchObject({ status: "finished" });
+			},
+			{ timeout: 30_000, interval: 100 },
+		);
+		const ledger = await events(ws, first.conversationId);
+		const started = ledger.filter((event) => event.type === "turn.started");
+		expect(started.map((event) => event.turnId)).toEqual([
+			first.turnId,
+			pickedId,
+		]);
+		expect(
+			ledger.find(
+				(event) => event.type === "turn.model" && event.turnId === pickedId,
+			),
+		).toMatchObject({ model: "faux" });
+		expect(
+			ledger.find(
+				(event) =>
+					event.type === "message.read" && event.messageId === pickedId,
+			),
+		).toBeUndefined();
+	});
+
 	test("only the sender changes a queued message, and the next model call uses the updated order and text", async () => {
 		const ws = workspace(midTurnScope);
 		const callsBefore = (await ws.readModelCalls(midTurnScope)).length;

@@ -91,6 +91,7 @@ interface Host {
 		conversationId: string,
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 		controller: AbortController,
+		explicitModelPick: boolean,
 	): Promise<void>;
 }
 
@@ -239,7 +240,11 @@ export function createWorkspaceTurnIntake(host: Host) {
 					...author,
 				};
 				const request: QueuedRequest = {
-					input: { ...input, modelId },
+					// Resolve the model again when this queued message starts. Keep
+					// the resolved id separately so local-model messages still wait
+					// for their own turn instead of joining another model's context.
+					input: { ...input },
+					selectedModelId: modelId,
 					...(selected.images.length
 						? { imageAttachments: selected.images }
 						: {}),
@@ -353,6 +358,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 						imageAttachments: selected.images,
 					},
 					controller,
+					input.modelId !== undefined,
 				),
 			);
 			return { turnId, conversationId, seq: started.seq };

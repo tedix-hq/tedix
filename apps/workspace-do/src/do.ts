@@ -1977,6 +1977,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		conversationId: string,
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 		controller: AbortController,
+		explicitModelPick = false,
 		resumeStep?: number,
 	) {
 		return this.#turnExecution.execute(
@@ -1985,6 +1986,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			conversationId,
 			input,
 			controller,
+			explicitModelPick,
 			resumeStep,
 		);
 	}

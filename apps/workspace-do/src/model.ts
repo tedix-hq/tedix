@@ -307,6 +307,14 @@ export function defaultWorkspaceModelId(
 	return (preferred ?? offered[0])?.id;
 }
 
+/** Credits-off chats use the sender's runner only when they picked no model. */
+export function usesMemberRunnerForWorkspaceTurn(
+	creditsOff: boolean,
+	explicitModelPick: boolean,
+): boolean {
+	return creditsOff && !explicitModelPick;
+}
+
 /**
  * What the workspace chat offers: the administrator's published catalog, in
  * its order and with its names, limited to entries this deployment can run.

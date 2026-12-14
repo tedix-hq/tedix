@@ -55,6 +55,7 @@ import {
 	createWorkspaceModel,
 	type ModelPort,
 	type WorkspaceModelChoice,
+	usesMemberRunnerForWorkspaceTurn,
 } from "./model";
 import type {
 	SandboxRunResult,
@@ -94,6 +95,7 @@ interface TurnCheckpoint {
 	seq: number;
 	text: string;
 	modelId?: string;
+	explicitModelPick?: boolean;
 	focus?: WorkspaceChatFocus;
 }
 
@@ -797,6 +799,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					isolate: false,
 				},
 				controller,
+				checkpoint.explicitModelPick ?? checkpoint.modelId !== undefined,
 				checkpoint.step,
 			),
 		);
@@ -1079,6 +1082,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 		conversationId: string,
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 		controller: AbortController,
+		explicitModelPick: boolean,
 		resumeStep?: number,
 	) {
 		return withWorkspaceCoreStore(
@@ -1106,7 +1110,12 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					}
 					const plan = await host.plan(scope, turnId, conversationId, input);
 					const local = isLocalChatModelId(plan.modelId);
-					const onRunner = local || (await creditsOff(scope.organizationId));
+					const onRunner =
+						local ||
+						usesMemberRunnerForWorkspaceTurn(
+							await creditsOff(scope.organizationId),
+							explicitModelPick,
+						);
 					// A run's report stays here, where its code is refused, and leaves
 					// what the person writes meanwhile to a turn of its own.
 					const isolate =
@@ -1174,6 +1183,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 												seq: host.events.latestSeq(),
 												text: input.text,
 												modelId: input.modelId,
+												explicitModelPick,
 												focus: input.focus,
 											} satisfies TurnCheckpoint)
 									: undefined,

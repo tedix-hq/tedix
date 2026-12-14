@@ -23,10 +23,17 @@ import {
 	createWorkspaceModel,
 	defaultWorkspaceModelId,
 	turnPricingIdentity,
+	usesMemberRunnerForWorkspaceTurn,
 	type WorkspaceModelEnv,
 } from "./model";
 
 const EXECUTION_ID = "00000000-0000-4000-8000-000000000001";
+
+test("credits off uses the member runner only when no model was picked", () => {
+	expect(usesMemberRunnerForWorkspaceTurn(true, false)).toBe(true);
+	expect(usesMemberRunnerForWorkspaceTurn(true, true)).toBe(false);
+	expect(usesMemberRunnerForWorkspaceTurn(false, true)).toBe(false);
+});
 
 /** Admission that records each call and answers with `decide`. */
 function admission(
@@ -1226,6 +1233,7 @@ test("a Workers AI own key runs chat with no Tedix Workers AI binding or gateway
 		undefined,
 		true,
 	);
+	expect(usesMemberRunnerForWorkspaceTurn(true, true)).toBe(false);
 	const result = await model.stream(context).result();
 	expect(result.stopReason).toBe("stop");
 	expect(JSON.stringify(result.content)).toContain("42");
@@ -1268,6 +1276,72 @@ test("a Workers AI own key runs chat with no Tedix Workers AI binding or gateway
 		.result();
 	expect(requests).toHaveLength(0);
 	expect(tedix.released).toHaveLength(1);
+});
+
+test("credits off keeps an explicit organization gateway pick on tenant admission", async () => {
+	const requests: Request[] = [];
+	const gatewayBaseUrl = "https://models.example/v1";
+	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+		requests.push(new Request(input as RequestInfo, init));
+		return completion();
+	});
+	const admitted = admission((input) =>
+		allowed({
+			tenantPaid: true,
+			providerKeyId: "key/gateway",
+			providerApiKey: "fixture-gateway-key",
+			providerExecution: input.execution,
+		}),
+	);
+	expect(usesMemberRunnerForWorkspaceTurn(true, true)).toBe(false);
+	const model = createWorkspaceModel(
+		workersEnv,
+		attribution,
+		admitted.port,
+		"gateway/fixture/model",
+		false,
+		gatewayBaseUrl,
+	);
+	await model.stream(context).result();
+	expect(admitted.authorized[0]?.execution).toMatchObject({
+		provider: "tenant",
+		apiKind: "tenant-chat",
+		requestModel: "gateway/fixture/model",
+		providerOrigin: "https://models.example",
+	});
+	expect(requests[0]?.url).toBe(`${gatewayBaseUrl}/chat/completions`);
+});
+
+test("credits off refuses an unavailable explicit gateway pick instead of switching payer", async () => {
+	const network = spyOn(globalThis, "fetch").mockImplementation(async () =>
+		completion(),
+	);
+	const admitted = admission(() => ({
+		allowed: false,
+		code: "provider_key_unavailable",
+		entitlement: null,
+	}));
+	expect(usesMemberRunnerForWorkspaceTurn(true, true)).toBe(false);
+	const model = createWorkspaceModel(
+		workersEnv,
+		attribution,
+		admitted.port,
+		"gateway/fixture/model",
+		false,
+		"https://models.example/v1",
+	);
+	const result = await model.stream(context).result();
+	expect(result.stopReason).toBe("error");
+	expect(network).not.toHaveBeenCalled();
+	expect(admitted.authorized[0]?.execution).toMatchObject({
+		provider: "tenant",
+		apiKind: "tenant-chat",
+		requestModel: "gateway/fixture/model",
+	});
+	expect(model.admissionRefusal?.()).toContain(
+		"own provider key could not be used",
+	);
+	expect(model.admissionRefusal?.()).toContain("(provider_key_unavailable)");
 });
 
 test("Gemini chat sends only the organization's own Google key through the gateway", async () => {
