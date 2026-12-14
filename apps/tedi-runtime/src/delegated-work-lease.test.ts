@@ -1041,6 +1041,55 @@ async function verifyConcurrentHeartbeatWinnerRetainsOriginalAuthority() {
 
 await verifyConcurrentHeartbeatWinnerRetainsOriginalAuthority();
 
+// A refusal that persists across renewal ticks stops after the retry limit,
+// so the tick makes at most three CONFLICT calls before it fences the run.
+{
+	const f = fixture();
+	f.rows.set("worklease:run-1", {
+		workItemId: "work-1",
+		attemptId: "attempt-1",
+	});
+	f.rows.set(RENEWAL_KEY, {
+		attemptId: "attempt-1",
+		armedAt: 0,
+		runId: "run-1",
+		sessionKey: input.sessionKey,
+		workItemId: "work-1",
+	} satisfies DelegatedWorkLeaseRenewal);
+	let heartbeats = 0;
+	const client: LeaseClient = {
+		...f.client,
+		heartbeatWorkAttempt: async () => {
+			heartbeats += 1;
+			throw staleHeartbeat();
+		},
+	};
+	let rearms = 0;
+	let reason: string | undefined;
+	const ticks: boolean[] = [];
+	for (let i = 0; i < 4; i += 1)
+		ticks.push(
+			await renewDelegatedWorkLease("run-1", {
+				storage: f.deps.storage,
+				getClient: async () => client,
+				isSettled: () => false,
+				assertActive: async () => {},
+				cancel: async (_runId, cancelReason) => {
+					reason = cancelReason;
+				},
+				rearm: async () => {
+					rearms += 1;
+				},
+				now: () => 0,
+			}),
+		);
+	assert.deepEqual(ticks, [true, true, false, false]);
+	assert.equal(rearms, 2);
+	assert.equal(heartbeats, 3);
+	assert.match(reason ?? "", /stale_heartbeat_retries_exhausted/);
+	assert.equal(f.rows.has(RENEWAL_KEY), false);
+}
+
 // A fresh paginated read finds only the bound row, even behind a newer Attempt.
 {
 	const f = fixture();

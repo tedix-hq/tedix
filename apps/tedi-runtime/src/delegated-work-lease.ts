@@ -76,6 +76,8 @@ export interface DelegatedWorkLeaseRenewal {
 	 * the deadline below measures the run, not the current invocation.
 	 */
 	armedAt: number;
+	/** Consecutive stale-Attempt refusals retried by the renewal tick. */
+	staleRetries?: number;
 }
 
 /**
@@ -83,6 +85,13 @@ export interface DelegatedWorkLeaseRenewal {
  * consecutive missed alarms before authority lapses.
  */
 export const DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS = 60;
+
+/**
+ * A racing newer heartbeat can refuse us once. A refusal that persists across
+ * ticks means the Attempt is no longer ours, so the tick stops rather than
+ * repeating the same CONFLICT every interval.
+ */
+export const DELEGATED_WORK_LEASE_STALE_RETRY_LIMIT = 2;
 
 /** Native intervals recur after callback completion; identical one-shots do not. */
 export async function scheduleDelegatedWorkLeaseRenewal(
@@ -220,7 +229,7 @@ function isStaleBoundHeartbeat(error: unknown, bound: Binding): boolean {
 }
 
 export interface DelegatedWorkLeaseRenewalDeps {
-	storage: Pick<DurableObjectStorage, "get" | "delete">;
+	storage: Pick<DurableObjectStorage, "get" | "put" | "delete">;
 	getClient: () => Promise<LeaseClient | null>;
 	isSettled: (record: DelegatedWorkLeaseRenewal) => boolean | Promise<boolean>;
 	validateWorkflow?: (record: DelegatedWorkLeaseRenewal) => Promise<unknown>;
@@ -376,8 +385,18 @@ export async function renewDelegatedWorkLease(
 		// likewise gives no verdict. In either case only a fresh heartbeat can
 		// authorize execution or workflow reconciliation.
 		if (!state && attempt !== null && isStaleBoundHeartbeat(error, record)) {
-			await deps.rearm(DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS);
-			return true;
+			const retries = record.staleRetries ?? 0;
+			if (retries < DELEGATED_WORK_LEASE_STALE_RETRY_LIMIT) {
+				await deps.storage.put(key, { ...record, staleRetries: retries + 1 });
+				await deps.rearm(DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS);
+				return true;
+			}
+			await deps.cancel(
+				runId,
+				authorityLostReason(record, runId, "stale_heartbeat_retries_exhausted"),
+			);
+			await deps.storage.delete(key);
+			return false;
 		}
 		if (!state || !SELF_SETTLED_ATTEMPT_STATES.has(state))
 			await deps.cancel(
@@ -400,6 +419,9 @@ export async function renewDelegatedWorkLease(
 	if (await deps.storage.get(delegatedWorkLeaseTerminalKey(runId))) {
 		await deps.storage.delete(key);
 		return false;
+	}
+	if (record.staleRetries) {
+		await deps.storage.put(key, { ...record, staleRetries: 0 });
 	}
 	try {
 		await deps.assertActive(runId);
