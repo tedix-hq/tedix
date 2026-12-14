@@ -1,6 +1,6 @@
+import { AgentTediDOHostMethods } from "./do-host-methods";
 import { runtimeCognitiveStores } from "./runtime-cognitive-stores";
 import { guestTurnHost, runtimeGuestTurns } from "./runtime-guest-turns";
-import { runtimeDurableCode } from "./runtime-durable-code";
 import { runtimeHosts } from "./runtime-hosts";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createDbSession } from "@tedix/db/client";
@@ -28,27 +28,13 @@ import {
 import type { EditableCronWake } from "./editable-cron-jobs";
 import { createR2SqlTools } from "./r2-sql-tools";
 import { runtimeChannels, type RuntimeChannelsHost } from "./runtime-channels";
-import {
-	cleanupOrphanSchedules,
-	confirmLegacyOrphanScheduleRemoval,
-	durableObjectReference,
-	isOrphanedIsolateForCron,
-} from "./orphan-schedules";
+import { cleanupOrphanSchedules } from "./orphan-schedules";
 import {
 	type CronFireOutcome,
 	type CronFireRow,
-	type PolicyCronReconcileReceipt,
 	type RuntimeCronHost,
 } from "./runtime-cron";
-import {
-	cronProtectionError,
-	loadPolicyPackCronTemplates,
-	maybeReconcileCrons,
-	reconcilePolicyPackCrons,
-	reconcilePolicyPackCronsNow,
-} from "./policy-pack-crons";
-import { cronTool } from "./cron-tool";
-import { onCronFire, stampCronExecution } from "./cron-fire";
+import { onCronFire } from "./cron-fire";
 import { onEditableCronWake } from "./editable-crons";
 import { identityValue } from "./facet-turn-context";
 import {
@@ -72,120 +58,49 @@ import {
 	runtimeParentTurns,
 	type RuntimeParentTurnsHost,
 } from "./runtime-parent-turns";
-import {
-	runtimeRepository,
-	type RuntimeRepositoryHost,
-} from "./runtime-repository";
+import { type RuntimeRepositoryHost } from "./runtime-repository";
 import type { RuntimeRequestHost } from "./runtime-request-handler";
 import {
 	runtimeToolAuthority,
 	type RuntimeToolAuthorityHost,
 } from "./runtime-tool-authority";
-import { runtimeTrace, type RuntimeTraceHost } from "./runtime-trace";
+import { type RuntimeTraceHost } from "./runtime-trace";
 import { runtimeWorkflow, type RuntimeWorkflowHost } from "./runtime-workflow";
 import { runtimeWorkflowImages } from "./runtime-workflow-images";
 import {
 	runtimeWorkstation,
 	type RuntimeWorkstationHost,
 } from "./runtime-workstation";
-// MAP — AgentTediDO owns transport, governance, tools and maintenance; Pi ConversationFacet owns cognition.
-// The parent DO is a tool authority and ledger: it owns identity/governance,
-// budgets, dedup, workstation tool assembly and durable ledger writes.
-// Workspace files and execution live in the dedicated Workstation DO. Conversation model turns run in a facet
-// (`conversation-facet.ts`; proxied here via `executeFacetTool`,
-// `runConversationFacetTurn`, `streamConversationFacetTurn`) — the one proven
-// seam. Regions, top to bottom (method groups; constants/helpers come first).
-// Each one opens with a `// ====` banner carrying the name below, so a region
-// in this map is reachable by searching for its name:
-//   - lifecycle + stores: `onFiberRecovered`, `_emit`, `cascadeCancelFanout`,
-//     `get*Store()` accessors (dedup, browser/inference budget, rationale)
-//   - identity/governance/mesh: `resolveIdentityFromD1`, `loadTediGovernance`,
-//     `meshInject` — then, RESUMED below Code Mode, `ensureIdentity` and
-//     policy-pack cron reconciliation. This is the one region file order
-//     splits in two; its second half carries a `(resumed)` banner.
-//   - cognition addenda: directives, brain digest, skill guidance/retrieval
-//   - Code Mode + MCP runtime: `getMcpRuntime`, `*DurableCode*`, approvals
-//   - budgets/model policy: cron suppression … `modelOverrideForSurface`, `getSystemPrompt`
-//   - tool groups: workstation, computer wake, artifact/workspace/object store,
-//     repo/git/commit gates, R2 SQL, browser takeover, `getTools`
-//   - Native transport: ACP protocol, durable Telegram replies, recurring maintenance
-//   - memory effects + facet/workflow turns: directives/corpus/digest compile,
-//     daily log flush, judge/synthesis/conversation facets, chat turns,
-//     workflow dispatch/terminal reconciliation, fan-out, bridge turns
-//   - ledger/telemetry (trace bundles, scoring, compaction, outbox redrive),
-//     then inbound surfaces: `onEmail`, chat streaming/SSE, `onRequest` router
-// New surface goes in a sibling module, never a new inline `tool({...})`
-// here; no big-bang split — see apps/tedi-runtime/AGENTS.md.
 import { ActionReceiptJournal } from "./action-receipts";
 import type { BridgeTurnInput, RecentTurn } from "./bridge-turn-input";
 import { FacetDispatchJournal } from "./facet-dispatch-journal";
-import { type FacetHistoryInput } from "./facet-history-context";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
 import { censusLegacyObject, type LegacyObjectCensus } from "./legacy-census";
-import { type LearningTelemetry } from "./learning-telemetry";
-import {
-	readStoredRuntimeAdmission,
-	RuntimeAdmissionDO,
-} from "./runtime-admission-do";
+import { readStoredRuntimeAdmission } from "./runtime-admission-do";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { createSkillReadTool } from "./skill-read";
 import { WorkflowImageCleanup } from "./workflow-image-cleanup";
-import { type WorkflowImageRef } from "./workflow-image-handoff";
 import { validateRuntimeStateChange } from "./runtime-state-validation";
-
-/**
- * AgentTediDO — the Cloudflare Agents parent of native Pi conversation facets.
- *
- * `/acp` preserves the Agents chat protocol. MCP, mesh, email, and OS
- * streaming turns use conversation-scoped Pi facets for text and images;
- * synthesis and judge turns use isolated, tool-free facets. The parent owns
- * canonical D1 admission, run identity/dedup, tool authority, and settlement.
- * `onEmail`/`completeEmailTurn` — CONVERTED (facets all-in slice 4).
- *
- * Keep programmatic conversation history off the parent's shared session tree:
- * one tedi serves many conversations. Facet callbacks return in-band results
- * and preserve the lifetime of email/tool RPC bridges. Queued submissions on
- * the parent are not a replacement for that isolation or the D1 ledger.
- *
- * Pi owns inference orchestration, durable transcript/tasks, recovery and event streaming.
- * Tedix hooks enforce tenant policy, durable cancellation, and bounded spend.
- * See docs/engineering/tedi/agent-runtime.md for the current routing.
- */
-
-import { Agent } from "agents";
-import { NativeAcpChannel, type NativeAcpTurnInput } from "./acp-channel";
-import type { ChatTurnParams } from "./chat-turn-input";
+import { NativeAcpChannel } from "./acp-channel";
 import {
-	type MaintenanceEffectResult,
 	type MaintenancePayload,
 	ParentMaintenanceServices,
-	type ParentMaintenanceTask,
-	type ParentServiceAdmissionHost,
-	type ParentServiceOperation,
 	PiTelegram,
 } from "./pi-parent-services";
 import { RuntimeConfigCache } from "./runtime-config-cache";
-
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
-import { type FacetTurnAnalyticsDataPointEvent } from "@tedix/api-contract/schemas/mcp-analytics";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { type CompiledDirective } from "@tedix/context-core/compiler";
-import { type HarnessLoopPolicy } from "@tedix/context-core/harness-version";
-import {
-	type RetrievableSkill,
-	type RetrievedSkillMatch,
-} from "@tedix/context-core/skill-retrieval";
+import { type RetrievableSkill } from "@tedix/context-core/skill-retrieval";
 import {
 	auditMemoryGraph,
 	type BrainAuditInput,
 } from "@tedix/db/queries/memory-audit";
 import { SessionHarness } from "@tedix/tedi-session/session-harness";
 import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
-import { type AudioAttachment, type TurnImagePart } from "@tedix/voice/stt";
 import type {
 	Connection,
 	ConnectionContext,
-	FiberInspection,
 	FiberRecoveryContext,
 	FiberRecoveryResult,
 	Schedule,
@@ -196,42 +111,27 @@ import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { DoDedupStore } from "./brain-bridge-do";
 import type { DoBrainDigestStore } from "./brain-digest-store-do";
 import { type BrainDigest } from "./brain/brain-digest";
-import type { LlmClient } from "./brain/llm-client";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import type { SkillSearchEntry } from "./brain/platform-client-skills";
 import { DoBrowserBudgetStore } from "./browser-budget-store-do";
 import { createTediBrowser, type TediBrowserSession } from "./browser-session";
 import { persistentBrowserEgress } from "./browser-egress-policy";
-import { ChatStreamHub, type FrameSink } from "./chat-stream-hub";
+import { ChatStreamHub } from "./chat-stream-hub";
 import { PoppyRuntime } from "./poppy-runtime";
 import {
 	K2DerivedRuntimeEventPublisher,
 	type K2StreamBinding,
 } from "./k2-derived-events";
-
 import { ConversationFacet } from "./conversation-facet";
-import { type CronFirePayload, type CronTemplateLike } from "./cron";
-import { type CronBudgetSuppression } from "./cron-budget-control";
-
+import { type CronFirePayload } from "./cron";
 import type { DoCrystallizationStateStore } from "./crystallization-store-do";
 import { type DelegatedTurnAuthority } from "./delegation-authority";
 import type { DoDirectiveStore } from "./directive-store-do";
-
 import { ComputerCodeRouting } from "./computer-codemode-routing";
-import {
-	type ComputerEnvironment,
-	ComputerEnvironmentController,
-} from "./computer-environment";
 import {
 	computerRepositoryReader,
 	computerRepositoryGitReader,
 } from "./computer-repository-readers";
-import { type ComputerExecutionWakeRecord } from "./computer-execution-wake";
 import { createComputerRepoTools } from "./computer-repo-tools";
-import {
-	type ComputerContinuationReadDeps,
-	type ComputerWorkflowSegmentResult,
-} from "./computer-workflow-continuation";
 import {
 	type ComputerWorkspaceScope,
 	OPERATOR_COMPUTER_SCOPE,
@@ -243,7 +143,6 @@ import {
 	type PiStepReceipt,
 	type PiStepReservation,
 } from "./pi-turn-accounting";
-
 import { ArtifactContributionReceipts } from "./artifact-contribution-receipts";
 import {
 	type FacetWorkflowTurnInput,
@@ -252,53 +151,22 @@ import {
 import { buildRunId, readDurableLedgerState } from "./ledger-mirror";
 import { LedgerSequence } from "./ledger-sequence";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
-import {
-	CRON_TOOL_DESCRIPTION,
-	cronToolInput,
-	type CronToolInput,
-} from "./cron-tool-input";
+import { CRON_TOOL_DESCRIPTION, cronToolInput } from "./cron-tool-input";
 import { NativeToolLedger } from "./native-tool-ledger";
-import { type OperatorConsentAttestation } from "./operator-consent";
 import {
 	LEDGER_OUTBOX_REDRIVE_SECONDS,
 	RuntimeEventOutbox,
 } from "./runtime-event-outbox";
-
 import type { ArtifactsPushReceipt } from "./artifacts-git";
-import { type MemoryRecallReport } from "./memory-recall";
-import { type ModelPolicySurface } from "./model-policy";
-import { type ObserverToolExecutionEvidence } from "./observer-execution-evidence";
-import { summarizeContextEntries } from "./pi-compaction";
 import type { DoRationaleStateStore } from "./rationale-store-do";
-import { type RepoCommitRow } from "./repo-commit-store";
 import {
 	DoSkillGuidanceStore,
 	SkillGuidanceTurnGate,
 } from "./skill-guidance-store-do";
 import { DoSkillRetrievalCorpusStore } from "./skill-retrieval-corpus-store-do";
-import { type StepTelemetryPayload } from "./step-telemetry";
-import { type TelegramChannelLike } from "./telegram-config";
-import {
-	type TraceMemoryHit,
-	type TraceSkillHit,
-	type TraceToolStep,
-} from "./trace-bundle-writer";
-import { type SurfaceTrust } from "./turn-trust";
 import type { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
 import { type WorkflowDispatchContext } from "./workflow-start-watchdog";
-import {
-	type WorkstationProcessCancelInput,
-	type WorkstationProcessStartInput,
-	type WorkstationProcessStatusInput,
-	type WorkstationProcessWaitInput,
-	type WorkstationReleaseInput,
-	type WorkstationRequestInput,
-	type WorkstationStatusInput,
-} from "./workstation";
-import {
-	type WorkstationProvisioningCheckpoint,
-	workstationProvisioningRecoveryInput,
-} from "./workstation-provisioning";
+import { workstationProvisioningRecoveryInput } from "./workstation-provisioning";
 import { WORKSTATION_PROVISION_FIBER_NAME } from "./workstation-provisioning-attempt";
 import { type WorkstationTurnContext } from "./workstation-turn-context";
 
@@ -310,41 +178,41 @@ type OptionalPrimitiveEnv = {
 	CF_R2_SQL_TOKEN?: string;
 };
 
-export class AgentTediDO extends Agent<Cloudflare.Env, State> {
-	private parentTurnsHost(): RuntimeParentTurnsHost {
+export class AgentTediDO extends AgentTediDOHostMethods {
+	protected parentTurnsHost(): RuntimeParentTurnsHost {
 		return runtimeHosts.parentTurnsHost(this);
 	}
-	private toolAuthorityHost(): RuntimeToolAuthorityHost {
+	protected toolAuthorityHost(): RuntimeToolAuthorityHost {
 		return runtimeHosts.toolAuthorityHost(this);
 	}
-	private workstationHost(): RuntimeWorkstationHost {
+	protected workstationHost(): RuntimeWorkstationHost {
 		return runtimeHosts.workstationHost(this);
 	}
-	private channelsHost(): RuntimeChannelsHost {
+	protected channelsHost(): RuntimeChannelsHost {
 		return runtimeHosts.channelsHost(this);
 	}
 
-	private repositoryHost(): RuntimeRepositoryHost {
+	protected repositoryHost(): RuntimeRepositoryHost {
 		return runtimeHosts.repositoryHost(this);
 	}
 
-	private facetTurnsHost(): RuntimeFacetTurnsHost {
+	protected facetTurnsHost(): RuntimeFacetTurnsHost {
 		return runtimeHosts.facetTurnsHost(this);
 	}
 
-	private traceHost(): RuntimeTraceHost {
+	protected traceHost(): RuntimeTraceHost {
 		return runtimeHosts.traceHost(this);
 	}
 
-	private workflowHost(): RuntimeWorkflowHost {
+	protected workflowHost(): RuntimeWorkflowHost {
 		return runtimeHosts.workflowHost(this);
 	}
 
-	private memoryHost(): RuntimeMemoryHost {
+	protected memoryHost(): RuntimeMemoryHost {
 		return runtimeHosts.memoryHost(this);
 	}
 
-	private cronHost(): RuntimeCronHost {
+	protected cronHost(): RuntimeCronHost {
 		return runtimeHosts.cronHost(this);
 	}
 
@@ -446,9 +314,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			},
 			(promise) => this.ctx.waitUntil(promise),
 		);
-	}
-	private async nativeTelegram(): Promise<PiTelegram | null> {
-		return runtimeParentTurns.nativeTelegram.call(this.parentTurnsHost());
 	}
 	private readonly acpChannel = new NativeAcpChannel({
 		storage: this.ctx.storage,
@@ -735,31 +600,8 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	 */
 	private readonly activeTurnAborts = new Map<string, AbortController>();
 
-	private async cascadeCancelFanout(
-		rootRunId: string,
-		opts: { maxDepth?: number; maxTerminations?: number } = {},
-	): Promise<{ terminated: string[] }> {
-		return runtimeParentTurns.cascadeCancelFanout.call(
-			this.parentTurnsHost(),
-			rootRunId,
-			opts,
-		);
-	}
-
 	private runtimeConfigCache = new RuntimeConfigCache();
 
-	private getMaxConcurrentWorkItems(): Promise<number> {
-		return runtimeParentTurns.getMaxConcurrentWorkItems.call(
-			this.parentTurnsHost(),
-		);
-	}
-
-	private clearActiveTurn(expected?: ActiveTurnBinding | null): void {
-		return runtimeParentTurns.clearActiveTurn.call(
-			this.parentTurnsHost(),
-			expected,
-		);
-	}
 	/** Monotonic sequence for `context.injected` directive-usage ledger events. */
 	private directiveEventSequence = 400;
 	/**
@@ -873,34 +715,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	// Identity / governance / mesh
 	// ===========================================================================
 
-	private resolveIdentityFromD1(): Promise<{
-		tediId: string;
-		orgId: string;
-		slug: string;
-	} | null> {
-		return runtimeParentTurns.resolveIdentityFromD1.call(
-			this.parentTurnsHost(),
-		);
-	}
-
-	private async loadTelegramChannel(
-		tediId: string,
-		orgId?: string,
-	): Promise<TelegramChannelLike | null> {
-		return runtimeParentTurns.loadTelegramChannel.call(
-			this.parentTurnsHost(),
-			tediId,
-			orgId,
-		);
-	}
-
-	private async loadTediGovernance(tediId: string) {
-		return runtimeParentTurns.loadTediGovernance.call(
-			this.parentTurnsHost(),
-			tediId,
-		);
-	}
-
 	private meshInject(input: MeshInjectInput): Promise<MeshInjectResult> {
 		return meshInject(
 			{ env: this.env, state: this.state, sendWindow: this.meshSendWindow },
@@ -927,58 +741,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	private getBrainDigestStore() {
 		return runtimeCognitiveStores.getBrainDigestStore(this);
 	}
-	private async ensureDirectivesLoaded(): Promise<void> {
-		return runtimeMemory.ensureDirectivesLoaded.call(this.memoryHost());
-	}
-	private async ensureBrainDigestLoaded(): Promise<void> {
-		return runtimeMemory.ensureBrainDigestLoaded.call(this.memoryHost());
-	}
-	private getSkillGuidanceStore(): DoSkillGuidanceStore {
-		return runtimeMemory.getSkillGuidanceStore.call(this.memoryHost());
-	}
-	private ensureSkillGuidanceLoaded(): void {
-		return runtimeMemory.ensureSkillGuidanceLoaded.call(this.memoryHost());
-	}
-	private async skillGuidanceAddendum(): Promise<string> {
-		return runtimeMemory.skillGuidanceAddendum.call(this.memoryHost());
-	}
-	private getRetrievalCorpusStore(): DoSkillRetrievalCorpusStore {
-		return runtimeMemory.getRetrievalCorpusStore.call(this.memoryHost());
-	}
-	private ensureRetrievalCorpusLoaded(): void {
-		return runtimeMemory.ensureRetrievalCorpusLoaded.call(this.memoryHost());
-	}
-	private cacheRetrievalCorpus(entries: SkillSearchEntry[]): void {
-		return runtimeMemory.cacheRetrievalCorpus.call(this.memoryHost(), entries);
-	}
-	private async retrievedSkillsAddendum(
-		userText: string,
-		telemetryBinding?: ActiveTurnBinding | null,
-	): Promise<string> {
-		return runtimeMemory.retrievedSkillsAddendum.call(
-			this.memoryHost(),
-			userText,
-			telemetryBinding,
-		);
-	}
-	private async recordSkillRetrieval(
-		matches: RetrievedSkillMatch[],
-		binding?: ActiveTurnBinding | null,
-	): Promise<void> {
-		return runtimeMemory.recordSkillRetrieval.call(
-			this.memoryHost(),
-			matches,
-			binding,
-		);
-	}
-	private async buildAndCacheSkillGuidance(
-		admittedRunId?: string,
-	): Promise<string | null> {
-		return runtimeMemory.buildAndCacheSkillGuidance.call(
-			this.memoryHost(),
-			admittedRunId,
-		);
-	}
+
 	async onRefreshSkillGuidance(admittedRunId?: string): Promise<void> {
 		return withCoreStore(
 			this.env,
@@ -990,201 +753,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private observerBeforeDispatch(
-		admittedRunId?: string,
-		cancellationRunId = admittedRunId,
-		onDispatchReady?: () => void,
-	): () => void {
-		return runtimeMemory.observerBeforeDispatch.call(
-			this.memoryHost(),
-			admittedRunId,
-			cancellationRunId,
-			onDispatchReady,
-		);
-	}
-	private getObserverLlmClient(
-		admittedRunId?: string,
-		cancellationRunId = admittedRunId,
-	): LlmClient {
-		return runtimeMemory.getObserverLlmClient.call(
-			this.memoryHost(),
-			admittedRunId,
-			cancellationRunId,
-		);
-	}
-	private async directivesPromptAddendum(
-		userText: string,
-		telemetryBinding?: ActiveTurnBinding | null,
-		learningDisabled?: boolean,
-	): Promise<string> {
-		return runtimeMemory.directivesPromptAddendum.call(
-			this.memoryHost(),
-			userText,
-			telemetryBinding,
-			learningDisabled,
-		);
-	}
-	private async brainDigestAddendum(
-		userText: string,
-		onRecall?: (report: MemoryRecallReport) => void,
-		sessionKey?: string | null,
-		learningDisabled?: boolean,
-		homeWorkOrder?: boolean,
-	): Promise<string> {
-		return runtimeMemory.brainDigestAddendum.call(
-			this.memoryHost(),
-			userText,
-			onRecall,
-			sessionKey,
-			learningDisabled,
-			homeWorkOrder,
-		);
-	}
-	private async cognitiveAddenda(
-		sessionKey: string | null | undefined,
-		userText: string,
-		telemetryBinding?: ActiveTurnBinding | null,
-		learningDisabled?: boolean,
-		homeWorkOrder?: boolean,
-		personChat?: boolean,
-	): Promise<string> {
-		return runtimeMemory.cognitiveAddenda.call(
-			this.memoryHost(),
-			sessionKey,
-			userText,
-			telemetryBinding,
-			learningDisabled,
-			homeWorkOrder,
-			personChat,
-		);
-	}
-	private async recordDirectiveUsage(
-		matches: Array<{ directive: CompiledDirective }>,
-		binding?: ActiveTurnBinding | null,
-	): Promise<void> {
-		return runtimeMemory.recordDirectiveUsage.call(
-			this.memoryHost(),
-			matches,
-			binding,
-		);
-	}
-	private async recordDirectiveInfluenceForTurn(
-		assistantText: string,
-		binding?: ActiveTurnBinding | null,
-	): Promise<void> {
-		return runtimeMemory.recordDirectiveInfluenceForTurn.call(
-			this.memoryHost(),
-			assistantText,
-			binding,
-		);
-	}
-
-	private async getPlatformClient(): Promise<HttpPlatformClient | null> {
-		return runtimeParentTurns.getPlatformClient.call(this.parentTurnsHost());
-	}
-
-	// ===========================================================================
-	// Code Mode + MCP runtime
-	// ===========================================================================
-
-	private async getMcpRuntime(
-		skipInitialSync = false,
-	): Promise<AgentMcpRuntime | null> {
-		return runtimeToolAuthority.getMcpRuntime.call(
-			this.toolAuthorityHost(),
-			skipInitialSync,
-		);
-	}
-
-	private async getDurableCodemodeRuntime(
-		...args: Parameters<typeof runtimeDurableCode.getDurableCodemodeRuntime>
-	) {
-		return runtimeDurableCode.getDurableCodemodeRuntime.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
-
-	private async recordDurableCodemodeResult(
-		...args: Parameters<typeof runtimeDurableCode.recordDurableCodemodeResult>
-	) {
-		return runtimeDurableCode.recordDurableCodemodeResult.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
-
-	private async runDurableCode(
-		...args: Parameters<typeof runtimeDurableCode.runDurableCode>
-	) {
-		return runtimeDurableCode.runDurableCode.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
-
-	private async searchDurableCode(
-		...args: Parameters<typeof runtimeDurableCode.searchDurableCode>
-	) {
-		return runtimeDurableCode.searchDurableCode.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
-
-	private async describeDurableCode(
-		...args: Parameters<typeof runtimeDurableCode.describeDurableCode>
-	) {
-		return runtimeDurableCode.describeDurableCode.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
-
-	private async getDurableCodeExecution(
-		...args: Parameters<typeof runtimeDurableCode.getDurableCodeExecution>
-	) {
-		return runtimeDurableCode.getDurableCodeExecution.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
-
-	private async listDurableCodeExecutions(
-		...args: Parameters<typeof runtimeDurableCode.listDurableCodeExecutions>
-	) {
-		return runtimeDurableCode.listDurableCodeExecutions.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
-
-	private async approveDurableCodeExecution(
-		...args: Parameters<typeof runtimeDurableCode.approveDurableCodeExecution>
-	) {
-		return runtimeDurableCode.approveDurableCodeExecution.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
-
-	private async rejectDurableCodeExecution(
-		...args: Parameters<typeof runtimeDurableCode.rejectDurableCodeExecution>
-	) {
-		return runtimeDurableCode.rejectDurableCodeExecution.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
-
-	private async rollbackDurableCodeExecution(
-		...args: Parameters<typeof runtimeDurableCode.rollbackDurableCodeExecution>
-	) {
-		return runtimeDurableCode.rollbackDurableCodeExecution.call(
-			this.toolAuthorityHost(),
-			...args,
-		);
-	}
 
 	// completeChatTurn removed: every Tedix OS SSE
 	// turn — text and vision — now runs on ConversationFacet via Pi's
@@ -1194,15 +762,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	// Identity / governance / mesh (resumed): provisioning + policy-pack crons
 	// ===========================================================================
 
-	private async ensureIdentity(
-		hints?: Parameters<typeof runtimeParentTurns.ensureIdentity>[0],
-	) {
-		return runtimeParentTurns.ensureIdentity.call(
-			this.parentTurnsHost(),
-			hints,
-		);
-	}
-
 	/**
 	 * Once-per-DO-instance guard for the policy-pack cron reconcile. In-memory, so
 	 * a freshly rebound DO re-reconciles from D1.
@@ -1210,99 +769,9 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	private cronReconcileDone = false;
 	private cronReconcileQueue: Promise<void> = Promise.resolve();
 
-	private maybeReconcileCrons(): void {
-		return maybeReconcileCrons(this.cronHost());
-	}
-
-	private async loadPolicyPackCronTemplates(
-		tediId: string,
-	): Promise<
-		| { ok: true; templates: CronTemplateLike[] }
-		| { ok: false; templates: CronTemplateLike[]; error: string }
-	> {
-		return loadPolicyPackCronTemplates(this.cronHost(), tediId);
-	}
-
-	private async cronProtectionError(
-		name: string | null | undefined,
-		action: "remove" | "replace",
-	): Promise<string | null> {
-		return cronProtectionError(this.cronHost(), name, action);
-	}
-
-	private reconcilePolicyPackCrons(
-		options: { forceUpdate?: boolean } = {},
-	): Promise<PolicyCronReconcileReceipt> {
-		return reconcilePolicyPackCrons(this.cronHost(), options);
-	}
-
-	private async reconcilePolicyPackCronsNow(
-		options: { forceUpdate?: boolean } = {},
-	): Promise<PolicyCronReconcileReceipt> {
-		return reconcilePolicyPackCronsNow(this.cronHost(), options);
-	}
-
-	private hintsFromHeaders(headers: Headers) {
-		return runtimeParentTurns.hintsFromHeaders.call(
-			this.parentTurnsHost(),
-			headers,
-		);
-	}
-
-	private tediAigMetadata(
-		source?: string,
-		correlation?: Parameters<typeof runtimeParentTurns.tediAigMetadata>[1],
-	) {
-		return runtimeParentTurns.tediAigMetadata.call(
-			this.parentTurnsHost(),
-			source,
-			correlation,
-		);
-	}
-
 	// ===========================================================================
 	// Budgets / model policy
 	// ===========================================================================
-
-	private async cronBudgetSuppression(): Promise<CronBudgetSuppression | null> {
-		return runtimeParentTurns.cronBudgetSuppression.call(
-			this.parentTurnsHost(),
-		);
-	}
-
-	private async suppressCronAfterBudgetFailure(
-		workflowId: string,
-		reason: string,
-	): Promise<void> {
-		return runtimeParentTurns.suppressCronAfterBudgetFailure.call(
-			this.parentTurnsHost(),
-			workflowId,
-			reason,
-		);
-	}
-
-	private modelOverrideForSurface(
-		surface: ModelPolicySurface,
-	): { modelRef: string } | undefined {
-		return runtimeParentTurns.modelOverrideForSurface.call(
-			this.parentTurnsHost(),
-			surface,
-		);
-	}
-
-	private modelOverrideForTurn(): { modelRef: string } | undefined {
-		return runtimeParentTurns.modelOverrideForTurn.call(this.parentTurnsHost());
-	}
-
-	private observerDeploymentForTurn(): string {
-		return runtimeParentTurns.observerDeploymentForTurn.call(
-			this.parentTurnsHost(),
-		);
-	}
-
-	private async ensureModelPolicy(): Promise<void> {
-		return runtimeParentTurns.ensureModelPolicy.call(this.parentTurnsHost());
-	}
 
 	getSystemPrompt(): string {
 		return runtimeParentTurns.getSystemPrompt.call(this.parentTurnsHost());
@@ -1362,235 +831,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 	}
 
 	/**
-	 * Thin DO seam over the extracted provisioning engine
-	 * (`workstation-provisioning.ts`): resolves tedi identity, then delegates
-	 * the reconcile-until-settled loop (and its stall liveness probe) to the
-	 * deps-injected module function. Kept as a method because both the
-	 * `open_computer` fiber callback and `onFiberRecovered` re-drive it.
-	 */
-	private async reconcileWorkstationUntilSettled(
-		input: WorkstationStatusInput | WorkstationProvisioningCheckpoint,
-		options: Parameters<
-			typeof runtimeWorkstation.reconcileWorkstationUntilSettled
-		>[1],
-	) {
-		return runtimeWorkstation.reconcileWorkstationUntilSettled.call(
-			this.workstationHost(),
-			input,
-			options,
-		);
-	}
-
-	private async requestWorkstationTool(
-		input: WorkstationRequestInput,
-		turnContext?: WorkstationTurnContext | null,
-		confirmed?: (receipt: unknown) => Promise<void>,
-	): Promise<unknown> {
-		return runtimeWorkstation.requestWorkstationTool.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-			confirmed,
-		);
-	}
-
-	private async startWorkstationProvisioningFiber(
-		input: WorkstationStatusInput | WorkstationProvisioningCheckpoint,
-		previous: FiberInspection | null,
-		refreshKey?: string,
-	) {
-		return runtimeWorkstation.startWorkstationProvisioningFiber.call(
-			this.workstationHost(),
-			input,
-			previous,
-			refreshKey,
-		);
-	}
-
-	private async readLatestWorkstationProvisioningFiber(
-		leaseId: string,
-	): Promise<FiberInspection | null> {
-		return runtimeWorkstation.readLatestWorkstationProvisioningFiber.call(
-			this.workstationHost(),
-			leaseId,
-		);
-	}
-
-	private async readWorkstationStatusTool(
-		input: WorkstationStatusInput,
-		turnContext?: WorkstationTurnContext | null,
-		timeoutMs?: number,
-		refreshId?: string,
-	): Promise<unknown> {
-		return runtimeWorkstation.readWorkstationStatusTool.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-			timeoutMs,
-			refreshId,
-		);
-	}
-
-	private async releaseWorkstationTool(
-		input: WorkstationReleaseInput,
-		turnContext?: WorkstationTurnContext | null,
-	): Promise<unknown> {
-		return runtimeWorkstation.releaseWorkstationTool.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-		);
-	}
-
-	/**
-	 * Run the repo gates over the paths a repo_commit is about to publish.
-	 *
-	 * A human push runs these through `.githooks/pre-push`; repo_commit
-	 * publishes over the GitHub API and never reaches that hook. A retained
-	 * native process checks an isolated tree with exactly the proposed changes.
-	 */
-	private async runRepoCommitGate(
-		input: import("./repo-commit-snapshot").RepoSnapshotInput,
-		turnContext: WorkstationTurnContext | null,
-	): Promise<import("./repo-commit-gate").RepoCommitGateVerdict> {
-		return runtimeWorkstation.runRepoCommitGate.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-		);
-	}
-
-	private async startWorkstationProcessTool(
-		input: WorkstationProcessStartInput,
-		turnContext?: WorkstationTurnContext | null,
-	): Promise<unknown> {
-		return runtimeWorkstation.startWorkstationProcessTool.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-		);
-	}
-
-	private async readWorkstationProcessTool(
-		input: WorkstationProcessStatusInput,
-		turnContext?: WorkstationTurnContext | null,
-	): Promise<unknown> {
-		return runtimeWorkstation.readWorkstationProcessTool.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-		);
-	}
-
-	private async waitWorkstationJobTool(
-		input: Omit<WorkstationProcessWaitInput, "processId"> & { jobId: string },
-		turnContext?: WorkstationTurnContext | null,
-	): Promise<unknown> {
-		return runtimeWorkstation.waitWorkstationJobTool.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-		);
-	}
-
-	private async readWorkstationJobTool(
-		input: Omit<WorkstationProcessStatusInput, "processId"> & { jobId: string },
-		turnContext?: WorkstationTurnContext | null,
-	): Promise<unknown> {
-		return runtimeWorkstation.readWorkstationJobTool.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-		);
-	}
-
-	private async cancelWorkstationProcessTool(
-		input: WorkstationProcessCancelInput,
-		turnContext?: WorkstationTurnContext | null,
-	): Promise<unknown> {
-		return runtimeWorkstation.cancelWorkstationProcessTool.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-		);
-	}
-
-	private async cancelWorkstationJobTool(
-		input: Omit<WorkstationProcessCancelInput, "processId"> & { jobId: string },
-		turnContext?: WorkstationTurnContext | null,
-	): Promise<unknown> {
-		return runtimeWorkstation.cancelWorkstationJobTool.call(
-			this.workstationHost(),
-			input,
-			turnContext,
-		);
-	}
-
-	private async resolveWorkstationTurnBinding(
-		turnContext?:
-			| (WorkstationTurnContext & { platform?: HttpPlatformClient })
-			| null,
-	): Promise<ActiveTurnBinding | null> {
-		return runtimeWorkstation.resolveWorkstationTurnBinding.call(
-			this.workstationHost(),
-			turnContext,
-		);
-	}
-
-	private async recordWorkstationProcessArtifactRows(
-		input: WorkstationProcessStatusInput | WorkstationProcessCancelInput,
-		result: unknown,
-		binding: ActiveTurnBinding | null,
-		turnContext?: WorkstationTurnContext | null,
-	): Promise<unknown> {
-		return runtimeWorkstation.recordWorkstationProcessArtifactRows.call(
-			this.workstationHost(),
-			input,
-			result,
-			binding,
-			turnContext,
-		);
-	}
-
-	private computerEnvironment(
-		scope: ComputerWorkspaceScope,
-		turnContext: WorkstationTurnContext | null,
-	): ComputerEnvironmentController {
-		return runtimeWorkstation.computerEnvironment.call(
-			this.workstationHost(),
-			scope,
-			turnContext,
-		);
-	}
-
-	/**
-	 * Start watching a detached command so its completion arrives as a turn.
-	 *
-	 * The watcher is the ordinary durable schedule this DO already uses for
-	 * Workflow terminality: an alarm, a status read, and either a wake or a
-	 * re-arm. It costs the model nothing, which is the whole point — the tool
-	 * descriptions used to spend model rounds on exactly this poll.
-	 */
-	private async armComputerExecutionWake(
-		scope: ComputerWorkspaceScope,
-		turnContext: WorkstationTurnContext | null,
-		execution: {
-			command: string;
-			environment: ComputerEnvironment;
-			executionId: string;
-		},
-		scheduleNotification = true,
-	): Promise<void> {
-		return runtimeWorkstation.armComputerExecutionWake.call(
-			this.workstationHost(),
-			scope,
-			turnContext,
-			execution,
-			scheduleNotification,
-		);
-	}
-
-	/**
 	 * One look at a detached command. Terminal wakes the tedi; anything else
 	 * re-arms until the record is collected, abandoned, or the deadline passes.
 	 */
@@ -1605,98 +845,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 					input,
 				),
 			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	private async rearmComputerExecutionWake(
-		key: string,
-		record: ComputerExecutionWakeRecord,
-		attempt: number,
-	): Promise<void> {
-		return runtimeWorkstation.rearmComputerExecutionWake.call(
-			this.workstationHost(),
-			key,
-			record,
-			attempt,
-		);
-	}
-
-	/**
-	 * Deliver the completion as a durable turn on the SAME conversation that
-	 * launched the command, through the one workflow dispatch path every other
-	 * background turn uses.
-	 */
-	private async dispatchComputerExecutionWake(
-		record: ComputerExecutionWakeRecord,
-		userText: string,
-	): Promise<void> {
-		return runtimeWorkstation.dispatchComputerExecutionWake.call(
-			this.workstationHost(),
-			record,
-			userText,
-		);
-	}
-
-	private workstationAiTool(
-		scope: ComputerWorkspaceScope,
-		turnContext: WorkstationTurnContext | null,
-	): ToolSet {
-		return runtimeWorkstation.workstationAiTool.call(
-			this.workstationHost(),
-			scope,
-			turnContext,
-		);
-	}
-
-	private async listArtifactFilesTool(input: {
-		prefix?: string;
-		limit?: number;
-	}): Promise<unknown> {
-		return runtimeRepository.listArtifactFilesTool.call(
-			this.repositoryHost(),
-			input,
-		);
-	}
-
-	private async readArtifactFileTool(
-		input: Parameters<typeof runtimeRepository.readArtifactFileTool>[0],
-	) {
-		return runtimeRepository.readArtifactFileTool.call(
-			this.repositoryHost(),
-			input,
-		);
-	}
-	private async writeArtifactFileTool(
-		input: Parameters<typeof runtimeRepository.writeArtifactFileTool>[0],
-		runId: string | null | undefined,
-	) {
-		return runtimeRepository.writeArtifactFileTool.call(
-			this.repositoryHost(),
-			input,
-			runId,
-		);
-	}
-	private async workspaceSnapshotTool(
-		input: Parameters<typeof runtimeRepository.workspaceSnapshotTool>[0],
-		computer: ScopedComputerWorkspace,
-		runId: string | null | undefined,
-	) {
-		return runtimeRepository.workspaceSnapshotTool.call(
-			this.repositoryHost(),
-			input,
-			computer,
-			runId,
-		);
-	}
-
-	private artifactRepoAiTools(
-		computer: ScopedComputerWorkspace,
-		runId: string | null | undefined,
-	): ToolSet {
-		return runtimeRepository.artifactRepoAiTools.call(
-			this.repositoryHost(),
-			computer,
-			runId,
 		);
 	}
 
@@ -1730,17 +878,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			...this.artifactRepoAiTools(computer, turnContext?.runId),
 		};
 	}
-	private async recordArtifactTool(
-		input: Parameters<typeof runtimeRepository.recordArtifactTool>[0],
-		turnCtx: ActiveTurnBinding | null,
-	) {
-		return runtimeRepository.recordArtifactTool.call(
-			this.repositoryHost(),
-			input,
-			turnCtx,
-		);
-	}
-
 	private objectStoreAiTools(binding: ActiveTurnBinding | null): ToolSet {
 		return createObjectStoreTools({
 			withWrite: (write) => {
@@ -1763,39 +900,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			recordArtifact: (input) => this.recordArtifactTool(input, binding),
 		});
 	}
-	private async repoCloneTool(
-		input: Parameters<typeof runtimeRepository.repoCloneTool>[0],
-		computer: ScopedComputerWorkspace,
-	) {
-		return runtimeRepository.repoCloneTool.call(
-			this.repositoryHost(),
-			input,
-			computer,
-		);
-	}
-
-	private async gitCliTool(
-		input: Parameters<typeof runtimeRepository.gitCliTool>[0],
-		computer: ScopedComputerWorkspace,
-	) {
-		return runtimeRepository.gitCliTool.call(
-			this.repositoryHost(),
-			input,
-			computer,
-		);
-	}
-
-	private async repoLoadTool(
-		input: Parameters<typeof runtimeRepository.repoLoadTool>[0],
-		computer: ScopedComputerWorkspace,
-	) {
-		return runtimeRepository.repoLoadTool.call(
-			this.repositoryHost(),
-			input,
-			computer,
-		);
-	}
-
 	private async brainAuditTool(input: BrainAuditInput): Promise<unknown> {
 		try {
 			await this.ensureIdentity();
@@ -1819,77 +923,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			return { ok: false, error: "brain_audit_failed" };
 		}
 	}
-	private async repoCommitProposeTool(
-		input: Parameters<typeof runtimeRepository.repoCommitProposeTool>[0],
-		computer: Parameters<typeof runtimeRepository.repoCommitProposeTool>[1],
-	) {
-		return runtimeRepository.repoCommitProposeTool.call(
-			this.repositoryHost(),
-			input,
-			computer,
-		);
-	}
-	private async drainPendingRepoCommits(): Promise<void> {
-		return runtimeRepository.drainPendingRepoCommits.call(
-			this.repositoryHost(),
-		);
-	}
-
-	private async recordRepoCommitDrainedEvent(row: RepoCommitRow) {
-		return runtimeRepository.recordRepoCommitDrainedEvent.call(
-			this.repositoryHost(),
-			row,
-		);
-	}
-
-	private async repoCommitDrainTool(input: {
-		approvalRequestId?: string;
-		executionLedgerId?: string;
-	}): Promise<unknown> {
-		return runtimeRepository.repoCommitDrainTool.call(
-			this.repositoryHost(),
-			input,
-		);
-	}
-
-	private async repoCommitStatusTool(input: {
-		approvalRequestId?: string;
-		executionLedgerId?: string;
-	}): Promise<unknown> {
-		return runtimeRepository.repoCommitStatusTool.call(
-			this.repositoryHost(),
-			input,
-		);
-	}
-
-	/**
-	 * Bridge a parked codemode `execute` to the kernel approval ledger: create a
-	 * HIGH-risk tediApprovalRequests card via apps/api (service binding). Returns
-	 * the approval id, or null when the bridge is unavailable (fail-soft — the row
-	 * stays parked; an operator can still authorize the session out-of-band).
-	 */
-	private async proposeCodemodeExecuteApproval(
-		input: Parameters<
-			typeof runtimeToolAuthority.proposeCodemodeExecuteApproval
-		>[0],
-	) {
-		return runtimeToolAuthority.proposeCodemodeExecuteApproval.call(
-			this.toolAuthorityHost(),
-			input,
-		);
-	}
-
-	private async scheduleCodemodeApprovalRepair(
-		input: Parameters<
-			typeof runtimeToolAuthority.scheduleCodemodeApprovalRepair
-		>[0],
-	) {
-		return runtimeToolAuthority.scheduleCodemodeApprovalRepair.call(
-			this.toolAuthorityHost(),
-			input,
-		);
-	}
-
 	async repairCodemodeExecuteApproval(
 		input: Parameters<
 			typeof runtimeToolAuthority.repairCodemodeExecuteApproval
@@ -1903,19 +936,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 					input,
 				),
 			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	/**
-	 * Drain resolved codemode `execute` approvals at the start of each turn.
-	 * `approved` → authorize one replay of the exact parked code hash so the
-	 * model's re-issued `execute` can run inline; `rejected`/`cancelled`/`expired`
-	 * → abandon the row. Fail-soft — never throws out of beforeTurn. The parked
-	 * code is NOT re-run.
-	 */
-	private async drainPendingCodemodeExecutions(): Promise<void> {
-		return runtimeToolAuthority.drainPendingCodemodeExecutions.call(
-			this.toolAuthorityHost(),
 		);
 	}
 
@@ -1944,93 +964,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			getConfig: () => this.r2SqlEnv(),
 			getOrgId: () => identityValue(this.state.orgId),
 		});
-	}
-
-	private browserAiTools(
-		scope: ComputerWorkspaceScope | null,
-		binding: ActiveTurnBinding | null,
-	): ToolSet {
-		return runtimeToolAuthority.browserAiTools.call(
-			this.toolAuthorityHost(),
-			scope,
-			binding,
-		);
-	}
-
-	private browserHostnamePolicies() {
-		return runtimeToolAuthority.browserHostnamePolicies.call(
-			this.toolAuthorityHost(),
-		);
-	}
-
-	private getBrowserSession(): TediBrowserSession {
-		return runtimeToolAuthority.getBrowserSession.call(
-			this.toolAuthorityHost(),
-		);
-	}
-
-	private async requestBrowserTakeover(
-		input: Parameters<typeof runtimeToolAuthority.requestBrowserTakeover>[0],
-		binding: ActiveTurnBinding | null,
-	) {
-		return runtimeToolAuthority.requestBrowserTakeover.call(
-			this.toolAuthorityHost(),
-			input,
-			binding,
-		);
-	}
-
-	private async browserTakeoverStatus(
-		approvalRequestId: string,
-		limit: number,
-	): Promise<unknown> {
-		return runtimeToolAuthority.browserTakeoverStatus.call(
-			this.toolAuthorityHost(),
-			approvalRequestId,
-			limit,
-		);
-	}
-
-	private async browserLoginSession(
-		action: "status" | "end",
-	): Promise<unknown> {
-		return runtimeToolAuthority.browserLoginSession.call(
-			this.toolAuthorityHost(),
-			action,
-		);
-	}
-
-	private async enforceBrowserTakeoverGate(toolName: string): Promise<void> {
-		return runtimeToolAuthority.enforceBrowserTakeoverGate.call(
-			this.toolAuthorityHost(),
-			toolName,
-		);
-	}
-
-	private async recordBrowserEgressDenial(
-		toolName: string,
-		decision: Parameters<
-			typeof runtimeToolAuthority.recordBrowserEgressDenial
-		>[1],
-		binding: ActiveTurnBinding | null,
-	) {
-		return runtimeToolAuthority.recordBrowserEgressDenial.call(
-			this.toolAuthorityHost(),
-			toolName,
-			decision,
-			binding,
-		);
-	}
-
-	private durableCodemodeAiTools(
-		scope: ComputerWorkspaceScope,
-		binding: ActiveTurnBinding | null,
-	): ToolSet {
-		return runtimeToolAuthority.durableCodemodeAiTools.call(
-			this.toolAuthorityHost(),
-			scope,
-			binding,
-		);
 	}
 
 	// ===========================================================================
@@ -2076,82 +1009,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		);
 	}
 
-	private async runMaintenanceEffects(
-		task: ParentMaintenanceTask,
-		operation: ParentServiceOperation,
-	): Promise<MaintenanceEffectResult> {
-		return runtimeParentTurns.runMaintenanceEffects.call(
-			this.parentTurnsHost(),
-			task,
-			operation,
-		);
-	}
-
-	private parentServiceRunId(operation: ParentServiceOperation): string {
-		return runtimeParentTurns.parentServiceRunId.call(
-			this.parentTurnsHost(),
-			operation,
-		);
-	}
-	private parentServiceAdmission(): ParentServiceAdmissionHost {
-		return runtimeParentTurns.parentServiceAdmission.call(
-			this.parentTurnsHost(),
-		);
-	}
-	private async runtimeReceiptHash(value: unknown): Promise<string> {
-		return runtimeParentTurns.runtimeReceiptHash.call(
-			this.parentTurnsHost(),
-			value,
-		);
-	}
-
-	private async completeRuntimeTurn(
-		runId: string,
-		sourceId: string,
-		receipt: unknown,
-	): Promise<void> {
-		return runtimeParentTurns.completeRuntimeTurn.call(
-			this.parentTurnsHost(),
-			runId,
-			sourceId,
-			receipt,
-		);
-	}
-
-	private runtimeAdmission(): RuntimeAdmissionDO | null {
-		return runtimeParentTurns.runtimeAdmission.call(this.parentTurnsHost());
-	}
-
-	private async dispatchAdmittedChatWorkflow(
-		binding: "CHAT_TURN_WORKFLOW",
-		params: ChatTurnParams & Pick<FacetWorkflowTurnInput, "operatorConsent">,
-		options: Parameters<
-			typeof runtimeParentTurns.dispatchAdmittedChatWorkflow
-		>[2],
-	) {
-		return runtimeParentTurns.dispatchAdmittedChatWorkflow.call(
-			this.parentTurnsHost(),
-			binding,
-			params,
-			options,
-		);
-	}
-
-	private async acceptRuntimeTurn(
-		runId: string,
-		sessionKey: string,
-		input: unknown,
-		reuseAccepted = false,
-	): Promise<void> {
-		return runtimeParentTurns.acceptRuntimeTurn.call(
-			this.parentTurnsHost(),
-			runId,
-			sessionKey,
-			input,
-			reuseAccepted,
-		);
-	}
-
 	async getFacetAdmissionCustody(
 		input: Parameters<typeof runtimeParentTurns.getFacetAdmissionCustody>[0],
 	) {
@@ -2175,52 +1032,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 					runId,
 				),
 			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	private async recordAlarmMemoryLimitResetTelemetry(
-		payload: Record<string, unknown>,
-	): Promise<void> {
-		return runtimeParentTurns.recordAlarmMemoryLimitResetTelemetry.call(
-			this.parentTurnsHost(),
-			payload,
-		);
-	}
-
-	private effectiveStepCeiling(): number | null {
-		return runtimeParentTurns.effectiveStepCeiling.call(this.parentTurnsHost());
-	}
-
-	private auditLoopPolicy(): HarnessLoopPolicy {
-		return runtimeParentTurns.auditLoopPolicy.call(this.parentTurnsHost());
-	}
-
-	private isEphemeralConversation(
-		conversationId: string | null | undefined,
-	): boolean {
-		return runtimeParentTurns.isEphemeralConversation.call(
-			this.parentTurnsHost(),
-			conversationId,
-		);
-	}
-
-	private async resolveTurnTelemetry(
-		opts?: Parameters<typeof runtimeParentTurns.resolveTurnTelemetry>[0],
-	) {
-		return runtimeParentTurns.resolveTurnTelemetry.call(
-			this.parentTurnsHost(),
-			opts,
-		);
-	}
-
-	private async recordStepEvent(
-		payload: StepTelemetryPayload,
-		options?: Parameters<typeof runtimeParentTurns.recordStepEvent>[1],
-	) {
-		return runtimeParentTurns.recordStepEvent.call(
-			this.parentTurnsHost(),
-			payload,
-			options,
 		);
 	}
 
@@ -2323,14 +1134,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async dispatchTurnMemoryEffects(
-		input: Parameters<typeof runtimeMemory.dispatchTurnMemoryEffects>[0],
-	) {
-		return runtimeMemory.dispatchTurnMemoryEffects.call(
-			this.memoryHost(),
-			input,
-		);
-	}
 	private enqueueDailyLogPair(user: RecentTurn, assistant: RecentTurn): void {
 		runtimeMemory.enqueueDailyLogPair.call(this.memoryHost(), user, assistant);
 		// The queued maintenance wake can reach the custody query after the turn's pool closes.
@@ -2355,45 +1158,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async resolveAttachmentTurn(
-		userText: string,
-		attachments: AudioAttachment[] | undefined,
-		turn?: Parameters<typeof runtimeFacetTurns.resolveAttachmentTurn>[2],
-	) {
-		return runtimeFacetTurns.resolveAttachmentTurn.call(
-			this.facetTurnsHost(),
-			userText,
-			attachments,
-			turn,
-		);
-	}
-	private emitFacetTurnDatapoint(
-		event: FacetTurnAnalyticsDataPointEvent,
-	): void {
-		return runtimeFacetTurns.emitFacetTurnDatapoint.call(
-			this.facetTurnsHost(),
-			event,
-		);
-	}
-
-	private async runJudgeFacetTurn(
-		input: Parameters<typeof runtimeFacetTurns.runJudgeFacetTurn>[0],
-	) {
-		return runtimeFacetTurns.runJudgeFacetTurn.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
-
-	private async runSynthesisFacetTurn(
-		input: Parameters<typeof runtimeFacetTurns.runSynthesisFacetTurn>[0],
-	) {
-		return runtimeFacetTurns.runSynthesisFacetTurn.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
-
 	/** Per-run live proxy registries; eviction fails into the run's dedup retry. */
 	private activeFacetTurnTools = new Map<string, ToolSet>();
 	/** How long a facet tool call waits for a reset parent to reinstall its registry. */
@@ -2458,62 +1222,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async prepareMcpFacetTurn(
-		input: Parameters<typeof runtimeFacetTurns.prepareMcpFacetTurn>[0],
-	) {
-		return runtimeFacetTurns.prepareMcpFacetTurn.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
-
-	private async runConversationFacetTurn(
-		input: Parameters<typeof runtimeFacetTurns.runConversationFacetTurn>[0],
-	) {
-		return runtimeFacetTurns.runConversationFacetTurn.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
-	private async hydrateFirstFacetTurnText(
-		input: FacetHistoryInput,
-	): Promise<string> {
-		return runtimeFacetTurns.hydrateFirstFacetTurnText.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
-	private async streamConversationFacetTurn(
-		input: Parameters<typeof runtimeFacetTurns.streamConversationFacetTurn>[0],
-	) {
-		return runtimeFacetTurns.streamConversationFacetTurn.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
-	private logDanglingTurnIfAny(sessionKey: string, surface: string): void {
-		return runtimeFacetTurns.logDanglingTurnIfAny.call(
-			this.facetTurnsHost(),
-			sessionKey,
-			surface,
-		);
-	}
-	private async runDurableChatTurn(
-		input: Parameters<typeof runtimeFacetTurns.runDurableChatTurn>[0],
-	) {
-		return runtimeFacetTurns.runDurableChatTurn.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
-	private async landVoiceRecap(input: {
-		sessionKey: string;
-		recap: string;
-		clientRequestId: string;
-	}): Promise<{ ok: true; session_key: string; run_id: string }> {
-		return runtimeFacetTurns.landVoiceRecap.call(this.facetTurnsHost(), input);
-	}
-
 	/**
 	 * Append-only session store (`TediSessionRepo`, DO-SQLite `session_entries`)
 	 * behind the body-neutral `TediSessionHarness` contract. The bounded recent
@@ -2575,12 +1283,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async armDelegatedWorkLeaseRenewal(runId: string): Promise<void> {
-		return runtimeFacetTurns.armDelegatedWorkLeaseRenewal.call(
-			this.facetTurnsHost(),
-			runId,
-		);
-	}
 	async onDelegatedWorkLeaseRenewal(
 		input: Parameters<typeof runtimeFacetTurns.onDelegatedWorkLeaseRenewal>[0],
 		schedule?: Parameters<
@@ -2599,14 +1301,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		);
 	}
 
-	private facetComputerReadDeps(
-		input: FacetWorkflowTurnInput,
-	): ComputerContinuationReadDeps {
-		return runtimeFacetTurns.facetComputerReadDeps.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
 	async readFacetComputerExecutions(
 		input: FacetWorkflowTurnInput & { executionIds: string[] },
 	): Promise<{ ready: boolean; retryAfterSeconds: number }> {
@@ -2618,27 +1312,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 					input,
 				),
 			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	private async commitFacetWorkflowSegment(
-		input: FacetWorkflowTurnInput & { dailyLog?: boolean },
-		result: ComputerWorkflowSegmentResult,
-	): Promise<FacetWorkflowTurnResult> {
-		return runtimeFacetTurns.commitFacetWorkflowSegment.call(
-			this.facetTurnsHost(),
-			input,
-			result,
-		);
-	}
-
-	private async runFacetWorkflowTurnImpl(
-		input: FacetWorkflowTurnInput,
-		completionText?: string,
-	): Promise<FacetWorkflowTurnResult> {
-		return runtimeFacetTurns.runFacetWorkflowTurnImpl.call(
-			this.facetTurnsHost(),
-			input,
-			completionText,
 		);
 	}
 	async commitAssistantTurn(
@@ -2655,14 +1328,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		);
 	}
 
-	private async commitAssistantTurnImpl(
-		input: Parameters<typeof runtimeFacetTurns.commitAssistantTurnImpl>[0],
-	) {
-		return runtimeFacetTurns.commitAssistantTurnImpl.call(
-			this.facetTurnsHost(),
-			input,
-		);
-	}
 	override async onWorkflowComplete(
 		workflowName: string,
 		workflowId: string,
@@ -2697,36 +1362,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private broadcastWorkflowFailure(workflowId: string, error: string): void {
-		return runtimeWorkflow.broadcastWorkflowFailure.call(
-			this.workflowHost(),
-			workflowId,
-			error,
-		);
-	}
-	private async settleWorkflowFailure(
-		workflowId: string,
-		error: string,
-		options?: Parameters<typeof runtimeWorkflow.settleWorkflowFailure>[2],
-	) {
-		return runtimeWorkflow.settleWorkflowFailure.call(
-			this.workflowHost(),
-			workflowId,
-			error,
-			options,
-		);
-	}
-	private async settleWorkflowSuccess(
-		workflowId: string,
-		result?: unknown,
-	): Promise<void> {
-		return runtimeWorkflow.settleWorkflowSuccess.call(
-			this.workflowHost(),
-			workflowId,
-			result,
-		);
-	}
-
 	/**
 	 * Reconcile an SDK error callback or recurring lease observation against native
 	 * Workflow status. Nonterminal and lookup-failure states retain all Tedix
@@ -2744,16 +1379,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 					input,
 				),
 			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-	private async reconcileChatWorkflowTerminalInner(
-		input: Parameters<
-			typeof runtimeWorkflow.reconcileChatWorkflowTerminalInner
-		>[0],
-	) {
-		return runtimeWorkflow.reconcileChatWorkflowTerminalInner.call(
-			this.workflowHost(),
-			input,
 		);
 	}
 	/**
@@ -2790,40 +1415,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			);
 		}
 	}
-	private async redriveTransientWorkflow(
-		...args: Parameters<typeof runtimeWorkflow.redriveTransientWorkflow>
-	): Promise<void> {
-		return runtimeWorkflow.redriveTransientWorkflow.call(
-			this.workflowHost(),
-			...args,
-		);
-	}
-	private async recordWorkflowDispatch(
-		workflowInstanceId: string,
-		ctx: Parameters<typeof runtimeWorkflow.recordWorkflowDispatch>[1],
-	) {
-		return runtimeWorkflow.recordWorkflowDispatch.call(
-			this.workflowHost(),
-			workflowInstanceId,
-			ctx,
-		);
-	}
-	private async recordWorkflowCancellation(
-		runId: string,
-		reason?: string,
-	): Promise<void> {
-		return runtimeWorkflow.recordWorkflowCancellation.call(
-			this.workflowHost(),
-			runId,
-			reason,
-		);
-	}
-	private async isWorkflowRunCanceled(runId: string): Promise<boolean> {
-		return runtimeWorkflow.isWorkflowRunCanceled.call(
-			this.workflowHost(),
-			runId,
-		);
-	}
 	async markChatWorkflowStarted(
 		workflowInstanceId: string,
 		runId: string,
@@ -2852,45 +1443,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async clearWorkflowDispatch(
-		workflowInstanceId: string,
-		imageCleanup?: "terminal" | "cancelled",
-	): Promise<void> {
-		return runtimeWorkflow.clearWorkflowDispatch.call(
-			this.workflowHost(),
-			workflowInstanceId,
-			imageCleanup,
-		);
-	}
-
 	private workflowImageCleanup?: WorkflowImageCleanup;
-	private imageCleanupJournal(): WorkflowImageCleanup {
-		return runtimeWorkflowImages.imageCleanupJournal.call(this.workflowHost());
-	}
-	private async prepareNativeConversationImages(
-		input: Parameters<
-			typeof runtimeWorkflowImages.prepareNativeConversationImages
-		>[0],
-	) {
-		return runtimeWorkflowImages.prepareNativeConversationImages.call(
-			this.workflowHost(),
-			input,
-		);
-	}
-	private async prepareWorkflowImages(
-		runId: string,
-		workflowInstanceId: string,
-		images: TurnImagePart[],
-		sessionKey: string,
-	): Promise<WorkflowImageRef[]> {
-		return runtimeWorkflowImages.prepareWorkflowImages.call(
-			this.workflowHost(),
-			runId,
-			workflowInstanceId,
-			images,
-			sessionKey,
-		);
-	}
 	async cleanupChatWorkflowImages(
 		input: Parameters<
 			typeof runtimeWorkflowImages.cleanupChatWorkflowImages
@@ -2923,25 +1476,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async clearFanoutSlot(workflowInstanceId: string): Promise<void> {
-		return runtimeWorkflow.clearFanoutSlot.call(
-			this.workflowHost(),
-			workflowInstanceId,
-		);
-	}
-	private async mirrorWorkflowFailure(
-		workflowId: string,
-		error: string,
-		assistantText?: string,
-	): Promise<void> {
-		return runtimeWorkflow.mirrorWorkflowFailure.call(
-			this.workflowHost(),
-			workflowId,
-			error,
-			assistantText,
-		);
-	}
-
 	private admittedEffectPort<T extends object>(port: T, runId: string): T {
 		return new Proxy(port, {
 			get: (target, key) => {
@@ -2957,111 +1491,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			},
 		});
 	}
-	private async runBridgeTurnInner(
-		payload: BridgeTurnInput,
-		signal: AbortSignal,
-		telemetry: LearningTelemetry,
-		deadlineAt: number,
-	): Promise<void> {
-		return runtimeMemory.runBridgeTurnInner.call(
-			this.memoryHost(),
-			payload,
-			signal,
-			telemetry,
-			deadlineAt,
-		);
-	}
-	private recordPendingTraceIds(
-		runId: string,
-		rationaleRecordIds: string[],
-		artifactIds: string[],
-	): void {
-		return runtimeTrace.recordPendingTraceIds.call(
-			this.traceHost(),
-			runId,
-			rationaleRecordIds,
-			artifactIds,
-		);
-	}
-	private getPendingTraceIds(runId: string): {
-		rationaleRecordIds: string[];
-		artifactIds: string[];
-	} {
-		return runtimeTrace.getPendingTraceIds.call(this.traceHost(), runId);
-	}
-	private bufferToolStep(runId: string, step: TraceToolStep): void {
-		return runtimeTrace.bufferToolStep.call(this.traceHost(), runId, step);
-	}
-	private bufferFacetToolCall(runId: string, toolName: string): number {
-		return runtimeTrace.bufferFacetToolCall.call(
-			this.traceHost(),
-			runId,
-			toolName,
-		);
-	}
-	private async completeFacetToolCall(input: {
-		runId: string;
-		stepNumber: number;
-		toolName: string;
-		finishReason: string;
-		resultDigest?: string;
-	}): Promise<void> {
-		return runtimeTrace.completeFacetToolCall.call(this.traceHost(), input);
-	}
-	private peekToolResultCount(runId: string): number {
-		return runtimeTrace.peekToolResultCount.call(this.traceHost(), runId);
-	}
-	private peekTotalTokens(runId: string): number | null {
-		return runtimeTrace.peekTotalTokens.call(this.traceHost(), runId);
-	}
-	private peekPendingToolSteps(runId: string): TraceToolStep[] {
-		return runtimeTrace.peekPendingToolSteps.call(this.traceHost(), runId);
-	}
-	private runHadFacetToolError(runId: string): boolean {
-		return runtimeTrace.runHadFacetToolError.call(this.traceHost(), runId);
-	}
-	private toolCallRefsForRun(runId: string): string[] {
-		return runtimeTrace.toolCallRefsForRun.call(this.traceHost(), runId);
-	}
-	private toolExecutionEvidenceForRun(
-		runId: string,
-	): ObserverToolExecutionEvidence[] {
-		return runtimeTrace.toolExecutionEvidenceForRun.call(
-			this.traceHost(),
-			runId,
-		);
-	}
-	private takePendingToolSteps(runId: string): TraceToolStep[] {
-		return runtimeTrace.takePendingToolSteps.call(this.traceHost(), runId);
-	}
-	private async buildMemoryHitsForBundle(): Promise<TraceMemoryHit[]> {
-		return runtimeTrace.buildMemoryHitsForBundle.call(this.traceHost());
-	}
-	private async buildSkillHitsForBundle(): Promise<TraceSkillHit[]> {
-		return runtimeTrace.buildSkillHitsForBundle.call(this.traceHost());
-	}
-
-	private async cronTool(
-		input: CronToolInput,
-		boundSessionKey?: string,
-	): Promise<unknown> {
-		return cronTool(this.cronHost(), input, boundSessionKey);
-	}
-
-	private durableObjectReference(): string {
-		return durableObjectReference(this.cronHost());
-	}
-
-	private async isOrphanedIsolateForCron(): Promise<boolean> {
-		return isOrphanedIsolateForCron(this.cronHost());
-	}
-
-	private async confirmLegacyOrphanScheduleRemoval(
-		scheduleIds: string[],
-	): Promise<string[]> {
-		return confirmLegacyOrphanScheduleRemoval(this.cronHost(), scheduleIds);
-	}
-
 	/**
 	 * Read-only legacy census (legacy-census.ts). Deliberately not `async`: the
 	 * Agents SDK starts the lifecycle, and so onStart, before an async RPC
@@ -3103,19 +1532,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		);
 	}
 
-	private async stampCronExecution(stamp: {
-		phase: "started" | "finished";
-		fireKey: string;
-		cronName: string;
-		runId?: string;
-		startedAt: string;
-		finishedAt?: string;
-		status?: "success" | "failure";
-		transitions?: Record<string, unknown>;
-		error?: string;
-	}): Promise<void> {
-		return stampCronExecution(this.cronHost(), stamp);
-	}
 	async onBridgeTurn(payload: BridgeTurnInput): Promise<void> {
 		return withCoreStore(
 			this.env,
@@ -3142,31 +1558,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async ensureActiveHarnessVersion(
-		platform: HttpPlatformClient,
-		tediId: string,
-		orgId: string | undefined,
-	): Promise<string | null> {
-		return runtimeTrace.ensureActiveHarnessVersion.call(
-			this.traceHost(),
-			platform,
-			tediId,
-			orgId,
-		);
-	}
-	private async emitTraceBundleForRun(
-		opts: Parameters<typeof runtimeTrace.emitTraceBundleForRun>[0],
-	) {
-		return runtimeTrace.emitTraceBundleForRun.call(this.traceHost(), opts);
-	}
-	private async scoreTurn(opts: Parameters<typeof runtimeTrace.scoreTurn>[0]) {
-		return runtimeTrace.scoreTurn.call(this.traceHost(), opts);
-	}
-	private async emitFailureTraceBundle(
-		opts: Parameters<typeof runtimeTrace.emitFailureTraceBundle>[0],
-	) {
-		return runtimeTrace.emitFailureTraceBundle.call(this.traceHost(), opts);
-	}
 	async onCompactSession(
 		payload: Parameters<typeof runtimeMemory.onCompactSession>[0],
 	): Promise<void> {
@@ -3176,66 +1567,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async prepareCompaction(
-		sessionKey: string,
-		opts?: Parameters<typeof runtimeMemory.prepareCompaction>[1],
-	) {
-		return runtimeMemory.prepareCompaction.call(
-			this.memoryHost(),
-			sessionKey,
-			opts,
-		);
-	}
-	private async summarizeAdmittedCompaction(
-		entries: Parameters<typeof summarizeContextEntries>[1],
-		previousSummary: string | undefined,
-		sessionKey: string,
-		options: { modelRef: string | null; deployment: string | null },
-		operationId: string,
-		observer?: Parameters<typeof runtimeMemory.summarizeAdmittedCompaction>[5],
-	) {
-		return runtimeMemory.summarizeAdmittedCompaction.call(
-			this.memoryHost(),
-			entries,
-			previousSummary,
-			sessionKey,
-			options,
-			operationId,
-			observer,
-		);
-	}
-	private async runCompaction(
-		sessionKey: string,
-		opts?: Parameters<typeof runtimeMemory.runCompaction>[1],
-		acceptedOperationId?: string,
-	) {
-		return runtimeMemory.runCompaction.call(
-			this.memoryHost(),
-			sessionKey,
-			opts,
-			acceptedOperationId,
-		);
-	}
-	private async enqueueCompaction(sessionKey: string): Promise<void> {
-		return runtimeMemory.enqueueCompaction.call(this.memoryHost(), sessionKey);
-	}
-
-	private async mirrorFailedTurn(
-		input: Parameters<typeof runtimeParentTurns.mirrorFailedTurn>[0],
-	) {
-		return runtimeParentTurns.mirrorFailedTurn.call(
-			this.parentTurnsHost(),
-			input,
-		);
-	}
-
-	private async enqueueLedgerOutbox(event: TediRuntimeEvent): Promise<void> {
-		return runtimeParentTurns.enqueueLedgerOutbox.call(
-			this.parentTurnsHost(),
-			event,
-		);
-	}
-
 	async redriveLedgerOutbox(): Promise<void> {
 		return withCoreStore(
 			this.env,
@@ -3250,38 +1581,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
-	private async completeEmailTurn(
-		input: Parameters<typeof runtimeChannels.completeEmailTurn>[0],
-	) {
-		return runtimeChannels.completeEmailTurn.call(this.channelsHost(), input);
-	}
-
-	private async streamChatTurn(
-		input: NativeAcpTurnInput,
-		serviceOperationId?: string,
-	): Promise<Response> {
-		return runtimeChannels.streamChatTurn.call(
-			this.channelsHost(),
-			input,
-			serviceOperationId,
-		);
-	}
-	private sseControllerSink(
-		controller: ReadableStreamDefaultController<Uint8Array>,
-	): FrameSink {
-		return runtimeChannels.sseControllerSink.call(
-			this.channelsHost(),
-			controller,
-		);
-	}
-	private resumeChatStream(request: Request, url: URL): Response {
-		return runtimeChannels.resumeChatStream.call(
-			this.channelsHost(),
-			request,
-			url,
-		);
-	}
-
 	private sessionObjectivePilotInstanceId?: string;
 
 	override async onRequest(request: Request): Promise<Response> {
@@ -3293,38 +1592,6 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 				return handleRuntimeRequest(this.requestHost(), request);
 			},
 			(promise) => this.ctx.waitUntil(promise),
-		);
-	}
-
-	// Fallback: session-filtered projection of the append-only session store (`sessionRepo.listTurns`)
-	// cache, used by `readMessagesForSession` only when the D1 ledger (canonical)
-	// is empty/unavailable.
-	private messagesForSession(sessionKey: string) {
-		return runtimeParentTurns.messagesForSession.call(
-			this.parentTurnsHost(),
-			sessionKey,
-		);
-	}
-
-	private async readMessagesForSession(sessionKey: string, limit?: number) {
-		return runtimeParentTurns.readMessagesForSession.call(
-			this.parentTurnsHost(),
-			sessionKey,
-			limit,
-		);
-	}
-
-	private async readConversationForSession(sessionKey: string) {
-		return runtimeParentTurns.readConversationForSession.call(
-			this.parentTurnsHost(),
-			sessionKey,
-		);
-	}
-
-	private async readConversationSummaryForSession(sessionKey: string) {
-		return runtimeParentTurns.readConversationSummaryForSession.call(
-			this.parentTurnsHost(),
-			sessionKey,
 		);
 	}
 }
