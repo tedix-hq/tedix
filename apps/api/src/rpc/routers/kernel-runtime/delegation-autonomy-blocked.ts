@@ -17,9 +17,8 @@ export async function closePolicyBlockedDelegation(
 	const review = await reviewDelegationAutonomy(context, run);
 	if (!review.executionBlocked) return false;
 	const at = new Date().toISOString();
-	const content = review.workstation
-		? "This task is allowed by your policy, but its legacy approval record is unavailable. Send a new request to run it with current tools and access."
-		: "The task is allowed by your approval policy. The selected tedi needs the required tools or access before it can retry.";
+	const content =
+		"The task is allowed by your approval policy. The selected tedi needs the required tools or access before it can retry.";
 	const messageId = asyncCompletionAssistantMessageId(run.id);
 	const metadata = toJsonRecord({
 		...nonNullRecord(run.metadata),

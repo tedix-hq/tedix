@@ -202,25 +202,14 @@ export const kernelInboxWake = {
 		conversationId: string,
 		page: KernelWakeQueue[],
 	): Promise<void> {
-		const {
-			findLegacyKernelWakeReceipt,
-			getKernelRunForRecovery,
-			listPendingKernelWakes,
-		} = await import("@tedix/db/queries/kernel-do-storage");
+		const { getKernelRunForRecovery, listPendingKernelWakes } =
+			await import("@tedix/db/queries/kernel-do-storage");
 		const scope = { organizationId, conversationId };
 		const kv = this["ctx"].storage.kv;
 		const key = inboxWakeReceiptKey(organizationId, conversationId);
 		let receipt = kv.get<InboxWakeReceipt>(key);
 		let rows = page;
 		let failures = 0;
-		if (!receipt) {
-			receipt =
-				(await findLegacyKernelWakeReceipt(context.db, {
-					...scope,
-					rowIds: rows.map((row) => row.id),
-				})) ?? undefined;
-			if (receipt) kv.put(key, receipt);
-		}
 		if (receipt) {
 			const identity = { ...scope, runId: receipt.runId };
 			const run = await getKernelRunForRecovery(context.db, {

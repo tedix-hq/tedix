@@ -1,12 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-const mocks = vi.hoisted(() => ({ approval: vi.fn(), workItem: vi.fn() }));
+const mocks = vi.hoisted(() => ({ workItem: vi.fn() }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.workItem,
-}));
-vi.mock("@tedix/db/queries/approval-reads", () => ({
-	getApprovalRequestById: mocks.approval,
 }));
 vi.mock("../kernel/tedi-capabilities", () => ({
 	readOrgDispatchPolicyLayer: vi.fn(async () => ({
@@ -19,7 +16,6 @@ describe("direct pending delegation policy", () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
 		vi.clearAllMocks();
-		mocks.approval.mockResolvedValue({ orgId: "org" });
 		mocks.workItem.mockResolvedValue({ riskLevel: "medium" });
 	});
 	const context = { db: {} } as BaseContext;
@@ -54,11 +50,11 @@ describe("direct pending delegation policy", () => {
 					?.allowed,
 			).toBe(false);
 	});
-	it("retains legacy approvals when no Work risk is available", async () => {
-		const legacy = run("Research");
-		legacy.metadata = { ...legacy.metadata, workItemId: undefined };
+	it("holds approvals when no Work risk is available", async () => {
+		const unlinked = run("Research");
+		unlinked.metadata = { ...unlinked.metadata, workItemId: undefined };
 		expect(
-			await reviewWorkstationDelegationAutonomy(context, legacy),
+			await reviewWorkstationDelegationAutonomy(context, unlinked),
 		).toMatchObject({
 			allowed: false,
 			reason: "unknown risk requires human approval",
@@ -108,19 +104,8 @@ describe("direct pending delegation policy", () => {
 			expect(
 				await reviewWorkstationDelegationAutonomy(context, value),
 			).toMatchObject({ allowed: false });
-			expect(mocks.approval).not.toHaveBeenCalled();
 		},
 	);
-	it("does not retire critical orphan records", async () => {
-		mocks.approval.mockResolvedValue(undefined);
-		expect(
-			await reviewWorkstationDelegationAutonomy(
-				context,
-				run("Email a customer"),
-			),
-		).toMatchObject({ allowed: false });
-		expect(mocks.approval).not.toHaveBeenCalled();
-	});
 	it("does not replay terminal or resolved runs", async () => {
 		expect(
 			await reviewWorkstationDelegationAutonomy(

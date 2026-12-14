@@ -1,6 +1,5 @@
 import type { BaseContext } from "../../orpc";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	approvalHeldDelegationIntent,
@@ -70,25 +69,10 @@ export async function reviewWorkstationDelegationAutonomy(
 		runtimeRunning: null,
 		workItemRisk: workItem?.riskLevel,
 	});
-	const result = {
+	return {
 		allowed: decision.autoDispatch,
 		policyPack: policy.autonomy.policyPack,
 		reason: decision.reasons.join("; "),
 		workstation: true,
 	};
-	if (
-		result.allowed &&
-		!stringFromPayload(metadata.workItemId) &&
-		order.executionRequirement === undefined
-	) {
-		const approval = await getApprovalRequestById(context.db, approvalId);
-		if (!approval || approval.orgId !== run.organizationId)
-			return {
-				...result,
-				allowed: false,
-				executionBlocked: true,
-				reason: "legacy delegation has no organization-scoped approval record",
-			};
-	}
-	return result;
 }

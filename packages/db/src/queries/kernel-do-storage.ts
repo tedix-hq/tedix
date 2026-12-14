@@ -66,41 +66,6 @@ export async function listPendingKernelWakes(
 		.limit(input.limit);
 }
 
-/** Recover in-flight turns created before the kernel persisted receipts in its DO. */
-export async function findLegacyKernelWakeReceipt(
-	db: DbClient,
-	input: { organizationId: string; conversationId: string; rowIds: string[] },
-): Promise<{ runId: string; rowIds: string[] } | null> {
-	const table = coreTable(db, kernelRuntimeRuns);
-	const ids = jsonRead(db, table.runtimeMetadata, ["inboxWakeRowIds"], "json");
-	const array = sql`CASE WHEN ${jsonType(db, table.runtimeMetadata, ["inboxWakeRowIds"])} = 'array' THEN ${ids} END`;
-	const elements =
-		coreStore(db) === "postgres"
-			? sql`jsonb_array_elements_text(${array})`
-			: sql`json_each(${array})`;
-	const [row] = await db
-		.select({ runId: table.id, runtimeMetadata: table.runtimeMetadata })
-		.from(table)
-		.where(
-			and(
-				eq(table.organizationId, input.organizationId),
-				eq(table.conversationId, input.conversationId),
-				inArray(table.status, ["running", "queued", "completed"]),
-				sql`${jsonRead(db, table.metadata, ["source"])} = 'kernel.inboxWakeAlarm'`,
-				sql`EXISTS (SELECT 1 FROM ${elements} AS wake_row WHERE ${anyIds(db, sql`wake_row.value`, input.rowIds)})`,
-			),
-		)
-		.orderBy(desc(table.updatedAt), asc(table.id))
-		.limit(1);
-	const rowIds = row?.runtimeMetadata?.inboxWakeRowIds;
-	return row && Array.isArray(rowIds)
-		? {
-				runId: row.runId,
-				rowIds: rowIds.filter((id): id is string => typeof id === "string"),
-			}
-		: null;
-}
-
 export async function acknowledgeKernelWake(
 	db: DbClient,
 	input: {

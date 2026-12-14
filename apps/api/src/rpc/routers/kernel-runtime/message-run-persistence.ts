@@ -833,6 +833,8 @@ export async function persistAndDispatchMessageRun(
 						// delegateToTediId, no homePlan) return above via the LLM
 						// route. Deterministic honest fallback only — not a heuristic.
 						"This turn was recorded in the Home thread.";
+	const assistantChildRunId =
+		delegatedRun?.childRunId ?? childRunId ?? workstationChildRunId;
 	const assistantEvent = await insertKernelRuntimeEvent(context, {
 		organizationId,
 		kind: "message.completed",
@@ -840,23 +842,23 @@ export async function persistAndDispatchMessageRun(
 		runId,
 		messageId: assistantMessageId,
 		delegatedTediId: input.delegateToTediId,
-		childRunId:
-			delegatedRun?.childRunId ??
-			childRunId ??
-			workstationChildRunId ??
-			undefined,
+		childRunId: assistantChildRunId ?? undefined,
 		payload: {
 			role: "assistant",
 			content: assistantContent,
 			channel: "home",
 			metadata: {
 				homeSubject: true,
-				...(hideDispatchAck ? homeNarrationMetadata("delegation_ack") : {}),
+				// The visible ack carries the same stamp as the hidden one.
+				...(hideDispatchAck ||
+				(assistantContent === EXPLICIT_DELEGATION_ACK &&
+					typeof assistantChildRunId === "string")
+					? homeNarrationMetadata("delegation_ack")
+					: {}),
 				approvalRequestId,
 				delegatedTediId: input.delegateToTediId ?? null,
 				childConversationId: delegatedRun?.childConversationId ?? null,
-				childRunId:
-					delegatedRun?.childRunId ?? childRunId ?? workstationChildRunId,
+				childRunId: assistantChildRunId,
 				delegationError: delegatedRun?.error ?? null,
 				delegationWorkOrder,
 				homePlan,

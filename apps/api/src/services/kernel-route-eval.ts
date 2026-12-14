@@ -186,10 +186,8 @@ function childTurnHasExecutionEvidence(evidence: ChildTurnEvidence): boolean {
  * - In-home settling routes (`answer_in_home` | `suggest_handoff` |
  *   `run_workflow` | `ask_human`): the kernel terminates the
  *   turn in Home — `run.completed` present → pass.
- * - `delegate_tedi`: `subagent.completed` OR a `decision.recorded`
- *   `home.plan.approved` → pass; `subagent.failed` OR `home.plan.rejected` →
- *   fail; neither (incomplete) → fail. The plan-decision arm also scores legacy
- *   runs that recorded a plan under the delegation route.
+ * - `delegate_tedi`: `subagent.completed` → pass; `subagent.failed` or
+ *   neither (incomplete) → fail.
  * - `propose_tedi_plan`: a recorded `home.plan.approved` decision → pass.
  * - `propose_tool_write`: `approval.resolved` with `payload.approved === true` →
  *   pass; rejected / no resolution → fail.
@@ -231,16 +229,10 @@ function gradeKernelRoute(input: KernelRunGradeInput): KernelRouteGrade {
 		// dispatched a workflow, or prompted the human): run.completed = success.
 		outcomeSucceeded = input.events.some((e) => e.kind === "run.completed");
 	} else if (routeKind === "delegate_tedi") {
-		// Delegation: success rides EITHER the child run terminal
-		// (subagent.completed/failed) OR a multi-tedi plan decision
-		// (decision.recorded home.plan.approved/rejected).
-		// A positive terminal (child completed or plan approved) is success.
-		// Otherwise — explicit failure, OR neither signal (incomplete) — fail.
+		// Delegation succeeds when the child run completed; an explicit failure
+		// or no terminal yet (incomplete) fails.
 		outcomeSucceeded = input.events.some(
-			(e) =>
-				e.kind === "subagent.completed" ||
-				(e.kind === "decision.recorded" &&
-					e.payload?.action === "home.plan.approved"),
+			(e) => e.kind === "subagent.completed",
 		);
 	} else if (routeKind === "propose_tedi_plan") {
 		outcomeSucceeded = input.events.some(

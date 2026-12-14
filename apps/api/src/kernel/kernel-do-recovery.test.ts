@@ -17,7 +17,6 @@ const { body, startKernelTurn, wakeStorage, readPersonalHomePage } = vi.hoisted(
 			listPendingKernelWakes: vi.fn(),
 			hasPendingKernelWake: vi.fn(),
 			acknowledgeKernelWake: vi.fn(),
-			findLegacyKernelWakeReceipt: vi.fn(),
 			getKernelRunForRecovery: vi.fn(),
 		},
 		readPersonalHomePage: vi.fn(),
@@ -103,7 +102,6 @@ function wakeFixture(rows = [wake("wake-1")]) {
 	wakeStorage.getKernelRunForRecovery.mockImplementation(
 		async (_db: unknown, { id }: { id: string }) => runs.get(id),
 	);
-	wakeStorage.findLegacyKernelWakeReceipt.mockResolvedValue(null);
 	wakeStorage.acknowledgeKernelWake.mockImplementation(
 		async (_db: unknown, { ids }: { ids: string[] }) => {
 			for (const id of ids) acked.add(id);
@@ -261,30 +259,6 @@ describe("durable inbox wake receipts", () => {
 		expect(body).toHaveBeenCalledTimes(2);
 		expect(startKernelTurn).toHaveBeenCalledTimes(1);
 		expect([...w.acked]).toEqual(["wake-1"]);
-	});
-
-	it("does not acknowledge a legacy run until its terminal event exists", async () => {
-		const w = wakeFixture();
-		const run = {
-			id: "legacy-run",
-			organizationId: "fictional-org",
-			conversationId: "chat",
-			status: "completed",
-			updatedAt: new Date().toISOString(),
-			metadata: { source: "kernel.inboxWakeAlarm" },
-		};
-		w.runs.set(run.id, run);
-		wakeStorage.findLegacyKernelWakeReceipt.mockResolvedValueOnce({
-			runId: run.id,
-			rowIds: ["wake-1"],
-		});
-		const { fake } = await w.activate();
-		await fake.alarm();
-		expect(w.acked.size).toBe(0);
-		w.completed.add(run.id);
-		await fake.alarm();
-		expect([...w.acked]).toEqual(["wake-1"]);
-		expect(startKernelTurn).not.toHaveBeenCalled();
 	});
 });
 

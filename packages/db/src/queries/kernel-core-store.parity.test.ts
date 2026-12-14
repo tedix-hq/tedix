@@ -30,7 +30,6 @@ import {
 } from "./kernel-conversations";
 import {
 	acknowledgeKernelWake,
-	findLegacyKernelWakeReceipt,
 	listPendingKernelWakes,
 } from "./kernel-do-storage";
 import {
@@ -197,36 +196,6 @@ for (const store of ["d1", "postgres"] as const) {
 				limit: 10,
 			});
 			expect(page.map((wake) => wake.id)).toEqual(["wake-b", "wake-c"]);
-			await db.insert(coreTable(db, kernelRuntimeRuns)).values([
-				{
-					...scope,
-					id: "saved-wake",
-					status: "queued",
-					metadata: { source: "kernel.inboxWakeAlarm" },
-					runtimeMetadata: { inboxWakeRowIds: ["wake-b"] },
-					updatedAt: now,
-				},
-				{
-					...scope,
-					id: "ordinary-turn",
-					status: "completed",
-					metadata: { source: "kernelRuntime.enqueueMessage" },
-					runtimeMetadata: {
-						source: "kernel.inboxWakeAlarm",
-						inboxWakeRowIds: ["wake-b", "wake-c"],
-					},
-					updatedAt: later,
-				},
-			]);
-			expect(
-				await findLegacyKernelWakeReceipt(db, { ...scope, rowIds: ["wake-b"] }),
-			).toEqual({
-				runId: "saved-wake",
-				rowIds: ["wake-b"],
-			});
-			expect(
-				await findLegacyKernelWakeReceipt(db, { ...scope, rowIds: ["wake-c"] }),
-			).toBeNull();
 			await acknowledgeKernelWake(db, {
 				...scope,
 				ids: ["wake-b", "cursor-other-org"],

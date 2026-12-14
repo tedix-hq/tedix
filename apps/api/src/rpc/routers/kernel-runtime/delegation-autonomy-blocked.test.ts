@@ -28,12 +28,11 @@ beforeEach(() => {
 	mocks.review.mockResolvedValue({
 		allowed: false,
 		executionBlocked: true,
-		workstation: true,
-		reason: "legacy approval unavailable",
+		reason: "target tedi lacks the required tool",
 	});
 	mocks.settle.mockResolvedValue({ runTransitioned: true });
 });
-it("retires a legacy orphan with its original reference and a blocked outcome", async () => {
+it("closes a policy-blocked run with its original reference and a blocked outcome", async () => {
 	expect(await closePolicyBlockedDelegation(context, run())).toBe(true);
 	const input = mocks.settle.mock.calls[0][1];
 	expect(input.run).toMatchObject({
