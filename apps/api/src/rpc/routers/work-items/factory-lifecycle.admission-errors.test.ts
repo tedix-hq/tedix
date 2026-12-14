@@ -572,6 +572,38 @@ describe("grantLaneAttempt", () => {
 		);
 	});
 
+	it("lets only a tedi a person allowed delegated Work writes act on a failure-limit hold as itself", async () => {
+		const tedi = (delegatedWork?: "write") => ({
+			id: "tedi-cto",
+			toolPolicy: delegatedWork ? { delegatedWork } : {},
+		});
+		const cto = {
+			tediId: "tedi-cto",
+			authType: "service-binding",
+			tediScopes: ["mcp:work.write", "mcp:work.admin"],
+		} as Partial<BaseContext>;
+		mocks.tediAccess.mockResolvedValueOnce(tedi());
+		await expect(grant(cto, workItem.version)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		mocks.tediAccess.mockResolvedValueOnce(tedi("write"));
+		await expect(
+			grant({ ...cto, tediScopes: ["mcp:work.write"] }, workItem.version),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.grant).not.toHaveBeenCalled();
+		mocks.tediAccess.mockResolvedValueOnce(tedi("write"));
+		await grant(cto, workItem.version);
+		expect(mocks.activeMember).not.toHaveBeenCalled();
+		expect(mocks.grant).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({
+				actor: { type: "tedi", id: "tedi-cto" },
+				requireFailureLimit: true,
+				requireAccountableOwner: false,
+			}),
+		);
+	});
+
 	it("records the owner as the grantor of the named Attempt", async () => {
 		mocks.grant.mockResolvedValue({ id: "grant-1" });
 		await grant({});

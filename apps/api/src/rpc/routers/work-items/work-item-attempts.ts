@@ -37,6 +37,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { createError, createErrorWithData, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
+import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import {
 	assertTediAccess,
 	stampExternalAgentMetadata,
@@ -311,7 +312,7 @@ export const grantLaneAttemptProcedure = authOs
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"Only an accountable Work owner, organization owner, admin or verified designated LEAD can grant a retry",
+					"Only an accountable Work owner, organization owner, admin, verified designated LEAD or authorized supervisor tedi can grant a retry",
 			},
 			"mcp:work.write",
 		),
@@ -347,6 +348,35 @@ export const grantLaneAttemptProcedure = authOs
 		let actor: Parameters<typeof grantLaneAttempt>[1]["actor"];
 		if (external) {
 			actor = external.executor;
+		} else if (failureLimit && context.tediId && context.authType !== "user") {
+			// A supervisor tedi acts on the hold under its own identity only when
+			// a person set its tool policy to delegated Work writes, and only as
+			// the accountable owner or with the Work admin scope an owner or admin
+			// would hold.
+			const tedi = await assertTediAccess(
+				context,
+				context.tediId,
+				workItem.orgId,
+			);
+			if (tedi.toolPolicy?.delegatedWork !== "write")
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"This tedi's tool policy does not allow Work decisions",
+				);
+			requireAccountableOwner = !hasScope(
+				context.tediScopes ?? [],
+				"mcp:work.admin",
+			);
+			if (
+				requireAccountableOwner &&
+				(workItem.accountableOwnerType !== "tedi" ||
+					workItem.accountableOwnerId !== tedi.id)
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only the Work owner or a tedi with Work admin scope can act on this hold",
+				);
+			actor = { type: "tedi", id: tedi.id };
 		} else if (failureLimit) {
 			const member = await verifiedActiveUserMembership(
 				context,

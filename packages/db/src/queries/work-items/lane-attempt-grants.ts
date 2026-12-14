@@ -212,7 +212,7 @@ export async function grantLaneAttempt(
 		workItemId: string;
 		attemptId: string;
 		actor:
-			| { type: "user"; id: string; sessionId?: never }
+			| { type: "user" | "tedi"; id: string; sessionId?: never }
 			| { type: "external_agent"; id: string; sessionId: string };
 		expectedWorkItemVersion: number;
 		requireFailureLimit?: boolean;
@@ -269,10 +269,12 @@ export async function grantLaneAttempt(
 						eq(workItems.version, p.expectedWorkItemVersion),
 						p.requireFailureLimit ? laneFailureRetry(db, p.now) : undefined,
 						p.requireAccountableOwner
-							? and(
-									eq(workItems.accountableOwnerType, "user"),
-									eq(workItems.accountableOwnerId, p.actor.id),
-								)
+							? p.actor.type === "external_agent"
+								? sql`0 = 1`
+								: and(
+										eq(workItems.accountableOwnerType, p.actor.type),
+										eq(workItems.accountableOwnerId, p.actor.id),
+									)
 							: undefined,
 						p.actor.type === "external_agent"
 							? or(

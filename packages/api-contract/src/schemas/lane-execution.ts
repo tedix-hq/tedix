@@ -147,7 +147,7 @@ export const LaneAttemptGrantInputSchema = z
 			.positive()
 			.optional()
 			.describe(
-				"For an owner or admin acting on a displayed failure-limit hold, require that Work revision and that the hold still applies.",
+				"For an owner, admin or authorized supervisor tedi acting on a displayed failure-limit hold, require that Work revision and that the hold still applies.",
 			),
 	})
 	.strict();

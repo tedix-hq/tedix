@@ -138,6 +138,9 @@ it("asks the owner once after the automatic retry and clears the hold with one o
 			actor: { type: "user", id: "someone-else" },
 		}),
 	).rejects.toMatchObject({ code: "CONFLICT" });
+	await expect(
+		grantLaneAttempt(db, { ...retry, actor: { type: "tedi", id: "owner" } }),
+	).rejects.toMatchObject({ code: "CONFLICT" });
 	await grantLaneAttempt(db, retry);
 	await expect(grantLaneAttempt(db, retry)).rejects.toMatchObject({
 		code: "CONFLICT",
