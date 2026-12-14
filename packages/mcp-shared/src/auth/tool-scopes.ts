@@ -525,6 +525,9 @@ const TENANT_OPERATOR_TOOL_SCOPE_OVERRIDES: Record<string, string> = {
 	set_credit_caps: "mcp:settings",
 	set_pay_as_you_go: "mcp:settings",
 	list_top_up_packs: "mcp:settings",
+	// Resets one tedi's or member's period usage inside the existing pool; it
+	// adds no credits, and the API refuses tedi principals.
+	reset_credit_usage: "mcp:settings",
 	// Resource and budget configuration retain owner/admin API checks and
 	// destructive annotations, but only govern the caller's organization.
 	put_work_resource_pool: "mcp:settings",

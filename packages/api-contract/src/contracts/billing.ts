@@ -55,6 +55,7 @@ import {
 	SetBillingServiceCreditControlsResponseSchema,
 	SetCreditCapsInputSchema,
 	SetPayAsYouGoInputSchema,
+	ResetCreditUsageInputSchema,
 	TopUpMemberCreditsInputSchema,
 	CloudflareCostsInputSchema,
 	CloudflareCostsResponseSchema,
@@ -311,6 +312,17 @@ export const billingContract = oc
 					"Organization owner/admin: grant one member extra credits for the rest of the current billing period, on top of their cap. Each grant is recorded with who made it.",
 			})
 			.input(TopUpMemberCreditsInputSchema)
+			.output(BillingCreditsSchema),
+
+		resetCreditUsage: oc
+			.route({
+				method: "POST",
+				path: "/usage-resets",
+				summary: "Reset a tedi's or member's usage this period",
+				description:
+					"Organization owner/admin: reset one tedi's or one member's credit usage for the current billing period to zero, so its monthly cap counts from zero again and a tedi or member stopped by its cap can run right away. No credits are added: the organization's used and remaining credits stay the same. Each reset is written to the audit log with the usage it cleared.",
+			})
+			.input(ResetCreditUsageInputSchema)
 			.output(BillingCreditsSchema),
 
 		setPayAsYouGo: oc

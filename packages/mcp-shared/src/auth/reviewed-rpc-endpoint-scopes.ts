@@ -197,6 +197,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"billing/recordVoiceProviderUsage": "platform:admin",
 	"billing/revokeHistoricalFreshDecision": "platform:admin",
 	"billing/revokeHistoricalFreshExecution": "platform:admin",
+	"billing/resetCreditUsage": "platform:admin",
 	"billing/setAccountCredits": "platform:admin",
 	"billing/setCreditCaps": "platform:admin",
 	"billing/setPayAsYouGo": "platform:admin",

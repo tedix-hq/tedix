@@ -282,6 +282,14 @@ top-up is listed next to the member with the credits added, so you can see who
 was topped up; the change is recorded in the organization's audit history with
 the owner who made it.
 
+An owner or admin can also start a tedi's or a member's month over. In
+**Usage by tedi and member**, choose **Reset usage** next to them and confirm.
+Their credits used this month go back to 0, so a tedi or member stopped by its
+cap can work again right away. The reset adds no credits: your organization's
+used and remaining credits stay the same. Each reset is recorded in the
+audit history with who made it and how many credits it cleared. Agents
+connected to Tedix can do the same with the `reset_credit_usage` tool.
+
 A cap can only lower what one tedi or person may use. It never adds credits to
 your organization, and it cannot be higher than your organization's credits
 for the month. A member top-up only raises how far that member can go inside

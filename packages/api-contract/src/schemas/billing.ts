@@ -670,6 +670,16 @@ export type TopUpMemberCreditsInput = z.infer<
 	typeof TopUpMemberCreditsInputSchema
 >;
 
+export const ResetCreditUsageInputSchema = z
+	.object({
+		subjectKind: z.enum(["tedi", "member"]),
+		/** The tedi id (tedis[].tediId) or the member's sign-in subject (members[].userId). */
+		subjectKey: z.string().min(1).max(200),
+		reason: z.string().max(500).optional(),
+	})
+	.strict();
+export type ResetCreditUsageInput = z.infer<typeof ResetCreditUsageInputSchema>;
+
 export const SetPayAsYouGoInputSchema = z
 	.object({
 		enabled: z.boolean(),

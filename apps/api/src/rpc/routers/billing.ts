@@ -66,6 +66,7 @@ import {
 	listCreditNotices,
 	listCreditSubjectUsage,
 	listMemberCreditTopUps,
+	resetCreditSubjectUsage,
 	setAccountCredits,
 	setCreditCaps,
 	setPayAsYouGo,
@@ -1319,6 +1320,69 @@ const topUpMemberContract = os.topUpMember
 		);
 	});
 
+const resetCreditUsageContract = os.resetCreditUsage
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withAuthorization("billing:manage", "billing:write"))
+	.handler(async ({ context, input }) => {
+		const { organizationId } = context;
+		if (!organizationId) {
+			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
+		}
+		// A cap is the owner's limit on a tedi; a tedi never lifts its own.
+		if (context.authType === "tedi") {
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "A tedi cannot reset credit usage",
+			});
+		}
+		const actor = requireOrganizationBillingAuthority(context);
+		const now = new Date().toISOString();
+		const snapshot = await requireCreditPool(context, organizationId, now);
+		const known =
+			input.subjectKind === "tedi"
+				? (await getTedisByOrganization(context.db, organizationId)).some(
+						(tedi) => tedi.id === input.subjectKey,
+					)
+				: (
+						await getMembersByOrganization(context.db, organizationId, {
+							status: "active",
+						})
+					).some((member) => member.descopeUserId === input.subjectKey);
+		// A retired tedi or former member keeps its usage row this period.
+		const hasUsage = (
+			await listCreditSubjectUsage(context.db, {
+				organizationId,
+				periodStart: snapshot.periodStart,
+				subjectKind: input.subjectKind,
+			})
+		).some((row) => row.subjectKey === input.subjectKey);
+		if (!known && !hasUsage) {
+			throw baseErrorConstructors.NOT_FOUND({
+				message: `No ${input.subjectKind} ${input.subjectKey} in this organization`,
+			});
+		}
+		const reset = await resetCreditSubjectUsage(context.db, {
+			id: crypto.randomUUID(),
+			organizationId,
+			periodStart: snapshot.periodStart,
+			subjectKind: input.subjectKind,
+			subjectKey: input.subjectKey,
+			reason: input.reason ?? null,
+			actor: { id: actor, type: context.authType ?? "user" },
+			now,
+		});
+		if (!reset) {
+			throw baseErrorConstructors.CONFLICT({
+				message: "The billing period changed; re-read usage and retry",
+			});
+		}
+		return readBillingCredits(
+			context,
+			organizationId,
+			await requireCreditPool(context, organizationId, now),
+		);
+	});
+
 const setPayAsYouGoContract = os.setPayAsYouGo
 	.use(withAuth)
 	.use(withFleetAuthority)
@@ -1720,6 +1784,7 @@ export const billingContractRouter = os.router({
 	listTopUpPacks: listTopUpPacksContract,
 	setCreditCaps: setCreditCapsContract,
 	topUpMember: topUpMemberContract,
+	resetCreditUsage: resetCreditUsageContract,
 	setPayAsYouGo: setPayAsYouGoContract,
 	setAccountCredits: setAccountCreditsContract,
 	recordVoiceProviderUsage: recordVoiceProviderUsageContract,

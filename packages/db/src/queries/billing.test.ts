@@ -45,6 +45,7 @@ import {
 	listCreditNotices,
 	listCreditSubjectUsage,
 	listMemberCreditTopUps,
+	resetCreditSubjectUsage,
 	setAccountCredits,
 	setCreditCaps,
 	setPayAsYouGo,
@@ -564,6 +565,74 @@ describe("organization credit pool", () => {
 			toolRuns: 2,
 			services: 0,
 		});
+	});
+
+	it("resets a capped tedi's period usage without changing the pool, audited", async () => {
+		const { db, sqlite, now } = setup();
+		await setCreditCaps(db, {
+			organizationId: "org-1",
+			caps: [
+				{ subjectKind: "tedi", subjectKey: "tedi-1", monthlyCapCredits: 2 },
+			],
+			updatedBy: "admin",
+			now,
+		});
+		const run = (executionId: string) =>
+			admitCodeRun(db, {
+				organizationId: "org-1",
+				executionId,
+				tediId: "tedi-1",
+				credits: 1,
+				now,
+			});
+		expect((await run("run-1")).allowed).toBe(true);
+		expect((await run("run-2")).allowed).toBe(true);
+		expect(await run("run-3")).toEqual({
+			allowed: false,
+			code: "tedi_monthly_credit_cap_reached",
+		});
+		const before = await creditPool(db, now);
+		const reset = await resetCreditSubjectUsage(db, {
+			id: "reset-1",
+			organizationId: "org-1",
+			periodStart: before!.periodStart,
+			subjectKind: "tedi",
+			subjectKey: "tedi-1",
+			actor: { id: "owner-1", type: "user" },
+			now,
+		});
+		expect(reset).toEqual({ previousUsedCredits: 2 });
+		const after = await creditPool(db, now);
+		expect(after?.usedCredits).toBe(before?.usedCredits);
+		expect(after?.remainingIncludedCredits).toBe(
+			before?.remainingIncludedCredits,
+		);
+		expect((await run("run-3")).allowed).toBe(true);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT action, resource_id AS resourceId, actor_id AS actorId FROM audit_events",
+				)
+				.all(),
+		).toEqual([
+			{
+				action: "billing.credit_usage_reset",
+				resourceId: "tedi-1",
+				actorId: "owner-1",
+			},
+		]);
+		// A stale period refuses the reset and leaves usage alone.
+		expect(
+			await resetCreditSubjectUsage(db, {
+				id: "reset-2",
+				organizationId: "org-1",
+				periodStart: "2000-01-01T00:00:00.000Z",
+				subjectKind: "tedi",
+				subjectKey: "tedi-1",
+				actor: { id: "owner-1", type: "user" },
+				now,
+			}),
+		).toBeNull();
 	});
 
 	it("applies the member cap to AI calls a member starts, and only org and tedi limits without one", async () => {

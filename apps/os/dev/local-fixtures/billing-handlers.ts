@@ -396,6 +396,20 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		}
 		return structuredClone(creditUsage);
 	},
+	"billing/resetCreditUsage": (input: {
+		subjectKind: "tedi" | "member";
+		subjectKey: string;
+	}) => {
+		const row =
+			input.subjectKind === "tedi"
+				? creditUsage.tedis.find((tedi) => tedi.tediId === input.subjectKey)
+				: creditUsage.members.find(
+						(member) => member.userId === input.subjectKey,
+					);
+		if (!row) throw new RpcError("NOT_FOUND", "Usage not found");
+		row.usedCredits = 0;
+		return structuredClone(creditUsage);
+	},
 	"billing/setPayAsYouGo": (input: {
 		enabled: boolean;
 		monthlyCapMicros: number | null;

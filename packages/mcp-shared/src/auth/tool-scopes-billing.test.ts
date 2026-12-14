@@ -42,6 +42,15 @@ describe("own-organization billing scope resolution", () => {
 		}
 	});
 
+	it("keeps the usage reset on organization settings authority, not platform admin", () => {
+		expect(
+			resolve("reset_credit_usage", {
+				readOnlyHint: false,
+				destructiveHint: true,
+			}),
+		).toEqual(["mcp:settings.admin"]);
+	});
+
 	it("keeps credit grants and overrides on the platform-admin fallback", () => {
 		for (const tool of ["grant_top_up_credits", "set_account_credits"])
 			expect(resolve(tool, { readOnlyHint: false })).toEqual([
