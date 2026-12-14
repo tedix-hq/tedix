@@ -2,7 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { routingDecisions } from "@tedix/db/schema/routing-mode";
-import { workAttempts, workItems } from "@tedix/db/schema/work-items";
+import {
+	workAttemptOutcomes,
+	workAttempts,
+	workItems,
+} from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
@@ -267,4 +271,81 @@ it("layers the default route and route preferences and reads older profiles", as
 	expect(
 		await resolveRoutingProfileFor(db, "org-b", "project-a", "person"),
 	).toEqual({ defaultRoute: null, routes: [] });
+});
+
+it("sums the last 7 and 30 days of settled Attempts per tool and model", async () => {
+	const db = context().db;
+	const day = 86_400_000;
+	const finishedAt = (daysAgo: number) =>
+		new Date(Date.now() - daysAgo * day).toISOString();
+	const row = (
+		id: string,
+		workItemId: string,
+		daysAgo: number,
+		outcome: "succeeded" | "failed",
+		extra: Partial<typeof workAttemptOutcomes.$inferInsert> = {},
+	) => ({
+		id,
+		orgId: "org-a",
+		workItemId,
+		attemptId: id,
+		attemptNumber: 1,
+		workKind: "coding" as const,
+		riskLevel: "low" as const,
+		executorType: "external_agent" as const,
+		executorId: "t3",
+		tool: "codex",
+		model: "gpt",
+		startedAt: finishedAt(daysAgo + 0.01),
+		finishedAt: finishedAt(daysAgo),
+		outcome,
+		costMicros: 2_000_000,
+		...extra,
+	});
+	await db.insert(workItems).values(
+		["work-c", "work-d"].map((id) => ({
+			id,
+			orgId: "org-a",
+			title: id,
+			admissionSpecRevision: "test",
+			createdAt: finishedAt(40),
+		})),
+	);
+	await db
+		.insert(workAttemptOutcomes)
+		.values([
+			row("recent-win", "work-a", 1, "succeeded"),
+			row("recent-loss", "work-a", 2, "failed"),
+			row("older-win", "work-c", 20, "succeeded", { costMicros: 4_000_000 }),
+			row("too-old", "work-d", 40, "succeeded"),
+			row("other-org", "work-b", 1, "succeeded", { orgId: "org-b" }),
+		]);
+	const { outcomes } = await client().get({});
+	expect(outcomes.windows).toEqual([
+		{
+			days: 7,
+			attempts: 2,
+			succeeded: 1,
+			landedItems: 1,
+			successRate: 0.5,
+			costPerSuccessUsd: 4,
+		},
+		{
+			days: 30,
+			attempts: 3,
+			succeeded: 2,
+			landedItems: 2,
+			successRate: 2 / 3,
+			costPerSuccessUsd: 4,
+		},
+	]);
+	expect(outcomes.agents).toEqual([
+		{
+			executor: "codex",
+			model: "gpt",
+			attempts: 3,
+			successRate: 2 / 3,
+			costPerSuccessUsd: 4,
+		},
+	]);
 });

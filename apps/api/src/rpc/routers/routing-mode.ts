@@ -45,12 +45,12 @@ import {
 	upsertRoutingModeSetting,
 } from "@tedix/db/queries/routing-mode";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
 import {
+	summarizeRoutingWindowOutcomes,
 	summarizeWorkAttemptOutcomes,
+	type RoutingWindowCounts,
 	type WorkAttemptOutcomeSummaryRow,
 } from "@tedix/db/queries/work-items/attempt-outcomes";
-import { summarizeAgentHistory } from "../../services/agent-history";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -225,41 +225,40 @@ async function outcomes(
 	organizationId: string,
 ): Promise<GetRoutingModeResult["outcomes"]> {
 	const now = Date.now();
-	const history = summarizeAgentHistory(
-		await readAgentScorecardHistory(context.db, {
+	const [groups, byKind] = await Promise.all([
+		summarizeRoutingWindowOutcomes(context.db, {
 			orgId: organizationId,
 			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
-			since: new Date(now - 30 * DAY).toISOString(),
-			now: new Date(now).toISOString(),
-			// Only attempt counts, success and cost are read, not reverts or red CI.
-			qualityEvidence: false,
+			now,
 		}),
-		now,
-	);
-	const windows: RoutingOutcomeWindow[] = history.windows.map((window) => {
-		let attempts = 0;
-		let succeeded = 0;
-		let terminal = 0;
-		let landedItems = 0;
-		let costedLanded = 0;
-		let cost = 0;
-		for (const row of window.rows) {
-			attempts += row.attempts;
-			succeeded += row.succeeded;
-			terminal += row.attempts - row.unsettled;
-			landedItems += row.landedItems;
-			if (row.costPerLandedItemUsd !== null && row.landedItems > 0) {
-				costedLanded += row.landedItems;
-				cost += row.costPerLandedItemUsd * row.landedItems;
+		outcomesByKind(context, organizationId, now),
+	]);
+	// Spend per landed item, averaged over the groups whose spend is known.
+	const costPerLanded = (rows: RoutingWindowCounts[]) => {
+		let landed = 0;
+		let micros = 0;
+		for (const row of rows)
+			if (row.costMicros !== null && row.landedItems > 0) {
+				landed += row.landedItems;
+				micros += row.costMicros;
 			}
-		}
+		return landed ? micros / 1_000_000 / landed : null;
+	};
+	const windows: RoutingOutcomeWindow[] = (
+		[
+			[7, groups.map((group) => group.days7)],
+			[30, groups.map((group) => group.days30)],
+		] as const
+	).map(([days, rows]) => {
+		const attempts = rows.reduce((total, row) => total + row.attempts, 0);
+		const succeeded = rows.reduce((total, row) => total + row.succeeded, 0);
 		return {
-			days: window.days,
+			days,
 			attempts,
 			succeeded,
-			landedItems,
-			successRate: terminal ? succeeded / terminal : null,
-			costPerSuccessUsd: costedLanded ? cost / costedLanded : null,
+			landedItems: rows.reduce((total, row) => total + row.landedItems, 0),
+			successRate: attempts ? succeeded / attempts : null,
+			costPerSuccessUsd: costPerLanded(rows),
 		};
 	});
 	const week = windows.find((window) => window.days === 7);
@@ -278,8 +277,6 @@ async function outcomes(
 					: "steady";
 	const cost = compare(week?.costPerSuccessUsd, month?.costPerSuccessUsd, 0.1);
 	const success = compare(week?.successRate, month?.successRate, 0.05);
-	const monthRows = history.windows.find((window) => window.days === 30)?.rows;
-	const byKind = await outcomesByKind(context, organizationId, now);
 	return {
 		windows,
 		trend: {
@@ -288,15 +285,16 @@ async function outcomes(
 			successRate:
 				success === "up" ? "higher" : success === "down" ? "lower" : success,
 		},
-		agents: (monthRows ?? [])
-			.toSorted((a, b) => b.attempts - a.attempts)
+		agents: groups
+			.filter((group) => group.days30.attempts > 0)
+			.toSorted((a, b) => b.days30.attempts - a.days30.attempts)
 			.slice(0, 12)
-			.map((row) => ({
-				executor: row.executor,
-				model: row.model,
-				attempts: row.attempts,
-				successRate: row.successRate,
-				costPerSuccessUsd: row.costPerLandedItemUsd,
+			.map((group) => ({
+				executor: group.tool === "claude" ? "claude-code" : group.tool,
+				model: group.model,
+				attempts: group.days30.attempts,
+				successRate: group.days30.succeeded / group.days30.attempts,
+				costPerSuccessUsd: costPerLanded([group.days30]),
 			})),
 		byKind,
 	};
