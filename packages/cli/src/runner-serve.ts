@@ -2392,6 +2392,17 @@ export class WorkRunner {
 				routed,
 			);
 			if (!checkout) return;
+			if (
+				!adopted &&
+				this.offers.routeBackoff(
+					routed.item,
+					routed.executor,
+					routed.selection.model,
+				)
+			) {
+				laneState.preflightPaused = true;
+				return;
+			}
 			const launched = await launchRunAgent(
 				this.runAgentLaunchHost(),
 				laneState,

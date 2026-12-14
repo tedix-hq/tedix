@@ -29,6 +29,7 @@ import { configuredLocalServers } from "./local-model-servers";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import { recordDispatcherProviders } from "./dispatcher-health";
 import { readToolLoad, recordToolPick, type ToolLoad } from "./lane-tool-load";
+import { localRouteBackoffs } from "./lane-route-health";
 import { type Receipt, receiptCostMicros } from "./lane-receipts";
 import {
 	type DispatchItem,
@@ -79,6 +80,7 @@ export class RunnerOffers {
 			retry?: ReturnType<typeof failedRoute>;
 			load?: Record<LocalExecutor, ToolLoad>;
 			offer?: "rules" | "all";
+			resuming?: boolean;
 		},
 	) {
 		const metadata = item.metadata ?? {};
@@ -162,6 +164,9 @@ export class RunnerOffers {
 					this.host.attemptQuota.get(JSON.stringify([executor, model])) ?? [],
 				creditDailySpendUsd: this.creditDailySpendUsd,
 				localModels: this.localModelRoutes(),
+				routeBackoff: options?.resuming
+					? undefined
+					: (executor, model) => this.routeBackoff(item, executor, model, load),
 				providerPicks: load["t3"]?.providerPicks,
 				providerRecent: (executor, provider) =>
 					load[executor]?.providerRecent?.[provider],
@@ -173,6 +178,22 @@ export class RunnerOffers {
 						: undefined,
 			},
 		);
+	}
+
+	routeBackoff(
+		item: DispatchItem,
+		executor: LocalExecutor,
+		model: string | undefined,
+		load?: Record<LocalExecutor, ToolLoad>,
+	) {
+		const byModel = load
+			? load[executor]?.routeBackoffs
+			: localRouteBackoffs(this.host.directory, Date.now()).get(executor);
+		const until = byModel?.get(model ?? null);
+		if (until === undefined || until <= Date.now()) return;
+		const reason = `${executor}${model ? ` / ${model}` : ""}: infrastructure backoff until ${new Date(until).toISOString()} after repeated infrastructure failures within 30 minutes`;
+		this.host.log("route-backoff", item.id, `Skipped ${reason}`);
+		return reason;
 	}
 
 	weeklySubscriptionUse(

@@ -19,6 +19,7 @@ import { isMissingAgentSession } from "./lease-renewer";
 import { CliReadError } from "./hooks/hook-io";
 import { transientReadFailure } from "./read-retry";
 import { recordDispatcherCompletion } from "./dispatcher-health";
+import { recordRouteResult } from "./lane-route-health";
 import {
 	type WorkAttempt,
 	laneDeferralAt,
@@ -70,6 +71,16 @@ export class RunnerSettlement {
 	constructor(
 		private readonly host: ReturnType<WorkRunner["settlementHost"]>,
 	) {}
+
+	private recordRouteResult(receipt: Receipt) {
+		const now = Date.now();
+		receipt.routeHealthAt ??= now;
+		try {
+			recordRouteResult(this.host.directory, receipt, now);
+		} catch (error) {
+			this.host.log("route-health-write-failed", receipt.itemId, String(error));
+		}
+	}
 
 	private async findVerificationEvidence(
 		receipt: Receipt,
@@ -638,6 +649,9 @@ export class RunnerSettlement {
 				: receipt.outcome === "failed"
 					? "task"
 					: undefined;
+		// Share the local failure before remote settlement makes the retry
+		// visible to the other runners. Success must be confirmed first.
+		if (failureClass === "environment") this.recordRouteResult(receipt);
 		const unlanded = recordUnlandedCommits(receipt);
 		const settlement: z.infer<typeof WorkAttemptSettlementSchema> | undefined =
 			receipt.localBranchProof
@@ -867,6 +881,11 @@ export class RunnerSettlement {
 				receipt.outcome = "failed";
 				receipt.note = result.attempt.summary ?? note;
 			}
+			if (
+				receipt.outcome === "succeeded" ||
+				receipt.outcome === "landed_unverified"
+			)
+				this.recordRouteResult(receipt);
 			const work = result?.workItem;
 			const handedInForReview =
 				work?.id === receipt.itemId &&

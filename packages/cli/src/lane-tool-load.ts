@@ -2,6 +2,7 @@ import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { agentTraits } from "./agent-traits";
 import { localExecutors, type LocalExecutor } from "./lane-routing";
+import { readRouteResults, routeBackoffs } from "./lane-route-health";
 
 export interface ProviderRecent {
 	attempts: number;
@@ -18,6 +19,7 @@ export interface ToolLoad {
 	picks: number;
 	providerPicks?: Record<string, number>;
 	providerRecent?: Record<string, ProviderRecent>;
+	routeBackoffs?: ReadonlyMap<string | null, number>;
 	recent: { finished: number; failed: number; total: number };
 }
 
@@ -112,6 +114,7 @@ export function readToolLoad(
 	} catch {
 		return load;
 	}
+	const routeResults: ReturnType<typeof readRouteResults> = [];
 	for (const runner of runners) {
 		const directory = join(dispatchersDirectory, runner);
 		let files: string[] = [];
@@ -122,6 +125,7 @@ export function readToolLoad(
 		} catch {
 			continue;
 		}
+		routeResults.push(...readRouteResults(directory, now));
 		for (const name of files) {
 			const path = join(directory, name);
 			try {
@@ -198,6 +202,10 @@ export function readToolLoad(
 				}
 			} catch {}
 		}
+	}
+	for (const [executor, backoffs] of routeBackoffs(routeResults, now)) {
+		const tool = load[executor as LocalExecutor];
+		if (tool) tool.routeBackoffs = backoffs;
 	}
 	for (const [tool, providers] of providerRuns) {
 		tool.providerRecent = Object.fromEntries(

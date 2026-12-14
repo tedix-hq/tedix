@@ -217,6 +217,10 @@ export function routeLocalWork(
 		preferDifferentExecutor?: string;
 		/** A route on one of these servers runs only where it serves the model. */
 		localModels?: LocalModelServers;
+		routeBackoff?: (
+			executor: LocalExecutor,
+			model: string | undefined,
+		) => string | undefined;
 	},
 ) {
 	const rule =
@@ -434,6 +438,12 @@ export function routeLocalWork(
 						route.model ??
 						rule.routes.find((r) => r.executor === route.executor)?.model)
 					: (route.model ?? definition?.model ?? traits.defaultRoutingModel));
+		const backoff = options?.routeBackoff?.(route.executor, model);
+		if (backoff) {
+			capacityPaused = true;
+			rejected.push(backoff);
+			return;
+		}
 		const probe = available[route.executor];
 		const modelFailure = probe?.modelFailures?.get(model);
 		if (modelFailure) {

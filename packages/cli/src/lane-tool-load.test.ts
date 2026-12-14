@@ -1,8 +1,10 @@
 import { afterEach, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readToolLoad } from "./lane-tool-load";
+import { recordRouteResult } from "./lane-route-health";
+import type { Receipt } from "./lane-receipts";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -37,4 +39,75 @@ it("does not count a run refused for capacity as a failed run", () => {
 
 	const load = readToolLoad(root, now, true, ["opencode"]);
 	expect(load.opencode.recent).toEqual({ finished: 1, failed: 1, total: 2 });
+});
+
+it("shares backoff across local runners, isolated by model, until expiry or a successful probe", () => {
+	const root = mkdtempSync(join(tmpdir(), "tool-load-"));
+	directories.push(root);
+	const first = join(root, "first-runner");
+	const second = join(root, "second-runner");
+	mkdirSync(first);
+	mkdirSync(second);
+	const now = Date.now();
+	const minute = 60_000;
+	const receipt: Receipt = {
+		itemId: "work",
+		version: 1,
+		phase: "deferred",
+		attemptId: "first",
+		outcome: "failed",
+		routing: { executor: "opencode", configuredModel: "example/one" },
+		failure: { source: "runner", step: "execution", category: "runner_error" },
+	};
+	const backoffs = (at: number) =>
+		readToolLoad(root, at, false, ["opencode"]).opencode.routeBackoffs;
+
+	recordRouteResult(first, receipt, now);
+	recordRouteResult(second, receipt, now + minute); // Same Attempt reconciled by a peer.
+	recordRouteResult(
+		second,
+		{
+			...receipt,
+			attemptId: "task-failure",
+			failure: {
+				source: "agent",
+				step: "execution",
+				category: "agent_gave_up",
+			},
+		},
+		now + minute,
+	);
+	recordRouteResult(
+		second,
+		{
+			...receipt,
+			attemptId: "other-model",
+			routing: { executor: "opencode", configuredModel: "example/two" },
+		},
+		now + minute,
+	);
+	expect(backoffs(now + minute)).toBeUndefined();
+
+	recordRouteResult(
+		second,
+		{ ...receipt, attemptId: "second" },
+		now + 29 * minute,
+	);
+	expect(backoffs(now + 58 * minute)?.get("example/one")).toBe(
+		now + 59 * minute,
+	);
+	expect(backoffs(now + 58 * minute)?.has("example/two")).toBe(false);
+	expect(backoffs(now + 59 * minute)).toBeUndefined();
+	recordRouteResult(
+		first,
+		{
+			...receipt,
+			attemptId: "probe",
+			outcome: "succeeded",
+			phase: "settled",
+			failure: undefined,
+		},
+		now + 31 * minute,
+	);
+	expect(backoffs(now + 32 * minute)?.has("example/one")).not.toBe(true);
 });

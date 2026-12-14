@@ -24,6 +24,7 @@ const STATE_LOG_REPEAT_MS = 60 * 60_000;
 /** The per-pass events the repeat limit applies to. */
 const STATE_LOG_EVENTS = new Set([
 	"skipped",
+	"route-backoff",
 	"waiting-on-user",
 	"admission-rechecked",
 	"scheduler-admission-held",

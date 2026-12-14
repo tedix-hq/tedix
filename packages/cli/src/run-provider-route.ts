@@ -259,6 +259,7 @@ export async function selectProviderRoute(
 					// lease stay bound to the adopted executor.
 					return runner.offers.route(item, adoptedExecutor, policy, {
 						stick: true,
+						resuming: true,
 					});
 				} catch (error) {
 					if (error instanceof LocalExecutorPreflightError) throw error;

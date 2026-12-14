@@ -217,6 +217,8 @@ export interface Receipt {
 		| "settled"
 		| "failed";
 	retentionSettledAt?: number;
+	/** When the runner first recorded this Attempt's outcome for route health. */
+	routeHealthAt?: number;
 	machineReservation?: string;
 	firstTurnPending?: boolean;
 	pid?: number;

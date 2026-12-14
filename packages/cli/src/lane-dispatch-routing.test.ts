@@ -102,6 +102,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		history: [] as Record<string, unknown>[],
 		clefPick: undefined as LocalExecutor | undefined,
 		completeOnSettle: false,
+		attemptId: "44444444-4444-4444-8444-444444444444",
 		admittedSession: undefined as string | undefined,
 		settledSession: undefined as string | undefined,
 		threads: [] as Array<{
@@ -420,7 +421,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 										orgId: "55555555-5555-4555-8555-555555555555",
 									},
 									attempt: {
-										id: "44444444-4444-4444-8444-444444444444",
+										id: control.attemptId,
 										executorId: "local-acme",
 										expiresAt: new Date(Date.now() + 300000).toISOString(),
 									},
@@ -489,6 +490,50 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 	};
 	return { dir, item, control, create, receiptPath, retry, duties, options };
 }
+
+it("logs a route backoff at two infrastructure failures and retries the Work on another route", async () => {
+	const f = fixture();
+	f.control.clefPick = "opencode";
+	f.control.onLaunch = async (_id, args) => {
+		if (args[args.indexOf("--executor") + 1] !== "opencode") return;
+		if (f.control.launches.length === 2) f.control.clefPick = undefined;
+		throw new Error("Failed to execute statement");
+	};
+	await pass(f.create());
+	expect(f.retry().failure).toMatchObject({ source: "runner" });
+
+	f.control.attemptId = "44444444-4444-4444-8444-444444444445";
+	await pass(f.create());
+	expect(f.retry().failure).toMatchObject({ source: "runner" });
+	expect(f.control.launches).toHaveLength(2);
+
+	f.control.attemptId = "44444444-4444-4444-8444-444444444446";
+	f.control.completeOnSettle = true;
+	await pass(f.create());
+	expect(
+		f.control.launches.map((args) => args[args.indexOf("--executor") + 1]),
+	).toEqual(["opencode", "opencode", "codex"]);
+	expect(
+		f.control.toolChoices
+			.filter(({ shadow }) => !shadow)
+			.at(-1)
+			?.tools.map(({ executor }) => executor),
+	).not.toContain("opencode");
+	const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8")
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
+	const failures = log.filter(
+		({ event, reason }) =>
+			event === "run-failed" && reason.includes("Failed to execute statement"),
+	);
+	expect(failures).toHaveLength(2);
+	const skips = log.filter(({ event }) => event === "route-backoff");
+	expect(skips[0]?.reason).toContain(
+		"Skipped opencode / example/general: infrastructure backoff",
+	);
+	expect(log.indexOf(skips[0])).toBeGreaterThan(log.indexOf(failures[1]));
+});
 
 it("admits a pinned OpenCode local model outside the menu only where it is offered", async () => {
 	const { item, control, dir, create, receiptPath } = fixture(false);
