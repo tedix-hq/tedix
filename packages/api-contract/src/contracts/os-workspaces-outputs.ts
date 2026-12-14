@@ -64,6 +64,8 @@ export const outputsContract = oc.router({
 			method: "GET",
 			path: "/outputs",
 			summary: "List outputs",
+			description:
+				"Lists outputs whose current revision you can read. A page may be short or empty after access checks; continue with nextOffset until it is null.",
 		})
 		.input(
 			z.object({
@@ -88,7 +90,7 @@ export const outputsContract = oc.router({
 		.output(
 			z.object({
 				items: z.array(OsOutputSchema),
-				/** True when more rows exist beyond `limit`. */
+				/** True when another page may contain readable outputs. */
 				truncated: z.boolean(),
 				nextOffset: z.number().int().nonnegative().nullable(),
 			}),

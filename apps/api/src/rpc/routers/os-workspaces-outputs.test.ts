@@ -499,6 +499,21 @@ describe("outputs", () => {
 		);
 		expect(previews[readable.output.id]).not.toBe("unavailable");
 		expect(previews[closed.output.id]).toBe("unavailable");
+
+		const listed = await c.org1.outputs.list({});
+		expect(listed.items.map((item) => item.id)).toEqual([readable.output.id]);
+
+		await c.org1.outputs.pin({ outputId: closed.output.id, pinned: true });
+		const workspaceId = await homeWorkspaceId(c.env);
+		const first = await c.org1.outputs.list({ workspaceId, limit: 1 });
+		expect(first).toEqual({ items: [], nextOffset: 1, truncated: true });
+		const second = await c.org1.outputs.list({
+			workspaceId,
+			limit: 1,
+			offset: first.nextOffset!,
+		});
+		expect(second.items.map((item) => item.id)).toEqual([readable.output.id]);
+		expect(second.nextOffset).toBeNull();
 	});
 
 	it("denies direct reads, edits, and previews after source access is revoked", async () => {
@@ -520,7 +535,13 @@ describe("outputs", () => {
 		mocks.authorizeDerivedOutputSources.mockResolvedValue(false);
 		await expect(
 			c.org1.outputs.get({ outputId: created.output.id }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringMatching(
+				/not shared with you.*Ask the workspace owner/,
+			),
+			data: { retryable: false },
+		});
 		await expect(
 			c.org1.outputs.revise({
 				outputId: created.output.id,

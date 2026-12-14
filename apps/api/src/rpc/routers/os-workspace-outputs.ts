@@ -68,6 +68,7 @@ import {
 	resolveAccessEnvelope,
 	resolveRevisionAccessEnvelope,
 	canReadDerivedRevision,
+	filterReadableListedOutputs,
 	requireDerivedRevisionAccess,
 	readVisibleOutputRevision,
 } from "./os-output-access";
@@ -122,10 +123,17 @@ const outputsList = readOs.outputs.list.handler(async ({ input, context }) => {
 		workspace,
 	);
 	lap("query");
+	const readable = await filterReadableListedOutputs(
+		context,
+		organizationId,
+		rows.slice(0, input.limit),
+	);
+	lap("source-access");
+	const truncated = rows.length > input.limit;
 	return {
-		items: rows.slice(0, input.limit).map(mapOsOutputRow),
-		truncated: rows.length > input.limit,
-		nextOffset: rows.length > input.limit ? input.offset + input.limit : null,
+		items: readable.map(mapOsOutputRow),
+		truncated,
+		nextOffset: truncated ? input.offset + input.limit : null,
 	};
 });
 

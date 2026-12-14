@@ -349,6 +349,40 @@ export async function getWorkspaceOutputIndexRevision(
 	return row;
 }
 
+export async function listWorkspaceOutputIndexRevisionAccess(
+	db: DbQueryClient,
+	params: { organizationId: string; revisionIds: readonly string[] },
+) {
+	const workspaceOutputIndex = coreTable(db, d1WorkspaceOutputIndex);
+	const statements = [];
+	for (let offset = 0; offset < params.revisionIds.length; offset += 50) {
+		statements.push(
+			db
+				.select({
+					id: workspaceOutputIndex.revisionId,
+					organizationId: workspaceOutputIndex.organizationId,
+					workspaceId: workspaceOutputIndex.workspaceId,
+					outputId: workspaceOutputIndex.outputId,
+					skillRunId: workspaceOutputIndex.skillRunId,
+					accessEnvelope: workspaceOutputIndex.accessEnvelope,
+				})
+				.from(workspaceOutputIndex)
+				.where(
+					and(
+						eq(workspaceOutputIndex.organizationId, params.organizationId),
+						inArray(
+							workspaceOutputIndex.revisionId,
+							params.revisionIds.slice(offset, offset + 50),
+						),
+					),
+				),
+		);
+	}
+	const [first, ...rest] = statements;
+	if (!first) return [];
+	return rest.length ? (await db.batch([first, ...rest])).flat() : await first;
+}
+
 export async function retireWorkspaceOutputIndex(
 	db: DbQueryClient,
 	params: { organizationId: string; outputId: string },

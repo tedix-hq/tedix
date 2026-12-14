@@ -9,7 +9,13 @@ import {
 	getOsOutputRevision,
 	migrateStoredOutputRevision,
 } from "../../services/os-workspace-outputs";
-import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
+import type {
+	OsOutputRevisionRow,
+	OsOutputRow,
+} from "@tedix/db/tenant-store/outputs-schema";
+import { listWorkspaceOutputIndexRevisionAccess } from "@tedix/db/queries/workspace-feed/read";
+import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
+import { getOsOutputRevision as getStoredOutputRevision } from "../../services/workspace-output-storage";
 import { mapOsOutputRevisionRow } from "../../services/os-output-library";
 import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-outputs";
@@ -19,7 +25,12 @@ import {
 } from "../../services/os-derived-resource-access";
 import { EMPTY_OUTPUT_ACCESS_ENVELOPE } from "../../services/os-output-patch";
 import { requireOrgId } from "../org-scope";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createErrorWithData,
+	ErrorCodes,
+} from "../orpc";
 import {
 	OS_OUTPUT_NOT_FOUND_MESSAGE,
 	queryDb,
@@ -27,6 +38,12 @@ import {
 } from "./os-workspaces-shared";
 
 const EMPTY_ACCESS_ENVELOPE = EMPTY_OUTPUT_ACCESS_ENVELOPE;
+const OUTPUT_NOT_SHARED_MESSAGE =
+	"This Output is not shared with you. Ask the workspace owner to grant access to its source resources or share an accessible copy. Retry only after access changes.";
+type RevisionAccess = Pick<
+	OsOutputRevisionRow,
+	"organizationId" | "accessEnvelope" | "skillRunId"
+>;
 
 /**
  * Envelope for a revision authored by a governed run.
@@ -92,7 +109,7 @@ export async function resolveAccessEnvelope(
  */
 export async function resolveRevisionAccessEnvelope(
 	context: BaseContext,
-	revision: Omit<OsOutputRevisionRow, "content">,
+	revision: RevisionAccess,
 ): Promise<OsDerivedAccessEnvelope | null> {
 	const stored = parseDerivedAccessEnvelope(revision.accessEnvelope);
 	if (stored || !revision.skillRunId) return stored;
@@ -106,7 +123,7 @@ export async function resolveRevisionAccessEnvelope(
 
 export async function canReadDerivedRevision(
 	context: BaseContext,
-	revision: Omit<OsOutputRevisionRow, "content">,
+	revision: RevisionAccess,
 ): Promise<boolean> {
 	const accessEnvelope = await resolveRevisionAccessEnvelope(context, revision);
 	return Boolean(
@@ -121,13 +138,52 @@ export async function canReadDerivedRevision(
 export async function requireDerivedRevisionAccess(
 	context: BaseContext,
 	revision: Omit<OsOutputRevisionRow, "content">,
+	message = "Output source access is unavailable",
 ): Promise<void> {
 	if (!(await canReadDerivedRevision(context, revision))) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Output source access is unavailable",
-		);
+		throw createErrorWithData(ErrorCodes.FORBIDDEN, message, {
+			retryable: false,
+		});
 	}
+}
+
+export async function filterReadableListedOutputs(
+	context: BaseContext,
+	organizationId: string,
+	rows: OsOutputRow[],
+): Promise<OsOutputRow[]> {
+	const db = queryDb(context);
+	const indexed = await listWorkspaceOutputIndexRevisionAccess(db, {
+		organizationId,
+		revisionIds: rows.flatMap((row) =>
+			row.currentRevisionId ? [row.currentRevisionId] : [],
+		),
+	});
+	const byRevision = new Map(
+		indexed.map((revision) => [revision.id, revision]),
+	);
+	const readable = await Promise.all(
+		rows.map(async (row) => {
+			const { currentRevisionId, workspaceId } = row;
+			if (!currentRevisionId || !workspaceId) return false;
+			const projected = byRevision.get(currentRevisionId);
+			// A workspace list can see a committed revision before the index does.
+			const revision =
+				projected?.outputId === row.id &&
+				workspaceIdOfFeedScope(projected.workspaceId) === workspaceId
+					? projected
+					: await getStoredOutputRevision(db, {
+							organizationId,
+							workspaceId,
+							revisionId: currentRevisionId,
+						});
+			return (
+				revision?.outputId === row.id &&
+				(await canReadDerivedRevision(context, revision))
+			);
+		}),
+	);
+	return rows.filter((_, index) => readable[index]);
 }
 
 /**
@@ -151,7 +207,11 @@ export async function readVisibleOutputRevision(
 		indexedRevision.outputId === output.id &&
 		indexedRevision.id === output.currentRevisionId
 	) {
-		await requireDerivedRevisionAccess(context, indexedRevision);
+		await requireDerivedRevisionAccess(
+			context,
+			indexedRevision,
+			OUTPUT_NOT_SHARED_MESSAGE,
+		);
 		if (indexedRevision.bodyR2Key && indexedRevision.contentSha256) {
 			const hydrated = await hydrateOutputRevision(
 				await migrateStoredOutputRevision(
@@ -176,6 +236,10 @@ export async function readVisibleOutputRevision(
 			"OS output current revision was not readable",
 		);
 	}
-	await requireDerivedRevisionAccess(context, currentRevision);
+	await requireDerivedRevisionAccess(
+		context,
+		currentRevision,
+		OUTPUT_NOT_SHARED_MESSAGE,
+	);
 	return mapOsOutputRevisionRow(currentRevision);
 }
