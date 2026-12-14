@@ -844,6 +844,7 @@ const ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	start_work_item_attempt: "write",
 	heartbeat_work_item_attempt: "write",
 	issue_work_attempt_provider_credential: "write",
+	request_work_platform_approval: "write",
 	settle_work_item_attempt: "write",
 	// Run log and steering. "append" and "stop" match neither verb regex and
 	// would fall to the admin tier; the API procedure decides who may call.

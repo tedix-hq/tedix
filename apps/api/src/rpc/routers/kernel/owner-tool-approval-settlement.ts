@@ -68,13 +68,17 @@ import {
 	type WriteExecutorEnv,
 } from "./write-executor";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import {
+	executeWorkPlatformApproval,
+	isWorkPlatformApproval,
+} from "../work-items/platform-approval";
 
 export const OWNER_TOOL_CALL_KIND = "mcp_tool_call";
 
 /** The server-stored call behind an owner tool approval, as the gateway parked it. */
 export interface OwnerToolCallPayload {
 	kind: typeof OWNER_TOOL_CALL_KIND;
-	initiatedByUserId: string;
+	initiatedByUserId: string | null;
 	appSlug: string;
 	toolId: string;
 	target: Record<string, unknown>;
@@ -103,8 +107,8 @@ export function parseOwnerToolCallPayload(
 		execution,
 	} = value;
 	if (
-		typeof initiatedByUserId !== "string" ||
-		!initiatedByUserId ||
+		((typeof initiatedByUserId !== "string" || !initiatedByUserId) &&
+			!isWorkPlatformApproval(value)) ||
 		typeof appSlug !== "string" ||
 		!appSlug ||
 		typeof toolId !== "string" ||
@@ -117,7 +121,8 @@ export function parseOwnerToolCallPayload(
 		return null;
 	return {
 		kind: OWNER_TOOL_CALL_KIND,
-		initiatedByUserId,
+		initiatedByUserId:
+			typeof initiatedByUserId === "string" ? initiatedByUserId : null,
 		appSlug,
 		toolId,
 		target,
@@ -617,7 +622,10 @@ async function runOwnerToolCall(
 			});
 		await insertAuditEvent(context.db, {
 			organizationId,
-			actorId: payload.initiatedByUserId,
+			actorId:
+				payload.initiatedByUserId ??
+				approvingUserId(approval.resolvedBy) ??
+				"approvals",
 			actorType: "user",
 			action:
 				observed.outcome === "succeeded"
@@ -672,10 +680,42 @@ async function runOwnerToolCall(
 			return fail(
 				"The approval expired before the call could run. Request a new approval.",
 			);
+		if (isWorkPlatformApproval(approval.payload)) {
+			const result = await executeWorkPlatformApproval(context, approval);
+			const approver = approvingUserId(approval.resolvedBy)!;
+			const summary = `Platform administrator ${approver} approved and ran ${payload.toolId} for ${String(payload.args.endpoints)}. Schema sync queued as ${result.workflowId}.`;
+			if (payload.workItemId)
+				await addWorkItemComment(context.db, {
+					id: crypto.randomUUID(),
+					workItemId: payload.workItemId,
+					orgId: organizationId,
+					authorType: "system",
+					authorId: "approvals",
+					body: summary,
+					metadata: {
+						approvalRequestId: approval.id,
+						workflowId: result.workflowId,
+						approvedBy: approval.resolvedBy,
+					},
+					recordActivity: true,
+					opensOwnerUpdate: false,
+					createdAt: nowIso(),
+				}).catch((error) =>
+					console.warn("[approvals] Work execution notice failed", {
+						approvalRequestId: approval.id,
+						error: errorMessage(error),
+					}),
+				);
+			return finish(
+				{ status: "executed", summary },
+				{ outcome: "succeeded", data: result },
+			);
+		}
 		// Apply-time access: the requester still holds the authority that parked
 		// the call, and the person who approved it still may approve. The
 		// gateway repeats both checks when it consumes the approval.
 		if (
+			!payload.initiatedByUserId ||
 			!(await activeOwnerOrAdmin(
 				context,
 				organizationId,
@@ -900,12 +940,13 @@ export async function retryOwnerToolCallExecution(
 	const requesterOnly = isRequesterOnlyOwnerToolFailure(execution);
 	if (
 		requesterOnly &&
-		!hasVerifiedRequesterGrant(
-			context,
-			payload,
-			payload.initiatedByUserId,
-			input.approval.orgId,
-		)
+		(!payload.initiatedByUserId ||
+			!hasVerifiedRequesterGrant(
+				context,
+				payload,
+				payload.initiatedByUserId,
+				input.approval.orgId,
+			))
 	)
 		return "requester_must_retry";
 	if (!requesterOnly && !isRetryableOwnerToolExecution(execution, now))

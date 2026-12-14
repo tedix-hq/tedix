@@ -1031,6 +1031,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"workFleet/getControlTower": "mcp:work.read",
 	"workFleet/getDeployedRevisions": "mcp:work.read",
 	"workItems/addComment": "mcp:work.write",
+	"workItems/requestPlatformApproval": "mcp:work.write",
 	"workItems/editComment": "mcp:work.write",
 	"workItems/deleteComment": "mcp:work.write",
 	"workItems/addRelation": "mcp:work.write",

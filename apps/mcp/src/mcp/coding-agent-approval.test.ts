@@ -81,6 +81,34 @@ function optOut(ctx: ServerContext, autonomy?: unknown) {
 	);
 }
 
+it("lets a runner request a platform approval without granting direct platform tool access", async () => {
+	const ctx = context("external_agent");
+	const proposal = {
+		...tool(
+			"request_work_platform_approval",
+			"workItems/requestPlatformApproval",
+		),
+		toolTypeId: "rpc",
+	};
+	const sync = {
+		...tool("run_tool_schema_sync", "toolSchemaSync/run"),
+		toolTypeId: "rpc",
+	};
+	expect(() =>
+		assertCodeModeInnerToolAuthorized(ctx, proposal, "tedix"),
+	).not.toThrow();
+	expect(() => assertCodeModeInnerToolAuthorized(ctx, sync, "tedix")).toThrow(
+		"platform:admin",
+	);
+	expect(
+		await requireDestructiveToolApproval(
+			ctx,
+			proposal,
+			resolveToolAnnotations(proposal),
+		),
+	).toBeNull();
+});
+
 it.each(bindings)(
 	"standing consent cannot grant missing scopes for %s.%s",
 	(namespace, toolId, endpoint) => {

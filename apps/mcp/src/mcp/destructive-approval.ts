@@ -51,6 +51,7 @@ import {
 	checkPolicyCandidates,
 } from "./approval-automatic";
 import { classifyApproval } from "./approval-classify";
+import { REQUEST_WORK_PLATFORM_APPROVAL } from "@tedix/api-contract/schemas/work-platform-approval";
 import { checkPlatformAuthorization } from "./approval-platform-authorization";
 import {
 	requestDestructiveConfirmation,
@@ -172,6 +173,14 @@ export async function requireDestructiveToolApproval(
 	);
 	if (candidateDecision !== undefined) return candidateDecision;
 	const classification = classifyApproval(agent, tool, options, annotations);
+	// This route only parks a request and checks the runner's live Work in
+	// the API. Requiring a card to create that card would deadlock the flow.
+	if (
+		tool.config?.transport === "rpc" &&
+		tool.config.endpoint === REQUEST_WORK_PLATFORM_APPROVAL &&
+		agent.callerIdentity?.authType === "external_agent"
+	)
+		return null;
 	const platformDecision = await checkPlatformAuthorization(
 		agent,
 		tool,

@@ -98,6 +98,7 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"tediMemory/rollbackRevision": "mcp:memory.write",
 	"workItems/listCliProjection": "mcp:work.read",
 	"workItems/getCheckpointProjection": "mcp:work.read",
+	"workItems/requestPlatformApproval": "mcp:work.write",
 	"workItems/listAttemptCliProjection": "mcp:work.read",
 	"workItems/listEvidenceCliProjection": "mcp:work.read",
 	"workItems/listEventCliProjection": "mcp:work.read",

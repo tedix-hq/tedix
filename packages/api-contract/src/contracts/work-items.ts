@@ -13,6 +13,10 @@ import {
 } from "../schemas/agent-review";
 import { PaginationMetaSchema, PaginationSchema } from "../schemas/common";
 import {
+	RequestWorkPlatformApprovalSchema,
+	WorkPlatformApprovalResultSchema,
+} from "../schemas/work-platform-approval";
+import {
 	WorkDashboardScopeSchema,
 	WorkLeadTimeSchema,
 } from "../schemas/os-work-dashboard";
@@ -649,6 +653,17 @@ export const workItemsContract = oc
 			})
 			.input(SendBackWorkHandInInputSchema)
 			.output(WorkItemSchema),
+
+		requestPlatformApproval: oc
+			.route({
+				method: "POST",
+				path: "/{id}/platform-approval",
+				summary: "Request platform approval for Work",
+				description:
+					"Ask a platform administrator to run one exact tool call for your live Work Attempt. Currently supports a single-endpoint tool schema projection with ID regeneration. This only creates the Needs you request.",
+			})
+			.input(RequestWorkPlatformApprovalSchema)
+			.output(WorkPlatformApprovalResultSchema),
 
 		addComment: oc
 			.route({

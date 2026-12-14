@@ -170,12 +170,14 @@ describe("contract/router parity", () => {
 				"skills/listPromotionCandidates",
 				"skills/auditToolCoverage",
 				"toolSchemaSync/run",
+				"workItems/requestPlatformApproval",
 				"workItems/create",
 				"cognitiveRuntime/getStability",
 				"workflows/listRuns",
 			]),
 		);
 		expect(plan.toolIds).toMatchObject({
+			"workItems/requestPlatformApproval": "request_work_platform_approval",
 			"workflows/listDefinitions": "list_workflow_definitions",
 			"workflows/listDefinitionHealth": "list_workflow_definition_health",
 		});

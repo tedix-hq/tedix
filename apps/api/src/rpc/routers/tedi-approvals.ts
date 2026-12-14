@@ -1,4 +1,5 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { isWorkPlatformApproval } from "./work-items/platform-approval";
 /**
  * oRPC Tedi Approvals Router
  * Human-in-the-loop approval queue for tedi governance
@@ -118,6 +119,11 @@ export function canCancelOwnApproval(
 const createApprovalProcedure = approvalsOs.create
 	.use(withServiceAuth)
 	.handler(async ({ input, context }) => {
+		if (isWorkPlatformApproval(toJsonRecord(input.payload)))
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Platform calls use the Work approval route",
+			);
 		const now = new Date();
 		const expiresAt = new Date(now.getTime() + input.ttlHours * 60 * 60 * 1000);
 		const id = crypto.randomUUID();

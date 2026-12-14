@@ -36,6 +36,10 @@ import { assertHomeMachineWriteOwner } from "../../services/home-machine-write";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import {
+	isWorkPlatformApproval,
+	requirePlatformApprovalHuman,
+} from "./work-items/platform-approval";
+import {
 	settleHomeToolWriteApproval,
 	signalApprovalWorkflow,
 } from "./kernel/write-approval-settlement";
@@ -79,6 +83,8 @@ export async function assertApprovalReviewAuthority(
 	context: BaseContext,
 	request: DbApprovalRequest,
 ) {
+	if (isWorkPlatformApproval(request.payload))
+		requirePlatformApprovalHuman(context, request.orgId);
 	if (request.actionType === HOME_MACHINE_WRITE_ACTION)
 		await assertHomeMachineWriteOwner(context, request);
 	else assertOsApprovalAuthorization(context);
@@ -393,10 +399,13 @@ export function resolveApprovalPrincipal(
 		| "user"
 		| "ownerHostSessionId"
 		| "externalAgentPrincipalId"
+		| "organizationId"
 	>,
 	request: Pick<DbApprovalRequest, "payload"> &
-		Partial<Pick<DbApprovalRequest, "actionType" | "tediId">>,
+		Partial<Pick<DbApprovalRequest, "actionType" | "tediId" | "orgId">>,
 ): string {
+	if (isWorkPlatformApproval(request.payload))
+		return `user:${requirePlatformApprovalHuman(context, request.orgId)}`;
 	if (request.actionType === HOME_MACHINE_WRITE_ACTION) {
 		if (
 			context.authType !== "user" ||
@@ -587,6 +596,15 @@ export const resolveProcedure = authedOs.resolve
 		const resolvedBy = delegated
 			? `${delegated.actorType}:${delegated.actorId}`
 			: resolveApprovalPrincipal(context, existing);
+		if (
+			isWorkPlatformApproval(existing.payload) &&
+			(input.delegateRecommendation ||
+				(input.edits && Object.keys(input.edits).length))
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Decide this exact platform call without editing or delegation",
+			);
 		const edited =
 			existing.actionType === HOME_MACHINE_WRITE_ACTION
 				? undefined
@@ -611,7 +629,7 @@ export const resolveProcedure = authedOs.resolve
 							: undefined
 					: undefined,
 			resolution: input.resolution,
-			...(usesPilotProposal
+			...(usesPilotProposal || isWorkPlatformApproval(existing.payload)
 				? {
 						expectedProposal: {
 							orgId: observed.orgId,

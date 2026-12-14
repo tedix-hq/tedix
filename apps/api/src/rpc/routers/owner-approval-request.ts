@@ -1,6 +1,7 @@
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { SensitiveDataEgressApprovalSchema } from "@tedix/api-contract/schemas/sensitive-data-latch";
+import { PLATFORM_APPROVAL_TRANSPORT } from "@tedix/api-contract/schemas/work-platform-approval";
 import type {
 	RequestOwnerToolApprovalInputSchema,
 	RequestOwnerToolApprovalResponseSchema,
@@ -303,6 +304,11 @@ export async function handleOwnerToolApprovalRequest(
 	context: BaseContext,
 	input: OwnerApprovalInput,
 ): Promise<OwnerApprovalResponse> {
+	if (input.target.transport === PLATFORM_APPROVAL_TRANSPORT)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Platform calls use the Work approval route",
+		);
 	await assertGatewayOrganization(context, input.organizationId);
 	const agent = await resolveRequestingAgentWork(context, input);
 	const caller = await checkOwnerApprovalCaller(context, input);

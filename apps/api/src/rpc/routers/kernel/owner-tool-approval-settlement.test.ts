@@ -8,6 +8,10 @@ import {
 } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import type { tediApprovalRequests } from "@tedix/db/schema/approvals";
+import type { WorkItem } from "@tedix/db/schema/work-items";
+import { PLATFORM_APPROVAL_TRANSPORT } from "@tedix/api-contract/schemas/work-platform-approval";
+import { workApprovalScopeDigest } from "../owner-tool-call-identity";
+import { resolveApprovalPrincipal } from "../tedi-approval-resolve";
 
 const mocks = vi.hoisted(() => ({
 	claim: vi.fn(),
@@ -25,6 +29,17 @@ const mocks = vi.hoisted(() => ({
 	executor: vi.fn(),
 	continueWork: vi.fn(),
 	comment: vi.fn(),
+	consume: vi.fn(),
+	work: vi.fn(),
+	previewSync: vi.fn(),
+	queueSync: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/work-items/factory-state", async (load) => ({
+	...(await load<object>()),
+	getScopedWorkItem: mocks.work,
+}));
+vi.mock("../../../services/tool-schema-sync", () => ({
+	runToolSchemaSync: mocks.previewSync,
 }));
 vi.mock("@tedix/db/queries/work-items/comments", () => ({
 	recordWorkDecisionContinuation: mocks.continueWork,
@@ -40,6 +55,7 @@ vi.mock("@tedix/db/queries/owner-tool-approval-execution", async (load) => ({
 	failConsumedStaleOwnerToolRuns: mocks.failConsumedStale,
 	listDueOwnerToolApprovals: mocks.listDue,
 	recordOwnerToolApprovalExecution: mocks.record,
+	consumeOwnerToolApproval: mocks.consume,
 }));
 vi.mock("@tedix/db/queries/approval-simulations", async (load) => ({
 	...(await load<object>()),
@@ -124,6 +140,7 @@ beforeEach(() => {
 	mocks.record.mockImplementation(async (_db, input) => input.execution);
 	mocks.receipt.mockResolvedValue({});
 	mocks.continueWork.mockResolvedValue([]);
+	mocks.comment.mockResolvedValue(undefined);
 	mocks.audit.mockResolvedValue(undefined);
 	mocks.member.mockResolvedValue({ role: "owner", status: "active" });
 	mocks.organization.mockResolvedValue({ id: "org-1", slug: "example" });
@@ -133,6 +150,113 @@ beforeEach(() => {
 afterEach(() => setOwnerToolExecutorForTest(null));
 
 describe("owner tool approval settlement", () => {
+	it("requires a human platform administrator before consuming a Work call and queues only its stored arguments", async () => {
+		const work = {
+			id: "work-1",
+			disposition: "accepted",
+			version: 3,
+			title: "Rename one tool",
+		} as WorkItem;
+		const args = {
+			endpoints: ["docs/listSites"],
+			mode: "projection",
+			regenerateToolIds: true,
+			incremental: false,
+			apply: true,
+		};
+		const row = approval({
+			payload: {
+				kind: "mcp_tool_call",
+				appSlug: "tedix",
+				toolId: "run_tool_schema_sync",
+				target: {
+					transport: PLATFORM_APPROVAL_TRANSPORT,
+					endpoint: "toolSchemaSync/run",
+				},
+				fingerprint: "fingerprint",
+				requestingAgent: { principalId: "agent-1" },
+				workItemId: work.id,
+				requestingWorkScopeDigest: await workApprovalScopeDigest(work),
+				args,
+			},
+		});
+		const organizationUser = { ...context, organizationId: row.orgId };
+		expect(() => resolveApprovalPrincipal(organizationUser, row)).toThrow(
+			"platform administrator",
+		);
+		const platformUser: BaseContext = {
+			...organizationUser,
+			user: { ...context.user!, scopes: ["platform:admin"] },
+			env: {
+				...context.env,
+				TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+				DB: {},
+				TOOL_SCHEMA_SYNC_WORKFLOW: { create: mocks.queueSync },
+			} as CloudflareEnv,
+		};
+		expect(() =>
+			resolveApprovalPrincipal(
+				{ ...platformUser, externalAgentPrincipalId: "agent-1" },
+				row,
+			),
+		).toThrow("platform administrator");
+		expect(resolveApprovalPrincipal(platformUser, row)).toBe(row.resolvedBy);
+		mocks.work.mockResolvedValue(work);
+		mocks.previewSync.mockResolvedValue({
+			appId: "admin-app",
+			mode: "projection",
+			source: "rpc",
+			target: "both",
+			apply: false,
+			total: 1,
+			planned: 1,
+			created: 0,
+			updated: 0,
+			deleted: 0,
+			inSync: 0,
+			skipped: 0,
+			failed: 0,
+			items: [
+				{
+					toolUuid: "tool-row",
+					toolId: "list_managed_docs_sites",
+					endpoint: "docs/listSites",
+					status: "wouldUpdate",
+					changed: [],
+				},
+			],
+		});
+		mocks.queueSync.mockResolvedValue({ id: "schema-sync-workflow" });
+		mocks.consume.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+		expect(
+			await settleOwnerToolCallApproval(platformUser, {
+				approval: row,
+				status: "approved",
+			}),
+		).toBe("succeeded");
+		expect(
+			await settleOwnerToolCallApproval(platformUser, {
+				approval: row,
+				status: "approved",
+			}),
+		).toBe("failed");
+		expect(mocks.queueSync).toHaveBeenCalledExactlyOnceWith({
+			params: { ...args, source: "rpc", target: "both" },
+		});
+		expect(mocks.executor).not.toHaveBeenCalled();
+		expect(mocks.comment).toHaveBeenCalledWith(
+			context.db,
+			expect.objectContaining({
+				workItemId: work.id,
+				metadata: expect.objectContaining({
+					approvedBy: row.resolvedBy,
+					workflowId: "schema-sync-workflow",
+				}),
+			}),
+		);
+	});
+
 	it("leaves an approved enrollment for the CLI to receive its one-time credential", async () => {
 		const row = approval({
 			payload: {

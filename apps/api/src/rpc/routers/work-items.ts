@@ -54,6 +54,7 @@ import {
 	stopAttemptProcedure,
 } from "./work-items/attempt-steps";
 import { issueAttemptProviderCredentialProcedure } from "./work-items/attempt-provider-credential";
+import { requestWorkPlatformApprovalProcedure } from "./work-items/platform-approval";
 import { readAttemptResourceProcedure } from "./work-items/resource-read-grants";
 import {
 	acceptProcedure,
@@ -218,6 +219,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	pauseAttempt: pauseAttemptProcedure,
 	resumeAttempt: resumeAttemptProcedure,
 	issueAttemptProviderCredential: issueAttemptProviderCredentialProcedure,
+	requestPlatformApproval: requestWorkPlatformApprovalProcedure,
 	appendAttemptSteps: appendAttemptStepsProcedure,
 	listAttemptSteps: listAttemptStepsProcedure,
 	copySettledAttemptSteps: copySettledAttemptStepsProcedure,

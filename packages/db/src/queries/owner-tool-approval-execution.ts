@@ -647,7 +647,7 @@ export async function consumeHomeToolApprovalCall(
 export async function getApprovalAnchor(
 	db: DbClient,
 	organizationId: string,
-	approverUserId?: string,
+	approverUserId?: string | null,
 ): Promise<{ id: string } | undefined> {
 	const tedis = coreTable(db, d1Tedis);
 	const [row] = await db
@@ -657,15 +657,17 @@ export async function getApprovalAnchor(
 			and(
 				eq(tedis.organizationId, organizationId),
 				isNull(tedis.retiredAt),
-				approverUserId
-					? or(
-							eq(tedis.scope, "organization"),
-							and(
-								eq(tedis.scope, "personal"),
-								eq(tedis.ownerUserId, approverUserId),
-							),
-						)
-					: undefined,
+				approverUserId === null
+					? eq(tedis.scope, "organization")
+					: approverUserId
+						? or(
+								eq(tedis.scope, "organization"),
+								and(
+									eq(tedis.scope, "personal"),
+									eq(tedis.ownerUserId, approverUserId),
+								),
+							)
+						: undefined,
 			),
 		)
 		.limit(1);
