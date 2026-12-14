@@ -47,6 +47,7 @@ decision with the work.
 - [Start and share workspaces with templates](./workspace-templates.md)
 - [Open, version, share and export files in Files](./files.md)
 - [Organize goals, projects and tasks](./how-work-is-organized.md)
+- [Track a result with work groups](./work-groups.md)
 - [Answer questions and review decisions in Needs you](./needs-you.md)
 - [Add and manage tedis on the Team page](./team.md)
 - [See what your agents know in Brain](./brain.md)

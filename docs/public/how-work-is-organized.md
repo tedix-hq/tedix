@@ -42,6 +42,7 @@ items together, even across projects. An item can belong to more than one group.
 For a feature or another result due by a date, choose **Deliverable**
 (`delivery` in the API and CLI). Set a target date when it matters. Before you
 close the group, record the result there, for example with a link to what shipped.
+See [Work groups](./work-groups.md) for the steps in Tedix OS.
 
 An Attempt is the Work-side record of a try. A run is the saved record of one
 tedi turn or skill run. One Attempt can point at several runs.
