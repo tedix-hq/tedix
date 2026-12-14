@@ -46,16 +46,17 @@ cited, and how much feedback they receive.
 ## Where the facts come from
 
 Facts come from agent work. As a tedi works, it can keep a fact it learned.
-Each fact keeps:
+Open a fact to see its full text and these sections:
 
-- **Source quotes**: the exact text an agent cited. If none were recorded,
-  Brain says **No source quotes recorded.**
 - **Supporting records and history**: when the fact was created and last
-  verified, linked facts, and any earlier revisions.
+  verified, related facts, and its revisions. A fact with no earlier versions
+  shows **No history for this fact**.
+- **Additional source data**: the raw record the agent saved with the fact.
 
-Your organization's **Rules** tab holds rules you write in plain words. A team
-rule from a member waits for an owner or admin to approve it. A personal rule
-applies only to you.
+Your organization's **Rules** tab holds rules you write in plain words. A rule's
+details list the source quotes an agent cited for it. If none were recorded,
+Brain says **No source quotes recorded.** A team rule from a member waits for an
+owner or admin to approve it. A personal rule applies only to you.
 
 ## Ask Brain a question
 
@@ -75,7 +76,7 @@ the excerpt Brain used. Before you act on an answer:
 
 1. Check that each excerpt says what the answer says.
 2. Open the fact in the tab that holds it (**What we know**, **Rules**, or
-   **Knowledge**) to see its source quotes and history.
+   **Knowledge**) to see its text, history and revisions.
 3. If the excerpt is old or wrong, correct or remove the fact (see below)
    before you rely on the answer again.
 
@@ -104,14 +105,14 @@ Select a row to open its details in a side panel.
 Brain does not have a delete button for a single fact. Use the option that
 fits the problem:
 
-- **Wrong wording or an old version:** If you can manage tedis, open the fact
-  and find **Revisions**. Select **Restore revision N** on an earlier version,
-  then confirm. Brain makes that text current again, and the restored revision
+- **Wrong wording or an old version:** Open the fact and find **Revisions**.
+  If you see **Restore revision N** on an earlier version, select it and
+  confirm. Brain makes that text current again, and the restored revision
   starts unreviewed, so someone should check it.
 - **A rule that should no longer apply:** Open **Rules** and select **Retire**.
   Select **Restore** to bring a retired rule back.
-- **A duplicate or conflicting entity:** In **Entity proposals**, select
-  **Accept** or **Reject**. Add a note to explain why.
+- **A duplicate or conflicting entity:** In **Entity proposals**, write a
+  note, then select **Accept** or **Reject**. The note is required.
 - **Something you cannot change yourself:** Tell an owner or admin which fact
   and which tab it appears in, and link the Work Item where it came from.
 
