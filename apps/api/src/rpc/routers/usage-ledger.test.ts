@@ -1,11 +1,13 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
-	buildCostDrilldown,
 	type LedgerSessionType,
-	mergeCostDrilldowns,
 	type NormalizedLedgerRow,
 	normalizeLedgerRows,
 } from "./usage-ledger";
+import {
+	buildCostDrilldown,
+	mergeCostDrilldowns,
+} from "./usage-ledger-drilldown";
 
 function row(
 	overrides: Partial<NormalizedLedgerRow> & {

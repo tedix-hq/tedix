@@ -30,11 +30,11 @@ import { schemaDdl } from "../../../../../packages/db/src/test/schema-ddl";
 import { rebuildClosedCostRollups } from "../../jobs/daily-billing-and-catalog-maintenance";
 import type { BaseContext } from "../orpc";
 import { orgUsageContractRouter, projectOrgUsageBreakdowns } from "./org-usage";
+import { normalizeLedgerRows } from "./usage-ledger";
 import {
 	buildCostDrilldown,
 	mergeCostDrilldowns,
-	normalizeLedgerRows,
-} from "./usage-ledger";
+} from "./usage-ledger-drilldown";
 
 const reads = vi.hoisted(() => ({ raw: 0, rollup: 0 }));
 vi.mock("@tedix/db/queries/usage-ledger", async (original) => {
