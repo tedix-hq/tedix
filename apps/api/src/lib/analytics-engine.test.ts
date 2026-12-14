@@ -1,5 +1,6 @@
 import { MCP_ANALYTICS_BLOB } from "@tedix/api-contract/schemas/mcp-analytics";
 import { afterEach, describe, expect, test } from "vite-plus/test";
+import { getAppMetricsFromAE } from "./analytics-engine";
 import { getExecutionDrilldownFromAE } from "./analytics-engine-apps";
 import { getExternalAgentValidationSloFromAE } from "./analytics-engine-protocol";
 
@@ -49,5 +50,22 @@ describe("Analytics Engine org scoping", () => {
 		expect(queries[0]).toContain(
 			`${MCP_ANALYTICS_BLOB.organizationId} = 'org-1'`,
 		);
+	});
+});
+
+describe("Analytics Engine SQL typing", () => {
+	test("app metrics never mix integer _sample_interval with a decimal literal in IF()", async () => {
+		const queries = captureAEQueries();
+		await getAppMetricsFromAE(
+			env,
+			"app-1",
+			"2026-08-21T00:00:00.000Z",
+			"2026-08-21T01:00:00.000Z",
+		);
+		const metricQueries = queries.filter((sql) => sql.includes("failedCalls"));
+		expect(metricQueries.length).toBeGreaterThan(0);
+		for (const sql of metricQueries) {
+			expect(sql).not.toMatch(/_sample_interval,\s*0\.0\)/);
+		}
 	});
 });

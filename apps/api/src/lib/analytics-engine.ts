@@ -67,8 +67,8 @@ async function getOrgToolCallMetrics(
 		env,
 		`SELECT
 			SUM(_sample_interval) AS totalCalls,
-			SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 1, _sample_interval, 0.0)) AS successCalls,
-			SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 0, _sample_interval, 0.0)) AS failedCalls,
+			SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 1, _sample_interval, 0)) AS successCalls,
+			SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 0, _sample_interval, 0)) AS failedCalls,
 			COUNT(DISTINCT ${MCP_ANALYTICS_BLOB.sessionId}) AS uniqueSessions
 		FROM ${dataset}
 		WHERE
@@ -143,8 +143,8 @@ async function getAppToolCallMetrics(
 				env,
 				`SELECT
 					SUM(_sample_interval) AS totalCalls,
-					SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 1, _sample_interval, 0.0)) AS successCalls,
-					SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 0, _sample_interval, 0.0)) AS failedCalls,
+					SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 1, _sample_interval, 0)) AS successCalls,
+					SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 0, _sample_interval, 0)) AS failedCalls,
 					COUNT(DISTINCT ${MCP_ANALYTICS_BLOB.sessionId}) AS uniqueSessions
 				FROM ${dataset}
 				WHERE ${where}`,
@@ -242,7 +242,7 @@ export async function getUserToolCallMetrics(
 		env,
 		`SELECT
 			SUM(_sample_interval) AS totalCalls,
-			SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 0, _sample_interval, 0.0)) AS failedCalls
+			SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 0, _sample_interval, 0)) AS failedCalls
 		FROM ${dataset}
 		WHERE
 			${MCP_ANALYTICS_BLOB.eventType} = '${MCP_EVENT.toolCall}'
