@@ -236,12 +236,16 @@ the cost from public prices, so your vendor's bill is the final figure.
 
 ## Choose the background model
 
-**Background model** picks the model for small jobs: chat titles, default
-routing and conversation summaries. Leave it at **Platform default** to let
-Tedix choose. Only models from providers that are on appear in the list.
-Anthropic and OpenAI models appear only when you have your own key for them.
-With Tedix credits off, the same holds for Amazon Bedrock, Azure OpenAI and
-Workers AI models.
+**Background model** picks the model for small jobs such as chat titles,
+conversation summaries, Work result summaries and decision-card wording. With
+**Platform default** selected, Home picks an eligible model in your Providers
+order. If Home cannot use the route, it uses its ordinary title, summary or
+card without a model.
+
+Only eligible models from providers that are on appear in the list. You can
+use models from your own gateway, or from Anthropic, OpenAI or Google Gemini
+with your own key. With Tedix credits off, Amazon Bedrock, Azure OpenAI and
+Workers AI also require your own key.
 
 ## What agents use for coding Work
 

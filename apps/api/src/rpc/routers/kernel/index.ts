@@ -49,7 +49,10 @@ import type {
 	RelevanceRecallSource,
 	StoredRelevanceRecall,
 } from "../../../kernel/relevance-recall-store";
-import { configuredKernelRouteModel, kernelServesWorkersAiLane } from "./llm";
+import {
+	configuredKernelPlanningModel,
+	kernelServesWorkersAiLane,
+} from "./llm";
 import type { DbClient } from "@tedix/db/client";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 import {
@@ -542,7 +545,7 @@ export async function runKernel(args: {
 	const model =
 		modelRef && !modelRefIsDefault
 			? await configuredKernelModel(env, { modelRef }, routeGatewayContext)
-			: await configuredKernelRouteModel(env, routeGatewayContext, modelRef);
+			: await configuredKernelPlanningModel(env, routeGatewayContext, modelRef);
 	// The selected model is the only inference path for this turn.
 	if (!model) {
 		console.warn(

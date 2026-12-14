@@ -7,15 +7,26 @@ import {
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
 import * as publishedCatalog from "@tedix/db/queries/model-catalog";
+import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
 import * as runnerPolicy from "@tedix/db/queries/runner-policy";
+import * as runtimeBudget from "../../../services/runtime-budget-admission";
 import * as inferenceAdmission from "../../../services/runtime-entitlement-admission";
 import * as providerKeyUsage from "../../../services/provider-key-usage";
+import { runDecisionCardCopyModel } from "../../../services/decision-card-copy-model";
+import { createDbClient } from "@tedix/db/client";
+import * as tables from "@tedix/db/schema";
+import { organizationResidencyPolicies } from "@tedix/db/schema/data-residency";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
+import { is } from "drizzle-orm";
+import { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { DatabaseSync } from "node:sqlite";
 import type { LanguageModel } from "ai";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { kernelGatewayMetadata } from "./gateway-attribution";
 import {
 	azureGatewayByokHeaders,
-	configuredKernelRouteModel,
 	type KernelEnv,
 	kernelModel as selectKernelModel,
 } from "./llm";
@@ -272,61 +283,196 @@ it("runs a fixed Workers AI model on the organization's own key with no Tedix Wo
 	}
 });
 
-it("uses the saved own-key background model with credits off, including on route operations", async () => {
-	const vendor = "anthropic";
-	const modelRef = "anthropic/org-title-model";
-	const policy: OrganizationRunnerPolicy = {
-		...platformRunnerPolicy,
-		tedixCredits: "off",
-		backgroundModelRef: modelRef,
-		providers: {
-			"key/anthropic": {
-				name: "Anthropic",
-				kind: "api_key",
-				enabled: true,
-				billing: "Own key",
-				apiKey: { vendor, secretRef: "PROVIDER_ANTHROPIC_KEY" },
-				chatProviders: [vendor],
-				models: { "org-title-model": {} },
+describe("kernel background payer", () => {
+	const gatewayRef = "gateway/test/gateway-model";
+	const googleRef = "google/gemini-test";
+	const organizationId = "test-org";
+	const providers = {
+		...platformRunnerPolicy.providers,
+		"gateway/test": {
+			name: "Test gateway",
+			kind: "gateway",
+			enabled: true,
+			billing: "Own gateway",
+			gateway: {
+				type: "openai-compatible",
+				baseUrl: "https://gateway.example.com/v1",
+				keySecretRef: "TEST_GATEWAY_KEY",
 			},
+			models: { "gateway-model": {} },
 		},
-	};
-	const catalogRead = vi.spyOn(publishedCatalog, "getPublishedModelCatalog");
-	const policyRead = vi.spyOn(runnerPolicy, "getOrganizationRunnerPolicy");
-	catalogRead.mockResolvedValue({
-		...catalog,
-		defaults: { kernelRouteModelRef: "azure-openai/gpt-5.6-luna" },
-	});
-	policyRead.mockResolvedValue(policy);
-	try {
-		const env = { ...AZURE_ENV, DB: {} as D1Database };
-		const context = { organizationId: "test-org", runId: "test-run" };
-		const selected = await configuredKernelRouteModel(
-			env,
-			context,
-			"azure-openai/gpt-6.1-sol",
-		);
-		expect(policyRead).toHaveBeenCalledWith(expect.anything(), "test-org");
-		expect(selected?.modelRef).toBe(modelRef);
-		expect(selected?.forOperation().pricingIdentity).toMatchObject({
-			provider: vendor,
-			requestModel: "org-title-model",
-		});
-		policyRead.mockResolvedValue({
-			...policy,
-			providers: {},
-		});
-		await expect(configuredKernelRouteModel(env, context)).resolves.toBeNull();
-		policyRead.mockResolvedValue(undefined);
-		await expect(
-			configuredKernelRouteModel(env, context),
-		).resolves.toMatchObject({
-			modelRef: "azure-openai/gpt-5.6-luna",
-		});
-	} finally {
-		catalogRead.mockRestore();
-		policyRead.mockRestore();
-	}
+		"key/google": {
+			name: "Google",
+			kind: "api_key",
+			enabled: true,
+			billing: "Own key",
+			apiKey: { vendor: "google", secretRef: "TEST_GOOGLE_KEY" },
+			chatProviders: ["google"],
+			models: { "gemini-test": {} },
+		},
+	} satisfies NonNullable<OrganizationRunnerPolicy["providers"]>;
+
+	it.each([
+		{ preference: googleRef, providerId: "key/google", denied: false },
+		{ preference: undefined, providerId: "gateway/test", denied: false },
+		{ preference: googleRef, providerId: "key/google", denied: true },
+	])(
+		"admits $providerId with preference $preference (denied: $denied)",
+		async ({ preference, providerId, denied }) => {
+			using sqlite = new DatabaseSync(":memory:");
+			sqlite.exec("PRAGMA foreign_keys=OFF");
+			sqlite.exec(
+				schemaDdl(
+					...Object.values(tables).filter((value): value is SQLiteTable =>
+						is(value, SQLiteTable),
+					),
+					organizationResidencyPolicies,
+				),
+			);
+			const DB = createD1Facade(sqlite);
+			const env = {
+				...AZURE_ENV,
+				DB,
+				TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+				SECRETS_MASTER_KEY: btoa("a".repeat(32)),
+			};
+			const google = providerId === "key/google";
+			for (const name of denied
+				? ["TEST_GATEWAY_KEY"]
+				: ["TEST_GATEWAY_KEY", "TEST_GOOGLE_KEY"]) {
+				await createOrgSecret(createDbClient(DB), {
+					name,
+					organizationId,
+					encryptedValue: await encryptSecret(
+						env.SECRETS_MASTER_KEY,
+						organizationId,
+						"test-credential",
+					),
+				});
+			}
+			const policy: OrganizationRunnerPolicy = {
+				...platformRunnerPolicy,
+				tedixCredits: preference && !denied ? "off" : undefined,
+				providerFallback: "tedix_included",
+				backgroundModelRef: preference,
+				sourceOrder: ["gateway/test", "key/google"],
+				providers,
+			};
+			vi.spyOn(publishedCatalog, "getPublishedModelCatalog").mockResolvedValue({
+				...catalog,
+				defaults: { kernelRouteModelRef: "azure-openai/gpt-5.6-luna" },
+			});
+			vi.spyOn(runnerPolicy, "getOrganizationRunnerPolicy").mockResolvedValue(
+				policy,
+			);
+			vi.spyOn(runnerPolicy, "getOrganizationProviders").mockResolvedValue(
+				providers,
+			);
+			const budget = vi
+				.spyOn(runtimeBudget, "authorizeRuntimeBudget")
+				.mockResolvedValue({
+					allowed: true,
+					settlementMode: "managed",
+					reservationId: null,
+					expiresAt: null,
+					estimatedCredits: null,
+				});
+			const admit = vi.spyOn(inferenceAdmission, "authorizeRuntimeInference");
+			const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+				Response.json(
+					google
+						? {
+								candidates: [
+									{
+										content: { parts: [{ text: "copy" }] },
+										finishReason: "STOP",
+									},
+								],
+								usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 1 },
+							}
+						: {
+								choices: [
+									{ message: { content: "copy" }, finish_reason: "stop" },
+								],
+								usage: { prompt_tokens: 5, completion_tokens: 1 },
+							},
+				),
+			);
+			try {
+				const onModelRef = vi.fn();
+				const text = await runDecisionCardCopyModel(
+					{ env } as never,
+					"prompt",
+					{
+						orgId: organizationId,
+						maxTokens: 100,
+						timeoutMs: 10_000,
+						system: "Rewrite",
+						rewriteInstruction: "Keep it short",
+						onModelRef,
+					},
+				);
+				const executions = sqlite
+					.prepare(
+						"SELECT id, organization_id, provider, provider_key_id, settlement_mode, billing_reservation_id FROM provider_execution_attempts",
+					)
+					.all();
+				if (denied) {
+					expect(admit).toHaveBeenCalledOnce();
+					await expect(admit.mock.results[0]?.value).resolves.toMatchObject({
+						allowed: false,
+						code: "provider_key_unavailable",
+					});
+					expect(text).toBeNull();
+					expect(onModelRef).not.toHaveBeenCalled();
+					expect(sent).not.toHaveBeenCalled();
+					expect(budget).not.toHaveBeenCalled();
+					expect(executions).toEqual([]);
+					return;
+				}
+				expect(text).toBe("copy");
+				expect(onModelRef).toHaveBeenCalledWith(
+					google ? googleRef : gatewayRef,
+				);
+				expect(budget).toHaveBeenCalledWith(
+					expect.objectContaining({ tenantPaid: true }),
+				);
+				expect(sent).toHaveBeenCalledOnce();
+				expect(String(sent.mock.calls[0]?.[0])).toContain(
+					google
+						? "/google-ai-studio/v1beta/models/gemini-test:generateContent"
+						: "https://gateway.example.com/v1/chat/completions",
+				);
+				expect(executions).toEqual([
+					{
+						id: expect.any(String),
+						organization_id: organizationId,
+						provider: google ? "google-ai-studio" : "tenant",
+						provider_key_id: providerId,
+						settlement_mode: "external",
+						billing_reservation_id: null,
+					},
+				]);
+				if (!google)
+					expect(
+						sqlite
+							.prepare(
+								"SELECT org_id, cost_reason, input_tokens, output_tokens FROM tedi_call_costs",
+							)
+							.all(),
+					).toEqual([
+						{
+							org_id: organizationId,
+							cost_reason: "tenant_paid",
+							input_tokens: 5,
+							output_tokens: 1,
+						},
+					]);
+			} finally {
+				vi.restoreAllMocks();
+			}
+		},
+	);
 });
 
 it("does not execute registered refs without their publication snapshot or arbitrary Azure deployments", () => {

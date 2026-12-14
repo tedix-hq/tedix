@@ -390,7 +390,35 @@ async function recordTenantPaidCall(
 	}
 }
 
+/** Select a background route from Providers, without a model fallback after admission. */
 export async function configuredKernelRouteModel(
+	env: KernelEnv,
+	context: KernelGatewayContext,
+): Promise<SelectedKernelModel | null> {
+	if (!context.organizationId || (isD1CoreStore(env) && !env.DB)) return null;
+	const store = coreDb(env);
+	const [config, policy] = await Promise.all([
+		getPublishedModelCatalog(store),
+		getOrganizationRunnerPolicy(store, context.organizationId),
+	]);
+	const providers = effectiveProviders(policy);
+	const catalog = organizationModelCatalog(config, providers, policy);
+	const ref = policy?.backgroundModelRef;
+	const entries = ref
+		? catalog.entries.filter((entry) => entry.ref === ref)
+		: catalog.entries;
+	const [selected] = providerKernelModels(
+		env,
+		{ ...context, organizationId: context.organizationId },
+		catalog,
+		entries,
+		policy,
+	);
+	return selected ?? null;
+}
+
+/** Foreground routing and write planning retain their chat defaults. */
+export async function configuredKernelPlanningModel(
 	env: KernelEnv,
 	context?: KernelGatewayContext | string,
 	defaultChatModelRef?: string,
@@ -405,7 +433,8 @@ export async function configuredKernelRouteModel(
 	]);
 	const providers = effectiveProviders(policy);
 	const ref = policy?.backgroundModelRef;
-	if (ref) {
+	// Organization gateways here are adapted for buffered background calls.
+	if (ref && !ref.startsWith("gateway/")) {
 		const catalog = organizationModelCatalog(config, providers, policy);
 		const entry = findCatalogEntry(ref, catalog.entries);
 		if (!entry || !servesBackgroundModel(policy, entry.provider)) return null;
@@ -521,6 +550,29 @@ export async function* structuredKernelModels(
 				...catalog.entries.filter((entry) => entry.ref === background),
 				...catalog.entries.filter((entry) => entry.ref !== background),
 			];
+	for (const selected of providerKernelModels(
+		env,
+		context,
+		catalog,
+		entries.filter(
+			// The Workers AI structured adapter needs a JSON-mode model.
+			(entry) =>
+				entry.provider !== "workers-ai" ||
+				/^@cf\/openai\/gpt-oss-(20|120)b$/.test(entry.modelId),
+		),
+		policy,
+	))
+		yield { model: selected.model, modelRef: selected.modelRef };
+}
+
+function* providerKernelModels(
+	env: KernelEnv,
+	context: KernelGatewayContext & { organizationId: string },
+	catalog: ModelCatalogConfig,
+	entries: ModelCatalogConfig["entries"],
+	policy: Awaited<ReturnType<typeof getOrganizationRunnerPolicy>>,
+): Generator<SelectedKernelModel & { modelRef: string }> {
+	const providers = effectiveProviders(policy);
 	let afterTenant = false;
 	for (const [id, source] of orderedProviders(providers, policy?.sourceOrder)) {
 		if (!source.enabled) continue;
@@ -552,13 +604,6 @@ export async function* structuredKernelModels(
 				!["azure-openai", "aws-bedrock", "workers-ai"].includes(entry.provider)
 			)
 				continue;
-			// Workers AI's structured adapter uses JSON mode. Use the published
-			// default known to support it, or the other gpt-oss size.
-			if (
-				entry.provider === "workers-ai" &&
-				!/^@cf\/openai\/gpt-oss-(20|120)b$/.test(entry.modelId)
-			)
-				continue;
 			const scoped = {
 				...context,
 				providerSource: {
@@ -583,7 +628,7 @@ export async function* structuredKernelModels(
 					}
 				: env;
 			const selected = gateway
-				? structuredGatewayModel(modelEnv, scoped, entry.ref, gateway)
+				? kernelGatewayChatModel(modelEnv, scoped, entry.ref, gateway)
 				: selectKernelModel(
 						modelEnv,
 						{ modelRef: entry.ref },
@@ -592,17 +637,17 @@ export async function* structuredKernelModels(
 						catalog,
 						false,
 					);
-			if (selected) yield { model: selected.model, modelRef: entry.ref };
+			if (selected) yield { ...selected, modelRef: entry.ref };
 		}
 	}
 }
 
-function structuredGatewayModel(
+function kernelGatewayChatModel(
 	env: KernelEnv,
 	context: KernelGatewayContext & { organizationId: string },
 	ref: string,
 	gateway: NonNullable<ReturnType<typeof gatewayForModelRef>>,
-) {
+): SelectedKernelModel | null {
 	const url = `${gateway.baseUrl}/chat/completions`;
 	if (modelRouteTargetBlockReason(url)) return null;
 	const execution = gatewayExecutionIdentity({
@@ -610,6 +655,7 @@ function structuredGatewayModel(
 		baseUrl: gateway.baseUrl,
 		model: gateway.model,
 	});
+	const attempts: SelectedKernelModel["attempts"] = [];
 	const provider = createOpenAICompatible({
 		name: "tenant-gateway",
 		baseURL: gateway.baseUrl,
@@ -619,7 +665,7 @@ function structuredGatewayModel(
 				throw new Error("Unexpected organization gateway request");
 			init.signal?.throwIfAborted();
 			const admitted = await reserveKernelBilling(env, {
-				context,
+				context: { ...context, executionAttempts: attempts },
 				execution,
 				body: init.body,
 			});
@@ -653,18 +699,21 @@ function structuredGatewayModel(
 						callDurationMs: Date.now() - started,
 					});
 				} catch (error) {
-					console.warn(
-						"[structured-inference] organization gateway usage not recorded",
-						{
-							executionId: admitted.executionId,
-							error: error instanceof Error ? error.name : "unknown",
-						},
-					);
+					console.warn("[kernel] organization gateway usage not recorded", {
+						executionId: admitted.executionId,
+						error: error instanceof Error ? error.name : "unknown",
+					});
 				}
 			}
 		},
 	});
-	return { model: provider.chatModel(gateway.model) };
+	return {
+		modelRef: ref,
+		model: observeKernelModel(provider.chatModel(gateway.model), attempts),
+		pricingIdentity: execution,
+		attempts,
+		forOperation: () => kernelGatewayChatModel(env, context, ref, gateway)!,
+	};
 }
 
 export interface KernelEnv extends BedrockEnv, LocalModelEnv {

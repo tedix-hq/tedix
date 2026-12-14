@@ -153,7 +153,6 @@ async function deriveConversationTitle(
 	// The title is part of the settled run, and billing counts it there: a
 	// monetary plan with a per-run budget refuses a call without a run as
 	// hard_spend_limit, so a run-less title uses the fallback only.
-	// Titles share the background model used for default routing.
 	const gatewayContext = input.runId
 		? {
 				organizationId: input.organizationId,
@@ -178,6 +177,7 @@ async function deriveConversationTitle(
 			const { tracedAi } = await import("../../../lib/traced-ai");
 			const result = await tracedAi.generateText({
 				model: model.model,
+				maxRetries: 0,
 				instructions: TITLE_SYSTEM_PROMPT,
 				runtimeContext: kernelSpanContext({
 					...gatewayContext,
@@ -272,9 +272,7 @@ async function persistConversationAutoTitle(
  * NEVER throws — every failure is a logged no-op (a lost title is acceptable;
  * this runs post-settle and must not disturb anything).
  *
- * Rides the SAME provider-aware model path as every secondary kernel LLM
- * surface: {@link kernelModel} (Azure via AI Gateway, or Workers AI under the
- * force flag / as configured), attributed to the org.
+ * Uses the organization's admitted background model, attributed to the run.
  */
 export async function generateAndPersistHomeConversationTitle(
 	context: BaseContext,

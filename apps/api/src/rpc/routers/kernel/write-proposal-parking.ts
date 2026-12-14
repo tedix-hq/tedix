@@ -19,7 +19,7 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { pilotTediApprovalProposals } from "../../../services/organization-interactions";
 import type { KernelResult } from "./index";
-import { configuredKernelRouteModel, type KernelEnv } from "./llm";
+import { configuredKernelPlanningModel, type KernelEnv } from "./llm";
 import type { HomeToolWritePayload } from "./write-executor";
 import {
 	type KernelWriteProposal,
@@ -82,7 +82,7 @@ export async function planAndParkKernelWriteProposal(
 			sessionKey: conversationId,
 			source: "kernel:write-proposal",
 		};
-		const writeModel = await configuredKernelRouteModel(
+		const writeModel = await configuredKernelPlanningModel(
 			deps.env as unknown as KernelEnv,
 			writeGatewayContext,
 		);

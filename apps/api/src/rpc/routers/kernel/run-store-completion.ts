@@ -29,7 +29,7 @@ import {
 import { type DelegationAttemptResult } from "./delegation-disposal";
 import { resolveDelegationWorkItemId } from "./delegation-work-item";
 import { homeNarrationMetadata } from "./home-narration";
-import { type KernelEnv, configuredKernelModel } from "./llm";
+import { type KernelEnv, configuredKernelRouteModel } from "./llm";
 import {
 	DELEGATION_SYNTHESIS_SYSTEM_PROMPT,
 	errorMessage,
@@ -82,10 +82,14 @@ async function readAndSynthesizeChildRunResult(
 	try {
 		const fullResult = await readChildRunFullResult(context, input);
 		if (!fullResult) return null;
-		const model = await configuredKernelModel(
+		const gatewayContext = {
+			organizationId: input.organizationId,
+			runId: input.runId,
+			source: "child_run_synthesis",
+		};
+		const model = await configuredKernelRouteModel(
 			context.env as unknown as KernelEnv,
-			undefined,
-			input.organizationId,
+			gatewayContext,
 		);
 		if (!model) return null;
 		const { tracedAi } = await import("../../../lib/traced-ai");
@@ -94,12 +98,9 @@ async function readAndSynthesizeChildRunResult(
 		try {
 			const synthResult = await tracedAi.generateText({
 				model: model.model,
+				maxRetries: 0,
 				instructions: DELEGATION_SYNTHESIS_SYSTEM_PROMPT,
-				runtimeContext: kernelSpanContext({
-					organizationId: input.organizationId,
-					runId: input.runId,
-					source: "child_run_synthesis",
-				}),
+				runtimeContext: kernelSpanContext(gatewayContext),
 				telemetry: { functionId: "kernel.child_run_synthesis" },
 				messages: [{ role: "user", content: fullResult }],
 				maxOutputTokens: 1200,

@@ -516,9 +516,12 @@ export async function generateDecisionCard(
 			onFailure?.("model_timeout:budget");
 			return null;
 		}
+		let modelRef: string | undefined;
 		const answer = await runDecisionCardCopyModel(context, source, {
 			orgId: request.orgId,
-			model: copySpec.modelRef,
+			onModelRef: (ref) => {
+				modelRef = ref;
+			},
 			maxTokens: 900,
 			timeoutMs,
 			onFailure,
@@ -808,7 +811,7 @@ export async function generateDecisionCard(
 					}
 					return {
 						...human,
-						model: copySpec.modelRef,
+						model: modelRef,
 						generatedAt: new Date().toISOString(),
 					};
 				}

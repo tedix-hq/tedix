@@ -105,10 +105,15 @@ export function servesBackgroundModel(
 	provider: ModelProviderId,
 ): boolean {
 	const providers = effectiveProviders(policy);
+	if (provider === "gateway")
+		return Object.values(providers).some(
+			(source) => source.enabled && source.kind === "gateway" && source.gateway,
+		);
 	if (!enabledChatProviders(providers).has(provider)) return false;
 	switch (provider) {
 		case "openai":
 		case "anthropic":
+		case "google":
 			return Boolean(providerKeyFor(providers, provider));
 		case "azure-openai":
 		case "aws-bedrock":

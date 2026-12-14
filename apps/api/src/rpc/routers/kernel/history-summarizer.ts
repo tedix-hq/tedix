@@ -89,7 +89,8 @@ export async function createKernelHistorySummarizer(
 		try {
 			const { tracedAi } = await import("../../../lib/traced-ai");
 			const result = await tracedAi.generateText({
-				model: model.model,
+				model: model.forOperation().model,
+				maxRetries: 0,
 				instructions: systemPrompt,
 				runtimeContext: kernelSpanContext(gatewayContext),
 				telemetry: { functionId: HISTORY_SUMMARY_FUNCTION_ID },

@@ -12,7 +12,7 @@ import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import { settleKernelSubmission } from "../../../kernel/runtime-submission-bridge";
-import { type KernelEnv, configuredKernelModel } from "./llm";
+import { type KernelEnv, configuredKernelRouteModel } from "./llm";
 import {
 	DELEGATION_SYNTHESIS_SYSTEM_PROMPT,
 	nonNullRecord,
@@ -406,12 +406,19 @@ export async function runInboxWakeIntercept(
 					transcriptBlocks,
 				);
 
-				const model = await configuredKernelModel(
-					deps.env as unknown as KernelEnv,
-					undefined,
+				const gatewayContext = {
 					organizationId,
-				);
-				if (model && transcriptBlocks.length > 0) {
+					runId: convergedPlanParent ?? runId,
+					sessionKey: conversationId,
+					source: "delegation_synthesis",
+				};
+				const model = transcriptBlocks.length
+					? await configuredKernelRouteModel(
+							deps.env as unknown as KernelEnv,
+							gatewayContext,
+						)
+					: null;
+				if (model) {
 					const { tracedAi } = await import("../../../lib/traced-ai");
 					const workerBlock = transcriptBlocks.join("\n\n");
 					const userBlock = originalOperatorRequest
@@ -422,11 +429,9 @@ export async function runInboxWakeIntercept(
 					try {
 						const synthResult = await tracedAi.generateText({
 							model: model.model,
+							maxRetries: 0,
 							instructions: DELEGATION_SYNTHESIS_SYSTEM_PROMPT,
-							runtimeContext: kernelSpanContext({
-								organizationId,
-								source: "delegation_synthesis",
-							}),
+							runtimeContext: kernelSpanContext(gatewayContext),
 							telemetry: { functionId: "kernel.delegation_synthesis" },
 							messages: [{ role: "user", content: userBlock }],
 							maxOutputTokens: 1200,

@@ -1,17 +1,10 @@
 import type { SelectedKernelModel } from "../rpc/routers/kernel/llm";
 import type { BaseContext } from "../rpc/orpc";
 
-type CopyModelSource = "decision_card_copy" | "deck_curator_rank";
-
-/**
- * Select the configured model route as Providers resolves it: an organization
- * route or own key replaces the platform transport. Caps, residency and the
- * actual payer are still admitted on every call. Null when no route serves
- * it; a broken organization route throws rather than falling back.
- */
+/** Deck ranking retains its configured model so its comparisons stay consistent. */
 export async function selectDecisionCardCopyModel(
 	context: Pick<BaseContext, "env">,
-	options: { orgId: string; source?: CopyModelSource; model: string },
+	options: { orgId: string; source: "deck_curator_rank"; model: string },
 ): Promise<SelectedKernelModel | null> {
 	const { configuredKernelModel } = await import("../rpc/routers/kernel/llm");
 	return configuredKernelModel(
@@ -19,7 +12,7 @@ export async function selectDecisionCardCopyModel(
 		{ modelRef: options.model },
 		{
 			organizationId: options.orgId,
-			source: options.source ?? "decision_card_copy",
+			source: options.source,
 		},
 	);
 }
@@ -30,22 +23,37 @@ export async function runDecisionCardCopyModel(
 	prompt: string,
 	options: {
 		orgId: string;
-		source?: CopyModelSource;
-		model: string;
-		/** A route the caller already selected for this run. */
-		selected?: SelectedKernelModel;
 		maxTokens: number;
 		timeoutMs: number;
 		system: string;
 		rewriteInstruction: string;
 		validationFeedback?: string;
 		onFailure?: (reason: string) => void;
-	},
+		onModelRef?: (ref: string) => void;
+	} & (
+		| { source?: "decision_card_copy" }
+		| {
+				source: "deck_curator_rank";
+				model: string;
+				selected?: SelectedKernelModel;
+		  }
+	),
 ): Promise<string | null> {
 	const deadline = Date.now() + options.timeoutMs;
 	try {
+		const source = options.source ?? "decision_card_copy";
+		const selection =
+			options.source === "deck_curator_rank"
+				? (options.selected ?? selectDecisionCardCopyModel(context, options))
+				: import("../rpc/routers/kernel/llm").then(
+						({ configuredKernelRouteModel }) =>
+							configuredKernelRouteModel(context.env, {
+								organizationId: options.orgId,
+								source,
+							}),
+					);
 		const [selected, { tracedAi }] = await Promise.all([
-			options.selected ?? selectDecisionCardCopyModel(context, options),
+			selection,
 			import("../lib/traced-ai"),
 		]);
 		if (!selected) {
@@ -60,7 +68,7 @@ export async function runDecisionCardCopyModel(
 			instructions: options.system,
 			runtimeContext: {
 				orgId: options.orgId,
-				source: options.source ?? "decision_card_copy",
+				source,
 			},
 			model: selected.model,
 			prompt: JSON.stringify({
@@ -70,6 +78,8 @@ export async function runDecisionCardCopyModel(
 			}),
 			abortSignal: AbortSignal.timeout(remaining),
 		});
+		if (rewritten.text && selected.modelRef)
+			options.onModelRef?.(selected.modelRef);
 		return rewritten.text || null;
 	} catch {
 		options.onFailure?.(
