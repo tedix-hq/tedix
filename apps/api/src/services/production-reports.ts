@@ -20,6 +20,7 @@ import {
 	readLegacyBillingRetirementReport,
 	readLegacySkillRunFallbacksReport,
 	readRetentionBacklogReport,
+	readWorkLegacyShapesReport,
 	WALLET_CUTOVER_DAY,
 } from "@tedix/db/queries/production-reports";
 import {
@@ -133,6 +134,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		title: "Stored rows still in a legacy display shape",
 		description:
 			"Across the installation, counts rows that only an old display path still handles: delegation results with the pre-2026-10-27 'Delegated tedi …' text, session-question subjects with Markdown markers, skill runs without revision evidence, artifacts without an access classification, legacy_estimate cost rows and skills with no lifecycle state. One count per state; never returns stored text.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+	},
+	work_item_legacy_shapes: {
+		title: "Legacy Work shapes still stored",
+		description:
+			"Counts of each stored Work shape that only an old writer produced and a compatibility reader still handles: retired acceptance contract claims, metadata.executor, capability blocks without a capability, unclassified Work, null Attempt expiries, legacy lane holds, undated deferrals, retired run questions, legacy evidence claim keys, uncontracted delegated children, old recurring Work priorities, and retired keys in stored blueprint revisions. Counts only; each row names the inventory ids it unblocks.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
@@ -295,6 +305,21 @@ async function runLegacyDisplayStates(
 	return {
 		rows: rows.map((row) => ({ ...row })),
 		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+async function runWorkLegacyShapes(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const report = await readWorkLegacyShapesReport(db, {
+		deadline: input.deadline,
+	});
+	return {
+		rows: report.rows.map((row) => ({ ...row })),
+		complete: report.complete,
 		nextCursor: null,
 		store: coreStore(db),
 	};
@@ -551,6 +576,7 @@ const RUNNERS: Record<
 	legacy_skill_run_fallbacks: runLegacySkillRunFallbacks,
 	unreserved_token_calls: runUnreservedTokenCalls,
 	legacy_display_states: runLegacyDisplayStates,
+	work_item_legacy_shapes: runWorkLegacyShapes,
 };
 
 export async function runProductionReport(

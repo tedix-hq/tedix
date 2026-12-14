@@ -100,6 +100,19 @@ export async function sweepStaleFailedDelegationWorkItems(
 	return result;
 }
 
+/** Open delegated children with no original task contract allocation and no active Attempt. */
+export function uncontractedChildWorkItem(db: DbQueryClient) {
+	const workItems = coreTable(db, d1WorkItems);
+	const workAttempts = coreTable(db, d1WorkAttempts);
+	const workEvents = coreTable(db, d1WorkEvents);
+	return and(
+		inArray(workItems.disposition, ["accepted", "proposed"]),
+		isNotNull(workItems.delegationRootId),
+		sql`NOT EXISTS (SELECT 1 FROM ${workEvents} allocation WHERE allocation.org_id=${workItems.orgId} AND allocation.work_item_id=${workItems.id} AND allocation.id=${workItems.id} AND ${jsonType(db, sql`allocation.payload`, ["taskContract"])}='object')`,
+		sql`NOT EXISTS (SELECT 1 FROM ${workAttempts} active_attempt WHERE active_attempt.org_id=${workItems.orgId} AND active_attempt.work_item_id=${workItems.id} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying'))`,
+	);
+}
+
 /** Pre-contract children cannot be assigned a historical budget or grant retroactively. */
 export async function sweepUncontractedChildWorkItems(
 	db: DbQueryClient,
@@ -111,8 +124,6 @@ export async function sweepUncontractedChildWorkItems(
 ): Promise<SweepStaleFailedDelegationsResult> {
 	const at = options.now ?? new Date().toISOString();
 	const workItems = coreTable(db, d1WorkItems);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const workEvents = coreTable(db, d1WorkEvents);
 	const candidates = await db
 		.select({
 			id: workItems.id,
@@ -128,10 +139,7 @@ export async function sweepUncontractedChildWorkItems(
 							anyIds(db, workItems.id, options.scope.ids),
 						)
 					: undefined,
-				inArray(workItems.disposition, ["accepted", "proposed"]),
-				isNotNull(workItems.delegationRootId),
-				sql`NOT EXISTS (SELECT 1 FROM ${workEvents} allocation WHERE allocation.org_id=${workItems.orgId} AND allocation.work_item_id=${workItems.id} AND allocation.id=${workItems.id} AND ${jsonType(db, sql`allocation.payload`, ["taskContract"])}='object')`,
-				sql`NOT EXISTS (SELECT 1 FROM ${workAttempts} active_attempt WHERE active_attempt.org_id=${workItems.orgId} AND active_attempt.work_item_id=${workItems.id} AND active_attempt.runtime_state IN ('queued','running','waiting','retrying'))`,
+				uncontractedChildWorkItem(db),
 			),
 		)
 		.orderBy(asc(workItems.orgId), asc(workItems.id))

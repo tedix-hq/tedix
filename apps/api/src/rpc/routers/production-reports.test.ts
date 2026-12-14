@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { eq } from "drizzle-orm";
 import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tediCallCosts } from "@tedix/db/schema/tedis";
@@ -338,5 +339,29 @@ describe("production reports", () => {
 			["clients-21", 0],
 			["clients-21", 0],
 		]);
+	});
+	it("counts every legacy Work shape without a failed statement", async () => {
+		const { client, db } = await fixture({
+			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
+		});
+		await db
+			.update(workItems)
+			.set({
+				acceptanceContract: { claims: [] } as never,
+				metadata: { executor: { type: "external_agent", id: "old" } },
+			})
+			.where(eq(workItems.id, OTHER_WORK_ID));
+		const result = await client.run({
+			reportId: "work_item_legacy_shapes",
+			workItemId: WORK_ID,
+			attemptId: ATTEMPT_ID,
+		});
+		expect(result.complete).toBe(true);
+		expect(result.rows.filter((row) => row.error)).toEqual([]);
+		const count = (check: string) =>
+			result.rows.find((row) => row.check === check)?.count;
+		expect(count("work_items.acceptance_contract.claims")).toBe(1);
+		expect(count("work_items.metadata.executor")).toBe(1);
+		expect(count("work_items.work_class NULL (all)")).toBe(2);
 	});
 });

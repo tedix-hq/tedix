@@ -15,6 +15,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"legacy_skill_run_fallbacks",
 	"unreserved_token_calls",
 	"legacy_display_states",
+	"work_item_legacy_shapes",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);
