@@ -300,18 +300,24 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 	.superRefine((decision, ctx) => {
 		if (!decision.allowed) return;
 		const aws = Boolean(decision.providerAwsCredentials);
+		const platformBedrock =
+			decision.providerExecution?.provider === "aws-bedrock" &&
+			!decision.tenantPaid &&
+			!decision.providerKeyId &&
+			!decision.providerApiKey &&
+			!aws;
 		if (decision.providerHeaders && !decision.providerApiKey)
 			ctx.addIssue({
 				code: "custom",
 				message: "Gateway headers travel with the gateway key only",
 			});
 		if (
-			(Boolean(decision.providerApiKey) || aws) !==
+			(Boolean(decision.providerApiKey) || aws || platformBedrock) !==
 				Boolean(decision.providerExecution) ||
 			(decision.providerApiKey && aws) ||
 			(decision.providerExecution &&
 				!(
-					aws
+					aws || platformBedrock
 						? ["aws-bedrock"]
 						: decision.providerKeyId
 							? [

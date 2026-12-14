@@ -11,7 +11,7 @@ import {
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import {
 	captureCloudflareAutoRouting,
-	type AiGatewayTransportEnv,
+	type BedrockEnv,
 } from "@tedix/workers-ai/gateway-transport";
 import type {
 	AuthorizeRuntimeInferenceInput,
@@ -19,6 +19,7 @@ import type {
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
+	bedrockExecutionIdentity,
 	freezeProviderExecutionIdentity,
 	gatewayProviderOfRef,
 	providerDeploymentScope,
@@ -78,7 +79,7 @@ export async function authorizeRuntimeInference(
 			| ({
 					TEDIX_BILLING_SETTLEMENT_MODE?: string;
 					SECRETS_MASTER_KEY?: string;
-			  } & AiGatewayTransportEnv &
+			  } & BedrockEnv &
 					LocalModelEnv &
 					CoreStoreEnv);
 	} & (
@@ -322,6 +323,33 @@ export async function authorizeRuntimeInference(
 					"Azure OpenAI models run here only on your organization's own Azure OpenAI key. An organization owner can add one on Settings > Providers.",
 				entitlement: null,
 			};
+		const resolvePlatformBedrock =
+			!ownKey &&
+			!residency &&
+			identity.provider === "aws-bedrock" &&
+			input.plane === "remote_runtime" &&
+			input.request.metadata?.resolveBedrockRoute === true;
+		if (resolvePlatformBedrock) {
+			const account = input.env.AWS_BEDROCK_ACCOUNT_ID?.trim();
+			const region = input.env.AWS_BEDROCK_REGION?.trim();
+			if (!account || !region)
+				return {
+					allowed: false,
+					code: "model_route_unavailable",
+					message:
+						"Platform Bedrock needs a configured AWS account and region.",
+					entitlement: null,
+				};
+			identity = bedrockExecutionIdentity({
+				account,
+				region,
+				model: identity.requestModel,
+				gatewayAccountId: identity.gatewayAccountId!,
+				gatewayId: identity.gatewayId!,
+				transportKind:
+					identity.transportKind === "gateway-binding" ? "binding" : "https",
+			});
+		}
 		// The organization's own key or gateway pays upstream: no credits move.
 		const tenantPaid = ownKey !== null;
 		// Its key, gateway or model route sends to the endpoint, account and
@@ -567,6 +595,7 @@ export async function authorizeRuntimeInference(
 			});
 		}
 		return {
+			...(resolvePlatformBedrock ? { providerExecution: identity } : {}),
 			...(residency
 				? { providerApiKey: residency.apiKey, providerExecution: identity }
 				: {}),

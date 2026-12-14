@@ -21,7 +21,11 @@ import {
  * admission swaps them in. The platform account and region describe only
  * Tedix-paid Bedrock, so their absence never refuses an own-key call.
  */
-export function bedrockGatewayRoute(env: BedrockEnv, model: string) {
+export function bedrockGatewayRoute(
+	env: BedrockEnv,
+	model: string,
+	source: "platform" | "admission" = "platform",
+) {
 	const gatewayId = env.AI_GATEWAY_LLM_ID?.trim();
 	const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
 	const transport =
@@ -29,7 +33,7 @@ export function bedrockGatewayRoute(env: BedrockEnv, model: string) {
 			? resolveAiGatewayTransport(env, gatewayId, "aws-bedrock")
 			: null;
 	if (!transport || !gatewayId || !gatewayAccountId) return null;
-	const platform = resolveBedrockGateway(env);
+	const platform = source === "platform" ? resolveBedrockGateway(env) : null;
 	const region = platform?.region ?? "us-east-1";
 	const execution = bedrockExecutionIdentity({
 		gatewayId,
@@ -112,6 +116,7 @@ export function bedrockGatewayModel(
 		beforeDispatch?: ProviderBeforeDispatch;
 		/** Present when the organization's own key pays this call. */
 		ownKey?: BedrockOwnKey | null;
+		platformExecution?: ProviderExecutionIdentity;
 	}>,
 ) {
 	const { messages, baseURL, execution, transport } = route;
@@ -148,7 +153,20 @@ export function bedrockGatewayModel(
 		headers.delete("x-api-key");
 		headers.delete("api-key");
 		let target = url;
-		if (!admitted.ownKey && !route.tedixPaid)
+		const selected = admitted.ownKey?.execution ?? admitted.platformExecution;
+		if (
+			selected &&
+			(selected.provider !== "aws-bedrock" ||
+				selected.requestModel !== model ||
+				selected.gatewayId !== execution.gatewayId ||
+				selected.gatewayAccountId !== execution.gatewayAccountId ||
+				selected.transportKind !== execution.transportKind ||
+				selected.apiKind !== execution.apiKind)
+		)
+			throw new Error(
+				"Bedrock admission does not match the requested model and gateway",
+			);
+		if (!selected && !route.tedixPaid)
 			throw new Error(
 				"Amazon Bedrock runs here only on the organization's own key; add one on Settings > Providers",
 			);
@@ -163,6 +181,9 @@ export function bedrockGatewayModel(
 			});
 			target = own.url;
 			for (const [name, value] of own.headers) headers.set(name, value);
+		} else if (admitted.platformExecution) {
+			const region = bedrockExecutionRegion(admitted.platformExecution);
+			target = `${transport.providerRoot}/${messages ? `bedrock-mantle/${region}/anthropic/v1` : `bedrock-runtime/${region}`}${url.slice(baseURL.length)}`;
 		}
 		headers.set("cf-aig-authorization", `Bearer ${transport.authorization}`);
 		headers.set("cf-aig-metadata", admitted.metadata);

@@ -46,14 +46,20 @@ import {
 import type { ModelRequestTelemetry } from "./model-request-telemetry";
 
 /** Private execution value; never serialize its environment or credentials into a run. */
-export interface ResolvedModelRoute {
-	apiType:
-		| "azure-responses"
-		| "aws-bedrock"
-		| "workers-ai"
-		| "cloudflare-auto"
-		| VendorKeyModelProvider
-		| "gateway";
+export type ResolvedModelRoute = (
+	| {
+			apiType: "aws-bedrock";
+			gateway: NonNullable<ReturnType<typeof bedrockGatewayRoute>>;
+	  }
+	| {
+			apiType:
+				| "azure-responses"
+				| "workers-ai"
+				| "cloudflare-auto"
+				| VendorKeyModelProvider
+				| "gateway";
+	  }
+) & {
 	baseUrl: string;
 	auth:
 		| "gateway-byok"
@@ -66,7 +72,7 @@ export interface ResolvedModelRoute {
 	environment: Readonly<AzureChatEnv>;
 	/** A Workers AI model the organization's own key pays (Settings > Providers). */
 	ownKey?: boolean;
-}
+};
 
 /**
  * Resolve platform wiring once for either a primary or a fallback selection.
@@ -80,6 +86,23 @@ export function resolveModelRoute(
 ): ResolvedModelRoute {
 	const parsed = parseModelRef(modelRef);
 	if (!parsed) throw new Error("Invalid model route");
+	if (parsed.provider === "aws-bedrock") {
+		// Capture the gateway, not the platform AWS settings: admission selects
+		// the account, region and credential for each request.
+		const gateway = bedrockGatewayRoute(env, parsed.modelId, "admission");
+		if (!gateway)
+			throw new Error("AWS Bedrock requires authenticated AI Gateway BYOK");
+		return {
+			apiType: "aws-bedrock",
+			gateway,
+			baseUrl: gateway.transport.providerRoot,
+			auth: "gateway-byok",
+			credentialRef: "admission:aws-bedrock",
+			modelRef,
+			modelId: parsed.modelId,
+			environment: env,
+		};
+	}
 	const environment = Object.freeze({ ...env });
 	if (parsed.provider === "gateway") {
 		const baseUrl = findCatalogEntry(modelRef, catalog)?.gatewayBaseUrl;
@@ -93,20 +116,6 @@ export function resolveModelRoute(
 			modelRef,
 			// The gateway's own model id, after `<gateway name>/`.
 			modelId: parsed.modelId.slice(parsed.modelId.indexOf("/") + 1),
-			environment,
-		};
-	}
-	if (parsed.provider === "aws-bedrock") {
-		const route = bedrockGatewayRoute(environment, parsed.modelId);
-		if (!route)
-			throw new Error("AWS Bedrock requires authenticated AI Gateway BYOK");
-		return {
-			apiType: "aws-bedrock",
-			baseUrl: route.baseURL,
-			auth: "gateway-byok",
-			credentialRef: "gateway-stored:aws-bedrock",
-			modelRef,
-			modelId: parsed.modelId,
 			environment,
 		};
 	}
@@ -196,35 +205,35 @@ export function modelForRoute(
 		).responses(route.modelId);
 	if (route.apiType === "aws-bedrock") {
 		const env = route.environment;
-		return bedrockGatewayModel(
-			bedrockGatewayRoute(env, route.modelId)!,
-			async (request) => {
-				assertAiRequestSize(request.body, env.TEDI_MAX_AI_REQUEST_BYTES);
-				const signal = aiGatewayRequestSignal(
-					[request.signal],
-					resolveAiRequestTimeoutMs(env.TEDI_AI_REQUEST_TIMEOUT_MS),
+		return bedrockGatewayModel(route.gateway, async (request) => {
+			assertAiRequestSize(request.body, env.TEDI_MAX_AI_REQUEST_BYTES);
+			const signal = aiGatewayRequestSignal(
+				[request.signal],
+				resolveAiRequestTimeoutMs(env.TEDI_AI_REQUEST_TIMEOUT_MS),
+			);
+			const admitted = await authorizeInferenceEntitlement(env, {
+				...request,
+				metadata,
+				signal,
+				beforeDispatch: requestInferenceOriginGuard(beforeDispatch),
+			});
+			if (admitted.restricted)
+				throw new Error(
+					"Bedrock BYOK does not accept organization provider credentials",
 				);
-				const admitted = await authorizeInferenceEntitlement(env, {
-					...request,
-					metadata,
-					signal,
-					beforeDispatch: requestInferenceOriginGuard(beforeDispatch),
-				});
-				if (admitted.restricted)
-					throw new Error(
-						"Bedrock BYOK does not accept organization provider credentials",
-					);
-				return {
-					metadata: aigMetadataHeader(admitted.attribution)!,
-					signal,
-					beforeDispatch: admitted.beforeDispatch,
-					ownKey: admitted.awsCredentials && {
-						...admitted.awsCredentials,
-						execution: admitted.execution,
-					},
-				};
-			},
-		);
+			return {
+				metadata: aigMetadataHeader(admitted.attribution)!,
+				signal,
+				beforeDispatch: admitted.beforeDispatch,
+				platformExecution: admitted.awsCredentials
+					? undefined
+					: admitted.receipt.providerExecution,
+				ownKey: admitted.awsCredentials && {
+					...admitted.awsCredentials,
+					execution: admitted.execution,
+				},
+			};
+		});
 	}
 	if (isVendorKeyModelProvider(route.apiType)) {
 		const env = route.environment;

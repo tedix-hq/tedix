@@ -396,6 +396,9 @@ export async function authorizeInferenceEntitlement(
 		metadata: {
 			source: input.metadata?.source ?? "system",
 			residencyModality: modelInputModality(input.body),
+			...(input.execution.provider === "aws-bedrock"
+				? { resolveBedrockRoute: true }
+				: {}),
 			...(input.metadata?.embeddedAttribution
 				? { embeddedAttribution: input.metadata.embeddedAttribution }
 				: {}),
