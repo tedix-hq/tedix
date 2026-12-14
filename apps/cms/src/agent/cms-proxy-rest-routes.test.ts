@@ -10,7 +10,7 @@ import {
 	callCmsTransferRest,
 	menuSetItems,
 } from "./cms-proxy-rest";
-import { CMS_PROXY_TOOL_SCHEMAS } from "./cms-proxy-schemas";
+import { CMS_PROXY_CONTENT_SCHEMAS } from "./cms-proxy-content-schemas";
 import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
 
@@ -696,7 +696,7 @@ describe("get_site_overview", () => {
 			},
 		});
 		expect(
-			CMS_PROXY_TOOL_SCHEMAS.content_get.output.safeParse(structuredContent)
+			CMS_PROXY_CONTENT_SCHEMAS.content_get.output.safeParse(structuredContent)
 				.success,
 		).toBe(true);
 		expect(result.content[0]).toMatchObject({
@@ -884,8 +884,9 @@ describe("native Emdash search REST proxy routes", () => {
 			_rev: "rev_1",
 		});
 		expect(
-			CMS_PROXY_TOOL_SCHEMAS.content_create.output.safeParse(structuredContent)
-				.success,
+			CMS_PROXY_CONTENT_SCHEMAS.content_create.output.safeParse(
+				structuredContent,
+			).success,
 		).toBe(true);
 		expect(JSON.parse(result.content[0]?.text ?? "{}")).toEqual(
 			structuredContent,

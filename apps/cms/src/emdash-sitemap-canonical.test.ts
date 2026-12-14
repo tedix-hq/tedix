@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { settingsUpdateBody } from "emdash/api/schemas";
 import { describe, expect, it } from "vite-plus/test";
-import { CMS_PROXY_TOOL_SCHEMAS } from "./agent/cms-proxy-schemas";
+import { CMS_PROXY_SITE_SCHEMAS } from "./agent/cms-proxy-site-schemas";
 
 // Exercise the installed, patched endpoint while substituting its runtime services.
 const source = readFileSync(
@@ -231,7 +231,7 @@ it("keeps native collection sitemaps and lists configured children once without 
 
 it("retains custom child settings through the CMS proxy and native write validation", () => {
 	const input = { seo: { additionalSitemaps: ["/sitemap-catalog.xml"] } };
-	const proxied = CMS_PROXY_TOOL_SCHEMAS.settings_update.input.parse(input);
+	const proxied = CMS_PROXY_SITE_SCHEMAS.settings_update.input.parse(input);
 	expect(settingsUpdateBody.parse(proxied)).toEqual(input);
 	expect(
 		settingsUpdateBody.safeParse({

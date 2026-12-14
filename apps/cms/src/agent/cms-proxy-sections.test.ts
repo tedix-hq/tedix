@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
-import { CMS_PROXY_TOOL_SCHEMAS } from "./cms-proxy-schemas";
+import { CMS_PROXY_BLOCKS_SCHEMAS } from "./cms-proxy-blocks-schemas";
 import { REST_ROUTES } from "./cms-proxy-rest-routes";
 import type { McpServer } from "@tedix/mcp-shared/server";
 import type { CmsProxyContext, ToolResult } from "./cms-proxy-runtime";
@@ -69,20 +69,20 @@ describe("native sections and typed page blocks", () => {
 			"update_section",
 		] as const) {
 			expect(
-				CMS_PROXY_TOOL_SCHEMAS[name].output.safeParse({
+				CMS_PROXY_BLOCKS_SCHEMAS[name].output.safeParse({
 					success: true,
 					data: section,
 				}).success,
 			).toBe(true);
 		}
 		expect(
-			CMS_PROXY_TOOL_SCHEMAS.list_sections.output.safeParse({
+			CMS_PROXY_BLOCKS_SCHEMAS.list_sections.output.safeParse({
 				success: true,
 				data: { items: [section], nextCursor: "next" },
 			}).success,
 		).toBe(true);
 		expect(
-			CMS_PROXY_TOOL_SCHEMAS.create_section.input.safeParse({
+			CMS_PROXY_BLOCKS_SCHEMAS.create_section.input.safeParse({
 				slug: "example",
 				title: "Example",
 				content: "invalid",
@@ -99,10 +99,10 @@ describe("native sections and typed page blocks", () => {
 			blocks: [{ _type: "marketing_hero", _version: 2, headline: "Hello" }],
 		};
 		expect(
-			CMS_PROXY_TOOL_SCHEMAS.set_content_blocks.input.parse(input),
+			CMS_PROXY_BLOCKS_SCHEMAS.set_content_blocks.input.parse(input),
 		).toEqual(input);
 		expect(
-			CMS_PROXY_TOOL_SCHEMAS.set_content_blocks.input.safeParse({
+			CMS_PROXY_BLOCKS_SCHEMAS.set_content_blocks.input.safeParse({
 				...input,
 				_rev: undefined,
 			}).success,
@@ -113,7 +113,7 @@ describe("native sections and typed page blocks", () => {
 			{ _version: 1 },
 		]) {
 			expect(
-				CMS_PROXY_TOOL_SCHEMAS.set_content_blocks.input.safeParse({
+				CMS_PROXY_BLOCKS_SCHEMAS.set_content_blocks.input.safeParse({
 					...input,
 					blocks: [block],
 				}).success,

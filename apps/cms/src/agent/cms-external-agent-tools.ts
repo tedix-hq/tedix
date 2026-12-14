@@ -8,13 +8,24 @@ import {
 } from "./cms-external-agent-auth";
 import { callCmsAgentRoute, isCmsPathSegment } from "./cms-proxy-rest";
 import { REST_ROUTES } from "./cms-proxy-rest-routes";
-import { CMS_PROXY_TOOL_SCHEMAS } from "./cms-proxy-schemas";
+import { CMS_PROXY_BLOCKS_SCHEMAS } from "./cms-proxy-blocks-schemas";
+import { CMS_PROXY_CONTENT_SCHEMAS } from "./cms-proxy-content-schemas";
+import { CMS_PROXY_MEDIA_SCHEMAS } from "./cms-proxy-media-schemas";
+import { CMS_PROXY_SITE_SCHEMAS } from "./cms-proxy-site-schemas";
 import { tenantMcpError } from "./cms-proxy-tenant-mcp";
 import type { ToolResult } from "./cms-proxy-runtime";
 import { registerDeployTools } from "./tools-deploy";
 import { registerThemeArtifactTools } from "./tools-theme-artifact";
 import type { SiteBuilderToolContext } from "./tools-shared";
 import { registerThemeFleetStatusTool } from "./tools-template-sync";
+
+const WEBSITE_WORK_READ_INPUTS = {
+	schema_list_block_types:
+		CMS_PROXY_BLOCKS_SCHEMAS.schema_list_block_types.input,
+	schema_get_block_type: CMS_PROXY_BLOCKS_SCHEMAS.schema_get_block_type.input,
+	media_list: CMS_PROXY_MEDIA_SCHEMAS.media_list.input,
+	media_get: CMS_PROXY_MEDIA_SCHEMAS.media_get.input,
+} satisfies Record<(typeof WebsiteWorkReadToolSchema.options)[number], unknown>;
 
 type CmsAgentEnv = Parameters<typeof callCmsAgentRoute>[0] & {
 	API_SERVICE: Fetcher;
@@ -94,7 +105,7 @@ export function registerCmsExternalAgentTools(
 			server.registerTool(
 				name,
 				{
-					inputSchema: CMS_PROXY_TOOL_SCHEMAS[name].input,
+					inputSchema: WEBSITE_WORK_READ_INPUTS[name],
 					annotations: { readOnlyHint: true },
 				},
 				async (args: Record<string, unknown>) => {
@@ -121,7 +132,7 @@ export function registerCmsExternalAgentTools(
 		server.registerTool(
 			"content_get",
 			{
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.content_get.input,
+				inputSchema: CMS_PROXY_CONTENT_SCHEMAS.content_get.input,
 				annotations: { readOnlyHint: true },
 			},
 			({ collection, id, locale }) =>
@@ -137,7 +148,7 @@ export function registerCmsExternalAgentTools(
 			"settings_get",
 			{
 				description: "Get native site settings, including URL and SEO.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.settings_get.input,
+				inputSchema: CMS_PROXY_SITE_SCHEMAS.settings_get.input,
 				annotations: { readOnlyHint: true },
 			},
 			() => call({ method: "GET", path: "/settings" }),
@@ -147,7 +158,7 @@ export function registerCmsExternalAgentTools(
 			{
 				description:
 					"Get a collection's schema, including its features and fields.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.schema_get_collection.input,
+				inputSchema: CMS_PROXY_BLOCKS_SCHEMAS.schema_get_collection.input,
 				annotations: { readOnlyHint: true },
 			},
 			({ slug }) =>
@@ -163,7 +174,7 @@ export function registerCmsExternalAgentTools(
 			"list_redirects",
 			{
 				description: "List native redirect rules.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.list_redirects.input,
+				inputSchema: CMS_PROXY_SITE_SCHEMAS.list_redirects.input,
 				annotations: { readOnlyHint: true },
 			},
 			(args) =>
@@ -177,7 +188,7 @@ export function registerCmsExternalAgentTools(
 			"get_redirect",
 			{
 				description: "Read one native redirect rule.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.get_redirect.input,
+				inputSchema: CMS_PROXY_SITE_SCHEMAS.get_redirect.input,
 				annotations: { readOnlyHint: true },
 			},
 			({ id }) =>
@@ -192,7 +203,7 @@ export function registerCmsExternalAgentTools(
 			"list_404_log",
 			{
 				description: "List recent 404 requests for this site.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.list_404_log.input,
+				inputSchema: CMS_PROXY_SITE_SCHEMAS.list_404_log.input,
 				annotations: { readOnlyHint: true },
 			},
 			(args) => {
@@ -208,7 +219,7 @@ export function registerCmsExternalAgentTools(
 			"get_404_summary",
 			{
 				description: "Summarize this site's 404 requests by path.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.get_404_summary.input,
+				inputSchema: CMS_PROXY_SITE_SCHEMAS.get_404_summary.input,
 				annotations: { readOnlyHint: true },
 			},
 			(args) => {
@@ -228,7 +239,7 @@ export function registerCmsExternalAgentTools(
 			{
 				description:
 					"Partially update native site settings, such as URL or SEO.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.settings_update.input,
+				inputSchema: CMS_PROXY_SITE_SCHEMAS.settings_update.input,
 				annotations: { readOnlyHint: false, idempotentHint: true },
 			},
 			(args) => call({ method: "POST", path: "/settings", body: args }),
@@ -237,7 +248,7 @@ export function registerCmsExternalAgentTools(
 			"create_redirect",
 			{
 				description: "Create a native redirect rule.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.create_redirect.input,
+				inputSchema: CMS_PROXY_SITE_SCHEMAS.create_redirect.input,
 				annotations: { destructiveHint: true },
 			},
 			(args) => {
@@ -251,7 +262,7 @@ export function registerCmsExternalAgentTools(
 			"update_redirect",
 			{
 				description: "Update a native redirect rule.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.update_redirect.input,
+				inputSchema: CMS_PROXY_SITE_SCHEMAS.update_redirect.input,
 				annotations: { destructiveHint: true, idempotentHint: true },
 			},
 			({ id, ...changes }) => {
@@ -271,7 +282,7 @@ export function registerCmsExternalAgentTools(
 			"delete_redirect",
 			{
 				description: "Delete a native redirect rule.",
-				inputSchema: CMS_PROXY_TOOL_SCHEMAS.delete_redirect.input,
+				inputSchema: CMS_PROXY_SITE_SCHEMAS.delete_redirect.input,
 				annotations: { destructiveHint: true },
 			},
 			({ id }) =>
