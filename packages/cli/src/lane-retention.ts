@@ -24,9 +24,10 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { diskUsage, StorageBlocks } from "./storage-blocks";
+import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import {
@@ -513,16 +514,18 @@ export async function compactRegenerableDirs(
 				mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
 				renameSync(source, target);
 			} else skip.add(source);
-			bytes += diskUsage(
-				apply ? target : source,
-				blocks,
-				undefined,
-				true,
+			bytes += (
+				await diskUsageYielding(
+					apply ? target : source,
+					blocks,
+					undefined,
+					true,
+				)
 			).bytes;
 			moved++;
 		}
 	} finally {
-		if (apply) rmSync(trash, { recursive: true, force: true });
+		if (apply) await rm(trash, { recursive: true, force: true });
 	}
 	return { dirs: moved, bytes };
 }
@@ -850,8 +853,10 @@ export async function runRetention({
 				);
 		}
 	};
-	const measure = (path: string, skip?: Set<string>) =>
-		diskUsage(path, blocks, skip, true).bytes;
+	// The supervisor keeps running while it cleans: scans and deletions of
+	// run folders yield to its event loop instead of holding it for minutes.
+	const measure = async (path: string, skip?: Set<string>) =>
+		(await diskUsageYielding(path, blocks, skip, true)).bytes;
 	/**
 	 * Saves a restore point for what each checkout holds uniquely, then
 	 * removes the run folder. Returns the bytes freed, or undefined when a
@@ -882,7 +887,7 @@ export async function runRetention({
 				stash.push(checkout);
 			}
 		}
-		const bytes = measure(runDir, skip);
+		const bytes = await measure(runDir, skip);
 		if (apply) {
 			for (const { path, source } of checkouts) {
 				if (
@@ -904,7 +909,7 @@ export async function runRetention({
 			}
 			const expired = join(runsDir, `${name}.expired-${now}`);
 			renameSync(runDir, expired);
-			rmSync(expired, { recursive: true, force: true });
+			await rm(expired, { recursive: true, force: true });
 		}
 		report.expiredRuns++;
 		report.expiredBytes += bytes;
@@ -974,8 +979,8 @@ export async function runRetention({
 			const runDir = join(plan.runsDir, name);
 			try {
 				if (EXPIRED_SUFFIX.test(name)) {
-					const bytes = measure(runDir);
-					if (apply) rmSync(runDir, { recursive: true, force: true });
+					const bytes = await measure(runDir);
+					if (apply) await rm(runDir, { recursive: true, force: true });
 					report.expiredRuns++;
 					report.expiredBytes += bytes;
 					continue;
@@ -1000,8 +1005,8 @@ export async function runRetention({
 				if (compact) {
 					const trash = join(runDir, ".compact-trash");
 					if (existsSync(trash)) {
-						report.compactedBytes += measure(trash);
-						if (apply) rmSync(trash, { recursive: true, force: true });
+						report.compactedBytes += await measure(trash);
+						if (apply) await rm(trash, { recursive: true, force: true });
 						else plannedCompaction.add(trash);
 					}
 					for (const child of dirs) {
@@ -1065,8 +1070,8 @@ export async function runRetention({
 				continue;
 			}
 			if (await pathInUse(path)) continue;
-			const usage = diskUsage(path, blocks, undefined, true);
-			if (apply) rmSync(path, { recursive: true, force: true });
+			const usage = await diskUsageYielding(path, blocks, undefined, true);
+			if (apply) await rm(path, { recursive: true, force: true });
 			report.archivesDeleted++;
 			report.archivesBytes += usage.bytes;
 		}
@@ -1082,8 +1087,8 @@ export async function runRetention({
 			const path = join(pointsDir, name);
 			const stat = lstatSync(path);
 			if (now - stat.mtimeMs < config.restoreKeepMs) continue;
-			const usage = diskUsage(path, blocks, undefined, true);
-			if (apply) rmSync(path, { recursive: true, force: true });
+			const usage = await diskUsageYielding(path, blocks, undefined, true);
+			if (apply) await rm(path, { recursive: true, force: true });
 			report.restorePointsPruned++;
 			report.restorePointsBytes += usage.bytes;
 		}

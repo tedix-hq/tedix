@@ -922,6 +922,9 @@ function describeLockHolder(holder: LockHolder): string {
 /** Reports a lock wait and, if another process held it, the longest holder seen. */
 type LockWaited = (ms: number, holder?: string) => void;
 
+/** Holds at least this long are logged with the operation that held it. */
+const LONG_LOCK_HOLD_MS = 2_000;
+
 /** The last in-process waiter for each Git directory lock. */
 const inProcessGitDirLocks = new Map<string, Promise<void>>();
 
@@ -950,8 +953,10 @@ async function withGitDirLock<T>(
 	await previous;
 	let lock: ReturnType<typeof beginFileLock> | undefined;
 	let blocker: LockHolder | undefined;
+	let queuedAhead: number | undefined;
 	const holderPath = join(lockDir, LOCK_HOLDER_FILE);
 	let record: string | undefined;
+	let acquired: number | undefined;
 	try {
 		lock = beginFileLock(lockDir);
 		while (!lock.ready()) {
@@ -963,8 +968,12 @@ async function withGitDirLock<T>(
 				processAlive(holder.pid)
 			)
 				blocker = holder;
+			// With no holder record, the turn belongs to a process whose event
+			// loop has not yet noticed it; name that process instead.
+			else if (!holder) queuedAhead ??= lock.blockingPids()[0];
 			await sleep(50);
 		}
+		acquired = Date.now();
 		record = JSON.stringify({
 			pid: process.pid,
 			operation: operationName,
@@ -972,11 +981,22 @@ async function withGitDirLock<T>(
 		} satisfies LockHolder);
 		writeFileSync(holderPath, `${record}\n`, { mode: 0o600 });
 		waited?.(
-			Date.now() - started,
-			blocker ? describeLockHolder(blocker) : undefined,
+			acquired - started,
+			blocker
+				? describeLockHolder(blocker)
+				: queuedAhead !== undefined
+					? `pid ${queuedAhead}, queued ahead`
+					: undefined,
 		);
 		return await operation();
 	} finally {
+		// The hold includes any time this process's event loop was busy
+		// elsewhere before it could release: that delay blocks every waiter.
+		const heldMs = acquired === undefined ? 0 : Date.now() - acquired;
+		if (heldMs >= LONG_LOCK_HOLD_MS)
+			console.error(
+				`${new Date().toISOString()} tedix: pid ${process.pid} held ${name} for ${(heldMs / 1000).toFixed(1)} s (${operationName}) in ${source}`,
+			);
 		try {
 			if (record && readFileSync(holderPath, "utf8").trim() === record)
 				rmSync(holderPath, { force: true });
@@ -1332,12 +1352,12 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 function logLaneCheckout(
 	log: LaneCheckoutLog | undefined,
 	refresh: LaneMainRefresh,
-	worktreeWaitMs: number,
+	worktreeWait: { ms: number; holder?: string },
 	started: number,
 ) {
 	const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 	log?.(
-		`origin/main ${refresh.fetched ? "fetched" : "reused"} after ${seconds(refresh.sourceWaitMs)} waiting for the source lock${refresh.sourceHolder ? ` (held by ${refresh.sourceHolder})` : ""}; ${seconds(worktreeWaitMs)} waiting for the worktree lock; ready in ${seconds(Date.now() - started)}`,
+		`origin/main ${refresh.fetched ? "fetched" : "reused"} after ${seconds(refresh.sourceWaitMs)} waiting for the source lock${refresh.sourceHolder ? ` (held by ${refresh.sourceHolder})` : ""}; ${seconds(worktreeWait.ms)} waiting for the worktree lock${worktreeWait.holder ? ` (held by ${worktreeWait.holder})` : ""}; ready in ${seconds(Date.now() - started)}`,
 	);
 }
 
@@ -1368,7 +1388,7 @@ export async function refreshRetainedLaneWorktree(
 ) {
 	const started = Date.now();
 	const refresh = await fetchLaneMain(source);
-	logLaneCheckout(log, refresh, 0, started);
+	logLaneCheckout(log, refresh, { ms: 0 }, started);
 	const { head } = refresh;
 	return (await checkoutCleanLaneMain(repo, head)) ? head : undefined;
 }
@@ -1392,9 +1412,14 @@ export async function provisionLaneWorktree(
 	const started = Date.now();
 	const refresh = await fetchLaneMain(source);
 	const { head } = refresh;
-	let worktreeWaitMs = 0;
-	const waited = (ms: number) => {
-		worktreeWaitMs += ms;
+	const worktreeWait: { ms: number; holder?: string } = { ms: 0 };
+	let longestWaitMs = 0;
+	const waited = (ms: number, holder?: string) => {
+		worktreeWait.ms += ms;
+		if (holder && ms >= longestWaitMs) {
+			longestWaitMs = ms;
+			worktreeWait.holder = holder;
+		}
 	};
 	await withLaneWorktreeLock(
 		source,
@@ -1418,7 +1443,7 @@ export async function provisionLaneWorktree(
 			(await checkoutCleanLaneMain(destination, head))
 		) {
 			await lockLaneWorktree(source, destination);
-			logLaneCheckout(log, refresh, worktreeWaitMs, started);
+			logLaneCheckout(log, refresh, worktreeWait, started);
 			return destination;
 		}
 	}
@@ -1441,6 +1466,6 @@ export async function provisionLaneWorktree(
 	}
 	await addLaneWorktree(source, destination, head, addTimeoutMs, waited);
 	await lockLaneWorktree(source, destination);
-	logLaneCheckout(log, refresh, worktreeWaitMs, started);
+	logLaneCheckout(log, refresh, worktreeWait, started);
 	return destination;
 }

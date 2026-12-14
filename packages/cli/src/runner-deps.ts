@@ -6,7 +6,6 @@ import {
 	verifyExistingLaneResult,
 	verifyRepositoryLaneResult,
 } from "./lane-result";
-import { setImmediate } from "node:timers/promises";
 import { existsSync, readdirSync, statfsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { cachedExecutorBudgets, readExecutorBudgets } from "./lane-budget";
@@ -34,7 +33,7 @@ import { opencodeModelCatalog } from "./opencode-config";
 import { waitForLaneProcessIdentity } from "./lane-process-recovery";
 import { createRestorePoint, tedixConfigDir } from "./lane-retention";
 import { unpushedLaneCommits } from "./lane-unpushed";
-import { diskUsage, StorageBlocks } from "./storage-blocks";
+import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
 import { machineAdmission } from "./scheduler-admission";
 import { readRunnerDuties } from "./supervise-runners";
 import { inDarkWake } from "./stored-session-renewal";
@@ -303,12 +302,8 @@ export const defaultDeps: RunnerDeps = {
 				tedixConfigDir(process.env),
 			),
 		),
-	directoryBytes: async (path, seen) => {
-		// The walk is synchronous; yield first so a large run folder does not
-		// starve the dispatch pass and lease bookkeeping around it.
-		await setImmediate();
-		return diskUsage(path, seen).bytes;
-	},
+	directoryBytes: async (path, seen) =>
+		(await diskUsageYielding(path, seen)).bytes,
 	freeDiskBytes: (path) => {
 		const stats = statfsSync(path);
 		return Number(stats.bavail) * Number(stats.bsize);

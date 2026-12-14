@@ -191,13 +191,14 @@ export class StorageBlocks {
 	}
 }
 
-export function diskUsage(
+function* walkDiskUsage(
+	usage: DiskUsage,
 	root: string,
-	blocks = new StorageBlocks(),
-	skip?: ReadonlySet<string>,
-	includeRoot = false,
-): DiskUsage {
-	const usage: DiskUsage = { bytes: 0, files: 0, dirs: 0 };
+	blocks: StorageBlocks,
+	skip: ReadonlySet<string> | undefined,
+	includeRoot: boolean,
+): Generator<void> {
+	const pending: string[] = [];
 	const visit = (path: string) => {
 		if (skip?.has(path)) return;
 		let stat: Stats;
@@ -212,16 +213,57 @@ export function diskUsage(
 			pending.push(path);
 		} else usage.files++;
 	};
-	const pending: string[] = [];
 	if (includeRoot) visit(root);
 	else pending.push(root);
 	while (pending.length) {
 		const dir = pending.pop()!;
+		let names: string[];
 		try {
-			for (const name of readdirSync(dir)) visit(join(dir, name));
+			names = readdirSync(dir);
 		} catch {
 			// A directory may disappear during the scan.
+			continue;
 		}
+		for (const name of names) {
+			visit(join(dir, name));
+			yield;
+		}
+	}
+}
+
+export function diskUsage(
+	root: string,
+	blocks = new StorageBlocks(),
+	skip?: ReadonlySet<string>,
+	includeRoot = false,
+): DiskUsage {
+	const usage: DiskUsage = { bytes: 0, files: 0, dirs: 0 };
+	for (const _ of walkDiskUsage(usage, root, blocks, skip, includeRoot));
+	return usage;
+}
+
+/** Longest stretch a yielding scan keeps the event loop. */
+const SCAN_SLICE_MS = 20;
+
+/**
+ * `diskUsage` for long-lived processes. A run folder with its dependencies
+ * holds hundreds of thousands of files; scanned in one piece it kept a
+ * dispatcher's event loop for minutes, and a Git directory lock that process
+ * held or was next in line for stayed taken while every other lane waited.
+ * This scan hands the event loop back every few milliseconds.
+ */
+export async function diskUsageYielding(
+	root: string,
+	blocks = new StorageBlocks(),
+	skip?: ReadonlySet<string>,
+	includeRoot = false,
+): Promise<DiskUsage> {
+	const usage: DiskUsage = { bytes: 0, files: 0, dirs: 0 };
+	let slice = Date.now();
+	for (const _ of walkDiskUsage(usage, root, blocks, skip, includeRoot)) {
+		if (Date.now() - slice < SCAN_SLICE_MS) continue;
+		await new Promise((resolve) => setImmediate(resolve));
+		slice = Date.now();
 	}
 	return usage;
 }
