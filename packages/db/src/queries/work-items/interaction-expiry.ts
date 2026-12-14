@@ -133,7 +133,6 @@ const OBSOLETE_REQUEST_REASONS = {
 	work_closed: "Its Work is completed or cancelled.",
 	triage_unavailable:
 		"Turn triage was unavailable; retained on the agent's Work.",
-	proposal_unanswered: "The proposal received no response for fourteen days.",
 } as const;
 type ObsoleteRequestCause = keyof typeof OBSOLETE_REQUEST_REASONS;
 
@@ -307,8 +306,7 @@ export async function sweepObsoleteWorkInteractions(
 	const staleHandoff = sql`(${workHandoff} AND ${usesRequestWindow} AND ${lastActivity} <= ${handoffCutoff})`;
 	const terminalWork = sql`(${workInteractions.kind} IN ('question','input','handoff') AND EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.orgId}=${workInteractions.orgId} AND ${workItems.id}=${workInteractions.workItemId} AND ${workItems.disposition} IN ('completed','cancelled')))`;
 	const triageUnavailable = sql`(${jsonRead(db, workInteractions.metadata, ["schema"])}='tedix.decision-capture.v1' AND ${jsonRead(db, workInteractions.metadata, ["triage", "status"])} ${coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`} 'ok')`;
-	const legacyProposal = sql`(${jsonRead(db, workInteractions.metadata, ["schema"])}='tedix.work-proposal.v1' AND ${workInteractions.expiresAt} IS NULL AND ${interactionDay(db, workInteractions.createdAt)}<=${interactionDay(db, sql`${p.now}`)}-14)`;
-	const obsolete = sql`(${staleHandoff} OR (${workHandoff} AND ${passedExpiry}) OR (${unanswered} AND (${staleLaneReminder(db, p.now)} OR ${passedExpiry} OR ${staleCoordination} OR ${staleAsk} OR ${terminalWork} OR ${triageUnavailable} OR ${legacyProposal})))`;
+	const obsolete = sql`(${staleHandoff} OR (${workHandoff} AND ${passedExpiry}) OR (${unanswered} AND (${staleLaneReminder(db, p.now)} OR ${passedExpiry} OR ${staleCoordination} OR ${staleAsk} OR ${terminalWork} OR ${triageUnavailable})))`;
 	for (const org of orgs) {
 		if (writes + 2 > budget) break;
 		const checkpointId = `${EXPIRY_SCAN}:${org.id}`;
@@ -326,8 +324,7 @@ export async function sweepObsoleteWorkInteractions(
                     WHEN ${terminalWork} THEN 'work_closed'
                     WHEN ${staleCoordination} THEN 'coordination_stale'
                     WHEN ${workHandoff} THEN 'handoff_idle'
-                    WHEN ${staleAsk} THEN 'request_unanswered'
-                    ELSE 'proposal_unanswered' END`.as("obsolete_cause"),
+                    ELSE 'request_unanswered' END`.as("obsolete_cause"),
 			})
 			.from(workInteractions)
 			.where(

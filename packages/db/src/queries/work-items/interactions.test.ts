@@ -893,7 +893,7 @@ describe("obsolete Work interactions", () => {
 		);
 		expect((await sweep(f, "2026-08-21T12:01:00.000Z")).expired).toBe(4);
 	});
-	it("expires due proposals and legacy unanswered proposals after fourteen days", async () => {
+	it("expires due proposals", async () => {
 		const f = sweepFixture();
 		const { sqlite } = f;
 		const metadata = JSON.stringify({ schema: "tedix.work-proposal.v1" });
@@ -902,17 +902,7 @@ describe("obsolete Work interactions", () => {
 				"UPDATE work_interactions SET kind='handoff',metadata=?,expires_at=? WHERE id='mine'",
 			)
 			.run(metadata, NOW);
-		sqlite
-			.prepare(
-				"UPDATE work_interactions SET kind='handoff',metadata=?,created_at=? WHERE id='other-target'",
-			)
-			.run(metadata, "2026-08-07T12:00:00.000Z");
-		sqlite
-			.prepare(
-				"UPDATE work_interactions SET kind='handoff',metadata=?,created_at=? WHERE id='other-type'",
-			)
-			.run(metadata, "2026-08-07T12:00:00.001Z");
-		expect((await sweep(f)).expired).toBe(3);
+		expect((await sweep(f)).expired).toBe(1);
 		const open = await listWorkInteractionInbox(f.db, {
 			orgId: "org",
 			states: ["open"],

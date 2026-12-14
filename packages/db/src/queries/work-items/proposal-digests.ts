@@ -1,6 +1,6 @@
 import { and, asc, eq, or, sql, type SQLWrapper } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { organizations } from "../../schema/organizations";
 import { workInteractions } from "../../schema/work-factory";
@@ -75,7 +75,7 @@ export function buildRetireDecidedProposalDigestsStatement(
 	);
 }
 
-/** Rebuild legacy cards without member IDs and catch decisions that race delivery. */
+/** Rebuild cards whose member Work was decided while the digest was being delivered. */
 export async function retireStaleProposalDigests(
 	db: DbQueryClient,
 	now: string,
@@ -97,11 +97,10 @@ export async function retireStaleProposalDigests(
 				eq(cards.orgId, orgs.id),
 				eq(cards.status, "open"),
 				isProposalDigest(db),
-				sql`(COALESCE(${jsonType(db, cards.metadata, ["proposalWorkItemIds"])}, '') <> 'array'
-				OR EXISTS (SELECT 1 FROM ${members} AS member
+				sql`EXISTS (SELECT 1 FROM ${members} AS member
 					WHERE NOT EXISTS (SELECT 1 FROM ${items}
 						WHERE ${items.orgId} = ${cards.orgId}
-						AND ${items.id} = member.value AND ${items.disposition} = 'proposed')))`,
+						AND ${items.id} = member.value AND ${items.disposition} = 'proposed'))`,
 			),
 		)
 		.orderBy(asc(cards.createdAt), asc(cards.id))
