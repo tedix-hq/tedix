@@ -46,12 +46,14 @@ it("reads OpenCode 2 usage for every assistant step in the marked turn", () => {
 			{ type: "user", text: `New prompt\n${tag}` },
 			toolStep,
 			{ type: "synthetic", text: "Continue" },
+			{ type: "system", text: "Instructions updated" },
 			{
 				type: "assistant",
 				model: { providerID: "anthropic", id: "claude-opus-5-5" },
 				content: [{ type: "text", text: "Done" }],
 				tokens: { input: 8, output: 12 },
 			},
+			{ type: "idle", outcome: "succeeded" },
 		],
 	};
 	expect(openCodeExportUsage(exported, id, marker)).toEqual([

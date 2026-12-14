@@ -174,7 +174,9 @@ export function openCodeExportUsage(
 					? samples.reverse()
 					: undefined
 				: undefined;
-		if (!legacy && role === "synthetic") continue;
+		// OpenCode 2 interleaves synthetic, system and idle entries with the
+		// turn's assistant messages; only the user prompt ends the turn.
+		if (!legacy && role !== "assistant") continue;
 		if (role !== "assistant") return;
 		// OpenCode 1 stores usage on step-finish parts. OpenCode 2 stores it
 		// on each assistant message, including messages that only call tools.
