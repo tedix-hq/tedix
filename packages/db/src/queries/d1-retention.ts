@@ -68,6 +68,7 @@ import {
 } from "../schema/site-reconciliation";
 import { tediCallCosts, tediUsageEvents } from "../schema/tedis";
 import { workflowRunLedger } from "../schema/workflow-runs";
+import { EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS } from "./external-agent-identity/attribution";
 
 /** Rows the backlog estimate samples for the average row size. */
 const D1_RETENTION_SAMPLE_ROWS = 50;
@@ -110,13 +111,6 @@ function spec(
 		logsDb: LOGS_DB_TABLE_NAMES.has(tableName),
 	};
 }
-
-/**
- * Floor for attribution moves. The attribution writers look in the logs
- * database before inserting a row at least this old (minus a day of clock
- * slack), so a replay of a moved row is answered from its copy.
- */
-const EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS = 7;
 
 /**
  * Tables the engine may touch. Reference guards must prevent foreign-key

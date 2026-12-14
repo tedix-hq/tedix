@@ -957,6 +957,91 @@ describe("external-agent identity", () => {
 		).toEqual([]);
 	});
 
+	it("reads only the log partitions that can hold a new MCP receipt", async () => {
+		const db = fixture();
+		const actor = await principal(db);
+		const session = await openExternalAgentSession(db, sessionInput(actor.id));
+		const daysAgo = (days: number) =>
+			new Date(Date.now() - days * 86_400_000).toISOString();
+		await recordExternalAgentMcpCredential(db, {
+			id: "credential",
+			organizationId: ORG,
+			principalId: actor.id,
+			sessionId: session.id,
+			clientRecordId: "gateway-client",
+			mcpServerId: "gateway",
+			mcpServerUrl: "https://gateway.example/mcp",
+			issuedAt: NOW,
+			expiresAt: daysAgo(-1),
+		});
+		const reads: Record<string, number> = {};
+		function partition(id: string, state: string, toTs: string | null) {
+			const sqlite = new DatabaseSync(":memory:");
+			sqlite.exec(renderLogsDbSchema());
+			sqlite
+				.prepare("INSERT INTO log_partition VALUES (?, ?, ?, ?, ?)")
+				.run(id, state, daysAgo(30), toTs, daysAgo(30));
+			return createD1Facade(sqlite, {
+				onPrepare: (query) => {
+					if (
+						/^\s*select/i.test(query) &&
+						query.includes('"external_agent_attributions"')
+					)
+						reads[id] = (reads[id] ?? 0) + 1;
+				},
+			});
+		}
+		configureLogStore(db, {
+			LOGS_DB: partition("active", "active", null),
+			LOGS_DB_1: partition("recent", "sealed", daysAgo(0)),
+			LOGS_DB_2: partition("old", "sealed", daysAgo(3)),
+		});
+		const input = {
+			id: "receipt",
+			organizationId: ORG,
+			principalId: actor.id,
+			sessionId: session.id,
+			clientRecordId: "gateway-client",
+			targetId: "call",
+			occurredAt: daysAgo(0),
+		};
+
+		const receipt = await recordVerifiedExternalAgentMcpExecution(
+			db,
+			input,
+			true,
+		);
+		expect(reads).toEqual({ recent: 1 });
+
+		expect(
+			await recordVerifiedExternalAgentMcpExecution(
+				db,
+				{ ...input, id: "retry" },
+				true,
+			),
+		).toEqual(receipt);
+		await expect(
+			recordVerifiedExternalAgentMcpExecution(
+				db,
+				{ ...input, id: "other", metadata: { changed: true } },
+				true,
+			),
+		).rejects.toMatchObject({ reason: "binding_conflict" });
+
+		for (const key of Object.keys(reads)) delete reads[key];
+		await recordVerifiedExternalAgentMcpExecution(
+			db,
+			{
+				...input,
+				id: "stale",
+				targetId: "stale-call",
+				occurredAt: daysAgo(10),
+			},
+			true,
+		);
+		expect(reads).toEqual({ recent: 1, old: 1 });
+	});
+
 	it("revokes MCP authorization immediately but preserves historical execution proof", async () => {
 		const db = fixture();
 		const actor = await principal(db);

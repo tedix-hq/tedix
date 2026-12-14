@@ -8,6 +8,7 @@ import {
 	externalAgentAttributions as d1ExternalAgentAttributions,
 } from "../../schema/external-agent-identity";
 import { logCoreMcpAttributionKeys, logPartition } from "../../schema/logs-db";
+import { readLogPartition } from "../log-partitions";
 
 export function stableAttributionJson(value: unknown): string {
 	if (Array.isArray(value)) {
@@ -70,6 +71,68 @@ export function readExternalAgentAttributionByKey(
 		(table) => attributionKeyWhere(table, key),
 		key.targetType === "mcp_execution",
 	);
+}
+
+/**
+ * Retention moves a receipt out of core only once it is at least this many
+ * days old, and always copies it into a logs partition first.
+ */
+export const EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS = 7;
+
+const DAY_MS = 86_400_000;
+
+async function partitionMayHoldReceipt(
+	store: DbClient,
+	occurredAtMs: number,
+): Promise<boolean> {
+	try {
+		const partition = await readLogPartition(store);
+		if (partition?.state !== "sealed" || partition.toTs === null) return true;
+		// A receipt is written while its partition is active, at or after its
+		// occurrence. Allow a day of clock slack.
+		return Date.parse(partition.toTs) >= occurredAtMs - DAY_MS;
+	} catch {
+		return true;
+	}
+}
+
+/**
+ * Look for an existing MCP receipt before a write. Core is always read. A
+ * logs partition is read only when it can hold the receipt: for an occurrence
+ * newer than the retention floor, no row has been moved, so a partition sealed
+ * before the occurrence cannot hold it. `skip` names the active partition the
+ * caller's own conflict-checked insert already covers.
+ */
+export async function readExternalAgentMcpAttributionBeforeWrite(
+	db: DbClient,
+	key: AttributionKey,
+	occurredAt: string,
+	skip?: DbClient,
+): Promise<ExternalAgentAttribution | undefined> {
+	const read = (store: DbClient) => {
+		const table = coreTable(store, d1ExternalAgentAttributions);
+		return store
+			.select()
+			.from(table)
+			.where(attributionKeyWhere(table, key))
+			.limit(1);
+	};
+	const [core] = await read(db);
+	if (core) return core;
+	const occurredAtMs = Date.parse(occurredAt);
+	const recent =
+		Number.isFinite(occurredAtMs) &&
+		occurredAtMs >
+			Date.now() - (EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS - 1) * DAY_MS;
+	const pages = await Promise.all(
+		(getLogStores(db)?.partitions ?? []).map(async ({ db: store }) => {
+			if (store === skip) return [];
+			if (recent && !(await partitionMayHoldReceipt(store, occurredAtMs)))
+				return [];
+			return read(store);
+		}),
+	);
+	return pages.find(([row]) => row)?.[0];
 }
 
 export function readExternalAgentAttributionById(

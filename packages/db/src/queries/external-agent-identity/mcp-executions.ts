@@ -3,7 +3,7 @@ import { coreTable } from "../../core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import type { DbClient } from "../../client";
+import { getLogStores, type DbClient } from "../../client";
 import {
 	type ExternalAgentAttribution,
 	externalAgentAttributions as d1ExternalAgentAttributions,
@@ -13,6 +13,7 @@ import {
 import {
 	insertMcpAttributionInLogs,
 	readExternalAgentAttributionByKey,
+	readExternalAgentMcpAttributionBeforeWrite,
 	requireMcpAttributionLogs,
 	reserveCoreMcpAttributionKey,
 	stableAttributionJson,
@@ -119,7 +120,15 @@ export async function recordVerifiedExternalAgentMcpExecution(
 			.returning();
 		return inserted;
 	};
-	let existing = await readExternalAgentAttributionByKey(db, key);
+	// A routed insert is conflict-checked on the active partition itself, so
+	// the pre-read skips it. A conflict or an empty insert falls back to the
+	// full read below.
+	let existing = await readExternalAgentMcpAttributionBeforeWrite(
+		db,
+		key,
+		input.occurredAt,
+		routeMcpToLogs ? getLogStores(db)?.logs : undefined,
+	);
 	if (!existing) {
 		let routed = false;
 		if (!routeMcpToLogs) {
