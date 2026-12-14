@@ -1,5 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import {
@@ -8,6 +8,7 @@ import {
 	readFileSync,
 	realpathSync,
 	renameSync,
+	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
@@ -595,7 +596,7 @@ export async function cleanupLaneWorktree(
 		// A lock someone else placed keeps its registration.
 		if (registered?.lock === `locked ${LANE_WORKTREE_LOCK_REASON}`)
 			await run(source, ["worktree", "unlock", canonicalPath(destination)]);
-		await withLaneWorktreeLock(source, () =>
+		await withLaneWorktreeLock(source, "worktree prune", () =>
 			run(source, ["worktree", "prune"]),
 		);
 		return true;
@@ -628,7 +629,7 @@ export async function cleanupLaneWorktree(
 		}
 		await rm(destination, { recursive: true, force: true });
 		// The registration of a half-deleted checkout may outlive its folder.
-		await withLaneWorktreeLock(source, () =>
+		await withLaneWorktreeLock(source, "worktree prune", () =>
 			run(source, ["worktree", "prune"]),
 		);
 		return true;
@@ -753,7 +754,9 @@ export async function cleanupLaneWorktree(
 		refused("removing the checkout folder failed");
 		return false;
 	}
-	await withLaneWorktreeLock(source, () => run(source, ["worktree", "prune"]));
+	await withLaneWorktreeLock(source, "worktree prune", () =>
+		run(source, ["worktree", "prune"]),
+	);
 	return true;
 }
 
@@ -878,19 +881,90 @@ function gitCommonDir(repo: string): Promise<string> {
 	]);
 }
 
+const LOCK_HOLDER_FILE = "holder";
+
+/** Who holds a Git directory lock, as written by the holder. */
+interface LockHolder {
+	pid: number;
+	operation: string;
+	startedAt: string;
+}
+
+function readLockHolder(lockDir: string): LockHolder | undefined {
+	try {
+		const holder = JSON.parse(
+			readFileSync(join(lockDir, LOCK_HOLDER_FILE), "utf8"),
+		);
+		return isRecord(holder) &&
+			typeof holder.pid === "number" &&
+			typeof holder.operation === "string" &&
+			typeof holder.startedAt === "string"
+			? (holder as unknown as LockHolder)
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function processAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+function describeLockHolder(holder: LockHolder): string {
+	return `pid ${holder.pid} ${holder.operation} since ${holder.startedAt}`;
+}
+
+/** Reports a lock wait and, if another process held it, the longest holder seen. */
+type LockWaited = (ms: number, holder?: string) => void;
+
 async function withGitDirLock<T>(
 	source: string,
 	name: string,
+	operationName: string,
 	operation: () => Promise<T>,
-	waited?: (ms: number) => void,
+	waited?: LockWaited,
 ): Promise<T> {
-	const lock = beginFileLock(join(await gitCommonDir(source), name));
+	const lockDir = join(await gitCommonDir(source), name);
+	const lock = beginFileLock(lockDir);
 	const started = Date.now();
+	let blocker: LockHolder | undefined;
+	const holderPath = join(lockDir, LOCK_HOLDER_FILE);
+	let record: string | undefined;
 	try {
-		while (!lock.ready()) await sleep(50);
-		waited?.(Date.now() - started);
+		while (!lock.ready()) {
+			const holder = readLockHolder(lockDir);
+			// A record left by a crashed holder names nobody.
+			if (
+				holder &&
+				(!blocker || holder.startedAt < blocker.startedAt) &&
+				processAlive(holder.pid)
+			)
+				blocker = holder;
+			await sleep(50);
+		}
+		record = JSON.stringify({
+			pid: process.pid,
+			operation: operationName,
+			startedAt: new Date().toISOString(),
+		} satisfies LockHolder);
+		writeFileSync(holderPath, `${record}\n`, { mode: 0o600 });
+		waited?.(
+			Date.now() - started,
+			blocker ? describeLockHolder(blocker) : undefined,
+		);
 		return await operation();
 	} finally {
+		try {
+			if (record && readFileSync(holderPath, "utf8").trim() === record)
+				rmSync(holderPath, { force: true });
+		} catch {
+			// A missing holder record needs no cleanup.
+		}
 		lock.release();
 	}
 }
@@ -899,10 +973,17 @@ async function withGitDirLock<T>(
 // Coordinate add and prune across dispatcher processes sharing one repository.
 function withLaneWorktreeLock<T>(
 	source: string,
+	operationName: string,
 	operation: () => Promise<T>,
-	waited?: (ms: number) => void,
+	waited?: LockWaited,
 ): Promise<T> {
-	return withGitDirLock(source, "tedix-worktree-lock", operation, waited);
+	return withGitDirLock(
+		source,
+		"tedix-worktree-lock",
+		operationName,
+		operation,
+		waited,
+	);
 }
 
 // Refreshing the shared checkout rewrites its index under index.lock; an
@@ -911,10 +992,102 @@ function withLaneWorktreeLock<T>(
 // waits its turn; a real Git error or someone else's index.lock still fails.
 function withLaneSourceLock<T>(
 	source: string,
+	operationName: string,
 	operation: () => Promise<T>,
-	waited?: (ms: number) => void,
+	waited?: LockWaited,
 ): Promise<T> {
-	return withGitDirLock(source, "tedix-source-lock", operation, waited);
+	return withGitDirLock(
+		source,
+		"tedix-source-lock",
+		operationName,
+		operation,
+		waited,
+	);
+}
+
+/**
+ * Fetch and merge start Git's automatic gc and maintenance in the foreground,
+ * and a repack of the shared source held the source lock for over 30 minutes
+ * while every run setup waited. Commands under the source lock never start
+ * it; `startSourceMaintenance` runs it after the lock is released.
+ */
+const NO_AUTO_MAINTENANCE = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+const SOURCE_LOCK_GIT_TIMEOUT_MS = 60_000;
+
+/**
+ * Runs one Git command under the source lock. On timeout the whole process
+ * group is killed: killing only `git` leaves a child holding its output
+ * pipes, and the command would not return until that child exits.
+ */
+function sourceLockGit(repo: string, args: string[]): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const child = spawn("git", ["-C", repo, ...NO_AUTO_MAINTENANCE, ...args], {
+			detached: true,
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		let stdout = "";
+		let stderr = "";
+		let timedOut = false;
+		child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+			stdout += chunk;
+		});
+		child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+			stderr += chunk;
+		});
+		const timer = setTimeout(() => {
+			timedOut = true;
+			try {
+				if (child.pid) process.kill(-child.pid, "SIGKILL");
+			} catch {
+				child.kill("SIGKILL");
+			}
+		}, SOURCE_LOCK_GIT_TIMEOUT_MS);
+		child.on("error", (error) => {
+			clearTimeout(timer);
+			reject(error);
+		});
+		child.on("close", (code) => {
+			clearTimeout(timer);
+			if (timedOut)
+				reject(
+					new Error(
+						`git ${args[0]} timed out after ${SOURCE_LOCK_GIT_TIMEOUT_MS / 1000} s under the source lock`,
+					),
+				);
+			else if (code !== 0)
+				reject(
+					new Error(`Command failed: git ${args.join(" ")}\n${stderr.trim()}`),
+				);
+			else resolve(stdout.trim());
+		});
+	});
+}
+
+const SOURCE_MAINTENANCE_INTERVAL_MS = 60 * 60_000;
+const SOURCE_MAINTENANCE_STAMP = "tedix-maintenance-started";
+
+/**
+ * Starts `git maintenance run --auto` in the background at most hourly per
+ * repository. It holds no Tedix lock and nobody waits for it.
+ */
+async function startSourceMaintenance(repo: string): Promise<void> {
+	try {
+		const stamp = join(await gitCommonDir(repo), SOURCE_MAINTENANCE_STAMP);
+		try {
+			const age = Date.now() - statSync(stamp).mtimeMs;
+			if (age >= 0 && age < SOURCE_MAINTENANCE_INTERVAL_MS) return;
+		} catch {
+			// No stamp yet: maintenance has not been started here.
+		}
+		writeFileSync(stamp, `${new Date().toISOString()}\n`);
+		spawn("git", ["-C", repo, "maintenance", "run", "--auto", "--quiet"], {
+			detached: true,
+			stdio: "ignore",
+			env: detachedGitEnv(),
+		}).unref();
+	} catch {
+		// Skipped maintenance is retried after a later fetch.
+	}
 }
 
 // Run checkouts share refs/remotes/origin/main with the dispatcher's source
@@ -933,7 +1106,10 @@ export async function fetchOriginMain(
 	];
 	for (let attempt = 0; ; attempt++) {
 		try {
-			await withLaneSourceLock(repo, () => gitOutput(repo, args));
+			await withLaneSourceLock(repo, "fetch origin/main", () =>
+				sourceLockGit(repo, args),
+			);
+			void startSourceMaintenance(repo);
 			return;
 		} catch (error) {
 			if (attempt >= 3 || !/cannot lock ref/i.test(String(error))) throw error;
@@ -955,12 +1131,13 @@ async function addLaneWorktree(
 	destination: string,
 	head: string,
 	timeoutMs: number,
-	waited?: (ms: number) => void,
+	waited?: LockWaited,
 ) {
 	const staging = join(dirname(destination), `lane-${randomUUID()}`);
 	try {
 		await withLaneWorktreeLock(
 			source,
+			"worktree add",
 			() =>
 				gitOutput(source, [
 					"worktree",
@@ -983,6 +1160,7 @@ async function addLaneWorktree(
 		);
 		await withLaneWorktreeLock(
 			source,
+			"worktree move",
 			() =>
 				gitOutput(source, [
 					"worktree",
@@ -1029,6 +1207,8 @@ interface LaneMainRefresh {
 	head: string;
 	fetched: boolean;
 	sourceWaitMs: number;
+	/** The longest holder of the source lock while this refresh waited. */
+	sourceHolder?: string;
 }
 
 /** Reports how one checkout preparation waited on the shared Git locks. */
@@ -1047,7 +1227,12 @@ async function fetchLaneMain(source: string): Promise<LaneMainRefresh> {
 	}
 	const result = await refresh;
 	return joined
-		? { head: result.head, fetched: false, sourceWaitMs: Date.now() - started }
+		? {
+				head: result.head,
+				fetched: false,
+				sourceWaitMs: Date.now() - started,
+				sourceHolder: result.sourceHolder,
+			}
 		: result;
 }
 
@@ -1067,14 +1252,21 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 	if (recent())
 		return { head: await current(), fetched: false, sourceWaitMs: 0 };
 	let sourceWaitMs = 0;
-	return withLaneSourceLock(
+	let sourceHolder: string | undefined;
+	const refresh = await withLaneSourceLock(
 		source,
-		async () => {
+		"fetch and merge origin/main",
+		async (): Promise<LaneMainRefresh> => {
 			if (recent())
-				return { head: await current(), fetched: false, sourceWaitMs };
+				return {
+					head: await current(),
+					fetched: false,
+					sourceWaitMs,
+					sourceHolder,
+				};
 			const originMain = ["origin", "refs/heads/main:refs/remotes/origin/main"];
 			try {
-				await gitOutput(source, ["fetch", ...originMain]);
+				await sourceLockGit(source, ["fetch", ...originMain]);
 			} catch (error) {
 				if (
 					!/^fatal: (?:pack has \d+ unresolved deltas?|unresolved deltas left after unpacking)$/m.test(
@@ -1083,7 +1275,7 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 				)
 					throw error;
 				// A full pack can restore a delta base that negotiation assumed we had.
-				await gitOutput(source, [
+				await sourceLockGit(source, [
 					"fetch",
 					"--refetch",
 					"--no-auto-maintenance",
@@ -1095,7 +1287,7 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 			}
 			const fetched = await current();
 			if (
-				!(await gitOutput(source, ["status", "--porcelain"])) &&
+				!(await sourceLockGit(source, ["status", "--porcelain"])) &&
 				(await gitSucceeds(source, [
 					"merge-base",
 					"--is-ancestor",
@@ -1103,14 +1295,17 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 					fetched,
 				]))
 			)
-				await gitOutput(source, ["merge", "--ff-only", fetched]);
+				await sourceLockGit(source, ["merge", "--ff-only", fetched]);
 			writeFileSync(stamp, `${fetched}\n`);
-			return { head: fetched, fetched: true, sourceWaitMs };
+			return { head: fetched, fetched: true, sourceWaitMs, sourceHolder };
 		},
-		(ms) => {
+		(ms, holder) => {
 			sourceWaitMs = ms;
+			sourceHolder = holder;
 		},
 	);
+	if (refresh.fetched) void startSourceMaintenance(source);
+	return refresh;
 }
 
 function logLaneCheckout(
@@ -1121,7 +1316,7 @@ function logLaneCheckout(
 ) {
 	const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 	log?.(
-		`origin/main ${refresh.fetched ? "fetched" : "reused"} after ${seconds(refresh.sourceWaitMs)} waiting for the source lock; ${seconds(worktreeWaitMs)} waiting for the worktree lock; ready in ${seconds(Date.now() - started)}`,
+		`origin/main ${refresh.fetched ? "fetched" : "reused"} after ${seconds(refresh.sourceWaitMs)} waiting for the source lock${refresh.sourceHolder ? ` (held by ${refresh.sourceHolder})` : ""}; ${seconds(worktreeWaitMs)} waiting for the worktree lock; ready in ${seconds(Date.now() - started)}`,
 	);
 }
 
@@ -1180,7 +1375,12 @@ export async function provisionLaneWorktree(
 	const waited = (ms: number) => {
 		worktreeWaitMs += ms;
 	};
-	await withLaneWorktreeLock(source, () => pruneLaneWorktrees(source), waited);
+	await withLaneWorktreeLock(
+		source,
+		"worktree prune",
+		() => pruneLaneWorktrees(source),
+		waited,
+	);
 	const registered = new Set(
 		(await gitOutput(source, ["worktree", "list", "--porcelain", "-z"]))
 			.split("\0")
