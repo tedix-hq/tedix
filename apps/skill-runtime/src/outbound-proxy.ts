@@ -26,6 +26,11 @@
  * credential header. Any other host the tenant reaches is forwarded
  * unmodified (the skill already opted into `network: true`), so this proxy
  * never leaks a platform key to an arbitrary destination.
+ *
+ * Who pays a Google model call comes from the organization's Providers
+ * (apps/api `admitSkillMediaProvider`): its own Google key runs the call on
+ * the Gemini API and is recorded against that key; otherwise Tedix's Vertex
+ * project runs it, under the platform Vertex budget and ledger.
  */
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { SkillRuntimeEnv } from "./env";
@@ -45,6 +50,12 @@ import {
 	type VertexCallMeta,
 	type OutboundProviderHost,
 } from "./outbound-provider-handlers";
+import type { GoogleRoute, TenantGoogleRoute } from "./google-provider-route";
+import type {
+	SkillMediaKeyUsage,
+	SkillMediaProviderAdmission,
+	SkillMediaProviderAdmissionInput,
+} from "@tedix/api-contract/schemas/skill-media-provider";
 import {
 	buildVertexCallCostRow,
 	getProviderSpendWindowTotals,
@@ -84,6 +95,27 @@ export interface OutboundProxyProps {
 }
 
 const VIDEO_ASSET_IMPORT_ORIGIN = "https://video-assets.tedix.internal";
+
+/** The apps/api InternalEntrypoint methods this proxy calls. */
+type ApiService = {
+	admitSkillMediaProvider(
+		input: SkillMediaProviderAdmissionInput,
+	): Promise<SkillMediaProviderAdmission>;
+	recordSkillMediaKeyUsage(usage: SkillMediaKeyUsage): Promise<void>;
+	recordCallCostTelemetry(points: CallCostAnalyticsEvent[]): Promise<void>;
+};
+
+/** `usageMetadata` token counts of a JSON response, read from a clone. */
+async function responseUsageTokens(upstream: Response) {
+	try {
+		const body = (await upstream.clone().json()) as {
+			usageMetadata?: unknown;
+		} | null;
+		return vertexUsageTokens(body?.usageMetadata);
+	} catch {
+		return undefined;
+	}
+}
 
 export class OutboundProxy extends WorkerEntrypoint<
 	SkillRuntimeEnv,
@@ -213,14 +245,7 @@ export class OutboundProxy extends WorkerEntrypoint<
 				// This worker holds no Analytics Engine binding, so the matching
 				// cost datapoints go through the api's internal entrypoint — same
 				// fire-and-forget contract as the ledger write around it.
-				const api = this.env.API_SERVICE as unknown as
-					| {
-							recordCallCostTelemetry(
-								points: CallCostAnalyticsEvent[],
-							): Promise<void>;
-					  }
-					| undefined;
-				await api?.recordCallCostTelemetry(
+				await this.api()?.recordCallCostTelemetry(
 					inserted.map(callCostAnalyticsEvent),
 				);
 			}
@@ -244,23 +269,9 @@ export class OutboundProxy extends WorkerEntrypoint<
 		const startedAt = Date.now();
 		const upstream = await fetchHttpOnly(request);
 		const ledger = (async () => {
-			let tokens:
-				| {
-						inputTokens: number | null;
-						outputTokens: number | null;
-						totalTokens: number | null;
-				  }
-				| undefined;
-			if (meta.extractUsageTokens) {
-				try {
-					const body = (await upstream.clone().json()) as {
-						usageMetadata?: unknown;
-					} | null;
-					tokens = vertexUsageTokens(body?.usageMetadata);
-				} catch {
-					tokens = undefined;
-				}
-			}
+			const tokens = meta.extractUsageTokens
+				? await responseUsageTokens(upstream)
+				: undefined;
 			this.recordVertexCall({
 				source: `vertex-direct:${meta.source}`,
 				model: meta.model,
@@ -279,6 +290,98 @@ export class OutboundProxy extends WorkerEntrypoint<
 		return upstream;
 	}
 
+	private api(): ApiService | undefined {
+		return this.env.API_SERVICE as unknown as ApiService | undefined;
+	}
+
+	/**
+	 * Ask apps/api who pays this Google model call. Local runs and unit tests
+	 * have no API binding: an unpinned call then runs on Tedix's Vertex.
+	 */
+	private async admitGoogle(
+		model: string,
+		pin?: string | null,
+	): Promise<GoogleRoute | Response> {
+		const organizationId = this.ctx.props?.organizationId;
+		const api = this.api();
+		if (!api || !organizationId)
+			return pin
+				? Response.json(
+						{ error: "Provider admission is unavailable" },
+						{ status: 503 },
+					)
+				: { payer: "tedix" };
+		let decision: SkillMediaProviderAdmission;
+		try {
+			decision = await api.admitSkillMediaProvider({
+				organizationId,
+				model,
+				pin: pin ?? null,
+			});
+		} catch (error) {
+			console.warn("skill media provider admission failed", error);
+			return Response.json(
+				{ error: "Provider admission is unavailable; try again" },
+				{ status: 503 },
+			);
+		}
+		if (!decision.allowed)
+			return Response.json(
+				{ error: decision.message, code: decision.code },
+				{ status: 403 },
+			);
+		return decision.payer === "tenant"
+			? {
+					payer: "tenant",
+					providerKeyId: decision.providerKeyId,
+					apiKey: decision.apiKey,
+				}
+			: { payer: "tedix" };
+	}
+
+	/**
+	 * Send a call the organization's own Google key pays. It is outside the
+	 * platform Vertex budget; its ledger row goes to apps/api, which prices it
+	 * and counts it against that key's spend limit.
+	 */
+	private async callOwnKey(
+		route: TenantGoogleRoute,
+		request: Request,
+		meta: VertexCallMeta,
+	): Promise<Response> {
+		const startedAt = Date.now();
+		const upstream = await fetchHttpOnly(request);
+		if (meta.operationRead) return upstream;
+		const props = this.ctx.props ?? {};
+		const ledger = (async () => {
+			const tokens = meta.extractUsageTokens
+				? await responseUsageTokens(upstream)
+				: undefined;
+			await this.api()?.recordSkillMediaKeyUsage({
+				organizationId: props.organizationId ?? "",
+				providerKeyId: route.providerKeyId,
+				model: meta.model,
+				tediId: props.tediId ?? null,
+				runId: props.runId ?? null,
+				workItemId: props.workItemId ?? null,
+				success: upstream.ok,
+				callDurationMs: Date.now() - startedAt,
+				tokens: tokens && {
+					inputTokens: tokens.inputTokens,
+					outputTokens: tokens.outputTokens,
+				},
+				usageKind: meta.usageKind ?? null,
+				usageUnit: meta.usageUnit ?? null,
+				usageQuantity: meta.usageQuantity ?? null,
+			});
+		})().catch((error) => {
+			// Ledger evidence must degrade, never fail the tenant's call.
+			console.warn("own-key skill ledger write failed", error);
+		});
+		this.ctx.waitUntil?.(ledger);
+		return upstream;
+	}
+
 	private async dispatchRequest(request: Request): Promise<Response> {
 		const props = this.ctx.props ?? {};
 		const provider: OutboundProviderHost = {
@@ -287,6 +390,9 @@ export class OutboundProxy extends WorkerEntrypoint<
 			callVertex: (request, meta) => this.callVertex(request, meta),
 			assertVertexDailyBudget: (surface) =>
 				this.assertVertexDailyBudget(surface),
+			admitGoogle: (model, pin) => this.admitGoogle(model, pin),
+			callOwnKey: (route, request, meta) =>
+				this.callOwnKey(route, request, meta),
 		};
 		let url: URL;
 		try {
@@ -359,11 +465,9 @@ export class OutboundProxy extends WorkerEntrypoint<
 		// Google Gemini, via either backend:
 		//  - Vertex AI (`aiplatform.googleapis.com`, incl. regional
 		//    `{region}-aiplatform.googleapis.com`) — bills to the GCP project's
-		//    Cloud billing account, so Google Cloud / startup credits apply.
-		//    This is the path Tedix uses.
-		//  - AI Studio (`generativelanguage.googleapis.com`) — separate prepay
-		//    pool; kept for completeness.
-		// Inject the platform key as `x-goog-api-key` unless the tenant set one.
+		//    Cloud billing account. Tedix-paid calls run here.
+		//  - Gemini API (`generativelanguage.googleapis.com`) — where an
+		//    organization's own Google key from Providers runs its calls.
 		const isVertex = isVertexHost(host);
 		const isAiStudio = hostMatches(host, "generativelanguage.googleapis.com");
 		if (isVertex || isAiStudio) {

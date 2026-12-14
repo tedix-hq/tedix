@@ -41,7 +41,16 @@ import {
 	videoAssetKey,
 	fetchHttpOnly,
 } from "./outbound-helpers";
-import { isVertexInferenceCall, isVertexRegionalHost } from "./vertex-host";
+import { googleModelCall, isVertexRegionalHost } from "./vertex-host";
+import {
+	GEMINI_API_ORIGIN,
+	geminiModelUrl,
+	geminiOperationVideoUri,
+	pinOperation,
+	readOperation,
+	type GoogleRoute,
+	type TenantGoogleRoute,
+} from "./google-provider-route";
 import {
 	assertVertexRequestSize,
 	vertexModelFromPath,
@@ -56,6 +65,8 @@ export interface VertexCallMeta {
 	usageUnit?: string;
 	usageQuantity?: number;
 	extractUsageTokens?: boolean;
+	/** Reads an operation's state: an own key's ledger leaves it out. */
+	operationRead?: boolean;
 }
 
 export interface OutboundProviderHost {
@@ -63,7 +74,84 @@ export interface OutboundProviderHost {
 	env: Pick<SkillRuntimeEnv, "VIDEO_BUCKET">;
 	callVertex(request: Request, meta: VertexCallMeta): Promise<Response>;
 	assertVertexDailyBudget(surface: string): Promise<void>;
+	/**
+	 * Who pays this Google model call, from the organization's Providers. A
+	 * pin keeps a poll or import on the key its operation started on. A
+	 * refusal comes back as the Response to return.
+	 */
+	admitGoogle(
+		model: string,
+		pin?: string | null,
+	): Promise<GoogleRoute | Response>;
+	/** Send a call the organization's own Google key pays and record it. */
+	callOwnKey(
+		route: TenantGoogleRoute,
+		request: Request,
+		meta: VertexCallMeta,
+	): Promise<Response>;
 }
+
+const vertexUnavailable = () =>
+	Response.json(
+		{ error: "configured Vertex credentials required" },
+		{ status: 503 },
+	);
+
+/** Whether Tedix's Vertex project can run a Tedix-paid media call. */
+function vertexReady(props: OutboundProxyProps): boolean {
+	return Boolean(props.googleServiceAccountKey && props.vertexVideoEndpoint);
+}
+
+/** The same, for a call that must reach a regional Vertex host. */
+function regionalVertexReady(props: OutboundProxyProps, url: string): boolean {
+	try {
+		return vertexReady(props) && isVertexRegionalHost(new URL(url).hostname);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Send one media model call the way admission chose: on Tedix's Vertex
+ * project at `vertexUrl`, or on the Gemini API with the organization's key.
+ */
+async function sendGoogleModel(
+	host: OutboundProviderHost,
+	route: GoogleRoute,
+	call: { model: string; method: string; body: unknown; vertexUrl: string },
+	meta: VertexCallMeta,
+): Promise<Response> {
+	if (route.payer === "tenant")
+		return host.callOwnKey(
+			route,
+			new Request(geminiModelUrl(call.model, call.method), {
+				method: "POST",
+				headers: {
+					"x-goog-api-key": route.apiKey,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify(call.body),
+				redirect: "manual",
+			}),
+			meta,
+		);
+	return host.callVertex(
+		new Request(call.vertexUrl, {
+			method: "POST",
+			headers: {
+				authorization: `Bearer ${await getGoogleAccessToken(host.props.googleServiceAccountKey!)}`,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify(call.body),
+			redirect: "manual",
+		}),
+		meta,
+	);
+}
+
+/** The Vertex model collection of the configured media endpoint. */
+const vertexModels = (props: OutboundProxyProps) =>
+	(props.vertexVideoEndpoint ?? "").replace(/\/models\/?$/, "/models");
 
 export async function verifyProductKeyframeGate(
 	host: OutboundProviderHost,
@@ -172,11 +260,6 @@ export async function submitVertexVeoBackground(
 	request: Request,
 ): Promise<Response> {
 	const { props } = host;
-	if (!props.googleServiceAccountKey || !props.vertexVideoEndpoint)
-		return Response.json(
-			{ error: "configured Vertex credentials required" },
-			{ status: 503 },
-		);
 	let input;
 	try {
 		input = validateVeoBackgroundRequest(await request.json());
@@ -186,20 +269,19 @@ export async function submitVertexVeoBackground(
 			{ status: 400 },
 		);
 	}
-	const endpoint = props.vertexVideoEndpoint.replace(/\/models\/?$/, "/models");
-	const upstream = await host.callVertex(
-		new Request(
-			`${endpoint}/${encodeURIComponent(input.model)}:predictLongRunning`,
-			{
-				method: "POST",
-				headers: {
-					authorization: `Bearer ${await getGoogleAccessToken(props.googleServiceAccountKey)}`,
-					"content-type": "application/json",
-				},
-				body: JSON.stringify(veoBackgroundRequest(input)),
-				redirect: "manual",
-			},
-		),
+	const route = await host.admitGoogle(input.model);
+	if (route instanceof Response) return route;
+	if (route.payer === "tedix" && !vertexReady(props))
+		return vertexUnavailable();
+	const upstream = await sendGoogleModel(
+		host,
+		route,
+		{
+			model: input.model,
+			method: "predictLongRunning",
+			body: veoBackgroundRequest(input),
+			vertexUrl: `${vertexModels(props)}/${encodeURIComponent(input.model)}:predictLongRunning`,
+		},
 		{
 			source: "skill-media-bridge",
 			model: input.model,
@@ -220,7 +302,8 @@ export async function submitVertexVeoBackground(
 			{ status: 502 },
 		);
 	return Response.json({
-		operationName: body.name,
+		operationName: pinOperation(route, body.name),
+		payer: route.payer,
 		model: input.model,
 		productPixelsGenerated: false,
 		durationSeconds: input.durationSeconds,
@@ -232,12 +315,6 @@ export async function generateAndJudgeProductKeyframes(
 	request: Request,
 ): Promise<Response> {
 	const { props } = host;
-	if (!props.googleServiceAccountKey || !props.vertexVideoEndpoint) {
-		return Response.json(
-			{ error: "configured Vertex credentials required" },
-			{ status: 503 },
-		);
-	}
 	let input;
 	try {
 		input = validateProductKeyframeRequest(await request.json());
@@ -247,8 +324,12 @@ export async function generateAndJudgeProductKeyframes(
 			{ status: 400 },
 		);
 	}
-	const endpoint = props.vertexVideoEndpoint.replace(/\/models\/?$/, "/models");
-	const token = await getGoogleAccessToken(props.googleServiceAccountKey);
+	// One payer for the whole gate: its candidates and their judgment.
+	const route = await host.admitGoogle("gemini-2.5-flash-image");
+	if (route instanceof Response) return route;
+	if (route.payer === "tedix" && !vertexReady(props))
+		return vertexUnavailable();
+	const endpoint = vertexModels(props);
 	const globalEndpoint = endpoint
 		.replace(
 			"https://us-central1-aiplatform.googleapis.com",
@@ -257,16 +338,15 @@ export async function generateAndJudgeProductKeyframes(
 		.replace("/locations/us-central1/", "/locations/global/");
 	const keyframes = [];
 	for (let index = 0; index < input.sampleCount; index++) {
-		const generation = await host.callVertex(
-			new Request(`${globalEndpoint}/gemini-2.5-flash-image:generateContent`, {
-				method: "POST",
-				headers: {
-					authorization: `Bearer ${token}`,
-					"content-type": "application/json",
-				},
-				body: JSON.stringify(geminiProductKeyframeRequest(input)),
-				redirect: "manual",
-			}),
+		const generation = await sendGoogleModel(
+			host,
+			route,
+			{
+				model: "gemini-2.5-flash-image",
+				method: "generateContent",
+				body: geminiProductKeyframeRequest(input),
+				vertexUrl: `${globalEndpoint}/gemini-2.5-flash-image:generateContent`,
+			},
 			{
 				source: "skill-media-bridge",
 				model: "gemini-2.5-flash-image",
@@ -312,23 +392,22 @@ export async function generateAndJudgeProductKeyframes(
 			{ text: `Generated candidate ${index}:` },
 			{ inlineData: { mimeType: image.mimeType, data: image.data } },
 		);
-	const judge = await host.callVertex(
-		new Request(`${endpoint}/gemini-2.5-pro:generateContent`, {
-			method: "POST",
-			headers: {
-				authorization: `Bearer ${token}`,
-				"content-type": "application/json",
-			},
-			body: JSON.stringify({
+	const judge = await sendGoogleModel(
+		host,
+		route,
+		{
+			model: "gemini-2.5-pro",
+			method: "generateContent",
+			body: {
 				contents: [{ role: "user", parts }],
 				generationConfig: {
 					temperature: 0.1,
 					responseMimeType: "application/json",
 					responseSchema: keyframeJudgeResponseSchema,
 				},
-			}),
-			redirect: "manual",
-		}),
+			},
+			vertexUrl: `${endpoint}/gemini-2.5-pro:generateContent`,
+		},
 		{
 			source: "skill-media-bridge",
 			model: "gemini-2.5-pro",
@@ -426,6 +505,7 @@ export async function generateAndJudgeProductKeyframes(
 		return Response.json({
 			model: "gemini-2.5-flash-image",
 			judgeModel: "gemini-2.5-pro",
+			payer: route.payer,
 			keyframes: keyframeReceipts,
 			gateId,
 			receiptR2Key,
@@ -448,11 +528,6 @@ export async function submitVertexVeoReferenceAssets(
 	request: Request,
 ): Promise<Response> {
 	const { props } = host;
-	if (!props.googleServiceAccountKey || !props.vertexVideoEndpoint)
-		return Response.json(
-			{ error: "configured Vertex credentials required" },
-			{ status: 503 },
-		);
 	let input;
 	try {
 		input = validateVeoAssetReferenceRequest(await request.json());
@@ -462,20 +537,19 @@ export async function submitVertexVeoReferenceAssets(
 			{ status: 400 },
 		);
 	}
-	const endpoint = props.vertexVideoEndpoint.replace(/\/models\/?$/, "/models");
-	const upstream = await host.callVertex(
-		new Request(
-			`${endpoint}/${encodeURIComponent(input.model)}:predictLongRunning`,
-			{
-				method: "POST",
-				headers: {
-					authorization: `Bearer ${await getGoogleAccessToken(props.googleServiceAccountKey)}`,
-					"content-type": "application/json",
-				},
-				body: JSON.stringify(veoAssetReferenceRequest(input)),
-				redirect: "manual",
-			},
-		),
+	const route = await host.admitGoogle(input.model);
+	if (route instanceof Response) return route;
+	if (route.payer === "tedix" && !vertexReady(props))
+		return vertexUnavailable();
+	const upstream = await sendGoogleModel(
+		host,
+		route,
+		{
+			model: input.model,
+			method: "predictLongRunning",
+			body: veoAssetReferenceRequest(input),
+			vertexUrl: `${vertexModels(props)}/${encodeURIComponent(input.model)}:predictLongRunning`,
+		},
 		{
 			source: "skill-media-bridge",
 			model: input.model,
@@ -496,7 +570,8 @@ export async function submitVertexVeoReferenceAssets(
 			{ status: 502 },
 		);
 	return Response.json({
-		operationName: body.name,
+		operationName: pinOperation(route, body.name),
+		payer: route.payer,
 		model: input.model,
 		referenceImageCount: input.referenceImages.length,
 		referenceType: "asset",
@@ -543,9 +618,7 @@ export async function submitVertexVeoKeyframes(
 		input.productContext.length < 1 ||
 		input.productContext.length > 4_000 ||
 		!["16:9", "9:16"].includes(String(input.aspectRatio)) ||
-		![4, 8].includes(Number(input.durationSeconds)) ||
-		!props.googleServiceAccountKey ||
-		!props.vertexVideoEndpoint
+		![4, 8].includes(Number(input.durationSeconds))
 	)
 		return Response.json(
 			{ error: "valid organization-owned Veo keyframe request required" },
@@ -609,45 +682,44 @@ export async function submitVertexVeoKeyframes(
 			{ status: 403 },
 		);
 	}
-	const endpoint = props.vertexVideoEndpoint.replace(/\/models\/?$/, "/models");
-	const upstream = await host.callVertex(
-		new Request(
-			`${endpoint}/${encodeURIComponent(input.model)}:predictLongRunning`,
-			{
-				method: "POST",
-				headers: {
-					authorization: `Bearer ${await getGoogleAccessToken(props.googleServiceAccountKey)}`,
-					"content-type": "application/json",
-				},
-				body: JSON.stringify({
-					instances: [
-						{
-							prompt: input.prompt,
-							image: {
-								bytesBase64Encoded: bytesToBase64(new Uint8Array(firstBytes)),
-								mimeType: first.httpMetadata?.contentType ?? "image/png",
-							},
-							...(last && lastBytes
-								? {
-										lastFrame: {
-											bytesBase64Encoded: bytesToBase64(
-												new Uint8Array(lastBytes),
-											),
-											mimeType: last.httpMetadata?.contentType ?? "image/png",
-										},
-									}
-								: {}),
+	const route = await host.admitGoogle(input.model);
+	if (route instanceof Response) return route;
+	if (route.payer === "tedix" && !vertexReady(props))
+		return vertexUnavailable();
+	const upstream = await sendGoogleModel(
+		host,
+		route,
+		{
+			model: input.model,
+			method: "predictLongRunning",
+			body: {
+				instances: [
+					{
+						prompt: input.prompt,
+						image: {
+							bytesBase64Encoded: bytesToBase64(new Uint8Array(firstBytes)),
+							mimeType: first.httpMetadata?.contentType ?? "image/png",
 						},
-					],
-					parameters: {
-						aspectRatio: input.aspectRatio,
-						sampleCount: 1,
-						durationSeconds: input.durationSeconds,
+						...(last && lastBytes
+							? {
+									lastFrame: {
+										bytesBase64Encoded: bytesToBase64(
+											new Uint8Array(lastBytes),
+										),
+										mimeType: last.httpMetadata?.contentType ?? "image/png",
+									},
+								}
+							: {}),
 					},
-				}),
-				redirect: "manual",
+				],
+				parameters: {
+					aspectRatio: input.aspectRatio,
+					sampleCount: 1,
+					durationSeconds: input.durationSeconds,
+				},
 			},
-		),
+			vertexUrl: `${vertexModels(props)}/${encodeURIComponent(input.model)}:predictLongRunning`,
+		},
 		{
 			source: "skill-media-bridge",
 			model: input.model,
@@ -668,7 +740,8 @@ export async function submitVertexVeoKeyframes(
 			{ status: 502 },
 		);
 	return Response.json({
-		operationName: body.name,
+		operationName: pinOperation(route, body.name),
+		payer: route.payer,
 		firstFrameR2Key,
 		lastFrameR2Key: singleFrame ? null : input.lastFrameR2Key,
 	});
@@ -695,9 +768,7 @@ export async function judgeVideoRender(
 		!isOrganizationOwnedJudgeVideoKey(input.r2Key, organizationId) ||
 		typeof input.productContext !== "string" ||
 		input.productContext.length < 1 ||
-		input.productContext.length > 8_000 ||
-		!props.googleServiceAccountKey ||
-		!endpoint
+		input.productContext.length > 8_000
 	) {
 		return Response.json(
 			{ error: "valid organization-owned video judge request required" },
@@ -755,32 +826,30 @@ export async function judgeVideoRender(
 			{ inlineData: { mimeType: image.mimeType, data: image.data } },
 		);
 	}
-	const operationUrl = new URL(
-		`${endpoint.replace(/\/$/, "")}/${encodeURIComponent(model)}:generateContent`,
-	);
-	if (!isVertexRegionalHost(operationUrl.hostname)) {
+	const route = await host.admitGoogle(model);
+	if (route instanceof Response) return route;
+	const vertexUrl = `${endpoint.replace(/\/$/, "")}/${encodeURIComponent(model)}:generateContent`;
+	if (route.payer === "tedix" && !regionalVertexReady(props, vertexUrl))
 		return Response.json(
 			{ error: "configured Vertex endpoint required" },
 			{ status: 503 },
 		);
-	}
-	const upstream = await host.callVertex(
-		new Request(operationUrl, {
-			method: "POST",
-			headers: {
-				authorization: `Bearer ${await getGoogleAccessToken(props.googleServiceAccountKey)}`,
-				"content-type": "application/json",
-			},
-			body: JSON.stringify({
+	const upstream = await sendGoogleModel(
+		host,
+		route,
+		{
+			model,
+			method: "generateContent",
+			body: {
 				contents: [{ role: "user", parts }],
 				generationConfig: {
 					temperature: 0.1,
 					responseMimeType: "application/json",
 					responseSchema: videoJudgeResponseSchema,
 				},
-			}),
-			redirect: "manual",
-		}),
+			},
+			vertexUrl,
+		},
 		{
 			source: "skill-media-bridge",
 			model,
@@ -797,6 +866,7 @@ export async function judgeVideoRender(
 	try {
 		return Response.json({
 			model,
+			payer: route.payer,
 			video: {
 				r2Key: input.r2Key,
 				sizeBytes: video.size,
@@ -826,18 +896,42 @@ export async function importOrPollVertexVeo(
 		operationName?: unknown;
 	} | null;
 	const organizationId = props.organizationId ?? "";
-	const endpoint = props.vertexVideoEndpoint ?? "";
+	const operation =
+		typeof input?.operationName === "string" &&
+		input.operationName.length >= 1 &&
+		input.operationName.length <= 1_000
+			? readOperation(input.operationName)
+			: null;
 	if (
 		!organizationId ||
 		!input ||
 		typeof input.model !== "string" ||
 		!/^[a-zA-Z0-9._-]{1,128}$/.test(input.model) ||
-		typeof input.operationName !== "string" ||
-		input.operationName.length < 1 ||
-		input.operationName.length > 1_000 ||
-		!props.googleServiceAccountKey ||
-		!endpoint
+		!operation
 	) {
+		return Response.json(
+			{ error: "valid Vertex Veo import request required" },
+			{ status: 400 },
+		);
+	}
+	if (operation.pin) {
+		// Started on an own key: it continues on that key only.
+		const route = await host.admitGoogle(input.model, operation.pin);
+		if (route instanceof Response) return route;
+		if (route.payer !== "tenant")
+			return Response.json(
+				{ error: "operation key is not available" },
+				{ status: 403 },
+			);
+		return importOrPollGeminiVeo(host, route, {
+			model: input.model,
+			name: operation.name,
+			organizationId,
+			poll: url.pathname === "/poll-vertex-veo",
+		});
+	}
+	const endpoint = props.vertexVideoEndpoint ?? "";
+	if (!props.googleServiceAccountKey || !endpoint) {
 		return Response.json(
 			{ error: "valid Vertex Veo import request required" },
 			{ status: 400 },
@@ -859,7 +953,7 @@ export async function importOrPollVertexVeo(
 				authorization: `Bearer ${await getGoogleAccessToken(props.googleServiceAccountKey)}`,
 				"content-type": "application/json",
 			},
-			body: JSON.stringify({ operationName: input.operationName }),
+			body: JSON.stringify({ operationName: operation.name }),
 			redirect: "manual",
 		}),
 		{ source: "skill-media-bridge", model: input.model },
@@ -875,8 +969,6 @@ export async function importOrPollVertexVeo(
 			done: await vertexOperationDone(upstream.body),
 		});
 	}
-	const assetId = crypto.randomUUID();
-	const r2Key = videoAssetKey(organizationId, assetId);
 	let videoByteLength: number;
 	try {
 		videoByteLength = await vertexInlineVideoByteLength(
@@ -902,7 +994,7 @@ export async function importOrPollVertexVeo(
 					(await getGoogleAccessToken(props.googleServiceAccountKey)),
 				"content-type": "application/json",
 			},
-			body: JSON.stringify({ operationName: input.operationName }),
+			body: JSON.stringify({ operationName: operation.name }),
 			redirect: "manual",
 		}),
 		{ source: "skill-media-bridge", model: input.model },
@@ -919,6 +1011,102 @@ export async function importOrPollVertexVeo(
 		importUpstream.body,
 		MAX_VIDEO_ASSET_BYTES,
 	);
+	return storeVideoAsset(host, organizationId, {
+		readable: decoded.readable,
+		completed: decoded.completed,
+		byteLength: videoByteLength,
+		source: "vertex-inline",
+		label: "Vertex inline",
+	});
+}
+
+/**
+ * Poll or import a Veo operation an own Google key started on the Gemini API.
+ * The key goes only to the Gemini API: a download that redirects elsewhere
+ * is fetched without it.
+ */
+async function importOrPollGeminiVeo(
+	host: OutboundProviderHost,
+	route: TenantGoogleRoute,
+	input: { model: string; name: string; organizationId: string; poll: boolean },
+): Promise<Response> {
+	const upstream = await host.callOwnKey(
+		route,
+		new Request(`${GEMINI_API_ORIGIN}/v1beta/${input.name}`, {
+			headers: { "x-goog-api-key": route.apiKey },
+			redirect: "manual",
+		}),
+		{ source: "skill-media-bridge", model: input.model, operationRead: true },
+	);
+	const body = (await upstream.json().catch(() => null)) as {
+		done?: unknown;
+	} | null;
+	if (!upstream.ok || !body)
+		return Response.json(
+			{ error: `Gemini API media fetch failed: ${upstream.status}` },
+			{ status: 502 },
+		);
+	if (input.poll) return Response.json({ done: body.done === true });
+	const uri = geminiOperationVideoUri(body);
+	if (!uri)
+		return Response.json(
+			{ error: "Gemini API operation has no video" },
+			{ status: 502 },
+		);
+	let media = await fetchHttpOnly(
+		new Request(uri, {
+			headers: { "x-goog-api-key": route.apiKey },
+			redirect: "manual",
+		}),
+	);
+	const location = media.headers.get("location");
+	if (
+		media.status >= 300 &&
+		media.status < 400 &&
+		location?.startsWith("https://")
+	)
+		media = await fetchHttpOnly(new Request(location));
+	const byteLength = Number(media.headers.get("content-length"));
+	if (!media.ok || !media.body)
+		return Response.json(
+			{ error: `Gemini API media import fetch failed: ${media.status}` },
+			{ status: 502 },
+		);
+	if (
+		!Number.isSafeInteger(byteLength) ||
+		byteLength < 1 ||
+		byteLength > MAX_VIDEO_ASSET_BYTES
+	)
+		return Response.json(
+			{ error: "Gemini API video has no length within the import limit" },
+			{ status: 502 },
+		);
+	return storeVideoAsset(host, input.organizationId, {
+		readable: media.body,
+		completed: Promise.resolve(),
+		byteLength,
+		source: "gemini-api",
+		label: "Gemini API",
+	});
+}
+
+/**
+ * Stream a generated video into the organization's R2 folder through a
+ * staging key, hashing it on the way, and return its receipt.
+ */
+async function storeVideoAsset(
+	host: OutboundProviderHost,
+	organizationId: string,
+	video: {
+		readable: ReadableStream<Uint8Array>;
+		completed: Promise<unknown>;
+		byteLength: number;
+		source: string;
+		label: string;
+	},
+): Promise<Response> {
+	const assetId = crypto.randomUUID();
+	const r2Key = videoAssetKey(organizationId, assetId);
 	const stagingKey = `${r2Key}.uploading-${crypto.randomUUID()}`;
 	const hasher = createSha256.create();
 	const hashingStream = new TransformStream<Uint8Array, Uint8Array>({
@@ -927,14 +1115,14 @@ export async function importOrPollVertexVeo(
 			controller.enqueue(chunk);
 		},
 	});
-	const fixed = new FixedLengthStream(videoByteLength);
-	const piped = decoded.readable
+	const fixed = new FixedLengthStream(video.byteLength);
+	const piped = video.readable
 		.pipeThrough(hashingStream)
 		.pipeTo(fixed.writable);
 	// If R2 rejects before it starts consuming the stream, completion may
 	// reject after this request has already returned. Observe both branches
 	// now; the success path still awaits them below for a full receipt.
-	void decoded.completed.catch(() => undefined);
+	void video.completed.catch(() => undefined);
 	void piped.catch(() => undefined);
 	let object: R2Object;
 	let sha256: string;
@@ -944,23 +1132,25 @@ export async function importOrPollVertexVeo(
 			customMetadata: {
 				assetId,
 				organizationId,
-				source: "vertex-inline-staging",
+				source: `${video.source}-staging`,
 			},
 		});
-		await Promise.all([decoded.completed, piped]);
+		await Promise.all([video.completed, piped]);
 		const digest = hasher.digest();
 		sha256 = Array.from(digest, (byte) =>
 			byte.toString(16).padStart(2, "0"),
 		).join("");
 		const staged = await host.env.VIDEO_BUCKET.get(stagingKey);
 		if (!staged?.body)
-			throw new Error("staged Vertex media disappeared before admission");
+			throw new Error(
+				`staged ${video.label} media disappeared before admission`,
+			);
 		object = await host.env.VIDEO_BUCKET.put(r2Key, staged.body, {
 			httpMetadata: { contentType: "video/mp4" },
 			customMetadata: {
 				assetId,
 				organizationId,
-				source: "vertex-inline",
+				source: video.source,
 				sha256,
 			},
 			sha256: digest.buffer.slice(
@@ -971,7 +1161,7 @@ export async function importOrPollVertexVeo(
 	} catch (error) {
 		return Response.json(
 			{
-				error: `Vertex inline media import failed: ${error instanceof Error ? error.message : String(error)}`,
+				error: `${video.label} media import failed: ${error instanceof Error ? error.message : String(error)}`,
 			},
 			{ status: 502 },
 		);
@@ -997,97 +1187,98 @@ export async function handleGoogleRequest(
 	isVertex: boolean,
 ): Promise<Response> {
 	const { props } = host;
-	const headers = new Headers(request.headers);
-	// A platform credential signs only model inference on Vertex. This
-	// gates the attach itself, so a skill cannot unlock one platform
-	// credential by sending a placeholder for the other.
-	const platformMaySign =
-		!isVertex ||
-		isVertexInferenceCall(
-			request.method,
-			url.pathname,
-			serviceAccountProjectId(props.googleServiceAccountKey),
-		);
-	const tenantCredential =
-		headers.has("authorization") || headers.has("x-goog-api-key");
+	// A skill that signs its own Google call pays for it: it goes out as
+	// sent, with no Tedix or Providers credential and outside the platform
+	// Vertex budget and ledger.
 	if (
-		!platformMaySign &&
-		!tenantCredential &&
-		(props.googleServiceAccountKey || props.geminiApiKey)
-	) {
+		request.headers.has("authorization") ||
+		request.headers.has("x-goog-api-key")
+	)
+		return fetchHttpOnly(request);
+	const call = googleModelCall(
+		request.method,
+		url.pathname,
+		isVertex,
+		serviceAccountProjectId(props.googleServiceAccountKey),
+	);
+	if (!call) {
+		// Only model inference may run on a Tedix or Providers credential.
+		if (props.googleServiceAccountKey || props.geminiApiKey)
+			return Response.json(
+				{
+					error:
+						"Only model inference calls can use the platform Vertex credential",
+				},
+				{ status: 403 },
+			);
+		return fetchHttpOnly(request);
+	}
+	const route = await host.admitGoogle(call.model);
+	if (route instanceof Response) return route;
+	if (route.payer === "tenant") {
+		// The organization's key runs the call on the Gemini API, whichever
+		// Google host the skill named; `?key=` never travels with it.
+		const target = isVertex
+			? new URL(geminiModelUrl(call.model, call.method))
+			: new URL(url);
+		if (isVertex) target.search = url.search;
+		target.searchParams.delete("key");
+		const headers = new Headers(request.headers);
+		headers.set("x-goog-api-key", route.apiKey);
+		return host.callOwnKey(
+			route,
+			new Request(target.toString(), {
+				method: request.method,
+				headers,
+				body: request.body,
+				redirect: "manual",
+				// @ts-expect-error duplex required for streaming bodies on Workers
+				duplex: request.body ? "half" : undefined,
+			}),
+			{ source: "skill-network", model: call.model, extractUsageTokens: true },
+		);
+	}
+	if (!isVertex)
 		return Response.json(
 			{
 				error:
-					"Only model inference calls can use the platform Vertex credential",
+					"Tedix runs Google models on Vertex AI. To call the Gemini API, an organization owner can add a Google key on Settings > Providers.",
 			},
 			{ status: 403 },
 		);
-	}
-	if (
-		platformMaySign &&
-		isVertex &&
-		props.googleServiceAccountKey &&
-		!headers.has("authorization")
-	) {
+	const headers = new Headers(request.headers);
+	if (props.googleServiceAccountKey)
 		headers.set(
 			"authorization",
 			`Bearer ${await getGoogleAccessToken(props.googleServiceAccountKey)}`,
 		);
-	} else if (
-		platformMaySign &&
-		props.geminiApiKey &&
-		!headers.has("x-goog-api-key")
-	) {
+	else if (props.geminiApiKey)
 		headers.set("x-goog-api-key", props.geminiApiKey);
-		// Strip any `?key=` the tenant may have set so the header wins
-		// and the key never appears in tenant-authored query strings.
-		url.searchParams.delete("key");
+	else return fetchHttpOnly(request);
+	url.searchParams.delete("key");
+	// Direct Vertex dispatch is platform-governed (see
+	// @tedix/worker-kit/vertex-governance): the platform budget is checked
+	// first, then the tenant body is bounded before the platform credential
+	// signs it, and the call lands in the per-tedi `tedi_call_costs` ledger.
+	await host.assertVertexDailyBudget("skill-network");
+	let body: ArrayBuffer | null = null;
+	if (request.method !== "GET" && request.method !== "HEAD") {
+		const declared = Number(request.headers.get("content-length"));
+		if (Number.isSafeInteger(declared)) assertVertexRequestSize(declared);
+		body = await request.arrayBuffer();
+		assertVertexRequestSize(body.byteLength);
 	}
-	if (headers.has("authorization") || headers.has("x-goog-api-key")) {
-		url.searchParams.delete("key");
-		if (!isVertex) {
-			return fetchHttpOnly(
-				new Request(url.toString(), {
-					method: request.method,
-					headers,
-					body: request.body,
-					// Never auto-follow redirects on a credential-injected
-					// request: a cross-host 3xx would otherwise re-send the
-					// credential to the redirect target. With "manual" the 3xx is
-					// returned to the tenant unfollowed, so the key only ever
-					// reaches the host the tenant explicitly targeted.
-					redirect: "manual",
-					// @ts-expect-error duplex required for streaming bodies on Workers
-					duplex: request.body ? "half" : undefined,
-				}),
-			);
-		}
-		// Direct Vertex dispatch is platform-governed (see
-		// @tedix/worker-kit/vertex-governance): the platform budget is
-		// checked first, then the tenant body is bounded before the
-		// platform credential signs it, and the call lands in the
-		// per-tedi `tedi_call_costs` ledger.
-		await host.assertVertexDailyBudget("skill-network");
-		let body: ArrayBuffer | null = null;
-		if (request.method !== "GET" && request.method !== "HEAD") {
-			const declared = Number(request.headers.get("content-length"));
-			if (Number.isSafeInteger(declared)) assertVertexRequestSize(declared);
-			body = await request.arrayBuffer();
-			assertVertexRequestSize(body.byteLength);
-		}
-		return host.callVertex(
-			new Request(url.toString(), {
-				method: request.method,
-				headers,
-				body,
-				redirect: "manual",
-			}),
-			{
-				source: "skill-network",
-				model: vertexModelFromPath(url.pathname) ?? "vertex-unresolved",
-				extractUsageTokens: true,
-			},
-		);
-	}
-	return fetchHttpOnly(request);
+	return host.callVertex(
+		new Request(url.toString(), {
+			method: request.method,
+			headers,
+			body,
+			redirect: "manual",
+		}),
+		{
+			source: "skill-network",
+			model: call.model,
+			extractUsageTokens: true,
+		},
+	);
 }

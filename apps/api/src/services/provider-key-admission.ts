@@ -224,39 +224,13 @@ async function admitOneKey(
 			"provider_key_unavailable",
 			`Test the ${provider.name} key on Settings > Providers before Tedix can use it.`,
 		);
-	const limit = provider.monthlySpendLimitUsd;
-	if (limit !== undefined) {
-		const since = providerKeySpendMonthStart(new Date(input.now));
-		const spent = await sumProviderKeySpend(input.db, {
-			organizationId: input.organizationId,
-			...providerKeySpendAttribution(providers, found.id, key),
-			since,
-		});
-		if (spent.costUsd >= limit)
-			return deny(
-				"provider_spend_limit_reached",
-				`${provider.name} reached its monthly spend limit of ${usd(limit)}: ${usd(spent.costUsd)} spent since ${since.slice(0, 10)}. An organization owner can raise or remove the limit on Settings > Providers.`,
-			);
-	}
-	const secret = await getOrgSecret(
-		input.db,
-		input.organizationId,
-		key.secretRef,
+	const overLimit = await keySpendLimitRefusal(input, providers, found);
+	if (overLimit) return overLimit;
+	const value = await readKeySecret(
+		{ ...input, masterKey: input.masterKey },
+		key,
 	);
-	const value = secret
-		? (
-				await decryptSecret(
-					input.masterKey,
-					input.organizationId,
-					secret.encryptedValue,
-				)
-			).trim()
-		: "";
-	const unreadable = () =>
-		deny(
-			"provider_key_unavailable",
-			`The ${provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
-		);
+	const unreadable = () => unreadableKey(provider);
 	if (vendor === "aws-bedrock") {
 		const credentials = value ? parseAwsKeySecret(value) : null;
 		if (!credentials) return unreadable();
@@ -297,6 +271,56 @@ async function admitOneKey(
 					: input.identity,
 	};
 }
+
+/** Why an own key may not pay another call this month, or null. */
+export async function keySpendLimitRefusal(
+	input: { db: DbClient; organizationId: string; now: number },
+	providers: RunnerProviders,
+	found: { id: string; provider: RunnerProvider },
+): Promise<KeyRefusal | null> {
+	const { provider } = found;
+	const limit = provider.monthlySpendLimitUsd;
+	if (limit === undefined) return null;
+	const since = providerKeySpendMonthStart(new Date(input.now));
+	const spent = await sumProviderKeySpend(input.db, {
+		organizationId: input.organizationId,
+		...providerKeySpendAttribution(providers, found.id, provider.apiKey!),
+		since,
+	});
+	return spent.costUsd >= limit
+		? deny(
+				"provider_spend_limit_reached",
+				`${provider.name} reached its monthly spend limit of ${usd(limit)}: ${usd(spent.costUsd)} spent since ${since.slice(0, 10)}. An organization owner can raise or remove the limit on Settings > Providers.`,
+			)
+		: null;
+}
+
+/** The own key's secret value; empty when the secret is missing. */
+export async function readKeySecret(
+	input: { db: DbClient; masterKey: string; organizationId: string },
+	key: { secretRef: string },
+): Promise<string> {
+	const secret = await getOrgSecret(
+		input.db,
+		input.organizationId,
+		key.secretRef,
+	);
+	return secret
+		? (
+				await decryptSecret(
+					input.masterKey,
+					input.organizationId,
+					secret.encryptedValue,
+				)
+			).trim()
+		: "";
+}
+
+export const unreadableKey = (provider: Pick<RunnerProvider, "name">) =>
+	deny(
+		"provider_key_unavailable",
+		`The ${provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
+	);
 
 /**
  * Write one audit row per provider move of a call, with the provider and

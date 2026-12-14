@@ -17,7 +17,37 @@ export function isVertexRegionalHost(host: string): boolean {
  * the account can reach.
  */
 const VERTEX_INFERENCE_PATH =
-	/^\/v1(?:beta1)?\/(?:projects\/([^/]+)\/locations\/[^/]+\/)?(?:publishers\/google\/)?models\/[A-Za-z0-9._@-]+:(?:generateContent|streamGenerateContent|countTokens|predict|embedContent)$/;
+	/^\/v1(?:beta1)?\/(?:projects\/([^/]+)\/locations\/[^/]+\/)?(?:publishers\/google\/)?models\/([A-Za-z0-9._@-]+):(generateContent|streamGenerateContent|countTokens|predict|embedContent)$/;
+
+/** The same model calls on the Gemini API (Google AI Studio). */
+const GEMINI_API_INFERENCE_PATH =
+	/^\/v1(?:beta)?\/models\/([A-Za-z0-9._@-]+):(generateContent|streamGenerateContent|countTokens|predict|embedContent)$/;
+
+/** The model and method of a model inference call. */
+export type GoogleModelCall = { model: string; method: string };
+
+/**
+ * The model inference call a request makes, or null for any other request.
+ * A Vertex path that names a project must name the platform's own.
+ */
+export function googleModelCall(
+	method: string,
+	pathname: string,
+	isVertex: boolean,
+	platformProjectId?: string | null,
+): GoogleModelCall | null {
+	if (method.toUpperCase() !== "POST") return null;
+	if (!isVertex) {
+		const match = GEMINI_API_INFERENCE_PATH.exec(pathname);
+		return match ? { model: match[1]!, method: match[2]! } : null;
+	}
+	const match = VERTEX_INFERENCE_PATH.exec(pathname);
+	if (!match) return null;
+	const project = match[1];
+	return !project || !platformProjectId || project === platformProjectId
+		? { model: match[2]!, method: match[3]! }
+		: null;
+}
 
 /**
  * Whether a request is a model inference call the platform credential may
@@ -28,11 +58,7 @@ export function isVertexInferenceCall(
 	pathname: string,
 	platformProjectId?: string | null,
 ): boolean {
-	if (method.toUpperCase() !== "POST") return false;
-	const match = VERTEX_INFERENCE_PATH.exec(pathname);
-	if (!match) return false;
-	const project = match[1];
-	return !project || !platformProjectId || project === platformProjectId;
+	return googleModelCall(method, pathname, true, platformProjectId) !== null;
 }
 
 /** Global, regional, or dotted-subdomain Vertex AI host. */

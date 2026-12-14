@@ -159,7 +159,13 @@ over loopback RPC) and are re-exported for class-name resolution:
   `EventSource`, and `navigator.sendBeacon` egress is disabled because its
   lifetime cannot be bounded by a durable step. OutboundProxy then injects platform-managed API keys for
   allow-listed provider hosts before forwarding; any other host passes through
-  unmodified.
+  unmodified. Google model calls (generative calls and the media bridge's
+  image, video and render-judge calls) first ask apps/api
+  `admitSkillMediaProvider` who pays: an own Google key from Providers runs
+  the call on the Gemini API and records it against that key; otherwise the
+  platform Vertex credential, budget and ledger apply. A Veo operation started
+  on an own key comes back as `tedix-key:<key id>:<name>`, so its poll and
+  import stay on that key. A call the skill signs itself goes out unchanged.
 - `loadSkillRuntime()` re-parses the compiled tenant module with
   `es-module-lexer` immediately before Loader evaluation. Only a static
   `cloudflare:workflows` import is accepted; relative/platform imports,

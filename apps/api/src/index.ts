@@ -281,6 +281,48 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		emitCallCostDataPoints(this.env.D1_REQUESTS, points.slice(0, 100));
 	}
 
+	/**
+	 * Who pays a skill's Google model call (skill-runtime's outbound proxy):
+	 * the organization's own Google key from Providers, or Tedix's Vertex
+	 * project. An own key's value comes back only over this binding.
+	 */
+	async admitSkillMediaProvider(
+		input: import("@tedix/api-contract/schemas/skill-media-provider").SkillMediaProviderAdmissionInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/skill-media-provider").SkillMediaProviderAdmission
+	> {
+		const { withCoreStore, coreDb } =
+			await import("@tedix/db/core-store/scope");
+		const { admitSkillMediaProvider } =
+			await import("./services/skill-media-provider");
+		return withCoreStore(
+			this.env,
+			() =>
+				admitSkillMediaProvider(
+					coreDb(this.env),
+					this.env.SECRETS_MASTER_KEY,
+					input,
+				),
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	}
+
+	/** Ledger row of a skill call the organization's own Google key paid. */
+	async recordSkillMediaKeyUsage(
+		usage: import("@tedix/api-contract/schemas/skill-media-provider").SkillMediaKeyUsage,
+	): Promise<void> {
+		const { withCoreStore, coreDb } =
+			await import("@tedix/db/core-store/scope");
+		const { recordSkillMediaKeyUsage } =
+			await import("./services/skill-media-provider");
+		await withCoreStore(
+			this.env,
+			() =>
+				recordSkillMediaKeyUsage(coreDb(this.env), this.env.D1_REQUESTS, usage),
+			(promise) => this.ctx.waitUntil(promise),
+		);
+	}
+
 	override async fetch(request: Request): Promise<Response> {
 		const { pathname } = new URL(request.url);
 		const firstQueryTimingStart = tediReadTimingStart(request.method, pathname);

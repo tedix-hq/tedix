@@ -34,10 +34,41 @@ function installFetch(response: () => Response = () => new Response("ok")) {
 	}) as typeof fetch;
 }
 
-function proxy(props: Props = { geminiApiKey: SECRET }) {
+function proxy(props: Props = { geminiApiKey: SECRET }, env: object = {}) {
 	const instance = new OutboundProxy({} as never, {} as never);
-	Object.assign(instance, { ctx: { props }, env: {} });
+	Object.assign(instance, { ctx: { props, waitUntil }, env });
 	return instance;
+}
+
+let pending: Promise<unknown>[] = [];
+const waitUntil = (promise: Promise<unknown>) => pending.push(promise);
+
+const OWN_KEY = "own-google-key-fixture";
+/** apps/api as an organization with its own Google key on Settings > Providers. */
+function ownKeyApi() {
+	const admissions: unknown[] = [];
+	const usage: Array<Record<string, unknown>> = [];
+	const api = {
+		async admitSkillMediaProvider(input: { pin?: string | null }) {
+			admissions.push(input);
+			return input.pin && input.pin !== "key/google"
+				? {
+						allowed: false,
+						code: "provider_key_unavailable",
+						message: "key gone",
+					}
+				: {
+						allowed: true,
+						payer: "tenant",
+						providerKeyId: "key/google",
+						apiKey: OWN_KEY,
+					};
+		},
+		async recordSkillMediaKeyUsage(row: Record<string, unknown>) {
+			usage.push(row);
+		},
+	};
+	return { api, admissions, usage };
 }
 
 beforeEach(() => installFetch());
@@ -101,18 +132,146 @@ describe("OutboundProxy.fetch", () => {
 		expect(calls).toHaveLength(0);
 	});
 
-	it("injects the platform key for AI Studio and strips tenant ?key=", async () => {
-		await proxy().fetch(
+	it("never pays a Gemini API call with Tedix's credential", async () => {
+		const response = await proxy().fetch(
 			new Request(
-				"https://generativelanguage.googleapis.com/v1/models?key=tenant&x=1",
+				"https://generativelanguage.googleapis.com/v1beta/models/m:generateContent",
+				{ method: "POST", body: "{}" },
 			),
 		);
+		expect(response.status).toBe(403);
+		expect(calls).toHaveLength(0);
+	});
+
+	it("runs a generative call on the organization's own Google key and records it against that key", async () => {
+		pending = [];
+		installFetch(() =>
+			Response.json({
+				usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 30 },
+			}),
+		);
+		const { api, admissions, usage } = ownKeyApi();
+		const props = {
+			geminiApiKey: SECRET,
+			googleServiceAccountKey: '{"client_email":"a","private_key":"b"}',
+			organizationId: "org_a",
+			tediId: "tedi-1",
+			runId: "run-1",
+		};
+		const response = await proxy(props, { API_SERVICE: api }).fetch(
+			new Request(`${VERTEX_INFERENCE_URL}?alt=sse&key=tenant`, {
+				method: "POST",
+				body: JSON.stringify({ contents: [] }),
+			}),
+		);
+		await Promise.all(pending);
+		expect(response.ok).toBe(true);
+		expect(admissions).toEqual([
+			{ organizationId: "org_a", model: "m", pin: null },
+		]);
+		// The Vertex call moves to the Gemini API: no platform credential signs it.
 		expect(calls).toHaveLength(1);
-		expect(calls[0]!.headers.get("x-goog-api-key")).toBe(SECRET);
 		const url = new URL(calls[0]!.url);
+		expect(url.origin + url.pathname).toBe(
+			"https://generativelanguage.googleapis.com/v1beta/models/m:generateContent",
+		);
+		expect(url.searchParams.get("alt")).toBe("sse");
 		expect(url.searchParams.has("key")).toBe(false);
-		expect(url.searchParams.get("x")).toBe("1");
+		expect(calls[0]!.headers.get("x-goog-api-key")).toBe(OWN_KEY);
+		expect(calls[0]!.headers.has("authorization")).toBe(false);
 		expect(calls[0]!.redirect).toBe("manual");
+		expect(usage).toEqual([
+			expect.objectContaining({
+				organizationId: "org_a",
+				providerKeyId: "key/google",
+				model: "m",
+				tediId: "tedi-1",
+				runId: "run-1",
+				success: true,
+				tokens: { inputTokens: 120, outputTokens: 30 },
+			}),
+		]);
+	});
+
+	it("keeps a Veo operation on the own key it started on, from submit to poll", async () => {
+		pending = [];
+		const { api, admissions, usage } = ownKeyApi();
+		const props = { organizationId: "org_a" };
+		installFetch(() =>
+			Response.json({ name: "models/veo-3.1-generate-001/operations/op-1" }),
+		);
+		const submit = await proxy(props, { API_SERVICE: api }).fetch(
+			new Request(
+				"https://video-assets.tedix.internal/submit-vertex-veo-background",
+				{
+					method: "POST",
+					body: JSON.stringify({
+						model: "veo-3.1-generate-001",
+						prompt: "a calm studio backdrop",
+					}),
+				},
+			),
+		);
+		await Promise.all(pending);
+		const receipt = (await submit.json()) as {
+			operationName: string;
+			payer: string;
+		};
+		expect(receipt).toMatchObject({
+			operationName:
+				"tedix-key:key/google:models/veo-3.1-generate-001/operations/op-1",
+			payer: "tenant",
+		});
+		expect(calls[0]!.url).toBe(
+			"https://generativelanguage.googleapis.com/v1beta/models/veo-3.1-generate-001:predictLongRunning",
+		);
+		expect(calls[0]!.headers.get("x-goog-api-key")).toBe(OWN_KEY);
+		expect(usage).toEqual([
+			expect.objectContaining({
+				providerKeyId: "key/google",
+				usageUnit: "seconds",
+				usageQuantity: 8,
+			}),
+		]);
+
+		installFetch(() => Response.json({ done: true }));
+		const poll = await proxy(props, { API_SERVICE: api }).fetch(
+			new Request("https://video-assets.tedix.internal/poll-vertex-veo", {
+				method: "POST",
+				body: JSON.stringify({
+					model: "veo-3.1-generate-001",
+					operationName: receipt.operationName,
+				}),
+			}),
+		);
+		expect(await poll.json()).toEqual({ done: true });
+		expect(admissions.at(-1)).toEqual({
+			organizationId: "org_a",
+			model: "veo-3.1-generate-001",
+			pin: "key/google",
+		});
+		expect(calls[0]!.method).toBe("GET");
+		expect(calls[0]!.url).toBe(
+			"https://generativelanguage.googleapis.com/v1beta/models/veo-3.1-generate-001/operations/op-1",
+		);
+		expect(calls[0]!.headers.get("x-goog-api-key")).toBe(OWN_KEY);
+		// Reading an operation adds no ledger row.
+		expect(usage).toHaveLength(1);
+
+		// A key that can no longer continue it never hands the poll to Tedix.
+		installFetch();
+		const refused = await proxy(props, { API_SERVICE: api }).fetch(
+			new Request("https://video-assets.tedix.internal/poll-vertex-veo", {
+				method: "POST",
+				body: JSON.stringify({
+					model: "veo-3.1-generate-001",
+					operationName:
+						"tedix-key:key/google-old:models/veo-3.1-generate-001/operations/op-1",
+				}),
+			}),
+		);
+		expect(refused.status).toBe(403);
+		expect(calls).toHaveLength(0);
 	});
 
 	it("keeps a tenant-supplied x-goog-api-key instead of overriding it", async () => {

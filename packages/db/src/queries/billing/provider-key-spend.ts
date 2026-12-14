@@ -27,6 +27,12 @@ export const PROVIDER_TEST_GATEWAY_ID = "provider-test";
  * count against that key's spend limit.
  */
 export const PROVIDER_VOICE_GATEWAY_ID = "provider-voice";
+/**
+ * Ledger rows of a skill's Google model calls (media bridge or plain
+ * generative calls) that the organization's own key paid, sent directly from
+ * the skill runtime. They count against that key's spend limit.
+ */
+export const OWN_KEY_SKILL_GATEWAY_ID = "provider-key-skill";
 
 type ProviderKeySpendParams = {
 	organizationId: string;
@@ -142,7 +148,10 @@ function directCallsWhere(
 	params: ProviderKeySpendParams,
 ) {
 	const instance = params.keyInstance;
-	const ownCall = (gatewayId: string, kind: "runner" | "test" | "voice") =>
+	const ownCall = (
+		gatewayId: string,
+		kind: "runner" | "test" | "voice" | "skill",
+	) =>
 		and(
 			eq(cost.gatewayId, gatewayId),
 			instance
@@ -165,6 +174,7 @@ function directCallsWhere(
 			ownCall(OWN_KEY_ATTEMPT_GATEWAY_ID, "runner"),
 			ownCall(PROVIDER_TEST_GATEWAY_ID, "test"),
 			ownCall(PROVIDER_VOICE_GATEWAY_ID, "voice"),
+			ownCall(OWN_KEY_SKILL_GATEWAY_ID, "skill"),
 			bedrockMeter,
 		),
 	);

@@ -162,6 +162,13 @@ choose **Replace key** from the **⋯** menu.
 Gemini models run only on your own Google Gemini key; Tedix has no Google
 account of its own. Get a key from Google AI Studio.
 
+Skills that make images or videos, judge a rendered video, or call Gemini
+also use your Google key when one is on: your key pays and its spend limit
+counts those calls. A video started on your key is checked and downloaded
+with that same key. Without a Google key, these skill calls run on Tedix's
+Google Cloud project and use Tedix credits; if you switched Tedix credits off,
+they stop until you add a key.
+
 ## Add your own gateway
 
 Only owners can use **Your gateway**. Signed-in owners and admins can use

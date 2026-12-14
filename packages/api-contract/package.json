@@ -392,6 +392,7 @@
 		"./schemas/content": "./src/schemas/content.ts",
 		"./schemas/control-plane": "./src/schemas/control-plane.ts",
 		"./schemas/call-cost-analytics": "./src/schemas/call-cost-analytics.ts",
+		"./schemas/skill-media-provider": "./src/schemas/skill-media-provider.ts",
 		"./schemas/cost-provenance": "./src/schemas/cost-provenance.ts",
 		"./schemas/descope-aih": "./src/schemas/descope-aih.ts",
 		"./schemas/descope-webhook": "./src/schemas/descope-webhook.ts",
