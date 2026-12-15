@@ -7,8 +7,8 @@ import { sanitizeToolName } from "@cloudflare/codemode";
 import {
 	type SkillWorkflowSurface,
 	SKILL_WORKFLOW_SURFACE_BY_TEDI_TOOL,
-	FLOW_NAMESPACE,
-} from "./codemode-flow";
+} from "./codemode-flow-surfaces";
+import { FLOW_NAMESPACE } from "./codemode-flow";
 import { recordFrom } from "./codemode-ui-normalize";
 
 /**

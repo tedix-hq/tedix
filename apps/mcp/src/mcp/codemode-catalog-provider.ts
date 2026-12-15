@@ -8,7 +8,8 @@ import {
 	CODEMODE_CATALOG_TOOLS,
 } from "./codemode-catalog-entries";
 import { UI_NAMESPACE, UI_CATALOG_TOOLS } from "./codemode-ui";
-import { FLOW_NAMESPACE, FLOW_CATALOG_TOOLS } from "./codemode-flow";
+import { FLOW_NAMESPACE } from "./codemode-flow";
+import { FLOW_CATALOG_TOOLS } from "./codemode-flow-catalog";
 import { buildDiscoverySearch } from "./codemode-discovery-search";
 import {
 	buildDiscoveryAnnotations,
