@@ -6994,7 +6994,9 @@
 						"type": "string"
 					},
 					"limit": {
-						"type": "integer"
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100
 					}
 				},
 				"additionalProperties": false
@@ -7047,7 +7049,9 @@
 						"type": "string"
 					},
 					"limit": {
-						"type": "integer"
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100
 					}
 				},
 				"required": ["query"],
@@ -14252,7 +14256,9 @@
 						"type": "string"
 					},
 					"limit": {
-						"type": "integer"
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500
 					}
 				},
 				"additionalProperties": false
@@ -14289,7 +14295,9 @@
 						"type": "string"
 					},
 					"limit": {
-						"type": "integer"
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500
 					}
 				},
 				"additionalProperties": false

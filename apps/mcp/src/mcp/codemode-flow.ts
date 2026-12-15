@@ -1099,7 +1099,12 @@ export const FLOW_CATALOG_TOOLS = {
 					type: "string",
 					description: "Optional text to match in the name or description.",
 				},
-				limit: { type: "number", description: "1 to 50 (default 20)." },
+				limit: {
+					type: "integer",
+					minimum: 1,
+					maximum: 50,
+					description: "Default 20.",
+				},
 			},
 		},
 	},
@@ -1218,7 +1223,12 @@ export const FLOW_CATALOG_TOOLS = {
 		parameters: {
 			type: "object",
 			properties: {
-				limit: { type: "number" },
+				limit: {
+					type: "integer",
+					minimum: 1,
+					maximum: 100,
+					description: "Default 15.",
+				},
 				tediSlug: { type: "string" },
 			},
 		},

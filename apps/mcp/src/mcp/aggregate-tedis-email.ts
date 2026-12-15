@@ -16,7 +16,7 @@ const EMAIL_INBOX_LIST_SCHEMA: ToolInputJsonSchema = {
 		unread: { type: "boolean" },
 		query: { type: "string" },
 		cursor: { type: "string" },
-		limit: { type: "integer" },
+		limit: { type: "integer", minimum: 1, maximum: 100 },
 	},
 	additionalProperties: false,
 };
@@ -37,7 +37,7 @@ const EMAIL_SEARCH_SCHEMA: ToolInputJsonSchema = {
 	type: "object",
 	properties: {
 		query: { type: "string" },
-		limit: { type: "integer" },
+		limit: { type: "integer", minimum: 1, maximum: 100 },
 	},
 	required: ["query"],
 	additionalProperties: false,
