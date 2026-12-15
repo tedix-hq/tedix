@@ -857,13 +857,20 @@ saved logo; an upload response alone does not prove what the switcher displays.
 
 ## Read your Decisions and Activity
 
-Use the same ranked attention view as Tedix OS:
+Start with `tedix deck list` to see what needs your attention in Tedix OS:
 
 ```bash
 tedix deck list --json
 tedix deck show <card-id> --json
 tedix feed --json
 ```
+
+Use `tedix deck decided [--limit <n>] [--json]` to review decisions made on
+your behalf. `--limit` accepts 1 to 100 and defaults to 25.
+
+Use `tedix deck snooze <card-id> --until <time|duration> [--json]` to hide an
+open request addressed to you until later. Pass a future ISO date and time
+or a duration such as `2h`.
 
 `deck list` returns the full gated queue's `count`, a bounded `cards` list and
 `complete`. A false `complete` means a source is truncated; it must not be
