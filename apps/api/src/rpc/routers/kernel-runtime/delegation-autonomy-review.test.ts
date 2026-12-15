@@ -27,7 +27,7 @@ vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 vi.mock("./delegation-autonomy-workstation-policy", () => ({
 	reviewWorkstationDelegationAutonomy: async () => null,
 }));
-vi.mock("./turn-delegation", () => ({
+vi.mock("./delegation-work-order", () => ({
 	approvalHeldDelegation: () => false,
 	kernelDelegationRecommendationFromRun: (run: KernelRuntimeRun) => ({
 		metadata: run.metadata,

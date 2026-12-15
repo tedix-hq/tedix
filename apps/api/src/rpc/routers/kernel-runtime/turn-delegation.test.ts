@@ -21,10 +21,8 @@ vi.mock("./policy-normalization", async (importOriginal) => ({
 	readSessionWriteAllowlist: vi.fn(async () => []),
 }));
 
-import {
-	kernelDelegationRecommendationFromRun,
-	startKernelTurn,
-} from "./turn-delegation";
+import { kernelDelegationRecommendationFromRun } from "./delegation-work-order";
+import { startKernelTurn } from "./turn-delegation";
 
 function context(): BaseContext {
 	return {

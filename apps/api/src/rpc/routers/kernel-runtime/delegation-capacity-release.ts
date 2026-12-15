@@ -9,7 +9,7 @@ import {
 } from "../kernel/delegation-load";
 import { getTediCapabilityCards } from "../kernel/tedi-capabilities";
 import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
-import { kernelDelegationRecommendationFromRun } from "./turn-delegation";
+import { kernelDelegationRecommendationFromRun } from "./delegation-work-order";
 
 /**
  * Start capacity-deferred delegations, oldest first, while their target tedi

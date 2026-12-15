@@ -22,7 +22,7 @@ import { reviewWorkstationDelegationAutonomy } from "./delegation-autonomy-works
 import {
 	approvalHeldDelegation,
 	kernelDelegationRecommendationFromRun,
-} from "./turn-delegation";
+} from "./delegation-work-order";
 
 export async function reviewDelegationAutonomy(
 	context: BaseContext,

@@ -22,7 +22,7 @@ import {
 	nowIso,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
-import { approvedExecutionWorkOrder } from "./turn-delegation";
+import { approvedExecutionWorkOrder } from "./delegation-work-order";
 
 type ResumeInput = Extract<RespondHomeApprovalInput, { resumeOnly: true }>;
 

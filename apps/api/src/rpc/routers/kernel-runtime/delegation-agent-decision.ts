@@ -27,7 +27,7 @@ import {
 	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { internalDelegationContext } from "./delegation-context";
-import { kernelDelegationRecommendationFromRun } from "./turn-delegation";
+import { kernelDelegationRecommendationFromRun } from "./delegation-work-order";
 
 /**
  * Carry out an approver's decision on a held Home delegation. Called after

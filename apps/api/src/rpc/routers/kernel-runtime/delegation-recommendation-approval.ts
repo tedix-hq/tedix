@@ -65,7 +65,7 @@ import {
 import {
 	approvedExecutionWorkOrder,
 	kernelDelegationRecommendationFromRun,
-} from "./turn-delegation";
+} from "./delegation-work-order";
 import { internalDelegationContext } from "./delegation-context";
 import { runWorkstationWorkOrderDispatch } from "./workstation-dispatch";
 
