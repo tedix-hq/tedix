@@ -292,7 +292,14 @@ async function issueSessionCredential(
 				stored,
 				{ ...options, sessionExchangeTimeoutMs: remainingMs },
 				// The next caller, often already waiting, adopts the late result.
-				(pending) => hold(pending.then(cache)),
+				(pending) =>
+					hold(
+						pending.then(cache).then(
+							() => logLateExchange(stored, exchangeStartedAt, "adopted"),
+							(error: unknown) =>
+								logLateExchange(stored, exchangeStartedAt, "failed", error),
+						),
+					),
 			);
 			return cache(exchange);
 		},
@@ -303,6 +310,32 @@ async function issueSessionCredential(
 				? readExternalAgentCredentialEntry(slot, profile, stored)
 				: undefined),
 	);
+}
+
+/** One dispatcher log line per exchange that settled after its waiter timed out. */
+function logLateExchange(
+	session: StoredExternalAgentSession,
+	exchangeStartedAt: number,
+	outcome: "adopted" | "failed",
+	error?: unknown,
+) {
+	try {
+		process.stderr.write(
+			`${JSON.stringify({
+				at: new Date().toISOString(),
+				event: "credential-exchange-late",
+				session: session.externalSessionKey,
+				waitedMs: Date.now() - exchangeStartedAt,
+				outcome,
+				...(error !== undefined && {
+					reason: String(error instanceof Error ? error.message : error).slice(
+						0,
+						300,
+					),
+				}),
+			})}\n`,
+		);
+	} catch {}
 }
 
 /**

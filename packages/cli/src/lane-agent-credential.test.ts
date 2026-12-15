@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import {
+	afterEach,
+	describe,
+	expect,
+	setSystemTime,
+	spyOn,
+	test,
+} from "bun:test";
 import {
 	chmodSync,
 	existsSync,
@@ -325,14 +332,32 @@ describe("lane credential handoff", () => {
 		await expect(
 			resolveExternalAgentAuth({ ...options, sessionExchangeTimeoutMs: 200 }),
 		).rejects.toThrow(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE);
-		const waiter = resolveExternalAgentAuth({
-			...options,
-			sessionExchangeTimeoutMs: 5_000,
-		});
-		issued.resolve();
-		expect((await waiter).headers).toEqual({
-			Authorization: "Bearer late-token",
-		});
+		const stderr = spyOn(process.stderr, "write").mockImplementation(
+			() => true,
+		);
+		try {
+			const waiter = resolveExternalAgentAuth({
+				...options,
+				sessionExchangeTimeoutMs: 5_000,
+			});
+			issued.resolve();
+			expect((await waiter).headers).toEqual({
+				Authorization: "Bearer late-token",
+			});
+			const late = stderr.mock.calls
+				.map(([line]) => String(line))
+				.filter((line) => line.includes('"credential-exchange-late"'))
+				.map((line) => JSON.parse(line));
+			expect(late).toEqual([
+				expect.objectContaining({
+					session: sessionKey,
+					outcome: "adopted",
+					waitedMs: expect.any(Number),
+				}),
+			]);
+		} finally {
+			stderr.mockRestore();
+		}
 		expect(exchanges).toBe(1);
 	});
 });
