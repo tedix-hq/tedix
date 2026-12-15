@@ -1,18 +1,8 @@
 /**
- * env.MCP bridge for tenant-loaded skill workflow code.
- *
- * The skill workflow runs inside a Worker isolate loaded via env.LOADER.
- * Its only allowed surface for tool calls is `env.MCP.<namespace>.<method>(args)`,
- * which is a Proxy that:
- *
- *  1. Validates the call against the skill's capability manifest. Calls to
- *     undeclared namespaces or methods throw `CAPABILITY_NOT_DECLARED`.
- *  2. Forwards declared calls to the apps/mcp Worker via service binding,
- *     scoped to the tedi's identity.
- *
- * The loaded worker receives only a loopback RPC stub. Platform service
- * bindings, tokens, and host routing metadata stay in this entrypoint's
- * `ctx.props`, so tenant code can call tools without seeing platform internals.
+ * The host side of `env.MCP.<namespace>.<method>(args)` in a loaded skill.
+ * The bridge checks the skill's capability manifest and forwards tool calls
+ * to apps/mcp via service binding under the tedi's identity. The tenant gets
+ * only a loopback RPC stub; trusted routing and credentials stay on the host.
  */
 
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -28,47 +18,59 @@ import {
 	isMethodAllowed,
 } from "@tedix/api-contract/utils/skill-manifest";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { collectBoundedMcpList } from "@tedix/mcp-shared/bounded-list";
-import { buildMcpParamHeaders } from "@tedix/mcp-shared/mcp-param-headers";
-import { pollMcpTask } from "@tedix/mcp-shared/task-polling";
-import { extractMcpTaskId } from "@tedix/mcp-shared/tasks";
-import { logSkillRuntimeWarning } from "./control-log";
 import {
-	McpInputRequiredError,
 	McpConnectionRequiredError,
-	McpToolError,
 	type ConnectionRecovery,
 	readConnectionRecovery,
-	stripCodeModeExecutionEnvelope,
-	unwrapJsonRpcToolResult,
 } from "@tedix/mcp-shared/tool-result";
+import { logSkillRuntimeWarning } from "./control-log";
+import {
+	CapabilityNotDeclaredError,
+	McpCodeModeMethodNotFoundError,
+	McpToolLostMidRunError,
+	explainCodeModeNamespaceMiss,
+	isCodeModeNamespaceMiss,
+	isMethodNotFoundError,
+	isToolNotFoundError,
+} from "./mcp-bridge-errors";
+import {
+	readCodeModeRoute,
+	reachedEarlierInRun,
+	rememberCodeModeRoute,
+	rememberReachedTool,
+} from "./mcp-bridge-run-state";
+import {
+	createMcpBridgeTransport,
+	type McpToolCallParams,
+} from "./mcp-bridge-transport";
 import {
 	AGGREGATE_NAMESPACES,
-	buildCodeModeCallSource,
-	buildModernMcpBridgeRequest,
 	codeModeAppNamespaces,
-	extractPendingTediTaskId,
 	getMappedMcpSlug,
 	injectWorkflowWorkItemMeta,
 	injectWorkflowToolIdentity,
 	needsAggregateCredentialRecovery,
 	requiresAggregateCodeMode,
 	recordedTediTask,
-	resolveCodeModeNamespace,
 	resolveMcpTarget,
 	selectMcpToolNameFromList,
 } from "./mcp-bridge-utils";
-import {
-	McpUpstreamResponseTooLargeError,
-	readBoundedMcpResponseText,
-	unwrapMcpResponseBody,
-} from "./mcp-response-reader";
 import {
 	buildWorkflowMcpCallIdentity,
 	scopedWorkflowTediClientKey,
 	isWorkflowMcpCallContext,
 	type WorkflowMcpCallContext,
 } from "./workflow-identity";
+
+// Keep the bridge's existing public errors available to callers.
+export {
+	CapabilityNotDeclaredError,
+	McpNamespaceUnavailableError,
+	McpToolLostMidRunError,
+	McpUpstreamError,
+	McpUpstreamTimeoutError,
+	explainCodeModeNamespaceMiss,
+} from "./mcp-bridge-errors";
 
 // Stored workflow revisions can still declare names from before 1b6356a8.
 const RETIRED_TEDI_TOOL_NAMES = new Map([
@@ -103,23 +105,6 @@ const RETIRED_TEDI_TOOL_NAMES = new Map([
 	["work_item_get", "get_work_items_by_id"],
 	["work_items_list", "list_work_items"],
 ]);
-
-// Abort guard, not a latency target: some tedi body tools are legitimately
-// slow — git-backed artifact_read/write_file (clone the Artifacts repo) and
-// run_tedi_turn (runs a full LLM turn; a report-generating judgment turn
-// settles in ~30-90s). The per-step `step.do` timeout still bounds the overall
-// step; this only catches a genuinely hung outbound call. Kept just under the
-// dispatch-shim BRIDGE_CALL_TIMEOUT_MS (240s) so the inner abort fires first.
-const MCP_BRIDGE_TIMEOUT_MS = 180_000;
-/**
- * `tasks/get` failures on an accepted tedi turn that do not end the turn: a
- * read deadline, a lost service-binding request, or a 429/5xx event read.
- * The bare listEvents form comes from MCP workers that predate the status
- * suffix, so its status is unknown. A 4xx with a status stays final.
- */
-const TRANSIENT_TEDI_TASK_READ_ERROR =
-	/^MCP error -32603: cognitive runtime (?:request timed out after \d+ms|request failed: .*|listEvents failed(?: with status (?:429|5\d\d))?)$/s;
-const MCP_BRIDGE_TOOL_LIST_MAX_PAGES = 5;
 
 /** Props attached to a tenant-specific {@link McpBridge} stub. */
 export interface McpBridgeProps {
@@ -165,221 +150,6 @@ export interface McpCallRequest {
 	sensitiveOutput?: boolean;
 	receiptStepCount?: number;
 	connectionBinding?: ConnectionRecovery;
-}
-
-export class CapabilityNotDeclaredError extends Error {
-	readonly code = "CAPABILITY_NOT_DECLARED";
-	constructor(namespace: string, method: string) {
-		super(
-			`CAPABILITY_NOT_DECLARED: ${namespace}.${method} is not declared in the skill's capability manifest`,
-		);
-	}
-}
-
-class McpCodeModeMethodNotFoundError extends Error {}
-
-/**
- * Tool input schemas learned from a HeaderMismatch rejection, scoped to the
- * server, tool and trusted caller context used for tools/list.
- */
-const mcpParamSchemas = new Map<string, Record<string, unknown>>();
-const MCP_PARAM_SCHEMA_LIMIT = 500;
-
-/** A 2026-07-28 server rejected the call for missing or wrong `Mcp-Param-*` headers. */
-function isHeaderMismatch(error: unknown): boolean {
-	if (!(error instanceof McpUpstreamError) || error.status !== 400)
-		return false;
-	try {
-		const body: unknown = JSON.parse(error.bodyText);
-		return isRecord(body) && isRecord(body.error) && body.error.code === -32020;
-	} catch {
-		return false;
-	}
-}
-
-export class McpUpstreamError extends Error {
-	readonly code = "MCP_UPSTREAM_ERROR";
-	readonly status: number;
-	readonly bodyText: string;
-	constructor(status: number, bodyText: string) {
-		super(`MCP upstream returned ${status}: ${bodyText.slice(0, 200)}`);
-		this.status = status;
-		this.bodyText = bodyText;
-	}
-}
-
-export class McpUpstreamTimeoutError extends Error {
-	readonly code = "MCP_UPSTREAM_TIMEOUT";
-	readonly timeoutMs = MCP_BRIDGE_TIMEOUT_MS;
-	constructor(namespace: string, method: string, url: string) {
-		super(
-			`MCP_UPSTREAM_TIMEOUT: ${namespace}.${method} did not return within ${MCP_BRIDGE_TIMEOUT_MS}ms (${url})`,
-		);
-	}
-}
-
-/**
- * A recovery call through the organization's Code Mode aggregate found no
- * binding for the namespace. The sandbox only says `<ns> is not defined`,
- * which hides why the direct route failed first: the namespace names no app
- * in the organization (typically a renamed or removed app), or the mapped app
- * exposed no such tool to this run. Name that cause so a scheduled run's
- * failure is actionable without a log search.
- */
-export class McpNamespaceUnavailableError extends Error {
-	readonly code = "MCP_NAMESPACE_UNAVAILABLE";
-	constructor(message: string, cause: unknown) {
-		super(message, { cause });
-	}
-}
-
-/**
- * A tool that already answered earlier in this run failed with a direct
- * "method not found", and the Code Mode recovery found no namespace either.
- * The app is mounted, so the namespace-unavailable diagnosis would be wrong:
- * report the direct failure, which is the real cause (rate limit, timeout or
- * an expired tool list).
- */
-export class McpToolLostMidRunError extends Error {
-	readonly code = "MCP_TOOL_LOST_MID_RUN";
-	constructor(call: string, directError: unknown) {
-		const cause =
-			directError instanceof Error ? directError.message : String(directError);
-		super(
-			`MCP_TOOL_LOST_MID_RUN: ${call} answered earlier in this run, so its app is mounted; this call failed with: ${cause}. The provider likely rate-limited or timed out the call, or the run's tool list expired. Retry the step, and keep one provider call per step.do so a retry repeats only that call.`,
-			{ cause: directError },
-		);
-	}
-}
-
-/**
- * Tools that answered and Code Mode routes recovered per run. Isolate-local
- * and bounded: a run that moves to another isolate can probe again.
- */
-const MCP_RUN_STATES_MAX = 256;
-type CodeModeRoute = { slug: string; namespace?: string };
-const mcpStateByRun = new Map<
-	string,
-	{
-		reachedTools: Set<string>;
-		codeModeRoutes: Map<string, CodeModeRoute>;
-	}
->();
-
-function runKey(props: McpBridgeProps) {
-	return `${props.orgId}:${props.runId}`;
-}
-
-function getOrCreateRunState(props: McpBridgeProps) {
-	const key = runKey(props);
-	let state = mcpStateByRun.get(key);
-	if (!state) {
-		if (mcpStateByRun.size >= MCP_RUN_STATES_MAX) {
-			const oldest = mcpStateByRun.keys().next().value;
-			if (oldest !== undefined) mcpStateByRun.delete(oldest);
-		}
-		state = { reachedTools: new Set(), codeModeRoutes: new Map() };
-		mcpStateByRun.set(key, state);
-	}
-	return state;
-}
-
-function rememberReachedTool(props: McpBridgeProps, tool: string) {
-	getOrCreateRunState(props).reachedTools.add(tool);
-}
-
-function reachedEarlierInRun(props: McpBridgeProps, tool: string) {
-	return mcpStateByRun.get(runKey(props))?.reachedTools.has(tool) ?? false;
-}
-
-/**
- * The Code Mode sandbox has no `<namespace>` binding: the generated one-call
- * snippet (`await <namespace>.<method>(...)`) failed before calling anything.
- */
-function isCodeModeNamespaceMiss(error: unknown, codeModeNamespace: string) {
-	if (!(error instanceof Error)) return false;
-	const at = error.message.indexOf(`${codeModeNamespace} is not defined`);
-	return at === 0 || (at > 0 && !/[\w$]/.test(error.message[at - 1]!));
-}
-
-/**
- * Rewrite a Code Mode `<namespace> is not defined` recovery failure into the
- * cause the bridge already knows; any other error passes through unchanged.
- */
-export function explainCodeModeNamespaceMiss(
-	error: unknown,
-	input: {
-		namespace: string;
-		codeModeNamespace: string;
-		method: string;
-		mappedSlug: string | undefined;
-		aggregateMcpSlug: string;
-		directFailure: "method_not_found" | "connection_missing";
-	},
-): unknown {
-	if (!(error instanceof Error)) return error;
-	if (!isCodeModeNamespaceMiss(error, input.codeModeNamespace)) {
-		return error;
-	}
-	const call = `env.MCP.${input.namespace}.${input.method}`;
-	const gateway = `the organization gateway "${input.aggregateMcpSlug}" has no "${input.codeModeNamespace}" namespace either`;
-	if (input.directFailure === "connection_missing") {
-		return new McpNamespaceUnavailableError(
-			`MCP_NAMESPACE_UNAVAILABLE: ${call} failed because app "${input.mappedSlug ?? input.namespace}" has no connection credential for this run, and ${gateway}. Connect the provider for the organization, then rerun. (${error.message})`,
-			error,
-		);
-	}
-	if (!input.mappedSlug) {
-		return new McpNamespaceUnavailableError(
-			`MCP_NAMESPACE_UNAVAILABLE: ${call} names no app in this organization, and ${gateway}. The app was probably renamed or removed; find its current namespace with discover.search and update the skill's capabilities.mcp and calls. (${error.message})`,
-			error,
-		);
-	}
-	return new McpNamespaceUnavailableError(
-		`MCP_NAMESPACE_UNAVAILABLE: app "${input.mappedSlug}" exposes no "${input.method}" tool to this run, and ${gateway}. Check the tool name with discover.search, and that the app's tools and connection are enabled for the organization. (${error.message})`,
-		error,
-	);
-}
-
-function isToolNotFoundError(error: unknown, toolName: string): boolean {
-	if (!(error instanceof Error)) return false;
-	const message = error.message.toLowerCase();
-	return (
-		message.includes("tool") &&
-		message.includes(toolName.toLowerCase()) &&
-		message.includes("not found")
-	);
-}
-
-/**
- * JSON-RPC "method not found" (-32601). A code-mode app exposes only a `code`
- * tool, so a bare `tools/call <method>` returns this generic error (no tool name
- * in the message — distinct from `isToolNotFoundError`). Triggers the Code Mode
- * recovery below.
- */
-function isMethodNotFoundError(error: unknown): boolean {
-	if (!(error instanceof Error)) return false;
-	const m = error.message.toLowerCase();
-	return m.includes("-32601") || m.includes("method not found");
-}
-
-function unwrapJsonRpcResult(
-	text: string,
-	contentType: string | null,
-): unknown {
-	const body = unwrapMcpResponseBody(text, contentType);
-	const parsed = JSON.parse(body) as {
-		result?: unknown;
-		error?: { code?: number; message?: string };
-	};
-	if (parsed.error) {
-		throw new Error(
-			`MCP error ${parsed.error.code ?? "unknown"}: ${
-				parsed.error.message ?? "unknown"
-			}`,
-		);
-	}
-	return parsed.result !== undefined ? parsed.result : parsed;
 }
 
 export interface McpBridgeEnv {
@@ -598,11 +368,7 @@ async function executeMcpTool(
 	// Carry the workflow's expectedAnnotations assertion into the gateway
 	// via params._meta. apps/mcp fails closed with ANNOTATION_VIOLATION
 	// when the invoked tool's annotations contradict the assertion.
-	const params: {
-		name: string;
-		arguments: unknown;
-		_meta?: Record<string, unknown>;
-	} = {
+	const params: McpToolCallParams = {
 		name: toolName,
 		arguments: authoritativeArgs,
 	};
@@ -642,7 +408,6 @@ async function executeMcpTool(
 			},
 		};
 	}
-	const url = `https://${resolvedSlug}.${props.mcpBaseHost}/mcp`;
 	const headers = {
 		"Content-Type": "application/json",
 		Accept: "application/json, text/event-stream",
@@ -667,421 +432,19 @@ async function executeMcpTool(
 		Authorization: `Bearer ${props.serviceToken}`,
 	};
 
-	// SEP-2243: a tool whose schema binds arguments to headers needs them mirrored.
-	let paramHeaders: Record<string, string> = {};
-	const postJsonRpc = async (
-		body: unknown,
-		targetUrl: string = url,
-		pendingTediTaskId?: string,
-	) => {
-		const modernRequest = buildModernMcpBridgeRequest(body);
-		const controller = new AbortController();
-		const timeout = setTimeout(() => controller.abort(), MCP_BRIDGE_TIMEOUT_MS);
-		try {
-			const res = await env.MCP_SERVICE.fetch(targetUrl, {
-				method: "POST",
-				headers: {
-					...headers,
-					...paramHeaders,
-					...modernRequest.headers,
-					...(pendingTediTaskId
-						? { "X-Tedix-Workflow-Tedi-Task-Id": pendingTediTaskId }
-						: {}),
-				},
-				body: JSON.stringify(modernRequest.body),
-				signal: controller.signal,
-			});
-			const text = await readBoundedMcpResponseText(res);
-			if (!res.ok) {
-				throw new McpUpstreamError(res.status, text);
-			}
-			return {
-				text,
-				contentType: res.headers.get("content-type"),
-			};
-		} catch (error) {
-			if (
-				controller.signal.aborted &&
-				!(error instanceof McpUpstreamResponseTooLargeError)
-			) {
-				throw new McpUpstreamTimeoutError(namespace, method, targetUrl);
-			}
-			throw error;
-		} finally {
-			clearTimeout(timeout);
-		}
-	};
-
-	const buildCallBody = (name: string) => ({
-		jsonrpc: "2.0" as const,
-		id: crypto.randomUUID(),
-		method: "tools/call",
-		params: {
-			...params,
-			name,
-		},
-	});
-
-	// MCP 2026-07-28 Tasks (client side, shared detection with mcp-client-core).
-	// Await a task-bearing tool result to a terminal state over the same
-	// MCP_SERVICE transport, then unwrap the terminal result as if the tool had
-	// returned synchronously. Two cases feed this (see invokeTool):
-	//  - a protocol-native `resultType: "task"` result (config-driven
-	//    `_asyncTask` tools) — the answer only arrives via `tasks/get`;
-	//  - the Tedix `task: { id }` linkage that `run_tedi_turn`/`ask` attach, but
-	//    Only when the in-band reply is still pending (a settled turn keeps its
-	//    in-band shape untouched). The tedi-run task's completed result inlines
-	//    the assistant content (apps/mcp aggregate-task-handlers), so the awaited
-	//    path returns the same `{ assistant: { content } }` shape.
-	// Bounded by the same abort budget; the per-step `step.do` timeout governs.
-	const awaitTaskToTerminal = async (
-		taskId: string,
-		name: string,
-		targetUrl?: string,
-	) => {
-		await recordTask({ taskId }, expectedTediRunId);
-		const outcome = await pollMcpTask({
-			taskId,
-			request: async (method, taskParams) => {
-				const { text, contentType } = await postJsonRpc(
-					{
-						jsonrpc: "2.0" as const,
-						id: crypto.randomUUID(),
-						method,
-						params: taskParams,
-					},
-					targetUrl,
-					taskId.startsWith("tedi:") ? taskId : undefined,
-				);
-				try {
-					return unwrapJsonRpcResult(text, contentType);
-				} catch (error) {
-					// A failed read does not cancel the already accepted durable turn.
-					if (
-						method === "tasks/get" &&
-						taskId.startsWith("tedi:") &&
-						error instanceof Error &&
-						TRANSIENT_TEDI_TASK_READ_ERROR.test(error.message)
-					) {
-						return { taskId, status: "working" };
-					}
-					throw error;
-				}
-			},
-			timeoutMs: MCP_BRIDGE_TIMEOUT_MS,
-			// Each poll is a service-binding subrequest out of the workflow step's
-			// budget, so this caller polls slower than the interactive clients.
-			defaultIntervalMs: 1_500,
-			minIntervalMs: 750,
-			maxIntervalMs: 3_000,
-			// A tedi run's `tedi_runtime_events` flush ASYNCHRONOUSLY, so tasks/get
-			// can answer "Task not found" right after dispatch even though we hold
-			// the run id. Treat it as still working for the whole call budget.
-			notFoundGraceMs: MCP_BRIDGE_TIMEOUT_MS,
-		});
-		if (outcome.status === "completed") {
-			return unwrapJsonRpcToolResult(
-				JSON.stringify({ result: outcome.result }),
-				name,
-			);
-		}
-		// A terminal failure is final: re-running the step would dispatch a new
-		// turn and wait again, so the runner treats these codes as permanent.
-		if (outcome.status === "failed" || outcome.status === "cancelled") {
-			const error = outcome.state.error;
-			const detail =
-				error && typeof error === "object"
-					? ((error as { message?: string }).message ?? JSON.stringify(error))
-					: outcome.status;
-			throw new Error(
-				`MCP_TASK_${outcome.status.toUpperCase()}: ${name} task ${taskId} ${outcome.status}: ${detail}`,
-			);
-		}
-		// The bridge has no human in the loop: fail closed on pending input.
-		if (outcome.status === "input_required") {
-			throw new McpInputRequiredError(name);
-		}
-		if (taskId.startsWith("tedi:")) {
-			return {
-				ok: true,
-				accepted: true,
-				pending: true,
-				assistant: null,
-				task: { id: taskId, pollWith: "tasks/get" },
-			};
-		}
-		const lastStatus =
-			typeof outcome.state?.status === "string"
-				? outcome.state.status
-				: "pending_events";
-		throw new Error(
-			`MCP_TASK_TIMEOUT: ${name} task ${taskId} did not reach a terminal state within ${MCP_BRIDGE_TIMEOUT_MS}ms (last status: ${lastStatus})`,
-		);
-	};
-
-	// Parse a JSON-RPC tools/call envelope down to the tool result object.
-	const parseToolResult = (body: string): unknown => {
-		try {
-			const parsed = JSON.parse(body) as { result?: unknown };
-			return parsed && typeof parsed === "object" && "result" in parsed
-				? (parsed as { result?: unknown }).result
-				: parsed;
-		} catch {
-			return null;
-		}
-	};
-
-	// A pending tedi turn: `run_tedi_turn`/`ask` returned the narrow accepted
-	// `{ pending, task: { id, pollWith: "tasks/get" } }` linkage but no in-band
-	// assistant content yet. Settled turns retain their in-band shape.
-	const pendingTurnTaskId = (
-		result: unknown,
-		unwrapped: unknown,
-	): string | null => {
-		if (!result || typeof result !== "object") return null;
-		const u =
-			unwrapped && typeof unwrapped === "object"
-				? (unwrapped as Record<string, unknown>)
-				: null;
-		const asst =
-			u?.assistant && typeof u.assistant === "object"
-				? (u.assistant as Record<string, unknown>)
-				: null;
-		const hasContent =
-			(typeof asst?.content === "string" && asst.content.trim().length > 0) ||
-			(typeof u?.content === "string" && u.content.trim().length > 0);
-		if (hasContent) return null;
-		return (
-			extractPendingTediTaskId(unwrapped) ??
-			extractPendingTediTaskId(result) ??
-			extractPendingTediTaskId(
-				(result as Record<string, unknown>).structuredContent,
-			)
-		);
-	};
-
-	const toolArgs = isRecord(params.arguments) ? params.arguments : {};
-	const loadToolsList = async () => {
-		const listed = await collectBoundedMcpList<unknown>(
-			async (cursor) => {
-				const { text, contentType } = await postJsonRpc({
-					jsonrpc: "2.0" as const,
-					id: crypto.randomUUID(),
-					method: "tools/list",
-					params: cursor === undefined ? {} : { cursor },
-				});
-				const result = unwrapJsonRpcResult(text, contentType);
-				const record = isRecord(result) ? result : {};
-				return {
-					items: Array.isArray(record.tools) ? record.tools : [],
-					nextCursor: record.nextCursor,
-				};
-			},
-			{ maxPages: MCP_BRIDGE_TOOL_LIST_MAX_PAGES },
-		);
-		return listed.truncated ? null : listed.items;
-	};
-	const loadParamSchema = async (name: string) => {
-		let cursor: unknown;
-		for (let page = 0; page < MCP_BRIDGE_TOOL_LIST_MAX_PAGES; page++) {
-			const { text, contentType } = await postJsonRpc({
-				jsonrpc: "2.0" as const,
-				id: crypto.randomUUID(),
-				method: "tools/list",
-				params: cursor ? { cursor } : {},
-			});
-			const listed = parseToolResult(unwrapMcpResponseBody(text, contentType));
-			const record = isRecord(listed) ? listed : {};
-			const tools = Array.isArray(record.tools) ? record.tools : [];
-			const tool = tools.find(
-				(entry): entry is Record<string, unknown> =>
-					isRecord(entry) && entry.name === name,
-			);
-			if (tool && isRecord(tool.inputSchema)) return tool.inputSchema;
-			cursor = record.nextCursor;
-			if (!cursor) return undefined;
-		}
-		return undefined;
-	};
-	const callWithParamHeaders = async (name: string) => {
-		const key = JSON.stringify([
-			url,
-			name,
-			props.orgId,
-			props.tediId,
-			props.startedBy ?? null,
-			props.runId,
-			props.skillId,
-			props.workItemId ?? null,
-			props.executionEpoch,
-			props.serviceToken,
-		]);
-		const known = mcpParamSchemas.get(key);
-		paramHeaders = known ? buildMcpParamHeaders(known, toolArgs) : {};
-		try {
-			return await postJsonRpc(buildCallBody(name));
-		} catch (error) {
-			if (!isHeaderMismatch(error)) throw error;
-			mcpParamSchemas.delete(key);
-			// HeaderMismatch rejects before dispatch. Refresh once, without stale
-			// parameter headers on tools/list, and never replay other failures.
-			paramHeaders = {};
-			const schema = await loadParamSchema(name);
-			if (!schema) throw error;
-			if (mcpParamSchemas.size >= MCP_PARAM_SCHEMA_LIMIT)
-				mcpParamSchemas.clear();
-			mcpParamSchemas.set(key, schema);
-			paramHeaders = buildMcpParamHeaders(schema, toolArgs);
-			return await postJsonRpc(buildCallBody(name));
-		} finally {
-			paramHeaders = {};
-		}
-	};
-
-	const retryUnknownAcknowledgement = async (
-		invoke: () => Promise<unknown>,
-	) => {
-		try {
-			return await invoke();
-		} catch (error) {
-			if (
-				method !== "run_tedi_turn" ||
-				!(
-					error instanceof McpToolError ||
-					(error instanceof McpUpstreamError && error.status === 500)
-				) ||
-				!/Tedi run \S+ was dispatched but acknowledgement is unknown\. Read its status or retry with the same client_request_id\./.test(
-					error instanceof McpUpstreamError ? error.bodyText : error.message,
-				)
-			)
-				throw error;
-			// Both transports carry the same client_request_id: redelivery repairs
-			// the queued receipt without creating another model turn.
-			return await invoke();
-		}
-	};
-
-	const invokeToolOnce = async (name: string) => {
-		const { text, contentType } = await callWithParamHeaders(name);
-		const body = unwrapMcpResponseBody(text, contentType);
-		const result = parseToolResult(body);
-		// Protocol-native async task (config-driven _asyncTask) → always await.
-		if (
-			result &&
-			typeof result === "object" &&
-			(result as { resultType?: unknown }).resultType === "task"
-		) {
-			const id = extractMcpTaskId(result);
-			if (id) return await awaitTaskToTerminal(id, name);
-		}
-		const unwrapped = unwrapJsonRpcToolResult(body, name);
-		await recordTask(unwrapped, expectedTediRunId);
-		// Pending tedi turn → await its run task (its completed result inlines
-		// the assistant content); settled turns fall through unchanged.
-		const pendingId = pendingTurnTaskId(result, unwrapped);
-		if (pendingId) return await awaitTaskToTerminal(pendingId, name);
-		return unwrapped;
-	};
-	const invokeTool = (name: string) =>
-		retryUnknownAcknowledgement(() => invokeToolOnce(name));
-
-	// Code Mode recovery: a code-mode app (e.g. firecrawl, firecrawl-tedix)
-	// exposes only a `code` tool, so a bare `tools/call <method>` 404s. Re-run
-	// the call through Code Mode on the aggregate, where the inner tools appear
-	// under their gateway namespace (firecrawl_tedix.firecrawl_search). The
-	// (namespace, method) capability gate above already authorised it.
-	const invokeViaCodeModeOnce = async (
-		gatewaySlug: string,
-		namespaceOverride?: string,
-	) => {
-		const aggUrl = `https://${gatewaySlug}.${props.mcpBaseHost}/mcp`;
-		// The aggregate `code` tool evaluates an async ARROW FUNCTION source
-		// string (`async () => ...`) — a bare top-level `return` is a syntax
-		// error ("Unexpected token 'return'", found live by the kitchen-sink
-		// research step).
-		// Safe methods use dot notation so apps/mcp's targeted provider hydrator
-		// sees the call before sandbox execution. The helper retains a quoted
-		// bracket fallback for non-identifier tool names without allowing source
-		// injection from manifest-authored names or arguments.
-		const codeModeNamespace =
-			namespaceOverride ??
-			resolveCodeModeNamespace(namespace, props.tediNamespace);
-		const wrapper = buildCodeModeCallSource(
-			codeModeNamespace,
+	const { invokeTool, invokeViaCodeMode, loadToolsList } =
+		createMcpBridgeTransport({
+			env,
+			props,
+			namespace,
+			method,
 			upstreamMethod,
-			authoritativeArgs,
-		);
-		const { text, contentType } = await postJsonRpc(
-			{
-				jsonrpc: "2.0" as const,
-				id: crypto.randomUUID(),
-				method: "tools/call",
-				params: {
-					name: "code",
-					arguments: { code: wrapper },
-					_meta: params._meta,
-				},
-			},
-			aggUrl,
-		);
-		const body = unwrapMcpResponseBody(text, contentType);
-		let envelope: unknown;
-		try {
-			envelope = JSON.parse(body);
-		} catch {
-			// Leave non-JSON tool responses to the shared result normalizer.
-		}
-		if (
-			isRecord(envelope) &&
-			envelope.jsonrpc === "2.0" &&
-			isRecord(envelope.error) &&
-			(envelope.error.code === -32601 ||
-				(envelope.error.code === -32602 &&
-					envelope.error.message === "Tool code not found"))
-		) {
-			throw new McpCodeModeMethodNotFoundError(
-				`MCP tool error ${envelope.error.code}: ${envelope.error.message ?? "unknown"}`,
-			);
-		}
-		const codeModeResult = stripCodeModeExecutionEnvelope(
-			unwrapJsonRpcToolResult(body, `${codeModeNamespace}.${method}`),
-		);
-		await recordTask(codeModeResult, expectedTediRunId);
-		// Code Mode preserves the inner tool's task linkage. Mirror the direct
-		// path's task semantics and poll on the same aggregate that created it so
-		// `run_tedi_turn` yields the completed assistant outcome, not merely a
-		// queued task receipt.
-		if (
-			codeModeResult &&
-			typeof codeModeResult === "object" &&
-			(codeModeResult as { resultType?: unknown }).resultType === "task"
-		) {
-			const id = extractMcpTaskId(codeModeResult);
-			if (id) {
-				return await awaitTaskToTerminal(
-					id,
-					`${codeModeNamespace}.${method}`,
-					aggUrl,
-				);
-			}
-		}
-		const pendingId = pendingTurnTaskId(codeModeResult, codeModeResult);
-		if (pendingId) {
-			return await awaitTaskToTerminal(
-				pendingId,
-				`${codeModeNamespace}.${method}`,
-				aggUrl,
-			);
-		}
-		return codeModeResult;
-	};
-	const invokeViaCodeMode = (
-		gatewaySlug = props.aggregateMcpSlug,
-		codeModeNamespace?: string,
-	) =>
-		retryUnknownAcknowledgement(() =>
-			invokeViaCodeModeOnce(gatewaySlug, codeModeNamespace),
-		);
+			resolvedSlug,
+			params,
+			headers,
+			expectedTediRunId,
+			recordTask,
+		});
 
 	// Code Mode as a recovery for a failed direct call: keep the direct
 	// failure's cause when the aggregate has no binding for the namespace.
@@ -1107,7 +470,7 @@ async function executeMcpTool(
 						// overlay for a structured credential miss.
 						if (!needsAggregateCredentialRecovery(result)) {
 							if (directFailure === "method_not_found")
-								getOrCreateRunState(props).codeModeRoutes.set(namespace, {
+								rememberCodeModeRoute(props, namespace, {
 									slug: resolvedSlug,
 									namespace: candidate,
 								});
@@ -1134,7 +497,7 @@ async function executeMcpTool(
 				directFailure === "method_not_found" &&
 				!needsAggregateCredentialRecovery(result)
 			)
-				getOrCreateRunState(props).codeModeRoutes.set(namespace, {
+				rememberCodeModeRoute(props, namespace, {
 					slug: props.aggregateMcpSlug,
 				});
 			return result;
@@ -1159,7 +522,7 @@ async function executeMcpTool(
 		}
 	};
 
-	const route = mcpStateByRun.get(runKey(props))?.codeModeRoutes.get(namespace);
+	const route = readCodeModeRoute(props, namespace);
 	if (route) {
 		const result = await invokeViaCodeMode(route.slug, route.namespace);
 		if (
