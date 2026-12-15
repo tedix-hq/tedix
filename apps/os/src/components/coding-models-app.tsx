@@ -12,12 +12,14 @@ import {
 } from "@tedix/api-contract/schemas/runner-providers";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import {
+	addCustomModel,
 	canListProviderKeyModels,
 	effectiveProviders,
 	gatewayProviderId,
 	orderedProviders,
 	providerKeyId,
 	providerKeyInstanceSecretName,
+	setProviderKey,
 	tedixCreditsOff,
 } from "@tedix/api-contract/utils/runner-providers";
 import { useState } from "react";
@@ -60,7 +62,6 @@ import {
 	diffRunnerPolicies,
 } from "@/lib/runner-policy-diff";
 import {
-	addCustomModel,
 	addListedProviderModels,
 	addProvider,
 	gatewayHeaderSecretName,
@@ -75,7 +76,6 @@ import {
 	setModelHidden,
 	setProviderEfforts,
 	setProviderEnabled,
-	setProviderKey,
 	setProviderSpendLimit,
 	setProviderUseForCodingWork,
 } from "@/lib/runner-policy-provider-edits";

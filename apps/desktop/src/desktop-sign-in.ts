@@ -5,6 +5,7 @@ import { app, BrowserWindow, shell } from "electron";
 import { desktopChannel, desktopProtocol, isolatedDesktop } from "./channel";
 import { osOrigin, tell, windowState } from "./desktop-windows";
 import { log } from "./log";
+import { offerKeysToOrganization } from "./organization-keys";
 import { isOsHost, workLinkPage } from "./navigation";
 import { focusLoginRecovery } from "./setup-login-recovery";
 import { saveSettings, settings } from "./setup-runtime";
@@ -147,6 +148,9 @@ export function createDesktopSignIn({
 		setAppSignIn(next);
 		if (menuChanged) setMenu();
 		if (signedIn && windowState.setupWindow) void refreshSetupAndResume();
+		const page = URL.parse(view.webContents.getURL());
+		if (signedIn && page && isOsHost(page.host))
+			void offerKeysToOrganization(view.webContents.session, page.origin);
 	}
 
 	/**

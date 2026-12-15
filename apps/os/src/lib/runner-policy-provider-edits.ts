@@ -1,11 +1,8 @@
-import type { ModelProviderId } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import {
 	type OrganizationRunnerPolicy,
-	type RunnerProviderApiKey,
 	type RunnerProviderModel,
 	type RunnerProviders,
-	organizationRunnerPolicySchema,
 } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	type ApiKeyVendor,
@@ -19,23 +16,13 @@ import {
 	orderedProviders,
 	providerKeyFor,
 	routeProvider,
+	withProviders,
 } from "@tedix/api-contract/utils/runner-providers";
 import { PROVIDER_TEMPLATES } from "./runner-policy";
 import {
 	formatProviderName,
 	type ProviderSummary,
 } from "./runner-policy-providers-read";
-
-function withProviders(
-	policy: OrganizationRunnerPolicy,
-	change: (providers: RunnerProviders) => void,
-): OrganizationRunnerPolicy {
-	const next: OrganizationRunnerPolicy = structuredClone(policy);
-	const providers = structuredClone(effectiveProviders(policy));
-	change(providers);
-	next.providers = providers;
-	return organizationRunnerPolicySchema.parse(next);
-}
 
 const slugOf = (text: string) =>
 	text
@@ -74,44 +61,6 @@ export const API_KEY_VENDOR_LABELS: Record<ApiKeyVendor, string> = {
 	"workers-ai": "Cloudflare Workers AI",
 	google: "Google Gemini",
 };
-
-/** The chat model providers an organization's own key serves. */
-const KEY_CHAT_PROVIDERS: Partial<Record<ApiKeyVendor, ModelProviderId[]>> = {
-	"aws-bedrock": ["aws-bedrock"],
-	"azure-openai": ["azure-openai"],
-	anthropic: ["anthropic"],
-	openai: ["openai"],
-	"workers-ai": ["workers-ai"],
-	google: ["google"],
-};
-
-/** Save a named key instance, keeping its settings and models on rotation. */
-export function setProviderKey(
-	policy: OrganizationRunnerPolicy,
-	input: {
-		id: string;
-		name: string;
-		apiKey: RunnerProviderApiKey;
-		enabled: boolean;
-	},
-): OrganizationRunnerPolicy {
-	return withProviders(policy, (providers) => {
-		const existing = providers[input.id];
-		if (existing && existing.apiKey?.vendor !== input.apiKey.vendor)
-			throw new Error("That provider has a different vendor.");
-		providers[input.id] = {
-			kind: "api_key",
-			billing: "Your own key: the vendor bills you, Tedix adds no fee",
-			chatProviders: KEY_CHAT_PROVIDERS[input.apiKey.vendor],
-			efforts: [],
-			models: {},
-			...existing,
-			name: input.name,
-			apiKey: input.apiKey,
-			enabled: input.enabled,
-		};
-	});
-}
 
 export type RunnerProviderGateway = NonNullable<RunnerProvider["gateway"]>;
 
@@ -432,19 +381,6 @@ export function setModelLimitsAndPrices(
 		model.cost = Object.values(cost).some((value) => value !== undefined)
 			? cost
 			: undefined;
-	});
-}
-
-export function addCustomModel(
-	policy: OrganizationRunnerPolicy,
-	providerId: string,
-	slug: string,
-) {
-	const id = slug.trim();
-	if (!id || /\s/.test(id)) throw new Error("A model id has no spaces.");
-	return withProviders(policy, (providers) => {
-		const provider = providers[providerId];
-		if (provider && !provider.models[id]) provider.models[id] = {};
 	});
 }
 

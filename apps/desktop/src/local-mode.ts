@@ -26,7 +26,17 @@ import {
 	LocalStartError,
 	startBundledLocal,
 } from "./local-service";
-import { findApiKeySources } from "./local-api-keys";
+import {
+	type ApiKeyProvider,
+	apiKeyLabel,
+	findApiKeySources,
+	keychainAvailable,
+	keychainKey,
+	keychainProviders,
+	keyHint,
+	removeKeychainKey,
+	saveKeychainKey,
+} from "./local-api-keys";
 import {
 	folderWorkspacePath,
 	openFolderWorkspace,
@@ -131,7 +141,7 @@ async function showHome() {
 		<p>In <strong>Tasks</strong>, try “Draft a checklist for my next trip.” Under <strong>Run with</strong>, keep <strong>Me</strong> to save it for yourself or choose an agent. Choose <strong>Post task</strong>, then <strong>Accept task</strong> to start the agent.</p>
 		<p>${folder ? `Folder: <strong>${escape(folder)}</strong>` : "No folder chosen yet."}</p>
 		<p role="status">${escape(message)}</p>
-		<div class="actions">${folder ? action("start", `Open ${escape(basename(folder) || folder)}`, true) : ""}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}${action("models", "Chat on this Mac")}${action("choose", "Check again")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
+		<div class="actions">${folder ? action("start", `Open ${escape(basename(folder) || folder)}`, true) : ""}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}${action("models", "Chat on this Mac")}${keychainAvailable ? action("keys", "API keys") : ""}${action("choose", "Check again")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
 	render("Looking for agents and models on this Mac…");
 	const page = setupPage;
 	const server = await findModelServer();
@@ -145,6 +155,57 @@ async function showHome() {
 			(sources.length
 				? `Also found on this Mac: ${sources.map(({ label }) => label).join(", ")}.`
 				: "Choose Me to save a task for yourself. To see more choices, open an agent app and sign in or start a local model."),
+	);
+}
+
+const KEY_PROVIDERS: ApiKeyProvider[] = ["anthropic", "openai"];
+
+/**
+ * The API keys saved in this Mac's Keychain, and a form to add one. A key
+ * entered here goes to its provider for a check and then to the Keychain;
+ * Tedix shows only its last four characters.
+ */
+async function showKeys(message = "") {
+	hideWorkspace();
+	const owner = window;
+	const saved: string[] = [];
+	for (const provider of await keychainProviders()) {
+		const key = await keychainKey(provider);
+		if (key)
+			saved.push(
+				`<li>${escape(apiKeyLabel(provider))} ${escape(keyHint(key))} ${action(`key-remove?provider=${provider}`, "Remove")}</li>`,
+			);
+	}
+	if (window !== owner) return;
+	showPage(`<main><h1>API keys on this Mac</h1>
+		<p>Tasks on this Mac can run on your own Anthropic or OpenAI key. Tedix keeps the key in this Mac’s Keychain, not in a file, and sends it only to its provider.</p>
+		<p>When you sign in to Tedix, you can choose to move your keys to your organization or keep them on this Mac.</p>
+		${saved.length ? `<ul>${saved.join("")}</ul>` : "<p>No keys saved yet.</p>"}
+		<p role="status">${escape(message)}</p>
+		<form action="${actionOrigin}//key-save">
+			<label>Provider<select name="provider">${KEY_PROVIDERS.map((provider) => `<option value="${provider}">${escape(apiKeyLabel(provider))}</option>`).join("")}</select></label>
+			<label>API key<input name="key" type="password" autocomplete="off" required minlength="20" maxlength="400"></label>
+			<div class="actions"><button class="primary" type="submit">Check and save key</button>${action("choose", "Back to options")}</div>
+		</form></main>`);
+}
+
+async function saveKey(provider: ApiKeyProvider, key: string) {
+	showProgress(
+		"Checking the key with its provider",
+		"This takes a few seconds.",
+	);
+	const page = setupPage;
+	const problem = await saveKeychainKey(provider, key);
+	if (setupPage !== page) return;
+	if (!problem)
+		saveSettings({
+			keysKeptOnThisMac: settings().keysKeptOnThisMac?.filter(
+				(kept) => kept !== provider,
+			),
+		});
+	void showKeys(
+		problem ??
+			`Saved your ${apiKeyLabel(provider)} in the Keychain. Open your folder again, then choose it under Run with in Tasks.`,
 	);
 }
 
@@ -357,6 +418,28 @@ function handleAction(url: URL) {
 		case "models":
 			openLocalModelChat();
 			break;
+		case "keys":
+			void showKeys();
+			break;
+		case "key-save": {
+			const provider = url.searchParams.get("provider");
+			const key = url.searchParams.get("key")?.trim() ?? "";
+			if (provider === "anthropic" || provider === "openai")
+				void saveKey(provider, key);
+			break;
+		}
+		case "key-remove": {
+			const provider = url.searchParams.get("provider");
+			if (provider === "anthropic" || provider === "openai")
+				void removeKeychainKey(provider).then((removed) =>
+					showKeys(
+						removed
+							? `Removed your ${apiKeyLabel(provider)} from this Mac.`
+							: "The Keychain didn’t remove the key. Remove it in Keychain Access.",
+					),
+				);
+			break;
+		}
 		case "cloudflare":
 			void loadCloudflare();
 			break;

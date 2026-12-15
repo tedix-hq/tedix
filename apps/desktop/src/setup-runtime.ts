@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { app } from "electron";
 import { storedLoginEnv } from "./cli-profiles";
 import { harnessPath } from "./harness-target";
+import type { ApiKeyProvider } from "./local-api-keys";
 import type { LocalModelPreferences } from "./local-model-client";
 import type { FolderWorkspace } from "./local-tasks";
 import { findTedix, run, toolPath } from "./shell";
@@ -40,6 +41,8 @@ interface Settings {
 	appearance?: "system" | "light" | "dark";
 	/** False when the person turned off notices about tasks on this Mac. */
 	taskNotifications?: boolean;
+	/** Keychain keys the person chose to keep on this Mac instead of moving them to the organization. */
+	keysKeptOnThisMac?: ApiKeyProvider[];
 }
 const settingsFile = () => join(app.getPath("userData"), "settings.json");
 export function settings(): Settings {

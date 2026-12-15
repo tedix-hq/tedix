@@ -9,8 +9,10 @@ import {
 import type { ModelCatalogConfig } from "../schemas/model-catalog-config";
 import { gatewayEndpoint } from "./gateway-endpoint";
 import {
+	organizationRunnerPolicySchema,
 	platformRunnerPolicy,
 	type OrganizationRunnerPolicy,
+	type RunnerProviderApiKey,
 	type RunnerProviders,
 } from "../schemas/runner-policy";
 import {
@@ -767,4 +769,68 @@ export function parseAwsKeySecret(value: string) {
 	)
 		return null;
 	return { accessKeyId, secretAccessKey };
+}
+
+/** Change a copy of the policy's providers and check the result. */
+export function withProviders(
+	policy: OrganizationRunnerPolicy,
+	change: (providers: RunnerProviders) => void,
+): OrganizationRunnerPolicy {
+	const next: OrganizationRunnerPolicy = structuredClone(policy);
+	const providers = structuredClone(effectiveProviders(policy));
+	change(providers);
+	next.providers = providers;
+	return organizationRunnerPolicySchema.parse(next);
+}
+
+/** The chat model providers an organization's own key serves. */
+const KEY_CHAT_PROVIDERS: Partial<Record<ApiKeyVendor, ModelProviderId[]>> = {
+	"aws-bedrock": ["aws-bedrock"],
+	"azure-openai": ["azure-openai"],
+	anthropic: ["anthropic"],
+	openai: ["openai"],
+	"workers-ai": ["workers-ai"],
+	google: ["google"],
+};
+
+/** Save a named key instance, keeping its settings and models on rotation. */
+export function setProviderKey(
+	policy: OrganizationRunnerPolicy,
+	input: {
+		id: string;
+		name: string;
+		apiKey: RunnerProviderApiKey;
+		enabled: boolean;
+	},
+): OrganizationRunnerPolicy {
+	return withProviders(policy, (providers) => {
+		const existing = providers[input.id];
+		if (existing && existing.apiKey?.vendor !== input.apiKey.vendor)
+			throw new Error("That provider has a different vendor.");
+		providers[input.id] = {
+			kind: "api_key",
+			billing: "Your own key: the vendor bills you, Tedix adds no fee",
+			chatProviders: KEY_CHAT_PROVIDERS[input.apiKey.vendor],
+			efforts: [],
+			models: {},
+			...existing,
+			name: input.name,
+			apiKey: input.apiKey,
+			enabled: input.enabled,
+		};
+	});
+}
+
+/** Add a model id to a provider, keeping one it already lists. */
+export function addCustomModel(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	slug: string,
+) {
+	const id = slug.trim();
+	if (!id || /\s/.test(id)) throw new Error("A model id has no spaces.");
+	return withProviders(policy, (providers) => {
+		const provider = providers[providerId];
+		if (provider && !provider.models[id]) provider.models[id] = {};
+	});
 }

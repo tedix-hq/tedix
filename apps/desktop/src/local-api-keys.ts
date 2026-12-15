@@ -2,9 +2,9 @@ import { execFile } from "node:child_process";
 import { loginShell, personEnv } from "./shell";
 
 /**
- * API keys the person already keeps on this Mac, as task sources. A key is
- * read from the app's environment or the login shell's, kept in memory, and
- * sent only to its own provider.
+ * API keys on this Mac, as task sources. A key is one the person saved in the
+ * login Keychain from Tedix on this Mac, or else one the app's environment or
+ * login shell sets. It is kept in memory and sent only to its own provider.
  */
 export type ApiKeyProvider = "anthropic" | "openai";
 
@@ -55,6 +55,105 @@ function shellVariables(names: string[]): Promise<Record<string, string>> {
 	});
 }
 
+/** The Keychain service name of the keys a person adds in Tedix on this Mac. */
+const KEYCHAIN_SERVICE = "Tedix AI key";
+/** The characters provider keys use; anything else is refused before it reaches `security`. */
+const KEY_PATTERN = /^[A-Za-z0-9_-]{20,400}$/;
+export const keychainAvailable = process.platform === "darwin";
+
+/** Runs macOS `security`; `input` goes to its stdin, never its arguments. */
+function security(
+	args: string[],
+	input?: string,
+): Promise<{ ok: boolean; stdout: string }> {
+	return new Promise((resolve) => {
+		const child = execFile(
+			"/usr/bin/security",
+			args,
+			{ timeout: 10_000 },
+			(error, stdout) => resolve({ ok: !error, stdout: String(stdout) }),
+		);
+		child.stdin?.end(input);
+	});
+}
+
+/**
+ * The key saved in this Mac's login Keychain for `provider`. It never lands in
+ * a file of Tedix's; only Keychain Access and this app's `security` calls see it.
+ */
+export async function keychainKey(
+	provider: ApiKeyProvider,
+): Promise<string | undefined> {
+	if (!keychainAvailable) return undefined;
+	const { ok, stdout } = await security([
+		"find-generic-password",
+		"-s",
+		KEYCHAIN_SERVICE,
+		"-a",
+		provider,
+		"-w",
+	]);
+	const key = stdout.trim();
+	return ok && KEY_PATTERN.test(key) ? key : undefined;
+}
+
+/** The providers with a key in this Mac's Keychain. */
+export async function keychainProviders(): Promise<ApiKeyProvider[]> {
+	const found: ApiKeyProvider[] = [];
+	for (const provider of Object.keys(PROVIDERS) as ApiKeyProvider[])
+		if (await keychainKey(provider)) found.push(provider);
+	return found;
+}
+
+export const apiKeyLabel = (provider: ApiKeyProvider) =>
+	PROVIDERS[provider].label;
+
+/** The last four characters, the only part of a key Tedix shows. */
+export const keyHint = (key: string) => `…${key.slice(-4)}`;
+
+/**
+ * Checks the key with its provider, then saves it in the login Keychain,
+ * replacing an earlier one. Returns why it was not saved, or undefined.
+ */
+export async function saveKeychainKey(
+	provider: ApiKeyProvider,
+	key: string,
+): Promise<string | undefined> {
+	const name = provider === "anthropic" ? "Anthropic" : "OpenAI";
+	if (!keychainAvailable)
+		return "Saving keys needs the macOS Keychain. Set the key in your shell instead.";
+	if (!KEY_PATTERN.test(key))
+		return `That doesn’t look like an ${name} API key. Copy the whole key and try again.`;
+	const model = await newestModel(provider, key).catch(() => undefined);
+	if (!model)
+		return `${name} didn’t accept this key. Check it in your ${name} account, then try again.`;
+	const { ok } = await security(
+		["-i"],
+		`add-generic-password -U -s "${KEYCHAIN_SERVICE}" -a "${provider}" -l "Tedix: ${PROVIDERS[provider].label}" -w "${key}"\n`,
+	);
+	return ok
+		? undefined
+		: "The Keychain didn’t save the key. Unlock your login keychain and try again.";
+}
+
+export async function removeKeychainKey(
+	provider: ApiKeyProvider,
+): Promise<boolean> {
+	if (!keychainAvailable) return false;
+	await security([
+		"delete-generic-password",
+		"-s",
+		KEYCHAIN_SERVICE,
+		"-a",
+		provider,
+	]);
+	return !(await keychainKey(provider));
+}
+
+/**
+ * Keys a task on this Mac can run on: one saved in the Keychain first, else
+ * one the app's or login shell's environment sets.
+ */
 export async function findApiKeySources(): Promise<ApiKeySource[]> {
 	const names = Object.values(PROVIDERS).flatMap((p) => [
 		p.keyVariable,
@@ -67,7 +166,7 @@ export async function findApiKeySources(): Promise<ApiKeySource[]> {
 	const found: ApiKeySource[] = [];
 	for (const provider of Object.keys(PROVIDERS) as ApiKeyProvider[]) {
 		const spec = PROVIDERS[provider];
-		const key = value(spec.keyVariable);
+		const key = (await keychainKey(provider)) ?? value(spec.keyVariable);
 		if (!key) continue;
 		// The model is the person's choice in ANTHROPIC_MODEL or OPENAI_MODEL,
 		// else the provider's newest one this key can use.
