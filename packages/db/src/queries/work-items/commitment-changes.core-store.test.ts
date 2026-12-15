@@ -9,6 +9,7 @@ import { createPGliteFacade } from "../../test/pglite-facade";
 import {
 	advanceCommitmentWakeCheckpoint,
 	advanceCommitmentWakeCursor,
+	coalesceCommitmentSessionWake,
 	getCommitmentFollowupTarget,
 	listCommitmentDigestItems,
 	insertCommitmentDigest,
@@ -201,6 +202,35 @@ for (const store of ["d1", "postgres"] as const)
 			const [moved] = await listDueCommitmentWakes(db, through, "production");
 			expect(moved!.cursor).toEqual(cursor);
 			await recordCommitmentWakeProgress(db, moved!, null, through);
+			expect(await listDueCommitmentWakes(db, through, "production")).toEqual(
+				[],
+			);
+		});
+		it("keeps one session wake spanning its oldest and newest folded events", async () => {
+			const fold = (changedAt: string) =>
+				coalesceCommitmentSessionWake(db, {
+					orgId: "org",
+					tediId: "builder",
+					changedAt,
+					now: through,
+				});
+			await fold(due);
+			await fold(after);
+			await fold(due);
+			const [row] = await listDueCommitmentWakes(db, through, "production");
+			expect(row).toMatchObject({
+				id: "commitment_session:org:builder",
+				dueAt: due,
+				cursor: { changedAt: after, key: "", tediId: "" },
+			});
+			expect(
+				await listCommitmentChanges(db, after, due, "production", {
+					limit: 10,
+					cursor: row!.cursor,
+					source: row!,
+				}),
+			).toEqual([expect.objectContaining({ key: "work:failed" })]);
+			await recordCommitmentWakeProgress(db, row!, null, through);
 			expect(await listDueCommitmentWakes(db, through, "production")).toEqual(
 				[],
 			);

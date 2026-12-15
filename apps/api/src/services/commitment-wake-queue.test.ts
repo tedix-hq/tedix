@@ -238,4 +238,73 @@ describe("commitment writer outbox", () => {
 			).toBe(0);
 		},
 	);
+
+	it("folds Work events a busy session missed past the age limit into one wake delivered when it is idle", async () => {
+		const f = fixture();
+		const later = "2026-10-22T08:01:30.000Z";
+		f.sqlite.exec(
+			`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ('event','org-one','work','work.accepted','user','human','${changed}'),
+			 ('event-2','org-one','work','work.specification_updated','user','human','${later}');`,
+		);
+		const started = {
+			id: "active-start",
+			organizationId: "org-one",
+			tediId: "worker",
+			conversationId: "worker:commitments:worker",
+			runId: "previous-wake",
+			runtimeBackend: "cloudflare-agents" as const,
+			createdAt: changed,
+		};
+		await f.db
+			.insert(tediRuntimeEvents)
+			.values({ ...started, kind: "run.started" });
+		const clock = vi.mocked(Date.now);
+		const pending = () =>
+			f.sqlite
+				.prepare(
+					"SELECT id, due_at FROM commitment_wake_outbox WHERE completed_at IS NULL ORDER BY id",
+				)
+				.all();
+		const handle = async (id: string) =>
+			handleAutomationEventMessage(f.env, { kind: "commitment_wake", id });
+		clock.mockReturnValue(now + 1_200_000);
+		expect((await dispatchCommitmentWakes(f.env, Date.now())).queued).toBe(2);
+		expect(await handle(`work_event:event-2:${later}`)).toBe("ack");
+		expect(await handle(`work_event:event:${changed}`)).toBe("ack");
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(console.log).toHaveBeenCalledWith(
+			"commitment.wake.receipt",
+			expect.objectContaining({ outcome: "coalesced", coalescedSessions: 1 }),
+		);
+		expect(console.log).not.toHaveBeenCalledWith(
+			"commitment.wake.receipt",
+			expect.objectContaining({ reason: "max_age_after_deferral" }),
+		);
+		const session = "commitment_session:org-one:worker";
+		expect(pending()).toEqual([{ id: session, due_at: later }]);
+
+		// Still busy: the session wake waits without expiring.
+		clock.mockReturnValue(now + 3_600_000);
+		expect((await dispatchCommitmentWakes(f.env, Date.now())).queued).toBe(1);
+		expect(await handle(session)).toBe("ack");
+		expect(pending()).toHaveLength(1);
+
+		await f.db
+			.insert(tediRuntimeEvents)
+			.values({ ...started, id: "active-end", kind: "run.completed" });
+		clock.mockReturnValue(now + 4_800_000);
+		expect((await dispatchCommitmentWakes(f.env, Date.now())).queued).toBe(1);
+		expect(await handle(session)).toBe("ack");
+		expect(f.fetch).toHaveBeenCalledOnce();
+		const request = (f.fetch.mock.calls[0] as unknown as [Request])[0];
+		expect(
+			((await request.json()) as { metadata: { commitmentKeys: string[] } })
+				.metadata.commitmentKeys,
+		).toEqual(["work:event", "work:event-2"]);
+		expect(console.log).toHaveBeenCalledWith(
+			"commitment.wake.receipt",
+			expect.objectContaining({ id: session, observed: 2, outcome: "ack" }),
+		);
+		expect(pending()).toEqual([]);
+	});
 });

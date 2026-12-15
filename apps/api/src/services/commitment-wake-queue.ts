@@ -6,12 +6,15 @@ import {
 
 import { coreDb } from "@tedix/db/core-store/scope";
 import {
+	coalesceCommitmentSessionWake,
 	getDueCommitmentWake,
+	isCommitmentSessionWake,
 	listDueCommitmentWakes,
 	recordCommitmentWakeProgress,
 	recordCommitmentWakesQueued,
 	retainCommitmentWakeChanges,
 	pruneCommitmentWakeReceipts,
+	type CommitmentChange,
 } from "@tedix/db/queries/work-items/commitment-changes";
 import { PlatformCronPathError } from "../jobs/platform-cron-receipts";
 
@@ -104,8 +107,10 @@ export async function handleCommitmentWakeMessage(
 			env.ENVIRONMENT,
 		);
 		if (!source) return "ack";
+		const busy: CommitmentChange[] = [];
 		const counts = await processCommitmentWakePage(env, Date.now(), {
 			source,
+			onBusy: (first) => busy.push(first),
 		}).catch((error: unknown) => {
 			if (!(error instanceof PlatformCronPathError) || !error.counts.deferred)
 				throw error;
@@ -115,7 +120,20 @@ export async function handleCommitmentWakeMessage(
 		const receipt = { id: source.id, dueAt: source.dueAt, ...counts };
 		if (counts.deferred) {
 			const now = Date.now();
-			if (now - Date.parse(source.dueAt) >= MAX_WAKE_AGE_MS) {
+			// A session wake is already the one pending row for that session.
+			if (
+				!isCommitmentSessionWake(source) &&
+				now - Date.parse(source.dueAt) >= MAX_WAKE_AGE_MS
+			) {
+				// A busy tedi still owes its Work events: fold them into its session wake.
+				const coalesced = source.sourceKind === "work_event" ? busy : [];
+				for (const change of coalesced)
+					await coalesceCommitmentSessionWake(db, {
+						orgId: change.orgId,
+						tediId: change.tediId,
+						changedAt: change.changedAt,
+						now: new Date(now).toISOString(),
+					});
 				const expired = await recordCommitmentWakeProgress(
 					db,
 					source,
@@ -125,8 +143,10 @@ export async function handleCommitmentWakeMessage(
 				if (!expired) return "retry";
 				console.log("commitment.wake.receipt", {
 					...receipt,
-					outcome: "expired",
-					reason: "max_age_after_deferral",
+					...(coalesced.length < counts.deferred
+						? { outcome: "expired", reason: "max_age_after_deferral" }
+						: { outcome: "coalesced", reason: "session_busy_past_max_age" }),
+					coalescedSessions: coalesced.length,
 				});
 			} else {
 				console.log("commitment.wake.receipt", {

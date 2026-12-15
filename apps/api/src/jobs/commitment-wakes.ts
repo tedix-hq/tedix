@@ -29,6 +29,7 @@ import {
 	type CommitmentChange,
 	type CommitmentWakeCursor,
 	type CommitmentWakeDueRow,
+	isCommitmentSessionWake,
 	recordCommitmentWakeProgress,
 } from "@tedix/db/queries/work-items/commitment-changes";
 import type { TediHostEnv } from "../lib/platform-hosts";
@@ -120,6 +121,8 @@ export async function processCommitmentWakePage(
 		source?: CommitmentWakeDueRow;
 		collect?: (changes: CommitmentChange[]) => Promise<void>;
 		maxPages?: number;
+		/** Called with the first change of each batch deferred by a busy session. */
+		onBusy?: (first: CommitmentChange) => void;
 	} = {},
 ): Promise<Record<string, number>> {
 	const db = coreDb(env);
@@ -240,7 +243,14 @@ export async function processCommitmentWakePage(
 	const windows = source
 		? [
 				{
-					after: new Date(Date.parse(source.dueAt) - 1).toISOString(),
+					// A session wake's cursor starts at its oldest folded event.
+					after: new Date(
+						Date.parse(
+							isCommitmentSessionWake(source) && source.cursor
+								? source.cursor.changedAt
+								: source.dueAt,
+						) - 1,
+					).toISOString(),
 					through: source.dueAt,
 				},
 			]
@@ -354,13 +364,16 @@ export async function processCommitmentWakePage(
 			const first = batch[0]!;
 			// Partial windows need distinct, repeatable ingress keys for each page.
 			const deliveryBoundary = source
-				? `${source.id}:${JSON.stringify(cursor)}`
+				? isCommitmentSessionWake(source)
+					? `${source.id}:${source.dueAt}:${JSON.stringify(cursor)}`
+					: `${source.id}:${JSON.stringify(cursor)}`
 				: cursor || changes.length === limit
 					? `${window.through}:${JSON.stringify([changes[0]!.key, changes.at(-1)!.key, changes.at(-1)!.tediId])}`
 					: window.through;
 			let step: CommitmentWakeStep = "run_state";
 			try {
 				let defer: boolean;
+				let unavailable = false;
 				try {
 					defer = await commitmentSessionBusy(first, deliveryBoundary);
 				} catch (error) {
@@ -371,11 +384,13 @@ export async function processCommitmentWakePage(
 					)
 						throw error;
 					runStateUnavailable++;
+					unavailable = true;
 					defer = true;
 				}
 				if (defer) {
 					deferred++;
 					pageDeferred = true;
+					if (!unavailable) options.onBusy?.(first);
 					return;
 				}
 				step = "followup";

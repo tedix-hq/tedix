@@ -368,24 +368,32 @@ export async function listCommitmentChanges(
 		source?: Pick<
 			CommitmentWakeDueRow,
 			"orgId" | "sourceKind" | "sourceId" | "changeKey"
-		>;
+		> & { id?: string };
 	},
 ): Promise<CommitmentChange[]> {
 	const limit = page ? Math.max(1, Math.min(100, Math.floor(page.limit))) : 100;
 	const cursor = page?.cursor;
 	const source = page?.source;
+	// A session wake covers every Work event for one tedi in its window.
+	const sessionTedi =
+		source?.id && isCommitmentSessionWake({ id: source.id })
+			? source.sourceId
+			: null;
 	const sourceFilter = (kind: CommitmentWakeSource, orgColumn: string) =>
 		!source
 			? sql`TRUE`
 			: source.sourceKind !== kind
 				? sql`FALSE`
-				: sql`${sql.identifier(orgColumn)} = ${source.orgId} AND id = ${source.sourceId}`;
+				: sessionTedi
+					? sql`${sql.identifier(orgColumn)} = ${source.orgId}`
+					: sql`${sql.identifier(orgColumn)} = ${source.orgId} AND id = ${source.sourceId}`;
 	const columns = {
 		key: sql.identifier("key"),
 		changedAt: sql.identifier("changedAt"),
 		tediId: sql.identifier("tediId"),
 	};
 	const pageFilter = sql`WHERE ${source?.changeKey ? sql`${columns.key} = ${source.changeKey}` : sql`TRUE`}
+		AND ${sessionTedi ? sql`${columns.tediId} = ${sessionTedi}` : sql`TRUE`}
 		AND ${cursor ? sql`(${binary(db, columns.changedAt)}, ${binary(db, columns.key)}, ${binary(db, columns.tediId)}) > (${cursor.changedAt}, ${cursor.key}, ${cursor.tediId})` : sql`TRUE`}`;
 	const outcome = jsonRead(db, sql`e.payload`, ["outcome"]);
 	// SQLite needs CROSS JOIN to fix the loop order; Postgres rejects CROSS JOIN ... ON.
@@ -1028,6 +1036,8 @@ export async function recordCommitmentWakeProgress(
 			and(
 				eq(outbox.id, row.id),
 				isNull(outbox.completedAt),
+				// A session wake widened since this read still owes its new events.
+				eq(outbox.dueAt, row.dueAt),
 				// A duplicate queue delivery cannot move the page cursor backwards.
 				cursor
 					? cursorBefore(db, outbox.cursor, cursor)
@@ -1038,6 +1048,48 @@ export async function recordCommitmentWakeProgress(
 		)
 		.returning({ id: outbox.id });
 	return Boolean(updated);
+}
+
+const SESSION_WAKE_PREFIX = "commitment_session:";
+
+/** One pending row per tedi session carries Work events it was too busy to hear. */
+export function isCommitmentSessionWake(row: Pick<CommitmentWakeDueRow, "id">) {
+	return row.id.startsWith(SESSION_WAKE_PREFIX);
+}
+
+/**
+ * Folds one Work event into its session's wake. The window widens to cover
+ * the oldest and newest folded events; a completed row starts a new window.
+ */
+export async function coalesceCommitmentSessionWake(
+	db: DbClient,
+	params: { orgId: string; tediId: string; changedAt: string; now: string },
+) {
+	const outbox = coreTable(db, commitmentWakeOutbox);
+	const { orgId, tediId, changedAt, now } = params;
+	const pending = sql`${outbox.completedAt} IS NULL`;
+	await db
+		.insert(outbox)
+		.values({
+			id: `${SESSION_WAKE_PREFIX}${orgId}:${tediId}`,
+			kind: "commitment_wake",
+			orgId,
+			sourceKind: "work_event",
+			sourceId: tediId,
+			dueAt: changedAt,
+			nextSendAt: now,
+			// Every change at or after the oldest folded event.
+			cursor: { changedAt, key: "", tediId: "" },
+		})
+		.onConflictDoUpdate({
+			target: outbox.id,
+			set: {
+				dueAt: sql`CASE WHEN ${pending} AND ${binary(db, outbox.dueAt)} > ${changedAt} THEN ${outbox.dueAt} ELSE excluded.due_at END`,
+				cursor: sql`CASE WHEN ${pending} AND ${outbox.cursor} IS NOT NULL AND ${binary(db, jsonRead(db, outbox.cursor, ["changedAt"]))} <= ${changedAt} THEN ${outbox.cursor} ELSE excluded.cursor END`,
+				nextSendAt: sql`CASE WHEN ${pending} THEN ${outbox.nextSendAt} ELSE excluded.next_send_at END`,
+				completedAt: null,
+			},
+		});
 }
 
 export async function pruneCommitmentWakeReceipts(
