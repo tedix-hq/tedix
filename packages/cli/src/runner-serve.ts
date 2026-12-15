@@ -57,6 +57,7 @@ import {
 import { runnerOnMenu } from "./runner-policy-client";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import { AgentRuntime } from "./agent-runtime";
+import { AgentUnavailable } from "./agent-unavailable";
 import { AgentTurnUnconfirmedError } from "./lane-session";
 import { type LaneAgent } from "./lane-agent";
 import { devinAvailability } from "./devin-lane-thread";
@@ -2553,7 +2554,10 @@ export class WorkRunner {
 					receipt.routing?.tier && error instanceof LocalExecutorCapacityError
 				) &&
 				!(error instanceof WorkRevisedDuringPreparationError) &&
-				!(error instanceof RunnerStoppingError)
+				!(error instanceof RunnerStoppingError) &&
+				// A busy agent already paused its lane after its own retries; the
+				// Work is not broken, so it is not backed off on top of that.
+				!(error instanceof AgentUnavailable)
 			) {
 				const sameFailure =
 					previous?.preparationFailure?.message === receipt.note;
