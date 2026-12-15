@@ -28,6 +28,7 @@ import {
 import {
 	createError,
 	createUnavailableError,
+	createReasonedError,
 	ErrorCodes,
 	logProcedureCall,
 	skipOutputValidation,
@@ -911,10 +912,47 @@ describe("logProcedureCall", () => {
 			});
 			expect(log.mock.calls[0]?.[1]).toMatchObject({
 				code: "SERVICE_UNAVAILABLE",
+				reason: "database_unavailable",
 			});
 			expect(JSON.stringify(log.mock.calls)).not.toContain("secret SQL");
 		},
 	);
+	it("logs a stable reason code only when it is a short machine token", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const fail = (error: unknown) =>
+			logProcedureCall({
+				context,
+				path: ["apps", "list"],
+				next: async () => {
+					throw error;
+				},
+			}).catch(() => {});
+
+		await fail(
+			createReasonedError(
+				ErrorCodes.FORBIDDEN,
+				"org_scope_missing",
+				"Organization scope is required",
+			),
+		);
+		await fail(
+			createReasonedError(
+				ErrorCodes.FORBIDDEN,
+				"Bearer sk_live free text",
+				"free text reason",
+			),
+		);
+		await fail(createError(ErrorCodes.FORBIDDEN, "no reason"));
+
+		expect(warn.mock.calls[0]?.[1]).toMatchObject({
+			code: "FORBIDDEN",
+			reason: "org_scope_missing",
+		});
+		expect(warn.mock.calls[1]?.[1]).not.toHaveProperty("reason");
+		expect(warn.mock.calls[2]?.[1]).not.toHaveProperty("reason");
+		expect(JSON.stringify(warn.mock.calls)).not.toContain("sk_live");
+	});
+
 	it("logs only the Work Item ID from a specification conflict request", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		await expect(

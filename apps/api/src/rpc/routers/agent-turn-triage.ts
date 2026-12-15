@@ -36,7 +36,12 @@ import {
 	listNotebookLessons,
 } from "./agent-session-lessons";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createReasonedError,
+	ErrorCodes,
+} from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { unusedReportNote } from "@tedix/db/queries/read-marks";
 import { verifiedActiveWorkActor } from "./work-items-principal";
@@ -172,8 +177,9 @@ const recordSessionFeedbackProcedure = writeOs.recordSessionFeedback.handler(
 		const organizationId = requireOrgId(context);
 		const actor = observedLearningActor(context);
 		if (actor.actorType !== "user" || !actor.actorId)
-			throw createError(
+			throw createReasonedError(
 				ErrorCodes.FORBIDDEN,
+				"session_feedback_owner_required",
 				"Session feedback requires its signed-in owner",
 			);
 		const { recordSessionFeedback } =

@@ -63,7 +63,12 @@ import {
 } from "../../services/learning-interaction-recorder";
 import { startIncrementalLessons } from "../../services/lesson-incremental-dispatch";
 import { requireOrgId } from "../org-scope";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createReasonedError,
+	ErrorCodes,
+} from "../orpc";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	writeOs,
@@ -552,8 +557,9 @@ export async function saveInteractionResponse(
 	if (approvingUserId) {
 		const member = await getMemberByUserId(context.db, orgId, approvingUserId);
 		if (member?.status !== "active" || !member.userId)
-			throw createError(
+			throw createReasonedError(
 				ErrorCodes.FORBIDDEN,
+				"approved_responder_inactive",
 				"Approved Work responder must be an active organization user",
 			);
 		responder = { type: "user", id: member.userId };
@@ -602,8 +608,9 @@ export async function saveInteractionResponse(
 			!approvingUserId;
 		if (pilot && plainUpdate) {
 			if (pilotCandidate.targetId !== responder.id)
-				throw createError(
+				throw createReasonedError(
 					ErrorCodes.FORBIDDEN,
+					"responder_not_target",
 					"Responder is not the request target",
 				);
 			const update = {
@@ -662,8 +669,9 @@ export async function saveInteractionResponse(
 						: "",
 			});
 			if (!claimed)
-				throw createError(
+				throw createReasonedError(
 					ErrorCodes.FORBIDDEN,
+					"card_requires_owner",
 					"This card requires its owner; no eligible standing delegation applies",
 				);
 			initialRequest = claimed.request;

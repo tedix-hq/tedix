@@ -9,7 +9,12 @@ import { resolveOwnerHostSession } from "@tedix/db/queries/external-agent-identi
 import { getExternalAgentPrincipalByCredential } from "@tedix/db/queries/external-agent-identity/principals";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { getTediById } from "@tedix/db/queries/tedis";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createReasonedError,
+	ErrorCodes,
+} from "../orpc";
 import { browserAgentMetadata } from "../browser-agent-seat";
 
 type ExternalWorkExecutor = {
@@ -28,10 +33,18 @@ export async function assertTediAccess(
 		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 	}
 	if (tedi.organizationId !== orgId) {
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
+		throw createReasonedError(
+			ErrorCodes.FORBIDDEN,
+			"tedi_access_denied",
+			"Access denied to this tedi",
+		);
 	}
 	if (tedi.retiredAt !== null) {
-		throw createError(ErrorCodes.FORBIDDEN, "Retired tedis cannot mutate Work");
+		throw createReasonedError(
+			ErrorCodes.FORBIDDEN,
+			"tedi_retired",
+			"Retired tedis cannot mutate Work",
+		);
 	}
 	return tedi;
 }
@@ -203,8 +216,9 @@ export async function verifiedActiveUserMembership(
 			? context.user.sub.trim()
 			: "";
 	if (!subject)
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"user_principal_required",
 			`${purpose} requires an authenticated ${requirement} user principal`,
 		);
 	const membership = await getRequestOrganizationMembership(
@@ -218,8 +232,9 @@ export async function verifiedActiveUserMembership(
 		membership.kind !== "human" ||
 		!membership.userId
 	)
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"membership_inactive",
 			`${purpose} requires a canonical active organization user identity`,
 		);
 	return membership as typeof membership & { userId: string };
@@ -257,8 +272,9 @@ export async function verifiedActiveWorkActor(
 		);
 		return { type: "user", id: membership.userId };
 	}
-	throw createError(
+	throw createReasonedError(
 		ErrorCodes.FORBIDDEN,
+		"work_actor_required",
 		`${purpose} requires an active user, tedi, or external-agent credential`,
 	);
 }

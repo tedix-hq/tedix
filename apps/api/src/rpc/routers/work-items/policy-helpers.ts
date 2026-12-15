@@ -3,7 +3,12 @@ import {
 	WorkAdmissionError,
 	WorkAdmissionSpecificationError,
 } from "@tedix/db/queries/work-items/admissions";
-import { createError, ErrorCodes, type BaseContext } from "../../orpc";
+import {
+	createError,
+	createReasonedError,
+	ErrorCodes,
+	type BaseContext,
+} from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { artifactCloseoutProblem } from "./closeout-artifact";
 import { workItemOperatorAuthor } from "./operator-policy";
@@ -685,7 +690,11 @@ export function rethrowWorkControlError(
 			error.code === "INVALID_PRINCIPAL" &&
 			options.invalidPrincipal === "forbidden"
 		) {
-			throw createError(ErrorCodes.FORBIDDEN, error.message);
+			throw createReasonedError(
+				ErrorCodes.FORBIDDEN,
+				"invalid_principal",
+				error.message,
+			);
 		}
 		if (
 			["INVALID_PRINCIPAL", "INVALID_TRANSITION", "NOT_ELIGIBLE"].includes(

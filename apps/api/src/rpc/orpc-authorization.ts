@@ -7,7 +7,7 @@ import {
 import { getTenantRoles, isPlatformPrincipal } from "@tedix/auth/types";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import type { BaseContext } from "./context";
-import { base, createError, ErrorCodes } from "./orpc";
+import { base, createError, createReasonedError, ErrorCodes } from "./orpc";
 import { resolveTedixRbacRoleFromDescopeRoles } from "./orpc-authentication";
 
 /**
@@ -120,8 +120,9 @@ export function hasConnectionCredentialResolutionAuthority(
 export const withConnectionCredentialResolutionAuthority = base.middleware(
 	async ({ context, next }) => {
 		if (!hasConnectionCredentialResolutionAuthority(context)) {
-			throw createError(
+			throw createReasonedError(
 				ErrorCodes.FORBIDDEN,
+				"credential_authority_missing",
 				"Connection credential resolution requires platform authority or a verified MCP tool actor with 'connections.read' or 'connections.execute'",
 			);
 		}
@@ -230,7 +231,11 @@ export function withAuthorization(
 	return base.middleware(async ({ context, next }) => {
 		if (context.authType === "user") {
 			if (context.oidcScopes && !context.oidcScopes.includes(requiredScope))
-				throw createError(ErrorCodes.FORBIDDEN, "OIDC scope required");
+				throw createReasonedError(
+					ErrorCodes.FORBIDDEN,
+					"oidc_scope_missing",
+					"OIDC scope required",
+				);
 			if (handlerOwnedUserAuthorization) {
 				return next({ context });
 			}
@@ -306,7 +311,11 @@ export function hasOsReadAuthorization(context: BaseContext): boolean {
 export function assertOsApprovalAuthorization(context: BaseContext): void {
 	if (context.authType === "user") {
 		if (!hasRequiredScope(context, "mcp:memory.admin"))
-			throw createError(ErrorCodes.FORBIDDEN, "OIDC scope required");
+			throw createReasonedError(
+				ErrorCodes.FORBIDDEN,
+				"oidc_scope_missing",
+				"OIDC scope required",
+			);
 		assertUserAnyPermission(context, ["os:approve", "settings:manage"]);
 	} else {
 		assertMachineScope(context, "mcp:memory.admin");
@@ -330,8 +339,9 @@ function withPlatformAdminAuthorization() {
 			if (isPlatformPrincipal(context)) {
 				return next({ context });
 			}
-			throw createError(
+			throw createReasonedError(
 				ErrorCodes.FORBIDDEN,
+				"platform_admin_required",
 				"Insufficient permissions. Required: platform:admin",
 			);
 		}
@@ -354,8 +364,9 @@ export function withExactApiKeyScope(requiredScope: string) {
 			context.apiKey.scopes.includes("*") ||
 			context.apiKey.scopes.includes("platform:admin")
 		) {
-			throw createError(
+			throw createReasonedError(
 				ErrorCodes.FORBIDDEN,
+				"exact_key_scope_required",
 				`Exact API-key scope required: ${requiredScope}`,
 			);
 		}
@@ -513,8 +524,9 @@ function assertUserPermissions(
 		(permission) => !userHoldsPermission(context, permission),
 	);
 	if (missing.length > 0) {
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"permission_missing",
 			`Insufficient permissions. Required: ${missing.join(", ")}`,
 		);
 	}
@@ -538,8 +550,9 @@ function assertUserAnyPermission(
 		userHoldsPermission(context, permission),
 	);
 	if (!satisfied) {
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"permission_missing",
 			`Insufficient permissions. Required one of: ${permissions.join(", ")}`,
 		);
 	}
@@ -553,20 +566,23 @@ function assertMachineScope(context: BaseContext, requiredScope: string): void {
 		context.authType === "m2m" ||
 		context.authType === "user"
 	) {
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"scope_missing",
 			`Scope '${requiredScope}' required`,
 		);
 	}
 	if (context.authType === "tedi") {
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"tedi_scope_missing",
 			`Direct tedi JWT scope '${requiredScope}' required`,
 		);
 	}
 	if (context.authType === "service-binding") {
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"service_binding_scope_missing",
 			`Delegated service-binding scope '${requiredScope}' required`,
 		);
 	}

@@ -7,6 +7,7 @@ import {
 	ErrorCodes,
 	createError,
 	createUnavailableError,
+	createReasonedError,
 } from "../../orpc";
 import { withAuth, withTediAuth } from "../../orpc-forwarded-identity";
 import {
@@ -132,8 +133,9 @@ async function resolveTediTenantId(
 		context.tediId &&
 		context.tediId !== tediId
 	) {
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"tedi_key_mismatch",
 			"Tedi access key does not match the requested tediId",
 		);
 	}
@@ -146,8 +148,9 @@ async function resolveTediTenantId(
 
 	// Verify org ownership: the authenticated org must match the tedi's org
 	if (context.organizationId && context.organizationId !== tediOrgId) {
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"tedi_org_mismatch",
 			"Tedi does not belong to the authenticated organization",
 		);
 	}
@@ -455,8 +458,9 @@ export async function fetchNamedConnection(
 	if (!instance) return null;
 	if (context.tediId && "userId" in owner) {
 		if (!context.organizationId)
-			throw createError(
+			throw createReasonedError(
 				ErrorCodes.FORBIDDEN,
+				"personal_connection_org_required",
 				"Personal connection consumers require an organization",
 			);
 		await enforceConnectionConsumerGrants(
@@ -975,8 +979,9 @@ export async function resolveCredentialChain(
 	}
 	const { token, selectedCredential } = selected;
 	if (token.reconnectNeeded)
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.UNPROCESSABLE_CONTENT,
+			"reconnect_needed",
 			`Reconnect ${args.providerId} in Settings → Connections`,
 		);
 	if (!token.accessToken) {

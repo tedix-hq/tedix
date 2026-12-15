@@ -100,6 +100,22 @@ const SAFE_REASON = /^[a-z][a-z0-9_]{2,63}$/;
 const SAFE_REASON_DETAIL = /^[A-Za-z0-9_:]{1,64}$/;
 
 /**
+ * A typed error carrying a stable machine reason in `error.data.reason`: a
+ * fixed lowercase snake_case token, never free text, identifiers or secrets.
+ * `tedix.api.procedure` log lines print it, so failures that share an oRPC
+ * code can be told apart while the message stays redacted. The client sees the
+ * reason in `error.data`.
+ */
+export function createReasonedError(
+	code: ErrorCode,
+	reason: string,
+	message: string,
+	cause?: unknown,
+): ORPCError<ErrorCode, { reason: string }> {
+	return new ORPCError(code, { message, cause, data: { reason } });
+}
+
+/**
  * A 503 that names its branch on the `tedix.api.procedure` log line, where
  * the message itself is redacted. Reason and detail are fixed, non-secret
  * identifiers; the client sees only the message.
@@ -115,11 +131,18 @@ export function createUnavailableError(
 	});
 }
 
+/** The reason an error carries in `data` or `cause`, if it is a short machine token. */
 function errorReason(error: unknown) {
-	const cause = error instanceof ORPCError ? error.cause : undefined;
-	if (!cause || typeof cause !== "object") return {};
-	const { reason, reasonDetail } = cause as Record<string, unknown>;
-	if (typeof reason !== "string" || !SAFE_REASON.test(reason)) return {};
+	if (!(error instanceof ORPCError)) return {};
+	const source = [error.data, error.cause].find(
+		(value) =>
+			value &&
+			typeof value === "object" &&
+			typeof (value as { reason?: unknown }).reason === "string" &&
+			SAFE_REASON.test((value as { reason: string }).reason),
+	) as { reason: string; reasonDetail?: unknown } | undefined;
+	if (!source) return {};
+	const { reason, reasonDetail } = source;
 	return {
 		reason,
 		...(typeof reasonDetail === "string" &&
@@ -171,10 +194,13 @@ export function requireFleetAuthority(env: BaseContext["env"]): void {
 		assertFleetAuthorityAvailable(env);
 	} catch (error) {
 		if (error instanceof FleetAuthorityUnavailableError) {
-			throw createError(
+			throw createReasonedError(
 				error.reason === "disabled"
 					? ErrorCodes.NOT_FOUND
 					: ErrorCodes.SERVICE_UNAVAILABLE,
+				error.reason === "disabled"
+					? "fleet_authority_disabled"
+					: "fleet_authority_unavailable",
 				error.message,
 			);
 		}
@@ -316,7 +342,9 @@ export async function logProcedureCall(options: {
 		const metadata = {
 			...(await safeErrorMetadata(error)),
 			...validationIssuePaths(error),
-			...errorReason(error),
+			...(databaseUnavailable
+				? { reason: "database_unavailable" }
+				: errorReason(error)),
 			...metrics(),
 			...(workItemId ? { workItemId, ...specificationConflict } : {}),
 			status: "error",
@@ -333,8 +361,9 @@ export async function logProcedureCall(options: {
 			console.error(message, metadata);
 		}
 		if (databaseUnavailable)
-			throw createError(
+			throw createReasonedError(
 				ErrorCodes.SERVICE_UNAVAILABLE,
+				"database_unavailable",
 				"Database temporarily unavailable; retry shortly",
 				{ traceId: correlation.traceId },
 			);

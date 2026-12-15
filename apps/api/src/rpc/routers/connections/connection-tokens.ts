@@ -13,6 +13,7 @@ import {
 	ErrorCodes,
 	createError,
 	createUnavailableError,
+	createReasonedError,
 } from "../../orpc";
 import {
 	deleteConnectionTokens,
@@ -339,8 +340,9 @@ export const fetchOrgToken = mcpOrAuthOs.fetchOrgToken
 				? await getOrganizationByDescopeId(context.db, input.organizationId)
 				: await getOrganizationById(context.db, input.organizationId);
 			if (!org) {
-				throw createError(
+				throw createReasonedError(
 					ErrorCodes.NOT_FOUND,
+					"org_not_found",
 					`Organization ${input.organizationId} not found`,
 				);
 			}
@@ -352,14 +354,16 @@ export const fetchOrgToken = mcpOrAuthOs.fetchOrgToken
 				context.organizationId !== org.id &&
 				context.authType !== "service-binding"
 			) {
-				throw createError(
+				throw createReasonedError(
 					ErrorCodes.FORBIDDEN,
+					"org_access_mismatch",
 					"Organization access denied for this resource",
 				);
 			}
 			if (!org.descopeTenantId) {
-				throw createError(
+				throw createReasonedError(
 					ErrorCodes.INTERNAL_SERVER_ERROR,
+					"org_tenant_missing",
 					"Organization does not have a Descope tenant configured",
 				);
 			}

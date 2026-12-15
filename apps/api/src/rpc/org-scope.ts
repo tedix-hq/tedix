@@ -23,7 +23,7 @@
 
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import type { BaseContext } from "./orpc";
-import { base, createError, ErrorCodes } from "./orpc";
+import { base, createReasonedError, ErrorCodes } from "./orpc";
 
 export type OrgContext = BaseContext & { organizationId: string };
 
@@ -36,8 +36,9 @@ export type OrgContext = BaseContext & { organizationId: string };
 export function requireOrgId(context: BaseContext, detail?: string): string {
 	const organizationId = context.organizationId;
 	if (organizationId) return organizationId;
-	throw createError(
+	throw createReasonedError(
 		ErrorCodes.FORBIDDEN,
+		"org_scope_missing",
 		detail
 			? `Organization scope is required for ${detail}`
 			: "Organization scope is required. Use an org-scoped credential.",
@@ -72,8 +73,9 @@ export function requireOrgIdOrInput(
 		context.organizationId ??
 		(mayNameOrganization ? inputOrganizationId : undefined);
 	if (organizationId) return organizationId;
-	throw createError(
+	throw createReasonedError(
 		ErrorCodes.FORBIDDEN,
+		"org_scope_missing",
 		detail
 			? `Organization scope is required for ${detail}`
 			: "Organization scope is required. Use an org-scoped credential.",
@@ -91,8 +93,9 @@ export function requireOrganizationAccess(
 	if (isPlatformPrincipal(context)) return requestedOrganizationId;
 	const organizationId = requireOrgId(context);
 	if (organizationId !== requestedOrganizationId) {
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"org_access_mismatch",
 			"Organization access denied for this resource",
 		);
 	}
@@ -114,8 +117,9 @@ export function requireTediRequestIdentity(
 			: (context.headers.get("X-Tedix-Tedi-Id") ??
 				context.headers.get("x-tedix-tedi-id"));
 	if (!authenticatedTediId || authenticatedTediId !== requestedTediId) {
-		throw createError(
+		throw createReasonedError(
 			ErrorCodes.FORBIDDEN,
+			"tedi_identity_mismatch",
 			"Tedi identity does not match the requested resource",
 		);
 	}
