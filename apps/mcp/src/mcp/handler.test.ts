@@ -109,3 +109,66 @@ describe("broken tool configuration", () => {
 		});
 	});
 });
+
+describe("internal transport failures", () => {
+	const run = (fetch: () => Promise<Response>) =>
+		new ToolHandler().execute({}, {
+			appId: "app",
+			env: { ENVIRONMENT: "test", API_SERVICE: { fetch } },
+			config: { transport: "rest", endpoint: "things", method: "GET" },
+			toolId: "list_things",
+			requestId: "request",
+			traceId: "trace",
+		} as unknown as ToolExecutionContext<ToolConfig>);
+
+	it("hides parser text when a JSON response body is broken", async () => {
+		const result = await run(
+			async () =>
+				new Response("<html>secret-body", {
+					headers: { "content-type": "application/json" },
+				}),
+		);
+		expect(result).toEqual({
+			status: 500,
+			data: { error: "Internal tool request failed" },
+		});
+	});
+
+	it("names a stable message for a thrown non-Error", async () => {
+		const result = await run(async () => {
+			throw "boom secret";
+		});
+		expect(result).toEqual({
+			status: 500,
+			data: { error: "Internal tool request failed" },
+		});
+	});
+
+	it.each([
+		["timeout", new Error("request timed out"), 408],
+		["unavailable", new SyntaxError("Unexpected token <"), 500],
+	])("logs a content-free %s line", async (outcome, error, status) => {
+		const spies = (["log", "info", "warn", "error"] as const).map((m) =>
+			vi.spyOn(console, m).mockImplementation(() => undefined),
+		);
+		try {
+			const result = await run(async () => {
+				throw error;
+			});
+			expect(result).toMatchObject({ status });
+			const entry = spies
+				.flatMap((s) => s.mock.calls)
+				.map((c) => c[0] as Record<string, unknown>)
+				.find((e) => e?.event === "handler.rpc_transport_failed");
+			expect(entry).toMatchObject({
+				appId: "app",
+				toolName: "list_things",
+				traceId: "trace",
+				outcome,
+			});
+			expect(JSON.stringify(entry)).not.toMatch(/Unexpected token|timed out/);
+		} finally {
+			spies.forEach((s) => s.mockRestore());
+		}
+	});
+});

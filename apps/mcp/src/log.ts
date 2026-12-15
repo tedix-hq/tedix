@@ -104,6 +104,7 @@ export type McpLogFields = {
 		| "blocked"
 		| "misconfigured"
 		| "unavailable"
+		| "timeout"
 		| "invalid";
 	/** Why an operation was denied or blocked. Short, stable, non-interpolated. */
 	reason: string;

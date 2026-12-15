@@ -35,7 +35,7 @@ import { type DocsFileObservationReceipt } from "@tedix/mcp-shared/read-observat
 import type { ApiClient } from "../lib/api-client";
 import { tediToolCeilingDenial } from "../tedi-tool-ceiling";
 import { callApiRpc } from "../lib/rpc";
-import { createMcpLogger } from "../log";
+import { contentFreeMcpException, createMcpLogger } from "../log";
 import { type CallerIdentity } from "./caller-identity";
 import { getByPath } from "./handlers/path-utils";
 import { resolveInternalTransportTimeout } from "./handler-transport-timeouts";
@@ -674,12 +674,34 @@ export class ToolHandler {
 				(error instanceof DOMException && error.name === "AbortError") ||
 				(error instanceof Error && error.message.includes("timed out"))
 			) {
+				log.warn("RPC transport failed", {
+					event: "handler.rpc_transport_failed",
+					appId: ctx.appId,
+					toolName: ctx.toolId,
+					...(ctx.traceId ? { traceId: ctx.traceId } : {}),
+					...(ctx.executionId ? { executionId: ctx.executionId } : {}),
+					outcome: "timeout",
+					error: contentFreeMcpException(error),
+				});
 				return {
 					data: { error: `Request timed out after ${timeout}ms` },
 					status: 408,
 				};
 			}
-			const message = error instanceof Error ? error.message : String(error);
+			log.warn("RPC transport failed", {
+				event: "handler.rpc_transport_failed",
+				appId: ctx.appId,
+				toolName: ctx.toolId,
+				...(ctx.traceId ? { traceId: ctx.traceId } : {}),
+				...(ctx.executionId ? { executionId: ctx.executionId } : {}),
+				outcome: "unavailable",
+				error: contentFreeMcpException(error),
+			});
+			// A parser failure echoes upstream body text; non-Errors carry no message.
+			const message =
+				error instanceof Error && !(error instanceof SyntaxError)
+					? error.message
+					: "Internal tool request failed";
 			return { data: { error: message }, status: 500 };
 		} finally {
 			clearTimeout(timer);
