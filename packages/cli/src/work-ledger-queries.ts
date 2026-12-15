@@ -1,4 +1,5 @@
 import { GetAgentScorecardResultSchema } from "@tedix/api-contract/schemas/work-agent-metrics";
+import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";
@@ -24,6 +25,35 @@ function ledgerLimit(requested: number | undefined): number {
 		return LEDGER_DEFAULT_LIMIT;
 	}
 	return Math.min(LEDGER_MAX_LIMIT, Math.max(1, Math.trunc(requested)));
+}
+
+function parseLedgerCursor(command: string, value: string | undefined) {
+	if (value === undefined) return undefined;
+	const text = value.trim();
+	let cursor: unknown;
+	if (text.startsWith("{")) {
+		try {
+			cursor = JSON.parse(text);
+		} catch {
+			// Report the same usage error as for an invalid cursor shape.
+		}
+	} else {
+		const parts = text.split(",");
+		if (parts.length === 2) {
+			cursor = { at: parts[0]!.trim(), id: parts[1]!.trim() };
+		}
+	}
+	const parsed = WorkFactoryProjectionCursorSchema.safeParse(cursor);
+	if (!parsed.success) {
+		throw new Error(
+			`work ${command} --cursor requires a nextCursor JSON object or <at>,<id>`,
+		);
+	}
+	return parsed.data;
+}
+
+function quoteArgument(value: string): string {
+	return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 /** Read one compact native ledger and preserve its canonical continuation. */
@@ -70,11 +100,13 @@ export async function workEvidence(
 			`work evidence --disposition must be one of ${EVIDENCE_DISPOSITIONS.join("|")}`,
 		);
 	}
+	const cursor = parseLedgerCursor("evidence", ctx.work.cursor);
+	const limit = ledgerLimit(ctx.work.limit);
 	const resolvedId = await resolveWorkItemId(ctx, id);
 	const call = await listLedgerPage(
 		ctx,
 		"work.list_work_evidence",
-		{ id: resolvedId, limit: ledgerLimit(ctx.work.limit) },
+		{ id: resolvedId, limit, ...(cursor ? { cursor } : {}) },
 		"data",
 		"nextCursor",
 	);
@@ -90,9 +122,18 @@ export async function workEvidence(
 		...(disposition ? { disposition } : {}),
 	});
 	const nextCursor = isRecord(call.value) ? (call.value.next ?? null) : null;
-	return ok(ctx, { data: rows, nextCursor }, () =>
-		console.log(renderWorkEvidenceTable(rows, ctx.color)),
-	);
+	return ok(ctx, { data: rows, nextCursor }, () => {
+		console.log(renderWorkEvidenceTable(rows, ctx.color));
+		if (nextCursor !== null) {
+			const claim = ctx.work.claimKey
+				? ` --claim-key ${quoteArgument(stripControlChars(ctx.work.claimKey))}`
+				: "";
+			const status = disposition ? ` --disposition ${disposition}` : "";
+			console.log(
+				`More: tedix work evidence ${resolvedId} --limit ${limit}${claim}${status} --cursor ${quoteArgument(JSON.stringify(nextCursor))}`,
+			);
+		}
+	});
 }
 
 /** `attempts` — list a Work Item's attempt ledger (same ledger read path). */
@@ -101,11 +142,13 @@ export async function workAttempts(
 	id: string,
 ): Promise<number> {
 	if (!id) throw new Error("work attempts requires a work item id");
+	const cursor = parseLedgerCursor("attempts", ctx.work.cursor);
+	const limit = ledgerLimit(ctx.work.limit);
 	const resolvedId = await resolveWorkItemId(ctx, id);
 	const call = await listLedgerPage(
 		ctx,
 		"work.list_work_item_attempts",
-		{ id: resolvedId, limit: ledgerLimit(ctx.work.limit) },
+		{ id: resolvedId, limit, ...(cursor ? { cursor } : {}) },
 		"data",
 		"nextCursor",
 	);
@@ -118,9 +161,14 @@ export async function workAttempts(
 	}
 	const rows = itemsFromList(call.value);
 	const nextCursor = isRecord(call.value) ? (call.value.next ?? null) : null;
-	return ok(ctx, { data: rows, nextCursor }, () =>
-		console.log(renderWorkAttemptsTable(rows, ctx.color)),
-	);
+	return ok(ctx, { data: rows, nextCursor }, () => {
+		console.log(renderWorkAttemptsTable(rows, ctx.color));
+		if (nextCursor !== null) {
+			console.log(
+				`More: tedix work attempts ${resolvedId} --limit ${limit} --cursor ${quoteArgument(JSON.stringify(nextCursor))}`,
+			);
+		}
+	});
 }
 
 const workScorecardSchema = GetAgentScorecardResultSchema.pick({ daily: true });
@@ -171,6 +219,7 @@ export async function workEvents(
 	id: string,
 ): Promise<number> {
 	if (!id) throw new Error("work events requires a work item id");
+	const limit = ledgerLimit(ctx.work.limit);
 	const resolvedId = await resolveWorkItemId(ctx, id);
 	const cursor = ctx.work.cursor?.trim();
 	let afterSequence: number | undefined;
@@ -187,7 +236,7 @@ export async function workEvents(
 		"work.list_work_item_events",
 		{
 			id: resolvedId,
-			limit: ledgerLimit(ctx.work.limit),
+			limit,
 			...(afterSequence !== undefined ? { afterSequence } : {}),
 		},
 		"events",
@@ -202,7 +251,12 @@ export async function workEvents(
 	}
 	const rows = itemsFromList(call.value);
 	const nextSequence = isRecord(call.value) ? (call.value.next ?? null) : null;
-	return ok(ctx, { data: rows, nextSequence }, () =>
-		console.log(renderWorkEventsTable(rows, ctx.color)),
-	);
+	return ok(ctx, { data: rows, nextSequence }, () => {
+		console.log(renderWorkEventsTable(rows, ctx.color));
+		if (nextSequence !== null) {
+			console.log(
+				`More: tedix work events ${resolvedId} --limit ${limit} --cursor ${nextSequence}`,
+			);
+		}
+	});
 }

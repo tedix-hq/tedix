@@ -214,7 +214,7 @@ export interface WorkOptions {
 	changedUntil?: string;
 	/** `list`: keep accepted Work that readiness says is ready, or not ready. */
 	readiness?: string;
-	/** `events`: page cursor — the nextSequence value of a previous page. */
+	/** `attempts`, `evidence`, `events`: continuation from the previous page. */
 	cursor?: string;
 }
 
@@ -365,7 +365,7 @@ Ledger (historical rows on in-flight items stay readable; nothing reviews them):
   submit-evidence <id> --claim-key <key> --evidence-kind <kind> --evidence <uri>
                     [--evidence-media-type <type>] [--evidence-label <label>]
                     [--evidence-metadata <json|@path>]
-  evidence <id> [--claim-key <key>] [--limit <n>]
+  evidence <id> [--claim-key <key>] [--disposition <value>] [--limit <n>] [--cursor <cursor>]
 
 Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
                 [--project <id>] [--epic <id>] [--objective <id>] [--executor <exec>]
@@ -383,8 +383,9 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
 Rules: rules <id> [--changes-from <git checkout>] [--path <file or document> ...] [--tool <name> ...]
        The organization's incident rules that apply to what this Work changed; apply each
        check while verifying your result. Reads changes from Git in --changes-from or here.
-Ledgers: attempts <id> · events <id>  (one bounded page; --limit 1–100, default 25;
-         events also takes --cursor <nextSequence> for the following page)
+Ledgers: attempts <id> · evidence <id> · events <id>  (--limit 1–100, default 25).
+         Follow the printed More command or pass --cursor with the previous page's
+         nextCursor (JSON or <at>,<id>) for attempts and evidence, or nextSequence for events.
 Activity: activity [--since <duration|iso>] [--project <id>] [--json]
           Lists recent Work changes, newest first. For example, --since 1h lists
           the last hour. Without --since, shows the latest page (up to 100 changes).

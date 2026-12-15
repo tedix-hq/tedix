@@ -243,6 +243,126 @@ async function capture(
 	}
 }
 
+test.each([
+	{
+		command: "attempts",
+		ledger: "attempt",
+		rowsKey: "data",
+		nextKey: "nextCursor",
+	},
+	{
+		command: "evidence",
+		ledger: "evidence",
+		rowsKey: "data",
+		nextKey: "nextCursor",
+	},
+	{
+		command: "events",
+		ledger: "event",
+		rowsKey: "events",
+		nextKey: "nextSequence",
+	},
+])("work $command follows its printed ledger cursor", async (fixture) => {
+	const { command, ledger, rowsKey, nextKey } = fixture;
+	const at = "2026-10-07T12:00:00Z";
+	const next = command === "events" ? 1 : { at, id: ATTEMPT };
+	const cursorArg = JSON.stringify(next);
+	const secondId = "44444444-4444-4444-8444-444444444444";
+	const row = (id: string, number: number) => {
+		if (command === "attempts")
+			return attemptRow({ id, attemptNumber: number });
+		if (command === "events") {
+			return {
+				id,
+				sequence: number,
+				eventType: `event-${number}`,
+				actorType: "system",
+				actorId: "fixture",
+				attemptId: null,
+				occurredAt: at,
+			};
+		}
+		return {
+			id,
+			attemptId: ATTEMPT,
+			claimKey: "verification",
+			disposition: "pending",
+			kind: "test_report",
+			uri: "https://example.test/receipt",
+			label: null,
+			submittedByType: "system",
+			submittedById: "fixture",
+			submittedAt: at,
+			reviewedByType: null,
+			reviewedById: null,
+			reviewedAt: null,
+			reviewReason: null,
+		};
+	};
+	const first = row(ATTEMPT, 1);
+	const second = row(secondId, 2);
+	const base = { id: ITEM, limit: 1 };
+	const after =
+		command === "events" ? { afterSequence: next } : { cursor: next };
+	const tool = `work.list_work_${ledger}_cli_rows`;
+	const respond = (source: string) => {
+		if (source === `${tool}(${JSON.stringify(base)})`)
+			return { [rowsKey]: [first], [nextKey]: next };
+		if (source === `${tool}(${JSON.stringify({ ...base, ...after })})`)
+			return { [rowsKey]: [second], [nextKey]: null };
+		throw new Error(`Unexpected call ${source}`);
+	};
+	const table = { json: false };
+	const args = `${command} ${ITEM}`;
+	const page = await capture(
+		args,
+		makeContext({ limit: 1 }, undefined, respond, table).ctx,
+	);
+	expect(page.err).toEqual([]);
+	expect(page.code).toBe(0);
+	const more = page.out.filter((line) => line.startsWith("More: "));
+	const printedArg = command === "events" ? cursorArg : `'${cursorArg}'`;
+	expect(more).toEqual([
+		`More: tedix work ${args} --limit 1 --cursor ${printedArg}`,
+	]);
+	const { options } = parseOptions([
+		"work",
+		command,
+		ITEM,
+		"--limit",
+		"1",
+		"--cursor",
+		cursorArg,
+	]);
+	const nextPage = await capture(
+		args,
+		makeContext(
+			{ limit: options.limit, cursor: options.cursor },
+			undefined,
+			respond,
+			table,
+		).ctx,
+	);
+	expect(nextPage.err).toEqual([]);
+	expect(nextPage.code).toBe(0);
+	expect(nextPage.out.join("\n")).toContain(
+		command === "events" ? "event-2" : secondId.slice(0, 8),
+	);
+	expect(nextPage.out.filter((line) => line.startsWith("More: "))).toEqual([]);
+	if (command === "evidence") {
+		const compact = await capture(
+			args,
+			makeContext({ limit: 1, cursor: `${at},${ATTEMPT}` }, undefined, respond)
+				.ctx,
+		);
+		expect(compact.code).toBe(0);
+		expect(JSON.parse(compact.out.join("\n"))).toEqual({
+			data: [second],
+			nextCursor: null,
+		});
+	}
+});
+
 test.each(["context", "get"])(
 	"work %s prints the epic for an epic ID",
 	async (verb) => {
