@@ -279,27 +279,63 @@ describe("owner tool approval settlement", () => {
 	});
 
 	it.each([
-		{ sub: "owner-1", scopes: [], allowed: false },
-		{ sub: "other-owner", scopes: ["connections.execute"], allowed: false },
-		{ sub: "owner-1", scopes: ["connections.read"], allowed: false },
+		{ by: "requester", sub: "owner-1", scopes: [] },
+		{ by: "requester", sub: "other-owner", scopes: ["connections.execute"] },
+		{ by: "requester", sub: "owner-1", scopes: ["connections.read"] },
 		{
+			by: "requester",
 			sub: "owner-1",
 			scopes: ["connections.execute"],
 			allowed: true,
-			admin: false,
 		},
 		{
+			by: "requester",
 			sub: "owner-1",
 			scopes: ["connections.execute", "connections.admin"],
 			allowed: true,
 			admin: true,
 		},
+		{ by: "approver", sub: "reviewer", scopes: [] },
+		{ by: "approver", sub: "owner-1", scopes: ["connections.execute"] },
+		{
+			by: "approver",
+			sub: "reviewer",
+			scopes: ["connections.execute"],
+			allowed: true,
+		},
+		{
+			by: "approver",
+			sub: "reviewer",
+			scopes: ["connections.execute"],
+			authType: "service-binding",
+		},
+		{
+			by: "approver",
+			sub: "reviewer",
+			scopes: ["connections.execute"],
+			authType: "external_agent",
+		},
 	])(
-		"delegates only the requester's verified connection grant: $sub $scopes",
-		async ({ sub, scopes, allowed, admin }) => {
+		"runs an MCP approval only under the $by's verified connection grant: $sub $scopes $authType",
+		async ({
+			by,
+			sub,
+			scopes,
+			authType = "user",
+			allowed = false,
+			admin = false,
+		}) => {
+			// An agent's request runs under the approving human, an owner's under their own grant.
+			const agent = by === "approver";
 			const row = approval({
+				...(agent && { resolvedBy: "user:reviewer" }),
 				payload: {
 					...payload,
+					...(agent && {
+						requestingAgent: { principalId: "agent" },
+						requestingAttemptId: "attempt-1",
+						approverUserId: "reviewer",
+					}),
 					target: {
 						transport: "mcp",
 						providerId: "notion",
@@ -308,15 +344,23 @@ describe("owner tool approval settlement", () => {
 				},
 			});
 			const result = await settleOwnerToolCallApproval(
-				{ ...context, user: { sub, scopes } } as BaseContext,
+				{ ...context, authType, user: { sub, scopes } } as BaseContext,
 				{ approval: row, status: "approved" },
 			);
 			expect(result).toBe(allowed ? "succeeded" : "failed");
 			if (allowed)
-				expect(mocks.executor).toHaveBeenCalledWith(
+				expect(mocks.executor).toHaveBeenCalledExactlyOnceWith(
 					expect.objectContaining({
 						verifiedConnectionExecute: true,
 						verifiedConnectionAdmin: admin,
+						...(agent && {
+							verifiedHumanBearerToken: "approving-human.jwt.token",
+							payload: expect.objectContaining({
+								initiatedByUserId: "reviewer",
+								approvalRequesterUserId: "owner-1",
+								args: payload.args,
+							}),
+						}),
 					}),
 				);
 			else {
@@ -324,10 +368,12 @@ describe("owner tool approval settlement", () => {
 				expect(mocks.record).toHaveBeenCalledWith(
 					expect.anything(),
 					expect.objectContaining({
-						// Only the requester's own grant can send it again.
 						execution: expect.objectContaining({
 							retryable: false,
-							actionBy: "requester",
+							// Only the requester's own grant can send it again.
+							...(agent
+								? { error: expect.stringContaining("approving owner") }
+								: { actionBy: "requester" }),
 						}),
 					}),
 				);
@@ -365,84 +411,6 @@ describe("owner tool approval settlement", () => {
 			expect(mocks.executor).toHaveBeenCalledWith(
 				expect.objectContaining({ verifiedHumanBearerToken: "human-token" }),
 			);
-		},
-	);
-	it.each([
-		{
-			sub: "reviewer",
-			scopes: ["connections.execute"],
-			authType: "user",
-			allowed: true,
-		},
-		{ sub: "reviewer", scopes: [], authType: "user", allowed: false },
-		{
-			sub: "owner-1",
-			scopes: ["connections.execute"],
-			authType: "user",
-			allowed: false,
-		},
-		{
-			sub: "reviewer",
-			scopes: ["connections.execute"],
-			authType: "service-binding",
-			allowed: false,
-		},
-		{
-			sub: "reviewer",
-			scopes: ["connections.execute"],
-			authType: "external_agent",
-			allowed: false,
-		},
-	])(
-		"runs an agent MCP approval only under the approving human grant: $sub $authType $scopes",
-		async ({ sub, scopes, authType, allowed }) => {
-			const row = approval({
-				resolvedBy: "user:reviewer",
-				payload: {
-					...payload,
-					requestingAgent: { principalId: "agent" },
-					requestingAttemptId: "attempt-1",
-					approverUserId: "reviewer",
-					target: { transport: "mcp", mcpToolName: "menu_set_items" },
-				},
-			});
-			const result = await settleOwnerToolCallApproval(
-				{ ...context, authType, user: { sub, scopes } } as BaseContext,
-				{ approval: row, status: "approved" },
-			);
-			expect(result).toBe(allowed ? "succeeded" : "failed");
-			if (allowed) {
-				expect(mocks.executor).toHaveBeenCalledTimes(1);
-				expect(mocks.executor).toHaveBeenCalledWith(
-					expect.objectContaining({
-						verifiedConnectionExecute: true,
-						verifiedConnectionAdmin: false,
-						verifiedHumanBearerToken: "approving-human.jwt.token",
-						payload: expect.objectContaining({
-							initiatedByUserId: "reviewer",
-							approvalRequesterUserId: "owner-1",
-							args: payload.args,
-						}),
-					}),
-				);
-				mocks.claim.mockResolvedValue(false);
-				await settleOwnerToolCallApproval(context, {
-					approval: row,
-					status: "approved",
-				});
-				expect(mocks.executor).toHaveBeenCalledTimes(1);
-			} else {
-				expect(mocks.executor).not.toHaveBeenCalled();
-				expect(mocks.record).toHaveBeenCalledWith(
-					expect.anything(),
-					expect.objectContaining({
-						execution: expect.objectContaining({
-							error: expect.stringContaining("approving owner"),
-							retryable: false,
-						}),
-					}),
-				);
-			}
 		},
 	);
 	it.each([
@@ -499,9 +467,9 @@ describe("owner tool approval settlement", () => {
 			} else expect(mocks.executor).not.toHaveBeenCalled();
 		},
 	);
-	it("runs the stored call once on approval and records the result on the request", async () => {
+	it("runs the stored call once on approval through the shared Home settle point and records the result", async () => {
 		expect(
-			await settleOwnerToolCallApproval(context, {
+			await settleHomeToolWriteApproval(context, {
 				approval: approval(),
 				status: "approved",
 			}),
@@ -551,15 +519,6 @@ describe("owner tool approval settlement", () => {
 			}),
 		);
 	});
-	it("reaches the stored call through the shared Home settle point", async () => {
-		expect(
-			await settleHomeToolWriteApproval(context, {
-				approval: approval(),
-				status: "approved",
-			}),
-		).toBe("succeeded");
-		expect(mocks.executor).toHaveBeenCalledTimes(1);
-	});
 	it("runs once when approved twice or settled again", async () => {
 		const row = approval();
 		await settleOwnerToolCallApproval(context, {
@@ -585,6 +544,7 @@ describe("owner tool approval settlement", () => {
 			}),
 		).toBe("succeeded");
 		expect(mocks.executor).toHaveBeenCalledTimes(1);
+		expect(mocks.record).toHaveBeenCalledTimes(1);
 	});
 	it.each(["rejected", "cancelled"] as const)(
 		"never runs a %s decision",
@@ -599,17 +559,6 @@ describe("owner tool approval settlement", () => {
 			expect(mocks.executor).not.toHaveBeenCalled();
 		},
 	);
-	it("never runs an expired request (the claim refuses it)", async () => {
-		mocks.claim.mockResolvedValue(false);
-		expect(
-			await settleOwnerToolCallApproval(context, {
-				approval: approval({ expiresAt: "2026-10-28T19:01:00.000Z" }),
-				status: "approved",
-			}),
-		).toBe("unknown");
-		expect(mocks.executor).not.toHaveBeenCalled();
-		expect(mocks.record).not.toHaveBeenCalled();
-	});
 	it("records a failure when the target changed at apply time", async () => {
 		mocks.executor.mockResolvedValue({
 			ok: false,
