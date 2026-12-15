@@ -97,7 +97,10 @@ it("retains assignment when readiness fails", async () => {
 it("does not combine reassignment with a specification change", async () => {
 	await expect(
 		invoke({ ...input, title: "Different brief" } as typeof input),
-	).rejects.toThrow("without specification edits");
+	).rejects.toMatchObject({
+		code: "BAD_REQUEST",
+		message: expect.stringContaining("Send specification edits separately"),
+	});
 	expect(mocks.reassign).not.toHaveBeenCalled();
 });
 
@@ -109,7 +112,12 @@ it.each(["human", "tedi", "team", "organization"])(
 				...input,
 				executorReference: { type, id: "opencode" },
 			} as typeof input),
-		).rejects.toThrow("Idle reassignment requires an executor");
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining(
+				"executorReference ({ type: 'external_agent', id: '<local executor>' })",
+			),
+		});
 		expect(mocks.reassign).not.toHaveBeenCalled();
 	},
 );

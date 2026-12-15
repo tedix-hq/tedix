@@ -192,7 +192,7 @@ export const updateSpecificationProcedure =
 			)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
-					"Idle reassignment requires an executor and exact version, without specification edits",
+					"With idleReassignment, send only id (full UUID), idleReassignment (object), expectedWorkItemVersion (current positive integer), and executorReference ({ type: 'external_agent', id: '<local executor>' }). Send specification edits separately.",
 				);
 			if (input.expectedWorkItemVersion !== workItem.version)
 				await throwWorkItemVersionConflict(

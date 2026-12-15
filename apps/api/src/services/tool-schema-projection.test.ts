@@ -191,12 +191,14 @@ describe("workspace draft tool risk projection", () => {
 	);
 });
 
-it("projects the Work specification conflict recovery instructions to MCP", async () => {
+it("projects the Work specification input and recovery instructions to MCP", async () => {
 	const endpoint = resolveContractEndpoint("workItems/updateSpecification");
 	if (!endpoint) throw new Error("Missing Work specification endpoint");
 	const { tool } = await buildProjectedTool("fixture-app", endpoint);
+	expect(tool.description).toContain("Use description for the brief");
+	expect(tool.description).toContain("doneLooksLike for the done-when");
 	expect(tool.description).toContain("On CONFLICT, re-read the Work once");
 	expect(tool.description).toContain(
-		"never resend the same stale request or loop",
+		"Never resend the same stale request or loop",
 	);
 });

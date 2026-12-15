@@ -134,6 +134,7 @@ export type McpLogFields = {
 		| "ok"
 		| "denied"
 		| "blocked"
+		| "conflict"
 		| "misconfigured"
 		| "unavailable"
 		| "timeout"

@@ -315,6 +315,54 @@ describe("ToolHandler RPC transport logging", () => {
 		vi.restoreAllMocks();
 	});
 
+	it.each([
+		{
+			status: 409,
+			code: "CONFLICT",
+			message: "Work is not startable: missing required capability",
+			outcome: "conflict",
+		},
+		{
+			status: 400,
+			code: "BAD_REQUEST",
+			message: "Input validation failed: doneLooksLike: expected string",
+			outcome: "invalid",
+		},
+	])(
+		"logs Work specification HTTP $status as $outcome and preserves the message",
+		async ({ status, code, message, outcome }) => {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			globalThis.fetch = vi.fn(async () =>
+				Response.json(
+					{ json: { defined: false, code, status, message } },
+					{ status },
+				),
+			);
+			const context = {
+				...ctx({ transport: "rpc", endpoint: "workItems/updateSpecification" }),
+				toolId: "tedix__update_work_item_specification",
+			};
+			const handler = new ToolHandler();
+			const result = await handler.execute(
+				{ id: "11111111-1111-4111-8111-111111111111" },
+				context,
+			);
+
+			expect(result.status).toBe(status);
+			expect(handler.buildTextContent(result, context)).toBe(
+				`${code}: ${message}`,
+			);
+			expect(warn).toHaveBeenCalledWith(
+				expect.objectContaining({
+					event: "handler.rpc_upstream_error",
+					toolName: context.toolId,
+					status,
+					outcome,
+				}),
+			);
+		},
+	);
+
 	it("does not warn about a missing tedi policy for a runner session", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		globalThis.fetch = vi.fn(async () =>

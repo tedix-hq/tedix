@@ -602,7 +602,9 @@ export class ToolHandler {
 							? "unavailable"
 							: status === 401 || status === 403
 								? "denied"
-								: "invalid",
+								: status === 409
+									? "conflict"
+									: "invalid",
 				});
 			}
 

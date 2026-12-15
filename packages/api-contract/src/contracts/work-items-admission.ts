@@ -54,7 +54,7 @@ export const workItemAdmissionProcedures = {
 			path: "/{id}",
 			summary: "Update Work Item specification",
 			description:
-				"Update descriptive Work Item specification fields. On accepted Work, set executorReference with type external_agent and id codex or claude-code to queue a fresh local session with the description as its brief. Disposition, readiness, attempts, and evidence are changed only through their dedicated operations. On CONFLICT, re-read the Work once, use the current version and reported changes, then retry once with an updated request; never resend the same stale request or loop.",
+				"Update a Work Item by its full UUID in id. Send changed fields at the top level. Use description for the brief (string up to 10000 characters, or null to clear) and doneLooksLike for the done-when (nonempty string up to 2000 characters, owner/admin only on accepted Work). Set executorReference to { type: 'external_agent', id: 'codex' } or { type: 'external_agent', id: 'claude-code' } to queue a fresh local session on accepted Work. Disposition, readiness, attempts, and evidence use dedicated operations. On CONFLICT, re-read the Work once and retry with the current version only if you can address the reported conflict. Never resend the same stale request or loop.",
 		})
 		.errors({
 			CONFLICT: {
@@ -90,7 +90,7 @@ export const workItemAdmissionProcedures = {
 					})
 					.optional()
 					.describe(
-						"Owner/admin dispatcher reassignment when the assigned tool is unreachable or unavailable (out of credits, at its limit, signed out). Preserves the Work revision and failure hold; cannot accompany specification edits. Work with metadata.onlyExecutor stays on its tool.",
+						"Owner/admin dispatcher reassignment. Send only id, idleReassignment, expectedWorkItemVersion (the current positive integer version), and executorReference ({ type: 'external_agent', id: '<local executor>' }). Send specification edits separately. Preserves the Work revision and failure hold. Work with metadata.onlyExecutor stays on its tool.",
 					),
 				executorReference: WorkExecutorReferenceSchema.nullable()
 					.optional()

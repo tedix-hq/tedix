@@ -13703,7 +13703,7 @@
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					},
 					"idleReassignment": {
-						"description": "Owner/admin dispatcher reassignment when the assigned tool is unreachable or unavailable (out of credits, at its limit, signed out). Preserves the Work revision and failure hold; cannot accompany specification edits. Work with metadata.onlyExecutor stays on its tool.",
+						"description": "Owner/admin dispatcher reassignment. Send only id, idleReassignment, expectedWorkItemVersion (the current positive integer version), and executorReference ({ type: 'external_agent', id: '<local executor>' }). Send specification edits separately. Preserves the Work revision and failure hold. Work with metadata.onlyExecutor stays on its tool.",
 						"type": "object",
 						"properties": {
 							"fromExecutor": {
