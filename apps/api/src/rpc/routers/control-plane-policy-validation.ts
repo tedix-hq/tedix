@@ -1,10 +1,4 @@
-import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
-import {
-	MODEL_ROUTE_DEFINITION_KEY,
-	MODEL_ROUTE_POLICY_SLUG,
-	ModelRoutePolicySchema,
-} from "@tedix/api-contract/schemas/model-route";
 import {
 	RUNNER_RULES_SLUG,
 	RunnerRulesSchema,
@@ -14,7 +8,6 @@ import {
 	TOOL_GATEWAY_POLICY_SLUG,
 	ToolGatewayPolicySchema,
 } from "@tedix/api-contract/schemas/tool-gateway";
-import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 
 /**
@@ -65,55 +58,19 @@ export function assertRunnerRulesStayPublished(
 }
 
 /**
- * Organization model routes (Work 2acc5d63). On save: https-only bases,
- * credential references only (the schema's credentialRef grammar — never a
- * key value), a coherent hop chain. A platform (system-scope) publication may
- * map only catalog models; an organization's own routes map whatever its
- * gateway exposes.
+ * Organization model routes are set up as gateways on Settings > Providers.
+ * No run reads a `model-routes` policy pack, so saving one would be silently
+ * ignored; refuse it instead.
  */
-export async function assertValidModelRoutePolicy(
-	db: BaseContext["db"],
-	pack: { scope?: string | null; slug?: string | null } | null | undefined,
+export function assertNoModelRoutesPolicyPack(
+	pack: { slug?: string | null } | null | undefined,
 	definition: unknown,
-): Promise<void> {
-	if (pack?.slug !== MODEL_ROUTE_POLICY_SLUG || definition === undefined)
-		return;
-	const parsed = ModelRoutePolicySchema.safeParse(
-		(definition as Record<string, unknown> | null | undefined)?.[
-			MODEL_ROUTE_DEFINITION_KEY
-		],
+): void {
+	if (pack?.slug !== "model-routes" || definition === undefined) return;
+	throw createError(
+		ErrorCodes.BAD_REQUEST,
+		"Model routes policy packs are no longer used. Set up your organization's model endpoint under Settings > Providers.",
 	);
-	if (!parsed.success) {
-		const issue = parsed.error.issues[0];
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			`Model routes are invalid at ${MODEL_ROUTE_DEFINITION_KEY}.${issue?.path.join(".") ?? ""}: ${issue?.message ?? "invalid"}`,
-		);
-	}
-	for (const route of parsed.data.routes) {
-		let protocol: string;
-		try {
-			protocol = new URL(route.baseUrl).protocol;
-		} catch {
-			protocol = "";
-		}
-		if (protocol !== "https:")
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`Model routes are invalid at ${MODEL_ROUTE_DEFINITION_KEY}.routes: route ${route.id} must use an https base URL`,
-			);
-	}
-	if (pack.scope !== "system") return;
-	const catalog = await getPublishedModelCatalog(db);
-	for (const route of parsed.data.routes) {
-		for (const ref of Object.keys(route.models)) {
-			if (!findCatalogEntry(ref, catalog.entries))
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					`Model routes are invalid at ${MODEL_ROUTE_DEFINITION_KEY}.routes: platform route ${route.id} maps ${ref}, which is not in the model catalog`,
-				);
-		}
-	}
 }
 
 /**

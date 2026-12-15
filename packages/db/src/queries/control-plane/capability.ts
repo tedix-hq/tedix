@@ -5,8 +5,7 @@ import { policyPacks } from "../../schema/control-plane";
 import { getPolicyPackById } from "./definitions";
 
 /**
- * Capability resolution ("Let an organization set its own model routes and
- * keys", Work 2acc5d63). An organization inherits the platform publication or
+ * Capability resolution. An organization inherits the platform publication or
  * owns a versioned override in the same `policy_packs` table; every publish
  * is a recorded revision. Callers pin the revision they resolved so a later
  * override cannot change what a run already selected.
@@ -17,7 +16,6 @@ import { getPolicyPackById } from "./definitions";
 
 /** Capability name -> owning policy-pack slug. */
 const CAPABILITY_SLUGS = {
-	"model-route": "model-routes",
 	"tool-gateway": "tool-gateway",
 } as const;
 export type ControlPlaneCapability = keyof typeof CAPABILITY_SLUGS;

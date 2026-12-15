@@ -9,28 +9,6 @@ import { createPolicyPack } from "./definitions";
 import { publishPolicyPackRevision } from "./revisions";
 import { resolveCapability } from "./capability";
 
-const ROUTES_V1 = {
-	modelRoutes: {
-		version: 1,
-		routes: [
-			{
-				id: "litellm",
-				api: "openai-chat",
-				baseUrl: "https://gateway.example.com/v1",
-				auth: {
-					kind: "bearer",
-					header: "authorization",
-					credentialRef: "ORG_LLM_KEY",
-				},
-				models: { "azure/chat": "litellm-chat" },
-			},
-		],
-		defaultRouteId: "litellm",
-		backup: [],
-		platformFallback: false,
-	},
-};
-
 const TOOL_GATEWAY_V1 = {
 	toolGateway: {
 		version: 1,
@@ -63,98 +41,84 @@ async function publish(db: DbClient, packId: string, definition: unknown) {
 	});
 }
 
-describe("resolveCapability — organization model routes", () => {
-	it("a run keeps its pinned revision when the organization override changes", async () => {
-		const db = setup();
-		const pack = await createPolicyPack(db, {
-			name: "Model routes",
-			slug: "model-routes",
+describe("resolveCapability — organization tool gateway", () => {
+	const newPack = (
+		db: DbClient,
+		over: { scope: "organization" | "system"; organizationId: string | null },
+	) =>
+		createPolicyPack(db, {
+			name: "Tool gateway",
+			slug: "tool-gateway",
 			description: null,
-			scope: "organization",
 			status: "active",
 			target: "shared",
-			definition: ROUTES_V1,
-			organizationId: "org-1",
+			definition: TOOL_GATEWAY_V1,
 			publishedBy: "test",
 			changeSummary: "Initial revision",
+			...over,
 		});
-		const resolved = await resolveCapability(db, "org-1", "model-route");
+
+	it("a run keeps its pinned revision when the organization override changes", async () => {
+		const db = setup();
+		const pack = await newPack(db, {
+			scope: "organization",
+			organizationId: "org-1",
+		});
+		const resolved = await resolveCapability(db, "org-1", "tool-gateway");
 		expect(resolved?.owner).toBe("organization");
 		expect(resolved?.revisionId).toBe(pack.id);
 		expect(resolved?.version).toBe(1);
 
 		const next = await publish(db, pack.id, {
-			modelRoutes: { ...ROUTES_V1.modelRoutes, platformFallback: true },
+			toolGateway: {
+				...TOOL_GATEWAY_V1.toolGateway,
+				endpoint: "https://t2.example.com/mcp",
+			},
 		});
 		expect(next.ok).toBe(true);
 		if (!next.ok) throw new Error("publish failed");
 		expect(next.revision.version).toBe(2);
 
-		const head = await resolveCapability(db, "org-1", "model-route");
+		const head = await resolveCapability(db, "org-1", "tool-gateway");
 		expect(head?.revisionId).toBe(next.revision.id);
 		expect(head?.version).toBe(2);
 
-		const pinned = await resolveCapability(db, "org-1", "model-route", pack.id);
+		const pinned = await resolveCapability(
+			db,
+			"org-1",
+			"tool-gateway",
+			pack.id,
+		);
 		expect(pinned?.revisionId).toBe(pack.id);
 		expect(pinned?.version).toBe(1);
-		expect(pinned?.owner).toBe("organization");
-		expect(pinned?.definition).toEqual(ROUTES_V1);
+		expect(pinned?.definition).toEqual(TOOL_GATEWAY_V1);
 	});
 
-	it("another organization cannot resolve the route or pin its revision", async () => {
+	it("another organization cannot resolve the gateway or pin its revision", async () => {
 		const db = setup();
-		const pack = await createPolicyPack(db, {
-			name: "Model routes",
-			slug: "model-routes",
-			description: null,
+		const pack = await newPack(db, {
 			scope: "organization",
-			status: "active",
-			target: "shared",
-			definition: ROUTES_V1,
 			organizationId: "org-1",
-			publishedBy: "test",
-			changeSummary: "Initial revision",
 		});
-		// Org 2 never sees org 1's head.
-		expect(await resolveCapability(db, "org-2", "model-route")).toBeNull();
-		// Nor can it pin org 1's revision id directly.
+		expect(await resolveCapability(db, "org-2", "tool-gateway")).toBeNull();
 		expect(
-			await resolveCapability(db, "org-2", "model-route", pack.id),
+			await resolveCapability(db, "org-2", "tool-gateway", pack.id),
 		).toBeNull();
 	});
 
-	it("falls back to the published system route when the organization has no override", async () => {
+	it("falls back to the published system gateway when the organization has no override", async () => {
 		const db = setup();
-		await createPolicyPack(db, {
-			name: "Platform model routes",
-			slug: "model-routes",
-			description: null,
-			scope: "system",
-			status: "active",
-			target: "shared",
-			definition: ROUTES_V1,
-			organizationId: null,
-			publishedBy: "test",
-			changeSummary: "Initial revision",
-		});
-		const resolved = await resolveCapability(db, "org-1", "model-route");
+		await newPack(db, { scope: "system", organizationId: null });
+		const resolved = await resolveCapability(db, "org-1", "tool-gateway");
 		expect(resolved?.owner).toBe("platform");
-		expect(resolved?.definition).toEqual(ROUTES_V1);
+		expect(resolved?.definition).toEqual(TOOL_GATEWAY_V1);
 	});
 
 	it("an archived pin still answers — a run keeps its recorded revision", async () => {
 		const db = setup();
-		const pack = await createPolicyPack(db, {
-			name: "Model routes",
-			slug: "model-routes",
-			description: null,
+		const pack = await newPack(db, {
 			scope: "organization",
-			status: "active",
-			target: "shared",
-			definition: ROUTES_V1,
 			organizationId: "org-1",
-			publishedBy: "test",
-			changeSummary: "Initial revision",
 		});
 		await publishPolicyPackRevision(db, {
 			revisionId: pack.id,
@@ -162,55 +126,13 @@ describe("resolveCapability — organization model routes", () => {
 			changeSummary: "Archived definition",
 			publishedBy: "test",
 		});
-		expect(await resolveCapability(db, "org-1", "model-route")).toBeNull();
-		const pinned = await resolveCapability(db, "org-1", "model-route", pack.id);
+		expect(await resolveCapability(db, "org-1", "tool-gateway")).toBeNull();
+		const pinned = await resolveCapability(
+			db,
+			"org-1",
+			"tool-gateway",
+			pack.id,
+		);
 		expect(pinned?.revisionId).toBe(pack.id);
-	});
-
-	it("one organization gets its model-route and tool-gateway overrides, each with its own revision", async () => {
-		const db = setup();
-		const routes = await createPolicyPack(db, {
-			name: "Model routes",
-			slug: "model-routes",
-			description: null,
-			scope: "organization",
-			status: "active",
-			target: "shared",
-			definition: ROUTES_V1,
-			organizationId: "org-1",
-			publishedBy: "test",
-			changeSummary: "Initial revision",
-		});
-		const gateway = await createPolicyPack(db, {
-			name: "Tool gateway",
-			slug: "tool-gateway",
-			description: null,
-			scope: "organization",
-			status: "active",
-			target: "shared",
-			definition: TOOL_GATEWAY_V1,
-			organizationId: "org-1",
-			publishedBy: "test",
-			changeSummary: "Initial revision",
-		});
-		const model = await resolveCapability(db, "org-1", "model-route");
-		const tools = await resolveCapability(db, "org-1", "tool-gateway");
-		expect(model).toMatchObject({
-			owner: "organization",
-			revisionId: routes.id,
-			definition: ROUTES_V1,
-		});
-		expect(tools).toMatchObject({
-			owner: "organization",
-			revisionId: gateway.id,
-			definition: TOOL_GATEWAY_V1,
-		});
-		// A pin answers only the capability whose revision it names.
-		expect(
-			await resolveCapability(db, "org-1", "tool-gateway", routes.id),
-		).toBeNull();
-		expect(
-			await resolveCapability(db, "org-1", "model-route", gateway.id),
-		).toBeNull();
 	});
 });

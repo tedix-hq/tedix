@@ -15,7 +15,10 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi, beforeEach } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { controlPlaneContractRouter } from "./control-plane";
-import { assertValidModelCatalog } from "./control-plane-policy-validation";
+import {
+	assertNoModelRoutesPolicyPack,
+	assertValidModelCatalog,
+} from "./control-plane-policy-validation";
 
 const runtime = vi.hoisted(() => ({
 	invalidateConfig: vi.fn(),
@@ -534,6 +537,21 @@ describe("model catalog publication", () => {
 		).not.toThrow();
 		expect(() =>
 			assertValidModelCatalog("model-catalog", undefined),
+		).not.toThrow();
+	});
+
+	it("refuses a model-routes pack and points to Settings > Providers", () => {
+		expect(() =>
+			assertNoModelRoutesPolicyPack(
+				{ slug: "model-routes" },
+				{ modelRoutes: {} },
+			),
+		).toThrow(/Settings > Providers/);
+		expect(() =>
+			assertNoModelRoutesPolicyPack({ slug: "tool-gateway" }, {}),
+		).not.toThrow();
+		expect(() =>
+			assertNoModelRoutesPolicyPack({ slug: "model-routes" }, undefined),
 		).not.toThrow();
 	});
 });

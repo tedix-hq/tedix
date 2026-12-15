@@ -32,7 +32,7 @@ import { authedOs } from "./control-plane-implementer";
 import {
 	assertRunnerRulesStayPublished,
 	assertValidModelCatalog,
-	assertValidModelRoutePolicy,
+	assertNoModelRoutesPolicyPack,
 	assertValidToolGatewayPolicy,
 } from "./control-plane-policy-validation";
 import { publishedBy, unwrapRevision } from "./control-plane-revision-helpers";
@@ -124,11 +124,7 @@ export const createPolicyPackProcedure = authedOs.createPolicyPack
 			);
 		}
 		const scope = resolveCreateScope(context, input.scope);
-		await assertValidModelRoutePolicy(
-			context.db,
-			{ scope, slug: input.slug },
-			input.definition,
-		);
+		assertNoModelRoutesPolicyPack({ slug: input.slug }, input.definition);
 		await assertValidToolGatewayPolicy(
 			context.db,
 			{ scope, slug: input.slug },
@@ -290,7 +286,7 @@ export const publishPolicyPackRevisionProcedure =
 			const existing = await getPolicyPackById(context.db, input.id);
 			assertOwnedControlPlaneRecord(context, existing, "Policy pack not found");
 			assertValidModelCatalog(existing?.slug ?? "", input.definition);
-			await assertValidModelRoutePolicy(context.db, existing, input.definition);
+			assertNoModelRoutesPolicyPack(existing, input.definition);
 			await assertValidToolGatewayPolicy(
 				context.db,
 				existing,

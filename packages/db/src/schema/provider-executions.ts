@@ -81,7 +81,7 @@ export const providerExecutionAttempts = sqliteTable(
 		policyHash: text("policy_hash"),
 		/**
 		 * The organization model-route `policy_packs` revision that admitted
-		 * this call (resolveCapability "model-route"); null on platform calls.
+		 * this call. Model-route packs are no longer accepted; older rows keep it.
 		 */
 		modelRouteRevisionId: text("model_route_revision_id"),
 		/** The organization key instance that paid for this execution. */
