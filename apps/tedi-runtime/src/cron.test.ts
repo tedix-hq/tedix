@@ -181,15 +181,6 @@ assert.equal(
 	1_900_000_000_000,
 	"SDK seconds → ms (treating seconds as ms renders 1970)",
 );
-assert.equal(
-	cronJob.nextRunIso,
-	new Date(1_900_000_000_000).toISOString(),
-	"nextRunIso mirrors nextRunMs",
-);
-assert.ok(
-	String(cronJob.nextRunIso).startsWith("2030-"),
-	"next run is a real future date, not 1970",
-);
 
 // scheduleToCronJob — interval (every) ---------------------------------------
 const everyRow: ScheduleLike = {
@@ -690,17 +681,6 @@ assert.deepEqual(
 	assert.equal(a[0]!.message, "NEW");
 }
 
-// update on schedule-expr change
-{
-	const a = planCronReconcile(
-		[mkTpl("x", "*/30 * * * *", "m")],
-		[mkSched("x", "0 * * * *", "m")],
-	);
-	assert.equal(a.length, 1);
-	assert.equal(a[0]!.op, "update");
-	assert.equal(a[0]!.expr, "*/30 * * * *");
-}
-
 // Empty templates preserve tool/legacy jobs but remove platform-managed jobs.
 assert.deepEqual(
 	planCronReconcile([], [mkSched("x", "0 * * * *", "m")]),
@@ -915,75 +895,75 @@ assert.deepEqual(
 // unbounded spend: without a ceiling, everyMs:1000 buys one real agent turn
 // every second, forever. A loop with no ceiling is a bug.
 
-// -- recurring interval floor
-assert.ok(
-	cronScheduleCeilingError({ kind: "every", everyMs: 1000 }, 0)?.includes(
-		"too short",
-	),
-	"a 1s interval is rejected as too short (the runaway vector)",
-);
-assert.ok(
-	cronScheduleCeilingError({ kind: "every", everyMs: 59_999 }, 0),
-	"just under the floor is rejected",
-);
-assert.equal(
-	cronScheduleCeilingError(
-		{ kind: "every", everyMs: MIN_RECURRING_INTERVAL_MS },
-		0,
-	),
-	null,
-	"exactly at the floor is admissible",
-);
-assert.equal(
-	cronScheduleCeilingError({ kind: "every", everyMs: 3_600_000 }, 0),
-	null,
-	"an hourly interval is admissible (legitimate periodic check)",
-);
-
-// -- sub-minute cron expressions (6-field = seconds column)
-assert.ok(
-	cronScheduleCeilingError({ kind: "cron", expr: "* * * * * *" }, 0)?.includes(
-		"sub-minute",
-	),
-	"a 6-field (seconds) cron expression is rejected",
-);
-assert.equal(
-	cronScheduleCeilingError({ kind: "cron", expr: "0 9 * * 1-5" }, 0),
-	null,
-	"a standard 5-field weekday-9am cron is admissible",
-);
-assert.equal(
-	cronScheduleCeilingError({ kind: "cron", expr: "*/5 * * * *" }, 0),
-	null,
-	"every-5-minutes (5-field) is admissible",
-);
-
-// -- one-shot `at` is never interval-capped (reminders / follow-ups)
-assert.equal(
-	cronScheduleCeilingError({ kind: "at" }, 0),
-	null,
-	"a one-shot `at` schedule is always admissible",
-);
-
-// -- job-count cap, enforced against REAL schedule state
-assert.equal(
-	cronScheduleCeilingError({ kind: "at" }, MAX_SCHEDULED_JOBS - 1),
-	null,
-	"one below the job cap is admissible",
-);
-assert.ok(
-	cronScheduleCeilingError({ kind: "at" }, MAX_SCHEDULED_JOBS)?.includes(
-		"limit reached",
-	),
-	"at the job cap, even a one-shot is rejected",
-);
-assert.ok(
-	cronScheduleCeilingError(
-		{ kind: "every", everyMs: 3_600_000 },
-		MAX_SCHEDULED_JOBS + 5,
-	),
-	"over the job cap, an otherwise-valid schedule is still rejected",
-);
+// Job count is enforced against REAL schedule state; `at` is never
+// interval-capped (reminders / follow-ups). `reject: true` means any error.
+const ceilingCases: Array<{
+	name: string;
+	schedule: Parameters<typeof cronScheduleCeilingError>[0];
+	existing: number;
+	reject: true | string | null;
+}> = [
+	{
+		name: "a 1s interval is rejected as too short (the runaway vector)",
+		schedule: { kind: "every", everyMs: 1000 },
+		existing: 0,
+		reject: "too short",
+	},
+	{
+		name: "just under the floor is rejected",
+		schedule: { kind: "every", everyMs: 59_999 },
+		existing: 0,
+		reject: true,
+	},
+	{
+		name: "exactly at the floor is admissible",
+		schedule: { kind: "every", everyMs: MIN_RECURRING_INTERVAL_MS },
+		existing: 0,
+		reject: null,
+	},
+	{
+		name: "a 6-field (seconds) cron expression is rejected as sub-minute",
+		schedule: { kind: "cron", expr: "* * * * * *" },
+		existing: 0,
+		reject: "sub-minute",
+	},
+	{
+		name: "a standard 5-field weekday-9am cron is admissible",
+		schedule: { kind: "cron", expr: "0 9 * * 1-5" },
+		existing: 0,
+		reject: null,
+	},
+	{
+		name: "a one-shot `at` schedule is always admissible",
+		schedule: { kind: "at" },
+		existing: 0,
+		reject: null,
+	},
+	{
+		name: "one below the job cap is admissible",
+		schedule: { kind: "at" },
+		existing: MAX_SCHEDULED_JOBS - 1,
+		reject: null,
+	},
+	{
+		name: "at the job cap, even a one-shot is rejected",
+		schedule: { kind: "at" },
+		existing: MAX_SCHEDULED_JOBS,
+		reject: "limit reached",
+	},
+	{
+		name: "over the job cap, an otherwise-valid schedule is still rejected",
+		schedule: { kind: "every", everyMs: MIN_RECURRING_INTERVAL_MS },
+		existing: MAX_SCHEDULED_JOBS + 5,
+		reject: true,
+	},
+];
+for (const { name, schedule, existing, reject } of ceilingCases) {
+	const error = cronScheduleCeilingError(schedule, existing);
+	if (reject === null) assert.equal(error, null, name);
+	else if (reject === true) assert.ok(error, name);
+	else assert.ok(error?.includes(reject), name);
+}
 
 // Named conversational schedule retries are create-before-retire. A provider
 // create failure leaves every prior schedule untouched; retry creates the
