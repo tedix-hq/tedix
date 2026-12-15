@@ -99,7 +99,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		write: true,
 		pathField: "id",
 	},
-	"dispatcher-health-list": {
+	"runner-health-list": {
 		tool: "list_dispatcher_health",
 		namespace: "dispatcher",
 		write: false,
@@ -132,7 +132,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		namespace: "skills",
 		write: false,
 	},
-	"dispatcher-health-record": {
+	"runner-health-record": {
 		tool: "report_dispatcher_health",
 		namespace: "dispatcher",
 		write: true,

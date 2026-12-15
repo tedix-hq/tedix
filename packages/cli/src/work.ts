@@ -478,7 +478,6 @@ Factory controls (--input accepts inline JSON or @path):
     · customer · opportunity · legal · operations · other
   epic-detach <caseId> --input '{"workItemId":"<id>"}' (remove a Work Item from an epic)
   runner-health-list · runner-health-record · runner-rules · runner-rules-skill
-  The previous dispatcher-health-list and dispatcher-health-record names still work.
   provider-credential <id> --input '{"attemptId":…,"provider":"key/aws-bedrock"|"gateway/<name>"}'
     (the runner holding the Attempt: temporary credentials of the own key or gateway its route names)
   runner-policy-get · runner-policy-history · runner-policy-set
@@ -531,10 +530,6 @@ const VERBS: Record<string, VerbHandler> = {
 			(ctx: WorkContext, id: string) => workStructuredFactory(ctx, verb, id),
 		]),
 	),
-	"runner-health-list": (ctx, id) =>
-		workStructuredFactory(ctx, "dispatcher-health-list", id),
-	"runner-health-record": (ctx, id) =>
-		workStructuredFactory(ctx, "dispatcher-health-record", id),
 	epics: (ctx) => workEpics(ctx),
 	"epic-reopen": (ctx, id) => workEpicChange(ctx, "epic-reopen", id),
 	"epic-move": (ctx, id) => workEpicChange(ctx, "epic-move", id),

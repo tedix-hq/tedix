@@ -138,8 +138,8 @@ For `start`, `brief`, `heartbeat`, `done`, `fail`, `import` and `report`, use
 Use `--placement-config` for the routing file, `--session-transcript` for a
 saved report's transcript and `work start --session-run` to mark a session.
 The previous flags `--routing-config`, `--lane-transcript` and `--lane` still work.
-You can also use `work runner-health-list` and `work runner-health-record`
-in place of `work dispatcher-health-list` and `work dispatcher-health-record`.
+Runner health uses `work runner-health-list` and `work runner-health-record`.
+The old `dispatcher-health-*` names were removed.
 
 A tedi auto reply that lands after a Codex session's `await-draft` stopped
 waiting reaches nobody, so the session idles. The host agent (`tedix host-agent`) checks every

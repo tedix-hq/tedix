@@ -404,7 +404,7 @@ async function dispatcherHealthReports(
 		[
 			...profileArgs(profile),
 			"work",
-			"dispatcher-health-list",
+			"runner-health-list",
 			"--input",
 			"{}",
 			"--json",

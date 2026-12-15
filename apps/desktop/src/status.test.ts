@@ -273,7 +273,7 @@ test("resolveRunnerOnlineStatus selects freshest eligible identity-matched heart
 		},
 	);
 
-	// Matches live dispatcher-health-list ordering (reporterId ASC) where an older
+	// Matches live runner-health-list ordering (reporterId ASC) where an older
 	// stale host sorts ahead of this Mac's fresh report for the same lane+executor.
 	const crossHostStaleFirst: DispatcherHealthReport[] = [
 		{

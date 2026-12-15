@@ -103,7 +103,7 @@ function supervisor(details: unknown[], fake: Partial<Fake> = {}) {
 		log: (line) => lines.push(line),
 		read: async (args) => {
 			reads++;
-			if (args.includes("dispatcher-health-record")) {
+			if (args.includes("runner-health-record")) {
 				health.push(
 					JSON.parse(args[args.indexOf("--input") + 1]!) as JsonObject,
 				);

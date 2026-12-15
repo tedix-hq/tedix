@@ -153,7 +153,7 @@ async function reportHealth(
 							"--organization",
 							organization,
 							"work",
-							"dispatcher-health-record",
+							"runner-health-record",
 							"--input",
 							JSON.stringify(report),
 						],
@@ -161,7 +161,7 @@ async function reportHealth(
 					);
 				},
 				{
-					operation: "dispatcher-health-record",
+					operation: "runner-health-record",
 					budgetMs: HEALTH_REPORT_BUDGET_MS,
 					attemptMs: DETAIL_TIMEOUT_MS,
 					log: () => {},
@@ -216,7 +216,7 @@ export async function beat(state: SupervisorHealthState): Promise<void> {
 						"--organization",
 						organization,
 						"work",
-						"dispatcher-health-record",
+						"runner-health-record",
 						"--input",
 						JSON.stringify(report),
 					],

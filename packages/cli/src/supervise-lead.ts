@@ -426,7 +426,7 @@ export class LeadDuty {
 							"--organization",
 							config.organization,
 							"work",
-							"dispatcher-health-record",
+							"runner-health-record",
 							"--input",
 							JSON.stringify({
 								reporterId: dispatcherReporterId(this.deps.env),
