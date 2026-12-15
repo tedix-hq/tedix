@@ -1,3 +1,4 @@
+import { formatContextTokens } from "@tedix/api-contract/utils/models-dev";
 import type { ModelCatalogProjection } from "@tedix/api-contract/schemas/model-catalog-projection";
 import type { ModelsDevCatalog } from "@tedix/api-contract/schemas/models-dev";
 import { ModelProviderIdSchema } from "@tedix/api-contract/schemas/model-catalog";
@@ -81,14 +82,26 @@ function cell(value: number | null, format: (value: number) => string) {
 	return value === null ? "—" : format(value);
 }
 
-function renderRows(rows: ChatModelRow[]): string {
-	if (!rows.length) return "No chat models are offered.";
+export function renderRows(rows: ChatModelRow[], provider?: string): string {
+	if (!rows.length) {
+		return provider === undefined
+			? "No chat models are offered."
+			: `No chat models from ${provider} are offered.`;
+	}
 	return table(
-		["Model", "Provider", "Context", "Input $/M", "Output $/M", "Default", "Available"],
+		[
+			"Model",
+			"Provider",
+			"Context",
+			"Input $/M",
+			"Output $/M",
+			"Default",
+			"Available",
+		],
 		rows.map((row) => [
 			row.ref,
 			row.provider,
-			cell(row.contextTokens, (value) => String(value)),
+			formatContextTokens(row.contextTokens)?.replace(/ context$/, "") ?? "—",
 			cell(row.inputUsdPerMillion, String),
 			cell(row.outputUsdPerMillion, String),
 			row.default ? "yes" : "",
@@ -142,8 +155,14 @@ export async function runModelsCommand(
 	if (!Array.isArray(value?.projection?.models) || !value.projection.routing) {
 		throw new Error("The gateway returned an unexpected model list");
 	}
-	const rows = chatModelRows(value.projection, value.pricing?.models ?? []).filter(
-		(row) => options.provider === undefined || row.provider === options.provider,
+	const rows = chatModelRows(
+		value.projection,
+		value.pricing?.models ?? [],
+	).filter(
+		(row) =>
+			options.provider === undefined || row.provider === options.provider,
 	);
-	return options.json ? JSON.stringify(rows, null, 2) : renderRows(rows);
+	return options.json
+		? JSON.stringify(rows, null, 2)
+		: renderRows(rows, options.provider);
 }

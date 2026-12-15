@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chatModelRows } from "./models";
+import { chatModelRows, renderRows } from "./models";
 
 const check = (filter: string, detail: string) => ({
 	filter,
@@ -61,4 +61,28 @@ test("chat model rows match the picker: hidden and plainly denied models are lef
 		unavailableReason: "Over $5 this month",
 		contextTokens: null,
 	});
+});
+
+test("the table says which filter emptied it and abbreviates context sizes", () => {
+	expect(renderRows([], "openai")).toBe(
+		"No chat models from openai are offered.",
+	);
+	expect(renderRows([])).toBe("No chat models are offered.");
+	const row = {
+		ref: "openai/a",
+		label: "a",
+		provider: "openai",
+		contextTokens: 200000,
+		inputUsdPerMillion: 1,
+		outputUsdPerMillion: 2,
+		default: true,
+		available: true,
+		unavailableReason: null,
+	};
+	const table = renderRows([
+		row,
+		{ ...row, ref: "openai/b", contextTokens: null },
+	]);
+	expect(table).toContain("200K");
+	expect(table).not.toContain("200000");
 });
