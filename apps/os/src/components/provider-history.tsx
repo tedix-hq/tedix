@@ -187,7 +187,7 @@ export function ProviderHistory({
 											</Badge>
 											<Text as="span" role="caption" tone="secondary">
 												{directory.get(`user:${revision.updatedBy}`)?.name ??
-													revision.updatedBy}
+													"Former member"}
 												{" · "}
 												<time dateTime={revision.updatedAt}>
 													{absoluteTime(revision.updatedAt)}
