@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { Badge } from "@/components/kumo/badge";
 import { WithTooltip } from "@/components/kumo/tooltip";
@@ -71,15 +72,23 @@ export function providerStatus(
 }
 
 export function StatusBadge({ status }: { status: ProviderStatus }) {
+	const detailId = useId();
 	return (
 		<span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
 			<WithTooltip label={status.detail}>
-				<span className="inline-flex cursor-default">
+				<span
+					tabIndex={0}
+					aria-describedby={detailId}
+					className="inline-flex cursor-default rounded-md outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus"
+				>
 					<Badge appearance="dot" variant={status.variant}>
 						{status.label}
 					</Badge>
 				</span>
 			</WithTooltip>
+			<span id={detailId} className="sr-only">
+				{status.detail}
+			</span>
 			{status.checkedAt && (
 				<time dateTime={status.checkedAt} className="text-xs text-kumo-subtle">
 					Checked {absoluteTime(status.checkedAt)}
