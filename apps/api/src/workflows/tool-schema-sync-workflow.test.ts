@@ -368,4 +368,29 @@ describe("ToolSchemaSyncWorkflow release publication", () => {
 		expect(env.R2_BUCKET.put).not.toHaveBeenCalled();
 		expect(purgeCalls(env)).toBe(0);
 	});
+
+	// Ship triggers the release projection right after promotion. An instance
+	// that still runs the previous Worker plans with the old contracts, finds
+	// nothing changed and leaves the deployed contracts' schemas unsynced.
+	it("plans a release projection only on the deployed release", async () => {
+		const env = releaseEnv();
+		const instance = workflow(env as never);
+		const { step } = engine();
+		const event = {
+			payload: { mode: "projection", releaseSha: "b".repeat(40) },
+		} as never;
+
+		await expect(instance.run(event, step as never)).rejects.toThrow(
+			/waits for release/,
+		);
+		expect(mocks.planIncremental).not.toHaveBeenCalled();
+		expect(purgeCalls(env)).toBe(0);
+
+		(instance as unknown as { env: CloudflareEnv }).env.GIT_SHA = "b".repeat(
+			40,
+		);
+		await instance.run(event, step as never);
+		expect(mocks.planIncremental).toHaveBeenCalledTimes(1);
+		expect(mocks.run).toHaveBeenCalled();
+	});
 });

@@ -61,7 +61,20 @@ type ToolSchemaSyncWorkflowInput = ToolSchemaSyncInput & {
 	/** Operator-only payload, sent directly through the existing Workflow binding. */
 	kind?: "publish_tool_metadata";
 	expectedMigration?: { id: number; name: string };
+	/**
+	 * Release commit the caller just deployed. An instance started right after
+	 * promotion can still run on the previous Worker version; that version
+	 * plans with the old contracts, finds nothing changed and leaves the new
+	 * schemas unsynced. Steps refuse (and retry) until they run this commit.
+	 */
+	releaseSha?: string;
 };
+
+const RELEASE_STEP_RETRIES = {
+	limit: 6,
+	delay: "5 seconds",
+	backoff: "exponential",
+} as const;
 
 export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 	CloudflareEnv,
@@ -117,6 +130,17 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 		const source = payload.source ?? "rpc";
 		const target = payload.target ?? "both";
 		const apply = payload.apply ?? true;
+		const releaseSha = event.payload.releaseSha;
+		if (releaseSha !== undefined && !/^[a-f0-9]{40}$/.test(releaseSha)) {
+			throw new Error("Invalid tool schema sync release");
+		}
+		const assertRelease = () => {
+			if (releaseSha !== undefined && this.env.GIT_SHA !== releaseSha) {
+				throw new Error(
+					`Tool schema sync waits for release ${releaseSha}; this Worker runs ${this.env.GIT_SHA || "an unknown release"}`,
+				);
+			}
+		};
 
 		// Freezing the plan in a cached step is what makes the batch boundaries
 		// deterministic for the life of the instance: a deploy that lands
@@ -124,8 +148,14 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 		// batch N, because every later batch slices this cached list.
 		const planJson = await step.do(
 			"plan tool schema sync",
-			{ retries: { limit: 3, delay: "5 seconds" }, timeout: "2 minutes" },
+			{
+				retries: releaseSha
+					? RELEASE_STEP_RETRIES
+					: { limit: 3, delay: "5 seconds" },
+				timeout: "2 minutes",
+			},
 			async () => {
+				assertRelease();
 				// The sync service intentionally walks every oRPC contract. Loading it
 				// only for this workflow keeps that schema graph out of Worker startup.
 				const {
@@ -197,6 +227,7 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 					timeout: "5 minutes",
 				},
 				async () => {
+					assertRelease();
 					const { runToolSchemaSync } =
 						await import("../services/tool-schema-sync");
 					const options: ToolSchemaSyncInput =
