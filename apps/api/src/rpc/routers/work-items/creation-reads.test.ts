@@ -1,6 +1,8 @@
+import { WorkItemSourceError } from "@tedix/db/queries/work-item-sources";
 import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import {
+	attachWorkItemSourceProcedure,
 	getByIdProcedure,
 	getManyProcedure,
 	listCliProjectionProcedure,
@@ -13,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 	getMany: vi.fn(),
 	listHolders: vi.fn(),
 	listLatest: vi.fn(),
+	attachSource: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", async (original) => ({
 	...(await original<
@@ -21,6 +24,10 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", async (original) => ({
 	listWorkItemsPage: mocks.listPage,
 	getWorkItemById: mocks.getById,
 	getWorkItemsByIds: mocks.getMany,
+}));
+vi.mock("@tedix/db/queries/work-item-sources", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/work-item-sources")>()),
+	attachWorkItemSource: mocks.attachSource,
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-reads", async (original) => ({
 	...(await original<
@@ -186,4 +193,42 @@ it("reads live holders only for the page's Work Items, so a row outside the newe
 			executorId: "gardener-249",
 		},
 	});
+});
+
+it("maps attach_work_item_source owner errors to BAD_REQUEST or one NOT_FOUND message that hides which org owns the id", async () => {
+	const attach = (input: Record<string, unknown>) =>
+		attachWorkItemSourceProcedure["~orpc"].handler!({
+			input: { provider: "notion", externalId: "page-1", ...input } as never,
+			context: { organizationId: "org-acme", db: {} } as BaseContext,
+			path: ["workItems", "attachSource"],
+			procedure: attachWorkItemSourceProcedure,
+			signal: undefined,
+			lastEventId: undefined,
+		});
+	const id = "00000000-0000-4000-8000-000000000003";
+	const failures = {
+		no_owner: "A source must attach to a project, a work item, or both.",
+		owner_not_found: `Work item ${id} does not exist.`,
+		owner_wrong_org: `Work item ${id} belongs to another org.`,
+	} as const;
+	const rejections = new Map<string, unknown>();
+	for (const [reason, message] of Object.entries(failures)) {
+		mocks.attachSource.mockRejectedValueOnce(
+			new WorkItemSourceError(message, reason as keyof typeof failures),
+		);
+		rejections.set(reason, await attach({ workItemId: id }).catch((e) => e));
+	}
+
+	expect(rejections.get("no_owner")).toMatchObject({ code: "BAD_REQUEST" });
+	const notFound = ["owner_not_found", "owner_wrong_org"].map(
+		(reason) => rejections.get(reason) as { code: string; message: string },
+	);
+	expect(notFound.map((error) => error.code)).toEqual([
+		"NOT_FOUND",
+		"NOT_FOUND",
+	]);
+	expect(notFound[0]?.message).toBe(
+		"Project or Work Item not found in this organization; check the id",
+	);
+	expect(notFound[1]?.message).toBe(notFound[0]?.message);
 });

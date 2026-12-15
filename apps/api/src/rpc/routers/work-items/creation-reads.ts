@@ -42,6 +42,7 @@ import {
 	runWorkGraphSteward,
 } from "@tedix/db/queries/work-graph-steward";
 import {
+	WorkItemSourceError,
 	attachWorkItemSource,
 	getSourceFreshness,
 	listWorkItemSources,
@@ -918,25 +919,44 @@ function describeSourceAttribution(context: {
 	return context.authType ? `auth:${context.authType}` : "system";
 }
 
+const SOURCE_OWNER_NOT_FOUND_MESSAGE =
+	"Project or Work Item not found in this organization; check the id";
+
 export const attachWorkItemSourceProcedure =
 	authOs.attachWorkItemSource.handler(async ({ input, context }) => {
 		const orgId = requireOrgId(context);
-		const source = await attachWorkItemSource(context.db, {
-			id: crypto.randomUUID(),
-			orgId,
-			projectId: input.projectId ?? null,
-			workItemId: input.workItemId ?? null,
-			provider: input.provider,
-			externalId: input.externalId,
-			kind: input.kind,
-			externalUrl: input.externalUrl ?? null,
-			title: input.title ?? null,
-			contentHash: input.contentHash ?? null,
-			attributedTo: describeSourceAttribution(context),
-			metadata: input.metadata,
-			now: new Date().toISOString(),
-		});
-		return { source };
+		try {
+			const source = await attachWorkItemSource(context.db, {
+				id: crypto.randomUUID(),
+				orgId,
+				projectId: input.projectId ?? null,
+				workItemId: input.workItemId ?? null,
+				provider: input.provider,
+				externalId: input.externalId,
+				kind: input.kind,
+				externalUrl: input.externalUrl ?? null,
+				title: input.title ?? null,
+				contentHash: input.contentHash ?? null,
+				attributedTo: describeSourceAttribution(context),
+				metadata: input.metadata,
+				now: new Date().toISOString(),
+			});
+			return { source };
+		} catch (error) {
+			if (error instanceof WorkItemSourceError) {
+				if (error.reason === "no_owner")
+					throw createError(ErrorCodes.BAD_REQUEST, error.message);
+				if (
+					error.reason === "owner_not_found" ||
+					error.reason === "owner_wrong_org"
+				)
+					throw createError(
+						ErrorCodes.NOT_FOUND,
+						SOURCE_OWNER_NOT_FOUND_MESSAGE,
+					);
+			}
+			throw error;
+		}
 	});
 
 export const listWorkItemSourcesProcedure = authOs.listWorkItemSources.handler(
