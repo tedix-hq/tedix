@@ -10,6 +10,6 @@ it("requires a new recorded version for a changed client", () => {
 		assertOfficeEditorVersion("document", versions[version]!),
 	).not.toThrow();
 	expect(() => assertOfficeEditorVersion("document", "a".repeat(64))).toThrow(
-		"Bump its OFFICE_EDITOR_VERSIONS version",
+		"bump its OFFICE_EDITOR_VERSIONS version",
 	);
 });

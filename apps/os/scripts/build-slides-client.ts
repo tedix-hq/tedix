@@ -4,7 +4,10 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants } from "node:zlib";
-import { assertOfficeEditorVersion } from "../dev/office-editor-build";
+import {
+	assertOfficeEditorVersion,
+	recordOfficeEditorVersion,
+} from "../dev/office-editor-build";
 
 const osRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const destination = resolve(
@@ -87,14 +90,16 @@ const legal = [...notices]
 	.join("\n\n");
 const source = `${result.outputFiles[0]!.text}\n/*! Third-party notices\n${legal}\n*/\n`;
 const sha256 = createHash("sha256").update(source).digest("hex");
-assertOfficeEditorVersion("presentation", sha256);
+const check = process.argv.includes("--check");
+if (check) assertOfficeEditorVersion("presentation", sha256);
+else await recordOfficeEditorVersion("presentation", sha256);
 // Use 64 KiB blocks to avoid a false positive in the encoded bundle.
 const sourceBrotliBase64 = brotliCompressSync(source, {
 	params: { [constants.BROTLI_PARAM_LGBLOCK]: 16 },
 }).toString("base64");
 const generated =
 	JSON.stringify({ sha256, sourceBrotliBase64 }, null, "\t") + "\n";
-if (process.argv.includes("--check")) {
+if (check) {
 	if ((await readFile(destination, "utf8")) !== generated)
 		throw new Error(
 			"Slides client is stale. Run bun run --cwd apps/os slides:generate",

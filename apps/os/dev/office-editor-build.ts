@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite-plus";
 import { OFFICE_EDITOR_VERSIONS } from "../../../packages/api-contract/src/assets/office-editor-versions";
@@ -13,10 +14,53 @@ export function assertOfficeEditorVersion(
 	if (versions[version] !== sha256) {
 		throw new Error(
 			`${editor} client SHA-256 ${sha256} is not recorded for blueprint version ${version}. ` +
-				"Bump its OFFICE_EDITOR_VERSIONS version and append the new version and SHA to " +
-				"packages/api-contract/src/assets/office-editor-client-shas.json; preserve existing entries.",
+				"Run its build script without --check to bump its OFFICE_EDITOR_VERSIONS version and record " +
+				"the SHA in packages/api-contract/src/assets/office-editor-client-shas.json.",
 		);
 	}
+}
+
+const versionConstants = {
+	document: "DOC_BLUEPRINT_VERSION",
+	sheet: "SHEET_BLUEPRINT_VERSION",
+	presentation: "SLIDES_BLUEPRINT_VERSION",
+} as const;
+
+export async function recordOfficeEditorVersion(
+	editor: keyof typeof OFFICE_EDITOR_VERSIONS,
+	sha256: string,
+) {
+	const current = OFFICE_EDITOR_VERSIONS[editor];
+	const versions: Record<string, string> = clientShas[editor];
+	if (versions[current] === sha256) return;
+	const next = current + 1;
+	const versionsFile = new URL(
+		"../../../packages/api-contract/src/assets/office-editor-versions.ts",
+		import.meta.url,
+	);
+	const declaration = `export const ${versionConstants[editor]} = ${current};`;
+	const source = await readFile(versionsFile, "utf8");
+	if (!source.includes(declaration))
+		throw new Error(`Cannot find ${declaration} in office-editor-versions.ts`);
+	await writeFile(
+		versionsFile,
+		source.replace(
+			declaration,
+			`export const ${versionConstants[editor]} = ${next};`,
+		),
+	);
+	await writeFile(
+		new URL(
+			"../../../packages/api-contract/src/assets/office-editor-client-shas.json",
+			import.meta.url,
+		),
+		JSON.stringify(
+			{ ...clientShas, [editor]: { ...versions, [next]: sha256 } },
+			null,
+			"\t",
+		) + "\n",
+	);
+	console.log(`Recorded ${editor} client as blueprint version ${next}`);
 }
 
 export function officeEditorBuildPlugin(): Plugin {

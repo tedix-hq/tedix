@@ -4,7 +4,10 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants } from "node:zlib";
-import { assertOfficeEditorVersion } from "../dev/office-editor-build";
+import {
+	assertOfficeEditorVersion,
+	recordOfficeEditorVersion,
+} from "../dev/office-editor-build";
 import {
 	DOC_SERVER_SOURCE,
 	DOC_README,
@@ -102,13 +105,15 @@ if (total > APP_RUNTIME_MAX_FILES_BYTES)
 		`Doc gadget files are ${total} bytes; an app's files may be ${APP_RUNTIME_MAX_FILES_BYTES}`,
 	);
 const sha256 = createHash("sha256").update(source).digest("hex");
-assertOfficeEditorVersion("document", sha256);
+const check = process.argv.includes("--check");
+if (check) assertOfficeEditorVersion("document", sha256);
+else await recordOfficeEditorVersion("document", sha256);
 const sourceBrotliBase64 = brotliCompressSync(source, {
 	params: { [constants.BROTLI_PARAM_QUALITY]: 10 },
 }).toString("base64");
 const generated =
 	JSON.stringify({ sha256, sourceBrotliBase64 }, null, "\t") + "\n";
-if (process.argv.includes("--check")) {
+if (check) {
 	if ((await readFile(destination, "utf8")) !== generated)
 		throw new Error(
 			"Doc client is stale. Run bun run --cwd apps/os doc:generate",
