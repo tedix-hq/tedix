@@ -105,7 +105,7 @@ function loadFields(row: LoadReceipt): LoadReceipt {
  * Receipts parsed by an earlier load, per runner directory, until the file
  * changes. A runner places each Work Item after reading every runner's
  * receipts on this Mac (thousands of files); reading them all again for each
- * item held its event loop for many seconds, and T3 answers that arrived
+ * item held its event loop for many seconds, and answers that arrived
  * meanwhile were counted as timeouts.
  */
 const parsedReceipts = new Map<string, Map<string, ParsedReceipt>>();
