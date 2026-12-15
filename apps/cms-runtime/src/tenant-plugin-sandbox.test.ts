@@ -296,8 +296,11 @@ describe("plugin KV restore permits", () => {
 		);
 		try {
 			const pending = bridge.kvSet("key", "value");
+			// The permit row counts before write admission runs; closing the
+			// fence in that gap denies the write before it reaches the query.
 			await vi.waitFor(
 				async () => {
+					expect(query).toHaveBeenCalledOnce();
 					expect(
 						(
 							await getCmsRestoreFenceState(platformDb, {
@@ -1009,13 +1012,13 @@ describe("capability-gated content notifications", () => {
 			"plugin:install": async () => {},
 			"content:afterSave": async (event, ctx) => {
 				await ctx.kv.set("save", event);
-				if (event.content.fail) throw new Error("notification failed");
-				event.content.title = "plugin mutation";
+				if (event.content.data?.fail) throw new Error("notification failed");
+				event.content.data.title = "plugin mutation";
 				return { content: event.content, allowed: false };
 			},
 			"content:afterPublish": async (event, ctx) => {
 				await ctx.kv.set("publish", event);
-				if (event.content.fail) throw new Error("notification failed");
+				if (event.content.data?.fail) throw new Error("notification failed");
 			}
 		}
 	}`;
@@ -1120,14 +1123,14 @@ describe("capability-gated content notifications", () => {
 			terminate: async () => {},
 		});
 		const pipeline = new HookPipeline([plugin], { db: {} as never });
-		const content = { id: "entry", title: "draft" };
+		const content = { id: "entry", data: { title: "draft" } };
 		expect(
 			await pipeline.runContentAfterSave(content, "pages", true, {
 				id: "private-actor",
 				role: 50,
 			}),
 		).toMatchObject([{ success: true }]);
-		expect(content.title).toBe("draft");
+		expect(content.data.title).toBe("draft");
 		expect(
 			await pipeline.runContentAfterPublish(content, "pages"),
 		).toMatchObject([{ success: true }]);
@@ -1167,7 +1170,7 @@ describe("capability-gated content notifications", () => {
 		// Error after a KV write is reported, not rolled back or retried, and does
 		// not reject the publish pipeline. The next callback still works.
 		expect(
-			await pipeline.runContentAfterPublish({ fail: true }, "pages"),
+			await pipeline.runContentAfterPublish({ data: { fail: true } }, "pages"),
 		).toMatchObject([{ success: false }]);
 		expect(
 			(
@@ -1178,14 +1181,21 @@ describe("capability-gated content notifications", () => {
 			).rows,
 		).toEqual([
 			{
-				data: JSON.stringify({ content: { fail: true }, collection: "pages" }),
+				data: JSON.stringify({
+					content: { data: { fail: true } },
+					collection: "pages",
+				}),
 			},
 		]);
 		expect(
 			await pipeline.runContentAfterPublish(content, "pages"),
 		).toMatchObject([{ success: true }]);
 		expect(
-			await pipeline.runContentAfterSave({ fail: true }, "pages", false),
+			await pipeline.runContentAfterSave(
+				{ data: { fail: true } },
+				"pages",
+				false,
+			),
 		).toMatchObject([{ success: false }]);
 		expect(
 			await pipeline.runContentAfterSave(content, "pages", false),
