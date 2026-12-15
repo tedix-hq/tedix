@@ -1,4 +1,4 @@
-import { Check, DotsThree } from "@phosphor-icons/react";
+import { DotsThree } from "@phosphor-icons/react";
 import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { Button } from "@/components/kumo/button";
 import {
@@ -76,12 +76,9 @@ export function ProviderMenu({
 					)}
 					{canEdit && actions.onCodingWork && (
 						<DropdownMenuItem disabled={busy} onClick={actions.onCodingWork}>
-							<Check
-								aria-hidden
-								size={14}
-								className={provider.useForCodingWork ? "" : "invisible"}
-							/>
-							Use for coding Work
+							{provider.useForCodingWork
+								? "Stop using for coding Work"
+								: "Use for coding Work"}
 						</DropdownMenuItem>
 					)}
 				</DropdownMenuGroup>

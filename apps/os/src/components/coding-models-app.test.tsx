@@ -794,6 +794,100 @@ it("switches to the replacement key and deletes the old secret when its test pas
 	expect(secrets).toEqual([ref]);
 });
 
+it("names the coding Work menu action by whether the provider is already used for coding Work", async () => {
+	const gateway = (name: string, useForCodingWork?: boolean) => ({
+		name,
+		kind: "gateway" as const,
+		enabled: true,
+		billing: "Your gateway",
+		efforts: [],
+		gateway: {
+			type: "openai-compatible" as const,
+			baseUrl: "https://example.com/v1",
+			keySecretRef: "EXAMPLE_GATEWAY_KEY",
+		},
+		models: {},
+		...(useForCodingWork === undefined ? {} : { useForCodingWork }),
+	});
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": {
+			current: {
+				revision: 1,
+				policy: {
+					...platformRunnerPolicy,
+					providers: {
+						"gateway/on": gateway("Gateway on", true),
+						"gateway/off": gateway("Gateway off"),
+					},
+				},
+			},
+		},
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"routingMode.get": { canEdit: true },
+		"userSettings.getContext": {},
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const menuLabels = async (provider: string) => {
+		await act(async () => {
+			document
+				.querySelector<HTMLElement>(
+					`button[aria-label="Actions for ${provider}"]`,
+				)!
+				.click();
+		});
+		const labels = await vi.waitFor(() => {
+			const items = [
+				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+			].map((node) => node.textContent?.trim());
+			expect(items).toContain("Details");
+			return items;
+		});
+		await act(async () => {
+			document.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+		});
+		return labels;
+	};
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(() =>
+			expect(
+				document.querySelector('button[aria-label="Actions for Gateway on"]'),
+			).not.toBeNull(),
+		);
+		const on = await menuLabels("Gateway on");
+		expect(on).toContain("Stop using for coding Work");
+		expect(on).not.toContain("Use for coding Work");
+		await vi.waitFor(() =>
+			expect(document.querySelector('[role="menuitem"]')).toBeNull(),
+		);
+		const off = await menuLabels("Gateway off");
+		expect(off).toContain("Use for coding Work");
+		expect(off).not.toContain("Stop using for coding Work");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("opens the spend limit with the provider's own saved limit and caps the amount", async () => {
 	const provider = (name: string, limit: number) => ({
 		kind: "api_key" as const,
