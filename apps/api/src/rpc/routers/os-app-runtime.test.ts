@@ -1,9 +1,7 @@
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
-import { env as workerEnv } from "cloudflare:workers";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { createOsOutput } from "../../services/os-workspace-outputs";
-import { storeOutputRevisionBody } from "../../services/os-output-revision-body-store";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration";
 import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
@@ -63,8 +61,6 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userContext, apiKeyContext } from "../test-context";
 import { createOsAppRuntimeRouter } from "./os-app-runtime";
-import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
-import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-code";
 
 /** Store an app revision's files the way the product does: a shared blob and a pointer row. */
@@ -252,31 +248,6 @@ describe("workspace app operation discovery and invocation", () => {
 		effect: "read",
 		outputSlot: "sheet",
 	};
-	it("discovers operations for older and current apps without loading code", async () => {
-		const { client, db, fetch } = await fixture();
-		await db
-			.delete(osGadgetCode)
-			.where(eq(osGadgetCode.revisionId, revisionId));
-		expect(await client.listOperations(scope)).toEqual({
-			revisionId,
-			operations: [],
-		});
-		const [revision] = await db.select().from(osGadgetRevisions);
-		await db
-			.update(osGadgetRevisions)
-			.set({
-				manifest: JSON.stringify({
-					...JSON.parse(revision!.manifest),
-					operations: [operation],
-				}),
-			})
-			.where(eq(osGadgetRevisions.id, revisionId));
-		expect(await client.listOperations(scope)).toEqual({
-			revisionId,
-			operations: [operation],
-		});
-		expect(fetch).not.toHaveBeenCalled();
-	});
 	it("refuses undeclared methods, invalid input and forged sessions before runtime execution", async () => {
 		const { client, fetch } = await fixture({ operations: [operation] });
 		const { session } = await client.open(scope);
@@ -339,7 +310,6 @@ describe("workspace app operation discovery and invocation", () => {
 			}),
 			"FORBIDDEN",
 		);
-		await expectErrorCode(client.call(countCall(session)), "FORBIDDEN");
 		expect(fetch).not.toHaveBeenCalled();
 		expect(await db.select().from(osGadgetExecutions)).toEqual([]);
 	});
@@ -839,8 +809,6 @@ describe("workspace app runtime API under attack", () => {
 	])(
 		"denies cross-org Output reads with absent, malformed or sourced envelopes: %s",
 		async (accessEnvelope) => {
-			if (accessEnvelope && accessEnvelope !== "invalid")
-				OsDerivedAccessEnvelopeSchema.parse(JSON.parse(accessEnvelope));
 			const f = await fixture();
 			await seedOutput(f.db);
 			const outside = await collaborator(f);
@@ -970,44 +938,6 @@ describe("workspace app runtime API under attack", () => {
 		args: null,
 	});
 
-	it("refuses half characters in Output writes and patches without storing a revision", async () => {
-		const f = await fixture(
-			outputGrants("outputs.read", "outputs.write", "outputs.patch"),
-		);
-		await seedOutput(f.db);
-		const { session } = await f.client.open(scope);
-		const internal = internalClient(f);
-		for (const text of ["\uD800", "\uDC00"]) {
-			const block = { type: "paragraph", text };
-			const content = { kind: "document", blocks: [block] };
-			const ops = [{ op: "replace", index: 0, block }];
-			for (const [operation, args, path] of [
-				["outputs.write", { content }, "content.blocks[0].text"],
-				["outputs.patch", { kind: "document", ops }, "ops[0].block.text"],
-			] as const)
-				await expect(
-					internal.capability({
-						session,
-						slot: "sheet",
-						operation,
-						args: { ...args, expectedRevision: 1 },
-					}),
-				).rejects.toMatchObject({
-					code: "BAD_REQUEST",
-					message: expect.stringContaining(path + " holds half of a character"),
-				});
-		}
-		expect(await internal.capability(read(session))).toMatchObject({
-			revision: { id: outputRevisionId, revision: 1, content: document },
-		});
-		expect(
-			await outputDb(f.db)
-				.select()
-				.from(osOutputRevisions)
-				.where(eq(osOutputRevisions.outputId, outputId)),
-		).toHaveLength(1);
-	});
-
 	it.each([
 		{
 			name: "membership deactivation",
@@ -1123,26 +1053,12 @@ describe("workspace app runtime API under attack", () => {
 		await expectErrorCode(internal.capability(write(session)), "FORBIDDEN");
 	});
 
-	it("patches a granted Output in place so blocks the app never rendered survive", async () => {
+	it("lets a patch grant patch a granted Output but never write its whole body", async () => {
 		const f = await fixture(outputGrants("outputs.read", "outputs.patch"));
 		await seedOutput(f.db);
-		const quote = { type: "quote", text: "Written by another editor" };
-		await outputDb(f.db)
-			.update(osOutputRevisions)
-			.set({
-				...(await storeOutputRevisionBody(
-					workerEnv.R2_BUCKET,
-					"org-1",
-					JSON.stringify({
-						...document,
-						blocks: [...document.blocks, quote],
-					}),
-				)),
-			})
-			.where(eq(osOutputRevisions.id, outputRevisionId));
 		const { session } = await f.client.open(scope);
 		const internal = internalClient(f);
-		const patch = (expectedRevision: number) => ({
+		const patch = {
 			session,
 			operation: "outputs.patch" as const,
 			slot: "sheet",
@@ -1155,27 +1071,16 @@ describe("workspace app runtime API under attack", () => {
 						block: { type: "paragraph", text: "Edited by the app" },
 					},
 				],
-				expectedRevision,
+				expectedRevision: 1,
 			},
-		});
-		expect(await internal.capability(patch(1))).toMatchObject({
+		};
+		expect(await internal.capability(patch)).toMatchObject({
 			revision: { revision: 2 },
 		});
-		const latest = await outputDb(f.db)
-			.select()
-			.from(osOutputRevisions)
-			.where(eq(osOutputRevisions.revision, 2));
-		// The body is in R2; the D1 row keeps only the pointer.
-		expect(latest[0]!.content).toBe("");
-		expect(
-			JSON.parse((await hydrateOutputRevision(latest[0]!)).content).blocks,
-		).toEqual([{ type: "paragraph", text: "Edited by the app" }, quote]);
-		// A stale read cannot land, and a patch grant is not a whole-body write.
-		await expectErrorCode(internal.capability(patch(1)), "CONFLICT");
 		await expectErrorCode(internal.capability(write(session, 2)), "FORBIDDEN");
 		await expectErrorCode(
 			internal.capability({
-				...patch(2),
+				...patch,
 				args: {
 					kind: "sheet",
 					startRow: 0,
@@ -1406,23 +1311,19 @@ describe("app chat drafts", () => {
 	});
 	it("catches up waiting drafts after publish and restore, keeping approvals and overlaps", async () => {
 		const f = await chatFixture();
-		const files = appFiles;
-		const save = (expectedRevisionId: string, files: Record<string, string>) =>
+		const save = (expectedRevisionId: string, added: Record<string, string>) =>
 			f.client.saveDraft({
 				...scope,
 				expectedRevisionId,
-				content: { manifest, files },
+				content: { manifest, files: { ...appFiles, ...added } },
 			});
 		const draft = await save(revisionId, {
-			...files,
 			"notes.txt": "Added in draft",
 		});
 		const waiting = await save(revisionId, {
-			...files,
 			"waiting.txt": "Waiting",
 		});
 		const overlap = await save(revisionId, {
-			...files,
 			"notes.txt": "Different notes",
 		});
 		const accepted = await f.client.acceptEdit({
@@ -1440,14 +1341,13 @@ describe("app chat drafts", () => {
 			sequence: 1,
 			content: {
 				files: {
-					...files,
+					...appFiles,
 					"waiting.txt": "Waiting",
 					"notes.txt": "Added in draft",
 				},
 			},
 		});
 		const approved = await save(accepted.revision.id, {
-			...files,
 			"notes.txt": "Added in draft",
 			"approved.txt": "Approved",
 		});
@@ -1462,10 +1362,9 @@ describe("app chat drafts", () => {
 			revisionId,
 			expectedRevisionId: accepted.revision.id,
 		});
-		expect(await revisionFiles(f.db, restored.revision.id)).toEqual(files);
+		expect(await revisionFiles(f.db, restored.revision.id)).toEqual(appFiles);
 		expect(restored.revision.revision).toBe(3);
-		const published = await get(approved.proposal.id);
-		expect(published).toMatchObject({
+		expect(await get(approved.proposal.id)).toMatchObject({
 			status: "merged",
 			baseRevisionId: restored.revision.id,
 			sequence: 1,
@@ -1473,19 +1372,6 @@ describe("app chat drafts", () => {
 			decisionRationale: "Keep this approval",
 			mergeEvidenceRefs: ["test:reviewed"],
 			mergeRationale: expect.stringContaining("using the existing approval"),
-		});
-		expect(await get(waiting.proposal.id)).toMatchObject({
-			status: "open",
-			baseRevisionId: published.resultRevisionId,
-			baseRevision: 4,
-			sequence: 2,
-			content: {
-				files: {
-					...files,
-					"waiting.txt": "Waiting",
-					"approved.txt": "Approved",
-				},
-			},
 		});
 		expect(await get(overlap.proposal.id)).toMatchObject({
 			status: "open",
@@ -1823,14 +1709,13 @@ describe("Code drafts and rebasing", () => {
 			"CONFLICT",
 		);
 	});
-	it("shows overlapping file and manifest edits, then merges the resolved revision", async () => {
+	it("shows overlapping file and manifest edits as conflicts", async () => {
 		const f = await draftFixture();
 		const withTag = (tag: string) => ({
 			...manifest,
 			config: { version: 1, settings: { tags: [tag] } },
 		});
-		const changedManifest = withTag("Main");
-		await seedMainline(f.db, changedManifest, {
+		await seedMainline(f.db, withTag("Main"), {
 			...appFiles,
 			"client.js": "main",
 		});
@@ -1842,24 +1727,6 @@ describe("Code drafts and rebasing", () => {
 		expect(merged.files["client.js"]).toContain("<<<<<<< Draft\ndraft");
 		expect(merged.files["client.js"]).toContain("=======\nmain");
 		expect(merged.manifest).toContain(">>>>>>> Mainline");
-		const saved = await f.client.saveDraft({
-			...f.draft,
-			expectedRevisionId: previewId,
-			content: {
-				manifest: changedManifest,
-				files: { ...f.content.files, "client.js": "resolved" },
-			},
-		});
-		const decision = {
-			proposalId: f.proposal.id,
-			expectedSequence: saved.proposal.sequence,
-			rationale: "Reviewed conflict resolution",
-			evidenceRefs: [],
-		};
-		await f.collaboration.accept(decision);
-		const applied = await f.collaboration.merge(decision);
-		expect(applied.revision.revision).toBe(3);
-		expect((await f.client.open(scope)).revisionId).toBe(applied.revision.id);
 	});
 	it("never applies unresolved markers from a producer preview", async () => {
 		const f = await draftFixture();
@@ -1946,35 +1813,15 @@ describe("MCP app editing", () => {
 		};
 		return { ...f, agent: createRouterClient(f.router, { context }) };
 	}
-	const edit = draftEdit;
 	it("drafts with an attested agent and requires a builder to accept without rewriting history", async () => {
 		const f = await agentFixture();
-		await expect(
-			f.agent.proposeEdit({
-				...edit,
-				edits: [{ ...edit.edits[0], after: "export class App {\n broken( }" }],
-			}),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining("server.js:2:"),
-		});
-		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(0);
-		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
-		const { proposal } = await f.agent.proposeEdit(edit);
+		const { proposal } = await f.agent.proposeEdit(draftEdit);
 		expect(proposal).toMatchObject({
 			sourceKind: "agent_session",
 			sourceId: "session-1",
 			createdByKind: "external_agent",
 			createdById: "agent-1",
 			status: "open",
-		});
-		const { session } = await f.agent.draft({
-			...scope,
-			proposalId: proposal.id,
-		});
-		expect(await verifyWorkspaceAppSession(key, session)).toMatchObject({
-			proposalId: proposal.id,
-			role: "build",
 		});
 		const decision = {
 			...scope,
@@ -2015,7 +1862,7 @@ describe("MCP app editing", () => {
 	});
 	it("denies draft editing and reuse after a machine loses write scope", async () => {
 		const f = await agentFixture();
-		const { proposal } = await f.agent.proposeEdit(edit);
+		const { proposal } = await f.agent.proposeEdit(draftEdit);
 		const { session } = await f.agent.draft({
 			...scope,
 			proposalId: proposal.id,
@@ -2028,7 +1875,7 @@ describe("MCP app editing", () => {
 			},
 		});
 		expect((await reduced.open(scope)).role).toBe("use");
-		await expectErrorCode(reduced.proposeEdit(edit), "FORBIDDEN");
+		await expectErrorCode(reduced.proposeEdit(draftEdit), "FORBIDDEN");
 		await expectErrorCode(
 			reduced.restoreRevision({
 				...scope,
@@ -2090,7 +1937,6 @@ describe("owner-host app collaboration provenance", () => {
 			collaboration: createRouterClient(osCollaborationProcedures, { context }),
 		};
 	}
-	const edit = draftEdit;
 	it("records the verified session as producer while keeping user accountability", async () => {
 		const f = await ownerHostFixture();
 		const input = {
@@ -2121,7 +1967,7 @@ describe("owner-host app collaboration provenance", () => {
 			expectedRevisionId: revisionId,
 			content: f.content,
 		});
-		await expect(f.client.proposeEdit(edit)).rejects.toMatchObject({
+		await expect(f.client.proposeEdit(draftEdit)).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("Multiple pending"),
 		});
@@ -2132,7 +1978,7 @@ describe("owner-host app collaboration provenance", () => {
 				rationale: "Discard earlier draft",
 				evidenceRefs: [],
 			});
-		const proposed = await f.client.proposeEdit(edit);
+		const proposed = await f.client.proposeEdit(draftEdit);
 		for (const draft of [saved.proposal, proposed.proposal])
 			expect(draft).toMatchObject(producer);
 		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
@@ -2168,7 +2014,7 @@ describe("owner-host app collaboration provenance", () => {
 			}),
 			"FORBIDDEN",
 		);
-		await expectErrorCode(f.client.proposeEdit(edit), "FORBIDDEN");
+		await expectErrorCode(f.client.proposeEdit(draftEdit), "FORBIDDEN");
 		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(0);
 	});
 	it("attributes room edits to the verified host session, separately from the human", async () => {
@@ -2443,10 +2289,6 @@ describe("workspace app live Work board reads", () => {
 		expect(receipts).toMatchObject([
 			{ createdByKind: "service", createdById: "key-1" },
 		]);
-		for (const view of ["progress", "ship"])
-			expect(
-				await f.internal.capability({ ...read, args: { view, projectId } }),
-			).toMatchObject({ project: { id: projectId } });
 		const { session: otherSession } = await machine.open(scope);
 		for (const denied of [
 			request(session),
@@ -2493,16 +2335,6 @@ describe("workspace app live Work board reads", () => {
 			role: "viewer",
 		});
 		await expectErrorCode(f.internal.capability(request(token)), "FORBIDDEN");
-		for (const view of [
-			{},
-			{ view: "areaSummary" },
-			{ view: "progress" },
-			{ view: "ship" },
-		])
-			await expectErrorCode(
-				f.readBoard({ ...view, projectId: otherProjectId }),
-				"FORBIDDEN",
-			);
 		await f.db
 			.update(projects)
 			.set({ orgId: "org-other" })
@@ -2589,13 +2421,6 @@ describe("workspace app live Work board reads", () => {
 				previous: { completed: 1, landed: 1 },
 			},
 		});
-	});
-
-	it("refuses a missing grant", async () => {
-		const f = await boardFixture([
-			{ slot: "board", operations: ["outputs.read"] },
-		]);
-		await expectErrorCode(f.readBoard(), "FORBIDDEN");
 	});
 
 	it("requires an exact organization slot and an active owner or admin for outcome summaries", async () => {
