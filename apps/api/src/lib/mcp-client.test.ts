@@ -416,6 +416,25 @@ describe("connectMcpServer", () => {
 		);
 	});
 
+	it("rejects a non-HTTP tool endpoint without calling fetch", async () => {
+		let fetchCalls = 0;
+		const result = await callMcpTool(
+			"ftp://mcp.example/mcp",
+			"read",
+			{},
+			{
+				fetchFn: async () => {
+					fetchCalls += 1;
+					return new Response(null, { status: 500 });
+				},
+			},
+		);
+
+		expect(result.success).toBe(false);
+		expect(result.errorCode).toBe("INVALID_PROTOCOL");
+		expect(fetchCalls).toBe(0);
+	});
+
 	it("reports oversized vendor results as a failed test before parsing", async () => {
 		const result = await callMcpTool(
 			"https://oversized.example/mcp",

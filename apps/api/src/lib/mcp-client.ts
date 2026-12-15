@@ -1039,6 +1039,15 @@ export async function callMcpTool(
 		};
 	}
 
+	if (!["http:", "https:"].includes(url.protocol)) {
+		return {
+			success: false,
+			error: `Invalid protocol: ${url.protocol}`,
+			errorCode: "INVALID_PROTOCOL",
+			latencyMs: 0,
+		};
+	}
+
 	let session: McpSession | undefined;
 	let key: string | undefined;
 	let stage: "connect" | "call" = "connect";
