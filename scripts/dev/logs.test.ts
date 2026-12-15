@@ -161,6 +161,21 @@ test("keeps the specific budget name on facet stop events", () => {
 	);
 });
 
+test("keeps the reason on blocked ledger deliveries without tenant ids", () => {
+	const source = {
+		_tr: "ledger_delivery_blocked",
+		reason: "marker_storage_unavailable",
+		runId: "run-example",
+		tediId: "tedi-example",
+	};
+	const row = JSON.parse(compactRow({ source, timestamp: 0 }));
+	expect(row).toMatchObject({
+		event: "ledger_delivery_blocked",
+		reason: "marker_storage_unavailable",
+	});
+	expect(row).not.toHaveProperty("tediId");
+});
+
 test("keeps the organization and byte count for skill cache measurements", () => {
 	const source = {
 		event: "skill_cache.payload_measured",

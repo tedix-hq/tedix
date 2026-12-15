@@ -179,6 +179,9 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		...(source.event === "tool_execution.handler_failed"
 			? { reason: source.reason }
 			: {}),
+		...(source._tr === "ledger_delivery_blocked"
+			? { reason: source.reason }
+			: {}),
 		...(source.event === "tedi.facet.budget_stopped"
 			? {
 					reason: source.reason,
