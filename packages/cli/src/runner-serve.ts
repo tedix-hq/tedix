@@ -216,7 +216,6 @@ export type PreparedRunState = {
 	stopKillTimer?: ReturnType<typeof setTimeout>;
 	failureStep: string;
 	sessionRecovery?: string;
-	attemptCredentialRenewal?: Promise<void>;
 };
 
 export class WorkRunner {

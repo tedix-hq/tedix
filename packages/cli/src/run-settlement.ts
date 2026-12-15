@@ -447,16 +447,6 @@ export async function settleRun(
 						receipt.telemetry = telemetry;
 						runner.save(path, receipt);
 					},
-					onAgentEvent: () => {
-						if (hosted && !laneState.attemptCredentialRenewal)
-							void renewAttemptCredential().catch((error) =>
-								runner.log(
-									"t3-credential-renewal-failed",
-									item.id,
-									String(error),
-								),
-							);
-					},
 					onNativeActivity: (activity) => {
 						receipt.nativeActivity = activity;
 						if (activity.state === "provider_stall_warning") {

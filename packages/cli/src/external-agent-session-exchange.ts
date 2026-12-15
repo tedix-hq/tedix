@@ -102,7 +102,7 @@ export function cacheExchangedCredential(
 	session: StoredExternalAgentSession,
 	exchange: ExternalAgentSessionExchangeOutput,
 	requestedAt: number,
-): { accessToken: string; expiresAt?: number } {
+): { accessToken: string; expiresAt?: number; validUntil?: number } {
 	const { accessToken, expiresIn, mcpServerUrl } = exchange.credential;
 	if (exchange.session.id !== session.id || mcpServerUrl !== profile.mcpUrl)
 		return { accessToken };
@@ -113,7 +113,7 @@ export function cacheExchangedCredential(
 	writeExternalAgentCredential(slot, profile, session, accessToken, expiresAt, {
 		validUntil,
 	});
-	return { accessToken, expiresAt };
+	return { accessToken, expiresAt, validUntil };
 }
 
 export async function exchangeSession(

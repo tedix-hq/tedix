@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
@@ -12,6 +12,9 @@ import {
 	resolveExternalAgentAuth,
 	writeLaneExternalAgentCredential,
 } from "./external-agent-credentials";
+import { pacedExternalAgentExchange } from "./external-agent-exchange-pacing";
+import { CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE } from "./external-agent-session-exchange";
+import { laneCredentialRenewal } from "./lane-credential-renewal";
 import {
 	readExternalAgentProfile,
 	writeExternalAgentCredential,
@@ -27,6 +30,7 @@ const saved = {
 };
 
 afterEach(() => {
+	setSystemTime();
 	for (const [key, value] of [
 		["TEDIX_CONFIG_DIR", saved.config],
 		["TEDIX_LANE_AGENT_STORE", saved.lane],
@@ -76,7 +80,60 @@ function temp() {
 	return dir;
 }
 
-describe("Devin lane credential handoff", () => {
+describe("lane credential handoff", () => {
+	test("ten peers renew while one exchange stalls, then the quiet run retries independently", async () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		const started = Promise.withResolvers<void>();
+		const stalled = Promise.withResolvers<never>();
+		const errors: unknown[] = [];
+		let writes = 0;
+		const renewal = laneCredentialRenewal(
+			async () => {
+				if (++writes === 2)
+					return pacedExternalAgentExchange<never>(
+						profile,
+						new AbortController().signal,
+						() => {
+							started.resolve();
+							return stalled.promise;
+						},
+					);
+				return {
+					expiresAt: Date.now() + 240_000,
+					usableUntil: Date.now() + 555_000,
+				};
+			},
+			() => true,
+			(error) => errors.push(error),
+		);
+		await renewal.ensure();
+		setSystemTime(new Date(Date.now() + 155_000));
+		const slow = renewal.tick();
+		await started.promise;
+		try {
+			const signal = new AbortController().signal;
+			// Advance through the principal's slots without waiting on the network.
+			for (let run = 1; run <= 10; run++) {
+				setSystemTime(new Date(Date.now() + 2_500));
+				renewal.tick();
+				expect(
+					await pacedExternalAgentExchange(profile, signal, async () => ({
+						result: run,
+					})),
+				).toBe(run);
+			}
+		} finally {
+			stalled.reject(new Error(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE));
+			await slow;
+		}
+		await renewal.ensure();
+		expect(errors).toHaveLength(1);
+		expect(writes).toBe(2);
+		setSystemTime(new Date(Date.now() + 10_000));
+		await renewal.tick();
+		expect(writes).toBe(3);
+	});
+
 	test("auth and lane handoff select the admitted principal from two bindings", async () => {
 		const host = temp();
 		const lane = join(temp(), "tedix-agent");
@@ -107,6 +164,7 @@ describe("Devin lane credential handoff", () => {
 			stored.sessions[sessionKey]!,
 			"lane-session-token",
 			Date.now() + 200_000,
+			{ validUntil: Date.now() + 480_000 },
 		);
 		const authOptions = {
 			workspace: "connect",
@@ -150,6 +208,9 @@ describe("Devin lane credential handoff", () => {
 		chmodSync(join(host, "external-agents.json"), 0o000);
 		process.env.TEDIX_LANE_AGENT_STORE = lane;
 		process.env.TEDIX_AGENT_SESSION = sessionKey;
+		// A missed renewal must not disable Work and push while the token is valid.
+		const now = Date.now();
+		setSystemTime(new Date(now + 300_000));
 		const auth = await resolveExternalAgentAuth({
 			workspace: "connect",
 			selector: "devin-local-ada",
@@ -160,6 +221,10 @@ describe("Devin lane credential handoff", () => {
 		expect(auth.headers).toEqual({
 			Authorization: "Bearer lane-session-token",
 		});
+		setSystemTime(new Date(now + 470_000));
+		await expect(auth.credentialProvider!()).rejects.toThrow(
+			"credential expired",
+		);
 		chmodSync(join(host, "external-agents.json"), 0o600);
 	});
 

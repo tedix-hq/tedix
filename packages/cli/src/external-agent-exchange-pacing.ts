@@ -20,31 +20,44 @@ export async function pacedExternalAgentExchange<T>(
 		.digest("hex");
 	const directory = join(credentialDirectory(), "locks", `exchange-${key}`);
 	const path = join(directory, "next-at");
-	const lock = beginFileLock(directory);
-	const temp = join(directory, `next-at-${randomUUID()}.tmp`);
-	const save = (nextAt: number) => {
-		writeFileSync(temp, String(nextAt), { mode: 0o600 });
-		renameSync(temp, path);
-	};
-	try {
-		while (!lock.ready()) await sleep(100, undefined, { signal });
-		let nextAt = 0;
+	// Serialize slot reservations, never the request. A late 429 can extend
+	// the shared cooldown while other runs wait for their next slot.
+	const reserve = async (retryAt?: number) => {
+		const lock = beginFileLock(directory);
 		try {
-			nextAt = Number(readFileSync(path, "utf8"));
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			while (!lock.ready()) await sleep(100, undefined, { signal });
+			signal.throwIfAborted();
+			let nextAt = 0;
+			try {
+				nextAt = Number(readFileSync(path, "utf8"));
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			}
+			const now = Date.now();
+			if (retryAt === undefined && nextAt > now) return nextAt - now;
+			const temp = join(directory, `next-at-${randomUUID()}.tmp`);
+			try {
+				const until =
+					retryAt === undefined
+						? now + exchangeSpacingMs
+						: Math.max(nextAt, retryAt);
+				writeFileSync(temp, String(until), { mode: 0o600 });
+				renameSync(temp, path);
+			} finally {
+				rmSync(temp, { force: true });
+			}
+			return 0;
+		} finally {
+			lock.release();
 		}
-		while (nextAt > Date.now())
-			await sleep(nextAt - Date.now(), undefined, { signal });
-		signal.throwIfAborted();
-		// Record the slot before sending, even if the caller exits during the POST.
-		const spacedUntil = Date.now() + exchangeSpacingMs;
-		save(spacedUntil);
-		const { result, retryAt } = await send();
-		if (retryAt !== undefined) save(Math.max(spacedUntil, retryAt));
-		return result;
-	} finally {
-		lock.release();
-		rmSync(temp, { force: true });
+	};
+	for (;;) {
+		const delay = await reserve();
+		if (!delay) break;
+		await sleep(delay, undefined, { signal });
 	}
+	signal.throwIfAborted();
+	const { result, retryAt } = await send();
+	if (retryAt !== undefined) await reserve(retryAt);
+	return result;
 }

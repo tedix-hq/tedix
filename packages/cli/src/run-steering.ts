@@ -38,6 +38,7 @@ import {
 	requiredRepository,
 } from "./lane-dispatch-skips";
 import { laneLandingBrief, laneCommitTrailers } from "./lane-landing";
+import { laneCredentialRenewal } from "./lane-credential-renewal";
 import { leaseWritesStopped } from "./runner-leases";
 import { RunnerStoppingError } from "./runner-admission";
 import type { WorkRunner, PreparedRunState } from "./runner-serve";
@@ -417,10 +418,6 @@ ${message.body}`,
 				),
 		});
 	}
-	laneState.stepTimer = setInterval(() => {
-		void steps.tick();
-		void laneState.providerRequests?.pollResponses();
-	}, RUN_STEP_FLUSH_MS);
 	const brief = join(dir, "brief.txt");
 	const resumedTediBrief = resumedTediTurn?.followUpTurns
 		? join(dir, `follow-up-${resumedTediTurn.followUpTurns}.txt`)
@@ -466,29 +463,28 @@ ${message.body}`,
 		executorTraits.isolatedAttemptStore || definition
 			? join(dir, `${receipt.attemptId}-agent`)
 			: undefined;
-	let attemptCredentialExpiresAt = 0;
-	const renewAttemptCredential = () => {
-		if (!attemptAgentStore || attemptCredentialExpiresAt > Date.now() + 120_000)
-			return Promise.resolve();
-		// Renew with two minutes left, matching the store's reuse floor, so
-		// a renewal that waits out an exchange rate-limit window still
-		// finishes before the lane credential expires.
-		laneState.attemptCredentialRenewal ??= runner.deps
-			.writeLaneCredential({
-				workspace: childScope.workspace,
-				organization: childScope.organization,
-				sessionKey: receipt.session!,
-				principalKey: receipt.executorKey,
-				storeDir: attemptAgentStore,
-			})
-			.then(({ expiresAt }) => {
-				attemptCredentialExpiresAt = expiresAt;
-			})
-			.finally(() => {
-				laneState.attemptCredentialRenewal = undefined;
-			});
-		return laneState.attemptCredentialRenewal;
-	};
+	const renewal =
+		attemptAgentStore &&
+		laneCredentialRenewal(
+			() =>
+				runner.deps.writeLaneCredential({
+					workspace: childScope.workspace,
+					organization: childScope.organization,
+					sessionKey: receipt.session!,
+					principalKey: receipt.executorKey,
+					storeDir: attemptAgentStore,
+				}),
+			() => !leaseWritesStopped(receipt) && !runner.stopping && !run.stop,
+			(error) =>
+				runner.log("t3-credential-renewal-failed", item.id, String(error)),
+		);
+	const renewAttemptCredential = renewal ? renewal.ensure : async () => {};
+	laneState.stepTimer = setInterval(() => {
+		void steps.tick();
+		void laneState.providerRequests?.pollResponses();
+		// A turn waiting in the push queue can be quiet for many minutes.
+		if (hosted && run.turnRunning && renewal) void renewal.tick();
+	}, RUN_STEP_FLUSH_MS);
 	const attemptIdentityInstruction = attemptAgentStore
 		? ` Set TEDIX_LANE_AGENT_STORE=${JSON.stringify(attemptAgentStore)}, TEDIX_WORKSPACE=${childScope.workspace} and TEDIX_ORGANIZATION=${childScope.organization} for Tedix CLI and push commands. Use only the isolated store supplied for this Attempt.`
 		: "";

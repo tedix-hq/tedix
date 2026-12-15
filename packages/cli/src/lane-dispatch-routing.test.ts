@@ -449,7 +449,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					principalKey !== "local-acme"
 				)
 					throw new Error("Credential issued before admission");
-				return { principalKey: "local-acme", expiresAt: Date.now() + 120_000 };
+				return {
+					principalKey: "local-acme",
+					expiresAt: Date.now() + 120_000,
+					usableUntil: Date.now() + 400_000,
+				};
 			},
 			launch: async (args, deps) => {
 				control.events.push("launch");

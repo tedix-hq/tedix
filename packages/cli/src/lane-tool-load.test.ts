@@ -64,6 +64,24 @@ it("shares backoff across local runners, isolated by model, until expiry or a su
 
 	recordRouteResult(first, receipt, now);
 	recordRouteResult(second, receipt, now + minute); // Same Attempt reconciled by a peer.
+	const credentialFailure: Receipt = {
+		...receipt,
+		attemptId: "credential",
+		failure: {
+			source: "tedix",
+			step: "preparation",
+			category: "credential_exchange",
+		},
+	};
+	recordRouteResult(second, credentialFailure, now + minute);
+	writeFileSync(
+		join(second, "credential.json"),
+		JSON.stringify(credentialFailure),
+	);
+	expect(
+		readToolLoad(root, now + minute, false, ["opencode"]).opencode.recent
+			.failed,
+	).toBe(0);
 	recordRouteResult(
 		second,
 		{

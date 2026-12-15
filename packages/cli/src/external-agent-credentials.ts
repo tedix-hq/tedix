@@ -234,7 +234,7 @@ async function issueSessionCredential(
 	stored: StoredExternalAgentSession,
 	options: SessionExchangeOptions,
 	minimumMs = 0,
-): Promise<{ accessToken: string; expiresAt?: number }> {
+): Promise<{ accessToken: string; expiresAt?: number; validUntil?: number }> {
 	const cached = readExternalAgentCredentialEntry(slot, profile, stored);
 	if (cached && cached.expiresAt - Date.now() > minimumMs) return cached;
 	// Heartbeats must not queue behind the dispatcher's renewal, which may be
@@ -247,7 +247,7 @@ async function issueSessionCredential(
 		return cached;
 	if (laneAgentStoreActive())
 		throw new Error(
-			"[tedix] This lane's Tedix credential expired. The dispatcher renews it every minute; retry shortly, and report a stalled dispatcher if it stays expired.",
+			"[tedix] This lane's Tedix credential expired. The dispatcher renews it before expiry. Retry shortly, and report a stalled dispatcher if it stays expired.",
 		);
 	const timeoutMs = options.sessionExchangeTimeoutMs ?? 30_000;
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
@@ -297,7 +297,7 @@ export async function writeLaneExternalAgentCredential(options: {
 	principalKey?: string;
 	storeDir: string;
 	fetch?: FetchLike;
-}): Promise<{ principalKey: string; expiresAt: number }> {
+}): Promise<{ principalKey: string; expiresAt: number; usableUntil: number }> {
 	const { slot, profile, session } = sessionProfile(
 		options.workspace,
 		options.sessionKey,
@@ -334,13 +334,23 @@ export async function writeLaneExternalAgentCredential(options: {
 	// The isolated store has only the selected organization.
 	const laneSlot = slot.includes("@") ? options.workspace : slot;
 	writeExternalAgentProfile(laneSlot, lane, store);
+	// Only the host can exchange. The lane can keep using this token through
+	// a missed renewal, leaving a full heartbeat window for its last call.
+	const usableUntil =
+		credential.validUntil === undefined
+			? credential.expiresAt
+			: credential.validUntil - 45_000;
 	writeExternalAgentCredential(
 		laneSlot,
 		lane,
 		session,
 		credential.accessToken,
-		credential.expiresAt,
+		usableUntil,
 		store,
 	);
-	return { principalKey: profile.key, expiresAt: credential.expiresAt };
+	return {
+		principalKey: profile.key,
+		expiresAt: credential.expiresAt,
+		usableUntil,
+	};
 }

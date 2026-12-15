@@ -139,6 +139,7 @@ export function readToolLoad(
 					session?: string;
 					phase?: string;
 					outcome?: string;
+					failure?: { category?: string };
 					attemptId?: string;
 					retentionSettledAt?: number;
 					quotaStartedAt?: number;
@@ -169,6 +170,8 @@ export function readToolLoad(
 				else if (receipt.phase === "preparing") tool.waiting++;
 				const finished = FINISHED.has(receipt.outcome ?? "");
 				const failed = FAILED.has(receipt.outcome ?? "");
+				if (failed && receipt.failure?.category === "credential_exchange")
+					continue;
 				if (finished || failed) {
 					const modifiedAt = statSync(path).mtimeMs;
 					if (now - modifiedAt > RECENT_MS) continue;
