@@ -222,6 +222,14 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					cliVersion: source.cliVersion,
 				}
 			: {}),
+		...(source.event === "work_interaction.refused"
+			? {
+					callerType: source.callerType,
+					reason: source.reason,
+					callerRelation: source.callerRelation,
+					idSource: source.idSource,
+				}
+			: {}),
 		...(source.event === "auth.claims_audit"
 			? {
 					surface: source.surface,

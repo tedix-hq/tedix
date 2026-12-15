@@ -63,6 +63,35 @@ test("keeps JWT failure reason and client label in compact logs", () => {
 	);
 });
 
+test("keeps only the four approved refusal diagnostics in compact logs", () => {
+	const source = {
+		event: "work_interaction.refused",
+		level: "warn",
+		procedure: "workInteractions.respond",
+		message: "[workInteractions] refused",
+		callerType: "external_agent",
+		reason: "Cannot respond to request <id>",
+		callerRelation: "none",
+		idSource: "other_work",
+		authType: "apikey",
+		requestAgeMinutes: 12,
+		workItemId: "example-work-id",
+		requestId: "example-request-id",
+		body: { response: "example response" },
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toEqual({
+		time: "1970-01-01T00:00:00.000Z",
+		event: "work_interaction.refused",
+		level: "warn",
+		procedure: "workInteractions.respond",
+		message: "[workInteractions] refused",
+		callerType: "external_agent",
+		reason: "Cannot respond to request <id>",
+		callerRelation: "none",
+		idSource: "other_work",
+	});
+});
+
 test("keeps page counts on wake console messages and identifies individual receipts", () => {
 	const counts = {
 		deferred: 0,
