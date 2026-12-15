@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
+import { agentProcess } from "./agent-process";
 import { AgentUnavailable } from "./agent-unavailable";
 import { isSettlementOutcome, type Receipt } from "./lane-receipts";
+import { gitOutput } from "./lane-worktree";
 import type { T3ProjectRow, T3ThreadRow } from "./t3";
 
 /** Archives per sweep; the T3 host's store fails statements under heavy write load. */
@@ -31,7 +34,7 @@ function finished(receipt: Receipt) {
 }
 
 /**
- * Which of the T3 host's unarchived threads belong to runs that have ended.
+ * Which of the T3 host's threads belong to runs that have ended.
  *
  * A thread in this runner's `runs/` is archived once no live or preparing
  * run holds its Work and every receipt naming it has ended. Threads from an
@@ -126,6 +129,53 @@ export async function archiveEndedT3Threads(
 		tried++;
 	}
 	return { archived, remaining: due.length - tried };
+}
+
+/** Remove the root-run checkpoint refs once the T3 host confirms their threads are archived. */
+export async function pruneArchivedT3Checkpoints(
+	sourceRepo: string,
+	store: { list(view: "archived"): Promise<T3ThreadRow[]> },
+	context: Parameters<typeof archivableT3Threads>[1],
+) {
+	const namespace = "refs/t3/orchestration-v2/checkpoints/";
+	const refs = await gitOutput(sourceRepo, [
+		"for-each-ref",
+		"--format=%(refname) %(objectname)",
+		namespace,
+	]);
+	if (!refs) return 0;
+
+	const eligible = new Set(
+		archivableT3Threads(await store.list("archived"), context).map(({ id }) => {
+			// The T3 host hashes the URI-encoded root scope ID and base64url-encodes
+			// the first 32 hex characters, rather than encoding the thread ID.
+			const scope = `checkpoint-scope:thread:${encodeURIComponent(id)}:name:root`;
+			const hash = createHash("sha256")
+				.update(scope)
+				.digest("hex")
+				.slice(0, 32);
+			return Buffer.from(hash).toString("base64url");
+		}),
+	);
+	const deletes: string[] = [];
+	for (const row of refs.split("\n")) {
+		const [ref, object] = row.split(" ");
+		if (!ref || !object) continue;
+		const end = ref.indexOf("/", namespace.length);
+		if (end !== -1 && eligible.has(ref.slice(namespace.length, end)))
+			deletes.push(`delete ${ref} ${object}\n`);
+	}
+	if (!deletes.length) return 0;
+	const result = await agentProcess(
+		"git",
+		["-C", sourceRepo, "update-ref", "--no-deref", "--stdin"],
+		{ input: deletes.join(""), timeoutMs: 30_000 },
+	);
+	if (result.error || result.status !== 0)
+		throw new Error(
+			`Could not prune the checkpoint refs of T3 threads: ${result.stderr.trim() || result.error?.message || result.signal}`,
+		);
+	return deletes.length;
 }
 
 /**

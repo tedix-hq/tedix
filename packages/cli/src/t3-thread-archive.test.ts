@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Receipt } from "./lane-receipts";
+import { gitOutput } from "./lane-worktree";
 import {
 	archiveEndedT3Threads,
+	pruneArchivedT3Checkpoints,
 	removeRunT3Projects,
 } from "./t3-thread-archive";
 
@@ -110,6 +115,77 @@ describe("archiveEndedT3Threads", () => {
 		});
 		expect([...refused]).toEqual(["t1"]);
 	});
+});
+
+test("one sweep removes loose and packed checkpoint refs only for archived ended runs", async () => {
+	const repo = await mkdtemp(join(tmpdir(), "runner-checkpoints-"));
+	const namespace = "refs/t3/orchestration-v2/checkpoints/";
+	const newlyArchived = "MGUxNDMwNWE0Zjc4N2JkNTczZTgyY2U3MmIwYTg5Yzg";
+	const alreadyArchived = "ZTYzYWIyMWNkNWVlNzIxNWEwNmEzOTNjZDU5NjE0M2M";
+	const keep = [
+		"NTQ0MGE4NTdiYjBkMmU5MmU4NTE2M2Y2Mjg3Y2U1Yjc", // busy
+		"NTZkYjEzMzc5MTM2Njk5YjZjYzE2MjFjYWQ0OTQ3M2E", // live receipt
+		"OTg1ZTM2MTVlOGM5YjBmZTgxMTI3MjIyZDEwY2EyY2Q", // preparing Work
+		"NGFlYTRkYWI0ZWI1MDdjNmE2ZTBlMmNjMDUyZjM3MWQ", // archive refused
+		"MDJiOTJjZjdjZDgwNWI5MmQxNzgwYThmOTZiZWU1ZTQ", // outside the runner
+	].map((scope) => `${namespace}${scope}/ordinal/0`);
+	try {
+		await gitOutput(repo, ["init", "--quiet"]);
+		await gitOutput(repo, [
+			"-c",
+			"user.name=Runner Test",
+			"-c",
+			"user.email=runner@example.com",
+			"-c",
+			"core.hooksPath=/dev/null",
+			"commit",
+			"--allow-empty",
+			"--no-gpg-sign",
+			"-m",
+			"Checkpoint fixture",
+		]);
+		for (const ref of [`${namespace}${alreadyArchived}/ordinal/0`, ...keep])
+			await gitOutput(repo, ["update-ref", ref, "HEAD"]);
+		await gitOutput(repo, ["pack-refs", "--all", "--prune"]);
+		for (const ordinal of [0, 1])
+			await gitOutput(repo, [
+				"update-ref",
+				`${namespace}${newlyArchived}/ordinal/${ordinal}`,
+				"HEAD",
+			]);
+
+		const fresh = { id: "new:archived", worktreePath: run(1), busy: false };
+		const archived = [
+			{ id: "already-archived", worktreePath: run(2), busy: false },
+			{ id: "busy", worktreePath: run(3), busy: true },
+			{ id: "live", worktreePath: run(4), busy: false },
+			{ id: "held", worktreePath: run(5), busy: false },
+			{ id: "user", worktreePath: "/home/runner/code", busy: false },
+		];
+		const store = {
+			list: async (view?: "archived") =>
+				view === "archived"
+					? archived
+					: [fresh, { id: "unarchived", worktreePath: run(6), busy: false }],
+			archive: async (id: string) => {
+				if (id !== fresh.id) throw new Error("has delegated tasks");
+				archived.push(fresh);
+			},
+		};
+		const context = {
+			directory,
+			holdsWork: (id: string) => id === work(5),
+			receipts: [receipt(4, "live", { phase: "running", attemptId: "b" })],
+			refused: new Set<string>(),
+		};
+		await archiveEndedT3Threads(store, context);
+		expect(await pruneArchivedT3Checkpoints(repo, store, context)).toBe(3);
+		expect(
+			await gitOutput(repo, ["for-each-ref", "--format=%(refname)", namespace]),
+		).toBe(keep.sort().join("\n"));
+	} finally {
+		await rm(repo, { recursive: true, force: true });
+	}
 });
 
 describe("removeRunT3Projects", () => {

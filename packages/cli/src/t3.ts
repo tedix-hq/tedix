@@ -54,8 +54,8 @@ export interface T3Adapter extends AgentAdapter {
 	remove?(env?: NodeJS.ProcessEnv): string[];
 	setupStatus?(env?: NodeJS.ProcessEnv): T3SetupStatus;
 	verifySetup?(): Promise<void>;
-	/** Unarchived threads; `busy` while a run, or a request in it, is open. */
-	listThreads?(): Promise<T3ThreadRow[]>;
+	/** Threads in the requested view; `busy` while a run or request is open. */
+	listThreads?(view?: "archived"): Promise<T3ThreadRow[]>;
 	/** Archive keeps the transcript; an archived thread is done. */
 	archiveThread?(threadId: string): Promise<void>;
 	/** Projects, each with the folder it is rooted in. */

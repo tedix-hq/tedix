@@ -377,24 +377,32 @@ const listedThreadSchema = z.object({
 	archivedAt: z.string().nullish(),
 });
 
-/**
- * Every unarchived thread, including the older settled ones the shared
- * connection's shell leaves out. A row T3 changed shape for is skipped.
- */
-export async function listT3Threads() {
-	const shell = z
-		.object({ snapshot: z.object({ threads: z.array(z.unknown()) }) })
-		.parse(
-			await t3Rpc(
-				await t3Endpoint(),
-				"orchestration.subscribeShell",
-				{},
-				"snapshot",
-			),
-		);
-	return shell.snapshot.threads.flatMap((row) => {
+/** Archived threads are returned by a separate snapshot from the live shell. */
+export async function listT3Threads(view?: "archived") {
+	const endpoint = await t3Endpoint();
+	const rows = z.object({ threads: z.array(z.unknown()) });
+	const threads =
+		view === "archived"
+			? rows.parse(
+					await t3Rpc(endpoint, "orchestration.getArchivedShellSnapshot", {}),
+				).threads
+			: z
+					.object({ snapshot: rows })
+					.parse(
+						await t3Rpc(
+							endpoint,
+							"orchestration.subscribeShell",
+							{},
+							"snapshot",
+						),
+					).snapshot.threads;
+	return threads.flatMap((row) => {
 		const parsed = listedThreadSchema.safeParse(row);
-		if (!parsed.success || parsed.data.archivedAt) return [];
+		if (
+			!parsed.success ||
+			Boolean(parsed.data.archivedAt) !== (view === "archived")
+		)
+			return [];
 		const thread = parsed.data;
 		return [
 			{

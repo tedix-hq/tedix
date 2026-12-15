@@ -111,7 +111,7 @@ export interface RunnerDeps {
 	t3Probe: () => Promise<T3Status>;
 	/** The local T3 host's threads and projects, tidied after runs end. */
 	t3Threads: {
-		list(): Promise<T3ThreadRow[]>;
+		list(view?: "archived"): Promise<T3ThreadRow[]>;
 		archive(threadId: string): Promise<void>;
 		listProjects(): Promise<T3ProjectRow[]>;
 		removeProject(projectId: string): Promise<void>;
@@ -255,11 +255,11 @@ export const defaultDeps: RunnerDeps = {
 			: status;
 	},
 	t3Threads: {
-		async list() {
+		async list(view) {
 			const host = await loadT3();
 			if (!host.listThreads)
 				throw new Error("This T3 adapter cannot list threads");
-			return host.listThreads();
+			return host.listThreads(view);
 		},
 		async archive(threadId) {
 			const host = await loadT3();

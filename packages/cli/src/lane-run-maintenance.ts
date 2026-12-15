@@ -39,6 +39,7 @@ import {
 } from "./lane-worktree";
 import {
 	archiveEndedT3Threads,
+	pruneArchivedT3Checkpoints,
 	removeRunT3Projects,
 } from "./t3-thread-archive";
 
@@ -834,10 +835,13 @@ export class RunMaintenance {
 		this.t3ThreadSweepDue = false;
 		const holdsWork = (itemId: string) =>
 			this.runs.running.has(itemId) || this.runs.preparing.has(itemId);
-		this.t3ThreadSweep = archiveEndedT3Threads(this.deps.t3Threads, {
+		const context = {
 			directory: this.directory,
 			receipts: retained,
 			holdsWork,
+		};
+		this.t3ThreadSweep = archiveEndedT3Threads(this.deps.t3Threads, {
+			...context,
 			refused: this.t3ThreadsRefused,
 		})
 			.then(async ({ archived, remaining: threadsLeft }) => {
@@ -846,6 +850,17 @@ export class RunMaintenance {
 						"t3-threads-archived",
 						undefined,
 						`${archived} ended runs' threads archived; ${threadsLeft} remain`,
+					);
+				const pruned = await pruneArchivedT3Checkpoints(
+					this.options.repo,
+					this.deps.t3Threads,
+					context,
+				);
+				if (pruned)
+					this.log(
+						"t3-checkpoints-pruned",
+						undefined,
+						`${pruned} checkpoint refs removed`,
 					);
 				const projects = await removeRunT3Projects(this.deps.t3Threads, {
 					directory: this.directory,
