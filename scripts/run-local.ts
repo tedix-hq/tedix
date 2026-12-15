@@ -524,6 +524,12 @@ async function main(): Promise<void> {
 			"→ This Mac is a virtual machine without JIT support; local Workers run without JIT (slower, no WebAssembly)",
 		);
 	}
+	// Local Tedix talks to no third party at startup. Wrangler's banner looks up
+	// its newest version on registry.npmjs.org, and Miniflare fetches request.cf
+	// from workers.cloudflare.com. Every Wrangler and Vite child inherits these;
+	// an explicit value in the environment still wins.
+	process.env.WRANGLER_HIDE_BANNER ??= "true";
+	process.env.CLOUDFLARE_CF_FETCH_ENABLED ??= "false";
 	// CLI selection is authoritative. These explicit disabled/empty values mask
 	// stale ambient exports for every child, including the restart smoke.
 	const inferenceEnvironment = localInferenceEnvironment(options);
