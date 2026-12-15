@@ -995,3 +995,75 @@ it("opens the spend limit with the provider's own saved limit and caps the amoun
 		vi.unstubAllGlobals();
 	}
 });
+
+it("drops hidden rows from the bulk selection when the search changes", async () => {
+	const { ModelsTab } = await import("./coding-models-models-tab");
+	const onHidden = vi.fn();
+	const provider = {
+		name: "Gateway",
+		kind: "gateway" as const,
+		enabled: true,
+		billing: "Your gateway",
+		efforts: [],
+		gateway: {
+			type: "openai-compatible" as const,
+			baseUrl: "https://example.com/v1",
+			keySecretRef: "EXAMPLE_GATEWAY_KEY",
+		},
+		models: { "alpha-one": {}, "alpha-two": {}, "beta-one": {} },
+	};
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const click = (selector: string) =>
+		act(async () => document.querySelector<HTMLElement>(selector)!.click());
+	const button = (label: string) =>
+		[...document.querySelectorAll("button")].find(
+			(node) => node.textContent?.trim() === label,
+		);
+	try {
+		await act(async () =>
+			root.render(
+				<ModelsTab
+					provider={provider}
+					live={undefined}
+					catalog={[]}
+					catalogState={{ isPending: false, isError: false } as never}
+					canEdit
+					busy={false}
+					onHidden={onHidden}
+					onGoodAt={vi.fn()}
+					onLimitsAndPrices={vi.fn()}
+					onAddModels={vi.fn()}
+				/>,
+			),
+		);
+		await click('[aria-label="Select alpha-one"]');
+		await click('[aria-label="Select alpha-two"]');
+		expect(document.body.textContent).toContain("2 selected");
+
+		const search = document.querySelector<HTMLInputElement>(
+			'input[aria-label="Search Gateway models"]',
+		)!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(search, "beta");
+			search.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(document.body.textContent).not.toContain("selected");
+		expect(button("Turn off")).toBeUndefined();
+		expect(onHidden).not.toHaveBeenCalled();
+
+		await click('[aria-label="Select beta-one"]');
+		expect(document.body.textContent).toContain("1 selected");
+		await act(async () => button("Turn off")!.click());
+		expect(onHidden).toHaveBeenCalledExactlyOnceWith(["beta-one"], true);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});

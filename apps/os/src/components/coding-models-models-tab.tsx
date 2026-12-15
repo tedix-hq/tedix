@@ -147,6 +147,7 @@ export function ModelsTab({
 					onChange={(event) => {
 						setFilter(event.target.value);
 						setShown(MODELS_SHOWN);
+						setSelected(new Set());
 					}}
 				/>
 				{canEdit && onRefreshModels && (
