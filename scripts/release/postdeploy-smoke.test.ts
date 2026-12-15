@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MCP_MODERN_PROTOCOL_VERSION } from "../../packages/mcp-shared/src/protocol";
 import {
+	CREDIT_LIMIT_CODE,
+	type CheckResult,
+	checkGateway,
 	checkHealth,
 	exchangeWorkloadCredential,
 	healthProblem,
@@ -236,6 +239,38 @@ describe("workload credential", () => {
 });
 
 describe("failure classification", () => {
+	test("only a Code Mode credit-limit refusal is a warning", async () => {
+		const refusal = (code: string) => async () => {
+			throw new Error(`Execution error: Tedix credits refused (${code})`);
+		};
+		const byName = (results: CheckResult[]) =>
+			Object.fromEntries(results.map((r) => [r.name, r]));
+		const limited = byName(
+			await checkGateway(
+				healthyClient({ runCode: refusal(CREDIT_LIMIT_CODE) }),
+				ORG,
+			),
+		);
+		expect(limited["code mode discover.search"]).toMatchObject({
+			ok: true,
+			warning: CREDIT_LIMIT_CODE,
+		});
+		expect(limited["work list"]).toMatchObject({ ok: true });
+		expect(limited["work list"]?.warning).toBeUndefined();
+
+		const other = byName(
+			await checkGateway(
+				healthyClient({
+					runCode: refusal("work_budget_exhausted"),
+					listWork: refusal(CREDIT_LIMIT_CODE),
+				}),
+				ORG,
+			),
+		);
+		expect(other["code mode discover.search"]).toMatchObject({ ok: false });
+		expect(other["work list"]).toMatchObject({ ok: false });
+	});
+
 	test("health SHA mismatch is a product fault and successful checks have no failure class", async () => {
 		const url = "https://example.test/health";
 		const results = await checkHealth(

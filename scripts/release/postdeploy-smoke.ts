@@ -13,6 +13,10 @@
  *   4. a one-row Work list runs through the CLI's own native resolution;
  *   5. Code Mode `discover.search` returns tools.
  *
+ * Code Mode runs are billed. When the smoke organization's monthly credits are
+ * used up, a Code Mode check passes with a `monthly_credit_limit_reached`
+ * warning; every other error, including other billing refusals, still fails.
+ *
  * Credential: in GitHub Actions (`id-token: write`), the job's OIDC assertion
  * is exchanged at the gateway's `POST /external-agents/session` for a
  * short-lived MCP credential of a read-only external-agent principal bound to
@@ -86,7 +90,12 @@ export interface CheckResult {
 	ms: number;
 	detail: string;
 	failureClass: "product" | "infra" | null;
+	/** Set when a billed check was skipped for a reason that is not a release defect. */
+	warning?: string;
 }
+
+/** The smoke organization's billing state, not a release defect. */
+export const CREDIT_LIMIT_CODE = "monthly_credit_limit_reached";
 
 export interface SmokeOptions {
 	health: string[];
@@ -310,6 +319,7 @@ async function timed(
 	name: string,
 	run: () => Promise<string>,
 	secret?: string,
+	billed = false,
 ): Promise<CheckResult> {
 	const started = Date.now();
 	try {
@@ -322,11 +332,21 @@ async function timed(
 			failureClass: null,
 		};
 	} catch (error) {
+		const detail = message(error, secret);
+		if (billed && detail.includes(CREDIT_LIMIT_CODE))
+			return {
+				name,
+				ok: true,
+				ms: Date.now() - started,
+				detail: `skipped: the smoke organization has no Tedix credits left this month (${CREDIT_LIMIT_CODE})`,
+				failureClass: null,
+				warning: CREDIT_LIMIT_CODE,
+			};
 		return {
 			name,
 			ok: false,
 			ms: Date.now() - started,
-			detail: message(error, secret),
+			detail,
 			failureClass: failureClass(error, name),
 		};
 	}
@@ -374,8 +394,8 @@ export async function checkConnect(
 ): Promise<CheckResult[]> {
 	const token = env.TEDIX_CONNECT_SMOKE_BEARER_TOKEN?.trim();
 	const organization = env.TEDIX_CONNECT_SMOKE_ORGANIZATION?.trim();
-	const probe = (name: string, run: () => Promise<string>) =>
-		timed(name, run, token);
+	const probe = (name: string, run: () => Promise<string>, billed = false) =>
+		timed(name, run, token, billed);
 
 	async function request(method: string, args: Record<string, unknown> = {}) {
 		if (!token || !organization)
@@ -435,31 +455,35 @@ export async function checkConnect(
 				throw new Error("Connect did not return protocol discovery");
 			return "member grant accepted";
 		}),
-		probe("Code Mode (code)", async () => {
-			const result = await request("tools/call", {
-				name: "code",
-				arguments: { code: "async () => 41 + 1" },
-			});
-			const output = result.structuredContent;
-			if (result.isError === true) {
-				const content = Array.isArray(result.content)
-					? result.content[0]
-					: null;
-				throw new Error(
-					connectError(output) ||
-						(isRecord(content) && typeof content.text === "string"
-							? content.text
-							: "Code Mode returned an error"),
-				);
-			}
-			if (
-				result.resultType !== "complete" ||
-				!isRecord(output) ||
-				output.result !== 42
-			)
-				throw new Error("Code Mode did not return 42");
-			return "returned 42";
-		}),
+		probe(
+			"Code Mode (code)",
+			async () => {
+				const result = await request("tools/call", {
+					name: "code",
+					arguments: { code: "async () => 41 + 1" },
+				});
+				const output = result.structuredContent;
+				if (result.isError === true) {
+					const content = Array.isArray(result.content)
+						? result.content[0]
+						: null;
+					throw new Error(
+						connectError(output) ||
+							(isRecord(content) && typeof content.text === "string"
+								? content.text
+								: "Code Mode returned an error"),
+					);
+				}
+				if (
+					result.resultType !== "complete" ||
+					!isRecord(output) ||
+					output.result !== 42
+				)
+					throw new Error("Code Mode did not return 42");
+				return "returned 42";
+			},
+			true,
+		),
 	]);
 }
 
@@ -614,14 +638,18 @@ export async function checkGateway(
 						),
 					]
 				: []),
-			timed("code mode discover.search", async () =>
-				checkDiscover(
-					stripCodeModeExecutionEnvelope(
-						await client.runCode(
-							`async () => (await discover.search({ query: ${JSON.stringify(WORK_LIST_CALLABLE)}, limit: 1 })).results`,
+			timed(
+				"code mode discover.search",
+				async () =>
+					checkDiscover(
+						stripCodeModeExecutionEnvelope(
+							await client.runCode(
+								`async () => (await discover.search({ query: ${JSON.stringify(WORK_LIST_CALLABLE)}, limit: 1 })).results`,
+							),
 						),
 					),
-				),
+				secret,
+				true,
 			),
 		])),
 	);
@@ -837,13 +865,18 @@ if (import.meta.main) {
 	const ok = results.every((result) => result.ok);
 	for (const result of results)
 		console.log(
-			`${result.ok ? "ok  " : "FAIL"} ${result.name} (${result.ms} ms): ${result.detail}`,
+			`${result.ok ? (result.warning ? "warn" : "ok  ") : "FAIL"} ${result.name} (${result.ms} ms): ${result.detail}`,
 		);
-	if (process.env.GITHUB_ACTIONS === "true")
+	if (process.env.GITHUB_ACTIONS === "true") {
+		for (const result of results.filter((r) => r.warning))
+			console.log(
+				`::warning title=Post-deploy smoke skipped: ${result.name}::${result.warning}: ${result.detail}`,
+			);
 		for (const result of results.filter((r) => !r.ok))
 			console.log(
 				`::error title=Post-deploy smoke failed: ${result.name}::${result.detail}`,
 			);
+	}
 	if (options.report)
 		writeFileSync(
 			options.report,
