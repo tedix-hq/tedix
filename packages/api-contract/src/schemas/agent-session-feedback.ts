@@ -37,4 +37,11 @@ export const RecordSessionFeedbackResultSchema = z.object({
 			status: z.enum(["confirmed", "pending", "duplicate"]),
 		}),
 	),
+	/** The step that ran out of its time budget; its work was skipped and the feedback saved for review. */
+	slowStep: z
+		.object({
+			step: z.enum(["load_lessons", "compare_rules", "write_lessons"]),
+			budgetMs: z.number(),
+		})
+		.optional(),
 });

@@ -29,7 +29,10 @@ import {
 import { insertSessionFeedbackLesson } from "@tedix/db/queries/memory-graph/session-feedback";
 import { executeJevJudgment } from "./jev-judgment";
 import { ledgerLessonNoveltyModel } from "./request-ledger-lessons";
-import { recordSessionFeedback } from "./session-feedback";
+import {
+	recordSessionFeedback,
+	SESSION_FEEDBACK_BUDGET_MS,
+} from "./session-feedback";
 const scope = { organizationId: "fixture-org", ownerUserId: "fixture-user" };
 const candidate = {
 	text: "Never mention Meadow.",
@@ -124,6 +127,48 @@ it("keeps feedback the comparison judges unclear for review instead of failing",
 		reviewStatus: "pending",
 		usePolicy: "requires_user_confirmation",
 	});
+});
+it("saves for review and names the step when the comparison outlasts its budget", async () => {
+	vi.useFakeTimers();
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const run = recordSessionFeedback(
+			{} as never,
+			scope,
+			[candidate],
+			() => new Promise<string>(() => {}),
+		);
+		await vi.advanceTimersByTimeAsync(SESSION_FEEDBACK_BUDGET_MS.compareRules);
+		const result = await run;
+		expect(result.lessons.map((lesson) => lesson.status)).toEqual(["pending"]);
+		expect(result.slowStep).toEqual({
+			step: "compare_rules",
+			budgetMs: SESSION_FEEDBACK_BUDGET_MS.compareRules,
+		});
+	} finally {
+		vi.useRealTimers();
+		vi.mocked(console.warn).mockRestore();
+	}
+});
+it("fails with the slow step's name when a lesson write outlasts the deadline", async () => {
+	vi.useFakeTimers();
+	vi.mocked(insertSessionFeedbackLesson).mockImplementation(
+		() => new Promise<never>(() => {}),
+	);
+	try {
+		const run = expect(
+			recordSessionFeedback(
+				{} as never,
+				scope,
+				[candidate],
+				async () => '{"novel":[0]}',
+			),
+		).rejects.toMatchObject({ step: "write_lessons" });
+		await vi.advanceTimersByTimeAsync(SESSION_FEEDBACK_BUDGET_MS.total);
+		await run;
+	} finally {
+		vi.useRealTimers();
+	}
 });
 it("saves feedback for review when the comparison throws or returns a malformed result", async () => {
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

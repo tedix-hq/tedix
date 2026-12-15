@@ -40,6 +40,7 @@ import {
 	type BaseContext,
 	createError,
 	createReasonedError,
+	createUnavailableError,
 	ErrorCodes,
 } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -182,20 +183,31 @@ const recordSessionFeedbackProcedure = writeOs.recordSessionFeedback.handler(
 				"session_feedback_owner_required",
 				"Session feedback requires its signed-in owner",
 			);
-		const { recordSessionFeedback } =
+		const { recordSessionFeedback, SessionFeedbackStepTimeoutError } =
 			await import("../../services/session-feedback");
 		const { ledgerLessonNoveltyModel } =
 			await import("../../services/request-ledger-lessons");
-		return recordSessionFeedback(
-			context.db,
-			{ organizationId, ownerUserId: actor.actorId },
-			input.candidates,
-			ledgerLessonNoveltyModel(
-				organizationModelEnv(context.env, context.db, organizationId),
-				{ db: context.db, organizationId, ownerUserId: actor.actorId },
-				{ reportMissingRate: true },
-			),
-		);
+		try {
+			return await recordSessionFeedback(
+				context.db,
+				{ organizationId, ownerUserId: actor.actorId },
+				input.candidates,
+				ledgerLessonNoveltyModel(
+					organizationModelEnv(context.env, context.db, organizationId),
+					{ db: context.db, organizationId, ownerUserId: actor.actorId },
+					{ reportMissingRate: true },
+				),
+			);
+		} catch (error) {
+			// Writes are keyed by a deterministic id, so the caller can retry safely.
+			if (error instanceof SessionFeedbackStepTimeoutError)
+				throw createUnavailableError(
+					"session_feedback_step_timeout",
+					`Session feedback step ${error.step} took longer than ${error.budgetMs} ms; retry the same feedback`,
+					error.step,
+				);
+			throw error;
+		}
 	},
 );
 
