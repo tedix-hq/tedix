@@ -60,6 +60,52 @@ export interface BatchResult {
 	unhealthy: number;
 	blocked: number;
 	errors: string[];
+	/** Absent in step outputs recorded before this field existed. */
+	unhealthyApps?: McpScanUnhealthyApp[];
+}
+
+export interface McpScanUnhealthyApp {
+	id: string;
+	name: string;
+	failureClass: string;
+	httpStatus?: number;
+}
+
+const MAX_LOGGED_UNHEALTHY_APPS = 10;
+
+/** Error messages can echo endpoint URLs, so only a class and status leave this module. */
+export function describeUnhealthyApp(
+	app: Pick<AppScanInfo, "id" | "name">,
+	result: { errorClass?: string | null; errorMessage?: string | null },
+): McpScanUnhealthyApp {
+	const errorClass = result.errorClass ?? "unknown";
+	const status = result.errorMessage?.match(
+		/\bHTTP (\d{3})\b|status code \(?(\d{3})\)?/i,
+	);
+	const httpStatus = status ? Number(status[1] ?? status[2]) : undefined;
+	return {
+		id: app.id,
+		name: app.name,
+		failureClass:
+			errorClass === "unknown" && httpStatus ? "http_status" : errorClass,
+		...(httpStatus ? { httpStatus } : {}),
+	};
+}
+
+export function summarizeMcpScanCompletion(batchResults: BatchResult[]) {
+	const sum = (pick: (r: BatchResult) => number) =>
+		batchResults.reduce((total, r) => total + pick(r), 0);
+	return {
+		event: "mcp_scan.completed" as const,
+		scanned: sum((r) => r.checked),
+		healthy: sum((r) => r.healthy),
+		unhealthy: sum((r) => r.unhealthy),
+		blocked: sum((r) => r.blocked),
+		errors: sum((r) => r.errors.length),
+		unhealthyServers: batchResults
+			.flatMap((r) => r.unhealthyApps ?? [])
+			.slice(0, MAX_LOGGED_UNHEALTHY_APPS),
+	};
 }
 
 interface CatalogBaseAppRow {
@@ -126,6 +172,7 @@ export async function processBatch(
 	let unhealthy = 0;
 	let blocked = 0;
 	const errors: string[] = [];
+	const unhealthyApps: McpScanUnhealthyApp[] = [];
 
 	await runMcpScanBatchConcurrently(apps, async (app) => {
 		try {
@@ -326,6 +373,7 @@ export async function processBatch(
 				healthy++;
 			} else if (result.status === "unhealthy") {
 				unhealthy++;
+				unhealthyApps.push(describeUnhealthyApp(app, result));
 			} else if (result.status === "blocked") {
 				blocked++;
 			}
@@ -344,6 +392,7 @@ export async function processBatch(
 		unhealthy,
 		blocked,
 		errors,
+		unhealthyApps,
 	};
 }
 

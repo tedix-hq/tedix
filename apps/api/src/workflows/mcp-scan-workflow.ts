@@ -41,6 +41,7 @@ import {
 	type BatchResult,
 	processBatch,
 	splitIntoBatches,
+	summarizeMcpScanCompletion,
 } from "./mcp-scan-batches";
 import { summarizeMcpScanThroughput } from "./mcp-scan-concurrency";
 
@@ -219,18 +220,14 @@ export class McpScanWorkflow extends WorkflowEntrypoint<
 				);
 			}
 
-			// Aggregate results
-			const totalChecked = batchResults.reduce((sum, r) => sum + r.checked, 0);
-			const totalHealthy = batchResults.reduce((sum, r) => sum + r.healthy, 0);
-			const totalUnhealthy = batchResults.reduce(
-				(sum, r) => sum + r.unhealthy,
-				0,
-			);
-			const totalBlocked = batchResults.reduce((sum, r) => sum + r.blocked, 0);
-			const totalErrors = batchResults.reduce(
-				(sum, r) => sum + r.errors.length,
-				0,
-			);
+			const completion = summarizeMcpScanCompletion(batchResults);
+			const {
+				scanned: totalChecked,
+				healthy: totalHealthy,
+				unhealthy: totalUnhealthy,
+				blocked: totalBlocked,
+				errors: totalErrors,
+			} = completion;
 			const allErrors = batchResults.flatMap((r) => r.errors);
 			// Refresh the affected vendor groups after all inventory writes.
 			const shadowedVariants = { flagged: 0, cleared: 0 };
@@ -274,9 +271,7 @@ export class McpScanWorkflow extends WorkflowEntrypoint<
 					}),
 			);
 
-			console.log(
-				`[MCP Scan] Workflow complete: ${totalChecked} scanned, ${totalHealthy} healthy, ${totalUnhealthy} unhealthy, ${totalBlocked} blocked, ${totalErrors} errors`,
-			);
+			console.log(completion);
 
 			const throughput = summarizeMcpScanThroughput({
 				batchConcurrency: this.BATCH_SIZE,
