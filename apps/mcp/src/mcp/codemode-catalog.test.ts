@@ -24,7 +24,7 @@ import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 import { catalogToolCallables } from "./codemode-catalog-authorization";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
 import { withRetiredToolAliases } from "./retired-tool-aliases";
-import { buildConnectPlatformGroup } from "./codemode-execution";
+import { buildConnectPlatformGroup } from "./codemode-namespace-groups";
 import type { AppTool, ServerContext } from "./server-context";
 
 function tool(overrides: Partial<AppTool>): AppTool {

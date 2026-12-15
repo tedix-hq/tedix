@@ -1,9 +1,7 @@
 import { fictionalPolicyProvider } from "../../../../mcp/src/mcp/fictional-policy-provider.test-helper";
 import { callUpstreamMcpTool } from "../../../../mcp/src/mcp/upstream-mcp-client";
-import {
-	buildNamespaceGroups,
-	type CodeModeExecutionRefs,
-} from "../../../../mcp/src/mcp/codemode-execution";
+import { type CodeModeExecutionRefs } from "../../../../mcp/src/mcp/codemode-execution";
+import { buildNamespaceGroups } from "../../../../mcp/src/mcp/codemode-namespace-groups";
 import { ToolHandler } from "../../../../mcp/src/mcp/handler";
 import { IdenticalFailureBudget } from "../../../../../packages/tedi-codemode-core/src/failure-budget";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";

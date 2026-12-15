@@ -27,20 +27,24 @@ import {
 	CODE_MODE_TOOL_ANNOTATIONS,
 } from "@tedix/mcp-shared/codemode";
 import {
-	writeCodeModeLog,
 	type CodeModeExecutionRefs,
-	buildConnectPlatformGroup,
-	buildLazyNamespaceGroups,
 	runSerializedSideEffect,
 	buildRuntimeProvider,
 	withInnerErrorTransport,
 	buildProviders,
 	namespaceGlobalsPrelude,
+} from "./codemode-execution";
+import {
+	buildConnectPlatformGroup,
+	buildLazyNamespaceGroups,
+} from "./codemode-namespace-groups";
+import {
+	writeCodeModeLog,
 	codeModeTailContext,
 	writeCodeModeAnalytics,
 	codeModeCatalogSize,
 	callerOrganizationMetadata,
-} from "./codemode-execution";
+} from "./codemode-telemetry";
 import { TEDI_DURABLE_CODE_GATEWAY_TIMEOUT_MS } from "@tedix/api-contract/schemas/tedi-durable-code";
 import { boundCodeModeLogs } from "@tedix/tedi-codemode-core/bounded-result";
 import {

@@ -1,7 +1,7 @@
 import { readSkillToolRefs } from "@tedix/api-contract/utils/skill-manifest";
 import { projectCatalogMeta } from "@tedix/mcp-shared/catalog-projection";
 import type { CatalogToolEntry } from "./codemode-catalog-entries";
-import { writeCodeModeLog } from "./codemode-execution";
+import { writeCodeModeLog } from "./codemode-telemetry";
 import type { ServerContext } from "./server-context";
 import { getCachedOrgSkillDiscovery } from "./skill-discovery-cache";
 
