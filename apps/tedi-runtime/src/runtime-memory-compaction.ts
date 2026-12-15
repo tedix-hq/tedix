@@ -82,7 +82,7 @@ export async function prepareCompaction(
 				: null,
 		},
 		// The raw branch is the whole session history; journal its identity only.
-		source: branchFingerprint(this.sessionRepo.getBranch(sessionKey)),
+		source: this.sessionRepo.getBranchFingerprint(sessionKey),
 	};
 	const operationId = `${this.state.tediId}:compaction:${await this.runtimeReceiptHash(input)}`;
 	await this.acceptRuntimeTurn(operationId, sessionKey, input);
@@ -203,9 +203,8 @@ export async function runCompaction(
 			: original.input.source,
 	);
 	const sourceChanged = () =>
-		JSON.stringify(
-			branchFingerprint(this.sessionRepo.getBranch(sessionKey)),
-		) !== expectedSource;
+		JSON.stringify(this.sessionRepo.getBranchFingerprint(sessionKey)) !==
+		expectedSource;
 	const admission = this.runtimeAdmission();
 	const accepted = await admission?.assertOriginalClaim({
 		runId: operationId,

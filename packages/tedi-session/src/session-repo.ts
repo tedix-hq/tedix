@@ -17,8 +17,11 @@ import {
 	appendSessionEntry,
 	findSessionMessageByIdempotencyKey,
 	hasSessionCompaction,
+	latestSessionEntry,
 	listRecentSessionMessages,
 	listSessionEntries,
+	listSessionEntryHeaders,
+	readSessionEntryContent,
 } from "@tedix/db/queries/durable-sqlite/session-entries";
 import {
 	type SessionEntriesDb,
@@ -222,27 +225,29 @@ async function sha256Fingerprint(value: string): Promise<string> {
 	).join("")}`;
 }
 
-/** Build the first replay-complete slice from the exact compacted ledger span. */
+/** Fingerprint the compacted ledger span within the replay contract's ref limit. */
 export async function buildReplayCheckpoint(
 	entries: ReadonlyArray<SessionEntry>,
 	coveredThroughEntryId: string,
 ): Promise<TediSessionReplayCheckpoint> {
-	const contextSources = await Promise.all(
-		entries
-			.filter((entry) => entry.type === "message")
-			.map(async (entry) => ({
-				id: entry.id,
-				kind: "session_message",
-				fingerprint: await sha256Fingerprint(
-					JSON.stringify({
-						id: entry.id,
-						role: entry.role,
-						content: entry.content,
-						ts: entry.ts,
-					}),
-				),
-			})),
-	);
+	// The replay contract accepts up to 200 source refs. Keep those nearest
+	// the boundary and hash one body at a time, including on repeat passes.
+	const messages = entries.filter((entry) => entry.type === "message");
+	const contextSources = [];
+	for (const entry of messages.slice(-200)) {
+		contextSources.push({
+			id: entry.id,
+			kind: "session_message",
+			fingerprint: await sha256Fingerprint(
+				JSON.stringify({
+					id: entry.id,
+					role: entry.role,
+					content: entry.content,
+					ts: entry.ts,
+				}),
+			),
+		});
+	}
 	const body = {
 		version: 1 as const,
 		coveredThroughEntryId,
@@ -252,7 +257,7 @@ export async function buildReplayCheckpoint(
 		workReferences: [],
 		toolResultDependencies: [],
 		contextSources,
-		truncated: false,
+		truncated: messages.length > contextSources.length,
 	};
 	return {
 		...body,
@@ -273,10 +278,9 @@ export async function buildReplayCheckpoint(
  * branch without a backfill migration. A missing/dangling `leafId` yields `[]`
  * (best-effort: never throw into a turn; the isolate degrades).
  */
-export function pathToRoot(
-	entries: ReadonlyArray<SessionEntry>,
-	leafId: string,
-): SessionEntry[] {
+export function pathToRoot<
+	T extends Pick<SessionEntry, "id" | "sessionKey" | "parentId" | "ts">,
+>(entries: ReadonlyArray<T>, leafId: string): T[] {
 	const byId = new Map(entries.map((e) => [e.id, e]));
 	const start = byId.get(leafId);
 	if (!start) return [];
@@ -285,9 +289,9 @@ export function pathToRoot(
 		.filter((e) => e.sessionKey === start.sessionKey)
 		.sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1));
 	const indexById = new Map(sameSession.map((e, i) => [e.id, i]));
-	const path: SessionEntry[] = [];
+	const path: T[] = [];
 	const seen = new Set<string>();
-	let current: SessionEntry | undefined = start;
+	let current: T | undefined = start;
 	while (current && !seen.has(current.id)) {
 		seen.add(current.id);
 		path.push(current);
@@ -445,7 +449,12 @@ export function findCutPoint(
 ): CutPoint {
 	const msgs = entries.filter((e) => e.type === "message");
 	const selected = selectRetainIndex(
-		msgs.map((e) => ({ role: e.role, weight: estimateTokens(e.content) })),
+		msgs.map((e) => ({
+			role: e.role,
+			get weight() {
+				return estimateTokens(e.content);
+			},
+		})),
 		keepRecentTokens,
 	);
 	if (!selected) return { firstKeptId: null, isSplit: false };
@@ -706,6 +715,17 @@ export class TediSessionRepo implements SessionHarnessBackend {
 		return pathToRoot(entries, leaf);
 	}
 
+	private branchHeaders(sessionKey: string) {
+		this.ensureSchema();
+		const entries = listSessionEntryHeaders(this.db, sessionKey);
+		const leaf = entries.at(-1);
+		return leaf ? pathToRoot(entries, leaf.id) : [];
+	}
+
+	getBranchFingerprint(sessionKey: string): SessionBranchFingerprint {
+		return branchFingerprint(this.branchHeaders(sessionKey));
+	}
+
 	/**
 	 * Append a `compaction` marker (append-only — no message row is deleted or
 	 * mutated; the overlay just skips pre-`firstKeptEntryId` rows at read time).
@@ -719,15 +739,13 @@ export class TediSessionRepo implements SessionHarnessBackend {
 		opts: { summary: string; firstKeptEntryId: string; tokensBefore: number },
 	): { id: string; ts: number } {
 		this.ensureSchema();
-		const entries = this.readAllEntries(sessionKey);
-		const leaf = entries.length > 0 ? entries[entries.length - 1]!.id : null;
-		const ts =
-			entries.length > 0 ? entries[entries.length - 1]!.ts : Date.now();
+		const leaf = latestSessionEntry(this.db, sessionKey);
+		const ts = leaf?.ts ?? Date.now();
 		const id = `${sessionKey}:compaction:${opts.firstKeptEntryId}`;
 		appendSessionEntry(this.db, {
 			id,
 			sessionKey,
-			parentId: leaf,
+			parentId: leaf?.id ?? null,
 			type: "compaction",
 			role: "assistant",
 			content: opts.summary,
@@ -769,8 +787,23 @@ export class TediSessionRepo implements SessionHarnessBackend {
 		opts?: TediSessionCompactOptions,
 	): Promise<CompactionResult | null> {
 		try {
-			this.ensureSchema();
-			const branch = this.getBranch(sessionKey);
+			const db = this.db;
+			// Keep only links across the observer await. Cut selection, summary
+			// input and checkpoint each read just the bodies in their own window.
+			const branch: SessionEntry[] = this.branchHeaders(sessionKey).map(
+				(header) => ({
+					...header,
+					role: header.role === "assistant" ? "assistant" : "user",
+					type:
+						header.type === "compaction" || header.type === "branch_summary"
+							? header.type
+							: "message",
+					firstKeptEntryId: header.firstKeptEntryId ?? undefined,
+					get content() {
+						return readSessionEntryContent(db, header.id);
+					},
+				}),
+			);
 			if (branch.length === 0) return null;
 			const keepRecentTokens = opts?.keepRecentTokens ?? this.keepRecentTokens;
 			const cut = findCutPoint(branch, keepRecentTokens);
@@ -782,14 +815,12 @@ export class TediSessionRepo implements SessionHarnessBackend {
 			// markers are still present), so only summarize the delta since the prior
 			// cut and feed the prior summary to the summarizer to enrich rather than
 			// re-summarize from scratch.
-			let prevSummary: string | undefined;
-			let prevCutId: string | undefined;
-			for (const e of branch) {
-				if (e.type === "compaction") {
-					prevSummary = e.content;
-					prevCutId = e.firstKeptEntryId ?? undefined;
-				}
+			let previous: SessionEntry | undefined;
+			for (const entry of branch) {
+				if (entry.type === "compaction") previous = entry;
 			}
+			const prevSummary = previous?.content;
+			const prevCutId = previous?.firstKeptEntryId;
 
 			// HEAD span = message entries in [prevCut, cut) — the delta to summarize
 			// (the whole pre-cut span when there is no prior marker).
@@ -810,6 +841,7 @@ export class TediSessionRepo implements SessionHarnessBackend {
 					if (e.id === prevCutId) started = true; // include from the prior cut onward
 					else continue;
 				}
+				const content = e.content;
 				if (e.type === "message") {
 					if (remaining !== undefined) {
 						if (e.role === "user")
@@ -818,7 +850,7 @@ export class TediSessionRepo implements SessionHarnessBackend {
 								count: head.length,
 								tokens: tokensBefore,
 							};
-						remaining -= jsonBytes(`${e.role}:\n${e.content}\n\n`);
+						remaining -= jsonBytes(`${e.role}:\n${content}\n\n`);
 						if (remaining < 0) {
 							// The marker and checkpoint must cover only complete turns
 							// the observer actually saw. Leave this turn for a later pass.
@@ -829,9 +861,9 @@ export class TediSessionRepo implements SessionHarnessBackend {
 							break;
 						}
 					}
-					head.push({ role: e.role, content: e.content, ts: e.ts });
+					head.push({ role: e.role, content, ts: e.ts });
 				}
-				tokensBefore += estimateTokens(e.content);
+				tokensBefore += estimateTokens(content);
 			}
 			if (head.length === 0) return { compacted: false };
 

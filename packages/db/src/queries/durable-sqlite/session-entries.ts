@@ -5,7 +5,7 @@
  * projection is not here: it needs `AS MATERIALIZED`, which Drizzle cannot
  * build, so packages/tedi-session runs it as one statement.
  */
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { SessionEntriesDb } from "../../session-entries-store/store";
 import { sessionEntries } from "../../session-entries-store/schema";
 
@@ -61,6 +61,47 @@ export function hasSessionCompaction(db: SessionEntriesDb): boolean {
 			.limit(1)
 			.get() !== undefined
 	);
+}
+
+/** Branch links and cut boundaries, without transcript bodies. */
+export function listSessionEntryHeaders(
+	db: SessionEntriesDb,
+	sessionKey: string,
+) {
+	return db
+		.select({
+			id: sessionEntries.id,
+			sessionKey: sessionEntries.sessionKey,
+			parentId: sessionEntries.parentId,
+			type: sessionEntries.type,
+			role: sessionEntries.role,
+			ts: sessionEntries.ts,
+			firstKeptEntryId: sessionEntries.firstKeptEntryId,
+		})
+		.from(sessionEntries)
+		.where(eq(sessionEntries.sessionKey, sessionKey))
+		.orderBy(asc(sessionEntries.ts), asc(sql`rowid`))
+		.all();
+}
+
+export function readSessionEntryContent(db: SessionEntriesDb, id: string) {
+	const row = db
+		.select({ content: sessionEntries.content })
+		.from(sessionEntries)
+		.where(eq(sessionEntries.id, id))
+		.get();
+	if (!row) throw new Error("Session entry missing");
+	return row.content;
+}
+
+export function latestSessionEntry(db: SessionEntriesDb, sessionKey: string) {
+	return db
+		.select({ id: sessionEntries.id, ts: sessionEntries.ts })
+		.from(sessionEntries)
+		.where(eq(sessionEntries.sessionKey, sessionKey))
+		.orderBy(desc(sessionEntries.ts), desc(sql`rowid`))
+		.limit(1)
+		.get();
 }
 
 /** One session's entries, ts-ascending. */

@@ -320,7 +320,7 @@ const noDurable = async (): Promise<TediSessionDurableState> => ({
 		"branch stays root-first",
 	);
 	const before = branchFingerprint(branch);
-	assert.deepEqual(branchFingerprint(repo.getBranch("chat:A")), before);
+	assert.deepEqual(repo.getBranchFingerprint("chat:A"), before);
 	assert.equal(before.entries, 7);
 	repo.appendTurn({
 		role: "user",
@@ -333,6 +333,67 @@ const noDurable = async (): Promise<TediSessionDurableState> => ({
 		before,
 		"an appended turn changes the fingerprint",
 	);
+}
+
+// A long, previously compacted session must not reload its historical bodies
+// to validate the source, choose a new cut, append the marker or hash refs.
+{
+	const db = new DatabaseSync(":memory:");
+	const queries: string[] = [];
+	const repo = new TediSessionRepo({
+		storage: recordingStorage(db, queries),
+		readDurable: noDurable,
+	});
+	for (let ts = 1; ts <= 240; ts++) {
+		repo.appendTurn({
+			sessionKey: "long",
+			role: "user",
+			ts,
+			content: `turn ${ts}`,
+		});
+	}
+	repo.appendCompaction("long", {
+		summary: "older turns",
+		firstKeptEntryId: "long:238:user",
+		tokensBefore: 500,
+	});
+	repo.appendTurn({
+		sessionKey: "long",
+		role: "user",
+		ts: 241,
+		content: "new turn",
+	});
+	queries.length = 0;
+	repo.getBranchFingerprint("long");
+	assert.ok(queries.every((query) => !query.includes('"content"')));
+	const result = await repo.compactSession(
+		"long",
+		async (entries, previous) => {
+			assert.equal(previous, "older turns");
+			assert.deepEqual(
+				entries.map((entry) => entry.ts),
+				[238, 239, 240],
+			);
+			return "updated summary";
+		},
+		{ keepRecentTokens: 0, maxSummaryInputBytes: 1000 },
+	);
+	assert.equal(result?.checkpoint?.contextSources.length, 200);
+	assert.equal(result?.checkpoint?.truncated, true);
+	assert.equal(result?.checkpoint?.coveredThroughEntryId, "long:240:user");
+	const bodyReads = queries.filter((query) =>
+		/^select .*"content"/i.test(query),
+	);
+	assert.ok(
+		bodyReads.length > 0 && bodyReads.length < 240,
+		`read ${bodyReads.length} bodies`,
+	);
+	assert.ok(
+		bodyReads.every((query) =>
+			/where "session_entries"\."id" = \?/i.test(query),
+		),
+	);
+	db.close();
 }
 
 console.log("session-repo.test.ts: all assertions passed");
