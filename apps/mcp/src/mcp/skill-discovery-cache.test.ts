@@ -103,3 +103,23 @@ it("logs one warning with the error class when the generation read fails", async
 	expect(line).toContain("TypeError");
 	expect(line).not.toContain("secret-key");
 });
+
+it("serves the last confirmed generation while its refresh is slow", async () => {
+	vi.useFakeTimers();
+	const { input, listByOrg, head, advance } = fixture();
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const first = getCachedOrgSkillDiscovery(input);
+	await vi.advanceTimersByTimeAsync(0);
+	await first;
+	advance(5_001);
+	head.mockImplementationOnce(() => new Promise(() => {}));
+	const stale = getCachedOrgSkillDiscovery(input);
+	await vi.advanceTimersByTimeAsync(2_500);
+	await expect(stale).resolves.toEqual(emptyPage);
+	expect(listByOrg).toHaveBeenCalledTimes(1);
+	expect(error).not.toHaveBeenCalled();
+	expect(JSON.stringify(warn.mock.calls)).toContain(
+		"skill_discovery.generation_stale_served",
+	);
+});

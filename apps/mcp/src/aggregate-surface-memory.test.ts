@@ -227,7 +227,9 @@ describe("aggregate snapshot memory", () => {
 		expect(warn).toHaveBeenCalledWith(budgetEvent);
 		expect(error).not.toHaveBeenCalledWith(budgetEvent);
 
-		await write();
+		const second = write();
+		await vi.advanceTimersByTimeAsync(0);
+		await second;
 		expect(r2.bucket.put).toHaveBeenCalledTimes(1);
 	});
 

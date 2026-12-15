@@ -88,6 +88,11 @@ export type McpLogFields = {
 	step: string;
 	budgetMs: number;
 	resourceKey: string;
+	/** Which part of a budgeted step ran out: `lane_wait`, `read`, `r2_head`. */
+	phase: string;
+	/** Time other code held the isolate before a read, or delayed its timer. */
+	blockedMs: number;
+	lateMs: number;
 	/** A slow background write: when it is reported and how long it queued. */
 	thresholdMs: number;
 	queuedMs: number;

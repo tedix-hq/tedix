@@ -147,8 +147,12 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
 Org-visible skill discovery uses `src/mcp/skill-discovery-cache.ts`: one minute,
 300 organizations, concurrent reads coalesced, each load limited to 2.5 s,
 keyed by the API client's exact organization header. API skill writes update an org generation in the existing
-R2 bucket; isolates check it every five seconds. Failed invalidations fall back
-to the one-minute TTL. Caller authorization and tool projections stay local to
+R2 bucket; isolates check it every five seconds, refreshing in the background
+halfway through. When that check is slow or fails, an isolate keeps the
+generation it confirmed within the last minute. Failed invalidations fall back
+to the one-minute TTL. Budgeted cache reads first yield once so a read requested
+after long synchronous work gets its full budget; a budget line names the slow
+`phase` (`isolate_busy` when the timer itself ran late). Caller authorization and tool projections stay local to
 the request. The full-content registration snapshot remains a separate cache.
 
 Gateway grant verification, ordinary external-agent session checks and transport

@@ -6,6 +6,7 @@ import {
 	runCacheWrite,
 	StepBudgetExceededError,
 	withCacheReadBudget,
+	withStepBudget,
 } from "./step-budget";
 
 // Snapshot writes that queue past the lane starve reads of connection slots;
@@ -109,5 +110,44 @@ it("runs a request's cache reads four at a time and skips one that waits too lon
 		await expect(next).resolves.toBe("hit");
 	} finally {
 		vi.useRealTimers();
+	}
+});
+
+// A synchronous stretch past the deadline used to be reported as a slow store
+// and to drop a read that had already finished.
+it("lets a finished read win a late timer and names a busy isolate as the slow phase", async () => {
+	vi.useFakeTimers();
+	const fakeNow = Date.now.bind(Date);
+	let skew = 0;
+	vi.spyOn(Date, "now").mockImplementation(() => fakeNow() + skew);
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		let finish!: (value: string) => void;
+		const finished = withStepBudget(
+			"example_step",
+			100,
+			new Promise<string>((resolve) => (finish = resolve)),
+		);
+		setTimeout(() => finish("hit"), 100);
+		skew = 1_000;
+		await vi.advanceTimersByTimeAsync(100);
+		expect(await finished).toBe("hit");
+		expect(error).not.toHaveBeenCalled();
+
+		const hung = withStepBudget(
+			"example_step",
+			100,
+			new Promise(() => {}),
+		).catch((reason: unknown) => reason);
+		skew = 2_000;
+		await vi.advanceTimersByTimeAsync(100);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await hung).toBeInstanceOf(StepBudgetExceededError);
+		const line = JSON.stringify(error.mock.calls);
+		expect(line).toContain("isolate_busy");
+		expect(line).toContain("lateMs");
+	} finally {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
 	}
 });

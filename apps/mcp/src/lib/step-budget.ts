@@ -57,17 +57,38 @@ export class StepBudgetExceededError extends Error {
 	}
 }
 
+/**
+ * Which part of a step used its budget. `isolate_busy` means the timer ran
+ * late because the isolate was running other code, so the awaited store may
+ * not have been slow. `blockedMs` is how long other code ran before a cache
+ * read started; `lateMs` is how late the budget timer ran.
+ */
+export type StepBudgetPhase = {
+	phase: string;
+	queuedMs?: number;
+	blockedMs?: number;
+	lateMs?: number;
+};
+
+/** A budget timer this late was held up by other code in the isolate. */
+const LATE_TIMER_MS = 100;
+
 /** The single structured diagnosis line for a wedged step. */
 function reportStepBudgetExceeded(
 	step: string,
 	budgetMs: number,
 	resource?: string,
 	timeoutLevel: "warn" | "error" = "error",
+	detail?: StepBudgetPhase,
 ): void {
 	log[timeoutLevel]("Step budget exceeded", {
 		event: "step_budget.exceeded",
 		step,
 		budgetMs,
+		phase: detail?.phase,
+		queuedMs: detail?.queuedMs,
+		blockedMs: detail?.blockedMs,
+		lateMs: detail?.lateMs,
 		resourceKey: resource,
 		outcome: "unavailable",
 		error: new StepBudgetExceededError(step, budgetMs),
@@ -86,13 +107,31 @@ export function withStepBudget<T>(
 	promise: Promise<T>,
 	resource?: string,
 	timeoutLevel?: "warn" | "error",
+	detail?: StepBudgetPhase,
 ): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	const armedAt = Date.now();
 	const deadline = new Promise<never>((_, reject) => {
-		timer = setTimeout(() => {
-			reportStepBudgetExceeded(step, budgetMs, resource, timeoutLevel);
+		let late = false;
+		const expire = () => {
+			const lateMs = Date.now() - armedAt - budgetMs;
+			// Let I/O that finished while other code held the isolate settle
+			// before calling the step slow.
+			if (!late && lateMs >= LATE_TIMER_MS) {
+				late = true;
+				timer = setTimeout(expire, 0);
+				return;
+			}
+			reportStepBudgetExceeded(
+				step,
+				budgetMs,
+				resource,
+				timeoutLevel,
+				late ? { ...detail, phase: "isolate_busy", lateMs } : detail,
+			);
 			reject(new StepBudgetExceededError(step, budgetMs));
-		}, budgetMs);
+		};
+		timer = setTimeout(expire, budgetMs);
 	});
 	promise.catch(() => {});
 	return Promise.race([promise, deadline]).finally(() => {
@@ -117,6 +156,12 @@ const cacheReadLanes = new WeakMap<object, CacheLane>();
  * slot within the budget is skipped as `cache_read.lane_busy`; callers see the
  * same {@link StepBudgetExceededError} and fall through. A timed-out read is a
  * censored observation, so it does not enter the completion sample.
+ * `phase` names the read in the budget line, for example `r2_head`.
+ *
+ * Workers stop the clock while code runs. A read requested after a long
+ * synchronous stretch, such as ranking a large catalog, would arm its budget
+ * from that stale time and lose the stretch, so the read first yields once to
+ * refresh the clock and reports the stretch as `blockedMs`.
  */
 export async function withCacheReadBudget<T>(
 	step: string,
@@ -124,9 +169,13 @@ export async function withCacheReadBudget<T>(
 	resource?: string,
 	timeoutLevel?: "warn" | "error",
 	ctx?: object,
+	phase = "read",
 ): Promise<T> {
 	const lane = ctx ? laneFor(cacheReadLanes, ctx) : undefined;
+	const calledAt = Date.now();
+	await new Promise<void>((resolve) => setTimeout(resolve, 0));
 	const queuedAt = Date.now();
+	const blockedMs = queuedAt - calledAt;
 	if (
 		lane &&
 		!(await enterLane(lane, MAX_CONCURRENT_CACHE_READS, CACHE_TIER_BUDGET_MS))
@@ -134,6 +183,7 @@ export async function withCacheReadBudget<T>(
 		log.warn("Cache read lane busy", {
 			event: "cache_read.lane_busy",
 			step,
+			phase: "lane_wait",
 			queuedMs: Date.now() - queuedAt,
 			resourceKey: resource,
 			outcome: "unavailable",
@@ -160,13 +210,16 @@ export async function withCacheReadBudget<T>(
 		pending,
 		resource,
 		timeoutLevel,
+		{ phase, queuedMs: startedAt - queuedAt, blockedMs },
 	);
 	if (Math.random() < 0.1) {
 		log.info("Cache read completed", {
 			event: "cache_read.completed",
 			step,
+			phase,
 			durationMs: Date.now() - startedAt,
 			queuedMs: startedAt - queuedAt,
+			blockedMs,
 			outcome: "ok",
 			reason: value == null ? "miss" : undefined,
 		});

@@ -3,6 +3,7 @@ import { setBoundedExpiringCacheEntry } from "../lib/bounded-cache";
 import { createMcpLogger } from "../log";
 import {
 	CACHE_TIER_BUDGET_MS,
+	StepBudgetExceededError,
 	withCacheReadBudget,
 	withStepBudget,
 } from "../lib/step-budget";
@@ -12,6 +13,7 @@ const log = createMcpLogger("mcp.skill_discovery_cache");
 const TTL_MS = 60_000;
 const LOAD_BUDGET_MS = 2_500;
 const GENERATION_TTL_MS = 5_000;
+const GENERATION_STALE_MS = 60_000;
 const MAX_ORGS = 300;
 const entries = new Map<
 	string,
@@ -21,16 +23,97 @@ const entries = new Map<
 		value: Promise<SkillPage>;
 	}
 >();
-const generations = new Map<
-	string,
-	{
-		expiresAt: number;
-		value: Promise<string>;
-	}
->();
+
+/**
+ * Each isolate reuses an org's confirmed generation for five seconds and
+ * refreshes it in the background halfway through, so busy isolates do not
+ * await the R2 head. When a refresh is slow or fails, callers continue with
+ * the generation confirmed within the last minute; a write in this isolate
+ * replaces it. Without one, a failed read still fails closed.
+ */
+interface GenerationState {
+	value?: string;
+	confirmedAt: number;
+	freshUntil: number;
+	refreshAt: number;
+	/** End of the stale window; expired states are pruned. */
+	expiresAt: number;
+	pending?: Promise<string>;
+}
+const generations = new Map<string, GenerationState>();
 
 function markerKey(orgId: string): string {
 	return `skill-discovery/v1/${encodeURIComponent(orgId)}`;
+}
+
+function emptyGeneration(now: number): GenerationState {
+	return {
+		confirmedAt: 0,
+		freshUntil: 0,
+		refreshAt: 0,
+		expiresAt: now + GENERATION_STALE_MS,
+	};
+}
+
+function confirmGeneration(
+	orgId: string,
+	value: string,
+	confirmedAt: number,
+	state = emptyGeneration(confirmedAt),
+): void {
+	state.value = value;
+	state.confirmedAt = confirmedAt;
+	state.freshUntil = confirmedAt + GENERATION_TTL_MS;
+	state.refreshAt = confirmedAt + GENERATION_TTL_MS / 2;
+	state.expiresAt = confirmedAt + GENERATION_STALE_MS;
+	setBoundedExpiringCacheEntry(generations, orgId, state, MAX_ORGS);
+}
+
+function refreshGeneration(
+	bucket: R2Bucket,
+	orgId: string,
+	state: GenerationState,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
+): Promise<string> {
+	if (state.pending) return state.pending;
+	const startedAt = Date.now();
+	const fallback =
+		state.value !== undefined &&
+		startedAt - state.confirmedAt < GENERATION_STALE_MS
+			? state.value
+			: undefined;
+	const pending = withCacheReadBudget(
+		"skill_discovery_generation_read",
+		async () => {
+			const marker = await bucket.head(markerKey(orgId));
+			return marker?.etag ?? "initial";
+		},
+		undefined,
+		fallback === undefined ? "error" : "warn",
+		ctx,
+		"r2_head",
+	)
+		.then((value) => {
+			if (generations.get(orgId) === state)
+				confirmGeneration(orgId, value, startedAt, state);
+			return value;
+		})
+		.catch((error: unknown) => {
+			if (fallback === undefined) throw error;
+			log.warn("Skill discovery served the last confirmed generation", {
+				event: "skill_discovery.generation_stale_served",
+				organizationId: orgId,
+				step: "skill_discovery_generation_read",
+				reason: error instanceof StepBudgetExceededError ? "slow" : "failed",
+				outcome: "ok",
+			});
+			return fallback;
+		})
+		.finally(() => {
+			if (state.pending === pending) state.pending = undefined;
+		});
+	state.pending = pending;
+	return pending;
 }
 
 async function generationFor(
@@ -38,28 +121,23 @@ async function generationFor(
 	orgId: string,
 	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<string> {
-	const cached = generations.get(orgId);
-	if (cached && cached.expiresAt > Date.now()) return cached.value;
 	if (!env.AGGREGATE_CACHE) return "local";
-	const bucket = env.AGGREGATE_CACHE;
-	const value = withCacheReadBudget(
-		"skill_discovery_generation_read",
-		async () => {
-			const marker = await bucket.head(markerKey(orgId));
-			return marker?.etag ?? "initial";
-		},
-		undefined,
-		undefined,
-		ctx,
-	);
-	const entry = { value, expiresAt: Date.now() + GENERATION_TTL_MS };
-	setBoundedExpiringCacheEntry(generations, orgId, entry, MAX_ORGS);
-	try {
-		return await value;
-	} catch (error) {
-		if (generations.get(orgId) === entry) generations.delete(orgId);
-		throw error;
+	const now = Date.now();
+	let state = generations.get(orgId);
+	if (!state || state.expiresAt <= now) {
+		state = emptyGeneration(now);
+		setBoundedExpiringCacheEntry(generations, orgId, state, MAX_ORGS);
 	}
+	if (state.value !== undefined && now < state.freshUntil) {
+		if (ctx && now >= state.refreshAt && !state.pending)
+			ctx.waitUntil(
+				refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx).catch(
+					() => {},
+				),
+			);
+		return state.value;
+	}
+	return refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx);
 }
 
 /** Shared org-visible rows only. Authorization and tool projections stay request-local. */
@@ -116,7 +194,8 @@ export async function getCachedOrgSkillDiscovery(input: {
 	}
 }
 
-/** R2 reaches every isolate; readers observe skill writes within five seconds. */
+/** R2 reaches every isolate; readers observe skill writes within five seconds,
+ * or within a minute while the marker read is slow. */
 export async function invalidateOrgSkillDiscovery(
 	env: CloudflareEnv,
 	orgId: string,
@@ -133,13 +212,6 @@ export async function invalidateOrgSkillDiscovery(
 		generation = marker.etag;
 	}
 	entries.delete(orgId);
-	setBoundedExpiringCacheEntry(
-		generations,
-		orgId,
-		{
-			value: Promise.resolve(generation),
-			expiresAt: Date.now() + GENERATION_TTL_MS,
-		},
-		MAX_ORGS,
-	);
+	// A fresh state drops any older read still in flight in this isolate.
+	confirmGeneration(orgId, generation, Date.now());
 }
