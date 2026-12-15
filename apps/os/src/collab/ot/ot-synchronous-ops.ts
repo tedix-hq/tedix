@@ -404,7 +404,7 @@ const STREAM_GONE_MESSAGE =
  * telling the user to commit — the one action the surface has already had to disable.
  *
  * And it does not promise delivery: `capacity` implies an unacknowledged submission, so this alert
- * and `UNACKNOWLEDGED_COMMIT_MESSAGE` (in `@/components/canvas-doc-panel`) render at the same time
+ * and `UNACKNOWLEDGED_COMMIT_MESSAGE` (in `@/components/use-canvas-doc`) render at the same time
  * and must agree — there is no offline log (`@/lib/collab-session`), so a disconnect before the
  * acknowledgement loses the edits. See `decisions/ot-authority.md`.
  */
