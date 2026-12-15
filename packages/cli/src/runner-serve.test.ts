@@ -2421,8 +2421,14 @@ it("claims repository-bound Work from a registered secondary source", async () =
 	expect(receipt.sourceRepo).toBe(secondary.repo);
 	expect(await checkoutRepository(receipt.repo)).toBe("example/web");
 	expect(secondary.git(["worktree", "list"])).toContain(receipt.repo);
+	// The failed Attempt awaits a retry; only disk pressure may release it.
 	expect(
-		await cleanupLaneWorktree(f.config.repo, receipt.repo, () => false),
+		await cleanupLaneWorktree(
+			f.config.repo,
+			receipt.repo,
+			() => false,
+			"pressure",
+		),
 	).toBe(true);
 	expect(secondary.git(["worktree", "list"])).not.toContain(receipt.repo);
 }, 30_000);
