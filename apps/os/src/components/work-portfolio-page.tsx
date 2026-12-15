@@ -1,4 +1,4 @@
-import { LoadingArea } from "@/components/loading-area";
+import { ListSkeleton } from "@/components/list-skeleton";
 import type { PortfolioBucket } from "@tedix/api-contract/schemas/organization";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useState } from "react";
@@ -190,7 +190,9 @@ export function PortfolioApp({
 				</SectionHeader>
 			)}
 			{portfolio.isPending ? (
-				<LoadingArea className="h-64" label="Loading projects" />
+				<div role="status" aria-busy="true" aria-label="Loading projects">
+					<ListSkeleton rows={5} />
+				</div>
 			) : portfolio.isError ? (
 				<LoadError
 					title="Projects unavailable"

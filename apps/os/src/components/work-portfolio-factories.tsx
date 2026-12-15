@@ -1,4 +1,4 @@
-import { LoadingArea } from "@/components/loading-area";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { LedgerRow, RelativeTime } from "@/components/work-ledger-row";
 import { factoryHref } from "@/lib/work-display";
 import type { FactoryScoreboardEntry } from "@tedix/api-contract/contracts/projects";
@@ -338,7 +338,9 @@ export function FactoryScoreboard({ canManage }: { canManage: boolean }) {
 				) : null}
 			</SectionHeader>
 			{scoreboard.isPending ? (
-				<LoadingArea className="h-24" label="Loading skills" />
+				<div role="status" aria-busy="true" aria-label="Loading skills">
+					<ListSkeleton />
+				</div>
 			) : scoreboard.isError ? (
 				<LoadError
 					title="Skills unavailable"

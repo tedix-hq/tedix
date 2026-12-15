@@ -1,4 +1,4 @@
-import { LoadingArea } from "@/components/loading-area";
+import { ListSkeleton } from "@/components/list-skeleton";
 import type { ProjectPortfolioEntry } from "@tedix/api-contract/contracts/projects";
 import type { Objective } from "@tedix/api-contract/contracts/tedi-objectives";
 import type { WorkCase } from "@tedix/api-contract/schemas/work-cases";
@@ -184,7 +184,9 @@ export function GoalsOverview({
 					retrying={retrying}
 				/>
 			) : pending ? (
-				<LoadingArea label="Loading goals" />
+				<div role="status" aria-busy="true" aria-label="Loading goals">
+					<ListSkeleton />
+				</div>
 			) : goals.length === 0 ? (
 				<WorkEmpty
 					title="No goals yet"
