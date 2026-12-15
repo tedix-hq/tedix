@@ -126,7 +126,7 @@ restricted data** when the result may include something the reader could not
 open in the provider themselves. Receipts never store the data read.
 
 Organization accounts have a **Check each person's access** setting under
-Settings → Connections. It is on by default for document stores (Notion, and
+**Connections**. It is on by default for document stores (Notion, and
 apps catalogued as productivity or storage) and off for service accounts such
 as billing or analytics; an org admin can turn it on or off per account.
 When it is on, Tedix checks the reader's own linked account for that provider

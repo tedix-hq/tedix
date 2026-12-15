@@ -143,6 +143,12 @@ Each overlay has one primary action.
 
 - Each destination appears once: a sidebar item is never also a tab elsewhere.
 - Tab bars never nest. A tab's content uses sections, not a second tab bar.
+  Skills, Apps and Connections are separate sidebar destinations with at
+  most one tab bar each; Connections' tabs are Organization, Only you and
+  Account access.
+- Ways to narrow or arrange one list are toolbar controls, not tabs: Skills
+  shows low-quality skills through its **Show** filter and groups by folder
+  through **Group by**.
 - The sidebar never shows skeletons after first paint.
 
 ### Composition rules

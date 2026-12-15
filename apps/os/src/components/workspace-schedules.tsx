@@ -414,8 +414,8 @@ function PersonalReadControl({
 		return (
 			<Text as="p" role="label" className="m-0" data-schedule-personal-read>
 				Connect your {access.providerName} first in{" "}
-				<Link href="/account/connections">Settings → Connections</Link>, then
-				come back here.
+				<Link href="/account/connections">Connections</Link>, then come back
+				here.
 			</Text>
 		);
 	}

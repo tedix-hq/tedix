@@ -1,6 +1,5 @@
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
 import { connectionAccountMode } from "@tedix/api-contract/utils/connection-account-mode";
-import { DotsThree } from "@phosphor-icons/react";
 import {
 	accountLabel,
 	friendlyProviderName,
@@ -8,13 +7,11 @@ import {
 } from "@/components/account-list-model";
 import type { AccountListProps } from "@/components/account-list-props";
 import { Button } from "@/components/kumo/button";
+import { RowActionsMenu } from "@/components/kumo/data-table";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
 	DropdownMenuGroup,
 	DropdownMenuItem,
 	DropdownMenuLabel,
-	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 
 export function PrimaryAction({
@@ -57,6 +54,25 @@ export function AccountActions({
 	status: AccountStatus;
 	props: AccountListProps;
 }) {
+	return (
+		<RowActionsMenu
+			label={`Actions for ${friendlyProviderName(row.provider)} ${accountLabel(row)}`}
+		>
+			<AccountActionItems row={row} status={status} props={props} />
+		</RowActionsMenu>
+	);
+}
+
+/** The items of an account's '⋯' menu. */
+export function AccountActionItems({
+	row,
+	status,
+	props,
+}: {
+	row: ConnectionInventoryRow;
+	status: AccountStatus;
+	props: AccountListProps;
+}) {
 	const allowed = props.canManage(row);
 	const connect = status.kind === "attention" && status.action === "connect";
 	const canAdd =
@@ -64,61 +80,46 @@ export function AccountActions({
 		props.canAdd(row.provider);
 	const canDisconnect = Boolean(row.connection || row.connectionInstanceId);
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label={`Actions for ${friendlyProviderName(row.provider)} ${accountLabel(row)}`}
-					/>
+		<DropdownMenuGroup>
+			{!allowed && (
+				<DropdownMenuLabel>{props.deniedReason(row)}</DropdownMenuLabel>
+			)}
+			<DropdownMenuItem disabled={props.isChecking} onClick={props.onCheck}>
+				Check now
+			</DropdownMenuItem>
+			{canAdd && (
+				<DropdownMenuItem
+					disabled={props.isConnecting}
+					onClick={() => props.onAdd(row.provider)}
+				>
+					Add account
+				</DropdownMenuItem>
+			)}
+			<DropdownMenuItem
+				disabled={!allowed || props.isConnecting}
+				onClick={() =>
+					connect ? props.onConnect(row) : props.onReconnect(row)
 				}
 			>
-				<DotsThree aria-hidden weight="bold" className="size-5" />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end">
-				<DropdownMenuGroup>
-					{!allowed && (
-						<DropdownMenuLabel>{props.deniedReason(row)}</DropdownMenuLabel>
-					)}
-					<DropdownMenuItem disabled={props.isChecking} onClick={props.onCheck}>
-						Check now
-					</DropdownMenuItem>
-					{canAdd && (
-						<DropdownMenuItem
-							disabled={props.isConnecting}
-							onClick={() => props.onAdd(row.provider)}
-						>
-							Add account
-						</DropdownMenuItem>
-					)}
-					<DropdownMenuItem
-						disabled={!allowed || props.isConnecting}
-						onClick={() =>
-							connect ? props.onConnect(row) : props.onReconnect(row)
-						}
-					>
-						{connect ? "Connect" : "Reconnect"}
-					</DropdownMenuItem>
-					{row.connectionInstanceId && (
-						<DropdownMenuItem
-							disabled={!allowed}
-							onClick={() => props.onRename(row)}
-						>
-							Rename
-						</DropdownMenuItem>
-					)}
-					{canDisconnect && (
-						<DropdownMenuItem
-							variant="destructive"
-							disabled={!allowed || props.isDisconnecting}
-							onClick={() => props.onDisconnect(row)}
-						>
-							Disconnect
-						</DropdownMenuItem>
-					)}
-				</DropdownMenuGroup>
-			</DropdownMenuContent>
-		</DropdownMenu>
+				{connect ? "Connect" : "Reconnect"}
+			</DropdownMenuItem>
+			{row.connectionInstanceId && (
+				<DropdownMenuItem
+					disabled={!allowed}
+					onClick={() => props.onRename(row)}
+				>
+					Rename
+				</DropdownMenuItem>
+			)}
+			{canDisconnect && (
+				<DropdownMenuItem
+					variant="destructive"
+					disabled={!allowed || props.isDisconnecting}
+					onClick={() => props.onDisconnect(row)}
+				>
+					Disconnect
+				</DropdownMenuItem>
+			)}
+		</DropdownMenuGroup>
 	);
 }

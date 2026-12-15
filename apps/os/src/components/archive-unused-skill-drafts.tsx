@@ -77,8 +77,7 @@ export function ArchiveUnusedSkillDrafts({
 					{archive.data ? (
 						<Text as="p" role="body" aria-live="polite">
 							Archived {archive.data.archived} of {entries.length} reviewed
-							drafts. Find them under Show archived in their respective skill
-							types.
+							drafts. To find them, set Show to Including archived.
 						</Text>
 					) : (
 						preview.isSuccess &&

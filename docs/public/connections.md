@@ -22,12 +22,13 @@ tedis and connected agents use the tools you allow without seeing the key.
 
 ## Choose the account owner
 
-- **Personal:** In **Settings → Connections → Connected accounts**, choose
-  **Only you** (`/account/connections`). Use this for your own account.
+- **Personal:** In the sidebar, open **Connect → Connections**, then
+  choose the **Only you** tab (`/account/connections`). Use this for your
+  own account.
   Other members cannot use it. You can control which tedis and agents
   working for you can use it.
 - **Organization:** In the sidebar, open **Connect → Connections**, then
-  choose **Organization** (`/admin/connections`). Use this for an account
+  choose the **Organization** tab (`/admin/connections`). Use this for an account
   the team shares. If the account is view-only for you, ask an organization
   admin to manage it or give you access.
 
@@ -40,7 +41,7 @@ tedis and connected agents use the tools you allow without seeing the key.
    service asks you to sign in, choose the intended account and review the
    permissions before approving them. If it uses an API key, enter and
    save the key in Tedix.
-3. Back on **Accounts**, check that the account shows **Connected**. Open
+3. Back on **Connections**, check that the account shows **Connected**. Open
    its row to see the status, permissions and which apps use it under
    **Used by**.
 
@@ -65,14 +66,14 @@ actions still need [approval](./approval-settings.md).
 
 ## Reconnect an account
 
-1. In the account's view, use **Needs attention** to find accounts with
-   issues, or search for the account. Open its actions menu and choose
+1. Set the status filter beside the search to **Needs attention** to find
+   accounts with issues, or search for the account. Open its actions menu and choose
    **Reconnect**.
 2. Review the account in the dialog and choose **Continue**. Sign in again
    with the original account, or save a new API key if the service uses
    one. This replaces the current sign-in or key, so apps that use the
    connection will use the updated credentials.
-3. Return to **Accounts** and check the status. If it still says
+3. Return to **Connections** and check the status. If it still says
    **Limited access**, open the account to see which permissions are missing.
 
 ## Disconnect an account

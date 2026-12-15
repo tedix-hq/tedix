@@ -1,8 +1,5 @@
 import { OsRouterLink } from "@/components/kumo/link-provider";
-import {
-	CapabilityNavigation,
-	CapabilityViewNavigation,
-} from "@/components/capability-navigation";
+import { OS_COPY } from "@/shared/os-copy";
 /**
  * Admin › Connections
  *
@@ -35,10 +32,12 @@ import { Button } from "@/components/kumo/button";
 import { SearchInput } from "@/components/kumo/search-input";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import {
-	ConnectionsViewTabs,
-	ConnectionStatusTabs,
+	type ConnectionsTab,
+	ConnectionsTabs,
+	ConnectionStatusSelect,
 } from "@/components/connections-tabs";
 import { AccountList } from "@/components/account-list";
+import { canAccessAdminSection } from "@/components/admin-layout";
 import {
 	accountLabel as accountDisplayLabel,
 	friendlyProviderName,
@@ -101,6 +100,20 @@ export function AdminConnectionsPage({
 	const queryClient = useQueryClient();
 	const operationalContext = useOsOperationalContext();
 	const { q, status: statusFilter, connect: autoConnectAppId } = search;
+	const authority = operationalContext.data?.authority;
+	const connectionTabs: ConnectionsTab[] =
+		authority && canAccessAdminSection(authority)
+			? [
+					"organization",
+					"personal",
+					...(canManageConnections ? (["access"] as const) : []),
+				]
+			: ["personal"];
+	const showAccess =
+		search.view === "access" &&
+		scope === "organization" &&
+		canManageConnections;
+	const activeTab: ConnectionsTab = showAccess ? "access" : scope;
 
 	const providersQuery = useQuery(
 		connectionsOverviewQueryOptions({
@@ -329,16 +342,17 @@ export function AdminConnectionsPage({
 	// ---------------------------------------------------------------------------
 	return (
 		<PageShell
-			width="lg"
-			above={<CapabilityNavigation active={scope} />}
 			divided
-			title="Accounts"
+			title={OS_COPY.navigation.connections}
 			announceDescription
 			description={
-				scope === "organization"
-					? "Manage accounts shared by your organization."
-					: "Manage accounts connected just for you."
+				showAccess
+					? "Choose who can use each account your organization shares."
+					: scope === "organization"
+						? "Manage accounts shared by your organization."
+						: "Manage accounts connected just for you."
 			}
+			tabs={<ConnectionsTabs value={activeTab} tabs={connectionTabs} />}
 			actions={
 				<>
 					{scope === "organization" && canManageConnections && (
@@ -356,7 +370,6 @@ export function AdminConnectionsPage({
 								Manage custom servers
 							</Button>
 						)}
-					<CapabilityViewNavigation active={scope} />
 				</>
 			}
 		>
@@ -374,7 +387,9 @@ export function AdminConnectionsPage({
 				</Alert>
 			)}
 
-			{scope === "organization" && operationalContext.data?.organization.id ? (
+			{scope === "organization" &&
+			!showAccess &&
+			operationalContext.data?.organization.id ? (
 				<NetworkBoundarySection
 					organizationId={operationalContext.data.organization.id}
 					canManage={canManageConnections}
@@ -409,18 +424,10 @@ export function AdminConnectionsPage({
 					</AlertDescription>
 				</Alert>
 			)}
-			{scope === "organization" && canManageConnections ? (
+			{scope === "organization" && !showAccess && canManageConnections ? (
 				<ProviderAuditPanel />
 			) : null}
-			{scope === "organization" && canManageConnections ? (
-				<ConnectionsViewTabs
-					value={search.view}
-					onChange={(view) => onSearchChange({ view })}
-				/>
-			) : null}
-			{search.view === "access" &&
-			scope === "organization" &&
-			canManageConnections ? (
+			{showAccess ? (
 				<ConnectionAccountAccess />
 			) : (
 				<ListState
@@ -447,29 +454,29 @@ export function AdminConnectionsPage({
 				>
 					<ListLayout
 						aria-label="Account list"
-						filters={
-							<ConnectionStatusTabs
-								value={statusFilter}
-								onChange={(status) => onSearchChange({ status })}
-							/>
-						}
 						toolbar={
-							<SearchInput
-								containerClassName="w-full max-sm:min-h-11 lg:w-72 lg:shrink-0"
-								aria-label="Search accounts"
-								placeholder="Search accounts"
-								value={q}
-								onChange={(e) => onSearchChange({ q: e.target.value })}
-								trailing={
-									<span className="hidden whitespace-nowrap text-kumo-subtle type-tedix-label sm:inline">
-										{connectionInventoryCountLabel(
-											totalFiltered,
-											inventory.length,
-											Boolean(providersQuery.data?.hasMore),
-										)}
-									</span>
-								}
-							/>
+							<>
+								<SearchInput
+									containerClassName="w-full max-sm:min-h-11 lg:w-72 lg:shrink-0"
+									aria-label="Search accounts"
+									placeholder="Search accounts"
+									value={q}
+									onChange={(e) => onSearchChange({ q: e.target.value })}
+									trailing={
+										<span className="hidden whitespace-nowrap text-kumo-subtle type-tedix-label sm:inline">
+											{connectionInventoryCountLabel(
+												totalFiltered,
+												inventory.length,
+												Boolean(providersQuery.data?.hasMore),
+											)}
+										</span>
+									}
+								/>
+								<ConnectionStatusSelect
+									value={statusFilter}
+									onChange={(status) => onSearchChange({ status })}
+								/>
+							</>
 						}
 						isEmpty={totalFiltered === 0}
 						empty={

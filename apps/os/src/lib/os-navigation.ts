@@ -287,10 +287,11 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "admin-connections",
 		path: "/admin/connections",
-		label: "Connected accounts",
-		parentId: "admin",
+		get label() {
+			return OS_COPY.navigation.connections;
+		},
 		palette: true,
-		settings: true,
+		description: "Connect and manage the accounts your apps use.",
 	},
 	{
 		id: "admin-runtime-profiles",
@@ -380,9 +381,10 @@ export const OS_PAGES: readonly OsPage[] = [
 		id: "account-connections",
 		path: "/account/connections",
 		label: "My accounts",
-		parentId: "account",
+		parentId: "admin-connections",
 		palette: true,
-		settings: true,
+		description: "Connect and manage the accounts only you use.",
+		breadcrumb: "parent",
 	},
 	{
 		id: "account-profile",

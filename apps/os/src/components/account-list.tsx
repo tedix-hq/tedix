@@ -1,12 +1,15 @@
 import { useId, useState } from "react";
-import { AccountGroupRow, AvailableRow } from "@/components/account-rows";
+import {
+	AvailableAccountsTable,
+	ConnectedAccountsTable,
+} from "@/components/account-tables";
 import type { AccountListProps } from "@/components/account-list-props";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { Collection, PageSection, SectionTitle } from "@/components/kumo/page";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 
 export function AccountList(props: AccountListProps) {
 	const connectedHeading = useId();
@@ -28,21 +31,20 @@ export function AccountList(props: AccountListProps) {
 			{active.length > 0 && (
 				<PageSection aria-labelledby={connectedHeading}>
 					<SectionTitle id={connectedHeading}>Connected accounts</SectionTitle>
-					<Collection aria-labelledby={connectedHeading}>
-						{active.flatMap((group) =>
-							group.accounts.map((row) => (
-								<AccountGroupRow
-									key={JSON.stringify([
-										group.provider.appId,
-										row.connectionInstanceId,
-									])}
-									{...props}
-									group={groupsByProvider.get(group.provider.appId) ?? group}
-									row={row}
-								/>
-							)),
+					<ConnectedAccountsTable
+						{...props}
+						label="Connected accounts"
+						rows={active.flatMap((group) =>
+							group.accounts.map((row) => ({
+								key: JSON.stringify([
+									group.provider.appId,
+									row.connectionInstanceId,
+								]),
+								group: groupsByProvider.get(group.provider.appId) ?? group,
+								row,
+							})),
 						)}
-					</Collection>
+					/>
 				</PageSection>
 			)}
 			{available.length > 0 && (
@@ -56,15 +58,9 @@ export function AccountList(props: AccountListProps) {
 							</span>
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
-							<Collection aria-label="Available to connect" className="mt-2">
-								{available.map((group) => (
-									<AvailableRow
-										key={group.provider.appId}
-										{...props}
-										group={group}
-									/>
-								))}
-							</Collection>
+							<div className="mt-2">
+								<AvailableAccountsTable {...props} available={available} />
+							</div>
 						</CollapsibleDefaultContent>
 					</Collapsible>
 				</PageSection>

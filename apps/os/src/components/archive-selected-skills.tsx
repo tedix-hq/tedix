@@ -27,8 +27,37 @@ export function ArchiveSelectedSkills({
 	selected: ReadonlyMap<string, string>;
 	onDone: () => void;
 }) {
-	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(false);
+	if (selected.size === 0) return null;
+	return (
+		<>
+			<Button variant="destructive" size="sm" onClick={() => setOpen(true)}>
+				Archive {selected.size} selected
+			</Button>
+			<ArchiveSkillsDialog
+				selected={selected}
+				open={open}
+				onOpenChange={setOpen}
+				onDone={onDone}
+			/>
+		</>
+	);
+}
+
+/** The archive confirmation for one or more skills, opened by its caller. */
+export function ArchiveSkillsDialog({
+	selected,
+	open,
+	onOpenChange,
+	onDone,
+}: {
+	/** Skill ids with their titles. */
+	selected: ReadonlyMap<string, string>;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	onDone?: () => void;
+}) {
+	const queryClient = useQueryClient();
 	const ids = [...selected.keys()];
 	const details = useQueries({
 		queries: ids.map((id) => ({
@@ -48,105 +77,94 @@ export function ArchiveSelectedSkills({
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() }),
 		onSuccess: () => {
-			setOpen(false);
-			onDone();
+			onOpenChange(false);
+			onDone?.();
 		},
 	});
-	if (ids.length === 0) return null;
 	return (
-		<>
-			<Button
-				variant="destructive"
-				onClick={() => {
-					archive.reset();
-					setOpen(true);
-				}}
-			>
-				Archive {ids.length} selected
-			</Button>
-			<Dialog
-				open={open}
-				onOpenChange={(next) => {
-					if (!archive.isPending) setOpen(next);
-				}}
-			>
-				<DialogContent>
-					<DialogHeader>
-						<DialogTitle>
-							Archive {archivable.length}{" "}
-							{archivable.length === 1 ? "skill" : "skills"}?
-						</DialogTitle>
-						<DialogDescription>
-							Archived skills move to Show archived and can be restored later.
-						</DialogDescription>
-					</DialogHeader>
-					{checking ? <Text role="body">Checking what uses them…</Text> : null}
-					{failedCheck ? (
-						<Text as="p" role="body" aria-live="polite">
-							Couldn’t check every skill. Close this and try again.
-						</Text>
-					) : null}
-					{!checking && !failedCheck ? (
-						<>
-							{archivable.length > 0 ? (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (archive.isPending) return;
+				if (!next) archive.reset();
+				onOpenChange(next);
+			}}
+		>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>
+						Archive {archivable.length}{" "}
+						{archivable.length === 1 ? "skill" : "skills"}?
+					</DialogTitle>
+					<DialogDescription>
+						Archived skills can be restored later. To see them, set Show to
+						Including archived.
+					</DialogDescription>
+				</DialogHeader>
+				{checking ? <Text role="body">Checking what uses them…</Text> : null}
+				{failedCheck ? (
+					<Text as="p" role="body" aria-live="polite">
+						Couldn’t check every skill. Close this and try again.
+					</Text>
+				) : null}
+				{!checking && !failedCheck ? (
+					<>
+						{archivable.length > 0 ? (
+							<ul
+								aria-label="Skills to archive"
+								className="max-h-40 list-disc overflow-y-auto ps-5 type-tedix-body"
+							>
+								{archivable.map((id) => (
+									<li key={id}>{selected.get(id)}</li>
+								))}
+							</ul>
+						) : null}
+						{inUse.length > 0 ? (
+							<>
+								<Text role="body">
+									Still in use, so left out of this archive:
+								</Text>
 								<ul
-									aria-label="Skills to archive"
+									aria-label="Skills still in use"
 									className="max-h-40 list-disc overflow-y-auto ps-5 type-tedix-body"
 								>
-									{archivable.map((id) => (
+									{inUse.map((id) => (
 										<li key={id}>{selected.get(id)}</li>
 									))}
 								</ul>
-							) : null}
-							{inUse.length > 0 ? (
-								<>
-									<Text role="body">
-										Still in use, so left out of this archive:
-									</Text>
-									<ul
-										aria-label="Skills still in use"
-										className="max-h-40 list-disc overflow-y-auto ps-5 type-tedix-body"
-									>
-										{inUse.map((id) => (
-											<li key={id}>{selected.get(id)}</li>
-										))}
-									</ul>
-								</>
-							) : null}
-						</>
-					) : null}
-					{archive.isError ? (
-						<Text as="p" role="body" aria-live="polite">
-							Couldn’t finish archiving:{" "}
-							{errorMessage(archive.error, "The request failed")}. Skills
-							archived before the error stay archived.
-						</Text>
-					) : null}
-					<DialogFooter>
-						<Button
-							variant="outline"
-							disabled={archive.isPending}
-							onClick={() => setOpen(false)}
-						>
-							Cancel
-						</Button>
-						<Button
-							variant="destructive"
-							disabled={
-								archive.isPending ||
-								checking ||
-								failedCheck ||
-								archivable.length === 0
-							}
-							onClick={() => archive.mutate()}
-						>
-							{archive.isPending
-								? "Archiving…"
-								: `Archive ${archivable.length}`}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
-		</>
+							</>
+						) : null}
+					</>
+				) : null}
+				{archive.isError ? (
+					<Text as="p" role="body" aria-live="polite">
+						Couldn’t finish archiving:{" "}
+						{errorMessage(archive.error, "The request failed")}. Skills archived
+						before the error stay archived.
+					</Text>
+				) : null}
+				<DialogFooter>
+					<Button
+						variant="outline"
+						disabled={archive.isPending}
+						onClick={() => onOpenChange(false)}
+					>
+						Cancel
+					</Button>
+					<Button
+						variant="destructive"
+						disabled={
+							archive.isPending ||
+							checking ||
+							failedCheck ||
+							archivable.length === 0
+						}
+						onClick={() => archive.mutate()}
+					>
+						{archive.isPending ? "Archiving…" : `Archive ${archivable.length}`}
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }

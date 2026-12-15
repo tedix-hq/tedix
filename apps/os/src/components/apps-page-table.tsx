@@ -3,8 +3,6 @@ import type {
 	EligibilityResult,
 } from "@tedix/api-contract/schemas/app-gating";
 import type { AppListItem } from "@tedix/api-contract/schemas/app";
-import { DotsThree } from "@phosphor-icons/react";
-import { useRef } from "react";
 import { AppChip } from "@/components/app-chip";
 import { AppLogo } from "@/components/app-logo";
 import {
@@ -15,23 +13,12 @@ import {
 	toolCountLabel,
 } from "@/components/apps-page-model";
 import { Button } from "@/components/kumo/button";
+import { DataTable, RowActionsMenu } from "@/components/kumo/data-table";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuLinkItem,
-	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Link as KumoLink } from "@/components/kumo/link";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/kumo/table";
-import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import type { InstalledAppRow } from "@/hooks/use-installed-apps";
@@ -98,69 +85,55 @@ function AppRowMain({
 	);
 }
 
-function AppRowActions({
+/** The items of an installed app's '⋯' menu. */
+function AppRowActionItems({
 	app,
-	connectQuery,
 	onDetails,
 }: {
 	app: AppListItem;
-	connectQuery: string | null;
-	onDetails: (check: boolean, trigger: HTMLElement | null) => void;
+	onDetails: (check: boolean) => void;
 }) {
-	const trigger = useRef<HTMLButtonElement>(null);
-
 	return (
-		<div className="relative z-10 inline-flex items-center gap-1">
-			{connectQuery != null && (
-				<Button
-					size="sm"
-					role="link"
-					aria-label={`Connect an account for ${app.name}`}
-					render={
-						<KumoLink variant="plain" href={appConnectHref(connectQuery)} />
+		<>
+			<DropdownMenuLinkItem href={`/apps/${app.id}`}>Open</DropdownMenuLinkItem>
+			<DropdownMenuItem onClick={() => onDetails(true)}>
+				Check MCP
+			</DropdownMenuItem>
+			<DropdownMenuItem
+				onClick={async () => {
+					try {
+						await navigator.clipboard.writeText(appMcpHost(app));
+						toast.success("MCP address copied");
+					} catch {
+						toast.error("Could not copy the MCP address");
 					}
-				>
-					Connect
-				</Button>
-			)}
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					ref={trigger}
-					render={
-						<Button
-							aria-label={`Actions for ${app.name}`}
-							size="icon-sm"
-							variant="ghost"
-						/>
-					}
-				>
-					<DotsThree size={20} weight="bold" aria-hidden />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
-					<DropdownMenuLinkItem href={`/apps/${app.id}`}>
-						Open
-					</DropdownMenuLinkItem>
-					<DropdownMenuItem onClick={() => onDetails(true, trigger.current)}>
-						Check MCP
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						onClick={async () => {
-							try {
-								await navigator.clipboard.writeText(appMcpHost(app));
-								toast.success("MCP address copied");
-							} catch {
-								toast.error("Could not copy the MCP address");
-							}
-						}}
-					>
-						Copy address
-					</DropdownMenuItem>
-					<DropdownMenuItem onClick={() => onDetails(false, trigger.current)}>
-						Technical details
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
-		</div>
+				}}
+			>
+				Copy address
+			</DropdownMenuItem>
+			<DropdownMenuItem onClick={() => onDetails(false)}>
+				Technical details
+			</DropdownMenuItem>
+		</>
+	);
+}
+
+function AppConnectButton({
+	app,
+	connectQuery,
+}: {
+	app: AppListItem;
+	connectQuery: string;
+}) {
+	return (
+		<Button
+			size="sm"
+			role="link"
+			aria-label={`Connect an account for ${app.name}`}
+			render={<KumoLink variant="plain" href={appConnectHref(connectQuery)} />}
+		>
+			Connect
+		</Button>
 	);
 }
 
@@ -180,73 +153,97 @@ export function AppsTable({
 		trigger: HTMLElement | null,
 	) => void;
 }) {
+	// A menu item is gone once the menu closes; the dialog then returns focus
+	// to the element that was focused before it opened.
+	const openDetails = (app: AppListItem, check: boolean) =>
+		onDetails(app, check, null);
 	return (
-		<Surface tier="panel" className="overflow-hidden">
-			<Table scrollLabel="Installed apps" className="table-fixed">
-				<TableHeader className="max-sm:sr-only">
-					<TableRow>
-						<TableHead>App</TableHead>
-						<TableHead className="hidden w-36 sm:table-cell">Account</TableHead>
-						<TableHead className="hidden w-36 sm:table-cell">Tools</TableHead>
-						<TableHead className="w-34">
-							<span className="sr-only">Actions</span>
-						</TableHead>
-					</TableRow>
-				</TableHeader>
-				<TableBody>
-					{rows.map(({ app, connection, connectQuery, providerLogoUrl }) => {
+		<DataTable
+			data={[...rows]}
+			rowKey={(row) => row.app.id}
+			scrollLabel="Installed apps"
+			columns={[
+				{
+					header: "App",
+					cellClassName: "whitespace-normal",
+					accessor: ({ app, providerLogoUrl }) => (
+						<KumoLink
+							href={`/apps/${app.id}`}
+							variant="record"
+							className="flex min-w-0 items-center gap-3"
+						>
+							<span className="shrink-0">
+								<InstalledAppLogo app={app} providerLogoUrl={providerLogoUrl} />
+							</span>
+							<AppRowMain app={app} eligibility={eligibilityByAppId[app.id]} />
+						</KumoLink>
+					),
+				},
+				{
+					header: "Account",
+					width: "13rem",
+					accessor: ({ app, connection, connectQuery }) => (
+						<span className="flex flex-wrap items-center gap-2">
+							<AppChip tone={connection.tone}>{connection.label}</AppChip>
+							{connectQuery != null ? (
+								<AppConnectButton app={app} connectQuery={connectQuery} />
+							) : null}
+						</span>
+					),
+				},
+				{
+					header: "Tools",
+					width: "10rem",
+					cellClassName: "whitespace-normal text-kumo-subtle",
+					accessor: ({ app }) => {
 						const eligibility = eligibilityByAppId[app.id];
-						return (
-							<TableRow
-								key={app.id}
-								data-app-row=""
-								className="relative isolate has-[a:focus-visible]:bg-kumo-tint"
-							>
-								<TableCell className="min-w-0 max-sm:px-2">
-									<KumoLink
-										href={`/apps/${app.id}`}
-										variant="record"
-										aria-label={`${app.name}, ${connection.label}`}
-										className="static flex min-w-0 items-center gap-2 after:absolute after:inset-0 after:content-[''] focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-kumo-focus sm:gap-3"
-									>
-										<span className="relative shrink-0">
-											<InstalledAppLogo
-												app={app}
-												providerLogoUrl={providerLogoUrl}
-											/>
-											<span
-												aria-hidden
-												data-tone={connection.tone}
-												className="absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full bg-kumo-line ring-2 ring-kumo-base data-[tone=done]:bg-kumo-success data-[tone=warn]:bg-kumo-warning sm:hidden"
-											/>
-										</span>
-										<AppRowMain app={app} eligibility={eligibility} />
-									</KumoLink>
-								</TableCell>
-								<TableCell className="hidden sm:table-cell">
-									<AppChip tone={connection.tone}>{connection.label}</AppChip>
-								</TableCell>
-								<TableCell className="hidden whitespace-normal sm:table-cell">
-									<Text as="span" role="label" tone="secondary">
-										{eligibility
-											? toolCountLabel(eligibility.result)
-											: "Unavailable"}
-									</Text>
-								</TableCell>
-								<TableCell className="text-right max-sm:w-[7.75rem] max-sm:px-2">
-									<AppRowActions
-										app={app}
-										connectQuery={connectQuery}
-										onDetails={(check, trigger) =>
-											onDetails(app, check, trigger)
-										}
-									/>
-								</TableCell>
-							</TableRow>
-						);
-					})}
-				</TableBody>
-			</Table>
-		</Surface>
+						return eligibility
+							? toolCountLabel(eligibility.result)
+							: "Unavailable";
+					},
+				},
+			]}
+			rowActions={({ app }) => (
+				<AppRowActionItems
+					app={app}
+					onDetails={(check) => openDetails(app, check)}
+				/>
+			)}
+			rowActionsLabel={({ app }) => `Actions for ${app.name}`}
+			collectionItem={({ app, connection, connectQuery, providerLogoUrl }) => (
+				<li data-app-row="" className="flex min-w-0 items-center">
+					<KumoLink
+						variant="collection"
+						href={`/apps/${app.id}`}
+						aria-label={`${app.name}, ${connection.label}`}
+						className="flex min-h-16 w-full min-w-0 flex-1 items-center gap-3! py-3 ps-4 pe-2"
+					>
+						<span className="shrink-0">
+							<InstalledAppLogo app={app} providerLogoUrl={providerLogoUrl} />
+						</span>
+						<span className="grid min-w-0 flex-1 gap-1">
+							<Text as="strong" weight="medium" truncate>
+								{app.name}
+							</Text>
+							<span className="flex min-w-0 flex-wrap items-center gap-2">
+								<AppChip tone={connection.tone}>{connection.label}</AppChip>
+							</span>
+						</span>
+					</KumoLink>
+					<span className="flex shrink-0 items-center gap-1 pe-2">
+						{connectQuery != null ? (
+							<AppConnectButton app={app} connectQuery={connectQuery} />
+						) : null}
+						<RowActionsMenu label={`Actions for ${app.name}`}>
+							<AppRowActionItems
+								app={app}
+								onDetails={(check) => openDetails(app, check)}
+							/>
+						</RowActionsMenu>
+					</span>
+				</li>
+			)}
+			collectionLabel="Installed apps"
+		/>
 	);
 }

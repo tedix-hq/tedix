@@ -1,9 +1,6 @@
-import { CapabilityNavigation } from "@/components/capability-navigation";
 import {
-	ArrowCounterClockwise,
 	BookOpenText,
 	CaretRight,
-	Copy,
 	FlowArrow,
 	FolderOpen,
 	UploadSimple,
@@ -27,11 +24,6 @@ import { getOsSurface } from "@/lib/os-navigation";
 import type { ComponentType, ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/kumo/button";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "@/components/kumo/collapsible";
 import { SkillBundleImportDialog } from "@/components/skill-bundle-import-dialog";
 import {
 	SKILL_LOW_QUALITY_ENTRY,
@@ -49,8 +41,22 @@ import { Pagination } from "@/components/kumo/pagination";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { KumoSelect } from "@/components/kumo/select";
 import { ArchiveUnusedSkillDrafts } from "@/components/archive-unused-skill-drafts";
-import { ArchiveSelectedSkills } from "@/components/archive-selected-skills";
-import { Checkbox } from "@/components/kumo/checkbox";
+import {
+	ArchiveSelectedSkills,
+	ArchiveSkillsDialog,
+} from "@/components/archive-selected-skills";
+import {
+	DataTable,
+	RowActionsMenu,
+	type TableColumn,
+} from "@/components/kumo/data-table";
+import {
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+	DropdownMenuSeparator,
+} from "@/components/kumo/dropdown-menu";
+import { OsRouterLink } from "@/components/kumo/link-provider";
+import { Meter } from "@/components/kumo/meter";
 import { type CardRunLinkProps, RunLinkChip } from "@/components/chat-cards";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Collection, PageSection } from "@/components/kumo/page";
@@ -70,6 +76,7 @@ import { TriggersPanel } from "@/components/triggers-panel";
 import {
 	useOsFormattingPreferences,
 	formatCount,
+	formatPercent,
 	humanize,
 	osLocale,
 	osTimeZone,
@@ -91,6 +98,7 @@ import { useTediNames } from "@/lib/use-tedi-names";
 import { workHref } from "@/lib/work-home-search";
 import {
 	SKILL_CATALOG_VIEWS,
+	SKILL_GROUPINGS,
 	SKILLS_PAGE_SIZE,
 	SKILLS_SECTIONS,
 	skillsSearchSchema,
@@ -103,6 +111,22 @@ const CATALOG_VIEW_LABELS: Record<SkillsSearch["catalogView"], string> = {
 	scripts: "One-off scripts",
 };
 
+type SkillListFilter = "current" | "archived" | "low-quality";
+const SKILL_LIST_FILTER_OPTIONS: readonly SkillListFilter[] = [
+	"current",
+	"archived",
+	"low-quality",
+];
+const SKILL_LIST_FILTER_LABELS: Record<SkillListFilter, string> = {
+	current: "Current skills",
+	archived: "Including archived",
+	"low-quality": "Low quality",
+};
+const SKILL_GROUPING_LABELS: Record<SkillsSearch["groupBy"], string> = {
+	none: "No grouping",
+	folder: "Group by folder",
+};
+
 function skillCatalogTitle(title: string, view: SkillsSearch["catalogView"]) {
 	if (view === "scripts" && /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(title))
 		return sentenceCase(title.replaceAll("-", " "));
@@ -110,14 +134,6 @@ function skillCatalogTitle(title: string, view: SkillsSearch["catalogView"]) {
 	const firstClause = title.split(/[;:]/, 1)[0] ?? title;
 	if (firstClause.length <= 64) return firstClause;
 	return `${title.slice(0, 64).replace(/\s+\S*$/, "")}…`;
-}
-
-function isReadySkill(skill: SkillEntry) {
-	return (
-		skill.lifecycleState === "active" ||
-		skill.lifecycleState === "proven" ||
-		skill.lifecycleState === "crystallized"
-	);
 }
 
 // ---------------------------------------------------------------------------
@@ -186,56 +202,6 @@ export function evidenceLabel(
 		);
 	}
 	return parts.join(" · ");
-}
-
-export type SkillCatalogNode = {
-	name: string;
-	path: string | null;
-	skills: SkillEntry[];
-	children: SkillCatalogNode[];
-};
-
-/**
- * Project the current server page into a stable catalog hierarchy. Folder
- * paths are presentation metadata only; the skill slug remains untouched.
- */
-function buildSkillCatalogTree(
-	entries: readonly SkillEntry[],
-): SkillCatalogNode {
-	const root: SkillCatalogNode = {
-		name: "Catalog root",
-		path: null,
-		skills: [],
-		children: [],
-	};
-	const byPath = new Map<string, SkillCatalogNode>();
-	for (const skill of entries) {
-		const path = skill.folderPath ?? null;
-		if (!path) {
-			root.skills.push(skill);
-			continue;
-		}
-		let parent = root;
-		let currentPath = "";
-		for (const segment of path.split("/")) {
-			currentPath = currentPath ? `${currentPath}/${segment}` : segment;
-			let node = byPath.get(currentPath);
-			if (!node) {
-				node = { name: segment, path: currentPath, skills: [], children: [] };
-				byPath.set(currentPath, node);
-				parent.children.push(node);
-			}
-			parent = node;
-		}
-		parent.skills.push(skill);
-	}
-	const sort = (node: SkillCatalogNode) => {
-		node.skills.sort((left, right) => left.title.localeCompare(right.title));
-		node.children.sort((left, right) => left.name.localeCompare(right.name));
-		for (const child of node.children) sort(child);
-	};
-	sort(root);
-	return root;
 }
 
 function healthTone(status: WorkflowDefinitionHealthStatus): ChipTone {
@@ -348,134 +314,263 @@ function scheduleSummary(
 // Pure presentational subcomponents (exported for tests)
 // ---------------------------------------------------------------------------
 
-function SkillRow({
+type SkillListHandlers = {
+	executableIds: ReadonlySet<string>;
+	/** False until the automation catalog loads; kinds stay blank until then. */
+	executableResolved: boolean;
+	tediNames: Record<string, string>;
+	catalogView: SkillsSearch["catalogView"];
+	canRun: boolean;
+	/** Offered to people who may create skills. */
+	onCopy?: (skill: SkillEntry) => void;
+	/** Offered to owners and admins. */
+	onArchive?: (skill: SkillEntry) => void;
+	onRestore?: (skill: SkillEntry) => void;
+	restoringId: string | null;
+};
+
+function skillExecutable(
+	skill: SkillEntry,
+	handlers: SkillListHandlers,
+): boolean | undefined {
+	return handlers.executableResolved
+		? handlers.executableIds.has(skill.id)
+		: undefined;
+}
+
+function skillKindLabel(executable: boolean | undefined): string | null {
+	if (executable === undefined) return null;
+	return executable ? "Script" : "Instructions";
+}
+
+/** Share of recorded uses that succeeded, or null when none are recorded. */
+export function skillSuccessRate(
+	skill: Pick<SkillEntry, "successCount" | "failureCount">,
+): number | null {
+	const total = skill.successCount + skill.failureCount;
+	return total === 0 ? null : skill.successCount / total;
+}
+
+function SkillSuccessRate({ skill }: { skill: SkillEntry }) {
+	const rate = skillSuccessRate(skill);
+	if (rate === null)
+		return (
+			<Text as="span" role="label" tone="secondary">
+				No runs yet
+			</Text>
+		);
+	return (
+		<span
+			className="flex min-w-0 items-center gap-2"
+			title={evidenceLabel(skill)}
+		>
+			<Meter
+				label={`Success rate of ${skill.title}`}
+				hideLabel
+				value={Math.round(rate * 100)}
+				className="w-16 shrink-0"
+			/>
+			<Text as="span" role="label" tone="secondary" className="tabular-nums">
+				{formatPercent(rate)}
+			</Text>
+		</span>
+	);
+}
+
+function SkillLastUsed({ skill }: { skill: SkillEntry }) {
+	if (!skill.lastUsedAt) return <>Never</>;
+	return (
+		<time dateTime={skill.lastUsedAt} title={absoluteTime(skill.lastUsedAt)}>
+			{relativeTime(skill.lastUsedAt)}
+		</time>
+	);
+}
+
+function SkillStatusChip({ skill }: { skill: SkillEntry }) {
+	if (!skill.lifecycleState) return null;
+	return (
+		<SkillChip tone={lifecycleTone(skill.lifecycleState)}>
+			{sentenceCase(skill.lifecycleState)}
+		</SkillChip>
+	);
+}
+
+function SkillRowActions({
 	skill,
-	executable,
-	tediNames = {},
-	catalogView = "reusable",
-	onDuplicate,
-	onRestore,
-	restoring = false,
-	selected,
-	onSelectedChange,
+	handlers,
 }: {
 	skill: SkillEntry;
-	/** Defined when the row can be ticked for a bulk archive. */
-	selected?: boolean;
-	onSelectedChange?: (skill: SkillEntry, selected: boolean) => void;
-	/** undefined = the workflow catalog has not resolved; render no execution chip. */
-	executable?: boolean;
-	tediNames?: Record<string, string>;
-	catalogView?: SkillsSearch["catalogView"];
-	/** Offered to people who may create skills. */
-	onDuplicate?: (skill: SkillEntry) => void;
-	/** Offered on archived rows to owners and admins. */
-	onRestore?: (skill: SkillEntry) => void;
-	restoring?: boolean;
+	handlers: SkillListHandlers;
+}) {
+	const params = { skillId: skill.id };
+	const archived = skill.lifecycleState === "archived";
+	const canArchive = !archived && handlers.onArchive;
+	const canRestore = archived && handlers.onRestore;
+	return (
+		<>
+			<DropdownMenuLinkItem
+				render={<OsRouterLink to="/skills/$skillId" params={params} />}
+			>
+				Open
+			</DropdownMenuLinkItem>
+			{skillExecutable(skill, handlers) && handlers.canRun && !archived ? (
+				<DropdownMenuLinkItem
+					render={
+						<OsRouterLink
+							to="/skills/$skillId"
+							params={params}
+							search={{ run: true }}
+						/>
+					}
+				>
+					Run
+				</DropdownMenuLinkItem>
+			) : null}
+			{handlers.onCopy ? (
+				<DropdownMenuItem onClick={() => handlers.onCopy?.(skill)}>
+					Copy
+				</DropdownMenuItem>
+			) : null}
+			{canArchive || canRestore ? <DropdownMenuSeparator /> : null}
+			{canArchive ? (
+				<DropdownMenuItem
+					variant="destructive"
+					onClick={() => handlers.onArchive?.(skill)}
+				>
+					Archive
+				</DropdownMenuItem>
+			) : null}
+			{canRestore ? (
+				<DropdownMenuItem
+					disabled={handlers.restoringId === skill.id}
+					onClick={() => handlers.onRestore?.(skill)}
+				>
+					{handlers.restoringId === skill.id ? "Restoring…" : "Restore"}
+				</DropdownMenuItem>
+			) : null}
+		</>
+	);
+}
+
+function skillColumns(handlers: SkillListHandlers): TableColumn<SkillEntry>[] {
+	return [
+		{
+			header: "Name",
+			cellClassName: "whitespace-normal",
+			accessor: (skill) => {
+				const blurb = skill.summary ?? skill.description;
+				return (
+					<span className="grid min-w-0 gap-0.5">
+						<Link
+							href={`/skills/${skill.id}`}
+							title={skillDetailLabel(skill)}
+							className="min-w-0 truncate font-medium text-kumo-strong"
+						>
+							{skillCatalogTitle(skill.title, handlers.catalogView)}
+						</Link>
+						{blurb ? (
+							<Text
+								as="span"
+								role="label"
+								tone="secondary"
+								className="line-clamp-1 max-w-md break-words"
+								title={blurb}
+							>
+								{blurb}
+							</Text>
+						) : null}
+					</span>
+				);
+			},
+		},
+		{
+			header: "Kind",
+			width: "8rem",
+			cellClassName: "text-kumo-subtle",
+			accessor: (skill) =>
+				skillKindLabel(skillExecutable(skill, handlers)) ?? "",
+		},
+		{
+			header: "Owner",
+			width: "10rem",
+			cellClassName: "text-kumo-subtle",
+			accessor: (skill) => skillOwnerLabel(skill, handlers.tediNames),
+		},
+		{
+			header: "Success rate",
+			width: "9.5rem",
+			accessor: (skill) => <SkillSuccessRate skill={skill} />,
+		},
+		{
+			header: "Last used",
+			width: "8.5rem",
+			cellClassName: "text-kumo-subtle",
+			accessor: (skill) => <SkillLastUsed skill={skill} />,
+		},
+		{
+			header: "Status",
+			width: "8rem",
+			accessor: (skill) => <SkillStatusChip skill={skill} />,
+		},
+	];
+}
+
+/** One skill on phones: the same name, facts, status and '⋯' menu as the table. */
+function SkillCollectionRow({
+	skill,
+	selectRow,
+	handlers,
+}: {
+	skill: SkillEntry;
+	selectRow: ReactNode;
+	handlers: SkillListHandlers;
 }) {
 	useOsFormattingPreferences();
-	const blurb = skill.summary ?? skill.description;
-	const owner = skillOwnerLabel(skill, tediNames);
-	const evidence = evidenceLabel(skill);
-	const lastUsed = skill.lastUsedAt ? (
-		<>
-			{" · last used "}
-			<time dateTime={skill.lastUsedAt} title={absoluteTime(skill.lastUsedAt)}>
-				{relativeTime(skill.lastUsedAt)}
-			</time>
-		</>
-	) : null;
+	const kind = skillKindLabel(skillExecutable(skill, handlers));
+	const rate = skillSuccessRate(skill);
 	return (
 		<li className="flex min-w-0 items-center">
-			{onSelectedChange && skill.lifecycleState !== "archived" ? (
-				<Checkbox
-					className="ms-3 shrink-0"
-					aria-label={`Select ${skill.title}`}
-					checked={selected === true}
-					onCheckedChange={(checked) => onSelectedChange(skill, checked)}
-				/>
+			{selectRow ? (
+				<span className="flex shrink-0 ps-3">{selectRow}</span>
 			) : null}
 			<Link
 				variant="collection"
 				href={`/skills/${skill.id}`}
 				title={skillDetailLabel(skill)}
-				className="flex min-h-16 w-full min-w-0 flex-1 items-start gap-3! px-4 py-3"
+				className="flex min-h-16 w-full min-w-0 flex-1 items-start gap-3! py-3 ps-4 pe-2"
 			>
-				<IconFrame aria-hidden>
-					<BookOpenText size={18} />
-				</IconFrame>
 				<span className="grid min-w-0 flex-1 gap-1">
-					<span className="flex min-w-0 items-center gap-2">
+					<span className="flex min-w-0 flex-wrap items-center gap-2">
 						<Text
 							as="strong"
 							role="body"
 							weight="medium"
 							className="min-w-0 truncate"
 						>
-							{skillCatalogTitle(skill.title, catalogView)}
+							{skillCatalogTitle(skill.title, handlers.catalogView)}
 						</Text>
-						{skill.lifecycleState ? (
-							<SkillChip tone={lifecycleTone(skill.lifecycleState)}>
-								{sentenceCase(skill.lifecycleState)}
-							</SkillChip>
-						) : null}
+						<SkillStatusChip skill={skill} />
 					</span>
 					<Text
 						as="span"
 						role="label"
 						tone="secondary"
-						className="max-sm:wrap-anywhere"
+						className="wrap-anywhere"
 						data-row-summary
 					>
-						{executable !== undefined
-							? `${executable ? "Runs a script" : "Instructions"} · `
-							: null}
-						{owner} · {evidence}
-						{lastUsed}
+						{kind ? `${kind} · ` : null}
+						{skillOwnerLabel(skill, handlers.tediNames)} ·{" "}
+						{rate === null ? "no runs yet" : `${formatPercent(rate)} succeeded`}
+						{" · last used "}
+						<SkillLastUsed skill={skill} />
 					</Text>
-					{blurb ? (
-						<Text
-							as="span"
-							role="label"
-							tone="secondary"
-							className="truncate max-sm:hidden"
-							title={blurb}
-						>
-							{blurb}
-						</Text>
-					) : null}
 				</span>
-				<CaretRight
-					size={14}
-					aria-hidden
-					className="shrink-0 self-center text-kumo-subtle"
-				/>
 			</Link>
-			{onRestore && skill.lifecycleState === "archived" ? (
-				<Button
-					variant="outline"
-					size="sm"
-					className="me-2 shrink-0"
-					aria-label={`Restore ${skill.title}`}
-					disabled={restoring}
-					onClick={() => onRestore(skill)}
-				>
-					<ArrowCounterClockwise size={14} />{" "}
-					{restoring ? "Restoring…" : "Restore"}
-				</Button>
-			) : null}
-			{onDuplicate ? (
-				<Button
-					variant="ghost"
-					size="icon"
-					className="me-2 shrink-0"
-					aria-label={`Duplicate ${skill.title}`}
-					title="Duplicate skill"
-					onClick={() => onDuplicate(skill)}
-				>
-					<Copy size={16} />
-				</Button>
-			) : null}
+			<span className="shrink-0 pe-2">
+				<RowActionsMenu label={`Actions for ${skill.title}`}>
+					<SkillRowActions skill={skill} handlers={handlers} />
+				</RowActionsMenu>
+			</span>
 		</li>
 	);
 }
@@ -585,98 +680,138 @@ function SkillsEmpty() {
 	);
 }
 
-function SkillCatalogTree({
+function SkillTable({
 	entries,
-	executableIds,
-	executableResolved,
-	tediNames,
-	catalogView = "reusable",
-	onDuplicate,
-	onRestore,
-	restoringId = null,
-	selectedIds,
-	onSelectedChange,
+	handlers,
+	selectable,
+	label,
 }: {
-	selectedIds?: ReadonlyMap<string, string>;
-	onSelectedChange?: (skill: SkillEntry, selected: boolean) => void;
-	entries: readonly SkillEntry[];
-	executableIds: ReadonlySet<string>;
-	executableResolved: boolean;
-	tediNames: Record<string, string>;
-	catalogView?: SkillsSearch["catalogView"];
-	onDuplicate?: (skill: SkillEntry) => void;
-	onRestore?: (skill: SkillEntry) => void;
-	restoringId?: string | null;
+	entries: SkillEntry[];
+	handlers: SkillListHandlers;
+	/** Owners and admins can tick rows to archive them together. */
+	selectable: boolean;
+	label: string;
 }) {
-	const root = useMemo(() => buildSkillCatalogTree(entries), [entries]);
-	const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(
-		() => new Set(),
+	return (
+		<DataTable
+			data={entries}
+			columns={skillColumns(handlers)}
+			rowKey={(skill) => skill.id}
+			scrollLabel={label}
+			rowActions={(skill) => (
+				<SkillRowActions skill={skill} handlers={handlers} />
+			)}
+			rowActionsLabel={(skill) => `Actions for ${skill.title}`}
+			selection={
+				selectable
+					? {
+							getRowId: (skill) => skill.id,
+							rowLabel: (skill) => skill.title,
+							actions: (rows) => (
+								<ArchiveSelectedSkills
+									selected={
+										new Map(
+											rows
+												.filter((skill) => skill.lifecycleState !== "archived")
+												.map((skill) => [skill.id, skill.title]),
+										)
+									}
+									onDone={() => undefined}
+								/>
+							),
+						}
+					: undefined
+			}
+			collectionItem={(skill, _index, selectRow) => (
+				<SkillCollectionRow
+					skill={skill}
+					selectRow={selectRow}
+					handlers={handlers}
+				/>
+			)}
+			collectionLabel={label}
+		/>
 	);
-	const countSkills = (node: SkillCatalogNode): number =>
-		node.skills.length +
-		node.children.reduce((sum, child) => sum + countSkills(child), 0);
-	const renderNode = (node: SkillCatalogNode): ReactNode => {
-		const content = (
-			<div className="grid min-w-0 gap-tedix-section">
-				{node.skills.length > 0 ? (
-					<Collection>
-						{node.skills.map((skill) => (
-							<SkillRow
-								key={skill.id}
-								skill={skill}
-								executable={
-									executableResolved ? executableIds.has(skill.id) : undefined
-								}
-								tediNames={tediNames}
-								catalogView={catalogView}
-								onDuplicate={onDuplicate}
-								onRestore={onRestore}
-								restoring={restoringId === skill.id}
-								selected={selectedIds?.has(skill.id)}
-								onSelectedChange={onSelectedChange}
-							/>
-						))}
-					</Collection>
-				) : null}
-				{node.children.map(renderNode)}
-			</div>
-		);
-		if (!node.path) return content;
-		const path = node.path;
-		const open = !closedFolders.has(path);
-		const count = countSkills(node);
-		return (
-			<Collapsible
-				key={path}
-				data-folder-path={path}
-				className="grid min-w-0 gap-3"
-				open={open}
-				onOpenChange={(nextOpen) => {
-					setClosedFolders((previous) => {
-						const next = new Set(previous);
-						if (nextOpen) next.delete(path);
-						else next.add(path);
-						return next;
-					});
-				}}
-			>
-				<CollapsibleTrigger className="w-full gap-2 text-kumo-default">
-					<CaretRight
-						size={16}
-						aria-hidden
-						className={open ? "rotate-90 shrink-0" : "shrink-0"}
-					/>
-					<FolderOpen size={16} aria-hidden className="shrink-0" />
-					<span className="min-w-0 wrap-anywhere">{humanize(node.name)}</span>
-					<span className="ms-auto shrink-0 text-kumo-subtle type-tedix-label tabular-nums">
-						{formatCount(count)} {count === 1 ? "skill" : "skills"}
-					</span>
-				</CollapsibleTrigger>
-				<CollapsibleContent>{content}</CollapsibleContent>
-			</Collapsible>
-		);
-	};
-	return renderNode(root);
+}
+
+type SkillFolderGroup = { path: string | null; skills: SkillEntry[] };
+
+/**
+ * Group the current page by folder. Folder paths are presentation metadata
+ * only; the skill slug remains untouched. Skills outside a folder come last.
+ */
+export function groupSkillsByFolder(
+	entries: readonly SkillEntry[],
+): SkillFolderGroup[] {
+	const groups = new Map<string | null, SkillEntry[]>();
+	for (const skill of entries) {
+		const path = skill.folderPath || null;
+		const group = groups.get(path);
+		if (group) group.push(skill);
+		else groups.set(path, [skill]);
+	}
+	return [...groups.entries()]
+		.map(([path, skills]) => ({ path, skills }))
+		.sort((left, right) => {
+			if (left.path === right.path) return 0;
+			if (left.path === null) return 1;
+			if (right.path === null) return -1;
+			return left.path.localeCompare(right.path);
+		});
+}
+
+function folderLabel(path: string | null): string {
+	if (!path) return "Not in a folder";
+	return path
+		.split("/")
+		.map((segment) => humanize(segment))
+		.join(" / ");
+}
+
+function SkillFolderGroups({
+	entries,
+	handlers,
+	selectable,
+}: {
+	entries: readonly SkillEntry[];
+	handlers: SkillListHandlers;
+	selectable: boolean;
+}) {
+	const groups = useMemo(() => groupSkillsByFolder(entries), [entries]);
+	return (
+		<div className="grid min-w-0 gap-tedix-section">
+			{groups.map((group) => {
+				const label = folderLabel(group.path);
+				return (
+					<section
+						key={group.path ?? ""}
+						aria-label={label}
+						data-folder-path={group.path ?? undefined}
+						className="grid min-w-0 gap-2"
+					>
+						<Text
+							as="h2"
+							role="label"
+							weight="medium"
+							className="flex items-center gap-2"
+						>
+							<FolderOpen size={16} aria-hidden className="shrink-0" />
+							<span className="min-w-0 wrap-anywhere">{label}</span>
+							<span className="text-kumo-subtle tabular-nums">
+								{formatCount(group.skills.length)}
+							</span>
+						</Text>
+						<SkillTable
+							entries={group.skills}
+							handlers={handlers}
+							selectable={selectable}
+							label={`Skills in ${label}`}
+						/>
+					</section>
+				);
+			})}
+		</div>
+	);
 }
 
 function WorkflowRow({
@@ -820,23 +955,26 @@ export function SkillsPage({
 	const context = useOsOperationalContext().data;
 	const role = context?.authority.role;
 	const canRestore = role === "owner" || role === "admin";
-	const sections = SKILLS_SECTIONS.filter(({ id }) => {
-		if (id === "coverage") return canRestore;
-		if (id === "low-quality") return canManage;
-		return true;
-	});
+	const sections = SKILLS_SECTIONS.filter(
+		({ id }) => id !== "coverage" || canRestore,
+	);
 	const section = sections.some(({ id }) => id === search.section)
 		? search.section
 		: "skills";
+	const lowQuality =
+		section === "skills" && search.filter === "low-quality" && canManage;
+	const listFilter: SkillListFilter = lowQuality
+		? "low-quality"
+		: search.showArchived
+			? "archived"
+			: "current";
 	const queryClient = useQueryClient();
 	const restore = useMutation({
 		mutationFn: (skill: SkillEntry) => osApi.skills.restore({ id: skill.id }),
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() }),
 	});
-	const [selectedSkills, setSelectedSkills] = useState<
-		ReadonlyMap<string, string>
-	>(() => new Map());
+	const [archiving, setArchiving] = useState<SkillEntry | null>(null);
 	const [showImport, setShowImport] = useState(false);
 	const [duplicating, setDuplicating] = useState<SkillEntry | null>(null);
 	useSkillsWebMcpTools();
@@ -853,7 +991,7 @@ export function SkillsPage({
 			excludeImprovements: true,
 			catalogView: search.catalogView,
 		}),
-		enabled: section === "skills",
+		enabled: section === "skills" && !lowQuality,
 	});
 	const archived = useQuery({
 		...skillCatalogQueryOptions({
@@ -864,7 +1002,7 @@ export function SkillsPage({
 			excludeImprovements: true,
 			catalogView: search.catalogView,
 		}),
-		enabled: section === "skills",
+		enabled: section === "skills" && !lowQuality,
 	});
 	const linkageDefinitions = useQuery({
 		...workflowDefinitionsQueryOptions({
@@ -916,31 +1054,18 @@ export function SkillsPage({
 	}, [schedules.data]);
 
 	const skillEntries = skills.data?.entries ?? [];
-	const readySkills =
-		search.catalogView === "reusable" ? skillEntries.filter(isReadySkill) : [];
-	const otherSkills = readySkills.length
-		? skillEntries.filter((skill) => !isReadySkill(skill))
-		: skillEntries;
-	const catalogTreeProps = {
+	const listHandlers: SkillListHandlers = {
 		executableIds,
 		executableResolved: Boolean(linkageDefinitions.data),
 		tediNames,
 		catalogView: search.catalogView,
-		onDuplicate: canManage ? setDuplicating : undefined,
+		canRun: canManage,
+		onCopy: canManage ? setDuplicating : undefined,
+		onArchive: canRestore ? setArchiving : undefined,
 		onRestore: canRestore
 			? (skill: SkillEntry) => restore.mutate(skill)
 			: undefined,
 		restoringId: restore.isPending ? restore.variables.id : null,
-		selectedIds: canRestore ? selectedSkills : undefined,
-		onSelectedChange: canRestore
-			? (skill: SkillEntry, selected: boolean) =>
-					setSelectedSkills((previous) => {
-						const next = new Map(previous);
-						if (selected) next.set(skill.id, skill.title);
-						else next.delete(skill.id);
-						return next;
-					})
-			: undefined,
 	};
 	const workflowDefinitions = definitions.data?.definitions ?? [];
 	const searchLabel = `Search ${section}`;
@@ -953,19 +1078,12 @@ export function SkillsPage({
 
 	return (
 		<PageShell
-			width="lg"
-			above={<CapabilityNavigation active="skills" />}
+			width="xl"
 			title={surface.label}
 			description="Reusable instructions and scheduled automations your tedis can run."
 			actions={
 				canManage && section === "skills" ? (
 					<>
-						{canRestore ? (
-							<ArchiveSelectedSkills
-								selected={selectedSkills}
-								onDone={() => setSelectedSkills(new Map())}
-							/>
-						) : null}
 						<Button variant="outline" onClick={() => setShowImport(true)}>
 							<UploadSimple size={14} /> Import bundle
 						</Button>
@@ -989,67 +1107,101 @@ export function SkillsPage({
 				/>
 			}
 		>
-			{section === "skills" ? <SkillPortfolioBalance /> : null}
+			{section === "skills" && !lowQuality ? <SkillPortfolioBalance /> : null}
 			<ListLayout
 				toolbarProps={{
 					className:
 						"flex-row flex-wrap items-center justify-between lg:flex-wrap",
 				}}
 				toolbar={
-					section === "coverage" || section === "low-quality" ? undefined : (
+					section === "coverage" ? undefined : (
 						<>
-							<SearchInput
-								aria-label={searchLabel}
-								placeholder={`Search ${section} by name or purpose…`}
-								containerClassName="w-full sm:w-md"
-								value={search.q}
-								onChange={(event) =>
-									onSearchChange({ q: event.target.value, page: 1 })
-								}
-								trailing={
-									resultCount == null ? undefined : (
-										<span
-											aria-label={`${resultCount} results`}
-											className="whitespace-nowrap text-kumo-subtle type-tedix-label"
-										>
-											{formatCount(resultCount)} results
-										</span>
-									)
-								}
-							/>
+							{lowQuality ? null : (
+								<SearchInput
+									aria-label={searchLabel}
+									placeholder={`Search ${section} by name or purpose…`}
+									containerClassName="w-full sm:w-md"
+									value={search.q}
+									onChange={(event) =>
+										onSearchChange({ q: event.target.value, page: 1 })
+									}
+									trailing={
+										resultCount == null ? undefined : (
+											<span
+												aria-label={`${resultCount} results`}
+												className="whitespace-nowrap text-kumo-subtle type-tedix-label"
+											>
+												{formatCount(resultCount)} results
+											</span>
+										)
+									}
+								/>
+							)}
 							{section === "skills" ? (
-								<>
+								<span className="flex flex-wrap items-center gap-2">
+									{lowQuality ? null : (
+										<KumoSelect
+											aria-label="Skill type"
+											className="max-w-52"
+											value={search.catalogView}
+											renderValue={(view) => CATALOG_VIEW_LABELS[view]}
+											onValueChange={(catalogView) => {
+												if (catalogView)
+													onSearchChange({ catalogView, page: 1 });
+											}}
+										>
+											{SKILL_CATALOG_VIEWS.map((view) => (
+												<KumoSelect.Option key={view} value={view}>
+													{CATALOG_VIEW_LABELS[view]}
+												</KumoSelect.Option>
+											))}
+										</KumoSelect>
+									)}
 									<KumoSelect
-										aria-label="Skill type"
-										className="max-w-52"
-										value={search.catalogView}
-										renderValue={(view) => CATALOG_VIEW_LABELS[view]}
-										onValueChange={(catalogView) => {
-											if (catalogView) onSearchChange({ catalogView, page: 1 });
+										aria-label="Show"
+										className="max-w-56"
+										value={listFilter}
+										renderValue={(filter) =>
+											filter === "archived" && archived.data
+												? `${SKILL_LIST_FILTER_LABELS.archived} (${formatCount(archived.data.total)})`
+												: SKILL_LIST_FILTER_LABELS[filter]
+										}
+										onValueChange={(filter) => {
+											if (!filter) return;
+											onSearchChange({
+												filter:
+													filter === "low-quality" ? "low-quality" : "all",
+												showArchived: filter === "archived",
+												page: 1,
+											});
 										}}
 									>
-										{SKILL_CATALOG_VIEWS.map((view) => (
-											<KumoSelect.Option key={view} value={view}>
-												{CATALOG_VIEW_LABELS[view]}
+										{SKILL_LIST_FILTER_OPTIONS.filter(
+											(filter) => filter !== "low-quality" || canManage,
+										).map((filter) => (
+											<KumoSelect.Option key={filter} value={filter}>
+												{SKILL_LIST_FILTER_LABELS[filter]}
 											</KumoSelect.Option>
 										))}
 									</KumoSelect>
-									<Button
-										variant="ghost"
-										size="sm"
-										className="shrink-0"
-										aria-pressed={search.showArchived}
-										onClick={() =>
-											onSearchChange({
-												showArchived: !search.showArchived,
-												page: 1,
-											})
-										}
-									>
-										{search.showArchived ? "Hide archived" : "Show archived"}
-										{archived.data ? ` (${archived.data.total})` : ""}
-									</Button>
-								</>
+									{lowQuality ? null : (
+										<KumoSelect
+											aria-label="Group by"
+											className="max-w-48"
+											value={search.groupBy}
+											renderValue={(groupBy) => SKILL_GROUPING_LABELS[groupBy]}
+											onValueChange={(groupBy) => {
+												if (groupBy) onSearchChange({ groupBy });
+											}}
+										>
+											{SKILL_GROUPINGS.map((groupBy) => (
+												<KumoSelect.Option key={groupBy} value={groupBy}>
+													{SKILL_GROUPING_LABELS[groupBy]}
+												</KumoSelect.Option>
+											))}
+										</KumoSelect>
+									)}
+								</span>
 							) : null}
 						</>
 					)
@@ -1066,65 +1218,70 @@ export function SkillsPage({
 								)}
 							</Text>
 						) : null}
-						<SkillPromotionCandidates />
-						<ListState
-							query={skills}
-							label="skills"
-							isEmpty={skillEntries.length === 0}
-							empty={
-								search.q || search.catalogView !== "reusable" ? (
-									<ListEmpty
-										title="No matching skills"
-										description="Try another search, or show every skill."
+						{lowQuality ? (
+							context ? (
+								<WorkspaceAppRenderer
+									manifest={{
+										entry: SKILL_LOW_QUALITY_ENTRY,
+										capabilities: [],
+										config: { organizationId: context.organization.id },
+									}}
+								/>
+							) : null
+						) : (
+							<>
+								<SkillPromotionCandidates />
+								<ListState
+									query={skills}
+									label="skills"
+									isEmpty={skillEntries.length === 0}
+									empty={
+										search.q || search.catalogView !== "reusable" ? (
+											<ListEmpty
+												title="No matching skills"
+												description="Try another search, or show every skill."
+											/>
+										) : (
+											<SkillsEmpty />
+										)
+									}
+								>
+									{search.groupBy === "folder" ? (
+										<SkillFolderGroups
+											key={JSON.stringify(search)}
+											entries={skillEntries}
+											handlers={listHandlers}
+											selectable={canRestore}
+										/>
+									) : (
+										<SkillTable
+											key={JSON.stringify(search)}
+											entries={skillEntries}
+											handlers={listHandlers}
+											selectable={canRestore}
+											label="Skills"
+										/>
+									)}
+									<SkillsPagination
+										total={skills.data?.total ?? 0}
+										search={search}
+										onSearchChange={onSearchChange}
 									/>
-								) : (
-									<SkillsEmpty />
-								)
-							}
-						>
-							{readySkills.length > 0 && (
-								<SkillCatalogTree entries={readySkills} {...catalogTreeProps} />
-							)}
-							{otherSkills.length > 0 && (
-								<>
-									{readySkills.length > 0 && (
-										<Text as="h2" role="section">
-											Other skills
+								</ListState>
+								{linkageDefinitions.isError &&
+									skills.data &&
+									skillEntries.length > 0 && (
+										<Text role="body" tone="secondary" className="m-0">
+											Automation details are unavailable right now — skills are
+											listed without their kind.
 										</Text>
 									)}
-									<SkillCatalogTree
-										entries={otherSkills}
-										{...catalogTreeProps}
-									/>
-								</>
-							)}
-							<SkillsPagination
-								total={skills.data?.total ?? 0}
-								search={search}
-								onSearchChange={onSearchChange}
-							/>
-						</ListState>
-						{linkageDefinitions.isError &&
-							skills.data &&
-							skillEntries.length > 0 && (
-								<Text role="body" tone="secondary" className="m-0">
-									Automation details are unavailable right now — skills are
-									listed without their execution badges.
-								</Text>
-							)}
+							</>
+						)}
 					</PageSection>
 				) : null}
 
 				{section === "coverage" ? <SkillToolCoverage /> : null}
-				{section === "low-quality" && context ? (
-					<WorkspaceAppRenderer
-						manifest={{
-							entry: SKILL_LOW_QUALITY_ENTRY,
-							capabilities: [],
-							config: { organizationId: context.organization.id },
-						}}
-					/>
-				) : null}
 
 				{section === "triggers" ? (
 					<TriggersPanel
@@ -1185,6 +1342,13 @@ export function SkillsPage({
 			{showImport ? (
 				<SkillBundleImportDialog onClose={() => setShowImport(false)} />
 			) : null}
+			<ArchiveSkillsDialog
+				selected={new Map(archiving ? [[archiving.id, archiving.title]] : [])}
+				open={archiving !== null}
+				onOpenChange={(open) => {
+					if (!open) setArchiving(null);
+				}}
+			/>
 			{duplicating ? (
 				<SkillDuplicateDialog
 					skillId={duplicating.id}

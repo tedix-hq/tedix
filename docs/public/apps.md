@@ -31,9 +31,9 @@ organization; connecting an account gives it access to a provider such as Notion
 
 1. On **Installed apps**, select **Needs setup** to find apps waiting for an
    account. Choose **Connect** beside the app.
-2. On **Accounts**, check whose account you’re connecting. **Only you** is
-   for your personal connection. Use **Organization** if you’re authorized to
-   connect a shared account. Select **Connect** beside the provider.
+2. On **Connections**, check whose account you’re connecting. The **Only
+   you** tab is for your personal connection. Use the **Organization** tab if
+   you’re authorized to connect a shared account. Select **Connect** beside the provider.
 3. Follow the provider’s setup prompts. If asked to sign in, check the account
    and review the requested permissions before granting access. Return to
    **Installed apps** and open the app by name. **Overview → App lifecycle**

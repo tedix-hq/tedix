@@ -6,10 +6,11 @@ export const SKILLS_SECTION_IDS = [
 	"triggers",
 	"workflows",
 	"coverage",
-	"low-quality",
 ] as const;
 export const SKILLS_PAGE_SIZE = 20;
 export const SKILL_CATALOG_VIEWS = ["reusable", "lessons", "scripts"] as const;
+export const SKILL_LIST_FILTERS = ["all", "low-quality"] as const;
+export const SKILL_GROUPINGS = ["none", "folder"] as const;
 export type SkillsSection = (typeof SKILLS_SECTION_IDS)[number];
 
 export const SKILLS_SECTIONS: readonly { id: SkillsSection; label: string }[] =
@@ -18,7 +19,6 @@ export const SKILLS_SECTIONS: readonly { id: SkillsSection; label: string }[] =
 		{ id: "triggers", label: "Triggers" },
 		{ id: "workflows", label: "Automations" },
 		{ id: "coverage", label: "Tool coverage" },
-		{ id: "low-quality", label: "Low-quality skills" },
 	];
 
 export const skillsSearchSchema = z.object({
@@ -27,6 +27,8 @@ export const skillsSearchSchema = z.object({
 	page: z.catch(z.int().check(z.minimum(1)), 1),
 	showArchived: z.catch(z.boolean(), false),
 	catalogView: z.catch(z.enum(SKILL_CATALOG_VIEWS), "reusable"),
+	filter: z.catch(z.enum(SKILL_LIST_FILTERS), "all"),
+	groupBy: z.catch(z.enum(SKILL_GROUPINGS), "none"),
 });
 
 export type SkillsSearch = z.infer<typeof skillsSearchSchema>;

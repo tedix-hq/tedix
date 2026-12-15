@@ -1,4 +1,3 @@
-import { CapabilityNavigation } from "@/components/capability-navigation";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import type { AppListItem } from "@tedix/api-contract/schemas/app";
 import { AppWindow, MagnifyingGlass, Plugs } from "@phosphor-icons/react";
@@ -11,7 +10,7 @@ import {
 	LayerCardPrimary,
 	LayerCardSecondary,
 } from "@/components/kumo/layer-card";
-import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SectionTitle } from "@/components/kumo/page";
 import { SearchInput } from "@/components/kumo/search-input";
 import { ListEmpty, ListState } from "@/components/list-state";
@@ -105,7 +104,6 @@ export function AppsPage({
 		<PageShell
 			className="max-sm:gap-5"
 			divided
-			above={<CapabilityNavigation active="installed" />}
 			title="Installed apps"
 			description="Connect accounts and manage the tools your organization uses."
 			actions={
@@ -150,23 +148,22 @@ export function AppsPage({
 						apps.data &&
 						installedApps.length > 0 && (
 							<>
-								<Tabs
+								<SegmentedControl
+									ariaLabel="Filter installed apps"
 									value={filter}
-									onValueChange={(value) => changeFilter(value as AppFilter)}
-								>
-									<TabsList aria-label="Filter installed apps" variant="filter">
-										{APP_FILTERS.map(({ value, label }) => (
-											<TabsTrigger key={value} value={value} className="group">
-												<span className="flex items-center gap-1.5">
-													{label}
-													<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
-														{formatCount(rowsByFilter[value].length)}
-													</span>
+									onValueChange={changeFilter}
+									options={APP_FILTERS.map(({ value, label }) => ({
+										value,
+										label: (
+											<span className="flex items-center gap-1.5">
+												{label}
+												<span className="tabular-nums text-kumo-subtle">
+													{formatCount(rowsByFilter[value].length)}
 												</span>
-											</TabsTrigger>
-										))}
-									</TabsList>
-								</Tabs>
+											</span>
+										),
+									}))}
+								/>
 								<SearchInput
 									containerClassName="w-full lg:w-64 lg:shrink-0"
 									aria-label="Search installed apps"

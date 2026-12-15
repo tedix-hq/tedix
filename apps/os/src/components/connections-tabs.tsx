@@ -1,40 +1,56 @@
+import { useNavigate } from "@tanstack/react-router";
+import { KumoSelect } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
-import type {
-	AdminConnectionsSearch,
-	ConnectionStatusFilter,
-} from "@/lib/admin-connections-search";
+import type { ConnectionStatusFilter } from "@/lib/admin-connections-search";
 
-export function ConnectionsViewTabs({
+export type ConnectionsTab = "organization" | "personal" | "access";
+
+const CONNECTIONS_TABS: readonly { value: ConnectionsTab; label: string }[] = [
+	{ value: "organization", label: "Organization" },
+	{ value: "personal", label: "Only you" },
+	{ value: "access", label: "Account access" },
+];
+
+/**
+ * The one tab bar on Connections: the organization's accounts, your own,
+ * and who may use each account. Each tab keeps its existing address.
+ */
+export function ConnectionsTabs({
 	value,
-	onChange,
+	tabs,
 }: {
-	value: AdminConnectionsSearch["view"];
-	onChange: (view: AdminConnectionsSearch["view"]) => void;
+	value: ConnectionsTab;
+	tabs: readonly ConnectionsTab[];
 }) {
+	const navigate = useNavigate();
+	if (tabs.length < 2) return null;
 	return (
 		<KumoTabs
 			className="min-w-0"
-			value={value ?? "accounts"}
-			onValueChange={(next) => onChange(next as AdminConnectionsSearch["view"])}
-			aria-label="Connections view"
-			size="sm"
-			tabs={[
-				{
-					value: "accounts",
-					label: "Accounts",
-					className: "type-tedix-control",
-				},
-				{
-					value: "access",
-					label: "Account access",
-					className: "type-tedix-control",
-				},
-			]}
+			value={value}
+			onValueChange={(next) => {
+				if (next === "personal") void navigate({ to: "/account/connections" });
+				else
+					void navigate({
+						to: "/admin/connections",
+						search: next === "access" ? { view: "access" } : {},
+					});
+			}}
+			aria-label="Connections sections"
+			tabs={CONNECTIONS_TABS.filter((tab) => tabs.includes(tab.value))}
 		/>
 	);
 }
 
-export function ConnectionStatusTabs({
+const STATUS_LABELS: Partial<Record<ConnectionStatusFilter, string>> = {
+	all: "All accounts",
+	attention: "Needs attention",
+	used: "In use",
+	unused: "Unused",
+};
+const STATUS_OPTIONS = ["all", "attention", "used", "unused"] as const;
+
+export function ConnectionStatusSelect({
 	value,
 	onChange,
 }: {
@@ -42,22 +58,20 @@ export function ConnectionStatusTabs({
 	onChange: (status: ConnectionStatusFilter) => void;
 }) {
 	return (
-		<KumoTabs
-			className="min-w-0"
-			value={value}
-			onValueChange={(next) => onChange(next as ConnectionStatusFilter)}
+		<KumoSelect
 			aria-label="Account status"
-			size="sm"
-			tabs={[
-				{ value: "all", label: "All", className: "type-tedix-control" },
-				{
-					value: "attention",
-					label: "Needs attention",
-					className: "type-tedix-control",
-				},
-				{ value: "used", label: "In use", className: "type-tedix-control" },
-				{ value: "unused", label: "Unused", className: "type-tedix-control" },
-			]}
-		/>
+			className="w-full sm:w-44"
+			value={value}
+			renderValue={(status) => STATUS_LABELS[status] ?? STATUS_LABELS.all}
+			onValueChange={(status) => {
+				if (status) onChange(status);
+			}}
+		>
+			{STATUS_OPTIONS.map((status) => (
+				<KumoSelect.Option key={status} value={status}>
+					{STATUS_LABELS[status]}
+				</KumoSelect.Option>
+			))}
+		</KumoSelect>
 	);
 }

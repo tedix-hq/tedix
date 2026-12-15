@@ -1,5 +1,5 @@
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { AccountActions, PrimaryAction } from "@/components/account-actions";
 import { AccountDetails } from "@/components/account-details";
 import {
@@ -38,7 +38,7 @@ function listNames(names: readonly string[], max = 3): string {
 	return `${names.slice(0, max).join(", ")} and ${names.length - max} more`;
 }
 
-function usedByLine(group: AccountGroup): string {
+export function usedByLine(group: AccountGroup): string {
 	const references = group.accounts.flatMap((row) => row.references);
 	const names = appNames(references);
 	if (names.length) return `Used by ${listNames(names)}`;
@@ -78,11 +78,41 @@ export function AvailableRow({
 	);
 }
 
-export function AccountGroupRow({
+function accountUsage(row: ConnectionInventoryRow): string | null {
+	const count = new Set(row.references.map((reference) => reference.appId))
+		.size;
+	if (row.referencesComplete) return `${count} ${count === 1 ? "app" : "apps"}`;
+	return count ? `${count}+ apps` : null;
+}
+
+export function AccountUsage({ row }: { row: ConnectionInventoryRow }) {
+	const usage = accountUsage(row);
+	return usage ? (
+		<>
+			<span className="max-sm:sr-only">Used by </span>
+			{usage}
+		</>
+	) : (
+		<span title="App usage unknown">Unknown</span>
+	);
+}
+
+/**
+ * Opens one account's details in a side panel; the list stays visible.
+ * `children` is the visible label of the opening button.
+ */
+export function AccountDetailsButton({
 	group,
 	row,
+	className,
+	children,
 	...props
-}: AccountListProps & { group: AccountGroup; row: ConnectionInventoryRow }) {
+}: AccountListProps & {
+	group: AccountGroup;
+	row: ConnectionInventoryRow;
+	className?: string;
+	children: ReactNode;
+}) {
 	const [open, setOpen] = useState(false);
 	const [selectedId, setSelectedId] = useState(row.connectionInstanceId ?? "");
 	const trigger = useRef<HTMLButtonElement>(null);
@@ -90,29 +120,19 @@ export function AccountGroupRow({
 	const name = friendlyProviderName(provider);
 	const label = accountLabel(row);
 	const status = accountStatus(row);
-	const count = new Set(row.references.map((reference) => reference.appId))
-		.size;
-	const usage = row.referencesComplete
-		? `${count} ${count === 1 ? "app" : "apps"}`
-		: count
-			? `${count}+ apps`
-			: null;
+	const usage = accountUsage(row);
 	const selected =
 		accounts.find(
 			(account) => (account.connectionInstanceId ?? "") === selectedId,
 		) ?? row;
 
 	return (
-		<li
-			data-account-group={provider.appId}
-			data-account-row={row.connectionInstanceId ?? "default"}
-			className="flex items-center gap-1 p-1 sm:gap-2"
-		>
+		<>
 			<Button
 				ref={trigger}
 				variant="ghost"
 				multiline
-				className="min-w-0 flex-1 justify-start gap-1.5 px-1.5 sm:gap-3 sm:px-2"
+				className={className}
 				aria-label={
 					accounts.length > 1 ? `${name} ${label} details` : `${name} details`
 				}
@@ -124,33 +144,8 @@ export function AccountGroupRow({
 					setOpen(true);
 				}}
 			>
-				<span className="shrink-0">
-					<ProviderLogo provider={provider} className="max-sm:size-5" />
-				</span>
-				<span className="flex min-w-0 flex-1 items-baseline gap-1.5 sm:gap-3">
-					<span className="min-w-0 shrink-0 truncate max-w-[60%]" title={name}>
-						{name}
-					</span>
-					<span
-						className="min-w-0 truncate font-normal text-kumo-subtle type-tedix-label"
-						title={label}
-					>
-						{label}
-					</span>
-				</span>
-				<StatusLine status={status} compact />
-				<span className="shrink-0 whitespace-nowrap font-normal text-kumo-subtle type-tedix-caption sm:min-w-24 sm:text-right">
-					{usage ? (
-						<>
-							<span className="max-sm:sr-only">Used by </span>
-							{usage}
-						</>
-					) : (
-						<span title="App usage unknown">Unknown</span>
-					)}
-				</span>
+				{children}
 			</Button>
-			<AccountActions row={row} status={status} props={props} />
 			<Sheet open={open} onOpenChange={setOpen}>
 				<SheetContent size="lg" finalFocus={trigger}>
 					<SheetHeader className="border-b border-kumo-line pe-16 sm:pe-16">
@@ -210,6 +205,65 @@ export function AccountGroupRow({
 					</div>
 				</SheetContent>
 			</Sheet>
+		</>
+	);
+}
+
+/** The account's name and label, as the opening button shows them. */
+export function AccountName({
+	group,
+	row,
+}: {
+	group: AccountGroup;
+	row: ConnectionInventoryRow;
+}) {
+	const name = friendlyProviderName(group.provider);
+	const label = accountLabel(row);
+	return (
+		<>
+			<span className="shrink-0">
+				<ProviderLogo provider={group.provider} className="max-sm:size-5" />
+			</span>
+			<span className="flex min-w-0 flex-1 items-baseline gap-1.5 sm:gap-3">
+				<span className="min-w-0 shrink-0 truncate max-w-[60%]" title={name}>
+					{name}
+				</span>
+				<span
+					className="min-w-0 truncate font-normal text-kumo-subtle type-tedix-label"
+					title={label}
+				>
+					{label}
+				</span>
+			</span>
+		</>
+	);
+}
+
+/** One connected account on phones: the same name, status, usage and menu as the table. */
+export function AccountGroupRow({
+	group,
+	row,
+	...props
+}: AccountListProps & { group: AccountGroup; row: ConnectionInventoryRow }) {
+	return (
+		<li
+			data-account-group={group.provider.appId}
+			data-account-row={row.connectionInstanceId ?? "default"}
+			className="flex items-center gap-1 p-1 sm:gap-2"
+		>
+			<AccountDetailsButton
+				{...props}
+				group={group}
+				row={row}
+				className="min-w-0 flex-1 justify-start gap-1.5 px-1.5 sm:gap-3 sm:px-2"
+			>
+				<AccountName group={group} row={row} />
+				<StatusLine status={accountStatus(row)} compact />
+				<span className="shrink-0 whitespace-nowrap font-normal text-kumo-subtle type-tedix-caption sm:min-w-24 sm:text-right">
+					<AccountUsage row={row} />
+				</span>
+			</AccountDetailsButton>
+			<AccountActions row={row} status={accountStatus(row)} props={props} />
 		</li>
 	);
 }

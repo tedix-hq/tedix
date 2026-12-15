@@ -18,7 +18,6 @@ import {
 	Gauge,
 	Key,
 	PlugsConnected,
-	UserCircle,
 	Path,
 	ShieldCheck,
 } from "@phosphor-icons/react";
@@ -101,7 +100,6 @@ function settingsGroups({
 				settingsItem("preferences", GearSix),
 				settingsItem("notifications", Bell),
 				settingsItem("organizations", Buildings),
-				pageItem("/account/connections", UserCircle),
 			],
 		},
 		{
@@ -133,10 +131,7 @@ function settingsGroups({
 		{
 			label: "Connections",
 			items: [
-				...admin(
-					pageItem("/admin/connections", PlugsConnected),
-					pageItem("/admin/api-keys", Key),
-				),
+				...admin(pageItem("/admin/api-keys", Key)),
 				settingsItem("connected-agents", PlugsConnected),
 			],
 		},
@@ -158,8 +153,7 @@ export function isOsSettingsPath(pathname: string): boolean {
 	const path = pathname.replace(/\/$/, "");
 	return (
 		path === "/admin" ||
-		path.startsWith("/admin/") ||
-		path === "/account/connections" ||
+		(path.startsWith("/admin/") && path !== "/admin/connections") ||
 		path === ACCOUNT_SETTINGS_PATH ||
 		path.startsWith(`${ACCOUNT_SETTINGS_PATH}/`) ||
 		OS_SETTINGS_NAVIGATION.some((item) => item.path === path)

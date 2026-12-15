@@ -16,8 +16,9 @@ import {
 	useNavigate,
 	useParams,
 	useRouterState,
+	useSearch,
 } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as z from "zod";
 import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
@@ -238,6 +239,20 @@ export function SkillDetailLayout() {
 		setTestRun(false);
 		setDialogOpen(true);
 	};
+	const requestedRun = useSearch({
+		from: "/_session/_tenant/skills/$skillId",
+		select: (search) => search.run === true,
+	});
+	useEffect(() => {
+		if (!requestedRun || !skill) return;
+		if (executable && canRun) openRun();
+		void navigate({
+			to: ".",
+			search: (previous) => ({ ...previous, run: undefined }),
+			replace: true,
+		});
+		// openRun reads the latest run fields; the request is handled once.
+	}, [requestedRun, skill, executable, canRun]);
 	const openTest = () => {
 		setFieldValues(initialSkillRunFieldValues(runFields));
 		setFieldErrors({});

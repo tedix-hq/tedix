@@ -104,8 +104,8 @@ export function PersonalReadConsentApp({
 				{allow.data && allow.data.length > 0 && (
 					<Text>
 						Connect your {allow.data.join(" and ")} in{" "}
-						<Link href="/account/connections">Settings → Connections</Link>,
-						then return here.
+						<Link href="/account/connections">Connections</Link>, then return
+						here.
 					</Text>
 				)}
 				{(allow.error || grants.error) && (

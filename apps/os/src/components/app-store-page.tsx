@@ -1,10 +1,6 @@
 import { CatalogAdminActivity } from "@/components/catalog-admin-activity";
 import { formatCount } from "@/lib/format";
 import { LoadingArea } from "@/components/loading-area";
-import {
-	CapabilityNavigation,
-	CapabilityViewNavigation,
-} from "@/components/capability-navigation";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { AppLogo } from "@/components/app-logo";
 import {
@@ -41,6 +37,7 @@ import {
 } from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
 import {
+	PageBack,
 	PageSection,
 	SectionDescription,
 	SectionHeader,
@@ -263,10 +260,9 @@ export function AppStorePage({
 		<PageShell
 			width="lg"
 			divided
-			above={<CapabilityNavigation active="browse" />}
+			above={<PageBack render={<Link href="/apps" />}>Installed apps</PageBack>}
 			title="Browse apps"
 			description="Find apps to add to your organization."
-			actions={<CapabilityViewNavigation active="browse" />}
 		>
 			<ListLayout
 				toolbarProps={{
