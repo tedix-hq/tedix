@@ -178,9 +178,9 @@ pick up accepted Work for one executor in one workspace each (Codex, Claude
 Code, Cursor, Antigravity, OpenCode, Devin or a tedi) and carry it out. `tedix runner serve --install` no longer
 creates a background service of its own; it adds the runner to
 `~/.tedix/supervisor-runners.json`, and the host agent starts it within a
-minute, restarts it when it exits (waiting a minute, then longer after
-repeated exits, at most 15 minutes), stops it when you remove it from the
-file, and leaves a runner alone that is still running from before a
+minute, restarts it when it exits (waiting 5 seconds, then doubling the wait
+for repeated exits within an hour, up to 15 minutes), stops it when you remove
+it from the file, and leaves a runner alone that is still running from before a
 host agent restart. One `tedix host-agent install` is the only background
 service you need on a machine; it also takes over runners that were installed
 as their own services earlier and removes those. `tedix host-agent runners`
