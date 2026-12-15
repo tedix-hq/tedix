@@ -334,7 +334,9 @@ it("the same wait wakes on an older session answer and preserves canonical acces
 		timeoutMs: 5000,
 	});
 	await vi.advanceTimersByTimeAsync(100);
-	mocks.answers.mockResolvedValue({ data: [{ responseId }] });
+	mocks.answers.mockResolvedValue({
+		data: [{ responseId, requestId: interactionId }],
+	});
 	await vi.advanceTimersByTimeAsync(1000);
 	expect(await pending).toMatchObject({
 		reason: "changed",
@@ -345,6 +347,39 @@ it("the same wait wakes on an older session answer and preserves canonical acces
 	await expect(
 		client().wait({ interactionId, timeoutMs: 0 }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+it("a wait on one request ignores an undelivered answer to another request in the session", async () => {
+	vi.useFakeTimers();
+	const interactionId = "33333333-3333-4333-8333-333333333333";
+	mocks.detail.mockResolvedValue({
+		request: {
+			id: interactionId,
+			version: 1,
+			metadata: { sessionId: "session" },
+		},
+		effectiveState: "open",
+		latestDraft: null,
+	});
+	mocks.answers.mockResolvedValue({
+		data: [
+			{
+				responseId: "44444444-4444-4444-8444-444444444444",
+				requestId: "77777777-7777-4777-8777-777777777777",
+			},
+		],
+	});
+	const baseline = await client().wait({ interactionId, timeoutMs: 0 });
+	const pending = client().wait({
+		interactionId,
+		cursor: baseline.cursor,
+		timeoutMs: 3000,
+	});
+	await vi.advanceTimersByTimeAsync(3000);
+	expect(await pending).toMatchObject({
+		reason: "timeout",
+		changes: [],
+	});
 });
 
 it("a write that commits just after the wait's read still wakes it", async () => {
