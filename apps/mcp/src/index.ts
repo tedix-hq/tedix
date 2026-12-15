@@ -189,7 +189,7 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 	/** Organization wallet calls from other Tedix Workers (model-call holds). */
 	async wallet(
 		organizationId: string,
-		route: "hold" | "release" | "settle-hold" | "budget-spend",
+		route: "hold" | "release" | "settle-hold" | "budget-spend" | "refresh",
 		body: unknown,
 	): Promise<unknown> {
 		const response = await walletStub(this.env, organizationId).fetch(

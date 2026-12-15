@@ -397,9 +397,17 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		return structuredClone(creditUsage);
 	},
 	"billing/resetCreditUsage": (input: {
-		subjectKind: "tedi" | "member";
-		subjectKey: string;
+		subjectKind: "tedi" | "member" | "organization";
+		subjectKey?: string;
 	}) => {
+		if (input.subjectKind === "organization") {
+			for (const row of [...creditUsage.tedis, ...creditUsage.members])
+				row.usedCredits = 0;
+			creditUsage.usedCredits -=
+				creditUsage.includedCredits - creditUsage.remainingIncludedCredits;
+			creditUsage.remainingIncludedCredits = creditUsage.includedCredits;
+			return structuredClone(creditUsage);
+		}
 		const row =
 			input.subjectKind === "tedi"
 				? creditUsage.tedis.find((tedi) => tedi.tediId === input.subjectKey)

@@ -43,6 +43,7 @@ import {
 	listCreditSubjectUsage,
 	listMemberCreditTopUps,
 	resetCreditSubjectUsage,
+	resetOrganizationCreditUsage,
 	setCreditCaps,
 } from "./billing/credit-limits";
 import { getCreditPoolSnapshot } from "./billing/credit-pool";
@@ -424,6 +425,103 @@ describe("organization credit pool", () => {
 			"SELECT quantity FROM billing_credit_meter_outbox",
 		);
 		expect(metered.all()).toEqual([{ quantity: 10 }]);
+	});
+
+	it("resets an organization's included usage without refunding purchased credits", async () => {
+		const { db, sqlite, now } = setup();
+		await grantTopUpCredits(db, {
+			id: "pack",
+			organizationId: "org-1",
+			credits: 50,
+			expiresAt: "2027-07-01T00:00:00.000Z",
+			now,
+			sourceType: "operator_grant",
+			idempotencyKey: "pack",
+		});
+		await setPayAsYouGo(db, {
+			organizationId: "org-1",
+			enabled: true,
+			monthlyCapMicros: 1_000_000,
+			now,
+		});
+		insertReservation(sqlite, "first");
+		await settle(db, "first", 800_000);
+		await admitCodeRun(db, {
+			organizationId: "org-1",
+			executionId: "tedi-run",
+			tediId: "tedi-1",
+			credits: 2,
+			now,
+		});
+		const before = await creditPool(db, now);
+		expect(before).toMatchObject({
+			includedUsedCredits: 100,
+			topUpUsedCredits: 50,
+			topUpCredits: 0,
+		});
+		const reset = {
+			id: "org-reset",
+			organizationId: "org-1",
+			periodStart: PERIOD_START,
+			reason: "Limit reached during launch",
+			actor: { id: "platform-admin-1", type: "user" },
+			now,
+		};
+		expect(
+			await resetOrganizationCreditUsage(db, {
+				...reset,
+				periodStart: "2000-01-01T00:00:00.000Z",
+			}),
+		).toBeNull();
+		const cleared = await resetOrganizationCreditUsage(db, reset);
+		expect(cleared).toMatchObject({
+			includedCredits: 100,
+			kept: {
+				topUpCredits: 50,
+				paygChargeMicros: before!.payAsYouGo.spentMicros,
+			},
+			subjects: [{ subjectKind: "tedi", subjectKey: "tedi-1", usedCredits: 2 }],
+		});
+		const after = await creditPool(db, now);
+		// Plan credits come back; the used pack and pay-as-you-go spend stay used.
+		expect(after).toMatchObject({
+			includedUsedCredits: 0,
+			remainingIncludedCredits: 100,
+			usedCredits: before!.usedCredits - 100,
+			topUpUsedCredits: 50,
+			topUpCredits: 0,
+			payAsYouGo: { spentMicros: before!.payAsYouGo.spentMicros },
+			availableCredits: before!.availableCredits + 100,
+		});
+		expect(
+			sqlite
+				.prepare("SELECT consumed_credits AS used FROM billing_credit_top_ups")
+				.all(),
+		).toEqual([{ used: 50 }]);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT subject_kind FROM billing_credit_usage_totals ORDER BY subject_kind",
+				)
+				.all(),
+		).toEqual([{ subject_kind: "organization" }]);
+		expect(await listCreditNotices(db, ORG_PERIOD)).toEqual([]);
+		const [audit] = sqlite
+			.prepare(
+				"SELECT action, resource_type, resource_id, actor_id, metadata FROM audit_events",
+			)
+			.all() as Array<Record<string, string>>;
+		expect(audit).toMatchObject({
+			action: "billing.credit_usage_reset",
+			resource_type: "billing_organization_usage",
+			resource_id: "org-1",
+			actor_id: "platform-admin-1",
+		});
+		expect(JSON.parse(audit!.metadata!)).toMatchObject({
+			subjectKind: "organization",
+			reason: "Limit reached during launch",
+			cleared: { includedCredits: 100 },
+		});
 	});
 
 	it("records each organization credit notice at the first threshold crossing", async () => {

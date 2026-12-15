@@ -1,10 +1,12 @@
 /** Organization credit budgets: caps, member top-ups, usage resets, pay-as-you-go and service credit controls. */
 
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import type { ResetCreditUsageInput } from "@tedix/api-contract/schemas/billing";
 import {
 	grantMemberCreditTopUp,
 	listCreditSubjectUsage,
 	resetCreditSubjectUsage,
+	resetOrganizationCreditUsage,
 	setCreditCaps,
 } from "@tedix/db/queries/billing/credit-limits";
 import { setPayAsYouGo } from "@tedix/db/queries/billing/credit-top-ups";
@@ -15,11 +17,13 @@ import {
 import { getMembersByOrganization } from "@tedix/db/queries/organization-members";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { withAuthorization } from "../../orpc-authorization";
-import { withFleetAuthority } from "../../orpc";
+import { type BaseContext, withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
+import { boundWalletRpc } from "../../../lib/wallet-rpc";
 import {
 	os,
 	requireOrganizationBillingAuthority,
+	requirePlatformBillingAuthority,
 	readBillingCredits,
 	requireCreditPool,
 } from "./shared";
@@ -116,48 +120,52 @@ export const resetCreditUsageContract = os.resetCreditUsage
 	.use(withFleetAuthority)
 	.use(withAuthorization("billing:manage", "billing:write"))
 	.handler(async ({ context, input }) => {
-		const { organizationId } = context;
-		if (!organizationId) {
-			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
-		}
 		// A cap is the owner's limit on a tedi; a tedi never lifts its own.
 		if (context.authType === "tedi") {
 			throw baseErrorConstructors.FORBIDDEN({
 				message: "A tedi cannot reset credit usage",
 			});
 		}
+		if (input.subjectKind === "organization")
+			return resetOrganizationUsage(context, input);
+		const { organizationId } = context;
+		if (!organizationId) {
+			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
+		}
+		const subjectKind = input.subjectKind;
+		const subjectKey = input.subjectKey ?? "";
 		const actor = requireOrganizationBillingAuthority(context);
 		const now = new Date().toISOString();
 		const snapshot = await requireCreditPool(context, organizationId, now);
 		const known =
-			input.subjectKind === "tedi"
+			subjectKind === "tedi"
 				? (await getTedisByOrganization(context.db, organizationId)).some(
-						(tedi) => tedi.id === input.subjectKey,
+						(tedi) => tedi.id === subjectKey,
 					)
 				: (
 						await getMembersByOrganization(context.db, organizationId, {
 							status: "active",
 						})
-					).some((member) => member.descopeUserId === input.subjectKey);
+					).some((member) => member.descopeUserId === subjectKey);
 		// A retired tedi or former member keeps its usage row this period.
 		const hasUsage = (
 			await listCreditSubjectUsage(context.db, {
 				organizationId,
 				periodStart: snapshot.periodStart,
-				subjectKind: input.subjectKind,
+				subjectKind,
 			})
-		).some((row) => row.subjectKey === input.subjectKey);
+		).some((row) => row.subjectKey === subjectKey);
 		if (!known && !hasUsage) {
 			throw baseErrorConstructors.NOT_FOUND({
-				message: `No ${input.subjectKind} ${input.subjectKey} in this organization`,
+				message: `No ${subjectKind} ${subjectKey} in this organization`,
 			});
 		}
 		const reset = await resetCreditSubjectUsage(context.db, {
 			id: crypto.randomUUID(),
 			organizationId,
 			periodStart: snapshot.periodStart,
-			subjectKind: input.subjectKind,
-			subjectKey: input.subjectKey,
+			subjectKind,
+			subjectKey,
 			reason: input.reason ?? null,
 			actor: { id: actor, type: context.authType ?? "user" },
 			now,
@@ -173,6 +181,50 @@ export const resetCreditUsageContract = os.resetCreditUsage
 			await requireCreditPool(context, organizationId, now),
 		);
 	});
+
+/**
+ * Tedix platform admins only: an owner or admin who could reset the whole
+ * organization would have unlimited free credits.
+ */
+async function resetOrganizationUsage(
+	context: BaseContext,
+	input: ResetCreditUsageInput,
+) {
+	const actor = requirePlatformBillingAuthority(context);
+	const organizationId = input.organizationId ?? context.organizationId;
+	if (!organizationId) {
+		throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
+	}
+	const now = new Date().toISOString();
+	const snapshot = await requireCreditPool(context, organizationId, now);
+	const reset = await resetOrganizationCreditUsage(context.db, {
+		id: crypto.randomUUID(),
+		organizationId,
+		periodStart: snapshot.periodStart,
+		reason: input.reason ?? null,
+		actor: { id: actor, type: context.authType ?? "user" },
+		now,
+	});
+	if (!reset) {
+		throw baseErrorConstructors.CONFLICT({
+			message: "The billing period changed; re-read usage and retry",
+		});
+	}
+	// The wallet caches the pool for a minute; without this the next call
+	// could still be refused.
+	await boundWalletRpc(context.env)
+		?.wallet(organizationId, "refresh", {})
+		.catch((error: unknown) =>
+			console.error("[billing] wallet refresh after usage reset failed", {
+				exception: error instanceof Error ? error.name : typeof error,
+			}),
+		);
+	return readBillingCredits(
+		context,
+		organizationId,
+		await requireCreditPool(context, organizationId, now),
+	);
+}
 
 export const setPayAsYouGoContract = os.setPayAsYouGo
 	.use(withAuth)

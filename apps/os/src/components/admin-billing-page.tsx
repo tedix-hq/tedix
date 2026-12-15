@@ -44,6 +44,12 @@ const BillingCreditCaps = lazy(() =>
 	})),
 );
 
+const ResetOrganizationUsage = lazy(() =>
+	import("@/components/billing-organization-reset").then((module) => ({
+		default: module.ResetOrganizationUsage,
+	})),
+);
+
 const BillingTopUpSection = lazy(() =>
 	import("@/components/billing-top-up-section").then((module) => ({
 		default: module.BillingTopUpSection,
@@ -138,6 +144,9 @@ export function AdminBillingPage({
 				<BillingRestricted />
 			) : (
 				<AdminBillingBody
+					platformAdmin={context.data.authority.permissions.includes(
+						"platform:admin",
+					)}
 					checkout={checkout}
 					section={section}
 					onSectionChange={onSectionChange}
@@ -187,6 +196,7 @@ function CheckoutNotice({ state }: { state: BillingCheckoutState }) {
 
 function AdminBillingBody({
 	readOnly = false,
+	platformAdmin = false,
 	ledgerOrganizationId,
 	checkout,
 	section,
@@ -194,6 +204,7 @@ function AdminBillingBody({
 	onClearCheckout,
 }: {
 	readOnly?: boolean;
+	platformAdmin?: boolean;
 	ledgerOrganizationId?: string;
 	checkout?: BillingCheckoutState;
 	section: AdminBillingSection;
@@ -236,7 +247,18 @@ function AdminBillingBody({
 		);
 	}
 
-	const creditUsage = <BillingCreditUsage overview={overview.data} />;
+	const creditUsage = (
+		<BillingCreditUsage
+			overview={overview.data}
+			actions={
+				!readOnly && platformAdmin ? (
+					<Suspense fallback={null}>
+						<ResetOrganizationUsage />
+					</Suspense>
+				) : undefined
+			}
+		/>
+	);
 	const creditOverview = (
 		<>
 			<BillingCreditBalance credits={overview.data.credits} />

@@ -70,11 +70,12 @@ export type WalletSettleHoldResult =
 export interface WalletRpc {
 	wallet(
 		organizationId: string,
-		route: "hold" | "release" | "settle-hold" | "budget-spend",
+		route: "hold" | "release" | "settle-hold" | "budget-spend" | "refresh",
 		body:
 			| WalletHoldInput
 			| { holdId: string }
 			| WalletSettleHoldInput
-			| { budgetIds: string[] },
+			| { budgetIds: string[] }
+			| Record<string, never>,
 	): Promise<unknown>;
 }

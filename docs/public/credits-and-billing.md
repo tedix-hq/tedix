@@ -295,6 +295,16 @@ used and remaining credits stay the same. Each reset is recorded in the
 audit history with who made it and how many credits it cleared. Agents
 connected to Tedix can do the same with the `reset_credit_usage` tool.
 
+Tedix platform admins can also reset a whole organization's usage for the
+month, for example when an organization is stopped at its monthly credit limit.
+**Reset usage** in the **Monthly credit usage** card at the top of **Billing**
+(or `reset_credit_usage` with `subjectKind: "organization"`) gives back the
+plan's included credits used this month and sets every tedi's and member's
+usage to 0, so new work runs right away. Credit packs already used stay used,
+and pay-as-you-go spend still counts toward its monthly cap, so no purchased
+credit is counted twice. The audit history records who reset it, the reason,
+and what was cleared. Organization owners and admins cannot do this.
+
 A cap can only lower what one tedi or person may use. It never adds credits to
 your organization, and it cannot be higher than your organization's credits
 for the month. A member top-up only raises how far that member can go inside

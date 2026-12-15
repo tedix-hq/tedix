@@ -175,6 +175,7 @@ export class BillingWallet {
 			return Response.json(await this.settleHold(body as never));
 		if (path === "/wallet/budget-spend")
 			return Response.json(this.budgetSpend(body as never));
+		if (path === "/wallet/refresh") return Response.json(this.refresh());
 		return Response.json({ error: "Unknown wallet route" }, { status: 404 });
 	}
 
@@ -323,6 +324,13 @@ export class BillingWallet {
 		const started = load().finally(() => this.#loads.delete(key));
 		this.#loads.set(key, started);
 		return started;
+	}
+
+	/** Drop cached pool snapshots after a D1 change such as a usage reset. */
+	refresh(): { refreshed: true } {
+		this.#snapshots.clear();
+		this.#flushes += 1;
+		return { refreshed: true };
 	}
 
 	/** Return a hold whose call was never sent. */

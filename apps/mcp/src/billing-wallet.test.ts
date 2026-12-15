@@ -114,6 +114,25 @@ describe("billing wallet", () => {
 		});
 	});
 
+	it("admits the next charge right after a usage reset refreshes the pool", async () => {
+		getCreditPoolSnapshot.mockResolvedValueOnce({
+			...snapshot,
+			availableCredits: 0,
+		});
+		expect(await wallet.charge(member("run-1"))).toMatchObject({
+			allowed: false,
+			code: "monthly_credit_limit_reached",
+		});
+		// The pool snapshot is cached for a minute.
+		expect(await wallet.charge(member("run-2"))).toMatchObject({
+			allowed: false,
+		});
+		wallet.refresh();
+		expect(await wallet.charge(member("run-3"))).toMatchObject({
+			allowed: true,
+		});
+	});
+
 	it("flushes one group per subject and retries a failed flush under the same flush id", async () => {
 		await wallet.charge(member("run-1"));
 		await wallet.charge({ ...member("run-2"), userId: "member-2" });
