@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { type CliOptions, LEASE_WORKER_ENV } from "./shared";
+import { SEED_JOB_ENV } from "./lane-dependency-seed-job";
 import {
 	LOCAL_COMMANDS,
 	localCommandArgs,
@@ -68,6 +69,13 @@ export function printCliError(
 }
 
 async function main() {
+	if (process.env[SEED_JOB_ENV] === "1") {
+		delete process.env[SEED_JOB_ENV];
+		const { serveDependencySeedJob } =
+			await import("./lane-dependency-seed-job");
+		await serveDependencySeedJob(process.argv.slice(2));
+		return;
+	}
 	if (process.send && process.env[LEASE_WORKER_ENV] === "1") {
 		delete process.env[LEASE_WORKER_ENV];
 		const { runLaneLeaseWorker } = await import("./lane-lease-worker");

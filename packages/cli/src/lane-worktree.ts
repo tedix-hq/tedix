@@ -21,7 +21,7 @@ import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { beginFileLock } from "./local-file-lock";
 import { runFolderSettled } from "./lane-run-guard";
 import { leaseMayBeLive } from "./lane-dispatch-skips";
-import { recycleDependencyFolders } from "./lane-dependency-seed";
+import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import { tedixConfigDir } from "./lane-retention-config";
 import {
 	type Receipt,
@@ -789,7 +789,11 @@ export async function cleanupLaneWorktree(
 			return false;
 		}
 		try {
-			recycleDependencyFolders(destination, tedixConfigDir(process.env));
+			await runDependencySeedJob(
+				"recycle",
+				destination,
+				tedixConfigDir(process.env),
+			);
 		} catch {}
 		// Deleting a checkout file by file takes minutes, and a runner restart in
 		// that time left a half-deleted checkout that Git could no longer read.

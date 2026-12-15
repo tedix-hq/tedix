@@ -14,11 +14,8 @@ import {
 	runRecordOpen,
 	tryRunFolderLock,
 } from "./lane-run-guard";
-import {
-	pruneDependencySeeds,
-	recycleDependencyFolders,
-	saveDependencySeeds,
-} from "./lane-dependency-seed";
+import { pruneDependencySeeds } from "./lane-dependency-seed";
+import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import {
 	PRESSURE_HEADROOM_BYTES,
 	statfsFreeBytes,
@@ -468,8 +465,8 @@ export async function runRetention({
 						// the dependency folders aside rather than delete each file.
 						if (apply)
 							try {
-								saveDependencySeeds(checkout, configDir, true);
-								recycleDependencyFolders(checkout, configDir);
+								await runDependencySeedJob("save-nested", checkout, configDir);
+								await runDependencySeedJob("recycle", checkout, configDir);
 							} catch {}
 						const result = await compactRegenerableDirs(
 							checkout,

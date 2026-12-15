@@ -17,6 +17,7 @@ import {
 	restoreDependencySeeds,
 	saveDependencySeeds,
 } from "./lane-dependency-seed";
+import { runDependencySeedJob } from "./lane-dependency-seed-job";
 
 const root = mkdtempSync(join(tmpdir(), "tedix-seed-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -75,5 +76,22 @@ test.skipIf(process.platform !== "darwin")(
 		expect(restoreDependencySeeds(next, config)).toBe(1);
 		expect(existsSync(join(next, "node_modules"))).toBe(true);
 		expect(existsSync(join(nextTemplate, "node_modules"))).toBe(false);
+	},
+);
+
+test.skipIf(process.platform !== "darwin")(
+	"a dependency seed job runs in its own process and leaves the event loop free",
+	async () => {
+		const config = join(root, "job-config");
+		const first = checkout("job-first", true);
+		expect(await runDependencySeedJob("save", first, config)).toBe(1);
+		const next = checkout("job-next", false);
+		let ticks = 0;
+		const timer = setInterval(() => ticks++, 5);
+		const restored = await runDependencySeedJob("restore", next, config);
+		clearInterval(timer);
+		expect(restored).toBe(1);
+		expect(existsSync(join(next, "node_modules/dep/index.js"))).toBe(true);
+		expect(ticks).toBeGreaterThan(0);
 	},
 );

@@ -14,10 +14,7 @@ import {
 	shipWorkflowId,
 } from "./ship-plan";
 import { laneChildEnv } from "./lane-child-env";
-import {
-	restoreDependencySeeds,
-	saveDependencySeeds,
-} from "./lane-dependency-seed";
+import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import { tedixConfigDir } from "./lane-retention-config";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
@@ -862,7 +859,7 @@ export async function installLaneDependencies(repo: string) {
 		return;
 	const configDir = tedixConfigDir(process.env);
 	try {
-		restoreDependencySeeds(repo, configDir);
+		await runDependencySeedJob("restore", repo, configDir);
 	} catch {}
 	await promisify(execFile)("bun", ["install", "--frozen-lockfile"], {
 		cwd: repo,
@@ -871,7 +868,7 @@ export async function installLaneDependencies(repo: string) {
 		maxBuffer: 10 * 1024 * 1024,
 	});
 	try {
-		saveDependencySeeds(repo, configDir);
+		await runDependencySeedJob("save", repo, configDir);
 	} catch {}
 }
 
