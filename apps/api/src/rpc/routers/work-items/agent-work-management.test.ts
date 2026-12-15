@@ -21,6 +21,8 @@ import {
 	getWorkItemById,
 	listWorkItemsPage,
 } from "@tedix/db/queries/work-items/work-item-reads";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { outputRevisionBodyKey } from "../../../services/os-output-revision-body-store";
 import type { BaseContext } from "../../orpc";
 import { workItemStewardActor } from "./policy-helpers";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
@@ -391,19 +393,31 @@ describe("verified native artifact completion", () => {
 				kind: "sheet",
 				currentRevisionId: revisionId,
 			});
-			native.revision.mockResolvedValue({
-				id: revisionId,
-				organizationId: "org",
-				outputId: artifactId,
-				revision: 3,
-				content: JSON.stringify(
-					canonicalizeOutputContent({
-						kind: "sheet",
-						columns: ["Result"],
-						rows: [["Verified"]],
-					}),
+			// A stored revision carries the pointer and digest of its body bytes.
+			const storedRevision = async (body: string) => {
+				const contentSha256 = await sha256Hex(body);
+				return {
+					id: revisionId,
+					organizationId: "org",
+					outputId: artifactId,
+					revision: 3,
+					content: body,
+					contentSha256,
+					contentBytes: new TextEncoder().encode(body).byteLength,
+					bodyR2Key: outputRevisionBodyKey("org", contentSha256),
+				};
+			};
+			native.revision.mockResolvedValue(
+				await storedRevision(
+					JSON.stringify(
+						canonicalizeOutputContent({
+							kind: "sheet",
+							columns: ["Result"],
+							rows: [["Verified"]],
+						}),
+					),
 				),
-			});
+			);
 			native.gadget.mockResolvedValue({
 				status: "active",
 				workspaceId,
@@ -489,11 +503,9 @@ describe("verified native artifact completion", () => {
 					currentRevisionId: "newer",
 				});
 				await expect(settle()).rejects.toMatchObject({ code: "FORBIDDEN" });
-				native.revision.mockResolvedValueOnce({
-					outputId: artifactId,
-					revision: 3,
-					content: JSON.stringify({ kind: "sheet" }),
-				});
+				native.revision.mockResolvedValueOnce(
+					await storedRevision(JSON.stringify({ kind: "sheet" })),
+				);
 				await expect(settle()).rejects.toMatchObject({ code: "FORBIDDEN" });
 			} else {
 				native.gadget.mockResolvedValueOnce({
