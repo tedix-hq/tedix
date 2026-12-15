@@ -19,6 +19,7 @@ import {
 	listWorkItemsPage,
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
+import { rethrowWorkAdmissionWriteError } from "./admission-record";
 import { WorkFactoryError } from "./factory-state";
 import { idleTargetCapabilities } from "./idle-reassignment";
 import {
@@ -29,6 +30,7 @@ import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { scanWorkListReadiness } from "./list-readiness";
 
 const NOW = "2026-08-20T12:00:00.000Z";
+const at = (time: string) => `2026-08-20T${time}:00.000Z`;
 const CONTRACT = JSON.stringify({
 	version: 1,
 	doneLooksLike: "Done when the named outcome is delivered",
@@ -49,10 +51,7 @@ describe("atomic hygiene cancellation", () => {
 	const cases = {
 		"recent-human": { comment: ["org", "user", NOW], kept: true },
 		"unknown-human": { comment: ["org", "user", "unknown"], kept: true },
-		"old-human": {
-			comment: ["org", "user", "2026-08-17T00:00:00Z"],
-			kept: false,
-		},
+		"old-human": { comment: ["org", "user", "2026-08-17"], kept: false },
 		machine: { comment: ["org", "tedi", NOW], kept: false },
 		"other-org": { comment: ["other", "user", NOW], kept: false },
 		attempt: { comment: null, kept: true },
@@ -102,11 +101,11 @@ function seed(sqlite: DatabaseSync, id: string, disposition = "accepted") {
 		(id,org_id,title,disposition,acceptance_contract,accountable_owner_type,accountable_owner_id,created_at,accepted_at,work_class,objective_id,admission_spec_revision)
 		VALUES ('${id}','org','${id}','${disposition}','${CONTRACT}','system','test','${NOW}',${disposition === "accepted" ? `'${NOW}'` : "NULL"},'objective','objective','test-revision')`);
 	if (disposition !== "accepted") return;
-	const later = "2026-08-20T13:00:00.000Z";
+	const later = at("13:00");
 	// [key, type, id, session, expiry]; decided at 10:00 so "one" lapses by NOW.
 	for (const [key, type, executorId, session, expiry] of [
 		["worker", "tedi", "worker", null, later],
-		["one", "tedi", "one", null, "2026-08-20T11:00:00.000Z"],
+		["one", "tedi", "one", null, at("11:00")],
 		["two", "tedi", "two", null, later],
 		["agent", "external_agent", "agent", "session", later],
 		["agent-final", "external_agent", "agent", "session-id", later],
@@ -131,7 +130,7 @@ function tediAttemptInput(
 	workItemId = "work",
 	tediId = "worker",
 	startedAt = NOW,
-	expiresAt = "2026-08-20T13:00:00.000Z",
+	expiresAt = at("13:00"),
 ) {
 	return {
 		orgId: "org",
@@ -178,21 +177,17 @@ function countRows(sqlite: DatabaseSync, from: string) {
 	return sqlite.prepare(`SELECT count(*) AS n FROM ${from}`).get()?.n;
 }
 
-function agentAttemptInput(
-	workItemId: string,
-	admissionId: string,
-	sessionId: string,
-) {
+function agentAttemptInput(work: string, admission: string, sessionId: string) {
 	return {
 		priceRunnerSample: async () => null,
 		orgId: "org",
-		workItemId,
-		admissionId,
+		workItemId: work,
+		admissionId: admission,
 		executor: { type: "external_agent" as const, id: "agent" },
 		sessionId,
 		externalSessionKey: "external-key" as string | undefined,
 		startedAt: NOW,
-		expiresAt: "2026-08-20T13:00:00.000Z",
+		expiresAt: at("13:00"),
 	};
 }
 
@@ -327,11 +322,7 @@ describe("artifact-neutral work factory", () => {
 		);
 		const start = (key: string, at: string, expiresAt?: string) =>
 			startWorkItemAttempt(db, tediAttemptInput("factory", key, at, expiresAt));
-		const first = await start(
-			"one",
-			"2026-08-20T10:30:00.000Z",
-			"2026-08-20T11:00:00.000Z",
-		);
+		const first = await start("one", at("10:30"), at("11:00"));
 		const failed = await settleWorkItemAttempt(db, {
 			orgId: "org",
 			workItemId: "factory",
@@ -340,34 +331,34 @@ describe("artifact-neutral work factory", () => {
 			outcome: "failed",
 			summary:
 				"Prepared output.\nRemaining blocker: owner authorization is missing.",
-			settledAt: "2026-08-20T10:31:00.000Z",
+			settledAt: at("10:31"),
 		});
 		expect(failed.attempt.metadata.failureReason).toBe(
 			"Remaining blocker: owner authorization is missing.",
 		);
 
 		const contenders = await Promise.allSettled([
-			start("worker", "2026-08-20T12:02:00.000Z"),
-			start("two", "2026-08-20T12:02:00.000Z"),
+			start("worker", at("12:02")),
+			start("two", at("12:02")),
 		]);
 		const winners = contenders.filter(
 			(result) => result.status === "fulfilled",
 		);
 		expect(winners).toHaveLength(1);
-		const winner = winners[0]!.value.attempt;
+		const { id: winnerId, executorId } = winners[0]!.value.attempt;
 		await settleTedi(
 			db,
-			winner.id,
-			winner.executorId,
+			winnerId,
+			executorId,
 			"failed",
-			"2026-08-20T12:03:00.000Z",
+			at("12:03"),
 			"factory",
 		);
 		// The losing executor still has admission after the final retry settles.
-		const unusedAdmission = winner.executorId === "worker" ? "two" : "worker";
-		await expect(
-			start(unusedAdmission, "2026-08-20T12:04:00.000Z"),
-		).rejects.toMatchObject({ code: "NOT_READY" });
+		const unusedAdmission = executorId === "worker" ? "two" : "worker";
+		await expect(start(unusedAdmission, at("12:04"))).rejects.toMatchObject({
+			code: "NOT_READY",
+		});
 		expect(
 			sqlite
 				.prepare(
@@ -439,9 +430,7 @@ describe("artifact-neutral work factory", () => {
 		]);
 		const read = (orgId: string, workItemId: string) =>
 			getWorkItemEvidence(db, { orgId, workItemId, evidenceId: evidence.id });
-		await expect(read("org", "work")).resolves.toMatchObject({
-			id: evidence.id,
-		});
+		expect((await read("org", "work"))?.id).toBe(evidence.id);
 		await expect(read("other", "work")).resolves.toBeNull();
 		await expect(read("org", "other")).resolves.toBeNull();
 
@@ -477,7 +466,7 @@ describe("artifact-neutral work factory", () => {
 		};
 		const completed = await completeWorkItem(db, params);
 		expect(completed.disposition).toBe("completed");
-		const later = { ...params, completedAt: "2026-08-20T12:05:00.000Z" };
+		const later = { ...params, completedAt: at("12:05") };
 		expect(await completeWorkItem(db, later)).toMatchObject({
 			disposition: "completed",
 			version: completed.version,
@@ -508,12 +497,7 @@ describe("artifact-neutral work factory", () => {
 		seed(sqlite, "work");
 		const first = await startWorkItemAttempt(
 			db,
-			tediAttemptInput(
-				"work",
-				"one",
-				"2026-08-20T10:00:00.000Z",
-				"2026-08-20T11:00:00.000Z",
-			),
+			tediAttemptInput("work", "one", at("10:00"), at("11:00")),
 		);
 		// The reaped Attempt's last runner sample is priced in its expiry
 		// statement: its row is immutable once expired.
@@ -555,22 +539,14 @@ describe("artifact-neutral work factory", () => {
 		const bumpVersion = sqlite.prepare(
 			"UPDATE work_attempts SET version=version+1 WHERE id=?",
 		);
-		const settle = (workItemId: string, attemptId: string, races: number) => {
+		const settle = (work: string, attemptId: string, races: number) => {
 			const original = facade.batch;
 			facade.batch = (async (statements: Parameters<typeof original>[0]) => {
 				if (races-- > 0) bumpVersion.run(attemptId);
 				return original.call(facade, statements);
 			}) as typeof facade.batch;
-			return settleTedi(
-				db,
-				attemptId,
-				"worker",
-				"succeeded",
-				NOW,
-				workItemId,
-			).finally(() => {
-				facade.batch = original;
-			});
+			const run = settleTedi(db, attemptId, "worker", "succeeded", NOW, work);
+			return run.finally(() => (facade.batch = original));
 		};
 		const settled = await settle("work", attempt.id, 1);
 		expect(settled.attempt).toMatchObject({
@@ -592,7 +568,7 @@ describe("artifact-neutral work factory", () => {
 		seed(sqlite, "work");
 		const { attempt } = await startWorkItemAttempt(
 			db,
-			tediAttemptInput("work", "worker", "2026-08-20T11:55:00.000Z"),
+			tediAttemptInput("work", "worker", at("11:55")),
 		);
 		const heartbeat = (heartbeatAt: string, leaseTtlMs = 60_000) =>
 			heartbeatWorkItemAttempt(db, {
@@ -604,11 +580,11 @@ describe("artifact-neutral work factory", () => {
 				leaseTtlMs,
 			});
 		const renewed = await heartbeat(NOW);
-		expect(renewed.expiresAt).toBe("2026-08-20T12:01:00.000Z");
+		expect(renewed.expiresAt).toBe(at("12:01"));
 		await expect(heartbeat(NOW, 100)).rejects.toMatchObject({
 			code: "NOT_READY",
 		});
-		await expect(heartbeat("2026-08-20T11:59:00.000Z")).rejects.toMatchObject({
+		await expect(heartbeat(at("11:59"))).rejects.toMatchObject({
 			code: "STALE_ATTEMPT",
 		});
 		const { heartbeatAt, expiresAt, version } = renewed;
@@ -722,28 +698,40 @@ describe("artifact-neutral work factory", () => {
 			state: "already_running",
 		});
 
-		await settleTedi(
-			db,
-			started.attempt.id,
-			"worker",
-			"failed",
-			"2026-08-20T12:01:00.000Z",
-		);
-		await expect(cancel("2026-08-20T12:02:00.000Z")).resolves.toMatchObject({
+		await settleTedi(db, started.attempt.id, "worker", "failed", at("12:01"));
+		await expect(cancel(at("12:02"))).resolves.toMatchObject({
 			disposition: "cancelled",
 		});
-		await expect(cancel("2026-08-20T12:03:00.000Z")).rejects.toThrow(
+		await expect(cancel(at("12:03"))).rejects.toThrow(
 			"Terminal work cannot be cancelled: it is already cancelled",
 		);
-		expect(
-			await readinessAt(db, { derivedAt: "2026-08-20T12:03:00.000Z" }),
-		).toMatchObject({ ready: false, state: "terminal" });
+		expect(await readinessAt(db, { derivedAt: at("12:03") })).toMatchObject({
+			ready: false,
+			state: "terminal",
+		});
 		await expect(
-			startWorkItemAttempt(
-				db,
-				tediAttemptInput("work", "two", "2026-08-20T12:03:00.000Z"),
-			),
+			startWorkItemAttempt(db, tediAttemptInput("work", "two", at("12:03"))),
 		).rejects.toThrow();
+	});
+
+	it("fails readiness closed for unevaluated budget and resources", async () => {
+		const { sqlite, db } = fixture();
+		seed(sqlite, "work");
+		sqlite.exec(`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'${NOW}','${NOW}');
+			INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('budget','org','work_item','work',100,10,'USD','${NOW}')`);
+		const state = async (overrides?: Parameters<typeof readinessAt>[1]) =>
+			(await readinessAt(db, overrides)).state;
+		expect(await state()).toBe("evaluation_required");
+		expect(
+			await state({ budgetAdmissible: true, resourcesAvailable: false }),
+		).toBe("resource_blocked");
+	});
+
+	it("reports a database review-guard abort as an admission refusal, not a fault", () => {
+		const abort = new Error("Work is waiting on independent review");
+		expect(() => rethrowWorkAdmissionWriteError(abort)).toThrow(
+			expect.objectContaining({ rejectionCode: "evaluation_required" }),
+		);
 	});
 
 	it("resolves the selected executor's linked capabilities for readiness", async () => {
@@ -844,22 +832,16 @@ describe("artifact-neutral work factory", () => {
 });
 
 async function nativeCompletionFixture(mutation?: string) {
-	let mutated = false;
+	let mutated = !mutation;
 	let ready = false;
 	const sqlite = createMigratedSqlite();
 	const db = createDbQueryClient(
 		createD1Facade(sqlite, {
 			maxBoundParams: 100,
 			onPrepare(query, connection) {
-				if (
-					ready &&
-					mutation &&
-					!mutated &&
-					/^update "work_items"/i.test(query)
-				) {
-					mutated = true;
-					connection.exec(mutation);
-				}
+				if (!ready || mutated || !/^update "work_items"/i.test(query)) return;
+				mutated = true;
+				connection.exec(mutation!);
 			},
 		}),
 	);
@@ -1058,24 +1040,20 @@ it.each(
 	},
 );
 
-it.each([
-	"tedi link",
-	"tedi definition",
-	"tedi status",
-	"autonomy lesson",
-] as const)(
+it.each(
+	Object.entries({
+		"tedi link":
+			"UPDATE tedis SET policy_pack_id='native-linked-policy' WHERE id='native-steward'",
+		"tedi definition":
+			"UPDATE policy_packs SET definition=json_set(definition,'$.requiresApproval',1) WHERE id='native-linked-policy'",
+		"tedi status":
+			"UPDATE policy_packs SET status='retired' WHERE id='native-linked-policy'",
+		"autonomy lesson":
+			"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES ('late-lesson','org','native-target','delegation.autonomy.corrected','user','historical-owner','{\"classId\":\"native:complete_steward_work\"}','2026-11-04T23:00:00Z')",
+	}),
+)(
 	"atomically denies changed %s policy after approval",
-	async (kind) => {
-		const mutation = {
-			"tedi link":
-				"UPDATE tedis SET policy_pack_id='native-linked-policy' WHERE id='native-steward'",
-			"tedi definition":
-				"UPDATE policy_packs SET definition=json_set(definition,'$.requiresApproval',1) WHERE id='native-linked-policy'",
-			"tedi status":
-				"UPDATE policy_packs SET status='retired' WHERE id='native-linked-policy'",
-			"autonomy lesson":
-				"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES ('late-lesson','org','native-target','delegation.autonomy.corrected','user','historical-owner','{\"classId\":\"native:complete_steward_work\"}','2026-11-04T23:00:00Z')",
-		}[kind];
+	async (kind, mutation) => {
 		const f = await nativeCompletionFixture(mutation);
 		f.sqlite.exec(
 			"INSERT INTO policy_packs(id,name,slug,status,version,definition) VALUES ('native-linked-policy','Linked policy','linked-policy','active',1,'{}')",
