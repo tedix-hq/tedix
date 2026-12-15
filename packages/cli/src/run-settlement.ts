@@ -47,7 +47,8 @@ import {
 } from "./lane-receipts";
 import { MAX_PUSH_CONFLICT_FOLLOW_UPS, isPushConflict } from "./lane-landing";
 import { runSessionTurn } from "./runner-session";
-import type { runSettlementHost, PreparedRunState } from "./runner-run";
+import type { runSettlementHost } from "./runner-run-hosts";
+import type { PreparedRunState } from "./runner-run";
 import type { SteerRunResult } from "./run-steering";
 
 /** The own-key credential the API issued for an Attempt, checked before use. */

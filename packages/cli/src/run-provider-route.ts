@@ -63,11 +63,8 @@ import {
 } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
 import { RunnerIdentityApprovalError } from "./tick-admission";
-import type {
-	runProviderRouteHost,
-	PreparedRunInput,
-	PreparedRunState,
-} from "./runner-run";
+import type { runProviderRouteHost } from "./runner-run-hosts";
+import type { PreparedRunInput, PreparedRunState } from "./runner-run";
 
 /**
  * A native session reported a different model than the exact one pinned for

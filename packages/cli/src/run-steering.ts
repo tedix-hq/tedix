@@ -41,7 +41,8 @@ import { laneLandingBrief, laneCommitTrailers } from "./lane-landing";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import { leaseWritesStopped } from "./runner-leases";
 import { RunnerStoppingError } from "./runner-admission";
-import type { runSteeringHost, PreparedRunState } from "./runner-run";
+import type { runSteeringHost } from "./runner-run-hosts";
+import type { PreparedRunState } from "./runner-run";
 import type { LaunchRunAgentResult } from "./run-agent-launch";
 
 /**

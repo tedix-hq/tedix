@@ -41,7 +41,8 @@ import {
 	RunnerStoppingError,
 } from "./runner-admission";
 import { RunnerIdentityApprovalError } from "./tick-admission";
-import type { runAgentLaunchHost, PreparedRunState } from "./runner-run";
+import type { runAgentLaunchHost } from "./runner-run-hosts";
+import type { PreparedRunState } from "./runner-run";
 import { ModelPinMismatchError } from "./run-provider-route";
 import type { PrepareRunCheckoutResult } from "./run-checkout";
 

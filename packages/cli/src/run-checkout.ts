@@ -23,7 +23,8 @@ import {
 	sharesHistoryWithMain,
 	laneCheckoutInterrupted,
 } from "./lane-worktree";
-import type { runCheckoutHost, PreparedRunState } from "./runner-run";
+import type { runCheckoutHost } from "./runner-run-hosts";
+import type { PreparedRunState } from "./runner-run";
 import { ModelPinMismatchError } from "./run-provider-route";
 import type { SelectProviderRouteResult } from "./run-provider-route";
 
