@@ -39,6 +39,7 @@ export async function rankRuntimeSkills(
 		};
 	const byId = new Map(rows.map((row) => [row.id, row]));
 	const attempts: KernelExecutionAttempt[] = [];
+	let billingRefused = false;
 	const rank = createJevContextRanker(
 		context.db,
 		context.env,
@@ -51,6 +52,15 @@ export async function rankRuntimeSkills(
 		undefined,
 		undefined,
 		"skillRanking",
+		undefined,
+		(reason) => {
+			// Admission that failed to run is transient, not a refusal.
+			if (
+				reason.startsWith("billing_") &&
+				reason !== "billing_admission_failed"
+			)
+				billingRefused = true;
+		},
 	);
 	try {
 		const skillIds = await rank({
@@ -75,6 +85,7 @@ export async function rankRuntimeSkills(
 					: attempts.every((a) => a.usage)
 						? "persisted"
 						: "unknown",
+			...(billingRefused ? { unavailable: "billing_refused" as const } : {}),
 		};
 	} catch (error) {
 		if (!(error instanceof JevUsagePersistenceError)) throw error;

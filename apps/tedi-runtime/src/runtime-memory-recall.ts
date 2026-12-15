@@ -224,6 +224,7 @@ export async function retrievedSkillsAddendum(
 		query: userText,
 		options: { topK: knobs.topK, minOverlap: knobs.minOverlap },
 		runId: ctx?.runId,
+		refusalKey: ctx?.tediId,
 		rank: ctx ? (input) => ctx.platform.rankSkills(input) : undefined,
 		onExecutionAttempts: async (receipt) => {
 			const first = receipt.executionAttempts[0];

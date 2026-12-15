@@ -74,6 +74,8 @@ it("uses canonical summaries and carries runtime identity into the shared billin
 		undefined,
 		undefined,
 		"skillRanking",
+		undefined,
+		expect.any(Function),
 	);
 	expect(mocks.rank).toHaveBeenCalledWith({
 		kind: "skill",
@@ -106,4 +108,19 @@ it("returns known paid usage when the canonical receipt write fails", async () =
 	expect(result.skillIds).toBeNull();
 	expect(result.usagePersistence).toBe("failed");
 	expect(result.executionAttempts[0]?.usage?.inputTokens).toBe(20);
+});
+
+it("tells the runtime when billing refused the ranking, not when admission failed to run", async () => {
+	for (const [reason, refused] of [
+		["billing_monthly_credit_limit_reached", true],
+		["billing_admission_failed", false],
+	] as const) {
+		mocks.factory.mockImplementation((...args: unknown[]) => async () => {
+			(args[7] as (reason: string) => void)(reason);
+			return null;
+		});
+		const result = await rankRuntimeSkills(context(), input);
+		expect(result.skillIds).toBeNull();
+		expect(result.unavailable).toBe(refused ? "billing_refused" : undefined);
+	}
 });

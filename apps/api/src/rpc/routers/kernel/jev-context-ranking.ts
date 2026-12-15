@@ -172,6 +172,7 @@ export function createJevContextRanker(
 	onExecutionAttempts?: (attempts: readonly KernelExecutionAttempt[]) => void,
 	purpose: "contextRanking" | "skillRanking" = "contextRanking",
 	contextCache?: KernelContextCache,
+	onUnavailable?: (reason: string) => void,
 ): ContextCandidateRanker {
 	const organizationId = context.organizationId!;
 	const readOrganization = () => getOrganizationById(db, organizationId);
@@ -213,6 +214,7 @@ export function createJevContextRanker(
 				timeoutMs: config.timeoutMs,
 				signal,
 				onExecutionAttempts,
+				onUnavailable,
 			});
 			if (!result) return null;
 			return interpretJevRanking(

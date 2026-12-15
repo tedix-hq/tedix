@@ -12,6 +12,12 @@ import {
 } from "@tedix/context-core/skill-retrieval";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 
+/** The Jev settings timeout is at most 5 s; a slower route returns the baseline order. */
+export const JEV_SKILL_RANKING_DEADLINE_MS = 5000;
+/** A refused organization skips ranking for this long, so a billing reset resumes it soon. */
+const BILLING_REFUSAL_SKIP_MS = 10 * 60_000;
+const billingRefusedUntil = new Map<string, number>();
+
 /** Optional service seam. Never broadens eligibility or the existing prompt top-K. */
 export async function selectSkillsWithJev(input: {
 	skills: readonly RetrievableSkill[];
@@ -21,6 +27,9 @@ export async function selectSkillsWithJev(input: {
 		receipt: Pick<RankSkillsOutput, "executionAttempts" | "usagePersistence">,
 	) => Promise<void>;
 	runId?: string | null;
+	/** Scopes the billing-refusal skip, for example the tedi ID. */
+	refusalKey?: string;
+	deadlineMs?: number;
 	rank?: (input: Omit<RankSkillsInput, "tediId">) => Promise<RankSkillsOutput>;
 }): Promise<RetrievedSkillMatch[]> {
 	const baseline = selectRetrievedSkills(
@@ -34,13 +43,34 @@ export async function selectSkillsWithJev(input: {
 		topK: 40,
 	});
 	if (candidates.length <= baseline.length) return baseline;
+	const refusalKey = input.refusalKey;
+	if (refusalKey) {
+		const until = billingRefusedUntil.get(refusalKey);
+		if (until !== undefined && until > Date.now()) return baseline;
+		billingRefusedUntil.delete(refusalKey);
+	}
 	const startedAt = Date.now();
+	const deadlineMs = input.deadlineMs ?? JEV_SKILL_RANKING_DEADLINE_MS;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
-		const response = await input.rank({
-			runId: input.runId,
-			query: input.query.slice(0, 2000),
-			skillIds: candidates.map((match) => match.skill.id),
-		});
+		const response = await Promise.race([
+			input.rank({
+				runId: input.runId,
+				query: input.query.slice(0, 2000),
+				skillIds: candidates.map((match) => match.skill.id),
+			}),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(
+					() =>
+						reject(
+							new Error(`Jev skill ranking timed out after ${deadlineMs}ms`),
+						),
+					deadlineMs,
+				);
+			}),
+		]);
+		if (response.unavailable === "billing_refused" && refusalKey)
+			billingRefusedUntil.set(refusalKey, Date.now() + BILLING_REFUSAL_SKIP_MS);
 		await input.onExecutionAttempts?.({
 			executionAttempts: response.executionAttempts,
 			usagePersistence: response.usagePersistence,
@@ -72,6 +102,8 @@ export async function selectSkillsWithJev(input: {
 			elapsedMs: Date.now() - startedAt,
 		});
 		return baseline;
+	} finally {
+		clearTimeout(timer);
 	}
 }
 

@@ -140,3 +140,49 @@ assert.deepEqual(withoutElapsed(counted), [
 		},
 	],
 ]);
+
+const hung: unknown[][] = [];
+console.warn = (...values: unknown[]) => {
+	hung.push(values);
+};
+try {
+	const hungStartedAt = Date.now();
+	const timedOut = await selectSkillsWithJev({
+		...base,
+		deadlineMs: 50,
+		rank: () => new Promise(() => {}),
+	});
+	assert(Date.now() - hungStartedAt < 1000);
+	assert.deepEqual(
+		timedOut.map((m) => m.skill.id),
+		["skill-0", "skill-1"],
+	);
+} finally {
+	console.warn = originalWarn;
+}
+assert.equal(
+	(hung[0]?.[0] as { reason: string } | undefined)?.reason,
+	"timeout",
+);
+
+let refusedCalls = 0;
+const refused = {
+	...base,
+	refusalKey: "tedi-refused",
+	rank: async () => {
+		refusedCalls++;
+		return {
+			skillIds: null,
+			executionAttempts: [],
+			usagePersistence: "not_dispatched" as const,
+			unavailable: "billing_refused" as const,
+		};
+	},
+};
+await selectSkillsWithJev(refused);
+const skipped = await selectSkillsWithJev(refused);
+assert.equal(refusedCalls, 1);
+assert.deepEqual(
+	skipped.map((m) => m.skill.id),
+	["skill-0", "skill-1"],
+);

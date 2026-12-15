@@ -143,6 +143,12 @@ export const RankSkillsOutputSchema = z.strictObject({
 		.describe(
 			"Null when disabled, ineligible, uncertain, or unavailable; retain original order.",
 		),
+	unavailable: z
+		.literal("billing_refused")
+		.optional()
+		.describe(
+			"Billing refused the organization's ranking inference; callers may skip ranking for a while.",
+		),
 });
 export type RankSkillsOutput = z.infer<typeof RankSkillsOutputSchema>;
 

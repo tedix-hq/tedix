@@ -2,10 +2,8 @@ import type {
 	RankSkillsInput,
 	RankSkillsOutput,
 } from "@tedix/api-contract/schemas/jev";
+import { JEV_SKILL_RANKING_DEADLINE_MS } from "../jev-skill-ranking";
 import type { PlatformClientRequest } from "./platform-client";
-
-/** Route p99 measured 7.4s (max 9.4s) on 2026-12-15; a 6s budget timed out about 3% of calls. */
-const SKILL_RANKING_TIMEOUT_MS = 10_000;
 
 export interface SkillSearchEntry {
 	id: string;
@@ -165,7 +163,7 @@ export const skillsMethods = {
 			"cognitiveRuntime",
 			"rankSkills",
 			{ ...input, tediId: this.tediId },
-			SKILL_RANKING_TIMEOUT_MS,
+			JEV_SKILL_RANKING_DEADLINE_MS,
 		);
 	},
 
