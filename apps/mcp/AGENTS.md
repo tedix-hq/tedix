@@ -133,7 +133,9 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
   may be cached, bound to the current vault credential fingerprint.
 - Tool-schema projection explicitly rolls the aggregate activation epoch and
   purges durable snapshots. Isolates refresh that global marker within five
-  seconds; ordinary D1 writes still have no automatic invalidation. Do not
+  seconds; when the marker read is slow or fails, an isolate keeps its last
+  confirmed marker for up to one minute. Ordinary D1 writes still have no
+  automatic invalidation. Do not
   assume an arbitrary write is visible on the next request, cache longer, or
   add another cache layer on top.
 - Source-app tool definitions have one durable tier of their own

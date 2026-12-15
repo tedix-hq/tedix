@@ -50,6 +50,30 @@ it("shares one marker read per isolate and rereads after a purge", async () => {
 	expect(get).toHaveBeenCalledTimes(3);
 });
 
+it("continues with the last confirmed marker for one minute when a read is slow", async () => {
+	vi.useFakeTimers();
+	const { get, env } = bucketWith("first");
+	const errors = vi.spyOn(console, "error");
+	await readAggregateActivationEpoch(env);
+
+	await vi.advanceTimersByTimeAsync(5_000);
+	get.mockReturnValueOnce(new Promise(() => {}));
+	const slow = readAggregateActivationEpoch(env);
+	await vi.advanceTimersByTimeAsync(2_500);
+	await expect(slow).resolves.toEqual({ value: "first", cacheable: true });
+	expect(JSON.stringify(errors.mock.calls)).not.toContain(
+		"step_budget.exceeded",
+	);
+
+	await vi.advanceTimersByTimeAsync(60_000);
+	get.mockReturnValueOnce(new Promise(() => {}));
+	const expired = readAggregateActivationEpoch(env);
+	await vi.advanceTimersByTimeAsync(2_500);
+	await expect(expired).resolves.toMatchObject({ cacheable: false });
+	expect(JSON.stringify(errors.mock.calls)).toContain("step_budget.exceeded");
+	expect(get).toHaveBeenCalledTimes(3);
+});
+
 it("never caches or shares the generation of a failed read", async () => {
 	vi.useFakeTimers();
 	const { get, env } = bucketWith("first");
