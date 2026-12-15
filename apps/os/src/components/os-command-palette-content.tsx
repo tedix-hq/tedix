@@ -1,0 +1,226 @@
+import { MagnifyingGlass } from "@phosphor-icons/react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import {
+	CommandPalette,
+	CommandPaletteTitle,
+} from "@/components/kumo/command-palette";
+import { Kbd } from "@/components/kumo/kbd";
+import {
+	highlightParts,
+	type PaletteCommand,
+	type PaletteGroup,
+} from "@/components/os-command-palette-search";
+import { EntityAvatar } from "@/shared/entity-avatar";
+
+function Highlighted({
+	text,
+	query,
+	fuzzyTitle,
+}: {
+	text: string;
+	query: string;
+	fuzzyTitle?: boolean;
+}) {
+	return (
+		<>
+			{highlightParts(text, query, fuzzyTitle).map((part, index) =>
+				part.match ? (
+					<mark
+						className="rounded-xs bg-kumo-warning-tint text-inherit"
+						key={index}
+					>
+						{part.text}
+					</mark>
+				) : (
+					part.text
+				),
+			)}
+		</>
+	);
+}
+
+export function OsCommandPaletteContent({
+	currentWorkspaceId,
+	organizationName,
+	searchQuery,
+	commandsOnly,
+	resourceCount,
+	unavailableResources,
+	retrying,
+	retryFailedResources,
+	loadingResources,
+	resultCount,
+	select,
+	onClose,
+}: {
+	currentWorkspaceId: string | undefined;
+	organizationName: string;
+	searchQuery: string;
+	commandsOnly: boolean;
+	resourceCount: number;
+	unavailableResources: { label: string; cached: boolean }[];
+	retrying: boolean;
+	retryFailedResources: () => void;
+	loadingResources: boolean;
+	resultCount: number;
+	select: (command: PaletteCommand) => void;
+	onClose: () => void;
+}) {
+	return (
+		<>
+			<CommandPaletteTitle className="sr-only">
+				Quick search
+			</CommandPaletteTitle>
+			<CommandPalette.Input
+				aria-label="Search OS pages and resources"
+				autoComplete="off"
+				className="type-tedix-control"
+				leading={<MagnifyingGlass size={16} className="text-kumo-subtle" />}
+				placeholder={
+					currentWorkspaceId
+						? "Search files, apps, work, and more, or type > for commands"
+						: "Search pages, work, tedis, apps, and more…"
+				}
+			/>
+			<CommandPalette.List>
+				{unavailableResources.length > 0 ? (
+					<Alert
+						role="status"
+						aria-label="Resource availability"
+						variant="warning"
+						className="mb-2"
+					>
+						<AlertTitle>
+							{unavailableResources.length === resourceCount
+								? "Resources unavailable"
+								: "Some resources unavailable"}
+						</AlertTitle>
+						<AlertDescription>
+							Could not load:{" "}
+							{unavailableResources.map(({ label }) => label).join(", ")}.
+							{unavailableResources.some(({ cached }) => cached)
+								? " Saved results may be out of date."
+								: " Pages and available results still work."}
+						</AlertDescription>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							className="mt-2 justify-self-start"
+							disabled={retrying}
+							onClick={retryFailedResources}
+						>
+							{retrying ? "Retrying resources…" : "Retry unavailable resources"}
+						</Button>
+					</Alert>
+				) : null}
+				{loadingResources ? (
+					<div role="status" aria-label="Loading resources">
+						<CommandPalette.Loading />
+					</div>
+				) : null}
+				<CommandPalette.Results>
+					{(group: PaletteGroup) => (
+						<CommandPalette.Group key={group.id} items={group.items}>
+							<CommandPalette.GroupLabel>
+								{group.label}
+							</CommandPalette.GroupLabel>
+							<CommandPalette.Items>
+								{(item: PaletteCommand) => {
+									const Icon = item.icon;
+									const target =
+										item.workspace?.name ?? item.target ?? organizationName;
+									const subtitle = [
+										...new Set([target, ...item.description.split(" · ")]),
+									]
+										.filter(
+											(part) =>
+												part &&
+												part !== item.title &&
+												`Go to ${part}` !== item.title,
+										)
+										.join(" · ");
+									return (
+										<CommandPalette.Item
+											key={item.id}
+											disabled={item.disabled}
+											onClick={() => select(item)}
+											value={item}
+										>
+											{item.workspace ? (
+												<EntityAvatar
+													id={item.workspace.id}
+													name={item.workspace.name}
+													image={item.workspace.iconUrl}
+													imageFit="contain"
+													kind="workspace"
+													role={
+														item.workspace.visibility === "private"
+															? "private"
+															: undefined
+													}
+													className="size-6 rounded-md"
+												/>
+											) : (
+												<Icon size={16} className="shrink-0 text-kumo-subtle" />
+											)}
+											<div className="min-w-0 flex-1">
+												<div className="font-medium text-kumo-default">
+													<Highlighted
+														text={item.title}
+														query={searchQuery}
+														fuzzyTitle={item.fuzzyTitle}
+													/>
+												</div>
+												<div className="type-tedix-caption truncate text-kumo-subtle">
+													<Highlighted text={subtitle} query={searchQuery} />
+												</div>
+											</div>
+											{item.shortcut ? <Kbd>{item.shortcut}</Kbd> : null}
+										</CommandPalette.Item>
+									);
+								}}
+							</CommandPalette.Items>
+						</CommandPalette.Group>
+					)}
+				</CommandPalette.Results>
+				{loadingResources ? null : (
+					<CommandPalette.Empty>
+						{commandsOnly
+							? "No matching commands"
+							: unavailableResources.length > 0
+								? "No matches in available pages or resources"
+								: "No matching pages or resources"}
+					</CommandPalette.Empty>
+				)}
+			</CommandPalette.List>
+			<CommandPalette.Footer>
+				<span>
+					{resultCount} {resultCount === 1 ? "result" : "results"}
+				</span>
+				{/* A phone has no Escape key, and with its keyboard open the search
+				    covers the page behind it, so closing needs its own button. */}
+				<Button
+					className="sm:hidden"
+					onClick={() => onClose()}
+					size="sm"
+					variant="ghost"
+				>
+					Close
+				</Button>
+				<span className="flex items-center gap-3 max-sm:hidden">
+					<span className="flex items-center gap-1">
+						<Kbd>↑↓</Kbd> navigate
+					</span>
+					<span className="flex items-center gap-1">
+						<Kbd>↵</Kbd> open
+					</span>
+					<span className="flex items-center gap-1">
+						<Kbd>esc</Kbd> close
+					</span>
+				</span>
+			</CommandPalette.Footer>
+		</>
+	);
+}

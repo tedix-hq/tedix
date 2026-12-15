@@ -1,0 +1,380 @@
+import {
+	AppWindow,
+	GearSix,
+	Keyboard,
+	Lightning,
+	Pulse,
+	SignOut,
+	SquaresFour,
+	Stack,
+} from "@phosphor-icons/react";
+import { useNavigate } from "@tanstack/react-router";
+import { useMemo } from "react";
+import {
+	createCommands,
+	pageCommands,
+	workViewCommands,
+	workspaceActionCommands,
+} from "@/components/os-command-palette-commands";
+import type {
+	PaletteCommand,
+	PaletteCreateKind,
+	PaletteGroup,
+	WorkspacePaletteActions,
+} from "@/components/os-command-palette-search";
+import type { useCommandPaletteSources } from "@/components/use-command-palette-sources";
+import { SHOW_LIST_SHORTCUTS_EVENT } from "@/components/use-list-shortcuts";
+import { clearAppRuntimeCodeStore } from "@/lib/app-runtime-code-store";
+import { canvasDocKey } from "@/lib/canvas-search";
+import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
+import { SURFACE_ICONS } from "@/lib/surface-icons";
+import { useOsLocale } from "@/lib/use-os-locale";
+import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
+import { OS_COPY } from "@/shared/os-copy";
+import { OS_LOGOUT_PATH } from "@/shared/session-status";
+
+export function useCommandPaletteGroups({
+	sources,
+	currentWorkspaceId,
+	pathname,
+	onMac,
+	workspaceActions,
+	workspaceName,
+	startCreating,
+}: {
+	sources: ReturnType<typeof useCommandPaletteSources>;
+	currentWorkspaceId: string | undefined;
+	pathname: string;
+	onMac: boolean;
+	workspaceActions?: WorkspacePaletteActions;
+	workspaceName?: string;
+	startCreating: (kind: PaletteCreateKind) => void;
+}) {
+	const locale = useOsLocale();
+	const navigate = useNavigate();
+	const {
+		apps,
+		canSearchTerms,
+		canSearchWork,
+		commandsOnly,
+		installedApps,
+		isWorkId,
+		lookupReady,
+		outputs,
+		runs,
+		skills,
+		tedis,
+		workIds,
+		workTitles,
+		workspaceApps,
+		workspaceOutputs,
+		workspaceResources,
+		workspaces,
+	} = sources;
+	return useMemo<PaletteGroup[]>(() => {
+		const pages = pageCommands(
+			(path) => void navigate({ to: path }),
+			pathname,
+			onMac,
+		);
+		const openWorkspaceItem = (
+			workspaceId: string,
+			type: "output" | "gadget",
+			id: string,
+		) =>
+			void navigate({
+				to: "/workspace/$workspaceId",
+				params: { workspaceId },
+				search: (previous) => ({
+					...previous,
+					workpiece: canvasDocKey({ type, id }),
+					view: undefined,
+					pane: "workpiece",
+				}),
+			});
+
+		const workspaceItems =
+			workspaces.data?.pages.flatMap((page) => page.items) ?? [];
+		const currentWorkspaceName = currentWorkspaceId
+			? (workspaceName ??
+				workspaceItems.find((workspace) => workspace.id === currentWorkspaceId)
+					?.name ??
+				"Workspace")
+			: undefined;
+		const workspaceCommands: PaletteCommand[] = workspaceItems.map(
+			(workspace) => ({
+				id: `workspace-${workspace.id}`,
+				workspace,
+				title: workspace.name,
+				description: "Workspace · open its apps and documents",
+				icon: SquaresFour,
+				run: () => {
+					void navigate({
+						to: "/workspace/$workspaceId",
+						params: { workspaceId: workspace.id },
+					});
+				},
+			}),
+		);
+		const outputCommands: PaletteCommand[] = currentWorkspaceId
+			? (workspaceOutputs.data?.pages.flatMap((page) => page.items) ?? []).map(
+					(output) => ({
+						id: `output-${output.id}`,
+						title: output.title,
+						description: output.kind,
+						target: currentWorkspaceName,
+						icon: Stack,
+						fuzzyTitle: true,
+						run: () =>
+							openWorkspaceItem(currentWorkspaceId, "output", output.id),
+					}),
+				)
+			: (outputs.data?.items ?? []).map((item) => {
+					const output = item.output;
+					const activeWorkspaceIds = new Set(
+						item.workspace?.status === "active" ? [item.workspace.id] : [],
+					);
+					const target = primaryOutputNavigationTarget(
+						output,
+						activeWorkspaceIds,
+					);
+					return {
+						id: `output-${output.id}`,
+						title: output.title,
+						description: `${output.kind} · ${output.workspaceId && activeWorkspaceIds.has(output.workspaceId) ? "open collaboratively" : "document"}`,
+						target:
+							target.kind === "workspace" ? item.workspace?.name : undefined,
+						icon: Stack,
+						run: () => {
+							if (target.kind === "workspace") {
+								void navigate({
+									to: "/workspace/$workspaceId",
+									params: { workspaceId: target.workspaceId },
+									search: target.search,
+								});
+								return;
+							}
+							void navigate({
+								to: "/outputs/$outputId",
+								params: { outputId: target.outputId },
+							});
+						},
+					};
+				});
+		const workspaceAppItems =
+			workspaceApps.data?.pages.flatMap((page) => page.items) ?? [];
+		const fileEditorIds = new Set(
+			workspaceOutputEditors(
+				workspaceResources.data?.items ?? [],
+				workspaceAppItems,
+			).values(),
+		);
+		const appCommands: PaletteCommand[] = currentWorkspaceId
+			? (workspaceResources.data ? workspaceAppItems : [])
+					.filter((app) => !fileEditorIds.has(app.id))
+					.map((app) => ({
+						id: `app-${app.id}`,
+						title: app.name,
+						target: currentWorkspaceName,
+						description: ["Workspace app", app.description]
+							.filter(Boolean)
+							.join(" · "),
+						icon: AppWindow,
+						fuzzyTitle: true,
+						run: () => openWorkspaceItem(currentWorkspaceId, "gadget", app.id),
+					}))
+			: (apps.data?.data ?? []).map((app) => ({
+					id: `app-${app.id}`,
+					title: app.name,
+					description: `${app.slug} · app`,
+					icon: AppWindow,
+					run: () =>
+						void navigate({ to: "/apps/$appId", params: { appId: app.id } }),
+				}));
+		const installedAppCommands: PaletteCommand[] = (
+			lookupReady && canSearchTerms ? (installedApps.data?.items ?? []) : []
+		)
+			.filter((app) => app.workspaceId !== currentWorkspaceId)
+			.map((app) => ({
+				id: `workspace-app-${app.id}`,
+				title: app.name,
+				target: app.workspaceName,
+				searchContext: app.workspaceName,
+				description: ["Workspace app", app.description]
+					.filter(Boolean)
+					.join(" · "),
+				icon: AppWindow,
+				run: () => openWorkspaceItem(app.workspaceId, "gadget", app.id),
+			}));
+		const workItems = new Map(
+			(lookupReady
+				? [
+						...(canSearchWork ? (workTitles.data?.data ?? []) : []),
+						...(isWorkId ? (workIds.data?.data ?? []) : []),
+					]
+				: []
+			).map((item) => [item.id, item]),
+		);
+		const workItemCommands: PaletteCommand[] = [...workItems.values()].map(
+			(item) => ({
+				id: `work-item-${item.id}`,
+				title: item.title,
+				searchName: item.id,
+				description: `Work Item · ${item.id.slice(0, 8)}`,
+				icon: SURFACE_ICONS.work,
+				run: () =>
+					void navigate({
+						to: "/work/items/$workItemId",
+						params: { workItemId: item.id },
+					}),
+			}),
+		);
+		const tediCommands: PaletteCommand[] = (
+			lookupReady && canSearchTerms ? (tedis.data?.data ?? []) : []
+		).map((tedi) => ({
+			id: `tedi-${tedi.id}`,
+			title: tedi.displayName ?? tedi.name,
+			searchName: tedi.name,
+			description: "Tedi",
+			serverMatch: true, // The roster can match active role assignments.
+			icon: SURFACE_ICONS.team,
+			run: () =>
+				void navigate({ to: "/team/$tediId", params: { tediId: tedi.id } }),
+		}));
+		const skillEntries = skills.data?.entries ?? [];
+		const skillTitles = new Map(
+			skillEntries.map((skill) => [skill.id, skill.title]),
+		);
+		const skillCommands: PaletteCommand[] = skillEntries.map((skill) => ({
+			id: `skill-${skill.id}`,
+			title: skill.title,
+			description: skill.slug ? `${skill.slug} · skill` : "Skill",
+			icon: Lightning,
+			run: () =>
+				void navigate({
+					to: "/skills/$skillId",
+					params: { skillId: skill.id },
+				}),
+		}));
+		const runCommands: PaletteCommand[] = (runs.data?.runs ?? []).map(
+			(run) => ({
+				id: `run-${run.id}`,
+				title:
+					skillTitles.get(run.skillId) ||
+					run.skillSlug ||
+					"Skill name unavailable",
+				description: `${run.status} · automation run`,
+				icon: Pulse,
+				run: () =>
+					void navigate({
+						to: "/work/runs/$runId",
+						params: { runId: run.id },
+					}),
+			}),
+		);
+
+		const workViewItems = workViewCommands(
+			(view) => void navigate({ to: "/work", search: view.search }),
+		);
+
+		const create = createCommands(startCreating, currentWorkspaceName);
+		const accountCommands: PaletteCommand[] = [
+			{
+				id: "theme",
+				title: "Theme",
+				description: "Appearance · choose light mode, dark mode, or system",
+				target: "Account",
+				icon: GearSix,
+				run: () => void navigate({ to: "/account/settings" }),
+			},
+			{
+				id: "sign-out",
+				title: OS_COPY.navigation.signOut,
+				description: "Sign out of Tedix",
+				target: "Account",
+				icon: SignOut,
+				run: () => {
+					void clearAppRuntimeCodeStore();
+					window.location.assign(OS_LOGOUT_PATH);
+				},
+			},
+		];
+		const listShortcuts: PaletteCommand = {
+			id: "list-shortcuts",
+			title: "Keyboard shortcuts for lists",
+			description: "Show the keys for moving through the open Work list",
+			icon: Keyboard,
+			shortcut: "?",
+			run: () => window.dispatchEvent(new Event(SHOW_LIST_SHORTCUTS_EVENT)),
+		};
+		const commands = workspaceActionCommands({
+			workspaceActions,
+			commandsOnly,
+			inWorkspace: !!currentWorkspaceId,
+			openSettings: () => void navigate({ to: "/account/settings" }),
+		});
+		return [
+			{
+				id: "commands",
+				label: currentWorkspaceId ? "Commands" : "Create",
+				items: [
+					...commands.map((command) => ({
+						...command,
+						target: currentWorkspaceName,
+					})),
+					...create,
+					...accountCommands,
+					listShortcuts,
+				],
+			},
+			{ id: "pages", label: "OS", items: pages },
+			{ id: "work-views", label: "Work views", items: workViewItems },
+			{
+				id: "workspaces",
+				label: "Workspaces and Apps",
+				items: workspaceCommands,
+			},
+			{
+				id: "outputs",
+				label: OS_COPY.navigation.outputs,
+				items: outputCommands,
+			},
+			{ id: "apps", label: "Apps", items: appCommands },
+			{
+				id: "workspace-apps",
+				label: "Workspace apps",
+				items: installedAppCommands,
+			},
+			{ id: "work-items", label: "Work Items", items: workItemCommands },
+			{ id: "tedis", label: "Tedis", items: tediCommands },
+			{ id: "skills", label: "Skills", items: skillCommands },
+			{ id: "runs", label: "Recent runs", items: runCommands },
+		];
+	}, [
+		apps.data,
+		canSearchTerms,
+		canSearchWork,
+		commandsOnly,
+		currentWorkspaceId,
+		installedApps.data,
+		isWorkId,
+		lookupReady,
+		navigate,
+		onMac,
+		pathname,
+		locale,
+		startCreating,
+		outputs.data,
+		runs.data,
+		skills.data,
+		tedis.data,
+		workIds.data,
+		workTitles.data,
+		workspaceActions,
+		workspaceName,
+		workspaceApps.data,
+		workspaceOutputs.data,
+		workspaceResources.data,
+		workspaces.data,
+	]);
+}

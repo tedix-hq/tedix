@@ -1,0 +1,239 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import {
+	PALETTE_LIST_LIMIT,
+	PALETTE_RUNS_LIMIT,
+	queryTokens,
+} from "@/components/os-command-palette-search";
+import { appListQueryOptions } from "@/lib/query-options/apps";
+import {
+	skillCatalogQueryOptions,
+	skillRunHistoryQueryOptions,
+} from "@/lib/query-options/skills";
+import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
+import { workItemListQueryOptions } from "@/lib/query-options/work";
+import {
+	commandPaletteOutputLibraryQueryOptions,
+	commandPaletteWorkspaceAppsQueryOptions,
+	commandPaletteWorkspaceOutputsQueryOptions,
+	commandPaletteWorkspacesQueryOptions,
+	workspaceAppSearchQueryOptions,
+	workspacePreferencesQueryOptions,
+	workspaceResourcesQueryOptions,
+} from "@/lib/query-options/workspaces";
+import { OS_COPY } from "@/shared/os-copy";
+
+function useLoadPalettePages(
+	enabled: boolean,
+	{
+		hasNextPage,
+		isFetching,
+		isFetchNextPageError,
+		fetchNextPage,
+	}: {
+		hasNextPage: boolean;
+		isFetching: boolean;
+		isFetchNextPageError: boolean;
+		fetchNextPage: () => Promise<unknown>;
+	},
+) {
+	useEffect(() => {
+		if (enabled && hasNextPage && !isFetching && !isFetchNextPageError) {
+			void fetchNextPage();
+		}
+	}, [enabled, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+}
+
+export function useCommandPaletteSources({
+	open,
+	query,
+	currentWorkspaceId,
+}: {
+	open: boolean;
+	query: string;
+	currentWorkspaceId: string | undefined;
+}) {
+	const commandsOnly = query.startsWith(">");
+	const searchQuery = commandsOnly ? query.slice(1) : query;
+	const lookupText = commandsOnly ? "" : queryTokens(searchQuery).join(" ");
+	const [debouncedLookup, setDebouncedLookup] = useState("");
+	useEffect(() => {
+		if (!open || !lookupText) {
+			setDebouncedLookup("");
+			return;
+		}
+		const timer = window.setTimeout(() => setDebouncedLookup(lookupText), 120);
+		return () => window.clearTimeout(timer);
+	}, [open, lookupText]);
+	const lookupReady = open && !!lookupText && lookupText === debouncedLookup;
+	const canSearchWork = !!lookupText && lookupText.length <= 200;
+	const canSearchTerms = canSearchWork && lookupText.split(" ").length <= 12;
+	const isWorkId = /^[0-9a-f-]{6,36}$/.test(lookupText);
+	const workspaces = useInfiniteQuery({
+		...commandPaletteWorkspacesQueryOptions(PALETTE_LIST_LIMIT),
+		enabled: open,
+		staleTime: 30_000,
+	});
+	useLoadPalettePages(open, workspaces);
+	const outputs = useQuery({
+		...commandPaletteOutputLibraryQueryOptions(PALETTE_LIST_LIMIT),
+		enabled: open && !currentWorkspaceId,
+		staleTime: 30_000,
+	});
+	const apps = useQuery({
+		...appListQueryOptions(PALETTE_LIST_LIMIT),
+		enabled: open && !currentWorkspaceId,
+		staleTime: 30_000,
+	});
+	const workTitles = useQuery({
+		...workItemListQueryOptions({
+			titleContains: lookupText,
+			limit: PALETTE_LIST_LIMIT,
+		}),
+		enabled: lookupReady && canSearchWork,
+	});
+	const workIds = useQuery({
+		...workItemListQueryOptions({
+			idPrefix: lookupText,
+			limit: PALETTE_LIST_LIMIT,
+		}),
+		enabled: lookupReady && isWorkId,
+	});
+	const tedis = useQuery({
+		...tediRosterQueryOptions(PALETTE_LIST_LIMIT, { search: lookupText }),
+		enabled: lookupReady && canSearchTerms,
+	});
+	const installedApps = useQuery({
+		...workspaceAppSearchQueryOptions(lookupText, PALETTE_LIST_LIMIT),
+		enabled: lookupReady && canSearchTerms,
+	});
+	const workspaceOutputs = useInfiniteQuery({
+		...commandPaletteWorkspaceOutputsQueryOptions(currentWorkspaceId ?? ""),
+		enabled: open && !!currentWorkspaceId,
+		staleTime: 0,
+	});
+	const workspaceApps = useInfiniteQuery({
+		...commandPaletteWorkspaceAppsQueryOptions(currentWorkspaceId ?? ""),
+		enabled: open && !!currentWorkspaceId,
+		staleTime: 0,
+	});
+	const workspaceResources = useQuery({
+		...workspaceResourcesQueryOptions(currentWorkspaceId ?? ""),
+		enabled: open && !!currentWorkspaceId && !commandsOnly,
+		staleTime: 30_000,
+	});
+	const searchingWorkspace =
+		!!currentWorkspaceId && !commandsOnly && searchQuery.trim() !== "";
+	useLoadPalettePages(open && searchingWorkspace, workspaceOutputs);
+	useLoadPalettePages(open && searchingWorkspace, workspaceApps);
+	const skills = useQuery({
+		...skillCatalogQueryOptions(PALETTE_LIST_LIMIT),
+		enabled: open,
+		staleTime: 30_000,
+	});
+	const runs = useQuery({
+		...skillRunHistoryQueryOptions(PALETTE_RUNS_LIMIT),
+		enabled: open,
+		staleTime: 30_000,
+	});
+	// Only orders workspaces; when it cannot be read they keep their given order.
+	const preferences = useQuery({
+		...workspacePreferencesQueryOptions(),
+		enabled: open,
+		staleTime: 30_000,
+	});
+	const lastOpenedAt = useMemo(
+		() =>
+			new Map(
+				(preferences.data?.items ?? []).flatMap((preference) =>
+					preference.lastOpenedAt
+						? [[preference.workspaceId, preference.lastOpenedAt] as const]
+						: [],
+				),
+			),
+		[preferences.data],
+	);
+	const resources = [
+		{ label: "Workspaces", query: workspaces },
+		{
+			label: OS_COPY.navigation.outputs,
+			query: currentWorkspaceId ? workspaceOutputs : outputs,
+		},
+		{ label: "Apps", query: currentWorkspaceId ? workspaceApps : apps },
+		...(currentWorkspaceId
+			? [{ label: "Workspace app bindings", query: workspaceResources }]
+			: []),
+		{ label: "Skills", query: skills },
+		{ label: "Recent runs", query: runs },
+		...(lookupReady && canSearchWork
+			? [{ label: "Work Items", query: workTitles }]
+			: []),
+		...(lookupReady && isWorkId ? [{ label: "Work IDs", query: workIds }] : []),
+		...(lookupReady && canSearchTerms
+			? [
+					{ label: "Tedis", query: tedis },
+					{ label: "Workspace apps", query: installedApps },
+				]
+			: []),
+	];
+	const loadingResources =
+		!commandsOnly &&
+		((canSearchWork && !lookupReady) ||
+			resources.some(({ query }) => query.isPending) ||
+			(searchingWorkspace &&
+				[workspaceOutputs, workspaceApps].some(
+					(query) => query.hasNextPage && !query.isError,
+				)));
+	const failedResources = commandsOnly
+		? []
+		: resources.filter(({ query }) => query.isError);
+	const [retryingResources, setRetryingResources] = useState<
+		{ label: string; cached: boolean }[]
+	>([]);
+	const unavailableResources = retryingResources.length
+		? retryingResources
+		: failedResources.map(({ label, query }) => ({
+				label,
+				cached: query.data !== undefined,
+			}));
+	const retrying =
+		retryingResources.length > 0 ||
+		failedResources.some(({ query }) => query.isFetching);
+	const retryFailedResources = () => {
+		if (!open || retrying || failedResources.length === 0) return;
+		setRetryingResources(unavailableResources);
+		void Promise.allSettled(
+			failedResources.map(({ query }) =>
+				"isFetchNextPageError" in query && query.isFetchNextPageError
+					? query.fetchNextPage({ cancelRefetch: false })
+					: query.refetch({ cancelRefetch: false }),
+			),
+		).then(() => setRetryingResources([]));
+	};
+	return {
+		commandsOnly,
+		searchQuery,
+		lookupReady,
+		canSearchWork,
+		canSearchTerms,
+		isWorkId,
+		workspaces,
+		outputs,
+		apps,
+		workTitles,
+		workIds,
+		tedis,
+		installedApps,
+		workspaceOutputs,
+		workspaceApps,
+		workspaceResources,
+		skills,
+		runs,
+		lastOpenedAt,
+		resources,
+		loadingResources,
+		unavailableResources,
+		retrying,
+		retryFailedResources,
+	};
+}
