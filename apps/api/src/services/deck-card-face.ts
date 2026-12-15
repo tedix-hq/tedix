@@ -26,6 +26,7 @@ import {
 	NEXT_STEP_BODY,
 	nextStepCard,
 	subjectIssues,
+	subjectLine,
 } from "./decision-card-subject";
 import {
 	checkDecisionCardCopy,
@@ -62,6 +63,8 @@ function displayDeckCard(
 	presentation: DeckCard["presentation"],
 	unavailable = false,
 ): DeckCard {
+	// A card whose writing failed shows its fixed fallback face, never an empty one.
+	presentation ??= unavailable ? fallbackDeckCardFace(card) : null;
 	const rendered = presentation
 		? renderDecisionCardDates(
 				presentation,
@@ -292,7 +295,7 @@ function firstSentence(value: unknown) {
 /**
  * When the writer cannot meet the copy checks, the face is assembled from the
  * decision's own fields: why now, what yes does, and its recommendation. A face
- * that still fails a check is not shown.
+ * that still fails a check gives way to fallbackDeckCardFace.
  */
 function deterministicDeckCardFace(
 	card: DeckCard,
@@ -344,6 +347,88 @@ function deterministicDeckCardFace(
 	)
 		return null;
 	return copy;
+}
+
+/** Fixed, plain lines per card source for the fallback face. */
+const FALLBACK_LINES = {
+	factory: {
+		context: "A suggested next step is ready for review.",
+		body: "Records whether this suggestion helps; nothing is sent.",
+		effectStatus: "known",
+	},
+	workApproval: {
+		context: "A task is paused until this is approved.",
+		body: "Records your approval only; it does not finish the task.",
+		effectStatus: "known",
+	},
+	runtimeApproval: {
+		context: "A saved action is paused until it is approved.",
+		body: "Lets the saved action go ahead as Details describe.",
+		effectStatus: "unknown",
+	},
+	request: {
+		context: "Someone is waiting on your answer.",
+		body: "Records your answer for whoever asked.",
+		effectStatus: "known",
+	},
+} as const;
+const FALLBACK_TITLE = "Review this request?";
+const FALLBACK_WHY_ME = "This was sent to you.";
+const FALLBACK_RECOMMENDATION = "Open Details first to see the full request.";
+
+/**
+ * The face shown when neither the writer nor the decision's own fields give a
+ * checked face: the request's own title, or a fixed one, with plain lines for
+ * its source. It points the reader to Details, so it is shown but not saved,
+ * and the writer is retried on its normal schedule.
+ */
+export function fallbackDeckCardFace(
+	card: DeckCard,
+	source = deckCardWritingSource(card),
+): DecisionCardPresentation | null {
+	const lines = card.factory
+		? FALLBACK_LINES.factory
+		: card.workApproval
+			? FALLBACK_LINES.workApproval
+			: card.runtimeApproval
+				? FALLBACK_LINES.runtimeApproval
+				: FALLBACK_LINES.request;
+	const step = nextStepCard(source);
+	const body = step ? NEXT_STEP_BODY[step] : lines.body;
+	const subject = decisionCardSubject(source);
+	const named = subject && !subject.isReader ? subjectLine(subject) : null;
+	const context = named ?? lines.context;
+	// Two or three sentences: a two-sentence reminder body leaves room for one.
+	const story = `${context} ${body}`;
+	const sourceTitle = decisionCardFallbackTitle(
+		source.subject,
+		copySpec.fields.title.maxLength - 1,
+	).replace(/[.!?。！？]+$/u, "");
+	const titles = [`${sourceTitle}?`, FALLBACK_TITLE];
+	const whyMes = [firstSentence(source.metadata.reason), FALLBACK_WHY_ME];
+	for (const title of titles)
+		for (const whyMe of whyMes) {
+			if (!whyMe) continue;
+			const face = DecisionCardPresentationSchema.options[1].safeParse({
+				version: 2,
+				title,
+				context,
+				story,
+				whyMe,
+				body,
+				recommendation: FALLBACK_RECOMMENDATION,
+				effectStatus: lines.effectStatus,
+			});
+			if (
+				face.success &&
+				!containsCardSecret(face.data) &&
+				!checkDecisionCardCopy(face.data).length &&
+				!hasRelativeCardDates(JSON.stringify(face.data)) &&
+				!subjectIssues(face.data, subject).length
+			)
+				return face.data;
+		}
+	return null;
 }
 
 /** Per-person display projection in the existing personalization store, guarded against duplicate model work. */
@@ -537,15 +622,17 @@ export async function prepareDeckCardFace(
 			? generated
 			: null;
 	const presentation = written ?? deterministicDeckCardFace(card, source);
+	const fallback = presentation ? null : fallbackDeckCardFace(card, source);
 	const rejection = rejections.at(-1);
 	if (!written) {
+		const shown = presentation ?? fallback;
 		// Model, input size and retry metadata are safe to log without card copy.
 		console.warn(
-			presentation
+			shown
 				? "[decision-card-face] model copy rejected; deterministic face shown"
 				: "[decision-card-face] generation failed",
 			{
-				event: presentation
+				event: shown
 					? "decision_card_face.model_copy_rejected"
 					: "decision_card_face.generation_failed",
 				// The last rejection is the one the card ended on; count failures by it.

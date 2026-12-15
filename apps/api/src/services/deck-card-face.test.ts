@@ -56,7 +56,7 @@ vi.mock("./decision-learning", () => ({
 		fn: () => Promise<unknown>,
 	) => fn(),
 }));
-import { prepareDeckCardFace } from "./deck-card-face";
+import { prepareDeckCardFace, prepareDeckCardFaces } from "./deck-card-face";
 const context = {
 	organizationId: "fictional-org",
 	userId: "fictional-person",
@@ -251,7 +251,7 @@ it("keeps a timeout's three-retry limit across manual retries and later provider
 	}
 });
 
-it("renders a rejected decision face from its own fields, or not at all", async () => {
+it("renders a rejected decision face from its own fields, or the fallback face", async () => {
 	const decided: DeckCard = {
 		...card,
 		id: "decision:fictional:1",
@@ -298,9 +298,25 @@ it("renders a rejected decision face from its own fields, or not at all", async 
 		recommendation: "Book it because the team already chose this date.",
 	});
 
-	// A field that fails a copy check leaves the card without a face.
+	// A failed face, and a card with no decision fields, shows the fixed fallback
+	// face and logs a rejection, never a generation failure.
 	store.clear();
 	const unclear = structuredClone(decided);
 	unclear.decision!.recommendation = "The team already chose this date.";
-	expect(await prepareDeckCardFace(context, unclear)).toBeNull();
+	const approval = { ...decided, id: "approval:fictional:2", decision: null };
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const shown = await prepareDeckCardFaces(context, [unclear, approval]);
+		for (const face of shown)
+			expect(face.presentation).toMatchObject({
+				title: "Is this news summary useful?",
+				recommendation: "Open Details first to see the full request.",
+			});
+		expect(warn.mock.calls.map(([, entry]) => entry.event)).toEqual([
+			"decision_card_face.model_copy_rejected",
+			"decision_card_face.model_copy_rejected",
+		]);
+	} finally {
+		warn.mockRestore();
+	}
 });

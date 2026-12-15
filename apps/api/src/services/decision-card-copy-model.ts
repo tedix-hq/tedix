@@ -52,6 +52,9 @@ export async function runDecisionCardCopyModel(
 		instruction: options.rewriteInstruction,
 	});
 	let selected: SelectedKernelModel | null = null;
+	// Only this call's own abort is a timeout; time spent selecting the model,
+	// and provider errors that arrive late, are not.
+	let callTimeout: AbortSignal | undefined;
 	try {
 		const source = options.source ?? "decision_card_copy";
 		const selection =
@@ -74,7 +77,11 @@ export async function runDecisionCardCopyModel(
 			return null;
 		}
 		const remaining = deadline - Date.now();
-		if (remaining <= 0) throw new Error("Card copy budget exhausted");
+		if (remaining <= 0) {
+			options.onFailure?.("model_timeout:budget");
+			return null;
+		}
+		callTimeout = AbortSignal.timeout(remaining);
 		const rewritten = await tracedAi.generateText({
 			maxOutputTokens: options.maxTokens,
 			maxRetries: 0,
@@ -85,14 +92,17 @@ export async function runDecisionCardCopyModel(
 			},
 			model: selected.model,
 			prompt,
-			abortSignal: AbortSignal.timeout(remaining),
+			abortSignal: callTimeout,
 		});
-		if (rewritten.text && selected.modelRef)
-			options.onModelRef?.(selected.modelRef);
-		return rewritten.text || null;
+		if (!rewritten.text) {
+			options.onFailure?.("model_response_empty");
+			return null;
+		}
+		if (selected.modelRef) options.onModelRef?.(selected.modelRef);
+		return rewritten.text;
 	} catch {
 		options.onFailure?.(
-			Date.now() >= deadline ? "model_timeout" : "model_provider_failed",
+			callTimeout?.aborted ? "model_timeout" : "model_provider_failed",
 		);
 		return null;
 	} finally {
