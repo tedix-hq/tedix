@@ -6,7 +6,7 @@ import { Text } from "@/components/kumo/text";
 const stateLabels = {
 	connected: "Connected",
 	not_configured: "Not configured",
-	needs_reauth: "Needs re-auth",
+	needs_reauth: "Sign-in needed",
 	not_supported: "Not supported",
 } satisfies Record<ConnectionCapability["state"], string>;
 
