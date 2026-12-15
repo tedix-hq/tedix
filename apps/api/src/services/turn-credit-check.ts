@@ -9,19 +9,16 @@ import {
 	type CheckTurnCreditsInput,
 	type CheckTurnCreditsResponse,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
-import {
-	effectiveProviders,
-	tedixCreditsOff,
-} from "@tedix/api-contract/utils/runner-providers";
+import { tedixCreditsOff } from "@tedix/api-contract/utils/runner-providers";
 import { resolveBillingSettlementMode } from "../lib/billing-settlement-mode";
 
 /**
  * Whether a tedi turn no person started can still be paid, read before its
- * facet opens. It refuses only what admission would refuse for every call of
- * the turn: Tedix credits are the organization's only payer and the
- * organization's monthly credits, or this tedi's monthly cap, have none left.
- * An own key or gateway, credits switched off, or unmanaged settlement may pay
- * the call some other way, so those turns go on to admission.
+ * facet opens. It refuses when the organization's monthly credits, or this
+ * tedi's monthly cap, have none left. An own key or gateway does not exempt
+ * the turn: it can pay only some model calls, while the turn's skill ranking,
+ * tool and code runs, and any model without a usable key still draw on Tedix
+ * credits. Credits switched off or unmanaged settlement go on to admission.
  */
 export async function checkTurnCredits(input: {
 	db: DbClient;
@@ -41,13 +38,7 @@ export async function checkTurnCredits(input: {
 			subject: { tediId },
 		}),
 	]);
-	const ownPayer = Object.values(effectiveProviders(policy)).some(
-		(provider) =>
-			provider.enabled &&
-			(provider.kind === "api_key" || provider.kind === "gateway"),
-	);
-	if (tedixCreditsOff(policy) || ownPayer || !snapshot)
-		return { allowed: true };
+	if (tedixCreditsOff(policy) || !snapshot) return { allowed: true };
 	const code = creditRefusalReason(snapshot, { now, credits: 1 });
 	if (
 		code !== "monthly_credit_limit_reached" &&

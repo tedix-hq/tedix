@@ -425,8 +425,9 @@ export type RecordProviderKeyUsageInput = z.infer<
 
 /**
  * Whether a tedi turn no person started can still be paid before its facet
- * opens. Refused only when the turn could run on Tedix credits alone and a
- * monthly limit has no credit left; the paid call still reserves its own.
+ * opens. Refused when a monthly limit has no credit left, even with an own key,
+ * since parts of every turn draw on Tedix credits; the paid call still
+ * reserves its own.
  */
 export const CheckTurnCreditsInputSchema = z.strictObject({
 	organizationId: z.string().min(1),
