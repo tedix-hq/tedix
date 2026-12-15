@@ -31,7 +31,9 @@ export type { CognitiveVisibility };
  * Apply supersedes logic: when a tedi-specific skill overrides a baseline,
  * remove the baseline from the result set. Tedi overrides win.
  */
-export function applySupersedes(skills: SkillEntry[]): SkillEntry[] {
+export function applySupersedes<
+	T extends Pick<SkillEntry, "id" | "supersedesId">,
+>(skills: T[]): T[] {
 	const supersededIds = new Set<string>();
 	for (const skill of skills) {
 		if (skill.supersedesId) {

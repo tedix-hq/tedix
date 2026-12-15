@@ -156,6 +156,29 @@ export async function listSkillsByApp(
 	return applySupersedes(results);
 }
 
+/**
+ * Columns a skill summary listing returns, plus `supersedesId` for
+ * `applySupersedes`. Selecting them instead of whole rows keeps each
+ * SKILL.md body and its files out of the read.
+ */
+const skillSummaryColumns = {
+	id: skillEntries.id,
+	title: skillEntries.title,
+	slug: skillEntries.slug,
+	summary: skillEntries.summary,
+	description: skillEntries.description,
+	tags: skillEntries.tags,
+	toolIds: skillEntries.toolIds,
+	successCount: skillEntries.successCount,
+	revision: skillEntries.revision,
+	audience: skillEntries.audience,
+	appId: skillEntries.appId,
+	r2Path: skillEntries.r2Path,
+	lifecycleState: skillEntries.lifecycleState,
+	paceLayer: skillEntries.paceLayer,
+	supersedesId: skillEntries.supersedesId,
+};
+
 export async function listSkillSummariesByApp(
 	db: DbClient,
 	orgId: string,
@@ -197,7 +220,7 @@ export async function listSkillSummariesByApp(
 		conditions.push(ne(skillEntries.lifecycleState, "draft"));
 	}
 	const results = await db
-		.select()
+		.select(skillSummaryColumns)
 		.from(skillEntries)
 		.where(and(...conditions))
 		.orderBy(
@@ -276,7 +299,7 @@ export async function listSkillSummariesByApps(
 			conditions.push(ne(skillEntries.lifecycleState, "draft"));
 		}
 		const rows = await db
-			.select()
+			.select(skillSummaryColumns)
 			.from(skillEntries)
 			.where(and(...conditions))
 			.orderBy(
@@ -288,7 +311,7 @@ export async function listSkillSummariesByApps(
 			// bounds a pathological org with tens of thousands of skill rows.
 			.limit(perApp * chunk.length);
 
-		const grouped = new Map<string, SkillEntry[]>();
+		const grouped = new Map<string, typeof rows>();
 		for (const row of rows) {
 			const key = row.appId;
 			if (!key) continue;

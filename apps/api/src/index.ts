@@ -89,6 +89,17 @@ function isWorkAttemptHeartbeat(method: string, pathname: string) {
 	return method === "POST" && pathname === "/rpc/workItems/heartbeatAttempt";
 }
 
+/**
+ * Gateway skill reads whose handlers await every query and start no
+ * background work. Their Postgres client closes once tracked work settles,
+ * without the grace for untracked work: that 250 ms was most of each call's
+ * Worker wall time (p50 310 ms with a 33 ms handler, 15 Dec).
+ */
+const NO_CLOSE_GRACE_RPC_PATHS: ReadonlySet<string> = new Set([
+	"/rpc/skills/listByApp",
+	"/rpc/skills/listSummariesByApps",
+]);
+
 async function serveFetch(
 	request: Request,
 	env: CloudflareEnv,
@@ -158,7 +169,8 @@ async function serveFetch(
 				// Tedi reads and runtime events schedule background work only through the
 				// tracked context.
 				firstQueryTimingStart !== undefined ||
-					isWorkAttemptHeartbeat(request.method, pathname)
+					isWorkAttemptHeartbeat(request.method, pathname) ||
+					NO_CLOSE_GRACE_RPC_PATHS.has(pathname)
 					? 0
 					: TRACKED_CLOSE_DELAY_MS,
 				`${request.method} ${pathname}`,
