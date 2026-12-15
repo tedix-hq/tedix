@@ -250,7 +250,7 @@ function hasProductReference(line: string, path?: string): boolean {
 	if (
 		path &&
 		(EXECUTOR_SOURCE.test(path) ||
-			/^(?:docs\/public\/(?:agent-guide|desktop-app)\.md|packages\/cli\/README\.md|\.changeset\/[^/]+\.md)$/.test(
+			/^(?:docs\/public\/(?:agent-guide|cli|desktop-app)\.md|packages\/cli\/README\.md|\.changeset\/[^/]+\.md)$/.test(
 				path,
 			))
 	)
