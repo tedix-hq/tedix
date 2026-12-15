@@ -179,19 +179,13 @@ export function isDelegatedWorkTool(
 		"workitems/listattemptprojection": new Set(["list_attempt_projection"]),
 		"workitems/getbyid": new Set(["get_work_items_by_id", "work_item_get"]),
 		"workitems/getreadiness": new Set(["get_work_item_readiness"]),
-		"workitems/listattempts": new Set([
-			"list_work_item_attempts",
-			"list_work_attempts",
-		]),
+		"workitems/listattempts": new Set(["list_work_item_attempts"]),
 		"workitems/listevidence": new Set([
 			"list_work_item_evidence",
 			"list_work_evidence",
 		]),
 		"workitems/wait": new Set(["wait_work_item"]),
-		"workitems/listevents": new Set([
-			"list_work_item_events",
-			"list_work_events",
-		]),
+		"workitems/listevents": new Set(["list_work_item_events"]),
 	};
 	const safeNames = normalizedEndpoint
 		? safeReadNamesByEndpoint[normalizedEndpoint]

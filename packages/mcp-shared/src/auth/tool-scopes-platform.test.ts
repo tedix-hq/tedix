@@ -20,4 +20,24 @@ describe("platform control-plane tool scopes", () => {
 			),
 		).toEqual(["platform:admin"]);
 	});
+
+	it.each([
+		["audit_provider_settings", "connections/auditProviderSettings"],
+		["audit_descope_drift", "descopeAih/auditDrift"],
+		["evaluate_ledger_model", "workAgentSessions/evaluateLedgerModel"],
+	])("keeps %s behind its API's platform guard", (toolId, endpoint) => {
+		for (const namespace of ["tedix", endpoint.split("/")[0]!])
+			expect(
+				resolveMcpToolRequiredScopes(
+					{
+						toolId: `tedix__${toolId}`,
+						toolTypeId: "rpc",
+						config: { endpoint, transport: "rpc" },
+						annotations: { readOnlyHint: true },
+					},
+					namespace,
+					{ toolScopes: { tedis: ["mcp:tedis.read"] } },
+				),
+			).toEqual(["platform:admin"]);
+	});
 });

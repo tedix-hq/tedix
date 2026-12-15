@@ -106,11 +106,14 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"workInteractions/listCliInboxProjection": "mcp:messaging.read",
 
 	// Reviewed platform-only endpoints (service-binding-only, platform guards,
-	// credential minting) tighten every namespace. Reviewed tenant scopes
-	// participate in namespace fallback resolution below.
+	// credential minting) tighten every namespace. Every reviewed billing
+	// endpoint is exact too: the mixed billing router has no tenant fallback,
+	// and a tool name must not override its API guard. Other reviewed tenant
+	// scopes participate in namespace fallback resolution below.
 	...Object.fromEntries(
 		Object.entries(REVIEWED_RPC_ENDPOINT_SCOPES).filter(
-			([, scope]) => scope === "platform:admin",
+			([endpoint, scope]) =>
+				scope === "platform:admin" || endpoint.startsWith("billing/"),
 		),
 	),
 	// Organization aliases hide the ordinary `apps` namespace. Retain the
@@ -147,14 +150,6 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 
 	"osWorkspaces/workspaces/list": "mcp:apps.read",
 	"osWorkspaces/workspaces/get": "mcp:apps.read",
-	// Grant Usage independently of the rest of organization settings.
-	"billing/getAgentUsage":
-		REVIEWED_RPC_ENDPOINT_SCOPES["billing/getAgentUsage"]!,
-	"billing/getOverview": REVIEWED_RPC_ENDPOINT_SCOPES["billing/getOverview"]!,
-	"billing/getDailyUsage":
-		REVIEWED_RPC_ENDPOINT_SCOPES["billing/getDailyUsage"]!,
-	"billing/listUsageResets":
-		REVIEWED_RPC_ENDPOINT_SCOPES["billing/listUsageResets"]!,
 	"osWorkspaces/workspaces/conversationCharges": "mcp:settings.read",
 	"osWorkspaces/outputs/list": "mcp:apps.read",
 	"osWorkspaces/outputs/get": "mcp:apps.read",
@@ -517,19 +512,6 @@ const DANGEROUS_TOOL_NAME_RE =
 // This override only lets tenant admins discover/call that guarded procedure
 // with their normal mcp:tedis grant instead of requiring platform-wide admin.
 const TENANT_OPERATOR_TOOL_SCOPE_OVERRIDES: Record<string, string> = {
-	// The overview only reads the authenticated organization's billing state.
-	// Its API guard enforces billing:read on both user and machine principals.
-	get_billing_overview: "mcp:settings",
-	// Credit caps and pay-as-you-go are own-org billing configuration. The API
-	// handlers require owner/admin billing RBAC and only touch the caller's
-	// organization. Keep them off the mixed billing namespace's platform-admin
-	// fallback; included-credit overrides and top-up grants stay operator-only.
-	set_credit_caps: "mcp:settings",
-	set_pay_as_you_go: "mcp:settings",
-	list_top_up_packs: "mcp:settings",
-	// Resets one tedi's or member's period usage inside the existing pool; it
-	// adds no credits, and the API refuses tedi principals.
-	reset_credit_usage: "mcp:settings",
 	// Resource and budget configuration retain owner/admin API checks and
 	// destructive annotations, but only govern the caller's organization.
 	put_work_resource_pool: "mcp:settings",
@@ -656,10 +638,8 @@ const TEDI_WORK_BOARD_TOOL_NAMES = new Set([
 	"heartbeat_work_attempt",
 	"list_dispatcher_health",
 	"list_work_item_attempts",
-	"list_work_attempts", // retired alias, kept until no caller uses it
 	"list_work_attempt_steps",
 	"list_work_item_events",
-	"list_work_events", // retired alias, kept until no caller uses it
 	"list_work_evidence",
 	"report_dispatcher_health",
 	"run_work_graph_steward",
