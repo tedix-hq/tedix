@@ -3,21 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	PrepareTenantToolPolicyInputSchema,
 	TenantToolPolicySetSchema,
-	TenantToolPolicyBoundDescriptorSchema,
-	type MachinePolicyInventory,
 } from "@tedix/api-contract/schemas/tenant-tool-policy";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
-import { LoadError } from "@/components/kumo/alert";
-import { Checkbox } from "@/components/kumo/checkbox";
-import { CodeBlock } from "@/components/kumo/code";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
-import {
-	Collapsible,
-	CollapsibleDefaultContent,
-	CollapsibleDefaultTrigger,
-} from "@/components/kumo/collapsible";
 import {
 	Sheet,
 	SheetContent,
@@ -26,235 +16,43 @@ import {
 	SheetTitle,
 } from "@/components/kumo/sheet";
 import {
-	KumoSelect,
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
-import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { absoluteTime } from "@/lib/time";
 import { appListQueryOptions } from "@/lib/query-options/apps";
 import { osQuery } from "@/lib/os-query-options";
+import { machineInventoryKey } from "@/components/machine-inventory-picker";
+import {
+	descriptorMount,
+	editedRuleSubject,
+	reviewedSubjectIdentity,
+} from "@/components/tenant-tool-policy-descriptor";
+import {
+	buildExampleRule,
+	type FieldChoices,
+} from "@/components/tenant-tool-policy-example-rule";
+import {
+	TenantToolPolicyExampleRequest,
+	exampleFieldsAreValid,
+	type ExampleField,
+} from "@/components/tenant-tool-policy-example-request";
+import { prepareTenantToolPolicy } from "@/components/tenant-tool-policy-prepare";
+import {
+	TenantToolPolicyReview,
+	type SubjectRevisionChoice,
+} from "@/components/tenant-tool-policy-review";
+import { TenantToolPolicyRuleList } from "@/components/tenant-tool-policy-rule-list";
+import {
+	TenantToolPolicySubjectPicker,
+	useTenantToolPolicySubjects,
+} from "@/components/tenant-tool-policy-subject-picker";
 
-type FieldChoice = {
-	enabled: boolean;
-	required: boolean;
-	anyNonBlank: boolean;
-};
-type FieldChoices = Record<string, FieldChoice>;
-const defaultFieldChoice = {
-	enabled: true,
-	required: true,
-	anyNonBlank: false,
-};
-const fieldKey = (path: string[]) => JSON.stringify(path);
-
-function reviewedSubjectIdentity(value: unknown): string | null {
-	const parsed = TenantToolPolicyBoundDescriptorSchema.safeParse(value);
-	if (!parsed.success || !("kind" in parsed.data)) return null;
-	const descriptor = parsed.data;
-	if (descriptor.kind === "profile")
-		return JSON.stringify(["user", descriptor.actorUserId]);
-	const subject = descriptor.subject;
-	return subject.scope === "principal"
-		? JSON.stringify([
-				"machine-principal",
-				subject.principalId,
-				subject.mcpServerId,
-			])
-		: JSON.stringify([
-				"machine-session",
-				subject.principalId,
-				subject.mcpServerId,
-				subject.sessionId,
-				subject.clientRecordId,
-			]);
-}
-
-export function buildExampleRule(
-	value: unknown,
-	choices: FieldChoices,
-	path: string[] = [],
-): unknown {
-	if (Array.isArray(value)) {
-		if (value.length === 0)
-			throw new Error(
-				"Add an example array item so its allowed fields can be reviewed.",
-			);
-		const variants = value.map((item, index) =>
-			buildExampleRule(item, choices, [...path, `[${index}]`]),
-		);
-		return {
-			type: "array",
-			items: variants.length === 1 ? variants[0] : { anyOf: variants },
-			minItems: value.length,
-			maxItems: value.length,
-		};
-	}
-	if (value && typeof value === "object") {
-		const properties: Record<string, unknown> = Object.create(null),
-			required: string[] = [];
-		for (const [name, child] of Object.entries(value)) {
-			const childPath = [...path, name],
-				choice = choices[fieldKey(childPath)] ?? defaultFieldChoice;
-			if (!choice.enabled) continue;
-			properties[name] = buildExampleRule(child, choices, childPath);
-			if (choice.required) required.push(name);
-		}
-		return {
-			type: "object",
-			properties,
-			required,
-			additionalProperties: false,
-		};
-	}
-	if (typeof value === "string")
-		return (choices[fieldKey(path)] ?? defaultFieldChoice).anyNonBlank
-			? { type: "string", nonBlank: true }
-			: { type: "string", const: value };
-	if (typeof value === "number" || typeof value === "boolean")
-		return { type: typeof value, const: value };
-	if (value === null) return { type: "null", const: null };
-	throw new Error("The example contains an unsupported value.");
-}
-
-export function ExampleRuleFields({
-	value,
-	choices,
-	onChange,
-	path = [],
-}: {
-	value: unknown;
-	choices: FieldChoices;
-	onChange: (next: FieldChoices) => void;
-	path?: string[];
-}) {
-	if (Array.isArray(value))
-		return (
-			<>
-				{value.map((item, index) => (
-					<div key={index}>
-						<Text as="p" role="label">
-							Array item {index + 1} of {value.length}
-						</Text>
-						<ExampleRuleFields
-							value={item}
-							choices={choices}
-							onChange={onChange}
-							path={[...path, `[${index}]`]}
-						/>
-					</div>
-				))}
-			</>
-		);
-	if (!value || typeof value !== "object") return null;
-	return (
-		<>
-			{Object.entries(value).map(([name, child]) => {
-				const childPath = [...path, name],
-					key = fieldKey(childPath),
-					choice = choices[key] ?? defaultFieldChoice;
-				const update = (patch: Partial<FieldChoice>) =>
-					onChange({ ...choices, [key]: { ...choice, ...patch } });
-				return (
-					<fieldset key={key}>
-						<legend>{childPath.join(".")}</legend>
-						<Checkbox
-							label="Allow this field"
-							checked={choice.enabled}
-							onCheckedChange={(checked) => update({ enabled: checked })}
-						/>
-						{choice.enabled ? (
-							<>
-								<Checkbox
-									label="Required"
-									checked={choice.required}
-									onCheckedChange={(checked) => update({ required: checked })}
-								/>
-								{typeof child === "string" ? (
-									<Checkbox
-										label="Allow any non-blank text"
-										checked={choice.anyNonBlank}
-										onCheckedChange={(checked) =>
-											update({ anyNonBlank: checked })
-										}
-									/>
-								) : null}
-								<Text as="p" role="label">
-									Example: {JSON.stringify(child)}
-								</Text>
-								<ExampleRuleFields
-									value={child}
-									choices={choices}
-									onChange={onChange}
-									path={childPath}
-								/>
-							</>
-						) : null}
-					</fieldset>
-				);
-			})}
-		</>
-	);
-}
-
-function MachineInventoryPicker({
-	items,
-	loading,
-	error,
-	value,
-	onChange,
-	onRefresh,
-}: {
-	items: MachinePolicyInventory["items"];
-	loading: boolean;
-	error: boolean;
-	value: string;
-	onChange: (value: string) => void;
-	onRefresh: () => void;
-}) {
-	const choices = items.map((item) => ({
-		value: JSON.stringify([
-			item.principalId,
-			item.sessionId,
-			item.clientRecordId,
-			item.mcpServerId,
-		]),
-		label: `${item.principalName} · session ${item.sessionId} · client ${item.clientRecordId}`,
-	}));
-	return (
-		<>
-			<KumoSelect
-				label="Active machine session"
-				placeholder="Choose a machine session"
-				value={value}
-				items={[{ value: "", label: "Choose a machine session" }, ...choices]}
-				onValueChange={(next) => onChange(next ?? "")}
-				disabled={loading || error}
-				description={
-					loading
-						? "Loading active machines…"
-						: items.length === 0
-							? "No active machine sessions found among the 100 most recent registrations."
-							: undefined
-				}
-				error={
-					error
-						? "Could not load machine sessions. Refresh and try again."
-						: undefined
-				}
-			/>
-			<Button variant="ghost" size="sm" onClick={onRefresh}>
-				Refresh machine sessions
-			</Button>
-		</>
-	);
-}
 /** Owner-authored tool rules are reviewed against a gateway-prepared identity. */
 export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 	const client = useQueryClient();
@@ -266,25 +64,12 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 		osQuery.mcpGovernance.listDeletedTenantPolicyFences.queryOptions(),
 	);
 	const apps = useQuery(appListQueryOptions(100));
-	const profiles = useQuery(
-		osQuery.mcpGovernance.listProviderIdentityProfiles.queryOptions(),
-	);
-	const machineProofs = useQuery(
-		osQuery.mcpGovernance.listMachineProviderProbes.queryOptions(),
-	);
-	const machineInventory = useQuery(
-		osQuery.mcpGovernance.listMachinePolicyInventory.queryOptions(),
-	);
+	const subjectQueries = useTenantToolPolicySubjects();
+	const machineInventory = subjectQueries.machineInventory;
 	const [nativeRule, setNativeRule] = useState(false);
 	const [nativeSelection, setNativeSelection] = useState("");
 	const selectedMachine = machineInventory.data?.items.find(
-		(item) =>
-			JSON.stringify([
-				item.principalId,
-				item.sessionId,
-				item.clientRecordId,
-				item.mcpServerId,
-			]) === nativeSelection,
+		(item) => machineInventoryKey(item) === nativeSelection,
 	);
 	const [profileId, setProfileId] = useState("");
 	const [machineProofId, setMachineProofId] = useState("");
@@ -301,23 +86,13 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 	});
 	const [mountedToolId, setMountedToolId] = useState("");
 	const [exampleArgs, setExampleArgs] = useState("{}");
-	const [exampleFields, setExampleFields] = useState<
-		Array<{ name: string; value: string }>
-	>([]);
+	const [exampleFields, setExampleFields] = useState<ExampleField[]>([]);
 	const [exampleJson, setExampleJson] = useState(false);
 	const [exampleModeError, setExampleModeError] = useState("");
-	const exampleFieldsValid =
-		exampleFields.every((field) => field.name.trim().length > 0) &&
-		new Set(exampleFields.map((field) => field.name)).size ===
-			exampleFields.length;
-	const updateExampleFields = (
-		fields: Array<{ name: string; value: string }>,
-	) => {
+	const exampleFieldsValid = exampleFieldsAreValid(exampleFields);
+	const updateExampleFields = (fields: ExampleField[]) => {
 		setExampleFields(fields);
-		if (
-			fields.every((field) => field.name.trim().length > 0) &&
-			new Set(fields.map((field) => field.name)).size === fields.length
-		)
+		if (exampleFieldsAreValid(fields))
 			setExampleArgs(
 				JSON.stringify(
 					Object.fromEntries(fields.map((field) => [field.name, field.value])),
@@ -355,63 +130,28 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 	const [error, setError] = useState("");
 	const prepare = useMutation({
 		onMutate: () => setUnknownSubjectRevision(""),
-		mutationFn: async () => {
-			const input = PrepareTenantToolPolicyInputSchema.parse({
+		mutationFn: () =>
+			prepareTenantToolPolicy({
 				rootAppId,
 				mountedToolId,
-				exampleArgs: JSON.parse(exampleArgs),
-			});
-			if (nativeRule) {
-				if (!selectedMachine)
-					throw new Error("Choose an active machine session.");
-				return osApi.mcpGovernance.prepareNativeRpcPolicy({
-					...input,
-					principalId: selectedMachine.principalId,
-					sessionId: selectedMachine.sessionId,
-					clientRecordId: selectedMachine.clientRecordId,
-				});
-			}
-			if (machineProofId)
-				return osApi.mcpGovernance.prepareMachineTenantToolPolicy({
-					profileId,
-					resultReceiptId: machineProofId,
-					subjectScope: machineScope,
-					exampleArgs: input.exampleArgs,
-				});
-			if (!profileId) throw new Error("Choose a reviewed account profile.");
-			const proof = await osApi.mcpGovernance.probeProviderIdentityProfile({
+				exampleArgs,
+				nativeRule,
+				selectedMachine,
+				machineProofId,
+				machineScope,
 				profileId,
-				exampleArgs: input.exampleArgs,
-			});
-			const prepared = await osApi.mcpGovernance.prepareHybridTenantToolPolicy({
-				profileId,
-				resultReceiptId: proof.resultReceiptId,
-				exampleArgs: input.exampleArgs,
-			});
-			return { ...prepared, credentialSummary: proof.credentialSummary };
-		},
+			}),
 	});
-	const preparedMachine =
-		prepare.data &&
-		"kind" in prepare.data.descriptor &&
-		prepare.data.descriptor.kind === "machine"
-			? prepare.data.descriptor
-			: null;
 	const preparedMount = prepare.data
-		? "kind" in prepare.data.descriptor
-			? prepare.data.descriptor.mount
-			: prepare.data.descriptor
+		? descriptorMount(prepare.data.descriptor)
 		: null;
-	const matchingSubjectRevisions =
+	const matchingSubjectRevisions: SubjectRevisionChoice[] =
 		recoverUnknown && preparedMount && prepare.data
 			? (() => {
 					const key = reviewedSubjectIdentity(prepare.data!.descriptor);
 					if (!key) return [];
 					const rules = (policies.data?.items ?? []).flatMap((rule) => {
-						const mount =
-							rule.mountDescriptor && "kind" in rule.mountDescriptor
-								? rule.mountDescriptor.mount
-								: rule.mountDescriptor;
+						const mount = descriptorMount(rule.mountDescriptor);
 						return reviewedSubjectIdentity(rule.mountDescriptor) === key &&
 							mount?.rootAppId === preparedMount.rootAppId &&
 							mount?.mountedToolId === preparedMount.mountedToolId
@@ -471,11 +211,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 			await refresh();
 		},
 	});
-	const revoke = useMutation({
-		mutationFn: (id: string) =>
-			osApi.mcpGovernance.revokeTenantToolPolicy({ id }),
-		onSuccess: refresh,
-	});
 	const save = () => {
 		setError("");
 		let valueToCheck: unknown;
@@ -517,13 +252,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 		}
 		if (!prepare.data) return;
 		if (editingSubject) {
-			const descriptor = prepare.data.descriptor;
-			const subject = !("kind" in descriptor)
-				? JSON.stringify(["legacy"])
-				: descriptor.kind === "profile"
-					? JSON.stringify([descriptor.kind, descriptor.actorUserId])
-					: JSON.stringify([descriptor.kind, descriptor.subject]);
-			if (subject !== editingSubject) {
+			if (editedRuleSubject(prepare.data.descriptor) !== editingSubject) {
 				setError(
 					"Review the same account or machine subject as the revision being replaced.",
 				);
@@ -598,231 +327,71 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 				one app, action and connection. Permissions and other safeguards still
 				apply.
 			</Text>
-			{(policies.data?.items.length ?? 0) > 0 ? (
-				<Text as="p" role="label" tone="secondary">
-					This list includes older records. A saved record may have been
-					replaced; its current status is not shown here.
-				</Text>
-			) : null}
-			{policies.isError ? (
-				<LoadError
-					title="Could not load tool rules"
-					error={policies.error}
-					onRetry={() => void policies.refetch()}
-					retrying={policies.isFetching}
-				/>
-			) : policies.data && policies.data.items.length === 0 ? (
-				<Text as="p" role="label" tone="secondary">
-					No rules for connected apps yet.
-				</Text>
-			) : null}
-			<ul className="m-0 grid list-none gap-2 p-0">
-				{(policies.data?.items ?? []).map((rule) => {
-					const mount =
-						rule.mountDescriptor && "kind" in rule.mountDescriptor
-							? rule.mountDescriptor.mount
-							: rule.mountDescriptor;
-					return (
-						<li
-							key={rule.id}
-							className="grid gap-1 border-b border-kumo-hairline pb-2"
-						>
-							<span>
-								{mount?.mountedToolId ?? rule.toolRowId} ·{" "}
-								{rule.revokedAt
-									? "Revoked record"
-									: "Saved record · current status unknown"}
-							</span>
-							<Text as="span" role="label" tone="secondary">
-								{mount && "providerId" in mount
-									? mount.providerId
-									: "Internal action"}{" "}
-								·{" "}
-								{rule.policySet
-									? `${rule.policySet.rules.length} rule(s)`
-									: "Legacy rule"}
-								{rule.mountDescriptor &&
-								"kind" in rule.mountDescriptor &&
-								rule.mountDescriptor.kind === "profile"
-									? " · Person"
-									: ""}
-								{rule.mountDescriptor &&
-								"kind" in rule.mountDescriptor &&
-								(rule.mountDescriptor.kind === "machine" ||
-									rule.mountDescriptor.kind === "native_rpc")
-									? ` · Agent${rule.mountDescriptor.subject.scope === "session" ? " · This session" : " · Verified sessions"}`
-									: ""}
-							</Text>
-							<Collapsible>
-								<CollapsibleDefaultTrigger>
-									View conditions and connection
-								</CollapsibleDefaultTrigger>
-								<CollapsibleDefaultContent>
-									<Text as="p" role="label" tone="secondary">
-										Rule ID: {rule.id}. Reviewed identity:{" "}
-										{rule.mountDescriptor && "kind" in rule.mountDescriptor
-											? rule.mountDescriptor.kind === "profile"
-												? rule.mountDescriptor.actorUserId
-												: rule.mountDescriptor.subject.principalId
-											: "Unknown"}
-										.
-									</Text>
-									<Text as="p" role="label" tone="secondary">
-										Operation:{" "}
-										{mount &&
-											("upstreamOperation" in mount
-												? mount.upstreamOperation
-												: mount.endpoint)}
-										. Connection:{" "}
-										{mount && "connectionInstanceId" in mount
-											? (mount.connectionInstanceId ?? "verified account")
-											: "Internal RPC"}
-										.
-									</Text>
-									<CodeBlock
-										code={JSON.stringify(
-											rule.policySet ?? rule.predicate,
-											null,
-											2,
-										)}
-										lang="json"
-									/>
-								</CollapsibleDefaultContent>
-							</Collapsible>
-							{canChange &&
-							rule.policySet &&
-							mount &&
-							(rule.revokedAt ||
-								(rule.mountDescriptor && "kind" in rule.mountDescriptor)) ? (
-								<Button
-									variant="ghost"
-									size="sm"
-									onClick={() => {
-										const descriptor = rule.mountDescriptor;
-										setRegrantRevoked(!!rule.revokedAt);
-										setRecoverDeleted(false);
-										setRecoverUnknown(
-											!!rule.revokedAt &&
-												(!descriptor || !("kind" in descriptor)),
-										);
-										setEditingSubject(
-											!descriptor || !("kind" in descriptor)
-												? JSON.stringify(["legacy"])
-												: descriptor.kind === "profile"
-													? JSON.stringify([
-															descriptor.kind,
-															descriptor.actorUserId,
-														])
-													: JSON.stringify([
-															descriptor.kind,
-															descriptor.subject,
-														]),
-										);
-										setEditingRevisionId(rule.id);
-										setRootAppId(mount.rootAppId);
-										setMountedToolId(mount.mountedToolId);
-										setExampleArgs("{}");
-										setExampleFields([]);
-										setExampleJson(false);
-										setExampleModeError("");
-										setFieldChoices({});
-										setSchema(JSON.stringify(rule.policySet, null, 2));
-										setAdvanced(true);
-										setNativeRule(
-											!!descriptor &&
-												"kind" in descriptor &&
-												descriptor.kind === "native_rpc",
-										);
-										setProfileId(
-											descriptor &&
-												"kind" in descriptor &&
-												(descriptor.kind === "profile" ||
-													descriptor.kind === "machine")
-												? descriptor.profileId
-												: "",
-										);
-										setMachineProofId("");
-										setMachineConfirmationId("");
-										setNativeSelection("");
-										setError("");
-										prepare.reset();
-										setEditorOpen(true);
-									}}
-								>
-									{rule.revokedAt
-										? "Review new rule after revocation"
-										: "Edit rule"}
-								</Button>
-							) : null}
-							{canChange && !rule.revokedAt ? (
-								<Button
-									variant="ghost"
-									size="sm"
-									disabled={revoke.isPending}
-									onClick={() => revoke.mutate(rule.id)}
-								>
-									Revoke rule
-								</Button>
-							) : null}
-						</li>
+			<TenantToolPolicyRuleList
+				canChange={canChange}
+				onChanged={refresh}
+				onEdit={(rule, mount) => {
+					const descriptor = rule.mountDescriptor;
+					setRegrantRevoked(!!rule.revokedAt);
+					setRecoverDeleted(false);
+					setRecoverUnknown(
+						!!rule.revokedAt && (!descriptor || !("kind" in descriptor)),
 					);
-				})}
-			</ul>
-			{deletedPolicies.isError ? (
-				<LoadError
-					title="Could not load deleted rules"
-					error={deletedPolicies.error}
-					onRetry={() => void deletedPolicies.refetch()}
-					retrying={deletedPolicies.isFetching}
-				/>
-			) : null}
-			{(deletedPolicies.data?.items ?? []).map((fence) => (
-				<div key={fence.revisionId}>
-					<Text as="p" role="label">
-						Deleted rule for {fence.mountedToolId}; no old approval is active.{" "}
-						{fence.subjectKey === null
-							? "The prior person or agent is unknown. A fresh review is needed to create a new rule."
-							: ""}
-					</Text>
-					{canChange ? (
-						<Button
-							variant="ghost"
-							size="sm"
-							onClick={() => {
-								setEditingRevisionId(fence.revisionId);
-								setRecoverDeleted(true);
-								setRecoverUnknown(fence.subjectKey === null);
-								setUnknownSubjectRevision("");
-								setRegrantRevoked(false);
-								setEditingSubject(null);
-								setRootAppId(fence.rootAppId);
-								setMountedToolId(fence.mountedToolId);
-								setExampleArgs("{}");
-								setExampleFields([]);
-								setExampleJson(false);
-								setExampleModeError("");
-								setFieldChoices({});
-								setAdvanced(false);
-								setNativeRule(false);
-								setProfileId("");
-								setMachineProofId("");
-								setMachineConfirmationId("");
-								setNativeSelection("");
-								setError("");
-								prepare.reset();
-								setEditorOpen(true);
-							}}
-						>
-							Review a new rule for this tool
-						</Button>
-					) : null}
-				</div>
-			))}
-			{revoke.error ? (
-				<Text as="p" role="label" tone="error">
-					{errorMessage(revoke.error, "The change could not be saved.")}
-				</Text>
-			) : null}
+					setEditingSubject(editedRuleSubject(descriptor));
+					setEditingRevisionId(rule.id);
+					setRootAppId(mount.rootAppId);
+					setMountedToolId(mount.mountedToolId);
+					setExampleArgs("{}");
+					setExampleFields([]);
+					setExampleJson(false);
+					setExampleModeError("");
+					setFieldChoices({});
+					setSchema(JSON.stringify(rule.policySet, null, 2));
+					setAdvanced(true);
+					setNativeRule(
+						!!descriptor &&
+							"kind" in descriptor &&
+							descriptor.kind === "native_rpc",
+					);
+					setProfileId(
+						descriptor &&
+							"kind" in descriptor &&
+							(descriptor.kind === "profile" || descriptor.kind === "machine")
+							? descriptor.profileId
+							: "",
+					);
+					setMachineProofId("");
+					setMachineConfirmationId("");
+					setNativeSelection("");
+					setError("");
+					prepare.reset();
+					setEditorOpen(true);
+				}}
+				onReviewDeleted={(fence) => {
+					setEditingRevisionId(fence.revisionId);
+					setRecoverDeleted(true);
+					setRecoverUnknown(fence.subjectKey === null);
+					setUnknownSubjectRevision("");
+					setRegrantRevoked(false);
+					setEditingSubject(null);
+					setRootAppId(fence.rootAppId);
+					setMountedToolId(fence.mountedToolId);
+					setExampleArgs("{}");
+					setExampleFields([]);
+					setExampleJson(false);
+					setExampleModeError("");
+					setFieldChoices({});
+					setAdvanced(false);
+					setNativeRule(false);
+					setProfileId("");
+					setMachineProofId("");
+					setMachineConfirmationId("");
+					setNativeSelection("");
+					setError("");
+					prepare.reset();
+					setEditorOpen(true);
+				}}
+			/>
 			{canChange ? (
 				<>
 					<Button
@@ -939,323 +508,38 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 										),
 									)}
 								</datalist>
-								<Text as="p" weight="semibold">
-									Example request
-								</Text>
-								{exampleJson ? (
-									<>
-										<Label htmlFor="policy-example">Request JSON</Label>
-										<Textarea
-											id="policy-example"
-											value={exampleArgs}
-											onChange={(event) => {
-												setExampleArgs(event.target.value);
-												setFieldChoices({});
-												prepare.reset();
-											}}
-											rows={3}
-										/>
-									</>
-								) : (
-									<div className="grid gap-2">
-										{exampleFields.map((field, index) => (
-											<div
-												key={index}
-												className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
-											>
-												<Input
-													aria-label={`Field ${index + 1} name`}
-													placeholder="Field name"
-													value={field.name}
-													onChange={(event) =>
-														updateExampleFields(
-															exampleFields.map((item, i) =>
-																i === index
-																	? { ...item, name: event.target.value }
-																	: item,
-															),
-														)
-													}
-												/>
-												<Input
-													aria-label={`Field ${index + 1} value`}
-													placeholder="Example text value"
-													value={field.value}
-													onChange={(event) =>
-														updateExampleFields(
-															exampleFields.map((item, i) =>
-																i === index
-																	? { ...item, value: event.target.value }
-																	: item,
-															),
-														)
-													}
-												/>
-												<Button
-													variant="ghost"
-													size="sm"
-													onClick={() =>
-														updateExampleFields(
-															exampleFields.filter((_, i) => i !== index),
-														)
-													}
-												>
-													Remove field
-												</Button>
-											</div>
-										))}
-										<Button
-											variant="ghost"
-											size="sm"
-											onClick={() =>
-												updateExampleFields([
-													...exampleFields,
-													{ name: "", value: "" },
-												])
-											}
-										>
-											Add field
-										</Button>
-										{!exampleFieldsValid ? (
-											<Text as="p" role="label" tone="error">
-												Give each field a different, non-empty name.
-											</Text>
-										) : null}
-									</div>
-								)}
-								<Checkbox
-									label="Enter request as JSON"
-									checked={exampleJson}
-									onCheckedChange={(checked) => {
-										if (checked === true) {
-											if (!exampleFieldsValid) {
-												setExampleModeError(
-													"Complete or remove the unfinished fields first.",
-												);
-												return;
-											}
-											setExampleJson(true);
-											setExampleModeError("");
-											return;
-										}
-										try {
-											const parsed: unknown = JSON.parse(exampleArgs);
-											if (
-												!parsed ||
-												typeof parsed !== "object" ||
-												Array.isArray(parsed) ||
-												Object.values(parsed).some(
-													(value) => typeof value !== "string",
-												)
-											)
-												throw new Error();
-											setExampleFields(
-												Object.entries(parsed).map(([name, value]) => ({
-													name,
-													value: value as string,
-												})),
-											);
-											setExampleModeError("");
-											setExampleJson(false);
-										} catch {
-											setExampleModeError(
-												"This request contains non-text or nested values. Keep using JSON to preserve them.",
-											);
-										}
+								<TenantToolPolicyExampleRequest
+									exampleArgs={exampleArgs}
+									exampleFields={exampleFields}
+									exampleJson={exampleJson}
+									exampleModeError={exampleModeError}
+									setExampleFields={setExampleFields}
+									setExampleJson={setExampleJson}
+									setExampleModeError={setExampleModeError}
+									onArgsChange={(args) => {
+										setExampleArgs(args);
+										setFieldChoices({});
+										prepare.reset();
 									}}
+									onFieldsChange={updateExampleFields}
 								/>
-								{exampleModeError ? (
-									<Text as="p" role="label" tone="error">
-										{exampleModeError}
-									</Text>
-								) : null}
-								<Text as="p" role="label" tone="secondary">
-									Add field names and text values from the action. Use JSON for
-									numbers, lists, or nested values.
-								</Text>
-								<Text as="p" role="label" tone="secondary">
-									This example checks whether the selected connection can reach
-									the intended resource. It also helps define which requests
-									match.
-								</Text>
-								{!nativeRule ? (
-									<>
-										<Label>Account check</Label>
-										{profiles.isError ? (
-											<Text as="p" role="label" tone="error">
-												Could not load account checks. Try again before choosing
-												one.
-											</Text>
-										) : null}
-										<Select
-											value={profileId || "none"}
-											onValueChange={(next) => {
-												const selected = next === "none" ? "" : (next ?? "");
-												setProfileId(selected);
-												setMachineProofId("");
-												const profile = profiles.data?.items.find(
-													(item) => item.id === selected,
-												);
-												if (profile) {
-													setRootAppId(profile.mount.rootAppId);
-													setMountedToolId(profile.mount.mountedToolId);
-												}
-												prepare.reset();
-											}}
-										>
-											<SelectTrigger aria-label="Account check">
-												<SelectValue>
-													{profileId
-														? (() => {
-																const profile = profiles.data?.items.find(
-																	(item) =>
-																		item.id === profileId && !item.revokedAt,
-																);
-																return profile
-																	? `${profile.mount.providerId}: ${profile.mount.mountedToolId}`
-																	: "Selected account check unavailable";
-															})()
-														: "Choose an account check"}
-												</SelectValue>
-											</SelectTrigger>
-											<SelectContent>
-												<SelectItem value="none">
-													Choose an account check
-												</SelectItem>
-												{(profiles.data?.items ?? [])
-													.filter((item) => !item.revokedAt)
-													.map((item) => (
-														<SelectItem key={item.id} value={item.id}>
-															{item.mount.providerId}:{" "}
-															{item.mount.mountedToolId}
-														</SelectItem>
-													))}
-											</SelectContent>
-										</Select>
-										{!profiles.isLoading &&
-										!profiles.isError &&
-										!(profiles.data?.items ?? []).some(
-											(item) => !item.revokedAt,
-										) ? (
-											<Text as="p" role="label" tone="secondary">
-												No account check is available. Close this panel and
-												choose Add account check in Account checks first.
-											</Text>
-										) : null}
-										{machineProofs.isError ? (
-											<Text as="p" role="label" tone="error">
-												Could not load machine verifications.
-											</Text>
-										) : null}
-									</>
-								) : null}
-								<Collapsible defaultOpen={nativeRule || !!machineProofId}>
-									<CollapsibleDefaultTrigger>
-										For agent accounts
-									</CollapsibleDefaultTrigger>
-									<CollapsibleDefaultContent className="grid gap-3">
-										<Checkbox
-											label="Review an internal action for an agent"
-											checked={nativeRule}
-											onCheckedChange={(checked) => {
-												setNativeRule(checked === true);
-												prepare.reset();
-											}}
-										/>
-										{nativeRule ? (
-											<>
-												<Text as="p" role="label" tone="secondary">
-													Choose an active machine session. This rule covers
-													future verified sessions for that principal; each call
-													still needs its own permissions. No external account
-													profile is used.
-												</Text>
-												<MachineInventoryPicker
-													items={machineInventory.data?.items ?? []}
-													loading={machineInventory.isLoading}
-													error={machineInventory.isError}
-													value={nativeSelection}
-													onChange={(next) => {
-														setNativeSelection(next);
-														prepare.reset();
-													}}
-													onRefresh={() => void machineInventory.refetch()}
-												/>
-											</>
-										) : null}
-										<Label showOptional>Machine verification</Label>
-										<Button
-											variant="ghost"
-											size="sm"
-											onClick={() => void machineProofs.refetch()}
-										>
-											Refresh machine verifications
-										</Button>
-										<Select
-											value={machineProofId || "none"}
-											onValueChange={(next) => {
-												const selected = next === "none" ? "" : (next ?? "");
-												setMachineProofId(selected);
-												setMachineConfirmationId("");
-												const proof = machineProofs.data?.items.find(
-													(item) => item.id === selected,
-												);
-												const profile = profiles.data?.items.find(
-													(item) => item.id === proof?.profileId,
-												);
-												if (profile) {
-													setProfileId(profile.id);
-													setRootAppId(profile.mount.rootAppId);
-													setMountedToolId(profile.mount.mountedToolId);
-												}
-												prepare.reset();
-											}}
-										>
-											<SelectTrigger aria-label="Machine verification">
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent>
-												<SelectItem value="none">Use my account</SelectItem>
-												{(machineProofs.data?.items ?? []).map((item) => (
-													<SelectItem key={item.id} value={item.id}>
-														Machine {item.principalId}, session {item.sessionId}
-													</SelectItem>
-												))}
-											</SelectContent>
-										</Select>
-										{machineProofId ? (
-											<>
-												<Select
-													value={machineScope}
-													onValueChange={(next) => {
-														if (next === "session" || next === "principal")
-															setMachineScope(next);
-														prepare.reset();
-													}}
-												>
-													<SelectTrigger aria-label="Machine rule scope">
-														<SelectValue />
-													</SelectTrigger>
-													<SelectContent>
-														<SelectItem value="session">
-															Only this session and client
-														</SelectItem>
-														<SelectItem value="principal">
-															Future verified sessions for this machine
-														</SelectItem>
-													</SelectContent>
-												</Select>
-												<Text as="p" role="label" tone="secondary">
-													{machineScope === "principal"
-														? "This authorizes future verified sessions and clients of this machine in this organization; each call still checks the current session, access and account."
-														: "This authorizes only the verified machine session and client; a new session needs a new rule."}{" "}
-													The machine must run a second verification for the
-													same profile and arguments before you save.
-												</Text>
-											</>
-										) : null}
-									</CollapsibleDefaultContent>
-								</Collapsible>
+								<TenantToolPolicySubjectPicker
+									subjectQueries={subjectQueries}
+									nativeRule={nativeRule}
+									setNativeRule={setNativeRule}
+									nativeSelection={nativeSelection}
+									setNativeSelection={setNativeSelection}
+									profileId={profileId}
+									setProfileId={setProfileId}
+									machineProofId={machineProofId}
+									setMachineProofId={setMachineProofId}
+									machineScope={machineScope}
+									setMachineScope={setMachineScope}
+									setMachineConfirmationId={setMachineConfirmationId}
+									setRootAppId={setRootAppId}
+									setMountedToolId={setMountedToolId}
+									onChange={() => prepare.reset()}
+								/>
 								<Button
 									size="sm"
 									disabled={
@@ -1273,208 +557,33 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 										: "Review action"}
 								</Button>
 								{prepare.data ? (
-									<div className="grid gap-2">
-										{recoverUnknown && matchingSubjectRevisions.length > 0 ? (
-											<>
-												<Label>Current rule for the reviewed subject</Label>
-												<Select
-													value={unknownSubjectRevision || "none"}
-													onValueChange={(value) =>
-														setUnknownSubjectRevision(
-															value === "none" ? "" : (value ?? ""),
-														)
-													}
-												>
-													<SelectTrigger aria-label="Current rule for the reviewed subject">
-														<SelectValue />
-													</SelectTrigger>
-													<SelectContent>
-														<SelectItem value="none">
-															Choose the current revision
-														</SelectItem>
-														{matchingSubjectRevisions.map((rule) => (
-															<SelectItem key={rule.id} value={rule.id}>
-																{rule.label}
-															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
-												<Text as="p" role="label" tone="secondary">
-													Choose the latest revision and review whether it is
-													active, revoked or deleted. Saving succeeds only if
-													that status is still current.
-												</Text>
-											</>
-										) : null}
-										{preparedMachine ? (
-											<>
-												<Label>Second machine verification</Label>
-												<Select
-													value={machineConfirmationId || "none"}
-													onValueChange={(next) =>
-														setMachineConfirmationId(
-															next === "none" ? "" : (next ?? ""),
-														)
-													}
-												>
-													<SelectTrigger aria-label="Second machine verification">
-														<SelectValue />
-													</SelectTrigger>
-													<SelectContent>
-														<SelectItem value="none">
-															Choose a fresh verification
-														</SelectItem>
-														{(machineProofs.data?.items ?? [])
-															.filter(
-																(item) =>
-																	item.id !== machineProofId &&
-																	item.profileId === profileId &&
-																	item.principalId ===
-																		preparedMachine.subject.principalId &&
-																	(preparedMachine.subject.scope ===
-																		"principal" ||
-																		(item.sessionId ===
-																			preparedMachine.subject.sessionId &&
-																			item.clientRecordId ===
-																				preparedMachine.subject
-																					.clientRecordId)),
-															)
-															.map((item) => (
-																<SelectItem key={item.id} value={item.id}>
-																	Machine {item.principalId}, session{" "}
-																	{item.sessionId}
-																</SelectItem>
-															))}
-													</SelectContent>
-												</Select>
-											</>
-										) : null}
-										<Text as="p" weight="semibold">
-											Review the action and account
-										</Text>
-										<Text as="p" role="label" tone="secondary">
-											Review: {preparedMount?.mountedToolId},{" "}
-											{preparedMount && "providerId" in preparedMount
-												? `provider ${preparedMount.providerId}, operation ${preparedMount.upstreamOperation}, connection ${preparedMount.connectionInstanceId ?? "verified account"}`
-												: `internal operation ${preparedMount?.endpoint}`}
-											.
-										</Text>
-										{prepare.data.descriptor &&
-										"kind" in prepare.data.descriptor &&
-										prepare.data.descriptor.kind === "profile" ? (
-											<Text as="p" role="label" tone="secondary">
-												{"credentialSummary" in prepare.data &&
-												prepare.data.credentialSummary
-													? prepare.data.credentialSummary.scope === "user"
-														? "The verified connection is your personal connection."
-														: "The verified connection belongs to the organization."
-													: "The connection scope could not be displayed."}{" "}
-												{"credentialSummary" in prepare.data &&
-												prepare.data.credentialSummary?.connectionInstanceId
-													? `Connection ID: ${prepare.data.credentialSummary.connectionInstanceId}.`
-													: ""}{" "}
-												The workspace name is not shown; verify the target
-												workspace and resource before saving.
-											</Text>
-										) : null}
-										{prepare.data.descriptor &&
-										"kind" in prepare.data.descriptor &&
-										prepare.data.descriptor.kind === "native_rpc" ? (
-											<Text as="p" role="label" tone="secondary">
-												Machine principal:{" "}
-												{prepare.data.descriptor.subject.principalId}. Future
-												verified sessions for this machine can use this rule
-												when their own permissions allow.
-											</Text>
-										) : null}
-										<Label className="flex items-center gap-2">
-											<Switch
-												checked={advanced}
-												onCheckedChange={setAdvanced}
-											/>{" "}
-											Advanced rule set
-										</Label>
-										{advanced ? (
-											<>
-												<Label htmlFor="policy-schema">Ordered rules</Label>
-												<Textarea
-													id="policy-schema"
-													value={schema}
-													onChange={(event) => setSchema(event.target.value)}
-													rows={6}
-												/>
-											</>
-										) : (
-											<>
-												<Text as="p" role="label" tone="secondary">
-													Choose allowed and required fields from the example.
-													Values match exactly unless you allow non-blank text.
-													Arrays have the example's length and item choices.
-													Unlisted fields are rejected at every level.
-												</Text>
-												{rulePreviewError ? (
-													<Text as="p" role="label" tone="error">
-														{rulePreviewError}
-													</Text>
-												) : (
-													<>
-														<ExampleRuleFields
-															value={example}
-															choices={fieldChoices}
-															onChange={setFieldChoices}
-														/>
-														<Collapsible>
-															<CollapsibleDefaultTrigger>
-																Review rule conditions
-															</CollapsibleDefaultTrigger>
-															<CollapsibleDefaultContent>
-																<CodeBlock
-																	code={JSON.stringify(rulePreview, null, 2)}
-																	lang="json"
-																/>
-															</CollapsibleDefaultContent>
-														</Collapsible>
-													</>
-												)}
-											</>
-										)}
-										{!advanced ? (
-											<Select
-												value={disposition}
-												onValueChange={(next) => {
-													if (
-														next === "allow" ||
-														next === "ask" ||
-														next === "deny"
-													)
-														setDisposition(next);
-												}}
-											>
-												<SelectTrigger aria-label="When this rule matches">
-													<SelectValue />
-												</SelectTrigger>
-												<SelectContent>
-													<SelectItem value="allow">
-														Allow automatically
-													</SelectItem>
-													<SelectItem value="ask">Ask a person</SelectItem>
-													<SelectItem value="deny">Deny</SelectItem>
-												</SelectContent>
-											</Select>
-										) : null}
-										<Text as="p" role="label" tone="secondary">
-											When several rules match, deny takes priority, then ask,
-											then allow. Calls with no match ask a person. Other
-											safeguards still apply.
-										</Text>
-										<Button
-											size="sm"
-											onClick={save}
-											disabled={create.isPending}
-										>
-											Save rule
-										</Button>
-									</div>
+									<TenantToolPolicyReview
+										prepared={prepare.data}
+										machineProofs={
+											subjectQueries.machineProofs.data?.items ?? []
+										}
+										profileId={profileId}
+										machineProofId={machineProofId}
+										machineConfirmationId={machineConfirmationId}
+										setMachineConfirmationId={setMachineConfirmationId}
+										recoverUnknown={recoverUnknown}
+										matchingSubjectRevisions={matchingSubjectRevisions}
+										unknownSubjectRevision={unknownSubjectRevision}
+										setUnknownSubjectRevision={setUnknownSubjectRevision}
+										advanced={advanced}
+										setAdvanced={setAdvanced}
+										schema={schema}
+										setSchema={setSchema}
+										example={example}
+										fieldChoices={fieldChoices}
+										setFieldChoices={setFieldChoices}
+										rulePreview={rulePreview}
+										rulePreviewError={rulePreviewError}
+										disposition={disposition}
+										setDisposition={setDisposition}
+										save={save}
+										saving={create.isPending}
+									/>
 								) : null}
 								{error || prepare.error || create.error ? (
 									<Text as="p" role="label" tone="error">
