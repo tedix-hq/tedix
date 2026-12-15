@@ -3,6 +3,7 @@
  * D1 retention tick, four times an hour, with daily maintenance at 03:27 UTC.
  * Policy rows in `d1_retention_policies` decide
  * the table archives; session bodies are backfilled and reflections archived after 14 days.
+ * Finished `mcp_tasks` rows are deleted a day after they expire.
  * Archives go to the private tedi bucket under `d1-archive/v1/`; the
  * `move_to_logs_db` mode also needs the optional `LOGS_DB` binding.
  *
@@ -22,6 +23,7 @@ import {
 
 import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { readD1SizeBytes } from "@tedix/db/queries/d1-size";
+import { pruneExpiredMcpTasks } from "@tedix/db/queries/mcp-tasks";
 import { pruneExpiredOfficeSnapshots } from "@tedix/db/queries/office-activity";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import {
@@ -178,8 +180,17 @@ async function runD1RetentionArchives(
 		coreQueryDb(env),
 		now.toISOString(),
 	);
+	const mcpTasks = await pruneExpiredMcpTasks(coreQueryDb(env), now);
+	console.log(
+		JSON.stringify({
+			event: "mcp_tasks.expired_cleanup",
+			...scheduledRun,
+			...mcpTasks,
+		}),
+	);
 	return {
 		officeExpiredSnapshotsDeleted: officeDeleted,
+		mcpExpiredTasksDeleted: mcpTasks.deletedRows,
 		...gadgetBodies,
 		...sessionBodyRetention,
 		...d1RetentionCounts(result),
