@@ -333,7 +333,8 @@ needs the **Manage billing** permission.
 pay-as-you-go all require **Manage billing** (`billing:manage`). By default
 only organization owners have it; an admin can act only if a custom role gives
 them that permission. Members, tedis and agents cannot lift the limit, so ask
-an owner. In **Billing**, someone with that permission can:
+an owner, or an admin whose role includes **Manage billing**. In **Billing**,
+someone with that permission can:
 
 - [buy a credit pack](./credits-and-billing.md#buy-credit-packs), which takes
   effect right away, or
