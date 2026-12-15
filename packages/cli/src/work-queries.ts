@@ -41,12 +41,12 @@ import {
 	renderWorkActivity,
 } from "./work-render";
 
-/** Read a work item through the canonical work namespace. */
+/** Read the comments, ownership, and metadata used by CLI Work commands. */
 export async function getWorkItem(
 	ctx: WorkContext,
 	id: string,
 ): Promise<BoardResult> {
-	return boardCall(ctx, "work.get_work_items_by_id", { id });
+	return boardCall(ctx, "work.get_work_items_by_id", { id, detail: "full" });
 }
 
 export async function renderWorkItemReadError(

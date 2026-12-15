@@ -215,7 +215,9 @@ test.each(["context", "get"])(
 	async (verb) => {
 		const epic = { workCase: { id: ITEM, title: "A delivery epic" } };
 		const fixture = makeContext({}, undefined, (source) => {
-			if (source === `work.get_work_items_by_id({"id":"${ITEM}"})`)
+			const input =
+				verb === "context" ? { id: ITEM, detail: "full" } : { id: ITEM };
+			if (source === `work.get_work_items_by_id(${JSON.stringify(input)})`)
 				throw new Error("MCP tool error: NOT_FOUND: Work Item not found");
 			if (source === `work.get_work_case({"caseId":"${ITEM}"})`) return epic;
 			throw new Error(`Unexpected call ${source}`);
@@ -226,6 +228,42 @@ test.each(["context", "get"])(
 		expect(JSON.parse(result.out.join("\n"))).toEqual(epic);
 	},
 );
+
+test("work delegate --done reads the originating lead from the full record", async () => {
+	const session = "codex:33333333-3333-4333-8333-333333333333";
+	const workItem = { id: ITEM, disposition: "accepted" };
+	const completed = { workItem: { ...workItem, disposition: "completed" } };
+	const { ctx, sources } = makeContext(
+		{ session, done: ITEM, note: "The result was verified." },
+		undefined,
+		(source) => {
+			if (source.startsWith("work.get_work_items_by_id(")) {
+				return {
+					workItem:
+						source ===
+						`work.get_work_items_by_id(${JSON.stringify({ id: ITEM, detail: "full" })})`
+							? {
+									...workItem,
+									metadata: { delegation: { leadSession: session } },
+								}
+							: workItem,
+				};
+			}
+			if (source.startsWith("work.add_work_item_comment(")) return { id: ITEM };
+			if (source.startsWith("work.complete_work_item(")) return completed;
+			throw new Error(`Unexpected call ${source}`);
+		},
+	);
+
+	const result = await capture("delegate", ctx);
+	expect(result.code).toBe(0);
+	expect(JSON.parse(result.out.join("\n"))).toEqual(completed);
+	expect(sources.map((source) => source.split("(")[0])).toEqual([
+		"work.get_work_items_by_id",
+		"work.add_work_item_comment",
+		"work.complete_work_item",
+	]);
+});
 
 test("work relate adds an outgoing relation that work context shows", async () => {
 	const other = "44444444-4444-4444-8444-444444444444";
