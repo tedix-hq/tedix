@@ -285,20 +285,30 @@ export async function resolveServiceBindingOrganizationId(
 	if (!serviceOrgId) return undefined;
 	// Bootstrap marker for service-owned billing/voice calls, not tenant or
 	// cross-org authority. Resource guards require a configured principal.
-	if (serviceOrgId === "system") return serviceOrgId;
+	if (serviceOrgId === "system") return "system";
 
+	let org;
 	try {
-		const org = isDescopeTenantId(serviceOrgId)
+		org = isDescopeTenantId(serviceOrgId)
 			? await getOrganizationByDescopeId(context.db, serviceOrgId)
 			: await getOrganizationById(context.db, serviceOrgId);
-		return org?.id ?? serviceOrgId;
 	} catch (err) {
-		console.warn(
-			"[withAuth] Service-binding org lookup failed, using header value verbatim",
-			{ exception: safeExceptionTopology(err) },
-		);
-		return serviceOrgId;
+		console.warn("[withAuth] Service-binding org lookup failed", {
+			exception: safeExceptionTopology(err),
+		});
+		throw new ORPCError(ErrorCodes.SERVICE_UNAVAILABLE, {
+			message: "Service-binding organization lookup is temporarily unavailable",
+			data: { retryable: true },
+			cause: err,
+		});
 	}
+	if (!org) {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Service-binding organization not found",
+		);
+	}
+	return org.id;
 }
 
 async function resolveForwardedMcpUserOrganization(

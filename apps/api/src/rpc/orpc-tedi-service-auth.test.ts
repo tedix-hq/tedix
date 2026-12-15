@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { stripServiceBindingMarker } from "@tedix/worker-kit/request-auth";
 import { requireOrgId, requireTediRequestIdentity } from "./org-scope";
 import { type BaseContext } from "./orpc";
-import { withTediAuth } from "./orpc-forwarded-identity";
+import { withAuth, withTediAuth } from "./orpc-forwarded-identity";
 
 const organizations = vi.hoisted(() => ({
 	byId: vi.fn(),
@@ -26,6 +26,7 @@ const guarded = os
 function context(headers: Record<string, string> = {}): BaseContext {
 	return {
 		db: {},
+		env: { ENVIRONMENT: "production" },
 		headers: new Headers({
 			"X-Service-Binding": "true",
 			"X-Tedix-Tedi-Id": "tedi",
@@ -38,6 +39,47 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	organizations.byId.mockResolvedValue({ id: "canonical-org" });
 	organizations.byDescopeId.mockResolvedValue({ id: "canonical-org" });
+});
+
+describe("service-binding organization lookup failures", () => {
+	it.each([
+		["byId", "requested-org"],
+		["byDescopeId", "org_fixture"],
+	] as const)(
+		"returns a retryable error when %s fails",
+		async (lookup, header) => {
+			organizations[lookup].mockRejectedValueOnce(
+				new Error("Database unavailable"),
+			);
+			const ctx = context({ "X-Tedix-Org-Id": header });
+			const handler = vi.fn();
+			const procedure = os
+				.$context<BaseContext>()
+				.use(withAuth)
+				.handler(handler);
+
+			await expect(
+				call(procedure, undefined, { context: ctx }),
+			).rejects.toMatchObject({
+				code: "SERVICE_UNAVAILABLE",
+				data: { retryable: true },
+			});
+			expect(ctx.organizationId).toBeUndefined();
+			expect(handler).not.toHaveBeenCalled();
+		},
+	);
+
+	it("rejects a header that does not resolve to an organization", async () => {
+		organizations.byId.mockResolvedValueOnce(undefined);
+		const ctx = context({ "X-Tedix-Org-Id": "missing-org" });
+
+		await expect(
+			call(guarded, undefined, { context: ctx }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(ctx.organizationId).toBeUndefined();
+	});
 });
 
 describe("tedi service-binding organization scope", () => {
