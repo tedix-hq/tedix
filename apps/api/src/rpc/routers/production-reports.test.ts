@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
+import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { workAttempts, workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -163,6 +164,55 @@ describe("production reports", () => {
 			estimatedRows: 0,
 			eligibleRows: 0,
 			oldestDay: null,
+		});
+	});
+
+	it("reads every legacy billing check without a failed statement", async () => {
+		const { client, db } = await fixture({
+			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
+		});
+		const call = {
+			orgId: ORG_ID,
+			gatewayId: "llm",
+			model: "test-model",
+		};
+		await db.insert(tediCallCosts).values([
+			{
+				...call,
+				id: "late-unreserved",
+				gatewayLogId: "gateway-log-unreserved",
+				snapshotAt: "2026-11-22T23:59:00.000Z",
+				createdAt: "2026-11-23 00:01:00",
+			},
+			{
+				...call,
+				id: "earlier-unreserved",
+				gatewayLogId: "gateway-log-earlier",
+				snapshotAt: "2026-11-22T23:58:00.000Z",
+				createdAt: "2026-11-22 23:59:00",
+			},
+			{
+				...call,
+				id: "wallet-backed",
+				gatewayLogId: "gateway-log-wallet",
+				billingReservationId: "wallet-hold",
+				snapshotAt: "2026-12-01T00:00:00.000Z",
+				createdAt: "2026-12-01 00:00:01",
+			},
+		]);
+		const result = await client.run({
+			reportId: "legacy_billing_retirement",
+			workItemId: WORK_ID,
+			attemptId: ATTEMPT_ID,
+		});
+		expect(result.complete).toBe(true);
+		expect(result.rows.filter((row) => row.error)).toEqual([]);
+		expect(result.rows).toContainEqual({
+			check: "unreserved_token_calls_ingested_since_cutover",
+			calls: 1,
+			charged: 0,
+			quarantined: 0,
+			newestSnapshotAt: "2026-11-22T23:59:00.000Z",
 		});
 	});
 });

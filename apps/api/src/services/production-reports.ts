@@ -16,6 +16,7 @@ import {
 	explainAgentScorecardReads,
 	listTediRuntimeTargetsPage,
 	readLegacyAppMetadataReport,
+	readLegacyBillingRetirementReport,
 	readRetentionBacklogReport,
 } from "@tedix/db/queries/production-reports";
 import type { BaseContext } from "../rpc/context";
@@ -91,6 +92,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 20_000,
+		pages: false,
+	},
+	legacy_billing_retirement: {
+		title: "Legacy billing retirement evidence",
+		description:
+			"Returns aggregate billing evidence: successful non-tenant token calls ingested without a reservation or wallet hold since 2026-11-23, the unreserved queue's cursor against the ledger head, pre-cutover inference reservations and potential retries, and calls per cost basis in daily rollups.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
 		pages: false,
 	},
 });
@@ -176,6 +186,22 @@ async function runLegacyAppMetadataShapes(
 	return {
 		rows: [{ ...(await readLegacyAppMetadataReport(db)) }],
 		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+async function runLegacyBillingRetirement(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const report = await readLegacyBillingRetirementReport(db, {
+		now: input.now,
+		deadline: input.deadline,
+	});
+	return {
+		rows: report.rows,
+		complete: report.complete,
 		nextCursor: null,
 		store: coreStore(db),
 	};
@@ -398,6 +424,7 @@ const RUNNERS: Record<
 	durable_object_inventory: runDurableObjectInventory,
 	agent_scorecard_query_plan: runScorecardQueryPlan,
 	legacy_app_metadata_shapes: runLegacyAppMetadataShapes,
+	legacy_billing_retirement: runLegacyBillingRetirement,
 };
 
 export async function runProductionReport(

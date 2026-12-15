@@ -5,18 +5,48 @@
  * `EXPLAIN`, which plans the statement without running it.
  */
 
-import { and, asc, gt, isNull, sql, type SQL } from "drizzle-orm";
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	gt,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	max,
+	ne,
+	notLike,
+	or,
+	sql,
+	type SQL,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import {
 	coreStore,
+	insertionSequence,
 	jsonType,
 	likeText,
 	type CoreStore,
 } from "../core-store/dialect";
 import { apps as schemaApps } from "../schema/apps";
+import {
+	billingSettlementCursors as schemaBillingSettlementCursors,
+	billingUsageCharges as schemaBillingUsageCharges,
+	billingUsageQuarantines as schemaBillingUsageQuarantines,
+	billingUsageReservations as schemaBillingUsageReservations,
+} from "../schema/billing";
+import { billingCostRollups as schemaBillingCostRollups } from "../schema/billing-cost-rollups";
 import { appCatalogSyncLogs as schemaAppCatalogSyncLogs } from "../schema/catalog";
-import { tedis as schemaTedis } from "../schema/tedis";
+import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../schema/provider-executions";
+import {
+	tediCallCosts as schemaTediCallCosts,
+	tedis as schemaTedis,
+} from "../schema/tedis";
 import { aggregateEntryMissingAppId } from "./app-reference-maintenance";
 import {
 	D1_RETENTION_TABLES,
@@ -346,5 +376,228 @@ export async function readLegacyAppMetadataReport(
 			appCounts?.openApiAppsWithConnectionLabel ?? 0,
 		appsWithConnectionLabel: appCounts?.appsWithConnectionLabel ?? 0,
 		syncLogsWithLiveFileMarker: logCounts?.syncLogsWithLiveFileMarker ?? 0,
+	};
+}
+
+/**
+ * UTC day managed inference moved from D1 reservations to wallet holds
+ * (e079543c7f). A bare day compares correctly against both ISO timestamps and
+ * SQLite's `CURRENT_TIMESTAMP` form, so a bound never splits the cutover day.
+ */
+const WALLET_CUTOVER_DAY = "2026-11-23";
+
+export type LegacyBillingReportRow = Record<
+	string,
+	string | number | boolean | null
+> & { check: string };
+
+/**
+ * Aggregates that decide whether the pre-wallet billing paths can be deleted
+ * (Work 5f6ad08d): unreserved Gateway token calls since the wallet cutover,
+ * the unreserved queue's cursor against the ledger head, pre-cutover inference
+ * reservations an admission could still replay, and calls per cost basis from
+ * the daily rollups (the raw ledger has no cost-basis index to count from).
+ * Every check is a count or a maximum; a failed or late check reports itself
+ * and the others still run.
+ */
+export async function readLegacyBillingRetirementReport(
+	db: DbQueryClient,
+	input: { now: Date; deadline: number },
+): Promise<{ rows: LegacyBillingReportRow[]; complete: boolean }> {
+	const calls = coreTable(db, schemaTediCallCosts);
+	const charges = coreTable(db, schemaBillingUsageCharges);
+	const quarantines = coreTable(db, schemaBillingUsageQuarantines);
+	const cursors = coreTable(db, schemaBillingSettlementCursors);
+	const reservations = coreTable(db, schemaBillingUsageReservations);
+	const attempts = coreTable(db, schemaProviderExecutionAttempts);
+	const rollups = coreTable(db, schemaBillingCostRollups);
+	const now = input.now.toISOString();
+	const checks: Array<{
+		check: string;
+		read: () => Promise<LegacyBillingReportRow[]>;
+	}> = [
+		{
+			// The ledger stores both wallet holds and D1 reservations in
+			// billing_reservation_id. Use the ingestion timestamp so a newly
+			// written row with an older source timestamp still counts.
+			check: "unreserved_token_calls_ingested_since_cutover",
+			read: async () => {
+				const [row] = await db
+					.select({
+						calls: count(calls.id).as("calls"),
+						charged: count(charges.id).as("charged"),
+						quarantined: count(quarantines.id).as("quarantined"),
+						newestSnapshotAt: max(calls.snapshotAt).as("newest_snapshot_at"),
+					})
+					.from(
+						coreStore(db) === "d1"
+							? sql`${calls} INDEXED BY idx_call_costs_created_id`
+							: calls,
+					)
+					.leftJoin(charges, eq(charges.gatewayLogId, calls.gatewayLogId))
+					.leftJoin(
+						quarantines,
+						eq(quarantines.gatewayLogId, calls.gatewayLogId),
+					)
+					.where(
+						and(
+							isNotNull(calls.orgId),
+							isNull(calls.billingReservationId),
+							or(isNull(calls.provider), ne(calls.provider, "tenant")),
+							isNull(calls.usageKind),
+							eq(calls.success, true),
+							gte(calls.createdAt, WALLET_CUTOVER_DAY),
+						),
+					);
+				return [
+					{
+						check: "unreserved_token_calls_ingested_since_cutover",
+						calls: Number(row?.calls ?? 0),
+						charged: Number(row?.charged ?? 0),
+						quarantined: Number(row?.quarantined ?? 0),
+						newestSnapshotAt: row?.newestSnapshotAt ?? null,
+					},
+				];
+			},
+		},
+		{
+			check: "unreserved_queue_cursor",
+			read: async () => {
+				const [head] = await db
+					.select({
+						rowid: insertionSequence(db, calls)
+							.mapWith(Number)
+							.as("head_rowid"),
+					})
+					.from(calls)
+					.orderBy(desc(insertionSequence(db, calls)))
+					.limit(1);
+				const rows = await db
+					.select({
+						name: cursors.name,
+						afterRowid: cursors.afterRowid,
+						fullSweepAt: cursors.fullSweepAt,
+						updatedAt: cursors.updatedAt,
+					})
+					.from(cursors)
+					.where(
+						inArray(cursors.name, [
+							"legacy_unreserved_gateway_calls",
+							"legacy_unreserved_gateway_calls:backstop",
+						]),
+					);
+				return rows.map((cursor) => ({
+					check: "unreserved_queue_cursor",
+					cursor: cursor.name,
+					afterRowid: cursor.afterRowid,
+					headRowid: head?.rowid ?? 0,
+					sequenceGap: (head?.rowid ?? 0) - cursor.afterRowid,
+					fullSweepAt: cursor.fullSweepAt || null,
+					updatedAt: cursor.updatedAt,
+				}));
+			},
+		},
+		{
+			// Voice billing still writes reservations under `voice:` keys; only
+			// the other keys can reach the inference replay branch.
+			check: "pre_cutover_inference_reservations",
+			read: async () => {
+				const rows = await db
+					.select({
+						status: reservations.status,
+						reservations: count(reservations.id).as("reservations"),
+						unexpired:
+							sql<number>`sum(CASE WHEN ${reservations.expiresAt} > ${now} THEN 1 ELSE 0 END)`
+								.mapWith(Number)
+								.as("unexpired"),
+						newestCreatedAt: max(reservations.createdAt).as(
+							"newest_created_at",
+						),
+					})
+					.from(reservations)
+					.where(
+						and(
+							lt(reservations.createdAt, WALLET_CUTOVER_DAY),
+							notLike(reservations.idempotencyKey, "voice:%"),
+						),
+					)
+					.groupBy(reservations.status);
+				return rows.map((row) => ({
+					check: "pre_cutover_inference_reservations",
+					status: row.status,
+					reservations: Number(row.reservations),
+					unexpired: Number(row.unexpired ?? 0),
+					newestCreatedAt: row.newestCreatedAt ?? null,
+				}));
+			},
+		},
+		{
+			// A retry must match all three keys and reuse its original window.
+			// Count every match with an open window as a potential retry.
+			check: "retryable_attempts_on_pre_cutover_reservations",
+			read: async () => {
+				const [row] = await db
+					.select({
+						attempts: count(attempts.id).as("attempts"),
+						openWindow:
+							sql<number>`sum(CASE WHEN ${attempts.sendBefore} > ${now} THEN 1 ELSE 0 END)`
+								.mapWith(Number)
+								.as("open_window"),
+					})
+					.from(reservations)
+					// Start at reservations and use the attempt's unique org/key
+					// index, including attempts authorized on or after cutover.
+					.crossJoin(attempts)
+					.where(
+						and(
+							lt(reservations.createdAt, WALLET_CUTOVER_DAY),
+							eq(attempts.organizationId, reservations.organizationId),
+							eq(attempts.idempotencyKey, reservations.idempotencyKey),
+							eq(attempts.billingReservationId, reservations.id),
+						),
+					);
+				return [
+					{
+						check: "retryable_attempts_on_pre_cutover_reservations",
+						attempts: Number(row?.attempts ?? 0),
+						openWindow: Number(row?.openWindow ?? 0),
+					},
+				];
+			},
+		},
+		{
+			check: "rollup_cost_basis",
+			read: async () =>
+				(
+					await db
+						.select({
+							costBasis: rollups.costBasis,
+							calls: sql<number>`sum(${rollups.callCount})`
+								.mapWith(Number)
+								.as("calls"),
+							newestDay: max(rollups.day).as("newest_day"),
+						})
+						.from(rollups)
+						.groupBy(rollups.costBasis)
+				).map((row) => ({
+					check: "rollup_cost_basis",
+					costBasis: row.costBasis,
+					calls: Number(row.calls ?? 0),
+					newestDay: row.newestDay ?? null,
+				})),
+		},
+	];
+	const rows: LegacyBillingReportRow[] = [];
+	for (const { check, read } of checks) {
+		if (Date.now() >= input.deadline) return { rows, complete: false };
+		try {
+			rows.push(...(await read()));
+		} catch {
+			rows.push({ check, error: "read_failed" });
+		}
+	}
+	return {
+		rows,
+		complete: Date.now() < input.deadline && !rows.some((row) => row.error),
 	};
 }
