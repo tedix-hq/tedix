@@ -110,23 +110,39 @@ for (const { surface, run } of surfaces) {
 	}
 }
 
-// A deployment reset retries on a fresh stub with the same durable submission.
-for (const retrySucceeds of [true, false]) {
+// A deployment reset reacquires the facet once, keeping the original submission ID.
+for (const { resetAt, retrySucceeds, submissionId } of [
+	{ resetAt: "run", retrySucceeds: true, submissionId: "run-1:segment:3" },
+	{ resetAt: "run", retrySucceeds: false, submissionId: "run-1:segment:3" },
+	{ resetAt: "open", retrySucceeds: true, submissionId: "run-1:segment:3" },
+	{ resetAt: "open", retrySucceeds: true, submissionId: undefined },
+]) {
 	let stubs = 0;
-	const submissions: string[] = [];
+	let newCodeReady = false;
+	const submissions: (string | undefined)[] = [];
 	const warnings: unknown[] = [];
-	const reset = "Durable Object reset because its code was updated";
+	const reset = "Durable Object reset because its code was updated.";
+	const resetError = new Error(reset);
+	resetError.name = "DurableObjectResetError";
 	const probe = facetRunnerProbe({
 		fields: {
 			async subAgent() {
 				const first = ++stubs === 1;
+				if (resetAt === "open" && !newCodeReady) {
+					if (first)
+						setTimeout(() => {
+							newCodeReady = true;
+						}, 0);
+					throw resetError;
+				}
 				return {
 					completedTurnCount: () => 1,
 					async runConfiguredConversationTurn(input: {
-						durableSubmissionId: string;
+						durableSubmissionId?: string;
 					}) {
 						submissions.push(input.durableSubmissionId);
-						if (first || !retrySucceeds) throw new Error(reset);
+						if (resetAt === "run" && (first || !retrySucceeds))
+							throw resetError;
 						return {
 							priorTurnCount: 1,
 							result: {
@@ -147,11 +163,27 @@ for (const retrySucceeds of [true, false]) {
 		const result = await probe.agent.runConversationFacetTurn({
 			...conversationInput,
 			surface: "mcp",
-			durableSubmissionId: "run-1:segment:3",
+			durableSubmissionId: submissionId,
+			...(submissionId
+				? {}
+				: {
+						images: [
+							{
+								kind: "base64",
+								data: "aW1hZ2U=",
+								mediaType: "image/png",
+								fileName: "attachment.png",
+							},
+						],
+					}),
 		});
-		assert.deepEqual(submissions, ["run-1:segment:3", "run-1:segment:3"]);
+		assert.deepEqual(
+			submissions,
+			resetAt === "open" ? [submissionId] : [submissionId, submissionId],
+		);
 		assert.equal(stubs, 2);
 		assert.equal(result.turnError, retrySucceeds ? null : reset);
+		assert.equal(result.assistantText, retrySucceeds ? "answer" : "");
 		assert.deepEqual(
 			warnings.map((event) => (event as { event: string }).event),
 			retrySucceeds ? [] : ["tedi.facet.conversation_turn_failed"],

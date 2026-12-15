@@ -55,10 +55,7 @@ import { describeFacetTools } from "./facet-tool-descriptors";
 import { inferenceSource } from "./inference-guardrails";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
 import { generationForSurface, type ModelPolicySurface } from "./model-policy";
-import {
-	isDurableObjectDeploymentResetError,
-	recoverDurableObjectDeploymentReset,
-} from "./durable-object-recovery";
+import { isDurableObjectDeploymentResetError } from "./durable-object-recovery";
 import {
 	type ConversationTurnStage,
 	logTediConversationTurnFailure,
@@ -73,6 +70,8 @@ import {
 	workflowImageUri,
 } from "./workflow-image-handoff";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
+
+const FACET_OPEN_RESET_RETRY_DELAY_MS = 250;
 
 export const facetConversationTurns = {
 	async runConversationFacetTurn(
@@ -282,9 +281,19 @@ export const facetConversationTurns = {
 					},
 				});
 			};
-			const { output, receipt } = durableSubmissionId
-				? await recoverDurableObjectDeploymentReset(execute)
-				: await execute();
+			const { output, receipt } = await execute().catch(async (error) => {
+				if (!isDurableObjectDeploymentResetError(error)) throw error;
+				if (stage === "open_facet") {
+					// No turn has run yet. Give the new code time to take over
+					// before acquiring a fresh stub for the same facet.
+					await new Promise<void>((resolve) =>
+						setTimeout(resolve, FACET_OPEN_RESET_RETRY_DELAY_MS),
+					);
+				} else if (!durableSubmissionId) {
+					throw error;
+				}
+				return execute();
+			});
 			const { priorTurnCount, result } = output;
 			console.log("[runtime-adapter] turn returned", receipt);
 			firstFacetTurn = priorTurnCount === 0;
