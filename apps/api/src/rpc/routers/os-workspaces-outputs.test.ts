@@ -3623,10 +3623,31 @@ describe("app proposal stale acceptance", () => {
 				manifest,
 				files: newerFiles,
 			});
+			// The new version catches the waiting change up, or marks the overlap.
+			const caughtUp = (
+				await c.org1.collaboration.get({ proposalId: proposal.id })
+			).proposal;
+			expect(caughtUp).toMatchObject(
+				overlap
+					? {
+							status: "open",
+							baseRevisionId: base.revision.id,
+							content: { conflictingPaths: ["client.js"] },
+						}
+					: {
+							status: "open",
+							baseRevisionId: mainline.revision.id,
+							baseRevision: 2,
+							content: {
+								manifest,
+								files: { ...newerFiles, "client.js": "render(2)" },
+							},
+						},
+			);
 			const accept = () =>
 				c.org1.collaboration.accept({
 					proposalId: proposal.id,
-					expectedSequence: 0,
+					expectedSequence: caughtUp.sequence,
 					rationale: "Reviewed draft",
 				});
 			if (overlap) {
@@ -3648,11 +3669,6 @@ describe("app proposal stale acceptance", () => {
 				expect(accepted.proposal).toMatchObject({
 					status: "accepted",
 					baseRevisionId: mainline.revision.id,
-					baseRevision: 2,
-					content: {
-						manifest,
-						files: { ...newerFiles, "client.js": "render(2)" },
-					},
 				});
 				const merged = await c.org1.collaboration.merge({
 					proposalId: proposal.id,

@@ -1076,6 +1076,165 @@ test("a chat takes over a coding agent's out-of-date change, keeps the newer wor
 	]);
 });
 
+test("two out-of-date changes that overlap each other and the app are finished from one chat, each published only from its card", async () => {
+	// 14 Dec 2026: an ended coding agent's change and a hand edit in Code both
+	// edited the same line, and the app moved on after both were made.
+	const own = { ...scope, workspaceId: crypto.randomUUID() };
+	const appId = crypto.randomUUID();
+	const { db, files } = await seedEditableApp(own, appId);
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const currentCode = () =>
+		fixtureSql(
+			"SELECT g.current_revision_id AS id, r.revision AS revision FROM os_gadgets g JOIN os_gadget_revisions r ON r.id = g.current_revision_id WHERE g.id = ?",
+			appId,
+		).first<{ id: string; revision: number }>();
+	const first = (await currentCode())!;
+	const manifest = {
+		entry: "tedix:runtime/v1",
+		capabilities: [],
+		config: { version: 1 },
+	};
+	const propose = (sourceKind: "agent_session" | "user", after: string) =>
+		proposeOsAppFileEdits(
+			db,
+			{
+				...own,
+				gadgetId: appId,
+				sourceKind,
+				sourceId: sourceKind === "user" ? "u1" : "codex:ended",
+				baseRevisionId: first.id,
+				baseRevision: 1,
+				content: { manifest, files } as never,
+				edits: [{ path: "client.js", before: "Before", after }],
+				createdByKind: sourceKind === "user" ? "user" : "external_agent",
+				createdById: sourceKind === "user" ? "u1" : "ended-agent",
+			},
+			async () => {},
+		);
+	const agentChange = await propose("agent_session", "Agent");
+	const handEdit = await propose("user", "Hand");
+	expect(
+		await createOsGadgetRevision(db, {
+			id: crypto.randomUUID(),
+			organizationId: own.organizationId,
+			gadgetId: appId,
+			expectedRevision: 1,
+			createdByKind: "user",
+			createdById: "u1",
+			manifest: JSON.stringify(manifest),
+			code: {
+				files: JSON.stringify({
+					...files,
+					"client.js": files["client.js"].replace("Before", "Mainline"),
+				}),
+				codeLength: 1,
+			},
+		}),
+	).toMatchObject({ ok: true });
+	const publishes = () =>
+		runInDurableObject(
+			ws,
+			async (_instance, state) =>
+				(await state.storage.get<unknown[]>("test:appDraftPublishes")) ?? [],
+		);
+	// The person's Accept and publish on the card.
+	const acceptOnCard = async (proposalId: string) => {
+		const open = (await getOsCollaborationProposal(db, {
+			organizationId: own.organizationId,
+			proposalId,
+		}))!;
+		const accepted = await decideOsCollaborationProposal(db, {
+			organizationId: own.organizationId,
+			proposalId,
+			expectedSequence: open.sequence,
+			decision: "accepted",
+			rationale: "Reviewed on the card",
+			evidenceRefs: "[]",
+			decidedByKind: "user",
+			decidedById: "u1",
+		});
+		expect(accepted).toMatchObject({ status: "accepted" });
+		expect(
+			await mergeOsCollaborationProposal(db, {
+				organizationId: own.organizationId,
+				proposalId,
+				expectedSequence: open.sequence,
+				revisionId: crypto.randomUUID(),
+				rationale: "Accept and publish",
+				evidenceRefs: "[]",
+				mergedByKind: "user",
+				mergedById: "u1",
+			}),
+		).toMatchObject({ ok: true });
+	};
+	// One sentence per change: the chat lists, takes over, combines and
+	// leaves the result on the card. The edit adds this change's word to
+	// whatever the current version says.
+	const combineNext = (conversationId?: string) =>
+		runScriptedTurn(
+			ws,
+			own,
+			conversationId ? "Now the other one" : "Publish the waiting changes",
+			[
+				{
+					code: `export default async env => {
+		const waiting = await env.apps.waitingChanges();
+		const next = waiting.find(change => change.madeIn === ${conversationId ? '"Code"' : '"a coding agent"'});
+		if (!next || !next.outOfDate || next.overlaps.join() !== "client.js") throw new Error("Unexpected list " + JSON.stringify(waiting));
+		const taken = await env.apps.takeOver({appId:next.appId,proposalId:next.proposalId,expectedSequence:next.sequence});
+		const conflict = taken.conflicts[0];
+		if (taken.conflicts.length !== 1 || conflict.path !== "client.js") throw new Error("Unexpected conflicts " + JSON.stringify(taken.conflicts));
+		const word = conflict.changed.includes("Agent") ? "Agent" : "Hand";
+		const text = taken.files["client.js"].match(/'(.*)'/)[1];
+		const combined = await env.apps.editFile({appId:next.appId,path:"client.js",expectedRevisionId:taken.revisionId,proposalId:taken.proposalId,expectedSequence:taken.sequence,before:text,after:text + " and " + word});
+		return env.apps.publishDraft({appId:next.appId,proposalId:combined.proposalId,expectedSequence:combined.sequence,rationale:"Combined"});
+	}`,
+				},
+			],
+			conversationId ? { conversationId } : undefined,
+		);
+
+	const chat = await combineNext();
+	expect(await publishes()).toHaveLength(0);
+	await acceptOnCard(agentChange.id);
+	// Publishing one change marks the other for combining instead of leaving
+	// it to fail at publish time.
+	const marked = (await getOsCollaborationProposal(db, {
+		organizationId: own.organizationId,
+		proposalId: handEdit.id,
+	}))!;
+	expect(marked).toMatchObject({ status: "open", sourceKind: "user" });
+	expect(JSON.parse(marked.content).conflictingPaths).toEqual(["client.js"]);
+
+	await combineNext(chat.conversationId);
+	expect(await publishes()).toHaveLength(0);
+	const handTaken = (await getOsCollaborationProposal(db, {
+		organizationId: own.organizationId,
+		proposalId: handEdit.id,
+	}))!;
+	expect(handTaken).toMatchObject({
+		status: "open",
+		createdByKind: "user",
+		createdById: "u1",
+	});
+	expect(JSON.parse(handTaken.content).takenOver.fromSourceKind).toBe("user");
+	await acceptOnCard(handEdit.id);
+
+	const published = (await currentCode())!;
+	expect(published.revision).toBe(4);
+	const code = await fixtureSql(
+		"SELECT b.files AS files FROM os_gadget_code c JOIN os_gadget_code_blobs b ON b.organization_id = c.organization_id AND b.sha256 = c.files_sha256 WHERE c.revision_id = ?",
+		published.id,
+	).first<{ files: string }>();
+	expect(JSON.parse(code!.files)["client.js"]).toBe(
+		"export default () => 'Mainline and Agent and Hand';",
+	);
+	for (const conflictMarker of ["<<<<<<<", "=======", ">>>>>>>"])
+		expect(code!.files).not.toContain(conflictMarker);
+});
+
 test("app creation validates source before asking and registers schedules disabled", async () => {
 	await seedAppStorage();
 	await testEnv.DB.prepare(
