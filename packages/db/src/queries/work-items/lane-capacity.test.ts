@@ -42,10 +42,15 @@ const taskResult = {
 	usage: { tokens: 1, costUsd: 0.00001 },
 	errors: 0,
 };
+const agentFailure = { dispatchVersion: 1, failureSource: "agent" };
+type Attempt = Awaited<ReturnType<typeof startWorkItemAttempt>>["attempt"];
+type Settlement = Parameters<typeof settleWorkItemAttempt>[1];
+
 // Build the full migrated template before timing admission, then clone it per test.
 createMigratedSqlite().close();
 function fixture() {
 	const sqlite = createMigratedSqlite();
+	onTestFinished(() => sqlite.close());
 	sqlite.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('org','Example','example');
 		INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org','Executor','executor');
@@ -114,30 +119,75 @@ function fixture() {
 		insertBudget.run(`budget-${id}`, id, now);
 		return policy;
 	}
-	async function admit(id: string, suffix = "") {
+	function admit(
+		work:
+			| string
+			| { id: string; version: number; admissionSpecRevision: string },
+		suffix = "",
+		leaseTtlMs = 60_000,
+	) {
+		const item =
+			typeof work === "string"
+				? { id: work, version: 1, admissionSpecRevision: "revision" }
+				: work;
 		return evaluateAndRecordWorkAdmission(db, {
-			id: `admit-${id}${suffix}`,
+			id: `admit-${item.id}${suffix}`,
 			orgId: "org",
-			workItemId: id,
-			expectedWorkItemVersion: 1,
-			expectedAdmissionSpecRevision: "revision",
+			workItemId: item.id,
+			expectedWorkItemVersion: item.version,
+			expectedAdmissionSpecRevision: item.admissionSpecRevision,
 			executorType: "tedi",
 			executorId: "tedi",
-			leaseTtlMs: 60_000,
+			leaseTtlMs,
 			now,
 		});
 	}
 	async function start(id: string, suffix = "") {
-		const admission = await admit(id, suffix);
+		return startAdmitted(await admit(id, suffix));
+	}
+	function startAdmitted(admission: Awaited<ReturnType<typeof admit>>) {
 		return startWorkItemAttempt(db, {
 			priceRunnerSample: async () => null,
 			orgId: "org",
-			workItemId: id,
+			workItemId: admission.workItemId,
 			admissionId: admission.id,
 			executor: { type: "tedi", id: "tedi" },
 			expiresAt: admission.expiresAt,
 			startedAt: now,
 		});
+	}
+	function settle(
+		attempt: Attempt,
+		outcome: Settlement["outcome"],
+		options: Pick<
+			Settlement,
+			"costMicros" | "metadata" | "settledAt" | "summary"
+		> = {},
+	) {
+		return settleWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: attempt.workItemId,
+			attemptId: attempt.id,
+			executor: { type: "tedi", id: "tedi" },
+			outcome,
+			settledAt: "2026-08-20T01:00:10.000Z",
+			...options,
+		});
+	}
+	function heartbeat(attempt: Attempt, leaseTtlMs: number) {
+		return heartbeatWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: attempt.workItemId,
+			attemptId: attempt.id,
+			executor: { type: "tedi", id: "tedi" },
+			heartbeatAt: "2026-08-20T01:00:30.000Z",
+			leaseTtlMs,
+		});
+	}
+	function setContract(id: string, contract: JsonValue) {
+		sqlite
+			.prepare("UPDATE work_items SET acceptance_contract=? WHERE id=?")
+			.run(JSON.stringify(contract), id);
 	}
 	function link(child: string, parent: string) {
 		sqlite
@@ -182,7 +232,20 @@ function fixture() {
 			...change,
 		});
 	}
-	return { sqlite, db, seed, admit, start, link, setPolicy, preview };
+	return {
+		sqlite,
+		db,
+		seed,
+		admit,
+		start,
+		startAdmitted,
+		settle,
+		heartbeat,
+		link,
+		setContract,
+		setPolicy,
+		preview,
+	};
 }
 
 describe("shared lane admission on migrated D1", () => {
@@ -378,35 +441,44 @@ describe("shared lane admission on migrated D1", () => {
 		},
 	);
 
-	it("cannot restart a policy below an ungoverned intermediate Work", async () => {
-		const f = fixture();
-		f.seed("parent", "closure", { budgetEnvelopeIds: ["org-budget"] });
-		f.seed("middle");
-		f.setPolicy("middle", undefined);
-		f.seed("child");
-		f.link("middle", "parent");
-		f.link("child", "middle");
-		expect((await f.admit("child")).rejectionReason).toContain("retain");
-	});
-
-	it("starts a governed delivery at depth zero below an ordinary parent", async () => {
-		const f = fixture();
-		f.seed("ordinary");
-		f.setPolicy("ordinary", undefined);
-		f.seed("delivery");
-		f.link("delivery", "ordinary");
-		expect((await f.admit("delivery")).decision).toBe("admitted");
-	});
-
-	it("does not impose lane policy on unrelated shallow Work", async () => {
-		const f = fixture();
-		for (const id of ["parent", "child"]) {
-			f.seed(id);
-			f.setPolicy(id, undefined);
-		}
-		f.link("child", "parent");
-		expect((await f.admit("child")).decision).toBe("admitted");
-	});
+	it.each([
+		{
+			scenario: "governed child with a governed grandparent",
+			governedChild: true,
+			governedGrandparent: true,
+		},
+		{
+			scenario: "governed delivery at depth zero",
+			governedChild: true,
+			governedGrandparent: false,
+		},
+		{
+			scenario: "unrelated shallow Work",
+			governedChild: false,
+			governedGrandparent: false,
+		},
+	])(
+		"checks lane policy for $scenario below an ordinary parent",
+		async ({ governedChild, governedGrandparent }) => {
+			const f = fixture();
+			f.seed("parent");
+			f.setPolicy("parent", undefined);
+			f.seed("child");
+			if (!governedChild) f.setPolicy("child", undefined);
+			if (governedGrandparent) {
+				f.seed("grandparent", "closure", { budgetEnvelopeIds: ["org-budget"] });
+				f.link("parent", "grandparent");
+			}
+			f.link("child", "parent");
+			const result = await f.admit("child");
+			if (governedGrandparent) {
+				expect(result.decision).toBe("rejected");
+				expect(result.rejectionReason).toContain("retain");
+			} else {
+				expect(result.decision).toBe("admitted");
+			}
+		},
+	);
 
 	it("admits only 18 racing makers while preserving verification and closure slots", async () => {
 		const f = fixture();
@@ -455,16 +527,7 @@ describe("shared lane admission on migrated D1", () => {
 			f.seed("other");
 			const one = await f.start("one");
 			await f.start("other");
-			const settle = () =>
-				settleWorkItemAttempt(f.db, {
-					orgId: "org",
-					workItemId: "one",
-					attemptId: one.attempt.id,
-					executor: { type: "tedi", id: "tedi" },
-					outcome,
-					costMicros: 4,
-					settledAt: "2026-08-20T01:00:10.000Z",
-				});
+			const settle = () => f.settle(one.attempt, outcome, { costMicros: 4 });
 			await settle();
 			const read = () =>
 				f.sqlite
@@ -502,19 +565,6 @@ describe("shared lane admission on migrated D1", () => {
 	it("restores one Attempt per LEAD grant and records the granting session", async () => {
 		const f = fixture();
 		f.seed("one", "maker", { maxAttempts: 1 });
-		const settle = async (attemptId: string, outcome: "failed" | "cancelled") =>
-			settleWorkItemAttempt(f.db, {
-				orgId: "org",
-				workItemId: "one",
-				attemptId,
-				executor: { type: "tedi", id: "tedi" },
-				outcome,
-				metadata:
-					outcome === "failed"
-						? { dispatchVersion: 1, failureSource: "agent" }
-						: undefined,
-				settledAt: "2026-08-20T01:00:10.000Z",
-			});
 		const grant = (attemptId: string) =>
 			grantLaneAttempt(f.db, {
 				orgId: "org",
@@ -531,12 +581,13 @@ describe("shared lane admission on migrated D1", () => {
 			});
 		// A cancelled run (deferred or waiting) did not execute the brief.
 		const deferred = await f.start("one");
-		await settle(deferred.attempt.id, "cancelled");
+		await f.settle(deferred.attempt, "cancelled");
 		await expect(grant(deferred.attempt.id)).rejects.toThrow(
 			/failed, rejected or expired/,
 		);
-		const failed = (await f.start("one", "-second")).attempt.id;
-		await settle(failed, "failed");
+		const { attempt } = await f.start("one", "-second");
+		await f.settle(attempt, "failed", { metadata: agentFailure });
+		const failed = attempt.id;
 		expect((await f.admit("one", "-exhausted")).rejectionReason).toBe(
 			"Attempt retry limit (1) exhausted; the owner must grant one extra Attempt with work attempt-grant one.",
 		);
@@ -562,27 +613,19 @@ describe("shared lane admission on migrated D1", () => {
 	it("lets a LEAD replace an exhausted lane's incomplete (rejected) Attempt", async () => {
 		const f = fixture();
 		f.seed("one", "maker", { maxAttempts: 1 });
-		const incomplete = (await f.start("one")).attempt.id;
-		await settleWorkItemAttempt(f.db, {
-			orgId: "org",
-			workItemId: "one",
-			attemptId: incomplete,
-			executor: { type: "tedi", id: "tedi" },
-			outcome: "rejected",
-			metadata: { dispatchVersion: 1, failureSource: "agent" },
-			settledAt: "2026-08-20T01:00:10.000Z",
-		});
+		const { attempt } = await f.start("one");
+		await f.settle(attempt, "rejected", { metadata: agentFailure });
 		await expect(
 			grantLaneAttempt(f.db, {
 				orgId: "org",
 				workItemId: "one",
-				attemptId: incomplete,
+				attemptId: attempt.id,
 				expectedWorkItemVersion: 1,
 				actor: { type: "external_agent", id: "lead", sessionId: "s" },
 				reason: "Restore the run after an incomplete result",
 				now,
 			}),
-		).resolves.toMatchObject({ attemptId: incomplete });
+		).resolves.toMatchObject({ attemptId: attempt.id });
 	});
 
 	it.each([
@@ -593,24 +636,15 @@ describe("shared lane admission on migrated D1", () => {
 		async ({ stamped, admitted }) => {
 			const f = fixture();
 			f.seed("one", "maker", { maxAttempts: 2 });
-			const settle = async (
-				attemptId: string,
-				outcome: "failed" | "rejected",
-				dispatchVersion: number,
-			) =>
-				settleWorkItemAttempt(f.db, {
-					orgId: "org",
-					workItemId: "one",
-					attemptId,
-					executor: { type: "tedi", id: "tedi" },
-					outcome,
-					metadata: { dispatchVersion },
-					settledAt: "2026-08-20T01:00:10.000Z",
-				});
 			// A crash spends budget but leaves a retry.
-			await settle((await f.start("one")).attempt.id, "failed", 1);
+			const crash = await f.start("one");
+			await f.settle(crash.attempt, "failed", {
+				metadata: { dispatchVersion: 1 },
+			});
 			const verdictRun = await f.start("one", "-second");
-			await settle(verdictRun.attempt.id, "rejected", stamped);
+			await f.settle(verdictRun.attempt, "rejected", {
+				metadata: { dispatchVersion: stamped },
+			});
 			expect(
 				f.sqlite
 					.prepare("SELECT outcome,runtime_state FROM work_attempts WHERE id=?")
@@ -641,15 +675,7 @@ describe("shared lane admission on migrated D1", () => {
 		if (mode === "depth") policy.delegationDepth = 3;
 		if (mode === "retries") {
 			const first = await f.start("one");
-			await settleWorkItemAttempt(f.db, {
-				orgId: "org",
-				workItemId: "one",
-				attemptId: first.attempt.id,
-				executor: { type: "tedi", id: "tedi" },
-				outcome: "failed",
-				metadata: { dispatchVersion: 1, failureSource: "agent" },
-				settledAt: "2026-08-20T01:00:10.000Z",
-			});
+			await f.settle(first.attempt, "failed", { metadata: agentFailure });
 			policy.maxAttempts = 1;
 		}
 		f.setPolicy("one", policy);
@@ -666,533 +692,377 @@ describe("shared lane admission on migrated D1", () => {
 
 it("admits a child on its running parent's grant, shares root limits and reports back", async () => {
 	const f = fixture();
-	try {
-		f.seed("root", "maker", { maxDelegationDepth: 1 }, "high");
-		f.sqlite.exec(
-			`UPDATE work_items SET acceptance_contract='{"version":1,"doneLooksLike":"Finish the bounded task"}', accountable_owner_type='user', accountable_owner_id='owner' WHERE id='root';
+	f.seed("root", "maker", { maxDelegationDepth: 1 }, "high");
+	f.sqlite.exec(
+		`UPDATE work_items SET acceptance_contract='{"version":1,"doneLooksLike":"Finish the bounded task"}', accountable_owner_type='user', accountable_owner_id='owner' WHERE id='root';
 			INSERT INTO tedis(id,organization_id,name,slug) VALUES('reviewer','org','Reviewer','reviewer');
 			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at)
 			VALUES('root-approval','org','root',1,'risk:high','admission','{}','tedi','tedi','tedi','reviewer','pending','Review bounded scope','2026-09-01T00:00:00.000Z','${now}');
 			INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at)
 			VALUES('root-decision','root-approval',2,'approved','tedi','reviewer','Reviewed bounded scope','${now}');`,
-		);
-		const predecessor = "22222222-2222-4222-8222-222222222222";
-		f.seed(predecessor);
-		await f.start(predecessor);
-		f.sqlite
-			.prepare("UPDATE work_items SET acceptance_contract=? WHERE id='root'")
-			.run(
-				JSON.stringify({
-					version: 1,
-					doneLooksLike: taskContract.goal,
-					taskContract,
-				}),
-			);
-		const rootRun = await f.start("root");
-		const root = (await getWorkItemById(f.db, "root", "org"))!;
-		const input = CreateWorkItemInputSchema.parse({
-			title: "Verify the result",
-			taskContract: {
-				...taskContract,
-				remainingDepth: 0,
-				budget: { maxTokens: 100, maxCostUsd: 0.1 },
-			},
-			workKind: "coding",
-			blockedByWorkItemIds: [predecessor],
-			parentWorkItemId: "11111111-1111-4111-8111-111111111111",
-		});
-		const changes = vi.fn();
-		installCoreChangeSink(changes);
-		onTestFinished(() => installCoreChangeSink());
-		const child = (await createChildWorkItem(f.db, {
-			input,
-			parent: root,
-			actor: { type: "tedi", id: "tedi" },
-			now,
-		}))!;
-		expect(child.disposition).toBe("accepted");
-		expect(child.parentWorkItemId).toBe(root.id);
-		expect(changes).toHaveBeenCalledExactlyOnceWith([
-			{ orgId: "org", workItemId: child.id },
-		]);
-		const admit = (item: typeof child, suffix: string) =>
-			evaluateAndRecordWorkAdmission(f.db, {
-				id: suffix,
-				orgId: "org",
-				workItemId: item.id,
-				expectedWorkItemVersion: item.version,
-				expectedAdmissionSpecRevision: item.admissionSpecRevision,
-				executorType: "tedi",
-				executorId: "tedi",
-				leaseTtlMs: 60_000,
-				now,
-			});
-		expect(await admit(child, "blocked-child")).toMatchObject({
-			decision: "rejected",
-			rejectionCode: "dependencies_blocked",
-		});
-		f.sqlite
-			.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
-			.run(predecessor);
-		const queued = await listReadyWork(f.db, {
-			orgId: "org",
-			executorType: "tedi",
-			executorId: "tedi",
-			now,
-		});
-		expect(queued.data.map((row) => row.workItem.id)).toContain(child.id);
-		expect(
-			await deriveWorkItemReadiness(f.db, {
-				orgId: "org",
-				workItemId: child.id,
-				derivedAt: now,
-				availableCapabilities: [],
-				budgetAdmissible: true,
-				resourcesAvailable: true,
-			}),
-		).toMatchObject({ state: "ready" });
-		const admission = await admit(child, "child-admission");
-		expect(admission.decision).toBe("admitted");
-		const run = await startWorkItemAttempt(f.db, {
-			priceRunnerSample: async () => null,
+	);
+	const predecessor = "22222222-2222-4222-8222-222222222222";
+	f.seed(predecessor);
+	await f.start(predecessor);
+	f.setContract("root", {
+		version: 1,
+		doneLooksLike: taskContract.goal,
+		taskContract,
+	});
+	const rootRun = await f.start("root");
+	const root = (await getWorkItemById(f.db, "root", "org"))!;
+	const input = CreateWorkItemInputSchema.parse({
+		title: "Verify the result",
+		taskContract: {
+			...taskContract,
+			remainingDepth: 0,
+			budget: { maxTokens: 100, maxCostUsd: 0.1 },
+		},
+		workKind: "coding",
+		blockedByWorkItemIds: [predecessor],
+		parentWorkItemId: "11111111-1111-4111-8111-111111111111",
+	});
+	const changes = vi.fn();
+	installCoreChangeSink(changes);
+	onTestFinished(() => installCoreChangeSink());
+	const child = (await createChildWorkItem(f.db, {
+		input,
+		parent: root,
+		actor: { type: "tedi", id: "tedi" },
+		now,
+	}))!;
+	expect(child.disposition).toBe("accepted");
+	expect(child.parentWorkItemId).toBe(root.id);
+	expect(changes).toHaveBeenCalledExactlyOnceWith([
+		{ orgId: "org", workItemId: child.id },
+	]);
+	expect(await f.admit(child, "-blocked")).toMatchObject({
+		decision: "rejected",
+		rejectionCode: "dependencies_blocked",
+	});
+	f.sqlite
+		.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
+		.run(predecessor);
+	const queued = await listReadyWork(f.db, {
+		orgId: "org",
+		executorType: "tedi",
+		executorId: "tedi",
+		now,
+	});
+	expect(queued.data.map((row) => row.workItem.id)).toContain(child.id);
+	expect(
+		await deriveWorkItemReadiness(f.db, {
 			orgId: "org",
 			workItemId: child.id,
-			admissionId: admission.id,
-			executor: { type: "tedi", id: "tedi" },
-			expiresAt: admission.expiresAt,
-			startedAt: now,
-		});
-		await expect(
-			createChildWorkItem(f.db, {
-				input,
-				parent: child,
-				actor: { type: "tedi", id: "tedi" },
-				now,
-			}),
-		).rejects.toThrow(/depth exhausted/);
-		changes.mockClear();
-		await settleWorkItemAttempt(f.db, {
-			orgId: "org",
-			workItemId: child.id,
-			attemptId: run.attempt.id,
-			executor: { type: "tedi", id: "tedi" },
-			outcome: "succeeded",
-			summary: "The result matches the contract",
-			metadata: { taskResult },
-			settledAt: now,
-			costMicros: 10,
-		});
-		// The report reaches the root; the handed-in child also signals its new
-		// review item.
-		expect(changes).toHaveBeenNthCalledWith(1, [
-			{ orgId: "org", workItemId: root.id },
-		]);
-		expect(
-			f.sqlite
-				.prepare("SELECT body FROM work_attempt_messages WHERE attempt_id=?")
-				.get(rootRun.attempt.id),
-		).toMatchObject({
-			body: expect.stringContaining("The result matches the contract"),
-		});
-		const sibling = (await createChildWorkItem(f.db, {
+			derivedAt: now,
+			availableCapabilities: [],
+			budgetAdmissible: true,
+			resourcesAvailable: true,
+		}),
+	).toMatchObject({ state: "ready" });
+	const admission = await f.admit(child);
+	expect(admission.decision).toBe("admitted");
+	const run = await f.startAdmitted(admission);
+	await expect(
+		createChildWorkItem(f.db, {
 			input,
-			parent: root,
+			parent: child,
 			actor: { type: "tedi", id: "tedi" },
 			now,
-		}))!;
-		const siblingAdmission = await admit(sibling, "sibling-admission");
-		expect(siblingAdmission.decision).toBe("admitted");
-		await startWorkItemAttempt(f.db, {
-			priceRunnerSample: async () => null,
-			orgId: "org",
-			workItemId: sibling.id,
-			admissionId: siblingAdmission.id,
-			executor: { type: "tedi", id: "tedi" },
-			expiresAt: siblingAdmission.expiresAt,
-			startedAt: now,
-		});
-		const last = (await createChildWorkItem(f.db, {
-			input,
-			parent: root,
-			actor: { type: "tedi", id: "tedi" },
-			now,
-		}))!;
-		expect(await admit(last, "exhausted-root")).toMatchObject({
-			decision: "rejected",
-			rejectionCode: "budget_blocked",
-		});
-	} finally {
-		f.sqlite.close();
-	}
+		}),
+	).rejects.toThrow(/depth exhausted/);
+	changes.mockClear();
+	await f.settle(run.attempt, "succeeded", {
+		summary: "The result matches the contract",
+		metadata: { taskResult },
+		settledAt: now,
+		costMicros: 10,
+	});
+	// The report reaches the root; the handed-in child also signals its new
+	// review item.
+	expect(changes).toHaveBeenNthCalledWith(1, [
+		{ orgId: "org", workItemId: root.id },
+	]);
+	expect(
+		f.sqlite
+			.prepare("SELECT body FROM work_attempt_messages WHERE attempt_id=?")
+			.get(rootRun.attempt.id),
+	).toMatchObject({
+		body: expect.stringContaining("The result matches the contract"),
+	});
+	const sibling = (await createChildWorkItem(f.db, {
+		input,
+		parent: root,
+		actor: { type: "tedi", id: "tedi" },
+		now,
+	}))!;
+	const siblingAdmission = await f.admit(sibling);
+	expect(siblingAdmission.decision).toBe("admitted");
+	await f.startAdmitted(siblingAdmission);
+	const last = (await createChildWorkItem(f.db, {
+		input,
+		parent: root,
+		actor: { type: "tedi", id: "tedi" },
+		now,
+	}))!;
+	expect(await f.admit(last)).toMatchObject({
+		decision: "rejected",
+		rejectionCode: "budget_blocked",
+	});
 });
 
 it("pins task terms, rejects excess child limits and invalid results, and caps heartbeat expiry", async () => {
 	const f = fixture();
-	try {
-		f.seed("root");
-		f.sqlite
-			.prepare("UPDATE work_items SET acceptance_contract=? WHERE id='root'")
-			.run(
-				JSON.stringify({
-					version: 1,
-					doneLooksLike: taskContract.goal,
-					taskContract,
-				}),
-			);
-		const admission = await evaluateAndRecordWorkAdmission(f.db, {
-			id: "root-admission",
-			orgId: "org",
-			workItemId: "root",
-			expectedWorkItemVersion: 1,
-			expectedAdmissionSpecRevision: "revision",
-			executorType: "tedi",
-			executorId: "tedi",
-			leaseTtlMs: 300_000,
-			now,
-		});
-		expect(admission.expiresAt).toBe(taskContract.deadline);
-		const run = await startWorkItemAttempt(f.db, {
-			priceRunnerSample: async () => null,
-			orgId: "org",
-			workItemId: "root",
-			admissionId: admission.id,
-			executor: { type: "tedi", id: "tedi" },
-			expiresAt: admission.expiresAt,
-			startedAt: now,
-		});
-		expect(run.attempt.metadata.taskContract).toEqual(taskContract);
-		const root = (await getWorkItemById(f.db, "root", "org"))!;
-		const childTerms = {
-			...taskContract,
-			remainingDepth: 0,
-			budget: { maxTokens: 600, maxCostUsd: 0.6 },
-		};
-		const input = CreateWorkItemInputSchema.parse({
-			title: "Check result",
-			taskContract: childTerms,
-		});
-		for (const invalid of [
-			{ ...childTerms, remainingDepth: 1 },
-			{ ...childTerms, budget: { maxTokens: 1001, maxCostUsd: 0.6 } },
-			{ ...childTerms, budget: { maxTokens: 600, maxCostUsd: 1.01 } },
-			{ ...childTerms, errorAllowance: 2 },
-			{ ...childTerms, deadline: "2026-08-20T01:03:00.000Z" },
-		]) {
-			await expect(
-				createChildWorkItem(f.db, {
-					input: { ...input, taskContract: invalid },
-					parent: root,
-					actor: { type: "tedi", id: "tedi" },
-					now,
-				}),
-			).rejects.toThrow();
-		}
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM work_items WHERE parent_work_item_id='root'",
-				)
-				.get(),
-		).toEqual({ n: 0 });
-		const child = (await createChildWorkItem(f.db, {
-			input,
-			parent: root,
-			actor: { type: "tedi", id: "tedi" },
-			now,
-		}))!;
-		expect(child.acceptanceContract?.taskContract).toEqual(childTerms);
-		f.sqlite
-			.prepare("UPDATE work_items SET acceptance_contract=? WHERE id=?")
-			.run(
-				JSON.stringify({
-					version: 1,
-					taskContract: {
-						...childTerms,
-						budget: { maxTokens: 0, maxCostUsd: 0 },
-					},
-				}),
-				child.id,
-			);
+	f.seed("root");
+	f.setContract("root", {
+		version: 1,
+		doneLooksLike: taskContract.goal,
+		taskContract,
+	});
+	const admission = await f.admit("root", "", 300_000);
+	expect(admission.expiresAt).toBe(taskContract.deadline);
+	const run = await f.startAdmitted(admission);
+	expect(run.attempt.metadata.taskContract).toEqual(taskContract);
+	const root = (await getWorkItemById(f.db, "root", "org"))!;
+	const childTerms = {
+		...taskContract,
+		remainingDepth: 0,
+		budget: { maxTokens: 600, maxCostUsd: 0.6 },
+	};
+	const input = CreateWorkItemInputSchema.parse({
+		title: "Check result",
+		taskContract: childTerms,
+	});
+	for (const invalid of [
+		{ ...childTerms, remainingDepth: 1 },
+		{ ...childTerms, budget: { maxTokens: 1001, maxCostUsd: 0.6 } },
+		{ ...childTerms, budget: { maxTokens: 600, maxCostUsd: 1.01 } },
+		{ ...childTerms, errorAllowance: 2 },
+		{ ...childTerms, deadline: "2026-08-20T01:03:00.000Z" },
+	]) {
 		await expect(
 			createChildWorkItem(f.db, {
-				input,
+				input: { ...input, taskContract: invalid },
 				parent: root,
 				actor: { type: "tedi", id: "tedi" },
 				now,
 			}),
 		).rejects.toThrow();
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM work_items WHERE parent_work_item_id='root'",
-				)
-				.get(),
-		).toEqual({ n: 1 });
-		f.sqlite
-			.prepare("UPDATE work_items SET acceptance_contract=? WHERE id=?")
-			.run(
-				JSON.stringify({
-					version: 1,
-					taskContract: {
-						...childTerms,
-						budget: { maxTokens: 700, maxCostUsd: 0.7 },
-					},
-				}),
-				child.id,
-			);
-		const changed = (await getWorkItemById(f.db, child.id, "org"))!;
-		expect(
-			await evaluateAndRecordWorkAdmission(f.db, {
-				id: "changed-child",
-				orgId: "org",
-				workItemId: child.id,
-				expectedWorkItemVersion: changed.version,
-				expectedAdmissionSpecRevision: changed.admissionSpecRevision,
-				executorType: "tedi",
-				executorId: "tedi",
-				leaseTtlMs: 60_000,
-				now,
-			}),
-		).toMatchObject({
-			decision: "rejected",
-			rejectionReason: "Child task budget exceeds its delegation allocation",
-		});
-		// Editing current Work or supplying a replacement snapshot cannot weaken the admitted result check.
-		f.sqlite
-			.prepare("UPDATE work_items SET acceptance_contract=? WHERE id='root'")
-			.run(
-				JSON.stringify({
-					version: 1,
-					taskContract: {
-						...taskContract,
-						successCriterion: [{ path: ["valid"], equals: false }],
-					},
-				}),
-			);
-		const invalidResults: JsonValue[] = [
-			{ ...taskResult, output: { valid: false } },
-			{ ...taskResult, output: { valid: "true" } },
-			{ ...taskResult, output: { valid: true, extra: true } },
-			{ ...taskResult, errors: 2 },
-			{ ...taskResult, usage: { tokens: 1001, costUsd: 0 } },
-		];
-		for (const invalid of invalidResults) {
-			await expect(
-				settleWorkItemAttempt(f.db, {
-					orgId: "org",
-					workItemId: "root",
-					attemptId: run.attempt.id,
-					executor: { type: "tedi", id: "tedi" },
-					outcome: "succeeded",
-					metadata: {
-						taskResult: invalid,
-						taskContract: {
-							...taskContract,
-							successCriterion: [{ path: ["valid"], equals: false }],
-						},
-					},
-					settledAt: now,
-				}),
-			).rejects.toThrow();
-		}
-		expect(
-			f.sqlite
-				.prepare("SELECT outcome,runtime_state FROM work_attempts WHERE id=?")
-				.get(run.attempt.id),
-		).toEqual({ outcome: null, runtime_state: "running" });
-		const heartbeat = await heartbeatWorkItemAttempt(f.db, {
-			orgId: "org",
-			workItemId: "root",
-			attemptId: run.attempt.id,
-			executor: { type: "tedi", id: "tedi" },
-			heartbeatAt: "2026-08-20T01:00:30.000Z",
-			leaseTtlMs: 300_000,
-		});
-		expect(heartbeat.expiresAt).toBe(taskContract.deadline);
-		const settled = await settleWorkItemAttempt(f.db, {
-			orgId: "org",
-			workItemId: "root",
-			attemptId: run.attempt.id,
-			executor: { type: "tedi", id: "tedi" },
-			outcome: "succeeded",
-			metadata: { taskResult, taskContract: null },
-			settledAt: "2026-08-20T01:00:31.000Z",
-		});
-		expect(settled.attempt.outcome).toBe("succeeded");
-		expect(settled.attempt.metadata.taskContract).toEqual(taskContract);
-	} finally {
-		f.sqlite.close();
 	}
+	expect(
+		f.sqlite
+			.prepare(
+				"SELECT count(*) AS n FROM work_items WHERE parent_work_item_id='root'",
+			)
+			.get(),
+	).toEqual({ n: 0 });
+	const child = (await createChildWorkItem(f.db, {
+		input,
+		parent: root,
+		actor: { type: "tedi", id: "tedi" },
+		now,
+	}))!;
+	expect(child.acceptanceContract?.taskContract).toEqual(childTerms);
+	f.setContract(child.id, {
+		version: 1,
+		taskContract: { ...childTerms, budget: { maxTokens: 0, maxCostUsd: 0 } },
+	});
+	await expect(
+		createChildWorkItem(f.db, {
+			input,
+			parent: root,
+			actor: { type: "tedi", id: "tedi" },
+			now,
+		}),
+	).rejects.toThrow();
+	expect(
+		f.sqlite
+			.prepare(
+				"SELECT count(*) AS n FROM work_items WHERE parent_work_item_id='root'",
+			)
+			.get(),
+	).toEqual({ n: 1 });
+	f.setContract(child.id, {
+		version: 1,
+		taskContract: {
+			...childTerms,
+			budget: { maxTokens: 700, maxCostUsd: 0.7 },
+		},
+	});
+	const changed = (await getWorkItemById(f.db, child.id, "org"))!;
+	expect(await f.admit(changed)).toMatchObject({
+		decision: "rejected",
+		rejectionReason: "Child task budget exceeds its delegation allocation",
+	});
+	// Editing current Work or supplying a replacement snapshot cannot weaken the admitted result check.
+	const replacementTerms = {
+		...taskContract,
+		successCriterion: [{ path: ["valid"], equals: false }],
+	};
+	f.setContract("root", { version: 1, taskContract: replacementTerms });
+	const invalidResults: JsonValue[] = [
+		{ ...taskResult, output: { valid: false } },
+		{ ...taskResult, output: { valid: "true" } },
+		{ ...taskResult, output: { valid: true, extra: true } },
+		{ ...taskResult, errors: 2 },
+		{ ...taskResult, usage: { tokens: 1001, costUsd: 0 } },
+	];
+	for (const invalid of invalidResults) {
+		await expect(
+			f.settle(run.attempt, "succeeded", {
+				metadata: { taskResult: invalid, taskContract: replacementTerms },
+				settledAt: now,
+			}),
+		).rejects.toThrow();
+	}
+	expect(
+		f.sqlite
+			.prepare("SELECT outcome,runtime_state FROM work_attempts WHERE id=?")
+			.get(run.attempt.id),
+	).toEqual({ outcome: null, runtime_state: "running" });
+	const heartbeat = await f.heartbeat(run.attempt, 300_000);
+	expect(heartbeat.expiresAt).toBe(taskContract.deadline);
+	const settled = await f.settle(run.attempt, "succeeded", {
+		metadata: { taskResult, taskContract: null },
+		settledAt: "2026-08-20T01:00:31.000Z",
+	});
+	expect(settled.attempt.outcome).toBe("succeeded");
+	expect(settled.attempt.metadata.taskContract).toEqual(taskContract);
 });
 
 it("pins a default contract on ordinary parent admission without changing ordinary settlement", async () => {
 	const f = fixture();
-	try {
-		f.seed("root");
-		f.sqlite
-			.prepare("UPDATE work_items SET acceptance_contract=? WHERE id='root'")
-			.run(
-				JSON.stringify({
-					version: 1,
-					doneLooksLike: "Finish the ordinary task",
-				}),
-			);
-		const run = await f.start("root");
-		const terms = await getAdmittedTaskContract(f.db, run.attempt);
-		expect(terms).toMatchObject({
-			version: 2,
-			goal: "root\n\nFinish the ordinary task",
-			budget: { maxTokens: 0, maxCostUsd: 0 },
-			remainingDepth: 3,
-		});
-		expect(run.attempt.metadata.taskContract).toBeUndefined();
-		const root = (await getWorkItemById(f.db, "root", "org"))!;
-		const input = CreateWorkItemInputSchema.parse({
-			title: "Child",
-			taskContract: { ...terms!, remainingDepth: 0 },
-		});
-		const child = await createChildWorkItem(f.db, {
+	f.seed("root");
+	f.setContract("root", {
+		version: 1,
+		doneLooksLike: "Finish the ordinary task",
+	});
+	const run = await f.start("root");
+	const terms = await getAdmittedTaskContract(f.db, run.attempt);
+	expect(terms).toMatchObject({
+		version: 2,
+		goal: "root\n\nFinish the ordinary task",
+		budget: { maxTokens: 0, maxCostUsd: 0 },
+		remainingDepth: 3,
+	});
+	expect(run.attempt.metadata.taskContract).toBeUndefined();
+	const root = (await getWorkItemById(f.db, "root", "org"))!;
+	const input = CreateWorkItemInputSchema.parse({
+		title: "Child",
+		taskContract: { ...terms!, remainingDepth: 0 },
+	});
+	const child = await createChildWorkItem(f.db, {
+		parent: root,
+		input,
+		actor: { type: "tedi", id: "tedi" },
+		now,
+	});
+	expect(child?.acceptanceContract?.taskContract).toEqual(input.taskContract);
+	await expect(
+		createChildWorkItem(f.db, {
 			parent: root,
-			input,
+			input: CreateWorkItemInputSchema.parse({ title: "Missing terms" }),
 			actor: { type: "tedi", id: "tedi" },
 			now,
-		});
-		expect(child?.acceptanceContract?.taskContract).toEqual(input.taskContract);
-		await expect(
-			createChildWorkItem(f.db, {
-				parent: root,
-				input: CreateWorkItemInputSchema.parse({ title: "Missing terms" }),
-				actor: { type: "tedi", id: "tedi" },
-				now,
-			}),
-		).rejects.toThrow("NOT_ELIGIBLE: task_contract_required:");
-		await settleWorkItemAttempt(f.db, {
-			orgId: "org",
-			workItemId: "root",
-			attemptId: run.attempt.id,
-			executor: { type: "tedi", id: "tedi" },
-			outcome: "succeeded",
-			summary: "Ordinary settlement",
-			settledAt: now,
-		});
-	} finally {
-		f.sqlite.close();
-	}
+		}),
+	).rejects.toThrow("NOT_ELIGIBLE: task_contract_required:");
+	await f.settle(run.attempt, "succeeded", {
+		summary: "Ordinary settlement",
+		settledAt: now,
+	});
 });
 
 it("settles owner-adopted Work with an empty allocation under ordinary spending rules and keeps its deadline", async () => {
 	const f = fixture();
-	try {
-		f.seed("adopted");
-		const terms = { ...taskContract, budget: { maxTokens: 0, maxCostUsd: 0 } };
-		f.sqlite
-			.prepare(
-				`UPDATE work_items SET acceptance_contract=?, metadata=json_set(metadata, '$.ownerAdoptedDelegation', json(?)) WHERE id='adopted'`,
-			)
-			.run(
-				JSON.stringify({
-					version: 1,
-					doneLooksLike: "Finish",
-					taskContract: terms,
-				}),
-				JSON.stringify({
-					parentAttemptId: "old-parent",
-					adoptedAt: now,
-					adoptedBy: "owner",
-				}),
-			);
-		const run = await f.start("adopted");
-		expect(await getAdmittedTaskContract(f.db, run.attempt)).toEqual(terms);
-		const heartbeat = await heartbeatWorkItemAttempt(f.db, {
-			orgId: "org",
-			workItemId: "adopted",
-			attemptId: run.attempt.id,
-			executor: { type: "tedi", id: "tedi" },
-			heartbeatAt: "2026-08-20T01:00:30.000Z",
-			leaseTtlMs: 180_000,
-		});
-		expect(heartbeat.expiresAt).toBe(terms.deadline);
-		const settled = await settleWorkItemAttempt(f.db, {
-			orgId: "org",
-			workItemId: "adopted",
-			attemptId: run.attempt.id,
-			executor: { type: "tedi", id: "tedi" },
-			outcome: "succeeded",
-			costMicros: 5,
-			settledAt: "2026-08-20T01:00:31.000Z",
-		});
-		expect(settled.attempt.outcome).toBe("succeeded");
-	} finally {
-		f.sqlite.close();
-	}
+	f.seed("adopted");
+	const terms = { ...taskContract, budget: { maxTokens: 0, maxCostUsd: 0 } };
+	f.sqlite
+		.prepare(
+			`UPDATE work_items SET acceptance_contract=?, metadata=json_set(metadata, '$.ownerAdoptedDelegation', json(?)) WHERE id='adopted'`,
+		)
+		.run(
+			JSON.stringify({
+				version: 1,
+				doneLooksLike: "Finish",
+				taskContract: terms,
+			}),
+			JSON.stringify({
+				parentAttemptId: "old-parent",
+				adoptedAt: now,
+				adoptedBy: "owner",
+			}),
+		);
+	const run = await f.start("adopted");
+	expect(await getAdmittedTaskContract(f.db, run.attempt)).toEqual(terms);
+	const heartbeat = await f.heartbeat(run.attempt, 180_000);
+	expect(heartbeat.expiresAt).toBe(terms.deadline);
+	const settled = await f.settle(run.attempt, "succeeded", {
+		costMicros: 5,
+		settledAt: "2026-08-20T01:00:31.000Z",
+	});
+	expect(settled.attempt.outcome).toBe("succeeded");
 });
 
 it("reports contract refusals in readiness and scheduling without spending child attempts", async () => {
 	const f = fixture();
-	try {
-		f.seed("legacy");
+	f.seed("legacy");
+	f.sqlite
+		.prepare(
+			"UPDATE work_items SET parent_work_item_id='root', metadata=? WHERE id='legacy'",
+		)
+		.run(
+			JSON.stringify({
+				childDelegation: {
+					parentAttemptId: "old-parent",
+					parentRevision: "revision",
+					approvalMode: "auto",
+				},
+			}),
+		);
+	const readiness = await deriveWorkItemReadiness(f.db, {
+		orgId: "org",
+		workItemId: "legacy",
+		derivedAt: now,
+	});
+	expect(readiness).toMatchObject({
+		ready: false,
+		state: "task_contract_blocked",
+		reasons: [
+			{
+				code: "task_contract_blocked",
+				detail: "Delegated Work requires a complete task contract",
+			},
+		],
+	});
+	expect(readiness.gates.find((g) => g.gate === "task_contract")).toMatchObject(
+		{ evaluation: "failed" },
+	);
+	const queue = await listReadyWork(f.db, {
+		orgId: "org",
+		executorType: "tedi",
+		executorId: "tedi",
+		now,
+	});
+	expect(queue.data).toHaveLength(0);
+	expect(queue.ineligibleByReason.task_contract_blocked).toBe(1);
+	for (let i = 0; i < 3; i++) {
+		expect(await f.admit("legacy", String(i))).toMatchObject({
+			decision: "rejected",
+			rejectionCode: "task_contract_blocked",
+		});
+		await expect(f.start("legacy", `start-${i}`)).rejects.toThrow();
+	}
+	expect(
 		f.sqlite
 			.prepare(
-				"UPDATE work_items SET parent_work_item_id='root', metadata=? WHERE id='legacy'",
+				"SELECT count(*) AS count FROM work_attempts WHERE work_item_id='legacy'",
 			)
-			.run(
-				JSON.stringify({
-					childDelegation: {
-						parentAttemptId: "old-parent",
-						parentRevision: "revision",
-						approvalMode: "auto",
-					},
-				}),
-			);
-		const readiness = await deriveWorkItemReadiness(f.db, {
-			orgId: "org",
-			workItemId: "legacy",
-			derivedAt: now,
-		});
-		expect(readiness).toMatchObject({
-			ready: false,
-			state: "task_contract_blocked",
-			reasons: [
-				{
-					code: "task_contract_blocked",
-					detail: "Delegated Work requires a complete task contract",
-				},
-			],
-		});
-		expect(
-			readiness.gates.find((g) => g.gate === "task_contract"),
-		).toMatchObject({ evaluation: "failed" });
-		const queue = await listReadyWork(f.db, {
-			orgId: "org",
-			executorType: "tedi",
-			executorId: "tedi",
-			now,
-		});
-		expect(queue.data).toHaveLength(0);
-		expect(queue.ineligibleByReason.task_contract_blocked).toBe(1);
-		for (let i = 0; i < 3; i++) {
-			expect(await f.admit("legacy", String(i))).toMatchObject({
-				decision: "rejected",
-				rejectionCode: "task_contract_blocked",
-			});
-			await expect(f.start("legacy", `start-${i}`)).rejects.toThrow();
-		}
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT count(*) AS count FROM work_attempts WHERE work_item_id='legacy'",
-				)
-				.get(),
-		).toEqual({ count: 0 });
-		// Adding terms cannot manufacture the historical parent grant.
-		f.sqlite
-			.prepare("UPDATE work_items SET acceptance_contract=? WHERE id='legacy'")
-			.run(JSON.stringify({ version: 1, taskContract }));
-		expect((await f.preview("legacy")).rejection).toEqual({
-			code: "task_contract_blocked",
-			reason: "Parent has no admitted task contract",
-		});
-	} finally {
-		f.sqlite.close();
-	}
+			.get(),
+	).toEqual({ count: 0 });
+	// Adding terms cannot manufacture the historical parent grant.
+	f.setContract("legacy", { version: 1, taskContract });
+	expect((await f.preview("legacy")).rejection).toEqual({
+		code: "task_contract_blocked",
+		reason: "Parent has no admitted task contract",
+	});
 });
