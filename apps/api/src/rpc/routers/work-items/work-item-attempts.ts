@@ -3,6 +3,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	canonicalSettlementMetadata,
 	createCommitResolver,
+	settlementCommitShas,
 } from "@tedix/db/queries/git-commit-aliases";
 import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/work-cost-queries";
 import { grantLaneAttempt } from "@tedix/db/queries/work-items/lane-attempt-grants";
@@ -838,18 +839,23 @@ export const listAttemptsProcedure = factoryOs.listAttempts.handler(
 			workItemId: workItem.id,
 			cursor: cursor ? { startedAt: cursor.at, id: cursor.id } : undefined,
 			limit: "limit" in input ? input.limit : 1,
-		}).then(async (page) => ({
-			data: await Promise.all(
-				page.data.map(async (row) => ({
-					...row,
-					runtimeState: presentedAttemptRuntimeState(row.runtimeState),
-					metadata: await canonicalSettlementMetadata(resolver, row.metadata),
-				})),
-			),
-			nextCursor: page.nextCursor
-				? { at: page.nextCursor.startedAt, id: page.nextCursor.id }
-				: null,
-		}));
+		}).then(async (page) => {
+			await resolver.resolveMany(
+				page.data.flatMap((row) => settlementCommitShas(row.metadata)),
+			);
+			return {
+				data: await Promise.all(
+					page.data.map(async (row) => ({
+						...row,
+						runtimeState: presentedAttemptRuntimeState(row.runtimeState),
+						metadata: await canonicalSettlementMetadata(resolver, row.metadata),
+					})),
+				),
+				nextCursor: page.nextCursor
+					? { at: page.nextCursor.startedAt, id: page.nextCursor.id }
+					: null,
+			};
+		});
 	},
 );
 
@@ -862,6 +868,11 @@ export const listAttemptCliProjectionProcedure =
 				requireOrgId(context),
 				input.workItemIds,
 				input.limit,
+			);
+			await resolver.resolveMany(
+				pages.flatMap((page) =>
+					page.data.flatMap((row) => settlementCommitShas(row.metadata)),
+				),
 			);
 			return {
 				data: [],
@@ -894,6 +905,9 @@ export const listAttemptCliProjectionProcedure =
 				: undefined,
 			limit: input.limit,
 		});
+		await resolver.resolveMany(
+			p.data.flatMap((row) => settlementCommitShas(row.metadata)),
+		);
 		return ListWorkAttemptCliProjectionResultSchema.parse({
 			data: await Promise.all(
 				p.data.map(async (row) =>
