@@ -275,7 +275,7 @@ export async function startWorkItemAttempt(
 		metadata?: Record<string, JsonValue>;
 		startedAt?: string;
 		/** Prices the last runner sample of the elapsed Attempt this start reaps. */
-		priceRunnerSample?: RunnerSamplePricer;
+		priceRunnerSample: RunnerSamplePricer;
 	},
 ): Promise<{ workItem: WorkItem; attempt: WorkAttempt; resumed: boolean }> {
 	const startedAt = params.startedAt ?? new Date().toISOString();

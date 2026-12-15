@@ -854,6 +854,7 @@ describe("Work review on hand-in", () => {
 		expect(admission.rejectionReason).toBeNull();
 		const executor = { type: "external_agent" as const, id: "agent" };
 		const retry = await startWorkItemAttempt(db, {
+			priceRunnerSample: async () => null,
 			orgId: "org",
 			workItemId: checkId,
 			admissionId: admission.id,
@@ -1163,6 +1164,7 @@ describe("Work review on hand-in", () => {
 				orgId: "org",
 				workItemId: checkId,
 				at: afterDue,
+				priceRunnerSample: async () => null,
 			}),
 		).toMatchObject({ id: "check-queued" });
 	});

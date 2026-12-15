@@ -193,6 +193,7 @@ function tediAttemptInput(
 		orgId: "org",
 		workItemId,
 		admissionId: `admission-${workItemId}-${tediId}`,
+		priceRunnerSample: async () => null,
 		executor: { type: "tedi" as const, id: tediId },
 		startedAt,
 		expiresAt,
@@ -315,6 +316,7 @@ describe("artifact-neutral work factory", () => {
 		expect(await readiness()).toMatchObject({ ready: true });
 		const start = (sessionId: string, admissionId: string) =>
 			startWorkItemAttempt(db, {
+				priceRunnerSample: async () => null,
 				orgId: "org",
 				workItemId: "check",
 				admissionId,
@@ -773,6 +775,7 @@ describe("artifact-neutral work factory", () => {
 		seed(sqlite, "work");
 		await expect(
 			startWorkItemAttempt(db, {
+				priceRunnerSample: async () => null,
 				orgId: "org",
 				workItemId: "work",
 				admissionId: "admission-work-agent-final",
@@ -783,6 +786,7 @@ describe("artifact-neutral work factory", () => {
 			}),
 		).rejects.toMatchObject({ code: "NOT_READY" });
 		const { attempt } = await startWorkItemAttempt(db, {
+			priceRunnerSample: async () => null,
 			orgId: "org",
 			workItemId: "work",
 			admissionId: "admission-work-agent",

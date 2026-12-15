@@ -96,6 +96,7 @@ function start(
 	startedAt: string,
 ) {
 	return startWorkItemAttempt(db, {
+		priceRunnerSample: async () => null,
 		orgId: "org",
 		workItemId,
 		admissionId: `admission-${workItemId}-${admission}`,
@@ -170,6 +171,7 @@ describe("attempt outcome records", () => {
 				...(id === "unpriced" ? {} : { projectId: "alpha" }),
 			});
 			const started = await startWorkItemAttempt(db, {
+				priceRunnerSample: async () => null,
 				orgId,
 				workItemId: id,
 				admissionId: `admission-${id}-a1`,
@@ -248,6 +250,7 @@ describe("attempt outcome records", () => {
 			 INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) VALUES('admission-expired-codex','org','expired-codex',1,'test-revision','external_agent','any-local','ext-session','codex:ext-session','admitted','${NOW}','2099-01-01T00:00:00.000Z','${NOW}');`,
 		);
 		const started = await startWorkItemAttempt(db, {
+			priceRunnerSample: async () => null,
 			orgId: "org",
 			workItemId: "expired-codex",
 			admissionId: "admission-expired-codex",

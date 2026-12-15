@@ -38,7 +38,6 @@ import { homePlanAssignmentDispatchContent } from "../kernel/plan-dispatch";
 import { insertKernelRuntimeEvent } from "../kernel/run-store";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { resolveKernelFanOutCap } from "@tedix/api-contract/utils/kernel-write-approval";
-import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import {
 	kernelDelegateRunner,
@@ -51,6 +50,7 @@ import { createHomePlanDependencyRelations } from "./home-plan-relations";
 import { HomePlanAssignmentsCoreResult } from "./turn-delegation";
 import {
 	admitWorkAttempt,
+	startWorkItemAttempt,
 	WORK_ATTEMPT_LEASE_TTL_MS,
 } from "../work-items/attempt-admission";
 
@@ -435,7 +435,7 @@ async function approveHomePlanAssignmentsCore(
 				leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 				now: approvedAt,
 			});
-			await startWorkItemAttempt(context.db, {
+			await startWorkItemAttempt(context, {
 				orgId: organizationId,
 				workItemId: workItem.id,
 				admissionId: admission.id,

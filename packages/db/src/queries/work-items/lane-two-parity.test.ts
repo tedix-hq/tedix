@@ -254,6 +254,7 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			const start = () =>
 				startWorkItemAttempt(db, {
+					priceRunnerSample: async () => null,
 					orgId,
 					workItemId: parentId,
 					admissionId: admission.id,
@@ -692,6 +693,7 @@ for (const store of ["d1", "postgres"] as const)
 				admission: Awaited<ReturnType<typeof prepare>>,
 			) =>
 				startWorkItemAttempt(db, {
+					priceRunnerSample: async () => null,
 					orgId: "orchard",
 					workItemId,
 					admissionId: admission.id,
@@ -861,6 +863,7 @@ for (const store of ["d1", "postgres"] as const)
 					now,
 				});
 				const { attempt } = await startWorkItemAttempt(db, {
+					priceRunnerSample: async () => null,
 					...scope,
 					admission,
 					admissionId: admission.id,

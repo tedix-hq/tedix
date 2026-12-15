@@ -8,7 +8,6 @@ import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
-import { startWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import {
 	addWorkItemCommentIfAbsent,
 	listWorkItemComments,
@@ -44,6 +43,7 @@ import {
 } from "./runtime-shared";
 import {
 	admitWorkAttempt,
+	startWorkItemAttempt,
 	WORK_ATTEMPT_LEASE_TTL_MS,
 } from "../work-items/attempt-admission";
 import type { DelegationRequiredProofKind } from "./delegation-proof";
@@ -297,7 +297,7 @@ export async function createDelegationWorkItem(
 			leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 			now: input.createdAt,
 		});
-		await startWorkItemAttempt(context.db, {
+		await startWorkItemAttempt(context, {
 			workItemId: existing.id,
 			orgId: input.organizationId,
 			admissionId: admission.id,
@@ -404,7 +404,7 @@ export async function createDelegationWorkItem(
 			leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 			now: input.createdAt,
 		});
-		await startWorkItemAttempt(context.db, {
+		await startWorkItemAttempt(context, {
 			workItemId: workItem.id,
 			orgId: input.organizationId,
 			admissionId: admission.id,

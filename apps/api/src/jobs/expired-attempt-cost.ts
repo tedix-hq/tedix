@@ -93,8 +93,7 @@ export function expiryRunnerSamplePricer(
 }
 
 /**
- * An Attempt whose expiry was not priced (a pricing failure, or a start path
- * that passes no pricer) still gets the price on its outcome row.
+ * Retry pricing on the outcome row for Attempts that expired without a price.
  */
 export async function priceExpiredAttempts(
 	env: CloudflareEnv,

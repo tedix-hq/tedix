@@ -10,7 +10,6 @@ import { isOrganizationOwnerLeadAgent } from "@tedix/db/queries/work-items/deleg
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
-import { expiryRunnerSamplePricer } from "../../../jobs/expired-attempt-cost";
 import {
 	normalizeNativeStewardCloseoutInput,
 	assertNativeStewardCloseout,
@@ -26,7 +25,6 @@ import {
 	getAuthoritativeWorkItemAttempt,
 	heartbeatWorkItemAttempt,
 	settleWorkItemAttempt,
-	startWorkItemAttempt,
 } from "@tedix/db/queries/work-items/attempts";
 import {
 	getRecordedWorkItemAttempt,
@@ -68,7 +66,7 @@ import {
 } from "./policy-helpers";
 import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import { releaseWorkAdmissionHolds } from "@tedix/db/queries/work-items/resources";
-import { admitWorkAttempt } from "./attempt-admission";
+import { admitWorkAttempt, startWorkItemAttempt } from "./attempt-admission";
 import {
 	organizationAttemptPilot,
 	unwrapOrganizationAttempt,
@@ -229,7 +227,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 							expiresAt: admission.expiresAt,
 						}),
 					);
-				started = await startWorkItemAttempt(context.db, {
+				started = await startWorkItemAttempt(context, {
 					orgId: workItem.orgId,
 					workItemId: workItem.id,
 					admissionId: admission.id,
@@ -251,7 +249,6 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 							? toJsonRecord(input.metadata)
 							: undefined,
 					startedAt,
-					priceRunnerSample: expiryRunnerSamplePricer(context.env, context),
 				});
 			} catch (error) {
 				if (pilot && claim) {

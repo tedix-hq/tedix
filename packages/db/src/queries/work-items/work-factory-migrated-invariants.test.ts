@@ -228,6 +228,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 					if (!strict) {
 						expect(admission).not.toBeNull();
 						const { attempt } = await startWorkItemAttempt(db, {
+							priceRunnerSample: async () => null,
 							orgId: "org",
 							workItemId: source,
 							admissionId: admission!.id,
@@ -1942,6 +1943,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		);
 		const db = createDbQueryClient(createD1Facade(sqlite));
 		const winner = await startWorkItemAttempt(db, {
+			priceRunnerSample: async () => null,
 			orgId: "org",
 			workItemId: "work",
 			admissionId: "winner-admission",
@@ -1951,6 +1953,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		});
 		await expect(
 			startWorkItemAttempt(db, {
+				priceRunnerSample: async () => null,
 				orgId: "org",
 				workItemId: "work",
 				admissionId: "loser-admission",
@@ -2206,6 +2209,7 @@ async function laneFixture(onPrepare?: (query: string) => void) {
 	admitWithCapacity(sqlite);
 	const db = createDbQueryClient(createD1Facade(sqlite, { onPrepare }));
 	const { attempt } = await startWorkItemAttempt(db, {
+		priceRunnerSample: async () => null,
 		orgId: "org",
 		workItemId: "work",
 		executor: { type: "tedi", id: "tedi" },
@@ -2470,6 +2474,7 @@ describe("atomic admission and Attempt start", () => {
 			expiresAt = plan.expiresAt,
 		) =>
 			startWorkItemAttempt(db, {
+				priceRunnerSample: async () => null,
 				orgId: "org",
 				workItemId: "work",
 				admissionId: plan.id,
@@ -2545,6 +2550,7 @@ describe("atomic admission and Attempt start", () => {
 			).toBeUndefined();
 			const admission = await prepareWorkAdmission(db, params);
 			const started = await startWorkItemAttempt(db, {
+				priceRunnerSample: async () => null,
 				orgId: "org",
 				workItemId: "work",
 				admissionId: admission.id,

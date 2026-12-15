@@ -422,6 +422,7 @@ it("keeps undated deferrals out of dispatch and admission until relevant state c
 			).data.map((item) => item.id);
 		const startFromAdmission = (admissionId: string, at = now) =>
 			startWorkItemAttempt(db, {
+				priceRunnerSample: async () => null,
 				orgId: "o",
 				workItemId: "deferred",
 				admissionId,

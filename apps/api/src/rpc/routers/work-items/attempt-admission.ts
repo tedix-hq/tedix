@@ -8,6 +8,7 @@ import { getWorkAdmissionSpecification } from "@tedix/db/queries/work-items/admi
 import { ensureWorkCostAlertEnvelope } from "@tedix/db/queries/work-items/budgets";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import { startWorkItemAttempt as startAttempt } from "@tedix/db/queries/work-items/attempts";
 import {
 	readFactoryCycle,
 	requireFactoryAcceptance,
@@ -18,6 +19,21 @@ import type { BaseContext } from "../../orpc";
 import { createError, ErrorCodes } from "../../orpc";
 
 export const WORK_ATTEMPT_LEASE_TTL_MS = 5 * 60_000;
+
+/** Start an admitted Attempt and price any expired lease it replaces. */
+export function startWorkItemAttempt(
+	context: BaseContext,
+	params: Omit<Parameters<typeof startAttempt>[1], "priceRunnerSample">,
+) {
+	return startAttempt(context.db, {
+		...params,
+		priceRunnerSample: async (attempt) => {
+			const { expiryRunnerSamplePricer } =
+				await import("../../../jobs/expired-attempt-cost");
+			return expiryRunnerSamplePricer(context.env, context)(attempt);
+		},
+	});
+}
 
 type AttemptAdmissionParams = {
 	workItem: {

@@ -15,10 +15,7 @@ import {
 	stringFromPayload,
 	withTimeout,
 } from "../kernel/runtime-shared";
-import {
-	startWorkItemAttempt,
-	settleWorkItemAttempt,
-} from "@tedix/db/queries/work-items/attempts";
+import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -41,6 +38,7 @@ import {
 } from "./policy-normalization";
 import {
 	admitWorkAttempt,
+	startWorkItemAttempt,
 	WORK_ATTEMPT_LEASE_TTL_MS,
 } from "../work-items/attempt-admission";
 import { readKernelUserMessageContent } from "./run-reads-streams";
@@ -409,7 +407,7 @@ async function retryDelegationWorkItem(
 		leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 		now: dispatchedAt,
 	});
-	const attemptAdmission = await startWorkItemAttempt(context.db, {
+	const attemptAdmission = await startWorkItemAttempt(context, {
 		workItemId,
 		orgId: organizationId,
 		admissionId: admission.id,

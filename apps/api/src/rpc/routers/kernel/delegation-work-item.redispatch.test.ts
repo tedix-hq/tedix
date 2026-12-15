@@ -119,7 +119,10 @@ describe("createDelegationWorkItem re-dispatch of the same child run", () => {
 		expect(mocks.admitWorkAttempt).toHaveBeenCalledTimes(1);
 		expect(mocks.startWorkItemAttempt).toHaveBeenCalledWith(
 			expect.anything(),
-			expect.objectContaining({ admissionId: "admission-2" }),
+			expect.objectContaining({
+				admissionId: "admission-2",
+				priceRunnerSample: expect.any(Function),
+			}),
 		);
 	});
 });

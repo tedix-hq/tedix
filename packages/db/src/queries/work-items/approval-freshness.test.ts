@@ -206,6 +206,7 @@ describe("approval freshness through lane planning", () => {
 		const admission = await admit();
 		expect(admission.decision).toBe("admitted");
 		const started = await startWorkItemAttempt(db, {
+			priceRunnerSample: async () => null,
 			orgId: ORG,
 			workItemId: ITEM,
 			admissionId: admission.id,

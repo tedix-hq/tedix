@@ -93,7 +93,8 @@ vi.mock("@tedix/db/queries/work-items/readiness", () => ({
 		readiness: await mocks.readiness(),
 	}),
 }));
-vi.mock("./attempt-admission", () => ({
+vi.mock("./attempt-admission", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./attempt-admission")>()),
 	admitWorkAttempt: mocks.admit,
 	previewWorkAttempt: mocks.preview,
 }));

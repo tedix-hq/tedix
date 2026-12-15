@@ -117,7 +117,7 @@ export async function findTimedOutAttempt(
 		orgId: string;
 		workItemId: string;
 		at: string;
-		priceRunnerSample?: RunnerSamplePricer;
+		priceRunnerSample: RunnerSamplePricer;
 	},
 ): Promise<
 	(TimedOutAttempt & { runnerMetrics: Record<string, JsonValue> | null }) | null

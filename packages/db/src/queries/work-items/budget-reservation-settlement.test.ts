@@ -89,6 +89,7 @@ async function startAttempt(admissionId: string, startedAt: string) {
 		.prepare(`SELECT expires_at FROM work_admissions WHERE id = ?`)
 		.get(admissionId) as { expires_at: string };
 	return startWorkItemAttempt(db, {
+		priceRunnerSample: async () => null,
 		orgId: ORG,
 		workItemId: ITEM,
 		admissionId,

@@ -34,7 +34,10 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 	>()),
 	startWorkItemAttempt: mocks.start,
 }));
-vi.mock("./attempt-admission", () => ({ admitWorkAttempt: mocks.admit }));
+vi.mock("./attempt-admission", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./attempt-admission")>()),
+	admitWorkAttempt: mocks.admit,
+}));
 
 import { startAttemptProcedure } from "./work-item-attempts";
 

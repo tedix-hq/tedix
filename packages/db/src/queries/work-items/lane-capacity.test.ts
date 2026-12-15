@@ -132,6 +132,7 @@ function fixture() {
 	async function start(id: string, suffix = "") {
 		const admission = await admit(id, suffix);
 		return startWorkItemAttempt(db, {
+			priceRunnerSample: async () => null,
 			orgId: "org",
 			workItemId: id,
 			admissionId: admission.id,
@@ -755,6 +756,7 @@ it("admits a child on its running parent's grant, shares root limits and reports
 		const admission = await admit(child, "child-admission");
 		expect(admission.decision).toBe("admitted");
 		const run = await startWorkItemAttempt(f.db, {
+			priceRunnerSample: async () => null,
 			orgId: "org",
 			workItemId: child.id,
 			admissionId: admission.id,
@@ -803,6 +805,7 @@ it("admits a child on its running parent's grant, shares root limits and reports
 		const siblingAdmission = await admit(sibling, "sibling-admission");
 		expect(siblingAdmission.decision).toBe("admitted");
 		await startWorkItemAttempt(f.db, {
+			priceRunnerSample: async () => null,
 			orgId: "org",
 			workItemId: sibling.id,
 			admissionId: siblingAdmission.id,
@@ -851,6 +854,7 @@ it("pins task terms, rejects excess child limits and invalid results, and caps h
 		});
 		expect(admission.expiresAt).toBe(taskContract.deadline);
 		const run = await startWorkItemAttempt(f.db, {
+			priceRunnerSample: async () => null,
 			orgId: "org",
 			workItemId: "root",
 			admissionId: admission.id,
