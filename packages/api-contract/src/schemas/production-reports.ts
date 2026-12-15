@@ -50,7 +50,23 @@ export const ProductionReportCatalogEntrySchema = z.object({
 	unavailableReason: z.string().nullable(),
 });
 
-export const ListProductionReportsInputSchema = z.strictObject({});
+// The catalog is the same for every caller. A runner may pass the Work Item
+// and Attempt it will run a report for, as run_production_report takes them;
+// they do not filter the list. Any other key is refused.
+export const ListProductionReportsInputSchema = z.strictObject({
+	workItemId: z
+		.uuid()
+		.optional()
+		.describe(
+			"Optional. The Work Item you will run a report for; the list is the same without it.",
+		),
+	attemptId: z
+		.uuid()
+		.optional()
+		.describe(
+			"Optional. Your Attempt on workItemId; the list is the same without it.",
+		),
+});
 
 export const ListProductionReportsOutputSchema = z.object({
 	reports: z.array(ProductionReportCatalogEntrySchema),

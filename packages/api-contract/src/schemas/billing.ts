@@ -323,7 +323,11 @@ export const BillingDailyUsageSchema = z.array(
 export type BillingDailyUsage = z.infer<typeof BillingDailyUsageSchema>;
 
 export const AGENT_USAGE_ENTRY = "tedix:app/usage";
-export const AgentUsagePeriodSchema = z.enum(["24h", "7d", "30d", "90d"]);
+export const AgentUsagePeriodSchema = z
+	.enum(["24h", "7d", "30d", "90d"])
+	.describe(
+		"The last 24 hours, 7, 30 or 90 days. For the current billing period use get_billing_overview.",
+	);
 export type AgentUsagePeriod = z.infer<typeof AgentUsagePeriodSchema>;
 const AgentUsageModelSchema = z.object({
 	harness: z.string(),

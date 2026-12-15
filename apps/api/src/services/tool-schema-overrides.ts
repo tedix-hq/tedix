@@ -141,6 +141,10 @@ export const TOOL_ID_RENAMES: Record<string, string> = {
 	"workItems/wait": "wait_work_items",
 	// The generated name; dispatchers call list_work_queue_readiness.
 	"workItems/listReadinessProjection": "list_readiness_projection",
+	// The generated names matched the MCP's own get_profile (the caller's
+	// account), so agents called the routing read with {} and got BAD_REQUEST.
+	"routingMode/getProfile": "get_profile",
+	"routingMode/setProfile": "set_profile",
 };
 
 export const SITE_TOOL_ID_OVERRIDES: Record<string, string> = {
@@ -661,6 +665,12 @@ export const MEMORY_GRAPH_KIND_OVERRIDES: Record<
 	"memoryGraph/browse": "read",
 	"memoryGraph/expertise": "read",
 	"memoryGraph/stats": "read",
+};
+
+/** Routing profile tools name what they read and write. */
+export const ROUTING_MODE_TOOL_ID_OVERRIDES: Record<string, string> = {
+	"routingMode/getProfile": "get_routing_profile",
+	"routingMode/setProfile": "set_routing_profile",
 };
 
 /** Routing lookups use POST to accept filters and scope; they do not write. */

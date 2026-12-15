@@ -14,7 +14,7 @@ export const productionReportsContract = oc.errors(baseErrors).router({
 			method: "GET",
 			summary: "List the reviewed read-only production reports",
 			description:
-				"The named reports a runner can request instead of waiting for a database operator: what each reads, its scope, its row and time limits, and whether this caller can run it now.",
+				"Arguments are optional: pass {} or the workItemId and attemptId you will run a report for; neither filters the list. The named reports a runner can request instead of waiting for a database operator: what each reads, its scope, its row and time limits, and whether this organization can run it now. To run one, call run_production_report with its id and your Work Item and Attempt.",
 			tags: ["internal"],
 		})
 		.input(ListProductionReportsInputSchema)

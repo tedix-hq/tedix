@@ -237,6 +237,8 @@ it("layers the default route and route preferences and reads older profiles", as
 		scope: "organization",
 		patch: { defaultRoute: codex },
 	});
+	// Agents call the read with {}; that reads the organization's profile.
+	expect((await client().getProfile({})).effective.defaultRoute).toEqual(codex);
 	// A project profile saved before bars and values were removed.
 	await saveRoutingProfile(
 		db,

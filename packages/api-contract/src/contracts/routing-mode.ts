@@ -61,6 +61,8 @@ export const routingModeContract = oc
 				path: "/profile",
 				summary:
 					"Read a routing profile: the default route and route preferences",
+				description:
+					'Pass {} or { scope: "organization" } for the organization\'s profile, or { scope: "project" | "owner", scopeId } for a project or an owner. Returns the inherited and effective profile, the stored patch and whether you can edit it.',
 			})
 			.input(RoutingProfileTargetSchema)
 			.output(RoutingProfileStateSchema),

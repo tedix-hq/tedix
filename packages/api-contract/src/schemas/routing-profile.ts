@@ -67,9 +67,20 @@ export const RoutingProfilePatchSchema = z.strictObject({
 export type RoutingProfilePatch = z.infer<typeof RoutingProfilePatchSchema>;
 
 const scopeId = z.string().trim().min(1).max(128);
-export const RoutingProfileTargetSchema = z.discriminatedUnion("scope", [
-	z.strictObject({ scope: z.literal("organization") }),
-	z.strictObject({ scope: z.enum(["project", "owner"]), scopeId }),
+/** Which routing profile to read. Without scope it is the organization's. */
+export const RoutingProfileTargetSchema = z.union([
+	z.strictObject({
+		scope: z
+			.literal("organization")
+			.default("organization")
+			.describe(
+				"organization, or leave it out to read the organization's profile",
+			),
+	}),
+	z.strictObject({
+		scope: z.enum(["project", "owner"]),
+		scopeId: scopeId.describe("The project ID, or the owner's user ID"),
+	}),
 ]);
 export type RoutingProfileTarget = z.infer<typeof RoutingProfileTargetSchema>;
 
