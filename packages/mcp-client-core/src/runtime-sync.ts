@@ -126,7 +126,8 @@ export async function ensureSynced(
 	}
 	if (!options.force && host.syncInFlight) return host.syncInFlight;
 
-	const sync = syncAssignedServers(host);
+	const progress = { listed: false };
+	const sync = syncAssignedServers(host, progress);
 	host.syncInFlight = sync;
 	const attemptStartedAt = Date.now();
 	try {
@@ -164,8 +165,15 @@ export async function ensureSynced(
 		// re-burning a 10 s timeout on each of that tedi's unreachable servers.
 		// Elapsed time is the signal rather than the message text, so this
 		// survives a reworded timeout error.
+		//
+		// That reasoning covers per-server connects only. A server-list read
+		// that times out usually never left the isolate: production traces show
+		// it stuck behind ~10 s of synchronous CPU on the same Durable Object,
+		// then aborted the moment the isolate freed, while the next read took
+		// under 500 ms. The read is one idempotent internal call, so it keeps
+		// the single retry.
 		const elapsedMs = Date.now() - attemptStartedAt;
-		if (elapsedMs >= host.connectTimeoutMs) {
+		if (progress.listed && elapsedMs >= host.connectTimeoutMs) {
 			host.logger.warn(
 				`[mcp-client-core] cold sync exhausted the ${host.connectTimeoutMs}ms connect budget in ${elapsedMs}ms; not retrying (latency, not a transient):`,
 				err instanceof Error ? err.message : err,
@@ -190,8 +198,12 @@ export async function ensureSynced(
 	}
 }
 
-async function syncAssignedServers(host: RuntimeSyncHost): Promise<void> {
+async function syncAssignedServers(
+	host: RuntimeSyncHost,
+	progress?: { listed: boolean },
+): Promise<void> {
 	const servers = await host.options.platform.listServers();
+	if (progress) progress.listed = true;
 	const results = await Promise.allSettled(
 		servers.map(async (server) => {
 			const startedAt = performance.now();

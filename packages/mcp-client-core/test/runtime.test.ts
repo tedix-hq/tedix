@@ -77,3 +77,60 @@ it("logs one structured sync failure timed independently of other servers", asyn
 		vi.useRealTimers();
 	}
 });
+
+it("retries a cold server-list read that used the whole connect budget, not a slow connect", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	try {
+		const server = {
+			serverId: "alpha",
+			url: "https://alpha.example/mcp",
+			transport: "streamable-http" as const,
+		};
+		const timeout = (ms: number) =>
+			new Promise<never>((_, reject) =>
+				setTimeout(
+					() => reject(new DOMException("Aborted", "TimeoutError")),
+					ms,
+				),
+			);
+		const syncWith = (
+			listServers: () => Promise<(typeof server)[]>,
+			connect: () => Promise<never>,
+		) =>
+			createRuntimeSyncHost(
+				{
+					listConnections: () => [],
+					connectStatelessSnapshot: vi.fn(),
+					connect,
+				},
+				{
+					connectTimeoutMs: 100,
+					coldSyncRetryDelayMs: 1,
+					platform: { listServers, resolveCredentials: vi.fn() },
+				},
+				{ warn: vi.fn() },
+			);
+
+		const listServers = vi
+			.fn()
+			.mockImplementationOnce(() => timeout(150))
+			.mockResolvedValue([server]);
+		const connected = { ...server, connectedAt: "now" };
+		const listHost = syncWith(listServers, async () => connected as never);
+		const listed = ensureSynced(listHost);
+		await vi.advanceTimersByTimeAsync(200);
+		await listed;
+		expect(listServers).toHaveBeenCalledTimes(2);
+		expect(listHost.lastSyncAt).toBeGreaterThan(0);
+
+		const slowList = vi.fn().mockResolvedValue([server]);
+		const connectHost = syncWith(slowList, () => timeout(150));
+		const connecting = ensureSynced(connectHost);
+		const failure = expect(connecting).rejects.toThrow("timed out");
+		await vi.advanceTimersByTimeAsync(200);
+		await failure;
+		expect(slowList).toHaveBeenCalledTimes(1);
+	} finally {
+		vi.useRealTimers();
+	}
+});
