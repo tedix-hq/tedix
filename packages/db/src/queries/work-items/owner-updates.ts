@@ -27,7 +27,7 @@ import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
  */
 function ownerUpdatePrompt(commentId: string, body: string) {
 	const head = "Owner update on this Work:\n";
-	const tail = `\n\nRead the current Work context before closeout. Acknowledge this update through Work Interaction ${commentId} with responseKind coordination_update; describe any continued execution separately. This update changes no admission, budget or provider permission.`;
+	const tail = `\n\nRead the current Work context before closeout. Acknowledge this update through Work Interaction ${commentId} with responseKind coordination_update, from this run's own agent session (for example \`tedix work interaction-respond\` with the run's TEDIX_AGENT_SESSION); a Tedix connection signed in as the owner cannot acknowledge it. Describe any continued execution separately. This update changes no admission, budget or provider permission.`;
 	const room = WORK_ATTEMPT_MESSAGE_BODY_MAX - head.length - tail.length;
 	const shortened = ` … [shortened; read comment ${commentId} on the Work for the full text]`;
 	return `${head}${body.length > room ? `${body.slice(0, room - shortened.length)}${shortened}` : body}${tail}`;

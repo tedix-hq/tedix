@@ -465,6 +465,10 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 		status: "open",
 	});
 	expect(saved).toMatchObject({ id: request!.id, appliedAt: null });
+	// The owner's own login cannot acknowledge for the run, and is told who can.
+	await expect(
+		answer(db, request!, { type: "user", id: "owner" }),
+	).rejects.toThrow("only that run's own session can acknowledge it");
 	const close = () =>
 		settleWorkItemAttempt(db, {
 			...caller,

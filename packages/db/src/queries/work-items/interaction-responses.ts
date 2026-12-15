@@ -150,7 +150,11 @@ export async function respondToWorkInteraction(
 	if (!(await answersAsTarget(db, p.orgId, request, p.responder)))
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",
-			"Responder is not the request target",
+			request.metadata.source === "owner-comment-update" &&
+				request.creatorType === p.responder.type &&
+				request.creatorId === p.responder.id
+				? `Responder is not the request target: this owner update is addressed to the run's ${request.targetType === "tedi" ? "tedi" : "agent"}, and only that run's own session can acknowledge it. A connection signed in as the owner who wrote it cannot; acknowledge from the run's agent session (for example \`tedix work interaction-respond\` with the run's TEDIX_AGENT_SESSION).`
+				: `Responder is not the request target: only the ${request.targetType} it is addressed to can answer it`,
 		);
 	if (
 		request.creatorType === "system" &&
