@@ -492,6 +492,47 @@ async function decideTool(
 					workKind: input.workKind,
 					tags: input.tags,
 				});
+	// The policy reads need nothing from the outcomes, so they load alongside
+	// them: one after the other they once took 1.8 s + 1.4 s.
+	const policyReads = Promise.all([
+		readOrganizationProviders(context, organizationId),
+		readOrganizationAttemptPricing(context, organizationId),
+		// A calibration the store cannot read leaves the estimates uncorrected.
+		input.workKind
+			? byEvidenceDeadline(
+					"calibration",
+					readRoutingCalibrationOffsets(context.db, {
+						organizationId,
+						workKind: input.workKind,
+					}).catch((error) => {
+						console.warn(
+							"routing calibration offsets unavailable",
+							safeExceptionTopology(error),
+						);
+						return undefined;
+					}),
+					undefined,
+				)
+			: undefined,
+		// Without the recent picks no route is held back for its share.
+		input.shadow
+			? undefined
+			: byEvidenceDeadline(
+					"recentPicks",
+					listRoutingPicksSince(context.db, {
+						organizationId,
+						since: new Date(now - ROUTE_SHARE_WINDOW_MS).toISOString(),
+						limit: 5000,
+					}).then(countModelPicks, (error) => {
+						console.warn(
+							"recent routing picks unavailable",
+							safeExceptionTopology(error),
+						);
+						return undefined;
+					}),
+					undefined,
+				),
+	]);
 	const outcomes = await byEvidenceDeadline(
 		"outcomes",
 		summarizeRoutingOutcomes(context.db, {
@@ -534,45 +575,7 @@ async function decideTool(
 	mark("matchedOutcomes");
 	const evidence = featureEvidence({ features, all: outcomes, matched });
 	const [providers, attemptPricing, calibration, recentPicks] =
-		await Promise.all([
-			readOrganizationProviders(context, organizationId),
-			readOrganizationAttemptPricing(context, organizationId),
-			// A calibration the store cannot read leaves the estimates uncorrected.
-			input.workKind
-				? byEvidenceDeadline(
-						"calibration",
-						readRoutingCalibrationOffsets(context.db, {
-							organizationId,
-							workKind: input.workKind,
-						}).catch((error) => {
-							console.warn(
-								"routing calibration offsets unavailable",
-								safeExceptionTopology(error),
-							);
-							return undefined;
-						}),
-						undefined,
-					)
-				: undefined,
-			// Without the recent picks no route is held back for its share.
-			input.shadow
-				? undefined
-				: byEvidenceDeadline(
-						"recentPicks",
-						listRoutingPicksSince(context.db, {
-							organizationId,
-							since: new Date(now - ROUTE_SHARE_WINDOW_MS).toISOString(),
-							limit: 5000,
-						}).then(countModelPicks, (error) => {
-							console.warn(
-								"recent routing picks unavailable",
-								safeExceptionTopology(error),
-							);
-							return undefined;
-						}),
-						undefined,
-					),
-		]);
+		await policyReads;
 	mark("policy");
 	const choices = new Map(
 		await Promise.all(

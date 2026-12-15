@@ -33,6 +33,14 @@ vi.mock(
 		};
 	},
 );
+vi.mock("../../services/lane-telemetry", async (original) => {
+	const actual =
+		await original<typeof import("../../services/lane-telemetry")>();
+	return {
+		...actual,
+		readOrganizationProviders: vi.fn(actual.readOrganizationProviders),
+	};
+});
 /**
  * Agent-turn triage router: urgency scoring, route choice and the policy row's
  * revision compare-and-swap over a mocked Clef binding and a real D1 facade.
@@ -60,6 +68,7 @@ import type { BaseContext } from "../orpc";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { extractWorkTaskFeatures } from "../../services/work-task-features";
 import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/routing-outcome-summaries";
+import { readOrganizationProviders } from "../../services/lane-telemetry";
 import { JevOffMenuError } from "@tedix/workers-ai/jev";
 import {
 	AGENT_TURN_TRIAGE_NAMESPACE,
@@ -864,10 +873,19 @@ it.each([
 		const stalled = await choose();
 		expect(Date.now() - started).toBeLessThan(3_000);
 		// Production: the outcome summary stalled for 10.7 s while billing
-		// refused the judgment. The choice answers without those outcomes.
+		// refused the judgment. The choice answers without those outcomes, and
+		// a slow provider policy read overlaps them instead of following them.
 		vi.mocked(summarizeRoutingOutcomes).mockImplementationOnce(
 			() => new Promise(() => {}),
 		);
+		const providersRead = vi.mocked(readOrganizationProviders);
+		const { readOrganizationProviders: readProviders } = await vi.importActual<
+			typeof import("../../services/lane-telemetry")
+		>("../../services/lane-telemetry");
+		providersRead.mockImplementationOnce(async (...args) => {
+			await new Promise((resolve) => setTimeout(resolve, 1_400));
+			return readProviders(...args);
+		});
 		judge.mockImplementationOnce(() => new Promise(() => {}));
 		started = Date.now();
 		const slowOutcomes = await choose();
