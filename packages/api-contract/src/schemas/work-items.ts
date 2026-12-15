@@ -315,6 +315,33 @@ export const WorkItemCommentSchema = z.object({
 });
 export type WorkItemComment = z.infer<typeof WorkItemCommentSchema>;
 
+export const WORK_ITEM_COMMENT_PAGE_SIZE = 20;
+
+const WorkItemCommentCursorSchema = z.strictObject({
+	at: z.string().min(1),
+	id: WorkItemCommentIdSchema,
+});
+const WorkItemCommentPageSchema = z.object({
+	comments: z
+		.array(WorkItemCommentSchema)
+		.max(WORK_ITEM_COMMENT_PAGE_SIZE)
+		.describe("The newest comments in this page, in chronological order."),
+	commentsNextCursor: WorkItemCommentCursorSchema.nullable().describe(
+		"Pass this cursor to listComments for older comments. Null means there are no older comments.",
+	),
+	ownCommentIds: z
+		.array(WorkItemCommentIdSchema)
+		.optional()
+		.describe(
+			"Ids of comments on this page that the caller may edit or delete.",
+		),
+});
+export const ListWorkItemCommentsInputSchema = z.strictObject({
+	id: z.uuid(),
+	cursor: WorkItemCommentCursorSchema.optional(),
+});
+export const ListWorkItemCommentsResultSchema = WorkItemCommentPageSchema;
+
 /**
  * Owner/admin user steering input for a bounded CMO-owned blog campaign. The server adds
  * every invariant field in the strict receipt; callers only choose the
@@ -885,7 +912,7 @@ export const GetWorkItemInputSchema = z.union([
 			.enum(["item", "comments"])
 			.optional()
 			.describe(
-				"Return only the Work Item, or the item with its comments. Omit for related Work, evidence, project, and permissions.",
+				"Return only the Work Item, or the item with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
 			),
 		id: z
 			.union([z.uuid(), z.string().regex(/^[a-f\d]{8}(?:[a-f\d-]{0,27})$/i)])
@@ -949,7 +976,7 @@ export const SendBackWorkHandInInputSchema = z.object({
 	reason: z.string().trim().min(1).max(4000),
 });
 
-export const GetWorkItemResultSchema = z.object({
+export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 	workItem: WorkItemSchema,
 	relationPage: ListWorkItemRelationsResultSchema.optional().describe(
 		"The newest outgoing Work Item relations.",
@@ -985,12 +1012,17 @@ export const GetWorkItemResultSchema = z.object({
 	epics: z
 		.array(WorkCaseSchema)
 		.describe("Epics this Work Item is attached to, newest first."),
-	comments: z.array(WorkItemCommentSchema),
-	ownCommentIds: z
-		.array(WorkItemCommentIdSchema)
+	commentCount: z
+		.number()
+		.int()
+		.nonnegative()
+		.nullable()
+		.describe("Total comments on the Work Item. Null for the item-only view."),
+	checklistStates: z
+		.array(z.object({ key: z.string(), checked: z.boolean() }))
 		.optional()
 		.describe(
-			"Ids of the comments above that the caller wrote and may edit or delete.",
+			"Latest saved checklist states, including updates from older comments.",
 		),
 	evidence: z.array(ResolvedWorkEvidenceSchema),
 	evidenceNextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(

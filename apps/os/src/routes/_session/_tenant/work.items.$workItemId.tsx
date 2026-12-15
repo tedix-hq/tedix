@@ -12,9 +12,11 @@ export const Route = createFileRoute(
 function WorkItemRoute() {
 	const { attempt, file, tab } = Route.useSearch();
 	const navigate = Route.useNavigate();
+	const { workItemId } = Route.useParams();
 	return (
 		<WorkItemPage
-			itemId={Route.useParams().workItemId}
+			key={workItemId}
+			itemId={workItemId}
 			focusAttemptId={attempt}
 			focusFilePath={file}
 			tab={tab}

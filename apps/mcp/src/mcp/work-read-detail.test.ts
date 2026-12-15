@@ -7,7 +7,12 @@ describe("workReadFields", () => {
 	it("keeps comments for the comments view of a Work Item read", () => {
 		expect(
 			workReadFields(projection, "workItems/getById", { view: "comments" }),
-		).toEqual(["workItem.id", "comments"]);
+		).toEqual([
+			"workItem.id",
+			"comments",
+			"commentCount",
+			"commentsNextCursor",
+		]);
 	});
 
 	it("leaves other reads compact", () => {

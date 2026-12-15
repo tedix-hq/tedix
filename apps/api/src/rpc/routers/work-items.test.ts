@@ -15,6 +15,7 @@ import { createDbClient } from "@tedix/db/client";
 import { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import { ListWorkEventCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-cli-projections";
 import {
+	WORK_ITEM_COMMENT_PAGE_SIZE,
 	WorkItemRelationEdgeSchema,
 	WorkItemSchema,
 } from "@tedix/api-contract/schemas/work-items";
@@ -869,6 +870,70 @@ describe("Work Item router collaboration ledgers", () => {
 			}),
 		).resolves.toMatchObject({ principalType: "user", principalId: "owner-1" });
 	});
+	it("bounds both Work reads and pages tied comment timestamps without skipping rows", async () => {
+		const description = "- [ ] Verify the result";
+		const c = client("owner");
+		const { id } = await c.create({
+			...PURPOSE,
+			title: "Long thread",
+			description,
+		});
+		const insert = sqlite.prepare(
+			"INSERT INTO work_item_comments (id, work_item_id, org_id, author_type, author_id, body, metadata, created_at) VALUES (?, ?, ?, 'user', 'owner-1', 'Note', ?, ?)",
+		);
+		const ids = Array.from(
+			{ length: WORK_ITEM_COMMENT_PAGE_SIZE + 2 },
+			(_, index) => `comment-${String(index).padStart(3, "0")}`,
+		);
+		const key = `0:${description}`;
+		for (const [index, commentId] of ids.entries()) {
+			insert.run(
+				commentId,
+				id,
+				ORG_ID,
+				JSON.stringify(
+					index < 2 ? { workChecklist: { key, checked: index === 1 } } : {},
+				),
+				AT,
+			);
+		}
+		const detail = await c.getById({ id });
+		const newestIds = ids.slice(2);
+		expect(detail.comments.map((comment) => comment.id)).toEqual(newestIds);
+		expect(detail).toMatchObject({
+			commentCount: ids.length,
+			commentsNextCursor: { at: AT, id: ids[2] },
+			checklistStates: [{ key, checked: true }],
+			ownCommentIds: newestIds,
+		});
+		const commentsView = await c.getById({ id, view: "comments" });
+		expect(commentsView).toMatchObject({
+			comments: detail.comments,
+			commentCount: detail.commentCount,
+			commentsNextCursor: detail.commentsNextCursor,
+		});
+		expect(await c.getById({ id, view: "item" })).toMatchObject({
+			comments: [],
+			commentCount: null,
+			commentsNextCursor: null,
+		});
+
+		insert.run("later-comment", id, ORG_ID, "{}", inDays(1));
+		const older = await c.listComments({
+			id,
+			cursor: detail.commentsNextCursor!,
+		});
+		expect(older.comments.map((comment) => comment.id)).toEqual(
+			ids.slice(0, 2),
+		);
+		expect(older.ownCommentIds).toEqual(ids.slice(0, 2));
+		expect(older.commentsNextCursor).toBeNull();
+		seed({ id: ITEM, orgId: OTHER_ORG_ID });
+		await expect(c.listComments({ id: ITEM })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	});
+
 	it("keeps one comment per idempotency key when writers race", async () => {
 		const created = await client().create({ ...PURPOSE, title: "Held" });
 		const note = {

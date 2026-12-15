@@ -3,9 +3,15 @@ import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
-import { and, asc, desc, eq, exists, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, sql, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { booleanValue, jsonRead, jsonWrite } from "../../core-store/dialect";
+import {
+	anyIds,
+	booleanValue,
+	jsonRead,
+	jsonType,
+	jsonWrite,
+} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkItemComment,
@@ -464,6 +470,81 @@ export interface ListRecentWorkItemCommentsParams {
 	orgId: string;
 	workItemId: string;
 	limit: number;
+}
+
+export async function listWorkItemCommentPage(
+	db: DbQueryClient,
+	params: ListRecentWorkItemCommentsParams & {
+		cursor?: { at: string; id: string };
+		withTotal?: boolean;
+	},
+) {
+	const comments = coreTable(db, d1WorkItemComments);
+	const scope = and(
+		eq(comments.orgId, params.orgId),
+		eq(comments.workItemId, params.workItemId),
+	);
+	const { cursor, limit, withTotal } = params;
+	const page = db
+		.select()
+		.from(comments)
+		.where(
+			and(
+				scope,
+				cursor
+					? sql`(${comments.createdAt}, ${comments.id}) < (${cursor.at}, ${cursor.id})`
+					: undefined,
+			),
+		)
+		.orderBy(desc(comments.createdAt), desc(comments.id))
+		.limit(limit + 1);
+	const [rows, totals] = withTotal
+		? await db.batch([
+				page,
+				db.select({ total: count() }).from(comments).where(scope),
+			])
+		: [await page, []];
+	const oldest = rows.length > limit ? rows[limit - 1] : undefined;
+	return {
+		comments: rows.slice(0, limit).reverse(),
+		commentCount: totals[0]?.total ?? null,
+		commentsNextCursor: oldest ? { at: oldest.createdAt, id: oldest.id } : null,
+	};
+}
+
+/** Checklist toggles outlive the comment page that recorded them. */
+export async function listWorkItemChecklistStates(
+	db: DbQueryClient,
+	params: { orgId: string; workItemId: string; keys: string[] },
+) {
+	const comments = coreTable(db, d1WorkItemComments);
+	const keyPath = ["workChecklist", "key"];
+	const checkedPath = ["workChecklist", "checked"];
+	const key = jsonRead(db, comments.metadata, keyPath);
+	const checked = jsonRead(db, comments.metadata, checkedPath, "boolean");
+	const updates = db
+		.select({
+			key: key.mapWith(String).as("checklist_key"),
+			checked: checked.mapWith(Boolean).as("checklist_checked"),
+			position: sql<number>`row_number() over (
+				partition by ${key} order by ${comments.createdAt} desc, ${comments.id} desc
+			)`.as("checklist_position"),
+		})
+		.from(comments)
+		.where(
+			and(
+				eq(comments.orgId, params.orgId),
+				eq(comments.workItemId, params.workItemId),
+				eq(jsonType(db, comments.metadata, keyPath), "string"),
+				eq(jsonType(db, comments.metadata, checkedPath), "boolean"),
+				anyIds(db, key, params.keys),
+			),
+		)
+		.as("checklist_updates");
+	return db
+		.select({ key: updates.key, checked: updates.checked })
+		.from(updates)
+		.where(eq(updates.position, 1));
 }
 
 export async function listRecentWorkItemComments(

@@ -26,6 +26,8 @@ import {
 	CreateWorkItemInputSchema,
 	GetWorkItemInputSchema,
 	GetWorkItemResultSchema,
+	ListWorkItemCommentsInputSchema,
+	ListWorkItemCommentsResultSchema,
 	RemoveWorkRelationInputSchema,
 	RevokeOwnedChannelInputSchema,
 	SendBackWorkHandInInputSchema,
@@ -471,6 +473,17 @@ export const workItemsContract = oc
 			})
 			.input(GetWorkItemInputSchema)
 			.output(GetWorkItemResultSchema),
+
+		listComments: oc
+			.route({
+				method: "GET",
+				path: "/{id}/comments",
+				summary: "Read a page of Work Item comments",
+				description:
+					"Pass the previous page's commentsNextCursor to read older comments. Omit the cursor to start with the newest page.",
+			})
+			.input(ListWorkItemCommentsInputSchema)
+			.output(ListWorkItemCommentsResultSchema),
 
 		getMany: oc
 			.route({

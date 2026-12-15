@@ -79,16 +79,17 @@ export function buildWorkItemWebMcpTools(
 		execute: async (_args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
 				const { api } = await loadRuntime();
-				const [{ workItem, comments }, readiness] = await Promise.all([
-					api.osApi.workItems.getById(
-						{ id: itemId },
-						...clientOptions(executeOptions),
-					),
-					api.osApi.workItems.getReadiness(
-						{ id: itemId },
-						...clientOptions(executeOptions),
-					),
-				]);
+				const [{ workItem, comments, commentCount }, readiness] =
+					await Promise.all([
+						api.osApi.workItems.getById(
+							{ id: itemId },
+							...clientOptions(executeOptions),
+						),
+						api.osApi.workItems.getReadiness(
+							{ id: itemId },
+							...clientOptions(executeOptions),
+						),
+					]);
 				return webMcpResult(
 					{
 						id: workItem.id,
@@ -105,7 +106,7 @@ export function buildWorkItemWebMcpTools(
 								detail: reason.detail,
 							})),
 						},
-						commentsCount: comments.length,
+						commentsCount: commentCount ?? comments.length,
 						latestComments: comments.slice(-3).map((comment) => ({
 							authorType: comment.authorType,
 							body:

@@ -541,6 +541,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 				),
 			),
 			comments: [],
+			commentCount: 0,
+			commentsNextCursor: null,
 			evidence: [],
 			evidenceNextCursor: null,
 		};

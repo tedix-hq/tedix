@@ -103,6 +103,15 @@ export const workNeedsProjectQueryOptions = () =>
 export const workItemDetailQueryOptions = (id: string) =>
 	osQuery.workItems.getById.queryOptions({ input: { id } });
 
+export const workItemCommentsQueryOptions = (
+	id: string,
+	cursor?: { at: string; id: string },
+) =>
+	osQuery.workItems.listComments.queryOptions({
+		input: { id, cursor },
+		enabled: cursor !== undefined,
+	});
+
 /** Direct sub-tasks of one Work Item. */
 export const workItemChildrenQueryOptions = (parentWorkItemId: string) =>
 	workItemListQueryOptions({ parentWorkItemId, limit: 50 });

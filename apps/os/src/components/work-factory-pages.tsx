@@ -69,6 +69,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	workItemAttemptsQueryOptions,
 	workItemChildrenQueryOptions,
+	workItemCommentsQueryOptions,
 	workItemDetailQueryOptions,
 	workItemEventsQueryOptions,
 	workItemEvidenceQueryOptions,
@@ -292,7 +293,12 @@ export function WorkItemPage({
 	const visibilityRef = usePushConversation<HTMLElement>(`work-item:${itemId}`);
 	const attemptPaging = useCursorPaging<{ at: string; id: string }>();
 	const evidencePaging = useCursorPaging<{ at: string; id: string }>();
+	const commentPaging = useCursorPaging<{ at: string; id: string }>();
 	const detail = useQuery(workItemDetailQueryOptions(itemId));
+	const olderComments = useQuery(
+		workItemCommentsQueryOptions(itemId, commentPaging.cursor),
+	);
+	const commentPage = commentPaging.cursor ? olderComments.data : detail.data;
 	const readiness = useQuery(workItemReadinessQueryOptions(itemId));
 	const attempts = useQuery(
 		workItemAttemptsQueryOptions(itemId, attemptPaging.cursor),
@@ -354,8 +360,12 @@ export function WorkItemPage({
 		: newestAttempt?.outcome === "landed_unverified"
 			? "Verify the accepted Work outcome"
 			: undefined;
+	const checklistUpdates =
+		detail.data?.checklistStates?.map((workChecklist) => ({
+			metadata: { workChecklist },
+		})) ?? detail.data?.comments;
 	const nextStep =
-		workChecklist(item.description ?? "", detail.data?.comments).find(
+		workChecklist(item.description ?? "", checklistUpdates).find(
 			(task) => !task.checked,
 		)?.text ??
 		runNextStep ??
@@ -375,7 +385,7 @@ export function WorkItemPage({
 	const counts: Partial<Record<WorkItemTab, number>> = {
 		runs: attempts.data?.data.length,
 		evidence: evidence.data?.data.length,
-		activity: detail.data?.comments.length,
+		activity: detail.data?.commentCount ?? detail.data?.comments.length,
 		children: children.data?.data.length,
 	};
 	const tabLabel = (value: WorkItemTab) => {
@@ -549,7 +559,7 @@ export function WorkItemPage({
 							</SectionHeader>
 							<WorkItemDescription
 								item={item}
-								comments={detail.data?.comments ?? []}
+								comments={checklistUpdates ?? []}
 							/>
 						</PageSection>
 					) : null}
@@ -620,13 +630,20 @@ export function WorkItemPage({
 							</SectionHeading>
 						</SectionHeader>
 						<WorkItemCommentComposer key={item.id} itemId={item.id} />
-						{detail.data?.comments.length ? (
+						{commentPaging.cursor && olderComments.isError ? (
+							<DetailUnavailable
+								resource="Older comments"
+								error={olderComments.error}
+							/>
+						) : commentPaging.cursor && olderComments.isPending ? (
+							<Skeleton className="h-16" />
+						) : commentPage?.comments.length ? (
 							<Collection
 								aria-label={OS_COPY.work.activity}
 								className="[&>li]:px-4 [&>li]:py-3"
 							>
-								{detail.data.comments
-									.slice(-20)
+								{commentPage.comments
+									.slice()
 									.reverse()
 									.map((comment) => (
 										<li className="min-w-0" key={comment.id}>
@@ -660,7 +677,7 @@ export function WorkItemPage({
 												body={comment.body}
 												editedAt={commentEditedAt(comment.metadata)}
 												own={
-													detail.data?.ownCommentIds?.includes(comment.id) ??
+													commentPage.ownCommentIds?.includes(comment.id) ??
 													false
 												}
 											>
@@ -677,6 +694,17 @@ export function WorkItemPage({
 						) : (
 							<Text tone="secondary">{OS_COPY.work.emptyActivity}</Text>
 						)}
+						<PageControls
+							label="comment"
+							hasPrevious={commentPaging.hasPrevious}
+							hasNext={Boolean(commentPage?.commentsNextCursor)}
+							onPrevious={commentPaging.reset}
+							onBack={commentPaging.previous}
+							onNext={() => {
+								if (commentPage?.commentsNextCursor)
+									commentPaging.next(commentPage.commentsNextCursor);
+							}}
+						/>
 					</PageSection>
 					<WorkHistory
 						events={events.data?.events ?? []}

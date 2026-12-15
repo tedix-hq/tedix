@@ -229,10 +229,11 @@ export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 				const id = optionalString(args["id"]);
 				if (!id) return webMcpError("id is required");
 				const { api } = await loadRuntime();
-				const { workItem, comments } = await api.osApi.workItems.getById(
-					{ id },
-					...clientOptions(executeOptions),
-				);
+				const { workItem, comments, commentCount } =
+					await api.osApi.workItems.getById(
+						{ id },
+						...clientOptions(executeOptions),
+					);
 				return webMcpResult(
 					{
 						id: workItem.id,
@@ -246,7 +247,7 @@ export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 						projectId: workItem.projectId,
 						objectiveId: workItem.objectiveId,
 						doneLooksLike: workItem.acceptanceContract?.doneLooksLike ?? null,
-						commentsCount: comments.length,
+						commentsCount: commentCount ?? comments.length,
 						latestComments: comments.slice(-3).map((comment) => ({
 							authorType: comment.authorType,
 							body:

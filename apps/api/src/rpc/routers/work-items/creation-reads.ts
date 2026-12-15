@@ -21,7 +21,10 @@ import {
 	isLaneReadyExecutorReference,
 } from "@tedix/api-contract/schemas/work-execution";
 import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
-import { type WorkItemRelationEdge } from "@tedix/api-contract/schemas/work-items";
+import {
+	WORK_ITEM_COMMENT_PAGE_SIZE,
+	type WorkItemRelationEdge,
+} from "@tedix/api-contract/schemas/work-items";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { isWorkReminder } from "../../../services/work-reminders";
 import {
@@ -54,7 +57,10 @@ import {
 	listLiveWorkAttemptHolders,
 	listLatestWorkAttemptSummaries,
 } from "@tedix/db/queries/work-items/attempt-reads";
-import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
+import {
+	listWorkItemChecklistStates,
+	listWorkItemCommentPage,
+} from "@tedix/db/queries/work-items/comments";
 import { createWorkItem } from "@tedix/db/queries/work-items/crud";
 import {
 	getWorkItemBySourceIntentId,
@@ -682,13 +688,18 @@ export const getByIdProcedure = authOs.getById.handler(
 			id = matches.data[0]!.id;
 		}
 		const workItem = await assertWorkItemAccess(context, id);
+		const commentScope = { orgId: workItem.orgId, workItemId: id };
+		const commentPageInput = {
+			...commentScope,
+			limit: WORK_ITEM_COMMENT_PAGE_SIZE,
+			withTotal: true,
+		};
 		if ("view" in input && input.view) {
 			return {
 				workItem: workItemReadOutput(workItem),
-				comments:
-					input.view === "comments"
-						? await listWorkItemComments(context.db, id)
-						: [],
+				...(input.view === "comments"
+					? await listWorkItemCommentPage(context.db, commentPageInput)
+					: { comments: [], commentCount: null, commentsNextCursor: null }),
 				project: null,
 				epics: [],
 				evidence: [],
@@ -696,31 +707,49 @@ export const getByIdProcedure = authOs.getById.handler(
 			};
 		}
 		const relationLimit = 50;
-		const [comments, evidencePage, project, epics, relations] =
-			await Promise.all([
-				listWorkItemComments(context.db, id),
-				listWorkItemEvidence(context.db, {
-					orgId: workItem.orgId,
-					workItemId: id,
-					limit: 100,
-				}),
-				workItem.projectId
-					? getProjectByIdForOrganization(
-							context.db,
-							workItem.orgId,
-							workItem.projectId,
-						)
-					: undefined,
-				listWorkCasesForWorkItem(context.db, {
-					orgId: workItem.orgId,
-					workItemId: id,
-				}),
-				listWorkItemRelations(context.db, {
-					orgId: workItem.orgId,
-					workItemId: id,
-					limit: relationLimit + 1,
-				}),
-			]);
+		const checklistKeys =
+			workItem.description
+				?.split(/\r?\n/)
+				.flatMap((line, index) =>
+					/\[[ xX]\]/.test(line) ? [`${index}:${line}`] : [],
+				) ?? [];
+		const [
+			commentPage,
+			checklistStates,
+			evidencePage,
+			project,
+			epics,
+			relations,
+		] = await Promise.all([
+			listWorkItemCommentPage(context.db, commentPageInput),
+			checklistKeys.length
+				? listWorkItemChecklistStates(context.db, {
+						...commentScope,
+						keys: checklistKeys,
+					})
+				: [],
+			listWorkItemEvidence(context.db, {
+				orgId: workItem.orgId,
+				workItemId: id,
+				limit: 100,
+			}),
+			workItem.projectId
+				? getProjectByIdForOrganization(
+						context.db,
+						workItem.orgId,
+						workItem.projectId,
+					)
+				: undefined,
+			listWorkCasesForWorkItem(context.db, {
+				orgId: workItem.orgId,
+				workItemId: id,
+			}),
+			listWorkItemRelations(context.db, {
+				orgId: workItem.orgId,
+				workItemId: id,
+				limit: relationLimit + 1,
+			}),
+		]);
 		return {
 			workItem: workItemReadOutput(workItem),
 			relationPage: {
@@ -747,8 +776,13 @@ export const getByIdProcedure = authOs.getById.handler(
 			epics: epics.map(({ metadata: _metadata, ...epic }) =>
 				WorkCaseSchema.parse(epic),
 			),
-			comments,
-			ownCommentIds: await ownCommentIds(context, workItem.orgId, comments),
+			...commentPage,
+			checklistStates,
+			ownCommentIds: await ownCommentIds(
+				context,
+				workItem.orgId,
+				commentPage.comments,
+			),
 			evidence: await Promise.all(
 				evidencePage.data.map((row) => resolveWorkEvidenceRow(context, row)),
 			),
@@ -761,6 +795,29 @@ export const getByIdProcedure = authOs.getById.handler(
 		};
 	},
 );
+
+export const listCommentsProcedure = authOs.listComments
+	.use(withAuthorization("tedis:read", "mcp:work.read"))
+	.handler(async ({ input, context }) => {
+		const workItem = await assertWorkItemAccess(
+			context,
+			input.id.toLowerCase(),
+		);
+		const { comments, commentsNextCursor } = await listWorkItemCommentPage(
+			context.db,
+			{
+				orgId: workItem.orgId,
+				workItemId: workItem.id,
+				limit: WORK_ITEM_COMMENT_PAGE_SIZE,
+				cursor: input.cursor,
+			},
+		);
+		return {
+			comments,
+			commentsNextCursor,
+			ownCommentIds: await ownCommentIds(context, workItem.orgId, comments),
+		};
+	});
 
 /** Comments the caller wrote; a caller with no comment identity owns none. */
 async function ownCommentIds(

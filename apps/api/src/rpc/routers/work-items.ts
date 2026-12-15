@@ -2,6 +2,7 @@ import {
 	listCliProjectionProcedure,
 	getCheckpointProjectionProcedure,
 	getManyProcedure,
+	listCommentsProcedure,
 } from "./work-items/creation-reads";
 import {
 	authorizeOwnedChannelProcedure,
@@ -165,6 +166,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	detachCaseWorkItem: detachCaseWorkItemProcedure,
 
 	getById: getByIdRoute,
+	listComments: listCommentsProcedure,
 	getMany: getManyProcedure,
 	getWorkGraphHealth: getWorkGraphHealthRoute,
 	runWorkGraphSteward: runWorkGraphStewardRoute,

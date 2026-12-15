@@ -101,7 +101,7 @@ export function workReadFields(
 	args: Record<string, unknown>,
 ): string[] {
 	return endpoint === "workItems/getById" && args.view === "comments"
-		? [...projection.fields, "comments"]
+		? [...projection.fields, "comments", "commentCount", "commentsNextCursor"]
 		: projection.fields;
 }
 
