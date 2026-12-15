@@ -8,10 +8,12 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	getDueCommitmentWake,
 	listDueCommitmentWakes,
+	recordCommitmentWakeProgress,
 	recordCommitmentWakesQueued,
 	retainCommitmentWakeChanges,
 	pruneCommitmentWakeReceipts,
 } from "@tedix/db/queries/work-items/commitment-changes";
+import { PlatformCronPathError } from "../jobs/platform-cron-receipts";
 
 // Private queue messages cannot be submitted through the public automation schema.
 const CommitmentWakeQueueSchema = z.discriminatedUnion("kind", [
@@ -31,6 +33,7 @@ export async function enqueueDueCommitmentWakes(
 	const db = coreDb(env);
 	const now = new Date(Math.max(Date.now(), scheduledTime)).toISOString();
 	const due = await listDueCommitmentWakes(db, now, env.ENVIRONMENT);
+	const wakeIds = due.map(({ id }) => id);
 	await env.AUTOMATION_EVENTS.sendBatch([
 		...due.map(({ id }) => ({
 			body: { kind: "commitment_wake", id },
@@ -41,31 +44,40 @@ export async function enqueueDueCommitmentWakes(
 			contentType: "json" as const,
 		},
 	]);
+	if (wakeIds.length) console.log("commitment.wake.queued", { wakeIds });
 	// Queue acceptance precedes the resend lease. A crash can duplicate a message,
 	// but cannot hide an unaccepted one. Rows remain until a delivery receipt.
-	await recordCommitmentWakesQueued(
-		db,
-		due.map(({ id }) => id),
-		now,
-	);
+	await recordCommitmentWakesQueued(db, wakeIds, now);
 	return { queued: due.length, catchupQueued: 1 };
 }
-
-/**
- * A busy commitment session rarely finishes within the milliseconds an
- * immediate redelivery takes, and each check reads every runtime event store.
- */
-export const COMMITMENT_BUSY_RETRY_SECONDS = 60;
 
 export async function handleCommitmentWakeMessage(
 	env: CloudflareEnv,
 	body: unknown,
-): Promise<"ack" | "retry" | { retryDelaySeconds: number }> {
+): Promise<"ack" | "retry"> {
 	const parsed = CommitmentWakeQueueSchema.safeParse(body);
 	if (!parsed.success) return "ack";
 	const db = coreDb(env);
-	const { processCommitmentWakePage, CommitmentWakeStepError } =
-		await import("../jobs/commitment-wakes");
+	const {
+		processCommitmentWakePage,
+		CommitmentWakeStepError,
+		MAX_WAKE_AGE_MS,
+	} = await import("../jobs/commitment-wakes");
+	function logFailure(error: unknown) {
+		// The aggregate's cause is its first failure, so log that step and cause.
+		const first = error instanceof AggregateError ? error.errors[0] : error;
+		const cause =
+			first instanceof CommitmentWakeStepError ? first.cause : first;
+		console.warn("commitment.wake.failed", {
+			...parsed.data,
+			failures: error instanceof AggregateError ? error.errors.length : 1,
+			step: first instanceof CommitmentWakeStepError ? first.step : undefined,
+			cause: {
+				...safeExceptionTopology(cause),
+				...safeErrorClassification(cause),
+			},
+		});
+	}
 	try {
 		if (parsed.data.kind === "commitment_wake_catchup") {
 			const counts = await processCommitmentWakePage(
@@ -92,43 +104,51 @@ export async function handleCommitmentWakeMessage(
 			env.ENVIRONMENT,
 		);
 		if (!source) return "ack";
-		const counts = await processCommitmentWakePage(env, Date.now(), { source });
-		// More pages to read continue at once; a busy session waits.
-		const outcome = counts.budgetExhausted
-			? "retry"
-			: counts.deferred
-				? { retryDelaySeconds: COMMITMENT_BUSY_RETRY_SECONDS }
-				: "ack";
-		// Keep a 1% sample of acknowledgements without a dispatch or retry.
-		if (
-			counts.dispatched ||
-			counts.retried ||
-			outcome !== "ack" ||
-			Math.random() < 0.01
-		) {
+		const counts = await processCommitmentWakePage(env, Date.now(), {
+			source,
+		}).catch((error: unknown) => {
+			if (!(error instanceof PlatformCronPathError) || !error.counts.deferred)
+				throw error;
+			logFailure(error);
+			return error.counts;
+		});
+		const receipt = { id: source.id, dueAt: source.dueAt, ...counts };
+		if (counts.deferred) {
+			const now = Date.now();
+			if (now - Date.parse(source.dueAt) >= MAX_WAKE_AGE_MS) {
+				const expired = await recordCommitmentWakeProgress(
+					db,
+					source,
+					null,
+					new Date(now).toISOString(),
+				);
+				if (!expired) return "retry";
+				console.log("commitment.wake.receipt", {
+					...receipt,
+					outcome: "expired",
+					reason: "max_age_after_deferral",
+				});
+			} else {
+				console.log("commitment.wake.receipt", {
+					...receipt,
+					outcome: "deferred",
+					distinctDeferredWakes: 1,
+				});
+			}
+			// Leave the outbox row pending on deferral. Its resend lease already
+			// schedules the next check, so a queue retry would only duplicate it.
+			return "ack";
+		}
+		if (counts.budgetExhausted) return "retry";
+		if (counts.completed) {
 			console.log("commitment.wake.receipt", {
-				id: source.id,
-				dueAt: source.dueAt,
-				outcome: typeof outcome === "string" ? outcome : "retry_delayed",
-				...counts,
+				...receipt,
+				outcome: "ack",
 			});
 		}
-		return outcome;
+		return "ack";
 	} catch (error) {
-		// The aggregate's cause is its first failure, so its topology only shows
-		// a circular reference. Log the first failure's step and cause instead.
-		const first = error instanceof AggregateError ? error.errors[0] : error;
-		const cause =
-			first instanceof CommitmentWakeStepError ? first.cause : first;
-		console.warn("commitment.wake.failed", {
-			...parsed.data,
-			failures: error instanceof AggregateError ? error.errors.length : 1,
-			step: first instanceof CommitmentWakeStepError ? first.step : undefined,
-			cause: {
-				...safeExceptionTopology(cause),
-				...safeErrorClassification(cause),
-			},
-		});
+		logFailure(error);
 		return "retry";
 	}
 }

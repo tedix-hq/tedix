@@ -156,6 +156,19 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		event: source.event ?? source._tr ?? source.eventType,
 		level: source.level,
 		outcome: source.outcome,
+		...(source.message === "commitment.wake.receipt"
+			? {
+					id: source.id,
+					dueAt: source.dueAt,
+					reason: source.reason,
+					busy: source.busy,
+					runStateUnavailable: source.runStateUnavailable,
+					distinctDeferredWakes: source.distinctDeferredWakes,
+				}
+			: {}),
+		...(source.message === "commitment.wake.queued"
+			? { wakeIds: source.wakeIds }
+			: {}),
 		...(source.message === "Portable WebMCP profile tools were rejected"
 			? {
 					installationId: source.installationId,

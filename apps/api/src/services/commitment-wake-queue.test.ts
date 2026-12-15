@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
 import {
 	advanceCommitmentWakeCheckpoint,
 	listDueCommitmentWakes,
@@ -134,12 +135,11 @@ describe("commitment writer outbox", () => {
 		f.sqlite.exec(
 			"UPDATE work_items SET disposition='completed' WHERE id='work'",
 		);
-		vi.spyOn(Math, "random").mockReturnValue(0.5);
 		expect(await handleAutomationEventMessage(f.env, wake)).toBe("ack");
 		expect(f.fetch).not.toHaveBeenCalled();
-		expect(console.log).not.toHaveBeenCalledWith(
+		expect(console.log).toHaveBeenCalledWith(
 			"commitment.wake.receipt",
-			expect.anything(),
+			expect.objectContaining({ id: wake.id, outcome: "ack", observed: 0 }),
 		);
 		expect(
 			f.sqlite
@@ -149,4 +149,93 @@ describe("commitment writer outbox", () => {
 				.get(),
 		).toEqual({ completed_at: new Date(now).toISOString() });
 	});
+
+	it.each(["busy", "runStateUnavailable"] as const)(
+		"defers %s on the outbox schedule and records a terminal receipt",
+		async (cause) => {
+			const f = fixture();
+			f.sqlite.exec(
+				`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ('event','org-one','work','work.accepted','user','human','${changed}');`,
+			);
+			const started = {
+				id: "active-start",
+				organizationId: "org-one",
+				tediId: "worker",
+				conversationId: "worker:commitments:worker",
+				runId: "previous-wake",
+				runtimeBackend: "cloudflare-agents" as const,
+				createdAt: changed,
+			};
+			if (cause === "busy") {
+				await f.db
+					.insert(tediRuntimeEvents)
+					.values({ ...started, kind: "run.started" });
+			} else {
+				const binding = f.env.DB;
+				const prepare = binding.prepare.bind(binding);
+				vi.spyOn(binding, "prepare").mockImplementation((query) => {
+					if (/from "tedi_runtime_events"/.test(query))
+						throw new Error("D1_ERROR: D1 DB is overloaded. Too many requests");
+					return prepare(query);
+				});
+			}
+			const clock = vi.mocked(Date.now);
+			const wake = {
+				kind: "commitment_wake",
+				id: `work_event:event:${changed}`,
+			};
+			expect((await dispatchCommitmentWakes(f.env, now)).queued).toBe(1);
+			expect(await handleAutomationEventMessage(f.env, wake)).toBe("ack");
+			expect(console.log).toHaveBeenCalledWith(
+				"commitment.wake.receipt",
+				expect.objectContaining({
+					id: wake.id,
+					outcome: "deferred",
+					distinctDeferredWakes: 1,
+					busy: cause === "busy" ? 1 : 0,
+					runStateUnavailable: cause === "runStateUnavailable" ? 1 : 0,
+				}),
+			);
+			expect(f.fetch).not.toHaveBeenCalled();
+			clock.mockReturnValue(now + 120_000);
+			expect((await dispatchCommitmentWakes(f.env, Date.now())).queued).toBe(0);
+
+			clock.mockReturnValue(now + 600_000);
+			expect((await dispatchCommitmentWakes(f.env, Date.now())).queued).toBe(1);
+			if (cause === "busy") {
+				await f.db.insert(tediRuntimeEvents).values({
+					...started,
+					id: "active-end",
+					kind: "run.completed",
+				});
+			}
+			expect(await handleAutomationEventMessage(f.env, wake)).toBe("ack");
+			if (cause === "busy") {
+				expect(f.fetch).toHaveBeenCalledOnce();
+				expect(console.log).toHaveBeenCalledWith(
+					"commitment.wake.receipt",
+					expect.objectContaining({ id: wake.id, outcome: "ack" }),
+				);
+			} else {
+				clock.mockReturnValue(now + 1_200_000);
+				expect((await dispatchCommitmentWakes(f.env, Date.now())).queued).toBe(
+					1,
+				);
+				expect(await handleAutomationEventMessage(f.env, wake)).toBe("ack");
+				expect(f.fetch).not.toHaveBeenCalled();
+				expect(console.log).toHaveBeenCalledWith(
+					"commitment.wake.receipt",
+					expect.objectContaining({
+						id: wake.id,
+						outcome: "expired",
+						reason: "max_age_after_deferral",
+						runStateUnavailable: 1,
+					}),
+				);
+			}
+			expect(
+				(await dispatchCommitmentWakes(f.env, Date.now() + 600_000)).queued,
+			).toBe(0);
+		},
+	);
 });

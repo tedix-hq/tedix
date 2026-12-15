@@ -1021,7 +1021,7 @@ export async function recordCommitmentWakeProgress(
 	now: string,
 ) {
 	const outbox = coreTable(db, commitmentWakeOutbox);
-	await db
+	const [updated] = await db
 		.update(outbox)
 		.set(cursor ? { cursor } : { completedAt: now })
 		.where(
@@ -1035,7 +1035,9 @@ export async function recordCommitmentWakeProgress(
 						? sql`${outbox.cursor} = ${jsonParameter(db, row.cursor)}`
 						: isNull(outbox.cursor),
 			),
-		);
+		)
+		.returning({ id: outbox.id });
+	return Boolean(updated);
 }
 
 export async function pruneCommitmentWakeReceipts(

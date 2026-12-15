@@ -21,7 +21,7 @@ vi.mock(
 		...(await original<object>()),
 		getDueCommitmentWake: async (_db: unknown, id: string) => ({
 			id,
-			dueAt: "2026-12-13T10:00:00.000Z",
+			dueAt: new Date().toISOString(),
 		}),
 	}),
 );
@@ -88,7 +88,7 @@ describe("handleAutomationEventMessage", () => {
 });
 
 describe("consumeAutomationEvents", () => {
-	it("delays a busy commitment session's wake but continues a long page at once", async () => {
+	it("leaves a deferred wake to the outbox but continues an unfinished page at once", async () => {
 		using sqlite = new DatabaseSync(":memory:");
 		const queueEnv = { DB: createD1Facade(sqlite) } as unknown as CloudflareEnv;
 		vi.spyOn(console, "log").mockImplementation(() => {});
@@ -103,14 +103,11 @@ describe("consumeAutomationEvents", () => {
 			return delivery;
 		};
 		expect(
-			(await deliver({ deferred: 1, budgetExhausted: 0 })).retry.mock.calls,
-		).toEqual([[{ delaySeconds: 60 }]]);
-		expect(
-			(await deliver({ deferred: 1, budgetExhausted: 1 })).retry.mock.calls,
-		).toEqual([[]]);
-		expect(
-			(await deliver({ deferred: 0, budgetExhausted: 0 })).ack,
+			(await deliver({ deferred: 1, budgetExhausted: 1 })).ack,
 		).toHaveBeenCalledOnce();
+		expect(
+			(await deliver({ deferred: 0, budgetExhausted: 1 })).retry.mock.calls,
+		).toEqual([[]]);
 	});
 
 	it("updates API-key usage only after queue delivery and only once per event", async () => {

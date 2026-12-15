@@ -36,7 +36,7 @@ import type { TediHostEnv } from "../lib/platform-hosts";
 const WINDOW_MS = 120_000;
 const DEBOUNCE_MS = 30_000;
 const MAX_REPLAY_WINDOWS = 10;
-const MAX_WAKE_AGE_MS = 15 * 60_000;
+export const MAX_WAKE_AGE_MS = 15 * 60_000;
 const MAX_COMMITMENT_CHANGES_PER_RUN = 25;
 const RUN_BUDGET_MS = 40_000;
 const DELIVERY_TIMEOUT_MS = 15_000;
@@ -211,6 +211,7 @@ export async function processCommitmentWakePage(
 	let deduplicated = 0;
 	let deferred = 0;
 	let runStateUnavailable = 0;
+	let completed = 0;
 	let retried = 0;
 	let failed = 0;
 	let windowsSkippedMaxAge = 0;
@@ -224,7 +225,9 @@ export async function processCommitmentWakePage(
 		dispatched,
 		deduplicated,
 		deferred,
+		busy: deferred - runStateUnavailable,
 		runStateUnavailable,
+		completed,
 		retried,
 		failed,
 		windowsSkippedMaxAge,
@@ -357,21 +360,20 @@ export async function processCommitmentWakePage(
 					: window.through;
 			let step: CommitmentWakeStep = "run_state";
 			try {
-				let busy: boolean;
+				let defer: boolean;
 				try {
-					busy = await commitmentSessionBusy(first, deliveryBoundary);
+					defer = await commitmentSessionBusy(first, deliveryBoundary);
 				} catch (error) {
 					// A slow or reset runtime-event read cannot show the session is idle.
-					// Treat it like a busy session: keep the page and retry later.
 					if (
 						!(error instanceof CommitmentWakeTimeoutError) &&
 						!isTransientD1ReadError(error)
 					)
 						throw error;
 					runStateUnavailable++;
-					busy = true;
+					defer = true;
 				}
-				if (busy) {
+				if (defer) {
 					deferred++;
 					pageDeferred = true;
 					return;
@@ -432,7 +434,7 @@ export async function processCommitmentWakePage(
 		if (source) {
 			if (failures.length === failuresBeforePage && pageDelivered) {
 				const last = changes.at(-1);
-				await bounded(() =>
+				const advanced = await bounded(() =>
 					recordCommitmentWakeProgress(
 						db,
 						source,
@@ -447,6 +449,7 @@ export async function processCommitmentWakePage(
 					),
 				);
 				if (changes.length === limit) budgetExhausted = 1;
+				else if (advanced) completed = 1;
 			}
 			break;
 		}
