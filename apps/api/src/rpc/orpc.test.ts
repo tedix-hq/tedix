@@ -305,6 +305,7 @@ function forwardedUserContext(
 describe("forwarded MCP authentication failures", () => {
 	const handler = vi.fn(async () => "ok");
 	const guarded = withTestAuth.handler(handler);
+	const run = (context: BaseContext) => call(guarded, undefined, { context });
 	afterEach(() => {
 		vi.restoreAllMocks();
 		handler.mockClear();
@@ -339,9 +340,7 @@ describe("forwarded MCP authentication failures", () => {
 
 	it("does not skip identity authorization for the local demo credential", async () => {
 		const ctx = localContext();
-		await expect(
-			call(guarded, undefined, { context: ctx }),
-		).rejects.toMatchObject({
+		await expect(run(ctx)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: "Identity lookup denied",
 		});
@@ -363,9 +362,7 @@ describe("forwarded MCP authentication failures", () => {
 			Object.assign(ctx.env, env);
 			if (token)
 				ctx.headers.set("X-Forwarded-Authorization", "Bearer " + token);
-			await expect(
-				call(guarded, undefined, { context: ctx }),
-			).rejects.toMatchObject({
+			await expect(run(ctx)).rejects.toMatchObject({
 				code: "UNAUTHORIZED",
 			});
 			expect(handler).not.toHaveBeenCalled();
@@ -387,9 +384,7 @@ describe("forwarded MCP authentication failures", () => {
 		ctx.url = new URL("https://api/rpc/skills/mineCandidates");
 		const info = vi.spyOn(console, "info").mockImplementation(() => {});
 		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-		await expect(
-			call(guarded, undefined, { context: ctx }),
-		).rejects.toMatchObject({
+		await expect(run(ctx)).rejects.toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
 			message: "Forwarded MCP identity resolution is temporarily unavailable",
 			cause: failure,
@@ -401,23 +396,19 @@ describe("forwarded MCP authentication failures", () => {
 	});
 
 	it("rejects an expired forwarded token before querying the database", async () => {
-		await expect(
-			call(guarded, undefined, {
-				context: context({ sub: "user-1", exp: 1 }),
-			}),
-		).rejects.toMatchObject({
-			code: "UNAUTHORIZED",
-			message: "Forwarded MCP user token is expired",
-		});
+		await expect(run(context({ sub: "user-1", exp: 1 }))).rejects.toMatchObject(
+			{
+				code: "UNAUTHORIZED",
+				message: "Forwarded MCP user token is expired",
+			},
+		);
 		expect(handler).not.toHaveBeenCalled();
 	});
 
 	it("refuses the forwarded-user headers from any other internal caller", async () => {
 		const ctx = context({ sub: "U-victim", exp: 4_000_000_000 });
 		delete ctx.serviceBindingPrincipal;
-		await expect(
-			call(guarded, undefined, { context: ctx }),
-		).rejects.toMatchObject({
+		await expect(run(ctx)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message:
 				"A forwarded user identity is accepted only from the MCP gateway",
@@ -477,7 +468,6 @@ describe("forwarded MCP agentic-app user identity", () => {
 		"denies a forwarded user lacking the organization or its membership: %j",
 		async ({ organization, member }) => {
 			const organizationId = "00000000-0000-4000-8000-000000000001";
-			const subject = "U2fictionaluser";
 			shareAuthMocks.resolvePrincipalIdentity.mockResolvedValue({
 				principalId: "canonical-user",
 			});
@@ -485,7 +475,7 @@ describe("forwarded MCP agentic-app user identity", () => {
 				member
 					? {
 							organizationId,
-							descopeUserId: subject,
+							descopeUserId: principal.sub,
 							userId: "canonical-user",
 							kind: "human",
 							status: "active",
@@ -502,13 +492,9 @@ describe("forwarded MCP agentic-app user identity", () => {
 				"https://api/rpc/osWorkspaces/outputs/setSheetRange",
 			);
 			context.headers.set("X-Tedix-Org-Id", organizationId);
-			const findFirst = async () =>
-				organization
-					? { id: organizationId, descopeTenantId: "org_fictional" }
-					: undefined;
-			context.db = {
-				query: { organizations: { findFirst } },
-			} as BaseContext["db"];
+			const org = { id: organizationId, descopeTenantId: "org_fictional" };
+			const findFirst = async () => (organization ? org : undefined);
+			context.db = { query: { organizations: { findFirst } } } as never;
 			const child = withTestAuth.handler(() => "ok");
 			const denied = withTestAuth
 				.use(AUTHZ.platformAdmin)
@@ -535,7 +521,7 @@ describe("forwarded MCP agentic-app user identity", () => {
 			expect(personalAuthMocks.getMemberByUserId).toHaveBeenCalledWith(
 				expect.anything(),
 				organizationId,
-				subject,
+				principal.sub,
 			);
 			expect(handler).toHaveBeenCalledTimes(organization && member ? 1 : 0);
 		},
@@ -631,10 +617,7 @@ describe("public user-session authentication", () => {
 		claims: Record<string, unknown> = {},
 		{
 			token = "header.payload.sig",
-			memberIsActive = true,
-		}: {
-			token?: string;
-			memberIsActive?: boolean | null;
+			memberIsActive = true as boolean | null,
 		} = {},
 	) {
 		jwtMocks.validateToken.mockResolvedValue({
@@ -890,6 +873,13 @@ describe("logProcedureCall", () => {
 	const context = {
 		env: { ENVIRONMENT: "production" },
 	} as unknown as BaseContext;
+	const fail = (path: string, error: unknown, input?: unknown) =>
+		logProcedureCall({
+			context,
+			path: path.split("."),
+			input,
+			next: () => Promise.reject(error),
+		});
 	afterEach(() => vi.restoreAllMocks());
 
 	it("does not record procedure results in trace spans", async () => {
@@ -907,24 +897,14 @@ describe("logProcedureCall", () => {
 	});
 
 	it.each([
-		[
-			"externalAgentIdentity",
-			"openSession",
-			"D1_ERROR: Network connection lost",
-		],
-		["billing", "getAgentUsage", "timeout exceeded when trying to connect"],
+		["externalAgentIdentity.openSession", "D1_ERROR: Network connection lost"],
+		["billing.getAgentUsage", "timeout exceeded when trying to connect"],
 	])(
-		"classifies a %s.%s database outage as unavailable without exposing its query",
-		async (router, procedure, cause) => {
+		"classifies a %s database outage as unavailable without exposing its query",
+		async (path, cause) => {
 			const log = vi.spyOn(console, "error").mockImplementation(() => {});
 			await expect(
-				logProcedureCall({
-					context,
-					path: [router, procedure],
-					next: async () => {
-						throw new Error("secret SQL", { cause: new Error(cause) });
-					},
-				}),
+				fail(path, new Error("secret SQL", { cause: new Error(cause) })),
 			).rejects.toMatchObject({
 				code: "SERVICE_UNAVAILABLE",
 				message: "Database temporarily unavailable; retry shortly",
@@ -936,32 +916,30 @@ describe("logProcedureCall", () => {
 			expect(JSON.stringify(log.mock.calls)).not.toContain("secret SQL");
 		},
 	);
+
 	it("logs a stable reason code only when it is a short machine token", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const fail = (error: unknown) =>
-			logProcedureCall({
-				context,
-				path: ["apps", "list"],
-				next: async () => {
-					throw error;
-				},
-			}).catch(() => {});
-
-		await fail(
-			createReasonedError(
-				ErrorCodes.FORBIDDEN,
-				"org_scope_missing",
-				"Organization scope is required",
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const forbid = (reason?: string) =>
+			fail(
+				"apps.list",
+				reason
+					? createReasonedError(ErrorCodes.FORBIDDEN, reason, "free text")
+					: createError(ErrorCodes.FORBIDDEN, "no reason"),
+			).catch(() => {});
+		await forbid("org_scope_missing");
+		await forbid("Bearer sk_live free text");
+		await forbid();
+		await expect(
+			fail(
+				"connections.fetchOrgToken",
+				createUnavailableError(
+					"credential_lookup_unavailable",
+					"secret lookup text",
+					"tenant_latest:500",
+				),
 			),
-		);
-		await fail(
-			createReasonedError(
-				ErrorCodes.FORBIDDEN,
-				"Bearer sk_live free text",
-				"free text reason",
-			),
-		);
-		await fail(createError(ErrorCodes.FORBIDDEN, "no reason"));
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
 
 		expect(warn.mock.calls[0]?.[1]).toMatchObject({
 			code: "FORBIDDEN",
@@ -969,23 +947,27 @@ describe("logProcedureCall", () => {
 		});
 		expect(warn.mock.calls[1]?.[1]).not.toHaveProperty("reason");
 		expect(warn.mock.calls[2]?.[1]).not.toHaveProperty("reason");
-		expect(JSON.stringify(warn.mock.calls)).not.toContain("sk_live");
+		expect(log.mock.calls[0]?.[1]).toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			reason: "credential_lookup_unavailable",
+			reasonDetail: "tenant_latest:500",
+		});
+		const logged = JSON.stringify([...warn.mock.calls, ...log.mock.calls]);
+		expect(logged).not.toContain("sk_live");
+		expect(logged).not.toContain("secret lookup text");
 	});
 
 	it("logs only the Work Item ID from a specification conflict request", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		await expect(
-			logProcedureCall({
-				context,
-				path: ["workItems", "updateSpecification"],
-				input: {
+			fail(
+				"workItems.updateSpecification",
+				createError(ErrorCodes.CONFLICT, "Work changed before update"),
+				{
 					id: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
 					title: "private Work title",
 				},
-				next: async () => {
-					throw createError(ErrorCodes.CONFLICT, "Work changed before update");
-				},
-			}),
+			),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(warn.mock.calls[0]?.[1]).toMatchObject({
 			code: "CONFLICT",
@@ -996,31 +978,9 @@ describe("logProcedureCall", () => {
 		expect(JSON.stringify(warn.mock.calls)).not.toContain("private Work title");
 	});
 
-	it("names the branch of an unavailable error without its message", async () => {
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		await expect(
-			logProcedureCall({
-				context,
-				path: ["connections", "fetchOrgToken"],
-				next: async () => {
-					throw createUnavailableError(
-						"credential_lookup_unavailable",
-						"secret lookup text",
-						"tenant_latest:500",
-					);
-				},
-			}),
-		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-		expect(log.mock.calls[0]?.[1]).toMatchObject({
-			code: "SERVICE_UNAVAILABLE",
-			reason: "credential_lookup_unavailable",
-			reasonDetail: "tenant_latest:500",
-		});
-		expect(JSON.stringify(log.mock.calls)).not.toContain("secret lookup text");
-	});
-
-	it("never logs request payloads, tokens, messages, or validation values", async () => {
+	it("never logs request payloads, tokens, messages, validation values, or non-Error throws", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 		const secret = "sk_live_should_never_reach_logs";
 		const error = createError(
 			ErrorCodes.BAD_REQUEST,
@@ -1036,38 +996,19 @@ describe("logProcedureCall", () => {
 				body: { prompt: secret },
 			},
 		);
+		const thrown = { body: `Bearer ${secret}` };
 
-		await expect(
-			logProcedureCall({
-				context,
-				path: ["apps", "create"],
-				next: async () => {
-					throw error;
-				},
-			}),
-		).rejects.toThrow(secret);
+		await expect(fail("apps.create", error)).rejects.toThrow(secret);
+		await expect(fail("apps.sync", thrown)).rejects.toEqual(thrown);
 
-		const serializedLog = JSON.stringify(warn.mock.calls);
+		const serializedLog = JSON.stringify([
+			...warn.mock.calls,
+			...errorLog.mock.calls,
+		]);
 		expect(serializedLog).not.toContain(secret);
 		expect(serializedLog).not.toContain("request payload contained");
 		expect(serializedLog).toContain("credentials.token");
 		expect(serializedLog).toContain("sha256");
-	});
-
-	it("does not log a non-Error thrown value", async () => {
-		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-		const secret = "Bearer body-secret";
-
-		await expect(
-			logProcedureCall({
-				context,
-				path: ["apps", "sync"],
-				next: async () => Promise.reject({ body: secret }),
-			}),
-		).rejects.toEqual({ body: secret });
-
-		const serializedLog = JSON.stringify(errorLog.mock.calls);
-		expect(serializedLog).not.toContain(secret);
 		expect(serializedLog).toContain("thrownValueRedacted");
 	});
 });
@@ -1084,11 +1025,8 @@ describe("ErrorCodes stay oRPC standard codes", () => {
 	);
 
 	it("does not let an error code silently become HTTP 500", () => {
-		const nonStandard = Object.values(ErrorCodes).filter(
-			(code) => !ORPC_STANDARD_CODES.has(code),
-		);
-
-		expect(nonStandard).toEqual([]);
+		const codes = Object.values(ErrorCodes);
+		expect(codes.filter((code) => !ORPC_STANDARD_CODES.has(code))).toEqual([]);
 	});
 });
 
@@ -1359,6 +1297,7 @@ describe("approved tool role authority", () => {
 			}),
 		} as unknown as BaseContext;
 	}
+	const run = (ctx: BaseContext) => call(guarded, undefined, { context: ctx });
 	it.each(["owner", "admin"])(
 		"does not let an approved %s role bypass the tool scope",
 		async (role) => {
@@ -1367,22 +1306,18 @@ describe("approved tool role authority", () => {
 				status: "active",
 			});
 			const ctx = context();
-			expect(await call(guarded, undefined, { context: ctx })).toEqual({
+			expect(await run(ctx)).toEqual({
 				role,
 				approver: "approver",
 				authType: "service-binding",
 			});
 			expect(ctx.user).toBeUndefined();
 			await expect(
-				call(guarded, undefined, {
-					context: context("mcp-edge", "work:write"),
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+				run(context("mcp-edge", "work:write")),
+			).rejects.toMatchObject(forbidden);
 		},
 	);
 	it("refuses a role grant from another service", async () => {
-		await expect(
-			call(guarded, undefined, { context: context("other-worker") }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(run(context("other-worker"))).rejects.toMatchObject(forbidden);
 	});
 });
