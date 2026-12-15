@@ -595,6 +595,12 @@ export const workItemComments = sqliteTable(
 	(table) => [
 		index("idx_work_item_comments_work_item").on(table.workItemId),
 		index("idx_work_item_comments_org").on(table.orgId),
+		index("idx_work_item_comments_page").on(
+			table.orgId,
+			table.workItemId,
+			table.createdAt,
+			table.id,
+		),
 	],
 );
 

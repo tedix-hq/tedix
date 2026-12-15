@@ -2492,6 +2492,10 @@
 		{
 			"name": "20261215035645_tedi_runtime_event_run_cursor/migration.sql",
 			"sha256": "5ed9f333d64ea6d036a6dbb47abdc020072a3553e8f98bdc89f5ee2d72871710"
+		},
+		{
+			"name": "20261215115219_work_item_comments_page_index/migration.sql",
+			"sha256": "967441a33f9c9324c47d98ca9121163b029b237c5c49613ce187abc22cf9e3b4"
 		}
 	]
 }

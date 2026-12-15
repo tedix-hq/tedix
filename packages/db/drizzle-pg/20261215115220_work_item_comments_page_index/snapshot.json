@@ -1,0 +1,78 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "11870b47-86b0-43a5-849d-6027da3f8e95",
+	"prevIds": ["26ef7788-cd62-41ed-9ad0-ec49b2649698"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_item_comments",
+				"idx_work_item_comments_page"
+			],
+			"writes": [
+				"s|idx|public.idx_work_item_comments_page",
+				"n|idx|public.idx_work_item_comments_page",
+				"e|idx|public.idx_work_item_comments_page",
+				"n|rel|public.idx_work_item_comments_page"
+			],
+			"reads": [
+				"n|tbl|public.work_item_comments",
+				"n|sch|public",
+				"n|col|public.work_item_comments.org_id",
+				"n|col|public.work_item_comments.work_item_id",
+				"n|col|public.work_item_comments.created_at",
+				"n|col|public.work_item_comments.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_item_comments",
+				"name": "idx_work_item_comments_page",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_item_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

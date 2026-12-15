@@ -123,4 +123,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261214193001_routing-calibration-adjustments",
 	"20261214231504_legacy-settings-cutover",
 	"20261215035646_tedi_runtime_event_run_cursor",
+	"20261215115220_work_item_comments_page_index",
 ];

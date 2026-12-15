@@ -1,0 +1,1 @@
+CREATE INDEX `idx_work_item_comments_page` ON `work_item_comments` (`org_id`,`work_item_id`,`created_at`,`id`);

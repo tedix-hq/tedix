@@ -13593,6 +13593,12 @@ export const workItemComments = pgTable(
 	(t) => [
 		index("idx_work_item_comments_work_item").on(t["workItemId"]),
 		index("idx_work_item_comments_org").on(t["orgId"]),
+		index("idx_work_item_comments_page").on(
+			t["orgId"],
+			t["workItemId"],
+			t["createdAt"],
+			t["id"],
+		),
 		foreignKey({
 			name: "work_item_comments_work_item_id_work_items_id_fk",
 			columns: [t["workItemId"]],
