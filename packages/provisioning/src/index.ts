@@ -13,7 +13,7 @@ import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
 import type {
 	RuntimeRunSteeringInput,
 	RunSteeringMessage,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-run-control";
 
 // =============================================================================
 // TYPES

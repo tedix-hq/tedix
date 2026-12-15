@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { TediRuntimeEventSchema } from "@tedix/api-contract/schemas/cognitive-runtime";
-import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import {
 	delegationAuthorityRuntimeEvent,
 	emitDelegationAuthorityRuntimeEvent,

@@ -3,7 +3,7 @@ import type {
 	HomeChildRunRecovery,
 	HomeChildRunTree,
 	HomeChildRunTreeNode,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-child-runs";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";

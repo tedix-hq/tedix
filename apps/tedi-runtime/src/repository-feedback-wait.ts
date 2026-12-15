@@ -1,4 +1,4 @@
-import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-run-control";
 
 export const REPOSITORY_FEEDBACK_WAIT_TOOL = "wait_for_repository_feedback";
 export const REPOSITORY_FEEDBACK_WAIT_MS = 120_000;

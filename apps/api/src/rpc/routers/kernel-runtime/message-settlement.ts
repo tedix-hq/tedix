@@ -9,9 +9,9 @@ import {
 } from "../../../kernel/runtime-submission-bridge";
 import type { KernelDelegateRunnerOutput } from "./delegation-runners";
 import type { BaseContext } from "../../context";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type {
 	EnqueueHomeMessageOutput,
-	HomeRun,
 	KernelRuntimeEvent,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type {

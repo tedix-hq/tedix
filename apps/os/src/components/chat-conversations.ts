@@ -2,7 +2,7 @@ import type {
 	HomeConversation,
 	HomeMessage,
 	ListHomeConversationsInput,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-conversations";
 import { osApi } from "@/lib/api";
 import {
 	conversationMarkdownFilename,

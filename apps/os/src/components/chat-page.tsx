@@ -1,7 +1,7 @@
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
 import { ArrowLeft, FolderPlus } from "@phosphor-icons/react";
 import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
-import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import {
 	useInfiniteQuery,
 	useMutation,

@@ -27,7 +27,7 @@ import { loadRuntimeSubmissionBridge } from "./kernel-lazy";
 import { INITIAL_KERNEL_STATE, type KernelState } from "./kernel-state";
 import { abortKernelTurn } from "./turn-abort";
 import { HomeRunSteering } from "./run-steering";
-import type { RuntimeRunSteeringInput } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { RuntimeRunSteeringInput } from "@tedix/api-contract/schemas/kernel-run-control";
 /** A person tapping confirm in the chat; well inside the turn watchdog. */
 const KERNEL_TURN_STUCK_DETAIL =
 	"Home could not continue this turn before the timeout. Your message is saved; please try again shortly.";

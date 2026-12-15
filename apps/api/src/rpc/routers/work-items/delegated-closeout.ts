@@ -20,7 +20,7 @@ import { findRepositoryPushObservations } from "@tedix/db/queries/repository-obs
 import { readConfiguredRepositoryDelivery } from "../../../kernel/request-target-readers";
 import { guardedFetch } from "@tedix/ssrf-guard";
 import { createRouterClient } from "@orpc/server";
-import { DelegationCapabilityPlanSchema } from "@tedix/api-contract/schemas/kernel-runtime";
+import { DelegationCapabilityPlanSchema } from "@tedix/api-contract/schemas/kernel-delegation";
 import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import {
 	closeoutRequiresHuman,

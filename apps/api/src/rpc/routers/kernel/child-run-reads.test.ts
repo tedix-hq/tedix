@@ -1,7 +1,7 @@
 import { createApiSqliteFixture } from "../__tests__/api-sqlite";
 import { SQL } from "drizzle-orm";
 import { SQLiteDialect } from "drizzle-orm/sqlite-core";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import {
 	tediArtifacts as tediArtifactsTable,
 	type tediRuntimeEvents,

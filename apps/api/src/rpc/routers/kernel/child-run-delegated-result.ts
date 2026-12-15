@@ -3,8 +3,8 @@ import type {
 	HomeChildRunStatus,
 	HomeChildRunTree,
 	HomeChildRunTreeNode,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-child-runs";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import {
 	listTediRuntimeEvents,
 	type TediRuntimeEventRow,

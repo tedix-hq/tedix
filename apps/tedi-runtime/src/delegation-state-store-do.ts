@@ -4,7 +4,7 @@ import {
 	ENTRUSTMENT_STATUSES,
 	TEDI_CAREER_STAGES,
 } from "@tedix/api-contract/schemas/earned-delegation";
-import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type { ActiveDelegationEntrustmentProjection } from "@tedix/db/queries/earned-delegation/entrustments";
 import type {

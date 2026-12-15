@@ -1,9 +1,7 @@
 /** Direct-read command parsing, tool argument helpers and result extraction for the /read composer. */
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
-import type {
-	HomeReadOnlyApp,
-	HomeMessage,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeReadOnlyApp } from "@tedix/api-contract/schemas/kernel-runtime";
 import { osDirectReadApi } from "@/lib/api";
 
 /** Connected-app discovery performs connection verification plus live MCP

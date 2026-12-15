@@ -4,10 +4,8 @@ import {
 	type KernelTurnWorkDeps,
 } from "./turn-work-context";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import type {
-	HomePlan,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
 import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import { settleKernelSubmission } from "../../../kernel/runtime-submission-bridge";
 import { type AutoDelegationDispatchResult } from "./auto-dispatch";

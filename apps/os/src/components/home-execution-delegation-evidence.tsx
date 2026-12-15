@@ -1,7 +1,5 @@
-import type {
-	HomeChildRunEvidence,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { ArtifactReleaseReview } from "@/components/artifact-release-review";
 import { compactPreview } from "@/components/chat-tool-call-card";

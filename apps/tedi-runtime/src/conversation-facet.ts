@@ -21,7 +21,7 @@ import { steeringTextForRun } from "./turn-trust";
 import {
 	RuntimeRunSteeringInputSchema,
 	type RuntimeRunSteeringInput,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-run-control";
 import { resolveModelInputBudgetTokens } from "./model-input-budget";
 import type { ModelGenerationSettings } from "@tedix/api-contract/schemas/model-generation";
 import {

@@ -5,13 +5,13 @@ import {
 // The schema module is pure zod — safe at module scope (the import-inertness
 // rule bans only the app-bootstrap modules).
 import { EnqueueHomeMessageInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { RespondHomeApprovalInput } from "@tedix/api-contract/schemas/kernel-run-control";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type {
 	EnqueueHomeMessageInput,
 	EnqueueHomeMessageOutput,
-	HomeConversation,
 	HomePlanAssignmentApprovalResult,
-	HomeRun,
-	RespondHomeApprovalInput,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import type {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { capabilityToolSet } from "./delegation-capabilities";
 import { createAITools } from "@cloudflare/computer/tools/ai-sdk";
-import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import type { ToolSet } from "ai";
 import {
 	COMPUTER_TOOL_CAPABILITIES,

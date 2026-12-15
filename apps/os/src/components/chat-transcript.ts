@@ -1,9 +1,7 @@
 /** Chat context envelope, run status, draft, hydrate, merge helpers for the transcript. */
-import type {
-	EnqueueHomeMessageOutput,
-	HomeMessage,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { QueryClient } from "@tanstack/react-query";
 import {
 	type DelegationWork,

@@ -1,11 +1,11 @@
 import { implement } from "@orpc/server";
 import { kernelRuntimeContract } from "@tedix/api-contract/contracts/kernel-runtime";
+import { type HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
+import { type HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import { type HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import {
-	type HomeChildRunEvidence,
-	type HomeMessage,
 	type HomePlan,
 	HomePlanSchema,
-	type HomeRun,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type {
 	TediArtifact,

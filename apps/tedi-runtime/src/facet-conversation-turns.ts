@@ -9,7 +9,7 @@ import {
 	type EvaluationAdmission,
 } from "./evaluation-context";
 import { configuredRuntimeTools } from "./configured-tool-surface";
-import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import {
 	buildDanglingTurnAnalyticsDataPoint,
 	hashAnalyticsLabel,

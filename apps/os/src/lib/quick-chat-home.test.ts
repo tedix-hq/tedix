@@ -1,9 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
-import type {
-	EnqueueHomeMessageOutput,
-	HomeMessage,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
 import { runQuickChatHomeTurn } from "./quick-chat-home";
 
 it("sends the card the person is looking at as untrusted page context", async () => {

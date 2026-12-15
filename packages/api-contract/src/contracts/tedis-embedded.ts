@@ -19,7 +19,7 @@ import {
 	ConversationCapabilityReplayNameSchema,
 	ConversationCapabilitySchema,
 	ConversationArtifactPinSchema,
-} from "../schemas/kernel-runtime";
+} from "../schemas/kernel-conversations";
 
 export const EmbeddedConversationCapabilityTargetSchema =
 	TediIdParamSchema.extend({

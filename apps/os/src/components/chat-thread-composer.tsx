@@ -16,7 +16,7 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import {
 	type KeyboardEvent,
 	useCallback,

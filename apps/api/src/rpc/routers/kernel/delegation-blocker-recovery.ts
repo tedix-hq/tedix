@@ -1,4 +1,4 @@
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { BaseContext } from "../../orpc";
 import type { DelegationBlocker } from "./delegated-stop";

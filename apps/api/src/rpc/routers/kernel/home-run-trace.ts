@@ -2,7 +2,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type {
 	HomeRunTrace,
 	HomeRunTraceBranch,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-run-trace";
 import { traceBundleId } from "@tedix/context-core/harness-version";
 import {
 	listHomeRunAuditReferences,

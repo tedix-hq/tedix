@@ -1,5 +1,5 @@
 /** Pure serializer: a Home conversation to a Markdown transcript. */
-import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 
 type ExportMessage = Pick<
 	HomeMessage,

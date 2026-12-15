@@ -1,10 +1,8 @@
 import { requireOrgId } from "../../org-scope";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
-import type {
-	HomePlan,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";
 import {
 	type KernelRuntimeEvent,
 	listTediRuntimeEvents,

@@ -5,10 +5,8 @@
 
 import { documentBlockText } from "@tedix/api-contract/utils/os-document";
 import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps";
-import type {
-	HomeConversation,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { OsBlueprintWithVisibility as OsBlueprint } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import type {
 	OsBlueprintPreflight,

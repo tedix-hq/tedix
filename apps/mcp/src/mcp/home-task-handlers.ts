@@ -22,7 +22,7 @@
  *    the governed `respond_home_approval` tool.
  */
 
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
 import {
 	McpTaskError,

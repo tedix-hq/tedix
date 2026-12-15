@@ -13,8 +13,8 @@ import {
 import type {
 	HomeConversation,
 	HomeMessage,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import {
 	BLUEPRINT_DRAFT,
 	BLUEPRINT_PUBLISHED,

@@ -1,6 +1,6 @@
 import { ArrowCounterClockwise, CaretRight, Play } from "@phosphor-icons/react";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { ComponentType, ReactNode } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";

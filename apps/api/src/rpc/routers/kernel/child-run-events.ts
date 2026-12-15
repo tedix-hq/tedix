@@ -1,4 +1,4 @@
-import type { HomeChildRunStatus } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeChildRunStatus } from "@tedix/api-contract/schemas/kernel-child-runs";
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events";
 import {
 	classifyDelegatedStop,

@@ -3,7 +3,7 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { operatorRecordTools } from "./operator-record-tools";
 import { hasOperatorRecordPlan } from "@tedix/api-contract/schemas/operator-records";
 import { type ExecutionSurface } from "@tedix/api-contract/schemas/execution-evidence";
-import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
@@ -26,7 +26,7 @@ import {
 	preflightDelegationTools,
 	assertNativeResearchCheckout,
 } from "./delegation-preflight";
-import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-delegation";
 import type { ActiveTurnBinding } from "./runtime-state";
 import { NO_FUNDS_TURN_MESSAGE, noFundsTurnTools } from "./no-funds-turn";
 import {

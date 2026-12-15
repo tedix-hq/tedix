@@ -1,10 +1,10 @@
 import { readWorkspaceConversationProjection } from "../../../services/workspace-conversation-projection";
 import type { BaseContext } from "../../orpc";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type {
-	HomeConversation,
 	HomeRun,
 	HomeRunSet,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-runs";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import { readPayloadText } from "./policy-normalization";

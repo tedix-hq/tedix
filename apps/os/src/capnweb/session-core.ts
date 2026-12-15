@@ -6,7 +6,7 @@ import {
 import {
 	type HomeRunSet,
 	HomeRunSetSchema,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-runs";
 import {
 	type RuntimeStreamReadOutput,
 	RuntimeStreamReadOutputSchema,

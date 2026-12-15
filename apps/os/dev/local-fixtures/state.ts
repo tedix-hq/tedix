@@ -7,7 +7,7 @@ import type {
 	ConnectionAllowedResources,
 	ConnectionConsumerGrants,
 } from "@tedix/api-contract/schemas/connections";
-import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-run-control";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import { fid, ORG_ID, T0 } from "./core";
 import { seedState } from "./seed-state";

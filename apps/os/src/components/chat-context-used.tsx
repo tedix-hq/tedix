@@ -1,6 +1,6 @@
 /** Context-used summary items and inspector dialog for a chat turn. */
 import { Info } from "@phosphor-icons/react";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { useMemo } from "react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";

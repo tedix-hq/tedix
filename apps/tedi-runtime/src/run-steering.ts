@@ -1,6 +1,6 @@
 import type { Submission, SubmissionRecord } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-run-control";
 import { FacetTurnGate } from "./facet-turn-gate";
 
 type SteeringReceipt = {

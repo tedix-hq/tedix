@@ -1,4 +1,4 @@
-import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { Disclosure } from "@/components/home-execution-evidence";
 import { CodeBlock } from "@/components/kumo/code";

@@ -3,7 +3,7 @@ import {
 	type HomeRunSet,
 	HomeRunSetSchema,
 	type HomeRunUsage,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-runs";
 import type { McpTaskState } from "@tedix/mcp-shared/tasks";
 import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

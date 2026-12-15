@@ -1,4 +1,4 @@
-import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { QueryClient } from "@tanstack/react-query";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
 

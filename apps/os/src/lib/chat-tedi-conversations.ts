@@ -4,7 +4,7 @@
  * URL such a conversation is `ws:{workspaceId}:{conversationId}`; older Home
  * conversations keep their `home:os:…` ids and their own path.
  */
-import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { WorkspaceRecentChat } from "@tedix/api-contract/schemas/workspace-unread";
 import type { ConversationSummary } from "./workspace-chat-protocol";
 

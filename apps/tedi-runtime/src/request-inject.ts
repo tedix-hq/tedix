@@ -4,7 +4,7 @@ import {
 } from "./turn-execution-restriction";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { ExecutionSurfaceSchema } from "@tedix/api-contract/schemas/execution-evidence";
-import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { stripMemberOnlyInjectFields } from "@tedix/mcp-shared/auth/caller-trust";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";

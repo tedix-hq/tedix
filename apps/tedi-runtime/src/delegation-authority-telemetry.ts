@@ -1,5 +1,5 @@
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
-import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import type {
 	DelegationAuthorityMode,
 	DelegationAuthorityVerdict,

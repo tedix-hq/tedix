@@ -7,7 +7,7 @@ import {
 import { Paperclip, PuzzlePiece, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Capability } from "@tedix/api-contract/contracts/capabilities";
-import type { ConversationCapability } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { ConversationCapability } from "@tedix/api-contract/schemas/kernel-conversations";
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";

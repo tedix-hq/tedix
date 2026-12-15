@@ -1,6 +1,6 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext } from "../../orpc";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	listKernelRuntimeRuns,

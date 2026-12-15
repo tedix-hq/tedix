@@ -1,4 +1,4 @@
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { initialModelRef } from "./model-selection";

@@ -3,7 +3,7 @@ import type { TurnModelSelection } from "@tedix/api-contract/schemas/automation-
 import type {
 	DelegationAuthorityEnvelope,
 	DelegationCapabilityPlan,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-delegation";
 import type { RepositoryMode } from "./runtime-tool-guidance";
 import type { ExecutionSurface } from "@tedix/api-contract/schemas/execution-evidence";
 import type { DelegationAuthorityMode } from "./delegation-authority";

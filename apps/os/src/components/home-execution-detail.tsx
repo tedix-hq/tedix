@@ -1,9 +1,7 @@
 import { CaretRight, TreeStructure } from "@phosphor-icons/react";
-import type {
-	HomeChildRunEvidence,
-	HomeRun,
-	HomeRunTrace,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
+import type { HomeRunTrace } from "@tedix/api-contract/schemas/kernel-run-trace";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";

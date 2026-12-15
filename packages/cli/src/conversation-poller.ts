@@ -23,7 +23,7 @@
  * throws. It stops when `stop()` is called (on REPL exit).
  */
 
-import { HomeMessageSchema } from "@tedix/api-contract/schemas/kernel-runtime";
+import { HomeMessageSchema } from "@tedix/api-contract/schemas/kernel-conversations";
 import { normalizeCodeResult } from "./code-result";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 

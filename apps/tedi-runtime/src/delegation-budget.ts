@@ -1,4 +1,4 @@
-import { DelegationBudgetSchema } from "@tedix/api-contract/schemas/kernel-runtime";
+import { DelegationBudgetSchema } from "@tedix/api-contract/schemas/kernel-delegation";
 
 export interface DelegatedTurnBudget {
 	maxToolCalls?: number;

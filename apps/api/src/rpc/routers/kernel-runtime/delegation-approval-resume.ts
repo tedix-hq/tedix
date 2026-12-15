@@ -1,6 +1,6 @@
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-evidence";
 import { workstationDispatchIdentity } from "../kernel/workstation-dispatch";
-import type { RespondHomeApprovalInput } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { RespondHomeApprovalInput } from "@tedix/api-contract/schemas/kernel-run-control";
 import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {

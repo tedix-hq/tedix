@@ -3,7 +3,7 @@ import type {
 	DelegationBudget,
 	DelegationContract,
 	DelegationWorkOrder as ContractDelegationWorkOrder,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-delegation";
 import type { StewardCloseoutTargets } from "@tedix/api-contract/schemas/work-items";
 import {
 	verificationFailurePolicyClause,

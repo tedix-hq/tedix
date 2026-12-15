@@ -1,7 +1,5 @@
-import {
-	SteerHomeRunInputSchema,
-	type EnqueueHomeMessageOutput,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import { SteerHomeRunInputSchema } from "@tedix/api-contract/schemas/kernel-run-control";
+import { type EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
 import { RpcTarget } from "capnweb";
 import {
 	CAPN_CONVERSATION_STREAM_ID,

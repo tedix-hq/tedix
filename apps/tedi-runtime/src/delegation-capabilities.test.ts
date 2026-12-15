@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { tool, type Tool, type ToolSet } from "ai";
 import * as z from "zod";
-import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-delegation";
 import {
 	capabilityPlanForMetadata,
 	capabilityToolSet,

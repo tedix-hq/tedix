@@ -7,7 +7,7 @@ import {
 	AgentBrowserChatSendInputSchema,
 	AgentBrowserChatTurnSchema,
 } from "@tedix/api-contract/schemas/agent-browser-chat";
-import { HomeConversationWaitSchema } from "@tedix/api-contract/schemas/kernel-runtime";
+import { HomeConversationWaitSchema } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { Page, Response, Route } from "playwright";
 import * as z from "zod";
 import { readBrowserSession } from "../../dev/test-email-sign-in";

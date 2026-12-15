@@ -29,6 +29,10 @@ const PRIVATE_UNKNOWN_SCHEMA_FILES = new Set([
 	"browser.ts",
 	"cognitive-runtime.ts",
 	"cognitive.ts",
+	"kernel-child-runs.ts",
+	"kernel-conversations.ts",
+	"kernel-delegation.ts",
+	"kernel-runs.ts",
 	"kernel-runtime.ts",
 ]);
 

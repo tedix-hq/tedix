@@ -3,7 +3,7 @@ import { ApprovalDecisionCopy } from "@/components/approval-decision-copy";
 import { JsonDetails } from "@/components/chat-structured-content";
 import { describeToolCall } from "@/lib/chat-structured-content";
 import { Check, Info, ShieldWarning, X } from "@phosphor-icons/react";
-import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {

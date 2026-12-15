@@ -5,7 +5,7 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import { implement } from "@orpc/server";
 import { kernelRuntimeContract } from "@tedix/api-contract/contracts/kernel-runtime";
 import { hasOperatorRecordPlan } from "@tedix/api-contract/schemas/operator-records";
-import { DelegationWorkOrderSchema } from "@tedix/api-contract/schemas/kernel-runtime";
+import { DelegationWorkOrderSchema } from "@tedix/api-contract/schemas/kernel-delegation";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getPersonalRequestConsent } from "@tedix/db/queries/personal-request-consent";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";

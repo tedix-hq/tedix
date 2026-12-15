@@ -10,7 +10,7 @@ import type { KernelDO } from "../../../kernel/kernel-do";
 import type {
 	RuntimeRunSteeringInput,
 	RunSteeringMessage,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-run-control";
 
 /**
  * Who sent a follow-up decides how the tedi reads it. Only a signed-in person

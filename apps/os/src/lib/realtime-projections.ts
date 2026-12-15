@@ -74,10 +74,8 @@
  */
 
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
-import type {
-	HomeMessage,
-	HomeRunSet,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import type { QueryClient } from "@tanstack/react-query";

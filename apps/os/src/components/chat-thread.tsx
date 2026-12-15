@@ -12,7 +12,7 @@ import {
 	LOCAL_AI_UNAVAILABLE,
 } from "@/lib/local-inference";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import {
 	type ReactNode,
 	useCallback,

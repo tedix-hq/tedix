@@ -6,10 +6,8 @@
  * import back would create a cycle).
  */
 
-import type {
-	DelegationWorkOrder,
-	KernelRuntimeEvent,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationWorkOrder } from "@tedix/api-contract/schemas/kernel-delegation";
+import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
 import { buildBodyExecutionResult } from "@tedix/api-contract/utils/body-execution-result";
 import { buildHarnessSubjectTraceBundle } from "@tedix/api-contract/utils/trace-bundle";

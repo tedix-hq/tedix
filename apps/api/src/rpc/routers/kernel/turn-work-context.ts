@@ -15,9 +15,9 @@ import type {
 	HarnessSubjectTraceBundle,
 	HarnessSubjectVersion,
 } from "@tedix/api-contract/schemas/harness-version";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type {
 	HomePlan,
-	HomeRun,
 	KernelRuntimeEvent,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type {

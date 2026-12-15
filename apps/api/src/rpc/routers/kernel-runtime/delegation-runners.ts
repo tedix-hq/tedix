@@ -7,10 +7,8 @@ import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import type {
-	EnqueueHomeMessageInput,
-	HomeMessage,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { EnqueueHomeMessageInput } from "@tedix/api-contract/schemas/kernel-runtime";
 import { createRouterClient } from "@orpc/server";
 import { resolveDelegationWorkContext } from "../kernel/delegation-work-context";
 import { homeAttachmentContent } from "../kernel/attachment-content";

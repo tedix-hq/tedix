@@ -8,10 +8,8 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { BrowserAgentSeatSchema } from "@tedix/api-contract/schemas/browser-agent-seat";
 import { isLocalWorkersAi } from "@/lib/local-inference";
 import { ArrowDown, FolderSimple } from "@phosphor-icons/react";
-import type {
-	HomeMessage,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { Fragment, useEffect, useState } from "react";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

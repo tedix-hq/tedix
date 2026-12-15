@@ -1,9 +1,7 @@
 import { isHomeRouteRetryable } from "@tedix/api-contract/utils/home-route-retry";
 import type { UseQueryResult } from "@tanstack/react-query";
-import type {
-	HomeMessage,
-	HomeRunSet,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import { Fragment, type RefObject } from "react";
 import { Button } from "@/components/kumo/button";
 import {

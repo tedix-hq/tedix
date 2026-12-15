@@ -43,11 +43,13 @@
  */
 
 import type {
-	EnqueueHomeMessageInput,
-	EnqueueHomeMessageOutput,
-	HomeRun,
 	SteerHomeRunInput,
 	RunSteeringMessage,
+} from "@tedix/api-contract/schemas/kernel-run-control";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type {
+	EnqueueHomeMessageInput,
+	EnqueueHomeMessageOutput,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type {
 	RuntimeStreamEvent,

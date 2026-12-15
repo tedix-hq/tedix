@@ -8,8 +8,8 @@ import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
 import type {
 	HomeConversation,
 	HomeMessage,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { Organization } from "@tedix/api-contract/schemas/organization";
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";

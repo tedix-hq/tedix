@@ -1,4 +1,4 @@
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { sentenceCase } from "@/lib/format";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 

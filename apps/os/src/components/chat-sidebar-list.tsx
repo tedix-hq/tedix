@@ -17,8 +17,8 @@ import {
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { workspaceChatSearchKey } from "@/lib/query-options/home";
 import { ChatCircle } from "@phosphor-icons/react";
-import { homeConversationOrigin } from "@tedix/api-contract/schemas/kernel-runtime";
-import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-runtime";
+import { homeConversationOrigin } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import * as z from "zod";

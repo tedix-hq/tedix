@@ -1,7 +1,7 @@
 import type {
 	RunSteeringMessage,
 	RuntimeRunSteeringInput,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-run-control";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
 type StoredSteeringMessage = RunSteeringMessage & { sentByPerson?: boolean };

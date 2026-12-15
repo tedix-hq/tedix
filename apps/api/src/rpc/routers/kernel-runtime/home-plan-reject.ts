@@ -1,7 +1,7 @@
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type {
 	HomePlan,
 	HomePlanAssignmentApprovalResult,
-	HomeRun,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";

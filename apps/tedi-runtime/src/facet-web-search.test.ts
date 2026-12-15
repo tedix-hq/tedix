@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Tool } from "ai";
-import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-delegation";
 import type { WebSearchInput } from "@tedix/api-contract/schemas/web-search";
 import { MCP_FACET_TURN_INPUT, mcpFacetTurnProbe } from "../test/tedi-do";
 

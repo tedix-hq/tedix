@@ -1,4 +1,4 @@
-import type { ConversationArtifactPin } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { ConversationArtifactPin } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { DbClient } from "@tedix/db/client";
 import {
 	attachConversationArtifactPin,

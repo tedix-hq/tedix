@@ -15,7 +15,7 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { ComponentType, ReactNode } from "react";
 import { useState } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";

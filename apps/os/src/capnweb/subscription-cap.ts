@@ -1,6 +1,6 @@
 import { stableProjectionRevision } from "@tedix/chat-transport/canonical-projection";
 import { RpcCallError } from "@tedix/api-client/internal";
-import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
 import { RpcTarget } from "capnweb";
 import {

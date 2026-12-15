@@ -8,10 +8,10 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
  * connection credentials, and telemetry. We retain only a bounded durable
  * request/receipt in the Home transcript.
  */
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type {
 	ExecuteHomeReadOnlyToolOutput,
 	HomeReadOnlyApp,
-	HomeMessage,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { buildHomeChildRunTree } from "./child-run-delegated-result";
 
 function homeRun(input: {

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, type QueryClient } from "@tanstack/react-query";
-import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";

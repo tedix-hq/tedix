@@ -1,4 +1,4 @@
-import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-run-control";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { findKernelRuntimeRunByChild } from "@tedix/db/queries/kernel-run-reads";
 import { recordWorkAttemptMessageDelivery } from "@tedix/db/queries/work-items/attempt-steps";

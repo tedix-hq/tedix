@@ -48,10 +48,8 @@ import { ensureKernelHarnessStampOnResult } from "./kernel-harness-stamp";
 import { buildKernelTurnWorkDeps } from "./turn-delegation";
 import { runWorkstationWorkOrderDispatch } from "./workstation-dispatch";
 import type { BaseContext } from "../../context";
-import type {
-	EnqueueHomeMessageOutput,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
 import type {
 	MessageScope,
 	ParsedHomeMessageInput,

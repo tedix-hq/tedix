@@ -9,10 +9,8 @@ import { reviewDelegationAutonomy } from "./delegation-autonomy-review";
 import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { ExecutionRequirementSchema } from "@tedix/api-contract/schemas/execution-evidence";
-import type {
-	HomePlanAssignmentApprovalResult,
-	HomeRun,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomePlanAssignmentApprovalResult } from "@tedix/api-contract/schemas/kernel-runtime";
 import {
 	KERNEL_DELEGATE_ENQUEUE_BUDGET_MS,
 	createDelegationWorkItem,

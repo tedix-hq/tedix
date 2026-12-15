@@ -5,9 +5,9 @@
 
 import type {
 	HomeMessage,
-	HomeRun,
 	ListHomeConversationsInput,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 import {
 	CHILD_RUN_AGENT_RUN,

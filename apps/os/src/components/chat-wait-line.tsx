@@ -7,7 +7,7 @@ import { homeConversationWaitsQueryOptions } from "@/lib/query-options/home";
 import { osQuery } from "@/lib/os-query-options";
 import { formatDateTime } from "@/lib/time";
 import { useTediNames } from "@/lib/use-tedi-names";
-import type { HomeConversationWait } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeConversationWait } from "@tedix/api-contract/schemas/kernel-conversations";
 
 /** The status words, exported for tests. */
 export function conversationWaitText(

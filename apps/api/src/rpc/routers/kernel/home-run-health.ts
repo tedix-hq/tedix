@@ -2,7 +2,7 @@ import type {
 	HomeRunConvergenceHealth,
 	HomeRunTrace,
 	HomeRunTraceBranch,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-run-trace";
 
 const TERMINAL_CHILD_STATUSES = new Set([
 	"completed",

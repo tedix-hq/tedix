@@ -1,4 +1,4 @@
-import type { HomeRunTrace } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRunTrace } from "@tedix/api-contract/schemas/kernel-run-trace";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	evaluateHomeRunConvergenceHealth,

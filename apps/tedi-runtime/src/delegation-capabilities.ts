@@ -1,7 +1,7 @@
 import {
 	DelegationCapabilityPlanSchema,
 	type DelegationCapabilityPlan,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-delegation";
 import type { Tool, ToolSet } from "ai";
 import * as z from "zod";
 

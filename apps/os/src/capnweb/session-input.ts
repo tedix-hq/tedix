@@ -1,9 +1,9 @@
 import {
 	CancelHomeRunInputSchema,
-	EnqueueHomeMessageInputSchema,
-	ReadHomeRunEventsInputSchema,
 	RespondHomeApprovalInputSchema,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-run-control";
+import { ReadHomeRunEventsInputSchema } from "@tedix/api-contract/schemas/kernel-run-trace";
+import { EnqueueHomeMessageInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
 import { CAPN_MAX_CURSOR_RUNS, type CapnStreamCursor } from "./contract";
 import { CapnRequestError } from "./request-error";
 

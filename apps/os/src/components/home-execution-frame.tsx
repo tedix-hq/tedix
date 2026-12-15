@@ -1,4 +1,4 @@
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { RunStatusChip } from "@/components/chat-cards";
 import { safeText } from "@/components/home-execution-detail-data";

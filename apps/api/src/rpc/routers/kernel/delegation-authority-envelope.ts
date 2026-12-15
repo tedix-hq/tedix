@@ -2,7 +2,7 @@ import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution
 import type {
 	DelegationAuthorityEnvelope,
 	DelegationCapabilityPlan,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-delegation";
 import type { KernelRouteDecision } from "./route-schema";
 import type { TediCapabilityCard } from "./tedi-capabilities";
 

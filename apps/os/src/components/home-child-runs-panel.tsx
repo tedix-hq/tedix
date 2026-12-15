@@ -1,7 +1,7 @@
 import type {
 	HomeChildRunTree,
 	HomeChildRunTreeNode,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-child-runs";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";

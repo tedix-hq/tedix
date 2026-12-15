@@ -5,7 +5,7 @@ import {
 	type KernelTurnWorkInput,
 } from "./turn-work-context";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
 import { readPendingWorkflowHint } from "@tedix/db/queries/kernel-run-lookups";
 import { toJsonRecord } from "@tedix/db/utils/json";
@@ -111,7 +111,7 @@ async function settleInterceptedTurn(
 		runtimeMetadata: { ...runtimeMetadata },
 		createdAt: completedAt,
 	});
-	const run: import("@tedix/api-contract/schemas/kernel-runtime").HomeRun = {
+	const run: import("@tedix/api-contract/schemas/kernel-runs").HomeRun = {
 		id: runId,
 		organizationId,
 		conversationId,

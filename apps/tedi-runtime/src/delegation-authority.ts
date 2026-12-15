@@ -3,7 +3,7 @@ import type { ExecutionSurface } from "@tedix/api-contract/schemas/execution-evi
 import {
 	type DelegationAuthorityEnvelope,
 	DelegationAuthorityEnvelopeSchema,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+} from "@tedix/api-contract/schemas/kernel-delegation";
 import { WEB_SEARCH_TOOL_NAME } from "@tedix/api-contract/schemas/web-search";
 import type { ToolSet } from "ai";
 import {

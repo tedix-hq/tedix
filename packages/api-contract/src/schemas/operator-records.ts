@@ -1,5 +1,5 @@
 import * as z from "zod";
-import type { DelegationCapabilityPlan } from "./kernel-runtime";
+import type { DelegationCapabilityPlan } from "./kernel-delegation";
 
 export const OPERATOR_RECORD_TOOLS = [
 	"read_operator_records",

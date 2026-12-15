@@ -1,4 +1,4 @@
-import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-delegation";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { isCodeModeResultHandle } from "@tedix/tedi-codemode-core/bounded-result";
 

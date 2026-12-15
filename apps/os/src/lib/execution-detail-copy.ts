@@ -1,7 +1,5 @@
-import type {
-	HomeChildRunStatus,
-	HomeRunTrace,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeChildRunStatus } from "@tedix/api-contract/schemas/kernel-child-runs";
+import type { HomeRunTrace } from "@tedix/api-contract/schemas/kernel-run-trace";
 
 import { sentenceCase } from "@/lib/format";
 

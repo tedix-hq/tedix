@@ -20,7 +20,7 @@ import {
 	Trash,
 	X,
 } from "@phosphor-icons/react";
-import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import {
 	useInfiniteQuery,
 	useMutation,

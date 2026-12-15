@@ -5,7 +5,7 @@ import {
 	preflightDelegationTools,
 	TOOL_SCHEMA_CHAR_CAP,
 } from "./delegation-preflight";
-import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-delegation";
 import {
 	buildCodeModeResultHandle,
 	readCodeModeResultPage,

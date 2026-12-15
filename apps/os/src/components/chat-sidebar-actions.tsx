@@ -37,7 +37,7 @@ import {
 	PushPinSlash,
 	Trash,
 } from "@phosphor-icons/react";
-import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { WorkspaceChatAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";

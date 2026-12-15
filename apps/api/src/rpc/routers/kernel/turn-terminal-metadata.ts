@@ -20,9 +20,9 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-certification";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { HarnessSubjectVersion } from "@tedix/api-contract/schemas/harness-version";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type {
 	HomePlan,
-	HomeRun,
 	KernelRuntimeEvent,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import { type KernelWriteApprovalDecision } from "@tedix/api-contract/utils/kernel-write-approval";

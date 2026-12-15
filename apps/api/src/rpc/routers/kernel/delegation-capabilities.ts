@@ -3,7 +3,7 @@ import { OPERATOR_RECORD_TOOLS } from "@tedix/api-contract/schemas/operator-reco
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
 import { withoutQuotedCommitSubjects } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { delegatedCloseoutProjects } from "@tedix/api-contract/utils/delegated-work-closeout";
-import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-delegation";
 import type { KernelRouteDecision } from "./route-schema";
 import type { TediCapabilityCard } from "./tedi-capabilities";
 

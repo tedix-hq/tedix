@@ -1,7 +1,7 @@
 /** Polling cadence constants and run-activity helpers for the chat thread. */
 import { isHomeRouteRetryable } from "@tedix/api-contract/utils/home-route-retry";
 import { useQuery } from "@tanstack/react-query";
-import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import { provisionalSendMessageId } from "@/lib/provisional-send";
 import { homeRunSetQueryOptions } from "@/lib/query-options/home";
 import { pollingBackoff } from "@/lib/polling-backoff";

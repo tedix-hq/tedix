@@ -5,7 +5,7 @@
  * fails closed when any prerequisite is unknown or unmet.
  */
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
-import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationCapabilityPlan } from "@tedix/api-contract/schemas/kernel-delegation";
 import {
 	decideAutonomousAction,
 	humanReservedActionClasses,

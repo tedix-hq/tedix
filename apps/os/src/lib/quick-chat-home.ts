@@ -1,8 +1,8 @@
+import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type {
 	EnqueueHomeMessageInput,
 	EnqueueHomeMessageOutput,
-	HomeMessage,
-	HomeRun,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
 

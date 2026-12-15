@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import type {
 	TediEntrustmentRow,
 	TediRoleAssignmentRow,

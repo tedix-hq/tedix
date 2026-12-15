@@ -10,7 +10,7 @@ import {
 	buildHomeChildRunTree,
 } from "../kernel/child-run-delegated-result";
 import { summarizeChildRuntimeEvents } from "../kernel/child-run-events";
-import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
 import { listHomeRunFinishedEvents } from "@tedix/db/queries/kernel-runtime-events";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
