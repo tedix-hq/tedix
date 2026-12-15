@@ -14,11 +14,8 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 import { z } from "zod";
 import { sendTransactionalEmail } from "./email";
-import {
-	isActive,
-	openOsShareSession,
-	recipientMayOpen,
-} from "./os-share-redemption";
+import { isActive, recipientMayOpen } from "./os-share-guest-access";
+import { openOsShareSession } from "./os-share-redemption";
 import { getOsOutput } from "../services/workspace-output-storage";
 
 type EmailEnv = Pick<

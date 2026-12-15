@@ -58,8 +58,8 @@ import {
 	handleOsShareRedemption,
 	handleOsShareSessionRead,
 	hashOsShareToken,
-	readOsSharedResource,
 } from "./os-share-redemption";
+import { readOsSharedResource } from "./os-share-resource-read";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

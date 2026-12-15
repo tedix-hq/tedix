@@ -59,15 +59,17 @@ import type {
 } from "@tedix/db/schema/os-shares";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import {
+	isActive,
+	linkWorkspaceId,
+	stoppedByPrivateWorkspace,
+} from "../../lib/os-share-guest-access";
+import {
 	generateOsSharePublicId,
 	generateOsShareToken,
 	hashOsShareToken,
-	isActive,
-	linkWorkspaceId,
 	osShareUrl,
-	stoppedByPrivateWorkspace,
-	workspaceShareSummary,
 } from "../../lib/os-share-redemption";
+import { workspaceShareSummary } from "../../lib/os-share-workspace-summary";
 import { requireOrgId } from "../org-scope";
 import {
 	AUTHZ,

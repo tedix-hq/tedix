@@ -24,13 +24,12 @@ import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 import {
 	type AuthorizeOsShareRecipient,
 	type IdentifyOsShareRecipient,
-	hashOsShareToken,
 	isActive,
-	readOsSharedResource,
 	recipientMayOpen,
 	shareableOutputRevision,
-	TOKEN_SHAPE,
-} from "./os-share-redemption";
+} from "./os-share-guest-access";
+import { hashOsShareToken, TOKEN_SHAPE } from "./os-share-redemption";
+import { readOsSharedResource } from "./os-share-resource-read";
 import {
 	readWorkspaceFileManifest,
 	streamWorkspaceFile,

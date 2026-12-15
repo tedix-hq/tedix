@@ -1,0 +1,303 @@
+/** The resource a Tedix OS share link shows: its output, app or workspace. */
+
+import type { OsShareRole } from "@tedix/api-contract/contracts/os-shares";
+import type { OrganizationGuestProfileRow } from "@tedix/db/queries/organizations";
+import {
+	getOsGadget,
+	getOsGadgetRevision,
+	listOsGadgets,
+} from "@tedix/db/queries/os-workspaces/gadgets";
+import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import type { DbQueryClient } from "@tedix/db/query-client";
+import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
+import { parseOutputContentWithImages } from "../services/os-output-assets";
+import { getOsOutputRevision } from "../services/os-workspace-outputs";
+import { getOsOutput } from "../services/workspace-output-storage";
+import {
+	activeWorkspaceResources,
+	appRunsForGuests,
+	effectiveRole,
+} from "./os-share-guest-access";
+import {
+	parseJson,
+	workspaceShareableFiles,
+} from "./os-share-workspace-summary";
+
+export function shareEnvelope(link: OsShareLinkRow) {
+	return {
+		id: link.id,
+		// Every link has one after the backfill migration; the viewer uses it to
+		// move an old `#token` link to its permanent `/s/<id>` address.
+		publicId: link.publicId ?? "",
+		access: link.access,
+		resourceType: link.resourceType,
+		role: link.role,
+		effectiveRole: effectiveRole(link),
+		revisionMode: link.revisionMode,
+		note: link.note,
+		expiresAt: link.expiresAt,
+		createdAt: link.createdAt,
+		createdByKind: link.createdByKind,
+		policyReason: link.policyReason,
+		policyRestrictedAt: link.policyRestrictedAt,
+	};
+}
+
+function exposedManifest(manifest: string, role: OsShareRole) {
+	const parsed = JSON.parse(manifest) as {
+		entry?: unknown;
+		capabilities?: unknown;
+		skillSlug?: unknown;
+		notes?: unknown;
+		navigation?: { workspaceDefault?: unknown };
+	};
+	if (role === "build") return parsed;
+	return {
+		entry: typeof parsed.entry === "string" ? parsed.entry : "",
+		...(parsed.navigation?.workspaceDefault === true
+			? { navigation: { workspaceDefault: true } }
+			: {}),
+	};
+}
+
+async function readGadget(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+	role: OsShareRole,
+) {
+	const gadget = await getOsGadget(db, {
+		organizationId: link.organizationId,
+		gadgetId: link.resourceId,
+	});
+	if (!gadget || gadget.status !== "active") return null;
+	const revisionId =
+		link.revisionMode === "pinned"
+			? link.pinnedRevisionId
+			: gadget.currentRevisionId;
+	const revision = revisionId
+		? await getOsGadgetRevision(db, {
+				organizationId: link.organizationId,
+				revisionId,
+			})
+		: null;
+	if (!revision || revision.gadgetId !== gadget.id) return null;
+	return {
+		type: "gadget" as const,
+		gadget: {
+			id: gadget.id,
+			workspaceId: gadget.workspaceId,
+			name: gadget.name,
+			description: gadget.description,
+			createdByKind: gadget.createdByKind,
+		},
+		revision: {
+			id: revision.id,
+			revision: revision.revision,
+			manifest: exposedManifest(revision.manifest, role),
+			createdAt: revision.createdAt,
+		},
+		openPath:
+			role === "build"
+				? `/canvas?workspace=${encodeURIComponent(gadget.workspaceId)}`
+				: null,
+	};
+}
+
+type WorkspaceSnapshot = {
+	workspace: unknown;
+	gadgets: Array<{
+		id: string;
+		name: string;
+		description: string | null;
+		revision: null | {
+			id: string;
+			revision: number;
+			manifest: Record<string, unknown>;
+		};
+	}>;
+};
+
+/**
+ * A workspace as its link shows it: its apps, each saying whether it opens
+ * for a visitor without an account, and, for a living link, the documents,
+ * sheets and slides that hold no data from connected accounts. Connected
+ * data sources are never listed. A pinned link froze its apps only.
+ */
+async function readWorkspace(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+	role: OsShareRole,
+) {
+	const workspace = await getOsWorkspace(db, {
+		organizationId: link.organizationId,
+		workspaceId: link.resourceId,
+	});
+	if (!workspace || workspace.status !== "active") return null;
+	const scope = {
+		organizationId: link.organizationId,
+		workspaceId: workspace.id,
+	};
+	let snapshot: WorkspaceSnapshot;
+	if (link.revisionMode === "pinned") {
+		if (!link.pinnedSnapshot) return null;
+		snapshot = JSON.parse(link.pinnedSnapshot) as WorkspaceSnapshot;
+	} else {
+		const gadgets = await listOsGadgets(db, link.organizationId, {
+			workspaceId: workspace.id,
+			status: "active",
+			limit: 200,
+		});
+		snapshot = {
+			workspace: {
+				id: workspace.id,
+				name: workspace.name,
+				description: workspace.description,
+				sourceBlueprintId: workspace.sourceBlueprintId,
+				sourceBlueprintRevisionNumber: workspace.sourceBlueprintRevisionNumber,
+				createdByKind: workspace.createdByKind,
+			},
+			gadgets: await Promise.all(
+				gadgets.map(async (gadget) => {
+					const revision = gadget.currentRevisionId
+						? await getOsGadgetRevision(db, {
+								organizationId: link.organizationId,
+								revisionId: gadget.currentRevisionId,
+							})
+						: null;
+					return {
+						id: gadget.id,
+						name: gadget.name,
+						description: gadget.description,
+						revision: revision
+							? {
+									id: revision.id,
+									revision: revision.revision,
+									manifest: parseJson(revision.manifest) as Record<
+										string,
+										unknown
+									>,
+								}
+							: null,
+					};
+				}),
+			),
+		};
+	}
+	const [resources, files] = await Promise.all([
+		activeWorkspaceResources(db, scope),
+		link.revisionMode === "pinned"
+			? { files: [], hiddenCount: 0 }
+			: workspaceShareableFiles(db, scope),
+	]);
+	const gadgets = await Promise.all(
+		snapshot.gadgets.map(async (gadget) => ({
+			...gadget,
+			opensWithoutSignIn:
+				role === "use" && gadget.revision
+					? await appRunsForGuests(
+							db,
+							scope,
+							gadget.revision.manifest,
+							resources,
+						)
+					: false,
+			revision: gadget.revision
+				? {
+						...gadget.revision,
+						manifest: exposedManifest(
+							JSON.stringify(gadget.revision.manifest),
+							role,
+						),
+					}
+				: null,
+		})),
+	);
+	return {
+		type: "workspace" as const,
+		workspace: snapshot.workspace,
+		gadgets,
+		files: files.files,
+		hiddenFileCount: files.hiddenCount,
+		openPath:
+			role === "build"
+				? `/canvas?workspace=${encodeURIComponent(workspace.id)}`
+				: null,
+	};
+}
+
+/**
+ * `knownRevisionId` is the revision an open page already shows: when it is
+ * still the one the link opens, its body (with every embedded image) is not
+ * read and sent again; the answer says `unchanged` instead.
+ */
+async function readOutput(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+	knownRevisionId?: string,
+) {
+	const output = await getOsOutput(db, {
+		organizationId: link.organizationId,
+		outputId: link.resourceId,
+	});
+	if (!output || output.status !== "active") return null;
+	const revisionId =
+		link.revisionMode === "pinned"
+			? link.pinnedRevisionId
+			: output.currentRevisionId;
+	const revision = revisionId
+		? await getOsOutputRevision(db, {
+				organizationId: link.organizationId,
+				revisionId,
+			})
+		: null;
+	if (!revision || revision.outputId !== output.id) return null;
+	return {
+		type: "output" as const,
+		output: {
+			id: output.id,
+			workspaceId: output.workspaceId,
+			title: output.title,
+			kind: output.kind,
+			createdByKind: output.createdByKind,
+		},
+		revision: {
+			id: revision.id,
+			revision: revision.revision,
+			...(knownRevisionId === revision.id
+				? { unchanged: true as const }
+				: { content: await parseOutputContentWithImages(revision) }),
+			createdAt: revision.createdAt,
+		},
+		openPath: null,
+	};
+}
+
+export async function readOsSharedResource(
+	db: DbQueryClient,
+	link: OsShareLinkRow,
+	knownRevisionId?: string,
+) {
+	const role = effectiveRole(link);
+	if (link.resourceType === "output")
+		return readOutput(db, link, knownRevisionId);
+	if (link.resourceType === "gadget") return readGadget(db, link, role);
+	return readWorkspace(db, link, role);
+}
+
+/**
+ * The organization's own wording for the guest bar: only `share_*` keys of its
+ * published copy overrides leave the record, so a guest never reads the rest
+ * of the visitor configuration.
+ */
+export function guestCopyOverrides(
+	translations: OrganizationGuestProfileRow["translations"],
+): Record<string, Record<string, string>> {
+	const copy: Record<string, Record<string, string>> = {};
+	for (const [locale, entries] of Object.entries(translations ?? {})) {
+		if (!entries || typeof entries !== "object") continue;
+		for (const [key, value] of Object.entries(entries))
+			if (key.startsWith("share_") && typeof value === "string")
+				(copy[locale] ??= {})[key] = value;
+	}
+	return copy;
+}

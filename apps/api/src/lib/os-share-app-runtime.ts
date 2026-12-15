@@ -76,14 +76,13 @@ import {
 	effectiveRole,
 	guestAppRefusal,
 	guestAppRevisionId,
-	hashOsShareToken,
 	isActive,
 	shareableOutputRevision,
 	stoppedByPrivateWorkspace,
-	TOKEN_SHAPE,
 	workspaceLinkAdmitsGuest,
 	workspaceLinkAppRevisionId,
-} from "./os-share-redemption";
+} from "./os-share-guest-access";
+import { hashOsShareToken, TOKEN_SHAPE } from "./os-share-redemption";
 
 export const SHARE_SESSION_PRINCIPAL_KIND = "share_session";
 const GUEST_ROLE = "use" as const;
