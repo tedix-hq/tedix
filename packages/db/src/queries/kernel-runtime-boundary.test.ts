@@ -421,6 +421,25 @@ function queryPlan(sqlite: DatabaseSync, statement: string): string {
 }
 
 describe("run-scoped runtime event reads under production statistics", () => {
+	it("gets the latest event of one kind without sorting timestamp ties", async () => {
+		const { db, sqlite } = fixture();
+		seedProductionRuntimeEventStatistics(sqlite);
+		const statements = captureStatements(sqlite);
+		await listTediRuntimeEventsForRouter(db, {
+			organizationId: "org-1",
+			tediId: "tedi-1",
+			runId: "run-1",
+			kind: "run.started",
+			order: "desc",
+			limit: 1,
+		});
+		const plan = queryPlan(sqlite, statements.at(-1)!);
+		expect(plan).toContain(
+			"USING INDEX idx_tedi_runtime_events_org_run_kind_cursor (organization_id=? AND tedi_id=? AND run_id=? AND kind=?)",
+		);
+		expect(plan).not.toContain("TEMP B-TREE");
+	});
+
 	it("keeps the context-wake receipt read on the run index", async () => {
 		const { db, sqlite } = fixture();
 		seedProductionRuntimeEventStatistics(sqlite);

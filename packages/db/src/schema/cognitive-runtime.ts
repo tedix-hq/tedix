@@ -222,6 +222,14 @@ export const tediRuntimeEvents = sqliteTable(
 			table.kind,
 			table.createdAt,
 		),
+		index("idx_tedi_runtime_events_org_run_kind_cursor").on(
+			table.organizationId,
+			table.tediId,
+			table.runId,
+			table.kind,
+			table.createdAt,
+			table.id,
+		),
 		index("idx_tedi_runtime_events_kind_created").on(
 			table.tediId,
 			table.kind,

@@ -2488,6 +2488,10 @@
 		{
 			"name": "20261214231408_legacy-settings-cutover/migration.sql",
 			"sha256": "030ce48355c1b5506bdd808c33bbd91b5f44d8e87ba5d71a5adae1e758fdb4d9"
+		},
+		{
+			"name": "20261215035645_tedi_runtime_event_run_cursor/migration.sql",
+			"sha256": "5ed9f333d64ea6d036a6dbb47abdc020072a3553e8f98bdc89f5ee2d72871710"
 		}
 	]
 }

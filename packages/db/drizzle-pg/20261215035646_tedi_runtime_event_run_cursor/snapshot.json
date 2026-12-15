@@ -1,0 +1,94 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "26ef7788-cd62-41ed-9ad0-ec49b2649698",
+	"prevIds": ["8d0a347f-0d97-4dca-a99f-b17897fa2b6d"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_runtime_events",
+				"idx_tedi_runtime_events_org_run_kind_cursor"
+			],
+			"writes": [
+				"s|idx|public.idx_tedi_runtime_events_org_run_kind_cursor",
+				"n|idx|public.idx_tedi_runtime_events_org_run_kind_cursor",
+				"e|idx|public.idx_tedi_runtime_events_org_run_kind_cursor",
+				"n|rel|public.idx_tedi_runtime_events_org_run_kind_cursor"
+			],
+			"reads": [
+				"n|tbl|public.tedi_runtime_events",
+				"n|sch|public",
+				"n|col|public.tedi_runtime_events.organization_id",
+				"n|col|public.tedi_runtime_events.tedi_id",
+				"n|col|public.tedi_runtime_events.run_id",
+				"n|col|public.tedi_runtime_events.kind",
+				"n|col|public.tedi_runtime_events.created_at",
+				"n|col|public.tedi_runtime_events.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_runtime_events",
+				"name": "idx_tedi_runtime_events_org_run_kind_cursor",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "tedi_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "run_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "kind",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

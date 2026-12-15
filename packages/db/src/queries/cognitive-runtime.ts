@@ -369,7 +369,9 @@ export async function listTediRuntimeEventsForRouter(
 	// LIMIT dominate the estimate. Pin the selective prefix for scoped reads.
 	let source: typeof tediRuntimeEvents | SQL = tediRuntimeEvents;
 	if (coreStore(db) === "d1") {
-		if (input.runId || input.runIds) {
+		if (input.runId && input.kind && input.order) {
+			source = sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_org_run_kind_cursor`;
+		} else if (input.runId || input.runIds) {
 			source =
 				input.kind || (input.kinds && !input.order)
 					? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_kind_created`
