@@ -87,23 +87,6 @@ describe("runtime submissions", () => {
 		expect(sub.status).toBe("admitted");
 	});
 
-	it("returns the existing submission by id on conflict (idempotent re-admit)", async () => {
-		const db = makeDb({
-			insert: [[]],
-			select: [
-				[{ id: "sub:run-1", status: "running", organizationId: "org-1" }],
-			],
-		});
-		const sub = await admitSubmission(db, {
-			id: "sub:run-1",
-			organizationId: "org-1",
-			subjectKind: "kernel",
-			subjectId: "kernel:org-1",
-			sourceKind: "home",
-		});
-		expect(sub.id).toBe("sub:run-1");
-	});
-
 	it("starts an attempt and marks the submission running", async () => {
 		const db = makeDb({
 			select: [
@@ -134,40 +117,6 @@ describe("runtime submissions", () => {
 		});
 		expect(result.attempt?.attemptNo).toBe(1);
 		expect(result.submission?.status).toBe("running");
-	});
-
-	it("settles a submission exactly once (reserve→finalize)", async () => {
-		const db = makeDb({
-			select: [
-				// settle #1: pre-read → non-terminal (running) so it reserves
-				[{ id: "sub-1", status: "running", currentAttemptId: "att-1" }],
-				// settle #2: pre-read → already terminal, short-circuits to no-op
-				[{ id: "sub-1", status: "settled", currentAttemptId: "att-1" }],
-			],
-			update: [
-				// settle #1 Step A: reserve CAS wins
-				[{ id: "sub-1", status: "reserved", currentAttemptId: "att-1" }],
-				// settle #1 Step B: finalize CAS commits the terminal transition
-				[{ id: "sub-1", status: "settled", currentAttemptId: "att-1" }],
-				// settle #1: attempt finalize (no row consumed by callers)
-				[{ id: "att-1", status: "settled" }],
-			],
-		});
-		const first = await settleSubmission(db, {
-			submissionId: "sub-1",
-			organizationId: "org-1",
-			outcome: "settled",
-			attemptId: "att-1",
-		});
-		expect(first.settled).toBe(true);
-
-		const second = await settleSubmission(db, {
-			submissionId: "sub-1",
-			organizationId: "org-1",
-			outcome: "settled",
-			attemptId: "att-1",
-		});
-		expect(second.settled).toBe(false);
 	});
 
 	it("refuses to settle a newer workflow restart epoch from a stale reconciler", async () => {
@@ -279,17 +228,26 @@ describe("runtime submissions — exactly-once guards (real sqlite)", () => {
 	it("settles exactly once: a duplicate settle is a no-op and never re-stamps", async () => {
 		const db = realDb();
 		const sub = await admitSubmission(db, { id: "sub:run-1", ...base });
-		await startAttempt(db, { submissionId: sub.id, organizationId: "org-1" });
+		const { attempt } = await startAttempt(db, {
+			submissionId: sub.id,
+			organizationId: "org-1",
+		});
 
+		// A normal settle completes in one call (reserve→finalize); the terminal
+		// row carries the reservedOutcome stamped during the reserve step.
 		const first = await settleSubmission(db, {
 			submissionId: sub.id,
 			organizationId: "org-1",
-			outcome: "settled",
+			outcome: "canceled",
+			attemptId: attempt?.id,
 		});
 		expect(first.settled).toBe(true);
-		expect(first.submission?.status).toBe("settled");
+		expect(first.submission?.status).toBe("canceled");
 		const settledRow = await getSubmissionById(db, sub.id, "org-1");
 		expect(settledRow?.settledAt).toBeTruthy();
+		expect(
+			(settledRow?.metadata as Record<string, unknown> | null)?.reservedOutcome,
+		).toBe("canceled");
 
 		// Second settle with a DIFFERENT outcome: the status guard matches no
 		// non-terminal row, so it must be inert and must not overwrite the row.
@@ -299,8 +257,16 @@ describe("runtime submissions — exactly-once guards (real sqlite)", () => {
 			outcome: "failed",
 		});
 		expect(second.settled).toBe(false);
+		// A same-outcome duplicate (even fenced by the owning attempt) is inert too.
+		const third = await settleSubmission(db, {
+			submissionId: sub.id,
+			organizationId: "org-1",
+			outcome: "canceled",
+			attemptId: attempt?.id,
+		});
+		expect(third.settled).toBe(false);
 		const afterRow = await getSubmissionById(db, sub.id, "org-1");
-		expect(afterRow?.status).toBe("settled");
+		expect(afterRow?.status).toBe("canceled");
 		expect(afterRow?.settledAt).toBe(settledRow?.settledAt);
 	});
 
@@ -366,25 +332,6 @@ describe("runtime submissions — exactly-once guards (real sqlite)", () => {
 			new Date().toISOString(),
 		);
 		expect(afterPending.map((p) => p.id)).not.toContain(sub.id);
-	});
-
-	it("records reservedOutcome on the reserve step so a sweep can finalize", async () => {
-		const db = realDb();
-		const sub = await admitSubmission(db, { id: "sub:run-r2", ...base });
-		await startAttempt(db, { submissionId: sub.id, organizationId: "org-1" });
-		// A normal end-to-end settle still completes in one call (reserve+finalize),
-		// and the terminal row carries the reservedOutcome stamped during Step A.
-		const res = await settleSubmission(db, {
-			submissionId: sub.id,
-			organizationId: "org-1",
-			outcome: "canceled",
-		});
-		expect(res.settled).toBe(true);
-		const row = await getSubmissionById(db, sub.id, "org-1");
-		expect(row?.status).toBe("canceled");
-		expect(
-			(row?.metadata as Record<string, unknown> | null)?.reservedOutcome,
-		).toBe("canceled");
 	});
 
 	it("does not resurrect a terminal submission via a late startAttempt", async () => {
@@ -596,13 +543,18 @@ describe("runtime submissions — exactly-once guards (real sqlite)", () => {
 		expect(recovered.submission?.currentAttemptId).toBe(recovered.attempt?.id);
 	});
 
-	it("is idempotent on the deterministic id (re-admit returns the same row)", async () => {
+	it("is idempotent on the deterministic id (re-admit returns the existing row, even once running)", async () => {
 		const db = realDb();
 		const a = await admitSubmission(db, { id: "sub:run-3", ...base });
 		const b = await admitSubmission(db, { id: "sub:run-3", ...base });
 		expect(b.id).toBe(a.id);
 		const row = await getSubmissionById(db, "sub:run-3", "org-1");
 		expect(row?.id).toBe("sub:run-3");
+
+		await startAttempt(db, { submissionId: a.id, organizationId: "org-1" });
+		const c = await admitSubmission(db, { id: "sub:run-3", ...base });
+		expect(c.id).toBe("sub:run-3");
+		expect(c.status).toBe("running");
 	});
 
 	it("assigns monotonic attempt numbers under the unique (submission, attemptNo) index", async () => {
