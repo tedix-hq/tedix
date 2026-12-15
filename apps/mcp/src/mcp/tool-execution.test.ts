@@ -381,6 +381,13 @@ describe("Work tool handler errors", () => {
 			},
 		});
 		expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
+		expect(trackSpy).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				success: false,
+				errorCode: "OUTPUT_SCHEMA_MISMATCH",
+			}),
+		);
 	});
 });
 

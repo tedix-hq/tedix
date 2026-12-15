@@ -277,6 +277,17 @@ export async function executeTool(
 			typeof securityMeta === "object" && securityMeta !== null
 				? (securityMeta as Record<string, string | number | boolean>)
 				: null;
+		const toolError = result._meta?.["tedix/error"];
+		const toolErrorCode =
+			typeof toolError === "object" && toolError !== null
+				? (toolError as { code?: unknown }).code
+				: undefined;
+		const resultErrorCode =
+			typeof security?.denialReason === "string"
+				? security.denialReason
+				: typeof toolErrorCode === "string"
+					? toolErrorCode
+					: undefined;
 		const event: McpEvent = {
 			...baseEvent,
 			success: !result.isError,
@@ -293,10 +304,7 @@ export async function executeTool(
 					...security,
 				},
 			}),
-			...(result.isError &&
-				typeof security?.denialReason === "string" && {
-					errorCode: security.denialReason,
-				}),
+			...(result.isError && resultErrorCode && { errorCode: resultErrorCode }),
 		} as McpEvent;
 		trackMcpEvent(agent.env, event);
 		emitMcpAuditEvent(agent.env, event, waitUntil);
