@@ -7,8 +7,10 @@ import {
 import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/work-cost-queries";
 import { grantLaneAttempt } from "@tedix/db/queries/work-items/lane-attempt-grants";
 import { isOrganizationOwnerLeadAgent } from "@tedix/db/queries/work-items/delegated-approvals";
+import { getProjectById } from "@tedix/db/queries/projects";
 import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
 import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/work-review-policy";
+import { tediAttemptGrantRefusal } from "./attempt-grant-policy";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
 import {
 	normalizeNativeStewardCloseoutInput,
@@ -399,19 +401,32 @@ export const grantLaneAttemptProcedure = authOs
 					ErrorCodes.FORBIDDEN,
 					"This tedi's tool policy does not allow Work decisions",
 				);
-			requireAccountableOwner = !hasScope(
-				context.tediScopes ?? [],
-				"mcp:work.admin",
-			);
-			if (
-				requireAccountableOwner &&
-				(workItem.accountableOwnerType !== "tedi" ||
-					workItem.accountableOwnerId !== tedi.id)
-			)
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Only the Work owner or a tedi with Work admin scope can act on this hold",
+			if (tedi.toolPolicy.workAttemptGrant !== undefined) {
+				// A person enabled the grant policy: it alone decides which Work
+				// this tedi may re-arm, and it never reaches high risk Work.
+				const refusal = tediAttemptGrantRefusal(
+					tedi,
+					workItem,
+					workItem.projectId
+						? await getProjectById(context.db, workItem.projectId)
+						: null,
 				);
+				if (refusal) throw createError(ErrorCodes.FORBIDDEN, refusal);
+			} else {
+				requireAccountableOwner = !hasScope(
+					context.tediScopes ?? [],
+					"mcp:work.admin",
+				);
+				if (
+					requireAccountableOwner &&
+					(workItem.accountableOwnerType !== "tedi" ||
+						workItem.accountableOwnerId !== tedi.id)
+				)
+					throw createError(
+						ErrorCodes.FORBIDDEN,
+						"Only the Work owner or a tedi with Work admin scope can act on this hold",
+					);
+			}
 			actor = { type: "tedi", id: tedi.id };
 		} else if (failureLimit) {
 			const member = await verifiedActiveUserMembership(

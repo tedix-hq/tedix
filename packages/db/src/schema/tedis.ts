@@ -98,6 +98,7 @@ export interface ToolPolicy {
 	github?: "always-allow" | "always-approve";
 	deploy?: "always-allow" | "always-approve";
 	delegatedWork?: "read" | "write";
+	workAttemptGrant?: "low-medium-coding";
 }
 
 export type BrowserSessionPolicy =

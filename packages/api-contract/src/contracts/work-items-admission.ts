@@ -236,7 +236,7 @@ export const workItemAdmissionProcedures = {
 			path: "/{id}/lane-attempt-grants",
 			summary: "Grant one extra lane Attempt",
 			description:
-				"The accountable human owner can grant one more run at the lane failure limit by supplying the current Work version. A tedi whose tool policy a person set to delegated Work writes can do the same under its own identity, as the Work's accountable owner or with the mcp:work.admin scope. An organization owner or admin can also replace a failed, rejected or expired Attempt on open Work once. The organization's designated LEAD can grant a retry on accepted coding Work for another executor's Attempt. The grant records the actor, agent session when present, and reason.",
+				"The accountable human owner can grant one more run at the lane failure limit by supplying the current Work version. A tedi whose tool policy a person set to delegated Work writes can do the same under its own identity, as the Work's accountable owner or with the mcp:work.admin scope. A tedi whose tool policy a person set to workAttemptGrant low-medium-coding can instead act on accepted low or medium risk coding Work that needs no special authority, in a project it leads or on Work it stewards. An organization owner or admin can also replace a failed, rejected or expired Attempt on open Work once. The organization's designated LEAD can grant a retry on accepted coding Work for another executor's Attempt. The grant records the actor, agent session when present, and reason.",
 		})
 		.input(LaneAttemptGrantInputSchema)
 		.output(LaneAttemptGrantSchema),

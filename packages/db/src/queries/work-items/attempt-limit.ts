@@ -133,7 +133,7 @@ export function laneRetryBackoff(db: object, now: string) {
 			SELECT 1 FROM work_events AS retry_grant
 			WHERE retry_grant.org_id = ${items.orgId} AND retry_grant.work_item_id = ${items.id}
 			AND retry_grant.attempt_id = ${laneLatestTaskFailure(db)}
-			AND retry_grant.event_type = 'lane.attempt_granted' AND retry_grant.actor_type = 'user'
+			AND retry_grant.event_type = 'lane.attempt_granted' AND retry_grant.actor_type IN ('user', 'tedi')
 			AND ${laneRetryVersionMatches(db, jsonRead(db, sql`retry_grant.payload`, ["workItemVersion"], "number"))}
 		))
 		THEN 'Lane retry backoff is active after an Attempt failed (' || retry.cause || ').' END

@@ -49,6 +49,12 @@ export const ToolPolicySchema = z.object({
 	 * keeps delegated runs to Work reads.
 	 */
 	delegatedWork: z.enum(["read", "write"]).optional(),
+	/**
+	 * `low-medium-coding` lets this tedi grant one more run on a held coding
+	 * Work Item of low or medium risk in a project it leads or stewards, with a
+	 * reason. Unset keeps it off. Only a person can set it.
+	 */
+	workAttemptGrant: z.enum(["low-medium-coding"]).optional(),
 });
 export type ToolPolicy = z.infer<typeof ToolPolicySchema>;
 

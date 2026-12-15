@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
 	readiness: vi.fn(),
 	preview: vi.fn(),
 	grant: vi.fn(),
+	project: vi.fn(),
 }));
 
 vi.mock("./policy-helpers", async (importOriginal) => ({
@@ -88,6 +89,10 @@ vi.mock(
 		grantLaneAttempt: mocks.grant,
 	}),
 );
+vi.mock("@tedix/db/queries/projects", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/projects")>()),
+	getProjectById: mocks.project,
+}));
 vi.mock("@tedix/db/queries/work-items/readiness", () => ({
 	deriveWorkItemReadiness: mocks.readiness,
 	readWorkItemReadiness: async () => ({
@@ -645,6 +650,68 @@ describe("grantLaneAttempt", () => {
 				actor: { type: "tedi", id: "tedi-cto" },
 				requireFailureLimit: true,
 				requireAccountableOwner: false,
+			}),
+		);
+	});
+
+	it("lets a tedi with the grant policy act only on low or medium risk coding Work in a project it leads", async () => {
+		const cto = {
+			tediId: "tedi-cto",
+			authType: "service-binding",
+			tediScopes: ["mcp:work.write"],
+		} as Partial<BaseContext>;
+		const tedi = {
+			id: "tedi-cto",
+			toolPolicy: {
+				delegatedWork: "write",
+				workAttemptGrant: "low-medium-coding",
+			},
+		};
+		const held = {
+			...workItem,
+			projectId: "project-1",
+			disposition: "accepted",
+			workKind: "coding",
+			riskLevel: "low",
+			requiredAuthorities: [],
+			metadata: {},
+			stewardType: null,
+			stewardId: null,
+		};
+		mocks.project.mockResolvedValue({
+			status: "active",
+			leadTediId: "tedi-cto",
+		});
+		mocks.tediAccess.mockResolvedValue(tedi);
+		mocks.access.mockResolvedValueOnce({ ...held, riskLevel: "high" });
+		await expect(grant(cto, workItem.version)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		mocks.access.mockResolvedValueOnce({
+			...held,
+			requiredAuthorities: ["money"],
+		});
+		await expect(grant(cto, workItem.version)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		mocks.project.mockResolvedValueOnce({
+			status: "active",
+			leadTediId: "other-tedi",
+		});
+		mocks.access.mockResolvedValueOnce(held);
+		await expect(grant(cto, workItem.version)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(mocks.grant).not.toHaveBeenCalled();
+		mocks.access.mockResolvedValueOnce(held);
+		await grant(cto, workItem.version);
+		expect(mocks.grant).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({
+				actor: { type: "tedi", id: "tedi-cto" },
+				requireFailureLimit: true,
+				requireAccountableOwner: false,
+				reason: "Wasted rerun",
 			}),
 		);
 	});
