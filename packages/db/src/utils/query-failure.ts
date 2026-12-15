@@ -6,6 +6,8 @@ const logger = createLogger<{
 	dbMessage: string;
 	sqlState: string;
 	dbCode: string;
+	errorName: string;
+	driverCode: string;
 	parameter: number;
 	column: string;
 	elapsedMs: number;
@@ -44,14 +46,37 @@ const D1_INFRA_ERROR =
 const HYPERDRIVE_ERROR =
 	/^(?:Internal error\.?|Failed to acquire a connection from the pool\.?|Timed out while waiting for an open slot in the pool\.?|Server connection attempt failed: [a-z_]+)$/i;
 const DB_IDENTIFIER = /^[a-z_][\w$.]{0,127}$/i;
+// Fixed postgres.js, Hyperdrive socket and Node network codes; their values carry no data.
+const DRIVER_CODES = new Set([
+	"CONNECTION_CLOSED",
+	"CONNECTION_ENDED",
+	"CONNECTION_DESTROYED",
+	"CONNECT_TIMEOUT",
+	"MAX_PARAMETERS_EXCEEDED",
+	"SASL_SIGNATURE_MISMATCH",
+	"AUTH_TYPE_NOT_IMPLEMENTED",
+	"MESSAGE_NOT_SUPPORTED",
+	"ECONNRESET",
+	"ECONNREFUSED",
+	"ETIMEDOUT",
+	"ENOTFOUND",
+	"EAI_AGAIN",
+]);
+const ERROR_NAME = /^[A-Za-z_$][\w$]{0,63}$/;
 const PG_POOL_WAIT_TIMEOUT = "timeout exceeded when trying to connect";
 const PG_CONNECT_TIMEOUT = "Connection terminated due to connection timeout";
 
 function diagnostics(error: unknown, timedOut: boolean) {
 	if (timedOut) return { dbMessage: "D1 identity read timed out" };
 	let d1: { dbMessage: string; dbCode?: string } | undefined;
+	let driver: { errorName?: string; driverCode: string } | undefined;
+	let errorName: string | undefined;
 	for (const cause of causes(error)) {
 		const { code, message, column, where } = cause;
+		const name = ERROR_NAME.test(cause.name) ? cause.name : undefined;
+		errorName = name ?? errorName;
+		if (!driver && typeof code === "string" && DRIVER_CODES.has(code))
+			driver = { errorName: name, driverCode: code };
 		if (typeof message !== "string") continue;
 		// pg-pool's own wait timeout: the query never reached Postgres.
 		if (message === PG_POOL_WAIT_TIMEOUT)
@@ -105,7 +130,14 @@ function diagnostics(error: unknown, timedOut: boolean) {
 			d1 = { dbMessage: "D1 error message omitted", dbCode: driverCode[1] };
 		}
 	}
-	return d1 ?? { dbMessage: "Database error message omitted" };
+	// The raw message of an unrecognized error may echo data; name its class instead.
+	return (
+		d1 ?? {
+			dbMessage: "Database error message omitted",
+			errorName: driver?.errorName ?? errorName,
+			driverCode: driver?.driverCode,
+		}
+	);
 }
 
 // Keep plain double-quoted identifiers (Drizzle quotes every table and column)

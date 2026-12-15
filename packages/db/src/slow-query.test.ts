@@ -94,6 +94,29 @@ describe("slow D1 observation", () => {
 		expect(JSON.stringify(log.mock.calls)).not.toContain("private-id");
 	});
 
+	it("names a postgres.js connection error by class and driver code without its message", () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		class PostgresError extends Error {
+			override name = "PostgresError";
+		}
+		const error = Object.assign(
+			new PostgresError("write CONNECTION_CLOSED private-host:5432"),
+			{ code: "CONNECTION_CLOSED" },
+		);
+		logQueryFailure(
+			new Error("Failed query: private", { cause: error }),
+			"postgres.query",
+		);
+		expect(log).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				dbMessage: "Database error message omitted",
+				errorName: "PostgresError",
+				driverCode: "CONNECTION_CLOSED",
+			}),
+		);
+		expect(JSON.stringify(log.mock.calls)).not.toContain("private");
+	});
+
 	it.each(["all", "run", "raw", "first"] as const)(
 		"preserves %s results and omits values",
 		async (method) => {
