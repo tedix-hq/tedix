@@ -153,12 +153,15 @@ or admin of the organization.
 | `tedix audit change <id>` | Shows one change record, looked up in the same 30-day range unless you set `--since` and `--until`.                                                                                                 |
 | `tedix audit activity`    | Gives a readable review of recent agent activity: who acted, on whose behalf, which tools ran and what was refused. It covers the last 24 hours unless you set `--since`.                           |
 
-`search` and `export` take these filters, which match exactly like the
-filters on the page:
+`search` and `export` take these filters:
 
 - `--actor <id>`, `--action <name>`, `--resource-type <type>` and
-  `--resource-id <id>`.
+  `--resource-id <id>`, which match exactly like the filters on the page.
 - `--since` and `--until`, each a day (`YYYY-MM-DD`) or an exact ISO time.
+  In every `tedix audit` command, unlike the page, a day means midnight UTC
+  at the start of that day, so `--until 2026-11-30` stops when November 30
+  begins. To include a whole last day, set `--until` to its last moment,
+  such as `2026-11-30T23:59:59.999Z`.
 
 `changes` also takes `--resource <r>`, `--actor <id>`, `--subject <work item
 id>`, `--limit` from 1 to 200 and `--cursor <n>`, the number the previous
@@ -170,11 +173,11 @@ can read.
 For example:
 
 ```sh
-# Approvals requested in November, one page at a time
-tedix audit search --action approval.requested --since 2026-11-01 --until 2026-11-30
+# Approvals requested in November (UTC), one page at a time
+tedix audit search --action approval.requested --since 2026-11-01 --until 2026-11-30T23:59:59.999Z
 
 # A spreadsheet of the review period
-tedix audit export --since 2026-11-01 --until 2026-11-30 --format csv -o audit-november.csv
+tedix audit export --since 2026-11-01 --until 2026-11-30T23:59:59.999Z --format csv -o audit-november.csv
 
 # Tool calls about one Work Item
 tedix audit changes --subject <work item id>
