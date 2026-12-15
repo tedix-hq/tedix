@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/runner-policy";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 
 const api = vi.hoisted(() => ({
@@ -26,6 +27,7 @@ vi.mock("@/lib/api", () => {
 });
 
 const { CodingModelsApp } = await import("./coding-models-app");
+const { UsageTab } = await import("./coding-models-usage-tab");
 const { ProviderKeyDialog } = await import("./provider-key-dialog");
 const { ProviderGatewayDialog } = await import("./provider-gateway-dialog");
 
@@ -471,6 +473,47 @@ it("does not save a listed model and keeps a new id until the save succeeds", as
 		history.replaceState(null, "", previousUrl);
 		vi.unstubAllGlobals();
 	}
+});
+
+it("shows thousands separators for call counts on the Usage tab", () => {
+	const host = document.createElement("div");
+	host.innerHTML = renderToStaticMarkup(
+		<UsageTab
+			provider={{
+				name: "Example provider",
+				kind: "api_key",
+				enabled: true,
+				billing: "Your own key",
+				apiKey: { vendor: "anthropic", secretRef: "EXAMPLE_KEY" },
+				efforts: [],
+				models: {},
+			}}
+			live={undefined}
+			spend={{
+				costUsd: 3,
+				calls: 12345,
+				lastSuccessAt: null,
+				lastErrorAt: null,
+				lastErrorModel: null,
+				daily: [{ day: "2026-12-01", costUsd: 1, calls: 11000 }],
+				models: [{ model: "example", tokens: 20000, calls: 12000, costUsd: 2 }],
+			}}
+			spendState={{
+				isPending: false,
+				isError: false,
+				isFetching: false,
+				refetch: vi.fn(),
+			}}
+		/>,
+	);
+
+	expect(host.textContent).toContain("12,345");
+	expect(host.querySelector("tbody tr")?.children[2]?.textContent).toBe(
+		"12,000",
+	);
+	expect(
+		host.querySelector('[role="img"] [title]')?.getAttribute("title"),
+	).toBe("2026-12-01: $1.00, 11,000 calls");
 });
 
 it("retries the Usage tab when the spend read fails", async () => {

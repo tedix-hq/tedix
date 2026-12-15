@@ -66,7 +66,7 @@ function DailySpendChart({ daily }: { daily: ProviderSpend["daily"] }) {
 				{daily.map((d) => (
 					<div
 						key={d.day}
-						title={`${d.day}: ${formatUsd(d.costUsd)}, ${d.calls} calls`}
+						title={`${d.day}: ${formatUsd(d.costUsd)}, ${formatCount(d.calls)} calls`}
 						className="min-w-1 flex-1 rounded-t bg-kumo-brand"
 						style={{ height: `${Math.max((d.costUsd / max) * 100, 2)}%` }}
 					/>
@@ -124,7 +124,7 @@ export function UsageTab({
 						<Text role="caption" tone="secondary">
 							Calls this month
 						</Text>
-						<Text role="metric">{spend?.calls ?? 0}</Text>
+						<Text role="metric">{formatCount(spend?.calls ?? 0)}</Text>
 					</Surface>
 				</div>
 				{limit !== undefined ? (
@@ -163,7 +163,7 @@ export function UsageTab({
 										{formatCount(m.tokens)}
 									</TableCell>
 									<TableCell className="text-right tabular-nums">
-										{m.calls}
+										{formatCount(m.calls)}
 									</TableCell>
 									<TableCell className="text-right tabular-nums">
 										{formatUsd(m.costUsd)}
