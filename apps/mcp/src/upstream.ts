@@ -18,6 +18,10 @@
  * mapped to 503.
  */
 
+import { createMcpLogger } from "./log";
+
+const log = createMcpLogger("mcp.upstream");
+
 /** Seconds advertised in `Retry-After` on a transient upstream-unavailable. */
 export const UPSTREAM_RETRY_AFTER_SECONDS = 2;
 
@@ -162,16 +166,14 @@ export async function withUpstreamRetry<T>(
 		} catch (error) {
 			lastError = error;
 			if (error instanceof UpstreamTimeoutError) {
-				console.warn(
-					JSON.stringify({
-						_mcp: "upstream",
-						event: "attempt_timeout",
-						operation: options.operation ?? "unknown",
-						resource: options.resource ?? "unknown",
-						attempt,
-						timeoutMs,
-					}),
-				);
+				log.warn("Upstream attempt timed out", {
+					event: "attempt_timeout",
+					outcome: "timeout",
+					step: options.operation ?? "unknown",
+					resourceKey: options.resource ?? "unknown",
+					attempt,
+					budgetMs: timeoutMs,
+				});
 			}
 			if (attempt >= MAX_ATTEMPTS || !isRetryableUpstreamError(error)) {
 				throw error;

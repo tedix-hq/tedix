@@ -1,6 +1,9 @@
 import { resolveTediScopes } from "@tedix/mcp-shared/auth/scopes";
 import { getTediProfileApiClient } from "./lib/api-client";
+import { createMcpLogger } from "./log";
 import { UPSTREAM_RETRY_AFTER_SECONDS, withUpstreamRetry } from "./upstream";
+
+const log = createMcpLogger("mcp.auth.tedi_profile");
 
 /**
  * A tedi's live D1 authority for one request. Only `active` carries scopes:
@@ -104,15 +107,13 @@ export function tediProfileFailureResponse(
 	auth: Exclude<TediProfileAuth, { status: "active" }>,
 	credentialMode: string,
 ): Response {
-	console.warn(
-		JSON.stringify({
-			_mcp: "auth",
-			event: "tedi_profile_validation_failed",
-			outcome: auth.status,
-			credentialMode,
-			...(auth.status === "missing" ? {} : { errorCode: auth.errorCode }),
-		}),
-	);
+	log.warn("Tedi profile validation failed", {
+		event: "tedi_profile_validation_failed",
+		outcome: auth.status === "unavailable" ? "unavailable" : "denied",
+		reason: auth.status,
+		credentialMode,
+		...(auth.status === "missing" ? {} : { errorCode: auth.errorCode }),
+	});
 
 	if (auth.status === "missing" || auth.status === "denied") {
 		return new Response(

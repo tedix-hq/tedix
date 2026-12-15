@@ -11,6 +11,7 @@ import {
 	verifyWebhookCallback,
 	webhookDeliveryTarget,
 } from "./interaction-events";
+import { createMcpLogger } from "./log";
 import { InteractionEventError } from "./mcp-events-errors";
 import {
 	assertEventCursor,
@@ -40,6 +41,8 @@ import {
  * consent, membership or grant revoked, scope or organization removed, app
  * opt-in turned off) turns the lease unhealthy on the first pass.
  */
+
+const log = createMcpLogger("mcp.events.webhook");
 
 export const MAX_CONSECUTIVE_FAILURES = 6;
 /** Per-subscription storm guard: events delivered per rolling hour. */
@@ -417,11 +420,12 @@ async function deliverSubscription(
 	const fail = (status: number | null, permanent = false) => {
 		const failures = sub.consecutiveFailures + 1;
 		if (permanent || failures >= MAX_CONSECUTIVE_FAILURES) {
-			console.warn("[MCP events] webhook subscription unhealthy", {
+			log.warn("Webhook subscription unhealthy", {
 				event: "mcp_event_webhook.unhealthy",
+				outcome: "unavailable",
 				eventName: sub.eventName,
-				status,
-				failures,
+				...(status !== null && { status }),
+				consecutiveFailures: failures,
 			});
 			return record("unhealthy", {
 				failures,

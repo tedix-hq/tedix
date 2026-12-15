@@ -106,6 +106,15 @@ export type McpLogFields = {
 		| "unavailable"
 		| "timeout"
 		| "invalid";
+	/** Consecutive failed attempts or deliveries, and the attempt number. */
+	attempt: number;
+	consecutiveFailures: number;
+	/** Credential mode that resolved a tedi; a label, never a credential. */
+	credentialMode: string;
+	/** Stable upstream or API error code, without its message. */
+	errorCode: string;
+	/** Event feed name of a webhook subscription. */
+	eventName: string;
 	/** Why an operation was denied or blocked. Short, stable, non-interpolated. */
 	reason: string;
 };

@@ -6,7 +6,8 @@ vi.mock("./lib/api-client", () => ({
 	getTediProfileApiClient: () => ({ tedis: { get: getTedi } }),
 }));
 
-const { resolveTediProfileAuth } = await import("./tedi-profile-auth");
+const { resolveTediProfileAuth, tediProfileFailureResponse } =
+	await import("./tedi-profile-auth");
 
 const env = { API_SERVICE: {} as Fetcher };
 
@@ -55,5 +56,26 @@ describe("resolveTediProfileAuth", () => {
 			status: "missing",
 		});
 		expect(getTedi).toHaveBeenCalledTimes(3);
+	});
+});
+
+describe("tediProfileFailureResponse", () => {
+	it("logs the failure through the MCP logger", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const response = tediProfileFailureResponse(
+			{ status: "unavailable", errorCode: "HTTP_503" },
+			"tedi_token",
+		);
+		expect(response.status).toBe(503);
+		expect(warn.mock.calls[0]).toMatchObject([
+			{
+				component: "mcp.auth.tedi_profile",
+				event: "tedi_profile_validation_failed",
+				outcome: "unavailable",
+				reason: "unavailable",
+				credentialMode: "tedi_token",
+				errorCode: "HTTP_503",
+			},
+		]);
 	});
 });
