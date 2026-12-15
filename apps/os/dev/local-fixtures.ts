@@ -74,11 +74,11 @@ import {
 	localTediMemories,
 	tediMemoryHandlers,
 } from "./local-fixtures/tedi-memory";
+import { workHandlers } from "./local-fixtures/work-handlers";
 import {
-	workHandlers,
 	localExternalAgentPrincipal,
 	sendLocalRunMessage,
-} from "./local-fixtures/work-handlers";
+} from "./local-fixtures/work-run-fixtures";
 import { workspaceHandlers } from "./local-fixtures/workspaces-handlers";
 
 /** Every procedure the lane serves, assembled from the per-domain handler modules. */
