@@ -172,7 +172,24 @@ export function testedPostDeploySha(run, jobs) {
 	return ranTests(jobs) ? testedSha(run, jobs) : null;
 }
 
-async function github(path, { method = "GET", body, env = process.env } = {}) {
+async function github(path, options = {}) {
+	const { method = "GET" } = options;
+	// GitHub returns transient 5xx under load; a read is safe to repeat.
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await githubOnce(path, options);
+		} catch (error) {
+			if (method !== "GET" || attempt >= 4 || !(error.status >= 500))
+				throw error;
+			await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
+		}
+	}
+}
+
+async function githubOnce(
+	path,
+	{ method = "GET", body, env = process.env } = {},
+) {
 	const response = await fetch(
 		`${env.GITHUB_API_URL || "https://api.github.com"}${path}`,
 		{
@@ -186,7 +203,10 @@ async function github(path, { method = "GET", body, env = process.env } = {}) {
 		},
 	);
 	if (!response.ok)
-		throw new Error(`GitHub ${method} ${path} failed (${response.status})`);
+		throw Object.assign(
+			new Error(`GitHub ${method} ${path} failed (${response.status})`),
+			{ status: response.status },
+		);
 	return response.status === 204 ? null : response.json();
 }
 
