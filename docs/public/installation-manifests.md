@@ -200,7 +200,7 @@ controls Worker exposure only; it is not an authentication setup switch.
 `developer`, `smb`, `enterprise` — must declare before it can be certified
 `profile-ready`. Requirements are additive: SMB includes developer plus an
 operator UI surface (Tedix OS), a required queue, and lifecycle
-backup; enterprise includes SMB plus required browser capability and governed
+backup; enterprise includes SMB plus required browser capability and
 workstation containers, and a mandatory restore test. Every profile requires
 the identity provider prerequisite and lifecycle export — customer-owned data
 contracts are part of the product promise, not an upsell.

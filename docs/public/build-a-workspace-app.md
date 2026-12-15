@@ -20,12 +20,12 @@ A workspace app (called a gadget in code and in API names) is a versioned
 record in one Workspace. Its manifest says what the app is; its revisions are
 append-only. There are three kinds of app, chosen by the manifest `entry`:
 
-| `entry`                         | What renders                                                                 |
-| ------------------------------- | ---------------------------------------------------------------------------- |
-| `tedix:app/<id>`                | A built-in OS app (including `tedix:app/catalog`), rendered with no iframe   |
-| `tedix:runtime/v1`              | An app with its own `.js`, `.ts` or `.tsx` code in the OS sandbox, see below |
-| `ui://widgets/mcp-app/<slug>/…` | An MCP App widget, rendered in the sandboxed widget host                     |
-| a skill slug (or `skillSlug`)   | A governed skill run from the app's **Runs** view                            |
+| `entry`                         | What renders                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------------- |
+| `tedix:app/<id>`                | A built-in OS app (including `tedix:app/catalog`), rendered with no iframe             |
+| `tedix:runtime/v1`              | An app with its own `.js`, `.ts` or `.tsx` code in the OS sandbox, see below           |
+| `ui://widgets/mcp-app/<slug>/…` | An MCP App widget, rendered in the sandboxed widget host                               |
+| a skill slug (or `skillSlug`)   | A skill run from the app's **Runs** view, with the same access checks as any skill run |
 
 A built-in app keeps every tenant choice in the manifest `config`, never in
 code. The OS validates `config` against the app's schema when a revision is
@@ -36,11 +36,11 @@ written, so a wrong setting fails the write with the exact path that is wrong.
 Before writing app code, pick the simplest mode that fits what the person needs
 to see or do:
 
-| What you are building                                                  | Mode to use                                                           | How it renders and loads                                                                                                                                                                                                |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read-only dashboards, key figures, charts, and filtered sheet views    | `tedix:app/catalog` (Declarative Kumo surface, recommended default)   | Renders native Tedix OS Kumo components directly with no iframe and no server startup wait. Includes **Export to TSX** (`exportCatalogSurfaceToTsx`) when custom client code is needed later.                           |
-| Interactive apps with shared state, custom workflows, or write actions | `tedix:runtime/v1` with `.tsx` + `@tedix/gadget-ui` + `server.ts`     | Read Workspace Sheets directly in the browser with `tedix.call("outputs.read", { slot })` for instant first paint, and run `tedix.call("app.call", ...)` asynchronously in parallel for KV state or governed mutations. |
-| Lightweight zero-compile vanilla scripts                               | `tedix:runtime/v1` with `client.js` + `import { ui } from "tedix:ui"` | Runs plain ES modules in the sandbox with no JSX step; read sheets directly in the browser with `outputs.read` rather than waiting on a server method.                                                                  |
+| What you are building                                                  | Mode to use                                                           | How it renders and loads                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read-only dashboards, key figures, charts, and filtered sheet views    | `tedix:app/catalog` (Declarative Kumo surface, recommended default)   | Renders native Tedix OS Kumo components directly with no iframe and no server startup wait. Includes **Export to TSX** (`exportCatalogSurfaceToTsx`) when custom client code is needed later.                                                                   |
+| Interactive apps with shared state, custom workflows, or write actions | `tedix:runtime/v1` with `.tsx` + `@tedix/gadget-ui` + `server.ts`     | Read Workspace Sheets directly in the browser with `tedix.call("outputs.read", { slot })` for instant first paint, and run `tedix.call("app.call", ...)` asynchronously in parallel for KV state or writes that go through the app's permissions and approvals. |
+| Lightweight zero-compile vanilla scripts                               | `tedix:runtime/v1` with `client.js` + `import { ui } from "tedix:ui"` | Runs plain ES modules in the sandbox with no JSX step; read sheets directly in the browser with `outputs.read` rather than waiting on a server method.                                                                                                          |
 
 Office (`tedix:app/office`) and Agents (`tedix:app/agents`) are built-in apps.
 Both require `config: {"version": 1}`. Office shows the viewer's live activity,
@@ -925,7 +925,7 @@ content body directly. Calls resolve values and reject errors with `code` and
 Workspace Sheets from the browser with `outputs.read` rather than calling a
 server method just to read the sheet: the browser bridge reads directly, while
 `app.call` wakes the app's server facet and is best kept for shared KV state
-and governed writes.
+and writes that go through the app's permissions and approvals.
 
 A presentation or document does not carry its pictures. Each picture stored
 with the file appears in the content as `tedix-asset:<id>`. To show one, call

@@ -20,8 +20,8 @@ site chooses its own hostname, Git content root, and delivery policy:
 - `accessMode: "public"` serves documentation without a login;
 - `accessMode: "organization"` requires membership in the owning organization;
 - `sourceAuthMode: "public"` clones a public HTTPS Git repository;
-- `sourceAuthMode: "connection"` clones through the organization's governed
-  Git provider connection.
+- `sourceAuthMode: "connection"` clones through the organization's Git
+  provider connection.
 
 Source privacy and reader access are separate choices. A public site may be
 built from a private repository, provided its selected content root is safe to

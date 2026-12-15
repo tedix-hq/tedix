@@ -265,7 +265,7 @@ me which Documents are listed." The tedi uses its existing identity through
 the session broker and the organization's `/tedi-console` entry; it must
 never borrow a human session or expose credentials in chat, links or logs.
 If access is missing, give the administrator the exact setting above.
-Changes still use the normal governed Work and approval path; an approval
+Changes still go through a Work Item and the usual approvals; an approval
 does not turn the read-only console session into a write credential.
 
 ## What Tedix records

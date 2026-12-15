@@ -728,7 +728,8 @@ login. Inspection records no impression and consumes no attention budget.
 `tedix deck decide <card-id> '<decision-json>'` saves bounded, unprotected
 interaction responses using the original response payload and expected version.
 The server refuses critical questions, protected or irreversible decisions,
-executable effects, handoffs and governed approvals before saving a response.
+executable effects, handoffs and approvals that need a person before saving a
+response.
 Use the linked OS card or ask Home for the human approval flow. Factory feedback uses
 `kind: "factory"`, `cardId`, `expectedRevision`, `verdict` (`useful` or
 `not_useful`) and `reason`; it saves the configured sheet cells and learning
@@ -931,7 +932,8 @@ Devin with `TEDIX_PLUGIN_PREFLIGHT=1`. Decision capture and status keep their
 existing explicit opt-ins; setup alone does not enable uploads.
 
 Plugin hooks defer to matching setup hooks marked `tedix-managed-devin-hook`
-and to governed session hooks. This requires a CLI with Devin plugin support;
+and to the hooks a Tedix runner sets for the Devin sessions it launches. This
+requires a CLI with Devin plugin support;
 older CLIs fail open for plugin hooks. Setup remains a local fallback so it
 does not change your personal Devin Cloud plugin scope.
 

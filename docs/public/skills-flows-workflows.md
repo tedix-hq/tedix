@@ -223,8 +223,8 @@ tedix -w acme skill runs
 
 `tedix flow run --skill SKILL_UUID --watch` reaches the same execution path;
 `tedix skill run` is the clearer spelling when reuse is the intent. Promotion,
-activation, and scheduling remain governed skill lifecycle decisions, not
-automatic consequences of a successful flow.
+activation, and scheduling are separate steps that someone with the required
+access takes, not automatic consequences of a successful flow.
 
 ## Call a tedi from a skill workflow
 
