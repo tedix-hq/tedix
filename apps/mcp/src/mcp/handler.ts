@@ -52,7 +52,6 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	fetchConnectionToken,
 	fetchOrgConnectionToken,
-	isOperationalTediRecord,
 	selectedConnectionInstanceId,
 } from "./handler-connection-credentials";
 import { executeExternalTransport } from "./handler-external-transport";
@@ -261,27 +260,6 @@ export interface RpcToolResult {
 	credentialMissing?: true;
 	/** Authenticated Site Builder discovery failed before the tenant tool call. */
 	cmsCredentialFailureBeforeDispatch?: true;
-}
-
-function filterOperationalTedisResult(
-	endpoint: string,
-	data: unknown,
-): unknown {
-	if (endpoint !== "tedis/list" || !data || typeof data !== "object") {
-		return data;
-	}
-	const record = data as Record<string, unknown>;
-	if (!Array.isArray(record.data)) return data;
-	const filtered = record.data.filter(isOperationalTediRecord);
-	const pagination =
-		record.pagination && typeof record.pagination === "object"
-			? {
-					...(record.pagination as Record<string, unknown>),
-					total: filtered.length,
-					hasMore: false,
-				}
-			: record.pagination;
-	return { ...record, data: filtered, ...(pagination ? { pagination } : {}) };
 }
 
 export class ToolHandler {
@@ -588,7 +566,6 @@ export class ToolHandler {
 				const extracted = getByPath(data, responsePath);
 				if (extracted !== undefined) data = extracted;
 			}
-			data = filterOperationalTedisResult(endpoint, data);
 			if (status < 400) {
 				data = projectHomeRead(
 					readToolConfigExtension(config, "_homeReadProjection"),

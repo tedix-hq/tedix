@@ -54,6 +54,28 @@ function headersFromFetch(
 	return input instanceof Request ? input.headers : new Headers(init?.headers);
 }
 
+it("preserves the API page of paused tedis and its pagination", async () => {
+	const input = { status: "paused", limit: 1, offset: 1 };
+	const page = {
+		data: [{ id: "paused_tedi", status: "paused" }],
+		pagination: { limit: 1, offset: 1, total: 3, hasMore: true },
+	};
+	const context = ctx({ transport: "rpc", endpoint: "tedis/list" });
+	context.toolId = "list_tedis";
+	context.env.API_SERVICE = {
+		fetch: async (request: Request) => {
+			expect(new URL(request.url).pathname).toBe("/rpc/tedis/list");
+			expect(await request.json()).toMatchObject({ json: input });
+			return Response.json({ json: page });
+		},
+	} as unknown as Fetcher;
+
+	expect(await new ToolHandler().execute(input, context)).toMatchObject({
+		status: 200,
+		data: page,
+	});
+});
+
 it("keeps Work event reads without a valid id off the API binding", async () => {
 	const id = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
 	const input = { id, limit: 2, afterSequence: 0 };
