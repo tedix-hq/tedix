@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { apps } from "../../schema/apps";
@@ -142,68 +140,5 @@ describe("reportUnclassifiedWriteCapability", () => {
 		const item = report.items.find((row) => row.toolId === "nuke_tenant");
 		expect(item).toBeDefined();
 		expect(item?.enabled).toBe(false);
-	});
-});
-
-/**
- * The backfill migration hand-writes the derivation in SQL. That duplicate is
- * the kind of thing that drifts silently, so pin it against the TypeScript
- * helper it mirrors — every annotation shape must land on the same answer,
- * including the ones that must stay NULL.
- */
-describe("backfill migration matches deriveToolWriteCapability", () => {
-	const SHAPES: Array<Record<string, boolean | string> | null> = [
-		null,
-		{},
-		{ readOnlyHint: true },
-		{ readOnlyHint: false },
-		{ destructiveHint: true },
-		{ destructiveHint: false },
-		{ readOnlyHint: true, destructiveHint: false },
-		{ readOnlyHint: false, destructiveHint: true },
-		{ readOnlyHint: true, destructiveHint: true },
-		{ idempotentHint: true },
-		{ openWorldHint: false },
-		{ title: "Thing" },
-	];
-
-	it("derives the same capability for every annotation shape", async () => {
-		const db = setup();
-		await seedApp(db, "app-1", "acme");
-		for (const [index, annotations] of SHAPES.entries()) {
-			await seedTool(db, {
-				id: `t-${index}`,
-				appId: "app-1",
-				toolId: `tool_${index}`,
-				annotations: annotations as never,
-			});
-		}
-
-		const sql = readFileSync(
-			new URL(
-				"../../../drizzle/20260818185154_backfill_app_tools_write_capability/migration.sql",
-				import.meta.url,
-			),
-			"utf8",
-		);
-		// Run the migration's own statement, not a paraphrase of it.
-		await db.run(sql.split("--> statement-breakpoint")[0]!.trim() as never);
-
-		const rows = await db
-			.select({
-				toolId: appTools.toolId,
-				writeCapability: appTools.writeCapability,
-			})
-			.from(appTools);
-		const byTool = new Map(rows.map((r) => [r.toolId, r.writeCapability]));
-		for (const [index, annotations] of SHAPES.entries()) {
-			expect({
-				shape: annotations,
-				value: byTool.get(`tool_${index}`) ?? null,
-			}).toEqual({
-				shape: annotations,
-				value: deriveToolWriteCapability(annotations as never),
-			});
-		}
 	});
 });

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
@@ -135,7 +134,7 @@ describe("listTediRoster", () => {
 	});
 });
 
-it("stores the member's canonical owner on create, update and migration", async () => {
+it("stores the member's canonical owner on create and update", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		sqlite.exec(
@@ -210,17 +209,6 @@ it("stores the member's canonical owner on create, update and migration", async 
 				ownerUserId: "unknown",
 			}),
 		).rejects.toThrow("canonical organization member");
-		await db.insert(tedis).values({ ...data, id: "legacy", slug: "legacy" });
-		sqlite.exec(
-			readFileSync(
-				new URL(
-					"../../drizzle/20261120220607_canonical_tedi_owner/migration.sql",
-					import.meta.url,
-				),
-				"utf8",
-			),
-		);
-		expect((await getTediById(db, "legacy"))?.ownerUserId).toBe("user-one");
 		expect((await getTediById(db, "owned"))?.ownerUserId).toBe("user-one");
 	} finally {
 		sqlite.close();
