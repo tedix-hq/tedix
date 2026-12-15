@@ -4,6 +4,7 @@ import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/coll
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { z } from "zod";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
+import { getOsOutput } from "./workspace-output-storage";
 
 const inputSchema = z
 	.object({
@@ -17,6 +18,8 @@ const inputSchema = z
 			})
 			.strict()
 			.optional(),
+		/** A file followed live in the workspace room: it must be in this workspace. */
+		outputId: z.uuid().optional(),
 	})
 	.strict();
 
@@ -57,6 +60,21 @@ export async function workspaceSessionAccess(
 			gadget.workspaceId !== workspace.id ||
 			gadget.status !== "active"
 		)
+			return Response.json({ roles: {} });
+	}
+	if (parsed.data.outputId) {
+		const workspace = await getOsWorkspaceForCollaboration(database, {
+			workspaceId: parsed.data.workspaceId,
+		});
+		const output =
+			workspace && workspace.status === "active"
+				? await getOsOutput(database, {
+						organizationId: workspace.organizationId,
+						outputId: parsed.data.outputId,
+						workspaceId: workspace.id,
+					})
+				: undefined;
+		if (!output || output.workspaceId !== parsed.data.workspaceId)
 			return Response.json({ roles: {} });
 	}
 	const roles = await Promise.all(

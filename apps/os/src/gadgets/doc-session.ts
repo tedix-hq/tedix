@@ -24,12 +24,20 @@ import {
 	showLanded,
 	type Editor,
 } from "./doc-engine";
+import { LiveDocSync } from "./doc-live";
+import type {
+	LiveDocumentView,
+	LiveNode,
+	LiveOp,
+	LiveOpResult,
+	LiveRecovery,
+} from "@tedix/api-contract/utils/live-document";
 import { createDocSessionContent, type DocNode } from "./doc-session-content";
 import { showEditorSaveStatus } from "./editor-save-status";
 
 type Saved = {
 	output: { id: string; title: string; workspaceId: string; kind: string };
-	revision: { revision: number; content: DocumentContent };
+	revision: { revision: number; content: DocumentContent; id?: string };
 };
 type Draft = { revision: number; content: DocumentContent };
 type Action = [label: string, run: () => void];
@@ -45,6 +53,12 @@ const SAVE_IDLE_MS = 220,
 	SAVE_RETRY_MS = 40,
 	SAVE_RETRY_MAX_MS = 10_000,
 	SAVE_QUIET_RETRIES = 8;
+/**
+ * Other people's live changes are saved by the tab they were typed in. If
+ * none reports a save in this long, this tab saves them too, so text shown
+ * live is never left only in the room.
+ */
+const LIVE_UNSAVED_MS = 5000;
 
 export function createDocSession({
 	bridge,
@@ -108,6 +122,10 @@ export function createDocSession({
 		}),
 		input = watchForInput(window);
 	let offering = false;
+	// Live editing with others through the workspace room, when it is connected.
+	let live: LiveDocSync | undefined,
+		liveDown = false,
+		liveTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** Show a short status. Plain notes fade; anything with a choice stays. */
 	function say(
@@ -230,6 +248,7 @@ export function createDocSession({
 	}
 	function changed() {
 		if (!loaded || !available) return;
+		live?.changed();
 		landed.clear();
 		if (offering) say();
 		if (!dirty) since = Date.now();
@@ -301,6 +320,197 @@ export function createDocSession({
 			LANDED_SHOWN_MS,
 		);
 		say("Agent change undone.", false, [], true);
+	}
+	const revisionId = (value: Saved) =>
+		typeof value.revision.id === "string" ? value.revision.id : null;
+	const liveCall = <T>(action: string, input: Record<string, unknown> = {}) =>
+		bridge.call<T>("outputs.live", { slot, action, ...input });
+	/** Put other people's blocks on screen, each changed only where it differs. */
+	function showBlocks(nodes: LiveNode[]) {
+		const next = check({
+			...draft!,
+			richText: { type: "doc", content: nodes } as OsRichTextDocument,
+		});
+		const { state, view } = editor!;
+		const before = state.doc;
+		if (before.childCount !== next.childCount) return show(next);
+		let tr = state.tr;
+		// From the end, so earlier positions stay valid.
+		for (let index = before.childCount - 1; index >= 0; index--) {
+			const a = before.child(index);
+			const b = next.child(index);
+			if (a.eq(b)) continue;
+			let pos = 0;
+			for (let i = 0; i < index; i++) pos += before.child(i).nodeSize;
+			if (a.type !== b.type || !a.sameMarkup(b)) {
+				tr = tr.replaceWith(pos, pos + a.nodeSize, b);
+				continue;
+			}
+			const start = a.content.findDiffStart(b.content);
+			if (start === null) continue;
+			let { a: endA, b: endB } = a.content.findDiffEnd(b.content)!;
+			const overlap = start - Math.min(endA, endB);
+			if (overlap > 0) {
+				endA += overlap;
+				endB += overlap;
+			}
+			tr = tr.replace(pos + 1 + start, pos + 1 + endA, b.slice(start, endB));
+		}
+		if (!tr.docChanged) return;
+		view.dispatch(
+			tr.setMeta("addToHistory", false).setMeta("preventUpdate", true),
+		);
+		draft = { ...draft!, richText: editor!.getJSON() as OsRichTextDocument };
+		controls();
+		scheduleOutline();
+	}
+	/**
+	 * Join the workspace room for this document. Without a connected room,
+	 * or for a document too large to share live, the editor saves as before
+	 * and learns of other people's saves from change notices.
+	 */
+	async function startLive(retained: Draft | null) {
+		if (!editable || !loaded || !editor || destroyed) return;
+		const opened = loaded;
+		const sync = new LiveDocSync(
+			{
+				read: () =>
+					(editor!.getJSON() as OsRichTextDocument).content as LiveNode[],
+				write: showBlocks,
+				composing: () => !!editor?.view.composing,
+			},
+			{
+				join: (offer) => liveCall<LiveDocumentView>("join", { offer }),
+				ops: (ops: LiveOp[]) =>
+					liveCall<{ seq: number; results: LiveOpResult[] }>("ops", { ops }),
+				stamp: (input) => void liveCall("stamp", input).catch(() => undefined),
+			},
+			{
+				readRevision: async (revision) =>
+					(await olderCopy(revision))?.richText?.content as
+						| LiveNode[]
+						| undefined,
+				onRecoveries: offerRecovery,
+				onRemote: () => {
+					clearTimeout(liveTimer);
+					liveTimer = setTimeout(() => {
+						if (live && live.savedSeq < live.seq && editable && !dirty) {
+							dirty = true;
+							since = Date.now();
+							schedule();
+							mark();
+						}
+					}, LIVE_UNSAVED_MS);
+				},
+				onFailure: () => {
+					liveDown = true;
+				},
+			},
+		);
+		try {
+			const draftNodes = retained
+				? ((retained.content.richText?.content ?? []) as LiveNode[])
+				: undefined;
+			const draftBase =
+				retained && retained.revision !== opened.revision.revision
+					? ((await olderCopy(retained.revision))?.richText?.content as
+							| LiveNode[]
+							| undefined)
+					: opened.revision.content.richText?.content;
+			await sync.start(
+				{
+					revision: opened.revision.revision,
+					revisionId: revisionId(opened),
+					nodes: (opened.revision.content.richText?.content ??
+						[]) as LiveNode[],
+				},
+				draftNodes
+					? {
+							base: (draftBase as LiveNode[] | undefined) ?? null,
+							nodes: draftNodes,
+						}
+					: undefined,
+			);
+			if (destroyed) return sync.stop();
+			live = sync;
+			liveDown = false;
+		} catch {
+			// No room: saving and change notices carry on as before.
+			sync.stop();
+		}
+	}
+	async function reconnectLive() {
+		if (!live || !loaded || destroyed) return;
+		try {
+			await live.reconnect({
+				revision: loaded.revision.revision,
+				revisionId: revisionId(loaded),
+				nodes: [],
+			});
+			liveDown = false;
+		} catch {
+			liveDown = true;
+		}
+	}
+	function offerRecovery(recoveries: LiveRecovery[]) {
+		if (!editable || destroyed) return;
+		const latest = recoveries.at(-1);
+		if (!latest) {
+			if (status.dataset.recovery) {
+				delete status.dataset.recovery;
+				say();
+			}
+			return;
+		}
+		say(
+			latest.node
+				? "Someone changed the same words at the same time. Their version is shown."
+				: "A part you edited was deleted by someone else.",
+			false,
+			[
+				[
+					latest.node ? "Use the other version" : "Restore it",
+					() => void live?.restore(latest.id),
+				],
+				["Dismiss", () => void live?.dismiss(latest.id)],
+			],
+		);
+		status.dataset.recovery = latest.id;
+	}
+	/**
+	 * Bring a saved revision into a live document: changes made outside the
+	 * room merge in and reach everyone through the room; what the room
+	 * already shows stays.
+	 */
+	function absorbLive(latest: Saved, base: DocumentContent | undefined) {
+		const saved = latest.revision.content;
+		const mine = snapshot();
+		const merged = base
+			? mergeOutputContent(normalized(base), mine, normalized(saved), {
+					prefer: "mine",
+					documentBlocks: blocksFromRichText,
+				})
+			: null;
+		const content = merged?.ok ? (merged.content as DocumentContent) : mine;
+		const id = revisionId(latest);
+		if (id) live!.seedNewIds(id);
+		loaded = latest;
+		basis = latest.revision.revision;
+		draft = content;
+		show(check(content));
+		showAppearance();
+		live!.changed();
+		if (id)
+			live!.whenSettled(
+				() =>
+					void liveCall("stamp", {
+						revision: latest.revision.revision,
+						revisionId: id,
+						seq: live?.seq ?? 0,
+					}).catch(() => undefined),
+			);
+		if (dirty) schedule();
+		mark();
 	}
 	/**
 	 * Bring a newer saved copy into the editor. Changes to different parts
@@ -392,6 +602,23 @@ export function createDocSession({
 		try {
 			const latest = parse(await outputSync.latest(read));
 			if (destroyed) return false;
+			if (live && !liveDown) {
+				if (latest.revision.revision <= loaded.revision.revision) return false;
+				// A save of what the room already shows: only the copy later saves
+				// compare against moves.
+				if (latest.revision.revision <= live.revision) {
+					loaded = latest;
+					basis = latest.revision.revision;
+					return true;
+				}
+				const base =
+					live.revision > loaded.revision.revision
+						? await olderCopy(live.revision)
+						: loaded.revision.content;
+				if (destroyed) return false;
+				absorbLive(latest, base);
+				return true;
+			}
 			// A draft restored from an older copy still has to be settled.
 			if (
 				latest.revision.revision <= loaded.revision.revision &&
@@ -484,6 +711,7 @@ export function createDocSession({
 				since = Date.now();
 				schedule();
 			}
+			if (!live) void startLive(retained);
 		} catch (error) {
 			close(error);
 		} finally {
@@ -497,7 +725,8 @@ export function createDocSession({
 			return;
 		const sent = editor.state.doc,
 			sentDraft = draft,
-			content = snapshot();
+			content = snapshot(),
+			liveSeq = live && !liveDown && live.settled ? live.seq : null;
 		busy = true;
 		mark();
 		try {
@@ -515,8 +744,19 @@ export function createDocSession({
 				? value
 				: { ...value, revision: { revision: basis, content } };
 			dirty = editor.state.doc !== sent || draftChanged;
+			const savedId = revisionId(value);
+			if (live && !liveDown) {
+				live.revision = Math.max(live.revision, basis);
+				if (same && savedId && liveSeq !== null)
+					void liveCall("stamp", {
+						revision: basis,
+						revisionId: savedId,
+						seq: liveSeq,
+					}).catch(() => undefined);
+			}
 			// The saved copy also holds someone else's changes: show them.
-			if (!same) absorb(value);
+			if (!same && live && !liveDown) absorbLive(value, content);
+			else if (!same) absorb(value);
 			else if (dirty) {
 				since = Date.now();
 				schedule();
@@ -582,7 +822,35 @@ export function createDocSession({
 		}
 	};
 
+	const onLive = (params: Record<string, unknown>) => {
+		if (params.t === "live.connection") {
+			if (params.connected === true) {
+				if (live && liveDown) void queue(reconnectLive);
+				else if (!live && loaded && available) void startLive(null);
+			} else liveDown = true;
+			return;
+		}
+		if (!live || params.slot !== slot || params.outputId !== loaded?.output.id)
+			return;
+		if (params.t === "live.changes")
+			live.receive(params as Parameters<LiveDocSync["receive"]>[0]);
+		else if (params.t === "live.stamp")
+			live.stamped(params as Parameters<LiveDocSync["stamped"]>[0]);
+		else if (params.t === "live.closed") {
+			// Access to follow this file changed: stop sharing; saving decides the rest.
+			live.stop();
+			live = undefined;
+		}
+	};
 	const onMessage = (event: MessageEvent) => {
+		if (
+			event.source === window.parent &&
+			event.data?.jsonrpc === "2.0" &&
+			event.data.method === "tedix/output-live" &&
+			event.data.params &&
+			typeof event.data.params === "object"
+		)
+			return onLive(event.data.params);
 		if (
 			event.source !== window.parent ||
 			event.data?.jsonrpc !== "2.0" ||
@@ -604,6 +872,8 @@ export function createDocSession({
 		mark();
 		if (dirty && !busy) void save(false);
 	};
+	const composed = () => live?.resume();
+	page.addEventListener("compositionend", composed);
 
 	return {
 		get editor() {
@@ -646,6 +916,12 @@ export function createDocSession({
 		},
 		stop() {
 			destroyed = true;
+			if (live) {
+				live.stop();
+				void liveCall("leave").catch(() => undefined);
+			}
+			clearTimeout(liveTimer);
+			page.removeEventListener("compositionend", composed);
 			for (const timer of [
 				saveTimer,
 				draftTimer,

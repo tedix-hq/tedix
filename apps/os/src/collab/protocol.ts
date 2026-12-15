@@ -26,6 +26,21 @@
  */
 
 import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/workspace-room";
+import {
+	isLiveId,
+	type LiveChange,
+	type LiveDocumentView,
+	type LiveNode,
+	type LiveOp,
+	type LiveOpResult,
+	type LiveRecovery,
+	LIVE_MAX_OPS_PER_FRAME,
+	parseLiveChange,
+	parseLiveDocumentView,
+	parseLiveOp,
+	parseLiveOpResult,
+	parseLiveRecovery,
+} from "@tedix/api-contract/utils/live-document";
 import type { CodeContent } from "./ot/code-change";
 import {
 	type CodeChangeRow,
@@ -121,7 +136,69 @@ export type CollabClientFrame =
 			at: StreamPosition;
 	  }
 	| { t: "submit"; id: number; submission: CodeChangeSubmission }
-	| { t: "presence"; state: unknown };
+	| { t: "presence"; state: unknown }
+	| CollabLiveClientFrame;
+
+/**
+ * Live document editing over the workspace room (`@tedix/api-contract/utils/live-document`).
+ *
+ * - `live.join` subscribes this socket to one file and asks for the room's
+ *   copy; `offer` is the saved revision the tab opened, used to start the
+ *   room's copy when it has none.
+ * - `live.ops` sends block changes; the reply is `live.result`.
+ * - `live.stamp` reports that the tab saved the room's copy as `revision`,
+ *   covering every change up to `seq`.
+ * - `live.leave` ends the subscription.
+ */
+export type CollabLiveClientFrame =
+	| {
+			t: "live.join";
+			id: number;
+			outputId: string;
+			offer: { revision: number; revisionId: string | null; nodes: LiveNode[] };
+	  }
+	| { t: "live.ops"; id: number; outputId: string; ops: LiveOp[] }
+	| {
+			t: "live.stamp";
+			outputId: string;
+			revision: number;
+			revisionId: string;
+			seq: number;
+	  }
+	| { t: "live.leave"; outputId: string };
+
+/**
+ * - `live.state` answers `live.join` with the room's copy.
+ * - `live.result` answers `live.ops`, one result per op, in order.
+ * - `live.changes` tells the other subscribed sockets which blocks changed;
+ *   `recoveries`, when present, is the file's full list of kept edits.
+ * - `live.stamp` tells every subscribed socket a save covered the room's copy.
+ * - `live.closed` says this socket may no longer follow the file.
+ */
+export type CollabLiveServerFrame =
+	| { t: "live.state"; id: number; outputId: string; view: LiveDocumentView }
+	| {
+			t: "live.result";
+			id: number;
+			outputId: string;
+			seq: number;
+			results: LiveOpResult[];
+	  }
+	| {
+			t: "live.changes";
+			outputId: string;
+			seq: number;
+			changes: LiveChange[];
+			recoveries?: LiveRecovery[];
+	  }
+	| {
+			t: "live.stamp";
+			outputId: string;
+			revision: number;
+			revisionId: string | null;
+			savedSeq: number;
+	  }
+	| { t: "live.closed"; outputId: string; message: string };
 
 /**
  * Server to client.
@@ -167,7 +244,8 @@ export type CollabServerFrame =
 	| { t: "row"; row: CodeChangeRow }
 	| { t: "presence"; peers: [number, unknown][] }
 	| ({ t: "output" } & WorkspaceOutputRevisionNotice)
-	| { t: "error"; id: number | null; message: string };
+	| { t: "error"; id: number | null; message: string }
+	| CollabLiveServerFrame;
 
 export function encodeFrame(
 	frame: CollabClientFrame | CollabServerFrame,
@@ -278,6 +356,8 @@ export function parseClientFrame(data: string): CollabClientFrame | null {
 			? null
 			: { t: "submit", id, submission };
 	}
+	if (typeof input.t === "string" && input.t.startsWith("live."))
+		return parseLiveClientFrame(input);
 	if (input.t === "presence") {
 		// The payload itself is deliberately untyped here: `sanitizeCollabPresenceState`
 		// in `./presence` owns what a client may publish, and duplicating that
@@ -359,8 +439,163 @@ export function parseServerFrame(data: string): CollabServerFrame | null {
 				: null;
 		}
 		default:
+			return typeof input.t === "string" && input.t.startsWith("live.")
+				? parseLiveServerFrame(input)
+				: null;
+	}
+}
+
+function liveNodes(value: unknown): LiveNode[] | null {
+	if (!Array.isArray(value)) return null;
+	for (const node of value) {
+		const item = record(node);
+		if (!item || typeof item.type !== "string") return null;
+	}
+	return value as LiveNode[];
+}
+
+function parseLiveClientFrame(
+	input: Record<string, unknown>,
+): CollabLiveClientFrame | null {
+	if (!isLiveOutputId(input.outputId)) return null;
+	const outputId = input.outputId;
+	switch (input.t) {
+		case "live.join": {
+			const id = requestId(input.id);
+			const offer = record(input.offer);
+			const revision = requestId(offer?.revision);
+			const nodes = liveNodes(offer?.nodes);
+			if (
+				id === null ||
+				!offer ||
+				revision === null ||
+				nodes === null ||
+				(offer.revisionId !== null && typeof offer.revisionId !== "string")
+			)
+				return null;
+			return {
+				t: "live.join",
+				id,
+				outputId,
+				offer: {
+					revision,
+					revisionId: offer.revisionId as string | null,
+					nodes,
+				},
+			};
+		}
+		case "live.ops": {
+			const id = requestId(input.id);
+			if (
+				id === null ||
+				!Array.isArray(input.ops) ||
+				input.ops.length === 0 ||
+				input.ops.length > LIVE_MAX_OPS_PER_FRAME
+			)
+				return null;
+			const ops = input.ops.map(parseLiveOp);
+			return ops.some((op) => !op)
+				? null
+				: { t: "live.ops", id, outputId, ops: ops as LiveOp[] };
+		}
+		case "live.stamp": {
+			const revision = requestId(input.revision);
+			const seq = requestId(input.seq);
+			return revision === null ||
+				seq === null ||
+				revision < 1 ||
+				typeof input.revisionId !== "string"
+				? null
+				: {
+						t: "live.stamp",
+						outputId,
+						revision,
+						revisionId: input.revisionId,
+						seq,
+					};
+		}
+		case "live.leave":
+			return { t: "live.leave", outputId };
+		default:
 			return null;
 	}
+}
+
+function parseLiveServerFrame(
+	input: Record<string, unknown>,
+): CollabLiveServerFrame | null {
+	if (!isLiveOutputId(input.outputId)) return null;
+	const outputId = input.outputId;
+	switch (input.t) {
+		case "live.state": {
+			const id = requestId(input.id);
+			const view = parseLiveDocumentView(input.view);
+			return id === null || !view
+				? null
+				: { t: "live.state", id, outputId, view };
+		}
+		case "live.result": {
+			const id = requestId(input.id);
+			const seq = requestId(input.seq);
+			if (id === null || seq === null || !Array.isArray(input.results))
+				return null;
+			const results = input.results.map(parseLiveOpResult);
+			return results.some((result) => !result)
+				? null
+				: {
+						t: "live.result",
+						id,
+						outputId,
+						seq,
+						results: results as LiveOpResult[],
+					};
+		}
+		case "live.changes": {
+			const seq = requestId(input.seq);
+			if (seq === null || !Array.isArray(input.changes)) return null;
+			const changes = input.changes.map(parseLiveChange);
+			if (changes.some((change) => !change)) return null;
+			let recoveries: LiveRecovery[] | undefined;
+			if (input.recoveries !== undefined) {
+				if (!Array.isArray(input.recoveries)) return null;
+				const parsed = input.recoveries.map(parseLiveRecovery);
+				if (parsed.some((item) => !item)) return null;
+				recoveries = parsed as LiveRecovery[];
+			}
+			return {
+				t: "live.changes",
+				outputId,
+				seq,
+				changes: changes as LiveChange[],
+				...(recoveries ? { recoveries } : {}),
+			};
+		}
+		case "live.stamp": {
+			const revision = requestId(input.revision);
+			const savedSeq = requestId(input.savedSeq);
+			return revision === null ||
+				savedSeq === null ||
+				(input.revisionId !== null && typeof input.revisionId !== "string")
+				? null
+				: {
+						t: "live.stamp",
+						outputId,
+						revision,
+						revisionId: input.revisionId as string | null,
+						savedSeq,
+					};
+		}
+		case "live.closed":
+			return typeof input.message === "string"
+				? { t: "live.closed", outputId, message: input.message }
+				: null;
+		default:
+			return null;
+	}
+}
+
+function isLiveOutputId(value: unknown): value is string {
+	return isLiveId(value) && /^[0-9a-f-]{36}$/i.test(value as string);
 }
 
 /** A change notice's fields, or null when any is missing or malformed. */

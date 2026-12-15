@@ -5,6 +5,11 @@ import { MAX_FILE_TEXT_LENGTH } from "@/collab/ot/code-change";
 import type { CollabParticipant, CollabSelection } from "@/collab/presence";
 import { COLLAB_DOC_PATH, type CollabCanonicalStamp } from "@/collab/protocol";
 import { publishOutputRevisionNotice } from "@/lib/output-revision-notices";
+import {
+	type OutputLiveNotice,
+	publishOutputLive,
+	registerOutputLiveChannel,
+} from "@/lib/output-live-channel";
 import { canonicalFiles, collabSocketUrl } from "./collab-doc-helpers";
 import type {
 	CollabCommitBasis,
@@ -91,7 +96,14 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			() => canonicalBox.value,
 			COLLAB_DOC_PATH,
 			{
-				onStatus: guard(setStatus),
+				onStatus: guard((value: CollabDocStatus) => {
+					setStatus(value);
+					if (scope === "workspace")
+						publishOutputLive(scopeId, {
+							t: "live.connection",
+							connected: value === "connected",
+						});
+				}),
 				onParticipants: guard(setParticipants),
 				...(scope === "workspace"
 					? {
@@ -101,6 +113,9 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 									workspaceId: scopeId,
 									...notice,
 								}),
+							),
+							onLive: guard((notice: OutputLiveNotice) =>
+								publishOutputLive(scopeId, notice),
 							),
 						}
 					: {}),
@@ -117,6 +132,16 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			canonicalBox.paused,
 		);
 		setSession(next);
+		const unregisterLive =
+			scope === "workspace"
+				? registerOutputLiveChannel(scopeId, {
+						get connected() {
+							return next.connected;
+						},
+						request: (frame) => next.requestLive(frame),
+						send: (frame) => next.sendLive(frame),
+					})
+				: undefined;
 		setStatus(canonicalBox.paused ? "disconnected" : "connecting");
 		// Every derived signal is reset here, `discarded` included. It describes one
 		// document's session, so carrying it into the next document would put a
@@ -125,6 +150,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 		// surface, in another file, which nothing in this module could enforce.
 		return () => {
 			active = false;
+			unregisterLive?.();
 			next.dispose();
 			setSession(null);
 			setStatus("disconnected");

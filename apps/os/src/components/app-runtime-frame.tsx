@@ -15,6 +15,7 @@ import {
 	APP_RUNTIME_LANGUAGE_METHOD,
 	APP_RUNTIME_NAVIGATE_METHOD,
 	APP_RUNTIME_OUTPUTS_CHANGED_METHOD,
+	APP_RUNTIME_OUTPUT_LIVE_METHOD,
 	APP_RUNTIME_TRANSLATE_TEXT_METHOD,
 	APP_RUNTIME_TRANSLATION_METHOD,
 	readAppRuntimeError,
@@ -25,6 +26,7 @@ import {
 	type AppRuntimeOutputRevision,
 } from "@/lib/app-runtime-protocol";
 import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation";
+import { subscribeOutputLive } from "@/lib/output-live-channel";
 import { widgetSandboxUrl } from "@/lib/widget-sandbox-url";
 import {
 	APP_RUNTIME_THEME_METHOD,
@@ -55,6 +57,11 @@ export interface AppRuntimeFrameProps {
 	/** Light/dark mode scoped to this gadget frame, independent of the OS shell. */
 	colorMode?: "light" | "dark";
 	outputRevisions?: readonly AppRuntimeOutputRevision[];
+	/**
+	 * The workspace whose live room carries other people's changes to the
+	 * files in `outputRevisions`; they are passed into the app as they arrive.
+	 */
+	liveWorkspaceId?: string;
 	/** An uncaught error, unhandled rejection or `console.error` in the app. */
 	onError?: (error: AppRuntimeError) => void;
 	/** Active spot inside the app reported via `tedix.reportFocus`. */
@@ -98,6 +105,7 @@ export function AppRuntimeFrame({
 	translation,
 	colorMode,
 	outputRevisions = [],
+	liveWorkspaceId,
 	onError,
 	onFocusChange,
 }: AppRuntimeFrameProps) {
@@ -412,6 +420,27 @@ export function AppRuntimeFrame({
 				?.contentWindow?.postMessage(data, window.location.origin),
 		);
 	}, [translation, state]);
+
+	useEffect(() => {
+		if (state !== "ready" || !liveWorkspaceId) return;
+		return subscribeOutputLive(liveWorkspaceId, (notice) => {
+			const row =
+				notice.t === "live.connection"
+					? undefined
+					: latest.current.outputRevisions.find(
+							(item) => item.outputId === notice.outputId,
+						);
+			if (notice.t !== "live.connection" && !row) return;
+			container.current?.querySelector("iframe")?.contentWindow?.postMessage(
+				{
+					jsonrpc: "2.0",
+					method: APP_RUNTIME_OUTPUT_LIVE_METHOD,
+					params: { ...notice, ...(row ? { slot: row.slot } : {}) },
+				},
+				window.location.origin,
+			);
+		});
+	}, [liveWorkspaceId, state]);
 
 	useEffect(() => {
 		if (state !== "ready") return;

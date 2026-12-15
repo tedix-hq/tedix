@@ -20,6 +20,7 @@ import {
 	readOutput,
 	readOutputRevision,
 	readOutputChanges,
+	liveOutput,
 	readOutputImage,
 	replaceOutput,
 	patchOutput,
@@ -104,6 +105,16 @@ export interface AppRuntimeHostDeps {
 		patch: OsOutputContentPatch;
 		/** Someone asked for this save; otherwise the app saved by itself. */
 		explicit: boolean;
+	}) => Promise<unknown>;
+	/**
+	 * Live editing of the bound Output through the workspace room: join,
+	 * send block ops, report a save, or leave. Absent or failing when the
+	 * room is not connected; the editor then saves as usual.
+	 */
+	liveOutput?: (input: {
+		outputId: string;
+		action: "join" | "ops" | "stamp" | "leave";
+		args: Record<string, unknown>;
 	}) => Promise<unknown>;
 	/** What changed in the bound Output since a revision the app holds. */
 	readOutputChanges?: (input: {
@@ -190,6 +201,7 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["outputs.read", readOutput],
 	["outputs.readRevision", readOutputRevision],
 	["outputs.changes", readOutputChanges],
+	["outputs.live", liveOutput],
 	["outputs.image", readOutputImage],
 	["outputs.replace", replaceOutput],
 	["outputs.patch", patchOutput],

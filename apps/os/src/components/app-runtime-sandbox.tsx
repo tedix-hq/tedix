@@ -376,6 +376,7 @@ export function AppRuntimeSandbox({
 			translation={translation}
 			colorMode={effectiveColorMode}
 			outputRevisions={outputRevisions}
+			liveWorkspaceId={workspaceId}
 			onError={officeEditor ? undefined : onAppError}
 		/>
 	);

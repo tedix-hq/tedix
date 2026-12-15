@@ -46,6 +46,12 @@ import {
 	parseServerFrame,
 } from "@/collab/protocol";
 import { reportOsIssue } from "@/lib/error-reporting/install";
+import type {
+	OutputLiveChannel,
+	OutputLiveNotice,
+	OutputLiveReply,
+	OutputLiveRequest,
+} from "@/lib/output-live-channel";
 import { canonicalFiles, selectionOf } from "./collab-doc-helpers";
 import type {
 	CollabCommitBasis,
@@ -71,6 +77,8 @@ type SessionHandlers = {
 	onParticipants(participants: CollabParticipant[]): void;
 	/** A file of this workspace has a new saved revision (workspace room only). */
 	onOutputRevision?(notice: WorkspaceOutputRevisionNotice): void;
+	/** A live document frame that is not a reply (workspace room only). */
+	onLive?(notice: OutputLiveNotice): void;
 	onBlocked(blocked: OtBlockedState | null): void;
 	onDirty(unsynced: boolean): void;
 	onUnacknowledged(unacknowledged: boolean): void;
@@ -657,6 +665,11 @@ export class CollabSession implements OtEditSession {
 			case "output":
 				this.handlers.onOutputRevision?.(frame);
 				return;
+			case "live.changes":
+			case "live.stamp":
+			case "live.closed":
+				this.handlers.onLive?.(frame);
+				return;
 			case "canonical":
 				// A peer moved the room's grounding. Every socket is told, so no peer
 				// keeps pinning its commits to a revision the room has left behind.
@@ -664,7 +677,9 @@ export class CollabSession implements OtEditSession {
 				return;
 			case "base":
 			case "canonicalResult":
-			case "result": {
+			case "result":
+			case "live.state":
+			case "live.result": {
 				this.#requests.get(frame.id)?.resolve(frame);
 				this.#requests.delete(frame.id);
 				return;
@@ -678,12 +693,41 @@ export class CollabSession implements OtEditSession {
 		}
 	}
 
+	/** Whether frames can be sent and the room has answered this socket. */
+	get connected(): boolean {
+		return this.#ready && this.#socket?.readyState === WebSocket.OPEN;
+	}
+
+	/** A live document request over this socket; see `@/lib/output-live-channel`. */
+	requestLive(frame: OutputLiveRequest): Promise<OutputLiveReply> {
+		return this.#request({ ...frame, id: 0 } as Extract<
+			CollabClientFrame,
+			{ id: number }
+		>) as Promise<OutputLiveReply>;
+	}
+
+	/** A live document frame that needs no reply. */
+	sendLive(frame: Parameters<OutputLiveChannel["send"]>[0]): boolean {
+		const socket = this.#socket;
+		if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+		try {
+			socket.send(encodeFrame(frame));
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
 	#request(
 		frame: Extract<CollabClientFrame, { id: number }>,
 	): Promise<
 		Extract<
 			CollabServerFrame,
-			{ t: "base" } | { t: "canonicalResult" } | { t: "result" }
+			| { t: "base" }
+			| { t: "canonicalResult" }
+			| { t: "result" }
+			| { t: "live.state" }
+			| { t: "live.result" }
 		>
 	> {
 		return new Promise((resolve, reject) => {

@@ -11,6 +11,7 @@ import { handleAppRuntimeCall } from "@/lib/app-runtime-host";
 import { replaceAppRuntimeOutput } from "@/lib/app-runtime-output";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { subscribeOutputRevisionNotices } from "@/lib/output-revision-notices";
+import { outputLiveChannel } from "@/lib/output-live-channel";
 import { usePresentationAppearance } from "@/lib/presentation-appearance";
 import { workspaceOpenQueryOptions } from "@/lib/query-options/workspace-apps";
 import {
@@ -271,6 +272,37 @@ export function useAppRuntimeHost({
 								if (queued) notice(id, queued);
 							}
 						}
+					},
+					liveOutput: async ({ outputId, action, args }) => {
+						const channel = outputLiveChannel(workspaceId);
+						if (!channel?.connected)
+							throw new Error("The workspace's live connection is closed.");
+						if (action === "stamp" || action === "leave") {
+							channel.send(
+								action === "leave"
+									? { t: "live.leave", outputId }
+									: {
+											t: "live.stamp",
+											outputId,
+											revision: Number(args.revision),
+											revisionId: String(args.revisionId),
+											seq: Number(args.seq),
+										},
+							);
+							return null;
+						}
+						const reply = await channel.request(
+							action === "join"
+								? {
+										t: "live.join",
+										outputId,
+										offer: args.offer as never,
+									}
+								: { t: "live.ops", outputId, ops: args.ops as never },
+						);
+						return reply.t === "live.state"
+							? reply.view
+							: { seq: reply.seq, results: reply.results };
 					},
 					readOutputChanges: async (input) => {
 						const changes = await osApi.osWorkspaces.outputs.changes({

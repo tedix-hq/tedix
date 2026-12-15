@@ -65,7 +65,9 @@ import { RepositoryCandidateRoom } from "./repository-candidate-room";
 import { OtAuthority, type OtAuthorityStorage } from "./ot/authority";
 import type { CodeChangeRow } from "./ot/wire";
 import { ChunkedRoomStorage } from "./chunked-storage";
+import { LiveDocuments } from "./live-documents";
 import {
+	type CollabLiveClientFrame,
 	type CollabServerFrame,
 	contentToFiles,
 	encodeFrame,
@@ -128,7 +130,12 @@ interface SocketAttachment {
 		role?: "use" | "build";
 		appDraft?: { gadgetId: string; proposalId: string; baseRevisionId: string };
 	};
+	/** Files this socket follows live; see `#live`. */
+	live?: string[];
 }
+
+/** How long a confirmed edit permission is reused while someone keeps typing. */
+export const LIVE_EDIT_ACCESS_REUSE_MS = 5_000;
 
 export const COLLAB_ACCESS_CHECK_MS = 45_000;
 
@@ -202,6 +209,13 @@ function readAttachment(ws: CollabSocket): SocketAttachment {
 				identity: parseCollabVerifiedIdentity(attachment.identity),
 				access: parseAccess(attachment.access),
 				repositoryAccess: parseRepositoryAccess(attachment.repositoryAccess),
+				...(Array.isArray(attachment.live)
+					? {
+							live: attachment.live.filter(
+								(id): id is string => typeof id === "string",
+							),
+						}
+					: {}),
 			};
 		}
 	} catch {
@@ -223,6 +237,11 @@ export class CollabRoom {
 	 */
 	readonly #presence = new Map<number, Record<string, unknown>>();
 
+	/** Live copies of the workspace's open documents. */
+	readonly #live: LiveDocuments;
+	/** Recently confirmed edit permissions, keyed by user and file. */
+	readonly #liveEditors = new Map<string, number>();
+
 	constructor(
 		private readonly state: CollabRoomState,
 		private readonly env: { API_SERVICE?: FetcherLike } = {},
@@ -239,6 +258,7 @@ export class CollabRoom {
 			this.#authority,
 			env.API_SERVICE,
 		);
+		this.#live = new LiveDocuments(state.storage);
 	}
 
 	async fetch(request: Request): Promise<Response> {
@@ -585,6 +605,15 @@ export class CollabRoom {
 			return;
 		}
 
+		if (
+			frame.t === "live.join" ||
+			frame.t === "live.ops" ||
+			frame.t === "live.stamp" ||
+			frame.t === "live.leave"
+		) {
+			await this.#liveFrame(ws, frame);
+			return;
+		}
 		if (frame.t === "presence") {
 			this.#presence.set(
 				peerId,
@@ -697,6 +726,191 @@ export class CollabRoom {
 		}
 		const result = await this.#authority.submit(frame.submission, identity);
 		this.#send(ws, { t: "result", id: frame.id, result });
+	}
+
+	/**
+	 * The workspace's own read and edit check for one file, asked of the API
+	 * with the socket's verified user. `null` when the user may not open it, or
+	 * the file is not in this workspace.
+	 */
+	async #outputRole(
+		access: NonNullable<SocketAttachment["access"]>,
+		outputId: string,
+	): Promise<"use" | "build" | null> {
+		if (!this.env.API_SERVICE) return null;
+		try {
+			const response = await serviceBindingFetch(this.env.API_SERVICE)(
+				"https://api/__internal/workspace-session-access",
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						workspaceId: access.workspaceId,
+						userIds: [access.userId],
+						outputId,
+					}),
+					signal: AbortSignal.timeout(5_000),
+				},
+			);
+			if (!response.ok) return null;
+			const body = (await response.json()) as {
+				roles?: Record<string, unknown>;
+			};
+			const role = body.roles?.[access.userId];
+			return role === "use" || role === "build" ? role : null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** Stop following a file this socket may no longer read or edit. */
+	#liveRevoked(ws: CollabSocket, outputId: string, message: string): void {
+		const attachment = readAttachment(ws);
+		ws.serializeAttachment({
+			...attachment,
+			live: (attachment.live ?? []).filter((id) => id !== outputId),
+		} satisfies SocketAttachment);
+		this.#send(ws, { t: "live.closed", outputId, message });
+	}
+
+	async #liveFrame(ws: CollabSocket, frame: CollabLiveClientFrame) {
+		const attachment = readAttachment(ws);
+		const { access, identity } = attachment;
+		const following = attachment.live?.includes(frame.outputId) ?? false;
+		if (frame.t === "live.leave") {
+			if (following)
+				ws.serializeAttachment({
+					...attachment,
+					live: attachment.live!.filter((id) => id !== frame.outputId),
+				} satisfies SocketAttachment);
+			return;
+		}
+		if (!access || !identity) {
+			this.#liveRevoked(
+				ws,
+				frame.outputId,
+				"Live editing needs a signed-in workspace member.",
+			);
+			return;
+		}
+		const author = identity.key;
+		if (frame.t === "live.join") {
+			// Following a file needs the same read access as opening it.
+			const role = await this.#outputRole(access, frame.outputId);
+			if (!role) {
+				this.#liveRevoked(ws, frame.outputId, "You cannot open this file.");
+				return;
+			}
+			try {
+				const view = await this.#live.join(frame.outputId, frame.offer);
+				const current = readAttachment(ws);
+				if (!current.identity) return;
+				if (!current.live?.includes(frame.outputId))
+					ws.serializeAttachment({
+						...current,
+						live: [...(current.live ?? []), frame.outputId].slice(-16),
+					} satisfies SocketAttachment);
+				this.#send(ws, {
+					t: "live.state",
+					id: frame.id,
+					outputId: frame.outputId,
+					view,
+				});
+			} catch (error) {
+				this.#send(ws, {
+					t: "error",
+					id: frame.id,
+					message: (error as Error).message,
+				});
+			}
+			return;
+		}
+		if (!following) {
+			this.#liveRevoked(ws, frame.outputId, "Open the file again to edit it.");
+			return;
+		}
+		// Every change needs edit access. A permission confirmed moments ago is
+		// reused while someone types; a revoked one ends the subscription.
+		const key = `${access.userId}\n${frame.outputId}`;
+		const confirmed = this.#liveEditors.get(key) ?? 0;
+		if (Date.now() - confirmed > LIVE_EDIT_ACCESS_REUSE_MS) {
+			const role = await this.#outputRole(access, frame.outputId);
+			if (role !== "build") {
+				this.#liveEditors.delete(key);
+				// Someone who may still read the file keeps following it.
+				if (!role)
+					this.#liveRevoked(ws, frame.outputId, "You cannot open this file.");
+				if (frame.t === "live.ops")
+					this.#send(ws, {
+						t: "error",
+						id: frame.id,
+						message: "You can no longer edit this file.",
+					});
+				return;
+			}
+			this.#liveEditors.set(key, Date.now());
+		}
+		if (frame.t === "live.stamp") {
+			const doc = await this.#live.stamp(frame.outputId, frame);
+			if (doc)
+				this.#broadcastLive(frame.outputId, {
+					t: "live.stamp",
+					outputId: frame.outputId,
+					revision: doc.revision,
+					revisionId: doc.revisionId,
+					savedSeq: doc.savedSeq,
+				});
+			return;
+		}
+		const applied = await this.#live.apply(
+			frame.outputId,
+			frame.ops,
+			author,
+			Date.now(),
+		);
+		if (!applied) {
+			this.#liveRevoked(ws, frame.outputId, "Open the file again to edit it.");
+			return;
+		}
+		this.#send(ws, {
+			t: "live.result",
+			id: frame.id,
+			outputId: frame.outputId,
+			seq: applied.seq,
+			results: applied.results,
+		});
+		if (applied.changes.length > 0 || applied.recoveries)
+			this.#broadcastLive(
+				frame.outputId,
+				{
+					t: "live.changes",
+					outputId: frame.outputId,
+					seq: applied.seq,
+					changes: applied.changes,
+					...(applied.recoveries ? { recoveries: applied.recoveries } : {}),
+				},
+				applied.recoveries ? undefined : ws,
+			);
+	}
+
+	/** Only sockets following the file hear about it. */
+	#broadcastLive(
+		outputId: string,
+		frame: CollabServerFrame,
+		exclude?: CollabSocket,
+	): void {
+		const payload = encodeFrame(frame);
+		for (const ws of this.state.getWebSockets()) {
+			if (ws === exclude) continue;
+			const attachment = readAttachment(ws);
+			if (!attachment.identity || !attachment.live?.includes(outputId))
+				continue;
+			try {
+				ws.send(payload);
+			} catch {
+				// A dying socket; its close handler cleans up.
+			}
+		}
 	}
 
 	async webSocketClose(ws: CollabSocket): Promise<void> {

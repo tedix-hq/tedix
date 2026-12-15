@@ -7,6 +7,8 @@ export const APP_RUNTIME_CALL_METHOD = "tedix/call";
 export const APP_RUNTIME_EXPORT_METHOD = "tedix/export";
 export const APP_RUNTIME_EXPORT_RESULT_METHOD = "tedix/export-result";
 export const APP_RUNTIME_OUTPUTS_CHANGED_METHOD = "tedix/outputs-changed";
+/** Live document changes for a bound file; see `@/lib/output-live-channel`. */
+export const APP_RUNTIME_OUTPUT_LIVE_METHOD = "tedix/output-live";
 export const APP_RUNTIME_TRANSLATE_TEXT_METHOD = "tedix/translate-text";
 export const APP_RUNTIME_TRANSLATION_METHOD = "tedix/translation";
 export const APP_RUNTIME_LANGUAGE_METHOD = "tedix/language";
