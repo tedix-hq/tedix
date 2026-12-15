@@ -280,12 +280,6 @@ function getTediClientName(
 	return `tedi:${tedi.slug}:${tedi.id}`;
 }
 
-function getLegacyTediClientName(
-	tedi: Pick<TediAihClientIdentity, "name" | "slug">,
-): string {
-	return `tedi:${tedi.slug || tedi.name}`;
-}
-
 async function findExistingTediClient(params: {
 	env: AihEnv;
 	mcpServerId: string;
@@ -296,19 +290,7 @@ async function findExistingTediClient(params: {
 		mcpServerId: params.mcpServerId,
 		name: clientName,
 	});
-	const exact = clientsByName.find((client) => client.name === clientName);
-	if (exact) return exact;
-
-	const legacyClientName = getLegacyTediClientName(params.tedi);
-	const legacyClients = await searchDescopeMcpServerClients(params.env, {
-		mcpServerId: params.mcpServerId,
-		name: legacyClientName,
-	});
-	return legacyClients.find(
-		(client) =>
-			client.name === legacyClientName ||
-			client.tags?.includes(`tedi:${params.tedi.id}`),
-	);
+	return clientsByName.find((client) => client.name === clientName);
 }
 
 /**
