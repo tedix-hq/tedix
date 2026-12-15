@@ -423,6 +423,32 @@ export type RecordProviderKeyUsageInput = z.infer<
 	typeof RecordProviderKeyUsageInputSchema
 >;
 
+/**
+ * Whether a tedi turn no person started can still be paid before its facet
+ * opens. Refused only when the turn could run on Tedix credits alone and a
+ * monthly limit has no credit left; the paid call still reserves its own.
+ */
+export const CheckTurnCreditsInputSchema = z.strictObject({
+	organizationId: z.string().min(1),
+	tediId: z.string().min(1),
+});
+export type CheckTurnCreditsInput = z.infer<typeof CheckTurnCreditsInputSchema>;
+
+export const CheckTurnCreditsResponseSchema = z.discriminatedUnion("allowed", [
+	z.object({ allowed: z.literal(true) }),
+	z.object({
+		allowed: z.literal(false),
+		code: z.enum([
+			"monthly_credit_limit_reached",
+			"tedi_monthly_credit_cap_reached",
+		]),
+		message: z.string(),
+	}),
+]);
+export type CheckTurnCreditsResponse = z.infer<
+	typeof CheckTurnCreditsResponseSchema
+>;
+
 /** Return a reservation whose provider call was never sent or was refused. */
 export const ReleaseInferenceReservationInputSchema = z.strictObject({
 	organizationId: z.string().min(1),

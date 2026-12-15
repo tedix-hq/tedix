@@ -433,29 +433,44 @@ export function logTediFacetBudgetStop(
 	});
 }
 
-export function logTediFacetBillingBudgetStop(
-	surface: "conversation" | "sse",
+/** Billing denials that stop a turn on a credit or spend budget. */
+export function isBillingBudgetStop(
 	code: RuntimeEntitlementDenialCode,
-	origin: FacetBudgetStopOrigin,
-): void {
+): boolean {
 	switch (code) {
 		case "monthly_credit_limit_reached":
 		case "tedi_monthly_credit_cap_reached":
 		case "member_monthly_credit_cap_reached":
 		case "work_budget_exhausted":
 		case "provider_spend_limit_reached":
-			logTediFacetBudgetStop(surface, "billing_policy_denied", code, origin);
+			return true;
+		default:
+			return false;
 	}
 }
 
-/** A turn no person started was refused before its facet opened. */
+export function logTediFacetBillingBudgetStop(
+	surface: "conversation" | "sse",
+	code: RuntimeEntitlementDenialCode,
+	origin: FacetBudgetStopOrigin,
+): void {
+	if (isBillingBudgetStop(code))
+		logTediFacetBudgetStop(surface, "billing_policy_denied", code, origin);
+}
+
+/**
+ * A turn no person started was refused on a budget after this tedi already
+ * logged its hourly `tedi.facet.budget_stopped` line.
+ */
 export function logTediFacetBudgetPaused(
 	origin: FacetBudgetStopOrigin,
-	resumesAt: string,
+	budgetName: RuntimeEntitlementDenialCode,
+	resumesAt: string | null,
 ): void {
 	console.warn({
 		component: "tedi-runtime",
 		event: "tedi.facet.budget_paused",
+		budgetName,
 		trigger: origin.trigger,
 		tediRef: origin.tediRef,
 		resumesAt,

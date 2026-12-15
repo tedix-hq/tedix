@@ -20,6 +20,7 @@ import {
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	AuthorizeRuntimeInferenceResponseSchema,
+	CheckTurnCreditsResponseSchema,
 	type RecordGatewayUsageInput,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
@@ -559,4 +560,34 @@ export async function recordGatewayUsage(
 			error: error instanceof Error ? error.name : "unknown",
 		});
 	}
+}
+
+/**
+ * The monthly-limit refusal a background turn of this tedi would meet, read
+ * before its facet opens; null when it may run. Fails open: when the check
+ * cannot answer, the turn's own paid calls are still admitted one by one.
+ */
+export async function readTurnCreditRefusal(
+	env: Pick<BillingReservationEnv, "API_SERVICE">,
+	input: { organizationId: string; tediId: string },
+): Promise<BillingAdmissionError | null> {
+	if (!env.API_SERVICE) return null;
+	const reply = await callRpc<unknown>(
+		"runtimeEntitlements/checkTurnCredits",
+		input,
+		{
+			apiUrl: "https://api",
+			fetch: serviceBindingFetch(env.API_SERVICE),
+			headers: { "X-Service-Binding": "true", "X-Tedix-Org-Id": "system" },
+		},
+	).catch(() => null);
+	const record = reply && typeof reply === "object" ? reply : null;
+	const parsed = CheckTurnCreditsResponseSchema.safeParse(
+		record && "json" in record ? record.json : record,
+	);
+	if (!parsed.success || parsed.data.allowed) return null;
+	return new BillingAdmissionError(
+		parsed.data.code,
+		`${BILLING_POLICY_DENIED_MESSAGE}${parsed.data.code} — ${parsed.data.message}`,
+	);
 }

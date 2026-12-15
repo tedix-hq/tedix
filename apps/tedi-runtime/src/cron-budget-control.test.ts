@@ -4,7 +4,6 @@ import {
 	activeBudgetPause,
 	BUDGET_PAUSE_MS,
 	buildCronBudgetSuppression,
-	CRON_BUDGET_SUPPRESSION_STORAGE_KEY,
 	cronSuppressionReason,
 	recordMonthlyLimitPause,
 	shouldSuppressCronForBudget,
@@ -56,100 +55,144 @@ assert.equal(
 
 // Only a monthly limit pauses the tedi; a member's own cap does not.
 {
-	const storage = memoryStorage();
-	await recordMonthlyLimitPause(
-		storage,
+	const { kv } = memoryStorage();
+	recordMonthlyLimitPause(
+		kv,
 		new BillingAdmissionError(
 			"member_monthly_credit_cap_reached",
 			"Inference blocked by billing policy: member_monthly_credit_cap_reached",
 		),
 		now,
 	);
-	assert.equal(await activeBudgetPause(storage, now), null);
-	await recordMonthlyLimitPause(storage, new Error(reason), now);
-	await recordMonthlyLimitPause(storage, new Error(reason), now + 60_000);
+	assert.equal(activeBudgetPause(kv, now), null);
+	recordMonthlyLimitPause(kv, new Error(reason), now);
+	recordMonthlyLimitPause(kv, new Error(reason), now + 60_000);
 	assert.equal(
-		(await activeBudgetPause(storage, now + 60_000))?.resetAtMs,
+		activeBudgetPause(kv, now + 60_000)?.resetAtMs,
 		now + BUDGET_PAUSE_MS,
 		"a later denial does not extend an active pause",
 	);
 }
 
-// While the monthly limit refuses the tedi, a wake ends before its facet
-// opens; a person's turn still reaches admission for the real answer.
+// While the organization's credits are used up, no wake of any tedi opens a
+// facet, also after a tedi's pause lapses; overlapping wakes log one
+// budget_stopped line per tedi per hour. A person's turn still reaches
+// admission for the real answer.
 {
-	const storage = memoryStorage();
 	const impl: string[] = [];
 	const logs: Array<Record<string, unknown>> = [];
-	const agent = tediDo({
-		ctx: { storage },
-		state: { tediId: "tedi-1" },
-		facetWorkflowTurns: { run: (_id: string, run: () => unknown) => run() },
-		keepAliveWhile: (run: () => unknown) => run(),
-		async ensureIdentity() {},
-		async acceptRuntimeTurn() {},
-		sessionRepo: { findTurnByIdempotencyKey: () => null },
-		async runFacetWorkflowTurnImpl(input: { runId: string }) {
-			impl.push(input.runId);
-			throw new BillingAdmissionError(
-				"monthly_credit_limit_reached",
-				`${reason} — Credits renew on August 1, 2026 (UTC).`,
-			);
-		},
+	let creditChecks = 0;
+	let releaseChecks!: () => void;
+	const checksHeld = new Promise<void>((resolve) => {
+		releaseChecks = resolve;
 	});
-	const wake = (runId: string) => ({
+	const env = {
+		API_SERVICE: {
+			async fetch() {
+				creditChecks += 1;
+				await checksHeld;
+				return Response.json({
+					json: {
+						allowed: false,
+						code: "monthly_credit_limit_reached",
+						message: "Credits and caps renew on August 1, 2026 (UTC).",
+					},
+				});
+			},
+		},
+	};
+	const agentFor = (tediId: string) =>
+		tediDo({
+			env,
+			ctx: { storage: memoryStorage() },
+			state: { tediId, orgId: "org-1" },
+			facetWorkflowTurns: { run: (_id: string, run: () => unknown) => run() },
+			keepAliveWhile: (run: () => unknown) => run(),
+			async ensureIdentity() {},
+			async acceptRuntimeTurn() {},
+			sessionRepo: { findTurnByIdempotencyKey: () => null },
+			async runFacetWorkflowTurnImpl(input: { runId: string }) {
+				impl.push(input.runId);
+				throw new BillingAdmissionError(
+					"monthly_credit_limit_reached",
+					`${reason} — Credits renew on August 1, 2026 (UTC).`,
+				);
+			},
+		});
+	const wake = (tediId: string, runId: string) => ({
 		runId,
-		sessionKey: "commitments:tedi-1",
+		sessionKey: `commitments:${tediId}`,
 		userText: "An existing commitment changed.",
 		userTs: 1,
-		conversationId: "tedi-1:commitments",
+		conversationId: `${tediId}:commitments`,
 		clientRequestId: runId,
 	});
+	const first = agentFor("tedi-1");
+	const second = agentFor("tedi-2");
+	const originalNow = Date.now;
 	const originalError = console.error;
 	const originalWarn = console.warn;
+	let clock = now;
+	Date.now = () => clock;
 	console.error = (entry: Record<string, unknown>) => logs.push(entry);
 	console.warn = (entry: Record<string, unknown>) => logs.push(entry);
 	try {
+		// Two overlapping wakes of one tedi, and a wake of another tedi.
+		const overlapping = Promise.allSettled([
+			first.runFacetWorkflowTurn(wake("tedi-1", "wake-1")),
+			first.runFacetWorkflowTurn(wake("tedi-1", "wake-2")),
+			second.runFacetWorkflowTurn(wake("tedi-2", "wake-3")),
+		]);
+		for (let tick = 0; creditChecks < 3 && tick < 100; tick += 1)
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		releaseChecks();
+		assert.equal(creditChecks, 3, "every wake checked credits first");
+		for (const result of await overlapping) {
+			assert.equal(result.status, "rejected");
+			assert.match(
+				String((result as PromiseRejectedResult).reason),
+				/monthly_credit_limit_reached — Credits and caps renew/,
+			);
+		}
+		// Inside the pause no credit check runs; after it, the check refuses again.
 		await assert.rejects(
-			agent.runFacetWorkflowTurn(wake("wake-1")),
+			first.runFacetWorkflowTurn(wake("tedi-1", "wake-4")),
+			/^Error: Paused until .* monthly_credit_limit_reached/,
+		);
+		assert.equal(creditChecks, 3);
+		clock = now + BUDGET_PAUSE_MS;
+		await assert.rejects(
+			first.runFacetWorkflowTurn(wake("tedi-1", "wake-5")),
 			/monthly_credit_limit_reached/,
 		);
+		assert.equal(creditChecks, 4);
 		await assert.rejects(
-			agent.runFacetWorkflowTurn(wake("wake-2")),
-			/^Error: Paused until .* monthly_credit_limit_reached — Credits renew/,
-		);
-		await assert.rejects(
-			agent.runFacetWorkflowTurn({
-				...wake("person-1"),
+			first.runFacetWorkflowTurn({
+				...wake("tedi-1", "person-1"),
 				sessionKey: "agent:main:main",
 				actingUserId: "user-1",
 			}),
 			/monthly_credit_limit_reached/,
 		);
 	} finally {
+		Date.now = originalNow;
 		console.error = originalError;
 		console.warn = originalWarn;
 	}
-	assert.deepEqual(impl, ["wake-1", "person-1"]);
+	assert.deepEqual(impl, ["person-1"], "only the person's turn opened a facet");
 	assert.deepEqual(
 		logs.map(({ event, trigger, tediRef }) => ({ event, trigger, tediRef })),
 		[
-			{
-				event: "tedi.facet.budget_stopped",
-				trigger: "source_wake",
-				tediRef: tediLogRef("tedi-1"),
-			},
-			{
-				event: "tedi.facet.budget_paused",
-				trigger: "source_wake",
-				tediRef: tediLogRef("tedi-1"),
-			},
-			{
-				event: "tedi.facet.budget_stopped",
-				trigger: "person",
-				tediRef: tediLogRef("tedi-1"),
-			},
-		],
+			["tedi.facet.budget_stopped", "source_wake", "tedi-1"],
+			["tedi.facet.budget_paused", "source_wake", "tedi-1"],
+			["tedi.facet.budget_stopped", "source_wake", "tedi-2"],
+			["tedi.facet.budget_paused", "source_wake", "tedi-1"],
+			["tedi.facet.budget_stopped", "source_wake", "tedi-1"],
+			["tedi.facet.budget_stopped", "person", "tedi-1"],
+		].map(([event, trigger, tediId]) => ({
+			event,
+			trigger,
+			tediRef: tediLogRef(tediId),
+		})),
 	);
-	assert.ok(storage.data.has(CRON_BUDGET_SUPPRESSION_STORAGE_KEY));
 }

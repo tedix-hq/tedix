@@ -7,6 +7,8 @@ import {
 	AuthorizeRuntimeInferenceInputSchema,
 	AuthorizeRuntimeInferenceResponseSchema,
 	BillingSettlementModeSchema,
+	CheckTurnCreditsInputSchema,
+	CheckTurnCreditsResponseSchema,
 	RecordGatewayUsageInputSchema,
 	RecordGatewayUsageResponseSchema,
 	RecordProviderKeyUsageInputSchema,
@@ -98,6 +100,17 @@ export const runtimeEntitlementsContract = oc
 			})
 			.input(AuthorizeRuntimeInferenceInputSchema)
 			.output(AuthorizeRuntimeInferenceResponseSchema),
+		checkTurnCredits: oc
+			.route({
+				method: "POST",
+				path: "/check-turn-credits",
+				tags: ["internal"],
+				summary: "Check a background tedi turn's credits before it starts",
+				description:
+					"Service-authenticated. Refuses only when the organization pays for AI with Tedix credits alone and its monthly credits, or the tedi's monthly cap, have none left. Reserves nothing; the paid call is still admitted on its own.",
+			})
+			.input(CheckTurnCreditsInputSchema)
+			.output(CheckTurnCreditsResponseSchema),
 		recordGatewayUsage: oc
 			.route({
 				method: "POST",

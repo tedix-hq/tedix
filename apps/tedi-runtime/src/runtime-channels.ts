@@ -928,11 +928,7 @@ export const runtimeChannels = {
 						trigger: "person",
 						tediRef: tediLogRef(this.state.tediId),
 					});
-					await recordMonthlyLimitPause(
-						this.ctx.storage,
-						err,
-						Date.now(),
-					).catch(() => {});
+					recordMonthlyLimitPause(this.ctx.storage.kv, err, Date.now());
 				}
 				// Keep the failure observable without logging session or provider text.
 				logTediRuntimeFailure("tedi.runtime.stream_turn_failed", err, "error");

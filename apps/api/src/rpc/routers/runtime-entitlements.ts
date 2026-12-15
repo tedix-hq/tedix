@@ -13,6 +13,7 @@ import { resolveBillingSettlementMode } from "../../lib/billing-settlement-mode"
 import { resolveAiGatewayAdmissionPolicy } from "../../services/ai-gateway-admission-policy";
 import { recordProviderKeyUsage } from "../../services/provider-key-usage";
 import { authorizeRuntimeInference } from "../../services/runtime-entitlement-admission";
+import { checkTurnCredits } from "../../services/turn-credit-check";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
@@ -81,6 +82,12 @@ const authorizeInference = os.authorizeInference
 		}),
 	);
 
+const checkTurnCreditsHandler = os.checkTurnCredits
+	.use(withServiceAuth)
+	.handler(({ context, input }) =>
+		checkTurnCredits({ db: context.db, env: context.env, request: input }),
+	);
+
 const recordGatewayUsage = os.recordGatewayUsage
 	.use(withServiceAuth)
 	.handler(async ({ context, input }) => {
@@ -121,6 +128,7 @@ export const runtimeEntitlementsContractRouter = os.router({
 	get,
 	getEffective,
 	authorizeInference,
+	checkTurnCredits: checkTurnCreditsHandler,
 	recordGatewayUsage,
 	recordProviderKeyUsage: recordKeyUsage,
 });

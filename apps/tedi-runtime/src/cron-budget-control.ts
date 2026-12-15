@@ -47,9 +47,10 @@ export function shouldSuppressCronForBudget(
 	);
 }
 
-interface PauseStorage {
-	get<T>(key: string): Promise<T | undefined>;
-	put(key: string, value: unknown): Promise<void>;
+/** The synchronous KV of the tedi's Durable Object (`ctx.storage.kv`). */
+interface PauseKv {
+	get<T>(key: string): T | undefined;
+	put(key: string, value: unknown): void;
 }
 
 /** Denials that refuse every turn of this tedi until the month renews. */
@@ -61,33 +62,58 @@ const MONTHLY_LIMIT_CODES: ReadonlySet<string> = new Set([
 /**
  * Pause this tedi's turns no person started after any turn, a person's
  * included, met the organization's or the tedi's monthly credit limit. A
- * member's own cap or a Work budget does not pause other turns.
+ * member's own cap or a Work budget does not pause other turns. Synchronous,
+ * so a wake that overlaps this one already sees the pause.
  */
-export async function recordMonthlyLimitPause(
-	storage: PauseStorage,
+export function recordMonthlyLimitPause(
+	kv: PauseKv,
 	error: unknown,
 	nowMs: number,
-): Promise<void> {
+): void {
 	const denied = billingPolicyDeniedWorkflowResult(error);
 	if (!denied || !MONTHLY_LIMIT_CODES.has(denied.billingCode)) return;
-	const current = await storage.get<CronBudgetSuppression>(
-		CRON_BUDGET_SUPPRESSION_STORAGE_KEY,
-	);
 	// An active pause keeps its expiry so the next turn re-checks on time.
-	if (current && shouldSuppressCronForBudget(current, nowMs)) return;
-	await storage.put(
-		CRON_BUDGET_SUPPRESSION_STORAGE_KEY,
-		buildCronBudgetSuppression(denied.error, nowMs),
-	);
+	if (activeBudgetPause(kv, nowMs)) return;
+	try {
+		kv.put(
+			CRON_BUDGET_SUPPRESSION_STORAGE_KEY,
+			buildCronBudgetSuppression(denied.error, nowMs),
+		);
+	} catch {
+		// Without the pause the next wake asks the credit check again.
+	}
 }
 
 /** The active pause, or null; unreadable storage never pauses a turn. */
-export async function activeBudgetPause(
-	storage: Pick<PauseStorage, "get">,
+export function activeBudgetPause(
+	kv: Pick<PauseKv, "get">,
 	nowMs: number,
-): Promise<CronBudgetSuppression | null> {
-	const stored = await storage
-		.get<CronBudgetSuppression>(CRON_BUDGET_SUPPRESSION_STORAGE_KEY)
-		.catch(() => undefined);
+): CronBudgetSuppression | null {
+	let stored: CronBudgetSuppression | undefined;
+	try {
+		stored = kv.get<CronBudgetSuppression>(CRON_BUDGET_SUPPRESSION_STORAGE_KEY);
+	} catch {
+		return null;
+	}
 	return stored && shouldSuppressCronForBudget(stored, nowMs) ? stored : null;
+}
+
+const BUDGET_STOP_LOGGED_STORAGE_KEY = "governance:budget-stop-logged-at";
+
+/**
+ * Claim this tedi's one `tedi.facet.budget_stopped` line per hour for turns
+ * no person started. Check and write run with no await between them, so of
+ * overlapping refused wakes exactly one claims it; the rest log
+ * `tedi.facet.budget_paused`.
+ */
+export function claimBudgetStopLog(kv: PauseKv, nowMs: number): boolean {
+	try {
+		const last = kv.get<number>(BUDGET_STOP_LOGGED_STORAGE_KEY);
+		if (typeof last === "number" && nowMs - last < BUDGET_PAUSE_MS)
+			return false;
+		kv.put(BUDGET_STOP_LOGGED_STORAGE_KEY, nowMs);
+		return true;
+	} catch {
+		return false;
+	}
 }

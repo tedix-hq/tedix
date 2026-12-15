@@ -22,9 +22,13 @@ import { computerWorkspaceScope } from "./computer-workspace-scope";
 import { type FacetBudgetStopReason } from "./conversation-facet";
 import {
 	activeBudgetPause,
+	claimBudgetStopLog,
 	recordMonthlyLimitPause,
 } from "./cron-budget-control";
-import { billingPolicyDeniedWorkflowResult } from "./billing-reservation-client";
+import {
+	billingPolicyDeniedWorkflowResult,
+	readTurnCreditRefusal,
+} from "./billing-reservation-client";
 import { cronFacetToolSurface } from "./cron-tool-surface";
 import { cronTurnMaxSteps, facetTurnFailureReason } from "./cron-turn-outcome";
 import {
@@ -45,10 +49,37 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import { unknownRecord } from "./facet-turn-context";
 import {
+	type FacetBudgetStopOrigin,
+	isBillingBudgetStop,
 	logTediFacetBillingBudgetStop,
 	logTediFacetBudgetPaused,
 } from "./runtime-failure-log";
 import { tediLogRef, turnTriggerKind } from "./turn-trigger";
+
+/**
+ * Log a turn a budget refused. A person's turn always logs
+ * `tedi.facet.budget_stopped`; turns no person started log it at most once
+ * per tedi per hour, overlapping wakes included, and `budget_paused` after.
+ */
+function logBudgetRefusal(
+	kv: SyncKvStorage,
+	error: unknown,
+	origin: FacetBudgetStopOrigin,
+): void {
+	const denied = billingPolicyDeniedWorkflowResult(error);
+	if (!denied || !isBillingBudgetStop(denied.billingCode)) return;
+	const now = Date.now();
+	if (origin.trigger === "person" || claimBudgetStopLog(kv, now)) {
+		logTediFacetBillingBudgetStop("conversation", denied.billingCode, origin);
+		return;
+	}
+	const pause = activeBudgetPause(kv, now);
+	logTediFacetBudgetPaused(
+		origin,
+		denied.billingCode,
+		pause ? new Date(pause.resetAtMs).toISOString() : null,
+	);
+}
 
 /**
  * Effective ceiling for a wake turn: the smaller of the governed ceiling and
@@ -173,15 +204,25 @@ export const facetWorkflowTurns = {
 				};
 				// While a monthly limit refuses this tedi, a turn no person started
 				// ends here with the same credits-used-up answer, before a facet
-				// opens or a model call is reserved.
-				const pause =
-					origin.trigger === "person"
-						? null
-						: await activeBudgetPause(this.ctx.storage, Date.now());
-				if (pause) {
-					const resumesAt = new Date(pause.resetAtMs).toISOString();
-					logTediFacetBudgetPaused(origin, resumesAt);
-					throw new Error(`Paused until ${resumesAt} after ${pause.reason}`);
+				// opens or a model call is reserved: first on this tedi's pause,
+				// then on the organization's credits, which every tedi shares.
+				if (origin.trigger !== "person") {
+					const pause = activeBudgetPause(this.ctx.storage.kv, Date.now());
+					const refusal = pause
+						? new Error(
+								`Paused until ${new Date(pause.resetAtMs).toISOString()} after ${pause.reason}`,
+							)
+						: this.state.orgId && this.state.tediId
+							? await readTurnCreditRefusal(this.env, {
+									organizationId: this.state.orgId,
+									tediId: this.state.tediId,
+								})
+							: null;
+					if (refusal) {
+						recordMonthlyLimitPause(this.ctx.storage.kv, refusal, Date.now());
+						logBudgetRefusal(this.ctx.storage.kv, refusal, origin);
+						throw refusal;
+					}
 				}
 				const computer =
 					input.workItemId && input.homeRunId
@@ -245,19 +286,8 @@ export const facetWorkflowTurns = {
 							),
 					);
 				} catch (error) {
-					const denied = billingPolicyDeniedWorkflowResult(error);
-					if (denied) {
-						logTediFacetBillingBudgetStop(
-							"conversation",
-							denied.billingCode,
-							origin,
-						);
-						await recordMonthlyLimitPause(
-							this.ctx.storage,
-							error,
-							Date.now(),
-						).catch(() => {});
-					}
+					recordMonthlyLimitPause(this.ctx.storage.kv, error, Date.now());
+					logBudgetRefusal(this.ctx.storage.kv, error, origin);
 					throw error;
 				}
 			}),
