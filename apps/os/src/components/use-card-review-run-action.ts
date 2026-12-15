@@ -1,0 +1,114 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, type Dispatch, type SetStateAction } from "react";
+import type { CardReviewSource } from "@tedix/api-contract/schemas/os-card-review";
+import {
+	cardActionKind,
+	DEFAULT_RESULT_COLUMN,
+	needsOrganise,
+	resultParts,
+	type ReviewCard,
+	runParams,
+} from "@tedix/api-contract/utils/card-review";
+import type { CardReviewActionResult } from "@/components/card-review-webmcp-tools";
+import { toast } from "@/components/kumo/toast";
+import { osApi } from "@/lib/api";
+import type { NeedsAccess } from "./card-review-panels";
+import { waitForCardOutcome } from "./card-review-sheet-writes";
+import type { Tally, UndoEntry } from "./card-review-state";
+
+export type RunResult = { number: string; label: string; result: string };
+
+/**
+ * run_skill Do it: start the source's skill on this card at once, then show
+ * what it did. The run writes the outcome and, when it worked, the done
+ * column, so the card leaves the queue by itself.
+ */
+export function useCardReviewRunAction(setters: {
+	setBusy: (busy: boolean) => void;
+	setRunning: (key: string | null) => void;
+	setNeedsAccess: (access: NeedsAccess | null) => void;
+	setLastResult: (result: RunResult | null) => void;
+	setUndo: (undo: UndoEntry | null) => void;
+	setTally: Dispatch<SetStateAction<Tally>>;
+}) {
+	const queryClient = useQueryClient();
+	const { setBusy, setRunning, setNeedsAccess, setLastResult, setUndo } =
+		setters;
+	const { setTally } = setters;
+	return useCallback(
+		async (
+			current: ReviewCard,
+			from: CardReviewSource,
+			label: string,
+			reason: string,
+		): Promise<CardReviewActionResult> => {
+			const run = from.run;
+			if (!run) return { ok: false, error: "This source has no run settings" };
+			const kind = cardActionKind(from, current);
+			setBusy(true);
+			setRunning(current.key);
+			setNeedsAccess(null);
+			try {
+				const started = await osApi.osWorkspaces.schedules.runNow({
+					workspaceId: from.workspaceId,
+					skillId: run.skillId,
+					params: runParams(from, current, kind, reason),
+					...(needsOrganise(kind) ? { needs: "organise" as const } : {}),
+					idempotencyKey: crypto.randomUUID(),
+				});
+				if (started.status === "needs_access") {
+					const providerName = started.providerName ?? "account";
+					setNeedsAccess({
+						cardKey: current.key,
+						workspaceId: from.workspaceId,
+						resourceId: started.resourceId,
+						providerName,
+						label,
+						reason,
+					});
+					return {
+						ok: false,
+						needsAccess: true,
+						error: started.resourceId
+							? `Allow organising first: Tedix can read your ${providerName} but not change it yet. Choose Allow organising, and ${label} runs right after.`
+							: `Allow organising first: attach your ${providerName} to this workspace, then choose ${label} again.`,
+					};
+				}
+				const result =
+					(await waitForCardOutcome(
+						queryClient,
+						current.outputId,
+						current.rowIndex,
+						from.columns.result ?? DEFAULT_RESULT_COLUMN,
+					)) ?? "Still working; the outcome will show on the card";
+				const parts = resultParts(result);
+				setLastResult({ number: current.number, label, result });
+				setUndo(null);
+				if (parts.failed) {
+					toast.error(`${label}: not done`, { description: result });
+					return { ok: false, error: result };
+				}
+				setTally((t) => ({ ...t, doIt: t.doIt + 1 }));
+				toast.success(`${label}: ${parts.text}`);
+				return { ok: true, result };
+			} catch (error) {
+				const message =
+					error instanceof Error ? error.message : "Try again in a moment.";
+				toast.error(`${label} did not start`, { description: message });
+				return { ok: false, error: `${label} did not start: ${message}` };
+			} finally {
+				setBusy(false);
+				setRunning(null);
+			}
+		},
+		[
+			queryClient,
+			setBusy,
+			setRunning,
+			setNeedsAccess,
+			setLastResult,
+			setUndo,
+			setTally,
+		],
+	);
+}

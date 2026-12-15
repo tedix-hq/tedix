@@ -67,9 +67,10 @@ import { useCardReviewSheets } from "./use-card-review-sheets";
 import { useCardReviewQueue } from "./use-card-review-queue";
 import { useCardReviewLearning } from "./use-card-review-learning";
 import {
-	waitForCardOutcome,
-	writeCardSheetRow,
-} from "./card-review-sheet-writes";
+	type RunResult,
+	useCardReviewRunAction,
+} from "./use-card-review-run-action";
+import { useCardReviewWrites } from "./use-card-review-writes";
 import { CardReviewDeckView } from "./card-review-deck-view";
 import { CardReviewSummary } from "./card-review-summary";
 import { CardReviewOpenCard } from "./card-review-open-card";
@@ -184,11 +185,7 @@ export function CardReviewApp({
 	const [decided, setDecided] = useState<DecidedEntry[]>([]);
 	const [running, setRunning] = useState<string | null>(null);
 	const [needsAccess, setNeedsAccess] = useState<NeedsAccess | null>(null);
-	const [lastResult, setLastResult] = useState<{
-		number: string;
-		label: string;
-		result: string;
-	} | null>(null);
+	const [lastResult, setLastResult] = useState<RunResult | null>(null);
 	const [tally, setTally] = useState<Tally>({
 		useful: 0,
 		notUseful: 0,
@@ -200,91 +197,20 @@ export function CardReviewApp({
 		setNote("");
 	}, [cardKey]);
 
-	/** Write named cells of one sheet row, retrying once on a concurrent edit. */
-	const writeRow = useCallback(
-		(
-			outputId: string,
-			rowIndex: number,
-			cellsByColumn: Record<string, Cell>,
-			note: string,
-		) =>
-			writeCardSheetRow(queryClient, outputId, rowIndex, cellsByColumn, note),
-		[queryClient],
-	);
-
-	/**
-	 * run_skill Do it: start the source's skill on this card at once, then show
-	 * what it did. The run writes the outcome and, when it worked, the done
-	 * column, so the card leaves the queue by itself.
-	 */
-	const runCardAction = useCallback(
-		async (
-			current: ReviewCard,
-			from: CardReviewSource,
-			label: string,
-			reason: string,
-		): Promise<CardReviewActionResult> => {
-			const run = from.run;
-			if (!run) return { ok: false, error: "This source has no run settings" };
-			const kind = cardActionKind(from, current);
-			setBusy(true);
-			setRunning(current.key);
-			setNeedsAccess(null);
-			try {
-				const started = await osApi.osWorkspaces.schedules.runNow({
-					workspaceId: from.workspaceId,
-					skillId: run.skillId,
-					params: runParams(from, current, kind, reason),
-					...(needsOrganise(kind) ? { needs: "organise" as const } : {}),
-					idempotencyKey: crypto.randomUUID(),
-				});
-				if (started.status === "needs_access") {
-					const providerName = started.providerName ?? "account";
-					setNeedsAccess({
-						cardKey: current.key,
-						workspaceId: from.workspaceId,
-						resourceId: started.resourceId,
-						providerName,
-						label,
-						reason,
-					});
-					return {
-						ok: false,
-						needsAccess: true,
-						error: started.resourceId
-							? `Allow organising first: Tedix can read your ${providerName} but not change it yet. Choose Allow organising, and ${label} runs right after.`
-							: `Allow organising first: attach your ${providerName} to this workspace, then choose ${label} again.`,
-					};
-				}
-				const result =
-					(await waitForCardOutcome(
-						queryClient,
-						current.outputId,
-						current.rowIndex,
-						from.columns.result ?? DEFAULT_RESULT_COLUMN,
-					)) ?? "Still working; the outcome will show on the card";
-				const parts = resultParts(result);
-				setLastResult({ number: current.number, label, result });
-				setUndo(null);
-				if (parts.failed) {
-					toast.error(`${label}: not done`, { description: result });
-					return { ok: false, error: result };
-				}
-				setTally((t) => ({ ...t, doIt: t.doIt + 1 }));
-				toast.success(`${label}: ${parts.text}`);
-				return { ok: true, result };
-			} catch (error) {
-				const message =
-					error instanceof Error ? error.message : "Try again in a moment.";
-				toast.error(`${label} did not start`, { description: message });
-				return { ok: false, error: `${label} did not start: ${message}` };
-			} finally {
-				setBusy(false);
-				setRunning(null);
-			}
-		},
-		[queryClient],
-	);
+	const { writeRow, revertVerdict, decideRule } = useCardReviewWrites({
+		sources,
+		setBusy,
+		setTally,
+		setDecided,
+	});
+	const runCardAction = useCardReviewRunAction({
+		setBusy,
+		setRunning,
+		setNeedsAccess,
+		setLastResult,
+		setUndo,
+		setTally,
+	});
 
 	const decide = useCallback(
 		async (
@@ -418,48 +344,6 @@ export function CardReviewApp({
 		return { ok: true };
 	}, [card, queue.length, source, recordChoice]);
 
-	/** Put back the cells a verdict replaced and correct its learning event. */
-	const revertVerdict = useCallback(
-		async (
-			entry: VerdictWrite,
-			note: string,
-		): Promise<{ ok: true } | { ok: false; error: string }> => {
-			setBusy(true);
-			try {
-				await writeRow(entry.outputId, entry.rowIndex, entry.previous, note);
-				if (entry.learningEventId) {
-					await osApi.learningFeedback.correct({
-						eventId: entry.learningEventId,
-						clientEventId: crypto.randomUUID(),
-					});
-					void queryClient.invalidateQueries({
-						queryKey: osQuery.learningFeedback.key(),
-					});
-				}
-				const counted = entry.counted;
-				if (counted)
-					setTally((t) => ({ ...t, [counted]: Math.max(0, t[counted] - 1) }));
-				setDecided((entries) =>
-					entries.filter(
-						(item) =>
-							item.outputId !== entry.outputId ||
-							item.rowIndex !== entry.rowIndex,
-					),
-				);
-				return { ok: true };
-			} catch (error) {
-				return {
-					ok: false,
-					error:
-						error instanceof Error ? error.message : "Try again in a moment.",
-				};
-			} finally {
-				setBusy(false);
-			}
-		},
-		[writeRow, queryClient],
-	);
-
 	const undoLast = useCallback(async (): Promise<CardReviewActionResult> => {
 		if (!undo) return { ok: false, error: "There is nothing to undo" };
 		if (busy) return { ok: false, error: "The last action is still saving" };
@@ -504,32 +388,6 @@ export function CardReviewApp({
 			setBrowseKey(entry.cardKey);
 		},
 		[busy, revertVerdict],
-	);
-
-	const decideRule = useCallback(
-		async (
-			rule: PendingRule,
-			status: "accepted" | "rejected",
-		): Promise<CardReviewActionResult> => {
-			const statusColumn = sources[rule.sourceIndex]?.rules?.statusColumn;
-			if (!statusColumn)
-				return { ok: false, error: "This source has no rules sheet" };
-			try {
-				await writeRow(
-					rule.outputId,
-					rule.rowIndex,
-					{ [statusColumn]: status },
-					`Card review: rule ${rule.id} ${status}`,
-				);
-				return { ok: true };
-			} catch (error) {
-				const message =
-					error instanceof Error ? error.message : "Try again in a moment.";
-				toast.error("The rule was not updated", { description: message });
-				return { ok: false, error: `The rule was not updated: ${message}` };
-			}
-		},
-		[sources, writeRow],
 	);
 
 	const chips = source
