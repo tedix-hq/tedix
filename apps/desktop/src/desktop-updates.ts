@@ -759,6 +759,16 @@ export function createDesktopUpdates({
 		);
 	}
 
+	/**
+	 * The app and the command-line tool have their own releases. By itself
+	 * the app at most asks, downloads a newer app and reads which
+	 * command-line tool is published; applying either takes a click.
+	 */
+	function scheduleUpdateChecks(): void {
+		setTimeout(() => void checkForUpdates(false), 10_000);
+		setInterval(() => void checkForUpdates(false), 60 * 60_000);
+	}
+
 	return {
 		applyUpdate,
 		ask,
@@ -772,6 +782,7 @@ export function createDesktopUpdates({
 		publishUpdate,
 		registerUpdateHandlers,
 		restoreSidebarRoom,
+		scheduleUpdateChecks,
 		updateView,
 		updateWaitingFile,
 		watchSidebar,
