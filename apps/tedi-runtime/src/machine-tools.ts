@@ -443,12 +443,12 @@ export function machineTools(input: {
 				}),
 		}),
 		read_machine_runner_state: tool({
-			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, and for the last 30 minutes (or the minutes you give) how many runs were routed, admitted, settled and failed, with each failure's reason. Read-only; needs no approval.${about}`,
+			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, and for the last 30 minutes (or the minutes you give) how many runs were routed, admitted, settled and failed, with each failure's reason. It also counts every dispatcher event by type over that window, such as disk-low holds, and pass event to count one named event (such as disk-low) exactly. Read-only; needs no approval.${about}`,
 			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_runner_state.extend({
 				machine,
 			}),
-			execute: ({ machine, minutes }) =>
-				call(machine, "read_runner_state", { minutes }),
+			execute: ({ machine, minutes, event }) =>
+				call(machine, "read_runner_state", { minutes, event }),
 		}),
 		read_machine_health: tool({
 			description: `Read a machine's load averages, free memory, swap use and free disk space. Read-only; needs no approval.${about}`,
@@ -468,7 +468,7 @@ export function machineTools(input: {
 			execute: ({ machine }) => call(machine, "read_ship_owed", {}),
 		}),
 		read_machine_storage: tool({
-			description: `Read Tedix disk use by area on this machine, the same report as tedix storage --json. A partial report gives a lower bound. Read-only; needs no approval.${about}`,
+			description: `Read Tedix disk use by area on this machine, the same report as tedix storage --json, plus runFolders: every runner's run folders grouped by state (running, deferred, settling, settled and so on) with folder counts and bytes, and the ten largest folders. A partial report gives a lower bound. Read-only; needs no approval.${about}`,
 			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_storage.extend({ machine }),
 			execute: ({ machine }) => call(machine, "read_storage", {}),
 		}),

@@ -440,6 +440,70 @@ test("runner state counts the window's runs and names each failure's reason", as
 	expect(state).not.toContain("outside the window");
 });
 
+test("runner state counts any event by type across a rotated log, and run folders by state", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-runner-events-"));
+	roots.push(root);
+	const runner = join(root, "dispatchers", "a1");
+	mkdirSync(join(runner, "runs", "11111111-1111-4111-8111-111111111111-1"), {
+		recursive: true,
+	});
+	mkdirSync(join(runner, "runs", "22222222-2222-4222-8222-222222222222-1"), {
+		recursive: true,
+	});
+	writeFileSync(
+		join(runner, "runs", "11111111-1111-4111-8111-111111111111-1", "data"),
+		"x".repeat(20_000),
+	);
+	writeFileSync(
+		join(runner, "11111111-1111-4111-8111-111111111111-1.json"),
+		JSON.stringify({ phase: "deferred", outcome: "deferred" }),
+	);
+	writeFileSync(
+		join(runner, "22222222-2222-4222-8222-222222222222-1.json"),
+		JSON.stringify({ phase: "settling", pid: 2 ** 22 }),
+	);
+	writeFileSync(
+		join(runner, "health-source.json"),
+		JSON.stringify({ executor: "opencode" }),
+	);
+	const line = (minutes: number, event: string) =>
+		JSON.stringify({
+			at: new Date(Date.now() - minutes * 60_000).toISOString(),
+			event,
+		});
+	writeFileSync(
+		join(runner, "dispatcher.log.1"),
+		[line(40, "disk-low"), line(28, "disk-low"), line(27, "disk-low")].join(
+			"\n",
+		),
+	);
+	writeFileSync(
+		join(runner, "dispatcher.log"),
+		[
+			line(20, "disk-low"),
+			line(5, "disk-low"),
+			line(4, "heartbeat-failed"),
+		].join("\n"),
+	);
+	const handlers = machineToolHandlers({ checkout: root, configDir: root });
+	const state = await handlers.read_runner_state({ event: "disk-low" });
+	expect(state).toContain("All runners, disk-low, last 30 minutes: 4");
+	expect(state).toContain("events by type: disk-low 4, heartbeat-failed 1");
+	const storage = JSON.parse(await handlers.read_storage({}));
+	const folders = storage.runFolders as {
+		byState: Array<{ state: string; folders: number; bytes: number }>;
+	};
+	expect(
+		folders.byState.map(({ state, folders }) => [state, folders]).sort(),
+	).toEqual([
+		["deferred", 1],
+		["settling-stale", 1],
+	]);
+	expect(
+		folders.byState.find(({ state }) => state === "deferred")!.bytes,
+	).toBeGreaterThanOrEqual(20_000);
+});
+
 test("runner state says the person paused the runners, and when", async () => {
 	const root = mkdtempSync(join(tmpdir(), "tedix-runner-paused-"));
 	roots.push(root);

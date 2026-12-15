@@ -27,7 +27,9 @@ import {
 	readCertifiedShipPlan,
 	shipReceiptsRepository,
 } from "./ship-plan";
+import { REGENERABLE_DIRECTORIES, runFolderStates } from "./lane-retention";
 import { cleanStorage, readStorage } from "./storage";
+import { quickStorage } from "./storage-blocks";
 import { resolveCliApiUrl } from "./workspace-resolver";
 import { readRunnersPause } from "./runners-pause";
 import { readRunnerDuties, runnersForWork } from "./supervise-runners";
@@ -42,8 +44,12 @@ const DEFAULT_WINDOW_MINUTES = 30;
  * started: preparation is a few gateway reads of at most five minutes each.
  */
 const START_WINDOW_MS = 15 * 60_000;
-/** A busy runner logs about 250 KB in 30 minutes; the window may reach 2 hours. */
-const LOG_TAIL_BYTES = 2 * 1024 * 1024;
+/** A runner's log rotates at 4 MiB, so this reads a whole current log. */
+const LOG_TAIL_BYTES = 5 * 1024 * 1024;
+/** Event types listed for a runner when the caller names none. */
+const EVENT_TYPES_SHOWN = 25;
+/** How long the run folder walk may take before it reports what it has. */
+const RUN_FOLDER_BUDGET_MS = 30_000;
 /**
  * The runner's own copy of main. A ref of its own, so refreshing it never
  * contends with the fetch that prepares a run's checkout.
@@ -94,15 +100,21 @@ export function parseJson(text: string): unknown {
 const readJson = async (path: string) =>
 	parseJson(await readFile(path, "utf8").catch(() => ""));
 
-async function readTail(path: string): Promise<string> {
+async function readTail(
+	path: string,
+): Promise<{ text: string; found: boolean; truncated: boolean }> {
 	const file = await open(path, "r").catch(() => undefined);
-	if (!file) return "";
+	if (!file) return { text: "", found: false, truncated: false };
 	try {
 		const { size } = await file.stat();
 		const length = Math.min(size, LOG_TAIL_BYTES);
 		const buffer = Buffer.alloc(length);
 		await file.read(buffer, 0, length, size - length);
-		return buffer.toString("utf8");
+		return {
+			text: buffer.toString("utf8"),
+			found: true,
+			truncated: size > length,
+		};
 	} finally {
 		await file.close();
 	}
@@ -214,7 +226,15 @@ export function machineToolHandlers(options: {
 	async function runnerSection(
 		directory: string,
 		windowMs: number,
-	): Promise<{ text: string; counts: RunCounts } | undefined> {
+		focus?: string,
+	): Promise<
+		| {
+				text: string;
+				counts: RunCounts;
+				types: Map<string, number>;
+		  }
+		| undefined
+	> {
 		const source = await readJson(join(directory, "health-source.json"));
 		if (!isRecord(source) || typeof source.executor !== "string") return;
 		// The newest receipt of each Work Item says where its run stands.
@@ -303,9 +323,24 @@ export function machineToolHandlers(options: {
 		const outcomes = new Map<string, number>();
 		const failed: string[] = [];
 		const since = Date.now() - windowMs;
-		const tail = await readTail(join(directory, "dispatcher.log"));
+		const types = new Map<string, number>();
+		const focusTimes: string[] = [];
+		// The window may reach back past the last rotation of the log.
+		const current = await readTail(join(directory, "dispatcher.log"));
+		const lines = current.text.split("\n");
 		let oldest = Number.POSITIVE_INFINITY;
-		for (const line of tail.split("\n")) {
+		const timeOf = (line: string) => {
+			const row = parseJson(line);
+			if (!isRecord(row) || typeof row.at !== "string") return Number.NaN;
+			return Date.parse(row.at);
+		};
+		let rotated: Awaited<ReturnType<typeof readTail>> | undefined;
+		const first = lines.map(timeOf).find((at) => !Number.isNaN(at));
+		if (first === undefined || first > since) {
+			rotated = await readTail(join(directory, "dispatcher.log.1"));
+			if (rotated.found) lines.unshift(...rotated.text.split("\n"));
+		}
+		for (const line of lines) {
 			const row = parseJson(line);
 			if (!isRecord(row) || typeof row.event !== "string") continue;
 			const at = typeof row.at === "string" ? Date.parse(row.at) : Number.NaN;
@@ -313,6 +348,8 @@ export function machineToolHandlers(options: {
 			if (!(at >= since)) continue;
 			const reason = String(row.reason ?? "").replace(/\s+/g, " ");
 			const event = row.event as (typeof RUN_EVENTS)[number];
+			types.set(row.event, (types.get(row.event) ?? 0) + 1);
+			if (row.event === focus) focusTimes.push(String(row.at).slice(11, 16));
 			if (RUN_EVENTS.includes(event)) counts[event] += 1;
 			if (event === "settled")
 				outcomes.set(
@@ -330,11 +367,17 @@ export function machineToolHandlers(options: {
 				});
 		}
 		const minutesShown = Math.round(windowMs / 60_000);
-		// A full tail that starts inside the window misses its oldest lines.
+		// Lines older than the oldest one read may have been cut off or rotated away.
 		const partial =
-			tail.length >= LOG_TAIL_BYTES / 2 && oldest > since
+			oldest > since &&
+			(current.truncated || rotated?.truncated || rotated?.found)
 				? ` (log read back to ${new Date(oldest).toISOString().slice(11, 16)}Z only)`
 				: "";
+		const typeList = [...types]
+			.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+			.slice(0, EVENT_TYPES_SHOWN)
+			.map(([event, count]) => `${event} ${count}`)
+			.join(", ");
 		const text = [
 			`Runner ${source.executor} (CLI ${source.cliVersion ?? "unknown"}, ${runnerAlive ? "running" : "not running"})`,
 			`  Live runs: ${live.length}`,
@@ -351,6 +394,12 @@ export function machineToolHandlers(options: {
 					: ""
 			}, run-failed ${counts["run-failed"]}`,
 			...failed.slice(-10).map((line) => `    failed ${line}`),
+			`  Events by type, last ${minutesShown} minutes${partial}${types.size > EVENT_TYPES_SHOWN ? ` (top ${EVENT_TYPES_SHOWN} of ${types.size})` : ""}: ${typeList || "none"}`,
+			...(focus
+				? [
+						`  ${focus}${partial}: ${types.get(focus) ?? 0}${focusTimes.length ? ` (first ${focusTimes[0]}Z, last ${focusTimes.at(-1)}Z)` : ""}`,
+					]
+				: []),
 			`  Other failure events: ${
 				[...events]
 					.map(
@@ -360,7 +409,52 @@ export function machineToolHandlers(options: {
 					.join("; ") || "none"
 			}`,
 		].join("\n");
-		return { text, counts };
+		return { text, counts, types };
+	}
+
+	/** Run folders of every runner grouped by state, with allocated bytes. */
+	async function runFolderUsage() {
+		const root = join(options.configDir, "dispatchers");
+		const deadline = Date.now() + RUN_FOLDER_BUDGET_MS;
+		const folders: Array<{
+			runner: string;
+			name: string;
+			state: string;
+			bytes: number;
+		}> = [];
+		let partial = false;
+		for (const runner of (
+			await readdir(root).catch(() => [] as string[])
+		).sort()) {
+			const states = runFolderStates(join(root, runner));
+			if (!states.size) continue;
+			const measured = await quickStorage(join(root, runner, "runs"), {
+				unwalked: REGENERABLE_DIRECTORIES,
+				deadline,
+			});
+			partial ||= measured.partial;
+			for (const area of measured.areas.filter(({ name }) => states.has(name)))
+				folders.push({
+					runner,
+					name: area.name,
+					state: states.get(area.name) ?? "no-receipt",
+					bytes: area.bytes,
+				});
+		}
+		const byState = new Map<string, { folders: number; bytes: number }>();
+		for (const { state, bytes } of folders) {
+			const entry = byState.get(state) ?? { folders: 0, bytes: 0 };
+			entry.folders += 1;
+			entry.bytes += bytes;
+			byState.set(state, entry);
+		}
+		return {
+			byState: [...byState]
+				.map(([state, entry]) => ({ state, ...entry }))
+				.sort((a, b) => b.bytes - a.bytes),
+			largest: folders.sort((a, b) => b.bytes - a.bytes).slice(0, 10),
+			partial,
+		};
 	}
 
 	async function machineHealth(): Promise<string> {
@@ -863,13 +957,16 @@ export function machineToolHandlers(options: {
 
 		async read_runner_state(input) {
 			const minutes = Number(input.minutes ?? DEFAULT_WINDOW_MINUTES);
+			const focus = typeof input.event === "string" ? input.event : undefined;
 			const root = join(options.configDir, "dispatchers");
 			const names = await readdir(root).catch(() => [] as string[]);
 			const sections = (
 				await Promise.all(
 					names
 						.sort()
-						.map((name) => runnerSection(join(root, name), minutes * 60_000)),
+						.map((name) =>
+							runnerSection(join(root, name), minutes * 60_000, focus),
+						),
 				)
 			).flatMap((section) => section ?? []);
 			const pause = readRunnersPause(options.configDir);
@@ -879,9 +976,25 @@ export function machineToolHandlers(options: {
 			if (!sections.length) return paused ?? "No runners here";
 			const total = (event: (typeof RUN_EVENTS)[number]) =>
 				sections.reduce((sum, section) => sum + section.counts[event], 0);
+			const all = new Map<string, number>();
+			for (const { types } of sections)
+				for (const [event, count] of types)
+					all.set(event, (all.get(event) ?? 0) + count);
 			return [
 				...(paused ? [paused] : []),
 				`All runners, last ${minutes} minutes: ${RUN_EVENTS.map((event) => `${event} ${total(event)}`).join(", ")}`,
+				`All runners, events by type: ${
+					[...all]
+						.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+						.slice(0, EVENT_TYPES_SHOWN)
+						.map(([event, count]) => `${event} ${count}`)
+						.join(", ") || "none"
+				}`,
+				...(focus
+					? [
+							`All runners, ${focus}, last ${minutes} minutes: ${all.get(focus) ?? 0}`,
+						]
+					: []),
 				...sections.map((section) => section.text),
 			].join("\n\n");
 		},
@@ -891,7 +1004,11 @@ export function machineToolHandlers(options: {
 		read_deployed_commits: deployedCommits,
 		read_ship_owed: shipOwed,
 		async read_storage() {
-			return JSON.stringify(await readStorage(env, options.configDir));
+			const [report, runFolders] = await Promise.all([
+				readStorage(env, options.configDir),
+				runFolderUsage(),
+			]);
+			return JSON.stringify({ ...report, runFolders });
 		},
 
 		async run_local_chat_turn(input, context) {

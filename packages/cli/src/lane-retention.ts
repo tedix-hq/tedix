@@ -920,6 +920,31 @@ function pressureSettledTime(
 		return receipt.settledAt;
 }
 
+/**
+ * The state of each run folder of one dispatcher, from its receipt: the
+ * phase it recorded, `-stale` when a live phase has no live process,
+ * `expired` for a folder retention set aside, `no-receipt` when none matches.
+ */
+export function runFolderStates(dispatcherDir: string): Map<string, string> {
+	const plan = planRunner(dispatcherDir);
+	const states = new Map<string, string>();
+	for (const name of runDirectories(plan.runsDir)) {
+		const receipt = plan.receipts.get(name);
+		const phase = receipt?.phase ?? "no-receipt";
+		states.set(
+			name,
+			EXPIRED_SUFFIX.test(name)
+				? "expired"
+				: receipt?.pid !== undefined &&
+					  LIVE_PHASES.has(phase) &&
+					  !alive(receipt.pid)
+					? `${phase}-stale`
+					: phase,
+		);
+	}
+	return states;
+}
+
 /** Find deadlines newer than the last pass, without walking checkouts. */
 export function nextRetentionDeadline(
 	env: NodeJS.ProcessEnv,

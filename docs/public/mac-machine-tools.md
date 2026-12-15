@@ -36,14 +36,17 @@ organization. They let a tedi:
 - read CI runs and their logs (`read_ci_runs`, `read_ci_job_log`);
 - check the state of the runners on the Mac (`read_runner_state`): live
   and held runs, and how many runs were routed, admitted, settled and
-  failed in the last 30 minutes, with each failure's reason;
+  failed in the last 30 minutes, with each failure's reason, plus a count of
+  every dispatcher event by type, or of one event you name, such as
+  `disk-low`, over any window up to 2 hours;
 - check the Mac's load, free memory, swap and free disk
   (`read_health`);
 - compare the commit the api, mcp and os services report on `/health`
   with main (`read_deployed_commits`);
 - read how many changes Ship's latest readable successful plan says each
   surface is owed (`read_ship_owed`);
-- see Tedix disk use by area (`read_storage`);
+- see Tedix disk use by area, and run folders by state (running, deferred,
+  settling, settled) with bytes (`read_storage`);
 - wake the Mac's runner to check one Work Item (`dispatch_work_item`).
 
 Repository reads use the Git checkout the runner keeps for your organization.
