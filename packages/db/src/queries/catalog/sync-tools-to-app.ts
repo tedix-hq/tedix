@@ -354,7 +354,7 @@ export async function syncCatalogToolsToApp(
 		// it; otherwise every sync would re-raise the same review.
 		const liveRow = existingByToolId.get(ct.toolName);
 		const existing = liveRow?.reviewPending
-			? ({ ...liveRow, ...liveRow.reviewPending } as typeof liveRow)
+			? { ...liveRow, ...liveRow.reviewPending }
 			: liveRow;
 		const reject = (reason: string) => {
 			results.push({ toolName: ct.toolName, action: "skipped", reason });
