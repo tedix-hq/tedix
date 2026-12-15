@@ -1,7 +1,10 @@
 /**
  * Move one organization's tedi memory documents between the shared store and
- * its owner object, and back. Each move holds the shared route fence, copies
- * every row as stored, and switches only when the parity report passes.
+ * its owner object, and back. Each move takes the shared route with a new
+ * claim, copies every row as stored, and switches only when the parity
+ * report passes. The owner object and the shared copy accept a step only
+ * from the move holding the latest claim, so a retried or overlapping move
+ * stops the earlier one instead of overwriting the store that serves.
  */
 
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
@@ -12,12 +15,13 @@ import type {
 	TediMemoryStorePlane,
 } from "../schema/tedi-memory";
 import {
-	deleteTediMemoryDocumentsForOrganization,
-	getTediMemoryStoreRoute,
-	insertTediMemoryDocumentRows,
+	clearTediMemoryForRestore,
+	insertTediMemoryRowsForRestore,
 	listExistingTediIds,
 	listTediMemoryDocumentPage,
 	moveTediMemoryStoreRoute,
+	readTediMemoryStoreRoute,
+	type TediMemoryStoreRoute,
 } from "./tedi-memory";
 import {
 	TEDI_MEMORY_MOVE_PAGE,
@@ -28,17 +32,24 @@ import {
 	type TediMemoryQuery,
 } from "./tedi-memory-store";
 
-/** One side of a copy. `read` runs the gateway's read operations for one tedi. */
+/** One side of a comparison. `read` runs the gateway's read operations for one tedi. */
 export interface TediMemoryCopySide {
 	page(afterId?: string): Promise<TediMemoryDocumentRow[]>;
-	clear(): Promise<number>;
-	put(rows: TediMemoryDocumentRow[]): Promise<number>;
 	read(tediId: string, query: TediMemoryQuery): Promise<unknown>;
+}
+
+interface TediMemoryCopyTarget extends TediMemoryCopySide {
+	clear(): Promise<unknown>;
+	put(rows: TediMemoryDocumentRow[]): Promise<unknown>;
 }
 
 export interface TediMemoryOwnerPort extends TediMemoryCopySide {
 	state(): Promise<TediMemoryOwnerState | null>;
-	setState(state: TediMemoryOwnerState): Promise<unknown>;
+	/** False, with nothing changed, when a move with a later claim holds the owner. */
+	setState(state: TediMemoryOwnerState, claim: string): Promise<boolean>;
+	/** Refused unless the import holding `claim` holds the owner. */
+	clear(claim: string): Promise<unknown>;
+	put(rows: TediMemoryDocumentRow[], claim: string): Promise<unknown>;
 	/** Resolves true when the owner port refuses another organization's owner. */
 	refusesOtherOrganization(): Promise<boolean>;
 }
@@ -96,12 +107,54 @@ export function sharedTediMemoryCopySide(
 				afterId,
 				limit: TEDI_MEMORY_MOVE_PAGE,
 			}),
-		clear: () => deleteTediMemoryDocumentsForOrganization(db, organizationId),
-		put: (rows) => insertTediMemoryDocumentRows(db, rows),
 		// Parity reads the shared rows directly; the route fence is for writes.
 		read: (tediId, query) =>
 			localTediMemoryStore(db, { organizationId, tediId })(query),
 	};
+}
+
+/** The shared rows as a target only the restore holding `claim` may fill. */
+function sharedRestoreTarget(
+	db: DbQueryClient,
+	organizationId: string,
+	claim: string,
+): TediMemoryCopyTarget {
+	const holds = (held: boolean) => {
+		if (!held) throw new Error(ROUTE_CHANGED);
+	};
+	return {
+		...sharedTediMemoryCopySide(db, organizationId),
+		clear: async () =>
+			holds(await clearTediMemoryForRestore(db, { organizationId, claim })),
+		put: async (rows) =>
+			holds(
+				await insertTediMemoryRowsForRestore(db, {
+					organizationId,
+					claim,
+					rows,
+				}),
+			),
+	};
+}
+
+function ownerCopyTarget(
+	owner: TediMemoryOwnerPort,
+	claim: string,
+): TediMemoryCopyTarget {
+	return {
+		page: (afterId) => owner.page(afterId),
+		read: (tediId, query) => owner.read(tediId, query),
+		clear: () => owner.clear(claim),
+		put: (rows) => owner.put(rows, claim),
+	};
+}
+
+const ROUTE_CHANGED = "Another tedi memory move took the route";
+
+/** A route time later than the current one, so claims are unique and ordered. */
+function nextClaim(route: TediMemoryStoreRoute) {
+	const after = route.claim === null ? 0 : Date.parse(route.claim) + 1;
+	return new Date(Math.max(Date.now(), after)).toISOString();
 }
 
 async function readAll(side: TediMemoryCopySide) {
@@ -115,7 +168,7 @@ async function readAll(side: TediMemoryCopySide) {
 
 async function copyAll(
 	from: TediMemoryCopySide,
-	to: TediMemoryCopySide,
+	to: TediMemoryCopyTarget,
 	keep: (row: TediMemoryDocumentRow) => boolean,
 ) {
 	await to.clear();
@@ -244,45 +297,44 @@ export async function compareTediMemoryStores(input: {
 
 /**
  * Copy the shared rows into the owner object and switch the route to it.
- * Re-running after a failure starts the copy again; after a switch it changes nothing.
+ * Re-running after a failure, or while another import runs, takes the route
+ * again and starts the copy again; the earlier import can no longer change
+ * the owner or the route. After a switch it changes nothing.
  */
 export async function importTediMemoryToOwner(
 	input: TediMemoryMoveInput,
 ): Promise<TediMemoryMoveResult> {
 	const { organizationId, shared, owner } = input;
-	const at = () => new Date().toISOString();
-	const plane = await getTediMemoryStoreRoute(shared, organizationId);
-	if (plane === "owner")
+	const route = await readTediMemoryStoreRoute(shared, organizationId);
+	if (route.plane === "owner")
 		return {
 			status: "unchanged",
-			plane,
+			plane: route.plane,
 			reason: "The owner store already serves this organization",
 		};
-	if (plane === "restoring")
+	if (route.plane === "restoring")
 		return {
 			status: "refused",
-			plane,
+			plane: route.plane,
 			reason: "A restore to the shared store is in progress",
 		};
+	const claim = nextClaim(route);
+	// Once the route is importing, the shared store refuses writes and the
+	// owner object serves nothing until the switch.
 	if (
-		plane === "shared" &&
 		!(await moveTediMemoryStoreRoute(shared, {
 			organizationId,
-			from: "shared",
+			from: route.plane,
+			fromClaim: route.claim,
 			to: "importing",
 			updatedBy: input.actor,
-			updatedAt: at(),
-		}))
+			updatedAt: claim,
+		})) ||
+		!(await owner.setState("importing", claim))
 	)
-		return {
-			status: "refused",
-			plane,
-			reason: "The route changed during the import",
-		};
-	// The route now refuses writes on both sides; the object stops serving too.
-	await owner.setState("importing");
+		return refused(input, ROUTE_CHANGED);
 	const source = sharedTediMemoryCopySide(shared, organizationId);
-	await copyAll(source, owner, () => true);
+	await copyAll(source, ownerCopyTarget(owner, claim), () => true);
 	const report = await compareTediMemoryStores({
 		organizationId,
 		direction: "import",
@@ -292,25 +344,35 @@ export async function importTediMemoryToOwner(
 	});
 	if (!report.ok)
 		return { status: "parity_failed", plane: "importing", report };
-	await owner.setState("owner");
+	if (!(await owner.setState("owner", claim)))
+		return refused(input, ROUTE_CHANGED);
 	if (
 		!(await moveTediMemoryStoreRoute(shared, {
 			organizationId,
 			from: "importing",
+			fromClaim: claim,
 			to: "owner",
 			updatedBy: input.actor,
-			updatedAt: at(),
+			updatedAt: nextClaim({ plane: "importing", claim }),
 			parityDigest: report.digest,
 		}))
 	) {
-		await owner.setState("released");
-		return {
-			status: "refused",
-			plane: await getTediMemoryStoreRoute(shared, organizationId),
-			reason: "The route changed before the switch",
-		};
+		// The route never reached the owner, so it served no writes.
+		await owner.setState("released", claim);
+		return refused(input, "The route changed before the switch");
 	}
 	return { status: "switched", plane: "owner", report };
+}
+
+async function refused(
+	input: TediMemoryMoveInput,
+	reason: string,
+): Promise<TediMemoryMoveResult> {
+	const route = await readTediMemoryStoreRoute(
+		input.shared,
+		input.organizationId,
+	);
+	return { status: "refused", plane: route.plane, reason };
 }
 
 /** Leave an unfinished import: the shared store serves again and the owner stops. */
@@ -318,75 +380,78 @@ export async function abortTediMemoryImport(
 	input: TediMemoryMoveInput,
 ): Promise<TediMemoryMoveResult> {
 	const { organizationId, shared, owner } = input;
-	const plane = await getTediMemoryStoreRoute(shared, organizationId);
-	if (plane !== "importing")
-		return { status: "unchanged", plane, reason: "No import is in progress" };
-	await owner.setState("released");
-	const moved = await moveTediMemoryStoreRoute(shared, {
-		organizationId,
-		from: "importing",
-		to: "shared",
-		updatedBy: input.actor,
-		updatedAt: new Date().toISOString(),
-	});
-	return moved
-		? {
-				status: "unchanged",
-				plane: "shared",
-				reason: "The import was stopped; the shared store serves",
-			}
-		: {
-				status: "refused",
-				plane: await getTediMemoryStoreRoute(shared, organizationId),
-				reason: "The route changed",
-			};
+	const route = await readTediMemoryStoreRoute(shared, organizationId);
+	if (route.plane !== "importing")
+		return {
+			status: "unchanged",
+			plane: route.plane,
+			reason: "No import is in progress",
+		};
+	const claim = nextClaim(route);
+	// Taking the route first stops the import from switching to the owner.
+	if (
+		!(await moveTediMemoryStoreRoute(shared, {
+			organizationId,
+			from: "importing",
+			fromClaim: route.claim,
+			to: "shared",
+			updatedBy: input.actor,
+			updatedAt: claim,
+		}))
+	)
+		return refused(input, "The route changed");
+	// False only when a later import already holds the owner again.
+	await owner.setState("released", claim);
+	return {
+		status: "unchanged",
+		plane: "shared",
+		reason: "The import was stopped; the shared store serves",
+	};
 }
 
 /**
  * Copy the owner rows back to the shared store and switch the route to it.
- * The owner keeps its rows, read-only, as the restore point.
+ * The owner keeps its rows, read-only, as the restore point. Re-running takes
+ * the route again; the earlier restore can then no longer write shared rows.
  */
 export async function restoreTediMemoryToShared(
 	input: TediMemoryMoveInput,
 ): Promise<TediMemoryMoveResult> {
 	const { organizationId, shared, owner } = input;
-	const at = () => new Date().toISOString();
-	const plane = await getTediMemoryStoreRoute(shared, organizationId);
-	if (plane === "shared")
+	const route = await readTediMemoryStoreRoute(shared, organizationId);
+	if (route.plane === "shared")
 		return {
 			status: "unchanged",
-			plane,
+			plane: route.plane,
 			reason: "The shared store already serves this organization",
 		};
-	if (plane === "importing")
+	if (route.plane === "importing")
 		return {
 			status: "refused",
-			plane,
+			plane: route.plane,
 			reason: "An import is in progress; stop it instead",
 		};
+	const claim = nextClaim(route);
+	// The owner takes writes until it is released, so read its rows after that.
 	if (
-		plane === "owner" &&
 		!(await moveTediMemoryStoreRoute(shared, {
 			organizationId,
-			from: "owner",
+			from: route.plane,
+			fromClaim: route.claim,
 			to: "restoring",
 			updatedBy: input.actor,
-			updatedAt: at(),
-		}))
+			updatedAt: claim,
+		})) ||
+		!(await owner.setState("released", claim))
 	)
-		return {
-			status: "refused",
-			plane,
-			reason: "The route changed during the restore",
-		};
-	await owner.setState("released");
+		return refused(input, ROUTE_CHANGED);
 	const ownerRows = await readAll(owner);
 	const tediIds = [...new Set(ownerRows.map((row) => row.tediId))];
 	const existing = new Set(
 		await listExistingTediIds(shared, { organizationId, tediIds }),
 	);
 	const skippedTedis = tediIds.filter((id) => !existing.has(id));
-	const target = sharedTediMemoryCopySide(shared, organizationId);
+	const target = sharedRestoreTarget(shared, organizationId, claim);
 	await copyAll(owner, target, (row) => existing.has(row.tediId));
 	const report = await compareTediMemoryStores({
 		organizationId,
@@ -402,16 +467,13 @@ export async function restoreTediMemoryToShared(
 		!(await moveTediMemoryStoreRoute(shared, {
 			organizationId,
 			from: "restoring",
+			fromClaim: claim,
 			to: "shared",
 			updatedBy: input.actor,
-			updatedAt: at(),
+			updatedAt: nextClaim({ plane: "restoring", claim }),
 			parityDigest: report.digest,
 		}))
 	)
-		return {
-			status: "refused",
-			plane: await getTediMemoryStoreRoute(shared, organizationId),
-			reason: "The route changed before the switch",
-		};
+		return refused(input, "The route changed before the switch");
 	return { status: "switched", plane: "shared", report };
 }

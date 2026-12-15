@@ -20,6 +20,7 @@ import {
 } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
+import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 import { coreStore, jsonParameter } from "../core-store/dialect";
 import {
 	type TediMemoryAuthorType,
@@ -34,6 +35,31 @@ import { tedis as schemaTedis } from "../schema/tedis";
 /** Thrown, and sent across the owner RPC, while an organization's memory moves stores. */
 export const TEDI_MEMORY_MOVING_MESSAGE =
 	"This tedi memory is moving between stores. Try again shortly.";
+
+/**
+ * On Postgres, shared document writes hold the organization's route lock in
+ * shared mode and route changes hold it alone. A change therefore waits for
+ * writes that already passed their route check, and later writes see the new
+ * route. D1 runs one batch at a time, so it needs no lock.
+ */
+function routeLock(
+	db: DbQueryClient,
+	organizationId: string,
+	mode: "write" | "move",
+) {
+	if (coreStore(db) !== "postgres") return [];
+	const lock = sql.raw(
+		mode === "move" ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared",
+	);
+	const key = `tedi-memory-route:${organizationId}`;
+	return [
+		db
+			.select({
+				routeLock: sql`${lock}(hashtextextended(${key}, 0))`.as("route_lock"),
+			})
+			.from(sql`(select 1) as route_lock_scope`),
+	];
+}
 
 /** Shared writes are fenced once the organization leaves the shared plane. */
 function movedOffShared(db: DbQueryClient, organizationId: string) {
@@ -215,7 +241,7 @@ export async function saveTediMemoryRevisionReview(
 	options: { fenced: boolean },
 ): Promise<boolean> {
 	const tediMemoryDocuments = coreTable(db, schemaTediMemoryDocuments);
-	const [saved] = await db
+	const save = db
 		.update(tediMemoryDocuments)
 		.set({ revision: params.next })
 		.where(
@@ -232,6 +258,13 @@ export async function saveTediMemoryRevisionReview(
 			),
 		)
 		.returning({ id: tediMemoryDocuments.id });
+	const results = await db.batch(
+		batchNonEmpty([
+			...(options.fenced ? routeLock(db, params.organizationId, "write") : []),
+			save,
+		]),
+	);
+	const [saved] = results.at(-1) as { id: string }[];
 	if (saved) return true;
 	if (
 		options.fenced &&
@@ -255,7 +288,8 @@ export async function appendTediMemoryDocumentVersion(
 	const tediMemoryDocuments = coreTable(db, schemaTediMemoryDocuments);
 	const version = params.baseVersion + 1;
 	const fence = movedOffShared(db, params.organizationId);
-	const [inserted, undone] = await db.batch([
+	const statements = [
+		...(options.fenced ? routeLock(db, params.organizationId, "write") : []),
 		db
 			.insert(tediMemoryDocuments)
 			.values({
@@ -297,7 +331,12 @@ export async function appendTediMemoryDocumentVersion(
 					options.fenced ? notExists(fence) : undefined,
 				),
 			),
-	]);
+	];
+	const results = await db.batch(batchNonEmpty(statements));
+	const [inserted, undone] = results.slice(-3) as [
+		{ storedId: string }[],
+		{ undoneId: string }[],
+	];
 	if (undone.length > 0) throw new Error(TEDI_MEMORY_MOVING_MESSAGE);
 	return inserted.length === 1;
 }
@@ -373,26 +412,48 @@ export async function listRecentlyActiveTedis(
 		.limit(params.limit);
 }
 
-/** Where the organization's tedi memory is authoritative; no row is the shared store. */
+/**
+ * Where an organization's tedi memory is authoritative, and the move that
+ * holds it. `claim` is the route's updatedAt: each move takes the route with
+ * a later time and checks it at every later step. No row is the shared store.
+ */
+export interface TediMemoryStoreRoute {
+	plane: TediMemoryStorePlane;
+	claim: string | null;
+}
+
+export async function readTediMemoryStoreRoute(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<TediMemoryStoreRoute> {
+	const routes = coreTable(db, schemaTediMemoryStoreRoutes);
+	const [row] = await db
+		.select({ plane: routes.plane, claim: routes.updatedAt })
+		.from(routes)
+		.where(eq(routes.organizationId, organizationId))
+		.limit(1);
+	return row ?? { plane: "shared", claim: null };
+}
+
 export async function getTediMemoryStoreRoute(
 	db: DbQueryClient,
 	organizationId: string,
 ): Promise<TediMemoryStorePlane> {
-	const routes = coreTable(db, schemaTediMemoryStoreRoutes);
-	const [row] = await db
-		.select({ plane: routes.plane })
-		.from(routes)
-		.where(eq(routes.organizationId, organizationId))
-		.limit(1);
-	return row?.plane ?? "shared";
+	return (await readTediMemoryStoreRoute(db, organizationId)).plane;
 }
 
-/** Compare-and-set the route; false when it is no longer at `from`. */
+/**
+ * Compare-and-set the route; false when it is no longer at `from` with
+ * `fromClaim`. Leaving the shared plane needs no claim: only one move can.
+ * The new claim is `updatedAt`. On Postgres the change waits for shared
+ * writes in flight.
+ */
 export async function moveTediMemoryStoreRoute(
 	db: DbQueryClient,
 	params: {
 		organizationId: string;
 		from: TediMemoryStorePlane;
+		fromClaim: string | null;
 		to: TediMemoryStorePlane;
 		updatedBy: string;
 		updatedAt: string;
@@ -406,30 +467,120 @@ export async function moveTediMemoryStoreRoute(
 		updatedAt: params.updatedAt,
 		parityDigest: params.parityDigest ?? null,
 	};
-	if (params.from !== "shared") {
-		const updated = await db
-			.update(routes)
-			.set(values)
-			.where(
-				and(
-					eq(routes.organizationId, params.organizationId),
-					eq(routes.plane, params.from),
+	if (params.from !== "shared" && params.fromClaim === null) return false;
+	const change =
+		params.from !== "shared"
+			? db
+					.update(routes)
+					.set(values)
+					.where(
+						and(
+							eq(routes.organizationId, params.organizationId),
+							eq(routes.plane, params.from),
+							eq(routes.updatedAt, params.fromClaim!),
+						),
+					)
+					.returning({ organizationId: routes.organizationId })
+			: // No row is the shared plane, so only a move from it may create one.
+				db
+					.insert(routes)
+					.values({ organizationId: params.organizationId, ...values })
+					.onConflictDoUpdate({
+						target: routes.organizationId,
+						set: values,
+						setWhere: eq(routes.plane, "shared"),
+					})
+					.returning({ organizationId: routes.organizationId });
+	const results = await db.batch(
+		batchNonEmpty([...routeLock(db, params.organizationId, "move"), change]),
+	);
+	return (results.at(-1) as unknown[]).length === 1;
+}
+
+/** The route while the restore holding `claim` copies rows back. */
+function restoreHolds(
+	db: DbQueryClient,
+	organizationId: string,
+	claim: string,
+) {
+	const routes = coreTable(db, schemaTediMemoryStoreRoutes);
+	return db
+		.select({ held: sql`1`.as("held") })
+		.from(routes)
+		.where(
+			and(
+				eq(routes.organizationId, organizationId),
+				eq(routes.plane, "restoring"),
+				eq(routes.updatedAt, claim),
+			),
+		);
+}
+
+/**
+ * Delete the organization's shared rows for the restore holding `claim`.
+ * False, with nothing deleted, once another move holds the route.
+ */
+export async function clearTediMemoryForRestore(
+	db: DbQueryClient,
+	params: { organizationId: string; claim: string },
+): Promise<boolean> {
+	const tediMemoryDocuments = coreTable(db, schemaTediMemoryDocuments);
+	const holds = restoreHolds(db, params.organizationId, params.claim);
+	const results = await db.batch(
+		batchNonEmpty([
+			...routeLock(db, params.organizationId, "write"),
+			restoreHolds(db, params.organizationId, params.claim),
+			db
+				.delete(tediMemoryDocuments)
+				.where(
+					and(
+						eq(tediMemoryDocuments.organizationId, params.organizationId),
+						exists(holds),
+					),
 				),
-			)
-			.returning({ organizationId: routes.organizationId });
-		return updated.length === 1;
-	}
-	// No row is the shared plane, so only a move from it may create one.
-	const stored = await db
-		.insert(routes)
-		.values({ organizationId: params.organizationId, ...values })
-		.onConflictDoUpdate({
-			target: routes.organizationId,
-			set: values,
-			setWhere: eq(routes.plane, "shared"),
-		})
-		.returning({ organizationId: routes.organizationId });
-	return stored.length === 1;
+		]),
+	);
+	return (results.at(-2) as unknown[]).length === 1;
+}
+
+/**
+ * Insert copied rows exactly as read, all or none, for the restore holding
+ * `claim`. False, with nothing stored, once another move holds the route.
+ */
+export async function insertTediMemoryRowsForRestore(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		claim: string;
+		rows: readonly TediMemoryDocumentRow[];
+	},
+): Promise<boolean> {
+	if (params.rows.some((row) => row.organizationId !== params.organizationId))
+		throw new Error("Tedi memory row is outside this organization");
+	if (!params.rows.length) return true;
+	const tediMemoryDocuments = coreTable(db, schemaTediMemoryDocuments);
+	const holds = restoreHolds(db, params.organizationId, params.claim);
+	// Rows inserted after the route moved are removed again by exact id, in
+	// chunks that stay under D1's bound-parameter limit.
+	const undo = chunkForBoundParams(
+		params.rows.map((row) => row.id),
+		50,
+	).map((ids) =>
+		db
+			.delete(tediMemoryDocuments)
+			.where(and(inArray(tediMemoryDocuments.id, ids), notExists(holds)))
+			.returning({ undoneId: tediMemoryDocuments.id }),
+	);
+	const results = await db.batch(
+		batchNonEmpty([
+			...routeLock(db, params.organizationId, "write"),
+			...params.rows.map((row) => db.insert(tediMemoryDocuments).values(row)),
+			...undo,
+		]),
+	);
+	return results
+		.slice(results.length - undo.length)
+		.every((undone) => (undone as unknown[]).length === 0);
 }
 
 /** One page of an organization's documents in id order, for copying between stores. */

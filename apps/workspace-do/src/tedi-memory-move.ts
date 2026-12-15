@@ -27,10 +27,10 @@ export async function moveTediMemory(
 		queryTediMemoryMove(config, owner, access, operation) as Promise<never>;
 	const port: TediMemoryOwnerPort = {
 		state: () => move({ kind: "state" }),
-		setState: (state) => move({ kind: "setState", state }),
+		setState: (state, claim) => move({ kind: "setState", state, claim }),
 		page: (afterId) => move({ kind: "page", afterId }),
-		clear: () => move({ kind: "clear" }),
-		put: (rows) => move({ kind: "put", rows }),
+		clear: (claim) => move({ kind: "clear", claim }),
+		put: (rows, claim) => move({ kind: "put", rows, claim }),
 		read: (tediId, query) => move({ kind: "read", tediId, query }),
 		refusesOtherOrganization: async () => {
 			try {

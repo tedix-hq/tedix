@@ -312,7 +312,13 @@ reads and writes only as `owner`, reads only as `released`.
 it fences the route, copies every row as stored, and switches only when the
 parity report matches row counts, per-row hashes and the ordered read results
 for each tedi, and confirms another tedi and organization are refused. A
-failed report leaves the route fenced for a rerun or an abort. Restoring keeps
+failed report leaves the route fenced for a rerun or an abort. Each move takes
+the route with a new claim (the route's `updated_at`), which the owner object
+records too. A later move's claim stops an earlier one: the owner refuses its
+state changes and copies, and the shared store refuses its restore writes. On
+Postgres, shared writes hold a per-organization advisory lock in shared mode
+and route changes hold it alone, so a route change waits for writes already
+in flight. Restoring keeps
 the owner rows, read-only, and reports rows of tedis since deleted from the
 shared store.
 

@@ -448,10 +448,17 @@ describe("tedi core memory", () => {
 			organizationId: ORG,
 			limit: 100,
 		});
-		await executeTediMemoryMove(owner, ORG, { kind: "put", rows });
+		const claim = "2026-12-12T09:00:00.000Z";
+		await executeTediMemoryMove(owner, ORG, {
+			kind: "setState",
+			state: "importing",
+			claim,
+		});
+		await executeTediMemoryMove(owner, ORG, { kind: "put", rows, claim });
 		await executeTediMemoryMove(owner, ORG, {
 			kind: "setState",
 			state: "owner",
+			claim,
 		});
 		sqlite.exec(
 			`UPDATE tedi_memory_store_routes SET plane='owner' WHERE organization_id='${ORG}'`,

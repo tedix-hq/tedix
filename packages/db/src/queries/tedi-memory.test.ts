@@ -121,6 +121,7 @@ for (const store of ["d1", "postgres"] as const)
 				await moveTediMemoryStoreRoute(db, {
 					...route,
 					from: "owner",
+					fromClaim: route.updatedAt,
 					to: "shared",
 				}),
 			).toBe(false);
@@ -128,6 +129,7 @@ for (const store of ["d1", "postgres"] as const)
 				await moveTediMemoryStoreRoute(db, {
 					...route,
 					from: "shared",
+					fromClaim: null,
 					to: "importing",
 				}),
 			).toBe(true);
@@ -157,6 +159,15 @@ for (const store of ["d1", "postgres"] as const)
 				await moveTediMemoryStoreRoute(db, {
 					...route,
 					from: "importing",
+					fromClaim: "2026-12-12T08:00:00.000Z",
+					to: "shared",
+				}),
+			).toBe(false);
+			expect(
+				await moveTediMemoryStoreRoute(db, {
+					...route,
+					from: "importing",
+					fromClaim: route.updatedAt,
 					to: "shared",
 				}),
 			).toBe(true);

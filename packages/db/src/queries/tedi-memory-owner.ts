@@ -5,7 +5,7 @@
  */
 
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { eq } from "drizzle-orm";
+import { eq, lte } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type { TediMemoryDocumentRow } from "../schema/tedi-memory";
 import {
@@ -32,12 +32,23 @@ export type TediMemoryOwnerState = "importing" | "owner" | "released";
 /** Rows per copy call. */
 export const TEDI_MEMORY_MOVE_PAGE = 100;
 
-async function ownerState(db: DbQueryClient) {
+/**
+ * The owner's move state and the claim of the move that set it. The claim is
+ * kept in updatedAt: it is the time that move took the shared route.
+ */
+async function ownerHold(db: DbQueryClient) {
 	const [row] = await db
-		.select({ state: tediMemoryOwnerState.state })
+		.select({
+			state: tediMemoryOwnerState.state,
+			claim: tediMemoryOwnerState.updatedAt,
+		})
 		.from(tediMemoryOwnerState)
 		.where(eq(tediMemoryOwnerState.slot, 1));
-	return row?.state ?? null;
+	return row ?? null;
+}
+
+async function ownerState(db: DbQueryClient) {
+	return (await ownerHold(db))?.state ?? null;
 }
 
 /** Gateway reads and writes, served only by the authoritative owner. */
@@ -56,15 +67,20 @@ export async function executeOwnedTediMemory(
 	);
 }
 
+/** `claim` names the move; see readTediMemoryStoreRoute. */
 export type TediMemoryMoveOperation =
 	| { kind: "state" }
-	| { kind: "setState"; state: TediMemoryOwnerState }
-	| { kind: "clear" }
-	| { kind: "put"; rows: TediMemoryDocumentRow[] }
+	| { kind: "setState"; state: TediMemoryOwnerState; claim: string }
+	| { kind: "clear"; claim: string }
+	| { kind: "put"; rows: TediMemoryDocumentRow[]; claim: string }
 	| { kind: "page"; afterId?: string }
 	| { kind: "read"; tediId: string; query: TediMemoryQuery };
 
-/** Operator copy port; the caller holds the shared route fence first. */
+/**
+ * Operator copy port; the caller takes the shared route first. A state change
+ * from an earlier claim than the owner holds is refused (false), and only the
+ * import holding the owner may clear or fill it.
+ */
 export async function executeTediMemoryMove(
 	db: DbQueryClient,
 	organizationId: string,
@@ -74,20 +90,23 @@ export async function executeTediMemoryMove(
 		case "state":
 			return ownerState(db);
 		case "setState": {
-			const updatedAt = new Date().toISOString();
-			await db
+			const values = { state: operation.state, updatedAt: operation.claim };
+			const changed = await db
 				.insert(tediMemoryOwnerState)
-				.values({ slot: 1, state: operation.state, updatedAt })
+				.values({ slot: 1, ...values })
 				.onConflictDoUpdate({
 					target: tediMemoryOwnerState.slot,
-					set: { state: operation.state, updatedAt },
-				});
-			return operation.state;
+					set: values,
+					setWhere: lte(tediMemoryOwnerState.updatedAt, operation.claim),
+				})
+				.returning({ slot: tediMemoryOwnerState.slot });
+			return changed.length === 1;
 		}
 		case "clear":
 		case "put": {
-			if ((await ownerState(db)) === "owner")
-				throw new Error("The owner store is serving; release it first");
+			const hold = await ownerHold(db);
+			if (hold?.state !== "importing" || hold.claim !== operation.claim)
+				throw new Error("Another tedi memory move holds the owner store");
 			if (operation.kind === "clear")
 				return deleteTediMemoryDocumentsForOrganization(db, organizationId);
 			if (operation.rows.length > TEDI_MEMORY_MOVE_PAGE)
