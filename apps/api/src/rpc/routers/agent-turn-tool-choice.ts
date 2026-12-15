@@ -96,8 +96,47 @@ const ROUTE_SHARE_WINDOW_MS = 6 * 3_600_000;
  * chooseTool until the MCP gateway gave up at 15 s.
  */
 const ROUTE_JUDGMENT_DEADLINE_MS = 2_000;
+/**
+ * Evidence reads still running this long after the choice started are left
+ * out. The 30-day outcome summary takes about 1 s and once stalled for 10.7 s.
+ */
+const EVIDENCE_DEADLINE_MS = 1_800;
+/** The judgment gets what is left of this budget, measured from the start. */
+const CHOICE_BUDGET_MS = 2_500;
+const MIN_JUDGMENT_MS = 300;
 
-type StepTimings = { steps: Record<string, number>; judgment: string | null };
+type StepTimings = {
+	steps: Record<string, number>;
+	judgment: string | null;
+	/** Evidence reads left out at the deadline. */
+	cut: string[];
+};
+
+/** The read's result, or `fallback` once `deadlineAt` passes first. */
+async function readByDeadline<T, F>(
+	read: Promise<T>,
+	deadlineAt: number,
+	fallback: F,
+	onCut: () => void,
+): Promise<T | F> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			read,
+			new Promise<F>((resolve) => {
+				timer = setTimeout(
+					() => {
+						onCut();
+						resolve(fallback);
+					},
+					Math.max(0, deadlineAt - Date.now()),
+				);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
 
 /** One line per choice naming where its time went. */
 function logStepTimings(
@@ -116,16 +155,26 @@ function logStepTimings(
 		slowestStep: slowest?.[0] ?? null,
 		steps: timings.steps,
 		judgment: timings.judgment,
+		cut: timings.cut,
 		decider: answer.decider,
 		model: answer.model,
 		status: answer.status,
 	});
 }
 
-/** The judgment's result, or "deadline" once the deadline passes first. */
+/**
+ * The judgment's result, or "deadline" once the deadline passes first. With
+ * less than MIN_JUDGMENT_MS of the choice budget left, it is not asked at all.
+ */
 async function judgeWithinDeadline<T>(
+	startedAt: number,
 	judge: (signal: AbortSignal) => Promise<T>,
 ): Promise<T | "deadline"> {
+	const allowedMs = Math.min(
+		ROUTE_JUDGMENT_DEADLINE_MS,
+		startedAt + CHOICE_BUDGET_MS - Date.now(),
+	);
+	if (allowedMs < MIN_JUDGMENT_MS) return "deadline";
 	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
@@ -135,7 +184,7 @@ async function judgeWithinDeadline<T>(
 				timer = setTimeout(() => {
 					controller.abort(new Error("Jev request timed out"));
 					resolve("deadline");
-				}, ROUTE_JUDGMENT_DEADLINE_MS);
+				}, allowedMs);
 			}),
 		]);
 	} finally {
@@ -416,6 +465,16 @@ async function decideTool(
 		lap = at;
 	};
 	let judgmentOutcome: string | null = null;
+	const cut: string[] = [];
+	const evidenceBy = now + EVIDENCE_DEADLINE_MS;
+	const byEvidenceDeadline = <T, F>(
+		step: string,
+		read: Promise<T>,
+		fallback: F,
+	) =>
+		readByDeadline(read, evidenceBy, fallback, () => {
+			if (!cut.includes(step)) cut.push(step);
+		});
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
 	const viewerUserId =
 		context.authType === "user" ? context.user?.sub : undefined;
@@ -433,29 +492,44 @@ async function decideTool(
 					workKind: input.workKind,
 					tags: input.tags,
 				});
-	const outcomes = await summarizeRoutingOutcomes(context.db, {
-		orgId: organizationId,
-		viewerUserId,
-		since: since30,
-		until,
-		workKind: input.workKind as WorkItemKind | undefined,
-		checks: workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
-	});
+	const outcomes = await byEvidenceDeadline(
+		"outcomes",
+		summarizeRoutingOutcomes(context.db, {
+			orgId: organizationId,
+			viewerUserId,
+			since: since30,
+			until,
+			workKind: input.workKind as WorkItemKind | undefined,
+			checks:
+				workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
+		}),
+		[],
+	);
 	mark("outcomes");
-	const features = extraction ? await extraction : null;
+	const features = extraction
+		? await byEvidenceDeadline("features", extraction, null)
+		: null;
 	mark("features");
 	const matched =
 		features && hasTaskFeature(features)
-			? await summarizeRoutingOutcomes(context.db, {
-					orgId: organizationId,
-					viewerUserId,
-					since: since30,
-					until,
-					workKind: input.workKind as WorkItemKind | undefined,
-					checks:
-						workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
-					features,
-				})
+			? await byEvidenceDeadline(
+					"matchedOutcomes",
+					summarizeRoutingOutcomes(context.db, {
+						orgId: organizationId,
+						viewerUserId,
+						since: since30,
+						until,
+						workKind: input.workKind as WorkItemKind | undefined,
+						checks:
+							workIsCheck === null
+								? undefined
+								: workIsCheck
+									? "only"
+									: "exclude",
+						features,
+					}),
+					undefined,
+				)
 			: undefined;
 	mark("matchedOutcomes");
 	const evidence = featureEvidence({ features, all: outcomes, matched });
@@ -465,31 +539,39 @@ async function decideTool(
 			readOrganizationAttemptPricing(context, organizationId),
 			// A calibration the store cannot read leaves the estimates uncorrected.
 			input.workKind
-				? readRoutingCalibrationOffsets(context.db, {
-						organizationId,
-						workKind: input.workKind,
-					}).catch((error) => {
-						console.warn(
-							"routing calibration offsets unavailable",
-							safeExceptionTopology(error),
-						);
-						return undefined;
-					})
+				? byEvidenceDeadline(
+						"calibration",
+						readRoutingCalibrationOffsets(context.db, {
+							organizationId,
+							workKind: input.workKind,
+						}).catch((error) => {
+							console.warn(
+								"routing calibration offsets unavailable",
+								safeExceptionTopology(error),
+							);
+							return undefined;
+						}),
+						undefined,
+					)
 				: undefined,
 			// Without the recent picks no route is held back for its share.
 			input.shadow
 				? undefined
-				: listRoutingPicksSince(context.db, {
-						organizationId,
-						since: new Date(now - ROUTE_SHARE_WINDOW_MS).toISOString(),
-						limit: 5000,
-					}).then(countModelPicks, (error) => {
-						console.warn(
-							"recent routing picks unavailable",
-							safeExceptionTopology(error),
-						);
-						return undefined;
-					}),
+				: byEvidenceDeadline(
+						"recentPicks",
+						listRoutingPicksSince(context.db, {
+							organizationId,
+							since: new Date(now - ROUTE_SHARE_WINDOW_MS).toISOString(),
+							limit: 5000,
+						}).then(countModelPicks, (error) => {
+							console.warn(
+								"recent routing picks unavailable",
+								safeExceptionTopology(error),
+							);
+							return undefined;
+						}),
+						undefined,
+					),
 		]);
 	mark("policy");
 	const choices = new Map(
@@ -669,24 +751,28 @@ async function decideTool(
 							? sameModelTokens(outcomes, bareChoiceModel, choiceEffort)
 							: undefined;
 					if (sample) {
-						const priced = await priceLaneTelemetryUsage(context, {
-							organizationId,
-							telemetry: {
-								model: sample.model,
-								provider: inferredProvider,
-								usage: {
-									input: Math.round(sample.tokensIn / sample.attempts),
-									cached: 0,
-									output: Math.round(sample.tokensOut / sample.attempts),
-									reasoning: 0,
+						const priced = await byEvidenceDeadline(
+							"pricing",
+							priceLaneTelemetryUsage(context, {
+								organizationId,
+								telemetry: {
+									model: sample.model,
+									provider: inferredProvider,
+									usage: {
+										input: Math.round(sample.tokensIn / sample.attempts),
+										cached: 0,
+										output: Math.round(sample.tokensOut / sample.attempts),
+										reasoning: 0,
+									},
 								},
-							},
-							executors: [tool.executor],
-							occurredAt: until,
-							costBasisHint: "metered_rate",
-							allowBaseTierFallback: true,
-						});
-						if (priced.costUsd !== null) unitCost = priced.costUsd;
+								executors: [tool.executor],
+								occurredAt: until,
+								costBasisHint: "metered_rate",
+								allowBaseTierFallback: true,
+							}),
+							null,
+						);
+						if (priced && priced.costUsd !== null) unitCost = priced.costUsd;
 					}
 				}
 			}
@@ -750,7 +836,7 @@ async function decideTool(
 			: { called: false, shortlist: [] };
 		if (jev?.enabled) {
 			let offMenu = false;
-			const judged = await judgeWithinDeadline((signal) =>
+			const judged = await judgeWithinDeadline(now, (signal) =>
 				executeJevJudgment({
 					db: context.db,
 					env: context.env,
@@ -906,7 +992,7 @@ async function decideTool(
 				}),
 			);
 			let unavailable = "no route answer returned";
-			const judged = await judgeWithinDeadline((signal) =>
+			const judged = await judgeWithinDeadline(now, (signal) =>
 				executeJevJudgment({
 					db: context.db,
 					env: context.env,
@@ -974,7 +1060,7 @@ async function decideTool(
 		}
 	}
 	mark("judgment");
-	const timings = { steps, judgment: judgmentOutcome };
+	const timings = { steps, judgment: judgmentOutcome, cut };
 	reason = reason.slice(0, 500);
 	const option = picked ? choices.get(picked) : undefined;
 	const routeReason = (probability: number | null): RouteReason => ({

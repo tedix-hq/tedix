@@ -20,6 +20,19 @@ vi.mock("../../services/jev-judgment", async () => ({
 vi.mock("../../services/work-task-features", () => ({
 	extractWorkTaskFeatures: vi.fn(async () => null),
 }));
+vi.mock(
+	"@tedix/db/queries/work-items/routing-outcome-summaries",
+	async (original) => {
+		const actual =
+			await original<
+				typeof import("@tedix/db/queries/work-items/routing-outcome-summaries")
+			>();
+		return {
+			...actual,
+			summarizeRoutingOutcomes: vi.fn(actual.summarizeRoutingOutcomes),
+		};
+	},
+);
 /**
  * Agent-turn triage router: urgency scoring, route choice and the policy row's
  * revision compare-and-swap over a mocked Clef binding and a real D1 facade.
@@ -46,6 +59,7 @@ import { eq } from "drizzle-orm";
 import type { BaseContext } from "../orpc";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { extractWorkTaskFeatures } from "../../services/work-task-features";
+import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/routing-outcome-summaries";
 import { JevOffMenuError } from "@tedix/workers-ai/jev";
 import {
 	AGENT_TURN_TRIAGE_NAMESPACE,
@@ -849,9 +863,18 @@ it.each([
 		started = Date.now();
 		const stalled = await choose();
 		expect(Date.now() - started).toBeLessThan(3_000);
-		expect(judge).toHaveBeenCalledTimes(2);
+		// Production: the outcome summary stalled for 10.7 s while billing
+		// refused the judgment. The choice answers without those outcomes.
+		vi.mocked(summarizeRoutingOutcomes).mockImplementationOnce(
+			() => new Promise(() => {}),
+		);
+		judge.mockImplementationOnce(() => new Promise(() => {}));
+		started = Date.now();
+		const slowOutcomes = await choose();
+		expect(Date.now() - started).toBeLessThan(3_000);
+		expect(judge).toHaveBeenCalledTimes(3);
 		if (decider === "Clef") {
-			for (const result of [refused, stalled])
+			for (const result of [refused, stalled, slowOutcomes])
 				expect(result).toMatchObject({
 					status: "ok",
 					decider,
@@ -863,13 +886,15 @@ it.each([
 			expect(stalled.reason).toContain("Clef unavailable (request timed out");
 		} else {
 			expect(refused).toMatchObject({ status: "unavailable", decider });
-			expect(stalled).toMatchObject({
-				status: "unavailable",
-				decider,
-				reason: "Jev did not answer in time.",
-			});
+			for (const result of [stalled, slowOutcomes])
+				expect(result).toMatchObject({
+					status: "unavailable",
+					decider,
+					reason: "Jev did not answer in time.",
+				});
 		}
 	},
+	10_000,
 );
 
 it.each([["codex", "openai", "claude-code"]] as const)(

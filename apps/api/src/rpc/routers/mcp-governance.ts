@@ -230,35 +230,40 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 		),
 	resolveAgentTransportPolicy: serviceOs.resolveAgentTransportPolicy.handler(
 		async ({ input, context }) => {
-			const approvalPolicy = await getOrganizationApprovalPolicy(
+			// Independent reads run together: one at a time they once took 4.5 s.
+			const lessons = readDelegationAutonomyLessons(
 				context.db,
 				input.organizationId,
+			).then(
+				(classes) => ({ classes }),
+				(error: unknown) => ({ error }),
 			);
-			const tedi = input.tediId
-				? await getTediByIdForOrganization(
-						context.db,
-						input.tediId,
-						input.organizationId,
-					)
-				: null;
+			const [approvalPolicy, tedi, organizationPolicy, autoApproval] =
+				await Promise.all([
+					getOrganizationApprovalPolicy(context.db, input.organizationId),
+					input.tediId
+						? getTediByIdForOrganization(
+								context.db,
+								input.tediId,
+								input.organizationId,
+							)
+						: null,
+					getActivePolicyPackDefinition(context.db, input.organizationId),
+					// The organization's own changes to the default; unreadable
+					// settings fall back to the platform list.
+					listOrganizationAutoApproval(context.db, {
+						organizationId: input.organizationId,
+					}).catch(() => null),
+				]);
 			if (input.tediId && !tedi)
 				return {
 					requireExplicitApprovalPolicy: false,
 					platformAutonomy: false as const,
 				};
-			const organizationPolicy = await getActivePolicyPackDefinition(
-				context.db,
-				input.organizationId,
-			);
 			const organizationGovernance = parseKernelGovernancePolicy(
 				organizationPolicy?.governancePolicy,
 			);
 			const autonomy = organizationGovernance.autonomy;
-			// The organization's own changes to the default; unreadable settings
-			// fall back to the platform list.
-			const autoApproval = await listOrganizationAutoApproval(context.db, {
-				organizationId: input.organizationId,
-			}).catch(() => null);
 			const optOut = {
 				approvalPolicy,
 				...(organizationGovernance.platformAutonomy === false
@@ -271,14 +276,14 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					? { autoApproval }
 					: {}),
 			};
-			if (autonomy)
+			if (autonomy) {
+				const read = await lessons;
+				if ("error" in read) throw read.error;
 				autonomy.askForClasses = [
 					...(autonomy.askForClasses ?? []),
-					...(await readDelegationAutonomyLessons(
-						context.db,
-						input.organizationId,
-					)),
+					...read.classes,
 				];
+			}
 			if (!tedi?.policyPackId) {
 				return {
 					requireExplicitApprovalPolicy: false,
