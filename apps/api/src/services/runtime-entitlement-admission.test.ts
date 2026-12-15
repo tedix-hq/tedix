@@ -175,6 +175,9 @@ describe("provider execution admission", () => {
 			},
 		];
 		for (const row of cases) {
+			// Each row needs a fresh admission, not the previous row's replay.
+			mocks.find.mockResolvedValue(null);
+			mocks.insert.mockClear();
 			for (const decision of row.residency ?? []) {
 				vi.mocked(authorizeDataResidency).mockResolvedValueOnce(
 					decision as never,
@@ -197,6 +200,7 @@ describe("provider execution admission", () => {
 				expect(authorizeDataResidency, row.name).toHaveBeenCalledWith(
 					expect.objectContaining({ db: row.store }),
 				);
+				expect(mocks.insert, row.name).toHaveBeenCalledOnce();
 			}
 		}
 	});
