@@ -998,7 +998,7 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 							)}
 						</DetailFact>
 						{request.workItemId ? (
-							<DetailFact label="Work item">
+							<DetailFact label="Work Item">
 								<Link href={`/work/items/${request.workItemId}`}>
 									Open linked Work
 								</Link>

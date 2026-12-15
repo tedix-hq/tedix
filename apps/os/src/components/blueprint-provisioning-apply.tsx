@@ -37,7 +37,7 @@ const KIND_LABELS: Record<
 > = {
 	project: ["project", "projects"],
 	milestone: ["milestone", "milestones"],
-	work_item: ["Work item", "Work items"],
+	work_item: ["Work Item", "Work Items"],
 	dependency: ["dependency", "dependencies"],
 	document: ["document", "documents"],
 	schedule: ["schedule", "schedules"],

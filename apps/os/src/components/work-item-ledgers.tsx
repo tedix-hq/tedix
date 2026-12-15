@@ -255,7 +255,7 @@ export function WorkHistory({
 	return (
 		<SectionCollection
 			title="History"
-			description="Lifecycle changes recorded for this Work item."
+			description="Lifecycle changes recorded for this Work Item."
 			empty="No lifecycle events recorded."
 		>
 			{events.length

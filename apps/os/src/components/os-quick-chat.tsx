@@ -207,7 +207,7 @@ const routeDescriptions: Record<
 		description: "A workspace's chat and workpiece canvas.",
 	},
 	"work-item-detail": {
-		title: "Work item",
+		title: "Work Item",
 		description:
 			"A selected task’s outcome, runs, supporting records, and history.",
 	},

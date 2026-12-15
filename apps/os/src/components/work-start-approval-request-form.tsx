@@ -129,7 +129,7 @@ export function WorkStartApprovalRequestForm({
 	return (
 		<ResponsiveFormSurface
 			collapse="always"
-			title="Ask someone to approve a Work item"
+			title="Ask someone to approve a Work Item"
 			description="Send a new approval request to another person or tedi."
 			mobileDescription="Send a new approval request to another person or tedi."
 			mobileOpen={mobileProposalOpen}

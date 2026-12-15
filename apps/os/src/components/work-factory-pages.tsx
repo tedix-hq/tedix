@@ -137,7 +137,7 @@ export function WorkItemPending() {
 			}
 			summary={<Skeleton className="h-64 w-full rounded-lg" />}
 		>
-			<WorkListSkeleton rows={4} label="Loading Work item" />
+			<WorkListSkeleton rows={4} label="Loading Work Item" />
 		</DetailLayout>
 	);
 }
@@ -245,8 +245,8 @@ function WorkItemFacts({
 					{reminders.join(" · ")}
 				</DetailFact>
 			) : null}
-			<DetailFact label="Work item ID">
-				<CopyableId value={item.id} label="Work item ID" />
+			<DetailFact label="Work Item ID">
+				<CopyableId value={item.id} label="Work Item ID" />
 			</DetailFact>
 			<DetailFact label="Latest run">
 				{latestAttempt ? (
@@ -336,7 +336,7 @@ export function WorkItemPage({
 	// A link to one run opens Runs; otherwise the page opens on Overview.
 	const tab: WorkItemTab =
 		requestedTab ?? (focusAttemptId ? "runs" : "overview");
-	useDocumentTitle(item ? `${item.title} · Work` : "Work item");
+	useDocumentTitle(item ? `${item.title} · Work` : "Work Item");
 	useWorkItemWebMcpTools(itemId);
 	// Ledger failures must not prevent the task itself from appearing.
 	if (detail.isPending) return <WorkItemPending />;
@@ -344,7 +344,7 @@ export function WorkItemPage({
 		return (
 			<DetailLayout
 				back={<WorkItemBack />}
-				error={<DetailUnavailable resource="Work item" error={detail.error} />}
+				error={<DetailUnavailable resource="Work Item" error={detail.error} />}
 			/>
 		);
 	// With the checklist done, the next step is whatever the run panel says.
@@ -411,7 +411,7 @@ export function WorkItemPage({
 				</>
 			}
 			actions={primaryAction}
-			menuLabel="More Work item actions"
+			menuLabel="More Work Item actions"
 			menu={
 				<>
 					<DropdownMenuItem
@@ -425,15 +425,15 @@ export function WorkItemPage({
 						{OS_COPY.work.copyLink}
 					</DropdownMenuItem>
 					<DropdownMenuItem
-						onClick={() => void copy(item.id, "Work item ID copied")}
+						onClick={() => void copy(item.id, "Work Item ID copied")}
 					>
-						Copy Work item ID
+						Copy Work Item ID
 					</DropdownMenuItem>
 				</>
 			}
 			tabs={
 				<KumoTabs
-					aria-label="Work item sections"
+					aria-label="Work Item sections"
 					variant="underline"
 					value={tab}
 					onValueChange={(value) => onTabChange?.(value as WorkItemTab)}
@@ -454,7 +454,7 @@ export function WorkItemPage({
 					/>
 				) : null
 			}
-			summaryLabel="Work item summary"
+			summaryLabel="Work Item summary"
 		>
 			{tab === "overview" ? (
 				<>

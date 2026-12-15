@@ -189,7 +189,7 @@ function approvalHistoryEntries(
 						}
 					: workItemId
 						? {
-								label: "Open work item",
+								label: "Open Work Item",
 								to: `/work/items/${encodeURIComponent(workItemId)}`,
 							}
 						: null,

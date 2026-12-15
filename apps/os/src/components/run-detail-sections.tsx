@@ -87,7 +87,7 @@ export function RunWorkItemLink({ workItemId }: { workItemId: string }) {
 	});
 	return (
 		<Link href={`/work/items/${workItemId}`}>
-			{work.data?.workItem.title || "Work item"}
+			{work.data?.workItem.title || "Work Item"}
 		</Link>
 	);
 }

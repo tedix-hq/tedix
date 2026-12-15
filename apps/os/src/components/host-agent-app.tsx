@@ -862,7 +862,7 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 										<span key={id}>
 											{" · "}
 											<Link href={`/work/items/${id}`}>
-												Work item {index + 1}
+												Work Item {index + 1}
 											</Link>
 										</span>
 									))}

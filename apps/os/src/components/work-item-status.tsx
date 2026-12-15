@@ -124,7 +124,7 @@ export function WorkItemStatusSummary({
 		<Surface
 			render={<section />}
 			tier="panel"
-			aria-label="Work item status"
+			aria-label="Work Item status"
 			className="grid gap-3 p-4"
 		>
 			{showStatus ? (
@@ -420,8 +420,8 @@ export function WorkItemApprovalRequest({ itemId }: { itemId: string }) {
 				decision,
 				rationale:
 					decision === "approved"
-						? "Approved on the Work item page."
-						: "Rejected on the Work item page.",
+						? "Approved on the Work Item page."
+						: "Rejected on the Work Item page.",
 			}),
 		onSuccess: () =>
 			Promise.all([

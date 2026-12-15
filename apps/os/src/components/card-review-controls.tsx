@@ -188,7 +188,7 @@ export function CardReviewDecisionBar({
 			{doIt === "run_skill" && actionLabel !== null && (
 				<Text as="p" role="caption" tone="secondary" className="text-center">
 					Tedix does this now. It never sends mail or deletes anything; bigger
-					jobs become a Work item.
+					jobs become a Work Item.
 				</Text>
 			)}
 		</>

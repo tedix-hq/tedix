@@ -48,7 +48,7 @@ export function WorkStartHistory() {
 						Work start approvals
 					</SectionTitle>
 					<SectionDescription>
-						Decisions that let a Work item start, and requests waiting on
+						Decisions that let a Work Item start, and requests waiting on
 						someone else.
 					</SectionDescription>
 				</SectionHeading>
@@ -65,7 +65,7 @@ export function WorkStartHistory() {
 			) : rows.length === 0 ? (
 				<WorkEmpty
 					title="No Work start approvals"
-					description="Approvals a Work item needed before it could start appear here."
+					description="Approvals a Work Item needed before it could start appear here."
 				/>
 			) : (
 				<Collection aria-labelledby="work-start-history-title">
@@ -110,7 +110,7 @@ export function WorkStartHistory() {
 											{workItem.title}
 										</Link>
 									) : (
-										"Work item"
+										"Work Item"
 									)}
 								</Text>
 								<Text

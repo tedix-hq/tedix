@@ -431,7 +431,7 @@ export function RunDetailPage() {
 						</DetailFact>
 					)}
 					{run.workItemId && (
-						<DetailFact label="Work item">
+						<DetailFact label="Work Item">
 							<RunWorkItemLink workItemId={run.workItemId} />
 						</DetailFact>
 					)}

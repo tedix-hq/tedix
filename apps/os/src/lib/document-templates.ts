@@ -60,8 +60,8 @@ export function documentFromTemplate(
 				type: "list",
 				ordered: true,
 				items: [
-					"[Action] — Owner: [name]. Evidence needed: [document or answer]. Work item: [link].",
-					"[Action] — Owner: [name]. Evidence needed: [document or answer]. Work item: [link].",
+					"[Action] — Owner: [name]. Evidence needed: [document or answer]. Work Item: [link].",
+					"[Action] — Owner: [name]. Evidence needed: [document or answer]. Work Item: [link].",
 				],
 			},
 			heading("Evidence and source records"),
@@ -93,7 +93,7 @@ export function documentFromTemplate(
 			),
 			heading("Treatment and next actions"),
 			paragraph(
-				"For each issue, record proposed treatment, business allocation, reimbursement state, booking state, owner, and linked Work item. Mark unconfirmed decisions explicitly.",
+				"For each issue, record proposed treatment, business allocation, reimbursement state, booking state, owner, and linked Work Item. Mark unconfirmed decisions explicitly.",
 			),
 			heading("Conclusion"),
 			paragraph(
@@ -124,7 +124,7 @@ export function documentFromTemplate(
 			},
 			heading("Outstanding work"),
 			paragraph(
-				"Link each unresolved issue to a Work item with its owner and required evidence.",
+				"Link each unresolved issue to a Work Item with its owner and required evidence.",
 			),
 			heading("Close decision"),
 			paragraph(

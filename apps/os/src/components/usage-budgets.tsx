@@ -121,7 +121,7 @@ function BudgetScopeLink({
 	if (scopeType === "work_item")
 		return (
 			<Link variant="record" href={`/work/items/${scopeId}`}>
-				{work.data?.workItem.title || "Work item"}
+				{work.data?.workItem.title || "Work Item"}
 			</Link>
 		);
 	const href =

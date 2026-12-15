@@ -221,7 +221,7 @@ function nextWorkAction(
 			missing:
 				note ??
 				missing ??
-				(reason ? workStatusDetail(reason) : "Check the hold on the Work item"),
+				(reason ? workStatusDetail(reason) : "Check the hold on the Work Item"),
 		};
 	const feedback = item.metadata?.handInFeedback;
 	if (isRecord(feedback) && (!last || feedback.attemptId === last.attemptId))

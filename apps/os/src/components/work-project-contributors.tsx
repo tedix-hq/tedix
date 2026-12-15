@@ -143,7 +143,7 @@ function ContributorRow({
 							truncate
 							title={sessionName ?? undefined}
 						>
-							{sessionName ?? "No Work item"}
+							{sessionName ?? "No Work Item"}
 						</Text>
 					)}
 					{STATE_NEEDS_BADGE.has(contributor.state) ? (

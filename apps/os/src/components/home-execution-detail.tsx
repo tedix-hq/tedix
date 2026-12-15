@@ -533,7 +533,7 @@ function HomeExecutionFrame({
 						<DropdownMenuLinkItem
 							render={<Link href={`/work/items/${workItemId}`} />}
 						>
-							Open work item
+							Open Work Item
 						</DropdownMenuLinkItem>
 					) : null}
 					<DropdownMenuItem
@@ -808,7 +808,7 @@ export function HomeExecutionDetailView({
 						/>
 					) : null}
 					{workItemId ? (
-						<EvidenceRow title="Work item">
+						<EvidenceRow title="Work Item">
 							<CopyableId value={workItemId} />
 						</EvidenceRow>
 					) : null}
@@ -877,7 +877,7 @@ export function HomeExecutionDetailView({
 											href={`/work/items/${branch.workItemId}`}
 											className="text-sm"
 										>
-											Work item
+											Work Item
 										</Link>
 									) : null}
 									{onSelectBranch ? (
@@ -998,8 +998,8 @@ export function HomeExecutionDetailView({
 						<FactId value={run.id} label="run ID" />
 					</DetailFact>
 					{workItemId ? (
-						<DetailFact label="Work item">
-							<Link href={`/work/items/${workItemId}`}>Open work item</Link>
+						<DetailFact label="Work Item">
+							<Link href={`/work/items/${workItemId}`}>Open Work Item</Link>
 						</DetailFact>
 					) : null}
 					{facts.map((fact) => (

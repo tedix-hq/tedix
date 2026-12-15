@@ -216,7 +216,7 @@ function projectProgressCopy(progress: ProjectProgress | undefined): {
 	if (!progress) return { value: "Unavailable" };
 	const count = (key: string) => progress.byDisposition[key] ?? 0;
 	const planned = progress.total - count("cancelled");
-	if (planned <= 0) return { value: "No Work items yet" };
+	if (planned <= 0) return { value: "No Work Items yet" };
 	const prefix = progress.truncated ? "At least " : "";
 	const open = count("accepted");
 	const proposed = count("proposed");
@@ -225,7 +225,7 @@ function projectProgressCopy(progress: ProjectProgress | undefined): {
 		proposed ? `${proposed} not yet accepted` : null,
 	].filter(Boolean);
 	return {
-		value: `${prefix}${count("completed")} of ${planned} Work items done`,
+		value: `${prefix}${count("completed")} of ${planned} Work Items done`,
 		...(rest.length ? { description: rest.join(" · ") } : {}),
 	};
 }

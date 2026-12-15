@@ -109,7 +109,7 @@ export function WorkStartCards({
 											{workItem.title}
 										</Link>
 									) : (
-										"a Work item"
+										"a Work Item"
 									)}
 								</Text>
 								<Text
@@ -123,7 +123,7 @@ export function WorkStartCards({
 							</div>
 							<Text as="p" className="m-0" role="body">
 								<span className="text-kumo-subtle">If you approve: </span>
-								the Work item may start with the scope it asked for.
+								the Work Item may start with the scope it asked for.
 							</Text>
 							<SectionActions>
 								<Button
@@ -185,8 +185,8 @@ export function WorkStartCards({
 				<div role="status">
 					<Text as="p" className="m-0" role="body">
 						{decide.variables?.decision === "approved"
-							? "Approved. The Work item can start."
-							: "Rejected. The Work item stays waiting."}
+							? "Approved. The Work Item can start."
+							: "Rejected. The Work Item stays waiting."}
 					</Text>
 				</div>
 			) : null}
