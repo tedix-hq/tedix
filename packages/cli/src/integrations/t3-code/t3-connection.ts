@@ -7,6 +7,19 @@ import { z } from "zod";
  */
 export class T3Unavailable extends AgentUnavailable {}
 
+/** One T3 call ran past its wait; the message names the call and the wait. */
+export class T3Slow extends T3Unavailable {
+	constructor(
+		readonly call: string,
+		readonly waitedMs: number,
+		tries = 1,
+	) {
+		super(
+			`T3 server did not answer ${call} within ${waitedMs / 1000} s${tries > 1 ? ` (${tries} tries)` : ""}`,
+		);
+	}
+}
+
 const requestTimeout = 15_000;
 const pingInterval = 30_000;
 /** Any frame proves the socket is alive; only this much total silence ends it. */
@@ -128,7 +141,7 @@ export class T3Connection {
 			return await new Promise<unknown>((resolve, reject) => {
 				const timer = setTimeout(() => {
 					this.pending.delete(id);
-					reject(new T3Unavailable(`T3 server did not answer ${tag}`));
+					reject(new T3Slow(tag, requestTimeout));
 				}, requestTimeout);
 				this.pending.set(id, { resolve, reject, timer });
 				socket.send(

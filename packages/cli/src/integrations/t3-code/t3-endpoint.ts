@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { laneChildEnv } from "../../lane-child-env";
 import { agentProcess } from "../../agent-process";
-import { T3Connection, T3Unavailable } from "./t3-connection";
+import { T3Connection, T3Slow, T3Unavailable } from "./t3-connection";
 import { sessionSchema } from "./t3-schemas";
 
 export const minimumT3Version = "0.1.13";
@@ -236,16 +236,21 @@ export async function t3Rpc(
 		const socket = new WebSocket(endpoint, {
 			headers: { Authorization: `Bearer ${token}` },
 		});
-		const finish = (error?: string, value?: unknown, unavailable = true) => {
+		const finish = (
+			error?: string | Error,
+			value?: unknown,
+			unavailable = true,
+		) => {
 			clearTimeout(timer);
 			socket.onclose = null;
 			socket.close();
-			if (error)
+			if (error instanceof Error) reject(error);
+			else if (error)
 				reject(unavailable ? new T3Unavailable(error) : new Error(error));
 			else resolve(value);
 		};
 		const timer = setTimeout(
-			() => finish("T3 server did not answer"),
+			() => finish(new T3Slow(`${tag} snapshot`, requestTimeout)),
 			requestTimeout,
 		);
 		socket.onopen = () => {

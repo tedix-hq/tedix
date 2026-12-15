@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { T3Unavailable } from "./t3-connection";
+import { T3Slow, T3Unavailable } from "./t3-connection";
 import {
 	connection,
 	isT3StatementFailure,
@@ -181,6 +181,62 @@ function sameFolder(path: string, root: string) {
 	}
 }
 
+/**
+ * A launch call that only ran past its wait gets one more try, on the shared
+ * connection or with its bearer, before the run is skipped. `applied` says whether the first try
+ * took effect after all, so a write is not sent twice.
+ */
+async function retrySlowOnce<T>(
+	run: () => Promise<T>,
+	applied?: () => T | undefined,
+): Promise<T> {
+	try {
+		return await run();
+	} catch (error) {
+		if (!(error instanceof T3Slow)) throw error;
+		const done = applied?.();
+		if (done !== undefined) return done;
+		console.error(
+			`[t3] ${error.message}; retrying once on the shared connection`,
+		);
+		try {
+			return await run();
+		} catch (retry) {
+			if (retry instanceof T3Slow)
+				throw new T3Slow(retry.call, retry.waitedMs, 2);
+			throw retry;
+		}
+	}
+}
+
+/**
+ * The T3 project of each runner checkout. Reading it takes a full shell
+ * snapshot, which a busy T3 answers slowly, so each process reads it once;
+ * removing the project forgets it.
+ */
+const checkoutProjects = new Map<string, string>();
+
+/** The project rooted in this main checkout, added to T3 if it has none. */
+async function findT3Project(root: string) {
+	const find = async () =>
+		(await retrySlowOnce(() => listT3Projects())).find((row) =>
+			sameFolder(row.workspaceRoot, root),
+		)?.id;
+	const found = await find();
+	if (found) return found;
+	let refusal = "";
+	try {
+		await t3Cli(["project", "add", root]);
+	} catch (error) {
+		if (error instanceof T3Unavailable) throw error;
+		refusal = `: ${String(error instanceof Error ? error.message : error).slice(0, 300)}`;
+	}
+	const added = await find();
+	if (!added)
+		throw new Error(`T3 Code did not add ${root} as a project${refusal}`);
+	return added;
+}
+
 /** Allocate an idle thread. The CLI's thread start immediately prompts the model. */
 export async function createT3LaneThread(
 	worktree: string,
@@ -196,65 +252,51 @@ export async function createT3LaneThread(
 		? normalizeT3ThreadId(resume)
 		: (setupId ?? randomUUID());
 	if (!resume) {
-		const readProjects = async () => {
-			const shell = await t3Rpc(
-				endpoint,
-				"orchestration.subscribeShell",
-				{},
-				"snapshot",
-			);
-			return z
-				.object({
-					snapshot: z.object({
-						projects: z.array(
-							z.object({
-								id,
-								workspaceRoot: z.string(),
-							}),
-						),
-					}),
-				})
-				.parse(shell).snapshot.projects;
-		};
 		// Lanes run in linked worktrees of one runner repository, so every run
 		// shares the project of that repository's main checkout. A run folder is
 		// never registered: it is removed after its run.
 		const root = mainCheckout(worktree);
-		const find = (projects: Awaited<ReturnType<typeof readProjects>>) =>
-			projects.find((row) => sameFolder(row.workspaceRoot, root));
-		let project = find(await readProjects());
-		if (!project) {
-			let refusal = "";
-			try {
-				await t3Cli(["project", "add", root]);
-			} catch (error) {
-				if (error instanceof T3Unavailable) throw error;
-				refusal = `: ${String(error instanceof Error ? error.message : error).slice(0, 300)}`;
-			}
-			project = find(await readProjects());
-			if (!project)
-				throw new Error(`T3 Code did not add ${root} as a project${refusal}`);
+		const commandId = setupId ?? randomUUID();
+		const launch = (projectId: string) =>
+			retrySlowOnce(
+				() =>
+					t3Rpc(
+						endpoint,
+						"orchestration.launchThread",
+						{
+							commandId,
+							threadId,
+							projectId,
+							title: title.slice(0, 80),
+							modelSelection: selected,
+							// Nobody answers an approval prompt in a runner thread; the
+							// Attempt's admission is the permission boundary.
+							runtimeMode: "full-access",
+							interactionMode: "default",
+							workspaceStrategy: {
+								type: "existing_worktree",
+								worktreePath: realpathSync(worktree),
+							},
+						},
+						"write",
+					),
+				// The pushed shell shows a launch that was applied but answered late.
+				() => connection.thread(threadId),
+			);
+		const remembered = checkoutProjects.get(root);
+		const projectId = remembered ?? (await findT3Project(root));
+		checkoutProjects.set(root, projectId);
+		try {
+			await launch(projectId);
+		} catch (error) {
+			if (!remembered || error instanceof T3Unavailable) throw error;
+			// The remembered project may have been removed since: look it up once more.
+			checkoutProjects.delete(root);
+			const current = await findT3Project(root);
+			checkoutProjects.set(root, current);
+			if (current === remembered) throw error;
+			await launch(current);
 		}
-		await t3Rpc(
-			endpoint,
-			"orchestration.launchThread",
-			{
-				commandId: setupId ?? randomUUID(),
-				threadId,
-				projectId: project.id,
-				title: title.slice(0, 80),
-				modelSelection: selected,
-				// Nobody answers an approval prompt in a runner thread; the Attempt's
-				// admission is the permission boundary.
-				runtimeMode: "full-access",
-				interactionMode: "default",
-				workspaceStrategy: {
-					type: "existing_worktree",
-					worktreePath: realpathSync(worktree),
-				},
-			},
-			"write",
-		);
 	}
 	const { thread } = await readT3Thread(threadId, 0);
 	if (
@@ -387,6 +429,8 @@ export async function listT3Projects() {
 
 /** Without `--force`, T3 refuses a project that still has threads. */
 export async function removeT3Project(projectId: string) {
+	for (const [root, remembered] of checkoutProjects)
+		if (remembered === projectId) checkoutProjects.delete(root);
 	await t3Cli(["project", "remove", id.parse(projectId)]);
 }
 

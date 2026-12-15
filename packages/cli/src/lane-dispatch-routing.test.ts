@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { WorkRunner } from "./runner-serve";
 import type { ServeOptions } from "./lane-serve-options";
 import type { DispatchItem } from "./lane-dispatch-skips";
-import type { ExecutorBudgets } from "./scheduler-pacing";
+import { type ExecutorBudgets, unavailableBackoff } from "./scheduler-pacing";
 import type { LocalExecutor } from "./lane-routing";
 import type { NativeModelCatalog } from "./lane-route-pool";
 import type { RunnerDuty } from "./supervise-runners";
@@ -987,5 +987,20 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 		.find((line) => JSON.parse(line || "{}").event === "tool-choice-shadow");
 	expect(JSON.parse(shadowLog!).reason).toContain(
 		`hosted choices: ${executor}/${sonnet}, ${executor}/${azure}, ${executor}/${opus}`,
+	);
+});
+
+it("counts runs that fail together in one agent outage as one lane pause", () => {
+	const now = Date.parse("2026-12-15T03:43:00Z");
+	const first = unavailableBackoff(undefined, now);
+	// Fourteen preparations started before the pause; each fails seconds later.
+	let budget = first;
+	for (let index = 1; index < 14; index++)
+		budget = unavailableBackoff(budget, now + index * 1_000);
+	expect(budget).toBe(first);
+	expect(budget.backoffUntil).toBe(now + 60_000);
+	// The next outage after the pause ends lengthens it.
+	expect(unavailableBackoff(budget, now + 61_000).backoffUntil).toBe(
+		now + 61_000 + 120_000,
 	);
 });

@@ -837,17 +837,14 @@ export function executorBackoff(
  * The tool stayed too slow to answer through its own retries. Pause the lane
  * briefly (1, 2, 4 … 15 min) instead of trying the next ready item against
  * the same slow tool; a later successful preparation clears the pause. A
- * longer backoff already in place is kept.
+ * pause already in place is kept: runs that were preparing together fail
+ * together in one outage, and that outage lengthens the pause only once.
  */
 export function unavailableBackoff(
 	previous: BudgetSnapshot | undefined,
 	now = Date.now(),
 ): BudgetSnapshot {
-	if (
-		(previous?.backoffUntil ?? 0) > now &&
-		previous?.backoffKind !== "preparation"
-	)
-		return previous!;
+	if ((previous?.backoffUntil ?? 0) > now) return previous!;
 	const consecutiveLimits = (previous?.consecutiveLimits ?? 0) + 1;
 	const duration = Math.min(
 		15 * 60_000,

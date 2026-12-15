@@ -217,6 +217,8 @@ export type PreparedRunState = {
 	stopKillTimer?: ReturnType<typeof setTimeout>;
 	failureStep: string;
 	sessionRecovery?: string;
+	/** The agent stayed unavailable before admission; the lane waits until then. */
+	agentUnavailableUntil?: number;
 };
 
 export class WorkRunner {
@@ -2524,6 +2526,10 @@ export class WorkRunner {
 			)
 				receipt.admissionState = "rejected";
 			receipt.note = String(error).slice(0, 1800);
+			const unavailableWait =
+				!laneState.admitted &&
+				!laneState.admissionSent &&
+				(laneState.agentUnavailableUntil ?? 0) > Date.now();
 			const admissionRefusal =
 				(laneState.admissionSent && /\bNOT_ELIGIBLE\b/.test(String(error))) ||
 				(error instanceof Error &&
@@ -2540,22 +2546,33 @@ export class WorkRunner {
 				!(error instanceof WorkRevisedDuringPreparationError) &&
 				!(error instanceof RunnerStoppingError)
 			) {
-				const count =
-					previous?.preparationFailure?.message === receipt.note
-						? previous.preparationFailure.count + 1
+				const sameFailure =
+					previous?.preparationFailure?.message === receipt.note;
+				if (unavailableWait) {
+					// The lane's one logged wait covers this Work: it is retried
+					// when the pause ends and gains no backoff of its own.
+					receipt.preparationFailure = {
+						message: receipt.note,
+						count: sameFailure ? previous!.preparationFailure!.count : 1,
+						retryAt: laneState.agentUnavailableUntil!,
+					};
+				} else {
+					const count = sameFailure
+						? previous!.preparationFailure!.count + 1
 						: 1;
-				receipt.preparationFailure = {
-					message: receipt.note,
-					count,
-					retryAt:
-						Date.now() +
-						Math.min(60 * 60_000, 60_000 * 2 ** Math.min(count - 1, 6)),
-				};
-				this.log(
-					"preparation-deferred",
-					candidate.id,
-					`Preparation failed ${count} time(s) the same way; retry after ${new Date(receipt.preparationFailure.retryAt).toISOString()}: ${receipt.note}`,
-				);
+					receipt.preparationFailure = {
+						message: receipt.note,
+						count,
+						retryAt:
+							Date.now() +
+							Math.min(60 * 60_000, 60_000 * 2 ** Math.min(count - 1, 6)),
+					};
+					this.log(
+						"preparation-deferred",
+						candidate.id,
+						`Preparation failed ${count} time(s) the same way; retry after ${new Date(receipt.preparationFailure.retryAt).toISOString()}: ${receipt.note}`,
+					);
+				}
 			}
 			if (!laneState.admitted && admissionRefusal) {
 				receipt.admissionRefusals = (previous?.admissionRefusals ?? 0) + 1;
@@ -2575,6 +2592,7 @@ export class WorkRunner {
 					candidate.id,
 					receipt.note ?? String(error),
 				);
+			if (unavailableWait) return;
 			this.log(
 				error instanceof WorkRevisedDuringPreparationError ||
 					error instanceof RunnerStoppingError

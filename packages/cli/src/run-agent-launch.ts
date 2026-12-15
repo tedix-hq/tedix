@@ -198,14 +198,17 @@ export async function launchRunAgent(
 					runner.ownToolUnavailableSince ??= Date.now();
 				}
 				if (!adopted && error instanceof AgentUnavailable) {
+					// Every run preparing against the same outage fails here; the
+					// lane logs one wait for it and none of the Work is skipped.
 					const next = unavailableBackoff(runner.budgets[executor]);
+					laneState.agentUnavailableUntil = next.backoffUntil;
 					if (next !== runner.budgets[executor]) {
 						runner.budgets[executor] = next;
 						runner.saveBudgets();
 						runner.log(
 							"executor-backoff",
 							item.id,
-							`${executor} did not answer; pausing this lane until ${new Date(next.backoffUntil!).toISOString()}`,
+							`${executor} unavailable (${error.message.slice(0, 300)}); pausing this lane until ${new Date(next.backoffUntil!).toISOString()}`,
 						);
 					}
 				}
