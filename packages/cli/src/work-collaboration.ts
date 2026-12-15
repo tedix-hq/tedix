@@ -15,7 +15,8 @@ import { fail, ok, itemsFromList } from "./work-render";
 import type { WorkContext } from "./work";
 
 /**
- * Post a comment as the acting identity implied by `--as` (or the operator).
+ * Post a comment as the authenticated operator. `--as` is rejected because it
+ * only selects a read-only tedi namespace.
  * Discussion is deliberately separate from lifecycle events and attempt state.
  */
 export async function postComment(
@@ -24,25 +25,13 @@ export async function postComment(
 	body: string,
 	extraMeta?: Record<string, unknown>,
 ): Promise<BoardResult> {
-	const { as } = ctx.work;
 	const meta =
 		extraMeta && Object.keys(extraMeta).length > 0
 			? { metadata: extraMeta }
 			: {};
-	if (as) {
-		return boardCall(
-			ctx,
-			mutationCallable(as, "work.add_work_item_comment"),
-			withSession(ctx, {
-				id,
-				body,
-				...meta,
-			}),
-		);
-	}
 	return boardCall(
 		ctx,
-		"work.add_work_item_comment",
+		mutationCallable(ctx.work.as, "work.add_work_item_comment"),
 		withSession(ctx, {
 			id,
 			body,
