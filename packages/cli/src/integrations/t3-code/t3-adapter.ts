@@ -18,6 +18,7 @@ import { t3Headroom, t3Idle, t3Liveness, t3Quota } from "./t3-quota";
 import {
 	extractT3RunTelemetry,
 	recoverT3Run,
+	t3AwaitsBackground,
 	t3LaterRun,
 	watchT3Turn,
 } from "./t3-run-result";
@@ -393,9 +394,11 @@ function t3Session(
 			try {
 				const { thread: current } = await showT3Thread(snapshot.sessionId, 0);
 				if (!t3Idle(current)) return false;
-				// Let the watcher deliver any recorded terminal result for this turn.
+				// Let the watcher deliver any recorded terminal result for this
+				// turn. A run waiting on its background tasks has none yet.
 				if (
 					watching &&
+					!t3AwaitsBackground(current) &&
 					((current.latestRunId === watching && current.status !== "idle") ||
 						t3LaterRun(current, watching))
 				)

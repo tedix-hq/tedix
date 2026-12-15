@@ -29,6 +29,15 @@ const idleClose = 30_000;
 const maxConnectBackoff = 60_000;
 
 const runId = z.string().max(200);
+/**
+ * Shells, monitors and other tasks the provider started in the background and
+ * that have not ended yet. T3 starts a new run on the thread when one ends. A
+ * row T3 changed shape for counts as none.
+ */
+export const pendingBackgroundTasksSchema = z
+	.array(z.object({ taskId: z.string().max(200) }))
+	.optional()
+	.catch(undefined);
 const shellThreadSchema = z.object({
 	id: z.string().max(200),
 	status: z.string(),
@@ -41,6 +50,7 @@ const shellThreadSchema = z.object({
 	pendingRuntimeRequest: z
 		.object({ blocking: z.boolean().optional() })
 		.nullable(),
+	pendingBackgroundTasks: pendingBackgroundTasksSchema,
 	lastError: z.string().nullish(),
 });
 export type T3ShellThread = z.infer<typeof shellThreadSchema>;

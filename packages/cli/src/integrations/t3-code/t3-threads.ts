@@ -64,6 +64,7 @@ async function projectT3Thread(threadId: string, messages: number) {
 				shell.pendingRuntimeRequest.blocking !== false
 					? 1
 					: 0,
+			pendingBackgroundTasks: shell.pendingBackgroundTasks,
 		},
 		messages: messages > 0 ? projection.messages.slice(-messages) : [],
 		...(projection.attempts ? { attempts: projection.attempts } : {}),

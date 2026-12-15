@@ -18,6 +18,12 @@ const runRecordGrace = 60_000;
 /** Messages read to find a run's answer once later runs follow it. */
 const laterRunMessages = 40;
 const activeStatuses = new Set(["preparing", "queued", "starting", "running"]);
+/**
+ * How long a finished run waits for the background tasks it left running. A
+ * queued push can take two hours; a task T3 never clears must not hold the
+ * Attempt forever.
+ */
+const backgroundTaskLimit = 150 * 60_000;
 
 export function extractT3RunTelemetry(
 	state: T3ThreadState,
@@ -155,15 +161,34 @@ export function t3RunNotRecorded(
  * after a background task finished) or a message was queued behind the run.
  */
 export function t3LaterRun(thread: T3ThreadState["thread"], runId: string) {
-	if (!thread.latestRunId || thread.latestRunId === runId) return false;
-	const latest = runOrdinal(thread.latestRunId);
+	return !!thread.latestRunId && runFollows(thread.latestRunId, runId);
+}
+
+function runFollows(later: string, runId: string) {
+	if (later === runId) return false;
+	const latest = runOrdinal(later);
 	const sent = runOrdinal(runId);
 	return latest !== undefined && sent !== undefined && latest > sent;
 }
 
+/**
+ * The thread's last run completed while a task it started in the background,
+ * such as a queued push, still runs. T3 starts a new run on the thread when
+ * the task ends, so the agent has not given its answer yet.
+ */
+export function t3AwaitsBackground(thread: T3ThreadState["thread"]) {
+	return (
+		thread.status === "completed" &&
+		!thread.activeRunId &&
+		!!thread.pendingBackgroundTasks?.length
+	);
+}
+
+const declaresResult = (text: string) => /^TEDIX_LANE_RESULT/m.test(text);
+
 const failedRunStatuses = ["failed", "interrupted", "cancelled", "rolled_back"];
 
-function ownRunResult(state: T3ThreadState, runId: string) {
+function runResult(state: T3ThreadState, runId: string) {
 	if (
 		state.attempts?.some(
 			(attempt) =>
@@ -172,9 +197,17 @@ function ownRunResult(state: T3ThreadState, runId: string) {
 		)
 	)
 		return { exit: 1, message: state.error ?? "T3 run did not complete" };
-	const message = state.messages
-		.filter((row) => row.role === "assistant" && row.runId === runId)
-		.at(-1);
+	// A later run continues this one after a background task ends. Its answer
+	// settles the turn, unless only an earlier answer declares a result (a
+	// note after a heartbeat ended does not replace the declaration).
+	const answers = state.messages.filter(
+		(row) =>
+			row.role === "assistant" &&
+			!!row.runId &&
+			(row.runId === runId || runFollows(row.runId, runId)),
+	);
+	const message =
+		answers.filter((row) => declaresResult(row.text)).at(-1) ?? answers.at(-1);
 	// Some providers finish after committing without a final message. The
 	// run is finished: settle it from the checkout's evidence rather than
 	// resuming it.
@@ -186,19 +219,24 @@ function ownRunResult(state: T3ThreadState, runId: string) {
 	return { exit: 0, message: message.text };
 }
 
-export function t3TurnResult(state: T3ThreadState, runId: string) {
+export function t3TurnResult(
+	state: T3ThreadState,
+	runId: string,
+	awaitBackground = true,
+) {
 	const { thread } = state;
 	if (t3RunNotRecorded(thread, runId)) return undefined;
+	if (awaitBackground && t3AwaitsBackground(thread)) return undefined;
 	if (t3LaterRun(thread, runId)) {
 		// Runs on a thread are sequential: once a later run has started, this
-		// one has ended. Its result settles the Attempt after the later run
-		// stops changing the checkout, or once it waits on a person.
+		// one has ended. The turn settles after the later run stops changing
+		// the checkout, or once it waits on a person.
 		if (thread.activeRunId === runId) return undefined;
 		if (
 			t3Idle(thread) ||
 			(thread.status === "waiting" && thread.pendingRequestCount > 0)
 		)
-			return ownRunResult(state, runId);
+			return runResult(state, runId);
 		return undefined;
 	}
 	if (thread.latestRunId !== runId)
@@ -206,7 +244,7 @@ export function t3TurnResult(state: T3ThreadState, runId: string) {
 			"T3 thread has a different latest run; its result cannot settle this Attempt",
 		);
 	if (thread.status === "completed" && thread.activeRunId === null)
-		return ownRunResult(state, runId);
+		return runResult(state, runId);
 	if (failedRunStatuses.includes(thread.status))
 		return { exit: 1, message: state.error ?? `T3 run ${thread.status}` };
 	if (thread.status === "waiting" && thread.pendingRequestCount > 0)
@@ -236,6 +274,8 @@ export function watchT3Turn(
 			let nextReadAt = 0;
 			let nextFullReadAt = 0;
 			let backoff = readInterval;
+			let backgroundSince: number | undefined;
+			let backgroundEndedAt: number | undefined;
 			const release = connection.hold();
 			void connection.connect().catch(() => {
 				// Reads fall back to the CLI while the connection backs off.
@@ -259,14 +299,20 @@ export function watchT3Turn(
 			const read = () => {
 				if (stopped || reading || Date.now() < nextReadAt) return;
 				// The pushed status shows the run still working: nothing to read yet.
+				// Nor while it waits on a background task: T3 pushes the run it
+				// starts when the task ends.
 				const shell = connection.thread(threadId);
 				if (
 					shell &&
 					Date.now() < nextFullReadAt &&
-					shell.latestRunId === runId &&
-					shell.activeRunId === runId &&
-					activeStatuses.has(shell.status) &&
-					!shell.pendingRuntimeRequest
+					((shell.latestRunId === runId &&
+						shell.activeRunId === runId &&
+						activeStatuses.has(shell.status) &&
+						!shell.pendingRuntimeRequest) ||
+						(backgroundSince !== undefined &&
+							shell.status === "completed" &&
+							!shell.activeRunId &&
+							!!shell.pendingBackgroundTasks?.length))
 				) {
 					lastAnswer = Date.now();
 					return;
@@ -293,7 +339,32 @@ export function watchT3Turn(
 							throw new Error(
 								`T3 has not recorded run ${runId} on its thread after ${runRecordGrace / 1000} seconds`,
 							);
-						const result = t3TurnResult(state, runId);
+						if (t3AwaitsBackground(state.thread)) {
+							backgroundEndedAt = undefined;
+							if (backgroundSince === undefined) {
+								backgroundSince = Date.now();
+								console.error(
+									`[t3] ${threadId} completed with ${state.thread.pendingBackgroundTasks?.length} background task(s) running; waiting for the run T3 starts when they end`,
+								);
+							}
+						} else if (backgroundSince !== undefined) {
+							backgroundSince = undefined;
+							backgroundEndedAt = Date.now();
+						}
+						// T3 may list the run it continues with shortly after the
+						// task ends.
+						const continuing =
+							backgroundEndedAt !== undefined &&
+							!t3LaterRun(state.thread, runId) &&
+							Date.now() - backgroundEndedAt < runRecordGrace;
+						const result = continuing
+							? undefined
+							: t3TurnResult(
+									state,
+									runId,
+									backgroundSince === undefined ||
+										Date.now() - backgroundSince < backgroundTaskLimit,
+								);
 						if (result && result.exit !== 2) {
 							stop();
 							resolve(result);

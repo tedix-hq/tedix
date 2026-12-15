@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pendingBackgroundTasksSchema } from "./t3-connection";
 import { usageWindow } from "./t3-quota";
 
 const providerId = z
@@ -134,6 +135,7 @@ export const threadSchema = z.object({
 		model: z.string(),
 		worktreePath: z.string().nullable(),
 		pendingRequestCount: z.number(),
+		pendingBackgroundTasks: pendingBackgroundTasksSchema,
 	}),
 	messages: z.array(
 		z.object({

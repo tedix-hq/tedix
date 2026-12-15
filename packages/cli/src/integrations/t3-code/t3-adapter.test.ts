@@ -56,8 +56,24 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 				sent,
 			),
 		).toBeUndefined();
-	// The provider continued on its own after the sent run finished: settle
-	// from the sent run once the later run stops, never from the later run.
+	// Work eab1f28c (Dec 2026): the sent run ended while its push still ran
+	// in the background, and the run settled as agent_gave_up.
+	const pushing = {
+		...state,
+		thread: {
+			...state.thread,
+			latestRunId: sent,
+			pendingBackgroundTasks: [{ taskId: "push" }],
+		},
+		messages: [
+			{ role: "assistant", runId: sent, text: "The push is still queued." },
+		],
+	};
+	expect(t3TurnResult(pushing, sent)).toBeUndefined();
+	// Past the wait limit the run settles from what it said.
+	expect(t3TurnResult(pushing, sent, false)).toMatchObject({ exit: 0 });
+	// T3 continued the thread when the task ended: settle from that run, once
+	// it stops, unless only the sent run declared a result.
 	const continued = {
 		...state,
 		messages: [
@@ -65,7 +81,7 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 			{
 				role: "assistant",
 				runId: "run:thread:thread-1:ordinal:4",
-				text: "Background task note",
+				text: "Push landed.",
 			},
 		],
 	};
@@ -88,8 +104,22 @@ it("only accepts a terminal response from the run sent by the admitted Attempt",
 	).toBeUndefined();
 	expect(t3TurnResult({ ...continued, thread: later }, sent)).toEqual({
 		exit: 0,
-		message: "Sent run reply",
+		message: "Push landed.",
 	});
+	const declared = "Done.\nTEDIX_LANE_RESULT {}";
+	expect(
+		t3TurnResult(
+			{
+				...continued,
+				messages: [
+					{ role: "assistant", runId: sent, text: declared },
+					continued.messages[1]!,
+				],
+				thread: later,
+			},
+			sent,
+		),
+	).toEqual({ exit: 0, message: declared });
 	expect(
 		t3TurnResult(
 			{

@@ -26,6 +26,10 @@ the Work lease and checks the declared result before settlement. A fresh
 Attempt gets its own T3 thread. A runner restart checks the saved turn under
 the original Attempt. If a send cannot be confirmed, the runner looks for its
 receipt before sending any more work.
+A run that ends while a task it started in the background, such as a queued
+push, is still running does not settle yet. T3 continues the thread when the
+task ends, and that answer settles the Attempt. The wait lasts at most two
+and a half hours.
 Once a run has ended, the runner archives its thread. The thread and its
 transcript stay in T3, so the link on the Work Item still opens it. Threads
 left from earlier runs, or whose checkout is gone, are archived in batches.
