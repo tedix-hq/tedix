@@ -466,6 +466,8 @@ describe("verifyHumanMcpGrant", () => {
 		const finalMismatches = {
 			final_scopes: { approvedScopes: issued },
 			final_revision: { revision: "other-revision" },
+			final_organizations: { selectedTenantIds: [tenantIds[0]] },
+			final_app: { appId: "other-app" },
 		};
 		it.each([
 			["revision", "selection_mismatch"],
@@ -478,6 +480,8 @@ describe("verifyHumanMcpGrant", () => {
 			["revoke", "consent_obsolete"],
 			["final_scopes", "selection_mismatch"],
 			["final_revision", "selection_mismatch"],
+			["final_organizations", "selection_mismatch"],
+			["final_app", "selection_mismatch"],
 		])(
 			"retains the %s fence for a widened first token",
 			async (failure, reason) => {
@@ -728,6 +732,17 @@ describe("verifyHumanMcpGrant", () => {
 		).toBeLessThan(mocks.promoteMcpConsentPending.mock.invocationCallOrder[0]!);
 	});
 
+	it("does not promote an exact token when provider consent cannot be read", async () => {
+		mocks.getMcpConsentGrant.mockResolvedValue(null);
+		mocks.getMcpConsentPending.mockResolvedValue(pending);
+		mocks.searchConsents.mockResolvedValue({ ok: false });
+		expect(await verifyGrant()).toMatchObject({
+			allowed: false,
+			reason: "provider_unavailable",
+		});
+		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
+	});
+
 	it("does not promote an exact token when no gateway is routable", async () => {
 		mocks.getMcpConsentGrant.mockResolvedValue(null);
 		mocks.getMcpConsentPending.mockResolvedValue(pending);
@@ -959,7 +974,16 @@ describe("verifyHumanMcpGrant", () => {
 				true,
 			],
 			["enforce with no entries", { mode: "enforce", entries: [] }, false],
+			[
+				"enforce listing a client that differs only by case",
+				{
+					mode: "enforce",
+					entries: [{ ...entry, clientId: input.clientId.toUpperCase() }],
+				},
+				false,
+			],
 			["a malformed stored policy", { mode: "enforce" }, false],
+			["an unknown mode", { mode: "off", entries: [] }, false],
 		] as const;
 		for (const [label, policy, allowed] of cases) {
 			withPolicy(policy);
