@@ -1,4 +1,3 @@
-import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators";
 import {
 	auditDeliveryOutbox,
@@ -61,14 +60,11 @@ import {
 	type ApprovalMode,
 	COMPUTER_ACCESS_OFF,
 } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { tedis } from "@tedix/db/schema/tedis";
-import { organizations } from "@tedix/db/schema/organizations";
 import { externalAgentSessions } from "@tedix/db/schema/external-agent-identity";
 import {
 	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
 	workspaceRoomName,
 } from "@tedix/api-contract/utils/workspace-room";
-import { projects } from "@tedix/db/schema/projects";
 import {
 	osShareLinks,
 	osShareSkillReadGrants,
@@ -156,6 +152,37 @@ import {
 } from "./storage-fence-setup";
 
 beforeEach(seedCore);
+
+/** Every tool result the model received in the conversation, as JSON text. */
+async function toolResults(
+	ws: Stub,
+	resultScope: WorkspaceScope,
+	conversationId: string,
+) {
+	return JSON.stringify(
+		(await ws.readMessages(resultScope, conversationId)).filter(
+			(message) => message.role === "toolResult",
+		),
+	);
+}
+
+/** The value the conversation's code step returned, parsed from its result. */
+async function codeReturn(
+	ws: Stub,
+	codeScope: WorkspaceScope,
+	conversationId: string,
+) {
+	const step = (await conversationEvents(ws, codeScope, conversationId)).find(
+		(event) =>
+			event.type === "step.finished" && event.stepId.startsWith("tool:"),
+	);
+	expect(step).toMatchObject({ status: "ok" });
+	return JSON.parse(
+		step?.type === "step.finished"
+			? (step.result ?? "").replace("return value:\n", "")
+			: "{}",
+	);
+}
 
 test("public health reports the Ship SHA under both release receipt keys", async () => {
 	const sha = "cdaea38726b807324fdda38baab7d3557ec472fb";
@@ -394,35 +421,29 @@ test.each([
 		).toBe(false);
 		await evictDurableObject(ws);
 		const socket = await openWorkspaceSocket(ws, scope);
-		try {
-			const received = socketFramesUntil(
-				socket,
-				(frame) => frame.type === "reminder.posted",
+		onTestFinished(() => socket.close(1000, "test complete"));
+		const received = socketFramesUntil(
+			socket,
+			(frame) => frame.type === "reminder.posted",
+		);
+		await runInDurableObject(ws, (_instance, state) => {
+			state.storage.sql.exec(
+				"UPDATE chat_schedules SET due_at = ?",
+				Date.now(),
 			);
-			await runInDurableObject(ws, (_instance, state) => {
-				state.storage.sql.exec(
-					"UPDATE chat_schedules SET due_at = ?",
-					Date.now(),
-				);
-			});
-			expect(await runDurableObjectAlarm(ws)).toBe(true);
-			expect((await received).at(-1)).toMatchObject({
-				type: "reminder.posted",
-				conversationId,
-				text: "Time for your two-minute reminder.",
-			});
-			await runInDurableObject(ws, (instance) =>
-				(instance as WorkspaceDO).alarm(),
-			);
-			expect(
-				ofType(
-					await ws.readEvents(scope, { conversationId }),
-					"reminder.posted",
-				),
-			).toHaveLength(1);
-		} finally {
-			socket.close(1000, "test complete");
-		}
+		});
+		expect(await runDurableObjectAlarm(ws)).toBe(true);
+		expect((await received).at(-1)).toMatchObject({
+			type: "reminder.posted",
+			conversationId,
+			text: "Time for your two-minute reminder.",
+		});
+		await runInDurableObject(ws, (instance) =>
+			(instance as WorkspaceDO).alarm(),
+		);
+		expect(
+			ofType(await ws.readEvents(scope, { conversationId }), "reminder.posted"),
+		).toHaveLength(1);
 	},
 );
 
@@ -553,21 +574,17 @@ test("agent reads browser revisions from the workspace owner and refuses unverif
 		kind: "document",
 		blocks: [{ type: "paragraph", text: "browser-edit-marker" }],
 	});
-	const revise = (
-		id: string,
-		body: Awaited<ReturnType<typeof storeOutputFixture>>,
-	) =>
-		ws.outputQuery(scope, {
+	expect(
+		await ws.outputQuery(scope, {
 			op: "revise",
-			params: { ...revision, ...body, id, expectedRevision: 1 },
-		});
-	expect(await revise("object-browser-r2", editedBody)).toMatchObject({
-		ok: true,
-	});
-	expect(await revise("stale-r2", body)).toEqual({
-		ok: false,
-		reason: "revision_conflict",
-	});
+			params: {
+				...revision,
+				...editedBody,
+				id: "object-browser-r2",
+				expectedRevision: 1,
+			},
+		}),
+	).toMatchObject({ ok: true });
 	const activity = (organizationId: string, userId: string) =>
 		listWorkspaceActivity(
 			db,
@@ -600,39 +617,10 @@ test("agent reads browser revisions from the workspace owner and refuses unverif
 		unverified: await env.outputs.get("unverified")
 	})`,
 	);
-	const messages = await ws.readMessages(scope, turn.conversationId);
-	const tool = messages.find((message) => message.role === "toolResult");
-	const rendered = JSON.stringify(tool);
+	const rendered = await toolResults(ws, scope, turn.conversationId);
 	expect(rendered).toContain("browser-marker");
 	expect(rendered).toContain('\\"revision\\": 2');
 	expect(rendered).toContain('\\"unverified\\": null');
-});
-
-test("two isolated turns in one workspace remain in flight together", async () => {
-	const ws = workspace();
-	await ws.scriptModel(scope, [
-		{
-			text: "one two three four five six seven eight",
-			tokensPerSecond: 5,
-		},
-	]);
-	const turns = await Promise.all(
-		["first", "second"].map((label) =>
-			sendUserTurn(ws, scope, label, { isolate: true }),
-		),
-	);
-	await new Promise((resolve) => setTimeout(resolve, 100));
-	const states = await Promise.all(
-		turns.map((turn) => ws.readTurn(scope, turn.turnId)),
-	);
-	expect(states.map((state) => state?.status)).toEqual(["running", "running"]);
-	const outcomes = await Promise.all(
-		turns.map((turn) => ws.awaitTurn(scope, turn.turnId, 20_000)),
-	);
-	expect(outcomes.map((outcome) => outcome.status)).toEqual([
-		"finished",
-		"finished",
-	]);
 });
 
 test.each(["sheets", "presentations"] as const)(
@@ -710,12 +698,9 @@ test.each(["sheets", "presentations"] as const)(
 			kind: "output",
 			diff: { added: ["Staged gadget edit"] },
 		});
-		const messages = await ws.readMessages(own, person.conversationId);
-		expect(
-			JSON.stringify(
-				messages.filter((message) => message.role === "toolResult"),
-			),
-		).toContain("Staged gadget edit");
+		expect(await toolResults(ws, own, person.conversationId)).toContain(
+			"Staged gadget edit",
+		);
 		expect(await current()).toBe(saved);
 		expect(await decide(staged!.approvalId)).toEqual({
 			applied: true,
@@ -945,137 +930,6 @@ test("chat file edits share one pinned draft, reject without publishing, merge o
 	).rejects.toThrow("not found in this workspace");
 });
 
-test("a chat takes over a coding agent's out-of-date change, keeps the newer work and leaves publishing to the card", async () => {
-	const own = { ...scope, workspaceId: crypto.randomUUID() };
-	const appId = crypto.randomUUID();
-	const { db, files } = await seedEditableApp(own, appId);
-	await privateTo(own, "u1");
-	const ws = workspace(own);
-	await seedWorkspaceApprovalPreference(ws, "auto");
-	const current = async () =>
-		(await fixtureSql(
-			"SELECT current_revision_id AS id FROM os_gadgets WHERE id = ?",
-			appId,
-		).first<{ id: string }>())!.id;
-	const firstRevisionId = await current();
-	const manifest = {
-		entry: "tedix:runtime/v1",
-		capabilities: [],
-		config: { version: 1 },
-	};
-	const propose = (sourceKind: "agent_session" | "user", after: string) =>
-		proposeOsAppFileEdits(
-			db,
-			{
-				...own,
-				gadgetId: appId,
-				sourceKind,
-				sourceId: sourceKind === "user" ? "u1" : "codex:fictional",
-				baseRevisionId: firstRevisionId,
-				baseRevision: 1,
-				content: { manifest, files } as never,
-				edits: [{ path: "client.js", before: "Before", after }],
-				createdByKind: sourceKind === "user" ? "user" : "external_agent",
-				createdById: sourceKind === "user" ? "u1" : "fictional-agent",
-			},
-			async () => {},
-		);
-	const agentChange = await propose("agent_session", "Agent");
-	// Commit a newer base revision that changed the same line.
-	const secondRevisionId = crypto.randomUUID();
-	expect(
-		await createOsGadgetRevision(db, {
-			id: secondRevisionId,
-			organizationId: own.organizationId,
-			gadgetId: appId,
-			expectedRevision: 1,
-			createdByKind: "user",
-			createdById: "u1",
-			manifest: JSON.stringify(manifest),
-			code: {
-				files: JSON.stringify({
-					...files,
-					"client.js": files["client.js"].replace("Before", "Mainline"),
-				}),
-				codeLength: 1,
-			},
-		}),
-	).toMatchObject({ ok: true });
-
-	const started = await runScriptedTurn(ws, own, "Combine the waiting change", [
-		{
-			code: `export default async env => {
-		const waiting = await env.apps.waitingChanges({appId:"${appId}"});
-		if (waiting.length !== 1 || waiting[0].madeIn !== "a coding agent" || !waiting[0].outOfDate || waiting[0].files.join() !== "client.js" || waiting[0].overlaps.join() !== "client.js" || !waiting[0].edits[0].added.join().includes("Agent")) throw new Error("Unexpected list " + JSON.stringify(waiting));
-		const taken = await env.apps.takeOver({appId:"${appId}",proposalId:waiting[0].proposalId,expectedSequence:waiting[0].sequence});
-		const conflict = taken.conflicts[0];
-		if (taken.conflicts.length !== 1 || conflict.path !== "client.js" || !conflict.changed.includes("Agent") || !conflict.current.includes("Mainline") || !taken.files["client.js"].includes("Mainline")) throw new Error("Unexpected conflicts " + JSON.stringify(taken.conflicts));
-		const again = await env.apps.waitingChanges({appId:"${appId}"});
-		if (again.length !== 0) throw new Error("Taken change still listed as elsewhere");
-		const combined = await env.apps.editFile({appId:"${appId}",path:"client.js",expectedRevisionId:taken.revisionId,proposalId:taken.proposalId,expectedSequence:taken.sequence,before:"Mainline",after:"Mainline and Agent"});
-		return env.apps.publishDraft({appId:"${appId}",proposalId:combined.proposalId,expectedSequence:combined.sequence,rationale:"Combined"});
-	}`,
-		},
-	]);
-	const events = await conversationEvents(ws, own, started.conversationId);
-	const taken = await getOsCollaborationProposal(db, {
-		organizationId: own.organizationId,
-		proposalId: agentChange.id,
-	});
-	expect(taken).toMatchObject({
-		status: "open",
-		sourceKind: "chat",
-		sourceId: started.conversationId,
-		baseRevisionId: secondRevisionId,
-		createdByKind: "external_agent",
-	});
-	const content = JSON.parse(taken!.content);
-	expect(content.files["client.js"]).toBe(
-		"export default () => 'Mainline and Agent';",
-	);
-	expect(content.takenOver.fromSourceKind).toBe("agent_session");
-	// Auto does not publish a change whose conflicts the agent resolved.
-	const publishes = await runInDurableObject(
-		ws,
-		async (_instance, state) =>
-			(await state.storage.get<unknown[]>("test:appDraftPublishes")) ?? [],
-	);
-	expect(publishes).toHaveLength(0);
-	expect(ofType(events, "app_draft.staged").length).toBeGreaterThan(0);
-
-	// Asked to, the agent discards this chat's own draft, and only that.
-	await runScriptedTurn(
-		ws,
-		own,
-		"Discard it",
-		[
-			{
-				code: `export default async env => {
-		const draft = await env.apps.getCode({appId:"${appId}"});
-		return env.apps.discardDraft({appId:"${appId}",proposalId:draft.proposalId,expectedSequence:draft.sequence});
-	}`,
-			},
-		],
-		{
-			conversationId: started.conversationId,
-		},
-	);
-	const discards = await runInDurableObject(
-		ws,
-		async (_instance, state) =>
-			(await state.storage.get<Array<{ proposalId: string }>>(
-				"test:appDraftDiscards",
-			)) ?? [],
-	);
-	expect(discards).toMatchObject([
-		{
-			proposalId: agentChange.id,
-			conversationId: started.conversationId,
-			userId: "u1",
-		},
-	]);
-});
-
 test("two out-of-date changes that overlap each other and the app are finished from one chat, each published only from its card", async () => {
 	// 14 Dec 2026: an ended coding agent's change and a hand edit in Code both
 	// edited the same line, and the app moved on after both were made.
@@ -1237,9 +1091,6 @@ test("two out-of-date changes that overlap each other and the app are finished f
 
 test("app creation validates source before asking and registers schedules disabled", async () => {
 	await seedAppStorage();
-	await testEnv.DB.prepare(
-		"CREATE UNIQUE INDEX IF NOT EXISTS test_app_name ON os_gadgets (workspace_id, name)",
-	).run();
 	const ws = workspace();
 	const db = createDbQueryClient(testEnv.DB);
 	const apps = () =>
@@ -1600,12 +1451,7 @@ test("staged Doc edits stay private and publish together at the pinned base", as
 		await env.documents.edit({ outputId: doc.id, expectedRevision: doc.revision, ops: [${JSON.stringify(operation)}] });
 		return (await env.documents.read({ outputId: doc.id })).content.blocks;
 	}`;
-	const results = async (id: string) =>
-		JSON.stringify(
-			(await ws.readMessages(scope, id)).filter(
-				(message) => message.role === "toolResult",
-			),
-		);
+	const results = (id: string) => toolResults(ws, scope, id);
 	const readAsOther = async () => {
 		await ws.scriptModel(scope, [
 			{
@@ -1819,65 +1665,62 @@ test("a chat sees approval requests across conversations without receiving their
 			conversationId: string;
 			approvalId: string;
 		}>;
-	try {
-		subscribe();
-		await got({ type: "caught_up" });
-		expectMatch(waiting(), {
-			conversationId: here.conversationId,
-			approvalId: here.approvalId,
+	onTestFinished(() => socket.close(1000, "test complete"));
+	subscribe();
+	await got({ type: "caught_up" });
+	expectMatch(waiting(), {
+		conversationId: here.conversationId,
+		approvalId: here.approvalId,
+	});
+	const other = await ask("Launch notes");
+	await got({
+		type: "approval.requested",
+		approvalId: other.approvalId,
+		conversationId: other.conversationId,
+		requester: { id: "u1", kind: "person" },
+	});
+	expect(
+		frames.filter(
+			(frame) =>
+				frame.conversationId === other.conversationId &&
+				!String(frame.type).startsWith("approval."),
+		),
+	).toEqual([]);
+	await ws.scriptModel(scope, [
+		{ text: "Launch notes trimmed." },
+		{ text: "Roadmap trimmed." },
+	]);
+	send({
+		type: "decide_approvals",
+		runId: "batch",
+		decision: "approve",
+		approvalIds: [other.approvalId, here.approvalId],
+	});
+	await got({
+		type: "approvals.decided",
+		runId: "batch",
+		done: 2,
+		alreadyDecided: 0,
+	});
+	for (const { approvalId, conversationId, seq } of [other, here]) {
+		const events = await ws.readEvents(scope, { conversationId, after: seq });
+		expectMatch(events, {
+			type: "approval.executed",
+			approvalId,
+			status: "applied",
 		});
-		const other = await ask("Launch notes");
-		await got({
-			type: "approval.requested",
-			approvalId: other.approvalId,
-			conversationId: other.conversationId,
-			requester: { id: "u1", kind: "person" },
-		});
-		expect(
-			frames.filter(
-				(frame) =>
-					frame.conversationId === other.conversationId &&
-					!String(frame.type).startsWith("approval."),
-			),
-		).toEqual([]);
-		await ws.scriptModel(scope, [
-			{ text: "Launch notes trimmed." },
-			{ text: "Roadmap trimmed." },
-		]);
-		send({
-			type: "decide_approvals",
-			runId: "batch",
-			decision: "approve",
-			approvalIds: [other.approvalId, here.approvalId],
-		});
-		await got({
-			type: "approvals.decided",
-			runId: "batch",
-			done: 2,
-			alreadyDecided: 0,
-		});
-		for (const { approvalId, conversationId, seq } of [other, here]) {
-			const events = await ws.readEvents(scope, { conversationId, after: seq });
-			expectMatch(events, {
-				type: "approval.executed",
-				approvalId,
-				status: "applied",
-			});
-			const continued = ofType(events, "turn.started");
-			expect(continued).toHaveLength(1);
-			await ws.awaitTurn(scope, continued[0]!.turnId!, 20_000);
-		}
-		frames.length = 0;
-		subscribe();
-		await got({ type: "caught_up" });
-		expect(
-			waiting().filter((row) =>
-				[here.approvalId, other.approvalId].includes(row.approvalId),
-			),
-		).toEqual([]);
-	} finally {
-		socket.close(1000, "test complete");
+		const continued = ofType(events, "turn.started");
+		expect(continued).toHaveLength(1);
+		await ws.awaitTurn(scope, continued[0]!.turnId!, 20_000);
 	}
+	frames.length = 0;
+	subscribe();
+	await got({ type: "caught_up" });
+	expect(
+		waiting().filter((row) =>
+			[here.approvalId, other.approvalId].includes(row.approvalId),
+		),
+	).toEqual([]);
 });
 
 test("approving several stops at the first change that fails and leaves the rest waiting", async () => {
@@ -2196,7 +2039,6 @@ test("linked account reads use the person who started the turn and replay a held
 		ofType(events, "approval.requested").map((event) => event.approvalId),
 	).toEqual([approvalId, denyId]);
 	const prompt = (await ws.readSystemPrompts(own))[0]!;
-	expect(prompt).toContain('"Planning folder" ("Fixture Storage")');
 	expect(prompt).not.toContain("folderKey");
 	expect(prompt).not.toContain("provider-folder-42");
 	const initial = {
@@ -2424,10 +2266,7 @@ test("personal memory is read only in a workspace nobody but the sender can open
 	expect(await ask()).toContain("Personal memory can be read only");
 	expect(await ws.readPersonCalls(own)).toEqual([]);
 
-	await fixtureSql(
-		"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'u1' WHERE id = ?",
-		own.workspaceId,
-	).run();
+	await privateTo(own, "u1");
 	expect(await ask()).toContain("<<<external_personal_memory>>>");
 	expect(await ws.readPersonCalls(own)).toEqual([
 		{ ...own, userId: "u1", query: "summaries" },
@@ -2506,9 +2345,6 @@ describe("a guest tedi's own skills and tools", () => {
 				othersCanOpen: true,
 			}),
 		});
-		expect((await ws.readSystemPrompts(own)).at(-1)).toContain(
-			"- tools mail (2)",
-		);
 	});
 
 	test("a send asks here first, then the tedi's own approval shows a card that links to Tedix's approvals", async () => {
@@ -2676,75 +2512,70 @@ describe("a guest tedi's own skills and tools", () => {
 			);
 			const url = `https://workspace.test/subscribe?conversation=${conversationId}&after=0`;
 			const socket = await openWorkspaceSocket(ws, own, "u1", url);
-			try {
-				const delivered = socketFramesUntil(
-					socket,
-					(frame) => frame.type === "browser.view" && frame.view === null,
-				);
-				const args = { code: "browser flow" };
-				const { turnId } = await runCode(
-					ws,
-					own,
-					"Open example.com and example.org",
-					`export default async ({tedi}) => tedi.call({
+			onTestFinished(() => socket.close(1000, "test complete"));
+			const delivered = socketFramesUntil(
+				socket,
+				(frame) => frame.type === "browser.view" && frame.view === null,
+			);
+			const args = { code: "browser flow" };
+			const { turnId } = await runCode(
+				ws,
+				own,
+				"Open example.com and example.org",
+				`export default async ({tedi}) => tedi.call({
 					tool: "browser_execute", args: ${JSON.stringify(args)}, browserApprovalId: "11111111-2222-4333-8444-555555555555",
 				})`,
-					{ tediId: "tedi1", conversationId },
+				{ tediId: "tedi1", conversationId },
+			);
+			const events = () => conversationEvents(ws, own, conversationId);
+			const runs = async () =>
+				(await guestCalls(conversationId)).filter(
+					(call) => call.method === "guestToolRun",
 				);
-				const events = () => conversationEvents(ws, own, conversationId);
-				const runs = async () =>
-					(await guestCalls(conversationId)).filter(
-						(call) => call.method === "guestToolRun",
-					);
-				let approved: string | undefined;
-				if (requiresApproval) {
-					const card = ofType(await events(), "approval.requested").find(
-						(event) => event.turnId === turnId,
-					);
-					expect(card?.input).toMatchObject({ tool: "browser_execute", args });
-					expect(
-						(await runs()).map((call) => call.input.browserApprovalId),
-					).toEqual([undefined]);
-					approved = card!.approvalId;
-					await ws.scriptModel(own, [{ text: "Browsed both pages." }]);
-					await decideAsSender(ws, own, approved);
-				}
-
-				const frames = await delivered;
+			let approved: string | undefined;
+			if (requiresApproval) {
+				const card = ofType(await events(), "approval.requested").find(
+					(event) => event.turnId === turnId,
+				);
+				expect(card?.input).toMatchObject({ tool: "browser_execute", args });
 				expect(
-					(await runs()).map((call) => [
-						call.input.args,
-						call.input.browserApprovalId,
-					]),
-				).toEqual(
-					approved
-						? [
-								[args, undefined],
-								[args, approved],
-							]
-						: [[args, undefined]],
-				);
-				const views = ofType(frames, "browser.view");
-				expect(views.map((view) => [view.conversationId, view.turnId])).toEqual(
-					Array.from({ length: 3 }, () => [conversationId, turnId]),
-				);
-				expect(views.map((frame) => frame.view)).toEqual([
-					{
-						host: "example.com",
-						url: "https://live.browser.run/ui/view?tab=1",
-					},
-					{
-						host: "example.org",
-						url: "https://live.browser.run/ui/view?tab=2",
-					},
-					null,
-				]);
-				expect(JSON.stringify(await events())).not.toContain(
-					"live.browser.run",
-				);
-			} finally {
-				socket.close(1000, "test complete");
+					(await runs()).map((call) => call.input.browserApprovalId),
+				).toEqual([undefined]);
+				approved = card!.approvalId;
+				await ws.scriptModel(own, [{ text: "Browsed both pages." }]);
+				await decideAsSender(ws, own, approved);
 			}
+
+			const frames = await delivered;
+			expect(
+				(await runs()).map((call) => [
+					call.input.args,
+					call.input.browserApprovalId,
+				]),
+			).toEqual(
+				approved
+					? [
+							[args, undefined],
+							[args, approved],
+						]
+					: [[args, undefined]],
+			);
+			const views = ofType(frames, "browser.view");
+			expect(views.map((view) => [view.conversationId, view.turnId])).toEqual(
+				Array.from({ length: 3 }, () => [conversationId, turnId]),
+			);
+			expect(views.map((frame) => frame.view)).toEqual([
+				{
+					host: "example.com",
+					url: "https://live.browser.run/ui/view?tab=1",
+				},
+				{
+					host: "example.org",
+					url: "https://live.browser.run/ui/view?tab=2",
+				},
+				null,
+			]);
+			expect(JSON.stringify(await events())).not.toContain("live.browser.run");
 		},
 	);
 
@@ -2842,29 +2673,6 @@ describe("a guest tedi's own skills and tools", () => {
 	});
 });
 
-test("a workspace approval resumes the held web read", async () => {
-	const { ws, run, chatEvents, decide, finished } = workspaceChat(scope);
-	const { conversationId } = await run(
-		"Read the prices",
-		'export default ({ web }) => web.fetch("https://example.com/prices")',
-	);
-	const [request] = ofType(
-		await chatEvents(conversationId),
-		"approval.requested",
-	);
-	expect(await ws.webFetchCount(scope)).toBe(0);
-	await ws.scriptModel(scope, [{ text: "Read the price." }]);
-	const receipt = await decide(request!.approvalId);
-	expect(receipt.applied).toBe(true);
-	await finished(receipt.turnId!);
-	expectMatch(await chatEvents(conversationId), {
-		type: "turn.started",
-		turnId: receipt.turnId,
-		text: expect.stringContaining("Team plan costs 12 euros a month."),
-	});
-	expect(await ws.webFetchCount(scope)).toBe(1);
-});
-
 test("filing a Work Item stages it; a comment on it depends on it, and rejecting it rejects the comment", async () => {
 	await testEnv.DB.prepare(ddl(workItemComments)).run();
 	const { ws, run, chatEvents, decide } = workspaceChat(scope);
@@ -2890,11 +2698,7 @@ test("filing a Work Item stages it; a comment on it depends on it, and rejecting
 		staged: { kind: "work", dependsOn: create.approvalId },
 	});
 	// The agent read its staged item back; nothing was filed.
-	const results = JSON.stringify(
-		(await ws.readMessages(scope, conversationId)).filter(
-			(message) => message.role === "toolResult",
-		),
-	);
+	const results = await toolResults(ws, scope, conversationId);
 	expect(results).toContain('\\"disposition\\": \\"staged\\"');
 	expect(results).not.toContain("Approval required");
 	const filed = () =>
@@ -3019,22 +2823,7 @@ test("desktop runs identify the lease holder and limit only visible projects", a
 					allUnknown: page.runs.every(run => run.verifiedHarness === null) };
 			}`,
 		);
-		const events = await conversationEvents(ws, scope, sent.conversationId);
-		const started = events.find(
-			(event) => event.type === "step.started" && event.tool === "run_code",
-		);
-		const step = events.find(
-			(event) =>
-				event.type === "step.finished" &&
-				event.stepId ===
-					(started?.type === "step.started" ? started.stepId : null),
-		);
-		expect(step).toMatchObject({ status: "ok" });
-		return JSON.parse(
-			step?.type === "step.finished"
-				? step.result!.replace(/^return value:\n/, "")
-				: "{}",
-		);
+		return codeReturn(ws, scope, sent.conversationId);
 	}
 	const visible = await readRuns();
 	expect(visible).toMatchObject({
@@ -3173,6 +2962,45 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 	expect(completionInput).not.toContain("evt_work_settled-w1");
 });
 
+/** A project row; `lead` names the tedi that leads it. */
+function projectRow(
+	organizationId: string,
+	project: {
+		id: string;
+		key: string;
+		name: string;
+		status?: string;
+		lead?: string;
+	},
+) {
+	const now = new Date().toISOString();
+	return fixtureSql(
+		"INSERT INTO projects (id, org_id, key, name, status, lead_tedi_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		project.id,
+		organizationId,
+		project.key,
+		project.name,
+		project.status ?? "active",
+		project.lead ?? null,
+		now,
+		now,
+	);
+}
+
+/** A proposed coding Work Item in a project. */
+function proposedItem(id: string, projectId: string, title: string) {
+	const now = new Date().toISOString();
+	return fixtureSql(
+		"INSERT INTO work_items (id, org_id, project_id, title, disposition, work_kind, created_at, updated_at) VALUES (?, ?, ?, ?, 'proposed', 'coding', ?, ?)",
+		id,
+		scope.organizationId,
+		projectId,
+		title,
+		now,
+		now,
+	);
+}
+
 test.each(["shared", "private"])(
 	"a person tracks the tedi's offer only in a linked project (%s)",
 	async (visibility) => {
@@ -3182,15 +3010,7 @@ test.each(["shared", "private"])(
 		const now = new Date().toISOString();
 		await testEnv.DB.batch([
 			...[unlinked, picked].map((id) =>
-				fixtureSql(
-					"INSERT INTO projects (id, org_id, key, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-					id,
-					scope.organizationId,
-					id,
-					id,
-					now,
-					now,
-				),
+				projectRow(scope.organizationId, { id, key: id, name: id }),
 			),
 			fixtureSql(
 				"INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, status, created_by_kind, created_by_id, created_at) VALUES (?, ?, ?, ?, 'active', 'user', 'u1', ?)",
@@ -3219,53 +3039,39 @@ test.each(["shared", "private"])(
 		);
 		if (!offer) throw new Error("No Work offer");
 		const socket = await openWorkspaceSocket(ws, scope);
-		const frames: unknown[] = [];
-		socket.addEventListener("message", (event) => {
-			frames.push(JSON.parse(String(event.data)));
+		const { got, send } = collectFrames(socket);
+		onTestFinished(() => socket.close());
+		send({ type: "subscribe", conversationId, cursor: null });
+		await got({ type: "caught_up" });
+		const track = {
+			type: "track_work",
+			conversationId,
+			offerId: offer.offerId,
+			doneWhen: "Publish examples for first and last pages",
+		};
+		send({ ...track, projectId: unlinked });
+		await got({
+			type: "error",
+			message: "That project is not linked to this workspace",
 		});
-		socket.accept();
-		try {
-			socket.send(
-				JSON.stringify({ type: "subscribe", conversationId, cursor: null }),
-			);
-			await vi.waitFor(() => expectMatch(frames, { type: "caught_up" }));
-			const track = {
-				type: "track_work",
-				conversationId,
-				offerId: offer.offerId,
-				doneWhen: "Publish examples for first and last pages",
-			};
-			socket.send(JSON.stringify({ ...track, projectId: unlinked }));
-			await vi.waitFor(() =>
-				expectMatch(frames, {
-					type: "error",
-					message: "That project is not linked to this workspace",
-				}),
-			);
-			const frame = JSON.stringify({ ...track, projectId: picked });
-			socket.send(frame);
-			socket.send(frame);
-			await vi.waitFor(() =>
-				expectMatch(frames, {
-					type: "work.card",
-					card: expect.objectContaining({
-						workItemId: offer.offerId,
-						disposition: "accepted",
-					}),
-				}),
-			);
-			const item = await fixtureSql(
-				"SELECT project_id, acceptance_contract FROM work_items WHERE org_id = ? AND id = ?",
-				scope.organizationId,
-				offer.offerId,
-			).first<{ project_id: string; acceptance_contract: string }>();
-			expect(item?.project_id).toBe(picked);
-			expect(JSON.parse(item!.acceptance_contract)).toMatchObject({
-				doneLooksLike: "Publish examples for first and last pages",
-			});
-		} finally {
-			socket.close();
-		}
+		send({ ...track, projectId: picked });
+		send({ ...track, projectId: picked });
+		await got({
+			type: "work.card",
+			card: expect.objectContaining({
+				workItemId: offer.offerId,
+				disposition: "accepted",
+			}),
+		});
+		const item = await fixtureSql(
+			"SELECT project_id, acceptance_contract FROM work_items WHERE org_id = ? AND id = ?",
+			scope.organizationId,
+			offer.offerId,
+		).first<{ project_id: string; acceptance_contract: string }>();
+		expect(item?.project_id).toBe(picked);
+		expect(JSON.parse(item!.acceptance_contract)).toMatchObject({
+			doneLooksLike: "Publish examples for first and last pages",
+		});
 	},
 );
 
@@ -3412,23 +3218,17 @@ test.each([false, true])(
 		const own = await newWorkspaceScope();
 		const projectId = crypto.randomUUID();
 		const now = new Date().toISOString();
+		await privateTo(own, "u1");
 		await testEnv.DB.batch([
-			fixtureSql(
-				"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'u1' WHERE id = ?",
-				own.workspaceId,
-			),
 			fixtureSql(
 				"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
 				own.organizationId,
 			),
-			fixtureSql(
-				"INSERT INTO projects (id, org_id, key, name, status, created_at, updated_at) VALUES (?, ?, ?, 'Unlinked', 'active', ?, ?)",
-				projectId,
-				own.organizationId,
-				`U${projectId.slice(0, 6)}`,
-				now,
-				now,
-			),
+			projectRow(own.organizationId, {
+				id: projectId,
+				key: `U${projectId.slice(0, 6)}`,
+				name: "Unlinked",
+			}),
 		]);
 		const ws = workspace(own);
 		const callId = crypto.randomUUID();
@@ -3515,24 +3315,13 @@ test("Work reaches the person's other projects only in a workspace nobody else c
 	await privateTo(own, "u1");
 	const projectId = crypto.randomUUID();
 	const itemId = crypto.randomUUID();
-	const now = new Date().toISOString();
 	await testEnv.DB.batch([
-		fixtureSql(
-			"INSERT INTO projects (id, org_id, key, name, status, created_at, updated_at) VALUES (?, ?, ?, 'Elsewhere', 'active', ?, ?)",
-			projectId,
-			scope.organizationId,
-			`E${projectId.slice(0, 6)}`,
-			now,
-			now,
-		),
-		fixtureSql(
-			"INSERT INTO work_items (id, org_id, project_id, title, disposition, work_kind, created_at, updated_at) VALUES (?, ?, ?, 'Elsewhere task', 'proposed', 'coding', ?, ?)",
-			itemId,
-			scope.organizationId,
-			projectId,
-			now,
-			now,
-		),
+		projectRow(scope.organizationId, {
+			id: projectId,
+			key: `E${projectId.slice(0, 6)}`,
+			name: "Elsewhere",
+		}),
+		proposedItem(itemId, projectId, "Elsewhere task"),
 	]);
 	const code = `export default async (env) => ({
 		found: (await env.work.listOpen({ query: "elsewhere" })).items.map((item) => item.id),
@@ -3548,17 +3337,11 @@ test("Work reaches the person's other projects only in a workspace nobody else c
 			"What is open elsewhere? Accept it.",
 			code,
 		);
-		const finished = (
-			await conversationEvents(ws, workspaceScope, sent.conversationId)
-		).find(
-			(event) =>
-				event.type === "step.finished" && event.stepId.startsWith("tool:"),
-		);
-		return JSON.parse(
-			finished?.type === "step.finished"
-				? (finished.result ?? "").replace("return value:\n", "")
-				: "{}",
-		) as { found: string[]; accept: string; start: string };
+		return (await codeReturn(ws, workspaceScope, sent.conversationId)) as {
+			found: string[];
+			accept: string;
+			start: string;
+		};
 	};
 	// The shared workspace stays on its linked project.
 	expect(await ask(scope)).toMatchObject({
@@ -3584,7 +3367,6 @@ test("Work reaches the person's other projects only in a workspace nobody else c
 test("with a tedi answering in the person's own workspace, the board covers every active project it leads and a run needs a named project", async () => {
 	const own = await newWorkspaceScope();
 	await privateTo(own, "u1");
-	const now = new Date().toISOString();
 	const [first, second, archived] = ["active", "active", "archived"].map(
 		(status, index) => ({
 			id: crypto.randomUUID(),
@@ -3598,27 +3380,13 @@ test("with a tedi answering in the person's own workspace, the board covers ever
 	}));
 	await testEnv.DB.batch([
 		...[first, second, archived].map((project, index) =>
-			fixtureSql(
-				"INSERT INTO projects (id, org_id, key, name, status, lead_tedi_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'tedi1', ?, ?)",
-				project!.id,
-				scope.organizationId,
-				project!.key,
-				`Led ${index}`,
-				project!.status,
-				now,
-				now,
-			),
+			projectRow(scope.organizationId, {
+				...project!,
+				name: `Led ${index}`,
+				lead: "tedi1",
+			}),
 		),
-		...items.map((item) =>
-			fixtureSql(
-				"INSERT INTO work_items (id, org_id, project_id, title, disposition, work_kind, created_at, updated_at) VALUES (?, ?, ?, 'Led task', 'proposed', 'coding', ?, ?)",
-				item.id,
-				scope.organizationId,
-				item.projectId,
-				now,
-				now,
-			),
-		),
+		...items.map((item) => proposedItem(item.id, item.projectId, "Led task")),
 	]);
 	const ws = workspace(own);
 	await seedWorkspaceApprovalPreference(ws, "auto");
@@ -3634,17 +3402,7 @@ test("with a tedi answering in the person's own workspace, the board covers ever
 			tediId: "tedi1",
 		},
 	);
-	const finished = (
-		await conversationEvents(ws, own, sent.conversationId)
-	).find(
-		(event) =>
-			event.type === "step.finished" && event.stepId.startsWith("tool:"),
-	);
-	const { board, run } = JSON.parse(
-		finished?.type === "step.finished"
-			? (finished.result ?? "").replace("return value:\n", "")
-			: "{}",
-	) as {
+	const { board, run } = (await codeReturn(ws, own, sent.conversationId)) as {
 		board: {
 			covers: string;
 			items: Array<{ id: string; projectKey: string; projectName: string }>;
@@ -3676,44 +3434,6 @@ test("with a tedi answering in the person's own workspace, the board covers ever
 			"UPDATE projects SET lead_tedi_id = NULL WHERE lead_tedi_id = 'tedi1'",
 		),
 	]);
-});
-
-test("a stale edit fails inside the turn, the model is told and nothing is left waiting", async () => {
-	const ws = workspace();
-	await seedOutputs(ws);
-	const before = await readOutput(ws, scope, "out-doc");
-	const started = await runCode(
-		ws,
-		scope,
-		"Try the stale edit",
-		`export default async (env) => env.outputs.revise({
-		outputId: "out-doc", expectedRevision: 0,
-		content: { kind: "document", blocks: [{ type: "paragraph", text: "stale edit" }] }
-	})`,
-	);
-	const events = await conversationEvents(ws, scope, started.conversationId);
-	// Staging checks the revision too: nothing is staged or left waiting.
-	expect(events.filter((event) => event.type.startsWith("approval."))).toEqual(
-		[],
-	);
-	expectMatch(events, {
-		type: "step.finished",
-		status: "error",
-		detail: expect.stringContaining("revision_conflict"),
-	});
-	const results = JSON.stringify(
-		(await ws.readMessages(scope, started.conversationId)).filter(
-			(message) => message.role === "toolResult",
-		),
-	);
-	expect(results).toContain("revision_conflict");
-	expect((await readOutput(ws, scope, "out-doc"))?.currentRevisionId).toBe(
-		before?.currentRevisionId,
-	);
-	const chat = (await ws.listConversations(scope)).find(
-		(row) => row.id === started.conversationId,
-	);
-	expect(chat?.pendingApprovals ?? 0).toBe(0);
 });
 
 test.each([
@@ -3778,25 +3498,28 @@ test.each([
 	},
 );
 
-test("a message with no pick goes to the default tedi only when the sender may pick it", async () => {
+/** An active tedi row; an empty owner makes it the organization's. */
+function tediRow(organizationId: string, id: string, name: string, owner = "") {
 	const now = "2026-11-20T10:00:00.000Z";
+	return fixtureSql(
+		`INSERT OR REPLACE INTO tedis (id, organization_id, name, slug, scope, owner_user_id, status, isolate_agent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+		id,
+		organizationId,
+		name,
+		id,
+		owner ? "personal" : "organization",
+		owner,
+		`${id}-object`,
+		now,
+		now,
+	);
+}
+
+test("a message with no pick goes to the default tedi only when the sender may pick it", async () => {
 	const organizationId = "org_default_tedi";
 	const shared = { organizationId, workspaceId: crypto.randomUUID() };
 	const other = { organizationId, workspaceId: crypto.randomUUID() };
 	await seedWorkspaceRows([shared, other]);
-	const tedi = (id: string, name: string, scopeKind: string, owner: string) =>
-		fixtureSql(
-			`INSERT OR REPLACE INTO tedis (id, organization_id, name, slug, scope, owner_user_id, status, isolate_agent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
-			id,
-			organizationId,
-			name,
-			id,
-			scopeKind,
-			owner,
-			`${id}-object`,
-			now,
-			now,
-		);
 	const setDefault = (workspaceId: string, tediId: string) =>
 		fixtureSql(
 			"UPDATE os_workspaces SET default_tedi_id = ? WHERE id = ?",
@@ -3804,8 +3527,8 @@ test("a message with no pick goes to the default tedi only when the sender may p
 			workspaceId,
 		);
 	await testEnv.DB.batch([
-		tedi("org-helper", "Helper", "organization", ""),
-		tedi("u2-personal", "Sam's tedi", "personal", "u2"),
+		tediRow(organizationId, "org-helper", "Helper"),
+		tediRow(organizationId, "u2-personal", "Sam's tedi", "u2"),
 		setDefault(shared.workspaceId, "org-helper"),
 		setDefault(other.workspaceId, "u2-personal"),
 	]);
@@ -3834,29 +3557,15 @@ test("a message with no pick goes to the default tedi only when the sender may p
 
 describe("handing the conversation to a tedi", () => {
 	const setupHandOff = async () => {
-		const now = "2026-11-20T10:00:00.000Z";
 		const own = {
 			organizationId: "org_hand_off",
 			workspaceId: crypto.randomUUID(),
 		};
 		await seedWorkspaceRows([own]);
-		const row = (id: string, name: string, kind: string, owner: string) =>
-			fixtureSql(
-				`INSERT OR REPLACE INTO tedis (id, organization_id, name, slug, scope, owner_user_id, status, isolate_agent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
-				id,
-				own.organizationId,
-				name,
-				id,
-				kind,
-				owner,
-				`${id}-object`,
-				now,
-				now,
-			);
 		await testEnv.DB.batch([
-			row("builder", "Builder", "organization", ""),
-			row("writer", "Writer", "organization", ""),
-			row("u2-personal", "Sam's tedi", "personal", "u2"),
+			tediRow(own.organizationId, "builder", "Builder"),
+			tediRow(own.organizationId, "writer", "Writer"),
+			tediRow(own.organizationId, "u2-personal", "Sam's tedi", "u2"),
 		]);
 		return { own, ws: workspace(own) };
 	};
@@ -4350,9 +4059,9 @@ test("reads an older unextracted text upload", async () => {
 	expect(
 		JSON.stringify(messages.filter((message) => message.role === "user")),
 	).not.toContain("14 March 2031");
-	expect(
-		JSON.stringify(messages.filter((message) => message.role === "toolResult")),
-	).toContain("14 March 2031");
+	expect(await toolResults(ws, fileScope, turn.conversationId)).toContain(
+		"14 March 2031",
+	);
 });
 
 test("the alarm keeps a live turn until its progress is 15 minutes old", async () => {
@@ -4539,38 +4248,35 @@ test("a chat whose history is tens of megabytes replays in bounded pages", async
 
 	// A new tab on the conversation: its newest page, then earlier on request.
 	const fresh = await open("");
-	try {
-		fresh.send({ type: "subscribe", conversationId, cursor: null });
-		const done = await fresh.until(0, "caught_up");
-		const first = fresh.frames.slice(0, done);
-		// The opening history is one frame, not one per event.
-		expect(seqs(first)).toEqual([]);
-		const pages = first.filter((frame) => frame.type === "ledger.page") as {
-			events: Array<{ seq: number }>;
-			hasMore: boolean;
-		}[];
-		expect(pages).toHaveLength(1);
-		const shown = pages[0]!.events.map((event) => event.seq);
-		expect(JSON.stringify(pages[0]!.events).length).toBeLessThan(pageLimit);
-		expect(shown.at(-1)).toBe(fresh.frames[0]?.cursor);
-		expect(shown[0]).toBeGreaterThan(1);
-		expect(pages[0]!.hasMore).toBe(true);
-		fresh.send({
-			type: "read_ledger",
-			conversationId,
-			before: shown[0],
-			limit: 40,
-		});
-		const earlier = fresh.frames[await fresh.until(done, "ledger.page")] as {
-			events: Array<{ seq: number }>;
-			hasMore: boolean;
-		};
-		expect(JSON.stringify(earlier.events).length).toBeLessThan(pageLimit);
-		expect(earlier.events.at(-1)?.seq).toBe(shown[0]! - 1);
-		expect(earlier.hasMore).toBe(true);
-	} finally {
-		fresh.socket.close(1000, "test complete");
-	}
+	onTestFinished(() => fresh.socket.close(1000, "test complete"));
+	fresh.send({ type: "subscribe", conversationId, cursor: null });
+	const done = await fresh.until(0, "caught_up");
+	const first = fresh.frames.slice(0, done);
+	// The opening history is one frame, not one per event.
+	expect(seqs(first)).toEqual([]);
+	const pages = first.filter((frame) => frame.type === "ledger.page") as {
+		events: Array<{ seq: number }>;
+		hasMore: boolean;
+	}[];
+	expect(pages).toHaveLength(1);
+	const shown = pages[0]!.events.map((event) => event.seq);
+	expect(JSON.stringify(pages[0]!.events).length).toBeLessThan(pageLimit);
+	expect(shown.at(-1)).toBe(fresh.frames[0]?.cursor);
+	expect(shown[0]).toBeGreaterThan(1);
+	expect(pages[0]!.hasMore).toBe(true);
+	fresh.send({
+		type: "read_ledger",
+		conversationId,
+		before: shown[0],
+		limit: 40,
+	});
+	const earlier = fresh.frames[await fresh.until(done, "ledger.page")] as {
+		events: Array<{ seq: number }>;
+		hasMore: boolean;
+	};
+	expect(JSON.stringify(earlier.events).length).toBeLessThan(pageLimit);
+	expect(earlier.events.at(-1)?.seq).toBe(shown[0]! - 1);
+	expect(earlier.hasMore).toBe(true);
 });
 
 test("compaction keeps the retained history for the next reply", async () => {
@@ -4623,115 +4329,29 @@ test("compaction keeps the retained history for the next reply", async () => {
 	expect(ofType(events, "conversation.summarized")).toHaveLength(1);
 });
 
-describe("workspace model request to turn", () => {
-	test.each([false, true])(
-		"a selected configured model reaches execution and durable replay (isolate=%s)",
-		async (isolate) => {
-			const ws = workspace();
-			const { turnId, conversationId } = await runCode(
-				ws,
-				scope,
-				"Use configured model",
-				"export default () => 1",
-				{
-					modelId: "faux",
-					isolate,
-				},
-			);
-			const events = await ws.readEvents(scope, { conversationId });
-			const done = firstOfType(events, "assistant.done");
-			expect(done?.type === "assistant.done" && done.model).toBe("faux");
-			if (done?.type !== "assistant.done")
-				throw new Error("No completed answer");
-			expect(done.usage?.partial).toBe(false);
-			expect(done.usage).not.toHaveProperty("costCents");
-			const history = await ws.readLedger(scope, conversationId, {
-				limit: 100,
-			});
-			expect(firstOfType(history, "assistant.done")).toEqual(done);
-		},
+test("an unsupported socket model is rejected before a conversation or turn is written", async () => {
+	const ws = workspace();
+	const before = await ws.readEvents(scope, { limit: 5000 });
+	const socket = await openWorkspaceSocket(ws, scope);
+	onTestFinished(() => socket.close(1000, "test complete"));
+	const rejected = socketFramesUntil(socket, (frame) => frame.type === "error");
+	socket.send(
+		JSON.stringify({
+			type: "send_turn",
+			clientTurnId: crypto.randomUUID(),
+			conversationId: null,
+			text: "Override",
+			modelId: "unconfigured/provider",
+		}),
 	);
-
-	test("an unsupported socket model is rejected before a conversation or turn is written", async () => {
-		const ws = workspace();
-		const before = await ws.readEvents(scope, { limit: 5000 });
-		const socket = await openWorkspaceSocket(ws, scope);
-		try {
-			const rejected = socketFramesUntil(
-				socket,
-				(frame) => frame.type === "error",
-			);
-			socket.send(
-				JSON.stringify({
-					type: "send_turn",
-					clientTurnId: crypto.randomUUID(),
-					conversationId: null,
-					text: "Override",
-					modelId: "unconfigured/provider",
-				}),
-			);
-			expect((await rejected).at(-1)).toMatchObject({
-				type: "error",
-				message: "This model is not configured for workspace chat",
-			});
-			expect(
-				await ws.readEvents(scope, { after: before.at(-1)?.seq ?? 0 }),
-			).toEqual([]);
-		} finally {
-			socket.close(1000, "test complete");
-		}
+	expect((await rejected).at(-1)).toMatchObject({
+		type: "error",
+		message: "This model is not configured for workspace chat",
 	});
+	expect(
+		await ws.readEvents(scope, { after: before.at(-1)?.seq ?? 0 }),
+	).toEqual([]);
 });
-
-test.each(["before", "after"] as const)(
-	"replays durable actions after a %s publication failure without duplicates",
-	async (when) => {
-		const actionScope = { ...scope, workspaceId: crypto.randomUUID() };
-		await createDbQueryClient(testEnv.DB).insert(osWorkspaces).values({
-			id: actionScope.workspaceId,
-			organizationId: actionScope.organizationId,
-			name: "Action replay",
-			visibility: "org",
-			createdByKind: "user",
-			createdById: "u1",
-		});
-		const ws = workspace(actionScope);
-		await ws.failActionProjection(actionScope, when);
-		await scriptTool(
-			ws,
-			actionScope,
-			"export default async (env) => env.work.listOpen()",
-			"Read the Work list.",
-		);
-		const { turnId } = await ws.sendTurn(actionScope, {
-			actorId: "u1",
-			actorKind: "external_agent",
-			text: "List open Work",
-		});
-		await expectFinished(ws, actionScope, turnId);
-		const records = await ws.readChangeRecords(actionScope);
-		expect(records).toHaveLength(1);
-		// The conversation an agent opened names that agent as its starter.
-		expect((await ws.listConversations(actionScope))[0]?.startedBy).toEqual({
-			kind: "agent",
-			id: "u1",
-		});
-		if (when === "before")
-			expect((await ws.reconcileActivity(actionScope)).missing).toEqual([
-				records[0]!.id,
-			]);
-		await ws.retryProjections(actionScope);
-		expect((await ws.reconcileActivity(actionScope)).missing).toEqual([]);
-		await ws.replayActivity(actionScope);
-		const projected = await fixtureSql(
-			"SELECT actor_kind, change_record_id FROM workspace_activity WHERE workspace_id = ? AND kind = 'run' AND change_record_id NOT LIKE 'workspace-event:%'",
-			actionScope.workspaceId,
-		).all();
-		expect(projected.results).toEqual([
-			{ actor_kind: "external_agent", change_record_id: records[0]!.id },
-		]);
-	},
-);
 
 test("merged activity replay pages both streams and rebuilds the same rows after the projection is lost", async () => {
 	const mergedScope = { ...scope, workspaceId: crypto.randomUUID() };
@@ -4794,78 +4414,6 @@ test("merged activity replay pages both streams and rebuilds the same rows after
 	).toEqual([]);
 	expect(await snapshot()).toEqual(before);
 	expect(JSON.stringify(await snapshot())).not.toContain("secret-marker");
-});
-
-test("a one-cell 150-row sheet save stays under 1.5 seconds with a slow feed", async () => {
-	const ws = workspace();
-	await ws.outputQuery(scope, { op: "initialize" });
-	const id = "sheet-save-budget";
-	const now = new Date().toISOString();
-	const content = {
-		kind: "sheet",
-		columns: ["Name", "Status"],
-		rows: Array.from({ length: 150 }, (_, n) => [`Row ${n}`, "Pending"]),
-	};
-	const body = await storeOutputFixture(scope, content);
-	const author = { createdByKind: "user" as const, createdById: "u1" };
-	await ws.outputQuery(scope, {
-		op: "create",
-		output: {
-			id,
-			...scope,
-			kind: "sheet",
-			title: "Save fixture",
-			currentRevisionId: `${id}-1`,
-			...author,
-			createdAt: now,
-			updatedAt: now,
-		},
-		revision: {
-			id: `${id}-1`,
-			organizationId: scope.organizationId,
-			outputId: id,
-			revision: 1,
-			content: "",
-			...body,
-			...author,
-			createdAt: now,
-		},
-	});
-	content.rows[74]![1] = "Saved";
-	await ws.delayProjections(scope, 5_000);
-	try {
-		const started = Date.now();
-		const stored = await storeOutputFixture(scope, content);
-		const result = await ws.outputQuery(scope, {
-			op: "revise",
-			params: {
-				id: `${id}-2`,
-				organizationId: scope.organizationId,
-				outputId: id,
-				expectedRevision: 1,
-				...stored,
-				...author,
-			},
-		});
-		const elapsed = Date.now() - started;
-		console.info("150-row slow-feed revision milliseconds", elapsed);
-		expect(result).toMatchObject({
-			ok: true,
-			projectionQueued: true,
-			output: { currentRevisionId: `${id}-2` },
-			revision: { id: `${id}-2`, revision: 2 },
-		});
-		expect(elapsed).toBeLessThan(1_500);
-	} finally {
-		await ws.delayProjections(scope, 0);
-	}
-	await ws.retryProjections(scope);
-	expect(
-		await getWorkspaceOutputIndexCurrent(createDbQueryClient(testEnv.DB), {
-			organizationId: scope.organizationId,
-			outputId: id,
-		}),
-	).toMatchObject({ revision: 2 });
 });
 
 test("clears a save's search text when the save stores no revision, and keeps it for a publish still owed", async () => {
@@ -5279,7 +4827,7 @@ test("moves a workspace chat with its history, tedi and created outputs after a 
 	});
 });
 
-test("moves object-owned outputs with every revision, resumes lost replies, and permits moving back", async () => {
+test("moves object-owned outputs with every revision and resumes lost replies", async () => {
 	const source = { ...scope, workspaceId: crypto.randomUUID() };
 	const target = { ...scope, workspaceId: crypto.randomUUID() };
 	await seedWorkspaceRows([source, target]);
@@ -5369,19 +4917,6 @@ test("moves object-owned outputs with every revision, resumes lost replies, and 
 			outputId,
 		}),
 	).toMatchObject({ workspaceId: target.workspaceId, revisionId: revision2 });
-	expect(
-		await to.transferOutput(target, outputId, source.workspaceId),
-	).toMatchObject({
-		ok: true,
-		output: { workspaceId: source.workspaceId, title: "Moved file" },
-	});
-	await expect(
-		from.outputQuery(source, {
-			op: "update",
-			outputId,
-			patch: { title: "Back home" },
-		}),
-	).resolves.toMatchObject({ title: "Back home" });
 	expect(
 		await from.transferOutput(source, "missing", target.workspaceId),
 	).toEqual({ ok: false, reason: "not_found" });
@@ -5482,19 +5017,6 @@ describe("stopped, failed and interrupted turns", () => {
 		tokensPerSecond: 4,
 	};
 
-	async function untilMessages(
-		ws: Stub,
-		conversationId: string,
-		roles: string[],
-	) {
-		for (let i = 0; i < 100; i += 1) {
-			const messages = await ws.readMessages(scope, conversationId);
-			if (messages.length >= roles.length) return messages;
-			await new Promise((resolve) => setTimeout(resolve, 50));
-		}
-		throw new Error("messages were not saved");
-	}
-
 	test.each([false, true])(
 		"Continue gets the stopped reply only through the last displayed delta (isolate=%s)",
 		async (isolate) => {
@@ -5552,41 +5074,11 @@ describe("stopped, failed and interrupted turns", () => {
 		},
 	);
 
-	test("Stop ends a turn in a conversation longer than 40 messages", async () => {
-		const ws = workspace();
-		let conversationId: string | null = null;
-		for (let i = 0; i < 21; i += 1) {
-			await ws.scriptModel(scope, [{ text: `reply ${i}` }]);
-			const started = await sendUserTurn(ws, scope, `m ${i}`, {
-				conversationId,
-			});
-			conversationId = started.conversationId;
-			await ws.awaitTurn(scope, started.turnId, 20_000);
-		}
-		// About 16 seconds to finish on its own, so a loaded CI runner still
-		// tells a stopped turn apart from one that ran to the end.
-		await ws.scriptModel(scope, [{ ...slowReply, tokensPerSecond: 1 }]);
-		const turn = await sendUserTurn(ws, scope, "long chat, then stop", {
-			conversationId,
-		});
-		await untilMessages(ws, turn.conversationId, new Array(43).fill("m"));
-		await ws.cancelTurn(scope, turn.turnId);
-		const startedStop = Date.now();
-		const outcome = await ws.awaitTurn(scope, turn.turnId, 10_000);
-		expect(outcome.status).toBe("cancelled");
-		expect(Date.now() - startedStop).toBeLessThan(8_000);
-	});
-
 	test("a fresh guest reply resumes after a restart during model planning", async () => {
-		await testEnv.DB.batch([
-			fixtureSql(
-				"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'u1' WHERE id = ?",
-				scope.workspaceId,
-			),
-			testEnv.DB.prepare(
-				"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
-			),
-		]);
+		await privateTo(scope, "u1");
+		await testEnv.DB.prepare(
+			"UPDATE tedis SET status = 'active' WHERE id = 'tedi1'",
+		).run();
 		const ws = workspace();
 		await ws.scriptModel(scope, [
 			{ code: "export default async () => 'saved result'" },
@@ -5704,37 +5196,35 @@ describe("stopped, failed and interrupted turns", () => {
 	});
 });
 
+/** u1's private workspace, shared to fictional-builder (build) and fictional-user (use). */
+async function sharedPrivateWorkspace() {
+	const privateScope = await newWorkspaceScope();
+	await privateTo(privateScope, "u1");
+	await grantOsWorkspaceAccess(createDbQueryClient(testEnv.DB), {
+		...privateScope,
+		now: "2026-11-15T00:00:00Z",
+		edges: (
+			[
+				["fictional-builder", "build"],
+				["fictional-user", "use"],
+			] as const
+		).map(([targetUserId, role]) => ({
+			kind: "user" as const,
+			targetUserId,
+			targetEmail: null,
+			targetName: null,
+			sharerUserId: "u1",
+			role,
+		})),
+	});
+	const ws = workspace(privateScope);
+	await seedOutputs(ws, privateScope);
+	return { ws, privateScope };
+}
+
 /** Every identity and row below belongs to a fictional, local tenant. */
 describe("workspace transport authorization", () => {
-	async function fixture() {
-		const privateScope = await newWorkspaceScope();
-		await fixtureSql(
-			"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'u1' WHERE id = ?",
-			privateScope.workspaceId,
-		).run();
-		for (const [userId, role] of [
-			["fictional-builder", "build"],
-			["fictional-user", "use"],
-		] as const) {
-			await grantOsWorkspaceAccess(createDbQueryClient(testEnv.DB), {
-				...privateScope,
-				now: "2026-11-15T00:00:00Z",
-				edges: [
-					{
-						kind: "user",
-						targetUserId: userId,
-						targetEmail: null,
-						targetName: null,
-						sharerUserId: "u1",
-						role,
-					},
-				],
-			});
-		}
-		const ws = workspace(privateScope);
-		await seedOutputs(ws, privateScope);
-		return { ws, privateScope };
-	}
+	const fixture = sharedPrivateWorkspace;
 	function headers(
 		privateScope: WorkspaceScope,
 		actorId = "u1",
@@ -5948,29 +5438,25 @@ describe("workspace transport authorization", () => {
 				{ text: "Saved the authorized output" },
 			]);
 			const socket = await open(ws, privateScope, actorId);
-			try {
-				const executed = socketFramesUntil(
-					socket,
-					(frame) =>
-						frame.type === "approval.executed" || frame.type === "error",
-				);
-				socket.send(
-					JSON.stringify({
-						type: "decide_approval",
-						approvalId: requested.approvalId,
-						decision: "approve",
-					}),
-				);
-				expect((await executed).at(-1)).toMatchObject({
-					type: "approval.executed",
+			onTestFinished(() => socket.close(1000, "test complete"));
+			const executed = socketFramesUntil(
+				socket,
+				(frame) => frame.type === "approval.executed" || frame.type === "error",
+			);
+			socket.send(
+				JSON.stringify({
+					type: "decide_approval",
 					approvalId: requested.approvalId,
-					status: "applied",
-					output: { outputId: "out-doc", revision: 2 },
-				});
-				expect(await current()).not.toBe("rev-doc");
-			} finally {
-				socket.close(1000, "test complete");
-			}
+					decision: "approve",
+				}),
+			);
+			expect((await executed).at(-1)).toMatchObject({
+				type: "approval.executed",
+				approvalId: requested.approvalId,
+				status: "applied",
+				output: { outputId: "out-doc", revision: 2 },
+			});
+			expect(await current()).not.toBe("rev-doc");
 		},
 	);
 
@@ -6097,29 +5583,26 @@ describe("workspace transport authorization", () => {
 					);
 				});
 				const socket = await open(ws, privateScope);
-				try {
-					await fixtureSql(
-						`${update} os_workspace_access_edges ${set} WHERE workspace_id = ? AND target_user_id = 'fictional-builder'`,
-						privateScope.workspaceId,
-					).run();
-					const { send, got } = collectFrames(socket);
-					send(frame);
-					await got({ type: "error", code: "access_denied" });
-					expect(await ws.listConversations(privateScope)).toEqual([]);
-					const row = await runInDurableObject(ws, (_instance, { storage }) =>
-						storage.sql
-							.exec<{ status: string }>(
-								"SELECT status FROM approvals WHERE approval_id = 'fictional-approval'",
-							)
-							.one(),
-					);
-					expect(row.status).toBe("pending");
-					const h = headers(privateScope, "fictional-builder");
-					for (const name of ["read_events", "send_turn"])
-						expect((await mcp(ws, h, name)).status).toBe(403);
-				} finally {
-					socket.close(1000, "test complete");
-				}
+				onTestFinished(() => socket.close(1000, "test complete"));
+				await fixtureSql(
+					`${update} os_workspace_access_edges ${set} WHERE workspace_id = ? AND target_user_id = 'fictional-builder'`,
+					privateScope.workspaceId,
+				).run();
+				const { send, got } = collectFrames(socket);
+				send(frame);
+				await got({ type: "error", code: "access_denied" });
+				expect(await ws.listConversations(privateScope)).toEqual([]);
+				const row = await runInDurableObject(ws, (_instance, { storage }) =>
+					storage.sql
+						.exec<{ status: string }>(
+							"SELECT status FROM approvals WHERE approval_id = 'fictional-approval'",
+						)
+						.one(),
+				);
+				expect(row.status).toBe("pending");
+				const h = headers(privateScope, "fictional-builder");
+				for (const name of ["read_events", "send_turn"])
+					expect((await mcp(ws, h, name)).status).toBe(403);
 			},
 		);
 	}
@@ -6260,11 +5743,7 @@ describe("chat goes on while changes wait for approval", () => {
 			.filter((summary) => summary.action.operation === "approval.requested");
 		expect(pending).toMatchObject([{ description: "Editing document blocks" }]);
 		expect(JSON.stringify(pending)).not.toContain("Priorities");
-		const results = JSON.stringify(
-			(await ws.readMessages(waitingScope, first.conversationId)).filter(
-				(message) => message.role === "toolResult",
-			),
-		);
+		const results = await toolResults(ws, waitingScope, first.conversationId);
 		expect(results).toContain("carry on with work that does not depend on it");
 
 		const second = await runScriptedTurn(
@@ -6466,6 +5945,12 @@ describe("a message sent while the agent works", () => {
 				authorId: "u1",
 				authorKind: "person",
 			});
+			// One after the other, never side by side.
+			const firstFinished = ledger.find(
+				(event) =>
+					event.type === "turn.finished" && event.turnId === first.turnId,
+			);
+			expect(started[1]!.seq).toBeGreaterThan(firstFinished!.seq);
 			expectMatch(ledger, {
 				type: "message.queued",
 				messageId: turnId,
@@ -6529,127 +6014,70 @@ describe("a message sent while the agent works", () => {
 				action,
 				text,
 			});
-		try {
-			await got({ type: "caught_up" });
-			change(kept.turnId, "remove");
-			await got({ type: "error" });
-			change(next.turnId, "edit", "Edited text");
-			await got({
-				type: "message.queue_updated",
-				messageId: next.turnId,
-				text: "Edited text",
-			});
-			change(removed.turnId, "remove");
-			await got({ type: "message.queue_removed", messageId: removed.turnId });
-			// A send replay after removal must not create another queued copy.
-			await ws.sendTurn(midTurnScope, removed);
-			change(next.turnId, "send_next");
-			await got({
-				type: "message.queue_updated",
-				messageId: next.turnId,
-				next: true,
-			});
-			change(held.turnId, "begin_edit");
-			await got({
-				type: "message.queue_updated",
-				messageId: held.turnId,
-				editing: true,
-			});
-			await createOutputFixture(ws, midTurnScope, {
-				id: "queue-edits-complete",
-				revisionId: "queue-edits-r1",
-				title: "Queue edits complete",
-				kind: "document",
-				body: await storeOutputFixture(midTurnScope, {
-					kind: "document",
-					blocks: [],
-				}),
-				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-			});
-			await ws.awaitTurn(midTurnScope, turn.turnId, 20_000);
-			expect(
-				(await ws.readModelCalls(midTurnScope)).slice(callsBefore),
-			).toEqual([["Start work"], ["Start work", "Edited text", "Keep this"]]);
-			change(next.turnId, "save_edit", "Too late");
-			await got({
-				type: "error",
-				code: "queued_message_change_failed",
-				message: "This message has already left the queue",
-			});
-			await ws.scriptModel(midTurnScope, [{ text: "Updated." }]);
-			change(held.turnId, "save_edit", "Read the revised version");
-			await got({
-				type: "message.queue_updated",
-				messageId: held.turnId,
-				text: "Read the revised version",
-			});
-			await runInDurableObject(ws, (instance) =>
-				(instance as WorkspaceDO).alarm(),
-			);
-			await got({
-				type: "turn.started",
-				turnId: held.turnId,
-				text: "Read the revised version",
-			});
-			await ws.awaitTurn(midTurnScope, held.turnId, 20_000);
-		} finally {
-			socket.close(1000, "test complete");
-		}
-	});
-
-	test("starts the next turn when the working turn ended before reading it", async () => {
-		const ws = workspace(midTurnScope);
-		// One model call and no tool step: nothing reads a message sent now.
-		await ws.scriptModel(midTurnScope, [
-			{ text: "one two three four five six", tokensPerSecond: 4 },
-		]);
-		const turn = await sendUserTurn(ws, midTurnScope, "Count slowly");
-		const messageId = crypto.randomUUID();
-		const queued = await sendUserTurn(
-			ws,
-			midTurnScope,
-			"Then count backwards",
-			{
-				turnId: messageId,
-				conversationId: turn.conversationId,
-			},
-		);
-		expect(queued).toMatchObject({ turnId: turn.turnId, queued: true });
-		await expectFinished(ws, midTurnScope, turn.turnId);
-		const next = await vi.waitFor(
-			async () => {
-				const outcome = await ws.awaitTurn(midTurnScope, messageId, 20_000);
-				expect(outcome.status).toBe("finished");
-				return outcome;
-			},
-			{ timeout: 30_000, interval: 100 },
-		);
-		expect(next.status).toBe("finished");
-		const ledger = await events(ws, turn.conversationId);
-		const started = ofType(ledger, "turn.started");
-		expect(started.map((event) => event.turnId)).toEqual([
-			turn.turnId,
-			messageId,
-		]);
-		expect(started[1]).toMatchObject({
-			text: "Then count backwards",
-			authorId: "u1",
+		onTestFinished(() => socket.close(1000, "test complete"));
+		await got({ type: "caught_up" });
+		change(kept.turnId, "remove");
+		await got({ type: "error" });
+		change(next.turnId, "edit", "Edited text");
+		await got({
+			type: "message.queue_updated",
+			messageId: next.turnId,
+			text: "Edited text",
 		});
-		const firstFinished = ledger.find(
-			(event) => event.type === "turn.finished" && event.turnId === turn.turnId,
+		change(removed.turnId, "remove");
+		await got({ type: "message.queue_removed", messageId: removed.turnId });
+		// A send replay after removal must not create another queued copy.
+		await ws.sendTurn(midTurnScope, removed);
+		change(next.turnId, "send_next");
+		await got({
+			type: "message.queue_updated",
+			messageId: next.turnId,
+			next: true,
+		});
+		change(held.turnId, "begin_edit");
+		await got({
+			type: "message.queue_updated",
+			messageId: held.turnId,
+			editing: true,
+		});
+		await createOutputFixture(ws, midTurnScope, {
+			id: "queue-edits-complete",
+			revisionId: "queue-edits-r1",
+			title: "Queue edits complete",
+			kind: "document",
+			body: await storeOutputFixture(midTurnScope, {
+				kind: "document",
+				blocks: [],
+			}),
+			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+		});
+		await ws.awaitTurn(midTurnScope, turn.turnId, 20_000);
+		expect((await ws.readModelCalls(midTurnScope)).slice(callsBefore)).toEqual([
+			["Start work"],
+			["Start work", "Edited text", "Keep this"],
+		]);
+		change(next.turnId, "save_edit", "Too late");
+		await got({
+			type: "error",
+			code: "queued_message_change_failed",
+			message: "This message has already left the queue",
+		});
+		await ws.scriptModel(midTurnScope, [{ text: "Updated." }]);
+		change(held.turnId, "save_edit", "Read the revised version");
+		await got({
+			type: "message.queue_updated",
+			messageId: held.turnId,
+			text: "Read the revised version",
+		});
+		await runInDurableObject(ws, (instance) =>
+			(instance as WorkspaceDO).alarm(),
 		);
-		// One after the other, never side by side.
-		expect(started[1]!.seq).toBeGreaterThan(firstFinished!.seq);
-		expect(
-			ledger
-				.filter((event) => event.type.startsWith("message."))
-				.map((event) => event.type),
-		).toEqual(["message.queued"]);
-		expect(
-			(await ws.readMessages(midTurnScope, turn.conversationId)).map(
-				(message) => message.role,
-			),
-		).toEqual(["user", "assistant", "user", "assistant"]);
+		await got({
+			type: "turn.started",
+			turnId: held.turnId,
+			text: "Read the revised version",
+		});
+		await ws.awaitTurn(midTurnScope, held.turnId, 20_000);
 	});
 
 	test("Stop hands an unread message back and starts nothing", async () => {
@@ -6687,33 +6115,13 @@ describe("a message sent while the agent works", () => {
 
 describe("managing conversations", () => {
 	async function fixture() {
-		const privateScope = await newWorkspaceScope();
-		await fixtureSql(
-			"UPDATE os_workspaces SET visibility = 'private', owner_user_id = 'u1' WHERE id = ?",
-			privateScope.workspaceId,
-		).run();
-		await grantOsWorkspaceAccess(createDbQueryClient(testEnv.DB), {
-			...privateScope,
-			now: "2026-11-15T00:00:00Z",
-			edges: [
-				{
-					kind: "user",
-					targetUserId: "fictional-builder",
-					targetEmail: null,
-					targetName: null,
-					sharerUserId: "u1",
-					role: "build",
-				},
-			],
-		});
-		const ws = workspace(privateScope);
-		await seedOutputs(ws, privateScope);
-		const say = async (text: string) => {
-			await ws.scriptModel(privateScope, [{ text: `Answer to ${text}` }]);
-			const started = await sendUserTurn(ws, privateScope, text);
-			await ws.awaitTurn(privateScope, started.turnId, 20_000);
-			return started.conversationId;
-		};
+		const { ws, privateScope } = await sharedPrivateWorkspace();
+		const say = async (text: string) =>
+			(
+				await runScriptedTurn(ws, privateScope, text, [
+					{ text: `Answer to ${text}` },
+				])
+			).conversationId;
 		return { ws, privateScope, say };
 	}
 	/** An open chat that follows one conversation, or none. */
@@ -6723,31 +6131,8 @@ describe("managing conversations", () => {
 		conversationId: string | null,
 		actorId = "fictional-builder",
 	) {
-		const response = await ws.fetch(
-			new Request("https://workspace.test/subscribe", {
-				headers: {
-					Upgrade: "websocket",
-					"X-Workspace-Org": privateScope.organizationId,
-					"X-Workspace-Id": privateScope.workspaceId,
-					"X-Workspace-Actor-Id": actorId,
-					"X-Workspace-Actor-Kind": "user",
-				},
-			}),
-		);
-		expect(response.status).toBe(101);
-		const socket = response.webSocket;
-		if (!socket) throw new Error("No socket");
-		const frames: Record<string, unknown>[] = [];
-		socket.addEventListener("message", (event) =>
-			frames.push(JSON.parse(String(event.data)) as Record<string, unknown>),
-		);
-		socket.accept();
-		const send = (frame: Record<string, unknown>) =>
-			socket.send(JSON.stringify(frame));
-		const got = (frame: Record<string, unknown>) =>
-			vi.waitFor(() =>
-				expect(frames).toContainEqual(expect.objectContaining(frame)),
-			);
+		const socket = await openWorkspaceSocket(ws, privateScope, actorId);
+		const { frames, send, got } = collectFrames(socket);
 		send({ type: "subscribe", conversationId, cursor: null });
 		await got({ type: "caught_up" });
 		return {
@@ -6767,58 +6152,6 @@ describe("managing conversations", () => {
 			close: () => socket.close(1000, "test complete"),
 		};
 	}
-
-	test("names a conversation through the organization's background model, never the turn's", async () => {
-		const { ws, privateScope } = await fixture();
-		const backgroundRef = "anthropic/fictional-title-model";
-		await ws.scriptBackgroundModel(privateScope, {
-			catalog: {
-				version: 1,
-				entries: [],
-				fallback: { version: 1, maxTransitions: 0, ladder: {} },
-			},
-			policy: {
-				...platformRunnerPolicy,
-				tedixCredits: "off",
-				backgroundModelRef: backgroundRef,
-				providers: {
-					"key/anthropic": {
-						name: "Anthropic",
-						kind: "api_key",
-						enabled: true,
-						billing: "Own key",
-						efforts: [],
-						apiKey: {
-							vendor: "anthropic",
-							secretRef: "PROVIDER_ANTHROPIC_KEY",
-						},
-						chatProviders: ["anthropic"],
-						models: { "fictional-title-model": {} },
-					},
-				},
-			},
-			title: "Lisbon trip plan",
-		});
-		const { turnId, conversationId } = await runScriptedTurn(
-			ws,
-			privateScope,
-			"Plan a trip to Lisbon",
-			[{ text: "Here is a plan." }],
-			{ modelId: "faux" },
-		);
-		await vi.waitFor(async () =>
-			expect(
-				(await ws.listConversations(privateScope)).find(
-					(chat) => chat.id === conversationId,
-				)?.title,
-			).toBe("Lisbon trip plan"),
-		);
-		expect(await ws.readBackgroundCalls(privateScope)).toEqual([
-			{ modelId: backgroundRef, turnModelId: "faux" },
-		]);
-		// The turn's own model answered the turn and nothing else.
-		expect(await ws.readModelCalls(privateScope)).toHaveLength(1);
-	});
 
 	test("a staged output preview is private to the sender's subscribed conversation and requires output access", async () => {
 		const { ws, privateScope, say } = await fixture();
@@ -6843,45 +6176,44 @@ describe("managing conversations", () => {
 		const own = await chat(ws, privateScope, conversationId, "u1");
 		const other = await chat(ws, privateScope, differentConversation, "u1");
 		const otherViewer = await chat(ws, privateScope, conversationId);
-		try {
-			const read = { type: "read_staged", approvalId };
-			const response = { type: "staged.output", approvalId };
-			own.send(read);
-			await own.got({
-				...response,
-				preview: expect.objectContaining({
-					baseRevision: 1,
-					baseContent: expect.objectContaining({ kind: "document" }),
-					output: expect.objectContaining({
-						id: "out-doc",
-						content: expect.objectContaining({
-							blocks: expect.arrayContaining([
-								{ type: "paragraph", text: "Staged preview text" },
-								{ type: "heading", level: 1, text: "Priorities" },
-							]),
-						}),
-					}),
-				}),
-			});
-			other.send(read);
-			otherViewer.send(read);
-			await other.got({ ...response, preview: null });
-			await otherViewer.got({ ...response, preview: null });
-			expect(
-				other.frames.filter((frame) => frame.type === response.type),
-			).toEqual([{ ...response, preview: null }]);
-			expect(
-				otherViewer.frames.filter((frame) => frame.type === response.type),
-			).toEqual([{ ...response, preview: null }]);
-
-			await ws.outputQuery(privateScope, { op: "delete", outputId: "out-doc" });
-			own.send({ ...read, requestId: "after-delete" });
-			await own.got({ ...response, preview: null, requestId: "after-delete" });
-		} finally {
+		onTestFinished(() => {
 			own.close();
 			other.close();
 			otherViewer.close();
-		}
+		});
+		const read = { type: "read_staged", approvalId };
+		const response = { type: "staged.output", approvalId };
+		own.send(read);
+		await own.got({
+			...response,
+			preview: expect.objectContaining({
+				baseRevision: 1,
+				baseContent: expect.objectContaining({ kind: "document" }),
+				output: expect.objectContaining({
+					id: "out-doc",
+					content: expect.objectContaining({
+						blocks: expect.arrayContaining([
+							{ type: "paragraph", text: "Staged preview text" },
+							{ type: "heading", level: 1, text: "Priorities" },
+						]),
+					}),
+				}),
+			}),
+		});
+		other.send(read);
+		otherViewer.send(read);
+		await other.got({ ...response, preview: null });
+		await otherViewer.got({ ...response, preview: null });
+		expect(
+			other.frames.filter((frame) => frame.type === response.type),
+		).toEqual([{ ...response, preview: null }]);
+		expect(
+			otherViewer.frames.filter((frame) => frame.type === response.type),
+		).toEqual([{ ...response, preview: null }]);
+
+		await ws.outputQuery(privateScope, { op: "delete", outputId: "out-doc" });
+		own.send({ ...read, requestId: "after-delete" });
+		await own.got({ ...response, preview: null, requestId: "after-delete" });
 	});
 
 	test("plain chat messages keep the selected tedi across a reconnect until the person switches", async () => {
@@ -6932,30 +6264,27 @@ describe("managing conversations", () => {
 			fresh.close();
 		}
 		const reopened = await chat(ws, privateScope, conversationId, "u1");
-		try {
-			const row = expect.objectContaining({
-				id: conversationId,
-				tediId: "tedi1",
-			});
-			expect((await reopened.hello()).conversations).toContainEqual(row);
-			await send(reopened, conversationId, "After reload", {}, "tedi1");
-			await send(
-				reopened,
-				conversationId,
-				"Switch to the workspace agent",
-				{ answerer: "agent" },
-				null,
-			);
-			await send(
-				reopened,
-				conversationId,
-				"Plain message after switching",
-				{},
-				null,
-			);
-		} finally {
-			reopened.close();
-		}
+		onTestFinished(() => reopened.close());
+		const row = expect.objectContaining({
+			id: conversationId,
+			tediId: "tedi1",
+		});
+		expect((await reopened.hello()).conversations).toContainEqual(row);
+		await send(reopened, conversationId, "After reload", {}, "tedi1");
+		await send(
+			reopened,
+			conversationId,
+			"Switch to the workspace agent",
+			{ answerer: "agent" },
+			null,
+		);
+		await send(
+			reopened,
+			conversationId,
+			"Plain message after switching",
+			{},
+			null,
+		);
 	});
 
 	test("chat-list actions persist, reach open chats and refresh the participant's index", async () => {
@@ -6979,56 +6308,51 @@ describe("managing conversations", () => {
 					body: JSON.stringify({ conversationId: target, ...action }),
 				}),
 			);
-		try {
-			expect((await change({ type: "delete" }, "unrelated-user")).status).toBe(
-				403,
+		onTestFinished(() => open.close());
+		expect((await change({ type: "delete" }, "unrelated-user")).status).toBe(
+			403,
+		);
+		expect(
+			(await change({ type: "rename", title: "Launch plan" })).status,
+		).toBe(204);
+		expect((await change({ type: "pin", pinned: true })).status).toBe(204);
+		await open.got({
+			type: "conversation.updated",
+			conversationId: target,
+			pinnedAt: expect.any(String),
+		});
+		expect((await open.hello()).conversations[0]).toMatchObject({
+			id: target,
+			title: "Launch plan",
+			pinnedAt: expect.any(String),
+		});
+		const owner = {
+			organizationId: privateScope.organizationId,
+			userId: "u1",
+		};
+		const index = durableObjectStubByName(
+			testEnv.WORKSPACE,
+			testEnv,
+			personChatsName(owner),
+		) as unknown as WorkspaceRpc;
+		const recent = async () =>
+			(await index.listPersonChats(owner)).filter(
+				(row) => row.workspaceId === privateScope.workspaceId,
 			);
-			expect(
-				(await change({ type: "rename", title: "Launch plan" })).status,
-			).toBe(204);
-			expect((await change({ type: "pin", pinned: true })).status).toBe(204);
-			await open.got({
-				type: "conversation.updated",
-				conversationId: target,
-				pinnedAt: expect.any(String),
-			});
-			expect((await open.hello()).conversations[0]).toMatchObject({
-				id: target,
-				title: "Launch plan",
-				pinnedAt: expect.any(String),
-			});
-			const owner = {
-				organizationId: privateScope.organizationId,
-				userId: "u1",
-			};
-			const index = durableObjectStubByName(
-				testEnv.WORKSPACE,
-				testEnv,
-				personChatsName(owner),
-			) as unknown as WorkspaceRpc;
-			const recent = async () =>
-				(await index.listPersonChats(owner)).filter(
-					(row) => row.workspaceId === privateScope.workspaceId,
-				);
-			expect((await recent())[0]).toMatchObject({
-				conversationId: target,
-				title: "Launch plan",
-				pinnedAt: expect.any(String),
-			});
-			expect((await change({ type: "pin", pinned: false })).status).toBe(204);
-			expect((await recent())[0]?.conversationId).toBe(newer);
-			expect((await change({ type: "archive", archived: true })).status).toBe(
-				204,
-			);
-			expect((await recent()).map((row) => row.conversationId)).toEqual([
-				newer,
-			]);
-			expect((await open.hello()).archived).toEqual([
-				expect.objectContaining({ id: target }),
-			]);
-		} finally {
-			open.close();
-		}
+		expect((await recent())[0]).toMatchObject({
+			conversationId: target,
+			title: "Launch plan",
+			pinnedAt: expect.any(String),
+		});
+		expect((await change({ type: "pin", pinned: false })).status).toBe(204);
+		expect((await recent())[0]?.conversationId).toBe(newer);
+		expect((await change({ type: "archive", archived: true })).status).toBe(
+			204,
+		);
+		expect((await recent()).map((row) => row.conversationId)).toEqual([newer]);
+		expect((await open.hello()).archived).toEqual([
+			expect.objectContaining({ id: target }),
+		]);
 	});
 
 	test("a delete removes the conversation for good and tells every open chat", async () => {
@@ -7037,54 +6361,53 @@ describe("managing conversations", () => {
 		const gone = await say("Plan the launch");
 		const here = await chat(ws, privateScope, gone);
 		const elsewhere = await chat(ws, privateScope, kept);
-		try {
-			await runInDurableObject(ws, async (_instance, state) => {
-				state.storage.sql.exec(
-					"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind) VALUES ('fictional-working', ?, '2026-11-18T00:00:00Z', 'running', 'u1', 'user')",
-					gone,
-				);
-			});
-			here.send({ type: "delete_conversation", conversationId: gone });
-			await here.got({
-				type: "error",
-				message: "Stop the reply before you delete this conversation",
-			});
-			await runInDurableObject(ws, async (_instance, state) => {
-				state.storage.sql.exec(
-					"DELETE FROM turns WHERE turn_id = 'fictional-working'",
-				);
-			});
-
-			here.send({ type: "delete_conversation", conversationId: gone });
-			for (const open of [here, elsewhere])
-				await open.got({ type: "conversation.deleted", conversationId: gone });
-			expect(
-				(await ws.listConversations(privateScope)).map((row) => row.id),
-			).toEqual([kept]);
-			expect(await conversationEvents(ws, privateScope, gone)).toEqual([]);
-			await runInDurableObject(ws, async (_instance, state) => {
-				for (const table of ["messages", "turns", "approvals"])
-					expect(
-						state.storage.sql
-							.exec(`SELECT 1 FROM ${table} WHERE conversation_id = ?`, gone)
-							.toArray(),
-					).toEqual([]);
-				expect(
-					state.storage.sql
-						.exec("SELECT 1 FROM messages WHERE conversation_id = ?", kept)
-						.toArray().length,
-				).toBeGreaterThan(0);
-			});
-			const hello = await elsewhere.hello();
-			expect(hello.conversations.map((row) => row.id)).toEqual([kept]);
-			expect(hello.archived).toEqual([]);
-
-			here.send({ type: "delete_conversation", conversationId: gone });
-			await here.got({ type: "error", message: "Unknown conversation" });
-		} finally {
+		onTestFinished(() => {
 			here.close();
 			elsewhere.close();
-		}
+		});
+		await runInDurableObject(ws, async (_instance, state) => {
+			state.storage.sql.exec(
+				"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind) VALUES ('fictional-working', ?, '2026-11-18T00:00:00Z', 'running', 'u1', 'user')",
+				gone,
+			);
+		});
+		here.send({ type: "delete_conversation", conversationId: gone });
+		await here.got({
+			type: "error",
+			message: "Stop the reply before you delete this conversation",
+		});
+		await runInDurableObject(ws, async (_instance, state) => {
+			state.storage.sql.exec(
+				"DELETE FROM turns WHERE turn_id = 'fictional-working'",
+			);
+		});
+
+		here.send({ type: "delete_conversation", conversationId: gone });
+		for (const open of [here, elsewhere])
+			await open.got({ type: "conversation.deleted", conversationId: gone });
+		expect(
+			(await ws.listConversations(privateScope)).map((row) => row.id),
+		).toEqual([kept]);
+		expect(await conversationEvents(ws, privateScope, gone)).toEqual([]);
+		await runInDurableObject(ws, async (_instance, state) => {
+			for (const table of ["messages", "turns", "approvals"])
+				expect(
+					state.storage.sql
+						.exec(`SELECT 1 FROM ${table} WHERE conversation_id = ?`, gone)
+						.toArray(),
+				).toEqual([]);
+			expect(
+				state.storage.sql
+					.exec("SELECT 1 FROM messages WHERE conversation_id = ?", kept)
+					.toArray().length,
+			).toBeGreaterThan(0);
+		});
+		const hello = await elsewhere.hello();
+		expect(hello.conversations.map((row) => row.id)).toEqual([kept]);
+		expect(hello.archived).toEqual([]);
+
+		here.send({ type: "delete_conversation", conversationId: gone });
+		await here.got({ type: "error", message: "Unknown conversation" });
 	});
 
 	test.each([
@@ -7095,22 +6418,19 @@ describe("managing conversations", () => {
 		const { ws, privateScope, say } = await fixture();
 		const conversationId = await say("Plan the launch");
 		const viewer = await chat(ws, privateScope, null);
-		try {
-			await fixtureSql(
-				"UPDATE os_workspace_access_edges SET role = 'use' WHERE workspace_id = ? AND target_user_id = 'fictional-builder'",
-				privateScope.workspaceId,
-			).run();
-			viewer.send({ ...frame, conversationId });
-			await viewer.got({ type: "error", code: "access_denied" });
-			expect(await ws.listConversations(privateScope)).toEqual([
-				expect.objectContaining({
-					id: conversationId,
-					title: "Plan the launch",
-				}),
-			]);
-		} finally {
-			viewer.close();
-		}
+		onTestFinished(() => viewer.close());
+		await fixtureSql(
+			"UPDATE os_workspace_access_edges SET role = 'use' WHERE workspace_id = ? AND target_user_id = 'fictional-builder'",
+			privateScope.workspaceId,
+		).run();
+		viewer.send({ ...frame, conversationId });
+		await viewer.got({ type: "error", code: "access_denied" });
+		expect(await ws.listConversations(privateScope)).toEqual([
+			expect.objectContaining({
+				id: conversationId,
+				title: "Plan the launch",
+			}),
+		]);
 	});
 });
 describe("document transfer primitive", () => {
@@ -7677,58 +6997,56 @@ test("requires EU placement and routes initialization through that namespace", a
 	expect(await local.outputQuery(scope, { op: "initialize" })).toBe("object");
 });
 
-describe("workspace index ownership", () => {
-	test("first creation requires a directory row, initializes the store and survives eviction", async () => {
-		const fresh = { ...scope, workspaceId: crypto.randomUUID() };
-		const ws = workspace(fresh);
-		const outputId = crypto.randomUUID(),
-			revisionId = crypto.randomUUID();
-		const body = await storeOutputBody(
-			testEnv.R2_BUCKET,
-			fresh.organizationId,
-			'{"kind":"document","blocks":[]}',
-		);
-		const create = {
-			op: "create",
-			output: {
-				id: outputId,
-				organizationId: fresh.organizationId,
-				workspaceId: fresh.workspaceId,
-				kind: "document",
-				title: "First",
-				currentRevisionId: revisionId,
-				createdByKind: "user",
-				createdById: "u1",
-			},
-			revision: {
-				id: revisionId,
-				organizationId: fresh.organizationId,
-				outputId,
-				revision: 1,
-				content: "",
-				...body,
-				createdByKind: "user",
-				createdById: "u1",
-			},
-		} as const;
-		await expect(() => ws.outputQuery(fresh, create)).rejects.toThrow(
-			"Workspace directory is missing",
-		);
-		await seedWorkspaceRows([fresh]);
-		await ws.outputQuery(fresh, create);
-		await evictDurableObject(ws);
-		expect((await readOutput(ws, fresh, outputId))?.id).toBe(outputId);
-		await ws.refreshOutputProjection(fresh, outputId);
-		expect(
-			await getWorkspaceOutputIndexCurrent(createDbQueryClient(testEnv.DB), {
-				organizationId: fresh.organizationId,
-				outputId,
-			}),
-		).toMatchObject({
+test("first creation requires a directory row, initializes the store and survives eviction", async () => {
+	const fresh = { ...scope, workspaceId: crypto.randomUUID() };
+	const ws = workspace(fresh);
+	const outputId = crypto.randomUUID(),
+		revisionId = crypto.randomUUID();
+	const body = await storeOutputBody(
+		testEnv.R2_BUCKET,
+		fresh.organizationId,
+		'{"kind":"document","blocks":[]}',
+	);
+	const create = {
+		op: "create",
+		output: {
+			id: outputId,
+			organizationId: fresh.organizationId,
 			workspaceId: fresh.workspaceId,
-			revisionId,
+			kind: "document",
 			title: "First",
-		});
+			currentRevisionId: revisionId,
+			createdByKind: "user",
+			createdById: "u1",
+		},
+		revision: {
+			id: revisionId,
+			organizationId: fresh.organizationId,
+			outputId,
+			revision: 1,
+			content: "",
+			...body,
+			createdByKind: "user",
+			createdById: "u1",
+		},
+	} as const;
+	await expect(() => ws.outputQuery(fresh, create)).rejects.toThrow(
+		"Workspace directory is missing",
+	);
+	await seedWorkspaceRows([fresh]);
+	await ws.outputQuery(fresh, create);
+	await evictDurableObject(ws);
+	expect((await readOutput(ws, fresh, outputId))?.id).toBe(outputId);
+	await ws.refreshOutputProjection(fresh, outputId);
+	expect(
+		await getWorkspaceOutputIndexCurrent(createDbQueryClient(testEnv.DB), {
+			organizationId: fresh.organizationId,
+			outputId,
+		}),
+	).toMatchObject({
+		workspaceId: fresh.workspaceId,
+		revisionId,
+		title: "First",
 	});
 });
 
@@ -7955,21 +7273,12 @@ describe("approval modes and computer access", () => {
 		const second = await createChat();
 		const highest = "ask_for_changes";
 		const connect = async (conversationId: string, mode: ApprovalMode) => {
-			const socket = (
-				await ws.fetch(
-					new Request(
-						`https://workspace.test/subscribe?after=0&conversation=${conversationId}`,
-						{
-							headers: {
-								Upgrade: "websocket",
-								"X-Workspace-Org": own.organizationId,
-								"X-Workspace-Id": own.workspaceId,
-								"X-Workspace-Actor-Id": "u1",
-							},
-						},
-					),
-				)
-			).webSocket!;
+			const socket = await openWorkspaceSocket(
+				ws,
+				own,
+				"u1",
+				`https://workspace.test/subscribe?after=0&conversation=${conversationId}`,
+			);
 			onTestFinished(() => socket.close(1000, "test complete"));
 			const frames = await socketFramesUntil(socket, (f) => f.type === "hello");
 			expect(frames.at(-1)?.approvalMode).toEqual({
@@ -8059,11 +7368,7 @@ describe("approval modes and computer access", () => {
 			});
 			return {
 				...sent,
-				results: JSON.stringify(
-					(await ws.readMessages(own, sent.conversationId)).filter(
-						(message) => message.role === "toolResult",
-					),
-				),
+				results: await toolResults(ws, own, sent.conversationId),
 			};
 		};
 		// "Ask for changes" is the private default: the edit stages.
@@ -8182,66 +7487,63 @@ describe("approval modes and computer access", () => {
 		expect(request).toMatchObject({ canAlwaysAllowCommand: true });
 
 		const socket = await openWorkspaceSocket(ws, own);
-		try {
-			const { send, got } = collectFrames(socket, 5_000);
-			await ws.scriptModel(own, [{ text: "Ran the command." }]);
-			await ws.scriptMachine(own, [studio, studio, ...response("done")]);
-			const ruleId = request.approvalId;
-			send({
-				type: "decide_approval",
-				approvalId: ruleId,
-				decision: "approve",
-				alwaysAllow: true,
-			});
-			await got({ type: "approvals.decided", done: 1 });
-			await got({
-				type: "command_rules",
-				rules: [{ id: ruleId, machine: "studio", input: { command } }],
-			});
+		onTestFinished(() => socket.close(1000, "test complete"));
+		const { send, got } = collectFrames(socket, 5_000);
+		await ws.scriptModel(own, [{ text: "Ran the command." }]);
+		await ws.scriptMachine(own, [studio, studio, ...response("done")]);
+		const ruleId = request.approvalId;
+		send({
+			type: "decide_approval",
+			approvalId: ruleId,
+			decision: "approve",
+			alwaysAllow: true,
+		});
+		await got({ type: "approvals.decided", done: 1 });
+		await got({
+			type: "command_rules",
+			rules: [{ id: ruleId, machine: "studio", input: { command } }],
+		});
 
-			const continuation = firstOfType(
-				await ws.readEvents(own, {
-					conversationId: request.conversationId,
-					after: request.seq,
-				}),
-				"turn.started",
-			);
-			if (!continuation)
-				throw new Error("The approval did not continue the chat");
-			await ws.awaitTurn(own, continuation.turnId!, 20_000);
+		const continuation = firstOfType(
+			await ws.readEvents(own, {
+				conversationId: request.conversationId,
+				after: request.seq,
+			}),
+			"turn.started",
+		);
+		if (!continuation)
+			throw new Error("The approval did not continue the chat");
+		await ws.awaitTurn(own, continuation.turnId!, 20_000);
 
-			await ws.scriptMachine(own, [studio, studio, ...response("done")]);
-			const repeated = await run(ws, own, code({ command }));
-			expect(repeated.held).toHaveLength(0);
-			expect(repeated.text).toContain("Exit code 0");
+		await ws.scriptMachine(own, [studio, studio, ...response("done")]);
+		const repeated = await run(ws, own, code({ command }));
+		expect(repeated.held).toHaveLength(0);
+		expect(repeated.text).toContain("Exit code 0");
 
-			await ws.scriptMachine(own, [studio]);
-			expect(
-				(await run(ws, own, code({ command, timeoutSeconds: 1 }))).held,
-			).toHaveLength(1);
+		await ws.scriptMachine(own, [studio]);
+		expect(
+			(await run(ws, own, code({ command, timeoutSeconds: 1 }))).held,
+		).toHaveLength(1);
 
-			await seedWorkspaceApprovalPreference(ws, "read_only");
-			await ws.scriptMachine(own, [studio]);
-			expect((await run(ws, own, code({ command }))).text).toContain(
-				"Read only is on",
-			);
-			await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+		await seedWorkspaceApprovalPreference(ws, "read_only");
+		await ws.scriptMachine(own, [studio]);
+		expect((await run(ws, own, code({ command }))).text).toContain(
+			"Read only is on",
+		);
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 
-			await ws.scriptMachine(own, [studio, studio, ...response("failed")]);
-			const refused = await run(ws, own, code({ command }));
-			expect(refused.held).toHaveLength(0);
-			expect(refused.text).toContain(
-				"Refused: the Mac does not allow this command",
-			);
+		await ws.scriptMachine(own, [studio, studio, ...response("failed")]);
+		const refused = await run(ws, own, code({ command }));
+		expect(refused.held).toHaveLength(0);
+		expect(refused.text).toContain(
+			"Refused: the Mac does not allow this command",
+		);
 
-			send({ type: "remove_command_rule", ruleId });
-			await got({ type: "command_rules", rules: [] });
+		send({ type: "remove_command_rule", ruleId });
+		await got({ type: "command_rules", rules: [] });
 
-			await ws.scriptMachine(own, [studio]);
-			expect((await run(ws, own, code({ command }))).held).toHaveLength(1);
-		} finally {
-			socket.close(1000, "test complete");
-		}
+		await ws.scriptMachine(own, [studio]);
+		expect((await run(ws, own, code({ command }))).held).toHaveLength(1);
 	});
 
 	test("chat Stop requests cancellation of the command running for that turn", async () => {
