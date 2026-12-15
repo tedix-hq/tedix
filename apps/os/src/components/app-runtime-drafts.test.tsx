@@ -20,7 +20,7 @@ vi.mock("@/lib/api", () => ({
 	osAppRuntimeCall: vi.fn(),
 }));
 
-vi.mock("@/components/app-runtime-panel", () => ({
+vi.mock("@/components/app-runtime-sandbox", () => ({
 	AppRuntimeSandbox: () => null,
 }));
 vi.mock("@/components/app-shared-draft-editor", () => ({

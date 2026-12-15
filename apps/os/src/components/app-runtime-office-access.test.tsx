@@ -2,7 +2,7 @@ import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { AppRuntimeSandbox } from "./app-runtime-panel";
+import { AppRuntimeSandbox } from "./app-runtime-sandbox";
 import {
 	AppRuntimeDraftProvider,
 	useAppRuntimeDrafts,

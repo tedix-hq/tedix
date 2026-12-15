@@ -6,15 +6,7 @@ import type {
 	OsRichTextNode,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { FileText, PencilSimple } from "@phosphor-icons/react";
-import {
-	lazy,
-	type ReactNode,
-	Suspense,
-	useEffect,
-	useId,
-	useMemo,
-	useState,
-} from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import {
 	DocumentOutline,
 	type DocumentOutlineItem,
@@ -31,25 +23,8 @@ import {
 	safeImageSource,
 } from "@/lib/output-models";
 import { WorkbookView } from "@/components/sheet-read-view";
-import { LoadingArea } from "@/components/loading-area";
+import { FileOutputView } from "@/components/file-output-view";
 import type { StagedOutputMarks } from "@/lib/staged-output-diff";
-
-const FilePreview = lazy(() =>
-	import("./workspace-file-preview").then((module) => ({
-		default: module.WorkspaceFilePreview,
-	})),
-);
-export function FileOutputView(props: {
-	workspaceId: string;
-	resourceId: string;
-	embedded?: boolean;
-}) {
-	return (
-		<Suspense fallback={<LoadingArea label="Loading file" />}>
-			<FilePreview {...props} />
-		</Suspense>
-	);
-}
 
 type DocumentFile = NonNullable<
 	Extract<OsOutputContent, { kind: "document" }>["file"]

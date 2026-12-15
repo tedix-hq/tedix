@@ -1,0 +1,432 @@
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type {
+	OsGadget,
+	OsGadgetManifest,
+} from "@tedix/api-contract/schemas/os-gadgets";
+import {
+	APP_CLIENT_ERRORS_PER_REPORT,
+	type AppRuntimeExportFormat,
+	type AppRuntimeFiles,
+} from "@tedix/api-contract/schemas/os-app-runtime";
+import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type ReactNode,
+} from "react";
+import type { z } from "zod";
+import { AppLoading, EditorOpening } from "@/components/app-loading";
+import { AppRuntimeExportActions } from "@/components/app-runtime-export-actions";
+import {
+	docFileLayout,
+	EditorFileOverlay,
+	EditorFilePicker,
+	EditorFileUnavailable,
+	outputIdFromEditorSlot,
+	RuntimeFilePreview,
+} from "@/components/app-runtime-file-slots";
+import {
+	AppRuntimeSurfaces,
+	useAppRuntimeSurfaces,
+} from "@/components/app-runtime-surfaces";
+import { useAppRuntimeHost } from "@/components/use-app-runtime-host";
+import { osApi } from "@/lib/api";
+import { appClientErrorStatusQueryOptions } from "@/lib/query-options/workspace-apps";
+import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
+import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
+import { AppRuntimeFrame } from "@/components/app-runtime-frame";
+import { useReportWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
+import { type OsThemeMode, useWorkspaceGadgetTheme } from "@/lib/theme";
+import {
+	AppRuntimeErrorBar,
+	appErrorsMessage,
+} from "@/components/app-runtime-errors";
+import {
+	addAppRuntimeError,
+	EMPTY_APP_RUNTIME_ERROR_LOG,
+	type AppRuntimeError,
+} from "@/lib/app-runtime-protocol";
+import {
+	offerWorkspaceChatDraft,
+	useWorkspaceChatDraftHost,
+} from "@/lib/workspace-chat-draft-handoff";
+import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation";
+import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
+
+/**
+ * Runs one set of app files in the sandbox. The live app passes a server call
+ * pinned to its revision; a draft passes a call pinned to its proposal and
+ * isolated server storage.
+ * Reads still go through the role matrix with the signed-in person's role.
+ */
+export function AppRuntimeSandbox({
+	workspaceId,
+	gadget,
+	manifest,
+	revision,
+	revisionId,
+	liveRevisionId,
+	draftScopeId,
+	files,
+	callServer,
+	exportFormats,
+	title = gadget.name,
+	layout = "fill",
+	translation,
+	colorMode,
+	renderWork,
+}: {
+	workspaceId: string;
+	gadget: Pick<OsGadget, "id" | "name">;
+	manifest: OsGadgetManifest;
+	revision: number;
+	revisionId?: string;
+	/** The gadget's live revision; when `revisionId` names it, drafts share the live scope. */
+	liveRevisionId?: string;
+	/** Pins in-memory file drafts to a scope other than the live app (code previews). */
+	draftScopeId?: string;
+	files: AppRuntimeFiles;
+	exportFormats?: readonly AppRuntimeExportFormat[];
+	callServer?: (method: string, args: JsonValue[]) => Promise<JsonValue>;
+	title?: string;
+	layout?: "content" | "fill";
+	translation?: AppRuntimeTranslationChannel;
+	colorMode?: OsThemeMode;
+	renderWork?: (manifest: OsGadgetManifest) => ReactNode;
+}) {
+	const { mode: workspaceGadgetMode } = useWorkspaceGadgetTheme(workspaceId);
+	const effectiveColorMode = colorMode ?? workspaceGadgetMode;
+	const queryClient = useQueryClient();
+	const {
+		resources,
+		resourceRows,
+		appDrafts,
+		opened,
+		role,
+		context,
+		boundOutputs,
+		outputReads,
+		outputRevisions,
+		onCall,
+	} = useAppRuntimeHost({
+		workspaceId,
+		gadgetId: gadget.id,
+		gadgetName: gadget.name,
+		manifest,
+		revision,
+		revisionId,
+		liveRevisionId,
+		draftScopeId,
+		callServer,
+	});
+	const surfaces = useAppRuntimeSurfaces(manifest);
+	const { setCatalogSurface } = surfaces;
+	const html = useMemo(() => buildAppRuntimeDocument(files), [files]);
+	// What the running app reported. New files are a new page: start over.
+	const [fileLayout, setFileLayout] = useState<z.infer<typeof docFileLayout>>();
+	const [filePickerOpen, setFilePickerOpen] = useState(false);
+	const filePick = useRef<((resourceId: string | null) => void) | null>(null);
+	const finishFilePick = (resourceId: string | null) => {
+		filePick.current?.(resourceId);
+		filePick.current = null;
+		setFilePickerOpen(false);
+	};
+	useEffect(() => {
+		setFileLayout(undefined);
+		setFilePickerOpen(false);
+		setCatalogSurface(null);
+		return () => {
+			filePick.current?.(null);
+			filePick.current = null;
+		};
+	}, [html, role, setCatalogSurface, workspaceId]);
+	const [errors, setErrors] = useState(EMPTY_APP_RUNTIME_ERROR_LOG);
+	useEffect(() => setErrors(EMPTY_APP_RUNTIME_ERROR_LOG), [html]);
+	// Only the live revision reports: drafts and older revisions are not what
+	// people run. Reports go out in small batches; a failure is dropped.
+	const reportsErrors =
+		role !== "viewer" && (!liveRevisionId || revisionId === liveRevisionId);
+	const unreported = useRef<AppRuntimeError[]>([]);
+	const reportTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+		undefined,
+	);
+	useEffect(
+		() => () => {
+			clearTimeout(reportTimer.current);
+			reportTimer.current = undefined;
+			unreported.current = [];
+		},
+		[html],
+	);
+	const onAppError = useCallback(
+		(error: AppRuntimeError) => {
+			setErrors((log) => addAppRuntimeError(log, error));
+			if (!reportsErrors) return;
+			unreported.current = [...unreported.current, error].slice(
+				-APP_CLIENT_ERRORS_PER_REPORT,
+			);
+			if (reportTimer.current) return;
+			reportTimer.current = setTimeout(() => {
+				reportTimer.current = undefined;
+				const batch = unreported.current;
+				unreported.current = [];
+				if (batch.length === 0) return;
+				void osApi.osAppRuntime
+					.open({ workspaceId, gadgetId: gadget.id })
+					.then((opened) =>
+						osApi.osAppRuntime.reportClientErrors({
+							workspaceId,
+							gadgetId: gadget.id,
+							session: opened.session,
+							errors: batch.map(({ kind, message, line }) => ({
+								kind,
+								message,
+								...(line ? { line } : {}),
+							})),
+						}),
+					)
+					.then(() =>
+						queryClient.invalidateQueries({
+							queryKey: appClientErrorStatusQueryOptions(workspaceId, gadget.id)
+								.queryKey,
+						}),
+					)
+					.catch(() => undefined);
+			}, 2000);
+		},
+		[reportsErrors, workspaceId, gadget.id, queryClient],
+	);
+	const chatTakesDrafts = useWorkspaceChatDraftHost(workspaceId);
+	const reportChatFocus = useReportWorkspaceChatFocus(gadget.id);
+	const docResourceAvailable = boundOutputs.some(
+		(row) => row.slot === context.settings.slot,
+	);
+	const portableDoc =
+		typeof context.settings.editor === "string" &&
+		/^document-v(?:[3-9]|\d{2,})$/.test(context.settings.editor);
+	const officeEditor =
+		portableDoc ||
+		(typeof context.settings.slot === "string" &&
+			manifest.operations?.some(
+				(operation) =>
+					["readDocument", "readSheet", "readPresentation"].includes(
+						operation.name,
+					) && operation.outputSlot === context.settings.slot,
+			));
+	const movedSource = outputReads.some(
+		(read) => read.isSuccess && read.data.output.workspaceId !== workspaceId,
+	);
+	const sourceUnavailable =
+		movedSource || outputReads.some((read) => read.isError);
+	const sourceDenied =
+		movedSource ||
+		outputReads.some(
+			(read) => read.isError && isWorkspaceAccessDenied(read.error),
+		);
+	useEffect(() => {
+		if (
+			(role === "viewer" &&
+				(!opened.isError || isWorkspaceAccessDenied(opened.error))) ||
+			role === "use" ||
+			sourceDenied ||
+			(resources.isError && isWorkspaceAccessDenied(resources.error)) ||
+			(officeEditor && resources.isSuccess && !docResourceAvailable)
+		) {
+			for (const key of appDrafts?.keys() ?? [])
+				if (key.startsWith(`${workspaceId}:${gadget.id}:`))
+					appDrafts?.delete(key);
+		}
+	}, [
+		role,
+		resources.isError,
+		resources.isSuccess,
+		resources.error,
+		opened.isError,
+		opened.error,
+		officeEditor,
+		docResourceAvailable,
+		appDrafts,
+		workspaceId,
+		sourceDenied,
+		gadget.id,
+	]);
+	const editorOpening =
+		context.settings.readySignal === true ? (
+			<EditorOpening workspaceId={workspaceId} colorMode={effectiveColorMode} />
+		) : undefined;
+	if (resources.isPending || role === null)
+		return editorOpening ?? <AppLoading />;
+	const legacyResource = boundOutputs.find(
+		(row) => row.slot === context.settings.slot,
+	);
+	const boundContent = legacyResource
+		? outputReads[boundOutputs.indexOf(legacyResource)]?.data?.currentRevision
+				.content
+		: undefined;
+	const attachedFile =
+		portableDoc && boundContent?.kind === "document"
+			? boundContent.file
+			: undefined;
+	// Old links can still point at the Doc gadget. Open the authorized file
+	// even if its editor binding is missing from the bounded resource list.
+	if (portableDoc) {
+		const slot = context.settings.slot;
+		const mediaId =
+			legacyResource?.providerResourceId ??
+			(typeof slot === "string" && slot.startsWith("doc_")
+				? outputIdFromEditorSlot(slot)
+				: undefined);
+		if (
+			mediaId &&
+			isWorkspaceFileMediaKind(
+				workspaceUploadedFiles(resourceRows ?? []).get(mediaId),
+			)
+		) {
+			return (
+				<section className="mx-auto w-full max-w-5xl p-4">
+					<RuntimeFilePreview workspaceId={workspaceId} resourceId={mediaId} />
+				</section>
+			);
+		}
+	}
+	if (
+		officeEditor &&
+		(resources.isError ||
+			role === "viewer" ||
+			!legacyResource ||
+			sourceUnavailable)
+	)
+		return (
+			<EditorFileUnavailable
+				workspaceId={workspaceId}
+				slot={
+					legacyResource || typeof context.settings.slot !== "string"
+						? undefined
+						: context.settings.slot
+				}
+				canRestore={role === "build" || role === "owner"}
+				onRetry={() => {
+					void resources.refetch();
+					void opened.refetch();
+					for (const read of outputReads) void read.refetch();
+				}}
+			/>
+		);
+	const frame = (
+		<AppRuntimeFrame
+			key={
+				officeEditor
+					? `${workspaceId}:${gadget.id}:${revisionId ?? revision}:${role}`
+					: undefined
+			}
+			html={html}
+			title={title}
+			onFocusChange={
+				!draftScopeId && revisionId && revisionId === liveRevisionId
+					? reportChatFocus
+					: undefined
+			}
+			onCall={async (method, args) => {
+				if (method === "doc.pickWorkspaceFile" || method === "doc.fileSlots") {
+					if (
+						!portableDoc ||
+						!legacyResource ||
+						boundContent?.kind !== "document" ||
+						attachedFile
+					)
+						return { ok: false, error: "not_permitted" };
+					if (method === "doc.pickWorkspaceFile") {
+						if (
+							(role !== "build" && role !== "owner") ||
+							navigator.userActivation?.isActive === false ||
+							filePick.current
+						)
+							return { ok: false, error: "not_permitted" };
+						const picked = new Promise<string | null>((resolve) => {
+							filePick.current = resolve;
+						});
+						setFilePickerOpen(true);
+						return { ok: true, value: await picked };
+					}
+					const parsed = docFileLayout.safeParse(args);
+					if (!parsed.success) return { ok: false, error: "bad_arguments" };
+					setFileLayout(parsed.data);
+					return { ok: true, value: null };
+				}
+				if (method === "catalog.display")
+					return surfaces.displayCatalog(args, role);
+				if (method === "work.display") return surfaces.displayWork(args);
+				return onCall(method, args);
+			}}
+			layout={surfaces.usesContentLayout ? "content" : layout}
+			overlay={
+				fileLayout &&
+				fileLayout.slots.length > 0 && (
+					<EditorFileOverlay
+						workspaceId={workspaceId}
+						fileLayout={fileLayout}
+					/>
+				)
+			}
+			loadingContent={editorOpening}
+			translation={translation}
+			colorMode={effectiveColorMode}
+			outputRevisions={outputRevisions}
+			onError={officeEditor ? undefined : onAppError}
+		/>
+	);
+	return (
+		<>
+			<EditorFilePicker
+				workspaceId={workspaceId}
+				resources={resourceRows}
+				open={filePickerOpen}
+				onPick={finishFilePick}
+			/>
+			<AppRuntimeSurfaces
+				manifest={manifest}
+				files={files}
+				workspaceId={workspaceId}
+				colorMode={effectiveColorMode}
+				renderWork={renderWork}
+				surfaces={surfaces}
+			/>
+			{attachedFile && <RuntimeFilePreview {...attachedFile} />}
+			{/* The Doc, Sheet and Slides editors are not apps the agent fixes. */}
+			{!officeEditor && (
+				<AppRuntimeErrorBar
+					log={errors}
+					onDismiss={() => setErrors(EMPTY_APP_RUNTIME_ERROR_LOG)}
+					onSend={
+						chatTakesDrafts
+							? () => {
+									if (
+										offerWorkspaceChatDraft(
+											workspaceId,
+											appErrorsMessage(gadget.name, errors),
+										)
+									)
+										setErrors(EMPTY_APP_RUNTIME_ERROR_LOG);
+								}
+							: undefined
+					}
+				/>
+			)}
+			{exportFormats?.length ? (
+				<AppRuntimeExportActions
+					key={role}
+					appName={gadget.name}
+					formats={exportFormats}
+				>
+					{frame}
+				</AppRuntimeExportActions>
+			) : (
+				frame
+			)}
+		</>
+	);
+}

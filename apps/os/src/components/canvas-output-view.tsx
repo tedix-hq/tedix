@@ -10,10 +10,8 @@ import { CanvasOutputTitle } from "@/components/canvas-output-title";
 import { CanvasProposals } from "@/components/canvas-proposals";
 import { OutputExportButtons } from "@/components/output-export-buttons";
 import { ShareButton } from "@/components/share-controls";
-import {
-	FileOutputView,
-	SavedOutputContentView,
-} from "@/components/output-content";
+import { FileOutputView } from "@/components/file-output-view";
+import { SavedOutputContentView } from "@/components/output-content";
 import { outputWorkshopKindLabel } from "@/components/output-workshop";
 import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
