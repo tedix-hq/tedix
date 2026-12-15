@@ -96,6 +96,39 @@ export function createError(
 	return new ORPCError(code, { message, cause });
 }
 
+const SAFE_REASON = /^[a-z][a-z0-9_]{2,63}$/;
+const SAFE_REASON_DETAIL = /^[A-Za-z0-9_:]{1,64}$/;
+
+/**
+ * A 503 that names its branch on the `tedix.api.procedure` log line, where
+ * the message itself is redacted. Reason and detail are fixed, non-secret
+ * identifiers; the client sees only the message.
+ */
+export function createUnavailableError(
+	reason: string,
+	message: string,
+	reasonDetail?: string,
+): ORPCError<ErrorCode, undefined> {
+	return createError(ErrorCodes.SERVICE_UNAVAILABLE, message, {
+		reason,
+		...(reasonDetail ? { reasonDetail } : {}),
+	});
+}
+
+function errorReason(error: unknown) {
+	const cause = error instanceof ORPCError ? error.cause : undefined;
+	if (!cause || typeof cause !== "object") return {};
+	const { reason, reasonDetail } = cause as Record<string, unknown>;
+	if (typeof reason !== "string" || !SAFE_REASON.test(reason)) return {};
+	return {
+		reason,
+		...(typeof reasonDetail === "string" &&
+		SAFE_REASON_DETAIL.test(reasonDetail)
+			? { reasonDetail }
+			: {}),
+	};
+}
+
 /**
  * A typed error whose details the client can read as `error.data`, for
  * example a lifecycle rule the page explains. Server callers keep reading
@@ -283,6 +316,7 @@ export async function logProcedureCall(options: {
 		const metadata = {
 			...(await safeErrorMetadata(error)),
 			...validationIssuePaths(error),
+			...errorReason(error),
 			...metrics(),
 			...(workItemId ? { workItemId, ...specificationConflict } : {}),
 			status: "error",

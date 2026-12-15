@@ -2,7 +2,12 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { enforceConnectionConsumerGrants } from "./consumer-grant-resolution";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { DESCOPE_SESSION_COOKIE, readCookieHeader } from "@tedix/auth/web";
-import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import {
+	type BaseContext,
+	ErrorCodes,
+	createError,
+	createUnavailableError,
+} from "../../orpc";
 import { withAuth, withTediAuth } from "../../orpc-forwarded-identity";
 import {
 	assertConnectionResourceArguments,
@@ -911,10 +916,14 @@ export async function resolveCredentialChain(
 							);
 				}
 			} catch (error) {
-				lookupFailure =
+				const failure =
 					error instanceof ConnectionTokenLookupError
 						? error
 						: new ConnectionTokenLookupError();
+				// Token Vault answers 401 E151103 when no token is stored for this
+				// app, for a tenant as for a user: ask to connect, not an outage.
+				if (!(failure.status === 401 && failure.upstreamCode === "E151103"))
+					lookupFailure = failure;
 			}
 			if (token)
 				return {
@@ -943,7 +952,17 @@ export async function resolveCredentialChain(
 	});
 	if (!selected) {
 		if (lookupFailure)
-			throw createError(ErrorCodes.SERVICE_UNAVAILABLE, lookupFailure.message);
+			throw createUnavailableError(
+				"credential_lookup_unavailable",
+				lookupFailure.message,
+				[
+					lookupFailure.lookupKind,
+					lookupFailure.status,
+					lookupFailure.upstreamCode,
+				]
+					.filter(Boolean)
+					.join(":"),
+			);
 		throw createError(
 			ErrorCodes.NOT_FOUND,
 			await connectToUseMessage(context, {

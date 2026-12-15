@@ -351,6 +351,8 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					errorName: source.name,
 					errorMessage: source.errorMessage,
 					code: source.code,
+					reason: source.reason,
+					reasonDetail: source.reasonDetail,
 					workItemId: source.workItemId,
 					conflict: source.conflict,
 					update: source.update,

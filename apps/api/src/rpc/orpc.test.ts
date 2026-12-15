@@ -27,6 +27,7 @@ import {
 } from "./os-share-authorization";
 import {
 	createError,
+	createUnavailableError,
 	ErrorCodes,
 	logProcedureCall,
 	skipOutputValidation,
@@ -936,6 +937,29 @@ describe("logProcedureCall", () => {
 			update: "edit",
 		});
 		expect(JSON.stringify(warn.mock.calls)).not.toContain("private Work title");
+	});
+
+	it("names the branch of an unavailable error without its message", async () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		await expect(
+			logProcedureCall({
+				context,
+				path: ["connections", "fetchOrgToken"],
+				next: async () => {
+					throw createUnavailableError(
+						"credential_lookup_unavailable",
+						"secret lookup text",
+						"tenant_latest:500",
+					);
+				},
+			}),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		expect(log.mock.calls[0]?.[1]).toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			reason: "credential_lookup_unavailable",
+			reasonDetail: "tenant_latest:500",
+		});
+		expect(JSON.stringify(log.mock.calls)).not.toContain("secret lookup text");
 	});
 
 	it("never logs request payloads, tokens, messages, or validation values", async () => {

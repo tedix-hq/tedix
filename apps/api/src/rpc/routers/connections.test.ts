@@ -1010,12 +1010,55 @@ describe("credential resolution provider failures", () => {
 				).rejects.toMatchObject({
 					code: "SERVICE_UNAVAILABLE",
 					message: expect.stringContaining(`upstream status ${status}`),
+					cause: {
+						reason: "credential_lookup_unavailable",
+						reasonDetail: `tenant_latest:${status}`,
+					},
 				});
 			} finally {
 				spy.mockRestore();
 			}
 		},
 	);
+	it("asks an organization without a stored token to connect it, not to wait out an outage", async () => {
+		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(
+			async () =>
+				new Response(JSON.stringify({ errorCode: "E151103" }), {
+					status: 401,
+					headers: { "Content-Type": "application/json" },
+				}),
+		);
+		const db = Object.assign(makeTestDb(), {
+			query: {
+				organizations: {
+					findFirst: async () => ({ id: "org-1", slug: "acme" }),
+				},
+			},
+		});
+		try {
+			await expect(
+				resolveCredentialChain(
+					{
+						db,
+						env: {
+							DESCOPE_PROJECT_ID: "P1",
+							DESCOPE_MANAGEMENT_KEY: "K1",
+							ENVIRONMENT: "production",
+						},
+					} as never,
+					{
+						organizationId: "org-1",
+						descopeTenantId: "org_tedix",
+						providerId: "cloudflare",
+						scope: "tenant",
+						scopes: ["read"],
+					},
+				),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		} finally {
+			spy.mockRestore();
+		}
+	});
 	it("asks a person without their own account to connect it, not to wait out an outage", async () => {
 		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(
 			async () =>

@@ -8,7 +8,12 @@ import {
 	withConnectionCredentialResolutionAuthority,
 	userHoldsPermission,
 } from "../../orpc-authorization";
-import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import {
+	type BaseContext,
+	ErrorCodes,
+	createError,
+	createUnavailableError,
+} from "../../orpc";
 import {
 	deleteConnectionTokens,
 	fetchConnectionToken,
@@ -88,8 +93,8 @@ export const disconnectProvider = authedOs.disconnectProvider
 				input.tokenScope === "tenant" &&
 				!org?.descopeTenantId
 			)
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
+				throw createUnavailableError(
+					"disconnect_tenant_id_missing",
 					"Organization account verification is unavailable",
 				);
 
@@ -132,8 +137,8 @@ export const disconnectProvider = authedOs.disconnectProvider
 						const response =
 							await client.management.outboundApplication.deleteTokenById(id);
 						if (!response.ok && response.code !== 404)
-							throw createError(
-								ErrorCodes.SERVICE_UNAVAILABLE,
+							throw createUnavailableError(
+								"disconnect_known_token_delete_failed",
 								"Account disconnect failed; retry to finish",
 							);
 					}
@@ -145,8 +150,8 @@ export const disconnectProvider = authedOs.disconnectProvider
 						const remaining = await fetchSelected(instance.id);
 						if (!remaining) break;
 						if (!remaining.id || seen.has(remaining.id) || seen.size >= 100)
-							throw createError(
-								ErrorCodes.SERVICE_UNAVAILABLE,
+							throw createUnavailableError(
+								"disconnect_drain_not_converged",
 								"Account disconnect could not be fully verified; retry to finish",
 							);
 						seen.add(remaining.id);
@@ -155,8 +160,8 @@ export const disconnectProvider = authedOs.disconnectProvider
 								remaining.id,
 							);
 						if (!response.ok && response.code !== 404)
-							throw createError(
-								ErrorCodes.SERVICE_UNAVAILABLE,
+							throw createUnavailableError(
+								"disconnect_drained_token_delete_failed",
 								"Account disconnect failed; retry to finish",
 							);
 					}
@@ -183,8 +188,8 @@ export const disconnectProvider = authedOs.disconnectProvider
 								token.id,
 							);
 						if (!response.ok && response.code !== 404)
-							throw createError(
-								ErrorCodes.SERVICE_UNAVAILABLE,
+							throw createUnavailableError(
+								"disconnect_default_token_delete_failed",
 								"Account disconnect failed",
 							);
 					}
