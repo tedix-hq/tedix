@@ -307,6 +307,92 @@ it("names the chat default and requires confirmation of every use before removal
 	}
 });
 
+it("retries the Usage tab when the spend read fails", async () => {
+	const providerId = "gateway/example";
+	const previousUrl = location.href;
+	history.replaceState(
+		null,
+		"",
+		"/account/settings/models?provider=gateway%2Fexample",
+	);
+	const spend = vi
+		.fn()
+		.mockRejectedValueOnce(new Error("spend unavailable"))
+		.mockResolvedValue({ providers: [] });
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": {
+			current: {
+				revision: 1,
+				policy: {
+					...platformRunnerPolicy,
+					providers: {
+						[providerId]: {
+							name: "Example gateway",
+							kind: "gateway",
+							enabled: true,
+							billing: "Your gateway",
+							efforts: [],
+							gateway: {
+								type: "openai-compatible",
+								baseUrl: "https://example.com/v1",
+								keySecretRef: "EXAMPLE_GATEWAY_KEY",
+							},
+							models: { "openai/example-model": {} },
+						},
+					},
+				},
+			},
+		},
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": spend,
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"routingMode.get": { canEdit: true },
+		"userSettings.getContext": {},
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const retry = () =>
+		[...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find(
+			(node) => node.textContent?.trim() === "Retry",
+		);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(() => {
+			expect(document.body.textContent).toContain("Usage could not be loaded");
+			expect(retry()).toBeDefined();
+		});
+		expect(spend).toHaveBeenCalledTimes(1);
+		await act(async () => {
+			retry()!.click();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		await vi.waitFor(() => {
+			expect(spend).toHaveBeenCalledTimes(2);
+			expect(document.body.textContent).not.toContain(
+				"Usage could not be loaded",
+			);
+		});
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		history.replaceState(null, "", previousUrl);
+		vi.unstubAllGlobals();
+	}
+});
+
 it("tells the person when a provider link names a provider the organization does not have", async () => {
 	const previousUrl = location.href;
 	history.replaceState(null, "", "/account/settings/models?provider=nope");

@@ -1,6 +1,6 @@
 import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -92,10 +92,11 @@ export function UsageTab({
 			);
 		if (spendState.isError)
 			return (
-				<Alert variant="destructive">
-					<AlertTitle>Usage could not be loaded</AlertTitle>
-					<AlertDescription>Try again in a moment.</AlertDescription>
-				</Alert>
+				<LoadError
+					title="Usage could not be loaded"
+					onRetry={() => spendState.refetch()}
+					retrying={spendState.isFetching}
+				/>
 			);
 		const limit = provider.monthlySpendLimitUsd;
 		return (

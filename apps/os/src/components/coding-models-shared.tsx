@@ -86,6 +86,8 @@ export function offersCodingWork(provider: RunnerProvider) {
 export type QueryState = {
 	isPending: boolean;
 	isError: boolean;
+	isFetching: boolean;
+	refetch: () => unknown;
 };
 
 /** What the viewer can see of a provider's stored key. */
