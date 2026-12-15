@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
-import { Alert } from "@/components/kumo/alert";
+import { Alert, LoadError } from "@/components/kumo/alert";
+import { LoadingArea } from "@/components/loading-area";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
@@ -112,6 +113,8 @@ export function WorkspaceAppConnections({
 	const resources = useQuery(workspaceResourcesQueryOptions(workspaceId));
 	const manifest = detail.data?.currentRevision?.manifest;
 	const rows = appConnectionRows(manifest, resources.data?.items ?? []);
+	const loadError = detail.isError || resources.isError;
+	const loading = !loadError && (detail.isPending || resources.isPending);
 	const capabilities = manifest?.capabilities ?? [];
 	const queryClient = useQueryClient();
 	const [editing, setEditing] = useState<{
@@ -157,7 +160,17 @@ export function WorkspaceAppConnections({
 					</Button>
 				}
 			/>
-			{detail.data && rows.length === 0 ? (
+			{loadError ? (
+				<LoadError
+					error={detail.error ?? resources.error}
+					onRetry={() => Promise.all([detail.refetch(), resources.refetch()])}
+					retrying={detail.isFetching || resources.isFetching}
+					title="What this app uses could not be loaded"
+				/>
+			) : loading ? (
+				<LoadingArea className="h-16" label="Loading what this app uses" />
+			) : null}
+			{!loadError && !loading && detail.data && rows.length === 0 ? (
 				<Text as="p" role="body" tone="secondary" className="m-0">
 					This app uses no external resources. Declare one under{" "}
 					<code>resourceGrants</code> in manifest.json.
