@@ -17,6 +17,7 @@ import { runRationaleBridge } from "./brain/rationale-bridge";
 import { reflect } from "./brain/reflector";
 import { promoteWorkItems } from "./brain/task-bridge";
 import type { BridgeTurnInput } from "./bridge-turn-input";
+import { logTediSourceFailure } from "./context-failure-log";
 import {
 	LEARNING_BRIDGE_TIMEOUT_MS,
 	learningPassStatus,
@@ -178,9 +179,7 @@ export async function runBridgeTurnInner(
 			if (this.runtimeAdmission()) throw err;
 			telemetry.observer.status = "failed";
 			signal.throwIfAborted();
-			console.warn("[isolate-brain-bridge] Observer LLM call failed:", {
-				error: errorMessage(err),
-			});
+			logTediSourceFailure("brain_bridge", "query", err);
 			parsed = { observations: [] };
 		} finally {
 			telemetry.observer.durationMs = Math.round(
@@ -444,9 +443,7 @@ export async function runBridgeTurnInner(
 	} catch (err) {
 		if (this.runtimeAdmission()) throw err;
 		telemetry.finish("failed");
-		console.error("[isolate-brain-bridge] turn bridge failed:", {
-			error: errorMessage(err),
-		});
+		logTediSourceFailure("brain_bridge", "execute", err, "error");
 		// Fail-soft — never break chat.
 	}
 }
