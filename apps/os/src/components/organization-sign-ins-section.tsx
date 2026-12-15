@@ -11,6 +11,7 @@ import { formatDateTime } from "@/lib/time";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OrganizationMcpSignIn } from "@tedix/api-contract/schemas/mcp-grant";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadingArea } from "@/components/loading-area";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -58,9 +59,13 @@ function personLabel(row: OrganizationMcpSignIn) {
 	return row.memberName || row.memberEmail || "Member name not listed";
 }
 
+function clientLabel(row: OrganizationMcpSignIn) {
+	return row.clientName ?? "Unnamed agent";
+}
+
 function signInDetails(row: OrganizationMcpSignIn) {
 	return [
-		row.clientName ?? "Unnamed agent",
+		clientLabel(row),
 		deviceLabel(row.device),
 		row.serverSlug || "Server name not listed",
 		`created ${formatDate(row.createdAt)}`,
@@ -100,7 +105,8 @@ export function OrganizationSignInsSection({
 	);
 	if (descopeTenantId && organizationName)
 		organizationNames[descopeTenantId] = organizationName;
-	const [error, setError] = useState<string | null>(null);
+	const [target, setTarget] = useState<OrganizationMcpSignIn | null>(null);
+	const [confirming, setConfirming] = useState(false);
 	const signIns = useQuery(organizationSignInsQueryOptions(organizationId));
 	const revoke = useMutation({
 		mutationFn: (row: OrganizationMcpSignIn) =>
@@ -112,13 +118,11 @@ export function OrganizationSignInsSection({
 				revision: row.revision,
 			}),
 		onSuccess: async () => {
-			setError(null);
+			setConfirming(false);
 			await queryClient.invalidateQueries({
 				queryKey: osQueryKeys.organizationSignIns(),
 			});
 		},
-		onError: () =>
-			setError("Could not end that sign-in. Refresh the list and try again."),
 	});
 	if (signIns.isPending)
 		return (
@@ -161,11 +165,6 @@ export function OrganizationSignInsSection({
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent className="space-y-4">
-				{error ? (
-					<Text role="label" tone="error">
-						{error}
-					</Text>
-				) : null}
 				{signIns.data.items.length === 0 ? (
 					<Text role="label" tone="secondary">
 						No member sign-ins reach this organization yet.
@@ -212,7 +211,11 @@ export function OrganizationSignInsSection({
 											variant="secondary"
 											disabled={revoke.isPending}
 											aria-label={`End ${personLabel(row)}'s sign-in`}
-											onClick={() => revoke.mutate(row)}
+											onClick={() => {
+												revoke.reset();
+												setTarget(row);
+												setConfirming(true);
+											}}
 										>
 											End sign-in
 										</Button>
@@ -223,6 +226,19 @@ export function OrganizationSignInsSection({
 					</SettingsRows>
 				)}
 			</SettingsSectionContent>
+			<ConfirmDialog
+				open={confirming}
+				onOpenChange={setConfirming}
+				title={`End ${target ? personLabel(target) : "this member"}'s sign-in?`}
+				description={`${target ? personLabel(target) : "This member"}'s ${target ? clientLabel(target) : "agent"} installation can no longer use Tedix until they sign in from it again. Their other sign-ins keep working.`}
+				confirmLabel="End sign-in"
+				pendingLabel="Ending…"
+				retryLabel="Try again"
+				destructive
+				isPending={revoke.isPending}
+				error={revoke.error}
+				onConfirm={() => target && revoke.mutate(target)}
+			/>
 		</SettingsSection>
 	);
 }

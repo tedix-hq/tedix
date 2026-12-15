@@ -19,6 +19,7 @@ import { Collection, SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { resolveOsTenant } from "@/shared/os-tenant";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ConsentPermissionGroups } from "./consent-permission-groups";
 import { normalizeConsentPermissions } from "@/shared/consent-permissions";
 
@@ -62,6 +63,14 @@ function organizationList(
 	return ids.map((id) => organizationNames[id] ?? id).join(", ") || "None";
 }
 
+function signInClientName(item: McpSignIn) {
+	return item.clientName ?? "Unnamed agent";
+}
+
+function authorizationClientName(item: McpAuthorization) {
+	return item.clientName ?? "Unnamed application";
+}
+
 function Disclosure({
 	label,
 	children,
@@ -101,7 +110,7 @@ export function McpSignInCard({
 		<div className="grid gap-2">
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="grid min-w-0 gap-0.5">
-					<Text weight="medium">{item.clientName ?? "Unnamed agent"}</Text>
+					<Text weight="medium">{signInClientName(item)}</Text>
 					<Text role="caption" tone="secondary">
 						{signInDeviceLabel(item.device)} ·{" "}
 						{item.serverSlug ?? item.mcpServerId} · Last used{" "}
@@ -112,6 +121,7 @@ export function McpSignInCard({
 					size="sm"
 					variant="secondary"
 					disabled={pending}
+					aria-label={`End this ${signInClientName(item)} sign-in`}
 					onClick={onRevoke}
 				>
 					End this sign-in
@@ -165,9 +175,7 @@ function McpAuthorizationCard({
 		<div className="grid gap-2">
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="flex min-w-0 flex-wrap items-center gap-2">
-					<Text weight="medium">
-						{item.clientName ?? "Unnamed application"}
-					</Text>
+					<Text weight="medium">{authorizationClientName(item)}</Text>
 					<Badge variant={authorizationBadgeVariant(item)}>
 						{authorizationStatus(item)}
 					</Badge>
@@ -177,6 +185,7 @@ function McpAuthorizationCard({
 						size="sm"
 						variant="secondary"
 						disabled={pending}
+						aria-label={`Disable Tedix access for ${authorizationClientName(item)}`}
 						onClick={onDisable}
 					>
 						Disable Tedix access
@@ -215,7 +224,12 @@ export function McpAuthorizationsPage() {
 	const localEvaluation =
 		resolveOsTenant(window.location.hostname).kind === "local";
 	const [offset, setOffset] = useState(0);
-	const [error, setError] = useState<string | null>(null);
+	const [disableTarget, setDisableTarget] = useState<McpAuthorization | null>(
+		null,
+	);
+	const [disableOpen, setDisableOpen] = useState(false);
+	const [revokeTarget, setRevokeTarget] = useState<McpSignIn | null>(null);
+	const [revokeOpen, setRevokeOpen] = useState(false);
 	const queryClient = useQueryClient();
 	const options = accountQuery.organizations.listMcpAuthorizations.queryOptions(
 		{ input: { limit: PAGE_SIZE, offset } },
@@ -235,13 +249,11 @@ export function McpAuthorizationsPage() {
 				expectedRevision: item.revision,
 			}),
 		onSuccess: async () => {
-			setError(null);
+			setDisableOpen(false);
 			await queryClient.invalidateQueries({
 				queryKey: accountQuery.organizations.listMcpAuthorizations.key(),
 			});
 		},
-		onError: () =>
-			setError("Could not disable access. Refresh this list and try again."),
 	});
 	const signInsQuery = useQuery(
 		accountQuery.organizations.listMcpSignIns.queryOptions({
@@ -256,7 +268,7 @@ export function McpAuthorizationsPage() {
 				revision: item.revision,
 			}),
 		onSuccess: async () => {
-			setError(null);
+			setRevokeOpen(false);
 			await Promise.all([
 				queryClient.invalidateQueries({
 					queryKey: accountQuery.organizations.listMcpSignIns.key(),
@@ -266,8 +278,6 @@ export function McpAuthorizationsPage() {
 				}),
 			]);
 		},
-		onError: () =>
-			setError("Could not end that sign-in. Refresh this list and try again."),
 	});
 	return (
 		<AccountFrame
@@ -291,11 +301,6 @@ export function McpAuthorizationsPage() {
 				</Button>
 			}
 		>
-			{error ? (
-				<Alert variant="destructive">
-					<AlertTitle>{error}</AlertTitle>
-				</Alert>
-			) : null}
 			<SettingsSection
 				heading="Applications"
 				headingId="connected-applications"
@@ -324,7 +329,11 @@ export function McpAuthorizationsPage() {
 									item={item}
 									organizationNames={organizationNames}
 									pending={disable.isPending}
-									onDisable={() => disable.mutate(item)}
+									onDisable={() => {
+										disable.reset();
+										setDisableTarget(item);
+										setDisableOpen(true);
+									}}
 								/>
 							</li>
 						))}
@@ -388,13 +397,43 @@ export function McpAuthorizationsPage() {
 									item={item}
 									organizationNames={organizationNames}
 									pending={revokeSignIn.isPending}
-									onRevoke={() => revokeSignIn.mutate(item)}
+									onRevoke={() => {
+										revokeSignIn.reset();
+										setRevokeTarget(item);
+										setRevokeOpen(true);
+									}}
 								/>
 							</li>
 						))}
 					</Collection>
 				) : null}
 			</SettingsSection>
+			<ConfirmDialog
+				open={disableOpen}
+				onOpenChange={setDisableOpen}
+				title={`Disable Tedix access for ${disableTarget ? authorizationClientName(disableTarget) : "this application"}?`}
+				description={`${disableTarget ? authorizationClientName(disableTarget) : "This application"} can no longer use Tedix for you in any organization. To use it again, reconnect from the app. Sign-in details the app keeps elsewhere are not deleted.`}
+				confirmLabel="Disable access"
+				pendingLabel="Disabling…"
+				retryLabel="Try again"
+				destructive
+				isPending={disable.isPending}
+				error={disable.error}
+				onConfirm={() => disableTarget && disable.mutate(disableTarget)}
+			/>
+			<ConfirmDialog
+				open={revokeOpen}
+				onOpenChange={setRevokeOpen}
+				title={`End this ${revokeTarget ? signInClientName(revokeTarget) : "agent"} sign-in?`}
+				description={`This installation of ${revokeTarget ? signInClientName(revokeTarget) : "the agent"} can no longer use Tedix until you sign in from it again. Your other sign-ins keep working.`}
+				confirmLabel="End sign-in"
+				pendingLabel="Ending…"
+				retryLabel="Try again"
+				destructive
+				isPending={revokeSignIn.isPending}
+				error={revokeSignIn.error}
+				onConfirm={() => revokeTarget && revokeSignIn.mutate(revokeTarget)}
+			/>
 		</AccountFrame>
 	);
 }
