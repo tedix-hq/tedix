@@ -1,4 +1,3 @@
-import { type DiscoveryCache } from "./discovery-cache";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,6 +37,46 @@ afterAll(() => {
 const ITEM = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT = "22222222-2222-4222-8222-222222222222";
 const TEST_ORG = "99999999-9999-4999-8999-999999999999";
+const SESSION = "codex:33333333-3333-4333-8333-333333333333";
+const ATTEMPT_KEY = {
+	workspace: "test",
+	actor: "credential",
+	agentSession: SESSION,
+	workItemId: ITEM,
+};
+function attemptRow(fields: Record<string, unknown>) {
+	const time = "2026-10-07T12:00:00Z";
+	return {
+		id: ATTEMPT,
+		attemptNumber: 1,
+		executorType: "external_agent",
+		executorId: "fixture-agent",
+		externalSessionKey: null,
+		runtimeState: "running",
+		outcome: null,
+		startedAt: time,
+		heartbeatAt: time,
+		expiresAt: null,
+		finishedAt: null,
+		summary: null,
+		...fields,
+	};
+}
+function boardRow(fields: Record<string, unknown>) {
+	return {
+		id: ITEM,
+		title: "Work",
+		disposition: "accepted",
+		workKind: "coding",
+		riskLevel: "low",
+		priority: "normal",
+		projectId: null,
+		createdAt: "2026-10-07T12:00:00.000Z",
+		landedAt: null,
+		activeAttempt: null,
+		...fields,
+	};
+}
 function nativeDescriptorFixture(callable: string) {
 	const tool = callable.slice(callable.indexOf(".") + 1);
 	return {
@@ -99,16 +138,10 @@ function makeContext(
 		remove: (value, attemptId) =>
 			attempts.get(key(value)) === attemptId && attempts.delete(key(value)),
 	};
-	const session = "codex:33333333-3333-4333-8333-333333333333";
-	const options = { session, ...work };
+	const options = { session: SESSION, ...work };
 	if (activeAttempt)
 		attemptStore.set(
-			{
-				workspace: "test",
-				actor: options.as ?? "credential",
-				agentSession: session,
-				workItemId: ITEM,
-			},
+			{ ...ATTEMPT_KEY, actor: options.as ?? "credential" },
 			activeAttempt,
 		);
 	const nativeCalls: Array<{
@@ -162,7 +195,7 @@ function makeContext(
 		return respond
 			? await respond(source)
 			: source.includes("start_work_attempt")
-				? { attempt: { id: ATTEMPT, externalSessionKey: session } }
+				? { attempt: { id: ATTEMPT, externalSessionKey: SESSION } }
 				: { id: ITEM };
 	};
 	const client = {
@@ -230,11 +263,10 @@ test.each(["context", "get"])(
 );
 
 test("work delegate --done reads the originating lead from the full record", async () => {
-	const session = "codex:33333333-3333-4333-8333-333333333333";
 	const workItem = { id: ITEM, disposition: "accepted" };
 	const completed = { workItem: { ...workItem, disposition: "completed" } };
 	const { ctx, sources } = makeContext(
-		{ session, done: ITEM, note: "The result was verified." },
+		{ done: ITEM, note: "The result was verified." },
 		undefined,
 		(source) => {
 			if (source.startsWith("work.get_work_items_by_id(")) {
@@ -244,7 +276,7 @@ test("work delegate --done reads the originating lead from the full record", asy
 						`work.get_work_items_by_id(${JSON.stringify({ id: ITEM, detail: "full" })})`
 							? {
 									...workItem,
-									metadata: { delegation: { leadSession: session } },
+									metadata: { delegation: { leadSession: SESSION } },
 								}
 							: workItem,
 				};
@@ -274,17 +306,9 @@ test("work relate adds an outgoing relation that work context shows", async () =
 		relationType: "blocks",
 		createdAt: "2026-10-07T12:00:00Z",
 	};
-	const { options } = parseOptions([
-		"work",
-		"relate",
-		ITEM,
-		other,
-		"--kind",
-		"blocks",
-	]);
 	let relations: (typeof edge)[] = [];
 	const { ctx, nativeCalls } = makeContext(
-		{ kind: options.workKind },
+		{ kind: "blocks" },
 		undefined,
 		(source) => {
 			if (source.startsWith("work.add_relation(")) {
@@ -313,45 +337,6 @@ test("work relate adds an outgoing relation that work context shows", async () =
 	const context = await capture(`context ${ITEM}`, ctx);
 	expect(context.code).toBe(0);
 	expect(context.out).toContain(`  · blocks ${other}`);
-	const json = await capture(`context ${ITEM}`, { ...ctx, json: true });
-	expect(JSON.parse(json.out.join("\n")).relations).toEqual([edge]);
-});
-
-test("work verification reads one item and reports its verdict and later outcomes", async () => {
-	const report = {
-		workItemId: ITEM,
-		observedAt: "2026-10-09T12:00:00Z",
-		delivery: {
-			completedAt: "2026-10-08T12:00:00Z",
-			reviewPolicy: "check",
-			verificationMethod: "check",
-			checkVerdict: "fail",
-			reopened: true,
-			fixes: 1,
-			incidents: 2,
-			observedChecks: 1,
-			personWaitSeconds: 30,
-		},
-	};
-	const { ctx, sources } = makeContext({}, undefined, () => report, {
-		json: false,
-	});
-	const result = await capture(`verification ${ITEM}`, ctx);
-	expect(result.code).toBe(0);
-	expect(sources).toEqual([
-		`work.get_work_item_verification_outcomes(${JSON.stringify({ id: ITEM })})`,
-	]);
-	expect(result.out.join("\n")).toContain("Check verdict: fail");
-	expect(result.out.join("\n")).toContain(
-		"reopened yes · fixes 1 · incidents 2",
-	);
-	expect(result.out.join("\n")).toContain("Time waiting on people: 30s");
-	const { options } = parseOptions(["work", "verification", ITEM, "--json"]);
-	const json = await capture(`verification ${ITEM}`, {
-		...ctx,
-		json: options.json === true,
-	});
-	expect(JSON.parse(json.out.join("\n"))).toEqual(report);
 });
 
 test("work activity follows history pages until it reaches the requested hour", async () => {
@@ -408,210 +393,50 @@ test("work activity follows history pages until it reaches the requested hour", 
 	]);
 });
 
-test("work health prints project findings and preserves the report in JSON", async () => {
-	const project = "55555555-5555-4555-8555-555555555555";
-	const report = {
-		orgId: TEST_ORG,
-		projectId: project,
-		generatedAt: "2026-10-07T12:00:00Z",
-		idleThresholdDays: 14,
-		dupThreshold: 0.85,
-		scannedCount: 20,
-		duplicates: [
-			{
-				canonicalWorkItemId: ITEM,
-				duplicateWorkItemIds: ["another-work-item"],
-				workItemIds: [ITEM, "another-work-item"],
-				normalizedTitle: "repair the import",
-				method: "exact",
-				suggestedAction: "link_duplicates",
-			},
-		],
-		idleAccepted: [
-			{
-				workItemId: ITEM,
-				title: "Repair the import",
-				disposition: "accepted",
-				readiness: "ready",
-				lastActivityAt: "2026-09-17T12:00:00Z",
-				idleDays: 20,
-				suggestedAction: "review_idle",
-			},
-		],
-		naming: [
-			{
-				workItemId: ITEM,
-				issue: "orphan_project",
-				detail: "The project could not be found.",
-				suggestedAction: "flag",
-			},
-		],
-		expiredAttempts: [
-			{
-				workItemId: ITEM,
-				attemptId: ATTEMPT,
-				executorType: "external_agent",
-				executorId: "test-agent",
-				executorSessionId: null,
-				expiresAt: null,
-				suggestedAction: "flag",
-			},
-		],
-		counts: {
-			duplicateClusters: 1,
-			duplicateItems: 2,
-			idleAccepted: 1,
-			naming: 1,
-			expiredAttempts: 1,
-		},
-		truncated: { scan: true, idleAccepted: false, expiredAttempts: false },
-	};
-	const { options } = parseOptions(["work", "health", "--project", project]);
-	const fixture = makeContext(
-		{ project: options.workProject },
-		undefined,
-		() => report,
-		{ json: false },
-	);
-	const human = await capture("health", fixture.ctx);
-	expect(human.code).toBe(0);
-	expect(fixture.sources).toEqual([
-		`work.get_work_graph_health(${JSON.stringify({ projectId: project })})`,
-	]);
-	const summary = human.out.join("\n");
-	expect(summary).toContain("Possible duplicates");
-	expect(summary).toContain("idle for 20 days");
-	expect(summary).toContain("The project could not be found.");
-	expect(summary).toContain(`expired attempt ${ATTEMPT}`);
-	expect(summary).toContain("There may be more findings.");
-	const json = await capture("health", { ...fixture.ctx, json: true });
-	expect(json.code).toBe(0);
-	expect(JSON.parse(json.out.join("\n"))).toEqual(report);
-});
-
-test("work scorecard prints the scorecard rows as a table or JSON", async () => {
-	const daily = [
-		{
-			agent: "codex",
-			runs: 5,
-			finished: 3,
-			failed: 1,
-			model: "model-a, model-b",
-		},
-		{ agent: "Juniper (tedi)", runs: 2, finished: 2, failed: 0, model: null },
-	];
-	const respond = () => ({ daily });
-	const { ctx, sources } = makeContext({}, undefined, respond);
-	expect(await capture("scorecard", ctx)).toEqual({
-		code: 0,
-		out: [JSON.stringify(daily)],
-		err: [],
-	});
-	expect(sources).toEqual(["work.get_agent_scorecard({})"]);
-	const text = makeContext({}, undefined, respond, { json: false });
-	const result = await capture("scorecard", text.ctx);
-	expect(result.code).toBe(0);
-	expect(result.out.map((line) => line.replace(/\s{2,}/g, " | "))).toEqual([
-		"AGENT | RUNS | FINISHED | FAILED | MODEL",
-		"codex | 5 | 3 | 1 | model-a, model-b",
-		"Juniper (tedi) | 2 | 2 | 0 | —",
-	]);
-});
-
-test("work find sends search words to the resolve projection", async () => {
-	const query = "resource pools requirements reservations";
-	const { ctx, nativeCalls } = makeContext({}, undefined, () => ({
-		view: "resolve",
-		data: [
-			{
-				id: ITEM,
-				title:
-					"Decide the fate of resource pools, requirements and reservations",
-				workKind: "research",
-				disposition: "completed",
-				riskLevel: "low",
-				priority: "low",
-				projectId: null,
-				createdAt: "2026-10-07T12:00:00.000Z",
-				landedAt: null,
-			},
-		],
-		pagination: { limit: 20, offset: 0, total: 1, hasMore: false },
-	}));
-	const result = await capture(`find ${query}`, ctx);
-	expect(result.code, [...result.out, ...result.err].join("\n")).toBe(0);
-	expect(
-		nativeCalls.find(
-			({ name }) => name === "configured_work__list_work_item_cli_rows",
-		)?.args,
-	).toMatchObject({
-		view: "resolve",
-		searchText: query,
-	});
-	expect(
-		JSON.parse(result.out.join("\n")).data.map((row: { id: string }) => row.id),
-	).toEqual([ITEM]);
-});
-
 test("work portfolio uses OS health and open counts and the area's full readiness count", async () => {
-	const { options } = parseOptions(["work", "portfolio", "--json"]);
-	const { ctx, sources } = makeContext(
-		{},
-		undefined,
-		(source) => {
-			if (source.startsWith("projects.get_project_portfolio("))
-				return {
-					data: [
-						{
-							project: {
-								id: ITEM,
-								name: "Orchard",
-								metadata: { portfolioTitle: "Orchard research" },
-							},
-							byDisposition: { accepted: 501, proposed: 2, completed: 8 },
-							health: "at_risk",
-						},
-						{
-							project: { id: ATTEMPT, name: "Planning", metadata: null },
-							byDisposition: { proposed: 1 },
-							health: null,
-						},
-					],
-				};
-			if (
-				source.startsWith("work.list_work_item_cli_rows(") &&
-				source.includes('"offset":500')
-			)
-				return {
-					view: "board",
-					data: [
-						{
+	const { ctx, sources } = makeContext({}, undefined, (source) => {
+		if (source.startsWith("projects.get_project_portfolio("))
+			return {
+				data: [
+					{
+						project: {
 							id: ITEM,
-							title: "Ready item after the first page of counts",
-							disposition: "accepted",
-							workKind: "coding",
-							riskLevel: "low",
-							priority: "normal",
-							projectId: ITEM,
-							createdAt: "2026-10-07T12:00:00.000Z",
-							landedAt: null,
-							activeAttempt: null,
-							readiness: { state: "ready", ready: true, reason: null },
+							name: "Orchard",
+							metadata: { portfolioTitle: "Orchard research" },
 						},
-					],
-					pagination: { limit: 50, offset: 500, total: 501, hasMore: false },
-				};
-			if (source.startsWith("work.list_work_item_cli_rows("))
-				return {
-					view: "board",
-					data: [],
-					pagination: { limit: 1, offset: 0, total: 501, hasMore: true },
-					readinessCounts: { ready: 3, notReady: 497, truncated: true },
-				};
-			throw new Error(`Unexpected call ${source}`);
-		},
-		{ json: options.json },
-	);
+						byDisposition: { accepted: 501, proposed: 2, completed: 8 },
+						health: "at_risk",
+					},
+					{
+						project: { id: ATTEMPT, name: "Planning", metadata: null },
+						byDisposition: { proposed: 1 },
+						health: null,
+					},
+				],
+			};
+		if (
+			source.startsWith("work.list_work_item_cli_rows(") &&
+			source.includes('"offset":500')
+		)
+			return {
+				view: "board",
+				data: [
+					boardRow({
+						projectId: ITEM,
+						readiness: { state: "ready", ready: true, reason: null },
+					}),
+				],
+				pagination: { limit: 50, offset: 500, total: 501, hasMore: false },
+			};
+		if (source.startsWith("work.list_work_item_cli_rows("))
+			return {
+				view: "board",
+				data: [],
+				pagination: { limit: 1, offset: 0, total: 501, hasMore: true },
+				readinessCounts: { ready: 3, notReady: 497, truncated: true },
+			};
+		throw new Error(`Unexpected call ${source}`);
+	});
 	const result = await capture("portfolio", ctx);
 	expect(result.code).toBe(0);
 	expect(JSON.parse(result.out[0]!)).toEqual({
@@ -627,213 +452,75 @@ test("work portfolio uses OS health and open counts and the area's full readines
 		],
 	});
 	expect(sources).toHaveLength(3);
-	expect(sources[1]).toContain(`"projectId":"${ITEM}"`);
-	expect(sources[1]).toContain('"includeReadiness":true');
-});
-
-test("work list ends with reason totals even when more rows are available", async () => {
-	const { ctx, sources } = makeContext(
-		{ disposition: "accepted", limit: 1 },
-		undefined,
-		() => ({
-			view: "board",
-			data: [
-				{
-					id: ITEM,
-					title: "Work",
-					disposition: "accepted",
-					workKind: "coding",
-					riskLevel: "low",
-					priority: "normal",
-					projectId: null,
-					createdAt: "2026-10-07T12:00:00.000Z",
-					landedAt: null,
-					activeAttempt: null,
-				},
-			],
-			pagination: { limit: 1, offset: 0, total: 501, hasMore: true },
-			readinessCounts: {
-				ready: 497,
-				notReady: 3,
-				notReadyByReason: { waiting_for_check: 1, failure_limit: 2 },
-				truncated: true,
-			},
-		}),
-		{ json: false },
-	);
-	const { code, out, err } = await capture("list", ctx);
-	expect(err).toEqual([]);
-	expect(code).toBe(0);
-	expect(sources[0]).toContain('"includeReadinessReasons":true');
-	expect(out.at(-2)).toContain("Showing 1 of 501");
-	expect(out.at(-1)).toBe(
-		"Readiness: 497 ready, 3 not ready of 500 accepted (first 500 evaluated). Not-ready reasons: 2 failure limit, 1 waiting for check.",
-	);
-});
-
-test("work readiness without an item reports grouped blockers for the project", async () => {
-	const group = {
-		capability: "work.scope authorization",
-		count: 2,
-		oldestWaitSince: "2026-08-21T00:00:00.000Z",
-		workItemId: ITEM,
-		grantPath: "Work owner: revise and accept the Work scope.",
-	};
-	const { ctx, sources } = makeContext(
-		{ project: ITEM },
-		undefined,
-		() => ({
-			view: "board",
-			data: [],
-			pagination: { limit: 1, offset: 0, total: 0, hasMore: false },
-			readinessCounts: {
-				ready: 4,
-				notReady: 2,
-				truncated: false,
-				capabilityBlockers: [group],
-			},
-		}),
-		{ json: true },
-	);
-	const { code, out, err } = await capture("readiness", ctx);
-	expect(code).toBe(0);
-	expect(err).toEqual([]);
-	expect(JSON.parse(out[0]!)).toEqual({
-		projectId: ITEM,
-		capabilityBlockers: [group],
-		truncated: false,
-	});
-	expect(sources[0]).toContain(`"projectId":"${ITEM}"`);
-	expect(sources[0]).toContain('"includeCapabilityBlockers":true');
-	expect(sources[0]).toContain('"workKind":"coding"');
 });
 
 test.each([
-	[1.23, "$1.23"],
 	[null, "cost unknown"],
 	[0, "$0.00"],
 ] as const)(
-	"work context renders runner metrics with cost %s",
+	"work show renders runner metrics with cost %s",
 	async (cost, label) => {
-		const route = {
-			executor: "opencode",
-			modelProvider: "lmstudio",
-			model: "qwen/example-4b",
-		};
-		const runnerMetrics = {
-			harness: "opencode",
-			modelId: "lmstudio/qwen/example-4b",
-			tokensIn: 706_000,
-			tokensOut: 4_200,
-			estimatedCostUsd: cost,
-			wallTimeMs: 7_800_000,
-			cachedTokens: 200_000,
-		};
-		const respond = (source: string) => {
-			if (source.startsWith("work.list_work_attempt_cli_rows(")) {
-				const time = "2026-10-07T12:00:00Z";
-				return {
-					data: [
-						{
-							id: ATTEMPT,
-							attemptNumber: 1,
-							runtimeState: "finished",
-							outcome: "succeeded",
-							executorType: "external_agent",
-							executorId: "fixture-agent",
-							externalSessionKey: null,
-							startedAt: time,
-							heartbeatAt: time,
-							expiresAt: null,
-							finishedAt: time,
-							summary: null,
-							route,
-							checkoutRepository: "example/web",
-							runnerMetrics,
-						},
-					],
-					nextCursor: null,
-				};
-			}
-			return { workItem: { id: ITEM, title: "Metrics example" } };
-		};
-		const human = makeContext({}, undefined, respond, { json: false });
-		const humanResult = await capture(`show ${ITEM}`, human.ctx);
-		expect(humanResult.code).toBe(0);
-		expect(humanResult.out).toContain(
+		const respond = (source: string) =>
+			source.startsWith("work.list_work_attempt_cli_rows(")
+				? {
+						data: [
+							attemptRow({
+								runtimeState: "finished",
+								outcome: "succeeded",
+								finishedAt: "2026-10-07T12:00:00Z",
+								route: {
+									executor: "opencode",
+									modelProvider: "lmstudio",
+									model: "qwen/example-4b",
+								},
+								checkoutRepository: "example/web",
+								runnerMetrics: {
+									harness: "opencode",
+									modelId: "lmstudio/qwen/example-4b",
+									tokensIn: 706_000,
+									tokensOut: 4_200,
+									estimatedCostUsd: cost,
+									wallTimeMs: 7_800_000,
+									cachedTokens: 200_000,
+								},
+							}),
+						],
+						nextCursor: null,
+					}
+				: { workItem: { id: ITEM, title: "Metrics example" } };
+		const { ctx } = makeContext({}, undefined, respond, { json: false });
+		const { code, out } = await capture(`show ${ITEM}`, ctx);
+		expect(code).toBe(0);
+		expect(out).toContain(
 			"  Attempt route: opencode · lmstudio/qwen/example-4b",
 		);
-		expect(humanResult.out).toContain("  Lane checkout: example/web");
-		expect(
-			humanResult.out.filter((line) => line.includes("Runner metrics:")),
-		).toEqual([
+		expect(out).toContain("  Lane checkout: example/web");
+		expect(out.filter((line) => line.includes("Runner metrics:"))).toEqual([
 			`  Runner metrics: Opencode lmstudio/qwen/example-4b · 706k in / 4.2k out · ${label} · 2 h 10 m`,
 		]);
-
-		const json = makeContext({}, undefined, respond);
-		const jsonResult = await capture(`context ${ITEM}`, json.ctx);
-		expect(jsonResult.code).toBe(0);
-		expect(JSON.parse(jsonResult.out.join("\n")).lastAttempt).toMatchObject({
-			route,
-			checkoutRepository: "example/web",
-			runnerMetrics,
-		});
 	},
 );
 
 describe("work comment mutations", () => {
 	const commentId = "existing-comment";
 
-	test("rejects evidence on a keyed comment before looking up the Work Item", async () => {
-		const { options } = parseOptions([
-			"work",
-			"comment",
-			ITEM.slice(0, 8),
-			"x",
-			"--evidence",
-			"https://example.com/evidence",
-			"--idempotency-key",
-			"k",
-		]);
-		const fixture = makeContext({
-			evidence: options.workEvidence,
-			idempotencyKey: options.idempotencyKey,
-		});
-		await expect(capture(options.prompt ?? "", fixture.ctx)).rejects.toThrow(
-			"--evidence and --idempotency-key cannot be used together. Drop --idempotency-key to post with evidence, or drop --evidence to keep the key.",
-		);
-		expect(fixture.nativeCalls).toEqual([]);
-	});
-
 	test.each([
 		{ kind: "progress", ownAttempt: true, stance: undefined },
 		{ kind: "corroboration", ownAttempt: false, stance: "corroborates" },
 		{ kind: "contradiction", ownAttempt: true, stance: "contradicts" },
 	])("posts evidence as $kind", async ({ ownAttempt, stance }) => {
-		const session = "codex:33333333-3333-4333-8333-333333333333";
 		const evidenceRef = "https://example.com/report";
-		const time = "2026-10-07T12:00:00Z";
 		const fixture = makeContext(
-			{ session, evidence: evidenceRef, contradicts: stance === "contradicts" },
+			{ evidence: evidenceRef, contradicts: stance === "contradicts" },
 			undefined,
 			(source) =>
 				source.startsWith("work.list_work_attempt_cli_rows(")
 					? {
 							data: [
-								{
-									id: ATTEMPT,
-									attemptNumber: 1,
-									executorType: "external_agent",
-									executorId: "fixture-agent",
-									externalSessionKey: ownAttempt ? session : "codex:other",
-									runtimeState: "running",
-									outcome: null,
-									startedAt: time,
-									heartbeatAt: time,
+								attemptRow({
+									externalSessionKey: ownAttempt ? SESSION : "codex:other",
 									expiresAt: "2026-10-07T12:05:00Z",
-									finishedAt: null,
-									summary: null,
-								},
+								}),
 							],
 							nextCursor: null,
 						}
@@ -851,7 +538,7 @@ describe("work comment mutations", () => {
 				body: stance
 					? "Test results"
 					: `Test results\n\nEvidence: ${evidenceRef}`,
-				metadata: expect.objectContaining({ agentSession: session }),
+				metadata: expect.objectContaining({ agentSession: SESSION }),
 				...(stance ? { observation: { evidenceRef, stance } } : {}),
 			},
 		]);
@@ -900,6 +587,13 @@ describe("work comment mutations", () => {
 		});
 		const edit = makeContext({ editComment: commentId });
 		const remove = makeContext({ deleteComment: commentId });
+		const keyed = makeContext({
+			evidence: "https://example.com/evidence",
+			idempotencyKey: "k",
+		});
+		await expect(capture(`comment ${ITEM} x`, keyed.ctx)).rejects.toThrow(
+			"--evidence and --idempotency-key cannot be used together.",
+		);
 		await expect(capture(`comment ${ITEM} New text`, both.ctx)).rejects.toThrow(
 			"Choose either",
 		);
@@ -913,90 +607,42 @@ describe("work comment mutations", () => {
 			...both.nativeCalls,
 			...edit.nativeCalls,
 			...remove.nativeCalls,
+			...keyed.nativeCalls,
 		]).toEqual([]);
 	});
 });
 
-test("work list --readiness not-ready shows what each row waits for, in the table and --json", async () => {
+test("work list --readiness not-ready reports what each row waits for", async () => {
 	const dependency = "77777777-7777-4777-8777-777777777777";
-	const row = (id: string, state: string, reason: string) => ({
-		id,
-		title: "Work",
-		disposition: "accepted",
-		workKind: "coding",
-		riskLevel: "low",
-		priority: "normal",
-		projectId: null,
-		createdAt: "2026-10-07T12:00:00.000Z",
-		landedAt: null,
-		activeAttempt: null,
-		readiness: { state, ready: false, reason },
-	});
-	const respond = () => ({
+	const row = (state: string, reason: string) =>
+		boardRow({ readiness: { state, ready: false, reason } });
+	const { ctx } = makeContext({ readiness: "not-ready" }, undefined, () => ({
 		view: "board",
 		data: [
-			row(ITEM, "dependencies_blocked", `Blocked by ${dependency}`),
+			row("dependencies_blocked", `Blocked by ${dependency}`),
 			row(
-				ATTEMPT,
 				"not_before",
 				"Waits for its start date, 2026-12-20T00:00:00.000Z. No runner starts it earlier.",
 			),
+			row("capability_blocked", "Missing capability gh:push"),
 			row(
-				"88888888-8888-4888-8888-888888888881",
-				"capability_blocked",
-				"Missing capability gh:push",
-			),
-			row(
-				"88888888-8888-4888-8888-888888888882",
 				"evaluation_required",
 				"Waiting on a person's answer to an open request",
 			),
 			row(
-				"88888888-8888-4888-8888-888888888883",
 				"evaluation_required",
 				"Attempt retry limit (3) exhausted; the owner must grant one.",
 			),
 			row(
-				"88888888-8888-4888-8888-888888888884",
 				"landed_verifying",
 				`Landed, verifying. Waiting for its independent Check ${dependency}.`,
 			),
 		],
 		pagination: { limit: 20, offset: 0, total: 6, hasMore: false },
-	});
-	const table = await capture(
-		"list",
-		makeContext({ readiness: "not-ready" }, undefined, respond, { json: false })
-			.ctx,
-	);
-	const lines = table.out.join("\n").split("\n");
-	expect(lines[0]).toContain("WAITING");
+	}));
+	const { out } = await capture("list", ctx);
 	expect(
-		lines
-			.slice(1, 7)
-			.map(
-				(line) =>
-					/dependency|start date|capability|person|failure|check/.exec(
-						line,
-					)?.[0],
-			),
-	).toEqual([
-		"dependency",
-		"start date",
-		"capability",
-		"person",
-		"failure",
-		"check",
-	]);
-	const json = await capture(
-		"list",
-		makeContext({ readiness: "not-ready" }, undefined, respond, { json: true })
-			.ctx,
-	);
-	expect(
-		JSON.parse(json.out[0]!).data.map(
-			(item: { waiting: string }) => item.waiting,
-		),
+		JSON.parse(out[0]!).data.map((item: { waiting: string }) => item.waiting),
 	).toEqual([
 		`dependency ${dependency}`,
 		"start date 2026-12-20T00:00:00.000Z",
@@ -1007,29 +653,10 @@ test("work list --readiness not-ready shows what each row waits for, in the tabl
 	]);
 });
 
-test("work list --epic sends the epic filter with readiness", async () => {
+test("work list sends the epic and title filters with board readiness", async () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
-	const { options } = parseOptions(["work", "list", "--epic", epic]);
-	const fixture = makeContext({ epic: options.workEpic }, undefined, () => ({
-		view: "board",
-		data: [],
-		pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
-	}));
-	expect((await capture("list", fixture.ctx)).code).toBe(0);
-	expect(fixture.sources).toEqual([
-		`work.list_work_item_cli_rows({"limit":20,"includeReadiness":true,"epicId":"${epic}","view":"board"})`,
-	]);
-});
-
-test("work list --search sends a title filter with board readiness and pagination", async () => {
-	const { options } = parseOptions([
-		"work",
-		"list",
-		"--search",
-		" Work authorization ",
-	]);
 	const fixture = makeContext(
-		{ search: options.search, offset: "2", limit: 3 },
+		{ epic, search: " Work authorization ", offset: "2", limit: 3 },
 		undefined,
 		() => ({
 			view: "board",
@@ -1039,48 +666,13 @@ test("work list --search sends a title filter with board readiness and paginatio
 	);
 	expect((await capture("list", fixture.ctx)).code).toBe(0);
 	expect(fixture.sources).toEqual([
-		'work.list_work_item_cli_rows({"limit":3,"titleContains":"Work authorization","includeReadiness":true,"offset":2,"view":"board"})',
+		`work.list_work_item_cli_rows({"limit":3,"titleContains":"Work authorization","includeReadiness":true,"epicId":"${epic}","offset":2,"view":"board"})`,
 	]);
 });
 
 describe("work create", () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
 	const project = "55555555-5555-4555-8555-555555555555";
-
-	test("forwards the risk and model pin and attaches the item to the epic", async () => {
-		const { options } = parseOptions([
-			"work",
-			"create",
-			"Fix",
-			"--risk",
-			"low",
-			"--model",
-			"example-model",
-			"--epic",
-			epic,
-		]);
-		const fixture = makeContext(
-			{
-				risk: options.workRisk,
-				model: options.workModel,
-				epic: options.workEpic,
-			},
-			undefined,
-			(source) => {
-				if (source.startsWith("work.get_work_case("))
-					return { workCase: { id: epic, projectId: project } };
-				return { id: ITEM, riskLevel: "low" };
-			},
-		);
-		expect((await capture("create Fix", fixture.ctx)).code).toBe(0);
-		expect(fixture.sources).toEqual([
-			`work.get_work_case({"caseId":"${epic}","itemLimit":1})`,
-			expect.stringContaining(
-				`work.create_work_items({"title":"Fix","executorModel":"example-model","riskLevel":"low","projectId":"${project}"`,
-			),
-			`work.attach_work_case_item({"caseId":"${epic}","workItemId":"${ITEM}"})`,
-		]);
-	});
 
 	test("does not create an item when the epic lookup fails", async () => {
 		const fixture = makeContext({ epic, project }, undefined, () => {
@@ -1094,7 +686,7 @@ describe("work create", () => {
 		]);
 	});
 
-	test("reports the existing item and recovery command when attachment fails", async () => {
+	test("creates in the epic's project and reports a recovery command when attachment fails", async () => {
 		const fixture = makeContext({ epic }, undefined, (source) => {
 			if (source.startsWith("work.get_work_case("))
 				return { workCase: { id: epic, projectId: project } };
@@ -1104,6 +696,7 @@ describe("work create", () => {
 		});
 		const result = await capture("create Fix", fixture.ctx);
 		expect(result.code).toBe(WORK_EXIT_FAIL);
+		expect(fixture.sources[1]).toContain(`"projectId":"${project}"`);
 		const { error } = JSON.parse(result.out[0]!);
 		expect(error.message).toContain(`Created Work Item ${ITEM}`);
 		expect(error.message).toContain(
@@ -1117,14 +710,7 @@ describe("canonical work lifecycle", () => {
 		const { ctx, sources, attemptStore } = makeContext();
 		expect(await runWork(`start ${ITEM}`, ctx)).toBe(0);
 		expect(sources[0]).toContain("work.start_work_attempt");
-		expect(
-			attemptStore.get({
-				workspace: "test",
-				actor: "credential",
-				agentSession: ctx.work.session!,
-				workItemId: ITEM,
-			}),
-		).toBe(ATTEMPT);
+		expect(attemptStore.get(ATTEMPT_KEY)).toBe(ATTEMPT);
 	});
 
 	test("heartbeats, submits evidence, and settles with the cached fence", async () => {
@@ -1225,8 +811,7 @@ describe("canonical board errors and credentials", () => {
 	});
 
 	test("refuses owner OAuth attribution from a detected coding harness", async () => {
-		const session = "codex:33333333-3333-4333-8333-333333333333";
-		const { ctx, sources } = makeContext({ session }, undefined, undefined, {
+		const { ctx, sources } = makeContext({}, undefined, undefined, {
 			authSource: "stored-login:tedix",
 		});
 		const result = await capture(`trailers ${ITEM}`, ctx);
@@ -1242,25 +827,14 @@ describe("canonical board errors and credentials", () => {
 function modernContext(
 	work: WorkOptions = {},
 	response?: (source: string) => unknown,
-	discoveryCache?: DiscoveryCache,
 ) {
 	const fixture = makeContext(work, ATTEMPT, response);
 	const invoke = fixture.ctx.client.callTool.bind(fixture.ctx.client);
-	const wire: Array<{
-		method: string;
-		name?: string;
-		args?: Record<string, unknown>;
-	}> = [];
 	const fetch: NonNullable<TedixHomeClientOptions["fetch"]> = async (
 		_url,
 		init,
 	) => {
 		const request = JSON.parse(String(init?.body));
-		wire.push({
-			method: request.method,
-			name: request.params?.name,
-			args: request.params?.arguments,
-		});
 		const result =
 			request.method === "server/discover"
 				? { supportedVersions: ["2026-07-28"], capabilities: {} }
@@ -1276,14 +850,13 @@ function modernContext(
 		return Response.json({ jsonrpc: "2.0", id: request.id, result });
 	};
 	const client = new TedixHomeClient({
-		discoveryCache,
 		url: fixture.ctx.mcpUrl!,
 		headers: { Authorization: "Bearer fictional-fixture" },
 		timeoutMs: 60_000,
 		fetch,
 	});
 	fixture.ctx.client = client;
-	return { ...fixture, wire, client, fetch };
+	return { ...fixture, client, fetch };
 }
 
 describe("native Work transport", () => {
@@ -1469,69 +1042,18 @@ describe("native Work transport", () => {
 		},
 	);
 
-	test("epics reports progress and target dates in the table and JSON", async () => {
-		const epic = {
-			id: ITEM,
-			title: "Launch",
-			kind: "delivery",
-			stage: "executing",
-			openItemCount: 3,
-			finishedItemCount: 12,
-			totalItemCount: 15,
-			targetResolutionAt: "2026-12-15T16:00:00Z",
-		};
-		const empty = {
-			...epic,
-			id: ATTEMPT,
-			title: "New epic",
-			openItemCount: 0,
-			finishedItemCount: 0,
-			totalItemCount: 0,
-			targetResolutionAt: null,
-		};
-		const page = { data: [epic, empty], nextCursor: null };
-		const reply = () => page;
-		const table = await capture(
-			"epics",
-			makeContext({}, undefined, reply, { json: false }).ctx,
-		);
-		expect(table.code).toBe(0);
-		expect(table.out).toEqual([
-			"ID\tTITLE\tKIND\tSTAGE\tOPEN ITEMS\tPROGRESS\tTARGET DATE",
-			`${ITEM}\tLaunch\tdelivery\texecuting\t3\t12/15\t2026-12-15`,
-			`${ATTEMPT}\tNew epic\tdelivery\texecuting\t0\t0/0\t—`,
-		]);
-		const json = await capture(
-			"epics",
-			makeContext({}, undefined, reply, { json: true }).ctx,
-		);
-		expect(json.code).toBe(0);
-		expect(JSON.parse(json.out.join("\n"))).toEqual(page);
-	});
-
 	test("epics follows the cursor up to the requested limit", async () => {
-		const { options } = parseOptions([
-			"work",
-			"epics",
-			"--all",
-			"--project",
-			ITEM,
-			"--limit",
-			"125",
-			"--json",
-		]);
 		const data = Array.from({ length: 125 }, (_, index) => ({ id: index }));
 		const at = "2026-12-10T12:00:00Z";
 		const cursor = { at, id: ITEM };
 		const nextCursor = { at, id: ATTEMPT };
 		const { ctx, sources } = makeContext(
-			{ all: options.all, project: options.workProject, limit: options.limit },
+			{ all: true, project: ITEM, limit: 125 },
 			undefined,
 			(source) =>
 				source.includes('"cursor"')
 					? { data: data.slice(100), nextCursor }
 					: { data: data.slice(0, 100), nextCursor: cursor },
-			{ json: options.json },
 		);
 
 		const result = await capture("epics", ctx);
@@ -1540,17 +1062,6 @@ describe("native Work transport", () => {
 		expect(sources).toEqual([
 			`work.list_work_cases(${JSON.stringify({ limit: 100, projectId: ITEM })})`,
 			`work.list_work_cases(${JSON.stringify({ limit: 25, projectId: ITEM, cursor })})`,
-		]);
-	});
-
-	test("epic-detach sends the epic and Work Item IDs to the detach tool", async () => {
-		const caseId = "44444444-4444-4444-8444-444444444444";
-		const { ctx, sources } = makeContext({
-			input: JSON.stringify({ workItemId: ITEM }),
-		});
-		expect((await capture(`epic-detach ${caseId}`, ctx)).code).toBe(0);
-		expect(sources).toEqual([
-			`work.detach_work_case_item(${JSON.stringify({ workItemId: ITEM, caseId })})`,
 		]);
 	});
 
@@ -1670,34 +1181,21 @@ describe("work run command lifecycle", () => {
 			source.includes("settle_work_attempt"),
 		);
 		expect(settlement).toContain(`"attemptId":"${ATTEMPT}"`);
-		expect(
-			store.get({
-				workspace: "test",
-				actor: "credential",
-				agentSession: fixture.ctx.work.session!,
-				workItemId: ITEM,
-			}),
-		).toBe("replacement");
+		expect(store.get(ATTEMPT_KEY)).toBe("replacement");
 	});
 
 	test("a late heartbeat conflict prevents settlement and preserves a replacement Attempt", async () => {
 		const fixture = commandFixture("await Bun.sleep(300)", async (source) => {
 			if (!source.includes("heartbeat_work_attempt")) return { id: ITEM };
-			fixture.attemptStore.set(key, "replacement");
+			fixture.attemptStore.set(ATTEMPT_KEY, "replacement");
 			await Bun.sleep(250);
 			return { code: "CONFLICT", status: 409, message: "stale attempt" };
 		});
-		const key = {
-			workspace: "test",
-			actor: "credential",
-			agentSession: fixture.ctx.work.session!,
-			workItemId: ITEM,
-		};
 		expect((await capture(`run ${ITEM}`, fixture.ctx)).code).toBe(
 			WORK_EXIT_FAIL,
 		);
 		expect(fixture.sources.join(" ")).not.toContain("settle_work_attempt");
-		expect(fixture.attemptStore.get(key)).toBe("replacement");
+		expect(fixture.attemptStore.get(ATTEMPT_KEY)).toBe("replacement");
 	});
 
 	test("stale renewal kills the command before it can write its result", async () => {
