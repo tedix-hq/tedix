@@ -24,6 +24,7 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { withD1Ledger } from "@tedix/db/slow-query";
+import { createLogger } from "@tedix/worker-kit/logger";
 import type { BaseContext } from "../rpc/orpc";
 import { applyKernelRequestEvent, driveKernelRequest } from "./request-driver";
 import {
@@ -42,6 +43,13 @@ import {
 } from "./request-reconcile-budget";
 
 const DEFAULT_MAX_READER_ATTEMPTS = 3;
+
+const kernelRequestLog = createLogger<{
+	requestId: string;
+	errorType: string;
+	exhausted: boolean;
+	nextDueAt: string | null;
+}>({ component: "kernel.request" });
 
 export async function readKernelRequestPolicy(
 	context: Pick<BaseContext, "db">,
@@ -534,15 +542,20 @@ async function reconcileDueRequests(
 			const current = await getKernelRequest(context.db, row);
 			const nowMs = Date.now();
 			const now = new Date(nowMs).toISOString();
+			let exhausted = false;
+			let nextDueAt: string | null = current?.nextDueAt ?? null;
 			if (current?.nextDueAt && current.nextDueAt <= now) {
 				const deferred = error instanceof KernelReconcileDeferred;
 				const readerRecoveryAttempts = deferred
 					? current.snapshot.readerRecoveryAttempts
 					: (current.snapshot.readerRecoveryAttempts ?? 0) + 1;
-				const exhausted =
+				exhausted =
 					!deferred &&
 					(readerRecoveryAttempts ?? 0) >=
 						(rowPolicy.maxReaderAttempts ?? DEFAULT_MAX_READER_ATTEMPTS);
+				nextDueAt = exhausted
+					? null
+					: new Date(nowMs + policy.retryMs).toISOString();
 				transitions.push({
 					...current,
 					expectedVersion: current.version,
@@ -559,15 +572,16 @@ async function reconcileDueRequests(
 						: exhausted
 							? "reader_recovery_exhausted"
 							: "restore_request_reader",
-					nextDueAt: exhausted
-						? null
-						: new Date(nowMs + policy.retryMs).toISOString(),
+					nextDueAt,
 					now,
 				});
 			}
-			console.warn("[kernel-request] recovery deferred", {
+			kernelRequestLog.warn("Kernel request recovery deferred", {
+				event: "kernel.request.recovery_deferred",
 				requestId: row.id,
 				errorType: error instanceof Error ? error.name : "unknown",
+				exhausted,
+				nextDueAt,
 			});
 		}
 	};
