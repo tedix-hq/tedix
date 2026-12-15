@@ -884,6 +884,78 @@ state, version, and presence in the open inbox and designated Decisions app.
 It returns no card contents or actions. The grant ends with that Attempt or
 when the owner sets `grant` to `null`. A read error is not evidence of absence.
 
+## Inspect and promote a tedi's harness
+
+A tedi's harness is its instructions, model and tool setup. Tedix saves each
+change as a harness version, records a trace for every run, and scores
+versions with eval runs. `tedix harness` reads that history. Replace `<tedi>`
+with the tedi's slug, the name in its mounted tool namespace. Add `--json` to
+any command for machine-readable output.
+
+```bash
+tedix harness traces <tedi> [--limit <1-200>]
+tedix harness evals <tedi> [--limit <1-200>]
+tedix harness versions <tedi> [--limit <1-200>]
+tedix harness active <tedi>
+tedix harness compare <tedi> <version> [--base <version>]
+tedix harness promote <tedi> <version>
+```
+
+- `traces` lists trace bundles, one per run, with the harness version, the
+  outcome and a short summary, newest first.
+- `evals` lists eval runs per harness version and lane, with how many
+  checks passed, the mean score and whether the version is eligible to move
+  forward.
+- `versions` lists harness versions with their promotion status, such as
+  `proposed`, `evaluated`, `canary`, `active`, `rejected` or `rolled_back`.
+- `active` prints the ID of the active harness version and when it was
+  promoted, or says that the tedi has none.
+- `compare` shows which components changed in `<version>` against `--base`.
+  Without `--base`, it compares against the active version.
+- `promote` asks Tedix to move `<version>` forward by one step. Tedix applies
+  the step only when the eval gates pass. The command prints the status
+  before and after, whether it was applied, and the reasons when it was not.
+  It changes the tedi's harness, so it needs a login that may update tedis,
+  which is an owner or admin.
+
+Every command except `promote` only reads. Tedix OS shows the same
+history in the **Harness** section of the tedi's page.
+
+## Record and read a tedi's growth
+
+A growth snapshot is a dated count of what a tedi has learned: its facts,
+skills, muscles and how often it acts on its own. `tedix growth` shows the
+trend over time.
+
+```bash
+tedix growth list <tediId> [--limit <n>]
+tedix growth latest <tediId>
+tedix growth record <tediId> <orgId> <YYYY-MM-DD> '<metrics json>'
+```
+
+- `list` prints a compact table of snapshots, newest first, with one column per
+  metric.
+- `latest` prints only the most recent snapshot.
+- `record` saves a snapshot for one tedi and date. A second snapshot for the
+  same tedi and date replaces the first. It needs the `platform:admin`
+  scope, so a normal organization login is refused.
+
+`<tediId>` and `<orgId>` are UUIDs. The metrics are a JSON object with the
+numbers `facts`, `avgConfidence`, `skills`, `avgRevision`, `muscles`,
+`avgUsage`, `domains` and `autonomyRate`, and `expertiseLevels`, an object of
+strings. For example:
+
+```bash
+tedix growth record <tediId> <orgId> 2026-12-15 '{"facts":120,"avgConfidence":0.82,"skills":9,"avgRevision":2.4,"muscles":4,"avgUsage":6.1,"domains":5,"autonomyRate":0.35,"expertiseLevels":{"billing":"working"}}'
+```
+
+## Read the data residency setting
+
+`tedix residency show` prints whether your organization's model calls are
+**EU only** or **Unrestricted**, and `tedix residency providers` lists the
+providers the check knows about. See [Check your data residency
+setting](./providers.md#check-your-data-residency-setting).
+
 ## Needs-you decisions in local hosts
 
 With the optional context hooks active, Claude Code, Codex CLI and Devin CLI

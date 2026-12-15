@@ -366,6 +366,25 @@ the page:
 Add `--json` to any of them for machine-readable output. None of these
 commands ever shows a key.
 
+## Check your data residency setting
+
+Chat, search and memory ranking check each model call against your
+organization's data residency setting before anything is sent. The setting is
+either **EU only** or **Unrestricted**. Owners and admins change it in the
+**Data residency** section of the organization settings page in Tedix OS. The
+command line only reads it:
+
+- `tedix residency show` prints the setting for the organization you are signed
+  in to, for example `Model data residency: EU only`. With `--json` it also
+  returns the revision and who last changed it and when.
+- `tedix residency providers` lists the providers the residency check knows
+  about. Each line shows the provider's key and revision, who runs it, whether
+  its jurisdiction is `eu`, `global` or `unknown`, and whether it is enabled.
+  This command needs platform admin access; a normal organization login is
+  refused.
+
+Add `--json` to either command for machine-readable output.
+
 ## Remove a provider
 
 Choose **Remove…** from the provider's **⋯** menu. Tedix first lists what
