@@ -22,8 +22,8 @@ export async function readTurnContext(
 	const pending: Record<string, Promise<unknown>> = {};
 	async function document(workspaceId: string, outputId: string) {
 		const [w, r] = await Promise.all([
-			read("os.get_os_workspace", { workspaceId: workspaceId }),
-			read("os.get_os_output", { outputId: outputId }),
+			read("os.get_os_workspace", { workspaceId }),
+			read("os.get_os_output", { outputId, workspaceId }),
 		]);
 		const content = r.currentRevision.content;
 		if (content.kind !== "document")

@@ -105,25 +105,23 @@ export async function getOsOutputWithCurrentRevision(
 }
 
 export async function getOsOutput(
-	...args: [db: DbQueryClient, params: OutputScope]
+	db: DbQueryClient,
+	{ organizationId, outputId, workspaceId }: OutputScope,
 ) {
-	const store = readRuntime();
-	const scope = await readLocation(
-		args[0],
-		args[1].organizationId,
-		args[1].outputId,
-	);
+	const scope = await readLocation(db, organizationId, outputId);
 	if (!scope) return undefined;
-	if (args[1].workspaceId && scope.workspaceId !== args[1].workspaceId)
-		return undefined;
-	const row = await store.outputQuery(scope, {
-		op: "get",
-		outputId: args[1].outputId,
-	});
-	if (row)
-		await markRowsRead(args[0], args[1].organizationId, "output", [
-			args[1].outputId,
-		]);
+	if (workspaceId && scope.workspaceId !== workspaceId) return undefined;
+	return getOsOutputInWorkspace(db, scope, outputId);
+}
+
+/** Read the owning object directly when workspace access is already checked. */
+export async function getOsOutputInWorkspace(
+	db: DbQueryClient,
+	scope: OsWorkspaceScopeParams,
+	outputId: string,
+) {
+	const row = await readRuntime().outputQuery(scope, { op: "get", outputId });
+	if (row) await markRowsRead(db, scope.organizationId, "output", [outputId]);
 	return row;
 }
 

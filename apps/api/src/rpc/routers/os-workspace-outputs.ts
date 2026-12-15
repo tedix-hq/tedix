@@ -482,7 +482,12 @@ export async function listVisibleWorkspaceSheets(
 }
 
 const outputsGet = readOs.outputs.get.handler(async ({ input, context }) => {
-	const output = await requireOutput(context, input.outputId, "outputs.read");
+	const output = await requireOutput(
+		context,
+		input.outputId,
+		"outputs.read",
+		input.workspaceId,
+	);
 	const mapped = mapOsOutputRow(output);
 	const currentRevision = await readVisibleOutputRevision(context, mapped);
 	const candidate = hasTedisReadAuthorization(context)

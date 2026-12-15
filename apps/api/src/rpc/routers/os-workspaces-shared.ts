@@ -31,7 +31,10 @@ import { type OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOsBlueprint } from "@tedix/db/queries/os-workspaces/blueprints";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
-import { getOsOutput } from "../../services/workspace-output-storage";
+import {
+	getOsOutput,
+	getOsOutputInWorkspace,
+} from "../../services/workspace-output-storage";
 import {
 	createOsWorkspaceProject,
 	getOsWorkspaceProject,
@@ -486,6 +489,7 @@ export function mapBlueprintRevision(
 export async function requireWorkspace(
 	context: BaseContext,
 	workspaceId: string,
+	message = "OS workspace not found",
 ): Promise<OsWorkspaceRow> {
 	const organizationId = requireOrgId(context);
 	const workspace = await getOsWorkspace(queryDb(context), {
@@ -493,9 +497,9 @@ export async function requireWorkspace(
 		workspaceId,
 	});
 	if (!workspace) {
-		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
+		throw createError(ErrorCodes.NOT_FOUND, message);
 	}
-	await assertOsWorkspaceVisible(context, workspace);
+	await assertOsWorkspaceVisible(context, workspace, message);
 	return workspace;
 }
 
@@ -551,8 +555,26 @@ export async function requireOutput(
 	context: BaseContext,
 	outputId: string,
 	operation?: WorkflowOutputOperation,
+	workspaceId?: string,
 ): Promise<OsOutputRow> {
 	const organizationId = requireOrgId(context);
+	if (workspaceId) {
+		const missing = () =>
+			createError(ErrorCodes.NOT_FOUND, OS_OUTPUT_NOT_FOUND_MESSAGE);
+		if (
+			context.workspaceFileSourceId &&
+			context.workspaceFileSourceId !== workspaceId
+		)
+			throw missing();
+		await requireWorkspace(context, workspaceId, OS_OUTPUT_NOT_FOUND_MESSAGE);
+		const output = await getOsOutputInWorkspace(
+			queryDb(context),
+			{ organizationId, workspaceId },
+			outputId,
+		);
+		if (output?.workspaceId !== workspaceId) throw missing();
+		return output;
+	}
 	const output = await getOsOutput(queryDb(context), {
 		organizationId,
 		outputId,

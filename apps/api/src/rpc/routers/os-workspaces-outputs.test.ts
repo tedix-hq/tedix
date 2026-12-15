@@ -181,6 +181,30 @@ describe("outputs", () => {
 		c = clients();
 	});
 
+	it("reads the current Output directly in its workspace without a location index", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const { output, revision } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Working preferences",
+		});
+		await createDbClient(c.env.DB)
+			.delete(workspaceOutputIndex)
+			.where(eq(workspaceOutputIndex.outputId, output.id));
+		await expect(
+			c.org1.outputs.get({ outputId: output.id }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			c.org1.outputs.get({ outputId: output.id, workspaceId }),
+		).resolves.toMatchObject({
+			output: { id: output.id, workspaceId },
+			currentRevision: { id: revision.id },
+		});
+		await expect(
+			c.org2.outputs.get({ outputId: output.id, workspaceId }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
 	it("lets a use-role workflow read and write only its granted sheet", async () => {
 		await c.env.DB.exec(schemaDdl(tedis));
 		const db = createDbClient(c.env.DB);

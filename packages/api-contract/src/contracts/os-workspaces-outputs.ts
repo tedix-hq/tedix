@@ -225,7 +225,15 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}",
 			summary: "Get an OS output and its current revision",
 		})
-		.input(outputIdInput)
+		.input(
+			outputIdInput.extend({
+				workspaceId: z
+					.string()
+					.uuid()
+					.optional()
+					.describe("Read from this workspace when its ID is known"),
+			}),
+		)
 		.output(
 			z.object({
 				output: OsOutputSchema,
