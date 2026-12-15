@@ -27,10 +27,9 @@ import {
 	listRecentRevisions,
 	rollbackRevision,
 	promote,
-	opine,
-	gapsDetect,
-	gapsResolve,
-} from "./memory-graph/review-reasoning";
+} from "./memory-graph/review-lifecycle";
+import { opine } from "./memory-graph/review-reasoning";
+import { gapsDetect, gapsResolve } from "./memory-graph/gaps-health";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	resolveMemoryFactOwnership,

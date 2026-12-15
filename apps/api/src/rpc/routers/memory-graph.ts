@@ -21,17 +21,19 @@ import {
 } from "./memory-graph/graph-operations";
 import { ask } from "./memory-graph/ask";
 import { learn, reflect } from "./memory-graph/retrieval-learning";
+import { healthFindings } from "./memory-graph/gaps-health";
 import {
-	feedback,
-	healthFindings,
-	link,
-	opine,
 	promote,
 	reindex,
 	review,
 	listRevisions,
 	listRecentRevisions,
 	rollbackRevision,
+} from "./memory-graph/review-lifecycle";
+import {
+	feedback,
+	link,
+	opine,
 	synthesize,
 } from "./memory-graph/review-reasoning";
 import { memoryGraphOs } from "./memory-graph/policy-operations";

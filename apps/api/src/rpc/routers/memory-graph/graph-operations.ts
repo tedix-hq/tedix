@@ -48,11 +48,9 @@ import {
 	gapsList,
 	gapsReport,
 	gapsResolve,
-	graphPath,
-	graphSimilar,
-	graphVisualization,
 	health,
-} from "./review-reasoning";
+} from "./gaps-health";
+import { graphPath, graphSimilar, graphVisualization } from "./graph-queries";
 import {
 	GraphGdsTask,
 	authed,
