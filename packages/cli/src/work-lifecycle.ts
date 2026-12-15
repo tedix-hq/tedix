@@ -28,6 +28,7 @@ import {
 	isDetectedExternalHarness,
 	oauthHarnessGuard,
 	ownerActionHint,
+	parseFlagChoice,
 	executorIdentityHint,
 	withSession,
 	workExecutorArg,
@@ -481,7 +482,11 @@ export async function workAccept(
 	const priority =
 		ctx.work.priority === undefined
 			? undefined
-			: WorkItemPrioritySchema.parse(ctx.work.priority);
+			: parseFlagChoice(
+					"--priority",
+					WorkItemPrioritySchema,
+					ctx.work.priority,
+				);
 	const executor = workExecutorArg(ctx.work.executor);
 	const acceptanceContract = {
 		...buildAcceptanceContract(ctx.work.doneWhen),
@@ -516,7 +521,11 @@ export async function workAccept(
 		...(ctx.work.reviewPolicy === undefined
 			? {}
 			: {
-					reviewPolicy: WorkItemReviewPolicySchema.parse(ctx.work.reviewPolicy),
+					reviewPolicy: parseFlagChoice(
+						"--review-policy",
+						WorkItemReviewPolicySchema,
+						ctx.work.reviewPolicy,
+					),
 				}),
 		...(ctx.work.approvalReviewer === undefined
 			? {}
@@ -611,7 +620,9 @@ export async function workSettle(
 			...(ctx.work.reviewPolicy === undefined
 				? {}
 				: {
-						reviewPolicy: WorkItemReviewPolicySchema.parse(
+						reviewPolicy: parseFlagChoice(
+							"--review-policy",
+							WorkItemReviewPolicySchema,
 							ctx.work.reviewPolicy,
 						),
 					}),
@@ -1001,7 +1012,7 @@ export async function workPriority(
 		throw new Error(
 			"work priority requires a work item id and low|normal|high|urgent",
 		);
-	const priority = WorkItemPrioritySchema.parse(level);
+	const priority = parseFlagChoice("--priority", WorkItemPrioritySchema, level);
 	mutationCallable(ctx.work.as?.trim(), "work.update_work_item_specification");
 	id = await resolveWorkItemId(ctx, id);
 	const call = await boardCall(ctx, "work.update_work_item_specification", {
@@ -1059,10 +1070,18 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 				: {}),
 		...(risk === undefined
 			? {}
-			: { riskLevel: WorkItemRiskLevelSchema.parse(risk) }),
+			: {
+					riskLevel: parseFlagChoice("--risk", WorkItemRiskLevelSchema, risk),
+				}),
 		...(priority === undefined
 			? {}
-			: { priority: WorkItemPrioritySchema.parse(priority) }),
+			: {
+					priority: parseFlagChoice(
+						"--priority",
+						WorkItemPrioritySchema,
+						priority,
+					),
+				}),
 		...(taskDeadline === undefined
 			? {}
 			: {

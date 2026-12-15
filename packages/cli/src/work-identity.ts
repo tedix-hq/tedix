@@ -38,6 +38,22 @@ export interface BoardResult {
 	error?: BoardError;
 }
 
+/** Parse a flag value against an enum schema, failing with one plain line. */
+export function parseFlagChoice<T extends string>(
+	flag: string,
+	schema: {
+		options: readonly T[];
+		safeParse(value: unknown): { success: true; data: T } | { success: false };
+	},
+	value: unknown,
+): T {
+	const parsed = schema.safeParse(value);
+	if (parsed.success) return parsed.data;
+	throw new Error(
+		`${flag} must be one of ${schema.options.join("|")}, got "${String(value)}"`,
+	);
+}
+
 export function isUuid(value: string): boolean {
 	return UUID_RE.test(value.trim());
 }

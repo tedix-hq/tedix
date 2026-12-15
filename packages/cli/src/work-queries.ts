@@ -19,6 +19,7 @@ import {
 	type BoardResult,
 	isUuid,
 	mutationCallable,
+	parseFlagChoice,
 	withSession,
 	workExecutorArg,
 	workExecutorReferenceArg,
@@ -250,7 +251,9 @@ export async function workCreate(
 		ctx.work;
 	const create = mutationCallable(as, "work.create_work_items");
 	const riskLevel =
-		risk === undefined ? undefined : WorkItemRiskLevelSchema.parse(risk);
+		risk === undefined
+			? undefined
+			: parseFlagChoice("--risk", WorkItemRiskLevelSchema, risk);
 	const caseId = ctx.work.epic?.trim();
 	if (caseId !== undefined && !isUuid(caseId))
 		throw new Error("--epic requires the canonical epic UUID");
@@ -335,7 +338,11 @@ export async function workCreate(
 		...(ctx.work.reviewPolicy === undefined
 			? {}
 			: {
-					reviewPolicy: WorkItemReviewPolicySchema.parse(ctx.work.reviewPolicy),
+					reviewPolicy: parseFlagChoice(
+						"--review-policy",
+						WorkItemReviewPolicySchema,
+						ctx.work.reviewPolicy,
+					),
 				}),
 		...(ctx.work.approvalReviewer === undefined
 			? {}
