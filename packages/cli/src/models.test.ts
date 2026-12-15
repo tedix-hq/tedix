@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chatModelRows, renderRows } from "./models";
+import { chatModelRows, renderRows, runModelsCommand } from "./models";
 
 const check = (filter: string, detail: string) => ({
 	filter,
@@ -18,6 +18,68 @@ const model = (ref: string, over: Record<string, unknown> = {}) => ({
 	allowed: true,
 	deniedBy: null,
 	...over,
+});
+
+function modelsClient(listProviderModels: () => unknown, partial = {}) {
+	return {
+		runCode: async (source: string) => ({
+			...partial,
+			result: await new Function("model", `return (${source})()`)({
+				list_models: () => ({
+					models: [model("openai/a")],
+					routing: { modelRef: "openai/a" },
+				}),
+				list_provider_models: listProviderModels,
+			}),
+		}),
+	};
+}
+
+test("models list warns when the pricing call fails and keeps the model rows", async () => {
+	const client = modelsClient(
+		async () => {
+			throw new Error("Pricing request failed");
+		},
+		{ partial: true, failures: [{ tool: "model.list_provider_models" }] },
+	);
+	const output = await runModelsCommand(client, ["list"], { json: false });
+	expect(output).toContain("openai/a");
+	expect(output).toContain("—");
+	expect(output).toEndWith("Prices and context sizes could not be loaded.");
+
+	const json = await runModelsCommand(client, ["list"], { json: true });
+	expect(JSON.parse(json)).toMatchObject({
+		pricingUnavailable: true,
+		models: [
+			{
+				ref: "openai/a",
+				contextTokens: null,
+				inputUsdPerMillion: null,
+				outputUsdPerMillion: null,
+			},
+		],
+	});
+
+	const filtered = await runModelsCommand(client, ["list"], {
+		json: true,
+		provider: "anthropic",
+	});
+	expect(JSON.parse(filtered)).toEqual({
+		models: [],
+		pricingUnavailable: true,
+	});
+});
+
+test("models list keeps its usual output when pricing loads with no entries", async () => {
+	const client = modelsClient(() => ({ models: [] }));
+	const output = await runModelsCommand(client, ["list"], { json: false });
+	expect(output).toContain("—");
+	expect(output).not.toContain("could not be loaded");
+
+	const json = await runModelsCommand(client, ["list"], { json: true });
+	expect(JSON.parse(json)).toMatchObject([
+		{ ref: "openai/a", contextTokens: null },
+	]);
 });
 
 test("chat model rows match the picker: hidden and plainly denied models are left out, spend-limited ones are listed as unavailable", () => {

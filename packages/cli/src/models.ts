@@ -19,6 +19,8 @@ export function modelsHelp(): string {
 		"        context size, price in US dollars per million tokens, whether the model is the default,",
 		"        and whether it can run now (with the reason when it cannot).",
 		"        Context and price come from the models.dev snapshot and show — where Tedix has none.",
+		"        If prices and context sizes could not be loaded, --json returns",
+		"        { models: [...], pricingUnavailable: true } instead of the usual array.",
 	].join("\n");
 }
 
@@ -110,19 +112,6 @@ export function renderRows(rows: ChatModelRow[], provider?: string): string {
 	);
 }
 
-async function run<T>(
-	client: GatewayProjectionClient,
-	program: string,
-): Promise<T> {
-	const result = await resolveCodeResult(
-		(page) => client.runCode(page),
-		await client.runCode(program),
-	);
-	if (result.failures) throw new Error(innerFailureMessage(result.failures));
-	if (result.truncated) throw new Error(truncationErrorMessage(result));
-	return result.value as T;
-}
-
 export async function runModelsCommand(
 	client: GatewayProjectionClient,
 	positionals: string[],
@@ -140,29 +129,48 @@ export async function runModelsCommand(
 			);
 		}
 	}
-	const value = await run<{
-		projection?: ModelCatalogProjection;
-		pricing?: ModelsDevCatalog | null;
-	}>(
-		client,
-		`async () => {
+	const result = await resolveCodeResult(
+		(page) => client.runCode(page),
+		await client.runCode(`async () => {
 			const projection = await model.list_models({ includeDenied: true });
 			let pricing = null;
 			try { pricing = await model.list_provider_models({}); } catch {}
 			return { projection, pricing };
-		}`,
+		}`),
 	);
+	const failures = result.failures ?? [];
+	const requiredFailures = failures.filter(
+		(failure) => failure.tool !== "model.list_provider_models",
+	);
+	if (requiredFailures.length) {
+		throw new Error(innerFailureMessage(requiredFailures));
+	}
+	if (result.truncated) throw new Error(truncationErrorMessage(result));
+	const value = result.value as {
+		projection?: ModelCatalogProjection;
+		pricing?: ModelsDevCatalog | null;
+	} | null;
 	if (!Array.isArray(value?.projection?.models) || !value.projection.routing) {
 		throw new Error("The gateway returned an unexpected model list");
 	}
+	const pricing = value.pricing?.models;
+	const pricingUnavailable = failures.length > 0 || !Array.isArray(pricing);
 	const rows = chatModelRows(
 		value.projection,
-		value.pricing?.models ?? [],
+		pricingUnavailable ? [] : pricing,
 	).filter(
 		(row) =>
 			options.provider === undefined || row.provider === options.provider,
 	);
-	return options.json
-		? JSON.stringify(rows, null, 2)
-		: renderRows(rows, options.provider);
+	if (options.json) {
+		return JSON.stringify(
+			pricingUnavailable ? { models: rows, pricingUnavailable } : rows,
+			null,
+			2,
+		);
+	}
+	const tableOutput = renderRows(rows, options.provider);
+	return pricingUnavailable
+		? `${tableOutput}\nPrices and context sizes could not be loaded.`
+		: tableOutput;
 }
