@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
+import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { workAttempts, workItems } from "@tedix/db/schema/work-items";
@@ -108,7 +108,13 @@ describe("production reports", () => {
 		expect(
 			result.rows.every((row) => Array.isArray(row.plan) && row.plan.length),
 		).toBe(true);
-		const [receipt] = await listWorkItemComments(db, WORK_ID);
+		const [receipt] = (
+			await listWorkItemCommentPage(db, {
+				orgId: ORG_ID,
+				workItemId: WORK_ID,
+				limit: 10,
+			})
+		).comments;
 		expect(receipt).toMatchObject({
 			id: result.receipt.commentId,
 			authorType: "external_agent",
@@ -140,7 +146,15 @@ describe("production reports", () => {
 		});
 		runner.agent.mockResolvedValue(null);
 		await expect(run({})).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(await listWorkItemComments(db, WORK_ID)).toEqual([]);
+		expect(
+			(
+				await listWorkItemCommentPage(db, {
+					orgId: ORG_ID,
+					workItemId: WORK_ID,
+					limit: 10,
+				})
+			).comments,
+		).toEqual([]);
 	});
 
 	it("runs platform reports only for the configured operator organization", async () => {

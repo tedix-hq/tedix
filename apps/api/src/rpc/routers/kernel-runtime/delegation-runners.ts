@@ -3,7 +3,7 @@ import { ensureWorkspaceTediRole } from "../../../services/os-workspace-tedi-rol
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
-import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
+import { listRecentWorkItemComments } from "@tedix/db/queries/work-items/comments";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
@@ -251,8 +251,14 @@ const defaultKernelDelegateRunner: KernelDelegateRunner = async ({
 						acceptanceContract,
 						...(page.total === 1
 							? {
-									comments: (await listWorkItemComments(context.db, id))
-										.slice(-10)
+									comments: (
+										await listRecentWorkItemComments(context.db, {
+											orgId: organizationId,
+											workItemId: id,
+											limit: 10,
+										})
+									)
+										.reverse()
 										.map((comment) => ({
 											id: comment.id,
 											body: comment.body.slice(0, 2000),

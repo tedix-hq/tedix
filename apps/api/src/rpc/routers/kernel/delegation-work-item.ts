@@ -10,7 +10,7 @@ import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import {
 	addWorkItemCommentIfAbsent,
-	listWorkItemComments,
+	getOldestWorkItemCommentBySource,
 } from "@tedix/db/queries/work-items/comments";
 import {
 	acceptWorkItem,
@@ -621,13 +621,11 @@ export async function autoDispatchDeferredAssignment(
 	},
 ): Promise<UnblockedAutoDispatchOutcome> {
 	try {
-		const deferral = (
-			await listWorkItemComments(context.db, input.dependentWorkItemId)
-		).find(
-			(comment) =>
-				nonNullRecord(comment.metadata)?.source ===
-				"kernelRuntime.approvePlanAssignments",
-		);
+		const deferral = await getOldestWorkItemCommentBySource(context.db, {
+			orgId: input.organizationId,
+			workItemId: input.dependentWorkItemId,
+			source: "kernelRuntime.approvePlanAssignments",
+		});
 		const deferralMeta = nonNullRecord(deferral?.metadata);
 		const assignmentId = stringFromPayload(deferralMeta?.assignmentId);
 		const homeRunId = stringFromPayload(deferralMeta?.homeRunId);

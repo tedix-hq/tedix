@@ -454,18 +454,6 @@ export async function recordWorkConfirmation(
 	return { confirmation, inserted: !old };
 }
 
-export async function listWorkItemComments(
-	db: DbQueryClient,
-	workItemId: string,
-): Promise<WorkItemComment[]> {
-	const workItemComments = coreTable(db, d1WorkItemComments);
-	return db
-		.select()
-		.from(workItemComments)
-		.where(eq(workItemComments.workItemId, workItemId))
-		.orderBy(asc(workItemComments.createdAt));
-}
-
 export interface ListRecentWorkItemCommentsParams {
 	orgId: string;
 	workItemId: string;
@@ -569,6 +557,27 @@ export async function listRecentWorkItemComments(
 		)
 		.orderBy(desc(workItemComments.createdAt), desc(workItemComments.id))
 		.limit(p.limit);
+}
+
+/** Oldest comment on a Work Item whose metadata `source` matches. */
+export async function getOldestWorkItemCommentBySource(
+	db: DbQueryClient,
+	p: { orgId: string; workItemId: string; source: string },
+): Promise<WorkItemComment | undefined> {
+	const workItemComments = coreTable(db, d1WorkItemComments);
+	const [row] = await db
+		.select()
+		.from(workItemComments)
+		.where(
+			and(
+				eq(workItemComments.orgId, p.orgId),
+				eq(workItemComments.workItemId, p.workItemId),
+				eq(jsonRead(db, workItemComments.metadata, ["source"]), p.source),
+			),
+		)
+		.orderBy(asc(workItemComments.createdAt), asc(workItemComments.id))
+		.limit(1);
+	return row;
 }
 
 /** Newest comment by one author on a Work Item, used to skip reposting an identical notice. */
