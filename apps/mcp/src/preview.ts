@@ -26,7 +26,17 @@ import {
 	getToolLayoutSpec,
 	resolveToolWidgetRoute,
 } from "./mcp/utils/render-widget";
+import { contentFreeMcpException, createMcpLogger } from "./log";
 import type { AppData } from "./resolution";
+
+const log = createMcpLogger("mcp.preview");
+
+function textResponse(body: string, status: number): Response {
+	return new Response(body, {
+		status,
+		headers: { "Content-Type": "text/plain" },
+	});
+}
 
 // =============================================================================
 // MAIN HANDLER
@@ -48,25 +58,46 @@ export async function handlePreviewRequest(
 
 	// Parse args
 	const argsParam = url.searchParams.get("args") ?? "{}";
-	let args: Record<string, unknown>;
+	let parsedArgs: unknown;
 	try {
-		args = JSON.parse(argsParam);
+		parsedArgs = JSON.parse(argsParam);
 	} catch {
-		return new Response(`Invalid JSON in "args" parameter: ${argsParam}`, {
-			status: 400,
-			headers: { "Content-Type": "text/plain" },
+		log.warn("Preview args are not valid JSON", {
+			event: "preview.args_invalid_json",
+			toolName: toolId,
+			appId: app.id,
+			outcome: "invalid",
 		});
+		return textResponse(`Invalid JSON in "args" parameter: ${argsParam}`, 400);
 	}
+	if (
+		typeof parsedArgs !== "object" ||
+		parsedArgs === null ||
+		Array.isArray(parsedArgs)
+	) {
+		log.warn("Preview args are not a JSON object", {
+			event: "preview.args_not_object",
+			toolName: toolId,
+			appId: app.id,
+			outcome: "invalid",
+		});
+		return textResponse('The "args" parameter must be a JSON object.', 400);
+	}
+	const args = parsedArgs as Record<string, unknown>;
 
 	// Get cached app context with tools
 	let cachedData: CachedAppData;
 	try {
 		cachedData = await getAppContext(app.id, app.slug, env);
 	} catch (error) {
-		return new Response(
-			`Failed to load app context: ${error instanceof Error ? error.message : "Unknown error"}`,
-			{ status: 502, headers: { "Content-Type": "text/plain" } },
-		);
+		log.error("Preview could not load the app context", {
+			event: "preview.app_context_failed",
+			toolName: toolId,
+			appId: app.id,
+			error: contentFreeMcpException(error),
+			outcome: "unavailable",
+		});
+		return textResponse("Failed to load app context.", 502);
 	}
 
 	// Find tool by toolId
@@ -121,12 +152,29 @@ export async function handlePreviewRequest(
 	let structuredContent: Record<string, unknown>;
 	try {
 		const result = await handler.execute(args, ctx);
+		if (result.status >= 400) {
+			log.warn("Preview tool returned an error status", {
+				event: "preview.tool_error_status",
+				toolName: toolId,
+				appId: app.id,
+				status: result.status,
+				outcome: "invalid",
+			});
+			return textResponse(
+				`Tool "${toolId}" failed with status ${result.status}.`,
+				result.status < 600 ? result.status : 502,
+			);
+		}
 		structuredContent = handler.buildStructuredContent(result, ctx);
 	} catch (error) {
-		return new Response(
-			`Tool execution failed: ${error instanceof Error ? error.message : "Unknown error"}`,
-			{ status: 500, headers: { "Content-Type": "text/plain" } },
-		);
+		log.error("Preview tool execution threw", {
+			event: "preview.tool_execution_failed",
+			toolName: toolId,
+			appId: app.id,
+			error: contentFreeMcpException(error),
+			outcome: "unavailable",
+		});
+		return textResponse("Tool execution failed.", 500);
 	}
 
 	// Derive widget route (same logic as tool-registration.ts)
@@ -155,10 +203,14 @@ export async function handlePreviewRequest(
 			Object.keys(extraHeaders).length > 0 ? extraHeaders : undefined,
 		);
 	} catch (error) {
-		return new Response(
-			`Widget HTML fetch failed: ${error instanceof Error ? error.message : "Unknown error"}`,
-			{ status: 502, headers: { "Content-Type": "text/plain" } },
-		);
+		log.error("Preview widget HTML fetch failed", {
+			event: "preview.widget_fetch_failed",
+			toolName: toolId,
+			appId: app.id,
+			error: contentFreeMcpException(error),
+			outcome: "unavailable",
+		});
+		return textResponse("Widget HTML fetch failed.", 502);
 	}
 
 	// Inject preview runtime
