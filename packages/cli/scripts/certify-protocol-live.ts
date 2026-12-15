@@ -3,6 +3,7 @@ import { TedixHomeClient } from "../src/home-client";
 const url = process.env.TEDIX_PROTOCOL_CERT_URL;
 const bearer = process.env.TEDIX_PROTOCOL_CERT_BEARER_TOKEN;
 const configuredResourceUri = process.env.TEDIX_PROTOCOL_CERT_RESOURCE_URI;
+const taskTool = process.env.TEDIX_PROTOCOL_CERT_TASK_TOOL;
 
 if (!url || !bearer) {
 	throw new Error(
@@ -35,10 +36,15 @@ try {
 		throw new Error("Live MCP server did not list a readable resource URI");
 	}
 	const resource = await client.readResource(resourceUri);
-	const taskResult = await client.callTool("home__run_async_task_canary", {
-		conversationId: `home:cli-protocol-cert:${crypto.randomUUID()}`,
-		limit: 1,
-	});
+	const task = taskTool
+		? {
+				passed: true,
+				result: await client.callTool(taskTool, {
+					conversationId: `home:cli-protocol-cert:${crypto.randomUUID()}`,
+					limit: 1,
+				}),
+			}
+		: { skipped: "No task test tool configured" };
 	const health = await fetch(new URL("/health", url));
 	const healthBody = health.ok
 		? ((await health.json()) as { deployedSha?: unknown })
@@ -53,7 +59,7 @@ try {
 			runtime,
 			resource,
 			resourceUri,
-			task: { passed: true, result: taskResult },
+			task,
 			subscriptionMode: "polling_only_explicit",
 		}),
 	);

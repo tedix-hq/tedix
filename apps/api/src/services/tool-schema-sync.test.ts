@@ -1,4 +1,5 @@
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
+import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
 import * as z from "zod";
 import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
 import * as toolJsonSchema from "@tedix/api-contract/utils/tool-json-schema";
@@ -6,10 +7,15 @@ import type { SQL } from "drizzle-orm";
 import { createApiSqliteFixture } from "../rpc/routers/__tests__/api-sqlite";
 import { apps, appTools, type AppTool } from "@tedix/db/schema";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { projectionCandidates, projectSchemas } from "./tool-schema-projection";
+import {
+	projectionCandidates,
+	projectSchemas,
+	RETIRED_PROJECTION_ENDPOINTS,
+} from "./tool-schema-projection";
 import {
 	runToolSchemaSync,
 	planToolSchemaSyncProjection,
+	pruneRetiredToolProjections,
 } from "./tool-schema-sync";
 
 const TEST_ADMIN_APP_ID = "5eed0020-0000-4000-8000-000000000020";
@@ -430,6 +436,43 @@ describe("oRPC tool projection sync", () => {
 
 		expect(result).toMatchObject({ total: 0, created: 0, failed: 0 });
 		expect(inserts).toEqual([]);
+	});
+
+	it("excludes retired tools from full and explicitly scoped projection", () => {
+		for (const endpoint of RETIRED_PROJECTION_ENDPOINTS) {
+			expect(resolveContractEndpoint(endpoint), endpoint).toBeDefined();
+		}
+		const full = planToolSchemaSyncProjection({}, TEST_ADMIN_APP_ID);
+		for (const endpoint of RETIRED_PROJECTION_ENDPOINTS) {
+			expect(full.endpoints).not.toContain(endpoint);
+		}
+		const scoped = planToolSchemaSyncProjection(
+			{ endpoints: [...RETIRED_PROJECTION_ENDPOINTS], includeInternal: true },
+			TEST_ADMIN_APP_ID,
+		);
+		expect(scoped.endpoints).toEqual([]);
+		expect(full.endpoints).toContain("analytics/trackWidgetLifecycle");
+	});
+
+	it("prunes stored RPC tools by retired endpoint without touching other bindings", async () => {
+		const { db, deletes } = makeDb([
+			makeRpcTool({
+				toolId: "old_exchange_name",
+				endpoint: "tokenExchange/exchange",
+			}),
+			makeRpcTool({
+				toolId: "track_widget_lifecycle",
+				endpoint: "analytics/trackWidgetLifecycle",
+			}),
+			makeRpcTool({
+				toolId: "external_exchange",
+				endpoint: "tokenExchange/exchange",
+				config: { transport: "external" },
+			}),
+		]);
+		expect(await pruneRetiredToolProjections(db, TEST_ADMIN_APP_ID)).toBe(1);
+		expect(deletes).toEqual(["tool-old_exchange_name"]);
+		expect(await pruneRetiredToolProjections(db, TEST_ADMIN_APP_ID)).toBe(0);
 	});
 
 	it("plans the full admin projection without tool ID collisions and keeps scoped names stable", () => {

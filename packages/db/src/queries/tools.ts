@@ -645,6 +645,25 @@ export async function deleteTool(db: DbClient, toolId: string): Promise<void> {
 	await db.delete(appTools).where(eq(appTools.id, toolId));
 }
 
+export async function deleteRpcToolsByEndpoints(
+	db: DbClient,
+	appId: string,
+	endpoints: readonly string[],
+): Promise<number> {
+	const appTools = coreTable(db, schemaAppTools);
+	const deleted = await db
+		.delete(appTools)
+		.where(
+			and(
+				eq(appTools.appId, appId),
+				eq(jsonRead(db, appTools.config, ["transport"]), "rpc"),
+				anyIds(db, jsonRead(db, appTools.config, ["endpoint"]), endpoints),
+			),
+		)
+		.returning({ id: appTools.id });
+	return deleted.length;
+}
+
 export async function updateToolSchemaProjection(
 	db: DbClient,
 	input: {

@@ -412,6 +412,10 @@ TEDIX_PROTOCOL_CERT_RESOURCE_URI=skill://known-skill \
 bun run certify:protocol:live
 ```
 
+To check task polling on a test deployment, set `TEDIX_PROTOCOL_CERT_TASK_TOOL`
+to the name of a task test tool that accepts `conversationId` and `limit`.
+The live smoke reports the task check as skipped when no test tool is configured.
+
 ## Local builds
 
 `bun run --cwd packages/cli build:standalone` embeds the package version plus

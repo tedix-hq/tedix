@@ -22,7 +22,7 @@ const ADMIN_APP_ID = "00000000-0000-4000-8000-000000000001";
  * Projected endpoints that resolve no scope under their generated tool name.
  * Most are served under reviewed names by apps/mcp platform-operator tools
  * (catalog/list as list_catalog_apps); the rest are not exposed live. This
- * list may only shrink: map an endpoint, then delete it here.
+ * list may only shrink: map an endpoint or retire it from projection.
  */
 const KNOWN_UNMAPPED = new Set([
 	"apps/create",
@@ -46,7 +46,6 @@ const KNOWN_UNMAPPED = new Set([
 	"connections/storeApiKey",
 	"flywheelHealth/recordCronExecution",
 	"sites/createCms",
-	"tediEmail/recordOutcome",
 	"tedis/get",
 	"tedis/getStatus",
 	"workflows/getStatus",
@@ -109,7 +108,7 @@ describe("tool-schema-sync scope coverage", () => {
 		).toEqual([]);
 		expect(
 			[...KNOWN_UNMAPPED].filter((endpoint) => !unmapped.includes(endpoint)),
-			"now-mapped endpoints to delete from KNOWN_UNMAPPED",
+			"mapped or retired endpoints to delete from KNOWN_UNMAPPED",
 		).toEqual([]);
 	});
 });

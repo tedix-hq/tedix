@@ -265,6 +265,38 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 			);
 		}
 
+		const fullPlatformProjection =
+			mode === "projection" &&
+			!payload.appId &&
+			!payload.router &&
+			!payload.endpoints &&
+			!payload.toolIds &&
+			payload.limit === undefined &&
+			payload.includeInternal !== false;
+
+		// The endpoint batches never see retired endpoints. Delete only the
+		// explicitly retired rows before snapshotting or publishing the catalog.
+		if (
+			fullPlatformProjection &&
+			apply &&
+			payload.pruneStale !== false &&
+			aggregate.failed === 0
+		) {
+			const deleted = await step.do(
+				"prune retired tool projections",
+				{ retries: { limit: 3, delay: "5 seconds" }, timeout: "30 seconds" },
+				async () => {
+					assertRelease();
+					const { pruneRetiredToolProjections } =
+						await import("../services/tool-schema-sync");
+					return pruneRetiredToolProjections(db(), plan.appId);
+				},
+			);
+			aggregate.deleted += deleted;
+			aggregate.planned += deleted;
+			aggregate.total += deleted;
+		}
+
 		const changed = aggregate.created + aggregate.updated + aggregate.deleted;
 
 		// Everything below is reachable only after every batch step returned, AND
@@ -310,14 +342,7 @@ export class ToolSchemaSyncWorkflow extends WorkflowEntrypoint<
 		// Full release projections reconcile metadata-only migrations too. Scoped
 		// runs must not consume the release receipt for the rest of the surface.
 		const reconcileRelease =
-			mode === "projection" &&
-			/^[a-f0-9]{40}$/.test(this.env.GIT_SHA ?? "") &&
-			!payload.appId &&
-			!payload.router &&
-			!payload.endpoints &&
-			!payload.toolIds &&
-			payload.limit === undefined &&
-			payload.includeInternal !== false;
+			fullPlatformProjection && /^[a-f0-9]{40}$/.test(this.env.GIT_SHA ?? "");
 		if (apply && aggregate.failed === 0 && (changed > 0 || reconcileRelease)) {
 			const publication = await step.do(
 				"purge aggregate tool cache",

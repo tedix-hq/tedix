@@ -244,20 +244,6 @@ const READ_CHILD_RUN_TREE_SCHEMA: ToolInputJsonSchema = {
 	additionalProperties: false,
 };
 
-/**
- * Async canary input — a thin wrapper over the same conversation read as
- * read_home_run_set, exercised out-of-band so the `_asyncTask` gate
- * (tool-execution.ts) and the GenericTasksWorkflow execution path stay live.
- */
-const RUN_ASYNC_TASK_CANARY_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		conversationId: { type: "string", default: "home:main" },
-		limit: { type: "integer", minimum: 1, maximum: 100 },
-	},
-	additionalProperties: false,
-};
-
 const LIST_HOME_CONVERSATIONS_SCHEMA: ToolInputJsonSchema = {
 	type: "object",
 	properties: {
@@ -497,15 +483,6 @@ type HomeSurfaceToolSpec = {
 	 * served by `home-task-handlers.ts`.
 	 */
 	emitTaskLinkage?: boolean;
-	/**
-	 * Generic async task (io.modelcontextprotocol/tasks): when the caller opts
-	 * into the tasks extension, this tool runs out-of-band via the
-	 * GenericTasksWorkflow against the durable `mcp_tasks` store
-	 * (tool-execution.ts `_asyncTask` gate) instead of synchronously. The
-	 * workflow dispatches the snapshotted rpc endpoint and writes the terminal
-	 * result. Used by the async canary to keep the gate + workflow path live.
-	 */
-	asyncTask?: boolean;
 } & (
 	| { rpcEndpoint: string; projectionEndpoint?: never }
 	| {
@@ -665,15 +642,6 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		inputSchema: READ_HOME_RUN_SET_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readRunSet",
-	},
-	{
-		name: "run_async_task_canary",
-		description:
-			"Generic-async canary (io.modelcontextprotocol/tasks). When the caller opts into the tasks extension, this runs out-of-band via the GenericTasksWorkflow: it returns a `generic-<uuid>` task immediately, dispatches a Home run-set read in the background, and writes the terminal result to the durable mcp_tasks store. Poll tasks/get to retrieve it. Keeps the async task lifecycle (gate → workflow → terminal) reachable in production.",
-		inputSchema: RUN_ASYNC_TASK_CANARY_SCHEMA,
-		annotations: READ_ONLY,
-		rpcEndpoint: "kernelRuntime/readRunSet",
-		asyncTask: true,
 	},
 	{
 		name: "read_home_run",
@@ -914,18 +882,11 @@ function buildHomeSurfaceTool(spec: HomeSurfaceToolSpec): AppTool {
 					// kernel runs under the user's speaker authority (docs/engineering/product/tedix-os.md).
 					// The operator surface is public-auth; this opt-in flag forwards only an
 					// already-authenticated oauth/user caller, with no escalation.
-					// Detached generic tasks cannot replay a live bearer credential. Async
-					// Home tools instead use the Workflow's bounded service-binding identity
-					// and code-owned endpoint scope map; keeping both flags would make the
-					// safety guard run the tool synchronously and defeat Tasks entirely.
-					...(spec.asyncTask ? {} : { _forwardCallerAuth: true }),
+					_forwardCallerAuth: true,
 					_aggregateNamespace: HOME_SURFACE_NAMESPACE,
 					// MCP tasks extension: enqueue tools surface task.id = homeRunId in
 					// their result so callers can poll tasks/get past client timeouts.
 					...(spec.emitTaskLinkage ? { _emitTaskLinkage: true } : {}),
-					// Generic async task: opt this tool into out-of-band execution via the
-					// GenericTasksWorkflow (tool-execution.ts `_asyncTask` gate).
-					...(spec.asyncTask ? { _asyncTask: true } : {}),
 				},
 		annotations: spec.annotations,
 		meta: {

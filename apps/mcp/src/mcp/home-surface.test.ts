@@ -6,6 +6,12 @@ import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
 describe("home surface tools", () => {
 	const tools = buildHomeSurfaceTools();
 
+	it("keeps the run-set read on Home without exposing the async canary", () => {
+		const toolIds = tools.map((tool) => tool.toolId);
+		expect(toolIds).toContain("home__read_home_run_set");
+		expect(toolIds).not.toContain("home__run_async_task_canary");
+	});
+
 	it("requires the memory read scope for organization revision history", () => {
 		const tool = tools.find(
 			(entry) => entry.toolId === "home__list_memory_revisions",

@@ -14,6 +14,7 @@ import {
 import type { DbClient } from "@tedix/db/client";
 import { getAppBySlug } from "@tedix/db/queries/apps";
 import {
+	deleteRpcToolsByEndpoints,
 	deleteTool,
 	listToolContractHashesForSchemaSync,
 	listToolIdsForSchemaSync,
@@ -83,6 +84,7 @@ import {
 	projectionContractHash,
 	projectionContractHashForSourceHash,
 	projectSchemas,
+	RETIRED_PROJECTION_ENDPOINTS,
 	sha256,
 	type SyncColumn,
 	targetColumns,
@@ -108,6 +110,10 @@ function failedWriteMessage(error: unknown): string {
 }
 
 export const TEDIX_ADMIN_APP_SLUG = "tedix";
+
+export function pruneRetiredToolProjections(db: DbClient, appId: string) {
+	return deleteRpcToolsByEndpoints(db, appId, RETIRED_PROJECTION_ENDPOINTS);
+}
 
 /**
  * The admin app is a D1 row addressed by slug; its id differs per database,
@@ -151,7 +157,7 @@ async function runToolProjectionSync(
 	let planned = 0;
 	let created = 0;
 	let updated = 0;
-	// Projection mode NEVER deletes, and must never learn to. This run may be a
+	// Projection batches never delete. This run may be a
 	// single batch of a batched sync, so "rows in the DB that this run did not
 	// visit" is not a stale set — it is every other batch's work. A full-set
 	// diff here would delete the entire tool surface except the current batch.

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 	planIncremental: vi.fn(),
 	planRows: vi.fn(),
 	run: vi.fn(),
+	pruneRetired: vi.fn(),
 	publish: vi.fn(),
 	snapshot: vi.fn(),
 	migration: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("../services/tool-schema-sync", () => ({
 	planToolSchemaSyncRows: mocks.planRows,
 	resolveTedixAdminAppId: async () => "5eed0020-0000-4000-8000-000000000020",
 	runToolSchemaSync: mocks.run,
+	pruneRetiredToolProjections: mocks.pruneRetired,
 }));
 
 vi.mock("../lib/mcp-subscriptions", () => ({
@@ -137,6 +139,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.createDb.mockReturnValue({} as never);
 	mocks.run.mockImplementation(async () => syncResult());
+	mocks.pruneRetired.mockResolvedValue(0);
 	mocks.publish.mockResolvedValue(undefined);
 	mocks.snapshot.mockResolvedValue({ gatewaysChecked: 0, gatewaysChanged: 0 });
 	mocks.migration.mockResolvedValue({ id: 1, name: "first/migration.sql" });
@@ -163,6 +166,29 @@ beforeEach(() => {
 });
 
 describe("ToolSchemaSyncWorkflow cache purge", () => {
+	it("prunes and publishes retired rows even with no incremental batches", async () => {
+		mocks.planIncremental.mockResolvedValue({
+			appId: "app-1",
+			endpoints: [],
+			toolIds: {},
+		});
+		mocks.pruneRetired.mockResolvedValue(2);
+		const { step, executed } = engine();
+
+		const report = await workflow().run(
+			{ payload: { mode: "projection" } } as never,
+			step as never,
+		);
+
+		expect(mocks.run).not.toHaveBeenCalled();
+		expect(mocks.pruneRetired).toHaveBeenCalledWith(expect.anything(), "app-1");
+		expect(report).toMatchObject({ deleted: 2, planned: 2, total: 2 });
+		expect(executed.indexOf("prune retired tool projections")).toBeLessThan(
+			executed.indexOf("snapshot organization gateway tool contracts"),
+		);
+		expect(mocks.publish).toHaveBeenCalledOnce();
+	});
+
 	it("never purges when a batch fails, so a half-projected surface is not published", async () => {
 		const env = { MCP_SERVICE: mcpService() };
 		const { step, executed } = engine();
@@ -316,6 +342,7 @@ describe("ToolSchemaSyncWorkflow release publication", () => {
 		async (payload) => {
 			const env = releaseEnv();
 			await runRelease(env, payload);
+			expect(mocks.pruneRetired).not.toHaveBeenCalled();
 			expect(mocks.migration).not.toHaveBeenCalled();
 			expect(env.R2_BUCKET.put).not.toHaveBeenCalled();
 			expect(purgeCalls(env)).toBe(0);
