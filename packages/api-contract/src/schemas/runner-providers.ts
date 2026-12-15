@@ -174,6 +174,12 @@ export const gatewayHeaderSecretRefsSchema = z
 		"A header name appears twice",
 	);
 
+/** Keys stay in organization secrets, so the address may not carry one. */
+export const gatewayBaseUrlSchema = httpsUrlSchema.refine((value) => {
+	const url = URL.parse(value);
+	return url && !url.username && !url.password && !url.search && !url.hash;
+}, "Use an HTTPS address without credentials, query parameters or a fragment");
+
 export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 	z.strictObject({
 		type: z.literal("cloudflare-ai-gateway"),
@@ -184,7 +190,7 @@ export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 	}),
 	z.strictObject({
 		type: z.literal("openai-compatible"),
-		baseUrl: httpsUrlSchema,
+		baseUrl: gatewayBaseUrlSchema,
 		keySecretRef: organizationSecretRefSchema,
 		headerSecretRefs: gatewayHeaderSecretRefsSchema.optional(),
 	}),
@@ -192,10 +198,7 @@ export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 
 export const openCodeGatewayImportSchema = z.strictObject({
 	name: z.string().trim().min(1).max(80),
-	baseUrl: httpsUrlSchema.refine((value) => {
-		const url = URL.parse(value);
-		return url && !url.username && !url.password && !url.search && !url.hash;
-	}, "Use an HTTPS address without credentials, query parameters or a fragment"),
+	baseUrl: gatewayBaseUrlSchema,
 	models: z.record(
 		z
 			.string()

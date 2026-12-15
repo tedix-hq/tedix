@@ -1,3 +1,4 @@
+import { gatewayBaseUrlSchema } from "@tedix/api-contract/schemas/runner-providers";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -182,6 +183,17 @@ export function ProviderGatewayDialog({
 							if (parsed.error) {
 								setError(parsed.error);
 								return;
+							}
+							if (activeType === "openai-compatible") {
+								const address = gatewayBaseUrlSchema.safeParse(
+									value("baseUrl"),
+								);
+								if (!address.success) {
+									setError(
+										address.error.issues[0]?.message ?? "Check the address",
+									);
+									return;
+								}
 							}
 							setBusy(true);
 							const settings: GatewaySettings =
