@@ -15,6 +15,7 @@ import { SectionTitle } from "@/components/kumo/page";
 import { SearchInput } from "@/components/kumo/search-input";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { Text } from "@/components/kumo/text";
+import { ConnectionsPanel } from "@/components/apps-connections-panel";
 import {
 	AppTechnicalDetailsDialog,
 	type AppDetailsState,
@@ -308,6 +309,7 @@ export function AppsPage({
 					</LayerCard>
 				)}
 			</div>
+			<ConnectionsPanel manage />
 			<AppTechnicalDetailsDialog
 				details={details}
 				app={detailRow?.app}

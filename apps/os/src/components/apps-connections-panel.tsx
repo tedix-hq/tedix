@@ -134,6 +134,11 @@ export function ConnectionsPanel({
 	const canManageOrganizationConnections = useCanManageConnections();
 	const canManagePersonalOauthConnections =
 		useCanManagePersonalOauthConnections();
+	const [reconnecting, setReconnecting] = useState<Pick<
+		UserConnection,
+		"appId" | "tokenScope"
+	> | null>(null);
+	const [reconnectError, setReconnectError] = useState<string | null>(null);
 	const [disconnectTarget, setDisconnectTarget] =
 		useState<DisconnectConnectionTarget | null>(null);
 	const disconnectMutation = useDisconnectConnection({
@@ -163,18 +168,32 @@ export function ConnectionsPanel({
 					<Button
 						size="sm"
 						variant="outline"
-						disabled={!canManage}
-						title={canManage ? undefined : manageDeniedReason}
-						onClick={() =>
-							startOauthConnect({
-								appId: connection.appId,
-								effectiveScope: effectiveConnectionScope(
-									provider,
-									connection.tokenScope,
-								),
-								registrationMode: provider.registrationMode,
-							})
+						disabled={!canManage || reconnecting !== null}
+						loading={
+							reconnecting?.appId === connection.appId &&
+							reconnecting.tokenScope === connection.tokenScope
 						}
+						title={canManage ? undefined : manageDeniedReason}
+						onClick={async () => {
+							setReconnectError(null);
+							setReconnecting(connection);
+							try {
+								await startOauthConnect({
+									appId: connection.appId,
+									effectiveScope: effectiveConnectionScope(
+										provider,
+										connection.tokenScope,
+									),
+									registrationMode: provider.registrationMode,
+								});
+							} catch (error) {
+								setReconnectError(
+									errorMessage(error, "Could not open the connection window"),
+								);
+							} finally {
+								setReconnecting(null);
+							}
+						}}
 					>
 						Reconnect
 					</Button>
@@ -245,6 +264,11 @@ export function ConnectionsPanel({
 					<AlertDescription>{contextNote}</AlertDescription>
 				</Alert>
 			) : null}
+			{manage && reconnectError && (
+				<Alert variant="destructive">
+					<AlertDescription>{reconnectError}</AlertDescription>
+				</Alert>
+			)}
 			{manage && disconnectMutation.isError && (
 				<Alert variant="destructive">
 					<AlertDescription>
