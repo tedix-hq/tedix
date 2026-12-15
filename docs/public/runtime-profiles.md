@@ -49,10 +49,10 @@ the key `modelPolicy`.
 ## Read the list
 
 The table shows each profile's name and description, its **Status** (Active
-or Archived), its **Version** and when it last changed. Built-in profiles show
-a **Built in** badge. Examples are **Efficient** and **Full Power**. Tedix
-supplies them, so you can view their versions but not edit, publish or archive
-them.
+or Archived), its **Version** and when it last changed. **System Default** is
+the built-in profile and shows a **Built in** badge. You can view its versions,
+but only profiles your organization owns can be edited, published or
+archived.
 
 Use **Search by name or description** to narrow the list. Choose a profile's
 name to open its versions. Choose **More actions** on a row for **Versions**,

@@ -154,7 +154,7 @@ Work groups move through `investigating`, `planning`, `executing`, `monitoring` 
 
 ## Priority and risk
 
-Priority (`critical`, `high`, `medium`, `low`) says how soon. Risk (`low`,
+Priority (`urgent`, `high`, `normal`, `low`) says how soon. Risk (`low`,
 `medium`, `high`, `critical`) says how much could go wrong. Risk never lowers
 to get past an approval; a higher risk can require one.
 
@@ -321,7 +321,7 @@ and the gates a runner must pass stay the same.
 
 Runners take accepted work assigned to them, most important first:
 
-1. Priority: critical, then high, medium, low.
+1. Priority: urgent, then high, normal, low.
 2. Then the nearest due date. Work without a due date comes after dated work.
 3. Then the oldest.
 
@@ -346,7 +346,7 @@ its `ready` view (discover the exact tool in your connection). It returns
 accepted items with no live Attempt that pass admission, each with a score.
 Higher scores come first. These factors add up:
 
-- **Priority**: critical 100, high 70, medium 40, low 10.
+- **Priority**: urgent 100, high 70, normal 40, low 10.
 - **Deadline pressure**: rises as the deadline nears, up to a cap. A lapsed
   deadline counts for less each day, so old deadlines stop outranking live work.
 - **Waiting time**: a small bounded credit so old Work is not starved.
