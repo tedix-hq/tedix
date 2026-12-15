@@ -49,6 +49,7 @@ function harness() {
 	const rows = new Map<string, ReturnType<typeof compactTimelineReceipt>>();
 	const artifacts = new Map<string, unknown>();
 	const nativeConfigs: unknown[] = [];
+	const nativeResults: unknown[] = [];
 	let failStore = false;
 	let fetches = 0;
 	let attempt = 1;
@@ -65,6 +66,11 @@ function harness() {
 		__MCP_BRIDGE__: {
 			call: async ({ method }: { method: string }) => {
 				if (method === "fail") throw new Error("provider unavailable");
+				if (method === "forbid")
+					throw Object.assign(
+						new Error("MCP tool error: FORBIDDEN: not shared with you"),
+						{ name: "McpToolError" },
+					);
 				return { value: "sensitive body" };
 			},
 		},
@@ -83,7 +89,9 @@ function harness() {
 					? (configOrFn as (ctx: unknown) => unknown)
 					: maybeFn!;
 			nativeConfigs.push(config);
-			return fn({ step: { name, count: 1 }, attempt, config });
+			const result = await fn({ step: { name, count: 1 }, attempt, config });
+			nativeResults.push(result);
+			return result;
 		},
 		sleep: async () => {},
 		sleepUntil: async () => {},
@@ -114,6 +122,7 @@ function harness() {
 		rows,
 		artifacts,
 		nativeConfigs,
+		nativeResults,
 		step,
 		mcp,
 		fetch,
@@ -195,6 +204,18 @@ describe("compact workflow recording", () => {
 		const steps = [...h.rows.values()].filter((row) => row?.kind === "step");
 		expect(steps.map((row) => row?.attempt)).toEqual([1, 2]);
 		expect(steps.map((row) => row?.outcome)).toEqual(["failure", "success"]);
+	});
+
+	test("fails a refused call once instead of letting the engine retry it", async () => {
+		const h = harness();
+		const refused = h.step.do("read", () => h.mcp.tools.forbid({}));
+		await expect(refused).rejects.toBeInstanceOf(PermanentError);
+		await expect(refused).rejects.toThrow("FORBIDDEN: not shared with you");
+		// The engine sees a returned value, so it schedules no retry.
+		expect(h.nativeResults).toHaveLength(1);
+		expect(h.artifacts.get("outputs/x:read.error.json")).toMatchObject({
+			retryable: false,
+		});
 	});
 
 	test("records bounded author lineage without forwarding it to the engine", async () => {

@@ -187,8 +187,8 @@ function wrapStep(step, env, timeline, runContext) {
         };
         const logicalContext = { ...ctx, step: { ...ctx.step, count: logicalCount } };
         const value = await runWithWorkflowCallContext(activeContext, () => fn(logicalContext));
-        if (value && value.__tedixPendingConnection) {
-          throw new NonRetryableError("WORKFLOW_RESERVED_RESULT: reserved connection recovery output");
+        if (value && (value.__tedixPendingConnection || value.__tedixNonRetryableFailure)) {
+          throw new NonRetryableError("WORKFLOW_RESERVED_RESULT: reserved step output");
         }
         const durationMs = workflowNowMs() - t0;
         const media = sensitiveOutput ? null : stepMediaArtifact(value, encodedStepName);
@@ -278,7 +278,18 @@ function wrapStep(step, env, timeline, runContext) {
           }),
           persistArtifact(env, { path: "timeline.json", value: timeline.snapshot() }),
         ]);
-		throw sensitiveOutput ? createSensitiveWorkflowError(error) : error;
+        const thrown = sensitiveOutput ? createSensitiveWorkflowError(error) : error;
+        // A thrown NonRetryableError loses its class crossing the Dynamic
+        // Worker stub, so the engine would spend the whole retry budget on it.
+        // Return it as data and throw it after step.do instead.
+        if (thrown instanceof NonRetryableError) {
+          return {
+            __tedixNonRetryableFailure: true,
+            name: workflowString(thrown.name),
+            message: workflowString(thrown.message),
+          };
+        }
+        throw thrown;
       }
     };
 
@@ -289,6 +300,10 @@ function wrapStep(step, env, timeline, runContext) {
         rollback: async (rollbackContext) => {
           // A pending credential step never executed a provider operation.
           if (rollbackContext.output && rollbackContext.output.__tedixPendingConnection === true) return;
+          // A failed step has no output of its own.
+          if (rollbackContext.output && rollbackContext.output.__tedixNonRetryableFailure === true) {
+            rollbackContext = { ...rollbackContext, output: undefined };
+          }
           const ctx = rollbackContext.ctx;
           const stepId = await buildStepId(
             runContext.runId,
@@ -440,6 +455,9 @@ function wrapStep(step, env, timeline, runContext) {
           throw new NonRetryableError("MCP_CONNECTION_RECOVERY_UNVERIFIED: connection continuation was not verified");
         }
         await persistConnectionControl(env, { path: recoveryPath, value: { ...pending, status: "resolved" }, outcome: "success" });
+      }
+      if (value && value.__tedixNonRetryableFailure === true) {
+        throw new NonRetryableError(value.message, value.name);
       }
       const media = declaredSensitiveOutput ? null : stepMediaArtifact(value, encodedStepName);
       if (media) await persistStepMediaArtifact(env, media);
