@@ -9,6 +9,7 @@ import * as vendorVariants from "@tedix/db/queries/catalog/vendor-variants";
 import { apps } from "@tedix/db/schema/apps";
 import {
 	appCatalog,
+	appCatalogBrowseTotals,
 	appCatalogChanges,
 	appCatalogHealthHistory,
 	appCatalogMcpPrompts,
@@ -29,7 +30,7 @@ import {
 import { connectMcpServer } from "../../../lib/mcp-client-scan";
 import type { BaseContext } from "../../orpc";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
-import { getBySlugRoute } from "./discovery-sync";
+import { getBySlugRoute, listRoute } from "./discovery-sync";
 import { createFromEndpointCatalog } from "./source-import";
 import { createBaseAppFromCatalogProcedure } from "./source-reconciliation";
 
@@ -59,7 +60,9 @@ function setup({ detail = false } = {}) {
 			appCatalogMcpResourceTemplates,
 			appCatalogMcpPrompts,
 			appCatalogHealthHistory,
-			...(detail ? [organizations, apps, appCatalogMcpSkills] : []),
+			...(detail
+				? [organizations, apps, appCatalogBrowseTotals, appCatalogMcpSkills]
+				: []),
 		),
 	);
 	const binding = createD1Facade(sqlite);
@@ -297,6 +300,54 @@ it("opens tool review for a new base app only when not a dry run", async () => {
 	await expect(create({ ...input, dryRun: true })).rejects.toMatchObject({
 		code: "BAD_REQUEST",
 		message: 'Catalog app "Example" has no MCP endpoint',
+	});
+});
+
+it("returns the same public catalog page for authorized organizations", async () => {
+	const { db, binding } = setup({ detail: true });
+	await db.insert(appCatalog).values({
+		id: "catalog-page",
+		slug: "example",
+		name: "Example",
+		connectorType: "MCP",
+		lastSyncedAt: "2026-01-01",
+		developerType: "THIRD_PARTY",
+		reviewStatus: "RELEASED",
+		mcpToolCount: 1,
+	});
+	await db.insert(appCatalogBrowseTotals).values({
+		id: "public",
+		total: 1,
+		exploreTotal: 1,
+	});
+	const list = (organizationId: string, scope: string) =>
+		createRouterClient(listRoute, {
+			context: {
+				db,
+				env: {
+					ENVIRONMENT: "test",
+					TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+					DB: binding,
+				},
+				organizationId,
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Tedi-Scopes": scope,
+				}),
+				url: new URL("https://api.example.test/rpc/catalog/list"),
+			} as BaseContext,
+		});
+	const firstOrg = "00000000-0000-4000-8000-000000000001";
+	const otherOrg = "00000000-0000-4000-8000-000000000002";
+	const page = await list(firstOrg, "apps:read")({});
+	expect(page).toMatchObject({
+		apps: [{ id: "catalog-page", installability: { state: "needs_base_app" } }],
+		total: 1,
+		pagination: { limit: 50, offset: 0, hasMore: false },
+	});
+	await expect(list(otherOrg, "apps:read")({})).resolves.toEqual(page);
+	await expect(list(otherOrg, "tedis:read")({})).rejects.toMatchObject({
+		code: "FORBIDDEN",
 	});
 });
 

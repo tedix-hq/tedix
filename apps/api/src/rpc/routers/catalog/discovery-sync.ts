@@ -30,7 +30,7 @@ import {
 	getCatalogSyncStatus,
 } from "@tedix/db/queries/catalog/categories-stats";
 import { getCatalogHealthSummary } from "@tedix/db/queries/catalog/health-metrics";
-import { listCatalogApps } from "@tedix/db/queries/catalog/list-apps";
+import { listCatalogBrowsePage } from "@tedix/db/queries/catalog/list-apps";
 import {
 	type CatalogVendorVariantRow,
 	listCatalogVendorVariants,
@@ -50,7 +50,6 @@ import {
 	calculateDiscoverability,
 	fleetCatalogOs,
 	listBaseAppsForCatalogApps,
-	listStoreListingsForCatalogApps,
 	normalizeOutputJsonSchema,
 	normalizeToolJsonSchema,
 	publicCategories,
@@ -182,40 +181,30 @@ export const listCatalog = browseCatalogOs.list
 				semanticSearchMs = Date.now() - startedAt;
 			}
 		}
-		const { apps, total, listingRows, baseAppRows } = await withCachedCoreRead(
-			context.env,
-			db,
-			"catalog.list",
-			async (db) => {
-				const { apps, total } = await listCatalogApps(db, {
-					search: input.search,
-					semanticMatches,
-					category: input.category,
-					connectorType: input.connectorType,
-					developerType: input.developerType,
-					hasInteractive: input.hasInteractive,
-					hasWrites: input.hasWrites,
-					healthStatus: input.healthStatus,
-					region: input.region,
-					source: input.source,
-					tag: input.tag,
-					sortBy: input.sortBy,
-					sortDir: input.sortDir,
-					limit,
-					offset,
-					includeAll: false,
-					hideShadowedVariants: !input.includeVariants,
-				});
-				const appIds = apps.map((app) => app.id);
-				const listingRows =
-					appIds.length > 0
-						? await listStoreListingsForCatalogApps(db, appIds)
-						: [];
-				const baseAppRows =
-					appIds.length > 0 ? await listBaseAppsForCatalogApps(db, appIds) : [];
-				return { apps, total, listingRows, baseAppRows };
-			},
-		);
+		const dbStartedAt = Date.now();
+		const { apps, total, roundTrips } = await listCatalogBrowsePage(db, {
+			search: input.search,
+			semanticMatches,
+			category: input.category,
+			connectorType: input.connectorType,
+			developerType: input.developerType,
+			hasInteractive: input.hasInteractive,
+			hasWrites: input.hasWrites,
+			healthStatus: input.healthStatus,
+			region: input.region,
+			source: input.source,
+			tag: input.tag,
+			sortBy: input.sortBy,
+			sortDir: input.sortDir,
+			limit,
+			offset,
+			hideShadowedVariants: !input.includeVariants,
+		});
+		console.info({
+			event: "catalog_list_read",
+			dbRoundTrips: roundTrips,
+			dbWallMs: Date.now() - dbStartedAt,
+		});
 		if (normalizedSearch) {
 			console.log("[Catalog Search] retrieval", {
 				queryLength: normalizedSearch.length,
@@ -226,44 +215,14 @@ export const listCatalog = browseCatalogOs.list
 			});
 		}
 
-		const baseAppByCatalogId = new Map<string, BaseAppSummary>();
-		for (const app of baseAppRows) {
-			if (!app.catalogAppId || baseAppByCatalogId.has(app.catalogAppId)) {
-				continue;
-			}
-			baseAppByCatalogId.set(app.catalogAppId, app);
-		}
-		const sourcePriority: Record<string, number> = {
-			official: 0,
-			tedix: 1,
-			chatgpt: 2,
-			claude: 3,
-			community: 4,
-			manual: 5,
-		};
-		const primaryListingByAppId = new Map<
-			string,
-			(typeof listingRows)[number]
-		>();
-		for (const listing of listingRows) {
-			const current = primaryListingByAppId.get(listing.catalogAppId);
-			const currentPriority = current
-				? (sourcePriority[current.source] ?? 100)
-				: 100;
-			const nextPriority = sourcePriority[listing.source] ?? 100;
-			if (!current || nextPriority < currentPriority) {
-				primaryListingByAppId.set(listing.catalogAppId, listing);
-			}
-		}
-
 		// Map to list item schema (includes all fields for catalog grid)
 		// Unpack JSON blob columns back into flat API response fields
 		const appSummaries = apps.map((app) => {
-			const primaryListing = primaryListingByAppId.get(app.id);
+			const { primaryListing, baseAppMetadata } = app;
 			const quality = calculateCatalogQuality(app, primaryListing);
 			const installability = calculateCatalogInstallability(
 				app,
-				baseAppByCatalogId.get(app.id),
+				baseAppMetadata == null ? null : { metadata: baseAppMetadata },
 			);
 			return {
 				id: app.id,

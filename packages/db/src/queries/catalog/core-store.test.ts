@@ -2,15 +2,18 @@ import { fileURLToPath } from "node:url";
 import type { PGlite } from "@electric-sql/pglite";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
+import { apps as schemaApps } from "../../schema/apps";
 import {
 	appCatalog as schemaAppCatalog,
 	appCatalogBrowseTotals as schemaAppCatalogBrowseTotals,
 	appCatalogCategoryTotals as schemaAppCatalogCategoryTotals,
 	appCatalogMcpTools as schemaAppCatalogMcpTools,
+	appCatalogStoreListings as schemaStoreListings,
 } from "../../schema/catalog";
+import { organizations as schemaOrganizations } from "../../schema/organizations";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";
@@ -19,7 +22,7 @@ import {
 	getCatalogCategories,
 	getCatalogStats,
 } from "./categories-stats";
-import { listCatalogApps } from "./list-apps";
+import { listCatalogApps, listCatalogBrowsePage } from "./list-apps";
 import {
 	refreshCatalogShadowedVariants,
 	refreshCatalogShadowedVariantsForApps,
@@ -189,6 +192,96 @@ for (const store of stores) {
 			const refreshedIds = refreshedApps.map((app) => app.id);
 			expect(refreshedIds).toContain("vendor-card");
 			expect(refreshedIds).not.toContain("vendor-plain");
+		});
+
+		it("reads the browse page with its primary listing and base app in one round trip", async () => {
+			await insertApp("page-app", { name: "A Fictional Page App" });
+			await insertApp("page-hidden", {
+				name: "A Fictional Hidden App",
+				isDiscoverable: false,
+			});
+			await db.insert(coreTable(db, schemaStoreListings)).values([
+				{
+					id: "page-store",
+					catalogAppId: "page-app",
+					source: "chatgpt",
+					sourceAppId: "store",
+					regions: ["US"],
+					lastSyncedAt: "2026-01-01",
+				},
+				{
+					id: "page-official",
+					catalogAppId: "page-app",
+					source: "official",
+					sourceAppId: "official",
+					regions: ["DE"],
+					lastSyncedAt: "2026-01-01",
+				},
+			]);
+			await db.insert(coreTable(db, schemaOrganizations)).values([
+				{ id: "page-fleet", name: "Page Fleet", slug: "page-fleet" },
+				{ id: "page-tenant", name: "Page Tenant", slug: "page-tenant" },
+			]);
+			const apps = coreTable(db, schemaApps);
+			await db.insert(apps).values({
+				id: "page-base",
+				organizationId: "page-fleet",
+				name: "Base",
+				slug: "page-base",
+				catalogAppId: "page-app",
+				metadata: { mcpConfig: { autoSync: true } },
+			});
+			await db.insert(apps).values({
+				id: "page-fork",
+				organizationId: "page-tenant",
+				name: "Fork",
+				slug: "page-fork",
+				catalogAppId: "page-app",
+				sourceAppId: "page-base",
+				metadata: { mcpConfig: { autoSync: false } },
+			});
+			const options = { limit: 1, hideShadowedVariants: true };
+			const expected = await listCatalogApps(db, options);
+			const batch = vi.spyOn(db, "batch");
+			const query = engine && vi.spyOn(engine, "query");
+			try {
+				const page = await listCatalogBrowsePage(db, options);
+				if (query) {
+					expect(query).toHaveBeenCalledTimes(1);
+					expect(batch).not.toHaveBeenCalled();
+					query.mockClear();
+				} else {
+					expect(batch).toHaveBeenCalledTimes(1);
+					expect(batch.mock.calls[0]?.[0]).toHaveLength(2);
+				}
+				expect(page).toMatchObject({
+					total: expected.total,
+					roundTrips: 1,
+					apps: [
+						{
+							...expected.apps[0],
+							id: "page-app",
+							primaryListing: {
+								source: "official",
+								sourceAppId: "official",
+								regions: ["DE"],
+							},
+							baseAppMetadata: { mcpConfig: { autoSync: true } },
+						},
+					],
+				});
+				await expect(
+					listCatalogBrowsePage(db, { ...options, offset: expected.total }),
+				).resolves.toEqual({
+					apps: [],
+					total: expected.total,
+					roundTrips: engine ? 2 : 1,
+				});
+				if (query) expect(query).toHaveBeenCalledTimes(2);
+			} finally {
+				batch.mockRestore();
+				query?.mockRestore();
+			}
 		});
 
 		it("searches app text and active tools alike on both stores", async () => {

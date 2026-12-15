@@ -14,6 +14,7 @@ import {
 	desc,
 	eq,
 	inArray,
+	isNull,
 	ne,
 	or,
 	type SQL,
@@ -22,12 +23,15 @@ import {
 } from "drizzle-orm";
 import {
 	type CatalogApp,
+	type CatalogStoreListing,
 	type Category,
 	type ConnectorType,
 	type DeveloperType,
 	type HealthStatus,
 	type Source,
 } from "../../schema/catalog";
+import { apps as schemaApps } from "../../schema/apps";
+import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import { chunkForBoundParams } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";
@@ -158,6 +162,86 @@ export async function listCatalogApps(
 	apps: CatalogApp[];
 	total: number;
 }> {
+	const { apps, total } = await readCatalogPage(db, options, false);
+	return { apps, total };
+}
+
+export function listCatalogBrowsePage(
+	db: Database,
+	options: Omit<ListCatalogAppsOptions, "includeAll" | "includeUnreleased">,
+) {
+	return readCatalogPage(db, options, true);
+}
+
+type PrimaryStoreListing = Pick<
+	CatalogStoreListing,
+	"source" | "sourceAppId" | "regions"
+>;
+
+/** Project only the store and base-app fields used by public catalog browse. */
+function browseColumns(db: Database) {
+	const postgres = coreStore(db) === "postgres";
+	const { appCatalog, appCatalogStoreListings: listings } = catalogTables(db);
+	const baseApps = coreTable(db, schemaApps);
+	const listingObject = postgres ? sql`jsonb_build_object` : sql`json_object`;
+	const regions = postgres ? listings.regions : sql`json(${listings.regions})`;
+	const primaryListing = db
+		.select({
+			value: sql`${listingObject}(
+				'source', ${listings.source},
+				'sourceAppId', ${listings.sourceAppId},
+				'regions', ${regions}
+			)`.as("listing_summary"),
+		})
+		.from(listings)
+		.where(eq(listings.catalogAppId, appCatalog.id))
+		.orderBy(sql`CASE ${listings.source}
+			WHEN 'official' THEN 0
+			WHEN 'tedix' THEN 1
+			WHEN 'chatgpt' THEN 2
+			WHEN 'claude' THEN 3
+			WHEN 'community' THEN 4
+			WHEN 'manual' THEN 5
+			ELSE 100 END`)
+		.limit(1);
+	// A catalog base app is shared. Tenant forks have a source app and are
+	// excluded, as in listBaseAppsForCatalogApps.
+	const baseAppMetadata = db
+		.select({
+			value:
+				sql`coalesce(nullif(${asText(db, baseApps.metadata)}, 'null'), '{}')`.as(
+					"base_metadata",
+				),
+		})
+		.from(baseApps)
+		.where(
+			and(
+				eq(baseApps.catalogAppId, appCatalog.id),
+				isNull(baseApps.sourceAppId),
+			),
+		)
+		.limit(1);
+	return {
+		primaryListing: sql<PrimaryStoreListing | null>`(${primaryListing})`
+			.mapWith((value: PrimaryStoreListing | string) =>
+				typeof value === "string"
+					? (JSON.parse(value) as PrimaryStoreListing)
+					: value,
+			)
+			.as("browse_primary_listing"),
+		baseAppMetadata: sql<unknown>`(${baseAppMetadata})`
+			.mapWith((value): unknown =>
+				typeof value === "string" ? JSON.parse(value) : value,
+			)
+			.as("browse_base_metadata"),
+	};
+}
+
+async function readCatalogPage(
+	db: Database,
+	options: ListCatalogAppsOptions,
+	includeBrowseColumns: boolean,
+) {
 	const {
 		search,
 		semanticMatches,
@@ -191,6 +275,10 @@ export async function listCatalogApps(
 	const storeListingsTable = postgres
 		? sql`catalog.app_catalog_store_listings`
 		: sql`app_catalog_store_listings`;
+	const pageColumns = {
+		...prefixedColumns(appCatalog, "catalog"),
+		...(includeBrowseColumns ? browseColumns(db) : undefined),
+	};
 
 	// Default: only trusted, discoverable, enabled, RELEASED apps
 	const conditions: Array<SQL | undefined> = catalogVisibilityConditions(
@@ -491,7 +579,7 @@ export async function listCatalogApps(
 			.where(whereClause);
 		const total = Number(counted?.total ?? 0);
 		// Nothing on this page: the page read would return no rows.
-		if (offset >= total) return { apps: [], total };
+		if (offset >= total) return { apps: [], total, roundTrips: 1 };
 
 		// A page by name of a category alone can also walk the public name
 		// index and keep the apps of the category until the page is full. That
@@ -518,7 +606,7 @@ export async function listCatalogApps(
 		// Both ways read the same page: apps with one name keep table order.
 		const tableOrder = sql`${appCatalog}."rowid"`;
 		const apps = await db
-			.select(prefixedColumns(appCatalog, "catalog"))
+			.select(pageColumns)
 			.from(walkNames ? nameIndex : filterIndex)
 			.where(whereClause)
 			.orderBy(
@@ -530,7 +618,7 @@ export async function listCatalogApps(
 			)
 			.limit(limit)
 			.offset(offset);
-		return { apps, total };
+		return { apps, total, roundTrips: 2 };
 	}
 
 	// A Postgres search matches each row once: the page carries the total
@@ -557,7 +645,7 @@ export async function listCatalogApps(
 		if (ranked.length > 0) {
 			const ids = ranked.map((row) => row.id);
 			const rows = await db
-				.select(prefixedColumns(appCatalog, "catalog"))
+				.select(pageColumns)
 				.from(appCatalog)
 				// bound-params: one page of ids, at most the list limit (200)
 				.where(inArray(appCatalog.id, ids));
@@ -565,15 +653,16 @@ export async function listCatalogApps(
 			return {
 				apps: ids.flatMap((id) => byId.get(id) ?? []),
 				total: ranked[0]!.searchTotal,
+				roundTrips: 2,
 			};
 		}
-		if (offset === 0) return { apps: [], total: 0 };
+		if (offset === 0) return { apps: [], total: 0, roundTrips: 1 };
 		// Past the last match: only the total is left to read.
 		const [counted] = await db
 			.select({ total: count() })
 			.from(appCatalog)
 			.where(whereClause);
-		return { apps: [], total: Number(counted?.total ?? 0) };
+		return { apps: [], total: Number(counted?.total ?? 0), roundTrips: 2 };
 	}
 
 	// Contains search cannot seek text; narrow by status before matching it.
@@ -581,27 +670,50 @@ export async function listCatalogApps(
 		!postgres && normalizedSearch && healthStatus
 			? sql`${appCatalog} INDEXED BY app_catalog_health_status_idx`
 			: appCatalog;
-	const total = unfilteredPublicBrowse
-		? await getPublicBrowseTotal(db, hideShadowedVariants)
-		: await db
-				.select({ total: count() })
-				.from(countSource)
-				.where(whereClause)
-				.then((rows) => Number(rows[0]?.total ?? 0));
+	const totalQuery = unfilteredPublicBrowse
+		? buildPublicBrowseTotalStatement(db, hideShadowedVariants)
+		: db.select({ total: count() }).from(countSource).where(whereClause);
 
 	const browseTable =
 		unfilteredPublicBrowse && effectiveSortBy === "name"
 			? nameIndex
 			: appCatalog;
-	const apps = await db
-		.select(prefixedColumns(appCatalog, "catalog"))
-		.from(browseTable)
-		.where(whereClause)
-		.orderBy(...orderBy)
-		.limit(limit)
-		.offset(offset);
+	const buildPageStatement = (pageTotal?: SQL.Aliased<number | null>) =>
+		db
+			.select({ ...pageColumns, ...(pageTotal ? { pageTotal } : undefined) })
+			.from(browseTable)
+			.where(whereClause)
+			.orderBy(...orderBy)
+			.limit(limit)
+			.offset(offset);
 
-	return { apps, total };
+	if (postgres && includeBrowseColumns) {
+		// An uncorrelated total runs once in Postgres. A normal page uses the
+		// request's existing connection and just one statement. An empty page
+		// has no row to carry the total, so read it separately.
+		const apps = await buildPageStatement(
+			sql<number | null>`(${totalQuery})`.mapWith(Number).as("browse_total"),
+		);
+		const total = apps.length
+			? apps[0]?.pageTotal
+			: (await totalQuery)[0]?.total;
+		if (unfilteredPublicBrowse && total == null) {
+			throw new Error("Catalog browse totals migration is missing");
+		}
+		return { apps, total: Number(total ?? 0), roundTrips: apps.length ? 1 : 2 };
+	}
+	// D1 pipelines the independent browse total and page in one batch.
+	const [[counted], apps] = includeBrowseColumns
+		? await db.batch([totalQuery, buildPageStatement()])
+		: [await totalQuery, await buildPageStatement()];
+	if (unfilteredPublicBrowse && counted?.total == null) {
+		throw new Error("Catalog browse totals migration is missing");
+	}
+	return {
+		apps,
+		total: Number(counted?.total ?? 0),
+		roundTrips: includeBrowseColumns ? 1 : 2,
+	};
 }
 
 /** Dated observations on publicly visible ChatGPT listings. Counts belong to
@@ -716,12 +828,12 @@ export async function listPublicCatalogSitemapSlugs(
 	return rows.map(({ slug }) => slug);
 }
 
-async function getPublicBrowseTotal(
+function buildPublicBrowseTotalStatement(
 	db: Database,
 	hideShadowedVariants: boolean,
-): Promise<number> {
+) {
 	const { appCatalogBrowseTotals } = catalogTables(db);
-	const [row] = await db
+	return db
 		.select({
 			total: hideShadowedVariants
 				? appCatalogBrowseTotals.exploreTotal
@@ -730,6 +842,4 @@ async function getPublicBrowseTotal(
 		.from(appCatalogBrowseTotals)
 		.where(eq(appCatalogBrowseTotals.id, "public"))
 		.limit(1);
-	if (!row) throw new Error("Catalog browse totals migration is missing");
-	return row.total;
 }

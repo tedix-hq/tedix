@@ -46,7 +46,6 @@ import {
 	hasTenantOpenApiImportAccess,
 } from "../catalog-operator-access";
 import { implement } from "@orpc/server";
-import { listCatalogStoreListingsByAppIds } from "@tedix/db/queries/catalog/store-listings";
 
 export // =============================================================================
 // CONTRACT IMPLEMENTER
@@ -538,20 +537,6 @@ export type PrimaryListing = {
 	source: Source;
 	sourceAppId: string | null;
 };
-
-export type CatalogStoreListingSummary = {
-	catalogAppId: string;
-	source: Source;
-	sourceAppId: string | null;
-	regions: string[] | null;
-};
-
-export async function listStoreListingsForCatalogApps(
-	db: BaseContext["db"],
-	appIds: string[],
-): Promise<CatalogStoreListingSummary[]> {
-	return listCatalogStoreListingsByAppIds(db, appIds);
-}
 
 export async function listBaseAppsForCatalogApps(
 	db: BaseContext["db"],
