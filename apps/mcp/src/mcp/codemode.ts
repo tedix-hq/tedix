@@ -131,9 +131,11 @@ import {
 import { runWithTelemetrySpan } from "@tedix/worker-kit/telemetry";
 import {
 	dispatchCodeModeCall,
+	literalCodeModeCall,
 	type StatelessCodeModeRunResult,
 	runStatelessCodeMode,
 } from "@tedix/tedi-codemode-core/run-stateless-code";
+import type { ModelAuthoredLoaderCall } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import { tracing } from "@tedix/worker-kit/tracing";
 import {
 	buildPaymentRequiredResult,
@@ -190,6 +192,39 @@ function createExecutionRefs(): CodeModeExecutionRefs {
 		collectionReads: [],
 		ownerHostSession: undefined,
 	};
+}
+
+/** A direct call of the usage reset for a whole organization. */
+function resetsOrganizationCreditUsage(
+	serverCtx: ServerContext,
+	namespaceOverrides: Record<string, string> | undefined,
+	callable: string,
+	args: string,
+): boolean {
+	const owners = [...serverCtx.loadedTools].filter(
+		([toolId, tool]) =>
+			projectedToolIdentity(toolId, tool, namespaceOverrides).ownerKey ===
+			callable,
+	);
+	if (
+		owners.length === 0 ||
+		!owners.every(
+			([, tool]) =>
+				tool.config?.transport === "rpc" &&
+				tool.config.endpoint === "billing/resetCreditUsage",
+		)
+	)
+		return false;
+	try {
+		const [input] = JSON.parse(args) as unknown[];
+		return (
+			typeof input === "object" &&
+			input !== null &&
+			(input as { subjectKind?: unknown }).subjectKind === "organization"
+		);
+	} catch {
+		return false;
+	}
 }
 
 // =============================================================================
@@ -783,6 +818,15 @@ export async function registerCodeModeTools(
 						span.setAttribute("tedix.trace_id", serverCtx.traceId);
 						span.setAttribute("tedix.app_id", serverCtx.appId);
 						span.setAttribute("tedix.execution_id", executionId);
+						let direct:
+							| {
+									callable: string;
+									fn: ResolvedProvider["fns"][string];
+									args: string;
+							  }
+							| undefined;
+						let providers: ResolvedProvider[] = [];
+						let workerProviders = (selected: ResolvedProvider[]) => selected;
 						if (invocation) {
 							const [namespace, name] = invocation.callable.split(".");
 							const matches = getExecutionProviders().filter(
@@ -795,90 +839,114 @@ export async function registerCodeModeTools(
 									result: undefined,
 									error: "Structured callable is unavailable or ambiguous",
 								};
-							return dispatchCodeModeCall(
-								matches[0]!.fns[name!]!,
-								JSON.stringify([invocation.args]),
-								timeout,
-								`Execution timed out after ${timeout}ms`,
-							);
-						}
-						const executionNamespaces =
-							extractCodeModeExecutionNamespacesFromCode(code);
-						const builtinsOnly =
-							executionNamespaces !== null &&
-							[...executionNamespaces].every((name) => builtinNames.has(name));
-						const allProviders = builtinsOnly
-							? builtins
-							: getExecutionProviders();
-						const unknownNamespace =
-							executionNamespaces &&
-							[...executionNamespaces].some(
-								(name) =>
-									!allProviders.some((provider) => provider.name === name),
-							);
-						// Only the sandbox needs transport preludes. Keep plain provider
-						// bindings available for literal dispatch.
-						const workerProviders = (providers: ResolvedProvider[]) => {
-							const globalsPrelude = namespaceGlobalsPrelude(
-								allProviders.map((provider) => provider.name),
-							);
-							return providers.map((provider) =>
-								provider.name === "discover"
-									? {
-											...provider,
-											prelude: [provider.prelude, globalsPrelude]
-												.filter(Boolean)
-												.join("\n"),
-										}
-									: builtinNames.has(provider.name)
-										? provider
-										: withInnerErrorTransport(provider),
-							);
-						};
-						return runStatelessCodeMode({
-							code,
-							executor: {
-								execute: (
-									...args: Parameters<DynamicWorkerExecutor["execute"]>
-								) =>
-									executeMeteredCodeMode({
-										env: serverCtx.env,
-										organizationId,
-										executionId,
-										caller: serverCtx.callerIdentity,
-										agentSessionId:
-											executionRefs.ownerHostSession?.sessionId ?? null,
-										execute: async (onLoad) =>
-											createGatewayCodeModeExecutor(
-												{ loader, timeout, modules },
-												{
-													organizationId,
-													appId: serverCtx.appId,
-													caller: serverCtx.callerIdentity,
-													ownerHostSessionId:
-														executionRefs.ownerHostSession?.sessionId,
-												},
-												(call) => {
-													executionRefs.workerLoads += 1;
-													onLoad(call);
-												},
-											).execute(
-												args[0],
-												Array.isArray(args[1])
-													? workerProviders(args[1])
-													: args[1],
-											),
-									}),
-							},
-							timeoutMs: timeout,
-							providers:
+							direct = {
+								callable: invocation.callable,
+								fn: matches[0]!.fns[name!]!,
+								args: JSON.stringify([invocation.args]),
+							};
+						} else {
+							const executionNamespaces =
+								extractCodeModeExecutionNamespacesFromCode(code);
+							const builtinsOnly =
+								executionNamespaces !== null &&
+								[...executionNamespaces].every((name) =>
+									builtinNames.has(name),
+								);
+							const allProviders = builtinsOnly
+								? builtins
+								: getExecutionProviders();
+							const unknownNamespace =
+								executionNamespaces &&
+								[...executionNamespaces].some(
+									(name) =>
+										!allProviders.some((provider) => provider.name === name),
+								);
+							providers =
 								executionNamespaces === null || unknownNamespace
 									? allProviders
 									: allProviders.filter(
 											(provider) =>
 												builtinNames.has(provider.name) ||
 												executionNamespaces.has(provider.name),
-										),
+										);
+							// Only the sandbox needs transport preludes. Keep plain provider
+							// bindings available for literal dispatch.
+							workerProviders = (selected) => {
+								const globalsPrelude = namespaceGlobalsPrelude(
+									allProviders.map((provider) => provider.name),
+								);
+								return selected.map((provider) =>
+									provider.name === "discover"
+										? {
+												...provider,
+												prelude: [provider.prelude, globalsPrelude]
+													.filter(Boolean)
+													.join("\n"),
+											}
+										: builtinNames.has(provider.name)
+											? provider
+											: withInnerErrorTransport(provider),
+								);
+							};
+							direct = literalCodeModeCall(code, providers);
+						}
+						const run = (onLoad: (call: ModelAuthoredLoaderCall) => void) =>
+							direct
+								? dispatchCodeModeCall(
+										direct.fn,
+										direct.args,
+										timeout,
+										`Execution timed out after ${timeout}ms`,
+									)
+								: runStatelessCodeMode({
+										code,
+										executor: {
+											execute: (
+												...args: Parameters<DynamicWorkerExecutor["execute"]>
+											) =>
+												createGatewayCodeModeExecutor(
+													{ loader, timeout, modules },
+													{
+														organizationId,
+														appId: serverCtx.appId,
+														caller: serverCtx.callerIdentity,
+														ownerHostSessionId:
+															executionRefs.ownerHostSession?.sessionId,
+													},
+													(call) => {
+														executionRefs.workerLoads += 1;
+														onLoad(call);
+													},
+												).execute(
+													args[0],
+													Array.isArray(args[1])
+														? workerProviders(args[1])
+														: args[1],
+												),
+										},
+										providers,
+									});
+						// Lifting an organization's credit limit must work at the limit;
+						// the API admits only platform admins to this reset.
+						if (
+							direct &&
+							resetsOrganizationCreditUsage(
+								serverCtx,
+								namespaceOverrides,
+								direct.callable,
+								direct.args,
+							)
+						)
+							return run(() => {});
+						// Every other run passes credit admission; one without a Worker
+						// load settles at zero credits.
+						return executeMeteredCodeMode({
+							env: serverCtx.env,
+							organizationId,
+							executionId,
+							caller: serverCtx.callerIdentity,
+							agentSessionId: executionRefs.ownerHostSession?.sessionId ?? null,
+							execute: run,
 						});
 					},
 				);

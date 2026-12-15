@@ -175,6 +175,11 @@ its existing provider without a sandbox. Other structured calls select the
 existing sandbox before dispatch, using a generated single-call program.
 Both paths retain the same caller checks, approvals, execution receipts and
 result bounds. Authored JavaScript always uses a fresh isolated Worker.
+Every run passes the organization wallet's credit admission first; a structured
+or literal single call loads no Worker and settles at zero credits. The one
+exception is a direct `reset_credit_usage` call with `subjectKind:
+"organization"`, which skips admission so a platform admin can lift an
+organization's monthly credit limit; the API admits only platform admins to it.
 
 Widget tools such as Decisions and Activity are Code Mode callables by default: a `code`
 program that calls `<namespace>.show_deck()` returns the view's `ui://`

@@ -390,6 +390,88 @@ describe("Code Mode tail telemetry", () => {
 		});
 		expect(executeToolMock).not.toHaveBeenCalled();
 	});
+
+	it("runs only the organization usage reset while credits are used up", async () => {
+		executeToolMock.mockResolvedValue({
+			content: [],
+			structuredContent: { ok: true },
+			_meta: {},
+			isError: false,
+		});
+		const walletRoutes: string[] = [];
+		const reset = tool({
+			toolId: "billing__reset_credit_usage",
+			config: { transport: "rpc", endpoint: "billing/resetCreditUsage" },
+			annotations: { readOnlyHint: false, destructiveHint: false },
+		});
+		const ctx = makeServerCtx(
+			new Map([
+				["test__soft_fail", tool()],
+				[reset.toolId, reset],
+			]),
+		);
+		ctx.appMetadata!.mcpConfig!.toolScopes = {
+			soft_fail: [],
+			reset_credit_usage: [],
+		};
+		Object.assign(ctx, {
+			callerIdentity: {
+				userId: "user-uuid",
+				authType: "user",
+				scopes: ["mcp:settings.admin"],
+			},
+		});
+		Object.assign(ctx.env, {
+			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+			MCP_SUBSCRIPTIONS: {
+				getByName: () => ({
+					fetch: async (url: string) => {
+						walletRoutes.push(url.split("/").pop()!);
+						return Response.json({
+							allowed: false,
+							code: "monthly_credit_limit_reached",
+						});
+					},
+				}),
+			},
+		});
+		const registered = new Map<string, (args: unknown) => Promise<any>>();
+		await registerCodeModeTools(
+			{
+				registerTool: (name: string, _config: unknown, handler: any) =>
+					registered.set(name, handler),
+			} as never,
+			ctx,
+		);
+		const call = registered.get("code")!;
+
+		const allowed = await call({
+			invocation: {
+				callable: "billing.reset_credit_usage",
+				args: { subjectKind: "organization" },
+			},
+		});
+		expect(allowed.isError).not.toBe(true);
+		expect(executeToolMock).toHaveBeenCalledTimes(1);
+		expect(walletRoutes).toEqual([]);
+
+		for (const input of [
+			{ code: "async () => test.soft_fail({})" },
+			{ invocation: { callable: "test.soft_fail", args: {} } },
+			{
+				invocation: {
+					callable: "billing.reset_credit_usage",
+					args: { subjectKind: "tedi", subjectKey: "tedi-uuid" },
+				},
+			},
+		]) {
+			const refused = await call(input);
+			expect(refused.isError).toBe(true);
+			expect(JSON.stringify(refused)).toContain("monthly_credit_limit_reached");
+		}
+		expect(executeToolMock).toHaveBeenCalledTimes(1);
+		expect(walletRoutes).toEqual(["charge", "charge", "charge"]);
+	});
 });
 
 describe("Connect outer payment rejection", () => {

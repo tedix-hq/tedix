@@ -119,7 +119,7 @@ export async function runStatelessCodeMode({
 	timeoutMs,
 }: StatelessCodeModeRunOptions): Promise<StatelessCodeModeRunResult> {
 	if (timeoutMs !== undefined) {
-		const direct = literalToolCall(code, providers);
+		const direct = literalCodeModeCall(code, providers);
 		if (direct) return dispatchCodeModeCall(direct.fn, direct.args, timeoutMs);
 	}
 	const response = (await executor.execute(
@@ -167,7 +167,11 @@ export async function dispatchCodeModeCall(
 	}
 }
 
-function literalToolCall(code: string, providers: ResolvedProvider[]) {
+/** The one provider call a literal `async () => ns.tool({...})` program makes, if it is one. */
+export function literalCodeModeCall(
+	code: string,
+	providers: ResolvedProvider[],
+) {
 	const source = stripTrailingSemicolons(code).trim();
 	const prefix = /^async[ \t]*\(\s*\)\s*=>/.exec(source);
 	if (!prefix) return;
@@ -209,7 +213,11 @@ function literalToolCall(code: string, providers: ResolvedProvider[]) {
 				return;
 			args = [literalValue(statement.expression)];
 		}
-		return { fn: provider.fns[name]!, args: JSON.stringify(args) };
+		return {
+			callable: `${namespace}.${name}`,
+			fn: provider.fns[name]!,
+			args: JSON.stringify(args),
+		};
 	} catch {
 		return;
 	}
