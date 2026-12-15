@@ -19,10 +19,10 @@ import { schemaDdl } from "../../test/schema-ddl";
 import { settleRecoveredRepositoryCiObservations } from "../repository-observer";
 import {
 	snoozeWorkInteraction,
-	createWorkInteraction,
 	delegateWorkInteraction,
-	respondToWorkInteraction,
-} from "./interactions";
+} from "./interaction-transitions";
+import { createWorkInteraction } from "./interactions";
+import { respondToWorkInteraction } from "./interaction-responses";
 import {
 	createRepositoryCiAlert,
 	refreshRepositoryCiAlerts,

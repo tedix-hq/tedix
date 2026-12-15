@@ -33,8 +33,8 @@ import {
 import {
 	setWorkInteractionAttention,
 	getWorkInteractionAttention,
-	getWorkInteraction,
-} from "./interactions";
+} from "./interaction-attention";
+import { getWorkInteraction } from "./interactions";
 import {
 	listDeckSourceObjectivesAndWorkFacts,
 	listCardStatuses,
@@ -66,10 +66,8 @@ import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import { flushWorkInteractionDigests } from "./interaction-digests";
 import { reviewWorkInteraction } from "./interaction-reviews";
 import { retireDecisionReviews } from "./decision-review-retirement";
-import {
-	createWorkInteraction,
-	respondToWorkInteraction,
-} from "./interactions";
+import { createWorkInteraction } from "./interactions";
+import { respondToWorkInteraction } from "./interaction-responses";
 import {
 	listWorkInteractionDeliveriesPage,
 	listWorkInteractionResponsesByVersion,

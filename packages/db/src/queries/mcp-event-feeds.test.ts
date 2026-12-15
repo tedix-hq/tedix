@@ -24,7 +24,7 @@ import {
 	listWorkInteractionResponseEvents,
 	getLatestWorkInteractionPosition,
 	listRequestedWorkInteractionEvents,
-} from "./work-items/interactions";
+} from "./work-items/interaction-event-feed";
 import {
 	acceptWorkItem,
 	cancelWorkItem,

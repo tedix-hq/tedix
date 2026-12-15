@@ -14,10 +14,8 @@ import {
 	buildTediContextWakeRequest,
 	deliverTediContextWake,
 } from "../../jobs/tedi-context-wake";
-import {
-	delegateWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { delegateWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { userHoldsPermission } from "../orpc-authorization";

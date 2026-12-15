@@ -10,12 +10,12 @@ import {
 	DecisionEnvelopeSchema,
 	type DecisionEnvelope,
 } from "@tedix/api-contract/schemas/os-decision-deck";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
-	getWorkInteraction,
 	listWorkInteractionResponses,
 	respondToWorkInteraction,
 	type RespondWorkInteractionParams,
-} from "@tedix/db/queries/work-items/interactions";
+} from "@tedix/db/queries/work-items/interaction-responses";
 import { laneHoldDecision } from "@tedix/api-contract/utils/lane-hold-decision";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {

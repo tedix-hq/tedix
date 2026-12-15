@@ -8,12 +8,10 @@ import { outboundRouter } from "./work-outbound";
 import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
-import {
-	cancelWorkInteraction,
-	getWorkInteraction,
-	getWorkInteractionAttention,
-	listWorkInteractionResponses,
-} from "@tedix/db/queries/work-items/interactions";
+import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteractionAttention } from "@tedix/db/queries/work-items/interaction-attention";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-responses";
 import {
 	listWorkOwnershipRecipients,
 	routeWorkOwnershipRequest,

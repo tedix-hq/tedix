@@ -48,10 +48,8 @@ import {
 } from "./budgets";
 import { deliverCreditBudgetAlert } from "./credit-budget-alerts";
 import { releaseWorkAdmissionHolds } from "./resources";
-import {
-	respondToWorkInteraction,
-	createWorkInteraction,
-} from "./interactions";
+import { respondToWorkInteraction } from "./interaction-responses";
+import { createWorkInteraction } from "./interactions";
 import {
 	reviewWorkInteraction,
 	recordWorkInteractionReviewWake,

@@ -10,7 +10,7 @@ import {
 	getPersonalConnectionConsumerGrants,
 	setPersonalConnectionConsumerGrants,
 } from "@tedix/db/queries/personal-connection-grants";
-import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { getSkillRun } from "@tedix/db/queries/skill-runs";
 import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connections";
 import { resolveCredentialChain } from "./connections/policy-resolution";

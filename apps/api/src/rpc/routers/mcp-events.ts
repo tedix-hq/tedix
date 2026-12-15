@@ -38,7 +38,7 @@ import {
 	listWorkInteractionResponseEvents,
 	getLatestWorkInteractionPosition,
 	listRequestedWorkInteractionEvents,
-} from "@tedix/db/queries/work-items/interactions";
+} from "@tedix/db/queries/work-items/interaction-event-feed";
 import {
 	getLatestWorkCommentPosition,
 	listWorkCommentEvents,

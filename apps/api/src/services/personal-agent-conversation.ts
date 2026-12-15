@@ -14,9 +14,9 @@ import { buildRuntimeUrl } from "@tedix/db/utils/tedi-routing";
 import {
 	createWorkInteraction,
 	getWorkInteraction,
-	listWorkInteractionResponses,
-	cancelWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-responses";
+import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import {
 	PersonalAgentAttributionSchema,
 	POPPY_SCOPES,

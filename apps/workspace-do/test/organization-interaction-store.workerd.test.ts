@@ -43,11 +43,11 @@ import {
 	workInteractionDeliveries,
 	workInteractionReplyDrafts,
 } from "@tedix/db/schema/work-factory";
+import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import {
-	cancelWorkInteraction,
 	listWorkInteractionResponses,
 	respondToWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+} from "@tedix/db/queries/work-items/interaction-responses";
 import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
 

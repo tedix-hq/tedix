@@ -21,10 +21,8 @@ import {
 	advanceDispatcherHealthPage,
 	type DispatcherHealthOrgRow,
 } from "@tedix/db/queries/work-items/dispatcher-health";
-import {
-	cancelWorkInteraction,
-	createWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 
 /** Platform default; an organization overrides it in `metadata.dispatcherHealth`. */
 export const DEFAULT_DISPATCHER_STALE_AFTER_MINUTES =

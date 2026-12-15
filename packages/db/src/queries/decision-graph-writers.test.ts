@@ -23,10 +23,8 @@ import {
 	decideWorkApproval,
 	proposeWorkApproval,
 } from "./work-items/approvals";
-import {
-	createWorkInteraction,
-	respondToWorkInteraction,
-} from "./work-items/interactions";
+import { createWorkInteraction } from "./work-items/interactions";
+import { respondToWorkInteraction } from "./work-items/interaction-responses";
 import { addWorkItemRelation } from "./work-items/relations";
 import { CARD_NAME_SCAN_LIMIT } from "./decision-graph-writers";
 

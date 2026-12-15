@@ -3,7 +3,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { respondToWorkInteraction } from "./interactions";
+import { respondToWorkInteraction } from "./interaction-responses";
 import { insertReplyDraft } from "./reply-drafts";
 import { listReplyExamples } from "./reply-examples";
 

@@ -51,10 +51,8 @@ import {
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "../schema/external-agent-identity";
-import {
-	createWorkInteraction,
-	respondToWorkInteraction,
-} from "../queries/work-items/interactions";
+import { createWorkInteraction } from "../queries/work-items/interactions";
+import { respondToWorkInteraction } from "../queries/work-items/interaction-responses";
 
 import { readWorkLeadTime } from "../queries/work-items/progress";
 import {

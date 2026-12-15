@@ -4,10 +4,8 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { cancelWorkItem, completeWorkItem } from "./crud";
-import {
-	cancelWorkInteraction,
-	respondToWorkInteraction,
-} from "./interactions";
+import { cancelWorkInteraction } from "./interaction-transitions";
+import { respondToWorkInteraction } from "./interaction-responses";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { retireDecisionReviews } from "./decision-review-retirement";
 

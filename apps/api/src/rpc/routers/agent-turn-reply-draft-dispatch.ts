@@ -58,10 +58,8 @@ import {
 	getWorkItemById,
 	listWorkItems,
 } from "@tedix/db/queries/work-items/work-item-reads";
-import {
-	getWorkInteraction,
-	respondToWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import {
 	countConsecutiveAutoReplies,
 	getLatestReplyDraft,

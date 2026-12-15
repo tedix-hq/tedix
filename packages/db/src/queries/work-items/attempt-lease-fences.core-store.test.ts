@@ -22,7 +22,7 @@ import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import { settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem } from "./crud";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { respondToWorkInteraction } from "./interactions";
+import { respondToWorkInteraction } from "./interaction-responses";
 
 const at = "2026-11-28T00:00:00.000Z";
 const finishedAt = "2026-11-28T00:30:00.000Z";

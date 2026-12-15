@@ -43,7 +43,7 @@ import { completeWorkItem } from "./crud";
 import { landedAndUnverified } from "./dependency-readiness";
 import { grantLaneAttempt } from "./lane-attempt-grants";
 import { readWorkItemReadiness } from "./readiness";
-import { respondToWorkInteraction } from "./interactions";
+import { respondToWorkInteraction } from "./interaction-responses";
 import { submitWorkItemEvidence } from "./evidence";
 import {
 	getWorkRunBlockWait,

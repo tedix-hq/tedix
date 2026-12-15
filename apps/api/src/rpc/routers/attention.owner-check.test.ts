@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { expect, it, vi } from "vite-plus/test";

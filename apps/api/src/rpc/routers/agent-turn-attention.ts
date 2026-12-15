@@ -21,10 +21,8 @@ import {
 } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { getUserConfig } from "@tedix/db/queries/user-configs";
 import { expireWorkInteraction } from "@tedix/db/queries/work-items/interaction-expiry";
-import {
-	type getWorkInteraction,
-	setWorkInteractionAttention,
-} from "@tedix/db/queries/work-items/interactions";
+import { type getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { setWorkInteractionAttention } from "@tedix/db/queries/work-items/interaction-attention";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
 import { getPreviousSessionDraftTurnType } from "@tedix/db/queries/work-items/reply-drafts";
 import { type ClefQuestion, runClef } from "../../lib/clef";

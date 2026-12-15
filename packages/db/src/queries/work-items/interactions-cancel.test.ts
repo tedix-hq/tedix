@@ -6,7 +6,7 @@ import {
 	collectWorkItemChanges,
 	installCoreChangeSink,
 } from "../../core-store/work-change";
-import { cancelWorkInteraction } from "./interactions";
+import { cancelWorkInteraction } from "./interaction-transitions";
 
 const now = "2026-11-03T17:00:00.000Z";
 

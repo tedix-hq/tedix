@@ -15,7 +15,7 @@ import {
 } from "../durable-sqlite/organization-interaction-rpc";
 import type { WorkInteractionDeliveryRow } from "./interaction-deliveries";
 import { WorkControlError } from "./factory-validation";
-import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 
 /**
  * What the organization store compares before it adopts shared changes: the

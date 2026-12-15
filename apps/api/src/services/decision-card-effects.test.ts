@@ -1,11 +1,11 @@
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
-	createWorkInteraction,
 	respondToWorkInteraction,
 	type RespondWorkInteractionParams,
-} from "@tedix/db/queries/work-items/interactions";
+} from "@tedix/db/queries/work-items/interaction-responses";
 import {
 	DecisionEnvelopeSchema,
 	type DecisionEnvelope,
