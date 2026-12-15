@@ -223,8 +223,9 @@ export interface ValidateOptions {
 		/** Audience(s) this surface would require once enforcement is on. */
 		expected: string[];
 		/**
-		 * Where to send the observation. Optional: the default reporter emits one
-		 * `auth.claims_audit` console event. Passed per call rather than
+		 * Where to send the observation. Optional: the default reporter logs a
+		 * flagged finding as an `auth.claims_audit` console event, at most once
+		 * an hour per isolate, and skips clean tokens. Passed per call rather than
 		 * registered globally: a module-level sink is an import-time side effect
 		 * on shared state, so the last importer would silently win and a version
 		 * skew in `@tedix/auth` would crash at module load instead of at the call.

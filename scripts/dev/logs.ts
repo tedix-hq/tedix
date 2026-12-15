@@ -213,6 +213,7 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					wouldReject: source.wouldReject,
 					passedOnlyViaProjectId: source.passedOnlyViaProjectId,
 					missingAudienceClaim: source.missingAudienceClaim,
+					repeats: source.repeats,
 				}
 			: {}),
 		...(source.message === "commitment.wake.receipt" ||

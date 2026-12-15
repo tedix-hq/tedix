@@ -401,13 +401,50 @@ export function computeClaimsAudit(
 	};
 }
 
+const CLAIMS_AUDIT_REPEAT_MS = 60 * 60 * 1000;
+const CLAIMS_AUDIT_MAX_FINDINGS = 64;
+const claimsAuditFindings = new Map<string, { at: number; repeats: number }>();
+
 /**
- * Default audit reporter: one bounded console event per validation, with the
- * same shape on every surface so a single log query covers the rollout window.
- * Emits claim values (`aud`, `iss`, `surface`) but never the token itself.
+ * Default audit reporter, with the same shape on every surface so a single
+ * log query covers the rollout window. Emits claim values (`aud`, `iss`,
+ * `surface`) but never the token itself.
+ *
+ * Tokens that pass every check are not logged. A flagged token repeats the
+ * same finding on every request, so each isolate logs one finding at most
+ * once an hour; `repeats` counts the identical tokens it skipped since then.
  */
-export function reportClaimsAudit(event: ClaimsAuditEvent): void {
-	console.warn({ event: "auth.claims_audit", ...event });
+export function reportClaimsAudit(
+	event: ClaimsAuditEvent,
+	now = Date.now(),
+): void {
+	if (
+		!event.wouldReject &&
+		!event.passedOnlyViaProjectId &&
+		!event.missingAudienceClaim
+	)
+		return;
+	const key = JSON.stringify([
+		event.surface,
+		event.actualAudiences,
+		event.actualIssuer,
+		event.wouldReject,
+		event.passedOnlyViaProjectId,
+		event.missingAudienceClaim,
+	]);
+	const seen = claimsAuditFindings.get(key);
+	if (seen && now - seen.at < CLAIMS_AUDIT_REPEAT_MS) {
+		seen.repeats++;
+		return;
+	}
+	if (!seen && claimsAuditFindings.size >= CLAIMS_AUDIT_MAX_FINDINGS)
+		claimsAuditFindings.delete(claimsAuditFindings.keys().next().value!);
+	claimsAuditFindings.set(key, { at: now, repeats: 0 });
+	console.warn({
+		event: "auth.claims_audit",
+		...event,
+		repeats: seen?.repeats ?? 0,
+	});
 }
 
 // =============================================================================

@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { isOAuthClientToken, isUserToken } from "./jwt";
+import {
+	computeClaimsAudit,
+	isOAuthClientToken,
+	isUserToken,
+	reportClaimsAudit,
+} from "./jwt";
 import type { JWTPayload } from "./types";
 
 const basePayload = {
@@ -49,5 +54,34 @@ describe("OAuth client token detection", () => {
 				email: "owner@example.com",
 			}),
 		).toBe(true);
+	});
+});
+
+describe("reportClaimsAudit", () => {
+	it("logs each flagged finding once an hour and never a clean token", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const audit = { surface: "api:example", expected: ["P_example"] };
+		const clean = computeClaimsAudit(
+			audit,
+			{ iss: "P_example", aud: "P_example" },
+			"P_example",
+		);
+		const flagged = computeClaimsAudit(
+			audit,
+			{ iss: "https://issuer.example" },
+			"P_example",
+		);
+
+		reportClaimsAudit(clean, 0);
+		reportClaimsAudit(flagged, 0);
+		reportClaimsAudit(flagged, 1000);
+		reportClaimsAudit(flagged, 2000);
+		reportClaimsAudit(flagged, 60 * 60 * 1000);
+
+		expect(warn.mock.calls.map(([event]) => event)).toMatchObject([
+			{ surface: "api:example", wouldReject: true, repeats: 0 },
+			{ surface: "api:example", wouldReject: true, repeats: 2 },
+		]);
+		warn.mockRestore();
 	});
 });
