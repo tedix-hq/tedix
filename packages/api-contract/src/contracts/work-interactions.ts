@@ -127,7 +127,7 @@ export const workInteractionsContract = oc
 			.route({
 				method: "GET",
 				path: "/cli-inbox",
-				summary: "Bounded CLI request (interaction) inbox",
+				summary: "List open requests addressed to you",
 				description:
 					"List readable requests addressed to you, including requests routed to your lead agent if you are its owner. Use request.id from a returned row to read the full request.",
 			})

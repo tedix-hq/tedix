@@ -18,7 +18,7 @@ export const workItemCliProcedures = {
 		.route({
 			method: "GET",
 			path: "/cli/listCliProjection",
-			summary: "Bounded CLI listCliProjection",
+			summary: "List Work Items for the CLI board",
 		})
 		.input(ListWorkCliProjectionInputSchema)
 		.output(ListWorkCliProjectionResultSchema),
@@ -26,7 +26,7 @@ export const workItemCliProcedures = {
 		.route({
 			method: "GET",
 			path: "/cli/getCheckpointProjection",
-			summary: "Bounded CLI getCheckpointProjection",
+			summary: "Read a Work Item’s disposition, project and organization",
 		})
 		.input(WorkCheckpointProjectionInputSchema)
 		.output(WorkCheckpointProjectionSchema),
@@ -34,7 +34,7 @@ export const workItemCliProcedures = {
 		.route({
 			method: "GET",
 			path: "/cli/listAttemptCliProjection",
-			summary: "Bounded CLI listAttemptCliProjection",
+			summary: "Read one page of attempts for a Work Item",
 		})
 		.input(WorkAttemptCliProjectionInputSchema)
 		.output(ListWorkAttemptCliProjectionResultSchema),
@@ -42,7 +42,7 @@ export const workItemCliProcedures = {
 		.route({
 			method: "GET",
 			path: "/cli/listEvidenceCliProjection",
-			summary: "Bounded CLI listEvidenceCliProjection",
+			summary: "Read one page of evidence for a Work Item",
 		})
 		.input(WorkCliLedgerInputSchema)
 		.output(ListWorkEvidenceCliProjectionResultSchema),
@@ -50,7 +50,7 @@ export const workItemCliProcedures = {
 		.route({
 			method: "GET",
 			path: "/cli/listEventCliProjection",
-			summary: "Bounded CLI listEventCliProjection",
+			summary: "Read a Work Item’s events after a sequence number",
 		})
 		.input(WorkCliEventInputSchema)
 		.output(ListWorkEventCliProjectionResultSchema),
