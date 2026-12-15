@@ -17,6 +17,33 @@ test("Work comment refuses text given twice", () => {
 	]);
 });
 
+test("--paths and --hours are only valid with who", () => {
+	const only = "--paths and --hours are only valid with who";
+	expect(() =>
+		parseOptions(["-w", "connect", "work", "list", "--paths", "a"]),
+	).toThrow(only);
+	expect(() =>
+		parseOptions([
+			"-w",
+			"connect",
+			"work",
+			"claim-files",
+			"id",
+			"--hours",
+			"3",
+		]),
+	).toThrow(only);
+	const { options } = parseOptions(["who", "--hours", "48", "--paths", "a,b"]);
+	expect(options.whoHours).toBe("48");
+	expect(options.whoPaths).toBe("a,b");
+});
+
+test("who rejects a non-positive or non-numeric --hours", () => {
+	for (const hours of ["abc", "0", "-3", "1e3", ""]) {
+		expect(() => parseOptions(["who", "--hours", hours])).toThrow("--hours");
+	}
+});
+
 test("Work help shows the requested verb's section when available", () => {
 	const help = (...args: string[]) => {
 		const { command, options } = parseOptions([

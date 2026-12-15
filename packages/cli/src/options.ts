@@ -582,6 +582,16 @@ export function parseOptions(argv: string[]): {
 		throw new Error("--edit and --delete are only valid with work comment");
 	}
 
+	if (
+		(options.whoPaths !== undefined || options.whoHours !== undefined) &&
+		command !== "who"
+	) {
+		throw new Error("--paths and --hours are only valid with who");
+	}
+	if (options.whoHours !== undefined) {
+		readPositiveNumberOption("--hours", options.whoHours);
+	}
+
 	if (commentText !== undefined) {
 		if (
 			command !== "work" ||

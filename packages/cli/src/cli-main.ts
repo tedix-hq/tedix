@@ -201,14 +201,13 @@ export async function runGatewayCommand() {
 	// with something true to say before one exists. It calls no gateway: the
 	// answer comes from the git history already on the caller's disk.
 	if (command === "who") {
-		const hours = Number(options.whoHours);
 		process.exitCode = await runWhoCommand({
 			paths: (options.whoPaths ?? "")
 				.split(",")
 				.map((entry) => entry.trim())
 				.filter(Boolean),
-			// A nonsense window must not silently widen to everything.
-			hours: Number.isFinite(hours) && hours > 0 ? hours : 24,
+			// parseOptions already rejected a non-positive or non-numeric window.
+			hours: options.whoHours === undefined ? 24 : Number(options.whoHours),
 			json: options.json ?? false,
 		});
 		return;
