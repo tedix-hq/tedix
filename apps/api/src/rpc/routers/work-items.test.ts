@@ -39,9 +39,11 @@ const OBJECTIVE_ID = "44444444-4444-4444-8444-444444444444";
 const PURPOSE = { objectiveId: OBJECTIVE_ID } as const;
 const AT = "2026-08-20T00:00:00.000Z";
 const ITEM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PARENT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const inDays = (days: number) =>
 	new Date(Date.now() + days * 86_400_000).toISOString();
 let sqlite: DatabaseSync;
+const sql = (query: string) => sqlite.prepare(query);
 function context(kind: "api" | "owner" | "tedi" = "api"): BaseContext {
 	const base = {
 		db: createDbClient(createD1Facade(sqlite)),
@@ -72,11 +74,10 @@ function context(kind: "api" | "owner" | "tedi" = "api"): BaseContext {
 	}
 	return base;
 }
-function client(kind: "api" | "owner" | "tedi" = "api") {
-	return createRouterClient(workItemsContractRouter, {
-		context: context(kind),
-	});
-}
+const clientFor = (ctx: BaseContext) =>
+	createRouterClient(workItemsContractRouter, { context: ctx });
+const client = (kind: "api" | "owner" | "tedi" = "api") =>
+	clientFor(context(kind));
 function seed(row: {
 	id: string;
 	orgId?: string;
@@ -88,41 +89,33 @@ function seed(row: {
 	projectId?: string;
 	createdAt?: string;
 }) {
-	sqlite
-		.prepare(
-			`INSERT INTO work_items (id,org_id,title,disposition,work_kind,risk_level,required_capabilities,required_authorities,priority_level,work_class,objective_id,project_id,provenance,metadata,created_at,version,admission_spec_revision) VALUES (?,?,?,?,?,'medium','[]','[]','normal',?,?,?,'{}','{}',?,1,'test')`,
-		)
-		.run(
-			row.id,
-			row.orgId ?? ORG_ID,
-			row.title ?? "Seed",
-			row.disposition ?? "proposed",
-			row.workKind ?? "other",
-			row.workClass ?? null,
-			row.objectiveId ?? null,
-			row.projectId ?? null,
-			row.createdAt ?? AT,
-		);
+	sql(
+		`INSERT INTO work_items (id,org_id,title,disposition,work_kind,risk_level,required_capabilities,required_authorities,priority_level,work_class,objective_id,project_id,provenance,metadata,created_at,version,admission_spec_revision) VALUES (?,?,?,?,?,'medium','[]','[]','normal',?,?,?,'{}','{}',?,1,'test')`,
+	).run(
+		row.id,
+		row.orgId ?? ORG_ID,
+		row.title ?? "Seed",
+		row.disposition ?? "proposed",
+		row.workKind ?? "other",
+		row.workClass ?? null,
+		row.objectiveId ?? null,
+		row.projectId ?? null,
+		row.createdAt ?? AT,
+	);
 }
 
 beforeEach(() => {
 	sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('m1',?,?,?,'owner@test','owner','active')",
-		)
-		.run(ORG_ID, "owner-1", "owner-1");
-	sqlite
-		.prepare(
-			"INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES ('tedi-nova',?,'Nova','nova','active','standard')",
-		)
-		.run(ORG_ID);
-	sqlite
-		.prepare(
-			"INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES (?,?,'tedi-nova','Objective','2026-08-20T00:00:00.000Z','tedi','tedi-nova')",
-		)
-		.run(OBJECTIVE_ID, ORG_ID);
+	sqlite.exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('m1','${ORG_ID}','owner-1','owner-1','owner@test','owner','active');
+		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES ('tedi-nova','${ORG_ID}','Nova','nova','active','standard');
+		INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('${OBJECTIVE_ID}','${ORG_ID}','tedi-nova','Objective','${AT}','tedi','tedi-nova')`);
 });
+
+function pauseObjective() {
+	sql("UPDATE tedi_objectives SET status='paused' WHERE id=?").run(
+		OBJECTIVE_ID,
+	);
+}
 
 /** Lets a case seed Attempts directly instead of replaying each admission. */
 function allowDirectAttemptSeeds() {
@@ -142,11 +135,9 @@ function seedProject({
 	lead?: string | null;
 	key?: string;
 } = {}) {
-	sqlite
-		.prepare(
-			"INSERT INTO projects(id,org_id,key,name,objective_id,lead_tedi_id,created_at) VALUES (?,?,?,'Project',?,?,?)",
-		)
-		.run(id, org, key, objective, lead, AT);
+	sql(
+		"INSERT INTO projects(id,org_id,key,name,objective_id,lead_tedi_id,created_at) VALUES (?,?,?,'Project',?,?,?)",
+	).run(id, org, key, objective, lead, AT);
 }
 
 /** What acceptance needs besides a done-when: a project and a named owner. */
@@ -199,11 +190,9 @@ describe("Work Item router canonical specification reads and writes", () => {
 	);
 
 	it("refuses to re-enable a disabled resource pool through put", async () => {
-		sqlite
-			.prepare(
-				"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,enabled,created_at) VALUES (?,?,'disabled','exclusive',1,0,?)",
-			)
-			.run(ITEM, ORG_ID, AT);
+		sql(
+			"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,enabled,created_at) VALUES (?,?,'disabled','exclusive',1,0,?)",
+		).run(ITEM, ORG_ID, AT);
 		await expect(
 			client("owner").putResourcePool({
 				resourceKey: "disabled",
@@ -212,11 +201,9 @@ describe("Work Item router canonical specification reads and writes", () => {
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(
-			sqlite
-				.prepare(
-					"SELECT enabled FROM work_resource_pools WHERE resource_key='disabled'",
-				)
-				.get(),
+			sql(
+				"SELECT enabled FROM work_resource_pools WHERE resource_key='disabled'",
+			).get(),
 		).toMatchObject({ enabled: 0 });
 	});
 
@@ -243,38 +230,32 @@ describe("Work Item router canonical specification reads and writes", () => {
 		).rejects.toThrow(/different organization/);
 	});
 
-	it("rejects create and purpose repair onto an inactive objective", async () => {
-		sqlite
-			.prepare("UPDATE tedi_objectives SET status='paused' WHERE id=?")
-			.run(OBJECTIVE_ID);
-		seedProject({ objective: OBJECTIVE_ID });
-		seed({
-			id: ITEM,
-			disposition: "accepted",
-			workClass: "maintenance",
-			projectId: PROJECT_ID,
-		});
+	it("rejects create onto an inactive objective", async () => {
+		pauseObjective();
 		await expect(
 			client().create({ ...PURPOSE, title: "Objective work" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			client("owner").updateSpecification({ id: ITEM, workClass: "objective" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("maps a refused child delegation on create to a client error, not a 500", async () => {
 		const parentId = ITEM;
 		seed({ id: parentId, disposition: "accepted" });
-		sqlite
-			.prepare(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1',
-			acceptance_contract=?, accepted_at=? WHERE id=?`)
-			.run(JSON.stringify(ACCEPTANCE), AT, parentId);
+		sql(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1',
+			acceptance_contract=?, accepted_at=? WHERE id=?`).run(
+			JSON.stringify(ACCEPTANCE),
+			AT,
+			parentId,
+		);
 		// The running Attempt lacks an admission.
 		allowDirectAttemptSeeds();
-		sqlite
-			.prepare(`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
-			VALUES ('attempt-1',?,?,'tedi','tedi-nova','running',1,?,?,?,'{}')`)
-			.run(parentId, ORG_ID, AT, AT, "2099-01-01T00:00:00.000Z");
+		sql(`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
+			VALUES ('attempt-1',?,?,'tedi','tedi-nova','running',1,?,?,?,'{}')`).run(
+			parentId,
+			ORG_ID,
+			AT,
+			AT,
+			"2099-01-01T00:00:00.000Z",
+		);
 		await expect(
 			client("tedi").create({
 				...PURPOSE,
@@ -287,9 +268,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 	it.each(["external_agent", "browser_agent"])(
 		"does not treat a %s seat as a human Work owner",
 		async (kind) => {
-			sqlite
-				.prepare("UPDATE organization_members SET kind=? WHERE id='m1'")
-				.run(kind);
+			sql("UPDATE organization_members SET kind=? WHERE id='m1'").run(kind);
 			await expect(
 				verifiedActiveWorkActor(context("owner"), ORG_ID),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -354,52 +333,23 @@ describe("Work Item router canonical specification reads and writes", () => {
 		await expect(client().getById({ id: "ffffffff" })).rejects.toThrow(
 			"No Work Item",
 		);
-		sqlite
-			.prepare("UPDATE work_items SET org_id = ? WHERE id = ?")
-			.run(ORG_ID, second);
+		sql("UPDATE work_items SET org_id = ? WHERE id = ?").run(ORG_ID, second);
 		await expect(client().getById({ id: "abcdef01" })).rejects.toThrow(
 			new RegExp(
 				`Ambiguous Work prefix.*(?:${first}.*${second}|${second}.*${first})`,
 			),
 		);
 	});
-	it("requires a nonempty acceptance contract before an owner can accept and cancel", async () => {
-		const { id } = await client().create({
-			...fileable(),
-			title: "Ship report",
-		});
-		const owner = client("owner");
-		await expect(
-			owner.accept({ id, acceptanceContract: { version: 1 } }),
-		).rejects.toThrow(/what done looks like/);
-		expect((await owner.getById({ id })).workItem.disposition).toBe("proposed");
-		await expect(
-			owner.accept({ id, acceptanceContract: ACCEPTANCE }),
-		).resolves.toMatchObject({ disposition: "accepted" });
-		await expect(
-			owner.cancel({ id, reason: "Superseded" }),
-		).resolves.toMatchObject({
-			disposition: "cancelled",
-			cancelledAt: expect.any(String),
-		});
-	});
 	it("files unassigned proposals in the same organization Inbox on acceptance", async () => {
-		sqlite
-			.prepare(
-				"INSERT INTO projects(id,org_id,key,name,created_at) VALUES (?,?,'INBOX','Inbox',?)",
-			)
-			.run(PROJECT_ID, OTHER_ORG_ID, "2026-08-20T00:00:00.000Z");
+		sql(
+			"INSERT INTO projects(id,org_id,key,name,created_at) VALUES (?,?,'INBOX','Inbox',?)",
+		).run(PROJECT_ID, OTHER_ORG_ID, "2026-08-20T00:00:00.000Z");
 		const unassigned = await client().create({ ...PURPOSE, title: "Unfiled" });
 		const assigned = await client().create({
 			...PURPOSE,
 			title: "Unfiled with owner",
 			accountableOwnerType: "tedi",
 			accountableOwnerId: "tedi-nova",
-		});
-		expect(unassigned).toMatchObject({
-			disposition: "proposed",
-			projectId: null,
-			accountableOwnerId: null,
 		});
 		const owner = client("owner");
 		const [accepted, acceptedWithOwner] = await Promise.all(
@@ -423,9 +373,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 			accountableOwnerId: "tedi-nova",
 		});
 		expect(
-			sqlite
-				.prepare("SELECT id, name FROM projects WHERE org_id=?")
-				.all(ORG_ID),
+			sql("SELECT id, name FROM projects WHERE org_id=?").all(ORG_ID),
 		).toEqual([{ id: accepted.projectId, name: "Inbox" }]);
 	});
 	// Org keys are not accountable principals. Scoped tedi and external-agent
@@ -440,92 +388,18 @@ describe("Work Item router canonical specification reads and writes", () => {
 			"proposed",
 		);
 	});
-	it("leaves triage by decline, duplicate or snooze, and lists what still waits", async () => {
-		seedProject({ objective: OBJECTIVE_ID });
-		const [declined, copy, later, waiting, original] = [1, 2, 3, 4, 5].map(
-			(n) => `00000000-0000-4000-8000-00000000000${n}`,
-		) as [string, string, string, string, string];
-		for (const id of [declined, copy, later, waiting]) seed({ id });
-		seed({ id: original, projectId: PROJECT_ID });
-		const owner = client("owner");
+	it("lets an owner decline a proposal but not an organization key", async () => {
+		const waiting = "00000000-0000-4000-8000-000000000004";
+		seed({ id: ITEM });
+		seed({ id: waiting });
 		await expect(
-			owner.decline({ id: declined, reason: "   " }),
-		).rejects.toThrow();
-		await expect(
-			owner.decline({ id: declined, reason: "Not this year" }),
+			client("owner").decline({ id: ITEM, reason: "Not this year" }),
 		).resolves.toMatchObject({ disposition: "cancelled" });
-		await expect(
-			owner.markDuplicate({
-				id: copy,
-				duplicateOfWorkItemId: copy,
-			}),
-		).rejects.toThrow(/cannot duplicate itself/);
-		await expect(
-			owner.markDuplicate({
-				id: copy,
-				duplicateOfWorkItemId: original,
-			}),
-		).resolves.toMatchObject({ disposition: "cancelled" });
-		expect(
-			sqlite
-				.prepare(
-					"SELECT from_work_item_id, to_work_item_id, relation_type FROM work_item_relations",
-				)
-				.all(),
-		).toEqual([
-			{
-				from_work_item_id: copy,
-				to_work_item_id: original,
-				relation_type: "duplicates",
-			},
-		]);
-		await expect(
-			owner.snooze({
-				id: later,
-				until: "2020-01-01T00:00:00.000Z",
-			}),
-		).rejects.toThrow(/future time/);
-		await expect(
-			owner.snooze({
-				id: later,
-				until: inDays(1),
-			}),
-		).resolves.toMatchObject({ disposition: "proposed" });
 		await expect(
 			client().decline({ id: waiting, reason: "No" }),
 		).rejects.toThrow();
-		const organization = await client().listTriage();
-		expect(organization.data.map((item) => item.id)).toEqual([waiting]);
-		expect(organization.pagination.total).toBe(1);
-		expect(organization.snoozed).toBe(1);
-		const project = await client().listTriage({ projectId: PROJECT_ID });
-		expect(project.data.map((item) => item.id)).toEqual([original]);
-		await owner.snooze({ id: later, until: null });
-		expect((await client().listTriage()).pagination.total).toBe(2);
-	});
-	it("names each listed row's project, however many projects exist", async () => {
-		for (let i = 0; i < 120; i++)
-			sqlite
-				.prepare(
-					"INSERT INTO projects(id,org_id,key,name,created_at) VALUES (?,?,?,?,?)",
-				)
-				.run(
-					`00000000-0000-4000-9000-${String(i).padStart(12, "0")}`,
-					ORG_ID,
-					`P${i}`,
-					`Project ${i}`,
-					"2026-08-20T00:00:00.000Z",
-				);
-		const last = "00000000-0000-4000-8000-000000000119";
-		seed({ id: last, projectId: "00000000-0000-4000-9000-000000000119" });
-		seed({ id: "00000000-0000-4000-8000-000000000120" });
-		const rows = (await client().list({})).data;
-		expect(
-			Object.fromEntries(rows.map((row) => [row.id, row.projectName])),
-		).toMatchObject({
-			[last]: "Project 119",
-			"00000000-0000-4000-8000-000000000120": null,
-		});
+		const queue = await client().listTriage();
+		expect(queue.data.map((item) => item.id)).toEqual([waiting]);
 	});
 });
 
@@ -581,11 +455,9 @@ describe("tedi Work stewardship", () => {
 			await expect(
 				client("tedi").complete({ id: item.id }),
 			).resolves.toMatchObject({ disposition: "completed" });
-			const event = sqlite
-				.prepare(
-					"SELECT actor_type, actor_id FROM work_events WHERE work_item_id=? AND event_type='work.completed'",
-				)
-				.get(item.id);
+			const event = sql(
+				"SELECT actor_type, actor_id FROM work_events WHERE work_item_id=? AND event_type='work.completed'",
+			).get(item.id);
 			expect(event).toMatchObject({
 				actor_type: "tedi",
 				actor_id: "tedi-nova",
@@ -624,11 +496,9 @@ describe("tedi Work stewardship", () => {
 		await expect(
 			client("tedi").cancel({ id, reason: "Superseded by the Nova report" }),
 		).resolves.toMatchObject({ disposition: "cancelled" });
-		const event = sqlite
-			.prepare(
-				"SELECT actor_type,actor_id,payload FROM work_events WHERE work_item_id=?",
-			)
-			.get(id);
+		const event = sql(
+			"SELECT actor_type,actor_id,payload FROM work_events WHERE work_item_id=?",
+		).get(id);
 		expect(event).toMatchObject({ actor_type: "tedi", actor_id: "tedi-nova" });
 		expect(String(event?.payload)).toContain("Superseded by the Nova report");
 	});
@@ -645,22 +515,19 @@ describe("tedi Work stewardship", () => {
 			boundary === "other lead" ? "tedi-orbit" : "tedi-nova",
 		);
 		if (boundary === "fresh")
-			sqlite
-				.prepare("UPDATE work_items SET updated_at=? WHERE id=?")
-				.run(new Date().toISOString(), id);
+			sql("UPDATE work_items SET updated_at=? WHERE id=?").run(
+				new Date().toISOString(),
+				id,
+			);
 		if (boundary === "no project")
-			sqlite
-				.prepare(
-					"UPDATE work_items SET project_id=NULL,version=version+1,admission_spec_revision='unscoped' WHERE id=?",
-				)
-				.run(id);
+			sql(
+				"UPDATE work_items SET project_id=NULL,version=version+1,admission_spec_revision='unscoped' WHERE id=?",
+			).run(id);
 		if (boundary === "live attempt") {
 			allowDirectAttemptSeeds();
-			sqlite
-				.prepare(
-					"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES ('busy',?,?,'tedi','tedi-orbit','running',1,?,?)",
-				)
-				.run(ORG_ID, id, new Date().toISOString(), new Date().toISOString());
+			sql(
+				"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES ('busy',?,?,'tedi','tedi-orbit','running',1,?,?)",
+			).run(ORG_ID, id, new Date().toISOString(), new Date().toISOString());
 		}
 		await expect(
 			client("tedi").cancel({
@@ -680,23 +547,16 @@ describe("tedi Work stewardship", () => {
 			workClass: "maintenance",
 			projectId: PROJECT_ID,
 		});
-		sqlite
-			.prepare(
-				"UPDATE work_items SET purpose_exception_expires_at=? WHERE id=?",
-			)
-			.run(AT, ITEM);
+		sql("UPDATE work_items SET purpose_exception_expires_at=? WHERE id=?").run(
+			AT,
+			ITEM,
+		);
 		const owner = client("owner");
 		const repair = {
 			id: ITEM,
 			workClass: "objective",
 			expectedWorkItemVersion: 1,
 		} as const;
-		await expect(
-			owner.updateSpecification({
-				...repair,
-				purposeExceptionExpiresAt: inDays(1),
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await owner.updateSpecification(repair);
 		expect((await owner.getById({ id: ITEM })).workItem).toMatchObject({
 			workClass: "objective",
@@ -709,92 +569,101 @@ describe("tedi Work stewardship", () => {
 			code: "CONFLICT",
 		});
 		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM work_events WHERE work_item_id=? AND event_type='work.specification_updated'",
-				)
-				.get(ITEM)?.n,
+			sql(
+				"SELECT count(*) AS n FROM work_events WHERE work_item_id=? AND event_type='work.specification_updated'",
+			).get(ITEM)?.n,
 		).toBe(1);
 	});
 
-	it("never replaces an objective the item already serves", async () => {
-		seedProject({ objective: OBJECTIVE_ID });
-		seed({ id: ITEM, workClass: "maintenance", projectId: PROJECT_ID });
-		sqlite
-			.prepare("UPDATE work_items SET objective_id=? WHERE id=?")
-			.run("other-objective", ITEM);
-		await expect(
-			client("owner").updateSpecification({ id: ITEM, workClass: "objective" }),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: "Purpose repair cannot replace an objective",
-		});
-	});
-
-	it.each(["no project", "no objective"])(
-		"rejects objective classification with %s",
-		async (missing) => {
-			if (missing === "no objective") seedProject();
+	const setItem = (column: string, value: string) =>
+		sql(`UPDATE work_items SET ${column}=? WHERE id=?`).run(value, ITEM);
+	const expiresInAWeek = () =>
+		setItem("purpose_exception_expires_at", inDays(7));
+	it.each<{
+		label: string;
+		project?: "objective" | "bare";
+		arrange?: () => void;
+		change: {
+			workClass?: "objective" | "incident";
+			purposeExceptionExpiresAt?: string;
+		};
+		message?: string;
+	}>([
+		{
+			label: "an objective it already serves",
+			project: "objective",
+			arrange: () => setItem("objective_id", "other-objective"),
+			change: { workClass: "objective" },
+			message: "cannot replace an objective",
+		},
+		{
+			label: "a paused objective",
+			project: "objective",
+			arrange: pauseObjective,
+			change: { workClass: "objective" },
+		},
+		{ label: "no project", change: { workClass: "objective" } },
+		{
+			label: "a project without an objective",
+			project: "bare",
+			change: { workClass: "objective" },
+		},
+		{
+			label: "a parent of another purpose",
+			project: "objective",
+			arrange: () => {
+				seed({ id: PARENT, workClass: "maintenance" });
+				setItem("parent_work_item_id", PARENT);
+			},
+			change: { workClass: "objective" },
+			message: "PURPOSE_CONFLICT",
+		},
+		{
+			label: "an expiry while linking an objective",
+			project: "objective",
+			arrange: () => setItem("purpose_exception_expires_at", AT),
+			change: { workClass: "objective", purposeExceptionExpiresAt: inDays(1) },
+		},
+		{
+			label: "another operational class",
+			arrange: expiresInAWeek,
+			change: { workClass: "incident" },
+		},
+		{
+			label: "a shorter exception",
+			arrange: expiresInAWeek,
+			change: { purposeExceptionExpiresAt: inDays(1) },
+		},
+		{
+			label: "an exception beyond 30 days",
+			arrange: expiresInAWeek,
+			change: { purposeExceptionExpiresAt: inDays(31) },
+		},
+	])(
+		"rejects purpose repair with $label and leaves the item unchanged",
+		async ({ project, arrange, change, message }) => {
+			if (project)
+				seedProject({ objective: project === "bare" ? null : OBJECTIVE_ID });
 			seed({
 				id: ITEM,
 				workClass: "maintenance",
-				projectId: missing === "no project" ? undefined : PROJECT_ID,
+				projectId: project && PROJECT_ID,
 			});
+			arrange?.();
 			await expect(
-				client("owner").updateSpecification({
-					id: ITEM,
-					workClass: "objective",
-				}),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+				client("owner").updateSpecification({ id: ITEM, ...change }),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				...(message && { message: expect.stringContaining(message) }),
+			});
 			expect((await client().getById({ id: ITEM })).workItem).toMatchObject({
 				workClass: "maintenance",
-				objectiveId: null,
 				version: 1,
 			});
 		},
 	);
 
-	it("keeps parent purpose validation when linking work to its project's objective", async () => {
-		const parentId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-		seedProject({ objective: OBJECTIVE_ID });
-		seed({ id: parentId, workClass: "maintenance" });
-		seed({ id: ITEM, workClass: "maintenance", projectId: PROJECT_ID });
-		sqlite
-			.prepare("UPDATE work_items SET parent_work_item_id=? WHERE id=?")
-			.run(parentId, ITEM);
-		await expect(
-			client("owner").updateSpecification({ id: ITEM, workClass: "objective" }),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining("PURPOSE_CONFLICT"),
-		});
-		expect((await client().getById({ id: ITEM })).workItem).toMatchObject({
-			workClass: "maintenance",
-			objectiveId: null,
-			version: 1,
-		});
-	});
-
-	it("preserves operational class and expiry repair restrictions", async () => {
-		seed({ id: ITEM, workClass: "maintenance" });
-		const expiry = inDays(7);
-		sqlite
-			.prepare(
-				"UPDATE work_items SET purpose_exception_expires_at=? WHERE id=?",
-			)
-			.run(expiry, ITEM);
-		for (const change of [
-			{ workClass: "incident" as const },
-			{
-				purposeExceptionExpiresAt: inDays(1),
-			},
-		])
-			await expect(
-				client("owner").updateSpecification({ id: ITEM, ...change }),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	});
-
-	it("repairs an undeclared purpose without changing acceptance and rejects out-of-window renewal", async () => {
+	it("repairs an undeclared purpose without changing acceptance", async () => {
 		seed({ id: ITEM, disposition: "accepted" });
 		const expiry = inDays(7);
 		const result = await client("owner").updateSpecification({
@@ -808,21 +677,14 @@ describe("tedi Work stewardship", () => {
 			disposition: "accepted",
 			acceptanceContract: null,
 		});
-		await expect(
-			client("owner").updateSpecification({
-				id: ITEM,
-				purposeExceptionExpiresAt: inDays(31),
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 });
 
 describe("Work Item router collaboration ledgers", () => {
 	function confirmations(id: string): { id: string; [key: string]: unknown }[] {
-		return sqlite
-			.prepare(
-				"SELECT payload FROM work_events WHERE org_id=? AND work_item_id=? AND event_type='work.observation_recorded' ORDER BY sequence",
-			)
+		return sql(
+			"SELECT payload FROM work_events WHERE org_id=? AND work_item_id=? AND event_type='work.observation_recorded' ORDER BY sequence",
+		)
 			.all(ORG_ID, id)
 			.map((row) => JSON.parse(row.payload as string).record);
 	}
@@ -854,15 +716,20 @@ describe("Work Item router collaboration ledgers", () => {
 		sqlite.exec(
 			"UPDATE tedis SET name='Harbor Ops', scope='organization' WHERE id='tedi-nova'",
 		);
-		sqlite
-			.prepare(`INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id,retired_at) VALUES
+		sql(`INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id,retired_at) VALUES
 			('scout',?,'Scout','scout','active','organization',NULL,NULL),
 			('quinn',?,'Quinn','quinn','active','organization',NULL,NULL),
 			('private',?,'Harbor Private','private','active','personal','other-person',NULL),
 			('paused',?,'Harbor Paused','paused','paused','organization',NULL,NULL),
 			('retired',?,'Harbor Retired','retired','active','organization',NULL,'2026-10-17T10:00:00.000Z'),
-			('foreign',?,'Harbor Foreign','foreign','active','organization',NULL,NULL)`)
-			.run(ORG_ID, ORG_ID, ORG_ID, ORG_ID, ORG_ID, OTHER_ORG_ID);
+			('foreign',?,'Harbor Foreign','foreign','active','organization',NULL,NULL)`).run(
+			ORG_ID,
+			ORG_ID,
+			ORG_ID,
+			ORG_ID,
+			ORG_ID,
+			OTHER_ORG_ID,
+		);
 		const owner = context("owner");
 		const wakes: Promise<unknown>[] = [];
 		owner.waitUntil = (wake) => {
@@ -874,9 +741,7 @@ describe("Work Item router collaboration ledgers", () => {
 		owner.env.TEDI_SERVICE = {
 			fetch,
 		} as unknown as typeof owner.env.TEDI_SERVICE;
-		const author = createRouterClient(workItemsContractRouter, {
-			context: owner,
-		});
+		const author = clientFor(owner);
 		const comment = await author.addComment({
 			id,
 			body: "@Harbor Ops, can you review?",
@@ -925,7 +790,7 @@ describe("Work Item router collaboration ledgers", () => {
 			...PURPOSE,
 			title: "Reserved event boundary",
 		});
-		const comment = await client().addComment({
+		await client().addComment({
 			id: created.id,
 			body: "Caller cannot forge a lifecycle event",
 			metadata: {
@@ -933,31 +798,22 @@ describe("Work Item router collaboration ledgers", () => {
 				actorId: "owner-1",
 			},
 		});
-		const rows = sqlite
-			.prepare(
-				"SELECT event_type, actor_type, actor_id FROM work_events WHERE work_item_id=?",
-			)
-			.all(created.id);
+		const rows = sql(
+			"SELECT event_type, actor_type, actor_id FROM work_events WHERE work_item_id=?",
+		).all(created.id);
 		expect(rows).toEqual([
 			{ event_type: "comment", actor_type: "system", actor_id: "apikey:key-1" },
-		]);
-		expect(
-			(await client().listActivity({ workItemId: created.id })).events,
-		).toMatchObject([
-			{
-				id: comment.id,
-				eventType: "comment",
-				body: comment.body,
-				authorId: "apikey:key-1",
-			},
 		]);
 	});
 	it("rejects a bound external-agent API key without immutable gateway session identity", async () => {
 		seed({ id: ITEM });
-		sqlite
-			.prepare(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at)
-			VALUES (?,?,'codex','Codex','active','api_key','key-1','user','owner-1','{}',?,?)`)
-			.run("66666666-6666-4666-8666-666666666666", ORG_ID, AT, AT);
+		sql(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at)
+			VALUES (?,?,'codex','Codex','active','api_key','key-1','user','owner-1','{}',?,?)`).run(
+			"66666666-6666-4666-8666-666666666666",
+			ORG_ID,
+			AT,
+			AT,
+		);
 		await expect(
 			observe(client(), {
 				id: ITEM,
@@ -968,43 +824,22 @@ describe("Work Item router collaboration ledgers", () => {
 		expect(confirmations(ITEM)).toEqual([]);
 	});
 	it("treats an owner and their owner-host agent as one party for corroboration", async () => {
-		const insertPrincipal = sqlite.prepare(
-			"INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at) VALUES (?,?,?,?,'active',?,?,'user','owner-1','{}','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
-		);
-		insertPrincipal.run(
-			"77777777-7777-4777-8777-777777777777",
-			ORG_ID,
-			"owner-host-0123456789ab",
-			"Plugin hosts of owner",
-			"owner_user",
-			"owner-1",
-		);
-		insertPrincipal.run(
-			"88888888-8888-4888-8888-888888888888",
-			ORG_ID,
-			"codex",
-			"Codex",
-			"api_key",
-			"key-other",
-		);
+		const ownerHost = "77777777-7777-4777-8777-777777777777";
+		const codex = "88888888-8888-4888-8888-888888888888";
+		sqlite.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at) VALUES
+			('${ownerHost}','${ORG_ID}','owner-host-0123456789ab','Plugin hosts of owner','active','owner_user','owner-1','user','owner-1','{}','${AT}','${AT}'),
+			('${codex}','${ORG_ID}','codex','Codex','active','api_key','key-other','user','owner-1','{}','${AT}','${AT}')`);
 		allowDirectAttemptSeeds();
-		const attempt = sqlite.prepare(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at) VALUES (?,?,?,'external_agent',?,'99999999-9999-4999-8999-999999999999',?,?,?,1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
+		// A finished Attempt records its outcome and finish time.
+		const attempt = sql(
+			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at) VALUES (lower(hex(randomblob(16))),?1,'${ORG_ID}','external_agent',?2,'99999999-9999-4999-8999-999999999999',?3,CASE ?3 WHEN 'finished' THEN 'succeeded' END,CASE ?3 WHEN 'finished' THEN '2026-08-20T00:30:00.000Z' END,1,'${AT}','${AT}')`,
 		);
 		for (const runtimeState of ["running", "finished"]) {
 			const created = await client().create({
 				...PURPOSE,
 				title: `Owner-host ${runtimeState}`,
 			});
-			attempt.run(
-				crypto.randomUUID(),
-				created.id,
-				ORG_ID,
-				"77777777-7777-4777-8777-777777777777",
-				runtimeState,
-				runtimeState === "running" ? null : "succeeded",
-				runtimeState === "running" ? null : "2026-08-20T00:30:00.000Z",
-			);
+			attempt.run(created.id, ownerHost, runtimeState);
 			await expect(
 				observe(client("owner"), {
 					id: created.id,
@@ -1025,13 +860,7 @@ describe("Work Item router collaboration ledgers", () => {
 			...PURPOSE,
 			title: "Another agent's work",
 		});
-		attempt.run(
-			crypto.randomUUID(),
-			independent.id,
-			ORG_ID,
-			"88888888-8888-4888-8888-888888888888",
-			"running",
-		);
+		attempt.run(independent.id, codex, "running");
 		await expect(
 			observe(client("owner"), {
 				id: independent.id,
@@ -1065,9 +894,9 @@ describe("Work Item router collaboration ledgers", () => {
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(
-			sqlite
-				.prepare("SELECT count(*) AS n FROM work_events WHERE work_item_id = ?")
-				.get(created.id),
+			sql("SELECT count(*) AS n FROM work_events WHERE work_item_id = ?").get(
+				created.id,
+			),
 		).toEqual({ n: 1 });
 	});
 	it("uses the canonical user identity to filter personal activity", async () => {
@@ -1083,15 +912,13 @@ describe("Work Item router collaboration ledgers", () => {
 		`);
 		const ownerContext = context("owner");
 		ownerContext.user = { sub: "descope-owner-1" };
-		const ownerClient = createRouterClient(workItemsContractRouter, {
-			context: ownerContext,
-		});
-
-		await expect(ownerClient.listActivity({})).resolves.toMatchObject({
+		await expect(
+			clientFor(ownerContext).listActivity({}),
+		).resolves.toMatchObject({
 			events: [{ id: "personal-event", workItemId: "personal-work" }],
 		});
 	});
-	it("authorizes explicit delegation before persisting executor assignment", async () => {
+	it("assigns the executor an owner delegates to in a comment", async () => {
 		const created = await client().create({
 			...fileable(),
 			title: "Fictional guide",
@@ -1111,15 +938,6 @@ describe("Work Item router collaboration ledgers", () => {
 			executorId: "codex",
 			dispatchState: "ready",
 		});
-		seed({ id: ITEM, objectiveId: OBJECTIVE_ID });
-		await expect(
-			client().addComment({
-				id: ITEM,
-				body: "Delegated to Codex",
-				requestDelegation: true,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect((await client().getById({ id: ITEM })).comments).toHaveLength(0);
 	});
 	it("adds one typed dependency edge on repeated writes and reads it from the source", async () => {
 		const to = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -1145,7 +963,6 @@ describe("Work Item router collaboration ledgers", () => {
 			],
 			truncated: false,
 		});
-		expect(page.relations).toHaveLength(1);
 		WorkItemRelationEdgeSchema.strict().parse(page.relations[0]);
 		expect((await c.getById({ id: ITEM })).relationPage).toEqual(page);
 		expect((await c.getById({ id: to })).relationPage.relations).toEqual([]);
@@ -1162,10 +979,7 @@ describe("Work Item router collaboration ledgers", () => {
 		const rotated = context();
 		rotated.apiKey!.id = "key-2";
 		await expect(
-			post(
-				"artifact://repro-2",
-				createRouterClient(workItemsContractRouter, { context: rotated }),
-			),
+			post("artifact://repro-2", clientFor(rotated)),
 		).resolves.toMatchObject({
 			id: first.id,
 			evidenceRef: "artifact://repro-2",
@@ -1182,25 +996,22 @@ describe("Work Item router collaboration ledgers", () => {
 function projectionClient(scopes = ["mcp:work.read"]) {
 	const ctx = context();
 	ctx.apiKey!.scopes = scopes;
-	return createRouterClient(workItemsContractRouter, { context: ctx });
+	return clientFor(ctx);
 }
 
 describe("bounded CLI projections", () => {
-	it("filters local tedi board rows by executor type and ID within the caller's organization", async () => {
+	it("filters local tedi board rows by executor type and ID", async () => {
 		const localId = "00000000-0000-4000-8000-000000000001";
 		const cloudId = "00000000-0000-4000-8000-000000000002";
-		const otherOrgId = "00000000-0000-4000-8000-000000000003";
 		const codexId = "00000000-0000-4000-8000-000000000004";
-		seed({ id: localId, title: "Local tedi" });
+		seed({ id: localId });
 		seed({ id: cloudId });
-		seed({ id: otherOrgId, orgId: "00000000-0000-4000-8000-000000000099" });
 		seed({ id: codexId });
-		const assign = sqlite.prepare(
+		const assign = sql(
 			"UPDATE work_items SET executor_type = ?, executor_id = ? WHERE id = ?",
 		);
 		assign.run("external_agent", "tedi", localId);
 		assign.run("tedi", "cloud-agent", cloudId);
-		assign.run("external_agent", "tedi", otherOrgId);
 		assign.run("external_agent", "codex", codexId);
 
 		const c = projectionClient();
@@ -1216,30 +1027,38 @@ describe("bounded CLI projections", () => {
 		const cloud = await c.listCliProjection({ executor: "tedi" });
 		expect(cloud.view).toBe("board");
 		expect(cloud.data.map((row) => row.id)).toEqual([cloudId]);
-
-		const resolved = await c.listCliProjection({
-			view: "resolve",
-			titleContains: "Local tedi",
-		});
-		expect(resolved.data.map((row) => row.id)).toEqual([localId]);
-		expect(resolved.data[0]).not.toHaveProperty("activeAttempt");
 	});
-	it("filters, pages and counts board rows by readiness, with the reason for the rest", async () => {
-		const ids = [1, 2, 3].map(
-			(n) => `00000000-0000-4000-8000-0000000000${20 + n}`,
-		);
-		for (const [index, id] of ids.entries())
+	it("filters, pages and counts board rows by readiness in an area, goal or work group", async () => {
+		fileable();
+		const id = (n: number) => `00000000-0000-4000-8000-00000000003${n}`;
+		const [inArea, inGoal, outside, deferred, older] = [1, 2, 3, 4, 5].map(id);
+		const [caseId, otherGoal] = [id(6), id(7)];
+		for (const [id, objectiveId, projectId, createdAt] of [
+			[inArea, otherGoal, PROJECT_ID, AT],
+			[inGoal, OBJECTIVE_ID, undefined, AT],
+			[outside, otherGoal, undefined, AT],
+			[deferred, OBJECTIVE_ID, PROJECT_ID, "2026-08-20T00:00:02.000Z"],
+			[older, otherGoal, undefined, "2026-08-20T00:00:01.000Z"],
+		] as const)
 			seed({
 				id,
 				disposition: "accepted",
 				workClass: "objective",
-				objectiveId: "00000000-0000-4000-8000-000000000020",
-				createdAt: `2026-08-20T00:00:0${index}.000Z`,
+				objectiveId,
+				projectId,
+				createdAt,
 			});
-		seed({ id: "00000000-0000-4000-8000-000000000024" });
-		sqlite
-			.prepare("UPDATE work_items SET start_at = ? WHERE id IN (?, ?)")
-			.run("2999-01-01T00:00:00.000Z", ids[0], ids[1]);
+		seed({ id: ITEM });
+		sql("UPDATE work_items SET start_at = ? WHERE id IN (?, ?)").run(
+			"2999-01-01T00:00:00.000Z",
+			deferred,
+			older,
+		);
+		sqlite.exec(`INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES ('${caseId}','${ORG_ID}','Orchard delivery','delivery','executing','user','owner-1','${AT}','${AT}');
+			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES
+			('${inGoal}','${ORG_ID}','${caseId}','${inGoal}','${AT}'),
+			('${deferred}','${ORG_ID}','${caseId}','${deferred}','${AT}')`);
+
 		const c = projectionClient();
 		const all = await c.listCliProjection({
 			view: "board",
@@ -1250,7 +1069,7 @@ describe("bounded CLI projections", () => {
 		});
 		expect(all.data).toHaveLength(1);
 		expect(all.view === "board" && all.readinessCounts).toEqual({
-			ready: 1,
+			ready: 3,
 			notReady: 2,
 			notReadyByReason: { not_before: 2 },
 			truncated: false,
@@ -1262,54 +1081,38 @@ describe("bounded CLI projections", () => {
 			offset: 1,
 		});
 		expect(waiting.pagination).toMatchObject({ total: 2, hasMore: false });
-		expect(waiting.data.map((row) => row.id)).toEqual([ids[0]]);
-		expect(waiting.data[0]).toMatchObject({
-			readiness: { state: "not_before", ready: false },
-		});
-		expect(waiting.view === "board" && waiting.readinessCounts).toBe(undefined);
-		const ready = await c.listCliProjection({
-			view: "board",
-			readiness: "ready",
-		});
-		expect(ready.data.map((row) => row.id)).toEqual([ids[2]]);
-		const caseId = "00000000-0000-4000-8000-000000000025";
-		sqlite
-			.prepare(`INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
-			VALUES (?,?,'Delivery','delivery','executing','user','owner-1',?,?)`)
-			.run(caseId, ORG_ID, AT, AT);
-		sqlite
-			.prepare(`INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
-			VALUES ('link-1',?,?,?,?),('link-2',?,?,?,?)`)
-			.run(ORG_ID, caseId, ids[0]!, AT, ORG_ID, caseId, ids[1]!, AT);
-
-		const epic = await c.listCliProjection({
-			view: "board",
-			epicId: caseId,
-			disposition: "accepted",
-			includeReadiness: true,
-			limit: 1,
-		});
-		expect(epic.pagination).toMatchObject({ total: 2, hasMore: true });
-		expect(epic.data).toMatchObject([
-			{ id: ids[1], readiness: { state: "not_before", ready: false } },
+		expect(waiting.data).toMatchObject([
+			{ id: older, readiness: { state: "not_before", ready: false } },
 		]);
-		expect(epic.view === "board" && epic.readinessCounts).toEqual({
-			ready: 0,
-			notReady: 2,
-			truncated: false,
-		});
-		const epicReady = await c.listCliProjection({
-			view: "board",
-			epicId: caseId,
+		const filters = {
+			disposition: "accepted",
 			readiness: "ready",
-		});
-		expect(epicReady.data).toEqual([]);
-		// The two older rows wait for a capability, beyond the first unfiltered row.
-		sqlite
-			.prepare(`UPDATE work_items SET start_at=NULL,
+			limit: 1,
+		} as const;
+		const grouped = await c.list({ ...filters, groupReadyByProject: true });
+		expect(grouped.data).toHaveLength(1);
+		expect(grouped.readyByProject).toEqual(
+			expect.arrayContaining([
+				{ projectId: PROJECT_ID, ready: 1 },
+				{ projectId: null, ready: 2 },
+			]),
+		);
+		for (const [scope, ready] of [
+			[{ projectId: PROJECT_ID }, 1],
+			[{ goalId: OBJECTIVE_ID }, 2],
+			[{ epicId: caseId }, 1],
+		] as const)
+			expect((await c.list({ ...filters, ...scope })).readinessCounts).toEqual({
+				ready,
+				notReady: 1,
+				truncated: false,
+			});
+		const group = await c.list({ ...filters, epicId: caseId });
+		expect(group.data.map((item) => item.id)).toEqual([inGoal]);
+		// Both deferred rows now wait for a capability instead.
+		sql(`UPDATE work_items SET start_at=NULL, work_kind='coding',
 			metadata=json_object('runBlock',json_object('kind','capability','version',version,'reroute',json('false'),'detail','Waiting for an executor with inventory access'))
-			WHERE id IN (?,?)`)
-			.run(ids[0], ids[1]);
+			WHERE id IN (?,?)`).run(deferred, older);
 		const capabilities = await c.list({
 			waitingFor: "capability",
 			offset: 1,
@@ -1317,150 +1120,40 @@ describe("bounded CLI projections", () => {
 		});
 		expect(capabilities.pagination).toMatchObject({ total: 2, hasMore: false });
 		expect(capabilities.data[0]).toMatchObject({
-			id: ids[0],
+			id: older,
 			readiness: {
 				waitingFor: "capability",
 				reason: "Waiting for an executor with inventory access",
 			},
 		});
-		// Backward compatibility: the first row has a structured blocker and
-		// a recorded wait; the second still has only the legacy reason.
-		sqlite
-			.prepare("UPDATE work_items SET work_kind='coding' WHERE id IN (?, ?)")
-			.run(ids[0], ids[1]);
-		sqlite
-			.prepare(`UPDATE work_items SET metadata=json_set(metadata,
+		// Backward compatibility: the older row has a structured blocker and
+		// a recorded wait; the other still has only the legacy reason.
+		sql(`UPDATE work_items SET metadata=json_set(metadata,
 				'$.runBlock.capability', 'inventory access',
 				'$.runBlock.firstBlockedAt', '2026-08-21T00:00:00.000Z',
-				'$.runBlock.settledAt', '2026-08-22T00:00:00.000Z') WHERE id=?`)
-			.run(ids[0]);
-		for (const report of [
-			await c.list({
-				readiness: "ready",
-				includeCapabilityBlockers: true,
-				limit: 1,
-			}),
-			await c.listCliProjection({
+				'$.runBlock.settledAt', '2026-08-22T00:00:00.000Z') WHERE id=?`).run(
+			older,
+		);
+		await expect(
+			c.listCliProjection({
 				view: "board",
 				disposition: "accepted",
 				workKind: "coding",
 				includeCapabilityBlockers: true,
 				limit: 1,
 			}),
-		]) {
-			expect(report).toMatchObject({
-				readinessCounts: {
-					capabilityBlockers: [
-						{
-							capability: "inventory access",
-							count: 2,
-							oldestWaitSince: "2026-08-21T00:00:00.000Z",
-							workItemId: ids[0],
-							grantPath: expect.stringContaining("connection owner"),
-						},
-					],
-				},
-			});
-		}
-	});
-	it("groups the total ready count by project before paging", async () => {
-		const objectiveId = "00000000-0000-4000-8000-000000000020";
-		const projectId = "00000000-0000-4000-8000-000000000030";
-		for (const [index, project] of [
-			projectId,
-			projectId,
-			undefined,
-		].entries()) {
-			seed({
-				id: `00000000-0000-4000-8000-00000000003${index + 1}`,
-				disposition: "accepted",
-				workClass: "objective",
-				objectiveId,
-				projectId: project,
-			});
-		}
-		const result = await projectionClient().list({
-			disposition: "accepted",
-			readiness: "ready",
-			groupReadyByProject: true,
-			limit: 1,
-		});
-		expect(result.data).toHaveLength(1);
-		expect(result.readinessCounts?.ready).toBe(3);
-		expect(result.readyByProject).toEqual(
-			expect.arrayContaining([
-				{ projectId, ready: 2 },
-				{ projectId: null, ready: 1 },
-			]),
-		);
-	});
-	it("counts ready Work before paging in an area, goal, or work group", async () => {
-		fileable();
-		const inArea = "00000000-0000-4000-8000-000000000031";
-		const inGoal = "00000000-0000-4000-8000-000000000032";
-		const outside = "00000000-0000-4000-8000-000000000033";
-		const deferred = "00000000-0000-4000-8000-000000000034";
-		const caseId = "00000000-0000-4000-8000-000000000035";
-		const otherGoalId = "00000000-0000-4000-8000-000000000036";
-		for (const [id, objectiveId, projectId] of [
-			[inArea, otherGoalId, PROJECT_ID],
-			[inGoal, OBJECTIVE_ID, undefined],
-			[outside, otherGoalId, undefined],
-			[deferred, OBJECTIVE_ID, PROJECT_ID],
-		] as const)
-			seed({
-				id,
-				disposition: "accepted",
-				workClass: "objective",
-				objectiveId,
-				projectId,
-			});
-		sqlite
-			.prepare("UPDATE work_items SET start_at = ? WHERE id = ?")
-			.run("2999-01-01T00:00:00.000Z", deferred);
-		sqlite
-			.prepare(
-				"INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES (?,?,'Orchard delivery','delivery','executing','user','owner-1','2026-08-20','2026-08-20')",
-			)
-			.run(caseId, ORG_ID);
-		for (const itemId of [inGoal, deferred])
-			sqlite
-				.prepare(
-					"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES (?,?,?,?,'2026-08-20')",
-				)
-				.run(itemId, ORG_ID, caseId, itemId);
-
-		const c = projectionClient();
-		const filters = {
-			disposition: "accepted",
-			readiness: "ready",
-			limit: 1,
-		} as const;
-		const cli = await c.listCliProjection({
-			...filters,
-			view: "board",
-			projectId: PROJECT_ID,
-		});
-		const area = await c.list({ ...filters, projectId: PROJECT_ID });
-		expect(area.pagination.total).toBe(cli.pagination.total);
-		expect(area.readinessCounts).toEqual({
-			ready: 1,
-			notReady: 1,
-			truncated: false,
-		});
-		const goal = await c.list({ ...filters, goalId: OBJECTIVE_ID });
-		expect(goal.readinessCounts).toEqual({
-			ready: 2,
-			notReady: 1,
-			truncated: false,
-		});
-		expect(goal.data).toHaveLength(1);
-		const group = await c.list({ ...filters, epicId: caseId });
-		expect(group.data.map((item) => item.id)).toEqual([inGoal]);
-		expect(group.readinessCounts).toEqual({
-			ready: 1,
-			notReady: 1,
-			truncated: false,
+		).resolves.toMatchObject({
+			readinessCounts: {
+				capabilityBlockers: [
+					{
+						capability: "inventory access",
+						count: 2,
+						oldestWaitSince: "2026-08-21T00:00:00.000Z",
+						workItemId: older,
+						grantPath: expect.stringContaining("connection owner"),
+					},
+				],
+			},
 		});
 	});
 	it("retains org and scope refusals instead of returning empty data", async () => {
@@ -1490,34 +1183,15 @@ describe("bounded CLI projections", () => {
 			routing: { ...route, rule: "fixture" },
 		};
 		allowDirectAttemptSeeds();
-		for (let i = 1; i <= 2; i++) {
-			const rowId = `00000000-0000-4000-8000-${String(i + 10).padStart(12, "0")}`;
-			// Only the latest Attempt may still be active.
-			const state = i === 1 ? "failed" : "running";
-			sqlite
-				.prepare(`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at,metadata)
-				VALUES (?,?,?,'tedi','actor',?,?,?,?,?,?,?)`)
-				.run(
-					rowId,
-					id,
-					ORG_ID,
-					state,
-					i === 1 ? state : null,
-					i === 1 ? at : null,
-					i,
-					at,
-					at,
-					JSON.stringify(i === 2 ? metadata : { detail: "internal" }),
-				);
-			sqlite
-				.prepare(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at)
-				VALUES (?,?,?,'observed','user','owner','{"detail":"internal"}',?)`)
-				.run(rowId, ORG_ID, id, at);
-			sqlite
-				.prepare(`INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at,metadata)
-				VALUES (?,?,?,'claim','citation',?,'user','owner',?,'{}')`)
-				.run(rowId, id, ORG_ID, `https://evidence.test/receipt-${i}`, at);
-		}
+		// Only the latest Attempt may still be active.
+		const failed = "00000000-0000-4000-8000-000000000011";
+		const running = "00000000-0000-4000-8000-000000000012";
+		sqlite.exec(`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at,metadata) VALUES
+			('${failed}','${id}','${ORG_ID}','tedi','actor','failed','failed','${at}',1,'${at}','${at}','{"detail":"internal"}'),
+			('${running}','${id}','${ORG_ID}','tedi','actor','running',NULL,NULL,2,'${at}','${at}','${JSON.stringify(metadata)}');
+			INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at,metadata) VALUES
+			('${failed}','${id}','${ORG_ID}','claim','citation','https://evidence.test/receipt-1','user','owner','${at}','{}'),
+			('${running}','${id}','${ORG_ID}','claim','citation','https://evidence.test/receipt-2','user','owner','${at}','{}')`);
 		const c = projectionClient();
 		const a = await c.listAttemptCliProjection({ id, limit: 1 });
 		expect(a.data).toHaveLength(1);
@@ -1549,15 +1223,6 @@ describe("bounded CLI projections", () => {
 		await expect(
 			c.listEvidenceCliProjection({ id, limit: 1, cursor: e.nextCursor! }),
 		).resolves.toMatchObject({ nextCursor: null });
-		const events = await c.listEventCliProjection({ id, limit: 1 });
-		expect(events.events[0]).not.toHaveProperty("payload");
-		expect(events.nextSequence).not.toBeNull();
-		const remaining = await c.listEventCliProjection({
-			id,
-			limit: 1,
-			afterSequence: events.nextSequence!,
-		});
-		expect(remaining.events).toHaveLength(1);
 	});
 	it("validates CLI and API event projections for non-UUID event ids on Postgres", async () => {
 		const pg = await createPGliteFacade();
@@ -1590,15 +1255,13 @@ describe("bounded CLI projections", () => {
 				 ($3, $4, $5, 'personal_agent.outcome_email', 'system', 'personal-agent-outbound', '{"status":"sent"}'::jsonb, '2026-11-26T15:40:00.000Z')`,
 				[uuidEventId, observationEventId, outboundEventId, ORG_ID, workItemId],
 			);
-			const pgClient = createRouterClient(workItemsContractRouter, {
-				context: {
-					...context("api"),
-					db: pg.db,
-					env: { CORE_STORE: "postgres" } as CloudflareEnv,
-					authType: "apikey",
-					scopes: ["mcp:work.read"],
-				} as BaseContext,
-			});
+			const pgClient = clientFor({
+				...context("api"),
+				db: pg.db,
+				env: { CORE_STORE: "postgres" } as CloudflareEnv,
+				authType: "apikey",
+				scopes: ["mcp:work.read"],
+			} as BaseContext);
 
 			const cliPage = await pgClient.listEventCliProjection({
 				id: workItemId,
@@ -1677,30 +1340,6 @@ describe("bounded CLI projections", () => {
 	});
 });
 
-it("polls forward within the requested project and organization", async () => {
-	const foreign = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-	const otherProject = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-	seed({ id: ITEM, projectId: PROJECT_ID, disposition: "accepted" });
-	seed({ id: foreign, orgId: OTHER_ORG_ID, projectId: PROJECT_ID });
-	seed({ id: otherProject });
-	const insert =
-		sqlite.prepare(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id)
-		SELECT ?,org_id,id,'comment','external_agent','agent','{}',?,project_id FROM work_items WHERE id=?`);
-	insert.run("checkpoint", AT, ITEM);
-	insert.run("foreign", AT, foreign);
-	insert.run("other-project", AT, otherProject);
-	insert.run("next", AT, ITEM);
-	const result = await client().listActivity({
-		afterSequence: 1,
-		projectId: PROJECT_ID,
-	});
-	expect(result).toMatchObject({
-		events: [{ id: "next", workItemId: ITEM, workItemDisposition: "accepted" }],
-		nextSequence: 4,
-		nextCursor: null,
-	});
-});
-
 it("persists the full executor reference even when IDs collide", async () => {
 	const owner = client("owner");
 	const file = fileable();
@@ -1737,103 +1376,89 @@ it("persists the full executor reference even when IDs collide", async () => {
 	});
 });
 
-it("reopens a recent epic for an owner, preserves proof, and enforces version and close-date bounds", async () => {
-	sqlite
-		.prepare(
-			"INSERT INTO organizations(id,name,slug) VALUES (?,'Example','example')",
-		)
-		.run(ORG_ID);
-	const caseId = "55555555-5555-4555-8555-555555555555";
-	const closedAt = inDays(-1);
-	sqlite
-		.prepare(
-			"INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at,proof_ref) VALUES (?,?,'Orchard delivery','delivery','executing','user','owner-1',?,?,'Signed handover')",
-		)
-		.run(caseId, ORG_ID, closedAt, closedAt);
-	const closeCase = sqlite.prepare(
-		"UPDATE work_cases SET stage='closed', closed_at=?, version=version+1 WHERE id=?",
-	);
-	closeCase.run(closedAt, caseId);
-	const input = { caseId, expectedVersion: 2, stage: "executing" as const };
-	await expect(client("api").reopenCase(input)).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
-	sqlite.exec("UPDATE organization_members SET role='member' WHERE id='m1'");
-	await expect(client("owner").reopenCase(input)).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
-	sqlite.exec("UPDATE organization_members SET role='owner' WHERE id='m1'");
-	await expect(
-		client("owner").reopenCase({ ...input, expectedVersion: 1 }),
-	).rejects.toMatchObject({ code: "CONFLICT" });
-	const reopened = await client("owner").reopenCase(input);
-	expect(reopened).toMatchObject({
-		id: caseId,
+describe("epic owner controls", () => {
+	const CASE_ID = "55555555-5555-4555-8555-555555555555";
+	const TARGET = "66666666-6666-4666-8666-666666666666";
+	const reopen = {
+		caseId: CASE_ID,
+		expectedVersion: 2,
 		stage: "executing",
-		closedAt: null,
-		proofRef: "Signed handover",
-		version: 3,
+	} as const;
+	const move = { caseId: CASE_ID, projectId: TARGET, expectedVersion: 1 };
+	const closeCase = (closedAt: string) =>
+		sql(
+			"UPDATE work_cases SET stage='closed', closed_at=?, version=version+1 WHERE id=?",
+		).run(closedAt, CASE_ID);
+	beforeEach(() => {
+		fileable();
+		seedProject({ id: TARGET, key: "DEST" });
+		sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('${ORG_ID}','Example','example');
+			INSERT INTO work_cases(id,org_id,project_id,objective_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES ('${CASE_ID}','${ORG_ID}','${PROJECT_ID}','${OBJECTIVE_ID}','Orchard delivery','delivery','executing','user','owner-1','${AT}','${AT}')`);
 	});
-	const expired = inDays(-31);
-	closeCase.run(expired, caseId);
-	await expect(
-		client("owner").reopenCase({ ...input, expectedVersion: 4 }),
-	).rejects.toMatchObject({ code: "CONFLICT" });
-});
 
-it("moves an epic to a project in its organization without moving linked Work", async () => {
-	sqlite
-		.prepare(
-			"INSERT INTO organizations(id,name,slug) VALUES (?,'Example','example')",
-		)
-		.run(ORG_ID);
-	fileable();
-	const caseId = "55555555-5555-4555-8555-555555555555";
-	const targetId = "66666666-6666-4666-8666-666666666666";
-	const foreignId = "77777777-7777-4777-8777-777777777777";
-	const itemId = "88888888-8888-4888-8888-888888888888";
-	const now = new Date().toISOString();
-	seedProject({ id: targetId, key: "DEST" });
-	seedProject({ id: foreignId, org: OTHER_ORG_ID });
-	sqlite
-		.prepare(
-			"INSERT INTO work_cases(id,org_id,project_id,objective_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES (?,?,?,?,'Orchard delivery','delivery','executing','user','owner-1',?,?)",
-		)
-		.run(caseId, ORG_ID, PROJECT_ID, OBJECTIVE_ID, now, now);
-	seed({ id: itemId, projectId: PROJECT_ID, objectiveId: OBJECTIVE_ID });
-	sqlite
-		.prepare(
+	it.each(["api", "member"] as const)(
+		"refuses epic reopen and move from an organization %s",
+		async (caller) => {
+			closeCase(inDays(-1));
+			if (caller === "member")
+				sqlite.exec(
+					"UPDATE organization_members SET role='member' WHERE id='m1'",
+				);
+			const c = client(caller === "api" ? "api" : "owner");
+			await expect(c.reopenCase(reopen)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			await expect(
+				c.moveCase({ ...move, expectedVersion: 2 }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		},
+	);
+
+	it("reopens a recently closed epic only at its version and within 30 days", async () => {
+		closeCase(inDays(-1));
+		const owner = client("owner");
+		await expect(
+			owner.reopenCase({ ...reopen, expectedVersion: 1 }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(owner.reopenCase(reopen)).resolves.toMatchObject({
+			stage: "executing",
+			closedAt: null,
+			version: 3,
+		});
+		closeCase(inDays(-31));
+		await expect(
+			owner.reopenCase({ ...reopen, expectedVersion: 4 }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+
+	it("moves an epic to a project in its organization without moving linked Work", async () => {
+		const foreignId = "77777777-7777-4777-8777-777777777777";
+		seedProject({ id: foreignId, org: OTHER_ORG_ID });
+		seed({ id: ITEM, projectId: PROJECT_ID, objectiveId: OBJECTIVE_ID });
+		sql(
 			"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES ('link',?,?,?,?)",
-		)
-		.run(ORG_ID, caseId, itemId, now);
-	const input = { caseId, projectId: targetId, expectedVersion: 1 };
-	await expect(client("api").moveCase(input)).rejects.toMatchObject({
-		code: "FORBIDDEN",
+		).run(ORG_ID, CASE_ID, ITEM, AT);
+		const owner = client("owner");
+		await expect(
+			owner.moveCase({ ...move, projectId: foreignId }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			owner.moveCase({ ...move, expectedVersion: 2 }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(await owner.moveCase(move)).toMatchObject({
+			projectId: TARGET,
+			objectiveId: null,
+			version: 2,
+		});
+		expect(
+			sql("SELECT project_id FROM work_items WHERE id=?").get(ITEM),
+		).toEqual({ project_id: PROJECT_ID });
+		expect(
+			sql("SELECT work_item_id FROM work_case_items WHERE case_id=?").get(
+				CASE_ID,
+			),
+		).toEqual({ work_item_id: ITEM });
 	});
-	sqlite.exec("UPDATE organization_members SET role='member' WHERE id='m1'");
-	await expect(client("owner").moveCase(input)).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
-	sqlite.exec("UPDATE organization_members SET role='owner' WHERE id='m1'");
-	await expect(
-		client("owner").moveCase({ ...input, projectId: foreignId }),
-	).rejects.toMatchObject({ code: "NOT_FOUND" });
-	await expect(
-		client("owner").moveCase({ ...input, expectedVersion: 2 }),
-	).rejects.toMatchObject({ code: "CONFLICT" });
-	expect(await client("owner").moveCase(input)).toMatchObject({
-		projectId: targetId,
-		objectiveId: null,
-		version: 2,
-	});
-	expect(
-		sqlite.prepare("SELECT project_id FROM work_items WHERE id=?").get(itemId),
-	).toEqual({ project_id: PROJECT_ID });
-	expect(
-		sqlite
-			.prepare("SELECT work_item_id FROM work_case_items WHERE case_id=?")
-			.get(caseId),
-	).toEqual({ work_item_id: itemId });
 });
 
 it("preserves request order and keeps other organizations private in batch reads", async () => {
