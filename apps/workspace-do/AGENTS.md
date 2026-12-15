@@ -6,7 +6,7 @@ Read `README.md` first. Rules that are easy to break:
   summariser are ports. Keep it that way so the object and facets can share
   the same loop.
 - Every binding the sandbox sees goes through `wrapBinding`
-  (`src/bindings.ts`). Never hand a raw data-port method to the sandbox.
+  (`src/bindings.ts` and `src/bindings/`). Never hand a raw data-port method to the sandbox.
 - The sandbox manifest lives only in `src/sandbox.ts` (allow-listed in
   `scripts/lint-loader-sandbox.ts`): `globalOutbound: null`,
   `disallow_importable_env`, model code as `agent.js`.

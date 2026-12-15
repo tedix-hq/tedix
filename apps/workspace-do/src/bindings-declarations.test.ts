@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
-import {
-	buildWorkspaceBindings,
-	CONNECTION_REASON_MAX_CHARS,
-	type ConnectionRequest,
-} from "./bindings";
+import { buildWorkspaceBindings, type ConnectionRequest } from "./bindings";
+import { CONNECTION_REASON_MAX_CHARS } from "./bindings/resources";
 import type { ResourceSummary, WorkspaceDataPort } from "./data-port";
 
 function fakeData(): WorkspaceDataPort {

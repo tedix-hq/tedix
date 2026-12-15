@@ -1,0 +1,420 @@
+import {
+	GUEST_BROWSER_TOOLS,
+	GUEST_CRON_TOOL,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
+import {
+	isMachineCommandControl,
+	isMachineWriteTool,
+} from "@tedix/api-contract/schemas/machines";
+import type { TrackWorkDraft } from "@tedix/api-contract/schemas/workspace-work-chat";
+import {
+	WorkspaceWorkAnswerSchema,
+	WorkspaceWorkInboxPageSchema,
+} from "@tedix/api-contract/schemas/workspace-work-inbox";
+import type { BindingDeps } from "../bindings";
+import {
+	COMMAND_READ_RESOURCE,
+	COMPUTER_READ_RESOURCE,
+	MACHINE_WRITE_RESOURCE,
+	TEDI_TOOL_RESOURCE,
+	toolAlwaysAsks,
+	tediSchedulerAction,
+} from "../approval-modes";
+import { CHAT_UNAVAILABLE, MOVE_UNAVAILABLE } from "../chat";
+import type {
+	CreateWorkInput,
+	WorkListOptions,
+	WorkspaceRunPort,
+} from "../data-port";
+import { MACHINE_UNAVAILABLE, type workspaceMachine } from "../machine";
+import { PERSON_UNAVAILABLE } from "../person";
+import { isReadOnlyCommand } from "../read-only-commands";
+import { TEDI_UNAVAILABLE } from "../tedi";
+import { approvalDomain, checkWebUrl } from "../web";
+import { bindingCommon } from "./common";
+
+export function buildWorkAndRunsBindings(deps: BindingDeps) {
+	const common = bindingCommon(deps);
+	const data = deps.data;
+
+	const runPort = () => {
+		if (!deps.runs)
+			throw new Error("Coding runs are available in workspace chat");
+		return deps.runs;
+	};
+	const work = {
+		listInteractions: (page?: unknown) => {
+			if (!deps.workInbox || !deps.workInboxSender)
+				throw new Error(
+					"Work requests are available only in your own private workspace.",
+				);
+			return deps.workInbox({
+				...deps.workInboxSender,
+				action: "list",
+				page: WorkspaceWorkInboxPageSchema.parse(page ?? {}),
+			});
+		},
+		respondInteraction: (answer: unknown) => {
+			if (!deps.workInbox || !deps.workInboxSender)
+				throw new Error(
+					"Work requests are available only in your own private workspace.",
+				);
+			return deps.workInbox({
+				...deps.workInboxSender,
+				action: "answer",
+				answer: WorkspaceWorkAnswerSchema.parse(answer),
+			});
+		},
+		list: (options?: WorkListOptions) =>
+			data.listWork({
+				disposition: options?.disposition,
+				limit: options?.limit,
+				projectId: options?.projectId,
+				query: options?.query,
+			}),
+		listOpen: (options?: { projectId?: string; query?: string }) =>
+			data.listOpenWork({
+				projectId: options?.projectId,
+				query: options?.query,
+			}),
+		get: (workItemId: string) => runPort().getWork(workItemId),
+		link: (workItemId: string) => {
+			if (!deps.linkWork)
+				throw new Error("Work links are available in workspace chat");
+			return deps.linkWork(workItemId);
+		},
+		offer: (draft: TrackWorkDraft) => {
+			if (!deps.offerWork)
+				throw new Error("Work offers are available in workspace chat");
+			return deps.offerWork(draft);
+		},
+		comment: (input: { workItemId: string; body: string }) =>
+			runPort().commentOnWork(input),
+		accept: (input: { workItemId: string; doneWhen: string }) =>
+			runPort().acceptWork(input),
+		runs: () => runPort().listRuns(),
+		runnerHealth: (input?: { projectId?: string }) =>
+			runPort().runnerHealth(input?.projectId),
+		factoryHealth: (input?: { factory?: string; runs?: number }) =>
+			runPort().factoryHealth(input ?? {}),
+		create: async ({
+			screenshotIds,
+			...input
+		}: CreateWorkInput & { screenshotIds?: string[] }) => {
+			if (screenshotIds !== undefined) {
+				if (
+					!Array.isArray(screenshotIds) ||
+					screenshotIds.length > 5 ||
+					screenshotIds.some(
+						(id) => typeof id !== "string" || id.length > 200,
+					) ||
+					!deps.screenshotLink
+				)
+					throw new Error(
+						"Provide up to five screenshot attachment IDs from this chat",
+					);
+				const links = await Promise.all(
+					[...new Set(screenshotIds)].map(deps.screenshotLink),
+				);
+				if (links.length)
+					input.description = [input.description?.trim(), links.join("\n")]
+						.filter(Boolean)
+						.join("\n\n");
+			}
+			return data.createWork({ ...input, actorId: deps.actor.id });
+		},
+		listProjects: () => runPort().listRunProjects(),
+		startRun: async (input: Parameters<WorkspaceRunPort["startRun"]>[0]) => {
+			const { projectId, ...run } = await runPort().startRun(input);
+			await deps.machine?.wakeRunner({
+				workItemId: run.workItemId,
+				projectId,
+				executor: run.executor,
+			});
+			return run;
+		},
+		readRun: (input: Parameters<WorkspaceRunPort["readRun"]>[0]) =>
+			runPort().readRun(input),
+		sendRunMessage: (
+			input: Parameters<WorkspaceRunPort["sendRunMessage"]>[0],
+		) => runPort().sendRunMessage(input),
+		stopRun: (input: Parameters<WorkspaceRunPort["stopRun"]>[0]) =>
+			runPort().stopRun(input),
+	};
+
+	// The first page from a domain in a conversation holds for approval. The
+	// gate's arguments name only the conversation and domain, so one approval
+	// covers that domain for the rest of the conversation.
+	const webGate = wrapBinding(
+		{
+			fetch: (grant: { conversationId: string; domain: string }) => {
+				deps.web?.allowDomain(grant.domain);
+				return { domain: grant.domain, allowed: true as const };
+			},
+		},
+		{
+			...common,
+			resource: "web_domain",
+			methods: {
+				fetch: {
+					riskTier: "external_side_effect",
+					blastRadius: "external_system",
+				},
+			},
+		},
+	);
+	const web = {
+		fetch: async (url: unknown) => {
+			const port = deps.web;
+			if (!port) throw new Error("Web pages can be read only in a chat turn");
+			const domain = approvalDomain(checkWebUrl(url));
+			if (!port.isDomainAllowed(domain))
+				await webGate.fetch({ conversationId: port.conversationId, domain });
+			return port.fetchPage(url as string);
+		},
+	};
+
+	const machinePort = () => {
+		if (!deps.machine)
+			throw new Error(deps.machineUnavailable ?? MACHINE_UNAVAILABLE);
+		return deps.machine;
+	};
+	type MachineCall = Parameters<ReturnType<typeof workspaceMachine>["call"]>[0];
+	// Apply the chat mode to machine writes. The API applies the machine's own
+	// rules as well.
+	const machineWriteGate = wrapBinding(
+		{ call: (input: MachineCall) => machinePort().call(input) },
+		{
+			...common,
+			resource: MACHINE_WRITE_RESOURCE,
+			methods: {
+				call: {
+					riskTier: "external_side_effect",
+					blastRadius: "external_system",
+				},
+			},
+		},
+	);
+	// Reading a computer waits for the sender where other people can open the
+	// workspace; the approval mode decides it, like every other held call.
+	const machineReadGate = wrapBinding(
+		{ call: (input: MachineCall) => machinePort().call(input) },
+		{
+			...common,
+			resource: COMPUTER_READ_RESOURCE,
+			methods: { call: { riskTier: "read", blastRadius: "none" } },
+		},
+	);
+	// A read-only command on the sender's own computer follows the approval
+	// mode like any other read: it asks only under "Ask every time".
+	const commandReadGate = wrapBinding(
+		{ call: (input: MachineCall) => machinePort().call(input) },
+		{
+			...common,
+			resource: COMMAND_READ_RESOURCE,
+			methods: {
+				call: {
+					riskTier: "external_side_effect",
+					blastRadius: "external_system",
+				},
+			},
+		},
+	);
+	const commandOnlyReads = async (input: MachineCall) => {
+		const command = (input?.input as { command?: unknown } | undefined)
+			?.command;
+		return (
+			deps.readOnlyCommands !== undefined &&
+			input?.tool === "run_command" &&
+			typeof command === "string" &&
+			isReadOnlyCommand(command, deps.readOnlyCommands) &&
+			(await machinePort().isOwn(input.machine))
+		);
+	};
+	const machine = {
+		list: () => machinePort().list(),
+		call: async (input: MachineCall) => {
+			const port = machinePort();
+			// The API checks that the original command belongs to this requester.
+			if (isMachineCommandControl(input?.tool)) return port.call(input);
+			const write =
+				typeof input?.tool === "string" && isMachineWriteTool(input.tool);
+			// A call that cannot run is refused here, before anyone is asked.
+			if (write || deps.computerReadsAsk) await port.assertCanRun(input);
+			if (write && (await commandOnlyReads(input)))
+				return { ...(await commandReadGate.call(input)), ranAs: "read" };
+			return write ? machineWriteGate.call(input) : machineReadGate.call(input);
+		},
+		read: (input: { callId?: unknown }) => machinePort().read(input),
+	};
+
+	const person = {
+		memory: (input?: { query?: unknown; limit?: unknown }) => {
+			if (!deps.person) throw new Error(PERSON_UNAVAILABLE);
+			return deps.person.memory(input);
+		},
+	};
+
+	const tediPort = () => {
+		if (!deps.tedi) throw new Error(TEDI_UNAVAILABLE);
+		return deps.tedi;
+	};
+	type TediCall = { tool?: unknown; args?: unknown };
+	// The workspace gate holds calls that the tedi's browser policy requires
+	// approval for, and still enforces the chat's rules for other tools.
+	const tediWriteGate = wrapBinding(
+		{
+			call: async (input: TediCall) => {
+				const result = await tediPort().call(input, deps.browserApprovalId);
+				if (result.status === "browserApprovalRequired")
+					throw new Error("This browser call needs its own chat approval.");
+				return result;
+			},
+		},
+		{
+			...common,
+			resource: TEDI_TOOL_RESOURCE,
+			methods: {
+				call: { riskTier: "bounded_write", blastRadius: "external_system" },
+			},
+		},
+	);
+	const tedi = {
+		list: (input?: { query?: unknown }) => tediPort().list(input),
+		describe: (input: { tool?: unknown }) => tediPort().describe(input),
+		call: async (input: TediCall) => {
+			const name = typeof input?.tool === "string" ? input.tool.trim() : "";
+			if (GUEST_BROWSER_TOOLS.includes(name)) {
+				if (deps.browserApprovalId || deps.readOnly)
+					return tediWriteGate.call(input);
+				const result = await tediPort().call(input);
+				return result.status === "browserApprovalRequired"
+					? tediWriteGate.call(input)
+					: result;
+			}
+			if (name === GUEST_CRON_TOOL) {
+				if (tediSchedulerAction(input) === "list")
+					return tediPort().call(input);
+				return tediWriteGate.call(input);
+			}
+			if (toolAlwaysAsks(name)) return tediWriteGate.call(input);
+			if (!deps.readOnly) return tediPort().call(input);
+			const tool = await tediPort()
+				.describe(input)
+				.catch(() => null);
+			return tool?.readOnly
+				? tediPort().call(input)
+				: tediWriteGate.call(input);
+		},
+	};
+
+	const chat = {
+		remind: (input: unknown) => schedules().remind(input),
+		scheduleTask: (input: unknown) => schedules().scheduleTask(input),
+		listSchedules: () => schedules().listSchedules(),
+		cancelSchedule: (input: unknown) => schedules().cancelSchedule(input),
+		handTo: (input: { tedi?: unknown; message?: unknown }) => {
+			if (!deps.chat) throw new Error(CHAT_UNAVAILABLE);
+			return deps.chat.handTo(input);
+		},
+		destinations: (input?: { name?: string }) => {
+			if (!deps.chat) throw new Error(MOVE_UNAVAILABLE);
+			return deps.chat.destinations(input);
+		},
+		proposeMove: (input: { workspaceId?: unknown; reason?: unknown }) => {
+			if (!deps.chat) throw new Error(MOVE_UNAVAILABLE);
+			return deps.chat.proposeMove(input);
+		},
+	};
+
+	function schedules() {
+		if (!deps.chatSchedules)
+			throw new Error(
+				"Chat schedules need a message a signed-in person sent directly in this conversation.",
+			);
+		return deps.chatSchedules;
+	}
+
+	return {
+		web: wrapBinding(web, {
+			...common,
+			resource: "web",
+			methods: { fetch: { riskTier: "read", blastRadius: "none" } },
+		}),
+		machine: wrapBinding(machine, {
+			...common,
+			resource: "machine",
+			methods: {
+				list: { riskTier: "read", blastRadius: "none" },
+				// A read tool, or the check before the gate above holds a write.
+				call: { riskTier: "read", blastRadius: "none" },
+				read: { riskTier: "read", blastRadius: "none" },
+			},
+		}),
+		person: wrapBinding(person, {
+			...common,
+			resource: "person",
+			methods: { memory: { riskTier: "read", blastRadius: "none" } },
+		}),
+		tedi: wrapBinding(tedi, {
+			...common,
+			resource: "tedi_tool",
+			methods: {
+				list: { riskTier: "read", blastRadius: "none" },
+				describe: { riskTier: "read", blastRadius: "none" },
+				call: { riskTier: "read", blastRadius: "none" },
+			},
+		}),
+		chat: wrapBinding(chat, {
+			...common,
+			resource: "chat",
+			methods: {
+				remind: { riskTier: "bounded_write", blastRadius: "single_resource" },
+				scheduleTask: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+				listSchedules: { riskTier: "read", blastRadius: "none" },
+				cancelSchedule: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+				handTo: { riskTier: "read", blastRadius: "none" },
+				destinations: { riskTier: "read", blastRadius: "none" },
+				// Only puts a card in the chat; the person's click is what moves it.
+				proposeMove: { riskTier: "read", blastRadius: "none" },
+			},
+		}),
+		work: wrapBinding(work, {
+			...common,
+			resource: "work",
+			methods: {
+				listInteractions: { riskTier: "read", blastRadius: "none" },
+				respondInteraction: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+				list: { riskTier: "read", blastRadius: "none" },
+				listOpen: { riskTier: "read", blastRadius: "none" },
+				get: { riskTier: "read", blastRadius: "none" },
+				link: { riskTier: "read", blastRadius: "none" },
+				offer: { riskTier: "read", blastRadius: "none" },
+				runs: { riskTier: "read", blastRadius: "none" },
+				runnerHealth: { riskTier: "read", blastRadius: "none" },
+				factoryHealth: { riskTier: "read", blastRadius: "none" },
+				comment: { riskTier: "bounded_write", blastRadius: "single_resource" },
+				accept: { riskTier: "bounded_write", blastRadius: "single_resource" },
+				listProjects: { riskTier: "read", blastRadius: "none" },
+				startRun: { riskTier: "bounded_write", blastRadius: "single_resource" },
+				readRun: { riskTier: "read", blastRadius: "none" },
+				sendRunMessage: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+				stopRun: { riskTier: "bounded_write", blastRadius: "single_resource" },
+				create: { riskTier: "bounded_write", blastRadius: "single_resource" },
+			},
+		}),
+	};
+}
