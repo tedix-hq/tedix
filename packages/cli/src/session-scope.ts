@@ -1,13 +1,21 @@
 import { isHostSessionId } from "@tedix/api-contract/utils/host-session-id";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
 	credentialDirectory,
 	type CredentialStoreOpts,
 } from "./credential-store";
-import { withFileLockSync } from "./local-file-lock";
+import { removeIdleFileLock, withFileLockSync } from "./local-file-lock";
 import { looksLikeUuid } from "./shared";
 
 export interface SessionScope {
@@ -19,6 +27,7 @@ export interface SessionScope {
 	at: number;
 }
 const MAX_AGE = 2 * 60 * 60_000;
+const PRUNE_EVERY = 10 * 60_000;
 const NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,255}$/;
 
 /** An explicit harness selection wins; conflicting inherited host ids are ignored. */
@@ -112,6 +121,40 @@ export function readSessionScopes(
 		return [];
 	}
 }
+/** Deletes scope files and idle lock folders past MAX_AGE, at most every 10 minutes. */
+export function pruneSessionScopes(
+	options?: CredentialStoreOpts,
+	now = Date.now(),
+): void {
+	try {
+		const root = credentialDirectory(options);
+		const marker = join(root, "session-scopes-pruned");
+		try {
+			if (now - statSync(marker).mtimeMs < PRUNE_EVERY) return;
+		} catch {
+			/* Never pruned yet. */
+		}
+		writeFileSync(marker, "", { mode: 0o600 });
+		const dir = join(root, "session-scopes");
+		for (const name of readdirSync(dir)) {
+			const entry = join(dir, name);
+			try {
+				const info = statSync(entry);
+				if (now - info.mtimeMs <= MAX_AGE) continue;
+				if (info.isDirectory()) {
+					if (name.endsWith(".json.lock")) removeIdleFileLock(entry);
+				} else if (name.endsWith(".json") || name.endsWith(".tmp")) {
+					rmSync(entry, { force: true });
+				}
+			} catch {
+				/* Another session changed it first. */
+			}
+		}
+	} catch {
+		/* Cleanup must never change command success. */
+	}
+}
+
 /** Successful user calls only: hook reads must never reinforce their own scope. */
 export function recordSessionScope(
 	input: Omit<SessionScope, "at">,
@@ -145,6 +188,8 @@ export function recordSessionScope(
 			writeFileSync(temporary, JSON.stringify(next), { mode: 0o600 });
 			renameSync(temporary, file);
 		});
+		removeIdleFileLock(`${file}.lock`);
+		pruneSessionScopes(options);
 	} catch {
 		/* Correlation is optional; never change command success. */
 	}

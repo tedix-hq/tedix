@@ -1,7 +1,15 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { beginFileLock } from "./local-file-lock";
 import {
 	recordSessionScope,
 	readSessionScopes,
@@ -93,6 +101,36 @@ test("heartbeat-only Code results renew scope and settlement cannot clear anothe
 			{ configDir },
 		);
 		expect(readSessionScopes(session, { configDir })[0]?.heldUntil).toBe(0);
+	} finally {
+		rmSync(configDir, { recursive: true, force: true });
+	}
+});
+
+test("recording leaves no lock folder and prunes expired scopes and idle locks", () => {
+	const configDir = mkdtempSync(join(tmpdir(), "scope-prune-"));
+	const dir = join(configDir, "session-scopes");
+	const env = { CODEX_THREAD_ID: session };
+	try {
+		mkdirSync(dir, { recursive: true });
+		const old = new Date(Date.now() - 3 * 60 * 60_000);
+		const staleScope = join(dir, "a.json");
+		const staleLock = join(dir, "a.json.lock");
+		const heldLock = join(dir, "b.json.lock");
+		writeFileSync(staleScope, "[]");
+		mkdirSync(staleLock);
+		mkdirSync(heldLock);
+		const held = beginFileLock(heldLock);
+		for (const path of [staleScope, staleLock, heldLock])
+			utimesSync(path, old, old);
+
+		recordSessionScope({ workspace: "fixture" }, env, { configDir });
+
+		expect(readSessionScopes(session, { configDir })).toHaveLength(1);
+		const names = readdirSync(dir).sort();
+		expect(names).toHaveLength(2);
+		expect(names).toContain("b.json.lock");
+		expect(names.some((name) => /^[0-9a-f]{64}\.json$/.test(name))).toBe(true);
+		held.release();
 	} finally {
 		rmSync(configDir, { recursive: true, force: true });
 	}

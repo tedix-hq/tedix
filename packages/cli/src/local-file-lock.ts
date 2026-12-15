@@ -4,6 +4,7 @@ import {
 	readdirSync,
 	readFileSync,
 	renameSync,
+	rmdirSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -67,6 +68,19 @@ export function fileLockOwnerPid(directory: string): number | undefined {
 	}
 }
 
+/** Removes a lock folder nobody holds. Dead claims are cleared first; a folder
+ * with a live claim is not empty, so it stays. Safe against a contender that
+ * is just joining: beginFileLock recreates the folder if this wins the race.
+ */
+export function removeIdleFileLock(directory: string): void {
+	try {
+		readClaims(directory);
+		rmdirSync(directory);
+	} catch {
+		// Missing, in use or unreadable: leave it.
+	}
+}
+
 /** Lamport bakery mutex: every contender owns a unique claim, so neither
  * crash recovery nor release can unlink a successor's lock. Ticket zero marks
  * choosing; contenders wait until that owner publishes its ordered ticket.
@@ -100,7 +114,17 @@ export function beginFileLock(directory: string): {
 		}
 	};
 	try {
-		publish(0);
+		for (let attempt = 0; ; attempt++) {
+			try {
+				publish(0);
+				break;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT" || attempt >= 5)
+					throw error;
+				// An idle-lock cleanup removed the folder just after mkdir.
+				mkdirSync(directory, { recursive: true, mode: 0o700 });
+			}
+		}
 		const ticket =
 			Math.max(0, ...readClaims(directory).map(({ claim }) => claim.ticket)) +
 			1;
