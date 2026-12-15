@@ -188,26 +188,6 @@ describe("native Pi provider and durable storage", () => {
 			interruptedReceiptSealed: true,
 		});
 	});
-	it("keeps repeated Workers AI call IDs distinct across durable tool rounds and eviction", async () => {
-		const name = crypto.randomUUID();
-		const agent = await fixture(name);
-		const first = await agent.turnWithRepeatedToolIds("repeated-ids");
-		expect(first.result.assistantText).toBe("completed");
-		const snapshot = await inspect(agent, "repeated-ids");
-		expect(snapshot.requests).toHaveLength(3);
-		expect(snapshot.effects).toBe(2);
-		const calls = snapshot.checkpoint.attempts.flatMap(
-			(attempt) => attempt.generatedToolCallIds ?? [],
-		);
-		expect(calls).toHaveLength(2);
-		expect(new Set(calls).size).toBe(2);
-		expect(snapshot.checkpoint.fault).toBeNull();
-		expect(snapshot.budget.usedTokens).toBe(250);
-		await abortAllDurableObjects();
-		const reopened = await fixture(name);
-		expect(await reopened.turn("repeated-ids")).toEqual(first);
-		expect((await inspect(reopened, "repeated-ids")).effects).toBe(2);
-	});
 	it("steers one owned run between tool rounds and replays the receipt after eviction", async () => {
 		const name = crypto.randomUUID();
 		const agent = await fixture(name);
@@ -321,61 +301,126 @@ describe("native Pi provider and durable storage", () => {
 		expect(JSON.stringify(snapshot.requests)).not.toContain("Draft first");
 		expect(JSON.stringify(snapshot.requests)).not.toContain("Draft second");
 	});
-	it("ends the durable owned answer with trusted MCP receipts through both tool entry points", async () => {
-		for (const name of ["tedix_mcp_code", "tedix_mcp_call_tool"]) {
-			const fixtureName = crypto.randomUUID();
-			const agent = await fixture(fixtureName);
-			const first = await agent.turn("receipt-proof", name);
-			expect(first.result.assistantText).toContain(
-				"https://os.example.test/work/items/scratch#comment-note",
-			);
-			expect(first.result.assistantText).toMatch(/actor: tedi:orion\.$/);
-			expect((await inspect(agent, "receipt-proof")).effects).toBe(1);
-			await abortAllDurableObjects();
-			const restarted = await fixture(fixtureName);
-			expect(await restarted.turn("receipt-proof", name)).toEqual(first);
-			expect((await inspect(restarted, "receipt-proof")).effects).toBe(1);
-		}
-	});
-	it("replays the exact owned answer after eviction and a later submission without repeating inference or effects", async () => {
-		const name = crypto.randomUUID();
-		const agent = await fixture(name);
-		const first = await agent.turn("first");
-		expect(first.result.assistantText).toBe("completed");
-		const before = await inspect(agent, "first");
-		expect(before.requests).toHaveLength(2);
-		expect(before.effects).toBe(1);
-		expect(before.checkpoint.attempts).toHaveLength(2);
+	it("replays each settled answer shape after eviction without repeating inference or effects", async () => {
+		// Plain owned answer, later followed by another submission.
+		const plainName = crypto.randomUUID();
+		const plain = await fixture(plainName);
+		const answer = await plain.turn("first");
+		expect(answer.result.assistantText).toBe("completed");
+		const plainBefore = await inspect(plain, "first");
+		expect(plainBefore.requests).toHaveLength(2);
+		expect(plainBefore.effects).toBe(1);
+		expect(plainBefore.checkpoint.attempts).toHaveLength(2);
 		expect(
-			before.checkpoint.attempts.every(
+			plainBefore.checkpoint.attempts.every(
 				(attempt) => attempt.phase === "completed" && attempt.acknowledged,
 			),
 		).toBe(true);
-		expect(before.budget.usedTokens).toBe(150);
+		expect(plainBefore.budget.usedTokens).toBe(150);
+
+		// Workers AI reuses tool call IDs across durable tool rounds.
+		const repeatedName = crypto.randomUUID();
+		const repeatedAgent = await fixture(repeatedName);
+		const repeated =
+			await repeatedAgent.turnWithRepeatedToolIds("repeated-ids");
+		expect(repeated.result.assistantText).toBe("completed");
+		const repeatedSnapshot = await inspect(repeatedAgent, "repeated-ids");
+		expect(repeatedSnapshot.requests).toHaveLength(3);
+		expect(repeatedSnapshot.effects).toBe(2);
+		const calls = repeatedSnapshot.checkpoint.attempts.flatMap(
+			(attempt) => attempt.generatedToolCallIds ?? [],
+		);
+		expect(calls).toHaveLength(2);
+		expect(new Set(calls).size).toBe(2);
+		expect(repeatedSnapshot.checkpoint.fault).toBeNull();
+		expect(repeatedSnapshot.budget.usedTokens).toBe(250);
+
+		// Trusted MCP receipts end the answer through both tool entry points.
+		const mcp = [];
+		for (const tool of ["tedix_mcp_code", "tedix_mcp_call_tool"]) {
+			const name = crypto.randomUUID();
+			const settled = await (await fixture(name)).turn("receipt-proof", tool);
+			expect(settled.result.assistantText).toContain(
+				"https://os.example.test/work/items/scratch#comment-note",
+			);
+			expect(settled.result.assistantText).toMatch(/actor: tedi:orion\.$/);
+			mcp.push({ name, tool, settled });
+		}
+
+		// Private images materialize through native Pi.
+		const imagesName = crypto.randomUUID();
+		const media = await getAgentByName(bindings.PI_FACET_MEDIA, imagesName);
+		await media.seedImages("images", 2, 5 * 1024 * 1024);
+		const images = await media.finishImages("images");
+		expect(images.result.assistantText).toBe("images received");
+		const rows = await media.inspectImageRows();
+		expect(rows.input?.images).toEqual([
+			{ bytes: 5 * 1024 * 1024, last: 1 },
+			{ bytes: 5 * 1024 * 1024, last: 2 },
+		]);
+		expect(rows.calls).toBe(1);
+
 		await abortAllDurableObjects();
-		const restarted = await fixture(name);
-		expect(await restarted.turn("first")).toEqual(first);
+
+		const restarted = await fixture(plainName);
+		expect(await restarted.turn("first")).toEqual(answer);
 		expect((await inspect(restarted, "first")).requests).toHaveLength(2);
 		await restarted.turn("second");
-		expect(await restarted.turn("first")).toEqual(first);
+		expect(await restarted.turn("first")).toEqual(answer);
 		const later = await inspect(restarted, "first");
-		expect(later.submission).toEqual(before.submission);
+		expect(later.submission).toEqual(plainBefore.submission);
 		expect(later.effects).toBe(1);
 		expect(later.requests).toHaveLength(3);
 		expect(later.budget.usedTokens).toBe(200);
-	});
-	it("reopens failed Pi storage for a later admitted turn without duplicate work", async () => {
-		const agent = await fixture(crypto.randomUUID());
-		await agent.turn("before-storage-failure");
-		expect(await agent.failPiStorageRead()).toMatch(/pi_conversations/);
 
-		const recovered = await agent.turn("after-storage-failure");
-		const beforeReplay = await inspect(agent, "after-storage-failure");
-		expect(await agent.turn("after-storage-failure")).toEqual(recovered);
-		expect(await inspect(agent, "after-storage-failure")).toEqual(beforeReplay);
+		const reopened = await fixture(repeatedName);
+		expect(await reopened.turn("repeated-ids")).toEqual(repeated);
+		expect((await inspect(reopened, "repeated-ids")).effects).toBe(2);
+
+		for (const { name, tool, settled } of mcp) {
+			const agent = await fixture(name);
+			expect(await agent.turn("receipt-proof", tool)).toEqual(settled);
+			expect((await inspect(agent, "receipt-proof")).effects).toBe(1);
+		}
+
+		const restartedMedia = await getAgentByName(
+			bindings.PI_FACET_MEDIA,
+			imagesName,
+		);
+		expect(await restartedMedia.finishImages("images")).toEqual(images);
+		expect((await restartedMedia.inspectImageRows()).calls).toBe(1);
+	}, 30_000);
+	it("seals a failed submission, runs later turns after it and after a Pi storage failure without re-inferring", async () => {
+		const name = crypto.randomUUID();
+		const agent = await fixture(name);
+		await agent.rejectProvider();
+		const failure = await agent.rejectedTurn("rejected");
+		expect(failure).toMatch(
+			/^Model turn failed: .*fixture deployment rejected/,
+		);
+		// A Workflow re-drive reuses the submission id; it must re-read the sealed
+		// failure (so the Workflow seals it) rather than look like a fresh transient.
+		expect(await agent.rejectedTurn("rejected")).toBe(failure);
+		const sealed = await inspect(agent, "rejected");
+		expect(sealed.requests).toHaveLength(1);
+		expect(sealed.effects).toBe(0);
+
+		await agent.acceptProvider();
+		await abortAllDurableObjects();
+		// The failed submission stays pending in facet storage. A later run must
+		// not recover it and fail with its stale reason on every turn.
+		const later = await fixture(name);
+		expect((await later.turn("later")).result.assistantText).toBe("completed");
+		expect(await later.rejectedTurn("rejected")).toBe(failure);
+		expect((await inspect(later, "later")).requests).toHaveLength(2);
+
+		// Failed Pi storage reopens for the next admitted turn.
+		expect(await later.failPiStorageRead()).toMatch(/pi_conversations/);
+		const recovered = await later.turn("after-storage-failure");
+		const beforeReplay = await inspect(later, "after-storage-failure");
+		expect(await later.turn("after-storage-failure")).toEqual(recovered);
+		expect(await inspect(later, "after-storage-failure")).toEqual(beforeReplay);
 		expect(beforeReplay.requests).toHaveLength(3);
-		expect(beforeReplay.effects).toBe(1);
-		expect(beforeReplay.budget.usedTokens).toBe(200);
 		expect(beforeReplay.checkpoint.attempts).toHaveLength(1);
 	});
 	it("preserves encrypted Responses reasoning, exact tool results and explicit prompt-cache blocks through actual Pi assembly", async () => {
@@ -431,35 +476,6 @@ describe("native Pi provider and durable storage", () => {
 		expect(state.checkpoint.attempts).toHaveLength(0);
 		expect(state.effects).toBe(0);
 	});
-	it("seals a failed Pi submission with its reason and never re-infers on a re-drive", async () => {
-		const agent = await fixture(crypto.randomUUID());
-		await agent.rejectProvider();
-		const first = await agent.rejectedTurn("rejected");
-		expect(first).toMatch(/^Model turn failed: .*fixture deployment rejected/);
-		// A Workflow re-drive reuses the submission id; it must re-read the sealed
-		// failure (so the Workflow seals it) rather than look like a fresh transient.
-		expect(await agent.rejectedTurn("rejected")).toBe(first);
-		const state = await inspect(agent, "rejected");
-		expect(state.requests).toHaveLength(1);
-		expect(state.effects).toBe(0);
-	});
-	it("runs a later turn after a sealed failure instead of replaying it", async () => {
-		const name = crypto.randomUUID();
-		const agent = await fixture(name);
-		await agent.rejectProvider();
-		const failure = await agent.rejectedTurn("failed-earlier");
-		expect(failure).toMatch(/^Model turn failed: /);
-		await agent.acceptProvider();
-		await abortAllDurableObjects();
-		// The failed submission stays pending in facet storage. A later run must
-		// not recover it and fail with its stale reason on every turn.
-		const later = await fixture(name);
-		expect((await later.turn("later")).result.assistantText).toBe("completed");
-		// A re-drive of the failed run still reads its sealed failure, without inference.
-		const requests = (await inspect(later, "later")).requests.length;
-		expect(await later.rejectedTurn("failed-earlier")).toBe(failure);
-		expect((await inspect(later, "later")).requests).toHaveLength(requests);
-	});
 	it("runs a later turn after the pending submission's run was canceled", async () => {
 		const name = crypto.randomUUID();
 		const agent = await fixture(name);
@@ -492,23 +508,6 @@ describe("native Pi provider and durable storage", () => {
 			"completed",
 		);
 	});
-	it("materializes private images through native Pi and replays the settled answer after eviction", async () => {
-		const name = crypto.randomUUID();
-		const agent = await getAgentByName(bindings.PI_FACET_MEDIA, name);
-		await agent.seedImages("images", 2, 5 * 1024 * 1024);
-		const first = await agent.finishImages("images");
-		expect(first.result.assistantText).toBe("images received");
-		const rows = await agent.inspectImageRows();
-		expect(rows.input?.images).toEqual([
-			{ bytes: 5 * 1024 * 1024, last: 1 },
-			{ bytes: 5 * 1024 * 1024, last: 2 },
-		]);
-		expect(rows.calls).toBe(1);
-		await abortAllDurableObjects();
-		const restarted = await getAgentByName(bindings.PI_FACET_MEDIA, name);
-		expect(await restarted.finishImages("images")).toEqual(first);
-		expect((await restarted.inspectImageRows()).calls).toBe(1);
-	}, 30_000);
 });
 
 it("runs governed provider settings and native SDK authorization regressions in the Worker runtime", async () => {
