@@ -151,7 +151,9 @@ async function serveFetch(
 				env,
 				() => handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork)),
 				(promise) => ctx.waitUntil(promise),
-				isWorkAttemptHeartbeat(request.method, pathname)
+				// Tedi reads schedule background work only through the tracked context.
+				firstQueryTimingStart !== undefined ||
+					isWorkAttemptHeartbeat(request.method, pathname)
 					? 0
 					: TRACKED_CLOSE_DELAY_MS,
 				`${request.method} ${pathname}`,
@@ -340,8 +342,10 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			this.env,
 			() => this.serveInternalFetch(request, ctx),
 			(promise) => this.ctx.waitUntil(promise),
-			// This catalog read schedules its cache fill through the tracked context.
-			catalogDetail || isWorkAttemptHeartbeat(request.method, pathname)
+			// Catalog details and Tedi reads schedule background work only through
+			// the tracked context.
+			firstQueryTimingStart !== undefined ||
+				isWorkAttemptHeartbeat(request.method, pathname)
 				? 0
 				: TRACKED_CLOSE_DELAY_MS,
 			`internal ${request.method} ${pathname}`,
