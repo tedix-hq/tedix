@@ -1,7 +1,7 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
-import { ErrorCodes, createError } from "../../orpc";
+import { ErrorCodes, createError, skipOutputValidation } from "../../orpc";
 import { CatalogProxyAppToolMutationError } from "@tedix/db/queries/catalog/tool-source-policy";
 import type { ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connections";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
@@ -779,6 +779,24 @@ const getDriftReportsCatalog = fleetCatalogOs.getDriftReports
 			})),
 		};
 	});
+
+export const getAppChangelogRoute = skipOutputValidation(
+	getAppChangelogCatalog,
+);
+
+export const getRecentChangesRoute = skipOutputValidation(
+	getRecentChangesCatalog,
+);
+
+export const getToolTestsRoute = skipOutputValidation(getToolTestsCatalog);
+
+export const getToolTestStatsRoute = skipOutputValidation(
+	getToolTestStatsCatalog,
+);
+
+export const getDriftReportsRoute = skipOutputValidation(
+	getDriftReportsCatalog,
+);
 
 export const backfillToolProvenanceCatalog =
 	fleetCatalogOs.backfillToolProvenance

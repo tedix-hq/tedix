@@ -12,6 +12,7 @@ import {
 	catalogDetailCache,
 	catalogListCache,
 } from "../../../lib/catalog-cache";
+import { skipOutputValidation } from "../../orpc";
 import { AUTHZ } from "../../orpc-authorization";
 import { countAutoSyncBaseApps } from "@tedix/db/queries/apps";
 import {
@@ -697,6 +698,28 @@ export const getSyncLogsCatalog = fleetCatalogOs.getSyncLogs
 				})),
 			].slice(0, limit),
 		};
+	});
+
+export const listRoute = skipOutputValidation(listCatalog);
+
+export const getBySlugRoute = skipOutputValidation(getBySlugCatalog);
+
+export const getCategoriesRoute = skipOutputValidation(getCategoriesCatalog);
+
+export const getStatsRoute = skipOutputValidation(getStatsCatalog);
+
+export const getHealthSummaryRoute = skipOutputValidation(
+	getHealthSummaryCatalog,
+);
+
+export const getSyncLogsRoute = skipOutputValidation(getSyncLogsCatalog);
+
+export const syncClaudeRegistryCatalog = fleetCatalogOs.syncClaudeRegistry
+	.use(AUTHZ.catalogWrite)
+	.handler(async ({ context }) => {
+		requireCatalogOperatorAccess(context);
+		const { db, env } = context;
+		return runClaudeRegistrySync(db, env);
 	});
 
 // =============================================================================

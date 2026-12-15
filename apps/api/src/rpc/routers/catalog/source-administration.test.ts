@@ -26,11 +26,9 @@ import { createBaseAppFromCatalog } from "@tedix/db/queries/catalog/create-base-
 import { connectMcpServer } from "../../../lib/mcp-client";
 import type { BaseContext } from "../../orpc";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
-import {
-	createBaseAppFromCatalogProcedure,
-	createFromEndpointCatalog,
-	getBySlugRoute,
-} from "./source-administration";
+import { getBySlugRoute } from "./discovery-sync";
+import { createFromEndpointCatalog } from "./source-import";
+import { createBaseAppFromCatalogProcedure } from "./source-reconciliation";
 
 vi.mock("../../../lib/mcp-client", async (load) => ({
 	...(await load<typeof import("../../../lib/mcp-client")>()),

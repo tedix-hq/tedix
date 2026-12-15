@@ -3,11 +3,26 @@ import { importCatalogSnapshot } from "./catalog/snapshot-import";
  * catalog router composition.
  * Capability handlers and shared policy live in ./catalog/.
  */
-import { triggerSyncCatalog } from "./catalog/discovery-sync";
+import {
+	getBySlugRoute,
+	getCategoriesRoute,
+	getHealthSummaryRoute,
+	getStatsRoute,
+	getSyncLogsRoute,
+	listRoute,
+	syncClaudeRegistryCatalog,
+	triggerSyncCatalog,
+} from "./catalog/discovery-sync";
+import { copyCompletedCatalogHistoryProcedure } from "./catalog/history-archive";
 import {
 	backfillToolProvenanceCatalog,
 	checkIntegrityCatalog,
 	createTenantOpenApiMcpAppProcedure,
+	getAppChangelogRoute,
+	getDriftReportsRoute,
+	getRecentChangesRoute,
+	getToolTestStatsRoute,
+	getToolTestsRoute,
 	propagateToolsCatalog,
 	runOpenApiImportCatalog,
 	syncCatalogToolsToAppCatalog,
@@ -22,28 +37,17 @@ import {
 	tenantOpenApiImportInput,
 } from "./catalog/tenant-openapi-install";
 import {
-	createBaseAppFromCatalogProcedure,
-	createFromEndpointCatalog,
 	deleteCatalogAppProcedure,
-	getAppChangelogRoute,
-	getBySlugRoute,
-	getCategoriesRoute,
-	getDriftReportsRoute,
-	getHealthSummaryRoute,
-	getRecentChangesRoute,
-	getStatsRoute,
-	copyCompletedCatalogHistoryProcedure,
-	getSyncLogsRoute,
-	getToolTestStatsRoute,
-	getToolTestsRoute,
-	listRoute,
 	mergeCatalogAppsProcedure,
 	reassignCatalogPlainSlugProcedure,
-	reconcileCatalogAppProcedure,
-	syncClaudeRegistryCatalog,
 	updateCatalogAppProcedure,
 	updateCatalogStoreListingProcedure,
 } from "./catalog/source-administration";
+import { createFromEndpointCatalog } from "./catalog/source-import";
+import {
+	createBaseAppFromCatalogProcedure,
+	reconcileCatalogAppProcedure,
+} from "./catalog/source-reconciliation";
 import {
 	installFromCatalogProcedure,
 	setScanConnectionCatalog,
