@@ -2,6 +2,7 @@ import type { WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-a
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { resolveExternalAgentAuth } from "./external-agent-credentials";
+import { RUNNER_CREDENTIAL_EXCHANGE_MS } from "./external-agent-session-exchange";
 import { CliReadError } from "./hooks/hook-io";
 import { TedixHomeClient } from "./home-client";
 import type { TedixHomeClientOptions } from "./home-client-transport";
@@ -74,6 +75,7 @@ function laneGateway(
 			selector,
 			sessionExchangeTimeoutMs: 15_000,
 			reuseValidCredentialForMs: heartbeatTimeoutMs,
+			lateIssuanceMs: RUNNER_CREDENTIAL_EXCHANGE_MS,
 		});
 		if (!auth.mcpUrl) throw new Error("The admitted executor has no gateway");
 		const client = new TedixHomeClient({

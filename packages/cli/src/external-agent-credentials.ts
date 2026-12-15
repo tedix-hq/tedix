@@ -1,3 +1,4 @@
+import type { ExternalAgentSessionExchangeOutput } from "@tedix/api-contract/contracts/external-agent-identity";
 import {
 	readWorkspaceCredentials,
 	type WorkspaceCredential,
@@ -136,6 +137,8 @@ export async function resolveExternalAgentAuth(options: {
 	sessionExchangeTimeoutMs?: number;
 	/** See SessionExchangeOptions.reuseValidCredentialForMs. */
 	reuseValidCredentialForMs?: number;
+	/** See SessionExchangeOptions.lateIssuanceMs. */
+	lateIssuanceMs?: number;
 	/** Resume the parked approval without requesting a replacement. */
 	resumeEnrollmentOnly?: boolean;
 	createClient?: GatewayClientFactory;
@@ -255,33 +258,50 @@ async function issueSessionCredential(
 			"Session exchange timeout must be a positive finite duration",
 		);
 	const deadline = Date.now() + timeoutMs;
+	const fresh = () => {
+		const entry = readExternalAgentCredentialEntry(slot, profile, stored);
+		return entry && entry.expiresAt - Date.now() > minimumMs
+			? entry
+			: undefined;
+	};
 	return withExternalAgentCredentialLock(
 		slot,
 		profile,
 		stored,
 		deadline,
-		async () => {
+		async (hold) => {
 			// A process ahead of us may have populated the shared cache while we waited.
-			const refreshed = readExternalAgentCredentialEntry(slot, profile, stored);
-			if (refreshed && refreshed.expiresAt - Date.now() > minimumMs)
-				return refreshed;
+			const refreshed = fresh();
+			if (refreshed) return refreshed;
 			const exchangeStartedAt = Date.now();
 			const remainingMs = deadline - exchangeStartedAt;
 			if (remainingMs <= 0) {
 				throw new Error(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE);
 			}
-			const exchange = await exchangeStoredSession(slot, profile, stored, {
-				...options,
-				sessionExchangeTimeoutMs: remainingMs,
-			});
-			return cacheExchangedCredential(
+			const cache = (exchange: ExternalAgentSessionExchangeOutput) =>
+				cacheExchangedCredential(
+					slot,
+					profile,
+					stored,
+					exchange,
+					exchangeStartedAt,
+				);
+			const exchange = await exchangeStoredSession(
 				slot,
 				profile,
 				stored,
-				exchange,
-				exchangeStartedAt,
+				{ ...options, sessionExchangeTimeoutMs: remainingMs },
+				// The next caller, often already waiting, adopts the late result.
+				(pending) => hold(pending.then(cache)),
 			);
+			return cache(exchange);
 		},
+		// A short call at its deadline uses a credential the gateway still honors.
+		() =>
+			fresh() ??
+			(options.reuseValidCredentialForMs !== undefined && Date.now() >= deadline
+				? readExternalAgentCredentialEntry(slot, profile, stored)
+				: undefined),
 	);
 }
 
@@ -318,7 +338,11 @@ export async function writeLaneExternalAgentCredential(options: {
 		slot,
 		profile,
 		session,
-		{ sessionExchangeTimeoutMs: RUNNER_CREDENTIAL_EXCHANGE_MS, ...options },
+		{
+			sessionExchangeTimeoutMs: RUNNER_CREDENTIAL_EXCHANGE_MS,
+			lateIssuanceMs: RUNNER_CREDENTIAL_EXCHANGE_MS,
+			...options,
+		},
 		120_000,
 	);
 	if (!credential.expiresAt)

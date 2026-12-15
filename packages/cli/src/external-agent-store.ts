@@ -984,13 +984,19 @@ export function discardExternalAgentCredential(
 	});
 }
 
-/** Hold only this credential binding during network I/O; other sessions stay independent. */
+/**
+ * Hold only this credential binding during network I/O; other sessions stay
+ * independent. A waiter returns whatever `adopt` finds, such as a credential
+ * the holder cached, instead of waiting for the lock. The operation may pass
+ * `hold` an exchange that outlives it; the lock stays held until it settles.
+ */
 export async function withExternalAgentCredentialLock<T>(
 	workspace: string,
 	profile: StoredExternalAgentProfile,
 	session: StoredExternalAgentSession,
 	deadline: number,
-	operation: () => Promise<T>,
+	operation: (hold: (pending: Promise<unknown>) => void) => Promise<T>,
+	adopt?: () => T | undefined,
 ): Promise<T> {
 	const key = createHash("sha256")
 		.update(JSON.stringify([workspace, credentialBinding(profile, session)]))
@@ -998,17 +1004,28 @@ export async function withExternalAgentCredentialLock<T>(
 	const lock = beginFileLock(
 		join(resolveStoreDir(), "locks", `external-agent-exchange-${key}`),
 	);
+	let held: Promise<unknown> | undefined;
+	let adoptAt = 0;
 	try {
 		while (!lock.ready()) {
-			if (Date.now() >= deadline)
+			const now = Date.now();
+			if (adopt && (now >= adoptAt || now >= deadline)) {
+				adoptAt = now + 250;
+				const adopted = adopt();
+				if (adopted !== undefined) return adopted;
+			}
+			if (now >= deadline)
 				throw new Error(
 					"Timed out waiting for this session's credential exchange; retry shortly. No credentials were issued by this waiting command.",
 				);
 			await new Promise((resolve) => setTimeout(resolve, 25));
 		}
-		return await operation();
+		return await operation((pending) => {
+			held = pending.catch(() => {});
+		});
 	} finally {
-		lock.release();
+		if (held) void held.finally(() => lock.release());
+		else lock.release();
 	}
 }
 

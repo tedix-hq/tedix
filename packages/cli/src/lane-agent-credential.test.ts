@@ -268,4 +268,71 @@ describe("lane credential handoff", () => {
 			}),
 		).rejects.toThrow("exchange attempted");
 	});
+
+	test("a waiter adopts the issuance that finished after the first caller timed out", async () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		const ids = {
+			organizationId: "11111111-1111-4111-8111-111111111111",
+			principalId: "33333333-3333-4333-8333-333333333333",
+		};
+		const session = {
+			...profile.sessions[sessionKey]!,
+			id: "44444444-4444-4444-8444-444444444444",
+		};
+		writeExternalAgentProfile("connect", {
+			...profile,
+			...ids,
+			sessions: { [sessionKey]: session },
+		});
+		const issued = Promise.withResolvers<void>();
+		let exchanges = 0;
+		const fetch = async (input: string | URL | Request) => {
+			if (String(input) === profile.aihClient.tokenUrl)
+				return Response.json({ access_token: "m2m", expires_in: 600 });
+			exchanges++;
+			// The server answers only after the first caller has given up.
+			await issued.promise;
+			return Response.json(
+				{
+					session: {
+						...session,
+						...ids,
+						identitySource: "explicit",
+						status: "active",
+						creditEligible: true,
+						lastSeenAt: session.startedAt,
+						endedAt: null,
+						metadata: {},
+					},
+					credential: {
+						accessToken: "late-token",
+						clientRecordId: "client-record-id",
+						expiresIn: 300,
+						mcpServerUrl: profile.mcpUrl,
+					},
+				},
+				{ status: 201 },
+			);
+		};
+		const options = {
+			workspace: "connect",
+			sessionKey,
+			selector: profile.key,
+			fetch,
+			reuseValidCredentialForMs: 45_000,
+			lateIssuanceMs: 10_000,
+		};
+		await expect(
+			resolveExternalAgentAuth({ ...options, sessionExchangeTimeoutMs: 200 }),
+		).rejects.toThrow(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE);
+		const waiter = resolveExternalAgentAuth({
+			...options,
+			sessionExchangeTimeoutMs: 5_000,
+		});
+		issued.resolve();
+		expect((await waiter).headers).toEqual({
+			Authorization: "Bearer late-token",
+		});
+		expect(exchanges).toBe(1);
+	});
 });

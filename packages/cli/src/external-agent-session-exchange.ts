@@ -55,6 +55,11 @@ export interface SessionExchangeOptions {
 	reuseValidCredentialForMs?: number;
 	/** Resume the parked approval without requesting a replacement. */
 	resumeEnrollmentOnly?: boolean;
+	/**
+	 * A long-lived caller lets a timed-out exchange run this much longer, so
+	 * an issuance the server still completes is cached instead of discarded.
+	 */
+	lateIssuanceMs?: number;
 }
 
 export function resolveExplicitAgentSession(
@@ -120,6 +125,8 @@ export async function exchangeSession(
 	profile: StoredExternalAgentProfile,
 	tuple: ExternalAgentSessionTuple,
 	options: SessionExchangeOptions,
+	/** Receives the still-running exchange when the caller's wait ends first. */
+	adoptLate?: (pending: Promise<ExternalAgentSessionExchangeOutput>) => void,
 ): Promise<ExternalAgentSessionExchangeOutput> {
 	const timeoutMs = options.sessionExchangeTimeoutMs ?? 30_000;
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
@@ -128,21 +135,30 @@ export async function exchangeSession(
 		);
 	}
 	const controller = new AbortController();
-	const deadline = Date.now() + timeoutMs;
+	const lateMs = adoptLate ? Math.max(0, options.lateIssuanceMs ?? 0) : 0;
+	const deadline = Date.now() + timeoutMs + lateMs;
+	const pending = exchangeSessionRequest(
+		profile,
+		tuple,
+		options,
+		controller.signal,
+		deadline,
+	);
+	let adopted = false;
 	try {
 		return await withTimeout(
-			exchangeSessionRequest(
-				profile,
-				tuple,
-				options,
-				controller.signal,
-				deadline,
-			),
+			pending,
 			timeoutMs,
 			CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE,
+			() => {
+				if (!lateMs || !adoptLate) return;
+				adopted = true;
+				const timer = setTimeout(() => controller.abort(), lateMs);
+				adoptLate(pending.finally(() => clearTimeout(timer)));
+			},
 		);
 	} finally {
-		controller.abort();
+		if (!adopted) controller.abort();
 	}
 }
 
@@ -338,6 +354,7 @@ export async function exchangeStoredSession(
 	profile: StoredExternalAgentProfile,
 	stored: StoredExternalAgentSession,
 	options: SessionExchangeOptions,
+	adoptLate?: (pending: Promise<ExternalAgentSessionExchangeOutput>) => void,
 ): Promise<ExternalAgentSessionExchangeOutput> {
 	try {
 		return await exchangeSession(
@@ -351,6 +368,7 @@ export async function exchangeStoredSession(
 				modelVersion: stored.modelVersion,
 			},
 			options,
+			adoptLate,
 		);
 	} catch (error) {
 		if (
