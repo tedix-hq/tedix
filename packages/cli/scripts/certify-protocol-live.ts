@@ -35,7 +35,7 @@ try {
 		throw new Error("Live MCP server did not list a readable resource URI");
 	}
 	const resource = await client.readResource(resourceUri);
-	const taskResult = await client.callTool("home__async_canary", {
+	const taskResult = await client.callTool("home__run_async_task_canary", {
 		conversationId: `home:cli-protocol-cert:${crypto.randomUUID()}`,
 		limit: 1,
 	});

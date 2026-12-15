@@ -117,7 +117,7 @@ describe("generic task store", () => {
 			taskId,
 			orgId: ORG,
 			appId: "app-1",
-			toolName: "home__async_canary",
+			toolName: "home__run_async_task_canary",
 			inputArgs: { limit: 5 },
 			caller: {
 				authType: "tedi",

@@ -249,7 +249,7 @@ const READ_CHILD_RUN_TREE_SCHEMA: ToolInputJsonSchema = {
  * read_home_run_set, exercised out-of-band so the `_asyncTask` gate
  * (tool-execution.ts) and the GenericTasksWorkflow execution path stay live.
  */
-const ASYNC_CANARY_SCHEMA: ToolInputJsonSchema = {
+const RUN_ASYNC_TASK_CANARY_SCHEMA: ToolInputJsonSchema = {
 	type: "object",
 	properties: {
 		conversationId: { type: "string", default: "home:main" },
@@ -667,10 +667,10 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		rpcEndpoint: "kernelRuntime/readRunSet",
 	},
 	{
-		name: "async_canary",
+		name: "run_async_task_canary",
 		description:
 			"Generic-async canary (io.modelcontextprotocol/tasks). When the caller opts into the tasks extension, this runs out-of-band via the GenericTasksWorkflow: it returns a `generic-<uuid>` task immediately, dispatches a Home run-set read in the background, and writes the terminal result to the durable mcp_tasks store. Poll tasks/get to retrieve it. Keeps the async task lifecycle (gate → workflow → terminal) reachable in production.",
-		inputSchema: ASYNC_CANARY_SCHEMA,
+		inputSchema: RUN_ASYNC_TASK_CANARY_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readRunSet",
 		asyncTask: true,

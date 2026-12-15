@@ -117,7 +117,7 @@ function seedTask(overrides: Row = {}): string {
 		status: "working",
 		cancelRequestedAt: null,
 		orgId: "org-1",
-		toolName: "home__async_canary",
+		toolName: "home__run_async_task_canary",
 		inputRequests: {
 			input: { limit: 5 },
 			execConfig: {
@@ -183,7 +183,7 @@ describe("GenericTasksWorkflow", () => {
 				status: "working",
 				cancelRequestedAt: null,
 				orgId,
-				toolName: "home__async_canary",
+				toolName: "home__run_async_task_canary",
 				inputRequests: {
 					input: {},
 					execConfig: {
