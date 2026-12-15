@@ -146,6 +146,13 @@ export function OrganizationModelFallbackForm({
 					Set to 0 to disable fallback. Provider errors after output begins are
 					never replayed.
 				</Text>
+				{catalog.data && models.length === 0 && (
+					<Alert>
+						<AlertDescription>
+							No models can be used for fallback in this organization.
+						</AlertDescription>
+					</Alert>
+				)}
 				{models.map((primary) => (
 					<div key={primary.ref} className="grid min-w-0 gap-2">
 						<Text as="strong" role="body">
@@ -263,7 +270,10 @@ export function OrganizationModelFallbackForm({
 					<Button
 						loading={savingPolicy}
 						disabled={
-							!validation.success || resettingToDefault || !catalog.data
+							!validation.success ||
+							resettingToDefault ||
+							!catalog.data ||
+							models.length === 0
 						}
 						onClick={() => {
 							if (validation.success) save.mutate(validation.data);

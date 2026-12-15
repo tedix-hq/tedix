@@ -4,30 +4,67 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { OrganizationModelFallbackForm } from "./organization-model-fallback-form";
 
-const h = vi.hoisted(() => ({ update: vi.fn() }));
+const h = vi.hoisted(() => ({ update: vi.fn(), list: vi.fn() }));
+
+const catalogModels = () =>
+	[
+		{ provider: "cloudflare", modelId: "auto", label: "Auto" },
+		{ provider: "azure-openai", modelId: "terra", label: "Terra" },
+		{ provider: "workers-ai", modelId: "small", label: "Small" },
+	].map((model) => ({
+		...model,
+		ref: `${model.provider}/${model.modelId}`,
+		lifecycle: "active",
+		selectable: true,
+		allowed: true,
+	}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		modelCatalog: {
-			list: async () => ({
-				models: [
-					{ provider: "cloudflare", modelId: "auto", label: "Auto" },
-					{ provider: "azure-openai", modelId: "terra", label: "Terra" },
-					{ provider: "workers-ai", modelId: "small", label: "Small" },
-				].map((model) => ({
-					...model,
-					ref: `${model.provider}/${model.modelId}`,
-					lifecycle: "active",
-					selectable: true,
-					allowed: true,
-				})),
-			}),
-		},
+		modelCatalog: { list: h.list },
 		organizations: { update: h.update },
 	},
 }));
 
+it("explains an empty catalog and disables saving", async () => {
+	h.list.mockResolvedValue({
+		models: catalogModels().map((model) => ({
+			...model,
+			provider: "openai",
+		})),
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={new QueryClient()}>
+					<OrganizationModelFallbackForm
+						organizationId="example"
+						initialPolicy={null}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain(
+				"No models can be used for fallback in this organization",
+			),
+		);
+		const save = Array.from(host.querySelectorAll("button")).find(
+			(candidate) => candidate.textContent === "Save fallback policy",
+		)!;
+		expect(save.disabled).toBe(true);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
+
 it("names each Remove button, shows saving, and disables Add once every model is in the ladder", async () => {
+	h.list.mockResolvedValue({ models: catalogModels() });
 	h.update.mockReturnValue(new Promise(() => {}));
 	const host = document.createElement("div");
 	document.body.append(host);
