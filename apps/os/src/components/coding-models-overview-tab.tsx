@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Text } from "@/components/kumo/text";
 import { formatUsd } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
+import { EFFORT_LABELS } from "@/lib/runner-policy";
 import { describeProviderTest } from "@/lib/runner-policy-diff";
 import { PROVIDER_EFFORT_LEVELS } from "@/lib/runner-policy-provider-edits";
 import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
@@ -167,7 +168,7 @@ export function OverviewTab({
 								return (
 									<label key={level} className="flex items-center gap-1.5">
 										<Checkbox
-											aria-label={`${level} effort`}
+											aria-label={`${EFFORT_LABELS[level] ?? level} effort`}
 											checked={on}
 											disabled={
 												!canEdit ||
@@ -182,7 +183,7 @@ export function OverviewTab({
 												)
 											}
 										/>
-										<Text as="span">{level}</Text>
+										<Text as="span">{EFFORT_LABELS[level] ?? level}</Text>
 									</label>
 								);
 							})}
