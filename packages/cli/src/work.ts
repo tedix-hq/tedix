@@ -48,6 +48,7 @@ import {
 	workAttempts,
 	workScorecard,
 	workEvents,
+	workComments,
 } from "./work-ledger-queries";
 import { workCheckpoint } from "./work-checkpoint";
 import {
@@ -296,13 +297,26 @@ export function workUsage(verb?: string): string {
        tedix work comment <id> --edit <comment-id> <text>
        tedix work comment <id> --delete <comment-id>
 
-Use a Work Item or epic ID when posting. You can edit or delete your own comments.
+Use a Work Item or epic ID when posting. You can edit or delete your own comments;
+\`tedix work comments <id>\` lists each comment's id, author, time and full body.
 When posting, use --evidence <ref> [--contradicts] to attach evidence or
 --idempotency-key <key> to post at most once per key on a Work Item. Epic
 comments take neither flag.
 
 Example:
   tedix -w connect work comment 11111111-1111-4111-8111-111111111111 "The focused checks passed."
+`;
+	}
+	if (verb === "comments") {
+		return `Usage: tedix work comments <id> [--limit <n>] [--cursor <nextCursor>] [--json]
+
+Lists each comment on a Work Item, oldest first: its id, author, time and full
+body. --limit takes 1–100 (default 25). When more remain, pass the printed
+--cursor (nextCursor in JSON) to read the next page. Use a comment id with
+\`tedix work comment <id> --edit <comment-id>\` or \`--delete <comment-id>\`.
+
+Example:
+  tedix -w connect work comments 11111111-1111-4111-8111-111111111111 --limit 10
 `;
 	}
 	if (verb === "epic-get") {
@@ -390,6 +404,9 @@ Rules: rules <id> [--changes-from <git checkout>] [--path <file or document> ...
 Ledgers: attempts <id> · evidence <id> · events <id>  (--limit 1–100, default 25).
          Follow the printed More command or pass --cursor with the previous page's
          nextCursor (JSON or <at>,<id>) for attempts and evidence, or nextSequence for events.
+Comments: comments <id> [--limit <n>] [--cursor <nextCursor>] [--json]
+          Each comment's id, author, time and full body, oldest first; --limit 1–100,
+          default 25. Use the id with comment --edit or --delete.
 Activity: activity [--since <duration|iso>] [--project <id>] [--json]
           Lists recent Work changes, newest first. For example, --since 1h lists
           the last hour. Without --since, shows the latest page (up to 100 changes).
@@ -589,6 +606,7 @@ const VERBS: Record<string, VerbHandler> = {
 	evidence: (ctx, id) => workEvidence(ctx, id),
 	attempts: (ctx, id) => workAttempts(ctx, id),
 	events: (ctx, id) => workEvents(ctx, id),
+	comments: (ctx, id) => workComments(ctx, id),
 	trailers: (ctx, id) => workTrailers(ctx, id),
 };
 

@@ -536,6 +536,54 @@ test("work list normalizes both change filters to UTC", async () => {
 	expect(sources[0]).toContain('"changedUntil":"2026-12-01T09:00:00.000Z"');
 });
 
+test("work comments pages full comment bodies with their ids and authors", async () => {
+	const longBody = `Ranked findings:\n1. ${"x".repeat(500)}`;
+	const comments = ["first", longBody, "third"].map((body, i) => ({
+		id: `comment-${i}`,
+		authorType: "external_agent",
+		authorId: `agent-${i}-identity`,
+		body,
+		metadata: {},
+		createdAt: `2026-12-1${i}T10:00:00.000Z`,
+	}));
+	const fixture = makeContext({ limit: 2 }, undefined, (source) => {
+		if (
+			source === `work.get_work_items_by_id({"id":"${ITEM}","view":"comments"})`
+		)
+			return { workItem: { id: ITEM }, comments };
+		throw new Error(`Unexpected call ${source}`);
+	});
+	const text = await capture(`comments ${ITEM}`, {
+		...fixture.ctx,
+		json: false,
+	});
+	expect(text.code).toBe(0);
+	const out = text.out.join("\n");
+	expect(out).toContain("comment-1  agent:agent-1-  2026-12-11 10:00 UTC");
+	expect(out).toContain(`  1. ${"x".repeat(500)}`);
+	expect(out).not.toContain("third");
+	expect(out).toContain(`1 more: tedix work comments ${ITEM} --cursor 2`);
+
+	const next = await capture(`comments ${ITEM}`, {
+		...fixture.ctx,
+		work: { ...fixture.ctx.work, cursor: "2" },
+		json: true,
+	});
+	expect(JSON.parse(next.out.join("\n"))).toEqual({
+		data: [
+			{
+				id: "comment-2",
+				authorType: "external_agent",
+				authorId: "agent-2-identity",
+				createdAt: "2026-12-12T10:00:00.000Z",
+				body: "third",
+			},
+		],
+		total: 3,
+		nextCursor: null,
+	});
+});
+
 test("work activity does not omit later pages or include events older than --since", async () => {
 	const project = "55555555-5555-4555-8555-555555555555";
 	const { options } = parseOptions([

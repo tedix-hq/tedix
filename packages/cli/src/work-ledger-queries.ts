@@ -12,6 +12,7 @@ import {
 	itemsFromList,
 	ok,
 	renderWorkAttemptsTable,
+	renderWorkComments,
 	renderWorkEventsTable,
 	renderWorkEvidenceTable,
 } from "./work-render";
@@ -252,5 +253,55 @@ export async function workEvents(
 				`More: tedix work events ${resolvedId} --limit ${limit} --cursor ${nextSequence}`,
 			);
 		}
+	});
+}
+
+/**
+ * `comments` — every comment on a Work Item with its id, author, time and full
+ * body, oldest first. The server returns the whole list, so `--cursor` is the
+ * number of comments already read.
+ */
+export async function workComments(
+	ctx: WorkContext,
+	id: string,
+): Promise<number> {
+	if (!id) throw new Error("work comments requires a work item id");
+	const cursor = ctx.work.cursor?.trim();
+	const offset = cursor ? Number(cursor) : 0;
+	if (!Number.isSafeInteger(offset) || offset < 0)
+		throw new Error(
+			`work comments --cursor requires a non-negative number, got "${ctx.work.cursor}"`,
+		);
+	const resolvedId = await resolveWorkItemId(ctx, id);
+	const call = await boardCall(ctx, "work.get_work_items_by_id", {
+		id: resolvedId,
+		view: "comments",
+	});
+	if (call.error) {
+		return fail(
+			ctx,
+			call.error,
+			`Could not list comments for ${resolvedId}: ${call.error.message}`,
+		);
+	}
+	const all =
+		isRecord(call.value) && Array.isArray(call.value.comments)
+			? call.value.comments.filter(isRecord)
+			: [];
+	const end = offset + workLimit(ctx, "comments", LEDGER_DEFAULT_LIMIT);
+	const rows = all.slice(offset, end).map((c) => ({
+		id: c.id ?? null,
+		authorType: c.authorType ?? null,
+		authorId: c.authorId ?? null,
+		createdAt: c.createdAt ?? null,
+		body: typeof c.body === "string" ? c.body : "",
+	}));
+	const nextCursor = end < all.length ? String(end) : null;
+	return ok(ctx, { data: rows, total: all.length, nextCursor }, () => {
+		console.log(renderWorkComments(rows, ctx.color));
+		if (nextCursor)
+			console.log(
+				`\n${all.length - end} more: tedix work comments ${resolvedId} --cursor ${nextCursor}`,
+			);
 	});
 }

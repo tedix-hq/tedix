@@ -322,12 +322,17 @@ export function renderContextBrief(
 			dim(`\nRecent comments (${recent.length} of ${comments.length}):`, color),
 		);
 		for (const c of recent) {
-			const when =
-				typeof c.createdAt === "string" ? c.createdAt.slice(0, 16) : "";
+			const body = stripControlChars(String(c.body ?? "")).replace(/\s+/g, " ");
 			console.log(
-				`  ${dim(`[${String(c.eventType ?? "comment")}]`, color)} ${truncate(String(c.body ?? ""), 100)} ${dim(when, color)}`,
+				`  ${dim(`${shortId(c.id)} ${principalLabel(c.authorType, c.authorId)}`, color)} ${truncate(body, 100)} ${dim(timestampCell(c.createdAt), color)}`,
 			);
 		}
+		console.log(
+			dim(
+				`  Full comments: tedix work comments ${String(item.id ?? "<id>")}`,
+				color,
+			),
+		);
 	}
 }
 
@@ -496,7 +501,9 @@ export function contextBriefJson(value: Record<string, unknown>): unknown {
 		readiness: readinessBrief(value.readiness),
 		commentCount: comments.length,
 		recentComments: comments.slice(-5).map((c) => ({
-			eventType: c.eventType ?? "comment",
+			id: c.id ?? null,
+			authorType: c.authorType ?? null,
+			authorId: c.authorId ?? null,
 			body: truncate(String(c.body ?? ""), 400),
 			createdAt: c.createdAt ?? null,
 		})),
@@ -505,9 +512,10 @@ export function contextBriefJson(value: Record<string, unknown>): unknown {
 
 /** Short, column-friendly principal label: `agent:1a2b3c4d`. */
 export function principalLabel(type: unknown, id: unknown): string {
-	const rawId = typeof id === "string" ? id.trim() : "";
+	const rawId = typeof id === "string" ? stripControlChars(id).trim() : "";
 	if (!rawId) return "—";
-	const rawType = typeof type === "string" ? type.trim() : "";
+	const rawType =
+		typeof type === "string" ? stripControlChars(type).trim() : "";
 	const kind = rawType === "external_agent" ? "agent" : rawType || "?";
 	return `${kind}:${rawId.length > 8 ? rawId.slice(0, 8) : rawId}`;
 }
@@ -628,6 +636,24 @@ export function renderWorkEventsTable(
 		);
 	}
 	return lines.join("\n");
+}
+
+/** Full Work comments: a header line per comment, then its whole body indented. */
+export function renderWorkComments(
+	rows: Record<string, unknown>[],
+	color: ColorMode,
+): string {
+	if (rows.length === 0) return dim("No comments.", color);
+	return rows
+		.map((row) => {
+			const header = `${cyan(stripControlChars(String(row.id ?? "—")), color)}  ${principalLabel(row.authorType, row.authorId)}  ${dim(`${timestampCell(row.createdAt)} UTC`, color)}`;
+			const body = stripControlChars(String(row.body ?? ""))
+				.split("\n")
+				.map((line) => `  ${line}`)
+				.join("\n");
+			return `${header}\n${body}`;
+		})
+		.join("\n\n");
 }
 
 export function renderWorkActivity(
