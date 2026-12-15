@@ -30,17 +30,12 @@ import { osApprovalRules } from "@tedix/db/schema/os-approval-rules";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { callWorkersAi } from "@tedix/workers-ai/transport";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { KernelRouteDecision } from "./route-schema";
 
-// Stub the dynamically-imported `ai` module so the synthesis path can run the
-// `if (model)` branch WITHOUT a network call. `generateText` is captured into a
-// module-level spy that each test resets/configures. Hoisted by vitest above all
-// imports; `mockGenerateText` is read lazily so per-test reassignment is honored.
+// Kernel inference goes through the traced AI SDK namespace, so intercept it
+// (not "ai") and let each test configure `generateText` without network calls.
 const mockGenerateText = vi.fn();
-// The kernel's inference goes through the traced AI SDK namespace
-// (`src/lib/traced-ai.ts`), so that is the module to intercept — mocking "ai"
-// would leave the wrapper calling the real SDK.
 vi.mock("../../../lib/traced-ai", () => ({
 	tracedAi: {
 		generateText: (...args: unknown[]) => mockGenerateText(...args),
@@ -56,6 +51,8 @@ vi.mock(
 	}),
 );
 
+afterEach(() => vi.restoreAllMocks());
+
 vi.mock("./organization-gateway-app", () => ({
 	organizationGatewayApp: vi.fn(async () => "org-1-unified"),
 }));
@@ -68,26 +65,57 @@ import {
 	type KernelTurnWorkInput,
 } from "./turn-work-context";
 
-function chainDbProxy(rows: unknown[] = [{}]): DbClient {
-	const proxy: unknown = new Proxy(function noop() {}, {
-		get(_target, prop) {
-			if (prop === "then") {
-				return (resolve: (value: unknown[]) => void) => resolve(rows);
-			}
-			return proxy;
-		},
-		apply() {
-			return proxy;
-		},
-	});
-	return proxy as DbClient;
+/**
+ * Chainable db proxy: every await resolves `[{}]`, except SELECT chains, which
+ * resolve `selectRows` in order (repeating the last). `updateSets` records each
+ * `.set(...)` payload.
+ */
+function sequencedSelectDbProxy(
+	selectRows: Array<Record<string, unknown>>,
+	updateSets?: Array<Record<string, unknown>>,
+): DbClient {
+	let selectIndex = 0;
+	function chain(kind: "select" | "other"): unknown {
+		const proxy: unknown = new Proxy(function noop() {}, {
+			get(_target, prop) {
+				if (prop === "then") {
+					if (kind === "select") {
+						const row =
+							selectRows[Math.min(selectIndex, selectRows.length - 1)];
+						selectIndex += 1;
+						return (resolve: (value: unknown[]) => void) =>
+							resolve(row === undefined ? [] : [row]);
+					}
+					return (resolve: (value: unknown[]) => void) => resolve([{}]);
+				}
+				if (prop === "select") {
+					return () => chain("select");
+				}
+				if (prop === "set" && updateSets) {
+					return (patch: Record<string, unknown>) => {
+						updateSets.push(
+							evaluateKernelRunMetadataPatch(
+								patch,
+								selectRows[
+									Math.min(Math.max(selectIndex - 1, 0), selectRows.length - 1)
+								],
+							),
+						);
+						return proxy;
+					};
+				}
+				return proxy;
+			},
+			apply() {
+				return proxy;
+			},
+		});
+		return proxy;
+	}
+	return chain("other") as DbClient;
 }
 
-/**
- * Like {@link chainDbProxy} but records the `metadata` patch passed to each
- * `db.update(...).set({ metadata })`. Lets a test assert what landed on the
- * run row without a real DB.
- */
+/** Like `sequencedSelectDbProxy([{}])`, recording each run-row `metadata` patch. */
 function capturingDbProxy(sink: Array<Record<string, unknown>>): DbClient {
 	const proxy: unknown = new Proxy(function noop() {}, {
 		get(_target, prop) {
@@ -165,6 +193,17 @@ function homeRun(
 		updatedAt: "2026-06-22T00:00:10.000Z",
 		metadata: {},
 		progress: { current: 1, detail: "", label: "completed", total: 1 },
+	};
+}
+
+/** A completed branch of the converged `parent-plan`. */
+function branch(childRunId: string, delegatedTediId: string, required = true) {
+	return {
+		childRunId,
+		delegatedTediId,
+		parentRunId: "parent-plan",
+		required,
+		status: "completed" as const,
 	};
 }
 
@@ -279,7 +318,7 @@ function turnInput(): KernelTurnWorkInput {
 /** Minimal stub deps; `kernel`/`writeProposalPlanner`/`onProgress` per test. */
 function stubDeps(overrides: Partial<KernelTurnWorkDeps>): KernelTurnWorkDeps {
 	return {
-		db: chainDbProxy(),
+		db: sequencedSelectDbProxy([{}]),
 		env: {} as CloudflareEnv,
 		kernel: async () => null,
 		writeProposalPlanner: async () => null,
@@ -392,25 +431,20 @@ describe("runKernelTurnWork progress seam", () => {
 				return "r2://test/trace";
 			},
 		});
-		try {
-			const response = await runKernelTurnWork(deps, turnInput());
-			expect(fetchSpy).toHaveBeenCalledOnce();
-			expect(response.run.status).toBe("failed");
-			expect(JSON.stringify(writes)).toContain("400");
-			expect(events.length).toBeGreaterThan(0);
-			expect(traces.length).toBeGreaterThan(0);
-			for (const sink of [
-				response,
-				events,
-				traces,
-				writes,
-				spies.flatMap((spy) => spy.mock.calls),
-			]) {
-				expect(JSON.stringify(sink)).not.toContain(marker);
-			}
-		} finally {
-			fetchSpy.mockRestore();
-			spies.forEach((spy) => spy.mockRestore());
+		const response = await runKernelTurnWork(deps, turnInput());
+		expect(fetchSpy).toHaveBeenCalledOnce();
+		expect(response.run.status).toBe("failed");
+		expect(JSON.stringify(writes)).toContain("400");
+		expect(events.length).toBeGreaterThan(0);
+		expect(traces.length).toBeGreaterThan(0);
+		for (const sink of [
+			response,
+			events,
+			traces,
+			writes,
+			spies.flatMap((spy) => spy.mock.calls),
+		]) {
+			expect(JSON.stringify(sink)).not.toContain(marker);
 		}
 	});
 
@@ -418,6 +452,7 @@ describe("runKernelTurnWork progress seam", () => {
 		// The flush must land after the last delta and before the settle clock
 		// read, so the trailing delta row sorts ahead of `message.completed`.
 		const timeline: string[] = [];
+		const events: HomeTurnRuntimeEventInput[] = [];
 		const base = stubDeps({});
 		const deps = stubDeps({
 			kernel: async (args) => {
@@ -438,12 +473,16 @@ describe("runKernelTurnWork progress seam", () => {
 				timeline.push("nowIso");
 				return base.nowIso();
 			},
+			offsetIso: (baseIso, offsetMs) =>
+				new Date(Date.parse(baseIso) + offsetMs).toISOString(),
 			insertKernelRuntimeEvent: async (input) => {
 				timeline.push(`insert:${input.kind}`);
+				events.push(input);
 				return toEvent(input);
 			},
 		});
-		await runKernelTurnWork(deps, turnInput());
+		const input = turnInput();
+		await runKernelTurnWork(deps, input);
 		const flushAt = timeline.indexOf("flush");
 		const lastDeltaAt = timeline.lastIndexOf("delta:quiet.");
 		const clockAt = timeline.indexOf("nowIso");
@@ -456,6 +495,12 @@ describe("runKernelTurnWork progress seam", () => {
 		expect(flushAt).toBeGreaterThan(lastDeltaAt);
 		expect(clockAt).toBeGreaterThan(flushAt);
 		expect(completedAt).toBeGreaterThan(flushAt);
+		// Persisted order: trailing deltas < message.completed < receipt.
+		const [messageAt, receiptAt] = events.map((e) =>
+			Date.parse(e.createdAt ?? ""),
+		);
+		expect(messageAt).toBeGreaterThan(Date.parse(input.completedAt));
+		expect(receiptAt).toBeGreaterThan(messageAt);
 	});
 
 	it("a throwing flush hook never affects the turn", async () => {
@@ -801,6 +846,23 @@ describe("runKernelTurnWork progress seam", () => {
 	// Regression (27 Oct): the page-action pass streamed "I'll read the
 	// app files first", read them, then hit its output limit. The preamble was
 	// saved as the finished answer and the chat went silent.
+	it("an answer that stops before finishing says so and queues one retry", async () => {
+		const scheduleRouteRedrive = vi.fn(async () => {});
+		const kernel = async () => {
+			throw new HomeAnswerIncompleteError("length");
+		};
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const result = await runKernelTurnWork(
+			stubDeps({ kernel, scheduleRouteRedrive }),
+			turnInput(),
+		);
+		expect(result.run.status).toBe("queued");
+		expect(result.assistantMessage.content).toBe(
+			"I stopped before finishing. Your message is saved; I’ll try again automatically in 20 seconds.",
+		);
+		expect(scheduleRouteRedrive).toHaveBeenCalledOnce();
+	});
+
 	it.each([
 		{
 			name: "no route",
@@ -818,73 +880,80 @@ describe("runKernelTurnWork progress seam", () => {
 		"$name fails after the single automatic redrive, without scheduling again",
 		async ({ kernel, message }) => {
 			const scheduleRouteRedrive = vi.fn(async () => {});
-			const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-			try {
-				const result = await runKernelTurnWork(
-					stubDeps({ kernel, scheduleRouteRedrive }),
-					{
-						...turnInput(),
-						runRowMetadata: {
-							routeRetryCount: 1,
-							routeAttempts: [{ model: "first", outcome: "invalid", ms: 5 }],
-						},
+			vi.spyOn(console, "warn").mockImplementation(() => {});
+			const result = await runKernelTurnWork(
+				stubDeps({ kernel, scheduleRouteRedrive }),
+				{
+					...turnInput(),
+					runRowMetadata: {
+						routeRetryCount: 1,
+						routeAttempts: [{ model: "first", outcome: "invalid", ms: 5 }],
 					},
-				);
-				expect(result.run.status).toBe("failed");
-				expect(result.assistantMessage.content).toContain(message);
-				// The OS offers "Try again" for exactly this shape.
-				expect(result.run.metadata).toMatchObject({
-					kernelRoute: null,
-					routeFailure: { retryable: false },
-					routeAttempts: [{ model: "first", outcome: "invalid", ms: 5 }],
-					bodyExecutionResult: { error: { kind: "model", retryable: true } },
-				});
-				expect(scheduleRouteRedrive).not.toHaveBeenCalled();
-			} finally {
-				warnSpy.mockRestore();
-			}
+				},
+			);
+			expect(result.run.status).toBe("failed");
+			expect(result.assistantMessage.content).toContain(message);
+			// The OS offers "Try again" for exactly this shape.
+			expect(result.run.metadata).toMatchObject({
+				kernelRoute: null,
+				routeFailure: { retryable: false },
+				routeAttempts: [{ model: "first", outcome: "invalid", ms: 5 }],
+				bodyExecutionResult: { error: { kind: "model", retryable: true } },
+			});
+			expect(scheduleRouteRedrive).not.toHaveBeenCalled();
 		},
 	);
 
-	it("a billing-policy denial settles failed with the honest billing notice — never the provider-outage message", async () => {
-		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const capturedEvents: HomeTurnRuntimeEventInput[] = [];
-		const scheduleRouteRedrive = vi.fn(async () => {});
-		const deps = stubDeps({
-			scheduleRouteRedrive,
-			kernel: async () => {
-				// The canonical deterministic-denial marker reserveKernelBilling
-				// throws (rethrown by the route planner instead of folded into null).
-				throw new Error(
-					"Inference blocked by billing policy: entitlement_inactive",
-				);
-			},
-			insertKernelRuntimeEvent: recordingInsert(capturedEvents),
-		});
-		try {
+	const EU_FIX =
+		"An administrator must add REGIONAL_MODEL_KEY for a verified EU provider. No model request was sent.";
+	it.each([
+		{
+			code: "entitlement_inactive",
+			detail: "",
+			content: "Runtime entitlement is inactive. (entitlement_inactive)",
+			error: "Billing policy denied inference (entitlement_inactive)",
+		},
+		// EU residency shows the administrator what to fix.
+		{
+			code: "eu_provider_credential_required",
+			detail: ` — EU_PROVIDER_CREDENTIAL_REQUIRED: ${EU_FIX}`,
+			content: EU_FIX,
+			error: EU_FIX,
+		},
+	])(
+		"a $code billing-policy denial settles failed with its own notice — never the provider-outage message",
+		async ({ code, detail, content, error }) => {
+			const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const capturedEvents: HomeTurnRuntimeEventInput[] = [];
+			const scheduleRouteRedrive = vi.fn(async () => {});
+			const deps = stubDeps({
+				scheduleRouteRedrive,
+				kernel: async () => {
+					// The canonical deterministic-denial marker reserveKernelBilling
+					// throws (rethrown by the route planner instead of folded into null).
+					throw new Error(
+						`Inference blocked by billing policy: ${code}${detail}`,
+					);
+				},
+				insertKernelRuntimeEvent: recordingInsert(capturedEvents),
+			});
 			const result = await runKernelTurnWork(deps, turnInput());
 			// The turn still settles failed — but as a policy denial, not an outage.
 			expect(result.status).toBe("failed");
 			expect(scheduleRouteRedrive).not.toHaveBeenCalled();
-			expect(result.assistantMessage.content).toContain(
-				"Runtime entitlement is inactive. (entitlement_inactive)",
-			);
+			expect(result.assistantMessage.content).toContain(content);
 			expect(result.assistantMessage.content).not.toContain(
 				"configured model did not produce a valid route decision",
 			);
 			const terminal = capturedEvents.find((e) => e.kind === "run.failed");
-			expect(terminal?.payload?.error).toBe(
-				"Billing policy denied inference (entitlement_inactive)",
-			);
+			expect(terminal?.payload?.error).toBe(error);
 			expect(warnSpy).toHaveBeenCalledWith({
 				component: "kernel.turn_work",
 				event: "billing_policy_denied",
-				code: "entitlement_inactive",
+				code,
 			});
-		} finally {
-			warnSpy.mockRestore();
-		}
-	});
+		},
+	);
 
 	it("a NON-billing kernel throw still settles with the provider-outage message (fail-soft unchanged)", async () => {
 		const privateText = "private-provider-request-7919";
@@ -894,28 +963,24 @@ describe("runKernelTurnWork progress seam", () => {
 				throw new Error(`Azure 500 for ${privateText}`);
 			},
 		});
-		try {
-			const result = await runKernelTurnWork(deps, {
-				...turnInput(),
-				conversationId: privateText,
-				content: privateText,
-			});
-			expect(result.status).toBe("failed");
-			expect(result.assistantMessage.content).toContain(
-				"configured model did not produce a valid route decision",
-			);
-			expect(result.assistantMessage.content).not.toContain("billing");
-			expect(warnSpy).toHaveBeenCalledWith({
-				component: "kernel.turn_work",
-				event: "kernel_planner_failed",
-				organizationId: "org-1",
-				runId: "run-1",
-				error: { type: "Error" },
-			});
-			expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(privateText);
-		} finally {
-			warnSpy.mockRestore();
-		}
+		const result = await runKernelTurnWork(deps, {
+			...turnInput(),
+			conversationId: privateText,
+			content: privateText,
+		});
+		expect(result.status).toBe("failed");
+		expect(result.assistantMessage.content).toContain(
+			"configured model did not produce a valid route decision",
+		);
+		expect(result.assistantMessage.content).not.toContain("billing");
+		expect(warnSpy).toHaveBeenCalledWith({
+			component: "kernel.turn_work",
+			event: "kernel_planner_failed",
+			organizationId: "org-1",
+			runId: "run-1",
+			error: { type: "Error" },
+		});
+		expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(privateText);
 	});
 });
 
@@ -957,12 +1022,8 @@ describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
 		NonNullable<KernelTurnWorkDeps["autoResolveKernelWrite"]>
 	>[0];
 
-	/**
-	 * Drives a `propose_tool_write` turn with a recording `autoResolveKernelWrite`
-	 * sink, so each test asserts ONLY the gating decision turn-work makes (whether
-	 * it routed the write to the auto-resolve sink) — the resolve+audit+execute
-	 * behavior is pinned separately in kernel-runtime.test.ts.
-	 */
+	/** Drives a write turn and records only whether it reached auto-resolve
+	 * (resolve, audit and execute are covered in kernel-runtime.test.ts). */
 	async function driveWrite(opts: {
 		riskTier: "low" | "medium" | "high";
 		governancePolicy?: KernelTurnWorkInput["governancePolicy"];
@@ -1192,15 +1253,12 @@ describe("runKernelTurnWork workflow confirm → dispatch intercept", () => {
 		});
 	});
 	it("Start button + pending run_workflow hint → dispatches and skips the LLM (kernel never called)", async () => {
-		let kernelCalled = false;
+		const kernel = vi.fn(async () => null);
 		const dispatched: Array<{ workflowSlug: string }> = [];
 		const recorder = progressRecorder();
 		const deps = stubDeps({
 			db: dbWithPriorRuns(PENDING_PRIOR_RUNS),
-			kernel: async () => {
-				kernelCalled = true;
-				return null;
-			},
+			kernel,
 			dispatchWorkflowConfirm: async (input) => {
 				dispatched.push({ workflowSlug: input.workflowSlug });
 				return {
@@ -1214,7 +1272,7 @@ describe("runKernelTurnWork workflow confirm → dispatch intercept", () => {
 
 		const result = await runKernelTurnWork(deps, affirmativeInput());
 
-		expect(kernelCalled).toBe(false);
+		expect(kernel).not.toHaveBeenCalled();
 		expect(dispatched).toEqual([{ workflowSlug: "customer-onboarding" }]);
 		expect(recorder.stages[0]).toBe("Starting customer-onboarding workflow");
 		// Dispatch-snapshot status (run row is authoritative "completed").
@@ -1239,23 +1297,19 @@ describe("runKernelTurnWork workflow confirm → dispatch intercept", () => {
 				throw new Error(`binding blew up for ${privateText}`);
 			},
 		});
-		try {
-			const result = await runKernelTurnWork(deps, affirmativeInput());
-			expect(result.status).toBe("failed");
-			expect(result.run.status).toBe("failed");
-			expect(result.run.metadata).toMatchObject({
-				kernelWorkflowConfirm: { status: "failed", workflowRunId: null },
-			});
-			expect(result.assistantMessage.content).toContain("binding blew up");
-			expect(warnSpy).toHaveBeenCalledWith({
-				component: "kernel.turn_work",
-				event: "workflow_confirm_dispatch_failed",
-				error: { type: "Error" },
-			});
-			expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(privateText);
-		} finally {
-			warnSpy.mockRestore();
-		}
+		const result = await runKernelTurnWork(deps, affirmativeInput());
+		expect(result.status).toBe("failed");
+		expect(result.run.status).toBe("failed");
+		expect(result.run.metadata).toMatchObject({
+			kernelWorkflowConfirm: { status: "failed", workflowRunId: null },
+		});
+		expect(result.assistantMessage.content).toContain("binding blew up");
+		expect(warnSpy).toHaveBeenCalledWith({
+			component: "kernel.turn_work",
+			event: "workflow_confirm_dispatch_failed",
+			error: { type: "Error" },
+		});
+		expect(JSON.stringify(warnSpy.mock.calls)).not.toContain(privateText);
 	});
 
 	it.each([
@@ -1303,19 +1357,47 @@ describe("runKernelTurnWork inbox-wake reconciliation", () => {
 		expect(result.assistantMessage.content).not.toContain("Reconciled.");
 	});
 
-	it("a stale wake with no child ids reconciles quietly without planning", async () => {
-		const reconcileInboxWakeRuns = vi.fn(async () => ({
-			runs: [],
-			freshlySettledChildRunIds: new Set<string>(),
-		}));
-		const kernel = vi.fn();
-		await runKernelTurnWork(
-			stubDeps({ reconcileInboxWakeRuns, kernel }),
-			wakeInput([]),
-		);
-		expect(reconcileInboxWakeRuns).toHaveBeenCalledOnce();
-		expect(kernel).not.toHaveBeenCalled();
-	});
+	it.each([
+		{ name: "a stale wake with no child ids", childIds: [] as string[] },
+		// The parent-waits read path delivered the child first, so nothing is fresh.
+		{
+			name: "a wake whose child was already delivered",
+			childIds: ["child-run-1"],
+		},
+	])(
+		"$name completes quietly without planning or a message",
+		async ({ childIds }) => {
+			const events: HomeTurnRuntimeEventInput[] = [];
+			const runs = childIds.map((id) => homeRun("p1", "cto", id));
+			const reconcileInboxWakeRuns = vi.fn(async () => ({
+				runs,
+				freshlySettledChildRunIds: new Set<string>(),
+			}));
+			const kernel = vi.fn();
+			const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const result = await runKernelTurnWork(
+				stubDeps({
+					reconcileInboxWakeRuns,
+					kernel,
+					insertKernelRuntimeEvent: recordingInsert(events),
+				}),
+				wakeInput(childIds),
+			);
+			expect(reconcileInboxWakeRuns).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ childRunIds: childIds }),
+			);
+			expect(kernel).not.toHaveBeenCalled();
+			expect(events.map((event) => event.kind)).toEqual(["run.completed"]);
+			expect(result.run.status).toBe("completed");
+			expect(result.assistantMessage.content).toBe("");
+			expect(warnSpy).toHaveBeenCalledExactlyOnceWith({
+				component: "kernel.turn_work",
+				event: "inbox_wake_no_new_delivery",
+				inboxChildCount: childIds.length,
+				reconciledCount: runs.length,
+			});
+		},
+	);
 
 	it("a canonical direct-completion event suppresses the synthetic wake answer", async () => {
 		// Reconciliation already wrote the child's parent `:async-completion`
@@ -1382,20 +1464,8 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 				runs: [homeRun("parent-plan", null, null)],
 				freshlySettledChildRunIds: new Set(["child-cto", "child-security"]),
 				synthesisBranches: [
-					{
-						childRunId: "child-cto",
-						delegatedTediId: "cto",
-						parentRunId: "parent-plan",
-						required: true,
-						status: "completed",
-					},
-					{
-						childRunId: "child-security",
-						delegatedTediId: "security",
-						parentRunId: "parent-plan",
-						required: false,
-						status: "completed",
-					},
+					branch("child-cto", "cto", true),
+					branch("child-security", "security", false),
 				],
 			}),
 			readChildRunFullResult: async ({ runId }) => `Evidence for ${runId}`,
@@ -1419,6 +1489,23 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 			"parent-plan:plan-convergence:assistant",
 		);
 		expect(convergence?.id).toContain("parent-plan:plan-convergence");
+	});
+
+	it("completes with the count-only notice when the transcript read throws", async () => {
+		const deps = stubDeps({
+			reconcileInboxWakeRuns: async () => ({
+				runs: [homeRun("p1", "cto", "child-run-1")],
+				freshlySettledChildRunIds: new Set(["child-run-1"]),
+			}),
+			readChildRunFullResult: async () => {
+				throw new Error("db exploded");
+			},
+		});
+		const result = await runKernelTurnWork(deps, wakeInput(["child-run-1"]));
+		expect(result.run.status).toBe("completed");
+		expect(result.assistantMessage.content).toBe(
+			"Update from delegated work: 1 task completed.",
+		);
 	});
 
 	it("synthesizes only the fresh completed child and counts failed children separately", async () => {
@@ -1489,6 +1576,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		// generateText threw → caught → evidence-bearing fallback, never a crash.
 		expect(readChildRunFinalAssistantMessage).toHaveBeenCalledOnce();
 		expect(mockGenerateText).toHaveBeenCalledTimes(1);
+		expect(mockGenerateText.mock.calls[0]?.[0]).not.toHaveProperty("tools");
 		expect(result.assistantMessage.content).toContain(
 			"Update from delegated work: 1 task completed.",
 		);
@@ -1501,7 +1589,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		// exactly one freshly-completed child and a final message available, the
 		// wake must relay it verbatim and never invoke transcript synthesis.
 		mockGenerateText.mockReset();
-		const fullResultCalled: string[] = [];
+		const readChildRunFullResult = vi.fn(async () => "full transcript");
 		const deps = stubDeps({
 			env: synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
@@ -1510,10 +1598,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 			}),
 			readChildRunFinalAssistantMessage: async () =>
 				"I’m responsive and ready.",
-			readChildRunFullResult: async (input) => {
-				fullResultCalled.push(input.runId);
-				return "full transcript";
-			},
+			readChildRunFullResult,
 		});
 
 		const result = await runKernelTurnWork(deps, wakeInput(["child-run-1"]));
@@ -1521,7 +1606,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		expect(result.assistantMessage.content).toBe("I’m responsive and ready.");
 		// Relay short-circuits synthesis entirely.
 		expect(mockGenerateText).not.toHaveBeenCalled();
-		expect(fullResultCalled).toHaveLength(0);
+		expect(readChildRunFullResult).not.toHaveBeenCalled();
 		expect(result.run.status).toBe("completed");
 	});
 
@@ -1553,20 +1638,8 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 				],
 				freshlySettledChildRunIds: new Set(["child-run-1", "child-run-2"]),
 				synthesisBranches: [
-					{
-						childRunId: "child-run-1",
-						delegatedTediId: "cto",
-						parentRunId: "parent-plan",
-						required: true,
-						status: "completed",
-					},
-					{
-						childRunId: "child-run-2",
-						delegatedTediId: "cfo",
-						parentRunId: "parent-plan",
-						required: true,
-						status: "completed",
-					},
+					branch("child-run-1", "cto", true),
+					branch("child-run-2", "cfo", true),
 				],
 			}),
 			readChildRunFinalAssistantMessage: async (input) => {
@@ -1607,59 +1680,12 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 });
 
 describe("runKernelTurnWork operator-cancel gates (P0)", () => {
-	/**
-	 * Chainable db proxy whose SELECT chains resolve a queued sequence of run
-	 * rows (repeating the last entry once exhausted), while every other chain
-	 * (updates, inserts) resolves `[{}]` like {@link chainDbProxy}. `updateSets`
-	 * records each `.set(...)` payload so a test can assert the canceled-turn
-	 * child-link persist without a real DB.
-	 */
-	function sequencedSelectDbProxy(
-		selectRows: Array<Record<string, unknown>>,
-		updateSets?: Array<Record<string, unknown>>,
-	): DbClient {
-		let selectIndex = 0;
-		function chain(kind: "select" | "other"): unknown {
-			const proxy: unknown = new Proxy(function noop() {}, {
-				get(_target, prop) {
-					if (prop === "then") {
-						if (kind === "select") {
-							const row =
-								selectRows[Math.min(selectIndex, selectRows.length - 1)];
-							selectIndex += 1;
-							return (resolve: (value: unknown[]) => void) =>
-								resolve(row === undefined ? [] : [row]);
-						}
-						return (resolve: (value: unknown[]) => void) => resolve([{}]);
-					}
-					if (prop === "select") {
-						return () => chain("select");
-					}
-					if (prop === "set" && updateSets) {
-						return (patch: Record<string, unknown>) => {
-							updateSets.push(
-								evaluateKernelRunMetadataPatch(
-									patch,
-									selectRows[
-										Math.min(
-											Math.max(selectIndex - 1, 0),
-											selectRows.length - 1,
-										)
-									],
-								),
-							);
-							return proxy;
-						};
-					}
-					return proxy;
-				},
-				apply() {
-					return proxy;
-				},
-			});
-			return proxy;
-		}
-		return chain("other") as DbClient;
+	function runningDelegationDeps(overrides: Partial<KernelTurnWorkDeps>) {
+		return stubDeps({
+			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
+			kernel: autoDelegateKernel(),
+			...overrides,
+		});
 	}
 
 	it.each([
@@ -1712,9 +1738,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 
 	it("replaces the optimistic delegation promise when dispatch fails", async () => {
 		const capturedEvents: HomeTurnRuntimeEventInput[] = [];
-		const deps = stubDeps({
-			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
-			kernel: autoDelegateKernel(),
+		const deps = runningDelegationDeps({
 			dispatchAutoDelegation: vi.fn(async () => ({
 				childRunId: "tedi-cto:mcp:run-1_auto_tedi-cto",
 				status: "failed" as const,
@@ -1735,14 +1759,6 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 	});
 
 	const WORK_ID = "11111111-1111-4111-8111-111111111111";
-
-	function selectedWorkDeps(overrides: Partial<KernelTurnWorkDeps>) {
-		return stubDeps({
-			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
-			kernel: autoDelegateKernel(),
-			...overrides,
-		});
-	}
 
 	it.each([
 		{
@@ -1769,7 +1785,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 				status: "queued" as const,
 			}));
 			const result = await runKernelTurnWork(
-				selectedWorkDeps({
+				runningDelegationDeps({
 					createDelegationWorkItem: create,
 					dispatchAutoDelegation: dispatch,
 				}),
@@ -1802,7 +1818,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 			const create = vi.fn();
 			const dispatch = vi.fn();
 			const result = await runKernelTurnWork(
-				selectedWorkDeps({
+				runningDelegationDeps({
 					createDelegationWorkItem: create,
 					dispatchAutoDelegation: dispatch,
 				}),
@@ -1829,7 +1845,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 		const create = vi.fn(admit);
 		const dispatch = vi.fn();
 		const result = await runKernelTurnWork(
-			selectedWorkDeps({
+			runningDelegationDeps({
 				createDelegationWorkItem: create,
 				dispatchAutoDelegation: dispatch,
 			}),
@@ -1852,9 +1868,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 			childRunId: "tedi-cto:mcp:run-1_auto_tedi-cto",
 			status: "queued" as const,
 		}));
-		const deps = stubDeps({
-			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
-			kernel: autoDelegateKernel(),
+		const deps = runningDelegationDeps({
 			createDelegationWorkItem,
 			predictAutoDelegationChildRunId,
 			dispatchAutoDelegation: dispatch,
@@ -1888,9 +1902,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 
 	it("fails closed instead of dispatching an unauthorizable supervised child", async () => {
 		const dispatch = vi.fn();
-		const deps = stubDeps({
-			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
-			kernel: autoDelegateKernel(),
+		const deps = runningDelegationDeps({
 			createDelegationWorkItem: undefined,
 			predictAutoDelegationChildRunId: undefined,
 			dispatchAutoDelegation: dispatch,
@@ -1968,7 +1980,6 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 		const linkSet = updateSets.find(
 			(set) => set.childRunId === "tedi-cto:mcp:run-1_auto_tedi-cto",
 		);
-		expect(linkSet).toBeDefined();
 		expect(linkSet?.delegatedTediId).toBe("tedi-cto");
 		expect(
 			(linkSet?.metadata as Record<string, unknown> | undefined)
@@ -1977,8 +1988,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 			childRunId: "tedi-cto:mcp:run-1_auto_tedi-cto",
 			canceledAfterDispatch: true,
 		});
-		expect(stopCanceledAutoDelegation).toHaveBeenCalledTimes(1);
-		expect(stopCanceledAutoDelegation).toHaveBeenCalledWith({
+		expect(stopCanceledAutoDelegation).toHaveBeenCalledExactlyOnceWith({
 			organizationId: "org-1",
 			delegatedTediId: "tedi-cto",
 			childRunId: "tedi-cto:mcp:run-1_auto_tedi-cto",
@@ -2207,9 +2217,6 @@ describe("runKernelTurnWork agent-in-the-loop delegation review", () => {
 		});
 		expect(result.assistantMessage.content).toBe(
 			"I'll ask CPO to review the roadmap. Approve below to start.",
-		);
-		expect(result.assistantMessage.content).not.toContain(
-			"decides whether it starts",
 		);
 	});
 
