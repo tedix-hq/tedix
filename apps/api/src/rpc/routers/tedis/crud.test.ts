@@ -144,45 +144,6 @@ describe("resolveTediDeleteAccess", () => {
 		).toEqual({ allowed: true, crossOrg: true });
 	});
 
-	// A service binding alone never grants platform authority.
-	it("refuses a non-platform caller naming another org", () => {
-		expect(
-			resolveTediCreateOrg({
-				callerOrgId: CALLER,
-				requestedOrgId: OTHER,
-				isPlatformPrincipal: false,
-			}),
-		).toEqual({ orgId: OTHER, forbidden: true });
-	});
-});
-
-describe("resolveTediDeleteAccess", () => {
-	const CALLER = "11111111-1111-4111-8111-111111111111";
-	const OTHER = "22222222-2222-4222-8222-222222222222";
-
-	it("allows an ordinary caller to delete a tedi in their OWN org", () => {
-		expect(
-			resolveTediDeleteAccess({
-				callerOrgId: CALLER,
-				tediOrgId: CALLER,
-				isPlatformPrincipal: false,
-			}),
-		).toEqual({ allowed: true, crossOrg: false });
-	});
-
-	// The offboarding counterpart of resolveTediCreateOrg's cross-org create: a
-	// platform admin can tear down a departing customer's tedis without
-	// interactively logging into that customer's workspace.
-	it("lets a platform principal delete a tedi in ANOTHER org", () => {
-		expect(
-			resolveTediDeleteAccess({
-				callerOrgId: CALLER,
-				tediOrgId: OTHER,
-				isPlatformPrincipal: true,
-			}),
-		).toEqual({ allowed: true, crossOrg: true });
-	});
-
 	// Fail-closed: this is the whole reason the guard exists.
 	it("refuses a non-platform caller deleting a tedi in another org", () => {
 		expect(
