@@ -21,10 +21,8 @@ import {
 import { removeDeployAttemptWorkspace } from "./deploy-attempt-workspace";
 import { CMS_BUILD_PREPARATION_BUDGET_MS } from "./deploy-build";
 import { deployStatusKey } from "./deploy-status";
-import {
-	CMS_SNAPSHOT_STAGING_BUDGET_MS,
-	DeployWorkflow,
-} from "./deploy-workflow";
+import { DeployWorkflow } from "./deploy-workflow";
+import { CMS_SNAPSHOT_STAGING_BUDGET_MS } from "./deploy-workflow-budgets";
 import { cleanupStagedBundle } from "./deploy-staging";
 import { platformThemeLock } from "./theme-dependencies";
 import { listTenantBundleVersions } from "@tedix/provisioning/cms";

@@ -5,12 +5,7 @@ import {
 	type WorkflowStepConfig,
 } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { getCmsSiteById } from "@tedix/db/queries/cms-sites";
-import {
-	listOpenWorkDeployBlockCommits,
-	releaseWorkDeployBlocks,
-} from "@tedix/db/queries/work-items/run-block";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	buildSurfaceUrl,
 	platformDomainForEnvironment,
@@ -19,11 +14,6 @@ import { errorMessage } from "@tedix/worker-kit/error-message";
 import { getSiteBuilderSandbox, type CmsSandbox } from "../sandbox";
 import type { AppBindings } from "../types";
 import {
-	CMS_BUILD_OBSERVATION_GRACE_MS,
-	CMS_BUILD_CONTROL_RPC_TIMEOUT_MS,
-	CMS_BUILD_TIMEOUT_MS,
-} from "./build-runner";
-import {
 	CmsUnknownProcessOutcomeError,
 	withExactCmsSiteRestorePermit,
 } from "./cms-restore-permit";
@@ -31,37 +21,23 @@ import type { CmsDeployWorkflowParams } from "./deploy-admission";
 import { removeDeployAttemptWorkspace } from "./deploy-attempt-workspace";
 import {
 	buildDeployAttempt,
-	CMS_BUILD_PREPARATION_BUDGET_MS,
 	createSourceWorkspace,
 	resolveTemplateSlug,
 } from "./deploy-build";
+import { cleanupDeployBuildWorkspaces } from "./deploy-build-cleanup";
 import { CmsDeployFailure, type DeployRollback } from "./deploy-failure";
 import { checkDeployHealth } from "./deploy-health-check";
+import { releaseLiveThemeDeployBlocks } from "./deploy-live-theme";
 import { publishStagedCmsBundle } from "./deploy-publish";
 import { stageDeploySnapshot } from "./deploy-snapshot-io";
 import { cleanupStagedBundle } from "./deploy-staging";
 import { type DeployPhaseState, recordDeployPhase } from "./deploy-status";
+import {
+	BUILD_WORKFLOW_TIMEOUT_MINUTES,
+	SNAPSHOT_WORKFLOW_TIMEOUT_MINUTES,
+} from "./deploy-workflow-budgets";
 import { digestEditableThemeSource } from "./source-provenance";
-import { themeArtifactRepoName } from "./theme-artifact-repo";
 import { readThemeCandidate, stageThemeCandidate } from "./theme-candidate";
-
-const BUILD_WORKFLOW_SAFETY_MARGIN_MS = 90_000;
-const BUILD_WORKFLOW_TIMEOUT_MINUTES = Math.ceil(
-	(CMS_BUILD_PREPARATION_BUDGET_MS +
-		CMS_BUILD_TIMEOUT_MS +
-		CMS_BUILD_OBSERVATION_GRACE_MS +
-		3 * CMS_BUILD_CONTROL_RPC_TIMEOUT_MS +
-		BUILD_WORKFLOW_SAFETY_MARGIN_MS) /
-		60_000,
-);
-export const CMS_SNAPSHOT_STAGING_BUDGET_MS = 8 * 60 * 1000;
-const SNAPSHOT_WORKFLOW_SAFETY_MARGIN_MS = 60_000;
-const SNAPSHOT_WORKFLOW_TIMEOUT_MINUTES = Math.ceil(
-	(BUILD_WORKFLOW_TIMEOUT_MINUTES * 60_000 +
-		CMS_SNAPSHOT_STAGING_BUDGET_MS +
-		SNAPSHOT_WORKFLOW_SAFETY_MARGIN_MS) /
-		60_000,
-);
 
 export type DeployWorkflowParams = CmsDeployWorkflowParams;
 
@@ -429,39 +405,13 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 						retries: { limit: 1, delay: "5 seconds" },
 						timeout: "1 minute",
 					},
-					async () => {
-						try {
-							const sandbox = getExecutionSandbox();
-							const paths = new Set([built.workspace, builtSnapshot.workspace]);
-							const outcomes = await Promise.allSettled(
-								[...paths].map((path) =>
-									removeDeployAttemptWorkspace(sandbox, path),
-								),
-							);
-							const unknownOutcome = outcomes.find(
-								(outcome): outcome is PromiseRejectedResult =>
-									outcome.status === "rejected" &&
-									outcome.reason instanceof CmsUnknownProcessOutcomeError,
-							);
-							if (unknownOutcome) throw unknownOutcome.reason;
-							const cleaned = outcomes.every(
-								(outcome) => outcome.status === "fulfilled",
-							);
-							if (!cleaned) {
-								console.warn(
-									`[deploy-workflow] attempt workspace cleanup deferred for ${orgSlug}/${jobId}`,
-								);
-							}
-							return { cleaned };
-						} catch (error) {
-							if (error instanceof CmsUnknownProcessOutcomeError) throw error;
-							console.warn(
-								`[deploy-workflow] attempt workspace cleanup deferred for ${orgSlug}/${jobId}:`,
-								error,
-							);
-							return { cleaned: false };
-						}
-					},
+					() =>
+						cleanupDeployBuildWorkspaces({
+							getExecutionSandbox,
+							workspaces: [built.workspace, builtSnapshot.workspace],
+							orgSlug,
+							jobId,
+						}),
 					{ retainPermitOnUnknownProcessOutcome: true },
 				);
 
@@ -582,41 +532,13 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 				await guardedStep(
 					"record-live-theme",
 					{ retries: { limit: 3, delay: "10 seconds" }, timeout: "5 minutes" },
-					async () => {
-						const db = coreQueryDb(env);
-						const site = await getCmsSiteById(db, siteId);
-						if (!site || site.slug !== orgSlug)
-							throw new Error("Published CMS site unavailable");
-						const orgId = site.organizationId;
-						const surface = `${orgSlug} cms theme`;
-						const waiting = new Set(
-							await listOpenWorkDeployBlockCommits(db, orgId, surface),
-						);
-						if (!waiting.size) return;
-						const liveCommits = [revision.value];
-						waiting.delete(revision.value);
-						if (waiting.size && env.ARTIFACTS) {
-							const repo = await env.ARTIFACTS.get(
-								themeArtifactRepoName(orgSlug),
-							);
-							for (let offset = 0; waiting.size; offset += 100) {
-								const commits = await repo.log({
-									ref: revision.value,
-									limit: 100,
-									offset,
-								});
-								for (const { hash } of commits)
-									if (waiting.delete(hash)) liveCommits.push(hash);
-								if (commits.length < 100) break;
-							}
-						}
-						await releaseWorkDeployBlocks(db, {
-							orgId,
-							surface,
-							liveCommits,
-							now: new Date().toISOString(),
-						});
-					},
+					() =>
+						releaseLiveThemeDeployBlocks({
+							env,
+							siteId,
+							orgSlug,
+							commit: revision.value,
+						}),
 				);
 			}
 
