@@ -199,7 +199,6 @@ async function checkOsView() {
 						osUrl,
 						authorization,
 						agentSessionId,
-						z.uuid().parse(claims.organizationId),
 						process.argv[3] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
 						process.argv[4],
 					),

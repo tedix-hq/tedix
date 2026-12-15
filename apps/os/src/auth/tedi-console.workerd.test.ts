@@ -461,24 +461,32 @@ describe("agent Workspace checks", () => {
 		const token = await agentToken(organizationId, audience, [
 			"mcp:settings.read",
 		]);
-		const member = {
+		const memberView = {
 			id: "66666666-6666-4666-8666-666666666666",
-			organizationId,
-			descopeUserId: "",
-			userId: null,
 			email: "ada@acme.example",
 			name: "Ada",
 			avatarUrl: null,
 			role: "member",
-			customPermissions: null,
+			kind: "external_agent",
+			customPermissions: ["team:read"],
 			status: "active",
-			invitedAt: null,
-			invitedBy: null,
-			inviteAcceptedAt: null,
-			lastActiveAt: null,
-			createdAt: null,
-			updatedAt: null,
 		};
+		const timestamp = "2026-01-11T00:00:00Z";
+		const member = {
+			...memberView,
+			organizationId,
+			descopeUserId: "sign-in-id",
+			userId: "member-user-id",
+			representedUserId: "represented-user-id",
+			representedUserName: "Represented User",
+			invitedBy: "inviter-user-id",
+			invitedAt: timestamp,
+			inviteAcceptedAt: timestamp,
+			lastActiveAt: timestamp,
+			createdAt: timestamp,
+			updatedAt: timestamp,
+		};
+		const pagination = { limit: 25, offset: 0, total: 1, hasMore: false };
 		const scopes = [
 			{
 				scope: "mcp:work.read",
@@ -508,7 +516,7 @@ describe("agent Workspace checks", () => {
 					? { data: member }
 					: {
 							data: [member],
-							pagination: { limit: 25, offset: 0, total: 1, hasMore: false },
+							pagination,
 						};
 			return Response.json({
 				id: body.id,
@@ -559,14 +567,15 @@ describe("agent Workspace checks", () => {
 			offset: 0,
 		});
 		expect(list.status).toBe(200);
-		expect(
-			((await list.json()) as { json: { data: unknown[] } }).json.data,
-		).toEqual([member]);
+		expect(await list.json()).toEqual({
+			json: { data: [memberView], pagination },
+		});
 		const access = await call("/api/rpc/members/getMember", {
 			organizationId,
 			memberId: member.id,
 		});
 		expect(access.status).toBe(200);
+		expect(await access.json()).toEqual({ json: { data: memberView } });
 		const described = await call("/api/rpc/members/listCapabilityScopes", {
 			organizationId,
 		});

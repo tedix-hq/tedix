@@ -1,8 +1,12 @@
 import { AppConfigVersionSchema } from "@tedix/api-contract/schemas/app";
 import { BillingDailyUsageSchema } from "@tedix/api-contract/schemas/billing";
-import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
+import {
+	JsonValueSchema,
+	PaginationMetaSchema,
+} from "@tedix/api-contract/schemas/common";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-gadgets";
 import * as z from "zod";
+import { agentTeamMemberSchema } from "../shared/agent-team-member";
 import { McpProxyError } from "../widgets/proxy";
 import {
 	agentBrowserFailure as failure,
@@ -177,10 +181,16 @@ const packResult = `async (value) => { const text = JSON.stringify(value); const
 const dropWorkItemDescriptions = `(result) => ({ ...result, data: result.data.map((item) => ({ ...item, description: null })) })`;
 const dropProjectText = `(project) => ({ ...project, description: null, metadata: null })`;
 const dropProjectListText = `(result) => ({ ...result, data: result.data.map(${dropProjectText}) })`;
-// Team shows who each member is, their role, status and permissions. Sign-in
-// identifiers and who invited or represents them stay out of an agent's page.
-const keepMemberView = `(member) => ({ ...member, descopeUserId: "", userId: null, representedUserId: null, invitedBy: null })`;
-const keepMemberListView = `(result) => ({ ...result, data: result.data.map(${keepMemberView}) })`;
+// Project before packing the gateway response, then validate the same fields
+// at the browser boundary.
+const memberFields = JSON.stringify(Object.keys(agentTeamMemberSchema.shape));
+const keepMemberView = `(member) => Object.fromEntries(${memberFields}.map((key) => [key, member[key]]))`;
+const keepMemberListView = `({ data, pagination }) => ({ data: data.map(${keepMemberView}), pagination })`;
+const memberListView = z.object({
+	data: z.array(agentTeamMemberSchema),
+	pagination: PaginationMetaSchema,
+});
+const memberView = z.object({ data: agentTeamMemberSchema });
 const keepReadAttemptMetadata = `(result) => { const pick = (value, keys) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(keys.filter((key) => value[key] !== undefined).map((key) => [key, value[key]])) : undefined; return { ...result, data: result.data.map((row) => { const source = row.attempt.metadata; const metadata = pick(source, ["agentHarness", "host", "agentSession", "machineName", "runnerSubscription"]) ?? {}; const runnerMetrics = pick(source?.runnerMetrics, ["subscription"]); const routing = pick(source?.routing, ["executor", "modelProvider", "providerKey"]); if (runnerMetrics) metadata.runnerMetrics = runnerMetrics; if (routing) metadata.routing = routing; return { ...row, attempt: { ...row.attempt, metadata } }; }) }; }`;
 
 type Validate = (
@@ -377,11 +387,12 @@ async function pageReads(): Promise<Map<string, Read>> {
 			outputSchemas?: readonly { "~standard": { validate: Validate } }[];
 		},
 		keep?: string,
+		output: Validate = procedure.outputSchemas![0]!["~standard"].validate,
 	): Read => ({
 		tool,
 		input: (raw) =>
 			contractInput(procedure.inputSchemas![0]!["~standard"], raw),
-		output: procedure.outputSchemas![0]!["~standard"].validate,
+		output,
 		keep,
 	});
 	const workItems = workItemsContract.list["~orpc"];
@@ -404,6 +415,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 				"members.list_members",
 				members.listMembers["~orpc"],
 				keepMemberListView,
+				memberListView["~standard"].validate,
 			),
 		],
 		[
@@ -412,6 +424,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 				"members.get_member",
 				members.getMember["~orpc"],
 				`({ data }) => ({ data: (${keepMemberView})(data) })`,
+				memberView["~standard"].validate,
 			),
 		],
 		[

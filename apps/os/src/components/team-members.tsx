@@ -438,6 +438,7 @@ export function TeamMembersPanel({
 		return (
 			<TeamMembersPanelBody
 				canManage={false}
+				showActivity={false}
 				identityEmail=""
 				isPersonalOrg={false}
 				onPageChange={onPageChange}
@@ -464,6 +465,7 @@ export function TeamMembersPanel({
 	return (
 		<TeamMembersPanelBody
 			canManage={context.data.authority.permissions.includes("team:manage")}
+			showActivity
 			identityEmail={identity.email}
 			isPersonalOrg={context.data.organization.type === "personal"}
 			onPageChange={onPageChange}
@@ -478,6 +480,7 @@ export function TeamMembersPanel({
 function TeamMembersPanelBody({
 	organizationId,
 	canManage,
+	showActivity,
 	isPersonalOrg,
 	identityEmail,
 	page,
@@ -489,6 +492,7 @@ function TeamMembersPanelBody({
 	onFiltersChange: (filters: MemberFilters) => void;
 	organizationId: string;
 	canManage: boolean;
+	showActivity: boolean;
 	isPersonalOrg: boolean;
 	identityEmail: string;
 	page: number;
@@ -737,7 +741,9 @@ function TeamMembersPanelBody({
 									<TableHead>Member</TableHead>
 									<TableHead className="w-28">Status</TableHead>
 									<TableHead className="w-40">Role</TableHead>
-									<TableHead className="w-36">Activity</TableHead>
+									{showActivity && (
+										<TableHead className="w-36">Activity</TableHead>
+									)}
 									<TableHead className="w-14">
 										<span className="sr-only">Actions</span>
 									</TableHead>
@@ -774,9 +780,11 @@ function TeamMembersPanelBody({
 													}
 												/>
 											</TableCell>
-											<TableCell className="whitespace-normal text-kumo-subtle">
-												<MemberActivityCell member={member} />
-											</TableCell>
+											{showActivity && (
+												<TableCell className="whitespace-normal text-kumo-subtle">
+													<MemberActivityCell member={member} />
+												</TableCell>
+											)}
 											<TableCell>
 												<MemberActionsMenu
 													member={member}
@@ -825,7 +833,9 @@ function TeamMembersPanelBody({
 									<div className="col-span-2 col-start-2 flex min-w-0 items-center justify-between gap-3">
 										<div className="flex min-w-0 flex-wrap items-center gap-2">
 											<MemberStatusBadge status={member.status} />
-											<MemberActivityCell member={member} compact />
+											{showActivity && (
+												<MemberActivityCell member={member} compact />
+											)}
 										</div>
 										<div className="shrink-0">
 											<MemberRoleControl
