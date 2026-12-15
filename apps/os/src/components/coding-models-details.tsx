@@ -76,7 +76,7 @@ export function ProviderDetails({
 	onGoodAt: (slug: string, line: string) => void;
 	onEfforts: (efforts: string[]) => void;
 	onLimitsAndPrices: (slug: string, values: ModelLimitsAndPrices) => void;
-	onAddModels: (slugs: string[]) => void;
+	onAddModels: (slugs: string[]) => Promise<boolean>;
 	onRefreshModels?: () => Promise<string>;
 }) {
 	return (

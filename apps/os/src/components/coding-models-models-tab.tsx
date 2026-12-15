@@ -7,7 +7,7 @@ import {
 	indexModelsDev,
 	modelsDevModelIdForApiKey,
 } from "@tedix/api-contract/utils/models-dev";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -77,7 +77,7 @@ export function ModelsTab({
 	onHidden: (slugs: string[], hidden: boolean) => void;
 	onGoodAt: (slug: string, line: string) => void;
 	onLimitsAndPrices: (slug: string, values: ModelLimitsAndPrices) => void;
-	onAddModels: (slugs: string[]) => void;
+	onAddModels: (slugs: string[]) => Promise<boolean>;
 	/** Gateways only: list the gateway's models again; resolves to a plain result line. */
 	onRefreshModels?: () => Promise<string>;
 }) {
@@ -90,6 +90,8 @@ export function ModelsTab({
 	const [shown, setShown] = useState(MODELS_SHOWN);
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [newModel, setNewModel] = useState("");
+	const [alreadyListed, setAlreadyListed] = useState(false);
+	const alreadyListedId = useId();
 	const details = useMemo(() => indexModelsDev(catalog), [catalog]);
 	const catalogProvider = catalog[0]?.provider ?? "";
 	const key = provider.apiKey;
@@ -343,30 +345,51 @@ export function ModelsTab({
 			)}
 			{canEdit && (
 				<form
-					className="flex items-center gap-2"
-					onSubmit={(event) => {
+					className="grid gap-1"
+					onSubmit={async (event) => {
 						event.preventDefault();
-						if (!newModel.trim()) return;
-						onAddModels([newModel.trim()]);
-						setNewModel("");
+						const slug = newModel.trim();
+						if (busy || !slug) return;
+						if (slugs.includes(slug)) {
+							setAlreadyListed(true);
+							return;
+						}
+						setAlreadyListed(false);
+						if (await onAddModels([slug])) {
+							setNewModel((current) => (current === newModel ? "" : current));
+						}
 					}}
 				>
-					<Input
-						size="sm"
-						className="min-w-0 flex-1 sm:max-w-72"
-						aria-label={`Add a ${provider.name} model by id`}
-						placeholder="Add a model by id"
-						value={newModel}
-						onChange={(event) => setNewModel(event.target.value)}
-					/>
-					<Button
-						type="submit"
-						size="sm"
-						variant="outline"
-						disabled={busy || !newModel.trim()}
-					>
-						Add model
-					</Button>
+					<div className="flex items-center gap-2">
+						<Input
+							size="sm"
+							className="min-w-0 flex-1 sm:max-w-72"
+							aria-label={`Add a ${provider.name} model by id`}
+							aria-invalid={alreadyListed || undefined}
+							aria-describedby={alreadyListed ? alreadyListedId : undefined}
+							placeholder="Add a model by id"
+							value={newModel}
+							onChange={(event) => {
+								setNewModel(event.target.value);
+								setAlreadyListed(false);
+							}}
+						/>
+						<Button
+							type="submit"
+							size="sm"
+							variant="outline"
+							disabled={busy || !newModel.trim()}
+						>
+							Add model
+						</Button>
+					</div>
+					<div id={alreadyListedId} aria-live="polite">
+						{alreadyListed && (
+							<Text role="caption" tone="error">
+								Already listed
+							</Text>
+						)}
+					</div>
 				</form>
 			)}
 		</div>

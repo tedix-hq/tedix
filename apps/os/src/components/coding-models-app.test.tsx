@@ -307,6 +307,122 @@ it("names the chat default and requires confirmation of every use before removal
 	}
 });
 
+it("does not save a listed model and keeps a new id until the save succeeds", async () => {
+	const providerId = "gateway/example";
+	const previousUrl = location.href;
+	history.replaceState(
+		null,
+		"",
+		"/account/settings/models?provider=gateway%2Fexample",
+	);
+	const policy: OrganizationRunnerPolicy = {
+		...platformRunnerPolicy,
+		providers: {
+			[providerId]: {
+				name: "Example gateway",
+				kind: "gateway",
+				enabled: true,
+				billing: "Your gateway",
+				efforts: [],
+				gateway: {
+					type: "openai-compatible",
+					baseUrl: "https://example.com/v1",
+					keySecretRef: "EXAMPLE_GATEWAY_KEY",
+				},
+				models: { "openai/example-model": {} },
+			},
+		},
+	};
+	const pending = Promise.withResolvers<void>();
+	const save = vi.fn(
+		async ({ policy }: { policy: OrganizationRunnerPolicy }) => {
+			await pending.promise;
+			return { revision: 2, policy };
+		},
+	);
+	save.mockRejectedValueOnce(new Error("save failed"));
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": { current: { revision: 1, policy } },
+		"dispatcherHealth.setRunnerPolicy": save,
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"routingMode.get": { canEdit: true },
+		"userSettings.getContext": {},
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			);
+		});
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		const modelsTab = [
+			...document.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+		].find((button) => button.textContent?.trim() === "Models")!;
+		await act(async () => modelsTab.click());
+		const input = document.querySelector<HTMLInputElement>(
+			'input[placeholder="Add a model by id"]',
+		)!;
+		const form = input.form!;
+		const add = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+		const submit = () =>
+			act(async () => {
+				add.click();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+		const enter = async (value: string) =>
+			act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)!.set!.call(input, value);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+
+		await enter(" openai/example-model ");
+		await submit();
+		expect(form.querySelector("[aria-live]")?.textContent).toBe(
+			"Already listed",
+		);
+		expect(save).not.toHaveBeenCalled();
+		expect(input.value).toBe(" openai/example-model ");
+
+		await enter("openai/custom-model");
+		await submit();
+		expect(host.textContent).toContain("save failed");
+		expect(input.value).toBe("openai/custom-model");
+		expect(form.textContent).not.toContain("Already listed");
+
+		await submit();
+		expect(save).toHaveBeenCalledTimes(2);
+		expect(input.value).toBe("openai/custom-model");
+		await act(async () => pending.resolve());
+		expect(input.value).toBe("");
+		expect(form.closest('[role="tabpanel"]')?.textContent).toContain(
+			"openai/custom-model",
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		history.replaceState(null, "", previousUrl);
+		vi.unstubAllGlobals();
+	}
+});
+
 it("retries the Usage tab when the spend read fails", async () => {
 	const providerId = "gateway/example";
 	const previousUrl = location.href;

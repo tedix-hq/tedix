@@ -304,12 +304,18 @@ export function CodingModelsApp() {
 		if (!providers[id] && summary.reportedKind === "local")
 			providers[id] = reportedLocalProvider(summary);
 	const ordered = orderedProviders(providers, policy.sourceOrder);
-	const commit = (edit: () => OrganizationRunnerPolicy) => {
+	const commit = async (edit: () => OrganizationRunnerPolicy) => {
+		let next: OrganizationRunnerPolicy;
 		try {
-			save.mutate({ previous: policy, policy: edit() });
+			next = edit();
 		} catch (error) {
 			setMessage(errorText(error));
+			return false;
 		}
+		return save.mutateAsync({ previous: policy, policy: next }).then(
+			() => true,
+			() => false,
+		);
 	};
 	const secrets = secretsQuery.data?.data ?? [];
 	const spendFor = (id: string): ProviderSpend | undefined =>
@@ -907,12 +913,16 @@ export function CodingModelsApp() {
 								)
 							}
 							onAddModels={(slugs) =>
-								commit(() =>
-									slugs.reduce(
+								commit(() => {
+									if (!listed[selected.id])
+										throw new Error(
+											"Turn on the provider before adding models.",
+										);
+									return slugs.reduce(
 										(next, slug) => addCustomModel(next, selected.id, slug),
 										policy,
-									),
-								)
+									);
+								})
 							}
 							onRefreshModels={
 								selected.provider.gateway ||
