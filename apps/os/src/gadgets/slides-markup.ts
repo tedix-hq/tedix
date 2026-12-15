@@ -1,0 +1,127 @@
+import type { OsPresentationElementType } from "@tedix/api-contract/schemas/os-output-content";
+import { OS_SLIDE_MAX_TEXT_CHARS } from "@tedix/api-contract/utils/os-output-limits";
+import type { SlideAlignMode } from "../lib/slide-element-actions";
+import { EDITOR_ICON_CSS, editorIcon, type EditorIcon } from "./editor-icons";
+import {
+	EDITOR_SAVE_STATUS,
+	EDITOR_SAVE_STATUS_CSS,
+} from "./editor-save-status";
+import { ELEMENT_NAMES } from "./slides-context";
+import { NEW_SLIDE_LAYOUTS } from "./slides-engine";
+import { SLIDES_CSS } from "./slides-style";
+import { EXPORTS } from "./slides-sync";
+
+/** Stylesheet for the editor shell, added to the page when it mounts. */
+export const SLIDES_STYLE_TEXT =
+	EDITOR_ICON_CSS + SLIDES_CSS + EDITOR_SAVE_STATUS_CSS;
+
+const INSERT_GROUPS: OsPresentationElementType[][] = [
+	["text", "title", "subtitle", "bullet", "sectionLabel", "label", "tonePill"],
+	["shape", "card", "box", "arrow", "divider"],
+	["image", "svg", "logo"],
+];
+const ALIGN_GROUPS: ReadonlyArray<ReadonlyArray<[SlideAlignMode, string]>> = [
+	[
+		["left", "Align left"],
+		["center", "Align centres"],
+		["right", "Align right"],
+	],
+	[
+		["top", "Align top"],
+		["middle", "Align middles"],
+		["bottom", "Align bottom"],
+	],
+	[
+		["distribute-horizontal", "Distribute horizontally"],
+		["distribute-vertical", "Distribute vertically"],
+	],
+];
+
+const glyph = (path: string) =>
+	`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const GLYPHS = {
+	more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
+	format: "M2.5 5h5M11 5h2.5M2.5 11H5M8.5 11h5M9 3.5v3M6.5 9.5v3",
+	addSlide: "M2.5 3.5h11v9h-11zM8 6v4M6 8h4",
+	caret: "M5 6.5 8 9.5l3-3",
+	insert: "M6.5 3v7M3 6.5h7M12 11l1.5 1.5L15 11",
+	previous: "M10 3.5 5.5 8l4.5 4.5",
+	next: "M6 3.5 10.5 8 6 12.5",
+	close: "M4 4l8 8M12 4l-8 8",
+};
+
+/** The editor shell: toolbar, slide list, canvas, inspector and presenter. */
+export function slidesShellHtml(mac: boolean) {
+	const keys = (key: string, shift = false) =>
+		mac ? `${shift ? "⇧" : ""}⌘${key}` : `Ctrl+${shift ? "Shift+" : ""}${key}`;
+	const tool = (
+		id: string,
+		label: string,
+		icon: string,
+		shortcut = "",
+		attrs = "",
+	) =>
+		`<button id="${id}" class="icon" title="${label}${shortcut ? ` (${shortcut})` : ""}" aria-label="${label}" ${attrs}>${icon}</button>`;
+	const icon = (name: EditorIcon) => editorIcon(name);
+	const divider = '<span class="bar-divider" aria-hidden="true"></span>';
+	return `<main class="slides-app" aria-label="Slides gadget" data-loading>
+<header class="slides-bar"><div class="slides-bar-left"><h1>Slides</h1>${EDITOR_SAVE_STATUS}</div>
+<div class="slides-bar-tools" role="toolbar" aria-label="Slide tools">${tool("undo", "Undo", icon("undo"), keys("Z"))}${tool("redo", "Redo", icon("redo"), keys("Z", true))}${divider}${tool("add-slide", "New slide", glyph(GLYPHS.addSlide))}<span class="slides-menu-anchor">${tool("layouts", "New slide layout", glyph(GLYPHS.caret), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="layout-menu" role="menu" aria-label="New slide layout" hidden>${NEW_SLIDE_LAYOUTS.map(
+		([layout, name]) =>
+			`<button role="menuitem" data-layout="${layout}">${name}</button>`,
+	).join(
+		"",
+	)}</div></span><span class="slides-menu-anchor">${tool("insert", "Insert", glyph(GLYPHS.insert), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="insert-menu" role="menu" aria-label="Insert" hidden><input type="search" class="slides-menu-search" placeholder="Search elements" aria-label="Search elements" autocomplete="off">${INSERT_GROUPS.map(
+		(group) =>
+			group
+				.map(
+					(type) =>
+						`<button role="menuitem" data-insert="${type}">${ELEMENT_NAMES[type]}</button>`,
+				)
+				.join(""),
+	).join(
+		"<hr>",
+	)}</div></span>${tool("upload", "Upload image", icon("image"))}${divider}${tool("duplicate-element", "Duplicate", icon("copy"), keys("D"))}${tool("delete-element", "Delete", icon("trash"), "Delete")}${tool("backward", "Send backward", icon("back"))}${tool("forward", "Bring forward", icon("front"))}<span class="slides-menu-anchor">${tool("align", "Align and distribute", icon("alignLeft"), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu" id="align-menu" role="menu" aria-label="Align and distribute" hidden>${ALIGN_GROUPS.map(
+		(group) =>
+			group
+				.map(
+					([mode, label]) =>
+						`<button role="menuitem" data-align="${mode}">${label}</button>`,
+				)
+				.join(""),
+	).join("<hr>")}</div></span></div>
+<div class="slides-bar-right"><span class="slides-counter" role="group" aria-label="Slide position"><button id="slide-previous" class="ghost" aria-label="Previous slide" title="Previous slide (←)">${glyph(GLYPHS.previous)}</button><span class="slides-menu-anchor"><button id="slide-count" class="ghost" aria-haspopup="menu" aria-expanded="false" title="Go to slide">1 / 1</button><div class="slides-menu" id="goto-menu" role="menu" aria-label="Go to slide" hidden></div></span><button id="slide-next" class="ghost" aria-label="Next slide" title="Next slide (→)">${glyph(GLYPHS.next)}</button></span><span class="slides-zoom" role="group" aria-label="Zoom"><button id="zoom-out" class="ghost" title="Zoom out (${keys("−")})" aria-label="Zoom out">−</button><button id="zoom-fit" class="ghost" title="Fit (${keys("0")})" aria-label="Zoom to fit">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (${keys("+")})" aria-label="Zoom in">+</button></span><button id="mode" class="ghost" title="Edit (E)" aria-pressed="false" hidden>Edit</button><button id="format" class="ghost" title="Format (Enter)" aria-expanded="false" aria-controls="slides-inspector">${glyph(GLYPHS.format)} Format</button><button id="present" class="ghost primary">${icon("play")} Present</button><span class="slides-menu-anchor">${tool("more", "More", glyph(GLYPHS.more), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu end" id="more-menu" role="menu" aria-label="More" hidden>${EXPORTS.map(
+		([format, name]) =>
+			`<button role="menuitem" data-export="${format}">Download as ${name}</button>`,
+	).join(
+		"",
+	)}<hr><button role="menuitem" id="toggle-rail">Hide slide list</button><button role="menuitem" id="show-shortcuts">Keyboard shortcuts</button></div></span></div></header>
+<div class="slides-updates" role="status" aria-live="polite"></div>
+<div class="slides-layout"><aside class="slides-rail"><div class="slides-rail-search"><input type="search" id="slide-search" placeholder="Search slides" aria-label="Search slides" autocomplete="off"><span id="slide-matches" class="slides-sr" role="status" aria-live="polite"></span></div><nav aria-label="Slides"><div class="slides-skeleton"></div><div class="slides-skeleton"></div><div class="slides-skeleton"></div></nav></aside>
+<section class="slides-workspace"><div class="slides-status" role="status" aria-live="polite"></div><div class="slides-canvas"><div class="slides-stage" tabindex="0" aria-label="Slide canvas" aria-describedby="slides-help"></div></div><p class="slides-sr" id="slides-help">Select an element to move or resize it. Double-click text to write. Arrow keys move the selected element; Shift moves by 10 pixels. Press Enter to format the selected element. Drop or paste an image onto the canvas.</p><label class="slides-notes"><span class="slides-sr">Speaker notes</span><textarea id="notes" maxlength="${OS_SLIDE_MAX_TEXT_CHARS}" placeholder="Speaker notes"></textarea></label></section>
+<aside class="slides-inspector" id="slides-inspector" aria-label="Slide and element properties" data-open="false"><div class="slides-inspector-body"><div id="properties"></div><h2>Layers</h2><div id="layers"></div></div></aside></div>
+<input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden>
+<section class="slides-shortcuts" id="shortcuts" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" tabindex="-1" hidden><div class="slides-shortcuts-card"><h2 id="shortcuts-title">Keyboard shortcuts</h2><dl>${[
+		["Move between slides", "← → Space Page Up Page Down Home End"],
+		["Insert an element", "/"],
+		["Present", "F"],
+		["Move the selected element", "Arrow keys, Shift for 10 pixels"],
+		["Write in the selected text", "Double-click or F2"],
+		["Format the selected element", "Enter"],
+		["Larger or smaller text", `${keys(".", true)} ${keys(",", true)}`],
+		[
+			"Copy, cut, paste, duplicate",
+			`${keys("C")} ${keys("X")} ${keys("V")} ${keys("D")}`,
+		],
+		["Delete the selected element", "Delete"],
+		["Undo, redo", `${keys("Z")} ${keys("Z", true)}`],
+		["Hide or show the slide list", keys("\\")],
+		["Show these shortcuts", keys("/")],
+		["Deselect, close", "Esc"],
+	]
+		.map(([what, key]) => `<dt>${what}</dt><dd>${key}</dd>`)
+		.join(
+			"",
+		)}</dl><button type="button" id="close-shortcuts">Close</button></div></section>
+<section id="presenter" hidden tabindex="-1" aria-label="Presentation"><div class="slides-present-stage"></div><div class="slides-present-pill" id="position" role="status" aria-live="polite"></div><div class="slides-present-controls">${tool("previous", "Previous slide", glyph(GLYPHS.previous), "←")}${tool("next", "Next slide", glyph(GLYPHS.next), "→")}${tool("exit", "Exit presentation", glyph(GLYPHS.close), "Esc")}</div></section></main>`;
+}

@@ -1,0 +1,215 @@
+import type {
+	OsPresentationCanvasSlide,
+	OsPresentationDeck,
+	OsPresentationElement,
+	OsPresentationLogo,
+} from "@tedix/api-contract/schemas/os-output-content";
+import {
+	slideArrowEndpoints,
+	slideDeckLogo,
+	slideElementBox,
+	slideElementStyle,
+	slideThemeFontFamily,
+} from "@tedix/api-contract/utils/presentation-style";
+import { ensureSlideFontLoaded } from "../lib/slide-fonts";
+import type { SlidesContext, Handle } from "./slides-context";
+import { ELEMENT_NAMES } from "./slides-context";
+
+const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+/** Replay a CSS animation on a node by removing and re-adding its class. */
+export function restart(node: HTMLElement, name: string) {
+	node.classList.remove(name);
+	void node.offsetWidth;
+	node.classList.add(name);
+}
+
+/**
+ * The editor's slide stage: the element nodes on the canvas, their resize
+ * grips and the background. It repaints only what changed.
+ */
+export function createSlidesStage(ctx: SlidesContext) {
+	const { state, stage, guides, selbar, stageNodes, linked, context } = ctx;
+	let stageSlideId: string | undefined,
+		stageSlide: OsPresentationCanvasSlide | undefined,
+		stageTheme: OsPresentationDeck["theme"],
+		stageLogo: OsPresentationLogo | undefined,
+		stageBackground: HTMLElement | undefined;
+
+	/** The deck logo this slide shows, if any. */
+	const logoOf = (slide: OsPresentationCanvasSlide) =>
+		slideDeckLogo(state.deck, state.deck?.slides.indexOf(slide) ?? 0);
+	const elementLabel = (element: OsPresentationElement) =>
+		`${ELEMENT_NAMES[element.type]}: ${(element.text || element.props?.title || "Visual").slice(0, 80)}`;
+
+	function cssBox(node: HTMLElement, element: OsPresentationElement) {
+		const next = slideElementStyle(
+			element,
+			"canvas",
+			context.appearance,
+			state.deck?.theme,
+		) as Record<string, string | number | undefined>;
+		const target = node.style as unknown as Record<string, string>;
+		// Nodes are reused, so a value that went away has to be cleared.
+		for (const key in next)
+			target[key] = next[key] === undefined ? "" : String(next[key]);
+		ensureSlideFontLoaded(slideThemeFontFamily(element, state.deck?.theme));
+	}
+	/** Paint a whole slide from scratch: thumbnails and the presenter. */
+	function paintCanvas(
+		container: HTMLElement,
+		slide: OsPresentationCanvasSlide | undefined,
+	) {
+		container.replaceChildren();
+		container.style.background = slide?.background ?? "#ffffff";
+		if (!slide) return;
+		const background = document.createElement("div");
+		background.className = "slides-background";
+		linked.background(background, slide, context.appearance, logoOf(slide));
+		container.append(background);
+		for (const element of slide.elements) {
+			const node = document.createElement("div");
+			node.className = "slides-element";
+			node.dataset.elementId = element.id;
+			cssBox(node, element);
+			linked.element(node, element, context.appearance);
+			container.append(node);
+		}
+	}
+
+	function stageNode(id: string) {
+		const node = document.createElement("div");
+		node.className = "slides-element";
+		node.dataset.elementId = id;
+		node.tabIndex = 0;
+		node.setAttribute("role", "button");
+		node.onpointerdown = (event) => ctx.beginPointer(event, id, null);
+		node.ondblclick = (event) => ctx.beginText(id, ctx.partAt(event));
+		node.onanimationend = () => node.classList.remove("fresh");
+		node.onkeydown = (event) => {
+			if (event.target !== node) return;
+			if (event.key === "F2") {
+				event.preventDefault();
+				ctx.beginText(id);
+			} else if (
+				(event.key === "Enter" || event.key === " ") &&
+				!(state.selection.size === 1 && state.selection.has(id))
+			) {
+				// Enter on the element that is already selected opens Format.
+				event.preventDefault();
+				event.stopPropagation();
+				ctx.selectOnly(id);
+				ctx.render();
+			}
+		};
+		return node;
+	}
+	function addHandles(node: HTMLElement, element: OsPresentationElement) {
+		// An arrow is moved by its two ends; everything else by its box.
+		const arrow = element.type === "arrow";
+		const ends = arrow ? slideArrowEndpoints(element) : undefined;
+		const box = arrow ? slideElementBox(element) : element;
+		for (const handle of arrow ? (["from", "to"] as const) : HANDLES) {
+			const grip = document.createElement("button");
+			grip.className = "slides-resize";
+			grip.dataset.handle = handle;
+			grip.tabIndex = -1;
+			grip.setAttribute(
+				"aria-label",
+				handle === "from"
+					? "Move arrow start"
+					: handle === "to"
+						? "Move arrow end"
+						: "Resize element",
+			);
+			if (ends && (handle === "from" || handle === "to")) {
+				grip.style.left = `${((ends[handle].x - box.x) / box.width) * 100}%`;
+				grip.style.top = `${((ends[handle].y - box.y) / box.height) * 100}%`;
+			}
+			grip.disabled = !ctx.canWrite();
+			grip.onpointerdown = (event) =>
+				ctx.beginPointer(event, element.id, handle);
+			node.append(grip);
+		}
+	}
+	/** Bring the stage in line with the current slide, touching only what changed. */
+	function renderStage() {
+		const slide = ctx.active();
+		if (!slide || slide.id !== stageSlideId) {
+			const switched = !!slide && stageSlideId !== undefined;
+			stageNodes.clear();
+			stage.replaceChildren();
+			stageBackground = undefined;
+			stageSlide = undefined;
+			stageSlideId = slide?.id;
+			if (switched) restart(stage, "switching");
+		}
+		stage.style.background = slide?.background ?? "#ffffff";
+		if (!slide) {
+			if (!state.available) return;
+			const blank = document.createElement("div");
+			blank.className = "slides-empty";
+			blank.textContent = "Add a slide to begin your presentation.";
+			stage.append(blank);
+			return;
+		}
+		if (!stageBackground) {
+			stageBackground = document.createElement("div");
+			stageBackground.className = "slides-background";
+			stage.append(stageBackground, guides, selbar);
+		}
+		if (stageSlide !== slide || stageLogo !== logoOf(slide)) {
+			stageLogo = logoOf(slide);
+			linked.background(stageBackground, slide, context.appearance, stageLogo);
+		}
+		const restyle = stageTheme !== state.deck?.theme;
+		const keep = new Set<string>();
+		let previous: Element = stageBackground;
+		for (const element of slide.elements) {
+			keep.add(element.id);
+			let entry = stageNodes.get(element.id);
+			if (!entry) {
+				entry = { node: stageNode(element.id) };
+				stageNodes.set(element.id, entry);
+			}
+			const { node } = entry;
+			// Never repaint the element someone is typing in.
+			const typing = state.editingId === element.id;
+			if ((entry.element !== element || restyle) && !typing) {
+				cssBox(node, element);
+				linked.element(node, element, context.appearance);
+				node.setAttribute("aria-label", elementLabel(element));
+				entry.element = element;
+			}
+			if (previous.nextSibling !== node) previous.after(node);
+			previous = node;
+			const chosen = state.selection.has(element.id),
+				// Resize handles belong to a single selected element.
+				resizable = chosen && state.selection.size === 1 && !typing;
+			node.classList.toggle("selected", chosen);
+			node.setAttribute("aria-pressed", String(chosen));
+			const grips = node.querySelector(":scope > .slides-resize");
+			if (resizable && !grips) addHandles(node, element);
+			else if (!resizable && grips)
+				node
+					.querySelectorAll(":scope > .slides-resize")
+					.forEach((grip) => grip.remove());
+			if (state.fresh.delete(element.id)) node.classList.add("fresh");
+		}
+		for (const [id, entry] of stageNodes)
+			if (!keep.has(id)) {
+				entry.node.remove();
+				stageNodes.delete(id);
+			}
+		stageSlide = slide;
+		stageTheme = state.deck?.theme;
+	}
+
+	return {
+		logoOf,
+		cssBox,
+		addHandles,
+		paintCanvas,
+		renderStage,
+	};
+}

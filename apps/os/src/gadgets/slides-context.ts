@@ -8,7 +8,9 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-content";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import type { SnapTargets } from "../lib/slide-snap";
+import type { SlideElementAction } from "../lib/slide-element-actions";
 import type { createSlideLinkedImages } from "../lib/slide-linked-images";
+import type { NewSlideLayout } from "./slides-engine";
 
 export interface SlidesClientBridge {
 	format: AppRuntimeFormatters;
@@ -95,6 +97,8 @@ export function createSlidesState() {
 		editingId: undefined as string | undefined,
 		inspectorOpen: false,
 		lit: new Map<string, Set<string>>(),
+		// Elements that just arrived on the stage and play their entrance.
+		fresh: new Set<string>(),
 	};
 }
 
@@ -107,6 +111,7 @@ export interface SlidesContext {
 	slot: string;
 	main: HTMLElement;
 	stage: HTMLElement;
+	canvasArea: HTMLElement;
 	nav: HTMLElement;
 	inspector: HTMLElement;
 	properties: HTMLElement;
@@ -151,7 +156,9 @@ export interface SlidesContext {
 	beginText(elementId: string, part?: CardPart): void;
 	cssBox(node: HTMLElement, element: OsPresentationElement): void;
 	addHandles(node: HTMLElement, element: OsPresentationElement): void;
+	beginPointer(event: PointerEvent, id: string, handle: Grip | null): void;
 	updateElements(next: OsPresentationElement[]): void;
+	elementAction(action: SlideElementAction): void;
 	setMode(edit: boolean, draw?: boolean): void;
 	message(text: string, error?: boolean, flash?: number): void;
 	canWrite(): boolean;
@@ -162,9 +169,33 @@ export interface SlidesContext {
 	commitText(): void;
 	remember(): void;
 	commitNotes(): void;
-	changed(): void;
+	addSlide(layout?: NewSlideLayout): void;
+	addElement(element: OsPresentationElement): void;
+	sameType(
+		slide: OsPresentationCanvasSlide,
+		type: OsPresentationElementType,
+	): number;
+	focusThumb(id: string): void;
+	thumbCaption(id: string): string | undefined;
+	paletteColors(): Array<[string, string]>;
+	setInspector(open: boolean, focus?: boolean): void;
+	markSave(): void;
+	changed(typing?: boolean): void;
+	flush(asked?: boolean): unknown;
 	scheduleSave(): void;
 	refreshExternal(): void;
+	undoLanded(): void;
+	canUndoLanded(): boolean;
+	step(by: number): void;
+	wake(): void;
+	showShortcuts(show: boolean): void;
+	toggleRail(): void;
+	openInsert(): void;
+	fit(): void;
+	fitScale(): number | undefined;
+	setZoom(scale: number | undefined, anchor?: { x: number; y: number }): void;
+	stepZoom(by: 1 | -1): void;
+	stepFontSize(by: 1 | -1): void;
 	resetRail(): void;
 	resetInspector(): void;
 }
