@@ -774,7 +774,7 @@ an unnamed guest's calls and writes use the name `Guest`.
 ### Files and manifest
 
 Set `entry: "tedix:runtime/v1"`. `revise_os_gadget` takes `files` separately
-from `manifest`. To read the saved files, look for `gadgets_get_code` in Code
+from `manifest`. To read the saved files, look for `get_os_gadget_code` in Code
 Mode. It calls `osWorkspaces/gadgets/getCode`. Pass `workspaceId` and
 `gadgetId` to read the current revision, or add `revisionId` to read an earlier
 one. A server entry (`server.js` or `server.ts`) and a browser entry

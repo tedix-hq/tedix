@@ -311,6 +311,7 @@ export const OS_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"osWorkspaces/gadgets/installWorkDefaults": "install_work_defaults",
 	"osWorkspaces/gadgets/create": "create_os_gadget",
 	"osWorkspaces/gadgets/get": "get_os_gadget",
+	"osWorkspaces/gadgets/getCode": "get_os_gadget_code",
 	"osWorkspaces/gadgets/revise": "revise_os_gadget",
 	"osAppRuntime/proposeEdit": "propose_os_app_edit",
 	"osAppRuntime/listOperations": "list_os_app_operations",

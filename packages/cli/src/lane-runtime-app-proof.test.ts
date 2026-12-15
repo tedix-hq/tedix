@@ -64,7 +64,7 @@ it.each([
 							},
 						};
 					},
-					gadgets_get_code: async (input: unknown) => {
+					get_os_gadget_code: async (input: unknown) => {
 						reads.push("getCode");
 						expect(input).toEqual({
 							workspaceId: app.workspaceId,

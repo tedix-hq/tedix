@@ -24,7 +24,7 @@ export function isOwnMachineRequest(content: string): boolean {
 }
 
 const WORKSPACE_APP_TOOL =
-	/(?:^|[._])(?:gadgets_get_code|propose_(?:os_app_)?edit|accept_os_app_edit|(?:get|list|revise)_os_gadgets?|list_os_app_revisions|preview_os_app_draft)$/;
+	/(?:^|[._])(?:get_os_gadget_code|propose_(?:os_app_)?edit|accept_os_app_edit|(?:get|list|revise)_os_gadgets?|list_os_app_revisions|preview_os_app_draft)$/;
 
 /**
  * A Tedix workspace app (gadget) keeps its client.js/server.js in Tedix app

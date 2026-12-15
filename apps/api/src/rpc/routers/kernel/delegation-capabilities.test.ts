@@ -623,12 +623,12 @@ describe("workspace app edits", () => {
 			workspace: { id: "0c2464ac-201c-4e56-bb40-e1499d4673fe", name: "Reddit" },
 		});
 		const guidance = result.toolGuidance.join("\n");
-		expect(guidance).toContain("gadgets_get_code");
+		expect(guidance).toContain("get_os_gadget_code");
 		expect(guidance).toContain("propose_os_app_edit");
 		expect(guidance).toContain("0c2464ac-201c-4e56-bb40-e1499d4673fe");
 		// Children guessed result shapes and gave up; name the real ones.
 		expect(guidance).toContain("returns { items: [{ id, name }] }");
-		expect(guidance).toContain("gadgets_get_code({ workspaceId, gadgetId })");
+		expect(guidance).toContain("get_os_gadget_code({ workspaceId, gadgetId })");
 		expect(guidance).toContain("files: { [path]: text }");
 		expect(result.toolGuidance.every((item) => !item.endsWith("…"))).toBe(true);
 		// An approval-required tedi asked "Should I proceed?" before the draft.

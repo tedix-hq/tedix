@@ -122,7 +122,7 @@ export async function runtimeAppRevisionProof(
 	)
 		return undefined;
 	const result = await readApp(
-		"gadgets_get_code",
+		"get_os_gadget_code",
 		"osWorkspaces/gadgets/getCode",
 		scope,
 		'return {code:r.code === null ? null : {revisionId:r.code.revisionId,revision:r.code.revision,codeLength:r.code.codeLength,hasServer:typeof r.code.files?.["server.js"] === "string",hasClient:typeof r.code.files?.["client.js"] === "string"}};',

@@ -503,11 +503,11 @@ export function buildDelegationWorkOrder(input: {
 			"This is a Tedix workspace app, not a repository: never open_computer or clone a repo. Use Code Mode (tedix_mcp_code). Attached files arrive with this message; do not fetch their OS links.",
 			// Children guessed these result shapes, read undefined and gave up.
 			input.workspace?.workpiece?.kind === "gadget"
-				? `The open app is "${input.workspace.workpiece.name}": gadgets_get_code({ workspaceId: "${input.workspace.id}", gadgetId: "${input.workspace.workpiece.id}" }).`
+				? `The open app is "${input.workspace.workpiece.name}": get_os_gadget_code({ workspaceId: "${input.workspace.id}", gadgetId: "${input.workspace.workpiece.id}" }).`
 				: input.workspace
-					? `Find the app with list_os_gadgets({ workspaceId: "${input.workspace.id}" }), which returns { items: [{ id, name }] }; then gadgets_get_code({ workspaceId, gadgetId }).`
-					: "Find the app with list_os_workspaces, then list_os_gadgets({ workspaceId }), which returns { items: [{ id, name }] }; then gadgets_get_code({ workspaceId, gadgetId }).",
-			"gadgets_get_code returns { code: { revisionId, files: { [path]: text } } }. Files are large: search them inside the same Code Mode call and return only the lines you need.",
+					? `Find the app with list_os_gadgets({ workspaceId: "${input.workspace.id}" }), which returns { items: [{ id, name }] }; then get_os_gadget_code({ workspaceId, gadgetId }).`
+					: "Find the app with list_os_workspaces, then list_os_gadgets({ workspaceId }), which returns { items: [{ id, name }] }; then get_os_gadget_code({ workspaceId, gadgetId }).",
+			"get_os_gadget_code returns { code: { revisionId, files: { [path]: text } } }. Files are large: search them inside the same Code Mode call and return only the lines you need.",
 			"Propose exact before/after replacements with propose_os_app_edit without asking first: the draft changes nothing until a person accepts it. Report its previewUrl and what changed.",
 		);
 	// OS links to workspace files and outputs are not readable web pages.
