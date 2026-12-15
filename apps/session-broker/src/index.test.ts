@@ -963,6 +963,7 @@ describe("public Worker isolation", () => {
 	});
 
 	it("uses the broker-owned refresh cookie when Descope DSR scopes are ambiguous", async () => {
+		const log = vi.spyOn(console, "info");
 		const { intentId, intent } = await pendingIntent();
 		const fetchMock = stubFetch(async () =>
 			selectedSession(
@@ -973,9 +974,16 @@ describe("public Worker isolation", () => {
 
 		const response = await authorizeIntent(intentId, {
 			Cookie:
-				"TEDIX_DSR=refresh-canonical; DSR=refresh-host; DSR=refresh-domain",
+				"TEDIX_DSR=refresh-canonical; DSR=refresh-host; DSR=refresh-domain; DSR=refresh-domain",
 		});
 
+		expect(log).toHaveBeenCalledWith(
+			JSON.stringify({
+				eventCode: "session_duplicate_refresh_cookies",
+				brokerRefreshCookieCount: 1,
+				descopeRefreshCookieCount: 3,
+			}),
+		);
 		expect(response.status).toBe(302);
 		expect(cookieHeader(fetchMock.mock.calls[0] ?? [])).toBe(
 			"DSR=refresh-canonical",

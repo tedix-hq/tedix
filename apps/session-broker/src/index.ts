@@ -183,9 +183,9 @@ async function digestReference(value: string): Promise<string> {
 	return `sha256-${btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")}`;
 }
 
-function distinctCookieValues(header: string | null, name: string): string[] {
+function cookieValues(header: string | null, name: string): string[] {
 	if (!header) return [];
-	const values = header
+	return header
 		.split(";")
 		.map((part) => part.trim().split("="))
 		.filter(([candidate]) => candidate === name)
@@ -198,7 +198,10 @@ function distinctCookieValues(header: string | null, name: string): string[] {
 			}
 		})
 		.filter(Boolean);
-	return [...new Set(values)];
+}
+
+function distinctCookieValues(header: string | null, name: string): string[] {
+	return [...new Set(cookieValues(header, name))];
 }
 
 function cookieNames(header: string | null): string[] {
@@ -1021,14 +1024,21 @@ async function authorize(request: Request, env: BrokerEnv): Promise<Response> {
 		await intentOwner.fail();
 		return unavailableIntentResponse(osOrigin ?? SESSION_BROKER_LOGIN_ORIGIN);
 	}
-	const brokerRefreshValues = distinctCookieValues(
-		request.headers.get("Cookie"),
-		BROKER_REFRESH_COOKIE,
-	);
-	const descopeRefreshValues = distinctCookieValues(
-		request.headers.get("Cookie"),
+	const cookieHeader = request.headers.get("Cookie");
+	const brokerRefreshValues = cookieValues(cookieHeader, BROKER_REFRESH_COOKIE);
+	const descopeRefreshValues = cookieValues(
+		cookieHeader,
 		DESCOPE_REFRESH_COOKIE,
 	);
+	if (brokerRefreshValues.length > 1 || descopeRefreshValues.length > 1) {
+		console.info(
+			JSON.stringify({
+				eventCode: "session_duplicate_refresh_cookies",
+				brokerRefreshCookieCount: brokerRefreshValues.length,
+				descopeRefreshCookieCount: descopeRefreshValues.length,
+			}),
+		);
+	}
 	// The broker deliberately writes both names on every rotation: `TEDIX_DSR`
 	// as its steady-state authority and a Descope-identity `DSR` twin so
 	// authenticated Descope flows (consent, step-up) can hydrate. A flow-side
