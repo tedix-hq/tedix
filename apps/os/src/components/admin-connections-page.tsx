@@ -142,7 +142,7 @@ export function AdminConnectionsPage({
 	);
 	const [disconnectTarget, setDisconnectTarget] =
 		useState<DisconnectConnectionTarget | null>(null);
-	/** OS mounts no global toaster; action failures render as an inline alert. */
+	/** Action failures render as an inline alert; successes raise a toast. */
 	const [reviewedProvider, setReviewedProvider] =
 		useState<ConnectionProvider | null>(null);
 	const [pendingConnect, setPendingConnect] = useState<PendingConnect | null>(
@@ -631,6 +631,7 @@ export function AdminConnectionsPage({
 				onConfirm={(target) => {
 					disconnectMutation.mutate({
 						appId: target.appId,
+						providerName: target.providerName,
 						tokenScope: target.tokenScope,
 						connectionInstanceId: target.connectionInstanceId,
 					});

@@ -13,6 +13,7 @@ import {
 	SESSION_BROKER_ORIGIN,
 } from "@tedix/auth/session-broker";
 import { useEffect } from "react";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -646,14 +647,15 @@ export function useConnectionCompleteListener(
 }
 
 /**
- * Disconnect a credential and refresh the domain. Errors stay in the mutation
- * for the surface to render — OS mounts no global toaster.
+ * Disconnect a credential and refresh the domain. Success raises a toast;
+ * errors stay in the mutation for the surface to render.
  */
 export function useDisconnectConnection(handlers?: { onSuccess?: () => void }) {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (params: {
 			appId: string;
+			providerName: string;
 			tokenScope: "tenant" | "user";
 			connectionInstanceId?: string;
 		}) =>
@@ -664,10 +666,11 @@ export function useDisconnectConnection(handlers?: { onSuccess?: () => void }) {
 					? { connectionInstanceId: params.connectionInstanceId }
 					: {}),
 			}),
-		onSuccess: () => {
+		onSuccess: (_result, params) => {
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.connections(),
 			});
+			toast.success(`${params.providerName} disconnected`);
 			handlers?.onSuccess?.();
 		},
 	});

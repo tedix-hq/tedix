@@ -295,6 +295,7 @@ export function ConnectionsPanel({
 					onConfirm={(target) =>
 						disconnectMutation.mutate({
 							appId: target.appId,
+							providerName: target.providerName,
 							tokenScope: target.tokenScope,
 						})
 					}
