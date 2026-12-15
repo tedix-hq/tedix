@@ -136,6 +136,7 @@ export function getSkillDiscoveryRows(
 				apiClient: serverCtx.apiClient,
 				orgId: serverCtx.apiOrganizationId,
 				env: serverCtx.env,
+				ctx: serverCtx.ctx,
 			});
 			const rows: SkillDiscoveryRow[] = [];
 			for (const entry of result.entries ?? []) {

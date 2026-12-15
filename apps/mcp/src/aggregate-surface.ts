@@ -55,6 +55,12 @@ const foregroundResponses = new WeakMap<
 	{ ready: Promise<void>; revalidationScheduled: boolean }
 >();
 
+export function aggregateForegroundReady(
+	ctx: ExecutionContext,
+): Promise<void> | undefined {
+	return foregroundResponses.get(ctx)?.ready;
+}
+
 /** Give the response's tool hydration and cache reads priority over stale refreshes. */
 export async function deferAggregateRevalidation(
 	ctx: ExecutionContext,
@@ -725,11 +731,21 @@ async function aggregateAndPrefixToolsUncached(
 				if (!entry.appId) nestedVisited.add(entry.slug);
 				nestedVisited.add(sourceSlug);
 				if (sourceAppId) nestedVisited.add(sourceAppId);
-				// Nested subtrees stay L2-cacheable even when a consent-composed
-				// Connect root is transient (`cacheSnapshot = false`), so cold
-				// isolates reuse warmed nested snapshots and honor schema epochs.
-				// L1 retention stays off (`retainNested = false`) and R2 stays
-				// root-only (`visited.size === 0`).
+				// Cold loads reuse nested L2 snapshots even for transient roots.
+				// A refresh rebuilds from source definitions to avoid renewing
+				// a parent from stale children or queueing their large L2 reads.
+				if (reason === "revalidate")
+					return aggregateAndPrefixToolsUncached(
+						nestedEntries,
+						env,
+						nestedVisited,
+						reason,
+						undefined,
+						activationEpoch,
+						cacheable,
+						ctx,
+						retainNested,
+					);
 				return aggregateAndPrefixToolsCached(
 					nestedEntries,
 					env,

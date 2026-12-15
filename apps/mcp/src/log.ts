@@ -89,7 +89,7 @@ export type McpLogFields = {
 	/** A slow background write: when it is reported and how long it queued. */
 	thresholdMs: number;
 	queuedMs: number;
-	/** Serialized skill cache payload size, without the payload itself. */
+	/** Serialized cache payload size, without the payload itself. */
 	appCount: number;
 	payloadBytes: number;
 	/**

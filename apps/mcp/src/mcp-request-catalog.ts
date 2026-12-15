@@ -11,7 +11,10 @@ import {
 	withMountToolScopes,
 } from "./aggregate-host-defaults";
 import { withSelfTediSkills } from "./aggregate-self-tedi";
-import { aggregateAndPrefixTools } from "./aggregate-surface";
+import {
+	aggregateAndPrefixTools,
+	aggregateForegroundReady,
+} from "./aggregate-surface";
 import {
 	aggregateSurfaceRetainedRows,
 	releaseAggregateSchemaCaches,
@@ -376,6 +379,7 @@ export async function hydrateMcpRequestCatalog({
 					activation,
 					false,
 				),
+			aggregateForegroundReady(ctx),
 		);
 	if (
 		useDiscoveryIndex &&

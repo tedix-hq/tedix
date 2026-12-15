@@ -33,6 +33,7 @@ function markerKey(orgId: string): string {
 async function generationFor(
 	env: CloudflareEnv,
 	orgId: string,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<string> {
 	const cached = generations.get(orgId);
 	if (cached && cached.expiresAt > Date.now()) return cached.value;
@@ -44,6 +45,9 @@ async function generationFor(
 			const marker = await bucket.head(markerKey(orgId));
 			return marker?.etag ?? "initial";
 		},
+		undefined,
+		undefined,
+		ctx,
 	);
 	const entry = { value, expiresAt: Date.now() + GENERATION_TTL_MS };
 	setBoundedExpiringCacheEntry(generations, orgId, entry, MAX_ORGS);
@@ -60,6 +64,7 @@ export async function getCachedOrgSkillDiscovery(input: {
 	apiClient: ApiClient;
 	orgId: string | undefined;
 	env: CloudflareEnv;
+	ctx?: Pick<ExecutionContext, "waitUntil">;
 }): Promise<SkillPage> {
 	const load = () =>
 		input.apiClient.skills.listByOrg({
@@ -72,7 +77,7 @@ export async function getCachedOrgSkillDiscovery(input: {
 	if (!input.orgId) return load();
 	let generation: string;
 	try {
-		generation = await generationFor(input.env, input.orgId);
+		generation = await generationFor(input.env, input.orgId, input.ctx);
 	} catch {
 		// An unavailable invalidation fence cannot authorize a cache hit.
 		return load();

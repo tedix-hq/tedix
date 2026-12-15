@@ -199,6 +199,9 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 				}
 			: {}),
 		phase: source.phase,
+		...(source.event === "aggregate.l2_read_timeout"
+			? { reason: source.reason, payloadBytes: source.payloadBytes }
+			: {}),
 		status: source.status,
 		procedure: source.procedure,
 		...(source.event === "step_budget.exceeded" ||

@@ -582,6 +582,7 @@ export function refreshDiscoveryShards(
 	input: DiscoveryShardRebuild,
 	ctx: Pick<ExecutionContext, "waitUntil"> & { exports?: unknown },
 	hydrateInProcess: (entry: AggregateAppEntry) => Promise<unknown>,
+	foregroundReady?: Promise<void>,
 ): void {
 	const keys = new Map<AggregateAppEntry, string>();
 	for (const entry of input.entries) {
@@ -605,12 +606,18 @@ export function refreshDiscoveryShards(
 			separateInvocation: Boolean(rebuilder),
 		}),
 	);
-	const run = shardRefreshes
-		.then(() =>
-			rebuilder
-				? rebuilder.rebuild({ ...input, entries })
-				: rebuildDiscoveryShards(entries, hydrateInProcess),
-		)
+	// Even a separate invocation needs a binding call from this request.
+	// Join the rebuild queue only after discovery's foreground work ends.
+	const run = Promise.resolve(foregroundReady)
+		.then(() => {
+			const rebuild = shardRefreshes.then(() =>
+				rebuilder
+					? rebuilder.rebuild({ ...input, entries })
+					: rebuildDiscoveryShards(entries, hydrateInProcess),
+			);
+			shardRefreshes = rebuild.catch(() => {});
+			return rebuild;
+		})
 		.catch((error: unknown) => {
 			log.warn("Discovery shard rebuild failed", {
 				event: "aggregate.discovery_shard_rebuild_failed",
@@ -622,6 +629,5 @@ export function refreshDiscoveryShards(
 			for (const key of keys.values())
 				discoveryShardRefreshInFlight.delete(key);
 		});
-	shardRefreshes = run;
 	ctx.waitUntil(run);
 }

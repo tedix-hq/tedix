@@ -412,6 +412,8 @@ export async function readAggregateL2(
 	// the abandoned read went on to parse the snapshot while the caller built a
 	// second copy on the next tier.
 	let abandoned = false;
+	let phase: "match" | "body" | undefined;
+	let snapshotBytes: number | undefined;
 	try {
 		if (typeof caches === "undefined" || !caches.default) return null;
 		// Budgeted (match + body read together): an unbudgeted Cache API hang here
@@ -421,13 +423,20 @@ export async function readAggregateL2(
 		const read = await withCacheReadBudget(
 			"aggregate_l2_read",
 			async () => {
+				phase = "match";
 				const hit = await caches.default.match(aggregateL2Request(cacheKey));
 				if (!hit) return null;
 				return readSnapshotBody(
 					{
 						cachedAt: hit.headers.get(AGGREGATE_CACHED_AT_HEADER),
 						generation: hit.headers.get(AGGREGATE_GENERATION_HEADER),
-						json: () => hit.json(),
+						json: () => {
+							phase = "body";
+							const length = hit.headers.get("Content-Length");
+							if (length && /^\d+$/.test(length))
+								snapshotBytes = Number(length);
+							return hit.json();
+						},
 						cancel: () => hit.body?.cancel(),
 					},
 					options.reuse,
@@ -444,8 +453,17 @@ export async function readAggregateL2(
 		});
 		return toTierRead(read, AGGREGATE_L2_HARD_TTL_MS);
 	} catch (error) {
-		// A budget trip already emitted its structured diagnosis line.
-		if (!(error instanceof StepBudgetExceededError)) {
+		if (error instanceof StepBudgetExceededError) {
+			// A lane skip never starts a Cache API operation.
+			if (phase)
+				log.warn("Aggregate Cache API read timed out", {
+					event: "aggregate.l2_read_timeout",
+					step: "l2",
+					reason: phase,
+					payloadBytes: snapshotBytes,
+					outcome: "unavailable",
+				});
+		} else {
 			log.warn("Aggregate cache read failed", {
 				event: "aggregate.cache_read_failed",
 				step: "l2",

@@ -232,9 +232,19 @@ describe("aggregate snapshot memory", () => {
 	});
 
 	it("starts stale revalidation after the foreground and publishes L2 before probing R2", async () => {
+		resolveUpstreamToolsInternally.mockImplementation(async (entry) =>
+			entry.slug === "mount"
+				? {
+						...sourceApp([]),
+						appId: "mount-app",
+						appSlug: "mount",
+						aggregateApps: [{ slug: "source" }],
+					}
+				: sourceApp(["read_item", "list_items"]),
+		);
 		const loadRoot = () =>
 			aggregateAndPrefixTools(
-				[{ slug: "source", prefix: "source" }],
+				[{ slug: "mount", prefix: "mount" }],
 				env,
 				new Set(),
 				ctx,
@@ -243,6 +253,7 @@ describe("aggregate snapshot memory", () => {
 			);
 		await loadRoot();
 		await settleBackground();
+		expect(colo.store.size).toBe(2);
 		vi.setSystemTime(Date.now() + AGGREGATE_SURFACE_CACHE_TTL_MS + 1);
 		colo.cache.match.mockClear();
 		r2.bucket.put.mockClear();
@@ -262,8 +273,8 @@ describe("aggregate snapshot memory", () => {
 		await deferAggregateRevalidation(ctx, async () => {
 			const stale = await loadRoot();
 			expect(stale.tools.map((tool) => tool.toolId)).toEqual([
-				"source__read_item",
-				"source__list_items",
+				"mount__read_item",
+				"mount__list_items",
 			]);
 			expect(
 				colo.cache.match.mock.calls.some(([request]) =>
@@ -274,6 +285,11 @@ describe("aggregate snapshot memory", () => {
 		});
 		await settleBackground();
 
+		expect(
+			colo.cache.match.mock.calls.filter(
+				([request]) => !request.url.includes("/revalidation-lease/"),
+			),
+		).toHaveLength(1);
 		expect(publishedAtProbe).toBe(true);
 		expect(r2.bucket.put).not.toHaveBeenCalled();
 	});
@@ -312,7 +328,9 @@ describe("aggregate snapshot memory", () => {
 			organizationId: `org-${slug}`,
 			organizationMount: true,
 		}));
+		let sourceToolIds: string[];
 		beforeEach(() => {
+			sourceToolIds = manyTools;
 			resolveUpstreamToolsInternally.mockImplementation(
 				async (source: AggregateAppEntry) =>
 					organizations.includes(source.slug)
@@ -329,7 +347,7 @@ describe("aggregate snapshot memory", () => {
 								catalogResources: [],
 								catalogResourceTemplates: [],
 							} as never)
-						: sourceApp(manyTools),
+						: sourceApp(sourceToolIds),
 			);
 		});
 		const loadConnect = () =>
@@ -343,15 +361,18 @@ describe("aggregate snapshot memory", () => {
 				false,
 			);
 
-		it("builds missing shards in the rebuild invocation, not the serving one", async () => {
+		it("rebuilds missing shards in a separate invocation after the response", async () => {
+			sourceToolIds = ["read_item"];
 			const rebuildWaitUntil = vi.fn();
 			const rebuildCtx = { waitUntil: rebuildWaitUntil };
 			const entrypoint = new DiscoveryShardRebuildEntrypoint(
 				rebuildCtx as never,
 				env as never,
 			);
+			const rebuild = vi.spyOn(entrypoint, "rebuild");
 			const servingWork: Promise<unknown>[] = [];
 			const hydrateInProcess = vi.fn(async () => undefined);
+			const foreground = Promise.withResolvers<void>();
 			refreshDiscoveryShards(
 				{
 					entries: mounts,
@@ -363,12 +384,17 @@ describe("aggregate snapshot memory", () => {
 					exports: { DiscoveryShardRebuildEntrypoint: entrypoint },
 				},
 				hydrateInProcess,
+				foreground.promise,
 			);
+			await Promise.resolve();
+			expect(rebuild).not.toHaveBeenCalled();
+			foreground.resolve();
 			await Promise.all(servingWork);
 
 			// The serving request only waits on the call; shard writes belong to
 			// the rebuild invocation.
 			expect(servingWork).toHaveLength(1);
+			expect(rebuild).toHaveBeenCalledTimes(1);
 			expect(hydrateInProcess).not.toHaveBeenCalled();
 			expect(rebuildWaitUntil).toHaveBeenCalled();
 			expect(pending).toHaveLength(0);
@@ -376,6 +402,7 @@ describe("aggregate snapshot memory", () => {
 				expect(
 					r2.objects.has(discoveryShardR2Key(mount, activation.value)),
 				).toBe(true);
+			discoveryShardCache.clear();
 			const shards = await loadDiscoveryShards(
 				env,
 				mounts,
@@ -383,7 +410,12 @@ describe("aggregate snapshot memory", () => {
 				activation.value,
 			);
 			expect(shards?.hydrate).toEqual([]);
-			expect(shards?.tools.length).toBeGreaterThan(0);
+			const fullCatalog = await loadConnect();
+			expect(shards?.tools.map((tool) => tool.toolId).sort()).toEqual(
+				fullCatalog.tools.map((tool) => tool.toolId).sort(),
+			);
+			expect(fullCatalog.tools.length).toBeGreaterThan(0);
+			await settleBackground();
 		});
 
 		it("bounds retained shard rows and reuses a shard a request still holds", async () => {
