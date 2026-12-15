@@ -10,7 +10,7 @@ import {
 	getOrganizationById,
 	updateOrganizationMetadata,
 } from "@tedix/db/queries/organizations";
-import { getToolsByAppId } from "@tedix/db/queries/tools";
+import { listSetupToolsForOrganization } from "@tedix/db/queries/tools";
 import {
 	applyMcpPortalOnlyRule,
 	buildMcpPortalOnlyRulePlan,
@@ -72,38 +72,49 @@ function addUrl(
 	}
 }
 
-async function listApprovedDestinations(
+export async function listApprovedDestinations(
 	context: BaseContext,
 	organizationId: string,
 ): Promise<ApprovedMcpDestination[]> {
 	const apps = await getAppsByOrganization(context.db, organizationId);
+	const tools = await listSetupToolsForOrganization(context.db, organizationId);
+	const toolsByAppId = new Map<string, typeof tools>();
+	for (const tool of tools) {
+		const appTools = toolsByAppId.get(tool.appId);
+		if (appTools) {
+			appTools.push(tool);
+		} else {
+			toolsByAppId.set(tool.appId, [tool]);
+		}
+	}
 	const destinations: ApprovedMcpDestination[] = [];
-	await Promise.all(
-		apps.map(async (app) => {
-			addUrl(destinations, app.slug, `https://${app.slug}.mcp.tedix.dev/mcp`);
-			addUrl(destinations, app.slug, app.customMcpDomain);
-			const metadata =
-				typeof app.metadata === "object" && app.metadata !== null
-					? (app.metadata as Record<string, unknown>)
-					: {};
-			const mcpConfig =
-				typeof metadata.mcpConfig === "object" && metadata.mcpConfig !== null
-					? (metadata.mcpConfig as Record<string, unknown>)
-					: {};
-			addUrl(destinations, app.slug, mcpConfig.upstreamMcpUrl);
-			for (const tool of await getToolsByAppId(context.db, app.id)) {
-				const config = tool.config as Record<string, unknown> | null;
-				addUrl(destinations, app.slug, config?.mcpServerUrl);
-				addUrl(destinations, app.slug, config?.baseUrl);
-				if (
-					typeof config?.endpoint === "string" &&
-					config.endpoint.includes("://")
-				) {
-					addUrl(destinations, app.slug, config.endpoint);
-				}
-			}
-		}),
+	const appsBySlug = [...apps].sort((a, b) =>
+		a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0,
 	);
+	for (const app of appsBySlug) {
+		addUrl(destinations, app.slug, `https://${app.slug}.mcp.tedix.dev/mcp`);
+		addUrl(destinations, app.slug, app.customMcpDomain);
+		const metadata =
+			typeof app.metadata === "object" && app.metadata !== null
+				? (app.metadata as Record<string, unknown>)
+				: {};
+		const mcpConfig =
+			typeof metadata.mcpConfig === "object" && metadata.mcpConfig !== null
+				? (metadata.mcpConfig as Record<string, unknown>)
+				: {};
+		addUrl(destinations, app.slug, mcpConfig.upstreamMcpUrl);
+		for (const tool of toolsByAppId.get(app.id) ?? []) {
+			const config = tool.config as Record<string, unknown> | null;
+			addUrl(destinations, app.slug, config?.mcpServerUrl);
+			addUrl(destinations, app.slug, config?.baseUrl);
+			if (
+				typeof config?.endpoint === "string" &&
+				config.endpoint.includes("://")
+			) {
+				addUrl(destinations, app.slug, config.endpoint);
+			}
+		}
+	}
 	return destinations;
 }
 
