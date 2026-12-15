@@ -534,6 +534,32 @@ test("work portfolio does not undercount ready items beyond the first 500 accept
 	expect(sources).toHaveLength(3);
 });
 
+test("work find reports when matches were cut at the limit", async () => {
+	const rows = [boardRow({}), boardRow({})];
+	const respond = (source: string) => {
+		if (source.startsWith("work.list_work_item_cli_rows("))
+			return {
+				view: "resolve",
+				data: rows,
+				pagination: { limit: 2, offset: 0, total: 5, hasMore: true },
+			};
+		throw new Error(`Unexpected call ${source}`);
+	};
+	const json = await capture(
+		"find orchard",
+		makeContext({ limit: 2 }, undefined, respond).ctx,
+	);
+	expect(JSON.parse(json.out[0]!).pagination).toMatchObject({
+		total: 5,
+		hasMore: true,
+	});
+	const text = await capture(
+		"find orchard",
+		makeContext({ limit: 2 }, undefined, respond, { json: false }).ctx,
+	);
+	expect(text.out.join("\n")).toContain("Showing 2 of 5 matches");
+});
+
 describe("work comment mutations", () => {
 	const commentId = "existing-comment";
 

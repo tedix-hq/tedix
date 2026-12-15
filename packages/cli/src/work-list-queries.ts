@@ -287,23 +287,41 @@ export async function workFind(
 		);
 	}
 	const matches = itemsFromList(call.value);
-	return ok(ctx, { data: matches }, () => {
-		if (matches.length === 0) {
-			console.log(dim(`No work item matches "${q}".`, ctx.color));
-			return;
-		}
-		// id (36) + two spaces + disposition (up to 11) + two spaces.
-		const width = terminalWidth();
-		const titleWidth =
-			width === undefined ? Infinity : Math.max(16, width - 51);
-		for (const m of matches) {
-			const rawDisposition = String(m.disposition ?? "—");
-			const disposition = dispositionPaint(rawDisposition, ctx.color);
-			console.log(
-				`${String(m.id)}  ${disposition}  ${truncate(String(m.title ?? ""), titleWidth)}`,
-			);
-		}
-	});
+	const pagination =
+		isRecord(call.value) && isRecord(call.value.pagination)
+			? call.value.pagination
+			: undefined;
+	const total =
+		typeof pagination?.total === "number" ? pagination.total : undefined;
+	return ok(
+		ctx,
+		{ data: matches, ...(pagination ? { pagination } : {}) },
+		() => {
+			if (matches.length === 0) {
+				console.log(dim(`No work item matches "${q}".`, ctx.color));
+				return;
+			}
+			// id (36) + two spaces + disposition (up to 11) + two spaces.
+			const width = terminalWidth();
+			const titleWidth =
+				width === undefined ? Infinity : Math.max(16, width - 51);
+			for (const m of matches) {
+				const rawDisposition = String(m.disposition ?? "—");
+				const disposition = dispositionPaint(rawDisposition, ctx.color);
+				console.log(
+					`${String(m.id)}  ${disposition}  ${truncate(String(m.title ?? ""), titleWidth)}`,
+				);
+			}
+			if (pagination?.hasMore === true && total !== undefined) {
+				console.log(
+					dim(
+						`Showing ${matches.length} of ${total} matches (use a higher --limit, up to 100, or a narrower query)`,
+						ctx.color,
+					),
+				);
+			}
+		},
+	);
 }
 
 function workListExecutorFilter(executor: string | undefined) {
