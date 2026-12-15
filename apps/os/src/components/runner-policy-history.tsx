@@ -1,6 +1,6 @@
 import { ArrowCounterClockwise, ClockCountdown } from "@phosphor-icons/react";
 import type { RunnerPolicyRevision } from "@tedix/api-contract/schemas/runner-policy";
-import type { ReactNode } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -18,31 +18,28 @@ import {
 } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
-import { LoadingArea } from "@/components/loading-area";
+import { ListState } from "@/components/list-state";
 import { diffRunnerPolicies } from "@/lib/runner-policy-diff";
 import { absoluteTime } from "@/lib/time";
 
 export function PolicyHistorySection({
-	revisions,
+	query,
 	workTitles,
 	editorName,
 	currentRevisionNumber,
-	isPending,
-	loadError,
 	canEdit,
 	busy,
 	onRevert,
 }: {
-	revisions: RunnerPolicyRevision[];
+	query: UseQueryResult<{ revisions: RunnerPolicyRevision[] }>;
 	workTitles: ReadonlyMap<string, string>;
 	editorName: (userId: string) => string | undefined;
 	currentRevisionNumber: number | null;
-	isPending: boolean;
-	loadError: ReactNode;
 	canEdit: boolean;
 	busy: boolean;
 	onRevert: (revision: RunnerPolicyRevision) => void;
 }) {
+	const revisions = query.data?.revisions ?? [];
 	return (
 		<SettingsSection aria-label="Policy history">
 			<SectionHeader>
@@ -55,16 +52,17 @@ export function PolicyHistorySection({
 				</SectionHeading>
 			</SectionHeader>
 			<SettingsSectionContent>
-				{loadError}
-				{isPending ? (
-					<LoadingArea className="h-24" label="Loading policy history" />
-				) : revisions.length === 0 ? (
-					!loadError && (
+				<ListState
+					query={query}
+					label="policy history"
+					rowClassName="h-24"
+					isEmpty={revisions.length === 0}
+					empty={
 						<Text as="p" tone="secondary">
 							No policy revisions saved yet.
 						</Text>
-					)
-				) : (
+					}
+				>
 					<div className="grid gap-2">
 						{revisions.map((rev, index) => {
 							const previous = revisions[index + 1]?.policy ?? null;
@@ -134,7 +132,7 @@ export function PolicyHistorySection({
 							);
 						})}
 					</div>
-				)}
+				</ListState>
 			</SettingsSectionContent>
 		</SettingsSection>
 	);
@@ -150,12 +148,15 @@ function readableReason(
 	workTitles: ReadonlyMap<string, string>,
 ) {
 	return reason
-		?.replace(/\bWork ([\da-f]{8})(?= (?:to|pin on|from) )/gi, (match, prefix) => {
-			for (const [id, title] of workTitles) {
-				if (id.startsWith(prefix.toLowerCase())) return title;
-			}
-			return match;
-		})
+		?.replace(
+			/\bWork ([\da-f]{8})(?= (?:to|pin on|from) )/gi,
+			(match, prefix) => {
+				for (const [id, title] of workTitles) {
+					if (id.startsWith(prefix.toLowerCase())) return title;
+				}
+				return match;
+			},
+		)
 		.replaceAll("Unknown Work Item", "a Work Item")
 		.replace(/\bClef\b/g, "Tedix picks");
 }

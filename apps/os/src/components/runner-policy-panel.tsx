@@ -15,7 +15,7 @@ import {
 import { Badge } from "@/components/kumo/badge";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
-import { LoadingArea } from "@/components/loading-area";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { ClefAndFallbackSection } from "@/components/runner-clef-fallback";
 import { WorkModelPinsSection } from "@/components/runner-model-pins";
 import { PolicyHistorySection } from "@/components/runner-policy-history";
@@ -151,7 +151,11 @@ export function RunnerPolicyPanel({
 	});
 
 	if (policyQuery.isPending) {
-		return <LoadingArea className="h-40" label="Loading runner policy" />;
+		return (
+			<div role="status" aria-busy="true" aria-label="Loading runner policy">
+				<ListSkeleton />
+			</div>
+		);
 	}
 
 	if (policyQuery.isError) {
@@ -350,21 +354,10 @@ export function RunnerPolicyPanel({
 				</>
 			) : (
 				<PolicyHistorySection
-					revisions={revisions}
+					query={historyQuery}
 					workTitles={workTitles}
 					editorName={editorName}
 					currentRevisionNumber={currentRevision?.revision ?? null}
-					isPending={historyQuery.isPending}
-					loadError={
-						historyQuery.isError ? (
-							<LoadError
-								title="Policy history could not be loaded"
-								error={historyQuery.error}
-								onRetry={historyQuery.refetch}
-								retrying={historyQuery.isFetching}
-							/>
-						) : null
-					}
 					canEdit={canEdit}
 					busy={saveMutation.isPending}
 					onRevert={(target) =>

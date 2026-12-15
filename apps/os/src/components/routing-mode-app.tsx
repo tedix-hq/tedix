@@ -46,7 +46,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
-import { LoadingArea } from "@/components/loading-area";
+import { ListState } from "@/components/list-state";
 import { RoutingProfilePanel } from "@/components/routing-profile-panel";
 import { RunnerPolicyPanel } from "@/components/runner-policy-panel";
 import { RunnersNowBlock } from "@/components/runners-now-block";
@@ -109,44 +109,54 @@ export function RoutingModeApp() {
 				<RunnerPolicyPanel canEdit={data?.canEdit ?? false} section="rules" />
 			</TabsContent>
 			<TabsContent value="preferences" className="space-y-6">
-				{!data ? (
-					<RoutingModeStatus state={state} />
-				) : (
-					<>
-						{change.error && (
-							<Alert variant="destructive">
-								<AlertTitle>Routing mode was not changed</AlertTitle>
-								<AlertDescription>
-									{errorMessage(
-										change.error,
-										"The change could not be saved. Try again.",
-									)}
-								</AlertDescription>
-							</Alert>
-						)}
-						<ModeSection
-							data={data}
-							busy={change.isPending}
-							onChange={(input) => change.mutate(input)}
-						/>
-						<RoutingProfilePanel />
-						<PinsSection
-							data={data}
-							busy={change.isPending}
-							onChange={(input) => change.mutate(input)}
-						/>
-					</>
-				)}
+				<ListState
+					query={state}
+					label="routing mode"
+					isEmpty={false}
+					empty={null}
+				>
+					{data && (
+						<>
+							{change.error && (
+								<Alert variant="destructive">
+									<AlertTitle>Routing mode was not changed</AlertTitle>
+									<AlertDescription>
+										{errorMessage(
+											change.error,
+											"The change could not be saved. Try again.",
+										)}
+									</AlertDescription>
+								</Alert>
+							)}
+							<ModeSection
+								data={data}
+								busy={change.isPending}
+								onChange={(input) => change.mutate(input)}
+							/>
+							<RoutingProfilePanel />
+							<PinsSection
+								data={data}
+								busy={change.isPending}
+								onChange={(input) => change.mutate(input)}
+							/>
+						</>
+					)}
+				</ListState>
 			</TabsContent>
 			<TabsContent value="results" className="space-y-6">
-				{!data ? (
-					<RoutingModeStatus state={state} />
-				) : (
-					<>
-						<OutcomesSection outcomes={data.outcomes} />
-						<KindOutcomesSection rows={data.outcomes.byKind} />
-					</>
-				)}
+				<ListState
+					query={state}
+					label="routing mode"
+					isEmpty={false}
+					empty={null}
+				>
+					{data && (
+						<>
+							<OutcomesSection outcomes={data.outcomes} />
+							<KindOutcomesSection rows={data.outcomes.byKind} />
+						</>
+					)}
+				</ListState>
 			</TabsContent>
 			<TabsContent value="decisions">
 				<RoutingHistory />
@@ -155,29 +165,6 @@ export function RoutingModeApp() {
 				<RunnerPolicyPanel canEdit={data?.canEdit ?? false} section="history" />
 			</TabsContent>
 		</Tabs>
-	);
-}
-
-function RoutingModeStatus({
-	state,
-}: {
-	state: { error: Error | null; refetch: () => Promise<unknown> };
-}) {
-	if (!state.error)
-		return <LoadingArea className="h-40" label="Loading routing mode" />;
-	return (
-		<Alert variant="destructive">
-			<AlertTitle>Routing mode could not be loaded</AlertTitle>
-			<AlertDescription>
-				{errorMessage(
-					state.error,
-					"Routing settings could not be loaded. Check your connection and try again.",
-				)}{" "}
-				<Button variant="outline" onClick={() => void state.refetch()}>
-					Retry
-				</Button>
-			</AlertDescription>
-		</Alert>
 	);
 }
 

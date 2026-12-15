@@ -3,8 +3,6 @@ import { Link } from "@tanstack/react-router";
 import type { RoutingHistoryResult } from "@tedix/api-contract/schemas/routing-mode";
 import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import { useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { errorMessage } from "@/lib/orpc-error";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import {
@@ -24,7 +22,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
-import { LoadingArea } from "@/components/loading-area";
+import { ListState } from "@/components/list-state";
 import {
 	formatNumber,
 	formatPercent,
@@ -151,35 +149,33 @@ function RoutingHistoryList({ workItemId }: { workItemId?: string }) {
 					</Button>
 				</form>
 			)}
-			{history.isPending && (
-				<LoadingArea className="h-24" label="Loading routing history" />
-			)}
-			{history.isError && (
-				<Alert variant="destructive">
-					<AlertTitle>Routing history could not be loaded</AlertTitle>
-					<AlertDescription>
-						{errorMessage(
-							history.error,
-							"Routing history could not be loaded. Check your connection and try again.",
-						)}{" "}
-						<Button variant="outline" onClick={() => void history.refetch()}>
-							Retry
-						</Button>
-					</AlertDescription>
-				</Alert>
-			)}
-			{!history.isPending && !history.isError && rows.length === 0 && (
-				<Text as="p" tone="secondary">
-					No routing decisions found.
-				</Text>
-			)}
-			{rows.map((decision) => (
-				<RoutingDecision
-					key={decision.id}
-					decision={decision}
-					showWork={!workItemId}
-				/>
-			))}
+			<ListState
+				query={{
+					data: history.data,
+					error: history.error,
+					isError: history.isError,
+					isFetching: history.isFetching,
+					isPending: history.isPending,
+					refetch: history.isFetchNextPageError
+						? history.fetchNextPage
+						: history.refetch,
+				}}
+				label="routing history"
+				isEmpty={rows.length === 0}
+				empty={
+					<Text as="p" tone="secondary">
+						No routing decisions found.
+					</Text>
+				}
+			>
+				{rows.map((decision) => (
+					<RoutingDecision
+						key={decision.id}
+						decision={decision}
+						showWork={!workItemId}
+					/>
+				))}
+			</ListState>
 			{history.hasNextPage && (
 				<div>
 					<Button
