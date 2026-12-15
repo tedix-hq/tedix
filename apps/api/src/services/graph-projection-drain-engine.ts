@@ -30,7 +30,7 @@ import {
 	readGraphProjectionBatch,
 	recordGraphProjectionFailure,
 	renewGraphProjectionLease,
-} from "@tedix/db/queries/graph-projection";
+} from "@tedix/db/queries/graph-projection/lease-cursor";
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
 import type { SyncEvent } from "../integrations/graph-db/types";
 import {

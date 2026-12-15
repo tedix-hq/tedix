@@ -13,10 +13,8 @@ import type { OptimizationSignalStatus } from "@tedix/db/queries/memory-graph/op
 import { ensureGraphGdsRefreshWorkflow } from "../../../services/graph-gds-maintenance-scheduling";
 import { getFactsByIds } from "@tedix/db/queries/memory-graph/facts";
 import { getGraphClient } from "../../../integrations/graph-db/client";
-import {
-	getGraphProjectionBacklogStats,
-	getGraphProjectionReadState,
-} from "@tedix/db/queries/graph-projection";
+import { getGraphProjectionBacklogStats } from "@tedix/db/queries/graph-projection/backlog";
+import { getGraphProjectionReadState } from "@tedix/db/queries/graph-projection/readiness";
 import { implement } from "@orpc/server";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { memoryGraphContract } from "@tedix/api-contract/contracts/memory-graph";

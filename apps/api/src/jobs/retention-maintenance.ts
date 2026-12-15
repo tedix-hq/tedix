@@ -448,7 +448,7 @@ function retentionCleanupSteps(
 			id: "graph-projection-outbox",
 			run: async () => {
 				const { pruneAcknowledgedGraphProjectionEvents } =
-					await import("@tedix/db/queries/graph-projection");
+					await import("@tedix/db/queries/graph-projection/prune");
 				return {
 					projectionEventsDeleted: await pruneAcknowledgedGraphProjectionEvents(
 						db,

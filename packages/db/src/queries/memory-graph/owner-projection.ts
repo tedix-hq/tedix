@@ -7,15 +7,15 @@ import {
 	type MemoryOwnerAccess,
 } from "../../tenant-store/memory-owner";
 import type { TenantStore } from "../../tenant-store/store";
+import { readGraphEdgeBackfillPage } from "../graph-projection/hydration";
 import {
 	acquireGraphProjectionLease,
 	advanceGraphProjectionCursor,
 	getGraphProjectionCursor,
-	readGraphEdgeBackfillPage,
 	readGraphProjectionBatch,
 	releaseGraphProjectionLease,
 	renewGraphProjectionLease,
-} from "../graph-projection";
+} from "../graph-projection/lease-cursor";
 import {
 	getMemoryEntityProjection,
 	getMemoryEntityResolutionProjection,

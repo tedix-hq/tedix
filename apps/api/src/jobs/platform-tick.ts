@@ -25,12 +25,15 @@ export async function dispatchGraphProjectionDrains(
 	if (!getGraphDbSecrets(env)) return { configured: 0 };
 	try {
 		const { coreDb } = await import("@tedix/db/core-store/scope");
-		const {
-			getGraphProjectionCursor,
-			listGraphProjectionCertificationOrganizations,
-			listGraphProjectionOrganizations,
-			measureGraphProjectionBacklog,
-		} = await import("@tedix/db/queries/graph-projection");
+		const [
+			{ listGraphProjectionOrganizations, measureGraphProjectionBacklog },
+			{ getGraphProjectionCursor },
+			{ listGraphProjectionCertificationOrganizations },
+		] = await Promise.all([
+			import("@tedix/db/queries/graph-projection/backlog"),
+			import("@tedix/db/queries/graph-projection/lease-cursor"),
+			import("@tedix/db/queries/graph-projection/readiness"),
+		]);
 		const {
 			BACKLOG_DISPATCH_SLOTS,
 			GRAPH_PROJECTION_FAILURE_COOLDOWN_MS,

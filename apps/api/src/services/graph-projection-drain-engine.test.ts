@@ -10,10 +10,10 @@ const queryMocks = vi.hoisted(() => ({
 	renewGraphProjectionLease: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/graph-projection", async () => {
+vi.mock("@tedix/db/queries/graph-projection/lease-cursor", async () => {
 	const actual = await vi.importActual<
-		typeof import("@tedix/db/queries/graph-projection")
-	>("@tedix/db/queries/graph-projection");
+		typeof import("@tedix/db/queries/graph-projection/lease-cursor")
+	>("@tedix/db/queries/graph-projection/lease-cursor");
 	return { ...actual, ...queryMocks };
 });
 

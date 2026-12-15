@@ -3,7 +3,7 @@ import {
 	readGraphDomainBackfillPage,
 	readGraphEdgeBackfillPage,
 	readGraphFactBackfillPage,
-} from "@tedix/db/queries/graph-projection";
+} from "@tedix/db/queries/graph-projection/hydration";
 import type {
 	GraphProjectionEntityKind,
 	GraphProjectionOutboxEvent,

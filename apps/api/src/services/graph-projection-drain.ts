@@ -7,9 +7,9 @@
 import type { DbClient } from "@tedix/db/client";
 import {
 	acquireGraphProjectionLease,
-	getGraphProjectionReadState,
 	releaseGraphProjectionLease,
-} from "@tedix/db/queries/graph-projection";
+} from "@tedix/db/queries/graph-projection/lease-cursor";
+import { getGraphProjectionReadState } from "@tedix/db/queries/graph-projection/readiness";
 import {
 	type GraphWriter,
 	processProjectionBatch,

@@ -20,16 +20,18 @@ import {
 } from "../schema/memory-graph";
 import { graphProjectionOutbox } from "../schema/graph-projection";
 import {
+	listGraphProjectionOrganizations,
+	measureGraphProjectionBacklog,
+} from "./graph-projection/backlog";
+import { hydrateCanonicalGraphProjectionRows } from "./graph-projection/hydration";
+import {
 	acquireGraphProjectionLease,
 	advanceGraphProjectionCursor,
 	readGraphProjectionBatch,
-	listGraphProjectionOrganizations,
-	measureGraphProjectionBacklog,
 	recordGraphProjectionFailure,
-	hydrateCanonicalGraphProjectionRows,
-	setGraphProjectionReadiness,
-	pruneAcknowledgedGraphProjectionEvents,
-} from "./graph-projection";
+} from "./graph-projection/lease-cursor";
+import { pruneAcknowledgedGraphProjectionEvents } from "./graph-projection/prune";
+import { setGraphProjectionReadiness } from "./graph-projection/readiness";
 import {
 	getProjectionEdge,
 	getProjectionFact,
@@ -46,72 +48,75 @@ for (const store of ["d1", "postgres"] as const)
 		let db: DbClient;
 		let close: () => void | Promise<void>;
 		const at = "2026-11-20T12:00:00.000Z";
-		beforeAll(async () => {
-			let installHooks = async () => {};
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) {
-						if (
-							ddl.includes(
-								"CREATE FUNCTION emit_graph_projection_outbox_marks_unready()",
+		beforeAll(
+			async () => {
+				let installHooks = async () => {};
+				if (store === "d1") {
+					const sqlite = createMigratedSqlite();
+					db = createDbClient(createD1Facade(sqlite));
+					close = () => sqlite.close();
+				} else {
+					const fixture = await createPGliteFacade();
+					db = fixture.db;
+					close = fixture.close;
+					for (const migration of readMigrationFiles({
+						migrationsFolder: fileURLToPath(
+							new URL("../../drizzle-pg", import.meta.url),
+						),
+					}))
+						for (const ddl of migration.sql) {
+							if (
+								ddl.includes(
+									"CREATE FUNCTION emit_graph_projection_outbox_marks_unready()",
+								)
 							)
-						)
-							installHooks = async () => {
-								await fixture.engine.exec(ddl);
-							};
-						else await fixture.engine.exec(ddl);
-					}
-			}
-			await db.insert(coreTable(db, organizations)).values([
-				{ id: "org", name: "Org", slug: "org" },
-				{ id: "other", name: "Other", slug: "other" },
-			]);
-			await db
-				.insert(coreTable(db, memoryDomains))
-				.values({ id: "domain", organizationId: "org", name: "Domain" });
-			await db.insert(coreTable(db, memoryFacts)).values([
-				{
-					id: "fact",
-					organizationId: "org",
-					content: "Fact",
-					factType: "technical",
-					metadata: { nested: { value: true } },
-					domainId: "domain",
-				},
-				{
-					id: "target",
-					organizationId: "org",
-					content: "Target",
-					factType: "technical",
-				},
-				{
-					id: "foreign",
-					organizationId: "other",
-					content: "Other",
-					factType: "technical",
-				},
-			]);
-			await db.insert(coreTable(db, memoryEdges)).values({
-				id: "edge",
-				sourceFactId: "fact",
-				targetFactId: "target",
-				relationType: "related_to",
-			});
-			// Seed before the Postgres hooks to exercise their locked counter backfill.
-			await installHooks();
-			await db.delete(coreTable(db, graphProjectionOutbox));
-		}, 30000);
+								installHooks = async () => {
+									await fixture.engine.exec(ddl);
+								};
+							else await fixture.engine.exec(ddl);
+						}
+				}
+				await db.insert(coreTable(db, organizations)).values([
+					{ id: "org", name: "Org", slug: "org" },
+					{ id: "other", name: "Other", slug: "other" },
+				]);
+				await db
+					.insert(coreTable(db, memoryDomains))
+					.values({ id: "domain", organizationId: "org", name: "Domain" });
+				await db.insert(coreTable(db, memoryFacts)).values([
+					{
+						id: "fact",
+						organizationId: "org",
+						content: "Fact",
+						factType: "technical",
+						metadata: { nested: { value: true } },
+						domainId: "domain",
+					},
+					{
+						id: "target",
+						organizationId: "org",
+						content: "Target",
+						factType: "technical",
+					},
+					{
+						id: "foreign",
+						organizationId: "other",
+						content: "Other",
+						factType: "technical",
+					},
+				]);
+				await db.insert(coreTable(db, memoryEdges)).values({
+					id: "edge",
+					sourceFactId: "fact",
+					targetFactId: "target",
+					relationType: "related_to",
+				});
+				// Seed before the Postgres hooks to exercise their locked counter backfill.
+				await installHooks();
+				await db.delete(coreTable(db, graphProjectionOutbox));
+			},
+			store === "postgres" ? 120_000 : 30_000,
+		);
 		afterAll(async () => {
 			await close?.();
 		});

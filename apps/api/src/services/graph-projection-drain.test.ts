@@ -16,25 +16,30 @@ const queryMocks = vi.hoisted(() => ({
 	renewGraphProjectionLease: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/graph-projection", async () => {
+vi.mock("@tedix/db/queries/graph-projection/lease-cursor", async () => {
 	const actual = await vi.importActual<
-		typeof import("@tedix/db/queries/graph-projection")
-	>("@tedix/db/queries/graph-projection");
+		typeof import("@tedix/db/queries/graph-projection/lease-cursor")
+	>("@tedix/db/queries/graph-projection/lease-cursor");
 	return {
 		...actual,
 		acquireGraphProjectionLease: queryMocks.acquireGraphProjectionLease,
 		advanceGraphProjectionCursor: queryMocks.advanceGraphProjectionCursor,
 		getGraphProjectionCursor: queryMocks.getGraphProjectionCursor,
-		getGraphProjectionReadState: queryMocks.getGraphProjectionReadState,
 		readGraphProjectionBatch: queryMocks.readGraphProjectionBatch,
-		readGraphDomainBackfillPage: queryMocks.readGraphDomainBackfillPage,
-		readGraphEdgeBackfillPage: queryMocks.readGraphEdgeBackfillPage,
-		readGraphFactBackfillPage: queryMocks.readGraphFactBackfillPage,
 		recordGraphProjectionFailure: queryMocks.recordGraphProjectionFailure,
 		releaseGraphProjectionLease: queryMocks.releaseGraphProjectionLease,
 		renewGraphProjectionLease: queryMocks.renewGraphProjectionLease,
 	};
 });
+
+vi.mock("@tedix/db/queries/graph-projection/readiness", () => ({
+	getGraphProjectionReadState: queryMocks.getGraphProjectionReadState,
+}));
+vi.mock("@tedix/db/queries/graph-projection/hydration", () => ({
+	readGraphDomainBackfillPage: queryMocks.readGraphDomainBackfillPage,
+	readGraphEdgeBackfillPage: queryMocks.readGraphEdgeBackfillPage,
+	readGraphFactBackfillPage: queryMocks.readGraphFactBackfillPage,
+}));
 
 import { drainGraphProjectionOrganization } from "./graph-projection-drain";
 import { repairGraphProjectionCore } from "./graph-projection-repair";

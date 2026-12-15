@@ -1,7 +1,7 @@
 /// <reference path="../../worker-configuration.d.ts" />
 
 import type { DbClient } from "@tedix/db/client";
-import { getGraphProjectionBacklogStats } from "@tedix/db/queries/graph-projection";
+import { getGraphProjectionBacklogStats } from "@tedix/db/queries/graph-projection/backlog";
 import {
 	EXACT_RETRIEVAL_ONLY_CASE_THRESHOLDS,
 	matchesCertifiedGraphBenchmarkProjectionSnapshot,

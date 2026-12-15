@@ -9,15 +9,24 @@ const mocks = vi.hoisted(() => ({
 	getReadiness: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/graph-projection", async (importOriginal) => {
-	const actual =
-		await importOriginal<typeof import("@tedix/db/queries/graph-projection")>();
-	return {
-		...actual,
+vi.mock(
+	"@tedix/db/queries/graph-projection/backlog",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/graph-projection/backlog")
+		>()),
 		getGraphProjectionBacklogStats: mocks.getBacklog,
+	}),
+);
+vi.mock(
+	"@tedix/db/queries/graph-projection/readiness",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/graph-projection/readiness")
+		>()),
 		getGraphProjectionReadState: mocks.getReadiness,
-	};
-});
+	}),
+);
 
 vi.mock("../../integrations/graph-db/client", async (importOriginal) => {
 	const actual =

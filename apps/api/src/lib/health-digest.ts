@@ -24,7 +24,7 @@ import type {
 } from "@tedix/db/queries/billing/health";
 import type { DbClient } from "@tedix/db/client";
 import type { BillingGatewayReconciliationRow } from "@tedix/db/schema/billing-gateway-reconciliations";
-import type { listGraphProjectionConsumerHealth } from "@tedix/db/queries/graph-projection";
+import type { listGraphProjectionConsumerHealth } from "@tedix/db/queries/graph-projection/backlog";
 import type {
 	NewOpsAlertStateRow,
 	OpsAlertStateRow,
@@ -767,7 +767,7 @@ async function collectHealthConditions(
 	if (options.graphProjectionConfigured)
 		try {
 			const { listGraphProjectionConsumerHealth } =
-				await import("@tedix/db/queries/graph-projection");
+				await import("@tedix/db/queries/graph-projection/backlog");
 			conditions.push(
 				...graphProjectionConsumerHealthConditions(
 					await listGraphProjectionConsumerHealth(db),

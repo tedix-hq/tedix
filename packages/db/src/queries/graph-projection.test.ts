@@ -6,25 +6,31 @@ import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
+	getGraphProjectionBacklogStats,
+	listGraphProjectionConsumerHealth,
+	listGraphProjectionOrganizations,
+	measureGraphProjectionBacklog,
+} from "./graph-projection/backlog";
+import {
+	readGraphEdgeBackfillPage,
+	readGraphFactBackfillPage,
+} from "./graph-projection/hydration";
+import {
 	acquireGraphProjectionLease,
 	advanceGraphProjectionCursor,
 	coalesceGraphProjectionEvents,
-	getGraphProjectionBacklogStats,
 	getGraphProjectionCursor,
-	listGraphProjectionConsumerHealth,
-	getGraphProjectionReadState,
-	listGraphProjectionCertificationOrganizations,
-	listGraphProjectionOrganizations,
-	measureGraphProjectionBacklog,
-	pruneAcknowledgedGraphProjectionEvents,
-	readGraphEdgeBackfillPage,
-	readGraphFactBackfillPage,
 	readGraphProjectionBatch,
 	recordGraphProjectionFailure,
 	releaseGraphProjectionLease,
 	renewGraphProjectionLease,
+} from "./graph-projection/lease-cursor";
+import { pruneAcknowledgedGraphProjectionEvents } from "./graph-projection/prune";
+import {
+	getGraphProjectionReadState,
+	listGraphProjectionCertificationOrganizations,
 	setGraphProjectionReadiness,
-} from "./graph-projection";
+} from "./graph-projection/readiness";
 
 function createProjectionTables(sqlite: DatabaseSync): void {
 	sqlite.exec(`

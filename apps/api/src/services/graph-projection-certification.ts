@@ -4,11 +4,13 @@ import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
 import {
 	type GraphProjectionBacklogStats,
-	type GraphProjectionReadState,
 	getGraphProjectionBacklogStats,
+} from "@tedix/db/queries/graph-projection/backlog";
+import {
+	type GraphProjectionReadState,
 	getGraphProjectionReadState,
 	setGraphProjectionReadiness,
-} from "@tedix/db/queries/graph-projection";
+} from "@tedix/db/queries/graph-projection/readiness";
 import {
 	GRAPH_PROJECTION_EDGE_SAMPLE_LIMIT,
 	GRAPH_PROJECTION_LIFECYCLE_SAMPLE_LIMIT,

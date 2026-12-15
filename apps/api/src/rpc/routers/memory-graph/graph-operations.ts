@@ -2,15 +2,17 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError, skipOutputValidation } from "../../orpc";
+import { getGraphProjectionBacklogStats } from "@tedix/db/queries/graph-projection/backlog";
 import {
 	acquireGraphProjectionLease,
-	getGraphProjectionBacklogStats,
 	getGraphProjectionHighWater,
-	getGraphProjectionReadState,
 	releaseGraphProjectionLease,
 	renewGraphProjectionLease,
+} from "@tedix/db/queries/graph-projection/lease-cursor";
+import {
+	getGraphProjectionReadState,
 	setGraphProjectionReadiness,
-} from "@tedix/db/queries/graph-projection";
+} from "@tedix/db/queries/graph-projection/readiness";
 import {
 	createCuriosityItem,
 	getNextCuriosityItem,

@@ -11,11 +11,11 @@ import {
 	getDecisionEdgeForProjection,
 	upsertDecisionEdges,
 } from "./decision-graph";
+import { hydrateCanonicalGraphProjectionRows } from "./graph-projection/hydration";
 import {
 	coalesceGraphProjectionEvents,
-	hydrateCanonicalGraphProjectionRows,
 	readGraphProjectionBatch,
-} from "./graph-projection";
+} from "./graph-projection/lease-cursor";
 
 const ORG = "fictional-lighthouse";
 const MIGRATION = new URL(

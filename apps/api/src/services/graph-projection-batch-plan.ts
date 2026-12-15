@@ -1,4 +1,4 @@
-import { coalesceGraphProjectionEvents } from "@tedix/db/queries/graph-projection";
+import { coalesceGraphProjectionEvents } from "@tedix/db/queries/graph-projection/lease-cursor";
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
 
 export type DurableGraphProjectionBatchPlan = {

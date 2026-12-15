@@ -19,16 +19,18 @@ import {
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
 import type { DbClient } from "@tedix/db/client";
+import { countPendingGraphProjectionEvents } from "@tedix/db/queries/graph-projection/backlog";
+import { hydrateCanonicalGraphProjectionRows } from "@tedix/db/queries/graph-projection/hydration";
 import {
 	acquireGraphProjectionLease,
-	confirmGraphProjectionReadyWithoutBacklog,
-	countPendingGraphProjectionEvents,
-	getGraphProjectionReadState,
-	hydrateCanonicalGraphProjectionRows,
 	releaseGraphProjectionLease,
 	renewGraphProjectionLease,
+} from "@tedix/db/queries/graph-projection/lease-cursor";
+import {
+	confirmGraphProjectionReadyWithoutBacklog,
+	getGraphProjectionReadState,
 	setGraphProjectionReadiness,
-} from "@tedix/db/queries/graph-projection";
+} from "@tedix/db/queries/graph-projection/readiness";
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
 import { getGraphDbSecrets } from "../integrations/graph-db/client";
 import type {

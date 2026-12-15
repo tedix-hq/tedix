@@ -39,7 +39,7 @@ vi.mock("@tedix/db/queries/platform-cron-executions", () => ({
 	getPlatformCronCheckpoint: vi.fn().mockResolvedValue(null),
 	putPlatformCronCheckpoint: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@tedix/db/queries/graph-projection", () => ({
+vi.mock("@tedix/db/queries/graph-projection/prune", () => ({
 	pruneAcknowledgedGraphProjectionEvents: vi.fn().mockResolvedValue(0),
 }));
 vi.mock("@tedix/db/queries/catalog/drift-reports", () => ({

@@ -11,14 +11,16 @@
 /// <reference path="../../worker-configuration.d.ts" />
 
 import type { DbClient } from "@tedix/db/client";
+import { getGraphProjectionBacklogStats } from "@tedix/db/queries/graph-projection/backlog";
 import {
 	acquireGraphProjectionLease,
-	getGraphProjectionBacklogStats,
-	getGraphProjectionReadState,
 	releaseGraphProjectionLease,
 	renewGraphProjectionLease,
+} from "@tedix/db/queries/graph-projection/lease-cursor";
+import {
+	getGraphProjectionReadState,
 	setGraphProjectionReadiness,
-} from "@tedix/db/queries/graph-projection";
+} from "@tedix/db/queries/graph-projection/readiness";
 import { commitGraphProjectionMaintenanceGdsSuccess } from "@tedix/db/queries/graph-projection-maintenance";
 import { getGraphClient } from "../integrations/graph-db/client";
 import { invalidateInfluenceCache } from "./memory-graph-context-assembly";

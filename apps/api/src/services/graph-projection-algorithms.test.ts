@@ -17,12 +17,16 @@ const mocks = vi.hoisted(() => ({
 	setReadiness: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/graph-projection", () => ({
+vi.mock("@tedix/db/queries/graph-projection/lease-cursor", () => ({
 	acquireGraphProjectionLease: mocks.acquireLease,
-	getGraphProjectionBacklogStats: mocks.getBacklog,
-	getGraphProjectionReadState: mocks.getReadiness,
 	releaseGraphProjectionLease: mocks.releaseLease,
 	renewGraphProjectionLease: mocks.renewLease,
+}));
+vi.mock("@tedix/db/queries/graph-projection/backlog", () => ({
+	getGraphProjectionBacklogStats: mocks.getBacklog,
+}));
+vi.mock("@tedix/db/queries/graph-projection/readiness", () => ({
+	getGraphProjectionReadState: mocks.getReadiness,
 	setGraphProjectionReadiness: mocks.setReadiness,
 }));
 
