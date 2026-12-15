@@ -55,23 +55,26 @@ import {
 	workHeartbeat,
 	workPause,
 	workResume,
+} from "./work-run-control";
+import {
 	workAccept,
-	workEdit,
 	workSettle,
 	workSubmitEvidence,
 	workComplete,
-	workDecideReview,
 	workTrailers,
 	workCancel,
+} from "./work-settlement";
+import { workDecideReview, workRecheck } from "./work-review";
+import {
+	workEdit,
 	workMove,
 	workDuplicate,
-	workRecheck,
 	workParent,
 	workRelate,
 	workUnrelate,
 	workNotBefore,
 	workPriority,
-} from "./work-lifecycle";
+} from "./work-graph-edits";
 import { workAuthorizeBlog, workRevokeBlog } from "./work-blog-grants";
 import { workComment, workMessage, workStop } from "./work-collaboration";
 import { workDelegate } from "./work-delegate";

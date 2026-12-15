@@ -15,7 +15,7 @@ import {
 	RunStepsUnavailableError,
 } from "./lane-steps";
 import { isAttemptRefusal } from "./lease-renewer";
-import { isHeartbeatCredentialRejected } from "./work-lifecycle";
+import { isHeartbeatCredentialRejected } from "./work-run-control";
 import { boardCall, nativeCommands } from "./work-native";
 import type { NativeToolContext } from "./work";
 

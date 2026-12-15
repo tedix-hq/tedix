@@ -16,7 +16,7 @@ import {
 import {
 	buildAcceptanceContract,
 	resolveSettlementCommits,
-} from "./work-lifecycle";
+} from "./work-settlement";
 import { listWorkItems, resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
 import {
