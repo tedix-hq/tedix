@@ -10,6 +10,7 @@ import {
 	cachedAttemptId,
 	missingAttemptResult,
 	executorIdentityHint,
+	parseExpectedWorkItemVersion,
 	withSession,
 } from "./work-identity";
 import {
@@ -200,16 +201,18 @@ export async function workStart(
 export async function workPause(ctx: WorkContext, id: string): Promise<number> {
 	if (!id) throw new Error("work pause requires a work item id");
 	const callable = mutationCallable(ctx.work.as, "work.pause_work_attempt");
+	const expectedWorkItemVersion = parseExpectedWorkItemVersion(
+		ctx.work.expectedVersion,
+	);
 	id = await resolveWorkItemId(ctx, id);
-	const expected = ctx.work.expectedVersion?.trim();
-	if (expected && !/^[1-9]\d*$/.test(expected))
-		throw new Error("--expected-work-item-version must be a positive integer");
 	const attemptId = cachedAttemptId(ctx, id) ?? undefined;
 	const call = await boardCall(ctx, callable, {
 		id,
 		...(attemptId ? { attemptId } : {}),
 		reason: ctx.work.reason?.trim() || "Paused with tedix work pause",
-		...(expected ? { expectedWorkItemVersion: Number(expected) } : {}),
+		...(expectedWorkItemVersion === undefined
+			? {}
+			: { expectedWorkItemVersion }),
 	});
 	if (call.error)
 		return fail(

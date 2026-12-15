@@ -38,6 +38,18 @@ export interface BoardResult {
 	error?: BoardError;
 }
 
+/** Parse --expected-work-item-version before anything is sent to the board. */
+export function parseExpectedWorkItemVersion(
+	value: string | undefined,
+): number | undefined {
+	if (value === undefined) return undefined;
+	const text = value.trim();
+	const version = Number(text);
+	if (!/^\d+$/.test(text) || !Number.isSafeInteger(version) || version < 1)
+		throw new Error("--expected-work-item-version must be a positive integer");
+	return version;
+}
+
 /** Parse a flag value against an enum schema, failing with one plain line. */
 export function parseFlagChoice<T extends string>(
 	flag: string,

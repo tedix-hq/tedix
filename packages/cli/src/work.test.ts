@@ -1003,6 +1003,25 @@ describe("canonical board errors and credentials", () => {
 		expect(rejected.code).toBe(WORK_EXIT_FAIL);
 	});
 
+	test.each([
+		[`pause ${ITEM.slice(0, 8)}`],
+		[`edit ${ITEM.slice(0, 8)} --title x`],
+	])(
+		"rejects a bad --expected-work-item-version before any board call: %s",
+		async (args) => {
+			for (const bad of ["abc", "999999999999999999999"]) {
+				const { ctx, sources } = makeContext(
+					{ expectedVersion: bad, title: "x" },
+					ATTEMPT,
+				);
+				await expect(runWork(args, ctx)).rejects.toThrow(
+					"--expected-work-item-version must be a positive integer",
+				);
+				expect(sources).toHaveLength(0);
+			}
+		},
+	);
+
 	test("does not retry a stale specification write or hide the changes needed to recover", async () => {
 		const currentVersion = 9;
 		const { ctx, sources } = makeContext(
