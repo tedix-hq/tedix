@@ -374,6 +374,7 @@ Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
                 [--project <id>] [--epic <id>] [--parent <id>] [--objective <id>]
                 [--executor <exec>] [--search <term>] [--offset <n>]
                 [--changed-since <iso>] [--changed-until <iso>] [--readiness ready|not-ready]
+                [--mine --as <tediSlug>]
            · find <query> [--project <id>] [--disposition <value>] [--kind <kind>] [--limit <n>]
            · portfolio [--json] (health and open and ready Work counts by area)
            · health [--project <id>] [--json] (show Work graph findings)
@@ -645,6 +646,7 @@ function verbBoundFlags(work: WorkOptions) {
 		flag("--changed-since", work.changedSince !== undefined, "list"),
 		flag("--changed-until", work.changedUntil !== undefined, "list"),
 		flag("--offset", work.offset !== undefined, "list"),
+		flag("--mine", !!work.mine, "list"),
 		flag("--via", work.via !== undefined, "delegate"),
 		flag("--done", work.done !== undefined, "delegate"),
 		flag("--to", work.to !== undefined, "delegate", "handoff"),

@@ -687,6 +687,12 @@ describe("work help <verb>", () => {
 			"Did you mean comment",
 		);
 	});
+
+	test("lists --mine --as in the full help", async () => {
+		const { ctx } = makeContext();
+		const page = await capture("help", ctx);
+		expect(page.out.join("\n")).toContain("[--mine --as <tediSlug>]");
+	});
 });
 
 describe("work comment mutations", () => {
@@ -1088,6 +1094,7 @@ describe("canonical work lifecycle", () => {
 
 	test.each([
 		["find foo", { offset: "20" }, "--offset is only valid with work list"],
+		["find foo", { mine: true }, "--mine is only valid with work list"],
 		[`cancel ${ITEM}`, { noDeliver: true }, "--no-deliver is only valid with"],
 		[`show ${ITEM}`, { via: "chat" }, "--via is only valid with work delegate"],
 		[`show ${ITEM}`, { to: "x" }, "--to is only valid with work delegate"],
