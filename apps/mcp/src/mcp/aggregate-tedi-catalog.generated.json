@@ -12453,29 +12453,34 @@
 		{
 			"name": "link_work_items",
 			"remoteName": "link_work_items",
-			"description": "Relate two Work Items as blockers, duplicates, or references.",
+			"description": "Relate two Work Items as blockers, supersedes, duplicates, or references.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"id": {
 						"type": "string",
-						"format": "uuid"
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					},
 					"toWorkItemId": {
 						"type": "string",
-						"format": "uuid"
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					},
 					"relationType": {
 						"type": "string",
-						"enum": ["blocks", "duplicates", "references"]
+						"enum": ["blocks", "supersedes", "duplicates", "references"]
 					},
 					"metadata": {
+						"description": "Set requiresVerification to true on a blocks relation before destructive data steps such as dropping a table or retiring a source.",
 						"type": "object",
-						"additionalProperties": true
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {}
 					}
 				},
-				"required": ["id", "toWorkItemId", "relationType"],
-				"additionalProperties": false
+				"required": ["id", "toWorkItemId", "relationType"]
 			},
 			"annotations": {
 				"readOnlyHint": false

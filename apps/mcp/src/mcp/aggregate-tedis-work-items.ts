@@ -11,8 +11,6 @@ import {
 	type TediToolSpec,
 } from "./aggregate-tedis-shared";
 
-const WORK_ITEM_RELATION_TYPE_ENUM = ["blocks", "duplicates", "references"];
-
 const WORK_ITEMS_LIST_SCHEMA: ToolInputJsonSchema = zodToToolInputJsonSchema(
 	procedureInputSchema(workItemsContract.list),
 );
@@ -102,17 +100,9 @@ const GET_RUNNER_RULES_SCHEMA = zodToToolInputJsonSchema(
 	procedureInputSchema(dispatcherHealthContract.getRunnerRules),
 );
 
-const WORK_ITEM_RELATION_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		id: { type: "string", format: "uuid" },
-		toWorkItemId: { type: "string", format: "uuid" },
-		relationType: { type: "string", enum: WORK_ITEM_RELATION_TYPE_ENUM },
-		metadata: { type: "object", additionalProperties: true },
-	},
-	required: ["id", "toWorkItemId", "relationType"],
-	additionalProperties: false,
-};
+const WORK_ITEM_RELATION_SCHEMA: ToolInputJsonSchema = zodToToolInputJsonSchema(
+	procedureInputSchema(workItemsContract.addRelation),
+);
 
 const GET_WORK_GRAPH_HEALTH_SCHEMA: ToolInputJsonSchema =
 	zodToToolInputJsonSchema(
@@ -473,7 +463,7 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		name: "link_work_items",
 		remoteName: "link_work_items",
 		description:
-			"Relate two Work Items as blockers, duplicates, or references.",
+			"Relate two Work Items as blockers, supersedes, duplicates, or references.",
 		inputSchema: WORK_ITEM_RELATION_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "workItems/addRelation",

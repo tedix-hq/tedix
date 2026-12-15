@@ -1,6 +1,21 @@
 import { expect, it } from "vite-plus/test";
 import { WORK_ITEM_TOOLS } from "./aggregate-tedis-work-items";
 
+it("offers every contract relation kind on link_work_items", () => {
+	const link = WORK_ITEM_TOOLS.find(({ name }) => name === "link_work_items");
+	const properties = link?.inputSchema.properties as
+		| Record<string, { enum?: string[]; description?: string }>
+		| undefined;
+
+	expect(properties?.relationType?.enum).toEqual([
+		"blocks",
+		"supersedes",
+		"duplicates",
+		"references",
+	]);
+	expect(properties?.metadata?.description).toContain("requiresVerification");
+});
+
 it("tells MCP callers to stop after a stale Attempt heartbeat conflict", () => {
 	const heartbeat = WORK_ITEM_TOOLS.find(
 		({ name }) => name === "heartbeat_work_attempt",
