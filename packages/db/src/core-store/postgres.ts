@@ -9,6 +9,7 @@ import type { DbClient } from "../client";
 import * as schema from "../schema-pg/core";
 import {
 	isOwnStatementTimeout,
+	logConnectRetry,
 	logQueryBudgetExceeded,
 	logQueryFailure,
 } from "../utils/query-failure";
@@ -97,8 +98,9 @@ class PostgresRaw<T> extends QueryPromise<T> {
 	}
 }
 /**
- * Connections one scope may open for each driver. A query waits up to 10 s for
- * a free one and then fails. With one connection, a single slow or abandoned
+ * Connections one scope may open for each driver. A query waits for a free
+ * one (CONNECT_TIMEOUT_MS, then once more) and then fails. With one
+ * connection, a single slow or abandoned
  * statement made every other query of its request wait behind it (14 Dec 2026:
  * Clef reads behind a routing aggregate, inserts behind abandoned recall
  * arms). Extra connections open only when a query has waited
@@ -106,6 +108,17 @@ class PostgresRaw<T> extends QueryPromise<T> {
  * Hyperdrive does not limit Worker-side connections.
  */
 const SCOPE_CONNECTIONS = 3;
+/**
+ * Hyperdrive connects take at most ~3.6 s (p99 2.3 s, 15 Dec 2026), but a few
+ * sockets never answer and held their query, plus every query queued behind
+ * them, for the full wait. A query that never reached Postgres is retried once
+ * on a fresh connection, so the total wait stays at 10 s.
+ */
+const CONNECT_TIMEOUT_MS = 5_000;
+const NEVER_SENT = new Set([
+	"timeout exceeded when trying to connect",
+	"Connection terminated due to connection timeout",
+]);
 
 /**
  * How long a query waits for a busy connection before opening another.
@@ -210,12 +223,20 @@ export function createPostgresStore(
 				};
 				return run.apply(this, args) as never;
 			}
-			const result = run.apply(this, args).catch((error: unknown) => {
-				if (timingStart !== undefined)
-					stats.firstQuerySettledMs = Date.now() - timingStart;
-				logQueryFailure(error, "postgres.query", { text });
-				throw error;
-			});
+			const result = run
+				.apply(this, args)
+				.catch((error: unknown) => {
+					if (!(error instanceof Error && NEVER_SENT.has(error.message)))
+						throw error;
+					logConnectRetry(error.message);
+					return run.apply(this, args);
+				})
+				.catch((error: unknown) => {
+					if (timingStart !== undefined)
+						stats.firstQuerySettledMs = Date.now() - timingStart;
+					logQueryFailure(error, "postgres.query", { text });
+					throw error;
+				});
 			return (
 				timingStart === undefined
 					? result
@@ -229,7 +250,7 @@ export function createPostgresStore(
 	const client: ScopePool = new ObservedPgPool({
 		connectionString,
 		max: SCOPE_CONNECTIONS,
-		connectionTimeoutMillis: 10_000,
+		connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
 		idleTimeoutMillis: 5_000,
 		Client: CountingPgClient,
 	});

@@ -42,6 +42,7 @@ const D1_INFRA_ERROR =
 	/^(?:D1 DB is overloaded(?:\. Please try again later\.)?|D1 DB storage operation exceeded timeout|database is locked|database reset|internal error|Network connection lost|query timed out|storage caused object to be reset|reset because its code was updated)$/i;
 const DB_IDENTIFIER = /^[a-z_][\w$.]{0,127}$/i;
 const PG_POOL_WAIT_TIMEOUT = "timeout exceeded when trying to connect";
+const PG_CONNECT_TIMEOUT = "Connection terminated due to connection timeout";
 
 function diagnostics(error: unknown, timedOut: boolean) {
 	if (timedOut) return { dbMessage: "D1 identity read timed out" };
@@ -52,6 +53,9 @@ function diagnostics(error: unknown, timedOut: boolean) {
 		// pg-pool's own wait timeout: the query never reached Postgres.
 		if (message === PG_POOL_WAIT_TIMEOUT)
 			return { dbMessage: "Postgres pool wait timed out" };
+		// pg-pool's own connect timeout: the socket never finished its handshake.
+		if (message === PG_CONNECT_TIMEOUT)
+			return { dbMessage: "Postgres connect timed out" };
 		if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) {
 			const safeMessage =
 				PG_PARAMETER_ERROR.test(message) || PG_SCHEMA_ERROR.test(message);
@@ -130,6 +134,18 @@ export function logQueryFailure(
 		query: queryShape(text),
 		...diagnostics(error, fields.timedOut ?? false),
 		...timing,
+	});
+}
+
+/** A query that never reached Postgres is being retried on a fresh connection. */
+export function logConnectRetry(driverMessage: string): void {
+	logger.warn("[DB] query retried after a connection timeout", {
+		event: "db.query.connect_retried",
+		operation: "postgres.query",
+		dbMessage:
+			driverMessage === PG_CONNECT_TIMEOUT
+				? "Postgres connect timed out"
+				: "Postgres queue wait timed out",
 	});
 }
 
