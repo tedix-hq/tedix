@@ -130,6 +130,39 @@ office format: Word for documents, Excel for sheets and PowerPoint for slides.
 The export is a copy at that moment. Later changes to the file do not
 change a download you already have.
 
+## Read files from the command line
+
+You can read a workspace's documents, sheets and slides from a terminal with
+the Tedix command-line tool. This is useful when you want a file's text in a
+script, or want to hand it to an agent without opening Tedix OS.
+
+List the files in a workspace:
+
+```sh
+tedix output list --workspace <id> [--kind document|sheet|presentation] [--json]
+```
+
+This shows each file's title, type, current version and last change. Use
+`--kind` to list only documents, sheets or slides. Use `-w <profile>` before
+the command to choose a login profile.
+
+Print one file:
+
+```sh
+tedix output show <id> [--format md|csv|json] [--revision <n>]
+```
+
+- **Default format:** a document prints as Markdown and a sheet prints as CSV
+  of its first tab. Slides print as JSON.
+- **Older versions:** the command prints the latest saved version. Add
+  `--revision <n>` to print an older one. Version numbers are the ones shown
+  in **Version history**.
+- **JSON:** `--format json` prints the full saved version, and it includes
+  every sheet tab. Use it when the first tab is not enough.
+- **Other formats:** `--format md` works only for documents and `--format csv`
+  only for sheets. Any other pairing stops with an error that points you to
+  `--format json`.
+
 ## Other file actions
 
 From a file's menu you can also:
