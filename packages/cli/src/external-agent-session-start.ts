@@ -20,6 +20,7 @@ import {
 	requiredString,
 } from "./external-agent-gateway";
 import {
+	cacheExchangedCredential,
 	endedSessionRecoveryMessage,
 	exchangeSession,
 	ExternalAgentSessionExchangeError,
@@ -322,8 +323,10 @@ export async function startExternalAgentSession(
 	session: StoredExternalAgentSession;
 }> {
 	const tuple = resolveSessionTuple(options);
-	const started = await withExternalAgentStartLock(options.workspace, () =>
-		startExternalAgentSessionLocked(options, tuple),
+	const started = await withExternalAgentStartLock(
+		options.workspace,
+		() => startExternalAgentSessionLocked(options, tuple),
+		{ waitMs: Math.max(60_000, options.sessionExchangeTimeoutMs ?? 0) },
 	);
 	if (!started.session)
 		throw new Error("External-agent session was not issued.");
@@ -669,6 +672,7 @@ async function startExternalAgentSessionLocked(
 			(options.notice ?? ((message) => console.error(message)))(notice);
 	}
 	let exchange: ExternalAgentSessionExchangeOutput;
+	const requestedAt = Date.now();
 	try {
 		exchange = await exchangeSession(profile, tuple, options);
 	} catch (error) {
@@ -697,10 +701,7 @@ async function startExternalAgentSessionLocked(
 	}
 	const session = storedSession(exchange);
 	profile = writeExternalAgentSession(slot, profile, session);
-	// Keep the just-issued credential ACTIVE — do not revoke it here. It stays
-	// live so the session's first real operation reuses this exact Descope MCP
-	// client (server-side reuse) instead of minting a fresh one. Session
-	// teardown revokes it via end_external_agent_session; an abandoned session
-	// falls to the external-agent-mcp-client-reaper once its token expires.
+	// Admission and the first lane handoff can use the credential issued by start.
+	cacheExchangedCredential(slot, profile, session, exchange, requestedAt);
 	return { slot, profile, existingProfile, session };
 }

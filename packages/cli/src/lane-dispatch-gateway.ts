@@ -21,6 +21,7 @@ import {
 	READ_BUDGET_MS,
 } from "./lane-dispatch-calls";
 import type { RunnerDeps } from "./runner-deps";
+import { RUNNER_CREDENTIAL_EXCHANGE_MS } from "./external-agent-session-exchange";
 
 export type DispatcherCall = ReturnType<typeof createDispatcherCall>;
 
@@ -65,6 +66,15 @@ export function createDispatcherCall({
 		const workItemId =
 			args[0] === "work" && UUID_RE.test(args[2] ?? "") ? args[2] : undefined;
 		const readOperation = `${args[0]}.${projection ? args[1]!.slice(0, -"-projection".length) : args[1]}`;
+		const writeBudget =
+			readOperation === "agent.start"
+				? // Allow a prior registration to finish its cooldown and this one to exchange.
+					2 * RUNNER_CREDENTIAL_EXCHANGE_MS + 5_000
+				: readOperation === "work.start"
+					? readBudgetMs(READ_BUDGET_MS, running.size)
+					: readOperation === "work.settle"
+						? READ_BUDGET_MS + SETTLE_SEND_BUDGET_MS
+						: undefined;
 		const invoke = (input: string[], timeoutMs?: number) => {
 			beforeSend?.();
 			return deps.cli<T>(
@@ -114,15 +124,7 @@ export function createDispatcherCall({
 								log("read-budget", undefined, line);
 						},
 					})
-				: invoke(
-						args,
-						args[0] === "work" && args[1] === "start"
-							? readBudgetMs(READ_BUDGET_MS, running.size)
-							: readOperation === "work.settle"
-								? // The child watchdog covers setup plus one bounded write.
-									READ_BUDGET_MS + SETTLE_SEND_BUDGET_MS
-								: undefined,
-					);
+				: invoke(args, writeBudget);
 		const queuedAt = Date.now();
 		const result = requestedRun.getStore()?.direct
 			? operation()

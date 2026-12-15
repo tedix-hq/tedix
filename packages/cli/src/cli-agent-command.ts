@@ -14,6 +14,7 @@ import {
 	externalAgentEnrollmentStatus,
 	startExternalAgentSession,
 } from "./external-agent-session-start";
+import { RUNNER_CREDENTIAL_EXCHANGE_MS } from "./external-agent-session-exchange";
 import { looksLikeUuid, type CliOptions } from "./shared";
 import { resolveCliSelectors } from "./organization-target";
 
@@ -151,6 +152,9 @@ export async function runAgentCommand(options: CliOptions) {
 			modelId: options.agentModelId,
 			modelVersion: options.agentModelVersion,
 			scopes: options.agentScopes,
+			...(process.env.TEDIX_CLI_COMPONENT === "dispatcher" && {
+				sessionExchangeTimeoutMs: RUNNER_CREDENTIAL_EXCHANGE_MS,
+			}),
 		});
 		const result = {
 			workspace,

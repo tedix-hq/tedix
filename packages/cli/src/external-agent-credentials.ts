@@ -4,11 +4,12 @@ import {
 } from "./credential-store";
 import type { FetchLike, GatewayClientFactory } from "./external-agent-gateway";
 import {
+	cacheExchangedCredential,
 	CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE,
 	exchangeStoredSession,
 	resolveExplicitAgentSession,
+	RUNNER_CREDENTIAL_EXCHANGE_MS,
 	type SessionExchangeOptions,
-	storedSession,
 } from "./external-agent-session-exchange";
 import {
 	discardExternalAgentCredential,
@@ -273,34 +274,13 @@ async function issueSessionCredential(
 				...options,
 				sessionExchangeTimeoutMs: remainingMs,
 			});
-			const session = storedSession(exchange);
-			// Cache conservatively from request start, never from delayed response receipt.
-			// The gateway still checks live principal/session authority on every call.
-			if (
-				session.id !== stored.id ||
-				exchange.credential.mcpServerUrl !== profile.mcpUrl
-			)
-				return { accessToken: exchange.credential.accessToken };
-			const expiresAt =
-				exchangeStartedAt +
-				Math.min(exchange.credential.expiresIn * 1000, 300_000) -
-				60_000;
-			writeExternalAgentCredential(
+			return cacheExchangedCredential(
 				slot,
 				profile,
 				stored,
-				exchange.credential.accessToken,
-				expiresAt,
-				{
-					validUntil: exchangeStartedAt + exchange.credential.expiresIn * 1000,
-				},
+				exchange,
+				exchangeStartedAt,
 			);
-			// No `cleanup` revoke: the credential stays active after use so the next
-			// operation reuses THIS Descope MCP client (server-side reuse) instead of
-			// minting a fresh one on every call — the source of the TPA over-minting.
-			// Revocation happens only at session teardown (end_external_agent_session)
-			// or via the external-agent-mcp-client-reaper for abandoned sessions.
-			return { accessToken: exchange.credential.accessToken, expiresAt };
 		},
 	);
 }
@@ -338,7 +318,7 @@ export async function writeLaneExternalAgentCredential(options: {
 		slot,
 		profile,
 		session,
-		{ sessionExchangeTimeoutMs: 90_000, ...options },
+		{ sessionExchangeTimeoutMs: RUNNER_CREDENTIAL_EXCHANGE_MS, ...options },
 		120_000,
 	);
 	if (!credential.expiresAt)

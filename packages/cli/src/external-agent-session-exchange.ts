@@ -3,11 +3,13 @@ import {
 	ExternalAgentSessionExchangeOutputSchema,
 } from "@tedix/api-contract/contracts/external-agent-identity";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { pacedExternalAgentExchange } from "./external-agent-exchange-pacing";
 import { type FetchLike, mintAihClientToken } from "./external-agent-gateway";
 import {
 	removeExternalAgentSession,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
+	writeExternalAgentCredential,
 } from "./external-agent-store";
 import { withTimeout } from "./shared";
 import { resolveAgentSession } from "./work-identity";
@@ -91,6 +93,29 @@ export function storedSession(
 export const CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE =
 	"External-agent credential exchange timed out. The local session is unchanged; server-side issuance may still finish. Retry shortly with the same session.";
 
+// A runner can wait out a full UTC minute plus jitter and still send the retry.
+export const RUNNER_CREDENTIAL_EXCHANGE_MS = 90_000;
+
+export function cacheExchangedCredential(
+	slot: string,
+	profile: StoredExternalAgentProfile,
+	session: StoredExternalAgentSession,
+	exchange: ExternalAgentSessionExchangeOutput,
+	requestedAt: number,
+): { accessToken: string; expiresAt?: number } {
+	const { accessToken, expiresIn, mcpServerUrl } = exchange.credential;
+	if (exchange.session.id !== session.id || mcpServerUrl !== profile.mcpUrl)
+		return { accessToken };
+	// Bound the lifetime from before the request. The gateway still checks live
+	// principal and session authority on every call.
+	const validUntil = requestedAt + expiresIn * 1000;
+	const expiresAt = Math.min(validUntil, requestedAt + 300_000) - 60_000;
+	writeExternalAgentCredential(slot, profile, session, accessToken, expiresAt, {
+		validUntil,
+	});
+	return { accessToken, expiresAt };
+}
+
 export async function exchangeSession(
 	profile: StoredExternalAgentProfile,
 	tuple: ExternalAgentSessionTuple,
@@ -170,8 +195,24 @@ async function exchangeSessionRequest(
 	for (;;) {
 		// A network failure is ambiguous and is not retried.
 		signal.throwIfAborted();
-		response = await fetcher(endpoint, request);
-		payload = await response.json().catch(() => undefined);
+		const attempt = await pacedExternalAgentExchange(
+			profile,
+			signal,
+			async () => {
+				const response = await fetcher(endpoint, request);
+				const payload: unknown = await response.json().catch(() => undefined);
+				// Share a refusal even if this caller lacks time for another attempt.
+				const now = Date.now();
+				const retryAt =
+					response.status === 429 &&
+					isRecord(payload) &&
+					payload.code === "exchange_rate_limited"
+						? now + 60_000 - (now % 60_000) + 250 + Math.random() * 10_000
+						: undefined;
+				return { result: { response, payload, retryAt }, retryAt };
+			},
+		);
+		({ response, payload } = attempt);
 		signal.throwIfAborted();
 		if (
 			response.status === 409 &&
@@ -203,23 +244,15 @@ async function exchangeSessionRequest(
 			);
 			continue;
 		}
-		// The gateway budgets exchanges per principal and fixed UTC minute, and
-		// refuses before issuance. Runners on one machine share that budget, so
-		// a synchronized renewal burst waits for the next window with jitter
-		// when it fits in the exchange deadline, instead of failing at once.
+		// This refusal comes before issuance. The shared queue waits until the
+		// next window before sending the same immutable session again.
 		if (
-			response.status === 429 &&
-			isRecord(payload) &&
-			payload.code === "exchange_rate_limited" &&
+			attempt.retryAt !== undefined &&
+			attempt.retryAt + 5_000 < deadline &&
 			rateLimitRetries < 2
 		) {
-			const now = Date.now();
-			const waitMs = 60_000 - (now % 60_000) + 250 + Math.random() * 10_000;
-			if (now + waitMs + 5_000 < deadline) {
-				rateLimitRetries += 1;
-				await new Promise((resolve) => setTimeout(resolve, waitMs));
-				continue;
-			}
+			rateLimitRetries += 1;
+			continue;
 		}
 		// Preserve the existing single retry for compensated server failures.
 		if (response.status >= 500 && serverRetries < 1) {

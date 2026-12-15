@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,8 @@ import {
 	externalAgentStatus,
 	finishExternalAgentSession,
 } from "./external-agent";
+import { resolveExternalAgentAuth } from "./external-agent-credentials";
+import { exchangeSession } from "./external-agent-session-exchange";
 import {
 	defaultLocalPrincipalKey,
 	startExternalAgentSession,
@@ -369,6 +371,68 @@ describe("one profile shared by parallel harness sessions", () => {
 		);
 	});
 
+	test("a shared principal cools down both exchanges and retries the same session", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		process.env.TEDIX_CONFIG_DIR = configDir;
+		const profile = {
+			organizationId: ORG,
+			principalId: PRINCIPAL,
+			key: "local-agent",
+			displayName: "Local agent",
+			aihClient: M2M,
+			scopes: ["mcp:work.read"],
+			mcpUrl: owner.mcpUrl,
+			createdAt: new Date().toISOString(),
+			sessions: {},
+		};
+		const session = {
+			externalSessionKey: "codex:session-1",
+			harness: "codex",
+			harnessVersion: "1.2.3",
+			modelProvider: "openai",
+			modelId: "gpt-5.6",
+			modelVersion: "2026-07-22",
+		};
+		const start = performance.now();
+		const nextMinute = Math.ceil(Date.now() / 60_000) * 60_000;
+		const clock = spyOn(Date, "now").mockImplementation(
+			() => nextMinute - 3_000 + Math.floor(performance.now() - start),
+		);
+		const jitter = spyOn(Math, "random").mockReturnValue(0);
+		const sent: { key: string; at: number; body: string }[] = [];
+		const options = {
+			sessionExchangeTimeoutMs: 15_000,
+			fetch: m2mFetch(async (url, init) => {
+				const body = String(init?.body);
+				const key = JSON.parse(body).externalSessionKey;
+				sent.push({ key, at: Date.now(), body });
+				return sent.length === 1
+					? Response.json({ code: "exchange_rate_limited" }, { status: 429 })
+					: echoExchange(url, init);
+			}),
+		};
+		try {
+			await Promise.all([
+				exchangeSession(profile, session, options),
+				exchangeSession(
+					profile,
+					{ ...session, externalSessionKey: "codex:session-2" },
+					options,
+				),
+			]);
+			expect(sent).toHaveLength(3);
+			expect(sent[1]!.at).toBeGreaterThanOrEqual(nextMinute + 250);
+			expect(sent[2]!.at - sent[1]!.at).toBeGreaterThanOrEqual(2_500);
+			expect(
+				sent.filter(({ key }) => key === sent[0]!.key).map(({ body }) => body),
+			).toEqual([sent[0]!.body, sent[0]!.body]);
+		} finally {
+			clock.mockRestore();
+			jitter.mockRestore();
+		}
+	}, 12_000);
+
 	test("a principal named for another harness is never handed to Claude Code", async () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);
@@ -385,6 +449,18 @@ describe("one profile shared by parallel harness sessions", () => {
 			fetch: m2mFetch(echoExchange),
 			createClient: bootstrapClient(code),
 		});
+		const admissionAuth = await resolveExternalAgentAuth({
+			workspace: "connect",
+			organization: ORG,
+			sessionKey: codex.session.externalSessionKey,
+			selector: codex.profile.key,
+			fetch: () => {
+				throw new Error("Admission unexpectedly re-exchanged the credential");
+			},
+		});
+		expect(admissionAuth.headers.Authorization).toBe(
+			"Bearer short-lived-mcp-token",
+		);
 
 		const lead = "claude-code:3a7952ab-c045-4521-830c-be30b0b69c03";
 		const subagent = "claude-code:4b8a63bc-d156-4f9a-9d3b-f41e2c0d1a77";
@@ -426,5 +502,5 @@ describe("one profile shared by parallel harness sessions", () => {
 		// Status and the workspace binding guard resolve the Claude session's own slot.
 		expect(externalAgentStatus("connect").key).toBe(own);
 		expect(externalAgentSessionWorkspaces(subagent)).toEqual(["connect"]);
-	});
+	}, 10_000);
 });

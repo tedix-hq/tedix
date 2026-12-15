@@ -534,13 +534,13 @@ function pruneIdleSessions(
 export async function withExternalAgentStartLock<T>(
 	workspace: string,
 	operation: () => Promise<T>,
-	options?: ExternalAgentStoreOptions,
+	options?: ExternalAgentStoreOptions & { waitMs?: number },
 ): Promise<T> {
 	const key = createHash("sha256").update(workspace).digest("hex");
 	const lock = beginFileLock(
 		join(resolveStoreDir(options), "locks", `external-agent-start-${key}`),
 	);
-	const deadline = Date.now() + 60_000;
+	const deadline = Date.now() + (options?.waitMs ?? 60_000);
 	try {
 		while (!lock.ready()) {
 			if (Date.now() >= deadline)
