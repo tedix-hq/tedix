@@ -803,13 +803,14 @@ export function WorkDashboardApp({
 				{area && (
 					<Text tone="secondary" role="caption">
 						Showing one area's decisions.{" "}
-						<button
+						<Button
 							type="button"
-							className="underline"
+							variant="link"
+							size="xs"
 							onClick={() => setArea(undefined)}
 						>
 							Show all areas
-						</button>
+						</Button>
 					</Text>
 				)}
 				<DecisionDeckApp

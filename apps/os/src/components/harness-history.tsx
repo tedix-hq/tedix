@@ -481,14 +481,16 @@ export function HarnessVersionRow({
 				)}
 			{tediId && (
 				<>
-					<button
+					<Button
 						type="button"
+						variant="link"
+						size="sm"
 						aria-expanded={open}
 						onClick={() => setOpen((value) => !value)}
-						className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left type-tedix-control underline"
+						className="w-fit"
 					>
 						{open ? "Hide details" : "Details and recent runs"}
-					</button>
+					</Button>
 					{open && (
 						<HarnessVersionDetails tediId={tediId} versionId={version.id} />
 					)}
@@ -611,14 +613,16 @@ export function EvalRunRow({
 			</Text>
 			{tediId && (
 				<>
-					<button
+					<Button
 						type="button"
+						variant="link"
+						size="sm"
 						aria-expanded={open}
 						onClick={() => setOpen((value) => !value)}
-						className="w-fit cursor-pointer border-0 bg-transparent p-0 text-left type-tedix-control underline"
+						className="w-fit"
 					>
 						{open ? "Hide results" : "Show results"}
-					</button>
+					</Button>
 					{open && <EvalRunResults tediId={tediId} run={run} />}
 				</>
 			)}

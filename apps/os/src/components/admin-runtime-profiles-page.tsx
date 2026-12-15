@@ -284,13 +284,15 @@ function ProfileIdentity({
 }) {
 	return (
 		<div className="grid min-w-0 gap-0.5">
-			<button
+			<Button
 				type="button"
-				className="w-fit max-w-full justify-self-start break-words rounded-md text-start font-medium text-kumo-default hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus type-tedix-body"
+				variant="link"
+				multiline
+				className="w-fit max-w-full justify-self-start break-words text-start"
 				onClick={() => onOpenVersions(profile)}
 			>
 				{profile.name}
-			</button>
+			</Button>
 			{profile.description ? (
 				<Text as="span" role="label" tone="secondary" className="break-words">
 					{profile.description}
