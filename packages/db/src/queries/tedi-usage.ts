@@ -148,6 +148,46 @@ export async function settleVoiceCallCostEstimate(
 		);
 }
 
+export const PROVIDER_KEY_USAGE_ESTIMATE =
+	"provider_usage_estimated_before_dispatch";
+
+/** Reconcile a provisional own-key receipt, or remove it when dispatch was cancelled. */
+export async function reconcileProviderKeyCallCostEstimate(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		executionId: string;
+		actual?: Pick<
+			NewTediCallCost,
+			| "inputTokens"
+			| "outputTokens"
+			| "totalTokens"
+			| "cacheReadTokens"
+			| "cacheWriteTokens"
+			| "estimatedCostUsd"
+			| "rateVersionId"
+			| "callDurationMs"
+		>;
+	},
+): Promise<TediCallCost[]> {
+	const cost = coreTable(db, schemaTediCallCosts);
+	const where = and(
+		eq(cost.orgId, params.organizationId),
+		eq(cost.executionId, params.executionId),
+		eq(cost.gatewayLogId, `provider-key:${params.executionId}`),
+		eq(cost.costReason, PROVIDER_KEY_USAGE_ESTIMATE),
+	);
+	if (!params.actual) {
+		await db.delete(cost).where(where);
+		return [];
+	}
+	return db
+		.update(cost)
+		.set({ ...params.actual, costReason: null })
+		.where(where)
+		.returning();
+}
+
 /**
  * Confirm a retried Gateway page is already durable before moving its cursor.
  * The gateway predicate prevents a colliding log id from another gateway from

@@ -1,13 +1,21 @@
+import {
+	providerDeploymentScope,
+	workersAiKeyExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
+import { providerExecutionAttempts } from "../schema/provider-executions";
 import { type NewTediCallCost, tediCallCosts } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	insertCallCosts,
+	PROVIDER_KEY_USAGE_ESTIMATE,
+	reconcileProviderKeyCallCostEstimate,
 	settleGatewayReportedReceiptCosts,
 } from "./tedi-usage";
+import { sumProviderKeySpend } from "./billing/provider-key-spend";
 
 const SOURCE = "provider-response:web-search";
 
@@ -103,4 +111,75 @@ it("prices only unpriced receipts of the source on the same gateway", async () =
 		source: SOURCE,
 		receipts: [],
 	});
+});
+
+it("counts the provisional Workers AI cost against the key and reconciles it once", async () => {
+	using sqlite = new DatabaseSync(":memory:");
+	sqlite.exec("PRAGMA foreign_keys = OFF;");
+	sqlite.exec(schemaDdl(tediCallCosts));
+	sqlite.exec(schemaDdl(providerExecutionAttempts));
+	const db = createDbClient(createD1Facade(sqlite));
+	const identity = workersAiKeyExecutionIdentity({
+		model: "@cf/openai/gpt-oss-120b",
+		account: "tenantaccount",
+	});
+	const organizationId = "org-example";
+	const executionId = "execution-1";
+	const since = "2026-10-01T00:00:00.000Z";
+	await db.insert(providerExecutionAttempts).values({
+		...identity,
+		id: executionId,
+		organizationId,
+		source: "system",
+		idempotencyKey: executionId,
+		settlementMode: "external",
+		deploymentScope: providerDeploymentScope(identity),
+		authorizedAt: since,
+		sendBefore: "2026-10-01T00:01:00.000Z",
+		providerKeyId: "key/workers-ai",
+	});
+	await insertCallCosts(db, [
+		receipt(`provider-key:${executionId}`, {
+			gatewayId: "provider-key",
+			provider: "workers-ai",
+			executionId,
+			costBasis: "governed_estimate",
+			costReason: PROVIDER_KEY_USAGE_ESTIMATE,
+			estimatedCostUsd: 0.004,
+		}),
+	]);
+	const spend = () =>
+		sumProviderKeySpend(db, {
+			organizationId,
+			provider: "workers-ai",
+			providerResource: identity.providerResource,
+			keyInstance: {
+				id: "key/workers-ai",
+				historical: false,
+				includeBedrockMeter: false,
+			},
+			since,
+		});
+	expect(await spend()).toEqual({ costUsd: 0.004, calls: 1 });
+	const settlement = {
+		organizationId,
+		executionId,
+		actual: {
+			inputTokens: 9,
+			outputTokens: 3,
+			totalTokens: 12,
+			estimatedCostUsd: 0.001,
+		},
+	};
+	expect(
+		await reconcileProviderKeyCallCostEstimate(db, settlement),
+	).toMatchObject([{ totalTokens: 12, costReason: null }]);
+	expect(await reconcileProviderKeyCallCostEstimate(db, settlement)).toEqual(
+		[],
+	);
+	await reconcileProviderKeyCallCostEstimate(db, {
+		organizationId,
+		executionId,
+	});
+	expect(await spend()).toEqual({ costUsd: 0.001, calls: 1 });
 });

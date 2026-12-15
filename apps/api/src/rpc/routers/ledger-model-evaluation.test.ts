@@ -17,6 +17,7 @@ vi.mock("./kernel/billing-reservation", () => ({
 	reserveKernelBilling: mocks.reserve,
 	kernelRegionalExecution: () => undefined,
 	kernelProviderRate: mocks.rate,
+	applyKernelProviderCredential: () => false,
 }));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
 	getPublishedModelCatalog: mocks.catalog,
@@ -141,7 +142,8 @@ describe("managed fixed-corpus ledger qualification", () => {
 				providerResource: "fictional-resource",
 			},
 		});
-		const metadata = JSON.parse(request.headers["cf-aig-metadata"]);
+		const headers = new Headers(request.headers);
+		const metadata = JSON.parse(headers.get("cf-aig-metadata")!);
 		expect(metadata).toMatchObject({
 			source: "ledger-qualification",
 			orgId: "org-example",
@@ -151,7 +153,8 @@ describe("managed fixed-corpus ledger qualification", () => {
 		});
 		expect(request.signal).toBeInstanceOf(AbortSignal);
 		expect(JSON.stringify(result)).not.toContain("fictional-managed-token");
-		expect(request.headers).not.toHaveProperty("cf-aig-custom-cost");
+		expect(headers.get("api-key")).toBeNull();
+		expect(headers.get("cf-aig-custom-cost")).toBeNull();
 	});
 	it("prices the Gateway log at the admitted governed rate", async () => {
 		mocks.rate.mockReturnValue({
@@ -163,7 +166,8 @@ describe("managed fixed-corpus ledger qualification", () => {
 		});
 		await client().evaluateLedgerModel(input);
 		const [, request] = mocks.fetch.mock.calls[0]!;
-		expect(JSON.parse(request.headers["cf-aig-custom-cost"])).toEqual({
+		const headers = new Headers(request.headers);
+		expect(JSON.parse(headers.get("cf-aig-custom-cost")!)).toEqual({
 			per_token_in: 0.00000175,
 			per_token_out: 0.000014,
 			per_cache_read_token: 0.000000175,

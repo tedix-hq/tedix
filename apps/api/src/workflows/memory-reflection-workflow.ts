@@ -262,6 +262,7 @@ const CAPABILITY_DISTILL_QUERY_CHUNK = 80;
 
 /** Bounded wall-clock budget for each distillation LLM round trip. */
 const CAPABILITY_DISTILL_TIMEOUT_MS = 20_000;
+const CAPABILITY_DISTILL_SURFACE = "capability-distill";
 
 /** Stored description length cap — the router prompt renders this verbatim. */
 const CAPABILITY_DESCRIPTION_MAX_CHARS = 600;
@@ -931,7 +932,9 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 				if (lines.length === 0) continue;
 
 				const raw = await runDistillModel(
-					organizationModelEnv(this.env, db, organizationId),
+					organizationModelEnv(this.env, db, organizationId, {
+						billWorkersAiSurface: CAPABILITY_DISTILL_SURFACE,
+					}),
 					buildCapabilityDistillationPrompt({
 						tediName: nameById.get(evidence.tediId) ?? evidence.tediId,
 						passed: evidence.passed,
@@ -942,7 +945,7 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 						system: CAPABILITY_DISTILL_SYSTEM_PROMPT,
 						maxTokens: 512,
 						timeoutMs: CAPABILITY_DISTILL_TIMEOUT_MS,
-						surface: "capability-distill",
+						surface: CAPABILITY_DISTILL_SURFACE,
 					},
 				);
 				const description = sanitizeLearnedDescription(raw);

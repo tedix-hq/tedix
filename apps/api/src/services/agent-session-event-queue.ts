@@ -12,6 +12,7 @@ import {
 } from "./agent-session-request-ledger";
 import { enqueueRequestFiling } from "./request-filing-queue";
 import { automaticFilingEnabled } from "./request-filing-settings";
+import { LEDGER_SUPPORT_SURFACE } from "./request-ledger-verifier";
 import {
 	ledgerLessonNoveltyModel,
 	recordLedgerLessonCandidates,
@@ -58,7 +59,7 @@ export async function processAgentSessionEventQueue(
 			"agent-session-request-observer",
 			"agent-session-status-gate",
 			"agent-session-lesson-gate",
-			"agent-session-ledger-support",
+			LEDGER_SUPPORT_SURFACE,
 		],
 	});
 	const model = workersAiLedgerModel(

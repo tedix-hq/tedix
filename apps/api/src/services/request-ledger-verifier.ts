@@ -2,6 +2,8 @@ import type { LedgerRowRef } from "@tedix/context-core/request-ledger";
 import type { LedgerCheck } from "./agent-session-request-ledger";
 import type { DistillEnv } from "./lesson-distiller";
 
+export const LEDGER_SUPPORT_SURFACE = "agent-session-ledger-support";
+
 /** Unavailable or ambiguous support leaves the previous ledger state intact. */
 export async function verifyLedgerEvidence(
 	env: DistillEnv,
@@ -79,7 +81,7 @@ async function askLedger(
 					? {
 							gateway: {
 								id: env.AI_GATEWAY_LLM_ID,
-								metadata: { surface: "agent-session-ledger-support" },
+								metadata: { surface: LEDGER_SUPPORT_SURFACE },
 							},
 						}
 					: {}),

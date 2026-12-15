@@ -115,7 +115,7 @@ export function billingPolicyDenialCode(
 	return parsed.success ? parsed.data : null;
 }
 
-function estimate(body: BodyInit | null | undefined): {
+export function estimateKernelTokens(body: BodyInit | null | undefined): {
 	input: number;
 	output: number;
 } {
@@ -172,7 +172,7 @@ export async function reserveKernelBilling(
 			message: "Kernel paid inference requires the selected core store",
 		});
 	}
-	const tokens = input.tokenEstimates ?? estimate(input.body);
+	const tokens = input.tokenEstimates ?? estimateKernelTokens(input.body);
 	if (
 		[tokens.input, tokens.output].some(
 			(value) => !Number.isSafeInteger(value) || value < 1 || value > 2_000_000,

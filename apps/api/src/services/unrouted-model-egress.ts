@@ -133,25 +133,27 @@ export function organizationModelEnv<
 							typeof configured === "string"
 								? configured
 								: configured?.find((surface) => surface === requested);
-						const admit = Boolean(
-							source &&
-							env.TEDIX_BILLING_SETTLEMENT_MODE === "managed" &&
-							(!request?.gateway ||
-								request.gateway.metadata?.surface === source),
-						);
+						const admit =
+							configured !== undefined &&
+							env.TEDIX_BILLING_SETTLEMENT_MODE === "managed";
 						await check({ admitted: admit });
 						request?.signal?.throwIfAborted();
 						let admittedExecutionId: string | null = null;
 						let admittedReservationId: string | null = null;
-						let ownKey: OwnWorkersAiKey | null = null;
-						if (admit && source) {
+						if (admit) {
 							const gateway = request?.gateway;
 							const gatewayAccountId = env.AI_GATEWAY_ACCOUNT_ID?.trim();
-							if (!gateway?.id || !gatewayAccountId)
+							if (!gateway?.id?.trim() || !gatewayAccountId)
 								throw new Error(
 									"Workers AI credit admission requires a gateway and account",
 								);
+							if (!source || requested !== source)
+								throw new Error(
+									"Workers AI credit admission requires a configured surface",
+								);
+							const serialized = JSON.stringify(body);
 							const {
+								estimateKernelTokens,
 								reserveKernelBilling,
 								kernelRegionalExecution,
 								applyKernelProviderCredential,
@@ -172,7 +174,7 @@ export function organizationModelEnv<
 									providerOrigin: null,
 									deployment: null,
 								},
-								body: JSON.stringify(body),
+								body: serialized,
 							});
 							// Admission may move the call onto the organization's own
 							// Cloudflare account (Settings > Providers); it then runs
@@ -182,16 +184,34 @@ export function organizationModelEnv<
 								if (
 									routed.provider !== "workers-ai" ||
 									routed.transportKind !== "direct-https" ||
-									!routed.providerResource
+									routed.providerOrigin !== WORKERS_AI_KEY_ORIGIN ||
+									!routed.providerResource ||
+									!admitted.executionId
 								)
 									throw new Error(
 										"This Workers AI call has no regional provider route",
 									);
-								ownKey = {
+								const headers = new Headers({
+									"content-type": "application/json",
+								});
+								if (!applyKernelProviderCredential(admitted, headers))
+									throw new Error(
+										"Workers AI route was admitted without its credential",
+									);
+								return runOnOwnWorkersAiKey({
 									account: routed.providerResource,
-									applyCredential: (headers) =>
-										applyKernelProviderCredential(admitted, headers),
-								};
+									model,
+									headers,
+									body: serialized,
+									signal: request?.signal,
+									onDispatch: options.onDispatch,
+									db,
+									env,
+									organizationId,
+									executionId: admitted.executionId,
+									estimatedOutputTokens:
+										estimateKernelTokens(serialized).output,
+								});
 							}
 							admittedExecutionId = admitted.executionId ?? null;
 							admittedReservationId = admitted.billingReservationId ?? null;
@@ -221,13 +241,6 @@ export function organizationModelEnv<
 						const priorLogId = (target as { aiGatewayLogId?: unknown })
 							.aiGatewayLogId;
 						options.onDispatch?.();
-						if (ownKey)
-							return runOnOwnWorkersAiKey(ownKey, model, body, request, {
-								db,
-								env,
-								organizationId,
-								executionId: admittedExecutionId,
-							});
 						const outcome = await value.call(target, model, body, request);
 						const currentLogId = (target as { aiGatewayLogId?: unknown })
 							.aiGatewayLogId;
@@ -302,38 +315,66 @@ export async function assertModelEgressAllowed(
 	await checks.get(env)?.(options);
 }
 
-type OwnWorkersAiKey = {
+/** Meter the direct call before sending because no gateway log can recover its usage. */
+async function runOnOwnWorkersAiKey(input: {
 	account: string;
-	applyCredential: (headers: Headers) => void;
-};
-
-/**
- * The same `run` call on the organization's own Cloudflare account. Only the
- * organization's token leaves; Tedix's binding and gateway are not used, and
- * the call's usage counts toward that key's spend limit.
- */
-async function runOnOwnWorkersAiKey(
-	key: OwnWorkersAiKey,
-	model: string,
-	body: unknown,
-	request: AiOptions | undefined,
-	usage: {
-		db: DbQueryClient;
-		env: object;
-		organizationId: string;
-		executionId: string | null;
-	},
-): Promise<unknown> {
-	const headers = new Headers({ "content-type": "application/json" });
-	key.applyCredential(headers);
+	model: string;
+	headers: Headers;
+	body: string;
+	signal?: AbortSignal;
+	onDispatch?: () => void;
+	db: DbQueryClient;
+	env: Parameters<
+		typeof import("./provider-key-usage").recordProviderKeyUsage
+	>[0]["env"];
+	organizationId: string;
+	executionId: string;
+	estimatedOutputTokens: number;
+}): Promise<unknown> {
+	const {
+		account,
+		model,
+		headers,
+		body,
+		signal,
+		db,
+		env,
+		organizationId,
+		executionId,
+	} = input;
+	const { recordProviderKeyUsage, clearProviderKeyUsageEstimate } =
+		await import("./provider-key-usage");
+	const request = { organizationId, executionId };
+	signal?.throwIfAborted();
+	const now = new Date();
+	const estimate = await recordProviderKeyUsage({
+		db,
+		env,
+		now,
+		request: {
+			...request,
+			inputTokens: new TextEncoder().encode(body).byteLength,
+			outputTokens: input.estimatedOutputTokens,
+		},
+		phase: "estimate",
+	});
+	if (!estimate.recorded)
+		throw new Error("Workers AI usage estimate could not be recorded");
+	try {
+		signal?.throwIfAborted();
+		input.onDispatch?.();
+	} catch (error) {
+		await clearProviderKeyUsageEstimate(db, request);
+		throw error;
+	}
 	const startedAt = Date.now();
 	const response = await fetch(
-		`${WORKERS_AI_KEY_ORIGIN}/client/v4/accounts/${encodeURIComponent(key.account)}/ai/run/${model}`,
+		`${WORKERS_AI_KEY_ORIGIN}/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${model}`,
 		{
 			method: "POST",
 			headers,
-			body: JSON.stringify(body),
-			signal: request?.signal,
+			body,
+			signal,
 			// A redirect would carry the token elsewhere.
 			redirect: "manual",
 		},
@@ -342,21 +383,30 @@ async function runOnOwnWorkersAiKey(
 		await response.body?.cancel();
 		throw new Error(`Workers AI account HTTP ${response.status}`);
 	}
-	const outcome = ((await response.json()) as { result?: unknown }).result;
-	const tokens = extractAiBindingTokenUsage(outcome);
-	if (tokens && usage.executionId) {
-		const { recordProviderKeyUsage } = await import("./provider-key-usage");
-		await recordProviderKeyUsage({
-			db: usage.db as never,
-			env: usage.env as never,
+	const payload = (await response.json()) as { result?: unknown };
+	const tokens =
+		extractAiBindingTokenUsage(payload.result) ??
+		extractAiBindingTokenUsage(payload);
+	if (tokens) {
+		const actual = await recordProviderKeyUsage({
+			db,
+			env,
+			now,
 			request: {
-				organizationId: usage.organizationId,
-				executionId: usage.executionId,
+				...request,
 				inputTokens: tokens.inputTokens,
 				outputTokens: tokens.outputTokens,
 				callDurationMs: Date.now() - startedAt,
 			},
-		}).catch(() => undefined);
+			phase: "reconcile",
+		}).catch(() => ({ recorded: false }));
+		if (!actual.recorded) {
+			console.error(
+				"[workers-ai] Could not reconcile recorded usage estimate",
+				request,
+			);
+			throw new Error("Workers AI usage could not be reconciled");
+		}
 	}
-	return outcome;
+	return payload.result;
 }

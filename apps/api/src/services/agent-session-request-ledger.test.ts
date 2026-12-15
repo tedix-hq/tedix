@@ -62,6 +62,7 @@ vi.mock("../rpc/routers/kernel/billing-reservation", () => ({
 	reserveKernelBilling: billing.reserve,
 	kernelRegionalExecution: () => undefined,
 	kernelProviderRate: () => undefined,
+	applyKernelProviderCredential: () => false,
 }));
 
 const SCOPE = {
@@ -304,7 +305,9 @@ it("uses the Gateway for reflection, intake and filing while keeping the observe
 		);
 	}
 	for (const [, request] of fetch.mock.calls) {
-		const metadata = JSON.parse(request.headers["cf-aig-metadata"]);
+		const headers = new Headers(request.headers);
+		expect(headers.get("api-key")).toBeNull();
+		const metadata = JSON.parse(headers.get("cf-aig-metadata")!);
 		expect(metadata.orgId).toBe(SCOPE.organizationId);
 		expect([
 			"agent-session-request-reflector",
