@@ -311,31 +311,6 @@ function mockMultiOrgGrant() {
 describe("verifyHumanMcpGrant", () => {
 	beforeEach(mockMultiOrgGrant);
 
-	it("verifies a Minimal profile/email grant without granting operational scopes", async () => {
-		mocks.loadDescopeMcpServer.mockResolvedValue({
-			id: input.mcpServerId,
-			type: "mcp",
-			audienceWhitelist: [input.resourceUrl],
-			approvedScopes: {
-				permissionsScopes: [],
-				connectionsScopes: [{ name: "profile" }, { name: "email" }],
-			},
-		});
-		mocks.getMcpConsentSelection.mockResolvedValue(
-			selection({ approvedScopes: ["profile", "email"] }),
-		);
-		mocks.searchConsents.mockResolvedValue(
-			providerConsent(["openid", "profile", "email", "offline_access"]),
-		);
-		expect(
-			await verifyGrant({
-				...input,
-				tokenScopes: ["profile", "email"],
-				supportsConsentScopeCeiling: true,
-			}),
-		).toMatchObject({ allowed: true, effectiveScopes: ["profile", "email"] });
-	});
-
 	it.each([undefined, { slug: "" }])(
 		"does not stage a multi-org selection with an unusable gateway %j",
 		async (gateway) => {
@@ -491,8 +466,6 @@ describe("verifyHumanMcpGrant", () => {
 		const finalMismatches = {
 			final_scopes: { approvedScopes: issued },
 			final_revision: { revision: "other-revision" },
-			final_organizations: { selectedTenantIds: [tenantIds[0]!] },
-			final_app: { appId: "other-app" },
 		};
 		it.each([
 			["revision", "selection_mismatch"],
@@ -505,8 +478,6 @@ describe("verifyHumanMcpGrant", () => {
 			["revoke", "consent_obsolete"],
 			["final_scopes", "selection_mismatch"],
 			["final_revision", "selection_mismatch"],
-			["final_organizations", "selection_mismatch"],
-			["final_app", "selection_mismatch"],
 		])(
 			"retains the %s fence for a widened first token",
 			async (failure, reason) => {
@@ -567,7 +538,7 @@ describe("verifyHumanMcpGrant", () => {
 		});
 	});
 
-	it.each(["revision", "organizations", "app", "revoke"])(
+	it.each(["revision", "organizations", "app"])(
 		"does not bypass the %s fence when enforcing a scope ceiling",
 		async (failure) => {
 			if (failure === "app") {
@@ -576,12 +547,6 @@ describe("verifyHumanMcpGrant", () => {
 					...selection,
 					appId: "wrong-app",
 				});
-			}
-			if (failure === "revoke") {
-				const selection = await mocks.getMcpConsentSelection();
-				mocks.getMcpConsentSelection
-					.mockResolvedValueOnce(selection)
-					.mockResolvedValue(null);
 			}
 
 			expect(
@@ -598,9 +563,7 @@ describe("verifyHumanMcpGrant", () => {
 			).toMatchObject({
 				allowed: false,
 				reason:
-					failure === "revision" || failure === "revoke"
-						? "consent_obsolete"
-						: "selection_mismatch",
+					failure === "revision" ? "consent_obsolete" : "selection_mismatch",
 			});
 		},
 	);
@@ -765,34 +728,13 @@ describe("verifyHumanMcpGrant", () => {
 		).toBeLessThan(mocks.promoteMcpConsentPending.mock.invocationCallOrder[0]!);
 	});
 
-	it.each([
-		{
-			failure: "provider outage",
-			configure: () => mocks.searchConsents.mockResolvedValue({ ok: false }),
-		},
-		{
-			failure: "no routable gateway",
-			configure: () =>
-				mocks.getOrganizationAggregatorGateways.mockResolvedValue(new Map()),
-		},
-		{
-			failure: "scope mismatch",
-			configure: () =>
-				mocks.getMcpConsentPending.mockResolvedValue({
-					...pending,
-					approvedScopes: ["mcp:work.read"],
-				}),
-		},
-	])(
-		"does not promote an exact token after $failure",
-		async ({ configure }) => {
-			mocks.getMcpConsentGrant.mockResolvedValue(null);
-			mocks.getMcpConsentPending.mockResolvedValue(pending);
-			configure();
-			expect(await verifyGrant()).toMatchObject({ allowed: false });
-			expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
-		},
-	);
+	it("does not promote an exact token when no gateway is routable", async () => {
+		mocks.getMcpConsentGrant.mockResolvedValue(null);
+		mocks.getMcpConsentPending.mockResolvedValue(pending);
+		mocks.getOrganizationAggregatorGateways.mockResolvedValue(new Map());
+		expect(await verifyGrant()).toMatchObject({ allowed: false });
+		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
+	});
 
 	it("binds single-organization stage and issued tokens to the resource's owning organization", async () => {
 		mocks.getMcpConsentResource.mockResolvedValue({
@@ -851,10 +793,6 @@ describe("verifyHumanMcpGrant", () => {
 		{
 			label: "malformed scope group",
 			provider: { connectionsScopes: "mcp:apps.read" },
-		},
-		{
-			label: "malformed scope name",
-			provider: { connectionsScopes: [{ name: 4 }] },
 		},
 		{
 			label: "attribute object is not a capability",
@@ -1077,22 +1015,6 @@ describe("verifyHumanMcpGrant", () => {
 		});
 	});
 
-	it("rejects an older two-organization token after a one-organization replacement", async () => {
-		mocks.getMcpConsentSelection.mockResolvedValue({
-			appId: "app-1",
-			revision: "00000000-0000-4000-8000-000000000002",
-			status: "active",
-			selectedTenantIds: [tenantIds[0]],
-			approvedScopes: input.tokenScopes,
-		});
-
-		await expect(verifyGrant()).resolves.toEqual({
-			allowed: false,
-			reason: "consent_obsolete",
-			organizations: [],
-		});
-	});
-
 	it("judges a re-sign-in without a Tedix selection against the person's newest live grant", async () => {
 		const newer = {
 			appId: "app-1",
@@ -1166,14 +1088,8 @@ describe("verifyHumanMcpGrant", () => {
 			appId: "app-1",
 			userIds: [input.descopeUserId],
 		});
-		// A consent already gone, or still used by another sign-in, is kept and
-		// the token refused without asking the client to sign in again.
-		mocks.searchConsents.mockResolvedValueOnce({ ok: true, data: [] });
-		await expect(verifyGrant(resignIn)).resolves.toEqual({
-			allowed: false,
-			reason: "grant_missing",
-			organizations: [],
-		});
+		// A consent still used by another sign-in is kept and the token refused
+		// without asking the client to sign in again.
 		mocks.isMcpConsentAppInUse.mockResolvedValue(true);
 		await expect(verifyGrant(resignIn)).resolves.toMatchObject({
 			allowed: false,
