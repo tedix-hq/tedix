@@ -27,18 +27,12 @@ vi.mock("@tedix/chat-transport/embedded-client", async () => ({
 
 afterEach(() => {
 	teardown();
-	vi.useRealTimers();
 	vi.restoreAllMocks();
+	vi.useRealTimers();
 });
 
 const ONE = uuid(1);
 const TWO = uuid(2);
-
-/** Two previous conversations remembered by reference only. */
-const remembered =
-	(ids = [ONE, TWO]) =>
-	() =>
-		sessionStorage.setItem(THREADS_KEY, JSON.stringify(ids));
 
 /** Two previous conversations the host's history names. */
 const previous = vi.fn(async () => [
@@ -67,7 +61,25 @@ const historyRow = (w: Widget, title: string) => {
 	return row;
 };
 
+async function chooseHistory(w: Widget, title: string) {
+	await openHistory(w);
+	historyRow(w, title).click();
+}
+
 const skeletons = (w: Widget) => w.$$(".tedix-thread .tedix-skeleton");
+
+const activeThread =
+	(id: string, ids = [ONE, TWO]) =>
+	() => {
+		sessionStorage.setItem(THREADS_KEY, JSON.stringify(ids));
+		sessionStorage.setItem(ACTIVE_THREAD_KEY, id);
+	};
+
+async function openWidget(boot: Parameters<typeof bootWidget>[0]) {
+	const w = await bootWidget(boot);
+	await w.open();
+	return w;
+}
 
 async function finishTurn(w: Widget, count: number, text: string) {
 	const stream = await w.waitForStream(count);
@@ -79,14 +91,13 @@ async function finishTurn(w: Widget, count: number, text: string) {
 describe("the home", () => {
 	it("sends a suggested prompt only when chosen, without running tools on open", async () => {
 		const portableTool = vi.fn();
-		const w = await bootWidget({
+		const w = await openWidget({
 			options: {
 				product: "Acme",
 				conversationStarters: ["  Explain this page  "],
 				portableTool,
 			},
 		});
-		await w.open();
 		expect(
 			w.$('.tedix-prompts[role="group"]')?.getAttribute("aria-label"),
 		).toBeTruthy();
@@ -157,8 +168,7 @@ describe("the home", () => {
 				updatedAt: new Date(Date.now() - n * 60_000).toISOString(),
 			})),
 		);
-		const w = await bootWidget({ options: { history } });
-		await w.open();
+		const w = await openWidget({ options: { history } });
 		const recent = w.$$<HTMLButtonElement>(".tedix-recent-item");
 		expect(recent.map((row) => row.querySelector("span")?.textContent)).toEqual(
 			["Chat 1", "Chat 2", "Chat 3"],
@@ -182,8 +192,7 @@ describe("history", () => {
 			{ id: ONE, title: "Newest", updatedAt: new Date().toISOString() },
 		]);
 		const transcript = vi.fn(async () => [{ role: "user", content: "Newest" }]);
-		const w = await bootWidget({ options: { history, transcript } });
-		await w.open();
+		const w = await openWidget({ options: { history, transcript } });
 		await openHistory(w);
 		const panel = w.$(".tedix-panel")!;
 		expect(panel.hasAttribute("data-history")).toBe(true);
@@ -217,15 +226,9 @@ describe("history", () => {
 	});
 
 	it("asks the host for a bounded page once, coalescing and caching the read", async () => {
-		let release!: () => void;
-		const history = vi.fn(
-			() =>
-				new Promise<unknown[]>((resolve) => {
-					release = () => resolve([]);
-				}),
-		);
-		const w = await bootWidget({ options: { history } });
-		await w.open();
+		const pending = Promise.withResolvers<unknown[]>();
+		const history = vi.fn(() => pending.promise);
+		const w = await openWidget({ options: { history } });
 		await openHistory(w);
 		// Placeholders fill the list while the host answers; never a blank panel.
 		expect(w.$$(".tedix-history-list .tedix-skeleton")).toHaveLength(4);
@@ -234,7 +237,7 @@ describe("history", () => {
 		await openHistory(w);
 		expect(history).toHaveBeenCalledTimes(1);
 		expect(history).toHaveBeenCalledWith({ limit: 12 });
-		release();
+		pending.resolve([]);
 		await settle();
 		expect(w.$$(".tedix-history-list .tedix-skeleton")).toHaveLength(0);
 		expect(w.$$(".tedix-history-item")).toHaveLength(1);
@@ -247,7 +250,7 @@ describe("history", () => {
 		expect(w.$$(".tedix-recent-list .tedix-skeleton")).toHaveLength(0);
 	});
 
-	it("persists only bounded UUID references, never titles or transcript bodies", async () => {
+	it("titles a chat from its first message and persists only bounded UUID references", async () => {
 		const ids = Array.from({ length: 15 }, (_, n) => uuid(n + 10));
 		const history = vi.fn(async () =>
 			ids.map((id, n) => ({
@@ -256,19 +259,23 @@ describe("history", () => {
 				updatedAt: new Date(Date.now() - n * 1000).toISOString(),
 			})),
 		);
-		const w = await bootWidget({ options: { history } });
-		await w.open();
-		await w.say("SECRET question");
+		const w = await openWidget({ options: { history } });
+		const question = "SECRET question ".repeat(6);
+		await w.say(question);
 		await finishTurn(w, 1, "SECRET answer");
 		const stored = JSON.parse(sessionStorage.getItem(THREADS_KEY)!);
 		expect(stored).toHaveLength(12);
 		expect(stored.every((id: string) => /^[0-9a-f-]{36}$/.test(id))).toBe(true);
 		expect(stored[0]).toBe(sessionStorage.getItem(ACTIVE_THREAD_KEY));
 		expect(Object.values(sessionStorage).join()).not.toMatch(/PRIVATE|SECRET/);
+		await openHistory(w);
+		expect(w.$(".tedix-history-item span")?.textContent).toBe(
+			question.trim().slice(0, 72),
+		);
 	});
 
 	it("keeps only well-formed unique references at mount", async () => {
-		const w = await bootWidget({
+		const w = await openWidget({
 			before: () => {
 				sessionStorage.setItem(
 					THREADS_KEY,
@@ -281,7 +288,6 @@ describe("history", () => {
 				);
 			},
 		});
-		await w.open();
 		await openHistory(w);
 		expect(
 			w
@@ -290,63 +296,24 @@ describe("history", () => {
 				.sort(),
 		).toEqual(["New conversation", "Previous conversation"]);
 	});
-
-	it("titles a new conversation from its first message", async () => {
-		const w = await bootWidget();
-		await w.open();
-		const question = `${"Where is order 42? ".repeat(6)}`;
-		await w.say(question);
-		await finishTurn(w, 1, "Shipped");
-		await openHistory(w);
-		expect(w.$(".tedix-history-item span")?.textContent).toBe(
-			question.trim().slice(0, 72),
-		);
-	});
 });
 
 describe("restoring a conversation", () => {
-	it("exposes the active conversation reference across restoration, switching and a new chat", async () => {
+	it("restores a reload through a fresh signed session without resending, and exposes the active reference", async () => {
 		const w = await bootWidget({
-			before: () => {
-				remembered()();
-				sessionStorage.setItem(ACTIVE_THREAD_KEY, ONE);
-			},
+			before: activeThread(ONE),
 			options: { history: previous },
 		});
-		await w.open();
-		const reference = () =>
-			w.$(".tedix-conversation-reference code")!.textContent;
-		expect(reference()).toBe(ONE);
-		await openHistory(w);
-		historyRow(w, "Second chat").click();
-		await settle();
-		expect(reference()).toBe(TWO);
-		w.$<HTMLButtonElement>(".tedix-new")!.click();
-		await settle();
-		const fresh = reference();
-		expect(fresh).not.toBe(ONE);
-		expect(fresh).not.toBe(TWO);
-		await w.say("Explain this page");
-		expect(w.session).toHaveBeenLastCalledWith(
-			expect.objectContaining({ conversationId: fresh }),
-		);
-		expect(fresh).not.toContain("session-token");
-	});
-
-	it("hydrates a reload reference through its own fresh signed session without resending messages", async () => {
-		const w = await bootWidget({
-			before: () => {
-				remembered()();
-				sessionStorage.setItem(ACTIVE_THREAD_KEY, ONE);
-			},
-		});
-		transport().readTranscript.mockResolvedValue({
+		transport().readTranscript.mockResolvedValueOnce({
 			messages: [
 				{ role: "user", content: "Explain my page" },
 				{ role: "assistant", content: "Your queue" },
 			],
 		});
 		await w.open();
+		const reference = () =>
+			w.$(".tedix-conversation-reference code")!.textContent;
+		expect(reference()).toBe(ONE);
 		expect(w.session).toHaveBeenCalledWith(
 			expect.objectContaining({ conversationId: ONE }),
 		);
@@ -362,24 +329,39 @@ describe("restoring a conversation", () => {
 		)!;
 		expect(reader.dispose).toHaveBeenCalledOnce();
 		expect(transport().streams).toHaveLength(0);
-		await openHistory(w);
-		historyRow(w, "Explain my page").click();
+		await chooseHistory(w, "Explain my page");
 		await settle();
 		expect(transport().readTranscript).toHaveBeenCalledTimes(1);
+		await chooseHistory(w, "Second chat");
+		await settle();
+		expect(reference()).toBe(TWO);
+		w.$<HTMLButtonElement>(".tedix-new")!.click();
+		await settle();
+		const fresh = reference();
+		expect(fresh).not.toBe(ONE);
+		expect(fresh).not.toBe(TWO);
+		await w.say("Explain this page");
+		expect(w.session).toHaveBeenLastCalledWith(
+			expect.objectContaining({ conversationId: fresh }),
+		);
+		expect(fresh).not.toContain("session-token");
 	});
 
-	it("shows placeholders and refuses sends until the transcript loads", async () => {
-		let release!: (value: unknown) => void;
-		const transcript = vi.fn(
-			() => new Promise((resolve) => (release = resolve)),
-		);
-		const w = await bootWidget({
-			options: { history: previous, transcript },
-		});
-		await w.open();
+	it("blocks sends while loading the host transcript, then renders its metadata and clears the timeout", async () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const pending = Promise.withResolvers<unknown>();
+		const transcript = vi.fn(() => pending.promise);
+		const w = await openWidget({ options: { history: previous, transcript } });
 		await openHistory(w);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const schedule = vi.spyOn(globalThis, "setTimeout");
+		const cancel = vi.spyOn(globalThis, "clearTimeout");
 		historyRow(w, "First chat").click();
-		await tick(0);
+		await vi.advanceTimersByTimeAsync(0);
+		const restoreTimer = schedule.mock.calls.findIndex(
+			([, ms]) => ms === 20_000,
+		);
+		const timeout = schedule.mock.results[restoreTimer]!.value;
 		expect(skeletons(w).map((node) => node.dataset.role)).toEqual([
 			"user",
 			"assistant",
@@ -389,23 +371,41 @@ describe("restoring a conversation", () => {
 		expect(w.input().disabled).toBe(true);
 		w.type("Too early");
 		w.submitForm();
-		await settle();
+		await vi.advanceTimersByTimeAsync(100);
 		expect(transport().streams).toHaveLength(0);
 		expect(w.$$(".tedix-message-assistant")).toHaveLength(1);
-		release([{ role: "user", content: "Restored" }]);
-		await settle();
-		expect(skeletons(w)).toHaveLength(0);
-		expect(w.messages().filter(([role]) => role === "user")).toEqual([
-			["user", "Restored"],
+		const resourceUri = "ui://widgets/mcp-app/shop/r/orders.html";
+		pending.resolve([
+			{ role: "user", content: "Restored" },
+			{
+				role: "assistant",
+				content: "Host answer",
+				metadata: { _meta: { ui: { resourceUri } } },
+			},
 		]);
+		await vi.advanceTimersByTimeAsync(25_000);
+		expect(cancel).toHaveBeenCalledWith(timeout);
+		expect(error).not.toHaveBeenCalled();
+		expect(skeletons(w)).toHaveLength(0);
+		expect(w.messages().slice(-2)).toEqual([
+			["user", "Restored"],
+			["assistant", "Host answer"],
+		]);
+		expect(w.$(".tedix-message-assistant iframe")).not.toBeNull();
+		expect(transcript).toHaveBeenCalledWith({ conversationId: ONE });
+		expect(transport().readTranscript).not.toHaveBeenCalled();
 		expect(w.thread().hasAttribute("aria-busy")).toBe(false);
 	});
 
-	it.each(["rejected", "empty"])(
+	it.each(["rejected", "empty", "timed-out"])(
 		"blocks continuation after %s history and offers an explicit new conversation",
 		async (kind) => {
 			const error = vi.spyOn(console, "error").mockImplementation(() => {});
-			const w = await bootWidget({ options: { history: previous } });
+			const transcript =
+				kind === "timed-out" ? () => new Promise(() => {}) : undefined;
+			const w = await bootWidget({
+				options: { history: previous, transcript },
+			});
 			transport().readTranscript.mockImplementation(async () => {
 				if (kind === "rejected")
 					throw Object.assign(new Error("Denied"), { code: "forbidden" });
@@ -413,8 +413,13 @@ describe("restoring a conversation", () => {
 			});
 			await w.open();
 			await openHistory(w);
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 			historyRow(w, "First chat").click();
-			await settle();
+			if (kind === "timed-out") {
+				await vi.advanceTimersByTimeAsync(19_999);
+				expect(skeletons(w)).toHaveLength(3);
+			}
+			await vi.advanceTimersByTimeAsync(1);
 			expect(skeletons(w)).toHaveLength(0);
 			expect(w.thread().hasAttribute("aria-busy")).toBe(false);
 			expect(w.input().disabled).toBe(true);
@@ -422,10 +427,14 @@ describe("restoring a conversation", () => {
 			expect(w.$('.tedix-empty[role="alert"]')?.textContent).toContain(
 				"I couldn't load this conversation.",
 			);
+			const failure = {
+				rejected: "(forbidden): Denied",
+				empty: "(restore_failed): Conversation unavailable",
+				"timed-out":
+					"(transcript_timeout): Transcript restore exceeded 20000ms",
+			}[kind];
 			expect(error).toHaveBeenCalledWith(
-				kind === "rejected"
-					? `[tedix widget] conversation ${ONE}: transcript restore failed (forbidden): Denied`
-					: `[tedix widget] conversation ${ONE}: transcript restore failed (restore_failed): Conversation unavailable`,
+				`[tedix widget] conversation ${ONE}: transcript restore failed ${failure}`,
 			);
 			await expect(w.Tedix.ask("Continue")).rejects.toMatchObject({
 				code: "conversation_unavailable",
@@ -434,7 +443,7 @@ describe("restoring a conversation", () => {
 				.$$<HTMLButtonElement>('.tedix-empty[role="alert"] button')
 				.find((button) => button.textContent === "New conversation")!;
 			restart.click();
-			await settle();
+			await vi.advanceTimersByTimeAsync(0);
 			expect(w.input().disabled).toBe(false);
 			expect(w.$(".tedix-prompts")).not.toBeNull();
 		},
@@ -449,8 +458,7 @@ describe("restoring a conversation", () => {
 				messages: [{ role: "user", content: "Recovered" }],
 			});
 		await w.open();
-		await openHistory(w);
-		historyRow(w, "First chat").click();
+		await chooseHistory(w, "First chat");
 		await settle();
 		w.$$<HTMLButtonElement>('.tedix-empty[role="alert"] button')
 			.find((button) => button.textContent === "Try again")!
@@ -458,133 +466,60 @@ describe("restoring a conversation", () => {
 		await settle();
 		expect(w.messages()).toEqual([["user", "Recovered"]]);
 		expect(w.input().disabled).toBe(false);
-		await openHistory(w);
-		historyRow(w, "Recovered").click();
+		await chooseHistory(w, "Recovered");
 		await settle();
 		expect(transport().readTranscript).toHaveBeenCalledTimes(2);
 	});
 
-	it("bounds the restore: a transcript that never settles gives way to the recovery state", async () => {
-		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-		const w = await bootWidget({
-			options: {
-				history: previous,
-				transcript: vi.fn(() => new Promise(() => {})),
-			},
-		});
-		await w.open();
-		await openHistory(w);
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-		historyRow(w, "First chat").click();
-		await vi.advanceTimersByTimeAsync(19_999);
-		expect(skeletons(w)).toHaveLength(3);
-		await vi.advanceTimersByTimeAsync(1);
-		expect(skeletons(w)).toHaveLength(0);
-		expect(w.$('.tedix-empty[role="alert"]')).not.toBeNull();
-		expect(error).toHaveBeenCalledWith(
-			`[tedix widget] conversation ${ONE}: transcript restore failed (transcript_timeout): Transcript restore exceeded 20000ms`,
-		);
-	});
-
-	it("clears the bound once a restore settles", async () => {
-		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-		const w = await bootWidget({
-			options: {
-				history: previous,
-				transcript: vi.fn(async () => [{ role: "user", content: "Fast" }]),
-			},
-		});
-		await w.open();
-		await openHistory(w);
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-		historyRow(w, "First chat").click();
-		await vi.advanceTimersByTimeAsync(25_000);
-		expect(w.messages()).toEqual([["user", "Fast"]]);
-		expect(error).not.toHaveBeenCalled();
-	});
-
-	it("does not strand placeholders or render a stale transcript when a newer conversation takes the thread", async () => {
-		let release!: (value: unknown) => void;
-		const w = await bootWidget({
-			options: {
-				history: previous,
-				transcript: vi.fn(() => new Promise((resolve) => (release = resolve))),
-			},
-		});
-		await w.open();
-		await openHistory(w);
-		historyRow(w, "First chat").click();
-		await tick(0);
-		expect(skeletons(w)).toHaveLength(3);
-		w.$<HTMLButtonElement>(".tedix-new")!.click();
-		release([{ role: "user", content: "Stale" }]);
-		await settle();
-		expect(w.messages()).toEqual([]);
-		expect(skeletons(w)).toHaveLength(0);
-		expect(w.$(".tedix-prompts")).not.toBeNull();
-	});
-
-	it("ignores stale transcript results when the customer switches conversations during hydration", async () => {
-		const reads = new Map<string, (value: unknown) => void>();
-		const transcript = vi.fn(({ conversationId }: { conversationId: string }) =>
-			conversationId === ONE
-				? new Promise((resolve) => reads.set(ONE, resolve))
-				: Promise.resolve([{ role: "user", content: "Second" }]),
-		);
-		const w = await bootWidget({ options: { history: previous, transcript } });
-		await w.open();
-		await openHistory(w);
-		historyRow(w, "First chat").click();
-		await tick(0);
-		await openHistory(w);
-		historyRow(w, "Second chat").click();
-		await settle();
-		reads.get(ONE)?.([{ role: "user", content: "Stale private content" }]);
-		await settle();
-		expect(w.messages()).toEqual([["user", "Second"]]);
-		expect(w.input().disabled).toBe(false);
-	});
-
-	it("retains a host transcript's metadata without using the default runtime", async () => {
-		const transcript = vi.fn(async () => [
-			{
-				role: "assistant",
-				content: "Host answer",
-				metadata: {
-					_meta: {
-						ui: { resourceUri: "ui://widgets/mcp-app/shop/r/orders.html" },
-					},
-				},
-			},
-		]);
-		const w = await bootWidget({ options: { history: previous, transcript } });
-		await w.open();
-		await openHistory(w);
-		historyRow(w, "First chat").click();
-		await settle();
-		expect(transcript).toHaveBeenCalledWith({ conversationId: ONE });
-		expect(transport().readTranscript).not.toHaveBeenCalled();
-		expect(w.messages()).toEqual([["assistant", "Host answer"]]);
-		expect(w.$(".tedix-message-assistant iframe")).not.toBeNull();
-	});
+	it.each(["new chat", "another saved chat"] as const)(
+		"discards stale content and placeholders after switching to %s during hydration",
+		async (destination) => {
+			const stale = Promise.withResolvers<unknown>();
+			const transcript = async ({
+				conversationId,
+			}: {
+				conversationId: string;
+			}) =>
+				conversationId === ONE
+					? stale.promise
+					: [{ role: "user", content: "Second" }];
+			const w = await openWidget({
+				options: { history: previous, transcript },
+			});
+			await chooseHistory(w, "First chat");
+			const placeholders = skeletons(w);
+			expect(placeholders).toHaveLength(3);
+			if (destination === "new chat") {
+				w.$<HTMLButtonElement>(".tedix-new")!.click();
+			} else {
+				await chooseHistory(w, "Second chat");
+				await settle();
+			}
+			stale.resolve([{ role: "user", content: "Stale private content" }]);
+			await settle();
+			expect(w.messages()).toEqual(
+				destination === "new chat" ? [] : [["user", "Second"]],
+			);
+			expect(skeletons(w)).toHaveLength(0);
+			expect(placeholders.every((node) => node.parentNode === null)).toBe(true);
+			expect(w.input().disabled).toBe(false);
+			if (destination === "new chat")
+				expect(w.$(".tedix-prompts")).not.toBeNull();
+		},
+	);
 
 	it("waits out a restore in flight instead of refusing the ask", async () => {
-		let release!: (value: unknown) => void;
+		const pending = Promise.withResolvers<unknown>();
 		const w = await bootWidget({
-			before: () => {
-				remembered()();
-				sessionStorage.setItem(ACTIVE_THREAD_KEY, ONE);
-			},
-			options: {
-				transcript: vi.fn(() => new Promise((resolve) => (release = resolve))),
-			},
+			before: activeThread(ONE),
+			options: { transcript: () => pending.promise },
 		});
 		w.$<HTMLButtonElement>(".tedix-launcher")!.click();
 		await tick(0);
 		const answer = w.Tedix.ask("Follow up");
 		await settle();
 		expect(transport().streams).toHaveLength(0);
-		release([{ role: "user", content: "Earlier" }]);
+		pending.resolve([{ role: "user", content: "Earlier" }]);
 		const stream = await w.waitForStream();
 		expect(stream.input.text).toBe("Follow up");
 		stream.frame({ kind: "done", text: "Answered" });
@@ -601,17 +536,13 @@ describe("restoring a conversation", () => {
 describe("deleting a conversation", () => {
 	it("re-persists so a removed thread cannot come back, and clears the active pointer", async () => {
 		const deleteConversation = vi.fn(async () => ({ ok: true }));
-		const w = await bootWidget({
-			before: () => {
-				remembered()();
-				sessionStorage.setItem(ACTIVE_THREAD_KEY, TWO);
-			},
+		const w = await openWidget({
+			before: activeThread(TWO),
 			options: {
 				deleteConversation,
 				transcript: vi.fn(async () => [{ role: "user", content: "Kept" }]),
 			},
 		});
-		await w.open();
 		await w.Tedix.deleteConversation(ONE);
 		expect(deleteConversation).toHaveBeenCalledWith({ conversationId: ONE });
 		expect(JSON.parse(sessionStorage.getItem(THREADS_KEY)!)).toEqual([TWO]);
@@ -631,25 +562,30 @@ describe("deleting a conversation", () => {
 	});
 });
 
+const roster = (
+	selectedTediId = "worker-a",
+	expiresAt = Date.now() + 3_600_000,
+) =>
+	sessionResult({
+		expiresAt,
+		tediSelection: {
+			selectedTediId,
+			tedis: [
+				{ id: "worker-a", name: "A" },
+				{ id: "worker-b", name: "B" },
+			],
+		},
+	});
+
 describe("tedi selection", () => {
 	it("pins session renewal to the conversation's worker and rejects an ignored selection", async () => {
 		const selection = (selectedTediId: string) =>
 			// Short-lived, so every turn renews the signed session.
-			sessionResult({
-				expiresAt: Date.now() + 10_000,
-				tediSelection: {
-					selectedTediId,
-					tedis: [
-						{ id: "worker-a", name: "A" },
-						{ id: "worker-b", name: "B" },
-					],
-				},
-			});
+			roster(selectedTediId, Date.now() + 10_000);
 		const session = vi.fn(async (_request: Record<string, unknown>) =>
 			selection("worker-a"),
 		);
-		const w = await bootWidget({ options: { session } });
-		await w.open();
+		const w = await openWidget({ options: { session } });
 		const select = menu(w, ".tedix-tedi-menu");
 		expect(select.hidden).toBe(false);
 		expect(select.labels).toEqual(["A", "B"]);
@@ -685,17 +621,7 @@ describe("tedi selection", () => {
 
 describe("Home target", () => {
 	it("lists Home first and by default, and answers through the host's Home path", async () => {
-		const session = vi.fn(async (_request: Record<string, unknown>) =>
-			sessionResult({
-				tediSelection: {
-					selectedTediId: "worker-a",
-					tedis: [
-						{ id: "worker-a", name: "A" },
-						{ id: "worker-b", name: "B" },
-					],
-				},
-			}),
-		);
+		const session = vi.fn(async () => roster());
 		const turn = vi.fn(async (_input: Record<string, unknown>) => ({
 			text: "This card asks you to pick a vendor.",
 		}));
@@ -748,32 +674,21 @@ describe("Home target", () => {
 
 describe("opening target", () => {
 	const TARGET_KEY = `tedix:target-choice:v1:${TENANT}:person-1`;
-	const roster = (selectedTediId: string) =>
-		sessionResult({
-			tediSelection: {
-				selectedTediId,
-				tedis: [
-					{ id: "worker-a", name: "A" },
-					{ id: "worker-b", name: "B" },
-				],
-			},
-		});
 	const home = () => ({
 		label: "Home",
 		turn: vi.fn(async () => ({ text: "Home answered." })),
 	});
-	const noTedi = () =>
-		Object.assign(new Error("No tedi is available to you here."), {
-			code: "tedi_unavailable",
+	const noTediSession = () =>
+		vi.fn(async () => {
+			throw Object.assign(new Error("No tedi is available to you here."), {
+				code: "tedi_unavailable",
+			});
 		});
 
 	it("opens on Home with no picker and no Offline when no tedi is allowed", async () => {
-		const session = vi.fn(async () => {
-			throw noTedi();
-		});
+		const session = noTediSession();
 		const target = home();
-		const w = await bootWidget({ options: { session, home: target } });
-		await w.open();
+		const w = await openWidget({ options: { session, home: target } });
 		await settle();
 		const select = menu(w, ".tedix-tedi-menu");
 		expect(select.hidden).toBe(true);
@@ -794,17 +709,38 @@ describe("opening target", () => {
 
 	/** A reload mid-turn: the Home thread is remembered, bound to Home. */
 	const rememberedHomeThread = () => {
-		sessionStorage.setItem(THREADS_KEY, JSON.stringify([ONE]));
-		sessionStorage.setItem(ACTIVE_THREAD_KEY, ONE);
+		activeThread(ONE, [ONE])();
 		sessionStorage.setItem(
 			`tedix:thread-tedis:v1:${TENANT}`,
 			JSON.stringify({ [ONE]: "home" }),
 		);
 	};
-	const noTediSession = () =>
-		vi.fn(async () => {
-			throw noTedi();
+	const homeRun = (status: "running" | "failed", failureCode?: string) => ({
+		runId: "run-1",
+		status,
+		failureCode,
+	});
+
+	async function restoreHome(
+		question: string,
+		openTurn: ReturnType<typeof homeRun> | null,
+		providers: Record<string, unknown>,
+	) {
+		const w = await openWidget({
+			before: rememberedHomeThread,
+			options: {
+				session: noTediSession(),
+				home: {
+					...home(),
+					transcript: async () => [{ role: "user", content: question }],
+					openTurn: async () => openTurn,
+					...providers,
+				},
+			},
 		});
+		await settle();
+		return w;
+	}
 
 	const unconfirmedCopy =
 		"The assistant did not confirm it started. It may still be running. Open Chat to check before trying again.";
@@ -814,7 +750,7 @@ describe("opening target", () => {
 	it.each(["home_turn_failed", "home_delegation_unconfirmed"] as const)(
 		"shows safe %s guidance and restores the initial Home draft",
 		async (code) => {
-			const w = await bootWidget({
+			const w = await openWidget({
 				options: {
 					session: noTediSession(),
 					home: {
@@ -827,7 +763,6 @@ describe("opening target", () => {
 					},
 				},
 			});
-			await w.open();
 			await w.say("Read the saved versions");
 			await settle();
 			expect(w.messages().at(-1)).toEqual([
@@ -844,26 +779,13 @@ describe("opening target", () => {
 	);
 
 	it("preserves safe failure status when a resumed Home run fails", async () => {
-		const w = await bootWidget({
-			before: rememberedHomeThread,
-			options: {
-				session: noTediSession(),
-				home: {
-					...home(),
-					transcript: vi.fn(async () => [
-						{ role: "user", content: "Read versions" },
-					]),
-					openTurn: vi.fn(async () => ({ runId: "run-1", status: "running" })),
-					resume: vi.fn(async () => {
-						throw Object.assign(new Error("Private dispatch detail"), {
-							code: "home_delegation_unconfirmed",
-						});
-					}),
-				},
+		const w = await restoreHome("Read versions", homeRun("running"), {
+			resume: async () => {
+				throw Object.assign(new Error("Private dispatch detail"), {
+					code: "home_delegation_unconfirmed",
+				});
 			},
 		});
-		await w.open();
-		await settle();
 		expect(w.messages().at(-1)).toEqual([
 			"assistant",
 			`${unconfirmedCopy}Retry`,
@@ -882,26 +804,13 @@ describe("opening target", () => {
 		"restores an already-failed Home run with whitelisted %s status only",
 		async (failureCode) => {
 			const resume = vi.fn();
-			const w = await bootWidget({
-				before: rememberedHomeThread,
-				options: {
-					session: noTediSession(),
-					home: {
-						...home(),
-						transcript: vi.fn(async () => [
-							{ role: "user", content: "Read versions" },
-						]),
-						openTurn: vi.fn(async () => ({
-							runId: "run-1",
-							status: "failed",
-							failureCode,
-						})),
-						resume,
-					},
+			const w = await restoreHome(
+				"Read versions",
+				homeRun("failed", failureCode),
+				{
+					resume,
 				},
-			});
-			await w.open();
-			await settle();
+			);
 			const copy =
 				failureCode === "home_turn_failed"
 					? failedCopy
@@ -933,22 +842,9 @@ describe("opening target", () => {
 					};
 				}),
 		);
-		const w = await bootWidget({
-			before: rememberedHomeThread,
-			options: {
-				session: noTediSession(),
-				home: {
-					...home(),
-					transcript: vi.fn(async () => [
-						{ role: "user", content: "Remind me to call Emile" },
-					]),
-					openTurn: vi.fn(async () => ({ runId: "run-1", status: "running" })),
-					resume,
-				},
-			},
+		const w = await restoreHome("Remind me to call Emile", homeRun("running"), {
+			resume,
 		});
-		await w.open();
-		await settle();
 		expect(resume).toHaveBeenCalledWith(
 			expect.objectContaining({ conversationId: ONE, runId: "run-1" }),
 		);
@@ -969,23 +865,10 @@ describe("opening target", () => {
 
 	it("says plainly that a cut-off Home turn ended without an answer and offers a retry", async () => {
 		const turn = vi.fn(async () => ({ text: "Second time lucky." }));
-		const w = await bootWidget({
-			before: rememberedHomeThread,
-			options: {
-				session: noTediSession(),
-				home: {
-					label: "Home",
-					turn,
-					transcript: vi.fn(async () => [
-						{ role: "user", content: "Remind me to call Emile" },
-					]),
-					openTurn: vi.fn(async () => ({ runId: "run-1", status: "failed" })),
-					resume: vi.fn(async () => ({ text: "never" })),
-				},
-			},
+		const w = await restoreHome("Remind me to call Emile", homeRun("failed"), {
+			turn,
+			resume: async () => ({ text: "never" }),
 		});
-		await w.open();
-		await settle();
 		expect(w.messages()).toEqual([
 			["user", "Remind me to call Emile"],
 			["assistant", "I couldn't complete the request. Try again.Retry"],
@@ -1008,23 +891,13 @@ describe("opening target", () => {
 
 	it("restores a settled Home thread as it was, with nothing to follow", async () => {
 		const resume = vi.fn();
-		const w = await bootWidget({
-			before: rememberedHomeThread,
-			options: {
-				session: noTediSession(),
-				home: {
-					...home(),
-					transcript: vi.fn(async () => [
-						{ role: "user", content: "Hi" },
-						{ role: "assistant", content: "Hello." },
-					]),
-					openTurn: vi.fn(async () => null),
-					resume,
-				},
-			},
+		const w = await restoreHome("Hi", null, {
+			transcript: async () => [
+				{ role: "user", content: "Hi" },
+				{ role: "assistant", content: "Hello." },
+			],
+			resume,
 		});
-		await w.open();
-		await settle();
 		expect(resume).not.toHaveBeenCalled();
 		expect(w.messages()).toEqual([
 			["user", "Hi"],
@@ -1033,112 +906,89 @@ describe("opening target", () => {
 		expect(w.$<HTMLTextAreaElement>(".tedix-input")!.disabled).toBe(false);
 	});
 
-	it("shows Home plus allowed tedis only when there is more than one choice", async () => {
-		const one = await bootWidget({
-			options: {
-				session: vi.fn(async () =>
-					sessionResult({
-						tediSelection: {
-							selectedTediId: "worker-a",
-							tedis: [{ id: "worker-a", name: "A" }],
-						},
-					}),
-				),
-			},
-		});
-		await one.open();
-		const onlyWorker = menu(one, ".tedix-tedi-menu");
-		expect(onlyWorker.values).toEqual(["worker-a"]);
-		expect(onlyWorker.hidden).toBe(true);
-
-		const two = await bootWidget({
-			options: {
-				session: vi.fn(async () =>
-					sessionResult({
-						tediSelection: {
-							selectedTediId: "worker-a",
-							tedis: [{ id: "worker-a", name: "A" }],
-						},
-					}),
-				),
-				home: home(),
-			},
-		});
-		await two.open();
-		const select = menu(two, ".tedix-tedi-menu");
-		expect(select.hidden).toBe(false);
-		expect(select.labels).toEqual(["Home", "A"]);
-	});
+	it.each([true, false])(
+		"shows the picker for one allowed tedi only when Home is available (%s)",
+		async (hasHome) => {
+			const session = async () =>
+				sessionResult({
+					tediSelection: {
+						selectedTediId: "worker-a",
+						tedis: [{ id: "worker-a", name: "A" }],
+					},
+				});
+			const w = await openWidget({
+				options: { session, home: hasHome ? home() : undefined },
+			});
+			const select = menu(w, ".tedix-tedi-menu");
+			expect(select.hidden).toBe(!hasHome);
+			expect(select.values).toEqual(
+				hasHome ? ["home", "worker-a"] : ["worker-a"],
+			);
+			if (hasHome) expect(select.labels).toEqual(["Home", "A"]);
+		},
+	);
 
 	it("remembers the chosen target per person and reopens on it", async () => {
 		const session = vi.fn(async (request: Record<string, unknown>) =>
 			roster((request.selectedTediId as string) ?? "worker-a"),
 		);
-		const first = await bootWidget({
+		const first = await openWidget({
 			options: { session, home: home(), preferenceKey: "person-1" },
 		});
-		await first.open();
 		const select = menu(first, ".tedix-tedi-menu");
 		expect(select.value).toBe("home");
 		select.choose("worker-b");
 		await settle();
 		expect(localStorage.getItem(TARGET_KEY)).toBe("worker-b");
 
-		const again = await bootWidget({
+		const again = await openWidget({
 			before: () => localStorage.setItem(TARGET_KEY, "worker-b"),
 			options: { session, home: home(), preferenceKey: "person-1" },
 		});
-		await again.open();
 		expect(session).toHaveBeenLastCalledWith(
 			expect.objectContaining({ selectedTediId: "worker-b" }),
 		);
 		expect(menu(again, ".tedix-tedi-menu").value).toBe("worker-b");
 
 		// Another person in the same browser keeps their own default.
-		const other = await bootWidget({
+		const other = await openWidget({
 			before: () => localStorage.setItem(TARGET_KEY, "worker-b"),
 			options: { session, home: home(), preferenceKey: "person-2" },
 		});
-		await other.open();
 		expect(menu(other, ".tedix-tedi-menu").value).toBe("home");
 	});
 
-	it("falls back to Home silently when the remembered tedi is no longer allowed", async () => {
-		const session = vi.fn(async () => roster("worker-a"));
-		const w = await bootWidget({
-			before: () => localStorage.setItem(TARGET_KEY, "worker-gone"),
-			options: { session, home: home(), preferenceKey: "person-1" },
-		});
-		await w.open();
-		await settle();
-		expect(session).toHaveBeenCalledWith(
-			expect.objectContaining({ selectedTediId: "worker-gone" }),
-		);
-		expect(menu(w, ".tedix-tedi-menu").value).toBe("home");
-		expect(w.$(".tedix-session-recovery")!.hidden).toBe(true);
-	});
-
-	it("falls back to the host's first allowed tedi silently without Home", async () => {
-		const session = vi.fn(async () => roster("worker-a"));
-		const w = await bootWidget({
-			before: () => localStorage.setItem(TARGET_KEY, "worker-gone"),
-			options: { session, preferenceKey: "person-1" },
-		});
-		await w.open();
-		await settle();
-		expect(menu(w, ".tedix-tedi-menu").value).toBe("worker-a");
-		expect(w.$(".tedix-session-recovery")!.hidden).toBe(true);
-		expect(w.$(".tedix-status")?.getAttribute("data-state")).not.toBe("error");
-	});
+	it.each(["home", "worker-a"])(
+		"silently falls back to %s when the remembered tedi is no longer allowed",
+		async (fallback) => {
+			const session = vi.fn(async () => roster());
+			const w = await openWidget({
+				before: () => localStorage.setItem(TARGET_KEY, "worker-gone"),
+				options: {
+					session,
+					home: fallback === "home" ? home() : undefined,
+					preferenceKey: "person-1",
+				},
+			});
+			await settle();
+			expect(session).toHaveBeenCalledWith(
+				expect.objectContaining({ selectedTediId: "worker-gone" }),
+			);
+			expect(menu(w, ".tedix-tedi-menu").value).toBe(fallback);
+			expect(w.$(".tedix-session-recovery")!.hidden).toBe(true);
+			expect(w.$(".tedix-status")?.getAttribute("data-state")).not.toBe(
+				"error",
+			);
+		},
+	);
 
 	it("still shows Offline for a real connection failure", async () => {
-		const w = await bootWidget({
+		const w = await openWidget({
 			options: {
 				session: vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
 				home: home(),
 			},
 		});
-		await w.open();
 		expect(w.$(".tedix-status")?.getAttribute("data-state")).toBe("error");
 		expect(w.$(".tedix-status")?.textContent).toBe("Offline");
 	});
@@ -1150,7 +1000,7 @@ describe("a host-owned workspace conversation", () => {
 			kind: "handoff",
 			url: "/workspaces/w-1/chat",
 		}));
-		const w = await bootWidget({
+		const w = await openWidget({
 			options: {
 				continueConversation,
 				history: vi.fn(async () => [
@@ -1164,9 +1014,7 @@ describe("a host-owned workspace conversation", () => {
 				transcript: vi.fn(async () => [{ role: "user", content: "Before" }]),
 			},
 		});
-		await w.open();
-		await openHistory(w);
-		historyRow(w, "Workspace chat").click();
+		await chooseHistory(w, "Workspace chat");
 		await settle();
 		await w.say("Keep going");
 		await settle();
