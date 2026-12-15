@@ -2224,6 +2224,60 @@ it("prepares from the fetched origin/main when the source checkout cannot move",
 	expect(logs.join("\n")).toContain("source checkout not moved forward");
 }, 30_000);
 
+it("provisions when a lane folder exists without a worktree record", async () => {
+	const { root, repo, git } = gitFixture();
+	const destination = join(root, "repo");
+	const leftover = join(root, "lane-3f2b8c1e-5d7a-4e9b-8c1d-2a6f4b7e9c10");
+	mkdirSync(leftover);
+	writeFileSync(join(leftover, ".git"), `gitdir: ${join(root, "gone")}\n`);
+
+	expect(await provisionLaneWorktree(repo, destination)).toBe(destination);
+	expect(git(["worktree", "list", "--porcelain"])).toContain(
+		"locked Tedix dispatcher checkout: removed by the dispatcher",
+	);
+}, 30_000);
+
+it("keeps the registration of a checkout a live process is still preparing", async () => {
+	const { root, repo, git } = gitFixture();
+	const item = "3f2b8c1e-5d7a-4e9b-8c1d-2a6f4b7e9c10";
+	const run = join(root, "runs", `${item}-1`);
+	mkdirSync(run, { recursive: true });
+	writeFileSync(
+		join(root, `${item}-1.json`),
+		JSON.stringify({ itemId: item, phase: "failed" }),
+	);
+	const staging = join(run, "lane-3f2b8c1e-5d7a-4e9b-8c1d-2a6f4b7e9c11");
+	const lock = (pid: number) =>
+		git([
+			"worktree",
+			"lock",
+			"--reason",
+			`Tedix dispatcher checkout: being prepared by pid ${pid}`,
+			staging,
+		]);
+	git(["worktree", "add", "--detach", staging]);
+	lock(process.pid);
+	const refused: string[] = [];
+	expect(
+		await cleanupLaneWorktree(
+			repo,
+			staging,
+			() => false,
+			true,
+			(reason) => refused.push(reason),
+		),
+	).toBe(false);
+	expect(refused).toEqual(["a process is still preparing the checkout"]);
+	expect(git(["worktree", "list", "--porcelain"])).toContain(staging);
+
+	git(["worktree", "unlock", staging]);
+	lock(spawnSync(process.execPath, ["-e", ""]).pid);
+	expect(await cleanupLaneWorktree(repo, staging, () => false, true)).toBe(
+		true,
+	);
+	expect(git(["worktree", "list", "--porcelain"])).not.toContain(staging);
+}, 30_000);
+
 it("leaves an externally locked checkout untouched and provisions beside it", async () => {
 	const { root, repo, git } = gitFixture();
 	const destination = join(root, "repo");

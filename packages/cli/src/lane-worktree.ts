@@ -603,7 +603,7 @@ export async function cleanupLaneWorktree(
 	if (!existsSync(destination)) {
 		const registered = await registration();
 		// A lock someone else placed keeps its registration.
-		if (registered?.lock === `locked ${LANE_WORKTREE_LOCK_REASON}`)
+		if (dispatcherLock(registered?.lock))
 			await run(source, ["worktree", "unlock", canonicalPath(destination)]);
 		await withLaneWorktreeLock(source, "worktree prune", () =>
 			run(source, ["worktree", "prune"]),
@@ -695,6 +695,10 @@ export async function cleanupLaneWorktree(
 		return false;
 	}
 	const { lock, linked } = registered;
+	if (beingPrepared(lock)) {
+		refused("a process is still preparing the checkout");
+		return false;
+	}
 	// Deleting the folder replaces `git worktree remove`, which refused a
 	// folder that is not a linked worktree of this source.
 	if (!linked) {
@@ -702,7 +706,7 @@ export async function cleanupLaneWorktree(
 		return false;
 	}
 	// A lock someone else placed keeps the checkout; only release our own.
-	if (lock && lock !== `locked ${LANE_WORKTREE_LOCK_REASON}`) {
+	if (lock && !dispatcherLock(lock)) {
 		refused("locked by someone else");
 		return false;
 	}
@@ -788,6 +792,45 @@ const LANE_WORKTREE_LOCK_REASON =
 	"Tedix dispatcher checkout: removed by the dispatcher after it collects proof";
 
 /**
+ * While a checkout is being provisioned its UUID-named folder is locked with
+ * the owning process id. Between `worktree add` and `worktree move` the folder
+ * is a clean tree no process uses, and cleanup used to remove its registration
+ * there, so the move failed with "is not a working tree".
+ */
+const LANE_STAGING_LOCK_PREFIX =
+	"Tedix dispatcher checkout: being prepared by pid ";
+
+function processRunning(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code !== "ESRCH";
+	}
+}
+
+/** The process preparing the checkout a `git worktree list` lock names. */
+function stagingLockOwner(lock: string | undefined): number | undefined {
+	const match = lock?.match(/^locked (.*) (\d+)$/);
+	return match?.[1] === LANE_STAGING_LOCK_PREFIX.trimEnd()
+		? Number(match[2])
+		: undefined;
+}
+
+/** A lock the dispatcher placed whose holder is finished. */
+function dispatcherLock(lock: string | undefined): boolean {
+	if (lock === `locked ${LANE_WORKTREE_LOCK_REASON}`) return true;
+	const owner = stagingLockOwner(lock);
+	return owner !== undefined && !processRunning(owner);
+}
+
+/** A checkout some live process is still provisioning. */
+function beingPrepared(lock: string | undefined): boolean {
+	const owner = stagingLockOwner(lock);
+	return owner !== undefined && processRunning(owner);
+}
+
+/**
  * A lane worker that deletes its checkout folder leaves a registration the
  * run sweep never revisits, and the dispatcher's lock keeps `worktree prune`
  * from dropping it. Release our lock on every registration whose folder is
@@ -799,7 +842,9 @@ async function pruneLaneWorktrees(source: string): Promise<void> {
 	)
 		.split("\0\0")
 		.map((entry) => entry.split("\0"))
-		.filter((lines) => lines.includes(`locked ${LANE_WORKTREE_LOCK_REASON}`))
+		.filter((lines) =>
+			dispatcherLock(lines.find((line) => line.startsWith("locked "))),
+		)
 		.map((lines) => lines[0]?.slice("worktree ".length) ?? "")
 		.filter((path) => path && !existsSync(path));
 	for (const path of orphaned)
@@ -1217,7 +1262,40 @@ async function addLaneWorktree(
 	timeoutMs: number,
 	waited?: LockWaited,
 ) {
+	// Someone may still remove the registration of a half-made checkout, for
+	// example a cleanup in another process. Git then reports "is not a working
+	// tree" at the move; nothing of ours is left, so prepare a fresh one.
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await addLaneWorktreeOnce(
+				source,
+				destination,
+				head,
+				timeoutMs,
+				waited,
+			);
+		} catch (error) {
+			if (attempt >= 3 || !/is not a working tree/.test(String(error)))
+				throw error;
+			await withLaneWorktreeLock(
+				source,
+				"worktree prune",
+				() => pruneLaneWorktrees(source),
+				waited,
+			);
+		}
+	}
+}
+
+async function addLaneWorktreeOnce(
+	source: string,
+	destination: string,
+	head: string,
+	timeoutMs: number,
+	waited?: LockWaited,
+) {
 	const staging = join(dirname(destination), `lane-${randomUUID()}`);
+	let moved = false;
 	try {
 		await withLaneWorktreeLock(
 			source,
@@ -1231,7 +1309,7 @@ async function addLaneWorktree(
 					"--detach",
 					"--lock",
 					"--reason",
-					LANE_WORKTREE_LOCK_REASON,
+					`${LANE_STAGING_LOCK_PREFIX}${process.pid}`,
 					staging,
 					head,
 				]),
@@ -1245,27 +1323,33 @@ async function addLaneWorktree(
 		await withLaneWorktreeLock(
 			source,
 			"worktree move",
-			() =>
-				gitOutput(source, [
+			async () => {
+				await gitOutput(source, [
 					"worktree",
 					"move",
 					"--force",
 					"--force",
 					staging,
 					destination,
-				]),
+				]);
+				moved = true;
+				// From here the dispatcher's ordinary lock protects the checkout.
+				await gitOutput(source, ["worktree", "unlock", destination]);
+				await gitOutput(source, lockLaneWorktreeArgs(destination));
+			},
 			waited,
 		);
 	} catch (error) {
 		const failure = error as { killed?: boolean; stderr?: string };
+		const leftover = moved ? destination : staging;
 		await gitOutput(source, [
 			"worktree",
 			"remove",
 			"--force",
 			"--force",
-			staging,
+			leftover,
 		]).catch(() => {});
-		await rm(staging, { recursive: true, force: true });
+		await rm(leftover, { recursive: true, force: true });
 		throw new Error(
 			`git worktree add failed: ${
 				failure.killed
