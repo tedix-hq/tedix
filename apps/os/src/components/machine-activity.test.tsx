@@ -1,8 +1,27 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { machineActionsFromEvents } from "@/lib/machine-activity";
-import { MachineActivity } from "./machine-activity";
+import {
+	MachineActivity,
+	MachineToolCallHistoryPanel,
+} from "./machine-activity";
+
+const listToolCalls = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/api", async (original) => {
+	const actual = await original<typeof import("@/lib/api")>();
+	return {
+		...actual,
+		osApi: new Proxy(actual.osApi, {
+			get: (target, key) =>
+				key === "machines" ? { listToolCalls } : Reflect.get(target, key),
+		}),
+	};
+});
+
+vi.mock("@/lib/use-tedi-names", () => ({ useTediNames: () => ({}) }));
 
 const events = [
 	{
@@ -54,4 +73,72 @@ describe("offline machine offer", () => {
 		expect(host.querySelector('[data-slot="cloud-computer-offer"]')).toBeNull();
 		await act(async () => root.unmount());
 	});
+});
+
+it("retries failed history reads and links a focusable row to its expanded detail", async () => {
+	listToolCalls.mockRejectedValueOnce(new Error("Machine calls failed"));
+	listToolCalls.mockResolvedValueOnce({
+		calls: [
+			{
+				callId: "570a913a-4be4-4564-baf7-fc58617ad024",
+				machine: "Studio",
+				tool: "run_command",
+				input: { command: "bun test" },
+				status: "failed",
+				requestedBy: { type: "user", id: "test-user" },
+				createdAt: "2026-01-01T00:00:00.000Z",
+				error: "Studio is offline",
+			},
+		],
+	});
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<MachineToolCallHistoryPanel
+						search={{ kind: "all", caller: "" }}
+						onSearchChange={vi.fn()}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		const retry = await vi.waitFor(async () => {
+			await act(async () => {});
+			const button = [...host.querySelectorAll("button")].find(
+				(button) => button.textContent === "Retry",
+			);
+			expect(button).toBeDefined();
+			return button;
+		});
+		await act(async () => retry?.click());
+		const row = await vi.waitFor(async () => {
+			await act(async () => {});
+			const button = host.querySelector<HTMLButtonElement>(
+				'[data-slot="machine-call"] > button',
+			);
+			if (!button) throw new Error("Machine call row did not render");
+			return button;
+		});
+		expect(listToolCalls).toHaveBeenCalledTimes(2);
+		expect(row.classList.contains("focus-visible:ring-2")).toBe(true);
+		expect(row.classList.contains("focus-visible:ring-kumo-focus")).toBe(true);
+		expect(row.getAttribute("aria-expanded")).toBe("false");
+
+		await act(async () => row.click());
+		expect(row.getAttribute("aria-expanded")).toBe("true");
+		const detailsId = row.getAttribute("aria-controls");
+		expect(detailsId).toBeTruthy();
+		const detail = document.getElementById(detailsId ?? "");
+		expect(detail).toBe(row.nextElementSibling);
+		expect(detail?.textContent).toContain("Studio is offline");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
 });

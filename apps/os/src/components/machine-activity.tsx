@@ -14,7 +14,7 @@ import {
 	Warning,
 	Wrench,
 } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type * as z from "zod";
 import type { ListedMachineToolCallSchema } from "@tedix/api-contract/schemas/machines";
@@ -156,9 +156,11 @@ const plain = (text: string): Line[] =>
 
 function MachineActionDetail({
 	action,
+	id,
 	loadFull,
 }: {
 	action: MachineAction;
+	id?: string;
 	loadFull: (callId: string) => Promise<MachineToolCallResult>;
 }) {
 	const [full, setFull] = useState<MachineToolCallResult | null>(null);
@@ -179,7 +181,7 @@ function MachineActionDetail({
 	);
 	const canLoad = Boolean(action.callId) && (cut || waiting);
 	return (
-		<div className="flex min-w-0 flex-col gap-1.5 pt-1 pb-2 pl-7">
+		<div id={id} className="flex min-w-0 flex-col gap-1.5 pt-1 pb-2 pl-7">
 			{action.kind === "command" && action.target ? (
 				<Text tone="mono" className="m-0 whitespace-pre-wrap break-words">
 					$ {action.target}
@@ -523,6 +525,7 @@ function MachineToolCallHistory({
 	loadFull?: (callId: string) => Promise<MachineToolCallResult>;
 }) {
 	const [openId, setOpenId] = useState<string | null>(null);
+	const detailsIdPrefix = useId();
 	if (calls.length === 0)
 		return (
 			<Text role="label" tone="secondary">
@@ -537,13 +540,15 @@ function MachineToolCallHistory({
 			{calls.map((call) => {
 				const action = listedCallAction(call);
 				const open = openId === call.callId;
+				const detailsId = `${detailsIdPrefix}-${call.callId}`;
 				return (
 					<li key={call.callId} data-slot="machine-call" className="min-w-0">
 						<button
 							type="button"
 							aria-expanded={open}
+							aria-controls={open ? detailsId : undefined}
 							onClick={() => setOpenId(open ? null : call.callId)}
-							className="flex w-full min-w-0 items-center gap-2 px-1.5 py-1 text-left"
+							className="flex w-full min-w-0 items-center gap-2 px-1.5 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus"
 						>
 							<Text as="span" weight="medium" className="shrink-0">
 								{call.tool}
@@ -577,7 +582,11 @@ function MachineToolCallHistory({
 							</Text>
 						</button>
 						{open ? (
-							<MachineActionDetail action={action} loadFull={loadFull} />
+							<MachineActionDetail
+								id={detailsId}
+								action={action}
+								loadFull={loadFull}
+							/>
 						) : null}
 					</li>
 				);
@@ -606,7 +615,11 @@ export function MachineToolCallHistoryPanel({
 	if (query.isPending) return <Text role="label">Loading machine calls…</Text>;
 	if (query.isError)
 		return (
-			<LoadError title="Machine calls are unavailable" error={query.error} />
+			<LoadError
+				title="Machine calls are unavailable"
+				error={query.error}
+				onRetry={() => void query.refetch()}
+			/>
 		);
 	const callerIds = [
 		...new Set(
