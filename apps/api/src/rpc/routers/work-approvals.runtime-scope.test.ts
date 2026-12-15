@@ -30,6 +30,11 @@ const EXPIRES_AT = new Date(Date.now() + 86_400_000).toISOString();
 
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const insertOrganization = sqlite.prepare(
+		"INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)",
+	);
+	insertOrganization.run(ORG_ID, "Tedix", "tedix-runtime-scope");
+	insertOrganization.run(OTHER_ORG_ID, "Elsewhere", "elsewhere-runtime-scope");
 	sqlite
 		.prepare(
 			"INSERT INTO work_items (id,org_id,title,required_authorities,created_at,admission_spec_revision) VALUES (?,?,?,json(?),?,'test')",
