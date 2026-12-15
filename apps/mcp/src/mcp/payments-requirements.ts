@@ -8,6 +8,7 @@ import type { AppTool, ServerContext } from "./server-context";
 import {
 	buildFacilitatorChallenge,
 	decodeFacilitatorPaymentToken,
+	X402_LEGACY_NETWORKS,
 } from "./x402-facilitator";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -53,18 +54,10 @@ function buildMockRequirements(params: {
 		throw new Error("Mock x402 v2 amount must have at most six decimal places");
 	}
 	const resource = `mcp://${params.agent.appSlug}/tools/${params.tool.toolId}#${params.requirementId}`;
-	const legacyNetworks: Record<string, string> = {
-		"solana-devnet": "solana:devnet",
-		"solana-mainnet": "solana:mainnet",
-		"base-sepolia": "eip155:84532",
-		base: "eip155:8453",
-		ethereum: "eip155:1",
-		sepolia: "eip155:11155111",
-	};
 	const requirement: X402ExactPaymentRequirements = {
 		scheme: "exact",
 		network:
-			legacyNetworks[params.policy.network] ??
+			X402_LEGACY_NETWORKS[params.policy.network] ??
 			(params.policy.network.includes(":")
 				? params.policy.network
 				: `mock:${params.policy.network}`),

@@ -15,11 +15,14 @@ const FACILITATOR_TIMEOUT_MS = 30_000;
 const FACILITATOR_CACHE_TTL_MS = 5 * 60_000;
 const MAX_CACHED_FACILITATORS = 16;
 
-const LEGACY_EVM_NETWORKS: Record<string, `eip155:${string}`> = {
+/** Short payment network names a policy may use, mapped to CAIP-2 ids. */
+export const X402_LEGACY_NETWORKS: Readonly<Record<string, string>> = {
 	base: "eip155:8453",
 	"base-sepolia": "eip155:84532",
 	ethereum: "eip155:1",
 	sepolia: "eip155:11155111",
+	"solana-devnet": "solana:devnet",
+	"solana-mainnet": "solana:mainnet",
 };
 
 const serverCache = new Map<
@@ -48,7 +51,7 @@ export interface VerifiedFacilitatorPayment {
 }
 
 function normalizeNetwork(network: string): `eip155:${string}` {
-	const normalized = LEGACY_EVM_NETWORKS[network] ?? network;
+	const normalized = X402_LEGACY_NETWORKS[network] ?? network;
 	if (!/^eip155:\d+$/.test(normalized)) {
 		throw new Error(
 			`Facilitator mode currently supports EVM CAIP-2 networks only, received ${network}`,
