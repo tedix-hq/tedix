@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { ProviderOpenCodeImportDialog } from "./provider-opencode-import-dialog";
 
-it("previews the listed models and saves only the key entered in the dialog", async () => {
+it("previews the listed models, goes back to the pasted JSON, and saves only the key entered in the dialog", async () => {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -46,26 +46,29 @@ it("previews the listed models and saves only the key entered in the dialog", as
 				/>,
 			),
 		);
-		await enter(
-			document.querySelector("textarea")!,
-			JSON.stringify({
-				provider: {
-					openrouter: {
-						options: {
-							baseURL: "https://openrouter.ai/api/v1",
-							apiKey: "{env:OPENROUTER_API_KEY}",
-						},
-						models,
+		const source = JSON.stringify({
+			provider: {
+				openrouter: {
+					options: {
+						baseURL: "https://openrouter.ai/api/v1",
+						apiKey: "{env:OPENROUTER_API_KEY}",
 					},
+					models,
 				},
-			}),
-		);
+			},
+		});
+		await enter(document.querySelector("textarea")!, source);
 		await act(async () => button("Preview gateways").click());
 		expect(document.body.textContent).toContain("anthropic/claude-sonnet-4");
 		expect(document.body.textContent).toContain("400,000 context tokens");
 		expect(document.querySelector("textarea")).toBeNull();
 		expect(save).not.toHaveBeenCalled();
 		expect(button("Import gateways").disabled).toBe(true);
+
+		await act(async () => button("Back").click());
+		expect(document.querySelector("textarea")!.value).toBe(source);
+		expect(document.querySelector('input[type="password"]')).toBeNull();
+		await act(async () => button("Preview gateways").click());
 
 		const key = document.querySelector<HTMLInputElement>(
 			'input[type="password"]',

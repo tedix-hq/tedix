@@ -68,7 +68,6 @@ export function ProviderOpenCodeImportDialog({
 						if (!gateways.length) {
 							try {
 								setGateways(parseOpenCodeGateways(source, existingIds));
-								setSource("");
 							} catch (failure) {
 								setError(
 									failure instanceof Error
@@ -184,6 +183,21 @@ export function ProviderOpenCodeImportDialog({
 						>
 							Cancel
 						</Button>
+						{gateways.length > 0 && (
+							<Button
+								type="button"
+								size="sm"
+								variant="ghost"
+								disabled={busy}
+								onClick={() => {
+									setGateways([]);
+									setKeys([]);
+									setError(undefined);
+								}}
+							>
+								Back
+							</Button>
+						)}
 						<Button
 							type="submit"
 							size="sm"
