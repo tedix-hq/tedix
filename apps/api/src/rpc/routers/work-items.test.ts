@@ -328,10 +328,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 		const owner = client("owner");
 		const [accepted, acceptedWithOwner] = await Promise.all(
 			[unassigned, assigned].map(({ id }) =>
-				owner.accept({
-					id,
-					acceptanceContract: { version: 1, doneLooksLike: "Shipped" },
-				}),
+				owner.accept({ id, acceptanceContract: ACCEPTANCE }),
 			),
 		);
 		expect(accepted).toMatchObject({
@@ -400,7 +397,7 @@ describe("tedi Work stewardship", () => {
 			const item = await ownedItem(role);
 			await client("owner").accept({
 				id: item.id,
-				acceptanceContract: { version: 1, doneLooksLike: "Report saved" },
+				acceptanceContract: ACCEPTANCE,
 			});
 			await expect(
 				client("tedi").updateSpecification({
@@ -767,21 +764,19 @@ describe("Work Item router collaboration ledgers", () => {
 				title: `Owner-host ${runtimeState}`,
 			});
 			attempt.run(created.id, ownerHost, runtimeState);
-			await expect(
+			const own = (stance: "corroborates" | "contradicts") =>
 				observe(client("owner"), {
 					id: created.id,
 					evidenceRef: "artifact://self",
-					body: "My own agent did it",
-				}),
-			).rejects.toMatchObject({ code: "CONFLICT" });
-			await expect(
-				observe(client("owner"), {
-					id: created.id,
-					evidenceRef: "artifact://self",
-					body: "My own agent got it wrong",
-					stance: "contradicts",
-				}),
-			).resolves.toMatchObject({ principalType: "user" });
+					body: `My own agent ${stance}`,
+					stance,
+				});
+			await expect(own("corroborates")).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
+			await expect(own("contradicts")).resolves.toMatchObject({
+				principalType: "user",
+			});
 		}
 		const independent = await client().create({ ...PURPOSE, title: "Other" });
 		attempt.run(independent.id, codex, "running");
@@ -884,15 +879,9 @@ describe("Work Item router collaboration ledgers", () => {
 	});
 	it("uses the canonical user identity to filter personal activity", async () => {
 		seed({ id: "personal-work", title: "Personal finding" });
-		sqlite.exec(`
-			UPDATE work_items
-			SET accountable_owner_type = 'user', accountable_owner_id = 'owner-1'
-			WHERE id = 'personal-work';
-			INSERT INTO work_events
-				(id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at)
-			VALUES
-				('personal-event', '${ORG_ID}', 'personal-work', 'personal_agent.finding_received', 'system', 'personal-agent:test', '{}', '2026-08-20T00:01:00.000Z');
-		`);
+		sqlite.exec(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id='personal-work';
+			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at)
+			VALUES ('personal-event','${ORG_ID}','personal-work','personal_agent.finding_received','system','personal-agent:test','{}','2026-08-20T00:01:00.000Z')`);
 		const ownerContext = context("owner");
 		ownerContext.user = { sub: "descope-owner-1" };
 		await expect(
@@ -923,10 +912,7 @@ describe("Work Item router collaboration ledgers", () => {
 		});
 	});
 	it("assigns the executor an owner delegates to in a comment, but not one an organization key requests", async () => {
-		const created = await client().create({
-			...fileable(),
-			title: "Fictional guide",
-		});
+		const created = await client().create({ ...fileable(), title: "Guide" });
 		await client("owner").addComment({
 			id: created.id,
 			body: "Delegated to the Mac Lead",
@@ -934,7 +920,7 @@ describe("Work Item router collaboration ledgers", () => {
 		});
 		await client("owner").accept({
 			id: created.id,
-			acceptanceContract: { version: 1, doneLooksLike: "A summary exists" },
+			acceptanceContract: ACCEPTANCE,
 		});
 		const current = await client().getById({ id: created.id });
 		expect(current.workItem).toMatchObject({
@@ -1014,15 +1000,10 @@ describe("bounded CLI projections", () => {
 		const localId = "00000000-0000-4000-8000-000000000001";
 		const cloudId = "00000000-0000-4000-8000-000000000002";
 		const codexId = "00000000-0000-4000-8000-000000000004";
-		seed({ id: localId });
-		seed({ id: cloudId });
-		seed({ id: codexId });
-		const assign = sql(
-			"UPDATE work_items SET executor_type = ?, executor_id = ? WHERE id = ?",
-		);
-		assign.run("external_agent", "tedi", localId);
-		assign.run("tedi", "cloud-agent", cloudId);
-		assign.run("external_agent", "codex", codexId);
+		for (const id of [localId, cloudId, codexId]) seed({ id });
+		sqlite.exec(`UPDATE work_items SET executor_type='external_agent', executor_id='tedi' WHERE id='${localId}';
+			UPDATE work_items SET executor_type='tedi', executor_id='cloud-agent' WHERE id='${cloudId}';
+			UPDATE work_items SET executor_type='external_agent', executor_id='codex' WHERE id='${codexId}'`);
 
 		const c = projectionClient();
 		const local = await c.listCliProjection({
@@ -1043,35 +1024,23 @@ describe("bounded CLI projections", () => {
 		const [parent, first, second, grandchild, other] = [1, 2, 3, 4, 5].map(id);
 		for (const row of [parent, first, second, grandchild, other])
 			seed({ id: row });
-		sql("UPDATE work_items SET parent_work_item_id = ? WHERE id IN (?, ?)").run(
-			parent,
-			first,
-			second,
-		);
-		sql("UPDATE work_items SET parent_work_item_id = ? WHERE id = ?").run(
-			first,
-			grandchild,
-		);
-
-		const c = projectionClient();
-		const page = await c.listCliProjection({
-			view: "board",
-			parentWorkItemId: parent,
-			limit: 1,
-		});
-		expect(page.data).toHaveLength(1);
-		expect(page.pagination).toMatchObject({ total: 2, hasMore: true });
-		const rest = await c.listCliProjection({
-			view: "board",
-			parentWorkItemId: parent,
-			limit: 1,
-			offset: 1,
-		});
-		expect([...page.data, ...rest.data].map((row) => row.id).sort()).toEqual([
+		sqlite.exec(`UPDATE work_items SET parent_work_item_id='${parent}' WHERE id IN ('${first}','${second}');
+			UPDATE work_items SET parent_work_item_id='${first}' WHERE id='${grandchild}'`);
+		const page = (offset: number) =>
+			projectionClient().listCliProjection({
+				view: "board",
+				parentWorkItemId: parent,
+				limit: 1,
+				offset,
+			});
+		const [head, rest] = [await page(0), await page(1)];
+		expect(head.pagination).toMatchObject({ total: 2, hasMore: true });
+		expect(rest.pagination).toMatchObject({ total: 2, hasMore: false });
+		expect([head.data.length, rest.data.length]).toEqual([1, 1]);
+		expect([...head.data, ...rest.data].map((row) => row.id).sort()).toEqual([
 			first,
 			second,
 		]);
-		expect(rest.pagination).toMatchObject({ total: 2, hasMore: false });
 	});
 	it("filters board rows by readiness in an area, goal or work group", async () => {
 		fileable();
@@ -1489,13 +1458,10 @@ describe("epic owner controls", () => {
 			version: 2,
 		});
 		expect(
-			sql("SELECT project_id FROM work_items WHERE id=?").get(ITEM),
-		).toEqual({ project_id: PROJECT_ID });
-		expect(
-			sql("SELECT work_item_id FROM work_case_items WHERE case_id=?").get(
-				CASE_ID,
-			),
-		).toEqual({ work_item_id: ITEM });
+			sql(
+				"SELECT i.project_id, l.work_item_id FROM work_case_items l JOIN work_items i ON i.id=l.work_item_id WHERE l.case_id=?",
+			).get(CASE_ID),
+		).toEqual({ project_id: PROJECT_ID, work_item_id: ITEM });
 	});
 });
 
