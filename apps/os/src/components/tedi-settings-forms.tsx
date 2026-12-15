@@ -644,11 +644,11 @@ export function GovernanceSettingsForm({
 
 function assignmentOutcomeMessage(
 	action: string,
-	result: { aihClientSync: { status: string; reason?: string } },
+	result: { aihClientSync: { status: string } },
 ) {
 	if (result.aihClientSync.status === "skipped") {
 		toast.warning(
-			`${action}; AIH client sync was skipped${result.aihClientSync.reason ? `: ${result.aihClientSync.reason}` : ""}`,
+			`${action}. This app has no tool access set up yet, so the tedi cannot use its tools.`,
 		);
 		return;
 	}
