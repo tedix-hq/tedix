@@ -63,7 +63,7 @@ const INTERNAL_TIMEOUT_FLOORS_MS: Record<string, number> = {
 
 export function resolveInternalTransportTimeout(
 	endpoint: string,
-	config: ToolConfig,
+	config: Pick<ToolConfig, "timeout">,
 	input: Record<string, unknown> = {},
 ): number {
 	const configTimeout = config.timeout ?? DEFAULT_INTERNAL_TIMEOUT_MS;

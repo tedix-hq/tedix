@@ -25,6 +25,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { mapAppBrandingToProfile } from "@tedix/api-contract/schemas/widget-theme";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { resolvedMcpServerInfo } from "../json-rpc-envelope";
+import { toolResponseTimeoutMs } from "../tool-response-timeout";
 import type { McpResultCacheHint } from "@tedix/mcp-shared/transport";
 import { createMcpLogger } from "../log";
 import { type ApiClient, getApiClient } from "../lib/api-client";
@@ -944,7 +945,9 @@ export async function buildMcpServer(
 	loadDiscoveryTool?: ServerContext["loadDiscoveryTool"],
 	codeModeCatalogComplete = false,
 	personalAgentSession?: ServerContext["personalAgentSession"],
-): Promise<McpServer> {
+): Promise<
+	McpServer & { toolResponseTimeoutMs: (name: string) => number | undefined }
+> {
 	const startTime = Date.now();
 	// Full schemas from earlier gateway calls can exhaust the isolate while
 	// importing Code Mode beside this request's compact catalog.
@@ -1206,5 +1209,12 @@ export async function buildMcpServer(
 		durationMs: Date.now() - startTime,
 	});
 
-	return server;
+	return Object.assign(server, {
+		toolResponseTimeoutMs: (name: string) =>
+			toolResponseTimeoutMs(
+				name,
+				serverCtx.loadedTools.get(name)?.config,
+				cachedData.metadata?.mcpConfig,
+			),
+	});
 }

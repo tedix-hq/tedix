@@ -60,7 +60,6 @@ import {
 } from "./mcp/server-factory";
 import { sidebarAppToolMeta } from "./mcp/sidebar-app";
 import type { ResolvedApp } from "./resolution";
-import { toolResponseTimeoutMs } from "./tool-response-timeout";
 
 export function resolveMcpResponseOrigin(
 	request: Request,
@@ -401,12 +400,7 @@ export async function mountMcpRequest({
 		callerIdentity,
 	);
 	const response = await mountMcp(server, request, {
-		toolResponseTimeoutMs: (name) =>
-			toolResponseTimeoutMs(
-				name,
-				cachedData.tools,
-				resolvedApp.metadata?.mcpConfig,
-			),
+		toolResponseTimeoutMs: server.toolResponseTimeoutMs,
 		route: "/mcp",
 		cors: { origin: responseOrigin },
 		// SEP-2549: explicit list-surface freshness hints mirroring the cache

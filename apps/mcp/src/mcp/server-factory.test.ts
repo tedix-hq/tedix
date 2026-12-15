@@ -40,6 +40,7 @@ vi.mock("./code-run-admission", () => ({
 
 vi.mock("../lib/api-client", () => ({ getApiClient }));
 
+import { mountMcp } from "@tedix/mcp-shared/transport";
 import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
 import {
 	buildMcpServer,
@@ -49,6 +50,8 @@ import {
 	getAppContext,
 } from "./server-factory";
 import { __resetSkillSnapshotCache } from "./skill-snapshot-cache";
+// Load the tool registration graph during collection, before timing any calls.
+import "./widget-tool-registration";
 
 // registerAppSkills now caches its D1 snapshot in module-global L1/L2 keyed by
 // (app, org, tedi, guidance, deploy fingerprint). These tests reuse one app
@@ -265,6 +268,93 @@ function catalogRow(
 		...overrides,
 	} as import("./server-context").AppTool;
 }
+
+it.each([
+	[undefined, 120_000],
+	[75_000, 120_000],
+	[140_000, 140_000],
+])(
+	"uses the effective direct RPC deadline with configured timeout %s",
+	async (timeout, deadline) => {
+		const cached = createCachedData();
+		const toolId = "fixture__wake_tedi";
+		cached.tools = [
+			catalogRow({
+				toolId,
+				inputSchema: { type: "object", properties: {} },
+				config: { _discoveryShard: true },
+			}),
+		];
+		const server = await buildMcpServer(
+			cached,
+			{ authType: "service" },
+			createEnv(),
+			createExecutionContext(),
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			toolId,
+			undefined,
+			undefined,
+			undefined,
+			false,
+			async (row) => ({
+				...row,
+				config: {
+					endpoint: "tedis/wake",
+					...(timeout === undefined ? {} : { timeout }),
+				},
+			}),
+		);
+
+		// Isolate the transport clock from RPC execution and authorization.
+		const slowTool = "fixture_slow_response";
+		const started = Promise.withResolvers<void>();
+		server.registerTool(slowTool, {}, async () => {
+			const completed = new Promise<void>((resolve) =>
+				setTimeout(resolve, deadline - 1),
+			);
+			started.resolve();
+			await completed;
+			return { content: [{ type: "text", text: "completed" }] };
+		});
+		vi.useFakeTimers();
+		try {
+			const response = mountMcp(
+				server,
+				new Request("https://mcp.test/mcp", {
+					method: "POST",
+					headers: {
+						Accept: "application/json, text/event-stream",
+						"Content-Type": "application/json",
+					},
+					body: JSON.stringify({
+						jsonrpc: "2.0",
+						id: 1,
+						method: "tools/call",
+						params: { name: slowTool, arguments: {} },
+					}),
+				}),
+				{ toolResponseTimeoutMs: () => server.toolResponseTimeoutMs(toolId) },
+			);
+			await started.promise;
+			await vi.advanceTimersByTimeAsync(deadline);
+			const stream = await (await response).text();
+			const message = stream
+				.split("\n")
+				.find((line) => line.startsWith("data: "));
+			expect(
+				JSON.parse(message?.slice("data: ".length) ?? "null"),
+			).toMatchObject({
+				id: 1,
+				result: { content: [{ type: "text", text: "completed" }] },
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	},
+);
 
 it("defers shard-backed skill enrichment until code calls discovery", async () => {
 	const cached = createCachedData();
