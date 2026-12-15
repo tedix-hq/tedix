@@ -148,7 +148,8 @@ import {
 import { RunnerToolChoice } from "./runner-placement";
 import { RunnerOffers } from "./runner-offers";
 import { RunnerLeases, leaseWritesStopped } from "./runner-leases";
-import { RunnerSettlement, settlementKey } from "./runner-settlement";
+import { RunnerSettlement } from "./runner-settlement";
+import { settlementKey } from "./runner-settlement-helpers";
 import {
 	RunnerAdmission,
 	WorkRevisedDuringPreparationError,
