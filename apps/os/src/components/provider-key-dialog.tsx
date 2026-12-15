@@ -154,8 +154,8 @@ export function ProviderKeyDialog({
 					</DialogTitle>
 					<DialogDescription>
 						Tedix stores the key encrypted and shows only its last four
-						characters. Saving runs one short test call through Tedix's AI
-						Gateway. The vendor bills these calls to you; Tedix adds no fee.
+						characters. Saving runs one short test call straight to the vendor.
+						The vendor bills these calls to you; Tedix adds no fee.
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -288,8 +288,7 @@ export function ProviderKeyDialog({
 					)}
 					{activeVendor === "workers-ai" && (
 						<Text role="caption" tone="secondary">
-							Tedix tests this key now. Chat does not route through{" "}
-							{API_KEY_VENDOR_LABELS[activeVendor]} keys yet.
+							Chat uses this key for @cf/ models.
 						</Text>
 					)}
 					{result && (
