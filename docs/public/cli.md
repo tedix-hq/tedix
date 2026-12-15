@@ -640,8 +640,10 @@ tedix work settle <id> --outcome succeeded --note "Fixed the link" --commit <sha
 - `start` begins an Attempt, which is one try at the Work. Add `--worktree` to
   work in a separate Git checkout.
 - `settle` ends your Attempt and records how it went. `--outcome` is one of
-  `succeeded`, `landed_unverified`, `waiting_on_user`, `failed`, `cancelled`
-  or `expired`. For coding Work, add `--commit <sha>` once for each commit.
+  `succeeded`, `landed_unverified`, `waiting_on_user`, `failed`, `rejected`,
+  `cancelled` or `expired`. `rejected` means the run finished but its result
+  was not accepted; `failed` means the run itself broke.
+  For coding Work, add `--commit <sha>` once for each commit.
 
 Two more verbs close an item without an Attempt:
 
