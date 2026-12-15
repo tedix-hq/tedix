@@ -29,6 +29,12 @@ const STATE_LOG_EVENTS = new Set([
 	"admission-rechecked",
 	"scheduler-admission-held",
 ]);
+/**
+ * Skips of a Work revision are logged once per reason: the Work must change
+ * before the runner's answer can. Repeating them hourly put several hundred
+ * skips an hour into the logs of a board with a few hundred items.
+ */
+const LOGGED_SKIPS_CAP = 8192;
 
 export class RunnerLog {
 	constructor(
@@ -42,6 +48,8 @@ export class RunnerLog {
 	readonly idleItems = new Map<string, ReturnType<typeof idleReason>>();
 	/** The reason and time of each item's last written state log. */
 	private loggedStates = new Map<string, { reason: string; at: number }>();
+	/** Item, Work revision and reason of each skip already in the log. */
+	private loggedSkips = new Set<string>();
 	/** Last Attempt logged as admitted per item, so a re-poll logs it once. */
 	private admittedAttempts = new Map<string, string>();
 	private throughput?: RunnerThroughput;
@@ -67,9 +75,15 @@ export class RunnerLog {
 		);
 	}
 
-	/** Carry the one-hour log limit through a dispatcher restart. */
+	private rememberSkip(key: string) {
+		this.loggedSkips.delete(key);
+		this.loggedSkips.add(key);
+		if (this.loggedSkips.size > LOGGED_SKIPS_CAP)
+			this.loggedSkips.delete(this.loggedSkips.values().next().value!);
+	}
+
+	/** Carry logged revision skips through a dispatcher restart. */
 	private restoreRecentSkipLogs() {
-		const cutoff = Date.now() - STATE_LOG_REPEAT_MS;
 		for (const file of ["dispatcher.log.1", "dispatcher.log"]) {
 			let contents: string;
 			try {
@@ -86,16 +100,10 @@ export class RunnerLog {
 						row.event !== "skipped" ||
 						typeof row.itemId !== "string" ||
 						typeof row.workVersion !== "number" ||
-						typeof row.reason !== "string" ||
-						typeof row.at !== "string"
+						typeof row.reason !== "string"
 					)
 						continue;
-					const at = Date.parse(row.at);
-					if (at > cutoff)
-						this.loggedStates.set(`skipped:${row.itemId}:${row.workVersion}`, {
-							reason: row.reason,
-							at,
-						});
+					this.rememberSkip(skipKey(row.itemId, row.workVersion, row.reason));
 				} catch {
 					// A partial line must not prevent the dispatcher from starting.
 				}
@@ -140,9 +148,12 @@ export class RunnerLog {
 		}
 		if (event === "skipped-or-failed" && !itemId && reason)
 			this.admissionErrors.set("runner", reason);
-		// Idle reporting still sees every skip. A reason change is only
-		// a new log event for states that are not tied to a Work revision.
-		if (reason && STATE_LOG_EVENTS.has(event)) {
+		// Idle reporting still sees every skip.
+		if (event === "skipped" && itemId && reason && workVersion !== undefined) {
+			const key = skipKey(itemId, workVersion, reason);
+			if (this.loggedSkips.has(key)) return;
+			this.rememberSkip(key);
+		} else if (reason && STATE_LOG_EVENTS.has(event)) {
 			const key = [event, itemId, workVersion]
 				.filter((part) => part !== undefined)
 				.join(":");
@@ -198,4 +209,8 @@ export class RunnerLog {
 		this.passAdmissions = 0;
 		this.admissionErrors.clear();
 	}
+}
+
+function skipKey(itemId: string, workVersion: number, reason: string) {
+	return JSON.stringify([itemId, workVersion, reason]);
 }

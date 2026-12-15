@@ -260,6 +260,13 @@ export function leaseMayBeLive(attempt: unknown): boolean {
 	return !Number.isFinite(expiry) || expiry > Date.now();
 }
 
+/**
+ * Work of another project that names no repository: that project's runner
+ * takes it, so a project runner skips it without logging it on every pass.
+ */
+export const OUTSIDE_RUNNER_PROJECT =
+	"Work outside the runner project must name a matching repository";
+
 export function revisionDispatchSkip(
 	item: DispatchItem,
 	executor: ServeOptions["executor"],
@@ -278,7 +285,7 @@ export function revisionDispatchSkip(
 	if (required && required !== repository)
 		return `Work requires the ${required} repository`;
 	if (project && item.projectId !== project && !required)
-		return "Work outside the runner project must name a matching repository";
+		return OUTSIDE_RUNNER_PROJECT;
 	if (coordinated) {
 		const skip = coordinatorSkip(item);
 		if (skip) return skip;

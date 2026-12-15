@@ -199,9 +199,11 @@ is an error. Each runner writes stderr to `~/.tedix/dev.tedix.lane-serve.<id>.lo
 and stdout to the adjacent `.log.stdout` file. When a signal stops the runner,
 `tedix status` and `tedix host-agent runners` show the signal and the last
 stderr line. When a log passes 8 MB, the host agent keeps the newest lines
-and marks where it dropped older ones. An unchanged skip or wait reason is
-logged once an hour instead of on every check, so a busy board's log stays
-small; a changed reason is logged right away.
+and marks where it dropped older ones. A runner logs why it skips a version
+of a task once, even across restarts; it logs again only when the reason
+or the task changes. It does not log another project's tasks that name no
+repository, since that project's runner takes them. An unchanged wait reason
+is logged once an hour, so a busy board's log stays small.
 
 The host agent checks `latest.json` once an hour, even across restarts.
 It downloads, verifies and installs the newest stable release if it is newer

@@ -39,6 +39,7 @@ import {
 	dispatchSkip,
 	liveDispatchSkip,
 	OWNER_HOLD,
+	OUTSIDE_RUNNER_PROJECT,
 	cancelledWithoutVerdict,
 } from "./lane-dispatch-skips";
 import { alive } from "./lane-worktree";
@@ -290,7 +291,8 @@ export async function admitListedWork(
 				}
 				if (reason) {
 					observeSkip(current, reason);
-					host.logSkipped(current, reason);
+					if (reason !== OUTSIDE_RUNNER_PROJECT)
+						host.logSkipped(current, reason);
 					await host.requestDelegation(current, reason);
 					continue;
 				}
