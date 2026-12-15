@@ -1053,15 +1053,39 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			}),
 		).rejects.toThrow(/verified commit/);
 		expect(modelCalls).toBe(1);
-		await expect(
-			parent.onCompactSession({
-				sessionKey: "history",
-				operationId: uncertain,
-			}),
-		).rejects.toThrow(/already dispatched/);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const warned = () => warn.mock.calls.map(([line]) => line.event);
+		// The branch is unchanged, so a retry cannot settle it: report, do not throw.
+		await parent.onCompactSession({
+			sessionKey: "history",
+			operationId: uncertain,
+		});
+		expect(warned()).toEqual([
+			"tedi.runtime.compaction_reconciliation_required",
+		]);
 		expect(modelCalls).toBe(1);
 		expect(adapter.gate.claim(uncertain)?.status).toBe("running");
-		for (const known of ["empty-reply", "moved-on"])
+		// Once the branch moves on, the interrupted pass can never commit.
+		parent.sessionRepo.appendTurn({
+			sessionKey: "history",
+			role: "assistant",
+			content: "next answer",
+			ts: 6,
+		});
+		await parent.onCompactSession({
+			sessionKey: "history",
+			operationId: uncertain,
+		});
+		expect(modelCalls).toBe(1);
+		expect(adapter.gate.claim(uncertain)?.status).toBe("completed");
+		expect(
+			state.storage.kv.get<{ stage: string; result: unknown }>(
+				`runtime-compaction:${uncertain}`,
+			),
+		).toMatchObject({ stage: "completed", result: null });
+		warn.mockClear();
+		const knownOutcomes = ["empty-reply", "moved-on", "moved-during-receipt"];
+		for (const known of knownOutcomes)
 			for (let n = 0; n < 4; n++)
 				parent.sessionRepo.appendTurn({
 					sessionKey: known,
@@ -1070,10 +1094,11 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 					ts: n + 1,
 				});
 		let knownCalls = 0;
-		for (const known of ["empty-reply", "moved-on"]) {
+		for (const known of knownOutcomes) {
 			const operation = await parent.prepareCompaction(known, {
 				keepRecentTokens: 0,
 			});
+			const payload = { sessionKey: known, operationId: operation };
 			parent.summarizeAdmittedCompaction = async (
 				..._args: [
 					unknown,
@@ -1096,11 +1121,24 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 				});
 				return "summary of an older branch";
 			};
-			// The provider answered, so the pass has no unknown result to reconcile.
-			await parent.onCompactSession({
-				sessionKey: known,
-				operationId: operation,
+			const hashReceipt = parent.runtimeReceiptHash.bind(parent);
+			const hash = vi.spyOn(parent, "runtimeReceiptHash");
+			hash.mockImplementation(async (value) => {
+				if (
+					known === "moved-during-receipt" &&
+					value === "summary of an older branch"
+				) {
+					// Deliver a second callback before the first can store its receipt.
+					await parent.onCompactSession(payload);
+					expect(adapter.gate.claim(operation)?.status).toBe("completed");
+				}
+				return hashReceipt(value);
 			});
+			try {
+				await parent.onCompactSession(payload);
+			} finally {
+				hash.mockRestore();
+			}
 			expect(adapter.gate.claim(operation)?.status).toBe("completed");
 			expect(
 				parent.sessionRepo
@@ -1108,7 +1146,10 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 					.some((entry: { type: string }) => entry.type === "compaction"),
 			).toBe(false);
 		}
-		expect(knownCalls).toBe(2);
+		expect(knownCalls).toBe(3);
+		// Only the empty reply is a failure; a branch that moved on is expected.
+		expect(warned()).toEqual(["tedi.runtime.compaction_failed"]);
+		warn.mockRestore();
 		for (let n = 0; n < 4; n++)
 			parent.sessionRepo.appendTurn({
 				sessionKey: "race",

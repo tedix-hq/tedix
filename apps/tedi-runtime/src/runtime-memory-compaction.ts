@@ -15,6 +15,14 @@ import { logTediRuntimeFailure } from "./runtime-failure-log";
 import type { RuntimeMemoryHost } from "./runtime-memory";
 
 /**
+ * The journal cannot prove that a running pass is safe to settle.
+ * Retrying immediately cannot resolve the uncertainty.
+ */
+export class CompactionReconciliationError extends Error {
+	override name = "CompactionReconciliationError";
+}
+
+/**
  * Per-session compaction callback (queued, retried). Runs AFTER the assistant
  * turn is committed so the just-appended turns are part of the window. The DO
  * has no `waitUntil`, so compaction goes through the same durable
@@ -37,7 +45,20 @@ export async function onCompactSession(
 ): Promise<void> {
 	if (typeof payload.operationId !== "string")
 		throw new Error("Compaction callback lacks accepted operation");
-	await this.runCompaction(payload.sessionKey, undefined, payload.operationId);
+	try {
+		await this.runCompaction(
+			payload.sessionKey,
+			undefined,
+			payload.operationId,
+		);
+	} catch (error) {
+		// Report it once; a queue retry would throw the same error again.
+		if (!(error instanceof CompactionReconciliationError)) throw error;
+		logTediRuntimeFailure(
+			"tedi.runtime.compaction_reconciliation_required",
+			error,
+		);
+	}
 }
 
 export async function prepareCompaction(
@@ -186,19 +207,23 @@ export async function runCompaction(
 			branchFingerprint(this.sessionRepo.getBranch(sessionKey)),
 		) !== expectedSource;
 	const admission = this.runtimeAdmission();
-	await admission?.assertOriginalClaim({
+	const accepted = await admission?.assertOriginalClaim({
 		runId: operationId,
 		sessionKey,
 		input: original.input,
 	});
-	const finish = async (result: CompactionResult | null) => {
-		const receipt = this.ctx.storage.kv.get<Journal>(key);
-		if (
-			!receipt ||
-			receipt.stage !== "completed" ||
-			JSON.stringify(receipt.input) !== JSON.stringify(original.input)
-		)
+	const originalInput = JSON.stringify(original.input);
+	const readJournal = () => {
+		const current = this.ctx.storage.kv.get<Journal>(key);
+		if (!current || JSON.stringify(current.input) !== originalInput)
+			throw new Error("Compaction journal changed");
+		return current;
+	};
+	const finish = async () => {
+		const receipt = readJournal();
+		if (receipt.stage !== "completed")
 			throw new Error("Compaction terminal receipt missing");
+		const result = receipt.result ?? null;
 		await this.completeRuntimeTurn(operationId, operationId, {
 			inputHash: await this.runtimeReceiptHash(original.input),
 			result,
@@ -206,23 +231,36 @@ export async function runCompaction(
 		});
 		return result;
 	};
-	if (original.stage === "completed") return finish(original.result ?? null);
-	await admission?.assertAcceptedTurn({
-		runId: operationId,
-		sessionKey,
-		input: original.input,
-	});
-	this.ctx.storage.transactionSync(() => {
-		const current = this.ctx.storage.kv.get<Journal>(key);
-		if (
-			!current ||
-			current.stage !== "accepted" ||
-			JSON.stringify(current.input) !== JSON.stringify(original.input)
-		)
-			throw new Error("Compaction already dispatched; reconciliation required");
+	const shouldDispatch = this.ctx.storage.transactionSync(() => {
+		const current = readJournal();
+		if (current.stage === "completed") return false;
+		admission?.assertAcceptedTurnSync({
+			runId: operationId,
+			expected: accepted,
+		});
+		if (current.stage === "running") {
+			// A compaction marker requires a model receipt. When the source has
+			// moved and there is no receipt, this pass has no marker to preserve
+			// and can no longer write one.
+			if (current.modelReceipt === undefined && sourceChanged()) {
+				this.ctx.storage.kv.put(key, {
+					...current,
+					stage: "completed",
+					result: null,
+				});
+				return false;
+			}
+			throw new CompactionReconciliationError(
+				"Compaction already dispatched; reconciliation required",
+			);
+		}
+		if (current.stage !== "accepted")
+			throw new Error("Compaction journal changed");
 		if (sourceChanged()) throw new Error("Compaction source branch changed");
 		this.ctx.storage.kv.put(key, { ...current, stage: "running" });
+		return true;
 	});
+	if (!shouldDispatch) return finish();
 	let modelCalled = false;
 	let dispatchReady = false;
 	// The provider answered, so nothing about its result is unknown: the pass
@@ -230,6 +268,7 @@ export async function runCompaction(
 	// settled as not compacted instead of failing every retry.
 	let providerReturned = false;
 	let knownNoCommit = false;
+	let branchMoved = false;
 	let summarizerFailure: unknown;
 	let compactionFailure: unknown;
 	const result = await this.sessionRepo.compactSession(
@@ -273,23 +312,19 @@ export async function runCompaction(
 				);
 			}
 			dispatchReady = true;
-			const current = this.ctx.storage.kv.get<Journal>(key);
-			if (
-				!current ||
-				current.stage !== "running" ||
-				JSON.stringify(current.input) !== JSON.stringify(original.input)
-			)
+			const modelReceipt = {
+				summaryHash: await this.runtimeReceiptHash(summary),
+				entriesHash: await this.runtimeReceiptHash({
+					entries,
+					previousSummary: previousSummary ?? null,
+				}),
+			};
+			// A retry may have settled this pass while the hashes were pending.
+			const current = readJournal();
+			if (current.stage === "completed") return null;
+			if (current.stage !== "running")
 				throw new Error("Compaction dispatched journal changed");
-			this.ctx.storage.kv.put(key, {
-				...current,
-				modelReceipt: {
-					summaryHash: await this.runtimeReceiptHash(summary),
-					entriesHash: await this.runtimeReceiptHash({
-						entries,
-						previousSummary: previousSummary ?? null,
-					}),
-				},
-			});
+			this.ctx.storage.kv.put(key, { ...current, modelReceipt });
 			await admission?.assertAcceptedTurn({
 				runId: operationId,
 				sessionKey,
@@ -297,7 +332,7 @@ export async function runCompaction(
 			});
 			if (sourceChanged()) {
 				knownNoCommit = true;
-				compactionFailure = new Error("Compaction source branch changed");
+				branchMoved = true;
 				throw new Error("Compaction source branch changed before commit");
 			}
 			return summary;
@@ -313,6 +348,7 @@ export async function runCompaction(
 				resolveMaxAiRequestBytes(this.env.TEDI_MAX_AI_REQUEST_BYTES) - 8192,
 		},
 	);
+	if (readJournal().stage === "completed") return finish();
 	// A summarizer that failed before its dispatch guard first passed never
 	// reserved billing or reached a provider, so the pass is a plain skip.
 	// Leaving it running would fail every retry as already dispatched.
@@ -321,25 +357,23 @@ export async function runCompaction(
 		modelCalled = false;
 	}
 	if (modelCalled && !result?.compacted) {
-		logTediRuntimeFailure(
-			"tedi.runtime.compaction_failed",
-			summarizerFailure ?? compactionFailure,
-		);
+		// A branch that moved on while the provider answered is an expected skip.
+		if (!branchMoved)
+			logTediRuntimeFailure(
+				"tedi.runtime.compaction_failed",
+				summarizerFailure ?? compactionFailure,
+			);
 		if (!knownNoCommit)
 			throw new Error(
 				"Compaction dispatched without verified commit; reconciliation required",
 			);
 	}
 	const settle = async () => {
-		const current = this.ctx.storage.kv.get<Journal>(key);
-		if (
-			!current ||
-			current.stage !== "running" ||
-			JSON.stringify(current.input) !== JSON.stringify(original.input)
-		)
+		const current = readJournal();
+		if (current.stage !== "running")
 			throw new Error("Compaction dispatched journal changed");
 		this.ctx.storage.kv.put(key, { ...current, stage: "completed", result });
-		return finish(result);
+		return finish();
 	};
 	if (!result?.compacted) return settle();
 

@@ -30,6 +30,7 @@ type RuntimeFailureEvent =
 	| "tedi.runtime.workflow_dispatch_record_failed"
 	| "tedi.runtime.workflow_watchdog_schedule_failed"
 	| "tedi.runtime.compaction_failed"
+	| "tedi.runtime.compaction_reconciliation_required"
 	| "tedi.runtime.compaction_ledger_emit_failed"
 	| "tedi.runtime.compaction_queue_failed"
 	| "tedi.runtime.stream_ledger_mirror_queue_failed"
@@ -126,6 +127,7 @@ const SAFE_FAILURE_PHRASES = [
 /** Error class names this runtime or the platform assigns; never caller text. */
 const SAFE_FAILURE_NAMES: ReadonlySet<string> = new Set([
 	"PiAccountingError",
+	"CompactionReconciliationError",
 	"BillingAdmissionError",
 	"AiRequestTooLargeError",
 	"TimeoutError",
