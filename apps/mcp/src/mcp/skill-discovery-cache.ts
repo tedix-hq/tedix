@@ -1,5 +1,6 @@
 import type { ApiClient } from "../lib/api-client";
 import { setBoundedExpiringCacheEntry } from "../lib/bounded-cache";
+import { createMcpLogger } from "../log";
 import {
 	CACHE_TIER_BUDGET_MS,
 	withCacheReadBudget,
@@ -7,7 +8,9 @@ import {
 } from "../lib/step-budget";
 
 type SkillPage = Awaited<ReturnType<ApiClient["skills"]["listByOrg"]>>;
+const log = createMcpLogger("mcp.skill_discovery_cache");
 const TTL_MS = 60_000;
+const LOAD_BUDGET_MS = 2_500;
 const GENERATION_TTL_MS = 5_000;
 const MAX_ORGS = 300;
 const entries = new Map<
@@ -67,19 +70,32 @@ export async function getCachedOrgSkillDiscovery(input: {
 	ctx?: Pick<ExecutionContext, "waitUntil">;
 }): Promise<SkillPage> {
 	const load = () =>
-		input.apiClient.skills.listByOrg({
-			visibility: "org",
-			summary: true,
-			excludeDrafts: true,
-			limit: 200,
-		});
+		withStepBudget(
+			"skill_discovery_load",
+			LOAD_BUDGET_MS,
+			input.apiClient.skills.listByOrg({
+				visibility: "org",
+				summary: true,
+				excludeDrafts: true,
+				limit: 200,
+			}),
+			input.orgId,
+		);
 	// An unresolved identity must never populate a shared organization bucket.
 	if (!input.orgId) return load();
 	let generation: string;
 	try {
 		generation = await generationFor(input.env, input.orgId, input.ctx);
-	} catch {
-		// An unavailable invalidation fence cannot authorize a cache hit.
+	} catch (error) {
+		// An unavailable invalidation fence cannot authorize a cache hit. Log the
+		// class only: storage errors can echo keys or request details.
+		log.warn("Skill discovery generation unavailable", {
+			event: "skill_discovery.generation_unavailable",
+			organizationId: input.orgId,
+			errorClass:
+				error instanceof Error ? error.constructor.name : typeof error,
+			outcome: "unavailable",
+		});
 		return load();
 	}
 	const orgId = input.orgId;

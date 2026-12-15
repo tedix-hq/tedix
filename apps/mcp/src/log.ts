@@ -60,6 +60,8 @@ export type McpLogFields = {
 	status: number;
 	/** Response `Content-Type`, for diagnosing a non-JSON upstream. */
 	contentType: string;
+	/** Constructor name of a caught error, without its message or stack. */
+	errorClass: string;
 	/** Wall-clock duration of the operation. */
 	durationMs: number;
 	/** Time for the R2 epoch lookup to return metadata or report a miss. */

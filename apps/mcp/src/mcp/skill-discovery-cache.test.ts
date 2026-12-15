@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ApiClient } from "../lib/api-client";
+import { StepBudgetExceededError } from "../lib/step-budget";
 import {
 	getCachedOrgSkillDiscovery,
 	invalidateOrgSkillDiscovery,
@@ -34,7 +35,10 @@ function fixture() {
 		},
 	};
 }
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 
 it("coalesces concurrent discovery across requests, partitions organizations, and expires rows", async () => {
 	const { input, listByOrg, head, advance } = fixture();
@@ -72,4 +76,30 @@ it("reuses the written generation and refreshes discovery after a remote marker 
 	advance(5_001);
 	await getCachedOrgSkillDiscovery(input);
 	expect(listByOrg).toHaveBeenCalledTimes(3);
+});
+
+it("times out a discovery load that never settles and evicts it so the next call retries", async () => {
+	vi.useFakeTimers();
+	const { input, listByOrg } = fixture();
+	listByOrg.mockImplementationOnce(() => new Promise(() => {}));
+	const hung = expect(getCachedOrgSkillDiscovery(input)).rejects.toBeInstanceOf(
+		StepBudgetExceededError,
+	);
+	await vi.advanceTimersByTimeAsync(2_500);
+	await hung;
+	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(emptyPage);
+	expect(listByOrg).toHaveBeenCalledTimes(2);
+});
+
+it("logs one warning with the error class when the generation read fails", async () => {
+	const { input, listByOrg, head } = fixture();
+	head.mockRejectedValue(new TypeError("bucket unavailable: secret-key"));
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	await getCachedOrgSkillDiscovery(input);
+	expect(listByOrg).toHaveBeenCalledTimes(1);
+	expect(warn).toHaveBeenCalledTimes(1);
+	const line = JSON.stringify(warn.mock.calls[0]);
+	expect(line).toContain("skill_discovery.generation_unavailable");
+	expect(line).toContain("TypeError");
+	expect(line).not.toContain("secret-key");
 });
