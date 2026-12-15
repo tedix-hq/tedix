@@ -187,31 +187,25 @@ export function UsageTab({
 	);
 }
 
+const MAX_SPEND_LIMIT_USD = 10_000_000;
+
 export function SpendLimitDialog({
 	open,
 	onOpenChange,
+	providerId,
 	provider,
 	busy,
 	onSave,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	providerId: string | null;
 	provider: RunnerProvider | undefined;
 	busy: boolean;
 	onSave: (limitUsd: number | null) => void;
 }) {
-	const saved = provider?.monthlySpendLimitUsd;
-	const [limit, setLimit] = useState("");
-	const parsed = limit.trim() === "" ? null : Number(limit);
-	const valid = parsed === null || (Number.isFinite(parsed) && parsed > 0);
 	return (
-		<Dialog
-			open={open}
-			onOpenChange={(next) => {
-				if (next) setLimit(saved === undefined ? "" : String(saved));
-				onOpenChange(next);
-			}}
-		>
+		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent size="sm" showCloseButton>
 				<DialogHeader>
 					<DialogTitle>
@@ -222,52 +216,75 @@ export function SpendLimitDialog({
 						limit. Leave it empty for no limit.
 					</DialogDescription>
 				</DialogHeader>
-				<form
-					className="grid gap-4"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (valid) onSave(parsed);
-					}}
-				>
-					<label className="grid gap-1.5">
-						<Text role="label" weight="medium">
-							US dollars a month
-						</Text>
-						<Input
-							size="sm"
-							inputMode="decimal"
-							autoFocus
-							placeholder="No spend limit"
-							value={limit}
-							onChange={(event) => setLimit(event.target.value)}
-						/>
-						{!valid && (
-							<Text role="caption" tone="error">
-								Enter an amount above zero, or leave it empty.
-							</Text>
-						)}
-					</label>
-					<DialogFooter>
-						<Button
-							type="button"
-							size="sm"
-							variant="ghost"
-							onClick={() => onOpenChange(false)}
-						>
-							Cancel
-						</Button>
-						<Button
-							type="submit"
-							size="sm"
-							disabled={busy || !valid || (parsed ?? undefined) === saved}
-						>
-							{parsed === null && saved !== undefined
-								? "Remove limit"
-								: "Save limit"}
-						</Button>
-					</DialogFooter>
-				</form>
+				<SpendLimitForm
+					key={providerId}
+					saved={provider?.monthlySpendLimitUsd}
+					busy={busy}
+					onCancel={() => onOpenChange(false)}
+					onSave={onSave}
+				/>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+function SpendLimitForm({
+	saved,
+	busy,
+	onCancel,
+	onSave,
+}: {
+	saved: number | undefined;
+	busy: boolean;
+	onCancel: () => void;
+	onSave: (limitUsd: number | null) => void;
+}) {
+	const [limit, setLimit] = useState(saved === undefined ? "" : String(saved));
+	const parsed = limit.trim() === "" ? null : Number(limit);
+	const valid =
+		parsed === null ||
+		(Number.isFinite(parsed) && parsed > 0 && parsed <= MAX_SPEND_LIMIT_USD);
+	return (
+		<form
+			className="grid gap-4"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (valid && !busy && (parsed ?? undefined) !== saved) onSave(parsed);
+			}}
+		>
+			<label className="grid gap-1.5">
+				<Text role="label" weight="medium">
+					US dollars a month
+				</Text>
+				<Input
+					size="sm"
+					inputMode="decimal"
+					autoFocus
+					placeholder="No spend limit"
+					value={limit}
+					onChange={(event) => setLimit(event.target.value)}
+				/>
+				{!valid && (
+					<Text role="caption" tone="error">
+						Enter an amount above zero and up to{" "}
+						{formatCount(MAX_SPEND_LIMIT_USD)}, or leave it empty.
+					</Text>
+				)}
+			</label>
+			<DialogFooter>
+				<Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+					Cancel
+				</Button>
+				<Button
+					type="submit"
+					size="sm"
+					disabled={busy || !valid || (parsed ?? undefined) === saved}
+				>
+					{parsed === null && saved !== undefined
+						? "Remove limit"
+						: "Save limit"}
+				</Button>
+			</DialogFooter>
+		</form>
 	);
 }

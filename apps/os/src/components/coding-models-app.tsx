@@ -927,6 +927,7 @@ export function CodingModelsApp() {
 			<SpendLimitDialog
 				open={limitFor.open}
 				onOpenChange={(open) => setLimitFor((state) => ({ ...state, open }))}
+				providerId={limitFor.id}
 				provider={limitProvider}
 				busy={save.isPending}
 				onSave={(limit) => {

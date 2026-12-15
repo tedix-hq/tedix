@@ -598,3 +598,111 @@ it("switches to the replacement key and deletes the old secret when its test pas
 	expect(ref).toMatch(/^PROVIDER_[A-F0-9]{32}_KEY$/);
 	expect(secrets).toEqual([ref]);
 });
+
+it("opens the spend limit with the provider's own saved limit and caps the amount", async () => {
+	const provider = (name: string, limit: number) => ({
+		kind: "api_key" as const,
+		name,
+		enabled: true,
+		billing: "Your own key",
+		apiKey: {
+			vendor: "aws-bedrock" as const,
+			region: "us-east-1",
+			accountId: "111122223333",
+			secretRef: `${name.toUpperCase()}_KEY`,
+		},
+		monthlySpendLimitUsd: limit,
+		efforts: [],
+		models: { "us.amazon.nova-micro-v1:0": {} },
+	});
+	const policy: OrganizationRunnerPolicy = {
+		...platformRunnerPolicy,
+		providers: {
+			"key/aws-bedrock": provider("Alpha", 50),
+			"key/aws-bedrock-2": provider("Beta", 20),
+		},
+	};
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": { current: { revision: 1, policy } },
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"userSettings.getContext": {
+			organization: { id: "org-test" },
+			authority: { authType: "user", role: "admin" },
+		},
+		"routingMode.get": { canEdit: true },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"secrets.list": { data: [] },
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const get = async (selector: string, label?: string) =>
+		vi.waitFor(() => {
+			const element = [
+				...document.querySelectorAll<HTMLElement>(selector),
+			].find((node) => !label || node.textContent?.trim().startsWith(label));
+			expect(element).toBeDefined();
+			return element!;
+		});
+	const openLimit = async (name: string) => {
+		await act(async () =>
+			(await get(`button[aria-label="Actions for ${name}"]`)).click(),
+		);
+		await act(async () =>
+			(await get('[role="menuitem"]', "Set spend limit")).click(),
+		);
+		return get(
+			'[role="dialog"] input[inputmode="decimal"]',
+		) as Promise<HTMLInputElement>;
+	};
+	const closeLimit = async () => {
+		await act(async () => (await get("button", "Cancel")).click());
+		await vi.waitFor(() =>
+			expect(document.querySelector('[role="dialog"]')).toBeNull(),
+		);
+	};
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		const first = await openLimit("Alpha");
+		expect(first.value).toBe("50");
+		expect(
+			(await get('[role="dialog"] button[type="submit"]')).hasAttribute(
+				"disabled",
+			),
+		).toBe(true);
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(first, "10000001");
+			first.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+			"10,000,000",
+		);
+		expect(
+			(await get('[role="dialog"] button[type="submit"]')).hasAttribute(
+				"disabled",
+			),
+		).toBe(true);
+		await closeLimit();
+		expect((await openLimit("Beta")).value).toBe("20");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
