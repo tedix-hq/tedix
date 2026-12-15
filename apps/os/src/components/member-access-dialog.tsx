@@ -179,7 +179,7 @@ function MemberAccessDialogBody({
 									<section key={group}>
 										<Text
 											as="h3"
-											className="mb-1 uppercase tracking-wide"
+											className="mb-1"
 											role="caption"
 											tone="secondary"
 											weight="medium"

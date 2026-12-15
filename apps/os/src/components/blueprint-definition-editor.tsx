@@ -177,12 +177,7 @@ function draftValidationError(draft: DefinitionDraft): string | null {
 
 export function EditorLabel({ children }: { children: ReactNode }) {
 	return (
-		<Text
-			as="span"
-			className="text-kumo-subtle uppercase tracking-[0.8px]"
-			role="caption"
-			weight="semibold"
-		>
+		<Text as="span" className="text-kumo-subtle" role="label">
 			{children}
 		</Text>
 	);
