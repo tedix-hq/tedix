@@ -190,7 +190,7 @@ function isStreamStale(
  * Could the live tail legitimately be on a run OTHER than the probed one?
  *
  * The server's pump follows one run until its stream CLOSES and only then
- * advances to the run created after it (`session-root.ts` `#pump`), so an open
+ * advances to the run created after it (`subscription-cap.ts` `#pump`), so an open
  * run is still the one this connection is owed frames from and no second probe
  * can tell us anything. A missing receipt is treated as "unknown", not "open":
  * the extra probe is a page, a missed rollover is a permanently frozen UI.

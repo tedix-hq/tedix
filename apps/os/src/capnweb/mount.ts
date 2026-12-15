@@ -48,11 +48,8 @@ import {
 	serviceBindingFetch,
 } from "@tedix/api-client/internal";
 import { newWebSocketRpcSession } from "capnweb";
-import {
-	CAPN_REQUEST_ERROR_NAME,
-	CapnChatSession,
-	type CapnSessionEnv,
-} from "./session-root";
+import { CAPN_REQUEST_ERROR_NAME } from "./request-error";
+import { CapnChatSession, type CapnSessionEnv } from "./session-root";
 
 /**
  * Receiver-side deserialization limits. capnweb's defaults allow a 32 MiB

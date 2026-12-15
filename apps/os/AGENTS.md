@@ -122,7 +122,7 @@ Other properties worth preserving:
   no conversation id exists to bind yet. Do not reintroduce a second event or
   mutation pipeline.
 - **Conversation-scoped delivery.** The Cap'n pump follows every active run
-  independently (`session-root.ts`) plus ONE run-free lane keyed
+  independently (`capnweb/subscription-cap.ts`) plus ONE run-free lane keyed
   `CAPN_CONVERSATION_STREAM_ID` (`capnweb/contract.ts`): it polls
   `kernelRuntime/readConversationEvents` — durable events written with no
   `runId` (`conversation.updated` from rename/pin/archive/auto-title, plus the
