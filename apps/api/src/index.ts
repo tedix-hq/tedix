@@ -75,10 +75,11 @@ const loadApp = (): Promise<AppModule> => {
 	return appModule;
 };
 
-function tediReadTimingStart(method: string, pathname: string) {
+function firstCoreQueryTimingStart(method: string, pathname: string) {
 	return method === "POST" &&
 		(pathname === "/rpc/tedis/get" ||
-			pathname === "/rpc/tedis/listRuntimeMetaBySlugs")
+			pathname === "/rpc/tedis/listRuntimeMetaBySlugs" ||
+			pathname === "/rpc/cognitiveRuntime/recordEvent")
 		? Date.now()
 		: undefined;
 }
@@ -94,7 +95,10 @@ async function serveFetch(
 	ctx: ExecutionContext,
 ): Promise<Response> {
 	const { pathname } = new URL(request.url);
-	const firstQueryTimingStart = tediReadTimingStart(request.method, pathname);
+	const firstQueryTimingStart = firstCoreQueryTimingStart(
+		request.method,
+		pathname,
+	);
 	if (pathname === "/release-manifest.json") {
 		const headers = { "Cache-Control": "no-store" };
 		if (request.method !== "GET")
@@ -151,7 +155,8 @@ async function serveFetch(
 				env,
 				() => handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork)),
 				(promise) => ctx.waitUntil(promise),
-				// Tedi reads schedule background work only through the tracked context.
+				// Tedi reads and runtime events schedule background work only through the
+				// tracked context.
 				firstQueryTimingStart !== undefined ||
 					isWorkAttemptHeartbeat(request.method, pathname)
 					? 0
@@ -327,7 +332,7 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			request.method === "POST" && pathname === "/rpc/catalog/getBySlug";
 		const firstQueryTimingStart = catalogDetail
 			? Date.now()
-			: tediReadTimingStart(request.method, pathname);
+			: firstCoreQueryTimingStart(request.method, pathname);
 		if (
 			(request.method === "GET" && pathname === "/health") ||
 			pathname === "/release-manifest.json"
@@ -342,8 +347,8 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			this.env,
 			() => this.serveInternalFetch(request, ctx),
 			(promise) => this.ctx.waitUntil(promise),
-			// Catalog details and Tedi reads schedule background work only through
-			// the tracked context.
+			// Catalog details, Tedi reads and runtime events schedule background work
+			// only through the tracked context.
 			firstQueryTimingStart !== undefined ||
 				isWorkAttemptHeartbeat(request.method, pathname)
 				? 0

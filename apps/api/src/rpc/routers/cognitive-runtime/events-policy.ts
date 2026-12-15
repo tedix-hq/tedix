@@ -787,6 +787,7 @@ export async function insertRuntimeEvent(
 		runtimeMetadata?: Record<string, unknown>;
 		createdAt?: string;
 	},
+	timings?: { idempotencyReadMs: number; insertMs: number },
 ): Promise<TediRuntimeEvent> {
 	const createdAt = input.createdAt ?? nowIso();
 	const runtimeBackend = input.runtimeBackend ?? DEFAULT_RUNTIME_BACKEND;
@@ -799,12 +800,14 @@ export async function insertRuntimeEvent(
 	// Catch it here, at the single insert boundary, so the ledger never grows
 	// duplicate `message.completed` rows that corrupt analytics/replay/audit.
 	if (input.kind === "message.completed" && input.runId) {
+		const lookupStartedAt = Date.now();
 		const existing = await findRuntimeEventRow(context, {
 			conversationId: input.conversationId,
 			kind: "message.completed",
 			runId: input.runId,
 			tediId: input.tediId,
 		});
+		if (timings) timings.idempotencyReadMs += Date.now() - lookupStartedAt;
 		if (existing) return normalizeRuntimeEvent(existing);
 	}
 	// Dedup guard: only one row per (tediId, runId, kind) is allowed for the run
@@ -831,12 +834,14 @@ export async function insertRuntimeEvent(
 			input.kind === "run.failed" ||
 			input.kind === "run.canceled")
 	) {
+		const lookupStartedAt = Date.now();
 		const existing = await findRuntimeEventRow(context, {
 			conversationId: input.conversationId,
 			kind: input.kind,
 			runId: input.runId,
 			tediId: input.tediId,
 		});
+		if (timings) timings.idempotencyReadMs += Date.now() - lookupStartedAt;
 		if (existing) return normalizeRuntimeEvent(existing);
 	}
 	const event = buildTediRuntimeEvent({
@@ -858,6 +863,7 @@ export async function insertRuntimeEvent(
 		runtimeMetadata: input.runtimeMetadata,
 		createdAt,
 	});
+	const insertStartedAt = Date.now();
 	const inserted = await insertTediRuntimeEvent(context.db, {
 		id: event.id,
 		organizationId: input.organizationId,
@@ -886,6 +892,7 @@ export async function insertRuntimeEvent(
 				: undefined,
 		createdAt: event.createdAt,
 	});
+	if (timings) timings.insertMs += Date.now() - insertStartedAt;
 	if (inserted) {
 		await updateTediRuntimeActivity(context.db, input.tediId, createdAt, {
 			heartbeat: input.kind === "runtime.health_changed",
@@ -957,11 +964,13 @@ export async function insertRuntimeEvent(
 		}
 		return normalizeRuntimeEvent(inserted);
 	}
+	const lookupStartedAt = Date.now();
 	const existing = await getTediRuntimeEventById(
 		context.db,
 		{ organizationId: input.organizationId },
 		event.id,
 	);
+	if (timings) timings.idempotencyReadMs += Date.now() - lookupStartedAt;
 	if (existing) return normalizeRuntimeEvent(existing);
 	throw createError(
 		ErrorCodes.INTERNAL_SERVER_ERROR,

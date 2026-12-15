@@ -154,7 +154,7 @@ export async function withCoreStore<T>(
 			schedule(
 				(async () => {
 					const deadline = Date.now() + BACKGROUND_CLOSE_LIMIT_MS;
-					let settled = -1;
+					let settled = 0;
 					while (settled !== background.length && Date.now() < deadline) {
 						settled = background.length;
 						let timer: ReturnType<typeof setTimeout> | undefined;
@@ -175,9 +175,23 @@ export async function withCoreStore<T>(
 					}
 					notes.flush();
 					if (graceMs > 0) await sleep(graceMs);
-				})().finally(() => {
+				})().finally(async () => {
 					notes.flush();
-					return store.close();
+					const closeStartedAt = Date.now();
+					await store.close();
+					const closeMs = Date.now() - closeStartedAt;
+					const backgroundMs = closeStartedAt - finishedAt;
+					if (
+						firstQueryTimingStart !== undefined &&
+						backgroundMs + closeMs >= 150
+					) {
+						console.info({
+							event: "core_store_cleanup",
+							label: label ?? null,
+							backgroundMs,
+							closeMs,
+						});
+					}
 				}),
 			);
 		} else await store.close();

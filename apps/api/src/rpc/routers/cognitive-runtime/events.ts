@@ -95,7 +95,24 @@ export const listEventsRoute = authed.listEvents
 export const recordEventRoute = authed.recordEvent
 	.use(AUTHZ.tedisWrite)
 	.handler(async ({ context, input }) => {
+		const startedAt = Date.now();
 		const tedi = await requireTediAccess(context, input.tediId);
+		const accessMs = Date.now() - startedAt;
+		const timings = { idempotencyReadMs: 0, insertMs: 0 };
+		const finish = (event: ReturnType<typeof normalizeRuntimeEvent>) => {
+			const handlerMs = Date.now() - startedAt;
+			if (handlerMs >= 150) {
+				console.info({
+					event: "cognitive_runtime_record_event",
+					procedure: "cognitiveRuntime/recordEvent",
+					kind: input.kind,
+					handlerMs,
+					accessMs,
+					...timings,
+				});
+			}
+			return { event };
+		};
 		const createdAt = input.createdAt ?? nowIso();
 		const runtimeBackend = input.runtime?.backend ?? DEFAULT_RUNTIME_BACKEND;
 		const incomingPayload = nonNullRecord(input.payload);
@@ -148,6 +165,7 @@ export const recordEventRoute = authed.recordEvent
 					ErrorCodes.BAD_REQUEST,
 					"Malformed runtime artifact contribution receipt",
 				);
+			const lookupStartedAt = Date.now();
 			priorContributionEvent = input.id
 				? await getTediRuntimeEventById(
 						context.db,
@@ -158,6 +176,7 @@ export const recordEventRoute = authed.recordEvent
 						input.id,
 					)
 				: null;
+			timings.idempotencyReadMs += Date.now() - lookupStartedAt;
 			if (
 				priorContributionEvent &&
 				(priorContributionEvent.kind !== input.kind ||
@@ -219,11 +238,13 @@ export const recordEventRoute = authed.recordEvent
 			}
 		}
 		if (input.kind === "message.completed") {
+			const lookupStartedAt = Date.now();
 			const existingCompleted = await findCompletedMessageForRun(context, {
 				conversationId: input.conversationId,
 				runId: input.runId,
 				tediId: input.tediId,
 			});
+			timings.idempotencyReadMs += Date.now() - lookupStartedAt;
 			if (existingCompleted) {
 				const incomingPayload = nonNullRecord(input.payload) ?? {};
 				const incomingContent =
@@ -234,39 +255,43 @@ export const recordEventRoute = authed.recordEvent
 						incomingPayload.message,
 						incomingPayload.data,
 					) ?? "";
-				return {
-					event: await repairCompletedMessageContent(context, {
+				return finish(
+					await repairCompletedMessageContent(context, {
 						existing: existingCompleted,
 						content: incomingContent,
 						mode: "runtime-completed",
 						sourceEventId: input.id,
 						sourcePayload: incomingPayload,
 					}),
-				};
+				);
 			}
 		}
 		const event = priorContributionEvent
 			? normalizeRuntimeEvent(priorContributionEvent)
-			: await insertRuntimeEvent(context, {
-					id: input.id,
-					organizationId: tedi.organizationId,
-					tediId: input.tediId,
-					kind: input.kind,
-					conversationId: input.conversationId,
-					runId: input.runId,
-					messageId: input.messageId,
-					toolCallId: input.toolCallId,
-					approvalRequestId: input.approvalRequestId,
-					artifactId: input.artifactId,
-					sequence: input.sequence,
-					delta: input.delta,
-					payload: input.payload,
-					runtimeBackend,
-					runtimeExternalId: input.runtime?.externalId,
-					runtimeExternalUrl: input.runtime?.externalUrl,
-					runtimeMetadata: input.runtime?.metadata,
-					createdAt,
-				});
+			: await insertRuntimeEvent(
+					context,
+					{
+						id: input.id,
+						organizationId: tedi.organizationId,
+						tediId: input.tediId,
+						kind: input.kind,
+						conversationId: input.conversationId,
+						runId: input.runId,
+						messageId: input.messageId,
+						toolCallId: input.toolCallId,
+						approvalRequestId: input.approvalRequestId,
+						artifactId: input.artifactId,
+						sequence: input.sequence,
+						delta: input.delta,
+						payload: input.payload,
+						runtimeBackend,
+						runtimeExternalId: input.runtime?.externalId,
+						runtimeExternalUrl: input.runtime?.externalUrl,
+						runtimeMetadata: input.runtime?.metadata,
+						createdAt,
+					},
+					timings,
+				);
 		const eventPayload = nonNullRecord(event.payload);
 		const contribution = nonNullRecord(
 			eventPayload?.artifactContributionReceipt,
@@ -575,7 +600,5 @@ export const recordEventRoute = authed.recordEvent
 				);
 			}
 		}
-		return {
-			event,
-		};
+		return finish(event);
 	});

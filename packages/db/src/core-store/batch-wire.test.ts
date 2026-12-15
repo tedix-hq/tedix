@@ -111,7 +111,8 @@ it.skipIf(!connectionString)(
 				}
 			};
 		}
-		const proxy = createServer((client) => {
+		let holdPeerOpen = false;
+		const proxy = createServer({ allowHalfOpen: true }, (client) => {
 			const upstream = createConnection({
 				host: target.hostname.replaceAll(/[\[\]]/g, ""),
 				port: Number(target.port || 5432),
@@ -126,7 +127,10 @@ it.skipIf(!connectionString)(
 			}
 			client.on("data", decoder(frontend, true));
 			upstream.on("data", decoder(backend));
-			client.pipe(upstream).pipe(client);
+			client.pipe(upstream).pipe(client, { end: false });
+			upstream.on("end", () => {
+				if (!holdPeerOpen) client.end();
+			});
 		});
 		let core: Awaited<ReturnType<typeof createCoreStore>> | undefined;
 		try {
@@ -231,6 +235,21 @@ it.skipIf(!connectionString)(
 			expect(await db.select({ id: table.objectId }).from(table)).toEqual([
 				{ id: "first" },
 			]);
+
+			// A proxy that never replies to Terminate must not tie up cleanup
+			// once the transaction and its ReadyForQuery have completed.
+			holdPeerOpen = true;
+			let closed = false;
+			const closing = core.close().then(() => {
+				closed = true;
+			});
+			core = undefined;
+			try {
+				await vi.waitFor(() => expect(closed).toBe(true));
+			} finally {
+				for (const socket of sockets) socket.destroy();
+				await closing;
+			}
 		} finally {
 			await core?.close();
 			for (const socket of sockets) socket.destroy();

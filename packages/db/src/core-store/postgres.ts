@@ -188,6 +188,7 @@ export function createPostgresStore(
 	// sends them as one extended-protocol batch with one Sync (one implicit
 	// transaction), opened only when a request runs such a batch.
 	let batchSql: ReturnType<typeof postgres> | undefined;
+	let pendingBatches = 0;
 	const batchClient = () => {
 		if (batchSql) return batchSql;
 		batchSql = postgres(connectionString, {
@@ -245,29 +246,35 @@ export function createPostgresStore(
 			query.values();
 			return query;
 		});
-		const results = await sql.batch(queries).catch((error: unknown) => {
-			// postgres.js identifies the failed member of a pipelined batch.
-			const index = (error as { index?: number } | null)?.index;
-			const text = index === undefined ? undefined : statements[index]?.sql;
-			if (
-				isOwnStatementTimeout(
-					error,
-					statements.map((statement) => statement.sql),
+		pendingBatches++;
+		const results = await sql
+			.batch(queries)
+			.finally(() => {
+				pendingBatches--;
+			})
+			.catch((error: unknown) => {
+				// postgres.js identifies the failed member of a pipelined batch.
+				const index = (error as { index?: number } | null)?.index;
+				const text = index === undefined ? undefined : statements[index]?.sql;
+				if (
+					isOwnStatementTimeout(
+						error,
+						statements.map((statement) => statement.sql),
+					)
 				)
-			)
-				logQueryBudgetExceeded(
-					error,
-					"postgres.batch",
-					text,
-					d1InvocationLabel(),
-				);
-			else
-				logQueryFailure(error, "postgres.batch", {
-					text,
-					procedure: d1InvocationLabel(),
-				});
-			throw error;
-		});
+					logQueryBudgetExceeded(
+						error,
+						"postgres.batch",
+						text,
+						d1InvocationLabel(),
+					);
+				else
+					logQueryFailure(error, "postgres.batch", {
+						text,
+						procedure: d1InvocationLabel(),
+					});
+				throw error;
+			});
 		return results.map((result) => ({
 			rows: result as unknown as unknown[][],
 			count: result.count,
@@ -277,7 +284,13 @@ export function createPostgresStore(
 	return {
 		db: adaptPostgresClient(native, run),
 		close: async () => {
-			await Promise.all([client.end(), batchSql?.end()]);
+			// A completed batch has consumed ReadyForQuery. Closing its idle
+			// socket need not wait for the remote peer to acknowledge shutdown.
+			// Keep graceful draining if the scope closes during an active batch.
+			await Promise.all([
+				client.end(),
+				batchSql?.end(pendingBatches === 0 ? { timeout: 0 } : undefined),
+			]);
 		},
 		stats,
 	};
