@@ -1,7 +1,6 @@
 import type { LocalModelEnv } from "@tedix/api-contract/schemas/local-model";
 import {
 	findCatalogEntry,
-	offeredInChat,
 	type ModelOverride,
 } from "@tedix/api-contract/schemas/model-catalog";
 import type { ProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
@@ -133,8 +132,10 @@ export async function configuredKernelPlanningModel(
  * adaptive router, so results stay comparable) and have a kernel adapter that
  * calls tools for this organization. A pinned ref is a calibration choice: it
  * is admitted or refused, never replaced. Without a pin the organization's
- * background model is tried first, then models it pays for itself, then the
- * rest in catalog order. The platform fallback ladder is not used. Each call still passes billing admission, which
+ * background model is tried first, then every offered model. Both go through
+ * the organization's Providers sources in their order, including its own
+ * gateways, and follow its Tedix fallback policy. The platform fallback ladder
+ * is not used. Each call still passes billing admission, which
  * applies residency, the provider key and its monthly spend limit, and
  * records the execution row with its payer.
  */
@@ -151,38 +152,25 @@ export async function admitEvaluationModel(
 	]);
 	const providers = effectiveProviders(policy);
 	const catalog = organizationModelCatalog(config, providers, policy);
-	const scoped = {
-		...context,
-		source: "evaluation",
-		ownKeyVendors: organizationKeyVendors(providers),
-	};
-	const candidates = pinnedRef
-		? [pinnedRef]
-		: [
-				...(policy?.backgroundModelRef ? [policy.backgroundModelRef] : []),
-				...catalog.entries
-					.filter((entry) => entry.payer === "tenant")
-					.map((entry) => entry.ref),
-				...catalog.entries.map((entry) => entry.ref),
-			];
-	for (const ref of new Set(candidates)) {
-		const entry = findCatalogEntry(ref, catalog.entries);
-		if (
-			!entry ||
-			!offeredInChat(entry) ||
-			entry.governance.routingMode !== "fixed" ||
-			!servesBackgroundModel(policy, entry.provider)
-		)
-			continue;
-		const selected = selectKernelModel(
+	const scoped = { ...context, source: "evaluation" };
+	const background = policy?.backgroundModelRef;
+	const servable = catalog.entries.filter((entry) =>
+		servesBackgroundModel(policy, entry.provider),
+	);
+	// Each group goes through Providers, which owns source order, own
+	// gateways and the Tedix fallback policy.
+	const groups = pinnedRef
+		? [servable.filter((entry) => entry.ref === pinnedRef)]
+		: [servable.filter((entry) => entry.ref === background), servable];
+	for (const entries of groups) {
+		const [selected] = providerKernelModels(
 			env,
-			{ modelRef: ref },
 			scoped,
-			undefined,
 			catalog,
-			false,
+			entries,
+			policy,
 		);
-		if (selected) return { ...selected, modelRef: ref };
+		if (selected) return selected;
 	}
 	return null;
 }
