@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { observeD1, withD1Ledger } from "./slow-query";
 import { withTransientD1ReadRetry } from "./utils/d1-retry";
+import { logQueryFailure } from "./utils/query-failure";
 
 function fixture(duration = 1_001) {
 	let clock = 0;
@@ -71,6 +72,26 @@ describe("slow D1 observation", () => {
 				query: "SELECT missing WHERE id =",
 			}),
 		);
+	});
+
+	it("keeps quoted identifiers in a Postgres failure and logs its SQLSTATE", () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = Object.assign(
+			new Error('relation "work_items" does not exist'),
+			{ code: "42P01" },
+		);
+		logQueryFailure(error, "postgres.query", {
+			text: `select "id", "work_items"."title" from "work_items" where "id" = 'private-id' and "n" = 42`,
+		});
+		expect(log).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				query:
+					'select "id", "work_items"."title" from "work_items" where "id" =',
+				sqlState: "42P01",
+				dbCode: "42P01",
+			}),
+		);
+		expect(JSON.stringify(log.mock.calls)).not.toContain("private-id");
 	});
 
 	it.each(["all", "run", "raw", "first"] as const)(

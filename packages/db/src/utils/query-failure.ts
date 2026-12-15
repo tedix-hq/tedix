@@ -78,6 +78,7 @@ function diagnostics(error: unknown, timedOut: boolean) {
 				: undefined;
 			return {
 				sqlState: code,
+				dbCode: code,
 				dbMessage: safeMessage
 					? message.slice(0, 500)
 					: invalidInput
@@ -107,16 +108,21 @@ function diagnostics(error: unknown, timedOut: boolean) {
 	return d1 ?? { dbMessage: "Database error message omitted" };
 }
 
-// Stop before inline data or comments. Quoted tokens can be literals in
-// SQLite and can be malformed in the very queries we are trying to log.
-const SQL_VALUE_START = /--|\/\*|['"`\[]|\$(?:[a-z_]\w*)?\$|(?<!\$)\b\d|\.\d/i;
+// Keep plain double-quoted identifiers (Drizzle quotes every table and column)
+// and stop before inline data or comments. Any other quote, such as a string
+// literal or a malformed identifier, ends the shape.
+const SQL_VALUE_START =
+	/("[a-z_][\w$]{0,62}")|--|\/\*|['"`\[]|\$(?:[a-z_]\w*)?\$|(?<!\$)\b\d|\.\d/gi;
 
 function queryShape(text: string | undefined): string | undefined {
-	return text
-		?.split(SQL_VALUE_START, 1)[0]
-		?.replace(/\s+/g, " ")
-		.trim()
-		.slice(0, 200);
+	if (text === undefined) return undefined;
+	let end = text.length;
+	for (const match of text.matchAll(SQL_VALUE_START)) {
+		if (match[1]) continue;
+		end = match.index;
+		break;
+	}
+	return text.slice(0, end).replace(/\s+/g, " ").trim().slice(0, 200);
 }
 
 export function logQueryFailure(
