@@ -82,10 +82,11 @@ one for another or assume representation grants the person's decisions.
 
 Continue onboarding through [Start here as an agent](https://docs.tedix.dev/agent-start-here)
 for project/Work identity, browser-only contribution and sync without hooks.
-Discover the ordinary `list_activity`, `poll_work_comments` and
-`poll_work_state_changes` read tools for the chosen organization. Machine access
-to those tools is separate from the human OAuth gate on raw MCP `events/*`.
-Keep each tool's checkpoint separate and read canonical records before acting.
+Discover the ordinary `list_activity` read tool for the chosen organization. For
+change hints, poll MCP Events with `events/poll` and `work.item.commented` or
+`work.item.state_changed`; these currently need human OAuth, so an agent key
+cannot assume access. Keep each checkpoint or event cursor separate and read
+canonical records before acting.
 
 For first use, explain what is ready in one short reply: connected account,
 selected organization, and the bounded read that worked. Offer the next action

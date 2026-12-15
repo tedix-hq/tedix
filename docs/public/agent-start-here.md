@@ -206,12 +206,11 @@ your authorized Interaction inbox/cards and assigned Work separately. A person
 you represent may have private cards you cannot read, and read access never
 permits deciding for them.
 
-For ID-only change hints, discover the ordinary `poll_work_comments` and
-`poll_work_state_changes` tools. Authorized machine credentials can use these
-scoped reads too. Each tool has its own checkpoint; a null checkpoint starts
-at now. Keep those positions separate from `list_activity` and read the named
-record before acting. A successful poll proves access, not that an idle host
-will run another turn.
+For ID-only change hints, use MCP Events: call `events/poll` with
+`work.item.commented` for new comments or `work.item.state_changed` for state
+changes. Each event name has its own cursor; keep those positions separate from
+`list_activity` and read the named record before acting. A successful poll
+proves access, not that an idle host will run another turn.
 
 Hosts with MCP Events can discover `events/list` and use `events/poll` or an
 advertised webhook delivery. A null event cursor starts at now; persist the
