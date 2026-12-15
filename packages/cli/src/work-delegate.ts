@@ -22,7 +22,7 @@ import { boardCall } from "./work-native";
 import {
 	getWorkItem,
 	workParentArgs,
-	CREATE_EXCEPTION_CLASSES,
+	assertCreateSelectors,
 	expiresToIso,
 } from "./work-queries";
 import { fail, ok, truncate, itemsFromList } from "./work-render";
@@ -56,6 +56,7 @@ export async function workDelegate(
 		throw new Error(
 			'work delegate requires "<title>" --done-when "<what done looks like>" --via subagent|session',
 		);
+	assertCreateSelectors(ctx.work);
 	const to = ctx.work.to?.trim() || undefined;
 	const delegation = {
 		via,
@@ -117,10 +118,6 @@ export async function workDelegate(
 	let disposition = String(existing?.disposition ?? "proposed");
 	if (!id) {
 		const { objective, workClass } = ctx.work;
-		if (workClass && !CREATE_EXCEPTION_CLASSES.has(workClass))
-			throw new Error(
-				`--class must be one of maintenance|incident|hygiene, got "${workClass}"`,
-			);
 		const created = await boardCall(
 			ctx,
 			"work.create_work_items",

@@ -136,6 +136,36 @@ const CREATE_WORK_KINDS = new Set([
 ]);
 const CREATE_PRIORITIES = new Set(["urgent", "high", "normal", "low"]);
 
+/** Local checks shared by `work create` and `work delegate`, run before any board call. */
+export function assertCreateSelectors({
+	objective,
+	workClass,
+	kind,
+}: {
+	objective?: string;
+	workClass?: string;
+	kind?: string;
+}): void {
+	if (objective && workClass) {
+		throw new Error(
+			"pass either --objective (objective work) or --class (operational exception), not both",
+		);
+	}
+	if (objective && !isUuid(objective)) {
+		throw new Error("--objective requires an objective UUID");
+	}
+	if (workClass && !CREATE_EXCEPTION_CLASSES.has(workClass)) {
+		throw new Error(
+			`--class must be one of maintenance|incident|hygiene, got "${workClass}"`,
+		);
+	}
+	if (kind && !CREATE_WORK_KINDS.has(kind)) {
+		throw new Error(
+			`--kind must be one of ${[...CREATE_WORK_KINDS].join("|")}, got "${kind}"`,
+		);
+	}
+}
+
 /**
  * `--expires` accepts a relative duration (`45m`, `72h`, `7d`, `2w`) or an
  * absolute ISO datetime, normalized to the ISO instant the purpose gate stores.
@@ -289,32 +319,15 @@ export async function workCreate(
 				"operational exception (e.g. --class hygiene --expires 72h). The board rejects purposeless items.",
 		);
 	}
-	if (objective && workClass) {
-		throw new Error(
-			"pass either --objective (objective work) or --class (operational exception), not both",
-		);
-	}
-	if (objective && !isUuid(objective)) {
-		throw new Error("--objective requires an objective UUID");
-	}
+	assertCreateSelectors({ objective, workClass, kind });
 	let purposeExceptionExpiresAt: string | undefined;
 	if (workClass) {
-		if (!CREATE_EXCEPTION_CLASSES.has(workClass)) {
-			throw new Error(
-				`--class must be one of maintenance|incident|hygiene, got "${workClass}"`,
-			);
-		}
 		if (!expires?.trim()) {
 			throw new Error(
 				`--class ${workClass} requires --expires <duration|iso> (e.g. 72h, 7d) — operational exceptions are time-bounded`,
 			);
 		}
 		purposeExceptionExpiresAt = expiresToIso(expires);
-	}
-	if (kind && !CREATE_WORK_KINDS.has(kind)) {
-		throw new Error(
-			`--kind must be one of ${[...CREATE_WORK_KINDS].join("|")}, got "${kind}"`,
-		);
 	}
 	if (priority && !CREATE_PRIORITIES.has(priority)) {
 		throw new Error(
