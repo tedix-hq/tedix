@@ -1,8 +1,8 @@
 diff --git a/dist/db/d1.mjs b/dist/db/d1.mjs
-index 69694544dc..2e2e67715b 100644
+index 1972baa..89425d9 100644
 --- a/dist/db/d1.mjs
 +++ b/dist/db/d1.mjs
-@@ -499,7 +499,9 @@ async function executeCollectionDeletionGuard(config, input) {
+@@ -511,7 +511,9 @@ async function executeCollectionDeletionGuard(config, input) {
  	assertCollectionDeletionInput(input);
  	const binding = getBinding(config);
  	if (!binding) throw new EmDashConfigurationError(`D1 binding "${config.binding}" not found in environment.`, "BINDING_NOT_FOUND");
@@ -13,7 +13,7 @@ index 69694544dc..2e2e67715b 100644
  }
  async function executeFenceBatch(binding, input) {
  	const tableName = `ec_${input.collectionSlug}`;
-@@ -559,6 +561,36 @@ async function executeFenceBatch(binding, input) {
+@@ -571,6 +573,36 @@ async function executeFenceBatch(binding, input) {
  	const diagnosticRow = observed?.results[0];
  	return diagnosticRow && "outcome" in diagnosticRow && diagnosticRow.outcome === "has_content" ? { outcome: "has_content" } : { outcome: "stale" };
  }
@@ -51,10 +51,10 @@ index 69694544dc..2e2e67715b 100644
  	const contentTable = `ec_${input.collectionSlug}`;
  	const ftsTable = `_emdash_fts_${input.collectionSlug}`;
 diff --git a/dist/db/do-sql.mjs b/dist/db/do-sql.mjs
-index 90f51eca72..df3c35c3d5 100644
+index e6c80b4..8edc3c6 100644
 --- a/dist/db/do-sql.mjs
 +++ b/dist/db/do-sql.mjs
-@@ -491,7 +491,7 @@ var EmDashDB = class extends DurableObject {
+@@ -495,7 +495,7 @@ var EmDashDB = class extends DurableObject {
  		if (this.#isReplica) return this.#primaryStub.executeCollectionDeletionGuard(input);
  		assertCollectionDeletionInput(input);
  		return this.ctx.storage.transactionSync(() => {
@@ -63,7 +63,7 @@ index 90f51eca72..df3c35c3d5 100644
  			if (this.ctx.storage.sql.exec(`SELECT collection_id
  				 FROM _emdash_media_usage_collection_deletions
  				 WHERE collection_id = ?
-@@ -519,6 +519,23 @@ var EmDashDB = class extends DurableObject {
+@@ -523,6 +523,23 @@ var EmDashDB = class extends DurableObject {
  					   )`, input.collectionSlug, input.collectionId, input.collectionId, input.collectionSlug);
  				return this.#changes() === 1 ? { outcome: "fenced" } : { outcome: "stale" };
  			}
@@ -88,10 +88,10 @@ index 90f51eca72..df3c35c3d5 100644
  			this.ctx.storage.sql.exec(`DROP TRIGGER IF EXISTS "${ftsTable}_insert"`);
  			this.ctx.storage.sql.exec(`DROP TRIGGER IF EXISTS "${ftsTable}_update"`);
 diff --git a/src/db/d1.ts b/src/db/d1.ts
-index dad2eecc14..5037c948cb 100644
+index 50427b3..cf3926c 100644
 --- a/src/db/d1.ts
 +++ b/src/db/d1.ts
-@@ -204,9 +204,9 @@ export async function executeCollectionDeletionGuard(
+@@ -219,9 +219,9 @@ export async function executeCollectionDeletionGuard(
  			"BINDING_NOT_FOUND",
  		);
  	}
@@ -104,7 +104,7 @@ index dad2eecc14..5037c948cb 100644
  }
  
  async function executeFenceBatch(
-@@ -299,6 +299,50 @@ async function executeFenceBatch(
+@@ -314,6 +314,50 @@ async function executeFenceBatch(
  		: { outcome: "stale" };
  }
  
@@ -156,7 +156,7 @@ index dad2eecc14..5037c948cb 100644
  	binding: D1Database,
  	input: Extract<CollectionDeletionGuardInput, { action: "drop" }>,
 diff --git a/src/db/do-sql-class.ts b/src/db/do-sql-class.ts
-index a9689cc2be..9bc94c15df 100644
+index a9689cc..9bc94c1 100644
 --- a/src/db/do-sql-class.ts
 +++ b/src/db/do-sql-class.ts
 @@ -209,7 +209,7 @@ export class EmDashDB extends DurableObject {

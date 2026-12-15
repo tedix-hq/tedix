@@ -76,9 +76,9 @@ const NATIVE_THEME_LOCKED_FILES = [
 	"src/components/ThemeControls.astro",
 ] as const;
 const EMDASH_PATCHES = [
-	"patches/@emdash-cms/cloudflare@1.7.1.patch",
-	"patches/@emdash-cms/plugin-forms@0.2.16.patch",
-	"patches/emdash@1.7.1.patch",
+	"patches/@emdash-cms/cloudflare@1.8.0.patch",
+	"patches/@emdash-cms/plugin-forms@0.2.17.patch",
+	"patches/emdash@1.8.0.patch",
 ] as const;
 export const TEDIX_LOCKED_FILES = [...NATIVE_THEME_LOCKED_FILES] as const;
 

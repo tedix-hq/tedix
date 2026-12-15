@@ -183,11 +183,10 @@ manifests, snapshot, plugin peer ranges, and lockfiles aligned. Existing
 bundles keep their compiled version until rebuilt; before activating a new
 release for a tenant, check its migrations against that tenant's data.
 
-The shared serving runtime pins EmDash and `@emdash-cms/cloudflare` to 1.7.1,
-with patches in `patches/emdash@1.7.1.patch` and
-`patches/@emdash-cms/cloudflare@1.7.1.patch`. Existing tenant bundles carry the
-versions from their builds. The Tedix, Marketing and other standalone starters
-pin 1.6.0.
+The shared serving runtime pins EmDash and `@emdash-cms/cloudflare` to 1.8.0,
+with patches in `patches/emdash@1.8.0.patch` and
+`patches/@emdash-cms/cloudflare@1.8.0.patch`. Existing tenant bundles carry the
+versions from their builds. All six standalone starters pin 1.8.0.
 
 Starter patches are based on the root patches for their pinned versions.
 `worker-loader-do-sql-runtime.ts` in each starter forks the DO SQL dialect.

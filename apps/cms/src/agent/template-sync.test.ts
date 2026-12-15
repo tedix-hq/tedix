@@ -74,16 +74,16 @@ describe("template-aware snapshot sync", () => {
 		});
 		expect(marketingResult.copied).toContain("cms.config.mjs");
 		expect(marketingResult.copied).toContain("bun.lock");
-		expect(marketingResult.copied).toContain("patches/emdash@1.7.1.patch");
+		expect(marketingResult.copied).toContain("patches/emdash@1.8.0.patch");
 		expect(
 			await marketing.sandbox.readFile("/workspace/bun.lock"),
 		).toMatchObject({
 			content: TEMPLATE_SNAPSHOTS.marketing!["bun.lock"],
 		});
 		expect(
-			await marketing.sandbox.readFile("/workspace/patches/emdash@1.7.1.patch"),
+			await marketing.sandbox.readFile("/workspace/patches/emdash@1.8.0.patch"),
 		).toMatchObject({
-			content: TEMPLATE_SNAPSHOTS.marketing!["patches/emdash@1.7.1.patch"],
+			content: TEMPLATE_SNAPSHOTS.marketing!["patches/emdash@1.8.0.patch"],
 		});
 		expect(marketingResult.copied).toContain("src/lib/platform-branding.ts");
 		expect(marketingResult.copied).toContain("src/lib/platform-rpc.ts");
@@ -104,11 +104,11 @@ describe("template-aware snapshot sync", () => {
 		expect(tedixResult.copied).not.toContain(
 			"src/components/blocks/Hero.astro",
 		);
-		expect(tedixResult.copied).toContain("patches/emdash@1.7.1.patch");
+		expect(tedixResult.copied).toContain("patches/emdash@1.8.0.patch");
 		expect(
-			await tedix.sandbox.readFile("/workspace/patches/emdash@1.7.1.patch"),
+			await tedix.sandbox.readFile("/workspace/patches/emdash@1.8.0.patch"),
 		).toMatchObject({
-			content: TEMPLATE_SNAPSHOTS.tedix!["patches/emdash@1.7.1.patch"],
+			content: TEMPLATE_SNAPSHOTS.tedix!["patches/emdash@1.8.0.patch"],
 		});
 	});
 

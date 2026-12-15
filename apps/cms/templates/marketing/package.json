@@ -14,17 +14,17 @@
 		"@astrojs/react": "^7.1.10",
 		"@cloudflare/kumo": "2.20.0",
 		"@cloudflare/vite-plugin": "1.72.1",
-		"@emdash-cms/auth": "1.7.1",
-		"@emdash-cms/cloudflare": "1.7.1",
-		"@emdash-cms/plugin-embeds": "0.1.62",
-		"@emdash-cms/plugin-forms": "0.2.16",
+		"@emdash-cms/auth": "1.8.0",
+		"@emdash-cms/cloudflare": "1.8.0",
+		"@emdash-cms/plugin-embeds": "0.1.63",
+		"@emdash-cms/plugin-forms": "0.2.17",
 		"@iconify-json/ph": "^1.2.2",
 		"@lingui/core": "6.12.0",
 		"@lingui/react": "6.12.0",
 		"@orpc/client": "2.0.0-beta.55",
 		"astro": "^7.5.0",
 		"astro-iconset": "^0.0.6",
-		"emdash": "1.7.1",
+		"emdash": "1.8.0",
 		"emprivacy": "^0.3.0",
 		"jose": "^6.3.1",
 		"lightningcss": "^1.33.0",
@@ -69,9 +69,9 @@
 		"seed": "seed/seed.json"
 	},
 	"patchedDependencies": {
-		"@emdash-cms/cloudflare@1.7.1": "patches/@emdash-cms/cloudflare@1.7.1.patch",
-		"@emdash-cms/plugin-forms@0.2.16": "patches/@emdash-cms/plugin-forms@0.2.16.patch",
-		"emdash@1.7.1": "patches/emdash@1.7.1.patch"
+		"@emdash-cms/cloudflare@1.8.0": "patches/@emdash-cms/cloudflare@1.8.0.patch",
+		"@emdash-cms/plugin-forms@0.2.17": "patches/@emdash-cms/plugin-forms@0.2.17.patch",
+		"emdash@1.8.0": "patches/emdash@1.8.0.patch"
 	},
 	"trustedDependencies": [
 		"better-sqlite3",
