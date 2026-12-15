@@ -284,7 +284,7 @@ describe("issuer pinning (ADR tedi-client-oauth-cimd phase 1a)", () => {
 				name: "Linear",
 			});
 			// A `false` rediscovery must not overwrite a stored `true` — the update
-			// value is a COALESCE(existing, 0) SQL expression, not a literal false.
+			// value is a COALESCE(existing, false) SQL expression, not a literal false.
 			expect(
 				captured.onConflict?.set.authorizationResponseIssSupported,
 			).not.toBe(false);

@@ -3,9 +3,15 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { connectionProviders } from "../schema/connection-providers";
+import { connectionProviders as pgConnectionProviders } from "../schema-pg/core";
 import { createD1Facade } from "../test/d1-facade";
+import { createPGliteFacade } from "../test/pglite-facade";
+import { pgTableDdl } from "../test/pg-schema-ddl";
 import { schemaDdl } from "../test/schema-ddl";
-import { recordConnectionProviderRegistration } from "./connection-providers";
+import {
+	pinConnectionProviderIssuer,
+	recordConnectionProviderRegistration,
+} from "./connection-providers";
 
 const exception = {
 	justification: "Upstream offers no client ID metadata document support.",
@@ -78,5 +84,39 @@ describe("recordConnectionProviderRegistration", () => {
 			}),
 		).rejects.toThrow(/exception/);
 		expect(await read(db, "example-mcp")).toBeUndefined();
+	});
+
+	it("pins an issuer without RFC 9207 support, then records DCR, on Postgres", async () => {
+		const fixture = await createPGliteFacade();
+		try {
+			for (const ddl of pgTableDdl(pgConnectionProviders))
+				await fixture.engine.exec(ddl);
+			const pin = {
+				id: "example-mcp",
+				issuer: "https://auth.example.com",
+				authorizationResponseIssSupported: false,
+				name: "Example MCP",
+			};
+			await pinConnectionProviderIssuer(fixture.db, pin);
+			await pinConnectionProviderIssuer(fixture.db, pin);
+			await recordConnectionProviderRegistration(fixture.db, {
+				id: "example-mcp",
+				name: "Example MCP",
+				provenance: "dcr_managed",
+				dcrException: exception,
+			});
+			const {
+				rows: [row],
+			} = await fixture.engine.query<Record<string, unknown>>(
+				"SELECT authorization_response_iss_supported, registration_provenance, dcr_exception FROM connection_providers WHERE id = 'example-mcp'",
+			);
+			expect(row).toEqual({
+				authorization_response_iss_supported: false,
+				registration_provenance: "dcr_managed",
+				dcr_exception: exception,
+			});
+		} finally {
+			await fixture.close();
+		}
 	});
 });

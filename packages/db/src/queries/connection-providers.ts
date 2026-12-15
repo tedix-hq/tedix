@@ -14,7 +14,7 @@ import {
 	type ConnectionAllowedResources,
 } from "@tedix/api-contract/schemas/connections";
 import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { anyIds, booleanValue } from "../core-store/dialect";
 import { organizations } from "../schema/organizations";
 import type { DbClient } from "../client";
 import type { ConnectionProviderRow } from "../schema/connection-providers";
@@ -275,7 +275,7 @@ export async function pinConnectionProviderIssuer(
 				authorizationResponseIssSupported:
 					params.authorizationResponseIssSupported
 						? true
-						: sql`COALESCE(${connectionProviders.authorizationResponseIssSupported}, 0)`,
+						: sql`COALESCE(${connectionProviders.authorizationResponseIssSupported}, ${booleanValue(db, false)})`,
 				updatedAt: sql`(CURRENT_TIMESTAMP)`,
 			},
 		});
