@@ -118,6 +118,16 @@ it("stores gateway change records under the gateway's organization only", async 
 				await handleAutomationEventMessage(env, message, {}, instant),
 			).toBe("ack");
 			expect(warn).not.toHaveBeenCalled();
+			// So is a store that restarts because its Worker was deployed.
+			append.mockRejectedValueOnce(
+				new Error(
+					"Durable Object reset because its code was updated: private log details",
+				),
+			);
+			expect(
+				await handleAutomationEventMessage(env, message, {}, instant),
+			).toBe("ack");
+			expect(warn).not.toHaveBeenCalled();
 		} finally {
 			warn.mockRestore();
 			append.mockRestore();

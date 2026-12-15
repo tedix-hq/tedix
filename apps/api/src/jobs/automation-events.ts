@@ -133,12 +133,20 @@ export interface AutomationEventDeps {
 	sleep?: (ms: number) => Promise<void>;
 }
 
-const OVERLOADED_BACKOFF_MS = [250, 1000, 3000] as const;
+const STORE_BACKOFF_MS = [250, 1000, 3000] as const;
 
-function isOverloaded(error: unknown): boolean {
+// The store sheds load, or restarts when its Worker is deployed; both clear
+// within seconds, and appending the same record id twice stores it once.
+const TRANSIENT_STORE_CLASSES = [
+	"overloaded",
+	"reset because its code was updated",
+];
+
+function isTransientStoreFailure(error: unknown): boolean {
 	const { messageClass, causeChain } = safeErrorClassification(error);
 	return [messageClass, ...(causeChain ?? []).map((c) => c.messageClass)].some(
-		(classes) => classes?.includes("overloaded"),
+		(classes) =>
+			classes?.some((phrase) => TRANSIENT_STORE_CLASSES.includes(phrase)),
 	);
 }
 
@@ -224,15 +232,16 @@ export async function handleAutomationEventMessage(
 			const sleep =
 				deps.sleep ??
 				((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-			// An overloaded store sheds load briefly; waiting here lets the first
-			// delivery succeed instead of sending the record back to the queue.
+			// A briefly unavailable store is waited out here so the first
+			// delivery succeeds instead of sending the record back to the queue.
 			for (let attempt = 0; ; attempt++) {
 				try {
 					await appendChangeRecord(organizationId, record);
 					break;
 				} catch (error) {
-					const backoff = OVERLOADED_BACKOFF_MS[attempt];
-					if (backoff === undefined || !isOverloaded(error)) throw error;
+					const backoff = STORE_BACKOFF_MS[attempt];
+					if (backoff === undefined || !isTransientStoreFailure(error))
+						throw error;
 					await sleep(backoff);
 				}
 			}

@@ -295,6 +295,22 @@ test("keeps the failed step and cause on commitment wake failures", () => {
 	);
 });
 
+test("keeps the record, exception and classification on change record retries", () => {
+	const source = {
+		event: "gateway_change_record_queue.retry",
+		level: "warn",
+		changeRecordId: "b8d8d765-5bd2-4074-a47f-24b924663c24",
+		deliveryAttempt: 1,
+		consumerRevision: "abc@def",
+		exception: { type: "Error" },
+		messageClass: ["reset because its code was updated"],
+		causeChain: [{ messageClass: ["overloaded"] }],
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
+
 test("keeps the exception topology on App Catalog Sync failures", () => {
 	const source = {
 		message: "[App Catalog Sync] Vector page 20600 failed after retries",

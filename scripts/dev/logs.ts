@@ -212,6 +212,17 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		source.message.startsWith("[App Catalog Sync]")
 			? { exception: source.exception }
 			: {}),
+		...(typeof source.event === "string" &&
+		source.event.startsWith("gateway_change_record_queue.")
+			? {
+					changeRecordId: source.changeRecordId,
+					deliveryAttempt: source.deliveryAttempt,
+					consumerRevision: source.consumerRevision,
+					exception: source.exception,
+					messageClass: source.messageClass,
+					causeChain: source.causeChain,
+				}
+			: {}),
 		...(source.event === "aggregate.prefetch_failed"
 			? { reason: source.reason, appCount: source.appCount }
 			: {}),
