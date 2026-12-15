@@ -321,3 +321,17 @@ test("keeps the exception topology on App Catalog Sync failures", () => {
 		source,
 	);
 });
+
+test("keeps the server and error on MCP sync connect failures", () => {
+	const source = {
+		event: "mcp_client.sync_connect_failed",
+		level: "warn",
+		serverId: "tedix",
+		errorName: "SdkError",
+		elapsedMs: 10000,
+		connectTimeoutMs: 10000,
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});

@@ -198,11 +198,30 @@ export async function ensureSynced(
 	}
 }
 
+/**
+ * Every `*-unified` gateway aggregates the `tedix` admin app, and Code Mode
+ * routes through the unified server whenever one is connected. A direct `tedix`
+ * connection there is unused, yet its server/discover and tools/list each
+ * re-resolve the full admin catalog and together miss the connect budget.
+ * Review fallbacks still connect `tedix` on demand.
+ */
+export function serversToSync(
+	servers: readonly AssignedMcpServer[],
+): AssignedMcpServer[] {
+	if (
+		!servers.some((server) =>
+			server.serverId.toLowerCase().endsWith("-unified"),
+		)
+	)
+		return [...servers];
+	return servers.filter((server) => server.serverId.toLowerCase() !== "tedix");
+}
+
 async function syncAssignedServers(
 	host: RuntimeSyncHost,
 	progress?: { listed: boolean },
 ): Promise<void> {
-	const servers = await host.options.platform.listServers();
+	const servers = serversToSync(await host.options.platform.listServers());
 	if (progress) progress.listed = true;
 	const results = await Promise.allSettled(
 		servers.map(async (server) => {

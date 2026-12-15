@@ -223,6 +223,9 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					causeChain: source.causeChain,
 				}
 			: {}),
+		...(source.event === "mcp_client.sync_connect_failed"
+			? { serverId: source.serverId, errorName: source.errorName }
+			: {}),
 		...(source.event === "aggregate.prefetch_failed"
 			? { reason: source.reason, appCount: source.appCount }
 			: {}),

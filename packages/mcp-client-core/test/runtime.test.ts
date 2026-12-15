@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { extractCredentialBoundCallables } from "../src/runtime-credential-bound";
-import { createRuntimeSyncHost, ensureSynced } from "../src/runtime-sync";
+import {
+	createRuntimeSyncHost,
+	ensureSynced,
+	serversToSync,
+} from "../src/runtime-sync";
 
 describe("extractCredentialBoundCallables", () => {
 	it("returns only callables authorized for the resolved credential", () => {
@@ -133,4 +137,19 @@ it("retries a cold server-list read that used the whole connect budget, not a sl
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+it("syncs the tedix admin app directly only when no unified gateway aggregates it", () => {
+	const server = (serverId: string) => ({
+		serverId,
+		url: `https://${serverId}.example/mcp`,
+		transport: "streamable-http" as const,
+	});
+	expect(
+		serversToSync([server("tedix"), server("tedix-unified"), server("crm")]),
+	).toEqual([server("tedix-unified"), server("crm")]);
+	expect(serversToSync([server("tedix"), server("crm")])).toEqual([
+		server("tedix"),
+		server("crm"),
+	]);
 });
