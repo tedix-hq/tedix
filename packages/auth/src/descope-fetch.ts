@@ -47,6 +47,12 @@ export interface DescopeFetchOptions {
 	 * caller can answer "retry later" instead of being cut off mid-sleep.
 	 */
 	deadline?: number;
+	/**
+	 * With a `deadline`: the least time a retry may leave itself, after its
+	 * wait, to be worth sending. Default {@link MIN_ATTEMPT_MS}. A caller that
+	 * cuts stalled attempts short with `timeoutMs` lowers it so one retry fits.
+	 */
+	minAttemptMs?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -111,8 +117,9 @@ export async function descopeFetch(
 	const maxAttempts = retries + 1;
 	const deadline = opts?.deadline;
 	/** Whether waiting `ms` still leaves time for another useful attempt. */
+	const minAttemptMs = opts?.minAttemptMs ?? MIN_ATTEMPT_MS;
 	const canWait = (ms: number) =>
-		deadline === undefined || Date.now() + ms + MIN_ATTEMPT_MS <= deadline;
+		deadline === undefined || Date.now() + ms + minAttemptMs <= deadline;
 
 	let lastThrown: unknown;
 
@@ -212,6 +219,7 @@ export interface DescopeManagementRequest {
 	/** See {@link DescopeFetchOptions.deadline}. */
 	deadline?: number;
 	timeoutMs?: number;
+	minAttemptMs?: number;
 }
 
 /**
@@ -240,6 +248,7 @@ export async function descopeManagementFetch(
 			idempotent: request.idempotent,
 			deadline: request.deadline,
 			timeoutMs: request.timeoutMs,
+			minAttemptMs: request.minAttemptMs,
 		},
 	);
 

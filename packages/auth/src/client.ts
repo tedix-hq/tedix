@@ -35,11 +35,13 @@ export type DescopeManagementClient = DescopeClient;
  * @param env - Environment variables with Descope credentials
  * @param options.deadline - Epoch ms by which every request must answer; a
  *   client with a deadline is created for this caller, never shared.
+ * @param options.timeoutMs - Cut each attempt short, so a stalled request can
+ *   be sent again before the deadline (only with `idempotent`).
  * @returns Descope management client
  */
 export function getManagementClient(
 	env: DescopeEnv,
-	options?: { deadline?: number },
+	options?: Parameters<typeof createDescopeClient>[1],
 ): DescopeManagementClient {
 	if (!env.DESCOPE_MANAGEMENT_KEY) {
 		throw new Error(

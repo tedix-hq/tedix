@@ -58,6 +58,7 @@ export async function registeredResourceScopes(
 	resourceUrl?: string,
 	deadline?: number,
 	resourceOwner?: { resourceUrl: string; resourceUrlOwners: number },
+	attempt?: { timeoutMs: number; minAttemptMs: number },
 ): Promise<Set<string> | null> {
 	const server = await loadDescopeMcpServer(
 		{
@@ -66,7 +67,7 @@ export async function registeredResourceScopes(
 			DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
 		},
 		mcpServerId,
-		{ deadline },
+		{ deadline, ...attempt },
 	);
 	if (
 		server.id !== mcpServerId ||

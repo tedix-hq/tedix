@@ -220,6 +220,7 @@ function postDescopeManagementJson(
 		errorPrefix: string;
 		deadline?: number;
 		timeoutMs?: number;
+		minAttemptMs?: number;
 	},
 ): Promise<Response> {
 	return descopeManagementFetch(env, {
@@ -230,6 +231,7 @@ function postDescopeManagementJson(
 		errorPrefix: options.errorPrefix,
 		deadline: options.deadline,
 		timeoutMs: options.timeoutMs,
+		minAttemptMs: options.minAttemptMs,
 	});
 }
 
@@ -417,7 +419,7 @@ export async function registerDescopeMcpResource(
 export async function loadDescopeMcpServer(
 	env: AihEnv,
 	mcpServerId: string,
-	options?: { deadline?: number },
+	options?: { deadline?: number; timeoutMs?: number; minAttemptMs?: number },
 ): Promise<McpServerRecord> {
 	return resourceToMcpServerRecord(
 		await loadDescopeResource(env, mcpServerId, options),
@@ -591,7 +593,7 @@ export async function updateDescopeMcpServerClient(
 export async function searchDescopeMcpServerClients(
 	env: AihEnv,
 	params: { mcpServerId: string; name?: string; clientId?: string },
-	options?: { deadline?: number; timeoutMs?: number },
+	options?: { deadline?: number; timeoutMs?: number; minAttemptMs?: number },
 ): Promise<McpServerClientRecord[]> {
 	const response = await postDescopeManagementJson(
 		env,
@@ -602,6 +604,7 @@ export async function searchDescopeMcpServerClients(
 			errorPrefix: "AIH MCP server clients search failed",
 			deadline: options?.deadline,
 			timeoutMs: options?.timeoutMs,
+			minAttemptMs: options?.minAttemptMs,
 		},
 	);
 	return normalizeClientList(await response.json());

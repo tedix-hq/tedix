@@ -201,7 +201,13 @@ export function getDescopeClient(env: DescopeEnv): DescopeClient {
  */
 export function createDescopeClient(
 	env: DescopeEnv,
-	options?: { deadline?: number },
+	options?: {
+		deadline?: number;
+		timeoutMs?: number;
+		minAttemptMs?: number;
+		/** Every request this client sends is a read that may be sent again. */
+		idempotent?: boolean;
+	},
 ): DescopeClient {
 	if (!env.DESCOPE_PROJECT_ID) {
 		throw new Error("Missing DESCOPE_PROJECT_ID environment variable");
@@ -225,6 +231,9 @@ export function createDescopeClient(
 		fetch: ((input, init) =>
 			descopeFetch(String(input), init ?? {}, {
 				deadline: options?.deadline,
+				timeoutMs: options?.timeoutMs,
+				minAttemptMs: options?.minAttemptMs,
+				idempotent: options?.idempotent,
 			})) as typeof fetch,
 		logger: {
 			debug: () => {},

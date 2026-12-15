@@ -634,6 +634,22 @@ describe("verifyHumanMcpGrant", () => {
 		}
 	});
 
+	it("cuts each provider attempt short so a stalled read is sent again", async () => {
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
+		await verifyHumanMcpGrant({} as never, env, input);
+		const attempt = { timeoutMs: 700, minAttemptMs: 500 };
+		expect(mocks.searchDescopeMcpServerClients).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining(attempt),
+		);
+		expect(mocks.loadDescopeMcpServer).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining(attempt),
+		);
+	});
+
 	it("ends a stalled final check within the short budget without replaying it", async () => {
 		mocks.finalizeMcpConsentGrant.mockImplementationOnce(
 			() => new Promise(() => {}),

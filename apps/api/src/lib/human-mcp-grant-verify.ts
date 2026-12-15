@@ -48,6 +48,14 @@ function deny(
 
 /** Shared by all parallel provider reads, including their retry delays. */
 const PROVIDER_BUDGET_MS = 2_000;
+/**
+ * Each provider read ran once, until the deadline, so one stalled request cost
+ * the whole check: 1.3% of grant checks answered `provider_timeout` at exactly
+ * two seconds while the median read takes 130 ms (p95 330 ms). Cut an attempt
+ * at 700 ms so a stalled read is sent again with time to answer. The reads
+ * have no side effects.
+ */
+const PROVIDER_ATTEMPT = { timeoutMs: 700, minAttemptMs: 500 } as const;
 const GRANT_FINALIZE_BUDGET_MS = 1_250;
 
 function providerFactsKey(
@@ -436,7 +444,7 @@ async function loadProviderFacts(
 				DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
 				DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
 			},
-			{ deadline },
+			{ deadline, idempotent: true, ...PROVIDER_ATTEMPT },
 		);
 		// Registration and live grant reads are independent. Await all outcomes
 		// together, then retain the existing scope-first denial precedence.
@@ -471,6 +479,7 @@ async function loadProviderFacts(
 									undefined,
 									deadline,
 									resourceOwner,
+									PROVIDER_ATTEMPT,
 								),
 							),
 							measure("client", () =>
@@ -480,7 +489,7 @@ async function loadProviderFacts(
 										mcpServerId: input.mcpServerId,
 										clientId: input.clientId,
 									},
-									{ deadline },
+									{ deadline, ...PROVIDER_ATTEMPT },
 								),
 							),
 							measure("user", () =>

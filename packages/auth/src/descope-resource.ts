@@ -115,7 +115,7 @@ export async function updateDescopeResource(
 export async function loadDescopeResource(
 	env: DescopeResourceEnv,
 	id: string,
-	options?: { deadline?: number },
+	options?: { deadline?: number; timeoutMs?: number; minAttemptMs?: number },
 ): Promise<DescopeResource> {
 	const response = await descopeManagementFetch(env, {
 		url: resourceUrl(
@@ -126,6 +126,8 @@ export async function loadDescopeResource(
 		idempotent: true,
 		errorPrefix: "Descope Resource load failed",
 		deadline: options?.deadline,
+		timeoutMs: options?.timeoutMs,
+		minAttemptMs: options?.minAttemptMs,
 	});
 	const data = (await response.json()) as { resource?: DescopeResource };
 	if (!data.resource?.id) {
