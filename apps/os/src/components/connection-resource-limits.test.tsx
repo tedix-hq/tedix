@@ -98,3 +98,26 @@ it("keeps settings read-only when the current limits cannot be read", async () =
 	expect(view.save()).toBeUndefined();
 	expect(mocks.set).not.toHaveBeenCalled();
 });
+
+it("links the repository textarea to its help text and validation message", async () => {
+	const view = await mount();
+	await view.click(view.host.querySelector('[role="switch"]')!);
+	const area = view.host.querySelector("textarea")!;
+	expect(area.getAttribute("aria-invalid")).toBe("false");
+	await act(async () => {
+		const setValue = Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!;
+		setValue.call(area, "not a repo");
+		area.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	const invalid = view.host.querySelector("textarea")!;
+	expect(invalid.getAttribute("aria-invalid")).toBe("true");
+	const ids = invalid.getAttribute("aria-describedby")!.split(" ");
+	expect(ids).toHaveLength(2);
+	expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual([
+		expect.stringContaining("One owner/repository per line"),
+		"Enter repository names as owner/repository.",
+	]);
+});

@@ -2,7 +2,7 @@ import {
 	ConnectionAllowedResourcesSchema,
 	type ConnectionInventoryRow,
 } from "@tedix/api-contract/schemas/connections";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";
 import { Switch } from "@/components/kumo/switch";
@@ -17,6 +17,9 @@ export function ConnectionResourceLimitsEditor({
 	canManage: boolean;
 }) {
 	const queryClient = useQueryClient();
+	const id = useId();
+	const helpId = `${id}-help`;
+	const errorId = `${id}-error`;
 	const supported =
 		/github/i.test(row.provider.name) ||
 		row.allowedResources?.some((r) => r.resourceType === "github_repository");
@@ -88,17 +91,21 @@ export function ConnectionResourceLimitsEditor({
 				<>
 					<Textarea
 						aria-label="Allowed repositories"
+						aria-describedby={parsed.success ? helpId : `${helpId} ${errorId}`}
+						aria-invalid={!parsed.success}
 						placeholder={"example/repo-x\nexample/repo-z"}
 						value={text}
 						disabled={disabled}
 						onChange={(e) => set({ text: e.target.value })}
 					/>
-					<p className="m-0 text-kumo-subtle">
+					<p id={helpId} className="m-0 text-kumo-subtle">
 						One owner/repository per line. An empty list blocks every
 						repository. Only supported operations can use a limited connection.
 					</p>
 					{!parsed.success ? (
-						<p role="alert">Enter repository names as owner/repository.</p>
+						<p id={errorId} role="alert">
+							Enter repository names as owner/repository.
+						</p>
 					) : null}
 				</>
 			) : null}
