@@ -33,7 +33,6 @@ import type {
 } from "./worktree-adapter";
 import { workRun } from "./work-run";
 import { workRules } from "./work-rules";
-import { WORK_EXIT_FAIL } from "./work-identity";
 import { nativeCommands } from "./work-native";
 import {
 	workActivity,
@@ -654,7 +653,7 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	const [verb, rest] = firstToken(args ?? "");
 	if (!verb || verb === "help") {
 		console.log(workUsage());
-		return verb ? 0 : WORK_EXIT_FAIL;
+		return verb ? 0 : 1;
 	}
 	const [id, text] = firstToken(rest);
 	ctx.errorWorkItemId = /^[0-9a-f-]{36}$/i.test(id) ? id : undefined;

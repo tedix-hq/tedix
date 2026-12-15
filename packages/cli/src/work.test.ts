@@ -809,6 +809,12 @@ describe("canonical work lifecycle", () => {
 		expect(sources).toHaveLength(2);
 	});
 
+	test("exits 1 for a missing verb and 0 for help", async () => {
+		const { ctx } = makeContext();
+		expect((await capture("", ctx)).code).toBe(1);
+		expect((await capture("help", ctx)).code).toBe(0);
+	});
+
 	test("rejects a mutation that uses --as to act under another identity", async () => {
 		const { ctx, sources } = makeContext({ as: "research-lead" });
 		await expect(runWork(`start ${ITEM}`, ctx)).rejects.toThrow(
