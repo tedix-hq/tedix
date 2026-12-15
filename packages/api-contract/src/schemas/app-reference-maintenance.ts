@@ -68,25 +68,6 @@ export type UnresolvedAggregateEntry = z.infer<
 	typeof UnresolvedAggregateEntrySchema
 >;
 
-export const BackfillAggregateAppIdsInputSchema = z.object({
-	organizationId: organizationIdFilter,
-	dryRun,
-});
-export type BackfillAggregateAppIdsInput = z.infer<
-	typeof BackfillAggregateAppIdsInputSchema
->;
-
-export const BackfillAggregateAppIdsOutputSchema = z.object({
-	dryRun: z.boolean(),
-	applied: z.boolean(),
-	scannedApps: z.number().int(),
-	changes: z.array(AppReferenceChangeSchema),
-	unresolved: z.array(UnresolvedAggregateEntrySchema),
-});
-export type BackfillAggregateAppIdsOutput = z.infer<
-	typeof BackfillAggregateAppIdsOutputSchema
->;
-
 export const RenameAppSlugInputSchema = z.object({
 	appId: z.uuid(),
 	newSlug: z

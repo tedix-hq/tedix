@@ -154,10 +154,11 @@ export async function getAppBySlugWithTools(
 }
 
 /**
- * One aggregate entry to resolve. `appId`, when present, wins over `slug`: the
- * entry resolves by its stable id and `slug` is only the display/fallback name
- * stored beside it. `hostOrganizationId` names the organization of the app
- * whose `aggregateApps` holds the entry. Both id and legacy slug entries
+ * One app to resolve. Aggregate entries always carry `appId` and resolve by
+ * that stable id; `slug` is then only the display name stored beside it. A
+ * request without `appId` is a direct lookup by slug (an MCP server loading
+ * its own app). `hostOrganizationId` names the organization of the app
+ * whose `aggregateApps` holds the entry. Both id entries and slug lookups
  * must pass the aggregate ownership rule when a host is supplied (see
  * {@link aggregateSourceAllowed}).
  */
@@ -197,8 +198,8 @@ export async function getAppsBySlugsWithTools(
 	if (requests.length === 0) return [];
 
 	// ── apps ──────────────────────────────────────────────────────────────
-	// An entry with `appId` resolves by id; only entries without one fall
-	// back to the slug lookup. Both sets share one statement.
+	// A request with `appId` resolves by id; one without is a slug lookup.
+	// Both sets share one statement.
 	const slugs = [
 		...new Set(requests.filter((r) => !r.appId).map((r) => r.slug)),
 	];

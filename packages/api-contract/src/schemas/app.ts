@@ -207,9 +207,8 @@ const AggregateAppSchema = z.object({
 	appId: z
 		.string()
 		.uuid()
-		.optional()
 		.describe(
-			"Stable app id this entry links to; preferred over slug. Slug remains for display and as a fallback for entries written before ids were stored.",
+			"Stable app id this entry links to. Slug is kept for display only.",
 		),
 	/** Prefix for tool names (defaults to slug). Tools become `{prefix}__{toolName}`. */
 	prefix: z

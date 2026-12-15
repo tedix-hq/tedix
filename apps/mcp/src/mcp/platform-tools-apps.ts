@@ -27,13 +27,6 @@ export const APP_AND_SITE_TOOLS = [
 	{ toolId: "delete_app", endpoint: "apps/delete", kind: "destructive" },
 	// Platform-admin cross-organization reference repair; dry run by default.
 	{
-		toolId: "backfill_aggregate_app_ids",
-		endpoint: "apps/backfillAggregateAppIds",
-		kind: "write",
-		description:
-			"Platform admin. Set appId on every aggregateApps entry that links only by slug, resolving the slug exactly as the gateway does. Unresolvable entries are reported, never dropped. Dry run unless dryRun is false; returns the per-row plan.",
-	},
-	{
 		toolId: "rename_app_slug",
 		endpoint: "apps/renameSlug",
 		kind: "write",

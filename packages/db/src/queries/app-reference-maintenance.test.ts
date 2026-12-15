@@ -15,7 +15,6 @@ import {
 	listAppToolsByConnectionProvider,
 	listAppsLinkingToApp,
 	listAppsReferencingConnectionProvider,
-	listAppsWithAggregateEntriesMissingAppId,
 	listCatalogAppsByScanConnection,
 } from "./app-reference-maintenance";
 
@@ -69,34 +68,6 @@ function metadataOf(sqlite: DatabaseSync, id: string): unknown {
 }
 
 describe("app reference maintenance queries", () => {
-	it("lists only apps with aggregate entries lacking appId, scoped by org", async () => {
-		const { db, sqlite } = fixture();
-		insertApp(sqlite, BASE, SAMPLE, "mailer", { mcpConfig: {} });
-		insertApp(sqlite, PROXY, ACME, "acme-mailer", {
-			mcpConfig: { aggregateApps: [{ slug: "mailer" }] },
-		});
-		insertApp(sqlite, GATEWAY, ACME, "acme-unified", {
-			mcpConfig: {
-				aggregateApps: [{ slug: "acme-mailer", appId: PROXY }],
-				inactiveAggregateApps: [{ slug: "mailer" }],
-			},
-		});
-		insertApp(sqlite, OTHER, SAMPLE, "sample-unified", {
-			mcpConfig: { aggregateApps: [{ slug: "mailer", appId: BASE }] },
-		});
-		sqlite.exec(
-			`INSERT INTO apps (id, organization_id, name, slug, metadata) VALUES ('broken', '${SAMPLE}', 'b', 'broken', 'not json')`,
-		);
-
-		const all = await listAppsWithAggregateEntriesMissingAppId(db);
-		expect(all.map((row) => row.id)).toEqual([PROXY, GATEWAY]);
-		expect(all[1]?.inactiveAggregateAppsJson).toBe('[{"slug":"mailer"}]');
-		const sample = await listAppsWithAggregateEntriesMissingAppId(db, {
-			organizationId: SAMPLE,
-		});
-		expect(sample).toEqual([]);
-	});
-
 	it("resolves slugs globally and exactly, like the gateway", async () => {
 		const { db, sqlite } = fixture();
 		insertApp(sqlite, BASE, SAMPLE, "mailer", undefined);
@@ -201,13 +172,12 @@ describe("app reference maintenance queries", () => {
 				aggregateApps: [{ slug: "mailer" }],
 			},
 		});
-		const [row] = await listAppsWithAggregateEntriesMissingAppId(db);
 		await applyAppReferenceWrites(db, [
 			{
 				kind: "app_metadata",
 				appId: PROXY,
 				path: AGGREGATE_APPS_PATH,
-				before: row?.aggregateAppsJson ?? null,
+				before: '[{"slug":"mailer"}]',
 				after: JSON.stringify([{ slug: "mailer", appId: BASE }]),
 				afterIsJson: true,
 			},

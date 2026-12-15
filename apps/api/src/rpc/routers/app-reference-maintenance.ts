@@ -1,7 +1,6 @@
 /**
  * Platform-admin, cross-organization repair of app references.
  *
- * - `apps.backfillAggregateAppIds` (MCP `backfill_aggregate_app_ids`)
  * - `apps.renameSlug` (MCP `rename_app_slug`)
  * - `apps.relinkConnectionProvider` (MCP `relink_connection_provider`)
  *
@@ -23,16 +22,13 @@ import {
 	listAppToolsByConnectionProvider,
 	listAppsLinkingToApp,
 	listAppsReferencingConnectionProvider,
-	listAppsWithAggregateEntriesMissingAppId,
 	listCatalogAppsByScanConnection,
 	MAX_APP_REFERENCE_WRITES,
 } from "@tedix/db/queries/app-reference-maintenance";
 import { purgeMcpAggregateCache } from "../../lib/mcp-subscriptions";
 import {
-	planAggregateAppIdBackfill,
 	planAppSlugRename,
 	planConnectionProviderRelink,
-	slugsMissingAppId,
 } from "../../services/app-reference-maintenance";
 import { isReservedAppSlug } from "../../utils/app";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
@@ -133,47 +129,6 @@ async function connectionProviderExists(
 	}
 	return response.data.some((app) => app.id === providerId);
 }
-
-export const backfillAggregateAppIdsProcedure =
-	maintenanceOs.backfillAggregateAppIds
-		.use(AUTHZ.platformAdmin)
-		.handler(async ({ input, context }) => {
-			requirePlatformOperator(context);
-			const rows = await listAppsWithAggregateEntriesMissingAppId(context.db, {
-				organizationId: input.organizationId,
-			});
-			const candidates = await listAppSlugCandidates(
-				context.db,
-				slugsMissingAppId(rows),
-			);
-			const plan = planAggregateAppIdBackfill(rows, candidates);
-			const apply = !input.dryRun && plan.writes.length > 0;
-			if (apply) await applyPlan(context, plan.writes);
-			await auditReferenceRepair(context, {
-				organizationId: input.organizationId ?? requireOrgId(context),
-				action: "app.aggregate_app_ids.backfill",
-				resourceType: "app",
-				dryRun: input.dryRun,
-				changes: plan.changes,
-				metadata: {
-					filterOrganizationId: input.organizationId ?? null,
-					unresolvedCount: plan.unresolved.length,
-				},
-			});
-			if (apply) {
-				await purgeMcpAggregateCache(
-					context.env,
-					"apps.backfillAggregateAppIds",
-				);
-			}
-			return {
-				dryRun: input.dryRun,
-				applied: apply,
-				scannedApps: rows.length,
-				changes: plan.changes,
-				unresolved: plan.unresolved,
-			};
-		});
 
 export const renameAppSlugProcedure = maintenanceOs.renameSlug
 	.use(AUTHZ.platformAdmin)

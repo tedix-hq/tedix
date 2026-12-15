@@ -322,45 +322,41 @@ export async function assertTenantMcpConfigAllowed(
 }
 
 /**
- * Stamp each caller-supplied aggregate entry with the linked app's stable id
- * and current slug. Apps link by id; the slug is kept for display and for
- * entries written before ids were stored. An entry naming an unknown `appId`
- * is rejected; an unknown slug is left as given (the tenant guard rejects it).
+ * Check each caller-supplied aggregate entry against the app it links to and
+ * refresh its stored slug. Entries link by `appId`, which is required; an
+ * entry without one, or naming an unknown id, is rejected.
  */
 export async function linkAggregateAppEntries<T>(
 	db: DbClient,
 	entries: T[] | undefined,
 ): Promise<T[] | undefined> {
 	if (!Array.isArray(entries) || entries.length === 0) return entries;
-	const field = (entry: unknown, key: "appId" | "slug") => {
+	const appIds = entries.map((entry) => {
 		const value =
 			entry && typeof entry === "object"
-				? (entry as Record<string, unknown>)[key]
+				? (entry as Record<string, unknown>).appId
 				: undefined;
-		return typeof value === "string" && value.length > 0 ? value : undefined;
-	};
+		if (typeof value !== "string" || value.length === 0)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"aggregateApps entries must carry an appId.",
+			);
+		return value;
+	});
 	const targets = await getAggregateAppLinkTargets(db, {
-		ids: entries.flatMap((entry) => field(entry, "appId") ?? []),
-		slugs: entries.flatMap((entry) =>
-			field(entry, "appId") ? [] : (field(entry, "slug") ?? []),
-		),
+		ids: appIds,
+		slugs: [],
 	});
 	const byId = new Map(targets.map((target) => [target.id, target]));
-	const bySlug = new Map(targets.map((target) => [target.slug, target]));
-	return entries.map((entry) => {
-		const appId = field(entry, "appId");
-		const slug = field(entry, "slug");
-		const target = appId
-			? byId.get(appId)
-			: slug
-				? bySlug.get(slug)
-				: undefined;
-		if (appId && !target)
+	return entries.map((entry, index) => {
+		const appId = appIds[index] as string;
+		const target = byId.get(appId);
+		if (!target)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				`aggregateApps references unknown app id "${appId}".`,
 			);
-		return target ? { ...entry, appId: target.id, slug: target.slug } : entry;
+		return { ...entry, appId: target.id, slug: target.slug };
 	});
 }
 

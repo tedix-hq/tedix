@@ -25,8 +25,6 @@ import {
 	UpdateAppInputSchema,
 } from "../schemas/app";
 import {
-	BackfillAggregateAppIdsInputSchema,
-	BackfillAggregateAppIdsOutputSchema,
 	RelinkConnectionProviderInputSchema,
 	RelinkConnectionProviderOutputSchema,
 	RenameAppSlugInputSchema,
@@ -181,10 +179,7 @@ export const appsContract = oc
 								appId: z
 									.string()
 									.uuid()
-									.optional()
-									.describe(
-										"Stable app id this entry links to; preferred over slug.",
-									),
+									.describe("Stable app id this entry links to."),
 								prefix: z.string().optional(),
 								connectionLabel: z.string().optional(),
 								connectionProviderId: z.string().optional(),
@@ -695,23 +690,6 @@ export const appsContract = oc
 						.nullable(),
 				}),
 			),
-
-		/**
-		 * Platform-admin: write the resolved `appId` into aggregate entries that
-		 * link only by slug. Dry run by default.
-		 */
-		backfillAggregateAppIds: oc
-			.route({
-				method: "POST",
-				path: "/maintenance/backfill-aggregate-app-ids",
-
-				summary: "Backfill aggregate app ids",
-				description:
-					"Platform admin only. Resolve every aggregateApps entry lacking appId by slug, exactly as the MCP gateway resolves it, and set appId. Unresolvable entries are reported and left unchanged. Dry run unless dryRun is false.",
-				mcp: { audience: "platform" },
-			})
-			.input(BackfillAggregateAppIdsInputSchema)
-			.output(BackfillAggregateAppIdsOutputSchema),
 
 		/**
 		 * Platform-admin: rename an app's slug in any organization and rewrite

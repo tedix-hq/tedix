@@ -10,9 +10,14 @@ const MAIL_ID = "40000000-0000-4000-8000-000000000001";
 const DOCS_ID = "40000000-0000-4000-8000-000000000002";
 
 describe("upsertAggregateAppEntry", () => {
-	it("merges into an old slug-only entry and stamps the id", () => {
+	it("merges into the entry for the same app id and keeps its settings", () => {
 		const existing: AggregateAppEntry[] = [
-			{ slug: "acme-mail", prefix: "mail", toolIds: ["read"] },
+			{
+				appId: MAIL_ID,
+				slug: "acme-mail-old",
+				prefix: "mail",
+				toolIds: ["read"],
+			},
 			{ appId: DOCS_ID, slug: "acme-docs" },
 		];
 		const { entries, attached } = upsertAggregateAppEntry(existing, {
@@ -24,19 +29,6 @@ describe("upsertAggregateAppEntry", () => {
 		expect(entries).toEqual([
 			{ appId: MAIL_ID, slug: "acme-mail", prefix: "mail", toolIds: ["read"] },
 			{ appId: DOCS_ID, slug: "acme-docs" },
-		]);
-	});
-
-	it("collapses a slug-only and an id entry for the same app into one", () => {
-		const { entries } = upsertAggregateAppEntry(
-			[
-				{ slug: "acme-mail", prefix: "mail" },
-				{ appId: MAIL_ID, slug: "acme-mail" },
-			],
-			{ appId: MAIL_ID, slug: "acme-mail", prefix: "mail" },
-		);
-		expect(entries).toEqual([
-			{ appId: MAIL_ID, slug: "acme-mail", prefix: "mail" },
 		]);
 	});
 
@@ -57,7 +49,7 @@ describe("detachAggregateAppEntries", () => {
 				{ appId: MAIL_ID, slug: "acme-mail-old", prefix: "mail" },
 				{ appId: DOCS_ID, slug: "acme-docs", prefix: "docs" },
 			],
-			{ appId: MAIL_ID, slug: "acme-mail" },
+			{ appId: MAIL_ID },
 		);
 		expect(result.aggregateEntry).toEqual({
 			appId: MAIL_ID,
@@ -71,10 +63,7 @@ describe("detachAggregateAppEntries", () => {
 
 	it("keeps another app's entry that shares the slug text", () => {
 		const entries = [{ appId: DOCS_ID, slug: "acme-mail" }];
-		const result = detachAggregateAppEntries(entries, {
-			appId: MAIL_ID,
-			slug: "acme-mail",
-		});
+		const result = detachAggregateAppEntries(entries, { appId: MAIL_ID });
 		expect(result.aggregateEntry).toBeNull();
 		expect(result.remainingAggregateApps).toEqual(entries);
 	});

@@ -220,7 +220,7 @@ export async function installTenantMcpAppFromCatalog(
 	const effectiveConnectionScopes = connectionScopes ?? inheritedScopes;
 	const aggregateEntry = {
 		slug: proxySummary.slug,
-		...(proxySummary.id ? { appId: proxySummary.id } : {}),
+		...(proxyApp ? { appId: proxyApp.id } : {}),
 		prefix: namespace,
 		...(organizationQueryParam && organization?.slug
 			? {
@@ -247,10 +247,13 @@ export async function installTenantMcpAppFromCatalog(
 	};
 	const metadata = metadataRecord(targetAggregator.metadata);
 	const mcpConfig = mcpConfigRecord(metadata);
-	const { entries: aggregateApps, attached } = upsertAggregateAppEntry(
-		readAggregateApps(mcpConfig),
-		aggregateEntry,
-	);
+	// A dry run that would create the proxy has no app id to link yet.
+	const { entries: aggregateApps, attached } = proxyApp
+		? upsertAggregateAppEntry(readAggregateApps(mcpConfig), {
+				...aggregateEntry,
+				appId: proxyApp.id,
+			})
+		: { entries: readAggregateApps(mcpConfig), attached: true };
 	const nextMcpConfig: McpConfig = {
 		...mcpConfig,
 		aggregateApps,
@@ -592,15 +595,19 @@ export async function uninstallTenantMcpAppFromAggregator(
 	const slug = input.slug?.toLowerCase();
 	const metadata = metadataRecord(targetAggregator.metadata);
 	const mcpConfig = mcpConfigRecord(metadata);
-	// Resolve the slug to the org's app so an entry linked by id still matches
-	// after that app was renamed.
+	// Entries link by id: resolve the slug to the org's app first. A slug that
+	// names no app detaches nothing.
 	const linkedApp = slug
 		? await getAppBySlugForOrg(context.db, slug, orgId)
 		: null;
-	const { aggregateEntry, remainingAggregateApps } = detachAggregateAppEntries(
-		readAggregateApps(mcpConfig),
-		{ appId: linkedApp?.id, slug, prefix: input.prefix },
-	);
+	const aggregateApps = readAggregateApps(mcpConfig);
+	const { aggregateEntry, remainingAggregateApps } =
+		slug && !linkedApp
+			? { aggregateEntry: null, remainingAggregateApps: aggregateApps }
+			: detachAggregateAppEntries(aggregateApps, {
+					appId: linkedApp?.id,
+					prefix: input.prefix,
+				});
 	const scopeKeys = aggregateEntry
 		? [
 				aggregateEntry.prefix,

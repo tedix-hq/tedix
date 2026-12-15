@@ -126,26 +126,6 @@ export function aggregateEntryMissingAppId(db: object): SQL {
 	)})`;
 }
 
-/** Apps holding at least one aggregate entry without an `appId`. */
-export async function listAppsWithAggregateEntriesMissingAppId(
-	db: DbClient,
-	options: { organizationId?: string } = {},
-): Promise<AppReferenceScanRow[]> {
-	const apps = coreTable(db, schemaApps);
-	return db
-		.select(scanColumns(db))
-		.from(apps)
-		.where(
-			and(
-				options.organizationId
-					? eq(apps.organizationId, options.organizationId)
-					: undefined,
-				aggregateEntryMissingAppId(db),
-			),
-		)
-		.orderBy(apps.id);
-}
-
 /** Apps (any organization) whose aggregate entries name `appId` or `slug`. */
 export async function listAppsLinkingToApp(
 	db: DbClient,

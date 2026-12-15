@@ -635,7 +635,7 @@ describe("getAppsBySlugsWithTools with id-linked entries", () => {
 		expect(base?.tools.map((tool) => tool.toolId)).toEqual(["list_contacts"]);
 	});
 
-	it("still resolves entries without an id by slug", async () => {
+	it("resolves requests without an id by slug", async () => {
 		const { client } = ownershipDb();
 		const [legacy, linked] = await getAppsBySlugsWithTools(client, [
 			{ slug: "crm" },
@@ -645,7 +645,7 @@ describe("getAppsBySlugsWithTools with id-linked entries", () => {
 		expect(linked?.app.id).toBe(PROXY_ID);
 	});
 
-	it("applies the same authority to legacy slug links with a host", async () => {
+	it("applies the same authority to slug lookups with a host", async () => {
 		const { client, sqlite } = ownershipDb();
 		const requests = [
 			{ slug: "sample-private", hostOrganizationId: "org-acme" },

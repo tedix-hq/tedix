@@ -64,7 +64,7 @@ import {
 	CONNECTION_PROVIDER_ID_PATH,
 	applyAppReferenceWrites,
 	listAppToolsByConnectionProvider,
-	listAppsWithAggregateEntriesMissingAppId,
+	listAppsReferencingConnectionProvider,
 } from "./app-reference-maintenance";
 import { tedis } from "../schema/tedis";
 import {
@@ -416,7 +416,7 @@ for (const store of stores) {
 				before: "old",
 				after: "new",
 			};
-			const [scan] = await listAppsWithAggregateEntriesMissingAppId(db, {
+			const [scan] = await listAppsReferencingConnectionProvider(db, "old", {
 				organizationId: "org",
 			});
 			await applyAppReferenceWrites(db, [

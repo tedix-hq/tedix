@@ -49,7 +49,6 @@ import {
 import { withAuth } from "../orpc-forwarded-identity";
 import { normalizeAppMetadata } from "./app-metadata";
 import {
-	backfillAggregateAppIdsProcedure,
 	relinkConnectionProviderProcedure,
 	renameAppSlugProcedure,
 } from "./app-reference-maintenance";
@@ -671,7 +670,6 @@ export const appsContractRouter = appsOs.router({
 	getByIdOrSlug: skipOutputValidation(getByIdOrSlugProcedure),
 	updateByIdOrSlug: updateByIdOrSlugProcedure,
 	// Platform-admin cross-organization reference repair (dry run by default)
-	backfillAggregateAppIds: backfillAggregateAppIdsProcedure,
 	renameSlug: renameAppSlugProcedure,
 	relinkConnectionProvider: relinkConnectionProviderProcedure,
 });

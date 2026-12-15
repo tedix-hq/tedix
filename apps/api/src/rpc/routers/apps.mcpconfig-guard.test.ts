@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	isAggregateSourceAllowed: vi.fn(),
 	getAppBySlug: vi.fn(),
 	getOrganizationById: vi.fn(),
+	getAggregateAppLinkTargets: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => {
@@ -35,12 +36,23 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => {
 	return { ...actual, getAppBySlug: mocks.getAppBySlug };
 });
 
+vi.mock("@tedix/db/queries/aggregate-app-links", async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return {
+		...actual,
+		getAggregateAppLinkTargets: mocks.getAggregateAppLinkTargets,
+	};
+});
+
 vi.mock("@tedix/db/queries/organizations", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return { ...actual, getOrganizationById: mocks.getOrganizationById };
 });
 
-import { assertTenantMcpConfigAllowed } from "./apps-create";
+import {
+	assertTenantMcpConfigAllowed,
+	linkAggregateAppEntries,
+} from "./apps-create";
 
 const CALLER_ORG = "org-caller";
 const TEDIX_ORG = "org-tedix-uuid";
@@ -64,6 +76,36 @@ beforeEach(() => {
 	mocks.isAggregateSourceAllowed.mockReset().mockResolvedValue(false);
 	mocks.getAppBySlug.mockReset();
 	mocks.getOrganizationById.mockReset();
+	mocks.getAggregateAppLinkTargets.mockReset();
+});
+
+describe("linkAggregateAppEntries", () => {
+	const APP_ID = "40000000-0000-4000-8000-000000000001";
+
+	it("refreshes the stored slug from the app the id names", async () => {
+		mocks.getAggregateAppLinkTargets.mockResolvedValue([
+			{ id: APP_ID, slug: "acme-mail", organizationId: CALLER_ORG },
+		]);
+		await expect(
+			linkAggregateAppEntries(db, [
+				{ appId: APP_ID, slug: "old-name", prefix: "mail" },
+			]),
+		).resolves.toEqual([{ appId: APP_ID, slug: "acme-mail", prefix: "mail" }]);
+		expect(mocks.getAggregateAppLinkTargets).toHaveBeenCalledWith(db, {
+			ids: [APP_ID],
+			slugs: [],
+		});
+	});
+
+	it("rejects an entry without an app id or naming an unknown one", async () => {
+		mocks.getAggregateAppLinkTargets.mockResolvedValue([]);
+		await expect(
+			linkAggregateAppEntries(db, [{ slug: "acme-mail" }]),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			linkAggregateAppEntries(db, [{ appId: APP_ID, slug: "acme-mail" }]),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	});
 });
 
 describe("assertTenantMcpConfigAllowed", () => {

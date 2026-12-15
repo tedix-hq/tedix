@@ -28,13 +28,11 @@ vi.mock("../../lib/mcp-subscriptions", () => ({
 }));
 
 import {
-	backfillAggregateAppIdsProcedure,
 	relinkConnectionProviderProcedure,
 	renameAppSlugProcedure,
 } from "./app-reference-maintenance";
 
 const router = {
-	backfillAggregateAppIds: backfillAggregateAppIdsProcedure,
 	renameSlug: renameAppSlugProcedure,
 	relinkConnectionProvider: relinkConnectionProviderProcedure,
 };
@@ -160,98 +158,6 @@ beforeEach(() => {
 		data: [{ id: "mailer-2" }, { id: "mailer-3" }],
 	});
 	purge.mockClear();
-});
-
-describe("backfill_aggregate_app_ids", () => {
-	it("dry run returns the plan, reports unresolved entries, and writes nothing", async () => {
-		const f = fixture();
-		const before = f.snapshot();
-		const result = await client(f.db).backfillAggregateAppIds({});
-		expect(result).toMatchObject({
-			dryRun: true,
-			applied: false,
-			scannedApps: 2,
-		});
-		expect(result.changes).toEqual([
-			{
-				recordType: "app",
-				recordId: PROXY,
-				appId: PROXY,
-				organizationId: ACME,
-				field: "metadata.mcpConfig.aggregateApps[0].appId",
-				before: null,
-				after: BASE,
-			},
-			{
-				recordType: "app",
-				recordId: GATEWAY,
-				appId: GATEWAY,
-				organizationId: ACME,
-				field: "metadata.mcpConfig.aggregateApps[0].appId",
-				before: null,
-				after: PROXY,
-			},
-		]);
-		expect(result.unresolved).toEqual([
-			{
-				appId: GATEWAY,
-				organizationId: ACME,
-				list: "aggregateApps",
-				index: 1,
-				slug: "ghost",
-				reason: "not_found",
-				candidates: [],
-			},
-		]);
-		expect(f.snapshot()).toBe(before);
-		expect(f.auditActions()).toEqual([
-			"app.aggregate_app_ids.backfill.planned",
-		]);
-	});
-
-	it("apply writes exactly the plan and keeps unresolved entries", async () => {
-		const f = fixture();
-		const result = await client(f.db).backfillAggregateAppIds({
-			dryRun: false,
-		});
-		expect(result.applied).toBe(true);
-		expect(f.metadata(PROXY).mcpConfig.aggregateApps).toEqual([
-			{ slug: "mailer", appId: BASE },
-		]);
-		expect(f.metadata(GATEWAY).mcpConfig.aggregateApps).toEqual([
-			{
-				slug: "acme-mailer",
-				prefix: "mail",
-				connectionProviderId: "mailer-2",
-				appId: PROXY,
-			},
-			{ slug: "ghost" },
-		]);
-		const again = await client(f.db).backfillAggregateAppIds({});
-		expect(again.changes).toEqual([]);
-		expect(again.unresolved).toHaveLength(1);
-		expect(purge).toHaveBeenCalledTimes(1);
-	});
-
-	it("reports an ambiguous slug instead of guessing", async () => {
-		const f = fixture();
-		f.sqlite
-			.prepare(
-				"INSERT INTO apps (id, organization_id, name, slug) VALUES (?, ?, 'dup', 'mailer')",
-			)
-			.run("00000000-0000-4000-8000-0000000000c9", ACME);
-		const result = await client(f.db).backfillAggregateAppIds({
-			organizationId: ACME,
-		});
-		expect(result.unresolved.find((u) => u.slug === "mailer")).toMatchObject({
-			reason: "ambiguous",
-			candidates: [
-				{ appId: BASE, organizationId: SAMPLE },
-				{ appId: "00000000-0000-4000-8000-0000000000c9", organizationId: ACME },
-			],
-		});
-		expect(result.changes.map((c) => c.after)).toEqual([PROXY]);
-	});
 });
 
 describe("rename_app_slug", () => {
@@ -423,9 +329,6 @@ describe("platform-admin guard", () => {
 		const f = fixture();
 		const before = f.snapshot();
 		const tenant = client(f.db, ["apps:read", "apps:write"]);
-		await expect(
-			tenant.backfillAggregateAppIds({ dryRun: false }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
 			tenant.renameSlug({ appId: PROXY, newSlug: "acme-mail", dryRun: false }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
