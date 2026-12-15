@@ -9,6 +9,7 @@ import { errorText } from "./format";
 import { parseRunnerPolicyResult } from "./runner-policy-client";
 import { parseServerResponse } from "./server-response";
 import { stripControlChars } from "./terminal";
+import { usageTable } from "./usage";
 import { callConfiguredNativeTool } from "./work-native";
 import type { NativeToolContext } from "./work";
 
@@ -16,8 +17,9 @@ export function providersUsage(): string {
 	return `tedix providers list [--json]
 tedix providers test <id> [--json]
 
-list shows each provider of the organization: id, kind, on or off, status and this month's
-estimated spend (own keys and gateways; other kinds show "-").
+list shows each provider of the organization as a table: id, name, kind, on or off, status and
+this month's estimated spend (own keys and gateways; other kinds show "-"). It says so when
+there are none.
 test makes one short live call through an own-key or gateway provider, the same test as the
 Providers page, and prints the model it called and the result. Keys are never shown.
 Status uses the last recorded calls only; the Providers page also reads runner reports.
@@ -72,6 +74,30 @@ function statusOf(enabled: boolean, spend: Spend | undefined): string {
 	return "not checked";
 }
 
+export interface ProviderListRow {
+	id: string;
+	name: string;
+	kind: string;
+	enabled: boolean;
+	status: string;
+	spendUsd: number | null;
+}
+
+export function providersTable(rows: ProviderListRow[]): string {
+	if (!rows.length) return "No providers are set up.";
+	return usageTable(
+		["ID", "Name", "Kind", "On", "Status", "Spend"],
+		rows.map((row) => [
+			clean(row.id),
+			clean(row.name),
+			row.kind,
+			row.enabled ? "on" : "off",
+			row.status,
+			row.spendUsd === null ? "-" : `$${row.spendUsd.toFixed(2)}`,
+		]),
+	);
+}
+
 interface TestOutcome {
 	status: string;
 	ok: boolean;
@@ -107,6 +133,7 @@ export async function runProvidersCommand(
 				const used = byId.get(id);
 				return {
 					id,
+					name: provider.name,
 					kind: provider.kind,
 					enabled: provider.enabled,
 					status: statusOf(provider.enabled, used),
@@ -117,11 +144,7 @@ export async function runProvidersCommand(
 				console.log(
 					JSON.stringify({ since: spend.since, providers: rows }, null, 2),
 				);
-			else
-				for (const row of rows)
-					console.log(
-						`${clean(row.id)}  ${row.kind}  ${row.enabled ? "on" : "off"}  ${row.status}  ${row.spendUsd === null ? "-" : `$${row.spendUsd.toFixed(2)}`}`,
-					);
+			else console.log(providersTable(rows));
 			return 0;
 		}
 
