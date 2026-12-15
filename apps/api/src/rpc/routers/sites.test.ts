@@ -776,17 +776,7 @@ describe("tenant CMS domain claims", () => {
 		expect(mocks.activateCmsDomainClaim).not.toHaveBeenCalled();
 	});
 
-	it("recovers a provisioning flattened apex under a new lease and waits for SSL", async () => {
-		const leaseAt = "2026-09-26T20:00:00.000Z";
-		mocks.getCmsDomainClaimForSite.mockResolvedValueOnce({
-			...claim,
-			status: "provisioning",
-		});
-		mocks.beginCmsDomainProvisioning.mockResolvedValueOnce({
-			...claim,
-			status: "provisioning",
-			updatedAt: leaseAt,
-		});
+	it("provisions a fresh pending flattened apex and waits for SSL", async () => {
 		mocks.verifyCmsDnsChallenge.mockResolvedValue(true);
 		mocks.verifyCmsDnsZoneApex.mockResolvedValue(true);
 		mocks.getCmsCustomHostname.mockResolvedValueOnce({
@@ -807,29 +797,39 @@ describe("tenant CMS domain claims", () => {
 		});
 		expect(mocks.activateCmsDomainClaim.mock.lastCall?.[1]).toEqual(claimKey);
 		expect(mocks.createCmsCustomHostname).toHaveBeenCalledOnce();
-		expect(mocks.finishCmsDomainProvisioning).toHaveBeenCalledWith(
-			expect.anything(),
-			{
-				...claimKey,
-				providerHostnameId: provider.id,
-				provisioningStartedAt: leaseAt,
-			},
-		);
+		expect(mocks.finishCmsDomainProvisioning.mock.lastCall?.[1]).toEqual({
+			...claimKey,
+			providerHostnameId: provider.id,
+			provisioningStartedAt: claim.updatedAt,
+		});
 	});
 
-	it("does not create twice when another verifier holds the provisioning lease", async () => {
+	it("creates once while another verifier holds the lease, then retries a stale claim", async () => {
+		const leaseAt = "2026-09-26T20:00:00.000Z";
+		const provisioning = { ...claim, status: "provisioning" };
 		mocks.verifyCmsDnsChallenge.mockResolvedValue(true);
 		mocks.verifyCmsDnsTarget.mockResolvedValue(true);
-		mocks.beginCmsDomainProvisioning.mockResolvedValue(null);
+		mocks.beginCmsDomainProvisioning
+			.mockResolvedValueOnce(null)
+			.mockResolvedValueOnce({ ...provisioning, updatedAt: leaseAt });
 		mocks.getCmsDomainClaimForSite
 			.mockResolvedValueOnce(claim)
-			.mockResolvedValueOnce({ ...claim, status: "provisioning" });
+			.mockResolvedValueOnce(provisioning)
+			.mockResolvedValueOnce(provisioning);
 		await expect(client().verifyCmsDomain(claimInput)).resolves.toMatchObject({
 			claimId,
 			status: "provisioning",
 		});
 		expect(mocks.createCmsCustomHostname).not.toHaveBeenCalled();
 		expect(mocks.finishCmsDomainProvisioning).not.toHaveBeenCalled();
+		await expect(client().verifyCmsDomain(claimInput)).resolves.toMatchObject({
+			status: "active",
+		});
+		expect(mocks.finishCmsDomainProvisioning.mock.lastCall?.[1]).toEqual({
+			...claimKey,
+			providerHostnameId: provider.id,
+			provisioningStartedAt: leaseAt,
+		});
 	});
 
 	it("retries removal after provider failure and deletes only the exact claim hostname", async () => {
@@ -866,6 +866,7 @@ describe("tenant CMS domain claims", () => {
 			code: "CONFLICT",
 		});
 		expect(mocks.findCmsCustomHostname).not.toHaveBeenCalled();
+		expect(mocks.deleteCmsCustomHostname).not.toHaveBeenCalled();
 		expect(mocks.removeCmsDomainClaim).not.toHaveBeenCalled();
 		mocks.findCmsCustomHostname.mockResolvedValue(provider);
 		await expect(client().removeCmsDomain(claimInput)).resolves.toEqual({
@@ -906,6 +907,7 @@ describe("tenant CMS domain claims", () => {
 			code: "CONFLICT",
 		});
 		expect(mocks.beginRemovingReplacedCmsDomainClaim).not.toHaveBeenCalled();
+		expect(mocks.deleteCmsCustomHostname).not.toHaveBeenCalled();
 		await client().verifyCmsDomain(claimInput);
 		expect(mocks.deleteCmsCustomHostname.mock.lastCall?.slice(1)).toEqual([
 			old.providerHostnameId,
