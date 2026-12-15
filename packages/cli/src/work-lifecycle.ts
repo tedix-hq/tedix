@@ -922,20 +922,23 @@ export async function workUnrelate(
 	id: string,
 	related: string,
 ): Promise<number> {
-	if (!id || !related.trim() || related.trim().includes(" ") || !ctx.work.kind)
-		throw new Error("work unrelate requires <id> <related> --kind <kind>");
+	const kind = WorkItemRelationTypeSchema.safeParse(ctx.work.kind);
+	if (!id || !related.trim() || related.trim().includes(" ") || !kind.success)
+		throw new Error(
+			`work unrelate requires <id> <related> --kind <${WorkItemRelationTypeSchema.options.join("|")}>`,
+		);
 	mutationCallable(ctx.work.as?.trim(), "work.remove_work_relation");
 	id = await resolveWorkItemId(ctx, id);
 	const relatedWorkItemId = await resolveWorkItemId(ctx, related.trim());
 	const call = await boardCall(ctx, "work.remove_work_relation", {
 		workItemId: id,
 		relatedWorkItemId,
-		kind: ctx.work.kind,
+		kind: kind.data,
 	});
 	if (call.error) return fail(ctx, call.error, call.error.message);
 	return ok(ctx, call.value, () =>
 		console.log(
-			`Removed ${ctx.work.kind} relation from ${id} to ${relatedWorkItemId}.`,
+			`Removed ${kind.data} relation from ${id} to ${relatedWorkItemId}.`,
 		),
 	);
 }

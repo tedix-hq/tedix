@@ -790,6 +790,14 @@ describe("canonical work lifecycle", () => {
 		);
 		expect(sources).toHaveLength(0);
 	});
+
+	test("rejects an unknown unrelate --kind before any call", async () => {
+		const { ctx, sources } = makeContext({ kind: "blcoks" });
+		await expect(runWork(`unrelate ${ITEM} ${ATTEMPT}`, ctx)).rejects.toThrow(
+			"--kind <blocks|supersedes|duplicates|references>",
+		);
+		expect(sources).toHaveLength(0);
+	});
 });
 
 describe("canonical board errors and credentials", () => {
