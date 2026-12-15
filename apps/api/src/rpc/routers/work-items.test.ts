@@ -233,21 +233,17 @@ describe("Work Item router canonical specification reads and writes", () => {
 	});
 
 	it("maps a refused child delegation on create to a client error, not a 500", async () => {
-		const parentId = ITEM;
-		seed({ id: parentId, disposition: "accepted" });
+		seed({ id: ITEM, disposition: "accepted" });
 		// The running Attempt lacks an admission.
 		allowDirectAttemptSeeds();
 		sqlite.exec(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1',
-			acceptance_contract='${JSON.stringify(ACCEPTANCE)}', accepted_at='${AT}' WHERE id='${parentId}';
+			acceptance_contract='${JSON.stringify(ACCEPTANCE)}', accepted_at='${AT}' WHERE id='${ITEM}';
 			INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
-			VALUES ('attempt-1','${parentId}','${ORG_ID}','tedi','tedi-nova','running',1,'${AT}','${AT}','2099-01-01T00:00:00.000Z','{}')`);
-		await expect(
-			client("tedi").create({
-				...PURPOSE,
-				title: "Child work",
-				parentWorkItemId: parentId,
-			}),
-		).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
+			VALUES ('attempt-1','${ITEM}','${ORG_ID}','tedi','tedi-nova','running',1,'${AT}','${AT}','2099-01-01T00:00:00.000Z','{}')`);
+		const child = { ...PURPOSE, title: "Child", parentWorkItemId: ITEM };
+		await expect(client("tedi").create(child)).rejects.toMatchObject({
+			code: "UNPROCESSABLE_CONTENT",
+		});
 	});
 
 	it.each(["external_agent", "browser_agent"])(
@@ -377,10 +373,7 @@ describe("tedi Work stewardship", () => {
 	async function ownedItem(
 		role: "accountableOwner" | "steward" = "accountableOwner",
 	) {
-		const item = await client().create({
-			...fileable(),
-			title: "Nova report",
-		});
+		const item = await client().create({ ...fileable(), title: "Nova" });
 		return client("owner").updateSpecification({
 			id: item.id,
 			[`${role}Type`]: "tedi",
@@ -394,13 +387,7 @@ describe("tedi Work stewardship", () => {
 			workKind: "stewardship",
 		});
 		await expect(
-			client("tedi").accept({
-				id: item.id,
-				acceptanceContract: {
-					version: 1,
-					doneLooksLike: "Failure investigated",
-				},
-			}),
+			client("tedi").accept({ id: item.id, acceptanceContract: ACCEPTANCE }),
 		).resolves.toMatchObject({
 			disposition: "accepted",
 			executorId: "any-local",
@@ -435,10 +422,7 @@ describe("tedi Work stewardship", () => {
 		},
 	);
 	it("refuses unrelated tedis and owner-held spec changes", async () => {
-		const unrelated = await client().create({
-			...PURPOSE,
-			title: "Other report",
-		});
+		const unrelated = await client().create({ ...PURPOSE, title: "Other" });
 		await expect(
 			client("tedi").updateSpecification({ id: unrelated.id, title: "Taken" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -740,17 +724,11 @@ describe("Work Item router collaboration ledgers", () => {
 	});
 
 	it("keeps lifecycle events server-authored and comment identity credential-derived", async () => {
-		const created = await client().create({
-			...PURPOSE,
-			title: "Reserved event boundary",
-		});
+		const created = await client().create({ ...PURPOSE, title: "Boundary" });
 		await client().addComment({
 			id: created.id,
 			body: "Caller cannot forge a lifecycle event",
-			metadata: {
-				eventType: "work.completed",
-				actorId: "owner-1",
-			},
+			metadata: { eventType: "work.completed", actorId: "owner-1" },
 		});
 		const rows = sql(
 			"SELECT event_type, actor_type, actor_id FROM work_events WHERE work_item_id=?",
@@ -805,10 +783,7 @@ describe("Work Item router collaboration ledgers", () => {
 				}),
 			).resolves.toMatchObject({ principalType: "user" });
 		}
-		const independent = await client().create({
-			...PURPOSE,
-			title: "Another agent's work",
-		});
+		const independent = await client().create({ ...PURPOSE, title: "Other" });
 		attempt.run(independent.id, codex, "running");
 		await expect(
 			observe(client("owner"), {
@@ -926,7 +901,28 @@ describe("Work Item router collaboration ledgers", () => {
 			events: [{ id: "personal-event", workItemId: "personal-work" }],
 		});
 	});
-	it("assigns the executor an owner delegates to in a comment", async () => {
+	it("polls activity forward only within the requested project and organization", async () => {
+		const foreign = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+		const otherProject = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+		seed({ id: ITEM, projectId: PROJECT_ID, disposition: "accepted" });
+		seed({ id: foreign, orgId: OTHER_ORG_ID, projectId: PROJECT_ID });
+		seed({ id: otherProject });
+		sqlite.exec(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
+			('checkpoint','${ORG_ID}','${ITEM}','comment','external_agent','agent','{}','${AT}','${PROJECT_ID}'),
+			('foreign','${OTHER_ORG_ID}','${foreign}','comment','external_agent','agent','{}','${AT}','${PROJECT_ID}'),
+			('other-project','${ORG_ID}','${otherProject}','comment','external_agent','agent','{}','${AT}',NULL),
+			('next','${ORG_ID}','${ITEM}','comment','external_agent','agent','{}','${AT}','${PROJECT_ID}')`);
+		await expect(
+			client().listActivity({ afterSequence: 1, projectId: PROJECT_ID }),
+		).resolves.toMatchObject({
+			events: [
+				{ id: "next", workItemId: ITEM, workItemDisposition: "accepted" },
+			],
+			nextSequence: 4,
+			nextCursor: null,
+		});
+	});
+	it("assigns the executor an owner delegates to in a comment, but not one an organization key requests", async () => {
 		const created = await client().create({
 			...fileable(),
 			title: "Fictional guide",
@@ -946,6 +942,12 @@ describe("Work Item router collaboration ledgers", () => {
 			executorId: "codex",
 			dispatchState: "ready",
 		});
+		seed({ id: ITEM, objectiveId: OBJECTIVE_ID });
+		const delegate = { id: ITEM, body: "Delegated to Codex" };
+		await expect(
+			client().addComment({ ...delegate, requestDelegation: true }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect((await client().getById({ id: ITEM })).comments).toHaveLength(0);
 	});
 	it("adds one typed dependency edge on repeated writes and reads it from the source", async () => {
 		const to = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -1467,11 +1469,9 @@ it("preserves request order and keeps other organizations private in batch reads
 	const second = "66666666-6666-4666-8666-666666666666";
 	const foreign = "77777777-7777-4777-8777-777777777777";
 	const missing = "88888888-8888-4888-8888-888888888888";
-	seed({ id: first });
-	seed({ id: second });
+	for (const id of [first, second]) seed({ id });
 	seed({ id: foreign, orgId: OTHER_ORG_ID });
-	const batch = projectionClient();
-	const result = await batch.getMany({
+	const result = await projectionClient().getMany({
 		ids: [second, foreign, first, missing, second],
 	});
 	expect(result.items.map(({ id }) => id)).toEqual([second, first]);
