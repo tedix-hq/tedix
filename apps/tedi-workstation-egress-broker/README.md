@@ -48,7 +48,7 @@ Ordinary allowed outbound traffic uses the workstation runtime's own handler.
 This is the control-plane egress-attach boundary for workstation leases: the
 broker enforces the per-lease host/port allow-list and App credential injection at
 request time. The public
-[worker model](../../docs/public/workers-and-governance.md) describes why
+[What an agent may do and who approves](../../docs/public/workers-and-governance.md) describes why
 operating-system access is bounded per job.
 
 ## Running it

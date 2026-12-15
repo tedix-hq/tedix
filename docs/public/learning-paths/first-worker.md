@@ -1,13 +1,13 @@
 ---
 sidebar:
   order: 10
-title: "Give an AI assistant a task and find its result"
+title: "Give an agent a task and find its result"
 topic: "Learning paths"
 resource_type: tutorial
-description: "Give one existing Tedix AI assistant a task, find its result, and check the saved record."
+description: "Give one existing Tedix agent a task, find its result, and check the saved record."
 summary: "A first useful tedi result with prerequisites, expected output, evidence, and recovery"
 read_when:
-  - Giving a Tedix AI assistant its first task
+  - Giving a Tedix agent its first task
   - Checking whether a task reached a tedi
   - Recovering a first tedi run that did not finish
 visibility: public
@@ -15,7 +15,7 @@ visibility: public
 
 <a id="run-a-digital-worker-and-find-its-result"></a>
 
-# Give an AI assistant a task and find its result
+# Give an agent a task and find its result
 
 Ask a Tedix agent, called a **tedi**, to review a supplier using sample
 numbers. You'll check both the recommendation and who produced it.
@@ -181,7 +181,7 @@ See [support terms](../self-hosted-boundary.md#support) for each setup.
 
 ## Next
 
-- Learn [what a tedi owns and what Tedix records](../workers-and-governance.md).
+- Read [What an agent may do and who approves](../workers-and-governance.md).
 - Learn when to use Home, tedis, or flows in [Skills, automations, flows, and
   runs](../skills-flows-workflows.md).
 - Read the [agent guide](../agent-guide.md) before an external coding or

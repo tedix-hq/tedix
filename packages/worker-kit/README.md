@@ -104,7 +104,7 @@ Workers Logs promotes the object's own keys to queryable fields; Logpush
 `logs[].message[0]`, queryable with Log Explorer or R2 SQL. The level is
 deliberately **not** a field: `logs[].level` already records it, so adding one
 would only create a name that could collide. The public
-[workers and governance](../../docs/public/workers-and-governance.md) overview
+[What an agent may do and who approves](../../docs/public/workers-and-governance.md) overview
 describes what Tedix records.
 
 Nothing is lost relative to `console.log("[Auth/CIMD] Blocked " + host)`. What is

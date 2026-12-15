@@ -64,7 +64,7 @@ D1 and forwards its traffic here via the `TEDI_RUNTIME_SERVICE` binding; this
 Worker can also resolve `{slug}.tedi.{tedix.dev|tedix.tech}`
 hostnames directly (`resolveSlugFromHost` in `src/slug-routing.ts`) and independently
 authenticates every request at its own edge before it reaches the DO. The public
-[worker model](../../docs/public/workers-and-governance.md) describes the
+[What an agent may do and who approves](../../docs/public/workers-and-governance.md) describes the
 identity/runtime separation; `apps/tedi/README.md` describes this repository's
 edge/runtime/workstation split.
 
@@ -151,7 +151,7 @@ trace tokens without pending writes schedule only their expiration cleanup.
 
 Deployed with `workers_dev: false` and `logpush: true`; Workers Trace Events
 ship to R2 as operational records. See
-[workers and governance](../../docs/public/workers-and-governance.md).
+[What an agent may do and who approves](../../docs/public/workers-and-governance.md).
 
 ### Computer workspace and execution
 

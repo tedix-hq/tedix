@@ -40,7 +40,7 @@ If several organizations share a Connect profile, add
 ## What you can do with it
 
 - [Verify a live connection](../../docs/public/learning-paths/first-connection.md#4-make-one-read-only-live-call)
-- [Give a tedi a task and check the result](../../docs/public/learning-paths/first-worker.md#in-a-terminal)
+- [Give an agent a task and find its result](../../docs/public/learning-paths/first-worker.md#in-a-terminal)
 - [Set up Codex or Claude Code](../../docs/public/cli.md#set-up-codex-and-claude-code)
 - [See commands and update options](#usage)
 
@@ -548,7 +548,7 @@ See [Preview and build a factory](../../docs/public/factory-agent-guide.md#creat
 
 - `@tedix/api-contract` — schemas for `kernel-runtime` and
   `cognitive-runtime` payloads returned by the MCP tools.
-- [Workers and governance](../../docs/public/workers-and-governance.md) and the
+- [What an agent may do and who approves](../../docs/public/workers-and-governance.md) and the
   [MCP app platform](../../docs/public/mcp-app-platform.md) — public context
   for the kernel/Home and MCP surfaces this CLI drives.
 

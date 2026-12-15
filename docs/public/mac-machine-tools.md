@@ -217,7 +217,7 @@ For the organization-wide record of who did what, see
   tools are on. Those actions need you to do them yourself.
 - **Tedi approval rules still apply.** A tedi's changes to Work, workspaces and
   apps follow the approval rules your organization has set. See
-  [What an AI assistant may do and who says yes](./workers-and-governance.md).
+  [What an agent may do and who approves](./workers-and-governance.md).
 - **Signing in is always yours.** A tedi cannot complete a sign-in, consent or
   verification step for you.
 

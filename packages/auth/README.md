@@ -26,7 +26,7 @@ Provides edge-compatible authentication utilities built on `@descope/node-sdk` f
 > in `@tedix/mcp-shared` (`packages/mcp-shared/src/auth/scopes.ts`), **not** here. This
 > package owns `scope-sync` (manifest generation) and the identity/connection
 > layers. See the public
-> [workers and governance](../../docs/public/workers-and-governance.md) overview.
+> [What an agent may do and who approves](../../docs/public/workers-and-governance.md) overview.
 
 ## Package Exports
 

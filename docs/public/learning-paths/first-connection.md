@@ -165,7 +165,7 @@ and private organization content.
 
 ## Next
 
-- Get a useful result from [your first tedi](./first-worker.md).
+- [Give an agent a task and find its result](./first-worker.md).
 - Read the [CLI reference](../cli.md) for update, rollback, and command help.
 - Before a coding or research agent operates the organization, follow the
   [agent guide](../agent-guide.md).

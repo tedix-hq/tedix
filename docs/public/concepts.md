@@ -93,5 +93,5 @@ individual runs and runtime changes, while permissions stay limited per action.
 | Disposition    | Status                   | Whether a task is proposed, accepted, completed, or cancelled. |
 | Evidence       | Supporting records       | Links, files, or reports people can review to check a result.  |
 
-Continue with [What an AI assistant may do and who says yes](./workers-and-governance.md) or the
+Continue with [What an agent may do and who approves](./workers-and-governance.md) or the
 [Getting started](./getting-started.md) guide.

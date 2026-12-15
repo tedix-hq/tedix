@@ -202,6 +202,6 @@ tell me its URL and stop.
 
 ## Next
 
-- [Give a tedi a task in Tedix Cloud](./learning-paths/first-worker.md).
+- [Give an agent a task and find its result](./learning-paths/first-worker.md).
 - Check [release status](./release-status.md) for local and Cloud limits.
 - Look up unfamiliar names in [core concepts](./concepts.md).

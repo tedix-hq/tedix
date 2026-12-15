@@ -145,7 +145,7 @@ in my Tedix project and link to each one.” Name the organization and
 project. An empty list can be correct. If access is denied, check the
 permissions in this app before trying again.
 
-With permission to **Run tasks**, [give a Tedix agent a sample task](./first-worker.md)
+With permission to **Run tasks**, follow [Give an agent a task and find its result](./first-worker.md)
 and check who produced the answer.
 
 ## Optional: local hooks with the CLI
@@ -187,4 +187,4 @@ admission. No one can fix this by sending you a token.
 - [Codex and ChatGPT guide](https://github.com/tedix-hq/tedix/blob/main/plugins/tedix/docs/chatgpt-codex.md)
 - [tedix-hq/tedix-plugins](https://github.com/tedix-hq/tedix-plugins), the
   published plugin and marketplace
-- [Give an AI assistant a task](./first-worker.md) for your first result with a tedi
+- [Give an agent a task and find its result](./first-worker.md) for your first result with a tedi

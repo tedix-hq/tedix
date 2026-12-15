@@ -81,8 +81,8 @@ Approvals appear as events with the resource type `approval` or
 
 The resource ID is the approval's ID, so you can match a request to its
 answer. To see only these events, set **Action** to `approval.requested` or
-`approval.approved`. See [What an AI assistant may do and who says
-yes](./workers-and-governance.md) for how approvals work. To answer a pending
+`approval.approved`. See [What an agent may do and who
+approves](./workers-and-governance.md) for how approvals work. To answer a pending
 approval, use [Needs you](./needs-you.md).
 
 ## Filter the events

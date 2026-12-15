@@ -118,5 +118,5 @@ const metadata = buildProtectedResourceMetadata({
 - `packages/ssrf-guard` — a runtime dependency used for outbound-URL protection (OAuth client-credentials token endpoints).
 - [MCP app platform](../../docs/public/mcp-app-platform.md) — public context for
   the protocol surface this package implements.
-- [Workers and governance](../../docs/public/workers-and-governance.md) — public
+- [What an agent may do and who approves](../../docs/public/workers-and-governance.md) — public
   context for the capability-scope and connected-app authorization planes.

@@ -232,7 +232,7 @@ The built-in tool groups and methods are:
 Tedix defines the action classes and decisions in product code. The chat
 selection, workspace limit, organization default, and connected-account and
 computer permissions are configuration. See
-[What an AI assistant may do and who says yes](./workers-and-governance.md).
+[What an agent may do and who approves](./workers-and-governance.md).
 
 ## Stopping a reply
 

@@ -134,4 +134,4 @@ After you change a fact, ask the question again to check the new answer.
 - [Answer what needs you](./needs-you.md) for requests that wait for your
   decision.
 - [Manage tedis on the Team page](./team.md) for tedi settings and permissions.
-- [See what an agent may do and who approves](./workers-and-governance.md).
+- [What an agent may do and who approves](./workers-and-governance.md).

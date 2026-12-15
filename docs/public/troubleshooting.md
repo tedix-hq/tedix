@@ -22,8 +22,8 @@ Start with the exact symptom you can see. Do not submit a
 duplicate tedi task while its original Home run may still be active.
 
 For the complete setup and task context, use [First connection to Tedix
-Cloud](./learning-paths/first-connection.md) and [Give an AI assistant a task and find
-its result](./learning-paths/first-worker.md).
+Cloud](./learning-paths/first-connection.md) and [Give an agent a task and find its
+result](./learning-paths/first-worker.md).
 
 ## Install and start the CLI
 
@@ -189,7 +189,7 @@ It should return a positive `count` and a short `sample`.
 
 <a id="run-a-digital-worker-and-find-its-result"></a>
 
-## Give an AI assistant a task and find its result
+## Give an agent a task and find its result
 
 ### `Tedi not found`
 
@@ -198,7 +198,7 @@ It should return a positive `count` and a short `sample`.
 **Fix:** Check `tedix -w CLI_PROFILE auth status`, then copy the active tedi's
 slug from Tedix OS. Do not substitute its display name.
 
-**Verify:** Run the bounded task from [Give an AI assistant a task and find its
+**Verify:** Run the bounded task from [Give an agent a task and find its
 result](./learning-paths/first-worker.md#give-the-worker-one-task). The CLI
 should print a Home run ID.
 
@@ -269,9 +269,9 @@ tedix -w CLI_PROFILE inspect HOME_RUN_ID
 ```
 
 Approve only when the target, task, and permitted actions exactly match what
-you intend. Reject a broader or mismatched proposal. The first-task tutorial
-provides [scope-specific approval and rejection
-examples](./learning-paths/first-worker.md#the-run-is-waiting-for-approval).
+you intend. Reject a broader or mismatched proposal. For approval examples, see
+[Give an agent a task and find its
+result](./learning-paths/first-worker.md#the-run-is-waiting-for-approval).
 
 **Verify:** Inspect the same Home run again and confirm its status and recorded
 decision.
@@ -312,7 +312,7 @@ not resolve it.
 ## Check tedi permissions
 
 Tedi identity, tool grants, policies, budgets, and approvals are explained in
-[What an AI assistant may do and who says yes](./workers-and-governance.md#permissions).
+[What an agent may do and who approves](./workers-and-governance.md#permissions).
 An approval records permission for the inspected scope; it does not prove that
 the eventual answer or outside action is correct.
 

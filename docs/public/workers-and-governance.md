@@ -1,10 +1,10 @@
 ---
 sidebar:
   order: 40
-title: "What an AI assistant may do and who says yes"
+title: "What an agent may do and who approves"
 topic: "Platform"
 resource_type: guide
-description: "What a Tedix AI assistant may access, when it asks for approval, and what it records about its work."
+description: "What a Tedix agent may access, when it asks for approval, and what it records about its work."
 summary: "The Tedix tedi model, approvals, audit records, and repository controls"
 read_when:
   - Understanding the Tedix tedi model
@@ -15,7 +15,7 @@ visibility: public
 
 <a id="worker-permissions-approvals-and-governance"></a>
 
-# What an AI assistant may do and who says yes
+# What an agent may do and who approves
 
 If you need to know what a Tedix tedi may do, start with Permissions. This guide explains how access is limited and what records help you review its work. A tedi stays part of an organization over time. It is not a one-time task. It is accountable for work done by an agent instead of a person.
 

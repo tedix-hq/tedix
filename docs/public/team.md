@@ -62,7 +62,7 @@ To change the apps available to the tedi, open **Settings** and use
 **Assign app** or edit an existing app assignment. Use **Who can use it** to
 control who can chat with the tedi or select it in a workspace. For how
 permissions and approvals apply to individual actions, see
-[What an AI assistant may do and who says yes](./workers-and-governance.md).
+[What an agent may do and who approves](./workers-and-governance.md).
 
 ## Pause or retire a tedi
 

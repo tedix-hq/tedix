@@ -137,6 +137,6 @@ Home's main conversation cannot be deleted or archived.
 - [Answer what needs you](./needs-you.md) for approvals and questions that
   wait in Work.
 - [Add and manage tedis on the Team page](./team.md) for setting up tedis.
-- [See what an agent may do and who approves](./workers-and-governance.md) for
+- [What an agent may do and who approves](./workers-and-governance.md) for
   permissions.
 - [Look up Tedix terms](./concepts.md) for the words used here.

@@ -138,7 +138,7 @@ what the tedi may do without a person's decision. For example:
 
 A pack cannot turn off the protections that always need a person. Permanent
 deletion and critical actions still require a human decision, whatever the
-pack says. See [Workers and governance](./workers-and-governance.md) for the
+pack says. See [What an agent may do and who approves](./workers-and-governance.md) for the
 full rules and [Approval settings](./approval-settings.md) to see which
 actions ask first.
 

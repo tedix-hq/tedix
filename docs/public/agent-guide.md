@@ -21,13 +21,13 @@ first; it orders the steps and points back here for detail.
 Start here when an agent needs to research Tedix or operate a Tedix
 organization. Choose the path that matches the task:
 
-| Task                             | Start here                                                                                                                    |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Answer a public product question | Use the documentation endpoints below. No login is needed.                                                                    |
-| Evaluate Tedix on one computer   | Follow the [local path](./getting-started.md#run-tedix-locally). It does not connect to Tedix Cloud or run remote tedis.      |
-| Operate Tedix from an assistant  | Connect the host's Tedix plugin or connector; see [Use Tedix in ChatGPT, Codex and Claude](./learning-paths/first-plugin.md). |
-| Run a Cloud tedi                 | Sign in to an invited beta organization, then follow [Give an AI assistant a task](./learning-paths/first-worker.md).         |
-| Change the source repository     | Read the root and nearest scoped `AGENTS.md` files before editing.                                                            |
+| Task                             | Start here                                                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Answer a public product question | Use the documentation endpoints below. No login is needed.                                                                         |
+| Evaluate Tedix on one computer   | Follow the [local path](./getting-started.md#run-tedix-locally). It does not connect to Tedix Cloud or run remote tedis.           |
+| Operate Tedix from an assistant  | Connect the host's Tedix plugin or connector; see [Use Tedix in ChatGPT, Codex and Claude](./learning-paths/first-plugin.md).      |
+| Run a Cloud tedi                 | Sign in to an invited beta organization, then follow [Give an agent a task and find its result](./learning-paths/first-worker.md). |
+| Change the source repository     | Read the root and nearest scoped `AGENTS.md` files before editing.                                                                 |
 
 For a factory request, use [Build and inspect a factory as an agent](./factory-agent-guide.md).
 It maps canonical resources and tool families, then gives one bounded
@@ -236,8 +236,8 @@ bootstrap: run without it, the refusal names the missing piece (no Agent-Session
 no identity on the workspace, a session not started, or a started session the
 call did not use) and the command that fixes it.
 
-For a first tedi run, do not bootstrap an external-agent identity. Use the
-bounded [first-task tutorial](./learning-paths/first-worker.md), which targets
+For a first tedi run, do not bootstrap an external-agent identity. Follow
+[Give an agent a task and find its result](./learning-paths/first-worker.md), which targets
 one named tedi and shows how to verify that the tedi actually ran.
 
 ## Follow Work changes with MCP events
@@ -951,7 +951,7 @@ neither allows sending, trashing, spam or deletion.
 
 For a browser task, ask "Open the console as yourself, read this Workspace
 and report what you can verify". An administrator must first grant the
-tedi [read-only console access](./workers-and-governance.md#tedi-console-access).
+tedi read-only console access. See [What an agent may do and who approves](./workers-and-governance.md#tedi-console-access).
 Ask for a takeover when a step needs human presence; the human completes
 sign-in or MFA in the live view.
 

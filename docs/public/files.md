@@ -176,5 +176,5 @@ change you need, or edit the file yourself.
 ## Related guides
 
 - [Keep chats, files and apps together in a workspace](./workspaces.md)
-- [See what an agent may do and who approves](./workers-and-governance.md)
+- [What an agent may do and who approves](./workers-and-governance.md)
 - [Look up Tedix terms](./concepts.md)

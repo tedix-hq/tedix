@@ -42,7 +42,7 @@ check the figures, review the draft and decide whether to send it.
 If your organization requires approval for an action, Tedix records the
 decision with the work.
 
-- [Give a Tedix agent a task and check the result](./learning-paths/first-worker.md)
+- [Give an agent a task and find its result](./learning-paths/first-worker.md)
 - [Chat with Home and tedis, attach files and answer approvals](./chat.md)
 - [Keep chats, files and apps together in a workspace](./workspaces.md)
 - [Start and share workspaces with templates](./workspace-templates.md)
@@ -53,7 +53,7 @@ decision with the work.
 - [Answer questions and review decisions in Needs you](./needs-you.md)
 - [Add and manage tedis on the Team page](./team.md)
 - [See what your agents know in Brain](./brain.md)
-- [See what an agent may do and who approves](./workers-and-governance.md)
+- [What an agent may do and who approves](./workers-and-governance.md)
 - [Publish and activate policy packs for your tedis](./policy-packs.md)
 - [Choose the model a tedi uses with runtime profiles](./runtime-profiles.md)
 - [Manage approval settings and review past decisions](./approval-settings.md)

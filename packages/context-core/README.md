@@ -60,7 +60,7 @@ const reflected = finalizeReflection({
 ## Related
 
 - `apps/tedi-runtime/src/brain/` — supplies the LLM calls, HTTP, and persistence this package deliberately omits
-- [Workers and governance](../../docs/public/workers-and-governance.md) — public context for
+- [What an agent may do and who approves](../../docs/public/workers-and-governance.md) — public context for
   the durable worker model these primitives support.
 - `src/harness-version.ts` — canonical implementation of the harness-version
   hashing scheme.

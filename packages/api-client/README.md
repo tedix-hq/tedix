@@ -121,4 +121,4 @@ bun run --cwd packages/api-client type-check
 
 See the public
 [Cloudflare architecture](../../docs/public/cloudflare-architecture.md) and
-[workers and governance](../../docs/public/workers-and-governance.md) overviews.
+[What an agent may do and who approves](../../docs/public/workers-and-governance.md) overviews.

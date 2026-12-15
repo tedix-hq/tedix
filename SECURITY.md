@@ -49,7 +49,7 @@ These are not security boundaries:
 - the security of the Cloudflare account behind a self-hosted installation;
 - local mode (`bun run-local`) on your own machine.
 
-[Worker permissions](docs/public/workers-and-governance.md) describes the
+[What an agent may do and who approves](docs/public/workers-and-governance.md) describes the
 grant and approval model.
 
 ## Embargo And Disclosure

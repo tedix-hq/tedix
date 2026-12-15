@@ -73,7 +73,7 @@ disk. Branch traversal can still read the original entries from an older leaf.
 
 ## Related
 
-- [Workers and governance](../../docs/public/workers-and-governance.md) — public context for
+- [What an agent may do and who approves](../../docs/public/workers-and-governance.md) — public context for
   the durable identity/runtime layering this session harness implements.
 - The Agent runtime owns the DO-SQLite repository. API kernel context assembly
   shares the harness contract through its D1 backend.
