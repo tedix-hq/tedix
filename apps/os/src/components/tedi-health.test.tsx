@@ -8,6 +8,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: { analytics: { getTediObservabilitySnapshot: getSnapshot } },
 }));
 
+import { formatDateTime } from "@/lib/time";
 import { TediHealth } from "./tedi-health";
 
 (
@@ -49,6 +50,9 @@ it("shows a read failure without reporting zero counts, then renders the retried
 				</QueryClientProvider>,
 			),
 		);
+		expect(host.querySelector('[role="status"]')?.textContent).toBe(
+			"Loading health…",
+		);
 		await vi.waitFor(() => {
 			expect(host.querySelector('[role="alert"]')?.textContent).toContain(
 				"Health could not be loaded",
@@ -73,10 +77,18 @@ it("shows a read failure without reporting zero counts, then renders the retried
 		expect(getSnapshot.mock.calls[1]?.[0]).toEqual(input);
 		expect(host.querySelector('[role="alert"]')).toBeNull();
 		expect(host.textContent).toContain(
-			"The counts and traces may be incomplete.",
+			"The counts and recent activity may be incomplete.",
 		);
-		expect(host.querySelector("li")?.textContent).toContain("trace-recent");
-		expect(host.querySelector("li")?.textContent).toContain("2 failures");
+		const entry = host.querySelector("li");
+		expect(entry?.firstElementChild?.textContent).toBe(
+			formatDateTime(traceTime),
+		);
+		expect(entry?.firstElementChild?.textContent).not.toContain("trace-recent");
+		expect(entry?.textContent).toContain("2 failures");
+		expect(
+			entry?.querySelector("button")?.getAttribute("aria-label"),
+		).toContain("Copy activity ID");
+		expect(host.querySelector("h3")?.textContent).toBe("Recent activity");
 		expect(host.querySelector("li time")?.getAttribute("datetime")).toBe(
 			traceTime,
 		);

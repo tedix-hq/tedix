@@ -6,6 +6,7 @@ import {
 	SectionDescription,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
@@ -32,7 +33,11 @@ export function TediHealth({ tediId }: { tediId: string }) {
 	return (
 		<PageSection aria-labelledby="tedi-health-title">
 			<SectionTitle id="tedi-health-title">Health</SectionTitle>
-			{query.isPending && <Text role="label">Loading health…</Text>}
+			{query.isPending && (
+				<div role="status">
+					<Text role="label">Loading health…</Text>
+				</div>
+			)}
 			{query.isError && (
 				<LoadError
 					title="Health could not be loaded"
@@ -49,8 +54,8 @@ export function TediHealth({ tediId }: { tediId: string }) {
 					</SectionDescription>
 					{snapshot.truncated && (
 						<Text role="body" tone="secondary">
-							The snapshot reached its record limit. The counts and traces may
-							be incomplete.
+							The snapshot reached its record limit. The counts and recent
+							activity may be incomplete.
 						</Text>
 					)}
 					<dl className="flex flex-wrap gap-x-8 gap-y-2">
@@ -67,10 +72,10 @@ export function TediHealth({ tediId }: { tediId: string }) {
 							</dd>
 						</div>
 					</dl>
-					<h3 className="type-tedix-body font-semibold">Recent traces</h3>
+					<h3 className="type-tedix-body font-semibold">Recent activity</h3>
 					{snapshot.traces.length === 0 ? (
 						<Text role="body" tone="secondary">
-							No traces in this snapshot.
+							No activity in this snapshot.
 						</Text>
 					) : (
 						<ul className="divide-y divide-kumo-line">
@@ -80,20 +85,18 @@ export function TediHealth({ tediId }: { tediId: string }) {
 									className="grid gap-1 py-2 [overflow-wrap:anywhere]"
 								>
 									<Text role="label" weight="semibold">
-										{trace.traceId}
-									</Text>
-									<Text role="caption" tone="secondary">
-										Last event{" "}
 										<time dateTime={trace.lastAt}>
 											{formatDateTime(trace.lastAt)}
 										</time>
-										{" · "}
+									</Text>
+									<Text role="caption" tone="secondary">
 										{formatCount(trace.eventCount)} events
 										{" · "}
 										{formatCount(trace.invocationCount)} tool calls
 										{" · "}
 										{formatCount(trace.failureCount)} failures
 									</Text>
+									<CopyableId value={trace.traceId} label="activity ID" />
 								</li>
 							))}
 						</ul>
