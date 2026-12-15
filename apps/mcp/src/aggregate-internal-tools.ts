@@ -37,8 +37,8 @@ export const INTERNAL_TOOL_CACHE_TTL_MS = 120_000;
  * the isolate recycles. Every await inside these loads is individually
  * budgeted, so these fire only for a genuinely wedged promise, and each is
  * sized above the worst-case SUM of the inner budgets (internal tool resolve
- * one 12s upstream call → 30s; aggregate surface load ~35s → 45s). The
- * arithmetic: `docs/engineering/mcp/runtime.md`.
+ * an 11s durable read plus one 12s upstream call → 30s; aggregate surface
+ * load ~35s → 45s). The arithmetic: `docs/engineering/mcp/runtime.md`.
  */
 const INTERNAL_TOOL_WEDGE_EVICT_MS = 30_000;
 /**

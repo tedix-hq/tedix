@@ -3,6 +3,7 @@ import {
 	runCacheWrite,
 	StepBudgetExceededError,
 	withCacheReadBudget,
+	withStepBudget,
 } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 const log = createMcpLogger("mcp.router");
@@ -44,44 +45,81 @@ function cancelBody(response: Response): void {
 		.catch(() => {});
 }
 
+/**
+ * Budget for reading and parsing a matched entry's body. The match keeps the
+ * cache-tier budget; the body read holds no connection slot and, for a source
+ * with over a thousand tools, parses on a CPU the surface rebuild is also
+ * using. Giving up on it costs a 12 s upstream read of the same rows.
+ */
+export const TOOL_DEFINITIONS_BODY_BUDGET_MS = 6_000;
+
 export async function readToolDefinitionsL2<T>(
 	cacheKey: string,
 	resource?: string,
 	onExpired?: () => void,
 	ctx?: object,
 ): Promise<ToolDefinitionsRead<T> | null> {
+	// A budget trip stops waiting but cannot cancel the match; a hit that lands
+	// afterwards releases its body instead of parsing it.
+	let abandoned = false;
+	let phase: "match" | "body" | undefined;
+	let payloadBytes: number | undefined;
 	try {
 		if (typeof caches === "undefined" || !caches.default) return null;
-		// Budgeted (match + body read together) like the snapshot tiers: a Cache
-		// API hang here would sit inside the shared in-flight load.
-		return await withCacheReadBudget(
+		// Only the match is a cache-tier step: a Cache API hang here would sit
+		// inside the shared in-flight load.
+		const hit = await withCacheReadBudget(
 			"tool_definitions_l2_read",
-			async (): Promise<ToolDefinitionsRead<T> | null> => {
-				const hit = await caches.default.match(
+			async () => {
+				phase = "match";
+				const response = await caches.default.match(
 					toolDefinitionsRequest(cacheKey),
 				);
-				if (!hit) return null;
-				const cachedAt = Number(
-					hit.headers.get(TOOL_DEFINITIONS_CACHED_AT_HEADER),
-				);
-				const age = Date.now() - cachedAt;
-				if (!Number.isFinite(cachedAt) || age >= TOOL_DEFINITIONS_HARD_TTL_MS) {
-					onExpired?.();
-					cancelBody(hit);
-					return null;
-				}
-				return {
-					payload: (await hit.json()) as T,
-					stale: age >= TOOL_DEFINITIONS_SOFT_TTL_MS,
-				};
+				if (response && abandoned) cancelBody(response);
+				return response;
 			},
 			resource,
 			undefined,
 			ctx,
-		);
+		).catch((error: unknown) => {
+			abandoned = true;
+			throw error;
+		});
+		if (!hit) return null;
+		const cachedAt = Number(hit.headers.get(TOOL_DEFINITIONS_CACHED_AT_HEADER));
+		const age = Date.now() - cachedAt;
+		if (!Number.isFinite(cachedAt) || age >= TOOL_DEFINITIONS_HARD_TTL_MS) {
+			onExpired?.();
+			cancelBody(hit);
+			return null;
+		}
+		phase = "body";
+		const length = hit.headers.get("Content-Length");
+		if (length && /^\d+$/.test(length)) payloadBytes = Number(length);
+		const body = hit.json() as Promise<T>;
+		const payload = await withStepBudget(
+			"tool_definitions_l2_body",
+			TOOL_DEFINITIONS_BODY_BUDGET_MS,
+			body,
+			resource,
+			"warn",
+		).catch((error: unknown) => {
+			cancelBody(hit);
+			throw error;
+		});
+		return { payload, stale: age >= TOOL_DEFINITIONS_SOFT_TTL_MS };
 	} catch (error) {
-		// A budget trip already emitted its structured diagnosis line.
-		if (!(error instanceof StepBudgetExceededError)) {
+		if (error instanceof StepBudgetExceededError) {
+			// A lane skip never starts a Cache API operation.
+			if (phase)
+				log.warn("Tool definitions cache read timed out", {
+					event: "aggregate.tool_definitions_read_timeout",
+					reason: phase,
+					payloadBytes,
+					resourceKey: resource,
+					outcome: "unavailable",
+				});
+		} else {
 			log.warn("Tool definitions cache read failed", {
 				event: "aggregate.tool_definitions_read_failed",
 				outcome: "unavailable",
