@@ -33,10 +33,8 @@ import {
 } from "../orpc-forwarded-identity";
 import { assertGatewayOrganization, serviceOs } from "./mcp-governance-context";
 import { resolveTenantToolPolicyForGateway } from "./tenant-policy-resolution";
-import {
-	handleOwnerToolApprovalRequest,
-	skillForStart,
-} from "./owner-approval-request";
+import { skillForStart } from "./owner-approval-create";
+import { handleOwnerToolApprovalRequest } from "./owner-approval-request";
 import {
 	consumedApprovalEvidence,
 	ownerToolApprovalTitle,
