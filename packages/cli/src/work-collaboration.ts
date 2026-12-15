@@ -85,7 +85,12 @@ export async function workComment(
 				? "The caller explicitly requested --delete for this comment"
 				: undefined,
 		);
-		if (call.error) return fail(ctx, call.error, call.error.message);
+		if (call.error)
+			return fail(
+				ctx,
+				call.error,
+				`Could not ${deleting ? "delete" : "edit"} comment on ${id}: ${call.error.message}`,
+			);
 		return ok(ctx, call.value, () =>
 			console.log(
 				`${deleting ? "Deleted" : "Edited"} comment ${commentId} on ${id}.`,

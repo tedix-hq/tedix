@@ -821,6 +821,44 @@ describe("canonical work lifecycle", () => {
 		expect(sources).toHaveLength(2);
 	});
 
+	test.each([
+		["relate", `relate ${ITEM} ${ATTEMPT}`, { kind: "blocks" }, "relate"],
+		["unrelate", `unrelate ${ITEM} ${ATTEMPT}`, { kind: "blocks" }, "unrelate"],
+		["parent", `parent ${ITEM} none`, {}, "set the parent of"],
+		[
+			"comment edit",
+			`comment ${ITEM} new text`,
+			{ editComment: ATTEMPT },
+			"edit comment on",
+		],
+		[
+			"comment delete",
+			`comment ${ITEM}`,
+			{ deleteComment: ATTEMPT },
+			"delete comment on",
+		],
+	])(
+		"%s prefixes a board error with the action and Work Item id",
+		async (_verb, args, work, action) => {
+			const { ctx, sources } = makeContext(
+				work,
+				undefined,
+				() => ({
+					code: "FORBIDDEN",
+					status: 403,
+					message: "board said no",
+				}),
+				{ json: false },
+			);
+			const result = await capture(args, ctx);
+			expect(result.code).toBe(WORK_EXIT_FAIL);
+			expect(sources).toHaveLength(1);
+			expect(result.err[0]).toMatch(
+				new RegExp(`^\\[[^\\]]+\\] Could not ${action} ${ITEM}: board said no`),
+			);
+		},
+	);
+
 	test("exits 1 for a missing verb and 0 for help", async () => {
 		const { ctx } = makeContext();
 		expect((await capture("", ctx)).code).toBe(1);
