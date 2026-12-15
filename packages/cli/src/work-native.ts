@@ -7,7 +7,7 @@ import {
 	ListWorkCliProjectionResultSchema,
 	WorkCheckpointProjectionInputSchema,
 	WorkCheckpointProjectionSchema,
-	WorkCliLedgerInputSchema,
+	WorkEvidenceCliLedgerInputSchema,
 	WorkAttemptCliProjectionInputSchema,
 	WorkCliEventInputSchema,
 	ListWorkAttemptCliProjectionResultSchema,
@@ -149,7 +149,7 @@ const CLI_PROJECTION_SCHEMAS: Record<
 		output: ListWorkAttemptCliProjectionResultSchema,
 	},
 	"workItems/listEvidenceCliProjection": {
-		input: WorkCliLedgerInputSchema,
+		input: WorkEvidenceCliLedgerInputSchema,
 		output: ListWorkEvidenceCliProjectionResultSchema,
 	},
 	"workItems/listEventCliProjection": {

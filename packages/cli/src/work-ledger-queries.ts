@@ -9,7 +9,6 @@ import { resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
 import {
 	fail,
-	filterEvidenceRows,
 	itemsFromList,
 	ok,
 	renderWorkAttemptsTable,
@@ -106,7 +105,13 @@ export async function workEvidence(
 	const call = await listLedgerPage(
 		ctx,
 		"work.list_work_evidence",
-		{ id: resolvedId, limit, ...(cursor ? { cursor } : {}) },
+		{
+			id: resolvedId,
+			limit,
+			...(ctx.work.claimKey ? { claimKey: ctx.work.claimKey } : {}),
+			...(disposition ? { disposition } : {}),
+			...(cursor ? { cursor } : {}),
+		},
 		"data",
 		"nextCursor",
 	);
@@ -117,10 +122,7 @@ export async function workEvidence(
 			`Could not list evidence for ${resolvedId}: ${call.error.message}`,
 		);
 	}
-	const rows = filterEvidenceRows(itemsFromList(call.value), {
-		...(ctx.work.claimKey ? { claimKey: ctx.work.claimKey } : {}),
-		...(disposition ? { disposition } : {}),
-	});
+	const rows = itemsFromList(call.value);
 	const nextCursor = isRecord(call.value) ? (call.value.next ?? null) : null;
 	return ok(ctx, { data: rows, nextCursor }, () => {
 		console.log(renderWorkEvidenceTable(rows, ctx.color));

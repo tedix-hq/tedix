@@ -213,6 +213,12 @@ export const WorkCliLedgerInputSchema = z.strictObject({
 	cursor: WorkFactoryProjectionCursorSchema.strict().optional(),
 	limit: z.number().int().min(1).max(100).default(50),
 });
+export const WorkEvidenceCliLedgerInputSchema = WorkCliLedgerInputSchema.extend(
+	{
+		claimKey: WorkEvidenceSchema.shape.claimKey.optional(),
+		disposition: WorkEvidenceSchema.shape.disposition.optional(),
+	},
+);
 export const CLI_ATTEMPT_BATCH_SIZE = 10;
 export const WorkAttemptCliProjectionInputSchema = z.union([
 	WorkCliLedgerInputSchema,

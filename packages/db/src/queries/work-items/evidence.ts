@@ -263,6 +263,7 @@ export async function listWorkItemEvidence(
 		workItemId: string;
 		attemptId?: string;
 		claimKey?: string;
+		disposition?: WorkEvidence["disposition"];
 		cursor?: { submittedAt: string; id: string };
 		limit?: number;
 	},
@@ -284,6 +285,9 @@ export async function listWorkItemEvidence(
 					: undefined,
 				params.claimKey
 					? eq(workEvidence.claimKey, params.claimKey)
+					: undefined,
+				params.disposition
+					? eq(workEvidence.disposition, params.disposition)
 					: undefined,
 				params.cursor
 					? or(

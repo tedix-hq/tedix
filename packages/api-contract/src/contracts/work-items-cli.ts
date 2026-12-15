@@ -9,7 +9,7 @@ import {
 	WorkCheckpointProjectionInputSchema,
 	WorkCheckpointProjectionSchema,
 	WorkCliEventInputSchema,
-	WorkCliLedgerInputSchema,
+	WorkEvidenceCliLedgerInputSchema,
 } from "@tedix/api-contract/schemas/work-cli-projections";
 import { oc } from "@orpc/contract";
 
@@ -44,7 +44,7 @@ export const workItemCliProcedures = {
 			path: "/cli/listEvidenceCliProjection",
 			summary: "Read one page of evidence for a Work Item",
 		})
-		.input(WorkCliLedgerInputSchema)
+		.input(WorkEvidenceCliLedgerInputSchema)
 		.output(ListWorkEvidenceCliProjectionResultSchema),
 	listEventCliProjection: oc
 		.route({

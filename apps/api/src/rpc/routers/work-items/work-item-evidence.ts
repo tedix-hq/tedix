@@ -204,6 +204,8 @@ export const listEvidenceCliProjectionProcedure =
 		const p = await listWorkItemEvidence(context.db, {
 			orgId: w.orgId,
 			workItemId: w.id,
+			claimKey: input.claimKey,
+			disposition: input.disposition,
 			cursor: input.cursor
 				? { submittedAt: input.cursor.at, id: input.cursor.id }
 				: undefined,

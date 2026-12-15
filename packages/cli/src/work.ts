@@ -461,9 +461,8 @@ resolved against this checkout first: a short sha expands, a fabricated one is
 refused here rather than recorded as a pointer to nothing.
 
 The evidence verb reads the ledger, which is optional execution telemetry that
-nothing reviews. Its --claim-key filter is applied CLIENT-SIDE to the fetched
-page — the board exposes no server-side evidence filter — so raise --limit before
-trusting a filtered page as a whole-ledger answer.
+nothing reviews. Its --claim-key and --disposition filters are applied by the
+server before paging, so each page holds up to --limit matching rows.
 
 Factory controls (--input accepts inline JSON or @path):
   Pass --input to list, get, attempts, events, or edit to use native Work inputs and results.

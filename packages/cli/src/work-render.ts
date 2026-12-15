@@ -515,28 +515,6 @@ function evidencePaint(disposition: string, color: ColorMode): string {
 	return dim(disposition, color);
 }
 
-/**
- * Client-side evidence filters.
- *
- * `work.list_work_evidence` takes only `{ id, cursor, limit }` — the board
- * exposes NO server-side claim-key or disposition filter — so these narrow the
- * page that was already fetched. Documented in `work --help` so nobody reads a
- * filtered page as an authoritative whole-ledger query.
- */
-export function filterEvidenceRows(
-	rows: Record<string, unknown>[],
-	filters: { claimKey?: string; disposition?: string },
-): Record<string, unknown>[] {
-	const claimKey = filters.claimKey?.trim();
-	const disposition = filters.disposition?.trim();
-	return rows.filter((row) => {
-		if (claimKey && String(row.claimKey ?? "") !== claimKey) return false;
-		if (disposition && String(row.disposition ?? "") !== disposition)
-			return false;
-		return true;
-	});
-}
-
 export function renderWorkEvidenceTable(
 	rows: Record<string, unknown>[],
 	color: ColorMode,

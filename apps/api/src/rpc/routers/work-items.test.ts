@@ -1232,6 +1232,44 @@ describe("bounded CLI projections", () => {
 			c.listEvidenceCliProjection({ id, limit: 1, cursor: e.nextCursor! }),
 		).resolves.toMatchObject({ nextCursor: null });
 	});
+	it("filters the evidence ledger by claim key and disposition before paging", async () => {
+		const id = "00000000-0000-4000-8000-000000000030";
+		seed({ id });
+		const rows = Array.from({ length: 30 }, (_, i) => {
+			const n = String(i + 1).padStart(12, "0");
+			const at = `2026-10-08T00:00:${String(i).padStart(2, "0")}.000Z`;
+			return `('00000000-0000-4000-8000-${n}','${id}','${ORG_ID}','other','citation','https://evidence.test/other-${i}','user','owner','${at}','{}')`;
+		});
+		rows.push(
+			`('00000000-0000-4000-8000-0000000000ff','${id}','${ORG_ID}','wanted','citation','https://evidence.test/wanted','user','owner','2026-10-07T00:00:00.000Z','{}')`,
+		);
+		sqlite.exec(`
+			INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at,metadata) VALUES
+			${rows.join(",")}`);
+		const c = projectionClient();
+		const page = await c.listEvidenceCliProjection({
+			id,
+			limit: 25,
+			claimKey: "wanted",
+		});
+		expect(page.data.map((row) => row.claimKey)).toEqual(["wanted"]);
+		expect(page.nextCursor).toBeNull();
+		const pending = await c.listEvidenceCliProjection({
+			id,
+			limit: 25,
+			claimKey: "wanted",
+			disposition: "pending",
+		});
+		expect(pending.data).toHaveLength(1);
+		await expect(
+			c.listEvidenceCliProjection({
+				id,
+				limit: 25,
+				claimKey: "wanted",
+				disposition: "accepted",
+			}),
+		).resolves.toMatchObject({ data: [], nextCursor: null });
+	});
 	it("validates CLI and API event projections for non-UUID event ids on Postgres", async () => {
 		const pg = await createPGliteFacade();
 		try {
