@@ -100,6 +100,34 @@ Brain's tabs group facts by what you need:
 
 Select a row to open its details in a side panel.
 
+## Read Brain from the CLI
+
+Use the [Tedix CLI](./cli.md) to inspect memory and the capability map for your
+organization. Square brackets indicate optional flags. Use `--json` for
+machine-readable output.
+
+| Memory command                                      | What it shows                                             |
+| --------------------------------------------------- | --------------------------------------------------------- |
+| `tedix memory domains [--json]`                     | The organization's memory domains.                        |
+| `tedix memory health [--json]`                      | Brain health findings, with counts and sample facts.      |
+| `tedix memory revisions [--limit <1–100>] [--json]` | Recorded memory changes, newest first. The default is 20. |
+| `tedix memory expertise "<topic>" [--json]`         | People and tedis who may know about a topic, and why.     |
+| `tedix memory similar <decision-id> [--json]`       | Past decisions that share evidence, and their outcomes.   |
+
+To save revision history to a file, use
+`tedix memory export (--workspace <id> | --tedi <id-or-slug>) -o <file> [--json]`.
+Choose one target. Use `-o` or `--out` to name the file. The file contains one
+JSON revision per line; `--json` formats the export summary. Workspace exports
+require workspace admin access, and tedi exports require tedi edit access.
+Here `--workspace` names the export target; use `-w` before `memory` to select
+your login profile.
+
+| Capability command                     | What it shows                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------ |
+| `tedix capabilities tree [--json]`     | The organization's capability hierarchy.                                 |
+| `tedix capabilities coverage [--json]` | Counts of skills, tedis, objectives, and apps linked to each capability. |
+| `tedix capabilities unmapped [--json]` | Organization skills and active objectives without a capability link.     |
+
 ## Correct or remove a fact
 
 Brain does not have a delete button for a single fact. Use the option that
