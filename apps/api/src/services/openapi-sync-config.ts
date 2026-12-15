@@ -1,7 +1,7 @@
 import type {
 	OpenApiImportInput,
 	OpenApiImportResult,
-} from "@tedix/api-contract/schemas/catalog-maintenance";
+} from "@tedix/api-contract/schemas/catalog-openapi";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbClient } from "@tedix/db/client";
 import { getAppById, updateApp } from "@tedix/db/queries/app-records";

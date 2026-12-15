@@ -21,10 +21,8 @@ import type {
 	InstallTenantMcpAppInput,
 	InstallTenantMcpAppOutput,
 } from "@tedix/api-contract/schemas/catalog-install";
-import type {
-	OpenApiImportInput,
-	ReconcileCatalogAppStage,
-} from "@tedix/api-contract/schemas/catalog-maintenance";
+import type { ReconcileCatalogAppStage } from "@tedix/api-contract/schemas/catalog-app-lifecycle";
+import type { OpenApiImportInput } from "@tedix/api-contract/schemas/catalog-openapi";
 import {
 	EMPTY_TOOL_INPUT_SCHEMA,
 	type ToolInputJsonSchema,

@@ -14,7 +14,7 @@ import {
 import {
 	OpenApiImportInputSchema,
 	OpenApiImportResultSchema,
-} from "@tedix/api-contract/schemas/catalog-maintenance";
+} from "@tedix/api-contract/schemas/catalog-openapi";
 
 /** Tenant-owned catalog utilities that do not exercise fleet curation. */
 export const tenantCatalogContract = oc

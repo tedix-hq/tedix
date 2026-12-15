@@ -1,4 +1,4 @@
-import type { OpenApiImportInput } from "@tedix/api-contract/schemas/catalog-maintenance";
+import type { OpenApiImportInput } from "@tedix/api-contract/schemas/catalog-openapi";
 import type { ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { titleFromName } from "./openapi-operations";

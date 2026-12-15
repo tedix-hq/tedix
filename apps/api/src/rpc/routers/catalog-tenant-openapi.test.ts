@@ -1,5 +1,5 @@
 import { UninstallTenantMcpAppInputSchema } from "@tedix/api-contract/schemas/catalog-install";
-import { CreateTenantOpenApiMcpAppInputSchema } from "@tedix/api-contract/schemas/catalog-maintenance";
+import { CreateTenantOpenApiMcpAppInputSchema } from "@tedix/api-contract/schemas/catalog-openapi";
 import { describe, expect, it } from "vite-plus/test";
 import { catalogRouterTestInternals } from "./catalog";
 

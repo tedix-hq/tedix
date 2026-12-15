@@ -5,7 +5,7 @@ import {
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
-import type { ReconcileCatalogAppStage } from "@tedix/api-contract/schemas/catalog-maintenance";
+import type { ReconcileCatalogAppStage } from "@tedix/api-contract/schemas/catalog-app-lifecycle";
 import { createBaseAppFromCatalog } from "@tedix/db/queries/catalog/create-base-app";
 import {
 	getCatalogAppById,
