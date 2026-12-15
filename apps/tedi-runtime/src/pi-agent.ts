@@ -10,7 +10,7 @@ import { createPiTelemetry } from "./pi-telemetry";
 import type { ConfiguredConversationTurn } from "./conversation-facet";
 import { workflowImageUri } from "./workflow-image-handoff";
 import { type FinalReportStop, finalReportPrompt } from "./facet-turn-stop";
-import { type FacetAdmissionCustody } from "./runtime-admission-do";
+import { type FacetAdmissionCustody } from "./runtime-admission-types";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
 import type { AdmissionOwner } from "./runtime-admission";
 export type FacetAdmissionResponse =

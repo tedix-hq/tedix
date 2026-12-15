@@ -9,8 +9,8 @@ import {
 import {
 	RuntimeAdmissionDO,
 	readStoredRuntimeAdmission,
-	type FacetAdmissionCustody,
 } from "./runtime-admission-do";
+import type { FacetAdmissionCustody } from "./runtime-admission-types";
 import { Agent } from "agents";
 import type { FacetAdmissionResponse } from "./pi-agent";
 

@@ -1,12 +1,12 @@
 import { Database } from "bun:sqlite";
 import { RuntimeAdmission } from "./runtime-admission";
 import assert from "node:assert/strict";
+import { RuntimeAdmissionDO } from "./runtime-admission-do";
 import {
-	RuntimeAdmissionDO,
 	assertStoredAgentToolDisposition,
 	assertStoredTelegramDisposition,
-	type AcceptedRuntimeTurn,
-} from "./runtime-admission-do";
+} from "./runtime-admission-codec";
+import type { AcceptedRuntimeTurn } from "./runtime-admission-types";
 
 // Boundary unit proof; native SQL/recovery proof is in submissions.workerd.test.ts.
 const inputHash = Array.from(

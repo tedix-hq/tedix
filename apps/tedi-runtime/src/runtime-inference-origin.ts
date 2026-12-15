@@ -5,7 +5,7 @@ import {
 	type ProviderBeforeDispatch,
 } from "@tedix/workers-ai/gateway-transport";
 import type { AdmissionOwner } from "./runtime-admission";
-import type { AcceptedRuntimeTurn } from "./runtime-admission-do";
+import type { AcceptedRuntimeTurn } from "./runtime-admission-types";
 
 export interface NativeOriginPathHop {
 	className: string;
