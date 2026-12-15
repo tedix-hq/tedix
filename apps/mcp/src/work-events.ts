@@ -449,8 +449,7 @@ export function eventArguments(
 		typeof value.organization_id !== "string" ||
 		!UUID.test(value.organization_id)
 	)
-		throw new InteractionEventError(
-			-32602,
+		throw InteractionEventError.invalidParams(
 			"Arguments must match the event inputSchema",
 		);
 	const result: Record<string, string> = {};
@@ -474,7 +473,7 @@ export function eventArguments(
 							key !== "conversation_id" &&
 							!UUID.test(entry))
 		)
-			throw new InteractionEventError(-32602, `Invalid ${key}`);
+			throw InteractionEventError.invalidParams(`Invalid ${key}`);
 		result[key] = [
 			"approver_id",
 			"executor_id",
@@ -502,7 +501,7 @@ function encodeKeyset(prefix: string, position: Keyset): string {
 
 function decodeKeyset(prefix: string, cursor: string): Keyset {
 	if (!cursor.startsWith(`${prefix}.`) || cursor.length > 512)
-		throw new InteractionEventError(-32602, "Invalid cursor");
+		throw InteractionEventError.invalidParams("Invalid cursor");
 	try {
 		const encoded = cursor
 			.slice(prefix.length + 1)
@@ -519,12 +518,12 @@ function decodeKeyset(prefix: string, cursor: string): Keyset {
 	} catch {
 		/* fall through */
 	}
-	throw new InteractionEventError(-32602, "Invalid cursor");
+	throw InteractionEventError.invalidParams("Invalid cursor");
 }
 
 function decodeSequence(cursor: string, prefix = "wsc1"): number {
 	const match = new RegExp(`^${prefix}\\.(\\d{1,15})$`).exec(cursor);
-	if (!match) throw new InteractionEventError(-32602, "Invalid cursor");
+	if (!match) throw InteractionEventError.invalidParams("Invalid cursor");
 	return Number(match[1]);
 }
 
@@ -562,14 +561,14 @@ export async function pollEvent(
 	const args = eventArguments(name, params.arguments);
 	const cursor = params.cursor ?? null;
 	if (cursor !== null && typeof cursor !== "string")
-		throw new InteractionEventError(-32602, "Invalid cursor");
+		throw InteractionEventError.invalidParams("Invalid cursor");
 	const maxEvents = params.maxEvents ?? DEFAULT_MAX_EVENTS;
 	if (
 		typeof maxEvents !== "number" ||
 		!Number.isSafeInteger(maxEvents) ||
 		maxEvents < 1
 	)
-		throw new InteractionEventError(-32602, "Invalid maxEvents");
+		throw InteractionEventError.invalidParams("Invalid maxEvents");
 	const limit = Math.min(maxEvents, MAX_EVENTS);
 	let authority: Awaited<ReturnType<typeof authorizeEventCaller>>;
 	try {
@@ -585,7 +584,7 @@ export async function pollEvent(
 		);
 	}
 	if (authority.organizationId !== args.organization_id)
-		throw new InteractionEventError(-32024, "Organization not selected");
+		throw InteractionEventError.forbidden("Organization not selected");
 	const page = await readEventFeed(authority.client, name, args, cursor, limit);
 	return {
 		...page,
@@ -792,7 +791,7 @@ export async function readEventFeed(
 		const code =
 			isRecord(error) && typeof error.code === "string" ? error.code : "";
 		if (code === "FORBIDDEN" || code === "UNAUTHORIZED")
-			throw new InteractionEventError(-32024, "Forbidden");
+			throw InteractionEventError.forbidden("Forbidden");
 		throw new InteractionEventError(-32603, "Event poll unavailable");
 	}
 }
@@ -814,8 +813,7 @@ export function upstreamEventArguments(value: unknown): {
 		typeof value.organization_id !== "string" ||
 		!UUID.test(value.organization_id)
 	)
-		throw new InteractionEventError(
-			-32602,
+		throw InteractionEventError.invalidParams(
 			"Arguments must match the event inputSchema",
 		);
 	const result: { organization_id: string; subscription_id?: string } = {
@@ -828,7 +826,7 @@ export function upstreamEventArguments(value: unknown): {
 			subscriptionId.length === 0 ||
 			subscriptionId.length > 128
 		)
-			throw new InteractionEventError(-32602, "Invalid subscription_id");
+			throw InteractionEventError.invalidParams("Invalid subscription_id");
 		result.subscription_id = subscriptionId;
 	}
 	return result;
@@ -846,20 +844,18 @@ async function pollUpstreamEvent(
 ): Promise<EventPollResult> {
 	const name = params.name;
 	if (typeof name !== "string" || !name || name.length > 256)
-		throw new InteractionEventError(-32023, "Unknown poll event", {
-			kind: "event",
-		});
+		throw InteractionEventError.unknownEvent("Unknown poll event");
 	const args = upstreamEventArguments(params.arguments);
 	const cursor = params.cursor ?? null;
 	if (cursor !== null && typeof cursor !== "string")
-		throw new InteractionEventError(-32602, "Invalid cursor");
+		throw InteractionEventError.invalidParams("Invalid cursor");
 	const maxEvents = params.maxEvents ?? DEFAULT_MAX_EVENTS;
 	if (
 		typeof maxEvents !== "number" ||
 		!Number.isSafeInteger(maxEvents) ||
 		maxEvents < 1
 	)
-		throw new InteractionEventError(-32602, "Invalid maxEvents");
+		throw InteractionEventError.invalidParams("Invalid maxEvents");
 	const limit = Math.min(maxEvents, MAX_EVENTS);
 	let authority: Awaited<ReturnType<typeof authorizeEventCaller>>;
 	try {
@@ -875,7 +871,7 @@ async function pollUpstreamEvent(
 		);
 	}
 	if (authority.organizationId !== args.organization_id)
-		throw new InteractionEventError(-32024, "Organization not selected");
+		throw InteractionEventError.forbidden("Organization not selected");
 	try {
 		const result = await authority.client.mcpEvents.pollUpstreamProviderEvents({
 			after: cursor === null ? null : decodeKeyset("upe1", cursor),
@@ -895,7 +891,7 @@ async function pollUpstreamEvent(
 		const code =
 			isRecord(error) && typeof error.code === "string" ? error.code : "";
 		if (code === "FORBIDDEN" || code === "UNAUTHORIZED")
-			throw new InteractionEventError(-32024, "Forbidden");
+			throw InteractionEventError.forbidden("Forbidden");
 		throw new InteractionEventError(-32603, "Event poll unavailable");
 	}
 }
@@ -932,7 +928,7 @@ export async function listUpstreamEventDefinitions(
 		);
 	}
 	if (authority.organizationId !== caller.organizationId)
-		throw new InteractionEventError(-32024, "Organization not selected");
+		throw InteractionEventError.forbidden("Organization not selected");
 	let result: Awaited<
 		ReturnType<EventFeedClient["mcpEvents"]["listUpstreamProviderEvents"]>
 	>;
@@ -942,7 +938,7 @@ export async function listUpstreamEventDefinitions(
 		const code =
 			isRecord(error) && typeof error.code === "string" ? error.code : "";
 		if (code === "FORBIDDEN" || code === "UNAUTHORIZED")
-			throw new InteractionEventError(-32024, "Forbidden");
+			throw InteractionEventError.forbidden("Forbidden");
 		throw new InteractionEventError(-32603, "Event list unavailable");
 	}
 	return result.events

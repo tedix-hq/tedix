@@ -65,22 +65,19 @@ function eventStreamSubscriptions(value: unknown): Array<
 		value.length === 0 ||
 		value.length > EVENT_STREAM_MAX_SUBSCRIPTIONS
 	)
-		throw new InteractionEventError(
-			-32602,
+		throw InteractionEventError.invalidParams(
 			`subscriptions must list 1-${EVENT_STREAM_MAX_SUBSCRIPTIONS} event feeds`,
 		);
 	return value.map((entry) => {
 		if (!isRecord(entry))
-			throw new InteractionEventError(-32602, "Invalid subscription");
+			throw InteractionEventError.invalidParams("Invalid subscription");
 		const name = entry.name;
 		if (!isPollableEvent(name))
-			throw new InteractionEventError(-32023, "Unknown poll event", {
-				kind: "event",
-			});
+			throw InteractionEventError.unknownEvent("Unknown poll event");
 		const args = eventArguments(name, entry.arguments);
 		const cursor = entry.cursor ?? null;
 		if (cursor !== null && typeof cursor !== "string")
-			throw new InteractionEventError(-32602, "Invalid cursor");
+			throw InteractionEventError.invalidParams("Invalid cursor");
 		if (cursor) assertEventCursor(name, cursor);
 		return { name, arguments: args, cursor };
 	});
@@ -103,7 +100,7 @@ async function upstreamEventsForList(
 		organization_id: organizationId,
 	});
 	if (!authorization?.startsWith("Bearer "))
-		throw new InteractionEventError(-32024, "Human OAuth required");
+		throw InteractionEventError.humanOAuthRequired();
 	return listUpstreamEventDefinitions(env, {
 		authorization,
 		mcpUrl,
@@ -195,7 +192,7 @@ export async function maybeHandleInteractionEvents(
 					"Method not found: events/stream is not configured for this MCP Worker",
 				);
 			if (!authorization?.startsWith("Bearer "))
-				throw new InteractionEventError(-32024, "Human OAuth required");
+				throw InteractionEventError.humanOAuthRequired();
 			const subscriptions = eventStreamSubscriptions(params.subscriptions);
 			// Authorize once per feed up front so a rejected grant answers with a
 			// JSON-RPC error instead of a stream that never delivers. The Durable
@@ -243,7 +240,7 @@ export async function maybeHandleInteractionEvents(
 		}
 		if (method === "events/poll") {
 			if (!authorization?.startsWith("Bearer "))
-				throw new InteractionEventError(-32024, "Human OAuth required");
+				throw InteractionEventError.humanOAuthRequired();
 			return jsonRpcEnvelopeResponse(envelope, {
 				resultType: "complete",
 				...(await pollEvent(
@@ -255,7 +252,7 @@ export async function maybeHandleInteractionEvents(
 		}
 		const name = params.name;
 		if (typeof name !== "string" || name.trim().length === 0)
-			throw new InteractionEventError(-32602, "Event name is required");
+			throw InteractionEventError.invalidParams("Event name is required");
 		if (!isPollableEvent(name)) throw InteractionEventError.unknownEvent();
 		const interaction = name === interactionReplyEventDefinition.name;
 		// Ledger subscriptions can still be removed after the app disables delivery.
@@ -265,7 +262,7 @@ export async function maybeHandleInteractionEvents(
 		)
 			throw InteractionEventError.webhookUnsupported();
 		if (!authorization?.startsWith("Bearer "))
-			throw new InteractionEventError(-32024, "Human OAuth required");
+			throw InteractionEventError.humanOAuthRequired();
 		const caller = { authorization, mcpUrl: resource.toString() };
 		if (!interaction)
 			return jsonRpcEnvelopeResponse(envelope, {

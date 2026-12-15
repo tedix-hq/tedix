@@ -226,7 +226,7 @@ async function authorizeSubscriber(
 		);
 	}
 	if (authority.organizationId !== organizationId)
-		throw new InteractionEventError(-32024, "Organization not selected");
+		throw InteractionEventError.forbidden("Organization not selected");
 	return authority;
 }
 
@@ -262,11 +262,11 @@ export async function subscribeEventWebhook(
 	const { url, secret } = webhookDeliveryTarget(params.delivery, true);
 	const requested = params.cursor ?? null;
 	if (requested !== null && typeof requested !== "string")
-		throw new InteractionEventError(-32602, "Invalid cursor");
+		throw InteractionEventError.invalidParams("Invalid cursor");
 	if (requested !== null) assertEventCursor(name, requested);
 	const ttlMs = params.ttlMs ?? DEFAULT_TTL_MS;
 	if (typeof ttlMs !== "number" || !Number.isSafeInteger(ttlMs) || ttlMs < 1000)
-		throw new InteractionEventError(-32602, "Invalid subscription TTL");
+		throw InteractionEventError.invalidParams("Invalid subscription TTL");
 	const authority = await authorizeSubscriber(
 		env,
 		caller,
@@ -313,7 +313,7 @@ export async function subscribeEventWebhook(
 		if (isRecord(error) && error.code === "TOO_MANY_REQUESTS")
 			throw InteractionEventError.subscriptionLimit();
 		if (isWebhookStorageDenied(error))
-			throw new InteractionEventError(-32024, "Forbidden");
+			throw InteractionEventError.forbidden("Forbidden");
 		throw new InteractionEventError(-32603, "Event subscription unavailable");
 	}
 	return {
@@ -350,7 +350,7 @@ export async function unsubscribeEventWebhook(
 		});
 	} catch (error) {
 		if (isWebhookStorageDenied(error))
-			throw new InteractionEventError(-32024, "Forbidden");
+			throw InteractionEventError.forbidden("Forbidden");
 		throw new InteractionEventError(-32603, "Event subscription unavailable");
 	}
 	return {};

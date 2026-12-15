@@ -60,8 +60,7 @@ export function interactionEventTarget(value: unknown): {
 		typeof value.request_id !== "string" ||
 		!UUID.test(value.request_id)
 	)
-		throw new InteractionEventError(
-			-32602,
+		throw InteractionEventError.invalidParams(
 			"Choose an exact organization and Interaction UUID",
 		);
 	return {
@@ -82,7 +81,7 @@ function decodeSecret(secret: unknown): Uint8Array {
 		typeof secret !== "string" ||
 		!/^whsec_[A-Za-z0-9+/]+={0,2}$/.test(secret)
 	)
-		throw new InteractionEventError(-32602, "Invalid webhook secret");
+		throw InteractionEventError.invalidParams("Invalid webhook secret");
 	try {
 		const bytes = Uint8Array.from(atob(secret.slice(6)), (c) =>
 			c.charCodeAt(0),
@@ -90,7 +89,7 @@ function decodeSecret(secret: unknown): Uint8Array {
 		if (bytes.length < 24 || bytes.length > 64) throw new Error("length");
 		return bytes;
 	} catch {
-		throw new InteractionEventError(-32602, "Invalid webhook secret");
+		throw InteractionEventError.invalidParams("Invalid webhook secret");
 	}
 }
 
@@ -169,15 +168,17 @@ export function webhookDeliveryTarget(
 		typeof delivery.url !== "string" ||
 		delivery.url.length > 2048
 	)
-		throw new InteractionEventError(-32602, "HTTPS webhook delivery required");
+		throw InteractionEventError.invalidParams(
+			"HTTPS webhook delivery required",
+		);
 	let url: URL;
 	try {
 		url = new URL(delivery.url);
 	} catch {
-		throw new InteractionEventError(-32602, "Invalid public webhook URL");
+		throw InteractionEventError.invalidParams("Invalid public webhook URL");
 	}
 	if (url.username || url.password || url.hash || validateUrl(url.toString()))
-		throw new InteractionEventError(-32602, "Invalid public webhook URL");
+		throw InteractionEventError.invalidParams("Invalid public webhook URL");
 	if (withSecret) decodeSecret(delivery.secret);
 	return {
 		url: url.toString(),
@@ -295,8 +296,7 @@ export class InteractionEventSubscriptions {
 		if (params.name !== INTERACTION_REPLY_EVENT)
 			throw InteractionEventError.unknownEvent();
 		if (params.cursor != null)
-			throw new InteractionEventError(
-				-32602,
+			throw InteractionEventError.invalidParams(
 				"This event does not accept a replay cursor",
 			);
 		const target = interactionEventTarget(params.arguments);
@@ -304,7 +304,7 @@ export class InteractionEventSubscriptions {
 			target.organizationId !== credential.organizationId ||
 			target.requestId !== credential.requestId
 		)
-			throw new InteractionEventError(-32602, "Interaction filter mismatch");
+			throw InteractionEventError.invalidParams("Interaction filter mismatch");
 		const callback = webhookDeliveryTarget(params.delivery, true);
 		const url = new URL(callback.url);
 		const secret = callback.secret;
@@ -314,7 +314,7 @@ export class InteractionEventSubscriptions {
 				!Number.isSafeInteger(params.ttlMs) ||
 				params.ttlMs < 1000)
 		)
-			throw new InteractionEventError(-32602, "Invalid subscription TTL");
+			throw InteractionEventError.invalidParams("Invalid subscription TTL");
 		let authority: Awaited<ReturnType<typeof authorizeInteractionEvent>>;
 		try {
 			authority = await this.dependencies.authorize(this.env, credential);
@@ -431,7 +431,7 @@ export class InteractionEventSubscriptions {
 			target.organizationId !== input.credential.organizationId ||
 			target.requestId !== input.credential.requestId
 		)
-			throw new InteractionEventError(-32602, "Interaction filter mismatch");
+			throw InteractionEventError.invalidParams("Interaction filter mismatch");
 		const url = new URL(
 			webhookDeliveryTarget(input.params.delivery, false).url,
 		);
@@ -472,7 +472,9 @@ export class InteractionEventSubscriptions {
 			) ||
 			!Number.isFinite(Date.parse(event.respondedAt))
 		)
-			throw new InteractionEventError(-32602, "Invalid saved response receipt");
+			throw InteractionEventError.invalidParams(
+				"Invalid saved response receipt",
+			);
 		const accepted = await this.storage.transaction(async (transaction) => {
 			const subscriptions = await transaction.list<Subscription>({
 				prefix: "sub:",

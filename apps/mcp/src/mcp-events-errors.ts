@@ -19,8 +19,20 @@ export class InteractionEventError extends Error {
 		super(message);
 	}
 
-	static unknownEvent() {
-		return new InteractionEventError(-32023, "Unknown event", {
+	static invalidParams(message: string) {
+		return new InteractionEventError(-32602, message);
+	}
+
+	static humanOAuthRequired() {
+		return new InteractionEventError(-32024, "Human OAuth required");
+	}
+
+	static forbidden(message = "Forbidden") {
+		return new InteractionEventError(-32024, message);
+	}
+
+	static unknownEvent(message = "Unknown event") {
+		return new InteractionEventError(-32023, message, {
 			kind: "event",
 		});
 	}
