@@ -10,12 +10,14 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useContext, useEffect, useMemo, useState } from "react";
+import { ChatConversationHeader } from "@/components/chat-conversation-header";
 import {
-	CHAT_CONVERSATIONS_QUERY_KEY,
-	ChatConversationHeader,
-	ChatSidebar,
 	conversationListQueryOptions,
 	conversationTitle,
+} from "@/components/chat-conversations";
+import {
+	CHAT_CONVERSATIONS_QUERY_KEY,
+	ChatSidebar,
 } from "@/components/chat-sidebar";
 import {
 	ChatTediListFeed,

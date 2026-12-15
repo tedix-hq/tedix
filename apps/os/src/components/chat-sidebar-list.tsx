@@ -1,0 +1,236 @@
+import {
+	conversationActivityAt,
+	conversationListQueryOptions,
+	conversationTitle,
+	isPinned,
+} from "@/components/chat-conversations";
+import type {
+	ConversationAction,
+	ConversationListRow,
+} from "@/components/conversation-list";
+import { EntityAvatar } from "@/shared/entity-avatar";
+import {
+	parseTediChatConversationId,
+	tediChatConversationId,
+	type TediChatListRow,
+} from "@/lib/chat-tedi-conversations";
+import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
+import { workspaceChatSearchKey } from "@/lib/query-options/home";
+import { ChatCircle } from "@phosphor-icons/react";
+import { homeConversationOrigin } from "@tedix/api-contract/schemas/kernel-runtime";
+import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-runtime";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import * as z from "zod";
+
+export function useConversationList({
+	activeConversationId,
+	workspaceId,
+	extraConversations,
+	personalWorkspace,
+	showArchived,
+	showAutomated,
+}: {
+	activeConversationId: string | null;
+	workspaceId?: string;
+	extraConversations?: readonly TediChatListRow[];
+	personalWorkspace?: { id: string; organizationId: string };
+	showArchived: boolean;
+	showAutomated: boolean;
+}) {
+	const workspaces = useQuery({
+		...activeWorkspacesQueryOptions(),
+		enabled: false,
+	});
+	const [search, setSearch] = useState("");
+	const [debouncedSearch, setDebouncedSearch] = useState("");
+	const normalizedSearch = debouncedSearch.trim() || undefined;
+	useEffect(() => {
+		const timeout = window.setTimeout(() => setDebouncedSearch(search), 250);
+		return () => window.clearTimeout(timeout);
+	}, [search]);
+	const conversations = useInfiniteQuery(
+		conversationListQueryOptions(
+			workspaceId,
+			showArchived,
+			normalizedSearch,
+			!showAutomated,
+		),
+	);
+	// Keep the open automated chat visible using the Show automated chats cache.
+	const needsActiveAutomated =
+		!showAutomated &&
+		activeConversationId !== null &&
+		!parseTediChatConversationId(activeConversationId) &&
+		conversations.isSuccess &&
+		!conversations.data.pages.some((page) =>
+			page.conversations?.some((row) => row.id === activeConversationId),
+		);
+	const allConversations = useInfiniteQuery({
+		...conversationListQueryOptions(
+			workspaceId,
+			showArchived,
+			normalizedSearch,
+		),
+		enabled: needsActiveAutomated,
+	});
+	const activeAutomated = needsActiveAutomated
+		? allConversations.data?.pages
+				.flatMap((page) => page.conversations ?? [])
+				.find(
+					(row) =>
+						row.id === activeConversationId &&
+						homeConversationOrigin(row) === "agent",
+				)
+		: undefined;
+	const messageSearch = useQuery({
+		queryKey: workspaceChatSearchKey(
+			personalWorkspace?.organizationId,
+			personalWorkspace?.id,
+			normalizedSearch,
+		),
+		enabled: Boolean(personalWorkspace && normalizedSearch),
+		queryFn: async ({ signal }) => {
+			const response = await fetch(
+				`/workspace/${personalWorkspace!.id}/chat?search=${encodeURIComponent(normalizedSearch!)}`,
+				{ signal, credentials: "include" },
+			);
+			if (!response.ok) throw new Error("Could not search workspace messages.");
+			return z
+				.array(
+					z.object({
+						id: z.string(),
+						title: z.string().nullable(),
+						updatedAt: z.string(),
+						pinnedAt: z.string().nullish(),
+						match: z.string().optional(),
+					}),
+				)
+				.parse(await response.json());
+		},
+	});
+	const merged = useMemo(() => {
+		const byId = new Map<string, HomeConversation>();
+		for (const page of conversations.data?.pages ?? []) {
+			for (const conversation of page.conversations) {
+				byId.set(conversation.id, conversation);
+			}
+		}
+		if (activeAutomated) byId.set(activeAutomated.id, activeAutomated);
+		const extras = new Map<string, TediChatListRow>();
+		const query = normalizedSearch?.toLowerCase();
+		for (const conversation of extraConversations ?? []) {
+			if (
+				query &&
+				!conversationTitle(conversation).toLowerCase().includes(query)
+			)
+				continue;
+			extras.set(conversation.id, conversation);
+			byId.set(conversation.id, conversation);
+		}
+		for (const hit of messageSearch.data ?? []) {
+			if (!personalWorkspace || !hit.match) continue;
+			const id = tediChatConversationId(personalWorkspace.id, hit.id);
+			const row = extraConversations?.find((c) => c.id === id);
+			if (row?.status === "archived") continue;
+			const found: TediChatListRow = {
+				...row,
+				id,
+				title: row?.title ?? hit.title,
+				pinnedAt: row ? row.pinnedAt : hit.pinnedAt,
+				organizationId: personalWorkspace.organizationId,
+				status: "active",
+				createdAt: hit.updatedAt,
+				updatedAt: hit.updatedAt,
+				match: hit.match,
+				tedi: row?.tedi ?? { id: null, name: "Workspace agent", avatar: null },
+			};
+			extras.set(id, found);
+			byId.set(id, found);
+		}
+		return { rows: [...byId.values()], extras };
+	}, [
+		conversations.data,
+		activeAutomated,
+		extraConversations,
+		normalizedSearch,
+		messageSearch.data,
+		personalWorkspace,
+	]);
+	const isAutomated = (conversation: HomeConversation) =>
+		homeConversationOrigin(conversation) === "agent";
+	const buildRows = (
+		menuActions: (conversation: HomeConversation) => ConversationAction[],
+		isConversationPending: (conversationId: string) => boolean,
+	) => {
+		const visibleRows = merged.rows.filter(
+			(conversation) =>
+				(showArchived || conversation.status !== "archived") &&
+				(showAutomated ||
+					!isAutomated(conversation) ||
+					conversation.id === activeConversationId),
+		);
+		return visibleRows.map((conversation): ConversationListRow => {
+			const extra = merged.extras.get(conversation.id);
+			const workspace = workspaces.data?.items.find(
+				(item) => item.id === conversation.workspaceId,
+			);
+			const privateWorkspace = workspace?.visibility === "private";
+			return {
+				id: conversation.id,
+				title: conversationTitle(conversation),
+				at: conversationActivityAt(conversation),
+				pinned: isPinned(conversation),
+				archived: conversation.status === "archived",
+				leading:
+					workspace && !extra?.tedi.id ? (
+						<EntityAvatar
+							id={workspace.id}
+							name={workspace.name}
+							role={privateWorkspace ? "private" : undefined}
+							alt={
+								privateWorkspace
+									? `${workspace.name} (private workspace, only you)`
+									: undefined
+							}
+							image={workspace.iconUrl}
+							imageFit="contain"
+							kind="workspace"
+							className="size-5 shrink-0 rounded-md"
+						/>
+					) : extra?.tedi.id ? (
+						<EntityAvatar
+							id={extra.tedi.id}
+							name={extra.tedi.name}
+							image={extra.tedi.avatar}
+							kind="tedi"
+							className="size-5 shrink-0"
+						/>
+					) : (
+						<ChatCircle
+							aria-hidden
+							className="size-5 shrink-0 text-kumo-subtle"
+						/>
+					),
+				answeredBy: extra?.tedi.id ? extra.tedi.name : null,
+				automated: isAutomated(conversation),
+				match: conversation.match,
+				working: extra?.running === true,
+				needsYou: (extra?.pendingApprovals ?? 0) > 0,
+				pending: isConversationPending(conversation.id),
+				actions: menuActions(conversation),
+			};
+		});
+	};
+	return {
+		search,
+		setSearch,
+		debouncedSearch,
+		normalizedSearch,
+		conversations,
+		messageSearch,
+		activeAutomated,
+		extras: merged.extras,
+		buildRows,
+	};
+}
