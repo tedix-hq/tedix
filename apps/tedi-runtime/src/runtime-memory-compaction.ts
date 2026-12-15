@@ -197,14 +197,12 @@ export async function runCompaction(
 		original.input.kind !== "session-compaction"
 	)
 		throw new Error("Missing original compaction operation");
-	const expectedSource = JSON.stringify(
-		Array.isArray(original.input.source)
-			? branchFingerprint(original.input.source)
-			: original.input.source,
-	);
+	const expectedSource = Array.isArray(original.input.source)
+		? branchFingerprint(original.input.source)
+		: original.input.source;
 	const sourceChanged = () =>
 		JSON.stringify(this.sessionRepo.getBranchFingerprint(sessionKey)) !==
-		expectedSource;
+		JSON.stringify(expectedSource);
 	const admission = this.runtimeAdmission();
 	const accepted = await admission?.assertOriginalClaim({
 		runId: operationId,
@@ -255,7 +253,11 @@ export async function runCompaction(
 		}
 		if (current.stage !== "accepted")
 			throw new Error("Compaction journal changed");
-		if (sourceChanged()) throw new Error("Compaction source branch changed");
+		// Turns that arrived after the source only extend it; the pass still
+		// summarizes complete history. Requiring an identical branch meant a
+		// busy session never compacted and re-ran the model after every turn.
+		if (!this.sessionRepo.branchExtends(sessionKey, expectedSource))
+			throw new Error("Compaction source branch changed");
 		this.ctx.storage.kv.put(key, { ...current, stage: "running" });
 		return true;
 	});
@@ -273,12 +275,16 @@ export async function runCompaction(
 	const result = await this.sessionRepo.compactSession(
 		sessionKey,
 		async (entries, previousSummary) => {
+			// compactSession read the branch in this same synchronous step.
+			const seen = this.sessionRepo.sessionHead(sessionKey);
+			const seenChanged = () =>
+				!this.sessionRepo.branchExtends(sessionKey, seen);
 			await admission?.assertAcceptedTurn({
 				runId: operationId,
 				sessionKey,
 				input: original.input,
 			});
-			if (sourceChanged())
+			if (seenChanged())
 				throw new Error("Compaction source branch changed before model");
 			if (!entries.some((entry) => entry.content.trim())) return null;
 			modelCalled = true;
@@ -329,7 +335,7 @@ export async function runCompaction(
 				sessionKey,
 				input: original.input,
 			});
-			if (sourceChanged()) {
+			if (seenChanged()) {
 				knownNoCommit = true;
 				branchMoved = true;
 				throw new Error("Compaction source branch changed before commit");

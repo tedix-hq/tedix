@@ -1112,11 +1112,12 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 				_args[5].onDispatchReady();
 				_args[5].onReturned();
 				if (known === "empty-reply") return null;
+				// An entry older than the summarized span changes that history.
 				parent.sessionRepo.appendTurn({
 					sessionKey: known,
 					role: "user",
 					content: "arrived while the provider answered",
-					ts: 10,
+					ts: known === "moved-on" ? 0 : 10,
 				});
 				return "summary of an older branch";
 			};
@@ -1247,6 +1248,14 @@ it("commits a known compaction summary and its original ledger receipt exactly o
 			guard();
 			expect(readPrivateInferenceOrigin(guard)).not.toBeNull();
 			expect(entries).toHaveLength(2);
+			// A busy session gains a turn while the provider answers; the
+			// summary still covers complete older history, so it commits.
+			parent.sessionRepo.appendTurn({
+				sessionKey: "known",
+				role: "user",
+				content: "arrived while the provider answered",
+				ts: 10,
+			});
 			return summary;
 		};
 		parent.getPlatformClient = async () => ({
@@ -1297,7 +1306,7 @@ it("commits a known compaction summary and its original ledger receipt exactly o
 				"SELECT type,content FROM session_entries WHERE session_key='known'",
 			)
 			.toArray();
-		expect(rows.filter((row) => row.type === "message")).toHaveLength(4);
+		expect(rows.filter((row) => row.type === "message")).toHaveLength(5);
 		expect(rows.filter((row) => row.type === "compaction")).toEqual([
 			{ type: "compaction", content: summary },
 		]);

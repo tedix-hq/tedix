@@ -94,6 +94,64 @@ export function readSessionEntryContent(db: SessionEntriesDb, id: string) {
 	return row.content;
 }
 
+/** The newest entry by ts, then id, and how many entries the session has. */
+export function readSessionHead(db: SessionEntriesDb, sessionKey: string) {
+	const leaf = db
+		.select({ id: sessionEntries.id })
+		.from(sessionEntries)
+		.where(eq(sessionEntries.sessionKey, sessionKey))
+		.orderBy(desc(sessionEntries.ts), desc(sessionEntries.id))
+		.limit(1)
+		.get();
+	const count = db
+		.select({ entries: sql<number>`count(*)` })
+		.from(sessionEntries)
+		.where(eq(sessionEntries.sessionKey, sessionKey))
+		.get();
+	return { leafId: leaf?.id ?? null, entries: Number(count?.entries ?? 0) };
+}
+
+/**
+ * How many entries sort at or before `leafId` (by ts, then id), and how many
+ * non-message entries sort after it. Undefined when the leaf is gone.
+ */
+export function readSessionPrefixThrough(
+	db: SessionEntriesDb,
+	sessionKey: string,
+	leafId: string | null,
+) {
+	const leaf =
+		leafId === null
+			? undefined
+			: db
+					.select({ ts: sessionEntries.ts })
+					.from(sessionEntries)
+					.where(
+						and(
+							eq(sessionEntries.id, leafId),
+							eq(sessionEntries.sessionKey, sessionKey),
+						),
+					)
+					.get();
+	if (leafId !== null && !leaf) return undefined;
+	// With no leaf, the prefix is empty and every entry comes after it.
+	const after = leaf
+		? sql`(${sessionEntries.ts} > ${leaf.ts} or (${sessionEntries.ts} = ${leaf.ts} and ${sessionEntries.id} > ${leafId}))`
+		: sql`1`;
+	const row = db
+		.select({
+			entries: sql<number>`coalesce(sum(case when ${after} then 0 else 1 end), 0)`,
+			laterNonMessages: sql<number>`coalesce(sum(case when ${after} and ${sessionEntries.type} <> 'message' then 1 else 0 end), 0)`,
+		})
+		.from(sessionEntries)
+		.where(eq(sessionEntries.sessionKey, sessionKey))
+		.get();
+	return {
+		entries: Number(row?.entries ?? 0),
+		laterNonMessages: Number(row?.laterNonMessages ?? 0),
+	};
+}
+
 export function latestSessionEntry(db: SessionEntriesDb, sessionKey: string) {
 	return db
 		.select({ id: sessionEntries.id, ts: sessionEntries.ts })

@@ -22,6 +22,8 @@ import {
 	listSessionEntries,
 	listSessionEntryHeaders,
 	readSessionEntryContent,
+	readSessionHead,
+	readSessionPrefixThrough,
 } from "@tedix/db/queries/durable-sqlite/session-entries";
 import {
 	type SessionEntriesDb,
@@ -724,6 +726,32 @@ export class TediSessionRepo implements SessionHarnessBackend {
 
 	getBranchFingerprint(sessionKey: string): SessionBranchFingerprint {
 		return branchFingerprint(this.branchHeaders(sessionKey));
+	}
+
+	/** The newest entry and the entry count, read without the history. */
+	sessionHead(
+		sessionKey: string,
+	): Pick<SessionBranchFingerprint, "entries" | "leafId"> {
+		this.ensureSchema();
+		return readSessionHead(this.db, sessionKey);
+	}
+
+	/**
+	 * Whether the entries up to `source.leafId` are unchanged, with only
+	 * messages appended after them. Entries are append-only, so this counts
+	 * rows in SQLite instead of loading the whole history.
+	 */
+	branchExtends(
+		sessionKey: string,
+		source: Pick<SessionBranchFingerprint, "entries" | "leafId">,
+	): boolean {
+		this.ensureSchema();
+		const prefix = readSessionPrefixThrough(this.db, sessionKey, source.leafId);
+		return (
+			prefix !== undefined &&
+			prefix.entries === source.entries &&
+			prefix.laterNonMessages === 0
+		);
 	}
 
 	/**
