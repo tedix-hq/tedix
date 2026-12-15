@@ -151,7 +151,10 @@ export function armUnansweredTimeout(
 		exchange.request.method === "tools/call" &&
 		isRecord(params) &&
 		typeof params.name === "string"
-			? transport.toolResponseTimeoutMs?.(params.name)
+			? transport.toolResponseTimeoutMs?.(
+					params.name,
+					isRecord(params.arguments) ? params.arguments : undefined,
+				)
 			: undefined;
 	const timeoutMs =
 		typeof configured === "number" &&

@@ -6,6 +6,7 @@ export function toolResponseTimeoutMs(
 	toolName: string,
 	config: Record<string, unknown> | null | undefined,
 	mcpConfig?: { codeMode?: boolean; codeModeTimeout?: number } | null,
+	args?: Record<string, unknown>,
 ): number | undefined {
 	const codeModeCall = toolName === "code" && mcpConfig?.codeMode === true;
 	const timeout = codeModeCall
@@ -21,9 +22,11 @@ export function toolResponseTimeoutMs(
 		typeof config?.endpoint === "string" &&
 		(transport === "rpc" || transport === "rest")
 	) {
-		return resolveInternalTransportTimeout(config.endpoint, {
-			timeout: configuredTimeout,
-		});
+		return resolveInternalTransportTimeout(
+			config.endpoint,
+			{ timeout: configuredTimeout },
+			args,
+		);
 	}
 	return configuredTimeout;
 }

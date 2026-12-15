@@ -313,7 +313,12 @@ export async function buildMcpServer(
 	codeModeCatalogComplete = false,
 	personalAgentSession?: ServerContext["personalAgentSession"],
 ): Promise<
-	McpServer & { toolResponseTimeoutMs: (name: string) => number | undefined }
+	McpServer & {
+		toolResponseTimeoutMs: (
+			name: string,
+			args?: Record<string, unknown>,
+		) => number | undefined;
+	}
 > {
 	const startTime = Date.now();
 	// Full schemas from earlier gateway calls can exhaust the isolate while
@@ -577,11 +582,12 @@ export async function buildMcpServer(
 	});
 
 	return Object.assign(server, {
-		toolResponseTimeoutMs: (name: string) =>
+		toolResponseTimeoutMs: (name: string, args?: Record<string, unknown>) =>
 			toolResponseTimeoutMs(
 				name,
 				serverCtx.loadedTools.get(name)?.config,
 				cachedData.metadata?.mcpConfig,
+				args,
 			),
 	});
 }

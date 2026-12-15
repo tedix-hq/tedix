@@ -185,7 +185,10 @@ interface TransportOptions {
 	 */
 	unansweredTimeoutMs?: number;
 	/** Trusted execution budget for this exact tool; never shortens the default backstop. */
-	toolResponseTimeoutMs?: (toolName: string) => number | undefined;
+	toolResponseTimeoutMs?: (
+		toolName: string,
+		args?: Record<string, unknown>,
+	) => number | undefined;
 	cacheHints?: Record<string, McpResultCacheHint>;
 	discover?: McpDiscoverOptions;
 	resultTransform?: McpResultTransform;
@@ -389,7 +392,10 @@ export class StatelessMcpTransport implements Transport {
 
 export interface MountMcpOptions {
 	/** Trusted per-tool budget for the custom transport backstop; SDK mounts have no such timer. */
-	toolResponseTimeoutMs?: (toolName: string) => number | undefined;
+	toolResponseTimeoutMs?: (
+		toolName: string,
+		args?: Record<string, unknown>,
+	) => number | undefined;
 	/**
 	 * Path the handler answers on. Defaults to "/mcp". Pass `null` to skip
 	 * the path check (caller already routed).

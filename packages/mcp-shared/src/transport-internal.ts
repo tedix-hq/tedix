@@ -34,7 +34,10 @@ export interface StatelessMcpTransportContext {
 	cors: CorsOptions | undefined;
 	cacheHints: Record<string, McpResultCacheHint>;
 	unansweredTimeoutMs: number;
-	toolResponseTimeoutMs?: (toolName: string) => number | undefined;
+	toolResponseTimeoutMs?: (
+		toolName: string,
+		args?: Record<string, unknown>,
+	) => number | undefined;
 	discover: McpDiscoverOptions | undefined;
 	resultTransform: McpResultTransform | undefined;
 	taskHandlers: McpTaskHandlers | undefined;

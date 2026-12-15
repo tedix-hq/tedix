@@ -269,13 +269,23 @@ function catalogRow(
 	} as import("./server-context").AppTool;
 }
 
-it.each([
-	[undefined, 120_000],
-	[75_000, 120_000],
-	[140_000, 140_000],
+it.each<{
+	endpoint: string;
+	timeout?: number;
+	args?: Record<string, unknown>;
+	deadline: number;
+}>([
+	{ endpoint: "tedis/wake", deadline: 120_000 },
+	{ endpoint: "tedis/wake", timeout: 75_000, deadline: 120_000 },
+	{ endpoint: "tedis/wake", timeout: 140_000, deadline: 140_000 },
+	{
+		endpoint: "browser/extractMarkdown",
+		args: { timeoutMs: 60_000, waitForTimeoutMs: 60_000 },
+		deadline: 135_000,
+	},
 ])(
-	"uses the effective direct RPC deadline with configured timeout %s",
-	async (timeout, deadline) => {
+	"lets $endpoint respond just before its $deadline ms deadline (configured timeout: $timeout)",
+	async ({ endpoint, timeout, args = {}, deadline }) => {
 		const cached = createCachedData();
 		const toolId = "fixture__wake_tedi";
 		cached.tools = [
@@ -302,7 +312,7 @@ it.each([
 			async (row) => ({
 				...row,
 				config: {
-					endpoint: "tedis/wake",
+					endpoint,
 					...(timeout === undefined ? {} : { timeout }),
 				},
 			}),
@@ -333,10 +343,13 @@ it.each([
 						jsonrpc: "2.0",
 						id: 1,
 						method: "tools/call",
-						params: { name: slowTool, arguments: {} },
+						params: { name: slowTool, arguments: args },
 					}),
 				}),
-				{ toolResponseTimeoutMs: () => server.toolResponseTimeoutMs(toolId) },
+				{
+					toolResponseTimeoutMs: (_name, callArgs) =>
+						server.toolResponseTimeoutMs(toolId, callArgs),
+				},
 			);
 			await started.promise;
 			await vi.advanceTimersByTimeAsync(deadline);
