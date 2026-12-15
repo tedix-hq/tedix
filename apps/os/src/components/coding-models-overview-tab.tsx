@@ -240,7 +240,19 @@ function KeyFact({
 		case "loading":
 			return <span>Loading…</span>;
 		case "unavailable":
-			return <span>Could not load</span>;
+			return (
+				<>
+					<span>Key could not be loaded</span>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={keyHint.isFetching}
+						onClick={keyHint.onRetry}
+					>
+						Try again
+					</Button>
+				</>
+			);
 		case "not_permitted":
 			return <span>Only owners and admins see the hint</span>;
 		case "missing":

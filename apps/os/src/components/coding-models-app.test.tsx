@@ -775,7 +775,7 @@ it("lets an admin add a second Bedrock row with its own secret, name and models"
 	}
 });
 
-it("says why the key hint is not shown instead of Hidden", async () => {
+it("explains when the key hint is unavailable and lets the user retry a failed load", async () => {
 	const previousUrl = location.href;
 	history.replaceState(
 		null,
@@ -800,7 +800,11 @@ it("says why the key hint is not shown instead of Hidden", async () => {
 			},
 		},
 	};
-	const keyFact = async (role: string, secrets: unknown) => {
+	const keyFact = async (
+		role: string,
+		secrets: unknown,
+		check?: (fact: HTMLElement) => Promise<void>,
+	) => {
 		api.reads = {
 			"dispatcherHealth.getRunnerPolicy": { current: { revision: 1, policy } },
 			"dispatcherHealth.list": { data: [] },
@@ -844,6 +848,7 @@ it("says why the key hint is not shown instead of Hidden", async () => {
 				return term!.nextElementSibling as HTMLElement;
 			});
 			await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+			await check?.(fact);
 			return { fact, replace: find("button", "Replace key") };
 		} finally {
 			await act(async () => root.unmount());
@@ -863,6 +868,24 @@ it("says why the key hint is not shown instead of Hidden", async () => {
 		const pending = await keyFact("admin", () => new Promise(() => {}));
 		expect(pending.fact.textContent).toContain("Loading…");
 		expect(pending.fact.textContent).not.toContain("Hidden");
+		const listSecrets = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("Could not list secrets"))
+			.mockResolvedValue({ data: [{ name: "US_KEY", hint: "…abcd" }] });
+		await keyFact("admin", listSecrets, async (fact) => {
+			await vi.waitFor(() =>
+				expect(fact.textContent).toContain("Key could not be loaded"),
+			);
+			expect(listSecrets).toHaveBeenCalledTimes(1);
+			const retry = [...fact.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === "Try again",
+			);
+			expect(retry).toBeDefined();
+			await act(async () => retry!.click());
+			await vi.waitFor(() => expect(fact.textContent).toContain("…abcd"));
+			expect(listSecrets).toHaveBeenCalledTimes(2);
+			expect(fact.textContent).not.toContain("Key could not be loaded");
+		});
 	} finally {
 		history.replaceState(null, "", previousUrl);
 		vi.unstubAllGlobals();

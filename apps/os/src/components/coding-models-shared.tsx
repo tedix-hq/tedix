@@ -92,7 +92,8 @@ export type QueryState = {
 
 /** What the viewer can see of a provider's stored key. */
 export type KeyHint =
-	| { state: "loading" | "unavailable" | "not_permitted" | "missing" }
+	| { state: "loading" | "not_permitted" | "missing" }
+	| { state: "unavailable"; onRetry: () => void; isFetching: boolean }
 	| { state: "hint"; hint: string | null };
 
 /** A small "i" button that shows a secondary fact in a popover. */

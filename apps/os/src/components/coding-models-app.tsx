@@ -324,19 +324,24 @@ export function CodingModelsApp() {
 			: undefined;
 	const checkFor = (id: string) =>
 		spendQuery.data?.checks?.find((check) => check.providerId === id);
+	const refreshSecrets = () =>
+		queryClient.invalidateQueries({
+			queryKey: osQuery.secrets.list.key(),
+		});
 	const keyFor = (provider: RunnerProvider): KeyHint => {
 		if (!context) return { state: "loading" };
 		if (!canImport) return { state: "not_permitted" };
-		if (secretsQuery.isError) return { state: "unavailable" };
+		if (secretsQuery.isError)
+			return {
+				state: "unavailable",
+				onRetry: refreshSecrets,
+				isFetching: secretsQuery.isFetching,
+			};
 		if (secretsQuery.isPending) return { state: "loading" };
 		const name = providerSecret(provider);
 		const secret = secrets.find((s) => s.name === name);
 		return secret ? { state: "hint", hint: secret.hint } : { state: "missing" };
 	};
-	const refreshSecrets = () =>
-		queryClient.invalidateQueries({
-			queryKey: osQuery.secrets.list.key(),
-		});
 	/** Delete secrets by id; a failed delete never hides the result that led here. */
 	const dropSecrets = async (ids: string[]) => {
 		if (!organizationId) return;
