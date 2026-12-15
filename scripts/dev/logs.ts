@@ -179,6 +179,10 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					reason: source.reason,
 					checks: source.checks,
 					cardType: source.cardType,
+					model: source.model,
+					promptChars: source.promptChars,
+					fingerprint: source.fingerprint,
+					generationAttempt: source.generationAttempt,
 				}
 			: {}),
 		...(source.event === "aggregate.prefetch_failed"

@@ -18,7 +18,10 @@ import { resolveCardReaderUserId } from "@tedix/db/queries/work-items/card-style
 import { getUserConfig } from "@tedix/db/queries/user-configs";
 import type { BaseContext } from "../rpc/orpc";
 import { readDraftPreferences } from "./decision-learning";
-import { runDecisionCardCopyModel } from "./decision-card-copy-model";
+import {
+	runDecisionCardCopyModel,
+	type DecisionCardModelInput,
+} from "./decision-card-copy-model";
 import {
 	missingDecisionFaceFacts,
 	type FaceFactGap,
@@ -42,6 +45,16 @@ const FACE_WORDING = [
 	"Write the title, context, body, whyMe and recommendation as separate lines. Code joins context and body and supplies the question mark.",
 	'Also return an object named "short" with shorter versions of title, context, body and whyMe. Each alternative must stand on its own and keep the same meaning, names, dates, costs and caveats. Use everyday words in both versions. Code chooses what fits.',
 	"Start English recommendations with an explicit answer like 'Yes:', 'No:' or 'Wait:', or the offered action itself. Follow with a specific reason of at least three words. Choose the answer from the source.",
+].join("\n");
+
+const COMPACT_FACE_SYSTEM = [
+	copySpec.system,
+	copySpec.effectAvailabilityInstruction,
+	copySpec.faceFacts,
+	`Keep the displayed copy under ${FACE_WORD_TARGET} words. State why the reader is needed, or say if unknown. Apply readerWritingStyle ahead of learned style. Keep source dates absolute with their year and any supplied time zone.`,
+	"Omit stakes and story. Include actionLabels only for supplied choices, using their IDs or intents and at most three words per label. Use everyday language and omit these terms:",
+	copySpec.bannedWords.join(", "),
+	FACE_WORDING,
 ].join("\n");
 
 const shorterFields = ["whyMe", "context", "body", "title"] as const;
@@ -377,6 +390,9 @@ export async function generateDecisionCard(
 		timeoutMs?: number;
 		requireContext?: boolean;
 		requireStory?: boolean;
+		compactPrompt?: boolean;
+		skipRepair?: boolean;
+		onModelInput?: (input: DecisionCardModelInput) => void;
 	},
 ) {
 	if (containsCardSecret(request)) {
@@ -509,8 +525,9 @@ export async function generateDecisionCard(
 				}),
 	}).replace(new RegExp(RAW_IDENTIFIER.source, "gi"), "[reference]");
 	let repair = "";
+	const compact = options?.compactPrompt && !filing;
 	const deadline = Date.now() + Math.min(options?.timeoutMs ?? 12000, 20000);
-	for (let attempt = 0; attempt < 2; attempt++) {
+	for (let attempt = 0; attempt < (options?.skipRepair ? 1 : 2); attempt++) {
 		const timeoutMs = Math.min(10000, deadline - Date.now());
 		if (timeoutMs <= 0) {
 			onFailure?.("model_timeout:budget");
@@ -525,25 +542,30 @@ export async function generateDecisionCard(
 			maxTokens: 900,
 			timeoutMs,
 			onFailure,
-			rewriteInstruction: [
-				copySpec.rewritePass,
-				copySpec.faceInstruction,
-				filing ? "" : copySpec.faceFacts,
-				FACE_WORDING,
-			].join("\n"),
+			onModelInput: options?.onModelInput,
+			rewriteInstruction: compact
+				? undefined
+				: [
+						copySpec.rewritePass,
+						copySpec.faceInstruction,
+						filing ? "" : copySpec.faceFacts,
+						FACE_WORDING,
+					].join("\n"),
 			validationFeedback: repair || undefined,
-			system: [
-				copySpec.system,
-				copySpec.effectAvailabilityInstruction,
-				copySpec.rewriter,
-				JSON.stringify({ plainLanguageExamples: copySpec.plainTerms }),
-				copySpec.bannedWords.join(", "),
-				JSON.stringify({ examples: copySpec.examples }),
-				filing ? copySpec.filing : copySpec.faceFacts,
-				repair ? copySpec.repair : "",
-				copySpec.faceInstruction,
-				FACE_WORDING,
-			].join("\n"),
+			system: compact
+				? COMPACT_FACE_SYSTEM + (repair ? "\n" + copySpec.repair : "")
+				: [
+						copySpec.system,
+						copySpec.effectAvailabilityInstruction,
+						copySpec.rewriter,
+						JSON.stringify({ plainLanguageExamples: copySpec.plainTerms }),
+						copySpec.bannedWords.join(", "),
+						JSON.stringify({ examples: copySpec.examples }),
+						filing ? copySpec.filing : copySpec.faceFacts,
+						repair ? copySpec.repair : "",
+						copySpec.faceInstruction,
+						FACE_WORDING,
+					].join("\n"),
 		});
 		if (!answer) return null;
 		if (containsCardSecret(answer)) {

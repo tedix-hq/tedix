@@ -37,6 +37,7 @@ import {
 } from "@tedix/api-contract/utils/decision-card-copy";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { missingDecisionFaceFacts } from "./decision-card-face-facts";
+import type { DecisionCardModelInput } from "./decision-card-copy-model";
 import {
 	formatDraftPreferences,
 	loadDraftPreferenceBase,
@@ -54,7 +55,7 @@ import {
 type ReaderPreferences = Awaited<ReturnType<typeof cardReaderPreferences>>;
 
 const RETRY_DELAYS = [60000, 300000, 1800000] as const;
-const FACE_WRITER_REVISION = 2;
+const FACE_WRITER_REVISION = 3;
 
 function displayDeckCard(
 	card: DeckCard,
@@ -460,16 +461,18 @@ export async function prepareDeckCardFace(
 		? readStoredConfig(key)
 		: getUserConfig(context.db, key));
 	const sameSource = stored?.value.fingerprint === fingerprint;
+	const timedOut = sameSource && stored.value.timedOut === true;
 	const previousAttempts =
 		sameSource && typeof stored.value.attempts === "number"
 			? stored.value.attempts
 			: sameSource && stored.value.failed
 				? 1
 				: 0;
-	// A user retry resets failed work, but never steals an in-flight claim.
-	// Retry failures from the previous writer once under the new writer.
+	// Explicit retries and writer updates may reset other failures. Once a
+	// fingerprint times out, all callers share its remaining retry budget.
 	const resetFailure =
 		sameSource &&
+		!timedOut &&
 		stored.value.failed === true &&
 		(retry || stored.value.writerRevision !== FACE_WRITER_REVISION);
 	if (sameSource) {
@@ -501,11 +504,12 @@ export async function prepareDeckCardFace(
 	const claim = await putUserConfig(context.db, {
 		...key,
 		expectedRevision: stored?.revision ?? 0,
-		value: { fingerprint, attempts, retryAt: Date.now() + 60000 },
+		value: { fingerprint, attempts, timedOut, retryAt: Date.now() + 60000 },
 	});
 	if (!claim.ok) return null;
 	// A rejected draft the writer repairs on its second try is not a failure.
 	const rejections: string[] = [];
+	let modelInput: DecisionCardModelInput | undefined;
 	const generated = await generateDecisionCard(
 		context,
 		{
@@ -514,7 +518,16 @@ export async function prepareDeckCardFace(
 			targetId: viewerId,
 		},
 		(reason) => rejections.push(reason),
-		{ timeoutMs: 20000, requireContext: true, requireStory: true },
+		{
+			timeoutMs: 20000,
+			requireContext: true,
+			requireStory: true,
+			compactPrompt: true,
+			skipRepair: timedOut,
+			onModelInput: (input) => {
+				modelInput = input;
+			},
+		},
 	);
 	const written =
 		generated &&
@@ -524,8 +537,9 @@ export async function prepareDeckCardFace(
 			? generated
 			: null;
 	const presentation = written ?? deterministicDeckCardFace(card, source);
+	const rejection = rejections.at(-1);
 	if (!written) {
-		// Check names and the card type only; never card text.
+		// Model, input size and retry metadata are safe to log without card copy.
 		console.warn(
 			presentation
 				? "[decision-card-face] model copy rejected; deterministic face shown"
@@ -536,11 +550,13 @@ export async function prepareDeckCardFace(
 					: "decision_card_face.generation_failed",
 				// The last rejection is the one the card ended on; count failures by it.
 				reason:
-					rejections.at(-1) ??
-					(generated ? "final_copy_check" : "no_draft_returned"),
+					rejection ?? (generated ? "final_copy_check" : "no_draft_returned"),
 				checks: rejections,
 				cardType: source.metadata.decisionClass,
 				kind: card.kind,
+				fingerprint,
+				generationAttempt: attempts,
+				...modelInput,
 			},
 		);
 	}
@@ -552,6 +568,10 @@ export async function prepareDeckCardFace(
 			value: {
 				fingerprint,
 				attempts,
+				timedOut:
+					timedOut ||
+					rejection === "model_timeout" ||
+					rejection === "model_timeout:budget",
 				retryAt: RETRY_DELAYS[attempts - 1]
 					? Date.now() + RETRY_DELAYS[attempts - 1]!
 					: 0,

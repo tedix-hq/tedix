@@ -185,6 +185,72 @@ it("retries an exhausted face from the previous writer and respects the new back
 	).toEqual(copy);
 });
 
+it("keeps a timeout's three-retry limit across manual retries and later provider failures", async () => {
+	const question = { ...card, kind: "question" };
+	const generate = (retry = false, input = question) =>
+		prepareDeckCardFace(
+			context,
+			input,
+			true,
+			undefined,
+			undefined,
+			undefined,
+			retry,
+		);
+	const now = vi.spyOn(Date, "now");
+	let time = Date.now();
+	now.mockImplementation(() => time);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		mocks.generate.mockImplementationOnce(
+			async (_context, _source, reject, options) => {
+				options.onModelInput({ model: "fixture/writer", promptChars: 4200 });
+				reject("model_timeout");
+				return null;
+			},
+		);
+		mocks.generate.mockImplementation(async (_context, _source, reject) => {
+			reject("model_provider_failed");
+			return null;
+		});
+		await Promise.all([generate(), generate()]);
+		expect(warn).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({
+				reason: "model_timeout",
+				model: "fixture/writer",
+				promptChars: 4200,
+				fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+				generationAttempt: 1,
+			}),
+		);
+		await generate(true);
+		expect(mocks.generate).toHaveBeenCalledTimes(1);
+		for (const delay of [60000, 300000, 1800000]) {
+			time += delay;
+			await generate();
+		}
+		await generate();
+		await generate(true);
+		expect(mocks.generate).toHaveBeenCalledTimes(4);
+		expect(
+			mocks.generate.mock.calls.slice(1).every((call) => call[3].skipRepair),
+		).toBe(true);
+
+		mocks.generate.mockResolvedValue(copy);
+		expect(
+			await generate(false, {
+				...question,
+				label: "Is this workshop summary useful?",
+			}),
+		).toEqual(copy);
+		expect(mocks.generate).toHaveBeenCalledTimes(5);
+	} finally {
+		now.mockRestore();
+		warn.mockRestore();
+	}
+});
+
 it("renders a rejected decision face from its own fields, or not at all", async () => {
 	const decided: DeckCard = {
 		...card,

@@ -17,19 +17,25 @@ export async function selectDecisionCardCopyModel(
 	);
 }
 
+export type DecisionCardModelInput = {
+	model: string | null;
+	promptChars: number;
+};
+
 /** One bounded rewrite retains the kernel's region, billing and usage checks. */
 export async function runDecisionCardCopyModel(
 	context: Pick<BaseContext, "env">,
-	prompt: string,
+	sourceText: string,
 	options: {
 		orgId: string;
 		maxTokens: number;
 		timeoutMs: number;
 		system: string;
-		rewriteInstruction: string;
+		rewriteInstruction?: string;
 		validationFeedback?: string;
 		onFailure?: (reason: string) => void;
 		onModelRef?: (ref: string) => void;
+		onModelInput?: (input: DecisionCardModelInput) => void;
 	} & (
 		| { source?: "decision_card_copy" }
 		| {
@@ -40,6 +46,12 @@ export async function runDecisionCardCopyModel(
 	),
 ): Promise<string | null> {
 	const deadline = Date.now() + options.timeoutMs;
+	const prompt = JSON.stringify({
+		source: sourceText,
+		validationFeedback: options.validationFeedback,
+		instruction: options.rewriteInstruction,
+	});
+	let selected: SelectedKernelModel | null = null;
 	try {
 		const source = options.source ?? "decision_card_copy";
 		const selection =
@@ -52,10 +64,11 @@ export async function runDecisionCardCopyModel(
 								source,
 							}),
 					);
-		const [selected, { tracedAi }] = await Promise.all([
+		const [model, { tracedAi }] = await Promise.all([
 			selection,
 			import("../lib/traced-ai"),
 		]);
+		selected = model;
 		if (!selected) {
 			options.onFailure?.("model_binding_unavailable");
 			return null;
@@ -71,11 +84,7 @@ export async function runDecisionCardCopyModel(
 				source,
 			},
 			model: selected.model,
-			prompt: JSON.stringify({
-				source: prompt,
-				validationFeedback: options.validationFeedback,
-				instruction: options.rewriteInstruction,
-			}),
+			prompt,
 			abortSignal: AbortSignal.timeout(remaining),
 		});
 		if (rewritten.text && selected.modelRef)
@@ -86,5 +95,10 @@ export async function runDecisionCardCopyModel(
 			Date.now() >= deadline ? "model_timeout" : "model_provider_failed",
 		);
 		return null;
+	} finally {
+		options.onModelInput?.({
+			model: selected?.modelRef ?? null,
+			promptChars: options.system.length + prompt.length,
+		});
 	}
 }

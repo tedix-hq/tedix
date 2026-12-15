@@ -130,7 +130,7 @@ it("fits distinct story sentences and a long body on the first answer", async ()
 			},
 		},
 		onFailure,
-		{ requireStory: true },
+		{ requireStory: true, compactPrompt: true },
 	);
 	expect(result).toMatchObject({
 		story:
