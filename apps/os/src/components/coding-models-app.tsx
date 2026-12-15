@@ -379,15 +379,16 @@ export function CodingModelsApp() {
 		if (!organizationId || !keyDialog)
 			throw new Error("The organization is still loading.");
 		const replacement = keyDialog.replacing;
-		const existing = replacement && listed[replacement.id]?.apiKey;
-		if (replacement && !existing)
-			throw new Error("That provider no longer exists.");
 		const { instance } = keyDialog;
 		const id =
 			replacement?.id ?? `${providerKeyId(input.settings.vendor)}-${instance}`;
+		const existing = listed[id]?.apiKey;
+		if (replacement && !existing)
+			throw new Error("That provider no longer exists.");
 		const apiKey = RunnerProviderApiKeySchema.parse({
 			...input.settings,
-			secretRef: providerKeyInstanceSecretName(instance),
+			// A retry must not overwrite a secret still referenced by saved policy.
+			secretRef: providerKeyInstanceSecretName(crypto.randomUUID()),
 		});
 		const written = await osApi.secrets.set({
 			organizationId,
@@ -422,7 +423,7 @@ export function CodingModelsApp() {
 		if (
 			result.ok &&
 			result.model &&
-			(!existing || input.settings.vendor === "google")
+			(!replacement || input.settings.vendor === "google")
 		)
 			next = addCustomModel(next, id, result.model);
 		try {

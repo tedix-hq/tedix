@@ -150,11 +150,15 @@ export function ProviderKeyDialog({
 		fields.every(
 			(field) => field.optional || (value(field.key) && !fieldError(field)),
 		);
+	const fieldsDisabled = busy || result?.ok;
+	const clearFeedback = () => {
+		setResult(null);
+		setError(null);
+	};
 	const close = (next: boolean) => {
 		if (!next) {
 			setValues({});
-			setResult(null);
-			setError(null);
+			clearFeedback();
 		}
 		onOpenChange(next);
 	};
@@ -177,10 +181,9 @@ export function ProviderKeyDialog({
 					className="grid gap-4"
 					onSubmit={async (event) => {
 						event.preventDefault();
-						if (!complete || busy || result) return;
+						if (!complete || fieldsDisabled) return;
 						setBusy(true);
-						setError(null);
-						setResult(null);
+						clearFeedback();
 						const settings: ProviderKeySettings = {
 							vendor: activeVendor,
 							...(activeVendor === "aws-bedrock"
@@ -212,7 +215,7 @@ export function ProviderKeyDialog({
 										: undefined,
 							});
 							setResult(test);
-							setValues({});
+							setValues(test.ok ? {} : { ...values, secret: "" });
 						} catch (failure) {
 							setError(
 								failure instanceof Error ? failure.message : String(failure),
@@ -229,9 +232,11 @@ export function ProviderKeyDialog({
 							</Text>
 							<Select
 								value={vendor}
+								disabled={fieldsDisabled}
 								onValueChange={(next) => {
 									setVendor(next as ApiKeyVendor);
 									setValues({});
+									clearFeedback();
 								}}
 							>
 								<SelectTrigger aria-label="Vendor" size="sm">
@@ -261,7 +266,11 @@ export function ProviderKeyDialog({
 							aria-label="Provider name"
 							maxLength={80}
 							value={name}
-							onChange={(event) => setName(event.target.value)}
+							disabled={fieldsDisabled}
+							onChange={(event) => {
+								setName(event.target.value);
+								clearFeedback();
+							}}
 						/>
 					</label>
 					{fields.map((field) => {
@@ -279,20 +288,22 @@ export function ProviderKeyDialog({
 									aria-label={field.label}
 									aria-invalid={invalid ? true : undefined}
 									placeholder={field.placeholder}
+									disabled={fieldsDisabled}
 									value={
 										values[field.key] ??
 										(field.key === "id" || field.key === "secret"
 											? ""
 											: (replacing?.[field.key] ?? ""))
 									}
-									onChange={(event) =>
+									onChange={(event) => {
 										setValues({
 											...values,
 											[field.key]: field.fromPaste
 												? field.fromPaste(event.target.value)
 												: event.target.value,
-										})
-									}
+										});
+										clearFeedback();
+									}}
 								/>
 								{invalid && (
 									<Text role="caption" tone="error" aria-live="polite">
@@ -311,7 +322,11 @@ export function ProviderKeyDialog({
 								size="sm"
 								maxLength={200}
 								value={testModel}
-								onChange={(event) => setTestModel(event.target.value)}
+								disabled={fieldsDisabled}
+								onChange={(event) => {
+									setTestModel(event.target.value);
+									clearFeedback();
+								}}
 							/>
 						</label>
 					)}
@@ -356,7 +371,7 @@ export function ProviderKeyDialog({
 						<Button
 							type="submit"
 							size="sm"
-							disabled={busy || !complete || result !== null}
+							disabled={fieldsDisabled || !complete}
 							loading={busy}
 						>
 							Save and test

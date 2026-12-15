@@ -29,6 +29,22 @@ const { CodingModelsApp } = await import("./coding-models-app");
 const { ProviderKeyDialog } = await import("./provider-key-dialog");
 const { ProviderGatewayDialog } = await import("./provider-gateway-dialog");
 
+const input = (label: string) =>
+	document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+const enter = async (label: string, value: string) =>
+	act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)!.set!.call(input(label), value);
+		input(label).dispatchEvent(new Event("input", { bubbles: true }));
+	});
+const save = () =>
+	[...document.querySelectorAll("button")].find(
+		(button) => button.textContent?.trim() === "Save and test",
+	)!;
+const submit = async () => act(async () => save().click());
+
 it("checks Cloudflare account and gateway ids before the dialogs save", async () => {
 	const accountId = "0123456789abcdef0123456789abcdef";
 	const onKeySave = vi.fn(async () => ({ ok: true, model: null }));
@@ -39,21 +55,6 @@ it("checks Cloudflare account and gateway ids before the dialogs save", async ()
 	document.body.append(host);
 	const root = createRoot(host);
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	const input = (label: string) =>
-		document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
-	const enter = async (label: string, value: string) =>
-		act(async () => {
-			Object.getOwnPropertyDescriptor(
-				HTMLInputElement.prototype,
-				"value",
-			)!.set!.call(input(label), value);
-			input(label).dispatchEvent(new Event("input", { bubbles: true }));
-		});
-	const save = () =>
-		[...document.querySelectorAll("button")].find(
-			(button) => button.textContent?.trim() === "Save and test",
-		)!;
-	const submit = async () => act(async () => save().click());
 	try {
 		await act(async () =>
 			root.render(
@@ -129,6 +130,55 @@ it("checks Cloudflare account and gateway ids before the dialogs save", async ()
 				},
 			}),
 		);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("retries a failed provider key test in the same dialog", async () => {
+	const onSave = vi
+		.fn()
+		.mockResolvedValueOnce({ ok: false, model: null })
+		.mockResolvedValueOnce({ ok: true, model: "example-model" });
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () =>
+			root.render(
+				<ProviderKeyDialog
+					open
+					onOpenChange={vi.fn()}
+					replacing={{ vendor: "workers-ai" }}
+					initialName="Workers AI"
+					onSave={onSave}
+				/>,
+			),
+		);
+		const accountId = "0123456789abcdef0123456789abcdef";
+		await enter("Account id", accountId);
+		await enter("API token", "rejected-token");
+		await submit();
+
+		expect(document.body.textContent).toContain("Test call failed");
+		expect(input("API token").value).toBe("");
+		await enter("API token", "corrected-token");
+		expect(document.body.textContent).not.toContain("Test call failed");
+		expect(save().disabled).toBe(false);
+		await submit();
+
+		expect(onSave).toHaveBeenCalledTimes(2);
+		expect(onSave).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				settings: { vendor: "workers-ai", accountId },
+				secret: "corrected-token",
+			}),
+		);
+		expect(document.body.textContent).toContain("Test call passed");
+		expect(save().disabled).toBe(true);
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();
