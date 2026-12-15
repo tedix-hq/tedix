@@ -312,4 +312,52 @@ describe("getSourceFreshness", () => {
 		// Attached by reference with no hash — never content-checked.
 		expect(report.neverChecked).toBe(1);
 	});
+
+	it("scopes to one work item and provider, counting tombstoned sources", async () => {
+		const { db } = fixture();
+		await attach(db);
+		await attach(db, {
+			id: "s2",
+			projectId: null,
+			workItemId: "w1",
+			externalId: "page-2",
+		});
+		await attach(db, {
+			id: "s3",
+			projectId: null,
+			workItemId: "w1",
+			externalId: "page-3",
+		});
+		await attach(db, {
+			id: "s4",
+			projectId: null,
+			workItemId: "w1",
+			provider: "github",
+			externalId: "pr-1",
+		});
+		await markMissingSources(db, {
+			orgId: ORG,
+			provider: "notion",
+			seenExternalIds: ["page-1", "page-2"],
+			now: T0,
+		});
+		await tombstoneMissingSources(db, { orgId: ORG, now: T5 });
+
+		const item = await getSourceFreshness(db, { orgId: ORG, workItemId: "w1" });
+		const rows = await listWorkItemSources(db, {
+			orgId: ORG,
+			workItemId: "w1",
+			includeTombstoned: true,
+		});
+		expect(item.total).toBe(3);
+		expect(item.total).toBe(rows.total);
+		expect(item.byState.tombstoned).toBe(1);
+
+		const notion = await getSourceFreshness(db, {
+			orgId: ORG,
+			workItemId: "w1",
+			provider: "notion",
+		});
+		expect(notion.total).toBe(2);
+	});
 });

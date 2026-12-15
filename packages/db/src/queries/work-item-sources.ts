@@ -434,7 +434,12 @@ export async function tombstoneMissingSources(
  */
 export async function getSourceFreshness(
 	db: DbClient,
-	params: { orgId: string; projectId?: string },
+	params: {
+		orgId: string;
+		projectId?: string;
+		workItemId?: string;
+		provider?: string;
+	},
 ): Promise<{
 	byState: Record<string, number>;
 	total: number;
@@ -444,6 +449,12 @@ export async function getSourceFreshness(
 	const conditions = [eq(workItemSources.orgId, params.orgId)];
 	if (params.projectId) {
 		conditions.push(eq(workItemSources.projectId, params.projectId));
+	}
+	if (params.workItemId) {
+		conditions.push(eq(workItemSources.workItemId, params.workItemId));
+	}
+	if (params.provider) {
+		conditions.push(eq(workItemSources.provider, params.provider));
 	}
 	const where = and(...conditions);
 

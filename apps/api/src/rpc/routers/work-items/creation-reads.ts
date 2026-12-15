@@ -978,6 +978,8 @@ export const listWorkItemSourcesProcedure = authOs.listWorkItemSources.handler(
 			getSourceFreshness(context.db, {
 				orgId,
 				projectId: input.projectId,
+				workItemId: input.workItemId,
+				provider: input.provider,
 			}),
 		]);
 		return {
