@@ -1,6 +1,7 @@
 // Artifact-neutral Work factory tools plus graph and source reads.
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { dispatcherHealthContract } from "@tedix/api-contract/contracts/dispatcher-health";
+import { PublicGetWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
 import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
@@ -15,12 +16,9 @@ const WORK_ITEMS_LIST_SCHEMA: ToolInputJsonSchema = zodToToolInputJsonSchema(
 	procedureInputSchema(workItemsContract.list),
 );
 
-const WORK_ITEM_ID_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: { id: { type: "string", format: "uuid" } },
-	required: ["id"],
-	additionalProperties: false,
-};
+const GET_WORK_ITEM_SCHEMA: ToolInputJsonSchema = zodToToolInputJsonSchema(
+	PublicGetWorkItemInputSchema,
+);
 
 const WORK_ITEM_CREATE_SCHEMA: ToolInputJsonSchema = zodToToolInputJsonSchema(
 	procedureInputSchema(workItemsContract.create),
@@ -210,7 +208,7 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		remoteName: "get_work_items_by_id",
 		description:
 			"Read Work Item comments, bounded evidence and provider records. Use before evidence review.",
-		inputSchema: WORK_ITEM_ID_SCHEMA,
+		inputSchema: GET_WORK_ITEM_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "workItems/getById",
 	},

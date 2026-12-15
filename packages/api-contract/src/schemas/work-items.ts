@@ -909,21 +909,22 @@ export const NativeStewardCloseoutInputSchema = z.strictObject({
 export type NativeStewardCloseoutInput = z.infer<
 	typeof NativeStewardCloseoutInputSchema
 >;
+export const PublicGetWorkItemInputSchema = z.object({
+	nativeStewardCloseout: z.never().optional(),
+	view: z
+		.enum(["item", "comments"])
+		.optional()
+		.describe(
+			"Return only the Work Item, or the item with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
+		),
+	id: z
+		.union([z.uuid(), z.string().regex(/^[a-f\d]{8}(?:[a-f\d-]{0,27})$/i)])
+		.describe(
+			"Canonical Work UUID or an unambiguous UUID prefix of at least eight hex characters. Never pad or invent a UUID; ambiguous prefixes return candidates.",
+		),
+});
 export const GetWorkItemInputSchema = z.union([
-	z.object({
-		nativeStewardCloseout: z.never().optional(),
-		view: z
-			.enum(["item", "comments"])
-			.optional()
-			.describe(
-				"Return only the Work Item, or the item with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
-			),
-		id: z
-			.union([z.uuid(), z.string().regex(/^[a-f\d]{8}(?:[a-f\d-]{0,27})$/i)])
-			.describe(
-				"Canonical Work UUID or an unambiguous UUID prefix of at least eight hex characters. Never pad or invent a UUID; ambiguous prefixes return candidates.",
-			),
-	}),
+	PublicGetWorkItemInputSchema,
 	NativeStewardCloseoutInputSchema,
 ]);
 export const ListWorkItemAttemptsInputSchema = z.union([

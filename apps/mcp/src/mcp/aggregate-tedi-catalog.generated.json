@@ -10006,13 +10006,30 @@
 			"inputSchema": {
 				"type": "object",
 				"properties": {
-					"id": {
+					"nativeStewardCloseout": {
+						"not": {}
+					},
+					"view": {
+						"description": "Return only the Work Item, or the item with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
 						"type": "string",
-						"format": "uuid"
+						"enum": ["item", "comments"]
+					},
+					"id": {
+						"anyOf": [
+							{
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+							},
+							{
+								"type": "string",
+								"pattern": "^[a-f\\d]{8}(?:[a-f\\d-]{0,27})$"
+							}
+						],
+						"description": "Canonical Work UUID or an unambiguous UUID prefix of at least eight hex characters. Never pad or invent a UUID; ambiguous prefixes return candidates."
 					}
 				},
-				"required": ["id"],
-				"additionalProperties": false
+				"required": ["id"]
 			},
 			"annotations": {
 				"readOnlyHint": true
