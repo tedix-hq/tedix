@@ -27,6 +27,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { type CreditUsage, parseCreditCap } from "@/lib/billing-credits";
 import { formatCount, formatCredits } from "@/lib/format";
@@ -460,6 +461,7 @@ function ResetUsage({
 				queryKey: billingOverviewQueryOptions().queryKey,
 			});
 			setOpen(false);
+			toast.success(`Usage reset for ${row.name}`);
 		},
 	});
 	return (

@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
@@ -34,6 +35,7 @@ export function ResetOrganizationUsage() {
 				queryKey: billingOverviewQueryOptions().queryKey,
 			});
 			setOpen(false);
+			toast.success("This month's usage was reset");
 		},
 	});
 	return (
