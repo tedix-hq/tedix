@@ -26,6 +26,115 @@ vi.mock("@/lib/api", () => {
 });
 
 const { CodingModelsApp } = await import("./coding-models-app");
+const { ProviderKeyDialog } = await import("./provider-key-dialog");
+const { ProviderGatewayDialog } = await import("./provider-gateway-dialog");
+
+it("checks Cloudflare account and gateway ids before the dialogs save", async () => {
+	const accountId = "0123456789abcdef0123456789abcdef";
+	const onKeySave = vi.fn(async () => ({ ok: true, model: null }));
+	const onGatewaySave = vi.fn(async () => {
+		throw new Error("stop");
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const input = (label: string) =>
+		document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+	const enter = async (label: string, value: string) =>
+		act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input(label), value);
+			input(label).dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	const save = () =>
+		[...document.querySelectorAll("button")].find(
+			(button) => button.textContent?.trim() === "Save and test",
+		)!;
+	const submit = async () => act(async () => save().click());
+	try {
+		await act(async () =>
+			root.render(
+				<ProviderKeyDialog
+					open
+					onOpenChange={vi.fn()}
+					replacing={{ vendor: "workers-ai" }}
+					initialName="Workers AI"
+					onSave={onKeySave}
+				/>,
+			),
+		);
+		await enter("API token", "token-value");
+		for (const bad of ["abc", "https://example.com/" + accountId]) {
+			await enter("Account id", bad);
+			expect(document.body.textContent).toContain("32-character account id");
+			expect(save().disabled).toBe(true);
+			await submit();
+		}
+		expect(onKeySave).not.toHaveBeenCalled();
+		await enter(
+			"Account id",
+			`https://dash.cloudflare.com/${accountId}/ai-gateway`,
+		);
+		expect(input("Account id").value).toBe(accountId);
+		expect(document.body.textContent).not.toContain("32-character account id");
+		await submit();
+		expect(onKeySave).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				settings: { vendor: "workers-ai", accountId },
+				secret: "token-value",
+			}),
+		);
+
+		await act(async () =>
+			root.render(
+				<ProviderGatewayDialog
+					open
+					onOpenChange={vi.fn()}
+					replacing={{
+						name: "Gateway",
+						settings: {
+							type: "cloudflare-ai-gateway",
+							accountId: "",
+							gatewayId: "",
+						},
+					}}
+					onSave={onGatewaySave}
+					onModels={vi.fn()}
+				/>,
+			),
+		);
+		await enter("API token", "token-value");
+		await enter("Model to test", "openai/gpt-5-mini");
+		await enter("Account id", accountId);
+		for (const bad of ["My Gateway", "-gw", "a".repeat(65)]) {
+			await enter("Gateway id", bad);
+			expect(document.body.textContent).toContain("lowercase letters");
+			expect(save().disabled).toBe(true);
+		}
+		await enter("Account id", "abc");
+		await enter("Gateway id", "my-gateway_1");
+		expect(save().disabled).toBe(true);
+		await enter("Account id", accountId);
+		expect(save().disabled).toBe(false);
+		await submit();
+		expect(onGatewaySave).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				settings: {
+					type: "cloudflare-ai-gateway",
+					accountId,
+					gatewayId: "my-gateway_1",
+				},
+			}),
+		);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
 
 it("names the chat default and requires confirmation of every use before removal", async () => {
 	const providerId = "gateway/example";

@@ -22,6 +22,11 @@ import {
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import {
+	accountIdError,
+	accountIdFromPaste,
+	gatewayIdError,
+} from "@/lib/cloudflare-ids";
+import {
 	parseGatewayHeaderLines,
 	type RunnerProviderGateway,
 } from "@/lib/runner-policy-provider-edits";
@@ -104,14 +109,21 @@ export function ProviderGatewayDialog({
 		placeholder?: string;
 		secret?: boolean;
 		optional?: boolean;
+		check?: (value: string) => string | null;
+		fromPaste?: (text: string) => string;
 	}> = [
 		...(replacing
 			? []
 			: [{ key: "name", label: "Name", placeholder: "e.g. OpenRouter" }]),
 		...(activeType === "cloudflare-ai-gateway"
 			? [
-					{ key: "accountId", label: "Account id" },
-					{ key: "gatewayId", label: "Gateway id" },
+					{
+						key: "accountId",
+						label: "Account id",
+						check: accountIdError,
+						fromPaste: accountIdFromPaste,
+					},
+					{ key: "gatewayId", label: "Gateway id", check: gatewayIdError },
 					{ key: "secret", label: "API token", secret: true },
 					{
 						key: "model",
@@ -134,7 +146,13 @@ export function ProviderGatewayDialog({
 					},
 				]),
 	];
-	const complete = fields.every((field) => field.optional || value(field.key));
+	const fieldError = (field: (typeof fields)[number]) => {
+		const entered = value(field.key);
+		return entered ? (field.check?.(entered) ?? null) : null;
+	};
+	const complete = fields.every(
+		(field) => field.optional || (value(field.key) && !fieldError(field)),
+	);
 	const close = (next: boolean) => {
 		if (!next) {
 			setValues({});
@@ -259,25 +277,39 @@ export function ProviderGatewayDialog({
 								</Select>
 							</label>
 						)}
-						{fields.map((field) => (
-							<label key={field.key} className="grid gap-1.5">
-								<Text role="label" weight="medium">
-									{field.label}
-								</Text>
-								<Input
-									size="sm"
-									type={field.secret ? "password" : "text"}
-									autoComplete="off"
-									spellCheck={false}
-									aria-label={field.label}
-									placeholder={field.placeholder}
-									value={values[field.key] ?? initial(field.key)}
-									onChange={(event) =>
-										setValues({ ...values, [field.key]: event.target.value })
-									}
-								/>
-							</label>
-						))}
+						{fields.map((field) => {
+							const invalid = fieldError(field);
+							return (
+								<label key={field.key} className="grid gap-1.5">
+									<Text role="label" weight="medium">
+										{field.label}
+									</Text>
+									<Input
+										size="sm"
+										type={field.secret ? "password" : "text"}
+										autoComplete="off"
+										spellCheck={false}
+										aria-label={field.label}
+										aria-invalid={invalid ? true : undefined}
+										placeholder={field.placeholder}
+										value={values[field.key] ?? initial(field.key)}
+										onChange={(event) =>
+											setValues({
+												...values,
+												[field.key]: field.fromPaste
+													? field.fromPaste(event.target.value)
+													: event.target.value,
+											})
+										}
+									/>
+									{invalid && (
+										<Text role="caption" tone="error" aria-live="polite">
+											{invalid}
+										</Text>
+									)}
+								</label>
+							);
+						})}
 						<label className="grid gap-1.5">
 							<Text role="label" weight="medium">
 								Extra headers (optional)

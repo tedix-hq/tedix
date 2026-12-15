@@ -20,6 +20,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
+import { accountIdError, accountIdFromPaste } from "@/lib/cloudflare-ids";
 import { API_KEY_VENDOR_LABELS } from "@/lib/runner-policy-provider-edits";
 
 /** Key settings without the secret name, which Tedix picks for the provider instance. */
@@ -44,6 +45,8 @@ type Field = {
 	placeholder?: string;
 	optional?: boolean;
 	secret?: boolean;
+	check?: (value: string) => string | null;
+	fromPaste?: (text: string) => string;
 };
 
 /** What each vendor asks for. `id` and `secret` become the stored key. */
@@ -80,7 +83,12 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 		{ key: "secret", label: "API key", secret: true },
 	],
 	"workers-ai": [
-		{ key: "accountId", label: "Account id" },
+		{
+			key: "accountId",
+			label: "Account id",
+			check: accountIdError,
+			fromPaste: accountIdFromPaste,
+		},
 		{ key: "secret", label: "API token", secret: true },
 	],
 	google: [
@@ -133,8 +141,15 @@ export function ProviderKeyDialog({
 		)
 			.toString()
 			.trim();
+	const fieldError = (field: Field) => {
+		const entered = value(field.key);
+		return entered ? (field.check?.(entered) ?? null) : null;
+	};
 	const complete =
-		name.trim() && fields.every((field) => field.optional || value(field.key));
+		name.trim() &&
+		fields.every(
+			(field) => field.optional || (value(field.key) && !fieldError(field)),
+		);
 	const close = (next: boolean) => {
 		if (!next) {
 			setValues({});
@@ -249,30 +264,44 @@ export function ProviderKeyDialog({
 							onChange={(event) => setName(event.target.value)}
 						/>
 					</label>
-					{fields.map((field) => (
-						<label key={field.key} className="grid gap-1.5">
-							<Text role="label" weight="medium">
-								{field.label}
-							</Text>
-							<Input
-								size="sm"
-								type={field.secret ? "password" : "text"}
-								autoComplete="off"
-								spellCheck={false}
-								aria-label={field.label}
-								placeholder={field.placeholder}
-								value={
-									values[field.key] ??
-									(field.key === "id" || field.key === "secret"
-										? ""
-										: (replacing?.[field.key] ?? ""))
-								}
-								onChange={(event) =>
-									setValues({ ...values, [field.key]: event.target.value })
-								}
-							/>
-						</label>
-					))}
+					{fields.map((field) => {
+						const invalid = fieldError(field);
+						return (
+							<label key={field.key} className="grid gap-1.5">
+								<Text role="label" weight="medium">
+									{field.label}
+								</Text>
+								<Input
+									size="sm"
+									type={field.secret ? "password" : "text"}
+									autoComplete="off"
+									spellCheck={false}
+									aria-label={field.label}
+									aria-invalid={invalid ? true : undefined}
+									placeholder={field.placeholder}
+									value={
+										values[field.key] ??
+										(field.key === "id" || field.key === "secret"
+											? ""
+											: (replacing?.[field.key] ?? ""))
+									}
+									onChange={(event) =>
+										setValues({
+											...values,
+											[field.key]: field.fromPaste
+												? field.fromPaste(event.target.value)
+												: event.target.value,
+										})
+									}
+								/>
+								{invalid && (
+									<Text role="caption" tone="error" aria-live="polite">
+										{invalid}
+									</Text>
+								)}
+							</label>
+						);
+					})}
 					{activeVendor === "aws-bedrock" && (
 						<label className="grid gap-1.5">
 							<Text role="label" weight="medium">
