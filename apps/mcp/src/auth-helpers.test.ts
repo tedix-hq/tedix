@@ -23,6 +23,8 @@ import {
 } from "./aih-m2m-scope-context";
 import { validateAuth } from "./auth-helpers";
 import { validateHumanMcpSelection } from "./human-mcp-grant";
+import { requestPhaseTimings } from "./mcp/phase-timings";
+import { authenticateRequest } from "./request-auth-stage";
 import { decideM2mAudiencePolicy } from "./m2m-token-audience";
 
 const originalFetch = globalThis.fetch;
@@ -361,6 +363,46 @@ describe("validateAuth audience enforcement", () => {
 			type: "oauth",
 			scopes: undefined,
 		});
+	});
+});
+
+describe("expired MCP token", () => {
+	it("is refused before the app is resolved or the signature is checked", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const apiFetch = vi.fn();
+		const env = {
+			DESCOPE_PROJECT_ID: "project-id",
+			API_SERVICE: { fetch: apiFetch },
+		} as unknown as CloudflareEnv;
+		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+		const encode = (value: object) =>
+			btoa(JSON.stringify(value)).replace(/=+$/, "");
+		const token = `${encode({ alg: "RS256" })}.${encode({
+			sub: "user-1",
+			exp: Math.floor(Date.now() / 1000) - 3600,
+		})}.signature`;
+		const url = new URL("https://connect.mcp.tedix.dev/mcp");
+
+		const result = await authenticateRequest(
+			new Request(url, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${token}` },
+			}),
+			url,
+			url.hostname,
+			env,
+			ctx,
+			requestPhaseTimings(ctx),
+			performance.now(),
+		);
+
+		expect(result).toBeInstanceOf(Response);
+		expect((result as Response).status).toBe(401);
+		expect((result as Response).headers.get("WWW-Authenticate")).toContain(
+			"invalid_token",
+		);
+		expect(apiFetch).not.toHaveBeenCalled();
+		expect(validateTokenMock).not.toHaveBeenCalled();
 	});
 });
 

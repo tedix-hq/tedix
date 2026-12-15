@@ -11,7 +11,11 @@ import {
 	resolveAihM2mTediOrganizationId,
 	resolveExternalAgentSessionAuth,
 } from "./aih-m2m-scope-context";
-import { isTrustedBrowserBridge, validateAuth } from "./auth-helpers";
+import {
+	isTrustedBrowserBridge,
+	rejectExpiredJwt,
+	validateAuth,
+} from "./auth-helpers";
 import {
 	humanMcpGrantFailureResponse,
 	resolveHumanMcpSelection,
@@ -36,7 +40,10 @@ import {
 import { recordMcpAccessDenial } from "./mcp/security-decision";
 import { isReadOnlyToolCall } from "./read-only-tool-call";
 import type { ResolvedApp } from "./resolution";
-import { resolveAppFromHostname } from "./resolution";
+import {
+	peekResolvedAppForAttribution,
+	resolveAppFromHostname,
+} from "./resolution";
 import type { HostnameInfo } from "./hostname";
 import type { requestPhaseTimings } from "./mcp/phase-timings";
 import { createMcpLogger } from "./log";
@@ -170,6 +177,26 @@ export async function authenticateRequest(
 		hostnameInfo.type !== "custom"
 	)
 		return poppyAccessError("invalid_token");
+
+	// An expired token needs no app or tool catalog to refuse. Record the
+	// denial only for an app this isolate already holds; resolving it here
+	// would cost an apps/api lookup for every stale client retry.
+	if (isMcpPath && hasAnyAuth) {
+		const expired = rejectExpiredJwt(request, env, hostname);
+		if (expired) {
+			const knownApp = peekResolvedAppForAttribution(hostnameInfo);
+			if (knownApp)
+				await recordMcpAccessDenial({
+					request,
+					resolvedApp: knownApp,
+					env,
+					ctx,
+					reason: "authentication_failed",
+					httpStatus: expired.status,
+				});
+			return expired;
+		}
+	}
 
 	// Resolve app early (Worker-level cache hit ~0ms) so proxy targets can
 	// validate against the exact resource audience recorded on their app row.

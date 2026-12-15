@@ -414,6 +414,26 @@ export function resolveAppBySlug(
 	return resolveAppFromHostname({ type: "subdomain", appSlug: slug }, env, ctx);
 }
 
+/**
+ * The app this isolate last resolved for a host, without any I/O. It may be
+ * past its TTL or epoch, so use it only to attribute an edge denial, never to
+ * serve a request.
+ */
+export function peekResolvedAppForAttribution(
+	hostnameInfo: HostnameInfo,
+): ResolvedApp | null {
+	if (hostnameInfo.type === "base_domain") return null;
+	return (
+		appResolutionCache.get(resolutionCacheKey(hostnameInfo))?.value ?? null
+	);
+}
+
+function resolutionCacheKey(hostnameInfo: HostnameInfo): string {
+	return hostnameInfo.type === "subdomain"
+		? `mcp-subdomain:${hostnameInfo.appSlug ?? "unknown"}`
+		: `custom:${hostnameInfo.customDomain ?? "unknown"}`;
+}
+
 export async function resolveAppFromHostname(
 	hostnameInfo: HostnameInfo,
 	env: CloudflareEnv,
@@ -441,10 +461,7 @@ async function resolveHostnameSnapshot(
 	env: CloudflareEnv,
 	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<ResolvedApp | null> {
-	const cacheKey =
-		hostnameInfo.type === "subdomain"
-			? `mcp-subdomain:${hostnameInfo.appSlug ?? "unknown"}`
-			: `custom:${hostnameInfo.customDomain ?? "unknown"}`;
+	const cacheKey = resolutionCacheKey(hostnameInfo);
 	// A failed marker read permits a live lookup but cannot authorize cache use.
 	const epoch = currentResolutionEpoch(env, cacheKey, ctx);
 	const canUseCache = epoch !== undefined;

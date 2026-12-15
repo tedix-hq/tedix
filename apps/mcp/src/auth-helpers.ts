@@ -19,6 +19,7 @@ import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
 import {
 	decodeTokenUnsafe,
+	isTokenExpired,
 	TokenValidationError,
 	validateToken,
 } from "@tedix/auth/jwt";
@@ -449,64 +450,8 @@ export async function validateAuth(
 				...(m2mAudience ? { m2mAudience } : {}),
 			};
 		} catch (error) {
-			const message =
-				error instanceof Error ? error.message : "Token validation failed";
-			const cliVersion = request.headers.get("x-tedix-cli-version");
-			authLog.warn("JWT validation failed", {
-				event: "jwt.validation_failed",
-				outcome: "denied",
-				reason: jwtFailureReason(error),
-				client: jwtFailureClient(request.headers),
-				...(cliVersion &&
-				/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:\+[a-f0-9]{9,12})?$/.test(cliVersion)
-					? { cliVersion }
-					: {}),
-				...(requiredScopes ? { requiredScopes } : {}),
-			});
-
-			// The token was never judged: answer retryable, not "sign in again".
-			if (
-				error instanceof TokenValidationError &&
-				error.code === "KEYS_UNAVAILABLE"
-			)
-				return upstreamUnavailableResponse();
-
-			const isScopeError =
-				error instanceof TokenValidationError &&
-				error.code === "CLAIM_VALIDATION_FAILED" &&
-				message.toLowerCase().includes("scope");
-			if (isScopeError && requiredScopes) {
-				return new Response(
-					JSON.stringify({
-						error: "insufficient_scope",
-						required_scopes: requiredScopes,
-					}),
-					{
-						status: 403,
-						headers: {
-							"Content-Type": "application/json",
-							// SEP-2350: machine-readable scope challenge, not just prose.
-							"WWW-Authenticate": buildWwwAuthenticate(
-								hostname,
-								"insufficient_scope",
-								`Missing required scopes: ${requiredScopes.join(" ")}`,
-								requiredScopes,
-							),
-						},
-					},
-				);
-			}
-
-			return new Response(JSON.stringify({ error: "invalid_token", message }), {
-				status: 401,
-				headers: {
-					"Content-Type": "application/json",
-					"WWW-Authenticate": buildWwwAuthenticate(
-						hostname,
-						"invalid_token",
-						message,
-					),
-				},
+			return jwtValidationFailureResponse(request, hostname, error, {
+				requiredScopes,
 			});
 		}
 	}
@@ -543,6 +488,118 @@ export async function validateAuth(
 				"WWW-Authenticate": buildWwwAuthenticate(hostname, "invalid_token"),
 			},
 		},
+	);
+}
+
+/** Log a rejected identity-provider JWT and answer with its OAuth challenge. */
+function jwtValidationFailureResponse(
+	request: Request,
+	hostname: string,
+	error: unknown,
+	context: {
+		requiredScopes?: string[];
+	},
+): Response {
+	const { requiredScopes } = context;
+	const message =
+		error instanceof Error ? error.message : "Token validation failed";
+	const cliVersion = request.headers.get("x-tedix-cli-version");
+	authLog.warn("JWT validation failed", {
+		event: "jwt.validation_failed",
+		outcome: "denied",
+		reason: jwtFailureReason(error),
+		client: jwtFailureClient(request.headers),
+		...(cliVersion &&
+		/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:\+[a-f0-9]{9,12})?$/.test(cliVersion)
+			? { cliVersion }
+			: {}),
+		...(requiredScopes ? { requiredScopes } : {}),
+	});
+
+	// The token was never judged: answer retryable, not "sign in again".
+	if (
+		error instanceof TokenValidationError &&
+		error.code === "KEYS_UNAVAILABLE"
+	)
+		return upstreamUnavailableResponse();
+
+	const isScopeError =
+		error instanceof TokenValidationError &&
+		error.code === "CLAIM_VALIDATION_FAILED" &&
+		message.toLowerCase().includes("scope");
+	if (isScopeError && requiredScopes) {
+		return new Response(
+			JSON.stringify({
+				error: "insufficient_scope",
+				required_scopes: requiredScopes,
+			}),
+			{
+				status: 403,
+				headers: {
+					"Content-Type": "application/json",
+					// SEP-2350: machine-readable scope challenge, not just prose.
+					"WWW-Authenticate": buildWwwAuthenticate(
+						hostname,
+						"insufficient_scope",
+						`Missing required scopes: ${requiredScopes.join(" ")}`,
+						requiredScopes,
+					),
+				},
+			},
+		);
+	}
+
+	return new Response(JSON.stringify({ error: "invalid_token", message }), {
+		status: 401,
+		headers: {
+			"Content-Type": "application/json",
+			"WWW-Authenticate": buildWwwAuthenticate(
+				hostname,
+				"invalid_token",
+				message,
+			),
+		},
+	});
+}
+
+/**
+ * Reject an identity-provider JWT whose `exp` passed more than the clock-skew
+ * allowance ago, using the token alone. The caller runs this before it
+ * resolves the app, so a client retrying with a stale token costs no
+ * apps/api lookup. Every other token, and every check that needs the app's
+ * audience or signing configuration, still goes through validateAuth.
+ */
+export function rejectExpiredJwt(
+	request: Request,
+	env: CloudflareEnv,
+	hostname: string,
+): Response | null {
+	if (!env.DESCOPE_PROJECT_ID || isServiceBinding(request.headers)) return null;
+	const authHeader =
+		request.headers.get("Authorization") ??
+		(request.headers.get("X-API-Key")
+			? `Bearer ${request.headers.get("X-API-Key")}`
+			: null);
+	const token = authHeader?.match(/^Bearer\s+(.+)$/i)?.[1];
+	// Exchanged and delegated tokens have their own verifiers and responses.
+	if (
+		!token?.startsWith("eyJ") ||
+		isDelegatedMcpToken(token) ||
+		decodeTokenUnsafe(token)?.iss === "tedix:token-exchange" ||
+		isTokenExpired(token) !== true ||
+		resolveLocalDemoUser({
+			environment: env.ENVIRONMENT,
+			projectId: env.DESCOPE_PROJECT_ID,
+			token,
+			url: request.url,
+		})
+	)
+		return null;
+	return jwtValidationFailureResponse(
+		request,
+		hostname,
+		new TokenValidationError("Token has expired", "TOKEN_EXPIRED"),
+		{},
 	);
 }
 
