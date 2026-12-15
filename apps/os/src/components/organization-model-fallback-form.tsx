@@ -7,6 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/model-fallback";
 import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import {
@@ -41,6 +42,7 @@ export function OrganizationModelFallbackForm({
 		structuredClone(initialPolicy ?? PLATFORM_MODEL_FALLBACK),
 	);
 	const [inherited, setInherited] = useState(!initialPolicy);
+	const [confirmingDefault, setConfirmingDefault] = useState(false);
 	const id = useId();
 	const queryClient = useQueryClient();
 	const catalog = useQuery({
@@ -65,6 +67,17 @@ export function OrganizationModelFallbackForm({
 			});
 		},
 	});
+	const resettingToDefault = save.isPending && save.variables === null;
+	const savingPolicy = save.isPending && save.variables !== null;
+	function usePlatformDefault() {
+		save.mutate(null, {
+			onSuccess: () => {
+				setPolicy(structuredClone(PLATFORM_MODEL_FALLBACK));
+				setInherited(true);
+				setConfirmingDefault(false);
+			},
+		});
+	}
 	function nextCandidate(primaryRef: string) {
 		return models.find(
 			(candidate) =>
@@ -238,7 +251,7 @@ export function OrganizationModelFallbackForm({
 						</AlertDescription>
 					</Alert>
 				)}
-				{save.isError && (
+				{save.isError && save.variables !== null && (
 					<Alert variant="destructive">
 						<AlertDescription>
 							{errorMessage(save.error, "Fallback policy could not be saved.")}
@@ -248,8 +261,10 @@ export function OrganizationModelFallbackForm({
 				{save.isSuccess && <Text role="label">Fallback policy saved.</Text>}
 				<div className="flex flex-wrap gap-2">
 					<Button
-						loading={save.isPending}
-						disabled={!validation.success || !catalog.data}
+						loading={savingPolicy}
+						disabled={
+							!validation.success || resettingToDefault || !catalog.data
+						}
 						onClick={() => {
 							if (validation.success) save.mutate(validation.data);
 						}}
@@ -258,16 +273,28 @@ export function OrganizationModelFallbackForm({
 					</Button>
 					<Button
 						variant="secondary"
-						loading={save.isPending}
+						loading={resettingToDefault}
+						disabled={savingPolicy}
 						onClick={() => {
-							setPolicy(structuredClone(PLATFORM_MODEL_FALLBACK));
-							setInherited(true);
-							save.mutate(null);
+							save.reset();
+							setConfirmingDefault(true);
 						}}
 					>
 						Use platform default
 					</Button>
 				</div>
+				<ConfirmDialog
+					open={confirmingDefault}
+					onOpenChange={setConfirmingDefault}
+					title="Use the platform default?"
+					description="This replaces your organization's fallback lists with the platform default. Nothing changes until you confirm."
+					confirmLabel="Use platform default"
+					pendingLabel="Saving…"
+					retryLabel="Try again"
+					isPending={resettingToDefault}
+					error={save.variables === null ? save.error : undefined}
+					onConfirm={usePlatformDefault}
+				/>
 			</SettingsSectionContent>
 		</SettingsSection>
 	);
