@@ -36,6 +36,7 @@ import {
 	likelyPercent,
 	toolChoiceKey,
 	assignedExecutor,
+	dispatchPlan,
 	keepsItsTool,
 	loadNote,
 } from "./lane-dispatch-skips";
@@ -379,6 +380,11 @@ export class RunnerToolChoice {
 		failedAttemptId = failedRoutingAttempt(previous),
 		refusedMove?: { menu: string; reason: string },
 	): Promise<DispatchItem | false | null> {
+		if (
+			item.dispatchState === "held" ||
+			dispatchPlan(item).data?.state === "held"
+		)
+			return null;
 		const from = String(assignedExecutor(item));
 		if (!this.canChooseSettings(item, this.host.policy)) return false;
 		const served = this.projectRunnerExecutors(item);

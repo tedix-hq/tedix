@@ -816,6 +816,7 @@ it.each([
 	"checks reassignment readiness before editing Work (%p)",
 	async (readiness) => {
 		const f = fixture();
+		f.item.executorId = "opencode";
 		f.control.clefPick = "codex";
 		f.control.readiness = readiness;
 		await pass(f.create());
@@ -828,6 +829,20 @@ it.each([
 		);
 	},
 );
+
+it("skips asking Clef to route Auto Work waiting on an open request", async () => {
+	const f = fixture();
+	f.control.clefPick = "codex";
+	f.control.readiness = {
+		ready: true,
+		reassignmentWait: "Reassignment is waiting on a person",
+	};
+	await pass(f.create());
+	expect(f.control.toolChoices).toHaveLength(0);
+	f.control.readiness = { ready: true };
+	await pass(f.create());
+	expect(f.item.executorId).toBe("codex");
+});
 
 it("waits for the Work to change after the server keeps its assignment", async () => {
 	const f = fixture();
@@ -861,6 +876,22 @@ it("waits for the Work to change after the server keeps its assignment", async (
 	f.item.version++;
 	await pass(f.create());
 	expect(moves()).toBe(2);
+});
+it("remembers a refused move when the assigned route cannot be chosen", async () => {
+	const f = fixture();
+	f.item.executorId = "opencode";
+	f.control.clefPick = "codex";
+	f.control.reassignErrors.set(f.item.id, {
+		error: new Error(
+			"MCP tool error: CONFLICT: NOT_READY: Work changed, is held, or is waiting for a person; assignment preserved",
+		),
+	});
+	await pass(f.create());
+	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(1);
+	await pass(f.create());
+	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(1);
+	const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+	expect(log.split("tool-choice-held").length - 1).toBe(1);
 });
 it("offers Clef only the executors with a runner for a project that has its own runners", async () => {
 	const f = fixture();

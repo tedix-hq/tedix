@@ -1589,6 +1589,12 @@ export class WorkRunner {
 			);
 			return null;
 		}
+		if (
+			readiness.reassignmentWait ||
+			readiness.state === "evaluation_required" ||
+			readiness.state === "already_running"
+		)
+			return null;
 		if (!this.isCoordinated || this.options.executor === "any-local")
 			return undefined;
 		const scope = this.options.scope;
