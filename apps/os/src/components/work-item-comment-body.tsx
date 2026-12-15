@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime } from "@/lib/time";
 import { osQuery } from "@/lib/os-query-options";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
@@ -76,7 +77,7 @@ export function WorkItemCommentBody({
 					disabled={save.isPending}
 					onChange={(event) => setDraft(event.target.value)}
 				/>
-				{error ? <p role="alert">{error.message}</p> : null}
+				{error ? <p role="alert">{errorMessage(error)}</p> : null}
 				<div className="flex gap-2">
 					<Button
 						type="submit"
@@ -91,7 +92,11 @@ export function WorkItemCommentBody({
 						size="sm"
 						variant="ghost"
 						disabled={save.isPending}
-						onClick={() => setEditing(false)}
+						onClick={() => {
+							save.reset();
+							remove.reset();
+							setEditing(false);
+						}}
 					>
 						Cancel
 					</Button>
@@ -109,7 +114,7 @@ export function WorkItemCommentBody({
 					(edited)
 				</span>
 			) : null}
-			{error ? <p role="alert">{error.message}</p> : null}
+			{error ? <p role="alert">{errorMessage(error)}</p> : null}
 			{own ? (
 				<div className="flex gap-2">
 					{confirmingDelete ? (
@@ -140,6 +145,8 @@ export function WorkItemCommentBody({
 								size="xs"
 								variant="ghost"
 								onClick={() => {
+									save.reset();
+									remove.reset();
 									setDraft(body);
 									setEditing(true);
 								}}
