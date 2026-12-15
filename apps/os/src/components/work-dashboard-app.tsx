@@ -19,6 +19,7 @@ import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Meter } from "@/components/kumo/meter";
+import { KumoSelect } from "@/components/kumo/select";
 import { SectionTitle } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -662,22 +663,20 @@ export function WorkDashboardApp({
 				/>
 			)}
 
-			<label className="flex items-center gap-2 type-tedix-label">
-				<span>Agent</span>
-				<select
-					data-agent-filter
-					className="rounded border border-kumo-line bg-kumo-base px-2 py-1 type-tedix-control"
-					value={agentChoice ?? ""}
-					onChange={(event) => chooseAgent(event.target.value || undefined)}
-				>
-					<option value="">All agents</option>
-					{agentOptions.map((key) => (
-						<option key={key} value={key}>
-							{agentName(key)}
-						</option>
-					))}
-				</select>
-			</label>
+			<KumoSelect
+				label="Agent"
+				className="w-auto min-w-40"
+				size="sm"
+				value={agentChoice ?? ""}
+				items={[
+					{ value: "", label: "All agents" },
+					...agentOptions.map((key) => ({
+						value: key,
+						label: agentName(key),
+					})),
+				]}
+				onValueChange={(value) => chooseAgent(value || undefined)}
+			/>
 
 			<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
 				<Tile

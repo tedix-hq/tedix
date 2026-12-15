@@ -25,6 +25,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
+import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { mcpNetworkConfigQueryOptions } from "@/lib/query-options/connections";
 import { errorMessage } from "@/lib/orpc-error";
@@ -158,10 +159,10 @@ export function NetworkBoundarySection({
 						disabled={!canManage}
 						onChange={(event) => setConnectionId(event.target.value)}
 					/>
-					<textarea
+					<Textarea
 						aria-label="Portal hostnames"
 						placeholder="Portal hostnames, one per line"
-						className="min-h-20 w-full rounded border border-kumo-line bg-transparent p-2"
+						className="min-h-20"
 						value={hostnames}
 						disabled={!canManage}
 						onChange={(event) => setHostnames(event.target.value)}
@@ -190,10 +191,9 @@ export function NetworkBoundarySection({
 							</Button>
 						)}
 					</div>
-					<textarea
+					<Textarea
 						aria-label="Gateway detections (JSON, optional)"
 						placeholder="Gateway detections as a JSON list (optional)"
-						className="min-h-16 w-full rounded border border-kumo-line bg-transparent p-2"
 						value={detectionsText}
 						onChange={(event) => setDetectionsText(event.target.value)}
 					/>

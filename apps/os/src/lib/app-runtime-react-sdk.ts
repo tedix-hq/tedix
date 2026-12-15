@@ -3,7 +3,7 @@
  * `react-dom/client`) and Kumo-themed component library (`@tedix/gadget-ui`)
  * injected via `<script type="importmap">` for `.tsx` workspace gadgets.
  *
- * Preserves live DOM nodes (`<input>`, `<select>`, scroll positions) across
+ * Preserves live DOM nodes (inputs, selects, scroll positions) across
  * state updates so interactive filters, searches, and charts never lose focus.
  */
 

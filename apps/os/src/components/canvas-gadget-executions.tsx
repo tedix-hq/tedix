@@ -48,7 +48,7 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { jsonTextSchema } from "@/components/kumo/forms/json-text-schema";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Input } from "@/components/kumo/input";
-import { SelectItem } from "@/components/kumo/select";
+import { KumoSelect, SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
@@ -1081,21 +1081,18 @@ export function CanvasGadgetExecutions({
 						? `${runs.length} ${filter === "all" ? "recent " : ""}${runs.length === 1 ? "run" : "runs"}`
 						: "Runs"}
 				</Text>
-				<select
+				<KumoSelect
 					aria-label="Filter runs by status"
-					className="ml-auto rounded border border-kumo-line bg-kumo-base px-2 py-1 type-tedix-control"
+					className="ml-auto w-auto"
+					size="sm"
 					value={filter}
-					onChange={(event) => {
-						setFilter(event.target.value as RunFilter);
+					items={RUN_FILTERS}
+					onValueChange={(value) => {
+						if (!value) return;
+						setFilter(value);
 						setLimit(GADGET_EXECUTION_LIMIT);
 					}}
-				>
-					{RUN_FILTERS.map((option) => (
-						<option key={option.value} value={option.value}>
-							{option.label}
-						</option>
-					))}
-				</select>
+				/>
 				{!formOpen && (
 					<Button size="xs" variant="outline" onClick={() => setFormOpen(true)}>
 						<Play size={12} /> Run manually

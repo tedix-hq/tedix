@@ -4,6 +4,7 @@ import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Link } from "@/components/kumo/link";
+import { KumoSelect } from "@/components/kumo/select";
 import { osApi } from "@/lib/api";
 import { useWorkItemOptions } from "@/components/work-form-pickers";
 import {
@@ -224,16 +225,18 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 							)}
 						</div>
 						<div className="flex flex-wrap items-end gap-2">
-							<select
+							<KumoSelect<LinkKind>
 								aria-label={copy.linkKind}
+								className="w-auto"
 								value={linkKind}
-								onChange={(event) =>
-									setLinkKind(event.target.value as LinkKind)
-								}
-							>
-								<option value="waiting">{copy.blockers}</option>
-								<option value="related">{copy.related}</option>
-							</select>
+								items={[
+									{ value: "waiting", label: copy.blockers },
+									{ value: "related", label: copy.related },
+								]}
+								onValueChange={(value) => {
+									if (value) setLinkKind(value);
+								}}
+							/>
 							<OperationPicker
 								label={copy.linkPicker}
 								options={targets}
