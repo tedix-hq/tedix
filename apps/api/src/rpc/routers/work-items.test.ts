@@ -963,6 +963,39 @@ describe("Work Item router collaboration ledgers", () => {
 		expect((await c.getById({ id: ITEM })).relationPage).toEqual(page);
 		expect((await c.getById({ id: to })).relationPage.relations).toEqual([]);
 	});
+	it("reports relation truncation only when more relations exist, and filters and pages by Work Item", async () => {
+		const targets = [
+			"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
+			"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+			"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3",
+		];
+		seed({ id: ITEM });
+		for (const id of targets) seed({ id });
+		const c = client("owner");
+		for (const toWorkItemId of targets)
+			await c.addRelation({ id: ITEM, toWorkItemId, relationType: "blocks" });
+		await c.addRelation({
+			id: targets[0]!,
+			toWorkItemId: targets[1]!,
+			relationType: "blocks",
+		});
+		const exact = await c.listRelations({ workItemId: ITEM, limit: 3 });
+		expect(exact.relations).toHaveLength(3);
+		expect(exact.truncated).toBe(false);
+		const over = await c.listRelations({ workItemId: ITEM, limit: 2 });
+		expect(over.relations).toHaveLength(2);
+		expect(over.truncated).toBe(true);
+		const next = await c.listRelations({
+			workItemId: ITEM,
+			limit: 2,
+			offset: 2,
+		});
+		expect(next.truncated).toBe(false);
+		expect(
+			[...over.relations, ...next.relations].map(({ id }) => id).sort(),
+		).toEqual(exact.relations.map(({ id }) => id).sort());
+		expect((await c.listRelations({})).relations).toHaveLength(4);
+	});
 	it("deduplicates organization corroboration across API key rotations", async () => {
 		seed({ id: ITEM });
 		const post = (evidenceRef: string, c = client()) =>

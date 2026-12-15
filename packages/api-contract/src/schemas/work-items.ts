@@ -734,7 +734,9 @@ export type WorkItemRelationEdge = z.infer<typeof WorkItemRelationEdgeSchema>;
 
 export const ListWorkItemRelationsInputSchema = z.object({
 	projectId: z.uuid().optional(),
+	workItemId: z.uuid().optional(),
 	limit: z.number().int().min(1).max(5000).optional(),
+	offset: z.number().int().min(0).optional(),
 });
 export type ListWorkItemRelationsInput = z.infer<
 	typeof ListWorkItemRelationsInputSchema

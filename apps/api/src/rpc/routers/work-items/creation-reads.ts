@@ -893,11 +893,13 @@ export const listRelationsProcedure = authOs.listRelations.handler(
 		const relations = await listWorkItemRelations(context.db, {
 			orgId,
 			projectId: input.projectId,
-			limit,
+			workItemId: input.workItemId?.toLowerCase(),
+			limit: limit + 1,
+			offset: input.offset,
 		});
 		return {
-			relations: relations.map(workRelationEdge),
-			truncated: relations.length === limit,
+			relations: relations.slice(0, limit).map(workRelationEdge),
+			truncated: relations.length > limit,
 		};
 	},
 );

@@ -232,6 +232,7 @@ export async function listWorkItemRelations(
 		workItemId?: string;
 		projectId?: string;
 		limit?: number;
+		offset?: number;
 	},
 ): Promise<WorkItemRelation[]> {
 	const relations = coreTable(db, workItemRelations);
@@ -250,7 +251,8 @@ export async function listWorkItemRelations(
 			params.workItemId ? desc(relations.createdAt) : asc(relations.createdAt),
 			relations.id,
 		)
-		.limit(params.limit ?? 200);
+		.limit(params.limit ?? 200)
+		.offset(params.offset ?? 0);
 }
 
 /** The recursive predicate repeats validation at write time, including concurrent edits. */
