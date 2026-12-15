@@ -85,6 +85,12 @@ import { executeCodeTransport } from "./handler-code-transport";
 
 const log = createMcpLogger("mcp.tool_handler");
 
+/** A broken stored tool row or request setup: the caller cannot fix it. */
+const toolConfigInvalid = (error: string) => ({
+	status: 500,
+	data: { code: "TOOL_CONFIG_INVALID", retryable: false, error },
+});
+
 // =============================================================================
 // tool execution context
 // =============================================================================
@@ -391,10 +397,7 @@ export class ToolHandler {
 			const configured =
 				NativeProjectionTransportConfigSchema.safeParse(config);
 			if (!configured.success || !ctx.projectionTransport)
-				return {
-					status: 403,
-					data: { error: "Native projection unavailable or invalid" },
-				};
+				return toolConfigInvalid("Native projection unavailable or invalid");
 			const parsed = (
 				configured.data.endpoint === "hooks/readTurnContext"
 					? HookTurnContextInputSchema
@@ -413,10 +416,7 @@ export class ToolHandler {
 		if (transport === "catalog") {
 			const configured = CatalogueTransportConfigSchema.safeParse(config);
 			if (!configured.success || !ctx.catalogTransport) {
-				return {
-					status: 400,
-					data: { error: "Catalog transport unavailable or invalid" },
-				};
+				return toolConfigInvalid("Catalog transport unavailable or invalid");
 			}
 			const parsed = (
 				configured.data.endpoint === "catalog/search"
@@ -443,11 +443,12 @@ export class ToolHandler {
 			return executeCodeTransport(input, ctx, config);
 		}
 
-		if (endpoint === undefined || endpoint === null) {
-			return { data: { error: "No endpoint configured" }, status: 400 };
-		}
-		if (endpoint === "" && transport !== "external") {
-			return { data: { error: "No endpoint configured" }, status: 400 };
+		if (
+			endpoint === undefined ||
+			endpoint === null ||
+			(endpoint === "" && transport !== "external")
+		) {
+			return toolConfigInvalid("No endpoint configured");
 		}
 
 		// Path traversal defense — applies to all transports

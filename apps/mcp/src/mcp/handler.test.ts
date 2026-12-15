@@ -75,3 +75,37 @@ describe("public-egress secret scanning", () => {
 		);
 	});
 });
+
+describe("broken tool configuration", () => {
+	const run = (config: Record<string, unknown>, extra = {}) =>
+		new ToolHandler().execute({ query: 1 }, {
+			appId: "app",
+			env: { ENVIRONMENT: "test" },
+			config,
+			toolId: "tool",
+			requestId: "request",
+			...extra,
+		} as unknown as ToolExecutionContext<ToolConfig>);
+
+	it.each([
+		[{ transport: "projection", endpoint: "hooks/readTurnContext" }],
+		[{ transport: "catalog", endpoint: "catalog/search" }],
+		[{ transport: "rpc" }],
+	])("reports %j as a server error the caller cannot retry", async (config) => {
+		expect(await run(config)).toMatchObject({
+			status: 500,
+			data: { code: "TOOL_CONFIG_INVALID", retryable: false },
+		});
+	});
+
+	it("keeps invalid arguments a caller error", async () => {
+		const result = await run(
+			{ transport: "catalog", endpoint: "catalog/search" },
+			{ catalogTransport: vi.fn() },
+		);
+		expect(result).toMatchObject({
+			status: 400,
+			data: { error: "Invalid catalog arguments" },
+		});
+	});
+});
