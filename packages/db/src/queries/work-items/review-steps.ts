@@ -121,6 +121,9 @@ export function reviewEvent(
 			: coreStore(db) === "postgres"
 				? sql`(${payloadJson} || jsonb_build_object('workItemVersion', ${items.version}))`
 				: sql`json_set(${payloadJson}, '$.workItemVersion', ${items.version})`;
+	// drizzle renders an undefined value as nothing, which is a syntax error.
+	const actorId = attempt?.executorId ?? params.actorId;
+	if (!actorId) throw new Error(`${event} needs an Attempt or an actorId`);
 	const executor = attempt?.executorType;
 	const actorType = params.system
 		? "system"
@@ -156,9 +159,7 @@ export function reviewEvent(
 						: sql<null>`NULL`
 					).as("attempt_id"),
 					actorType: sql<typeof actorType>`${actorType}`.as("actor_type"),
-					actorId: sql<string>`${attempt?.executorId ?? params.actorId}`.as(
-						"actor_id",
-					),
+					actorId: sql<string>`${actorId}`.as("actor_id"),
 					actorSessionId: sql<
 						string | null
 					>`${attempt?.executorSessionId ?? null}`.as("actor_session_id"),

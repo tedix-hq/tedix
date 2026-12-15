@@ -8,21 +8,55 @@ import {
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import { jsonWrite } from "../../core-store/dialect";
+import { coreStore, jsonWrite } from "../../core-store/dialect";
+import { getRunnerChecks, listRunnerPolicyOrgs } from "../runner-policy";
 import { createWorkItem } from "./crud";
 import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
 import { awaitsEscalatedReviewDecision } from "./hand-in";
-import { workReviewPolicy } from "@tedix/db/queries/work-items/work-review-policy";
+import { getWorkRunBlockWait } from "./run-block";
+import {
+	ownerOnlyCompletionProblem,
+	workReviewPolicy,
+} from "@tedix/db/queries/work-items/work-review-policy";
 import { postedReviewFindings } from "@tedix/db/queries/work-items/review-findings";
 import {
 	reviewEvent,
 	settlementVerification,
 } from "@tedix/db/queries/work-items/review-steps";
 
-/** Low and medium Work completes on landing; only high, critical or irreversible Work waits on a Check. */
-function skipsCheckGate(item: WorkItem) {
+/**
+ * The hourly sweep: settle lapsed Checks in every organization with a runner
+ * policy, where Checks run, so a Check deadline is acted on within the hour.
+ * The daily Work steward settles every other organization. Returns how many
+ * items were completed and how many organizations failed.
+ */
+export async function settleLapsedChecksInAllOrgs(
+	db: DbQueryClient,
+	at: string,
+) {
+	// A small table; work_items has no index for a read across organizations.
+	const orgs =
+		coreStore(db) === "postgres" ? await listRunnerPolicyOrgs(db) : [];
+	let lapsedChecksSettled = 0;
+	let lapsedCheckOrgErrors = 0;
+	for (const orgId of orgs) {
+		try {
+			lapsedChecksSettled += await settleLapsedChecks(db, orgId, at);
+		} catch (error) {
+			lapsedCheckOrgErrors++;
+			console.warn("[lapsed-checks] organization failed", {
+				orgId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+	return { lapsedChecksSettled, lapsedCheckOrgErrors };
+}
+
+/** Checked Work itself, not a Check or Fix step. */
+function isCheckedWork(item: WorkItem) {
 	return (
-		(item.riskLevel === "low" || item.riskLevel === "medium") &&
+		item.riskLevel !== "critical" &&
 		item.metadata?.destructive !== true &&
 		!item.reviewOfWorkItemId &&
 		!item.metadata?.reviewStep
@@ -30,11 +64,16 @@ function skipsCheckGate(item: WorkItem) {
 }
 
 /**
- * Complete low and medium risk Work whose Check passed its deadline or failed
- * after a rethink, and file each open finding as new Work. Returns how many
- * items were completed.
+ * Complete handed-in Work whose Check has no verdict by its deadline and is
+ * not running, for example a Check waiting on an unanswered prerequisite, a
+ * release or a runner that keeps failing. Low and medium risk Work also
+ * completes when its Check failed after a rethink or a Fix is still open.
+ * High-risk Work completes only from a lapsed Check: a Fix it still owes, or a
+ * failed Check waiting on the owner's decision, keeps it open. Critical and
+ * destructive Work needs approval and never lapses. Open findings move to new
+ * Work. Returns how many items were completed.
  */
-export async function settleLapsedLowRiskReviews(
+export async function settleLapsedChecks(
 	db: DbQueryClient,
 	orgId: string,
 	at: string,
@@ -50,18 +89,22 @@ export async function settleLapsedLowRiskReviews(
 				eq(items.orgId, orgId),
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
-				inArray(items.riskLevel, ["low", "medium"]),
+				inArray(items.riskLevel, ["low", "medium", "high"]),
 				eq(items.reviewPolicy, "check"),
 			),
 		)
 		.orderBy(asc(items.reviewDueAt), asc(items.id))
 		.limit(100);
+	let checks: Awaited<ReturnType<typeof getRunnerChecks>> | undefined;
 	let completed = 0;
 	for (const item of candidates) {
-		if (!skipsCheckGate(item) || workReviewPolicy(item) !== "check") continue;
+		if (!isCheckedWork(item) || workReviewPolicy(item) !== "check") continue;
+		const high = item.riskLevel === "high";
 		const escalated = awaitsEscalatedReviewDecision(item);
 		const overdue = !!item.reviewDueAt && item.reviewDueAt < at;
-		if (!escalated && !overdue) continue;
+		if (high ? escalated || !overdue : !escalated && !overdue) continue;
+		checks ??= await getRunnerChecks(db, orgId);
+		if (ownerOnlyCompletionProblem(item, checks)) continue;
 		const step = item.reviewWorkItemId
 			? await getScopedWorkItem(db, orgId, item.reviewWorkItemId).catch(
 					() => undefined,
@@ -71,6 +114,8 @@ export async function settleLapsedLowRiskReviews(
 			step?.disposition === "accepted" && step.reviewOfWorkItemId === item.id
 				? step
 				: undefined;
+		// A high-risk Fix still owed is not a lapsed Check.
+		if (high && openStep?.metadata?.reviewStep !== "check") continue;
 		if (openStep) {
 			const [active] = await db
 				.select({ id: attempts.id })
@@ -86,6 +131,10 @@ export async function settleLapsedLowRiskReviews(
 				.limit(1);
 			if (active) continue;
 		}
+		const waiting =
+			high && openStep
+				? await getWorkRunBlockWait(db, orgId, openStep.id, at)
+				: null;
 		const findings = postedReviewFindings(item).filter((f) => !f.preExisting);
 		const completionId = crypto.randomUUID();
 		const after = sql`${items.version} = ${item.version + 1} AND ${items.updatedAt} = ${at}`;
@@ -93,6 +142,9 @@ export async function settleLapsedLowRiskReviews(
 			? "The Check after a rethink failed."
 			: `The Check did not finish by ${item.reviewDueAt}.`;
 		const followUpId = findings.length ? crypto.randomUUID() : undefined;
+		const body = high
+			? `${reason}${waiting ? ` It was waiting: ${waiting}.` : ""} The Work completes without its Check, so nothing stays open on a Check that cannot run. The production verification pass checks the live result later, and an owner or admin can request a new Check from the Work page (tedix work recheck ${item.id}).`
+			: `${reason} Low and medium risk Work completes on landing and is verified live afterwards, so it no longer waits on a Check.`;
 		const [done] = await db.batch([
 			db
 				.update(items)
@@ -122,13 +174,15 @@ export async function settleLapsedLowRiskReviews(
 			reviewEvent(db, {
 				item,
 				system: true,
+				actorId: "check-deadline",
 				at,
 				after,
 				changesItem: "matched",
 				event: "work.completed",
 				payload: {
 					reason,
-					completion: "low_risk_review_lapsed",
+					completion: high ? "check_lapsed" : "low_risk_review_lapsed",
+					...(waiting ? { checkWait: waiting } : {}),
 					...(followUpId ? { followUpWorkItemId: followUpId } : {}),
 					...settlementVerification(undefined),
 				},
@@ -136,11 +190,14 @@ export async function settleLapsedLowRiskReviews(
 			db
 				.insert(comments)
 				.values({
-					id: `${item.id}:low-risk-review-lapsed`,
+					id: `${item.id}:${high ? "check-lapsed" : "low-risk-review-lapsed"}`,
 					orgId,
 					workItemId: item.id,
 					authorType: "system",
-					body: `${reason} Low and medium risk Work completes on landing and is verified live afterwards, so it no longer waits on a Check.${followUpId ? ` Open findings moved to Work ${followUpId}.` : ""}`,
+					body: `${body}${followUpId ? ` Open findings moved to Work ${followUpId}.` : ""}`.slice(
+						0,
+						4000,
+					),
 					createdAt: at,
 				})
 				.onConflictDoNothing(),
@@ -184,7 +241,7 @@ export async function settleLapsedLowRiskReviews(
 				priority: item.priority,
 				metadata: {
 					sourceWorkItemId: item.id,
-					source: "lapsed-low-risk-check",
+					source: "lapsed-check",
 				},
 				createdAt: at,
 			});

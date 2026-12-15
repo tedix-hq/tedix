@@ -266,9 +266,22 @@ verdict:
   the check waits for Ship to report the deploy and then runs again. If
   something else is missing, such as access or time for data to build up, the
   Work's owner gets a question in the app. Answering it runs the check again.
-  A check with no verdict by its deadline (`checks.deadlineHours`, 24 hours by
-  default), including one still waiting for a deploy, also becomes a question
-  for the owner. Nothing is reopened or extended automatically.
+  A check that waits for a Tedix for Mac or CLI release runs again once the
+  published release contains the commit. On a regular release check and after
+  each Ship deploy, Tedix reads the published Desktop release (stable, or also
+  nightly when the check accepts `desktop-nightly`) and the latest CLI release
+  tag. A `desktop` wait ends only with a stable release.
+- **No verdict by the deadline**: a check that has no verdict by its deadline
+  (`checks.deadlineHours`, 24 hours by default) and is not running completes
+  its Work within the hour, or within a day in an organization that has not
+  saved runner settings. This covers a check waiting for an answer, a
+  deploy or a release, and one whose runs keep failing. The Work Item says
+  what the check was waiting for, open findings move to a new Work Item, and
+  the production verification pass looks at the live result later. High-risk
+  Work that still owes a Fix, or whose check failed after a rethink, stays
+  open for that Fix or the owner's decision. To check completed Work again, an
+  owner or admin runs `tedix work recheck <id>` or uses Request a Check on its
+  page.
 
 An organization owner or admin can always close the Work with a note instead,
 for example

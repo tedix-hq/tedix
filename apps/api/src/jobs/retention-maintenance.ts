@@ -722,8 +722,8 @@ function retentionCleanupSteps(
 					await import("@tedix/db/queries/work-graph-steward");
 				const { recordOverdueWorkReviews } =
 					await import("@tedix/db/queries/work-items/hand-in");
-				const { settleLapsedLowRiskReviews } =
-					await import("@tedix/db/queries/work-items/low-risk-review-settlement");
+				const { settleLapsedChecks } =
+					await import("@tedix/db/queries/work-items/lapsed-check-settlement");
 				const { triageHeldWorkQuestions } =
 					await import("../rpc/routers/agent-turn-attention");
 				const stewardNow = scheduledDate.toISOString();
@@ -739,8 +739,19 @@ function retentionCleanupSteps(
 				for (const orgId of orgIds) {
 					if (Date.now() >= deadlineMs) break;
 					visited++;
+					// Organizations without a runner policy; the hourly sweep
+					// settles the rest. Kept apart so a failure here cannot
+					// skip the overdue notices and steward below.
 					try {
-						await settleLapsedLowRiskReviews(db, orgId, stewardNow);
+						await settleLapsedChecks(db, orgId, stewardNow);
+					} catch (lapsedCheckError) {
+						stewardErrorCount++;
+						console.warn("[Scheduled] Lapsed Check settlement failed", {
+							orgId,
+							exception: safeExceptionTopology(lapsedCheckError),
+						});
+					}
+					try {
 						overdueReviews += await recordOverdueWorkReviews(
 							db,
 							orgId,

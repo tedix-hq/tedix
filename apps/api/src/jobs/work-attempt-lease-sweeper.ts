@@ -8,6 +8,7 @@ import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-e
 import { notifyStoppedLanes } from "@tedix/db/queries/work-items/lane-lifecycle";
 import { recoverStuckLaneWork } from "@tedix/db/queries/work-items/lane-recovery";
 import { runHourlyProductionVerification } from "@tedix/db/queries/work-items/production-verification";
+import { settleLapsedChecksInAllOrgs } from "@tedix/db/queries/work-items/lapsed-check-settlement";
 
 /**
  * Also bounds explicit on-demand calls. Scheduled calls receive the smaller
@@ -114,10 +115,17 @@ export async function runWorkMaintenanceTick(
 		interactionExpiryDryRuns: interactions.dryRun,
 		auditRowsMoved: await moveRoutineAuditEventsToLogs(auditDb),
 		...(staleDelegationSweepDue(scheduledTime)
-			? await runHourlyProductionVerification(
-					coreQueryDb(env),
-					new Date(scheduledTime).toISOString(),
-				)
+			? {
+					// A Check with no verdict by its deadline settles within the hour.
+					...(await settleLapsedChecksInAllOrgs(
+						coreQueryDb(env),
+						new Date(scheduledTime).toISOString(),
+					)),
+					...(await runHourlyProductionVerification(
+						coreQueryDb(env),
+						new Date(scheduledTime).toISOString(),
+					)),
+				}
 			: {}),
 	};
 }

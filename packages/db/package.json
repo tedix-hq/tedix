@@ -592,7 +592,7 @@
 		"./queries/work-items/review-findings": "./src/queries/work-items/review-findings.ts",
 		"./queries/work-items/review-steps": "./src/queries/work-items/review-steps.ts",
 		"./queries/work-items/work-review-policy": "./src/queries/work-items/work-review-policy.ts",
-		"./queries/work-items/low-risk-review-settlement": "./src/queries/work-items/low-risk-review-settlement.ts",
+		"./queries/work-items/lapsed-check-settlement": "./src/queries/work-items/lapsed-check-settlement.ts",
 		"./queries/work-items/production-verification": "./src/queries/work-items/production-verification.ts",
 		"./queries/work-items/run-block": "./src/queries/work-items/run-block.ts",
 		"./queries/work-items/attempt-expiry": "./src/queries/work-items/attempt-expiry.ts",
