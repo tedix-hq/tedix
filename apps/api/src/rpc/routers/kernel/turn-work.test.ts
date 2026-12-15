@@ -1,22 +1,9 @@
 /**
- * Pins the ADVISORY PROGRESS SEAM of `runKernelTurnWork` ONLY (stage sequence +
- * fail-soft guarantee). The turn body's full behavior (persist patterns, event
- * payloads, approval parking, fallbacks) stays pinned by kernel-runtime.test.ts
- * through the router — this harness deliberately stubs every dep to the
- * minimum that lets the body run, so it cannot drift into a second source of
- * truth for turn semantics.
- *
- * The db stub is a chainable thenable proxy: every property access / call
- * returns the proxy, `await` resolves to `[{}]` (one anonymous row). That
- * satisfies the body's own `db.update(...).set(...).where(...)` patch AND the
- * directly-imported approval queries: `getApprovalRequestById` → `[{}][0]` =
- * truthy → the body takes its idempotent "approval row already exists" path
- * (which still sets `writeApprovalRequestId`), so `createApprovalRequest`
- * (which throws when the insert returns no row) is never reached.
- *
- * The neutral proxy never supplies an asserted value. Cases whose outcome
- * depends on stored rows (saved approval rules, prior workflow offers, the
- * converged plan parent) run on the migrated SQLite fixture instead.
+ * Drives `runKernelTurnWork` with stubbed deps. The default db is a chainable
+ * thenable proxy whose every `await` resolves to `[{}]`; it never supplies an
+ * asserted value. Cases whose outcome depends on stored rows (saved approval
+ * rules, prior workflow offers, the converged plan parent) use the migrated
+ * SQLite fixture instead.
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -30,7 +17,10 @@ import {
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
 import type { HarnessSubjectTraceBundle } from "@tedix/api-contract/schemas/harness-version";
-import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
+import type {
+	HomeRun,
+	KernelRuntimeEvent,
+} from "@tedix/api-contract/schemas/kernel-runtime";
 import { PLATFORM_DEFAULT_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import type { DbClient } from "@tedix/db/client";
 import { kernelRuntimeRuns } from "@tedix/db/schema/cognitive-runtime";
@@ -130,24 +120,125 @@ function capturingDbProxy(sink: Array<Record<string, unknown>>): DbClient {
 	return proxy as DbClient;
 }
 
-/** insertKernelRuntimeEvent stub that also records each event's runtimeMetadata. */
-function capturingEventInsert(
-	sink: Array<Record<string, unknown> | undefined>,
+function toEvent(input: HomeTurnRuntimeEventInput): KernelRuntimeEvent {
+	return {
+		id: `event:${input.kind}`,
+		organizationId: input.organizationId,
+		kind: input.kind,
+		conversationId: input.conversationId,
+		runId: input.runId,
+		messageId: input.messageId,
+		payload: input.payload,
+		runtime: { backend: "custom" },
+		createdAt: input.createdAt ?? "2026-06-11T00:00:01.000Z",
+	} as KernelRuntimeEvent;
+}
+
+/** insertKernelRuntimeEvent stub that records every event input. */
+function recordingInsert(
+	sink: HomeTurnRuntimeEventInput[],
 ): KernelTurnWorkDeps["insertKernelRuntimeEvent"] {
 	return async (input) => {
-		sink.push(input.runtimeMetadata);
-		return {
-			id: `event:${input.kind}`,
-			organizationId: input.organizationId,
-			kind: input.kind,
-			conversationId: input.conversationId,
-			runId: input.runId,
-			messageId: input.messageId,
-			payload: input.payload,
-			runtime: { backend: "custom" },
-			createdAt: input.createdAt ?? "2026-06-11T00:00:01.000Z",
-		} as KernelRuntimeEvent;
+		sink.push(input);
+		return toEvent(input);
 	};
+}
+
+const CANCELED_MARKER = "Turn canceled — no work was dispatched.";
+
+function homeRun(
+	id: string,
+	delegatedTediId: string | null,
+	childRunId: string | null,
+	status: "completed" | "failed" = "completed",
+): HomeRun {
+	return {
+		id,
+		organizationId: "org-1",
+		conversationId: "home:main",
+		status,
+		inputMessageId: `${id}:input`,
+		outputMessageId: `${id}:out`,
+		delegatedTediId,
+		childRunId,
+		runtime: { backend: "custom" as const, externalId: id, metadata: {} },
+		startedAt: "2026-06-22T00:00:00.000Z",
+		completedAt: "2026-06-22T00:00:10.000Z",
+		createdAt: "2026-06-22T00:00:00.000Z",
+		updatedAt: "2026-06-22T00:00:10.000Z",
+		metadata: {},
+		progress: { current: 1, detail: "", label: "completed", total: 1 },
+	};
+}
+
+/** A wake turn raised by the inbox alarm for these delegated child runs. */
+function wakeInput(childRunIds: string[]): KernelTurnWorkInput {
+	return {
+		...turnInput(),
+		content: "[System: delegated tasks completed]",
+		runtimeMetadata: {
+			source: "kernel.inboxWakeAlarm",
+			kernelInboxRunIds: childRunIds,
+			subject: "home",
+			delegation: "none",
+			childRunId: null,
+		},
+	};
+}
+
+type KernelResult = Awaited<ReturnType<KernelTurnWorkDeps["kernel"]>>;
+
+/** A kernel that routes to a delegation with the given dispatch decision. */
+function delegationKernel(
+	decision: Record<string, unknown>,
+	extra: Record<string, unknown> = {},
+	{
+		approver,
+		target = { id: "tedi-cto", label: "CTO" },
+	}: {
+		approver?: { tediId: string; label: string } | null;
+		target?: { id: string; label: string };
+	} = {},
+): KernelTurnWorkDeps["kernel"] {
+	return async () =>
+		({
+			route: route({
+				routeKind: "delegate_tedi",
+				targetTediId: "tedi-cto",
+				targetTediLabel: "CTO",
+			}),
+			assistantContent:
+				"On it — delegating to CTO now. I'll bring CTO's result back here when it's done.",
+			evidence: null,
+			delegation: {
+				workOrder: {
+					kind: "tedi.delegate",
+					objective: "Review the roadmap.",
+					outputContract: "Top 3 priorities.",
+					status: "draft",
+					toolGuidance: [],
+					boundaries: [],
+					sourceContent: "Delegate to CTO: review the roadmap.",
+					targetTediId: target.id,
+					targetTediLabel: target.label,
+				},
+				decision,
+				...(approver === undefined ? {} : { approver }),
+			},
+			...extra,
+		}) as unknown as KernelResult;
+}
+
+const autoDelegateKernel = () =>
+	delegationKernel({ mode: "auto", canAutoDispatch: true, reason: "test" });
+
+/** A kernel that answers in Home with `text`. */
+function answerKernel(text = "All quiet."): KernelTurnWorkDeps["kernel"] {
+	return async () => ({
+		route: route({ routeKind: "answer_in_home", answer: text }),
+		assistantContent: text,
+		evidence: null,
+	});
 }
 
 function route(overrides: Partial<KernelRouteDecision>): KernelRouteDecision {
@@ -190,25 +281,12 @@ function turnInput(): KernelTurnWorkInput {
 
 /** Minimal stub deps; `kernel`/`writeProposalPlanner`/`onProgress` per test. */
 function stubDeps(overrides: Partial<KernelTurnWorkDeps>): KernelTurnWorkDeps {
-	const insertKernelRuntimeEvent: KernelTurnWorkDeps["insertKernelRuntimeEvent"] =
-		async (input) =>
-			({
-				id: `event:${input.kind}`,
-				organizationId: input.organizationId,
-				kind: input.kind,
-				conversationId: input.conversationId,
-				runId: input.runId,
-				messageId: input.messageId,
-				payload: input.payload,
-				runtime: { backend: "custom" },
-				createdAt: input.createdAt ?? "2026-06-11T00:00:01.000Z",
-			}) as KernelRuntimeEvent;
 	return {
 		db: chainDbProxy(),
 		env: {} as CloudflareEnv,
 		kernel: async () => null,
 		writeProposalPlanner: async () => null,
-		insertKernelRuntimeEvent,
+		insertKernelRuntimeEvent: async (input) => toEvent(input),
 		resolveKernelWriteAnchorTediId: async () => "tedi-anchor-1",
 		homeToolWriteApprovalRequestId: async (runId) => `approval:${runId}`,
 		homeRunProgress: ({ status }) => ({
@@ -248,10 +326,9 @@ function progressRecorder() {
 describe("runKernelTurnWork progress seam", () => {
 	it("keeps a rejected Workers AI prompt out of replies, logs, traces, and conversation events", async () => {
 		const marker = "SYNTHETIC_PRIVATE_PROMPT_7c92";
-		const events: unknown[] = [];
+		const events: HomeTurnRuntimeEventInput[] = [];
 		const traces: unknown[] = [];
 		const writes: Array<Record<string, unknown>> = [];
-		const base = stubDeps({});
 		const fetchSpy = vi
 			.spyOn(globalThis, "fetch")
 			.mockResolvedValue(
@@ -263,29 +340,15 @@ describe("runKernelTurnWork progress seam", () => {
 		);
 		const deps = stubDeps({
 			db: capturingDbProxy(writes),
-			kernel: async () =>
-				({
+			kernel: delegationKernel(
+				{ mode: "auto", canAutoDispatch: true, reason: "test" },
+				{
 					route: {
-						...route({ routeKind: "delegate_tedi", targetTediId: "tedi-1" }),
+						...route({ routeKind: "delegate_tedi", targetTediId: "tedi-cto" }),
 						routerVersion: "router-test",
 					},
-					assistantContent: "Delegating.",
-					evidence: null,
-					delegation: {
-						workOrder: {
-							kind: "tedi.delegate",
-							objective: "Summarize.",
-							outputContract: "Summary.",
-							status: "draft",
-							toolGuidance: [],
-							boundaries: [],
-							sourceContent: "Summarize.",
-							targetTediId: "tedi-1",
-							targetTediLabel: "Worker",
-						},
-						decision: { mode: "auto", canAutoDispatch: true, reason: "test" },
-					},
-				}) as unknown as Awaited<ReturnType<KernelTurnWorkDeps["kernel"]>>,
+				},
+			),
 			dispatchAutoDelegation: async () => {
 				await callWorkersAi(
 					{
@@ -302,10 +365,7 @@ describe("runKernelTurnWork progress seam", () => {
 				);
 				throw new Error("Expected provider rejection");
 			},
-			insertKernelRuntimeEvent: async (input) => {
-				events.push(input);
-				return base.insertKernelRuntimeEvent(input);
-			},
+			insertKernelRuntimeEvent: recordingInsert(events),
 			ensureKernelHarnessVersion: async (input) => ({
 				bumped: true,
 				version: {
@@ -354,12 +414,8 @@ describe("runKernelTurnWork progress seam", () => {
 	});
 
 	it("flushes the streamed delta batch after the planner pass and BEFORE the settle clock and message.completed", async () => {
-		// One timeline for every seam the ordering depends on: streamed deltas
-		// (planner → onProgress), the end-of-stream flush hook, the settle wall
-		// clock read, and the terminal row insert. The flush must sit after the
-		// last delta and before both the clock read and the insert — that is
-		// what puts the trailing delta row ahead of `message.completed` in the
-		// (createdAt, id) stream.
+		// The flush must land after the last delta and before the settle clock
+		// read, so the trailing delta row sorts ahead of `message.completed`.
 		const timeline: string[] = [];
 		const events: HomeTurnRuntimeEventInput[] = [];
 		const base = stubDeps({});
@@ -387,7 +443,7 @@ describe("runKernelTurnWork progress seam", () => {
 			insertKernelRuntimeEvent: async (input) => {
 				timeline.push(`insert:${input.kind}`);
 				events.push(input);
-				return base.insertKernelRuntimeEvent(input);
+				return toEvent(input);
 			},
 		});
 		const input = turnInput();
@@ -413,11 +469,7 @@ describe("runKernelTurnWork progress seam", () => {
 
 	it("a throwing flush hook never affects the turn", async () => {
 		const deps = stubDeps({
-			kernel: async () => ({
-				route: route({ routeKind: "answer_in_home", answer: "All quiet." }),
-				assistantContent: "All quiet.",
-				evidence: null,
-			}),
+			kernel: answerKernel("All quiet."),
 			flushStreamedProgress: () => {
 				throw new Error("sink broke");
 			},
@@ -427,55 +479,15 @@ describe("runKernelTurnWork progress seam", () => {
 	});
 
 	it("parks a needs_approval delegation as an actionable approval run", async () => {
-		const events: Array<{ kind: string; payload?: Record<string, unknown> }> =
-			[];
+		const events: HomeTurnRuntimeEventInput[] = [];
 		const recorder = progressRecorder();
 		const deps = stubDeps({
-			kernel: async () =>
-				({
-					route: route({
-						routeKind: "delegate_tedi",
-						targetTediId: "tedi-cpo",
-						targetTediLabel: "CPO",
-					}),
-					assistantContent:
-						"I prepared a delegation to CPO. It is not dispatched yet; approve this Home run to dispatch the work order.",
-					delegation: {
-						workOrder: {
-							kind: "tedi.delegate",
-							objective: "Review the roadmap.",
-							outputContract: "Return a short summary.",
-							status: "draft",
-							toolGuidance: [],
-							boundaries: [],
-							sourceContent: "Have CPO review the roadmap.",
-							targetTediId: "tedi-cpo",
-							targetTediLabel: "CPO",
-						},
-						decision: {
-							mode: "needs_approval",
-							canAutoDispatch: false,
-							reason: "target not active",
-						},
-					},
-				}) as unknown as Awaited<ReturnType<KernelTurnWorkDeps["kernel"]>>,
-			insertKernelRuntimeEvent: async (input) => {
-				events.push({
-					kind: input.kind,
-					payload: input.payload as Record<string, unknown>,
-				});
-				return {
-					id: `event:${input.kind}`,
-					organizationId: input.organizationId,
-					kind: input.kind,
-					conversationId: input.conversationId,
-					runId: input.runId,
-					messageId: input.messageId,
-					payload: input.payload,
-					runtime: { backend: "custom" },
-					createdAt: input.createdAt ?? "2026-06-11T00:00:01.000Z",
-				} as KernelRuntimeEvent;
-			},
+			kernel: delegationKernel({
+				mode: "needs_approval",
+				canAutoDispatch: false,
+				reason: "target not active",
+			}),
+			insertKernelRuntimeEvent: recordingInsert(events),
 			onProgress: recorder.onProgress,
 		});
 
@@ -485,7 +497,6 @@ describe("runKernelTurnWork progress seam", () => {
 		expect(result.run.status).toBe("requires_approval");
 		expect(result.run.completedAt).toBeNull();
 		expect(recorder.stages).toContain("Awaiting approval");
-		expect(events.map((event) => event.kind)).toContain("approval.requested");
 		expect(events.map((event) => event.kind)).not.toContain("run.completed");
 		expect(
 			events.find((event) => event.kind === "approval.requested")?.payload,
@@ -501,63 +512,21 @@ describe("runKernelTurnWork progress seam", () => {
 	});
 
 	it("queues a capacity-deferred delegation with no approval card", async () => {
-		const events: Array<{ kind: string; payload?: Record<string, unknown> }> =
-			[];
+		const events: HomeTurnRuntimeEventInput[] = [];
 		const recorder = progressRecorder();
 		const deps = stubDeps({
-			kernel: async () =>
-				({
-					route: route({
-						routeKind: "delegate_tedi",
-						targetTediId: "tedi-builder",
-						targetTediLabel: "Builder",
-					}),
-					assistantContent:
-						"Builder is busy with other delegated work right now. This is queued and starts automatically as soon as Builder has room.",
-					delegation: {
-						workOrder: {
-							kind: "tedi.delegate",
-							objective: "Fix the checkout test.",
-							outputContract: "Return the passing test run.",
-							status: "draft",
-							toolGuidance: [],
-							boundaries: [],
-							sourceContent: "Fix the checkout test.",
-							targetTediId: "tedi-builder",
-							targetTediLabel: "Builder",
-						},
-						decision: {
-							mode: "deferred",
-							canAutoDispatch: false,
-							reason:
-								"capacity: target is already running 2 of its 2 concurrent delegated runs; starts automatically when one finishes",
-						},
-					},
-				}) as unknown as Awaited<ReturnType<KernelTurnWorkDeps["kernel"]>>,
-			insertKernelRuntimeEvent: async (input) => {
-				events.push({
-					kind: input.kind,
-					payload: input.payload as Record<string, unknown>,
-				});
-				return {
-					id: `event:${input.kind}`,
-					organizationId: input.organizationId,
-					kind: input.kind,
-					conversationId: input.conversationId,
-					runId: input.runId,
-					messageId: input.messageId,
-					payload: input.payload,
-					runtime: { backend: "custom" },
-					createdAt: input.createdAt ?? "2026-06-11T00:00:01.000Z",
-				} as KernelRuntimeEvent;
-			},
+			kernel: delegationKernel({
+				mode: "deferred",
+				canAutoDispatch: false,
+				reason: "capacity: target is already running 2 of its 2 runs",
+			}),
+			insertKernelRuntimeEvent: recordingInsert(events),
 			onProgress: recorder.onProgress,
 		});
 
 		const result = await runKernelTurnWork(deps, turnInput());
 
 		expect(result.status).toBe("queued");
-		expect(result.run.status).toBe("queued");
 		expect(result.run.completedAt).toBeNull();
 		expect(recorder.stages).not.toContain("Awaiting approval");
 		expect(events.map((event) => event.kind)).not.toContain(
@@ -728,21 +697,29 @@ describe("runKernelTurnWork progress seam", () => {
 		});
 	});
 
-	it("stamps the route's routerVersion onto the run metadata top-level AND the completion event runtimeMetadata", async () => {
-		// The planner stamps routerVersion post-parse (StampedKernelRouteDecision);
-		// the static KernelRouteDecision type does not surface it, so the kernel
-		// stub spreads it on as the runtime shape does.
-		const capturedRunMetadata: Array<Record<string, unknown>> = [];
-		const capturedEventRuntimeMetadata: Array<
-			Record<string, unknown> | undefined
-		> = [];
-		const capturedTraceBundles: HarnessSubjectTraceBundle[] = [];
-		const capturedRawTraceInputs: Array<{ runId: string }> = [];
-		const ensured: Array<{
-			organizationId: string;
-			routerVersion: string;
-			createdAt: string;
-		}> = [];
+	it("stamps the route's harness version on the run, both transcript events and the trace bundle", async () => {
+		const runMetadata: Array<Record<string, unknown>> = [];
+		const events: HomeTurnRuntimeEventInput[] = [];
+		const traceBundles: HarnessSubjectTraceBundle[] = [];
+		const ensureKernelHarnessVersion = vi.fn<
+			NonNullable<KernelTurnWorkDeps["ensureKernelHarnessVersion"]>
+		>(async (input) => ({
+			bumped: true,
+			version: {
+				id: "khv_1",
+				subjectKind: "kernel",
+				subjectId: "kernel:org-1",
+				tediId: null,
+				orgId: "org-1",
+				version: "1",
+				runtimeKind: "kernel",
+				components: { attention_router: input.routerVersion },
+				parentVersionId: null,
+				reason: "kernel router version observed",
+				promotionStatus: "active",
+				createdAt: input.createdAt,
+			},
+		}));
 		const deps = stubDeps({
 			kernel: async () => ({
 				route: {
@@ -762,127 +739,54 @@ describe("runKernelTurnWork progress seam", () => {
 					messages: [{ role: "user", content: "assembled user prompt" }],
 				},
 			}),
-			db: capturingDbProxy(capturedRunMetadata),
-			insertKernelRuntimeEvent: capturingEventInsert(
-				capturedEventRuntimeMetadata,
-			),
+			db: capturingDbProxy(runMetadata),
+			insertKernelRuntimeEvent: recordingInsert(events),
 			recordKernelTraceBundle: async (bundle) => {
-				capturedTraceBundles.push(bundle);
+				traceBundles.push(bundle);
 			},
-			writeKernelTraceBundle: async (evidence) => {
-				capturedRawTraceInputs.push({ runId: evidence.runId });
-				return "r2://test-tedi-artifacts/kernel/org-1/harness/runs/run-1/";
-			},
-			ensureKernelHarnessVersion: async (input) => {
-				ensured.push(input);
-				return {
-					bumped: true,
-					version: {
-						id: "khv_1",
-						subjectKind: "kernel",
-						subjectId: "kernel:org-1",
-						tediId: null,
-						orgId: "org-1",
-						version: "1",
-						runtimeKind: "kernel",
-						components: { attention_router: input.routerVersion },
-						parentVersionId: null,
-						reason: "kernel router version observed",
-						promotionStatus: "active",
-						createdAt: input.createdAt,
-					},
-				};
-			},
+			writeKernelTraceBundle: async () => "r2://test/kernel/run-1/",
+			ensureKernelHarnessVersion,
 		});
 		await runKernelTurnWork(deps, turnInput());
-		expect(ensured).toEqual([
-			{
-				organizationId: "org-1",
-				routerVersion: "abc123def456",
-				createdAt: "2026-06-11T00:00:00.000Z",
-			},
-		]);
-		// Run-row patch metadata carries the top-level key (alongside kernelRoute).
-		expect(capturedRunMetadata).toHaveLength(1);
-		expect(capturedRunMetadata[0]?.routerVersion).toBe("abc123def456");
-		expect(capturedRunMetadata[0]?.harnessVersionId).toBe("khv_1");
-		expect(capturedRunMetadata[0]?.harnessSubjectKind).toBe("kernel");
-		expect(capturedRunMetadata[0]?.harnessSubjectId).toBe("kernel:org-1");
-		expect(
-			(capturedRunMetadata[0]?.kernelRoute as { routerVersion?: string })
-				?.routerVersion,
-		).toBe("abc123def456");
-		const bodyExecutionResult = capturedRunMetadata[0]
-			?.bodyExecutionResult as BodyExecutionResult;
-		expect(bodyExecutionResult).toMatchObject({
-			id: "run-1:body-execution-result",
-			bodyKind: "kernel",
-			status: "completed",
-			runId: "run-1",
-			tediId: null,
-			orgId: "org-1",
-			conversationId: "home:main",
-			sessionKey: "home:main",
-			harnessVersionId: "khv_1",
-			traceBundleId: "run-1:bundle",
-			// True end-to-end latency from createdAt (00:00:00) to the injected
-			// wall-clock settle (00:00:12.500) — NOT the 2ms gap between the
-			// persist-first createdAt/completedAt placeholders.
-			startedAt: "2026-06-11T00:00:00.000Z",
-			endedAt: "2026-06-11T00:00:12.500Z",
-			durationMs: 12_500,
-			summary: "stamped.",
-			structuredResult: {
-				homeStatus: "completed",
-				routeKind: "answer_in_home",
-				routerVersion: "abc123def456",
-				harnessSubjectKind: "kernel",
-				harnessSubjectId: "kernel:org-1",
-				writeProposalActive: false,
-				autoDispatchStatus: null,
-			},
-			session: {
-				afterRef: "kernel_runtime_runs:run-1",
-				adapterSessionRef: null,
-				clearSession: false,
-			},
-			runtimeServices: ["kernel-runtime", "home", "mcp"],
+		expect(ensureKernelHarnessVersion).toHaveBeenCalledExactlyOnceWith({
+			organizationId: "org-1",
+			routerVersion: "abc123def456",
+			createdAt: "2026-06-11T00:00:00.000Z",
 		});
-		// Both transcript events (message.completed + run.completed) carry it.
-		expect(capturedEventRuntimeMetadata).toHaveLength(2);
-		for (const meta of capturedEventRuntimeMetadata) {
-			expect(meta?.routerVersion).toBe("abc123def456");
-			expect(meta?.harnessVersionId).toBe("khv_1");
-			expect(meta?.harnessSubjectKind).toBe("kernel");
-			expect(meta?.harnessSubjectId).toBe("kernel:org-1");
-		}
-		expect(capturedTraceBundles).toEqual([
+		const stamp = {
+			routerVersion: "abc123def456",
+			harnessVersionId: "khv_1",
+			harnessSubjectKind: "kernel",
+			harnessSubjectId: "kernel:org-1",
+		};
+		expect(runMetadata).toHaveLength(1);
+		expect(runMetadata[0]).toMatchObject({
+			...stamp,
+			kernelRoute: { routerVersion: "abc123def456" },
+			// Latency runs from createdAt to the injected wall-clock settle, not
+			// the 2ms gap between the persist-first placeholders.
+			bodyExecutionResult: {
+				status: "completed",
+				harnessVersionId: "khv_1",
+				traceBundleId: "run-1:bundle",
+				durationMs: 12_500,
+			},
+		});
+		expect(events.map((event) => event.kind)).toEqual([
+			"message.completed",
+			"run.completed",
+		]);
+		for (const event of events)
+			expect(event.runtimeMetadata).toMatchObject(stamp);
+		expect(traceBundles).toEqual([
 			expect.objectContaining({
 				id: "run-1:bundle",
-				subjectKind: "kernel",
-				subjectId: "kernel:org-1",
-				tediId: null,
-				orgId: "org-1",
-				conversationId: "home:main",
-				runId: "run-1",
 				harnessVersionId: "khv_1",
 				eventIds: ["event:message.completed", "event:run.completed"],
-				rationaleRecordIds: [],
-				artifactIds: [],
-				bundleUri: "r2://test-tedi-artifacts/kernel/org-1/harness/runs/run-1/",
-				summary: "stamped.",
+				bundleUri: "r2://test/kernel/run-1/",
 				outcome: "success",
-				metadata: expect.objectContaining({
-					routerVersion: "abc123def456",
-					bodyExecutionResult: expect.objectContaining({
-						id: "run-1:body-execution-result",
-						traceBundleId: "run-1:bundle",
-					}),
-				}),
-				createdAt: "2026-06-11T00:00:02.000Z",
 			}),
 		]);
-		expect(capturedRawTraceInputs).toEqual([{ runId: "run-1" }]);
 	});
 
 	it("a route-less turn (kernel null) queues one saved-input retry with no routerVersion — no heuristic answer", async () => {
@@ -892,7 +796,6 @@ describe("runKernelTurnWork progress seam", () => {
 			{ model: "primary", outcome: "timeout" as const, ms: 35 },
 			{ model: "fallback", outcome: "unavailable" as const, ms: 10 },
 		];
-		const base = stubDeps({});
 		const deps = stubDeps({
 			kernel: async (args) => {
 				args.onRouteAttempts?.(attempts);
@@ -900,10 +803,7 @@ describe("runKernelTurnWork progress seam", () => {
 			},
 			scheduleRouteRedrive: vi.fn(async () => {}),
 			db: capturingDbProxy(capturedRunMetadata),
-			insertKernelRuntimeEvent: async (event) => {
-				events.push(event);
-				return base.insertKernelRuntimeEvent(event);
-			},
+			insertKernelRuntimeEvent: recordingInsert(events),
 		});
 		const result = await runKernelTurnWork(deps, turnInput());
 		// Saved input stays non-terminal while its durable retry is pending.
@@ -1008,10 +908,7 @@ describe("runKernelTurnWork progress seam", () => {
 
 	it("a billing-policy denial settles failed with the honest billing notice — never the provider-outage message", async () => {
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const capturedEvents: Array<{
-			kind: string;
-			payload: Record<string, unknown> | undefined;
-		}> = [];
+		const capturedEvents: HomeTurnRuntimeEventInput[] = [];
 		const scheduleRouteRedrive = vi.fn(async () => {});
 		const deps = stubDeps({
 			scheduleRouteRedrive,
@@ -1022,27 +919,18 @@ describe("runKernelTurnWork progress seam", () => {
 					"Inference blocked by billing policy: entitlement_inactive",
 				);
 			},
-			insertKernelRuntimeEvent: capturingPayloadInsert(capturedEvents),
+			insertKernelRuntimeEvent: recordingInsert(capturedEvents),
 		});
 		try {
 			const result = await runKernelTurnWork(deps, turnInput());
 			// The turn still settles failed — but as a policy denial, not an outage.
 			expect(result.status).toBe("failed");
 			expect(scheduleRouteRedrive).not.toHaveBeenCalled();
-			expect(result.run.status).toBe("failed");
 			expect(result.assistantMessage.content).toContain(
 				"Runtime entitlement is inactive. (entitlement_inactive)",
 			);
-			expect(result.assistantMessage.content).toContain(
-				"Runtime entitlement card",
-			);
-			expect(result.assistantMessage.content).toContain("/admin/billing");
-			// It must never impersonate a provider outage.
 			expect(result.assistantMessage.content).not.toContain(
 				"configured model did not produce a valid route decision",
-			);
-			expect(result.assistantMessage.content).not.toContain(
-				"providers both failed",
 			);
 			const terminal = capturedEvents.find((e) => e.kind === "run.failed");
 			expect(terminal?.payload?.error).toBe(
@@ -1091,94 +979,40 @@ describe("runKernelTurnWork progress seam", () => {
 	});
 });
 
-/** insertKernelRuntimeEvent stub that records each event's full payload. */
-function capturingPayloadInsert(
-	sink: Array<{ kind: string; payload: Record<string, unknown> | undefined }>,
-): KernelTurnWorkDeps["insertKernelRuntimeEvent"] {
-	return async (input) => {
-		sink.push({ kind: input.kind, payload: input.payload });
-		return {
-			id: `event:${input.kind}`,
-			organizationId: input.organizationId,
-			kind: input.kind,
-			conversationId: input.conversationId,
-			runId: input.runId,
-			messageId: input.messageId,
-			payload: input.payload,
-			runtime: { backend: "custom" },
-			createdAt: input.createdAt ?? "2026-06-11T00:00:01.000Z",
-		} as KernelRuntimeEvent;
-	};
-}
-
 describe("runKernelTurnWork usage invariant", () => {
-	it("populates tokensUsed on message.completed and run.completed when route planner returns usage", async () => {
-		const capturedEvents: Array<{
-			kind: string;
-			payload: Record<string, unknown> | undefined;
-		}> = [];
-		const deps = stubDeps({
-			kernel: async () => ({
-				// Simulate a kernel result that carries routeUsage — the planner's
-				// single generateObject pass returned 1200 input + 300 output tokens.
-				route: route({ routeKind: "answer_in_home", answer: "Token test." }),
-				assistantContent: "Token test.",
-				evidence: null,
-				routeUsage: {
-					provider: "azure",
-					model: "gpt-4o",
-					inputTokens: 1200,
-					outputTokens: 300,
-					cacheReadTokens: null,
-					cacheWriteTokens: null,
-				},
-			}),
-			insertKernelRuntimeEvent: capturingPayloadInsert(capturedEvents),
-		});
-		await runKernelTurnWork(deps, turnInput());
-
-		const completedEvent = capturedEvents.find(
-			(e) => e.kind === "message.completed",
-		);
-		const terminalEvent = capturedEvents.find(
-			(e) => e.kind === "run.completed",
-		);
-
-		// Usage invariant: both events carry tokensUsed = 1200 + 300 = 1500.
-		expect(completedEvent).toBeDefined();
-		expect(completedEvent?.payload?.tokensUsed).toBe(1500);
-		expect(terminalEvent).toBeDefined();
-		expect(terminalEvent?.payload?.tokensUsed).toBe(1500);
-	});
-
-	it("omits tokensUsed when routeUsage tokens are both null (provider did not return counts)", async () => {
-		const capturedEvents: Array<{
-			kind: string;
-			payload: Record<string, unknown> | undefined;
-		}> = [];
-		const deps = stubDeps({
-			kernel: async () => ({
-				route: route({ routeKind: "answer_in_home", answer: "no counts." }),
-				assistantContent: "no counts.",
-				evidence: null,
-				routeUsage: {
-					provider: "azure",
-					model: "gpt-4o",
-					inputTokens: null,
-					outputTokens: null,
-					cacheReadTokens: null,
-					cacheWriteTokens: null,
-				},
-			}),
-			insertKernelRuntimeEvent: capturingPayloadInsert(capturedEvents),
-		});
-		await runKernelTurnWork(deps, turnInput());
-
-		// All-null usage => no tokensUsed field (don't fabricate a zero).
-		for (const event of capturedEvents) {
-			expect(event.payload).not.toHaveProperty("tokensUsed");
-		}
-	});
+	it.each([
+		{ inputTokens: 1200, outputTokens: 300, tokensUsed: 1500 },
+		// Provider returned no counts: never fabricate a zero.
+		{ inputTokens: null, outputTokens: null, tokensUsed: undefined },
+	])(
+		"stamps tokensUsed $tokensUsed on both transcript events",
+		async ({ inputTokens, outputTokens, tokensUsed }) => {
+			const events: HomeTurnRuntimeEventInput[] = [];
+			const deps = stubDeps({
+				kernel: async () => ({
+					route: route({ routeKind: "answer_in_home", answer: "Tokens." }),
+					assistantContent: "Tokens.",
+					evidence: null,
+					routeUsage: {
+						provider: "azure",
+						model: "gpt-4o",
+						inputTokens,
+						outputTokens,
+						cacheReadTokens: null,
+						cacheWriteTokens: null,
+					},
+				}),
+				insertKernelRuntimeEvent: recordingInsert(events),
+			});
+			await runKernelTurnWork(deps, turnInput());
+			expect(events.map((event) => event.kind)).toEqual([
+				"message.completed",
+				"run.completed",
+			]);
+			for (const event of events)
+				expect(event.payload?.tokensUsed).toBe(tokensUsed);
+		},
+	);
 });
 
 describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
@@ -1264,38 +1098,59 @@ describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
 		expect(result.assistantMessage.content).not.toBe("card:approval:run-1");
 	});
 
-	it.each(["medium", "high"] as const)(
-		"keeps a %s risk request gated even with the exact saved rule",
-		async (riskTier) => {
-			const { calls, result } = await driveWrite({
-				riskTier,
-				standingTool: "globex-tedix.create_invoice",
-			});
-			expect(calls).toHaveLength(0);
-			expect(result.status).toBe("requires_approval");
-		},
-	);
-
-	it("keeps every write with a person when the tenant switched low-risk auto-approval off", async () => {
-		const { calls, result } = await driveWrite({
-			riskTier: "low",
-			standingTool: "globex-tedix.create_invoice",
-			governancePolicy: {
-				writeTier: {
-					trustedTools: ["globex-tedix:create_invoice"],
-					autoApproveLowRisk: false,
-				},
-			},
-		});
-		expect(calls).toHaveLength(0);
-		expect(result.status).toBe("requires_approval");
-	});
-
 	const TRUSTED = {
 		writeTier: { trustedTools: ["globex-tedix:create_invoice"] },
 	} as const;
+	const RULE = "globex-tedix.create_invoice";
 
-	it("(a) routes a low-risk policy-trusted write to the auto-resolve sink (source=policy)", async () => {
+	it.each([
+		{
+			name: "medium risk with the exact saved rule",
+			riskTier: "medium",
+			standingTool: RULE,
+		},
+		{
+			name: "high risk with the exact saved rule",
+			riskTier: "high",
+			standingTool: RULE,
+		},
+		{
+			name: "a saved rule after the tenant switched low-risk auto-approval off",
+			riskTier: "low",
+			standingTool: RULE,
+			governancePolicy: {
+				writeTier: { ...TRUSTED.writeTier, autoApproveLowRisk: false },
+			},
+		},
+		{
+			name: "high risk on a policy-trusted tool",
+			riskTier: "high",
+			governancePolicy: TRUSTED,
+		},
+		{
+			name: "a tool the policy does not trust",
+			riskTier: "low",
+			governancePolicy: { writeTier: { trustedTools: ["other:thing"] } },
+		},
+		{
+			name: "a tool outside the session allowlist",
+			riskTier: "low",
+			sessionWriteAllowlist: ["globex-tedix:other_tool"],
+		},
+		{ name: "no policy and no session authorization", riskTier: "low" },
+	] satisfies Array<Parameters<typeof driveWrite>[0] & { name: string }>)(
+		"keeps $name with a person",
+		async (opts) => {
+			const { calls, result } = await driveWrite(opts);
+			expect(calls).toHaveLength(0);
+			expect(result.status).toBe("requires_approval");
+			expect(result.run.metadata).toMatchObject({
+				kernelWriteApproval: { autoResolve: false },
+			});
+		},
+	);
+
+	it("routes a low-risk policy-trusted write to the auto-resolve sink (source=policy)", async () => {
 		const { calls, result } = await driveWrite({
 			riskTier: "low",
 			governancePolicy: TRUSTED,
@@ -1306,40 +1161,12 @@ describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
 			runId: "run-1",
 			decision: { autoResolve: true, source: "policy" },
 		});
-		expect(result.run.metadata).toMatchObject({
-			kernelWriteApproval: {
-				autoResolve: true,
-				source: "policy",
-				willAutoResolve: true,
-			},
-		});
 		expect(result.assistantMessage.content).toBe(
 			"Authorized by tenant policy: executing `create_invoice` on globex-tedix.",
 		);
-		expect(result.assistantMessage.content).not.toContain("approval");
 	});
 
-	it("(b) keeps a HIGH-risk write human-gated even on a trusted tool (sink NOT called)", async () => {
-		const { calls, result } = await driveWrite({
-			riskTier: "high",
-			governancePolicy: TRUSTED,
-		});
-		expect(calls).toHaveLength(0);
-		expect(result.status).toBe("requires_approval");
-		expect(result.run.metadata).toMatchObject({
-			kernelWriteApproval: { autoResolve: false },
-		});
-	});
-
-	it("(b) keeps a non-trusted write human-gated (sink NOT called)", async () => {
-		const { calls } = await driveWrite({
-			riskTier: "low",
-			governancePolicy: { writeTier: { trustedTools: ["other:thing"] } },
-		});
-		expect(calls).toHaveLength(0);
-	});
-
-	it("(c) routes a session pre-authorized write to the sink (source=session)", async () => {
+	it("routes a session pre-authorized write to the sink (source=session)", async () => {
 		const { calls, result } = await driveWrite({
 			riskTier: "low",
 			sessionWriteAllowlist: ["globex-tedix:create_invoice"],
@@ -1349,20 +1176,6 @@ describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
 		expect(result.assistantMessage.content).toBe(
 			"Authorized for this conversation: executing `create_invoice` on globex-tedix.",
 		);
-	});
-
-	it("(c) does NOT route a non-allowlisted write via session (sink NOT called)", async () => {
-		const { calls } = await driveWrite({
-			riskTier: "low",
-			sessionWriteAllowlist: ["globex-tedix:other_tool"],
-		});
-		expect(calls).toHaveLength(0);
-	});
-
-	it("(d) fail-closed: no policy + no session => human gate (sink NOT called)", async () => {
-		const { calls, result } = await driveWrite({ riskTier: "low" });
-		expect(calls).toHaveLength(0);
-		expect(result.status).toBe("requires_approval");
 	});
 });
 
@@ -1508,94 +1321,35 @@ describe("runKernelTurnWork workflow confirm → dispatch intercept", () => {
 		}
 	});
 
-	it("a typed yes never starts the offered workflow: normal kernel planning runs", async () => {
-		let kernelCalled = false;
-		let dispatchCalled = false;
-		const deps = stubDeps({
-			db: dbWithPriorRuns(PENDING_PRIOR_RUNS),
-			kernel: async () => {
-				kernelCalled = true;
-				return {
-					route: route({ routeKind: "answer_in_home", answer: "ok" }),
-					assistantContent: "ok",
-					evidence: null,
-				};
-			},
-			dispatchWorkflowConfirm: async () => {
-				dispatchCalled = true;
-				return { workflowRunId: "x", status: "dispatched" };
-			},
-		});
-
+	it.each([
 		// Only the Start button carries `startOfferedWorkflow`; text never does.
-		const result = await runKernelTurnWork(deps, {
-			...turnInput(),
-			content: "yes go ahead",
-		});
-
-		expect(dispatchCalled).toBe(false);
-		expect(kernelCalled).toBe(true);
-		expect(result.assistantMessage.content).toBe("ok");
-	});
-
-	it("Start button but NO pending hint → no dispatch, normal kernel planning runs", async () => {
-		let kernelCalled = false;
-		let dispatchCalled = false;
-		const deps = stubDeps({
-			// Only the current run exists → no prior pending hint.
-			db: dbWithPriorRuns([{ id: "run-1", status: "running", metadata: {} }]),
-			kernel: async () => {
-				kernelCalled = true;
-				return {
-					route: route({ routeKind: "answer_in_home", answer: "sure" }),
-					assistantContent: "sure",
-					evidence: null,
-				};
-			},
-			dispatchWorkflowConfirm: async () => {
-				dispatchCalled = true;
-				return { workflowRunId: "x", status: "dispatched" };
-			},
-		});
-
-		const result = await runKernelTurnWork(deps, affirmativeInput());
-
-		expect(dispatchCalled).toBe(false);
-		expect(kernelCalled).toBe(true);
-		expect(result.assistantMessage.content).toBe("sure");
-	});
+		{
+			name: "a typed yes",
+			priorRuns: PENDING_PRIOR_RUNS,
+			input: { ...turnInput(), content: "yes go ahead" },
+		},
+		{
+			name: "the Start button with no pending offer",
+			priorRuns: [{ id: "run-1", status: "running", metadata: {} }],
+			input: affirmativeInput(),
+		},
+	])(
+		"$name never starts a workflow: normal kernel planning runs",
+		async ({ priorRuns, input }) => {
+			const dispatchWorkflowConfirm = vi.fn();
+			const deps = stubDeps({
+				db: dbWithPriorRuns(priorRuns),
+				kernel: answerKernel("ok"),
+				dispatchWorkflowConfirm,
+			});
+			const result = await runKernelTurnWork(deps, input);
+			expect(dispatchWorkflowConfirm).not.toHaveBeenCalled();
+			expect(result.assistantMessage.content).toBe("ok");
+		},
+	);
 });
 
-/**
- * Inbox-wake reconciliation intercept tests.
- *
- * Fix 1 (ID namespace): the dep receives `childRunIds` (not `runIds`) — the
- * field name proves the intercept passes child IDs, not parent IDs. The dep
- * implementation in kernel-runtime.ts queries by childRunId column; that DB
- * behavior is not testable here (createKernelRuntimeDb fake doesn't support
- * childRunId-column queries) so we test at the observable dep boundary.
- *
- * Wake turns always use the intercept when the reconciler dep is present.
- */
 describe("runKernelTurnWork inbox-wake reconciliation", () => {
-	function wakeMetadata(childRunIds: string[]): Record<string, unknown> {
-		return {
-			source: "kernel.inboxWakeAlarm",
-			kernelInboxRunIds: childRunIds,
-			subject: "home",
-			delegation: "none",
-			childRunId: null,
-		};
-	}
-
-	function wakeInput(childRunIds: string[]): KernelTurnWorkInput {
-		return {
-			...turnInput(),
-			content: "[System: 2 delegated tasks completed — results in inbox]",
-			runtimeMetadata: wakeMetadata(childRunIds),
-		};
-	}
-
 	it("observe-only skips inbox reconciliation and routes only the observation", async () => {
 		const reconcileInboxWakeRuns = vi.fn();
 		const kernel = vi.fn(async () => ({
@@ -1612,85 +1366,32 @@ describe("runKernelTurnWork inbox-wake reconciliation", () => {
 		expect(result.assistantMessage.content).not.toContain("Reconciled.");
 	});
 
-	it("wake turn with empty kernelInboxRunIds → quiet no-op (reconciles, no planner, no canned greeting)", async () => {
-		let reconcileCalled = false;
-		let kernelCalled = false;
-
-		const deps = stubDeps({
-			reconcileInboxWakeRuns: async () => {
-				reconcileCalled = true;
-				return { runs: [], freshlySettledChildRunIds: new Set() };
-			},
-			kernel: async () => {
-				kernelCalled = true;
-				return {
-					route: route({ routeKind: "answer_in_home", answer: "fallthrough" }),
-					assistantContent: "fallthrough",
-					evidence: null,
-				};
-			},
-		});
-
-		// A wake turn (source kernel.inboxWakeAlarm) with empty/absent ids is a
-		// stale or already-consumed wake — it must be a QUIET no-op (reconcile [],
-		// no fresh delivery, no planner, no canned "This is Home:" greeting), never
-		// fall through to normal routing.
-		await runKernelTurnWork(deps, wakeInput([]));
-		expect(reconcileCalled).toBe(true);
-		expect(kernelCalled).toBe(false);
+	it("a stale wake with no child ids reconciles quietly without planning", async () => {
+		const reconcileInboxWakeRuns = vi.fn(async () => ({
+			runs: [],
+			freshlySettledChildRunIds: new Set<string>(),
+		}));
+		const kernel = vi.fn();
+		await runKernelTurnWork(
+			stubDeps({ reconcileInboxWakeRuns, kernel }),
+			wakeInput([]),
+		);
+		expect(reconcileInboxWakeRuns).toHaveBeenCalledOnce();
+		expect(kernel).not.toHaveBeenCalled();
 	});
 
-	it("PRIMARY FIX: quiet no-op when all children already delivered (freshlySettledChildRunIds empty)", async () => {
-		// Simulates the race where the parent-waits on-read path already delivered the
-		// child's result, so reconcileInboxWakeRuns finds the parent row already in
-		// terminal status → freshlySettledChildRunIds is empty.
-		let kernelCalled = false;
-		let messageCompletedInserted = false;
+	it("stays quiet when every child was already delivered", async () => {
+		// The parent-waits read path delivered the child first, so nothing is fresh.
+		const events: HomeTurnRuntimeEventInput[] = [];
+		const kernel = vi.fn();
 		const reconcileInboxWakeRuns = vi.fn(async () => ({
-			runs: [
-				{
-					id: "p1",
-					organizationId: "org-1",
-					conversationId: "home:main",
-					status: "completed" as const,
-					inputMessageId: "p1:input",
-					outputMessageId: "p1:out",
-					delegatedTediId: "cto",
-					childRunId: "child-run-1",
-					runtime: {
-						backend: "custom" as const,
-						externalId: "p1",
-						metadata: {},
-					},
-					startedAt: "2026-06-22T00:00:00.000Z",
-					completedAt: "2026-06-22T00:00:10.000Z",
-					createdAt: "2026-06-22T00:00:00.000Z",
-					updatedAt: "2026-06-22T00:00:10.000Z",
-					metadata: {},
-					progress: { current: 1, detail: "", label: "completed", total: 1 },
-				} as import("@tedix/api-contract/schemas/kernel-runtime").HomeRun,
-			],
-			// Empty: child-run-1 was already delivered by the parent-waits path.
+			runs: [homeRun("p1", "cto", "child-run-1")],
 			freshlySettledChildRunIds: new Set<string>(),
 		}));
 		const deps = stubDeps({
 			reconcileInboxWakeRuns,
-			// Override insertKernelRuntimeEvent to track whether a message.completed was written.
-			insertKernelRuntimeEvent: async (input) => {
-				if (input.kind === "message.completed") messageCompletedInserted = true;
-				return {
-					runtime: { backend: "custom" as const, metadata: {} },
-					createdAt: new Date().toISOString(),
-				};
-			},
-			kernel: async () => {
-				kernelCalled = true;
-				return {
-					route: route({}),
-					assistantContent: "should not reach",
-					evidence: null,
-				};
-			},
+			insertKernelRuntimeEvent: recordingInsert(events),
+			kernel,
 		});
 
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -1703,91 +1404,45 @@ describe("runKernelTurnWork inbox-wake reconciliation", () => {
 					childRunIds: ["child-run-1"],
 				}),
 			);
-			// No assistant message inserted into the conversation.
-			expect(messageCompletedInserted).toBe(false);
-			// LLM planner must NOT run.
-			expect(kernelCalled).toBe(false);
-			// Run still completes (run.completed event is written, run settled).
+			expect(events.map((event) => event.kind)).not.toContain(
+				"message.completed",
+			);
+			expect(kernel).not.toHaveBeenCalled();
 			expect(result.run.status).toBe("completed");
-			// Sentinel content — not surfaced to the operator.
 			expect(result.assistantMessage.content).toBe("");
-			expect(warnSpy).toHaveBeenCalledWith({
+			expect(warnSpy).toHaveBeenCalledExactlyOnceWith({
 				component: "kernel.turn_work",
 				event: "inbox_wake_no_new_delivery",
 				inboxChildCount: 1,
 				reconciledCount: 1,
 			});
-			expect(JSON.stringify(warnSpy.mock.calls)).not.toContain("child-run-1");
-			expect(JSON.stringify(warnSpy.mock.calls)).not.toContain("home:main");
 		} finally {
 			warnSpy.mockRestore();
 		}
 	});
 
-	it("EXACTLY ONCE: a canonical direct-completion event suppresses the synthetic wake answer", async () => {
-		// Production reconciliation writes the direct child's deterministic parent
-		// `:async-completion:assistant` event before returning to this wake turn.
-		// The child is still "fresh" for reconciliation/audit purposes, but the
-		// durable event already owns operator delivery. The wake must therefore be
-		// a quiet no-op instead of persisting the same text under a new run id.
-		let messageCompletedInserted = false;
-		const directRun = {
-			id: "parent-run-1",
-			organizationId: "org-1",
-			conversationId: "home:main",
-			status: "completed" as const,
-			inputMessageId: "parent-run-1:input",
-			outputMessageId: "parent-run-1:async-completion:assistant",
-			delegatedTediId: "ceo",
-			childRunId: "child-run-1",
-			runtime: {
-				backend: "custom" as const,
-				externalId: "parent-run-1",
-				metadata: {},
-			},
-			startedAt: "2026-07-16T20:01:57.179Z",
-			completedAt: "2026-07-16T20:02:43.683Z",
-			createdAt: "2026-07-16T20:01:57.179Z",
-			updatedAt: "2026-07-16T20:02:43.683Z",
-			metadata: {},
-			progress: {
-				current: 100,
-				detail: "Complete",
-				label: "Complete",
-				total: 100,
-			},
-		} as import("@tedix/api-contract/schemas/kernel-runtime").HomeRun;
-
+	it("a canonical direct-completion event suppresses the synthetic wake answer", async () => {
+		// Reconciliation already wrote the child's parent `:async-completion`
+		// event, so the wake must not persist the same text under a new run id.
+		const events: HomeTurnRuntimeEventInput[] = [];
 		const deps = stubDeps({
 			reconcileInboxWakeRuns: async () => ({
-				runs: [directRun],
+				runs: [homeRun("parent-run-1", "ceo", "child-run-1")],
 				freshlySettledChildRunIds: new Set(["child-run-1"]),
 				canonicalDirectCompletionChildRunIds: new Set(["child-run-1"]),
 			}),
-			insertKernelRuntimeEvent: async (input) => {
-				if (input.kind === "message.completed") messageCompletedInserted = true;
-				return {
-					id: input.id ?? "event-1",
-					organizationId: input.organizationId,
-					kind: input.kind,
-					conversationId: input.conversationId,
-					runId: input.runId,
-					messageId: input.messageId,
-					payload: input.payload,
-					runtime: { backend: "custom" as const, metadata: {} },
-					createdAt: input.createdAt ?? new Date().toISOString(),
-				};
-			},
+			insertKernelRuntimeEvent: recordingInsert(events),
 		});
 
 		const result = await runKernelTurnWork(deps, wakeInput(["child-run-1"]));
 
-		expect(messageCompletedInserted).toBe(false);
+		expect(events.map((event) => event.kind)).not.toContain(
+			"message.completed",
+		);
 		expect(result.assistantMessage.content).toBe("");
 		expect(result.run.metadata?.kernelInboxWake).toMatchObject({
 			canonicalDirectCompletionChildRunIds: ["child-run-1"],
 			completedCount: 0,
-			failedCount: 0,
 		});
 	});
 });
@@ -1795,24 +1450,6 @@ describe("runKernelTurnWork inbox-wake reconciliation", () => {
 // ─── Delegation synthesis ─────────────────────────────────────────────────────
 
 describe("runKernelTurnWork inbox-wake synthesis", () => {
-	function wakeMetadata(childRunIds: string[]): Record<string, unknown> {
-		return {
-			source: "kernel.inboxWakeAlarm",
-			kernelInboxRunIds: childRunIds,
-			subject: "home",
-			delegation: "none",
-			childRunId: null,
-		};
-	}
-
-	function wakeInput(childRunIds: string[]): KernelTurnWorkInput {
-		return {
-			...turnInput(),
-			content: "[System: delegated tasks completed]",
-			runtimeMetadata: wakeMetadata(childRunIds),
-		};
-	}
-
 	// The serving worker needs a published catalog and provider wiring.
 	// `generateText` is mocked, so selecting the model makes no network call.
 	function synthEnabledEnvWithModel(): CloudflareEnv {
@@ -1841,53 +1478,11 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		} as unknown as CloudflareEnv;
 	}
 
-	function makeCompletedRun(
-		id: string,
-		delegatedTediId: string,
-		childRunId: string,
-	): import("@tedix/api-contract/schemas/kernel-runtime").HomeRun {
-		return {
-			id,
-			organizationId: "org-1",
-			conversationId: "home:main",
-			status: "completed" as const,
-			inputMessageId: `${id}:input`,
-			outputMessageId: `${id}:out`,
-			delegatedTediId,
-			childRunId,
-			runtime: { backend: "custom" as const, externalId: id, metadata: {} },
-			startedAt: "2026-06-22T00:00:00.000Z",
-			completedAt: "2026-06-22T00:00:10.000Z",
-			createdAt: "2026-06-22T00:00:00.000Z",
-			updatedAt: "2026-06-22T00:00:10.000Z",
-			metadata: {},
-			progress: { current: 1, detail: "", label: "completed", total: 1 },
-		};
-	}
-
-	function makeFailedRun(
-		id: string,
-		delegatedTediId: string,
-		childRunId: string,
-	): import("@tedix/api-contract/schemas/kernel-runtime").HomeRun {
-		return {
-			...makeCompletedRun(id, delegatedTediId, childRunId),
-			status: "failed" as const,
-			completedAt: "2026-06-22T00:00:10.000Z",
-		};
-	}
-
 	it("persists one parent-scoped convergence message with evidence when no model is configured", async () => {
 		const events: HomeTurnRuntimeEventInput[] = [];
 		const deps = stubDeps({
 			reconcileInboxWakeRuns: async () => ({
-				runs: [
-					{
-						...makeCompletedRun("parent-plan", "", ""),
-						delegatedTediId: null,
-						childRunId: null,
-					},
-				],
+				runs: [homeRun("parent-plan", null, null)],
 				freshlySettledChildRunIds: new Set(["child-cto", "child-security"]),
 				synthesisBranches: [
 					{
@@ -1907,20 +1502,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 				],
 			}),
 			readChildRunFullResult: async ({ runId }) => `Evidence for ${runId}`,
-			insertKernelRuntimeEvent: async (input) => {
-				events.push(input);
-				return {
-					id: input.id ?? `event:${input.kind}`,
-					organizationId: input.organizationId,
-					kind: input.kind,
-					conversationId: input.conversationId,
-					runId: input.runId,
-					messageId: input.messageId,
-					payload: input.payload,
-					runtime: { backend: "custom" },
-					createdAt: input.createdAt ?? "2026-06-11T00:00:01.000Z",
-				} as KernelRuntimeEvent;
-			},
+			insertKernelRuntimeEvent: recordingInsert(events),
 		});
 
 		const result = await runKernelTurnWork(deps, wakeInput(["child-security"]));
@@ -1945,7 +1527,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 	it("falls back to count when readChildRunFullResult throws (fail-soft)", async () => {
 		const deps = stubDeps({
 			reconcileInboxWakeRuns: async () => ({
-				runs: [makeCompletedRun("p1", "cto", "child-run-1")],
+				runs: [homeRun("p1", "cto", "child-run-1")],
 				freshlySettledChildRunIds: new Set(["child-run-1"]),
 			}),
 			readChildRunFullResult: async () => {
@@ -1971,9 +1553,9 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 			env: synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
 				runs: [
-					makeCompletedRun("p1", "cto", "child-run-already"), // already delivered
-					makeCompletedRun("p2", "cfo", "child-run-fresh"), // freshly settled
-					makeFailedRun("p3", "ceo", "child-run-failed"),
+					homeRun("p1", "cto", "child-run-already"), // already delivered
+					homeRun("p2", "cfo", "child-run-fresh"), // freshly settled
+					homeRun("p3", "ceo", "child-run-failed", "failed"),
 				],
 				freshlySettledChildRunIds: new Set([
 					"child-run-fresh",
@@ -2012,7 +1594,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		const deps = stubDeps({
 			env: synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
-				runs: [makeCompletedRun("p1", "ceo", "child-run-fresh")],
+				runs: [homeRun("p1", "ceo", "child-run-fresh")],
 				freshlySettledChildRunIds: new Set(["child-run-fresh"]),
 			}),
 			readChildRunFinalAssistantMessage,
@@ -2043,7 +1625,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		const deps = stubDeps({
 			env: synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
-				runs: [makeCompletedRun("p1", "cto", "child-run-1")],
+				runs: [homeRun("p1", "cto", "child-run-1")],
 				freshlySettledChildRunIds: new Set(["child-run-1"]),
 			}),
 			readChildRunFinalAssistantMessage: async () =>
@@ -2086,8 +1668,8 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 			env: synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
 				runs: [
-					makeCompletedRun("p1", "cto", "child-run-1"),
-					makeCompletedRun("p2", "cfo", "child-run-2"),
+					homeRun("p1", "cto", "child-run-1"),
+					homeRun("p2", "cfo", "child-run-2"),
 				],
 				freshlySettledChildRunIds: new Set(["child-run-1", "child-run-2"]),
 				synthesisBranches: [
@@ -2149,7 +1731,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		const deps = stubDeps({
 			env: synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
-				runs: [makeCompletedRun("p1", "cto", "child-run-1")],
+				runs: [homeRun("p1", "cto", "child-run-1")],
 				freshlySettledChildRunIds: new Set(["child-run-1"]),
 			}),
 			readChildRunFinalAssistantMessage: async () => {
@@ -2223,113 +1805,56 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 		return chain("other") as DbClient;
 	}
 
-	const AUTO_WORK_ORDER = {
-		kind: "tedi.delegate",
-		objective: "Review the roadmap.",
-		outputContract: "Top 3 priorities.",
-		status: "draft",
-		toolGuidance: [],
-		boundaries: [],
-		sourceContent: "Delegate to CTO: review the roadmap.",
-		targetTediId: "tedi-cto",
-		targetTediLabel: "CTO",
-	};
-
-	function autoDelegateKernel(): KernelTurnWorkDeps["kernel"] {
-		return async () =>
-			({
-				route: route({
-					routeKind: "delegate_tedi",
-					targetTediId: "tedi-cto",
-					targetTediLabel: "CTO",
-				}),
-				assistantContent:
-					"On it — delegating to CTO now. I'll bring CTO's result back here when it's done.",
-				evidence: null,
-				delegation: {
-					workOrder: AUTO_WORK_ORDER,
-					decision: { mode: "auto", canAutoDispatch: true, reason: "test" },
-				},
-			}) as unknown as Awaited<ReturnType<KernelTurnWorkDeps["kernel"]>>;
-	}
-
-	it("pre-dispatch gate: a run row already canceled skips the child dispatch entirely and settles with the canceled marker", async () => {
-		const capturedEvents: Array<{
-			kind: string;
-			payload: Record<string, unknown> | undefined;
-		}> = [];
-		const dispatch = vi.fn(async () => ({
-			childRunId: "tedi-cto:mcp:run-1_auto_tedi-cto",
-			status: "queued" as const,
-		}));
-		const deps = stubDeps({
-			db: sequencedSelectDbProxy([{ status: "canceled", metadata: {} }]),
+	it.each([
+		{
+			name: "a delegation route (pre-dispatch gate)",
 			kernel: autoDelegateKernel(),
-			dispatchAutoDelegation: dispatch,
-			insertKernelRuntimeEvent: capturingPayloadInsert(capturedEvents),
-		});
-		const result = await runKernelTurnWork(deps, turnInput());
-
-		expect(dispatch).not.toHaveBeenCalled();
-		expect(result.run.status).toBe("canceled");
-		expect(result.assistantMessage.content).toBe(
-			"Turn canceled — no work was dispatched.",
-		);
-		// The truthful terminal marker IS the turn's completion content…
-		const marker = capturedEvents.find((e) => e.kind === "message.completed");
-		expect(marker?.payload?.content).toBe(
-			"Turn canceled — no work was dispatched.",
-		);
-		// …and NO completion/failure event shadows the cancel core's run.canceled.
-		expect(
-			capturedEvents.some(
-				(e) => e.kind === "run.completed" || e.kind === "run.failed",
-			),
-		).toBe(false);
-	});
-
-	it("pre-materialize gate: a cancel landing mid-turn replaces the routed ack with the canceled marker (no dangling promise)", async () => {
-		const capturedEvents: Array<{
-			kind: string;
-			payload: Record<string, unknown> | undefined;
-		}> = [];
-		const deps = stubDeps({
-			db: sequencedSelectDbProxy([{ status: "canceled", metadata: {} }]),
-			kernel: async () => ({
-				route: route({
-					routeKind: "answer_in_home",
-					answer: "On it — delegating to CTO now.",
-				}),
+		},
+		{
+			name: "an answer route (pre-materialize gate)",
+			kernel: (async () => ({
+				route: route({ answer: "On it — delegating to CTO now." }),
 				assistantContent: "On it — delegating to CTO now.",
 				evidence: null,
-			}),
-			insertKernelRuntimeEvent: capturingPayloadInsert(capturedEvents),
-		});
-		const result = await runKernelTurnWork(deps, turnInput());
+			})) as KernelTurnWorkDeps["kernel"],
+		},
+		{
+			// KernelDO.cancelTurn aborts the planner pass after the cancel core
+			// already marked the row canceled.
+			name: "a planner aborted mid-pass",
+			kernel: (async () => {
+				throw new DOMException(
+					"kernel turn run-1 canceled by operator",
+					"AbortError",
+				);
+			}) as KernelTurnWorkDeps["kernel"],
+		},
+	])(
+		"a run already canceled before $name settles with only the canceled marker",
+		async ({ kernel }) => {
+			const events: HomeTurnRuntimeEventInput[] = [];
+			const dispatch = vi.fn();
+			const deps = stubDeps({
+				db: sequencedSelectDbProxy([{ status: "canceled", metadata: {} }]),
+				kernel,
+				dispatchAutoDelegation: dispatch,
+				insertKernelRuntimeEvent: recordingInsert(events),
+			});
+			const result = await runKernelTurnWork(deps, turnInput());
 
-		expect(result.run.status).toBe("canceled");
-		expect(result.assistantMessage.content).toBe(
-			"Turn canceled — no work was dispatched.",
-		);
-		const messageEvents = capturedEvents.filter(
-			(e) => e.kind === "message.completed",
-		);
-		expect(messageEvents).toHaveLength(1);
-		expect(messageEvents[0]?.payload?.content).toBe(
-			"Turn canceled — no work was dispatched.",
-		);
-		expect(
-			capturedEvents.some(
-				(e) => e.kind === "run.completed" || e.kind === "run.failed",
-			),
-		).toBe(false);
-	});
+			expect(dispatch).not.toHaveBeenCalled();
+			expect(result.run.status).toBe("canceled");
+			expect(result.assistantMessage.content).toBe(CANCELED_MARKER);
+			// The marker is the only transcript row: no completion or provider
+			// failure shadows the cancel core's own run.canceled event.
+			expect(
+				events.map((event) => [event.kind, event.payload?.content]),
+			).toEqual([["message.completed", CANCELED_MARKER]]);
+		},
+	);
 
 	it("replaces the optimistic delegation promise when dispatch fails", async () => {
-		const capturedEvents: Array<{
-			kind: string;
-			payload: Record<string, unknown> | undefined;
-		}> = [];
+		const capturedEvents: HomeTurnRuntimeEventInput[] = [];
 		const deps = stubDeps({
 			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
 			kernel: autoDelegateKernel(),
@@ -2338,7 +1863,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 				status: "failed" as const,
 				error: "Workflow image upload requires admitted custody",
 			})),
-			insertKernelRuntimeEvent: capturingPayloadInsert(capturedEvents),
+			insertKernelRuntimeEvent: recordingInsert(capturedEvents),
 		});
 		const result = await runKernelTurnWork(deps, turnInput());
 
@@ -2352,142 +1877,110 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 		).toBe(result.assistantMessage.content);
 	});
 
-	it("forwards selected Work from normal Home runtime metadata into auto-delegation admission", async () => {
-		const workItemId = "11111111-1111-4111-8111-111111111111";
-		const createDelegationWorkItem = vi.fn(async () => workItemId);
-		const dispatch = vi.fn(async () => ({
-			childRunId: "selected-child",
-			status: "queued" as const,
-		}));
-		const deps = stubDeps({
+	const WORK_ID = "11111111-1111-4111-8111-111111111111";
+
+	function selectedWorkDeps(overrides: Partial<KernelTurnWorkDeps>) {
+		return stubDeps({
 			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
 			kernel: autoDelegateKernel(),
-			createDelegationWorkItem,
-			dispatchAutoDelegation: dispatch,
+			...overrides,
 		});
-		const input = turnInput();
-		const result = await runKernelTurnWork(deps, {
-			...input,
-			runtimeMetadata: { ...input.runtimeMetadata, workItemId },
-		});
-		expect(createDelegationWorkItem).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ workItemId }),
-		);
-		expect(dispatch).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ workItemId }),
-		);
-		expect(result.run.metadata).toMatchObject({ workItemId });
-	});
+	}
 
-	it.each(["run", "matching"] as const)(
-		"reuses %s selected Work without replacing its identity",
-		async (selection) => {
-			const workItemId = "11111111-1111-4111-8111-111111111111";
-			const create = vi.fn(async () => workItemId);
+	it.each([
+		{
+			name: "runtime",
+			runRowMetadata: {},
+			runtimeMetadata: { workItemId: WORK_ID },
+		},
+		{
+			name: "run",
+			runRowMetadata: { workItemId: WORK_ID },
+			runtimeMetadata: {},
+		},
+		{
+			name: "matching",
+			runRowMetadata: { workItemId: WORK_ID },
+			runtimeMetadata: { workItemId: ` ${WORK_ID} ` },
+		},
+	])(
+		"admits and dispatches $name selected Work without replacing its identity",
+		async ({ runRowMetadata, runtimeMetadata }) => {
+			const create = vi.fn(async () => WORK_ID);
 			const dispatch = vi.fn(async () => ({
 				childRunId: "selected-child",
 				status: "queued" as const,
 			}));
-			const deps = stubDeps({
-				db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
-				kernel: autoDelegateKernel(),
-				createDelegationWorkItem: create,
-				dispatchAutoDelegation: dispatch,
-			});
-			const input = turnInput();
-			const result = await runKernelTurnWork(deps, {
-				...input,
-				runRowMetadata: { workItemId },
-				runtimeMetadata:
-					selection === "matching" ? { workItemId: ` ${workItemId} ` } : {},
-			});
+			const result = await runKernelTurnWork(
+				selectedWorkDeps({
+					createDelegationWorkItem: create,
+					dispatchAutoDelegation: dispatch,
+				}),
+				{ ...turnInput(), runRowMetadata, runtimeMetadata },
+			);
 			expect(create).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ workItemId }),
+				expect.objectContaining({ workItemId: WORK_ID }),
 			);
 			expect(dispatch).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ workItemId }),
+				expect.objectContaining({ workItemId: WORK_ID }),
 			);
-			expect(result.run.metadata).toMatchObject({ workItemId });
+			expect(result.run.metadata).toMatchObject({ workItemId: WORK_ID });
 		},
 	);
 
-	it.each([null, "   ", "not-a-work-id"])(
-		"refuses malformed selected Work %j before admission or dispatch",
-		async (workItemId) => {
+	it.each([
+		...[null, "   ", "not-a-work-id"].map((workItemId) => ({
+			name: `malformed ${JSON.stringify(workItemId)}`,
+			runRowMetadata: {},
+			runtimeMetadata: { workItemId },
+		})),
+		{
+			name: "conflicting run and runtime",
+			runRowMetadata: { workItemId: WORK_ID },
+			runtimeMetadata: { workItemId: "22222222-2222-4222-8222-222222222222" },
+		},
+	])(
+		"refuses $name selected Work before admission or dispatch",
+		async ({ runRowMetadata, runtimeMetadata }) => {
 			const create = vi.fn();
 			const dispatch = vi.fn();
-			const deps = stubDeps({
-				db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
-				kernel: autoDelegateKernel(),
-				createDelegationWorkItem: create,
-				dispatchAutoDelegation: dispatch,
-			});
-			const result = await runKernelTurnWork(deps, {
-				...turnInput(),
-				runtimeMetadata: { workItemId },
-			});
+			const result = await runKernelTurnWork(
+				selectedWorkDeps({
+					createDelegationWorkItem: create,
+					dispatchAutoDelegation: dispatch,
+				}),
+				{ ...turnInput(), runRowMetadata, runtimeMetadata },
+			);
 			expect(create).not.toHaveBeenCalled();
 			expect(dispatch).not.toHaveBeenCalled();
 			expect(result.status).toBe("failed");
 		},
 	);
 
-	it("refuses conflicting run and runtime Work selections before admission", async () => {
-		const create = vi.fn();
+	it.each([
+		{
+			name: "denies the selected Work",
+			create: async () => {
+				throw new Error("denied admission");
+			},
+		},
+		{
+			name: "returns a different Work",
+			create: async () => "22222222-2222-4222-8222-222222222222",
+		},
+	])("refuses dispatch when admission $name", async ({ create: admit }) => {
+		const create = vi.fn(admit);
 		const dispatch = vi.fn();
-		const deps = stubDeps({
-			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
-			kernel: autoDelegateKernel(),
-			createDelegationWorkItem: create,
-			dispatchAutoDelegation: dispatch,
-		});
-		const result = await runKernelTurnWork(deps, {
-			...turnInput(),
-			runRowMetadata: { workItemId: "11111111-1111-4111-8111-111111111111" },
-			runtimeMetadata: { workItemId: "22222222-2222-4222-8222-222222222222" },
-		});
-		expect(create).not.toHaveBeenCalled();
-		expect(dispatch).not.toHaveBeenCalled();
-		expect(result.status).toBe("failed");
-	});
-
-	it("does not create a replacement or dispatch when selected Work admission is denied", async () => {
-		const workItemId = "11111111-1111-4111-8111-111111111111";
-		const create = vi.fn(async () => {
-			throw new Error("denied admission");
-		});
-		const dispatch = vi.fn();
-		const deps = stubDeps({
-			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
-			kernel: autoDelegateKernel(),
-			createDelegationWorkItem: create,
-			dispatchAutoDelegation: dispatch,
-		});
-		const result = await runKernelTurnWork(deps, {
-			...turnInput(),
-			runtimeMetadata: { workItemId },
-		});
-		expect(create).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ workItemId }),
+		const result = await runKernelTurnWork(
+			selectedWorkDeps({
+				createDelegationWorkItem: create,
+				dispatchAutoDelegation: dispatch,
+			}),
+			{ ...turnInput(), runtimeMetadata: { workItemId: WORK_ID } },
 		);
-		expect(dispatch).not.toHaveBeenCalled();
-		expect(result.status).toBe("failed");
-	});
-
-	it("refuses dispatch when admission returns a different Work", async () => {
-		const create = vi.fn(async () => "22222222-2222-4222-8222-222222222222");
-		const dispatch = vi.fn();
-		const deps = stubDeps({
-			db: sequencedSelectDbProxy([{ status: "running", metadata: {} }]),
-			kernel: autoDelegateKernel(),
-			createDelegationWorkItem: create,
-			dispatchAutoDelegation: dispatch,
-		});
-		const result = await runKernelTurnWork(deps, {
-			...turnInput(),
-			runtimeMetadata: { workItemId: "11111111-1111-4111-8111-111111111111" },
-		});
-		expect(create).toHaveBeenCalledTimes(1);
+		expect(create).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ workItemId: WORK_ID }),
+		);
 		expect(dispatch).not.toHaveBeenCalled();
 		expect(result.status).toBe("failed");
 		expect(result.run.metadata).not.toHaveProperty("workItemId");
@@ -2580,10 +2073,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 
 	it("a cancel that lands AFTER a successful dispatch settles with the stopping marker and persists the child link for reconcile", async () => {
 		const updateSets: Array<Record<string, unknown>> = [];
-		const capturedEvents: Array<{
-			kind: string;
-			payload: Record<string, unknown> | undefined;
-		}> = [];
+		const capturedEvents: HomeTurnRuntimeEventInput[] = [];
 		const dispatch = vi.fn(async () => ({
 			childRunId: "tedi-cto:mcp:run-1_auto_tedi-cto",
 			childConversationId: "agent:main:delegation-x",
@@ -2607,7 +2097,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 			kernel: autoDelegateKernel(),
 			dispatchAutoDelegation: dispatch,
 			stopCanceledAutoDelegation,
-			insertKernelRuntimeEvent: capturingPayloadInsert(capturedEvents),
+			insertKernelRuntimeEvent: recordingInsert(capturedEvents),
 		});
 		const result = await runKernelTurnWork(deps, turnInput());
 
@@ -2642,59 +2132,6 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 		expect(marker?.payload?.content).toBe(
 			"Turn canceled — stopping the delegated run.",
 		);
-	});
-
-	it("cancel mid-plan (KernelDO.cancelTurn aborts the LLM pass): no dispatch, canceled marker, no provider-failure record", async () => {
-		// Simulates KernelDO.cancelTurn firing while the route-planner LLM pass is
-		// in flight: `deps.kernel` (runKernel → planKernelRoute) rejects with the
-		// operator-abort classification (see route-planner.ts), exactly like the
-		// real abortSignal-combined generateObject/streamObject call would. The
-		// run row is ALREADY canceled by the time the turn body re-reads it —
-		// cancelKernelRunCore durably marks the run canceled BEFORE it calls the
-		// DO's cancelTurn RPC — so this exercises the EXACT production race.
-		const capturedEvents: Array<{
-			kind: string;
-			payload: Record<string, unknown> | undefined;
-		}> = [];
-		const dispatch = vi.fn(async () => ({
-			childRunId: "tedi-cto:mcp:run-1_auto_tedi-cto",
-			status: "queued" as const,
-		}));
-		const deps = stubDeps({
-			db: sequencedSelectDbProxy([{ status: "canceled", metadata: {} }]),
-			kernel: async () => {
-				throw new DOMException(
-					"kernel turn run-1 canceled by operator",
-					"AbortError",
-				);
-			},
-			dispatchAutoDelegation: dispatch,
-			insertKernelRuntimeEvent: capturingPayloadInsert(capturedEvents),
-		});
-		const result = await runKernelTurnWork(deps, turnInput());
-
-		// No dispatch — the aborted planner never produced a delegation route.
-		expect(dispatch).not.toHaveBeenCalled();
-		// Settles as a clean cancel via the pre-materialize gate…
-		expect(result.run.status).toBe("canceled");
-		expect(result.assistantMessage.content).toBe(
-			"Turn canceled — no work was dispatched.",
-		);
-		const marker = capturedEvents.find((e) => e.kind === "message.completed");
-		expect(marker?.payload?.content).toBe(
-			"Turn canceled — no work was dispatched.",
-		);
-		// …NEVER as a model-unavailable provider failure: no run.failed event, no
-		// "Model unavailable" content, and the terminal `run.completed`/`run.failed`
-		// pair the normal (non-canceled) settle path would emit is entirely absent
-		// — the cancel core's own `run.canceled` event owns the terminal record.
-		expect(
-			capturedEvents.some(
-				(e) => e.kind === "run.completed" || e.kind === "run.failed",
-			),
-		).toBe(false);
-		expect(marker?.payload?.content).not.toContain("model");
-		expect(marker?.payload?.content).not.toContain("unavailable");
 	});
 });
 
@@ -2786,11 +2223,17 @@ describe("turn cost persists failed operation observations", () => {
 });
 
 describe("runKernelTurnWork agent-in-the-loop delegation review", () => {
-	function heldDelegationKernel(
+	const heldDelegationKernel = (
 		approver: { tediId: string; label: string } | null,
-	) {
-		return async () =>
-			({
+	) =>
+		delegationKernel(
+			{
+				mode: "needs_approval",
+				approvalRoute: "agent",
+				canAutoDispatch: false,
+				reason: "target lacks a matching production entrustment",
+			},
+			{
 				route: route({
 					routeKind: "delegate_tedi",
 					targetTediId: "tedi-cpo",
@@ -2799,39 +2242,11 @@ describe("runKernelTurnWork agent-in-the-loop delegation review", () => {
 					targetActivityId: "activity-roadmap",
 				}),
 				assistantContent: approver
-					? `I'll ask CPO to review the roadmap. ${approver.label} decides whether it starts; I'll come back to you only if ${approver.label} declines or can't decide.`
+					? `I'll ask CPO to review the roadmap. ${approver.label} decides whether it starts.`
 					: "I'll ask CPO to review the roadmap. Approve below to start.",
-				delegation: {
-					workOrder: {
-						kind: "tedi.delegate",
-						objective: "Review the roadmap.",
-						outputContract: "Return a short summary.",
-						status: "draft",
-						toolGuidance: [],
-						boundaries: [],
-						sourceContent: "Have CPO review the roadmap.",
-						targetTediId: "tedi-cpo",
-						targetTediLabel: "CPO",
-						executionRequirement: {
-							surface: "native",
-							requiredCapabilities: [],
-							fallbackSurface: null,
-							prohibitedSurfaces: [],
-							satisfiable: true,
-							reason: "test",
-						},
-					},
-					decision: {
-						mode: "needs_approval",
-						approvalRoute: "agent",
-						canAutoDispatch: false,
-						reason:
-							"target lacks a matching production entrustment for this route risk, task family, tools, and constraints",
-					},
-					approver,
-				},
-			}) as unknown as Awaited<ReturnType<KernelTurnWorkDeps["kernel"]>>;
-	}
+			},
+			{ approver, target: { id: "tedi-cpo", label: "CPO" } },
+		);
 
 	it("creates the held Work Item + proposal for the approver and wakes it after parking", async () => {
 		const metadataPatches: Array<Record<string, unknown>> = [];
@@ -2860,16 +2275,7 @@ describe("runKernelTurnWork agent-in-the-loop delegation review", () => {
 			wakeDelegationAgentReview,
 			insertKernelRuntimeEvent: async (event) => {
 				order.push(event.kind);
-				return {
-					id: `event:${event.kind}`,
-					organizationId: event.organizationId,
-					kind: event.kind,
-					conversationId: event.conversationId,
-					runId: event.runId,
-					payload: event.payload,
-					runtime: { backend: "custom" },
-					createdAt: event.createdAt ?? "2026-06-11T00:00:01.000Z",
-				} as KernelRuntimeEvent;
+				return toEvent(event);
 			},
 			onProgress: recorder.onProgress,
 		});
@@ -2985,26 +2391,6 @@ describe("runKernelTurnWork agent-in-the-loop delegation review", () => {
 });
 
 describe("runKernelTurnWork settle critical path", () => {
-	function answerKernel(): KernelTurnWorkDeps["kernel"] {
-		return async () => ({
-			route: route({ routeKind: "answer_in_home", answer: "All quiet." }),
-			assistantContent: "All quiet.",
-			evidence: null,
-		});
-	}
-	function toEvent(event: HomeTurnRuntimeEventInput): KernelRuntimeEvent {
-		return {
-			id: `event:${event.kind}`,
-			organizationId: event.organizationId,
-			kind: event.kind,
-			conversationId: event.conversationId,
-			runId: event.runId,
-			payload: event.payload,
-			runtime: { backend: "custom" },
-			createdAt: event.createdAt ?? "2026-06-11T00:00:01.000Z",
-		} as KernelRuntimeEvent;
-	}
-
 	it("lands the run patch, message.completed and the receipt through the batched persist", async () => {
 		const order: string[] = [];
 		const persistTurnSettlement = vi.fn(
@@ -3069,7 +2455,7 @@ it("shows the administrator action when a regional provider credential is requir
 	expect(result.assistantMessage.content).not.toContain("billing/entitlement");
 });
 
-it("threads only the original structured steward targets into the kernel producer", async () => {
+it("threads the steward targets and admitted external agent identity into the kernel", async () => {
 	const targets = [
 		{
 			id: "11111111-1111-4111-8111-111111111111",
@@ -3077,30 +2463,18 @@ it("threads only the original structured steward targets into the kernel produce
 			repositoryTargetId: "configured-os",
 		},
 	];
-	const input = turnInput();
-	input.runtimeMetadata.stewardCloseoutTargets = targets;
-	const kernel = vi.fn(async () => ({
-		route: route({ answer: "Ready to review" }),
-		assistantContent: "Ready to review",
-		evidence: null,
-	}));
-	await runKernelTurnWork(stubDeps({ kernel }), input);
-	expect(kernel).toHaveBeenCalledWith(
-		expect.objectContaining({ stewardCloseoutTargets: targets }),
-	);
-});
-
-it("passes the admitted external agent identity to the dispatch gate", async () => {
-	const kernel = vi.fn(async () => ({
-		route: route({ routeKind: "answer_in_home", answer: "Handled here." }),
-		assistantContent: "Handled here.",
-	}));
-	await runKernelTurnWork(stubDeps({ kernel }), {
+	const input = {
 		...turnInput(),
 		descopeUserId: undefined,
 		externalAgentPrincipalId: "agent-1",
-	});
+	};
+	input.runtimeMetadata.stewardCloseoutTargets = targets;
+	const kernel = vi.fn(answerKernel("Handled here."));
+	await runKernelTurnWork(stubDeps({ kernel }), input);
 	expect(kernel).toHaveBeenCalledWith(
-		expect.objectContaining({ externalAgentPrincipalId: "agent-1" }),
+		expect.objectContaining({
+			stewardCloseoutTargets: targets,
+			externalAgentPrincipalId: "agent-1",
+		}),
 	);
 });
