@@ -95,6 +95,10 @@ describe("commitment writer outbox", () => {
 		);
 		expect(await handleAutomationEventMessage(f.env, wake)).toBe("ack");
 		expect(f.fetch).toHaveBeenCalledOnce();
+		expect(console.log).toHaveBeenCalledWith(
+			"commitment.wake.receipt",
+			expect.objectContaining({ dispatched: 1, outcome: "ack" }),
+		);
 		expect(await handleAutomationEventMessage(f.env, wake)).toBe("ack");
 		expect(await handleAutomationEventMessage(f.env, f.messages.at(-1))).toBe(
 			"ack",
@@ -130,8 +134,13 @@ describe("commitment writer outbox", () => {
 		f.sqlite.exec(
 			"UPDATE work_items SET disposition='completed' WHERE id='work'",
 		);
+		vi.spyOn(Math, "random").mockReturnValue(0.5);
 		expect(await handleAutomationEventMessage(f.env, wake)).toBe("ack");
 		expect(f.fetch).not.toHaveBeenCalled();
+		expect(console.log).not.toHaveBeenCalledWith(
+			"commitment.wake.receipt",
+			expect.anything(),
+		);
 		expect(
 			f.sqlite
 				.prepare(

@@ -99,12 +99,20 @@ export async function handleCommitmentWakeMessage(
 			: counts.deferred
 				? { retryDelaySeconds: COMMITMENT_BUSY_RETRY_SECONDS }
 				: "ack";
-		console.log("commitment.wake.receipt", {
-			id: source.id,
-			dueAt: source.dueAt,
-			outcome: typeof outcome === "string" ? outcome : "retry_delayed",
-			...counts,
-		});
+		// Keep a 1% sample of acknowledgements without a dispatch or retry.
+		if (
+			counts.dispatched ||
+			counts.retried ||
+			outcome !== "ack" ||
+			Math.random() < 0.01
+		) {
+			console.log("commitment.wake.receipt", {
+				id: source.id,
+				dueAt: source.dueAt,
+				outcome: typeof outcome === "string" ? outcome : "retry_delayed",
+				...counts,
+			});
+		}
 		return outcome;
 	} catch (error) {
 		// The aggregate's cause is its first failure, so its topology only shows
