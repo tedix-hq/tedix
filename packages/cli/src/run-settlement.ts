@@ -872,7 +872,7 @@ export async function settleRun(
 		!providerFault &&
 		!receipt.routing?.capacityRefused &&
 		(!executorTraits.schemaResult || !existsSync(last)) &&
-		/^(?:(?:Error: )?(?:Codex app-server closed|Claude exited without a result|Native agent disconnected before reporting its result)|No final message)?$/.test(
+		/^(?:(?:Error: )?(?:Codex app-server closed|Claude exited without a result(?:: [^\n]*)?|Native agent disconnected before reporting its result)|No final message)?$/.test(
 			finalMessage.trim(),
 		)
 	) {

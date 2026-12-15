@@ -1,9 +1,10 @@
-import { afterAll } from "bun:test";
+import { afterAll, expect, it } from "bun:test";
 import {
 	chmodSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -13,6 +14,8 @@ import {
 	adapterConformance,
 	type AdapterFixture,
 } from "./agent-conformance.test-support";
+import type { AgentEvent, AgentSession } from "./agent-adapter";
+import { AgentRuntime } from "./agent-runtime";
 import { claudeAdapter } from "./claude-agent-adapter";
 
 const directories: string[] = [];
@@ -63,6 +66,13 @@ process.stdin.on("end", () => {
 	write(state);
 	const out = (message) => process.stdout.write(JSON.stringify(message) + "\n");
 	setTimeout(() => out({ type: "system", subtype: "init", session_id: id }), lose ? 4500 : 0);
+	if (state.crash) {
+		setTimeout(() => {
+			process.stderr.write("starting\nError: native module crashed\n");
+			process.exit(3);
+		}, 50);
+		return;
+	}
 	const timer = setInterval(() => {
 		const state = read();
 		if (!state.complete) return;
@@ -75,7 +85,10 @@ process.stdin.on("end", () => {
 });
 `;
 
-function claudeFixture(): AdapterFixture {
+function claudeFixture(): AdapterFixture & {
+	crash(): void;
+	stderr: Buffer[];
+} {
 	const directory = mkdtempSync(join(tmpdir(), "claude-adapter-"));
 	directories.push(directory);
 	const statePath = join(directory, "state.json");
@@ -94,6 +107,7 @@ function claudeFixture(): AdapterFixture {
 		slowSetup: boolean;
 		loseReply: boolean;
 		complete: boolean;
+		crash?: boolean;
 	};
 	const read = () => JSON.parse(readFileSync(statePath, "utf8")) as State;
 	const update = (change: (state: State) => void) => {
@@ -111,8 +125,12 @@ function claudeFixture(): AdapterFixture {
 			complete: false,
 		}),
 	);
+	const stderr: Buffer[] = [];
 	return {
+		stderr,
+		crash: () => update((state) => void (state.crash = true)),
 		adapter: claudeAdapter({
+			onStderr: (chunk) => stderr.push(chunk),
 			executable,
 			env: { FAKE_CLAUDE_STATE: statePath, CLAUDE_CONFIG_DIR: config },
 			stateDirectory: join(directory, "turns"),
@@ -131,3 +149,82 @@ function claudeFixture(): AdapterFixture {
 }
 
 adapterConformance("claude-code", claudeFixture);
+
+async function terminal(session: AgentSession) {
+	for await (const event of session.events)
+		if (event.type === "turn_terminal") return event;
+	throw new Error("Stream ended without a terminal");
+}
+
+it("names the exit status and last stderr line when Claude exits without a result", async () => {
+	const host = claudeFixture();
+	const runtime = new AgentRuntime(host.adapter);
+	const session = await runtime.openSession({
+		cwd: host.cwd,
+		model: host.model,
+		settings: {},
+	});
+	try {
+		host.crash();
+		await runtime.startTurn(
+			session,
+			{ text: "work", marker: "marker:crash" },
+			async () => {},
+		);
+		const event = (await terminal(session)) as Extract<
+			AgentEvent,
+			{ status: "failed" }
+		>;
+		expect(event.status).toBe("failed");
+		expect(event.failure.message).toBe(
+			"Claude exited without a result: Claude Code crashed (exit code 3); last stderr: Error: native module crashed",
+		);
+		expect(Buffer.concat(host.stderr).toString()).toContain("starting");
+	} finally {
+		await session.close();
+	}
+}, 25_000);
+
+it("lets a turn whose process a runner restart stopped be continued, not failed", async () => {
+	const host = claudeFixture();
+	const runtime = new AgentRuntime(host.adapter);
+	const session = await runtime.openSession({
+		cwd: host.cwd,
+		model: host.model,
+		settings: {},
+	});
+	let saved = session.snapshot();
+	await runtime.startTurn(
+		session,
+		{ text: "work", marker: "marker:restart-stop" },
+		async (snapshot) => void (saved = snapshot),
+	);
+	const turns = join(host.cwd, "turns", saved.sessionId);
+	const pidFile = readdirSync(turns).find((name) => name.endsWith(".pid"))!;
+	const pid = Number(readFileSync(join(turns, pidFile), "utf8"));
+	// The old runner is gone; the new one stops the process it left behind.
+	await session.close();
+	process.kill(-pid, "SIGKILL");
+	// Only a live runner records the exit; the restarted one never saw it.
+	for (let waited = 0; waited < 5000; waited += 20) {
+		const record = readdirSync(turns).find((name) => name.endsWith(".exit"));
+		if (record) {
+			rmSync(join(turns, record));
+			break;
+		}
+		await new Promise((done) => setTimeout(done, 20));
+	}
+	const resumed = await new AgentRuntime(host.adapter).openSession({
+		cwd: host.cwd,
+		model: host.model,
+		settings: {},
+		resume: JSON.parse(JSON.stringify(saved)),
+	});
+	try {
+		expect(await resumed.recover("marker:restart-stop")).toBe("delivered");
+		const event = await terminal(resumed);
+		expect(event).toMatchObject({ status: "interrupted", recovered: true });
+	} finally {
+		await resumed.close();
+	}
+}, 25_000);

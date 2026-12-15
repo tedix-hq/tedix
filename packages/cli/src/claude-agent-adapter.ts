@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
 	closeSync,
+	fstatSync,
 	mkdirSync,
 	openSync,
 	readFileSync,
@@ -44,6 +45,102 @@ export interface ClaudeAdapterOptions {
 	/** Setup checks and turn confirmation wait this long before reporting unavailable. */
 	requestTimeoutMs?: number;
 	pollMs?: number;
+}
+
+type ClaudeExit = { code: number | null; signal: NodeJS.Signals | null };
+
+function readExit(path: string): ClaudeExit | undefined {
+	try {
+		const exit = JSON.parse(readFileSync(path, "utf8"));
+		return isObject(exit)
+			? {
+					code: typeof exit.code === "number" ? exit.code : null,
+					signal:
+						typeof exit.signal === "string"
+							? (exit.signal as NodeJS.Signals)
+							: null,
+				}
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The last non-empty line of a turn's stderr file, without terminal colors. */
+function lastStderrLine(path: string): string | undefined {
+	let fd: number;
+	try {
+		fd = openSync(path, "r");
+	} catch {
+		return undefined;
+	}
+	try {
+		const tail = Buffer.alloc(4096);
+		const size = fstatSync(fd).size;
+		const read = readSync(
+			fd,
+			tail,
+			0,
+			tail.length,
+			Math.max(0, size - tail.length),
+		);
+		return tail
+			.subarray(0, read)
+			.toString("utf8")
+			.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
+			.split(/\r?\n/)
+			.map((line) => line.trim())
+			.filter(Boolean)
+			.pop()
+			?.slice(0, 300);
+	} finally {
+		closeSync(fd);
+	}
+}
+
+/**
+ * Names why a `claude -p` process ended without a result line, from its exit
+ * status and last stderr line. The kind says whether running it again can help.
+ */
+function claudeExitFailure(
+	exit: ClaudeExit | undefined,
+	stderr: string | undefined,
+) {
+	const status = !exit
+		? "exit status unknown"
+		: exit.signal
+			? `signal ${exit.signal}`
+			: `exit code ${exit.code}`;
+	const [cause, kind] =
+		/heap out of memory|out of memory|ENOMEM|allocation failed/i.test(
+			stderr ?? "",
+		)
+			? ["ran out of memory", "transient"]
+			: /prompt is too long|context (?:window|length)|maximum context|exceeds? the context/i.test(
+						stderr ?? "",
+				  )
+				? ["context exhausted", "invalid"]
+				: exit?.signal === "SIGKILL" || exit?.code === 137
+					? [
+							"killed with SIGKILL, usually by the system for memory",
+							"transient",
+						]
+					: exit?.signal
+						? [`stopped by ${exit.signal}`, "transient"]
+						: exit && exit.code !== 0
+							? ["Claude Code crashed", "fatal"]
+							: exit
+								? ["Claude Code ended without writing a result", "fatal"]
+								: ["the process ended unobserved", "fatal"];
+	return agentFailure(
+		Object.assign(
+			new Error(
+				`Claude exited without a result: ${cause} (${status}); last stderr: ${stderr ?? "none"}`,
+			),
+			{ kind },
+		),
+		"turn",
+	);
 }
 
 function alive(pid: number) {
@@ -186,6 +283,11 @@ function claudeSession(
 				pid: number;
 				output: string;
 				offset: number;
+				stderr: string;
+				stderrOffset: number;
+				exitFile: string;
+				/** Started by an earlier observer: this one cannot see how it exited. */
+				recovered: boolean;
 				buffer: string;
 				initialized: boolean;
 				interrupted: boolean;
@@ -256,12 +358,15 @@ function claudeSession(
 				: [];
 		for (const part of content) {
 			if (!isObject(part)) continue;
+			// A recovered turn's text is replayed from its output file; it is
+			// the final answer only if the result line follows.
 			if (message.type === "assistant" && part.type === "text")
 				events.push({
 					type: "message",
 					turnId,
 					role: "assistant",
 					text: String(part.text),
+					...(turn.recovered && { phase: "commentary" }),
 				});
 			if (message.type === "assistant" && part.type === "tool_use")
 				events.push({
@@ -281,6 +386,17 @@ function claudeSession(
 				});
 		}
 		if (message.type !== "result") return;
+		if (
+			turn.recovered &&
+			message.subtype === "success" &&
+			typeof message.result === "string"
+		)
+			events.push({
+				type: "message",
+				turnId,
+				role: "assistant",
+				text: message.result,
+			});
 		if (isObject(message.usage))
 			events.push({
 				type: "usage",
@@ -319,13 +435,35 @@ function claudeSession(
 		const lines = turn.buffer.split("\n");
 		turn.buffer = lines.pop()!;
 		for (const text of lines) if (active === turn) line(turn, text);
+		forwardStderr(turn);
+	};
+	const forwardStderr = (turn: NonNullable<typeof active>) => {
+		const receive = context.options.onStderr;
+		if (!receive) return;
+		let fd: number;
+		try {
+			fd = openSync(turn.stderr, "r");
+		} catch {
+			return;
+		}
+		try {
+			const chunk = Buffer.alloc(64 * 1024);
+			for (;;) {
+				const size = readSync(fd, chunk, 0, chunk.length, turn.stderrOffset);
+				if (!size) break;
+				turn.stderrOffset += size;
+				receive(Buffer.from(chunk.subarray(0, size)));
+			}
+		} finally {
+			closeSync(fd);
+		}
 	};
 	const signal = (turn: NonNullable<typeof active>, value: NodeJS.Signals) => {
 		try {
 			process.kill(process.platform === "win32" ? turn.pid : -turn.pid, value);
 		} catch {}
 	};
-	const watch = (marker: string, pid: number) => {
+	const watch = (marker: string, pid: number, recovered = false) => {
 		const base = turnFile(marker);
 		const turnId = `${sessionId}:${base.slice(-32)}`;
 		if (active?.turnId === turnId) return active;
@@ -334,6 +472,10 @@ function claudeSession(
 			pid,
 			output: `${base}.jsonl`,
 			offset: 0,
+			stderr: `${base}.stderr`,
+			stderrOffset: 0,
+			exitFile: `${base}.exit`,
+			recovered,
 			buffer: "",
 			initialized: false,
 			interrupted: false,
@@ -342,19 +484,26 @@ function claudeSession(
 				const running = alive(pid);
 				read(turn);
 				if (active !== turn || running) return;
+				const exit = readExit(turn.exitFile);
 				end(
 					turn,
 					turn.interrupted
 						? { type: "turn_terminal", turnId, status: "interrupted" }
-						: {
-								type: "turn_terminal",
-								turnId,
-								status: "failed",
-								failure: agentFailure(
-									new Error("Claude exited without a result"),
-									"turn",
-								),
-							},
+						: turn.recovered && !exit
+							? // A runner restart stops or loses the process; its session
+								// history survives, so the caller can continue it.
+								{
+									type: "turn_terminal",
+									turnId,
+									status: "interrupted",
+									recovered: true,
+								}
+							: {
+									type: "turn_terminal",
+									turnId,
+									status: "failed",
+									failure: claudeExitFailure(exit, lastStderrLine(turn.stderr)),
+								},
 				);
 			}, context.pollMs),
 		};
@@ -376,6 +525,15 @@ function claudeSession(
 			const base = turnFile(marker);
 			// Exclusive create: the file exists only if this marker was handed to a process.
 			const output = openSync(`${base}.jsonl`, "wx", 0o600);
+			// A file, not a pipe: the process outlives the runner, and its last
+			// stderr line names the cause when it ends without a result.
+			let stderr: number;
+			try {
+				stderr = openSync(`${base}.stderr`, "w", 0o600);
+			} catch (error) {
+				closeSync(output);
+				throw error;
+			}
 			const started = !!claudeTranscript(
 				sessionId,
 				claudeConfigDirectory(context.env, open.cwd),
@@ -404,23 +562,26 @@ function claudeSession(
 							...context.options.turnEnv?.(),
 						},
 						detached: process.platform !== "win32",
-						stdio: [
-							"pipe",
-							output,
-							context.options.onStderr ? "pipe" : "ignore",
-						],
+						stdio: ["pipe", output, stderr],
 					},
 				);
 				child.on("error", () => {});
-				child.stderr?.on("data", (chunk: Buffer) =>
-					context.options.onStderr?.(chunk),
-				);
+				// Node reaps the child in the same callback, so the exit record is
+				// written before the poller can see the process gone.
+				child.on("exit", (code, signal) => {
+					try {
+						writeFileSync(`${base}.exit`, JSON.stringify({ code, signal }), {
+							mode: 0o600,
+						});
+					} catch {}
+				});
 				child.stdin!.on("error", () => {});
 				child.stdin!.end(text);
 				child.unref();
 				pid = child.pid;
 			} finally {
 				closeSync(output);
+				closeSync(stderr);
 			}
 			if (!pid) throw new Error("Claude Code did not start");
 			writeFileSync(`${base}.pid`, String(pid), { mode: 0o600 });
@@ -461,7 +622,8 @@ function claudeSession(
 			}
 			if (!Number.isSafeInteger(pid) || pid <= 1 || (!output && !alive(pid)))
 				return "unknown";
-			if (!finished.has(`${sessionId}:${base.slice(-32)}`)) watch(marker, pid);
+			if (!finished.has(`${sessionId}:${base.slice(-32)}`))
+				watch(marker, pid, true);
 			return "delivered";
 		},
 		snapshot: () => structuredClone(snapshot),

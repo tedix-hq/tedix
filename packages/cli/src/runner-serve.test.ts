@@ -2758,7 +2758,11 @@ describe("push conflict recovery", () => {
 describe("push recovery when the final result is missing", () => {
 	it.each([
 		{ message: "Error: Codex app-server closed", lands: true },
-		{ message: "Claude exited without a result", lands: false },
+		{
+			message:
+				"Claude exited without a result: killed with SIGKILL, usually by the system for memory (signal SIGKILL); last stderr: none",
+			lands: false,
+		},
 	])(
 		"checks main after one push for '$message'",
 		async ({ message, lands }) => {
