@@ -556,19 +556,13 @@ function normalizeAppMetadataBooleans(metadata: AppMetadata): AppMetadata {
 export function getAppMetadataJson(app: {
 	metadata?: unknown;
 }): AppMetadata | null {
-	if (!app.metadata) return null;
-
-	try {
-		// Drizzle mode: "json" auto-deserializes; handle legacy string case defensively
-		const metadata =
-			typeof app.metadata === "string"
-				? (JSON.parse(app.metadata) as AppMetadata)
-				: (app.metadata as AppMetadata);
-		if (!metadata) return null;
-		return normalizeAppMetadataBooleans(metadata);
-	} catch {
+	if (
+		!app.metadata ||
+		typeof app.metadata !== "object" ||
+		Array.isArray(app.metadata)
+	)
 		return null;
-	}
+	return normalizeAppMetadataBooleans(app.metadata as AppMetadata);
 }
 
 /**

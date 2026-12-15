@@ -984,11 +984,8 @@ async function simulateAdapterScope(
  * Two things make this honest rather than approximate:
  *
  *  - The mcpConfig is read the way the EDGE reads it —
- *    `normalizeAppMetadata(getAppMetadataJson(app))` — not raw off the column.
- *    `getAppMetadataJson` parses metadata that was stored as a JSON string, and
- *    `normalizeAppMetadata` normalizes mcpConfig; reading the raw column would
- *    silently disagree with enforcement for exactly the legacy rows that most
- *    need explaining.
+ *    `normalizeAppMetadata(getAppMetadataJson(app))` — not raw off the column,
+ *    so defaults filled at read time match enforcement.
  *  - No options object is passed, matching both edge call sites. `tools/list`
  *    passes none and `tools/call` passes `fallbackOnAuthenticatedAuthMode:
  *    false`, and the flag is tested with `=== true`, so the two resolve

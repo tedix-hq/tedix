@@ -335,28 +335,6 @@ function retentionCleanupSteps(
 			},
 		},
 		{
-			id: "catalog-autosync-backfill",
-			run: async () => {
-				try {
-					const { backfillCatalogBaseAppAutoSync } =
-						await import("@tedix/db/queries/catalog/create-base-app");
-					const autoSyncBackfilled = await backfillCatalogBaseAppAutoSync(db, {
-						limit: 10_000,
-					});
-					if (autoSyncBackfilled > 0) {
-						console.log(
-							`[Scheduled] Backfilled autoSync=true on ${autoSyncBackfilled} catalog base app(s)`,
-						);
-					}
-				} catch (autoSyncBackfillError) {
-					console.warn(
-						`[Scheduled] Catalog base autoSync backfill failed:`,
-						safeExceptionTopology(autoSyncBackfillError),
-					);
-				}
-			},
-		},
-		{
 			id: "health-history",
 			run: async () => ({
 				healthHistoryDeleted: await (

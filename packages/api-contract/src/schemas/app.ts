@@ -947,8 +947,6 @@ export const BlogConfigSchema = z.object({
 	sitemapEnabled: z.boolean().optional(),
 	rssEnabled: z.boolean().optional(),
 	privacyBannerEnabled: z.boolean().optional(),
-	/** Content-language hint for generated posts. Prefer defaultLocale for routing. */
-	language: z.string().optional(),
 	/** Author URL for schema markup and generated content attribution. */
 	authorUrl: z.string().optional(),
 	imageGeneration: BlogImageGenerationSchema.optional(),

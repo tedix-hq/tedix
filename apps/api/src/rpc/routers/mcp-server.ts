@@ -805,10 +805,7 @@ function groupToolByScopes(
 }
 
 function readMcpConfig(app: App): Record<string, unknown> | undefined {
-	// Read metadata the way the edge does. `getAppMetadataJson` parses rows whose
-	// metadata was stored as a JSON string; a raw column read yields `undefined`
-	// mcpConfig for exactly those legacy rows, which would silently downgrade
-	// their preview to the no-config answer.
+	// Read metadata the way the edge does, so the preview matches enforcement.
 	const metadata = normalizeAppMetadata(getAppMetadataJson(app));
 	return (metadata?.mcpConfig ?? undefined) as
 		| Record<string, unknown>

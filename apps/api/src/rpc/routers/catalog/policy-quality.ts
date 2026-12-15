@@ -646,17 +646,7 @@ export function syncLogSourceLabel(
 	const detailSource = detailRecord.source;
 	return typeof detailSource === "string" && detailSource.trim()
 		? detailSource.trim()
-		: legacySyncFeedLabel(detailRecord);
-}
-
-function legacySyncFeedLabel(details: Record<string, unknown>): string | null {
-	const files = details.filesProcessed;
-	if (!Array.isArray(files)) return null;
-	const marker = files.find(
-		(file): file is string =>
-			typeof file === "string" && file.endsWith("-live"),
-	);
-	return marker ? marker.slice(0, -5) : null;
+		: null;
 }
 
 export function calculateCatalogQuality(

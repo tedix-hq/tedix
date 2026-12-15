@@ -40,7 +40,6 @@ function normalizeBlogConfig(
 	blogConfig: Record<string, unknown>,
 ): Record<string, unknown> {
 	const next = { ...blogConfig };
-	delete next.language;
 	if (typeof next.enabled !== "boolean") next.enabled = false;
 
 	const imageGeneration = next.imageGeneration;

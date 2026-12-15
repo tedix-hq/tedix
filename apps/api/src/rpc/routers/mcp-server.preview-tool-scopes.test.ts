@@ -26,8 +26,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
-	// `getAppMetadataJson` stays REAL: the legacy JSON-string metadata path it
-	// implements is part of what this endpoint has to read correctly.
+	// `getAppMetadataJson` stays real: it is how this endpoint reads metadata.
 	return {
 		...actual,
 		getAppById: mocks.getAppById,
@@ -265,17 +264,6 @@ describe("previewToolScopes reports enforced scopes", () => {
 		expect(result.granularToolScopes).toEqual({
 			list_invoices: ["mcp:list.invoices"],
 		});
-	});
-
-	it("reads mcpConfig off metadata stored as a legacy JSON string", async () => {
-		// A raw column read yields `undefined` mcpConfig for these rows, which
-		// would silently downgrade the answer to the no-config one (`[]` here).
-		const mcpConfig = { enforcePolicies: true };
-		stubApp(JSON.stringify({ mcpConfig }), [{ toolId: "app_create" }]);
-
-		const result = await makeClient().previewToolScopes({ appId: APP_ID });
-
-		expect(result.toolScopes).toEqual({ app_create: ["mcp:app.create"] });
 	});
 
 	it("splits a wildcard-public app between unenforced and destructive tools", async () => {

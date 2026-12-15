@@ -4,7 +4,7 @@
  */
 
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { apps as schemaApps } from "../../schema/apps";
 import { coreTable } from "../../core-store/client";
 import { generateSlug, getCatalogAppById } from "./get-app";
@@ -24,48 +24,6 @@ import {
 // =============================================================================
 // CREATE BASE APP FROM CATALOG (catalog → new platform base app + sync tools)
 // =============================================================================
-
-export async function backfillCatalogBaseAppAutoSync(
-	db: Database,
-	options: { limit?: number } = {},
-): Promise<number> {
-	const limit = Math.min(Math.max(options.limit ?? 500, 1), 10_000);
-	const apps = coreTable(db, schemaApps);
-	const rows = await db
-		.select()
-		.from(apps)
-		.where(and(isNull(apps.sourceAppId), sql`${apps.catalogAppId} IS NOT NULL`))
-		.limit(limit);
-
-	let updated = 0;
-	const now = new Date().toISOString();
-	for (const app of rows) {
-		const metadata =
-			typeof app.metadata === "object" && app.metadata !== null
-				? (app.metadata as Record<string, unknown>)
-				: {};
-		const mcpConfig =
-			typeof metadata.mcpConfig === "object" && metadata.mcpConfig !== null
-				? (metadata.mcpConfig as Record<string, unknown>)
-				: {};
-		if (typeof mcpConfig.autoSync === "boolean") continue;
-		await db
-			.update(apps)
-			.set({
-				metadata: {
-					...metadata,
-					mcpConfig: {
-						...mcpConfig,
-						autoSync: true,
-					},
-				},
-				updatedAt: now,
-			})
-			.where(eq(apps.id, app.id));
-		updated++;
-	}
-	return updated;
-}
 
 export interface CreateBaseAppFromCatalogOptions {
 	tenantMcpEndpointRequired?: boolean;
