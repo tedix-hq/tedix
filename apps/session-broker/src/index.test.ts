@@ -7,11 +7,11 @@ import {
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BrokerEnv } from "./env";
 import brokerWorker from "./index";
+import type { SessionIntentOwner } from "./intent-owner";
 import type {
 	RotateSessionInput,
-	SessionIntentOwner,
 	SessionRotationOwner,
-} from "./index";
+} from "./rotation-owner";
 
 type IntentStub = DurableObjectStub<SessionIntentOwner>;
 type FetchImpl = (

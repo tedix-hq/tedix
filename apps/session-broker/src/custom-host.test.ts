@@ -1,7 +1,7 @@
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { OsSessionBroker } from "./index";
+import { OsSessionBroker } from "./surface-brokers";
 import type { BrokerEnv } from "./env";
 
 const customHost = { organizationId: "org-acme", tenantId: "T-acme" };

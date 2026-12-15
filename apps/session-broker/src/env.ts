@@ -1,4 +1,4 @@
-import type { SessionRotationOwner } from "./index";
+import type { SessionRotationOwner } from "./rotation-owner";
 import type { SessionIntentOwner } from "./intent-owner";
 
 /**
