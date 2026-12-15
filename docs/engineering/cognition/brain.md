@@ -93,6 +93,12 @@ projection into profiles `org-<orgId>` and `org-<orgId>-tedi-<tediId>`.
   Projection runs only when Providers admits Tedix's Workers AI route, residency
   is unrestricted, and Tedix credits are on. The binding cannot use an
   organization-owned key or alternate route; policy-read failures skip projection.
+  Each call is also admitted as a Tedix-account retrieval call
+  (`agent_memory_index`): credits are reserved and caps and residency enforced
+  before content is sent, the execution is recorded against the organization
+  with payer `tedix`, and estimated usage settles it (the service reports none,
+  so it is unpriced until a governed rate exists). A refusal skips projection;
+  a call that never started returns its reserved credits.
 - The Workers API `recall()` always synthesizes an answer and has no
   retrieval-only mode. Callers that need only fact IDs skip it; canonical D1
   lexical, graph, temporal, and static facts remain available without model

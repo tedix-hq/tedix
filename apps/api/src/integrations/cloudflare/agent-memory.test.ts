@@ -6,11 +6,22 @@ import {
 } from "./agent-memory";
 
 const FACT_A = "11111111-1111-4111-8111-111111111111";
+const receipt = {
+	organizationId: "org-1",
+	surface: "agent_memory_index",
+	model: "cloudflare/agent-memory",
+	payer: "tedix",
+	executionId: "execution-1",
+	billingReservationId: "reservation-1",
+	ownKey: null,
+};
 const mocks = vi.hoisted(() => ({
-	admission: vi.fn(async () => true),
+	admission: vi.fn(),
+	settle: vi.fn(async () => undefined),
 }));
 vi.mock("../../services/managed-agent-memory-admission", () => ({
-	managedAgentMemoryInferenceAllowed: mocks.admission,
+	admitManagedAgentMemoryInference: mocks.admission,
+	settleManagedAgentMemoryInference: mocks.settle,
 }));
 
 function namespace() {
@@ -42,7 +53,8 @@ function namespace() {
 }
 
 beforeEach(() => {
-	mocks.admission.mockResolvedValue(true);
+	mocks.admission.mockReset().mockResolvedValue(receipt);
+	mocks.settle.mockClear();
 });
 
 describe("Agent Memory canonical projection", () => {
@@ -57,7 +69,11 @@ describe("Agent Memory canonical projection", () => {
 				factType: "fact",
 				confidence: 0.9,
 			});
-			expect(mocks.admission).toHaveBeenCalledWith("org-1");
+			expect(mocks.admission).toHaveBeenCalledWith("org-1", expect.any(Number));
+			expect(mocks.settle).toHaveBeenCalledWith(
+				receipt,
+				expect.objectContaining({ sent: true }),
+			);
 			expect(mock.getProfile).toHaveBeenCalledWith("org-org-1");
 			expect(mock.profiles.get("org-org-1")?.remember).toHaveBeenCalled();
 			expect(log).toHaveBeenCalledWith(
@@ -66,6 +82,8 @@ describe("Agent Memory canonical projection", () => {
 					organizationId: "org-1",
 					provider: "workers-ai",
 					payer: "tedix",
+					executionId: "execution-1",
+					billingReservationId: "reservation-1",
 				}),
 			);
 		} finally {
@@ -74,7 +92,7 @@ describe("Agent Memory canonical projection", () => {
 	});
 
 	it("skips indexing when the managed route is barred", async () => {
-		mocks.admission.mockResolvedValue(false);
+		mocks.admission.mockResolvedValue(null);
 		const mock = namespace();
 		const log = vi.spyOn(console, "info").mockImplementation(() => {});
 		try {
@@ -86,6 +104,7 @@ describe("Agent Memory canonical projection", () => {
 				confidence: 0.9,
 			});
 			expect(mock.getProfile).not.toHaveBeenCalled();
+			expect(mocks.settle).not.toHaveBeenCalled();
 			expect(log).toHaveBeenCalledWith(
 				"[agent-memory.projection] skipped",
 				expect.objectContaining({ reason: "inference_not_admitted" }),

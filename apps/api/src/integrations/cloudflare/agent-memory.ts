@@ -1,4 +1,5 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import type { RetrievalAdmission } from "../../services/retrieval-model-admission";
 
 const MAX_CONTENT_BYTES = 32_000;
 const FACT_SESSION_PREFIX = "fact:";
@@ -119,10 +120,17 @@ export async function projectCanonicalMemory(
 ): Promise<void> {
 	const startedAt = Date.now();
 	let stage: AgentMemoryFailureStage = "get_profile";
+	let sent = false;
+	let admitted: RetrievalAdmission | null | undefined;
+	const content = projectionContent(fact);
+	const admission =
+		await import("../../services/managed-agent-memory-admission");
 	try {
-		const { managedAgentMemoryInferenceAllowed } =
-			await import("../../services/managed-agent-memory-admission");
-		if (!(await managedAgentMemoryInferenceAllowed(fact.orgId))) {
+		admitted = await admission.admitManagedAgentMemoryInference(
+			fact.orgId,
+			content.length,
+		);
+		if (!admitted) {
 			console.info("[agent-memory.projection] skipped", {
 				profileName,
 				reason: "inference_not_admitted",
@@ -137,19 +145,38 @@ export async function projectCanonicalMemory(
 			stage = "delete_session";
 			await profile.deleteSession(sessionId);
 			stage = "remember";
-			await profile.remember({ content: projectionContent(fact), sessionId });
+			sent = true;
+			await profile.remember({ content, sessionId });
 		});
 		console.log("[agent-memory.projection] complete", {
 			factId: fact.factId,
 			organizationId: fact.orgId,
 			profileName,
 			provider: "workers-ai",
-			payer: "tedix",
+			payer: admitted.payer,
+			executionId: admitted.executionId,
+			billingReservationId: admitted.billingReservationId,
 			totalMs: Date.now() - startedAt,
 		});
 	} catch (error) {
 		logAgentMemoryFailure("projection", stage, error, Date.now() - startedAt);
 		throw error;
+	} finally {
+		if (admitted) {
+			await admission
+				.settleManagedAgentMemoryInference(admitted, {
+					sent,
+					characters: content.length,
+					callDurationMs: Date.now() - startedAt,
+				})
+				.catch((error: unknown) => {
+					console.error("[agent-memory.projection] usage record failed", {
+						organizationId: fact.orgId,
+						executionId: admitted?.executionId,
+						exception: safeExceptionTopology(error),
+					});
+				});
+		}
 	}
 }
 

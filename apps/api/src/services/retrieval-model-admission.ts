@@ -27,7 +27,8 @@ export type RetrievalSurface =
 	| "content_search"
 	| "cms_ai_search_index"
 	| "cms_ai_search_query"
-	| "memory_rerank";
+	| "memory_rerank"
+	| "agent_memory_index";
 
 export type RetrievalAdmissionEnv = Parameters<typeof reserveKernelBilling>[0] &
 	Parameters<typeof createProviderUsagePricer>[0] & {
@@ -85,6 +86,8 @@ export async function admitRetrievalCall(
 		surface: RetrievalSurface;
 		model: string;
 		inputTokens: number;
+		/** Tokens the model is expected to write; defaults to one. */
+		outputTokens?: number;
 		tedixAccountOnly: boolean;
 	},
 ): Promise<RetrievalAdmission> {
@@ -109,7 +112,10 @@ export async function admitRetrievalCall(
 			deployment: null,
 		}),
 		body: null,
-		tokenEstimates: { input: Math.max(1, input.inputTokens), output: 1 },
+		tokenEstimates: {
+			input: Math.max(1, input.inputTokens),
+			output: Math.max(1, input.outputTokens ?? 1),
+		},
 		tedixAccountOnly: input.tedixAccountOnly,
 	});
 	const routed = kernelRegionalExecution(admitted);
@@ -186,7 +192,12 @@ export async function recordRetrievalUsage(
 	db: DbClient,
 	env: RetrievalAdmissionEnv & Parameters<typeof walletRpc>[0],
 	admission: RetrievalAdmission,
-	usage: { sent: boolean; inputTokens: number | null; callDurationMs?: number },
+	usage: {
+		sent: boolean;
+		inputTokens: number | null;
+		outputTokens?: number;
+		callDurationMs?: number;
+	},
 ): Promise<void> {
 	if (!admission.executionId) return;
 	// Only an execution admission recorded for this organization and model
@@ -225,7 +236,7 @@ export async function recordRetrievalUsage(
 				organizationId: admission.organizationId,
 				executionId: admission.executionId,
 				inputTokens: usage.inputTokens ?? 0,
-				outputTokens: 0,
+				outputTokens: usage.outputTokens ?? 0,
 				callDurationMs: usage.callDurationMs,
 			},
 		});
@@ -235,7 +246,7 @@ export async function recordRetrievalUsage(
 	const referenceAccount = env.AI_GATEWAY_ACCOUNT_ID?.trim();
 	const tokens = {
 		inputTokens: usage.inputTokens ?? 0,
-		outputTokens: 0,
+		outputTokens: usage.outputTokens ?? 0,
 		cacheReadTokens: 0,
 		cacheWriteTokens: 0,
 	};
@@ -272,10 +283,10 @@ export async function recordRetrievalUsage(
 		sessionType: "kernel",
 		source: `retrieval:${admission.surface}`,
 		inputTokens: tokens.inputTokens,
-		outputTokens: 0,
+		outputTokens: tokens.outputTokens,
 		cacheReadTokens: 0,
 		cacheWriteTokens: 0,
-		totalTokens: tokens.inputTokens,
+		totalTokens: tokens.inputTokens + tokens.outputTokens,
 		estimatedCostUsd: price.costUsd,
 		callDurationMs: usage.callDurationMs ?? null,
 		rateVersionId: price.rateVersionId,
