@@ -140,7 +140,7 @@ const [
 		}),
 	),
 	inspectCloudflareConfigImagesBinding(RUNTIME_CONFIG),
-	read("apps/cms-runtime/src/cms-site-fetch.ts"),
+	read("apps/cms-runtime/src/cms-tenant-assets.ts"),
 	read("apps/cms-runtime/src/env.ts"),
 	read("apps/cms-runtime/src/tenant-media.ts"),
 	read("docs/engineering/emdash/cms.md"),
@@ -204,7 +204,7 @@ const checks: Check[] = [
 			(runtimeDeclaresImagesBinding &&
 				runtimeTypesImagesBinding &&
 				runtimeInterceptsImageRoute),
-		detail: `cloudflare-binding requires cms-runtime to declare a native IMAGES binding on itself in every deployable scope and intercept /_image transform requests before Worker Loader dispatch (see imageTransformResponse() in apps/cms-runtime/src/cms-site-fetch.ts) — the binding cannot be forwarded into the dispatched tenant isolate.${describeBindingScopes(RUNTIME_CONFIG, runtimeImages)}`,
+		detail: `cloudflare-binding requires cms-runtime to declare a native IMAGES binding on itself in every deployable scope and intercept /_image transform requests before Worker Loader dispatch (see imageTransformResponse() in apps/cms-runtime/src/cms-tenant-assets.ts) — the binding cannot be forwarded into the dispatched tenant isolate.${describeBindingScopes(RUNTIME_CONFIG, runtimeImages)}`,
 	},
 	{
 		name: "tenant starters do not declare an images binding",

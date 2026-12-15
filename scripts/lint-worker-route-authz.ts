@@ -315,7 +315,13 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 	},
 	{
 		app: "apps/cms-runtime",
-		pathnameFiles: ["apps/cms-runtime/src/cms-site-fetch.ts"],
+		pathnameFiles: [
+			"apps/cms-runtime/src/cms-site-fetch.ts",
+			"apps/cms-runtime/src/cms-origin-redirect.ts",
+			"apps/cms-runtime/src/cms-site-admin-routes.ts",
+			"apps/cms-runtime/src/cms-tenant-assets.ts",
+			"apps/cms-runtime/src/cms-tenant-dispatch.ts",
+		],
 		guards: {
 			"\\bserveThemePreview\\s*\\(":
 				"Self-guarding candidate preview verifies the HMAC, token/candidate expiry, tenant, immutable site ID and current restore epoch before loading any candidate modules or assets.",

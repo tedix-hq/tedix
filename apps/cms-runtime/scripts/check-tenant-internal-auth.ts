@@ -19,7 +19,7 @@ import {
 
 const repoRoot = new URL("../../..", import.meta.url).pathname;
 const runtimeSource = readFileSync(
-	join(repoRoot, "apps/cms-runtime/src/cms-site-fetch.ts"),
+	join(repoRoot, "apps/cms-runtime/src/cms-tenant-dispatch.ts"),
 	"utf8",
 );
 const entrypointSource = readFileSync(
