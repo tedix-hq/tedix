@@ -13,7 +13,7 @@ export const honoApp = new Hono<{
 	Bindings: CloudflareEnv & { debugTedixHost?: string };
 }>();
 
-installHonoErrorHandlers(honoApp, { service: "mcp" });
+installHonoErrorHandlers(honoApp, { service: "mcp", markUnmatchedRoute: true });
 
 honoApp.use("*", async (c, next) => {
 	const origins = getCorsOrigins(c.env);

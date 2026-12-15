@@ -2,6 +2,10 @@ import type { Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { logger } from "hono/logger";
+import {
+	markUnmatchedRoute,
+	takeUnmatchedRoute,
+} from "@tedix/worker-kit/errors";
 import { correlatedErrorResponse } from "@tedix/worker-kit/request-correlation";
 import { correlatedServiceRequest } from "../service-principal";
 import { getApiDiscoveryLinkHeader } from "../api-discovery";
@@ -28,17 +32,27 @@ export function registerCorsAndLimits(app: Hono<{ Bindings: CloudflareEnv }>) {
 		c.header("X-Tedix-Trace-Id", traceId);
 		await next();
 		c.res = await correlatedErrorResponse(c.res, traceId);
-		if (c.res.status >= 400)
+		if (c.res.status < 400) return;
+		const fields = {
+			traceId,
+			method: c.req.method,
+			// Share links carry a secret in the path itself.
+			path: c.req.path.replace(
+				/^\/os-shared\/[\w-]{43}\/?$/,
+				"/os-shared/:token",
+			),
+			httpStatus: c.res.status,
+		};
+		// Scanner probes (/.env, /@vite/client) hit no route; keep them out of error searches.
+		if (takeUnmatchedRoute(c.res))
+			console.debug("[API] unmatched route", {
+				event: "tedix.api.unmatched_route",
+				...fields,
+			});
+		else
 			console.warn("[API] request failed", {
 				event: "tedix.api.error",
-				traceId,
-				method: c.req.method,
-				// Share links carry a secret in the path itself.
-				path: c.req.path.replace(
-					/^\/os-shared\/[\w-]{43}\/?$/,
-					"/os-shared/:token",
-				),
-				httpStatus: c.res.status,
+				...fields,
 			});
 	});
 
@@ -62,9 +76,9 @@ export function registerCorsAndLimits(app: Hono<{ Bindings: CloudflareEnv }>) {
 	});
 
 	// Custom 404 handler
-	app.notFound((c) => {
-		return c.json({ error: "Not Found", path: c.req.path }, 404);
-	});
+	app.notFound((c) =>
+		markUnmatchedRoute(c.json({ error: "Not Found", path: c.req.path }, 404)),
+	);
 
 	// Logger middleware (request/response logging)
 	app.use(

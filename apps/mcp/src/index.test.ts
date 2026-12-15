@@ -102,6 +102,34 @@ it("logs the route and tool for a rejected MCP call without exposing its inputs"
 	}
 });
 
+it("logs a scanner probe to an unmatched path at debug, not as an MCP error", async () => {
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+	try {
+		const response = await worker.fetch(
+			new Request("https://mcp.example.test/robots.txt"),
+			createEnv({ MCP_URL: "https://mcp.example.test" }),
+			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+		);
+		expect(response.status).toBe(404);
+		expect(response.headers.has("X-Tedix-Unmatched-Route")).toBe(false);
+		expect(warn).not.toHaveBeenCalledWith(
+			"[MCP] request failed",
+			expect.anything(),
+		);
+		expect(debug).toHaveBeenCalledWith(
+			"[MCP] unmatched route",
+			expect.objectContaining({
+				event: "tedix.mcp.unmatched_route",
+				path: "/robots.txt",
+			}),
+		);
+	} finally {
+		warn.mockRestore();
+		debug.mockRestore();
+	}
+});
+
 it("delivers an internal tool-list change while the core store is unavailable", async () => {
 	const env = createEnv();
 	const subscription = new McpSubscriptionDurableObject(

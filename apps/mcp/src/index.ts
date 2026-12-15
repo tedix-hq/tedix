@@ -47,6 +47,7 @@ import {
 	isServiceBinding,
 	stripServiceBindingMarker,
 } from "@tedix/worker-kit/request-auth";
+import { takeUnmatchedRoute } from "@tedix/worker-kit/errors";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
@@ -292,7 +293,17 @@ async function fetchWithCorrelation(
 		!request.headers.has("Authorization") &&
 		!request.headers.has("X-API-Key") &&
 		!isServiceBinding(request.headers);
-	if (response.status >= 400 && !anonymousAuthChallenge) {
+	if (takeUnmatchedRoute(response)) {
+		// Scanner probes (/, /robots.txt, unknown /.well-known/ paths) hit no route.
+		console.debug("[MCP] unmatched route", {
+			event: "tedix.mcp.unmatched_route",
+			traceId: response.headers.get("X-Tedix-Trace-Id"),
+			httpStatus: response.status,
+			method,
+			path,
+		});
+		void mcpRequest?.body?.cancel().catch(() => {});
+	} else if (response.status >= 400 && !anonymousAuthChallenge) {
 		const fields = {
 			event: "tedix.mcp.error",
 			traceId: response.headers.get("X-Tedix-Trace-Id"),

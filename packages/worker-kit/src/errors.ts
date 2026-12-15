@@ -11,6 +11,22 @@ export interface JsonErrorEnvelope {
 export interface HonoErrorHandlerOptions {
 	service: string;
 	includeNotFoundPath?: boolean;
+	markUnmatchedRoute?: boolean;
+}
+
+const UNMATCHED_ROUTE_HEADER = "X-Tedix-Unmatched-Route";
+
+/** Tag a 404 that no route matched, so failure logging can skip scanner probes. */
+export function markUnmatchedRoute(response: Response): Response {
+	response.headers.set(UNMATCHED_ROUTE_HEADER, "1");
+	return response;
+}
+
+/** Read and remove the tag before the response leaves the Worker. */
+export function takeUnmatchedRoute(response: Response): boolean {
+	if (!response.headers.has(UNMATCHED_ROUTE_HEADER)) return false;
+	response.headers.delete(UNMATCHED_ROUTE_HEADER);
+	return true;
 }
 
 /** Install fail-closed JSON 404/500 handling on a top-level Hono Worker app. */
@@ -39,8 +55,8 @@ export function installHonoErrorHandlers<E extends Env>(
 		);
 	});
 
-	app.notFound((context) =>
-		context.json<JsonErrorEnvelope>(
+	app.notFound((context) => {
+		const response = context.json<JsonErrorEnvelope>(
 			{
 				error: "not_found",
 				message: "Not Found",
@@ -49,6 +65,7 @@ export function installHonoErrorHandlers<E extends Env>(
 					: { path: context.req.path }),
 			},
 			404,
-		),
-	);
+		);
+		return options.markUnmatchedRoute ? markUnmatchedRoute(response) : response;
+	});
 }
