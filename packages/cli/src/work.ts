@@ -626,6 +626,28 @@ export function nearestWorkVerbs(input: string, max = 3): string[] {
 	);
 }
 
+/** Flags that only one verb (or two) reads; any other verb would drop them. */
+function verbBoundFlags(work: WorkOptions) {
+	const flag = (flag: string, present: boolean, ...verbs: string[]) => ({
+		flag,
+		present,
+		verbs,
+	});
+	return [
+		flag("--readiness", work.readiness !== undefined, "list"),
+		flag("--changed-since", work.changedSince !== undefined, "list"),
+		flag("--changed-until", work.changedUntil !== undefined, "list"),
+		flag("--offset", work.offset !== undefined, "list"),
+		flag("--via", work.via !== undefined, "delegate"),
+		flag("--done", work.done !== undefined, "delegate"),
+		flag("--to", work.to !== undefined, "delegate", "handoff"),
+		flag("--no-deliver", !!work.noDeliver, "interaction-respond"),
+		flag("--renew-purpose", !!work.renewPurpose, "edit"),
+		flag("--task-deadline", work.taskDeadline !== undefined, "edit"),
+		flag("--contradicts", !!work.contradicts, "comment"),
+	];
+}
+
 /**
  * Dispatch `tedix work <verb> ...`. `args` is the verb plus its positional tail
  * (flags are already parsed into `ctx.work`). Returns a process exit code.
@@ -692,6 +714,15 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 		verb !== "rules"
 	)
 		throw new Error("--changes-from and --tool are only valid with work rules");
+	const misplaced = verbBoundFlags(ctx.work).find(
+		({ present, verbs }) => present && !verbs.includes(verb),
+	);
+	if (misplaced) {
+		const names = misplaced.verbs.map((name) => `work ${name}`);
+		throw new Error(
+			`${misplaced.flag} is only valid with ${names.join(" and ")}`,
+		);
+	}
 	if (ctx.work.lane && verb !== "start")
 		throw new Error(
 			"--session-run (alias --lane) is only valid with work start",

@@ -842,6 +842,22 @@ describe("canonical work lifecycle", () => {
 		);
 		expect(sources).toHaveLength(0);
 	});
+
+	test.each([
+		["find foo", { offset: "20" }, "--offset is only valid with work list"],
+		[`cancel ${ITEM}`, { noDeliver: true }, "--no-deliver is only valid with"],
+		[`show ${ITEM}`, { via: "chat" }, "--via is only valid with work delegate"],
+		[`show ${ITEM}`, { to: "x" }, "--to is only valid with work delegate"],
+		[`show ${ITEM}`, { contradicts: true }, "--contradicts is only valid"],
+		[`show ${ITEM}`, { taskDeadline: "x" }, "--task-deadline is only valid"],
+	])(
+		"rejects a flag the verb would ignore: %s",
+		async (args, work, message) => {
+			const { ctx, sources } = makeContext(work);
+			await expect(runWork(args, ctx)).rejects.toThrow(message);
+			expect(sources).toHaveLength(0);
+		},
+	);
 });
 
 describe("canonical board errors and credentials", () => {
