@@ -35,6 +35,15 @@ import {
 } from "./types";
 export const RECONCILE_INTERVAL_MS = 5 * 60_000;
 export const RENEW_BEFORE_MS = 60 * 60_000;
+const TIMEOUT_RETRY_MS = 30_000;
+const MAX_CONSECUTIVE_TIMEOUTS = 3;
+/** Timeouts so far in the current retry run, or null when lastError is not one. */
+export function consecutiveTimeouts(lastError: string | null) {
+	const match = lastError?.match(
+		/^Provider request timed out \((\d+) of \d+\)/,
+	);
+	return match ? Number(match[1]) : null;
+}
 function usesEventPayload(row: Subscription) {
 	return (
 		row.adapter === "mcp_events" ||
@@ -274,6 +283,41 @@ export async function recordSubscriptionFailure(
 	console.error(
 		`[provider-events] operation failed subscription=${row.id} adapter=${row.adapter} errorName=${errorName} code=${code} messageChars=${messageChars}`,
 	);
+	if (errorName === "TimeoutError" || code === "REQUEST_TIMEOUT") {
+		const timeouts = (consecutiveTimeouts(row.lastError) ?? 0) + 1;
+		if (timeouts < MAX_CONSECUTIVE_TIMEOUTS) {
+			// A transient timeout keeps the status and retries sooner with backoff.
+			await updateProviderEventSubscription(
+				context.db,
+				row.organizationId,
+				row.id,
+				{
+					lastError: `Provider request timed out (${timeouts} of ${MAX_CONSECUTIVE_TIMEOUTS}); retrying`,
+					nextReconcileAt: new Date(
+						Date.now() + TIMEOUT_RETRY_MS * 2 ** (timeouts - 1),
+					).toISOString(),
+					leaseUntil: null,
+				},
+				expectedLeaseUntil,
+			);
+			return;
+		}
+		await updateProviderEventSubscription(
+			context.db,
+			row.organizationId,
+			row.id,
+			{
+				status: "error",
+				lastError: `Provider request timed out ${timeouts} times in a row; check that the provider is reachable`,
+				nextReconcileAt: new Date(
+					Date.now() + RECONCILE_INTERVAL_MS,
+				).toISOString(),
+				leaseUntil: null,
+			},
+			expectedLeaseUntil,
+		);
+		return;
+	}
 	const message =
 		error instanceof Error &&
 		/^Provider request failed \(\d+\)$/.test(error.message)

@@ -68,6 +68,8 @@ import {
 	disableSubscription,
 	dispatchProviderEventDeliveries,
 	loadSubscription,
+	recordSubscriptionFailure,
+	RECONCILE_INTERVAL_MS,
 } from "./subscriptions";
 const id = "11111111-1111-4111-8111-111111111111";
 const context = {
@@ -251,6 +253,33 @@ describe("standing subscription lifecycle", () => {
 	});
 });
 describe("durable dispatch authority and retries", () => {
+	const timeout = () =>
+		Object.assign(new Error("Request timed out"), {
+			name: "SdkError",
+			code: "REQUEST_TIMEOUT",
+		});
+	it("keeps a subscription active after one timeout and errors after three in a row", async () => {
+		row = { ...row, adapter: "mcp_events" };
+		await recordSubscriptionFailure(context, row, timeout());
+		expect(row.status).toBe("active");
+		expect(Date.parse(row.nextReconcileAt)).toBeLessThan(
+			Date.now() + RECONCILE_INTERVAL_MS - 60_000,
+		);
+		await recordSubscriptionFailure(context, row, timeout());
+		expect(row.status).toBe("active");
+		await recordSubscriptionFailure(context, row, timeout());
+		expect(row.status).toBe("error");
+		expect(row.lastError).toMatch(/timed out/);
+	});
+	it("sets error at once for a permission failure", async () => {
+		await recordSubscriptionFailure(
+			context,
+			row,
+			Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
+		);
+		expect(row.status).toBe("error");
+		expect(row.lastError).toMatch(/permissions/);
+	});
 	it("discards revoked subscriptions and never emits revoked/missing credentials", async () => {
 		row.status = "disabled";
 		expect(await dispatchProviderEventDeliveries(context)).toBe(0);

@@ -18,6 +18,7 @@ import {
 	queueReconciliation,
 	dispatchProviderEventDeliveries,
 	recordSubscriptionFailure,
+	consecutiveTimeouts,
 	RECONCILE_INTERVAL_MS,
 	RENEW_BEFORE_MS,
 } from "../services/provider-events/subscriptions";
@@ -92,7 +93,7 @@ export async function maintainProviderEvents(
 					MCP_EVENTS_POLL_INTERVAL_MS,
 					MCP_EVENTS_RENEW_BEFORE_MS,
 				} = await import("../services/provider-events/mcp-events");
-				let clearError = false;
+				let clearError = consecutiveTimeouts(row.lastError) !== null;
 				let nextPollMs = MCP_EVENTS_POLL_INTERVAL_MS;
 				if (row.deliveryMode === "poll") {
 					const result = await pollMcpEvents(internal, row, token, leaseUntil);
