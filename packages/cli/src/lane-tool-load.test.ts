@@ -93,7 +93,7 @@ it("shares backoff across local runners, isolated by model, until expiry or a su
 		{ ...receipt, attemptId: "second" },
 		now + 29 * minute,
 	);
-	expect(backoffs(now + 58 * minute)?.get("example/one")).toBe(
+	expect(backoffs(now + 58 * minute)?.get("example/one")?.until).toBe(
 		now + 59 * minute,
 	);
 	expect(backoffs(now + 58 * minute)?.has("example/two")).toBe(false);

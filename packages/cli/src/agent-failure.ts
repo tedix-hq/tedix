@@ -11,7 +11,7 @@ const kinds = new Set<AgentFailureKind>([
 	"fatal",
 ]);
 
-function redactAgentMessage(message: string) {
+export function redactAgentMessage(message: string) {
 	return message
 		.replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
 		.replace(

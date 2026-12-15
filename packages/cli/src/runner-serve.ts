@@ -247,6 +247,7 @@ export class WorkRunner {
 			},
 			call: this.call,
 			admission: this.admission,
+			offers: this.offers,
 			running: this.running,
 			deps: this.deps,
 			leases: this.leases,
@@ -2393,7 +2394,7 @@ export class WorkRunner {
 			);
 			if (!checkout) return;
 			if (
-				!adopted &&
+				!savedResult &&
 				this.offers.routeBackoff(
 					routed.item,
 					routed.executor,

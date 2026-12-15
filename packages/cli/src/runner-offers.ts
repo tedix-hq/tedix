@@ -212,7 +212,7 @@ export class RunnerOffers {
 	}
 
 	routeBackoff(
-		item: DispatchItem,
+		item: Pick<DispatchItem, "id">,
 		executor: LocalExecutor,
 		model: string | undefined,
 		load?: Record<LocalExecutor, ToolLoad>,
@@ -220,9 +220,11 @@ export class RunnerOffers {
 		const byModel = load
 			? load[executor]?.routeBackoffs
 			: localRouteBackoffs(this.host.directory, Date.now()).get(executor);
-		const until = byModel?.get(model ?? null);
-		if (until === undefined || until <= Date.now()) return;
-		const reason = `${executor}${model ? ` / ${model}` : ""}: infrastructure backoff until ${new Date(until).toISOString()} after repeated infrastructure failures within 30 minutes`;
+		const backoff = byModel?.get(model ?? null);
+		if (!backoff || backoff.until <= Date.now()) return;
+		const reason =
+			`${executor}${model ? ` / ${model}` : ""}: infrastructure backoff until ${new Date(backoff.until).toISOString()} after repeated infrastructure failures within 30 minutes` +
+			(backoff.reason ? `; latest failure: ${backoff.reason}` : "");
 		this.host.log("route-backoff", item.id, `Skipped ${reason}`);
 		return reason;
 	}

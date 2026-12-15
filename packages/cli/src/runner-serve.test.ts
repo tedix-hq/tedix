@@ -1,3 +1,4 @@
+import { recordRouteResult } from "./lane-route-health";
 import { readExecutorBudgets } from "./lane-budget";
 import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
@@ -1118,6 +1119,75 @@ describe("dispatcher admission", () => {
 			await tick.catch(() => {});
 		}
 	});
+	it("keeps a restarted Attempt admitted while its configured route is in backoff", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		const id = item().id;
+		const attemptId = "fictional-left-attempt";
+		const session = "codex:left-session";
+		const model = "example/resume";
+		const routing = { executor: "codex", configuredModel: model };
+		const path = join(f.dir, `${id}-2.json`);
+		writeFileSync(
+			path,
+			JSON.stringify({
+				itemId: id,
+				version: 2,
+				phase: "running",
+				admissionState: "admitted",
+				attemptId,
+				session,
+				executorKey: "local-acme",
+				repo: f.dir,
+				routing,
+			}),
+		);
+		const now = Date.now();
+		for (const failedAttempt of ["prior-one", "prior-two"]) {
+			recordRouteResult(
+				f.dir,
+				{
+					itemId: id,
+					version: 2,
+					phase: "settled",
+					attemptId: failedAttempt,
+					outcome: "failed",
+					routing,
+					failure: {
+						source: "runner",
+						category: "runner_error",
+						step: "execution",
+					},
+					note: "The ACP turn lost its terminal result.",
+				},
+				now,
+			);
+		}
+		f.control.history.data = [
+			{
+				id: attemptId,
+				externalSessionKey: session,
+				runtimeState: "running",
+				expiresAt: new Date(now + 300_000).toISOString(),
+			},
+		];
+		f.control.releaseTurnsImmediately = true;
+		const runner = f.restart();
+		await runner.tick();
+		await runner.drain();
+		const events = readFileSync(join(f.dir, "dispatcher.log"), "utf8")
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		expect(events.map(({ event }) => event)).not.toContain("restart-resume");
+		expect(events.map(({ event }) => event)).not.toContain("routed");
+		expect(
+			events.find(({ event }) => event === "restart-resume-paused")?.reason,
+		).toContain("The ACP turn lost its terminal result.");
+		expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
+		expect(JSON.parse(readFileSync(path, "utf8")).attemptId).toBe(attemptId);
+	});
+
 	it.each(["running", "settled"] as const)(
 		"recovers saved commit proof during slow startup when the Attempt is %s",
 		async (state) => {

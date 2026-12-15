@@ -706,6 +706,18 @@ export class RunnerToolChoice {
 		const decider =
 			answer.decider ?? (answer.model.includes("jev") ? "Jev" : "Clef");
 		const { executor, settings } = target;
+		const model =
+			settings?.model ??
+			this.routeMenuChoice(
+				item,
+				executor,
+				undefined,
+				this.host.policy,
+				undefined,
+				load,
+			)?.model;
+		// A peer may have opened a backoff while Clef was answering.
+		if (this.host.offers.routeBackoff(item, executor, model)) return null;
 		const name = `${executorName(executor, this.host.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}`;
 		const likely =
 			answer.selectionConfidence ??

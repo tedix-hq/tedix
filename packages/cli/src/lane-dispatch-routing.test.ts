@@ -8,6 +8,7 @@ import {
 	ChooseWorkToolInputSchema,
 	ChooseWorkToolResultSchema,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
+import { recordRouteResult } from "./lane-route-health";
 import { runSessionProcess } from "./session-run";
 import { machineAdmission } from "./scheduler-admission";
 import { afterEach, expect, it } from "bun:test";
@@ -101,6 +102,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		missing: false,
 		history: [] as Record<string, unknown>[],
 		clefPick: undefined as LocalExecutor | undefined,
+		onChooseTool: undefined as (() => void) | undefined,
 		completeOnSettle: false,
 		attemptId: "44444444-4444-4444-8444-444444444444",
 		admittedSession: undefined as string | undefined,
@@ -288,6 +290,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					control.toolChoices.push(input);
 					// Without a configured pick Clef takes the first offered tool.
 					const executor = control.clefPick ?? input.tools[0]?.executor;
+					if (!input.shadow) control.onChooseTool?.();
 					const tool = input.tools.find((row) => row.executor === executor);
 					if (!tool) throw new Error("Configured tool was not offered to Clef");
 					// Within a tool Clef prefers the setting under the least pace pressure.
@@ -538,7 +541,47 @@ it("logs a route backoff at two infrastructure failures and retries the Work on 
 	expect(skips[0]?.reason).toContain(
 		"Skipped opencode / example/general: infrastructure backoff",
 	);
+	expect(skips[0]?.reason).toContain("Failed to execute statement");
 	expect(log.indexOf(skips[0])).toBeGreaterThan(log.indexOf(failures[1]));
+});
+
+it("discards Clef's pick when a peer records a backoff while Clef is answering", async () => {
+	const f = fixture();
+	f.control.clefPick = "opencode";
+	f.control.onChooseTool = () => {
+		const now = Date.now();
+		for (const attemptId of ["prior-one", "prior-two"]) {
+			recordRouteResult(
+				f.dir,
+				{
+					itemId: f.item.id,
+					version: f.item.version,
+					phase: "settled",
+					attemptId,
+					outcome: "failed",
+					routing: { executor: "opencode", configuredModel: "example/general" },
+					failure: {
+						source: "runner",
+						category: "runner_error",
+						step: "execution",
+					},
+				},
+				now,
+			);
+		}
+		f.control.clefPick = undefined;
+		f.control.onChooseTool = undefined;
+	};
+	const runner = f.create();
+	await runner.tick();
+	await runner.drain();
+	expect(f.item.metadata?.executor).toBe("any-local");
+	expect(f.control.launches).toHaveLength(0);
+	f.control.completeOnSettle = true;
+	await pass(runner);
+	expect(
+		f.control.launches.map((args) => args[args.indexOf("--executor") + 1]),
+	).toEqual(["codex"]);
 });
 
 it("admits a pinned OpenCode local model outside the menu only where it is offered", async () => {

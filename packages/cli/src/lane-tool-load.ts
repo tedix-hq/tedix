@@ -2,7 +2,11 @@ import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { agentTraits } from "./agent-traits";
 import { localExecutors, type LocalExecutor } from "./lane-routing";
-import { readRouteResults, routeBackoffs } from "./lane-route-health";
+import {
+	readRouteResults,
+	routeBackoffs,
+	type RouteBackoff,
+} from "./lane-route-health";
 
 export interface ProviderRecent {
 	attempts: number;
@@ -19,7 +23,7 @@ export interface ToolLoad {
 	picks: number;
 	providerPicks?: Record<string, number>;
 	providerRecent?: Record<string, ProviderRecent>;
-	routeBackoffs?: ReadonlyMap<string | null, number>;
+	routeBackoffs?: ReadonlyMap<string | null, RouteBackoff>;
 	recent: { finished: number; failed: number; total: number };
 }
 

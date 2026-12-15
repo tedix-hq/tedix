@@ -697,6 +697,11 @@ export async function selectProviderRoute(
 			return;
 		}
 	}
+	const backoff = runner.offers.routeBackoff(item, executor, selection.model);
+	if (backoff && !input.savedResult) {
+		laneState.preflightPaused = true;
+		return;
+	}
 	const routeState = JSON.stringify([
 		item.version,
 		selection.rule,
@@ -706,7 +711,7 @@ export async function selectProviderRoute(
 		selection.options,
 		runner.organizationPolicy?.revision,
 	]);
-	if (runner.routedSelections.get(item.id) !== routeState) {
+	if (!backoff && runner.routedSelections.get(item.id) !== routeState) {
 		runner.routedSelections.set(item.id, routeState);
 		runner.log(
 			"routed",

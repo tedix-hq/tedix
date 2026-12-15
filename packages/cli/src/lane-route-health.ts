@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { redactAgentMessage } from "./agent-failure";
 import type { Receipt } from "./lane-receipts";
 
 const WINDOW_MS = 30 * 60_000;
@@ -11,7 +12,10 @@ type RouteResult = {
 	model: string | null;
 	at: number;
 	failed: boolean;
+	reason?: string;
 };
+
+export type RouteBackoff = { until: number; reason?: string };
 
 /** Read only the health journals when rechecking a route just before launch. */
 export function localRouteBackoffs(directory: string, now: number) {
@@ -69,17 +73,27 @@ export function recordRouteResult(
 	// new file, and the Attempt remains counted even if a retry replaces its receipt.
 	const results = readRouteResults(directory, now);
 	if (results.some((result) => result.attemptId === attemptId)) return;
-	results.push({ attemptId, executor, model, at, failed });
+	const detail = failure?.detail ?? receipt.note;
+	const reason = failed
+		? redactAgentMessage(
+				[failure && `${failure.category} at ${failure.step}`, detail]
+					.filter(Boolean)
+					.join(": ") ||
+					outcome ||
+					"Infrastructure failure",
+			)
+		: undefined;
+	results.push({ attemptId, executor, model, at, failed, reason });
 	const path = join(directory, STATE_FILE);
 	writeFileSync(`${path}.tmp`, JSON.stringify(results), { mode: 0o600 });
 	renameSync(`${path}.tmp`, path);
 }
 
 export function routeBackoffs(results: RouteResult[], now: number) {
-	const byExecutor = new Map<string, Map<string | null, number>>();
+	const byExecutor = new Map<string, Map<string | null, RouteBackoff>>();
 	const lastFailure = new Map<string, number>();
 	const seen = new Set<string>();
-	for (const { attemptId, executor, model, at, failed } of results.sort(
+	for (const { attemptId, executor, model, at, failed, reason } of results.sort(
 		(a, b) => a.at - b.at || Number(a.failed) - Number(b.failed),
 	)) {
 		if (seen.has(attemptId)) continue;
@@ -99,7 +113,7 @@ export function routeBackoffs(results: RouteResult[], now: number) {
 		)
 			continue;
 		const models = byExecutor.get(executor) ?? new Map();
-		models.set(model, at + WINDOW_MS);
+		models.set(model, { until: at + WINDOW_MS, reason });
 		byExecutor.set(executor, models);
 	}
 	return byExecutor;

@@ -94,11 +94,19 @@ export function createLaneRecovery(
 			);
 			return;
 		}
-		host.log(
-			"restart-resume",
-			row.itemId,
-			`Continuing ${row.session} under Attempt ${row.attemptId} in ${row.repo} after the runner restarted`,
-		);
+		const model =
+			typeof row.routing?.configuredModel === "string"
+				? row.routing.configuredModel
+				: row.model;
+		const routePaused = () => {
+			const reason =
+				resumeExecutor &&
+				host.offers.routeBackoff({ id: row.itemId }, resumeExecutor, model);
+			if (!reason) return false;
+			host.log("restart-resume-paused", row.itemId, reason);
+			return true;
+		};
+		if (routePaused()) return;
 		const task = host
 			.call<{ workItem?: DispatchItem }>([
 				"work",
@@ -117,6 +125,12 @@ export function createLaneRecovery(
 					);
 					return;
 				}
+				if (routePaused()) return;
+				host.log(
+					"restart-resume",
+					row.itemId,
+					`Continuing ${row.session}${model ? ` on ${model}` : ""} under Attempt ${row.attemptId} in ${row.repo} after the runner restarted`,
+				);
 				// Resumes skip the start queue: they are work in progress, not new Work.
 				return requestedRun.run({ direct: true }, () =>
 					host.admission.execute(workItem, row, attempt),
