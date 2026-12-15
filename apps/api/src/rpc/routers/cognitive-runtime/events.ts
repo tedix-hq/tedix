@@ -1,0 +1,581 @@
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { artifactContributionCustody } from "./artifact-contribution-custody";
+import { AUTHZ } from "../../orpc-authorization";
+import { ErrorCodes, createError } from "../../orpc";
+import { decodeRuntimeEventCursor } from "@tedix/api-contract/schemas/cognitive-runtime";
+import { bestRuntimeText } from "@tedix/api-contract/utils/runtime-events";
+import {
+	findDirectKernelParentRun,
+	getTediArtifactClaim,
+	getTediRuntimeEventById,
+	type TediRuntimeEventRow,
+	listRecentKernelRunsForOrganization,
+	listTediRuntimeEventsForRouter,
+} from "@tedix/db/queries/cognitive-runtime";
+import {
+	recordTediArtifactContributionReceipt,
+	TediArtifactContributionReceiptConflictError,
+} from "@tedix/db/queries/artifact-policy/contributions";
+import { parseOwnedReadObservations } from "@tedix/mcp-shared/read-observation-receipt";
+import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { auditActor } from "../../audit-helpers";
+import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
+import { sameJsonValue, toJsonRecord } from "@tedix/db/utils/json";
+import {
+	DEFAULT_RUNTIME_BACKEND,
+	authed,
+	insertRuntimeEvent,
+	isWorkstationEgressEventKind,
+	mappedDispatchRunIds,
+	nextRuntimeEventCursor,
+	nonNullRecord,
+	isTrustedRuntimeArtifactCaller,
+	normalizeRuntimeEvent,
+	normalizeTediConversationIdForRead,
+	notifyKernelChildApprovalBlock,
+	notifyKernelChildComplete,
+	nowIso,
+	requireTediAccess,
+	stringFromPayload,
+} from "./events-policy";
+import {
+	findCompletedMessageForRun,
+	promoteLatestDeltaToCompletedMessage,
+	recordWorkstationEgressTraceBundle,
+	repairCompletedMessageContent,
+} from "./recovery-artifacts";
+import {
+	isCompactionEventKind,
+	startCompactionReflection,
+} from "../../../services/compaction-reflection";
+
+export const listEventsRoute = authed.listEvents
+	.use(AUTHZ.tedisRead)
+	.handler(async ({ context, input }) => {
+		const tedi = await requireTediAccess(context, input.tediId);
+		const limit = input.limit ?? 100;
+		const mappedRunIds = await mappedDispatchRunIds(context, input);
+		const conversationId = input.conversationId
+			? normalizeTediConversationIdForRead(input.conversationId)
+			: undefined;
+		const rows = await listTediRuntimeEventsForRouter(context.db, {
+			organizationId: tedi.organizationId,
+			tediId: input.tediId,
+			conversationId,
+			runId: input.runId,
+			runIds:
+				input.runId && mappedRunIds.length > 0
+					? [input.runId, ...mappedRunIds]
+					: undefined,
+			kind: input.kind,
+			before: input.before
+				? decodeRuntimeEventCursor(input.before)!
+				: undefined,
+			order: "desc",
+			limit,
+		});
+		const events = rows.map(normalizeRuntimeEvent);
+		return {
+			// Summary mode: same schema, heavy fields shed. `payload` and long
+			// `delta` streams dominate raw event reads; both are optional in TediRuntimeEventSchema, so the
+			// compact rows stay contract-valid for every consumer.
+			events: input.summary
+				? events.map(({ payload: _payload, ...event }) => ({
+						...event,
+						...(typeof event.delta === "string" && event.delta.length > 200
+							? { delta: `${event.delta.slice(0, 200)}…` }
+							: {}),
+					}))
+				: events,
+			nextBefore: nextRuntimeEventCursor(rows, limit),
+		};
+	});
+
+export const recordEventRoute = authed.recordEvent
+	.use(AUTHZ.tedisWrite)
+	.handler(async ({ context, input }) => {
+		const tedi = await requireTediAccess(context, input.tediId);
+		const createdAt = input.createdAt ?? nowIso();
+		const runtimeBackend = input.runtime?.backend ?? DEFAULT_RUNTIME_BACKEND;
+		const incomingPayload = nonNullRecord(input.payload);
+		const incomingContribution = nonNullRecord(
+			incomingPayload?.artifactContributionReceipt,
+		);
+		let priorContributionEvent: TediRuntimeEventRow | null = null;
+		let exactContributionRetry = false;
+		const contributionClaims = new Map<
+			string,
+			Awaited<ReturnType<typeof getTediArtifactClaim>>
+		>();
+		if (incomingContribution) {
+			const trustedRuntime = isTrustedRuntimeArtifactCaller(
+				context,
+				input.tediId,
+			);
+			const rawIds = incomingContribution.artifactIds;
+			const validIds =
+				Array.isArray(rawIds) &&
+				rawIds.length > 0 &&
+				rawIds.length <= 20 &&
+				rawIds.every(
+					(value) =>
+						typeof value === "string" &&
+						value.length > 0 &&
+						value.length <= 500,
+				) &&
+				new Set(rawIds).size === rawIds.length;
+			const rawObservations = incomingContribution.observations;
+			const parsedObservations = parseOwnedReadObservations(rawObservations);
+			if (!trustedRuntime)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Runtime artifact contribution receipts require the trusted runtime bridge",
+				);
+			if (
+				!input.conversationId ||
+				!input.runId ||
+				!(["tool.completed", "tool.failed"] as string[]).includes(input.kind) ||
+				incomingContribution.version !== 1 ||
+				!validIds ||
+				!Array.isArray(rawObservations) ||
+				parsedObservations.length !== rawObservations.length ||
+				!(["observed_prefix", "unavailable"] as unknown[]).includes(
+					incomingContribution.completeness,
+				)
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Malformed runtime artifact contribution receipt",
+				);
+			priorContributionEvent = input.id
+				? await getTediRuntimeEventById(
+						context.db,
+						{
+							organizationId: tedi.organizationId,
+							tediId: input.tediId,
+						},
+						input.id,
+					)
+				: null;
+			if (
+				priorContributionEvent &&
+				(priorContributionEvent.kind !== input.kind ||
+					priorContributionEvent.runId !== input.runId ||
+					priorContributionEvent.conversationId !== input.conversationId ||
+					(input.createdAt !== undefined &&
+						priorContributionEvent.createdAt !== input.createdAt) ||
+					(priorContributionEvent.toolCallId ?? undefined) !==
+						input.toolCallId ||
+					!sameJsonValue(priorContributionEvent.payload, incomingPayload))
+			)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Canonical runtime contribution event does not match this trusted retry",
+				);
+			exactContributionRetry =
+				!!priorContributionEvent &&
+				priorContributionEvent.createdAt === input.createdAt &&
+				(priorContributionEvent.sequence ?? undefined) === input.sequence &&
+				(priorContributionEvent.delta ?? undefined) === input.delta &&
+				(priorContributionEvent.messageId ?? undefined) === input.messageId &&
+				(priorContributionEvent.artifactId ?? undefined) === input.artifactId &&
+				(priorContributionEvent.approvalRequestId ?? undefined) ===
+					input.approvalRequestId &&
+				priorContributionEvent.runtimeBackend === runtimeBackend &&
+				(priorContributionEvent.runtimeExternalId ?? undefined) ===
+					input.runtime?.externalId &&
+				(priorContributionEvent.runtimeExternalUrl ?? undefined) ===
+					input.runtime?.externalUrl &&
+				sameJsonValue(
+					priorContributionEvent.runtimeMetadata,
+					input.runtime?.metadata,
+				);
+			const candidate = {
+				id: input.id ?? "",
+				tediId: input.tediId,
+				kind: input.kind,
+				runId: input.runId,
+				conversationId: input.conversationId,
+				payload: incomingPayload ?? undefined,
+				createdAt,
+			};
+			// Validate custody before insertion; retries cannot create their own historical exception.
+			for (const artifactId of rawIds as string[]) {
+				const artifact = await getTediArtifactClaim(context.db, artifactId);
+				contributionClaims.set(artifactId, artifact);
+				if (
+					artifactContributionCustody(
+						artifact,
+						candidate,
+						tedi.organizationId,
+						exactContributionRetry,
+					) === "conflict"
+				)
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"Runtime artifact does not match its contribution event",
+					);
+			}
+		}
+		if (input.kind === "message.completed") {
+			const existingCompleted = await findCompletedMessageForRun(context, {
+				conversationId: input.conversationId,
+				runId: input.runId,
+				tediId: input.tediId,
+			});
+			if (existingCompleted) {
+				const incomingPayload = nonNullRecord(input.payload) ?? {};
+				const incomingContent =
+					bestRuntimeText(
+						input.delta,
+						incomingPayload.content,
+						incomingPayload.text,
+						incomingPayload.message,
+						incomingPayload.data,
+					) ?? "";
+				return {
+					event: await repairCompletedMessageContent(context, {
+						existing: existingCompleted,
+						content: incomingContent,
+						mode: "runtime-completed",
+						sourceEventId: input.id,
+						sourcePayload: incomingPayload,
+					}),
+				};
+			}
+		}
+		const event = priorContributionEvent
+			? normalizeRuntimeEvent(priorContributionEvent)
+			: await insertRuntimeEvent(context, {
+					id: input.id,
+					organizationId: tedi.organizationId,
+					tediId: input.tediId,
+					kind: input.kind,
+					conversationId: input.conversationId,
+					runId: input.runId,
+					messageId: input.messageId,
+					toolCallId: input.toolCallId,
+					approvalRequestId: input.approvalRequestId,
+					artifactId: input.artifactId,
+					sequence: input.sequence,
+					delta: input.delta,
+					payload: input.payload,
+					runtimeBackend,
+					runtimeExternalId: input.runtime?.externalId,
+					runtimeExternalUrl: input.runtime?.externalUrl,
+					runtimeMetadata: input.runtime?.metadata,
+					createdAt,
+				});
+		const eventPayload = nonNullRecord(event.payload);
+		const contribution = nonNullRecord(
+			eventPayload?.artifactContributionReceipt,
+		);
+		if (contribution) {
+			const trustedRuntime = isTrustedRuntimeArtifactCaller(
+				context,
+				input.tediId,
+			);
+			if (
+				!trustedRuntime ||
+				!event.conversationId ||
+				!event.runId ||
+				!incomingContribution ||
+				!sameJsonValue(eventPayload, incomingPayload)
+			) {
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Canonical runtime contribution event does not match this trusted retry",
+				);
+			}
+			const artifactIds = Array.isArray(contribution.artifactIds)
+				? contribution.artifactIds.filter(
+						(value): value is string =>
+							typeof value === "string" &&
+							value.length > 0 &&
+							value.length <= 500,
+					)
+				: [];
+			const rawObservations = contribution.observations;
+			const observations = parseOwnedReadObservations(rawObservations);
+			const completeness = contribution.completeness;
+			if (
+				contribution.version !== 1 ||
+				artifactIds.length === 0 ||
+				artifactIds.length > 20 ||
+				new Set(artifactIds).size !== artifactIds.length ||
+				!Array.isArray(rawObservations) ||
+				(rawObservations.length > 0 && observations.length === 0) ||
+				(completeness !== "observed_prefix" && completeness !== "unavailable")
+			) {
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Malformed runtime artifact contribution receipt",
+				);
+			}
+			const canonicalObservations = JSON.stringify(observations);
+			const persistedObservations = JSON.parse(canonicalObservations);
+			const digestBytes = await crypto.subtle.digest(
+				"SHA-256",
+				new TextEncoder().encode(canonicalObservations),
+			);
+			const observationDigest = Array.from(
+				new Uint8Array(digestBytes),
+				(byte) => byte.toString(16).padStart(2, "0"),
+			).join("");
+			for (const artifactId of artifactIds) {
+				const artifact = contributionClaims.get(artifactId) ?? null;
+				const custody = artifactContributionCustody(
+					artifact,
+					event,
+					tedi.organizationId,
+					exactContributionRetry,
+				);
+				if (!artifact || custody === "conflict") {
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"Runtime artifact does not match its contribution event",
+					);
+				}
+				if (custody === "rejected_producer_context") {
+					await insertAuditEvent(context.db, {
+						id: `runtime-contribution-rejected:${await sha256Hex(JSON.stringify([event.id, artifactId]))}`,
+						organizationId: tedi.organizationId,
+						...auditActor(context),
+						action: "cognitive_runtime.artifact_contribution_rejected",
+						resourceType: "tedi_runtime_event",
+						resourceId: event.id,
+						ignoreDuplicates: true,
+						metadata: {
+							artifactId,
+							runId: event.runId!,
+							conversationId: event.conversationId!,
+							artifactRunId: artifact.runId,
+							artifactConversationId: artifact.conversationId,
+							reason: "producer_context_mismatch",
+							disposition: "rejected",
+						},
+					});
+					continue;
+				}
+				// Trusted workstation rows may intentionally remain URI-only. They are
+				// private and unverifiable, but must not wedge the terminal outbox.
+				if (!artifact.contentDigest && artifact.publicationState === "ready")
+					continue;
+				if (!artifact.contentDigest)
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"Runtime artifact is not ready for contribution binding",
+					);
+				try {
+					await recordTediArtifactContributionReceipt(context.db, {
+						id: `${event.id}:${artifactId}`,
+						organizationId: tedi.organizationId,
+						tediId: input.tediId,
+						artifactId,
+						producerRuntimeEventId: event.id,
+						conversationId: event.conversationId,
+						runId: event.runId,
+						contentDigest: artifact.contentDigest,
+						observationDigest,
+						observations: persistedObservations,
+						completeness,
+						createdAt: event.createdAt,
+						producerEventPayload: toJsonRecord(eventPayload ?? {}),
+						allowLegacyNullConversation: custody === "legacy_workstation",
+					});
+				} catch (error) {
+					if (error instanceof TediArtifactContributionReceiptConflictError)
+						throw createError(
+							ErrorCodes.CONFLICT,
+							"Runtime artifact contribution conflicts with its immutable claim",
+						);
+					throw error;
+				}
+			}
+		}
+		if (input.runId && isWorkstationEgressEventKind(event.kind)) {
+			const traceBundleWork = recordWorkstationEgressTraceBundle(context, {
+				event,
+				organizationId: tedi.organizationId,
+			}).catch((error) => {
+				console.warn(
+					"[cognitiveRuntime.recordEvent] workstation egress trace bundle record failed",
+					{ exception: safeExceptionTopology(error) },
+				);
+			});
+			if (context.waitUntil) {
+				context.waitUntil(traceBundleWork);
+			} else {
+				await traceBundleWork;
+			}
+		}
+		// COMPACTION-TRIGGERED REFLECTION: compaction is the moment context is
+		// actually dropped, and the DO already emits exactly one durable
+		// `context.compacted` event per real cut. Reflect on THAT conversation
+		// now, scoped to that tedi, instead of waiting for the 4am org-wide sweep
+		// that has no idea what was lost. Fail-soft and off the response path —
+		// a reflection outage must never fail the ledger write that carries the
+		// compaction record itself.
+		if (isCompactionEventKind(event.kind)) {
+			const reflectionWork = startCompactionReflection({
+				db: context.db,
+				workflow: context.env.MEMORY_REFLECTION_WORKFLOW,
+				eventId: event.id,
+				organizationId: tedi.organizationId,
+				tediId: input.tediId,
+			}).then((outcome) => {
+				if (outcome.status === "failed") {
+					console.warn(
+						"[cognitiveRuntime.recordEvent] compaction reflection failed to start",
+						outcome.reason,
+					);
+				}
+			});
+			if (context.waitUntil) {
+				context.waitUntil(reflectionWork);
+			} else {
+				await reflectionWork;
+			}
+		}
+		if (input.kind === "run.completed" || input.kind === "message.delta") {
+			await promoteLatestDeltaToCompletedMessage(context, {
+				completedAt:
+					input.kind === "run.completed" ? event.createdAt : undefined,
+				conversationId: input.conversationId,
+				organizationId: tedi.organizationId,
+				runId: input.runId,
+				runtimeBackend,
+				tediId: input.tediId,
+				triggerEventId: event.id,
+			});
+		}
+
+		// Inbox-wake: when a child run reaches a terminal state and the event
+		// carries a homeConversationId in its runtimeMetadata, notify the parent
+		// KernelDO so it can inject a synthetic parent turn. Fail-soft.
+		if (
+			input.runId &&
+			(input.kind === "run.completed" ||
+				input.kind === "run.failed" ||
+				input.kind === "run.canceled")
+		) {
+			const runtimeMeta = nonNullRecord(input.runtime?.metadata) ?? {};
+			const homeConversationId =
+				typeof runtimeMeta.homeConversationId === "string" &&
+				runtimeMeta.homeConversationId.length > 0
+					? runtimeMeta.homeConversationId
+					: null;
+			let resolvedHomeConversationId = homeConversationId;
+			// Fallback: terminal events don't carry homeConversationId in their
+			// runtimeMetadata (only message.received does). Direct delegations keep
+			// the child id in kernel_runtime_runs.childRunId; multi-tedi plans keep
+			// it in metadata.homePlan.assignments. Resolve both shapes so every
+			// terminal plan branch durably enters kernel_wake_queue.
+			if (!resolvedHomeConversationId) {
+				// This lookup is the ONLY chance to queue the parent wake for this
+				// terminal event — a transient D1 miss here used to strand the
+				// parent run with final_synthesis_missing (the reconcile sweeps
+				// only re-drive rows already in kernel_wake_queue). Bounded retry
+				// before giving up.
+				for (let lookupAttempt = 0; lookupAttempt < 3; lookupAttempt += 1) {
+					try {
+						const directParent = await findDirectKernelParentRun(context.db, {
+							organizationId: tedi.organizationId,
+							childRunId: input.runId,
+						});
+						const parentRow =
+							directParent ??
+							(
+								await listRecentKernelRunsForOrganization(context.db, {
+									organizationId: tedi.organizationId,
+									limit: 200,
+								})
+							).find((row) =>
+								readOptionalHomePlanFromRun(row)?.assignments.some(
+									(assignment) => assignment.childRunId === input.runId,
+								),
+							);
+						if (parentRow?.conversationId) {
+							resolvedHomeConversationId = parentRow.conversationId;
+						}
+						break;
+					} catch (error) {
+						console.warn(
+							"[cognitiveRuntime.recordEvent] inbox-wake parent lookup failed",
+							{
+								attempt: lookupAttempt + 1,
+								exception: safeExceptionTopology(error),
+							},
+						);
+					}
+				}
+			}
+			if (resolvedHomeConversationId) {
+				// Resolve organizationId for the parent org (from the same tedi row
+				// already loaded above — the child and parent must be same-org).
+				const childStatus =
+					input.kind === "run.completed"
+						? ("completed" as const)
+						: input.kind === "run.failed"
+							? ("failed" as const)
+							: ("canceled" as const);
+				const notifyPromise = notifyKernelChildComplete(context, {
+					childRunId: input.runId,
+					childStatus,
+					childOrganizationId: tedi.organizationId,
+					parentOrganizationId: tedi.organizationId,
+					parentConversationId: resolvedHomeConversationId,
+				}).catch((error) => {
+					console.warn(
+						"[cognitiveRuntime.recordEvent] inbox-wake notify failed",
+						{ exception: safeExceptionTopology(error) },
+					);
+				});
+				if (context.waitUntil) {
+					context.waitUntil(notifyPromise);
+				} else {
+					// No waitUntil (test/direct contexts): the optional chain used to
+					// DROP the wake entirely. Await it — this is the parent's only
+					// live wake signal.
+					await notifyPromise;
+				}
+			}
+		}
+		if (
+			input.runId &&
+			(input.kind === "approval.requested" ||
+				input.kind === "approval.resolved")
+		) {
+			const runtimeMeta = nonNullRecord(input.runtime?.metadata) ?? {};
+			const homeConversationId =
+				typeof runtimeMeta.homeConversationId === "string" &&
+				runtimeMeta.homeConversationId.length > 0
+					? runtimeMeta.homeConversationId
+					: null;
+			const approvalRequestId =
+				input.approvalRequestId ??
+				stringFromPayload(nonNullRecord(input.payload)?.approvalRequestId);
+			if (homeConversationId && approvalRequestId) {
+				context.waitUntil?.(
+					notifyKernelChildApprovalBlock(context, {
+						childRunId: input.runId,
+						childOrganizationId: tedi.organizationId,
+						parentOrganizationId: tedi.organizationId,
+						parentConversationId: homeConversationId,
+						approvalRequestId,
+						delegatedTediId: input.tediId,
+						blocked: input.kind === "approval.requested",
+					}).catch((error) => {
+						console.warn(
+							"[cognitiveRuntime.recordEvent] child approval mirror failed",
+							{ exception: safeExceptionTopology(error) },
+						);
+					}),
+				);
+			}
+		}
+		return {
+			event,
+		};
+	});

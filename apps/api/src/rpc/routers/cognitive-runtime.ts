@@ -15,19 +15,19 @@ import {
 	listConversationsRoute,
 	readMessagesRoute,
 } from "./cognitive-runtime/conversations";
+import { getStatusRoute, getStabilityRoute } from "./cognitive-runtime/status";
+import { listEventsRoute, recordEventRoute } from "./cognitive-runtime/events";
 import {
-	createArtifactShareLinkRoute,
-	emitAutomationEventRoute,
-	getArtifactRoute,
-	getStabilityRoute,
-	getStatusRoute,
 	listArtifactsRoute,
-	listEventsRoute,
-	patchDispatchIdempotencyRoute,
 	recordArtifactRoute,
-	recordEventRoute,
+	getArtifactRoute,
+	createArtifactShareLinkRoute,
+} from "./cognitive-runtime/artifacts";
+import { emitAutomationEventRoute } from "./cognitive-runtime/automation-events";
+import {
 	writeDispatchIdempotencyRoute,
-} from "./cognitive-runtime/events-artifacts";
+	patchDispatchIdempotencyRoute,
+} from "./cognitive-runtime/dispatch-idempotency";
 import { cognitiveRuntimeOs } from "./cognitive-runtime/events-policy";
 import {
 	approveArtifactReleaseRoute,

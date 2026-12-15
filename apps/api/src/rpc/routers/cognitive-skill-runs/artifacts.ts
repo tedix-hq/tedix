@@ -264,7 +264,7 @@ export const skillsGetRunArtifact = authedSkills.getRunArtifact
 			const { untrustedContentBaseUrl } =
 				await import("../../../lib/untrusted-origin");
 			const signed = await signMediaUrl({
-				// See events-artifacts.ts: the untrusted-content origin when one is
+				// See cognitive-runtime/artifacts.ts: the untrusted-content origin when one is
 				// provisioned, the shared API origin (sandbox-CSP mitigated) when not.
 				baseUrl: untrustedContentBaseUrl(context.env, context.env.API_URL),
 				secret: context.env.SECRETS_MASTER_KEY,
