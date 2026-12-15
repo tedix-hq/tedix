@@ -18,6 +18,15 @@ export const WorkFactoryProjectionCursorSchema = z
 	})
 	.strict();
 
+/** The queue is ordered by priority first, so its cursor carries the last row's priority. */
+export const WorkQueueReadinessCursorSchema =
+	WorkFactoryProjectionCursorSchema.extend({
+		priority: z
+			.enum(["urgent", "high", "normal", "low"])
+			.optional()
+			.describe("Priority of the last row on the previous page."),
+	}).strict();
+
 export const WorkFactoryItemSummarySchema = z
 	.object({
 		id: z.uuid(),

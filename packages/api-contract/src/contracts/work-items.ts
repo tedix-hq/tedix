@@ -61,7 +61,7 @@ import {
 	ListWorkAttemptProjectionResultSchema,
 	ListWorkRecoveryProjectionInputSchema,
 	ListWorkRecoveryProjectionResultSchema,
-	WorkFactoryProjectionCursorSchema,
+	WorkQueueReadinessCursorSchema,
 	WorkItemReadinessProjectionSchema,
 } from "@tedix/api-contract/schemas/work-factory-projections";
 import {
@@ -427,7 +427,7 @@ export const workItemsContract = oc
 						workKind: WorkItemKindSchema.optional().describe(
 							"Optional Work kind filter; omission includes every accepted Work kind.",
 						),
-						cursor: WorkFactoryProjectionCursorSchema.optional().describe(
+						cursor: WorkQueueReadinessCursorSchema.optional().describe(
 							"Opaque accepted-queue timeline cursor; omit to read the newest bounded page.",
 						),
 						workItemIds: z
@@ -454,7 +454,7 @@ export const workItemsContract = oc
 				z
 					.object({
 						data: z.array(WorkItemReadinessProjectionSchema).max(50),
-						nextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(
+						nextCursor: WorkQueueReadinessCursorSchema.nullable().describe(
 							"Null when the accepted Work queue has no further bounded page.",
 						),
 						hasMore: z.boolean(),

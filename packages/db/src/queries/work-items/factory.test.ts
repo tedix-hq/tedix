@@ -23,7 +23,10 @@ import { getWorkItemEvidence, submitWorkItemEvidence } from "./evidence";
 import { rethrowWorkAdmissionWriteError } from "./admission-record";
 import { WorkFactoryError } from "./factory-state";
 import { idleTargetCapabilities } from "./idle-reassignment";
-import { deriveWorkItemReadiness } from "./readiness";
+import {
+	deriveWorkItemReadiness,
+	type WorkItemReadinessProjectionCursor,
+} from "./readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
 import { scanWorkListReadiness } from "./list-readiness";
 
@@ -1036,10 +1039,17 @@ describe("artifact-neutral work factory", () => {
 		await expect(readinessAt(db)).resolves.toMatchObject({ state: "ready" });
 	});
 
-	it("keyset-pages accepted readiness with a stable timestamp/id tie-break", async () => {
+	it("keyset-pages the priority-ordered queue with equal timestamps and concurrent updates", async () => {
 		const { sqlite, db } = fixture();
-		for (const id of ["a", "b", "c"]) seed(sqlite, id);
+		const ids = ["a", "b", "c", "d", "e", "f", "g"];
+		for (const id of ids) seed(sqlite, id);
 		seed(sqlite, "proposed", "proposed");
+		sqlite.exec(`
+			UPDATE work_items SET priority_level='high' WHERE id IN ('a','d');
+			UPDATE work_items SET priority_level='low' WHERE id='g';
+			UPDATE work_items SET start_at='2026-08-21T09:00:00.000Z' WHERE id='b';
+			UPDATE work_items SET dispatch_state='held' WHERE id='e';
+		`);
 		sqlite
 			.prepare(
 				`INSERT INTO work_items
@@ -1047,18 +1057,37 @@ describe("artifact-neutral work factory", () => {
 				 VALUES ('other-org','other','Other','accepted',?, ?, ?, 'test-revision')`,
 			)
 			.run(CONTRACT, NOW, NOW);
-		const page = (cursor?: { createdAt: string; id: string }) =>
-			listWorkItemReadinessProjection(db, {
-				orgId: "org",
-				observedAt: NOW,
-				limit: 2,
-				cursor,
-			});
-		const first = await page();
-		expect(first.data.map(({ workItem }) => workItem.id)).toEqual(["c", "b"]);
-		const last = await page(first.nextCursor!);
-		expect(last.data.map(({ workItem }) => workItem.id)).toEqual(["a"]);
-		expect(last.nextCursor).toBeNull();
+		const traverse = async (
+			strip?: "priority",
+		): Promise<{ seen: string[]; states: Set<string> }> => {
+			const seen: string[] = [];
+			const states = new Set<string>();
+			let cursor: WorkItemReadinessProjectionCursor | undefined;
+			do {
+				const page = await listWorkItemReadinessProjection(db, {
+					orgId: "org",
+					observedAt: NOW,
+					limit: 2,
+					cursor,
+				});
+				for (const { workItem, readiness } of page.data) {
+					seen.push(workItem.id);
+					states.add(readiness.state);
+				}
+				// A concurrent edit between pages must not move rows across the cursor.
+				sqlite.exec(
+					`UPDATE work_items SET updated_at='2026-08-20T12:0${seen.length}:00.000Z', title='edited' WHERE org_id='org'`,
+				);
+				cursor = page.nextCursor ?? undefined;
+				if (cursor && strip) delete cursor.priority;
+			} while (cursor);
+			return { seen, states };
+		};
+		const current = await traverse();
+		expect(current.seen).toEqual(["d", "a", "f", "e", "c", "b", "g"]);
+		expect(current.states.size).toBeGreaterThan(1);
+		// Cursors issued before they carried a priority continue the same order.
+		expect((await traverse("priority")).seen).toEqual(current.seen);
 	});
 
 	it("counts list readiness from the readiness check, not the dispatch column", async () => {

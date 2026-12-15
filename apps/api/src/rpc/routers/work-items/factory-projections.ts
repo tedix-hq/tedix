@@ -60,7 +60,11 @@ export const listReadinessProjectionProcedure =
 				workKind: input?.workKind,
 				workItemIds: input?.workItemIds,
 				cursor: input?.cursor
-					? { createdAt: input.cursor.at, id: input.cursor.id }
+					? {
+							createdAt: input.cursor.at,
+							id: input.cursor.id,
+							priority: input.cursor.priority,
+						}
 					: undefined,
 				limit: input?.limit,
 				observedAt: new Date().toISOString(),
@@ -72,7 +76,11 @@ export const listReadinessProjectionProcedure =
 					readiness,
 				})),
 				nextCursor: page.nextCursor
-					? { at: page.nextCursor.createdAt, id: page.nextCursor.id }
+					? {
+							at: page.nextCursor.createdAt,
+							id: page.nextCursor.id,
+							priority: page.nextCursor.priority,
+						}
 					: null,
 			};
 		},

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -65,6 +65,8 @@ import {
 import { reassignmentWait } from "./reassignment-wait";
 import { workRunBlockWait } from "./run-block";
 import { taskContractRefusal } from "./task-contract";
+
+const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
 
 export async function deriveReadiness(
 	db: DbQueryClient,
@@ -196,6 +198,35 @@ export async function listWorkItemReadinessProjection(
 		coreStore(db) === "postgres"
 			? sql`envelope.enabled`
 			: sql`envelope.enabled=1`;
+	const priorityRank = (priority: SQL) =>
+		sql`CASE ${priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
+	const cursor = params.workItemIds ? undefined : params.cursor;
+	const timelineAfter = cursor
+		? or(
+				lt(workItems.createdAt, cursor.createdAt),
+				and(
+					eq(workItems.createdAt, cursor.createdAt),
+					lt(workItems.id, cursor.id),
+				),
+			)
+		: undefined;
+	// The cursor must continue the same key the rows are ordered by. A cursor
+	// without a priority (issued before it carried one) reads it from its row.
+	const cursorRank = cursor?.priority
+		? sql`${PRIORITY_RANK[cursor.priority]}`
+		: cursor
+			? sql`(SELECT ${priorityRank(sql`cursor_item.priority_level`)} FROM ${workItems} cursor_item WHERE cursor_item.org_id=${params.orgId} AND cursor_item.id=${cursor.id})`
+			: undefined;
+	const after =
+		cursor && !params.chronological
+			? or(
+					sql`${priorityRank(sql`${workItems.priority}`)}>${cursorRank}`,
+					and(
+						sql`${priorityRank(sql`${workItems.priority}`)}=${cursorRank}`,
+						timelineAfter,
+					),
+				)
+			: timelineAfter;
 	const rows = await db
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
@@ -239,23 +270,13 @@ export async function listWorkItemReadinessProjection(
 					? // bound-params: callers pass at most 50 ids, the projection's page cap.
 						anyIds(db, workItems.id, [...params.workItemIds])
 					: undefined,
-				params.cursor && !params.workItemIds
-					? or(
-							lt(workItems.createdAt, params.cursor.createdAt),
-							and(
-								eq(workItems.createdAt, params.cursor.createdAt),
-								lt(workItems.id, params.cursor.id),
-							),
-						)
-					: undefined,
+				after,
 			),
 		)
 		.orderBy(
 			...(params.chronological
 				? []
-				: [
-						sql`CASE ${workItems.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
-					]),
+				: [priorityRank(sql`${workItems.priority}`)]),
 			desc(workItems.createdAt),
 			desc(workItems.id),
 		)
@@ -493,7 +514,13 @@ export async function listWorkItemReadinessProjection(
 		data,
 		hasMore,
 		nextCursor:
-			hasMore && last ? { createdAt: last.createdAt, id: last.id } : null,
+			hasMore && last
+				? {
+						createdAt: last.createdAt,
+						id: last.id,
+						...(params.chronological ? {} : { priority: last.priority }),
+					}
+				: null,
 		observedAt,
 	};
 }

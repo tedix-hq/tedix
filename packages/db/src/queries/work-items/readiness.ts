@@ -1,5 +1,9 @@
 import type { DbQueryClient } from "../../query-client";
-import type { WorkItem, WorkItemReadiness } from "../../schema/work-items";
+import type {
+	WorkItem,
+	WorkItemPriority,
+	WorkItemReadiness,
+} from "../../schema/work-items";
 import { readLaneFailureRetry } from "./lane-attempt-grants";
 import {
 	loadReadinessCapacities,
@@ -44,6 +48,8 @@ export interface WorkItemReadinessResult {
 export interface WorkItemReadinessProjectionCursor {
 	createdAt: string;
 	id: string;
+	/** Continues the default priority-ordered queue; absent in chronological reads. */
+	priority?: WorkItemPriority;
 }
 
 export type WorkItemReadinessProjectionSummary = Pick<
