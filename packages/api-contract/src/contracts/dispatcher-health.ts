@@ -69,8 +69,19 @@ export const dispatcherHealthContract = oc
 				method: "GET",
 				path: "/supervisor/activity",
 				summary: "Read live deployments and recent routing decisions",
+				description:
+					"List deployments since the requested time and show the latest routing decisions. The deployment window starts at midnight UTC today when since is omitted.",
 			})
-			.input(z.object({ since: z.iso.datetime() }))
+			.input(
+				z.object({
+					since: z.iso
+						.datetime()
+						.optional()
+						.describe(
+							"UTC ISO-8601 time ending in Z, within the last 48 hours",
+						),
+				}),
+			)
 			.output(SupervisorActivityResultSchema),
 		reportRunnerThroughput: oc
 			.route({

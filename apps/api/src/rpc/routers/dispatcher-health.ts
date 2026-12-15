@@ -893,21 +893,17 @@ const getSupervisorActivity = os.getSupervisorActivity
 	.use(withAuthorization("tedis:read", "work:read"))
 	.handler(async ({ context, input }) => {
 		const now = new Date();
-		if (
-			Date.parse(input.since) < now.getTime() - 48 * 60 * 60_000 ||
-			Date.parse(input.since) > now.getTime()
-		)
+		const until = now.toISOString();
+		const since = input.since ?? `${until.slice(0, 10)}T00:00:00.000Z`;
+		const sinceMs = Date.parse(since);
+		const nowMs = now.getTime();
+		if (sinceMs < nowMs - 48 * 60 * 60_000 || sinceMs > nowMs)
 			throw baseErrorConstructors.BAD_REQUEST({
 				message: "Choose a start within the last 48 hours",
 			});
 		const organizationId = requireOrgId(context);
 		const [deployments, decisions] = await Promise.all([
-			listLiveWorkDeployments(
-				context.db,
-				organizationId,
-				input.since,
-				now.toISOString(),
-			),
+			listLiveWorkDeployments(context.db, organizationId, since, until),
 			listRecentRoutingDecisions(context.db, { organizationId, limit: 30 }),
 		]);
 		return {

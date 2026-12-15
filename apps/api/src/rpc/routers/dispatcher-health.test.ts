@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { EMPTY_RUNNER_AWAKE_MASK } from "@tedix/api-contract/schemas/runner-throughput";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { createDbClient } from "@tedix/db/client";
+import * as workEvents from "@tedix/db/queries/work-items/events";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
@@ -769,6 +770,31 @@ describe("dispatcher health router", () => {
 		expect(
 			await decryptSecret(masterKey, "org-1", newSecrets[0].encryptedValue),
 		).toBe(input.gateways[0]!.key);
+	});
+
+	it("starts the supervisor deployment window at UTC midnight when since is omitted", async () => {
+		const db = createDbClient(
+			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+		);
+		const client = createRouterClient(dispatcherHealthContractRouter, {
+			context: { ...context("org-1"), db },
+		});
+		const deployments = vi.spyOn(workEvents, "listLiveWorkDeployments");
+		try {
+			await expect(client.getSupervisorActivity({})).resolves.toEqual({
+				total: 0,
+				recent: [],
+				routing: [],
+			});
+			expect(deployments).toHaveBeenCalledExactlyOnceWith(
+				db,
+				"org-1",
+				"2026-10-30T00:00:00.000Z",
+				NOW,
+			);
+		} finally {
+			deployments.mockRestore();
+		}
 	});
 
 	it("uses this organization's heartbeat grace for lane freshness", async () => {
