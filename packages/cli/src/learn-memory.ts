@@ -6,7 +6,7 @@ import { defaultOrganizationTarget } from "./agent-context-targets";
 import { normalizeGitOrigin } from "./agent-context-git";
 import { cliTargetError } from "./organization-target";
 import { caller } from "./learn-context";
-import { localFeedbackModel } from "./learn-analyze";
+import { localFeedbackModel } from "./learn-analyze-models";
 import { cliRead } from "./hooks/hook-io";
 import { redact } from "./hooks/decision-capture";
 import { parseLearningDate, scrub, type LearnDeps } from "./learn-import";

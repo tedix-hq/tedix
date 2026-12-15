@@ -1,4 +1,4 @@
-import { type RunModel, codexModel, onPath } from "./learn-analyze";
+import { codexModel, onPath, type RunModel } from "./learn-analyze-models";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 

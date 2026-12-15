@@ -87,7 +87,8 @@ import {
 	proposalRequest,
 	respondSource,
 } from "./learn-proposals";
-import { type RunModel, localModel, runAnalyzeSessions } from "./learn-analyze";
+import { runAnalyzeSessions } from "./learn-analyze";
+import { localModel, type RunModel } from "./learn-analyze-models";
 import { createHash } from "node:crypto";
 import { type ReadJson, cliRead } from "./hooks/hook-io";
 import { AGENT_IDENTITY_ENV, selfCommand } from "./shared";

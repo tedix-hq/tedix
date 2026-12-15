@@ -1,5 +1,5 @@
 import type { SessionFacts } from "./learn-facts";
-import type { RunModel } from "./learn-analyze";
+import type { RunModel } from "./learn-analyze-models";
 import { words } from "./learn-context-candidates";
 import {
 	sha,

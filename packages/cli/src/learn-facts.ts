@@ -16,7 +16,7 @@ import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { redact } from "./hooks/decision-capture";
-import { commandHead, errorLine } from "./learn-analyze";
+import { commandHead, errorLine } from "./learn-analyze-signals";
 import { humanText, scrub, textParts } from "./learn-import";
 
 type Json = Record<string, any>;

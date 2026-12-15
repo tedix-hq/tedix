@@ -1,5 +1,6 @@
 import type { SessionFacts } from "./learn-facts";
-import { type RunModel, repeatedRequests } from "./learn-analyze";
+import type { RunModel } from "./learn-analyze-models";
+import { repeatedRequests } from "./learn-analyze-rank";
 import type { Workstream } from "./learn-profile-workstreams";
 import {
 	type SessionSummary,

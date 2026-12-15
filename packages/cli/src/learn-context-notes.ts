@@ -24,7 +24,7 @@ import {
 	type SessionSignals,
 	codexSignals,
 	claudeSignals,
-} from "./learn-analyze";
+} from "./learn-analyze-signals";
 import {
 	type Json,
 	type Proposal,

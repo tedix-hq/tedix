@@ -12,7 +12,7 @@ import {
 	type Proposal,
 	THRESHOLDS,
 } from "./learn-context-candidates";
-import { type RunModel } from "./learn-analyze";
+import type { RunModel } from "./learn-analyze-models";
 
 // ---------------------------------------------------------------------------
 // Judge and propose

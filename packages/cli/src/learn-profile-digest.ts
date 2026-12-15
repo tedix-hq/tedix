@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { redact } from "./hooks/decision-capture";
 import { scrub } from "./learn-import";
 import type { SessionFacts } from "./learn-facts";
-import type { RunModel } from "./learn-analyze";
+import type { RunModel } from "./learn-analyze-models";
 import { type Json, type Meter, pool, parseJson } from "./learn-profile-model";
 import type { ProfileState } from "./learn-profile-state";
 

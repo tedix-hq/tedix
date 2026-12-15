@@ -40,7 +40,7 @@ import {
 import { matchBoard } from "./learn-context-board";
 import { memoryNotes } from "./learn-context-notes";
 import { type TranscriptFile, transcriptFiles, trivial } from "./learn-facts";
-import type { RunModel } from "./learn-analyze";
+import type { RunModel } from "./learn-analyze-models";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
