@@ -40,7 +40,6 @@ import { admitCodeRun } from "./billing/credit-consumption";
 import {
 	grantMemberCreditTopUp,
 	listCreditNotices,
-	listActiveTopUpPacks,
 	listCreditSubjectUsage,
 	listMemberCreditTopUps,
 	resetCreditSubjectUsage,
@@ -49,6 +48,7 @@ import {
 import { getCreditPoolSnapshot } from "./billing/credit-pool";
 import {
 	grantTopUpCredits,
+	listActiveTopUpPacks,
 	setAccountCredits,
 	setPayAsYouGo,
 } from "./billing/credit-top-ups";
@@ -824,7 +824,6 @@ describe("billing admission and settlement", () => {
 		expect(
 			await applyStripeBillingWebhook(db, oldRetry.event, activation),
 		).toBe("skipped_stale");
-
 		const expiredEvent = {
 			...oldEvent,
 			eventId: "evt-expired",
