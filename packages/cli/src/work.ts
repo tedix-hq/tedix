@@ -292,7 +292,8 @@ export function workUsage(verb?: string): string {
 
 Use a Work Item or epic ID when posting. You can edit or delete your own comments.
 When posting, use --evidence <ref> [--contradicts] to attach evidence or
---idempotency-key <key> to post at most once per key on the item.
+--idempotency-key <key> to post at most once per key on a Work Item. Epic
+comments take neither flag.
 
 Example:
   tedix -w connect work comment 11111111-1111-4111-8111-111111111111 "The focused checks passed."
@@ -406,7 +407,8 @@ Collaboration: comment <id> [text] [--body|--message|--text <text>]
                comment <id> <text> --evidence <ref> [--contradicts]
                  An active executor's own evidence link is posted as progress unless --contradicts is set.
                comment <id> <text> --idempotency-key <key>  (one comment per key on the item)
-               comment <epic-id> <text>  (an epic id posts to the epic's own comment list)
+               comment <epic-id> <text>  (an epic id posts to the epic's own comment list;
+                 no --evidence or --idempotency-key)
 Run in progress (owner or steward only; --json prints the stored message):
   message <id> "<text>" [--interrupt]   follow-up the agent reads when its current turn
               ends; --interrupt stops that turn and applies it right away. An ended run

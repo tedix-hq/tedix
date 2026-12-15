@@ -537,6 +537,26 @@ test("work portfolio does not undercount ready items beyond the first 500 accept
 describe("work comment mutations", () => {
 	const commentId = "existing-comment";
 
+	test("refuses a keyed epic comment instead of posting it without the key", async () => {
+		const fixture = makeContext(
+			{ idempotencyKey: "k" },
+			undefined,
+			(source) => {
+				if (source.startsWith("work.add_work_item_comment("))
+					throw new Error("MCP tool error: NOT_FOUND: Work Item not found");
+				throw new Error(`Unexpected call ${source}`);
+			},
+		);
+		await expect(capture(`comment ${ITEM} Note`, fixture.ctx)).rejects.toThrow(
+			`${ITEM} is an epic, and epic comments take no --idempotency-key: nothing was posted.`,
+		);
+		expect(
+			fixture.sources.filter((source) =>
+				source.startsWith("work.add_work_case_comment("),
+			),
+		).toEqual([]);
+	});
+
 	test.each([
 		{
 			failure: "posting the active executor's progress as independent evidence",

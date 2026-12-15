@@ -158,6 +158,11 @@ export async function workComment(
 	) {
 		if (evidenceRef)
 			throw new Error("Epic comments take no --evidence observation");
+		// The epic comment list has no idempotency key, so a retry would post again.
+		if (idempotencyKey)
+			throw new Error(
+				`${id} is an epic, and epic comments take no --idempotency-key: nothing was posted. Check \`tedix work epic-get ${id}\` for an earlier copy, then post without the key.`,
+			);
 		const epic = await boardCall(
 			ctx,
 			mutationCallable(ctx.work.as, "work.add_work_case_comment"),
