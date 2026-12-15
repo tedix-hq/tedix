@@ -678,7 +678,7 @@ The organization comes from `--organization <org>`, or from the
 `TEDIX_ORGANIZATION` environment variable when the flag is missing. With
 neither, `os.tedix.dev` opens the page in the organization you used last. To
 use a different Tedix OS, such as one running on your computer, set
-`TEDIX_OS_URL` to its address, for example `http://localhost:3001`.
+`TEDIX_OS_URL` to its address, for example `http://localhost:3030`.
 
 For example, print the link to a Work Item in the `acme` organization:
 

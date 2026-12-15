@@ -19,7 +19,7 @@ Options:
 
 The organization comes from --organization or TEDIX_ORGANIZATION. Without
 one, os.tedix.dev opens the page in the organization you used last.
-TEDIX_OS_URL points at another Tedix OS, such as http://localhost:3001.
+TEDIX_OS_URL points at another Tedix OS, such as http://localhost:3030.
 `;
 }
 
