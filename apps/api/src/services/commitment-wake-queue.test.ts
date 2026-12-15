@@ -51,7 +51,7 @@ function fixture() {
 	const sendBatch = vi.fn(async (batch: { body: unknown }[]) => {
 		messages.push(...batch.map((m) => m.body));
 	});
-	const fetch = vi.fn(async () =>
+	const fetch = vi.fn(async (_request: Request) =>
 		Response.json({ accepted: true, run_id: "accepted" }),
 	);
 	const env = {
@@ -66,6 +66,27 @@ function fixture() {
 afterEach(() => vi.restoreAllMocks());
 
 describe("commitment writer outbox", () => {
+	it("wakes the Work owner with the Work ID when the lane event also identifies another runner's request", async () => {
+		const f = fixture();
+		f.sqlite.exec(`
+			INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+			VALUES ('runner','org-one','runner','Runner','aih_m2m','fixture','platform','fixture');
+			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at)
+			VALUES ('stale-event','org-one','work','lane.stale','system','tedix','${changed}');
+			INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+			VALUES ('stale-event','org-one','work','coordination','Lane stale','Check the lease','system','tedix','external_agent','runner','${changed}');
+		`);
+		await dispatchCommitmentWakes(f.env, now);
+		await handleAutomationEventMessage(f.env, f.messages[0]);
+		const [request] = f.fetch.mock.calls[0]!;
+		const { text, metadata } = (await request.json()) as {
+			text: string;
+			metadata: Record<string, unknown>;
+		};
+		expect(text).toContain('"workItemId":"work"');
+		expect(JSON.stringify({ text, metadata })).not.toContain("stale-event");
+	});
+
 	it("publishes IDs without delivery, retries failed sends, and keeps receipt deduplication across catch-up", async () => {
 		const f = fixture();
 		f.sqlite.exec(
@@ -337,10 +358,11 @@ describe("commitment writer outbox", () => {
 		expect(await handle(session)).toBe("ack");
 		expect(f.fetch).toHaveBeenCalledOnce();
 		const request = (f.fetch.mock.calls[0] as unknown as [Request])[0];
-		expect(
-			((await request.json()) as { metadata: { commitmentKeys: string[] } })
-				.metadata.commitmentKeys,
-		).toEqual(["work:event", "work:event-2"]);
+		const { text } = (await request.json()) as { text: string };
+		expect(text).toContain(`"state":"work.accepted","changedAt":"${changed}"`);
+		expect(text).toContain(
+			`"state":"work.specification_updated","changedAt":"${later}"`,
+		);
 		expect(console.log).toHaveBeenCalledWith(
 			"commitment.wake.receipt",
 			expect.objectContaining({ id: session, observed: 2, outcome: "ack" }),

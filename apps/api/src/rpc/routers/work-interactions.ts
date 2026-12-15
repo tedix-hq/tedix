@@ -156,7 +156,7 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 				await requireOwnerAdminWorkReader(
 					context,
 					orgId,
-					"You are neither the recipient nor the creator of this request. Use your request inbox or outbox instead. Reading another participant's Work request",
+					"This request is outside your inbox and outbox. A Work event or wake does not grant access to the request. Use list_work_interactions or list_work_interaction_outbox for requests you can open. Reading another participant's Work request",
 				);
 		}
 		const pilot = organizationInteractionPilot(context.env, request);
