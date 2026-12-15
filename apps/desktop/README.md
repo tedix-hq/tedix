@@ -293,7 +293,6 @@ are available, publish `{"version":"<version>"}` to
 | `scripts/fetch-cli.ts`      | Fetches the command-line tool for a build             |
 | `src/update.ts`             | Finds, checks and installs a newer app                |
 | `update.html`               | The update entry (`src/update-button.ts`)             |
-| `download.html`             | The downloading window (`src/download-window.ts`)     |
 | `src/log.ts`                | Writes the log file                                   |
 | `src/status.ts`             | Reads the status from the CLI and the files it keeps  |
 | `src/task-notifications.ts` | Notices when a task on this Mac ends                  |
