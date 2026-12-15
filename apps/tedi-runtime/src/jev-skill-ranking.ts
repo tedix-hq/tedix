@@ -30,7 +30,10 @@ export async function selectSkillsWithJev(input: {
 	/** Scopes the billing-refusal skip, for example the tedi ID. */
 	refusalKey?: string;
 	deadlineMs?: number;
-	rank?: (input: Omit<RankSkillsInput, "tediId">) => Promise<RankSkillsOutput>;
+	rank?: (
+		input: Omit<RankSkillsInput, "tediId">,
+		signal: AbortSignal,
+	) => Promise<RankSkillsOutput>;
 }): Promise<RetrievedSkillMatch[]> {
 	const baseline = selectRetrievedSkills(
 		input.skills,
@@ -51,22 +54,26 @@ export async function selectSkillsWithJev(input: {
 	}
 	const startedAt = Date.now();
 	const deadlineMs = input.deadlineMs ?? JEV_SKILL_RANKING_DEADLINE_MS;
+	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		const response = await Promise.race([
-			input.rank({
-				runId: input.runId,
-				query: input.query.slice(0, 2000),
-				skillIds: candidates.map((match) => match.skill.id),
-			}),
+			input.rank(
+				{
+					runId: input.runId,
+					query: input.query.slice(0, 2000),
+					skillIds: candidates.map((match) => match.skill.id),
+				},
+				controller.signal,
+			),
 			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() =>
-						reject(
-							new Error(`Jev skill ranking timed out after ${deadlineMs}ms`),
-						),
-					deadlineMs,
-				);
+				timer = setTimeout(() => {
+					const error = new Error(
+						`Jev skill ranking timed out after ${deadlineMs}ms`,
+					);
+					controller.abort(error);
+					reject(error);
+				}, deadlineMs);
 			}),
 		]);
 		if (response.unavailable === "billing_refused" && refusalKey)

@@ -97,9 +97,11 @@ export interface PlatformClientRequest {
 		input: Record<string, unknown>,
 		timeoutMs?: number,
 		retryStatusCodes?: readonly number[],
-		retryOptions?: {
+		options?: {
 			retry?: number;
 			retryDelayMs?: number | ((attempt: number) => number);
+			/** Aborts this call alongside the request-scoped signal. */
+			signal?: AbortSignal;
 		},
 	): Promise<T>;
 	getRationaleChain(limit: number): Promise<RationaleChainResult>;
@@ -523,14 +525,20 @@ export class HttpPlatformClient implements PlatformClient {
 		input: Record<string, unknown>,
 		timeoutMs = RPC_TIMEOUT_MS,
 		retryStatusCodes?: readonly number[],
-		retryOptions?: {
+		options?: {
 			retry?: number;
 			retryDelayMs?: number | ((attempt: number) => number);
+			/** Aborts this call alongside the request-scoped signal. */
+			signal?: AbortSignal;
 		},
 	): Promise<T> {
-		this.requestSignal?.throwIfAborted();
+		const signal =
+			options?.signal && this.requestSignal
+				? AbortSignal.any([options.signal, this.requestSignal])
+				: (options?.signal ?? this.requestSignal);
+		signal?.throwIfAborted();
 		const headers = await this.getHeaders();
-		this.requestSignal?.throwIfAborted();
+		signal?.throwIfAborted();
 		const procedurePath = procedure.replace(/\./g, "/");
 		// Episode trace (P0.2): when the runtime has bound the active turn's id via
 		// setEpisodeTrace(), propagate it as X-Trace-Id so apps/api stamps every
@@ -550,13 +558,13 @@ export class HttpPlatformClient implements PlatformClient {
 			fetch: this.fetchImpl,
 			headers,
 			timeoutMs,
-			signal: this.requestSignal,
+			signal,
 			...(retryStatusCodes
 				? {
-						retry: retryOptions?.retry ?? 1,
-						...(retryOptions?.retryDelayMs === undefined
+						retry: options?.retry ?? 1,
+						...(options?.retryDelayMs === undefined
 							? {}
-							: { retryDelayMs: retryOptions.retryDelayMs }),
+							: { retryDelayMs: options.retryDelayMs }),
 						retryStatusCodes,
 					}
 				: {}),

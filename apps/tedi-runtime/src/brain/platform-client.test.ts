@@ -448,6 +448,33 @@ it("forwards runtime skill IDs with service-bound tedi and run attribution", asy
 	);
 });
 
+it("aborts the in-flight skill ranking request when the caller's deadline fires", async () => {
+	let fetchSignal: AbortSignal | undefined;
+	let started!: () => void;
+	const requestStarted = new Promise<void>((resolve) => {
+		started = resolve;
+	});
+	const client = new HttpPlatformClient({
+		apiBaseUrl: "https://api",
+		apiAuthMode: "service-binding",
+		tediId: "tedi-1",
+		fetch: ((_input: unknown, init?: RequestInit) => {
+			fetchSignal = init?.signal ?? undefined;
+			started();
+			return new Promise<Response>(() => {});
+		}) as typeof fetch,
+	});
+	const controller = new AbortController();
+	const pending = client.rankSkills(
+		{ runId: "run-1", query: "q", skillIds: ["a", "b"] },
+		controller.signal,
+	);
+	await requestStarted;
+	controller.abort(new Error("deadline"));
+	expect(fetchSignal?.aborted).toBe(true);
+	pending.catch(() => {});
+});
+
 it("forwards a bounded discovery shortlist through the tenant service binding", async () => {
 	const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => {
 		const headers = new Headers(init?.headers);

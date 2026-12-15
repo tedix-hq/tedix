@@ -93,6 +93,7 @@ export interface DiscoveryRankingOutput {
 export interface PlatformClientSkills {
 	rankSkills?(
 		input: Omit<RankSkillsInput, "tediId">,
+		signal?: AbortSignal,
 	): Promise<RankSkillsOutput>;
 	rankDiscovery?(input: DiscoveryRankingInput): Promise<DiscoveryRankingOutput>;
 	findSkills(
@@ -158,12 +159,15 @@ export const skillsMethods = {
 	async rankSkills(
 		this: PlatformClientRequest,
 		input: Omit<RankSkillsInput, "tediId">,
+		signal?: AbortSignal,
 	): Promise<RankSkillsOutput> {
 		return this.rpc(
 			"cognitiveRuntime",
 			"rankSkills",
 			{ ...input, tediId: this.tediId },
 			JEV_SKILL_RANKING_DEADLINE_MS,
+			undefined,
+			{ signal },
 		);
 	},
 

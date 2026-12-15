@@ -225,7 +225,9 @@ export async function retrievedSkillsAddendum(
 		options: { topK: knobs.topK, minOverlap: knobs.minOverlap },
 		runId: ctx?.runId,
 		refusalKey: ctx?.tediId,
-		rank: ctx ? (input) => ctx.platform.rankSkills(input) : undefined,
+		rank: ctx
+			? (input, signal) => ctx.platform.rankSkills(input, signal)
+			: undefined,
 		onExecutionAttempts: async (receipt) => {
 			const first = receipt.executionAttempts[0];
 			if (!ctx || !first) return;

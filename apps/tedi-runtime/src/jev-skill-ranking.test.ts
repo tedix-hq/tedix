@@ -146,13 +146,18 @@ console.warn = (...values: unknown[]) => {
 	hung.push(values);
 };
 try {
+	let rankSignal: AbortSignal | undefined;
 	const hungStartedAt = Date.now();
 	const timedOut = await selectSkillsWithJev({
 		...base,
 		deadlineMs: 50,
-		rank: () => new Promise(() => {}),
+		rank: (_input, signal) => {
+			rankSignal = signal;
+			return new Promise(() => {});
+		},
 	});
 	assert(Date.now() - hungStartedAt < 1000);
+	assert.equal(rankSignal?.aborted, true);
 	assert.deepEqual(
 		timedOut.map((m) => m.skill.id),
 		["skill-0", "skill-1"],
