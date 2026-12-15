@@ -161,7 +161,7 @@ Report what ran and what remains unverified. Passing tests, completing a
 Work Item, pushing a commit, and deploying a change are separate results.
 
 To review a change, yours or another session's, follow
-[REVIEW.md](REVIEW.md): what to check first, the rules each check enforces,
+[REVIEW.md](https://github.com/tedix-hq/tedix/blob/main/REVIEW.md): what to check first, the rules each check enforces,
 and what not to flag.
 
 ## Commit and finish
