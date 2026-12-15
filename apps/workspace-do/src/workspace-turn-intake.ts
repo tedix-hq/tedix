@@ -29,7 +29,7 @@ import {
 	isAgentBrowserTurn,
 	type createWorkspacePlan,
 } from "./workspace-plan";
-import type { createWorkspaceTurnExecution } from "./workspace-turn-execute";
+import type { createWorkspaceTurnModels } from "./workspace-turn-models";
 import {
 	type GuestProfile,
 	type createWorkspaceTurnPolicy,
@@ -71,11 +71,11 @@ interface Host {
 	privateTo: ReturnType<typeof createWorkspaceTurnPolicy>["privateTo"];
 	refreshModelCatalog(organizationId: string): Promise<void>;
 	configuredModels: ReturnType<
-		typeof createWorkspaceTurnExecution
+		typeof createWorkspaceTurnModels
 	>["configuredModels"];
 	personChatModelRef(): string | undefined;
 	localChatModels: ReturnType<
-		typeof createWorkspaceTurnExecution
+		typeof createWorkspaceTurnModels
 	>["localChatModels"];
 	dataPort(
 		scope: WorkspaceScope,

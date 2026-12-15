@@ -1,0 +1,281 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import { BINDING_NAMES, type BindingName } from "./declarations";
+import type { WorkspaceEnv, WorkspaceScope } from "./env";
+
+interface LoopbackProps {
+	objectName: string;
+	scope: WorkspaceScope;
+	turnId: string;
+	/** The code run this stub was made for. */
+	runId: string;
+	binding: BindingName;
+}
+
+export function loopbackEnv(
+	loopback: (options: { props: LoopbackProps }) => unknown,
+	run: Omit<LoopbackProps, "binding">,
+): Record<string, unknown> {
+	const env: Record<string, unknown> = {};
+	for (const binding of BINDING_NAMES)
+		env[binding] = loopback({ props: { ...run, binding } });
+	return env;
+}
+
+/**
+ * The stub the sandbox sees as `env.<binding>`. Every method forwards to the
+ * workspace object, where the wrapped binding checks, runs and records it.
+ */
+export class WorkspaceBindingLoopback extends WorkerEntrypoint<
+	WorkspaceEnv,
+	LoopbackProps
+> {
+	async #call(method: string, args: unknown[]) {
+		const props = this.ctx.props;
+		const parent = durableObjectStubByName(
+			this.env.WORKSPACE,
+			this.env,
+			props.objectName,
+		) as unknown as {
+			callBinding(
+				scope: WorkspaceScope,
+				input: {
+					turnId: string;
+					runId: string;
+					binding: string;
+					method: string;
+					args: unknown[];
+				},
+			): Promise<{ ok: boolean; value?: unknown; error?: string }>;
+		};
+		// Returned, not thrown: a refusal is an ordinary answer here, and the
+		// sandbox harness turns it into the throw the model's code sees.
+		return parent.callBinding(props.scope, {
+			turnId: props.turnId,
+			runId: props.runId,
+			binding: props.binding,
+			method,
+			args,
+		});
+	}
+	list(...args: unknown[]) {
+		return this.#call("list", args);
+	}
+	/** `web.fetch`: an entrypoint's own `fetch` is HTTP, so the harness calls this name. */
+	fetchPage(...args: unknown[]) {
+		return this.#call("fetch", args);
+	}
+	listOpen(...args: unknown[]) {
+		return this.#call("listOpen", args);
+	}
+	listInteractions(...args: unknown[]) {
+		return this.#call("listInteractions", args);
+	}
+	respondInteraction(...args: unknown[]) {
+		return this.#call("respondInteraction", args);
+	}
+	listProjects(...args: unknown[]) {
+		return this.#call("listProjects", args);
+	}
+	link(...args: unknown[]) {
+		return this.#call("link", args);
+	}
+	offer(...args: unknown[]) {
+		return this.#call("offer", args);
+	}
+	startRun(...args: unknown[]) {
+		return this.#call("startRun", args);
+	}
+	readRun(...args: unknown[]) {
+		return this.#call("readRun", args);
+	}
+	sendRunMessage(...args: unknown[]) {
+		return this.#call("sendRunMessage", args);
+	}
+	stopRun(...args: unknown[]) {
+		return this.#call("stopRun", args);
+	}
+	runs(...args: unknown[]) {
+		return this.#call("runs", args);
+	}
+	factoryHealth(...args: unknown[]) {
+		return this.#call("factoryHealth", args);
+	}
+	runnerHealth(...args: unknown[]) {
+		return this.#call("runnerHealth", args);
+	}
+	comment(...args: unknown[]) {
+		return this.#call("comment", args);
+	}
+	accept(...args: unknown[]) {
+		return this.#call("accept", args);
+	}
+	write(...args: unknown[]) {
+		return this.#call("write", args);
+	}
+	history(...args: unknown[]) {
+		return this.#call("history", args);
+	}
+	review(...args: unknown[]) {
+		return this.#call("review", args);
+	}
+	rollback(...args: unknown[]) {
+		return this.#call("rollback", args);
+	}
+	readFile(...args: unknown[]) {
+		return this.#call("readFile", args);
+	}
+	editFile(...args: unknown[]) {
+		return this.#call("editFile", args);
+	}
+	publishDraft(...args: unknown[]) {
+		return this.#call("publishDraft", args);
+	}
+	waitingChanges(...args: unknown[]) {
+		return this.#call("waitingChanges", args);
+	}
+	takeOver(...args: unknown[]) {
+		return this.#call("takeOver", args);
+	}
+	discardDraft(...args: unknown[]) {
+		return this.#call("discardDraft", args);
+	}
+	operations(...args: unknown[]) {
+		return this.#call("operations", args);
+	}
+	available(...args: unknown[]) {
+		return this.#call("available", args);
+	}
+	requestLink(...args: unknown[]) {
+		return this.#call("requestLink", args);
+	}
+	run(...args: unknown[]) {
+		return this.#call("run", args);
+	}
+	writeFile(...args: unknown[]) {
+		return this.#call("writeFile", args);
+	}
+	grep(...args: unknown[]) {
+		return this.#call("grep", args);
+	}
+	versions(...args: unknown[]) {
+		return this.#call("versions", args);
+	}
+	restoreVersion(...args: unknown[]) {
+		return this.#call("restoreVersion", args);
+	}
+	registerSchedule(...args: unknown[]) {
+		return this.#call("registerSchedule", args);
+	}
+	allowRead(...args: unknown[]) {
+		return this.#call("allowRead", args);
+	}
+	access(...args: unknown[]) {
+		return this.#call("access", args);
+	}
+	getCode(...args: unknown[]) {
+		return this.#call("getCode", args);
+	}
+	get(...args: unknown[]) {
+		return this.#call("get", args);
+	}
+	viewImage(...args: unknown[]) {
+		return this.#call("viewImage", args);
+	}
+	readFileText(...args: unknown[]) {
+		return this.#call("readFileText", args);
+	}
+	searchFileText(...args: unknown[]) {
+		return this.#call("searchFileText", args);
+	}
+	create(...args: unknown[]) {
+		return this.#call("create", args);
+	}
+	rename(...args: unknown[]) {
+		return this.#call("rename", args);
+	}
+
+	archive(...args: unknown[]) {
+		return this.#call("archive", args);
+	}
+
+	restore(...args: unknown[]) {
+		return this.#call("restore", args);
+	}
+
+	move(...args: unknown[]) {
+		return this.#call("move", args);
+	}
+
+	duplicate(...args: unknown[]) {
+		return this.#call("duplicate", args);
+	}
+
+	remove(...args: unknown[]) {
+		return this.#call("remove", args);
+	}
+
+	setWorkspaceIcon(...args: unknown[]) {
+		return this.#call("setWorkspaceIcon", args);
+	}
+
+	revise(...args: unknown[]) {
+		return this.#call("revise", args);
+	}
+	read(...args: unknown[]) {
+		return this.#call("read", args);
+	}
+	describe(...args: unknown[]) {
+		return this.#call("describe", args);
+	}
+	replace(...args: unknown[]) {
+		return this.#call("replace", args);
+	}
+	edit(...args: unknown[]) {
+		return this.#call("edit", args);
+	}
+	show(...args: unknown[]) {
+		return this.#call("show", args);
+	}
+	listDriveFiles(...args: unknown[]) {
+		return this.#call("listDriveFiles", args);
+	}
+	readDriveFile(...args: unknown[]) {
+		return this.#call("readDriveFile", args);
+	}
+	requestConnection(...args: unknown[]) {
+		return this.#call("requestConnection", args);
+	}
+	/** `machine.call`. */
+	call(...args: unknown[]) {
+		return this.#call("call", args);
+	}
+	/** `person.memory`. */
+	memory(...args: unknown[]) {
+		return this.#call("memory", args);
+	}
+	/** `chat.handTo`. */
+	handTo(...args: unknown[]) {
+		return this.#call("handTo", args);
+	}
+	/** `chat.destinations`. */
+	destinations(...args: unknown[]) {
+		return this.#call("destinations", args);
+	}
+	/** `chat.proposeMove`. */
+	proposeMove(...args: unknown[]) {
+		return this.#call("proposeMove", args);
+	}
+	remind(...args: unknown[]) {
+		return this.#call("remind", args);
+	}
+	scheduleTask(...args: unknown[]) {
+		return this.#call("scheduleTask", args);
+	}
+	listSchedules(...args: unknown[]) {
+		return this.#call("listSchedules", args);
+	}
+	cancelSchedule(...args: unknown[]) {
+		return this.#call("cancelSchedule", args);
+	}
+}

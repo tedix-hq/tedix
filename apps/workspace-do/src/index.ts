@@ -112,7 +112,8 @@ installCoreChangeSink((changes) =>
 );
 
 export { WorkspaceDO } from "./do";
-export { TurnFacet, WorkspaceBindingLoopback } from "./workspace-turn-execute";
+export { TurnFacet } from "./workspace-turn-facet";
+export { WorkspaceBindingLoopback } from "./workspace-binding-loopback";
 export { OrganizationLogStore } from "./organization-log";
 export { OrganizationInteractionStore } from "./organization-interaction-store";
 

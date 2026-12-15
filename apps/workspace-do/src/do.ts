@@ -157,7 +157,11 @@ import type {
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { BackgroundModelRoute, ModelPort } from "./model";
 import type { WorkspaceStorage } from "./runtime";
-import { createLoaderSandbox, SANDBOX_TIMEOUT_MS } from "./sandbox";
+import {
+	COMPATIBILITY_DATE,
+	createLoaderSandbox,
+	SANDBOX_TIMEOUT_MS,
+} from "./sandbox";
 import { type AddedMessage, type TurnProgress } from "./turn-loop";
 import type { AgentRunReport } from "./run-report";
 import {
@@ -177,13 +181,13 @@ import {
 	type TurnPlan,
 	createWorkspacePlan,
 } from "./workspace-plan";
+import { createWorkspaceTurnExecution } from "./workspace-turn-execute";
+import type { LoopEvent, CodeRunEffects } from "./workspace-turn-loop";
 import {
 	admittedBackgroundModel,
-	COMPATIBILITY_DATE,
-	type LoopEvent,
-	type CodeRunEffects,
-	createWorkspaceTurnExecution,
-} from "./workspace-turn-execute";
+	createWorkspaceTurnModels,
+} from "./workspace-turn-models";
+import { createWorkspaceTurnRecords } from "./workspace-turn-records";
 const KEEPALIVE_MS = 60_000;
 
 /** Thin `WorkspaceStorage` over the object's synchronous SQLite and KV. */
@@ -285,6 +289,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	readonly #turnReads: ReturnType<typeof createWorkspaceTurnReads>;
 	readonly #turnIntake: ReturnType<typeof createWorkspaceTurnIntake>;
 	readonly #turnPlanning: ReturnType<typeof createWorkspacePlan>;
+	readonly #turnModels: ReturnType<typeof createWorkspaceTurnModels>;
+	readonly #turnRecords: ReturnType<typeof createWorkspaceTurnRecords>;
 	readonly #turnExecution: ReturnType<typeof createWorkspaceTurnExecution>;
 
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
@@ -650,6 +656,22 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			guestProfiles: this.#guestProfiles,
 			sendTurn: this.sendTurn.bind(this),
 		});
+		this.#turnModels = createWorkspaceTurnModels({
+			events: this.#events,
+			ctx,
+			turn: this.#turn.bind(this),
+			env,
+			configuredModels: this.configuredModels.bind(this),
+			backgroundModelRoute: this.backgroundModelRoute.bind(this),
+			backgroundModel: this.backgroundModel.bind(this),
+			runnerTurnPort: this.runnerTurnPort.bind(this),
+		});
+		this.#turnRecords = createWorkspaceTurnRecords({
+			store: this.#store,
+			events: this.#events,
+			ctx,
+			turn: this.#turn.bind(this),
+		});
 		this.#turnExecution = createWorkspaceTurnExecution({
 			store: this.#store,
 			events: this.#events,
@@ -658,11 +680,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			ctx,
 			turn: this.#turn.bind(this),
 			env,
-			configuredModels: this.configuredModels.bind(this),
+			models: this.#turnModels,
+			records: this.#turnRecords,
 			modelFor: this.modelFor.bind(this),
-			backgroundModelRoute: this.backgroundModelRoute.bind(this),
-			backgroundModel: this.backgroundModel.bind(this),
-			runnerTurnPort: this.runnerTurnPort.bind(this),
 			plan: this.#plan.bind(this),
 			sandbox: this.#sandbox,
 			startCodeRun: this.startCodeRun.bind(this),
@@ -698,7 +718,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			turn: this.#turn.bind(this),
 			dataPort: this.#dataPorts.dataPort,
 			staged: this.#staged,
-			modelCatalogEntries: this.#turnExecution.modelCatalogEntries,
+			modelCatalogEntries: this.#turnModels.modelCatalogEntries,
 			takeGuestProfile: this.#takeGuestProfile.bind(this),
 			guestProfile: this.#guestProfile.bind(this),
 			guestCatalog: this.#guestCatalog.bind(this),
@@ -1677,7 +1697,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	#emitLoopEvent(conversationId: string, turnId: string, event: LoopEvent) {
-		return this.#turnExecution.emitLoopEvent(conversationId, turnId, event);
+		return this.#turnRecords.emitLoopEvent(conversationId, turnId, event);
 	}
 
 	/** How long a turn waits for one code run; a test shortens it. */
@@ -1846,16 +1866,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 * enabled providers, at most once a minute.
 	 */
 	protected refreshModelCatalog(organizationId: string): Promise<void> {
-		return this.#turnExecution.refreshModelCatalog(organizationId);
+		return this.#turnModels.refreshModelCatalog(organizationId);
 	}
 
 	protected configuredModels() {
-		return this.#turnExecution.configuredModels();
+		return this.#turnModels.configuredModels();
 	}
 
 	/** The default for a person's chat: the organization's choice, else the platform's. */
 	protected personChatModelRef(): string | undefined {
-		return this.#turnExecution.personChatModelRef();
+		return this.#turnModels.personChatModelRef();
 	}
 
 	/** Outbound fetch for `web.fetch`; a test subclass serves fixed pages. */
@@ -1939,19 +1959,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	/** The model a turn streams from; a test subclass returns a scripted one. */
 	protected modelFor(plan: TurnPlan): ModelPort {
-		return this.#turnExecution.modelFor(plan);
+		return this.#turnModels.modelFor(plan);
 	}
 
 	/** The model that names a new conversation; null skips naming. */
 	protected titleModelFor(plan: TurnPlan): Promise<ModelPort | null> {
-		return this.#turnExecution.titleModelFor(plan);
+		return this.#turnModels.titleModelFor(plan);
 	}
 
 	/** The organization's background model; a test subclass supplies its own policy. */
 	protected backgroundModelRoute(
 		organizationId: string,
 	): Promise<BackgroundModelRoute | null> {
-		return this.#turnExecution.backgroundModelRoute(organizationId);
+		return this.#turnModels.backgroundModelRoute(organizationId);
 	}
 
 	/** The organization's background model, admitted; a test subclass returns a scripted one. */
@@ -1963,12 +1983,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	#localChatModels(scope: WorkspaceScope, userId: string) {
-		return this.#turnExecution.localChatModels(scope, userId);
+		return this.#turnModels.localChatModels(scope, userId);
 	}
 
 	/** Asks the sender's own computer to answer; a test subclass returns a scripted one. */
 	protected runnerTurnPort(plan: TurnPlan): RunnerTurnPort {
-		return this.#turnExecution.runnerTurnPort(plan);
+		return this.#turnModels.runnerTurnPort(plan);
 	}
 
 	#execute(
@@ -1997,6 +2017,6 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		turnId: string,
 		progress: TurnProgress,
 	) {
-		return this.#turnExecution.saveProgress(conversationId, turnId, progress);
+		return this.#turnRecords.saveProgress(conversationId, turnId, progress);
 	}
 }

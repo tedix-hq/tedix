@@ -17,6 +17,7 @@ import type {
 	WorkspaceSandbox,
 } from "./runtime";
 
+export const COMPATIBILITY_DATE = "2026-05-14";
 export const SANDBOX_TIMEOUT_MS = 60_000;
 // Keep room under the Durable Object's ten-worker limit for other Loader calls.
 const MAX_ACTIVE_SANDBOXES = 8;
