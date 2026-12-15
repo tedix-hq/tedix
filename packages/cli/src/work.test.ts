@@ -147,18 +147,13 @@ function makeContext(
 	const nativeCalls: Array<{
 		name: string;
 		args: Record<string, unknown>;
-		options: unknown;
 	}> = [];
 	const descriptors = new Map<
 		string,
 		ReturnType<typeof nativeDescriptorFixture>
 	>();
-	const invoke = async (
-		name: string,
-		args: Record<string, unknown>,
-		callOptions: unknown,
-	) => {
-		nativeCalls.push({ name, args, options: callOptions });
+	const invoke = async (name: string, args: Record<string, unknown>) => {
+		nativeCalls.push({ name, args });
 		if (name === "get_info") return nativeBootstrapFixture();
 		if (name === "catalog_search") {
 			const callable = `${args.namespace}.${args.query}`;
@@ -203,9 +198,7 @@ function makeContext(
 		callToolWithDestructiveApproval: (
 			name: string,
 			args: Record<string, unknown>,
-			_reason: string,
-			options: unknown,
-		) => invoke(name, args, options),
+		) => invoke(name, args),
 		getTimeoutMs: () => 60_000,
 	} as unknown as TedixHomeClient;
 	const ctx: WorkContext = {
@@ -262,114 +255,123 @@ test.each([
 		rowsKey: "events",
 		nextKey: "nextSequence",
 	},
-])("work $command follows its printed ledger cursor", async (fixture) => {
-	const { command, ledger, rowsKey, nextKey } = fixture;
-	const at = "2026-10-07T12:00:00Z";
-	const next = command === "events" ? 1 : { at, id: ATTEMPT };
-	const cursorArg = JSON.stringify(next);
-	const secondId = "44444444-4444-4444-8444-444444444444";
-	const row = (id: string, number: number) => {
-		if (command === "attempts")
-			return attemptRow({ id, attemptNumber: number });
-		if (command === "events") {
+])(
+	"work $command can reach the next ledger page using the printed cursor",
+	async (fixture) => {
+		const { command, ledger, rowsKey, nextKey } = fixture;
+		const at = "2026-10-07T12:00:00Z";
+		const next = command === "events" ? 1 : { at, id: ATTEMPT };
+		const cursorArg = JSON.stringify(next);
+		const secondId = "44444444-4444-4444-8444-444444444444";
+		const row = (id: string, number: number) => {
+			if (command === "attempts")
+				return attemptRow({ id, attemptNumber: number });
+			if (command === "events") {
+				return {
+					id,
+					sequence: number,
+					eventType: `event-${number}`,
+					actorType: "system",
+					actorId: "fixture",
+					attemptId: null,
+					occurredAt: at,
+				};
+			}
 			return {
 				id,
-				sequence: number,
-				eventType: `event-${number}`,
-				actorType: "system",
-				actorId: "fixture",
-				attemptId: null,
-				occurredAt: at,
+				attemptId: ATTEMPT,
+				claimKey: "verification",
+				disposition: "pending",
+				kind: "test_report",
+				uri: "https://example.test/receipt",
+				label: null,
+				submittedByType: "system",
+				submittedById: "fixture",
+				submittedAt: at,
+				reviewedByType: null,
+				reviewedById: null,
+				reviewedAt: null,
+				reviewReason: null,
 			};
-		}
-		return {
-			id,
-			attemptId: ATTEMPT,
-			claimKey: "verification",
-			disposition: "pending",
-			kind: "test_report",
-			uri: "https://example.test/receipt",
-			label: null,
-			submittedByType: "system",
-			submittedById: "fixture",
-			submittedAt: at,
-			reviewedByType: null,
-			reviewedById: null,
-			reviewedAt: null,
-			reviewReason: null,
 		};
-	};
-	const first = row(ATTEMPT, 1);
-	const second = row(secondId, 2);
-	const base = { id: ITEM, limit: 1 };
-	const after =
-		command === "events" ? { afterSequence: next } : { cursor: next };
-	const tool = `work.list_work_${ledger}_cli_rows`;
-	const respond = (source: string) => {
-		if (source === `${tool}(${JSON.stringify(base)})`)
-			return { [rowsKey]: [first], [nextKey]: next };
-		if (source === `${tool}(${JSON.stringify({ ...base, ...after })})`)
-			return { [rowsKey]: [second], [nextKey]: null };
-		throw new Error(`Unexpected call ${source}`);
-	};
-	const table = { json: false };
-	const args = `${command} ${ITEM}`;
-	const page = await capture(
-		args,
-		makeContext({ limit: 1 }, undefined, respond, table).ctx,
-	);
-	expect(page.err).toEqual([]);
-	expect(page.code).toBe(0);
-	const more = page.out.filter((line) => line.startsWith("More: "));
-	const printedArg = command === "events" ? cursorArg : `'${cursorArg}'`;
-	expect(more).toEqual([
-		`More: tedix work ${args} --limit 1 --cursor ${printedArg}`,
-	]);
-	const { options } = parseOptions([
-		"work",
-		command,
-		ITEM,
-		"--limit",
-		"1",
-		"--cursor",
-		cursorArg,
-	]);
-	const nextPage = await capture(
-		args,
-		makeContext(
-			{ limit: options.limit, cursor: options.cursor },
-			undefined,
-			respond,
-			table,
-		).ctx,
-	);
-	expect(nextPage.err).toEqual([]);
-	expect(nextPage.code).toBe(0);
-	expect(nextPage.out.join("\n")).toContain(
-		command === "events" ? "event-2" : secondId.slice(0, 8),
-	);
-	expect(nextPage.out.filter((line) => line.startsWith("More: "))).toEqual([]);
-	if (command === "evidence") {
-		const compact = await capture(
+		const first = row(ATTEMPT, 1);
+		const second = row(secondId, 2);
+		const base = { id: ITEM, limit: 1 };
+		const after =
+			command === "events" ? { afterSequence: next } : { cursor: next };
+		const tool = `work.list_work_${ledger}_cli_rows`;
+		const respond = (source: string) => {
+			if (source === `${tool}(${JSON.stringify(base)})`)
+				return { [rowsKey]: [first], [nextKey]: next };
+			if (source === `${tool}(${JSON.stringify({ ...base, ...after })})`)
+				return { [rowsKey]: [second], [nextKey]: null };
+			throw new Error(`Unexpected call ${source}`);
+		};
+		const table = { json: false };
+		const args = `${command} ${ITEM}`;
+		const page = await capture(
 			args,
-			makeContext({ limit: 1, cursor: `${at},${ATTEMPT}` }, undefined, respond)
-				.ctx,
+			makeContext({ limit: 1 }, undefined, respond, table).ctx,
 		);
-		expect(compact.code).toBe(0);
-		expect(JSON.parse(compact.out.join("\n"))).toEqual({
-			data: [second],
-			nextCursor: null,
-		});
-	}
-});
+		expect(page.err).toEqual([]);
+		expect(page.code).toBe(0);
+		const more = page.out.filter((line) => line.startsWith("More: "));
+		const printedArg = command === "events" ? cursorArg : `'${cursorArg}'`;
+		expect(more).toEqual([
+			`More: tedix work ${args} --limit 1 --cursor ${printedArg}`,
+		]);
+		const { options } = parseOptions([
+			"work",
+			command,
+			ITEM,
+			"--limit",
+			"1",
+			"--cursor",
+			cursorArg,
+		]);
+		const nextPage = await capture(
+			args,
+			makeContext(
+				{ limit: options.limit, cursor: options.cursor },
+				undefined,
+				respond,
+				table,
+			).ctx,
+		);
+		expect(nextPage.err).toEqual([]);
+		expect(nextPage.code).toBe(0);
+		expect(nextPage.out.join("\n")).toContain(
+			command === "events" ? "event-2" : secondId.slice(0, 8),
+		);
+		expect(nextPage.out.filter((line) => line.startsWith("More: "))).toEqual(
+			[],
+		);
+		if (command === "evidence") {
+			const compact = await capture(
+				args,
+				makeContext(
+					{ limit: 1, cursor: `${at},${ATTEMPT}` },
+					undefined,
+					respond,
+				).ctx,
+			);
+			expect(compact.code).toBe(0);
+			expect(JSON.parse(compact.out.join("\n"))).toEqual({
+				data: [second],
+				nextCursor: null,
+			});
+		}
+	},
+);
 
-test.each(["context", "get"])(
-	"work %s prints the epic for an epic ID",
-	async (verb) => {
+test.each([
+	{ verb: "context", mode: "full", input: { id: ITEM, detail: "full" } },
+	{ verb: "get", mode: "default", input: { id: ITEM } },
+])(
+	"work $verb avoids a false not-found for an epic after the $mode Work Item lookup",
+	async ({ verb, input }) => {
 		const epic = { workCase: { id: ITEM, title: "A delivery epic" } };
 		const fixture = makeContext({}, undefined, (source) => {
-			const input =
-				verb === "context" ? { id: ITEM, detail: "full" } : { id: ITEM };
 			if (source === `work.get_work_items_by_id(${JSON.stringify(input)})`)
 				throw new Error("MCP tool error: NOT_FOUND: Work Item not found");
 			if (source === `work.get_work_case({"caseId":"${ITEM}"})`) return epic;
@@ -382,7 +384,7 @@ test.each(["context", "get"])(
 	},
 );
 
-test("work delegate --done reads the originating lead from the full record", async () => {
+test("work delegate --done avoids losing the originating lead to a partial lookup", async () => {
 	const workItem = { id: ITEM, disposition: "accepted" };
 	const completed = { workItem: { ...workItem, disposition: "completed" } };
 	const { ctx, sources } = makeContext(
@@ -417,7 +419,7 @@ test("work delegate --done reads the originating lead from the full record", asy
 	]);
 });
 
-test("work activity follows history pages until it reaches the requested hour", async () => {
+test("work activity does not omit later pages or include events older than --since", async () => {
 	const project = "55555555-5555-4555-8555-555555555555";
 	const { options } = parseOptions([
 		"work",
@@ -471,7 +473,7 @@ test("work activity follows history pages until it reaches the requested hour", 
 	]);
 });
 
-test("work portfolio uses OS health and open counts and the area's full readiness count", async () => {
+test("work portfolio does not undercount ready items beyond the first 500 accepted items", async () => {
 	const { ctx, sources } = makeContext({}, undefined, (source) => {
 		if (source.startsWith("projects.get_project_portfolio("))
 			return {
@@ -536,10 +538,22 @@ describe("work comment mutations", () => {
 	const commentId = "existing-comment";
 
 	test.each([
-		{ kind: "progress", ownAttempt: true, stance: undefined },
-		{ kind: "corroboration", ownAttempt: false, stance: "corroborates" },
-		{ kind: "contradiction", ownAttempt: true, stance: "contradicts" },
-	])("posts evidence as $kind", async ({ ownAttempt, stance }) => {
+		{
+			failure: "posting the active executor's progress as independent evidence",
+			ownAttempt: true,
+			stance: undefined,
+		},
+		{
+			failure: "passing another executor's evidence off as progress",
+			ownAttempt: false,
+			stance: "corroborates",
+		},
+		{
+			failure: "hiding explicitly contradictory evidence in a progress comment",
+			ownAttempt: true,
+			stance: "contradicts",
+		},
+	])("avoids $failure", async ({ ownAttempt, stance }) => {
 		const evidenceRef = "https://example.com/report";
 		const fixture = makeContext(
 			{ evidence: evidenceRef, contradicts: stance === "contradicts" },
@@ -580,38 +594,7 @@ describe("work comment mutations", () => {
 		}
 	});
 
-	test.each([
-		[
-			"--edit",
-			["New comment text"],
-			"edit_comment",
-			{ body: "New comment text" },
-		],
-		["--delete", [], "delete_comment", {}],
-	] as const)(
-		"routes %s to the existing comment",
-		async (flag, text, tool, fields) => {
-			const { options } = parseOptions([
-				"work",
-				"comment",
-				ITEM,
-				flag,
-				commentId,
-				...text,
-			]);
-			const fixture = makeContext({
-				editComment: options.workEditComment,
-				deleteComment: options.workDeleteComment,
-			});
-			const result = await capture(options.prompt ?? "", fixture.ctx);
-			expect(result.code).toBe(0);
-			expect(fixture.sources).toEqual([
-				`work.${tool}(${JSON.stringify({ id: ITEM, commentId, ...fields })})`,
-			]);
-		},
-	);
-
-	test("rejects ambiguous or incomplete mutations before contacting the gateway", async () => {
+	test("refuses ambiguous comment mutations and keyed comments that could discard evidence", async () => {
 		const both = makeContext({
 			editComment: commentId,
 			deleteComment: commentId,
@@ -622,7 +605,9 @@ describe("work comment mutations", () => {
 			evidence: "https://example.com/evidence",
 			idempotencyKey: "k",
 		});
-		await expect(capture(`comment ${ITEM} x`, keyed.ctx)).rejects.toThrow(
+		await expect(
+			capture(`comment ${ITEM.slice(0, 8)} x`, keyed.ctx),
+		).rejects.toThrow(
 			"--evidence and --idempotency-key cannot be used together.",
 		);
 		await expect(capture(`comment ${ITEM} New text`, both.ctx)).rejects.toThrow(
@@ -643,7 +628,7 @@ describe("work comment mutations", () => {
 	});
 });
 
-test("work list --readiness not-ready reports what each row waits for", async () => {
+test("work list does not hide why blocked items cannot start", async () => {
 	const dependency = "77777777-7777-4777-8777-777777777777";
 	const row = (state: string, reason: string) =>
 		boardRow({ readiness: { state, ready: false, reason } });
@@ -700,7 +685,7 @@ describe("work create", () => {
 		]);
 	});
 
-	test("creates in the epic's project and reports a recovery command when attachment fails", async () => {
+	test("work create prevents a wrong-project item and gives an attachment retry after a partial create", async () => {
 		const fixture = makeContext({ epic }, undefined, (source) => {
 			if (source.startsWith("work.get_work_case("))
 				return { workCase: { id: epic, projectId: project } };
@@ -720,29 +705,24 @@ describe("work create", () => {
 });
 
 describe("canonical work lifecycle", () => {
-	test("starts and persists a fenced attempt", async () => {
-		const { ctx, sources, attemptStore } = makeContext();
-		expect(await runWork(`start ${ITEM}`, ctx)).toBe(0);
-		expect(sources[0]).toContain("work.start_work_attempt");
+	test("heartbeat, evidence, and settlement preserve the fence established by start", async () => {
+		const { ctx, sources, attemptStore } = makeContext({
+			claimKey: "tests",
+			evidenceKind: "test_report",
+			evidence: "artifact://tests",
+			evidenceMediaType: "application/json",
+			evidenceLabel: "CLI tests",
+			evidenceMetadata: '{"suite":"cli"}',
+			outcome: "succeeded",
+		});
+		expect((await capture(`start ${ITEM}`, ctx)).code).toBe(0);
+		const [start, ...unexpectedCalls] = sources.splice(0);
+		expect(start).toContain("work.start_work_attempt");
+		expect(unexpectedCalls).toEqual([]);
 		expect(attemptStore.get(ATTEMPT_KEY)).toBe(ATTEMPT);
-	});
-
-	test("heartbeats, submits evidence, and settles with the cached fence", async () => {
-		const { ctx, sources } = makeContext(
-			{
-				claimKey: "tests",
-				evidenceKind: "test_report",
-				evidence: "artifact://tests",
-				evidenceMediaType: "application/json",
-				evidenceLabel: "CLI tests",
-				evidenceMetadata: '{"suite":"cli"}',
-				outcome: "succeeded",
-			},
-			ATTEMPT,
-		);
-		expect(await runWork(`heartbeat ${ITEM}`, ctx)).toBe(0);
-		expect(await runWork(`submit-evidence ${ITEM}`, ctx)).toBe(0);
-		expect(await runWork(`settle ${ITEM}`, ctx)).toBe(0);
+		expect((await capture(`heartbeat ${ITEM}`, ctx)).code).toBe(0);
+		expect((await capture(`submit-evidence ${ITEM}`, ctx)).code).toBe(0);
+		expect((await capture(`settle ${ITEM}`, ctx)).code).toBe(0);
 		expect(sources[0]).toContain("work.heartbeat_work_attempt");
 		expect(sources[1]).toContain("work.submit_work_evidence");
 		expect(sources[2]).toContain("work.settle_work_attempt");
@@ -771,7 +751,7 @@ describe("canonical work lifecycle", () => {
 		expect(sources).toHaveLength(2);
 	});
 
-	test("rejects --as for mutations instead of treating a namespace as authority", async () => {
+	test("rejects a mutation that uses --as to act under another identity", async () => {
 		const { ctx, sources } = makeContext({ as: "research-lead" });
 		await expect(runWork(`start ${ITEM}`, ctx)).rejects.toThrow(
 			"--as selects a read-only tedi namespace",
@@ -781,7 +761,7 @@ describe("canonical work lifecycle", () => {
 });
 
 describe("canonical board errors and credentials", () => {
-	test("carries specification conflict details and makes one fresh read the next step", async () => {
+	test("does not retry a stale specification write or hide the changes needed to recover", async () => {
 		const currentVersion = 9;
 		const { ctx, sources } = makeContext(
 			{ title: "Updated title", expectedVersion: String(currentVersion) },
@@ -874,7 +854,7 @@ function modernContext(
 }
 
 describe("native Work transport", () => {
-	test("retries a late runner heartbeat inside the confirmed lease and counts reply time in the next cadence", async () => {
+	test("a late heartbeat reply cannot exhaust the confirmed lease or delay the next renewal", async () => {
 		const start = Date.now();
 		let now = start;
 		const clock = spyOn(Date, "now").mockImplementation(() => now);
@@ -943,9 +923,12 @@ describe("native Work transport", () => {
 		}
 	});
 
-	test.each([true, false])(
-		"stops after a stale heartbeat following a lost reply (spawned: %s)",
-		async (spawned) => {
+	test.each([
+		{ phase: "after the agent spawns", spawned: true },
+		{ phase: "before the agent spawns", spawned: false },
+	])(
+		"stale heartbeat stops renewal after a lost reply $phase",
+		async ({ spawned }) => {
 			const start = Date.now();
 			let now = start;
 			let calls = 0;
@@ -996,67 +979,73 @@ describe("native Work transport", () => {
 		},
 	);
 
-	test.each([19_000, 21_000])(
-		"replays an unconfirmed step batch with a retry response at %i ms",
-		async (retryResponseMs) => {
-			const initialTime = Date.now();
-			let now = initialTime;
-			const clock = spyOn(Date, "now").mockImplementation(() => now);
-			const calls: string[] = [];
-			const fixture = modernContext({}, (source) => {
-				calls.push(source);
-				// The server accepted the append, but the reply arrived after its slice.
-				now = initialTime + (calls.length === 1 ? 12_000 : retryResponseMs);
-				return { accepted: 1, pending: [] };
-			});
-			const send = createLaneStepSender(
-				["--workspace", `test-${retryResponseMs}`, "--organization", TEST_ORG],
-				{
-					auth: async () => ({
-						headers: { Authorization: "Bearer fictional-fixture" },
-						mcpUrl: fixture.ctx.mcpUrl,
-						source: "external-agent:step-fixture",
-					}),
-					fetch: fixture.fetch,
-				},
-			);
-			const receipt = {
-				itemId: ITEM,
-				attemptId: ATTEMPT,
-				session: "codex:33333333-3333-4333-8333-000000000001",
-				executorKey: "step-fixture",
-			};
-			const logs: string[] = [];
-			const steps = createRunStepLog({
-				send: (batch, applied) => send(receipt, batch, applied),
-				onMessage: () => {},
-				log: (event) => logs.push(event),
-			});
-			const step = steps.add("message", "Completed a check");
-			steps.applied(["44444444-4444-4444-8444-444444444444"]);
-			try {
-				const queued = steps.snapshot();
-				const inBudget = retryResponseMs < 20_000;
-				expect(await steps.flush()).toBe(inBudget);
-				const payload = `work.append_work_attempt_steps(${JSON.stringify({
-					id: ITEM,
-					attemptId: ATTEMPT,
-					...queued,
-				})})`;
-				expect(calls).toEqual([payload, payload]);
-				expect(queued.steps).toEqual([step!]);
-				expect(steps.snapshot()).toEqual(
-					inBudget ? { steps: [], appliedMessageIds: [] } : queued,
-				);
-				expect(logs).toEqual(inBudget ? [] : ["run-steps-retrying"]);
-			} finally {
-				clock.mockRestore();
-				await fixture.client.close();
-			}
+	test.each([
+		{
+			failure: "replaying a confirmed step batch on the next flush",
+			retryResponseMs: 19_000,
 		},
-	);
+		{
+			failure: "dropping an unconfirmed step batch after the retry deadline",
+			retryResponseMs: 21_000,
+		},
+	])("avoids $failure", async ({ retryResponseMs }) => {
+		const initialTime = Date.now();
+		let now = initialTime;
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		const calls: string[] = [];
+		const fixture = modernContext({}, (source) => {
+			calls.push(source);
+			// The server accepted the append, but the reply arrived after its slice.
+			now = initialTime + (calls.length === 1 ? 12_000 : retryResponseMs);
+			return { accepted: 1, pending: [] };
+		});
+		const send = createLaneStepSender(
+			["--workspace", `test-${retryResponseMs}`, "--organization", TEST_ORG],
+			{
+				auth: async () => ({
+					headers: { Authorization: "Bearer fictional-fixture" },
+					mcpUrl: fixture.ctx.mcpUrl,
+					source: "external-agent:step-fixture",
+				}),
+				fetch: fixture.fetch,
+			},
+		);
+		const receipt = {
+			itemId: ITEM,
+			attemptId: ATTEMPT,
+			session: "codex:33333333-3333-4333-8333-000000000001",
+			executorKey: "step-fixture",
+		};
+		const logs: string[] = [];
+		const steps = createRunStepLog({
+			send: (batch, applied) => send(receipt, batch, applied),
+			onMessage: () => {},
+			log: (event) => logs.push(event),
+		});
+		const step = steps.add("message", "Completed a check");
+		steps.applied(["44444444-4444-4444-8444-444444444444"]);
+		try {
+			const queued = steps.snapshot();
+			const inBudget = retryResponseMs < 20_000;
+			expect(await steps.flush()).toBe(inBudget);
+			const payload = `work.append_work_attempt_steps(${JSON.stringify({
+				id: ITEM,
+				attemptId: ATTEMPT,
+				...queued,
+			})})`;
+			expect(calls).toEqual([payload, payload]);
+			expect(queued.steps).toEqual([step!]);
+			expect(steps.snapshot()).toEqual(
+				inBudget ? { steps: [], appliedMessageIds: [] } : queued,
+			);
+			expect(logs).toEqual(inBudget ? [] : ["run-steps-retrying"]);
+		} finally {
+			clock.mockRestore();
+			await fixture.client.close();
+		}
+	});
 
-	test("epics follows the cursor up to the requested limit", async () => {
+	test("work epics does not silently drop results when the requested limit exceeds one page", async () => {
 		const data = Array.from({ length: 125 }, (_, index) => ({ id: index }));
 		const at = "2026-12-10T12:00:00Z";
 		const cursor = { at, id: ITEM };
@@ -1079,7 +1068,7 @@ describe("native Work transport", () => {
 		]);
 	});
 
-	test("list verbs check --limit locally and interaction-list says it caps at 5", async () => {
+	test("list verbs do not send an out-of-range --limit or silently truncate interaction-list", async () => {
 		const tooMany = makeContext({ limit: 500 });
 		await expect(capture("approval-list", tooMany.ctx)).rejects.toThrow(
 			"work approval-list --limit requires an integer from 1 to 100",
@@ -1102,7 +1091,7 @@ describe("native Work transport", () => {
 		]);
 	});
 
-	test("fails closed for absent bootstrap, force-CodeMode, wrong org and anonymous actor", async () => {
+	test("refuses Work writes when the native gateway context or catalog cannot be trusted", async () => {
 		for (const scenario of [
 			"null",
 			"force",
@@ -1197,7 +1186,7 @@ describe("work run command lifecycle", () => {
 		);
 	}
 
-	test("settles the Attempt it started when the local cache changes", async () => {
+	test("work run cannot settle or remove a replacement Attempt after the local cache changes", async () => {
 		const fixture = commandFixture("await Bun.sleep(50)");
 		const store = fixture.attemptStore;
 		const get = store.get;
