@@ -32,9 +32,12 @@ import {
 
 /**
  * Below this much free disk under the dispatcher directory no new Work is
- * admitted; a lane checkout with dependencies takes about 2.5 GB.
+ * admitted. Measured on 15 Dec 2026, a new run's checkout takes 1.1 GB of
+ * tracked files; its dependency folders are APFS clones of a shared seed and
+ * a type-check adds about 16 MB. 50 GB leaves room for dozens of new runs
+ * plus macOS's own working space. Retention keeps a headroom above it.
  */
-export const MIN_FREE_DISK_BYTES = 150_000_000_000;
+export const MIN_FREE_DISK_BYTES = 50_000_000_000;
 /**
  * Retained checkouts under `runs/` stay below this ceiling once their runs
  * settle; `--checkout-cap-gb` or `TEDIX_LANE_CHECKOUT_CAP_GB` overrides it.
@@ -523,6 +526,7 @@ async function saveLostCheckout(
  * it was allowed to remove. A folder that old which Git no longer knows is
  * deleted after its files are saved the same way. `"terminal"` skips the age
  * delay after an Attempt ends; process and foreign-lock protection still apply.
+ * `"pressure"` evicts like `true` but also takes a checkout kept for a retry.
  *
  * A checkout whose folder is already gone counts as removed: only its
  * registration is released, so the path is free for the next run.
@@ -533,13 +537,14 @@ export async function cleanupLaneWorktree(
 	inUse: (
 		destination: string,
 	) => boolean | Promise<boolean> = laneWorktreeInUse,
-	evict: boolean | "terminal" = false,
+	evict: boolean | "terminal" | "pressure" = false,
 	refused: (reason: string) => void = () => {},
 	preserve?: () => Promise<unknown>,
 ): Promise<boolean> {
 	let failure = "";
 	const canRemove = () => {
-		if (runFolderSettled(dirname(destination))) return true;
+		if (runFolderSettled(dirname(destination), evict === "pressure"))
+			return true;
 		refused("run settlement is not confirmed");
 		return false;
 	};

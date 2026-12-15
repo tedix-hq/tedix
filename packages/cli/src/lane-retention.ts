@@ -768,6 +768,7 @@ async function removeExpiredCheckout(
 	source: string | undefined,
 	refused: (reason: string) => void = () => {},
 	inUse?: (destination: string) => boolean | Promise<boolean>,
+	pressure = false,
 ): Promise<boolean> {
 	if (!existsSync(join(checkout, ".git"))) return true;
 	if (!source) {
@@ -775,7 +776,13 @@ async function removeExpiredCheckout(
 		return false;
 	}
 	const { cleanupLaneWorktree } = await import("./lane-worktree");
-	return cleanupLaneWorktree(source, checkout, inUse, true, refused);
+	return cleanupLaneWorktree(
+		source,
+		checkout,
+		inUse,
+		pressure ? "pressure" : true,
+		refused,
+	);
 }
 
 /** A non-Git run folder (`task`, `repo.orphan-*`) moved into restore-points. */
@@ -1050,7 +1057,8 @@ export async function runRetention({
 	/**
 	 * Saves a restore point for what each checkout holds uniquely, then
 	 * removes the run folder. Returns the bytes freed, or undefined when a
-	 * checkout must be kept.
+	 * checkout must be kept. Under `pressure` a checkout kept for a retry
+	 * goes too; the retry restores the saved work.
 	 */
 	const expireRun = async (
 		runsDir: string,
@@ -1058,13 +1066,16 @@ export async function runRetention({
 		runDir: string,
 		dirs: string[],
 		plannedCompaction: Set<string>,
+		pressure = false,
 	): Promise<number | undefined> => {
-		if (!runFolderSettled(runDir)) {
+		const settled = () => {
+			if (runFolderSettled(runDir, pressure)) return true;
 			report.protectedRuns.push(
 				`${name}: run is not settled or is retained for retry`,
 			);
-			return;
-		}
+			return false;
+		};
+		if (!settled()) return;
 		const skip = new Set(plannedCompaction);
 		const checkouts: { path: string; source: string }[] = [];
 		const stash: string[] = [];
@@ -1097,26 +1108,17 @@ export async function runRetention({
 								`${name}: ${basename(path)}: ${reason}`,
 							),
 						inUseCheckout,
+						pressure,
 					))
 				)
 					return;
 			}
-			if (!runFolderSettled(runDir)) {
-				report.protectedRuns.push(
-					`${name}: run is not settled or is retained for retry`,
-				);
-				return;
-			}
+			if (!settled()) return;
 			for (const path of stash) {
 				stashRunFolder(path, name, configDir, now);
 				report.restorePoints++;
 			}
-			if (!runFolderSettled(runDir)) {
-				report.protectedRuns.push(
-					`${name}: run is not settled or is retained for retry`,
-				);
-				return;
-			}
+			if (!settled()) return;
 			const expired = join(runsDir, `${name}.expired-${now}`);
 			renameSync(runDir, expired);
 			await rm(expired, { recursive: true, force: true });
@@ -1157,8 +1159,8 @@ export async function runRetention({
 	/**
 	 * When free disk is within the headroom of the admission floor, expire
 	 * settled run folders before their deadline, oldest first, until the
-	 * headroom is back. Unpushed and uncommitted work is saved first, exactly
-	 * as for a run past its deadline.
+	 * headroom is back, including checkouts kept for a retry. Unpushed and
+	 * uncommitted work is saved first, exactly as for a run past its deadline.
 	 */
 	const relieveDiskPressure = async () => {
 		const { MIN_FREE_DISK_BYTES } = await import("./lane-worktree");
@@ -1200,6 +1202,7 @@ export async function runRetention({
 					runDir,
 					runDirectories(runDir),
 					new Set(),
+					true,
 				);
 				if (bytes === undefined) continue;
 				relieved.add(runDir);

@@ -175,11 +175,43 @@ describe("runRetention expiry", () => {
 		const report = await runRetention({
 			env: envOf(f),
 			now: Date.now() + 4 * DAY,
-			freeDiskBytes: () => 0,
+			freeDiskBytes: () => Number.MAX_SAFE_INTEGER,
 		});
 		expect(report.expiredRuns).toBe(0);
 		expect(existsSync(join(repo, ".git"))).toBe(true);
 		expect(existsSync(runDir)).toBe(true);
+	});
+
+	test("disk pressure evicts a retry checkout after saving its commits for the retry", async () => {
+		const f = fixture();
+		const runDir = join(f.runsDir, `${ITEM}-1`);
+		const repo = join(runDir, "repo");
+		git(repo, ["config", "user.name", "Tedix Test"]);
+		git(repo, ["config", "user.email", "test@tedix.dev"]);
+		writeFileSync(join(repo, "change.txt"), "unpushed\n");
+		git(repo, ["add", "change.txt"]);
+		git(repo, ["commit", "-m", "unpushed"]);
+		const commit = git(repo, ["rev-parse", "HEAD"]);
+		const old = new Date(Date.now() - 2 * HOUR);
+		utimesSync(repo, old, old);
+		writeFileSync(
+			join(f.dispatcherDir, `${ITEM}-1.json`),
+			JSON.stringify({
+				phase: "deferred",
+				outcome: "failed",
+				retentionSettledAt: Date.now(),
+				repo,
+			}),
+		);
+		const report = await runRetention({
+			env: envOf(f),
+			freeDiskBytes: () => 0,
+		});
+		expect(report.pressure?.expiredRuns).toBe(1);
+		expect(existsSync(runDir)).toBe(false);
+		expect(
+			git(f.source, ["rev-parse", `refs/lane-evicted/${ITEM}-1/repo`]),
+		).toBe(commit);
 	});
 
 	test("storage cleanup rechecks a retry receipt before deleting an expired folder", async () => {

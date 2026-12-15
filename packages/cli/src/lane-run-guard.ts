@@ -15,9 +15,13 @@ export function tryRunFolderLock(dispatcher: string, itemId: string) {
 	lock.release();
 }
 
-/** A dead child or an old directory does not mean result validation finished. */
-export function runFolderSettled(runDir: string): boolean {
-	return runRecordState(runDir) === "settled";
+/**
+ * A dead child or an old directory does not mean result validation finished.
+ * With `evictRetry` (disk pressure), a checkout kept only for a retry counts
+ * as settled: eviction saves its work in Git, and the retry restores it.
+ */
+export function runFolderSettled(runDir: string, evictRetry = false): boolean {
+	return runRecordState(runDir, evictRetry) === "settled";
 }
 
 /**
@@ -29,7 +33,10 @@ export function runRecordOpen(runDir: string): boolean {
 	return runRecordState(runDir) === "open";
 }
 
-function runRecordState(runDir: string): "settled" | "open" | "none" {
+function runRecordState(
+	runDir: string,
+	evictRetry = false,
+): "settled" | "open" | "none" {
 	const name = basename(runDir);
 	const dispatcher = dirname(dirname(runDir));
 	const item = /^([a-f\d-]{36})-\d+$/i.exec(name)?.[1];
@@ -51,7 +58,7 @@ function runRecordState(runDir: string): "settled" | "open" | "none" {
 				continue;
 			if (
 				row.admissionState === "unknown" ||
-				awaitsRetry(row) ||
+				(!evictRetry && awaitsRetry(row)) ||
 				(row.outcome !== "expired" &&
 					(row.pendingCommitProof !== undefined || row.pendingObservation)) ||
 				!(

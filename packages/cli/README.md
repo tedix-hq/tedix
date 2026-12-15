@@ -1176,13 +1176,14 @@ are stopped only when their saved OS start identity and native session still mat
 other live groups keep running. Once a run settles and proof collection ends,
 the runner reclaims its checkout even while unrelated cleanup is in progress.
 It saves unpushed commits and unfinished changes in a Git recovery ref first.
-The runner holds new Work when its disk has less than 150 GB free and rechecks
+The runner holds new Work when its disk has less than 50 GB free and rechecks
 before requesting an Attempt. Each runner manages `runs/` with a
 retained-checkout cap, evicting settled checkouts oldest first and the ones a
 retry may reuse last; the cap
 defaults to 10 GiB and `--checkout-cap-gb` or `TEDIX_LANE_CHECKOUT_CAP_GB`
 changes it. A run whose Attempt failed or was rejected keeps its checkout for
-24 hours so the retry continues in it; only the cap removes it sooner. On start and every ten minutes the runner sweeps every
+24 hours so the retry continues in it; only low disk (under 100 GB free)
+removes it sooner, after saving its work for the retry. On start and every ten minutes the runner sweeps every
 settled run instead of reclaiming one per pass, then enforces the cap. A
 removed run keeps its receipt JSON and its surviving run directory moves to
 `archive/` for inspection; the newest 100 archived run directories are kept.

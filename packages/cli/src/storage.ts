@@ -35,9 +35,10 @@ settles; a settled run folder expires after 3 days, or after 7 idle days
 for a deferred run whose Attempt ended. Unpushed commits are kept as a restore point for 90 days (including the saved refs/lane-evicted work in the source repository); logs
 rotate at 10 MiB keeping 10 backups. Archives without a settlement time
 expire after 14 days. A live Attempt or a live process keeps its folder.
-When free disk falls within 50 GB of the 150 GB runner floor, settled run
+When free disk falls within 50 GB of the 50 GB runner floor, settled run
 folders expire early, oldest first and before anything else, until that
-headroom is back; unpushed work is kept as a restore point the same way.
+headroom is back; this includes checkouts kept for a retry, whose retry
+restores the saved work. Unpushed work is kept as a restore point the same way.
 Passes then repeat every 10 minutes and log the free disk each time.
 
 Thresholds: ~/.tedix/retention.json — compactAfterHours, expireAfterDays,
