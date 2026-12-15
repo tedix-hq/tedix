@@ -874,6 +874,7 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 	const f = fixture(false);
 	const executor = "t3";
 	const sonnet = "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5";
+	const azure = "opencode/azure/gpt-6-luna";
 	const opus = "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5";
 	f.control.t3Providers = ["opencode"];
 	f.control.clefPick = executor;
@@ -892,6 +893,7 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 						strengths: "Runs provider models",
 						menu: [
 							{ model: sonnet, difficulty: "general" },
+							{ model: azure, difficulty: "general" },
 							{ model: opus, difficulty: "hard" },
 						],
 					},
@@ -909,7 +911,10 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 						tags: [],
 						sizes: [],
 						risks: [],
-						routes: [{ executor, model: sonnet, tier: "general" }],
+						routes: [
+							{ executor, model: sonnet, tier: "general" },
+							{ executor, model: azure, tier: "general" },
+						],
 					},
 				],
 			},
@@ -935,20 +940,25 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 	expect(f.control.admittedSession).toBe(`t3:${threadId}`);
 
 	expect(
-		f.control.toolChoices.map(({ shadow, tools }) => ({
+		f.control.toolChoices.map(({ preferConfiguredOrder, shadow, tools }) => ({
+			preferConfiguredOrder,
 			shadow: shadow === true,
 			models: tools
 				.find((tool) => tool.executor === executor)
 				?.menu?.map(({ model }) => model),
 		})),
 	).toEqual([
-		{ shadow: false, models: [sonnet] },
-		{ shadow: true, models: [sonnet, opus] },
+		{ preferConfiguredOrder: true, shadow: false, models: [sonnet, azure] },
+		{
+			preferConfiguredOrder: true,
+			shadow: true,
+			models: [sonnet, azure, opus],
+		},
 	]);
 	const shadowLog = readFileSync(join(f.dir, "dispatcher.log"), "utf8")
 		.split("\n")
 		.find((line) => JSON.parse(line || "{}").event === "tool-choice-shadow");
 	expect(JSON.parse(shadowLog!).reason).toContain(
-		`hosted choices: ${executor}/${sonnet}, ${executor}/${opus}`,
+		`hosted choices: ${executor}/${sonnet}, ${executor}/${azure}, ${executor}/${opus}`,
 	);
 });

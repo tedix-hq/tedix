@@ -135,13 +135,18 @@ export class RunnerToolChoice {
 		paceFallbackMenu?: readonly RunnerModelChoice[],
 		load?: Record<LocalExecutor, ToolLoad>,
 		offer?: "rules" | "all",
+		onRejected?: (reason: string) => void,
 	) {
 		if (
 			agentTraits(executor).requiresPolicyWorkspaceModel &&
 			modelChoice &&
 			modelChoice.model !== policy.tedi
-		)
+		) {
+			onRejected?.(
+				`this executor requires the configured workspace model ${policy.tedi}`,
+			);
 			return undefined;
+		}
 		try {
 			const route = this.host.offers.route(item, executor, policy, {
 				stick: true,
@@ -151,7 +156,8 @@ export class RunnerToolChoice {
 				offer,
 			});
 			return route.executor === executor ? route : undefined;
-		} catch {
+		} catch (error) {
+			onRejected?.(String(error).slice(0, 200));
 			return undefined;
 		}
 	}
@@ -437,15 +443,23 @@ export class RunnerToolChoice {
 					: 0;
 		/** The routes that can run now, from the matching rule or every rule. */
 		const buildOffer = (offer: "rules" | "all") => {
-			const eligibleExecutors = new Set(
-				this.routingRoutes(item, this.host.policy, offer).map(
-					(route) => route.executor,
-				),
+			const configuredRoutes = this.routingRoutes(
+				item,
+				this.host.policy,
+				offer,
 			);
+			const eligibleExecutors = new Set(
+				configuredRoutes.map((route) => route.executor),
+			);
+			const executorOrder = new Map<LocalExecutor, number>();
+			for (const route of configuredRoutes)
+				if (!executorOrder.has(route.executor))
+					executorOrder.set(route.executor, executorOrder.size);
 			const menus = new Map<
 				LocalExecutor,
 				readonly (RunnerModelChoice | undefined)[]
 			>();
+			const unavailable: { route: string; why: string }[] = [];
 			const toolCapabilities = new Map<LocalExecutor, RunnerCapability[]>();
 			const pacePressure = new Map<LocalExecutor, number[]>();
 			const providerCapacity = new Map<
@@ -454,12 +468,45 @@ export class RunnerToolChoice {
 					ReturnType<typeof routeLocalWork>["providerCapacity"]
 				> | null)[]
 			>();
-			for (const executor of new Set(eligible)) {
-				if (keepsItsTool(item) && executor !== from) continue;
+			const orderedExecutors = [...new Set(eligible)].sort(
+				(left, right) =>
+					(executorOrder.get(left) ?? Number.MAX_SAFE_INTEGER) -
+					(executorOrder.get(right) ?? Number.MAX_SAFE_INTEGER),
+			);
+			for (const executor of orderedExecutors) {
+				if (keepsItsTool(item) && executor !== from) {
+					unavailable.push({
+						route: executor,
+						why: "Work is kept on its assigned executor",
+					});
+					continue;
+				}
 				if (!eligibleExecutors.has(executor) && executor !== from) continue;
 				const tool = this.host.policy.tools?.[executor];
-				if (!this.host.hasToolCapacity(executor, load, now)) continue;
-				const menu = this.clefMenu(item, this.host.policy, executor, offer);
+				const baseMenu = this.clefMenu(item, this.host.policy, executor, offer);
+				const menu = baseMenu
+					.map((settings, index) => ({ settings, index }))
+					.sort((left, right) => {
+						const tierRank = (settings: RunnerModelChoice | undefined) =>
+							settings?.difficulty === difficulty
+								? 0
+								: settings?.difficulty === undefined
+									? 1
+									: 2;
+						return (
+							tierRank(left.settings) - tierRank(right.settings) ||
+							left.index - right.index
+						);
+					})
+					.map(({ settings }) => settings);
+				if (!this.host.hasToolCapacity(executor, load, now)) {
+					for (const settings of menu)
+						unavailable.push({
+							route: `${executor}${settings ? `/${settings.model}` : ""}`,
+							why: "runner has no available tool capacity",
+						});
+					continue;
+				}
 				const choices = new Map<
 					RunnerModelChoice,
 					ReturnType<typeof routeLocalWork>
@@ -473,6 +520,11 @@ export class RunnerToolChoice {
 						menu,
 						load,
 						offer,
+						(reason) =>
+							unavailable.push({
+								route: `${executor}${settings ? `/${settings.model}` : ""}`,
+								why: reason,
+							}),
 					);
 					if (route) choices.set(route.paceFallbackChoice ?? settings, route);
 				}
@@ -506,6 +558,7 @@ export class RunnerToolChoice {
 						undefined,
 						load,
 						offer,
+						(reason) => unavailable.push({ route: executor, why: reason }),
 					);
 					if (!route) continue;
 					menus.set(executor, [undefined]);
@@ -521,6 +574,7 @@ export class RunnerToolChoice {
 				candidates: [...menus].flatMap(([executor, menu]) =>
 					menu.map((settings) => ({ executor, settings })),
 				),
+				unavailable,
 				tools: offered.map((executor) => {
 					const budget = this.host.budgets[executor];
 					const toolLoad = load[executor];
@@ -600,6 +654,7 @@ export class RunnerToolChoice {
 						riskLevel: routingLabels(item).risk,
 						priority: item.priority,
 						size: typeof metadata.size === "string" ? metadata.size : undefined,
+						preferConfiguredOrder: true,
 						tags: Array.isArray(metadata.tags)
 							? metadata.tags
 									.filter((tag): tag is string => typeof tag === "string")
@@ -786,7 +841,17 @@ export class RunnerToolChoice {
 			this.host.policy.tools?.[executor]?.strengths ||
 			"Selected from the eligible routes"
 		).slice(0, 500);
-		const detail = `${decider} chose ${name}${confidence}: ${reason}${loadNote(executor, offered, load, this.host.policy)}`;
+		const apiUnavailable =
+			answer.routeReason?.refused.map(({ route, why }) => `${route}: ${why}`) ??
+			[];
+		const unavailable = [
+			...live.unavailable.map(({ route, why }) => `${route}: ${why}`),
+			...apiUnavailable,
+		];
+		const unavailableNote = unavailable.length
+			? ` Unavailable routes: ${unavailable.join("; ")}`.slice(0, 700)
+			: "";
+		const detail = `${decider} chose ${name}${confidence}: ${reason}${unavailableNote}${loadNote(executor, offered, load, this.host.policy)}`;
 		const receiptLine = `Routing model ${answer.model}, ${answer.latencyMs} ms.`;
 		const pick: RunnerRoutingPick = {
 			...(answer.decisionId ? { decisionId: answer.decisionId } : {}),

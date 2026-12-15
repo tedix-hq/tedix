@@ -638,13 +638,19 @@ async function decideTool(
 		providers,
 		calibration,
 		recentPicks,
+		preferConfiguredOrder: input.preferConfiguredOrder,
 	});
 	const decider = askingJev ? "Jev" : "Clef";
 	let model: string = askingJev ? JEV_PICK_MODEL : MEASURED_PICK_MODEL;
 	let picked = scoring.chosen;
 	let probabilities: Record<string, number> | null = null;
 	let reason = scoring.summary;
-	if (!choices.size && refused[0]) reason += ` ${refused[0].why}`;
+	if (input.preferConfiguredOrder && refused.length) {
+		reason += ` Skipped unavailable routes: ${refused
+			.slice(0, 4)
+			.map(({ route, why }) => `${route}: ${why}`)
+			.join("; ")}.`;
+	} else if (!choices.size && refused[0]) reason += ` ${refused[0].why}`;
 	let jevReceipt: RoutingDecisionDetail["jev"];
 	if (askingJev) {
 		picked = null;
@@ -772,10 +778,10 @@ async function decideTool(
 			? []
 			: scoring.choices.filter((choice) => choice.eligible !== false);
 		// A lone runnable route needs no judgment: Choice requires at least two options.
-		if (retained) {
+		if (retained && !input.preferConfiguredOrder) {
 			picked = retained.key;
 			reason = `Keeping ${routeLabel(retained)} for this retry.`;
-		} else if (coldChoices.length >= 2) {
+		} else if (coldChoices.length >= 2 && !input.preferConfiguredOrder) {
 			model = CLEF_FLASH_MODEL;
 			const routeBySlug = new Map<string, (typeof scoring.choices)[number]>();
 			const criteria = Object.fromEntries(

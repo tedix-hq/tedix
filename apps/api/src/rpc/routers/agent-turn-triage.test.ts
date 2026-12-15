@@ -973,6 +973,94 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 	expect(unpriced.routeReason?.refused[0]?.why).toMatch(/no price/);
 });
 
+it("follows configured route order and explains a disabled first route", async () => {
+	const { env } = createEnv(async () => {
+		throw new Error("configured routing order must not call Clef");
+	});
+	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	await context.db.insert(organizations).values({
+		id: ORG_1,
+		name: "Fictional routing tenant",
+		slug: "example-routing-order",
+	});
+	const judge = vi.mocked(executeJevJudgment);
+	judge.mockClear();
+	const tools = [
+		{
+			executor: "t3" as const,
+			strengths: "Native threads",
+			examples: [],
+			menu: [
+				{
+					model: "codex/example",
+					options: { reasoningEffort: "low" as const },
+				},
+				{ model: "claudeAgent/frontier", options: { effort: "high" as const } },
+			],
+		},
+	];
+	const choose = () =>
+		client(context).chooseTool({
+			title: "Implement an example",
+			preferConfiguredOrder: true,
+			tools,
+		});
+	await saveRoutingProfile(
+		context.db,
+		ORG_1,
+		{ scope: "organization", scopeId: ORG_1 },
+		{
+			defaultRoute: {
+				tool: "t3",
+				model: "claudeAgent/frontier",
+				effort: "high",
+			},
+			maxRouteShare: 1,
+		},
+		new Date().toISOString(),
+	);
+	expect(await choose()).toMatchObject({
+		status: "ok",
+		model: "tedix/measured-v1",
+		selectedModel: "codex/example",
+		reason: expect.stringContaining(
+			"Configured route order selected t3 codex/example low",
+		),
+	});
+	expect(judge).not.toHaveBeenCalled();
+
+	await saveRoutingProfile(
+		context.db,
+		ORG_1,
+		{ scope: "organization", scopeId: ORG_1 },
+		{
+			defaultRoute: {
+				tool: "t3",
+				model: "claudeAgent/frontier",
+				effort: "high",
+			},
+			maxRouteShare: 1,
+			routes: [
+				{
+					tool: "t3",
+					model: "codex/example",
+					effort: "low",
+					enabled: false,
+				},
+			],
+		},
+		new Date().toISOString(),
+	);
+	expect(await choose()).toMatchObject({
+		status: "ok",
+		selectedModel: "claudeAgent/frontier",
+		reason: expect.stringContaining(
+			"Disabled by routing profile: t3 codex/example low",
+		),
+	});
+	expect(judge).not.toHaveBeenCalled();
+});
+
 it("keeps routes without computer use out of the draw, even on the same tool", async () => {
 	const { env, sqlite } = createEnv(async () => null);
 	sqlite.exec("PRAGMA foreign_keys=OFF");

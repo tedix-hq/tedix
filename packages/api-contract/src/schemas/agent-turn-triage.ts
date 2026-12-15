@@ -932,6 +932,12 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 	model: DecisionModelSchema.optional().describe(
 		"Use typesafe/jev to ask Jev. Otherwise measured outcomes decide, with Clef for routes that lack both route and family history.",
 	),
+	preferConfiguredOrder: z
+		.boolean()
+		.optional()
+		.describe(
+			"Choose the first eligible route in the runner's configured order instead of ranking routes by outcomes or cost.",
+		),
 	stepUp: z
 		.boolean()
 		.optional()

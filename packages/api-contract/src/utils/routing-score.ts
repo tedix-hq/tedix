@@ -212,6 +212,8 @@ function shareReason(
 export function pickRoute(input: {
 	/** Routes that can run now, in the runner's order. */
 	choices: readonly ScoringChoice[];
+	/** Use the first eligible route in configured order, regardless of outcomes. */
+	preferConfiguredOrder?: boolean;
 	/** Results on this kind of Work. */
 	outcomes: readonly ScoringOutcome[];
 	/** Broader results for pricing routes with no spend in the matched sample. */
@@ -265,6 +267,9 @@ export function pickRoute(input: {
 	};
 	const runnable = input.choices.filter((choice) =>
 		routeEnabled(profile, choice),
+	);
+	const disabled = input.choices.filter(
+		(choice) => !routeEnabled(profile, choice),
 	);
 	const seed = input.seed ?? input.title ?? "";
 	const now = input.now ?? Date.now();
@@ -384,9 +389,13 @@ export function pickRoute(input: {
 			chosen: null,
 			fallback: "no_route",
 			choices,
-			summary: input.choices.length
-				? "No route can run now: the routing profile switches off every offered route."
-				: "No route can run now.",
+			summary:
+				(input.choices.length
+					? "No route can run now: the routing profile switches off every offered route."
+					: "No route can run now.") +
+				(disabled.length
+					? ` Disabled by routing profile: ${disabled.map(routeLabel).join(", ")}.`
+					: ""),
 		};
 	type Candidate = (typeof candidates)[number];
 	const cheaper = (best: Candidate, candidate: Candidate) => {
@@ -419,11 +428,22 @@ export function pickRoute(input: {
 		);
 	};
 	const original = select(candidates);
-	const pick =
-		eligible.length && eligible.length < candidates.length
+	const pick = input.preferConfiguredOrder
+		? (eligible[0] ?? candidates[0]!)
+		: eligible.length && eligible.length < candidates.length
 			? select(eligible)
 			: original;
 	const { choice, familyAttempts } = pick;
+	const selectedIndex = candidates.indexOf(pick);
+	const earlierSkips = input.preferConfiguredOrder
+		? candidates
+				.slice(0, selectedIndex)
+				.flatMap((candidate) =>
+					candidate.paced
+						? [`${routeLabel(candidate.choice)}: ${candidate.paced}`]
+						: [],
+				)
+		: [];
 	const other = familyAttempts - choice.attempts;
 	const results = (count: number) => (count === 1 ? "result" : "results");
 	const evidence =
@@ -438,21 +458,31 @@ export function pickRoute(input: {
 		typeof choice.calibrationOffset === "number"
 			? ` (calibrated ${points(choice.calibrationOffset)})`
 			: "";
-	const summary = all.attempts
-		? `sampled: ${routeLabel(choice)}, ${percent(choice.expectedSuccess)} expected${calibrated} from ${evidence}`
-		: `starting route: ${routeLabel(choice)}, no results yet`;
+	const summary = input.preferConfiguredOrder
+		? `Configured route order selected ${routeLabel(choice)} as the first eligible route.` +
+			(earlierSkips.length
+				? ` Skipped earlier routes: ${earlierSkips.join("; ")}.`
+				: "") +
+			(disabled.length
+				? ` Disabled by routing profile: ${disabled.map(routeLabel).join(", ")}.`
+				: "")
+		: all.attempts
+			? `sampled: ${routeLabel(choice)}, ${percent(choice.expectedSuccess)} expected${calibrated} from ${evidence}`
+			: `starting route: ${routeLabel(choice)}, no results yet`;
 	const price = choice.expectedCostUsd;
 	const pricedSummary =
 		price === null
 			? summary
-			: `${summary}, about $${price.toPrecision(3)} per run`;
+			: input.preferConfiguredOrder
+				? `${summary} Estimated cost is $${price.toPrecision(3)} per run.`
+				: `${summary}, about $${price.toPrecision(3)} per run`;
 	return {
 		basis: all.attempts ? "sampled" : "default_route",
 		chosen: choice.key,
 		fallback: null,
 		choices,
 		summary:
-			pick !== original && original.paced
+			!input.preferConfiguredOrder && pick !== original && original.paced
 				? `${pricedSummary} (${original.paced})`
 				: pricedSummary,
 	};
