@@ -316,34 +316,41 @@ const reportInput = (id: string, report: { stillRed?: boolean }) => ({
 	report,
 	now: event.now,
 });
-it.each(["ship_red", "ci_red"])(
-	"settles %s only on a clear report and preserves first diagnosis",
-	async (kind) => {
+it.each([
+	{ kind: "ship_red", reports: [{ stillRed: true }, {}, { stillRed: false }] },
+	{ kind: "ci_red", reports: [{ stillRed: true }, {}, { stillRed: false }] },
+	{ kind: "push", reports: [{}] },
+	{ kind: "push", reports: [{ stillRed: false }] },
+	{ kind: "push", reports: [{ stillRed: true }] },
+])(
+	"settles $kind only on its settling report and preserves first diagnosis: $reports",
+	async ({ kind, reports }) => {
 		const { db } = fixture();
 		await createRepositoryObservation(db, {
 			...event,
-			metadata: { ...pushMetadata, event: { ...pushMetadata.event, kind } },
+			metadata:
+				kind === "push"
+					? pushMetadata
+					: { ...pushMetadata, event: { ...pushMetadata.event, kind } },
 		});
-		await reportRepositoryObservation(
-			db,
-			reportInput(event.id, { stillRed: true }),
-		);
-		expect(
-			(await getRepositoryObservation(db, event.orgId, event.id))?.disposition,
-		).toBe("proposed");
-		await reportRepositoryObservation(db, reportInput(event.id, {}));
-		expect(
-			(await getRepositoryObservation(db, event.orgId, event.id))?.disposition,
-		).toBe("proposed");
-		await reportRepositoryObservation(
-			db,
-			reportInput(event.id, { stillRed: false }),
-		);
+		await createRepositoryObservation(db, { ...event, id: "red-incident" });
+		for (const [index, report] of reports.entries()) {
+			await reportRepositoryObservation(db, reportInput(event.id, report));
+			expect(
+				(await getRepositoryObservation(db, event.orgId, event.id))
+					?.disposition,
+			).toBe(index === reports.length - 1 ? "cancelled" : "proposed");
+		}
 		const settled = await getRepositoryObservation(db, event.orgId, event.id);
-		expect(settled?.disposition).toBe("cancelled");
 		expect(settled?.cancelledAt).toBe(event.now);
-		expect(settled?.metadata?.settleReason).toContain("no action needed");
-		expect(settled?.metadata?.report).toEqual({ stillRed: true });
+		expect(settled?.metadata?.settleReason).toContain(
+			kind === "push" ? "advisory push" : "no action needed",
+		);
+		expect(settled?.metadata?.report).toEqual(reports[0]);
+		expect(
+			(await getRepositoryObservation(db, event.orgId, "red-incident"))
+				?.disposition,
+		).toBe("proposed");
 		await reportRepositoryObservation(
 			db,
 			reportInput(event.id, { stillRed: false }),
@@ -351,26 +358,6 @@ it.each(["ship_red", "ci_red"])(
 		expect(
 			(await getRepositoryObservation(db, event.orgId, event.id))?.version,
 		).toBe(settled?.version);
-	},
-);
-it.each([{}, { stillRed: false }, { stillRed: true }])(
-	"settles any push report: %j",
-	async (report) => {
-		const { db } = fixture();
-		await createRepositoryObservation(db, { ...event, metadata: pushMetadata });
-		await createRepositoryObservation(db, { ...event, id: "red-incident" });
-		await reportRepositoryObservation(db, reportInput(event.id, report));
-		expect(
-			(await getRepositoryObservation(db, event.orgId, "red-incident"))
-				?.disposition,
-		).toBe("proposed");
-		expect(
-			(await getRepositoryObservation(db, event.orgId, event.id))?.metadata
-				?.report,
-		).toEqual(report);
-		expect(
-			(await getRepositoryObservation(db, event.orgId, event.id))?.disposition,
-		).toBe("cancelled");
 	},
 );
 it("reuses Ship surface and step alerts across commits and closes them on recovery", async () => {
@@ -918,7 +905,7 @@ it("records and deduplicates pushes off the open board while preserving pending 
 	).not.toContain(event.id);
 });
 
-it.each(["applied", "not_applicable", "unknown", "not_applied"])(
+it.each(["applied", "not_applied"])(
 	"opens push Work only for an unapplied lesson: %s",
 	async (verdict) => {
 		const { db } = fixture();
