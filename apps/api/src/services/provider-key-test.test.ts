@@ -47,6 +47,74 @@ describe("testProviderKey", () => {
 	});
 });
 
+describe("failed key tests", () => {
+	const AWS_SECRET = `${"TESTKEYID".repeat(2)}:${"secretvalue".repeat(3)}`;
+	const keys = [
+		["Anthropic", { vendor: "anthropic", secretRef: "K" }, SECRET],
+		["OpenAI", { vendor: "openai", secretRef: "K" }, SECRET],
+		[
+			"Azure OpenAI",
+			{
+				vendor: "azure-openai",
+				secretRef: "K",
+				endpoint: "https://contoso.openai.azure.com",
+				deployment: "gpt-5-mini",
+			},
+			SECRET,
+		],
+		["AWS Bedrock", { vendor: "aws-bedrock", secretRef: "K" }, AWS_SECRET],
+		[
+			"Cloudflare Workers AI",
+			{ vendor: "workers-ai", secretRef: "K", accountId: "acct" },
+			SECRET,
+		],
+		["Google", { vendor: "google", secretRef: "K" }, SECRET],
+	] as const;
+
+	it.each(keys)(
+		"leads a 401 for %s with its name and never shows the key",
+		async (name, apiKey, secret) => {
+			vi.stubGlobal(
+				"fetch",
+				async () => new Response(`bad key ${secret}`, { status: 401 }),
+			);
+			const result = await testProviderKey({
+				apiKey: apiKey as never,
+				secret,
+			});
+			expect(result.status).toBe("auth_failed");
+			expect(result.error).toMatch(
+				new RegExp(`^${name} refused this key: check it is active`),
+			);
+			expect(result.error).not.toContain(secret);
+		},
+	);
+
+	it("reports a 429 as rate_limited, not unreachable", async () => {
+		vi.stubGlobal(
+			"fetch",
+			async () => new Response("slow down", { status: 429 }),
+		);
+		const result = await run();
+		expect(result).toMatchObject({ ok: false, status: "rate_limited" });
+		expect(result.error).toMatch(
+			/^The key is valid but rate-limited or out of credit with OpenAI\. 429/,
+		);
+		expect(result.error).toContain("slow down");
+	});
+
+	it("names the model a 404 cannot use", async () => {
+		vi.stubGlobal("fetch", async () => new Response("nope", { status: 404 }));
+		const result = await testProviderKey({
+			apiKey: { vendor: "openai", secretRef: "K" },
+			secret: SECRET,
+			model: "gpt-x",
+		});
+		expect(result.status).toBe("no_models");
+		expect(result.error).toMatch(/^The key works but cannot use gpt-x\./);
+	});
+});
+
 describe("pickSmallModel", () => {
 	it("takes the newest Haiku an Anthropic key lists", () => {
 		expect(

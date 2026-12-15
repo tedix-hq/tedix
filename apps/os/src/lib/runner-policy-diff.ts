@@ -177,7 +177,7 @@ export function diffRunnerPolicies(
 
 /** What a provider test found, in plain words for the Providers page. */
 export function describeProviderTest(
-	status: "ok" | "auth_failed" | "unreachable" | "no_models",
+	status: "ok" | "auth_failed" | "rate_limited" | "unreachable" | "no_models",
 	models: number,
 ): string {
 	switch (status) {
@@ -187,6 +187,8 @@ export function describeProviderTest(
 				: "Works. This provider lists no models, so add the model ids you want by hand.";
 		case "auth_failed":
 			return "The provider refused the key. Replace it with a key that is valid and allowed to make calls.";
+		case "rate_limited":
+			return "The key is valid but the provider is limiting it or it is out of credit. Check the provider's usage and billing, then test again.";
 		case "unreachable":
 			return "Tedix could not get an answer from the provider. Check the address and that the service is up, then test again.";
 		case "no_models":

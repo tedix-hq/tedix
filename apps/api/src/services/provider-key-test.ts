@@ -89,18 +89,72 @@ function scrub(text: string, secrets: string[]) {
 
 /**
  * 401/403: the vendor refused the key. 404: the key is accepted but the test
- * model is not available to it. Anything else means no usable answer.
+ * model is not available to it. 429: the key is valid but limited. Anything
+ * else means no usable answer.
  */
 function failedStatus(http: number): ProviderKeyTestResult["status"] {
 	if (http === 401 || http === 403) return "auth_failed";
+	if (http === 429) return "rate_limited";
 	return http === 404 ? "no_models" : "unreachable";
 }
 
-async function failure(response: Response, secrets: string[]) {
+const VENDOR_NAMES: Record<RunnerProviderApiKey["vendor"], string> = {
+	anthropic: "Anthropic",
+	openai: "OpenAI",
+	"azure-openai": "Azure OpenAI",
+	"aws-bedrock": "AWS Bedrock",
+	"workers-ai": "Cloudflare Workers AI",
+	google: "Google",
+};
+
+/** One plain sentence that leads a failed test, by vendor and HTTP status. */
+function failureSentence(
+	vendor: RunnerProviderApiKey["vendor"],
+	http: number,
+	model: string,
+) {
+	const name = VENDOR_NAMES[vendor];
+	if (http === 401 || http === 403)
+		return `${name} refused this key: check it is active`;
+	if (http === 404)
+		return `The key works but cannot use ${model || "the test model"}`;
+	if (http === 429)
+		return `The key is valid but rate-limited or out of credit with ${name}`;
+	return `${name} did not answer the test call`;
+}
+
+/** The sentence first, then the vendor's own words with the key removed. */
+function describeFailure(
+	sentence: string,
+	detail: string,
+	secrets: string[],
+): string {
+	const lead = `${sentence}.`;
+	const rest = scrub(detail, secrets);
+	return rest ? `${lead} ${rest}`.slice(0, 300) : lead.slice(0, 300);
+}
+
+/** An HTTP answer that is not a success, from a call made before the test call. */
+class VendorHttpError extends Error {
+	constructor(
+		readonly http: number,
+		readonly detail: string,
+	) {
+		super(detail);
+	}
+}
+
+async function failure(
+	response: Response,
+	secrets: string[],
+	vendor: RunnerProviderApiKey["vendor"],
+	model: string,
+) {
 	const detail = await response.text().catch(() => "");
 	return {
 		status: failedStatus(response.status),
-		error: scrub(
+		error: describeFailure(
+			failureSentence(vendor, response.status, model),
 			`${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
 			secrets,
 		),
@@ -131,10 +185,12 @@ async function awsAccount(
 	});
 	const text = await response.text();
 	const account = /<Account>(\d{12})<\/Account>/.exec(text)?.[1];
-	if (!response.ok || !account)
-		throw new Error(
-			`AWS did not accept the key: ${response.status} ${/<Message>([^<]*)<\/Message>/.exec(text)?.[1] ?? response.statusText}`,
+	if (!response.ok)
+		throw new VendorHttpError(
+			response.status,
+			`${response.status} ${/<Message>([^<]*)<\/Message>/.exec(text)?.[1] ?? response.statusText}`,
 		);
+	if (!account) throw new Error("AWS did not return an account for the key");
 	return account;
 }
 
@@ -378,7 +434,7 @@ export async function testProviderKey(input: {
 				? (await response.body?.cancel(), done({ ok: false, ...account }))
 				: done({
 						ok: false,
-						...(await failure(response, secrets)),
+						...(await failure(response, secrets, apiKey.vendor, model)),
 						...account,
 					});
 		const usage = testCallUsage(await response.json().catch(() => null));
@@ -397,6 +453,16 @@ export async function testProviderKey(input: {
 			...account,
 		});
 	} catch (error) {
+		if (error instanceof VendorHttpError)
+			return done({
+				ok: false,
+				status: failedStatus(error.http),
+				error: describeFailure(
+					failureSentence(apiKey.vendor, error.http, model),
+					error.detail,
+					secrets,
+				),
+			});
 		return done({
 			ok: false,
 			status: "unreachable",

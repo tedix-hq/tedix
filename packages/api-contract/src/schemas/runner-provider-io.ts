@@ -14,6 +14,7 @@ export const testRunnerGatewayInputSchema = z.strictObject({
 export const providerTestStatusSchema = z.enum([
 	"ok",
 	"auth_failed",
+	"rate_limited",
 	"unreachable",
 	"no_models",
 ]);
