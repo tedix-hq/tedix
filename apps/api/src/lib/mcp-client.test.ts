@@ -191,6 +191,57 @@ describe("connectMcpServer", () => {
 		expect(result.serverInfo?.listsTruncated.tools).toBe(true);
 	});
 
+	it("stops a catalog scan at one overall deadline when every page answers slowly", async () => {
+		const timeout = 300;
+		let toolPages = 0;
+		const fetchFn: typeof fetch = async (_input, init) => {
+			const body = JSON.parse(String(init?.body ?? "{}")) as {
+				id?: number | string;
+				method?: string;
+			};
+			await new Promise<void>((resolve, reject) => {
+				const timer = setTimeout(resolve, 60);
+				init?.signal?.addEventListener("abort", () => {
+					clearTimeout(timer);
+					reject(init.signal?.reason);
+				});
+			});
+			if (body.method === "server/discover") {
+				return Response.json({
+					jsonrpc: "2.0",
+					id: body.id,
+					result: {
+						supportedVersions: ["2026-07-28"],
+						capabilities: { tools: {} },
+					},
+				});
+			}
+			toolPages += 1;
+			return Response.json({
+				jsonrpc: "2.0",
+				id: body.id,
+				result: {
+					...MODERN_LIST_PAGE,
+					tools: [
+						{ name: `tool_${toolPages}`, inputSchema: { type: "object" } },
+					],
+					nextCursor: `cursor-${toolPages}`,
+				},
+			});
+		};
+
+		const started = Date.now();
+		const result = await connectMcpServer("https://slow.example/mcp", {
+			fetchFn,
+			timeout,
+		});
+
+		expect(result.success).toBe(false);
+		expect(result.errorCode).toBe("TIMEOUT");
+		expect(Date.now() - started).toBeLessThan(timeout * 2);
+		expect(toolPages).toBeLessThan(MCP_LIST_MAX_PAGES);
+	});
+
 	it("calls a modern streamable tool with widget client metadata and request-bound headers", async () => {
 		const requests: Array<{
 			method?: string;

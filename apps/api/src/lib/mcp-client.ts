@@ -622,14 +622,25 @@ export async function connectMcpServer(
 
 	const connectStartTime = Date.now();
 	let session: McpSession | undefined;
+	const fetchFn = options.fetchFn ?? defaultFetch;
+	const deadline = AbortSignal.timeout(timeout);
 
 	try {
 		session = await createMcpSession(endpoint, {
-			fetchFn: options.fetchFn ?? defaultFetch,
+			fetchFn: (input, init) =>
+				fetchFn(input, {
+					...init,
+					signal: init?.signal
+						? AbortSignal.any([init.signal, deadline])
+						: deadline,
+				}),
 			headers: options.headers,
 		});
 		await session.connect({ timeout });
 		const serverInfo = await readServerInfo(session, timeout);
+		// A list that hit the deadline is recorded as a failed list; the scan as a
+		// whole has still run out of time.
+		deadline.throwIfAborted();
 
 		return {
 			success: true,
