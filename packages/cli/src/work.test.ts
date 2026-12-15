@@ -13,6 +13,7 @@ import { WORK_EXIT_FAIL } from "./work-identity";
 import { WORK_NATIVE_ENDPOINTS } from "./work-native";
 import { runWork, type WorkContext, type WorkOptions } from "./work";
 import { contextBriefJson } from "./work-render";
+import { printCliError } from "./index";
 
 const previousConfigDir = process.env.TEDIX_CONFIG_DIR;
 const previousLaneAgentStore = process.env.TEDIX_LANE_AGENT_STORE;
@@ -957,6 +958,51 @@ describe("canonical work lifecycle", () => {
 });
 
 describe("canonical board errors and credentials", () => {
+	test("--json prints one failure shape on stdout for a bad flag and a server rejection", async () => {
+		const argv = ["work", "find", "foo", "--limit", "500", "--json"];
+		const local = makeContext({ limit: 500 });
+		const thrown = await runWork("find foo", local.ctx).catch(
+			(error: unknown) => error as Error,
+		);
+		expect(thrown).toBeInstanceOf(Error);
+		expect(local.sources).toHaveLength(0);
+		const localOut: string[] = [];
+		const localErr: string[] = [];
+		printCliError(argv, (thrown as Error).message, thrown, {
+			log: (text: string) => localOut.push(text),
+			error: (text: string) => localErr.push(text),
+		});
+
+		const server = makeContext({}, undefined, () => ({
+			code: "FORBIDDEN",
+			status: 403,
+			message: "Not allowed",
+		}));
+		const rejected = await capture("find foo", server.ctx);
+
+		expect(localErr).toEqual([]);
+		expect(rejected.err).toEqual([]);
+		expect(localOut).toHaveLength(1);
+		expect(rejected.out).toHaveLength(1);
+		const localJson = JSON.parse(localOut[0]!);
+		const serverJson = JSON.parse(rejected.out[0]!);
+		expect(localJson.error.message).toBe(
+			"work find --limit requires an integer from 1 to 100",
+		);
+		expect(localJson.error.reason).toBe(localJson.reason);
+		expect(serverJson.error.message).toBe("Not allowed");
+		expect(serverJson.error.reason).toBe("FORBIDDEN");
+		expect(serverJson.error.reason).toBe(serverJson.reason);
+		for (const json of [localJson, serverJson])
+			expect(Object.keys(json).sort()).toEqual([
+				"error",
+				"message",
+				"nextCommands",
+				"reason",
+			]);
+		expect(rejected.code).toBe(WORK_EXIT_FAIL);
+	});
+
 	test("does not retry a stale specification write or hide the changes needed to recover", async () => {
 		const currentVersion = 9;
 		const { ctx, sources } = makeContext(

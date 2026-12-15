@@ -6,7 +6,11 @@ import {
 	rejectUnsupportedJson,
 	withoutJsonFlag,
 } from "./cli-entry-options";
-import { workErrorDetails, workErrorReason } from "./work-error";
+import {
+	workErrorDetails,
+	workErrorPayload,
+	workErrorReason,
+} from "./work-error";
 
 function improveCliErrorMessage(message: string): string {
 	if (message.includes("tenant_mismatch")) {
@@ -15,11 +19,7 @@ function improveCliErrorMessage(message: string): string {
 	return message;
 }
 
-export function formatCliError(
-	argv: string[],
-	message: string,
-	error?: unknown,
-): string {
+function errorArgs(argv: string[]) {
 	const separator = argv.indexOf("--");
 	const flags = separator < 0 ? argv : argv.slice(0, separator);
 	const json = flags.includes("--json") || flags.includes("--json=true");
@@ -28,16 +28,43 @@ export function formatCliError(
 			!arg.startsWith("-") &&
 			!["-w", "--workspace", "--organization"].includes(flags[index - 1] ?? ""),
 	);
+	return { json, commands };
+}
+
+export function formatCliError(
+	argv: string[],
+	message: string,
+	error?: unknown,
+): string {
+	const { json, commands } = errorArgs(argv);
 	if (commands[0] === "work") {
+		const id = /^[0-9a-f-]{36}$/i.test(commands[2] ?? "")
+			? commands[2]
+			: undefined;
+		if (json)
+			return JSON.stringify(
+				workErrorPayload({ message, reason: workErrorReason(error) }, id),
+			);
 		const details = workErrorDetails(
 			{ message, reason: workErrorReason(error) },
-			/^[0-9a-f-]{36}$/i.test(commands[2] ?? "") ? commands[2] : undefined,
+			id,
 		);
-		return json
-			? JSON.stringify({ error: message, ...details })
-			: `[${details.reason}] ${message}\n${details.nextCommands.map((command) => `Next: ${command}`).join("\n")}`;
+		return `[${details.reason}] ${message}\n${details.nextCommands.map((command) => `Next: ${command}`).join("\n")}`;
 	}
 	return json ? JSON.stringify({ error: message }) : message;
+}
+
+/** `work --json` failures print on stdout, like the server rejections `work` reports itself. */
+export function printCliError(
+	argv: string[],
+	message: string,
+	error?: unknown,
+	out: Pick<Console, "log" | "error"> = console,
+): void {
+	const { json, commands } = errorArgs(argv);
+	const text = formatCliError(argv, message, error);
+	if (json && commands[0] === "work") out.log(text);
+	else out.error(text);
 }
 
 async function main() {
@@ -159,7 +186,7 @@ if (import.meta.main) {
 					"The gateway rejected the requested organization.",
 				).message
 			: improveCliErrorMessage(rawMessage);
-		console.error(formatCliError(argv, message, error));
+		printCliError(argv, message, error);
 		process.exit(1);
 	});
 }

@@ -44,3 +44,9 @@ export function workErrorDetails(error: BoardError, id?: string) {
 	}
 	return { reason, message: error.message, nextCommands };
 }
+
+/** The one `--json` failure shape for every `tedix work` error, local or server. */
+export function workErrorPayload(error: BoardError, id?: string) {
+	const details = workErrorDetails(error, id);
+	return { error: { ...error, ...details }, ...details };
+}

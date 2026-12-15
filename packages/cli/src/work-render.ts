@@ -8,7 +8,7 @@ import { type ColorMode, stripControlChars } from "./terminal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkActivityEvent } from "@tedix/api-contract/schemas/work-activity";
 import type { WorkContext } from "./work";
-import { workErrorDetails } from "./work-error";
+import { workErrorDetails, workErrorPayload } from "./work-error";
 import { WORK_EXIT_FAIL, type BoardError } from "./work-identity";
 
 // ─── Output ──────────────────────────────────────────────────────────────────
@@ -20,9 +20,7 @@ export function fail(
 ): number {
 	const details = workErrorDetails(error, ctx.errorWorkItemId);
 	if (ctx.json) {
-		console.log(
-			JSON.stringify({ error: { ...error, ...details }, ...details }),
-		);
+		console.log(JSON.stringify(workErrorPayload(error, ctx.errorWorkItemId)));
 	} else {
 		console.error(`[${details.reason}] ${humanLine}`);
 		const currentVersion = error.data?.currentWorkItemVersion;

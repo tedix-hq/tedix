@@ -515,7 +515,12 @@ retry while the confirmed lease lasts. It stops, printing why, on any other
 error, process exit, or the horizon. It does not settle,
 complete, or restart work. JSON output is NDJSON.
 
-Exit codes: 0 success · 2 conflict, stale attempt, rejected evidence, or board error.
+Exit codes: 0 success · 1 bad command line (unknown verb or flag, a value out of range, or no verb;
+nothing was sent) · 2 conflict, stale attempt, rejected evidence, or board error (the server
+refused the call or it failed). work run returns its command's exit code when that fails.
+With --json, every failure (exit 1 or 2) prints one object on stdout:
+{"error":{"message","reason",…},"message","reason","nextCommands":[…]}. Read reason to
+tell causes apart.
 `;
 }
 
