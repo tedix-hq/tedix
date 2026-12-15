@@ -24,7 +24,7 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { rm } from "node:fs/promises";
+import { cp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
@@ -472,11 +472,15 @@ async function regenerableDirs(repo: string): Promise<string[]> {
 		for (const entry of entries) {
 			if (!entry.isDirectory()) continue;
 			const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+			// The outer checkout's ignore rules cannot identify what is
+			// regenerable inside a different checkout.
+			if (entry.name === ".git" || existsSync(join(abs, entry.name, ".git")))
+				continue;
 			if (REGENERABLE_DIRECTORIES.has(entry.name)) {
 				candidates.push(childRel);
 				continue;
 			}
-			if (entry.name !== ".git") stack.push(childRel);
+			stack.push(childRel);
 		}
 	}
 	if (!candidates.length) return [];
@@ -548,7 +552,7 @@ export function restorePointsDir(configDir: string): string {
 /**
  * Saves what an expiring checkout still holds uniquely: a Git bundle of HEAD
  * (which carries every unpushed commit), a binary patch of uncommitted
- * changes, and the non-ignored untracked files. Returns the manifest path,
+ * changes, and the non-ignored untracked paths. Returns the manifest path,
  * or undefined when nothing needed saving. The point name is deterministic
  * per run and checkout so a refused removal does not pile up duplicates.
  */
@@ -611,13 +615,16 @@ export async function createRestorePoint(
 			throw new Error("Cannot list untracked files for the restore point");
 		// A half-removed checkout can lose its .gitignore; its dependency
 		// folders then list as untracked, and copying 66k node_modules files
-		// one by one stalled a retention pass for over ten minutes.
+		// one by one stalled a retention pass for over ten minutes. Git lists
+		// nested checkouts with a trailing slash. They may hold unique work
+		// even when their path includes a name like "build".
 		const files = untracked.stdout
 			.split("\0")
 			.filter(
 				(rel) =>
 					rel &&
-					!rel.split("/").some((part) => REGENERABLE_DIRECTORIES.has(part)),
+					(rel.endsWith("/") ||
+						!rel.split("/").some((part) => REGENERABLE_DIRECTORIES.has(part))),
 			);
 		if (files.length) {
 			const filesDir = join(dir, `${base}-files`);
@@ -630,7 +637,24 @@ export async function createRestorePoint(
 					mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
 					if (stat.isSymbolicLink()) symlinkSync(readlinkSync(source), target);
 					else if (stat.isFile()) copyFileSync(source, target);
-					else throw new Error(`Cannot save untracked path ${rel}`);
+					else if (stat.isDirectory() && rel.endsWith("/")) {
+						const gitDir = join(source, ".git");
+						if (
+							!lstatSync(gitDir, { throwIfNoEntry: false })?.isDirectory() ||
+							existsSync(join(gitDir, "commondir")) ||
+							existsSync(join(gitDir, "objects", "info", "alternates"))
+						)
+							throw new Error(
+								`Cannot save nested checkout ${rel}: its Git data is external`,
+							);
+						// Keep the index, refs and working files together. Copying a
+						// .git pointer alone would leave an unusable restore point.
+						await cp(source, target, {
+							recursive: true,
+							verbatimSymlinks: true,
+							mode: constants.COPYFILE_FICLONE,
+						});
+					} else throw new Error(`Cannot save untracked path ${rel}`);
 				}
 				rmSync(filesDir, { recursive: true, force: true });
 				renameSync(staged, filesDir);

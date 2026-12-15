@@ -3,6 +3,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	readdirSync,
 	renameSync,
 	rmSync,
@@ -11,12 +12,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { cleanupLaneWorktree } from "./lane-worktree";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { createRestorePoint, runRetention } from "./lane-retention";
 import { RunMaintenance } from "./lane-run-maintenance";
 import { tryRunFolderLock } from "./lane-run-guard";
+import { runStorageCommand } from "./storage";
 
 /**
  * MUST spawn git with {@link detachedGitEnv}: the pre-push hook runs suites
@@ -294,6 +296,81 @@ describe("runRetention expiry", () => {
 			"Cannot write the required Git bundle",
 		);
 		expect(git(repo, ["rev-parse", "HEAD"])).toBe(head);
+	});
+
+	test("storage clean expires a run and keeps its untracked nested Git checkout", async () => {
+		const f = fixture();
+		const runDir = join(f.runsDir, `${ITEM}-1`);
+		const repo = join(runDir, "repo");
+		const nestedPath = join(".ops-work", "build");
+		const nested = join(repo, nestedPath);
+		mkdirSync(join(repo, ".ops-work"));
+		git(repo, ["clone", f.source, nested]);
+		mkdirSync(join(nested, "dist"));
+		writeFileSync(join(nested, "dist", "work.txt"), "unpushed");
+		git(nested, ["add", "-f", "dist/work.txt"]);
+		git(nested, [
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.invalid",
+			"commit",
+			"-m",
+			"Nested work",
+		]);
+		const head = git(nested, ["rev-parse", "HEAD"]);
+		writeFileSync(join(nested, "dist", "work.txt"), "staged");
+		git(nested, ["add", "-u"]);
+		writeFileSync(join(nested, "dist", "work.txt"), "unstaged");
+		writeFileSync(join(nested, "notes.txt"), "untracked");
+
+		writeFileSync(
+			join(f.dispatcherDir, `${ITEM}-1.json`),
+			JSON.stringify({
+				phase: "settled",
+				repo,
+				retentionSettledAt: Date.now() - 4 * DAY,
+			}),
+		);
+		const old = new Date(Date.now() - 2 * HOUR);
+		utimesSync(repo, old, old);
+		const compaction = await runRetention({
+			env: envOf(f),
+			now: Date.now() - 2 * DAY,
+			freeDiskBytes: () => 1_000_000_000_000,
+		});
+		expect(compaction.errors).toEqual([]);
+		expect(compaction.compactedDirs).toBe(0);
+		const config = process.env.TEDIX_CONFIG_DIR;
+		process.env.TEDIX_CONFIG_DIR = f.configDir;
+		const log = spyOn(console, "log").mockImplementation(() => {});
+		try {
+			const exit = await runStorageCommand(["clean", "--json"]);
+			expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
+				errors: [],
+				expiredRuns: 1,
+				restorePoints: 1,
+			});
+			expect(exit).toBe(0);
+		} finally {
+			log.mockRestore();
+			if (config === undefined) delete process.env.TEDIX_CONFIG_DIR;
+			else process.env.TEDIX_CONFIG_DIR = config;
+		}
+		expect(existsSync(runDir)).toBe(false);
+		const restored = join(
+			f.configDir,
+			"restore-points",
+			`${ITEM}-1-repo-files`,
+			nestedPath,
+		);
+		expect(git(restored, ["rev-parse", "HEAD"])).toBe(head);
+		expect(git(restored, ["show", "HEAD:dist/work.txt"])).toBe("unpushed");
+		expect(git(restored, ["show", ":dist/work.txt"])).toBe("staged");
+		expect(readFileSync(join(restored, "dist", "work.txt"), "utf8")).toBe(
+			"unstaged",
+		);
+		expect(readFileSync(join(restored, "notes.txt"), "utf8")).toBe("untracked");
 	});
 
 	test("a settled run expires after 3 days and keeps unpushed work as a restore point", async () => {

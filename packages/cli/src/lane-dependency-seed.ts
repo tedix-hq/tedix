@@ -151,6 +151,7 @@ function installRoots(repo: string): InstallRoot[] {
 			for (const entry of entries) {
 				if (!entry.isDirectory()) continue;
 				const child = sub ? `${sub}/${entry.name}` : entry.name;
+				if (existsSync(join(dir, child, ".git"))) continue;
 				if (entry.name === "node_modules") root.folders.push(child);
 				else if (SKIP.has(entry.name)) continue;
 				else if (LOCKFILES.some((name) => existsSync(join(dir, child, name))))
