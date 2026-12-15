@@ -6,12 +6,11 @@ import type {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	getLatestModelsDevSnapshot,
-	getModelsDevModel,
 	listModelsDevModels,
+	listModelsDevModelsById,
 } from "@tedix/db/queries/models-dev";
 import {
-	computeCostMicros,
-	type ProviderTokenRates,
+	computeCost,
 	type ProviderTokenUsage,
 } from "@tedix/db/utils/model-pricing";
 import { modelsDevProviderForOrigin } from "@tedix/api-contract/utils/models-dev";
@@ -78,40 +77,6 @@ export async function loadModelsDevCatalog(
 	};
 }
 
-/**
- * The models.dev price of one model, as the estimate for a call that has no
- * published rate. Needs input and output prices; a cache price models.dev
- * does not list is priced as plain input.
- */
-export async function findModelsDevRate(
-	db: DbQueryClient,
-	identity: { provider: ModelsDevProviderId; modelId: string },
-): Promise<{ rate: ProviderTokenRates; version: number } | null> {
-	const snapshot = await getLatestModelsDevSnapshot(db);
-	if (!snapshot) return null;
-	const row = await getModelsDevModel(db, {
-		version: snapshot.version,
-		...identity,
-	});
-	if (
-		!row ||
-		row.inputMicrousdPerMillion === null ||
-		row.outputMicrousdPerMillion === null
-	)
-		return null;
-	return {
-		version: snapshot.version,
-		rate: {
-			inputMicrousdPerMillion: row.inputMicrousdPerMillion,
-			outputMicrousdPerMillion: row.outputMicrousdPerMillion,
-			cacheReadMicrousdPerMillion:
-				row.cacheReadMicrousdPerMillion ?? row.inputMicrousdPerMillion,
-			cacheWriteMicrousdPerMillion:
-				row.cacheWriteMicrousdPerMillion ?? row.inputMicrousdPerMillion,
-		},
-	};
-}
-
 /** Regional inference-profile prefixes Bedrock puts before a model id ("us.anthropic..."). */
 const BEDROCK_REGION_PREFIX = /^(?:us|eu|apac|global|us-gov|jp|au)\./;
 
@@ -128,19 +93,40 @@ export async function estimateModelsDevCost(
 ): Promise<{ costUsd: number; rateVersionId: string } | null> {
 	const provider = modelsDevProviderForOrigin(identity.providerOrigin);
 	if (!provider) return null;
-	const ids = [
+	const snapshot = await getLatestModelsDevSnapshot(db);
+	if (!snapshot) return null;
+	const modelIds = new Set([
 		identity.modelId,
 		identity.modelId.replace(BEDROCK_REGION_PREFIX, ""),
-	];
-	for (const modelId of new Set(ids)) {
-		const found = await findModelsDevRate(db, { provider, modelId });
-		if (!found) continue;
-		const micros = computeCostMicros(found.rate, usage);
-		if (micros === null) return null;
-		return {
-			costUsd: Number(micros) / 1_000_000,
-			rateVersionId: `models-dev:v${found.version}`,
-		};
+	]);
+	const rows = await listModelsDevModelsById(db, {
+		version: snapshot.version,
+		provider,
+		modelIds: [...modelIds],
+	});
+	for (const modelId of modelIds) {
+		const row = rows.find((row) => row.modelId === modelId);
+		if (
+			!row ||
+			row.inputMicrousdPerMillion === null ||
+			row.outputMicrousdPerMillion === null
+		)
+			continue;
+
+		const costUsd = computeCost(
+			{
+				inputMicrousdPerMillion: row.inputMicrousdPerMillion,
+				outputMicrousdPerMillion: row.outputMicrousdPerMillion,
+				cacheReadMicrousdPerMillion:
+					row.cacheReadMicrousdPerMillion ?? row.inputMicrousdPerMillion,
+				cacheWriteMicrousdPerMillion:
+					row.cacheWriteMicrousdPerMillion ?? row.inputMicrousdPerMillion,
+			},
+			usage,
+		);
+		return costUsd === null
+			? null
+			: { costUsd, rateVersionId: `models-dev:v${snapshot.version}` };
 	}
 	return null;
 }
