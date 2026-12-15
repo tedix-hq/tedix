@@ -198,7 +198,6 @@ export const readOperatorRecordsRoute = os.readOperatorRecords
 			operatorMessage: `What are my commitments, people and follow-ups this week? ${input.query ?? ""}`,
 			maxPromptTokens: 6000,
 			rankingBudgetMs: 0,
-			relevanceRecallBudgetMs: 0,
 		});
 		const text = renderHomeTurnContext({
 			...snapshot,

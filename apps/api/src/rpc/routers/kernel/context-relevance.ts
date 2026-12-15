@@ -18,12 +18,6 @@ import {
 	shouldCompactHistory,
 } from "./context-compaction";
 
-import { type AgentMemoryCandidate } from "../../../integrations/cloudflare/agent-memory";
-import type {
-	RelevanceRecallOutcome,
-	StoredRelevanceRecall,
-} from "../../../kernel/relevance-recall-store";
-
 /**
  * Whether the kernel surfaces per-tedi selection priors into the roster.
  * Default on: the `SELECTION_PRIOR_MIN_SAMPLE` floor keeps it inert until ledger
@@ -150,8 +144,6 @@ export const DEFAULT_MAX_PROMPT_TOKENS = maxPromptTokensForWindow(
 );
 
 // ── Relevance recall constants ────────────────────────────────────────────────
-// Context recall uses bounded D1 searches. Relevance values below remain only
-// for expiring legacy Agent Memory candidate records.
 export const RELEVANCE_RECALL_TOP_K = 6;
 export const RELEVANCE_RECALL_MIN_CONFIDENCE = 0.3;
 /**
@@ -159,20 +151,6 @@ export const RELEVANCE_RECALL_MIN_CONFIDENCE = 0.3;
  * first read wave, so it only extends assembly when every other read is faster.
  */
 export const MESSAGE_RECALL_BUDGET_MS = 400;
-/**
- * Compatibility bound for previously stored relevance candidates while they
- * expire (see `kernel/relevance-recall-store.ts`).
- *
- * Default 0: the recall is never in time. Production over 3 h (n=50,
- * 2026-10-11) measured `[MemoryGraph.search] complete` totalMs min 3074 / p50
- * 5436 / p95 12334 (agentMemoryMs p50 4576), while the previous 2 s budget
- * expired on every turn and then fell back to static facts anyway — the wait
- * was ~2 s of the 3.1–3.5 s workStarted→plannerFirstProgress gap for nothing.
- * With 0 an already-settled supplied candidate promise still wins the race.
- * `KERNEL_RELEVANCE_RECALL_BUDGET_MS` overrides it per deployment.
- */
-export const RELEVANCE_RECALL_BUDGET_MS = 0;
-
 /**
  * Hard bound on the candidate-ranking wave (workflows, tedis, memory). The Jev
  * call itself is bounded at 2 s, but anything feeding or wrapping it that
@@ -208,81 +186,6 @@ export async function withRankingBudget<T>(
 	} finally {
 		clearTimeout(timer);
 	}
-}
-/**
- * Resolve `candidates` or, once `budgetMs` elapses, `null` — whichever comes
- * first. The underlying recall keeps running and settles on its own; only this
- * turn stops waiting for it. With `budgetMs` 0 the deadline is one macrotask
- * away, so a recall that has already settled still resolves first.
- */
-export function boundRelevanceRecall(
-	candidates: Promise<AgentMemoryCandidate[]>,
-	budgetMs: number,
-): Promise<AgentMemoryCandidate[] | null> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const deadline = new Promise<null>((resolve) => {
-		timer = setTimeout(() => {
-			if (budgetMs > 0) {
-				console.warn({
-					component: "kernel.context",
-					event: "recall_budget_exceeded",
-					budgetMs,
-				});
-			}
-			resolve(null);
-		}, budgetMs);
-	});
-	return Promise.race([candidates, deadline]).finally(() => {
-		if (timer !== undefined) clearTimeout(timer);
-	});
-}
-
-/**
- * Pick this turn's relevance candidates: the in-flight recall if it settles
- * inside the budget (`fresh`), else the conversation's last completed recall
- * (`previous`), else none (`static`). A settled-but-empty fresh recall is a
- * real answer and still counts as `fresh`.
- */
-export async function resolveRelevanceCandidates(input: {
-	inFlight: Promise<AgentMemoryCandidate[]> | null;
-	previous: StoredRelevanceRecall | null | undefined;
-	budgetMs: number;
-	now: () => number;
-}): Promise<{
-	candidates: AgentMemoryCandidate[];
-	outcome: RelevanceRecallOutcome;
-}> {
-	const startedAt = input.now();
-	const fresh = input.inFlight
-		? await boundRelevanceRecall(input.inFlight, input.budgetMs)
-		: null;
-	const waitedMs = Math.max(0, input.now() - startedAt);
-	if (fresh) {
-		return {
-			candidates: fresh,
-			outcome: {
-				source: "fresh",
-				ageMs: 0,
-				candidates: fresh.length,
-				waitedMs,
-			},
-		};
-	}
-	if (input.previous) {
-		return {
-			candidates: input.previous.candidates,
-			outcome: {
-				source: "previous",
-				ageMs: Math.max(0, input.now() - input.previous.completedAt),
-				candidates: input.previous.candidates.length,
-				waitedMs,
-			},
-		};
-	}
-	return {
-		candidates: [],
-		outcome: { source: "static", ageMs: null, candidates: 0, waitedMs },
-	};
 }
 
 // Org workflow catalog: bounded slug list for run_workflow grounding (rendered).
@@ -429,7 +332,6 @@ export async function applyHomeContextBudget(
 	extraPromptChars: number,
 	operatorMessage: string | undefined,
 	historyRead: ConversationHistoryRead,
-	relevanceRecall: RelevanceRecallOutcome,
 	opts: Parameters<typeof assembleHomeContext>[2],
 ): Promise<KernelContext> {
 	// ── Token-budget guard ────────────────────────────────────────────────────
@@ -572,7 +474,6 @@ export async function applyHomeContextBudget(
 			lastStepPromptTokens: measuredPromptTokens,
 			promptCharsEstimate: estimateContextChars(ctx),
 			stepPressure,
-			relevanceRecall,
 		};
 	}
 

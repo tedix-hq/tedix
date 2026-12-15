@@ -235,14 +235,6 @@ export async function runKernelTurnWork(
 			onExecutionAttempts: (attempts) => executionAttempts.push(...attempts),
 			onRouteAttempts: (attempts) => routeAttempts.push(...attempts),
 			attachments: input.attachments,
-			...(deps.relevanceCandidates
-				? { relevanceCandidates: deps.relevanceCandidates }
-				: {}),
-			...(deps.previousRelevanceRecall
-				? {
-						previousRelevanceRecall: deps.previousRelevanceRecall,
-					}
-				: {}),
 			...(deps.previousHistoryCheckpoint
 				? {
 						previousHistoryCheckpoint: deps.previousHistoryCheckpoint,

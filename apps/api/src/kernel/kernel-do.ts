@@ -20,9 +20,7 @@ import { type HomeInventorySnapshot } from "./inventory-snapshot";
 import type { BaseContext } from "../rpc/context";
 import type { KernelTurnWorkResult } from "../rpc/routers/kernel/turn-work";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
-import { type AgentMemoryCandidate } from "../integrations/cloudflare/agent-memory";
 import { ensureKernelWakeSchedule } from "./kernel-wake-schedule";
-import { type StoredRelevanceRecall } from "./relevance-recall-store";
 
 import { recoverPendingInboxWake } from "./inbox-wake-recovery";
 import { loadRuntimeSubmissionBridge } from "./kernel-lazy";
@@ -59,6 +57,24 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 			// dynamic import between `enqueuedAt` and `workStartedAt`. Not awaited: the import is memoized and `turnContext()`
 			// joins it.
 			void this.turnContextModule().catch(() => {});
+			// Remove rows left by the retired Agent Memory hand-off. Limit each
+			// delete to one batch and repeat until the prefix is empty.
+			try {
+				const storage = this.ctx.storage;
+				while (true) {
+					const entries = await storage.list({
+						prefix: "relevance-recall:",
+						limit: 128,
+					});
+					if (entries.size === 0) break;
+					await storage.delete([...entries.keys()]);
+				}
+			} catch (error) {
+				console.warn(
+					"[kernel] legacy relevance recall cleanup failed",
+					kernelErrorMessage(error),
+				);
+			}
 			const organizationId =
 				this.state.organizationId ?? this.ctx.id.name ?? null;
 			if (!organizationId) return;
@@ -229,18 +245,6 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		return kernelTurn.armTurnWatchdog.call(this, ...args);
 	}
 
-	private startIngressRecall(
-		...args: Parameters<typeof kernelTurn.startIngressRecall>
-	): Promise<AgentMemoryCandidate[]> | undefined {
-		return kernelTurn.startIngressRecall.call(this, ...args);
-	}
-
-	private async storeCompletedRecall(
-		...args: Parameters<typeof kernelTurn.storeCompletedRecall>
-	): Promise<void> {
-		return kernelTurn.storeCompletedRecall.call(this, ...args);
-	}
-
 	private async readPersistedHistoryCheckpoint(
 		...args: Parameters<typeof kernelTurn.readPersistedHistoryCheckpoint>
 	): Promise<KernelHistoryCheckpoint | null> {
@@ -265,26 +269,12 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		return kernelTurn.storeInventorySnapshot.call(this, ...args);
 	}
 
-	private async readPreviousRelevanceRecall(
-		...args: Parameters<typeof kernelTurn.readPreviousRelevanceRecall>
-	): Promise<StoredRelevanceRecall | null> {
-		return kernelTurn.readPreviousRelevanceRecall.call(this, ...args);
-	}
-
 	async runPlannerStep(
 		input: KernelPlannerStepInput,
-		/** Ingress-started recall from `processTurn`; absent on the scheduled
-		 * (async-planner / alarm) path, where assembly starts its own. */
-		relevanceCandidates?: Promise<AgentMemoryCandidate[]>,
 		/** `processTurn` entry clock: splits enqueue→work into edge→DO and DO→work. */
 		enteredAtMs?: number,
 	): Promise<KernelTurnWorkResult> {
-		return kernelTurn.runPlannerStep.call(
-			this,
-			input,
-			relevanceCandidates,
-			enteredAtMs,
-		);
+		return kernelTurn.runPlannerStep.call(this, input, enteredAtMs);
 	}
 
 	private async acknowledgeInboxWakeReceipt(

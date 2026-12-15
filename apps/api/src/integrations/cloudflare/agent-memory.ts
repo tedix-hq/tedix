@@ -40,14 +40,6 @@ export interface GovernedCanonicalMemoryProjection extends CanonicalMemoryProjec
 	validTo?: string | null;
 }
 
-export interface AgentMemoryCandidate {
-	factId: string;
-	score: number;
-}
-
-/** Legacy recall request limit retained while stored candidate records expire. */
-export const HOME_RELEVANCE_RECALL_CANDIDATE_LIMIT = 12;
-
 const BLOCKED_REVIEW_STATUSES = new Set([
 	"restricted",
 	"rejected",
@@ -198,16 +190,4 @@ export async function reconcileCanonicalMemoryProjection(
 		return;
 	}
 	await projectCanonicalMemory(namespace, profileNames[0]!, fact);
-}
-
-/**
- * Home consumes fact ids, not synthesized answers. Cloudflare's recall API
- * always performs inference and has no retrieval-only mode, so it is not used
- * here. D1 supplies the static facts and lexical/graph recall candidates.
- */
-export function startRelevanceRecall(
-	_namespace: AgentMemoryNamespace,
-	_params: { orgId: string; query: string; limit: number },
-): Promise<AgentMemoryCandidate[]> {
-	return Promise.resolve([]);
 }

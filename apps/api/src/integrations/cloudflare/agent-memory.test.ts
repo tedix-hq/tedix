@@ -3,7 +3,6 @@ import {
 	deleteCanonicalMemoryProjection,
 	projectCanonicalMemory,
 	reconcileCanonicalMemoryProjection,
-	startRelevanceRecall,
 } from "./agent-memory";
 
 const FACT_A = "11111111-1111-4111-8111-111111111111";
@@ -30,7 +29,6 @@ function namespace() {
 					createdAt: new Date(0),
 					updatedAt: new Date(0),
 				})),
-				recall: vi.fn(async () => ({ count: 0, answer: "", candidates: [] })),
 			} as unknown as AgentMemoryProfile;
 			profiles.set(name, profile);
 		}
@@ -95,18 +93,6 @@ describe("Agent Memory canonical projection", () => {
 		} finally {
 			log.mockRestore();
 		}
-	});
-
-	it("skips synthesized recall when the caller only needs fact candidates", async () => {
-		const mock = namespace();
-		await expect(
-			startRelevanceRecall(mock.binding, {
-				orgId: "org-1",
-				query: "canonical memory",
-				limit: 2,
-			}),
-		).resolves.toEqual([]);
-		expect(mock.getProfile).not.toHaveBeenCalled();
 	});
 
 	it("deletes a canonical fact session from every selected profile", async () => {

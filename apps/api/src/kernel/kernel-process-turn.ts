@@ -18,17 +18,6 @@ import type {
 	KernelTurnProgress,
 	KernelTurnWorkInput,
 } from "../rpc/routers/kernel/turn-work-context";
-import {
-	type AgentMemoryCandidate,
-	HOME_RELEVANCE_RECALL_CANDIDATE_LIMIT,
-	startRelevanceRecall,
-} from "../integrations/cloudflare/agent-memory";
-import {
-	relevanceRecallStorageKey,
-	type StoredRelevanceRecall,
-	toStoredRelevanceRecall,
-	usablePreviousRelevanceRecall,
-} from "./relevance-recall-store";
 import { createAnswerDeltaBatcher } from "./answer-delta-batcher";
 import {
 	createKernelTurnStageTimings,
@@ -234,10 +223,6 @@ export const kernelTurn = {
 			// Must run before any work/persist so the reset is clean; the edge re-drives the turn on the fresh instance.
 			this["abortIfStaleCode"](input.callerVersionId);
 			this["setState"]({ ...this.state, organizationId: input.organizationId });
-			// Keep the existing relevance-recall slot fail-soft while older conversation
-			// records age out. Candidate-only callers do not invoke Agent Memory's
-			// model-backed recall; context assembly uses canonical D1 facts instead.
-			const relevanceCandidates = this["startIngressRecall"](input);
 			// Persist recovery before any context read or planner handoff can strand the
 			// already-admitted run. The scheduled planner carries this exact watchdog so
 			// it does not arm a second one.
@@ -261,11 +246,7 @@ export const kernelTurn = {
 					[KERNEL_ASYNC_DISPATCH_MARKER]: true,
 				} as unknown as KernelTurnWorkResult;
 			}
-			return this.runPlannerStep(
-				plannerInput,
-				relevanceCandidates,
-				enteredAtMs,
-			);
+			return this.runPlannerStep(plannerInput, enteredAtMs);
 		});
 	},
 
@@ -290,60 +271,6 @@ export const kernelTurn = {
 				kernelErrorMessage(error),
 			);
 			return undefined;
-		}
-	},
-
-	/**
-	 * Retain the ingress storage seam while the previous model-backed recall values
-	 * expire. The helper returns no candidates because this caller only consumes
-	 * fact IDs and Agent Memory's recall API always synthesizes an answer.
-	 */
-	startIngressRecall(
-		this: KernelDO,
-		input: KernelTurnWorkInput,
-	): Promise<AgentMemoryCandidate[]> | undefined {
-		const agentMemory = (this["env"] as { AGENT_MEMORY?: AgentMemoryNamespace })
-			.AGENT_MEMORY;
-		if (!agentMemory || !input.content.trim()) return undefined;
-		const candidates = startRelevanceRecall(agentMemory, {
-			orgId: input.organizationId,
-			query: input.content,
-			limit: HOME_RELEVANCE_RECALL_CANDIDATE_LIMIT,
-		});
-		this["ctx"].waitUntil(
-			this["storeCompletedRecall"](
-				input.conversationId,
-				input.content,
-				candidates,
-			),
-		);
-		return candidates;
-	},
-
-	/** Persist a settled recall for the conversation's next turn. Fail-soft. */
-	async storeCompletedRecall(
-		this: KernelDO,
-		conversationId: string,
-		query: string,
-		candidates: Promise<AgentMemoryCandidate[]>,
-	): Promise<void> {
-		try {
-			const row = toStoredRelevanceRecall({
-				conversationId,
-				query,
-				candidates: await candidates,
-				completedAt: Date.now(),
-			});
-			if (!row) return;
-			await this["ctx"].storage.put(
-				relevanceRecallStorageKey(conversationId),
-				row,
-			);
-		} catch (error) {
-			console.warn(
-				"[kernel] relevance recall store failed (next turn uses static facts)",
-				kernelErrorMessage(error),
-			);
 		}
 	},
 
@@ -429,31 +356,6 @@ export const kernelTurn = {
 	},
 
 	/**
-	 * The conversation's last completed recall, or null when absent, expired
-	 * (30 min cap) or unreadable. Fail-soft: assembly then uses static facts.
-	 */
-	async readPreviousRelevanceRecall(
-		this: KernelDO,
-		conversationId: string,
-	): Promise<StoredRelevanceRecall | null> {
-		try {
-			const stored = await this["ctx"].storage.get<unknown>(
-				relevanceRecallStorageKey(conversationId),
-			);
-			return usablePreviousRelevanceRecall(stored, {
-				conversationId,
-				now: Date.now(),
-			});
-		} catch (error) {
-			console.warn(
-				"[kernel] relevance recall read failed (static facts this turn)",
-				kernelErrorMessage(error),
-			);
-			return null;
-		}
-	},
-
-	/**
 	 * Run one kernel-eligible Home turn body — the route decision, optional write proposal, direct read, completion patch,
 	 * and transcript events. Invoked either inline by `processTurn` (default) or as a scheduled callback dispatched from
 	 * `alarm()` when the async planner flag is on. Public because the agents-SDK schedule callback is resolved by method
@@ -462,9 +364,6 @@ export const kernelTurn = {
 	async runPlannerStep(
 		this: KernelDO,
 		input: KernelPlannerStepInput,
-		/** Ingress-started recall from `processTurn`; absent on the scheduled
-		 * (async-planner / alarm) path, where assembly starts its own. */
-		relevanceCandidates?: Promise<AgentMemoryCandidate[]>,
 		/** `processTurn` entry clock: splits enqueue→work into edge→DO and DO→work. */
 		enteredAtMs?: number,
 	): Promise<KernelTurnWorkResult> {
@@ -477,20 +376,12 @@ export const kernelTurn = {
 					this["afterTurnMaintenance"](input.organizationId),
 				]);
 			}
-			// Keep clearing legacy candidate records on the scheduled path too.
-			const candidatesInFlight =
-				relevanceCandidates ?? this["startIngressRecall"](input);
-			const [
-				context,
-				previousRelevanceRecall,
-				previousHistoryCheckpoint,
-				previousInventorySnapshot,
-			] = await Promise.all([
-				this["turnContext"](),
-				this["readPreviousRelevanceRecall"](input.conversationId),
-				this["readPersistedHistoryCheckpoint"](input.conversationId),
-				this["readInventorySnapshot"](input.conversationId),
-			]);
+			const [context, previousHistoryCheckpoint, previousInventorySnapshot] =
+				await Promise.all([
+					this["turnContext"](),
+					this["readPersistedHistoryCheckpoint"](input.conversationId),
+					this["readInventorySnapshot"](input.conversationId),
+				]);
 			// One stage-timing collector per turn, shared between the turn body (which marks the serial stage boundaries and
 			// attaches the snapshot to the run's terminal metadata write) and the progress seam's answer-delta batcher (which
 			// marks the first durable flush). Advisory, in-memory only.
@@ -542,10 +433,6 @@ export const kernelTurn = {
 						holdAfterSettle: progress.holdAfterSettle,
 						plannerAbortSignal: abortController.signal,
 						readSteering: async () => this["runSteering"].read(input.runId),
-						...(candidatesInFlight
-							? { relevanceCandidates: candidatesInFlight }
-							: {}),
-						...(previousRelevanceRecall ? { previousRelevanceRecall } : {}),
 						...(previousHistoryCheckpoint ? { previousHistoryCheckpoint } : {}),
 						onHistoryCheckpoint: (checkpoint) =>
 							this["ctx"].waitUntil(

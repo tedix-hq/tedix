@@ -44,11 +44,6 @@ import type { KernelExecutionAttempt } from "./gateway-attribution";
 
 import { isContextOverflowError } from "@tedix/context-core/context-overflow";
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
-import type { AgentMemoryCandidate } from "../../../integrations/cloudflare/agent-memory";
-import type {
-	RelevanceRecallSource,
-	StoredRelevanceRecall,
-} from "../../../kernel/relevance-recall-store";
 import {
 	configuredKernelPlanningModel,
 	kernelServesWorkersAiLane,
@@ -173,11 +168,6 @@ export interface KernelResult {
 			retainedMessages: number;
 			source: "model" | "extractive";
 		};
-		/** How the relevance facts were sourced this turn (live-probe evidence). */
-		recall: RelevanceRecallSource;
-		recallAgeMs: number | null;
-		recallCandidates: number;
-		recallWaitedMs: number;
 		assembly?: {
 			contextReadsMs: number;
 			rankingMs: number;
@@ -208,21 +198,6 @@ export interface HomeDelegationEvidence {
 	approverUnavailableReason?: string | null;
 	/** Stamped by the turn body once the Work approval proposal exists. */
 	agentReview?: HomeDelegationAgentReview | null;
-}
-
-/**
- * Per-deployment override of the in-flight recall wait
- * (`KERNEL_RELEVANCE_RECALL_BUDGET_MS`, non-negative integer ms). Undefined
- * keeps `RELEVANCE_RECALL_BUDGET_MS`.
- */
-function kernelRelevanceRecallBudgetMs(env: unknown): number | undefined {
-	const raw = (env as Record<string, unknown>)
-		.KERNEL_RELEVANCE_RECALL_BUDGET_MS;
-	if (typeof raw !== "string" || raw.trim() === "") return undefined;
-	const parsed = Number(raw);
-	return Number.isFinite(parsed) && parsed >= 0
-		? Math.floor(parsed)
-		: undefined;
 }
 
 export function constrainUnavailableDelegation<T extends KernelRouteDecision>(
@@ -477,13 +452,6 @@ export async function runKernel(args: {
 	 */
 	parentTediId?: string | null;
 	requesterTediId?: string | null;
-	/** Legacy candidate promise forwarded while old DO values expire. */
-	relevanceCandidates?: Promise<AgentMemoryCandidate[]>;
-	/**
-	 * Legacy stored candidates (KernelDO storage, age-checked), blended only
-	 * while older values expire.
-	 */
-	previousRelevanceRecall?: StoredRelevanceRecall | null;
 	/**
 	 * Per-org TTL cache for the slow-changing context inputs, owned by the org
 	 * `KernelDO` (`context-cache.ts`). Absent on the inline fallback path, where
@@ -515,10 +483,7 @@ export async function runKernel(args: {
 		delegationDepth,
 		parentTediId,
 		requesterTediId,
-		relevanceCandidates,
-		previousRelevanceRecall,
 	} = args;
-	const relevanceRecallBudgetMs = kernelRelevanceRecallBudgetMs(env);
 	const { text: content, images } = homeAttachmentContent(
 		inputContent,
 		args.attachments,
@@ -645,18 +610,11 @@ export async function runKernel(args: {
 					}
 				: {}),
 			candidateRanker,
-			agentMemory: env.AGENT_MEMORY,
-			// Preserve legacy handoff fields while conversation values expire.
-			...(relevanceCandidates ? { relevanceCandidates } : {}),
-			...(previousRelevanceRecall ? { previousRelevanceRecall } : {}),
 			...(args.previousHistoryCheckpoint
 				? { previousHistoryCheckpoint: args.previousHistoryCheckpoint }
 				: {}),
 			...(typeof args.rankingBudgetMs === "number"
 				? { rankingBudgetMs: args.rankingBudgetMs }
-				: {}),
-			...(relevanceRecallBudgetMs !== undefined
-				? { relevanceRecallBudgetMs }
 				: {}),
 			maxPromptTokens: pass.maxPromptTokens,
 			...(contextCache ? { contextCache } : {}),
@@ -725,10 +683,6 @@ export async function runKernel(args: {
 						source: ctx.historyCheckpoint.source,
 					}
 				: null,
-			recall: ctx.relevanceRecall?.source ?? "static",
-			recallAgeMs: ctx.relevanceRecall?.ageMs ?? null,
-			recallCandidates: ctx.relevanceRecall?.candidates ?? 0,
-			recallWaitedMs: ctx.relevanceRecall?.waitedMs ?? 0,
 			...(ctx.assemblyTimings ? { assembly: ctx.assemblyTimings } : {}),
 			// The same trace object assembly recorded into, so a cached read that
 			// lands after this manifest is built (the org policy layer) still shows.

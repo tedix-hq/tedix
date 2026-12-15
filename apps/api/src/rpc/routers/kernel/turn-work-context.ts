@@ -4,8 +4,6 @@ import type {
 } from "./write-approval-settlement";
 import type { KernelHistoryCheckpoint } from "./context-compaction";
 import type { HomeInventorySnapshot } from "../../../kernel/inventory-snapshot";
-import type { AgentMemoryCandidate } from "../../../integrations/cloudflare/agent-memory";
-import type { StoredRelevanceRecall } from "../../../kernel/relevance-recall-store";
 import type { KernelContextCache } from "../../../kernel/context-cache";
 import type { KernelTraceBundleEvidence } from "./kernel-trace-bundle-writer";
 import type {
@@ -126,13 +124,6 @@ export interface KernelTurnWorkDeps {
 	db: DbClient;
 	env: CloudflareEnv;
 	kernel: typeof runKernel;
-	/** Legacy candidate promise forwarded to `runKernel` while old DO values expire. */
-	relevanceCandidates?: Promise<AgentMemoryCandidate[]>;
-	/**
-	 * Legacy stored candidates read from KernelDO at turn start (age-checked
-	 * there). Forwarded while old values expire.
-	 */
-	previousRelevanceRecall?: StoredRelevanceRecall | null;
 	/** The conversation's persisted compaction checkpoint (KernelDO storage). */
 	previousHistoryCheckpoint?: KernelHistoryCheckpoint | null;
 	/** Receives a NEW compaction checkpoint so the DO can persist it. */

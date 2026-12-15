@@ -142,7 +142,7 @@ describe("conversation capability context", () => {
 });
 
 describe("assembleHomeContext read scheduling", () => {
-	it("starts independent reads before the roster-dependent capability wave without managed recall", async () => {
+	it("starts independent reads before the roster-dependent capability wave", async () => {
 		let releaseTedis!: (rows: never[]) => void;
 		const tediGate = new Promise<never[]>((resolve) => {
 			releaseTedis = resolve;
@@ -157,15 +157,7 @@ describe("assembleHomeContext read scheduling", () => {
 			return [];
 		});
 
-		const profile = {
-			recall: vi.fn(async () => ({ count: 0, candidates: [] })),
-		} as unknown as AgentMemoryProfile;
-		const agentMemory = {
-			getProfile: vi.fn(async () => profile),
-		} as unknown as AgentMemoryNamespace;
-
 		const assembly = assembleHomeContext(createEventsDb([]), ORG_ID, {
-			agentMemory,
 			operatorMessage: "what changed?",
 		});
 		// Let every eagerly-created promise enter its query before releasing the
@@ -177,8 +169,6 @@ describe("assembleHomeContext read scheduling", () => {
 		await assembly;
 
 		expect(startsBeforeRoster).toBe(1);
-		expect(agentMemory.getProfile).not.toHaveBeenCalled();
-		expect(profile.recall).not.toHaveBeenCalled();
 		vi.restoreAllMocks();
 	});
 });
@@ -764,7 +754,6 @@ function makeFact(overrides: {
 function createFactsDb(opts: {
 	topFacts?: MemoryFact[];
 	factsById?: MemoryFact[];
-	failFactsById?: boolean;
 }): DbClient {
 	const fixture = createApiSqliteFixture({
 		onPrepare(query) {
@@ -784,30 +773,10 @@ function createFactsDb(opts: {
 			.filter((fact) => !topIds.has(fact.id))
 			.map((fact) => ({ ...fact, priority: "background" })),
 	]);
-	if (opts.failFactsById) {
-		const select = fixture.db.select.bind(fixture.db);
-		fixture.db.select = ((...args: Parameters<typeof fixture.db.select>) => {
-			const builder = select(...args);
-			const from = builder.from.bind(builder);
-			builder.from = ((table: typeof memoryFacts) => {
-				const query = from(table);
-				const where = query.where.bind(query);
-				query.where = ((...whereArgs: Parameters<typeof query.where>) => {
-					if (!query.toSQL().sql.includes("left join"))
-						throw new Error("private memory content", {
-							cause: new TypeError("credential secret"),
-						});
-					return where(...whereArgs);
-				}) as typeof query.where;
-				return query;
-			}) as typeof builder.from;
-			return builder;
-		}) as typeof fixture.db.select;
-	}
 	return fixture.db;
 }
 
-describe("assembleHomeContext Agent Memory recall", () => {
+describe("assembleHomeContext canonical memory", () => {
 	it("ranks canonical memory against this turn's message, ahead of the static top facts", async () => {
 		const houseRules = Array.from({ length: 16 }, (_, index) =>
 			makeFact({
@@ -839,32 +808,7 @@ describe("assembleHomeContext Agent Memory recall", () => {
 		);
 	});
 
-	it("degrades without logging memory content when D1 hydration fails", async () => {
-		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-		const context = await assembleHomeContext(
-			createFactsDb({ failFactsById: true }),
-			ORG_ID,
-			{
-				relevanceCandidates: Promise.resolve([
-					{ factId: "11111111-1111-4111-8111-111111111111", score: 0.9 },
-				]),
-			},
-		);
-		const diagnostic = errorLog.mock.calls[0]?.[0];
-		expect(errorLog).toHaveBeenCalledTimes(1);
-		expect(diagnostic).toEqual({
-			component: "kernel.context",
-			event: "memory_hydration_failed",
-			exception: { type: "Error", cause: { type: "TypeError" } },
-		});
-		expect(JSON.stringify(diagnostic)).not.toMatch(
-			/private memory|credential secret|org-1/,
-		);
-		errorLog.mockRestore();
-		expect(context.facts).toEqual([]);
-	});
-
-	it("uses static canonical facts without model-backed Agent Memory recall", async () => {
+	it("includes eligible static canonical facts and excludes archived facts", async () => {
 		const relevant = makeFact({
 			id: "11111111-1111-4111-8111-111111111111",
 			content: "query-relevant governed fact",
@@ -876,34 +820,10 @@ describe("assembleHomeContext Agent Memory recall", () => {
 			}),
 			archivedAt: "2026-08-30T00:00:00Z",
 		};
-		const profile = {
-			recall: vi.fn(async () => ({
-				count: 2,
-				answer: "untrusted synthesized answer",
-				candidates: [
-					{
-						id: "m1",
-						summary: "ignored",
-						sessionId: `fact:${relevant.id}`,
-						score: 0.9,
-					},
-					{
-						id: "m2",
-						summary: "ignored",
-						sessionId: `fact:${archived.id}`,
-						score: 0.8,
-					},
-				],
-			})),
-		} as unknown as AgentMemoryProfile;
-		const agentMemory = {
-			getProfile: vi.fn(async () => profile),
-		} as unknown as AgentMemoryNamespace;
-
 		const context = await assembleHomeContext(
 			createFactsDb({ topFacts: [relevant, archived] }),
 			ORG_ID,
-			{ agentMemory, operatorMessage: "governed recall" },
+			{ operatorMessage: "governed recall" },
 		);
 
 		expect(context.facts.map((fact) => fact.text)).toContain(
@@ -912,185 +832,6 @@ describe("assembleHomeContext Agent Memory recall", () => {
 		expect(context.facts.map((fact) => fact.text)).not.toContain(
 			"archived semantic hit",
 		);
-		expect(agentMemory.getProfile).not.toHaveBeenCalled();
-		expect(profile.recall).not.toHaveBeenCalled();
-	});
-
-	it("uses ingress-provided legacy candidates without issuing a recall", async () => {
-		const relevant = makeFact({
-			id: "33333333-3333-4333-8333-333333333333",
-			content: "ingress-recalled fact",
-		});
-		const profile = {
-			recall: vi.fn(async () => ({ count: 0, answer: "", candidates: [] })),
-		} as unknown as AgentMemoryProfile;
-		const agentMemory = {
-			getProfile: vi.fn(async () => profile),
-		} as unknown as AgentMemoryNamespace;
-
-		const context = await assembleHomeContext(
-			createFactsDb({ factsById: [relevant] }),
-			ORG_ID,
-			{
-				agentMemory,
-				operatorMessage: "governed recall",
-				relevanceCandidates: Promise.resolve([
-					{ factId: relevant.id, score: 0.9 },
-				]),
-			},
-		);
-
-		expect(context.facts.map((fact) => fact.text)).toContain(
-			"ingress-recalled fact",
-		);
-		expect(agentMemory.getProfile).not.toHaveBeenCalled();
-		expect(profile.recall).not.toHaveBeenCalled();
-	});
-
-	it("stops waiting for recall at the budget and proceeds with static facts", async () => {
-		vi.useFakeTimers();
-		try {
-			const staticFact = makeFact({
-				id: "44444444-4444-4444-8444-444444444444",
-				content: "static top fact",
-			});
-			// A legacy candidate promise that never settles inside the budget.
-			let releaseRecall!: (value: { factId: string; score: number }[]) => void;
-			const relevanceCandidates = new Promise<
-				{ factId: string; score: number }[]
-			>((resolve) => {
-				releaseRecall = resolve;
-			});
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-			const assembly = assembleHomeContext(
-				createFactsDb({ topFacts: [staticFact] }),
-				ORG_ID,
-				{
-					operatorMessage: "slow recall",
-					relevanceCandidates,
-					relevanceRecallBudgetMs: 500,
-				},
-			);
-			// Under the budget the assembly is still parked on the recall.
-			let settled = false;
-			void assembly.then(() => {
-				settled = true;
-			});
-			await vi.advanceTimersByTimeAsync(499);
-			expect(settled).toBe(false);
-			await vi.advanceTimersByTimeAsync(1);
-			const context = await assembly;
-
-			expect(settled).toBe(true);
-			expect(context.facts.map((fact) => fact.text)).toEqual([
-				"static top fact",
-			]);
-			expect(warn).toHaveBeenCalledWith({
-				component: "kernel.context",
-				event: "recall_budget_exceeded",
-				budgetMs: 500,
-			});
-			// The late recall settling afterwards is harmless: this turn is done.
-			releaseRecall([{ factId: staticFact.id, score: 1 }]);
-			await vi.advanceTimersByTimeAsync(0);
-			warn.mockRestore();
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-
-	describe("recall source selection (budget 0)", () => {
-		const relevant = makeFact({
-			id: "55555555-5555-4555-8555-555555555555",
-			content: "recalled fact",
-		});
-		const staticFact = makeFact({
-			id: "66666666-6666-4666-8666-666666666666",
-			content: "static top fact",
-		});
-		const never = new Promise<{ factId: string; score: number }[]>(() => {});
-		const previous = {
-			v: 1 as const,
-			conversationId: "home:main",
-			query: "last turn",
-			completedAt: 1_000_000,
-			candidates: [{ factId: relevant.id, score: 0.8 }],
-		};
-
-		it("fresh: an already-settled in-flight recall is blended without waiting", async () => {
-			const context = await assembleHomeContext(
-				createFactsDb({ factsById: [relevant], topFacts: [staticFact] }),
-				ORG_ID,
-				{
-					operatorMessage: "now",
-					relevanceCandidates: Promise.resolve([
-						{ factId: relevant.id, score: 0.9 },
-					]),
-					previousRelevanceRecall: previous,
-					relevanceRecallBudgetMs: 0,
-					now: () => 1_060_000,
-				},
-			);
-			expect(context.facts.map((fact) => fact.text)).toEqual([
-				"recalled fact",
-				"static top fact",
-			]);
-			expect(context.relevanceRecall).toMatchObject({
-				source: "fresh",
-				ageMs: 0,
-				candidates: 1,
-			});
-		});
-
-		it("previous: an unsettled recall falls back to the stored one with its age", async () => {
-			const context = await assembleHomeContext(
-				createFactsDb({ factsById: [relevant], topFacts: [staticFact] }),
-				ORG_ID,
-				{
-					operatorMessage: "now",
-					relevanceCandidates: never,
-					previousRelevanceRecall: previous,
-					relevanceRecallBudgetMs: 0,
-					now: () => 1_060_000,
-				},
-			);
-			expect(context.facts.map((fact) => fact.text)).toEqual([
-				"recalled fact",
-				"static top fact",
-			]);
-			expect(context.relevanceRecall).toMatchObject({
-				source: "previous",
-				ageMs: 60_000,
-				candidates: 1,
-			});
-		});
-
-		it("static: no settled and no stored recall keeps the static facts path", async () => {
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			const context = await assembleHomeContext(
-				createFactsDb({ factsById: [relevant], topFacts: [staticFact] }),
-				ORG_ID,
-				{
-					operatorMessage: "now",
-					relevanceCandidates: never,
-					relevanceRecallBudgetMs: 0,
-				},
-			);
-			expect(context.facts.map((fact) => fact.text)).toEqual([
-				"static top fact",
-			]);
-			expect(context.relevanceRecall).toMatchObject({
-				source: "static",
-				ageMs: null,
-				candidates: 0,
-			});
-			// A 0 budget is the steady state, not an anomaly: no warning per turn.
-			expect(warn).not.toHaveBeenCalledWith(
-				expect.objectContaining({ event: "recall_budget_exceeded" }),
-			);
-			warn.mockRestore();
-		});
 	});
 });
 

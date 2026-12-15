@@ -1,6 +1,38 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 describe("durable kernel turn lifecycle", () => {
+	it("clears every legacy recall batch on activation and preserves other keys", async () => {
+		const { KernelDOv4 } = await import("./kernel-do");
+		const rows = new Map<string, unknown>([
+			["history-checkpoint:home:main", {}],
+		]);
+		for (let index = 0; index < 129; index++) {
+			rows.set(`relevance-recall:home:${index}`, { v: 1 });
+		}
+		const storage = {
+			list: async ({ prefix, limit }: { prefix: string; limit: number }) =>
+				new Map(
+					[...rows].filter(([key]) => key.startsWith(prefix)).slice(0, limit),
+				),
+			delete: vi.fn(async (keys: string[]) => {
+				for (const key of keys) rows.delete(key);
+			}),
+		};
+		const fake = {
+			state: { organizationId: null },
+			env: {},
+			ctx: { id: {}, storage, waitUntil: vi.fn() },
+			turnContextModule: async () => ({}),
+		};
+
+		await KernelDOv4.prototype.onStart.call(fake as unknown as KernelDOv4);
+
+		expect(storage.delete.mock.calls.map(([keys]) => keys.length)).toEqual([
+			128, 1,
+		]);
+		expect([...rows.keys()]).toEqual(["history-checkpoint:home:main"]);
+	});
+
 	it("retains the watchdog when a turn fails before settlement", async () => {
 		const { KernelDOv4 } = await import("./kernel-do");
 		const states: Array<Record<string, unknown>> = [];
@@ -20,8 +52,6 @@ describe("durable kernel turn lifecycle", () => {
 			},
 			abortIfStaleCode: vi.fn(),
 			armTurnWatchdog: vi.fn(() => watchdogArmed),
-			startIngressRecall: () => undefined,
-			readPreviousRelevanceRecall: async () => null,
 			readPersistedHistoryCheckpoint: async () => null,
 			storePersistedHistoryCheckpoint: async () => undefined,
 			readInventorySnapshot: async () => null,
@@ -103,10 +133,6 @@ const lifecycleWork = vi.hoisted(() => vi.fn());
 vi.mock("@cloudflare/ai-chat", () => ({ AIChatAgent: class {} }));
 vi.mock("agents", () => ({ isDurableObjectMemoryLimitReset: () => false }));
 vi.mock("@tedix/provisioning", () => ({ injectAgentMessage: vi.fn() }));
-vi.mock("../integrations/cloudflare/agent-memory", () => ({
-	HOME_RELEVANCE_RECALL_CANDIDATE_LIMIT: 12,
-	startRelevanceRecall: vi.fn(),
-}));
 vi.mock("./kernel-lazy", () => ({
 	loadTurnWork: async () => ({ runKernelTurnWork: lifecycleWork }),
 	loadKernelTurnDelegation: async () => ({

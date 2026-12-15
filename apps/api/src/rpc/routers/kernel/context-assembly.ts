@@ -36,7 +36,6 @@ import {
 	summarizeTediSelectionPriors,
 	type TediSelectionPrior,
 } from "@tedix/db/queries/harness-version/subjects";
-import { getFactsByIds } from "@tedix/db/queries/memory-graph/facts";
 import { getTopPlatformFacts } from "@tedix/db/queries/memory-graph/platform-facts";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { listRationaleRecords } from "@tedix/db/queries/rationale-records";
@@ -70,18 +69,9 @@ import {
 	isKernelVisibleTedi,
 	type TediCapabilityCard,
 } from "./tedi-capabilities";
-import {
-	type AgentMemoryCandidate,
-	HOME_RELEVANCE_RECALL_CANDIDATE_LIMIT,
-	startRelevanceRecall,
-} from "../../../integrations/cloudflare/agent-memory";
 import type { HomeInventorySnapshot } from "../../../kernel/inventory-snapshot";
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
 import { recallContextMemoryFacts } from "../../../services/memory-context-recall";
-import type {
-	RelevanceRecallOutcome,
-	StoredRelevanceRecall,
-} from "../../../kernel/relevance-recall-store";
 
 import {
 	type ConversationHistoryRead,
@@ -95,8 +85,6 @@ import {
 	RELEVANCE_RECALL_TOP_K,
 	RELEVANCE_RECALL_MIN_CONFIDENCE,
 	MESSAGE_RECALL_BUDGET_MS,
-	RELEVANCE_RECALL_BUDGET_MS,
-	resolveRelevanceCandidates,
 } from "./context-relevance";
 
 // ============================================================================
@@ -282,12 +270,6 @@ export interface KernelContext {
 	 * the caller can re-check pressure after it appends to the prompt.
 	 */
 	promptCharsEstimate?: number;
-	/**
-	 * How this turn's relevance facts were sourced (`fresh` in-flight recall,
-	 * the conversation's `previous` completed recall, or `static` top-N only).
-	 * Observability only; stamped into `contextManifest.recall`.
-	 */
-	relevanceRecall?: RelevanceRecallOutcome;
 	/** The per-step verdict this assembly pass measured. Observability only. */
 	stepPressure?: StepPressure;
 	/**
@@ -655,15 +637,6 @@ export async function assembleHomeContext(
 		 * reload does not re-derive a number it already holds.
 		 */
 		measuredPromptTokens?: number | null;
-		/** Legacy optional binding; candidate-only context does not call recall(). */
-		agentMemory?: AgentMemoryNamespace;
-		/**
-		 * A previously admitted or test-supplied set of relevance candidates.
-		 * Production candidate-only callers do not start Agent Memory recall().
-		 */
-		relevanceCandidates?: Promise<AgentMemoryCandidate[]>;
-		/** Legacy stored relevance candidates, retained during cache expiry. */
-		previousRelevanceRecall?: StoredRelevanceRecall | null;
 		/**
 		 * The conversation's last persisted compaction checkpoint (KernelDO
 		 * storage). Replayed in place of the messages it folded when it still
@@ -676,9 +649,7 @@ export async function assembleHomeContext(
 		 * orders, no Jev calls) for this turn.
 		 */
 		rankingBudgetMs?: number;
-		/** Override of {@link RELEVANCE_RECALL_BUDGET_MS} (env / tests). */
-		relevanceRecallBudgetMs?: number;
-		/** Injectable epoch-ms clock for recall age/wait accounting (tests). */
+		/** Injectable epoch-ms clock for recent activity (tests). */
 		now?: () => number;
 		/** The current operator's message text, used for local context ranking. */
 		operatorMessage?: string;
@@ -747,7 +718,6 @@ export async function assembleHomeContext(
 	const maxPromptTokens = opts?.maxPromptTokens ?? DEFAULT_MAX_PROMPT_TOKENS;
 	const extraPromptChars = Math.max(0, opts?.extraPromptChars ?? 0);
 	const operatorMessage = opts?.operatorMessage;
-	const agentMemory = opts?.agentMemory;
 
 	// Start every independent read in the first D1 wave. Capability cards still
 	// depend on tedis + apps, but chaining that one read behind their promises
@@ -808,69 +778,6 @@ export async function assembleHomeContext(
 		),
 	);
 	type FlatFact = { id: string; text: string; confidence?: number };
-	// Candidate-only context never calls Agent Memory recall(), which always
-	// synthesizes an answer. Use a supplied legacy candidate set only while old
-	// conversation records expire; current canonical D1 facts remain available.
-	const candidatesInFlight: Promise<AgentMemoryCandidate[]> | null =
-		opts?.relevanceCandidates ??
-		(agentMemory && operatorMessage?.trim()
-			? startRelevanceRecall(agentMemory, {
-					orgId: organizationId,
-					query: operatorMessage,
-					limit: HOME_RELEVANCE_RECALL_CANDIDATE_LIMIT,
-				})
-			: null);
-	let relevanceRecall: RelevanceRecallOutcome = {
-		source: "static",
-		ageMs: null,
-		candidates: 0,
-		waitedMs: 0,
-	};
-	const relevanceFactsPromise: Promise<FlatFact[]> =
-		candidatesInFlight || opts?.previousRelevanceRecall
-			? (async () => {
-					try {
-						const resolved = await resolveRelevanceCandidates({
-							inFlight: candidatesInFlight,
-							previous: opts?.previousRelevanceRecall,
-							budgetMs:
-								opts?.relevanceRecallBudgetMs ?? RELEVANCE_RECALL_BUDGET_MS,
-							now: opts?.now ?? Date.now,
-						});
-						relevanceRecall = resolved.outcome;
-						const candidates = resolved.candidates;
-						if (candidates.length === 0) return [];
-						const hydrated = await getFactsByIds(
-							db,
-							{ organizationId },
-							candidates.map((candidate) => candidate.factId),
-						);
-						const byId = new Map(hydrated.map((fact) => [fact.id, fact]));
-						return candidates
-							.map((candidate) => byId.get(candidate.factId))
-							.filter((fact): fact is NonNullable<typeof fact> => Boolean(fact))
-							.filter((fact) =>
-								isMemorySearchFactEligible(fact, {
-									orgId: organizationId,
-									minConfidence: RELEVANCE_RECALL_MIN_CONFIDENCE,
-								}),
-							)
-							.slice(0, RELEVANCE_RECALL_TOP_K)
-							.map((fact) => ({
-								id: fact.id,
-								text: fact.content,
-								confidence: fact.confidence,
-							}));
-					} catch (error) {
-						console.error({
-							component: "kernel.context",
-							event: "memory_hydration_failed",
-							exception: safeExceptionTopology(error),
-						});
-						return [];
-					}
-				})()
-			: Promise.resolve([]);
 	// Rank canonical D1 memory against THIS message: BM25, entity and calendar
 	// arms answer in milliseconds, so an exact topic or date cue reaches the
 	// prompt on the turn it is asked.
@@ -984,7 +891,6 @@ export async function assembleHomeContext(
 		member,
 		historyRead,
 		selectionPriors,
-		relevanceFacts,
 		messageFacts,
 		conversationCapabilities,
 		conversationArtifactPins,
@@ -1068,7 +974,6 @@ export async function assembleHomeContext(
 					"selectionPriors",
 				)
 			: Promise.resolve(new Map<string, TediSelectionPrior>()),
-		relevanceFactsPromise,
 		messageFactsPromise,
 		conversationId
 			? safeRead(
@@ -1209,7 +1114,7 @@ export async function assembleHomeContext(
 				: {}),
 		}));
 
-	// Blend: relevance facts first, then static facts, deduped by id.
+	// Blend people and message-matched facts ahead of static facts, deduped by id.
 	const seenFactIds = new Set<string>();
 	const blendedFacts: FlatFact[] = [];
 	const peopleFacts: FlatFact[] = (await peopleFactsPromise)
@@ -1222,12 +1127,7 @@ export async function assembleHomeContext(
 			text: `[${fact.updatedAt ?? fact.createdAt}] ${fact.content}`,
 			confidence: fact.confidence,
 		}));
-	for (const f of [
-		...peopleFacts,
-		...relevanceFacts,
-		...messageFacts,
-		...staticFacts,
-	]) {
+	for (const f of [...peopleFacts, ...messageFacts, ...staticFacts]) {
 		if (!seenFactIds.has(f.id)) {
 			seenFactIds.add(f.id);
 			blendedFacts.push(f);
@@ -1338,7 +1238,6 @@ export async function assembleHomeContext(
 		extraPromptChars,
 		operatorMessage,
 		historyRead,
-		relevanceRecall,
 		opts,
 	);
 }
