@@ -25,6 +25,17 @@ import {
 // CREATE BASE APP FROM CATALOG (catalog → new platform base app + sync tools)
 // =============================================================================
 
+/** A request the catalog entry or target app cannot satisfy. */
+export class CreateBaseAppFromCatalogError extends Error {
+	constructor(
+		readonly code: "NOT_FOUND" | "BAD_REQUEST",
+		message: string,
+	) {
+		super(message);
+		this.name = "CreateBaseAppFromCatalogError";
+	}
+}
+
 export interface CreateBaseAppFromCatalogOptions {
 	tenantMcpEndpointRequired?: boolean;
 	catalogAppId: string;
@@ -75,7 +86,11 @@ export async function createBaseAppFromCatalog(
 	} = options;
 
 	const catalogApp = await getCatalogAppById(db, catalogAppId);
-	if (!catalogApp) throw new Error(`Catalog app not found: ${catalogAppId}`);
+	if (!catalogApp)
+		throw new CreateBaseAppFromCatalogError(
+			"NOT_FOUND",
+			`Catalog app not found: ${catalogAppId}`,
+		);
 	const apps = coreTable(db, schemaApps);
 
 	const catalogEndpoint =
@@ -95,12 +110,16 @@ export async function createBaseAppFromCatalog(
 	const tenantMcpEndpointRequired =
 		options.tenantMcpEndpointRequired ?? existingEndpointRequirement ?? false;
 	if (baseApp && tenantMcpEndpointRequired !== existingEndpointRequirement)
-		throw new Error(
+		throw new CreateBaseAppFromCatalogError(
+			"BAD_REQUEST",
 			"Cannot change endpoint mode on an existing catalog base app",
 		);
 	const mcpServerUrl = tenantMcpEndpointRequired ? "" : (catalogEndpoint ?? "");
 	if (!tenantMcpEndpointRequired && !mcpServerUrl)
-		throw new Error(`Catalog app "${catalogApp.name}" has no MCP endpoint`);
+		throw new CreateBaseAppFromCatalogError(
+			"BAD_REQUEST",
+			`Catalog app "${catalogApp.name}" has no MCP endpoint`,
+		);
 	let created = false;
 	let plannedNewBaseApp = false;
 	let adoptedOrphan = false;
@@ -115,22 +134,30 @@ export async function createBaseAppFromCatalog(
 				.limit(1)
 		)[0];
 		if (!candidate)
-			throw new Error(`Base app not found: ${options.adoptBaseAppId}`);
+			throw new CreateBaseAppFromCatalogError(
+				"NOT_FOUND",
+				`Base app not found: ${options.adoptBaseAppId}`,
+			);
 		if (
 			candidate.organizationId !== organizationId ||
 			candidate.sourceAppId !== null ||
 			hasAggregateApps(candidate)
 		)
-			throw new Error(
+			throw new CreateBaseAppFromCatalogError(
+				"BAD_REQUEST",
 				`App ${candidate.slug} is not a base app of organization ${organizationId}`,
 			);
 		if (tenantMcpEndpointRequired)
-			throw new Error("An endpoint-free catalog base cannot adopt an app");
+			throw new CreateBaseAppFromCatalogError(
+				"BAD_REQUEST",
+				"An endpoint-free catalog base cannot adopt an app",
+			);
 		previousCatalogAppId = candidate.catalogAppId;
 		if (previousCatalogAppId) {
 			const previous = await getCatalogAppById(db, previousCatalogAppId);
 			if (previous?.status === "ENABLED" && previous.isDiscoverable)
-				throw new Error(
+				throw new CreateBaseAppFromCatalogError(
+					"BAD_REQUEST",
 					`Base app ${candidate.slug} still serves catalog app ${previous.slug} (${previous.id}); merge that entry into ${catalogAppId} instead`,
 				);
 		}
@@ -170,7 +197,8 @@ export async function createBaseAppFromCatalog(
 		)[0];
 		if (orphan) {
 			if (tenantMcpEndpointRequired)
-				throw new Error(
+				throw new CreateBaseAppFromCatalogError(
+					"BAD_REQUEST",
 					"Choose an unused app slug for an endpoint-free catalog base",
 				);
 			adoptedOrphan = true;

@@ -22,7 +22,10 @@ import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { createBaseAppFromCatalog } from "@tedix/db/queries/catalog/create-base-app";
+import {
+	CreateBaseAppFromCatalogError,
+	createBaseAppFromCatalog,
+} from "@tedix/db/queries/catalog/create-base-app";
 import { connectMcpServer } from "../../../lib/mcp-client-scan";
 import type { BaseContext } from "../../orpc";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
@@ -35,7 +38,8 @@ vi.mock("../../../lib/mcp-client-scan", async (load) => ({
 	connectMcpServer: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/catalog/create-base-app", () => ({
+vi.mock("@tedix/db/queries/catalog/create-base-app", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/catalog/create-base-app")>()),
 	createBaseAppFromCatalog: vi.fn(),
 }));
 vi.mock("../../../services/tool-review-approvals", () => ({
@@ -283,6 +287,16 @@ it("opens tool review for a new base app only when not a dry run", async () => {
 		organizationId: app.organizationId,
 		appId: app.id,
 		appName: app.name,
+	});
+	vi.mocked(createBaseAppFromCatalog).mockRejectedValueOnce(
+		new CreateBaseAppFromCatalogError(
+			"BAD_REQUEST",
+			'Catalog app "Example" has no MCP endpoint',
+		),
+	);
+	await expect(create({ ...input, dryRun: true })).rejects.toMatchObject({
+		code: "BAD_REQUEST",
+		message: 'Catalog app "Example" has no MCP endpoint',
 	});
 });
 

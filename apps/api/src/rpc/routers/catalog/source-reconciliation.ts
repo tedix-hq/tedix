@@ -6,7 +6,10 @@ import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import type { ReconcileCatalogAppStage } from "@tedix/api-contract/schemas/catalog-app-lifecycle";
-import { createBaseAppFromCatalog } from "@tedix/db/queries/catalog/create-base-app";
+import {
+	CreateBaseAppFromCatalogError,
+	createBaseAppFromCatalog,
+} from "@tedix/db/queries/catalog/create-base-app";
 import {
 	getCatalogAppById,
 	getCatalogAppBySlug,
@@ -244,7 +247,7 @@ export const reconcileCatalogAppProcedure = fleetCatalogOs.reconcileApp
 						`Would create a linked base app for ${catalogApp.slug} in organization ${input.organizationId}.`,
 					);
 				} else {
-					const created = await createBaseAppFromCatalog(db, {
+					const created = await createBaseAppOrRefuse(db, {
 						firstPartyRelease,
 						catalogAppId: catalogApp.id,
 						organizationId: input.organizationId,
@@ -435,7 +438,7 @@ export const createBaseAppFromCatalogProcedure =
 		.handler(async ({ input, context }) => {
 			requireCatalogOperatorAccess(context);
 			const { db } = context;
-			const result = await createBaseAppFromCatalog(db, input);
+			const result = await createBaseAppOrRefuse(db, input);
 			if (!input.dryRun) {
 				await ensurePendingToolReviewApprovals(db, {
 					organizationId: result.app.organizationId,
@@ -456,3 +459,15 @@ export const createBaseAppFromCatalogProcedure =
 				sync: result.sync,
 			};
 		});
+
+async function createBaseAppOrRefuse(
+	...args: Parameters<typeof createBaseAppFromCatalog>
+) {
+	try {
+		return await createBaseAppFromCatalog(...args);
+	} catch (error) {
+		if (error instanceof CreateBaseAppFromCatalogError)
+			throw createError(ErrorCodes[error.code], error.message);
+		throw error;
+	}
+}
