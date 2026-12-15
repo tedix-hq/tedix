@@ -73,15 +73,10 @@ import {
 	workNotBefore,
 	workPriority,
 } from "./work-lifecycle";
-import {
-	workComment,
-	workMessage,
-	workStop,
-	workAuthorizeBlog,
-	workRevokeBlog,
-	workHandoff,
-	workDelegate,
-} from "./work-collaboration";
+import { workAuthorizeBlog, workRevokeBlog } from "./work-blog-grants";
+import { workComment, workMessage, workStop } from "./work-collaboration";
+import { workDelegate } from "./work-delegate";
+import { workHandoff } from "./work-handoff";
 import {
 	STRUCTURED_FACTORY_VERBS,
 	workStructuredFactory,
