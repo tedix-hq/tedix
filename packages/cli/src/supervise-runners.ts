@@ -126,6 +126,8 @@ export class RunnerDuties {
 		string,
 		Map<number, { identity: string; since: number }>
 	>();
+	/** Runners told to stop whose process may still be draining, until it exits. */
+	private stopping: Running[] = [];
 	private readonly exits = new Map<string, number[]>();
 	private readonly restartAt = new Map<string, number>();
 	private configError: string | undefined;
@@ -167,7 +169,7 @@ export class RunnerDuties {
 				(line) => this.log(line),
 			);
 		} catch {
-			this.log(`${runner.executor} duty status could not be saved`);
+			this.log(`${this.tag(runner)} duty status could not be saved`);
 		}
 	}
 
@@ -188,13 +190,56 @@ export class RunnerDuties {
 		return (this.deps.now ?? Date.now)();
 	}
 
-	/** What the supervisor believes is running, for `tedix supervise runners`. */
-	status(): { key: string; executor: string; pid: number | null }[] {
-		return [...this.running].map(([key, entry]) => ({
-			key,
-			executor: entry.runner.executor,
-			pid: entry.pid,
-		}));
+	/** What the supervisor believes is running or still stopping. */
+	status(): {
+		key: string;
+		executor: string;
+		pid: number | null;
+		state: "running" | "stopping";
+	}[] {
+		this.pruneStopping();
+		return [
+			...[...this.running].map(([key, entry]) => ({
+				key,
+				executor: entry.runner.executor,
+				pid: entry.pid,
+				state: "running" as const,
+			})),
+			...this.stopping.map((entry) => ({
+				key: runnerKey(entry.runner),
+				executor: entry.runner.executor,
+				pid: entry.pid,
+				state: "stopping" as const,
+			})),
+		];
+	}
+
+	/** Drops adopted stopping runners whose process has exited; children report their own exit. */
+	private pruneStopping() {
+		this.stopping = this.stopping.filter((entry) => {
+			if (
+				entry.child ||
+				(alive(entry.pid) &&
+					entry.identity &&
+					this.identity(entry.pid, entry.runner) === entry.identity)
+			)
+				return true;
+			this.forgetStopped(entry);
+			return false;
+		});
+	}
+
+	private forgetStopped(entry: Running) {
+		if (readRunnerChildRecord(this.deps.env, entry.runner).pid === entry.pid)
+			rmSync(runnerChildRecordPath(this.deps.env, entry.runner), {
+				force: true,
+			});
+		this.log(`${this.tag(entry.runner, entry.pid)} exited after stop request`);
+	}
+
+	/** Names a runner in a log line: executor, key and, when known, pid. */
+	private tag(runner: RunnerDuty, pid?: number) {
+		return `${runner.executor} ${runnerKey(runner)}${pid ? ` pid ${pid}` : ""}`;
 	}
 
 	/** Child exits are reported directly. Adopted and not-yet-adopted runners leave PID records. */
@@ -239,6 +284,7 @@ export class RunnerDuties {
 
 	/** Starts missing dispatchers, notes exits, stops removed ones. */
 	tick(): void {
+		this.pruneStopping();
 		let runners: RunnerDuty[];
 		try {
 			runners = readRunnerDuties(this.deps.env);
@@ -269,8 +315,8 @@ export class RunnerDuties {
 			if (wanted.has(key)) continue;
 			this.log(
 				enrolled.has(key)
-					? `${entry.runner.executor} no longer enabled for this machine; stopping`
-					: `${entry.runner.executor} removed from ${RUNNERS_FILE}; stopping`,
+					? `${this.tag(entry.runner, entry.pid)} no longer enabled for this machine; stopping`
+					: `${this.tag(entry.runner, entry.pid)} removed from ${RUNNERS_FILE}; stopping`,
 			);
 			this.stopOne(key, entry);
 		}
@@ -302,7 +348,7 @@ export class RunnerDuties {
 				!this.reported.has(`menu-override:${key}`)
 			) {
 				this.log(
-					`${runner.organization} ${runner.executor}: runner menu machine override`,
+					`${runner.organization} ${this.tag(runner)}: runner menu machine override`,
 				);
 				this.reported.add(`menu-override:${key}`);
 			}
@@ -373,7 +419,9 @@ export class RunnerDuties {
 			entry.pid,
 		);
 		if (entry.version)
-			this.log(`runner ${entry.runner.executor} now on ${entry.version}`);
+			this.log(
+				`runner ${this.tag(entry.runner, entry.pid)} now on ${entry.version}`,
+			);
 	}
 
 	/** Adopt a current runner or wait for confirmed predecessors to exit. */
@@ -429,7 +477,7 @@ export class RunnerDuties {
 					},
 					now,
 				);
-				this.log(`${runner.executor} adopted (pid ${pid})`);
+				this.log(`${this.tag(runner, pid)} adopted`);
 				return true;
 			}
 			predecessors.set(pid, identity);
@@ -449,14 +497,14 @@ export class RunnerDuties {
 						: undefined;
 			retiring.set(pid, { identity, since: since ?? now });
 			if (since === undefined) {
-				this.log(`${runner.executor} stopping earlier runner pid ${pid}`);
+				this.log(`${this.tag(runner, pid)} stopping earlier runner`);
 				this.signal(pid, "SIGTERM");
 			} else if (
 				now - since >=
 				RUNNER_STOP_DRAIN_MS + RUNNER_PREDECESSOR_GRACE_MS
 			) {
 				this.log(
-					`${runner.executor} earlier runner pid ${pid} did not exit; sending SIGKILL`,
+					`${this.tag(runner, pid)} earlier runner did not exit; sending SIGKILL`,
 				);
 				this.signal(pid, "SIGKILL");
 			}
@@ -517,13 +565,13 @@ export class RunnerDuties {
 		} catch (error) {
 			this.noteExit(key, runner, null, now);
 			this.log(
-				`${runner.executor} could not start: ${(error as Error).message?.slice(0, 200)}`,
+				`${this.tag(runner)} could not start: ${(error as Error).message?.slice(0, 200)}`,
 			);
 			return;
 		}
 		if (!child.pid) {
 			this.noteExit(key, runner, null, now);
-			this.log(`${runner.executor} could not start: no pid`);
+			this.log(`${this.tag(runner)} could not start: no pid`);
 			return;
 		}
 		const entry: Running = {
@@ -535,7 +583,7 @@ export class RunnerDuties {
 		};
 		this.running.set(key, entry);
 		this.writeChildRecord(entry);
-		this.log(`${runner.executor} started (pid ${child.pid})`);
+		this.log(`${this.tag(runner, child.pid)} started`);
 		this.record(
 			runner,
 			{
@@ -547,6 +595,11 @@ export class RunnerDuties {
 			now,
 		);
 		child.onExit((code, signal) => {
+			if (this.stopping.includes(entry)) {
+				this.stopping = this.stopping.filter((row) => row !== entry);
+				this.forgetStopped(entry);
+				return;
+			}
 			if (this.running.get(key) !== entry) return;
 			this.running.delete(key);
 			rmSync(runnerChildRecordPath(this.deps.env, runner), { force: true });
@@ -557,11 +610,11 @@ export class RunnerDuties {
 				code === RUNNER_UPDATE_EXIT_CODE &&
 				at - entry.startedAt >= RUNNER_SETTLED_AFTER_MS
 			) {
-				this.log(`${runner.executor} exited for a planned restart`);
+				this.log(`${this.tag(runner, entry.pid)} exited for a planned restart`);
 				this.record(runner, { state: "waiting", retryAt: null }, at);
 				return;
 			}
-			this.noteExit(key, runner, code, at, signal);
+			this.noteExit(key, runner, code, at, signal, entry.pid);
 		});
 	}
 
@@ -587,13 +640,13 @@ export class RunnerDuties {
 			if (!(this.deps.runnerProcess ?? runnerProcess)(pid)) {
 				if (!this.reported.has(tag))
 					this.log(
-						`${entry.runner.executor} (pid ${entry.pid}) waits for pid ${pid}, which is not a runner; left alone`,
+						`${this.tag(entry.runner, entry.pid)} waits for pid ${pid}, which is not a runner; left alone`,
 					);
 				this.reported.add(tag);
 				continue;
 			}
 			this.log(
-				`${entry.runner.executor} (pid ${entry.pid}) has waited ${Math.round((now - since) / 1000)}s for the earlier runner pid ${pid}, past its ${RUNNER_STOP_DRAIN_MS / 1000}s drain time; killing pid ${pid}`,
+				`${this.tag(entry.runner, entry.pid)} has waited ${Math.round((now - since) / 1000)}s for the earlier runner pid ${pid}, past its ${RUNNER_STOP_DRAIN_MS / 1000}s drain time; killing pid ${pid}`,
 			);
 			(this.deps.kill ?? killRunner)(pid);
 		}
@@ -614,7 +667,7 @@ export class RunnerDuties {
 		const signal = dispatcherRestartSignal(directory, entry.pid);
 		if (!this.signal(entry.pid, signal)) return false;
 		entry.restartRequested = true;
-		const reason = `${entry.runner.executor} (pid ${entry.pid}) overdue with no recent dispatcher log writes or run heartbeats; requested restart (${signal})`;
+		const reason = `${this.tag(entry.runner, entry.pid)} overdue with no recent dispatcher log writes or run heartbeats; requested restart (${signal})`;
 		this.log(reason);
 		this.record(entry.runner, { lastProblem: reason }, now);
 		return true;
@@ -626,6 +679,7 @@ export class RunnerDuties {
 		code: number | null,
 		now: number,
 		signal: NodeJS.Signals | null = null,
+		pid?: number,
 	) {
 		const recent = (this.exits.get(key) ?? []).filter(
 			(at) => now - at < EXIT_WINDOW_MS,
@@ -657,7 +711,7 @@ export class RunnerDuties {
 			now,
 		);
 		this.log(
-			`${runner.executor} exited (${signal ?? (code === null ? "no exit code" : `code ${code}`)}); restart in ${Math.round(delay / 1000)}s`,
+			`${this.tag(runner, pid)} exited (${signal ?? (code === null ? "no exit code" : `code ${code}`)}); restart in ${Math.round(delay / 1000)}s`,
 		);
 	}
 
@@ -672,6 +726,7 @@ export class RunnerDuties {
 
 	private stopOne(key: string, entry: Running) {
 		this.running.delete(key);
+		this.stopping.push(entry);
 		this.writeChildRecord(entry, this.now());
 		if (entry.child) entry.child.stop("SIGTERM");
 		else if (
@@ -689,7 +744,9 @@ export class RunnerDuties {
 	/** Stops every dispatcher this supervisor runs; called when the supervisor exits. */
 	stop(): void {
 		for (const [key, entry] of [...this.running]) {
-			this.log(`${entry.runner.executor} stopping with the supervisor`);
+			this.log(
+				`${this.tag(entry.runner, entry.pid)} stopping with the supervisor`,
+			);
 			this.stopOne(key, entry);
 		}
 	}

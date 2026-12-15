@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { dispatcherRestartSignal } from "./dispatcher-health-source";
 import { laneProcessIdentity } from "./lane-process-recovery";
-import { configDir } from "./supervise-drivers";
+import { alive, configDir } from "./supervise-drivers";
 import {
 	dutyProblemText,
 	readAvailableDutyStatuses,
@@ -21,10 +21,19 @@ import { runnerLogPath } from "./supervise-runner-process";
 
 export type RunnerVerb = "disable" | "enable" | "remove" | "restart";
 
-function runnerChildPid(
+type RunnerProcessState = "running" | "stopping" | "unverified" | "stopped";
+
+/**
+ * Reads the saved child record and checks the process itself. A stop request
+ * leaves the record in place until the process exits, so a runner that is
+ * still draining reports "stopping" with its pid. A live pid whose identity
+ * does not match is "unverified": it may be a reused pid, so it is never
+ * signaled.
+ */
+function runnerProcessState(
 	env: NodeJS.ProcessEnv,
 	runner: ReturnType<typeof readRunnerDuties>[number],
-): number | null {
+): { state: RunnerProcessState; pid: number | null } {
 	try {
 		const child = JSON.parse(
 			readFileSync(
@@ -36,17 +45,31 @@ function runnerChildPid(
 				"utf8",
 			),
 		);
+		if (!Number.isSafeInteger(child.pid) || child.pid <= 1)
+			return { state: "stopped", pid: null };
+		if (!alive(child.pid)) return { state: "stopped", pid: null };
 		if (
-			Number.isSafeInteger(child.pid) &&
 			typeof child.identity === "string" &&
 			laneProcessIdentity(child.pid, runner.organization, homedir()) ===
 				child.identity
 		)
-			return child.pid;
+			return {
+				state: child.stopRequestedAt ? "stopping" : "running",
+				pid: child.pid,
+			};
+		return { state: "unverified", pid: child.pid };
 	} catch {
 		/* Not running under the supervisor. */
 	}
-	return null;
+	return { state: "stopped", pid: null };
+}
+
+function runnerChildPid(
+	env: NodeJS.ProcessEnv,
+	runner: ReturnType<typeof readRunnerDuties>[number],
+): number | null {
+	const { state, pid } = runnerProcessState(env, runner);
+	return state === "running" ? pid : null;
 }
 
 function renderTable(rows: string[][]): string {
@@ -82,7 +105,7 @@ export function listRunners(
 	const rows = runners.map((runner) => {
 		const key = runnerKey(runner);
 		const duty = dutiesById.get(key);
-		const pid = runnerChildPid(env, runner);
+		const { state, pid } = runnerProcessState(env, runner);
 		return {
 			runner: key,
 			executor: runner.executor,
@@ -93,7 +116,8 @@ export function listRunners(
 			...(runner.runnerMenuOverride
 				? { runnerMenuSource: "machine override" }
 				: {}),
-			running: pid !== null,
+			running: state === "running" || state === "stopping",
+			state,
 			pid,
 			log: runnerLogPath(env, runner),
 			...(duty?.lastProblem ? { problem: dutyProblemText(duty) } : {}),
@@ -112,7 +136,11 @@ export function listRunners(
 					row.runner,
 					row.executor,
 					row.project ?? "-",
-					row.running ? "running" : row.enabled ? "stopped" : "disabled",
+					row.state !== "stopped"
+						? row.state
+						: row.enabled
+							? "stopped"
+							: "disabled",
 					row.pid === null ? "-" : String(row.pid),
 					row.log,
 					row.problem ?? "-",

@@ -8,12 +8,16 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeDispatcherHealthSource } from "./dispatcher-health-source";
 import { beginFileLock } from "./local-file-lock";
 import { buildStatusReport, renderStatusReport } from "./status";
+import {
+	laneProcessIdentity,
+	setLaneProcessReaders,
+} from "./lane-process-recovery";
 import { listRunners } from "./supervise-runners-command";
 import { readDutyStatuses } from "./supervise-duty-status";
 import {
@@ -32,6 +36,9 @@ import {
 	RunnerDuties,
 	type RunnerDutiesDeps,
 } from "./supervise-runners";
+const laneProcessIdentityFor = (pid: number, duty: RunnerDuty) =>
+	laneProcessIdentity(pid, duty.organization, homedir());
+
 const runner = (extra: Partial<RunnerDuty> = {}): RunnerDuty => ({
 	workspace: "fixture",
 	organization: "org_fixture",
@@ -270,7 +277,9 @@ describe("running the dispatchers", () => {
 		try {
 			f.duties.tick();
 			expect(f.spawned).toHaveLength(0);
-			expect(f.lines[0]).toContain(`codex adopted (pid ${process.pid})`);
+			expect(f.lines[0]).toContain(
+				`codex ${runnerKey(runner())} pid ${process.pid} adopted`,
+			);
 			expect(f.duties.status()[0]!.pid).toBe(process.pid);
 		} finally {
 			lock.release();
@@ -384,6 +393,109 @@ describe("running the dispatchers", () => {
 			expect(readDutyStatuses(f.env)[0]?.state).toBe("unknown");
 			f.duties.stop();
 			expect(existsSync(f.childFile(runner()))).toBe(true);
+		}
+	});
+
+	test("a stopped runner that is still alive stays listed as stopping with its pid until it exits", () => {
+		let exit: ((code: number, signal: null) => void) | undefined;
+		const stops: string[] = [];
+		const duty = runner();
+		const key = runnerKey(duty);
+		const f = setup({
+			spawn: () => ({
+				pid: 4242,
+				onExit: (listener) => {
+					exit = listener;
+				},
+				stop: (signal) => stops.push(signal),
+			}),
+		});
+		f.write([duty]);
+		f.duties.tick();
+		f.duties.stop();
+
+		expect(stops).toEqual(["SIGTERM"]);
+		expect(f.duties.status()).toEqual([
+			{ key, executor: "codex", pid: 4242, state: "stopping" },
+		]);
+		expect(JSON.parse(readFileSync(f.childFile(duty), "utf8"))).toMatchObject({
+			pid: 4242,
+			identity: "fixture-process-identity",
+		});
+		for (const line of f.lines.filter((l) => l.includes("codex")))
+			expect(line).toContain(`codex ${key}`);
+		expect(f.lines).toContain(
+			`runners: codex ${key} pid 4242 stopping with the supervisor`,
+		);
+
+		exit!(0, null);
+		expect(f.duties.status()).toEqual([]);
+		expect(existsSync(f.childFile(duty))).toBe(false);
+	});
+
+	test("`supervise runners` checks the process itself, so a stopping runner is not shown as stopped", () => {
+		const duty = runner();
+		const env = { TEDIX_CONFIG_DIR: config };
+		writeFileSync(
+			join(config, RUNNERS_FILE),
+			JSON.stringify({ version: 1, runners: [duty] }),
+		);
+		setLaneProcessReaders(
+			(pid) => ({ pgid: pid, start: ["t"], argv: [duty.organization] }),
+			() => homedir(),
+		);
+		const list = () => {
+			const output = spyOn(console, "log").mockImplementation(() => {});
+			try {
+				expect(listRunners(env, { json: true })).toBe(0);
+				return JSON.parse(output.mock.calls[0]![0]).runners[0];
+			} finally {
+				output.mockRestore();
+			}
+		};
+		try {
+			const identity = laneProcessIdentityFor(process.pid, duty);
+			mkdirSync(join(config, "supervisor", "runners"), { recursive: true });
+			const record = join(
+				config,
+				"supervisor",
+				"runners",
+				`${runnerKey(duty)}.json`,
+			);
+			writeFileSync(
+				record,
+				JSON.stringify({
+					pid: process.pid,
+					startedAt: 1,
+					identity,
+					stopRequestedAt: 2,
+				}),
+			);
+			expect(list()).toMatchObject({
+				running: true,
+				state: "stopping",
+				pid: process.pid,
+			});
+			writeFileSync(
+				record,
+				JSON.stringify({ pid: process.pid, startedAt: 1, identity: "other" }),
+			);
+			expect(list()).toMatchObject({
+				running: false,
+				state: "unverified",
+				pid: process.pid,
+			});
+			writeFileSync(
+				record,
+				JSON.stringify({ pid: 2 ** 22 + 1, startedAt: 1, identity }),
+			);
+			expect(list()).toMatchObject({
+				running: false,
+				state: "stopped",
+				pid: null,
+			});
+		} finally {
+			setLaneProcessReaders();
 		}
 	});
 });
