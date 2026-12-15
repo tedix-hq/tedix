@@ -13,6 +13,14 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Meter } from "@/components/kumo/meter";
 import { Surface } from "@/components/kumo/surface";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { formatCount, formatUsd } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
@@ -64,9 +72,13 @@ function DailySpendChart({ daily }: { daily: ProviderSpend["daily"] }) {
 					/>
 				))}
 			</div>
-			<div className="flex justify-between text-xs text-kumo-subtle">
-				<span>{daily[0]?.day}</span>
-				<span>{daily[daily.length - 1]?.day}</span>
+			<div className="flex justify-between">
+				<Text role="caption" tone="secondary">
+					{daily[0]?.day}
+				</Text>
+				<Text role="caption" tone="secondary">
+					{daily[daily.length - 1]?.day}
+				</Text>
 			</div>
 		</div>
 	);
@@ -126,30 +138,40 @@ export function UsageTab({
 					<DailySpendChart daily={spend.daily} />
 				)}
 				{spend && spend.models.length > 0 && (
-					<table className="w-full text-left text-sm">
-						<thead>
-							<tr className="text-kumo-subtle">
-								<th className="py-1 font-medium">Model</th>
-								<th className="py-1 text-right font-medium">Tokens</th>
-								<th className="py-1 text-right font-medium">Calls</th>
-								<th className="py-1 text-right font-medium">Cost</th>
-							</tr>
-						</thead>
-						<tbody>
+					<Table>
+						<TableHeader>
+							<TableRow>
+								<TableHead scope="col">Model</TableHead>
+								<TableHead scope="col" className="text-right">
+									Tokens
+								</TableHead>
+								<TableHead scope="col" className="text-right">
+									Calls
+								</TableHead>
+								<TableHead scope="col" className="text-right">
+									Cost
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
 							{spend.models.map((m) => (
-								<tr key={m.model} className="border-t border-kumo-hairline">
-									<td className="py-1 break-all">{m.model}</td>
-									<td className="py-1 text-right tabular-nums">
+								<TableRow key={m.model}>
+									<TableCell className="whitespace-normal break-all">
+										{m.model}
+									</TableCell>
+									<TableCell className="text-right tabular-nums">
 										{formatCount(m.tokens)}
-									</td>
-									<td className="py-1 text-right tabular-nums">{m.calls}</td>
-									<td className="py-1 text-right tabular-nums">
+									</TableCell>
+									<TableCell className="text-right tabular-nums">
+										{m.calls}
+									</TableCell>
+									<TableCell className="text-right tabular-nums">
 										{formatUsd(m.costUsd)}
-									</td>
-								</tr>
+									</TableCell>
+								</TableRow>
 							))}
-						</tbody>
-					</table>
+						</TableBody>
+					</Table>
 				)}
 				<Text role="caption" tone="secondary">
 					{spend
