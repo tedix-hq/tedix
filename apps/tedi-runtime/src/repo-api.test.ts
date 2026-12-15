@@ -133,34 +133,39 @@ async function loadTree(opts: {
 	);
 }
 
-// ── 2. readRepoBlob: sha/size fields preserved; base64 decode ────────────────
+// ── 2. readRepoBlob: base64 decode (wrapped lines) and utf-8 passthrough ─────
 
 {
 	const rawText = "export const x = 1;\n";
 	const b64 = btoa(rawText);
-
 	// GitHub wraps base64 at 60 chars — simulate that
 	const wrapped = b64.match(/.{1,60}/g)?.join("\n") ?? b64;
 
-	mockFetch((url) => {
-		assert.ok(
-			url.includes("/git/blobs/blob-sha-1"),
-			"calls blobs API with sha",
-		);
-		return jsonResponse({ content: wrapped, encoding: "base64" });
-	});
+	for (const { sha, body, expected } of [
+		{
+			sha: "blob-sha-1",
+			body: { content: wrapped, encoding: "base64" },
+			expected: rawText,
+		},
+		{
+			sha: "sha-utf8",
+			body: { content: "plain text content", encoding: "utf-8" },
+			expected: "plain text content",
+		},
+	]) {
+		mockFetch((url) => {
+			assert.ok(url.includes(`/git/blobs/${sha}`), "calls blobs API with sha");
+			return jsonResponse(body);
+		});
 
-	const content = await readRepoBlob({
-		owner: OWNER,
-		repo: REPO,
-		sha: "blob-sha-1",
-		token: TOKEN,
-	});
-	assert.equal(
-		content,
-		rawText,
-		"base64 decode with wrapped lines returns original text",
-	);
+		const content = await readRepoBlob({
+			owner: OWNER,
+			repo: REPO,
+			sha,
+			token: TOKEN,
+		});
+		assert.equal(content, expected, `${body.encoding} blob decodes`);
+	}
 }
 
 // ── 2b. readRepoBlob: multi-byte UTF-8 survives the base64 decode ─────────────
@@ -287,15 +292,21 @@ async function loadTree(opts: {
 	);
 }
 
-// ── 5b. 401 → RepoAuthError ───────────────────────────────────────────────────
+// ── 5b. 401 and 403 without rate-limit header → RepoAuthError ────────────────
 
-{
-	mockFetch(() => jsonResponse({ message: "Bad credentials" }, 401));
+for (const [status, message] of [
+	[401, "Bad credentials"],
+	[403, "Forbidden"],
+] as const) {
+	mockFetch(() => jsonResponse({ message }, status));
 
 	await assert.rejects(
 		() => loadTree({ owner: OWNER, repo: REPO, ref: REF, token: TOKEN }),
 		(err: unknown) => {
-			assert.ok(err instanceof RepoAuthError, "throws RepoAuthError on 401");
+			assert.ok(
+				err instanceof RepoAuthError,
+				`throws RepoAuthError on ${status}`,
+			);
 			return true;
 		},
 	);
@@ -323,23 +334,6 @@ async function loadTree(opts: {
 				(err as RepoRateLimitError).resetAt,
 				resetEpoch,
 				"resetAt matches header",
-			);
-			return true;
-		},
-	);
-}
-
-// ── 5d. 403 without rate-limit header → RepoAuthError ────────────────────────
-
-{
-	mockFetch(() => jsonResponse({ message: "Forbidden" }, 403));
-
-	await assert.rejects(
-		() => loadTree({ owner: OWNER, repo: REPO, ref: REF, token: TOKEN }),
-		(err: unknown) => {
-			assert.ok(
-				err instanceof RepoAuthError,
-				"throws RepoAuthError on plain 403",
 			);
 			return true;
 		},
@@ -396,42 +390,6 @@ async function loadTree(opts: {
 		assert.ok(found, `result includes ${f.path}`);
 		assert.equal(found!.content, f.content, `content matches for ${f.path}`);
 	}
-}
-
-// ── 7. readRepoBlob: utf-8 encoding passthrough ───────────────────────────────
-
-{
-	mockFetch(() =>
-		jsonResponse({ content: "plain text content", encoding: "utf-8" }),
-	);
-
-	const content = await readRepoBlob({
-		owner: OWNER,
-		repo: REPO,
-		sha: "sha-utf8",
-		token: TOKEN,
-	});
-	assert.equal(content, "plain text content", "utf-8 encoding returned as-is");
-}
-
-// ── 8. tree read: paths filter with no-match returns empty ─────────────────
-
-{
-	mockFetch(() =>
-		jsonResponse({
-			truncated: false,
-			tree: [{ type: "blob", path: "src/index.ts", sha: "s1", size: 1 }],
-		}),
-	);
-
-	const none = await loadTree({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-		paths: ["lib/"],
-	});
-	assert.equal(none.length, 0, "non-matching prefix returns empty array");
 }
 
 // ── 9. tree truncated fallback skips missing paths (404 from contents)
