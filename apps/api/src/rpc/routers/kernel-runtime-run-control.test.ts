@@ -507,7 +507,7 @@ describe("kernel runtime router: run-control", () => {
 		});
 	});
 
-	it("cancelRun best-effort aborts the KernelDO's in-flight turn AFTER the run row is durably canceled", async () => {
+	it("cancelRun aborts the organization KernelDO's turn after the run row is durably canceled", async () => {
 		const db = createKernelRuntimeDb();
 		db.runs.push(
 			normalizeKernelRuntimeRunInsert({
@@ -519,25 +519,32 @@ describe("kernel runtime router: run-control", () => {
 				updatedAt: "2026-06-06T08:01:00.000Z",
 			}),
 		);
-		const canceler = vi.fn(async (input: { runId: string }) => {
-			// Assert-on-call: by the time this fires, the run row is already
-			// durably canceled — the DO-abort is purely a token-burn optimization,
-			// never a dependency the settle correctness relies on.
-			const row = db.runs.find((r) => r.id === input.runId);
-			expect(row?.status).toBe("canceled");
-			return true;
-		});
-		kernelRuntimeTestHooks.setDoTurnCancelerForTest(canceler);
-		const client = createKernelRuntimeClient(createContext(db));
+		const cancelTurnCalls: Array<{
+			doId: string;
+			runId: string;
+			statusAtCall: string | undefined;
+		}> = [];
+		const fakeKernelNamespace = {
+			idFromName: vi.fn((name: string) => name),
+			get: (doId: string) => ({
+				cancelTurn: async (runId: string) => {
+					const row = db.runs.find((run) => run.id === runId);
+					cancelTurnCalls.push({ doId, runId, statusAtCall: row?.status });
+					return true;
+				},
+			}),
+		};
+		const client = createKernelRuntimeClient(
+			createContext(db, { env: { KERNEL: fakeKernelNamespace } }),
+		);
 
 		const canceled = await client.cancelRun({ runId: "home-cancel-do-1" });
 
 		expect(canceled.run.status).toBe("canceled");
-		expect(canceler).toHaveBeenCalledTimes(1);
-		expect(canceler.mock.calls[0]?.[0]).toMatchObject({
-			organizationId: ORG_ID,
-			runId: "home-cancel-do-1",
-		});
+		expect(fakeKernelNamespace.idFromName).toHaveBeenCalledWith(ORG_ID);
+		expect(cancelTurnCalls).toEqual([
+			{ doId: ORG_ID, runId: "home-cancel-do-1", statusAtCall: "canceled" },
+		]);
 	});
 
 	it("cancelRun stays fail-soft when the DO turn-canceler throws — the run still settles canceled", async () => {
@@ -599,40 +606,6 @@ describe("kernel runtime router: run-control", () => {
 		},
 	);
 
-	it("cancelRun resolves the DO via kernel.idFromName(organizationId) — the same identity the enqueue path uses", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-cancel-do-3",
-				organizationId: ORG_ID,
-				conversationId: "home:cancel-do-3",
-				status: "running",
-				createdAt: "2026-06-06T08:00:00.000Z",
-				updatedAt: "2026-06-06T08:01:00.000Z",
-			}),
-		);
-		const cancelTurnCalls: Array<{ doId: string; runId: string }> = [];
-		const fakeKernelNamespace = {
-			idFromName: (name: string) => name,
-			get: (doId: string) => ({
-				cancelTurn: async (runId: string) => {
-					cancelTurnCalls.push({ doId, runId });
-					return true;
-				},
-			}),
-		};
-		const client = createKernelRuntimeClient(
-			createContext(db, { env: { KERNEL: fakeKernelNamespace } }),
-		);
-
-		const canceled = await client.cancelRun({ runId: "home-cancel-do-3" });
-
-		expect(canceled.run.status).toBe("canceled");
-		expect(cancelTurnCalls).toEqual([
-			{ doId: ORG_ID, runId: "home-cancel-do-3" },
-		]);
-	});
-
 	it("cancelRun stamps durable abort intent on the parent AND the delegated child submissions before acting", async () => {
 		const db = createKernelRuntimeDb();
 		db.runs.push(
@@ -686,7 +659,7 @@ describe("kernel runtime router: run-control", () => {
 		]);
 	});
 
-	it("cancelRun with no delegated child stamps only the parent submission", async () => {
+	it("cancelRun with no delegated child stamps only the parent and skips the child stop", async () => {
 		const db = createKernelRuntimeDb();
 		db.runs.push(
 			normalizeKernelRuntimeRunInsert({
@@ -699,6 +672,11 @@ describe("kernel runtime router: run-control", () => {
 			}),
 		);
 		db.admitSubmissions("home-cancel-stamp-solo");
+		const stopper = vi.fn(async () => ({
+			attempted: true,
+			outcome: "succeeded" as const,
+		}));
+		kernelRuntimeTestHooks.setChildStopperForTest(stopper);
 		const client = createKernelRuntimeClient(createContext(db));
 
 		const canceled = await client.cancelRun({
@@ -710,6 +688,17 @@ describe("kernel runtime router: run-control", () => {
 		expect(db.submissionAbortStamps.map((s) => s.submissionId)).toEqual([
 			"sub:home-cancel-stamp-solo",
 		]);
+		expect(stopper).not.toHaveBeenCalled();
+		expect(canceled.run.metadata?.delegatedChildStop).toBeNull();
+		const cancelEvent = db.events.find(
+			(event) =>
+				event.kind === "run.canceled" &&
+				event.runId === "home-cancel-stamp-solo",
+		);
+		expect(cancelEvent?.runtimeMetadata).toMatchObject({
+			delegatedChildStopAttempted: false,
+			delegatedChildStopOutcome: "skipped",
+		});
 	});
 
 	it("cancelRun immediately releases a reused canonical Work Item and clears execution pointers", async () => {
@@ -1010,46 +999,6 @@ describe("kernel runtime router: run-control", () => {
 				childRunStatus: "completed",
 				hasProof: true,
 			}),
-		});
-	});
-
-	it("#3 cancelRun skips the child stop cascade when there is no delegated child", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-cancel-no-child-1",
-				organizationId: ORG_ID,
-				conversationId: "home:cancel-no-child",
-				status: "running",
-				createdAt: "2026-06-06T08:00:00.000Z",
-				updatedAt: "2026-06-06T08:01:00.000Z",
-			}),
-		);
-		const stopper = vi.fn();
-		kernelRuntimeTestHooks.setChildStopperForTest(
-			stopper as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setChildStopperForTest
-			>[0],
-		);
-		const client = createKernelRuntimeClient(createContext(db));
-
-		const canceled = await client.cancelRun({
-			runId: "home-cancel-no-child-1",
-		});
-
-		expect(canceled.run.status).toBe("canceled");
-		expect(stopper).not.toHaveBeenCalled();
-		expect(
-			(canceled.run.metadata as Record<string, unknown>).delegatedChildStop,
-		).toBeNull();
-		const cancelEvent = db.events.find(
-			(event) =>
-				event.kind === "run.canceled" &&
-				event.runId === "home-cancel-no-child-1",
-		);
-		expect(cancelEvent?.runtimeMetadata).toMatchObject({
-			delegatedChildStopAttempted: false,
-			delegatedChildStopOutcome: "skipped",
 		});
 	});
 
