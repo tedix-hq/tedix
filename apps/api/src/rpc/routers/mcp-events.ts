@@ -75,6 +75,16 @@ const skillReadOs = authenticatedOs.use(AUTHZ.tedisRead);
 
 const EMPTY_POSITION = { at: "", id: "" };
 
+/** Fetches one row past `limit` so `hasMore` is known without a count query. */
+async function readPage<T>(
+	limit: number,
+	list: (fetchLimit: number) => Promise<T[]>,
+) {
+	const rows = await list(limit + 1);
+	const page = rows.slice(0, limit);
+	return { page, last: page.at(-1), hasMore: rows.length > limit };
+}
+
 const pollWorkStateChangesProcedure = workReadOs.pollWorkStateChanges.handler(
 	({ input, context }) =>
 		readWorkStateChanges(context.db, {
@@ -92,15 +102,17 @@ const pollWorkLifecycleEventsProcedure =
 				afterSequence: await getWorkEventHeadSequence(context.db, orgId),
 				hasMore: false,
 			};
-		const rows = await listWorkLifecycleEvents(context.db, {
-			orgId,
-			kind: input.kind,
-			afterSequence: input.afterSequence,
-			workItemId: input.workItemId,
-			executorId: input.kind === "assigned" ? input.executorId : undefined,
-			limit: input.limit + 1,
-		});
-		const page = rows.slice(0, input.limit);
+		const afterSequence = input.afterSequence;
+		const { page, last, hasMore } = await readPage(input.limit, (limit) =>
+			listWorkLifecycleEvents(context.db, {
+				orgId,
+				kind: input.kind,
+				afterSequence,
+				workItemId: input.workItemId,
+				executorId: input.kind === "assigned" ? input.executorId : undefined,
+				limit,
+			}),
+		);
 		const assigned = input.kind === "assigned";
 		return {
 			events: page.map((row) => ({
@@ -124,8 +136,8 @@ const pollWorkLifecycleEventsProcedure =
 					previous_executor_id: assigned ? row.previousExecutorId : null,
 				},
 			})),
-			afterSequence: page.at(-1)?.sequence ?? input.afterSequence,
-			hasMore: rows.length > input.limit,
+			afterSequence: last?.sequence ?? input.afterSequence,
+			hasMore,
 		};
 	});
 
@@ -140,15 +152,16 @@ const pollWorkApprovalRequestsProcedure =
 					EMPTY_POSITION,
 				hasMore: false,
 			};
-		const rows = await listRequestedWorkApprovalEvents(context.db, {
-			orgId,
-			after: input.after,
-			workItemId: input.workItemId,
-			approverId: input.approverId,
-			limit: input.limit + 1,
-		});
-		const page = rows.slice(0, input.limit);
-		const last = page.at(-1);
+		const after = input.after;
+		const { page, last, hasMore } = await readPage(input.limit, (limit) =>
+			listRequestedWorkApprovalEvents(context.db, {
+				orgId,
+				after,
+				workItemId: input.workItemId,
+				approverId: input.approverId,
+				limit,
+			}),
+		);
 		return {
 			events: page.map((row) => ({
 				eventId: `evt_approval_${row.id}`,
@@ -165,7 +178,7 @@ const pollWorkApprovalRequestsProcedure =
 				},
 			})),
 			after: last ? { at: last.createdAt, id: last.id } : input.after,
-			hasMore: rows.length > input.limit,
+			hasMore,
 		};
 	});
 
@@ -180,15 +193,16 @@ const pollWorkCommentsProcedure = workReadOs.pollWorkComments.handler(
 					EMPTY_POSITION,
 				hasMore: false,
 			};
-		const rows = await listWorkCommentEvents(context.db, {
-			orgId,
-			after: input.after,
-			workItemId: input.workItemId,
-			authorType: input.authorType,
-			limit: input.limit + 1,
-		});
-		const page = rows.slice(0, input.limit);
-		const last = page.at(-1);
+		const after = input.after;
+		const { page, last, hasMore } = await readPage(input.limit, (limit) =>
+			listWorkCommentEvents(context.db, {
+				orgId,
+				after,
+				workItemId: input.workItemId,
+				authorType: input.authorType,
+				limit,
+			}),
+		);
 		return {
 			events: page.map((row) => ({
 				eventId: `evt_comment_${row.id}`,
@@ -202,7 +216,7 @@ const pollWorkCommentsProcedure = workReadOs.pollWorkComments.handler(
 				},
 			})),
 			after: last ? { at: last.createdAt, id: last.id } : input.after,
-			hasMore: rows.length > input.limit,
+			hasMore,
 		};
 	},
 );
@@ -233,17 +247,18 @@ const pollWorkInteractionRequestsProcedure =
 					EMPTY_POSITION,
 				hasMore: false,
 			};
-		const rows = await listRequestedWorkInteractionEvents(context.db, {
-			orgId,
-			after: input.after,
-			workItemId: input.workItemId,
-			targetId: recipient?.userId ?? input.targetId,
-			laneRequestsOnly: input.laneRequestsOnly,
-			kind: input.kind,
-			limit: input.limit + 1,
-		});
-		const page = rows.slice(0, input.limit);
-		const last = page.at(-1);
+		const after = input.after;
+		const { page, last, hasMore } = await readPage(input.limit, (limit) =>
+			listRequestedWorkInteractionEvents(context.db, {
+				orgId,
+				after,
+				workItemId: input.workItemId,
+				targetId: recipient?.userId ?? input.targetId,
+				laneRequestsOnly: input.laneRequestsOnly,
+				kind: input.kind,
+				limit,
+			}),
+		);
 		return {
 			events: page.map((row) => ({
 				eventId: `evt_interaction_${row.id}`,
@@ -261,7 +276,7 @@ const pollWorkInteractionRequestsProcedure =
 				},
 			})),
 			after: last ? { at: last.createdAt, id: last.id } : input.after,
-			hasMore: rows.length > input.limit,
+			hasMore,
 		};
 	});
 
@@ -279,16 +294,17 @@ const pollWorkInteractionResponsesProcedure =
 						)) ?? EMPTY_POSITION,
 					hasMore: false,
 				};
-			const rows = await listWorkInteractionResponseEvents(context.db, {
-				orgId,
-				after: input.after,
-				requestId: input.requestId,
-				workItemId: input.workItemId,
-				responderType: input.responderType,
-				limit: input.limit + 1,
-			});
-			const page = rows.slice(0, input.limit);
-			const last = page.at(-1);
+			const after = input.after;
+			const { page, last, hasMore } = await readPage(input.limit, (limit) =>
+				listWorkInteractionResponseEvents(context.db, {
+					orgId,
+					after,
+					requestId: input.requestId,
+					workItemId: input.workItemId,
+					responderType: input.responderType,
+					limit,
+				}),
+			);
 			return {
 				events: page.map((row) => ({
 					eventId: `evt_interaction_response_${row.id}`,
@@ -300,7 +316,7 @@ const pollWorkInteractionResponsesProcedure =
 					},
 				})),
 				after: last ? { at: last.respondedAt, id: last.id } : input.after,
-				hasMore: rows.length > input.limit,
+				hasMore,
 			};
 		},
 	);
@@ -316,15 +332,16 @@ const pollFailedSkillRunsProcedure = skillReadOs.pollFailedSkillRuns.handler(
 					EMPTY_POSITION,
 				hasMore: false,
 			};
-		const rows = await listFailedSkillRunEvents(context.db, {
-			organizationId,
-			after: input.after,
-			tediId: input.tediId,
-			skillId: input.skillId,
-			limit: input.limit + 1,
-		});
-		const page = rows.slice(0, input.limit);
-		const last = page.at(-1);
+		const after = input.after;
+		const { page, last, hasMore } = await readPage(input.limit, (limit) =>
+			listFailedSkillRunEvents(context.db, {
+				organizationId,
+				after,
+				tediId: input.tediId,
+				skillId: input.skillId,
+				limit,
+			}),
+		);
 		return {
 			events: page.map((row) => ({
 				// A restarted run fails under a new execution epoch: a new event.
@@ -340,7 +357,7 @@ const pollFailedSkillRunsProcedure = skillReadOs.pollFailedSkillRuns.handler(
 				},
 			})),
 			after: last ? { at: last.completedAt, id: last.id } : input.after,
-			hasMore: rows.length > input.limit,
+			hasMore,
 		};
 	},
 );
@@ -436,15 +453,16 @@ const pollUpstreamProviderEventsProcedure =
 						)) ?? EMPTY_POSITION,
 					hasMore: false,
 				};
-			const rows = await listUpstreamProviderEventDeliveries(context.db, {
-				organizationId: orgId,
-				subscriptionIds,
-				after: input.after,
-				limit: input.limit + 1,
-			});
+			const after = input.after;
+			const { page, last, hasMore } = await readPage(input.limit, (limit) =>
+				listUpstreamProviderEventDeliveries(context.db, {
+					organizationId: orgId,
+					subscriptionIds,
+					after,
+					limit,
+				}),
+			);
 			const subscriptionById = new Map(subs.map((row) => [row.id, row]));
-			const page = rows.slice(0, input.limit);
-			const last = page.at(-1);
 			return {
 				events: page.map((row) => {
 					const parsed = UpstreamProviderEventDataSchema.safeParse(row.payload);
@@ -469,7 +487,7 @@ const pollUpstreamProviderEventsProcedure =
 					};
 				}),
 				after: last ? { at: last.createdAt, id: last.id } : input.after,
-				hasMore: rows.length > input.limit,
+				hasMore,
 			};
 		},
 	);
