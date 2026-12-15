@@ -931,6 +931,23 @@ describe("canonical work lifecycle", () => {
 		expect(JSON.parse(jsonResult.out[0]!)).toEqual({ removed: false });
 	});
 
+	test("work priority names the positional level, not --priority", async () => {
+		const { ctx, sources } = makeContext({});
+		const error = await runWork(`priority ${ITEM} hgh`, ctx).catch(
+			(thrown: unknown) => thrown as Error,
+		);
+		expect(error).toBeInstanceOf(Error);
+		expect((error as Error).message).not.toContain("--priority");
+		expect((error as Error).message).toContain("low|normal|high|urgent");
+		expect((error as Error).message).toContain(
+			'work priority level must be one of low|normal|high|urgent, got "hgh"',
+		);
+		expect((error as Error).message).toContain(
+			"tedix work priority <id> <low|normal|high|urgent>",
+		);
+		expect(sources).toHaveLength(0);
+	});
+
 	test.each([
 		["find foo", "work find --kind must be one of"],
 		["list", "work list --kind must be one of"],

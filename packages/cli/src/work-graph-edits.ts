@@ -192,7 +192,12 @@ export async function workPriority(
 		throw new Error(
 			"work priority requires a work item id and low|normal|high|urgent",
 		);
-	const priority = parseFlagChoice("--priority", WorkItemPrioritySchema, level);
+	const parsed = WorkItemPrioritySchema.safeParse(level);
+	if (!parsed.success)
+		throw new Error(
+			`work priority level must be one of low|normal|high|urgent, got "${level}". Usage: tedix work priority <id> <low|normal|high|urgent>`,
+		);
+	const priority = parsed.data;
 	mutationCallable(ctx.work.as?.trim(), "work.update_work_item_specification");
 	id = await resolveWorkItemId(ctx, id);
 	const call = await boardCall(ctx, "work.update_work_item_specification", {
