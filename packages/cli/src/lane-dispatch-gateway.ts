@@ -111,16 +111,22 @@ export function createDispatcherCall({
 						operation: readOperation,
 						budgetMs: readBudgetMs(READ_BUDGET_MS, running.size),
 						attemptMs: READ_BUDGET_MS / 3,
-						// A rules read names no Work Item; only its trouble is logged.
 						log: (line) => {
+							const event = JSON.parse(line);
 							line = JSON.stringify({
-								...JSON.parse(line),
+								...event,
 								callId: env.TEDIX_DISPATCH_CALL_ID,
 								...(projection ? { projection: true } : {}),
 							});
-							if (args[0] === "work" && !args[1]?.startsWith("runner-rules"))
-								log("read-budget", workItemId, line);
-							else if (!/"event":"read-(budget|succeeded)"/.test(line))
+							if (args[0] === "work" && !args[1]?.startsWith("runner-rules")) {
+								if (
+									event.event === "read-failed" ||
+									(event.event === "read-succeeded" &&
+										(event.attempt > 1 ||
+											event.elapsedMs >= event.budgetMs / 2))
+								)
+									log("read-budget", workItemId, line);
+							} else if (!/"event":"read-(budget|succeeded)"/.test(line))
 								log("read-budget", undefined, line);
 						},
 					})
