@@ -304,15 +304,45 @@ it("renders a rejected decision face from its own fields, or the fallback face",
 	const unclear = structuredClone(decided);
 	unclear.decision!.recommendation = "The team already chose this date.";
 	const approval = { ...decided, id: "approval:fictional:2", decision: null };
+	// "OAuth consent" names no affected person, so the fallback face can show.
+	const consent: DeckCard = {
+		...approval,
+		id: "question:fictional:3",
+		kind: "question",
+		factory: undefined,
+		label: "Can you confirm the test account can sign in?",
+	};
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	try {
-		const shown = await prepareDeckCardFaces(context, [unclear, approval]);
-		for (const face of shown)
+		const shown = await prepareDeckCardFaces(context, [
+			unclear,
+			approval,
+			{
+				...consent,
+				interaction: {
+					request: {
+						id: "fictional-request",
+						version: 1,
+						subject: consent.label,
+						prompt:
+							"Sign in once with the test mailbox. Do not grant OAuth consent.",
+						requestedFromId: "someone-else",
+						metadata: {},
+					},
+				} as unknown as DeckCard["interaction"],
+			},
+		]);
+		for (const face of shown.slice(0, 2))
 			expect(face.presentation).toMatchObject({
 				title: "Is this news summary useful?",
 				recommendation: "Open Details first to see the full request.",
 			});
+		expect(shown[2]!.presentation).toMatchObject({
+			title: "Can you confirm the test account can sign in?",
+			recommendation: "Open Details first to see the full request.",
+		});
 		expect(warn.mock.calls.map(([, entry]) => entry.event)).toEqual([
+			"decision_card_face.model_copy_rejected",
 			"decision_card_face.model_copy_rejected",
 			"decision_card_face.model_copy_rejected",
 		]);

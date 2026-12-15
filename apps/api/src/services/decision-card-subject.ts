@@ -1,3 +1,4 @@
+import copySpec from "@tedix/api-contract/assets/decision-card-copy.v2.json";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 
 /**
@@ -50,11 +51,21 @@ function structuredSubject(
 	return { name, isReader: record.isReader === true };
 }
 
+// "OAuth consent" names a technology, not a person; a banned card word cannot
+// be named on the face, so it is never the affected party either.
+const BANNED = new Set(copySpec.bannedWords.map((word) => word.toLowerCase()));
+
 function namedSubject(text: string): string | null {
 	for (const pattern of PATTERNS)
 		for (const match of text.matchAll(pattern)) {
 			const name = match[1]!.replace(/[.-]+$/, "");
-			if (!NOT_A_NAME.has(name.split(" ")[0]!.toLowerCase())) return name;
+			const lower = name.toLowerCase();
+			if (
+				!NOT_A_NAME.has(lower.split(" ")[0]!) &&
+				!BANNED.has(lower) &&
+				!BANNED.has(lower.split(" ")[0]!)
+			)
+				return name;
 		}
 	return null;
 }
