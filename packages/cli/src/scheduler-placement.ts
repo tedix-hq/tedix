@@ -24,6 +24,7 @@ import {
 	type RoutingPolicy,
 	type RoutingTier,
 } from "@tedix/api-contract/schemas/runner-routing";
+import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { agentCapabilities } from "./agent-adapters";
 import { agentTraits } from "./agent-traits";
 import { LANE_PROMPT_CONTEXT_TOKENS } from "./local-model-servers";
@@ -40,7 +41,6 @@ import {
 	routingTiers,
 	ruleFor,
 	t3RouteProvider,
-	taskDifficulty,
 	type RoutingWork,
 } from "./lane-route-pool";
 import {

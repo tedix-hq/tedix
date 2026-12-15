@@ -644,7 +644,9 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 	expect(request.questions).toEqual({
 		route: {
 			type: "choice",
-			instructions: "Which offered route fits this Work best?",
+			instructions: expect.stringContaining(
+				"prefer the lower estimated cost per run",
+			),
 			criteria: {
 				"codex-example-low": "Codex for focused TypeScript changes",
 				"claudeagent-frontier-high": "t3 frontier high, general coding",
@@ -1183,6 +1185,77 @@ it("seeds a new route from its family and paces its shared subscription", async 
 			),
 		});
 	}
+});
+
+it("reserves the hard route for hard Work and prices it on Clef's cold menu", async () => {
+	const { env, sqlite } = createEnv(async () => {
+		throw new Error("chooseTool uses governed model execution");
+	});
+	sqlite.exec("PRAGMA foreign_keys=OFF");
+	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	const workItemId = "tiered-work";
+	await context.db.insert(workItems).values({
+		id: workItemId,
+		orgId: ORG_1,
+		title: "Example Work",
+		admissionSpecRevision: "test",
+		createdAt: new Date().toISOString(),
+	});
+	const judge = vi.mocked(executeJevJudgment);
+	judge.mockClear();
+	judge.mockResolvedValue(null);
+	const choose = () =>
+		client(context).chooseTool({
+			title: "Example Work",
+			workItemId,
+			riskLevel: "high",
+			tools: [
+				{
+					executor: "t3",
+					strengths: "Native threads",
+					menu: [
+						{ model: "codex/example-hard", difficulty: "hard", unitCost: 2 },
+						{
+							model: "codex/example-general",
+							difficulty: "general",
+							unitCost: 0.13,
+						},
+					],
+				},
+			],
+		});
+	const general = await choose();
+	expect(general).toMatchObject({
+		selectedModel: "codex/example-general",
+		routeReason: {
+			refused: [{ why: expect.stringContaining("reserved for hard Work") }],
+		},
+		scoring: { choices: [{ model: "codex/example-general" }] },
+	});
+	expect(judge).not.toHaveBeenCalled();
+
+	await context.db
+		.update(workItems)
+		.set({ metadata: { complexity: "hard" } })
+		.where(eq(workItems.id, workItemId));
+	const hard = await choose();
+	expect(hard).toMatchObject({
+		selectedModel: "codex/example-general",
+		reason: expect.stringContaining("$0.130 per run"),
+	});
+	expect(judge.mock.calls[0]?.[0].questions).toMatchObject({
+		route: {
+			criteria: {
+				"codex-example-hard": expect.stringContaining("$2.00 per run"),
+				"codex-example-general": expect.stringContaining("$0.130 per run"),
+			},
+		},
+	});
+	const [decision] = await context.db
+		.select()
+		.from(routingDecisions)
+		.where(eq(routingDecisions.id, hard.decisionId!));
+	expect(decision?.detail?.workTier).toBe("hard");
 });
 
 it("prices a Bedrock route with no results of its own at Bedrock rates", async () => {

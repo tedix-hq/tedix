@@ -34,34 +34,6 @@ export interface RoutingWork {
 	keepsTool?: boolean;
 }
 
-export function taskDifficulty(work: RoutingWork): RoutingTier {
-	if (
-		work.risk === "high" ||
-		work.risk === "critical" ||
-		work.size === "large" ||
-		["hard", "complex", "high"].includes(work.complexity ?? "") ||
-		work.tags?.some((tag) =>
-			[
-				"security",
-				"migration",
-				"migrations",
-				"data-loss",
-				"multi-area",
-			].includes(tag),
-		)
-	)
-		return "hard";
-	if (
-		["mechanical", "simple", "routine"].includes(work.complexity ?? "") ||
-		work.size === "small" ||
-		work.tags?.some((tag) =>
-			["mechanical", "formatting", "docs", "wording", "triage"].includes(tag),
-		)
-	)
-		return "mechanical";
-	return "general";
-}
-
 /** The first rule a task matches; the last rule takes everything else. */
 export function ruleFor(
 	work: RoutingWork,

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { routingTierSchema } from "./runner-routing";
 import { TaskFeatureEvidenceSchema, TaskFeaturesSchema } from "./task-features";
 
 /** OS app entry for the routing mode settings view. */
@@ -253,6 +254,8 @@ export const RoutingDecisionDetailSchema = z.object({
 	/** Older receipts only: a step up after neither decider picked. */
 	stepUp: z.boolean().optional(),
 	shadow: z.boolean().optional(),
+	/** Work tier from its routing labels. Older receipts omit it. */
+	workTier: routingTierSchema.optional(),
 	scoring: RoutingScoreSchema.nullable(),
 	probabilities: z.record(z.string(), z.number()).nullable(),
 	/** Task difficulty, area and size Clef read; null when extraction failed. Older receipts omit it. */

@@ -1,4 +1,5 @@
 import type * as z from "zod";
+import { ADAPTIVE_SUCCESS_MARGIN } from "./routing-mode";
 import {
 	offeredRouteIdentity,
 	type RouteIdentity,
@@ -213,6 +214,8 @@ export function pickRoute(input: {
 	choices: readonly ScoringChoice[];
 	/** Results on this kind of Work. */
 	outcomes: readonly ScoringOutcome[];
+	/** Broader results for pricing routes with no spend in the matched sample. */
+	costOutcomes?: readonly ScoringOutcome[];
 	seed?: string;
 	title?: string;
 	now?: number;
@@ -302,6 +305,13 @@ export function pickRoute(input: {
 			costMicros += row.costMicros;
 			pricedAttempts += row.pricedAttempts;
 		}
+		if (!pricedAttempts && input.costOutcomes !== input.outcomes) {
+			for (const row of input.costOutcomes ?? []) {
+				if (!row.pricedAttempts || !same(row, choice)) continue;
+				costMicros += row.costMicros;
+				pricedAttempts += row.pricedAttempts;
+			}
+		}
 		const unitCost =
 			typeof choice.unitCost === "number" &&
 			Number.isFinite(choice.unitCost) &&
@@ -378,28 +388,35 @@ export function pickRoute(input: {
 				? "No route can run now: the routing profile switches off every offered route."
 				: "No route can run now.",
 		};
-	const select = (pool: typeof candidates) => {
+	type Candidate = (typeof candidates)[number];
+	const cheaper = (best: Candidate, candidate: Candidate) => {
+		const price = candidate.choice.expectedCostUsd;
+		const current = best.choice.expectedCostUsd;
+		return price !== null && current !== null && price < current
+			? candidate
+			: best;
+	};
+	const select = (pool: Candidate[]) => {
 		if (!all.attempts) {
 			const fallback = profile.defaultRoute;
 			return (
 				(fallback &&
 					pool.find(({ choice }) => routeRefMatches(fallback, choice))) ||
-				pool[0]!
+				pool.reduce(cheaper)
 			);
 		}
 		const top = pool.reduce((a, b) => (b.draw > a.draw ? b : a));
-		// Menu order is not a prior on success. It only decides a near tie that
-		// price cannot: the route listed first wins.
-		return pool.reduce((best, candidate) => {
-			if (top.draw - candidate.draw > ROUTE_TIE_BAND) return best;
-			const price = candidate.choice.expectedCostUsd;
-			const current = best.choice.expectedCostUsd;
-			if (price !== null && current !== null && price !== current)
-				return price < current ? candidate : best;
-			return candidates.indexOf(candidate) < candidates.indexOf(best)
-				? candidate
-				: best;
-		}, top);
+		const sampled = pool.find(({ draw }) => top.draw - draw <= ROUTE_TIE_BAND)!;
+		// Compare prices using the success estimates. The random draw can
+		// explore a route, but should not make similar routes look far apart.
+		const floor = sampled.choice.expectedSuccess - ADAPTIVE_SUCCESS_MARGIN;
+		return pool.reduce(
+			(best, candidate) =>
+				candidate.choice.expectedSuccess >= floor
+					? cheaper(best, candidate)
+					: best,
+			sampled,
+		);
 	};
 	const original = select(candidates);
 	const pick =
@@ -423,7 +440,12 @@ export function pickRoute(input: {
 			: "";
 	const summary = all.attempts
 		? `sampled: ${routeLabel(choice)}, ${percent(choice.expectedSuccess)} expected${calibrated} from ${evidence}`
-		: `default route: ${routeLabel(choice)}, no results yet`;
+		: `starting route: ${routeLabel(choice)}, no results yet`;
+	const price = choice.expectedCostUsd;
+	const pricedSummary =
+		price === null
+			? summary
+			: `${summary}, about $${price.toPrecision(3)} per run`;
 	return {
 		basis: all.attempts ? "sampled" : "default_route",
 		chosen: choice.key,
@@ -431,7 +453,7 @@ export function pickRoute(input: {
 		choices,
 		summary:
 			pick !== original && original.paced
-				? `${summary} (${original.paced})`
-				: summary,
+				? `${pricedSummary} (${original.paced})`
+				: pricedSummary,
 	};
 }

@@ -68,6 +68,43 @@ describe("a route's share of recent picks", () => {
 	});
 });
 
+it("uses broader per-run prices for comparable routes and keeps a substantial success advantage", () => {
+	const choices = [
+		{ key: "strong", tool: "t3", model: "example/strong", effort: null },
+		{ key: "cheaper", tool: "t3", model: "example/cheaper", effort: null },
+	];
+	const outcomes = choices.map(({ tool, model, effort }) => ({
+		tool,
+		model,
+		effort,
+		attempts: 10_000,
+		successes: 9_000,
+		weightedAttempts: 10_000,
+		weightedSuccesses: 9_000,
+		costMicros: 0,
+		pricedAttempts: 0,
+	}));
+	const score = (successes: number) =>
+		pickRoute({
+			choices,
+			outcomes: [
+				outcomes[0]!,
+				{ ...outcomes[1]!, successes, weightedSuccesses: successes },
+			],
+			costOutcomes: [
+				{ ...outcomes[0]!, costMicros: 20_000_000, pricedAttempts: 10 },
+				{ ...outcomes[1]!, costMicros: 1_300_000, pricedAttempts: 10 },
+			],
+			providers: {},
+			seed: "work",
+		});
+	expect(score(8_600)).toMatchObject({
+		chosen: "cheaper",
+		choices: [{ expectedCostUsd: 2 }, { expectedCostUsd: 0.13 }],
+	});
+	expect(score(7_500).chosen).toBe("strong");
+});
+
 describe("menu order against picks", () => {
 	const choices = [
 		{ key: "a", tool: "claude-code", model: "opus", effort: null },

@@ -1132,14 +1132,14 @@ is shown but cannot establish a proportional share. A zero backup credit
 balance does not exhaust an unused subscription allowance. Cost estimates
 are spending history, not a credit balance.
 
-Clef judges which runnable route fits the Work. Tedix uses Clef's pick at
-30% probability or higher. When Clef is unsure or unavailable, Tedix compares
-routes with at least five recorded results for this kind of Work and uses the
-best verified success rate, with cost breaking ties. With fewer results, it
-uses the default route or the first offered route when the default cannot run.
-Checks use results from other checks. In Tedix OS, **Settings → Routing** lets
-owners set the default and switch routes off. Routing history shows the
-reason alongside the recorded route.
+Clef reserves hard-tier menu choices for hard Work. With recorded route or
+model-family results, it samples a route and can choose a lower-cost route whose
+estimated success is within five percentage points of that pick. With no
+such results, Clef weighs the estimated price per run when judging which
+route fits. Tedix uses that judgment at 30% probability or higher, with the
+routing profile's default available as a fallback. Checks use results from
+other checks. In Tedix OS, **Settings → Routing** lets owners set the default
+and switch routes off. Routing history shows the reason alongside the chosen route.
 
 Before it judges, Clef reads three task features from the Work's title,
 description, kind and tags: difficulty (`mechanical`, `general` or `hard`),

@@ -50,7 +50,9 @@ import {
 	runnerCapabilitiesSchema,
 	runnerChoiceEffort,
 	type RunnerCapability,
+	type RoutingTier,
 } from "@tedix/api-contract/schemas/runner-routing";
+import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import {
 	priceLaneTelemetryUsage,
 	readOrganizationAttemptPricing,
@@ -112,7 +114,7 @@ export const chooseTool = readOs.chooseTool.handler(
 		const {
 			workTitle,
 			workVersion: storedVersion,
-			workLabels: _labels,
+			workLabels,
 			workIsCheck,
 			profileProjectId,
 			profileOwnerId,
@@ -128,6 +130,34 @@ export const chooseTool = readOs.chooseTool.handler(
 			? (await getWorkItemById(context.db, workItemId, organizationId))
 					?.metadata
 			: undefined;
+		const risk = workLabels?.risk ?? input.riskLevel;
+		const routingRisk = metadata?.routingRisk;
+		const workTier = taskDifficulty({
+			risk:
+				risk !== "high" &&
+				risk !== "critical" &&
+				(routingRisk === "low" ||
+					routingRisk === "medium" ||
+					routingRisk === "high")
+					? routingRisk
+					: risk,
+			size: workItemId
+				? typeof metadata?.size === "string"
+					? metadata.size
+					: undefined
+				: input.size,
+			complexity:
+				typeof metadata?.complexity === "string"
+					? metadata.complexity
+					: undefined,
+			tags: workItemId
+				? Array.isArray(metadata?.tags)
+					? metadata.tags.filter(
+							(tag): tag is string => typeof tag === "string",
+						)
+					: []
+				: input.tags,
+		});
 		const lanePolicy = LaneExecutionPolicySchema.safeParse(
 			metadata?.laneExecution,
 		).data;
@@ -159,6 +189,7 @@ export const chooseTool = readOs.chooseTool.handler(
 			profile,
 			workIsCheck,
 			workItemId,
+			workTier,
 			previous: history?.data[0],
 			lanePolicy: lanePolicy ?? null,
 			requiredCapabilities: requirements.data ?? null,
@@ -178,6 +209,7 @@ export const chooseTool = readOs.chooseTool.handler(
 			afterAttemptId: workItemId ? (input.afterAttemptId ?? null) : null,
 			scoring: answer.scoring ?? null,
 			shadow: input.shadow === true,
+			workTier,
 			probabilities: answer.probabilities,
 			features: answer.features ?? null,
 			...(featureBasis && { featureEvidence: featureBasis }),
@@ -290,6 +322,7 @@ async function decideTool(
 		profile,
 		workIsCheck,
 		workItemId,
+		workTier,
 		previous,
 		lanePolicy,
 		requiredCapabilities,
@@ -299,6 +332,7 @@ async function decideTool(
 		profile: RoutingProfile;
 		workIsCheck: boolean | null;
 		workItemId: string | null;
+		workTier: RoutingTier;
 		previous?: WorkAttempt;
 		lanePolicy: LaneExecutionPolicy | null;
 		requiredCapabilities: RunnerCapability[] | null;
@@ -399,6 +433,17 @@ async function decideTool(
 							why: missing
 								? `This route lacks the required capability ${missing}.`
 								: "The Work Item lists invalid required capabilities.",
+						});
+						return [];
+					}
+					if (
+						!askingJev &&
+						settings?.difficulty === "hard" &&
+						workTier !== "hard"
+					) {
+						refused.push({
+							route: refusedRouteName(tool.executor, settings),
+							why: `This route is reserved for hard Work. This Work is ${workTier}.`,
 						});
 						return [];
 					}
@@ -588,6 +633,7 @@ async function decideTool(
 		title: input.title,
 		now,
 		outcomes: evidence.outcomes,
+		costOutcomes: outcomes,
 		profile,
 		providers,
 		calibration,
@@ -598,8 +644,7 @@ async function decideTool(
 	let picked = scoring.chosen;
 	let probabilities: Record<string, number> | null = null;
 	let reason = scoring.summary;
-	if (!choices.size && requiredCapabilities?.length !== 0 && refused[0])
-		reason += ` ${refused[0].why}`;
+	if (!choices.size && refused[0]) reason += ` ${refused[0].why}`;
 	let jevReceipt: RoutingDecisionDetail["jev"];
 	if (askingJev) {
 		picked = null;
@@ -753,14 +798,18 @@ async function decideTool(
 					for (let suffix = 2; routeBySlug.has(slug); suffix++)
 						slug = `${base}-${suffix}`;
 					routeBySlug.set(slug, choice);
+					const description = describeOfferedRoute(
+						choice,
+						choices.get(choice.key)!.tool.strengths,
+						providers,
+						profile.routeDescriptions?.[choice.key],
+					);
+					const price = choice.expectedCostUsd;
 					return [
 						slug,
-						describeOfferedRoute(
-							choice,
-							choices.get(choice.key)!.tool.strengths,
-							providers,
-							profile.routeDescriptions?.[choice.key],
-						),
+						price === null
+							? description
+							: `${description} (about $${price.toPrecision(3)} per run)`,
 					];
 				}),
 			);
@@ -782,7 +831,8 @@ async function decideTool(
 				questions: {
 					route: {
 						type: "choice",
-						instructions: "Which offered route fits this Work best?",
+						instructions:
+							"Which offered route fits this Work best? Among routes equally suited to the Work, prefer the lower estimated cost per run. A missing price is unknown.",
 						criteria,
 					},
 				},

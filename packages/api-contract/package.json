@@ -147,6 +147,7 @@
 		"./utils/routing-calibration": "./src/utils/routing-calibration.ts",
 		"./utils/routing-score": "./src/utils/routing-score.ts",
 		"./utils/route-picks": "./src/utils/route-picks.ts",
+		"./utils/runner-task-difficulty": "./src/utils/runner-task-difficulty.ts",
 		"./utils/task-features": "./src/utils/task-features.ts",
 		"./utils/decision-class-policy": "./src/utils/decision-class-policy.ts",
 		"./utils/decision-class-streak": "./src/utils/decision-class-streak.ts",
