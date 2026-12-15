@@ -311,10 +311,11 @@ export async function workDuplicate(
 	mutationCallable(ctx.work.as?.trim(), "work.mark_work_item_duplicate");
 	id = await resolveWorkItemId(ctx, id);
 	const original = await resolveWorkItemId(ctx, of);
+	const reason = ctx.work.reason?.trim();
 	const call = await boardCall(ctx, "work.mark_work_item_duplicate", {
 		id,
 		duplicateOfWorkItemId: original,
-		...(ctx.work.reason ? { reason: ctx.work.reason } : {}),
+		...(reason ? { reason } : {}),
 	});
 	if (call.error)
 		return fail(

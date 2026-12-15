@@ -360,9 +360,10 @@ export async function workCancel(
 	if (!id) throw new Error("work cancel requires a work item id");
 	mutationCallable(ctx.work.as?.trim(), "work.cancel_work_items");
 	id = await resolveWorkItemId(ctx, id);
+	const reason = ctx.work.reason?.trim();
 	const call = await boardCall(ctx, "work.cancel_work_items", {
 		id,
-		...(ctx.work.reason ? { reason: ctx.work.reason } : {}),
+		...(reason ? { reason } : {}),
 	});
 	if (call.error)
 		return fail(

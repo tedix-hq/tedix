@@ -892,6 +892,41 @@ describe("work create", () => {
 });
 
 describe("canonical work lifecycle", () => {
+	test("cancel and duplicate omit blank reasons and trim padded reasons", async () => {
+		for (const { command, flags, expectedCall } of [
+			{
+				command: "cancel",
+				flags: ["--reason", "   "],
+				expectedCall: `work.cancel_work_items(${JSON.stringify({ id: ITEM })})`,
+			},
+			{
+				command: "duplicate",
+				flags: ["--of", ATTEMPT, "--reason", "  "],
+				expectedCall: `work.mark_work_item_duplicate(${JSON.stringify({
+					id: ITEM,
+					duplicateOfWorkItemId: ATTEMPT,
+				})})`,
+			},
+			{
+				command: "duplicate",
+				flags: ["--of", ATTEMPT, "--reason", " dup "],
+				expectedCall: `work.mark_work_item_duplicate(${JSON.stringify({
+					id: ITEM,
+					duplicateOfWorkItemId: ATTEMPT,
+					reason: "dup",
+				})})`,
+			},
+		]) {
+			const { options } = parseOptions(["work", command, ITEM, ...flags]);
+			const { ctx, sources } = makeContext({
+				of: options.workOf,
+				reason: options.workReason,
+			});
+			expect((await capture(`${command} ${ITEM}`, ctx)).code).toBe(0);
+			expect(sources).toEqual([expectedCall]);
+		}
+	});
+
 	test("heartbeat, evidence, and settlement preserve the fence established by start", async () => {
 		const { ctx, sources, attemptStore } = makeContext({
 			claimKey: "tests",
