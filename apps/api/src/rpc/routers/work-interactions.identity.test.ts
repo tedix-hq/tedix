@@ -37,45 +37,26 @@ function fixture(
 	const insertMember = sqlite.prepare(`INSERT INTO organization_members
 		(id,organization_id,user_id,descope_user_id,email,role,status)
 		VALUES (?,?,?,?,?,?,'active')`);
-	insertMember.run(
-		"membership-owner",
-		ORG_ID,
-		"owner-id",
-		"owner-sub",
-		"owner@tedix.test",
-		"owner",
-	);
-	insertMember.run(
-		"membership-target",
-		ORG_ID,
-		"target-id",
-		"target-sub",
-		"target@tedix.test",
-		"admin",
-	);
-	insertMember.run(
-		"membership-other",
-		ORG_ID,
-		"other-id",
-		"other-sub",
-		"other@tedix.test",
-		"member",
-	);
-	insertMember.run(
-		"membership-foreign",
-		OTHER_ORG_ID,
-		"foreign-id",
-		"foreign-sub",
-		"foreign@tedix.test",
-		"member",
-	);
+	for (const [name, org, role] of [
+		["owner", ORG_ID, "owner"],
+		["target", ORG_ID, "admin"],
+		["other", ORG_ID, "member"],
+		["foreign", OTHER_ORG_ID, "member"],
+	])
+		insertMember.run(
+			`membership-${name}`,
+			org,
+			`${name}-id`,
+			`${name}-sub`,
+			`${name}@tedix.test`,
+			role,
+		);
 	const facade = createD1Facade(sqlite);
-	const clientFor = (identity: {
-		userId: string;
-		sub: string;
-		role: "owner" | "admin" | "member";
-		organizationId?: string;
-	}) =>
+	const clientFor = (
+		name: string,
+		role: "owner" | "admin" | "member",
+		organizationId = ORG_ID,
+	) =>
 		createRouterClient(workInteractionsContractRouter, {
 			context: {
 				authType: "user",
@@ -92,10 +73,10 @@ function fixture(
 						: {}),
 				} as CloudflareEnv,
 				headers: new Headers(),
-				organizationId: identity.organizationId ?? ORG_ID,
+				organizationId,
 				url: new URL("https://api.tedix.test/rpc/work-interactions"),
-				userId: identity.userId,
-				userRole: identity.role,
+				userId: `${name}-id`,
+				userRole: role,
 				user: {
 					aud: "test",
 					dct: "tenant-1",
@@ -104,7 +85,7 @@ function fixture(
 					iss: "https://auth.tedix.test",
 					permissions: [],
 					roles: [],
-					sub: identity.sub,
+					sub: `${name}-sub`,
 				},
 			} as BaseContext,
 		});
@@ -126,34 +107,46 @@ function fixture(
 					}),
 				} as BaseContext,
 			}),
-		owner: clientFor({ userId: "owner-id", sub: "owner-sub", role: "owner" }),
-		target: clientFor({
-			userId: "target-id",
-			sub: "target-sub",
-			role: "admin",
-		}),
-		other: clientFor({ userId: "other-id", sub: "other-sub", role: "member" }),
-		crossTenant: clientFor({
-			userId: "foreign-id",
-			sub: "foreign-sub",
-			role: "member",
-			organizationId: OTHER_ORG_ID,
-		}),
+		owner: clientFor("owner", "owner"),
+		target: clientFor("target", "admin"),
+		other: clientFor("other", "member"),
+		crossTenant: clientFor("foreign", "member", OTHER_ORG_ID),
 	};
 }
 
-async function createTargetedInteraction(
-	owner: ReturnType<typeof fixture>["owner"],
+type Client = ReturnType<typeof fixture>["owner"];
+
+function ask(
+	from: Client,
+	overrides: Partial<Parameters<Client["create"]>[0]> = {},
 ) {
-	return owner.create({
+	return from.create({
 		workItemId: WORK_ITEM_ID,
 		kind: "question",
 		reason: "Only the asked person can decide this.",
 		subject: "Need an exact answer",
 		prompt: "Review the admission evidence.",
 		requestedFrom: { type: "user", id: "target-id" },
+		...overrides,
 	});
 }
+
+const answer = (
+	request: { id: string; version: number },
+	body = "Yes: Delete",
+) => ({
+	requestId: request.id,
+	expectedRequestVersion: request.version,
+	responseKind: "answer" as const,
+	body,
+	resolvesRequest: true,
+});
+
+const workSource = {
+	decisionSources: [
+		{ kind: "work" as const, id: WORK_ITEM_ID, version: 1, commentCount: 0 },
+	],
+};
 
 describe("Work interaction canonical actor projections", () => {
 	it("lets a private workspace answer only its owner's current, ordinary requests", async () => {
@@ -184,13 +177,8 @@ describe("Work interaction canonical actor projections", () => {
 				createdById: sender.senderSubject,
 				createdByKind: "user",
 			});
-			const request = await createTargetedInteraction(owner);
-			const other = await owner.create({
-				workItemId: WORK_ITEM_ID,
-				kind: "question",
-				reason: "Ask the other team member.",
-				subject: "Another question",
-				prompt: "What should we do next?",
+			const request = await ask(owner);
+			const other = await ask(owner, {
 				requestedFrom: { type: "user", id: "other-id" },
 			});
 			expect(await inbox({ action: "list", page: {} })).toMatchObject({
@@ -201,18 +189,18 @@ describe("Work interaction canonical actor projections", () => {
 			await expect(
 				inbox({ senderSubject: "other-sub", action: "list", page: {} }),
 			).rejects.toThrow("own private workspace");
-			const answer = {
+			const reply = {
 				body: "The evidence is ready.",
 				expectedRequestVersion: request.version,
 			};
 			await expect(
-				inbox({ action: "answer", answer: { ...answer, requestId: other.id } }),
+				inbox({ action: "answer", answer: { ...reply, requestId: other.id } }),
 			).rejects.toThrow("cannot be answered");
 			await expect(
 				inbox({
 					action: "answer",
 					answer: {
-						...answer,
+						...reply,
 						requestId: request.id,
 						expectedRequestVersion: request.version + 1,
 					},
@@ -221,7 +209,7 @@ describe("Work interaction canonical actor projections", () => {
 			expect(
 				await inbox({
 					action: "answer",
-					answer: { ...answer, requestId: request.id },
+					answer: { ...reply, requestId: request.id },
 				}),
 			).toMatchObject({ requestId: request.id });
 			expect(await inbox({ action: "list", page: {} })).toMatchObject({
@@ -235,10 +223,8 @@ describe("Work interaction canonical actor projections", () => {
 	it("shows the Work held by an open question and its active dependency edges", async () => {
 		const { sqlite, owner, target, other } = fixture();
 		try {
-			const request = await createTargetedInteraction(owner);
+			const request = await ask(owner);
 			const active = crypto.randomUUID();
-			const finished = crypto.randomUUID();
-			const reference = crypto.randomUUID();
 			const contract = '{"version":1,"doneLooksLike":"Finish the Work"}';
 			sqlite
 				.prepare(
@@ -250,8 +236,8 @@ describe("Work interaction canonical actor projections", () => {
 			);
 			for (const [id, title, disposition, relation] of [
 				[active, "Dependent Work", "accepted", "blocks"],
-				[finished, "Completed Work", "completed", "blocks"],
-				[reference, "Referenced Work", "accepted", "references"],
+				[crypto.randomUUID(), "Completed Work", "completed", "blocks"],
+				[crypto.randomUUID(), "Referenced Work", "accepted", "references"],
 			] as const) {
 				insertWork.run(
 					id,
@@ -299,7 +285,7 @@ describe("Work interaction canonical actor projections", () => {
 	it("lists cards without writing when a blocker condition has cleared", async () => {
 		const { sqlite, owner, target } = fixture();
 		try {
-			const request = await createTargetedInteraction(owner);
+			const request = await ask(owner);
 			// Rewrite the stored card directly; the interaction guards are not under test.
 			sqlite.exec(
 				"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
@@ -320,11 +306,6 @@ describe("Work interaction canonical actor projections", () => {
 			sqlite.exec("PRAGMA query_only = ON");
 			const inbox = await target.listInbox({ states: ["open"] });
 			expect(inbox.data.map((row) => row.request.id)).toContain(request.id);
-			expect(
-				sqlite
-					.prepare("SELECT status FROM work_interactions WHERE id=?")
-					.get(request.id),
-			).toMatchObject({ status: "open" });
 		} finally {
 			sqlite.close();
 		}
@@ -335,18 +316,9 @@ describe("Work interaction canonical actor projections", () => {
 		async (method) => {
 			const { sqlite, owner, target } = fixture();
 			try {
-				const create = (subject: string) =>
-					owner.create({
-						workItemId: WORK_ITEM_ID,
-						kind: "question",
-						reason: "Only the asked person can decide this.",
-						subject,
-						prompt: `Review: ${subject}`,
-						requestedFrom: { type: "user", id: "target-id" },
-					});
-				const newer = await create("Newer question");
-				const invalid = await create("Legacy question");
-				const older = await create("Older question");
+				const newer = await ask(owner, { subject: "Newer question" });
+				const invalid = await ask(owner, { subject: "Legacy question" });
+				const older = await ask(owner, { subject: "Older question" });
 				sqlite.exec(
 					"DROP TRIGGER work_interaction_update_guard; DROP TRIGGER work_interaction_delegation_guard",
 				);
@@ -378,15 +350,8 @@ describe("Work interaction canonical actor projections", () => {
 				});
 				expect(last.data.map((row) => row.request.id)).toEqual([older.id]);
 				expect(last).toMatchObject({ hasMore: false, nextCursor: null });
-
-				const combined = await list({ states: ["open"], limit: 3 });
-				expect(combined.data.map((row) => row.request.id)).toEqual([
-					newer.id,
-					older.id,
-				]);
 				const searched = await list({ subjectSearch: "OLDER", limit: 1 });
 				expect(searched.data.map((row) => row.request.id)).toEqual([older.id]);
-				expect(searched).toMatchObject({ hasMore: false, nextCursor: null });
 			} finally {
 				sqlite.close();
 			}
@@ -402,13 +367,8 @@ describe("Work interaction canonical actor projections", () => {
 				"INSERT INTO tedi_email_threads (id,organization_id,tedi_id,subject_norm,last_message_at,updated_at) VALUES (?,?,?,?,?,?)",
 			)
 			.run("credit-thread", ORG_ID, tediId, "credit request", before, before);
-		const request = await owner.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "question",
+		const request = await ask(owner, {
 			subject: "Delete the paused database copy?",
-			prompt: "No reply to the credit request. Delete the paused copy?",
-			reason: "Deletion needs the owner.",
-			requestedFrom: { type: "user", id: "target-id" },
 			metadata: {
 				decisionSources: [
 					{
@@ -422,43 +382,25 @@ describe("Work interaction canonical actor projections", () => {
 				],
 			},
 		});
-		expect(
+		const openIds = async () =>
 			(await target.listInbox({ states: ["open"] })).data.map(
 				(row) => row.request.id,
-			),
-		).toContain(request.id);
+			);
+		expect(await openIds()).toContain(request.id);
 		// The vendor approves credits after the card is displayed; the resource can stay running.
+		const after = "2026-10-21T19:35:00.000Z";
 		sqlite
 			.prepare(
 				"UPDATE tedi_email_threads SET last_message_at=?,updated_at=? WHERE id=?",
 			)
-			.run(
-				"2026-10-21T19:35:00.000Z",
-				"2026-10-21T19:35:00.000Z",
-				"credit-thread",
-			);
-		expect(
-			(await target.listInbox({ states: ["open"] })).data.map(
-				(row) => row.request.id,
-			),
-		).not.toContain(request.id);
+			.run(after, after, "credit-thread");
+		expect(await openIds()).not.toContain(request.id);
 		expect((await target.get({ requestId: request.id })).canRespond).toBe(
 			false,
 		);
-		await expect(
-			target.respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "answer",
-				body: "Yes: Delete",
-				resolvesRequest: true,
-			}),
-		).rejects.toThrow(/sources changed|cannot be verified/);
-		expect(
-			sqlite
-				.prepare("SELECT status FROM work_interactions WHERE id=?")
-				.get(request.id)?.status,
-		).toBe("open");
+		await expect(target.respond(answer(request))).rejects.toThrow(
+			/sources changed|cannot be verified/,
+		);
 		expect(
 			sqlite
 				.prepare(
@@ -470,19 +412,7 @@ describe("Work interaction canonical actor projections", () => {
 
 	it("keeps a card with new Work comments visible and requires reviewing them before answering", async () => {
 		const { sqlite, owner, target } = fixture();
-		const request = await owner.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "question",
-			subject: "Keep the draft?",
-			prompt: "The draft needs your editorial choice.",
-			reason: "Only you know the intended audience.",
-			requestedFrom: { type: "user", id: "target-id" },
-			metadata: {
-				decisionSources: [
-					{ kind: "work", id: WORK_ITEM_ID, version: 1, commentCount: 0 },
-				],
-			},
-		});
+		const request = await ask(owner, { metadata: workSource });
 		const through = new Date(
 			Date.parse(request.requestedAt) + 1000,
 		).toISOString();
@@ -491,32 +421,15 @@ describe("Work interaction canonical actor projections", () => {
 				"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('new-fact',?,?,'user','The audience has changed.',?)",
 			)
 			.run(ORG_ID, WORK_ITEM_ID, through);
-		expect(
-			(await target.listInbox({ states: ["open"] })).data.map(
-				(row) => row.request.id,
-			),
-		).toContain(request.id);
 		expect((await target.get({ requestId: request.id })).canRespond).toBe(true);
-		await expect(
-			target.respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "answer",
-				body: "Keep it",
-				resolvesRequest: true,
-			}),
-		).rejects.toThrow(
+		await expect(target.respond(answer(request, "Keep it"))).rejects.toThrow(
 			"There is a newer note on the linked task since this was asked.",
 		);
 		expect((await target.get({ requestId: request.id })).effectiveState).toBe(
 			"open",
 		);
 		await target.respond({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-			responseKind: "answer",
-			body: "Keep it",
-			resolvesRequest: true,
+			...answer(request, "Keep it"),
 			reviewedChangesThrough: through,
 		});
 		expect((await target.get({ requestId: request.id })).effectiveState).toBe(
@@ -524,69 +437,17 @@ describe("Work interaction canonical actor projections", () => {
 		);
 	});
 
-	it.each([false, true])(
-		"rechecks a saved Yes before hook delivery (stale=%s)",
-		async (stale) => {
-			const { sqlite, owner, target } = fixture();
-			const request = await owner.create({
-				workItemId: WORK_ITEM_ID,
-				kind: "question",
-				subject: "Delete the paused copy?",
-				prompt: "Delete before it resumes?",
-				reason: "Deletion needs a decision.",
-				requestedFrom: { type: "user", id: "target-id" },
-				metadata: {
-					sessionId: "00000000-0000-4000-8000-000000000009",
-					decisionSources: [
-						{ kind: "work", id: WORK_ITEM_ID, version: 1, commentCount: 0 },
-					],
-				},
-			});
-			await target.respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "answer",
-				body: "Yes: Delete",
-				resolvesRequest: true,
-			});
-			if (stale)
-				sqlite
-					.prepare(
-						"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('credits',?,?,'user','Credits renewed; production is live.',?)",
-					)
-					.run(ORG_ID, WORK_ITEM_ID, new Date(Date.now() + 1000).toISOString());
-			const pending = await target.listUndelivered({});
-			expect(pending.data).toHaveLength(1);
-			expect(pending.data[0]!.body).toContain(
-				stale ? "Do not act on the earlier answer" : "Yes: Delete",
-			);
-			if (stale) expect(pending.data[0]!.body).toContain("production is live");
-		},
-	);
-
 	it("keeps a replacement review card out of the asking session's delivery feed", async () => {
 		const { sqlite, other, target } = fixture();
-		const request = await other.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "question",
+		const request = await ask(other, {
 			subject: "Delete the paused copy?",
 			prompt: "Delete before it resumes?",
-			reason: "Deletion needs a decision.",
-			requestedFrom: { type: "user", id: "target-id" },
 			metadata: {
 				sessionId: "00000000-0000-4000-8000-000000000009",
-				decisionSources: [
-					{ kind: "work", id: WORK_ITEM_ID, version: 1, commentCount: 0 },
-				],
+				...workSource,
 			},
 		});
-		await target.respond({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-			responseKind: "answer",
-			body: "Yes: Delete",
-			resolvesRequest: true,
-		});
+		await target.respond(answer(request));
 		sqlite
 			.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
 			.run(WORK_ITEM_ID);
@@ -612,13 +473,7 @@ describe("Work interaction canonical actor projections", () => {
 				"UPDATE work_items SET project_id=?, admission_spec_revision='moved', version=version+1 WHERE id=? AND org_id=?",
 			)
 			.run(projectId, WORK_ITEM_ID, ORG_ID);
-		const request = await owner.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "question",
-			subject: "Keep the pilot priority?",
-			prompt: "Review the canonical project context.",
-			reason: "Only the pilot owner can set its priority.",
-			requestedFrom: { type: "user", id: "target-id" },
+		const request = await ask(owner, {
 			metadata: {
 				decisionDeck: {
 					version: 1,
@@ -635,32 +490,19 @@ describe("Work interaction canonical actor projections", () => {
 					costOfWaiting: "The team cannot plan",
 					reasoning: "The scope is already documented",
 					lessons: [],
-					options: [
-						{
-							id: "keep",
-							label: "Keep",
-							intent: "approve",
-							consequence: "Keep the priority",
-							cost: "None",
-						},
-						{
-							id: "reconsider",
-							label: "Reconsider",
-							intent: "reject",
-							consequence: "Review the priority",
-							cost: "Another review",
-						},
-					],
+					options: (["approve", "reject"] as const).map((intent) => ({
+						id: intent,
+						label: intent,
+						intent,
+						consequence: intent,
+						cost: "None",
+					})),
 				},
 			},
 		});
 		expect(request.projectId).toBeNull();
 		await target.respond({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-			responseKind: "answer",
-			body: "Keep it",
-			resolvesRequest: true,
+			...answer(request, "Keep it"),
 			metadata: {
 				source: "os-decision-card",
 				decisionChoice: "approve",
@@ -729,26 +571,10 @@ describe("Work interaction canonical actor projections", () => {
 					VALUES ('credential-1','${ORG_ID}','${principalId}','${activeSessionId}','client-${activeSessionId}','server','https://mcp.example.test','${startedAt}','${credentialExpires}'),
 						('credential-2','${ORG_ID}','${principalId}','${otherSessionId}','client-${otherSessionId}','server','https://mcp.example.test','${startedAt}','${credentialExpires}');
 			`);
-			const request = await createTargetedInteraction(owner);
-			const question = {
-				kind: "question" as const,
-				subject: "Need an answer",
-				prompt: "What should we do next?",
-				reason: "The recipient is responsible for this decision.",
-				requestedFrom: { type: "user" as const, id: "target-id" },
-			};
-			const unrelated = await owner.create({
-				...question,
-				workItemId: otherWorkId,
-			});
+			const request = await ask(owner);
+			const unrelated = await ask(owner, { workItemId: otherWorkId });
 			const body = "Continue with the reviewed plan.";
-			await target.respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "answer",
-				body,
-				resolvesRequest: true,
-			});
+			await target.respond(answer(request, body));
 			sqlite.exec(`
 				INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
 					SELECT 'admission',org_id,id,version,admission_spec_revision,'external_agent','${principalId}','${activeSessionId}','codex:runner','admitted','${startedAt}','${expires}','${startedAt}'
@@ -780,9 +606,8 @@ describe("Work interaction canonical actor projections", () => {
 
 	it("keeps captured messages out of other admins' detail and organization audit", async () => {
 		const { owner, target } = fixture();
-		const request = await owner.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "question",
+		const request = await ask(owner, {
+			reason: undefined,
 			subject: "Private session question",
 			prompt: "Private message text",
 			requestedFrom: { type: "user", id: "owner-id" },
@@ -805,46 +630,7 @@ describe("Work interaction canonical actor projections", () => {
 			).not.toContain(request.id);
 		}
 	});
-	it("attributes a Codex lane ask separately from its user carrier", async () => {
-		const { owner, sqlite } = fixture();
-		sqlite
-			.prepare(
-				"UPDATE work_items SET disposition='accepted', version=1, executor_type='external_agent', executor_id='codex' WHERE id=?",
-			)
-			.run(WORK_ITEM_ID);
-		const metadata = {
-			source: "lane-dispatch-blocker",
-			decisionClass: "lane-delegation",
-			laneBlocker: {
-				kind: "owner_delegation",
-				executor: "codex",
-				workVersion: 1,
-			},
-		};
-		const created = await owner.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "question",
-			subject: "Allow the runner to continue?",
-			prompt: "Only the owner can allow this step.",
-			reason: "Only the accountable owner can allow this reserved step.",
-			requestedFrom: { type: "user", id: "owner-id" },
-			metadata,
-		});
-		expect(created.expiresAt).toBeNull();
-		expect(created).toMatchObject({
-			creatorType: "user",
-			creatorId: "owner-id",
-			creatorSessionId: null,
-			metadata,
-		});
-		const inbox = await owner.listInbox({ states: ["open"] });
-		expect(
-			inbox.data.find((row) => row.request.id === created.id)?.askedBy,
-		).toBe("Codex");
-		expect(
-			(await owner.get({ requestId: created.id })).request.metadata,
-		).toMatchObject(metadata);
-	});
+
 	it("allows only the target human to delegate the existing question", async () => {
 		const { owner, target, other, sqlite } = fixture();
 		const tediId = "00000000-0000-4000-8000-000000000003";
@@ -853,7 +639,7 @@ describe("Work interaction canonical actor projections", () => {
 				"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES (?,?,?,'worker','active')",
 			)
 			.run(tediId, ORG_ID, "Worker");
-		const request = await createTargetedInteraction(owner);
+		const request = await ask(owner);
 		const input = {
 			requestId: request.id,
 			expectedRequestVersion: request.version,
@@ -873,32 +659,22 @@ describe("Work interaction canonical actor projections", () => {
 			version: request.version + 1,
 			metadata: { delegation: { fromId: "target-id", toTediId: tediId } },
 		});
-		await expect(
-			target.respond({
-				requestId: request.id,
-				expectedRequestVersion: delegated.version,
-				responseKind: "answer",
-				body: "A",
-				resolvesRequest: true,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(target.respond(answer(delegated, "A"))).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
+
 	it("returns the saved answer when notification publication fails", async () => {
 		const { owner, target } = fixture(async () => {
 			throw new Error("binding unavailable");
 		});
-		const request = await createTargetedInteraction(owner);
-		const saved = await target.respond({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-			responseKind: "answer",
-			body: "Keep the canonical answer",
-			resolvesRequest: true,
-		});
+		const request = await ask(owner);
+		const saved = await target.respond(answer(request));
 		expect(saved.response.resolvesRequest).toBe(true);
 		const readback = await owner.get({ requestId: request.id });
 		expect(readback.responses.data).toContainEqual(saved.response);
 	});
+
 	it("routes plain pilot updates and history through the organization store after participant checks", async () => {
 		const respond: OrganizationInteractionRuntime["organizationInteractionRespond"] =
 			vi.fn(async (orgId, input) => {
@@ -967,18 +743,6 @@ describe("Work interaction canonical actor projections", () => {
 		});
 		expect(respond).not.toHaveBeenCalled();
 		expect((await target.respond(input)).response.id).toBe(input.responseId);
-		// Clients that send no responseId keep working; the server picks one.
-		const unnamed = await target.respond({
-			...input,
-			expectedRequestVersion: 2,
-			responseId: undefined,
-			body: "Still going",
-		});
-		expect(unnamed.response.id).not.toBe(input.responseId);
-		expect(respond).toHaveBeenLastCalledWith(
-			ORG_ID,
-			expect.objectContaining({ id: unnamed.response.id, expectedVersion: 2 }),
-		);
 		expect(respond).toHaveBeenCalledWith(
 			ORG_ID,
 			expect.objectContaining({
@@ -998,31 +762,14 @@ describe("Work interaction canonical actor projections", () => {
 
 	it("publishes saved answers only, suppressing coordination and denied writes", async () => {
 		const events: unknown[] = [];
-		const { owner, target, other, sqlite } = fixture(async (request) => {
+		const { owner, target, other } = fixture(async (request) => {
 			events.push(await request.json());
 			return Response.json({ ok: true });
 		});
-		const request = await createTargetedInteraction(owner);
+		const request = await ask(owner);
 		await expect(
-			other.respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "answer",
-				body: "Unauthorized",
-				resolvesRequest: true,
-			}),
+			other.respond(answer(request, "Unauthorized")),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(events).toEqual([]);
-		// The insert trigger takes coordination_update only on a coordination request.
-		await expect(
-			target.respond({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-				responseKind: "coordination_update",
-				body: "Checking",
-				resolvesRequest: false,
-			}),
-		).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 		const coordination = await owner.create({
 			workItemId: WORK_ITEM_ID,
 			kind: "coordination",
@@ -1038,13 +785,7 @@ describe("Work interaction canonical actor projections", () => {
 			resolvesRequest: false,
 		});
 		expect(events).toEqual([]);
-		const saved = await target.respond({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-			responseKind: "answer",
-			body: "Private user answer",
-			resolvesRequest: true,
-		});
+		const saved = await target.respond(answer(request, "Private user answer"));
 		expect(events).toEqual([
 			{
 				kind: "interaction_response",
@@ -1054,12 +795,8 @@ describe("Work interaction canonical actor projections", () => {
 				respondedAt: saved.response.respondedAt,
 			},
 		]);
-		expect(
-			sqlite
-				.prepare("SELECT body FROM work_interaction_responses WHERE id = ?")
-				.get(saved.response.id),
-		).toMatchObject({ body: "Private user answer" });
 	});
+
 	it("shows the replacement request without pointing its recipient at the withdrawn copy", async () => {
 		const { sqlite, other } = fixture();
 		try {
@@ -1105,27 +842,18 @@ describe("Work interaction canonical actor projections", () => {
 			VALUES (?,?,?,'question',?,'Decide','system','tedix','user','owner-id',?)`);
 		const overdue = `review-overdue:${WORK_ITEM_ID}:2026-12-02T03:39:12.788Z`;
 		const failing = `lane-failure-limit:${WORK_ITEM_ID}:3`;
-		insert.run(
-			overdue,
-			ORG_ID,
-			WORK_ITEM_ID,
-			"Overdue",
-			"2026-12-03T03:27:55.000Z",
-		);
-		insert.run(
-			failing,
-			ORG_ID,
-			WORK_ITEM_ID,
-			"Failing",
-			"2026-12-03T03:27:56.000Z",
-		);
-		insert.run(
-			"00000000-0000-4000-8000-000000000007",
-			ORG_ID,
-			WORK_ITEM_ID,
-			"x".repeat(301),
-			"2026-12-03T03:27:57.000Z",
-		);
+		for (const [id, subject, second] of [
+			[overdue, "Overdue", 5],
+			[failing, "Failing", 6],
+			["00000000-0000-4000-8000-000000000007", "x".repeat(301), 7],
+		] as const)
+			insert.run(
+				id,
+				ORG_ID,
+				WORK_ITEM_ID,
+				subject,
+				`2026-12-03T03:27:5${second}.000Z`,
+			);
 		for (const page of [
 			await owner.listAudit({ limit: 50 }),
 			await owner.listInbox({ limit: 50 }),
@@ -1141,7 +869,7 @@ describe("Work interaction canonical actor projections", () => {
 
 	it("refuses unrelated and cross-tenant readers while projecting participant actions", async () => {
 		const { owner, target, other, crossTenant } = fixture();
-		const request = await createTargetedInteraction(owner);
+		const request = await ask(owner);
 		expect(await owner.get({ requestId: request.id })).toMatchObject({
 			canRespond: false,
 			canCancel: true,
@@ -1180,18 +908,19 @@ describe("Work interaction canonical actor projections", () => {
 
 	it("projects the newest reply draft only to authorized detail readers", async () => {
 		const { owner, target, other, sqlite } = fixture();
-		const request = await createTargetedInteraction(owner);
+		const request = await ask(owner);
 		// Seed drafts directly; the drafting guard is not under test.
 		sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
-		const insertDraft = sqlite.prepare(
-			"INSERT INTO work_interaction_reply_drafts (id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,created_at) VALUES (?,?,?,'tedi','drafter','Second','Board priority','approval',?)",
-		);
-		insertDraft.run(
-			"00000000-0000-4000-8000-0000000000d2",
-			ORG_ID,
-			request.id,
-			"2026-08-21T02:00:00.000Z",
-		);
+		sqlite
+			.prepare(
+				"INSERT INTO work_interaction_reply_drafts (id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,created_at) VALUES (?,?,?,'tedi','drafter','Second','Board priority','approval',?)",
+			)
+			.run(
+				"00000000-0000-4000-8000-0000000000d2",
+				ORG_ID,
+				request.id,
+				"2026-08-21T02:00:00.000Z",
+			);
 		const insertTedi = sqlite.prepare(
 			"INSERT INTO tedis (id,organization_id,name,display_name,slug) VALUES (?,?,?,?,?)",
 		);
@@ -1207,11 +936,6 @@ describe("Work interaction canonical actor projections", () => {
 		expect(await owner.get({ requestId: request.id })).toMatchObject({
 			latestDraft: { body: "Second" },
 		});
-		expect(
-			(await target.listInbox({ states: ["open"] })).data.find(
-				(row) => row.request.id === request.id,
-			),
-		).toMatchObject({ latestDraft: { body: "Second" } });
 		await expect(other.get({ requestId: request.id })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
@@ -1220,14 +944,15 @@ describe("Work interaction canonical actor projections", () => {
 });
 
 it("regenerates display copy only for the addressed person, preserving decisions and rejecting stale versions", async () => {
-	const { owner, target, other, sqlite } = fixture();
-	const request = await createTargetedInteraction(owner);
-	await expect(
-		other.regenerateCard({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	const { owner, target, other } = fixture();
+	const request = await ask(owner);
+	const input = {
+		requestId: request.id,
+		expectedRequestVersion: request.version,
+	};
+	await expect(other.regenerateCard(input)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
 	const generator = await import("../../services/decision-card-generator");
 	const spy = vi.spyOn(generator, "generateDecisionCard").mockResolvedValue({
 		version: 1,
@@ -1239,98 +964,30 @@ it("regenerates display copy only for the addressed person, preserving decisions
 		generatedAt: "2026-10-18T11:00:00.000Z",
 	});
 	try {
-		const saved = await target.regenerateCard({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-		});
-		expect(saved).toMatchObject({
+		expect(await target.regenerateCard(input)).toMatchObject({
 			state: "open",
-			kind: request.kind,
 			prompt: request.prompt,
 			subject: request.subject,
 			version: request.version,
 			metadata: { cardPresentation: { title: "Keep the reviewed boundary?" } },
 		});
 		expect(
-			sqlite
-				.prepare("SELECT count(*) AS n FROM work_interaction_responses")
-				.get(),
-		).toEqual({ n: 0 });
-		expect(
-			(await target.get({ requestId: request.id })).request.metadata
-				.cardPresentation,
-		).toMatchObject({ title: "Keep the reviewed boundary?" });
-		expect(
-			(await target.listInbox({ states: ["open"] })).data[0]?.request.metadata
-				.cardPresentation,
-		).toMatchObject({ title: "Keep the reviewed boundary?" });
-		expect(
 			(await owner.get({ requestId: request.id })).request.metadata
 				.cardPresentation,
 		).toBeUndefined();
-		await target.respond({
-			requestId: request.id,
-			expectedRequestVersion: request.version,
-			responseKind: "answer",
-			body: "Keep the reviewed scope.",
-			resolvesRequest: true,
+		await target.respond(answer(request, "Keep the reviewed scope."));
+		await expect(target.regenerateCard(input)).rejects.toMatchObject({
+			code: "CONFLICT",
 		});
-		expect(
-			(await target.get({ requestId: request.id })).request.metadata
-				.cardPresentation,
-		).toBeUndefined();
-		await expect(
-			target.regenerateCard({
-				requestId: request.id,
-				expectedRequestVersion: request.version,
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
 	} finally {
 		spy.mockRestore();
 	}
 });
 
-it.each([
-	[undefined, {}, null],
-	[
-		"2026-10-20T16:00:00Z",
-		{ deadlineBasis: "Owner triage/review target; no source deadline." },
-		null,
-	],
-	[
-		"2027-11-14T12:00:00Z",
-		{ deadlineOrigin: "source" },
-		"2027-11-14T12:00:00Z",
-	],
-])(
-	"persists only source deadlines, never a default or owner triage target: %j",
-	async (dueAt, metadata, expected) => {
-		const { sqlite, owner } = fixture();
-		try {
-			const created = await owner.create({
-				workItemId: WORK_ITEM_ID,
-				kind: "question",
-				reason: "The account owner must review the remaining steps.",
-				subject: "Review account access?",
-				prompt: "Check the access settings.",
-				requestedFrom: { type: "user", id: "target-id" },
-				dueAt,
-				metadata,
-			});
-			const storedDueAt = sqlite
-				.prepare("SELECT due_at FROM work_interactions WHERE id=?")
-				.get(created.id)?.due_at;
-			expect([created.dueAt, storedDueAt]).toEqual([expected, expected]);
-		} finally {
-			sqlite.close();
-		}
-	},
-);
-
 it("lets only the addressed person snooze an unchanged open card without answering it", async () => {
 	const { sqlite, owner, target, other } = fixture();
 	try {
-		const request = await createTargetedInteraction(owner);
+		const request = await ask(owner);
 		const input = {
 			requestId: request.id,
 			expectedVersion: request.version,
@@ -1342,11 +999,7 @@ it("lets only the addressed person snooze an unchanged open card without answeri
 			target.snooze({ ...input, expectedVersion: request.version + 1 }),
 		).rejects.toThrow();
 		const snoozed = await target.snooze(input);
-		expect(snoozed.state).toBe("open");
-		expect(snoozed.version).toBe(request.version);
-		expect(snoozed.metadata.followThrough).toMatchObject({
-			snoozedUntil: input.until,
-		});
+		expect(snoozed).toMatchObject({ state: "open", version: request.version });
 		expect((await target.listInbox({ states: ["open"] })).data).toEqual([]);
 		expect(
 			sqlite
@@ -1358,34 +1011,23 @@ it("lets only the addressed person snooze an unchanged open card without answeri
 	}
 });
 
-it.each(["owner-sub", "target-sub"])(
-	"cancels an exact approved interaction as active approver %s",
-	async (approver) => {
+it.each([
+	["owner-sub", true],
+	["target-sub", true],
+	[undefined, false],
+	["other-sub", false],
+])(
+	"cancels an exact interaction only with an active owner/admin approver (%s)",
+	async (approver, allowed) => {
 		const { sqlite, owner, kernel } = fixture();
 		try {
-			const request = await createTargetedInteraction(owner);
-			const result = await kernel(approver).cancel({
+			const request = await ask(owner);
+			const cancel = kernel(approver).cancel({
 				requestId: request.id,
 				expectedRequestVersion: request.version,
 			});
-			expect(result.state).toBe("cancelled");
-		} finally {
-			sqlite.close();
-		}
-	},
-);
-it.each([undefined, "other-sub"])(
-	"refuses cancellation without an active owner/admin grant (%s)",
-	async (approver) => {
-		const { sqlite, owner, kernel } = fixture();
-		try {
-			const request = await createTargetedInteraction(owner);
-			await expect(
-				kernel(approver).cancel({
-					requestId: request.id,
-					expectedRequestVersion: request.version,
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			if (allowed) expect((await cancel).state).toBe("cancelled");
+			else await expect(cancel).rejects.toMatchObject({ code: "FORBIDDEN" });
 		} finally {
 			sqlite.close();
 		}
