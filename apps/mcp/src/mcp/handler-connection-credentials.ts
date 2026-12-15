@@ -48,7 +48,7 @@ type CredentialPreference = "user-first" | "tenant-first";
  * on a genuine upstream failure (non-404 RPC error or thrown exception) so
  * callers can surface the real cause instead of the generic "not connected"
  * message — a 403/500 masked as "credential not found" sends operators to
- * Settings > Connections to fix something that isn't broken there.
+ * the connections pages to fix something that isn't broken there.
  */
 export interface CredentialFetchResult {
 	token: string | null;
@@ -113,7 +113,7 @@ export function buildCredentialRecovery(
  * credential on file) or the absence of a status entirely (e.g. missing
  * caller identity). Any other status means the credential exists but the
  * fetch itself failed — surface that instead so operators don't get sent to
- * Settings > Connections to "fix" a connection that was never the problem.
+ * the connections pages to "fix" a connection that was never the problem.
  */
 export function buildCredentialErrorMessage(
 	result: CredentialFetchResult,
@@ -121,7 +121,7 @@ export function buildCredentialErrorMessage(
 	scope?: string,
 ): string {
 	const genericMessage =
-		"Connection credential not found. Ensure the provider is connected in Settings > Connections.";
+		"Connection credential not found. Connect the provider in My accounts (/account/connections), or ask an administrator to connect it for the organization in Admin > Connections.";
 	if (
 		result.status === 403 &&
 		result.detail?.includes("Not granted for this connection")
@@ -163,7 +163,7 @@ export function buildCredentialErrorData(
 ) {
 	const reconnectNeeded = !result.token && result.status === 422;
 	const error = reconnectNeeded
-		? `Reconnect ${selection.providerId} in Settings → Connections.`
+		? `Reconnect ${selection.providerId} in My accounts (/account/connections), or ask an administrator to reconnect it in Admin > Connections.`
 		: buildCredentialErrorMessage(result, selection.scope);
 	if (result.token || (result.status !== 404 && !reconnectNeeded))
 		return { error };

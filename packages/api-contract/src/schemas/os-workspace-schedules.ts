@@ -213,7 +213,7 @@ export const AllowWorkspaceSchedulePersonalReadResultSchema = z
 		}),
 	])
 	.describe(
-		"allowed: the read-only grant now exists. not_connected: connect the account in Settings → Connections first",
+		"allowed: the read-only grant now exists. not_connected: connect the account in My accounts (/account/connections) first",
 	);
 
 export const OsWorkspaceScheduleSchema = z
