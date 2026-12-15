@@ -12,18 +12,24 @@ import { createD1Facade } from "../test/d1-facade";
 import {
 	createMemoryEntity,
 	getMemoryEntity,
-	getMemoryEntityMentionState,
 	listMemoryEntities,
+	type MemoryEntityGovernanceError,
+} from "./memory-entities";
+import {
+	getMemoryEntityMentionState,
 	listMemoryEntityCandidates,
+	recordMemoryEntityMention,
+} from "./memory-entity-mentions";
+import {
 	listMemoryEntityResolutionProposals,
 	listRecentPeopleFacts,
 	listMemoryEntityResolutionDecisions,
-	type MemoryEntityGovernanceError,
+} from "./memory-entity-resolution-reads";
+import {
 	proposeMemoryEntityResolution,
 	proposeMemoryEntityResolutionRollback,
-	recordMemoryEntityMention,
 	reviewMemoryEntityResolutionProposal,
-} from "./memory-entities";
+} from "./memory-entity-resolution";
 
 async function fixture(store: "d1" | "postgres") {
 	let db: DbClient;

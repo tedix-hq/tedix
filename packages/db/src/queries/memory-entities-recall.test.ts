@@ -5,7 +5,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { memoryFacts } from "../schema/memory-graph";
 import { memoryEntityMentions } from "../schema/memory-entities";
-import { listRecentPeopleFacts } from "./memory-entities";
+import { listRecentPeopleFacts } from "./memory-entity-resolution-reads";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

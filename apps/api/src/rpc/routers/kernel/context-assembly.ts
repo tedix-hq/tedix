@@ -10,7 +10,7 @@
  * Provider access remains bound to the admitted human request.
  */
 
-import { listRecentPeopleFacts } from "@tedix/db/queries/memory-entities";
+import { listRecentPeopleFacts } from "@tedix/db/queries/memory-entity-resolution-reads";
 import { resolveKernelConversationAccess } from "../../../kernel/conversation-access";
 import { readDraftPreferences } from "../../../services/decision-learning";
 import { type ContextCandidateRanker } from "./jev-context-ranking";

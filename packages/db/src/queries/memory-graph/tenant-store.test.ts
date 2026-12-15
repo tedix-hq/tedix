@@ -7,13 +7,12 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { memoryFacts } from "../../schema/memory-graph";
 import { auditMemoryGraph } from "../memory-audit";
+import { createMemoryEntity, getMemoryEntity } from "../memory-entities";
+import { recordMemoryEntityMention } from "../memory-entity-mentions";
 import {
-	createMemoryEntity,
-	getMemoryEntity,
-	recordMemoryEntityMention,
 	proposeMemoryEntityResolution,
 	reviewMemoryEntityResolutionProposal,
-} from "../memory-entities";
+} from "../memory-entity-resolution";
 import { listAutoLinkFacts, createAutoLinkEdge } from "./auto-linking";
 import { findCitationDependents } from "./fact-citations";
 import {

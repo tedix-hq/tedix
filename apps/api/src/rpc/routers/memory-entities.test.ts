@@ -1,10 +1,8 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import {
-	createMemoryEntity,
-	proposeMemoryEntityResolution,
-	recordMemoryEntityMention,
-} from "@tedix/db/queries/memory-entities";
+import { createMemoryEntity } from "@tedix/db/queries/memory-entities";
+import { proposeMemoryEntityResolution } from "@tedix/db/queries/memory-entity-resolution";
+import { recordMemoryEntityMention } from "@tedix/db/queries/memory-entity-mentions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { sql } from "drizzle-orm";

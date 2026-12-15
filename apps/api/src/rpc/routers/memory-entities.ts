@@ -243,7 +243,7 @@ const recordMention = authed.recordMention
 		requireMemoryEntityActor(context);
 		try {
 			const { recordMemoryEntityMention } =
-				await import("@tedix/db/queries/memory-entities");
+				await import("@tedix/db/queries/memory-entity-mentions");
 			return await recordMemoryEntityMention(context.db, {
 				id: input.mentionId,
 				organizationId: requireOrgId(context),
@@ -278,7 +278,7 @@ const listCandidates = authed.listCandidates
 	.use(AUTHZ.memoryRead)
 	.handler(async ({ input, context }) => {
 		const { listMemoryEntityCandidates } =
-			await import("@tedix/db/queries/memory-entities");
+			await import("@tedix/db/queries/memory-entity-mentions");
 		return {
 			candidates: await listMemoryEntityCandidates(context.db, {
 				organizationId: requireOrgId(context),
@@ -295,7 +295,7 @@ const proposeResolution = authed.proposeResolution
 		const actor = requireMemoryEntityActor(context);
 		try {
 			const { proposeMemoryEntityResolution } =
-				await import("@tedix/db/queries/memory-entities");
+				await import("@tedix/db/queries/memory-entity-resolution");
 			return await proposeMemoryEntityResolution(context.db, {
 				id: input.decisionId,
 				organizationId: requireOrgId(context),
@@ -325,7 +325,7 @@ const proposeResolutionRollback = authed.proposeResolutionRollback
 		const actor = requireMemoryEntityActor(context);
 		try {
 			const { proposeMemoryEntityResolutionRollback } =
-				await import("@tedix/db/queries/memory-entities");
+				await import("@tedix/db/queries/memory-entity-resolution");
 			return await proposeMemoryEntityResolutionRollback(context.db, {
 				id: input.decisionId,
 				organizationId: requireOrgId(context),
@@ -351,7 +351,7 @@ const listResolutionProposals = authed.listResolutionProposals
 		// The review queue is for the same governors who may decide it.
 		requireMemoryEntityGovernor(context);
 		const { listMemoryEntityResolutionProposals } =
-			await import("@tedix/db/queries/memory-entities");
+			await import("@tedix/db/queries/memory-entity-resolution-reads");
 		const page = await listMemoryEntityResolutionProposals(context.db, {
 			organizationId: requireOrgId(context),
 			limit: input.limit,
@@ -375,7 +375,7 @@ const reviewResolution = authed.reviewResolution
 		}
 		try {
 			const { reviewMemoryEntityResolutionProposal } =
-				await import("@tedix/db/queries/memory-entities");
+				await import("@tedix/db/queries/memory-entity-resolution");
 			return await reviewMemoryEntityResolutionProposal(context.db, {
 				organizationId: requireOrgId(context),
 				decisionId: input.decisionId,
@@ -395,7 +395,7 @@ const listEntityMergeHistory = authed.listEntityMergeHistory
 	.use(AUTHZ.memoryRead)
 	.handler(async ({ input, context }) => {
 		const { listMemoryEntityResolutionProposals } =
-			await import("@tedix/db/queries/memory-entities");
+			await import("@tedix/db/queries/memory-entity-resolution-reads");
 		const page = await listMemoryEntityResolutionProposals(context.db, {
 			organizationId: requireOrgId(context),
 			mergeHistoryEntityId: input.entityId,
@@ -409,8 +409,10 @@ const getMentionResolution = authed.getMentionResolution
 	.use(AUTHZ.memoryRead)
 	.handler(async ({ input, context }) => {
 		const organizationId = requireOrgId(context);
-		const { getMemoryEntityMentionState, listMemoryEntityResolutionDecisions } =
-			await import("@tedix/db/queries/memory-entities");
+		const { getMemoryEntityMentionState } =
+			await import("@tedix/db/queries/memory-entity-mentions");
+		const { listMemoryEntityResolutionDecisions } =
+			await import("@tedix/db/queries/memory-entity-resolution-reads");
 		const state = await getMemoryEntityMentionState(context.db, {
 			organizationId,
 			mentionId: input.mentionId,

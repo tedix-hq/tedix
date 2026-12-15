@@ -3,7 +3,7 @@ import * as todayQueries from "./today-context";
 import * as openRequestQueries from "./open-work-requests";
 import * as conversationIndexQueries from "./conversation-index";
 import * as conversationAccessQueries from "../../../kernel/conversation-access";
-import * as entityQueries from "@tedix/db/queries/memory-entities";
+import * as entityQueries from "@tedix/db/queries/memory-entity-resolution-reads";
 import type { DbClient } from "@tedix/db/client";
 import * as workflowQueries from "@tedix/db/queries/cognitive/skill-catalog";
 import * as appQueries from "@tedix/db/queries/apps";
