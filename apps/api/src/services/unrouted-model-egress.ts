@@ -380,7 +380,11 @@ async function runOnOwnWorkersAiKey(input: {
 		},
 	);
 	if (!response.ok) {
-		await response.body?.cancel();
+		await response.body?.cancel().catch(() => undefined);
+		// Cloudflare denied access before inference. Other failures may have used tokens.
+		if (response.status === 401 || response.status === 403) {
+			await clearProviderKeyUsageEstimate(db, request);
+		}
 		throw new Error(`Workers AI account HTTP ${response.status}`);
 	}
 	const payload = (await response.json()) as { result?: unknown };

@@ -138,16 +138,15 @@ it("counts the provisional Workers AI cost against the key and reconciles it onc
 		sendBefore: "2026-10-01T00:01:00.000Z",
 		providerKeyId: "key/workers-ai",
 	});
-	await insertCallCosts(db, [
-		receipt(`provider-key:${executionId}`, {
-			gatewayId: "provider-key",
-			provider: "workers-ai",
-			executionId,
-			costBasis: "governed_estimate",
-			costReason: PROVIDER_KEY_USAGE_ESTIMATE,
-			estimatedCostUsd: 0.004,
-		}),
-	]);
+	const provisional = receipt(`provider-key:${executionId}`, {
+		gatewayId: "provider-key",
+		provider: "workers-ai",
+		executionId,
+		costBasis: "governed_estimate",
+		costReason: PROVIDER_KEY_USAGE_ESTIMATE,
+		estimatedCostUsd: 0.004,
+	});
+	await insertCallCosts(db, [provisional]);
 	const spend = () =>
 		sumProviderKeySpend(db, {
 			organizationId,
@@ -161,6 +160,12 @@ it("counts the provisional Workers AI cost against the key and reconciles it onc
 			since,
 		});
 	expect(await spend()).toEqual({ costUsd: 0.004, calls: 1 });
+	await reconcileProviderKeyCallCostEstimate(db, {
+		organizationId,
+		executionId,
+	});
+	expect(await spend()).toEqual({ costUsd: 0, calls: 0 });
+	await insertCallCosts(db, [provisional]);
 	const settlement = {
 		organizationId,
 		executionId,

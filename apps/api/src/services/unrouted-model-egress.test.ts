@@ -5,6 +5,7 @@ const routed = vi.hoisted(() => vi.fn());
 const credential = vi.hoisted(() => vi.fn());
 const creditsOff = vi.hoisted(() => vi.fn());
 const recordUsage = vi.hoisted(() => vi.fn());
+const clearUsageEstimate = vi.hoisted(() => vi.fn());
 const primaryDb = vi.hoisted(() => ({}));
 vi.mock("../rpc/routers/kernel/billing-reservation", async (original) => ({
 	...(await original<
@@ -20,7 +21,7 @@ vi.mock("@tedix/db/queries/runner-policy", () => ({
 }));
 vi.mock("./provider-key-usage", () => ({
 	recordProviderKeyUsage: recordUsage,
-	clearProviderKeyUsageEstimate: vi.fn(),
+	clearProviderKeyUsageEstimate: clearUsageEstimate,
 }));
 vi.mock("@tedix/db/query-client", () => ({
 	createDbQueryClient: () => primaryDb,
@@ -168,14 +169,7 @@ describe("admitted provider routes for learning and ledger models", () => {
 		);
 	beforeEach(() => policy.mockResolvedValue(null));
 
-	it("records estimated spend before sending a learning call on the organization's Workers AI key", async () => {
-		const send = vi.fn();
-		const wire = vi.fn(
-			async (_url: string, _init: RequestInit) =>
-				new Response(JSON.stringify({ result: { response: "tenant" } })),
-		);
-		vi.stubGlobal("fetch", wire);
-		// Credits off: the organization's own key still pays.
+	const admitWorkersAiKey = () => {
 		creditsOff.mockResolvedValue(true);
 		reserve.mockResolvedValue(admitted);
 		routed.mockReturnValue({
@@ -187,6 +181,16 @@ describe("admitted provider routes for learning and ledger models", () => {
 		credential.mockImplementation((_context, headers: Headers) =>
 			ownKeyHeader(headers),
 		);
+	};
+
+	it("records estimated spend before sending a learning call on the organization's Workers AI key", async () => {
+		const send = vi.fn();
+		const wire = vi.fn(
+			async (_url: string, _init: RequestInit) =>
+				new Response(JSON.stringify({ result: { response: "tenant" } })),
+		);
+		vi.stubGlobal("fetch", wire);
+		admitWorkersAiKey();
 		expect(await runDistillModel(learningEnv(send) as never, "fixture")).toBe(
 			"tenant",
 		);
@@ -237,6 +241,43 @@ describe("admitted provider routes for learning and ledger models", () => {
 		expect(wire).toHaveBeenCalledTimes(2);
 		expect(send).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		{ status: 401, clear: true },
+		{ status: 403, clear: true },
+		{ status: 502, clear: false },
+		{ status: "connection lost", clear: false },
+	])(
+		"settles the own-key estimate after $status (clear: $clear)",
+		async ({ status, clear }) => {
+			const send = vi.fn();
+			const wire = vi.fn();
+			if (typeof status === "number") {
+				wire.mockResolvedValue(new Response("provider failure", { status }));
+			} else {
+				wire.mockRejectedValue(new TypeError(status));
+			}
+			vi.stubGlobal("fetch", wire);
+			admitWorkersAiKey();
+
+			expect(
+				await runDistillModel(learningEnv(send) as never, "fixture"),
+			).toBeNull();
+			expect(wire).toHaveBeenCalledOnce();
+			expect(send).not.toHaveBeenCalled();
+			expect(recordUsage).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ phase: "estimate" }),
+			);
+			if (clear) {
+				expect(clearUsageEstimate).toHaveBeenCalledExactlyOnceWith(primaryDb, {
+					organizationId: admitted.organizationId,
+					executionId: admitted.executionId,
+				});
+			} else {
+				expect(clearUsageEstimate).not.toHaveBeenCalled();
+			}
+		},
+	);
 
 	it("keeps a Tedix-paid learning call on the binding and refuses it while credits are off", async () => {
 		const send = vi.fn(async () => ({ response: "tedix" }));
