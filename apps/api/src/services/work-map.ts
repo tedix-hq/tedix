@@ -308,7 +308,9 @@ export function buildWorkMap(
 				row.attemptState &&
 				["running", "waiting", "queued", "retrying"].includes(row.attemptState)
 					? "An agent started it but has not reported anything since."
-					: executor && downExecutors.has(executor)
+					: executor &&
+						  downExecutors.has(executor) &&
+						  !upExecutors.has(executor)
 						? `The computer that runs ${executor} is offline, so no agent can pick it up.`
 						: executor &&
 							  !upExecutors.has(executor) &&

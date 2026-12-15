@@ -100,6 +100,41 @@ describe("buildWorkMap", () => {
 		},
 	);
 
+	it("does not call an executor offline while one of its runner lanes is up", () => {
+		const heartbeat = (reporterId: string, reportedAt: string) => ({
+			orgId: "org_a",
+			reporterId,
+			executor: "t3",
+			lane: "primary",
+			running: true,
+			observedAt: reportedAt,
+			reportedAt,
+			lastAdmissionAt: null,
+			topReason: null,
+			topReasonCount: null,
+			duty: null,
+			machineName: "Mac",
+			cliVersion: null,
+			machineTools: null,
+			reportedBy: null,
+			rulesSkillId: null,
+		});
+		const stalled = (heartbeats: WorkMapSnapshot["heartbeats"]) =>
+			buildWorkMap(
+				{
+					...empty,
+					items: [item("a", { executor: "t3", lastEventAt: at(86_400 * 2) })],
+					heartbeats,
+				},
+				{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
+			).items[0]?.signals.find((signal) => signal.kind === "stalled")?.reason;
+		const stale = heartbeat("old-reporter", at(86_400));
+		expect(stalled([stale])).toContain("is offline");
+		expect(stalled([stale, heartbeat("live-reporter", at(2))])).not.toContain(
+			"offline",
+		);
+	});
+
 	it("links only requests the viewing tedi can open while keeping waiting signals", () => {
 		const request = {
 			createdAt: at(3600),
