@@ -107,6 +107,9 @@ export type McpLogFields = {
 	/** Serialized cache payload size, without the payload itself. */
 	appCount: number;
 	payloadBytes: number;
+	/** Counts from a cache purge. */
+	r2Deleted: number;
+	localEntries: number;
 	/**
 	 * How the operation ended. A closed union so a dashboard can group on it
 	 * without a free-text taxonomy drifting per call site.

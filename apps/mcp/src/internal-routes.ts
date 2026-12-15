@@ -7,6 +7,12 @@ import { invalidateAihM2mClientScopeCache } from "./aih-m2m-scope-context";
 import { deliverDueEventWebhooks } from "./event-webhooks";
 import { settleFlowWatchTask } from "./mcp/flow-watch-task";
 import { purgeAppResolutionCacheKeys } from "./resolution";
+import { contentFreeMcpException, createMcpLogger } from "./log";
+
+const log = createMcpLogger("mcp.internal");
+const UUID_PATTERN =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PURGE_FAILED = { ok: false, error: "purge_failed" };
 
 const SERVICE_CALLS_ONLY = {
 	error: "forbidden",
@@ -252,27 +258,26 @@ export async function handleInternalRoutes(
 		try {
 			const { deleted, l2Deleted, localEntries, activationEpoch } =
 				await purgeAggregateSurfaceCaches(env);
-			console.log(
-				`[aggregate] purge-aggregate-cache: r2Deleted=${deleted} localEntriesCleared=${localEntries}`,
-			);
-			return new Response(
-				JSON.stringify({
-					ok: true,
-					r2Deleted: deleted,
-					l2Deleted,
-					localEntries,
-					activationEpoch,
-				}),
-				{ status: 200, headers: { "Content-Type": "application/json" } },
-			);
+			log.info("Aggregate cache purged", {
+				event: "internal.purge_aggregate_cache_completed",
+				r2Deleted: deleted,
+				localEntries,
+				outcome: "ok",
+			});
+			return Response.json({
+				ok: true,
+				r2Deleted: deleted,
+				l2Deleted,
+				localEntries,
+				activationEpoch,
+			});
 		} catch (error) {
-			return new Response(
-				JSON.stringify({
-					ok: false,
-					error: error instanceof Error ? error.message : String(error),
-				}),
-				{ status: 200, headers: { "Content-Type": "application/json" } },
-			);
+			log.error("Aggregate cache purge failed", {
+				event: "internal.purge_aggregate_cache_failed",
+				outcome: "unavailable",
+				error: contentFreeMcpException(error),
+			});
+			return Response.json(PURGE_FAILED, { status: 500 });
 		}
 	}
 	if (
@@ -285,40 +290,61 @@ export async function handleInternalRoutes(
 				headers: { "Content-Type": "application/json" },
 			});
 		}
+		const body = (await request.json().catch(() => null)) as {
+			appId?: unknown;
+			appResolutionKeys?: unknown;
+		} | null;
+		const appResolutionKeys = body?.appResolutionKeys ?? [];
+		if (
+			typeof body?.appId !== "string" ||
+			!UUID_PATTERN.test(body.appId) ||
+			!Array.isArray(appResolutionKeys) ||
+			!appResolutionKeys.every((key) => typeof key === "string")
+		) {
+			log.warn("Discovery cache purge rejected", {
+				event: "internal.purge_discovery_cache_invalid",
+				outcome: "invalid",
+			});
+			return Response.json(
+				{
+					ok: false,
+					error: "appId must be a UUID and appResolutionKeys a string array",
+				},
+				{ status: 400 },
+			);
+		}
 		try {
-			const body = (await request.json()) as {
-				appId?: string;
-				appResolutionKeys?: string[];
-			};
-			if (!body.appId) {
-				return new Response(
-					JSON.stringify({ ok: false, error: "appId required" }),
-					{ status: 400, headers: { "Content-Type": "application/json" } },
-				);
-			}
 			const result = await ctx.cache?.purge({
 				tags: [`app:${body.appId}`],
 			});
 			const resolution = await purgeAppResolutionCacheKeys(
 				env,
-				body.appResolutionKeys ?? [],
+				appResolutionKeys as string[],
 			);
-			return new Response(
-				JSON.stringify({
-					ok: result?.success !== false,
-					discoveryPurged: result?.success ?? false,
-					...resolution,
-				}),
-				{
-					status: 200,
-					headers: { "Content-Type": "application/json" },
-				},
-			);
-		} catch {
-			return new Response(JSON.stringify({ ok: false }), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
+			if (result?.success === false) {
+				log.error("Discovery cache purge failed", {
+					event: "internal.purge_discovery_cache_failed",
+					appId: body.appId,
+					outcome: "unavailable",
+				});
+				return Response.json(
+					{ ...PURGE_FAILED, discoveryPurged: false, ...resolution },
+					{ status: 502 },
+				);
+			}
+			return Response.json({
+				ok: true,
+				discoveryPurged: result?.success ?? false,
+				...resolution,
 			});
+		} catch (error) {
+			log.error("Discovery cache purge failed", {
+				event: "internal.purge_discovery_cache_failed",
+				appId: body.appId,
+				outcome: "unavailable",
+				error: contentFreeMcpException(error),
+			});
+			return Response.json(PURGE_FAILED, { status: 500 });
 		}
 	}
 
