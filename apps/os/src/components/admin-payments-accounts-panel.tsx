@@ -26,6 +26,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	mcpPaymentsAccountsQueryOptions,
 	mcpPaymentsRegisterAccountMutationOptions,
@@ -151,7 +152,10 @@ function RegisterPaymentAccountDialog({
 			open={open}
 			onOpenChange={(next) => {
 				if (registerAccount.isPending) return;
-				if (!next) registerAccount.reset();
+				if (!next) {
+					registerAccount.reset();
+					setForm(EMPTY_ACCOUNT_FORM);
+				}
 				onOpenChange(next);
 			}}
 		>
@@ -190,7 +194,10 @@ function RegisterPaymentAccountDialog({
 					{registerAccount.isError && (
 						<Alert variant="destructive">
 							<AlertDescription>
-								{registerAccount.error.message}
+								{errorMessage(
+									registerAccount.error,
+									"The account could not be registered",
+								)}
 							</AlertDescription>
 						</Alert>
 					)}
