@@ -164,6 +164,12 @@ export function commandOptionNames(command: string): string[] {
 		: [...(commandOptions[command] ?? [])];
 }
 
+function commentTextOnceError(): Error {
+	return new Error(
+		"Pass the comment text once: either as positional text or with a single --body, --text or --message",
+	);
+}
+
 export function parseOptions(argv: string[]): {
 	command: string;
 	options: CliOptions;
@@ -194,6 +200,7 @@ export function parseOptions(argv: string[]): {
 	const positional: string[] = [];
 	let command: string | undefined;
 	let commentText: string | undefined;
+	let commentTextFlags = 0;
 
 	for (let index = 0; index < args.length; index++) {
 		let arg = args[index] ?? "";
@@ -296,7 +303,8 @@ export function parseOptions(argv: string[]): {
 			case "--message":
 			case "--text": {
 				const value = requireValue(arg, args[++index]).trim();
-				commentText = commentText || value;
+				if (++commentTextFlags > 1) throw commentTextOnceError();
+				commentText = value;
 				break;
 			}
 			case "-h":
@@ -583,6 +591,7 @@ export function parseOptions(argv: string[]): {
 				"--body, --message and --text are only valid with work comment and work message",
 			);
 		}
+		if (positional.length > 2) throw commentTextOnceError();
 		// Normalize aliases to the positional form consumed by the Work dispatcher.
 		if (commentText) positional.splice(2, positional.length, commentText);
 	}

@@ -3,6 +3,20 @@ import { readMcpAuthHeaders } from "./auth-resolve";
 import { topLevelHelp } from "./command-registry";
 import { parseOptions } from "./options";
 
+test("Work comment refuses text given twice", () => {
+	const parse = (...args: string[]) =>
+		parseOptions(["-w", "connect", "work", "comment", "id", ...args]);
+	expect(() => parse("a", "--body", "b")).toThrow("Pass the comment text once");
+	expect(() => parse("--body", "a", "--text", "b")).toThrow(
+		"Pass the comment text once",
+	);
+	expect(parse("--message", "b").options.positionals).toEqual([
+		"comment",
+		"id",
+		"b",
+	]);
+});
+
 test("Work help shows the requested verb's section when available", () => {
 	const help = (...args: string[]) => {
 		const { command, options } = parseOptions([
