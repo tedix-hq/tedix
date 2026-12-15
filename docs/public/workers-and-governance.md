@@ -168,7 +168,7 @@ queue, oldest first, and starts when a slot frees. Being busy is not a risk
 decision, so it creates no approval card for a person.
 
 The same autonomy setting lets Tedix answer some internal questions itself: a
-reversible follow-up, such as creating an internal Work item, is created
+reversible follow-up, such as creating an internal Work Item, is created
 directly instead of becoming a Decisions card. Activity shows a receipt with
 **Undo**. Questions about consent, credentials, roles, deletion, money,
 publishing or legal matters still go to a person.
@@ -330,7 +330,7 @@ deployment worked.
 
 ## Review outbound work
 
-An outbound Work item keeps a draft with the project that requested it. It can
+An outbound Work Item keeps a draft with the project that requested it. It can
 represent an email, social reply, post, proposal or invoice. The draft carries
 the recipient, channel, author, reasoning, source facts and risks. A factory or
 local session can submit it through `submit_outbound_draft`; it does not send

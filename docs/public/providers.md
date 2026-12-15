@@ -19,7 +19,7 @@ itself is one provider, paid with your Tedix credits. You can add your own:
 a key from a model vendor such as Anthropic or Google, your own AI gateway,
 a Codex or Claude plan signed in on a runner, or a model on your own machines.
 
-To see your providers, open **Settings > Providers** in Tedix OS. Organization
+To see your providers, open **Settings → Providers** in Tedix OS. Organization
 owners can change everything on the page. Signed-in admins can add a new key
 or import gateways from OpenCode. Other changes need an owner. Everyone else
 has view access.
@@ -163,7 +163,7 @@ results and rules, and a drafted reply waits for your review.
 
 ## Add your own key
 
-1. Open **Settings > Providers** and choose **Add provider > Your key**.
+1. Open **Settings → Providers** and choose **Add provider → Your key**.
 2. Pick the **Vendor**, for example **Anthropic**.
 3. Give it a name your team will recognize, for example `Team Anthropic`.
 4. Fill in what the vendor needs:
@@ -209,7 +209,7 @@ they stop until you add a key.
 Only owners can use **Your gateway**. Signed-in owners and admins can use
 **Import from OpenCode** to add gateways and models from an existing setup.
 
-1. Choose **Add provider > Your gateway**.
+1. Choose **Add provider → Your gateway**.
 2. Pick the gateway type:
    - **OpenAI-compatible URL (OpenRouter, LiteLLM, Portkey)**: enter a
      **Name**, the **Address** (for example `https://openrouter.ai/api/v1`)
@@ -227,7 +227,7 @@ Only owners can use **Your gateway**. Signed-in owners and admins can use
 
 Chat calls go straight to your gateway with your key, so they also show in
 your gateway's own logs. If you already use OpenCode, choose
-**Add provider > Import from OpenCode** and paste your `opencode.json` to add
+**Add provider → Import from OpenCode** and paste your `opencode.json` to add
 its gateways and models in one step.
 
 ## Turn models on and off
@@ -321,11 +321,11 @@ Coding Work runs on a runner machine, not in Tedix. The agent there uses one
 of these:
 
 - **A plan on the runner**, such as Codex or Claude. Add it with
-  **Add provider > Subscription**. Someone signs in to the plan on that
+  **Add provider → Subscription**. Someone signs in to the plan on that
   machine; Tedix never holds the login. The provider's **Overview** tab shows
   which machines are ready and how to sign in on one that is not.
 - **A model on your own machines**, through OpenCode. Add it with
-  **Add provider > Local**.
+  **Add provider → Local**.
 - **Your own key or gateway**. An Amazon Bedrock, Anthropic, OpenAI, Google
   Gemini or Azure OpenAI key, or any of your gateways, can serve coding Work.
   Each run gets a short-lived credential for that run only; your key stays in

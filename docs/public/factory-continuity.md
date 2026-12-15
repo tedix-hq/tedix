@@ -92,7 +92,7 @@ period.
 The **Stalled** label appears when a recovery has been accepted by the tedi. The
 panel shows when the recovery was requested and what caused it. Acceptance only
 means the tedi has taken the request. It is not proof that work has started.
-Check the Work item itself to see progress.
+Check the Work Item itself to see progress.
 
 If a decision is waiting for you, the panel names that decision and links to
 it. The panel never shows a question addressed to someone else as yours.

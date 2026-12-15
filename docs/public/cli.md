@@ -963,7 +963,7 @@ session and ask it about your Tedix work.
 
 ## Antigravity
 
-Open **Settings > Agents** in the Tedix desktop app and connect Antigravity,
+Open **Settings → Agents** in the Tedix desktop app and connect Antigravity,
 or run `tedix setup agents --antigravity --yes`. Setup adds Tedix to
 `~/.gemini/config/mcp_config.json` and the lifecycle hooks to
 `~/.gemini/config/hooks.json`, shared by Antigravity's app, CLI and IDE.

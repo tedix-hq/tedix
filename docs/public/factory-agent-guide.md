@@ -407,7 +407,7 @@ removing a label is marked destructive (pass `confirmDestructive` and a
 consent cannot reach them, and adding the Trash or Spam label is refused.
 The owner allows organising on their Gmail row under **Attached resources**
 (**Read + organise**), or with the button the card shows the first time;
-anything bigger becomes a Work item for the owning tedi or a local agent.
+anything bigger becomes a Work Item for the owning tedi or a local agent.
 
 ## Health and lifecycle
 

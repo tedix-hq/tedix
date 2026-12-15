@@ -659,7 +659,7 @@ IDs; attach them to the Work Item.
 ### Check Connected agents status controls in headless Playwright
 
 A runner can suspend and reactivate a disposable test agent in
-**Settings > Connected agents** under its own agent session, without an
+**Settings → Connected agents** under its own agent session, without an
 owner's sign-in and without touching a real agent. An agent session sees only
 the organization's verification fixtures on that page. Its gateway must grant
 `external.list_external_agent_verification_fixtures` (`mcp:work.read`) and
@@ -1468,7 +1468,7 @@ tedix decide '{"agentName":"Lead","decisionClass":"lane.pause","question":"Pause
 The `agentSession` defaults to your session. Give the options you weighed, the
 one you chose and why, how easy it is to undo, any protected effects (data,
 contract, production, money, consent, message, commitment) and your confidence.
-Link the Work item, commits, an Output, or an earlier decision with
+Link the Work Item, commits, an Output, or an earlier decision with
 `priorDecisionId` and `priorRelation` (`depends_on` or `supersedes`).
 
 - The person you work for sees it in their Activity as "Decided by <agent>". Routine

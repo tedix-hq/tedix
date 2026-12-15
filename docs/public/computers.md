@@ -88,7 +88,7 @@ These two words mean different things, so check which one you see:
   happen first. A task can show a retry time, such as **Retry in 10 minutes**,
   after which Tedix tries again. The other common reasons are a usage limit
   that has not reset, a task that is not ready yet, or a shared limit that is
-  full (see [Shared limits](#shared-limits)).
+  full (see [Limits](#limits)).
 - **Paused** means Tedix is holding the task. The agent will not start it
   until Tedix assigns it or the hold is released. A task can show
   **Paused until Tedix assigns it**. The **paused** link under Work waiting

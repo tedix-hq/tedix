@@ -29,7 +29,7 @@ for what is available today.
 4. Preview the report. Approve sharing that report with your organization and
    Tedix Support, then choose **File support request**.
 
-You receive a request number and a link to its Work item. Keep that link.
+You receive a request number and a link to its Work Item. Keep that link.
 It confirms that your request was saved; Support still needs to review it.
 People who can normally read your organization's Work can read that item.
 

@@ -109,7 +109,7 @@ credits stops. Work starts again when:
 ## Switch Tedix credits off
 
 An owner can switch off all AI that Tedix runs and bills to your credits. Open
-**Settings > Providers** in Tedix OS and turn **Tedix credits** off. The page also
+**Settings → Providers** in Tedix OS and turn **Tedix credits** off. The page also
 lists your sources in the order they are tried, and you can move them up or
 down.
 [Providers](./providers.md) explains everything else on that page: your own
@@ -152,7 +152,7 @@ Tedix's estimate of their cost reaches it.
 ## Use your own Google Gemini key in chat
 
 Tedix has no Google account, so Gemini models run only on your organization's
-own Gemini API key. In **Settings > Providers**, choose **Add provider > Your
+own Gemini API key. In **Settings → Providers**, choose **Add provider → Your
 key**, pick **Google Gemini** and paste an API key from Google AI Studio.
 Saving sends one short test call through Tedix's AI Gateway on the cheapest
 Gemini model the key lists. When the test passes, that model joins your
@@ -165,7 +165,7 @@ workspace chat; tedis and Home cannot use them yet.
 
 An organization's own Amazon Bedrock, Azure OpenAI, Anthropic, OpenAI,
 Google Gemini or Workers AI key can also offer models that Tedix's chat model
-list does not have. On the key's card in **Settings > Providers**, add the model by its id,
+list does not have. On the key's card in **Settings → Providers**, add the model by its id,
 for example `us.amazon.nova-micro-v1:0` on a Bedrock key. It joins your
 organization's chat model list, and its calls run on your key. Chat's own
 model picker shows added Anthropic, OpenAI, Gemini and Bedrock models. A Bedrock model
@@ -207,7 +207,7 @@ model, or has reached its limit gets no credentials.
 
 OpenCode on a runner machine can also do coding Work on your organization's own
 Anthropic, OpenAI, Google Gemini or Azure OpenAI key. Turn on **Use for coding
-Work** for the key on **Settings > Providers**, then use a route or a Work model
+Work** for the key on **Settings → Providers**, then use a route or a Work model
 pin that names the key and one of its models, for example executor `opencode`
 with model `key/google/gemini-3.8-flash`. On an Azure OpenAI key the model is
 the name of a deployment on the key's resource. When the run is admitted, Tedix

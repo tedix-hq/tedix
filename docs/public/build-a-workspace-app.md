@@ -357,8 +357,8 @@ the card's type cell, then its action cell, wins, and anything else is
 | `label`       | Adds the label named in the action ("Label as Receipts"), creating it if needed                                                                                                              |
 | `unsubscribe` | Uses the sender's one-click unsubscribe when the mail offers it, then archives                                                                                                               |
 | `reply_draft` | Saves the card's draft as a reply draft in the same thread; it is never sent                                                                                                                 |
-| `bundle`      | Runs each tidy-up a housekeeping card lists ("3 tidy-ups: Unsubscribe (Weekly News); Label as Receipts (Shop)") on its own thread, mapped by these same rules; the rest become one Work item |
-| `work`        | Files a Tedix Work item in `run.workProjectId` with the card's context and links                                                                                                             |
+| `bundle`      | Runs each tidy-up a housekeeping card lists ("3 tidy-ups: Unsubscribe (Weekly News); Label as Receipts (Shop)") on its own thread, mapped by these same rules; the rest become one Work Item |
+| `work`        | Files a Tedix Work Item in `run.workProjectId` with the card's context and links                                                                                                             |
 
 Every kind except `work` changes the owner's mailbox, so it needs **Read +
 organise** on their account. Without it nothing runs and the card shows
@@ -1474,7 +1474,7 @@ view** opens the original feed or decision cards. Links to specific projects,
 days and filtered queues still open their standard view. Remove
 `presentationGadgetId` to restore the standard layout for everyone.
 
-Work item, project, request, run and receipt links remain direct. Office keeps
+Work Item, project, request, run and receipt links remain direct. Office keeps
 the personal request ledger and Support section. The existing Attention app
 can use `config: {"scope": "personal"}` to show personal session activity and
 request filing controls; omission keeps it scoped to its containing workspace.
