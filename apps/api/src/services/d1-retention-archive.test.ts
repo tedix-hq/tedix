@@ -48,10 +48,8 @@ import {
 	writeD1RetentionArchiveReceipt,
 } from "./d1-retention-archive-receipts";
 import { settleUnbilledGatewayCosts } from "../jobs/billing-metering";
-import {
-	archiveSettledOrgCallCosts,
-	runD1Retention,
-} from "./d1-retention-archive";
+import { runD1Retention } from "./d1-retention-archive";
+import { archiveSettledOrgCallCosts } from "./d1-retention-archive-chunks";
 import { readPlatformCallCostParitySnapshot } from "./platform-call-cost-parity";
 
 // Settlement must never reach the real Stripe client.

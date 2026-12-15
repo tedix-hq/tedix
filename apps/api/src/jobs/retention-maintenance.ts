@@ -28,7 +28,7 @@ import {
 	safeErrorClassification,
 	safeExceptionTopology,
 } from "../lib/safe-log-metadata";
-import { withOverloadBackoff } from "../services/d1-retention-archive";
+import { withOverloadBackoff } from "../services/d1-retention-archive-chunks";
 
 export interface WorkGraphStewardSummary {
 	orgs: number;

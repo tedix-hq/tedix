@@ -18,7 +18,7 @@
 		"deploy:production": "bun run types && wrangler deploy --env production --var GIT_SHA:${GIT_SHA:-${GITHUB_SHA:-unknown}} --var RELEASE_REPOSITORY:${RELEASE_REPOSITORY:-unconfigured} --var SHIP_RUN_ID:${SHIP_RUN_ID:-0} --message ${GIT_SHA:-${GITHUB_SHA:-unknown}}",
 		"tail": "wrangler tail",
 		"test": "bun run test:run",
-		"test:run": "bun run test:unit && bun run test:workerd",
+		"test:run": "bun scripts/test-run.ts",
 		"test:unit": "bun scripts/test-unit.ts",
 		"test:workerd": "vp test run --config vitest.workerd.config.ts",
 		"test:watch": "vp test",

@@ -47,7 +47,7 @@ import {
 	archiveChunk,
 	copyChunkToLogs,
 	withOverloadBackoff,
-} from "./d1-retention-archive";
+} from "./d1-retention-archive-chunks";
 import {
 	d1RetentionRowTraceReceiptKey,
 	writeD1RetentionRowTraceReceipt,

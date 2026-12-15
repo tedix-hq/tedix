@@ -13,7 +13,7 @@ import {
 import type { D1RetentionPolicyRow } from "@tedix/db/schema/d1-retention";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { resolveWorkerRevision } from "../lib/safe-log-metadata";
-import type { D1RetentionTableResult } from "../services/d1-retention-archive";
+import type { D1RetentionTableResult } from "../services/d1-retention-archive-backlog";
 
 type Policy = Parameters<typeof d1RetentionPolicyProblem>[0] & {
 	lastReport?: D1RetentionPolicyRow["lastReport"];

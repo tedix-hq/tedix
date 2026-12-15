@@ -206,7 +206,7 @@ export async function runBillingAndGatewayCostTick(
 					const { createDbQueryClient } =
 						await import("@tedix/db/query-client");
 					const { archiveSettledOrgCallCosts } =
-						await import("../services/d1-retention-archive");
+						await import("../services/d1-retention-archive-chunks");
 					const organizationId = archiveOrg;
 					Object.assign(
 						affected,
