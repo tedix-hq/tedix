@@ -18,7 +18,7 @@ import {
 	restoreDependencySeeds,
 	saveDependencySeeds,
 } from "./lane-dependency-seed";
-import { tedixConfigDir } from "./lane-retention";
+import { tedixConfigDir } from "./lane-retention-config";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import {

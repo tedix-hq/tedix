@@ -37,7 +37,8 @@ import {
 import { devinAvailability, devinModelCatalog } from "./devin-lane-thread";
 import { opencodeModelCatalog } from "./opencode-config";
 import { waitForLaneProcessIdentity } from "./lane-process-recovery";
-import { createRestorePoint, tedixConfigDir } from "./lane-retention";
+import { tedixConfigDir } from "./lane-retention-config";
+import { createRestorePoint } from "./lane-retention-restore";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
 import { machineAdmission } from "./scheduler-admission";

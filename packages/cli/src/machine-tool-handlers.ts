@@ -33,7 +33,8 @@ import {
 	readShipSurfaces,
 	shipReceiptsRepository,
 } from "./ship-plan";
-import { REGENERABLE_DIRECTORIES, runFolderStates } from "./lane-retention";
+import { REGENERABLE_DIRECTORIES } from "./lane-retention-config";
+import { runFolderStates } from "./lane-retention-runs";
 import { cleanStorage, readStorage } from "./storage";
 import { quickStorage } from "./storage-blocks";
 import { resolveCliApiUrl } from "./workspace-resolver";

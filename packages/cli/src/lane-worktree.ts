@@ -22,7 +22,7 @@ import { beginFileLock } from "./local-file-lock";
 import { runFolderSettled } from "./lane-run-guard";
 import { leaseMayBeLive } from "./lane-dispatch-skips";
 import { recycleDependencyFolders } from "./lane-dependency-seed";
-import { tedixConfigDir } from "./lane-retention";
+import { tedixConfigDir } from "./lane-retention-config";
 import {
 	type Receipt,
 	readLaneReceipts,
