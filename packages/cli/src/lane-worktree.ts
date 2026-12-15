@@ -995,12 +995,17 @@ export async function gitSucceeds(
 	}
 }
 
-function gitCommonDir(repo: string): Promise<string> {
-	return gitOutput(repo, [
+// Lock folders and stamps live here. A relative or empty answer would
+// otherwise resolve against the process folder, the user's home for a
+// runner, and leave `tedix-*-lock` folders there.
+export async function gitCommonDir(repo: string): Promise<string> {
+	const common = await gitOutput(repo, [
 		"rev-parse",
 		"--path-format=absolute",
 		"--git-common-dir",
 	]);
+	if (!common) throw new Error(`Git reported no common directory for ${repo}`);
+	return resolve(repo, common);
 }
 
 const LOCK_HOLDER_FILE = "holder";

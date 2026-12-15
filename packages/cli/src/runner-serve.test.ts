@@ -31,6 +31,7 @@ import {
 } from "./lane-landing";
 import {
 	cleanupLaneWorktree,
+	gitCommonDir,
 	provisionLaneWorktree,
 	refreshRetainedLaneWorktree,
 } from "./lane-worktree";
@@ -2202,6 +2203,32 @@ it("reuses a prepared checkout with the dispatcher's lock", async () => {
 		"locked Tedix dispatcher checkout:",
 	);
 }, 30_000);
+
+it("places lane locks in the source's Git folder even when Git answers with a relative path", async () => {
+	const { root, repo } = gitFixture();
+	const bin = join(root, "bin");
+	mkdirSync(bin);
+	writeFileSync(join(bin, "git"), '#!/bin/sh\necho "${GIT_STUB_ANSWER}"\n', {
+		mode: 0o755,
+	});
+	const previous = {
+		path: process.env.PATH,
+		answer: process.env.GIT_STUB_ANSWER,
+	};
+	process.env.PATH = `${bin}:${previous.path}`;
+	try {
+		process.env.GIT_STUB_ANSWER = ".git";
+		expect(await gitCommonDir(repo)).toBe(join(repo, ".git"));
+		process.env.GIT_STUB_ANSWER = ".";
+		expect(await gitCommonDir(repo)).toBe(repo);
+		process.env.GIT_STUB_ANSWER = "";
+		await expect(gitCommonDir(repo)).rejects.toThrow("no common directory");
+	} finally {
+		process.env.PATH = previous.path;
+		if (previous.answer === undefined) delete process.env.GIT_STUB_ANSWER;
+		else process.env.GIT_STUB_ANSWER = previous.answer;
+	}
+});
 
 it("reuses a recent origin/main when the refresh fetch fails", async () => {
 	const { root, repo, git } = gitFixture();
