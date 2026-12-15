@@ -89,7 +89,8 @@ function errorMessage(error: unknown): string {
 	}
 }
 
-function billingPolicyDenialCode(
+/** The billing-policy denial code of a refused inference, or null. */
+export function billingPolicyDenialCode(
 	error: unknown,
 ): BillingPolicyDenialCode | null {
 	if (

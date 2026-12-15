@@ -1,5 +1,9 @@
 import type { ContextSegmentId } from "@tedix/context-core/context-catalog";
-import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import {
+	type ExceptionTopology,
+	exceptionTopology,
+} from "@tedix/worker-kit/exception-topology";
+import { billingPolicyDenialCode } from "./billing-reservation-client";
 import { runtimeFailureClasses } from "./runtime-failure-log";
 
 type ContextFailureEvent =
@@ -48,9 +52,17 @@ export function logTediContextFailure(
 		component: "tedi-runtime-context",
 		event,
 		...fields,
-		exception: exceptionTopology(error),
+		exception: contextExceptionTopology(error),
 		...runtimeFailureClasses(error),
 	});
+}
+
+/** A billing refusal is named; it may arrive as a plain Error over DO RPC. */
+function contextExceptionTopology(error: unknown): ExceptionTopology {
+	const topology = exceptionTopology(error);
+	return billingPolicyDenialCode(error)
+		? { ...topology, type: "BillingAdmissionError" }
+		: topology;
 }
 
 /** Source and operation are fixed code-owned labels, never tenant values. */

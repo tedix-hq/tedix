@@ -4,7 +4,14 @@ import {
 	adaptiveLearningModeForTurn,
 } from "./adaptive-learning";
 import type { ArtifactsPushReceipt } from "./artifacts-git";
-import { type BrainDigest, compileBrainDigest } from "./brain/brain-digest";
+import {
+	BRAIN_DIGEST_BILLING_DEFERRAL_KEY,
+	type BrainDigest,
+	type BrainDigestBillingDeferral,
+	brainDigestBillingDeferral,
+	compileBrainDigest,
+	isBrainDigestDeferred,
+} from "./brain/brain-digest";
 import { auditRationaleCorpus } from "./brain/corpus-audit";
 import type { BridgeTurnInput, RecentTurn } from "./bridge-turn-input";
 import { logTediSourceFailure } from "./context-failure-log";
@@ -82,7 +89,8 @@ export async function onAuditCorpus(
  * upstream cannot wedge the DO alarm. Returns `null` until the corpus has 3+
  * facts, so young tedis simply get no digest (the addendum stays empty).
  * Failures propagate to the owning maintenance operation; the prior cached
- * digest stays active.
+ * digest stays active. A billing refusal instead defers later compiles until
+ * the next budget period or an admitted observer call after a turn.
  */
 export async function onCompileBrainDigest(
 	this: RuntimeMemoryHost,
@@ -91,6 +99,17 @@ export async function onCompileBrainDigest(
 	if (typeof admittedRunId !== "string" || !admittedRunId.trim())
 		throw new Error("Maintenance compilation requires its original run ID");
 	await this.runtimeAdmission()?.assertAcceptedTurn({ runId: admittedRunId });
+	const resultKey = `memory:maintenance:result:${admittedRunId}`;
+	const deferral = this.ctx.storage.kv.get<BrainDigestBillingDeferral>(
+		BRAIN_DIGEST_BILLING_DEFERRAL_KEY,
+	);
+	if (isBrainDigestDeferred(deferral, Date.now())) {
+		this.ctx.storage.kv.put(resultKey, {
+			task: "isolate-brain-digest",
+			deferred: "billing_policy_denied",
+		});
+		return;
+	}
 	await this.ensureIdentity();
 	const nativePlatform = await this.getPlatformClient();
 	const platform =
@@ -101,24 +120,36 @@ export async function onCompileBrainDigest(
 		this.brainDigest ?? (await this.getBrainDigestStore().load());
 	const controller = new AbortController();
 	let timeout: ReturnType<typeof setTimeout> | undefined;
-	const digest = await Promise.race([
-		compileBrainDigest(platform, {
-			llm,
-			model: this.env.AZURE_OBSERVER_DEPLOYMENT,
-			previousDigest,
-			signal: controller.signal,
-		}),
-		new Promise<BrainDigest | null>((_, reject) => {
-			timeout = setTimeout(() => {
-				controller.abort();
-				reject(new Error("compileBrainDigest timed out"));
-			}, 60_000);
-		}),
-	]).finally(() => {
+	let digest: BrainDigest | null;
+	try {
+		digest = await Promise.race([
+			compileBrainDigest(platform, {
+				llm,
+				model: this.env.AZURE_OBSERVER_DEPLOYMENT,
+				previousDigest,
+				signal: controller.signal,
+			}),
+			new Promise<BrainDigest | null>((_, reject) => {
+				timeout = setTimeout(() => {
+					controller.abort();
+					reject(new Error("compileBrainDigest timed out"));
+				}, 60_000);
+			}),
+		]);
+	} catch (err) {
+		const billingDeferral = brainDigestBillingDeferral(err, Date.now());
+		if (!billingDeferral) throw err;
+		this.ctx.storage.kv.put(BRAIN_DIGEST_BILLING_DEFERRAL_KEY, billingDeferral);
+		this.ctx.storage.kv.put(resultKey, {
+			task: "isolate-brain-digest",
+			deferred: "billing_policy_denied",
+		});
+		return;
+	} finally {
 		if (timeout) clearTimeout(timeout);
-	});
+	}
 	if (!digest) {
-		this.ctx.storage.kv.put(`memory:maintenance:result:${admittedRunId}`, {
+		this.ctx.storage.kv.put(resultKey, {
 			task: "isolate-brain-digest",
 			empty: true,
 		});
@@ -126,7 +157,7 @@ export async function onCompileBrainDigest(
 	}
 	await this.runtimeAdmission()?.assertAcceptedTurn({ runId: admittedRunId });
 	await this.getBrainDigestStore().save(digest);
-	this.ctx.storage.kv.put(`memory:maintenance:result:${admittedRunId}`, {
+	this.ctx.storage.kv.put(resultKey, {
 		task: "isolate-brain-digest",
 		compiledAt: digest.compiledAt,
 	});

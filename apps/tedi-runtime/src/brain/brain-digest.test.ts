@@ -1,6 +1,12 @@
 // Digests preserve omitted facts and domain names stored before domain IDs.
 import { describe, expect, it } from "bun:test";
-import { compileBrainDigest } from "./brain-digest.js";
+import { BillingAdmissionError } from "../billing-reservation-client.js";
+import { logTediSourceFailure } from "../context-failure-log.js";
+import {
+	brainDigestBillingDeferral,
+	compileBrainDigest,
+	isBrainDigestDeferred,
+} from "./brain-digest.js";
 import type { LlmClient } from "./llm-client.js";
 import type { PlatformClient } from "./platform-client.js";
 
@@ -170,6 +176,70 @@ describe("coverage guarantee (defect 1 — silent fact drop)", () => {
 					errorName: "Error",
 				}),
 			],
+		]);
+	});
+
+	it("warns once with billing_policy_denied and propagates when billing refuses inference", async () => {
+		const platform = makePlatform(allFacts);
+		const refusal = new BillingAdmissionError(
+			"monthly_credit_limit_reached",
+			"Inference blocked by billing policy: monthly_credit_limit_reached",
+		);
+		const llm: LlmClient = {
+			chat: async () => {
+				throw refusal;
+			},
+		};
+		const errors: unknown[] = [];
+		const warnings: unknown[] = [];
+		const originalError = console.error;
+		const originalWarn = console.warn;
+		console.error = (...args: unknown[]) => errors.push(args);
+		console.warn = (...args: unknown[]) => warnings.push(args);
+		try {
+			await expect(
+				compileBrainDigest(platform, { llm, model: "obs-mini" }),
+			).rejects.toBe(refusal);
+		} finally {
+			console.error = originalError;
+			console.warn = originalWarn;
+		}
+		expect(errors).toEqual([]);
+		expect(warnings).toEqual([
+			[
+				"[brain-bridge] Brain digest refused by billing",
+				expect.objectContaining({
+					reason: "billing_policy_denied",
+					billingCode: "monthly_credit_limit_reached",
+				}),
+			],
+		]);
+		const nowMs = Date.UTC(2026, 11, 15, 16, 10);
+		const deferral = brainDigestBillingDeferral(refusal, nowMs);
+		expect(deferral?.retryAtMs).toBe(Date.UTC(2027, 0, 1));
+		expect(isBrainDigestDeferred(deferral!, nowMs)).toBe(true);
+		expect(isBrainDigestDeferred(deferral!, Date.UTC(2027, 0, 1))).toBe(false);
+	});
+
+	it("names a billing refusal in tedi.context.source_failed", () => {
+		// DO RPC can deliver the refusal as a plain Error with its stable message.
+		const refusal = new Error(
+			"Inference blocked by billing policy: monthly_credit_limit_reached",
+		);
+		const logged: unknown[] = [];
+		const original = console.warn;
+		console.warn = (entry: unknown) => logged.push(entry);
+		try {
+			logTediSourceFailure("brain_bridge", "query", refusal);
+		} finally {
+			console.warn = original;
+		}
+		expect(logged).toEqual([
+			expect.objectContaining({
+				event: "tedi.context.source_failed",
+				source: "brain_bridge",
+				exception: { type: "BillingAdmissionError" },
+			}),
 		]);
 	});
 

@@ -15,6 +15,10 @@
  */
 
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import {
+	BILLING_POLICY_DENIED_STOP_REASON,
+	billingPolicyDenialCode,
+} from "../billing-reservation-client.js";
 import type { LlmClient } from "./llm-client.js";
 import type { PlatformClient } from "./platform-client.js";
 
@@ -45,6 +49,39 @@ const MAX_PARALLEL_MEMORY_SEARCHES = 2;
  * 10 s deadline failed whenever the provider ran slightly slower.
  */
 export const BRAIN_DIGEST_INFERENCE_TIMEOUT_MS = 45_000;
+
+/** DO KV key holding a billing deferral of the digest compile. */
+export const BRAIN_DIGEST_BILLING_DEFERRAL_KEY =
+	"memory:brain-digest:billing-deferral";
+
+/**
+ * A digest compile refused by billing waits for the next monthly budget
+ * period, or until a later model call is admitted and clears this record.
+ */
+export interface BrainDigestBillingDeferral {
+	billingCode: string;
+	retryAtMs: number;
+}
+
+export function brainDigestBillingDeferral(
+	error: unknown,
+	nowMs: number,
+): BrainDigestBillingDeferral | null {
+	const billingCode = billingPolicyDenialCode(error);
+	if (!billingCode) return null;
+	const now = new Date(nowMs);
+	return {
+		billingCode,
+		retryAtMs: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+	};
+}
+
+export function isBrainDigestDeferred(
+	deferral: BrainDigestBillingDeferral | undefined,
+	nowMs: number,
+): boolean {
+	return typeof deferral?.retryAtMs === "number" && nowMs < deferral.retryAtMs;
+}
 
 export interface CompileBrainDigestOptions {
 	/** LLM client used to distill the grouped facts into a reference digest. */
@@ -83,7 +120,8 @@ async function mapWithConcurrency<T, R>(
  * them by domain, and distills them into a reference digest via the injected
  * `LlmClient`. Returns `null` when there are too few facts (<3) so young tedis
  * are unaffected, or falls back to a deterministic non-LLM digest if the LLM
- * call yields nothing. No side effects — callers persist/cache as needed.
+ * call yields nothing. A billing refusal propagates so the caller can defer
+ * and keep its prior digest. No side effects — callers persist/cache as needed.
  */
 export async function compileBrainDigest(
 	platform: Pick<PlatformClient, "getDomains" | "memorySearch">,
@@ -350,6 +388,18 @@ async function llmDigest(
 		if (!content || content.length < 50) return null;
 		return content;
 	} catch (err) {
+		const billingCode = billingPolicyDenialCode(err);
+		if (billingCode) {
+			// Credits are used up, not a provider outage: the caller defers the
+			// digest and keeps the prior one, so this is a single warning.
+			console.warn("[brain-bridge] Brain digest refused by billing", {
+				model: options.model,
+				reason: BILLING_POLICY_DENIED_STOP_REASON,
+				billingCode,
+				elapsedMs: Date.now() - startedAt,
+			});
+			throw err;
+		}
 		console.error("[brain-bridge] Brain digest LLM error", {
 			model: options.model,
 			reason: timedOut

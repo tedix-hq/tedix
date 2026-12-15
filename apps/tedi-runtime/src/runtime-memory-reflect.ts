@@ -10,6 +10,7 @@ import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import { adaptiveLearningModeForTurn } from "./adaptive-learning";
 import { recordTurnSummaryArtifact } from "./artifact-recorder";
+import { BRAIN_DIGEST_BILLING_DEFERRAL_KEY } from "./brain/brain-digest";
 import { bridgeObservations } from "./brain/bridge";
 import { runCrystallization } from "./brain/crystallizer";
 import type { HttpPlatformClient } from "./brain/platform-client";
@@ -176,6 +177,8 @@ export async function runBridgeTurnInner(
 			const cleaned = stripCodeFences(raw);
 			parsed = parseObserverResult(cleaned);
 			telemetry.observer.status = "completed";
+			// Billing admitted this turn's model call, so the digest may run again.
+			this.ctx.storage.kv.delete(BRAIN_DIGEST_BILLING_DEFERRAL_KEY);
 		} catch (err) {
 			if (this.runtimeAdmission()) throw err;
 			telemetry.observer.status = "failed";
