@@ -307,6 +307,42 @@ Preserve the Home run inspection and event snapshot.
 safe escalation path below when the documented connection or tedi checks do
 not resolve it.
 
+## Credits run out
+
+### `This month's Tedix credits are used up. An admin can buy a top-up or turn on pay-as-you-go. (monthly_credit_limit_reached)`
+
+**Cause:** Your organization has used this month's included credits and its
+pack credits, and pay-as-you-go is off or has reached its monthly cap. See
+[What happens when credits run out](./credits-and-billing.md#what-happens-when-credits-run-out).
+
+**What stops:** New work that uses Tedix credits. Every Code Mode call from an
+agent, plugin or the CLI is refused with this message, even a small one such
+as `discover.search`. Tedi turns stop too: in chat the tedi answers "I couldn't
+complete that turn" with the same message, and other tedi runs stop at their
+next model call. Retrying does not help until credits are available again.
+
+**What still works:** You can still sign in and open Tedix OS, including
+**Billing**, to see usage and fix the limit.
+
+**Who can act:** An organization owner or admin, in **Billing** in Tedix OS.
+Members, tedis and agents cannot lift the limit themselves. An owner or admin
+can:
+
+- [buy a credit pack](./credits-and-billing.md#buy-credit-packs), which takes
+  effect right away, or
+- [turn on pay-as-you-go](./credits-and-billing.md#pay-as-you-go-with-a-monthly-cap)
+  with a monthly cap, or raise the cap if it was reached.
+
+Otherwise the included credits renew at the start of the next billing month.
+A message that names `tedi_monthly_credit_cap_reached` or
+`member_monthly_credit_cap_reached` is a different limit: an admin set a cap
+for that tedi or member, which [Caps for each tedi and
+member](./credits-and-billing.md#caps-for-each-tedi-and-member) explains.
+
+**Verify:** Under **Monthly credit usage** at the top of **Billing**, credits are
+available again. Then repeat the call that failed; it should no longer return
+`monthly_credit_limit_reached`.
+
 <a id="check-worker-permissions"></a>
 
 ## Check tedi permissions
