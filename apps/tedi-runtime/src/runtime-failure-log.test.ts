@@ -66,6 +66,20 @@ try {
 		},
 	]);
 
+	logTediRuntimeFailure(
+		"tedi.runtime.agent_error",
+		new Error("Compaction already dispatched; reconciliation required"),
+	);
+	assert.deepEqual(warnings.pop(), [
+		{
+			component: "tedi-runtime",
+			event: "tedi.runtime.agent_error",
+			errorName: "Error",
+			messageClass: ["Compaction already dispatched; reconciliation required"],
+			exception: { type: "Error" },
+		},
+	]);
+
 	logTediConversationTurnFailure(
 		new Error(`${privateText}: context_length_exceeded`, {
 			cause: new Error(`no such column: ${privateText}`),
