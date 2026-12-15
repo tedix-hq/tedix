@@ -358,7 +358,7 @@ vi.mock("@/components/workspace-chat", () => ({
 	},
 }));
 
-vi.mock("@/components/apps-page", () => ({
+vi.mock("@/components/apps-connections-panel", () => ({
 	ConnectionsPanel: ({ contextNote }: { contextNote?: string }) => (
 		<div data-connections-panel>{contextNote}</div>
 	),

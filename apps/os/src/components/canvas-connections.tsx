@@ -11,7 +11,8 @@ import type {
 } from "@/lib/canvas-search";
 
 const ConnectionsPanel = lazy(async () => ({
-	default: (await import("@/components/apps-page")).ConnectionsPanel,
+	default: (await import("@/components/apps-connections-panel"))
+		.ConnectionsPanel,
 }));
 const WorkspaceResourcesPanel = lazy(async () => ({
 	default: (await import("@/components/workspace-resources-panel"))
