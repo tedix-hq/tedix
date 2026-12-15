@@ -56,7 +56,11 @@ export function TediLearning({ tediId }: { tediId: string }) {
 					{report?.windowDays ?? 30} days.
 				</SectionDescription>
 			</SectionHeading>
-			{query.isPending && <Text role="label">Loading learning curves…</Text>}
+			{query.isPending && (
+				<div role="status">
+					<Text role="label">Loading learning curves…</Text>
+				</div>
+			)}
 			{query.isError && (
 				<LoadError
 					title="Learning curves could not be loaded"
