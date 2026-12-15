@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { LoadingArea } from "@/components/loading-area";
 import { Collection, SettingsSection } from "@/components/kumo/page";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
 import { Text } from "@/components/kumo/text";
@@ -69,6 +70,7 @@ export function TediConnectionsSection({
 		},
 	});
 
+	const loading = providers.isPending || connections.isPending;
 	const apiKeyProviders = (providers.data?.data ?? []).filter(
 		(provider) => provider.connectionType === "api_key",
 	);
@@ -123,112 +125,120 @@ export function TediConnectionsSection({
 			{!canManage ? (
 				<Alert>Adding an API key requires the Update tedis permission.</Alert>
 			) : null}
-			<Collection aria-label="API key providers">
-				{apiKeyProviders.map((provider) => {
-					const status = statusByApp.get(provider.appId);
-					const open = openAppId === provider.appId;
-					const inputFields = provider.credentialProfile?.inputFields ?? [];
-					return (
-						<SettingsRecordRow
-							key={provider.appId}
-							title={provider.name}
-							description={
-								open ? (
-									<form
-										className="space-y-2 pt-2"
-										onSubmit={(event) => {
-											event.preventDefault();
-											if (ready(provider) && !save.isPending) submit(provider);
-										}}
-									>
-										{(inputFields.length > 0
-											? inputFields
-											: [
-													{
-														name: "apiKey",
-														label: "API key",
-														type: "password" as const,
-														placeholder: "Enter your API key...",
-													},
-												]
-										).map((f) => (
-											<div key={f.name} className="space-y-1">
-												<Text as="p" role="body" tone="secondary">
-													{f.label}
-												</Text>
-												<SensitiveInput
-													aria-label={`${provider.name} ${f.label}`}
-													placeholder={f.placeholder}
-													value={fields[f.name] ?? ""}
-													onValueChange={(value: string) =>
-														setFields((prev) => ({ ...prev, [f.name]: value }))
-													}
-													autoComplete="off"
-												/>
-											</div>
-										))}
-										<div className="flex gap-2">
-											<Button
-												type="submit"
-												loading={save.isPending}
-												disabled={!ready(provider) || save.isPending}
-											>
-												Save key
-											</Button>
-											<Button
-												type="button"
-												variant="ghost"
-												disabled={save.isPending}
-												onClick={() => {
-													setFields({});
-													setOpenAppId(null);
-												}}
-											>
-												Cancel
-											</Button>
-										</div>
-									</form>
-								) : (
-									(provider.description ?? undefined)
-								)
-							}
-							trailing={
-								<div className="flex items-center gap-2">
-									{status === "connected" ? (
-										<Badge variant="success">Connected</Badge>
-									) : status ? (
-										<Badge variant="warning">Reconnect needed</Badge>
-									) : (
-										<Badge variant="neutral">Not connected</Badge>
-									)}
-									{status && canManage && !open ? (
-										<Button
-											variant="secondary"
-											size="sm"
-											onClick={() => setDisconnectTarget(provider)}
-										>
-											Disconnect
-										</Button>
-									) : null}
-									{!open ? (
-										<Button
-											variant="secondary"
-											size="sm"
-											disabled={!canManage}
-											onClick={() => {
-												setFields({});
-												setOpenAppId(provider.appId);
+			{loading ? (
+				<LoadingArea label="Loading connections" />
+			) : (
+				<Collection aria-label="API key providers">
+					{apiKeyProviders.map((provider) => {
+						const status = statusByApp.get(provider.appId);
+						const open = openAppId === provider.appId;
+						const inputFields = provider.credentialProfile?.inputFields ?? [];
+						return (
+							<SettingsRecordRow
+								key={provider.appId}
+								title={provider.name}
+								description={
+									open ? (
+										<form
+											className="space-y-2 pt-2"
+											onSubmit={(event) => {
+												event.preventDefault();
+												if (ready(provider) && !save.isPending)
+													submit(provider);
 											}}
 										>
-											Add API key
-										</Button>
-									) : null}
-								</div>
-							}
-						/>
-					);
-				})}
-			</Collection>
+											{(inputFields.length > 0
+												? inputFields
+												: [
+														{
+															name: "apiKey",
+															label: "API key",
+															type: "password" as const,
+															placeholder: "Enter your API key...",
+														},
+													]
+											).map((f) => (
+												<div key={f.name} className="space-y-1">
+													<Text as="p" role="body" tone="secondary">
+														{f.label}
+													</Text>
+													<SensitiveInput
+														aria-label={`${provider.name} ${f.label}`}
+														placeholder={f.placeholder}
+														value={fields[f.name] ?? ""}
+														onValueChange={(value: string) =>
+															setFields((prev) => ({
+																...prev,
+																[f.name]: value,
+															}))
+														}
+														autoComplete="off"
+													/>
+												</div>
+											))}
+											<div className="flex gap-2">
+												<Button
+													type="submit"
+													loading={save.isPending}
+													disabled={!ready(provider) || save.isPending}
+												>
+													Save key
+												</Button>
+												<Button
+													type="button"
+													variant="ghost"
+													disabled={save.isPending}
+													onClick={() => {
+														setFields({});
+														setOpenAppId(null);
+													}}
+												>
+													Cancel
+												</Button>
+											</div>
+										</form>
+									) : (
+										(provider.description ?? undefined)
+									)
+								}
+								trailing={
+									<div className="flex items-center gap-2">
+										{status === "connected" ? (
+											<Badge variant="success">Connected</Badge>
+										) : status ? (
+											<Badge variant="warning">Reconnect needed</Badge>
+										) : (
+											<Badge variant="neutral">Not connected</Badge>
+										)}
+										{status && canManage && !open ? (
+											<Button
+												variant="secondary"
+												size="sm"
+												onClick={() => setDisconnectTarget(provider)}
+											>
+												Disconnect
+											</Button>
+										) : null}
+										{!open ? (
+											<Button
+												variant="secondary"
+												size="sm"
+												disabled={!canManage}
+												onClick={() => {
+													setFields({});
+													setOpenAppId(provider.appId);
+												}}
+											>
+												Add API key
+											</Button>
+										) : null}
+									</div>
+								}
+							/>
+						);
+					})}
+				</Collection>
+			)}
 			<ConfirmDialog
 				open={disconnectTarget !== null}
 				onOpenChange={(next) => {
