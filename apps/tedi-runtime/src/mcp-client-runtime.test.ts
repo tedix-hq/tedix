@@ -206,3 +206,59 @@ await invocationRuntime.executeTool(
 	{ resultAudience: "machine" },
 );
 assert.deepEqual(forwarded.at(-1), { resultAudience: "machine" });
+
+// A failed listServers read on a fresh runtime falls back to the last good list.
+const storedServers = new Map<string, unknown>();
+const serverListStore = {
+	get: async (key: string) => storedServers.get(key),
+	put: async (key: string, value: unknown) => {
+		storedServers.set(key, value);
+	},
+} as unknown as Pick<DurableObjectStorage, "get" | "put">;
+let listServersStatus = 200;
+const listServersEnv = {
+	API_URL: "https://api.tedix.dev",
+	API_SERVICE: {
+		fetch: async () =>
+			listServersStatus === 200
+				? Response.json({
+						json: {
+							servers: [
+								{ serverId: "docs", url: "https://docs.mcp.tedix.dev/mcp" },
+							],
+						},
+					})
+				: Response.json(
+						{ json: { code: "SERVICE_UNAVAILABLE", message: "retry" } },
+						{ status: listServersStatus },
+					),
+	},
+} as unknown as Cloudflare.Env;
+type ServerListReader = { fetchAssignedServers(): Promise<unknown> };
+const listRuntime = (store?: typeof serverListStore) =>
+	new AgentMcpRuntime(
+		listServersEnv,
+		"tedi",
+		"org",
+		undefined,
+		undefined,
+		undefined,
+		store,
+	) as unknown as ServerListReader;
+const docsServer = [
+	{
+		serverId: "docs",
+		url: "https://docs.mcp.tedix.dev/mcp",
+		transport: "streamable-http",
+	},
+];
+assert.deepEqual(
+	await listRuntime(serverListStore).fetchAssignedServers(),
+	docsServer,
+);
+listServersStatus = 503;
+assert.deepEqual(
+	await listRuntime(serverListStore).fetchAssignedServers(),
+	docsServer,
+);
+await assert.rejects(listRuntime().fetchAssignedServers());

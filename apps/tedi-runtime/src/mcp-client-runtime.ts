@@ -27,6 +27,7 @@ import type { DurableCodeWorkspace } from "./durable-codemode";
  * un-synced and the turn proceeds (tools self-heal on the next access).
  */
 const MCP_CREDENTIAL_FETCH_TIMEOUT_MS = 10_000;
+const LAST_GOOD_SERVERS_KEY = "mcp:last-good-servers";
 
 /**
  * Interactive MCP calls can cross the aggregate gateway, credential resolver,
@@ -189,6 +190,11 @@ export class AgentMcpRuntime {
 			homeRunId: string;
 			workItemId: string;
 		},
+		/** Durable copy of the last successful listServers answer. */
+		private readonly serverListStore?: Pick<
+			DurableObjectStorage,
+			"get" | "put"
+		>,
 	) {
 		this.core = new TedixMcpRuntime({
 			onDiscoveryCacheEvent: (event) =>
@@ -439,22 +445,43 @@ export class AgentMcpRuntime {
 	}
 
 	private async fetchAssignedServers(): Promise<AssignedMcpServer[]> {
-		const data = await callMcpCredentialApi<{
+		let data: {
 			servers?: Array<{ serverId: string; url: string; transport?: string }>;
-		}>({
-			apiUrl: this.env.API_URL,
-			path: "mcpCredentials/listServers",
-			tediId: this.tediId,
-			organizationId: this.orgId,
-			body: { tediId: this.tediId },
-			fetch: serviceBindingFetch(this.env.API_SERVICE),
-			signal: AbortSignal.timeout(MCP_CREDENTIAL_FETCH_TIMEOUT_MS),
-		});
-		return (data.servers ?? []).map((server) => ({
+		};
+		try {
+			data = await callMcpCredentialApi({
+				apiUrl: this.env.API_URL,
+				path: "mcpCredentials/listServers",
+				tediId: this.tediId,
+				organizationId: this.orgId,
+				body: { tediId: this.tediId },
+				fetch: serviceBindingFetch(this.env.API_SERVICE),
+				signal: AbortSignal.timeout(MCP_CREDENTIAL_FETCH_TIMEOUT_MS),
+			});
+		} catch (error) {
+			// One failed read (a 503 while apps/api waits on Postgres) must not
+			// strand a freshly started tedi tool-less. The list only names
+			// servers: resolve() still checks each assignment before any bearer
+			// is minted, so a revoked server stays unreachable.
+			const lastGood = await this.serverListStore
+				?.get<AssignedMcpServer[]>(LAST_GOOD_SERVERS_KEY)
+				.catch(() => undefined);
+			if (!lastGood?.length) throw error;
+			console.warn(
+				"[isolate-mcp] listServers failed; using last good server list",
+				{ serverCount: lastGood.length },
+			);
+			return lastGood;
+		}
+		const servers = (data.servers ?? []).map((server) => ({
 			serverId: server.serverId,
 			url: server.url,
-			transport: "streamable-http",
+			transport: "streamable-http" as const,
 		}));
+		await this.serverListStore
+			?.put(LAST_GOOD_SERVERS_KEY, servers)
+			.catch(() => {});
+		return servers;
 	}
 
 	private async resolveConnectionCredentials(

@@ -179,6 +179,8 @@ export const runtimeToolAuthority = {
 			(conversationId) =>
 				this.computerWorkspace({ kind: "conversation", key: conversationId })
 					.workspace,
+			undefined,
+			this.ctx.storage,
 		);
 		if (skipInitialSync) return (this.mcpRuntime = runtime);
 		// A failed first sync must NOT strand the turn tool-less. Cache the runtime
