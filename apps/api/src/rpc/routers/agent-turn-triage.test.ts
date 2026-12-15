@@ -813,9 +813,66 @@ it("keeps routes without computer use out of the draw, even on the same tool", a
 });
 
 it.each([
-	["claude-code", "anthropic", "codex"],
-	["codex", "openai", "claude-code"],
+	["Clef", undefined],
+	["Jev", "typesafe/jev"],
 ] as const)(
+	"returns at once when the %s judgment is refused or never answers",
+	async (decider, model) => {
+		const { context } = routingSetup();
+		await context.db.insert(organizations).values({
+			id: ORG_1,
+			name: "Fictional routing tenant",
+			slug: "example-routing",
+		});
+		const judge = vi.mocked(executeJevJudgment).mockClear();
+		const choose = () =>
+			client(context).chooseTool({
+				title: "Implement an example",
+				workKind: "coding",
+				model,
+				tools: [
+					threadTool([
+						{ model: "codex/example", options: { reasoningEffort: "low" } },
+						{ model: "claudeAgent/frontier", options: { effort: "high" } },
+					]),
+				],
+			});
+		judge.mockImplementationOnce(async (input) => {
+			input.onUnavailable?.("billing_monthly_credit_limit_reached");
+			return null;
+		});
+		let started = Date.now();
+		const refused = await choose();
+		expect(Date.now() - started).toBeLessThan(1_000);
+		// A stalled billing admission never reaches the model's own timeout.
+		judge.mockImplementationOnce(() => new Promise(() => {}));
+		started = Date.now();
+		const stalled = await choose();
+		expect(Date.now() - started).toBeLessThan(3_000);
+		expect(judge).toHaveBeenCalledTimes(2);
+		if (decider === "Clef") {
+			for (const result of [refused, stalled])
+				expect(result).toMatchObject({
+					status: "ok",
+					decider,
+					chosenKey: result.scoring?.chosen,
+				});
+			expect(refused.reason).toContain(
+				"Clef unavailable (billing monthly credit limit reached",
+			);
+			expect(stalled.reason).toContain("Clef unavailable (request timed out");
+		} else {
+			expect(refused).toMatchObject({ status: "unavailable", decider });
+			expect(stalled).toMatchObject({
+				status: "unavailable",
+				decider,
+				reason: "Jev did not answer in time.",
+			});
+		}
+	},
+);
+
+it.each([["codex", "openai", "claude-code"]] as const)(
 	"paces direct %s when its provider reports failures but no quota",
 	async (executor, provider, alternative) => {
 		const { context } = routingSetup();
