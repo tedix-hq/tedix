@@ -24,6 +24,7 @@ import {
 	startLaunchAgentReload,
 	uninstall,
 } from "./supervise-launch-agent";
+import { readRunnersPause } from "./runners-pause";
 import { parseLogsArgs, runLogs } from "./supervise-logs";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import { RunnerDuties, hasRetainedRunners } from "./supervise-runners";
@@ -234,12 +235,27 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		// Runners are checked on their own clock: a slow question or lead pass
 		// must not delay restarting a hung runner.
 		let policyRefresh: Promise<void> | undefined;
+		const paused = () => Boolean(readRunnersPause(configDir(env)));
+		let pauseLogged = false;
 		const checkRunners = async () => {
 			try {
 				if (reloadDeadline !== undefined) return tryReload();
 				if (managed && !observedUpgrade && (await installedVersion()))
 					return requestReload();
 				if (stopped || reloadDeadline !== undefined) return;
+				// Paused by the person: no runner runs, the read-only machine tools do.
+				if (paused()) {
+					if (!pauseLogged)
+						supervisorLog(
+							env,
+							"runners: paused by the person; stopping runners",
+						);
+					pauseLogged = true;
+					runners?.stop();
+					machineTools?.tick();
+					return;
+				}
+				pauseLogged = false;
 				policyRefresh ??= runners
 					?.refreshPolicies()
 					.catch((error) =>
@@ -304,7 +320,7 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		process.once("SIGINT", stop);
 		while (!stopped) {
 			// A question pass can take minutes; a stop does not wait for it.
-			await Promise.race([hostAgent.tick(), halted]);
+			if (!paused()) await Promise.race([hostAgent.tick(), halted]);
 			for (
 				let waited = 0;
 				waited < HOST_AGENT_INTERVAL_MS && !stopped;

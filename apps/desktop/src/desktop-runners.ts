@@ -107,10 +107,10 @@ export function createDesktopRunners({
 		await refresh();
 	}
 
-	/** The runners start when none run, unless the person paused them. */
+	/** The runners start when none run; a pause the person made stays. */
 	async function startRunnersIfStopped(): Promise<void> {
-		if (runnersPaused() || runnersRunning()) return;
-		const result = await startRunners();
+		if (runnersRunning()) return;
+		const result = await startRunners({ keepPaused: runnersPaused() });
 		if (!result.ok) log(`runners: not started (${lastLine(result.output)})`);
 	}
 
@@ -155,9 +155,8 @@ export function createDesktopRunners({
 		}
 		const status = await panel.loadedStatus();
 		if (!tookOver && status.runners.length === 0) return;
-		// Paused by the person: they stay stopped until Resume.
-		if (runnersPaused()) return;
-		const result = await startRunners();
+		// Paused by the person: the runners stay stopped until Resume.
+		const result = await startRunners({ keepPaused: runnersPaused() });
 		if (!result.ok) log(`runners: not started (${lastLine(result.output)})`);
 		await refresh();
 	}

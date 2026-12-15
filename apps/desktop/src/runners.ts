@@ -66,10 +66,22 @@ function alive(pid: number): boolean {
 
 /**
  * There while the person has paused the runners, so that opening the app
- * again leaves them stopped. Any start the person asks for removes it.
+ * again leaves them stopped. It holds the time of the pause, and sits in the
+ * CLI's folder because the supervisor reads it too: it keeps no runner
+ * running while it is there, and the machine tools say so. Any start the
+ * person asks for removes it.
  */
-const pausedFile = () => join(app.getPath("userData"), "runners-paused");
-export const runnersPaused = () => existsSync(pausedFile());
+const pausedFile = () => join(configDir(), "runners-paused");
+/** Where the app kept it before the supervisor read it. */
+const legacyPausedFile = () => join(app.getPath("userData"), "runners-paused");
+export function runnersPaused(): boolean {
+	if (existsSync(legacyPausedFile())) {
+		if (!existsSync(pausedFile()))
+			writeFileSync(pausedFile(), new Date().toISOString());
+		rmSync(legacyPausedFile(), { force: true });
+	}
+	return existsSync(pausedFile());
+}
 
 /** The process this app started runs now. */
 export function runnersRunning(): boolean {
@@ -216,9 +228,12 @@ function fail(reason: string): RunResult {
 /**
  * Starts `tedix supervise` as this app's child, and keeps it running until
  * `stopRunners`. Resolves once it has run for two seconds, or with the reason
- * it did not start.
+ * it did not start. It ends a pause, unless `keepPaused`: then the supervisor
+ * starts only this Mac's machine tools.
  */
-export async function startRunners(): Promise<RunResult> {
+export async function startRunners({
+	keepPaused = false,
+}: { keepPaused?: boolean } = {}): Promise<RunResult> {
 	if (process.platform !== "darwin")
 		return fail("Run tedix supervise yourself on this system.");
 	if (isolatedDesktop)
@@ -229,7 +244,7 @@ export async function startRunners(): Promise<RunResult> {
 			"Tedix Dev leaves this Mac's runners to the installed app. Start it with TEDIX_DEV_RUNNERS=1 to run them from here.",
 		);
 	wanted = true;
-	rmSync(pausedFile(), { force: true });
+	if (!keepPaused) rmSync(pausedFile(), { force: true });
 	clearTimeout(restartTimer);
 	restartTimer = undefined;
 	if (runnersRunning()) return { ok: true, output: "" };
@@ -289,7 +304,7 @@ function onExit(ended: ChildProcess, code: number | null): void {
 		// It installed a newer CLI; its runners keep running for the new one.
 		log("runners: tedix supervise stopped for a newer CLI; starting it again");
 		quickExits = 0;
-		void startRunners();
+		void startRunners({ keepPaused: runnersPaused() });
 		return;
 	}
 	quickExits = Date.now() - startedAt < 60_000 ? quickExits + 1 : 0;
@@ -299,7 +314,7 @@ function onExit(ended: ChildProcess, code: number | null): void {
 	changed();
 	restartTimer = setTimeout(() => {
 		restartTimer = undefined;
-		if (wanted) void startRunners();
+		if (wanted) void startRunners({ keepPaused: runnersPaused() });
 	}, delay);
 }
 
@@ -325,11 +340,18 @@ export function stopRunners(): Promise<void> {
 	return stopping;
 }
 
-/** Stops the runners until the person resumes or restarts them; tasks running on this Mac stop. */
+/**
+ * Stops the runners until the person resumes or restarts them; tasks running
+ * on this Mac stop. The supervisor starts again with the pause in place, so
+ * the read-only machine tools keep answering.
+ */
 export async function pauseRunners(): Promise<void> {
-	writeFileSync(pausedFile(), "");
+	mkdirSync(configDir(), { recursive: true, mode: 0o700 });
+	writeFileSync(pausedFile(), new Date().toISOString());
 	log("runners: paused by the person");
 	await stopRunners();
+	const result = await startRunners({ keepPaused: true });
+	if (!result.ok) log(`runners: machine tools not started (${result.output})`);
 	changed();
 }
 

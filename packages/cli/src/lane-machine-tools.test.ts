@@ -439,3 +439,16 @@ test("runner state counts the window's runs and names each failure's reason", as
 	expect(state).toContain("database is locked (SQLITE_BUSY)");
 	expect(state).not.toContain("outside the window");
 });
+
+test("runner state says the person paused the runners, and when", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-runner-paused-"));
+	roots.push(root);
+	const handlers = machineToolHandlers({ checkout: root, configDir: root });
+	expect(await handlers.read_runner_state({})).toBe("No runners here");
+	writeFileSync(join(root, "runners-paused"), "2026-12-15T10:23:27.000Z");
+	const state = await handlers.read_runner_state({});
+	expect(state).toContain(
+		"Runners are paused by the person since 2026-12-15T10:23:27.000Z",
+	);
+	expect(state).not.toContain("offline");
+});

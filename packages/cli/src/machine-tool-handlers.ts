@@ -29,6 +29,7 @@ import {
 } from "./ship-plan";
 import { cleanStorage, readStorage } from "./storage";
 import { resolveCliApiUrl } from "./workspace-resolver";
+import { readRunnersPause } from "./runners-pause";
 import { readRunnerDuties, runnersForWork } from "./supervise-runners";
 
 const FILE_LINE_LIMIT = 400;
@@ -871,10 +872,15 @@ export function machineToolHandlers(options: {
 						.map((name) => runnerSection(join(root, name), minutes * 60_000)),
 				)
 			).flatMap((section) => section ?? []);
-			if (!sections.length) return "No runners here";
+			const pause = readRunnersPause(options.configDir);
+			const paused = pause
+				? `Runners are paused by the person since ${pause.pausedAt}. The Mac is awake and answering; no run starts here until they resume.`
+				: undefined;
+			if (!sections.length) return paused ?? "No runners here";
 			const total = (event: (typeof RUN_EVENTS)[number]) =>
 				sections.reduce((sum, section) => sum + section.counts[event], 0);
 			return [
+				...(paused ? [paused] : []),
 				`All runners, last ${minutes} minutes: ${RUN_EVENTS.map((event) => `${event} ${total(event)}`).join(", ")}`,
 				...sections.map((section) => section.text),
 			].join("\n\n");
