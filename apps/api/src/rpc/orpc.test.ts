@@ -9,6 +9,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import * as z from "zod";
+import { enteredSpans } from "../../test/stubs/cloudflare-workers";
 import type { BaseContext } from "./orpc";
 import {
 	AUTHZ,
@@ -550,27 +551,34 @@ describe("forwarded MCP agentic-app user identity", () => {
 		expect((await resolve(claims)).userId).toBeUndefined();
 	});
 
-	it("does not lose the canonical user or let any JWT scope claim form exceed the consent ceiling", async () => {
-		const context = await resolve(
-			{
-				scope: "mcp:work.read platform:admin",
-				scp: "connections.admin",
-				scopes: ["mcp:settings.admin"],
-			},
-			"mcp:work.read connections.execute",
-		);
-		expect(context).toMatchObject({
-			authType: "user",
-			userId: "canonical-user",
-		});
-		expect(extractJwtScopes(context.user!)).toEqual(["mcp:work.read"]);
-		expect(context.user).toMatchObject({
-			scope: "mcp:work.read",
-			scp: "mcp:work.read",
-			scopes: ["mcp:work.read"],
-		});
-		expect(isPlatformPrincipal(context)).toBe(false);
-	});
+	it.each([
+		{ scp: "mcp:work.read platform:admin" },
+		{ scopes: ["mcp:work.read", "platform:admin"] },
+		{
+			scope: "mcp:work.read platform:admin",
+			scp: "connections.admin",
+			scopes: ["mcp:settings.admin"],
+		},
+	])(
+		"does not lose the canonical user or let JWT scope claims exceed the consent ceiling: %j",
+		async (claims) => {
+			const context = await resolve(
+				claims,
+				"mcp:work.read connections.execute",
+			);
+			expect(context).toMatchObject({
+				authType: "user",
+				userId: "canonical-user",
+			});
+			expect(extractJwtScopes(context.user!)).toEqual(["mcp:work.read"]);
+			expect(context.user).toMatchObject({
+				scope: "mcp:work.read",
+				scp: "mcp:work.read",
+				scopes: ["mcp:work.read"],
+			});
+			expect(isPlatformPrincipal(context)).toBe(false);
+		},
+	);
 
 	it.each([
 		{ ceiling: "", scopes: [] },
@@ -780,10 +788,7 @@ describe("MCP service-binding authorization delegation", () => {
 		"does not drop tool delegation for a verified machine principal: %j",
 		(principal) => {
 			expect(resolveMcpServiceBindingAuthorization(headers, principal)).toEqual(
-				{
-					source: "mcp-tool",
-					toolId,
-				},
+				{ source: "mcp-tool", toolId },
 			);
 		},
 	);
@@ -886,6 +891,20 @@ describe("logProcedureCall", () => {
 		env: { ENVIRONMENT: "production" },
 	} as unknown as BaseContext;
 	afterEach(() => vi.restoreAllMocks());
+
+	it("does not record procedure results in trace spans", async () => {
+		enteredSpans.length = 0;
+		const next = async () => "private result";
+		await expect(
+			logProcedureCall({ context, path: ["apps", "list"], next }),
+		).resolves.toBe("private result");
+		expect(enteredSpans).toEqual([
+			{
+				name: "tedix.api.orpc",
+				attributes: { "tedix.orpc.procedure": "apps.list" },
+			},
+		]);
+	});
 
 	it.each([
 		[
@@ -1056,27 +1075,13 @@ describe("logProcedureCall", () => {
 describe("ErrorCodes stay oRPC standard codes", () => {
 	// oRPC v2 exports neither its status table nor a fallback helper, so this
 	// mirrors COMMON_ORPC_ERROR_DEFS: an unrecognised code silently becomes 500.
-	const ORPC_STANDARD_CODES = new Set([
-		"BAD_REQUEST",
-		"UNAUTHORIZED",
-		"FORBIDDEN",
-		"NOT_FOUND",
-		"METHOD_NOT_SUPPORTED",
-		"NOT_ACCEPTABLE",
-		"TIMEOUT",
-		"CONFLICT",
-		"PRECONDITION_FAILED",
-		"PAYLOAD_TOO_LARGE",
-		"UNSUPPORTED_MEDIA_TYPE",
-		"UNPROCESSABLE_CONTENT",
-		"TOO_MANY_REQUESTS",
-		"CLIENT_CLOSED_REQUEST",
-		"INTERNAL_SERVER_ERROR",
-		"NOT_IMPLEMENTED",
-		"BAD_GATEWAY",
-		"SERVICE_UNAVAILABLE",
-		"GATEWAY_TIMEOUT",
-	]);
+	const ORPC_STANDARD_CODES = new Set(
+		`BAD_REQUEST UNAUTHORIZED FORBIDDEN NOT_FOUND METHOD_NOT_SUPPORTED
+		NOT_ACCEPTABLE TIMEOUT CONFLICT PRECONDITION_FAILED PAYLOAD_TOO_LARGE
+		UNSUPPORTED_MEDIA_TYPE UNPROCESSABLE_CONTENT TOO_MANY_REQUESTS
+		CLIENT_CLOSED_REQUEST INTERNAL_SERVER_ERROR NOT_IMPLEMENTED BAD_GATEWAY
+		SERVICE_UNAVAILABLE GATEWAY_TIMEOUT`.split(/\s+/),
+	);
 
 	it("does not let an error code silently become HTTP 500", () => {
 		const nonStandard = Object.values(ErrorCodes).filter(
