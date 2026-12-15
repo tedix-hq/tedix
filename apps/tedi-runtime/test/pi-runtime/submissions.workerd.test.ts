@@ -11,6 +11,7 @@ import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 import type { PiStorageFixture, PiStorageSnapshot } from "./storage-fixture";
 import type { PiFacetMediaFixture } from "./media-fixture";
 import { PiTurnAccounting } from "../../src/pi-turn-accounting";
+import { BillingAdmissionError } from "../../src/billing-reservation-client";
 import { readPrivateInferenceOrigin } from "../../src/runtime-inference-origin";
 const bindings = env as unknown as {
 	PI_STORAGE: DurableObjectNamespace<PiStorageFixture>;
@@ -1027,6 +1028,55 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 			operationId: undispatched,
 		});
 		expect(adapter.gate.claim(undispatched)?.status).toBe("completed");
+		// Billing refuses after the dispatch guard passed but before any send.
+		parent.summarizeAdmittedCompaction = async (
+			..._args: [
+				unknown,
+				unknown,
+				string,
+				unknown,
+				string,
+				{ onDispatchReady(): void; onFailure(error: unknown): void },
+			]
+		) => {
+			modelCalls++;
+			_args[5].onDispatchReady();
+			const refused = new BillingAdmissionError(
+				"monthly_spend_limit_reached",
+				"Inference blocked by billing policy: monthly_spend_limit_reached",
+			);
+			_args[5].onFailure(refused);
+			throw refused;
+		};
+		for (let n = 0; n < 4; n++)
+			parent.sessionRepo.appendTurn({
+				sessionKey: "billing",
+				role: n % 2 ? "assistant" : "user",
+				content: `billing source ${n}`,
+				ts: n + 1,
+			});
+		const refused = await parent.prepareCompaction("billing", {
+			keepRecentTokens: 0,
+		});
+		const billingWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		await parent.onCompactSession({
+			sessionKey: "billing",
+			operationId: refused,
+		});
+		await parent.onCompactSession({
+			sessionKey: "billing",
+			operationId: refused,
+		});
+		expect(billingWarn.mock.calls.map(([line]) => line.event)).toEqual([
+			"tedi.runtime.compaction_failed",
+		]);
+		billingWarn.mockRestore();
+		expect(adapter.gate.claim(refused)?.status).toBe("completed");
+		expect(
+			state.storage.kv.get<{ stage: string; result: unknown }>(
+				`runtime-compaction:${refused}`,
+			),
+		).toMatchObject({ stage: "completed", result: { compacted: false } });
 		parent.summarizeAdmittedCompaction = dispatchOnce;
 		modelCalls = 0;
 		parent.sessionRepo.appendTurn({

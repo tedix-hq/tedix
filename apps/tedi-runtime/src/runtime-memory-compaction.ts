@@ -357,7 +357,15 @@ export async function runCompaction(
 	// A summarizer that failed before its dispatch guard first passed never
 	// reserved billing or reached a provider, so the pass is a plain skip.
 	// Leaving it running would fail every retry as already dispatched.
-	if (modelCalled && !dispatchReady && !result?.compacted) {
+	// Billing admission refuses before any provider send, so it is a skip too.
+	const refusedBeforeSend =
+		!providerReturned &&
+		(summarizerFailure as Error | undefined)?.name === "BillingAdmissionError";
+	if (
+		modelCalled &&
+		(!dispatchReady || refusedBeforeSend) &&
+		!result?.compacted
+	) {
 		logTediRuntimeFailure("tedi.runtime.compaction_failed", summarizerFailure);
 		modelCalled = false;
 	}
