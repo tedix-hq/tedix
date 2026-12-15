@@ -478,6 +478,7 @@ Factory controls (--input accepts inline JSON or @path):
   runner-policy-get · runner-policy-history · runner-policy-set
   approval-list · approval-audit-list · approval-propose · approval-decide (admission authority)
   interaction-list · interaction-outbox-list · interaction-audit-list · interaction-get
+    (interaction-list shows at most 5 open requests; --limit above 5 uses 5)
   interaction-create · interaction-cancel (requests; the API calls them interactions)
   interaction-respond <id> --input '{…}' [--no-deliver] (closing a status update, not answering an ask:
     sets response metadata.delivery="none"; never delivered to the asking session nor handed off)
@@ -488,6 +489,7 @@ Factory controls (--input accepts inline JSON or @path):
   admission-get · admission-replace · attempt-grant · resource-list · resource-put
   budget-list · budget-put
   fleet · scheduler · clusters --executor-tedi <uuid>
+  List verbs here take --limit 1–100 (default 50; scheduler 20, clusters 100).
 
 Scheduler receipts distinguish factsTruncated + truncatedFacts (dependency, capability,
 approval, resource, budget, or epic facts; affected candidates are withheld as

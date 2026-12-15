@@ -22,6 +22,24 @@ interface StructuredFactoryVerb {
 	) => Record<string, unknown>;
 }
 
+/** The canonical list tools accept limit 1–100; check it before any call. */
+function listLimit(ctx: WorkContext, verb: string, fallback: number): number {
+	const limit = ctx.work.limit ?? fallback;
+	if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+		throw new Error(`work ${verb} --limit requires an integer from 1 to 100`);
+	return limit;
+}
+
+/** The interaction inbox for the CLI returns at most 5 rows. */
+function interactionListLimit(ctx: WorkContext): number {
+	const limit = listLimit(ctx, "interaction-list", 5);
+	if (limit <= 5) return limit;
+	console.error(
+		`work interaction-list returns at most 5 rows; using --limit 5 instead of ${limit}.`,
+	);
+	return 5;
+}
+
 function localTediFilter(input: Record<string, unknown>) {
 	const ids = Array.isArray(input.executor) ? input.executor : [input.executor];
 	return ids.includes("tedi")
@@ -165,12 +183,14 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"approval-list": {
 		tool: "list_work_approvals",
 		write: false,
-		defaultInput: (ctx) => ({ limit: ctx.work.limit ?? 50 }),
+		defaultInput: (ctx) => ({ limit: listLimit(ctx, "approval-list", 50) }),
 	},
 	"approval-audit-list": {
 		tool: "list_work_approval_audit",
 		write: false,
-		defaultInput: (ctx) => ({ limit: ctx.work.limit ?? 50 }),
+		defaultInput: (ctx) => ({
+			limit: listLimit(ctx, "approval-audit-list", 50),
+		}),
 	},
 	"approval-propose": { tool: "propose_work_approval", write: true },
 	"approval-decide": {
@@ -181,17 +201,21 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"interaction-list": {
 		tool: "list_work_interaction_cli_rows",
 		write: false,
-		defaultInput: (ctx) => ({ limit: Math.min(5, ctx.work.limit ?? 5) }),
+		defaultInput: (ctx) => ({ limit: interactionListLimit(ctx) }),
 	},
 	"interaction-audit-list": {
 		tool: "list_work_interaction_audit",
 		write: false,
-		defaultInput: (ctx) => ({ limit: ctx.work.limit ?? 50 }),
+		defaultInput: (ctx) => ({
+			limit: listLimit(ctx, "interaction-audit-list", 50),
+		}),
 	},
 	"interaction-outbox-list": {
 		tool: "list_work_interaction_outbox",
 		write: false,
-		defaultInput: (ctx) => ({ limit: ctx.work.limit ?? 50 }),
+		defaultInput: (ctx) => ({
+			limit: listLimit(ctx, "interaction-outbox-list", 50),
+		}),
 	},
 	"interaction-get": {
 		tool: "get_work_interaction",
@@ -235,7 +259,9 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"interaction-undelivered": {
 		tool: "list_undelivered_work_interaction_responses",
 		write: false,
-		defaultInput: (ctx) => ({ limit: ctx.work.limit ?? 50 }),
+		defaultInput: (ctx) => ({
+			limit: listLimit(ctx, "interaction-undelivered", 50),
+		}),
 	},
 	"interaction-ack": { tool: "ack_work_interaction_delivery", write: true },
 	"interaction-draft-delivered": {
@@ -261,13 +287,13 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"resource-list": {
 		tool: "list_work_resource_pools",
 		write: false,
-		defaultInput: (ctx) => ({ limit: ctx.work.limit ?? 50 }),
+		defaultInput: (ctx) => ({ limit: listLimit(ctx, "resource-list", 50) }),
 	},
 	"resource-put": { tool: "put_work_resource_pool", write: true },
 	"budget-list": {
 		tool: "list_work_budget_envelopes",
 		write: false,
-		defaultInput: (ctx) => ({ limit: ctx.work.limit ?? 50 }),
+		defaultInput: (ctx) => ({ limit: listLimit(ctx, "budget-list", 50) }),
 	},
 	"budget-put": { tool: "put_work_budget_envelope", write: true },
 	fleet: {
@@ -279,7 +305,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		tool: "plan_work_execution_clusters",
 		write: false,
 		defaultInput: (ctx) => ({
-			limit: ctx.work.limit ?? 100,
+			limit: listLimit(ctx, "clusters", 100),
 			candidateLimit: 10,
 			maxParallelism: 8,
 		}),
@@ -288,7 +314,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		tool: "list_ready_work",
 		write: false,
 		defaultInput: (ctx) => ({
-			limit: ctx.work.limit ?? 20,
+			limit: listLimit(ctx, "scheduler", 20),
 			candidateLimit: 200,
 		}),
 	},

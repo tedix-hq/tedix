@@ -1079,6 +1079,29 @@ describe("native Work transport", () => {
 		]);
 	});
 
+	test("list verbs check --limit locally and interaction-list says it caps at 5", async () => {
+		const tooMany = makeContext({ limit: 500 });
+		await expect(capture("approval-list", tooMany.ctx)).rejects.toThrow(
+			"work approval-list --limit requires an integer from 1 to 100",
+		);
+		expect(tooMany.sources).toEqual([]);
+
+		const { ctx, sources } = makeContext({ limit: 20 }, undefined, () => ({
+			data: [],
+			nextCursor: null,
+			hasMore: false,
+			observedAt: "2026-12-15T00:00:00.000Z",
+		}));
+		const result = await capture("interaction-list", ctx);
+		expect(result.code).toBe(0);
+		expect(result.err).toContain(
+			"work interaction-list returns at most 5 rows; using --limit 5 instead of 20.",
+		);
+		expect(sources).toEqual([
+			`work.list_work_interaction_cli_rows(${JSON.stringify({ limit: 5 })})`,
+		]);
+	});
+
 	test("fails closed for absent bootstrap, force-CodeMode, wrong org and anonymous actor", async () => {
 		for (const scenario of [
 			"null",
