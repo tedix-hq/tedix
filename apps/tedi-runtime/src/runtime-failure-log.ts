@@ -84,6 +84,7 @@ const SAFE_FAILURE_PHRASES = [
 	"D1_ERROR",
 	"Cannot use a pool after calling end on the pool",
 	"Network connection lost",
+	"will never generate a response",
 	"exceeded timeout",
 	"timed out",
 	"overloaded",

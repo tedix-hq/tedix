@@ -119,6 +119,29 @@ function budgetFor(entry: LedgerOutboxEntry): number {
 		: LEDGER_OUTBOX_MAX_REDRIVES;
 }
 
+/** Every queued row that reaches the API logs once, so a failed publish can be matched to its recovery. */
+function logRedriven(entry: LedgerOutboxEntry, via: "flush" | "sweep"): void {
+	console.log(
+		JSON.stringify({
+			_tr: "ledger_outbox_redriven",
+			via,
+			kind: entry.event.kind,
+			tediId: entry.event.tediId,
+			runId: entry.event.runId,
+			redrives: entry.redrives + 1,
+		}),
+	);
+}
+
+function rpcStatus(error: unknown): { status?: number } {
+	try {
+		const status = (error as { status?: unknown } | null)?.status;
+		return typeof status === "number" ? { status } : {};
+	} catch {
+		return {};
+	}
+}
+
 export class RuntimeEventOutbox {
 	/** In-flight background publishes, keyed by storage key, for `flush`. */
 	private readonly inflight = new Map<string, Promise<void>>();
@@ -498,6 +521,7 @@ export class RuntimeEventOutbox {
 				this.publishDerivedAfterCanonical(entry.event);
 				await this.deps.storage.delete(key);
 				this.persisted.delete(key);
+				logRedriven(entry, "flush");
 			} catch {
 				remaining = true;
 			}
@@ -554,15 +578,7 @@ export class RuntimeEventOutbox {
 					this.publishDerivedAfterCanonical(entry.event);
 					await this.deps.storage.delete(key);
 					this.persisted.delete(key);
-					console.log(
-						JSON.stringify({
-							_tr: "ledger_outbox_redriven",
-							kind: entry.event.kind,
-							tediId: entry.event.tediId,
-							runId: entry.event.runId,
-							redrives: entry.redrives + 1,
-						}),
-					);
+					logRedriven(entry, "sweep");
 				} catch (err) {
 					const redrives = entry.redrives + 1;
 					const budget = budgetFor(entry);
@@ -661,11 +677,14 @@ export class RuntimeEventOutbox {
 			console.warn(
 				JSON.stringify({
 					_tr: "ledger_outbox_background_publish_failed",
+					component: "tedi-runtime",
 					kind: event.kind,
 					tediId: event.tediId,
 					runId: event.runId,
 					durable,
+					...rpcStatus(err),
 					exception: exceptionTopology(err),
+					...runtimeFailureClasses(err),
 				}),
 			);
 			if (durable) await this.deps.scheduleRedrive().catch(() => {});

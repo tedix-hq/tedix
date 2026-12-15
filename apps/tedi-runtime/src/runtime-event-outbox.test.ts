@@ -175,6 +175,38 @@ function harness(
 	assert.equal(h.storage.rows.size, 0);
 }
 
+// A run's flush that recovers a failed publish logs it, so every
+// background failure in Worker logs can be matched to its delivery.
+{
+	let fail = true;
+	const h = harness({
+		async recordRuntimeEvent() {
+			if (fail) throw new Error("ledger unreachable");
+			return null;
+		},
+	});
+	const lines: string[] = [];
+	const realLog = console.log;
+	const realWarn = console.warn;
+	console.log = (line: unknown) => lines.push(String(line));
+	console.warn = (line: unknown) => lines.push(String(line));
+	try {
+		await h.outbox.publish(event("run-flush", "step:1:0", "step.completed"));
+		await h.settle();
+		fail = false;
+		assert.equal(await h.outbox.flush("run-flush"), true);
+	} finally {
+		console.log = realLog;
+		console.warn = realWarn;
+	}
+	const recovered = lines
+		.map((line) => JSON.parse(line))
+		.find((line) => line._tr === "ledger_outbox_redriven");
+	assert.equal(recovered?.via, "flush");
+	assert.equal(recovered?.runId, "run-flush");
+	assert.equal(h.storage.rows.size, 0);
+}
+
 // Outbox diagnostics retain the exception cause and correlation without
 // writing the event ID or an untrusted error message into Worker logs.
 {
