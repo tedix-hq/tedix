@@ -6,6 +6,7 @@ import { WorkItemRiskLevelSchema } from "@tedix/api-contract/schemas/work-item-f
 import { readFileSync } from "node:fs";
 import { green } from "./format";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { parseWorkDate } from "./work-date";
 import {
 	mutationCallable,
 	ownerActionHint,
@@ -157,11 +158,12 @@ export async function workNotBefore(
 		"work not-before requires a work item id and a time such as 2026-12-01 or 2026-12-01T09:00:00Z, or clear";
 	const text = when.trim();
 	if (!id || !text) throw new Error(usage);
-	const at = Date.parse(
-		/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00:00Z` : text,
-	);
-	if (text !== "clear" && !Number.isFinite(at)) throw new Error(usage);
-	const startAt = text === "clear" ? null : new Date(at).toISOString();
+	let startAt: string | null = null;
+	if (text !== "clear") {
+		const at = parseWorkDate(text);
+		if (!Number.isFinite(at)) throw new Error(usage);
+		startAt = new Date(at).toISOString();
+	}
 	mutationCallable(ctx.work.as?.trim(), "work.update_work_item_specification");
 	id = await resolveWorkItemId(ctx, id);
 	const call = await boardCall(ctx, "work.update_work_item_specification", {

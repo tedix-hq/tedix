@@ -6,6 +6,7 @@ import {
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { dim } from "./format";
 import type { WorkContext } from "./work";
+import { parseWorkDate } from "./work-date";
 import {
 	type BoardResult,
 	identityBoundCallable,
@@ -355,10 +356,9 @@ function listInstantArg(
 	value: string | undefined,
 	arg: string,
 ): Record<string, string> {
-	const trimmed = value?.trim();
-	if (!trimmed) return {};
-	const parsed = Date.parse(trimmed);
-	if (Number.isNaN(parsed))
+	if (value === undefined) return {};
+	const parsed = parseWorkDate(value);
+	if (!Number.isFinite(parsed))
 		throw new Error(
 			`work list ${flag} requires a date or ISO-8601 instant, got "${value}"`,
 		);

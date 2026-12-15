@@ -451,6 +451,91 @@ test("work delegate --done avoids losing the originating lead to a partial looku
 	]);
 });
 
+test.each([
+	[["not-before", ITEM, "5"], "work not-before requires"],
+	[
+		["list", "--changed-since", "December 1"],
+		"work list --changed-since requires",
+	],
+	[["activity", "--since", "5"], "--since must be a duration"],
+	[["not-before", ITEM, "2026-02-30"], "work not-before requires"],
+	[
+		["list", "--changed-until", "2026-02-30T00:30:00+02:00"],
+		"work list --changed-until requires",
+	],
+	[
+		["activity", "--since", "2026-12-01T09:00:00"],
+		"--since must be a duration",
+	],
+])(
+	"rejects invalid Work date in %j before any board call",
+	async (args, message) => {
+		let calls = 0;
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch() {
+				calls++;
+				return new Response("Unexpected gateway request", { status: 400 });
+			},
+		});
+		try {
+			const cli = Bun.spawn(
+				[
+					process.execPath,
+					join(import.meta.dir, "index.ts"),
+					"work",
+					...args,
+					"--url",
+					server.url.href,
+				],
+				{
+					env: {
+						TEDIX_CONFIG_DIR: testConfigDir,
+						TEDIX_MCP_BEARER_TOKEN: "fixture-token",
+					},
+					stdout: "pipe",
+					stderr: "pipe",
+				},
+			);
+			expect(await cli.exited).toBe(1);
+			expect(await cli.stderr.text()).toContain(message);
+			expect(calls).toBe(0);
+		} finally {
+			await server.stop(true);
+		}
+	},
+);
+
+test.each([
+	["2026-12-01", "2026-12-01T00:00:00.000Z"],
+	["2026-12-01T09:00:00Z", "2026-12-01T09:00:00.000Z"],
+	["2028-02-29T00:30:00.123+02:00", "2028-02-28T22:30:00.123Z"],
+	["clear", null],
+])("work not-before accepts %s", async (input, startAt) => {
+	const { ctx, sources } = makeContext();
+	expect((await capture(`not-before ${ITEM} ${input}`, ctx)).code).toBe(0);
+	expect(sources).toEqual([
+		`work.update_work_item_specification(${JSON.stringify({ id: ITEM, startAt })})`,
+	]);
+});
+
+test("work list normalizes both change filters to UTC", async () => {
+	const { ctx, sources } = makeContext(
+		{ changedSince: "2026-12-01", changedUntil: "2026-12-01T09:00:00Z" },
+		undefined,
+		() => ({
+			view: "board",
+			data: [],
+			pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
+		}),
+	);
+	expect((await capture("list", ctx)).code).toBe(0);
+	expect(sources).toHaveLength(1);
+	expect(sources[0]).toContain('"changedSince":"2026-12-01T00:00:00.000Z"');
+	expect(sources[0]).toContain('"changedUntil":"2026-12-01T09:00:00.000Z"');
+});
+
 test("work activity does not omit later pages or include events older than --since", async () => {
 	const project = "55555555-5555-4555-8555-555555555555";
 	const { options } = parseOptions([

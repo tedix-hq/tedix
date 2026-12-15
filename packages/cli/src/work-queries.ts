@@ -14,6 +14,7 @@ import { dim, green } from "./format";
 import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";
 import { workTaskContract } from "./work-checkpoint";
+import { parseWorkDate } from "./work-date";
 import {
 	type BoardError,
 	type BoardResult,
@@ -193,11 +194,11 @@ function relativeTimeToIso(
 		];
 		parsed = new Date(now + direction * Number(duration[1]) * unitMs).getTime();
 	} else {
-		parsed = Date.parse(t);
+		parsed = parseWorkDate(t);
 	}
 	if (!Number.isFinite(parsed)) {
 		throw new Error(
-			`${flag} must be a duration (45m, 72h, 7d) or an ISO datetime, got "${raw}"`,
+			`${flag} must be a duration (45m, 72h, 7d), a date (YYYY-MM-DD), or an ISO-8601 instant, got "${raw}"`,
 		);
 	}
 	return new Date(parsed).toISOString();
