@@ -74,18 +74,19 @@ function topicStartsWith(db: DbQueryClient, prefix: string) {
 	return and(gte(topicKey, prefix), lt(topicKey, end));
 }
 
-export function buildApprovedAgentLessonsStatement(
+type ApprovedLessonOptions = {
+	viewerUserId?: string | null;
+	limit?: number;
+	personalOnly?: boolean;
+};
+
+function approvedLessonFilter(
 	db: DbQueryClient,
-	tenantScope: TenantScope,
+	orgId: string,
 	topicPrefix: string,
-	options: {
-		viewerUserId?: string | null;
-		limit?: number;
-		personalOnly?: boolean;
-	} = {},
+	options: ApprovedLessonOptions,
 ) {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	const owner = sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])}`;
 	const orgWide = and(
 		isNull(memoryFacts.tediId),
@@ -94,6 +95,43 @@ export function buildApprovedAgentLessonsStatement(
 			sql`${owner} IS NULL`,
 		),
 	);
+	return and(
+		eq(memoryFacts.organizationId, orgId),
+		topicStartsWith(db, topicPrefix),
+		options.personalOnly
+			? and(
+					eq(memoryFacts.visibility, "private"),
+					options.viewerUserId
+						? sql`${owner} = ${options.viewerUserId}`
+						: sql`false`,
+				)
+			: options.viewerUserId
+				? or(orgWide, sql`${owner} = ${options.viewerUserId}`)
+				: orgWide,
+		// Literals, not bound values: SQLite may only plan the partial
+		// idx_memory_facts_org_confirmed_lessons when the query states
+		// its predicates itself.
+		sql`${memoryFacts.reviewStatus} = 'confirmed'`,
+		sql`${memoryFacts.status} = 'active'`,
+		// A confirmed lesson is delivered; one restricted to evidence or
+		// barred from injection is not.
+		inArray(memoryFacts.usePolicy, [
+			"can_use_as_instruction",
+			"requires_user_confirmation",
+		]),
+		isNull(memoryFacts.archivedAt),
+		isNull(memoryFacts.validTo),
+	);
+}
+
+export function buildApprovedAgentLessonsStatement(
+	db: DbQueryClient,
+	tenantScope: TenantScope,
+	topicPrefix: string,
+	options: ApprovedLessonOptions = {},
+) {
+	const memoryFacts = coreTable(db, d1MemoryFacts);
+	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
 	return db
 		.select({
 			id: memoryFacts.id,
@@ -106,35 +144,7 @@ export function buildApprovedAgentLessonsStatement(
 			updatedAt: memoryFacts.updatedAt,
 		})
 		.from(memoryFacts)
-		.where(
-			and(
-				eq(memoryFacts.organizationId, orgId),
-				topicStartsWith(db, topicPrefix),
-				options.personalOnly
-					? and(
-							eq(memoryFacts.visibility, "private"),
-							options.viewerUserId
-								? sql`${owner} = ${options.viewerUserId}`
-								: sql`false`,
-						)
-					: options.viewerUserId
-						? or(orgWide, sql`${owner} = ${options.viewerUserId}`)
-						: orgWide,
-				// Literals, not bound values: SQLite may only plan the partial
-				// idx_memory_facts_org_confirmed_lessons when the query states
-				// its predicates itself.
-				sql`${memoryFacts.reviewStatus} = 'confirmed'`,
-				sql`${memoryFacts.status} = 'active'`,
-				// A confirmed lesson is delivered; one restricted to evidence or
-				// barred from injection is not.
-				inArray(memoryFacts.usePolicy, [
-					"can_use_as_instruction",
-					"requires_user_confirmation",
-				]),
-				isNull(memoryFacts.archivedAt),
-				isNull(memoryFacts.validTo),
-			),
-		)
+		.where(approvedLessonFilter(db, orgId, topicPrefix, options))
 		.orderBy(desc(memoryFacts.confidence), desc(memoryFacts.updatedAt))
 		.limit(options.limit ?? 200);
 }
@@ -151,11 +161,7 @@ export async function listApprovedAgentLessons(
 	db: DbQueryClient,
 	tenantScope: TenantScope,
 	topicPrefix: string,
-	options: {
-		viewerUserId?: string | null;
-		limit?: number;
-		personalOnly?: boolean;
-	} = {},
+	options: ApprovedLessonOptions = {},
 ): Promise<ApprovedAgentLessonRow[]> {
 	const rows = await buildApprovedAgentLessonsStatement(
 		db,
@@ -218,6 +224,113 @@ export async function listCurrentLearningFeedLessons(
 			),
 		)
 		.limit(limit);
+}
+
+/**
+ * A lesson as session feedback compares it: its text and only the metadata
+ * the comparison reads (the repository scope and the evidence sources), not
+ * the whole metadata document.
+ */
+export interface LessonComparisonRow {
+	id: string;
+	content: string;
+	metadata: Record<string, JsonValue> | null;
+}
+
+function lessonComparisonColumns(db: DbQueryClient) {
+	const memoryFacts = coreTable(db, d1MemoryFacts);
+	const json = (path: string[]) => {
+		const value = jsonRead(db, memoryFacts.metadata, path, "json");
+		return coreStore(db) === "postgres"
+			? sql<string | null>`(${value})::text`
+			: sql<string | null>`${value}`;
+	};
+	return {
+		id: memoryFacts.id,
+		content: memoryFacts.content,
+		repo: sql<
+			string | null
+		>`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "scope", "repo"])}`.as(
+			"comparison_repo",
+		),
+		evidence: json(["learningFeed", "evidence"]).as("comparison_evidence"),
+	};
+}
+
+function lessonComparisonRow(row: {
+	id: string;
+	content: string;
+	repo: string | null;
+	evidence: string | null;
+}): LessonComparisonRow {
+	let evidence: JsonValue | undefined;
+	try {
+		evidence = row.evidence == null ? undefined : JSON.parse(row.evidence);
+	} catch {
+		evidence = undefined;
+	}
+	const learningFeed: Record<string, JsonValue> = {};
+	if (row.repo != null) learningFeed.scope = { repo: row.repo };
+	if (evidence !== undefined) learningFeed.evidence = evidence;
+	return {
+		id: row.id,
+		content: row.content,
+		metadata: Object.keys(learningFeed).length ? { learningFeed } : null,
+	};
+}
+
+/**
+ * The owner's current lessons under the prefix (the rows
+ * `listCurrentLearningFeedLessons` returns), narrowed to what session
+ * feedback compares a new rule against.
+ */
+export async function listCurrentLessonsForComparison(
+	db: DbQueryClient,
+	tenantScope: TenantScope,
+	topicPrefix: string,
+	ownerUserId: string,
+	limit = 500,
+): Promise<LessonComparisonRow[]> {
+	const memoryFacts = coreTable(db, d1MemoryFacts);
+	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
+	const rows = await db
+		.select(lessonComparisonColumns(db))
+		.from(memoryFacts)
+		.where(
+			and(
+				eq(memoryFacts.organizationId, orgId),
+				sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "ownerUserId"])} = ${ownerUserId}`,
+				topicStartsWith(db, topicPrefix),
+				isNull(memoryFacts.archivedAt),
+				isNull(memoryFacts.validTo),
+			),
+		)
+		.limit(limit);
+	return rows.map(lessonComparisonRow);
+}
+
+/**
+ * The approved lessons the viewer receives (the rows
+ * `listApprovedAgentLessons` selects), narrowed to what session feedback
+ * compares a new rule against. It skips the evidence check: a lesson held
+ * for re-distillation still covers its rule, and the check's writes do not
+ * belong in a comparison read.
+ */
+export async function listApprovedLessonsForComparison(
+	db: DbQueryClient,
+	tenantScope: TenantScope,
+	topicPrefix: string,
+	options: Omit<ApprovedLessonOptions, "personalOnly"> = {},
+): Promise<LessonComparisonRow[]> {
+	const memoryFacts = coreTable(db, d1MemoryFacts);
+	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
+	const rows = await db
+		.select(lessonComparisonColumns(db))
+		.from(memoryFacts)
+		.where(approvedLessonFilter(db, orgId, topicPrefix, options))
+		.orderBy(desc(memoryFacts.confidence), desc(memoryFacts.updatedAt))
+		.limit(options.limit ?? 200);
+	return rows.map(lessonComparisonRow);
 }
 
 /**

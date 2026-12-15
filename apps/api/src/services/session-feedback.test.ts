@@ -5,8 +5,8 @@ vi.mock("@tedix/db/queries/learning-feedback", () => ({
 	getLearningInteractionsByIds: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
-	listCurrentLearningFeedLessons: vi.fn(),
-	listApprovedAgentLessons: vi.fn(),
+	listCurrentLessonsForComparison: vi.fn(),
+	listApprovedLessonsForComparison: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/memory-graph/session-feedback", () => ({
 	insertSessionFeedbackLesson: vi.fn(),
@@ -23,8 +23,8 @@ import {
 	recordLearningInteraction,
 } from "@tedix/db/queries/learning-feedback";
 import {
-	listCurrentLearningFeedLessons,
-	listApprovedAgentLessons,
+	listCurrentLessonsForComparison,
+	listApprovedLessonsForComparison,
 } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { insertSessionFeedbackLesson } from "@tedix/db/queries/memory-graph/session-feedback";
 import { executeJevJudgment } from "./jev-judgment";
@@ -45,8 +45,8 @@ const candidate = {
 };
 beforeEach(() => {
 	vi.clearAllMocks();
-	vi.mocked(listCurrentLearningFeedLessons).mockResolvedValue([]);
-	vi.mocked(listApprovedAgentLessons).mockResolvedValue([]);
+	vi.mocked(listCurrentLessonsForComparison).mockResolvedValue([]);
+	vi.mocked(listApprovedLessonsForComparison).mockResolvedValue([]);
 	vi.mocked(getLearningInteractionsByIds).mockResolvedValue([]);
 	vi.mocked(recordLearningInteraction).mockResolvedValue({
 		event: { id: "fixture-evidence" },
@@ -150,6 +150,36 @@ it("saves for review and names the step when the comparison outlasts its budget"
 		vi.mocked(console.warn).mockRestore();
 	}
 });
+it("saves for review and names the step when loading lessons outlasts its budget", async () => {
+	vi.useFakeTimers();
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	vi.mocked(listCurrentLessonsForComparison).mockImplementation(
+		() => new Promise<never>(() => {}),
+	);
+	const novelty = vi.fn(async () => '{"novel":[0]}');
+	try {
+		const run = recordSessionFeedback({} as never, scope, [candidate], novelty);
+		await vi.advanceTimersByTimeAsync(SESSION_FEEDBACK_BUDGET_MS.loadLessons);
+		const result = await run;
+		expect(result.lessons.map((lesson) => lesson.status)).toEqual(["pending"]);
+		expect(result.slowStep).toEqual({
+			step: "load_lessons",
+			budgetMs: SESSION_FEEDBACK_BUDGET_MS.loadLessons,
+		});
+		expect(novelty).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "session_feedback.comparison_skipped",
+				step: "load_lessons",
+				failure: "step_timeout",
+				elapsedMs: SESSION_FEEDBACK_BUDGET_MS.loadLessons,
+			}),
+		);
+	} finally {
+		vi.useRealTimers();
+		warn.mockRestore();
+	}
+});
 it("fails with the slow step's name when a lesson write outlasts the deadline", async () => {
 	vi.useFakeTimers();
 	vi.mocked(insertSessionFeedbackLesson).mockImplementation(
@@ -164,6 +194,10 @@ it("fails with the slow step's name when a lesson write outlasts the deadline", 
 				async () => '{"novel":[0]}',
 			),
 		).rejects.toMatchObject({ step: "write_lessons" });
+		// The event id is hashed on real time; wait for the write to start.
+		await vi.waitFor(() =>
+			expect(insertSessionFeedbackLesson).toHaveBeenCalled(),
+		);
 		await vi.advanceTimersByTimeAsync(SESSION_FEEDBACK_BUDGET_MS.total);
 		await run;
 	} finally {

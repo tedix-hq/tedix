@@ -6,8 +6,9 @@ import {
 	recordLearningInteraction,
 } from "@tedix/db/queries/learning-feedback";
 import {
-	listCurrentLearningFeedLessons,
-	listApprovedAgentLessons,
+	listApprovedLessonsForComparison,
+	listCurrentLessonsForComparison,
+	type LessonComparisonRow,
 } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { insertSessionFeedbackLesson } from "@tedix/db/queries/memory-graph/session-feedback";
 import { JevMissingRateError } from "./jev-judgment";
@@ -47,6 +48,17 @@ export class SessionFeedbackStepTimeoutError extends Error {
 		super(`Session feedback step ${step} exceeded its ${budgetMs} ms budget`);
 		this.name = "SessionFeedbackStepTimeoutError";
 	}
+}
+
+function comparisonFailure(cause: unknown): string {
+	if (typeof cause === "string") return cause;
+	return cause instanceof SessionFeedbackStepTimeoutError
+		? "step_timeout"
+		: cause instanceof JevMissingRateError
+			? "missing_rate"
+			: cause instanceof SyntaxError
+				? "unparseable_result"
+				: `error:${cause instanceof Error ? cause.name : typeof cause}`;
 }
 
 function withBudget<T>(
@@ -89,23 +101,48 @@ export async function recordSessionFeedback(
 			work,
 		);
 	let slowStep: { step: SessionFeedbackStep; budgetMs: number } | undefined;
+	let comparisonSkipped = false;
+	const skipComparison = (
+		step: SessionFeedbackStep,
+		startedAt: number,
+		cause: unknown,
+	) => {
+		if (cause instanceof SessionFeedbackStepTimeoutError)
+			slowStep = { step: cause.step, budgetMs: cause.budgetMs };
+		// Saving feedback must not depend on the comparison; skipped candidates wait for review.
+		console.warn({
+			event: "session_feedback.comparison_skipped",
+			step,
+			elapsedMs: Date.now() - startedAt,
+			failure: comparisonFailure(cause),
+			organizationId: scope.organizationId,
+			candidates: candidates.length,
+		});
+		comparisonSkipped = true;
+	};
+	// Without the existing lessons nothing can be compared: every candidate is
+	// saved for review instead of failing the call.
+	const loadStartedAt = Date.now();
 	const [existing, approved] = await load(
 		Promise.all([
-			listCurrentLearningFeedLessons(
+			listCurrentLessonsForComparison(
 				db,
 				{ organizationId: scope.organizationId },
 				"learning-feed:",
-				500,
 				scope.ownerUserId,
+				500,
 			),
-			listApprovedAgentLessons(
+			listApprovedLessonsForComparison(
 				db,
 				{ organizationId: scope.organizationId },
 				"learning-feed:",
 				{ viewerUserId: scope.ownerUserId },
 			),
 		]),
-	);
+	).catch((cause: unknown) => {
+		skipComparison("load_lessons", loadStartedAt, cause);
+		return [[], []] as [LessonComparisonRow[], LessonComparisonRow[]];
+	});
 	const repository = candidates[0]?.repository ?? "general";
 	const normalizeRepo = (value: string) =>
 		value
@@ -117,7 +154,7 @@ export async function recordSessionFeedback(
 			.replace(/[?#].*$/, "")
 			.replace(/\.git$/, "")
 			.replace(/\/+$/, "");
-	const comparison = [
+	const comparison: LessonComparisonRow[] = [
 		...new Map([...existing, ...approved].map((row) => [row.id, row])).values(),
 	].filter((row) => {
 		const feed = row.metadata?.learningFeed;
@@ -142,27 +179,32 @@ export async function recordSessionFeedback(
 		text: string;
 		status: "confirmed" | "pending" | "duplicate";
 	}> = [];
-	const sourceEvents = candidates.some((c) => c.sourceFile && c.sourceHash)
-		? await load(
-				getLearningInteractionsByIds(
-					db,
-					scope.organizationId,
-					comparison.flatMap((row) => {
-						const feed = row.metadata?.learningFeed;
-						const evidence = LessonEvidenceSchema.safeParse(
-							feed && typeof feed === "object" && !Array.isArray(feed)
-								? feed.evidence
-								: undefined,
-						);
-						return evidence.success
-							? evidence.data.sources
-									.filter((source) => source.kind === "correction")
-									.map((source) => source.id)
-							: [];
-					}),
-				),
-			)
-		: [];
+	const sourceLoadStartedAt = Date.now();
+	const sourceEvents =
+		!comparisonSkipped && candidates.some((c) => c.sourceFile && c.sourceHash)
+			? await load(
+					getLearningInteractionsByIds(
+						db,
+						scope.organizationId,
+						comparison.flatMap((row) => {
+							const feed = row.metadata?.learningFeed;
+							const evidence = LessonEvidenceSchema.safeParse(
+								feed && typeof feed === "object" && !Array.isArray(feed)
+									? feed.evidence
+									: undefined,
+							);
+							return evidence.success
+								? evidence.data.sources
+										.filter((source) => source.kind === "correction")
+										.map((source) => source.id)
+								: [];
+						}),
+					),
+				).catch((cause: unknown) => {
+					skipComparison("load_lessons", sourceLoadStartedAt, cause);
+					return [];
+				})
+			: [];
 	const sourceMatch = (candidate: SessionFeedbackCandidate) => {
 		if (!candidate.sourceFile || !candidate.sourceHash) return undefined;
 		const event = sourceEvents.find(
@@ -187,10 +229,12 @@ export async function recordSessionFeedback(
 	);
 	let novel: number[] = [];
 	let review: number[] = [];
-	let comparisonSkipped = false;
-	if (pending.length) {
+	if (pending.length && comparisonSkipped) {
+		novel = pending.map((_, index) => index);
+	} else if (pending.length) {
+		const compareStartedAt = Date.now();
 		let result: unknown;
-		let failure: string | undefined;
+		let failure: unknown;
 		try {
 			const raw = await withBudget(
 				"compare_rules",
@@ -209,38 +253,21 @@ export async function recordSessionFeedback(
 				),
 			);
 			result = JSON.parse(raw ?? "null");
-		} catch (cause) {
-			if (cause instanceof SessionFeedbackStepTimeoutError)
-				slowStep = { step: cause.step, budgetMs: cause.budgetMs };
-			failure =
-				cause instanceof SessionFeedbackStepTimeoutError
-					? "step_timeout"
-					: cause instanceof JevMissingRateError
-						? "missing_rate"
-						: cause instanceof SyntaxError
-							? "unparseable_result"
-							: `error:${cause instanceof Error ? cause.name : typeof cause}`;
-		}
-		if (
-			!failure &&
-			(!result ||
+			if (
+				!result ||
 				typeof result !== "object" ||
 				!("novel" in result) ||
 				!Array.isArray(result.novel) ||
 				result.novel.some(
 					(i) => !Number.isInteger(i) || i < 0 || i >= pending.length,
-				))
-		)
-			failure = "malformed_result";
-		if (failure) {
-			// Saving feedback must not depend on the comparison; skipped candidates wait for review.
-			console.warn({
-				event: "session_feedback.comparison_skipped",
-				failure,
-				organizationId: scope.organizationId,
-				candidates: pending.length,
-			});
-			comparisonSkipped = true;
+				)
+			)
+				failure = "malformed_result";
+		} catch (cause) {
+			failure = cause;
+		}
+		if (failure !== undefined) {
+			skipComparison("compare_rules", compareStartedAt, failure);
 			novel = pending.map((_, index) => index);
 		} else {
 			const judged = result as { novel: number[]; review?: unknown };
@@ -362,9 +389,7 @@ export async function recordSessionFeedback(
 		comparison.push({
 			id: row.id,
 			content: row.content,
-			topicKey: row.topicKey,
 			metadata: row.metadata,
-			reviewStatus: row.reviewStatus,
 		});
 		if (candidate.sourceFile && candidate.sourceHash) sourceEvents.push(event);
 		lessons.push({

@@ -12,7 +12,9 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	listApprovedAgentLessons,
+	listApprovedLessonsForComparison,
 	listArchivedLearningFeedLessonsForOwner,
+	listCurrentLessonsForComparison,
 	listStaleLearningFeedLessons,
 } from "./memory-graph/agent-lessons";
 
@@ -30,6 +32,7 @@ type Seed = {
 	visibility?: string | null;
 	ownerUserId?: string;
 	lastEventAt?: string;
+	evidence?: Record<string, unknown>;
 };
 
 function seed(seeds: Seed[]) {
@@ -63,6 +66,7 @@ function seed(seeds: Seed[]) {
 					scope: { repo: "tedix" },
 					...(fact.ownerUserId ? { ownerUserId: fact.ownerUserId } : {}),
 					...(fact.lastEventAt ? { lastEventAt: fact.lastEventAt } : {}),
+					...(fact.evidence ? { evidence: fact.evidence } : {}),
 				},
 			}),
 			fact.visibility === undefined ? "org" : fact.visibility,
@@ -70,6 +74,50 @@ function seed(seeds: Seed[]) {
 	}
 	return createDbClient(createD1Facade(sqlite));
 }
+
+describe("lessons for session feedback comparison", () => {
+	it("reads only the text, repository scope and evidence of the right lessons", async () => {
+		const evidence = {
+			version: 1,
+			sources: [{ kind: "correction", id: "event-1", quote: "q" }],
+		};
+		const db = seed([
+			{
+				id: "mine",
+				visibility: "private",
+				ownerUserId: "user-a",
+				reviewStatus: "pending",
+				lastEventAt: "2026-10-01",
+				evidence,
+			},
+			{ id: "theirs", visibility: "private", ownerUserId: "user-b" },
+			{ id: "team" },
+			{ id: "team-pending", reviewStatus: "pending" },
+		]);
+		const scope = { organizationId: "org-1" };
+		expect(
+			await listCurrentLessonsForComparison(
+				db,
+				scope,
+				"learning-feed:",
+				"user-a",
+			),
+		).toEqual([
+			{
+				id: "mine",
+				content: "content mine",
+				metadata: { learningFeed: { scope: { repo: "tedix" }, evidence } },
+			},
+		]);
+		expect(
+			(
+				await listApprovedLessonsForComparison(db, scope, "learning-feed:", {
+					viewerUserId: "user-a",
+				})
+			).map((row) => row.id),
+		).toEqual(["team"]);
+	});
+});
 
 describe("listApprovedAgentLessons", () => {
 	it("returns only confirmed, current, org-wide lessons under the prefix", async () => {
