@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
 import { CreateReviewBatch } from "@/components/create-review-batch";
 import { ReviewFeedbackSummary } from "@/components/review-feedback-summary";
 import { Text } from "@/components/kumo/text";
@@ -43,7 +44,14 @@ export function AppReviewRounds({ gadgetId }: { gadgetId: string }) {
 				who have this app's link. They mark each one ready, edit, skip or needs
 				checking; their answers show here and never change your document.
 			</Text>
-			{shares.isPending ? null : useLink ? (
+			{shares.isPending ? null : shares.isError ? (
+				<LoadError
+					title="Share links unavailable"
+					error={shares.error}
+					onRetry={() => void shares.refetch()}
+					retrying={shares.isFetching}
+				/>
+			) : useLink ? (
 				<>
 					<ReviewFeedbackSummary shareId={useLink.id} />
 					<CreateReviewBatch shareId={useLink.id} gadgetId={gadgetId} />
