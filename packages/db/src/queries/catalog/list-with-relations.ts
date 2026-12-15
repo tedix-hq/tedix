@@ -3,6 +3,8 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
+import { sql } from "drizzle-orm";
+import type { App } from "../../schema/apps";
 import type {
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
@@ -19,8 +21,7 @@ import type { Database } from "./tool-source-policy";
 // =============================================================================
 
 /**
- * Get catalog app by slug with store listings and tools
- * Uses Drizzle RQB `with:` to load relations in a single query.
+ * Get catalog details and the oldest linked base app's metadata in one read.
  */
 export async function getCatalogAppBySlugWithRelations(
 	db: Database,
@@ -33,6 +34,7 @@ export async function getCatalogAppBySlugWithRelations(
 			resourceTemplates: (typeof appCatalogMcpResourceTemplates.$inferSelect)[];
 			prompts: (typeof appCatalogMcpPrompts.$inferSelect)[];
 			skills: (typeof appCatalogMcpSkills.$inferSelect)[];
+			baseApp: Pick<App, "metadata"> | null;
 	  })
 	| null
 > {
@@ -42,6 +44,12 @@ export async function getCatalogAppBySlugWithRelations(
 		where: { slug },
 		orderBy: { createdAt: "asc", id: "asc" },
 		with: {
+			installedApps: {
+				columns: { metadata: true },
+				where: { sourceAppId: { isNull: true } },
+				orderBy: (app) => sql`${app.createdAt} ASC NULLS FIRST`,
+				limit: 1,
+			},
 			storeListings: {
 				orderBy: { lastSyncedAt: "desc" },
 			},
@@ -76,11 +84,13 @@ export async function getCatalogAppBySlugWithRelations(
 		mcpPrompts,
 		mcpSkills,
 		storeListings,
+		installedApps,
 		...app
 	} = result;
 	return {
 		...app,
 		storeListings,
+		baseApp: installedApps[0] ?? null,
 		tools: mcpTools,
 		resources: mcpResources,
 		resourceTemplates: mcpResourceTemplates,

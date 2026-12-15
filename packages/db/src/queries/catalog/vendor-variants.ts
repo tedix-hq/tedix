@@ -493,20 +493,15 @@ const VARIANT_LIMIT = 20;
  */
 export async function listCatalogVendorVariants(
 	db: Database,
-	catalogAppId: string,
+	app: { id: string; vendorKey: string | null },
 	options: CatalogVisibilityOptions = {},
 ): Promise<CatalogVendorVariantRow[]> {
+	if (app.vendorKey === null) return [];
 	const postgres = coreStore(db) === "postgres";
 	const appCatalog = coreTable(db, schemaAppCatalog);
 	const storeListings = postgres
 		? sql`catalog.app_catalog_store_listings`
 		: sql`app_catalog_store_listings`;
-	const anchor = catalogAlias(db, appCatalog, "vendor_anchor");
-	const anchorKey = db
-		.select({ vendorKey: anchor.vendorKey })
-		.from(anchor)
-		.where(eq(anchor.id, catalogAppId))
-		.limit(1);
 	const rows = await db
 		.select({
 			id: appCatalog.id,
@@ -535,9 +530,9 @@ export async function listCatalogVendorVariants(
 		.from(appCatalog)
 		.where(
 			and(
-				ne(appCatalog.id, catalogAppId),
+				ne(appCatalog.id, app.id),
 				...catalogVisibilityConditions(db, appCatalog, options),
-				sql`${appCatalog.vendorKey} = (${anchorKey})`,
+				eq(appCatalog.vendorKey, app.vendorKey),
 			),
 		)
 		.orderBy(

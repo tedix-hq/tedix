@@ -18,6 +18,7 @@ import {
 	appCatalogMcpTools,
 	appCatalogStoreListings,
 } from "@tedix/db/schema/catalog";
+import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -56,7 +57,7 @@ function setup({ detail = false } = {}) {
 			appCatalogMcpResourceTemplates,
 			appCatalogMcpPrompts,
 			appCatalogHealthHistory,
-			...(detail ? [apps, appCatalogMcpSkills] : []),
+			...(detail ? [organizations, apps, appCatalogMcpSkills] : []),
 		),
 	);
 	const binding = createD1Facade(sqlite);
@@ -299,6 +300,8 @@ it("reuses public catalog details only after the request passes authorization", 
 			lastSyncedAt: timestamp,
 			developerType: "THIRD_PARTY",
 			reviewStatus: "RELEASED",
+			vendorKey: "example.test|example",
+			mcpToolCount: 1,
 		},
 		{
 			id: "catalog-unlisted",
@@ -316,6 +319,41 @@ it("reuses public catalog details only after the request passes authorization", 
 		detectedAt: timestamp,
 		lastSeenAt: timestamp,
 	});
+	const linkedApp = {
+		organizationId: "fixture-org",
+		catalogAppId: "catalog-public",
+	};
+	await db.insert(organizations).values({
+		id: linkedApp.organizationId,
+		name: "Fixture",
+		slug: "fixture",
+	});
+	await db.insert(apps).values([
+		{
+			...linkedApp,
+			id: "fork",
+			slug: "fork",
+			name: "Fork",
+			sourceAppId: "base",
+			createdAt: "2025-01-01",
+			metadata: { mcpConfig: { aggregateApps: [{ slug: "upstream" }] } },
+		},
+		{
+			...linkedApp,
+			id: "base",
+			slug: "base",
+			name: "Base",
+			createdAt: timestamp,
+		},
+		{
+			...linkedApp,
+			id: "later-proxy",
+			slug: "later-proxy",
+			name: "Later proxy",
+			createdAt: "2026-02-01",
+			metadata: { mcpConfig: { aggregateApps: [{ slug: "upstream" }] } },
+		},
+	]);
 
 	const entries = new Map<string, Response>();
 	const put = vi.fn(async (request: Request, response: Response) => {
@@ -365,6 +403,7 @@ it("reuses public catalog details only after the request passes authorization", 
 	expect(fresh).toMatchObject({
 		id: "catalog-public",
 		tools: [{ toolName: "list_examples" }],
+		installability: { state: "installable" },
 		variants: [],
 		canonicalSlug: null,
 	});

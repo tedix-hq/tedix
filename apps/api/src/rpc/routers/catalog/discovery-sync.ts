@@ -48,7 +48,6 @@ import {
 	calculateCatalogQuality,
 	calculateDiscoverability,
 	fleetCatalogOs,
-	getCatalogBaseApp,
 	listBaseAppsForCatalogApps,
 	listStoreListingsForCatalogApps,
 	normalizeOutputJsonSchema,
@@ -342,22 +341,22 @@ export const getBySlugCatalog = browseCatalogOs.getBySlug
 			result.storeListings[0] ??
 			null;
 		const quality = calculateCatalogQuality(result, primaryListing);
-		const [baseApp, vendorVariants] = await Promise.all([
-			getCatalogBaseApp(db, result.id),
-			listCatalogVendorVariants(db, result.id)
-				.then(async (rows) => ({
-					rows,
-					variants: await mapCatalogVariants(db, rows),
-				}))
-				.catch((error: unknown) => {
-					console.warn("[Catalog Detail] Vendor variants unavailable", {
-						event: "catalog.detail.variants_unavailable",
-						exception: safeExceptionTopology(error),
-					});
-					return undefined;
-				}),
-		]);
-		const installability = calculateCatalogInstallability(result, baseApp);
+		const vendorVariants = await listCatalogVendorVariants(db, result)
+			.then(async (rows) => ({
+				rows,
+				variants: await mapCatalogVariants(db, rows),
+			}))
+			.catch((error: unknown) => {
+				console.warn("[Catalog Detail] Vendor variants unavailable", {
+					event: "catalog.detail.variants_unavailable",
+					exception: safeExceptionTopology(error),
+				});
+				return undefined;
+			});
+		const installability = calculateCatalogInstallability(
+			result,
+			result.baseApp,
+		);
 		const variantRows = vendorVariants?.rows ?? [];
 		// Point a shadowed row (non-runnable, or runnable with nothing
 		// discovered) at the sibling explore shows instead.

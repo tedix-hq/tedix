@@ -314,7 +314,11 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 
 	override async fetch(request: Request): Promise<Response> {
 		const { pathname } = new URL(request.url);
-		const firstQueryTimingStart = tediReadTimingStart(request.method, pathname);
+		const catalogDetail =
+			request.method === "POST" && pathname === "/rpc/catalog/getBySlug";
+		const firstQueryTimingStart = catalogDetail
+			? Date.now()
+			: tediReadTimingStart(request.method, pathname);
 		if (
 			(request.method === "GET" && pathname === "/health") ||
 			pathname === "/release-manifest.json"
@@ -329,7 +333,8 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			this.env,
 			() => this.serveInternalFetch(request, ctx),
 			(promise) => this.ctx.waitUntil(promise),
-			TRACKED_CLOSE_DELAY_MS,
+			// This catalog read schedules its cache fill through the tracked context.
+			catalogDetail ? 0 : TRACKED_CLOSE_DELAY_MS,
 			`internal ${request.method} ${pathname}`,
 			false,
 			firstQueryTimingStart,

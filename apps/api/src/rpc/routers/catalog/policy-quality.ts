@@ -227,7 +227,7 @@ export type CatalogInstallabilityApp = {
 
 export function calculateCatalogInstallability(
 	app: CatalogInstallabilityApp,
-	baseApp?: BaseAppSummary | null,
+	baseApp?: Pick<BaseAppSummary, "metadata"> | null,
 ): CatalogInstallability {
 	const inventoryCount =
 		(app.mcpToolCount ?? 0) +

@@ -1092,7 +1092,6 @@ const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 			result.storeListings.find((listing) => listing.source === "claude") ??
 			result.storeListings[0] ??
 			null;
-		const baseApp = await getCatalogBaseApp(db, result.id);
 		return {
 			id: result.id,
 			slug: result.slug,
@@ -1148,7 +1147,7 @@ const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 			categories: publicCategories(result.categories),
 			discoverability: calculateDiscoverability(result),
 			quality: calculateCatalogQuality(result, primaryListing),
-			installability: calculateCatalogInstallability(result, baseApp),
+			installability: calculateCatalogInstallability(result, result.baseApp),
 			lastSyncedAt: result.lastSyncedAt,
 			createdAt: result.createdAt,
 			updatedAt: result.updatedAt,
