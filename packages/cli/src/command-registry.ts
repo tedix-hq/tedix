@@ -438,9 +438,10 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "audit",
-		argHint: "<search|export>",
+		argHint: "<search|export|changes|change|activity>",
 		surface: "gateway-recipe",
-		summary: "Search and export your organization's audit events",
+		summary:
+			"Search and export audit events, inspect change records, and review agent activity",
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: auditUsage,

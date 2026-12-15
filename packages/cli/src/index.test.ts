@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readMcpAuthHeaders } from "./auth-resolve";
-import { topLevelHelp } from "./command-registry";
+import { commandMap, topLevelHelp } from "./command-registry";
 import { parseOptions } from "./options";
 
 test("Work comment refuses text given twice", () => {
@@ -42,6 +42,12 @@ test("who rejects a non-positive or non-numeric --hours", () => {
 	for (const hours of ["abc", "0", "-3", "1e3", ""]) {
 		expect(() => parseOptions(["who", "--hours", hours])).toThrow("--hours");
 	}
+});
+
+test("the command map lists all five audit verbs", () => {
+	expect(commandMap()).toContain(
+		"tedix audit <search|export|changes|change|activity>",
+	);
 });
 
 test("Work help shows the requested verb's section when available", () => {
