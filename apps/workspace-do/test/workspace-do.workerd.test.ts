@@ -4341,76 +4341,100 @@ test("an unsupported socket model is rejected before a conversation or turn is w
 });
 
 test.each(["before", "after"] as const)(
-	"after a %s action publication failure, retry publishes it once as its actor and merged replay rebuilds the same rows",
+	"after a %s action publication failure, the scheduled retry publishes the action once as the agent that ran it",
 	async (when) => {
-		const mergedScope = await newWorkspaceScope();
-		const ws = workspace(mergedScope);
-		await ws.failActionProjection(mergedScope, when);
+		const retryScope = await newWorkspaceScope();
+		const ws = workspace(retryScope);
+		await ws.failActionProjection(retryScope, when);
 		await scriptTool(
 			ws,
-			mergedScope,
+			retryScope,
 			"export default async (env) => env.work.listOpen()",
 			"Read the Work list.",
 		);
-		const { turnId } = await ws.sendTurn(mergedScope, {
+		const { turnId } = await ws.sendTurn(retryScope, {
 			actorId: "u1",
 			actorKind: "external_agent",
-			text: "Private question secret-marker",
+			text: "List open Work",
 		});
-		await expectFinished(ws, mergedScope, turnId);
-		const [record, ...more] = await ws.readChangeRecords(mergedScope);
+		await expectFinished(ws, retryScope, turnId);
+		const [record, ...more] = await ws.readChangeRecords(retryScope);
 		expect(more).toEqual([]);
 		// The conversation an agent opened names that agent as its starter.
-		expect((await ws.listConversations(mergedScope))[0]?.startedBy).toEqual({
+		expect((await ws.listConversations(retryScope))[0]?.startedBy).toEqual({
 			kind: "agent",
 			id: "u1",
 		});
-		if (when === "before")
-			expect((await ws.reconcileActivity(mergedScope)).missing).toEqual([
-				record!.id,
-			]);
-		await ws.retryProjections(mergedScope);
-		const snapshot = async () =>
+		const missing = async () =>
+			(await ws.reconcileActivity(retryScope)).missing;
+		expect(await missing()).toEqual(when === "before" ? [record!.id] : []);
+		// The failed publication left a retry scheduled; nothing calls it by hand.
+		expect(
+			await runInDurableObject(ws, (_instance, state) =>
+				state.storage.getAlarm(),
+			),
+		).not.toBeNull();
+		const published = async () =>
 			(
 				await fixtureSql(
-					"SELECT change_record_id, kind, actor_kind, actor_id, summary FROM workspace_activity WHERE workspace_id = ? ORDER BY change_record_id",
-					mergedScope.workspaceId,
+					"SELECT kind, actor_kind, actor_id FROM workspace_activity WHERE workspace_id = ? AND change_record_id = ?",
+					retryScope.workspaceId,
+					record!.id,
 				).all()
 			).results;
-		const before = await snapshot();
-		expect(before.filter((row) => row.change_record_id === record!.id)).toEqual(
-			[expect.objectContaining({ kind: "run", actor_kind: "external_agent" })],
-		);
-		expect(before.length).toBeGreaterThan(2);
-		await fixtureSql(
-			"DELETE FROM workspace_activity WHERE workspace_id = ?",
-			mergedScope.workspaceId,
-		).run();
-		const merged = { source: "merged", limit: 1_000 } as const;
-		const first = await ws.reconcileActivity(mergedScope, merged);
-		expect(first.coverage).toBe("recorded_activity");
-		expect(first.missing).toHaveLength(before.length);
-		// Small pages walk both streams once each; the cursor never repeats a record.
-		let cursor: { actions: number; events: number } | undefined;
-		let published = 0;
-		for (let page = 0; page < 20; page += 1) {
-			const result = await ws.replayActivity(mergedScope, {
-				...merged,
-				limit: 2,
-				cursor,
-			});
-			if (result.published === 0) break;
-			published += result.published;
-			cursor = result.cursor;
-		}
-		expect(published).toBe(before.length);
-		expect((await ws.reconcileActivity(mergedScope, merged)).missing).toEqual(
-			[],
-		);
-		expect(await snapshot()).toEqual(before);
-		expect(JSON.stringify(await snapshot())).not.toContain("secret-marker");
+		await ws.retryProjections(retryScope);
+		expect(await missing()).toEqual([]);
+		expect(await published()).toEqual([
+			{ kind: "run", actor_kind: "external_agent", actor_id: "u1" },
+		]);
 	},
 );
+
+test("merged activity replay pages both streams and rebuilds the same rows after the projection is lost", async () => {
+	const mergedScope = await newWorkspaceScope();
+	const ws = workspace(mergedScope);
+	await runCode(
+		ws,
+		mergedScope,
+		"Private question secret-marker",
+		"export default async (env) => env.work.listOpen()",
+	);
+	await ws.retryProjections(mergedScope);
+	const snapshot = async () =>
+		(
+			await fixtureSql(
+				"SELECT change_record_id, kind, actor_kind, actor_id, summary FROM workspace_activity WHERE workspace_id = ? ORDER BY change_record_id",
+				mergedScope.workspaceId,
+			).all()
+		).results;
+	const before = await snapshot();
+	expect(before.length).toBeGreaterThan(2);
+	await fixtureSql(
+		"DELETE FROM workspace_activity WHERE workspace_id = ?",
+		mergedScope.workspaceId,
+	).run();
+	const merged = { source: "merged", limit: 1_000 } as const;
+	const first = await ws.reconcileActivity(mergedScope, merged);
+	expect(first.coverage).toBe("recorded_activity");
+	expect(first.missing).toHaveLength(before.length);
+	// Small pages walk both streams once each; the cursor never repeats a record.
+	let cursor: { actions: number; events: number } | undefined;
+	let published = 0;
+	for (let page = 0; page < 20; page += 1) {
+		const result = await ws.replayActivity(mergedScope, {
+			...merged,
+			limit: 2,
+			cursor,
+		});
+		if (result.published === 0) break;
+		published += result.published;
+		cursor = result.cursor;
+	}
+	expect(published).toBe(before.length);
+	expect((await ws.reconcileActivity(mergedScope, merged)).missing).toEqual([]);
+	expect(await snapshot()).toEqual(before);
+	expect(JSON.stringify(await snapshot())).not.toContain("secret-marker");
+});
 
 test("clears a save's search text when the save stores no revision, and keeps it for a publish still owed", async () => {
 	const ws = workspace();
