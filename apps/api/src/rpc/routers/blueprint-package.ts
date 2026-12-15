@@ -59,7 +59,8 @@ import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
+import { osAudit } from "../os-audit";
+import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = osWorkspacesOs.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));

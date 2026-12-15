@@ -78,7 +78,8 @@ import {
 } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { OS_SHARES_AUDIT, osAudit } from "../os-audit";
+import { osAudit } from "../os-audit";
+import { OS_SHARES_AUDIT } from "../os-audit-shares";
 import { resolveCreator } from "./os-workspaces-shared";
 import { resolveWorkspaceResourceAvailability } from "../../services/os-workspace-resource-availability";
 

@@ -1,0 +1,54 @@
+import { fields, nestedId, text, type Fields } from "./os-audit-extract";
+import type { OsAuditFrame, OsAuditRegistry } from "./os-audit";
+
+/** `[{approvalId, ruleId}]` from an approval-rule sweep result. */
+function sweepMatches(frame: OsAuditFrame): Fields[] {
+	const value = frame.output.ruleMatches;
+	return Array.isArray(value) ? value.map(fields) : [];
+}
+
+export const OS_APPROVAL_RULES_AUDIT: OsAuditRegistry = {
+	create: {
+		action: "os.approval_rule.created",
+		resourceType: "os_approval_rule",
+		resourceId: ({ output }) => nestedId(output, "rule"),
+		metadata: ({ output }) => ({
+			actionKind: fields(output.rule).actionKind,
+			decision: fields(output.rule).decision,
+			enabled: fields(output.rule).enabled,
+		}),
+	},
+	setEnabled: {
+		action: "os.approval_rule.enabled_set",
+		resourceType: "os_approval_rule",
+		resourceId: ({ output }) => nestedId(output, "rule"),
+		metadata: ({ input, output }) => ({
+			enabled: input.enabled,
+			actionKind: fields(output.rule).actionKind,
+		}),
+	},
+	delete: {
+		action: "os.approval_rule.deleted",
+		resourceType: "os_approval_rule",
+		resourceId: ({ input }) => text(input.ruleId),
+	},
+	// One row per rule that actually auto-resolved something, so the sweep is
+	// findable from the rule it was governed by. A sweep that matched nothing
+	// changed nothing and writes nothing (the array form permits zero rows).
+	apply: {
+		action: "os.approval_rule.applied",
+		resourceType: "os_approval_rule",
+		resourceId: (frame) => [
+			...new Set(
+				sweepMatches(frame).flatMap((match) => {
+					const ruleId = text(match.ruleId);
+					return ruleId ? [ruleId] : [];
+				}),
+			),
+		],
+		metadata: (frame) => ({
+			resolved: frame.output.resolved,
+			matches: sweepMatches(frame),
+		}),
+	},
+};

@@ -20,7 +20,8 @@ import {
 	poppyResourceScopes,
 } from "../../services/poppy-issuer";
 import { poppyIssuerUrl } from "../../services/poppy-issuer-config";
-import { osAudit, OS_TENANT_AUDIT } from "../os-audit";
+import { osAudit } from "../os-audit";
+import { OS_TENANT_AUDIT } from "../os-audit-tenant";
 
 /**
  * OS tenant resolution for the `tedix-os` edge router.

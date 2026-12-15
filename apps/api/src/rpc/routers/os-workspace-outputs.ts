@@ -51,7 +51,8 @@ import {
 import { AUTHZ, hasTedisReadAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
+import { osAudit } from "../os-audit";
+import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { listOsShareSessionPeople } from "@tedix/db/queries/os-shares";
 import { listTedixPeople } from "@tedix/db/queries/os-collaborators";
 import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-runtime";

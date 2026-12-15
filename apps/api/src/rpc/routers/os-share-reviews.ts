@@ -35,7 +35,8 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
-import { osAudit, OS_SHARES_AUDIT } from "../os-audit";
+import { osAudit } from "../os-audit";
+import { OS_SHARES_AUDIT } from "../os-audit-shares";
 import { requireGadget, requireOutput } from "./os-workspaces-shared";
 
 const os = implement(osSharesContract).$context<BaseContext>();

@@ -22,7 +22,8 @@ import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
+import { osAudit } from "../os-audit";
+import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import {
 	authorizeDerivedOutputSources,

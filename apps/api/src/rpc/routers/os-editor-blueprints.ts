@@ -4,7 +4,8 @@ import { installOutputEditor as installEditor } from "../../services/os-output-e
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { AUTHZ } from "../orpc-authorization";
-import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
+import { osAudit } from "../os-audit";
+import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 
 const author = implement(osWorkspacesContract)
 	.$context<BaseContext>()

@@ -16,7 +16,7 @@ import {
  * The original defect was not a bug in one handler — it was that emission was
  * optional, so five routers shipped with zero audit calls and every test still
  * passed. This walks the OS contracts themselves and forces a decision per
- * mutating verb: registered in `os-audit.ts`, or named in
+ * mutating verb: registered in an `os-audit-*.ts` registry, or named in
  * `OS_AUDIT_NON_EMITTING` with a reason. It also enforces the split in the
  * other direction — a READ cannot be wired to emit, because a registry key
  * whose contract method is GET fails here.
@@ -28,13 +28,13 @@ import { osSharesContract } from "@tedix/api-contract/contracts/os-shares";
 import { osTenantContract } from "@tedix/api-contract/contracts/os-tenant";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { describe, expect, it } from "vite-plus/test";
+import { OS_APPROVAL_RULES_AUDIT } from "./os-audit-approval-rules";
+import { OS_AUDIT_NON_EMITTING } from "./os-audit-non-emitting";
+import { OS_SHARES_AUDIT } from "./os-audit-shares";
+import { OS_TENANT_AUDIT } from "./os-audit-tenant";
+import { OS_WORKSPACES_AUDIT } from "./os-audit-workspaces";
 import {
 	lookupOsAuditSpecs,
-	OS_APPROVAL_RULES_AUDIT,
-	OS_AUDIT_NON_EMITTING,
-	OS_SHARES_AUDIT,
-	OS_TENANT_AUDIT,
-	OS_WORKSPACES_AUDIT,
 	type OsAuditRegistry,
 	procedureMethod,
 } from "./os-audit";

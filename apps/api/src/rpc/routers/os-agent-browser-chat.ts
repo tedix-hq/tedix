@@ -9,7 +9,8 @@ import {
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { requireOrgId } from "../org-scope";
-import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
+import { osAudit } from "../os-audit";
+import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

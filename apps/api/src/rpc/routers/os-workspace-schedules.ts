@@ -48,7 +48,8 @@ import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
-import { OS_WORKSPACES_AUDIT, osAudit } from "../os-audit";
+import { osAudit } from "../os-audit";
+import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import {
 	preparePersonalResourceDelegation,
 	validatePersonalRunSources,
