@@ -214,7 +214,6 @@ export async function workEvents(
 ): Promise<number> {
 	if (!id) throw new Error("work events requires a work item id");
 	const limit = workLimit(ctx, "events", LEDGER_DEFAULT_LIMIT);
-	const resolvedId = await resolveWorkItemId(ctx, id);
 	const cursor = ctx.work.cursor?.trim();
 	let afterSequence: number | undefined;
 	if (cursor) {
@@ -225,6 +224,7 @@ export async function workEvents(
 			);
 		afterSequence = parsed;
 	}
+	const resolvedId = await resolveWorkItemId(ctx, id);
 	const call = await listLedgerPage(
 		ctx,
 		"work.list_work_item_events",

@@ -1025,6 +1025,15 @@ describe("canonical work lifecycle", () => {
 		expect(sources).toHaveLength(0);
 	});
 
+	test("rejects a malformed events --cursor before any call", async () => {
+		const { ctx, sources, nativeCalls } = makeContext({ cursor: "abc" });
+		await expect(runWork(`events ${ITEM}`, ctx)).rejects.toThrow(
+			"work events --cursor requires a non-negative sequence number",
+		);
+		expect(sources).toHaveLength(0);
+		expect(nativeCalls).toHaveLength(0);
+	});
+
 	test("rejects an unknown unrelate --kind before any call", async () => {
 		const { ctx, sources } = makeContext({ kind: "blcoks" });
 		await expect(runWork(`unrelate ${ITEM} ${ATTEMPT}`, ctx)).rejects.toThrow(
