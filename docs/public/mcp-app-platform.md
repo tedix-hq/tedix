@@ -146,33 +146,6 @@ the Attempt that resumes after the approval continues from the result
 instead of asking for the same call again. Other agents, including other
 Work on the same runner, see only that the call ran.
 
-## Trace one tool
-
-One external-transport test starts with this configuration:
-
-```json
-{
-	"transport": "external",
-	"method": "GET",
-	"baseUrl": "https://api.example.test",
-	"endpoint": ""
-}
-```
-
-Run it from a source checkout:
-
-```sh
-bun run --cwd apps/mcp test:run src/mcp/handler-external.test.ts -t 'allows OpenAPI root path'
-```
-
-The test mocks the upstream response and verifies `{ "ok": true }`. It needs
-no provider account and does not install a live integration. Follow
-the test (`apps/mcp/src/mcp/handler-external.test.ts`) into `ToolHandler`
-(`apps/mcp/src/mcp/handler.ts`) to see execution, then the tool schema
-(`packages/db/src/schema/tools.ts`) for persisted configuration. Live tools also require tenant-owned connection
-credentials and an explicit scope decision; see the
-MCP agent guide in the source tree (`apps/mcp/AGENTS.md`).
-
 ## Optional Interaction reply events
 
 An MCP app can opt into `work.interaction.responded` using
