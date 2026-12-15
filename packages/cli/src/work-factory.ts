@@ -64,6 +64,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"readiness-projection": {
 		tool: "list_work_queue_readiness",
 		write: false,
+		defaultInput: (ctx) => ({ limit: Math.min(50, ctx.work.limit ?? 25) }),
 	},
 	events: {
 		tool: "list_work_item_events",
