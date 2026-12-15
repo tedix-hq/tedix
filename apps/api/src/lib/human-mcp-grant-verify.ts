@@ -450,12 +450,20 @@ async function verifyHumanMcpGrantStages(
 	if (effectiveScopes.length === 0) return deny("scope_missing");
 	const effectiveInput = { ...input, tokenScopes: effectiveScopes };
 
-	// Platform administration is never served from kept facts: removing the
-	// provider role must end it on the next request.
-	const cacheable = !effectiveScopes.includes("platform:admin");
+	// Platform administration never relies on a kept role or tenant list:
+	// removing the provider role must end it on the next request. It reuses
+	// the other kept facts and reads only the user again.
+	const platformScope = effectiveScopes.includes("platform:admin");
 	const factsKey = providerFactsKey(input, resource);
-	let facts = cacheable ? providerFactsCache.get(factsKey) : null;
-	if (facts) {
+	let facts = providerFactsCache.get(factsKey);
+	if (facts && platformScope) {
+		const deadline = Date.now() + PROVIDER_BUDGET_MS;
+		const user = await loadProviderUser(env, input.descopeUserId, deadline);
+		mark("provider_user");
+		if ("denied" in user)
+			return deny(Date.now() >= deadline ? "provider_timeout" : user.denied);
+		facts = { ...facts, ...user.facts };
+	} else if (facts) {
 		mark("provider_cache");
 	} else {
 		const deadline = Date.now() + PROVIDER_BUDGET_MS;
@@ -474,8 +482,7 @@ async function verifyHumanMcpGrantStages(
 			return deny(loaded.denied);
 		}
 		facts = loaded.facts;
-		if (cacheable && facts.consentScopes)
-			providerFactsCache.set(factsKey, facts);
+		if (facts.consentScopes) providerFactsCache.set(factsKey, facts);
 	}
 	// Provider facts may be shared by requests with different tokens, so this
 	// request's own scopes are always judged against them here.
@@ -513,6 +520,45 @@ async function verifyHumanMcpGrantStages(
 type ProviderFactsResult =
 	| { facts: ProviderGrantFacts }
 	| { denied: Extract<HumanMcpGrantDecision, { allowed: false }>["reason"] };
+
+type ProviderUserFacts = Pick<
+	ProviderGrantFacts,
+	"liveTenants" | "platformAdmin"
+>;
+
+function providerUserFacts(user: {
+	roleNames?: string[];
+	userTenants?: Array<{ tenantId: string }>;
+}): ProviderUserFacts {
+	return {
+		liveTenants: new Set(
+			(user.userTenants ?? []).map((tenant) => tenant.tenantId),
+		),
+		platformAdmin: user.roleNames?.includes("platform-admin") === true,
+	};
+}
+
+/** The user's live role and tenants alone, for a request that may not reuse them. */
+async function loadProviderUser(
+	env: CloudflareEnv,
+	descopeUserId: string,
+	deadline: number,
+): Promise<{ facts: ProviderUserFacts } | { denied: "provider_unavailable" }> {
+	try {
+		const user = await getManagementClient(
+			{
+				DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
+				DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
+				DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
+			},
+			{ deadline },
+		).management.user.loadByUserId(descopeUserId);
+		if (!user.ok || !user.data) return { denied: "provider_unavailable" };
+		return { facts: providerUserFacts(user.data) };
+	} catch {
+		return { denied: "provider_unavailable" };
+	}
+}
 
 /** Ask the provider every question for one consent, in the existing denial order. */
 async function loadProviderFacts(
@@ -675,10 +721,7 @@ async function loadProviderFacts(
 				supportedScopes: supported,
 				appId,
 				consentScopes,
-				liveTenants: new Set(
-					(user.data.userTenants ?? []).map((tenant) => tenant.tenantId),
-				),
-				platformAdmin: user.data.roleNames?.includes("platform-admin") === true,
+				...providerUserFacts(user.data),
 			},
 		};
 	} catch {

@@ -147,6 +147,8 @@ export function readGrantState<T>(
  * membership removal takes effect on the next request. A change made only at
  * the provider (consent deleted there, user removed from a tenant there) takes
  * effect within the TTL. Failed or incomplete provider reads are never kept.
+ * A platform-administration request reuses these facts but reads the user's
+ * role and tenants again every time, so removing the role ends it at once.
  */
 export interface ProviderGrantFacts {
 	supportedScopes: ReadonlySet<string>;

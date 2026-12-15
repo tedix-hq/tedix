@@ -1514,4 +1514,39 @@ describe("explicit human platform administration", () => {
 			}),
 		).resolves.toMatchObject({ allowed: false, reason: "consent_obsolete" });
 	});
+	it("rereads only the user's role on later requests and ends access once it is removed", async () => {
+		const platformAdmin = {
+			ok: true,
+			data: {
+				roleNames: ["platform-admin"],
+				userTenants: tenantIds.map((tenantId) => ({ tenantId })),
+			},
+		};
+		mocks.loadByUserId.mockResolvedValue(platformAdmin);
+		const { verifyHumanMcpGrant } = await import("./human-mcp-grant-verify");
+		const request = { ...input, tokenScopes: ["platform:admin"] };
+		await expect(
+			verifyHumanMcpGrant({} as never, env, request),
+		).resolves.toMatchObject({ allowed: true });
+		await expect(
+			verifyHumanMcpGrant({} as never, env, request),
+		).resolves.toMatchObject({ allowed: true });
+		expect(mocks.loadByUserId).toHaveBeenCalledTimes(2);
+		expect(mocks.searchConsents).toHaveBeenCalledTimes(1);
+		expect(mocks.searchDescopeMcpServerClients).toHaveBeenCalledTimes(1);
+		mocks.loadByUserId.mockResolvedValue({
+			ok: true,
+			data: { ...platformAdmin.data, roleNames: [] },
+		});
+		await expect(
+			verifyHumanMcpGrant({} as never, env, request),
+		).resolves.toMatchObject({ allowed: false, reason: "scope_missing" });
+		mocks.loadByUserId.mockResolvedValue({ ok: false });
+		await expect(
+			verifyHumanMcpGrant({} as never, env, request),
+		).resolves.toMatchObject({
+			allowed: false,
+			reason: "provider_unavailable",
+		});
+	});
 });

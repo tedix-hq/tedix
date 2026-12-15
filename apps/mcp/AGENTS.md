@@ -191,8 +191,10 @@ the request. The full-content registration snapshot remains a separate cache.
 Gateway grant verification, ordinary external-agent session checks and transport
 policy reads use `src/lib/gateway-read-cache.ts`: ten seconds from request start,
 500 entries per service binding, keyed by the full request inputs and authority
-headers, with concurrent reads coalesced. Failed reads and denied grants are not
-retained. Registration lookups coalesce only while pending; their existing
+headers, with concurrent reads coalesced. Failed reads are not retained. A grant
+answer is kept only while pending, or for five seconds when the API reports it
+unavailable; allowed and denied grants are checked again on every request, so a
+revoke ends access on the next one. Registration lookups coalesce only while pending; their existing
 100-entry cache retains hits for ten seconds and misses for two seconds.
 Explicit fresh-authority checks and federated workload validation bypass this
 cache. Policy or membership changes can take up to ten seconds to reach ordinary
