@@ -4,7 +4,7 @@ import {
 	dispatchWorkstationWorkOrder,
 } from "../kernel/workstation-dispatch";
 import { recordHomeDelegationDispatchFailure } from "../kernel/run-store";
-import { kernelDelegateRunner } from "./policy-normalization";
+import { kernelDelegateRunner } from "./delegation-runners";
 
 /** Dispatch an admitted work order through the certified workstation adapter. */
 export function runWorkstationWorkOrderDispatch(

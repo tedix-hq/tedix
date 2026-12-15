@@ -29,7 +29,7 @@ import {
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { settleKernelSubmission } from "../../../kernel/runtime-submission-bridge";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { kernelDelegateRunner } from "./policy-normalization";
+import { kernelDelegateRunner } from "./delegation-runners";
 import { readKernelUserMessageContent } from "./run-reads-streams";
 import { internalDelegationContext } from "./delegation-context";
 

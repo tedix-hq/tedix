@@ -2,8 +2,8 @@ import { kernelRuntimeEvents, kernelRuntimeRuns } from "@tedix/db/schema";
 import { policyPacks } from "@tedix/db/schema/control-plane";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { remainingKernelTurnBudgetMs } from "./kernel-runtime/policy-normalization";
-import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
+import { remainingKernelTurnBudgetMs } from "./kernel-runtime/operator-commands";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 
 import {
 	ORG_ID,

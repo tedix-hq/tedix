@@ -5,7 +5,7 @@ import {
 	storeHomeAttachment,
 	validateHomeAttachment,
 } from "./attachment-storage";
-import { prepareDelegatedHomeAttachmentHandoff } from "./policy-normalization";
+import { prepareDelegatedHomeAttachmentHandoff } from "./delegation-runners";
 import {
 	homeAttachmentContent,
 	homeModelPrompt,

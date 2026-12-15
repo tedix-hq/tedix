@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { delegationRecoveryFor } from "./child-tree-recovery";
-import { MAX_DELEGATION_RETRIES } from "./policy-normalization";
+import { MAX_DELEGATION_RETRIES } from "./delegation-runners";
 
 const base = {
 	workItemId: "w1",

@@ -55,10 +55,13 @@ vi.mock("../kernel/delegation-work-item", async (original) => ({
 	createDelegationWorkItem: effects.promote,
 	findForeignActiveAttempt: effects.foreignAttempt,
 }));
-vi.mock("./policy-normalization", async (original) => ({
-	...(await original<typeof import("./policy-normalization")>()),
+vi.mock("./delegation-runners", async (original) => ({
+	...(await original<typeof import("./delegation-runners")>()),
 	kernelDelegateRunner: effects.dispatch,
 	kernelChildStopper: effects.stop,
+}));
+vi.mock("./governance-policy", async (original) => ({
+	...(await original<typeof import("./governance-policy")>()),
 	readOrgGovernancePolicy: effects.policy,
 }));
 vi.mock("./run-reads-streams", async (original) => ({

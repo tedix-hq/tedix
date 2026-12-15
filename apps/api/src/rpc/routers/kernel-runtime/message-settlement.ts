@@ -7,7 +7,7 @@ import {
 	kernelRunStatusToSubmissionOutcome,
 	settleKernelSubmission,
 } from "../../../kernel/runtime-submission-bridge";
-import type { KernelDelegateRunnerOutput } from "./policy-normalization";
+import type { KernelDelegateRunnerOutput } from "./delegation-runners";
 import type { BaseContext } from "../../context";
 import type {
 	EnqueueHomeMessageOutput,

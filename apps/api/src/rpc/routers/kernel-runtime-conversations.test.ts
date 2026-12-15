@@ -1,7 +1,7 @@
 import "./__tests__/kernel-runtime-work-mocks";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {
 	ORG_ID,
 	normalizeKernelConversationInsert,

@@ -15,8 +15,8 @@ vi.mock("../kernel/run-store", async (importOriginal) => ({
 	insertKernelRuntimeEvent: (...args: unknown[]) => insertEvent(...args),
 	insertKernelRuntimeRun: (...args: unknown[]) => insertRun(...args),
 }));
-vi.mock("./policy-normalization", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./policy-normalization")>()),
+vi.mock("./governance-policy", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./governance-policy")>()),
 	readOrgGovernancePolicy: vi.fn(async () => null),
 	readSessionWriteAllowlist: vi.fn(async () => []),
 }));

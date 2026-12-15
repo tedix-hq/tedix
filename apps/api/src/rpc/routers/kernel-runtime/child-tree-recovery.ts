@@ -8,7 +8,7 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { nonNullRecord, stringFromPayload } from "../kernel/runtime-shared";
 import { delegationRetryState } from "./delegation-retry";
-import { MAX_DELEGATION_RETRIES } from "./policy-normalization";
+import { MAX_DELEGATION_RETRIES } from "./delegation-runners";
 
 const MAX_RECOVERY_READS = 10;
 

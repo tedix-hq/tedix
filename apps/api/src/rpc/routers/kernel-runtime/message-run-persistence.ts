@@ -42,8 +42,8 @@ import {
 import {
 	type KernelDelegateRunnerOutput,
 	kernelDelegateRunner,
-	remainingKernelTurnBudgetMs,
-} from "./policy-normalization";
+} from "./delegation-runners";
+import { remainingKernelTurnBudgetMs } from "./operator-commands";
 import { ensureKernelHarnessStampOnResult } from "./kernel-harness-stamp";
 import { buildKernelTurnWorkDeps } from "./turn-delegation";
 import { runWorkstationWorkOrderDispatch } from "./workstation-dispatch";

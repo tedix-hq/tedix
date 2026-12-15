@@ -2,7 +2,7 @@ import * as skillCrudQueries from "@tedix/db/queries/cognitive/skill-crud";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { predictAgentRunId } from "./kernel/runtime-shared";
-import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import { proposeRepoCommitImpl } from "./kernel-runtime/codemode-repo-proposals";
 import { resolveKernelWorkstationAttachWorkOrder } from "./kernel-runtime/workstation-attach";
 import { settleHomeToolWriteApproval } from "./kernel/write-approval-settlement";

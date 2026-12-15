@@ -39,13 +39,13 @@ import { insertKernelRuntimeEvent } from "../kernel/run-store";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { resolveKernelFanOutCap } from "@tedix/api-contract/utils/kernel-write-approval";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
+import { kernelDelegateRunner } from "./delegation-runners";
 import {
-	kernelDelegateRunner,
 	kernelPlanWorkItemDescription,
 	kernelPlanWorkItemTitle,
 	readKernelPlanFromRun,
-	readOrgGovernancePolicy,
 } from "./policy-normalization";
+import { readOrgGovernancePolicy } from "./governance-policy";
 import { createHomePlanDependencyRelations } from "./home-plan-relations";
 import type { HomePlanAssignmentsCoreResult } from "./home-plan-reject";
 import {

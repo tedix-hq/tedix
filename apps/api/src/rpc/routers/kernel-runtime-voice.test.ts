@@ -23,7 +23,7 @@ import type { TranscriptionResult } from "@tedix/voice/stt";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { kernelRuntimeContractRouter } from "./kernel-runtime";
-import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 
 const ORG_ID = "org-voice-test";
 

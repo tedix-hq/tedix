@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { env } from "cloudflare:workers";
 import type { BaseContext } from "../orpc";
-import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import { settleHomeToolWriteApproval } from "./kernel/write-approval-settlement";
 import { setKernelToolResultRetainerForTest } from "./kernel/write-executor-hooks";
 

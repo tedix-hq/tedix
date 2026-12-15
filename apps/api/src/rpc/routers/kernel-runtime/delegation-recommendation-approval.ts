@@ -54,10 +54,7 @@ import {
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { requestRunAbort } from "../../../kernel/runtime-submission-bridge";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import {
-	kernelDelegateRunner,
-	kernelChildStopper,
-} from "./policy-normalization";
+import { kernelDelegateRunner, kernelChildStopper } from "./delegation-runners";
 import {
 	readKernelUserMessageContent,
 	resolveKernelDelegateTarget,

@@ -35,7 +35,7 @@ import {
 	MAX_DELEGATION_RETRIES,
 	delegationSessionKeyForDispatch,
 	kernelDelegateRunner,
-} from "./policy-normalization";
+} from "./delegation-runners";
 import {
 	admitWorkAttempt,
 	startWorkItemAttempt,

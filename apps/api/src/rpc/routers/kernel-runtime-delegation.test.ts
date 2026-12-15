@@ -12,8 +12,8 @@ import type { BaseContext } from "../orpc";
 import {
 	delegationMetadataForPick,
 	delegationSessionKeyForDispatch,
-	kernelRuntimeTestHooks,
-} from "./kernel-runtime/policy-normalization";
+} from "./kernel-runtime/delegation-runners";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {
 	agentRunEndedHomeMessage,
 	enqueueHomeMessage,

@@ -8,7 +8,7 @@ import {
 	normalizeRouteDecisionCandidate,
 	KernelRouteDecisionSchema,
 } from "./kernel/route-schema";
-import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {
 	createKernelRuntimeDb,
 	createContext,

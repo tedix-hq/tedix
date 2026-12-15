@@ -34,7 +34,7 @@ import {
 	kernelChildSteerForwarder,
 	kernelChildStopper,
 	kernelDoTurnCanceler,
-} from "./policy-normalization";
+} from "./delegation-runners";
 
 export // Cancel an active Home run: mark canceled + emit run.canceled, and CASCADE the
 // stop to a live delegated child via the canonical child-stop RPC so the running

@@ -21,7 +21,7 @@ import { stringFromPayload } from "../kernel/runtime-shared";
 import {
 	readOrgGovernancePolicy,
 	readSessionWriteAllowlist,
-} from "./policy-normalization";
+} from "./governance-policy";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../context";
 import type {

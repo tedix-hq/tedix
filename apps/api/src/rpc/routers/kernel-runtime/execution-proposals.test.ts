@@ -27,10 +27,13 @@ const effects = vi.hoisted(() => ({
 	dispatch: vi.fn(),
 	execute: vi.fn(),
 }));
-vi.mock("./policy-normalization", async (original) => ({
-	...(await original<typeof import("./policy-normalization")>()),
+vi.mock("./governance-policy", async (original) => ({
+	...(await original<typeof import("./governance-policy")>()),
 	readOrgGovernancePolicy: effects.policy,
 	readSessionWriteAllowlist: effects.grants,
+}));
+vi.mock("./delegation-runners", async (original) => ({
+	...(await original<typeof import("./delegation-runners")>()),
 	kernelDelegateRunner: effects.dispatch,
 }));
 vi.mock("../kernel/write-executor", async (original) => ({

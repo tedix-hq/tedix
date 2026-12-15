@@ -340,7 +340,7 @@ export async function reconcileRuns(
 		)
 			? resolveApprovalTtlHours(
 					await (
-						await import("../rpc/routers/kernel-runtime/policy-normalization")
+						await import("../rpc/routers/kernel-runtime/governance-policy")
 					).readOrgGovernancePolicy(context, organizationId),
 				)
 			: undefined;

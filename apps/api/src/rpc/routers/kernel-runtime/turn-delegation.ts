@@ -47,11 +47,12 @@ import { recordHarnessSubjectTraceBundle } from "@tedix/db/queries/harness-versi
 import {
 	activeKernel,
 	activeKernelWriteProposalPlanner,
-	kernelChildStopper,
-	kernelDelegateRunner,
+} from "./kernel-test-hooks";
+import { kernelChildStopper, kernelDelegateRunner } from "./delegation-runners";
+import {
 	readOrgGovernancePolicy,
 	readSessionWriteAllowlist,
-} from "./policy-normalization";
+} from "./governance-policy";
 import { buildWorkflowConfirmDispatcher } from "./workflow-confirm-dispatcher";
 import { reconcileInboxWakeRuns } from "./inbox-wake-reconcile";
 import {

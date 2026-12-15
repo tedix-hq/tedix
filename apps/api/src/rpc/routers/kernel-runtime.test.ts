@@ -7,7 +7,7 @@ import type { BaseContext } from "../orpc";
 import { assembleHomeContext } from "./kernel/context-assembly";
 import { insertKernelRuntimeEvent } from "./kernel/run-store";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
-import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {
 	ORG_ID,
 	WORKSTATION_EXECUTION_REQUIREMENT,

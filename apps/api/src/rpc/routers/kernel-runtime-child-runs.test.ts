@@ -8,10 +8,8 @@ import {
 	readSingleChildRunSummary,
 	readSingleChildRunObservation,
 } from "./kernel/child-run-reads";
-import {
-	explicitDelegationNeedsEmbodiedSurface,
-	kernelRuntimeTestHooks,
-} from "./kernel-runtime/policy-normalization";
+import { explicitDelegationNeedsEmbodiedSurface } from "./kernel-runtime/policy-normalization";
+import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 
 import {
 	ORG_ID,

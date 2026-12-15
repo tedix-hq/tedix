@@ -15,13 +15,15 @@ import {
 	resolveOrganizationId,
 } from "../kernel/runtime-shared";
 import { unresolvedSkillReferences } from "../kernel/context-assembly";
+import { activeTranscribeAudio } from "./kernel-test-hooks";
 import {
-	activeTranscribeAudio,
 	buildKernelCorrectionSignal,
-	detectOperatorSlashCommand,
 	normalizeMessageAttachments,
-	operatorSlashCommandRefusal,
 } from "./policy-normalization";
+import {
+	detectOperatorSlashCommand,
+	operatorSlashCommandRefusal,
+} from "./operator-commands";
 import type { EnqueueHomeMessageInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { BaseContext } from "../../context";
 

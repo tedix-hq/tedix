@@ -21,7 +21,8 @@ import {
 } from "@tedix/db/queries/billing/spending";
 import { listActiveKernelApprovalMirrors } from "@tedix/db/queries/kernel-approval-mirrors";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
-import { authed, readOrgGovernancePolicy } from "./policy-normalization";
+import { authed } from "./policy-normalization";
+import { readOrgGovernancePolicy } from "./governance-policy";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
 import { homeDelegationApprovalExpiresAt } from "../../../kernel/progress-ledger";
 import { emptyKernelRunSet } from "./kernel-conversation-index";

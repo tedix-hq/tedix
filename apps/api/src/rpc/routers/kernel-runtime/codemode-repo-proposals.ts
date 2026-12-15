@@ -31,7 +31,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	readOrgGovernancePolicy,
 	readSessionWriteAllowlist,
-} from "./policy-normalization";
+} from "./governance-policy";
 
 export async function proposeCodemodeExecuteImpl(
 	context: BaseContext,
