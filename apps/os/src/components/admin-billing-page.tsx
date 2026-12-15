@@ -11,7 +11,14 @@ import { RestrictedNotice } from "@/components/restricted-notice";
 import { OS_COPY } from "@/shared/os-copy";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle, Info } from "@phosphor-icons/react";
-import { lazy, Suspense, useContext, useEffect, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useContext,
+	useEffect,
+	useState,
+	type ReactNode,
+} from "react";
 import {
 	LoadError,
 	Alert,
@@ -95,6 +102,30 @@ function BillingRestricted() {
 	);
 }
 
+function BillingShell({
+	agent = false,
+	tabs,
+	children,
+}: {
+	agent?: boolean;
+	tabs?: ReactNode;
+	children: ReactNode;
+}) {
+	return (
+		<PageShell
+			title={OS_COPY.navigation.billing}
+			description={
+				agent
+					? "Review the organization’s credit balance and usage."
+					: "See your plan and credits, buy more credits, set spending limits and download invoices."
+			}
+			tabs={tabs}
+		>
+			{children}
+		</PageShell>
+	);
+}
+
 export function AdminBillingPage({
 	checkout,
 	section,
@@ -110,28 +141,34 @@ export function AdminBillingPage({
 	const identity = useContext(OsIdentityContext);
 	const agent = identity?.agentSession === true;
 
-	return (
-		<PageShell
-			title={OS_COPY.navigation.billing}
-			description={
-				agent
-					? "Review the organization’s credit balance and usage."
-					: "See your plan and credits, buy more credits, set spending limits and download invoices."
-			}
-		>
-			{isLocalSession() ? (
+	if (isLocalSession()) {
+		return (
+			<BillingShell agent={agent}>
 				<LocalBillingNotice />
-			) : agent ? (
-				<AdminBillingBody
-					readOnly
-					ledgerOrganizationId={identity?.agentOrganizationId}
-					section="overview"
-					onSectionChange={onSectionChange}
-					onClearCheckout={onClearCheckout}
-				/>
-			) : context.isPending ? (
+			</BillingShell>
+		);
+	}
+	if (agent) {
+		return (
+			<AdminBillingBody
+				readOnly
+				ledgerOrganizationId={identity?.agentOrganizationId}
+				section="overview"
+				onSectionChange={onSectionChange}
+				onClearCheckout={onClearCheckout}
+			/>
+		);
+	}
+	if (context.isPending) {
+		return (
+			<BillingShell>
 				<BillingPagePending />
-			) : context.isError || !context.data ? (
+			</BillingShell>
+		);
+	}
+	if (context.isError || !context.data) {
+		return (
+			<BillingShell>
 				<LoadError
 					title="Billing is unavailable"
 					error={context.error}
@@ -140,20 +177,26 @@ export function AdminBillingPage({
 					}}
 					retrying={context.isFetching}
 				/>
-			) : !context.data.authority.permissions.includes("billing:manage") ? (
+			</BillingShell>
+		);
+	}
+	if (!context.data.authority.permissions.includes("billing:manage")) {
+		return (
+			<BillingShell>
 				<BillingRestricted />
-			) : (
-				<AdminBillingBody
-					platformAdmin={context.data.authority.permissions.includes(
-						"platform:admin",
-					)}
-					checkout={checkout}
-					section={section}
-					onSectionChange={onSectionChange}
-					onClearCheckout={onClearCheckout}
-				/>
+			</BillingShell>
+		);
+	}
+	return (
+		<AdminBillingBody
+			platformAdmin={context.data.authority.permissions.includes(
+				"platform:admin",
 			)}
-		</PageShell>
+			checkout={checkout}
+			section={section}
+			onSectionChange={onSectionChange}
+			onClearCheckout={onClearCheckout}
+		/>
 	);
 }
 
@@ -230,20 +273,32 @@ function AdminBillingBody({
 		onClearCheckout();
 	}, [checkout, onClearCheckout, queryClient]);
 
-	if (overview.isPending) return <BillingPagePending />;
+	if (overview.isPending) {
+		return (
+			<BillingShell agent={readOnly}>
+				<BillingPagePending />
+			</BillingShell>
+		);
+	}
 	// The API answers NOT_FOUND only when the organization has no credit pool.
 	// Plans, packs, limits and invoices all need that account, so show the
 	// daily-use card, which explains the missing account on its own.
 	if (overview.isError && orpcErrorCode(overview.error) === "NOT_FOUND") {
-		return <BillingDailyUsage />;
+		return (
+			<BillingShell agent={readOnly}>
+				<BillingDailyUsage />
+			</BillingShell>
+		);
 	}
 	if (overview.isError) {
 		return (
-			<LoadError
-				title="Billing could not be loaded"
-				error={overview.error}
-				onRetry={() => void overview.refetch()}
-			/>
+			<BillingShell agent={readOnly}>
+				<LoadError
+					title="Billing could not be loaded"
+					error={overview.error}
+					onRetry={() => void overview.refetch()}
+				/>
+			</BillingShell>
 		);
 	}
 
@@ -268,49 +323,52 @@ function AdminBillingBody({
 	);
 	if (readOnly) {
 		return (
-			<>
+			<BillingShell agent>
 				{creditUsage}
 				{creditOverview}
 				{ledgerOrganizationId && (
 					<CostDrilldownPanel ledgerOrganizationId={ledgerOrganizationId} />
 				)}
-			</>
+			</BillingShell>
 		);
 	}
 
 	return (
-		<>
-			{checkoutNotice && <CheckoutNotice state={checkoutNotice} />}
-			{creditUsage}
-			<Tabs
-				value={section}
-				onValueChange={(value) => onSectionChange(value as AdminBillingSection)}
+		<Tabs
+			value={section}
+			onValueChange={(value) => onSectionChange(value as AdminBillingSection)}
+		>
+			<BillingShell
+				tabs={
+					<TabsList aria-label="Billing sections" variant="line">
+						<TabsTrigger value="overview">Overview</TabsTrigger>
+						<TabsTrigger value="plan">Plan</TabsTrigger>
+						<TabsTrigger value="credit-packs">Credit packs</TabsTrigger>
+						<TabsTrigger value="limits">Limits</TabsTrigger>
+						<TabsTrigger value="invoices">Invoices</TabsTrigger>
+					</TabsList>
+				}
 			>
-				<TabsList aria-label="Billing sections" variant="line">
-					<TabsTrigger value="overview">Overview</TabsTrigger>
-					<TabsTrigger value="plan">Plan</TabsTrigger>
-					<TabsTrigger value="credit-packs">Credit packs</TabsTrigger>
-					<TabsTrigger value="limits">Limits</TabsTrigger>
-					<TabsTrigger value="invoices">Invoices</TabsTrigger>
-				</TabsList>
-				<TabsContent value="overview" className="space-y-4 pt-4">
+				{checkoutNotice && <CheckoutNotice state={checkoutNotice} />}
+				<TabsContent value="overview" className="space-y-4">
+					{creditUsage}
 					{creditOverview}
 					<CostDrilldownPanel />
 					<CloudflarePlatformCosts />
 				</TabsContent>
-				<TabsContent value="plan" className="pt-4">
+				<TabsContent value="plan">
 					<Suspense fallback={<BillingPagePending title="Current plan" />}>
 						<SubscriptionSection overview={overview.data} />
 					</Suspense>
 				</TabsContent>
-				<TabsContent value="credit-packs" className="pt-4">
+				<TabsContent value="credit-packs">
 					<Suspense fallback={<BillingPagePending title="Buy credit packs" />}>
 						<BillingTopUpSection
 							isTest={overview.data.stripeEnvironment === "test"}
 						/>
 					</Suspense>
 				</TabsContent>
-				<TabsContent value="limits" className="space-y-6 pt-4">
+				<TabsContent value="limits" className="space-y-6">
 					<Suspense fallback={<BillingPagePending title="Pay-as-you-go" />}>
 						<BillingPayAsYouGoSection
 							payAsYouGo={overview.data.credits.payAsYouGo}
@@ -318,14 +376,14 @@ function AdminBillingBody({
 						<BillingCreditCaps credits={overview.data.credits} />
 					</Suspense>
 				</TabsContent>
-				<TabsContent value="invoices" className="pt-4">
+				<TabsContent value="invoices">
 					<Suspense fallback={<BillingPagePending title="Invoices" />}>
 						<BillingDocumentsSection
 							isTest={overview.data.stripeEnvironment === "test"}
 						/>
 					</Suspense>
 				</TabsContent>
-			</Tabs>
-		</>
+			</BillingShell>
+		</Tabs>
 	);
 }

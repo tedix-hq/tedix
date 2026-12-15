@@ -7,13 +7,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
 import { osQuery } from "@/lib/os-query-options";
+import { OsIdentityContext, type OsIdentity } from "@/lib/os-identity-context";
 import { handleLocalRpc } from "../../dev/local-fixtures";
 import { AdminBillingPage } from "./admin-billing-page";
 import { ComputePage } from "./compute-page";
 
 const authority = vi.hoisted(() => ({ permissions: [] as string[] }));
 vi.mock("@/lib/use-os-preferences", () => ({
-	useOsOperationalContext: () => ({ data: { authority } }),
+	useOsOperationalContext: () => ({
+		data: { authority, organization: { id: "org_test" } },
+	}),
 }));
 
 const usage: AgentUsage = {
@@ -119,6 +122,53 @@ function render(
 	client.clear();
 	return new DOMParser().parseFromString(html, "text/html").body;
 }
+
+function renderBilling(permissions: string[], identity: OsIdentity | null) {
+	const client = new QueryClient();
+	authority.permissions = permissions;
+	const billing = handleLocalRpc("/api/rpc/billing/getOverview", "POST", {
+		json: {},
+	})!.body as { json: BillingOverview };
+	client.setQueryData(billingOverviewQueryOptions().queryKey, billing.json);
+	const html = renderToStaticMarkup(
+		<QueryClientProvider client={client}>
+			<OsIdentityContext.Provider value={identity}>
+				<AdminBillingPage
+					section="overview"
+					onSectionChange={() => {}}
+					onClearCheckout={() => {}}
+				/>
+			</OsIdentityContext.Provider>
+		</QueryClientProvider>,
+	);
+	client.clear();
+	return new DOMParser().parseFromString(html, "text/html").body;
+}
+
+describe("Billing page layout", () => {
+	it("puts the section tabs under the header and the usage card in Overview", () => {
+		const body = renderBilling(["billing:manage"], null);
+		const tabs = body.querySelector(
+			'[data-slot="page-header"]',
+		)?.nextElementSibling;
+		expect(
+			tabs?.matches('[aria-label="Billing sections"]') ||
+				tabs?.querySelector('[aria-label="Billing sections"]'),
+		).toBeTruthy();
+		const overview = body.querySelector('[role="tabpanel"]:not([hidden])');
+		expect(overview?.textContent).toContain("Monthly credit usage");
+	});
+
+	it("shows the agent view without tabs", () => {
+		const body = renderBilling([], {
+			name: "Agent",
+			email: "agent@example.test",
+			agentSession: true,
+		});
+		expect(body.querySelector('[role="tablist"]')).toBeNull();
+		expect(body.textContent).toContain("Monthly credit usage");
+	});
+});
 
 describe("Usage and Billing cost totals", () => {
 	it("shows the completed-item cost for each project when available", () => {
