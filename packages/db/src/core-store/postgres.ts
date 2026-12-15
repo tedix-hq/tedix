@@ -180,9 +180,22 @@ export async function queryWithConnectRetry<T>(
  */
 export const SCOPE_CONNECTION_SPILL_MS = 50;
 
-/** A pg.Pool that reuses a soon-free connection before opening another. */
+/**
+ * How long a connect waits before a second connection races it. Hyperdrive
+ * connects usually finish in tens of milliseconds, but about 6% of tedix-api
+ * requests waited 1-2.7 s for one (15 Dec 2026, Work b49de8c6); a fresh
+ * connection started after this delay almost always connects first.
+ */
+export const CONNECT_HEDGE_MS = 250;
+
+/**
+ * A pg.Pool that reuses a soon-free connection before opening another, and
+ * races a second connection against one that is slow to connect.
+ */
 export class ScopePool extends pg.Pool {
 	readonly #waiting: (() => void)[] = [];
+	/** Called when a second connection starts racing a slow one. */
+	onHedge?: () => void;
 
 	constructor(config?: pg.PoolConfig) {
 		super(config);
@@ -196,11 +209,63 @@ export class ScopePool extends pg.Pool {
 	override connect(): Promise<pg.PoolClient>;
 	override connect(callback: Parameters<pg.Pool["connect"]>[0]): void;
 	override connect(...args: unknown[]): Promise<pg.PoolClient> | void {
+		const hedged = this.#connectHedged();
+		const callback = args[0];
+		if (typeof callback !== "function") return hedged;
+		hedged.then(
+			(client) => callback(undefined, client, client.release),
+			(error: unknown) => callback(error, undefined, () => undefined),
+		);
+	}
+
+	#connectHedged(): Promise<pg.PoolClient> {
+		return new Promise<pg.PoolClient>((resolve, reject) => {
+			let settled = false;
+			let attempts = 0;
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const attempt = () => {
+				attempts++;
+				this.#acquire().then(
+					(client) => {
+						attempts--;
+						if (settled) {
+							// The slower connection stays in the pool for later queries.
+							client.release();
+							return;
+						}
+						settled = true;
+						clearTimeout(timer);
+						resolve(client);
+					},
+					(error: unknown) => {
+						attempts--;
+						if (settled || attempts > 0) return;
+						settled = true;
+						clearTimeout(timer);
+						reject(error);
+					},
+				);
+			};
+			attempt();
+			timer = setTimeout(() => {
+				const max = this.options.max ?? SCOPE_CONNECTIONS;
+				if (
+					settled ||
+					this.ending ||
+					this.idleCount > 0 ||
+					this.totalCount >= max
+				)
+					return;
+				this.onHedge?.();
+				attempt();
+			}, CONNECT_HEDGE_MS);
+		});
+	}
+
+	#acquire(): Promise<pg.PoolClient> {
 		const max = this.options.max ?? SCOPE_CONNECTIONS;
 		const connect = () =>
-			(
-				super.connect as (...a: unknown[]) => Promise<pg.PoolClient> | void
-			).apply(this, args);
+			(super.connect as () => Promise<pg.PoolClient>).call(this);
 		if (
 			this.idleCount > this.waitingCount ||
 			this.totalCount === 0 ||
@@ -218,9 +283,7 @@ export class ScopePool extends pg.Pool {
 			const timer = setTimeout(proceed, SCOPE_CONNECTION_SPILL_MS);
 			this.#waiting.push(proceed);
 		});
-		const connected = waited.then<unknown>(() => connect());
-		if (typeof args[0] !== "function")
-			return connected as Promise<pg.PoolClient>;
+		return waited.then(connect);
 	}
 }
 
@@ -302,6 +365,9 @@ export function createPostgresStore(
 	// A dead idle client is removed and reported here; the next query opens a
 	// fresh connection instead of failing the scope.
 	client.on("error", () => undefined);
+	client.onHedge = () => {
+		stats.connectHedges = (stats.connectHedges ?? 0) + 1;
+	};
 	const native = drizzle({ client, relations: getPostgresRelations() });
 	// Atomic batches need several statements in one transaction. node-postgres
 	// cannot pipeline them, so a multi-statement batch uses postgres.js, which

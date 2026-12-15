@@ -144,6 +144,7 @@ export async function withCoreStore<T>(
 					firstQueryQueuedMs: store.stats?.firstQueryQueuedMs,
 					firstStatementDispatchedMs: store.stats?.firstStatementDispatchedMs,
 					firstQuerySettledMs: store.stats?.firstQuerySettledMs,
+					connectHedges: store.stats?.connectHedges,
 				}),
 			});
 		if (schedule) {

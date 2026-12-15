@@ -69,6 +69,8 @@ export interface CoreStoreStats {
 	firstQueryQueuedMs?: number;
 	firstStatementDispatchedMs?: number;
 	firstQuerySettledMs?: number;
+	/** Second connections raced against a slow first connect. */
+	connectHedges?: number;
 }
 
 export async function createCoreStore(

@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { expect, it, vi } from "vite-plus/test";
 import {
+	CONNECT_HEDGE_MS,
 	queryWithConnectRetry,
 	SCOPE_CONNECTION_SPILL_MS,
 	ScopePool,
@@ -29,7 +30,7 @@ it("resends a SELECT once after a Hyperdrive 58000 error, never a write", async 
 	expect(write).toHaveBeenCalledTimes(1);
 });
 
-function fakePool() {
+function fakePool(connectMs: (index: number) => number = () => 5) {
 	const connections: FakeClient[] = [];
 	class FakeClient extends EventEmitter {
 		_queryable = true;
@@ -39,7 +40,7 @@ function fakePool() {
 			connections.push(this);
 		}
 		connect(callback: (error?: Error) => void) {
-			setTimeout(() => callback(), 5);
+			setTimeout(() => callback(), connectMs(connections.indexOf(this)));
 		}
 		query(
 			_text: string,
@@ -76,5 +77,22 @@ it("opens another connection when the open one stays busy", async () => {
 	);
 	held.release();
 	await delay(0);
+	await pool.end();
+});
+
+it("races a second connection against one that is slow to connect", async () => {
+	const { pool, connections } = fakePool((index) => (index === 0 ? 800 : 5));
+	const startedAt = Date.now();
+	await pool.query("select 1");
+	expect(connections).toHaveLength(2);
+	expect(Date.now() - startedAt).toBeLessThan(CONNECT_HEDGE_MS + 200);
+	await pool.end();
+});
+
+it("does not race a connection that connects promptly", async () => {
+	const { pool, connections } = fakePool();
+	await pool.query("select 1");
+	await delay(CONNECT_HEDGE_MS + 20);
+	expect(connections).toHaveLength(1);
 	await pool.end();
 });
