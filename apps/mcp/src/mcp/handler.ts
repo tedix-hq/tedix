@@ -477,15 +477,45 @@ export class ToolHandler {
 
 		if (ctx.expectedNativePolicyRevalidate) {
 			const boundParams = JSON.stringify(params);
-			if (
-				transport !== "rpc" ||
-				!(await ctx.expectedNativePolicyRevalidate().catch(() => false)) ||
-				JSON.stringify(params) !== boundParams
-			)
+			let refusal: {
+				reason:
+					| "transport"
+					| "revalidate_failed"
+					| "revalidate_false"
+					| "params_changed";
+				errorClass?: string;
+			} | null = null;
+			if (transport !== "rpc") {
+				refusal = { reason: "transport" };
+			} else {
+				try {
+					if (!(await ctx.expectedNativePolicyRevalidate()))
+						refusal = { reason: "revalidate_false" };
+				} catch (error) {
+					refusal = {
+						reason: "revalidate_failed",
+						errorClass:
+							error instanceof Error ? error.constructor.name : typeof error,
+					};
+				}
+				if (!refusal && JSON.stringify(params) !== boundParams)
+					refusal = { reason: "params_changed" };
+			}
+			if (refusal) {
+				log.warn("Native tool policy revalidation refused", {
+					event: "handler.native_policy_revalidate_refused",
+					appId: ctx.appId,
+					toolName: ctx.toolId,
+					reason: refusal.reason,
+					...(refusal.errorClass ? { errorClass: refusal.errorClass } : {}),
+					...(ctx.traceId ? { traceId: ctx.traceId } : {}),
+					...(ctx.executionId ? { executionId: ctx.executionId } : {}),
+				});
 				return {
 					status: 403,
 					data: { error: "Native tool policy or arguments changed" },
 				};
+			}
 		}
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), timeout);
