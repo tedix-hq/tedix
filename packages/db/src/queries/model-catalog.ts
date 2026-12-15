@@ -40,8 +40,7 @@ export async function getModelCatalogConfig(
 	return organizationModelCatalog(catalog, providers, policy);
 }
 
-/** The organization's chat model choices; null when it has made none. */
-export async function getOrganizationChatModelPreferences(
+async function readOrganizationModelMetadata(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
@@ -51,5 +50,27 @@ export async function getOrganizationChatModelPreferences(
 		.from(organizations)
 		.where(eq(organizations.id, organizationId))
 		.limit(1);
-	return row?.metadata?.chatModels ?? null;
+	return row?.metadata;
+}
+
+/** The organization's chat model choices; null when it has made none. */
+export async function getOrganizationChatModelPreferences(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return (
+		(await readOrganizationModelMetadata(db, organizationId))?.chatModels ??
+		null
+	);
+}
+
+/** The organization's model fallback choice; null when it has made none. */
+export async function getOrganizationModelFallback(
+	db: DbQueryClient,
+	organizationId: string,
+) {
+	return (
+		(await readOrganizationModelMetadata(db, organizationId))?.modelFallback ??
+		null
+	);
 }

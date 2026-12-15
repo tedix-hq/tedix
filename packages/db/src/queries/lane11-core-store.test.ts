@@ -156,7 +156,7 @@ import {
 	listCmsTemplateUpstreamProjects,
 	saveCmsTemplateUpstreamReport,
 } from "./cms-template-upstream";
-import { getOrganizationModelFallback } from "./model-fallback";
+import { getOrganizationModelFallback } from "./model-catalog";
 import {
 	getEntityImageUrl,
 	updateEntityImageUrl,

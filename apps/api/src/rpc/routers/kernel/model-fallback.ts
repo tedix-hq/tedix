@@ -5,7 +5,7 @@ import {
 	type ModelCatalogConfig,
 } from "@tedix/api-contract/schemas/model-catalog-config";
 import { type DbClient } from "@tedix/db/client";
-import { getOrganizationModelFallback } from "@tedix/db/queries/model-fallback";
+import { getOrganizationModelFallback } from "@tedix/db/queries/model-catalog";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runtime-events";
 import { type ModelFallbackStep } from "@tedix/api-contract/schemas/model-fallback";
