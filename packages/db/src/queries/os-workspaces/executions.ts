@@ -32,6 +32,7 @@ export interface ListOsGadgetExecutionsOptions {
 	callId?: string;
 	includeTraces?: boolean;
 	limit?: number;
+	offset?: number;
 }
 
 export interface ClaimApprovedOsGadgetExecutionParams extends OsGadgetExecutionScopeParams {
@@ -285,6 +286,7 @@ export async function listOsGadgetExecutions(
 			)
 			// The API requests one extra row to report whether its 200-row page is full.
 			.limit(Math.min(Math.max(options.limit ?? 50, 1), 201))
+			.offset(options.offset ?? 0)
 	);
 }
 

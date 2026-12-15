@@ -194,11 +194,13 @@ export const executionsList = readOs.executions.list.handler(
 				callId: input.callId,
 				includeTraces: input.includeTraces,
 				limit: input.limit + 1,
+				offset: input.offset,
 			},
 		);
 		// A gadget's receipts all pin the same workspace; a mismatched path
 		// yields an empty page rather than leaking another workspace's rows.
 		const scoped = rows.filter((row) => row.workspaceId === input.workspaceId);
+		const truncated = scoped.length > input.limit;
 		const settledPage = await Promise.all(
 			scoped
 				.slice(0, input.limit)
@@ -211,7 +213,8 @@ export const executionsList = readOs.executions.list.handler(
 		);
 		return {
 			items: settledPage.map(mapGadgetExecution),
-			truncated: rows.length > input.limit,
+			truncated,
+			nextOffset: truncated ? (input.offset ?? 0) + input.limit : null,
 		};
 	},
 );

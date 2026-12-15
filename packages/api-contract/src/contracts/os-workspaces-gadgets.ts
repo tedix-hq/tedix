@@ -380,6 +380,14 @@ export const executionsContract = oc.router({
 					.describe("Return runtime traces for this app call"),
 				includeTraces: z.boolean().optional(),
 				limit: listLimitSchema,
+				offset: z
+					.number()
+					.int()
+					.nonnegative()
+					.optional()
+					.describe(
+						"Skip this many executions. Use nextOffset from the previous page.",
+					),
 			}),
 		)
 		.output(
@@ -387,6 +395,7 @@ export const executionsContract = oc.router({
 				items: z.array(OsGadgetExecutionSchema),
 				/** True when more rows exist beyond `limit`. */
 				truncated: z.boolean(),
+				nextOffset: z.number().int().nonnegative().nullable(),
 			}),
 		),
 	get: oc

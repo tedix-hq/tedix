@@ -590,6 +590,57 @@ describe("governed gadget dispatch", () => {
 		expect(items.find((item) => item.id === execution.id)).toEqual(settled);
 	});
 
+	it("pages through execution receipts in newest-first order", async () => {
+		const { env } = governedEnv();
+		const client = governedClient(env);
+		const seeded = await seedRunnableGadget(client);
+		const ids = [];
+		for (const createdAt of [
+			"2026-01-01T00:00:00.000Z",
+			"2026-01-02T00:00:00.000Z",
+			"2026-01-03T00:00:00.000Z",
+		]) {
+			const { execution } = await client.gadgets.run({
+				...seeded,
+				tediId: TEDI_ID,
+				capabilities: ["files:write"],
+			});
+			await env.DB.prepare(
+				"UPDATE os_gadget_executions SET created_at = ? WHERE id = ?",
+			)
+				.bind(createdAt, execution.id)
+				.run();
+			ids.unshift(execution.id);
+		}
+
+		const first = await client.executions.list({ ...seeded, limit: 1 });
+		expect(first).toMatchObject({
+			items: [{ id: ids[0] }],
+			truncated: true,
+			nextOffset: 1,
+		});
+		const second = await client.executions.list({
+			...seeded,
+			limit: 1,
+			offset: first.nextOffset!,
+		});
+		expect(second).toMatchObject({
+			items: [{ id: ids[1] }],
+			truncated: true,
+			nextOffset: 2,
+		});
+		const last = await client.executions.list({
+			...seeded,
+			limit: 1,
+			offset: second.nextOffset!,
+		});
+		expect(last).toMatchObject({
+			items: [{ id: ids[2] }],
+			truncated: false,
+			nextOffset: null,
+		});
+	});
+
 	it("returns the recorded receipt for a duplicate idempotencyKey without re-admitting", async () => {
 		const { env, dispatches } = governedEnv();
 		const client = governedClient(env);

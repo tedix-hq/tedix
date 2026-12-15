@@ -739,6 +739,7 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 				(input.status === undefined || row.status === input.status),
 		),
 		truncated: false,
+		nextOffset: null,
 	}),
 
 	// --- Workspace Work project links ---
