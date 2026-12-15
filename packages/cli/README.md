@@ -1326,7 +1326,7 @@ authority. The immutable `proposal.ciRecovery` object contains:
 
 - `contractVersion` and `outcomeText`, matching the accepted contract;
 - `repository`, `workflowId`, `workflowName` (the workflow display name),
-  and `workflowPath` (for example `.github/workflows/full-suite.yml`);
+  and `workflowPath` (for example `.github/workflows/full-suite-hourly.yml`);
 - `runId`, `runAttempt`, `runName` (the REST run's `name`), `runCommitSha`,
   and `event` (`schedule` or `workflow_dispatch`);
 - `minimumCommit` (a full SHA) and `requiredJobs` (the exact full-suite test
