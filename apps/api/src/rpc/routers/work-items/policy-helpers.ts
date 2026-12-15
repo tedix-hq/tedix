@@ -640,6 +640,9 @@ export function rethrowWorkItemWriteError(error: unknown): never {
 		if (code === "NOT_FOUND") {
 			throw createError(ErrorCodes.NOT_FOUND, error.message);
 		}
+		if (code === "INVALID_INPUT") {
+			throw createError(ErrorCodes.BAD_REQUEST, error.message);
+		}
 		if (
 			code === "STALE_ATTEMPT" ||
 			code === "ATTEMPT_PAUSED" ||

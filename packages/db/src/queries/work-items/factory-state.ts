@@ -58,6 +58,7 @@ export class WorkFactoryError extends Error {
 		readonly code:
 			| "NOT_FOUND"
 			| "NOT_READY"
+			| "INVALID_INPUT"
 			| "STALE_ATTEMPT"
 			| "ATTEMPT_PAUSED"
 			| "ACCEPTANCE_REQUIRED"

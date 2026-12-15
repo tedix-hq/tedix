@@ -82,6 +82,11 @@ export const removeRelationProcedure = authOs.removeRelation.handler(
 
 export const addRelationProcedure = authOs.addRelation.handler(
 	async ({ input, context }) => {
+		if (input.id === input.toWorkItemId)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A Work Item cannot relate to itself",
+			);
 		const workItem = await assertWorkItemAccess(context, input.id);
 		const related = await assertWorkItemAccess(context, input.toWorkItemId);
 		if (related.orgId !== workItem.orgId) {
@@ -90,16 +95,22 @@ export const addRelationProcedure = authOs.addRelation.handler(
 				"Related Work Item is out of scope",
 			);
 		}
-		return addWorkItemRelation(context.db, {
-			id: crypto.randomUUID(),
-			orgId: workItem.orgId,
-			fromWorkItemId: input.id,
-			toWorkItemId: input.toWorkItemId,
-			relationType: input.relationType,
-			metadata:
-				input.metadata === undefined ? undefined : toJsonRecord(input.metadata),
-			createdAt: new Date().toISOString(),
-		});
+		try {
+			return await addWorkItemRelation(context.db, {
+				id: crypto.randomUUID(),
+				orgId: workItem.orgId,
+				fromWorkItemId: input.id,
+				toWorkItemId: input.toWorkItemId,
+				relationType: input.relationType,
+				metadata:
+					input.metadata === undefined
+						? undefined
+						: toJsonRecord(input.metadata),
+				createdAt: new Date().toISOString(),
+			});
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
 	},
 );
 

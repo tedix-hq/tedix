@@ -36,7 +36,10 @@ export async function addWorkItemRelation(
 	const items = coreTable(db, workItems);
 	const relations = coreTable(db, workItemRelations);
 	if (params.fromWorkItemId === params.toWorkItemId)
-		throw new Error("A Work Item cannot relate to itself");
+		throw new WorkFactoryError(
+			"INVALID_INPUT",
+			"A Work Item cannot relate to itself",
+		);
 	const endpoints = await db
 		.select({ id: items.id })
 		.from(items)
@@ -51,7 +54,10 @@ export async function addWorkItemRelation(
 		)
 		.limit(1);
 	if (!endpoints[0] || !target[0])
-		throw new Error("Both relation endpoints must exist in the organization");
+		throw new WorkFactoryError(
+			"NOT_FOUND",
+			"Both relation endpoints must exist in the organization",
+		);
 	const inserted = (
 		await db
 			.insert(relations)
