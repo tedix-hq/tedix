@@ -1,7 +1,7 @@
 import type { RunnerLog } from "./runner-log";
 import type { DispatcherCall } from "./lane-dispatch-gateway";
 import { UUID_RE } from "./work-identity";
-import { recordDispatcherRules } from "./dispatcher-health";
+import { recordDispatcherRules } from "./dispatcher-health-record";
 import { requestedRun } from "./lane-dispatch-calls";
 
 interface RulesAsset {

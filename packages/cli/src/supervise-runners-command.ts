@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { dispatcherRestartSignal } from "./dispatcher-health";
+import { dispatcherRestartSignal } from "./dispatcher-health-source";
 import { laneProcessIdentity } from "./lane-process-recovery";
 import { configDir } from "./supervise-drivers";
 import {

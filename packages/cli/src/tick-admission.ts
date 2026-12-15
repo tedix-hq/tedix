@@ -16,9 +16,11 @@ import {
 import {
 	recordDispatcherAdmissionPoll,
 	recordDispatcherHold,
+} from "./dispatcher-health-record";
+import {
 	observeDispatcherSkip,
 	type DispatcherSkipObservation,
-} from "./dispatcher-health";
+} from "./dispatcher-health-source";
 import {
 	type Receipt,
 	isSharedDeferral,

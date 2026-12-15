@@ -34,7 +34,7 @@ import { configuredLocalServers } from "./local-model-servers";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import { machineDevicesPath } from "./machine-device";
 import { machineToolsPaused } from "./machine-tools-audit";
-import { recordDispatcherProviders } from "./dispatcher-health";
+import { recordDispatcherProviders } from "./dispatcher-health-record";
 import { readToolLoad, recordToolPick, type ToolLoad } from "./lane-tool-load";
 import { localRouteBackoffs } from "./lane-route-health";
 import { type Receipt, receiptCostMicros } from "./lane-receipts";

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { recordDispatcherReliability } from "./dispatcher-health";
+import { recordDispatcherReliability } from "./dispatcher-health-record";
 import {
 	type Receipt,
 	readLaneReceipts,

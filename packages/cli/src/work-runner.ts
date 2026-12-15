@@ -41,12 +41,12 @@ import {
 } from "./lane-heartbeat";
 import { childLaneWorker, createLeaseWatch } from "./lane-leases";
 import { machineToolsIdentity } from "./machine-tools-identity";
+import { type LocalDispatcherHealth } from "./dispatcher-health";
+import { recordDispatcherNextCheck } from "./dispatcher-health-record";
 import {
 	readDispatcherIdentityApprovals,
 	type DispatcherSkipObservation,
-	recordDispatcherNextCheck,
-	type LocalDispatcherHealth,
-} from "./dispatcher-health";
+} from "./dispatcher-health-source";
 import { type UnavailableRunner } from "./lane-idle";
 import type { Receipt } from "./lane-receipts";
 import {

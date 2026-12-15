@@ -1,10 +1,8 @@
 import { agentTraits } from "./agent-traits";
 import { existsSync } from "node:fs";
 import { policyExecutors } from "./lane-routing";
-import {
-	recordDispatcherSkips,
-	type DispatcherSkipObservation,
-} from "./dispatcher-health";
+import { recordDispatcherSkips } from "./dispatcher-health-record";
+import { type DispatcherSkipObservation } from "./dispatcher-health-source";
 import {
 	type WorkAttempt,
 	type Receipt,

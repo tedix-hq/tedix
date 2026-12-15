@@ -6,7 +6,7 @@ import {
 } from "./lane-routing";
 import { loadT3 } from "./t3";
 import { AgentRuntime } from "./agent-runtime";
-import { recordT3Name, recordT3Problem } from "./dispatcher-health";
+import { recordT3Name, recordT3Problem } from "./dispatcher-health-record";
 import { type Receipt } from "./lane-receipts";
 import type { WorkRunner } from "./work-runner";
 

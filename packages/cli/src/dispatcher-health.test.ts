@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ReportDispatcherHealthInputSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { recordDutyStatus } from "./supervise-duty-status";
+import { collectDispatcherHealth } from "./dispatcher-health";
 import {
-	collectDispatcherHealth,
-	observeDispatcherSkip,
 	recordDispatcherRoutingRevision,
 	recordDispatcherSkips,
+} from "./dispatcher-health-record";
+import {
+	observeDispatcherSkip,
 	writeDispatcherHealthSource,
-} from "./dispatcher-health";
+} from "./dispatcher-health-source";
 
 const roots: string[] = [];
 afterEach(() => {

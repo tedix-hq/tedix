@@ -1,6 +1,6 @@
 import { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
-import { peerDispatcherIdentityApprovals } from "./dispatcher-health";
+import { peerDispatcherIdentityApprovals } from "./dispatcher-health-source";
 import { observeUnavailableRunners } from "./lane-idle";
 import { policyExecutors } from "./lane-routing";
 import { nearLimitFor, withPreviousUsage } from "./scheduler-pacing";

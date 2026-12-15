@@ -28,10 +28,8 @@ import { moveDispatcherLane } from "./storage-migrate";
 import { serveMachineTools } from "./lane-machine-tools";
 import { CLI_VERSION } from "./shared";
 import { installLaneService } from "./lane-service";
-import {
-	recordDispatcherNextCheck,
-	writeDispatcherHealthSource,
-} from "./dispatcher-health";
+import { recordDispatcherNextCheck } from "./dispatcher-health-record";
+import { writeDispatcherHealthSource } from "./dispatcher-health-source";
 import { type RunnerDeps } from "./runner-deps";
 import type { WorkRunner } from "./work-runner";
 

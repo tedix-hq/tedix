@@ -6,7 +6,7 @@ import { RunnerThroughput, startRunnerThroughput } from "./runner-throughput";
 import {
 	recordDispatcherAdmission,
 	recordDispatcherAdmissionPass,
-} from "./dispatcher-health";
+} from "./dispatcher-health-record";
 import { idleReason } from "./lane-idle";
 import { type RunnerDeps } from "./runner-deps";
 

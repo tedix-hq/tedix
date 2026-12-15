@@ -26,7 +26,7 @@ import { CliReadError } from "./hooks/hook-io";
 import {
 	recordDispatcherIdentityApprovals,
 	recordDispatcherReliability,
-} from "./dispatcher-health";
+} from "./dispatcher-health-record";
 import {
 	RestartResumeFallback,
 	RestartSessionLost,

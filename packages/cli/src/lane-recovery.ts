@@ -20,7 +20,7 @@ import {
 	type LocalExecutor,
 } from "./lane-routing";
 import { reapLaneProcess } from "./lane-process-recovery";
-import { recordDispatcherCompletion } from "./dispatcher-health";
+import { recordDispatcherCompletion } from "./dispatcher-health-record";
 import {
 	type WorkAttempt,
 	MAX_TURN_END_READ_RETRIES,

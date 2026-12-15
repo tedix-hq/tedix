@@ -20,7 +20,7 @@ import {
 	parseRunnerPolicyResult,
 	type EffectiveRunnerPolicy,
 } from "./runner-policy-client";
-import { recordDispatcherRoutingRevision } from "./dispatcher-health";
+import { recordDispatcherRoutingRevision } from "./dispatcher-health-record";
 import { type RunnerDeps } from "./runner-deps";
 
 export class RunnerPlacement {

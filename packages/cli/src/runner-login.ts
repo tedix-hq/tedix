@@ -8,7 +8,7 @@ import {
 	readLoginRecovery,
 	saveLoginRecovery,
 } from "./login-recovery";
-import { recordDispatcherIdentityApprovals } from "./dispatcher-health";
+import { recordDispatcherIdentityApprovals } from "./dispatcher-health-record";
 import type { WorkRunner } from "./work-runner";
 
 type LoginHost = Pick<

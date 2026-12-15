@@ -1,9 +1,9 @@
 import { policyExecutors } from "./lane-routing";
+import { recordDispatcherIdle } from "./dispatcher-health-record";
 import {
-	recordDispatcherIdle,
 	observeDispatcherSkip,
 	type DispatcherSkipObservation,
-} from "./dispatcher-health";
+} from "./dispatcher-health-source";
 import { idleReason } from "./lane-idle";
 import {
 	type Receipt,

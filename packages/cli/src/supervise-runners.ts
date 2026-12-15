@@ -22,7 +22,7 @@ import {
 	dispatcherNextCheckAt,
 	dispatcherRestartSignal,
 	dispatcherAdmissionProblem,
-} from "./dispatcher-health";
+} from "./dispatcher-health-source";
 import {
 	hasRetainedRunners,
 	readRunnerDuties,

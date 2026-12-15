@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { writeDispatcherHealthSource } from "./dispatcher-health";
+import { writeDispatcherHealthSource } from "./dispatcher-health-source";
 import { beginFileLock } from "./local-file-lock";
 import { buildStatusReport, renderStatusReport } from "./status";
 import { listRunners } from "./supervise-runners-command";
