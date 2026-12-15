@@ -30,7 +30,7 @@ const MODEL_POLICY_FETCH_TIMEOUT_MS = 20_000;
 export const parentTurnModels = {
 	/**
 	 * Whether scheduled turns are paused after a billing-policy denial. The
-	 * marker is durable across hibernation and lapses at the next UTC day.
+	 * marker is durable across hibernation and lapses after `BUDGET_PAUSE_MS`.
 	 */
 	async cronBudgetSuppression(
 		this: RuntimeParentTurnsHost,

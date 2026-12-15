@@ -70,6 +70,7 @@ import {
 	workflowImageUri,
 } from "./workflow-image-handoff";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
+import { tediLogRef, type TurnTriggerKind } from "./turn-trigger";
 
 const FACET_OPEN_RESET_RETRY_DELAY_MS = 250;
 
@@ -99,6 +100,8 @@ export const facetConversationTurns = {
 			imageRefs?: WorkflowImageRef[];
 			/** Which migrated surface is running this turn (AE observability). */
 			surface: "mcp" | "email";
+			/** What started the turn, for budget-stop logs. */
+			trigger?: TurnTriggerKind;
 			/** Server-derived trigger class for AI Gateway cost attribution. */
 			source?: string;
 			/** Concrete Work Item behind this turn (kernel delegation / work-order
@@ -302,6 +305,11 @@ export const facetConversationTurns = {
 					"conversation",
 					result.stopReason,
 					result.budgetName ?? result.stopReason,
+					{
+						trigger:
+							input.trigger ?? (input.surface === "email" ? "email" : "caller"),
+						tediRef: tediLogRef(this.state.tediId),
+					},
 				);
 			}
 			console.log("[conversation-facet] turn complete", {
@@ -584,6 +592,7 @@ export const facetConversationTurns = {
 					"sse",
 					settled.stopReason,
 					settled.budgetName ?? settled.stopReason,
+					{ trigger: "person", tediRef: tediLogRef(this.state.tediId) },
 				);
 			}
 			console.log("[conversation-facet] sse turn complete", {

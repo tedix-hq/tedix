@@ -76,7 +76,6 @@ import {
 } from "./durable-object-recovery";
 import { providerErrorWorkflowResult } from "./provider-error-settlement";
 import { runtimeErrorWorkflowResult } from "./runtime-error-settlement";
-import { logTediFacetBillingBudgetStop } from "./runtime-failure-log";
 
 export interface ChatTurnProgress {
 	step?: string;
@@ -197,14 +196,9 @@ export class ChatTurnWorkflow extends AgentWorkflow<
 					// A credit-pool or billing denial is deterministic for this
 					// request. Return a typed terminal result so Workflow does not burn
 					// its five transient-error retries on the same rejected request.
+					// The Agent logs the stop with its trigger before it throws.
 					const billingDenied = billingPolicyDeniedWorkflowResult(error);
-					if (billingDenied) {
-						logTediFacetBillingBudgetStop(
-							"conversation",
-							billingDenied.billingCode,
-						);
-						return JSON.stringify(billingDenied);
-					}
+					if (billingDenied) return JSON.stringify(billingDenied);
 					const runtimeTerminal = runtimeErrorWorkflowResult(error);
 					if (runtimeTerminal) return JSON.stringify(runtimeTerminal);
 					// Third member of the same family: a DEFINITELY non-retryable

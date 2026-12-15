@@ -229,7 +229,13 @@ try {
 			messageClass: ["timed out"],
 		},
 	]);
-	logTediFacetBudgetStop("sse", "delegation_budget", "delegation_tool_calls");
+	const origin = { trigger: "schedule", tediRef: "0a1b2c3d" } as const;
+	logTediFacetBudgetStop(
+		"sse",
+		"delegation_budget",
+		"delegation_tool_calls",
+		origin,
+	);
 	assert.deepEqual(errors.pop(), [
 		{
 			component: "tedi-runtime",
@@ -237,9 +243,11 @@ try {
 			surface: "sse",
 			reason: "delegation_budget",
 			budgetName: "delegation_tool_calls",
+			trigger: "schedule",
+			tediRef: "0a1b2c3d",
 		},
 	]);
-	logTediFacetBillingBudgetStop("sse", "monthly_credit_limit_reached");
+	logTediFacetBillingBudgetStop("sse", "monthly_credit_limit_reached", origin);
 	assert.deepEqual(errors.pop(), [
 		{
 			component: "tedi-runtime",
@@ -247,9 +255,11 @@ try {
 			surface: "sse",
 			reason: "billing_policy_denied",
 			budgetName: "monthly_credit_limit_reached",
+			trigger: "schedule",
+			tediRef: "0a1b2c3d",
 		},
 	]);
-	logTediFacetBillingBudgetStop("sse", "provider_key_unavailable");
+	logTediFacetBillingBudgetStop("sse", "provider_key_unavailable", origin);
 	assert.equal(errors.length, 0);
 	logTediRuntimeDiagnostic("tedi.runtime.turn_mirror_unavailable");
 	assert.deepEqual(JSON.parse(warnings.pop()?.[0] as string), {

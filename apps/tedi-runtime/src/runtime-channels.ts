@@ -15,6 +15,7 @@ import { type FrameSink } from "./chat-stream-hub";
 import { resolveChatContext } from "./chat-stream-input";
 import { createToolInputProgress } from "./chat-tool-input-progress";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
+import { recordMonthlyLimitPause } from "./cron-budget-control";
 import { type FacetBudgetStopReason } from "./conversation-facet";
 import type { AgentTediDO } from "./do";
 import type { ActiveTurnBinding } from "./runtime-state";
@@ -57,6 +58,7 @@ import {
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { createWebSearchAiTools } from "./web-search-tool";
 import { createPoppyAgentAiTools } from "./poppy-agent-tools";
+import { tediLogRef } from "./turn-trigger";
 export interface InboundEmailPayload {
 	tediId: string;
 	orgId: string;
@@ -513,6 +515,7 @@ export const runtimeChannels = {
 				runId: input.runId,
 				sessionKey: input.sessionKey,
 				surface: "email",
+				trigger: "email",
 				system,
 				tools,
 				userTs: input.userTs,
@@ -920,8 +923,17 @@ export const runtimeChannels = {
 					return;
 				}
 				const billingDenied = billingPolicyDeniedWorkflowResult(err);
-				if (billingDenied)
-					logTediFacetBillingBudgetStop("sse", billingDenied.billingCode);
+				if (billingDenied) {
+					logTediFacetBillingBudgetStop("sse", billingDenied.billingCode, {
+						trigger: "person",
+						tediRef: tediLogRef(this.state.tediId),
+					});
+					await recordMonthlyLimitPause(
+						this.ctx.storage,
+						err,
+						Date.now(),
+					).catch(() => {});
+				}
 				// Keep the failure observable without logging session or provider text.
 				logTediRuntimeFailure("tedi.runtime.stream_turn_failed", err, "error");
 				if (!isEphemeralSession(sessionKey)) {

@@ -208,7 +208,7 @@ export async function onCronFire(
 	const { tediId, slug } = host.state;
 	const runId = buildRunId(tediId, fireKey, "cron");
 	// A billing-policy denial (credits used up, inactive subscription) pauses
-	// scheduled fires until the next UTC day instead of starting turns that
+	// scheduled fires for an hour instead of starting turns that
 	// fail the same way. Skip before opening a run or execution stamp; the
 	// Agents-SDK schedule remains installed and resumes automatically.
 	try {

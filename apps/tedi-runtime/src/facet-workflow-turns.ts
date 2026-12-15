@@ -20,6 +20,11 @@ import {
 } from "./computer-workflow-continuation";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
 import { type FacetBudgetStopReason } from "./conversation-facet";
+import {
+	activeBudgetPause,
+	recordMonthlyLimitPause,
+} from "./cron-budget-control";
+import { billingPolicyDeniedWorkflowResult } from "./billing-reservation-client";
 import { cronFacetToolSurface } from "./cron-tool-surface";
 import { cronTurnMaxSteps, facetTurnFailureReason } from "./cron-turn-outcome";
 import {
@@ -39,6 +44,11 @@ import { trustedTurnMemoryEffects } from "./turn-trust";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import { unknownRecord } from "./facet-turn-context";
+import {
+	logTediFacetBillingBudgetStop,
+	logTediFacetBudgetPaused,
+} from "./runtime-failure-log";
+import { tediLogRef, turnTriggerKind } from "./turn-trigger";
 
 /**
  * Effective ceiling for a wake turn: the smaller of the governed ceiling and
@@ -157,66 +167,99 @@ export const facetWorkflowTurns = {
 						computerContinuation: undefined,
 					});
 				}
+				const origin = {
+					trigger: turnTriggerKind(input),
+					tediRef: tediLogRef(this.state.tediId),
+				};
+				// While a monthly limit refuses this tedi, a turn no person started
+				// ends here with the same credits-used-up answer, before a facet
+				// opens or a model call is reserved.
+				const pause =
+					origin.trigger === "person"
+						? null
+						: await activeBudgetPause(this.ctx.storage, Date.now());
+				if (pause) {
+					const resumesAt = new Date(pause.resetAtMs).toISOString();
+					logTediFacetBudgetPaused(origin, resumesAt);
+					throw new Error(`Paused until ${resumesAt} after ${pause.reason}`);
+				}
 				const computer =
 					input.workItemId && input.homeRunId
 						? new ComputerWorkflowContinuation(this.ctx.storage)
 						: null;
-				return withDelegatedWorkLease<FacetWorkflowTurnResult>(
-					input,
-					{
-						storage: this.ctx.storage,
-						getClient: () => this.getPlatformClient(),
-						tediId: this.state.tediId,
-						isSettled: () => Boolean(readSettled()),
-						assertActive: () => this.assertChatTurnActive(input.runId),
-						arm: () => this.armDelegatedWorkLeaseRenewal(input.runId),
-						requireActiveAttempt:
-							(input.computerContinuation ?? 0) > 0 ||
-							Boolean(computer && (await computer.hasExecutions(input))),
-						keepRenewal: (result) =>
-							hasPendingComputerExecutions(result) ||
-							(result as FacetWorkflowTurnResult).stopReason ===
-								"turn_deferred",
-					},
-					() =>
-						this.facetTurnAdmission.run(
-							input.runId,
-							async () => {
-								const prepared = await computer?.prepare(
-									input,
-									this.facetComputerReadDeps(input),
-								);
-								if (prepared?.cached)
-									return this.commitFacetWorkflowSegment(
+				try {
+					return await withDelegatedWorkLease<FacetWorkflowTurnResult>(
+						input,
+						{
+							storage: this.ctx.storage,
+							getClient: () => this.getPlatformClient(),
+							tediId: this.state.tediId,
+							isSettled: () => Boolean(readSettled()),
+							assertActive: () => this.assertChatTurnActive(input.runId),
+							arm: () => this.armDelegatedWorkLeaseRenewal(input.runId),
+							requireActiveAttempt:
+								(input.computerContinuation ?? 0) > 0 ||
+								Boolean(computer && (await computer.hasExecutions(input))),
+							keepRenewal: (result) =>
+								hasPendingComputerExecutions(result) ||
+								(result as FacetWorkflowTurnResult).stopReason ===
+									"turn_deferred",
+						},
+						() =>
+							this.facetTurnAdmission.run(
+								input.runId,
+								async () => {
+									const prepared = await computer?.prepare(
 										input,
-										prepared.cached,
+										this.facetComputerReadDeps(input),
 									);
-								const run = () =>
-									this.runFacetWorkflowTurnImpl(
-										input,
-										prepared?.completionText,
-									);
-								return platform
-									? withWorkflowTurnLiveness(
+									if (prepared?.cached)
+										return this.commitFacetWorkflowSegment(
 											input,
-											platform,
-											this.state.tediId!,
-											run,
-										)
-									: run();
-							},
-							// A signed-in person's chat message, sent to this tedi directly
-							// or to a tedi they picked in the chat, and a task Home handed
-							// over while someone waits in the Home chat, go before waiting
-							// scheduled turns.
-							{
-								person:
-									input.personalRequest === true ||
-									Boolean(input.personChatConversationId) ||
-									Boolean(input.workItemId && input.homeRunId),
-							},
-						),
-				);
+											prepared.cached,
+										);
+									const run = () =>
+										this.runFacetWorkflowTurnImpl(
+											input,
+											prepared?.completionText,
+										);
+									return platform
+										? withWorkflowTurnLiveness(
+												input,
+												platform,
+												this.state.tediId!,
+												run,
+											)
+										: run();
+								},
+								// A signed-in person's chat message, sent to this tedi directly
+								// or to a tedi they picked in the chat, and a task Home handed
+								// over while someone waits in the Home chat, go before waiting
+								// scheduled turns.
+								{
+									person:
+										input.personalRequest === true ||
+										Boolean(input.personChatConversationId) ||
+										Boolean(input.workItemId && input.homeRunId),
+								},
+							),
+					);
+				} catch (error) {
+					const denied = billingPolicyDeniedWorkflowResult(error);
+					if (denied) {
+						logTediFacetBillingBudgetStop(
+							"conversation",
+							denied.billingCode,
+							origin,
+						);
+						await recordMonthlyLimitPause(
+							this.ctx.storage,
+							error,
+							Date.now(),
+						).catch(() => {});
+					}
+					throw error;
+				}
 			}),
 		);
 	},

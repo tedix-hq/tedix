@@ -5,6 +5,7 @@ import type { Report, ReportInfo } from "@earendil-works/pi-durable";
 import type { RuntimeEntitlementDenialCode } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { FacetBudgetStopReason } from "./conversation-facet";
 import type { FacetBudgetName } from "./facet-turn-stop";
+import type { TurnTriggerKind } from "./turn-trigger";
 
 type RuntimeFailureEvent =
 	| "tedi.runtime.websocket_error"
@@ -409,10 +410,17 @@ export function runtimeFailureType(error: unknown): string {
 	return exceptionTopology(error).type;
 }
 
+/** What started the turn and a hashed tedi reference (`tediLogRef`). */
+export interface FacetBudgetStopOrigin {
+	trigger: TurnTriggerKind;
+	tediRef: string;
+}
+
 export function logTediFacetBudgetStop(
 	surface: "conversation" | "sse",
 	reason: FacetBudgetStopReason | "billing_policy_denied",
 	budgetName: FacetBudgetName | RuntimeEntitlementDenialCode,
+	origin: FacetBudgetStopOrigin,
 ): void {
 	console.error({
 		component: "tedi-runtime",
@@ -420,12 +428,15 @@ export function logTediFacetBudgetStop(
 		surface,
 		reason,
 		budgetName,
+		trigger: origin.trigger,
+		tediRef: origin.tediRef,
 	});
 }
 
 export function logTediFacetBillingBudgetStop(
 	surface: "conversation" | "sse",
 	code: RuntimeEntitlementDenialCode,
+	origin: FacetBudgetStopOrigin,
 ): void {
 	switch (code) {
 		case "monthly_credit_limit_reached":
@@ -433,8 +444,22 @@ export function logTediFacetBillingBudgetStop(
 		case "member_monthly_credit_cap_reached":
 		case "work_budget_exhausted":
 		case "provider_spend_limit_reached":
-			logTediFacetBudgetStop(surface, "billing_policy_denied", code);
+			logTediFacetBudgetStop(surface, "billing_policy_denied", code, origin);
 	}
+}
+
+/** A turn no person started was refused before its facet opened. */
+export function logTediFacetBudgetPaused(
+	origin: FacetBudgetStopOrigin,
+	resumesAt: string,
+): void {
+	console.warn({
+		component: "tedi-runtime",
+		event: "tedi.facet.budget_paused",
+		trigger: origin.trigger,
+		tediRef: origin.tediRef,
+		resumesAt,
+	});
 }
 
 /** Report a fixed failure state with no exception or request identifiers. */
