@@ -193,17 +193,23 @@ export async function ensureSynced(
 async function syncAssignedServers(host: RuntimeSyncHost): Promise<void> {
 	const servers = await host.options.platform.listServers();
 	const results = await Promise.allSettled(
-		servers.map((server) => connectServer(host, server)),
+		servers.map(async (server) => {
+			const startedAt = performance.now();
+			try {
+				return await connectServer(host, server);
+			} catch (error) {
+				host.logger.warn({
+					event: "mcp_client.sync_connect_failed",
+					serverId: server.serverId,
+					elapsedMs: Math.round(performance.now() - startedAt),
+					connectTimeoutMs: host.connectTimeoutMs,
+					errorName: error instanceof Error ? error.name : "UnknownError",
+				});
+				throw error;
+			}
+		}),
 	);
-	const rejected: PromiseRejectedResult[] = [];
-	results.forEach((result, index) => {
-		if (result.status !== "rejected") return;
-		rejected.push(result);
-		host.logger.warn(
-			`[mcp-client-core] server connect failed during sync (${servers[index]?.serverId}):`,
-			result.reason instanceof Error ? result.reason.message : result.reason,
-		);
-	});
+	const rejected = results.filter((result) => result.status === "rejected");
 	// Total failure: every assigned server rejected. Surface the first reason
 	// so callers (ensureSynced) can decide between rethrow and last-known-good.
 	const firstRejection = rejected[0];
