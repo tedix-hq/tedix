@@ -296,6 +296,46 @@ describe("validateAuth audience enforcement", () => {
 		expect((result as Response).status).toBe(401);
 	});
 
+	it("rejects per-server AIH client credentials and defers the audience check for current credentials", async () => {
+		const bearer = (iss: string) => {
+			const segment = (value: object) =>
+				btoa(JSON.stringify(value)).replace(/=+$/, "");
+			const token = [
+				segment({ alg: "none" }),
+				segment({
+					iss,
+					aud: expectedAudience,
+					azp: "client-1",
+					sub: "TPAclient1",
+				}),
+				"sig",
+			].join(".");
+			return new Request(request.url, {
+				headers: { Authorization: `Bearer ${token}` },
+			});
+		};
+		validateTokenMock.mockResolvedValue({ sub: "TPAclient1", azp: "client-1" });
+		const options = { expectedAudience, mcpServerId: "RS1" };
+		const legacy = await validateAuth(
+			bearer("https://api.descope.com/v1/apps/agentic/project-id/RS1"),
+			env,
+			options,
+		);
+		expect(legacy).toBeInstanceOf(Response);
+		expect((legacy as Response).status).toBe(401);
+		expect(validateTokenMock).not.toHaveBeenCalled();
+
+		const current = await validateAuth(
+			bearer("https://api.descope.com/project-id"),
+			env,
+			options,
+		);
+		expect(validateTokenMock.mock.calls[0]?.[1]).toMatchObject({
+			audience: undefined,
+		});
+		expect(current).toHaveProperty("m2mAudience.outcome");
+	});
+
 	it("ignores browser scope assertions on public ingress", async () => {
 		validateTokenMock.mockResolvedValue({
 			sub: "user-1",

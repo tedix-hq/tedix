@@ -24,6 +24,7 @@ import {
 } from "@tedix/auth/jwt";
 import { type AuthPrincipal, internalPrincipal } from "@tedix/auth/principal";
 import {
+	DESCOPE_MANAGEMENT_BASE_URL,
 	extractJwtScopes,
 	getTenantId,
 	isPlatformAdmin,
@@ -36,8 +37,8 @@ import { createMcpLogger } from "./log";
 import { upstreamUnavailableResponse } from "./upstream";
 import {
 	auditM2mTokenAudience,
-	detectAihClientCredentialsIssuer,
 	type M2mAudienceAudit,
+	readAihClientCredentialsIssuer,
 } from "./m2m-token-audience";
 import { extractRequiredScopes } from "./mcp-tool-scopes";
 
@@ -380,18 +381,22 @@ export async function validateAuth(
 			options?.toolScopes,
 		);
 
-		const m2mIssuerShape = detectAihClientCredentialsIssuer({
-			token,
-			projectId: env.DESCOPE_PROJECT_ID,
-			expectedAudience: options?.expectedAudience,
-			mcpServerId: options?.mcpServerId,
-		});
+		const aihIssuer = options?.mcpServerId
+			? readAihClientCredentialsIssuer(token)
+			: null;
 		try {
+			if (
+				aihIssuer?.startsWith(`${DESCOPE_MANAGEMENT_BASE_URL}/v1/apps/agentic/`)
+			) {
+				throw new TokenValidationError(
+					"Unsupported AIH client-credentials issuer",
+					"CLAIM_VALIDATION_FAILED",
+				);
+			}
 			const payload = await validateToken(token, {
 				projectId: env.DESCOPE_PROJECT_ID,
 				baseUrl: env.DESCOPE_BASE_URL,
-				audience:
-					m2mIssuerShape === "current" ? undefined : options?.expectedAudience,
+				audience: aihIssuer ? undefined : options?.expectedAudience,
 				allowTediJwt: true, // Tedi JWTs are valid callers on MCP endpoints
 				// Enforced `aud` is already measured per-token below for M2M; this
 				// adds the issuer-equality measurement to the same surface.
@@ -402,12 +407,8 @@ export async function validateAuth(
 			});
 			// The edge records this before applying its machine audience policy.
 			const m2mAudience: M2mAudienceAudit | undefined =
-				m2mIssuerShape && options?.expectedAudience
-					? auditM2mTokenAudience(
-							payload,
-							options.expectedAudience,
-							m2mIssuerShape,
-						)
+				aihIssuer && options?.expectedAudience
+					? auditM2mTokenAudience(payload, options.expectedAudience)
 					: undefined;
 
 			let scopes = extractJwtScopes(payload);
@@ -459,9 +460,6 @@ export async function validateAuth(
 				...(cliVersion &&
 				/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:\+[a-f0-9]{9,12})?$/.test(cliVersion)
 					? { cliVersion }
-					: {}),
-				...(m2mIssuerShape === "legacy"
-					? { unverifiedIssuerShape: m2mIssuerShape }
 					: {}),
 				...(requiredScopes ? { requiredScopes } : {}),
 			});

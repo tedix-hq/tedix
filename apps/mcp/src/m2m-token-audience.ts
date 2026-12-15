@@ -2,14 +2,12 @@ import { M2mAudiencePolicySchema } from "@tedix/api-contract/schemas/app";
 import { parseTedixMcpAudience } from "@tedix/auth/aih-audiences";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import { hasResourceAudience } from "@tedix/auth/resource-audience";
-import { DESCOPE_MANAGEMENT_BASE_URL } from "@tedix/auth/types";
 import { trackMcpEvent } from "./mcp/utils/analytics";
 
 export interface M2mAudienceAudit {
 	outcome: M2mAudienceOutcome;
 	/** Set only for a mismatch: which kind, never the audience values. */
 	mismatchReason?: M2mAudienceMismatchReason;
-	issuerShape: AihM2mIssuerShape;
 }
 
 export function getPayloadString(
@@ -32,42 +30,23 @@ export function resolveMcpExpectedAudience(options: {
 	return options.configuredAudience?.trim() || null;
 }
 
-type AihClientCredentialsShapeOptions = {
-	token: string;
-	projectId: string;
-	expectedAudience?: string;
-	mcpServerId?: string;
-};
-
-/** Which signed issuer form an AIH client-credentials token carries. */
-export type AihM2mIssuerShape = "legacy" | "current";
-
 /**
- * Classify the unverified token before the SDK normalizes its issuer.
- * The edge validates the signature and checks the client registration
- * separately. Only the current shape defers audience enforcement to the
- * resource's machine audience policy.
+ * Read the unverified issuer before the SDK normalizes it. The edge still
+ * verifies the signature and checks the client registration.
  */
-export function detectAihClientCredentialsIssuer(
-	options: AihClientCredentialsShapeOptions,
-): AihM2mIssuerShape | null {
-	if (!options.expectedAudience || !options.mcpServerId) return null;
-	const payload = decodeTokenUnsafe(options.token);
-	if (payload?.tedixWorkloadFederation === true) return null;
-	const legacyIssuerPrefix = `${DESCOPE_MANAGEMENT_BASE_URL}/v1/apps/agentic/${options.projectId}/`;
-	const legacyIssuer =
-		typeof payload?.iss === "string" &&
-		payload.iss.startsWith(legacyIssuerPrefix);
-	const legacyIssuerMatchesServer =
-		payload?.iss === `${legacyIssuerPrefix}${options.mcpServerId}`;
-	const isAihClientCredentials =
-		typeof payload?.azp === "string" &&
+export function readAihClientCredentialsIssuer(token: string): string | null {
+	const payload = decodeTokenUnsafe(token);
+	if (!payload || payload.tedixWorkloadFederation === true) return null;
+	if (
+		typeof payload.azp === "string" &&
 		payload.azp.length > 0 &&
 		typeof payload.sub === "string" &&
 		/^TPA[A-Za-z0-9_-]+$/.test(payload.sub) &&
-		(!legacyIssuer || legacyIssuerMatchesServer);
-	if (!isAihClientCredentials) return null;
-	return legacyIssuer ? "legacy" : "current";
+		typeof payload.iss === "string" &&
+		payload.iss.length > 0
+	)
+		return payload.iss;
+	return null;
 }
 
 /** How an M2M token's `aud` compares with the resource it was presented to. */
@@ -133,12 +112,10 @@ export function classifyM2mAudienceMismatch(
 export function auditM2mTokenAudience(
 	claims: { aud?: unknown; azp?: unknown; iss?: unknown },
 	resource: string,
-	issuerShape: AihM2mIssuerShape,
 ): M2mAudienceAudit {
 	const outcome = classifyM2mTokenAudience(claims, resource);
 	return {
 		outcome,
-		issuerShape,
 		...(outcome === "mismatch"
 			? { mismatchReason: classifyM2mAudienceMismatch(claims, resource) }
 			: {}),
@@ -209,7 +186,7 @@ export function recordM2mTokenAudience(
 		policy?: M2mAudiencePolicyDecision;
 	},
 ): void {
-	const { outcome, issuerShape, mismatchReason } = input.audit;
+	const { outcome, mismatchReason } = input.audit;
 	const credentialMode = input.clientResolved ? "aih-m2m" : "unresolved";
 	trackMcpEvent(env, {
 		timestamp: new Date().toISOString(),
@@ -226,7 +203,6 @@ export function recordM2mTokenAudience(
 		metadata: {
 			audienceOutcome: outcome,
 			...(mismatchReason ? { mismatchReason } : {}),
-			issuerShape,
 			credentialMode,
 			...(input.mcpServerId ? { mcpServerId: input.mcpServerId } : {}),
 			...(input.policy
