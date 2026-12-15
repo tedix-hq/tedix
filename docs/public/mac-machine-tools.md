@@ -182,13 +182,15 @@ there too; choose **Review** to approve or decline one.
 **In Tedix: `tedix machines calls`.** From a terminal, run:
 
 ```
-tedix machines calls [machine] [--limit <n>] [--json]
+tedix machines calls [machine] [--limit <n>] [--cursor <at>,<id>] [--json]
 tedix machines call <call-id> [--json]
 ```
 
 `calls` lists the most recent calls for your organization's machines from the
 last 24 hours, reads included, with each call's status and the command, path or
-text it carried.
+text it carried. `--limit` takes 1 to 100. When a page is full, `calls` prints
+a `next: --cursor <at>,<id>` line; pass that value as `--cursor` to continue
+from there.
 `call` shows one call's result and error. Listing needs an owner or admin
 login. Reading a single call is limited to the person who queued it and
 organization admins.
