@@ -59,16 +59,14 @@ export async function loadModelsDevCatalog(
 ): Promise<ModelsDevCatalog> {
 	const snapshot = await getLatestModelsDevSnapshot(db);
 	if (!snapshot) return { version: null, fetchedAt: null, models: [] };
-	const rows = await listModelsDevModels(db, { version: snapshot.version });
+	const rows = await listModelsDevModels(db, {
+		version: snapshot.version,
+		providers,
+	});
 	return {
 		version: snapshot.version,
 		fetchedAt: snapshot.fetchedAt,
 		models: rows
-			.filter(
-				(row) =>
-					!providers?.length ||
-					providers.includes(row.provider as ModelsDevProviderId),
-			)
 			.map(toModelsDevModel)
 			.sort(
 				(a, b) =>

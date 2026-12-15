@@ -68,10 +68,21 @@ export async function storeModelsDevSnapshot(
 
 export async function listModelsDevModels(
 	db: DbQueryClient,
-	params: { version: number },
+	params: { version: number; providers?: readonly string[] },
 ) {
 	const models = coreTable(db, schemaModels);
-	return db.select().from(models).where(eq(models.version, params.version));
+	return db
+		.select()
+		.from(models)
+		.where(
+			and(
+				eq(models.version, params.version),
+				// bound-params: callers pass provider ids from a small closed list.
+				params.providers?.length
+					? inArray(models.provider, [...params.providers])
+					: undefined,
+			),
+		);
 }
 
 export async function listModelsDevModelsById(
