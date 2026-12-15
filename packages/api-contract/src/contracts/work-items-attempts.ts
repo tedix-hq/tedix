@@ -501,15 +501,46 @@ export const workItemAttemptsProcedures = {
 		})
 		.input(
 			z.object({
-				id: z.uuid(),
-				attemptId: z.uuid().optional(),
-				claimKey: z.string().min(1).max(120),
-				kind: WorkEvidenceKindSchema,
-				uri: WorkEvidenceUriSchema,
-				digest: z.string().max(300).optional(),
-				mediaType: z.string().max(200).optional(),
-				label: z.string().max(500).optional(),
-				metadata: JsonRecordSchema.optional(),
+				id: z.uuid().describe("Work Item the evidence is submitted on."),
+				attemptId: z
+					.uuid()
+					.optional()
+					.describe(
+						"Your active Attempt on this Work Item. Omit only when the accountable owner or the system adds evidence without an Attempt; other callers are refused.",
+					),
+				claimKey: z
+					.string()
+					.min(1)
+					.max(120)
+					.describe(
+						"Key of the acceptance claim this evidence supports, for example verification.",
+					),
+				kind: WorkEvidenceKindSchema.describe(
+					"Evidence type in lowercase snake_case, for example commit, test_report or screenshot.",
+				),
+				uri: WorkEvidenceUriSchema.describe(
+					"Locator of the evidence, such as artifact://<artifact-id>, a tedix:// workspace file or an https URL.",
+				),
+				digest: z
+					.string()
+					.max(300)
+					.optional()
+					.describe(
+						"Content digest of the evidence, to let readers confirm it is unchanged.",
+					),
+				mediaType: z
+					.string()
+					.max(200)
+					.optional()
+					.describe("MIME type of the evidence, for example image/png."),
+				label: z
+					.string()
+					.max(500)
+					.optional()
+					.describe("Short human-readable title shown with the evidence."),
+				metadata: JsonRecordSchema.optional().describe(
+					"Extra JSON details about the evidence, such as a run or commit reference.",
+				),
 			}),
 		)
 		.output(ResolvedWorkEvidenceSchema),

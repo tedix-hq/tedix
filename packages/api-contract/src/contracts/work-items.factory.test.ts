@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import * as z from "zod";
 import { workItemAttemptsProcedures } from "@tedix/api-contract/contracts/work-items-attempts";
 import { CreateWorkItemInputSchema } from "../schemas/work-items";
 
@@ -37,5 +38,29 @@ describe("Work Item factory contract", () => {
 			uri: "artifact://receipt/1",
 		});
 		expect(systemEvidence.attemptId).toBeUndefined();
+	});
+
+	it("describes every submit_work_evidence input field for tool callers", () => {
+		const properties = z.toJSONSchema(
+			inputSchema("submitEvidence"),
+		).properties!;
+		expect(Object.keys(properties).sort()).toEqual(
+			[
+				"attemptId",
+				"claimKey",
+				"digest",
+				"id",
+				"kind",
+				"label",
+				"mediaType",
+				"metadata",
+				"uri",
+			].sort(),
+		);
+		for (const [name, property] of Object.entries(properties))
+			expect(
+				(property as { description?: string }).description,
+				name,
+			).toBeTruthy();
 	});
 });

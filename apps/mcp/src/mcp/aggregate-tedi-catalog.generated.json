@@ -12089,9 +12089,11 @@
 					"id": {
 						"type": "string",
 						"format": "uuid",
-						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+						"description": "Work Item the evidence is submitted on."
 					},
 					"attemptId": {
+						"description": "Your active Attempt on this Work Item. Omit only when the accountable owner or the system adds evidence without an Attempt; other callers are refused.",
 						"type": "string",
 						"format": "uuid",
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -12099,32 +12101,39 @@
 					"claimKey": {
 						"type": "string",
 						"minLength": 1,
-						"maxLength": 120
+						"maxLength": 120,
+						"description": "Key of the acceptance claim this evidence supports, for example verification."
 					},
 					"kind": {
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 100,
-						"pattern": "^[a-z][a-z0-9_]*$"
+						"pattern": "^[a-z][a-z0-9_]*$",
+						"description": "Evidence type in lowercase snake_case, for example commit, test_report or screenshot."
 					},
 					"uri": {
 						"type": "string",
 						"minLength": 1,
-						"maxLength": 2000
+						"maxLength": 2000,
+						"description": "Locator of the evidence, such as artifact://<artifact-id>, a tedix:// workspace file or an https URL."
 					},
 					"digest": {
+						"description": "Content digest of the evidence, to let readers confirm it is unchanged.",
 						"type": "string",
 						"maxLength": 300
 					},
 					"mediaType": {
+						"description": "MIME type of the evidence, for example image/png.",
 						"type": "string",
 						"maxLength": 200
 					},
 					"label": {
+						"description": "Short human-readable title shown with the evidence.",
 						"type": "string",
 						"maxLength": 500
 					},
 					"metadata": {
+						"description": "Extra JSON details about the evidence, such as a run or commit reference.",
 						"type": "object",
 						"propertyNames": {
 							"type": "string"
