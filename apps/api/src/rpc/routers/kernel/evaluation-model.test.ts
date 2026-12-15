@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 	find: vi.fn(),
 	insert: vi.fn(),
 	spend: vi.fn(),
-	route: vi.fn(),
+	residency: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/model-catalog", async () => {
 	const { modelCatalogConfig, modelCatalogEntry } =
@@ -48,16 +48,17 @@ vi.mock("@tedix/db/queries/billing/provider-key-spend", async (original) => ({
 vi.mock("../../../services/runtime-budget-admission", () => ({
 	authorizeRuntimeBudget: mocks.budget,
 }));
-vi.mock("../../../services/data-residency", async (original) => ({
+vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<object>()),
-	authorizeDataResidency: async () => null,
-	authorizeRouteResidency: mocks.route,
+	getOrganizationResidencyPolicy: mocks.residency,
+	listResidencyProviders: async () => [],
 }));
 vi.mock("@tedix/db/queries/provider-executions", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/provider-executions")>()),
 	findProviderExecutionAdmission: mocks.find,
 	buildProviderExecutionInsertStatement: mocks.insert,
 }));
+import { resetResidencyPolicyCache } from "../../../services/data-residency";
 import { admitEvaluationModel, type KernelEnv } from "./llm";
 
 const env = {
@@ -96,7 +97,11 @@ beforeEach(() => {
 	mocks.policy.mockResolvedValue(policy({ "eval-model": {} }));
 	mocks.find.mockResolvedValue(null);
 	mocks.spend.mockResolvedValue({ costUsd: 0 });
-	mocks.route.mockResolvedValue(null);
+	resetResidencyPolicyCache();
+	mocks.residency.mockResolvedValue({
+		organizationId: "org-a",
+		mode: "unrestricted",
+	});
 	mocks.budget.mockImplementation(async (input) => ({
 		allowed: true,
 		settlementMode: input.request.settlementMode,
@@ -154,6 +159,19 @@ it("runs an evaluation on the organization's own key and records it as tenant-pa
 		JSON.parse(requests[0]!.headers.get("cf-aig-metadata")!),
 	).toMatchObject({ orgId: "org-a", source: "evaluation" });
 	expect(requests.some(({ url }) => url.includes("azure"))).toBe(false);
+	expect(mocks.residency).toHaveBeenCalledWith(expect.anything(), "org-a");
+});
+
+it("sends no own-key evaluation request when the organization's EU route is unverified", async () => {
+	mocks.residency.mockResolvedValue({ organizationId: "org-a", mode: "eu" });
+	const selected = await admitEvaluationModel(env, { organizationId: "org-a" });
+	await expect(
+		generateText({ model: selected!.model, prompt: "List the items." }),
+	).rejects.toThrow(
+		"Inference blocked by billing policy: eu_provider_pool_required",
+	);
+	expect(requests).toHaveLength(0);
+	expect(mocks.insert).not.toHaveBeenCalled();
 });
 
 it("keeps a calibration pin and refuses hidden, unserved or adaptive pins", async () => {
@@ -320,13 +338,16 @@ it("refuses a hidden, capped or residency-disallowed gateway route", async () =>
 	await expect(gatewayCall(capped!.model)).rejects.toThrow();
 
 	mocks.spend.mockResolvedValue({ costUsd: 0 });
-	mocks.route.mockRejectedValue(new Error("data residency"));
+	resetResidencyPolicyCache();
+	mocks.residency.mockResolvedValue({ organizationId: "org-a", mode: "eu" });
 	const regional = await admitEvaluationModel(
 		bareEnv,
 		{ organizationId: "org-a" },
 		pin,
 	);
-	await expect(gatewayCall(regional!.model)).rejects.toThrow();
+	await expect(gatewayCall(regional!.model)).rejects.toThrow(
+		"Inference blocked by billing policy: eu_provider_pool_required",
+	);
 
 	expect(requests).toHaveLength(0);
 	expect(mocks.insert).not.toHaveBeenCalled();
