@@ -478,65 +478,83 @@ describe("nested tenant storage restore permits", () => {
 		expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
 	}, 20_000);
 
-	test("shares SQL mutation admission without sharing the mutations", async () => {
-		const identity = await site();
-		const entrypoint = tenantDb(identity, {});
-		for (let i = 0; i < 100; i++)
-			await entrypoint.query("INSERT INTO content (id, title) VALUES (?, ?)", [
-				i,
-				"original",
-			]);
-		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
-		await expect(
-			entrypoint.query("SELECT COUNT(*) AS n FROM content"),
-		).resolves.toMatchObject({ rows: [{ n: 100 }] });
-		const fence = {
-			...identity,
-			generation: "writes",
-			captureId: "writes-capture",
-		};
-		expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-		// The reservation is still warm: no clock advance is needed to reject writes.
-		await expect(
-			entrypoint.query("UPDATE content SET title = 'stale'"),
-		).rejects.toThrow("fence unavailable");
-		await expect(
-			entrypoint.batchQuery([
-				{ sql: "SELECT 1" },
-				{ sql: "DELETE FROM content" },
-			]),
-		).rejects.toThrow("fence unavailable");
-		expect(await reconcileCmsRestoreOuterPermits(db, fence)).toBe(0);
-		expect(await releaseCmsRestoreFence(db, fence)).toBe(false);
-		await reservationExpiry();
-		expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
-		await expect(
-			entrypoint.query("UPDATE content SET title = 'closed'"),
-		).rejects.toThrow("fence unavailable");
-		const namespace = (
-			env as unknown as { DB_DO: DurableObjectNamespace<EmDashDB> }
-		).DB_DO;
-		await expect(
-			namespace
-				.get(namespace.idFromName(identity.slug))
-				.query("SELECT COUNT(*) AS n FROM content WHERE title = 'original'"),
-		).resolves.toMatchObject({ rows: [{ n: 100 }] });
-	});
-
-	test("concurrent SQL mutations share one coordinator reservation", async () => {
-		const identity = await site();
-		await Promise.all(
-			Array.from({ length: 100 }, (_, i) =>
-				tenantDb(identity, {}).query(
+	test("shares SQL admission across mutations, bursts and batches without sharing the mutations", async () => {
+		{
+			const identity = await site();
+			const entrypoint = tenantDb(identity, {});
+			for (let i = 0; i < 100; i++)
+				await entrypoint.query(
 					"INSERT INTO content (id, title) VALUES (?, ?)",
-					[i, "burst"],
+					[i, "original"],
+				);
+			expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
+			await expect(
+				entrypoint.query("SELECT COUNT(*) AS n FROM content"),
+			).resolves.toMatchObject({ rows: [{ n: 100 }] });
+			const fence = {
+				...identity,
+				generation: "writes",
+				captureId: "writes-capture",
+			};
+			expect(await closeCmsRestoreFence(db, fence)).toBe(true);
+			// The reservation is still warm: no clock advance is needed to reject writes.
+			await expect(
+				entrypoint.query("UPDATE content SET title = 'stale'"),
+			).rejects.toThrow("fence unavailable");
+			await expect(
+				entrypoint.batchQuery([
+					{ sql: "SELECT 1" },
+					{ sql: "DELETE FROM content" },
+				]),
+			).rejects.toThrow("fence unavailable");
+			expect(await reconcileCmsRestoreOuterPermits(db, fence)).toBe(0);
+			expect(await releaseCmsRestoreFence(db, fence)).toBe(false);
+			await reservationExpiry();
+			expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
+			await expect(
+				entrypoint.query("UPDATE content SET title = 'closed'"),
+			).rejects.toThrow("fence unavailable");
+			const namespace = (
+				env as unknown as { DB_DO: DurableObjectNamespace<EmDashDB> }
+			).DB_DO;
+			await expect(
+				namespace
+					.get(namespace.idFromName(identity.slug))
+					.query("SELECT COUNT(*) AS n FROM content WHERE title = 'original'"),
+			).resolves.toMatchObject({ rows: [{ n: 100 }] });
+		}
+		{
+			const identity = await site();
+			await Promise.all(
+				Array.from({ length: 100 }, (_, i) =>
+					tenantDb(identity, {}).query(
+						"INSERT INTO content (id, title) VALUES (?, ?)",
+						[i, "burst"],
+					),
 				),
-			),
-		);
-		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
-		await expect(
-			tenantDb(identity, {}).query("SELECT COUNT(*) AS n FROM content"),
-		).resolves.toMatchObject({ rows: [{ n: 100 }] });
+			);
+			expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
+			await expect(
+				tenantDb(identity, {}).query("SELECT COUNT(*) AS n FROM content"),
+			).resolves.toMatchObject({ rows: [{ n: 100 }] });
+		}
+		{
+			const identity = await site();
+			const batchQuery = vi.fn().mockResolvedValue([]);
+			const entrypoint = tenantDb(identity, { batchQuery });
+			await entrypoint.batchQuery([{ sql: "SELECT 1" }]);
+			await entrypoint.batchQuery([{ sql: "SELECT 2" }]);
+			expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
+			await entrypoint.batchQuery([
+				{ sql: "SELECT 1" },
+				{ sql: "INSERT INTO content (id, title) VALUES (1, 'batch')" },
+			]);
+			expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
+			await expect(
+				entrypoint.query("SELECT title FROM content"),
+			).resolves.toMatchObject({ rows: [{ title: "batch" }] });
+			expect(batchQuery).not.toHaveBeenCalled();
+		}
 	});
 
 	test("coordinator rejects a mismatched site before admission", async () => {
@@ -564,24 +582,6 @@ describe("nested tenant storage restore permits", () => {
 		await expect(
 			coordinator.query("SELECT COUNT(*) AS n FROM content"),
 		).resolves.toMatchObject({ rows: [{ n: 0 }] });
-	});
-
-	test("shares admission for read-only and mixed SQL batches", async () => {
-		const identity = await site();
-		const batchQuery = vi.fn().mockResolvedValue([]);
-		const entrypoint = tenantDb(identity, { batchQuery });
-		await entrypoint.batchQuery([{ sql: "SELECT 1" }]);
-		await entrypoint.batchQuery([{ sql: "SELECT 2" }]);
-		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
-		await entrypoint.batchQuery([
-			{ sql: "SELECT 1" },
-			{ sql: "INSERT INTO content (id, title) VALUES (1, 'batch')" },
-		]);
-		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
-		await expect(
-			entrypoint.query("SELECT title FROM content"),
-		).resolves.toMatchObject({ rows: [{ title: "batch" }] });
-		expect(batchQuery).not.toHaveBeenCalled();
 	});
 
 	test("a close drains an in-flight guarded DB operation and denies the next one", async () => {
@@ -633,105 +633,106 @@ describe("nested tenant storage restore permits", () => {
 		).resolves.toMatchObject({ rows: [{ "1": 1 }] });
 	}, 20_000);
 
-	test("warm cached admission refuses storage and session mutations after close", async () => {
-		const identity = await site();
-		await tenantDb(identity, {}).query("SELECT 1");
-		const fetch = vi.fn();
-		vi.stubGlobal("fetch", fetch);
-		const put = vi.fn();
-		const remove = vi.fn();
-		const media = tenantR2(identity);
-		const session = tenantSession(identity, { put, delete: remove });
-		const fence = { ...identity, generation: "warm", captureId: "warm" };
-		expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-		expect(await getCmsRestoreEpoch(db, identity)).toBe(1);
-		const coordinator = coordinators().get(
-			coordinators().idFromName(identity.slug),
-		) as unknown as EmDashDBStub;
-		const guard = async () =>
-			await coordinator.executeCollectionDeletionGuardWithRestorePermit(
-				identity,
-				{
+	test("warm and cold closed sites deny every DB, R2, and session mutation before dispatch", async () => {
+		{
+			const identity = await site();
+			await tenantDb(identity, {}).query("SELECT 1");
+			const fetch = vi.fn();
+			vi.stubGlobal("fetch", fetch);
+			const put = vi.fn();
+			const remove = vi.fn();
+			const media = tenantR2(identity);
+			const session = tenantSession(identity, { put, delete: remove });
+			const fence = { ...identity, generation: "warm", captureId: "warm" };
+			expect(await closeCmsRestoreFence(db, fence)).toBe(true);
+			expect(await getCmsRestoreEpoch(db, identity)).toBe(1);
+			const coordinator = coordinators().get(
+				coordinators().idFromName(identity.slug),
+			) as unknown as EmDashDBStub;
+			const guard = async () =>
+				await coordinator.executeCollectionDeletionGuardWithRestorePermit(
+					identity,
+					{
+						action: "fence",
+						collectionId: "content",
+						collectionSlug: "content",
+						leaseToken: "lease",
+						forceDelete: false,
+					},
+				);
+			await expect(guard()).rejects.toThrow("CMS restore fence unavailable");
+			await expect(media.put("key", "stale")).rejects.toBeInstanceOf(
+				CmsRestoreFenceUnavailableError,
+			);
+			await expect(media.delete("key")).rejects.toBeInstanceOf(
+				CmsRestoreFenceUnavailableError,
+			);
+			await expect(session.put("key", "stale")).rejects.toBeInstanceOf(
+				CmsRestoreFenceUnavailableError,
+			);
+			await expect(session.delete("key")).rejects.toBeInstanceOf(
+				CmsRestoreFenceUnavailableError,
+			);
+			expect(fetch).not.toHaveBeenCalled();
+			expect(put).not.toHaveBeenCalled();
+			expect(remove).not.toHaveBeenCalled();
+			expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
+		}
+		{
+			const identity = await site();
+			const query = vi.fn().mockResolvedValue({ rows: [] });
+			const batchQuery = vi.fn().mockResolvedValue([]);
+			const executeCollectionDeletionGuard = vi.fn().mockResolvedValue({
+				outcome: "fenced",
+			});
+			const database = tenantDb(identity, {
+				query,
+				batchQuery,
+				executeCollectionDeletionGuard,
+			});
+			const fetch = vi.fn();
+			vi.stubGlobal("fetch", fetch);
+			const media = tenantR2(identity);
+			const put = vi.fn();
+			const remove = vi.fn();
+			const session = tenantSession(identity, { put, delete: remove });
+			const fence = { ...identity, generation: "g1", captureId: "c1" };
+			expect(await closeCmsRestoreFence(db, fence)).toBe(true);
+			await expect(database.query("SELECT 1")).rejects.toThrow(
+				"fence unavailable",
+			);
+			await expect(database.batchQuery([{ sql: "SELECT 1" }])).rejects.toThrow(
+				"fence unavailable",
+			);
+			await expect(
+				database.executeCollectionDeletionGuard({
 					action: "fence",
-					collectionId: "content",
+					collectionId: "id",
 					collectionSlug: "content",
 					leaseToken: "lease",
 					forceDelete: false,
-				},
+				}),
+			).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
+			await expect(media.put("media/key", "value")).rejects.toBeInstanceOf(
+				CmsRestoreFenceUnavailableError,
 			);
-		await expect(guard()).rejects.toThrow("CMS restore fence unavailable");
-		await expect(media.put("key", "stale")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		await expect(media.delete("key")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		await expect(session.put("key", "stale")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		await expect(session.delete("key")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		expect(fetch).not.toHaveBeenCalled();
-		expect(put).not.toHaveBeenCalled();
-		expect(remove).not.toHaveBeenCalled();
-		expect((await getCmsRestoreFenceState(db, identity)).inFlight).toBe(1);
-	});
-
-	test("closed site denies every DB, R2, and session mutation before dispatch", async () => {
-		const identity = await site();
-		const query = vi.fn().mockResolvedValue({ rows: [] });
-		const batchQuery = vi.fn().mockResolvedValue([]);
-		const executeCollectionDeletionGuard = vi.fn().mockResolvedValue({
-			outcome: "fenced",
-		});
-		const database = tenantDb(identity, {
-			query,
-			batchQuery,
-			executeCollectionDeletionGuard,
-		});
-		const fetch = vi.fn();
-		vi.stubGlobal("fetch", fetch);
-		const media = tenantR2(identity);
-		const put = vi.fn();
-		const remove = vi.fn();
-		const session = tenantSession(identity, { put, delete: remove });
-		const fence = { ...identity, generation: "g1", captureId: "c1" };
-		expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-		await expect(database.query("SELECT 1")).rejects.toThrow(
-			"fence unavailable",
-		);
-		await expect(database.batchQuery([{ sql: "SELECT 1" }])).rejects.toThrow(
-			"fence unavailable",
-		);
-		await expect(
-			database.executeCollectionDeletionGuard({
-				action: "fence",
-				collectionId: "id",
-				collectionSlug: "content",
-				leaseToken: "lease",
-				forceDelete: false,
-			}),
-		).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
-		await expect(media.put("media/key", "value")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		await expect(media.delete("media/key")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		await expect(session.put("key", "value")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		await expect(session.delete("key")).rejects.toBeInstanceOf(
-			CmsRestoreFenceUnavailableError,
-		);
-		expect(query).not.toHaveBeenCalled();
-		expect(batchQuery).not.toHaveBeenCalled();
-		expect(executeCollectionDeletionGuard).not.toHaveBeenCalled();
-		expect(fetch).not.toHaveBeenCalled();
-		expect(put).not.toHaveBeenCalled();
-		expect(remove).not.toHaveBeenCalled();
-		expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
+			await expect(media.delete("media/key")).rejects.toBeInstanceOf(
+				CmsRestoreFenceUnavailableError,
+			);
+			await expect(session.put("key", "value")).rejects.toBeInstanceOf(
+				CmsRestoreFenceUnavailableError,
+			);
+			await expect(session.delete("key")).rejects.toBeInstanceOf(
+				CmsRestoreFenceUnavailableError,
+			);
+			expect(query).not.toHaveBeenCalled();
+			expect(batchQuery).not.toHaveBeenCalled();
+			expect(executeCollectionDeletionGuard).not.toHaveBeenCalled();
+			expect(fetch).not.toHaveBeenCalled();
+			expect(put).not.toHaveBeenCalled();
+			expect(remove).not.toHaveBeenCalled();
+			expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
+		}
 	});
 
 	test("releases a failed SQL reservation after expiry and leaves another site usable", async () => {
