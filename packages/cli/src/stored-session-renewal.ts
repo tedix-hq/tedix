@@ -154,10 +154,11 @@ export async function inDarkWake(): Promise<boolean> {
 			timeout: 2_000,
 		}),
 	]);
+	// A probe that failed or timed out under load proves nothing: like the
+	// system-state read above, an unknown state is not a dark wake.
+	if (assertions.status !== 0 || power.status !== 0) return false;
 	const sleepPrevented =
-		assertions.status === 0 &&
 		/^\s*PreventSystemSleep\s+[1-9]/m.test(assertions.stdout) &&
-		power.status === 0 &&
 		/AC Power/.test(power.stdout);
 	return !sleepPrevented;
 }

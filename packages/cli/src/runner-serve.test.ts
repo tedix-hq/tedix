@@ -1891,6 +1891,48 @@ describe("dispatcher admission", () => {
 		f.releases[0]!();
 		await replacement.drain();
 	});
+	it("ends a resume whose renewed Attempt lease is already over as a fallback, not a failed run", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.control.uniqueAttempts = true;
+		f.control.heartbeatExpiry = true;
+		f.control.cleanupRemoves = true;
+		f.deps.provision = (_source, destination) => {
+			mkdirSync(destination, { recursive: true });
+			return destination;
+		};
+		const recall = f.deps.recall!;
+		let runner!: ReturnType<typeof f.restart>;
+		f.deps.recall = async (...args) => {
+			runner.stop();
+			return recall(...args);
+		};
+		runner = f.restart();
+		await runner.tick();
+		await runner.drain();
+		const saved = JSON.parse(
+			readFileSync(join(f.dir, `${item(1).id}-2.json`), "utf8"),
+		);
+		f.control.history.data = [
+			{
+				id: saved.attemptId,
+				externalSessionKey: saved.session,
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		f.deps.recall = recall;
+		f.deps.createHeartbeat = () => async () => ({
+			expiresAt: new Date(Date.now() - 1_000).toISOString(),
+		});
+		const replacement = f.restart();
+		await replacement.tick();
+		await replacement.drain();
+		const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+		expect(log).toContain('"event":"restart-resume-fallback"');
+		expect(log).not.toContain("Admission returned no live lease");
+	});
 	it("reads the Attempt limit once per Work version and checks again after a grant", async () => {
 		const { dispatcher, items, events, dir, control } = fixture();
 		items.splice(2);

@@ -472,8 +472,11 @@ export async function launchRunAgent(
 			);
 		leaseExpiry = Date.parse(started.attempt.expiresAt);
 	}
-	if (!Number.isFinite(leaseExpiry) || leaseExpiry <= Date.now())
+	if (!Number.isFinite(leaseExpiry) || leaseExpiry <= Date.now()) {
+		if (adopted)
+			throw new RestartResumeFallback("its Attempt lease is no longer live");
 		throw new Error("Admission returned no live lease");
+	}
 	if (leaseWritesStopped(receipt)) return;
 	const stopExpiredChild = (missing = false) => {
 		if (leaseWritesStopped(receipt) || receipt.phase === "settled") return;
