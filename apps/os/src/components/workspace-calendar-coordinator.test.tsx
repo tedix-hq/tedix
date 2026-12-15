@@ -3,12 +3,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { CalendarPreview } from "./calendar-preview";
 import {
-	CalendarPreview,
-	WorkspaceCalendarCoordinator,
 	declaredCalendarTools,
 	type BoundCalendarResource,
-} from "./workspace-calendar-coordinator";
+} from "./calendar-coordinator-readiness";
+import { WorkspaceCalendarCoordinator } from "./workspace-calendar-coordinator";
 
 const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
