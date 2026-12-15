@@ -3,7 +3,10 @@ import {
 	ExternalAgentSessionExchangeOutputSchema,
 } from "@tedix/api-contract/contracts/external-agent-identity";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { pacedExternalAgentExchange } from "./external-agent-exchange-pacing";
+import {
+	ExchangeSlotUnavailableError,
+	pacedExternalAgentExchange,
+} from "./external-agent-exchange-pacing";
 import { type FetchLike, mintAihClientToken } from "./external-agent-gateway";
 import {
 	removeExternalAgentSession,
@@ -60,6 +63,21 @@ export interface SessionExchangeOptions {
 	 * an issuance the server still completes is cached instead of discarded.
 	 */
 	lateIssuanceMs?: number;
+	/** Filled in as the exchange runs, so a timeout can say where time went. */
+	phases?: ExchangePhases;
+}
+
+/** Elapsed milliseconds per exchange phase, summed over retries. */
+export interface ExchangePhases {
+	mintMs: number;
+	queuedMs: number;
+	requestMs: number;
+	requests: number;
+	lastStatus?: number;
+}
+
+export function newExchangePhases(): ExchangePhases {
+	return { mintMs: 0, queuedMs: 0, requestMs: 0, requests: 0 };
 }
 
 export function resolveExplicitAgentSession(
@@ -112,9 +130,12 @@ export function cacheExchangedCredential(
 	if (exchange.session.id !== session.id || mcpServerUrl !== profile.mcpUrl)
 		return { accessToken };
 	// Bound the lifetime from before the request. The gateway still checks live
-	// principal and session authority on every call.
+	// principal and session authority on every call, so the cache keeps the
+	// lifetime the server issued. A shorter local cap made every runner
+	// Attempt renew about every two minutes and overran the principal's
+	// exchange pacing once a few dozen Attempts ran at once.
 	const validUntil = requestedAt + expiresIn * 1000;
-	const expiresAt = Math.min(validUntil, requestedAt + 300_000) - 60_000;
+	const expiresAt = validUntil - 60_000;
 	writeExternalAgentCredential(slot, profile, session, accessToken, expiresAt, {
 		validUntil,
 	});
@@ -172,13 +193,16 @@ async function exchangeSessionRequest(
 	const endpoint = new URL("/external-agents/session", profile.mcpUrl);
 	const source = profile.credentialSource ?? "stored";
 	const fetcher = options.fetch ?? fetch;
+	const phases = options.phases ?? newExchangePhases();
 	let authHeaders: Record<string, string>;
 	if (source === "stored" && profile.aihClient) {
 		// The principal's own M2M client proves who is asking; the exchange
 		// answers with the session-bound credential the gateway actually honors.
+		const mintStartedAt = Date.now();
 		authHeaders = {
 			Authorization: `Bearer ${await mintAihClientToken(profile.aihClient, fetcher, signal)}`,
 		};
+		phases.mintMs += Date.now() - mintStartedAt;
 	} else {
 		// A lane store holds only its renewed session credential.
 		throw new Error(
@@ -211,12 +235,18 @@ async function exchangeSessionRequest(
 	for (;;) {
 		// A network failure is ambiguous and is not retried.
 		signal.throwIfAborted();
+		const queuedAt = Date.now();
 		const attempt = await pacedExternalAgentExchange(
 			profile,
 			signal,
 			async () => {
+				const sentAt = Date.now();
+				phases.queuedMs += sentAt - queuedAt;
+				phases.requests += 1;
 				const response = await fetcher(endpoint, request);
 				const payload: unknown = await response.json().catch(() => undefined);
+				phases.requestMs += Date.now() - sentAt;
+				phases.lastStatus = response.status;
 				// Share a refusal even if this caller lacks time for another attempt.
 				const now = Date.now();
 				const retryAt =
@@ -227,7 +257,12 @@ async function exchangeSessionRequest(
 						: undefined;
 				return { result: { response, payload, retryAt }, retryAt };
 			},
-		);
+			deadline,
+		).catch((error: unknown) => {
+			if (!(error instanceof ExchangeSlotUnavailableError)) throw error;
+			phases.queuedMs += Date.now() - queuedAt;
+			throw new Error(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE, { cause: error });
+		});
 		({ response, payload } = attempt);
 		signal.throwIfAborted();
 		if (

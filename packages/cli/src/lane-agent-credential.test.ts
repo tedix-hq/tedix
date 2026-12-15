@@ -19,7 +19,10 @@ import {
 	resolveExternalAgentAuth,
 	writeLaneExternalAgentCredential,
 } from "./external-agent-credentials";
-import { pacedExternalAgentExchange } from "./external-agent-exchange-pacing";
+import {
+	ExchangeSlotUnavailableError,
+	pacedExternalAgentExchange,
+} from "./external-agent-exchange-pacing";
 import { CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE } from "./external-agent-session-exchange";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import {
@@ -88,6 +91,27 @@ function temp() {
 }
 
 describe("lane credential handoff", () => {
+	test("a caller whose exchange slot is past its deadline fails without pushing later callers out", async () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		const signal = new AbortController().signal;
+		const send = async () => ({ result: "sent" });
+		expect(await pacedExternalAgentExchange(profile, signal, send)).toBe(
+			"sent",
+		);
+		await expect(
+			pacedExternalAgentExchange(profile, signal, send, Date.now() + 1_000),
+		).rejects.toBeInstanceOf(ExchangeSlotUnavailableError);
+		// Had the refused caller kept its slot, this one would wait 5 s.
+		expect(
+			await pacedExternalAgentExchange(
+				profile,
+				signal,
+				send,
+				Date.now() + 3_500,
+			),
+		).toBe("sent");
+	});
+
 	test("ten peers renew while one exchange stalls, then the quiet run retries independently", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const started = Promise.withResolvers<void>();

@@ -7,7 +7,9 @@ import type { FetchLike, GatewayClientFactory } from "./external-agent-gateway";
 import {
 	cacheExchangedCredential,
 	CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE,
+	type ExchangePhases,
 	exchangeStoredSession,
+	newExchangePhases,
 	resolveExplicitAgentSession,
 	RUNNER_CREDENTIAL_EXCHANGE_MS,
 	type SessionExchangeOptions,
@@ -257,85 +259,109 @@ async function issueSessionCredential(
 		throw new Error(
 			"Session exchange timeout must be a positive finite duration",
 		);
-	const deadline = Date.now() + timeoutMs;
+	const calledAt = Date.now();
+	const deadline = calledAt + timeoutMs;
+	const phases = newExchangePhases();
+	let exchangeStartedAt: number | undefined;
 	const fresh = () => {
 		const entry = readExternalAgentCredentialEntry(slot, profile, stored);
 		return entry && entry.expiresAt - Date.now() > minimumMs
 			? entry
 			: undefined;
 	};
-	return withExternalAgentCredentialLock(
-		slot,
-		profile,
-		stored,
-		deadline,
-		async (hold) => {
-			// A process ahead of us may have populated the shared cache while we waited.
-			const refreshed = fresh();
-			if (refreshed) return refreshed;
-			const exchangeStartedAt = Date.now();
-			const remainingMs = deadline - exchangeStartedAt;
-			if (remainingMs <= 0) {
-				throw new Error(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE);
-			}
-			const cache = (exchange: ExternalAgentSessionExchangeOutput) =>
-				cacheExchangedCredential(
+	try {
+		return await withExternalAgentCredentialLock(
+			slot,
+			profile,
+			stored,
+			deadline,
+			async (hold) => {
+				// A process ahead of us may have populated the shared cache while we waited.
+				const refreshed = fresh();
+				if (refreshed) return refreshed;
+				const startedAt = Date.now();
+				exchangeStartedAt = startedAt;
+				const remainingMs = deadline - startedAt;
+				if (remainingMs <= 0) {
+					throw new Error(CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE);
+				}
+				const cache = (exchange: ExternalAgentSessionExchangeOutput) =>
+					cacheExchangedCredential(slot, profile, stored, exchange, startedAt);
+				const exchange = await exchangeStoredSession(
 					slot,
 					profile,
 					stored,
-					exchange,
-					exchangeStartedAt,
-				);
-			const exchange = await exchangeStoredSession(
-				slot,
-				profile,
-				stored,
-				{ ...options, sessionExchangeTimeoutMs: remainingMs },
-				// The next caller, often already waiting, adopts the late result.
-				(pending) =>
-					hold(
-						pending.then(cache).then(
-							() => logLateExchange(stored, exchangeStartedAt, "adopted"),
-							(error: unknown) =>
-								logLateExchange(stored, exchangeStartedAt, "failed", error),
+					{ ...options, sessionExchangeTimeoutMs: remainingMs, phases },
+					// The next caller, often already waiting, adopts the late result.
+					(pending) =>
+						hold(
+							pending.then(cache).then(
+								() =>
+									logExchange("late", stored, startedAt, {
+										...phases,
+										outcome: "adopted",
+									}),
+								(error: unknown) =>
+									logExchange("late", stored, startedAt, {
+										...phases,
+										outcome: "failed",
+										reason: errorText(error),
+									}),
+							),
 						),
-					),
-			);
-			return cache(exchange);
-		},
-		// A short call at its deadline uses a credential the gateway still honors.
-		() =>
-			fresh() ??
-			(options.reuseValidCredentialForMs !== undefined && Date.now() >= deadline
-				? readExternalAgentCredentialEntry(slot, profile, stored)
-				: undefined),
-	);
+				);
+				return cache(exchange);
+			},
+			// A short call at its deadline uses a credential the gateway still honors.
+			() =>
+				fresh() ??
+				(options.reuseValidCredentialForMs !== undefined &&
+				Date.now() >= deadline
+					? readExternalAgentCredentialEntry(slot, profile, stored)
+					: undefined),
+		);
+	} catch (error) {
+		// Say where a timed-out caller spent its time: waiting for this session's
+		// lock, minting the identity token, queued for the principal's exchange
+		// slot, or in the request itself.
+		if (
+			error instanceof Error &&
+			(error.message === CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE ||
+				error.message.startsWith("Timed out waiting for this session's"))
+		)
+			logExchange("timeout", stored, calledAt, {
+				lockWaitMs: (exchangeStartedAt ?? Date.now()) - calledAt,
+				...phases,
+			});
+		throw error;
+	}
 }
 
-/** One dispatcher log line per exchange that settled after its waiter timed out. */
-function logLateExchange(
+/**
+ * One dispatcher log line per timed-out exchange, and one when an exchange
+ * settles after its waiter timed out, each with the elapsed phases.
+ */
+function logExchange(
+	kind: "timeout" | "late",
 	session: StoredExternalAgentSession,
-	exchangeStartedAt: number,
-	outcome: "adopted" | "failed",
-	error?: unknown,
+	startedAt: number,
+	fields: ExchangePhases & Record<string, unknown>,
 ) {
 	try {
 		process.stderr.write(
 			`${JSON.stringify({
 				at: new Date().toISOString(),
-				event: "credential-exchange-late",
+				event: `credential-exchange-${kind}`,
 				session: session.externalSessionKey,
-				waitedMs: Date.now() - exchangeStartedAt,
-				outcome,
-				...(error !== undefined && {
-					reason: String(error instanceof Error ? error.message : error).slice(
-						0,
-						300,
-					),
-				}),
+				waitedMs: Date.now() - startedAt,
+				...fields,
 			})}\n`,
 		);
 	} catch {}
+}
+
+function errorText(error: unknown): string {
+	return String(error instanceof Error ? error.message : error).slice(0, 300);
 }
 
 /**
