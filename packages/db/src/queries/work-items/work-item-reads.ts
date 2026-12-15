@@ -307,24 +307,50 @@ function titleSubstringFilter(
 	);
 }
 
-function workTextFilter(db: DbQueryClient, query: string | undefined) {
-	if (query === undefined) return undefined;
-	const words = query.match(/[\p{L}\p{N}]+/gu);
-	if (!words) return sql`false`;
+const searchWords = (query: string) => query.match(/[\p{L}\p{N}]+/gu);
+
+// A title matches every query word in any order. A long description holds
+// most common words, so it matches only the query as a phrase.
+function workTextMatch(
+	db: DbQueryClient,
+	words: string[],
+	fields: "title" | "any",
+) {
 	const items = coreTable(db, workItems);
 	if (coreStore(db) === "d1") {
 		const terms = words.map((word) => `"${word}"`).join(" AND ");
+		const match =
+			fields === "title"
+				? `title : (${terms})`
+				: `title : (${terms}) OR description : "${words.join(" ")}"`;
 		return sql`${items}.rowid IN (
 			SELECT rowid FROM work_item_text_search
-			WHERE work_item_text_search MATCH ${`title : (${terms}) OR description : (${terms})`}
+			WHERE work_item_text_search MATCH ${match}
 		)`;
 	}
-	const terms = words.join(" & ");
 	// Match the expressions in the Postgres text search indexes.
+	const title = sql`to_tsvector('simple', regexp_replace(${items.title}, '[^[:alnum:]]+', ' ', 'g')) @@ to_tsquery('simple', ${words.join(" & ")})`;
+	if (fields === "title") return title;
 	return or(
-		sql`to_tsvector('simple', regexp_replace(${items.title}, '[^[:alnum:]]+', ' ', 'g')) @@ to_tsquery('simple', ${terms})`,
-		sql`to_tsvector('simple', regexp_replace(${items.description}, '[^[:alnum:]]+', ' ', 'g')) @@ to_tsquery('simple', ${terms})`,
+		title,
+		sql`to_tsvector('simple', regexp_replace(${items.description}, '[^[:alnum:]]+', ' ', 'g')) @@ to_tsquery('simple', ${words.join(" <-> ")})`,
 	);
+}
+
+function workTextFilter(db: DbQueryClient, query: string | undefined) {
+	if (query === undefined) return undefined;
+	const words = searchWords(query);
+	if (!words) return sql`false`;
+	return workTextMatch(db, words, "any");
+}
+
+/** Title matches sort ahead of description-only matches. */
+function workTitleRank(db: DbQueryClient, query: string | undefined) {
+	const words = query === undefined ? null : searchWords(query);
+	if (!words) return [];
+	return [
+		sql`CASE WHEN ${workTextMatch(db, words, "title")} THEN 0 ELSE 1 END`,
+	];
 }
 
 /**
@@ -662,6 +688,7 @@ export async function listWorkItemsPage(
 					desc(storeWorkItems.id),
 				]
 			: [
+					...workTitleRank(db, options.searchText),
 					sql`CASE ${storeWorkItems.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
 					desc(storeWorkItems.createdAt),
 					desc(storeWorkItems.id),

@@ -139,7 +139,7 @@ for (const store of ["d1", "postgres"] as const)
 			}
 		});
 
-		it("finds all search words in either field before paging", async () => {
+		it("matches title words or the description phrase, title matches first", async () => {
 			const { db } = fixture;
 			const base = {
 				orgId: "orchard",
@@ -147,28 +147,35 @@ for (const store of ["d1", "postgres"] as const)
 				createdAt: "2026-11-01T00:00:00.000Z",
 				admissionSpecRevision: "search-spec",
 			};
-			const title =
-				"Decide the fate of resource pools, requirements and reservations";
 			await db.insert(coreTable(db, workItems)).values([
-				{ ...base, id: "search-title", title },
+				{ ...base, id: "search-title", title: "Page listing installed skills" },
 				{
 					...base,
 					id: "search-description",
-					title: "Decide",
-					description: title,
+					title: "Fix layout",
+					description: "The Skills: page clips its last row.",
+					priority: "urgent",
+					createdAt: "2026-11-02T00:00:00.000Z",
 				},
 				{
 					...base,
-					id: "search-partial",
-					title: "Resource pools, prerequirements and reservations",
+					id: "search-scattered",
+					title: "Check: lane credential renewal fails",
+					description:
+						"Renewal skills fail. Retry from the page that lists sessions.",
 					priority: "urgent",
 				},
-				{ ...base, id: "search-other-org", orgId: "river", title },
+				{
+					...base,
+					id: "search-other-org",
+					orgId: "river",
+					title: "Skills page",
+				},
 			]);
 			const search = (offset: number) =>
 				listWorkItemsPage(db, {
 					orgId: "orchard",
-					searchText: "RESERVATIONS, requirements: RESOURCE pools",
+					searchText: "skills PAGE",
 					limit: 1,
 					offset,
 				});

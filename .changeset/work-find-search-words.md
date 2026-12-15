@@ -2,4 +2,4 @@
 "@tedix/cli": patch
 ---
 
-`tedix work find` matches all query words in a Work Item's title or description, ignoring case, punctuation and word order.
+`tedix work find` matches Work Items whose title has all the query words, in any order, or whose description has the query as a phrase, ignoring case and punctuation. Title matches are listed first.
