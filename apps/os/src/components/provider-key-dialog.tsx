@@ -52,7 +52,7 @@ type Field = {
 /** What each vendor asks for. `id` and `secret` become the stored key. */
 const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 	"aws-bedrock": [
-		{ key: "id", label: "Access key id", placeholder: "AKIA…" },
+		{ key: "id", label: "Access key ID", placeholder: "AKIA…" },
 		{ key: "secret", label: "Secret access key", secret: true },
 		{
 			key: "region",
@@ -85,7 +85,7 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 	"workers-ai": [
 		{
 			key: "accountId",
-			label: "Account id",
+			label: "Account ID",
 			check: accountIdError,
 			fromPaste: accountIdFromPaste,
 		},

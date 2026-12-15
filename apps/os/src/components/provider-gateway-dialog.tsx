@@ -119,11 +119,11 @@ export function ProviderGatewayDialog({
 			? [
 					{
 						key: "accountId",
-						label: "Account id",
+						label: "Account ID",
 						check: accountIdError,
 						fromPaste: accountIdFromPaste,
 					},
-					{ key: "gatewayId", label: "Gateway id", check: gatewayIdError },
+					{ key: "gatewayId", label: "Gateway ID", check: gatewayIdError },
 					{ key: "secret", label: "API token", secret: true },
 					{
 						key: "model",

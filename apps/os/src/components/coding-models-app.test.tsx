@@ -71,17 +71,17 @@ it("checks Cloudflare account and gateway ids before the dialogs save", async ()
 		);
 		await enter("API token", "token-value");
 		for (const bad of ["abc", "https://example.com/" + accountId]) {
-			await enter("Account id", bad);
+			await enter("Account ID", bad);
 			expect(document.body.textContent).toContain("32-character account id");
 			expect(save().disabled).toBe(true);
 			await submit();
 		}
 		expect(onKeySave).not.toHaveBeenCalled();
 		await enter(
-			"Account id",
+			"Account ID",
 			`https://dash.cloudflare.com/${accountId}/ai-gateway`,
 		);
-		expect(input("Account id").value).toBe(accountId);
+		expect(input("Account ID").value).toBe(accountId);
 		expect(document.body.textContent).not.toContain("32-character account id");
 		await submit();
 		expect(onKeySave).toHaveBeenCalledExactlyOnceWith(
@@ -111,16 +111,16 @@ it("checks Cloudflare account and gateway ids before the dialogs save", async ()
 		);
 		await enter("API token", "token-value");
 		await enter("Model to test", "openai/gpt-5-mini");
-		await enter("Account id", accountId);
+		await enter("Account ID", accountId);
 		for (const bad of ["My Gateway", "-gw", "a".repeat(65)]) {
-			await enter("Gateway id", bad);
+			await enter("Gateway ID", bad);
 			expect(document.body.textContent).toContain("lowercase letters");
 			expect(save().disabled).toBe(true);
 		}
-		await enter("Account id", "abc");
-		await enter("Gateway id", "my-gateway_1");
+		await enter("Account ID", "abc");
+		await enter("Gateway ID", "my-gateway_1");
 		expect(save().disabled).toBe(true);
-		await enter("Account id", accountId);
+		await enter("Account ID", accountId);
 		expect(save().disabled).toBe(false);
 		await submit();
 		expect(onGatewaySave).toHaveBeenCalledExactlyOnceWith(
@@ -161,7 +161,7 @@ it("retries a failed provider key test in the same dialog", async () => {
 			),
 		);
 		const accountId = "0123456789abcdef0123456789abcdef";
-		await enter("Account id", accountId);
+		await enter("Account ID", accountId);
 		await enter("API token", "rejected-token");
 		await submit();
 
@@ -726,7 +726,7 @@ it("lets an admin add a second Bedrock row with its own secret, name and models"
 		for (const [label, value] of [
 			["Provider name", "Bedrock Europe"],
 			["Region", "eu-west-1"],
-			["Access key id", "TESTACCESSKEYID0001"],
+			["Access key ID", "TESTACCESSKEYID0001"],
 			["Secret access key", "example-secret-value"],
 		]) {
 			const input = await get(`input[aria-label="${label}"]`);

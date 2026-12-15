@@ -211,7 +211,7 @@ export function OverviewTab({
 						<MachineList provider={provider} live={live} />
 					</Fact>
 				)}
-				<Fact term="Provider id">
+				<Fact term="Provider ID">
 					<Text as="span" tone="mono-secondary">
 						{id}
 					</Text>
