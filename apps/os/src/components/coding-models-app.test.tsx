@@ -1228,6 +1228,53 @@ it("opens the spend limit with the provider's own saved limit and caps the amoun
 	}
 });
 
+it("marks a negative spend limit invalid and links the error to the input", async () => {
+	const { SpendLimitDialog } = await import("./coding-models-usage-tab");
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () =>
+			root.render(
+				<SpendLimitDialog
+					open
+					onOpenChange={() => {}}
+					providerId="key/aws-bedrock"
+					provider={undefined}
+					busy={false}
+					onSave={() => {}}
+				/>,
+			),
+		);
+		const field = await vi.waitFor(() => {
+			const found = document.querySelector<HTMLInputElement>(
+				'[role="dialog"] input[inputmode="decimal"]',
+			);
+			expect(found).not.toBeNull();
+			return found!;
+		});
+		expect(field.getAttribute("aria-invalid")).toBeNull();
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(field, "-5");
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(field.getAttribute("aria-invalid")).toBe("true");
+		const message = document.getElementById(
+			field.getAttribute("aria-describedby")!,
+		);
+		expect(message?.textContent).toContain("Enter an amount above zero");
+		expect(message?.getAttribute("aria-live")).toBe("polite");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("drops hidden rows from the bulk selection when the search changes", async () => {
 	const { ModelsTab } = await import("./coding-models-models-tab");
 	const onHidden = vi.fn();

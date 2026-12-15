@@ -1,5 +1,5 @@
 import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -264,6 +264,7 @@ function SpendLimitForm({
 }) {
 	const [limit, setLimit] = useState(saved === undefined ? "" : String(saved));
 	const parsed = limit.trim() === "" ? null : Number(limit);
+	const errorId = useId();
 	const valid =
 		parsed === null ||
 		(Number.isFinite(parsed) && parsed > 0 && parsed <= MAX_SPEND_LIMIT_USD);
@@ -285,10 +286,12 @@ function SpendLimitForm({
 					autoFocus
 					placeholder="No spend limit"
 					value={limit}
+					aria-invalid={valid ? undefined : true}
+					aria-describedby={valid ? undefined : errorId}
 					onChange={(event) => setLimit(event.target.value)}
 				/>
 				{!valid && (
-					<Text role="caption" tone="error">
+					<Text role="caption" tone="error" id={errorId} aria-live="polite">
 						Enter an amount above zero and up to{" "}
 						{formatCount(MAX_SPEND_LIMIT_USD)}, or leave it empty.
 					</Text>
