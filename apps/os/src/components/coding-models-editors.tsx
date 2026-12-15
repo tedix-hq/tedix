@@ -83,12 +83,13 @@ function parseOptionalNumber(text: string): number | undefined {
  * Set limits and prices when models.dev lacks a complete price pair. Prices are US dollars per million tokens; empty clears a value.
  */
 export function LimitsAndPricesPopover({
-	slug,
+	name,
 	saved,
 	busy,
 	onSave,
 }: {
-	slug: string;
+	/** The model's display name, or its slug when it has none. */
+	name: string;
 	saved: RunnerProviderModel;
 	busy: boolean;
 	onSave: (values: ModelLimitsAndPrices) => void;
@@ -125,7 +126,7 @@ export function LimitsAndPricesPopover({
 			<Input
 				size="sm"
 				inputMode="decimal"
-				aria-label={`${label} of ${slug}`}
+				aria-label={`${label} of ${name}`}
 				placeholder={placeholder}
 				value={form[key]}
 				onChange={(event) =>
@@ -137,7 +138,7 @@ export function LimitsAndPricesPopover({
 	return (
 		<ModelEditorPopover
 			label="Context size and prices"
-			action={`Set context size and prices of ${slug}`}
+			action={`Set context size and prices of ${name}`}
 			icon={<Info aria-hidden size={12} />}
 			reset={() => setForm(initial())}
 			onSave={busy || invalid ? undefined : () => onSave(values)}
@@ -166,12 +167,13 @@ export function LimitsAndPricesPopover({
 
 /** Edit the one line Clef reads about what a model is good at. */
 export function GoodAtPopover({
-	slug,
+	name,
 	saved,
 	busy,
 	onSave,
 }: {
-	slug: string;
+	/** The model's display name, or its slug when it has none. */
+	name: string;
 	saved: string;
 	busy: boolean;
 	onSave: (line: string) => void;
@@ -180,7 +182,7 @@ export function GoodAtPopover({
 	return (
 		<ModelEditorPopover
 			label="What it is good at"
-			action={`Edit what ${slug} is good at`}
+			action={`Edit what ${name} is good at`}
 			icon={<PencilSimple aria-hidden size={12} />}
 			reset={() => setLine(saved)}
 			onSave={busy || line.trim() === saved ? undefined : () => onSave(line)}
@@ -190,7 +192,7 @@ export function GoodAtPopover({
 			</Text>
 			<Input
 				size="sm"
-				aria-label={`What ${slug} is good at`}
+				aria-label={`What ${name} is good at`}
 				placeholder="General coding when empty"
 				maxLength={160}
 				value={line}

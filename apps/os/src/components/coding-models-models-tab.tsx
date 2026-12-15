@@ -483,7 +483,7 @@ function ModelRow({
 					)}
 					{canEdit && (
 						<GoodAtPopover
-							slug={slug}
+							name={name}
 							saved={model.goodAt ?? ""}
 							busy={busy}
 							onSave={onGoodAt}
@@ -491,7 +491,7 @@ function ModelRow({
 					)}
 					{canEdit && !listedPrice && onLimitsAndPrices && (
 						<LimitsAndPricesPopover
-							slug={slug}
+							name={name}
 							saved={model}
 							busy={busy}
 							onSave={onLimitsAndPrices}
@@ -528,7 +528,7 @@ function ModelRow({
 			</TableCell>
 			<TableCell className="text-end">
 				<Switch
-					aria-label={`Show ${slug} for ${providerName}`}
+					aria-label={`Show ${name} for ${providerName}`}
 					checked={!model.hidden}
 					disabled={!canEdit || busy}
 					onCheckedChange={(checked) => onHidden(checked !== true)}
