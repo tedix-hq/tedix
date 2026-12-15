@@ -27,10 +27,11 @@ import {
 // KLARNA MCP TYPES
 // =============================================================================
 
-const KLARNA_MCP_ENDPOINT = "https://d2p3kt79hdhtiu.cloudfront.net/mcp";
+const KLARNA_MCP_ENDPOINT = "https://mcp-product-search.klarna.com/mcp";
 const KLARNA_IMAGE_CDN = "https://owp.klarna.com/product";
 const DEFAULT_TIMEOUT = 30000;
-const MAX_PRODUCTS_PER_SEARCH = 50;
+// search_products returns at most 10 results per page.
+const MAX_PRODUCTS_PER_SEARCH = 10;
 
 interface KlarnaMcpProduct {
 	id: string;
@@ -38,7 +39,7 @@ interface KlarnaMcpProduct {
 	url: string;
 	description?: string;
 	category?: { id?: string; name?: string; url?: string } | string;
-	brand?: string | null;
+	brand?: { id?: string; name?: string } | string | null;
 	rating?: {
 		averageRating?: string;
 		average?: string;
@@ -140,7 +141,10 @@ function toLayoutItem(product: KlarnaMcpProduct, market?: string): LayoutItem {
 		typeof product.category === "string"
 			? product.category
 			: n2u(product.category)?.name;
-	const brand = n2u(product.brand);
+	const brand =
+		typeof product.brand === "string"
+			? product.brand
+			: n2u(product.brand)?.name || undefined;
 
 	const transformedOffers = product.offers
 		?.map((offer) => ({
@@ -172,10 +176,12 @@ function toLayoutItem(product: KlarnaMcpProduct, market?: string): LayoutItem {
 
 	const cheapest = n2u(product.cheapestOffer);
 	const firstMerchant = n2u(product.previewMerchants)?.merchants?.[0];
-	const sellerName =
-		cheapest?.merchant?.name || firstMerchant?.name || "Klarna";
-
 	const bestOffer = transformedOffers?.[0];
+	const sellerName =
+		cheapest?.merchant?.name ||
+		bestOffer?.merchantName ||
+		firstMerchant?.name ||
+		"Klarna";
 
 	return {
 		id: product.id,
@@ -306,12 +312,13 @@ export class KlarnaAdapter extends BaseAdapter {
 		if (options.offset) args.offset = options.offset;
 
 		// Build filters
-		const filters: Record<string, string> = {};
+		const filters: Record<string, string | number> = {};
 		if (options.minPrice !== undefined || options.maxPrice !== undefined) {
-			filters.priceRange = `${options.minPrice ?? 0}_${options.maxPrice ?? 999999}`;
+			filters.priceRange = `${options.minPrice ?? ""}_${options.maxPrice ?? ""}`;
 		}
 		if (options.priceDrop) {
-			filters.priceDrop = "-90_-10";
+			// Minimum percent off.
+			filters.sale = 10;
 		}
 		if (Object.keys(filters).length > 0) {
 			args.filters = filters;
