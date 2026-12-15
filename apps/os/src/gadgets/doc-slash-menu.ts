@@ -1,5 +1,5 @@
 import { applyDocumentStyle, type Editor } from "./doc-engine";
-import type { DocPopovers } from "./doc-client";
+import type { DocPopovers } from "./doc-popovers";
 
 export function createDocSlashMenu(context: {
 	editor: Editor | undefined;

@@ -1,0 +1,116 @@
+import type {
+	OsRichTextDocument,
+	OsRichTextNode,
+} from "@tedix/api-contract/schemas/os-output-content";
+import { migrateDocumentColors } from "@tedix/api-contract/utils/os-document";
+import type { DocumentContent } from "./doc-client-types";
+import { blocksFromRichText, type Editor } from "./doc-engine";
+
+export type DocNode = Editor["state"]["doc"];
+
+export function createDocSessionContent(
+	page: HTMLElement,
+	getEditor: () => Editor | undefined,
+	getDraft: () => DocumentContent | undefined,
+	controls: () => void,
+) {
+	/** The document as it is on screen, in the shape a save sends. */
+	function snapshot(): DocumentContent {
+		const richText = getEditor()!.getJSON() as OsRichTextDocument;
+		return { ...getDraft()!, richText, blocks: blocksFromRichText(richText) };
+	}
+	/** Check that this editor can show and keep everything in a document. */
+	function check(content: DocumentContent): DocNode {
+		const source = migrateDocumentColors(content.richText);
+		const { nodes, marks } = getEditor()!.schema;
+		const known = (
+			part: { type: string; attrs?: Record<string, unknown> },
+			types: Record<string, { spec: { attrs?: object } }>,
+		) => {
+			const type = types[part.type];
+			if (
+				!type ||
+				Object.keys(part.attrs ?? {}).some(
+					(key) => !(key in (type.spec.attrs ?? {})),
+				)
+			)
+				throw new Error(
+					"This document uses formatting this editor cannot preserve. Its saved content has not changed.",
+				);
+		};
+		const validate = (list: OsRichTextNode[]) => {
+			for (const node of list) {
+				known(node, nodes);
+				for (const mark of node.marks ?? []) known(mark, marks);
+				if (node.content) validate(node.content);
+			}
+		};
+		validate(source.content);
+		const node = getEditor()!.schema.nodeFromJSON(
+			source.content.length
+				? source
+				: { type: "doc" as const, content: [{ type: "paragraph" }] },
+		);
+		node.check();
+		return node;
+	}
+	/**
+	 * Put a document on screen by changing only the part that differs, as one
+	 * step that undo skips. The caret, the selection and the text in view stay
+	 * where they are. With `edit` it is the person's own change instead.
+	 */
+	function show(next: DocNode, edit = false) {
+		const { state, view } = getEditor()!,
+			before = state.doc.content;
+		const start = before.findDiffStart(next.content);
+		if (start === null) return;
+		let { a, b } = before.findDiffEnd(next.content)!;
+		const overlap = start - Math.min(a, b);
+		if (overlap > 0) {
+			a += overlap;
+			b += overlap;
+		}
+		// An edit the person asked for is theirs: it saves and can be undone.
+		const quiet = <T extends { setMeta(key: string, value: unknown): T }>(
+			step: T,
+		) =>
+			edit
+				? step
+				: step.setMeta("addToHistory", false).setMeta("preventUpdate", true);
+		let anchor = state.selection.head,
+			top: number | undefined;
+		try {
+			const box = page.getBoundingClientRect();
+			anchor =
+				view.posAtCoords({ left: box.left + box.width / 2, top: 80 })?.pos ??
+				anchor;
+			// Text that is itself being replaced cannot hold the view in place.
+			if (anchor < start || anchor > a) top = view.coordsAtPos(anchor).top;
+		} catch {
+			// Nothing is laid out yet, so there is no position to keep.
+		}
+		try {
+			const step = quiet(state.tr.replace(start, a, next.slice(start, b)));
+			anchor = step.mapping.map(anchor);
+			view.dispatch(step);
+		} catch {
+			quiet(
+				getEditor()!.chain().setContent(next.toJSON(), { emitUpdate: false }),
+			).run();
+			top = undefined;
+		}
+		try {
+			if (top !== undefined) scrollBy(0, view.coordsAtPos(anchor).top - top);
+		} catch {
+			// As above.
+		}
+		controls();
+	}
+
+	/** A document as this editor writes it, so comparisons see real changes only. */
+	function normalized(value: DocumentContent): DocumentContent {
+		return { ...value, richText: check(value).toJSON() as OsRichTextDocument };
+	}
+
+	return { snapshot, check, show, normalized };
+}

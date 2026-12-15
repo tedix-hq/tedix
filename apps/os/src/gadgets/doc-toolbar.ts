@@ -5,7 +5,7 @@ import {
 import { applyDocumentStyle, type Editor } from "./doc-engine";
 import { editorIcon, type EditorIcon } from "./editor-icons";
 import type { createDocExport } from "./doc-export";
-import type { DocPopovers } from "./doc-client";
+import type { DocPopovers } from "./doc-popovers";
 
 const PALETTE = [{ label: "Default", name: "" }, ...DOCUMENT_COLOR_OPTIONS];
 

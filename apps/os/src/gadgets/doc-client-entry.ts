@@ -1,4 +1,5 @@
-import { mountDocClient, type DocClientBridge } from "./doc-client";
+import { mountDocClient } from "./doc-client";
+import type { DocClientBridge } from "./doc-client-types";
 
 declare global {
 	interface Window {

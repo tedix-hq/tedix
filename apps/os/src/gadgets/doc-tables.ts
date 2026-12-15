@@ -1,5 +1,5 @@
 import type { Editor } from "./doc-engine";
-import type { DocPopovers } from "./doc-client";
+import type { DocPopovers } from "./doc-popovers";
 
 export function createDocTables(context: {
 	editor: Editor | undefined;

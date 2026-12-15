@@ -3,7 +3,7 @@ import type {
 	OsRichTextNode,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { richTextToMarkdown } from "../lib/rich-text-markdown";
-import type { DocClientBridge } from "./doc-client";
+import type { DocClientBridge } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
 
 export function createDocExport(context: {

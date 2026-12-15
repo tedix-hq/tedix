@@ -9,7 +9,8 @@ import type {
 	OsRichTextDocument,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { blocksFromRichText } from "./doc-engine";
-import { mountDocClient, type DocClientBridge } from "./doc-client";
+import { mountDocClient } from "./doc-client";
+import type { DocClientBridge } from "./doc-client-types";
 
 type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
 const workspaceId = "11111111-1111-4111-8111-111111111111",
