@@ -71,6 +71,9 @@ const COMPLETE_WORK_ITEM_SCHEMA = zodToToolInputJsonSchema(
 const LIST_EVIDENCE_SCHEMA = zodToToolInputJsonSchema(
 	procedureInputSchema(workItemsContract.listEvidence),
 );
+const LIST_COMMENTS_SCHEMA = zodToToolInputJsonSchema(
+	procedureInputSchema(workItemsContract.listComments),
+);
 const WAIT_SCHEMA = zodToToolInputJsonSchema(
 	procedureInputSchema(workItemsContract.wait),
 );
@@ -435,6 +438,16 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		inputSchema: LIST_EVIDENCE_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "workItems/listEvidence",
+		includeTediIdParam: false,
+	},
+	{
+		name: "list_work_item_comments",
+		remoteName: "list_work_item_comments",
+		description:
+			"Read older comments of one Work Item. Pass commentsNextCursor from the previous page; omit it for the newest page.",
+		inputSchema: LIST_COMMENTS_SCHEMA,
+		annotations: READ_ONLY,
+		rpcEndpoint: "workItems/listComments",
 		includeTediIdParam: false,
 	},
 	{
