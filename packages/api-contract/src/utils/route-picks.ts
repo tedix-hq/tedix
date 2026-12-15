@@ -1,28 +1,28 @@
 import type { RoutingDecisionDetail } from "../schemas/routing-mode";
 import type { RoutePicksReport } from "../schemas/runner-throughput";
-import { routeLabel } from "./routing-score";
+import { routeLabel, routeShareKey } from "./routing-score";
 
 export interface RoutePickRow {
 	id: string;
 	workItemId: string | null;
 	workVersion: number | null;
-	fingerprint: string | null;
-	detail: Pick<
-		RoutingDecisionDetail,
-		"chosenKey" | "shadow" | "scoring"
-	> | null;
+	detail:
+		| (Pick<RoutingDecisionDetail, "chosenKey" | "shadow" | "scoring"> &
+				Partial<Pick<RoutingDecisionDetail, "afterAttemptId">>)
+		| null;
 }
 
 /**
- * One pick per routed Work revision: asking again with the same answer is
- * not another pick, and a shadow request is not a pick at all.
+ * One pick per routed Work revision and retry, newest first: a runner asking
+ * again while the Work waits is not another pick, and a shadow request is
+ * not a pick at all.
  */
 function distinctPicks(rows: readonly RoutePickRow[]) {
 	const seen = new Set<string>();
-	return rows.filter(({ id, workItemId, workVersion, fingerprint, detail }) => {
+	return rows.filter(({ id, workItemId, workVersion, detail }) => {
 		if (!detail?.chosenKey || detail.shadow) return false;
-		const key = fingerprint
-			? `${workItemId}:${workVersion}:${fingerprint}`
+		const key = workItemId
+			? `${workItemId}:${workVersion}:${detail.afterAttemptId ?? ""}`
 			: id;
 		if (seen.has(key)) return false;
 		seen.add(key);
@@ -30,11 +30,16 @@ function distinctPicks(rows: readonly RoutePickRow[]) {
 	});
 }
 
-/** How many picks each route key got. */
-export function countRoutePicks(rows: readonly RoutePickRow[]) {
+/** How many picks each model got, keyed by `routeShareKey`. */
+export function countModelPicks(rows: readonly RoutePickRow[]) {
 	const counts = new Map<string, number>();
-	for (const { detail } of distinctPicks(rows))
-		counts.set(detail!.chosenKey!, (counts.get(detail!.chosenKey!) ?? 0) + 1);
+	for (const { detail } of distinctPicks(rows)) {
+		const chosen = detail!.scoring?.choices.find(
+			({ key }) => key === detail!.chosenKey,
+		);
+		const key = chosen ? routeShareKey(chosen) : `route:${detail!.chosenKey!}`;
+		counts.set(key, (counts.get(key) ?? 0) + 1);
+	}
 	return counts;
 }
 

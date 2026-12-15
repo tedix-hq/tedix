@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { RoutingScore } from "./routing-score";
-import { pickRoute, type ScoringChoice } from "./routing-score";
-import { countRoutePicks, reportRoutePicks } from "./route-picks";
+import { pickRoute, routeShareKey, type ScoringChoice } from "./routing-score";
+import { countModelPicks, reportRoutePicks } from "./route-picks";
 
 const menu: ScoringChoice[] = [
 	{ key: "bedrock", tool: "claude-code", model: "bedrock-opus", effort: null },
@@ -36,35 +36,112 @@ function pick(recentPicks?: Map<string, number>, maxRouteShare?: number) {
 	});
 }
 
-describe("a route's share of recent picks", () => {
+describe("a model's share of recent picks", () => {
+	const shareOf = (key: string | null) =>
+		routeShareKey(menu.find((choice) => choice.key === key)!);
 	const other = (score: RoutingScore) =>
 		menu.find(({ key }) => key !== score.chosen)!.key;
 
 	it("holds back a route past the limit while another can run", () => {
 		const free = pick();
 		const heavy = new Map([
-			[free.chosen!, 60],
-			[other(free), 40],
+			[shareOf(free.chosen), 60],
+			[shareOf(other(free)), 40],
 		]);
 		const capped = pick(heavy);
 		expect(capped.chosen).toBe(other(free));
-		expect(capped.summary).toContain("held: 60% of the last 100 picks");
+		expect(capped.summary).toContain(
+			"held: its model has 60% of the last 100 picks",
+		);
 	});
 
 	it("lets a route take everything when the profile limit is off", () => {
 		const free = pick();
-		const heavy = new Map([[free.chosen!, 90]]);
+		const heavy = new Map([[shareOf(free.chosen), 90]]);
 		expect(pick(heavy, 1).chosen).toBe(free.chosen);
 	});
 
 	it("ignores share until there are enough recent picks", () => {
 		const free = pick();
-		expect(pick(new Map([[free.chosen!, 5]])).chosen).toBe(free.chosen);
+		expect(pick(new Map([[shareOf(free.chosen), 5]])).chosen).toBe(free.chosen);
 	});
 
 	it("still picks a route when every route is over the limit", () => {
-		const both = new Map(menu.map(({ key }) => [key, 50]));
+		const both = new Map(menu.map((choice) => [routeShareKey(choice), 50]));
 		expect(pick(both, 0.1).chosen).not.toBeNull();
+	});
+
+	it("counts one model's picks on every provider toward its limit", () => {
+		const ordered: ScoringChoice[] = [
+			{
+				key: "bedrock-sonnet",
+				tool: "t3",
+				model: "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5",
+				effort: null,
+			},
+			{
+				key: "agent-sonnet",
+				tool: "t3",
+				model: "claudeAgent/claude-sonnet-5-5",
+				effort: null,
+			},
+			{
+				key: "azure",
+				tool: "t3",
+				model: "opencode/azure/gpt-6.2-sol",
+				effort: null,
+			},
+		];
+		const score = (recentPicks: Map<string, number>) =>
+			pickRoute({
+				choices: ordered,
+				preferConfiguredOrder: true,
+				outcomes: [],
+				providers: {},
+				seed: "work",
+				recentPicks,
+			});
+		const picks = (rows: [string, number][]) =>
+			countModelPicks(
+				rows.flatMap(([key, count]) =>
+					Array.from({ length: count }, (_, index) => ({
+						id: `${key}-${index}`,
+						workItemId: `${key}-${index}`,
+						workVersion: 1,
+						detail: {
+							chosenKey: key,
+							scoring: {
+								chosen: key,
+								choices: ordered.map((choice) => ({
+									...choice,
+									attempts: 0,
+									measured: false,
+								})),
+								summary: "",
+							},
+						},
+					})),
+				),
+			);
+		expect(
+			score(
+				picks([
+					["bedrock-sonnet", 2],
+					["agent-sonnet", 2],
+					["azure", 8],
+				]),
+			).chosen,
+		).toBe("bedrock-sonnet");
+		// Each Sonnet route alone is under half; together they are past it.
+		expect(
+			score(
+				picks([
+					["bedrock-sonnet", 4],
+					["agent-sonnet", 3],
+					["azure", 5],
+				]),
+			).chosen,
+		).toBe("azure");
 	});
 });
 
@@ -110,31 +187,37 @@ describe("menu order against picks", () => {
 		{ key: "a", tool: "claude-code", model: "opus", effort: null },
 		{ key: "b", tool: "codex", model: null, effort: null },
 	].map((choice) => ({ ...choice, attempts: 0, measured: false }));
-	const decision = (id: string, chosenKey: string, fingerprint?: string) => ({
+	const decision = (
+		id: string,
+		chosenKey: string,
+		afterAttemptId?: string,
+	) => ({
 		id,
 		workItemId: id,
 		workVersion: 1,
-		fingerprint: fingerprint ?? null,
 		detail: {
 			chosenKey,
+			afterAttemptId: afterAttemptId ?? null,
 			scoring: { chosen: chosenKey, choices, summary: "" },
 		},
 	});
 
-	it("counts distinct picks and skips shadow requests", () => {
+	it("counts one pick per Work revision and retry and skips shadow requests", () => {
 		const rows = [
-			decision("1", "a", "same"),
-			{ ...decision("1", "a", "same"), id: "again" },
+			decision("1", "a"),
+			// The runner asked again while the Work waited: not another pick.
+			{ ...decision("1", "b"), id: "again" },
+			{ ...decision("1", "a", "failed-attempt"), id: "retry" },
 			decision("2", "b"),
 			{
 				...decision("3", "b"),
 				detail: { ...decision("3", "b").detail, shadow: true },
 			},
 		];
-		expect(countRoutePicks(rows)).toEqual(
+		expect(countModelPicks(rows)).toEqual(
 			new Map([
-				["a", 1],
-				["b", 1],
+				["model:opus", 2],
+				["tool:codex", 1],
 			]),
 		);
 	});

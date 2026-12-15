@@ -33,7 +33,7 @@ const routeDescriptions = z.record(
 	z.string().trim().min(1).max(300),
 );
 
-/** The largest share of recent picks one route gets unless the profile says otherwise. */
+/** The largest share of recent picks one model gets unless the profile says otherwise. */
 export const DEFAULT_MAX_ROUTE_SHARE = 0.5;
 
 const maxRouteShare = z
@@ -41,13 +41,13 @@ const maxRouteShare = z
 	.min(0.1)
 	.max(1)
 	.describe(
-		"Largest share of the last 6 hours' picks one route may take while another route can run. 1 turns the limit off. Default 0.5.",
+		"Largest share of the last 6 hours' picks one model may take, across every harness and provider, while another model can run. 1 turns the limit off. Default 0.5.",
 	);
 
 /**
  * What an owner sets for routing: the default route Clef uses while no
  * route has enough results for this kind of Work, routes switched on
- * or off, and how much of the recent picks one route may take.
+ * or off, and how much of the recent picks one model may take.
  */
 export const RoutingProfileSchema = z.strictObject({
 	defaultRoute: RoutingRouteRefSchema.nullable(),

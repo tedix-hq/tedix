@@ -11,7 +11,7 @@ import {
 	insertRoutingDecision,
 	listRoutingPicksSince,
 } from "@tedix/db/queries/routing-mode";
-import { countRoutePicks } from "@tedix/api-contract/utils/route-picks";
+import { countModelPicks } from "@tedix/api-contract/utils/route-picks";
 import type { RoutingProfile } from "@tedix/api-contract/schemas/routing-profile";
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
 import {
@@ -409,8 +409,8 @@ async function decideTool(
 				: listRoutingPicksSince(context.db, {
 						organizationId,
 						since: new Date(now - ROUTE_SHARE_WINDOW_MS).toISOString(),
-						limit: 2000,
-					}).then(countRoutePicks, (error) => {
+						limit: 5000,
+					}).then(countModelPicks, (error) => {
 						console.warn(
 							"recent routing picks unavailable",
 							safeExceptionTopology(error),

@@ -163,7 +163,6 @@ export async function listRoutingPicksSince(
 			id: decisions.id,
 			workItemId: decisions.workItemId,
 			workVersion: decisions.workVersion,
-			fingerprint: decisions.fingerprint,
 			detail: decisions.detail,
 		})
 		.from(decisions)

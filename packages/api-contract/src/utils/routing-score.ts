@@ -179,9 +179,21 @@ function paceReason(choice: ScoringChoice, seed: string, now: number) {
 }
 
 /**
- * Holds a route back while it already has more than the profile's share of
- * the recent picks, so one route cannot take most of the Work unless the
- * profile allows it. Too few recent picks say nothing about share.
+ * What a pick counts toward for the share limit: the vendor's model, the
+ * same on every harness and provider (Bedrock and Claude Agent Sonnet are
+ * one model), or the tool when the route leaves the model to it.
+ */
+export function routeShareKey(route: Pick<ScoringChoice, "tool" | "model">) {
+	return route.model
+		? `model:${vendorModelName(route.model.toLowerCase())}`
+		: `tool:${route.tool}`;
+}
+
+/**
+ * Holds a route back while its model already has more than the profile's
+ * share of the recent picks, so one model cannot take most of the Work
+ * through several providers unless the profile allows it. Too few recent
+ * picks say nothing about share.
  */
 function shareReason(
 	choice: ScoringChoice,
@@ -191,9 +203,9 @@ function shareReason(
 	if (!picks || limit >= 1) return null;
 	let total = 0;
 	for (const count of picks.values()) total += count;
-	const own = picks.get(choice.key) ?? 0;
+	const own = picks.get(routeShareKey(choice)) ?? 0;
 	if (total < MIN_SHARE_PICKS || (own + 1) / (total + 1) <= limit) return null;
-	return `${routeLabel(choice)} held: ${percent(own / total)} of the last ${total} picks, past the ${percent(limit)} limit`;
+	return `${routeLabel(choice)} held: its model has ${percent(own / total)} of the last ${total} picks, past the ${percent(limit)} limit`;
 }
 
 /**
@@ -226,7 +238,7 @@ export function pickRoute(input: {
 	providers: RunnerProviders;
 	/** Calibration offsets for this kind of Work, keyed by `routeLabel`. */
 	calibration?: ReadonlyMap<string, number>;
-	/** Recent picks per route key. A route past the profile's share limit waits. */
+	/** Recent picks per `routeShareKey`. A model past the profile's share limit waits. */
 	recentPicks?: ReadonlyMap<string, number>;
 }): RoutingScore {
 	const profile = input.profile ?? DEFAULT_ROUTING_PROFILE;
