@@ -150,6 +150,56 @@ test("the organization policy withholds machine writes even when the local runne
 	expect(result).toEqual([{ callId: "queued", ok: false, error: reason }]);
 });
 
+test("the machine lists path changes after the base by ancestry, even when commit dates disagree", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-machine-commits-"));
+	roots.push(root);
+	const git = (...args: string[]) => {
+		const result = Bun.spawnSync(["git", "-C", root, ...args]);
+		if (!result.success) throw new Error(result.stderr.toString());
+		return result.stdout.toString().trim();
+	};
+	git("init", "--quiet");
+	git("config", "user.name", "Machine test");
+	git("config", "user.email", "test@example.com");
+	git("config", "commit.gpgsign", "false");
+	const commit = (file: string, subject: string, year: number) => {
+		writeFileSync(join(root, file), subject);
+		git("add", "--", file);
+		git(
+			"commit",
+			"--quiet",
+			"--date",
+			`${year}-01-01T00:00:00Z`,
+			"-m",
+			subject,
+		);
+		return git("rev-parse", "HEAD");
+	};
+	commit("desktop.txt", "Before release", 2026);
+	const release = commit("release.txt", "Release", 2025);
+	const unrelated = commit("api.txt", "API change", 2025);
+	const desktop = commit("desktop.txt", "Desktop change", 2024);
+	git("update-ref", "refs/remotes/origin/main", desktop);
+	const handlers = machineToolHandlers({ checkout: root, configDir: root });
+	const list = (overrides = {}) =>
+		answerMachineToolCall(handlers, "list_commits", {
+			path: "desktop.txt",
+			baseSha: release.slice(0, 10),
+			...overrides,
+		});
+	expect(await list()).toEqual({
+		ok: true,
+		result: expect.stringMatching(
+			new RegExp(`^${desktop.slice(0, 7)}[a-f0-9]* .* Desktop change$`),
+		),
+	});
+	expect(await list({ headSha: unrelated })).toEqual({
+		ok: true,
+		result: "No commits",
+	});
+	expect(await list({ baseSha: "0000000000" })).toMatchObject({ ok: false });
+});
+
 test("a tedi reads the owner's folders but never credential locations or anything outside the home folder", async () => {
 	const root = mkdtempSync(join(tmpdir(), "tedix-machine-home-"));
 	roots.push(root);

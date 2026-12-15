@@ -181,6 +181,19 @@ export function machineToolHandlers(options: {
 		throw new Error("This machine's checkout has no copy of main yet");
 	}
 
+	async function resolveCommit(sha: string, label: string): Promise<string> {
+		const resolved = await git([
+			"rev-parse",
+			"--verify",
+			"--quiet",
+			"--end-of-options",
+			`${sha.toLowerCase()}^{commit}`,
+		]);
+		if (resolved.status !== 0)
+			throw new Error(`The ${label} commit ${sha} could not be resolved`);
+		return resolved.stdout.trim();
+	}
+
 	let repository: string | undefined;
 	/** `owner/name` of the checkout's `origin` remote. */
 	async function repositoryName(): Promise<string> {
@@ -652,13 +665,40 @@ export function machineToolHandlers(options: {
 		},
 
 		async list_commits(input) {
+			const main = await mainCommit();
+			const head =
+				input.headSha === undefined
+					? main
+					: await resolveCommit(String(input.headSha), "head");
+			const range =
+				input.baseSha === undefined
+					? head
+					: `${await resolveCommit(String(input.baseSha), "base")}..${head}`;
+			if (input.baseSha !== undefined) {
+				const shallow = await git(["rev-parse", "--is-shallow-repository"]);
+				if (shallow.status !== 0) throw failure("Checking history", shallow);
+				if (shallow.stdout.trim() === "true") {
+					const roots = await git([
+						"rev-list",
+						"--max-parents=0",
+						"--max-count=1",
+						range,
+					]);
+					if (roots.status !== 0) throw failure("Checking the range", roots);
+					if (roots.stdout.trim())
+						throw new Error(
+							"This machine's shallow history cannot verify the full commit range",
+						);
+				}
+			}
 			const log = await git([
 				"log",
 				"--no-color",
+				...(input.baseSha === undefined ? [] : ["--full-history"]),
 				"-n",
 				String(input.limit ?? 20),
 				"--format=%h %cI %s",
-				await mainCommit(),
+				range,
 				"--",
 				...(input.path === undefined ? [] : [String(input.path)]),
 			]);

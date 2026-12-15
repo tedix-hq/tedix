@@ -371,6 +371,12 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 	list_commits: z.strictObject({
 		path: RepositoryPathSchema.optional(),
 		limit: z.number().int().min(1).max(100).optional(),
+		baseSha: CommitShaSchema.optional().describe(
+			"Exclude this commit and all its ancestors. Use the release commit for changes since a release.",
+		),
+		headSha: CommitShaSchema.optional().describe(
+			"End the range at this commit. Defaults to main as the machine sees it.",
+		),
 	}),
 	read_commit: z.strictObject({ sha: CommitShaSchema }),
 	read_ci_runs: z.strictObject({
@@ -623,7 +629,7 @@ export const RequestMachineToolCallInputSchema = z.object({
 		.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 		.default({})
 		.describe(
-			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {minutes?} counts runs routed, admitted, settled and failed with failure reasons; read_health {} reads load, free memory, swap and free disk; read_deployed_commits {} compares the api, mcp and os deployed commits with main; read_ship_owed {} reads owed counts from the latest readable successful Ship plan; read_storage {} reports Tedix disk use by area; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: clean_storage {} runs the Tedix retention pass; list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. A tedi needs approval for push_branch {workspace?, folder?, commit, branch, remote}.",
+			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?, baseSha?, headSha?} lists commits reachable from head (main by default) excluding base and its ancestors; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {minutes?} counts runs routed, admitted, settled and failed with failure reasons; read_health {} reads load, free memory, swap and free disk; read_deployed_commits {} compares the api, mcp and os deployed commits with main; read_ship_owed {} reads owed counts from the latest readable successful Ship plan; read_storage {} reports Tedix disk use by area; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: clean_storage {} runs the Tedix retention pass; list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. A tedi needs approval for push_branch {workspace?, folder?, commit, branch, remote}.",
 		),
 });
 

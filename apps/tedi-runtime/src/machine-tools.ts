@@ -406,12 +406,8 @@ export function machineTools(input: {
 			execute: ({ machine, ...rest }) => call(machine, "search_code", rest),
 		}),
 		list_machine_commits: tool({
-			description: `List the newest commits on the connected repository's main branch as a machine sees them, optionally only those touching one path.${about}`,
-			inputSchema: z.strictObject({
-				machine,
-				path: path.optional(),
-				limit: z.number().int().min(1).max(100).optional(),
-			}),
+			description: `List the newest commits in the connected repository, optionally only those touching one path. For changes since a release, pass its commit as baseSha to list head commits excluding the base and its ancestors. The head defaults to main as the machine sees it. An empty result means no commits matched the requested range and path.${about}`,
+			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.list_commits.extend({ machine }),
 			execute: ({ machine, ...rest }) => call(machine, "list_commits", rest),
 		}),
 		read_machine_commit: tool({
