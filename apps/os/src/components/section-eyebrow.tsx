@@ -5,9 +5,8 @@ import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /**
- * The Workshop-brief section divider: a caption-role uppercase tracked label, a
- * hairline rule stretching to fill the row, and an optional right-aligned
- * count in faint grey.
+ * The Workshop-brief section divider: a sentence-case label, a hairline rule
+ * stretching to fill the row, and an optional right-aligned count in faint grey.
  *
  * This is a shared primitive, so it must not hardcode a font size: every
  * consumer inherits whatever it declares. The eyebrow variant sits on the
@@ -42,9 +41,7 @@ export function SectionEyebrow({
 					weight="semibold"
 					className={cn(
 						"shrink-0",
-						consoleStyle
-							? "text-kumo-strong"
-							: "text-kumo-subtle uppercase tracking-[0.9px]",
+						consoleStyle ? "text-kumo-strong" : "text-kumo-subtle",
 					)}
 				>
 					{title}
