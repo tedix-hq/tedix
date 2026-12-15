@@ -621,6 +621,42 @@ start yet it names what it waits for: a capability, a person's answer, a start
 date, a Check, a failure limit or a dependency id. `--json` returns the same
 text as `waiting` on each row. Try `tedix work list --readiness not-ready`.
 
+### Create and finish Work
+
+You can file a Work Item, say what done looks like, work on it and close it
+from the terminal. A typical coding task goes through these steps:
+
+```bash
+tedix work create "Fix the broken login link" --kind coding --project <project-id>
+tedix work accept <id> --done-when "The login link on the home page opens the sign-in screen"
+tedix work start <id>
+tedix work settle <id> --outcome succeeded --note "Fixed the link" --commit <sha>
+```
+
+- `create` files the Work Item. `--kind` says what sort of work it is, and
+  `--project` files it under a project. Without `--project`, the item goes to
+  your organization's Inbox area.
+- `accept` agrees to the Work and states the result in plain words with
+  `--done-when`. Runners do not pick up Work until it is accepted.
+- `start` begins an Attempt, which is one try at the Work. Add `--worktree` to
+  work in a separate Git checkout.
+- `settle` ends your Attempt and records how it went. `--outcome` is one of
+  `succeeded`, `landed_unverified`, `waiting_on_user`, `failed`, `cancelled`
+  or `expired`. For coding Work, add `--commit <sha>` once for each commit.
+
+Two more verbs close an item without an Attempt:
+
+```bash
+tedix work complete <id> --note "Checked by hand and found correct"
+tedix work cancel <id> --reason "No longer needed"
+```
+
+`complete` closes Work whose result has been checked, and the note says why.
+`cancel` drops Work you no longer want, and `--reason` is saved with it.
+
+Run `tedix work --help` for the other verbs, such as `priority`, `parent`,
+`relate`, `recheck`, `not-before`, `readiness` and `show`.
+
 ### Message or stop a running agent
 
 When an agent is working on a Work Item, its owner or steward can send it a
