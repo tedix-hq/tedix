@@ -15,6 +15,8 @@ export default defineConfig({
 		},
 	},
 	test: {
+		// Real-runtime tests run from vitest.workerd.config.ts (`test:workerd`).
+		exclude: ["**/node_modules/**", "**/dist/**", "src/**/*.workerd.test.ts"],
 		// A package-local config REPLACES the root one rather than merging, so the
 		// shared bounds have to be spread back in or this suite silently drops to
 		// vitest's 5s default. See scripts/vite/task-config.ts.

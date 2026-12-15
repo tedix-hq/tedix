@@ -76,6 +76,7 @@
         "zod": "catalog:",
       },
       "devDependencies": {
+        "@cloudflare/vitest-plugin": "catalog:",
         "@tedix/tsconfig": "workspace:*",
         "drizzle-orm": "catalog:",
         "esbuild": "0.28.2",
