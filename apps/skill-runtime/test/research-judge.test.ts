@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import { validateWorkflowSource } from "@tedix/db/queries/cognitive/skill-validation";
+import { validateWorkflowSource } from "@tedix/db/queries/cognitive/workflow-source-validation";
 import workflow from "../examples/research-judge/scripts/workflow";
 
 mock.module("cloudflare:workers", () => ({ WorkerEntrypoint: class {} }));

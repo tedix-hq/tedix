@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-	detectPrematureHeaderClose,
 	slugify,
 	validateSkillInput,
 	warnFactoryIdLiterals,
-	validateWorkflowSource,
 } from "./skill-validation";
+import {
+	detectPrematureHeaderClose,
+	validateWorkflowSource,
+} from "./workflow-source-validation";
 
 describe("generated skill slug length boundary", () => {
 	it.each([62, 63, 64, 65])(

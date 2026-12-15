@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { readFile } from "node:fs/promises";
-import { validateWorkflowSource } from "@tedix/db/queries/cognitive/skill-validation";
+import { validateWorkflowSource } from "@tedix/db/queries/cognitive/workflow-source-validation";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import workflow from "./workflow";
 const SUBSCRIPTION = "11111111-1111-4111-8111-111111111111";

@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import { validateWorkflowSource } from "@tedix/db/queries/cognitive/skill-validation";
+import { validateWorkflowSource } from "@tedix/db/queries/cognitive/workflow-source-validation";
 import {
 	PlanningSyncConfigSchema,
 	renderPlanningSync,

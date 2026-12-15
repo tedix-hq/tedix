@@ -5,10 +5,8 @@ import {
 } from "./cognitive/skill-crud";
 import { computeSkillPromotionBlockers } from "./cognitive/skill-promotion";
 import { parseSkillFrontmatterCapabilities } from "./cognitive/skill-tool-metadata";
-import {
-	validateSkillInput,
-	validateWorkflowSource,
-} from "./cognitive/skill-validation";
+import { validateSkillInput } from "./cognitive/skill-validation";
+import { validateWorkflowSource } from "./cognitive/workflow-source-validation";
 
 const makeEntry = (
 	overrides: Partial<SkillReadabilitySubject>,
