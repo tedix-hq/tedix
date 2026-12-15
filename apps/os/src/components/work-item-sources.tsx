@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -74,6 +75,13 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 						</li>
 					))}
 				</ul>
+			) : sources.isError ? (
+				<LoadError
+					title="Could not load sources"
+					error={sources.error}
+					onRetry={() => void sources.refetch()}
+					retrying={sources.isFetching}
+				/>
 			) : (
 				<Text>
 					{sources.isPending ? "Loading sources…" : "No sources yet."}
