@@ -457,6 +457,12 @@ export function contextBriefJson(value: Record<string, unknown>): unknown {
 	return {
 		id: item.id ?? null,
 		orgId: item.orgId ?? null,
+		version: item.version ?? null,
+		parentWorkItemId: item.parentWorkItemId ?? null,
+		executorType: item.executorType ?? null,
+		executorId: item.executorId ?? null,
+		startAt: item.startAt ?? null,
+		deadline: item.deadline ?? null,
 		workKind: item.workKind ?? null,
 		disposition: item.disposition ?? null,
 		riskLevel: item.riskLevel ?? null,

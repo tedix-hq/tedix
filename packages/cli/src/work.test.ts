@@ -12,6 +12,7 @@ import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
 import { WORK_EXIT_FAIL } from "./work-identity";
 import { WORK_NATIVE_ENDPOINTS } from "./work-native";
 import { runWork, type WorkContext, type WorkOptions } from "./work";
+import { contextBriefJson } from "./work-render";
 
 const previousConfigDir = process.env.TEDIX_CONFIG_DIR;
 const previousLaneAgentStore = process.env.TEDIX_LANE_AGENT_STORE;
@@ -383,6 +384,36 @@ test.each([
 		expect(JSON.parse(result.out.join("\n"))).toEqual(epic);
 	},
 );
+
+test("work context --json brief carries version, parent, executor, start and deadline", () => {
+	const brief = contextBriefJson({
+		workItem: {
+			id: ITEM,
+			version: 7,
+			parentWorkItemId: ATTEMPT,
+			executorType: "external_agent",
+			executorId: "fixture-agent",
+			startAt: "2026-10-07T12:00:00.000Z",
+			deadline: "2026-10-08T12:00:00.000Z",
+		},
+	}) as Record<string, unknown>;
+	expect(brief).toMatchObject({
+		version: 7,
+		parentWorkItemId: ATTEMPT,
+		executorType: "external_agent",
+		executorId: "fixture-agent",
+		startAt: "2026-10-07T12:00:00.000Z",
+		deadline: "2026-10-08T12:00:00.000Z",
+	});
+	expect(contextBriefJson({ workItem: { id: ITEM } })).toMatchObject({
+		version: null,
+		parentWorkItemId: null,
+		executorType: null,
+		executorId: null,
+		startAt: null,
+		deadline: null,
+	});
+});
 
 test("work delegate --done avoids losing the originating lead to a partial lookup", async () => {
 	const workItem = { id: ITEM, disposition: "accepted" };
