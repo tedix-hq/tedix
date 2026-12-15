@@ -138,6 +138,7 @@ function EditCap({
 	const [open, setOpen] = useState(false);
 	const [value, setValue] = useState("");
 	const inputId = useId();
+	const errorId = useId();
 	const queryClient = useQueryClient();
 	const parsed = parseCreditCap(value, maxCap);
 	const dirty = parsed.ok && parsed.monthlyCapCredits !== row.monthlyCapCredits;
@@ -201,10 +202,15 @@ function EditCap({
 						placeholder="No cap"
 						value={value}
 						aria-invalid={!parsed.ok}
+						aria-describedby={parsed.ok ? undefined : errorId}
 						disabled={mutation.isPending}
 						onChange={(event) => setValue(event.target.value)}
 					/>
-					{!parsed.ok && <Text tone="error">{parsed.message}</Text>}
+					{!parsed.ok && (
+						<Text id={errorId} tone="error">
+							{parsed.message}
+						</Text>
+					)}
 					{mutation.isError && (
 						<Text tone="error">
 							{errorMessage(mutation.error, "The cap could not be saved")}
@@ -244,6 +250,7 @@ function EditDefaultMemberCap({
 	const [open, setOpen] = useState(false);
 	const [value, setValue] = useState("");
 	const inputId = useId();
+	const errorId = useId();
 	const queryClient = useQueryClient();
 	const parsed = parseCreditCap(value, maxCap);
 	const dirty = parsed.ok && parsed.monthlyCapCredits !== defaultCap;
@@ -300,10 +307,15 @@ function EditDefaultMemberCap({
 						placeholder="No default cap"
 						value={value}
 						aria-invalid={!parsed.ok}
+						aria-describedby={parsed.ok ? undefined : errorId}
 						disabled={mutation.isPending}
 						onChange={(event) => setValue(event.target.value)}
 					/>
-					{!parsed.ok && <Text tone="error">{parsed.message}</Text>}
+					{!parsed.ok && (
+						<Text id={errorId} tone="error">
+							{parsed.message}
+						</Text>
+					)}
 					{mutation.isError && (
 						<Text tone="error">
 							{errorMessage(
@@ -340,10 +352,12 @@ function TopUpMember({ row }: { row: BillingSubjectRow }) {
 	const [open, setOpen] = useState(false);
 	const [value, setValue] = useState("");
 	const inputId = useId();
+	const errorId = useId();
 	const queryClient = useQueryClient();
 	const trimmed = value.trim();
 	const credits = Number(trimmed);
 	const valid = trimmed !== "" && Number.isInteger(credits) && credits > 0;
+	const showError = !valid && trimmed !== "";
 	const mutation = useMutation({
 		mutationFn: (amount: number) =>
 			osApi.billing.topUpMember({
@@ -400,6 +414,7 @@ function TopUpMember({ row }: { row: BillingSubjectRow }) {
 						placeholder="Credits to add"
 						value={value}
 						aria-invalid={!valid}
+						aria-describedby={showError ? errorId : undefined}
 						disabled={mutation.isPending}
 						onChange={(event) => setValue(event.target.value)}
 					/>
@@ -409,8 +424,10 @@ function TopUpMember({ row }: { row: BillingSubjectRow }) {
 							{formatCredits(row.topUpCredits ?? 0)}.
 						</Text>
 					)}
-					{!valid && trimmed !== "" && (
-						<Text tone="error">Enter a whole number of credits.</Text>
+					{showError && (
+						<Text id={errorId} tone="error">
+							Enter a whole number of credits.
+						</Text>
 					)}
 					{mutation.isError && (
 						<Text tone="error">
