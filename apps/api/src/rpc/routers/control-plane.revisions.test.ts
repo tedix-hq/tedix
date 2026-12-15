@@ -14,10 +14,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi, beforeEach } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import {
-	assertValidModelCatalog,
-	controlPlaneContractRouter,
-} from "./control-plane";
+import { controlPlaneContractRouter } from "./control-plane";
+import { assertValidModelCatalog } from "./control-plane-policy-validation";
 
 const runtime = vi.hoisted(() => ({
 	invalidateConfig: vi.fn(),

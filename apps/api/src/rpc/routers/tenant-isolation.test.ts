@@ -22,7 +22,7 @@ import {
 	requireTediRequestIdentity,
 } from "../org-scope";
 import type { BaseContext } from "../orpc";
-import { assertReadableControlPlaneRecord } from "./control-plane";
+import { assertReadableControlPlaneRecord } from "./control-plane-access";
 import {
 	assertInvitationAddressedToCaller,
 	assertInvitationLinkTarget,
