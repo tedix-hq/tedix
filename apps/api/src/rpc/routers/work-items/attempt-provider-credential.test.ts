@@ -132,6 +132,23 @@ describe("own-key credentials for an Attempt", () => {
 		);
 	});
 
+	it("reports a server without the master key as unavailable, not as the organization's key", async () => {
+		const as = fixture({
+			modelProvider: "key/aws-bedrock",
+			model: "us.amazon.nova-micro-v1:0",
+		});
+		const keyless = Object.assign(as("runner"), { env: {} });
+		await expect(call(keyless)).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
+		expect(mocks.secret).not.toHaveBeenCalled();
+		mocks.secret.mockResolvedValue(null);
+		await expect(call(as("runner"))).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining("missing or unreadable"),
+		});
+	});
+
 	it("refuses another executor, an Attempt routed elsewhere and a key not turned on for coding before reading the key", async () => {
 		const as = fixture({ modelProvider: "amazon-bedrock", model: "x" });
 		await expect(call(as("other"))).rejects.toThrow();

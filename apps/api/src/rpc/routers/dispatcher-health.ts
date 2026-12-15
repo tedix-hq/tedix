@@ -7,18 +7,18 @@ import {
 	providerKeyId,
 	providerKeyInstanceSecretName,
 } from "@tedix/api-contract/utils/runner-providers";
-import {
-	getOrgSecret,
-	listOrgSecrets,
-} from "@tedix/db/queries/organization-secrets";
+import { listOrgSecrets } from "@tedix/db/queries/organization-secrets";
 import { listProviderConnectionChecks } from "@tedix/db/queries/provider-connection-checks";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import {
-	decryptSecret,
 	encryptSecret,
 	generateSecretHint,
 } from "@tedix/db/utils/secrets-encryption";
-import { resolveGatewayHeaders } from "../../services/provider-key-admission";
+import {
+	KEY_SECRETS_UNAVAILABLE_MESSAGE,
+	readKeySecret,
+	resolveGatewayHeaders,
+} from "../../services/provider-key-admission";
 import { probeGateway } from "../../services/gateway-probe";
 import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
 import { providerTestGuard } from "../../services/provider-test-guard";
@@ -478,6 +478,33 @@ const importOpenCodeGateways = os.importOpenCodeGateways
 		return saved;
 	});
 
+/**
+ * A saved own-key or gateway secret. A server without the master key fails
+ * as unavailable, so its fault is not reported as the organization's key.
+ */
+async function savedKeySecret(
+	context: BaseContext,
+	organizationId: string,
+	secretRef: string,
+	missingMessage: string,
+) {
+	const secret = await readKeySecret(
+		{
+			db: context.db,
+			masterKey: context.env.SECRETS_MASTER_KEY,
+			organizationId,
+		},
+		{ secretRef },
+	);
+	if (secret.kind === "no_master_key")
+		throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+			message: KEY_SECRETS_UNAVAILABLE_MESSAGE,
+		});
+	if (secret.kind === "missing")
+		throw baseErrorConstructors.NOT_FOUND({ message: missingMessage });
+	return secret.value;
+}
+
 async function probeOrganizationGateway(
 	context: BaseContext,
 	organizationId: string,
@@ -485,18 +512,15 @@ async function probeOrganizationGateway(
 	model: string | undefined,
 	missingSecretMessage: string,
 ) {
-	const secret = await getOrgSecret(context.db, organizationId, secretRef);
-	const masterKey = context.env.SECRETS_MASTER_KEY;
-	if (!secret || !masterKey)
-		throw baseErrorConstructors.NOT_FOUND({ message: missingSecretMessage });
-	const apiKey = await decryptSecret(
-		masterKey,
+	const apiKey = await savedKeySecret(
+		context,
 		organizationId,
-		secret.encryptedValue,
+		secretRef,
+		missingSecretMessage,
 	);
 	const extra = await resolveGatewayHeaders(
 		context.db,
-		masterKey,
+		context.env.SECRETS_MASTER_KEY!,
 		organizationId,
 		headerSecretRefs,
 	);
@@ -592,12 +616,12 @@ const testProviderKey = os.testProviderKey
 			throw baseErrorConstructors.FORBIDDEN({
 				message: "Administrators can test newly added key providers.",
 			});
-		const secret = await getOrgSecret(context.db, organizationId, secretRef);
-		const masterKey = context.env.SECRETS_MASTER_KEY;
-		if (!secret || !masterKey)
-			throw baseErrorConstructors.NOT_FOUND({
-				message: `Save the key first: the organization secret ${secretRef} does not exist`,
-			});
+		const secret = await savedKeySecret(
+			context,
+			organizationId,
+			secretRef,
+			`Save the key first: the organization secret ${secretRef} does not exist`,
+		);
 		// A Bedrock key is tested on the Bedrock model chat runs on it.
 		const model =
 			input.model ??
@@ -616,11 +640,7 @@ const testProviderKey = os.testProviderKey
 			)?.[0] ?? null;
 		const { refused: _refused, ...result } = await runProviderKeyTest({
 			apiKey: input.apiKey,
-			secret: await decryptSecret(
-				masterKey,
-				organizationId,
-				secret.encryptedValue,
-			),
+			secret,
 			model,
 			guard: providerTestGuard({
 				db: context.db,
@@ -646,26 +666,13 @@ const listProviderKeyModels = os.listProviderKeyModels
 			throw baseErrorConstructors.NOT_FOUND({
 				message: "This own-key provider is no longer saved.",
 			});
-		const secret = await getOrgSecret(
-			context.db,
+		const secret = await savedKeySecret(
+			context,
 			organizationId,
 			apiKey.secretRef,
+			"The saved key is unavailable. Check the key in Providers.",
 		);
-		const masterKey = context.env.SECRETS_MASTER_KEY;
-		if (!secret || !masterKey)
-			throw baseErrorConstructors.NOT_FOUND({
-				message: "The saved key is unavailable. Check the key in Providers.",
-			});
-		return {
-			models: await listVendorModels({
-				apiKey,
-				secret: await decryptSecret(
-					masterKey,
-					organizationId,
-					secret.encryptedValue,
-				),
-			}),
-		};
+		return { models: await listVendorModels({ apiKey, secret }) };
 	});
 
 const getProviderKeySpend = os.getProviderKeySpend

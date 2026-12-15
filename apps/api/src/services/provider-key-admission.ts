@@ -214,8 +214,9 @@ async function admitOneKey(
 			: vendor === "azure-openai"
 				? azureKeyResource(key.endpoint)
 				: null;
+	if (!input.masterKey)
+		return deny("provider_key_unavailable", KEY_SECRETS_UNAVAILABLE_MESSAGE);
 	if (
-		!input.masterKey ||
 		(vendor === "aws-bedrock" && (!resource || !key.region)) ||
 		(vendor === "workers-ai" && !resource) ||
 		(vendor === "azure-openai" && !resource)
@@ -226,10 +227,7 @@ async function admitOneKey(
 		);
 	const overLimit = await keySpendLimitRefusal(input, providers, found);
 	if (overLimit) return overLimit;
-	const value = await readKeySecret(
-		{ ...input, masterKey: input.masterKey },
-		key,
-	);
+	const value = keySecretValue(await readKeySecret(input, key));
 	const unreadable = () => unreadableKey(provider);
 	if (vendor === "aws-bedrock") {
 		const credentials = value ? parseAwsKeySecret(value) : null;
@@ -295,17 +293,31 @@ export async function keySpendLimitRefusal(
 		: null;
 }
 
-/** The own key's secret value; empty when the secret is missing. */
+/**
+ * An own key's or gateway's saved secret, trimmed. `no_master_key` means this
+ * server cannot decrypt any saved secret: a Tedix setup fault, not the
+ * organization's key. `missing` means the secret is absent or empty.
+ */
+export type KeySecret =
+	| { kind: "value"; value: string }
+	| { kind: "missing" }
+	| { kind: "no_master_key" };
+
 export async function readKeySecret(
-	input: { db: DbClient; masterKey: string; organizationId: string },
+	input: {
+		db: DbClient;
+		masterKey: string | undefined;
+		organizationId: string;
+	},
 	key: { secretRef: string },
-): Promise<string> {
+): Promise<KeySecret> {
+	if (!input.masterKey) return { kind: "no_master_key" };
 	const secret = await getOrgSecret(
 		input.db,
 		input.organizationId,
 		key.secretRef,
 	);
-	return secret
+	const value = secret
 		? (
 				await decryptSecret(
 					input.masterKey,
@@ -314,13 +326,22 @@ export async function readKeySecret(
 				)
 			).trim()
 		: "";
+	return value ? { kind: "value", value } : { kind: "missing" };
 }
 
+/** The secret's value, or empty when it cannot be used for any reason. */
+export const keySecretValue = (secret: KeySecret) =>
+	secret.kind === "value" ? secret.value : "";
+
+export const unreadableKeyMessage = (name: string) =>
+	`The ${name} key is missing or unreadable. Replace it on Settings > Providers.`;
+
+/** For `no_master_key`: the server, not the saved key, is at fault. */
+export const KEY_SECRETS_UNAVAILABLE_MESSAGE =
+	"Tedix cannot read saved keys right now because of a problem on Tedix's side. Your saved key is unchanged; try again later.";
+
 export const unreadableKey = (provider: Pick<RunnerProvider, "name">) =>
-	deny(
-		"provider_key_unavailable",
-		`The ${provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
-	);
+	deny("provider_key_unavailable", unreadableKeyMessage(provider.name));
 
 /**
  * Write one audit row per provider move of a call, with the provider and
@@ -432,10 +453,7 @@ export async function admitGatewayProvider(input: {
 			"This model's gateway is off, was changed, or no longer lists the model. An organization owner can check it on Settings > Providers.",
 		);
 	if (!input.masterKey)
-		return deny(
-			"provider_key_unavailable",
-			`The ${found.provider.name} gateway key cannot be read right now.`,
-		);
+		return deny("provider_key_unavailable", KEY_SECRETS_UNAVAILABLE_MESSAGE);
 	const limit = found.provider.monthlySpendLimitUsd;
 	if (limit !== undefined) {
 		const since = providerKeySpendMonthStart(new Date(input.now));
@@ -452,24 +470,13 @@ export async function admitGatewayProvider(input: {
 				`${found.provider.name} reached its monthly spend limit of ${usd(limit)}: ${usd(spent.costUsd)} spent since ${since.slice(0, 10)}. An organization owner can raise or remove the limit on Settings > Providers.`,
 			);
 	}
-	const secret = await getOrgSecret(
-		input.db,
-		input.organizationId,
-		found.secretRef,
+	const apiKey = keySecretValue(
+		await readKeySecret(input, { secretRef: found.secretRef }),
 	);
-	const apiKey = secret
-		? (
-				await decryptSecret(
-					input.masterKey,
-					input.organizationId,
-					secret.encryptedValue,
-				)
-			).trim()
-		: "";
 	if (apiKey.length < 8)
 		return deny(
 			"provider_key_unavailable",
-			`The ${found.provider.name} gateway key is missing or unreadable. Replace it on Settings > Providers.`,
+			unreadableKeyMessage(`${found.provider.name} gateway`),
 		);
 	const extra = await resolveGatewayHeaders(
 		input.db,

@@ -52,6 +52,7 @@ import { authorizeRouteResidency, DataResidencyError } from "./data-residency";
 import {
 	keySpendLimitRefusal,
 	type ProviderTransition,
+	keySecretValue,
 	readKeySecret,
 	recordProviderTransitions,
 } from "./provider-key-admission";
@@ -183,9 +184,11 @@ async function admitRoute(
 		{ id: route.providerId, provider: route.key },
 	);
 	if (overLimit) return { kind: "next", code: overLimit.response.code };
-	const apiKey = await readKeySecret(
-		{ db, masterKey: env.SECRETS_MASTER_KEY, organizationId },
-		key,
+	const apiKey = keySecretValue(
+		await readKeySecret(
+			{ db, masterKey: env.SECRETS_MASTER_KEY, organizationId },
+			key,
+		),
 	);
 	if (apiKey.length < 8 || /[\r\n]/.test(apiKey))
 		return { kind: "next", code: "provider_key_unavailable" };

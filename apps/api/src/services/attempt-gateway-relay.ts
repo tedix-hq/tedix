@@ -19,19 +19,23 @@ import {
 	providerKeySpendMonthStart,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
-import { resolveGatewayHeaders } from "./provider-key-admission";
+import {
+	KEY_SECRETS_UNAVAILABLE_MESSAGE,
+	keySecretValue,
+	readKeySecret,
+	resolveGatewayHeaders,
+	unreadableKeyMessage,
+} from "./provider-key-admission";
 import {
 	authorizeRouteResidency,
 	DataResidencyError,
 	type ResidencyDestination,
 } from "./data-residency";
-import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { ACTIVE_ATTEMPT_STATES } from "@tedix/db/queries/work-items/factory-state";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
-import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	signKernelWsTokenPayload,
 	verifySignedTokenPayload,
@@ -430,29 +434,17 @@ export async function handleAttemptGatewayRequest(
 		route.vendor === "gateway"
 			? route.secretRef
 			: route.provider.apiKey!.secretRef;
-	const secret = await getOrgSecret(db, claims.orgId, secretRef);
-	const apiKey =
-		secret && env.SECRETS_MASTER_KEY
-			? (
-					await decryptSecret(
-						env.SECRETS_MASTER_KEY,
-						claims.orgId,
-						secret.encryptedValue,
-					)
-				).trim()
-			: "";
-	if (apiKey.length < 8)
-		return error(
-			409,
-			`The ${route.provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
-		);
+	const keySecret = await readKeySecret(
+		{ db, masterKey: env.SECRETS_MASTER_KEY, organizationId: claims.orgId },
+		{ secretRef },
+	);
+	if (keySecret.kind === "no_master_key")
+		return error(503, KEY_SECRETS_UNAVAILABLE_MESSAGE);
+	const apiKey = keySecretValue(keySecret);
 	const awsKey =
 		route.vendor === "aws-bedrock" ? parseAwsKeySecret(apiKey) : null;
-	if (route.vendor === "aws-bedrock" && !awsKey)
-		return error(
-			409,
-			`The ${route.provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
-		);
+	if (apiKey.length < 8 || (route.vendor === "aws-bedrock" && !awsKey))
+		return error(409, unreadableKeyMessage(route.provider.name));
 	const { applyGatewayKey, nativeProviderUsage, tapGatewayUsage } =
 		await import("@tedix/workers-ai/customer-gateway");
 	const payload = JSON.stringify(body);

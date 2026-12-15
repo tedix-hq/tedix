@@ -3,10 +3,14 @@ import {
 	ownKeyCodingRoute,
 	parseAwsKeySecret,
 } from "@tedix/api-contract/utils/runner-providers";
-import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
-import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
+import {
+	KEY_SECRETS_UNAVAILABLE_MESSAGE,
+	keySecretValue,
+	readKeySecret,
+	unreadableKeyMessage,
+} from "../../../services/provider-key-admission";
 import { awsSessionCredentials } from "../../../services/provider-key-session";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
@@ -152,24 +156,25 @@ export const issueAttemptProviderCredentialProcedure =
 					...minted,
 				};
 			}
-			const secretRef = route.provider.apiKey!.secretRef;
-			const secret = await getOrgSecret(context.db, workItem.orgId, secretRef);
-			const masterKey = context.env.SECRETS_MASTER_KEY;
-			const value =
-				secret && masterKey
-					? (
-							await decryptSecret(
-								masterKey,
-								workItem.orgId,
-								secret.encryptedValue,
-							)
-						).trim()
-					: "";
+			const keySecret = await readKeySecret(
+				{
+					db: context.db,
+					masterKey: context.env.SECRETS_MASTER_KEY,
+					organizationId: workItem.orgId,
+				},
+				route.provider.apiKey!,
+			);
+			if (keySecret.kind === "no_master_key")
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					KEY_SECRETS_UNAVAILABLE_MESSAGE,
+				);
+			const value = keySecretValue(keySecret);
 			const key = value ? parseAwsKeySecret(value) : null;
 			if (!key)
 				throw createError(
 					ErrorCodes.CONFLICT,
-					`The ${route.provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
+					unreadableKeyMessage(route.provider.name),
 				);
 			const session = await awsSessionCredentials(key, route.region).catch(
 				(error: unknown) => {

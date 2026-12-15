@@ -19,6 +19,7 @@ import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import { estimateModelsDevCost } from "./models-dev-catalog";
 import {
 	keySpendLimitRefusal,
+	keySecretValue,
 	readKeySecret,
 	recordProviderTransitions,
 	unreadableKey,
@@ -78,9 +79,11 @@ export async function admitSkillMediaProvider(
 			);
 		let apiKey = "";
 		if (masterKey && !denied) {
-			apiKey = await readKeySecret(
-				{ db, masterKey, organizationId: input.organizationId },
-				found.provider.apiKey!,
+			apiKey = keySecretValue(
+				await readKeySecret(
+					{ db, masterKey, organizationId: input.organizationId },
+					found.provider.apiKey!,
+				),
 			);
 			if (apiKey.length < 8) denied = unreadableKey(found.provider);
 		}
