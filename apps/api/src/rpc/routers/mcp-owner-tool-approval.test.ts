@@ -1,12 +1,13 @@
 import { createRouterClient } from "@orpc/server";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { organizations } from "@tedix/db/schema/organizations";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import type { BaseContext } from "../orpc";
 import { createApiSqliteFixture } from "./__tests__/api-sqlite";
 const mocks = vi.hoisted(() => ({
 	member: vi.fn(),
-	organization: vi.fn(),
 	tedis: vi.fn(),
 	skill: vi.fn(),
 	skillBySlug: vi.fn(),
@@ -42,10 +43,7 @@ vi.mock("@tedix/db/queries/organization-members", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.member,
 }));
-vi.mock("@tedix/db/queries/organizations", async (load) => ({
-	...(await load<object>()),
-	getOrganizationById: mocks.organization,
-}));
+vi.mock("@tedix/db/queries/organizations", { spy: true });
 // Approval cards are created, found, decided and consumed in real migrated
 // SQL; only the anchor tedi lookup is arranged.
 vi.mock("@tedix/db/queries/owner-tool-approval-execution", async (load) => ({
@@ -144,11 +142,22 @@ function decide(
 async function consumedAt(index = 0) {
 	return (await card(index)).payload.consumedAt;
 }
+function setOrganizationMetadata(
+	metadata: NonNullable<typeof organizations.$inferInsert.metadata>,
+) {
+	fixture.sqlite
+		.prepare("UPDATE organizations SET metadata = ? WHERE id = ?")
+		.run(JSON.stringify(metadata), input.organizationId);
+}
 beforeEach(() => {
 	vi.clearAllMocks();
 	fixture = createApiSqliteFixture();
+	fixture.seed(organizations, [
+		{ id: input.organizationId, name: "Example", slug: "example" },
+		{ id: "org-2", name: "Other", slug: "other" },
+		{ id: "target", name: "Target", slug: "target" },
+	]);
 	mocks.member.mockResolvedValue({ role: "owner", status: "active" });
-	mocks.organization.mockResolvedValue({ slug: "example" });
 	mocks.tedis.mockResolvedValue({ id: "anchor" });
 	mocks.skill.mockResolvedValue(activeSkill);
 	mocks.skillBySlug.mockResolvedValue(activeSkill);
@@ -189,10 +198,7 @@ describe("exact fetch approvals", () => {
 		args: {},
 	};
 	async function seed() {
-		mocks.organization.mockResolvedValue({
-			slug: "example",
-			metadata: { sensitiveDataEgressApproval: true },
-		});
+		setOrganizationMetadata({ sensitiveDataEgressApproval: true });
 		mocks.latch.mockResolvedValue({
 			known: true,
 			active: true,
@@ -217,8 +223,7 @@ describe("exact fetch approvals", () => {
 		"does not consume an approval after %s",
 		async (condition) => {
 			const retry = await seed();
-			if (condition === "disabled")
-				mocks.organization.mockResolvedValue({ slug: "example", metadata: {} });
+			if (condition === "disabled") setOrganizationMetadata({});
 			if (condition === "ended")
 				mocks.latch.mockResolvedValue({
 					known: true,
@@ -516,10 +521,7 @@ describe("owner gateway approvals", () => {
 	});
 	it("still asks a person when the organization does not run approvals in Auto mode", async () => {
 		ownerMachine();
-		mocks.organization.mockResolvedValue({
-			slug: "example",
-			metadata: { defaultApprovalMode: "review" },
-		});
+		setOrganizationMetadata({ defaultApprovalMode: "review" });
 		await expect(
 			client().requestOwnerToolApproval(ownMachineEnrollment),
 		).resolves.toMatchObject({ approved: false, status: "pending" });
@@ -650,7 +652,6 @@ describe("owner gateway approvals", () => {
 		mocks.member.mockImplementation(async (_db, orgId) =>
 			orgId === "target" ? { role: "admin", status: "active" } : undefined,
 		);
-		mocks.organization.mockResolvedValue({ slug: "target" });
 		const result = await headerOnlyClient("target").requestOwnerToolApproval({
 			...input,
 			organizationId: "target",
@@ -663,7 +664,7 @@ describe("owner gateway approvals", () => {
 			"target",
 			input.userId,
 		);
-		expect(mocks.organization).toHaveBeenCalledWith(
+		expect(getOrganizationById).toHaveBeenCalledWith(
 			expect.anything(),
 			"target",
 		);
