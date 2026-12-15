@@ -23,26 +23,27 @@ import {
 	muscleUsage,
 } from "./cognitive-muscle";
 import {
-	skillsAuditLowQuality,
 	skillsDelete,
 	skillsFind,
 	skillsGet,
 	skillsGetForMcp,
 	skillsGetRetrievalOutcomes,
-	skillsImprove,
-	skillsInspectDraftReadMark,
 	skillsListByApp,
 	skillsListByOrg,
 	skillsListPromotionCandidates,
 	skillsListSummariesByApps,
 	skillsMove,
-	skillsPreview,
-	skillsPromote,
-	skillsRecord,
-	skillsRepair,
-	skillsSweepDraftTtl,
 	skillsUsage,
 } from "./cognitive-skill-catalog";
+import { skillsImprove, skillsRecord } from "./cognitive-skill-authoring";
+import {
+	skillsAuditLowQuality,
+	skillsInspectDraftReadMark,
+	skillsSweepDraftTtl,
+} from "./cognitive-skill-hygiene";
+import { skillsPreview } from "./cognitive-skill-preview";
+import { skillsRepair } from "./cognitive-skill-repair";
+import { skillsPromote } from "./cognitive-skill-promotion";
 import {
 	skillsActivateWorkflowImprovement,
 	skillsInspectWorkflowImprovement,

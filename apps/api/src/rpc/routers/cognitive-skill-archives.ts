@@ -4,7 +4,7 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
 import { authedSkills } from "./cognitive-shared";
-import { skillsImprove } from "./cognitive-skill-catalog";
+import { skillsImprove } from "./cognitive-skill-authoring";
 import { requireOwnerAdminWorkItemAuthor } from "./work-items/policy-helpers";
 
 async function archive(

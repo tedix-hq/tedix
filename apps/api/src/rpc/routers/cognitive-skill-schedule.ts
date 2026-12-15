@@ -29,7 +29,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import { requireOrgIdOrInput } from "../org-scope";
 import { authedSkills } from "./cognitive-shared";
-import { skillsImprove } from "./cognitive-skill-catalog";
+import { skillsImprove } from "./cognitive-skill-authoring";
 import { requireOwnerAdminWorkItemAuthor } from "./work-items/policy-helpers";
 
 type ScheduleAction = "paused" | "resumed";

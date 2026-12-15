@@ -23,10 +23,10 @@ import type { BaseContext } from "../orpc";
 import {
 	skillsGetForMcp,
 	skillsGetRetrievalOutcomes,
-	skillsImprove,
-	skillsInspectDraftReadMark,
 	skillsListByOrg,
 } from "./cognitive-skill-catalog";
+import { skillsImprove } from "./cognitive-skill-authoring";
+import { skillsInspectDraftReadMark } from "./cognitive-skill-hygiene";
 
 const ORG_ID = "org-fixture";
 const CTO_TEDI_ID = "tedi-cto";

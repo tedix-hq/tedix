@@ -11,7 +11,7 @@ import { factoryApprovalContext } from "../../services/factory-approval";
 import { ensureWorkspaceTediRole } from "../../services/os-workspace-tedi-role";
 import { createRouterClient, implement, ORPCError } from "@orpc/server";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { skillsImprove } from "./cognitive-skill-catalog";
+import { skillsImprove } from "./cognitive-skill-authoring";
 import { setFactoryScheduleEnabled } from "../../services/factory-lifecycle";
 import { projectsContract } from "@tedix/api-contract/contracts/projects";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
