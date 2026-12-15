@@ -158,6 +158,8 @@ export class RpcCallError extends Error {
 	}
 }
 
+const STALL_GRACE_MS = 2_000;
+
 function callerHeaders(
 	headers: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
@@ -222,13 +224,27 @@ export async function callRpc<TOutput = unknown>(
 	} else {
 		options.signal?.addEventListener("abort", abortFromCaller, { once: true });
 	}
-	const timer = options.timeoutMs
-		? setTimeout(
-				() =>
-					controller?.abort(new Error(`RPC ${segments.join("/")} timed out`)),
-				options.timeoutMs,
-			)
-		: undefined;
+	// A timer that fires seconds late means this isolate was suspended, so the
+	// request had no chance to run: give it one fresh budget instead of
+	// cancelling it as it is dispatched.
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	if (options.timeoutMs) {
+		const timeoutMs = options.timeoutMs;
+		let armedAt = Date.now();
+		let rearmed = false;
+		const arm = () => {
+			armedAt = Date.now();
+			timer = setTimeout(() => {
+				if (!rearmed && Date.now() - armedAt - timeoutMs > STALL_GRACE_MS) {
+					rearmed = true;
+					arm();
+					return;
+				}
+				controller?.abort(new Error(`RPC ${segments.join("/")} timed out`));
+			}, timeoutMs);
+		};
+		arm();
+	}
 
 	const retryDelayMs = options.retryDelayMs;
 	try {
