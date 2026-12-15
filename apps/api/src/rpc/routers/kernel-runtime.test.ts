@@ -100,6 +100,30 @@ describe("kernel runtime router: core", () => {
 				tediId: "tedi-cto",
 				toolCallId: "tool-call-1",
 			}),
+		);
+
+		const client = createKernelRuntimeClient(createContext(db));
+		const tree = await client.readChildRunTree({
+			conversationId: "home:child-stream",
+		});
+		expect(tree.tree).toMatchObject({
+			conversationId: "home:child-stream",
+			activeNodeId: `child:tedi-cto:${childRunId}`,
+			nodes: [
+				{
+					id: `child:tedi-cto:${childRunId}`,
+					homeRunId: "home-child-stream-1",
+					delegatedTediId: "tedi-cto",
+					childRunId,
+					label: "cto",
+					status: "running",
+					active: true,
+					children: [],
+				},
+			],
+		});
+
+		db.runtimeEvents.push(
 			childRuntimeEvent({
 				approvalRequestId: "approval-1",
 				createdAt: "2026-07-18T10:00:01.000Z",
@@ -118,23 +142,6 @@ describe("kernel runtime router: core", () => {
 				tediId: "tedi-cto",
 			}),
 		);
-
-		const client = createKernelRuntimeClient(createContext(db));
-		const tree = await client.readChildRunTree({
-			conversationId: "home:child-stream",
-		});
-		expect(tree.tree).toMatchObject({
-			nodes: [
-				{
-					id: `child:tedi-cto:${childRunId}`,
-					homeRunId: "home-child-stream-1",
-					delegatedTediId: "tedi-cto",
-					childRunId,
-					label: "cto",
-					children: [],
-				},
-			],
-		});
 
 		const result = await client.readRunEvents({
 			runId: "home-child-stream-1",
