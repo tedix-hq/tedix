@@ -200,6 +200,12 @@ export function UsageBudgets() {
 		validateOn: "submit",
 		onSubmit: ({ value }) => save.mutate(value),
 	});
+	const closeForm = () => {
+		form.reset();
+		setVersion(undefined);
+		save.reset();
+		setFormOpen(false);
+	};
 	const scopeType = useStore(form.store, (state) => state.values.scopeType);
 	const currency = useStore(form.store, (state) => state.values.currency);
 	const unit = currency === "credits" ? "credits" : "US dollars";
@@ -247,11 +253,8 @@ export function UsageBudgets() {
 						variant="outline"
 						aria-expanded={formOpen}
 						onClick={() => {
-							if (formOpen) {
-								form.reset();
-								setVersion(undefined);
-							}
-							setFormOpen(!formOpen);
+							if (formOpen) closeForm();
+							else setFormOpen(true);
 						}}
 					>
 						{formOpen ? "Cancel" : "Add a budget"}
@@ -263,7 +266,10 @@ export function UsageBudgets() {
 					title={version ? "Edit budget" : "Add a budget"}
 					description={`Choose what the budget applies to, what happens at the limit, and the spending limit in ${unit}.`}
 					mobileOpen={formOpen}
-					onMobileOpenChange={setFormOpen}
+					onMobileOpenChange={(open) => {
+						if (open) setFormOpen(true);
+						else closeForm();
+					}}
 				>
 					<form
 						className="grid gap-3"
