@@ -40,16 +40,22 @@ import { isVertexHost } from "./vertex-host";
 import { hostMatches, fetchHttpOnly } from "./outbound-helpers";
 import {
 	verifyProductKeyframeGate,
-	submitVertexVeoBackground,
 	generateAndJudgeProductKeyframes,
+} from "./outbound-provider-keyframe-handlers";
+import {
+	submitVertexVeoBackground,
 	submitVertexVeoReferenceAssets,
 	submitVertexVeoKeyframes,
+} from "./outbound-provider-veo-submit-handlers";
+import { importOrPollVertexVeo } from "./outbound-provider-veo-import-handlers";
+import {
 	judgeVideoRender,
-	importOrPollVertexVeo,
 	handleGoogleRequest,
-	type VertexCallMeta,
-	type OutboundProviderHost,
 } from "./outbound-provider-handlers";
+import type {
+	VertexCallMeta,
+	OutboundProviderHost,
+} from "./outbound-provider-google-host";
 import type { GoogleRoute, TenantGoogleRoute } from "./google-provider-route";
 import type {
 	SkillMediaKeyUsage,
