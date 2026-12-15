@@ -657,6 +657,14 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 				skillId: "sk-docs",
 			}),
 		).toBeNull();
+		await expect(
+			renewFactoryHealthPurpose(db, {
+				orgId: ORG,
+				skillId: "sk-docs",
+				healthWorkItemId: "health",
+				now: NOW.toISOString(),
+			}),
+		).resolves.toBeUndefined();
 		expect(
 			await loadFactoryBuildState(db, {
 				orgId: ORG,

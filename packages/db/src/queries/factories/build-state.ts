@@ -71,7 +71,7 @@ export async function renewFactoryHealthPurpose(
 				eq(items.id, binding("healthWorkItemId")),
 				eq(
 					items.sourceIntentId,
-					sql`'factory:' || ${binding("slug")} || ':health'`,
+					sql`'factory:' || (${binding("slug")}) || ':health'`,
 				),
 				isNull(items.parentWorkItemId),
 				sql`NOT EXISTS (SELECT 1 FROM ${attempts}
