@@ -21,7 +21,9 @@ export async function resolveEmbeddedToolSchemas(
 	const result = await execute(
 		singleCallable
 			? `async () => await discover.describe(${JSON.stringify(singleCallable)})`
-			: `async () => await Promise.all(${JSON.stringify(selected)}.map(async (callable) => { const definition = await discover.describe(callable); return definition ? { callable: definition.callable, parameters: definition.parameters } : null; }))`,
+			: // describe throws for an unmounted callable; one such name must not
+				// reject the batch and hide the schemas of the callables that resolve.
+				`async () => await Promise.all(${JSON.stringify(selected)}.map(async (callable) => { let definition = null; try { definition = await discover.describe(callable); } catch {} return definition ? { callable: definition.callable, parameters: definition.parameters } : null; }))`,
 	);
 	// A truncated or failed read resolves nothing; the caller retries rather
 	// than treating an empty answer as "these tools have no parameters".

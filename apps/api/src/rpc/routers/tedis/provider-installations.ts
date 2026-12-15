@@ -34,6 +34,7 @@ import { withExactApiKeyScope } from "../../orpc-authorization";
 import { issueEmbeddedSession } from "./gateway";
 import {
 	admitPortableWebMcpProfile,
+	PORTABLE_REJECTION_REASONS,
 	publicPortableWebMcpInputSchema,
 	resolveProviderRouteAssertion,
 } from "../../../services/portable-webmcp-profile";
@@ -379,10 +380,21 @@ export const publishPortableWebMcpProfileProcedure =
 					installation.providerAppId,
 				),
 			});
-			if (admission.diagnostics.some((item) => item.status === "rejected"))
+			const rejected = admission.diagnostics.filter(
+				(item) => item.status === "rejected",
+			);
+			// Name each callable and why: a profile that lists a tool the
+			// installation gateway does not mount would otherwise be signed into
+			// every session and fail there on every turn.
+			if (rejected.length)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
-					"Portable WebMCP profile contains tools that are not admitted",
+					`Portable WebMCP profile names tools this installation cannot run: ${rejected
+						.map(
+							({ callable, reason }) =>
+								`${callable} (${PORTABLE_REJECTION_REASONS[reason ?? "tool_unavailable"]})`,
+						)
+						.join("; ")}`,
 				);
 			const result = await publishProviderPortableWebMcpProfile(context.db, {
 				providerOrganizationId: organizationId,

@@ -618,6 +618,23 @@ describe("provider embedded session exchange", () => {
 		});
 	});
 
+	it("refuses to publish a callable the installation gateway does not mount", async () => {
+		mocks.portableAdmissions.mockResolvedValue([]);
+		const client = createRouterClient(router, {
+			context: context(["apps:write"]),
+		});
+		await expect(
+			client.publishPortableWebMcpProfile({
+				installationId: INSTALLATION,
+				expectedRevision: 0,
+				profile: portableProfile,
+				changeSummary: "Stale tool",
+			}),
+		).rejects.toThrow(
+			"acme_staging.orders_list (not mounted on the installation gateway)",
+		);
+	});
+
 	it("lists only admitted catalog tools and publishes a validated revision", async () => {
 		mocks.listPortableConfigurations.mockResolvedValue([
 			{

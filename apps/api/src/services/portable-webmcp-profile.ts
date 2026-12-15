@@ -154,6 +154,21 @@ export interface PortableWebMcpAdmissionDiagnostic {
 		| "destructive_tool_forbidden";
 }
 
+/** Plain-language reason for each rejection, for publish errors. */
+export const PORTABLE_REJECTION_REASONS: Record<
+	NonNullable<PortableWebMcpAdmissionDiagnostic["reason"]>,
+	string
+> = {
+	namespace_mismatch: "outside this installation's namespace",
+	tool_unavailable: "not mounted on the installation gateway",
+	not_declared_read_only: "a read tool must be declared read-only",
+	write_confirmation_required:
+		"a write tool needs a prepare-and-confirm action",
+	prepare_tool_not_read_only: "its prepare tool is not a mounted read tool",
+	converge_tool_not_read_only: "its converge tool is not a mounted read tool",
+	destructive_tool_forbidden: "destructive tools cannot be published",
+};
+
 const EMBEDDED_TENANT_TOOLS = new Map<
 	string,
 	PortableWebMcpCatalogTool["writeCapability"]

@@ -284,6 +284,35 @@ describe("asserted route callable projection", () => {
 			"acme.orders_list",
 		]);
 	});
+
+	it("keeps tenant Work reads out of the model tool loop", () => {
+		const profile = {
+			version: 1 as const,
+			routes: [
+				{
+					id: "orders",
+					match: { pathname: "/orders" },
+					tools: [
+						{
+							callable: "acme.orders_list",
+							annotations: { readOnlyHint: true },
+						},
+						{
+							callable: "work.list_work_items",
+							authority: "tedix_tenant",
+							annotations: { readOnlyHint: true },
+						},
+					],
+				},
+			],
+		};
+		const result = portableSessionCallables(profile as never);
+		expect(result.portable).toEqual([
+			"acme.orders_list",
+			"work.list_work_items",
+		]);
+		expect(result.assistant).toEqual(["acme.orders_list"]);
+	});
 });
 
 const identity = {

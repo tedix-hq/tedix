@@ -135,6 +135,10 @@ export function portableSessionCallables(
 						.filter(
 							(tool) =>
 								tool.annotations.readOnlyHint &&
+								// Tenant Work tools run only through the browser path, which
+								// filters out internal Work items. The model loop would call them
+								// raw, and the tedi's gateway mounts no `work` namespace anyway.
+								tool.authority !== "tedix_tenant" &&
 								// The model-loop constraint is callable-wide; it cannot enforce
 								// per-callable route targets. A targeted route stays browser-only.
 								!targetedRoute &&
