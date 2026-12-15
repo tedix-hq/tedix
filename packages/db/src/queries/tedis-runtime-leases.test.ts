@@ -1,0 +1,60 @@
+import { DatabaseSync } from "node:sqlite";
+import { expect, it } from "vite-plus/test";
+import { createDbClient } from "../client";
+import { tediRuntimeLeases as pgTediRuntimeLeases } from "../schema-pg/core";
+import { tediRuntimeLeases } from "../schema/tedis";
+import { createD1Facade } from "../test/d1-facade";
+import { pgTableDdl } from "../test/pg-schema-ddl";
+import { createPGliteFacade } from "../test/pglite-facade";
+import { schemaDdl } from "../test/schema-ddl";
+import { tryAcquireTediRuntimeLease } from "./tedis";
+
+const parent =
+	"CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL); INSERT INTO tedis VALUES ('test-tedi');";
+
+async function leaseFixture(store: "d1" | "postgres") {
+	if (store === "postgres") {
+		const fixture = await createPGliteFacade();
+		await fixture.engine.exec(parent);
+		for (const ddl of pgTableDdl(pgTediRuntimeLeases)) {
+			await fixture.engine.exec(ddl);
+		}
+		return fixture;
+	}
+
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec(parent);
+	sqlite.exec(schemaDdl(tediRuntimeLeases));
+	return {
+		db: createDbClient(createD1Facade(sqlite)),
+		close: () => sqlite.close(),
+	};
+}
+
+it.each(["d1", "postgres"] as const)(
+	"acquires and takes over expired leases on %s and propagates foreign key errors",
+	async (store) => {
+		const { db, close } = await leaseFixture(store);
+		try {
+			const lease = { tediId: "test-tedi", name: "startup", ttlMs: 100 };
+			const acquire = (owner: string, nowMs: number) =>
+				tryAcquireTediRuntimeLease(db, { ...lease, owner, nowMs });
+
+			expect(await acquire("first", 1_000)).toBe(true);
+			expect(await acquire("second", 1_099)).toBe(false);
+			expect(await acquire("second", 1_100)).toBe(true);
+			expect(await acquire("third", 1_100)).toBe(false);
+
+			await expect(
+				tryAcquireTediRuntimeLease(db, {
+					...lease,
+					tediId: "missing-tedi",
+					owner: "first",
+					nowMs: 1_000,
+				}),
+			).rejects.toThrow();
+		} finally {
+			await close();
+		}
+	},
+);

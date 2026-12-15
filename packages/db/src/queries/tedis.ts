@@ -111,14 +111,14 @@ export interface TryAcquireTediRuntimeLeaseParams {
 /**
  * Try to acquire a short-lived per-tedi runtime lease.
  *
- * This is an atomic D1 lease for cross-isolate coordination. It intentionally
- * does not release early; callers should choose a small TTL that represents the
- * desired debounce window. Expired rows are updated in place.
+ * The insert and conditional takeover each grant the lease to at most one
+ * caller. Expired rows are updated in place.
  */
 export async function tryAcquireTediRuntimeLease(
 	db: DbClient,
 	params: TryAcquireTediRuntimeLeaseParams,
 ): Promise<boolean> {
+	const leases = coreTable(db, tediRuntimeLeases);
 	const nowMs = params.nowMs ?? Date.now();
 	const expiresAt = nowMs + params.ttlMs;
 	const leaseId = `${params.tediId}:${params.name}`;
@@ -130,28 +130,24 @@ export async function tryAcquireTediRuntimeLease(
 		expiresAt,
 	};
 
-	try {
-		const insertResult = await db.insert(tediRuntimeLeases).values(values);
-		if (getAffectedRows(insertResult) !== 0) return true;
-	} catch {
-		// Most insert failures here are duplicate-key races. Let the conditional
-		// expired-row update below decide whether this caller may take over.
-	}
+	// Either the primary key or the unique (tedi_id, name) can report contention.
+	const inserted = await db
+		.insert(leases)
+		.values(values)
+		.onConflictDoNothing()
+		.returning({ id: leases.id });
+	if (inserted.length !== 0) return true;
 
-	const updateResult = await db
-		.update(tediRuntimeLeases)
+	const updated = await db
+		.update(leases)
 		.set({
 			owner: params.owner,
 			expiresAt,
 			updatedAt: sql`(CURRENT_TIMESTAMP)`,
 		})
-		.where(
-			and(
-				eq(tediRuntimeLeases.id, leaseId),
-				sql`${tediRuntimeLeases.expiresAt} <= ${nowMs}`,
-			),
-		);
-	return getAffectedRows(updateResult) !== 0;
+		.where(and(eq(leases.id, leaseId), lte(leases.expiresAt, nowMs)))
+		.returning({ id: leases.id });
+	return updated.length !== 0;
 }
 
 export interface ReleaseTediRuntimeLeaseParams {
