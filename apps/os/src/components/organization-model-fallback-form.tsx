@@ -65,6 +65,15 @@ export function OrganizationModelFallbackForm({
 			});
 		},
 	});
+	function nextCandidate(primaryRef: string) {
+		return models.find(
+			(candidate) =>
+				candidate.allowed &&
+				candidate.selectable &&
+				candidate.ref !== primaryRef &&
+				!policy.ladder[primaryRef]?.includes(candidate.ref),
+		);
+	}
 	function edit(next: ModelFallbackPolicy) {
 		setPolicy(next);
 		setInherited(false);
@@ -174,6 +183,10 @@ export function OrganizationModelFallbackForm({
 								</Select>
 								<Button
 									variant="secondary"
+									aria-label={`Remove ${
+										models.find((candidate) => candidate.ref === ref)?.label ??
+										ref
+									} from ${primary.label} fallback ${index + 1}`}
 									disabled={save.isPending}
 									onClick={() =>
 										edit({
@@ -195,16 +208,12 @@ export function OrganizationModelFallbackForm({
 							className="justify-self-start"
 							variant="secondary"
 							disabled={
-								save.isPending || (policy.ladder[primary.ref]?.length ?? 0) >= 5
+								save.isPending ||
+								(policy.ladder[primary.ref]?.length ?? 0) >= 5 ||
+								!nextCandidate(primary.ref)
 							}
 							onClick={() => {
-								const next = models.find(
-									(candidate) =>
-										candidate.allowed &&
-										candidate.selectable &&
-										candidate.ref !== primary.ref &&
-										!policy.ladder[primary.ref]?.includes(candidate.ref),
-								);
+								const next = nextCandidate(primary.ref);
 								if (next)
 									edit({
 										...policy,
@@ -239,7 +248,8 @@ export function OrganizationModelFallbackForm({
 				{save.isSuccess && <Text role="label">Fallback policy saved.</Text>}
 				<div className="flex flex-wrap gap-2">
 					<Button
-						disabled={save.isPending || !validation.success || !catalog.data}
+						loading={save.isPending}
+						disabled={!validation.success || !catalog.data}
 						onClick={() => {
 							if (validation.success) save.mutate(validation.data);
 						}}
@@ -248,7 +258,7 @@ export function OrganizationModelFallbackForm({
 					</Button>
 					<Button
 						variant="secondary"
-						disabled={save.isPending}
+						loading={save.isPending}
 						onClick={() => {
 							setPolicy(structuredClone(PLATFORM_MODEL_FALLBACK));
 							setInherited(true);
