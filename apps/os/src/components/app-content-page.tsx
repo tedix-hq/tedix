@@ -1,7 +1,7 @@
 /**
- * /apps/$appId/content — content-source ingestion management.
+ * /apps/$appId/content — content-source sync management.
  *
- * The source list refetches every 30s while mounted so ingest status
+ * The source list refetches every 30s while mounted so sync status
  * transitions land without a reload; a pending→success/failed transition is
  * surfaced as a toast. Source removal is optimistic on the generated key.
  * The sync interval is a field of `app.metadata.contentConfig`, written
@@ -130,7 +130,7 @@ export function AppContentPage() {
 	});
 	const sourceRows = sources.data?.sources ?? [];
 
-	// Track status transitions to notify on ingestion completion. Only
+	// Track status transitions to notify on sync completion. Only
 	// transitions FROM "pending" toast — the initial load stays silent.
 	const prevStatusRef = useRef<Map<string, string | null>>(new Map());
 	useEffect(() => {
@@ -146,7 +146,7 @@ export function AppContentPage() {
 				source.lastIngestStatus === "failed"
 			) {
 				toast.error(
-					`"${source.title || source.sourceUrl}" ingestion failed: ${source.lastError ?? "Unknown error"}`,
+					`"${source.title || source.sourceUrl}" sync failed: ${source.lastError ?? "Unknown error"}`,
 				);
 			}
 		}
@@ -163,10 +163,10 @@ export function AppContentPage() {
 			queryClient.invalidateQueries({
 				queryKey: osQueryKeys.appContentSources(),
 			});
-			toast.success("Re-ingestion started for all sources");
+			toast.success("Sync started for all sources");
 		},
 		onError: (error) => {
-			toast.error(errorMessage(error, "Ingestion could not be started."));
+			toast.error(errorMessage(error, "Sync could not be started."));
 		},
 	});
 
@@ -270,7 +270,7 @@ export function AppContentPage() {
 			{sources.data && !sources.isError && sourceRows.length === 0 && (
 				<AppTabEmpty
 					title="No content sources yet"
-					description="Add one to start ingesting content."
+					description="Add one to start syncing content."
 					icon={<FileText size={20} />}
 				>
 					<AddSourceDialog
@@ -327,10 +327,10 @@ function SourceRow({
 			queryClient.invalidateQueries({
 				queryKey: osQueryKeys.appContentSources(),
 			});
-			toast.success("Ingestion started");
+			toast.success("Sync started");
 		},
 		onError: (error) => {
-			toast.error(errorMessage(error, "Ingestion could not be started."));
+			toast.error(errorMessage(error, "Sync could not be started."));
 		},
 	});
 
@@ -434,10 +434,10 @@ function SourceRow({
 					<Button
 						variant="ghost"
 						size="sm"
-						aria-label="Re-ingest source"
+						aria-label={`Sync ${source.title || source.sourceUrl}`}
 						onClick={() => ingestMutation.mutate()}
 						disabled={!canManage || ingestMutation.isPending}
-						title={canManage ? "Re-ingest" : APPS_MANAGE_DENIED_REASON}
+						title={canManage ? "Sync" : APPS_MANAGE_DENIED_REASON}
 						icon={
 							ingestMutation.isPending ? (
 								<Loader aria-label="Syncing" size={14} />
@@ -464,7 +464,7 @@ function SourceRow({
 							<AlertDialogHeader>
 								<AlertDialogTitle>Remove content source?</AlertDialogTitle>
 								<AlertDialogDescription>
-									This will remove the source and its ingested content. This
+									This will remove the source and its synced content. This
 									action cannot be undone.
 								</AlertDialogDescription>
 							</AlertDialogHeader>
