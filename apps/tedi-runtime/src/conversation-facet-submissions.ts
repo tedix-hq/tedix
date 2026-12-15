@@ -27,6 +27,7 @@ import {
 } from "./facet-turn-stop";
 import { promptCacheKey } from "./prompt-cache";
 import { MODEL_TURN_FAILED_PREFIX } from "./runtime-error-settlement";
+import { logTediFinalReportFailure } from "./runtime-failure-log";
 import {
 	DelegationBudgetGate,
 	isDelegatedToolCallBudgetStop,
@@ -421,9 +422,7 @@ export const conversationSubmissions = {
 				const answer = await this.session.getMessage(settledReport.messageId);
 				report = assistantMessageText(answer?.parts ?? []);
 			} else
-				console.error("[tedi.pi.final-report]", {
-					exception: exceptionTopology(settledReport.error),
-				});
+				logTediFinalReportFailure(settledReport.status, settledReport.error);
 			if (finalReportStop.continueWithTools) {
 				console.info({
 					event: "tedix.pi.empty_answer_continued",

@@ -6,6 +6,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import {
 	logTediConversationTurnFailure,
+	logTediFinalReportFailure,
 	logTediFacetBillingBudgetStop,
 	logTediFacetBudgetStop,
 	logTediProxiedToolFailure,
@@ -116,6 +117,13 @@ try {
 			exceptionNames: ["PiAccountingError", "BillingAdmissionError"],
 		},
 	]);
+
+	logTediFinalReportFailure("failed", privateText);
+	const finalReport = errors.pop()?.[0] as Record<string, unknown>;
+	assert.equal(finalReport.event, "tedi.pi.final_report_failed");
+	assert.equal(finalReport.submissionStatus, "failed");
+	assert.ok(finalReport.exception);
+	assert.ok(!JSON.stringify(finalReport).includes(privateText));
 
 	logTediConversationTurnFailure(failure, "open_facet", "warn");
 	assert.deepEqual(warnings.pop(), [

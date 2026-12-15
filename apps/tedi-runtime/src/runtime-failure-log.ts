@@ -44,6 +44,7 @@ type RuntimeFailureEvent =
 	| "tedi.facet.synthesis_turn_failed"
 	| "tedi.facet.conversation_turn_failed"
 	| "tedi.pi.report"
+	| "tedi.pi.final_report_failed"
 	| "tedi.facet.sse_turn_failed"
 	| "tedi.workstation.repo_clone_failed"
 	| "tedi.workstation.git_cli_failed"
@@ -202,7 +203,8 @@ export function logTediRuntimeFailure(
 				sqlState?: string;
 		  }
 		| { parserCode: (typeof POSTAL_ERROR_CODES)[number] | "unknown" }
-		| { errorName: string; stage: ConversationTurnStage },
+		| { errorName: string; stage: ConversationTurnStage }
+		| { submissionStatus: string },
 ): void {
 	const retryable =
 		event === "tedi.runtime.websocket_error" ? retryableFlag(error) : undefined;
@@ -294,6 +296,16 @@ export function logTediConversationTurnFailure(
 	logTediRuntimeFailure("tedi.facet.conversation_turn_failed", error, level, {
 		errorName: failureName(error),
 		stage,
+	});
+}
+
+/** The final-report submission settled without an answer. */
+export function logTediFinalReportFailure(
+	submissionStatus: string,
+	error: unknown,
+): void {
+	logTediRuntimeFailure("tedi.pi.final_report_failed", error, "error", {
+		submissionStatus,
 	});
 }
 
