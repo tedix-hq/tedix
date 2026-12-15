@@ -1,4 +1,4 @@
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { type OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	type OsDerivedAccessEnvelope,

@@ -8,11 +8,13 @@ import {
 	getConnectionConsumerGrants,
 	setConnectionConsumerGrants,
 } from "@tedix/db/queries/organizations";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import type { BaseContext } from "../orpc";
 
-vi.mock("@tedix/db/queries/skill-runs", () => ({ getSkillRun: vi.fn() }));
+vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
+	getSkillRun: vi.fn(),
+}));
 vi.mock("@tedix/db/queries/connection-providers", async (original) => ({
 	...(await original<
 		typeof import("@tedix/db/queries/connection-providers")

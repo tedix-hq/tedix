@@ -10,7 +10,7 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	getLatestFailedSkillRunPosition,
 	listFailedSkillRunEvents,
-} from "./skill-runs";
+} from "./skill-runs/reports";
 import {
 	getLatestWorkApprovalPosition,
 	listRequestedWorkApprovalEvents,

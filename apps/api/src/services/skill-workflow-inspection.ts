@@ -10,10 +10,8 @@ import type {
 	SkillWorkflowToolCall,
 } from "@tedix/api-contract/schemas/cognitive";
 import { readPinnedCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import type {
-	SkillRun,
-	SkillRunSummaryRow,
-} from "@tedix/db/queries/skill-runs";
+import type { SkillRun } from "@tedix/db/schema/cognitive";
+import type { SkillRunSummaryRow } from "@tedix/db/queries/skill-runs/list";
 import type { SkillRunArtifact } from "@tedix/db/schema/cognitive";
 
 export interface ResolvedSkillRunArtifact {

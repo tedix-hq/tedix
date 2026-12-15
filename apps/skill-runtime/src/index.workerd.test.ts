@@ -88,7 +88,7 @@ import {
 } from "./runner-context";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 
 // Local test persistence for the production ArtifactBridge called by dispatch.

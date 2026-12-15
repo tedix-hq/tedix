@@ -40,7 +40,7 @@ import { and, eq } from "drizzle-orm";
 import {
 	type CreateSkillRunArgs,
 	createSkillRun,
-} from "@tedix/db/queries/skill-runs";
+} from "@tedix/db/queries/skill-runs/create";
 import {
 	afterEach,
 	beforeEach,

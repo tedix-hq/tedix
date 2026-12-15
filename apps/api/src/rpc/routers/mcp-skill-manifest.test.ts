@@ -1,7 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import {
 	skillMcpProxyIncludesSource,
@@ -11,7 +11,9 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import type { BaseContext } from "../orpc";
 import { mcpGovernanceContractRouter } from "./mcp-governance";
 
-vi.mock("@tedix/db/queries/skill-runs", () => ({ getSkillRun: vi.fn() }));
+vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
+	getSkillRun: vi.fn(),
+}));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
 	getSkillEntry: vi.fn(),
 }));

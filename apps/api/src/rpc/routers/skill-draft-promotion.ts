@@ -4,7 +4,7 @@ import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { ensureSkillDraftPromotionApprovalRequest } from "@tedix/db/queries/approvals";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { listSkillRunsForSkill } from "@tedix/db/queries/skill-runs";
+import { listSkillRunsForSkill } from "@tedix/db/queries/skill-runs/list";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import {
 	SKILL_DRAFT_PROMOTION_ACTION,

@@ -26,8 +26,8 @@ vi.mock("../../services/skill-runtime-client", async (load) => ({
 	...(await load<typeof import("../../services/skill-runtime-client")>()),
 	callSkillRuntime: mocks.callSkillRuntime,
 }));
-vi.mock("@tedix/db/queries/skill-runs", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/skill-runs")>()),
+vi.mock("@tedix/db/queries/skill-runs/reports", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/skill-runs/reports")>()),
 	getSkillRun: mocks.getSkillRun,
 }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", async (load) => ({

@@ -22,7 +22,9 @@ const artifact = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/work-items/evidence", () => ({
 	getWorkItemEvidence: artifact.evidence,
 }));
-vi.mock("@tedix/db/queries/skill-runs", () => ({ getSkillRun: artifact.run }));
+vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
+	getSkillRun: artifact.run,
+}));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
 	getSkillEntry: artifact.skill,
 }));

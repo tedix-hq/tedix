@@ -2,7 +2,7 @@ import {
 	getRunArtifact,
 	validateArtifactPath,
 } from "@tedix/db/queries/skill-run-artifacts";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import type { Hono } from "hono";

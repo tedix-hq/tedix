@@ -25,7 +25,7 @@ import { listExecutableSkillWorkflowsForOrg } from "@tedix/db/queries/cognitive/
 import {
 	listLatestSkillRunsForSkills,
 	type SkillRunSummaryRow,
-} from "@tedix/db/queries/skill-runs";
+} from "@tedix/db/queries/skill-runs/list";
 import {
 	getLatestWorkflowRunRecordsByTypes,
 	getRecentWorkflowRunRecords,

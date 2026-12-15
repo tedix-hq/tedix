@@ -11,11 +11,9 @@ import {
 	getSkillEntryBySlug,
 } from "@tedix/db/queries/cognitive/skill-crud";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import {
-	getSkillRun,
-	type SkillRun,
-	setSkillRunCostSummary,
-} from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
+import { type SkillRun } from "@tedix/db/schema/cognitive";
+import { setSkillRunCostSummary } from "@tedix/db/queries/skill-runs/lifecycle";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,

@@ -4,7 +4,7 @@ import {
 	listSkillRunEffectObservations,
 	recordSkillRunEffectObservation,
 } from "@tedix/db/queries/skill-run-effects";
-import { type SkillRun } from "@tedix/db/queries/skill-runs";
+import { type SkillRun } from "@tedix/db/schema/cognitive";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";

@@ -6,11 +6,9 @@ import { createDbClient } from "@tedix/db/client";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { skillRuns, skillWorkflowSources } from "@tedix/db/schema/cognitive";
 import { workItems, workAttempts } from "@tedix/db/schema/work-items";
-import {
-	createPinnedSkillRun,
-	getSkillRun,
-	updateSkillRunStatus,
-} from "@tedix/db/queries/skill-runs";
+import { createPinnedSkillRun } from "@tedix/db/queries/skill-runs/create";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
+import { updateSkillRunStatus } from "@tedix/db/queries/skill-runs/lifecycle";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { admittedTediDo } from "../tedi-do";

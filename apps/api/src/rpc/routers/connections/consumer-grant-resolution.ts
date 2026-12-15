@@ -8,7 +8,7 @@ import {
 	getConnectionAccessOwner,
 } from "@tedix/db/queries/connection-access-requests";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 
 export async function enforceConnectionConsumerGrants(

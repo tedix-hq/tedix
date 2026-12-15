@@ -17,7 +17,7 @@ import {
 	getPersonalResourceDelegation,
 	listActiveOwnerSkillPersonalResourceDelegations,
 } from "@tedix/db/queries/personal-resource-delegations";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import type {

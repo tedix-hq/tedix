@@ -1,8 +1,5 @@
-import {
-	retireSkillRunForRevocation,
-	type SkillRun,
-	type SkillRunStatus,
-} from "@tedix/db/queries/skill-runs";
+import { retireSkillRunForRevocation } from "@tedix/db/queries/skill-runs/lifecycle";
+import { type SkillRun, type SkillRunStatus } from "@tedix/db/schema/cognitive";
 import {
 	isPendingSkillWorkflowAdmission,
 	kernelRunStatusToSubmissionOutcome,

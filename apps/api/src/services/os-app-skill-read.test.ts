@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 	sources: vi.fn(),
 	call: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/skill-runs", async (load) => ({
+vi.mock("@tedix/db/queries/skill-runs/reports", async (load) => ({
 	...(await load<object>()),
 	getSkillRun: mocks.run,
 }));

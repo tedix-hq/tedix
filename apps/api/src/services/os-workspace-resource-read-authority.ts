@@ -2,7 +2,7 @@ import { personalResourceScopesCover } from "@tedix/api-contract/utils/personal-
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import {
 	authorizePersonalResourceDelegation,

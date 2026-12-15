@@ -6,7 +6,7 @@ import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-con
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import type { WorkAttempt, WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";

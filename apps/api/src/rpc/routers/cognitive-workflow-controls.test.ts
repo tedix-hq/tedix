@@ -48,15 +48,21 @@ vi.mock("../../kernel/runtime-submission-bridge", async (importOriginal) => {
 	};
 });
 
-vi.mock("@tedix/db/queries/skill-runs", () => ({
+vi.mock("@tedix/db/queries/skill-runs/create", () => ({
 	createSkillRun: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
 	getSkillRun: mocks.getSkillRun,
 	listSkillRunSnapshotsForSkill: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/skill-runs/list", () => ({
 	listSkillRunsForOrg: mocks.listSkillRunsForOrg,
 	listSkillRunsForSkill: mocks.listSkillRunsForSkill,
 	listSkillRunsForTedi: mocks.listSkillRunsForTedi,
 	listSkillWorkflowRetryCandidateRuns:
 		mocks.listSkillWorkflowRetryCandidateRuns,
+}));
+vi.mock("@tedix/db/queries/skill-runs/lifecycle", () => ({
 	retireSkillRunForRevocation: mocks.retireSkillRunForRevocation,
 	setSkillRunCostSummary: vi.fn(),
 	updateSkillRunStatus: vi.fn(),

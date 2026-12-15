@@ -15,7 +15,7 @@ import {
 	effectivePersonalResourceBinding,
 	reviewedPersonalResourceReadScopes,
 } from "@tedix/api-contract/utils/personal-resource-tool-binding";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
 import {
 	authorizePersonalResourceDelegation,

@@ -16,7 +16,7 @@ import { coreTable } from "@tedix/db/core-store/client";
 import * as coreStoreClient from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { isSkillRunWorkflowRetired } from "@tedix/db/queries/skill-runtime-fences";
-import { listSkillRunsForOrg } from "@tedix/db/queries/skill-runs";
+import { listSkillRunsForOrg } from "@tedix/db/queries/skill-runs/list";
 import { and, eq } from "drizzle-orm";
 import { apps } from "@tedix/db/schema/apps";
 import { osGadgetExecutions } from "@tedix/db/schema/os-workspaces";

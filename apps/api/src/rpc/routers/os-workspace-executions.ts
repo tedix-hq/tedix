@@ -16,10 +16,8 @@ import {
 	listOsGadgetExecutions,
 	settleOsGadgetExecutionFromRun,
 } from "@tedix/db/queries/os-workspaces/executions";
-import {
-	getSkillRun,
-	type SkillRunRuntimeEnvironment,
-} from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
+import { type SkillRunRuntimeEnvironment } from "@tedix/db/queries/skill-runs/shared";
 import {
 	getOsGadget,
 	getOsGadgetRevision,

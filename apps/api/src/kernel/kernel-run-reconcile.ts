@@ -815,7 +815,7 @@ async function reconcileStaleSubmissions(
 				// Settle exactly-once once skill_runs is terminal; otherwise leave (not yet terminal, or the skill-runtime cron
 				// hasn't reconciled it yet).
 				const skillRun = await (
-					await import("@tedix/db/queries/skill-runs")
+					await import("@tedix/db/queries/skill-runs/reports")
 				).getSkillRun(
 					context.db,
 					submission.runId,

@@ -11,15 +11,15 @@ import {
 } from "@tedix/api-contract/utils/skill-manifest";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import {
-	getSkillRun,
 	listSkillRunsForOrg,
 	listSkillRunsForSkill,
 	listSkillRunsForTedi,
 	listSkillWorkflowRetryCandidateRuns,
-	type SkillRun,
 	type SkillRunSummaryRow,
-} from "@tedix/db/queries/skill-runs";
+} from "@tedix/db/queries/skill-runs/list";
+import { type SkillRun } from "@tedix/db/schema/cognitive";
 import {
 	isPendingSkillWorkflowAdmission,
 	kernelRunStatusToSubmissionOutcome,

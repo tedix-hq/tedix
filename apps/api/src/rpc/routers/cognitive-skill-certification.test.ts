@@ -24,8 +24,8 @@ vi.mock("@tedix/db/queries/audit", () => ({
 vi.mock("@tedix/db/queries/organization-members", () => ({
 	getMemberByUserId: vi.fn(async () => ({ status: "active", role: "owner" })),
 }));
-vi.mock("@tedix/db/queries/skill-runs", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/skill-runs")>()),
+vi.mock("@tedix/db/queries/skill-runs/reports", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/skill-runs/reports")>()),
 	getSkillRun: mocks.getSkillRun,
 }));
 vi.mock("../../services/skill-runtime-client", () => ({

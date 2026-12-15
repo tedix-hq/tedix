@@ -5,11 +5,8 @@ import {
 	getSkillEntry,
 	getSkillEntryBySlug,
 } from "@tedix/db/queries/cognitive/skill-crud";
-import {
-	getSkillRun,
-	type SkillRun,
-	type SkillRunStatus,
-} from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
+import { type SkillRun, type SkillRunStatus } from "@tedix/db/schema/cognitive";
 import { getTediOrganizationId } from "@tedix/db/queries/tedis";
 import {
 	type ResolvedSkillRunArtifact,

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { listSkillRunsAwaitingReconcile } from "./skill-runs";
+import { listSkillRunsAwaitingReconcile } from "./skill-runs/reports";
 
 const PENDING = "idx_skill_runs_reconcile_pending";
 

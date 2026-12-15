@@ -15,8 +15,8 @@ const mocks = vi.hoisted(() => ({
 	tediForOrg: vi.fn(),
 	tedi: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/skill-runs", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/skill-runs")>()),
+vi.mock("@tedix/db/queries/skill-runs/reports", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/skill-runs/reports")>()),
 	getSkillRun: mocks.run,
 }));
 vi.mock("@tedix/db/queries/skill-run-artifacts", async (load) => ({

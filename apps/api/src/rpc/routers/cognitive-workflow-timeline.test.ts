@@ -5,8 +5,8 @@ const mocks = vi.hoisted(() => ({
 	getSkillRun: vi.fn(),
 	listRunTimelineArtifacts: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/skill-runs", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/skill-runs")>()),
+vi.mock("@tedix/db/queries/skill-runs/reports", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/skill-runs/reports")>()),
 	getSkillRun: mocks.getSkillRun,
 }));
 vi.mock("@tedix/db/queries/skill-run-artifacts", async (original) => ({

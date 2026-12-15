@@ -39,7 +39,7 @@ import {
 	listActiveOwnerSkillPersonalResourceDelegations,
 	revokePersonalResourceDelegation,
 } from "@tedix/db/queries/personal-resource-delegations";
-import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs";
+import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";

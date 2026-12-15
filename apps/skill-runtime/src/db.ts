@@ -4,7 +4,7 @@ import type { OsDerivedAccessEnvelope } from "@tedix/api-contract/schemas/os-col
  *
  * Worker-local adapter for the authoritative `skill_runs` snapshot and the
  * engine-confirmed lifecycle transitions owned by this runtime. The public
- * API uses `@tedix/db/queries/skill-runs`; this module deliberately keeps the
+ * API uses `@tedix/db/queries/skill-runs/*`; this module deliberately keeps the
  * smaller binding-level projection needed during Workflow dispatch/resume.
  */
 
@@ -15,10 +15,12 @@ import * as runtimeStore from "@tedix/db/queries/skill-runtime-store";
 import {
 	createPinnedSkillRun,
 	createPinnedSkillRunWithinCap,
+	type CreatePinnedSkillRunParams,
+} from "@tedix/db/queries/skill-runs/create";
+import {
 	getPinnedSkillWorkflowSource,
 	listSkillRunsAwaitingReconcile,
-	type CreatePinnedSkillRunParams,
-} from "@tedix/db/queries/skill-runs";
+} from "@tedix/db/queries/skill-runs/reports";
 import { reconcileSkillWorkflowDispatchRationale } from "@tedix/db/queries/rationale-records";
 import {
 	recordMissingSkillMcpAppBindings,

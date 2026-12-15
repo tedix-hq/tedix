@@ -43,7 +43,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs";
+import { getLatestReportedSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import {
 	loadAppRuntimeManifest,
 	loadAppRuntimeRevision,

@@ -214,7 +214,8 @@ export function registerSkillMediaRoutes(
 		);
 		if (!orgId) return c.text("No organization context", 403);
 
-		const { getSkillRun } = await import("@tedix/db/queries/skill-runs");
+		const { getSkillRun } =
+			await import("@tedix/db/queries/skill-runs/reports");
 		const run = await getSkillRun(db, runId, orgId, c.env.ENVIRONMENT);
 		if (!run) return c.text("Not found", 404); // ownership enforced by getSkillRun(orgId)
 

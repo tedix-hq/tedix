@@ -72,7 +72,7 @@ vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	getOrganizationByDescopeId: async () => ({ id: "org-1" }),
 }));
-vi.mock("@tedix/db/queries/skill-runs", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/skill-runs/reports", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	getSkillRun: async () => ({ id: "run-1", organizationId: "org-1" }),
 }));

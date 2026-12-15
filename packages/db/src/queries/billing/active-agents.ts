@@ -14,7 +14,7 @@
  *
  * Timestamp note: skill_runs.started_at mixes `YYYY-MM-DD HH:MM:SS` and ISO
  * text, so its bounds compare through a datetime() normalization like
- * skillRunTimestamp in queries/skill-runs.ts. The other columns are written
+ * skillRunTimestamp in queries/skill-runs/list.ts. The other columns are written
  * as UTC ISO by every insert path and stay raw so their indexes still apply
  * (see queries/billing/usage-window.ts).
  */

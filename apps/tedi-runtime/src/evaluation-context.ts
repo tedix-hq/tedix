@@ -1,4 +1,4 @@
-import type { getSkillRun } from "@tedix/db/queries/skill-runs";
+import type { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import * as z from "zod";
 import type { EvaluationRequest } from "@tedix/api-contract/schemas/evaluation-context";
@@ -120,7 +120,7 @@ export async function admitEvaluation(input: {
 	const epoch = input.request.headers.get("X-Tedix-Workflow-Execution-Epoch");
 	if (!workflowRunId || epoch === null || !/^\d+$/.test(epoch))
 		throw new Error("Evaluation requires authenticated workflow provenance");
-	const { getSkillRun } = await import("@tedix/db/queries/skill-runs");
+	const { getSkillRun } = await import("@tedix/db/queries/skill-runs/reports");
 	const { coreDb, withCoreStore } = await import("@tedix/db/core-store/scope");
 	const run = await withCoreStore(input.env, () =>
 		getSkillRun(
@@ -302,7 +302,7 @@ export async function assertEvaluationAuthority(
 	admission: Omit<EvaluationAdmission, "agents" | "agentsProof"> &
 		Partial<Pick<EvaluationAdmission, "agents" | "agentsProof">>,
 ) {
-	const { getSkillRun } = await import("@tedix/db/queries/skill-runs");
+	const { getSkillRun } = await import("@tedix/db/queries/skill-runs/reports");
 	const { coreDb, withCoreStore } = await import("@tedix/db/core-store/scope");
 	const run = await withCoreStore(env, () =>
 		getSkillRun(

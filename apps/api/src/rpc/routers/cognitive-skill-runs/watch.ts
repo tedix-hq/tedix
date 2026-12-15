@@ -6,10 +6,8 @@ import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifes
 import { ensurePlatformSkill } from "@tedix/db/queries/cognitive/platform-skills";
 import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
-import {
-	getSkillRun,
-	listOpenSkillRunsForSkill,
-} from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
+import { listOpenSkillRunsForSkill } from "@tedix/db/queries/skill-runs/create";
 import { getTediById } from "@tedix/db/queries/tedis";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";

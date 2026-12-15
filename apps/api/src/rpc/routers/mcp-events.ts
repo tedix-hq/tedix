@@ -23,7 +23,7 @@ import {
 import {
 	getLatestFailedSkillRunPosition,
 	listFailedSkillRunEvents,
-} from "@tedix/db/queries/skill-runs";
+} from "@tedix/db/queries/skill-runs/reports";
 import {
 	getLatestWorkApprovalPosition,
 	listRequestedWorkApprovalEvents,

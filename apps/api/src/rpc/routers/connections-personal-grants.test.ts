@@ -11,12 +11,14 @@ import {
 	setPersonalConnectionConsumerGrants,
 } from "@tedix/db/queries/personal-connection-grants";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
-import { getSkillRun } from "@tedix/db/queries/skill-runs";
+import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connections";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import type { BaseContext } from "../orpc";
 
-vi.mock("@tedix/db/queries/skill-runs", () => ({ getSkillRun: vi.fn() }));
+vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
+	getSkillRun: vi.fn(),
+}));
 vi.mock("@tedix/db/queries/connection-providers", async (original) => ({
 	...(await original<
 		typeof import("@tedix/db/queries/connection-providers")

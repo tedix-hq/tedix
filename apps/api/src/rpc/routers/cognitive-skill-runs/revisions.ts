@@ -1,8 +1,8 @@
+import { listSkillRunSnapshotsForSkill } from "@tedix/db/queries/skill-runs/reports";
 import {
-	listSkillRunSnapshotsForSkill,
 	listSkillRunsForSkill,
 	listSkillRunsForTedi,
-} from "@tedix/db/queries/skill-runs";
+} from "@tedix/db/queries/skill-runs/list";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import {
