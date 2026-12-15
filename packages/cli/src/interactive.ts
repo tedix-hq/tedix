@@ -32,7 +32,8 @@ import {
 	summarizeHomePayload,
 } from "./home-payload";
 import { InFlightRegistry } from "./inflight";
-import { printInFlightRunSnapshot, runInteractiveInk } from "./interactive-ink";
+import { runInteractiveInk } from "./interactive-ink";
+import { printInFlightRunSnapshot } from "./interactive-ink-format";
 import { classifyInterrupt } from "./interrupt";
 import { LiveActivityPanel } from "./live-panel";
 import { type CliOptions, firstWord, withTimeout } from "./shared";
