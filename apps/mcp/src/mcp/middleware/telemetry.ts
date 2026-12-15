@@ -22,6 +22,8 @@ import { readFieldSelectionMetrics } from "../field-selection";
 import type { ServerContext as McpCtx } from "@modelcontextprotocol/server";
 import { tracing } from "@tedix/worker-kit/tracing";
 import { countToolCall } from "../../tool-call-counts";
+import { createMcpLogger } from "../../log";
+import { requestPhaseTimings, SLOW_TOOL_CALL_MS } from "../phase-timings";
 import { runWithTelemetrySpan } from "@tedix/worker-kit/telemetry";
 import type { ServerContext } from "../server-context";
 import { toolRiskAuditMetadata } from "../tool-risk-policy";
@@ -40,6 +42,30 @@ import {
 	payloadCaptureActive,
 	redactAndTruncate,
 } from "../utils/payload-capture";
+
+const log = createMcpLogger("mcp.tool_call");
+
+/**
+ * Name where a slow call spent its time: production keeps these timings only in
+ * the response `_meta`, which nothing records. `beforeToolMs` is the gateway time
+ * before the callback began; the steps are the gateway lookups inside it.
+ */
+function logSlowToolCall(
+	serverCtx: ServerContext,
+	toolName: string,
+	durationMs: number,
+	beforeToolMs: number,
+) {
+	if (durationMs < SLOW_TOOL_CALL_MS) return;
+	log.warn("Slow tool call", {
+		event: "tool_call.slow",
+		toolName,
+		traceId: serverCtx.traceId,
+		durationMs,
+		beforeToolMs: Math.round(beforeToolMs),
+		...requestPhaseTimings(serverCtx.ctx).slowReport(),
+	});
+}
 
 /**
  * Extract a numeric `tokensUsed` off an unknown tool result. AI-powered tool
@@ -102,6 +128,8 @@ export function wrapToolCallTelemetry(
 	return async (args, extra) => {
 		countToolCall(serverCtx.env, serverCtx.ctx, tool?.toolId ?? toolName);
 		const startTime = Date.now();
+		const beforeToolMs =
+			performance.now() - requestPhaseTimings(serverCtx.ctx).startedAt;
 		const callerFields = buildCallerTelemetryFields(
 			serverCtx.callerIdentity,
 			serverCtx.personalAgentSession,
@@ -177,6 +205,12 @@ export function wrapToolCallTelemetry(
 				| null
 				| undefined;
 			const success = !callToolResult?.isError;
+			logSlowToolCall(
+				serverCtx,
+				toolName,
+				Date.now() - startTime,
+				beforeToolMs,
+			);
 			const errorMessage = success
 				? undefined
 				: truncateErrorMessage(
@@ -252,6 +286,12 @@ export function wrapToolCallTelemetry(
 				};
 			return result;
 		} catch (error) {
+			logSlowToolCall(
+				serverCtx,
+				toolName,
+				Date.now() - startTime,
+				beforeToolMs,
+			);
 			const errorMessage =
 				error instanceof Error ? error.message : "Unknown error";
 			const errorCode = normalizeMcpErrorCode(error);

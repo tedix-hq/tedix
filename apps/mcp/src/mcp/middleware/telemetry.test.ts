@@ -34,6 +34,7 @@ vi.mock("../utils/analytics", async () => {
 
 import { emitMcpAuditEvent, trackMcpEvent } from "../utils/analytics";
 import { wrapPromptGetTelemetry } from "./prompts-telemetry";
+import { requestPhaseTimings } from "../phase-timings";
 import { wrapToolCallTelemetry } from "./telemetry";
 
 function makeServerCtx() {
@@ -71,6 +72,41 @@ beforeEach(() => {
 // =============================================================================
 // CARDINALITY ASSERTIONS
 // =============================================================================
+
+describe("telemetry middleware — slow calls", () => {
+	it("logs the slowest gateway step of a call over three seconds", async () => {
+		vi.useFakeTimers();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const ctx = makeServerCtx();
+		const timings = requestPhaseTimings(ctx.ctx);
+		const callback = wrapToolCallTelemetry(
+			"tedix__choose_work_tool",
+			ctx as never,
+			async () => {
+				await timings.measure("policy", () =>
+					timings.step("record_policy_approval", async () => {
+						await vi.advanceTimersByTimeAsync(3200);
+					}),
+				);
+				return { content: [] };
+			},
+		);
+		await callback({}, {} as never);
+		vi.useRealTimers();
+		const line = warn.mock.calls
+			.map(([entry]) => entry)
+			.find((entry) => entry?.event === "tool_call.slow");
+		expect(line).toMatchObject({
+			event: "tool_call.slow",
+			toolName: "tedix__choose_work_tool",
+			traceId: "trace-uuid",
+			slowestStep: "record_policy_approval",
+			phaseMs: { policy: expect.any(Number) },
+			stepMs: { record_policy_approval: expect.any(Number) },
+		});
+		warn.mockRestore();
+	});
+});
 
 describe("telemetry middleware — exactly-one cardinality", () => {
 	it("audits a multi-organization secret denial against the selected organization", async () => {

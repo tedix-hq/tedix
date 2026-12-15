@@ -96,6 +96,12 @@ export type McpLogFields = {
 	step: string;
 	budgetMs: number;
 	resourceKey: string;
+	/** A slow tools/call: its phase and named-step milliseconds, and the longest step. */
+	phaseMs: Record<string, number | null>;
+	stepMs: Record<string, number>;
+	slowestStep: string;
+	/** Milliseconds from request start until the tool callback began. */
+	beforeToolMs: number;
 	/** Which part of a budgeted step ran out: `lane_wait`, `read`, `r2_head`. */
 	phase: string;
 	/** Time other code held the isolate before a read, or delayed its timer. */

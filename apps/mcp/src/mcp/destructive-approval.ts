@@ -51,6 +51,7 @@ import {
 	checkPolicyCandidates,
 } from "./approval-automatic";
 import { classifyApproval } from "./approval-classify";
+import { boundedStep, GatewayStepDeadlineError } from "./phase-timings";
 import { REQUEST_WORK_PLATFORM_APPROVAL } from "@tedix/api-contract/schemas/work-platform-approval";
 import { checkPlatformAuthorization } from "./approval-platform-authorization";
 import {
@@ -85,14 +86,49 @@ export async function requireDestructiveToolApproval(
 	let latchLookup: Promise<LatchLookup> | undefined;
 	const sensitiveLatch = (): Promise<LatchLookup> =>
 		(latchLookup ??= latchRunRef
-			? lookupSensitiveDataLatch(agent, latchRunRef)
+			? boundedStep(agent, "sensitive_latch", () =>
+					lookupSensitiveDataLatch(agent, latchRunRef),
+				).catch((): LatchLookup => ({ status: "unavailable" }))
 			: Promise.resolve({ status: "clear" }));
+	// One bounded read serves the platform default, the autonomy decision and the
+	// organization policy check of this call. A read that ran out of time is not
+	// repeated: the call is refused as unavailable instead of waiting again.
+	const readTransportPolicy =
+		agent.apiClient?.mcpGovernance?.resolveAgentTransportPolicy;
+	let transportPolicyLookup:
+		| {
+				organizationId: string;
+				policy: ReturnType<NonNullable<typeof readTransportPolicy>>;
+		  }
+		| undefined;
+	const transportPolicy = (organizationId: string) => {
+		if (transportPolicyLookup?.organizationId !== organizationId) {
+			const policy = boundedStep(agent, "transport_policy", () =>
+				readTransportPolicy!({
+					organizationId,
+					...(agent.callerIdentity?.tediId
+						? { tediId: agent.callerIdentity.tediId }
+						: {}),
+				}),
+			);
+			policy.catch((error: unknown) => {
+				if (
+					!(error instanceof GatewayStepDeadlineError) &&
+					transportPolicyLookup?.policy === policy
+				)
+					transportPolicyLookup = undefined;
+			});
+			transportPolicyLookup = { organizationId, policy };
+		}
+		return transportPolicyLookup.policy;
+	};
 	const { automaticApproval, organizationApproval } = automaticApprovalChecks(
 		agent,
 		tool,
 		options,
 		latchRunRef,
 		sensitiveLatch,
+		readTransportPolicy ? transportPolicy : undefined,
 	);
 	if (latchRunRef && tool.publicEgress === true) {
 		const lookup = await sensitiveLatch();
@@ -283,20 +319,13 @@ export async function requireDestructiveToolApproval(
 					.length === 0));
 	const platformEndpoint =
 		typeof tool.config?.endpoint === "string" ? tool.config.endpoint : null;
-	const resolveTransportPolicy =
-		agent.apiClient?.mcpGovernance?.resolveAgentTransportPolicy;
 	if (
 		platformOperationCandidate &&
 		agent.app?.organizationId &&
-		resolveTransportPolicy
+		readTransportPolicy
 	) {
 		try {
-			const policy = await resolveTransportPolicy({
-				organizationId: agent.app.organizationId,
-				...(agent.callerIdentity?.tediId
-					? { tediId: agent.callerIdentity.tediId }
-					: {}),
-			});
+			const policy = await transportPolicy(agent.app.organizationId);
 			const decision = decideAutoApproval({
 				kind: "platform",
 				toolName: tool.toolId,
@@ -315,17 +344,11 @@ export async function requireDestructiveToolApproval(
 	let autonomy: DelegationAutonomyPolicy | undefined;
 	if (
 		callerIsAgent(agent, options?.extra) &&
-		agent.apiClient?.mcpGovernance?.resolveAgentTransportPolicy &&
+		readTransportPolicy &&
 		agent.app?.organizationId
 	) {
 		try {
-			const policy =
-				await agent.apiClient.mcpGovernance.resolveAgentTransportPolicy({
-					organizationId: agent.app.organizationId,
-					...(agent.callerIdentity?.tediId
-						? { tediId: agent.callerIdentity.tediId }
-						: {}),
-				});
+			const policy = await transportPolicy(agent.app.organizationId);
 			autonomy = policy.autonomy;
 		} catch {
 			// Typed so a client can resend the call: nothing has run yet.

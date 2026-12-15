@@ -17,6 +17,7 @@ import {
 	type ToolAnnotations,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { sensitiveDataLatchRefusal } from "@tedix/api-contract/schemas/sensitive-data-latch";
+import { boundedStep } from "./phase-timings";
 import { callerRunRef, type LatchLookup } from "./sensitive-data-latch";
 import { preDispatchUnavailableToolResult } from "@tedix/mcp-shared/tool-result";
 import type { ServerContext } from "./server-context";
@@ -40,24 +41,27 @@ import {
 	resolveTrustedRecipientSkip,
 } from "./owner-tool-approval";
 
+type TransportPolicyRead = (
+	organizationId: string,
+) => ReturnType<
+	ServerContext["apiClient"]["mcpGovernance"]["resolveAgentTransportPolicy"]
+>;
+
 export function automaticApprovalChecks(
 	agent: ApprovalContext,
 	tool: ApprovalTool,
 	options: DestructiveApprovalOptions | undefined,
 	latchRunRef: ReturnType<typeof callerRunRef>,
 	sensitiveLatch: () => Promise<LatchLookup>,
+	transportPolicy?: TransportPolicyRead,
 ) {
 	const organizationApproval = async (): Promise<CallToolResult | null> => {
 		try {
 			const organizationId = agent.app?.organizationId;
-			const policy = organizationId
-				? await agent.apiClient?.mcpGovernance?.resolveAgentTransportPolicy?.({
-						organizationId,
-						...(agent.callerIdentity?.tediId
-							? { tediId: agent.callerIdentity.tediId }
-							: {}),
-					})
-				: undefined;
+			const policy =
+				organizationId && transportPolicy
+					? await transportPolicy(organizationId)
+					: undefined;
 			if (
 				!organizationId ||
 				!policy?.approvalPolicy ||
@@ -150,9 +154,11 @@ export function automaticApprovalChecks(
 				agent.app?.organizationId &&
 				agent.apiClient?.mcpGovernance?.recordPolicyToolApproval
 			) {
-				const receipt =
-					await agent.apiClient.mcpGovernance.recordPolicyToolApproval({
-						organizationId: agent.app.organizationId,
+				const organizationId = agent.app.organizationId;
+				const record = agent.apiClient.mcpGovernance.recordPolicyToolApproval;
+				const receipt = await boundedStep(agent, "record_policy_approval", () =>
+					record({
+						organizationId,
 						appSlug: agent.appSlug ?? "",
 						toolId: tool.toolId,
 						reason: decision.reason,
@@ -169,7 +175,8 @@ export function automaticApprovalChecks(
 										agent.callerIdentity.externalAgentPrincipalId,
 								}
 							: {}),
-					});
+					}),
+				);
 				if (!receipt.approvalRequestId)
 					throw new Error("Approval record unavailable");
 				policyApprovalRequestId = receipt.approvalRequestId;

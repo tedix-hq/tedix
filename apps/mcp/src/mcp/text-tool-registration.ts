@@ -1,4 +1,8 @@
-import { requestPhaseTimings } from "./phase-timings";
+import {
+	boundedStep,
+	GatewayStepDeadlineError,
+	requestPhaseTimings,
+} from "./phase-timings";
 import { createMcpLogger } from "../log";
 import { nativeCatalogToolMeta } from "./registration/bootstrap";
 import { resolveHumanPolicyReplay } from "./tenant-human-replay";
@@ -141,7 +145,9 @@ export async function registerTextOnlyTool(
 			_meta: resolveToolRequestMeta(ctx.mcpReq?._meta, agent.requestMeta),
 		};
 		const secretEgress = await timings.measure("policy", () =>
-			preflightSecretEgress(agent, tool, args),
+			timings.step("secret_egress", () =>
+				preflightSecretEgress(agent, tool, args),
+			),
 		);
 		if (secretEgress.denial) {
 			await recordGatewayRefusal(
@@ -151,26 +157,39 @@ export async function registerTextOnlyTool(
 			);
 			return secretEgress.denial;
 		}
-		const candidate = await timings.measure(
-			"policy",
-			async () =>
-				(await resolveTenantProfileCandidate(agent, tool, args)) ??
-				(await resolveHumanPolicyReplay(
-					agent,
-					tool,
-					args,
-					extra._meta?.["com.tedix/approvalRequestId"],
-				).catch(() => null)),
+		const candidate = await timings.measure("policy", () =>
+			timings.step(
+				"tenant_policy_candidate",
+				async () =>
+					(await resolveTenantProfileCandidate(agent, tool, args)) ??
+					(await resolveHumanPolicyReplay(
+						agent,
+						tool,
+						args,
+						extra._meta?.["com.tedix/approvalRequestId"],
+					).catch(() => null)),
+			),
 		);
+		// A policy lookup that outlasts its deadline cannot clear the call, so the
+		// call is refused before any side effect, as for any other failed lookup.
+		let nativeCandidateTimedOut = false;
 		const nativeCandidate = await timings.measure("policy", () =>
-			resolveNativePolicyCandidate(agent, tool, args).catch(() => null),
+			boundedStep(agent, "native_policy_candidate", () =>
+				resolveNativePolicyCandidate(agent, tool, args),
+			).catch((error: unknown) => {
+				nativeCandidateTimedOut = error instanceof GatewayStepDeadlineError;
+				return null;
+			}),
 		);
 		if (
 			!candidate &&
 			!nativeCandidate &&
-			(await timings.measure("policy", () =>
-				tenantMachinePolicyFallbackBlocked(agent, tool),
-			))
+			(nativeCandidateTimedOut ||
+				(await timings.measure("policy", () =>
+					boundedStep(agent, "tenant_policy_fallback", () =>
+						tenantMachinePolicyFallbackBlocked(agent, tool),
+					).catch(() => true),
+				)))
 		) {
 			await recordGatewayRefusal(
 				{ agent, tool, annotations, args },

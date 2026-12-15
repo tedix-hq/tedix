@@ -5,6 +5,13 @@ type Phase =
 	| "handler"
 	| "persistence";
 
+/** A tools/call slower than this logs the steps that spent the time. */
+export const SLOW_TOOL_CALL_MS = 3000;
+/** Longest one gateway policy or approval lookup may hold a call before it fails closed. */
+export const GATEWAY_STEP_DEADLINE_MS = 3000;
+const MAX_STEPS = 24;
+const REPORTED_STEPS = 8;
+
 /** Server-owned request state; never read timing values from caller headers. */
 const requests = new WeakMap<object, PhaseTimings>();
 
@@ -13,6 +20,8 @@ const requests = new WeakMap<object, PhaseTimings>();
 class PhaseTimings {
 	readonly startedAt = performance.now();
 	private readonly api: Record<string, number> = {};
+	/** Named gateway steps inside the phases; each name is a fixed label. */
+	private readonly steps = new Map<string, number>();
 	readonly phases: Record<Phase, number | null> = {
 		auth: null,
 		policy: null,
@@ -32,6 +41,40 @@ class PhaseTimings {
 			this.add(phase, startedAt);
 		}
 	}
+	async step<T>(name: string, operation: () => Promise<T>): Promise<T> {
+		const startedAt = performance.now();
+		try {
+			return await operation();
+		} finally {
+			if (this.steps.has(name) || this.steps.size < MAX_STEPS)
+				this.steps.set(
+					name,
+					(this.steps.get(name) ?? 0) +
+						Math.max(0, performance.now() - startedAt),
+				);
+		}
+	}
+	/** Longest steps first, whole milliseconds. */
+	slowestSteps(limit = REPORTED_STEPS): Array<[string, number]> {
+		return [...this.steps]
+			.sort((a, b) => b[1] - a[1])
+			.slice(0, limit)
+			.map(([name, ms]) => [name, Math.round(ms)]);
+	}
+	/** Whole-millisecond phases and longest steps, for the log line of a slow call. */
+	slowReport() {
+		const slowest = this.slowestSteps();
+		return {
+			phaseMs: Object.fromEntries(
+				Object.entries(this.phases).map(([name, ms]) => [
+					name,
+					ms === null ? null : Math.round(ms),
+				]),
+			),
+			stepMs: Object.fromEntries(slowest),
+			...(slowest[0] ? { slowestStep: slowest[0][0] } : {}),
+		};
+	}
 	/** Accept only content-free create diagnostics from the API binding. */
 	recordApi(header: string): void {
 		for (const entry of header.split(",")) {
@@ -50,6 +93,9 @@ class PhaseTimings {
 			unit: "ms",
 			...this.phases,
 			...(Object.keys(this.api).length ? { api: { ...this.api } } : {}),
+			...(this.steps.size
+				? { steps: Object.fromEntries(this.slowestSteps()) }
+				: {}),
 			total: Math.max(0, performance.now() - this.startedAt),
 		};
 	}
@@ -62,4 +108,57 @@ export function requestPhaseTimings(context: object): PhaseTimings {
 		requests.set(context, timings);
 	}
 	return timings;
+}
+
+export class GatewayStepDeadlineError extends Error {
+	constructor(
+		readonly step: string,
+		readonly deadlineMs: number,
+	) {
+		super(`Gateway step ${step} exceeded ${deadlineMs}ms`);
+		this.name = "GatewayStepDeadlineError";
+	}
+}
+
+/** Name a gateway step in the request's timings; without a request context it just runs. */
+export function timedStep<T>(
+	context: { ctx?: object } | undefined,
+	name: string,
+	operation: () => Promise<T>,
+): Promise<T> {
+	return context?.ctx
+		? requestPhaseTimings(context.ctx).step(name, operation)
+		: operation();
+}
+
+/**
+ * Time a gateway lookup and stop waiting for it after `deadlineMs`. The late
+ * answer is dropped; callers already treat a thrown lookup as "unavailable" and
+ * refuse the call with a retryable result before any side effect.
+ */
+export function boundedStep<T>(
+	context: { ctx?: object } | undefined,
+	name: string,
+	operation: () => Promise<T>,
+	deadlineMs = GATEWAY_STEP_DEADLINE_MS,
+): Promise<T> {
+	return timedStep(context, name, async () => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const pending = Promise.resolve().then(operation);
+		try {
+			return await Promise.race([
+				pending,
+				new Promise<never>((_, reject) => {
+					timer = setTimeout(
+						() => reject(new GatewayStepDeadlineError(name, deadlineMs)),
+						deadlineMs,
+					);
+				}),
+			]);
+		} finally {
+			clearTimeout(timer);
+			// A lookup that fails after its deadline must not become an unhandled rejection.
+			pending.catch(() => {});
+		}
+	});
 }

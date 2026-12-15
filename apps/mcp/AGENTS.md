@@ -170,6 +170,17 @@ per grant, 200 entries. Only a `provider_timeout` on a `tools/call` of a tool kn
 to be read-only (`src/read-only-tool-call.ts`) may use it, and only for five
 minutes; writes and every other failure still return 503/403.
 
+## Slow tool calls
+
+A `tools/call` that runs past three seconds logs `tool_call.slow` with its
+trace id, `beforeToolMs` (gateway time before the callback began), `phaseMs`,
+and `stepMs` with `slowestStep`. Name new gateway lookups with
+`requestPhaseTimings(ctx).step(...)` or `timedStep`. The lookups that run
+before a tool executes (native policy candidate, tenant policy fallback,
+transport policy, sensitive-data latch, automatic-approval record) use
+`boundedStep`: after three seconds the call is refused as unavailable before
+any side effect, not left waiting.
+
 ## Sensitive-data latch
 
 `src/mcp/sensitive-data-latch.ts` records a sensitive read on the calling

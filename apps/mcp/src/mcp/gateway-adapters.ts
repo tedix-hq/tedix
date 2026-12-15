@@ -34,7 +34,7 @@
  * Refusal telemetry is a separate stream.
  */
 import { verifiedPersonalAgent } from "@tedix/api-contract/utils/personal-agent-attribution";
-import { requestPhaseTimings } from "./phase-timings";
+import { requestPhaseTimings, timedStep } from "./phase-timings";
 import type {
 	CallToolResult,
 	ToolAnnotations,
@@ -225,9 +225,8 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 				approval: "not_required",
 			});
 		}
-		const rateFailure = await enforceToolRiskRateLimit(
-			agent as ServerContext,
-			tool as AppTool,
+		const rateFailure = await timedStep(agent, "rate_limit", () =>
+			enforceToolRiskRateLimit(agent as ServerContext, tool as AppTool),
 		);
 		if (rateFailure) {
 			this.failure = rateFailure;
@@ -241,11 +240,8 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 				approval: "not_required",
 			});
 		}
-		const approvalFailure = await requireDestructiveToolApproval(
-			agent,
-			tool,
-			annotations,
-			{
+		const approvalFailure = await timedStep(agent, "approval", () =>
+			requireDestructiveToolApproval(agent, tool, annotations, {
 				...approval,
 				onOwnerToolVerified: (userId) => {
 					this.verifiedOwnerToolUserId = userId;
@@ -256,7 +252,7 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 				onApprovalEvidence: (evidence) => {
 					this.approvalEvidence = evidence;
 				},
-			},
+			}),
 		);
 		// Evidence from a path that was later refused is not evidence.
 		if (approvalFailure) this.approvalEvidence = undefined;
