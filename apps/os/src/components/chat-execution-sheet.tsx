@@ -25,7 +25,7 @@ import {
 import { LoadingArea } from "@/components/loading-area";
 
 const ExecutionDetails = lazy(async () => {
-	const module = await import("@/components/home-execution-detail");
+	const module = await import("@/components/home-execution-detail-page");
 	return { default: module.HomeExecutionDetailPage };
 });
 const DetailsContext = createContext<

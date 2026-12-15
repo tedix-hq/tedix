@@ -1,8 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import {
-	HomeExecutionDetailPage,
-	HomeExecutionPending,
-} from "@/components/home-execution-detail";
+import { HomeExecutionDetailPage } from "@/components/home-execution-detail-page";
+import { HomeExecutionPending } from "@/components/home-execution-frame";
 import { prefetchHomeExecutionRoute } from "@/lib/os-route-loaders";
 
 export const Route = createFileRoute(
