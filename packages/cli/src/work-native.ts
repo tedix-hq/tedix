@@ -112,6 +112,8 @@ interface NativeCommand {
 	protocolSequence: object;
 	deadlineAt: number;
 	callDeadlineAt?: number;
+	/** How long a resolved callable is reused; defaults to the descriptor TTL. */
+	resolutionTtlMs?: number;
 	context?: z.infer<typeof McpNativeBootstrapSchema>;
 	/** The bootstrap came from the local cache, not this command's get_info. */
 	contextFromCache?: boolean;
@@ -586,7 +588,8 @@ export async function boardCall(
 				!!cached &&
 				cached.catalogHash === catalogHash &&
 				cached.at <= Date.now() &&
-				Date.now() - cached.at < NATIVE_DESCRIPTOR_CACHE_TTL_MS;
+				Date.now() - cached.at <
+					(state.resolutionTtlMs ?? NATIVE_DESCRIPTOR_CACHE_TTL_MS);
 			const search = usableDescriptor(bootstrap.nativeCatalog.search);
 			const describe = usableDescriptor(bootstrap.nativeCatalog.describe);
 			// Check the deadline before starting either read. If a second

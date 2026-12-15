@@ -47,6 +47,8 @@ function leaseCostMicros(receipt: LeaseReceipt): number | undefined {
 }
 
 const heartbeatTimeoutMs = 45_000;
+/** How long a run's heartbeat tool resolution is reused before it is looked up again. */
+const HEARTBEAT_RESOLUTION_TTL_MS = 6 * 60 * 60 * 1000;
 
 type LaneGatewayDeps = {
 	auth: typeof resolveExternalAgentAuth;
@@ -58,6 +60,7 @@ function laneGateway(
 	scope: string[],
 	deps: LaneGatewayDeps,
 	trafficComponent: "runner-heartbeat" | "runner-steps",
+	resolutionTtlMs?: number,
 ) {
 	const workspace = scope[scope.indexOf("--workspace") + 1]!;
 	const organization = scope[scope.indexOf("--organization") + 1]!;
@@ -116,7 +119,11 @@ function laneGateway(
 			bootstrapCache,
 			nativeCacheScope: JSON.stringify([workspace, auth.source]),
 		};
-		nativeCommands.set(ctx, { deadlineAt, protocolSequence });
+		nativeCommands.set(ctx, {
+			deadlineAt,
+			protocolSequence,
+			...(resolutionTtlMs !== undefined && { resolutionTtlMs }),
+		});
 		return { connection, ctx };
 	}
 
@@ -131,7 +138,15 @@ export function createLaneHeartbeat(
 	scope: string[],
 	deps: LaneGatewayDeps = defaultGatewayDeps(),
 ) {
-	const gateway = laneGateway(scope, deps, "runner-heartbeat");
+	// A check-in is one call to a tool that rarely changes. Reuse its
+	// resolution so a catalog lookup never shares the check-in's deadline;
+	// a schema refusal drops it and the next check-in looks it up again.
+	const gateway = laneGateway(
+		scope,
+		deps,
+		"runner-heartbeat",
+		HEARTBEAT_RESOLUTION_TTL_MS,
+	);
 	const { workspace, organization } = gateway;
 	const inFlight = new Map<string, Promise<{ expiresAt: string }>>();
 
@@ -142,7 +157,10 @@ export function createLaneHeartbeat(
 		executorKey: string,
 		timeoutMs: number,
 	) {
-		const deadlineAt = Date.now() + timeoutMs;
+		// `timeoutMs` is the check-in's own budget, counted from the moment it
+		// is sent. A first connection or an expired catalog lookup has a
+		// separate allowance before it, so it cannot use up the check-in's.
+		const deadlineAt = Date.now() + 2 * timeoutMs;
 		const id = receipt.itemId;
 		const { connection, ctx } = await withTimeout(
 			gateway.open(receipt, session, executorKey, deadlineAt),
@@ -154,12 +172,18 @@ export function createLaneHeartbeat(
 		const { auth } = connection;
 		const costMicros = leaseCostMicros(receipt);
 		const touch = () =>
-			boardCall(ctx, "work.heartbeat_work_attempt", {
-				id,
-				attemptId,
-				...(costMicros === undefined ? {} : { costMicros }),
-				...(receipt.runnerSample && { runnerSample: receipt.runnerSample }),
-			});
+			boardCall(
+				ctx,
+				"work.heartbeat_work_attempt",
+				{
+					id,
+					attemptId,
+					...(costMicros === undefined ? {} : { costMicros }),
+					...(receipt.runnerSample && { runnerSample: receipt.runnerSample }),
+				},
+				undefined,
+				() => Date.now() + timeoutMs,
+			);
 		let result = await touch();
 		if (
 			result.error &&

@@ -1337,6 +1337,48 @@ describe("native Work transport", () => {
 		}
 	});
 
+	test("a check-in reuses its tool lookup instead of repeating it past the catalog's five minutes", async () => {
+		const start = Date.now();
+		let now = start;
+		const clock = spyOn(Date, "now").mockImplementation(() => now);
+		const fixture = modernContext({}, () => ({
+			expiresAt: new Date(now + 300_000).toISOString(),
+		}));
+		const heartbeat = createLaneHeartbeat(
+			["--workspace", "heartbeat-reuse", "--organization", TEST_ORG],
+			{
+				auth: async () => ({
+					headers: { Authorization: "Bearer fictional-fixture" },
+					mcpUrl: fixture.ctx.mcpUrl,
+					source: "external-agent:heartbeat-reuse",
+				}),
+				fetch: fixture.fetch,
+			},
+		);
+		const receipt = {
+			itemId: ITEM,
+			attemptId: ATTEMPT,
+			session: "codex:33333333-3333-4333-8333-000000000001",
+			executorKey: "heartbeat-reuse",
+		};
+		try {
+			await heartbeat(receipt);
+			now += 10 * 60_000;
+			await heartbeat(receipt);
+			const names = fixture.nativeCalls.map((call) => call.name);
+			expect(names.filter((name) => name === "catalog_search")).toHaveLength(1);
+			expect(names.filter((name) => name === "catalog_describe")).toHaveLength(
+				1,
+			);
+			expect(
+				names.filter((name) => name.includes("heartbeat_work_attempt")),
+			).toHaveLength(2);
+		} finally {
+			clock.mockRestore();
+			await fixture.client.close();
+		}
+	});
+
 	test.each([
 		{ phase: "after the agent spawns", spawned: true },
 		{ phase: "before the agent spawns", spawned: false },
