@@ -144,7 +144,7 @@ bun run dev              # snapshot template, vp dev (port 3013)
 bun run type-check       # verify snapshot, generate binding types, then tsc --noEmit
 bun run build            # vp build; also builds the Sandbox container image
 bun run snapshot:template  # regenerate the snapshot for every installed scaffold
-bun run templates:install  # frozen install for every installed scaffold
+bun run templates:install  # frozen install of the scaffolds the tests import (tedix, marketing, blank)
 bun run test             # vitest run
 ```
 

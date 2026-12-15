@@ -57,3 +57,23 @@ test.skipIf(process.platform !== "darwin")(
 		expect(readdirSync(dependencySeedsDir(config))).toHaveLength(1);
 	},
 );
+
+test.skipIf(process.platform !== "darwin")(
+	"a new checkout does not receive the CMS templates' dependencies",
+	() => {
+		const config = join(root, "config-templates");
+		const first = checkout("templates-first", true);
+		const template = join(first, "apps/cms/templates/blog");
+		mkdirSync(join(template, "node_modules/dep"), { recursive: true });
+		writeFileSync(join(template, "bun.lock"), "template lockfile\n");
+		expect(saveDependencySeeds(first, config)).toBe(2);
+
+		const next = checkout("templates-next", false);
+		const nextTemplate = join(next, "apps/cms/templates/blog");
+		mkdirSync(nextTemplate, { recursive: true });
+		writeFileSync(join(nextTemplate, "bun.lock"), "template lockfile\n");
+		expect(restoreDependencySeeds(next, config)).toBe(1);
+		expect(existsSync(join(next, "node_modules"))).toBe(true);
+		expect(existsSync(join(nextTemplate, "node_modules"))).toBe(false);
+	},
+);

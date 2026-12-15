@@ -52,8 +52,8 @@ export const RUN_CHECKOUT_NAME =
  * changes within minutes and every try costs a full `git status` of the
  * checkout, which kept a core busy across a hundred retained checkouts.
  */
-export const CLEANUP_RETRY_MS = 10 * 60_000;
-export const CLEANUP_RETRY_CEILING_MS = 2 * 60 * 60_000;
+export const CLEANUP_RETRY_MS = 2 * 60_000;
+export const CLEANUP_RETRY_CEILING_MS = 10 * 60_000;
 /**
  * A run in progress is measured again at most this often. A finished run is
  * measured once and again only when its directory or receipt changes.
@@ -549,11 +549,11 @@ export async function cleanupLaneWorktree(
 		return false;
 	};
 	if (!canRemove()) return false;
-	const run = async (repo: string, args: string[]) => {
+	const run = async (repo: string, args: string[], timeout = 10_000) => {
 		try {
 			return await promisify(execFile)("git", ["-C", repo, ...args], {
 				encoding: "utf8",
-				timeout: 10_000,
+				timeout,
 				maxBuffer: 16 * 1024 * 1024,
 				env: detachedGitEnv(),
 			});
@@ -615,14 +615,23 @@ export async function cleanupLaneWorktree(
 		);
 		return true;
 	}
-	const status = await run(destination, [
-		"status",
-		"--porcelain",
-		"-z",
-		"--untracked-files=all",
-		"--ignored=matching",
-		"--ignore-submodules=none",
-	]);
+	// Directory-level untracked entries keep the output small when a failed
+	// removal left `.gitignore` or other tracked files missing: with `all`,
+	// every file of `node_modules` was listed, the output passed the buffer
+	// and the checkout was refused as unreadable on every later try. A busy
+	// Mac also needs more than 10 s for the walk.
+	const status = await run(
+		destination,
+		[
+			"status",
+			"--porcelain",
+			"-z",
+			"--untracked-files=normal",
+			"--ignored=matching",
+			"--ignore-submodules=none",
+		],
+		90_000,
+	);
 	const head = await run(destination, ["rev-parse", "HEAD"]);
 	if (!status || !head) {
 		if (
@@ -649,18 +658,20 @@ export async function cleanupLaneWorktree(
 		);
 		return true;
 	}
-	const changes = status.stdout
-		.split("\0")
-		.filter(
-			(line) =>
-				line &&
-				!(
-					line.startsWith("!! ") &&
-					/(?:^|\/)(?:node_modules|dist|build|out|coverage|storybook-static|\.cache|\.output|\.wrangler|\.cloudflare|\.astro|\.turbo|\.next|\.svelte-kit)\/|\.tsbuildinfo$/.test(
-						line.slice(3),
-					)
-				),
-		);
+	const changes = status.stdout.split("\0").filter(
+		(line) =>
+			line &&
+			// A removal that stopped partway can leave `.gitignore` deleted, which
+			// turns installed dependencies into untracked folders.
+			!(
+				(line.startsWith("?? ")
+					? /(?:^|\/)node_modules\/$/.test(line.slice(3))
+					: line.startsWith("!! ")) &&
+				/(?:^|\/)(?:node_modules|dist|build|out|coverage|storybook-static|\.cache|\.output|\.wrangler|\.cloudflare|\.astro|\.turbo|\.next|\.svelte-kit)\/|\.tsbuildinfo$/.test(
+					line.slice(3),
+				)
+			),
+	);
 	// A tree whose only changes are deletions holds nothing a commit could
 	// still save; such checkouts are left behind by interrupted removals.
 	const emptied = changes.every((line) => /^(?: D|D )/.test(line));
@@ -727,7 +738,13 @@ export async function cleanupLaneWorktree(
 		// make, and `commit` failing on that had kept such checkouts forever.
 		if (
 			!emptied &&
-			(!(await run(destination, ["add", "--all"])) ||
+			(!(await run(destination, [
+				"add",
+				"--all",
+				"--",
+				".",
+				":(exclude,glob)**/node_modules/**",
+			])) ||
 				(!(await run(destination, ["diff", "--cached", "--quiet"])) &&
 					!(await run(destination, [
 						...EVICTION_IDENTITY,
@@ -774,9 +791,18 @@ export async function cleanupLaneWorktree(
 		try {
 			recycleDependencyFolders(destination, tedixConfigDir(process.env));
 		} catch {}
-		await rm(destination, { recursive: true, force: true, maxRetries: 3 });
+		// Deleting a checkout file by file takes minutes, and a runner restart in
+		// that time left a half-deleted checkout that Git could no longer read.
+		// One rename takes it out of the checkout path at once; a folder left by
+		// an interrupted delete is a `repo.orphan-*` the run sweep removes.
+		const removing = join(
+			dirname(destination),
+			`repo.orphan-removed-${Date.now()}`,
+		);
+		renameSync(destination, removing);
+		await rm(removing, { recursive: true, force: true, maxRetries: 3 });
 	} catch {
-		if (lock !== undefined)
+		if (lock !== undefined && existsSync(destination))
 			await run(source, lockLaneWorktreeArgs(destination));
 		refused("removing the checkout folder failed");
 		return false;

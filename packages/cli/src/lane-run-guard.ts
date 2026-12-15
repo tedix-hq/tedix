@@ -59,8 +59,8 @@ function runRecordState(
 			if (
 				row.admissionState === "unknown" ||
 				(!evictRetry && awaitsRetry(row)) ||
-				(row.outcome !== "expired" &&
-					(row.pendingCommitProof !== undefined || row.pendingObservation)) ||
+				// A pending observation is telemetry; it never reads the checkout.
+				(row.outcome !== "expired" && row.pendingCommitProof !== undefined) ||
 				!(
 					row.phase === "settled" ||
 					row.phase === "failed" ||

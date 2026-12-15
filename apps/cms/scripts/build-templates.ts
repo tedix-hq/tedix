@@ -7,13 +7,22 @@ import { checkPublicJsBudget } from "./public-js-budget";
 const templateFlag = process.argv.indexOf("--template");
 const selectedTemplate =
 	templateFlag === -1 ? null : process.argv[templateFlag + 1];
-const templates = CMS_TEMPLATE_SLUGS.filter(
-	(slug) => selectedTemplate === null || slug === selectedTemplate,
+const installOnly = process.argv.includes("--install-only");
+// The CMS tests and type-check import files from these templates'
+// node_modules; the others (about 1 GB each) are needed only to build them.
+const IMPORTED_BY_CMS_CHECKS: readonly string[] = [
+	"tedix",
+	"marketing",
+	"blank",
+];
+const templates = CMS_TEMPLATE_SLUGS.filter((slug) =>
+	selectedTemplate === null
+		? !installOnly || IMPORTED_BY_CMS_CHECKS.includes(slug)
+		: slug === selectedTemplate,
 );
 if (templates.length === 0)
 	throw new Error(`Unknown CMS template: ${selectedTemplate}`);
 
-const installOnly = process.argv.includes("--install-only");
 const validationConfig = fileURLToPath(
 	new URL("./template-validation.config.mjs", import.meta.url),
 );

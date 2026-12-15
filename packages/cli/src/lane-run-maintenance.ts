@@ -639,7 +639,7 @@ export class RunMaintenance {
 					hold(
 						name,
 						itemId,
-						`protected: phase ${row.phase}${row.pid && alive(row.pid) ? ", process alive" : ""}${row.pendingCommitProof !== undefined || row.pendingObservation ? ", proof pending" : ""}${row.admissionState === "unknown" ? ", admission unknown" : ""}`,
+						`protected: phase ${row.phase}${row.pid && alive(row.pid) ? ", process alive" : ""}${row.pendingCommitProof !== undefined ? ", proof pending" : ""}${row.admissionState === "unknown" ? ", admission unknown" : ""}`,
 					);
 				} else
 					candidates.push({
@@ -931,8 +931,7 @@ export class RunMaintenance {
 			// An expired Attempt cannot report its result. If its checkout is
 			// evicted, a fresh Attempt restores the saved work from the Git ref.
 			(receipt.outcome === "expired" ||
-				(receipt.pendingCommitProof === undefined &&
-					!receipt.pendingObservation)) &&
+				receipt.pendingCommitProof === undefined) &&
 			!!receipt.repo &&
 			resolve(receipt.repo).startsWith(resolve(this.directory, "runs") + sep) &&
 			(!receipt.pid || !alive(receipt.pid))

@@ -49,6 +49,12 @@ const LOCKFILES = ["bun.lock", "bun.lockb"];
 const SKIP = new Set([".git", "node_modules", ".compact-trash", ".worktrees"]);
 const SEED_NAME = /^[a-f0-9]{32}$/;
 const SPARE_NAME = /^[a-f0-9]{32}\.spare-[a-f0-9-]{36}$/;
+/**
+ * Projects installed on demand by the check that needs them, never when a run
+ * checkout is provisioned. A change outside `apps/cms` has no use for the
+ * CMS templates' dependencies, about 1 GB each.
+ */
+const ON_DEMAND_ROOT = /^apps\/cms\/templates(?:\/|$)/;
 /** Spares kept per lockfile; a checkout past this many is deleted instead. */
 const SPARES_PER_SEED = 8;
 
@@ -167,8 +173,8 @@ function installRoots(repo: string): InstallRoot[] {
 
 /**
  * Clones the matching seed into every install root of `repo` that has no
- * `node_modules` yet. Returns how many roots were seeded; on Linux, or when
- * nothing matches, it changes nothing.
+ * `node_modules` yet, except the on-demand projects. Returns how many roots
+ * were seeded; on Linux, or when nothing matches, it changes nothing.
  */
 export function restoreDependencySeeds(
 	repo: string,
@@ -178,6 +184,7 @@ export function restoreDependencySeeds(
 	const seeds = dependencySeedsDir(configDir);
 	let restored = 0;
 	for (const root of installRoots(repo)) {
+		if (ON_DEMAND_ROOT.test(root.rel)) continue;
 		const dir = root.rel ? join(repo, root.rel) : repo;
 		const seed = join(seeds, root.key);
 		if (existsSync(join(dir, "node_modules")) || !existsSync(seed)) continue;

@@ -2337,6 +2337,36 @@ it("keeps the registration of a checkout a live process is still preparing", asy
 	expect(git(["worktree", "list", "--porcelain"])).not.toContain(staging);
 }, 30_000);
 
+it("removes a settled checkout a stopped removal left without .gitignore and with untracked dependencies", async () => {
+	const { root, repo, git } = gitFixture();
+	const item = "3f2b8c1e-5d7a-4e9b-8c1d-2a6f4b7e9c20";
+	const run = join(root, "runs", `${item}-1`);
+	mkdirSync(run, { recursive: true });
+	writeFileSync(
+		join(root, `${item}-1.json`),
+		JSON.stringify({ itemId: item, phase: "settled", outcome: "succeeded" }),
+	);
+	writeFileSync(join(repo, ".gitignore"), "node_modules\n");
+	git(["add", ".gitignore"]);
+	git(["commit", "-q", "-m", "ignore"]);
+	git(["push", "-q", "origin", "main"]);
+	git(["fetch", "-q", "origin"]);
+	const checkout = join(run, "repo");
+	git(["worktree", "add", "--detach", checkout]);
+	rmSync(join(checkout, ".gitignore"));
+	mkdirSync(join(checkout, "node_modules/dep"), { recursive: true });
+	writeFileSync(join(checkout, "node_modules/dep/index.js"), "");
+
+	expect(
+		await cleanupLaneWorktree(repo, checkout, () => false, "terminal"),
+	).toBe(true);
+	expect(existsSync(checkout)).toBe(false);
+	expect(readdirSync(run)).toEqual([]);
+	expect(git(["worktree", "list", "--porcelain"])).not.toContain(checkout);
+	// Nothing but dependencies was untracked, so no snapshot of them is saved.
+	expect(git(["for-each-ref", "refs/lane-evicted"])).toBe("");
+}, 30_000);
+
 it("leaves an externally locked checkout untouched and provisions beside it", async () => {
 	const { root, repo, git } = gitFixture();
 	const destination = join(root, "repo");
