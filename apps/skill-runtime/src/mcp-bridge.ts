@@ -253,33 +253,43 @@ export class McpToolLostMidRunError extends Error {
 }
 
 /**
- * Tools that answered per run, so a later miss on the same tool is reported as
- * a mid-run failure instead of an absent namespace. Isolate-local and bounded:
- * a run that moves to another isolate falls back to the generic diagnosis.
+ * Tools that answered and Code Mode routes recovered per run. Isolate-local
+ * and bounded: a run that moves to another isolate can probe again.
  */
-const REACHED_TOOL_RUNS_MAX = 256;
-const reachedToolsByRun = new Map<string, Set<string>>();
+const MCP_RUN_STATES_MAX = 256;
+type CodeModeRoute = { slug: string; namespace?: string };
+const mcpStateByRun = new Map<
+	string,
+	{
+		reachedTools: Set<string>;
+		codeModeRoutes: Map<string, CodeModeRoute>;
+	}
+>();
 
 function runKey(props: McpBridgeProps) {
 	return `${props.orgId}:${props.runId}`;
 }
 
-function rememberReachedTool(props: McpBridgeProps, tool: string) {
+function getOrCreateRunState(props: McpBridgeProps) {
 	const key = runKey(props);
-	let tools = reachedToolsByRun.get(key);
-	if (!tools) {
-		if (reachedToolsByRun.size >= REACHED_TOOL_RUNS_MAX) {
-			const oldest = reachedToolsByRun.keys().next().value;
-			if (oldest !== undefined) reachedToolsByRun.delete(oldest);
+	let state = mcpStateByRun.get(key);
+	if (!state) {
+		if (mcpStateByRun.size >= MCP_RUN_STATES_MAX) {
+			const oldest = mcpStateByRun.keys().next().value;
+			if (oldest !== undefined) mcpStateByRun.delete(oldest);
 		}
-		tools = new Set();
-		reachedToolsByRun.set(key, tools);
+		state = { reachedTools: new Set(), codeModeRoutes: new Map() };
+		mcpStateByRun.set(key, state);
 	}
-	tools.add(tool);
+	return state;
+}
+
+function rememberReachedTool(props: McpBridgeProps, tool: string) {
+	getOrCreateRunState(props).reachedTools.add(tool);
 }
 
 function reachedEarlierInRun(props: McpBridgeProps, tool: string) {
-	return reachedToolsByRun.get(runKey(props))?.has(tool) ?? false;
+	return mcpStateByRun.get(runKey(props))?.reachedTools.has(tool) ?? false;
 }
 
 /**
@@ -1095,7 +1105,14 @@ async function executeMcpTool(
 						const result = await invokeViaCodeMode(resolvedSlug, candidate);
 						// Only the aggregate applies the host/proxy connection
 						// overlay for a structured credential miss.
-						if (!needsAggregateCredentialRecovery(result)) return result;
+						if (!needsAggregateCredentialRecovery(result)) {
+							if (directFailure === "method_not_found")
+								getOrCreateRunState(props).codeModeRoutes.set(namespace, {
+									slug: resolvedSlug,
+									namespace: candidate,
+								});
+							return result;
+						}
 						break;
 					} catch (error) {
 						// An absent code method means this app runs no Code Mode
@@ -1112,7 +1129,15 @@ async function executeMcpTool(
 					}
 				}
 			}
-			return await invokeViaCodeMode();
+			const result = await invokeViaCodeMode();
+			if (
+				directFailure === "method_not_found" &&
+				!needsAggregateCredentialRecovery(result)
+			)
+				getOrCreateRunState(props).codeModeRoutes.set(namespace, {
+					slug: props.aggregateMcpSlug,
+				});
+			return result;
 		} catch (recoveryError) {
 			if (
 				directFailure === "method_not_found" &&
@@ -1133,6 +1158,17 @@ async function executeMcpTool(
 			});
 		}
 	};
+
+	const route = mcpStateByRun.get(runKey(props))?.codeModeRoutes.get(namespace);
+	if (route) {
+		const result = await invokeViaCodeMode(route.slug, route.namespace);
+		if (
+			route.slug !== props.aggregateMcpSlug &&
+			needsAggregateCredentialRecovery(result)
+		)
+			return await invokeViaCodeMode();
+		return result;
+	}
 
 	try {
 		// Aggregate-tedi tools are virtual Code Mode providers, not first-class

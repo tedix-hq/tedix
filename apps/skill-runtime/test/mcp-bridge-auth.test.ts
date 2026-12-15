@@ -371,7 +371,7 @@ test("prefixed recovery rejects matches that are ambiguous across pages", async 
 	]);
 });
 
-test("a proxy that rejects code with -32602 falls back to the aggregate", async () => {
+test("a proxy that rejects code with -32602 reuses the aggregate route for its namespace", async () => {
 	const calls: string[] = [];
 	const codeModeEnv = {
 		MCP_SERVICE: {
@@ -417,23 +417,22 @@ test("a proxy that rejects code with -32602 falls back to the aggregate", async 
 		},
 	} as unknown as Parameters<typeof callMcpTool>[0];
 
-	const result = await callMcpTool(
-		codeModeEnv,
-		{
-			...props,
-			manifest: {
-				...manifest,
-				mcp: { firecrawl_tedix: ["firecrawl_search"] },
-			},
-			namespaceToSlug: { firecrawl_tedix: "firecrawl-tedix" },
+	const runProps = {
+		...props,
+		runId: "run-code-mode-route",
+		manifest: {
+			...manifest,
+			mcp: { firecrawl_tedix: ["firecrawl_search", "firecrawl_scrape"] },
 		},
-		{
-			namespace: "firecrawl_tedix",
-			method: "firecrawl_search",
-			args: { query: "example" },
-			workflow,
-		},
-	);
+		namespaceToSlug: { firecrawl_tedix: "firecrawl-tedix" },
+	};
+	const request = {
+		namespace: "firecrawl_tedix",
+		method: "firecrawl_search",
+		args: { query: "example" },
+		workflow,
+	};
+	const result = await callMcpTool(codeModeEnv, runProps, request);
 
 	assert.deepEqual(result, { __tedixMcpResult: true, value: { hits: 1 } });
 	assert.deepEqual(calls, [
@@ -442,6 +441,26 @@ test("a proxy that rejects code with -32602 falls back to the aggregate", async 
 		"firecrawl-tedix.mcp.tedix.dev tools/call code",
 		"tedix-unified.mcp.tedix.dev tools/call code",
 	]);
+	calls.length = 0;
+	const nextResult = await callMcpTool(codeModeEnv, runProps, {
+		...request,
+		method: "firecrawl_scrape",
+		args: { url: "https://example.com" },
+		workflow: { ...workflow, ordinal: 2 },
+	});
+	assert.deepEqual(nextResult, result);
+	assert.deepEqual(calls, ["tedix-unified.mcp.tedix.dev tools/call code"]);
+
+	calls.length = 0;
+	await callMcpTool(
+		codeModeEnv,
+		{ ...runProps, runId: "run-new-route" },
+		request,
+	);
+	assert.equal(
+		calls[0],
+		"firecrawl-tedix.mcp.tedix.dev tools/call firecrawl_search",
+	);
 });
 
 function namespaceMissEnv(calls: string[], missing: string) {
@@ -700,6 +719,7 @@ test("a mapped wrapper without the skill's namespace falls through to the organi
 		wrapperEnv,
 		{
 			...props,
+			runId: "run-wrapper-gateway-fallback",
 			manifest: { ...manifest, mcp: { github_tedix: ["list_commits"] } },
 			namespaceToSlug: { github_tedix: "github-tedix" },
 		},
