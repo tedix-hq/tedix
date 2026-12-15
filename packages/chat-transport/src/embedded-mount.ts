@@ -34,16 +34,27 @@ export function mountEmbeddedCapability(
 	return newWorkersWebSocketRpcResponse(request, new EmbeddedRoot(adapter), {
 		limits: { maxMessageSize: 128 * 1024, maxDepth: 32 },
 		onSendError(error) {
-			console.error("[embedded-capn] request failed", error);
+			const message = error instanceof Error ? error.message : String(error);
 			// Fixed protocol signals distinguish expiry and rejected resume cursors.
 			// Never forward arbitrary provider errors or attached details.
+			const signal =
+				message === EMBEDDED_SESSION_EXPIRED_MESSAGE ||
+				message === EMBEDDED_STREAM_NOT_STARTED_EXPIRED ||
+				message === EMBEDDED_STREAM_CURSOR_REJECTED;
+			// Session expiry and the host closing its socket are the normal end of
+			// an embedded session, not a failed request.
+			if (signal || message.startsWith("Peer closed WebSocket")) {
+				console.info("[embedded-capn] session ended", { reason: message });
+			} else {
+				const status = (error as { status?: unknown } | null)?.status;
+				console.error("[embedded-capn] request failed", {
+					name: error instanceof Error ? error.name : typeof error,
+					message: message.slice(0, 500),
+					...(typeof status === "number" ? { status } : {}),
+				});
+			}
 			return new Error(
-				error instanceof Error &&
-					(error.message === EMBEDDED_SESSION_EXPIRED_MESSAGE ||
-						error.message === EMBEDDED_STREAM_NOT_STARTED_EXPIRED ||
-						error.message === EMBEDDED_STREAM_CURSOR_REJECTED)
-					? error.message
-					: "The embedded capability call failed.",
+				signal ? message : "The embedded capability call failed.",
 			);
 		},
 	});

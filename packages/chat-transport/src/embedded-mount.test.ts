@@ -56,6 +56,24 @@ describe("embedded mount RPC boundary", () => {
 			"The embedded capability call failed.",
 		);
 	});
+	it("logs RPC status for failures but not session expiry as an error", () => {
+		const { sanitize } = mounted();
+		expect(sanitize(new Error("Session expired")).message).toBe(
+			"Session expired",
+		);
+		expect(console.error).not.toHaveBeenCalled();
+		const failure = Object.assign(
+			new Error("RPC tediApprovals/list failed (403)"),
+			{ name: "RpcCallError", status: 403 },
+		);
+		expect(sanitize(failure).message).toBe(
+			"The embedded capability call failed.",
+		);
+		expect(console.error).toHaveBeenCalledWith(
+			"[embedded-capn] request failed",
+			expect.objectContaining({ name: "RpcCallError", status: 403 }),
+		);
+	});
 	it("rejects a non-https origin before mounting", () => {
 		expect(
 			mountEmbeddedCapability(
