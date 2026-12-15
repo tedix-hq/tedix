@@ -52,6 +52,14 @@ export type McpLogFields = {
 	mcpServerId: string;
 	/** Host only. A URL path can encode tenant identifiers, so it is not logged. */
 	serverHost: string;
+	/** Bounded request route label from `mcpRouteLabel`, never the raw path. */
+	route: string;
+	/** Inbound HTTP method and response status of an edge request line. */
+	method: string;
+	httpStatus: number;
+	/** JSON-RPC method of a rejected MCP call, and the grant check's reason. */
+	mcpMethod: string;
+	grantReason: string;
 	/** Hostname of a CIMD client-metadata document being resolved. */
 	cimdHost: string;
 	/** Tool or prompt identifier. */
@@ -132,6 +140,18 @@ export type McpLogFields = {
  */
 export function createMcpLogger(component: string) {
 	return createLogger<McpLogFields>({ component });
+}
+
+/**
+ * A request path can encode tenant or resource identifiers, so logs carry one
+ * of a few fixed labels instead of it.
+ */
+export function mcpRouteLabel(
+	pathname: string,
+): "/mcp" | "/.well-known/*" | "other" {
+	if (pathname === "/mcp" || pathname.startsWith("/mcp/")) return "/mcp";
+	if (pathname.startsWith("/.well-known/")) return "/.well-known/*";
+	return "other";
 }
 
 /**

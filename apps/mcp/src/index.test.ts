@@ -88,17 +88,63 @@ it("logs the route and tool for a rejected MCP call without exposing its inputs"
 		);
 		expect(response.status).toBe(400);
 		await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
-		expect(warn).toHaveBeenCalledWith("[MCP] request failed", {
+		expect(warn).toHaveBeenCalledWith({
+			component: "mcp.router",
+			message: "[MCP] request failed",
 			event: "tedix.mcp.error",
 			traceId: response.headers.get("X-Tedix-Trace-Id"),
 			httpStatus: 400,
 			method: "POST",
-			path: "/mcp",
+			route: "/mcp",
 			mcpMethod: "tools/call",
 			toolName: "work_get",
 		});
 	} finally {
 		warn.mockRestore();
+	}
+});
+
+it("logs a bounded route label, never an ID from the path", async () => {
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+	try {
+		const id = "11111111-2222-3333-4444-555555555555";
+		const env = createEnv({ MCP_URL: "https://mcp.example.test" });
+		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+		await worker.fetch(
+			new Request(`https://mcp.example.test/orgs/${id}/probe`),
+			env,
+			ctx,
+		);
+		await worker.fetch(
+			new Request(`https://mcp.example.test/.well-known/${id}`),
+			env,
+			ctx,
+		);
+		const response = await worker.fetch(
+			new Request(`https://mcp.example.test/mcp/workspaces/${id}`, {
+				method: "PUT",
+			}),
+			env,
+			ctx,
+		);
+		expect(response.status).toBeGreaterThanOrEqual(400);
+		const logged = [...debug.mock.calls, ...warn.mock.calls];
+		expect(logged.length).toBeGreaterThan(0);
+		expect(JSON.stringify(logged)).not.toContain(id);
+		expect(
+			logged.map(([fields]) => (fields as { route?: string }).route),
+		).toContain("other");
+		expect(
+			logged.every(([fields]) =>
+				["/mcp", "/.well-known/*", "other"].includes(
+					(fields as { route?: string }).route ?? "",
+				),
+			),
+		).toBe(true);
+	} finally {
+		warn.mockRestore();
+		debug.mockRestore();
 	}
 });
 
@@ -114,14 +160,13 @@ it("logs a scanner probe to an unmatched path at debug, not as an MCP error", as
 		expect(response.status).toBe(404);
 		expect(response.headers.has("X-Tedix-Unmatched-Route")).toBe(false);
 		expect(warn).not.toHaveBeenCalledWith(
-			"[MCP] request failed",
-			expect.anything(),
+			expect.objectContaining({ message: "[MCP] request failed" }),
 		);
 		expect(debug).toHaveBeenCalledWith(
-			"[MCP] unmatched route",
 			expect.objectContaining({
 				event: "tedix.mcp.unmatched_route",
-				path: "/robots.txt",
+				message: "[MCP] unmatched route",
+				route: "other",
 			}),
 		);
 	} finally {

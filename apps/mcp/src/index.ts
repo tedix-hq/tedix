@@ -55,7 +55,7 @@ import { walletStub } from "./billing-wallet";
 import { formatGatewayAuthResponse } from "./gateway-auth-error";
 import { stripRedundantApiKeyHeader } from "./auth-helpers";
 import { resolveRequestHostname } from "./hostname";
-import { createMcpLogger } from "./log";
+import { createMcpLogger, mcpRouteLabel } from "./log";
 import { safeOperationId } from "./mcp/security-decision";
 import { scrubSensitiveLogText } from "./mcp/handler-log-redaction";
 import { handleExternalAgentSessionExchange } from "./external-agent-session";
@@ -234,6 +234,7 @@ async function fetchWithCorrelation(
 	const traffic: { door?: PoppyDoorTraffic } = {};
 	const method = request.method;
 	const path = new URL(request.url).pathname;
+	const routeLabel = mcpRouteLabel(path);
 	const route = `${method} ${path}`;
 	// Routing can consume the body. Keep a copy to inspect only on failure.
 	const mcpRequest =
@@ -295,32 +296,32 @@ async function fetchWithCorrelation(
 		!isServiceBinding(request.headers);
 	if (takeUnmatchedRoute(response)) {
 		// Scanner probes (/, /robots.txt, unknown /.well-known/ paths) hit no route.
-		console.debug("[MCP] unmatched route", {
+		log.debug("[MCP] unmatched route", {
 			event: "tedix.mcp.unmatched_route",
-			traceId: response.headers.get("X-Tedix-Trace-Id"),
+			traceId: response.headers.get("X-Tedix-Trace-Id") ?? undefined,
 			httpStatus: response.status,
 			method,
-			path,
+			route: routeLabel,
 		});
 		void mcpRequest?.body?.cancel().catch(() => {});
 	} else if (response.status >= 400 && !anonymousAuthChallenge) {
 		const fields = {
 			event: "tedix.mcp.error",
-			traceId: response.headers.get("X-Tedix-Trace-Id"),
+			traceId: response.headers.get("X-Tedix-Trace-Id") ?? undefined,
 			httpStatus: response.status,
 			method,
-			path,
+			route: routeLabel,
 			grantReason: logOperationId(response.headers.get("X-Tedix-Grant-Reason")),
 		};
 		if (mcpRequest) {
 			// A rejected upload may still be arriving. Return the response promptly.
 			ctx.waitUntil(
 				readMcpFailureFields(mcpRequest).then((mcpFields) => {
-					console.warn("[MCP] request failed", { ...fields, ...mcpFields });
+					log.warn("[MCP] request failed", { ...fields, ...mcpFields });
 				}),
 			);
 		} else {
-			console.warn("[MCP] request failed", fields);
+			log.warn("[MCP] request failed", fields);
 		}
 	} else {
 		void mcpRequest?.body?.cancel().catch(() => {});

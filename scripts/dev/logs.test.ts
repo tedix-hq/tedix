@@ -40,7 +40,7 @@ test("keeps the MCP failure status, route and tool on console events", () => {
 		message: "[MCP] request failed",
 		httpStatus: 403,
 		method: "POST",
-		path: "/mcp",
+		route: "/mcp",
 		mcpMethod: "tools/call",
 		toolName: "work_get",
 	};
