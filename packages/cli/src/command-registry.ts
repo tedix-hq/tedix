@@ -142,9 +142,10 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "memory",
-		argHint: "<domains|health|revisions|expertise>",
+		argHint: "<domains|health|revisions|expertise|similar|export>",
 		surface: "gateway-direct",
-		summary: "Read memory domains, health findings, revisions and expertise",
+		summary:
+			"Inspect memory, find similar decisions and export revision history",
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: memoryUsage,
