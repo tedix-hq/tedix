@@ -73,52 +73,6 @@ describe("runtime submissions", () => {
 		expect(isTerminalSubmissionStatus("reserved")).toBe(false);
 	});
 
-	it("admits a new submission", async () => {
-		const db = makeDb({
-			insert: [[{ id: "sub-1", status: "admitted", organizationId: "org-1" }]],
-		});
-		const sub = await admitSubmission(db, {
-			organizationId: "org-1",
-			subjectKind: "kernel",
-			subjectId: "kernel:org-1",
-			sourceKind: "home",
-		});
-		expect(sub.id).toBe("sub-1");
-		expect(sub.status).toBe("admitted");
-	});
-
-	it("starts an attempt and marks the submission running", async () => {
-		const db = makeDb({
-			select: [
-				[
-					{
-						id: "sub-1",
-						organizationId: "org-1",
-						attemptCount: 0,
-						runtimeBackend: null,
-					},
-				],
-			],
-			insert: [
-				[
-					{
-						id: "att-x",
-						submissionId: "sub-1",
-						attemptNo: 1,
-						status: "started",
-					},
-				],
-			],
-			update: [[{ id: "sub-1", status: "running", attemptCount: 1 }]],
-		});
-		const result = await startAttempt(db, {
-			submissionId: "sub-1",
-			organizationId: "org-1",
-		});
-		expect(result.attempt?.attemptNo).toBe(1);
-		expect(result.submission?.status).toBe("running");
-	});
-
 	it("refuses to settle a newer workflow restart epoch from a stale reconciler", async () => {
 		const db = makeDb({
 			select: [
@@ -225,7 +179,7 @@ describe("runtime submissions — exactly-once guards (real sqlite)", () => {
 		sourceKind: "home" as const,
 	};
 
-	it("settles exactly once: a duplicate settle is a no-op and never re-stamps", async () => {
+	it("settles exactly once: a duplicate settle is a no-op and never re-stamps, and a late startAttempt cannot resurrect the row", async () => {
 		const db = realDb();
 		const sub = await admitSubmission(db, { id: "sub:run-1", ...base });
 		const { attempt } = await startAttempt(db, {
@@ -268,6 +222,18 @@ describe("runtime submissions — exactly-once guards (real sqlite)", () => {
 		const afterRow = await getSubmissionById(db, sub.id, "org-1");
 		expect(afterRow?.status).toBe("canceled");
 		expect(afterRow?.settledAt).toBe(settledRow?.settledAt);
+
+		// A late recovered startAttempt cannot resurrect the terminal row: the
+		// guarded UPDATE matches nothing, so no submission row comes back.
+		const late = await startAttempt(db, {
+			submissionId: sub.id,
+			organizationId: "org-1",
+			recovered: true,
+		});
+		expect(late.submission).toBeUndefined();
+		expect((await getSubmissionById(db, sub.id, "org-1"))?.status).toBe(
+			"canceled",
+		);
 	});
 
 	it("re-drives a stranded reserved row to its recorded outcome exactly once", async () => {
@@ -332,27 +298,6 @@ describe("runtime submissions — exactly-once guards (real sqlite)", () => {
 			new Date().toISOString(),
 		);
 		expect(afterPending.map((p) => p.id)).not.toContain(sub.id);
-	});
-
-	it("does not resurrect a terminal submission via a late startAttempt", async () => {
-		const db = realDb();
-		const sub = await admitSubmission(db, { id: "sub:run-2", ...base });
-		await startAttempt(db, { submissionId: sub.id, organizationId: "org-1" });
-		await settleSubmission(db, {
-			submissionId: sub.id,
-			organizationId: "org-1",
-			outcome: "settled",
-		});
-
-		const late = await startAttempt(db, {
-			submissionId: sub.id,
-			organizationId: "org-1",
-			recovered: true,
-		});
-		// Guarded UPDATE matched nothing → no submission row returned, status holds.
-		expect(late.submission).toBeUndefined();
-		const row = await getSubmissionById(db, sub.id, "org-1");
-		expect(row?.status).toBe("settled");
 	});
 
 	it("reopens a terminal submission as a new CAS-guarded restart attempt", async () => {
@@ -543,13 +488,23 @@ describe("runtime submissions — exactly-once guards (real sqlite)", () => {
 		expect(recovered.submission?.currentAttemptId).toBe(recovered.attempt?.id);
 	});
 
-	it("is idempotent on the deterministic id (re-admit returns the existing row, even once running)", async () => {
+	it("admits with the phase='admitted' journal stamp; re-admit on the deterministic id returns the existing row, even once running", async () => {
 		const db = realDb();
 		const a = await admitSubmission(db, { id: "sub:run-3", ...base });
+		expect(a.status).toBe("admitted");
+		// Affirmative requeue evidence, written atomically in the admit INSERT.
+		expect(a.phase).toBe("admitted");
+		expect(a.inputAppliedAt).toBeNull();
+		// The normal choke-point advance still works from the admit stamp.
+		const advanced = await advanceSubmissionPhase(db, {
+			submissionId: a.id,
+			organizationId: "org-1",
+			phase: "provider_started",
+		});
+		expect(advanced.advanced).toBe(true);
+
 		const b = await admitSubmission(db, { id: "sub:run-3", ...base });
 		expect(b.id).toBe(a.id);
-		const row = await getSubmissionById(db, "sub:run-3", "org-1");
-		expect(row?.id).toBe("sub:run-3");
 
 		await startAttempt(db, { submissionId: a.id, organizationId: "org-1" });
 		const c = await admitSubmission(db, { id: "sub:run-3", ...base });
@@ -837,20 +792,6 @@ describe("admit journal stamp + attempt latch (real sqlite)", () => {
 		subjectId: "tedi-1",
 		sourceKind: "tedi_message" as const,
 	};
-
-	it("stamps phase='admitted' atomically in the admit INSERT (affirmative requeue evidence)", async () => {
-		const db = realDb();
-		const sub = await admitSubmission(db, { id: "sub:admit-phase", ...base });
-		expect(sub.phase).toBe("admitted");
-		expect(sub.inputAppliedAt).toBeNull();
-		// The normal choke-point advance still works from the admit stamp.
-		const advanced = await advanceSubmissionPhase(db, {
-			submissionId: sub.id,
-			organizationId: "org-1",
-			phase: "provider_started",
-		});
-		expect(advanced.advanced).toBe(true);
-	});
 
 	it("a legacy NULL-phase row stays fail-conservative (no affirmative requeue evidence)", async () => {
 		const { db, sqlite } = realDbWithEngine();
