@@ -557,7 +557,14 @@ pass a different `stewardTediId`.
 
 A repository observer is advisory. Store its repository, branch, owner tedi,
 lesson-trigger instructions and repair recipes in the factory project's
-`metadata.repositoryObserver` through `configure_repository_observer`.
+`metadata.repositoryObserver`.
+
+| CLI command                                                       | MCP tool                        | What it does                                                                                                                                     |
+| ----------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tedix observer pending --project <uuid>`                         | `list_repository_observations`  | Lists observations awaiting diagnosis, with their deadlines and Work Items.                                                                      |
+| `tedix observer configure --project <uuid> '<json>'`              | `configure_repository_observer` | Sets the project's observer configuration from a JSON object.                                                                                    |
+| `tedix observer repair <observation> <lesson> [--path <file>]...` | `dispatch_repository_repair`    | Requests a configured source repair for the observation and approved lesson, both identified by UUID. Repeat `--path` to specify multiple files. |
+
 For a red CI or Ship event, the owner matches approved memory lessons using the
 same trigger matcher as situational recall. It records one comment with the
 lesson revision, verdict, evidence and proposed fix through
