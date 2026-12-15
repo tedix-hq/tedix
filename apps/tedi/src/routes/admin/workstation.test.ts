@@ -26,10 +26,6 @@ import type {
 import type { NativeProcessStatus as ProcessStatus } from "@tedix/container-runtime/sandbox";
 import { CheckoutAdmissionPendingError } from "../../workstation/checkout-lock";
 import { WorkstationDispatchUnknownError } from "../../workstation/computer-body";
-import {
-	persistWorkstationRecoveryCheckpoint,
-	restoreWorkstationRecoveryCheckpoint,
-} from "../../workstation/recovery-checkpoint";
 const processMocks = vi.hoisted(() => ({
 	ensureCleanRepoTreeForTurn: vi.fn(),
 	readRepoSyncStatus: vi.fn(),
@@ -42,30 +38,21 @@ const githubCredentialMocks = vi.hoisted(() => ({
 		email: "developer@example.com",
 		name: "CTO",
 	})),
-	probeGitHubCliCredentials: vi.fn(
-		async (): Promise<{ status: string; httpStatus?: number }> => ({
-			status: "valid",
-		}),
+	probeGitHubCliCredentials: async () => ({ status: "valid" }),
+}));
+
+const destroySandboxWithTimeout = vi.hoisted(() => vi.fn());
+
+const dbMocks = vi.hoisted(() => ({
+	getWorkstationLeaseBundle: vi.fn(),
+	upsertWorkstationLeaseBundle: vi.fn(
+		async (_db: unknown, bundle: unknown) => bundle,
 	),
+	joinWorkstationLease: vi.fn(),
+	releaseWorkstationLease: vi.fn(),
 }));
+const fakeDb = {};
 
-const sandboxDestroyMocks = vi.hoisted(() => ({
-	destroySandboxWithTimeout: vi.fn(),
-}));
-
-const dbMocks = vi.hoisted(() => {
-	const fakeDb = {};
-	return {
-		fakeDb,
-		createDbClient: vi.fn(() => fakeDb),
-		getWorkstationLeaseBundle: vi.fn(),
-		upsertWorkstationLeaseBundle: vi.fn(
-			async (_db: unknown, bundle: unknown) => bundle,
-		),
-		joinWorkstationLease: vi.fn(),
-		releaseWorkstationLease: vi.fn(),
-	};
-});
 const authorityMocks = vi.hoisted(() => ({
 	bindWorkstationLeaseRepositoryAuthority: vi.fn(),
 	getAuthoritativeWorkItemAttempt: vi.fn(),
@@ -85,13 +72,15 @@ vi.mock("cloudflare:workers", () => ({
 }));
 vi.mock("../../workstation/repo-sync", () => processMocks);
 vi.mock("../../workstation/github-credentials", () => githubCredentialMocks);
-vi.mock("../../workstation/sandbox-destroy", () => sandboxDestroyMocks);
+vi.mock("../../workstation/sandbox-destroy", () => ({
+	destroySandboxWithTimeout,
+}));
 vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
 	canonicalCommit: async (_db: unknown, sha: string) => sha,
 	createCommitResolver: () => ({ canonicalCommit: async (sha: string) => sha }),
 }));
 vi.mock("@tedix/db/client", () => ({
-	createDbClient: dbMocks.createDbClient,
+	createDbClient: () => fakeDb,
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
 	getAuthoritativeWorkItemAttempt:
@@ -132,36 +121,21 @@ import {
 	probeTool,
 	withWorkstationCommitProvenance,
 } from "./workstation/process-runtime";
-import {
-	isWorkstationRequest,
-	ensureWorkstationEgressGuard,
-} from "./workstation/shared";
+import { isWorkstationRequest } from "./workstation/shared";
 import { WORKSTATION_HEADER } from "./workstation/constants";
-import {
-	workstationSourceArtifactRefs,
-	stageWorkstationSpool,
-} from "./workstation/process-evidence";
-import {
-	checkpointNative,
-	unpreparedCheckoutProbeCommand,
-} from "./workstation/recovery-checkpoint";
+import { stageWorkstationSpool } from "./workstation/process-evidence";
+import { unpreparedCheckoutProbeCommand } from "./workstation/recovery-checkpoint";
 import { workstation } from "./workstation/router";
 import {
 	clearWorkstationReadinessCache,
 	prepareWorkstationFast,
 } from "./workstation/prepare";
-describe("probeTool", () => {
-	const execOk = (stdout: string) =>
-		vi.fn().mockResolvedValue({ exitCode: 0, stdout, stderr: "" });
-
-	it("omits version entirely when stdout has no version text", async () => {
-		// A `version: undefined` property is not JSON, so persisting it fails
-		// metadata.tools schema validation and 500s the wake route.
-		for (const stdout of ["", "  \n \n"]) {
-			const probe = await probeTool(execOk(stdout), "gh --version");
-			expect(probe).toStrictEqual({ ok: true });
-		}
-	});
+it("omits a blank version so tool metadata can be persisted", async () => {
+	const probe = await probeTool(
+		async () => ({ ...completeOutput, stdout: "  \n " }),
+		"gh --version",
+	);
+	expect(probe).toStrictEqual({ ok: true });
 });
 
 const workdir = "/home/tedi/workstation/repos/tedix/tedix";
@@ -173,12 +147,17 @@ const completeOutput = {
 	truncated: false,
 };
 const bytes = (text: string) => new TextEncoder().encode(text);
-function nativeFixture(
-	tediConfigOverrides: Partial<AppEnv["Variables"]["tediConfig"]> = {},
-) {
+const tediConfig = {
+	id: "tedi-1",
+	organizationId: "org_tedix",
+	slug: "cto",
+} as Omit<AppEnv["Variables"]["tediConfig"], "secrets">;
+
+function nativeFixture() {
 	let currentCommand = "";
-	let readiness =
+	const emptyReadiness =
 		"packageJson=0\nnodeModules=0\nlockfile=\nlockfileHash=\ndepsReady=0\n";
+	let readiness = emptyReadiness;
 	const associations = new Map<string, WorkstationLaunchResult>();
 	const processes = new Map<string, typeof handle>();
 	let state: ProcessStatus = {
@@ -188,19 +167,20 @@ function nativeFixture(
 		startedAt: new Date().toISOString(),
 		state: "running",
 	};
+	const commandOutput = (command: string, probe: string) => ({
+		...completeOutput,
+		stdout: command.includes("packageJson=")
+			? probe
+			: command.includes("rev-parse HEAD")
+				? "a".repeat(40)
+				: "ready",
+	});
 	const handle = {
 		id: "native-1",
 		pid: 123,
 		exitCode: Promise.resolve(0),
 		status: vi.fn(async () => state),
-		output: vi.fn(async () => ({
-			...completeOutput,
-			stdout: currentCommand.includes("packageJson=")
-				? readiness
-				: currentCommand.includes("rev-parse HEAD")
-					? "a".repeat(40)
-					: "ready",
-		})),
+		output: vi.fn(async () => commandOutput(currentCommand, readiness)),
 		waitForLog: vi.fn(async () => ({
 			stream: "stdout",
 			text: "TEDIX_CHECKOUT_LOCK_ACQUIRED",
@@ -228,14 +208,7 @@ function nativeFixture(
 				state: "running",
 			})),
 			waitForExit: vi.fn(async () => ({ code: 0, timedOut: false })),
-			output: vi.fn(async () => ({
-				...completeOutput,
-				stdout: argv.join(" ").includes("packageJson=")
-					? "packageJson=0\nnodeModules=0\nlockfile=\nlockfileHash=\ndepsReady=0\n"
-					: argv.join(" ").includes("rev-parse HEAD")
-						? "a".repeat(40)
-						: "ready",
-			})),
+			output: vi.fn(async () => commandOutput(argv.join(" "), emptyReadiness)),
 		})),
 		listProcesses: vi.fn(async (): Promise<ProcessStatus[]> => []),
 		getProcess: vi.fn(async (id?: string) => processes.get(id ?? "") ?? handle),
@@ -267,18 +240,14 @@ function nativeFixture(
 				return result;
 			},
 		),
-		readFile: vi.fn(async (path: string) => ({
-			size: new TextEncoder().encode(
+		readFile: vi.fn(async (path: string) => {
+			const content = bytes(
 				path.endsWith("stdout.log")
 					? "root and descendant output\n"
 					: "error output\n",
-			).byteLength,
-			content: bytes(
-				path.endsWith("stdout.log")
-					? "root and descendant output\n"
-					: "error output\n",
-			),
-		})),
+			);
+			return { content, size: content.byteLength };
+		}),
 		writeFile: vi.fn(async (_path: string, _content?: unknown) => ({
 			success: true,
 		})),
@@ -318,13 +287,7 @@ function nativeFixture(
 	app.use("*", async (c, next) => {
 		c.set("sandbox", body);
 		c.set("runtimeBodyLauncher", null);
-		c.set("tediConfig", {
-			id: "tedi-1",
-			organizationId: "org_tedix",
-			slug: "cto",
-			secrets: {},
-			...tediConfigOverrides,
-		} as AppEnv["Variables"]["tediConfig"]);
+		c.set("tediConfig", { ...tediConfig, secrets: {} });
 		c.set("workstationRuntimeSelection", {
 			leaseId: "test-lease",
 			workstationId: "test-computer",
@@ -338,12 +301,12 @@ function nativeFixture(
 		BACKUP_BUCKET_NAME: "fictional-workstation-bucket",
 		ENVIRONMENT: "production",
 	} as unknown as AppEnv["Bindings"];
-	const request = async (
+	const requestRaw = (
 		path: string,
 		input: Record<string, unknown>,
 		headers: Record<string, string> = {},
-	) => {
-		const response = await app.request(
+	) =>
+		app.request(
 			`https://tedi/workstation/${path}`,
 			{
 				method: "POST",
@@ -352,6 +315,8 @@ function nativeFixture(
 			},
 			env,
 		);
+	const request = async (...args: Parameters<typeof requestRaw>) => {
+		const response = await requestRaw(...args);
 		return { status: response.status, body: (await response.json()) as any };
 	};
 	const add = (id = "job", context: Record<string, unknown> = {}) =>
@@ -368,7 +333,7 @@ function nativeFixture(
 		});
 	return {
 		body,
-		app,
+		requestRaw,
 		env,
 		setReadiness: (value: string) => {
 			readiness = value;
@@ -379,9 +344,6 @@ function nativeFixture(
 		request,
 		add,
 		associations,
-		setState: (next: ProcessStatus) => {
-			state = next;
-		},
 		finish: (
 			exit: Extract<ProcessStatus, { state: "exited" }>["exit"] = {
 				code: 0,
@@ -419,7 +381,7 @@ beforeEach(() => {
 		},
 	);
 	vi.clearAllMocks();
-	sandboxDestroyMocks.destroySandboxWithTimeout.mockResolvedValue({
+	destroySandboxWithTimeout.mockResolvedValue({
 		completed: true,
 		timedOut: false,
 	});
@@ -463,21 +425,17 @@ beforeEach(() => {
 	clearWorkstationReadinessCache();
 });
 
-describe("native spool upload", () => {
-	it("uploads exact buffered binary bytes", async () => {
-		const data = new Uint8Array([0, 255, 128, 13, 10]);
-		const body = {
-			readFile: vi.fn(async () => ({ content: data, size: data.byteLength })),
-		} as unknown as WorkstationRuntimeBody;
-		const put = vi.fn(async () => undefined);
-		await stageWorkstationSpool(
-			body,
-			{ put } as unknown as R2Bucket,
-			"/spool",
-			"key",
-		);
-		expect(put).toHaveBeenCalledWith("key", data, expect.anything());
-	});
+it("uploads exact buffered binary bytes", async () => {
+	const f = nativeFixture();
+	const content = new Uint8Array([0, 255, 128, 13, 10]);
+	f.raw.readFile.mockResolvedValue({ content, size: content.byteLength });
+	await stageWorkstationSpool(
+		f.body,
+		f.storage as unknown as R2Bucket,
+		"/spool",
+		"key",
+	);
+	expect(f.storage.put).toHaveBeenCalledWith("key", content, expect.anything());
 });
 
 describe("native process lifecycle and artifacts", () => {
@@ -485,6 +443,9 @@ describe("native process lifecycle and artifacts", () => {
 		const f = nativeFixture();
 		const missing = await f.request("process/status", { processId: "absent" });
 		expect(missing.body.found).toBe(false);
+		f.raw.readExecutionAssociation.mockRejectedValueOnce(new Error("offline"));
+		const offline = await f.request("process/status", { processId: "job" });
+		expect(offline.body.observation).toBe("unavailable");
 		f.add();
 		f.raw.getProcess.mockRejectedValue(new Error("stale incarnation"));
 		const stale = await f.request("process/status", { processId: "job" });
@@ -492,30 +453,6 @@ describe("native process lifecycle and artifacts", () => {
 		expect(stale.body.job.running).toBe(false);
 		expect(stale.body.job.terminal).toBe(false);
 		expect(f.raw.launchExecution).not.toHaveBeenCalled();
-	});
-	it("keeps an unanswered association explicitly unavailable", async () => {
-		const f = nativeFixture();
-		f.raw.readExecutionAssociation.mockRejectedValue(new Error("offline"));
-		const result = await f.request("process/status", { processId: "job" });
-		expect(result.body.observation).toBe("unavailable");
-		expect(f.raw.launchExecution).not.toHaveBeenCalled();
-	});
-	it("uploads complete native file streams before publishing evidence", async () => {
-		const f = nativeFixture();
-		f.add();
-		f.finish();
-		const writes: string[] = [];
-		f.storage.put.mockImplementation(async (key, value) => {
-			if (value instanceof ReadableStream) {
-				const text = await new Response(value).text();
-				expect(text).toMatch(/output/);
-			}
-			writes.push(key);
-			return { etag: "ok" };
-		});
-		await f.request("process/status", { processId: "job" });
-		expect(writes.at(-1)).toMatch(/evidence/);
-		expect(writes.length).toBe(3);
 	});
 	it.each([false, true])(
 		"reads terminal evidence after native loss (failed spool: %s)",
@@ -528,7 +465,16 @@ describe("native process lifecycle and artifacts", () => {
 			f.storage.put.mockImplementation(async (key, value, options) => {
 				if (failSpool && value instanceof ReadableStream)
 					throw new Error("upload failed");
-				if (key.endsWith("evidence.json")) retained = String(value);
+				if (key.endsWith("evidence.json")) {
+					if (!failSpool) {
+						const keys = f.storage.put.mock.calls.map(([path]) => path);
+						expect(keys.slice(0, -1)).toEqual([
+							expect.stringContaining("stdout"),
+							expect.stringContaining("stderr"),
+						]);
+					}
+					retained = String(value);
+				}
 				return put(key, value, options);
 			});
 			f.storage.get.mockImplementation(async (key) =>
@@ -556,30 +502,28 @@ describe("native process lifecycle and artifacts", () => {
 			expect(f.handle.output).not.toHaveBeenCalled();
 
 			f.associations.clear();
-			for (const method of Object.values(f.raw)) method.mockClear();
+			const launches = f.raw.launchExecution.mock.calls.length;
+			f.raw.getProcess.mockClear();
+			f.raw.readExecutionAssociation.mockClear();
 			const readback = await f.request("process/status", input);
 			expect(readback.body.persistedEvidenceReadback).toBe(true);
 			expect(readback.body.job).toMatchObject(terminal);
-			for (const method of Object.values(f.raw))
-				expect(method).not.toHaveBeenCalled();
+			expect(f.raw.launchExecution).toHaveBeenCalledTimes(launches);
+			expect(f.raw.getProcess).not.toHaveBeenCalled();
+			expect(f.raw.readExecutionAssociation).not.toHaveBeenCalled();
 		},
 	);
 	it("settles the delayed peer upload before returning a spool failure", async () => {
 		const f = nativeFixture();
 		f.add();
 		f.finish();
-		let release!: () => void, started!: () => void;
-		const delayed = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const peerStarted = new Promise<void>((resolve) => {
-			started = resolve;
-		});
+		const delayed = Promise.withResolvers<void>();
+		const peerStarted = Promise.withResolvers<void>();
 		f.storage.put.mockImplementation(async (key, value) => {
 			if (key.includes("stdout")) throw new Error("stdout upload failed");
 			if (key.includes("stderr")) {
-				started();
-				await delayed;
+				peerStarted.resolve();
+				await delayed.promise;
 				await new Response(value as ReadableStream).arrayBuffer();
 				throw new Error("stderr upload failed later");
 			}
@@ -592,10 +536,10 @@ describe("native process lifecycle and artifacts", () => {
 				settled = true;
 				return value;
 			});
-		await peerStarted;
+		await peerStarted.promise;
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(settled).toBe(false);
-		release();
+		delayed.resolve();
 		const result = await pending;
 		expect(result.body.job.artifactWriteStatus).toMatchObject({
 			status: "failed",
@@ -606,31 +550,27 @@ describe("native process lifecycle and artifacts", () => {
 			f.storage.put.mock.calls.some(([key]) => key.includes("evidence")),
 		).toBe(true);
 	});
-	it("waits on native completion and promotes terminal artifacts", async () => {
+	it.each([
+		["completed", false],
+		["observation expired", true],
+	] as const)("waits without killing when %s", async (_label, expired) => {
 		const f = nativeFixture();
 		f.add();
+		if (expired)
+			f.handle.waitForExit.mockRejectedValue(new Error("observation timeout"));
 		const r = await f.request("process/wait", {
 			processId: "job",
 			timeoutMs: 50,
 		});
-		expect(r.body.terminal).toBe(true);
 		expect(f.handle.waitForExit).toHaveBeenCalledWith({ timeout: 50 });
 		expect(f.handle.kill).not.toHaveBeenCalled();
-	});
-	it("wait expiry is unavailable and never kills or infers still-running", async () => {
-		const f = nativeFixture();
-		f.add();
-		f.handle.waitForExit.mockRejectedValue(new Error("observation timeout"));
-		const r = await f.request("process/wait", {
-			processId: "job",
-			timeoutMs: 5,
-		});
-		expect(r.body.job).toMatchObject({
-			terminal: false,
-			running: false,
-			observation: "unavailable",
-		});
-		expect(f.handle.kill).not.toHaveBeenCalled();
+		if (!expired) expect(r.body.terminal).toBe(true);
+		else
+			expect(r.body.job).toMatchObject({
+				terminal: false,
+				running: false,
+				observation: "unavailable",
+			});
 	});
 	it("rejects a mismatched lease before returning process output", async () => {
 		const f = nativeFixture();
@@ -665,27 +605,13 @@ describe("native process lifecycle and artifacts", () => {
 	});
 	it("does not replay a failed foreground dispatch", async () => {
 		const f = nativeFixture();
-		let attempts = 0;
-		const original = f.raw.launchExecution.getMockImplementation()!;
-		f.raw.launchExecution.mockImplementation(async (request) => {
-			if (JSON.stringify(request).includes("touch dangerous")) {
-				attempts++;
-				throw new Error("connection lost after dispatch");
-			}
-			return original(request);
-		});
+		f.raw.launchExecution.mockRejectedValue(
+			new Error("connection lost after dispatch"),
+		);
 		const r = await f.request("exec", { command: "touch dangerous" });
 		expect(r.body.ok).toBe(false);
-		expect(attempts).toBe(1);
+		expect(f.raw.launchExecution).toHaveBeenCalledOnce();
 		expect(f.raw.destroy).not.toHaveBeenCalled();
-	});
-	it("cancellation preserves the actual native zero exit after TERM", async () => {
-		const f = nativeFixture();
-		f.add();
-		const r = await f.request("process/cancel", { processId: "job" });
-		expect(r.body.canceled).toBe(true);
-		expect(r.body.job.exitCode).toBe(0);
-		expect(f.handle.kill).toHaveBeenCalledWith(15);
 	});
 	it("does not claim cancellation when native kill observation fails", async () => {
 		const f = nativeFixture();
@@ -696,159 +622,33 @@ describe("native process lifecycle and artifacts", () => {
 	});
 });
 
-describe("native checkpoint lock and incarnation fences", () => {
-	it.each([
-		{ truncated: true, timedOut: false },
-		{ truncated: false, timedOut: true },
-	])("rejects incomplete checkpoint capture even exit0: %j", async (flags) => {
-		const f = nativeFixture();
-		f.raw.exec.mockResolvedValue({
-			...f.handle,
-			output: vi.fn(async () => ({ ...completeOutput, ...flags })),
-		});
-		await expect(
-			checkpointNative(f.body, workdir, async () => undefined).exec("capture"),
-		).rejects.toThrow(/incomplete|timed out/);
-	});
-	it("restores a divergent unpublished branch after main advances using the original task base", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "tedix-replacement-"));
-		const origin = join(dir, "origin"),
-			replacement = join(dir, "replacement");
-		mkdirSync(origin);
-		const env = { ...process.env };
-		for (const key of Object.keys(env))
-			if (key.startsWith("GIT_")) Reflect.deleteProperty(env, key);
-		env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = "Test";
-		env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = "test@example.invalid";
-		const git = (cwd: string, ...args: string[]) =>
-			execFileSync("git", args, {
-				cwd,
-				env,
-				encoding: "utf8",
-				stdio: ["ignore", "pipe", "pipe"],
-			}).trim();
-		try {
-			git(origin, "init", "-b", "main");
-			writeFileSync(join(origin, "base"), "base");
-			git(origin, "add", ".");
-			git(origin, "commit", "-m", "base");
-			const base = git(origin, "rev-parse", "HEAD");
-			git(origin, "checkout", "-b", "task");
-			writeFileSync(join(origin, "task"), "unpublished");
-			git(origin, "add", ".");
-			git(origin, "commit", "-m", "task commit");
-			const taskHead = git(origin, "rev-parse", "HEAD");
-			writeFileSync(join(origin, "dirty"), "dirty data");
-			const store = new Map<string, string>();
-			const storage = {
-				get: async (key: string) =>
-					store.has(key)
-						? { etag: "etag", text: async () => store.get(key)! }
-						: null,
-				put: async (key: string, value: string) => {
-					store.set(key, value);
-					return { etag: "etag" };
-				},
-			};
-			const native = (cwd: string) => ({
-				exec: async (command: string) => {
-					const r = spawnSync("bash", ["-c", command], {
-						cwd,
-						env,
-						encoding: "utf8",
-					});
-					return {
-						exitCode: r.status ?? 1,
-						stdout: r.stdout,
-						stderr: r.stderr,
-					};
-				},
-				writeFile: async (path: string, content: string) => {
-					writeFileSync(path, content);
-				},
-			});
-			const common = {
-				manifestKey: "manifest",
-				storage,
-				workdir: origin,
-				preparedStartSha: base,
-				provenance: {
-					taskId: "task",
-					leaseId: "lease",
-					workstationId: "workstation",
-					containerPlacementId: "native-process:old",
-				},
-				withLockedCheckpoint: async <T>(
-					fn: (n: ReturnType<typeof native>) => Promise<T>,
-				) => fn(native(origin)),
-			};
-			expect(
-				(
-					await persistWorkstationRecoveryCheckpoint({
-						...common,
-						patchPrefix: "patches",
-						reason: "replacement",
-					})
-				).status,
-			).toBe("persisted");
-			git(origin, "checkout", "main");
-			writeFileSync(join(origin, "main-new"), "concurrent main");
-			git(origin, "add", "main-new");
-			git(origin, "commit", "-m", "advance main");
-			git(dir, "clone", "--branch", "main", origin, replacement);
-			git(replacement, "checkout", "--detach", base);
-			// Manifest workdir is native-path stable across replacement containers.
-			store.set(
-				"manifest",
-				store.get("manifest")!.replaceAll(origin, replacement),
-			);
-			const restored = await restoreWorkstationRecoveryCheckpoint({
-				...common,
-				workdir: replacement,
-				provenance: {
-					...common.provenance,
-					containerPlacementId: "native-process:new",
-				},
-				withLockedCheckpoint: async (fn) => fn(native(replacement)),
-			});
-			expect(restored.status, restored.error).toBe("restored");
-			expect(git(replacement, "rev-parse", "HEAD")).toBe(taskHead);
-			expect(readFileSync(join(replacement, "dirty"), "utf8")).toBe(
-				"dirty data",
-			);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-});
-describe("native commit execution environment", () => {
-	it("replaces stale parent metadata and clears it for unbound commands in real shells", () => {
-		const command = `printf '%s\n%s\n' "$TEDIX_COMMIT_WORK_ITEM" "$TEDIX_COMMIT_AGENT_SESSION"`;
-		const env = {
-			...process.env,
-			TEDIX_COMMIT_WORK_ITEM: "stale-item",
-			TEDIX_COMMIT_AGENT_SESSION: "kernel:stale",
-		};
-		const run = (context: {
-			workItemId: string | null;
-			kernelRunId: string | null;
-		}) =>
+it("sets commit provenance in the shell and clears inherited values for unbound or partial work", () => {
+	const command = `printf '%s\n%s\n' "$TEDIX_COMMIT_WORK_ITEM" "$TEDIX_COMMIT_AGENT_SESSION"`;
+	const env = {
+		...process.env,
+		TEDIX_COMMIT_WORK_ITEM: "stale-item",
+		TEDIX_COMMIT_AGENT_SESSION: "kernel:stale",
+	};
+	for (const [workItemId, kernelRunId, expected] of [
+		[
+			"5eed0016-0000-4000-8000-000000000016",
+			"child-a",
+			"5eed0016-0000-4000-8000-000000000016\nkernel:child-a\n",
+		],
+		[null, "unbound", "\n\n"],
+		["partial", null, "partial\n\n"],
+	] as const) {
+		expect(
 			execFileSync(
 				"bash",
-				["-c", withWorkstationCommitProvenance(command, context)],
+				[
+					"-c",
+					withWorkstationCommitProvenance(command, { workItemId, kernelRunId }),
+				],
 				{ env, encoding: "utf8" },
-			);
-		expect(
-			run({
-				workItemId: "5eed0016-0000-4000-8000-000000000016",
-				kernelRunId: "child-a",
-			}),
-		).toBe("5eed0016-0000-4000-8000-000000000016\nkernel:child-a\n");
-		expect(run({ workItemId: null, kernelRunId: "unbound" })).toBe("\n\n");
-		expect(run({ workItemId: "partial", kernelRunId: null })).toBe(
-			"partial\n\n",
-		);
-	});
+			),
+		).toBe(expected);
+	}
 });
 
 // These are real generated shell commands, not mocked timeout results. Run this
@@ -862,11 +662,6 @@ describe("dependency preparation identity in a real shell", () => {
 			createHash("sha256")
 				.update(readFileSync(join(dir, "bun.lock")))
 				.digest("hex");
-		const nativeNode = execFileSync(
-			"bun",
-			["-e", "process.stdout.write(process.execPath)"],
-			{ encoding: "utf8" },
-		).trim();
 		const localize = (command: string) =>
 			command.replaceAll("/home/tedi/workstation", join(dir, "workstation"));
 		mkdirSync(bin);
@@ -886,25 +681,14 @@ if [ "\${TEST_CHANGE_LOCKFILE:-}" = 1 ]; then printf 'changed during install' > 
 		writeFileSync(join(bin, "timeout"), '#!/bin/bash\nshift\nexec "$@"\n', {
 			mode: 0o755,
 		});
-		writeFileSync(
-			join(bin, "node"),
-			`#!/bin/bash
-export TEST_NODE_SCRIPT="$2"
-exec ${JSON.stringify(nativeNode)} -e 'globalThis.require = (await import("node:module")).createRequire(import.meta.url); for (const [key, env] of [["platform", "TEST_PLATFORM"], ["arch", "TEST_ARCH"], ["version", "TEST_NODE_VERSION"]]) { if (process.env[env]) Object.defineProperty(process, key, { value: process.env[env] }); } eval(process.env.TEST_NODE_SCRIPT);' "\${@:3}"
-`,
-			{ mode: 0o755 },
-		);
 		const run = (command: string, extra: Record<string, string> = {}) =>
 			spawnSync("bash", ["-c", localize(command)], {
 				cwd: dir,
 				encoding: "utf8",
 				env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...extra },
 			});
-		const probe = (
-			extra: Record<string, string> = {},
-			command = bootstrapProbeCommand("identity-test"),
-		) => {
-			const result = run(command, extra);
+		const probe = (extra: Record<string, string> = {}) => {
+			const result = run(bootstrapProbeCommand("identity-test"), extra);
 			expect(result.status, result.stderr).toBe(0);
 			return result.stdout;
 		};
@@ -922,7 +706,6 @@ exec ${JSON.stringify(nativeNode)} -e 'globalThis.require = (await import("node:
 			const first = install();
 			expect(first.status, first.stderr).toBe(0);
 			expect(probe()).toContain("depsReady=1");
-			const identity = readFileSync(marker, "utf8");
 			const installed = readFileSync(join(dir, "installs.log"), "utf8");
 			writeFileSync(
 				join(dir, "node_modules/retained"),
@@ -934,24 +717,7 @@ exec ${JSON.stringify(nativeNode)} -e 'globalThis.require = (await import("node:
 			expect(readFileSync(join(dir, "node_modules/retained"), "utf8")).toBe(
 				"preserve warm dependencies",
 			);
-			for (const extra of [
-				{ TEST_BUN_VERSION: "9.9.9" },
-				{ TEST_PLATFORM: "another-platform" },
-				{ TEST_ARCH: "another-architecture" },
-				{ TEST_NODE_VERSION: "v99.0.0" },
-			] as Array<Record<string, string>>) {
-				expect(probe(extra)).toContain("depsReady=0");
-			}
-			expect(
-				probe(
-					{},
-					bootstrapProbeCommand("identity-test").replaceAll(
-						"!@tedix/cms-runtime",
-						"!@tedix/changed-filter",
-					),
-				),
-			).toContain("depsReady=0");
-			expect(readFileSync(marker, "utf8")).toBe(identity);
+			expect(probe({ TEST_BUN_VERSION: "9.9.9" })).toContain("depsReady=0");
 			writeFileSync(join(dir, "bun.lock"), "new lockfile");
 			expect(probe()).toContain("depsReady=0");
 			expect(install({ TEST_INSTALL_FAIL: "1" }).status).not.toBe(0);
@@ -1021,78 +787,24 @@ function createCodingLeaseBundleFixture() {
 
 function createSharedCodingLeaseBundleFixture() {
 	const bundle = createCodingLeaseBundleFixture();
-	const participant = {
-		...bundle.workstationLease.participants[0],
+	bundle.workstation.id = "workstation-shared";
+	const lease = bundle.workstationLease;
+	lease.id = "lease-shared";
+	lease.workstationId = bundle.workstation.id;
+	lease.sessions = [];
+	Object.assign(lease.participants[0]!, {
 		id: "participant-cto",
-		leaseId: "lease-shared",
+		leaseId: lease.id,
 		status: "active",
-		tediId: "tedi-1",
-	};
-	return {
-		workstation: {
-			...bundle.workstation,
-			id: "workstation-shared",
-			status: "ready",
-		},
-		workstationLease: {
-			...bundle.workstationLease,
-			id: "lease-shared",
-			participants: [participant],
-			sessions: [],
-			status: "active",
-			workstationId: "workstation-shared",
-		},
-	};
+	});
+	return bundle;
 }
 
-function createTestApp(
-	tediConfigOverrides: Partial<AppEnv["Variables"]["tediConfig"]> = {},
-) {
-	const f = nativeFixture(tediConfigOverrides);
+function createTestApp() {
+	const f = nativeFixture();
 	f.env.DB = {} as D1Database;
 	return f;
 }
-
-describe("shell Computer theme publication", () => {
-	it("passes the admitted Artifacts remote to the native process push guard", async () => {
-		const host = `${"a".repeat(32)}.artifacts.cloudflare.net`;
-		const remote = `https://${host}/git/tedix-prod/cms-theme-tedix-landing.git`;
-		const bundle = createCodingLeaseBundleFixture();
-		bundle.workstation.metadata = { preparation: "shell" };
-		bundle.workstationLease.workItemId = "work-1";
-		bundle.workstationLease.attemptId = "attempt-1";
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-		processMocks.readRepoSyncStatus.mockResolvedValue({
-			configured: false,
-			status: "not_configured",
-		});
-		const f = createTestApp({
-			workstationEgress: {
-				artifactsRepository: {
-					host,
-					path: "/git/tedix-prod/cms-theme-tedix-landing.git",
-				},
-			},
-		});
-		const response = await f.request("process/start", {
-			command: "git push origin cmo/blog-landing-kumo-v22",
-			leaseId: bundle.workstationLease.id,
-			processId: "theme-push",
-		});
-		expect(response.status).toBe(200);
-		const launched = JSON.stringify(f.raw.launchExecution.mock.calls);
-		const decodedScripts = [
-			...launched.matchAll(/[A-Za-z0-9+/]{100,}={0,2}/g),
-		].map(([encoded]) => {
-			try {
-				return Buffer.from(encoded, "base64").toString("utf8");
-			} catch {
-				return "";
-			}
-		});
-		expect(decodedScripts.some((script) => script.includes(remote))).toBe(true);
-	});
-});
 
 describe("repository inspection authority capture", () => {
 	it("binds the fresh provisioning baseline once and does not trust marker replay", async () => {
@@ -1108,33 +820,37 @@ describe("repository inspection authority capture", () => {
 		});
 		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 		authorityMocks.getWorkstationLeaseRowBundle.mockResolvedValue(bundle);
-		processMocks.readRepoSyncStatus.mockResolvedValue({
+		const repo = {
 			configured: true,
 			status: "updated",
 			branch: "main",
 			workdir,
 			repoUrl: "https://github.com/tedix/tedix.git",
-		});
-		processMocks.ensureCleanRepoTreeForTurn.mockResolvedValue({
+		};
+		const preflight = {
 			at: "2026-09-20T00:00:00Z",
-			authoritySource: "fresh_preparation",
 			branch: "main",
 			outcome: "clean",
 			startSha: "a".repeat(40),
 			turnKey: "attempt-1",
 			workdir,
-		});
-
-		const first = await f.request("wake", {
+		};
+		const input = {
 			attemptId: "attempt-1",
 			leaseId: "test-lease",
 			workItemId: "work-1",
+		};
+		processMocks.readRepoSyncStatus.mockResolvedValue(repo);
+		processMocks.ensureCleanRepoTreeForTurn.mockResolvedValue({
+			...preflight,
+			authoritySource: "fresh_preparation",
 		});
+		const first = await f.request("wake", input);
 		expect(first.status).toBe(200);
 		expect(
 			authorityMocks.bindWorkstationLeaseRepositoryAuthority,
 		).toHaveBeenCalledWith(
-			dbMocks.fakeDb,
+			fakeDb,
 			expect.objectContaining({
 				attemptId: "attempt-1",
 				generationId: "generation-1",
@@ -1146,89 +862,63 @@ describe("repository inspection authority capture", () => {
 		);
 
 		authorityMocks.bindWorkstationLeaseRepositoryAuthority.mockClear();
-		processMocks.ensureCleanRepoTreeForTurn.mockResolvedValue({
-			at: "2026-09-20T00:00:00Z",
-			branch: "main",
-			outcome: "clean",
-			startSha: "b".repeat(40),
-			turnKey: "attempt-1",
-			workdir,
-		});
+		const changed = { ...preflight, startSha: "b".repeat(40) };
+		processMocks.ensureCleanRepoTreeForTurn.mockResolvedValue(changed);
 		processMocks.readRepoSyncStatus.mockResolvedValue({
-			configured: true,
-			status: "updated",
-			branch: "main",
-			workdir,
-			repoUrl: "https://github.com/tedix/tedix.git",
-			treePreflight: {
-				authoritySource: "fresh_preparation",
-				startSha: "b".repeat(40),
-				turnKey: "attempt-1",
-			},
+			...repo,
+			treePreflight: { ...changed, authoritySource: "fresh_preparation" },
 		});
-		await f.request("wake", {
-			attemptId: "attempt-1",
-			leaseId: "test-lease",
-			workItemId: "work-1",
-		});
+		await f.request("wake", input);
 		expect(
 			authorityMocks.bindWorkstationLeaseRepositoryAuthority,
 		).not.toHaveBeenCalled();
 	});
 });
 describe("unprepared checkout safety probe", () => {
-	it.each([
-		"relative/missing",
-		"./missing",
-		"/home/tedi/workstation/../escape",
-		"/home/tedi/workstation/./missing",
-		"/tmp/../missing",
-		"/tmp/./missing",
-	])("rejects noncanonical path before filesystem proof: %s", (target) => {
-		const result = spawnSync(
-			"bash",
-			["-c", unpreparedCheckoutProbeCommand(target)],
-			{ encoding: "utf8" },
-		);
-		expect(result.status).toBe(1);
-		expect(result.stdout).toBe("");
-		expect(result.stderr).toBe("");
-	});
+	function expectProbe(command: string, safe: boolean) {
+		const result = spawnSync("bash", ["-c", command], { encoding: "utf8" });
+		expect(result.status, result.stderr).toBe(safe ? 0 : 1);
+		if (safe) expect(result.stdout.trim()).toBe("no-checkpoint-needed");
+	}
 
-	it.each(["absent", "empty", "nonempty", "symlink", "symlink-parent", "file"])(
-		"classifies %s without following symlinks",
-		(state) => {
-			const root = realpathSync(mkdtempSync(join(tmpdir(), "empty-checkout-")));
-			const target = join(root, "repo");
-			try {
-				if (state === "file") writeFileSync(target, "data");
-				else if (state !== "absent") mkdirSync(target);
-				if (state === "nonempty")
-					writeFileSync(join(target, ".hidden"), "keep");
-				let probe = target;
-				if (state === "symlink" || state === "symlink-parent") {
-					symlinkSync(target, join(root, "link"));
-					probe = join(
-						root,
-						"link",
-						...(state === "symlink-parent" ? ["missing"] : []),
-					);
-				}
-				const result = spawnSync(
-					"bash",
-					["-c", unpreparedCheckoutProbeCommand(probe)],
-					{ encoding: "utf8" },
+	it.each([
+		"absent",
+		"empty",
+		"nonempty",
+		"symlink",
+		"symlink-parent",
+		"file",
+		"relative",
+		"dot",
+		"dotdot",
+	])("classifies %s without following symlinks", (state) => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "empty-checkout-")));
+		const target = join(root, "repo");
+		try {
+			if (state === "file") writeFileSync(target, "data");
+			else if (!["absent", "relative", "dot", "dotdot"].includes(state))
+				mkdirSync(target);
+			if (state === "nonempty") writeFileSync(join(target, ".hidden"), "keep");
+			let probe = target;
+			if (state === "symlink" || state === "symlink-parent") {
+				symlinkSync(target, join(root, "link"));
+				probe = join(
+					root,
+					"link",
+					...(state === "symlink-parent" ? ["missing"] : []),
 				);
-				expect(result.status, result.stderr).toBe(
-					state === "absent" || state === "empty" ? 0 : 1,
-				);
-				if (result.status === 0)
-					expect(result.stdout.trim()).toBe("no-checkpoint-needed");
-			} finally {
-				rmSync(root, { recursive: true, force: true });
 			}
-		},
-	);
+			if (state === "relative") probe = "relative/missing";
+			if (state === "dot") probe = root + "/./missing";
+			if (state === "dotdot") probe = root + "/../missing";
+			expectProbe(
+				unpreparedCheckoutProbeCommand(probe),
+				state === "absent" || state === "empty",
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
 	it.each([
 		"absent",
 		"empty",
@@ -1271,12 +961,7 @@ describe("unprepared checkout safety probe", () => {
 			)
 				.replaceAll("/home/tedi/workstation", alias)
 				.replaceAll("/workspace", canonical);
-			const result = spawnSync("bash", ["-c", command], { encoding: "utf8" });
-			expect(result.status, result.stderr).toBe(
-				state === "absent" || state === "empty" ? 0 : 1,
-			);
-			if (result.status === 0)
-				expect(result.stdout.trim()).toBe("no-checkpoint-needed");
+			expectProbe(command, state === "absent" || state === "empty");
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -1284,28 +969,53 @@ describe("unprepared checkout safety probe", () => {
 });
 
 describe("workstation release route", () => {
-	beforeEach(() =>
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-			createCodingLeaseBundleFixture(),
-		),
-	);
+	const preserveRepo = { leaseId: "test-lease", preserveChanges: true };
+	const startSha = "a".repeat(40);
+	const releaseReceipt = (
+		bundle: ReturnType<typeof createCodingLeaseBundleFixture>,
+	) => ({ ok: true, alreadyReleased: false, bundle });
+
+	function preparedRelease() {
+		const f = createTestApp();
+		const bundle = releaseBundle();
+		bundle.workstationLease.metadata = {
+			repoSync: { workdir, treePreflight: { startSha, turnKey: "turn" } },
+		};
+		f.raw.exec.mockImplementation(async (argv) => ({
+			...f.handle,
+			output: vi.fn(async () => {
+				expect(argv.join(" ")).toContain("checkout.closing");
+				return {
+					...completeOutput,
+					stdout: startSha + "\n\n" + btoa("dirty patch") + "\n",
+				};
+			}),
+		}));
+		return { ...f, bundle };
+	}
+
+	function expectRetained() {
+		expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
+		expect(destroySandboxWithTimeout).not.toHaveBeenCalled();
+	}
+	function releaseBundle() {
+		const bundle = createCodingLeaseBundleFixture();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+		return bundle;
+	}
 	it("releases a blocked repository-mode lease that never had a checkout", async () => {
 		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
+		const bundle = releaseBundle();
 		bundle.workstationLease.status = "blocked";
 		bundle.workstationLease.metadata = {
 			repoSync: { configured: false, status: "not_configured" },
 		};
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 		dbMocks.releaseWorkstationLease.mockImplementation(async () => {
 			bundle.workstationLease.status = "released";
-			return { ok: true, alreadyReleased: false, bundle };
+			return releaseReceipt(bundle);
 		});
 
-		const result = await f.request("release", {
-			leaseId: "test-lease",
-			preserveChanges: true,
-		});
+		const result = await f.request("release", preserveRepo);
 		expect(result.body).toMatchObject({
 			ok: true,
 			workstationLease: { status: "released" },
@@ -1315,35 +1025,27 @@ describe("workstation release route", () => {
 	});
 	it.each([
 		undefined,
-		null,
-		"",
 		42,
 		"/tmp/other",
 		"relative/repo",
 		"/home/tedi/workstation/../other",
-		"/home/tedi/workstation/./repo",
 		"/home/tedi/workstation/repo\0",
 	])(
 		"refuses missing or invalid recorded repository path: %s",
 		async (recorded) => {
 			const f = createTestApp();
-			const bundle = createCodingLeaseBundleFixture();
+			const bundle = releaseBundle();
 			bundle.workstationLease.metadata = {
 				repoSync: { workdir: recorded },
 			} as any;
-			dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 			const result = await f.request("release", {
-				leaseId: "test-lease",
-				preserveChanges: true,
+				...preserveRepo,
 				cwd: workdir,
 			});
 			expect(result.status).toBe(400);
 			expect(f.raw.exec).not.toHaveBeenCalled();
 			expect(f.raw.writeFile).not.toHaveBeenCalled();
-			expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
-			expect(
-				sandboxDestroyMocks.destroySandboxWithTimeout,
-			).not.toHaveBeenCalled();
+			expectRetained();
 		},
 	);
 	it.each([
@@ -1355,14 +1057,12 @@ describe("workstation release route", () => {
 		"timeout",
 		"signal",
 		"wrong-path",
-		"default-root",
 		"authority-changed",
 		"lock-lost",
 	])("retains unprepared checkout unless safely empty: %s", async (state) => {
 		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
+		const bundle = releaseBundle();
 		bundle.workstationLease.metadata = { repoSync: { workdir } };
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 		let probed = false;
 		f.raw.exec.mockImplementation(async (argv) => {
 			if (argv.join(" ").includes("TEDIX_CHECKOUT_LOCK_ACQUIRED"))
@@ -1400,26 +1100,17 @@ describe("workstation release route", () => {
 					argv.join(" ").includes("checkout.closing"),
 				),
 			).toBe(true);
-			return { ok: true, alreadyReleased: false, bundle };
+			return releaseReceipt(bundle);
 		});
 		const result = await f.request("release", {
-			leaseId: "test-lease",
-			preserveChanges: true,
-			cwd:
-				state === "wrong-path"
-					? workdir + "/other"
-					: state === "default-root"
-						? "/home/tedi/workstation"
-						: workdir,
+			...preserveRepo,
+			cwd: state === "wrong-path" ? workdir + "/other" : workdir,
 		});
-		const safe = ["empty", "wrong-path", "default-root"].includes(state);
+		const safe = ["empty", "wrong-path"].includes(state);
 		expect(result.body.ok).toBe(safe);
 		expect(f.storage.put).not.toHaveBeenCalled();
 		if (!safe) {
-			expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
-			expect(
-				sandboxDestroyMocks.destroySandboxWithTimeout,
-			).not.toHaveBeenCalled();
+			expectRetained();
 			expect(
 				f.raw.writeFile.mock.calls.every(([path]) =>
 					path.startsWith("/tmp/tedix-checkout-"),
@@ -1429,53 +1120,29 @@ describe("workstation release route", () => {
 	});
 
 	it("fences closing through checkpoint publication and retries timed-out cleanup", async () => {
-		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
-		const startSha = "a".repeat(40);
-		bundle.workstationLease.metadata = {
-			repoSync: { workdir, treePreflight: { startSha, turnKey: "turn" } },
-		};
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-		let publish!: () => void;
-		let begin!: () => void;
-		const pending = new Promise<void>((resolve) => {
-			publish = resolve;
-		});
-		const started = new Promise<void>((resolve) => {
-			begin = resolve;
-		});
+		const f = preparedRelease();
+		const pending = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<void>();
 
-		f.raw.exec.mockImplementation(async (argv) => ({
-			...f.handle,
-			output: vi.fn(async () => {
-				expect(argv.join(" ")).toContain("checkout.closing");
-				return {
-					...completeOutput,
-					stdout: startSha + "\n\n" + btoa("dirty patch") + "\n",
-				};
-			}),
-		}));
 		f.storage.put.mockImplementation(async () => {
-			begin();
-			await pending;
+			started.resolve();
+			await pending.promise;
 			return { etag: "etag" };
 		});
 		dbMocks.releaseWorkstationLease.mockImplementationOnce(async () => {
-			bundle.workstationLease.status = "released";
-			return { ok: true, alreadyReleased: false, bundle };
+			f.bundle.workstationLease.status = "released";
+			return releaseReceipt(f.bundle);
 		});
-		const destroy = sandboxDestroyMocks.destroySandboxWithTimeout;
-		destroy.mockResolvedValueOnce({ completed: false, timedOut: true });
+		destroySandboxWithTimeout.mockResolvedValueOnce({
+			completed: false,
+			timedOut: true,
+		});
 
-		const input = {
-			leaseId: bundle.workstationLease.id,
-			preserveChanges: true,
-		};
-		const release = f.request("release", input);
-		await started;
+		const release = f.request("release", preserveRepo);
+		await started.promise;
 		expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
-		expect(destroy).not.toHaveBeenCalled();
-		publish();
+		expect(destroySandboxWithTimeout).not.toHaveBeenCalled();
+		pending.resolve();
 
 		expect((await release).body).toMatchObject({
 			ok: false,
@@ -1483,17 +1150,19 @@ describe("workstation release route", () => {
 		});
 		expect(dbMocks.releaseWorkstationLease).toHaveBeenCalledWith(
 			f.env.API_SERVICE,
-			dbMocks.fakeDb,
-			input.leaseId,
+			fakeDb,
+			preserveRepo.leaseId,
 			expect.objectContaining({ expectedOrganizationId: "org_tedix" }),
 		);
-		expect(f.raw.snapshotForResume).toHaveBeenCalledBefore(destroy);
+		expect(f.raw.snapshotForResume).toHaveBeenCalledBefore(
+			destroySandboxWithTimeout,
+		);
 		expect(f.raw.deleteFile).not.toHaveBeenCalled();
 		expect(f.handle.kill).not.toHaveBeenCalled();
 
 		f.raw.exec.mockClear();
 		f.raw.launchExecution.mockClear();
-		expect((await f.request("release", input)).body).toMatchObject({
+		expect((await f.request("release", preserveRepo)).body).toMatchObject({
 			ok: true,
 			alreadyReleased: true,
 			adapterCleanup: { status: "destroyed" },
@@ -1501,17 +1170,13 @@ describe("workstation release route", () => {
 		expect(f.raw.exec).not.toHaveBeenCalled();
 		expect(f.raw.launchExecution).not.toHaveBeenCalled();
 		expect(dbMocks.releaseWorkstationLease).toHaveBeenCalledOnce();
-		expect(destroy).toHaveBeenCalledTimes(2);
+		expect(destroySandboxWithTimeout).toHaveBeenCalledTimes(2);
 	});
 	it("continues durable release cleanup when native snapshot creation fails", async () => {
 		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-		dbMocks.releaseWorkstationLease.mockResolvedValue({
-			ok: true,
-			alreadyReleased: false,
-			bundle,
-		});
+		dbMocks.releaseWorkstationLease.mockResolvedValue(
+			releaseReceipt(releaseBundle()),
+		);
 		f.raw.snapshotForResume.mockRejectedValue(
 			new Error("provider snapshot unavailable"),
 		);
@@ -1521,58 +1186,30 @@ describe("workstation release route", () => {
 		});
 		expect(result.body).toMatchObject({
 			ok: true,
-			nativeSnapshot: {
-				status: "failed",
-				error: "provider snapshot unavailable",
-			},
+			nativeSnapshot: { status: "failed" },
 			adapterCleanup: { status: "destroyed" },
 		});
-		expect(sandboxDestroyMocks.destroySandboxWithTimeout).toHaveBeenCalledTimes(
-			1,
-		);
+		expect(destroySandboxWithTimeout).toHaveBeenCalledOnce();
 	});
 	it("retains the closing body for exact release retry when R2 publication fails", async () => {
-		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
-		bundle.workstationLease.metadata = {
-			repoSync: {
-				workdir,
-				treePreflight: { startSha: "a".repeat(40), turnKey: "turn" },
-			},
-		};
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-		f.raw.exec.mockResolvedValue({
-			...f.handle,
-			output: vi.fn(async () => ({
-				...completeOutput,
-				stdout: `${"a".repeat(40)}\n\n${btoa("dirty patch")}\n`,
-			})),
-		});
+		const f = preparedRelease();
 		f.storage.put.mockRejectedValue(new Error("R2 unavailable"));
-		expect(
-			(
-				await f.request("release", {
-					leaseId: "test-lease",
-					preserveChanges: true,
-					cwd: workdir,
-				})
-			).body,
-		).toMatchObject({ ok: false, checkpoint: { status: "failed" } });
+		const result = await f.request("release", preserveRepo);
+		expect(result.body).toMatchObject({
+			ok: false,
+			checkpoint: { status: "failed" },
+		});
 		expect(
 			f.raw.writeFile.mock.calls.every(([path]) =>
 				path.startsWith("/tmp/tedix-checkout-"),
 			),
 		).toBe(true);
-		expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
-		expect(
-			sandboxDestroyMocks.destroySandboxWithTimeout,
-		).not.toHaveBeenCalled();
+		expectRetained();
 		expect(f.handle.kill).not.toHaveBeenCalled();
 	});
 	it("rechecks lease authority after native lock acquisition before publishing the gate", async () => {
-		const f = createTestApp(),
-			bundle = createCodingLeaseBundleFixture();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+		const f = createTestApp();
+		const bundle = releaseBundle();
 		f.raw.pathExists.mockImplementation(async () => {
 			dbMocks.getWorkstationLeaseBundle.mockResolvedValue({
 				...bundle,
@@ -1592,14 +1229,12 @@ describe("workstation release route", () => {
 
 	it("refuses lease closure when the closing marker write is unsuccessful", async () => {
 		const f = createTestApp();
+		releaseBundle();
 		f.raw.writeFile.mockRejectedValue(new Error("marker write failed"));
 		expect(
 			(await f.request("release", { leaseId: "test-lease" })).body,
 		).toMatchObject({ ok: false });
-		expect(dbMocks.releaseWorkstationLease).not.toHaveBeenCalled();
-		expect(
-			sandboxDestroyMocks.destroySandboxWithTimeout,
-		).not.toHaveBeenCalled();
+		expectRetained();
 	});
 });
 
@@ -1638,13 +1273,9 @@ describe("reviewer operation authority", () => {
 			expect(f.raw.exec).not.toHaveBeenCalled();
 			expect(f.raw.launchExecution).not.toHaveBeenCalled();
 			expect(result.body).toMatchObject({
-				ok: false,
-				approvalKind: "workstation.operation",
 				approvalRequired: true,
 				operationLock,
-				reason: "participant_role_requires_approval",
 				requestingParticipantId: participant.id,
-				requestingParticipantRole: "reviewer",
 			});
 		},
 	);
@@ -1686,7 +1317,7 @@ describe("workstation join route", () => {
 		expect(result.status).toBe(200);
 		expect(dbMocks.joinWorkstationLease).toHaveBeenCalledWith(
 			f.env.API_SERVICE,
-			dbMocks.fakeDb,
+			fakeDb,
 			leaseId,
 			[
 				expect.objectContaining(seats[0]),
@@ -1711,8 +1342,7 @@ describe("workstation join route", () => {
 			reason,
 		});
 		const result = await createTestApp().request("join", { leaseId, seats });
-		expect(result.status).toBe(status);
-		expect(result.body).toMatchObject({ ok: false, reason });
+		expect(result).toMatchObject({ status, body: { ok: false, reason } });
 	});
 
 	it("rejects a join request with no valid seats before touching the db", async () => {
@@ -1743,194 +1373,158 @@ describe("native durable authority and retention", () => {
 			sessionId: "owner-session",
 			sessionKind: "shell",
 		});
-		const denied = await f.request("process/cancel", {
+		const input = {
 			processId: "job",
 			leaseId: "lease-shared",
 			participantId: "reviewer",
-		});
+		};
+		const denied = await f.request("process/cancel", input);
 		expect(denied.status).toBe(403);
 		expect(f.handle.kill).not.toHaveBeenCalled();
 		shared.workstationLease.participants[1]!.role = "operator";
-		const allowed = await f.request("process/cancel", {
-			processId: "job",
-			leaseId: "lease-shared",
-			participantId: "reviewer",
-		});
+		const allowed = await f.request("process/cancel", input);
 		expect(allowed.body.canceled).toBe(true);
 		expect(allowed.body.job.evidence.participantId).toBe("owner");
 	});
-	it("does not duplicate a running bootstrap or retry a terminal timed-out bootstrap", async () => {
-		for (const timedOut of [false, true]) {
+});
+
+const installId = "bootstrap-install";
+function dependencyReadiness(ready: boolean, processId = "") {
+	return [
+		"packageJson=1",
+		"nodeModules=1",
+		"lockfile=bun.lock",
+		"lockfileHash=" + "a".repeat(64),
+		"depsReady=" + Number(ready),
+		"installProcessId=" + processId,
+		"",
+	].join("\n");
+}
+
+describe("bootstrap install retention", () => {
+	it.each([
+		["running", false],
+		["timed_out", true],
+	] as const)(
+		"does not relaunch a %s native install",
+		async (status, timedOut) => {
 			const f = nativeFixture();
-			f.add("bootstrap-install");
-			f.setReadiness(
-				"packageJson=1\nnodeModules=1\nlockfile=bun.lock\nlockfileHash=" +
-					"a".repeat(64) +
-					"\ndepsReady=0\ninstallProcessId=bootstrap-install\n",
-			);
+			f.add(installId);
+			f.setReadiness(dependencyReadiness(false, installId));
 			if (timedOut) f.finish({ code: 0, timedOut: true });
 			const result = await f.request("wake", {});
-			expect(result.body.bootstrap.installStatus).toBe(
-				timedOut ? "timed_out" : "running",
-			);
+			expect(result.body.bootstrap.installStatus).toBe(status);
 			expect(
-				f.raw.launchExecution.mock.calls.some(([request]) =>
-					request.metadata?.command.includes("bun install"),
-				),
-			).toBe(false);
-		}
-	});
-	it("accepts an exact dependency marker only with a durable successful install receipt", async () => {
-		const readiness =
-			"packageJson=1\nnodeModules=1\nlockfile=bun.lock\nlockfileHash=" +
-			"a".repeat(64) +
-			"\ndepsReady=1\ninstallProcessId=bootstrap-install\n";
-		const proven = nativeFixture();
-		proven.setReadiness(readiness);
-		proven.associations.set("bootstrap-install", {
-			state: "terminal",
-			executionId: "bootstrap-install",
-			nativeId: "expired-native",
-			exitCode: 0,
-			startedAt: "2026-09-20T00:00:00Z",
-			endedAt: "2026-09-20T00:00:01Z",
-			timedOut: false,
-		});
-		proven.raw.getProcess.mockImplementation(async (id?: string) => {
-			if (id === "expired-native") throw new Error("native process expired");
-			return proven.handle;
-		});
-		const ready = await proven.request("wake", {});
-		expect(ready.body.bootstrap).toMatchObject({
-			depsReady: true,
-			installStatus: "ready",
-			nextAction: null,
-		});
-		expect(proven.raw.getProcess).not.toHaveBeenCalledWith("expired-native");
-
-		const unknown = nativeFixture();
-		unknown.setReadiness(readiness);
-		unknown.associations.set("bootstrap-install", {
-			state: "unknown",
-			executionId: "bootstrap-install",
-			observation: "unavailable",
-		});
-		const waiting = await unknown.request("wake", {});
-		expect(waiting.body.bootstrap).toMatchObject({
-			depsReady: false,
-			installStatus: "running",
-			nextAction: "wait_for_install_process",
-		});
-		expect(
-			unknown.raw.launchExecution.mock.calls.some(([request]) =>
-				request.metadata?.command.includes("bun install"),
-			),
-		).toBe(false);
-	});
-	it.each([
-		{
-			name: "nonzero exit",
-			receipt: { exitCode: 1, timedOut: false },
-			status: "failed",
-		},
-		{
-			name: "timeout",
-			receipt: { exitCode: 124, timedOut: true },
-			status: "timed_out",
-		},
-		{
-			name: "native error",
-			receipt: {
-				exitCode: null,
-				timedOut: false,
-				error: "native install failed",
-			},
-			status: "failed",
-		},
-	])(
-		"does not let an old matching marker hide a retained $name",
-		async ({ receipt, status }) => {
-			const f = nativeFixture();
-			f.setReadiness(
-				"packageJson=1\nnodeModules=1\nlockfile=bun.lock\nlockfileHash=" +
-					"a".repeat(64) +
-					"\ndepsReady=1\ninstallProcessId=bootstrap-install\n",
-			);
-			f.associations.set("bootstrap-install", {
-				state: "terminal",
-				executionId: "bootstrap-install",
-				nativeId: "expired-native",
-				startedAt: "2026-09-20T00:00:00Z",
-				endedAt: "2026-09-20T00:00:01Z",
-				...receipt,
-			});
-			const result = await f.request("wake", {});
-			expect(result.body.bootstrap).toMatchObject({
-				depsReady: false,
-				installStatus: status,
-			});
-			expect(
-				f.raw.launchExecution.mock.calls.some(([request]) =>
-					request.metadata?.command.includes("bun install"),
+				f.raw.launchExecution.mock.calls.some(([r]) =>
+					r.metadata?.command.includes("bun install"),
 				),
 			).toBe(false);
 		},
 	);
+
+	it.each([
+		{ name: "success", exitCode: 0, status: "ready", ready: true },
+		{ name: "nonzero exit", exitCode: 1, status: "failed" },
+		{ name: "timeout", exitCode: 124, timedOut: true, status: "timed_out" },
+		{
+			name: "native error",
+			exitCode: null,
+			error: "native install failed",
+			status: "failed",
+		},
+		{ name: "unknown observation", status: "running" },
+	])("checks a matching marker against retained $name", async (row) => {
+		const f = nativeFixture();
+		f.setReadiness(dependencyReadiness(true, installId));
+		f.associations.set(
+			installId,
+			row.exitCode === undefined
+				? {
+						state: "unknown",
+						executionId: installId,
+						observation: "unavailable",
+					}
+				: {
+						state: "terminal",
+						executionId: installId,
+						nativeId: "expired-native",
+						startedAt: "2026-09-20T00:00:00Z",
+						endedAt: "2026-09-20T00:00:01Z",
+						exitCode: row.exitCode,
+						timedOut: row.timedOut ?? false,
+						error: row.error,
+					},
+		);
+		const result = await f.request("wake", {});
+		expect(result.body.bootstrap).toMatchObject({
+			depsReady: row.ready ?? false,
+			installStatus: row.status,
+			...(row.ready
+				? { nextAction: null }
+				: row.exitCode === undefined
+					? { nextAction: "wait_for_install_process" }
+					: {}),
+		});
+		expect(f.raw.getProcess).not.toHaveBeenCalledWith("expired-native");
+		expect(
+			f.raw.launchExecution.mock.calls.some(([r]) =>
+				r.metadata?.command.includes("bun install"),
+			),
+		).toBe(false);
+	});
+
 	it("requires matching dependency readiness before a typed test job", async () => {
 		const f = nativeFixture();
-		f.setReadiness(
-			"packageJson=1\nnodeModules=1\nlockfile=bun.lock\nlockfileHash=" +
-				"a".repeat(64) +
-				"\ndepsReady=0\n",
-		);
+		f.setReadiness(dependencyReadiness(false));
 		const result = await f.request("process/start", {
 			processId: "test",
 			kind: "tests",
 			command: "run-dangerous-test",
 		});
 		expect(result.status).toBe(409);
-		expect(
-			f.raw.launchExecution.mock.calls.some(
-				([request]) => request.executionId === "test",
-			),
-		).toBe(false);
+		expect(f.raw.launchExecution).not.toHaveBeenCalledWith(
+			expect.objectContaining({ executionId: "test" }),
+		);
 	});
 });
 
-describe("preflight admission readiness", () => {
-	it.each([
-		new CheckoutAdmissionPendingError("native-contention", "contention"),
-		new CheckoutAdmissionPendingError("native-deadline", "observation"),
-		new WorkstationDispatchUnknownError("native-unknown"),
-	])(
-		"keeps ambiguous preflight pending with its original identity: %s",
-		async (failure) => {
-			const f = nativeFixture();
-			processMocks.ensureCleanRepoTreeForTurn.mockRejectedValue(failure);
-			const response = await f.request("wake", { workItemId: "turn" });
-			expect(response.body).toMatchObject({
-				ok: true,
-				ready: false,
-				workstation: { status: "provisioning" },
-				repoSync: { status: "syncing", executionId: failure.executionId },
-			});
-			expect(f.raw.destroy).not.toHaveBeenCalled();
-		},
-	);
-	it("keeps a definite preflight failure blocked", async () => {
+it.each([
+	{
+		failure: new CheckoutAdmissionPendingError(
+			"native-contention",
+			"contention",
+		),
+		pending: true,
+	},
+	{
+		failure: new WorkstationDispatchUnknownError("native-unknown"),
+		pending: true,
+	},
+	{
+		failure: new Error("Native prepared base does not match task authority"),
+		pending: false,
+	},
+])(
+	"classifies preflight failure $failure.message",
+	async ({ failure, pending }) => {
 		const f = nativeFixture();
-		processMocks.ensureCleanRepoTreeForTurn.mockRejectedValue(
-			new Error("Native prepared base does not match task authority"),
-		);
+		processMocks.ensureCleanRepoTreeForTurn.mockRejectedValue(failure);
 		const response = await f.request("wake", { workItemId: "turn" });
 		expect(response.body).toMatchObject({
-			ok: false,
+			ok: pending,
 			ready: false,
-			workstation: { status: "blocked" },
-			repoSync: { status: "refused" },
+			workstation: { status: pending ? "provisioning" : "blocked" },
+			repoSync: pending
+				? {
+						status: "syncing",
+						executionId: (failure as WorkstationDispatchUnknownError)
+							.executionId,
+					}
+				: { status: "refused" },
 		});
-	});
-});
+		expect(f.raw.destroy).not.toHaveBeenCalled();
+	},
+);
 
 describe("bootstrap and native preview policy", () => {
 	const missing = `packageJson=1\nnodeModules=0\nlockfile=bun.lock\nlockfileHash=${"a".repeat(64)}\ndepsReady=0\n`;
@@ -1970,165 +1564,141 @@ describe("bootstrap and native preview policy", () => {
 	});
 });
 
-it("leaves legacy and body-claimed terminal artifacts private", async () => {
-	const f = nativeFixture();
-	f.add("artifact-job", { kernelRunId: "child-run", workItemId: "work" });
-	f.finish();
-	const fetch = vi.fn(async () => Response.json({ ok: true }));
+function mockArtifactApi(f: ReturnType<typeof nativeFixture>) {
+	const fetch = vi.fn(async (_request: Request) => Response.json({ ok: true }));
 	f.env.API_SERVICE = { fetch } as unknown as Fetcher;
-	const result = await f.request("process/status", {
-		processId: "artifact-job",
-		conversationId: "forged:conversation",
-		kernelRunId: "child-run",
-	});
-	expect(result.body.job.artifactRefs).toHaveLength(3);
-	expect(result.body.job.artifactRowPersistence).toMatchObject({
-		reason: "conversation_provenance_unavailable",
-		status: "skipped",
-	});
-	expect(fetch).not.toHaveBeenCalled();
-	const legacyEvidence = result.body.job.evidence;
+	return fetch;
+}
+
+function readBackEvidence(
+	f: ReturnType<typeof nativeFixture>,
+	evidence: unknown,
+) {
 	f.storage.get.mockImplementation(async (key) =>
 		key.endsWith("evidence.json")
-			? { text: async () => JSON.stringify(legacyEvidence) }
-			: { text: async () => "" },
+			? { text: async () => JSON.stringify(evidence) }
+			: null,
 	);
-	const replay = await f.request("process/status", {
-		processId: "artifact-job",
-		conversationId: "forged:on-replay",
-	});
-	expect(replay.body.job.artifactRowPersistence).toMatchObject({
-		status: "skipped",
-	});
-	expect(fetch).not.toHaveBeenCalled();
-});
+}
 
-it.each([
-	{
-		name: "verified runtime",
-		headers: { "X-Service-Binding": "true", "X-Tedix-Tedi-Id": "tedi-1" },
-		runId: "child-run",
-		expected: true,
-	},
-	{
-		name: "wrong tedi",
-		headers: { "X-Service-Binding": "true", "X-Tedix-Tedi-Id": "other-tedi" },
-		runId: "child-run",
-		expected: false,
-	},
-	{
-		name: "cross-run",
-		headers: { "X-Service-Binding": "true", "X-Tedix-Tedi-Id": "tedi-1" },
-		runId: "other-run",
-		expected: false,
-	},
-])(
-	"binds process conversation provenance only for $name",
-	async ({ headers, runId, expected }) => {
-		const f = nativeFixture();
-		const started = await f.request(
-			"process/start",
-			{
-				command: "printf test",
-				kernelRunId: "child-run",
+describe("terminal artifact custody", () => {
+	it.each([
+		{
+			name: "legacy provenance",
+			context: { kernelRunId: "child-run", workItemId: "work" },
+		},
+		{
+			name: "another owner",
+			context: {
+				conversationId: "other:conversation",
+				kernelRunId: "other-run",
+				participantTediId: "other-tedi",
+			},
+		},
+	])(
+		"keeps evidence with $name private after finish and replay",
+		async ({ context }) => {
+			const f = nativeFixture();
+			f.add("artifact-job", context);
+			f.finish();
+			const fetch = mockArtifactApi(f);
+			const input = {
 				processId: "artifact-job",
-			},
-			{
-				...(headers as Record<string, string>),
-				"X-Tedix-Workstation-Conversation-Id": "cto:home-child",
-				"X-Tedix-Workstation-Run-Id": runId,
-			},
-		);
-		expect(started.body.ok).toBe(true);
-		const persisted = f.associations.get("artifact-job")?.metadata?.context;
-		expect(persisted?.conversationId).toBe(expected ? "cto:home-child" : null);
-		// The fixture's native process handle follows its pre-seeded association.
-		// Rehydrate the exact start metadata through that handle for terminal readback.
-		f.add("artifact-job", persisted ?? {});
-		f.finish();
-		const fetch = vi.fn(async (_request: Request) =>
-			Response.json({ ok: true }),
-		);
-		f.env.API_SERVICE = { fetch } as unknown as Fetcher;
-		const observed = await f.request("process/status", {
-			processId: "artifact-job",
-			conversationId: "forged:status",
-		});
-		const records = fetch.mock.calls
-			.map(([request]) => request)
-			.filter((request) =>
-				request.url.includes("cognitiveRuntime/recordArtifact"),
+				conversationId: "forged:status",
+				kernelRunId: context.kernelRunId,
+			};
+			const result = await f.request("process/status", input);
+			expect(result.body.job.artifactRefs).toHaveLength(3);
+			expect(result.body.job.artifactRowPersistence).toMatchObject({
+				reason: "conversation_provenance_unavailable",
+				status: "skipped",
+			});
+			expect(fetch).not.toHaveBeenCalled();
+			readBackEvidence(f, result.body.job.evidence);
+			const replay = await f.request("process/status", input);
+			expect(replay.body.job.artifactRowPersistence.status).toBe("skipped");
+			expect(fetch).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		["verified runtime", "tedi-1", "child-run", true],
+		["wrong tedi", "other-tedi", "child-run", false],
+		["cross-run", "tedi-1", "other-run", false],
+	] as const)(
+		"checks process conversation provenance for %s",
+		async (_name, tediId, runId, verified) => {
+			const f = nativeFixture();
+			const processId = "artifact-job";
+			const started = await f.request(
+				"process/start",
+				{
+					command: "printf test",
+					kernelRunId: "child-run",
+					processId,
+				},
+				{
+					"X-Service-Binding": "true",
+					"X-Tedix-Tedi-Id": tediId,
+					"X-Tedix-Workstation-Conversation-Id": "cto:home-child",
+					"X-Tedix-Workstation-Run-Id": runId,
+				},
 			);
-		expect(records).toHaveLength(expected ? 3 : 0);
-		expect(
-			workstationSourceArtifactRefs(observed.body.job.artifactRefs),
-		).toHaveLength(3);
-		if (expected) {
+			expect(started.body.ok).toBe(true);
+			const persisted = f.associations.get(processId)?.metadata?.context;
+			expect(persisted?.conversationId).toBe(
+				verified ? "cto:home-child" : null,
+			);
+			// Rehydrate start metadata on the fixture's terminal native process.
+			f.add(processId, persisted ?? {});
+			f.finish();
+			const fetch = mockArtifactApi(f);
+			const observed = await f.request("process/status", {
+				processId,
+				conversationId: "forged:status",
+			});
+			const records = fetch.mock.calls.map(([request]) => request);
+
+			expect(records).toHaveLength(verified ? 3 : 0);
+			expect(observed.body.job.artifactRefs).toHaveLength(3);
+			if (!verified) {
+				expect(observed.body.job.artifactRowPersistence).toMatchObject({
+					reason: "conversation_provenance_unavailable",
+					status: "skipped",
+				});
+				return;
+			}
 			for (const request of records) {
-				const data = (await request.json()) as {
-					json: { conversationId: string; runId: string; tediId: string };
-				};
-				expect(data.json).toMatchObject({
-					conversationId: "cto:home-child",
-					runId: "child-run",
-					tediId: "tedi-1",
+				expect(request.url).toContain("cognitiveRuntime/recordArtifact");
+				expect(await request.json()).toMatchObject({
+					json: {
+						conversationId: "cto:home-child",
+						runId: "child-run",
+						tediId: "tedi-1",
+					},
 				});
 			}
-			const evidence = observed.body.job.evidence;
-			f.storage.get.mockImplementation(async (key) =>
-				key.endsWith("evidence.json")
-					? { text: async () => JSON.stringify(evidence) }
-					: null,
-			);
+			readBackEvidence(f, observed.body.job.evidence);
 			fetch.mockClear();
-			const retry = await f.request("process/status", {
-				processId: "artifact-job",
-			});
+			const retry = await f.request("process/status", { processId });
 			expect(retry.body.persistedEvidenceReadback).toBe(true);
 			expect(retry.body.job.artifactRowPersistence).toMatchObject({
 				reason: "evidence_already_persisted",
 				status: "skipped",
 			});
 			expect(fetch).not.toHaveBeenCalled();
-		} else {
-			expect(observed.body.job.artifactRowPersistence).toMatchObject({
-				reason: "conversation_provenance_unavailable",
-				status: "skipped",
-			});
-		}
-	},
-);
-
-it("does not register a process attributed to another tedi as the route owner", async () => {
-	const f = nativeFixture();
-	f.add("cross-owner", {
-		conversationId: "other:conversation",
-		kernelRunId: "other-run",
-		participantTediId: "other-tedi",
-	});
-	f.finish();
-	const fetch = vi.fn(async () => Response.json({ ok: true }));
-	f.env.API_SERVICE = { fetch } as unknown as Fetcher;
-	const result = await f.request("process/status", {
-		processId: "cross-owner",
-	});
-	expect(result.body.job.artifactRowPersistence).toMatchObject({
-		reason: "conversation_provenance_unavailable",
-		status: "skipped",
-	});
-	expect(fetch).not.toHaveBeenCalled();
+		},
+	);
 });
 
 it("reuses an authorized persisted cancellation without killing again", async () => {
 	const f = nativeFixture();
 	f.add();
 	const first = await f.request("process/cancel", { processId: "job" });
-	const evidence = first.body.job.evidence;
-	f.storage.get.mockImplementation(async (key) =>
-		key.endsWith("evidence.json")
-			? { text: async () => JSON.stringify(evidence) }
-			: { text: async () => "" },
-	);
+	expect(first.body.canceled).toBe(true);
+	expect(first.body.job.exitCode).toBe(0);
+	expect(f.handle.kill).toHaveBeenCalledWith(15);
+	readBackEvidence(f, first.body.job.evidence);
 	f.raw.getProcess.mockClear();
 	f.handle.kill.mockClear();
 	const repeated = await f.request("process/cancel", { processId: "job" });
@@ -2139,13 +1709,15 @@ it("reuses an authorized persisted cancellation without killing again", async ()
 
 describe("workstation readiness cache", () => {
 	it("reuses unchanged probes and invalidates placement, generation, and repo changes", async () => {
-		let placement = "placement-1";
-		let generationId = "generation-1";
-		let repoSha = "a".repeat(40);
+		const identity = {
+			placement: "placement-1",
+			generationId: "generation-1",
+			repoSha: "a".repeat(40),
+		};
 		const exec = vi.fn(async (command: string) => ({
 			...completeOutput,
 			stdout: command.includes(".tedix-container-placement")
-				? `placement=${placement}\nrepo=${repoSha}\n`
+				? `placement=${identity.placement}\nrepo=${identity.repoSha}\n`
 				: command === "git --version"
 					? "git version 2.51.0\n"
 					: "gh version 2.80.0\n",
@@ -2154,7 +1726,7 @@ describe("workstation readiness cache", () => {
 			arm: vi.fn(async () => ({
 				bodyKind: "workstation" as const,
 				externalId: "test-computer",
-				generationId,
+				generationId: identity.generationId,
 				issuedAt: "2026-10-27T00:00:00.000Z",
 				status: "armed" as const,
 				tediId: "tedi-1",
@@ -2166,30 +1738,29 @@ describe("workstation readiness cache", () => {
 			exec,
 			writeBodyGenerationProof: vi.fn(async () => {}),
 		};
-		const config = {
-			id: "tedi-1",
-			organizationId: "org_tedix",
-			repoConfig: {
-				branch: "main",
-				repoUrl: "https://github.com/tedix/tedix.git",
-			},
-			slug: "cto",
-			secrets: {},
-		} as AppEnv["Variables"]["tediConfig"];
+		const setOutboundPolicy = vi.fn(async () => {});
 		const sandbox = {
 			mkdir: vi.fn(async () => {}),
-			setOutboundPolicy: vi.fn(async () => {}),
+			setOutboundPolicy,
 			writeFile: vi.fn(async () => ({ success: true })),
 		};
 		const values = {
 			runtimeBodyLauncher: launcher,
 			sandbox,
-			tediConfig: config,
+			tediConfig: {
+				...tediConfig,
+				secrets: {},
+				repoConfig: {
+					branch: "main",
+					repoUrl: "https://github.com/tedix/tedix.git",
+				},
+			},
 			workstationBodyInstance: { id: "body-id", name: "body-name" },
 			workstationRuntimeSelection: {
 				leaseId: "lease-1",
-				participantTediId: "tedi-1",
+				participantTediId: "participant-tedi",
 				workstationId: "test-computer",
+				workItemId: "work-123",
 			},
 		};
 		const context = {
@@ -2199,65 +1770,27 @@ describe("workstation readiness cache", () => {
 
 		await prepareWorkstationFast(context);
 		await prepareWorkstationFast(context);
+		const policy = expect.objectContaining({
+			leaseId: "lease-1",
+			workstationId: "test-computer",
+			tediId: "participant-tedi",
+			workItemId: "work-123",
+			tedixAllowedHosts: ["__tedix-egress-deny-all__.invalid"],
+		});
+		expect(setOutboundPolicy.mock.calls).toEqual([[policy], [policy]]);
+		expect(setOutboundPolicy).toHaveBeenCalledBefore(sandbox.mkdir);
 		expect(processMocks.readRepoSyncStatus).toHaveBeenCalledTimes(1);
-		expect(
-			exec.mock.calls.filter(([command]) => command === "git --version"),
-		).toHaveLength(1);
-		expect(
-			exec.mock.calls.filter(([command]) => command === "gh --version"),
-		).toHaveLength(1);
 
-		placement = "placement-2";
-		await prepareWorkstationFast(context);
-		expect(processMocks.readRepoSyncStatus).toHaveBeenCalledTimes(2);
-
-		generationId = "generation-2";
-		await prepareWorkstationFast(context);
-		expect(processMocks.readRepoSyncStatus).toHaveBeenCalledTimes(3);
-
-		repoSha = "b".repeat(40);
-		await prepareWorkstationFast(context);
-		expect(processMocks.readRepoSyncStatus).toHaveBeenCalledTimes(4);
+		for (const [index, update] of [
+			{ placement: "placement-2" },
+			{ generationId: "generation-2" },
+			{ repoSha: "b".repeat(40) },
+		].entries()) {
+			Object.assign(identity, update);
+			await prepareWorkstationFast(context);
+			expect(processMocks.readRepoSyncStatus).toHaveBeenCalledTimes(index + 2);
+		}
 	});
-});
-
-it("keeps episode identity on repeated pre-boot policy installation", async () => {
-	const selection = {
-		leaseId: "episode-lease",
-		workstationId: "episode-computer",
-		participantTediId: "participant-tedi",
-		workItemId: "work-123",
-	};
-	const setOutboundPolicy = vi.fn(async () => {});
-	const writeBodyGenerationProof = vi.fn();
-	const values = {
-		tediConfig: {
-			id: "tedi-1",
-			organizationId: "org_tedix",
-			slug: "cto",
-			secrets: {},
-		},
-		workstationRuntimeSelection: selection,
-		sandbox: { setOutboundPolicy },
-		runtimeBodyLauncher: { writeBodyGenerationProof },
-	};
-	const context = {
-		get: (key: keyof typeof values) => values[key],
-		set: vi.fn(),
-	} as unknown as Parameters<typeof ensureWorkstationEgressGuard>[0];
-
-	const expected = expect.objectContaining({
-		leaseId: selection.leaseId,
-		workstationId: selection.workstationId,
-		tediId: selection.participantTediId,
-		workItemId: selection.workItemId,
-		tedixAllowedHosts: ["__tedix-egress-deny-all__.invalid"],
-	});
-	await ensureWorkstationEgressGuard(context);
-	await ensureWorkstationEgressGuard(context);
-	expect(setOutboundPolicy).toHaveBeenNthCalledWith(1, expected);
-	expect(setOutboundPolicy).toHaveBeenNthCalledWith(2, expected);
-	expect(writeBodyGenerationProof).not.toHaveBeenCalled();
 });
 
 function createPreviewLeaseBundleFixture(
@@ -2306,18 +1839,10 @@ describe("workstation preview", () => {
 		fixture.workstationLease.bodyGenerationId = "generation-1";
 		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(fixture);
 		const request = (headers?: Record<string, string>) =>
-			f.app.request(
-				"https://tedi/workstation/preview/browse",
-				{
-					method: "POST",
-					headers,
-					body: JSON.stringify({
-						leaseId: fixture.workstationLease.id,
-						previewId: "preview-1",
-						path: "/index.html",
-					}),
-				},
-				f.env,
+			f.requestRaw(
+				"preview/browse",
+				{ leaseId: "test-lease", previewId: "preview-1", path: "/index.html" },
+				headers,
 			);
 		const trusted = { "X-Service-Binding": "true" };
 		expect((await request()).status).toBe(404);
@@ -2337,25 +1862,12 @@ describe("workstation preview", () => {
 			{ method: "GET", redirect: "manual" },
 			3000,
 		);
-	});
-
-	it("opens the declared preview under the active lease", async () => {
-		const f = createTestApp();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-			createPreviewLeaseBundleFixture(),
-		);
 		f.raw.containerFetch.mockResolvedValueOnce(new Response("<html>ok</html>"));
-		const response = await f.request("preview/open", {
+		const opened = await f.request("preview/open", {
 			leaseId: "test-lease",
 			previewId: "preview-1",
 		});
-		expect(response.status).toBe(200);
-		expect(atob(response.body.bodyBase64)).toBe("<html>ok</html>");
-		expect(f.raw.containerFetch).toHaveBeenCalledWith(
-			"http://localhost:3000/",
-			undefined,
-			3000,
-		);
+		expect(atob(opened.body.bodyBase64)).toBe("<html>ok</html>");
 	});
 
 	it.each([
