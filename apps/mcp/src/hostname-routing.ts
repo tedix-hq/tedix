@@ -34,6 +34,7 @@ import {
 } from "./resolution";
 import {
 	isRetryableUpstreamError,
+	unexpectedGatewayErrorResponse,
 	upstreamUnavailableResponse,
 } from "./upstream";
 import { maybeHandleSubscriptionsListen } from "./mcp-events-routes";
@@ -512,126 +513,18 @@ export async function routeByHostname({
 			return honoApp.fetch(request, env, ctx);
 		}
 
+		let domainApp: Awaited<
+			ReturnType<ReturnType<typeof getApiClient>["apps"]["getByDomain"]>
+		>["app"] = null;
 		try {
 			const client = getApiClient({
 				serviceFetch: env.API_SERVICE,
 			});
-			const domainResult = await client.apps.getByDomain({
-				domain: hostname,
-			});
-
-			if (domainResult.app) {
-				if (isDev) {
-					console.log(
-						`[MCP Router] Base domain ${hostname} is registered as customMcpDomain for app: ${domainResult.app.slug}`,
-					);
-				}
-
-				let resolvedApp: ResolvedApp | null;
-				try {
-					resolvedApp = await resolveAppBySlug(domainResult.app.slug, env, ctx);
-				} catch (error) {
-					log.error("Custom domain app metadata load failed", {
-						event: "router.custom_domain_metadata_failed",
-						serverHost: hostname,
-						appSlug: domainResult.app.slug,
-						outcome: "unavailable",
-						error,
-					});
-					if (isRetryableUpstreamError(error)) {
-						return upstreamUnavailableResponse();
-					}
-					return new Response(
-						JSON.stringify({
-							error: "Upstream error",
-							message: "Failed to resolve custom MCP domain app metadata.",
-						}),
-						{ status: 502, headers: { "Content-Type": "application/json" } },
-					);
-				}
-				if (!resolvedApp || resolvedApp.app.id !== domainResult.app.id) {
-					log.error("Custom domain app metadata missing", {
-						event: "router.custom_domain_metadata_missing",
-						serverHost: hostname,
-						appSlug: domainResult.app.slug,
-						outcome: "misconfigured",
-					});
-					return new Response(
-						JSON.stringify({
-							error: "Upstream error",
-							message: "Failed to resolve custom MCP domain app metadata.",
-						}),
-						{ status: 502, headers: { "Content-Type": "application/json" } },
-					);
-				}
-				const rateLimit = await checkMcpRequestRateLimit(
-					env,
-					resolvedApp.app.id,
-					request.headers,
-					clientIp,
-				);
-				if (!rateLimit.allowed) {
-					await recordMcpAccessDenial({
-						request,
-						resolvedApp,
-						env,
-						ctx,
-						reason: "rate_limited",
-						httpStatus: 429,
-					});
-					return mcpRateLimitResponse(rateLimit);
-				}
-
-				const accessError = await phaseTimings.measure("policy", () =>
-					enforceMcpAccess({
-						request,
-						hostname,
-						resolvedApp,
-						env,
-						oauthJwtPayload,
-						multiOrgSelection,
-						isDev,
-					}),
-				);
-				if (accessError) {
-					if (accessError.reason)
-						await recordMcpAccessDenial({
-							request,
-							resolvedApp,
-							env,
-							ctx,
-							reason: accessError.reason,
-							httpStatus: accessError.response.status,
-						});
-					return accessError.response;
-				}
-
-				const originError = validateMcpOrigin(request, env, resolvedApp);
-				if (originError) {
-					await recordMcpAccessDenial({
-						request,
-						resolvedApp,
-						env,
-						ctx,
-						reason: originError.reason,
-						httpStatus: originError.response.status,
-					});
-					return originError.response;
-				}
-				return recordProtocolDenialIfPresent({
-					request,
-					response: await handleMcpRequest(
-						request,
-						resolvedApp,
-						env,
-						ctx,
-						multiOrgSelection,
-					),
-					resolvedApp,
-					env,
-					ctx,
-				});
-			}
+			domainApp = (
+				await client.apps.getByDomain({
+					domain: hostname,
+				})
+			).app;
 		} catch (error) {
 			log.error("Custom domain lookup failed", {
 				event: "router.custom_domain_lookup_failed",
@@ -644,6 +537,136 @@ export async function routeByHostname({
 			if (isRetryableUpstreamError(error)) {
 				return upstreamUnavailableResponse();
 			}
+		}
+
+		if (domainApp) {
+			if (isDev) {
+				console.log(
+					`[MCP Router] Base domain ${hostname} is registered as customMcpDomain for app: ${domainApp.slug}`,
+				);
+			}
+
+			let resolvedApp: ResolvedApp | null;
+			try {
+				resolvedApp = await resolveAppBySlug(domainApp.slug, env, ctx);
+			} catch (error) {
+				log.error("Custom domain app metadata load failed", {
+					event: "router.custom_domain_metadata_failed",
+					serverHost: hostname,
+					appSlug: domainApp.slug,
+					outcome: "unavailable",
+					error,
+				});
+				if (isRetryableUpstreamError(error)) {
+					return upstreamUnavailableResponse();
+				}
+				return new Response(
+					JSON.stringify({
+						error: "Upstream error",
+						message: "Failed to resolve custom MCP domain app metadata.",
+					}),
+					{ status: 502, headers: { "Content-Type": "application/json" } },
+				);
+			}
+			if (!resolvedApp || resolvedApp.app.id !== domainApp.id) {
+				log.error("Custom domain app metadata missing", {
+					event: "router.custom_domain_metadata_missing",
+					serverHost: hostname,
+					appSlug: domainApp.slug,
+					outcome: "misconfigured",
+				});
+				return new Response(
+					JSON.stringify({
+						error: "Upstream error",
+						message: "Failed to resolve custom MCP domain app metadata.",
+					}),
+					{ status: 502, headers: { "Content-Type": "application/json" } },
+				);
+			}
+			const rateLimit = await checkMcpRequestRateLimit(
+				env,
+				resolvedApp.app.id,
+				request.headers,
+				clientIp,
+			);
+			if (!rateLimit.allowed) {
+				await recordMcpAccessDenial({
+					request,
+					resolvedApp,
+					env,
+					ctx,
+					reason: "rate_limited",
+					httpStatus: 429,
+				});
+				return mcpRateLimitResponse(rateLimit);
+			}
+
+			const accessError = await phaseTimings.measure("policy", () =>
+				enforceMcpAccess({
+					request,
+					hostname,
+					resolvedApp,
+					env,
+					oauthJwtPayload,
+					multiOrgSelection,
+					isDev,
+				}),
+			);
+			if (accessError) {
+				if (accessError.reason)
+					await recordMcpAccessDenial({
+						request,
+						resolvedApp,
+						env,
+						ctx,
+						reason: accessError.reason,
+						httpStatus: accessError.response.status,
+					});
+				return accessError.response;
+			}
+
+			const originError = validateMcpOrigin(request, env, resolvedApp);
+			if (originError) {
+				await recordMcpAccessDenial({
+					request,
+					resolvedApp,
+					env,
+					ctx,
+					reason: originError.reason,
+					httpStatus: originError.response.status,
+				});
+				return originError.response;
+			}
+			let response: Response;
+			try {
+				response = await handleMcpRequest(
+					request,
+					resolvedApp,
+					env,
+					ctx,
+					multiOrgSelection,
+				);
+			} catch (error) {
+				const retryable = isRetryableUpstreamError(error);
+				const fields = {
+					event: "router.custom_domain_request_failed",
+					serverHost: hostname,
+					outcome: "unavailable",
+					error: contentFreeMcpException(error),
+				} as const;
+				if (retryable) log.warn("MCP request upstream unavailable", fields);
+				else log.error("MCP request failed", fields);
+				return retryable
+					? upstreamUnavailableResponse()
+					: unexpectedGatewayErrorResponse();
+			}
+			return recordProtocolDenialIfPresent({
+				request,
+				response,
+				resolvedApp,
+				env,
+				ctx,
+			});
 		}
 
 		// Local dev fallback
