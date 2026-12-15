@@ -11,10 +11,6 @@ vi.mock("@cloudflare/sandbox", () => ({ DirectoryBackupGateway: class {} }));
 vi.mock("@tedix/container-runtime/sandbox", () => ({
 	NativeContainerSandbox: class {},
 }));
-vi.mock("./deploy-workflow", () => ({
-	DeployWorkflow: class {},
-	deployStatusKey: (id: string) => id,
-}));
 vi.mock("./image-generation-workflow", () => ({
 	ImageGenerationWorkflow: class {},
 	imageGenerationStatusKey: vi.fn(),

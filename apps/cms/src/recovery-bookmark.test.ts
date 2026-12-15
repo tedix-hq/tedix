@@ -21,7 +21,6 @@ vi.mock("cloudflare:workflows", () => ({
 }));
 vi.mock("./agent/deploy-workflow", () => ({
 	DeployWorkflow: class {},
-	deployStatusKey: vi.fn(),
 }));
 vi.mock("./agent/image-generation-workflow", () => ({
 	ImageGenerationWorkflow: class {},

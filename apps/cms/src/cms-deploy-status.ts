@@ -4,7 +4,7 @@ import type { DeployConfig } from "./agent/deploy";
 import {
 	type DeployStatusSnapshot,
 	deployStatusKey,
-} from "./agent/deploy-workflow";
+} from "./agent/deploy-status";
 import {
 	safeDeployDetails,
 	safeDeployMessage,

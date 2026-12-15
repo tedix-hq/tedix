@@ -1,30 +1,3 @@
-import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { getCmsSiteById } from "@tedix/db/queries/cms-sites";
-import {
-	listOpenWorkDeployBlockCommits,
-	releaseWorkDeployBlocks,
-} from "@tedix/db/queries/work-items/run-block";
-import { readThemeCandidate, stageThemeCandidate } from "./theme-candidate";
-import { identifyThemeRelease } from "./theme-release";
-import { platformThemeLock, platformThemeManifest } from "./theme-dependencies";
-import { probeCmsDeploy } from "./deploy-health";
-import { CmsDeployFailure, type DeployRollback } from "./deploy-failure";
-import { normalizeCmsTemplateSlug } from "../template-policy";
-/**
- * DeployWorkflow — durable, retryable theme deploy via Cloudflare Workflows.
- *
- * Replaces the synchronous deploy() flow that exceeded the 60s upstream MCP
- * timeout. Each step is small, idempotent, and individually retryable.
- *
- * Flow:
- *   preflight → build-theme → snapshot-theme → cleanup-build-workspace →
- *   publish-bundle → health-check → cleanup-staging
- *
- * The bundle (~500KB-1MB) is staged in R2 between steps rather than serialized
- * through workflow state, since step-return state has size limits and the
- * bundle does not need to live in the engine's storage.
- */
-
 import {
 	WorkflowEntrypoint,
 	type WorkflowEvent,
@@ -32,70 +5,46 @@ import {
 	type WorkflowStepConfig,
 } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
+import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { getCmsSiteById } from "@tedix/db/queries/cms-sites";
+import {
+	listOpenWorkDeployBlockCommits,
+	releaseWorkDeployBlocks,
+} from "@tedix/db/queries/work-items/run-block";
 import {
 	buildSurfaceUrl,
 	platformDomainForEnvironment,
 } from "@tedix/tenant-directory";
-import { listTenantBundleVersions } from "@tedix/provisioning/cms";
-import { getSiteBuilderSandbox } from "../sandbox";
-
+import { errorMessage } from "@tedix/worker-kit/error-message";
+import { getSiteBuilderSandbox, type CmsSandbox } from "../sandbox";
 import type { AppBindings } from "../types";
-import { safeDeployDetails, safeDeployMessage } from "./deploy-status-safety";
-import {
-	CmsUnknownProcessOutcomeError,
-	withExactCmsSiteRestorePermit,
-} from "./cms-restore-permit";
-import { publishStagedCmsBundle } from "./deploy-publish";
-import { rewriteTenantLocaleConfig } from "./deploy-locale-config";
 import {
 	CMS_BUILD_OBSERVATION_GRACE_MS,
 	CMS_BUILD_CONTROL_RPC_TIMEOUT_MS,
 	CMS_BUILD_TIMEOUT_MS,
-	resolveCmsPrivacyBannerEnabled,
-	runCmsSandboxBuildToCompletion,
 } from "./build-runner";
 import {
-	restoreNodeModulesBackup,
-	saveNodeModulesBackup,
-} from "./node-modules-backup";
-import {
-	clearDeployAttemptBuildOutput,
-	createDeployAttemptWorkspace,
-	removeDeployAttemptWorkspace,
-} from "./deploy-attempt-workspace";
-import {
-	cleanupStagedBundle,
-	stagingFileKey,
-	stagingManifestKey,
-	stagingPrefix,
-	stagingStaticKey,
-} from "./deploy-staging";
-import {
-	getCmsDefaultLocale,
-	getCmsPublicBuildRoute,
-	getCmsTemplateSelection,
-	rollbackCmsTenantBundle,
-} from "./storage";
+	CmsUnknownProcessOutcomeError,
+	withExactCmsSiteRestorePermit,
+} from "./cms-restore-permit";
 import type { CmsDeployWorkflowParams } from "./deploy-admission";
-import { resyncTemplate } from "./template-sync";
+import { removeDeployAttemptWorkspace } from "./deploy-attempt-workspace";
 import {
-	digestEditableThemeSource,
-	materializeEditableThemeSource,
-	requirePinnedEditableThemeSource,
-} from "./source-provenance";
-import {
-	themeArtifactRemote,
-	themeArtifactRepoName,
-} from "./theme-artifact-repo";
-import { sleep } from "@tedix/worker-kit/sleep";
-import { errorMessage } from "@tedix/worker-kit/error-message";
+	buildDeployAttempt,
+	CMS_BUILD_PREPARATION_BUDGET_MS,
+	createSourceWorkspace,
+	resolveTemplateSlug,
+} from "./deploy-build";
+import { CmsDeployFailure, type DeployRollback } from "./deploy-failure";
+import { checkDeployHealth } from "./deploy-health-check";
+import { publishStagedCmsBundle } from "./deploy-publish";
+import { stageDeploySnapshot } from "./deploy-snapshot-io";
+import { cleanupStagedBundle } from "./deploy-staging";
+import { type DeployPhaseState, recordDeployPhase } from "./deploy-status";
+import { digestEditableThemeSource } from "./source-provenance";
+import { themeArtifactRepoName } from "./theme-artifact-repo";
+import { readThemeCandidate, stageThemeCandidate } from "./theme-candidate";
 
-const WORKSPACE_TEMPLATES = "/workspace-templates";
-const DEFAULT_TEMPLATE_SLUG = "tedix";
-const MAIN_MODULE = "entry.mjs";
-const SNAPSHOT_IO_BATCH = 2;
-const SNAPSHOT_IO_RETRIES = 4;
-export const CMS_BUILD_PREPARATION_BUDGET_MS = 5 * 60 * 1000;
 const BUILD_WORKFLOW_SAFETY_MARGIN_MS = 90_000;
 const BUILD_WORKFLOW_TIMEOUT_MINUTES = Math.ceil(
 	(CMS_BUILD_PREPARATION_BUDGET_MS +
@@ -114,186 +63,6 @@ const SNAPSHOT_WORKFLOW_TIMEOUT_MINUTES = Math.ceil(
 		60_000,
 );
 
-/**
- * Resolve the Site Builder starter slug for a tenant.
- *
- * Source of truth: the explicit `apps.metadata.blogConfig.templateSlug` (the
- * field provisioning writes), with `apps.metadata.templateSlug` as a secondary
- * explicit signal, then the default ("tedix").
- *
- * Unknown IDs fail before the build workspace is changed. Existing absent
- * metadata still selects the historical Tedix starter.
- */
-async function resolveTemplateSlug(
-	db: D1Database,
-	orgSlug: string,
-): Promise<string> {
-	const row = await getCmsTemplateSelection(db, orgSlug);
-
-	const raw =
-		row?.blogTemplateSlug ?? row?.metaTemplateSlug ?? DEFAULT_TEMPLATE_SLUG;
-	const requested =
-		typeof raw === "string" && raw.trim() ? raw.trim() : DEFAULT_TEMPLATE_SLUG;
-
-	return normalizeCmsTemplateSlug(requested);
-}
-
-export type DeployPhaseState = "queued" | "running" | "complete" | "failed";
-
-function shellQuote(value: string): string {
-	return `'${value.replace(/'/g, "'\\''")}'`;
-}
-
-async function withSnapshotIoRetry<T>(
-	label: string,
-	fn: () => Promise<T>,
-): Promise<T> {
-	let lastError: unknown;
-	for (let attempt = 1; attempt <= SNAPSHOT_IO_RETRIES; attempt++) {
-		try {
-			return await fn();
-		} catch (err) {
-			lastError = err;
-			if (attempt === SNAPSHOT_IO_RETRIES) break;
-			await sleep(250 * attempt ** 2);
-		}
-	}
-	throw new Error(
-		`${label} failed after ${SNAPSHOT_IO_RETRIES} attempts: ${errorMessage(lastError)}`,
-	);
-}
-
-async function readSandboxTextFile(
-	sandbox: ReturnType<typeof getSiteBuilderSandbox>,
-	path: string,
-): Promise<string> {
-	return withSnapshotIoRetry(`read ${path}`, async () => {
-		const result = await sandbox.readFile(path);
-		return result.content;
-	});
-}
-
-async function stageSandboxBinaryFile(
-	sandbox: ReturnType<typeof getSiteBuilderSandbox>,
-	bucket: R2Bucket,
-	path: string,
-	key: string,
-): Promise<number> {
-	return withSnapshotIoRetry(`stage binary ${path}`, async () => {
-		const file = await sandbox.readFile(path, { encoding: "none" });
-		const bytes =
-			file.content instanceof Uint8Array
-				? file.content
-				: new TextEncoder().encode(file.content);
-		await bucket.put(key, bytes);
-		return bytes.byteLength;
-	});
-}
-
-export interface DeployPhaseEvent {
-	phase: string;
-	status: DeployPhaseState;
-	message?: string;
-	timestamp: string;
-	details?: Record<string, unknown>;
-}
-
-export interface DeployStatusSnapshot {
-	jobId: string;
-	orgSlug: string;
-	phase: string;
-	status: DeployPhaseState;
-	message?: string;
-	updatedAt: string;
-	history: DeployPhaseEvent[];
-	details?: Record<string, unknown>;
-}
-
-export function deployStatusKey(jobId: string): string {
-	return `themes/deploy-status/${jobId}.json`;
-}
-
-async function recordDeployPhase(
-	storage: R2Bucket,
-	event: {
-		jobId: string;
-		orgSlug: string;
-		phase: string;
-		status: DeployPhaseState;
-		message?: string;
-		details?: Record<string, unknown>;
-	},
-): Promise<void> {
-	const timestamp = new Date().toISOString();
-	const priorObj = await storage.get(deployStatusKey(event.jobId));
-	let history: DeployPhaseEvent[] = [];
-	let priorFailure: Record<string, unknown> | undefined;
-	if (priorObj) {
-		try {
-			const prior = (await priorObj.json()) as Partial<DeployStatusSnapshot>;
-			if (prior.status === "failed" && event.phase === "failed")
-				priorFailure = safeDeployDetails(prior.details);
-			if (Array.isArray(prior.history)) {
-				history = prior.history.map((previous) => ({
-					...previous,
-					message: safeDeployMessage(previous.status, previous.message),
-					details: safeDeployDetails(previous.details),
-				}));
-			}
-		} catch {
-			history = [];
-		}
-	}
-
-	const entry: DeployPhaseEvent = {
-		phase: event.phase,
-		status: event.status,
-		message: safeDeployMessage(event.status, event.message),
-		timestamp,
-		details: safeDeployDetails({ ...event.details, ...priorFailure }),
-	};
-	history.push(entry);
-
-	const snapshot: DeployStatusSnapshot = {
-		jobId: event.jobId,
-		orgSlug: event.orgSlug,
-		phase: event.phase,
-		status: event.status,
-		message: entry.message,
-		updatedAt: timestamp,
-		history: history.slice(-80),
-		details: entry.details,
-	};
-	await storage.put(deployStatusKey(event.jobId), JSON.stringify(snapshot));
-}
-
-/**
- * patchLocaleConfig — rewrites astro.config.mjs in the sandbox to use the
- * org's actual default locale before every build.
- *
- * The template snapshot ships with `defaultLocale: "en"`. Each build uses
- * the organization's default locale and clears Astro's redirect fallback.
- * Explicit locale routes serve translated content; generated fallback routes
- * redirect to the default locale and mask those routes.
- */
-async function patchLocaleConfig(
-	sandbox: ReturnType<typeof getSiteBuilderSandbox>,
-	db: D1Database,
-	orgSlug: string,
-	workspace: string,
-): Promise<{ locale: string; patched: boolean }> {
-	const locale = (await getCmsDefaultLocale(db, orgSlug)) ?? "en";
-
-	const astroConfigPath = `${workspace}/astro.config.mjs`;
-	const readResult = await sandbox.readFile(astroConfigPath);
-	const content = readResult.content;
-
-	const patched = rewriteTenantLocaleConfig(content, locale);
-	if (patched === content) return { locale, patched: false };
-	await sandbox.writeFile(astroConfigPath, patched);
-	return { locale, patched: true };
-}
-
 export type DeployWorkflowParams = CmsDeployWorkflowParams;
 
 function cmsUrlFor(orgSlug: string, env: string): string {
@@ -304,6 +73,20 @@ function cmsUrlFor(orgSlug: string, env: string): string {
 	return url;
 }
 
+/**
+ * DeployWorkflow — durable, retryable theme deploy via Cloudflare Workflows.
+ *
+ * Replaces the synchronous deploy() flow that exceeded the 60s upstream MCP
+ * timeout. Each step is small, idempotent, and individually retryable.
+ *
+ * Flow:
+ *   preflight → build-theme → snapshot-theme → cleanup-build-workspace →
+ *   publish-bundle → health-check → cleanup-staging
+ *
+ * The bundle (~500KB-1MB) is staged in R2 between steps rather than serialized
+ * through workflow state, since step-return state has size limits and the
+ * bundle does not need to live in the engine's storage.
+ */
 export class DeployWorkflow extends WorkflowEntrypoint<
 	AppBindings,
 	DeployWorkflowParams
@@ -494,27 +277,6 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 		const sourceRevision = sourceCommit
 			? { kind: "artifacts_commit" as const, value: sourceCommit }
 			: null;
-		const restoreSourceCommit = async (
-			sandbox: ReturnType<typeof getSiteBuilderSandbox>,
-			templateSlug: string,
-			workspace: string,
-		) => {
-			if (!sourceCommit) return;
-			if (!env.ARTIFACTS) {
-				throw new NonRetryableError(
-					"sourceCommit requires the CMS Artifacts binding",
-				);
-			}
-			const repo = await env.ARTIFACTS.get(themeArtifactRepoName(orgSlug));
-			const token = await repo.createToken("read", 600);
-			await materializeEditableThemeSource(sandbox, {
-				remote: themeArtifactRemote(env.CF_ACCOUNT_ID, orgSlug),
-				token: await token.plaintext,
-				commit: sourceCommit,
-				templateSlug,
-				workspace,
-			});
-		};
 
 		try {
 			const candidate = candidateId
@@ -557,59 +319,14 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 				// historical default path (no template overlay; locked resync uses the
 				// tedix snapshot). Unknown slugs fail before a workspace is changed.
 				const templateSlug = await resolveTemplateSlug(env.DB, orgSlug);
-				const createSourceWorkspace = async (
-					sandbox: ReturnType<typeof getSiteBuilderSandbox>,
-				) => {
-					const sourceRoot = sourceCommit
-						? (`/workspace-templates/${normalizeCmsTemplateSlug(templateSlug)}` as const)
-						: ("/workspace" as const);
-					const attempt = await createDeployAttemptWorkspace(
-						sandbox,
+				const prepareWorkspace = (sandbox: CmsSandbox) =>
+					createSourceWorkspace(sandbox, {
+						env,
 						jobId,
-						sourceRoot,
-					);
-					try {
-						// Sandbox-only themes retain their editable files from /workspace.
-						// Add any absent marketing starter assets to the private copy.
-						if (!sourceCommit && templateSlug !== DEFAULT_TEMPLATE_SLUG) {
-							const overlay = await (
-								await sandbox.exec([
-									"bash",
-									"-lc",
-									`cp -an ${shellQuote(`${WORKSPACE_TEMPLATES}/${templateSlug}/.`)} ${shellQuote(`${attempt.path}/`)}`,
-								])
-							).output({ encoding: "utf8", maxBytes: 16 * 1024 * 1024 });
-							if (overlay.timedOut) {
-								throw new CmsUnknownProcessOutcomeError(
-									"CMS template overlay outcome is unknown",
-								);
-							}
-							if (
-								overlay.exitCode !== 0 ||
-								overlay.signal !== undefined ||
-								overlay.truncated
-							) {
-								throw new Error(
-									`Template overlay failed for "${templateSlug}": ${overlay.stderr || overlay.stdout}`,
-								);
-							}
-						}
-						await restoreSourceCommit(sandbox, templateSlug, attempt.path);
-						const resync = await resyncTemplate(sandbox, {
-							scope: "locked",
-							templateSlug,
-							workspace: attempt.path,
-						});
-						return { ...attempt, resync };
-					} catch (error) {
-						if (!(error instanceof CmsUnknownProcessOutcomeError)) {
-							await removeDeployAttemptWorkspace(sandbox, attempt.path).catch(
-								() => undefined,
-							);
-						}
-						throw error;
-					}
-				};
+						orgSlug,
+						sourceCommit,
+						templateSlug,
+					});
 
 				// ------------------------------------------------------------------
 				// Step 0 — preflight (pin editable source in a private workspace)
@@ -629,7 +346,7 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 					},
 					async () => {
 						const sandbox = getExecutionSandbox();
-						const prepared = await createSourceWorkspace(sandbox);
+						const prepared = await prepareWorkspace(sandbox);
 						try {
 							const editableSource = await digestEditableThemeSource(
 								sandbox,
@@ -664,254 +381,17 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 				// durable, so a snapshot retry can reuse completed output.
 				// ------------------------------------------------------------------
 				await record("build-and-snapshot", "running", "Building Astro bundle");
-				const buildAttempt = async () => {
-					const preparationStartedAt = Date.now();
-					const sandbox = getExecutionSandbox();
-					const attempt = await createSourceWorkspace(sandbox);
-					const attemptWorkspace = attempt.path;
-					try {
-						await clearDeployAttemptBuildOutput(sandbox, attemptWorkspace);
-						const editableSource = await requirePinnedEditableThemeSource(
-							sandbox,
-							templateSlug,
-							pinnedSource,
-							(message) => new NonRetryableError(message),
-							attemptWorkspace,
-						);
-						await record(
-							"build-and-snapshot",
-							"running",
-							"Locked files resynced; editable theme source verified",
-							{ templateSlug, sourceFileCount: editableSource.fileCount },
-						);
-						// Patch the org locale in this attempt's config only.
-						const localePatch = await patchLocaleConfig(
-							sandbox,
-							env.DB,
-							orgSlug,
-							attemptWorkspace,
-						);
-						await record(
-							"build-and-snapshot",
-							"running",
-							"Locale config prepared",
-							localePatch,
-						);
-						const privacyBannerEnabled = await resolveCmsPrivacyBannerEnabled(
-							env.DB,
-							orgSlug,
-						);
-						await record(
-							"build-and-snapshot",
-							"running",
-							"Privacy banner config prepared",
-							{ privacyBannerEnabled },
-						);
-						await sandbox.writeFile(
-							`${attemptWorkspace}/package.json`,
-							platformThemeManifest(templateSlug),
-						);
-						await sandbox.writeFile(
-							`${attemptWorkspace}/bun.lock`,
-							platformThemeLock(templateSlug),
-						);
-						// Best-effort: restore a prior node_modules backup for this exact
-						// template + dependency fingerprint so the install below becomes a
-						// fast verification pass instead of a from-scratch resolve+download.
-						// A miss (or any error) falls through to today's unmodified install
-						// path — this can only speed a build up, never break one.
-						const backupRestore = await restoreNodeModulesBackup(
-							sandbox,
-							env.SITE_BUILDER_STORAGE,
-							templateSlug,
-							attemptWorkspace,
-						);
-						await record(
-							"build-and-snapshot",
-							"running",
-							backupRestore.hit
-								? "node_modules restored from backup"
-								: "no node_modules backup available",
-							backupRestore,
-						);
-
-						const installExec = await (
-							await sandbox.exec([
-								"bash",
-								"-lc",
-								`cd '${attemptWorkspace}' && rm -f bun.lockb && bun install --no-progress`,
-							])
-						).output({ encoding: "utf8", maxBytes: 16 * 1024 * 1024 });
-						if (installExec.timedOut) {
-							throw new CmsUnknownProcessOutcomeError(
-								"CMS dependency install outcome is unknown",
-							);
-						}
-						if (
-							installExec.exitCode !== 0 ||
-							installExec.signal !== undefined ||
-							installExec.truncated
-						) {
-							throw new Error(
-								`Dependency install failed: ${installExec.stderr || installExec.stdout}`,
-							);
-						}
-						await record(
-							"build-and-snapshot",
-							"running",
-							"Dependencies refreshed",
-						);
-
-						// Only populate the cache on a miss — a hit means an equivalent
-						// backup already exists for this fingerprint, so re-snapshotting
-						// would just burn a createBackup() call for no benefit.
-						if (!backupRestore.hit && backupRestore.fingerprint) {
-							const saved = await saveNodeModulesBackup(
-								sandbox,
-								env.SITE_BUILDER_STORAGE,
-								templateSlug,
-								backupRestore.fingerprint,
-								attemptWorkspace,
-							);
-							await record(
-								"build-and-snapshot",
-								"running",
-								saved
-									? "node_modules backed up for future builds"
-									: "node_modules backup skipped (best-effort save failed)",
-							);
-						}
-
-						// Patch emprivacy: its metadata/fragment hooks resolve root-relative
-						// policy URLs through ctx.url(). Some non-page native routes (notably
-						// /robots.txt during deploy health checks) may not expose that helper.
-						// Treat that as "no policy metadata for this route" instead of
-						// throwing and taking the whole tenant bundle down.
-						const emprivacyPatchExec = await (
-							await sandbox.exec([
-								"bash",
-								"-lc",
-								"node -e " +
-									JSON.stringify(
-										"const fs=require('fs');" +
-											"const p=" +
-											JSON.stringify(
-												`${attemptWorkspace}/node_modules/emprivacy/dist/sandbox-entry.mjs`,
-											) +
-											";" +
-											"let c=fs.readFileSync(p,'utf8');" +
-											"if(c.includes('/* tedix ctx.url guard */')){process.stdout.write('[cms] emprivacy ctx.url patch already applied\\n');process.exit(0);}" +
-											"const needle='function absolutePolicyHref(stored, ctx) {\\n\\tconst r = resolvePolicyHref(stored, ctx).trim();';" +
-											'const replacement=\'function absolutePolicyHref(stored, ctx) {\\n\\t/* tedix ctx.url guard */\\n\\tlet r = "";\\n\\ttry {\\n\\t\\tr = resolvePolicyHref(stored, ctx).trim();\\n\\t} catch {\\n\\t\\tr = typeof stored === "string" ? stored.trim() : "";\\n\\t}\';' +
-											"if(!c.includes(needle)){process.stderr.write('emprivacy patch: target not found\\n');process.exit(1);}" +
-											"c=c.replace(needle,replacement);" +
-											"fs.writeFileSync(p,c,'utf8');" +
-											"process.stdout.write('[cms] emprivacy ctx.url patch applied\\n');",
-									),
-							])
-						).output({ encoding: "utf8", maxBytes: 16 * 1024 * 1024 });
-						if (emprivacyPatchExec.timedOut) {
-							throw new CmsUnknownProcessOutcomeError(
-								"CMS dependency patch outcome is unknown",
-							);
-						}
-						if (
-							emprivacyPatchExec.exitCode !== 0 ||
-							emprivacyPatchExec.signal !== undefined ||
-							emprivacyPatchExec.truncated
-						) {
-							throw new Error(
-								`emprivacy patch failed: ${emprivacyPatchExec.stderr || emprivacyPatchExec.stdout}`,
-							);
-						}
-						await record(
-							"build-and-snapshot",
-							"running",
-							"emprivacy route-context patch verified",
-						);
-
-						const workflowJobId = jobId.replace(/[^a-zA-Z0-9._-]/g, "-");
-						const buildJobId =
-							`${workflowJobId}-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`.slice(
-								0,
-								128,
-							);
-						const publicBuildRoute = await getCmsPublicBuildRoute(
-							env.DB,
-							orgSlug,
-						);
-						if (!publicBuildRoute)
-							throw new Error(
-								`CMS site ${orgSlug} has no active public build route`,
-							);
-						await record(
-							"build-and-snapshot",
-							"running",
-							`Astro build job allocated: ${buildJobId}`,
-						);
-						// Every preparation operation, including the last status write,
-						// must finish before the native process receives its full lifetime.
-						// Cloudflare may interrupt an individual Sandbox RPC; this check
-						// bounds the elapsed preparation between those calls.
-						if (
-							Date.now() - preparationStartedAt >=
-							CMS_BUILD_PREPARATION_BUDGET_MS
-						) {
-							throw new Error(
-								"CMS build preparation exceeded its budget; native build was not launched",
-							);
-						}
-						const build = await runCmsSandboxBuildToCompletion(sandbox, {
-							jobId: buildJobId,
-							orgSlug,
-							workspace: attemptWorkspace,
-							...publicBuildRoute,
-							privacyBannerEnabled,
-							onProgress: (message) =>
-								record(
-									"build-and-snapshot",
-									"running",
-									`${message}: ${buildJobId}`,
-								).catch(() => undefined),
-						});
-						if (build.status === "timeout") {
-							throw new Error(
-								`Build timed out: ${build.logTail.trim() || build.message}`,
-							);
-						}
-						if (build.status !== "complete") {
-							throw new Error(
-								`Build failed${
-									build.exitCode !== null ? ` (exit ${build.exitCode})` : ""
-								}: ${build.logTail.trim() || build.launchLog.trim() || build.message}`,
-							);
-						}
-						if (build.successMarkerDetected) {
-							await record("build-and-snapshot", "running", build.message);
-						}
-						await record(
-							"build-and-snapshot",
-							"running",
-							"Astro build completed",
-						);
-						return {
-							workspace: attemptWorkspace,
-							stagingAttemptId: attempt.stagingAttemptId,
-							sourceDigest: editableSource.digest,
-							release: await identifyThemeRelease(
-								sandbox,
-								templateSlug,
-								attemptWorkspace,
-							),
-						};
-					} catch (error) {
-						if (error instanceof CmsUnknownProcessOutcomeError) throw error;
-						await removeDeployAttemptWorkspace(sandbox, attemptWorkspace).catch(
-							() => undefined,
-						);
-						throw error;
-					}
-				};
+				const buildAttempt = () =>
+					buildDeployAttempt({
+						env,
+						jobId,
+						orgSlug,
+						templateSlug,
+						pinnedSource,
+						getExecutionSandbox,
+						prepareWorkspace,
+						record,
+					});
 				const built = await guardedStep(
 					"build-theme",
 					{
@@ -931,172 +411,16 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 						retries: { limit: 2, delay: "10 seconds" },
 						timeout: `${SNAPSHOT_WORKFLOW_TIMEOUT_MINUTES} minutes`,
 					},
-					async () => {
-						const sandbox = getExecutionSandbox();
-						let currentBuild = built;
-						if (
-							!(await sandbox.pathExists(
-								`${built.workspace}/dist/server/${MAIN_MODULE}`,
-							))
-						) {
-							await record(
-								"build-and-snapshot",
-								"running",
-								"Build output disappeared; rebuilding pinned source",
-							);
-							currentBuild = await buildAttempt();
-						}
-						const bundleDir = `${currentBuild.workspace}/dist/server`;
-						const staticDir = `${currentBuild.workspace}/dist/client/_astro`;
-						const stagingAttemptId = `${currentBuild.stagingAttemptId}-s${crypto.randomUUID()}`;
-
-						// List all .mjs files under dist/server.
-						const listExec = await (
-							await sandbox.exec([
-								"bash",
-								"-lc",
-								`cd '${bundleDir}' && find . -name '*.mjs' -type f | sed 's|^\\./||' | sort`,
-							])
-						).output({ encoding: "utf8", maxBytes: 16 * 1024 * 1024 });
-						if (listExec.timedOut) {
-							throw new CmsUnknownProcessOutcomeError(
-								"CMS bundle listing outcome is unknown",
-							);
-						}
-						if (
-							listExec.exitCode !== 0 ||
-							listExec.signal !== undefined ||
-							listExec.truncated
-						) {
-							throw new Error(
-								`File listing failed: ${listExec.stderr || listExec.stdout}`,
-							);
-						}
-						const filePaths = listExec.stdout
-							.split("\n")
-							.map((p) => p.trim())
-							.filter((p) => p.length > 0 && p.endsWith(".mjs"));
-
-						if (!filePaths.includes(MAIN_MODULE)) {
-							throw new Error(
-								`Bundle entry "${MAIN_MODULE}" missing — did build succeed?`,
-							);
-						}
-						await record(
-							"build-and-snapshot",
-							"running",
-							"Bundle module files discovered",
-							{ fileCount: filePaths.length },
-						);
-
-						// Read + stage each file with low concurrency. Sandbox RPC file reads
-						// can transiently drop the connection after long builds, so every read
-						// is retried before the workflow spends another full build attempt.
-						let totalSize = 0;
-						for (let i = 0; i < filePaths.length; i += SNAPSHOT_IO_BATCH) {
-							const outcomes = await Promise.allSettled(
-								filePaths
-									.slice(i, i + SNAPSHOT_IO_BATCH)
-									.map(async (filePath) => {
-										const content = await readSandboxTextFile(
-											sandbox,
-											`${bundleDir}/${filePath}`,
-										);
-										const bytes = new TextEncoder().encode(content);
-										await env.SITE_BUILDER_STORAGE.put(
-											stagingFileKey(orgSlug, stagingAttemptId, filePath),
-											bytes,
-										);
-										totalSize += bytes.byteLength;
-									}),
-							);
-							const failed = outcomes.find(
-								(outcome): outcome is PromiseRejectedResult =>
-									outcome.status === "rejected",
-							);
-							if (failed) throw failed.reason;
-						}
-
-						const manifest = {
-							release: currentBuild.release,
-							mainModule: MAIN_MODULE,
-							files: filePaths,
-							sourceRevision: sourceRevision ?? {
-								kind: "editable_source_digest" as const,
-								value: currentBuild.sourceDigest,
-							},
-						};
-						await env.SITE_BUILDER_STORAGE.put(
-							stagingManifestKey(orgSlug, stagingAttemptId),
-							JSON.stringify(manifest),
-						);
-
-						// List + stage static assets from dist/client/_astro/.
-						// Preserve relative paths from _astro/ root (e.g. "fonts/abc.woff2")
-						// so readFile gets the correct full path and R2 keys stay meaningful.
-						const staticExists = await sandbox.pathExists(staticDir);
-						const staticListing = staticExists
-							? await sandbox.listFiles(staticDir, { recursive: true })
-							: null;
-						const staticRelPaths = (staticListing ?? [])
-							.filter((file) => file.type === "file")
-							.map((file) => file.relativePath)
-							.sort();
-						// Pipe binary assets to R2 without buffering them in the Worker.
-
-						let staticSize = 0;
-						for (let i = 0; i < staticRelPaths.length; i += SNAPSHOT_IO_BATCH) {
-							const outcomes = await Promise.allSettled(
-								staticRelPaths
-									.slice(i, i + SNAPSHOT_IO_BATCH)
-									.map(async (relPath) => {
-										const filename = relPath.split("/").pop()!;
-										staticSize += await stageSandboxBinaryFile(
-											sandbox,
-											env.SITE_BUILDER_STORAGE,
-											`${staticDir}/${relPath}`,
-											stagingStaticKey(orgSlug, stagingAttemptId, filename),
-										);
-									}),
-							);
-							const failed = outcomes.find(
-								(outcome): outcome is PromiseRejectedResult =>
-									outcome.status === "rejected",
-							);
-							if (failed) throw failed.reason;
-						}
-
-						// Manifest uses basenames (content-hashed, globally unique per Astro).
-						const staticFilenames = staticRelPaths.map((p) =>
-							p.split("/").pop()!,
-						);
-						const staticManifest = { filenames: staticFilenames };
-						await env.SITE_BUILDER_STORAGE.put(
-							`${stagingPrefix(orgSlug, stagingAttemptId)}/static-manifest.json`,
-							JSON.stringify(staticManifest),
-						);
-
-						await record(
-							"build-and-snapshot",
-							"complete",
-							"Bundle staged in R2",
-							{
-								fileCount: filePaths.length,
-								totalSize,
-								staticCount: staticFilenames.length,
-								staticSize,
-							},
-						);
-
-						return {
-							workspace: currentBuild.workspace,
-							stagingAttemptId,
-							fileCount: filePaths.length,
-							totalSize,
-							staticCount: staticFilenames.length,
-							staticSize,
-						};
-					},
+					() =>
+						stageDeploySnapshot({
+							sandbox: getExecutionSandbox(),
+							bucket: env.SITE_BUILDER_STORAGE,
+							orgSlug,
+							built,
+							buildAttempt,
+							sourceRevision,
+							record,
+						}),
 					{ retainPermitOnUnknownProcessOutcome: true },
 				);
 				await guardedStep(
@@ -1228,160 +552,20 @@ export class DeployWorkflow extends WorkflowEntrypoint<
 							timeout: "120 seconds",
 						}
 					: { retries: { limit: 0, delay: "1 second" }, timeout: "60 seconds" },
-				async () => {
-					const signal = AbortSignal.timeout(
-						firstPublication ? 90_000 : 50_000,
-					);
-					const publicRoute = await getCmsPublicBuildRoute(env.DB, orgSlug);
-					const probe = await probeCmsDeploy({
-						url: `${url}${publicRoute?.publicPathPrefix ?? ""}`,
-						publicUrl: publicRoute
-							? `${publicRoute.publicSiteUrl.replace(/\/$/, "")}${publicRoute.publicPathPrefix ?? ""}`
-							: undefined,
-						fetcher: env.CMS_DISPATCH
-							? env.CMS_DISPATCH.fetch.bind(env.CMS_DISPATCH)
-							: undefined,
-						version: published.version,
-						etag: published.etag,
-						staticFilenames: published.staticFilenames,
+				() =>
+					checkDeployHealth({
+						env,
+						site: { siteId, slug: orgSlug, restoreEpoch },
 						jobId,
-						signal,
-					});
-					const { response: res, probeUrl } = probe;
-					if (probe.code)
-						failureDetails = {
-							phase: "health-check",
-							code: probe.code,
-							retryable: probe.retryable,
-							rollback: "not_available",
-							correlationId: jobId,
-							...(probe.probeTarget ? { probeTarget: probe.probeTarget } : {}),
-							...(probe.probeError ? { probeError: probe.probeError } : {}),
-						};
-
-					if (res.status !== 200) {
-						// Native first-start migration contention may return 503; the
-						// bounded probe deadline becomes 504. Throw only these transient
-						// outcomes so Workflow retries this read-only step once. Other
-						// HTTP failures remain terminal, including 500 and 404.
-						if (
-							firstPublication &&
-							(res.status === 503 || res.status === 504)
-						) {
-							await record(
-								"health-check",
-								"running",
-								"Native initialization probe unavailable",
-								{ status: res.status, probeUrl },
-							);
-							throw new Error(
-								`Initial health probe unavailable (HTTP ${res.status}). Probe: ${probeUrl}`,
-							);
-						}
-						// Rollback: deactivate new version and reactivate previous version.
-						if (published.version > 1) {
-							const prevVersion = expectedActiveVersion;
-							if (prevVersion === null) {
-								await record(
-									"health-check",
-									"failed",
-									"Health check failed; no prior bundle exists for rollback",
-									{ status: res.status, probeUrl },
-								);
-								return { ok: false, status: res.status, probeUrl };
-							}
-							const rollback = await rollbackCmsTenantBundle(
-								env.DB,
-								env.BUNDLES_BUCKET,
-								{
-									site: { siteId, slug: orgSlug, restoreEpoch },
-									failedVersion: published.version,
-									previousVersion: prevVersion,
-								},
-							).catch((error: unknown) => ({
-								rolledBack: false,
-								error: errorMessage(error),
-							}));
-							if (!rollback.rolledBack) {
-								await record(
-									"health-check",
-									"failed",
-									rollback.error ??
-										"Health check failed; rollback skipped because bundle activation changed",
-									{
-										status: res.status,
-										rollbackConflict: !rollback.error,
-										rollbackError: rollback.error,
-										probeUrl,
-									},
-								);
-								return {
-									ok: false,
-									status: res.status,
-									probeUrl,
-									rollbackConflict: !rollback.error,
-									rollbackError: rollback.error,
-								};
-							}
-							await record(
-								"health-check",
-								"failed",
-								"Health check failed; rolled back",
-								{
-									status: res.status,
-									rolledBackTo: prevVersion,
-									probeUrl,
-								},
-							);
-							return {
-								ok: false,
-								status: res.status,
-								probeUrl,
-								rolledBackTo: prevVersion,
-							};
-						}
-						await record(
-							"health-check",
-							"failed",
-							"Health check failed; no prior version",
-							{
-								status: res.status,
-								probeUrl,
-							},
-						);
-						return { ok: false, status: res.status, probeUrl };
-					}
-					const versions = await listTenantBundleVersions(
-						{ platformDb: env.DB, bundlesBucket: env.BUNDLES_BUCKET },
-						orgSlug,
-					);
-					const active = versions.filter((version) => version.isActive);
-					if (
-						active.length !== 1 ||
-						active[0]?.version !== published.version ||
-						active[0]?.etag !== published.etag
-					) {
-						failureDetails = {
-							phase: "health-check",
-							code: "ACTIVATION_CHANGED",
-							retryable: false,
-							rollback: "conflict",
-							correlationId: jobId,
-						};
-						await record(
-							"health-check",
-							"failed",
-							"Bundle activation changed during health check",
-							{ status: 409, rollbackConflict: true },
-						);
-						return { ok: false, status: 409, probeUrl, rollbackConflict: true };
-					}
-					await record("health-check", "complete", "Live bundle responded", {
-						status: res.status,
-						probeUrl,
-					});
-					return { ok: true, status: res.status, probeUrl };
-				},
+						url,
+						published,
+						expectedActiveVersion,
+						firstPublication,
+						record,
+						setFailureDetails: (details) => {
+							failureDetails = details;
+						},
+					}),
 			);
 			if (!health.ok) {
 				throw new Error(
