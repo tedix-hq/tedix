@@ -44,10 +44,6 @@ the budget in fixture B, so that mismatch did not cause its 15% result. There
 are no remote semantic/reranker calls; timings measure in-process local
 work only. Distillation output is seeded, so extraction quality is unmeasured.
 
-The four-topic `lesson-ranking-evaluation.test.ts` is a smoke test: each prompt
-repeats distinctive words from a different topic. Its 1/4 server to 4/4 local
-top-1 result does not establish within-topic identifier discrimination or real
-correction rates (its correction events are synthetic). Keep both fixtures.
 The smallest Cloud quality follow-up is a fixed set of 20 human-labelled,
 paraphrased queries against one authorized fictional corpus: run the same
 queries with local retrieval and with live semantic retrieval/reranking, record
