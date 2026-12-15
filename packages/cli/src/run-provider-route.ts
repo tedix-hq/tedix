@@ -64,10 +64,10 @@ import {
 import { requestedRun } from "./lane-dispatch-calls";
 import { RunnerIdentityApprovalError } from "./tick-admission";
 import type {
-	WorkRunner,
-	PreparedRunState,
+	runProviderRouteHost,
 	PreparedRunInput,
-} from "./runner-serve";
+	PreparedRunState,
+} from "./runner-run";
 
 /**
  * A native session reported a different model than the exact one pinned for
@@ -87,7 +87,7 @@ function runsPinnedModel(model: string, pin: string) {
  * routing receipt. Undefined when the run ends before its checkout.
  */
 export async function selectProviderRoute(
-	runner: ReturnType<WorkRunner["runProviderRouteHost"]>,
+	runner: ReturnType<typeof runProviderRouteHost>,
 	laneState: PreparedRunState,
 	input: PreparedRunInput,
 ) {

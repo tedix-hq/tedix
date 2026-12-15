@@ -33,7 +33,7 @@ import {
 	writeDispatcherHealthSource,
 } from "./dispatcher-health";
 import { type RunnerDeps } from "./runner-deps";
-import type { WorkRunner } from "./runner-serve";
+import type { WorkRunner } from "./work-runner";
 
 /** Spreads dispatchers that wake on the same cooldown end. */
 const COOLDOWN_WAKE_JITTER_MS = 5_000;

@@ -41,7 +41,7 @@ import { laneLandingBrief, laneCommitTrailers } from "./lane-landing";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import { leaseWritesStopped } from "./runner-leases";
 import { RunnerStoppingError } from "./runner-admission";
-import type { WorkRunner, PreparedRunState } from "./runner-serve";
+import type { runSteeringHost, PreparedRunState } from "./runner-run";
 import type { LaunchRunAgentResult } from "./run-agent-launch";
 
 /**
@@ -72,7 +72,7 @@ export function followUpRefusal(
  * brief. Undefined when the lease stops first.
  */
 export async function steerRun(
-	runner: ReturnType<WorkRunner["runSteeringHost"]>,
+	runner: ReturnType<typeof runSteeringHost>,
 	laneState: PreparedRunState,
 	input: LaunchRunAgentResult,
 ) {

@@ -1,6 +1,6 @@
 import { CliReadError } from "./hooks/hook-io";
 import type { Receipt } from "./lane-receipts";
-import type { WorkRunner } from "./runner-serve";
+import type { WorkRunner } from "./work-runner";
 
 export type SettlementHost = ReturnType<WorkRunner["settlementHost"]>;
 

@@ -41,7 +41,7 @@ import {
 	RunnerStoppingError,
 } from "./runner-admission";
 import { RunnerIdentityApprovalError } from "./tick-admission";
-import type { WorkRunner, PreparedRunState } from "./runner-serve";
+import type { runAgentLaunchHost, PreparedRunState } from "./runner-run";
 import { ModelPinMismatchError } from "./run-provider-route";
 import type { PrepareRunCheckoutResult } from "./run-checkout";
 
@@ -51,7 +51,7 @@ import type { PrepareRunCheckoutResult } from "./run-checkout";
  * before its first turn.
  */
 export async function launchRunAgent(
-	runner: ReturnType<WorkRunner["runAgentLaunchHost"]>,
+	runner: ReturnType<typeof runAgentLaunchHost>,
 	laneState: PreparedRunState,
 	input: PrepareRunCheckoutResult,
 ) {

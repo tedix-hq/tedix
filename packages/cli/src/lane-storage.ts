@@ -7,7 +7,7 @@ import {
 	hasRetryCheckout,
 } from "./lane-receipts";
 import { type DispatchItem, requiredRepository } from "./lane-dispatch-skips";
-import type { WorkRunner } from "./runner-serve";
+import type { WorkRunner } from "./work-runner";
 
 export function createLaneStorage(host: ReturnType<WorkRunner["storageHost"]>) {
 	let repositorySources:

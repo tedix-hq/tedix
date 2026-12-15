@@ -1,0 +1,164 @@
+import { existsSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { policyExecutors } from "./lane-routing";
+import { readReceipt } from "./lane-receipts";
+import {
+	type DispatchItem,
+	coordinatorSkip,
+	dispatchSkip,
+} from "./lane-dispatch-skips";
+import { REQUEST_READ_ATTEMPTS, requestedRun } from "./lane-dispatch-calls";
+import { alive } from "./lane-worktree";
+import type { WorkRunner } from "./work-runner";
+import { selectAuto } from "./runner-reassignment";
+
+/**
+ * Starts the Work Item a person asked for in chat when its request arrives,
+ * also in the middle of a pass, and without waiting in the call queue. An
+ * item this runner already knows, or may not take now, is left to the pass.
+ * On shutdown or update, return false so the request stays in the folder
+ * for the replacement runner.
+ */
+export async function startRequestedWork(
+	runner: WorkRunner,
+	workItemId: string,
+): Promise<boolean> {
+	return requestedRun.run({ direct: true }, async () => {
+		const leaving = () => {
+			if (!runner.admissionClosed) return false;
+			runner.log(
+				"request-held",
+				workItemId,
+				"New starts are paused. The request stays for the next runner.",
+			);
+			return true;
+		};
+		try {
+			if (leaving()) return false;
+			const machine = runner.deps.machineAdmission.status();
+			if (machine.holdReason) {
+				runner.log("scheduler-admission-held", workItemId, machine.holdReason);
+				return true;
+			}
+			const acceptedProject = await runner.acceptedProject();
+			const readTarget = (dispatchReadyOnly: boolean) =>
+				runner.call<{ data: DispatchItem[] }>([
+					"work",
+					"list",
+					"--input",
+					JSON.stringify({
+						// The gateway trims Work reads to a few fields unless asked; routing needs
+						// metadata (the dispatch plan pin, tags, run block).
+						detail: "full",
+						disposition: "accepted",
+						...(runner.options.executor === "any-local"
+							? {
+									executor: [...policyExecutors(runner.policy), "any-local"],
+								}
+							: {
+									executor: runner.isCoordinated
+										? [runner.options.executor, "any-local"]
+										: runner.options.executor,
+								}),
+						dispatchReadyOnly,
+						projectId: acceptedProject,
+						idPrefix: workItemId,
+						limit: 1,
+						offset: 0,
+					}),
+				]);
+			let page: { data: DispatchItem[] } | undefined;
+			// One failed read on a slow gateway must not cost the early start.
+			for (let attempt = 1; !page; attempt++) {
+				try {
+					page = await readTarget(true);
+				} catch (error) {
+					if (leaving()) return false;
+					if (attempt === REQUEST_READ_ATTEMPTS) throw error;
+					runner.log(
+						"request-read-retried",
+						workItemId,
+						`Read ${attempt} of ${REQUEST_READ_ATTEMPTS} failed: ${String(error)}`,
+					);
+					await sleep(2_000);
+				}
+			}
+			if (leaving()) return false;
+			const item = page.data?.find((row) => row.id === workItemId);
+			const { receipts, blockers } = runner.scanReceipts();
+			if (blockers.has(workItemId)) return true;
+			const record =
+				item && existsSync(runner.path(item))
+					? readReceipt(runner.path(item))
+					: undefined;
+			// A record of a start that failed before any Attempt was asked for
+			// protects nothing, so the request starts it again now, as the pass
+			// would on reaching it.
+			const neverSent =
+				record?.phase === "deferred" &&
+				record.admissionState === "not_sent" &&
+				!record.attemptId &&
+				!record.retainedAttemptId &&
+				!record.held &&
+				!(record.pid && alive(record.pid)) &&
+				Date.now() >= (record.recheckAt ?? 0);
+			const excluded =
+				!item && runner.isCoordinated
+					? (await readTarget(false).catch(() => undefined))?.data.find(
+							(row) => row.id === workItemId,
+						)
+					: undefined;
+			const cachedLimit = item && runner.admission.attemptLimitHold(item);
+			const skip =
+				cachedLimit ??
+				(!item
+					? (excluded && coordinatorSkip(excluded)) ||
+						"Not in this runner's list of accepted Work that is ready to start"
+					: runner.running.has(item.id)
+						? "Already running here"
+						: record && !neverSent
+							? "This runner already has a record of this revision"
+							: (runner.admission.diskHoldReason() ??
+								dispatchSkip(
+									item,
+									[],
+									runner.options.executor,
+									runner.isCoordinated,
+									await runner.availableRepository(item),
+									runner.options.project,
+								)));
+			if (!item || skip) {
+				runner.log(
+					"request-skipped",
+					workItemId,
+					`${skip}; left to the next pass`,
+				);
+				return true;
+			}
+			await runner.routing.refresh();
+			if (runner.policy.startupCredits)
+				runner.offers.refreshCreditSpend(receipts, Date.now());
+			if ((await selectAuto(runner, item, record)) !== undefined) return true;
+			if ((await runner.placement.chooseTool(item, record)) !== false)
+				return true;
+			if (leaving()) return false;
+			runner.log("requested", item.id, "Started ahead of the pass");
+			const task = runner.admission
+				.execute(item, record)
+				.catch((error) => runner.log("failed", item.id, String(error)))
+				.finally(() => {
+					if (runner.running.get(item.id) === task)
+						runner.running.delete(item.id);
+				});
+			runner.running.set(item.id, task);
+		} catch (error) {
+			runner.log(
+				"request-deferred",
+				workItemId,
+				`${String(error)}; left to the next pass`,
+			);
+			return !runner.admissionClosed;
+		}
+		return true;
+	});
+}

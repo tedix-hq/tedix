@@ -47,7 +47,7 @@ import {
 } from "./lane-receipts";
 import { MAX_PUSH_CONFLICT_FOLLOW_UPS, isPushConflict } from "./lane-landing";
 import { runSessionTurn } from "./runner-session";
-import type { WorkRunner, PreparedRunState } from "./runner-serve";
+import type { runSettlementHost, PreparedRunState } from "./runner-run";
 import type { SteerRunResult } from "./run-steering";
 
 /** The own-key credential the API issued for an Attempt, checked before use. */
@@ -85,7 +85,7 @@ function ownKeyCredential(
  * runner settles.
  */
 export async function settleRun(
-	runner: ReturnType<WorkRunner["runSettlementHost"]>,
+	runner: ReturnType<typeof runSettlementHost>,
 	laneState: PreparedRunState,
 	input: SteerRunResult,
 ) {

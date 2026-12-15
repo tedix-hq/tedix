@@ -13,7 +13,7 @@ import {
 } from "./lane-receipts";
 import { type DispatchItem, dispatchSkip } from "./lane-dispatch-skips";
 import { alive } from "./lane-worktree";
-import type { WorkRunner } from "./runner-serve";
+import type { tickDeliveryHost } from "./runner-tick";
 
 /** How often an `--accept-proposed` dispatcher sweeps proposals. */
 const PROPOSAL_SWEEP_INTERVAL_MS = 5 * 60_000;
@@ -24,7 +24,7 @@ const PROPOSAL_SWEEP_INTERVAL_MS = 5 * 60_000;
  * idle sample and idle takeover.
  */
 export async function deliverRetainedRecords(
-	host: ReturnType<WorkRunner["tickDeliveryHost"]>,
+	host: ReturnType<typeof tickDeliveryHost>,
 	{
 		skips,
 		observedAt,

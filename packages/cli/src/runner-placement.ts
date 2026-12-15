@@ -41,7 +41,7 @@ import {
 	loadNote,
 } from "./lane-dispatch-skips";
 import { readReadinessProjection } from "./lane-dispatch-gateway";
-import type { WorkRunner } from "./runner-serve";
+import type { WorkRunner } from "./work-runner";
 
 const ROUTING_RETRY_MINUTES = [5, 15, 60] as const;
 const REFUSED_MOVE = /\bNOT_READY\b|not startable|\bCONFLICT\b/i;

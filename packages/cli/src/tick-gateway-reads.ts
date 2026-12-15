@@ -4,7 +4,7 @@ import { peerDispatcherIdentityApprovals } from "./dispatcher-health";
 import { observeUnavailableRunners } from "./lane-idle";
 import { policyExecutors } from "./lane-routing";
 import { nearLimitFor, withPreviousUsage } from "./scheduler-pacing";
-import type { WorkRunner } from "./runner-serve";
+import type { tickGatewayHost } from "./runner-tick";
 
 /**
  * The machine-wide gateway queueing and reads that start a runner pass:
@@ -13,7 +13,7 @@ import type { WorkRunner } from "./runner-serve";
  * defers the pass.
  */
 export async function readGatewayState(
-	host: ReturnType<WorkRunner["tickGatewayHost"]>,
+	host: ReturnType<typeof tickGatewayHost>,
 ): Promise<boolean> {
 	// A read started now only queues behind the machine-wide gateway
 	// cooldown, and each queued read joins the burst that renews it.

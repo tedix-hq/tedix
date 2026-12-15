@@ -46,7 +46,7 @@ import {
 	assignedExecutor,
 	keepsItsTool,
 } from "./lane-dispatch-skips";
-import type { WorkRunner } from "./runner-serve";
+import type { WorkRunner } from "./work-runner";
 
 export class RunnerOffers {
 	constructor(private readonly host: ReturnType<WorkRunner["offersHost"]>) {}

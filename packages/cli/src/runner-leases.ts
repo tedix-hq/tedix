@@ -12,7 +12,7 @@ import {
 	needsLeaseAfterRestart,
 } from "./lane-receipts";
 import { alive } from "./lane-worktree";
-import type { WorkRunner } from "./runner-serve";
+import type { WorkRunner } from "./work-runner";
 
 export function leaseWritesStopped(receipt: Receipt) {
 	return receipt.leaseRejected || receipt.sessionRecovery === "pending";

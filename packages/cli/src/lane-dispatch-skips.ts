@@ -351,6 +351,9 @@ export function liveDispatchSkip(
  */
 export const FAILOVER_WAIT_MS = 5 * 60_000;
 
+/** Bound per-item rereads of Work that is waiting. All lanes share one login's gateway budget. */
+export const HELD_ITEM_RECHECK_MS = 5 * 60_000;
+
 /** Work a person kept on its tool: only those fields count, never wording. */
 export function keepsItsTool(
 	item: Pick<DispatchItem, "metadata" | "executorId" | "executorType">,

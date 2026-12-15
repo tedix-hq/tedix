@@ -14,7 +14,7 @@ import {
 	orphanStopNote,
 } from "./lane-receipts";
 import { alive } from "./lane-worktree";
-import type { WorkRunner } from "./runner-serve";
+import type { tickTakeoverHost } from "./runner-tick";
 
 /**
  * Excludes tools a sibling runner found unavailable from idle takeover and
@@ -23,7 +23,7 @@ import type { WorkRunner } from "./runner-serve";
  * processes.
  */
 export async function takeOverRetainedRuns(
-	host: ReturnType<WorkRunner["tickTakeoverHost"]>,
+	host: ReturnType<typeof tickTakeoverHost>,
 ) {
 	// A sibling's failed native setup must also exclude idle takeover and Auto.
 	const shared = toolAvailability(

@@ -21,7 +21,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WorkRunner } from "./runner-serve";
+import { WorkRunner } from "./work-runner";
 import type { ServeOptions } from "./lane-serve-options";
 import type { DispatchItem } from "./lane-dispatch-skips";
 import { type ExecutorBudgets, unavailableBackoff } from "./scheduler-pacing";

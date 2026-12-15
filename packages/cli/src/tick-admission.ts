@@ -43,7 +43,7 @@ import {
 	cancelledWithoutVerdict,
 } from "./lane-dispatch-skips";
 import { alive } from "./lane-worktree";
-import type { WorkRunner } from "./runner-serve";
+import type { tickAdmissionHost } from "./runner-tick";
 
 export class RunnerIdentityApprovalError extends Error {}
 
@@ -58,7 +58,7 @@ const ITEM_FAILURE_RECHECK_MS = 60_000;
  * revision.
  */
 export async function admitListedWork(
-	host: ReturnType<WorkRunner["tickAdmissionHost"]>,
+	host: ReturnType<typeof tickAdmissionHost>,
 	{
 		skips,
 		observedAt,

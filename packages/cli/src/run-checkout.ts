@@ -23,7 +23,7 @@ import {
 	sharesHistoryWithMain,
 	laneCheckoutInterrupted,
 } from "./lane-worktree";
-import type { WorkRunner, PreparedRunState } from "./runner-serve";
+import type { runCheckoutHost, PreparedRunState } from "./runner-run";
 import { ModelPinMismatchError } from "./run-provider-route";
 import type { SelectProviderRouteResult } from "./run-provider-route";
 
@@ -33,7 +33,7 @@ import type { SelectProviderRouteResult } from "./run-provider-route";
  * preparation. Undefined when the run ends here.
  */
 export async function prepareRunCheckout(
-	runner: ReturnType<WorkRunner["runCheckoutHost"]>,
+	runner: ReturnType<typeof runCheckoutHost>,
 	laneState: PreparedRunState,
 	input: SelectProviderRouteResult,
 ) {

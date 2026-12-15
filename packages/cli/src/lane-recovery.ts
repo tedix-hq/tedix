@@ -39,7 +39,7 @@ import {
 import { type DispatchItem, leaseMayBeLive } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
 import { alive } from "./lane-worktree";
-import type { WorkRunner } from "./runner-serve";
+import type { WorkRunner } from "./work-runner";
 
 export function createLaneRecovery(
 	host: ReturnType<WorkRunner["recoveryHost"]>,
