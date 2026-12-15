@@ -103,6 +103,44 @@ describe("runRetention compaction", () => {
 	});
 });
 
+describe("runRetention evicted refs", () => {
+	test("deletes refs/lane-evicted older than the keep time and counts them", async () => {
+		const f = fixture();
+		writeFileSync(
+			join(f.configDir, "supervisor-runners.json"),
+			JSON.stringify({ version: 1, runners: [{ repo: f.source }] }),
+		);
+		const tree = git(f.source, ["rev-parse", "HEAD^{tree}"]);
+		const commitAt = (days: number) =>
+			execFileSync("git", ["commit-tree", tree, "-m", "snapshot"], {
+				cwd: f.source,
+				encoding: "utf8",
+				env: {
+					...detachedGitEnv(),
+					GIT_COMMITTER_DATE: `${Math.floor((Date.now() - days * DAY) / 1000)} +0000`,
+				},
+			}).trim();
+		const old = commitAt(100);
+		const young = commitAt(10);
+		git(f.source, ["update-ref", "refs/lane-evicted/old/repo", old]);
+		git(f.source, ["update-ref", "refs/lane-evicted/young/repo", young]);
+		const refs = () =>
+			git(f.source, [
+				"for-each-ref",
+				"--format=%(refname)",
+				"refs/lane-evicted",
+			]);
+
+		const dry = await runRetention({ env: envOf(f), apply: false });
+		expect(dry.evictedRefsPruned).toBe(1);
+		expect(refs()).toContain("refs/lane-evicted/old/repo");
+
+		const applied = await runRetention({ env: envOf(f) });
+		expect(applied.evictedRefsPruned).toBe(1);
+		expect(refs()).toBe("refs/lane-evicted/young/repo");
+	});
+});
+
 describe("runRetention expiry", () => {
 	test("keeps a checkout claimed by a retry before it replaces the settled receipt", async () => {
 		const f = fixture();

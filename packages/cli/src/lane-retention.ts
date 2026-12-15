@@ -15,6 +15,7 @@ import {
 	readdirSync,
 	readFileSync,
 	readlinkSync,
+	realpathSync,
 	readSync,
 	renameSync,
 	rmSync,
@@ -315,6 +316,72 @@ async function git(
 			stdout: "",
 			code: failure.killed ? undefined : failure.code,
 		};
+	}
+}
+
+/** Runs one Git command with `input` on stdin. */
+function gitWithInput(
+	repo: string,
+	args: string[],
+	input: string,
+): Promise<boolean> {
+	return new Promise((done) => {
+		const child = execFile(
+			"git",
+			["-C", repo, ...args],
+			{ timeout: GIT_TIMEOUT, env: detachedGitEnv() },
+			(error) => done(!error),
+		);
+		child.stdin?.on("error", () => {});
+		child.stdin?.end(input);
+	});
+}
+
+/**
+ * Deletes the `refs/lane-evicted/*` restore points of one source repository
+ * whose snapshot commit is older than `keepMs`, in one batched `update-ref`
+ * that names each ref's expected value. Returns how many refs it deleted, or
+ * would delete when `apply` is false. A ref that is not a commit is kept.
+ */
+async function pruneEvictedRefs(
+	source: string,
+	now: number,
+	keepMs: number,
+	apply: boolean,
+): Promise<number> {
+	const listed = await git(source, [
+		"for-each-ref",
+		"--format=%(objectname) %(committerdate:unix) %(refname)",
+		"refs/lane-evicted/",
+	]);
+	if (!listed.ok) return 0;
+	const expired: { sha: string; ref: string }[] = [];
+	for (const line of listed.stdout.split("\n")) {
+		const [sha, seconds, ...name] = line.split(" ");
+		const committed = Number(seconds);
+		if (!sha || !seconds || !Number.isFinite(committed) || !name.length)
+			continue;
+		if (now - committed * 1000 < keepMs) continue;
+		expired.push({ sha, ref: name.join(" ") });
+	}
+	if (!expired.length || !apply) return expired.length;
+	const script = `start\n${expired.map(({ sha, ref }) => `delete ${ref} ${sha}\n`).join("")}commit\n`;
+	return (await gitWithInput(source, ["update-ref", "--stdin"], script))
+		? expired.length
+		: 0;
+}
+
+/** The source repositories the configured runners check work out from. */
+function runnerSources(configDir: string): string[] {
+	try {
+		const raw = JSON.parse(
+			readFileSync(join(configDir, "supervisor-runners.json"), "utf8"),
+		);
+		return (Array.isArray(raw?.runners) ? raw.runners : [])
+			.map((runner: { repo?: unknown }) => runner?.repo)
+			.filter((repo: unknown): repo is string => typeof repo === "string");
+	} catch {
+		return [];
 	}
 }
 
@@ -739,6 +806,8 @@ export interface RetentionReport {
 	archivesBytes: number;
 	restorePointsPruned: number;
 	restorePointsBytes: number;
+	/** `refs/lane-evicted` restore points older than `restoreKeepMs`. */
+	evictedRefsPruned: number;
 	/** Set when free disk was below the admission floor plus headroom. */
 	pressure?: {
 		freeBefore: number;
@@ -901,6 +970,7 @@ export async function runRetention({
 		archivesBytes: 0,
 		restorePointsPruned: 0,
 		restorePointsBytes: 0,
+		evictedRefsPruned: 0,
 		deferred: 0,
 		protectedRuns: [],
 		errors: [],
@@ -944,6 +1014,9 @@ export async function runRetention({
 		await remove();
 		return Math.max(0, freeNow() - before);
 	};
+	const sources = new Set(
+		runnerSources(configDir).map((repo) => resolve(repo)),
+	);
 	const outOfTime = () => {
 		if (Date.now() < deadline) return false;
 		report.deferred++;
@@ -977,6 +1050,7 @@ export async function runRetention({
 				const source = await worktreeSource(checkout);
 				if (!source || !(await git(checkout, ["rev-parse", "HEAD"])).ok)
 					throw new Error(`Cannot read Git worktree ${child}`);
+				sources.add(source);
 				if (apply && (await createRestorePoint(checkout, name, configDir)))
 					report.restorePoints++;
 				checkouts.push({ path: checkout, source });
@@ -1295,6 +1369,22 @@ export async function runRetention({
 			);
 			report.restorePointsPruned++;
 		}
+	}
+	const repos = new Set<string>();
+	for (const source of sources) {
+		try {
+			repos.add(realpathSync(source));
+		} catch {}
+	}
+	for (const source of repos) {
+		if (outOfTime()) continue;
+		progress(`evicted refs ${source}`);
+		report.evictedRefsPruned += await pruneEvictedRefs(
+			source,
+			now,
+			config.restoreKeepMs,
+			apply,
+		);
 	}
 	return report;
 }

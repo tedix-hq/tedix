@@ -32,7 +32,7 @@ each pass stops starting new work after 20 minutes. While a pass runs, the
 supervisor log gets a progress line every 10 minutes. Regenerable folders
 (node_modules, dist, build, …) leave a settled run's worktree an hour after it
 settles; a settled run folder expires after 3 days, or after 7 idle days
-for a deferred run whose Attempt ended. Unpushed commits are kept as a restore point for 90 days; logs
+for a deferred run whose Attempt ended. Unpushed commits are kept as a restore point for 90 days (including the saved refs/lane-evicted work in the source repository); logs
 rotate at 10 MiB keeping 10 backups. Archives without a settlement time
 expire after 14 days. A live Attempt or a live process keeps its folder.
 When free disk falls within 50 GB of the 150 GB runner floor, settled run
@@ -69,6 +69,7 @@ function reportLines(report: RetentionReport): string[] {
 		`rotated ${report.rotatedFiles} log${report.rotatedFiles === 1 ? "" : "s"} (${formatBytes(report.rotatedBytes)} freed)`,
 		`deleted ${report.archivesDeleted} archive${report.archivesDeleted === 1 ? "" : "s"} older than the window (${formatBytes(report.archivesBytes)})`,
 		`pruned ${report.restorePointsPruned} expired restore point${report.restorePointsPruned === 1 ? "" : "s"}`,
+		`pruned ${report.evictedRefsPruned} expired evicted-work ref${report.evictedRefsPruned === 1 ? "" : "s"}`,
 	];
 	if (report.pressure) lines.push(pressureLine(report.pressure));
 	if (report.deferred)
@@ -200,7 +201,7 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 }
 
 function summaryLine(report: RetentionReport): string {
-	return `reclaimed ${formatBytes(reclaimedBytes(report))}; ${report.compactedDirs} compacted, ${report.expiredRuns} expired, ${report.rotatedFiles} logs rotated${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
+	return `reclaimed ${formatBytes(reclaimedBytes(report))}; ${report.compactedDirs} compacted, ${report.expiredRuns} expired, ${report.rotatedFiles} logs rotated${report.evictedRefsPruned ? `, ${report.evictedRefsPruned} evicted refs pruned` : ""}${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
 }
 
 /** `tedix storage clean` stops starting new work after this long. */
@@ -239,6 +240,7 @@ async function runRetentionQuietly(env: NodeJS.ProcessEnv): Promise<boolean> {
 			report.rotatedFiles ||
 			report.archivesDeleted ||
 			report.restorePointsPruned ||
+			report.evictedRefsPruned ||
 			report.deferred ||
 			report.errors.length
 		)
