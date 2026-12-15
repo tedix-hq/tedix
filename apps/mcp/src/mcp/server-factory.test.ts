@@ -45,10 +45,10 @@ import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post
 import {
 	buildMcpServer,
 	buildServerContext,
-	type CachedAppData,
-	extractCallerIdentity,
 	getAppContext,
 } from "./server-factory";
+import type { CachedAppData } from "./app-context-cache";
+import { extractCallerIdentity } from "./caller-identity";
 import { __resetSkillSnapshotCache } from "./skill-snapshot-cache";
 // Load the tool registration graph during collection, before timing any calls.
 import "./widget-tool-registration";

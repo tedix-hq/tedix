@@ -5,7 +5,10 @@ const mocks = vi.hoisted(() => ({
 	candidate: vi.fn(),
 	bounded: vi.fn(),
 }));
-vi.mock("./server-factory", () => ({ extractCallerIdentity: mocks.identity }));
+vi.mock("./caller-identity", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./caller-identity")>()),
+	extractCallerIdentity: mocks.identity,
+}));
 vi.mock("./tenant-profile-candidate", () => ({
 	resolveTenantProfileCandidate: mocks.candidate,
 	tenantProfileCandidateIsBounded: mocks.bounded,

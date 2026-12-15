@@ -1,7 +1,7 @@
 import { NATIVE_CATALOG_TOOLS } from "./native-catalog-tools";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { buildMcpServer } from "./server-factory";
-import type { CachedAppData } from "./server-factory";
+import type { CachedAppData } from "./app-context-cache";
 import { env } from "cloudflare:workers";
 import { DynamicWorkerExecutor } from "@cloudflare/codemode";
 import { withModelAuthoredCodeIsolation } from "@tedix/tedi-codemode-core/model-authored-code-loader";

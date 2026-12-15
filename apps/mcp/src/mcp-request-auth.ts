@@ -9,7 +9,7 @@ import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 import { enforceMcpAccess, extractMcpToolCallName } from "./mcp-access";
 import type { McpRequestEnvelope } from "./mcp-request-trace";
 import type { CallerIdentity } from "./mcp/caller-identity";
-import { extractCallerIdentity } from "./mcp/server-factory";
+import { extractCallerIdentity } from "./mcp/caller-identity";
 import { resolveAppFromHostname, type ResolvedApp } from "./resolution";
 
 export async function resolveMcpRequestCaller(

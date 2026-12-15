@@ -19,11 +19,9 @@ import {
 } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { createToolHandler, type ToolExecutionContext } from "./mcp/handler";
-import {
-	type CachedAppData,
-	fetchWidgetHtmlForApp,
-	getAppContext,
-} from "./mcp/server-factory";
+import type { CachedAppData } from "./mcp/app-context-cache";
+import { getAppContext } from "./mcp/server-factory";
+import { fetchWidgetHtmlForApp } from "./mcp/server-widget-csp";
 import {
 	getToolLayoutSpec,
 	resolveToolWidgetRoute,

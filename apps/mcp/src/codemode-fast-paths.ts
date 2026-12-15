@@ -44,7 +44,7 @@ import {
 	accountProfileResult,
 	accountProfileTool,
 } from "./mcp/registration/account-profile";
-import { extractCallerIdentity } from "./mcp/server-factory";
+import { extractCallerIdentity } from "./mcp/caller-identity";
 import { codeModeAnalyticsSessionId } from "./mcp/caller-identity";
 import { buildMcpCodeModeAnalyticsDataPoint } from "@tedix/api-contract/schemas/mcp-analytics";
 import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";

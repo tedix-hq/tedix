@@ -3,10 +3,8 @@ import {
 	aggregateSurfaceRetainedRows,
 } from "../../src/aggregate-surface-cache";
 import { internalToolCache } from "../../src/aggregate-internal-tools";
-import {
-	buildMcpServer,
-	type CachedAppData,
-} from "../../src/mcp/server-factory";
+import type { CachedAppData } from "../../src/mcp/app-context-cache";
+import { buildMcpServer } from "../../src/mcp/server-factory";
 
 export default {
 	async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext) {

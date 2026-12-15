@@ -45,7 +45,8 @@ import { removeProjectedKernelConversationLifecycleTools } from "./mcp/home-surf
 import { withNativeCatalogTools } from "./mcp/native-catalog-tools";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
 import { withRetiredToolAliases } from "./mcp/retired-tool-aliases";
-import { getAppContext, type CachedAppData } from "./mcp/server-factory";
+import type { CachedAppData } from "./mcp/app-context-cache";
+import { getAppContext } from "./mcp/server-factory";
 import { withWorkReadDetail } from "./mcp/work-read-detail";
 import type { ResolvedApp } from "./resolution";
 

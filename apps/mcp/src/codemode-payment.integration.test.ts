@@ -2,7 +2,8 @@ import { createGatewayLedgerApi } from "../test/gateway-ledger";
 import { mountMcp } from "@tedix/mcp-shared/transport";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { CallerIdentity } from "./mcp/caller-identity";
-import { buildMcpServer, type CachedAppData } from "./mcp/server-factory";
+import type { CachedAppData } from "./mcp/app-context-cache";
+import { buildMcpServer } from "./mcp/server-factory";
 import { clientSupportsMcpApps } from "./mcp/client-apps-capability";
 
 vi.mock("./mcp/code-run-admission", () => ({
