@@ -18,6 +18,8 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
+import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import { Input } from "@/components/kumo/input";
 import {
 	SectionDescription,
@@ -198,30 +200,28 @@ export function ArchivedCleanupPreview() {
 				<fieldset className="flex flex-wrap gap-4">
 					<legend>Include</legend>
 					{KINDS.map(({ kind, label }) => (
-						<label key={kind} className="flex items-center gap-2">
-							<input
-								type="checkbox"
-								checked={kinds.includes(kind)}
-								onChange={(event) =>
-									setKinds((current) =>
-										event.target.checked
-											? [...current, kind]
-											: current.filter((entry) => entry !== kind),
-									)
-								}
-							/>
-							{label}
-						</label>
+						<Checkbox
+							key={kind}
+							label={label}
+							checked={kinds.includes(kind)}
+							onCheckedChange={(checked) =>
+								setKinds((current) =>
+									checked
+										? [...current, kind]
+										: current.filter((entry) => entry !== kind),
+								)
+							}
+						/>
 					))}
 				</fieldset>
-				<label className="flex items-center gap-2">
-					Archived before
-					<input
-						type="date"
+				<div className="flex items-center gap-2">
+					<span>Archived before</span>
+					<DateOnlyPicker
+						aria-label="Archived before"
 						value={before}
-						onChange={(event) => setBefore(event.target.value)}
+						onChange={setBefore}
 					/>
-				</label>
+				</div>
 				<Button
 					variant="secondary"
 					disabled={kinds.length === 0 || preview.isPending}

@@ -7,6 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/work-proposal-triage";
 import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
 import { Input } from "@/components/kumo/input";
 import { SectionTitle } from "@/components/kumo/page";
 import { osApi } from "@/lib/api";
@@ -108,58 +109,50 @@ export function WorkProposalTriageSettingsApp({
 					}}
 				>
 					<fieldset disabled={save.isPending} className="space-y-4">
-						<label className="flex items-center gap-2">
-							<input
-								type="checkbox"
-								checked={policy.enabled}
-								onChange={(event) => update({ enabled: event.target.checked })}
-							/>
-							Judge proposals automatically
-						</label>
+						<Checkbox
+							label="Judge proposals automatically"
+							disabled={save.isPending}
+							checked={policy.enabled}
+							onCheckedChange={(checked) => update({ enabled: checked })}
+						/>
 						<fieldset className="space-y-2">
 							<legend>Risk levels eligible for automatic acceptance</legend>
 							{(["low", "medium"] as const).map((risk) => (
-								<label
+								<Checkbox
 									key={risk}
-									className="mr-4 inline-flex items-center gap-2 capitalize"
-								>
-									<input
-										type="checkbox"
-										checked={policy.autoStartRisks.includes(risk)}
-										onChange={(event) =>
-											update({
-												autoStartRisks: event.target.checked
-													? [...policy.autoStartRisks, risk]
-													: policy.autoStartRisks.filter(
-															(level) => level !== risk,
-														),
-											})
-										}
-									/>
-									{risk}
-								</label>
+									label={<span className="capitalize">{risk}</span>}
+									className="mr-4"
+									disabled={save.isPending}
+									checked={policy.autoStartRisks.includes(risk)}
+									onCheckedChange={(checked) =>
+										update({
+											autoStartRisks: checked
+												? [...policy.autoStartRisks, risk]
+												: policy.autoStartRisks.filter(
+														(level) => level !== risk,
+													),
+										})
+									}
+								/>
 							))}
 						</fieldset>
 						<fieldset className="space-y-2">
 							<legend>Work kinds eligible for automatic decisions</legend>
 							{WorkItemKindSchema.options.map((kind) => (
-								<label
+								<Checkbox
 									key={kind}
-									className="mr-4 inline-flex items-center gap-2 capitalize"
-								>
-									<input
-										type="checkbox"
-										checked={policy.workKinds.includes(kind)}
-										onChange={(event) =>
-											update({
-												workKinds: event.target.checked
-													? [...policy.workKinds, kind]
-													: policy.workKinds.filter((value) => value !== kind),
-											})
-										}
-									/>
-									{kind}
-								</label>
+									label={<span className="capitalize">{kind}</span>}
+									className="mr-4"
+									disabled={save.isPending}
+									checked={policy.workKinds.includes(kind)}
+									onCheckedChange={(checked) =>
+										update({
+											workKinds: checked
+												? [...policy.workKinds, kind]
+												: policy.workKinds.filter((value) => value !== kind),
+										})
+									}
+								/>
 							))}
 						</fieldset>
 						<div className="grid gap-3 sm:grid-cols-2">

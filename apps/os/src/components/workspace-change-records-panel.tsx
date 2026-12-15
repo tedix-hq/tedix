@@ -3,6 +3,7 @@ import type { OsWorkspaceChangeRecordsExport } from "@tedix/api-contract/schemas
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { DateOnlyPicker } from "@/components/kumo/date-picker";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
@@ -119,28 +120,28 @@ export function WorkspaceChangeRecordsPanel({
 	return (
 		<section aria-label="Change records" className="grid gap-4">
 			<div className="flex flex-wrap items-end gap-3">
-				<label className="grid gap-1">
+				<div className="grid gap-1">
 					<Text role="label" tone="secondary">
 						From
 					</Text>
-					<input
-						type="date"
+					<DateOnlyPicker
+						aria-label="From"
 						value={fromDay}
-						max={toDay}
-						onChange={(event) => setFromDay(event.target.value)}
+						max={toDay || undefined}
+						onChange={setFromDay}
 					/>
-				</label>
-				<label className="grid gap-1">
+				</div>
+				<div className="grid gap-1">
 					<Text role="label" tone="secondary">
 						To
 					</Text>
-					<input
-						type="date"
+					<DateOnlyPicker
+						aria-label="To"
 						value={toDay}
-						min={fromDay}
-						onChange={(event) => setToDay(event.target.value)}
+						min={fromDay || undefined}
+						onChange={setToDay}
 					/>
-				</label>
+				</div>
 				<Button
 					variant="outline"
 					disabled={!range || exporting}

@@ -58,6 +58,7 @@ type DateOnlyPickerProps = DateControlProps & {
 	value: string;
 	onChange: (value: string) => void;
 	onBlur?: () => void;
+	min?: string;
 	max?: string;
 	clearable?: boolean;
 };
@@ -67,6 +68,7 @@ function DateOnlyPicker({
 	value,
 	onChange,
 	onBlur,
+	min,
 	max,
 	disabled,
 	clearable = true,
@@ -81,7 +83,12 @@ function DateOnlyPicker({
 	const valueId = useId();
 	// Keep date-only strings on the same calendar day in every browser zone.
 	const selected = value ? new Date(`${value}T00:00:00Z`) : undefined;
+	const firstDay = min ? new Date(`${min}T00:00:00Z`) : undefined;
 	const lastDay = max ? new Date(`${max}T00:00:00Z`) : undefined;
+	const unavailable = [
+		...(firstDay ? [{ before: firstDay }] : []),
+		...(lastDay ? [{ after: lastDay }] : []),
+	];
 
 	return (
 		<div className={cn("flex min-w-0 items-center gap-2", className)}>
@@ -115,8 +122,9 @@ function DateOnlyPicker({
 						timeZone="UTC"
 						selected={selected}
 						defaultMonth={selected ?? lastDay}
+						startMonth={firstDay}
 						endMonth={lastDay}
-						disabled={lastDay ? { after: lastDay } : undefined}
+						disabled={unavailable.length > 0 ? unavailable : undefined}
 						onChange={(day) => {
 							if (day) onChange(day.toISOString().slice(0, 10));
 							setOpen(false);
