@@ -138,6 +138,57 @@ the filters to export the rest.** In a JSON Lines file, the last line also
 says it was cut short. Narrow the date range and export again for each
 period. If an export fails, the page shows the reason in red.
 
+### From the command line
+
+The `tedix audit` commands read the same log from a terminal or a script.
+Your Tedix connection needs permission to read the organization's activity
+(the `mcp:observe.read` scope). Change records also need you to be an owner
+or admin of the organization.
+
+| Command                   | What it does                                                                                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tedix audit search`      | Shows one page of events, newest first. `--limit` takes 1 to 100. When more events match, the page ends with a cursor; pass it as `--cursor` for the next page.                                     |
+| `tedix audit export`      | Saves matching events, newest first. `--format` is `csv` (the default) or `jsonl`. `--limit` takes 1 to 10,000 and defaults to 5,000. `-o` names a file; without it the events print to the screen. |
+| `tedix audit changes`     | Lists change records: tool calls that agents made through Tedix, allowed or refused, oldest first. It covers the last 30 days unless you set `--since` and `--until`.                               |
+| `tedix audit change <id>` | Shows one change record, looked up in the same 30-day range unless you set `--since` and `--until`.                                                                                                 |
+| `tedix audit activity`    | Gives a readable review of recent agent activity: who acted, on whose behalf, which tools ran and what was refused. It covers the last 24 hours unless you set `--since`.                           |
+
+`search` and `export` take these filters, which match exactly like the
+filters on the page:
+
+- `--actor <id>`, `--action <name>`, `--resource-type <type>` and
+  `--resource-id <id>`.
+- `--since` and `--until`, each a day (`YYYY-MM-DD`) or an exact ISO time.
+
+`changes` also takes `--resource <r>`, `--actor <id>`, `--subject <work item
+id>`, `--limit` from 1 to 200 and `--cursor <n>`, the number the previous
+page printed. `activity` takes `--since` as `24h`, `7d`, a day or an ISO
+time, plus `--until`, `--actor <id>` and `--limit` from 1 to 500. Add
+`--json` to `search`, `changes`, `change` or `activity` for output a script
+can read.
+
+For example:
+
+```sh
+# Approvals requested in November, one page at a time
+tedix audit search --action approval.requested --since 2026-11-01 --until 2026-11-30
+
+# A spreadsheet of the review period
+tedix audit export --since 2026-11-01 --until 2026-11-30 --format csv -o audit-november.csv
+
+# Tool calls about one Work Item
+tedix audit changes --subject <work item id>
+
+# One change record in full
+tedix audit change <change record id> --json
+
+# What agents did in the last 7 days
+tedix audit activity --since 7d
+```
+
+If an export stops at `--limit` while more events match, it says so and
+suggests narrowing the filters, as the page does.
+
 ## Limits to keep in mind
 
 - The log records actions Tedix saw. It does not prove that an action's result
