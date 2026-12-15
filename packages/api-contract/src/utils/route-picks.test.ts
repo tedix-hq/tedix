@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { RoutingScore } from "./routing-score";
-import { pickRoute, routeShareKey, type ScoringChoice } from "./routing-score";
+import {
+	pickRoute,
+	routeShareKey,
+	type ScoringChoice,
+	type ScoringOutcome,
+} from "./routing-score";
 import { countModelPicks, reportRoutePicks } from "./route-picks";
 
 const menu: ScoringChoice[] = [
@@ -180,6 +185,53 @@ it("uses broader per-run prices for comparable routes and keeps a substantial su
 		choices: [{ expectedCostUsd: 2 }, { expectedCostUsd: 0.13 }],
 	});
 	expect(score(7_500).chosen).toBe("strong");
+});
+
+it("adds a route's own results to its model family's prior", () => {
+	const row = (
+		tool: string,
+		model: string,
+		attempts: number,
+		wins: number,
+	) => ({
+		tool,
+		model,
+		effort: null,
+		attempts,
+		successes: wins,
+		weightedAttempts: attempts,
+		weightedSuccesses: wins,
+		costMicros: 0,
+		pricedAttempts: 0,
+	});
+	const family = row("codex", "example-astra-1", 4, 4);
+	const score = (outcomes: ScoringOutcome[]) =>
+		pickRoute({
+			choices: [
+				{
+					key: "new",
+					tool: "claude-code",
+					model: "example-astra-2",
+					effort: null,
+				},
+			],
+			outcomes,
+			providers: {},
+			seed: "work",
+		}).choices[0];
+	expect(score([family])).toMatchObject({
+		evidenceLevel: "family",
+		expectedSuccess: expect.closeTo(5 / 6, 10),
+	});
+	// Two failures of its own lower both the family prior and the route itself.
+	const familyMean = (4 + 1) / (6 + 2);
+	expect(
+		score([family, row("claude-code", "example-astra-2", 2, 0)]),
+	).toMatchObject({
+		attempts: 2,
+		evidenceLevel: "route",
+		expectedSuccess: expect.closeTo((5 * familyMean) / (5 + 2), 10),
+	});
 });
 
 describe("menu order against picks", () => {

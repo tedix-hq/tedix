@@ -21,9 +21,8 @@ vi.mock("../../services/work-task-features", () => ({
 	extractWorkTaskFeatures: vi.fn(async () => null),
 }));
 /**
- * Agent-turn triage router: urgency scoring over a mocked Clef binding, the
- * never-throw degradation on model error/timeout, and the policy row's
- * revision compare-and-swap against a real D1 facade.
+ * Agent-turn triage router: urgency scoring, route choice and the policy row's
+ * revision compare-and-swap over a mocked Clef binding and a real D1 facade.
  */
 
 import type { DatabaseSync } from "node:sqlite";
@@ -395,12 +394,9 @@ describe("policy", () => {
 	});
 
 	it("rejects duplicate question ids", async () => {
-		const question = CUSTOM.questions[0]!;
+		const questions = [CUSTOM.questions[0]!, CUSTOM.questions[0]!];
 		await expect(
-			update(userContext(env), 0, {
-				...CUSTOM,
-				questions: [question, question],
-			}),
+			update(userContext(env), 0, { ...CUSTOM, questions }),
 		).rejects.toThrow();
 	});
 
@@ -961,11 +957,12 @@ it("reserves the hard route for hard Work and prices it on Clef's cold menu", as
 	const judge = vi.mocked(executeJevJudgment);
 	judge.mockClear();
 	judge.mockResolvedValue(null);
-	const choose = () =>
+	const choose = (preferConfiguredOrder?: boolean) =>
 		client(context).chooseTool({
 			title: "Example Work",
 			workItemId,
 			riskLevel: "high",
+			preferConfiguredOrder,
 			tools: [
 				threadTool([
 					{ model: "codex/example-hard", difficulty: "hard", unitCost: 2 },
@@ -1003,6 +1000,9 @@ it("reserves the hard route for hard Work and prices it on Clef's cold menu", as
 	expect(
 		decisions.find(({ id }) => id === hard.decisionId)?.detail?.workTier,
 	).toBe("hard");
+	// Configured order takes the first eligible route without asking Clef.
+	expect((await choose(true)).selectedModel).toBe("codex/example-hard");
+	expect(judge).toHaveBeenCalledTimes(1);
 });
 
 it("prices a Bedrock route with no results of its own at Bedrock rates", async () => {
