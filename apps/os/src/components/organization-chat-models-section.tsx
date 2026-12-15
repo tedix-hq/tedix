@@ -9,6 +9,17 @@ import {
 import type { ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 import { indexModelsDev } from "@tedix/api-contract/utils/models-dev";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+	AlertDialogTrigger,
+} from "@/components/kumo/alert-dialog";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
@@ -460,24 +471,42 @@ function ChatModelsEditor({
 				>
 					Save chat models
 				</Button>
-				<Button
-					variant="secondary"
-					disabled={save.isPending}
-					onClick={() =>
-						save.mutate(
-							savedPresentations
-								? {
-										hiddenRefs: [],
-										order: [],
-										defaultRef: null,
-										presentationByRef: savedPresentations,
-									}
-								: null,
-						)
-					}
-				>
-					Show every model
-				</Button>
+				<AlertDialog>
+					<AlertDialogTrigger
+						render={<Button variant="secondary" disabled={save.isPending} />}
+					>
+						Show every model
+					</AlertDialogTrigger>
+					<AlertDialogContent size="sm">
+						<AlertDialogHeader>
+							<AlertDialogTitle>Show every model?</AlertDialogTitle>
+							<AlertDialogDescription>
+								This saves now and resets the order, hidden models and default
+								chat model. Display names and notes are kept. Unsaved edits in
+								this editor are discarded.
+							</AlertDialogDescription>
+						</AlertDialogHeader>
+						<AlertDialogFooter>
+							<AlertDialogCancel>Cancel</AlertDialogCancel>
+							<AlertDialogAction
+								onClick={() =>
+									save.mutate(
+										savedPresentations
+											? {
+													hiddenRefs: [],
+													order: [],
+													defaultRef: null,
+													presentationByRef: savedPresentations,
+												}
+											: null,
+									)
+								}
+							>
+								Show every model
+							</AlertDialogAction>
+						</AlertDialogFooter>
+					</AlertDialogContent>
+				</AlertDialog>
 			</div>
 		</>
 	);

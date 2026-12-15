@@ -4,8 +4,11 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { OrganizationChatModelsSection } from "./organization-chat-models-section";
 
+const update = vi.hoisted(() => vi.fn(async () => ({})));
+
 vi.mock("@/lib/api", () => ({
 	osApi: {
+		organizations: { update },
 		modelCatalog: {
 			list: async () => ({
 				models: [
@@ -95,6 +98,57 @@ it("filters chat model rows by search and provider without changing their order 
 		expect(host.textContent).toContain("No chat models match your filters.");
 		await enterSearch("");
 		expect(rows()).toEqual(["Show Example Base", "Show Example Mini"]);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("saves the reset only after the person confirms it", async () => {
+	update.mockClear();
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const button = (label: string) =>
+		Array.from(document.querySelectorAll("button")).find(
+			(item) => item.textContent === label,
+		)!;
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<OrganizationChatModelsSection
+						organizationId="example"
+						initialPreferences={null}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => expect(button("Show every model")).toBeTruthy());
+		await act(async () => button("Show every model").click());
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain(
+				"Display names and notes are kept",
+			),
+		);
+		expect(update).not.toHaveBeenCalled();
+		await act(async () => button("Cancel").click());
+		expect(update).not.toHaveBeenCalled();
+		await act(async () => button("Show every model").click());
+		await vi.waitFor(() => expect(button("Cancel")).toBeTruthy());
+		const confirm = Array.from(document.querySelectorAll("button")).filter(
+			(item) => item.textContent === "Show every model",
+		);
+		await act(async () => confirm[confirm.length - 1]!.click());
+		await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+		expect(update).toHaveBeenCalledWith({
+			organizationId: "example",
+			metadata: { chatModels: null },
+		});
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
