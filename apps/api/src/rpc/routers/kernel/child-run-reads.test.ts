@@ -10,7 +10,6 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import {
-	buildFanoutChildNodes,
 	buildHomeChildRunTree,
 	delegatedWidgetProjectionFromEvents,
 } from "./child-run-delegated-result";
@@ -555,32 +554,6 @@ describe("summarizeChildRuntimeEvents", () => {
 			makeEvent("run.started"),
 		]);
 		expect(summary?.childRunStatus).toBe("running");
-	});
-});
-
-describe("buildFanoutChildNodes", () => {
-	it("upgrades a live slot to its D1 terminal status and dedups", () => {
-		const nodes = buildFanoutChildNodes({
-			homeRunId: "home-run-1",
-			conversationId: "home:main",
-			delegatedTediId: "tedi-cto",
-			liveSlots: [
-				{
-					id: "parent:fanout:tedi-cto:fanout:child-1",
-					childRunId: "tedi-cto:fanout:child-1",
-					ownerTediId: "tedi-cto",
-					ownerSlug: "cto",
-					ownerLabel: "Task A",
-					objective: "Do task A",
-					status: "queued",
-					dispatchedAt: null,
-				},
-			],
-			terminalByRunId: new Map([["tedi-cto:fanout:child-1", "completed"]]),
-		});
-		expect(nodes).toHaveLength(1);
-		expect(nodes[0]?.status).toBe("completed");
-		expect(nodes[0]?.active).toBe(false);
 	});
 });
 

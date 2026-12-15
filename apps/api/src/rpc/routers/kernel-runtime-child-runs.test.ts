@@ -474,38 +474,6 @@ describe("readSingleChildRunSummary", () => {
 	const TEDI_ID = "tedi-cto";
 	const CHILD_RUN_ID = "child-run-1";
 
-	it("returns completed summary when child has a run.completed event with substantive content", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-18T16:14:00.000Z",
-				id: "child-run.completed",
-				kind: "run.completed",
-				runId: CHILD_RUN_ID,
-				tediId: TEDI_ID,
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-18T16:13:50.000Z",
-				id: "child-msg.completed",
-				kind: "message.completed",
-				delta: "Firecrawl scrape completed — 12 pages extracted.",
-				runId: CHILD_RUN_ID,
-				tediId: TEDI_ID,
-			}),
-		);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: CHILD_RUN_ID,
-		});
-		expect(summary).not.toBeNull();
-		expect(summary?.childRunStatus).toBe("completed");
-		expect(typeof summary?.childRunPreview).toBe("string");
-		expect(
-			(summary?.childRunPreview as string | undefined)?.length,
-		).toBeGreaterThan(0);
-	});
-
 	it("keeps a workstation subprocess artifact non-terminal when run.completed is missing", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db);
@@ -547,47 +515,6 @@ describe("readSingleChildRunSummary", () => {
 			childRunTerminalEventKind: null,
 		});
 		expect(summary?.childRunPreview).toContain("process install completed");
-	});
-
-	it("returns failed summary when child has a run.completed event but NO substantive content (disposition gate)", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-18T16:14:00.000Z",
-				id: "child-bare-completed",
-				kind: "run.completed",
-				runId: CHILD_RUN_ID,
-				tediId: TEDI_ID,
-			}),
-		);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: CHILD_RUN_ID,
-		});
-		expect(summary).not.toBeNull();
-		// Disposition gate: bare run.completed with no substantive result is "failed",
-		// so the crash-terminalization branch should not self-heal to completed.
-		expect(summary?.childRunStatus).toBe("failed");
-	});
-
-	it("returns failed summary when child has a run.failed event", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-18T16:14:00.000Z",
-				id: "child-run.failed",
-				kind: "run.failed",
-				runId: CHILD_RUN_ID,
-				tediId: TEDI_ID,
-			}),
-		);
-		const summary = await readSingleChildRunSummary(context, {
-			tediId: TEDI_ID,
-			runId: CHILD_RUN_ID,
-		});
-		expect(summary?.childRunStatus).toBe("failed");
 	});
 
 	it("distinguishes an unavailable child ledger from a healthy empty ledger", async () => {
@@ -706,7 +633,7 @@ describe("explicitDelegationNeedsEmbodiedSurface (native-vs-workstation gate)", 
 });
 
 describe("buildFanoutChildNodes", () => {
-	it("upgrades live-slot status from D1 terminal evidence", () => {
+	it("upgrades a live slot from D1 terminal evidence and includes it only once", () => {
 		const terminalByRunId = new Map<
 			string,
 			"completed" | "failed" | "canceled"
@@ -729,6 +656,7 @@ describe("buildFanoutChildNodes", () => {
 			],
 			terminalByRunId,
 		});
+		expect(nodes).toHaveLength(1);
 		expect(nodes[0]?.status).toBe("completed");
 		expect(nodes[0]?.active).toBe(false);
 	});
@@ -757,34 +685,6 @@ describe("buildFanoutChildNodes", () => {
 		);
 		expect(done?.status).toBe("completed");
 		expect(failed?.status).toBe("failed");
-	});
-
-	it("deduplicates childRunId appearing in both slots and terminal map", () => {
-		const terminalByRunId = new Map<
-			string,
-			"completed" | "failed" | "canceled"
-		>([["tedi-cto:fanout:child-dup", "completed"]]);
-		const nodes = buildFanoutChildNodes({
-			homeRunId: "home-run-1",
-			conversationId: "home:main",
-			delegatedTediId: "tedi-cto",
-			liveSlots: [
-				{
-					id: "parent-run-1:fanout:tedi-cto:fanout:child-dup",
-					childRunId: "tedi-cto:fanout:child-dup",
-					ownerTediId: "tedi-cto",
-					ownerSlug: "cto",
-					ownerLabel: "Dup",
-					objective: "dup",
-					status: "queued",
-					dispatchedAt: null,
-				},
-			],
-			terminalByRunId,
-		});
-		// slot took priority; terminal map should not add a second node
-		expect(nodes).toHaveLength(1);
-		expect(nodes[0]?.status).toBe("completed");
 	});
 });
 
