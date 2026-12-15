@@ -198,7 +198,7 @@ function fieldValue(meta: string, field: string): string | null {
 	return value?.replace(/^['"]|['"]$/g, "") ?? null;
 }
 
-function validateLocalLinks(text: string, path: string): void {
+async function validateLocalLinks(text: string, path: string): Promise<void> {
 	for (const match of text.matchAll(/\]\(([^)]+)\)/g)) {
 		const target = match[1]?.trim();
 		if (
@@ -210,11 +210,30 @@ function validateLocalLinks(text: string, path: string): void {
 			continue;
 		}
 		const withoutAnchor = target.split("#", 1)[0] ?? "";
+		// The export copies this page to the repository root, so its links are
+		// written relative to the root.
+		if (path === resolve(publicRoot, "AGENTS.md")) {
+			await requireRepositoryTarget(
+				relative(repoRoot, path),
+				target,
+				decodeURIComponent(withoutAnchor),
+			);
+			continue;
+		}
 		const resolved = resolve(dirname(path), withoutAnchor);
 		const fromPublicRoot = relative(publicRoot, resolved);
 		if (fromPublicRoot === ".." || fromPublicRoot.startsWith("../")) {
 			throw new Error(
 				`${relative(repoRoot, path)}: local link leaves docs/public: ${target}`,
+			);
+		}
+		if (
+			!(await lstat(
+				resolve(dirname(path), decodeURIComponent(withoutAnchor)),
+			).catch(() => null))
+		) {
+			throw new Error(
+				`${relative(repoRoot, path)}: local link target is missing: ${target}`,
 			);
 		}
 	}
@@ -346,7 +365,7 @@ for await (const relativePath of markdownGlob.scan({
 			throw new Error(`${relative(repoRoot, path)}: contains ${label}`);
 		}
 	}
-	validateLocalLinks(text, path);
+	await validateLocalLinks(text, path);
 	await validateExportReferences(text, relative(repoRoot, path));
 	publicMarkdownPaths.add(relativePath);
 	markdownCount += 1;
