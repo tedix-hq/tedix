@@ -27,7 +27,8 @@ import {
 import { readRunnersPause } from "./runners-pause";
 import { parseLogsArgs, runLogs } from "./supervise-logs";
 import { MachineToolsDuty } from "./supervise-machine-tools";
-import { RunnerDuties, hasRetainedRunners } from "./supervise-runners";
+import { hasRetainedRunners } from "./supervise-runner-records";
+import { RunnerDuties } from "./supervise-runners";
 import {
 	changeRunner,
 	listRunners,

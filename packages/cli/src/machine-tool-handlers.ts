@@ -32,7 +32,7 @@ import { cleanStorage, readStorage } from "./storage";
 import { quickStorage } from "./storage-blocks";
 import { resolveCliApiUrl } from "./workspace-resolver";
 import { readRunnersPause } from "./runners-pause";
-import { readRunnerDuties, runnersForWork } from "./supervise-runners";
+import { readRunnerDuties, runnersForWork } from "./supervise-runner-records";
 
 const FILE_LINE_LIMIT = 400;
 const LINE_LIMIT = 300;

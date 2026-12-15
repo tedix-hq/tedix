@@ -34,13 +34,12 @@ import {
 	refreshRetainedLaneWorktree,
 } from "./lane-worktree";
 import type { DispatchItem } from "./lane-dispatch-skips";
+import { runnerKey, writeRunnerDuty } from "./supervise-runner-records";
 import {
-	RUNNER_UPDATE_EXIT_CODE,
 	runnerDutyFromServeOptions,
-	runnerKey,
 	runnerServeArgs,
-	writeRunnerDuty,
-} from "./supervise-runners";
+} from "./supervise-runner-process";
+import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runners";
 import { laneChildEnv } from "./lane-child-env";
 import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { dispatcherRestartSignal } from "./dispatcher-health";

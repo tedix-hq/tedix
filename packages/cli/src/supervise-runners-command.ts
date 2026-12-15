@@ -15,9 +15,9 @@ import {
 	readRunnerDuties,
 	removeRunnerDuty,
 	runnerKey,
-	runnerLogPath,
 	setRunnerEnabled,
-} from "./supervise-runners";
+} from "./supervise-runner-records";
+import { runnerLogPath } from "./supervise-runner-process";
 
 export type RunnerVerb = "disable" | "enable" | "remove" | "restart";
 

@@ -27,7 +27,7 @@ import type { DispatchItem } from "./lane-dispatch-skips";
 import { type ExecutorBudgets, unavailableBackoff } from "./scheduler-pacing";
 import type { LocalExecutor } from "./lane-routing";
 import type { NativeModelCatalog } from "./lane-route-pool";
-import type { RunnerDuty } from "./supervise-runners";
+import type { RunnerDuty } from "./supervise-runner-records";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 const dirs: string[] = [];
 afterEach(() => {

@@ -26,7 +26,7 @@ import {
 import { routeLocalWork } from "./scheduler-placement";
 import { routeOffer, routePool, ruleFor } from "./lane-route-pool";
 import { backoffEta } from "./scheduler-pacing";
-import { runnersForWork } from "./supervise-runners";
+import { runnersForWork } from "./supervise-runner-records";
 import { type ToolLoad } from "./lane-tool-load";
 import { type Receipt } from "./lane-receipts";
 import {

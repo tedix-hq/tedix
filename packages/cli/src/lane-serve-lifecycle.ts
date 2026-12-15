@@ -13,11 +13,15 @@ import {
 	enrolledRunnerKey,
 	workspacelessRunnerKey,
 	readRunnerDuties,
-	RUNNER_STOP_DRAIN_MS,
 	runnerKey,
-	RUNNER_UPDATE_EXIT_CODE,
+} from "./supervise-runner-records";
+import {
 	readRunnerLockWait,
 	writeRunnerLockWait,
+} from "./supervise-runner-process";
+import {
+	RUNNER_STOP_DRAIN_MS,
+	RUNNER_UPDATE_EXIT_CODE,
 } from "./supervise-runners";
 import { supervisorLog } from "./supervise-drivers";
 import { moveDispatcherLane } from "./storage-migrate";

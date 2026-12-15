@@ -1,30 +1,6 @@
-import { MachineFolderNameSchema } from "@tedix/api-contract/schemas/machines";
-import { runnerExecutorSchema } from "@tedix/api-contract/schemas/runner-policy";
-import { tediSlugSchema } from "@tedix/api-contract/schemas/runner-routing";
-import { agentTraits } from "./agent-traits";
-import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import {
-	closeSync,
-	existsSync,
-	fstatSync,
-	ftruncateSync,
-	mkdirSync,
-	openSync,
-	readFileSync,
-	readdirSync,
-	readlinkSync,
-	readSync,
-	renameSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-	writeSync,
-} from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
-import { stripVTControlCharacters } from "node:util";
-import { z } from "zod";
+import { join } from "node:path";
 import {
 	readRunnerPolicy,
 	runnerOnMenu,
@@ -32,7 +8,6 @@ import {
 } from "./runner-policy-client";
 import { laneChildEnv } from "./lane-child-env";
 import { fileLockOwnerPid } from "./local-file-lock";
-import { kernelProcessTable } from "./process-facts";
 import { CLI_VERSION, selfCommand } from "./shared";
 import { alive, configDir, supervisorLog } from "./supervise-drivers";
 import {
@@ -48,6 +23,30 @@ import {
 	dispatcherRestartSignal,
 	dispatcherAdmissionProblem,
 } from "./dispatcher-health";
+import {
+	hasRetainedRunners,
+	readRunnerDuties,
+	readRunnerChildRecord,
+	runnerChildRecordPath,
+	RUNNERS_FILE,
+	runnerKey,
+	type RunnerDuty,
+	writeRunnerChildRecord,
+} from "./supervise-runner-records";
+import {
+	capRunnerLog,
+	lastRunnerErrorLine,
+	readRunnerLockWait,
+	killRunner,
+	runnerLogOwners,
+	runnerLogPath,
+	runnerProcess,
+	runnerServeArgs,
+	runnerSilentSince,
+	spawnRunner,
+	type RunnerChild,
+	type SpawnRunner,
+} from "./supervise-runner-process";
 
 /**
  * Runners as duties of the one supervisor. A runner is the process on this
@@ -62,24 +61,6 @@ import {
  * reads the same way as before.
  */
 
-export const RUNNERS_FILE = "supervisor-runners.json";
-/** Child records live beside the supervisor's own state, never in a runner's
- * directory: the runner treats every `.json` there as a Work receipt. */
-export const RUNNER_RECORDS_DIR = ["supervisor", "runners"] as const;
-
-/** Storage migration must wait while a previous supervisor's runners are alive. */
-export function hasRetainedRunners(env: NodeJS.ProcessEnv): boolean {
-	const directory = join(configDir(env), ...RUNNER_RECORDS_DIR);
-	if (!existsSync(directory)) return false;
-	return readdirSync(directory).some((file) => {
-		try {
-			const { pid } = JSON.parse(readFileSync(join(directory, file), "utf8"));
-			return Number.isSafeInteger(pid) && pid > 1 && alive(pid);
-		} catch {
-			return false;
-		}
-	});
-}
 /**
  * A dispatcher that exits is restarted after this long, doubling per exit
  * within the exit window, up to RUNNER_RESTART_MAX_MS. Short: a stopped
@@ -104,621 +85,11 @@ export const RUNNER_UPDATE_EXIT_CODE = 75;
 export const RUNNER_STOP_DRAIN_MS = 10_000;
 /** A stopping runner still alive this long after its drain time is hung. */
 export const RUNNER_PREDECESSOR_GRACE_MS = 30_000;
-const LOCK_WAIT_FILE = "lock-wait.state";
-export const RUN_HEARTBEAT_FILE = "run-heartbeat.state";
-
-/** The runners a starting runner waits for, and since when, before it may serve. */
-export interface RunnerLockWait {
-	pid: number;
-	waiting: { pid: number; since: number }[];
-}
-
-/**
- * A starting runner records here whom it waits for; the supervisor reads it
- * to tell a waiting runner from a hung one. `undefined` clears the record.
- */
-export function writeRunnerLockWait(
-	directory: string,
-	wait: RunnerLockWait | undefined,
-): void {
-	const path = join(directory, LOCK_WAIT_FILE);
-	try {
-		if (!wait) {
-			rmSync(path, { force: true });
-			return;
-		}
-		writeFileSync(`${path}.tmp`, JSON.stringify(wait), { mode: 0o600 });
-		renameSync(`${path}.tmp`, path);
-	} catch {
-		// Without the record the supervisor falls back to the activity check.
-	}
-}
-
-export function readRunnerLockWait(
-	directory: string,
-	pid: number,
-): RunnerLockWait | undefined {
-	try {
-		const wait = JSON.parse(
-			readFileSync(join(directory, LOCK_WAIT_FILE), "utf8"),
-		) as RunnerLockWait;
-		if (wait.pid !== pid || !Array.isArray(wait.waiting)) return;
-		return {
-			pid,
-			waiting: wait.waiting.filter(
-				(row) =>
-					Number.isSafeInteger(row?.pid) &&
-					row.pid > 0 &&
-					Number.isFinite(row.since),
-			),
-		};
-	} catch {
-		return;
-	}
-}
-
-const LANE_SERVE_COMMAND = /\s(?:lane|runner) serve(\s|$)/;
-
-/**
- * True when `pid` is a `tedix runner serve` or older `tedix lane serve` process, so a reused pid is never
- * killed. Read with `ps`: the kernel argument read returns nothing for the
- * packaged CLI on macOS.
- */
-function runnerProcess(pid: number): boolean {
-	const listed = spawnSync("ps", ["-p", String(pid), "-o", "command="], {
-		encoding: "utf8",
-		timeout: 2000,
-		killSignal: "SIGKILL",
-	});
-	return listed.status === 0 && LANE_SERVE_COMMAND.test(listed.stdout);
-}
-
-/**
- * Older supervisors could forget an outliving child when they replaced its
- * record. The inherited stderr file still ties that process to this exact
- * config directory and dispatcher key. Descendants can inherit it too, so
- * callers must separately verify that a writer is a lane serve process.
- */
-function runnerLogOwners(logs: string[]): Map<string, number[]> | undefined {
-	const owners = new Map<string, number[]>();
-	const paths = new Set(logs.filter((log) => existsSync(log)));
-	if (!paths.size) return owners;
-	const record = (path: string, pid: number) => {
-		if (!paths.has(path)) return;
-		const pids = owners.get(path) ?? [];
-		pids.push(pid);
-		owners.set(path, pids);
-	};
-	if (process.platform === "linux") {
-		const processes = kernelProcessTable();
-		if (!processes) return;
-		for (const { pid, pgid, args } of processes) {
-			if (pid <= 1 || pid !== pgid || !LANE_SERVE_COMMAND.test(args)) continue;
-			try {
-				record(readlinkSync(`/proc/${pid}/fd/2`), pid);
-			} catch {
-				/* Exited or owned by another user. */
-			}
-		}
-		return owners;
-	}
-	// Narrow lsof to process-group leaders running lane serve. A whole-machine
-	// descriptor scan can expire during a busy supervisor restart.
-	const listed = spawnSync("ps", ["-axww", "-o", "pid=,pgid=,command="], {
-		encoding: "utf8",
-		timeout: 2000,
-		killSignal: "SIGKILL",
-	});
-	if (listed.status !== 0) return;
-	const candidates = listed.stdout.split("\n").flatMap((line) => {
-		const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-		return match && match[1] === match[2] && LANE_SERVE_COMMAND.test(match[3]!)
-			? [match[1]!]
-			: [];
-	});
-	if (!candidates.length) return owners;
-	const result = spawnSync(
-		process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof",
-		["-w", "-a", "-p", candidates.join(","), "-d", "2", "-Fpn", "--", ...paths],
-		{
-			encoding: "utf8",
-			timeout: 5000,
-			killSignal: "SIGKILL",
-		},
-	);
-	if (result.error || result.signal) return;
-	let pid = 0;
-	for (const field of result.stdout?.split("\n") ?? []) {
-		if (field.startsWith("p")) pid = Number(field.slice(1));
-		if (!field.startsWith("n") || !Number.isSafeInteger(pid) || pid <= 1)
-			continue;
-		record(field.slice(1), pid);
-	}
-	return owners;
-}
 
 /** A longer gap between checks means this machine slept; passes restart from waking. */
 const CHECK_GAP_MS = 90_000;
 /** Exits older than this no longer lengthen the backoff. */
 export const EXIT_WINDOW_MS = 60 * 60_000;
-
-const text = z.string().trim().min(1);
-const runnerKeyPattern = /^[0-9a-f]{16}$/;
-const runnerSchema = z.object({
-	key: z.string().regex(runnerKeyPattern).optional(),
-	workspace: text,
-	organization: text,
-	executor: runnerExecutorSchema,
-	tedi: tediSlugSchema.optional(),
-	rules: text.optional(),
-	repo: text.refine(isAbsolute, "repo must be an absolute path"),
-	project: text.optional(),
-	routingConfig: text.optional(),
-	idleTakeoverMinutes: z.number().int().min(1).max(1440).optional(),
-	checkoutCapGb: z
-		.number()
-		.positive()
-		.max(1024 * 1024)
-		.optional(),
-	coordinated: z.boolean().default(false),
-	acceptProposed: z.boolean().default(false),
-	enabled: z.boolean().default(true),
-	/** Keep this enrolled runner enabled on this machine even if the organization omits it. */
-	runnerMenuOverride: z.boolean().optional(),
-	/** The name a tedi uses for this machine; the host name when unset. */
-	machineName: text.max(100).optional(),
-	/**
-	 * `allow` lets a tedi change files and run commands in its own workspace
-	 * on this machine. Off when unset. Set only by editing this file.
-	 */
-	machineWriteMode: z.enum(["allow", "off"]).optional(),
-	machineFolders: z
-		.record(MachineFolderNameSchema, text.refine(isAbsolute))
-		.optional(),
-});
-const fileSchema = z.object({
-	version: z.literal(1),
-	runners: z.array(runnerSchema),
-});
-export type RunnerDuty = z.infer<typeof runnerSchema>;
-
-/** The options this module needs from the runner serve parser in `lane-serve-options.ts`. */
-export interface ServeLike {
-	executor: RunnerDuty["executor"];
-	coordinated: boolean;
-	acceptProposed: boolean;
-	project?: string;
-	routingConfig?: string;
-	tedi?: string;
-	idleTakeoverMinutes?: number;
-	checkoutCapBytes?: number;
-	rules?: string;
-	repo: string;
-	scope: string[];
-}
-
-function laneScope(
-	runner: Pick<RunnerDuty, "executor"> &
-		Partial<Pick<RunnerDuty, "project" | "repo">>,
-) {
-	const traits = agentTraits(runner.executor);
-	if (traits.dispatcherPerProject && runner.project)
-		return `${runner.executor}:${runner.project}`;
-	if (runner.executor === "any-local" && (runner.project ?? runner.repo))
-		return `${runner.executor}:${runner.project ?? "-"}:${runner.repo ?? "-"}`;
-	return runner.executor;
-}
-
-function laneHash(input: string) {
-	return createHash("sha256").update(input).digest("hex").slice(0, 16);
-}
-
-function derivedRunnerKey(
-	runner: Pick<RunnerDuty, "workspace" | "organization" | "executor"> &
-		Partial<Pick<RunnerDuty, "project" | "repo">>,
-) {
-	return laneHash(
-		`${runner.organization}:${runner.workspace}:${laneScope(runner)}`,
-	);
-}
-
-/**
- * The dispatcher directory name: one lane per workspace, organization and
- * executor, or an explicit folder key saved on the duty. T3 runner duties use
- * one dispatcher per project. Scoped any-local duties carry both the project
- * and the repo in their key.
- */
-export function runnerKey(
-	runner: Pick<RunnerDuty, "workspace" | "organization" | "executor"> &
-		Partial<Pick<RunnerDuty, "project" | "repo" | "key">>,
-) {
-	return runner.key ?? derivedRunnerKey(runner);
-}
-
-export function enrolledRunnerKey(
-	env: NodeJS.ProcessEnv,
-	runner: Pick<RunnerDuty, "workspace" | "organization" | "executor"> &
-		Partial<Pick<RunnerDuty, "project" | "repo">>,
-) {
-	const derived = derivedRunnerKey(runner);
-	try {
-		const duty = readRunnerDuties(env).find(
-			(entry) => derivedRunnerKey(entry) === derived,
-		);
-		if (duty) return runnerKey(duty);
-	} catch {}
-	return derived;
-}
-
-/**
- * The key a lane kept before the workspace joined it. `moveDispatcherLane`
- * moves a lane's saved state from this folder name to `runnerKey`'s.
- */
-export function workspacelessRunnerKey(
-	runner: Pick<RunnerDuty, "organization" | "executor"> &
-		Partial<Pick<RunnerDuty, "project" | "repo">>,
-) {
-	return laneHash(`${runner.organization}:${laneScope(runner)}`);
-}
-
-/** Repository Work can use duties sharing the matching checkout. Otherwise a
- * project-specific duty takes precedence over organization-wide duties. */
-export function runnersForWork(
-	duties: RunnerDuty[],
-	organization: string,
-	projectId: string,
-	workspace?: string,
-	checkout?: string,
-): RunnerDuty[] {
-	const candidates = duties.filter(
-		(duty) =>
-			duty.enabled &&
-			duty.organization === organization &&
-			(!workspace || duty.workspace === workspace) &&
-			(checkout
-				? resolve(duty.repo) === resolve(checkout)
-				: !duty.project || duty.project === projectId),
-	);
-	if (checkout) return candidates;
-	const scoped = candidates.filter((duty) => duty.project === projectId);
-	return scoped.length ? scoped : candidates;
-}
-
-export function runnerLogPath(
-	env: NodeJS.ProcessEnv,
-	runner: RunnerDuty,
-): string {
-	return join(configDir(env), `dev.tedix.lane-serve.${runnerKey(runner)}.log`);
-}
-
-/** A runner's log larger than this is cut back to its newest lines. */
-export const RUNNER_LOG_CAP_BYTES = 8 * 1024 * 1024;
-/** How much of an over-cap runner log is kept; the newest lines diagnose best. */
-export const RUNNER_LOG_KEEP_BYTES = 2 * 1024 * 1024;
-const RUNNER_LOG_CAP_MARKER = "tedix supervisor capped this log past";
-
-/**
- * Caps a runner's log in place. The dispatcher's inherited descriptor stays
- * open in append mode, so renaming only moves the growth to the rotated file;
- * rewriting the newest lines onto the same inode is what bounds it. A line
- * appended mid-rewrite can be lost, the same trade any rotation makes.
- */
-export function capRunnerLog(path: string): void {
-	try {
-		const size = statSync(path).size;
-		if (size <= RUNNER_LOG_CAP_BYTES) return;
-		const fd = openSync(path, "r+");
-		try {
-			const kept = Math.min(RUNNER_LOG_KEEP_BYTES, size);
-			const marker = Buffer.from(
-				`${new Date().toISOString()} ${RUNNER_LOG_CAP_MARKER} ${RUNNER_LOG_CAP_BYTES} bytes; older lines were dropped\n`,
-			);
-			const buffer = Buffer.alloc(kept - marker.length);
-			readSync(fd, buffer, 0, buffer.length, size - buffer.length);
-			const newline = buffer.indexOf(0x0a);
-			const tail = newline >= 0 ? buffer.subarray(newline + 1) : buffer;
-			ftruncateSync(fd, 0);
-			writeSync(fd, tail, 0, tail.length, 0);
-			writeSync(fd, marker, 0, marker.length, tail.length);
-		} finally {
-			closeSync(fd);
-		}
-	} catch {
-		// Log hygiene is best effort; the runner keeps serving.
-	}
-}
-
-function lastRunnerErrorLine(path: string): string | null {
-	try {
-		const fd = openSync(path, "r");
-		try {
-			const size = fstatSync(fd).size;
-			const buffer = Buffer.alloc(Math.min(size, 8192));
-			const read = readSync(fd, buffer, 0, buffer.length, size - buffer.length);
-			const tail = stripVTControlCharacters(buffer.toString("utf8", 0, read));
-			const line = tail
-				.split(/\r?\n/)
-				.reverse()
-				.find((line) => line.trim() && !line.includes(RUNNER_LOG_CAP_MARKER));
-			return line?.trim().slice(0, 400) ?? null;
-		} finally {
-			closeSync(fd);
-		}
-	} catch {
-		return null;
-	}
-}
-
-/** The `tedix` arguments that run this dispatcher in the foreground. */
-export function runnerServeArgs(runner: RunnerDuty): string[] {
-	return [
-		"--organization",
-		runner.organization,
-		"--workspace",
-		runner.workspace,
-		"lane",
-		"serve",
-		"--executor",
-		runner.executor,
-		...(runner.rules ? ["--rules", runner.rules] : []),
-		"--repo",
-		runner.repo,
-		...(runner.project ? ["--project", runner.project] : []),
-		...(runner.routingConfig ? ["--routing-config", runner.routingConfig] : []),
-		...(runner.tedi ? ["--tedi", runner.tedi] : []),
-		...(runner.idleTakeoverMinutes
-			? ["--idle-takeover-minutes", String(runner.idleTakeoverMinutes)]
-			: []),
-		...(runner.checkoutCapGb
-			? ["--checkout-cap-gb", String(runner.checkoutCapGb)]
-			: []),
-		...(runner.coordinated ? ["--coordinated"] : []),
-		...(runner.acceptProposed ? ["--accept-proposed"] : []),
-	];
-}
-
-export function runnerDutyFromServeOptions(options: ServeLike): RunnerDuty {
-	const selector = (name: string) => {
-		const index = options.scope.indexOf(name);
-		if (index < 0 || !options.scope[index + 1])
-			throw new Error(`runner serve --install needs ${name}`);
-		return options.scope[index + 1]!;
-	};
-	return runnerSchema.parse({
-		workspace: selector("--workspace"),
-		organization: selector("--organization"),
-		executor: options.executor,
-		...(options.rules ? { rules: options.rules } : {}),
-		repo: options.repo,
-		...(options.project ? { project: options.project } : {}),
-		...(options.routingConfig ? { routingConfig: options.routingConfig } : {}),
-		...(options.tedi ? { tedi: options.tedi } : {}),
-		...(options.idleTakeoverMinutes
-			? { idleTakeoverMinutes: options.idleTakeoverMinutes }
-			: {}),
-		...(options.checkoutCapBytes
-			? { checkoutCapGb: options.checkoutCapBytes / 1024 ** 3 }
-			: {}),
-		coordinated: options.coordinated,
-		acceptProposed: options.acceptProposed,
-		enabled: true,
-	});
-}
-
-function runnersPath(env: NodeJS.ProcessEnv): string {
-	return join(configDir(env), RUNNERS_FILE);
-}
-
-/** Throws when the file exists but does not parse: a typo must not silently stop every runner. */
-export function readRunnerDuties(env: NodeJS.ProcessEnv): RunnerDuty[] {
-	const path = runnersPath(env);
-	if (!existsSync(path)) return [];
-	return fileSchema.parse(JSON.parse(readFileSync(path, "utf8"))).runners;
-}
-
-function writeRunnerDuties(
-	env: NodeJS.ProcessEnv,
-	runners: RunnerDuty[],
-): void {
-	const path = runnersPath(env);
-	mkdirSync(configDir(env), { recursive: true, mode: 0o700 });
-	writeFileSync(
-		`${path}.tmp`,
-		`${JSON.stringify(
-			{
-				version: 1,
-				runners,
-			},
-			null,
-			"\t",
-		)}\n`,
-		{ mode: 0o600 },
-	);
-	renameSync(`${path}.tmp`, path);
-}
-
-const LOCK_STALE_MS = 30_000;
-
-/**
- * Runs `edit` while holding a lock beside the runners file, so two `tedix`
- * commands (or an install and a verb) never overwrite each other's change.
- * A lock older than 30 seconds belongs to a crashed command and is taken over.
- */
-export function withRunnersLock<T>(env: NodeJS.ProcessEnv, edit: () => T): T {
-	const lock = `${runnersPath(env)}.lock`;
-	mkdirSync(configDir(env), { recursive: true, mode: 0o700 });
-	const deadline = Date.now() + 10_000;
-	for (;;) {
-		try {
-			mkdirSync(lock);
-			break;
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			try {
-				if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS)
-					rmSync(lock, { recursive: true, force: true });
-			} catch {
-				/* Released meanwhile. */
-			}
-			if (Date.now() > deadline)
-				throw new Error(`${lock} is held by another tedix command`);
-			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-		}
-	}
-	try {
-		return edit();
-	} finally {
-		rmSync(lock, { recursive: true, force: true });
-	}
-}
-
-/** Adds or replaces the duty with the same dispatcher key. */
-export function writeRunnerDuty(
-	env: NodeJS.ProcessEnv,
-	runner: RunnerDuty,
-): { replaced: boolean } {
-	return withRunnersLock(env, () => {
-		const runners = readRunnerDuties(env);
-		const key = runnerKey(runner);
-		const derived = derivedRunnerKey(runner);
-		const index = runners.findIndex(
-			(entry) =>
-				runnerKey(entry) === key || derivedRunnerKey(entry) === derived,
-		);
-		// Keep machine settings that are edited in this file across a reinstall.
-		if (index >= 0)
-			runners[index] = {
-				key: runners[index]!.key,
-				machineName: runners[index]!.machineName,
-				runnerMenuOverride: runners[index]!.runnerMenuOverride,
-				machineWriteMode: runners[index]!.machineWriteMode,
-				machineFolders: runners[index]!.machineFolders,
-				...runner,
-			};
-		else runners.push(runner);
-		writeRunnerDuties(env, runners);
-		return { replaced: index >= 0 };
-	});
-}
-
-/** The enrolled runner a key names: the full key or a unique prefix of it. */
-export function findRunnerDuty(
-	runners: RunnerDuty[],
-	key: string,
-): RunnerDuty | undefined {
-	const exact = runners.find((entry) => runnerKey(entry) === key);
-	if (exact) return exact;
-	const matches = key
-		? runners.filter((entry) => runnerKey(entry).startsWith(key))
-		: [];
-	return matches.length === 1 ? matches[0] : undefined;
-}
-
-export function removeRunnerDuty(env: NodeJS.ProcessEnv, key: string): boolean {
-	return withRunnersLock(env, () => {
-		const runners = readRunnerDuties(env);
-		const target = findRunnerDuty(runners, key);
-		if (!target) return false;
-		writeRunnerDuties(
-			env,
-			runners.filter((entry) => entry !== target),
-		);
-		return true;
-	});
-}
-
-/** Turns an enrolled runner on or off; false when no runner has that key. */
-export function setRunnerEnabled(
-	env: NodeJS.ProcessEnv,
-	key: string,
-	enabled: boolean,
-): boolean {
-	return withRunnersLock(env, () => {
-		const runners = readRunnerDuties(env);
-		const target = findRunnerDuty(runners, key);
-		if (!target) return false;
-		if (target.enabled !== enabled) {
-			target.enabled = enabled;
-			writeRunnerDuties(env, runners);
-		}
-		return true;
-	});
-}
-
-export interface RunnerChild {
-	pid: number;
-	onExit(
-		listener: (code: number | null, signal: NodeJS.Signals | null) => void,
-	): void;
-	stop(signal: NodeJS.Signals): void;
-}
-export type SpawnRunner = (
-	command: string,
-	args: string[],
-	options: {
-		cwd: string;
-		env: NodeJS.ProcessEnv;
-		log: string;
-		stdoutLog?: string;
-	},
-) => RunnerChild;
-
-/**
- * On macOS a runner starts under a utility QoS clamp, which every process it
- * starts inherits (harnesses, type-checks, test runs). Many runners at full
- * priority once starved system daemons until the watchdog panicked the Mac.
- * Utility still uses every core when the Mac is otherwise idle, unlike
- * background, which keeps work on the efficiency cores. `taskpolicy` execs
- * the runner, so the pid stays the runner's.
- */
-const TASKPOLICY = "/usr/sbin/taskpolicy";
-function lowPriorityCommand(
-	command: string,
-	args: string[],
-): [string, string[]] {
-	if (process.platform !== "darwin" || !existsSync(TASKPOLICY))
-		return [command, args];
-	return [TASKPOLICY, ["-c", "utility", command, ...args]];
-}
-
-export const spawnRunner: SpawnRunner = (
-	command,
-	args,
-	{ cwd, env, log, stdoutLog },
-) => {
-	const [program, programArgs] = lowPriorityCommand(command, args);
-	mkdirSync(join(log, ".."), { recursive: true, mode: 0o700 });
-	const fd = openSync(log, "a", 0o600);
-	let stdoutFd = fd;
-	let child;
-	try {
-		if (stdoutLog) stdoutFd = openSync(stdoutLog, "a", 0o600);
-		child = spawn(program, programArgs, {
-			cwd,
-			env,
-			detached: true,
-			stdio: ["ignore", stdoutFd, fd],
-		});
-	} finally {
-		if (stdoutFd !== fd) closeSync(stdoutFd);
-		closeSync(fd);
-	}
-	child.unref();
-	return {
-		pid: child.pid ?? 0,
-		onExit: (listener) => {
-			child.once("error", () => listener(null, null));
-			child.once("exit", listener);
-		},
-		stop: (signal) => {
-			try {
-				if (child.pid) process.kill(-child.pid, signal);
-			} catch {
-				/* Already gone. */
-			}
-		},
-	};
-};
 
 interface Running {
 	runner: RunnerDuty;
@@ -815,13 +186,6 @@ export class RunnerDuties {
 	}
 	private now() {
 		return (this.deps.now ?? Date.now)();
-	}
-	private childPath(runner: RunnerDuty) {
-		return join(
-			configDir(this.deps.env),
-			...RUNNER_RECORDS_DIR,
-			`${runnerKey(runner)}.json`,
-		);
 	}
 
 	/** What the supervisor believes is running, for `tedix supervise runners`. */
@@ -1019,17 +383,7 @@ export class RunnerDuties {
 		now: number,
 		logPids: number[],
 	): boolean {
-		let retained: {
-			pid?: number;
-			startedAt?: number;
-			identity?: string;
-			stopRequestedAt?: number;
-		} = {};
-		try {
-			retained = JSON.parse(readFileSync(this.childPath(runner), "utf8")) ?? {};
-		} catch {
-			/* No usable child record. */
-		}
+		const retained = readRunnerChildRecord(this.deps.env, runner);
 		const pending = this.retiring.get(key);
 		const predecessors = new Map<number, string>();
 		for (const [pid, previous] of pending ?? []) {
@@ -1195,7 +549,7 @@ export class RunnerDuties {
 		child.onExit((code, signal) => {
 			if (this.running.get(key) !== entry) return;
 			this.running.delete(key);
-			rmSync(this.childPath(runner), { force: true });
+			rmSync(runnerChildRecordPath(this.deps.env, runner), { force: true });
 			const at = this.now();
 			// A runner that asks again right after starting is not on the
 			// installed version; the ordinary backoff stops that loop.
@@ -1241,17 +595,7 @@ export class RunnerDuties {
 			this.log(
 				`${entry.runner.executor} (pid ${entry.pid}) has waited ${Math.round((now - since) / 1000)}s for the earlier runner pid ${pid}, past its ${RUNNER_STOP_DRAIN_MS / 1000}s drain time; killing pid ${pid}`,
 			);
-			if (this.deps.kill) this.deps.kill(pid);
-			else
-				try {
-					process.kill(-pid, "SIGKILL");
-				} catch {
-					try {
-						process.kill(pid, "SIGKILL");
-					} catch {
-						/* Already gone. */
-					}
-				}
+			(this.deps.kill ?? killRunner)(pid);
 		}
 		return blockers.length > 0;
 	}
@@ -1265,17 +609,7 @@ export class RunnerDuties {
 		if (Math.max(entry.startedAt, this.awakeAt) >= cutoff) return false;
 		const due = dispatcherNextCheckAt(directory, entry.pid);
 		if (due !== undefined && due >= cutoff) return false;
-		try {
-			for (const file of ["dispatcher.log", RUN_HEARTBEAT_FILE]) {
-				const activity = statSync(join(directory, file), {
-					throwIfNoEntry: false,
-				});
-				if (activity && activity.mtimeMs >= cutoff) return false;
-			}
-		} catch {
-			// A file access error cannot establish that the runner is silent.
-			return false;
-		}
+		if (!runnerSilentSince(directory, cutoff)) return false;
 
 		const signal = dispatcherRestartSignal(directory, entry.pid);
 		if (!this.signal(entry.pid, signal)) return false;
@@ -1328,23 +662,12 @@ export class RunnerDuties {
 	}
 
 	private writeChildRecord(entry: Running, stopRequestedAt?: number) {
-		const path = this.childPath(entry.runner);
-		try {
-			mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
-			writeFileSync(
-				`${path}.tmp`,
-				JSON.stringify({
-					pid: entry.pid,
-					startedAt: entry.startedAt,
-					identity: entry.identity,
-					stopRequestedAt,
-				}),
-				{ mode: 0o600 },
-			);
-			renameSync(`${path}.tmp`, path);
-		} catch {
-			/* The inherited log still identifies the lane if the record is lost. */
-		}
+		writeRunnerChildRecord(this.deps.env, entry.runner, {
+			pid: entry.pid,
+			startedAt: entry.startedAt,
+			identity: entry.identity,
+			stopRequestedAt,
+		});
 	}
 
 	private stopOne(key: string, entry: Running) {

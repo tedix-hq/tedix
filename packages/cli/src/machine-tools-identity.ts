@@ -18,7 +18,7 @@ import {
 	readRunnerDuties,
 	runnerKey,
 	type RunnerDuty,
-} from "./supervise-runners";
+} from "./supervise-runner-records";
 
 /**
  * With a connection open, calls arrive over it. The machine still asks once a

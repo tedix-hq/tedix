@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { RUN_HEARTBEAT_FILE } from "./supervise-runners";
+import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import { isAttemptRefusal, isMissingAgentSession } from "./lease-renewer";
 import { type WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {

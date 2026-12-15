@@ -9,7 +9,7 @@ import { readWorkspaceCredentials } from "./credential-store";
 import { cliRead, type ReadJson } from "./hooks/hook-io";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import { parseServerResponse } from "./server-response";
-import type { RunnerDuty } from "./supervise-runners";
+import type { RunnerDuty } from "./supervise-runner-records";
 
 export interface RunnerPolicyScope {
 	workspace: string;

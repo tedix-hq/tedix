@@ -21,7 +21,7 @@ import {
 	RUNNERS_FILE,
 	type RunnerDuty,
 	runnerKey,
-} from "./supervise-runners";
+} from "./supervise-runner-records";
 
 /**
  * Everything the command-line tool and its runners keep on a Mac lives in

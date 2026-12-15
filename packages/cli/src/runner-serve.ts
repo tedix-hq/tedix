@@ -62,7 +62,8 @@ import { type LaneAgent } from "./lane-agent";
 import { devinAvailability } from "./devin-lane-thread";
 import { laneChildEnv } from "./lane-child-env";
 import type { MachineRunReservation } from "./scheduler-admission";
-import { runnersForWork, RUNNER_STOP_DRAIN_MS } from "./supervise-runners";
+import { runnersForWork } from "./supervise-runner-records";
+import { RUNNER_STOP_DRAIN_MS } from "./supervise-runners";
 import { newerInstalledVersion } from "./update";
 import { closeAcpLaneState, type AcpLaneState } from "./acp-lane-session";
 import {

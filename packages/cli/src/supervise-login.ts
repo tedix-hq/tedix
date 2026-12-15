@@ -6,7 +6,7 @@ import { readWorkspaceCredentials } from "./credential-store";
 import { loginRecoveryKey } from "./login-recovery";
 import { beginFileLock } from "./local-file-lock";
 import { configDir, supervisorLog } from "./supervise-drivers";
-import { readRunnerDuties } from "./supervise-runners";
+import { readRunnerDuties } from "./supervise-runner-records";
 
 function notifyLoginOwner(message: string): boolean {
 	if (process.platform !== "darwin") return false;

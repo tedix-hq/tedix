@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { agentTraits } from "./agent-traits";
 import { loadT3 } from "./t3";
 import { probeExecutorVersion, probeTediLane } from "./lane-executor-probe";
-import { readRunnerDuties } from "./supervise-runners";
+import { readRunnerDuties } from "./supervise-runner-records";
 import {
 	readOrganizationRoutingProfile,
 	readRunnerPolicy,

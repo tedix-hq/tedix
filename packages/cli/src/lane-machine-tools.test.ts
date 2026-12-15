@@ -27,7 +27,7 @@ import {
 	type MachineToolClaimInput,
 } from "./machine-tools-loop";
 import { formatShipOwed } from "./ship-plan";
-import { RUNNERS_FILE } from "./supervise-runners";
+import { RUNNERS_FILE } from "./supervise-runner-records";
 
 const roots: string[] = [];
 afterEach(() => {

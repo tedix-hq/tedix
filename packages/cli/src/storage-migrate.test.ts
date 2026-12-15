@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrateStorage } from "./storage-migrate";
-import { runnerKey } from "./supervise-runners";
+import { runnerKey } from "./supervise-runner-records";
 
 const homes: string[] = [];
 afterEach(() => {

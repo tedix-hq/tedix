@@ -19,7 +19,7 @@ import { laneAgentExecutable } from "./lane-agent";
 import { AgentUnavailable } from "./agent-unavailable";
 import { unavailableBackoff } from "./scheduler-pacing";
 import { isDevinSessionBusy } from "./devin-lane-thread";
-import { RUN_HEARTBEAT_FILE } from "./supervise-runners";
+import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import type { LaneObservation } from "./lane-telemetry";
 import { WorkAttemptRunnerSampleSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { CliReadError } from "./hooks/hook-io";
