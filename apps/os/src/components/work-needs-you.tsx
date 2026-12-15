@@ -21,7 +21,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
-import { LoadingArea } from "@/components/loading-area";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { workTriageQueryOptions } from "@/lib/query-options/work";
@@ -450,7 +450,7 @@ export function WorkNeedsYou({
 			{type === "decisions" ? (
 				<WorkRoleApp role="deck" />
 			) : type === "approvals" ? (
-				<Suspense fallback={<LoadingArea className="h-64" />}>
+				<Suspense fallback={<ListSkeleton rows={4} />}>
 					<WorkApprovalsPage
 						focusProposalId={search.proposal}
 						focusApprovalId={search.approval}
@@ -467,7 +467,7 @@ export function WorkNeedsYou({
 					/>
 				</Suspense>
 			) : type === "questions" ? (
-				<Suspense fallback={<LoadingArea className="h-64" />}>
+				<Suspense fallback={<ListSkeleton rows={4} />}>
 					<WorkInteractionsPage
 						search={{
 							view: search.requests ?? "inbox",
@@ -484,7 +484,7 @@ export function WorkNeedsYou({
 					/>
 				</Suspense>
 			) : type === "proposed" ? (
-				<Suspense fallback={<LoadingArea className="h-64" />}>
+				<Suspense fallback={<ListSkeleton rows={4} />}>
 					<WorkTriageView
 						project={search.project}
 						onProjectChange={(project) =>

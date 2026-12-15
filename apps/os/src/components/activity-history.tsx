@@ -1,4 +1,3 @@
-import { LoadingArea } from "@/components/loading-area";
 import {
 	ArrowCounterClockwise,
 	ClockCounterClockwise,
@@ -15,8 +14,10 @@ import {
 import { useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { LoadError } from "@/components/kumo/alert";
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -399,11 +400,21 @@ export function ActivityHistory({
 				</Text>
 			</div>
 			{failed && entries.length === 0 ? (
-				<Text className="m-0 px-4 py-6" role="label" tone="error">
-					History could not be loaded. Reload and try again.
-				</Text>
+				<div className="px-4 py-3">
+					<LoadError
+						error={approvals.error ?? actions.error}
+						onRetry={() => {
+							if (readApprovals && approvals.isError) void approvals.refetch();
+							if (readActions && actions.isError) void actions.refetch();
+						}}
+						retrying={approvals.isFetching || actions.isFetching}
+						title="History could not be loaded"
+					/>
+				</div>
 			) : loading && entries.length === 0 ? (
-				<LoadingArea label="Loading history" />
+				<div className="px-4 pb-3" role="status" aria-label="Loading history">
+					<ListSkeleton />
+				</div>
 			) : entries.length === 0 ? (
 				<Empty
 					appearance="inline"
