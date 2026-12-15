@@ -65,14 +65,15 @@ export async function personChatMemoryAddendum(
 		? null
 		: recallLongTermMemoryBlock({
 				userText: input.userText,
-				search: async (query, limit) => {
+				search: async (query, limit, timeoutMs) => {
 					const platform = await this.getPlatformClient();
 					return platform
-						? await platform.memorySearch(
-								query,
-								limit,
-								input.learningDisabled ? { recordAccess: false } : undefined,
-							)
+						? await platform.memorySearch(query, limit, {
+								...(input.learningDisabled
+									? { recordAccess: false as const }
+									: {}),
+								timeoutMs,
+							})
 						: null;
 				},
 			});

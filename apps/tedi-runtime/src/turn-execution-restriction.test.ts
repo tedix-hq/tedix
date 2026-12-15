@@ -1,4 +1,8 @@
 import { SkillGuidanceTurnGate } from "./skill-guidance-store-do";
+import {
+	DELEGATED_MEMORY_RECALL_BUDGET_MS,
+	MEMORY_RECALL_BUDGET_MS,
+} from "./memory-recall";
 import { buildRetrievalCorpus } from "./skill-retrieval-corpus-store-do";
 import assert from "node:assert/strict";
 import { TurnExecutionRestrictionSchema } from "@tedix/api-contract/schemas/turn-execution-restriction";
@@ -498,8 +502,13 @@ assert.deepEqual(
 	recallLimited.calls[0]?.slice(0, 2),
 	recallNormal.calls[0]?.slice(0, 2),
 );
-assert.deepEqual(recallLimited.calls[0]?.[2], { recordAccess: false });
-assert.equal(recallNormal.calls[0]?.[2], undefined);
+assert.deepEqual(recallLimited.calls[0]?.[2], {
+	recordAccess: false,
+	timeoutMs: MEMORY_RECALL_BUDGET_MS,
+});
+assert.deepEqual(recallNormal.calls[0]?.[2], {
+	timeoutMs: MEMORY_RECALL_BUDGET_MS,
+});
 
 const delegatedRecall = await recall(
 	true,
@@ -511,7 +520,11 @@ Which clients have unpaid invoices?
 	true,
 );
 assert.deepEqual(delegatedRecall.calls, [
-	["Which clients have unpaid invoices?", 12, { recordAccess: false }],
+	[
+		"Which clients have unpaid invoices?",
+		12,
+		{ recordAccess: false, timeoutMs: DELEGATED_MEMORY_RECALL_BUDGET_MS },
+	],
 ]);
 assert.ok(delegatedRecall.text.includes("Scoped remembered fact"));
 

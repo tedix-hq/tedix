@@ -126,18 +126,24 @@ function formatRecallBlock(result: MemorySearchResult): {
 
 /**
  * Recall the "Relevant Long-Term Memory" block for one turn, waiting at most
- * `budgetMs`. `search` returns `null` when no platform client is available.
- * Never rejects: a skip, timeout or failure yields an empty block. A search
- * still running at the budget keeps running and settles on its own; only this
- * turn stops waiting for it.
+ * `budgetMs`. `search` returns `null` when no platform client is available and
+ * receives the budget as its transport cap, so a slow search is abandoned
+ * rather than left holding a connection. Never rejects: a skip, timeout or
+ * failure yields an empty block and the turn continues, so failures log at
+ * warn.
  */
 export async function recallLongTermMemoryBlock(input: {
 	userText: string;
-	search: (query: string, limit: number) => Promise<MemorySearchResult | null>;
+	search: (
+		query: string,
+		limit: number,
+		timeoutMs: number,
+	) => Promise<MemorySearchResult | null>;
 	budgetMs?: number;
 	limit?: number;
 }): Promise<MemoryRecallReport & { block: string }> {
 	const started = performance.now();
+	const budgetMs = input.budgetMs ?? MEMORY_RECALL_BUDGET_MS;
 	const done = (
 		outcome: MemoryRecallOutcome,
 		block = "",
@@ -158,21 +164,22 @@ export async function recallLongTermMemoryBlock(input: {
 		| { kind: "timed_out" };
 	const search: Promise<Settled> = Promise.resolve()
 		.then(() =>
-			input.search(input.userText, input.limit ?? MEMORY_RECALL_LIMIT),
+			input.search(
+				input.userText,
+				input.limit ?? MEMORY_RECALL_LIMIT,
+				budgetMs,
+			),
 		)
 		.then(
 			(result): Settled => ({ kind: "result", result }),
 			(error): Settled => {
-				logTediSourceFailure("memory_recall", "query", error, "error");
+				logTediSourceFailure("memory_recall", "query", error);
 				return { kind: "failed" };
 			},
 		);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<Settled>((resolve) => {
-		timer = setTimeout(
-			() => resolve({ kind: "timed_out" }),
-			input.budgetMs ?? MEMORY_RECALL_BUDGET_MS,
-		);
+		timer = setTimeout(() => resolve({ kind: "timed_out" }), budgetMs);
 	});
 	try {
 		const settled = await Promise.race([search, timeout]);
@@ -182,7 +189,7 @@ export async function recallLongTermMemoryBlock(input: {
 		const { block, factCount, factIds } = formatRecallBlock(settled.result);
 		return done("completed", block, factCount, factIds);
 	} catch (error) {
-		logTediSourceFailure("memory_recall", "query", error, "error");
+		logTediSourceFailure("memory_recall", "query", error);
 		return done("failed");
 	} finally {
 		if (timer !== undefined) clearTimeout(timer);

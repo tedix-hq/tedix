@@ -418,14 +418,13 @@ export async function brainDigestAddendum(
 					limit: DELEGATED_MEMORY_RECALL_LIMIT,
 				}
 			: {}),
-		search: async (query, limit) => {
+		search: async (query, limit, timeoutMs) => {
 			const platform = await this.getPlatformClient();
 			return platform
-				? await platform.memorySearch(
-						query,
-						limit,
-						learningDisabled ? { recordAccess: false } : undefined,
-					)
+				? await platform.memorySearch(query, limit, {
+						...(learningDisabled ? { recordAccess: false as const } : {}),
+						timeoutMs,
+					})
 				: null;
 		},
 	});

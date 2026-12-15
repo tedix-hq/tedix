@@ -452,7 +452,14 @@ export async function runBridgeTurnInner(
 	} catch (err) {
 		if (this.runtimeAdmission()) throw err;
 		telemetry.finish("failed");
-		logTediSourceFailure("brain_bridge", "execute", err, "error");
+		// The pass runs after the turn's result is published; hitting its own
+		// cap leaves the turn untouched, so only an unexpected failure is an error.
+		logTediSourceFailure(
+			"brain_bridge",
+			"execute",
+			err,
+			signal.aborted ? "warn" : "error",
+		);
 		// Fail-soft — never break chat.
 	}
 }

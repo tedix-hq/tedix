@@ -113,7 +113,10 @@ const result: MemorySearchResult = {
 	assert.equal(unavailable.block, "");
 
 	const originalError = console.error;
-	console.error = () => {};
+	const originalWarn = console.warn;
+	const levels: string[] = [];
+	console.error = () => levels.push("error");
+	console.warn = () => levels.push("warn");
 	try {
 		const failed = await recallLongTermMemoryBlock({
 			userText: "What are Acme's payment terms?",
@@ -130,8 +133,11 @@ const result: MemorySearchResult = {
 			},
 		});
 		assert.equal(thrownSync.outcome, "failed");
+		// The turn continues without memory, so a failed search is a warning.
+		assert.deepEqual(levels, ["warn", "warn"]);
 	} finally {
 		console.error = originalError;
+		console.warn = originalWarn;
 	}
 }
 
@@ -174,22 +180,26 @@ const result: MemorySearchResult = {
 // ── A late rejection after the cap is swallowed, not unhandled ───────────────
 {
 	let rejectLate: ((error: unknown) => void) | undefined;
-	const originalError = console.error;
-	console.error = () => {};
+	let transportCap = 0;
+	const originalWarn = console.warn;
+	console.warn = () => {};
 	try {
 		const out = await recallLongTermMemoryBlock({
 			userText: "What are Acme's payment terms?",
-			search: () =>
-				new Promise<MemorySearchResult>((_resolve, reject) => {
+			search: (_query, _limit, timeoutMs) => {
+				transportCap = timeoutMs;
+				return new Promise<MemorySearchResult>((_resolve, reject) => {
 					rejectLate = reject;
-				}),
+				});
+			},
 			budgetMs: 10,
 		});
 		assert.equal(out.outcome, "timed_out");
+		assert.equal(transportCap, 10);
 		rejectLate?.(new Error("late"));
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	} finally {
-		console.error = originalError;
+		console.warn = originalWarn;
 	}
 }
 

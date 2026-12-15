@@ -155,11 +155,17 @@ export interface MemoryLearnResult {
 	deduplicated?: boolean;
 }
 
+export interface MemorySearchOptions {
+	recordAccess?: false;
+	/** Transport cap; a turn's recall passes its own budget. */
+	timeoutMs?: number;
+}
+
 export interface PlatformClientMemory {
 	memorySearch(
 		query: string,
 		limit?: number,
-		options?: { recordAccess?: false },
+		options?: MemorySearchOptions,
 	): Promise<MemorySearchResult>;
 	getTurnMemory?(references: string[]): Promise<TurnMemory>;
 
@@ -219,18 +225,23 @@ export const memoryMethods = {
 		this: PlatformClientRequest,
 		query: string,
 		limit = 5,
-		options?: { recordAccess?: false },
+		options?: MemorySearchOptions,
 	): Promise<MemorySearchResult> {
-		return this.rpc("memoryGraph", "search", {
-			...(options?.recordAccess === false
-				? { recordAccess: false as const }
-				: {}),
-			query,
-			tediId: this.tediId,
-			topK: limit,
-			minConfidence: 0.3,
-			includeRelated: false,
-		});
+		return this.rpc(
+			"memoryGraph",
+			"search",
+			{
+				...(options?.recordAccess === false
+					? { recordAccess: false as const }
+					: {}),
+				query,
+				tediId: this.tediId,
+				topK: limit,
+				minConfidence: 0.3,
+				includeRelated: false,
+			},
+			options?.timeoutMs,
+		);
 	},
 
 	async memoryLearn(
