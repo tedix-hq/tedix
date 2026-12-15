@@ -114,6 +114,7 @@ export function WorkModelPinsSection({
 											<Button
 												size="sm"
 												variant="outline"
+												aria-label={`Unpin ${workTitles.get(pin.workItemId) ?? pin.workItemId} (${formatProviderName(pin.executor)})`}
 												disabled={busy}
 												onClick={() =>
 													onRemovePin(pin.workItemId, pin.executor)

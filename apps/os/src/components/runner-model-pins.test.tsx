@@ -20,6 +20,71 @@ async function type(input: HTMLInputElement, value: string) {
 	});
 }
 
+function getByRole(
+	host: HTMLElement,
+	role: "button",
+	{ name }: { name: RegExp },
+) {
+	const matches = [...host.querySelectorAll<HTMLElement>(role)].filter(
+		(element) =>
+			name.test(
+				element.getAttribute("aria-label") ?? element.textContent ?? "",
+			),
+	);
+	if (matches.length !== 1) {
+		throw new Error(
+			`Expected one ${role} named ${name}, got ${matches.length}`,
+		);
+	}
+	return matches[0] as HTMLElement;
+}
+
+it("names the Work Item and tool on each Unpin button", async () => {
+	const onRemovePin = vi.fn();
+	const otherId = "9a1c2d3e-4b5f-4a6b-8c7d-0e1f2a3b4c5d";
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(
+				<WorkModelPinsSection
+					policy={
+						{
+							routing: {
+								workModels: [
+									{ workItemId: WORK_ID, executor: "codex", model: "gpt-a" },
+									{ workItemId: otherId, executor: "t3", model: "gpt-b" },
+								],
+							},
+						} as OrganizationRunnerPolicy
+					}
+					workTitles={new Map([[WORK_ID, "Fix login"]])}
+					canEdit
+					busy={false}
+					onAddPin={vi.fn()}
+					onRemovePin={onRemovePin}
+				/>,
+			),
+		);
+		const titled = getByRole(host, "button", { name: /Unpin Fix login/ });
+		const untitled = getByRole(host, "button", {
+			name: new RegExp(`Unpin ${otherId}`),
+		});
+		expect(titled.getAttribute("aria-label")).toBe("Unpin Fix login (Codex)");
+		expect(untitled.getAttribute("aria-label")).toBe(`Unpin ${otherId} (T3)`);
+		expect(titled.getAttribute("aria-label")).not.toBe(
+			untitled.getAttribute("aria-label"),
+		);
+
+		await act(async () => untitled.click());
+		expect(onRemovePin).toHaveBeenCalledWith(otherId, "t3");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
+
 it("keeps typed values when a save fails and explains a malformed Work Item ID", async () => {
 	const onAddPin = vi.fn();
 	const host = document.createElement("div");
