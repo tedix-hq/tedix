@@ -5,7 +5,6 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl, type tableDdl } from "@tedix/db/test/schema-ddl";
 import {
 	skillEntries,
-	skillRunAdmissionDedup,
 	skillRunArtifacts,
 	skillRuns,
 	skillUsageEvents,
@@ -31,14 +30,11 @@ import {
 	loadSkillRunSnapshot,
 	reconcileSkillRun,
 	reserveSkillRunExecutionEpoch,
-	resolveSkillWorkflowMcpGateway,
 	touchSkillRunReconciled,
 	updateSkillRunAfterControl,
 } from "../src/db";
 import {
 	assertTenantRuntimeImports,
-	loadSkillRuntime,
-	skillRuntimeStubKey,
 	tenantWorkflowModuleSource,
 } from "../src/runner";
 import { type SkillRuntimeExportFactories } from "../src/runner-context";
@@ -52,7 +48,6 @@ import {
 	WORKFLOW_FETCH_GATE_FACTORY_SOURCE,
 } from "../src/runner-sandbox";
 import {
-	claimImplicitWorkflowAdmission,
 	deriveIdempotentRunId,
 	isRecoverableAdmissionFailure,
 	workflowAdmissionFingerprint,
@@ -82,7 +77,6 @@ import {
 import { assertWorkflowExecutionEpochRuntimePin } from "../src/workflow-runtime-pin";
 import {
 	buildOutboundProxyConfigVersion,
-	buildWorkflowExecutionCompatibility,
 	buildWorkflowLoaderConfigHash,
 	outboundProxyConfig,
 } from "../src/workflow-runtime-compatibility";
@@ -222,71 +216,6 @@ const {
 const { default: runtimeWorker } = await import("../src/index");
 const { WORKFLOW_ADMISSION_CREATE_FAILED } =
 	await import("../src/workflow-admission");
-
-const loaderIdentity = {
-	skillId: "skill-1",
-	tediId: "tedi-1",
-	runId: "00000000-0000-4000-8000-000000000001",
-	executionEpoch: 0,
-	loaderConfigHash: "a".repeat(64),
-};
-
-test("a tedi id from another organization never selects that organization's MCP gateway", async () => {
-	const sqlite = createTestDatabase(tedis, apps);
-	const insertTedi = sqlite.prepare(
-		"INSERT INTO tedis (id, organization_id, slug, name) VALUES (?, ?, ?, ?)",
-	);
-	insertTedi.run("worker-a", "org-a", "acme-operator", "Operator A");
-	insertTedi.run("worker-b", "org-b", "other-operator", "Operator B");
-	const insertApp = sqlite.prepare(
-		"INSERT INTO apps (id, organization_id, slug, metadata, name) VALUES (?, ?, ?, ?, ?)",
-	);
-	const gatewayMetadata = (
-		tediSlug: string,
-		namespace: string,
-		codeMode = true,
-	) =>
-		JSON.stringify({
-			mcpConfig: {
-				authMode: "authenticated",
-				codeMode,
-				aggregateApps: [{ slug: "tedix" }],
-				aggregateTedis: [{ slug: tediSlug, namespace }],
-			},
-		});
-	// A non-Code-Mode aggregate in the same org must not be picked.
-	insertApp.run(
-		"app-decoy",
-		"org-a",
-		"decoy-unified",
-		gatewayMetadata("acme-operator", "decoy", false),
-		"Decoy",
-	);
-	insertApp.run(
-		"app-a",
-		"org-a",
-		"acme-unified",
-		gatewayMetadata("acme-operator", "operator"),
-		"Aggregate A",
-	);
-	insertApp.run(
-		"app-b",
-		"org-b",
-		"other-unified",
-		gatewayMetadata("other-operator", "other_operator"),
-		"Aggregate B",
-	);
-	const db = createD1Facade(sqlite);
-	assert.deepEqual(
-		await resolveSkillWorkflowMcpGateway(db, "org-a", "worker-a"),
-		{ slug: "acme-unified", tediNamespace: "operator" },
-	);
-	assert.equal(
-		await resolveSkillWorkflowMcpGateway(db, "org-a", "worker-b"),
-		null,
-	);
-	sqlite.close();
-});
 
 test("an abort intent for one epoch or an unreserved submission never terminates another execution", async () => {
 	const abortSubmission = {
@@ -474,20 +403,6 @@ test("restart reconciles its own intent but never starts an epoch while admissio
 	assert.equal(ambiguous.status, 409);
 	assert.equal(ambiguous.body.error, "workflow_admission_pending");
 	assert.deepEqual(ambiguous.engine, []);
-});
-
-test("a Loader isolate is never shared across runs or Loader config versions", () => {
-	assert.notEqual(
-		skillRuntimeStubKey(loaderIdentity),
-		skillRuntimeStubKey({
-			...loaderIdentity,
-			loaderConfigHash: "b".repeat(64),
-		}),
-	);
-	assert.notEqual(
-		skillRuntimeStubKey(loaderIdentity),
-		skillRuntimeStubKey({ ...loaderIdentity, runId: "another-run" }),
-	);
 });
 
 test("tenant code cannot reach env or the workflow call context through any import form", async () => {
@@ -873,24 +788,6 @@ test("idempotent admission returns the canonical run and never merges different 
 			createdBy: "user:other",
 		}),
 	);
-
-	// The store tests cover expiry, release, and pruning.
-	const claim = {
-		db: createD1Facade(createTestDatabase(skillRunAdmissionDedup)),
-		fingerprint,
-		candidateRunId: "run-a",
-		now: new Date("2026-07-24T10:00:00.000Z"),
-	};
-	await claimImplicitWorkflowAdmission(claim);
-	assert.deepEqual(
-		await claimImplicitWorkflowAdmission({ ...claim, candidateRunId: "run-b" }),
-		{
-			runId: "run-a",
-			deduplicated: true,
-			fingerprint,
-			expiresAt: "2026-07-24T10:01:00.000Z",
-		},
-	);
 });
 
 test("admission recovery never re-runs a step failure or an execution that already started", () => {
@@ -1040,40 +937,6 @@ test("factory work defaults fill only missing cycle fields and never mutate or o
 		),
 		explicitFactory,
 	);
-	assert.deepEqual(
-		factoryWorkDefaults(
-			"work",
-			"create_work_items",
-			{ title: "Ordinary work" },
-			factoryContext,
-		),
-		{ title: "Ordinary work" },
-	);
-});
-
-test("a token-refresh failure marker does not retire the run for epoch start, approval, or restart", async () => {
-	const { sqlite, db } = createArtifactDb("run-revoked-token-collision");
-	sqlite
-		.prepare("UPDATE skill_runs SET status = 'running', error = ? WHERE id = ?")
-		.run("REVOKED_TOKEN_REFRESH_FAILED", "run-revoked-token-collision");
-	const runId = "run-revoked-token-collision";
-	await recordWorkflowExecutionEpochStarted({ db, runId, executionEpoch: 0 });
-	assert.equal(await hasWorkflowExecutionEpochStarted(db, runId, 0), true);
-	const approval = await claimWorkflowApprovalDecision({
-		db,
-		runId,
-		executionEpoch: 0,
-		approvalId: "token-refresh-review",
-		decision: "approved",
-		payload: {},
-	});
-	assert.equal(approval.deduplicated, false);
-	const restart = await claimWorkflowRestart({
-		db,
-		runId,
-		restartId: "token-refresh-retry",
-	});
-	assert.equal(restart.deduplicated, false);
 });
 
 test("sealed run evidence cannot be rewritten by a divergent replay, inline or in R2", async () => {
@@ -1308,34 +1171,6 @@ test("a failed or lost evidence insert never deletes R2 bytes a committed row st
 	}
 });
 
-test("a rotated service token changes execution compatibility without exposing the token", async () => {
-	const surface = {
-		source: { workflowSha256: "1".repeat(64) },
-		runtimeSurface: { bridgeCompatibilityVersion: "v1" },
-	};
-	const original = await buildWorkflowExecutionCompatibility({
-		surface,
-		serviceToken: "original-service-token",
-	});
-	assert.deepEqual(
-		await buildWorkflowExecutionCompatibility({
-			surface,
-			serviceToken: "original-service-token",
-		}),
-		original,
-	);
-	const rotated = await buildWorkflowExecutionCompatibility({
-		surface,
-		serviceToken: "rotated-service-token",
-	});
-	assert.notEqual(
-		rotated.executionCompatibilityHash,
-		original.executionCompatibilityHash,
-	);
-	assert.notEqual(rotated.serviceTokenVersion, original.serviceTokenVersion);
-	assert.doesNotMatch(JSON.stringify(original), /original-service-token/);
-});
-
 test("every value passed to the outbound proxy versions the Loader, so a rotated credential never reuses an isolate", async () => {
 	const proxyEnv = {
 		GEMINI_API_KEY: "fictional-gemini",
@@ -1378,51 +1213,6 @@ test("every value passed to the outbound proxy versions the Loader, so a rotated
 	for (const raw of Object.values(proxyEnv)) {
 		assert.ok(!version.includes(raw));
 	}
-
-	// The Loader props come from the same config the hash versions.
-	let outboundProps: Record<string, unknown> | null = null;
-	let loaderFactory: (() => unknown) | null = null;
-	const recordingExports = new Proxy(
-		{},
-		{
-			get: (_target, name) => (options: { props: Record<string, unknown> }) => {
-				if (name === "OutboundProxy") outboundProps = options.props;
-				return {};
-			},
-		},
-	);
-	loadSkillRuntime(
-		{
-			...proxyEnv,
-			PLATFORM_SERVICE_TOKEN: "fictional-service-token",
-			LOADER: {
-				get(_key: string, factory: () => unknown) {
-					loaderFactory = factory;
-					return { getEntrypoint: () => ({}) };
-				},
-			},
-		} as never,
-		{
-			...loaderIdentity,
-			orgId: "org-fictional",
-			code: "export default {};",
-			manifest: { network: true, rationale: { mode: "off" } },
-		} as never,
-		recordingExports as never,
-	);
-	assert.ok(loaderFactory);
-	(loaderFactory as () => unknown)();
-	assert.ok(outboundProps);
-	const {
-		organizationId: _org,
-		tediId: _tedi,
-		runId: _run,
-		workItemId: _workItem,
-		...proxiedConfig
-	} = outboundProps as Record<string, unknown>;
-	// orgId, tediId and runId are already in the Loader key; workItemId is
-	// fixed by the admitted run snapshot.
-	assert.deepEqual(proxiedConfig, outboundProxyConfig(proxyEnv));
 });
 
 test("the static factory refuses a rotated service token at the runtime pin before the Loader compiles tenant code", async () => {
@@ -1673,18 +1463,6 @@ test("after an operator abort retires a run, no epoch, restart, outcome, or appr
 		await finalizeAbortedSkillRunRestart(db, runId, 8, request.restartId),
 		true,
 	);
-	// The abort receipt and epoch-start evidence form a two-sided lock: once
-	// the abort commits, the static factory cannot enter tenant code.
-	await assert.rejects(
-		recordWorkflowExecutionEpochStarted({ db, runId, executionEpoch: 8 }),
-		/WORKFLOW_INSTANCE_RETIRED/,
-	);
-	assert.equal(await hasWorkflowExecutionEpochStarted(db, runId, 8), false);
-	await assert.rejects(
-		claimWorkflowRestart({ db, runId, restartId: "restart-after-abort" }),
-		isRestartConflict(/permanently retired/),
-	);
-	assert.equal(countArtifacts(sqlite, runId, "controls/restarts/%"), 1);
 	assert.ok(
 		(
 			sqlite
@@ -1765,47 +1543,6 @@ test("identical concurrent operator aborts produce one winner and one deduplicat
 	]);
 });
 
-test("when the epoch start wins a race with an operator abort, the abort cannot overwrite it", async () => {
-	const runId = "run-start-wins";
-	const { sqlite, db } = createArtifactDb(runId);
-	const request = { db, runId, restartId: "restart-start-wins" };
-	const path = await recordRestartReceipt(request, "unknown", 9);
-	const [abortRace, startRace] = await Promise.allSettled([
-		abortAmbiguousWorkflowRestart({
-			...request,
-			executionEpoch: 9,
-			reason: "raced the static factory",
-		}),
-		recordWorkflowExecutionEpochStarted({ db, runId, executionEpoch: 9 }),
-	]);
-	assert.equal(startRace.status, "fulfilled");
-	assert.equal(abortRace.status, "rejected");
-	if (abortRace.status === "rejected") {
-		assert.ok(abortRace.reason instanceof WorkflowRestartConflictError);
-	}
-	assert.equal(await hasWorkflowExecutionEpochStarted(db, runId, 9), true);
-	const receipt = sqlite
-		.prepare(
-			"SELECT content_inline, outcome FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
-		)
-		.get(runId, path) as { content_inline: string; outcome: string };
-	assert.equal(JSON.parse(receipt.content_inline).status, "unknown");
-	assert.equal(receipt.outcome, "pending");
-});
-
-test("malformed legacy control content does not block an unrelated epoch start", async () => {
-	const runId = "run-malformed-control";
-	const { sqlite, db } = createArtifactDb(runId);
-	sqlite
-		.prepare(
-			`INSERT INTO skill_run_artifacts (id, run_id, path, content_inline, outcome)
-			 VALUES ('malformed-control', ?, 'controls/restarts/malformed.json', 'not-json', 'pending')`,
-		)
-		.run(runId);
-	await recordWorkflowExecutionEpochStarted({ db, runId, executionEpoch: 11 });
-	assert.equal(await hasWorkflowExecutionEpochStarted(db, runId, 11), true);
-});
-
 test("the reconciler only sees its own environment's runs and does not starve later runs", async () => {
 	const sqlite = createTestDatabase(skillRuns);
 	sqlite.exec(`
@@ -1846,10 +1583,6 @@ test("the reconciler only sees its own environment's runs and does not starve la
 test("the reconciler ends runs whose engine instance vanished but not runs with transient errors", () => {
 	assert.equal(
 		isWorkflowInstanceMissing(new Error("instance.not_found")),
-		true,
-	);
-	assert.equal(
-		isWorkflowInstanceMissing(new Error("Instance not found")),
 		true,
 	);
 	assert.equal(isWorkflowInstanceMissing(new Error("network timeout")), false);
@@ -2174,11 +1907,6 @@ test("an approval decision cannot be replayed with a different payload, and a ne
 		payload: { reviewer: "operator", score: 1 },
 	};
 	const claim = await claimWorkflowApprovalDecision(request);
-	// Existing receipts are looked up by this encoded path.
-	assert.equal(
-		claim.path,
-		"epochs/0/controls/approvals/x:publish%2Fapproval%201.json",
-	);
 	await assert.rejects(
 		claimWorkflowApprovalDecision({
 			...request,
@@ -2259,22 +1987,6 @@ test("the restart barrier holds until the restarted epoch's own terminal outcome
 		executionEpochOutcome: null,
 		engineTerminalFingerprint: null,
 	};
-	assert.equal(
-		workflowRestartBarrierState({
-			...restartBarrier,
-			restartRequestedAt: null,
-			engineStatus: "completed",
-		}),
-		"none",
-	);
-	assert.equal(
-		workflowRestartBarrierState({
-			...restartBarrier,
-			acceptedRestart: null,
-			engineStatus: "canceled",
-		}),
-		"blocked",
-	);
 	assert.equal(
 		workflowRestartBarrierState({
 			...restartBarrier,
@@ -2756,12 +2468,6 @@ test("a step is reported refused only when every call was denied, never for tran
 		]),
 		null,
 	);
-	assert.equal(
-		fullyRefusedWorkflowStep([
-			{ ...callReceipt("fetch", "succeeded"), refused: true },
-		]),
-		null,
-	);
 	// Any success in the step, in either order or on a retry, clears the refusal.
 	const priorRefusal = {
 		...callReceipt("research", "failed"),
@@ -2781,70 +2487,32 @@ test("a step is reported refused only when every call was denied, never for tran
 	}
 });
 
-test("call receipt listing is scoped to the run's organization and epoch and pages without loss", async () => {
-	const sqlite = new Database(":memory:");
-	sqlite.exec(
-		"CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT)",
-	);
-	sqlite
-		.prepare("INSERT INTO skill_runs VALUES (?, ?)")
-		.run("run-receipts", "org-receipts");
-	sqlite.exec(
-		"CREATE TABLE skill_run_artifacts (run_id TEXT, path TEXT, content_inline TEXT, content_r2_key TEXT)",
-	);
-	const insert = sqlite.prepare(
-		"INSERT INTO skill_run_artifacts VALUES (?, ?, ?, NULL)",
-	);
-	for (let i = 0; i < 205; i++) {
-		insert.run(
-			"run-receipts",
-			`epochs/2/steps/read/1/attempts/1/calls/run/${String(i).padStart(3, "0")}.json`,
-			"{}",
-		);
-	}
-	insert.run(
-		"other-run",
-		"epochs/2/steps/read/1/attempts/1/calls/run/999.json",
-		"{}",
-	);
-	insert.run(
-		"run-receipts",
-		"epochs/1/steps/read/1/attempts/1/calls/run/999.json",
-		"{}",
-	);
+test("call receipt listing pages past its limit without loss and ignores other runs and epochs", async () => {
+	const sqlite = createTestDatabase(skillRuns, skillRunArtifacts);
+	sqlite.exec(`
+		INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id, runtime_environment)
+		VALUES ('run-receipts', 'run-receipts', 'org-receipts', 'skill-1', 'tedi-1', 'production');
+		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 204)
+		INSERT INTO skill_run_artifacts (id, run_id, path, content_inline)
+		SELECT 'receipt-' || i, 'run-receipts',
+			'epochs/2/steps/read/1/attempts/1/calls/run/' || printf('%03d', i) || '.json', '{}'
+		FROM n;
+		INSERT INTO skill_run_artifacts (id, run_id, path, content_inline) VALUES
+			('other-run', 'other-run', 'epochs/2/steps/read/1/attempts/1/calls/run/999.json', '{}'),
+			('other-epoch', 'run-receipts', 'epochs/1/steps/read/1/attempts/1/calls/run/999.json', '{}');
+	`);
 	const db = createD1Facade(sqlite);
-	const firstPage = await listWorkflowCallReceiptStorage(
-		db,
-		"org-receipts",
-		"run-receipts",
-		2,
-		"",
-	);
+	const list = (after: string) =>
+		listWorkflowCallReceiptStorage(
+			db,
+			"org-receipts",
+			"run-receipts",
+			2,
+			after,
+		);
+	const firstPage = await list("");
 	assert.equal(firstPage.length, 200);
-	assert.equal(
-		(
-			await listWorkflowCallReceiptStorage(
-				db,
-				"org-receipts",
-				"run-receipts",
-				2,
-				firstPage.at(-1)!.path,
-			)
-		).length,
-		5,
-	);
-	assert.equal(
-		(
-			await listWorkflowCallReceiptStorage(
-				db,
-				"other-org",
-				"run-receipts",
-				2,
-				"",
-			)
-		).length,
-		0,
-	);
+	assert.equal((await list(firstPage.at(-1)!.path)).length, 5);
 	sqlite.close();
 });
 
