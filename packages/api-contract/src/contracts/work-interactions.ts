@@ -228,7 +228,7 @@ export const workInteractionsContract = oc
 				path: "" as `/${string}`,
 				summary: "List the Work request inbox",
 				description:
-					"List requests addressed to the authenticated caller. Use a returned request.id with get_work_interaction. For requests you created, use list_work_interaction_outbox.",
+					"List requests addressed to the authenticated caller. Accepted fields: subjectSearch, decisionKind, states, kinds, workItemId, projectId, urgency, cursor, and limit. Use a returned request.id with get_work_interaction. For requests you created, use list_work_interaction_outbox.",
 			})
 			.input(ListWorkInteractionInboxInputSchema)
 			.output(ListWorkInteractionInboxResultSchema),

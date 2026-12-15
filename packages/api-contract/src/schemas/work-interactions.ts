@@ -745,7 +745,13 @@ export const ListWorkInteractionInboxInputSchema = z.strictObject({
 	cursor: WorkInteractionInboxCursorSchema.optional().describe(
 		"Opaque inbox continuation cursor; omit to read the newest page.",
 	),
-	limit: z.number().int().min(1).max(100).default(50),
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(100)
+		.default(50)
+		.describe("Maximum number of inbox requests per page: 100 (default: 50)."),
 });
 
 export const ListWorkInteractionInboxResultSchema = z.strictObject({
@@ -760,7 +766,13 @@ export const ListWorkInteractionInboxResultSchema = z.strictObject({
 export const ListWorkInteractionCliInboxInputSchema =
 	ListWorkInteractionInboxInputSchema.extend({
 		states: z.array(z.literal("open")).length(1).default(["open"]),
-		limit: z.number().int().min(1).max(5).default(5),
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(5)
+			.default(5)
+			.describe("Maximum number of CLI inbox rows per page: 5 (default: 5)."),
 	});
 export const WorkInteractionCliRequestSchema =
 	WorkInteractionRequestSchema.omit({ metadata: true }).extend({

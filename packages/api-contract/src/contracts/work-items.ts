@@ -410,6 +410,8 @@ export const workItemsContract = oc
 				method: "GET",
 				path: "/queue/readiness",
 				summary: "List bounded Work queue readiness",
+				description:
+					"List readiness for accepted Work Items. Filter the queue by project or Work kind, use cursor to continue a page, or pass workItemIds to read specific items.",
 			})
 			.input(
 				z
@@ -434,7 +436,15 @@ export const workItemsContract = oc
 							.describe(
 								"Read exactly these accepted Work Items; the cursor is ignored.",
 							),
-						limit: z.number().int().min(1).max(50).default(25),
+						limit: z
+							.number()
+							.int()
+							.min(1)
+							.max(50)
+							.default(25)
+							.describe(
+								"Maximum number of readiness rows per queue page: 50 (default: 25).",
+							),
 					})
 					.optional(),
 			)
