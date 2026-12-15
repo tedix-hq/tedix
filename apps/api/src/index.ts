@@ -93,9 +93,12 @@ function isWorkAttemptHeartbeat(method: string, pathname: string) {
  * Gateway skill reads whose handlers await every query and start no
  * background work. Their Postgres client closes once tracked work settles,
  * without the grace for untracked work: that 250 ms was most of each call's
- * Worker wall time (p50 310 ms with a 33 ms handler, 15 Dec).
+ * Worker wall time (p50 310 ms with a 33 ms handler, 15 Dec). The MCP grant
+ * check runs on nearly every Connect request; its only deferred write goes
+ * through the tracked `waitUntil`.
  */
 const NO_CLOSE_GRACE_RPC_PATHS: ReadonlySet<string> = new Set([
+	"/rpc/organizations/verifyMultiOrgMcpGrant",
 	"/rpc/skills/listByApp",
 	"/rpc/skills/listSummariesByApps",
 ]);
