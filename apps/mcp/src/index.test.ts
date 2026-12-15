@@ -60,6 +60,48 @@ function createEnv(overrides: Record<string, unknown> = {}) {
 	} as unknown as CloudflareEnv;
 }
 
+it("logs the route and tool for a rejected MCP call without exposing its inputs", async () => {
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
+	const ctx = { waitUntil } as unknown as ExecutionContext;
+	try {
+		const response = await worker.fetch(
+			new Request("https://mcp.example.test/mcp?token=query-fixture", {
+				method: "POST",
+				headers: {
+					Authorization: "Bearer header-fixture",
+					"Content-Type": "application/json",
+					"MCP-Protocol-Version": "unsupported",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "tools/call",
+					params: {
+						name: "work_get",
+						arguments: { token: "argument-fixture" },
+					},
+				}),
+			}),
+			createEnv(),
+			ctx,
+		);
+		expect(response.status).toBe(400);
+		await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
+		expect(warn).toHaveBeenCalledWith("[MCP] request failed", {
+			event: "tedix.mcp.error",
+			traceId: response.headers.get("X-Tedix-Trace-Id"),
+			httpStatus: 400,
+			method: "POST",
+			path: "/mcp",
+			mcpMethod: "tools/call",
+			toolName: "work_get",
+		});
+	} finally {
+		warn.mockRestore();
+	}
+});
+
 it("delivers an internal tool-list change while the core store is unavailable", async () => {
 	const env = createEnv();
 	const subscription = new McpSubscriptionDurableObject(

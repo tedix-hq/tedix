@@ -14,6 +14,23 @@ test("keeps the method, path, and status on API warnings without response metada
 	);
 });
 
+test("keeps the MCP failure status, route and tool on console events", () => {
+	const source = {
+		event: "tedix.mcp.error",
+		message: "[MCP] request failed",
+		httpStatus: 403,
+		method: "POST",
+		path: "/mcp",
+		mcpMethod: "tools/call",
+		toolName: "work_get",
+	};
+	const { toolName, ...fields } = source;
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject({
+		...fields,
+		tool: toolName,
+	});
+});
+
 test("keeps JWT failure reason and client label in compact logs", () => {
 	const source = {
 		event: "jwt.validation_failed",

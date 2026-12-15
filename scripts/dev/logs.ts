@@ -322,12 +322,14 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					messageClass: source.messageClass,
 				}
 			: {}),
-		...(source.event === "tedix.api.error"
+		...(source.event === "tedix.api.error" || source.event === "tedix.mcp.error"
 			? {
 					httpStatus:
 						source.httpStatus ?? event.$workers?.event?.response?.status,
 					method: source.method,
 					path: source.path,
+					mcpMethod:
+						source.event === "tedix.mcp.error" ? source.mcpMethod : undefined,
 				}
 			: { httpStatus: event.$workers?.event?.response?.status }),
 		message:

@@ -48,11 +48,14 @@ import {
 	stripServiceBindingMarker,
 } from "@tedix/worker-kit/request-auth";
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
 import { walletStub } from "./billing-wallet";
 import { formatGatewayAuthResponse } from "./gateway-auth-error";
 import { stripRedundantApiKeyHeader } from "./auth-helpers";
 import { resolveRequestHostname } from "./hostname";
 import { createMcpLogger } from "./log";
+import { scrubSensitiveLogText } from "./mcp/handler-log-redaction";
 import { handleExternalAgentSessionExchange } from "./external-agent-session";
 import { type PoppyDoorTraffic } from "./poppy-door-traffic";
 import { unexpectedGatewayErrorResponse } from "./upstream";
@@ -196,6 +199,31 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 	}
 }
 
+function logOperationId(value: unknown): string | undefined {
+	return typeof value === "string" && /^[A-Za-z0-9_.:/-]{1,200}$/.test(value)
+		? scrubSensitiveLogText(value)
+		: undefined;
+}
+
+async function readMcpFailureFields(request: Request) {
+	try {
+		const body = await readBoundedRequestBody(request);
+		const envelope: unknown = body.tooLarge ? null : JSON.parse(body.text);
+		if (!isRecord(envelope)) return;
+		const mcpMethod = logOperationId(envelope.method);
+		const toolName =
+			mcpMethod === "tools/call" && isRecord(envelope.params)
+				? logOperationId(envelope.params.name)
+				: undefined;
+		return { mcpMethod, toolName };
+	} catch {
+		return;
+	} finally {
+		// Cancelling a teed branch can wait for its sibling to finish.
+		void request.body?.cancel().catch(() => {});
+	}
+}
+
 async function fetchWithCorrelation(
 	request: Request,
 	env: CloudflareEnv,
@@ -203,7 +231,19 @@ async function fetchWithCorrelation(
 ): Promise<Response> {
 	const traceId = requestTraceId(request.headers);
 	const traffic: { door?: PoppyDoorTraffic } = {};
-	const route = `${request.method} ${new URL(request.url).pathname}`;
+	const method = request.method;
+	const path = new URL(request.url).pathname;
+	const route = `${method} ${path}`;
+	// Routing can consume the body. Keep a copy to inspect only on failure.
+	const mcpRequest =
+		method === "POST" &&
+		(path === "/mcp" || path.startsWith("/mcp/")) &&
+		request.body &&
+		(request.headers.get("Content-Type") ?? "")
+			.toLowerCase()
+			.includes("application/json")
+			? request.clone()
+			: undefined;
 	// The MCP handler owns SEP-414 body metadata; don't override it with a generated header.
 	const response = await correlatedErrorResponse(
 		await withD1Ledger(
@@ -252,12 +292,27 @@ async function fetchWithCorrelation(
 		!request.headers.has("Authorization") &&
 		!request.headers.has("X-API-Key") &&
 		!isServiceBinding(request.headers);
-	if (response.status >= 400 && !anonymousAuthChallenge)
-		console.warn("[MCP] request failed", {
+	if (response.status >= 400 && !anonymousAuthChallenge) {
+		const fields = {
 			event: "tedix.mcp.error",
 			traceId: response.headers.get("X-Tedix-Trace-Id"),
 			httpStatus: response.status,
-		});
+			method,
+			path,
+		};
+		if (mcpRequest) {
+			// A rejected upload may still be arriving. Return the response promptly.
+			ctx.waitUntil(
+				readMcpFailureFields(mcpRequest).then((mcpFields) => {
+					console.warn("[MCP] request failed", { ...fields, ...mcpFields });
+				}),
+			);
+		} else {
+			console.warn("[MCP] request failed", fields);
+		}
+	} else {
+		void mcpRequest?.body?.cancel().catch(() => {});
+	}
 	if (traffic.door) ctx.waitUntil(traffic.door.record(response));
 	return response;
 }
