@@ -1,4 +1,4 @@
-/** Tedi settings › Connections: shows provider status for one tedi and lets an admin add an API key. */
+/** Tedi settings › Connections: shows provider status and lets an admin manage API keys for one tedi. */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -131,6 +131,7 @@ export function TediConnectionsSection({
 				<Collection aria-label="API key providers">
 					{apiKeyProviders.map((provider) => {
 						const status = statusByApp.get(provider.appId);
+						const keyAction = status ? "Replace API key" : "Add API key";
 						const open = openAppId === provider.appId;
 						const inputFields = provider.credentialProfile?.inputFields ?? [];
 						return (
@@ -223,13 +224,14 @@ export function TediConnectionsSection({
 											<Button
 												variant="secondary"
 												size="sm"
+												aria-label={`${keyAction} for ${provider.name}`}
 												disabled={!canManage}
 												onClick={() => {
 													setFields({});
 													setOpenAppId(provider.appId);
 												}}
 											>
-												Add API key
+												{keyAction}
 											</Button>
 										) : null}
 									</div>

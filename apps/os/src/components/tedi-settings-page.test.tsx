@@ -1,8 +1,19 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import type { UserConnection } from "@tedix/api-contract/schemas/connections";
+import { osQuery } from "@/lib/os-query-options";
+import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
+import { TediConnectionsSection } from "./tedi-settings-connections";
 import { ToolPolicySettingsForm } from "./tedi-tool-policy-form";
 import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
+
+vi.mock("@/lib/api", () => ({
+	osApi: {
+		connections: { listProviders: vi.fn(), getTediConnections: vi.fn() },
+	},
+}));
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -73,4 +84,69 @@ it("saves a changed tool mode and keeps untouched settings as stored", async () 
 	const saved = onSave.mock.calls[0]![0];
 	expect(saved).toEqual({ ...policy, bash: "always-approve" });
 	expect(ToolPolicySchema.parse(saved)).toEqual(saved);
+});
+
+it("labels each provider's API key action according to whether a key is stored", async () => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	const client = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity } },
+	});
+	const providers = [
+		{ appId: "atlas", name: "Atlas" },
+		{ appId: "beacon", name: "Beacon" },
+		{ appId: "compass", name: "Compass" },
+	];
+	client.setQueryData(connectionProvidersQueryOptions().queryKey, {
+		data: providers.map((provider) => ({
+			...provider,
+			connectionType: "api_key" as const,
+			description: null,
+			enabled: true,
+			availableScopes: [],
+			logoUrl: null,
+			registrationMode: null,
+			tokenScope: "tenant" as const,
+			supportedScopes: ["tenant" as const],
+			recommendedScope: "tenant" as const,
+			accountMode: "single" as const,
+			availableAccountModes: ["single" as const],
+			referencedByOrg: true,
+		})),
+	});
+	const storedKeys = [
+		{ appId: "atlas", providerName: "Atlas", status: "connected" },
+		{ appId: "beacon", providerName: "Beacon", status: "reconnect_needed" },
+	] satisfies Pick<UserConnection, "appId" | "providerName" | "status">[];
+	client.setQueryData(
+		osQuery.connections.getTediConnections.queryOptions({ input: { tediId } })
+			.queryKey,
+		{
+			data: storedKeys.map((key) => ({
+				...key,
+				connectedAt: null,
+				tokenExpiresAt: null,
+				scopes: [],
+				tokenScope: "tenant" as const,
+			})),
+		},
+	);
+
+	const container = await renderForm(
+		<QueryClientProvider client={client}>
+			<TediConnectionsSection tediId={tediId} canManage />
+		</QueryClientProvider>,
+	);
+	const buttons = Array.from(container.querySelectorAll("li button")).filter(
+		(button) => button.textContent !== "Disconnect",
+	);
+	expect(
+		buttons.map((button) => [
+			button.textContent,
+			button.getAttribute("aria-label"),
+		]),
+	).toEqual([
+		["Replace API key", "Replace API key for Atlas"],
+		["Replace API key", "Replace API key for Beacon"],
+		["Add API key", "Add API key for Compass"],
+	]);
 });
