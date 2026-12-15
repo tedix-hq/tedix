@@ -57,6 +57,7 @@ export async function runWorkCommand(
 				: {}),
 			...(options.workTools !== undefined ? { tools: options.workTools } : {}),
 			...(options.workProject ? { project: options.workProject } : {}),
+			...(options.search !== undefined ? { search: options.search } : {}),
 			...(options.workParent !== undefined
 				? { parent: options.workParent }
 				: {}),

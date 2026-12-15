@@ -106,14 +106,15 @@ export async function listBoardPage(
 	const namespace = ctx.work.as
 		? tediNamespace(ctx.work.as)
 		: callable.slice(0, callable.indexOf("."));
+	const { includeReadinessReasons, view: requestedView, ...filters } = args;
 	const view =
-		typeof args.idPrefix === "string" ||
+		requestedView ??
+		(typeof args.idPrefix === "string" ||
 		typeof args.titleContains === "string" ||
 		typeof args.searchText === "string"
 			? "resolve"
-			: "board";
+			: "board");
 	const tool = `${namespace}.list_work_item_cli_rows`;
-	const { includeReadinessReasons, ...filters } = args;
 	const request = { ...filters, view };
 	let call = await boardCall(ctx, tool, {
 		...request,
@@ -345,9 +346,12 @@ function listInstantArg(
 }
 
 export async function workList(ctx: WorkContext, _id: string): Promise<number> {
-	const { as, project, disposition, mine, limit } = ctx.work;
+	const { as, project, disposition, mine, limit, search } = ctx.work;
 	if (["epic", "case"].includes(ctx.work.kind?.trim() ?? ""))
 		throw new Error("Epics are listed with: tedix work epics");
+	const titleContains = search?.trim();
+	if (titleContains === "")
+		throw new Error("work list --search requires a non-blank term");
 	const { readiness } = listEnumArg(
 		"--readiness",
 		["ready", "not-ready"],
@@ -356,6 +360,8 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 	) as { readiness?: string };
 	const base: Record<string, unknown> = {
 		limit: limit ?? DEFAULT_LIST_LIMIT,
+		view: "board",
+		...(titleContains ? { titleContains } : {}),
 		...(disposition ? { disposition } : {}),
 		...projectArg(project),
 		...listEnumArg(

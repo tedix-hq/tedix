@@ -983,6 +983,28 @@ test("work list --epic sends the epic filter with readiness", async () => {
 	]);
 });
 
+test("work list --search sends a title filter with board readiness and pagination", async () => {
+	const { options } = parseOptions([
+		"work",
+		"list",
+		"--search",
+		" Work authorization ",
+	]);
+	const fixture = makeContext(
+		{ search: options.search, offset: "2", limit: 3 },
+		undefined,
+		() => ({
+			view: "board",
+			data: [],
+			pagination: { limit: 3, offset: 2, total: 2, hasMore: false },
+		}),
+	);
+	expect((await capture("list", fixture.ctx)).code).toBe(0);
+	expect(fixture.sources).toEqual([
+		'work.list_work_item_cli_rows({"limit":3,"titleContains":"Work authorization","includeReadiness":true,"offset":2,"view":"board"})',
+	]);
+});
+
 describe("work create", () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
 	const project = "55555555-5555-4555-8555-555555555555";

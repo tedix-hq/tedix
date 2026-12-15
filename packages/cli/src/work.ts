@@ -112,6 +112,7 @@ export interface WorkOptions {
 	parent?: string;
 	/** `create`/`list`: epic UUID. */
 	epic?: string;
+	search?: string;
 	disposition?: string;
 	mine?: boolean;
 	all?: boolean;
@@ -316,7 +317,7 @@ Example:
 Usage: tedix work <verb> [args] [options]
 
 Find and inspect Work Items:
-  list                  Browse Work Items
+  list [--search <term>]  Browse Work Items. Search matches a case-insensitive substring in the title.
   find <query>          Search by title, description or ID prefix
   show <id>             Read the brief, latest Attempt and readiness (also: context <id>)
   readiness <id>        See what is blocking a start
@@ -367,7 +368,8 @@ Ledger (historical rows on in-flight items stay readable; nothing reviews them):
   evidence <id> [--claim-key <key>] [--limit <n>]
 
 Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
-                [--project <id>] [--epic <id>] [--objective <id>] [--executor <exec>] [--offset <n>]
+                [--project <id>] [--epic <id>] [--objective <id>] [--executor <exec>]
+                [--search <term>] [--offset <n>]
                 [--changed-since <iso>] [--changed-until <iso>] [--readiness ready|not-ready]
            · find <query> [--project <id>] [--disposition <value>] [--kind <kind>] [--limit <n>]
            · portfolio [--json] (health and open and ready Work counts by area)
