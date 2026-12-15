@@ -315,18 +315,25 @@ not resolve it.
 pack credits, and pay-as-you-go is off or has reached its monthly cap. See
 [What happens when credits run out](./credits-and-billing.md#what-happens-when-credits-run-out).
 
-**What stops:** New work that uses Tedix credits. Every Code Mode call from an
-agent, plugin or the CLI is refused with this message, even a small one such
-as `discover.search`. Tedi turns stop too: in chat the tedi answers "I couldn't
-complete that turn" with the same message, and other tedi runs stop at their
-next model call. Retrying does not help until credits are available again.
+**What stops:** New work that Tedix meters in credits. A Code Mode program from
+an agent, plugin or the CLI that runs in a metered sandbox is refused with this
+message. A program that is only one literal tool call, such as
+`discover.search({ query: "gmail" })`, skips that sandbox, so it can still
+return results unless the tool itself uses credits. Tedi turns stop at
+their next model call. In chat, the tedi shows a longer notice that starts with
+"I couldn't complete that turn. This month's Tedix credits are used up." and
+says when credits renew. Retrying does not help until credits are available
+again.
 
-**What still works:** You can still sign in and open Tedix OS, including
-**Billing**, to see usage and fix the limit.
+**What still works:** Everyone in the organization can still sign in and open
+Tedix OS. Signing in does not give access to **Billing**: the Billing page
+needs the **Manage billing** permission.
 
-**Who can act:** An organization owner or admin, in **Billing** in Tedix OS.
-Members, tedis and agents cannot lift the limit themselves. An owner or admin
-can:
+**Who can act:** Opening **Billing**, buying a credit pack and changing
+pay-as-you-go all require **Manage billing** (`billing:manage`). By default
+only organization owners have it; an admin can act only if a custom role gives
+them that permission. Members, tedis and agents cannot lift the limit, so ask
+an owner. In **Billing**, someone with that permission can:
 
 - [buy a credit pack](./credits-and-billing.md#buy-credit-packs), which takes
   effect right away, or
