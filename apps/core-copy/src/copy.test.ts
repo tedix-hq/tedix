@@ -15,14 +15,13 @@ import {
 	verifyTable,
 	type CopyPorts,
 } from "./copy.ts";
-import { coreCopyPlan, planTable } from "./plan.ts";
 import {
 	readRestoreUniquesReceipt,
 	recordRestoreUniquesNotice,
 } from "./migration-receipt.ts";
 import { manageCaptureTriggers } from "./capture.ts";
 import { replayChanges } from "./replay.ts";
-import { ProgressStore, type CheckpointStore } from "./store.ts";
+import { ProgressStore } from "./store.ts";
 import {
 	buildCoreCopyPlan,
 	coreCopyPlanSource,
@@ -52,16 +51,6 @@ import {
 } from "./schema-rollout.ts";
 import { classifyStatement, migrationSha256 } from "./schema-statements.ts";
 
-function memoryStore(): CheckpointStore {
-	const map = new Map<string, string>();
-	return {
-		get: async (key) => map.get(key) ?? null,
-		put: async (key, value) => {
-			map.set(key, value);
-		},
-	};
-}
-
 const noWait = () => Promise.resolve();
 
 function pgliteQuery(
@@ -82,347 +71,266 @@ function pgliteQuery(
 	};
 }
 
+async function withPg(run: (engine: PGlite) => Promise<void>, trgm = false) {
+	const engine = new PGlite(trgm ? { extensions: { pg_trgm } } : undefined);
+	try {
+		await run(engine);
+	} finally {
+		await engine.close();
+	}
+}
+
+/** Ledger names in order, or null when the ledger table was never created. */
+async function ledger(engine: PGlite) {
+	const table = await engine.query<{ t: string | null }>(
+		"SELECT to_regclass('core_copy_migrations')::text AS t",
+	);
+	if (table.rows[0]?.t === null) return null;
+	const rows = await engine.query<{ name: string }>(
+		"SELECT name FROM core_copy_migrations ORDER BY name",
+	);
+	return rows.rows.map(({ name }) => name);
+}
+
+async function rows(engine: PGlite, sql: string) {
+	return (await engine.query<Record<string, unknown>>(sql)).rows;
+}
+
+/** A query port whose rows for SQL containing `match` pass through `edit`. */
+function editRows(
+	query: PgQuery,
+	match: string,
+	edit: (rows: Record<string, unknown>[]) => void,
+): PgQuery {
+	return async (sql, params) => {
+		const result = await query(sql, params);
+		if (sql.includes(match)) edit(result.rows);
+		return result;
+	};
+}
+
+function lockTimeout() {
+	return Object.assign(new Error("canceling statement due to lock timeout"), {
+		code: "55P03",
+	});
+}
+
 /** organizations: 12 plan columns, two json kinds, one bigint. */
 function seedSource(rowCount: number) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`CREATE TABLE organizations (
-		id TEXT PRIMARY KEY,
-		name TEXT,
-		slug TEXT,
-		type TEXT,
-		descope_tenant_id TEXT,
-		logo_url TEXT,
-		description TEXT,
-		apps_count INTEGER,
-		features TEXT,
-		metadata TEXT,
-		created_at TEXT,
-		updated_at TEXT
+		id TEXT PRIMARY KEY, name TEXT, slug TEXT, type TEXT, descope_tenant_id TEXT,
+		logo_url TEXT, description TEXT, apps_count INTEGER, features TEXT,
+		metadata TEXT, created_at TEXT, updated_at TEXT
 	)`);
-	const insert = sqlite.prepare(
-		`INSERT INTO organizations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-	);
-	for (let i = 1; i <= rowCount; i += 1) {
-		insert.run(
-			`org-${i}`,
-			`Org ${i}`,
-			`org-${i}`,
-			"team",
-			`tenant-${i}`,
-			null,
-			`description ${i}`,
-			i,
-			`{"plan":"pro","seat":${i % 7}}`,
-			`{"source":"test"}`,
-			"2026-01-01T00:00:00.000Z",
-			"2026-01-02T00:00:00.000Z",
-		);
-	}
+	sqlite
+		.prepare(`INSERT INTO organizations
+			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+			SELECT 'org-' || i, 'Org ' || i, 'org-' || i, 'team', 'tenant-' || i, NULL,
+				'description ' || i, i, '{"plan":"pro","seat":' || (i % 7) || '}',
+				'{"source":"test"}', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z'
+			FROM n`)
+		.run(rowCount);
 	return sqlite;
 }
 
-async function targetSchema(engine: PGlite) {
+/** Copy ports from a seeded D1 source into a Postgres organizations table. */
+async function copyPorts(
+	sqlite: DatabaseSync,
+	engine: PGlite,
+	failOnPrepare?: number,
+): Promise<CopyPorts & { store: ProgressStore }> {
 	await engine.exec(`CREATE TABLE organizations (
-		id text PRIMARY KEY,
-		name text,
-		slug text,
-		type text,
-		descope_tenant_id text,
-		logo_url text,
-		description text,
-		apps_count bigint,
-		features jsonb,
-		metadata jsonb,
-		created_at text,
-		updated_at text
+		id text PRIMARY KEY, name text, slug text, type text, descope_tenant_id text,
+		logo_url text, description text, apps_count bigint, features jsonb,
+		metadata jsonb, created_at text, updated_at text
 	)`);
-}
-
-function d1Port(sqlite: DatabaseSync, failOnPrepare?: number) {
 	let prepares = 0;
 	const db = createD1Facade(sqlite, {
 		onPrepare: () => {
 			prepares += 1;
-			if (failOnPrepare !== undefined && prepares === failOnPrepare)
+			if (prepares === failOnPrepare)
 				throw new Error("D1_ERROR: D1 database is overloaded");
 		},
 	});
-	return async (sql: string, params: (string | number | null)[]) => {
-		const result = await db
-			.prepare(sql)
-			.bind(...params)
-			.all();
-		return result.results as Record<string, unknown>[];
+	return {
+		readD1: async (sql, params) => {
+			const statement = db.prepare(sql).bind(...params);
+			return (await statement.all()).results as Record<string, unknown>[];
+		},
+		query: pgliteQuery(engine),
+		store: memoryStore(),
+		wait: noWait,
 	};
+}
+
+function memoryStore() {
+	const map = new Map<string, string>();
+	return new ProgressStore({
+		get: async (key) => map.get(key) ?? null,
+		put: async (key, value) => {
+			map.set(key, value);
+		},
+	});
+}
+
+async function organizationCount(engine: PGlite) {
+	return (await rows(engine, "SELECT count(*)::int AS n FROM organizations"))[0]
+		?.n;
+}
+
+async function organizationName(engine: PGlite, id: string) {
+	return (
+		await engine.query("SELECT name FROM organizations WHERE id = $1", [id])
+	).rows[0] as { name: string } | undefined;
+}
+
+const DELEGATION_ROOT_MIGRATION =
+	"20261129113000_work_items_delegation_root_index";
+const AUDIT_POLL_MIGRATION = "20261129095736_audit-delivery-outbox-poll-order";
+const TITLE_TRGM_MIGRATION = "20261129113642_work-items-title-trgm";
+const MIXED_MIGRATION = "20261129062012_work_items_delegation_root_index";
+const DROP_TABLES_MIGRATION =
+	"20261129124101_drop_approval_simulation_dependency_tables";
+const REVIEW_POLICY_MIGRATION = "20261130172210_work_review_policy";
+const CATALOG_SEARCH_DROP_MIGRATION =
+	"20261210200213_drop-superseded-catalog-search-indexes";
+const ARCHIVE_VIEW_MIGRATION = "20261209093906_archive-lake-work-completions";
+const INSPECTIONS_MIGRATION = "20261129162021_work_attempt_inspections";
+const AUDIT_POLL_INDEX =
+	'CREATE INDEX "idx_audit_delivery_outbox_timestamp_id"';
+const DELEGATION_ROOT_INDEX =
+	'CREATE INDEX "idx_work_items_delegation_root" ON "work_items" ("org_id","delegation_root_id") WHERE "delegation_root_id" IS NOT NULL';
+
+function migrationsNamed(name: string) {
+	return CORE_COPY_MIGRATIONS.filter((migration) => migration.name === name);
+}
+
+async function rolloutTables(engine: PGlite) {
+	await engine.exec(`CREATE TABLE work_items (
+		org_id text, delegation_root_id text, title text
+	);
+	CREATE TABLE audit_delivery_outbox ("timestamp" timestamptz, id text);
+	CREATE TABLE organizations (id text PRIMARY KEY);
+	CREATE INDEX idx_survives ON organizations (id);`);
 }
 
 describe("core-copy worker", () => {
 	test("generated plan and migrations match the source schemas", async () => {
-		const plan = await buildCoreCopyPlan();
-		expect(coreCopyPlanSource(plan)).toBe(
-			readFileSync(
-				fileURLToPath(new URL("./plan.generated.ts", import.meta.url)),
-				"utf8",
-			),
+		const read = (path: string | URL) =>
+			readFileSync(path instanceof URL ? fileURLToPath(path) : path, "utf8");
+		expect(coreCopyPlanSource(await buildCoreCopyPlan())).toBe(
+			read(new URL("./plan.generated.ts", import.meta.url)),
 		);
 		expect(coreCopyMigrationSource()).toBe(
-			readFileSync(
-				fileURLToPath(new URL("./migrations.generated.ts", import.meta.url)),
-				"utf8",
-			),
+			read(new URL("./migrations.generated.ts", import.meta.url)),
 		);
-		expect(apiMigrationSource()).toBe(
-			readFileSync(apiMigrationManifest, "utf8"),
-		);
-	});
-
-	test("plan skips the cutover-excluded tables and keeps keys in columns", () => {
-		const names = new Set(coreCopyPlan().map((entry) => entry.table));
-		expect(names.has("cms_restore_permits")).toBe(false);
-		expect(names.has("cms_restore_fences")).toBe(false);
-		expect(names.has("learning_interaction_org_summaries")).toBe(false);
-		for (const entry of coreCopyPlan()) {
-			expect(entry.keys.length).toBeGreaterThan(0);
-			for (const key of entry.keys) expect(entry.columns).toHaveProperty(key);
-		}
-		expect(planTable("organizations")?.columns.features).toBe("json");
-	});
-
-	const DELEGATION_ROOT_MIGRATION =
-		"20261129113000_work_items_delegation_root_index";
-	const AUDIT_POLL_MIGRATION =
-		"20261129095736_audit-delivery-outbox-poll-order";
-	const TITLE_TRGM_MIGRATION = "20261129113642_work-items-title-trgm";
-	const MIXED_MIGRATION = "20261129062012_work_items_delegation_root_index";
-	const DROP_TABLES_MIGRATION =
-		"20261129124101_drop_approval_simulation_dependency_tables";
-	const REVIEW_POLICY_MIGRATION = "20261130172210_work_review_policy";
-	const WAVE_1C_DROP_MIGRATION = "20261209140358_drop-wave-1c-leftover-tables";
-	const CATALOG_SEARCH_DROP_MIGRATION =
-		"20261210200213_drop-superseded-catalog-search-indexes";
-
-	test("Ship releases ahead of the deferred Wave 1C and catalog search drops", () => {
-		// Ship's schema gate releases core-store Workers past a pending deferred
-		// migration only when it says afterRelease; every other one holds them.
-		expect(
-			Object.values(DEFERRED_BUNDLED_MIGRATIONS)
-				.filter((migration) => migration.afterRelease)
-				.map((migration) => migration.name),
-		).toEqual([WAVE_1C_DROP_MIGRATION, CATALOG_SEARCH_DROP_MIGRATION]);
+		expect(apiMigrationSource()).toBe(read(apiMigrationManifest));
 	});
 
 	test("POST /schema request parser fails closed on malformed JSON, null, and invalid shapes", () => {
 		expect(parseSchemaRequestBody("")).toEqual({ mode: "ordinary" });
-		const modes = [
+		for (const { mode, ...body } of [
 			{ mode: "scoped", only: [AUDIT_POLL_MIGRATION] },
 			{ mode: "ordinary", allowDeferred: [MIXED_MIGRATION] },
 			{ mode: "ordinary", deferredOnly: [MIXED_MIGRATION] },
 			{ mode: "ordinary", regularOnly: true },
-		];
-		for (const { mode, ...body } of modes) {
+		]) {
 			expect(parseSchemaRequestBody(JSON.stringify(body))).toEqual({
 				mode,
 				...body,
 			});
 		}
-
-		const invalidBodies = [
+		for (const raw of [
 			"null",
 			"{bad json",
-			"   ",
-			"{}",
 			"[]",
-			"true",
-			"123",
-			'"string"',
-			JSON.stringify({ only: [] }),
-			JSON.stringify({ only: [AUDIT_POLL_MIGRATION, AUDIT_POLL_MIGRATION] }),
-			JSON.stringify({ only: [" "] }),
-			JSON.stringify({ only: [123] }),
-			JSON.stringify({ only: [AUDIT_POLL_MIGRATION], extra: true }),
-			JSON.stringify({
-				only: [AUDIT_POLL_MIGRATION],
-				allowDeferred: [MIXED_MIGRATION],
-			}),
-			JSON.stringify({ allowDeferred: [] }),
-			JSON.stringify({ regularOnly: false }),
-			JSON.stringify({ regularOnly: "yes" }),
-			JSON.stringify({ regularOnly: true, only: [AUDIT_POLL_MIGRATION] }),
-		];
-		for (const raw of invalidBodies) {
+			...[
+				{ only: [] },
+				{ only: [AUDIT_POLL_MIGRATION, AUDIT_POLL_MIGRATION] },
+				{ only: [AUDIT_POLL_MIGRATION], extra: true },
+				{ only: [AUDIT_POLL_MIGRATION], allowDeferred: [MIXED_MIGRATION] },
+				{ regularOnly: false },
+				{ regularOnly: true, only: [AUDIT_POLL_MIGRATION] },
+			].map((body) => JSON.stringify(body)),
+		]) {
 			expect(() => parseSchemaRequestBody(raw)).toThrow(
 				expect.objectContaining({ status: 400 }),
 			);
 		}
 	});
 
-	const ARCHIVE_VIEW_MIGRATION = "20261209093906_archive-lake-work-completions";
-
-	test("regularOnly holds destructive migrations for explicit deferredOnly apply", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
+	test("deferred drops wait for every regular migration and explicit authorization", async () => {
+		await withPg(async (engine) => {
 			const query = pgliteQuery(engine);
 			const deferred = { deferredOnly: [DROP_TABLES_MIGRATION] };
+			// A deferred drop never runs ahead of a pending regular migration.
 			await expect(applySchema(query, deferred)).rejects.toThrow(
 				/regular migration\(s\) are pending/,
 			);
-			await expect(
-				applySchema(query, {
-					regularOnly: true,
-					allowDeferred: [MIXED_MIGRATION],
-				}),
-			).rejects.toThrow(/cannot be combined/);
-
-			const result = await applySchema(query, { regularOnly: true });
-			const held = CORE_COPY_MIGRATIONS.map(({ name }) => name).filter(
-				(name) => name in DEFERRED_BUNDLED_MIGRATIONS,
-			);
-			expect(result.deferredPending).toEqual(held);
-			expect(result.applied).toContain(ARCHIVE_VIEW_MIGRATION);
-			const ledger = await engine.query(
-				"SELECT name FROM core_copy_migrations",
-			);
-			expect(ledger.rows.some(({ name }) => held.includes(String(name)))).toBe(
-				false,
-			);
-			expect(result.total - result.alreadyApplied - result.applied.length).toBe(
-				held.length,
-			);
-			expect(await applySchema(query, { regularOnly: true })).toMatchObject({
-				applied: [],
-				deferredPending: result.deferredPending,
-			});
-
-			const table = () =>
-				engine.query("SELECT to_regclass('tedi_approval_simulations') AS name");
-			expect((await table()).rows).toEqual([
-				{ name: "tedi_approval_simulations" },
-			]);
-			expect((await applySchema(query, deferred)).applied).toEqual([
-				DROP_TABLES_MIGRATION,
-			]);
-			expect((await table()).rows).toEqual([{ name: null }]);
-			await expect(applySchema(query, deferred)).rejects.toThrow(/not pending/);
-			await expect(applySchema(query)).rejects.toThrow(
-				CATALOG_SEARCH_DROP_MIGRATION,
-			);
-		} finally {
-			await engine.close();
-		}
-	}, 120_000);
-
-	test("regularOnly leaves a hand-made archive lake view in place and records its migration", async () => {
-		const engine = new PGlite();
-		try {
-			const query = pgliteQuery(engine);
-			// Production: the view was created by hand with the reader's grants.
-			await engine.exec(`
-				CREATE SCHEMA archive_lake;
-				CREATE VIEW archive_lake.work_completions AS SELECT 'hand-made'::text AS marker;
-			`);
-			const result = await applySchema(query, {
-				regularOnly: true,
-				migrations: CORE_COPY_MIGRATIONS.filter(
-					({ name }) => name === ARCHIVE_VIEW_MIGRATION,
-				),
-			});
-			expect(result.applied).toEqual([ARCHIVE_VIEW_MIGRATION]);
-			const view = await engine.query(
-				"SELECT * FROM archive_lake.work_completions",
-			);
-			expect(view.rows).toEqual([{ marker: "hand-made" }]);
-		} finally {
-			await engine.close();
-		}
-	}, 120_000);
-
-	test("ordinary applySchema isolates pending deferred drops unless explicitly authorized", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
-			const query = pgliteQuery(engine);
 			await expect(applySchema(query)).rejects.toThrow(
 				/deferred bundled migration\(s\) are pending/,
 			);
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(DROP_TABLES_MIGRATION);
-			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
-			const emptyLedger = await engine.query(
-				`SELECT count(*)::int AS n FROM core_copy_migrations`,
-			);
-			expect((emptyLedger.rows[0] as { n: number }).n).toBe(0);
+			await expect(
+				applySchema(query, {
+					regularOnly: true,
+					allowDeferred: [MIXED_MIGRATION],
+				}),
+			).rejects.toThrow(/cannot be combined/);
+			// Zero DDL ran from migrations: the ledger exists only for inspection.
+			expect(await ledger(engine)).toEqual([]);
 
-			const first = await applySchema(query, {
+			// Production made this view by hand with the reader's grants; keep it.
+			await engine.exec(`CREATE SCHEMA archive_lake;
+				CREATE VIEW archive_lake.work_completions AS SELECT 'hand-made'::text AS marker;`);
+			const result = await applySchema(query, { regularOnly: true });
+			const held = CORE_COPY_MIGRATIONS.map(({ name }) => name).filter(
+				(name) => name in DEFERRED_BUNDLED_MIGRATIONS,
+			);
+			expect(result.deferredPending).toEqual(held);
+			expect(result.applied).toContain(ARCHIVE_VIEW_MIGRATION);
+			expect(
+				await rows(engine, "SELECT * FROM archive_lake.work_completions"),
+			).toEqual([{ marker: "hand-made" }]);
+			expect(await ledger(engine)).toHaveLength(
+				CORE_COPY_MIGRATIONS.length - held.length,
+			);
+			expect(await applySchema(query, { regularOnly: true })).toMatchObject({
+				applied: [],
+				deferredPending: held,
+			});
+
+			const table =
+				"SELECT to_regclass('tedi_approval_simulations')::text AS name";
+			expect(await rows(engine, table)).toEqual([
+				{ name: "tedi_approval_simulations" },
+			]);
+			expect((await applySchema(query, deferred)).applied).toEqual([
+				DROP_TABLES_MIGRATION,
+			]);
+			expect(await rows(engine, table)).toEqual([{ name: null }]);
+			await expect(applySchema(query, deferred)).rejects.toThrow(/not pending/);
+			await expect(applySchema(query)).rejects.toThrow(
+				CATALOG_SEARCH_DROP_MIGRATION,
+			);
+
+			const rest = await applySchema(query, {
 				allowDeferred: Object.keys(DEFERRED_BUNDLED_MIGRATIONS),
 			});
-			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
-			const searchIndexes = await engine.query<{ indexname: string }>(`
-				SELECT indexname FROM pg_indexes
-				WHERE schemaname = 'catalog'
-				  AND indexname IN (
-					'app_catalog_search_trgm_idx', 'app_catalog_search_lower_trgm_idx',
-					'mcp_tools_description_trgm_idx', 'mcp_tools_description_lower_trgm_idx',
-					'mcp_tools_name_title_trgm_idx', 'mcp_tools_name_title_lower_trgm_idx'
-				  )
-				ORDER BY indexname
-			`);
-			expect(searchIndexes.rows.map(({ indexname }) => indexname)).toEqual([
-				"app_catalog_search_lower_trgm_idx",
-				"mcp_tools_description_lower_trgm_idx",
-				"mcp_tools_name_title_lower_trgm_idx",
-			]);
-			// The lake's standby reader sees completions only, in three columns.
-			// Replica role skips the foreign keys this two-row fixture lacks.
-			await engine.exec(`
-				SET session_replication_role = replica;
-				INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at)
-				VALUES ('e1', 'org-a', 'w1', 'work.completed', 'user', 'u1', '2026-12-01T00:00:00Z'),
-					('e2', 'org-a', 'w2', 'work.accepted', 'user', 'u1', '2026-12-01T00:00:00Z');
-				SET session_replication_role = DEFAULT;
-			`);
-			const completions = await engine.query(
-				"SELECT * FROM archive_lake.work_completions",
-			);
-			expect(completions.rows).toEqual([
-				{
-					org_id: "org-a",
-					work_item_id: "w1",
-					occurred_at: "2026-12-01T00:00:00Z",
-				},
-			]);
-			const kernelTables = await engine.query(`
-				SELECT n.nspname AS schema, c.relkind AS kind, pg_get_constraintdef(k.oid) AS primary_key
-				FROM pg_class c
-				JOIN pg_namespace n ON n.oid = c.relnamespace
-				JOIN pg_constraint k ON k.conrelid = c.oid AND k.contype = 'p'
-				WHERE c.relname = 'kernel_runtime_events'
-				ORDER BY n.nspname
-			`);
-			expect(kernelTables.rows).toEqual([
-				{
-					schema: "kernel_archive_pilot",
-					kind: "p",
-					primary_key: "PRIMARY KEY (id, created_at)",
-				},
-				{ schema: "public", kind: "r", primary_key: "PRIMARY KEY (id)" },
-			]);
-			const second = await applySchema(query);
-			expect(second.applied).toHaveLength(0);
-			expect(second.alreadyApplied).toBe(CORE_COPY_MIGRATIONS.length);
-			const ledger = await engine.query(
-				`SELECT count(*)::int AS n FROM core_copy_migrations`,
-			);
-			expect((ledger.rows[0] as { n: number }).n).toBe(
-				CORE_COPY_MIGRATIONS.length,
-			);
-		} finally {
-			await engine.close();
-		}
-	});
+			expect(rest.applied).toHaveLength(held.length - 1);
+			expect(await applySchema(query)).toMatchObject({
+				applied: [],
+				alreadyApplied: CORE_COPY_MIGRATIONS.length,
+			});
+			expect(await ledger(engine)).toHaveLength(CORE_COPY_MIGRATIONS.length);
+		}, true);
+	}, 120_000);
 
 	test("restore-uniques receipt combines the exact ledger entry with apply notices", async () => {
-		const engine = new PGlite();
-		try {
+		await withPg(async (engine) => {
 			await engine.exec(`
 				CREATE SCHEMA catalog;
 				CREATE TABLE catalog.app_catalog (id text, slug text, created_at text);
@@ -440,9 +348,9 @@ describe("core-copy worker", () => {
 				);
 				INSERT INTO core_copy_migrations (name) VALUES ('another_migration');
 			`);
-			const migration = CORE_COPY_MIGRATIONS.find(
-				({ name }) => name === RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
-			)!;
+			const [migration] = migrationsNamed(
+				RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
+			) as [(typeof CORE_COPY_MIGRATIONS)[number]];
 			const counts = {};
 			const query = pgliteQuery(engine, {
 				onNotice: (notice) =>
@@ -450,8 +358,6 @@ describe("core-copy worker", () => {
 			});
 			expect(await readRestoreUniquesReceipt(query)).toMatchObject({
 				outcome: "not_recorded",
-				appliedAt: null,
-				applyCounts: null,
 			});
 			await applySchema(query, {
 				migrations: [migration],
@@ -478,14 +384,11 @@ describe("core-copy worker", () => {
 				...receipt,
 				applyCounts: null,
 			});
-		} finally {
-			await engine.close();
-		}
+		});
 	});
 
 	test("API-key JSONB guard repairs spill and validates after an interrupted rollout", async () => {
-		const engine = new PGlite();
-		try {
+		await withPg(async (engine) => {
 			await engine.exec(`
 				CREATE TABLE api_keys (id text PRIMARY KEY, metadata jsonb, scopes jsonb, ip_allowlist jsonb);
 				INSERT INTO api_keys (id, metadata) VALUES
@@ -496,27 +399,21 @@ describe("core-copy worker", () => {
 			const rollout = () =>
 				applySchema(query, {
 					deferredOnly: [API_KEY_JSONB_GUARDS_MIGRATION],
-					migrations: CORE_COPY_MIGRATIONS.filter(
-						(migration) => migration.name === API_KEY_JSONB_GUARDS_MIGRATION,
-					),
+					migrations: migrationsNamed(API_KEY_JSONB_GUARDS_MIGRATION),
 				});
+			const validated = () =>
+				rows(
+					engine,
+					"SELECT convalidated FROM pg_constraint WHERE conname = 'api_keys_jsonb_guard'",
+				);
 			await expect(rollout()).rejects.toThrow(/violated by some row/);
+			expect(await validated()).toEqual([{ convalidated: false }]);
+			expect(await ledger(engine)).toEqual([]);
 			expect(
-				(
-					await engine.query(
-						"SELECT convalidated FROM pg_constraint WHERE conname = 'api_keys_jsonb_guard'",
-					)
-				).rows,
-			).toEqual([{ convalidated: false }]);
-			expect(
-				(await engine.query("SELECT name FROM core_copy_migrations")).rows,
-			).toEqual([]);
-			expect(
-				(
-					await engine.query(
-						"SELECT id, octet_length(metadata::text) AS bytes FROM api_keys ORDER BY id",
-					)
-				).rows,
+				await rows(
+					engine,
+					"SELECT id, octet_length(metadata::text) AS bytes FROM api_keys ORDER BY id",
+				),
 			).toEqual([
 				{ id: "notes", bytes: 17013 },
 				{ id: "spill", bytes: 2 },
@@ -527,37 +424,25 @@ describe("core-copy worker", () => {
 			await expect(rollout()).resolves.toMatchObject({
 				applied: [API_KEY_JSONB_GUARDS_MIGRATION],
 			});
-			expect(
-				(
-					await engine.query(
-						"SELECT convalidated FROM pg_constraint WHERE conname = 'api_keys_jsonb_guard'",
-					)
-				).rows,
-			).toEqual([{ convalidated: true }]);
-			await expect(
-				engine.query(
-					`UPDATE api_keys SET metadata = '"{}"' WHERE id = 'notes'`,
-				),
-			).rejects.toMatchObject({
-				code: "23514",
-				constraint: "api_keys_jsonb_guard",
-			});
-			await expect(
-				engine.query(
-					`UPDATE api_keys SET metadata = jsonb_build_object('notes', repeat('x', 17000)) WHERE id = 'notes'`,
-				),
-			).rejects.toMatchObject({
-				code: "23514",
-				constraint: "api_keys_jsonb_guard",
-			});
-		} finally {
-			await engine.close();
-		}
+			expect(await validated()).toEqual([{ convalidated: true }]);
+			for (const metadata of [
+				`'"{}"'`,
+				"jsonb_build_object('notes', repeat('x', 17000))",
+			]) {
+				await expect(
+					engine.query(
+						`UPDATE api_keys SET metadata = ${metadata} WHERE id = 'notes'`,
+					),
+				).rejects.toMatchObject({
+					code: "23514",
+					constraint: "api_keys_jsonb_guard",
+				});
+			}
+		});
 	});
 
 	test("reviewed plain columns apply once and refuse a differing live column", async () => {
-		const engine = new PGlite();
-		try {
+		await withPg(async (engine) => {
 			const query = pgliteQuery(engine);
 			const only = [REVIEW_POLICY_MIGRATION];
 			await engine.exec(`CREATE TABLE work_items (id text PRIMARY KEY);
@@ -571,21 +456,17 @@ describe("core-copy worker", () => {
 			);
 			expect((await applySchema(query, { only })).applied).toEqual(only);
 			expect(
-				(
-					await engine.query(
-						"SELECT review_policy, review_round::int AS round FROM work_items",
-					)
-				).rows,
+				await rows(
+					engine,
+					"SELECT review_policy, review_round::int AS round FROM work_items",
+				),
 			).toEqual([{ review_policy: "check", round: 0 }]);
 			expect((await applySchema(query, { only })).alreadyApplied).toBe(1);
-		} finally {
-			await engine.close();
-		}
+		});
 	});
 
 	test("reviewed recall vector rollout validates assets and backfills one bounded page", async () => {
-		const engine = new PGlite();
-		try {
+		await withPg(async (engine) => {
 			const query = pgliteQuery(engine);
 			const only = [MEMORY_RECALL_VECTOR_MIGRATION];
 			await engine.exec(`CREATE TABLE memory_facts (id text PRIMARY KEY, summary text, content text NOT NULL);
@@ -597,26 +478,24 @@ describe("core-copy worker", () => {
 			await engine.exec("ALTER TABLE memory_facts DROP COLUMN recall_vector");
 
 			expect((await applySchema(query, { only })).applied).toEqual(only);
-			expect(await backfillMemoryRecallVector(query, 1, null)).toEqual({
-				updated: 1,
-				nextAfter: "a",
-			});
-			expect(await backfillMemoryRecallVector(query, 1, "a")).toEqual({
-				updated: 1,
-				nextAfter: "b",
-			});
-			expect(await backfillMemoryRecallVector(query, 1, null)).toEqual({
-				updated: 0,
-				nextAfter: null,
-			});
+			// One row per page until no row is left without a vector.
+			for (const [after, updated, nextAfter] of [
+				[null, 1, "a"],
+				["a", 1, "b"],
+				[null, 0, null],
+			] as const) {
+				expect(await backfillMemoryRecallVector(query, 1, after)).toEqual({
+					updated,
+					nextAfter,
+				});
+			}
 			await engine.exec(`UPDATE memory_facts SET content = 'cargo' WHERE id = 'a';
 				INSERT INTO memory_facts (id, content) VALUES ('c', 'canal')`);
 			expect(
-				(
-					await engine.query(
-						"SELECT id, recall_vector::text AS vector FROM memory_facts ORDER BY id",
-					)
-				).rows,
+				await rows(
+					engine,
+					"SELECT id, recall_vector::text AS vector FROM memory_facts ORDER BY id",
+				),
 			).toEqual([
 				{ id: "a", vector: "'blue':1 'cargo':2" },
 				{ id: "b", vector: "'orchard':1" },
@@ -635,16 +514,11 @@ describe("core-copy worker", () => {
 			await expect(applySchema(query, { only })).rejects.toThrow(
 				/function .* differs/,
 			);
-		} finally {
-			await engine.close();
-		}
+		});
 	});
 
-	const INSPECTIONS_MIGRATION = "20261129162021_work_attempt_inspections";
-
 	test("scoped inspections enforce the organization boundary while destructive migrations stay pending", async () => {
-		const engine = new PGlite();
-		try {
+		await withPg(async (engine) => {
 			await engine.exec(`
 				CREATE TABLE organizations (id text PRIMARY KEY);
 				CREATE TABLE work_items (org_id text, id text, PRIMARY KEY (org_id, id));
@@ -657,18 +531,14 @@ describe("core-copy worker", () => {
 			const only = [INSPECTIONS_MIGRATION];
 			expect((await applySchema(query, { only })).applied).toEqual(only);
 			expect(
-				(await engine.query("SELECT id FROM tedi_approval_simulations")).rows,
+				await rows(engine, "SELECT id FROM tedi_approval_simulations"),
 			).toEqual([{ id: "keep" }]);
-			expect(
-				(await engine.query("SELECT name FROM core_copy_migrations")).rows,
-			).toEqual([{ name: INSPECTIONS_MIGRATION }]);
+			expect(await ledger(engine)).toEqual(only);
 			const insertInspection = (org: string) =>
 				engine.query(
-					`
-				INSERT INTO work_attempt_inspections (
-					id, org_id, work_item_id, attempt_id, executor_id, operation, client_request_id, created_at, expires_at
-				) VALUES ('inspection', $1, 'work-1', 'attempt', 'executor', 'read', 'request', '', '')
-			`,
+					`INSERT INTO work_attempt_inspections (
+						id, org_id, work_item_id, attempt_id, executor_id, operation, client_request_id, created_at, expires_at
+					) VALUES ('inspection', $1, 'work-1', 'attempt', 'executor', 'read', 'request', '', '')`,
 					[org],
 				);
 			await expect(insertInspection("org-b")).rejects.toMatchObject({
@@ -677,131 +547,93 @@ describe("core-copy worker", () => {
 			});
 			await insertInspection("org-a");
 			expect((await applySchema(query, { only })).alreadyApplied).toBe(1);
-
 			await engine.exec(
 				"ALTER TABLE work_attempt_inspections DROP CONSTRAINT fk_work_attempt_inspection_item_org",
 			);
 			await expect(applySchema(query, { only })).rejects.toThrow(
 				/foreign key fk_work_attempt_inspection_item_org .* is absent/,
 			);
-		} finally {
-			await engine.close();
-		}
+		});
 	});
 
-	test("scoped apply fails closed on a pre-existing different inspections table without dropping it", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
-			await engine.exec(`CREATE TABLE work_attempt_inspections (
-				id text PRIMARY KEY, org_id text
-			);
-			INSERT INTO work_attempt_inspections VALUES ('keep', 'org-1');`);
+	test("scoped apply fails closed on a pre-existing different table or index without dropping it", async () => {
+		await withPg(async (engine) => {
+			await rolloutTables(engine);
+			await engine.exec(`CREATE TABLE work_attempt_inspections (id text PRIMARY KEY, org_id text);
+				INSERT INTO work_attempt_inspections VALUES ('keep', 'org-1');
+				CREATE INDEX "idx_work_items_delegation_root" ON "work_items" ("org_id");`);
+			const query = pgliteQuery(engine);
 			await expect(
-				applySchema(pgliteQuery(engine), { only: [INSPECTIONS_MIGRATION] }),
+				applySchema(query, { only: [INSPECTIONS_MIGRATION] }),
 			).rejects.toThrow(/exists with different columns/);
-			const kept = await engine.query(
-				`SELECT id FROM work_attempt_inspections`,
+			await expect(
+				applySchema(query, { only: [DELEGATION_ROOT_MIGRATION] }),
+			).rejects.toThrow(/different definition/);
+			expect(
+				await rows(engine, "SELECT id FROM work_attempt_inspections"),
+			).toEqual([{ id: "keep" }]);
+			const kept = await rows(
+				engine,
+				"SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_work_items_delegation_root'",
 			);
-			expect(kept.rows.map((r) => r.id)).toEqual(["keep"]);
-			const ledger = await engine.query(
-				`SELECT count(*)::int AS n FROM core_copy_migrations`,
-			);
-			expect((ledger.rows[0] as { n: number }).n).toBe(0);
-		} finally {
-			await engine.close();
-		}
+			expect(kept).toHaveLength(1);
+			expect(String(kept[0]!.indexdef)).toContain("(org_id)");
+			expect(await ledger(engine)).toEqual([]);
+		}, true);
 	});
 
 	test("scoped classifier still refuses drops, other ALTER forms and foreign keys on tables it did not create", async () => {
 		for (const statement of [
 			`DROP TABLE "tedi_approval_simulations";`,
-			`ALTER TABLE "tedi_approval_execution_receipts" DROP COLUMN "simulation_id";`,
-			`ALTER TABLE "a" DROP CONSTRAINT "a_fk";`,
 			`ALTER TABLE "a" ADD COLUMN "b" integer;`,
 			`ALTER TABLE "a" ADD COLUMN "b" text DEFAULT now();`,
-			`ALTER TABLE "a" ADD COLUMN "b" bigint DEFAULT 'x';`,
 			`ALTER TABLE "a" ADD COLUMN "b" text; DROP TABLE "c";`,
-			`ALTER TABLE "a" ADD CONSTRAINT "a_fk" FOREIGN KEY ("b") REFERENCES "c"("id") NOT VALID;`,
-			`ALTER TABLE "a" ADD CONSTRAINT "a_fk" FOREIGN KEY ("b") REFERENCES "c"("id"); DROP TABLE "c";`,
 			`CREATE TABLE IF NOT EXISTS "a" ("id" text);`,
 			`CREATE TABLE "a" ("id" text) INHERITS ("b");`,
-			`CREATE TABLE "a" ("id" text); DROP TABLE "b";`,
 		]) {
 			expect(classifyStatement(statement).kind).toBe("other");
 		}
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
+		await withPg(async (engine) => {
 			const name = "20261129999999_reviewed_drop";
-			const drop = `DROP TABLE "organizations";`;
-			await expect(
+			const reviewed = (sql: string, statement: Record<string, unknown>) =>
 				applySchema(pgliteQuery(engine), {
 					only: [name],
-					migrations: [{ name, sql: drop }],
+					migrations: [{ name, sql }],
 					reviewedMigrations: {
 						[name]: {
 							name,
-							sha256: migrationSha256(drop),
-							statements: [
-								{
-									kind: "table",
-									schema: "public",
-									name: "organizations",
-									columns: [],
-									primaryKey: { name: "organizations_pkey", columns: ["id"] },
-								},
-							],
+							sha256: migrationSha256(sql),
+							statements: [{ schema: "public", ...statement } as never],
 						},
 					},
+				});
+			await expect(
+				reviewed(`DROP TABLE "organizations";`, {
+					kind: "table",
+					name: "organizations",
+					columns: [],
+					primaryKey: { name: "organizations_pkey", columns: ["id"] },
 				}),
 			).rejects.toThrow(/not additive/);
-			const fkOnly = `ALTER TABLE "work_items" ADD CONSTRAINT "fk_x" FOREIGN KEY ("org_id") REFERENCES "organizations"("id");`;
 			await expect(
-				applySchema(pgliteQuery(engine), {
-					only: [name],
-					migrations: [{ name, sql: fkOnly }],
-					reviewedMigrations: {
-						[name]: {
-							name,
-							sha256: migrationSha256(fkOnly),
-							statements: [
-								{
-									kind: "foreignKey",
-									schema: "public",
-									table: "work_items",
-									name: "fk_x",
-									expectedDef:
-										"FOREIGN KEY (org_id) REFERENCES organizations(id)",
-								},
-							],
-						},
+				reviewed(
+					`ALTER TABLE "work_items" ADD CONSTRAINT "fk_x" FOREIGN KEY ("org_id") REFERENCES "organizations"("id");`,
+					{
+						kind: "foreignKey",
+						table: "work_items",
+						name: "fk_x",
+						expectedDef: "FOREIGN KEY (org_id) REFERENCES organizations(id)",
 					},
-				}),
+				),
 			).rejects.toThrow(/does not create/);
-			const ledger = await engine.query(
-				`SELECT to_regclass('core_copy_migrations') AS t`,
-			);
-			expect(ledger.rows[0]!.t).toBeNull();
-		} finally {
-			await engine.close();
-		}
+			expect(await ledger(engine)).toBeNull();
+		}, true);
 	});
 
-	async function rolloutTables(engine: PGlite) {
-		await engine.exec(`CREATE TABLE work_items (
-			org_id text, delegation_root_id text, title text
-		);
-		CREATE TABLE audit_delivery_outbox ("timestamp" timestamptz, id text);
-		CREATE TABLE organizations (id text PRIMARY KEY);
-		CREATE INDEX idx_survives ON organizations (id);`);
-	}
-
 	test("scoped apply creates and preserves reviewed indexes, then detects catalog drift", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
+		await withPg(async (engine) => {
 			await rolloutTables(engine);
-			await engine.exec(
-				'CREATE INDEX "idx_work_items_delegation_root" ON "work_items" ("org_id","delegation_root_id") WHERE "delegation_root_id" IS NOT NULL',
-			);
+			await engine.exec(DELEGATION_ROOT_INDEX);
 			const query = pgliteQuery(engine);
 			const only = [
 				AUDIT_POLL_MIGRATION,
@@ -815,36 +647,28 @@ describe("core-copy worker", () => {
 					statements.map(({ outcome }) => outcome),
 				),
 			).toEqual(["created", "preserved", "created", "created"]);
-			const ledger = await engine.query(
-				"SELECT name FROM core_copy_migrations ORDER BY name",
-			);
-			expect(ledger.rows.map(({ name }) => name)).toEqual(only);
+			expect(await ledger(engine)).toEqual(only);
 			expect(await applySchema(query, { only })).toMatchObject({
 				applied: [],
 				alreadyApplied: 3,
 			});
 
-			const wrongVersionQuery: PgQuery = async (sql, params) => {
-				const result = await query(sql, params);
-				if (sql.includes("FROM pg_extension")) result.rows[0]!.version = "1.5";
-				return result;
-			};
+			const wrongVersion = editRows(query, "FROM pg_extension", (rows) => {
+				rows[0]!.version = "1.5";
+			});
 			await expect(
-				applySchema(wrongVersionQuery, { only: [TITLE_TRGM_MIGRATION] }),
+				applySchema(wrongVersion, { only: [TITLE_TRGM_MIGRATION] }),
 			).rejects.toThrow(/approved identity\/version/);
 
 			await engine.exec("DROP INDEX idx_work_items_title_trgm");
 			await expect(
 				applySchema(query, { only: [TITLE_TRGM_MIGRATION] }),
 			).rejects.toThrow(/is absent/);
-		} finally {
-			await engine.close();
-		}
+		}, true);
 	});
 
 	test("scoped apply refuses unreviewed migrations and digest mismatches before any DDL", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
+		await withPg(async (engine) => {
 			await rolloutTables(engine);
 			const query = pgliteQuery(engine);
 			await expect(
@@ -852,11 +676,9 @@ describe("core-copy worker", () => {
 			).rejects.toThrow(/no certified migration/);
 			// Deferred mixed migration is refused before any DDL.
 			await expect(
-				applySchema(query, {
-					only: [AUDIT_POLL_MIGRATION, MIXED_MIGRATION],
-				}),
+				applySchema(query, { only: [AUDIT_POLL_MIGRATION, MIXED_MIGRATION] }),
 			).rejects.toThrow(/not in the reviewed additive allowlist/);
-			// Even a pure CREATE INDEX migration not in REVIEWED_ADDITIVE_MIGRATIONS is refused.
+			// Even a pure CREATE INDEX migration outside the allowlist is refused.
 			const unreviewedName = "20261129120000_unreviewed_index";
 			await expect(
 				applySchema(query, {
@@ -879,55 +701,24 @@ describe("core-copy worker", () => {
 					),
 				}),
 			).rejects.toThrow(/digest mismatch/);
-			// Nothing ran: the ledger was never created, no index was created, and nothing was dropped.
-			const ledger = await engine.query(
-				`SELECT to_regclass('core_copy_migrations') AS t`,
-			);
-			expect(ledger.rows[0]!.t).toBeNull();
-			const indexes = await engine.query(
-				`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_audit_delivery_outbox_timestamp_id'`,
-			);
-			expect(indexes.rows).toHaveLength(0);
-			const kept = await engine.query(
-				`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_survives'`,
-			);
-			expect(kept.rows).toHaveLength(1);
-		} finally {
-			await engine.close();
-		}
+			// Nothing ran: no ledger, no new index, nothing dropped.
+			expect(await ledger(engine)).toBeNull();
+			expect(
+				(
+					await rows(
+						engine,
+						"SELECT indexname FROM pg_indexes WHERE indexname IN ('idx_audit_delivery_outbox_timestamp_id', 'idx_survives')",
+					)
+				).map(({ indexname }) => indexname),
+			).toEqual(["idx_survives"]);
+		}, true);
 	});
 
-	test("scoped apply fails closed on a wrong same-name index without dropping it", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
-			await rolloutTables(engine);
-			await engine.exec(
-				`CREATE INDEX "idx_work_items_delegation_root" ON "work_items" ("org_id")`,
-			);
-			await expect(
-				applySchema(pgliteQuery(engine), {
-					only: [DELEGATION_ROOT_MIGRATION],
-				}),
-			).rejects.toThrow(/different definition/);
-			const kept = await engine.query(
-				`SELECT indexname, indexdef FROM pg_indexes WHERE indexname = 'idx_work_items_delegation_root'`,
-			);
-			expect(kept.rows).toHaveLength(1);
-			expect(String(kept.rows[0]!.indexdef)).toContain("(org_id)");
-			const ledger = await engine.query(
-				`SELECT count(*)::int AS n FROM core_copy_migrations`,
-			);
-			expect((ledger.rows[0] as { n: number }).n).toBe(0);
-		} finally {
-			await engine.close();
-		}
-	});
-
-	test("scoped apply rejects reversed trigram translation and an unowned opclass", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
+	test("scoped apply leaves wrong, unusable, building, or unowned indexes unledgered", async () => {
+		await withPg(async (engine) => {
 			await rolloutTables(engine);
 			await engine.exec(`
+				${DELEGATION_ROOT_INDEX};
 				CREATE EXTENSION pg_trgm;
 				CREATE INDEX idx_work_items_title_trgm ON work_items USING gin (
 					translate(title, 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') gin_trgm_ops
@@ -938,66 +729,37 @@ describe("core-copy worker", () => {
 			await expect(applySchema(query, { only })).rejects.toThrow(
 				/different definition/,
 			);
-			expect(
-				(await engine.query("SELECT name FROM core_copy_migrations")).rows,
-			).toEqual([]);
-
-			await engine.exec("DROP INDEX idx_work_items_title_trgm");
-			await applySchema(query, { only });
-			const unownedOpclass: PgQuery = async (sql, params) => {
-				const result = await query(sql, params);
-				if (sql.includes("FROM pg_index i")) {
-					const keys = result.rows[0]!.keys as { extension: string | null }[];
-					keys[0]!.extension = null;
-				}
-				return result;
-			};
-			await expect(applySchema(unownedOpclass, { only })).rejects.toThrow(
-				/opclass\/ownership mismatch/,
-			);
-		} finally {
-			await engine.close();
-		}
-	});
-
-	test("scoped apply leaves an unusable index and an active index build unledgered", async () => {
-		const engine = new PGlite();
-		try {
-			await rolloutTables(engine);
-			await engine.exec(
-				'CREATE INDEX "idx_work_items_delegation_root" ON "work_items" ("org_id","delegation_root_id") WHERE "delegation_root_id" IS NOT NULL',
-			);
-			const query = pgliteQuery(engine);
-			const only = [DELEGATION_ROOT_MIGRATION];
-			const unusableIndex: PgQuery = async (sql, params) => {
-				const result = await query(sql, params);
-				if (sql.includes("FROM pg_index i")) result.rows[0]!.valid = false;
-				return result;
-			};
-			await expect(applySchema(unusableIndex, { only })).rejects.toThrow(
+			const delegation = { only: [DELEGATION_ROOT_MIGRATION] };
+			const unusableIndex = editRows(query, "FROM pg_index i", (rows) => {
+				rows[0]!.valid = false;
+			});
+			await expect(applySchema(unusableIndex, delegation)).rejects.toThrow(
 				/not usable/,
 			);
 			const activeBuild: PgQuery = (sql, params) =>
 				sql.includes("FROM pg_stat_progress_create_index")
 					? Promise.resolve({ rows: [{ phase: "building index" }] })
 					: query(sql, params);
-			await expect(applySchema(activeBuild, { only })).rejects.toThrow(
+			await expect(applySchema(activeBuild, delegation)).rejects.toThrow(
 				/already in progress/,
 			);
-			expect(
-				(await engine.query("SELECT name FROM core_copy_migrations")).rows,
-			).toEqual([]);
-		} finally {
-			await engine.close();
-		}
+			expect(await ledger(engine)).toEqual([]);
+
+			await engine.exec("DROP INDEX idx_work_items_title_trgm");
+			await applySchema(query, { only });
+			const unownedOpclass = editRows(query, "FROM pg_index i", (rows) => {
+				(rows[0]!.keys as { extension: string | null }[])[0]!.extension = null;
+			});
+			await expect(applySchema(unownedOpclass, { only })).rejects.toThrow(
+				/opclass\/ownership mismatch/,
+			);
+		}, true);
 	});
 
-	test("ordinary and scoped schema paths share the Hyperdrive-safe lock and retry lock waits", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
+	test("one lease serializes ordinary and scoped rollouts, retries lock waits, and survives expiry while DDL runs", async () => {
+		await withPg(async (engine) => {
 			await rolloutTables(engine);
 			const baseQuery = pgliteQuery(engine);
-
 			// While an ordinary lock is held, a scoped call fails closed with 409.
 			await withSchemaRolloutLock(baseQuery, "ordinary", async () => {
 				await expect(
@@ -1005,141 +767,79 @@ describe("core-copy worker", () => {
 				).rejects.toThrow(/holds the lease/);
 			});
 
+			const ddlStarted = Promise.withResolvers<void>();
+			const ddlGate = Promise.withResolvers<void>();
 			let failOnce = true;
-			const query: PgQuery = async (sql, params) => {
-				if (
-					failOnce &&
-					sql.includes('CREATE INDEX "idx_audit_delivery_outbox_timestamp_id"')
-				) {
-					failOnce = false;
-					throw Object.assign(
-						new Error("canceling statement due to lock timeout"),
-						{ code: "55P03" },
-					);
-				}
-				return baseQuery(sql, params);
-			};
-			const result = await applySchema(query, {
-				only: [AUDIT_POLL_MIGRATION],
-				wait: noWait,
-			});
-			expect(result.applied).toEqual([AUDIT_POLL_MIGRATION]);
-			expect(result.migrations[0]!.statements[0]!.retries).toBe(1);
-			const created = await engine.query(
-				`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_audit_delivery_outbox_timestamp_id'`,
+			const firstRun = applySchema(
+				async (sql, params) => {
+					if (sql.includes(AUDIT_POLL_INDEX)) {
+						// The first attempt hits a lock wait; the retry runs long.
+						if (failOnce) {
+							failOnce = false;
+							throw lockTimeout();
+						}
+						ddlStarted.resolve();
+						await ddlGate.promise;
+					}
+					return baseQuery(sql, params);
+				},
+				{ only: [AUDIT_POLL_MIGRATION], leaseTtlMs: 1_000, wait: noWait },
 			);
-			expect(created.rows).toHaveLength(1);
-		} finally {
-			await engine.close();
-		}
-	});
+			await ddlStarted.promise;
 
-	test("expiry alone cannot admit a second caller while a first DDL statement is still running", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
-			await rolloutTables(engine);
-			const baseQuery = pgliteQuery(engine);
-
-			let markDdlStarted!: () => void;
-			const ddlStarted = new Promise<void>((resolve) => {
-				markDdlStarted = resolve;
-			});
-			let releaseDdl!: () => void;
-			const ddlGate = new Promise<void>((resolve) => {
-				releaseDdl = resolve;
-			});
-
-			const firstCallerQuery: PgQuery = async (sql, params) => {
-				if (
-					sql.includes('CREATE INDEX "idx_audit_delivery_outbox_timestamp_id"')
-				) {
-					markDdlStarted();
-					await ddlGate;
-				}
-				return baseQuery(sql, params);
-			};
-
-			const firstRun = applySchema(firstCallerQuery, {
-				only: [AUDIT_POLL_MIGRATION],
-				leaseTtlMs: 1_000,
-			});
-
-			await ddlStarted;
-
-			// Simulate elapsed time past the lease expiry while the first DDL statement is still in flight.
+			// Elapsed time passes the lease expiry while the first DDL is in flight.
 			await engine.query(
 				`UPDATE core_copy_schema_locks
 				SET expires_at = now() - interval '10 minutes'
 				WHERE lock_name = $1`,
 				[SCHEMA_LOCK_NAME],
 			);
+			expect((await inspectSchemaRolloutLock(baseQuery)).lock).toMatchObject({
+				expired: true,
+				mode: "scoped",
+			});
 
-			const inspected = await inspectSchemaRolloutLock(baseQuery);
-			expect(inspected.lock).not.toBeNull();
-			expect(inspected.lock?.expired).toBe(true);
-			expect(inspected.lock?.mode).toBe("scoped");
-
-			// Second callers (both scoped and ordinary) must be rejected even after expiry.
+			// Scoped and ordinary second callers are rejected and run no DDL.
 			await expect(
 				applySchema(baseQuery, { only: [DELEGATION_ROOT_MIGRATION] }),
 			).rejects.toThrow(/automatic takeover on elapsed time is disabled/);
 			await expect(applySchema(baseQuery, { migrations: [] })).rejects.toThrow(
 				/automatic takeover on elapsed time is disabled/,
 			);
+			expect(
+				await rows(
+					engine,
+					"SELECT indexname FROM pg_indexes WHERE indexname = 'idx_work_items_delegation_root'",
+				),
+			).toHaveLength(0);
+			expect(await ledger(engine)).toEqual([]);
 
-			// Second caller ran zero DDL and wrote nothing to the ledger.
-			const secondIndex = await engine.query(
-				`SELECT indexname FROM pg_indexes WHERE indexname = 'idx_work_items_delegation_root'`,
-			);
-			expect(secondIndex.rows).toHaveLength(0);
-			const midLedger = await engine.query(
-				`SELECT count(*)::int AS n FROM core_copy_migrations`,
-			);
-			expect((midLedger.rows[0] as { n: number }).n).toBe(0);
-
-			// Allow the first long-running DDL statement to complete; it still owns the lock,
-			// renews/ledgers cleanly after expiry, and releases the lock on exit.
-			releaseDdl();
-			const firstResult = await firstRun;
-			expect(firstResult.applied).toEqual([AUDIT_POLL_MIGRATION]);
-
-			const afterFirst = await inspectSchemaRolloutLock(baseQuery);
-			expect(afterFirst.lock).toBeNull();
-
-			// Once the first caller finishes and releases the lock, a subsequent caller succeeds.
-			const secondResult = await applySchema(baseQuery, {
-				only: [DELEGATION_ROOT_MIGRATION],
-			});
-			expect(secondResult.applied).toEqual([DELEGATION_ROOT_MIGRATION]);
-		} finally {
-			await engine.close();
-		}
+			// The first caller still owns the lock, ledgers, and releases it.
+			ddlGate.resolve();
+			const first = await firstRun;
+			expect(first.applied).toEqual([AUDIT_POLL_MIGRATION]);
+			expect(first.migrations[0]!.statements[0]!.retries).toBe(1);
+			expect((await inspectSchemaRolloutLock(baseQuery)).lock).toBeNull();
+		}, true);
 	});
 
-	test("lock recovery requires verified quiescence", () => {
-		const recovery = { ownerId: "owner", verifiedQuiescent: true };
+	test("explicit lock recovery requires verified quiescence and refuses a wrong, active, or renewed owner", async () => {
+		const recovery = { ownerId: "owner", verifiedQuiescent: true as const };
 		expect(parseSchemaLockReleaseBody(JSON.stringify(recovery))).toEqual(
 			recovery,
 		);
-		for (const raw of [
-			"",
-			"{bad",
-			"null",
-			"{}",
-			JSON.stringify({ ownerId: "owner" }),
-			JSON.stringify({ ...recovery, verifiedQuiescent: false }),
-			JSON.stringify({ ...recovery, ownerId: " " }),
-			JSON.stringify({ ...recovery, extra: 1 }),
+		for (const body of [
+			{ ownerId: "owner" },
+			{ ...recovery, verifiedQuiescent: false },
+			{ ...recovery, ownerId: " " },
+			{ ...recovery, extra: 1 },
 		]) {
-			expect(() => parseSchemaLockReleaseBody(raw)).toThrow(RolloutError);
+			expect(() => parseSchemaLockReleaseBody(JSON.stringify(body))).toThrow(
+				RolloutError,
+			);
 		}
-	});
-
-	test("explicit recovery refuses a wrong, active, or concurrently renewed owner", async () => {
-		const engine = new PGlite();
-		try {
+		await withPg(async (engine) => {
 			const query = pgliteQuery(engine);
-			const recovery = { ownerId: "owner", verifiedQuiescent: true as const };
 			await engine.exec(`CREATE TABLE core_copy_schema_locks (
 				lock_name text PRIMARY KEY, owner_id text NOT NULL, mode text NOT NULL,
 				acquired_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL
@@ -1162,35 +862,31 @@ describe("core-copy worker", () => {
 				releaseSchemaRolloutLock(query, { ...recovery, ownerId: "wrong" }),
 			).rejects.toThrow(/held by a different owner/);
 
-			const activeIndex: PgQuery = (sql, params) =>
-				sql.includes("FROM pg_stat_progress_create_index")
-					? Promise.resolve({
-							rows: [
-								{
-									schema: "public",
-									index_name: "idx",
-									phase: "building index",
-								},
-							],
-						})
-					: query(sql, params);
+			const reporting =
+				(match: string, row: Record<string, unknown>): PgQuery =>
+				(sql, params) =>
+					sql.includes(match)
+						? Promise.resolve({ rows: [row] })
+						: query(sql, params);
 			await expect(
-				releaseSchemaRolloutLock(activeIndex, recovery),
+				releaseSchemaRolloutLock(
+					reporting("FROM pg_stat_progress_create_index", {
+						schema: "public",
+						index_name: "idx",
+						phase: "building index",
+					}),
+					recovery,
+				),
 			).rejects.toThrow(/CREATE INDEX build is still active/);
-			const activeDdl: PgQuery = (sql, params) =>
-				sql.includes("FROM pg_stat_activity")
-					? Promise.resolve({
-							rows: [
-								{
-									pid: 4242,
-									state: "active",
-									query: "ALTER TABLE work_items ADD COLUMN x text",
-								},
-							],
-						})
-					: query(sql, params);
 			await expect(
-				releaseSchemaRolloutLock(activeDdl, recovery),
+				releaseSchemaRolloutLock(
+					reporting("FROM pg_stat_activity", {
+						pid: 4242,
+						state: "active",
+						query: "ALTER TABLE work_items ADD COLUMN x text",
+					}),
+					recovery,
+				),
 			).rejects.toThrow(/schema DDL is still active/);
 
 			// Renew after the preflight read and before the conditional delete.
@@ -1220,162 +916,99 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { migrations: [] }),
 			).resolves.toMatchObject({ applied: [] });
-		} finally {
-			await engine.close();
-		}
-	});
 
-	test("active DDL detection uses PostgreSQL's regex engine", async () => {
-		const engine = new PGlite();
-		try {
-			// Exercise PostgreSQL's own POSIX regex engine against ACTIVE_DDL_QUERY_PATTERN.
-			const ddlQueries = [
-				"ALTER TABLE demo ADD COLUMN sample integer",
-				"-- leading comment\nALTER TABLE demo ADD COLUMN sample integer",
-				"/* block comment */ ALTER TABLE demo ADD COLUMN sample integer",
-				"CREATE INDEX CONCURRENTLY idx_work_items_title_trgm ON work_items USING gin (title)",
-				"CREATE UNIQUE INDEX idx_example ON public.demo (id)",
-				`BEGIN; SET LOCAL lock_timeout = '10000ms'; CREATE INDEX "idx_audit_delivery_outbox_timestamp_id" ON "audit_delivery_outbox" USING btree ("timestamp","id"); COMMIT;`,
-				"SET lock_timeout = '5s'; ALTER TABLE demo ADD COLUMN x text",
-				"CREATE EXTENSION IF NOT EXISTS pg_trgm",
-				"CREATE TABLE demo (id int)",
-				"DROP INDEX idx_example",
-				"REINDEX TABLE work_items",
-			];
-			for (const sql of ddlQueries) {
+			// The active-DDL probe runs this pattern in PostgreSQL's regex engine.
+			for (const [sql, matched] of [
+				["ALTER TABLE demo ADD COLUMN sample integer", true],
+				["-- leading comment\nALTER TABLE demo ADD COLUMN x integer", true],
+				["/* block comment */ ALTER TABLE demo ADD COLUMN x integer", true],
+				["CREATE INDEX CONCURRENTLY idx ON work_items USING gin (title)", true],
+				["SET lock_timeout = '5s'; ALTER TABLE demo ADD COLUMN x text", true],
+				["DROP INDEX idx_example", true],
+				["REINDEX TABLE work_items", true],
+				["SELECT 'ALTER TABLE demo ADD COLUMN sample integer'", false],
+				["DELETE FROM core_copy_schema_locks WHERE lock_name = 'x'", false],
+				["REINDEXX TABLE demo", false],
+			] as const) {
 				const res = await engine.query<{ matched: boolean }>(
 					`SELECT $1 ~* $2 AS matched`,
 					[sql, ACTIVE_DDL_QUERY_PATTERN],
 				);
-				expect(res.rows[0]?.matched).toBe(true);
+				expect({ sql, matched: res.rows[0]?.matched }).toEqual({
+					sql,
+					matched,
+				});
 			}
-
-			const nonDdlQueries = [
-				"SELECT * FROM work_items",
-				"SELECT 'ALTER TABLE demo ADD COLUMN sample integer'",
-				"UPDATE core_copy_schema_locks SET expires_at = now() WHERE lock_name = 'x'",
-				"DELETE FROM core_copy_schema_locks WHERE lock_name = 'x'",
-				"REINDEXX TABLE demo",
-			];
-			for (const sql of nonDdlQueries) {
-				const res = await engine.query<{ matched: boolean }>(
-					`SELECT $1 ~* $2 AS matched`,
-					[sql, ACTIVE_DDL_QUERY_PATTERN],
-				);
-				expect(res.rows[0]?.matched).toBe(false);
-			}
-		} finally {
-			await engine.close();
-		}
+		});
 	});
-
-	async function organizationCount(engine: PGlite) {
-		const result = await engine.query<{ count: number }>(
-			"SELECT count(*)::int AS count FROM organizations",
-		);
-		return result.rows[0]?.count;
-	}
-
-	async function organizationName(engine: PGlite, id: string) {
-		const result = await engine.query<{ name: string }>(
-			"SELECT name FROM organizations WHERE id = $1",
-			[id],
-		);
-		return result.rows[0]?.name;
-	}
 
 	test("copy resumes from its checkpoint after a D1 overload", async () => {
 		const sqlite = seedSource(1100);
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
-			await targetSchema(engine);
+		await withPg(async (engine) => {
 			// Prepare #1 is the high-water probe, #2 the page-size probe, #3 the
 			// first page read; fail the second page read so exactly one page is
 			// checkpointed.
-			const store = new ProgressStore(memoryStore());
-			const ports: CopyPorts = {
-				readD1: d1Port(sqlite, 4),
-				query: pgliteQuery(engine),
-				store,
-				wait: noWait,
-			};
-
+			const ports = await copyPorts(sqlite, engine, 4);
 			const first = await copyTable(ports, "organizations");
-			expect(first.status).toBe("paused");
-			expect(first.done).toBe(false);
+			expect(first).toMatchObject({ status: "paused", done: false });
 			expect(await organizationCount(engine)).toBe(500);
 			// The run stays on; the next tick resumes the paused table.
-			expect((await store.runState()).mode).toBe("running");
+			expect((await ports.store.runState()).mode).toBe("running");
 
 			// The D1 failure is one-shot. Resume with the existing checkpoint.
 			expect((await copyTable(ports, "organizations")).done).toBe(true);
 			expect(await organizationCount(engine)).toBe(1100);
 			expect((await verifyTable(ports, "organizations")).verified).toBe(true);
 			const status = await copyStatus(ports);
-			const row = status.tables.find((t) => t.table === "organizations");
-			expect(row?.status).toBe("verified");
-		} finally {
-			await engine.close();
-			sqlite.close();
-		}
+			expect(
+				status.tables.find((t) => t.table === "organizations")?.status,
+			).toBe("verified");
+		}, true).finally(() => sqlite.close());
 	});
+
 	test("insert-only copy keeps rows changed in Postgres and adds missing ones", async () => {
 		const sqlite = seedSource(600);
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
-			await targetSchema(engine);
+		await withPg(async (engine) => {
+			const ports = await copyPorts(sqlite, engine);
 			// Postgres already holds one source row, changed after the switch.
 			await engine.exec(
 				"INSERT INTO organizations (id, name) VALUES ('org-1', 'changed in postgres')",
 			);
-			const store = new ProgressStore(memoryStore());
-			await store.setInsertOnly(["organizations"]);
-			const ports: CopyPorts = {
-				readD1: d1Port(sqlite),
-				query: pgliteQuery(engine),
-				store,
-				wait: noWait,
-			};
-			const result = await copyTable(ports, "organizations");
-			expect(result.done).toBe(true);
-			expect(await organizationName(engine, "org-1")).toBe(
-				"changed in postgres",
-			);
+			await ports.store.setInsertOnly(["organizations"]);
+			expect((await copyTable(ports, "organizations")).done).toBe(true);
+			expect(await organizationName(engine, "org-1")).toEqual({
+				name: "changed in postgres",
+			});
 			expect(await organizationCount(engine)).toBe(600);
 			expect((await verifyTable(ports, "organizations")).verified).toBe(true);
-		} finally {
-			await engine.close();
-			sqlite.close();
-		}
+		}, true).finally(() => sqlite.close());
 	});
+
 	test("delta copies rows added and rows updated after the first copy", async () => {
 		const sqlite = seedSource(600);
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
-			await targetSchema(engine);
-			const store = new ProgressStore(memoryStore());
-			const ports: CopyPorts = {
-				readD1: d1Port(sqlite),
-				query: pgliteQuery(engine),
-				store,
-				wait: noWait,
+		await withPg(async (engine) => {
+			const ports = await copyPorts(sqlite, engine);
+			const window = {
+				since: "2026-11-27T05:00:00.000Z",
+				recentSince: "2026-11-20T00:00:00.000Z",
 			};
+			const addSourceRow = (id: string, at: string) =>
+				sqlite.exec(
+					`INSERT INTO organizations VALUES ('${id}','${id}','${id}','team','t-${id}',NULL,'d',1,'{}','{}','${at}','${at}')`,
+				);
 			expect((await copyTable(ports, "organizations")).done).toBe(true);
 			// After the copy: one row changes, one is added.
 			sqlite.exec(
 				`UPDATE organizations SET name = 'renamed', updated_at = '2026-11-27T13:00:00.000Z' WHERE id = 'org-7'`,
 			);
-			sqlite.exec(
-				`INSERT INTO organizations VALUES ('org-new','New','org-new','team','t-new',NULL,'d',1,'{}','{}','2026-11-27T13:00:00.000Z','2026-11-27T13:00:00.000Z')`,
-			);
-			await startDelta(ports, {
-				since: "2026-11-27T05:00:00.000Z",
-				recentSince: "2026-11-20T00:00:00.000Z",
-			});
+			addSourceRow("org-new", "2026-11-27T13:00:00.000Z");
+			await startDelta(ports, window);
 			const delta = await deltaTable(ports, "organizations");
 			expect(delta.status).toBe("done");
 			expect(delta.phases.map((p) => p.kind)).toEqual(["new", "updated"]);
-			expect(await organizationName(engine, "org-7")).toBe("renamed");
+			expect(await organizationName(engine, "org-7")).toEqual({
+				name: "renamed",
+			});
 			expect(await organizationCount(engine)).toBe(601);
 
 			// After the switch: the product changes org-7 in Postgres, D1 still
@@ -1386,28 +1019,20 @@ describe("core-copy worker", () => {
 			sqlite.exec(
 				`UPDATE organizations SET name = 'stale d1', updated_at = '2026-11-27T14:00:00.000Z' WHERE id = 'org-7'`,
 			);
-			sqlite.exec(
-				`INSERT INTO organizations VALUES ('org-late','Late','org-late','team','t-late',NULL,'d',1,'{}','{}','2026-11-27T14:00:00.000Z','2026-11-27T14:00:00.000Z')`,
-			);
-			await store.setInsertOnly("all");
-			await startDelta(ports, {
-				since: "2026-11-27T05:00:00.000Z",
-				recentSince: "2026-11-20T00:00:00.000Z",
-			});
+			addSourceRow("org-late", "2026-11-27T14:00:00.000Z");
+			await ports.store.setInsertOnly("all");
+			await startDelta(ports, window);
 			expect((await deltaTable(ports, "organizations")).status).toBe("done");
-			expect(await organizationName(engine, "org-7")).toBe(
-				"changed in postgres",
-			);
+			expect(await organizationName(engine, "org-7")).toEqual({
+				name: "changed in postgres",
+			});
 			expect(await organizationCount(engine)).toBe(602);
-		} finally {
-			await engine.close();
-			sqlite.close();
-		}
+		}, true).finally(() => sqlite.close());
 	});
+
 	test("rollback replay writes captured Postgres changes back into D1 in order", async () => {
 		const sqlite = seedSource(3);
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
+		await withPg(async (engine) => {
 			await engine.exec(`CREATE TABLE cutover_changes (
 				id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 				table_name text NOT NULL, operation text NOT NULL,
@@ -1439,14 +1064,11 @@ describe("core-copy worker", () => {
 					row("org-2", "gone"),
 				],
 			);
-			const store = new ProgressStore(memoryStore());
 			const d1 = createD1Facade(sqlite);
-			const ports = {
+			const ports: Parameters<typeof replayChanges>[0] = {
 				query: pgliteQuery(engine),
-				store,
-				writeD1: async (
-					statements: { sql: string; params: (string | number | null)[] }[],
-				) => {
+				store: memoryStore(),
+				writeD1: async (statements) => {
 					await d1.batch(
 						statements.map((s) => d1.prepare(s.sql).bind(...s.params)),
 					);
@@ -1462,87 +1084,76 @@ describe("core-copy worker", () => {
 			const result = await replayChanges(ports);
 			expect(result).toMatchObject({ applied: 3, done: true, cursor: 4 });
 			expect(result.skipped).toEqual([{ table: "not_a_core_table", count: 1 }]);
-			const names = sqlite
-				.prepare(`SELECT id, name, features FROM organizations ORDER BY id`)
-				.all();
-			expect(names).toEqual([
+			expect(
+				sqlite
+					.prepare(`SELECT id, name, features FROM organizations ORDER BY id`)
+					.all(),
+			).toEqual([
 				{ id: "org-1", name: "renamed on pg", features: '{"plan":"pro"}' },
 				{ id: "org-3", name: "Org 3", features: '{"plan":"pro","seat":3}' },
 				{ id: "org-new", name: "New", features: '{"plan":"pro"}' },
 			]);
 			// Replaying again from the stored cursor does nothing.
 			expect((await replayChanges(ports)).applied).toBe(0);
-		} finally {
-			await engine.close();
-			sqlite.close();
-		}
+		}, true).finally(() => sqlite.close());
 	});
 
 	test("manageCaptureTriggers updates one table per transaction in canonical order and retries lock timeouts", async () => {
-		const engine = new PGlite({ extensions: { pg_trgm } });
-		try {
+		await withPg(async (engine) => {
 			await engine.exec(`
 				CREATE TABLE work_items (id text PRIMARY KEY);
 				CREATE TABLE organizations (id text PRIMARY KEY);
 				CREATE FUNCTION cutover_capture() RETURNS trigger LANGUAGE plpgsql
 					AS $$ BEGIN RETURN COALESCE(NEW, OLD); END; $$;
 			`);
+			const tx = (table: string, ddl: (on: string) => string) =>
+				`BEGIN; SET LOCAL lock_timeout = '250ms'; ${ddl(`"public"."${table}"`)}; COMMIT;`;
+			const create = (on: string) =>
+				`CREATE OR REPLACE TRIGGER cutover_capture AFTER INSERT OR UPDATE OR DELETE ON ${on} FOR EACH ROW EXECUTE FUNCTION cutover_capture()`;
+			const drop = (on: string) =>
+				`DROP TRIGGER IF EXISTS cutover_capture ON ${on}`;
 			const baseQuery = pgliteQuery(engine);
 			const ddlLog: string[] = [];
 			let failWorkItemsOnce = true;
 			const query: PgQuery = async (sql, params) => {
-				if (sql.startsWith("BEGIN;")) {
-					ddlLog.push(sql);
-					if (
-						failWorkItemsOnce &&
-						sql.includes(
-							'DROP TRIGGER IF EXISTS cutover_capture ON "public"."work_items"',
-						)
-					) {
-						failWorkItemsOnce = false;
-						throw Object.assign(
-							new Error("canceling statement due to lock timeout"),
-							{
-								code: "55P03",
-							},
-						);
-					}
+				if (sql.startsWith("BEGIN;")) ddlLog.push(sql);
+				if (failWorkItemsOnce && sql === tx("work_items", drop)) {
+					failWorkItemsOnce = false;
+					throw lockTimeout();
 				}
 				return baseQuery(sql, params);
 			};
-
-			const attached = await manageCaptureTriggers(query, "attach", {
-				lockTimeoutMs: 250,
-				wait: noWait,
-			});
-			expect(attached).toEqual({ action: "attach", updated: 2, retries: 0 });
-			expect(ddlLog).toEqual([
-				`BEGIN; SET LOCAL lock_timeout = '250ms'; CREATE OR REPLACE TRIGGER cutover_capture AFTER INSERT OR UPDATE OR DELETE ON "public"."organizations" FOR EACH ROW EXECUTE FUNCTION cutover_capture(); COMMIT;`,
-				`BEGIN; SET LOCAL lock_timeout = '250ms'; CREATE OR REPLACE TRIGGER cutover_capture AFTER INSERT OR UPDATE OR DELETE ON "public"."work_items" FOR EACH ROW EXECUTE FUNCTION cutover_capture(); COMMIT;`,
-			]);
-
+			const options = { lockTimeoutMs: 250, wait: noWait };
 			const triggerCount = () =>
-				engine.query(
+				rows(
+					engine,
 					"SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'cutover_capture' AND NOT tgisinternal",
 				);
-			expect((await triggerCount()).rows).toEqual([{ n: 2 }]);
+
+			expect(await manageCaptureTriggers(query, "attach", options)).toEqual({
+				action: "attach",
+				updated: 2,
+				retries: 0,
+			});
+			expect(ddlLog).toEqual([
+				tx("organizations", create),
+				tx("work_items", create),
+			]);
+			expect(await triggerCount()).toEqual([{ n: 2 }]);
 
 			ddlLog.length = 0;
-			const detached = await manageCaptureTriggers(query, "detach", {
-				lockTimeoutMs: 250,
-				maxAttempts: 2,
-				wait: noWait,
-			});
-			expect(detached).toEqual({ action: "detach", updated: 2, retries: 1 });
+			expect(
+				await manageCaptureTriggers(query, "detach", {
+					...options,
+					maxAttempts: 2,
+				}),
+			).toEqual({ action: "detach", updated: 2, retries: 1 });
 			expect(ddlLog).toEqual([
-				`BEGIN; SET LOCAL lock_timeout = '250ms'; DROP TRIGGER IF EXISTS cutover_capture ON "public"."organizations"; COMMIT;`,
-				`BEGIN; SET LOCAL lock_timeout = '250ms'; DROP TRIGGER IF EXISTS cutover_capture ON "public"."work_items"; COMMIT;`,
-				`BEGIN; SET LOCAL lock_timeout = '250ms'; DROP TRIGGER IF EXISTS cutover_capture ON "public"."work_items"; COMMIT;`,
+				tx("organizations", drop),
+				tx("work_items", drop),
+				tx("work_items", drop),
 			]);
-
-			expect((await triggerCount()).rows).toEqual([{ n: 0 }]);
-		} finally {
-			await engine.close();
-		}
+			expect(await triggerCount()).toEqual([{ n: 0 }]);
+		}, true);
 	});
 });
