@@ -721,6 +721,65 @@ to pause only if the Work Item is still at the version you specify.
 Run `tedix work resume` from the same agent session to continue. Tedix
 refuses to resume if the Work Item changed after the pause.
 
+## Work with a tedi
+
+`tedix tedi` and `tedix tedis` act on one tedi in the selected organization
+(`--organization <slug|id>`). Name the tedi by its slug or ID. Add `--json`
+to a read command to use its result in a script.
+
+| Command                                      | What it does                                                         |
+| -------------------------------------------- | -------------------------------------------------------------------- |
+| `tedix tedi <slug\|id> ask "<message>"`      | Sends the tedi a task through Tedix Home and tracks it as Work       |
+| `tedix tedi <slug\|id> code "<js>"`          | Runs durable code on that tedi                                       |
+| `tedix tedi <slug\|id> runs`                 | Lists its recent agent runs (needs Work read access)                 |
+| `tedix tedi <slug\|id> status`               | Shows its state, model, setup items and live runs                    |
+| `tedix tedi <slug\|id> schedules`            | Lists its schedules and when each runs next                          |
+| `tedix tedi <slug\|id> notes [<name>]`       | Lists its notes, or prints one by name                               |
+| `tedix tedi <slug\|id> memory [--revisions]` | Prints its core memory; `--revisions` lists the last 10 changes      |
+| `tedix tedi <slug\|id> export <path>`        | Saves the tedi, with its full history, as a portable Git bundle file |
+| `tedix tedi <new-slug> import <path>`        | Restores a bundle file as a new, paused tedi                         |
+| `tedix tedis sessions <slug\|id>`            | Lists the tedi's sessions and their state (needs Tedis read access)  |
+
+### Move a tedi with a bundle
+
+`export` writes one file that holds the tedi's Git history, identity,
+bindings, memory, skills and recorded reasons for its decisions. It stops if
+that history contains anything shaped like a credential, such as a private
+key or access token, so remove it first.
+
+```bash
+tedix tedi research-helper export ./research-helper.bundle
+tedix tedi research-helper-copy import ./research-helper.bundle
+```
+
+Select the destination organization with `--organization` when you import.
+
+`import` checks the whole bundle on your computer first, then creates a new
+tedi under the slug you give and leaves it paused. Review it in Tedix OS and
+resume it when it is ready. If the import fails partway, the error names the
+paused tedi it created.
+
+### Review durable code
+
+Code a tedi runs with `code` becomes an execution you can review:
+
+```bash
+tedix tedi <slug|id> executions
+tedix tedi <slug|id> execution <executionId>
+tedix tedi <slug|id> approve-code <executionId>
+tedix tedi <slug|id> reject-code <executionId> <seq>
+tedix tedi <slug|id> rollback-code <executionId>
+tedix tedi <slug|id> recover-code <executionId>
+```
+
+Reading executions needs Tedis read access and running code needs Tedis write
+access. Approving, rejecting or rolling back code needs Tedis admin access
+and a verified person; an agent or other machine identity cannot approve code.
+
+A tedi's durable code is separate from `tedix code`, which runs stateless
+code through the organization's gateway. Run `tedix tedi` with no arguments
+to print the full list.
+
 ## Set an organization logo
 
 In Tedix OS, open **Account → Personal settings → Your organizations**.
