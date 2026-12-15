@@ -61,6 +61,47 @@ it("shows a readable provider audit failure and retries the read", async () => {
 	expect(audit).toHaveBeenCalledTimes(2);
 });
 
+it("uses the singular for a clean audit of one provider", async () => {
+	audit.mockResolvedValueOnce({
+		apps: [{ appId: "provider-mail", name: "Mail" }],
+		issues: [],
+		summary: { total: 1, critical: 0, warning: 0, info: 0 },
+	});
+	await act(async () => button("Run audit").click());
+	await vi.waitFor(() =>
+		expect(container.textContent).toContain("Checked 1 provider."),
+	);
+	expect(container.textContent).not.toContain("1 providers");
+});
+
+it("uses the plural for two warnings in the summary", async () => {
+	audit.mockResolvedValueOnce({
+		apps: [
+			{ appId: "provider-mail", name: "Mail" },
+			{ appId: "provider-calendar", name: "Calendar" },
+		],
+		issues: [
+			{
+				appId: "provider-mail",
+				code: "scope",
+				severity: "warning",
+				message: "Missing scope",
+			},
+			{
+				appId: "provider-calendar",
+				code: "scope",
+				severity: "warning",
+				message: "Missing scope",
+			},
+		],
+		summary: { total: 2, critical: 0, warning: 2, info: 0 },
+	});
+	await act(async () => button("Run audit").click());
+	await vi.waitFor(() =>
+		expect(container.textContent).toContain("0 critical · 2 warnings · 0 info"),
+	);
+});
+
 it("shows severity totals and badges with provider names in severity order", async () => {
 	audit.mockResolvedValueOnce({
 		apps: [

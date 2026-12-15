@@ -66,14 +66,15 @@ function ProviderAuditResults({
 	return (
 		<>
 			<Text tone="secondary">
-				{summary.critical} critical · {summary.warning} warning · {summary.info}{" "}
-				info
+				{summary.critical} critical · {summary.warning}{" "}
+				{summary.warning === 1 ? "warning" : "warnings"} · {summary.info} info
 			</Text>
 			{issues.length === 0 ? (
 				<Alert>
 					<AlertTitle>No problems found</AlertTitle>
 					<AlertDescription>
-						Checked {summary.total} providers.
+						Checked {summary.total}{" "}
+						{summary.total === 1 ? "provider" : "providers"}.
 					</AlertDescription>
 				</Alert>
 			) : (
