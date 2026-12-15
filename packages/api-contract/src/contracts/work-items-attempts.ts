@@ -571,14 +571,34 @@ export const workItemAttemptsProcedures = {
 		.input(
 			z.object({
 				id: z.uuid(),
-				afterSequence: z.number().int().nonnegative().optional(),
-				limit: z.number().int().min(1).max(200).default(100),
+				afterSequence: z
+					.number()
+					.int()
+					.nonnegative()
+					.optional()
+					.describe(
+						"Return only events with a sequence greater than this. Omit to start from the first event; pass the previous page's nextSequence to read the next page.",
+					),
+				limit: z
+					.number()
+					.int()
+					.min(1)
+					.max(200)
+					.default(100)
+					.describe("Maximum number of events to return (1-200, default 100)."),
 			}),
 		)
 		.output(
 			z.object({
 				events: z.array(WorkEventSchema),
-				nextSequence: z.number().int().positive().nullable(),
+				nextSequence: z
+					.number()
+					.int()
+					.positive()
+					.nullable()
+					.describe(
+						"Pass this as afterSequence to read the next page. Null means the page was not full, so there are no more events yet.",
+					),
 			}),
 		),
 };
