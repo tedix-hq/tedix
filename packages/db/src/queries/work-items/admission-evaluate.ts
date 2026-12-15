@@ -100,7 +100,8 @@ import {
 	loadLanePolicy,
 } from "./admission-statements";
 
-type Subject = Awaited<ReturnType<typeof loadAdmissionSubject>>["item"];
+type AdmissionSubject = Awaited<ReturnType<typeof loadAdmissionSubject>>;
+type Subject = AdmissionSubject["item"];
 type Checked<T> = { refusal: Eligibility } | ({ refusal?: undefined } & T);
 
 function isDispatchedLane(item: Subject) {
@@ -179,7 +180,7 @@ async function loadAdmissionSubject(
 			),
 		)
 		.limit(1000);
-	const [row] = await db
+	const subjectStatement = db
 		.select({
 			...selectedStoredColumns(db, d1WorkItems, workItemStoredColumns),
 			waitsForChildren: workWaitsForChildren(db, workItems).as(
@@ -198,12 +199,6 @@ async function loadAdmissionSubject(
 				sql<boolean>`${exists(buildActivePrincipalStatement(db, { orgId: p.orgId, type: p.executorType === "human" ? "user" : p.executorType, id: p.executorId }))}`.as(
 					"active_principal",
 				),
-			activeSession:
-				p.executorType === "external_agent"
-					? sql<boolean>`${exists(buildExternalSessionStatement(db, { orgId: p.orgId, principalId: p.executorId, sessionId: p.executorSessionId ?? "", externalSessionKey: p.externalSessionKey ?? "" }))}`.as(
-							"active_session",
-						)
-					: sql<boolean>`${booleanValue(db, true)}`.as("active_session"),
 			executorOwnerUserId: sql<
 				string | null
 			>`${sql`(SELECT ${canonicalWorkPartyOwner(db, coreTable(db, d1ExternalAgentPrincipals))} FROM ${coreTable(db, d1ExternalAgentPrincipals)} WHERE organization_id=${p.orgId} AND id=${p.executorId} LIMIT 1)`}`.as(
@@ -303,6 +298,35 @@ async function loadAdmissionSubject(
 			and(eq(workItems.orgId, p.orgId), eq(workItems.id, p.workItemId)),
 		)
 		.limit(1);
+	// Retry predicates have their own statement to stay within D1's bind limit.
+	const retryStatement = db
+		.select({
+			available: workAttemptLimitAvailable(db).as("lane_retry_available"),
+			wait: laneRetryBackoff(db, p.now).as("lane_retry_wait"),
+			latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
+		})
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, p.orgId),
+				eq(workItems.id, p.workItemId),
+				eq(workItems.executorType, "external_agent"),
+				sql`${workItems.dispatchState} IS NOT NULL`,
+			),
+		);
+	const [[row], [retry], [session] = []] =
+		p.executorType === "external_agent"
+			? await db.batch([
+					subjectStatement,
+					retryStatement,
+					buildExternalSessionStatement(db, {
+						orgId: p.orgId,
+						principalId: p.executorId,
+						sessionId: p.executorSessionId ?? "",
+						externalSessionKey: p.externalSessionKey ?? "",
+					}),
+				])
+			: await db.batch([subjectStatement, retryStatement]);
 	const approvalPolicy = decodeOrganizationApprovalPolicy(
 		p.orgId,
 		row?.approvalPolicyRows ?? [],
@@ -319,7 +343,7 @@ async function loadAdmissionSubject(
 				"stale_specification",
 				"External admission requires exact session key",
 			);
-		if (!facts.activeSession)
+		if (!session)
 			throw new WorkControlError(
 				"INVALID_PRINCIPAL",
 				"External-agent session fence is not active",
@@ -331,7 +355,7 @@ async function loadAdmissionSubject(
 			`Work Item ${p.workItemId} was not found`,
 		);
 	const item = facts as Eligibility["item"] & typeof facts;
-	return { item, approvalPolicy };
+	return { item, approvalPolicy, session, retry };
 }
 
 /** Task contract, version fence, acceptance, review and executor harness checks. */
@@ -339,6 +363,7 @@ async function checkSpecification(
 	db: DbQueryClient,
 	p: PreviewWorkAdmissionParams,
 	item: Subject,
+	session: AdmissionSubject["session"],
 ): Promise<Eligibility | undefined> {
 	const empty = { item, requirements: [], envelopes: [] };
 	const contractRefusal = await taskContractRefusal(db, item, p.now);
@@ -407,17 +432,6 @@ async function checkSpecification(
 		item.metadata?.laneDispatch,
 	);
 	if (assignedHarness || modelRequirement) {
-		const session =
-			p.executorType === "external_agent"
-				? (
-						await buildExternalSessionStatement(db, {
-							orgId: p.orgId,
-							principalId: p.executorId,
-							sessionId: p.executorSessionId ?? "",
-							externalSessionKey: p.externalSessionKey ?? "",
-						})
-					)[0]
-				: undefined;
 		const harness = session?.harness;
 		if (
 			assignedHarness &&
@@ -461,12 +475,10 @@ async function checkSpecification(
 }
 
 /** Waits and retry limits that hold the Work before any authority is checked. */
-async function checkWaits(
-	db: DbQueryClient,
-	p: PreviewWorkAdmissionParams,
+function checkWaits(
 	item: Subject,
-): Promise<Eligibility | undefined> {
-	const workItems = coreTable(db, d1WorkItems);
+	retry: AdmissionSubject["retry"],
+): Eligibility | undefined {
 	const empty = { item, requirements: [], envelopes: [] };
 	if (item.runBlockWait)
 		return {
@@ -496,15 +508,6 @@ async function checkWaits(
 			},
 		};
 	if (dispatchedLane) {
-		// The main admission query already reaches D1's bound-parameter limit.
-		const [retry] = await db
-			.select({
-				available: workAttemptLimitAvailable(db).as("lane_retry_available"),
-				wait: laneRetryBackoff(db, p.now).as("lane_retry_wait"),
-				latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
-			})
-			.from(workItems)
-			.where(and(eq(workItems.orgId, p.orgId), eq(workItems.id, p.workItemId)));
 		if (!retry?.available || retry.wait)
 			return {
 				...empty,
@@ -887,10 +890,13 @@ export async function evaluateAdmissionEligibility(
 	db: DbQueryClient,
 	p: PreviewWorkAdmissionParams,
 ): Promise<Eligibility> {
-	const { item, approvalPolicy } = await loadAdmissionSubject(db, p);
-	const specification = await checkSpecification(db, p, item);
+	const { item, approvalPolicy, session, retry } = await loadAdmissionSubject(
+		db,
+		p,
+	);
+	const specification = await checkSpecification(db, p, item, session);
 	if (specification) return specification;
-	const wait = await checkWaits(db, p, item);
+	const wait = checkWaits(item, retry);
 	if (wait) return wait;
 	const delegation = await resolveDelegation(db, p, item);
 	if (delegation.refusal) return delegation.refusal;

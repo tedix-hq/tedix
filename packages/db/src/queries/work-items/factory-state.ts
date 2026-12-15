@@ -83,19 +83,32 @@ export function selectedStoredColumns<T extends Table, S extends object>(
 	) as S;
 }
 
+export function selectScopedWorkItem(
+	db: DbQueryClient,
+	orgId: string,
+	workItemId: string,
+) {
+	const items = coreTable(db, workItems);
+	return db
+		.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
+		.from(items)
+		.where(and(eq(items.orgId, orgId), eq(items.id, workItemId)))
+		.limit(1);
+}
+
 export async function getScopedWorkItem(
 	db: DbQueryClient,
 	orgId: string,
 	workItemId: string,
 ): Promise<WorkItem> {
-	const items = coreTable(db, workItems);
-	const item = (
-		await db
-			.select(selectedStoredColumns(db, workItems, workItemStoredColumns))
-			.from(items)
-			.where(and(eq(items.orgId, orgId), eq(items.id, workItemId)))
-			.limit(1)
-	)[0];
+	const [item] = await selectScopedWorkItem(db, orgId, workItemId);
+	return requireScopedWorkItem(item, workItemId);
+}
+
+export function requireScopedWorkItem(
+	item: WorkItem | undefined,
+	workItemId: string,
+) {
 	if (!item) {
 		throw new WorkFactoryError(
 			"NOT_FOUND",

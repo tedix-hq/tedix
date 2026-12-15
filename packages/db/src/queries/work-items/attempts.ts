@@ -1,7 +1,8 @@
 import {
 	budgetSettlementValues,
 	buildAttemptExpiryStatements,
-	findTimedOutAttempt,
+	priceTimedOutAttempt,
+	selectTimedOutAttempt,
 	type RunnerSamplePricer,
 } from "@tedix/db/queries/work-items/attempt-expiry";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
@@ -86,6 +87,8 @@ import {
 import {
 	ACTIVE_ATTEMPT_STATES,
 	getScopedWorkItem,
+	requireScopedWorkItem,
+	selectScopedWorkItem,
 	WorkFactoryError,
 	type WorkActor,
 	type WorkExecutor,
@@ -276,6 +279,7 @@ export async function startWorkItemAttempt(
 		startedAt?: string;
 		/** Prices the last runner sample of the elapsed Attempt this start reaps. */
 		priceRunnerSample: RunnerSamplePricer;
+		recordPhase?: (phase: "lease" | "insertAndEvents") => void;
 	},
 ): Promise<{ workItem: WorkItem; attempt: WorkAttempt; resumed: boolean }> {
 	const startedAt = params.startedAt ?? new Date().toISOString();
@@ -328,40 +332,41 @@ export async function startWorkItemAttempt(
 			"External attempts require a verified session id and immutable external session key",
 		);
 	}
-	const existing = (
-		await db
-			.select()
-			.from(workAttempts)
-			.where(
-				and(
-					eq(workAttempts.admissionId, params.admissionId),
-					eq(workAttempts.orgId, params.orgId),
-					eq(workAttempts.workItemId, params.workItemId),
-					eq(workAttempts.executorType, params.executor.type),
-					eq(workAttempts.executorId, params.executor.id),
-					params.sessionId
-						? eq(workAttempts.executorSessionId, params.sessionId)
-						: isNull(workAttempts.executorSessionId),
-					params.externalSessionKey
-						? eq(workAttempts.externalSessionKey, params.externalSessionKey)
-						: isNull(workAttempts.externalSessionKey),
-					inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
-				),
-			)
-			.limit(1)
-	)[0];
+	const selectExisting = db
+		.select()
+		.from(workAttempts)
+		.where(
+			and(
+				eq(workAttempts.admissionId, params.admissionId),
+				eq(workAttempts.orgId, params.orgId),
+				eq(workAttempts.workItemId, params.workItemId),
+				eq(workAttempts.executorType, params.executor.type),
+				eq(workAttempts.executorId, params.executor.id),
+				params.sessionId
+					? eq(workAttempts.executorSessionId, params.sessionId)
+					: isNull(workAttempts.executorSessionId),
+				params.externalSessionKey
+					? eq(workAttempts.externalSessionKey, params.externalSessionKey)
+					: isNull(workAttempts.externalSessionKey),
+				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+			),
+		)
+		.limit(1);
+	const selectWork = selectScopedWorkItem(db, params.orgId, params.workItemId);
+	// The reaped lease remains fenced to this exact row and version at write time.
+	const [[existing], [current], [elapsed]] = await db.batch([
+		selectExisting,
+		selectWork,
+		selectTimedOutAttempt(db, {
+			orgId: params.orgId,
+			workItemId: params.workItemId,
+			at: startedAt,
+		}),
+	]);
+	const currentWork = requireScopedWorkItem(current, params.workItemId);
 	if (existing && (!existing.expiresAt || existing.expiresAt > startedAt)) {
-		return {
-			workItem: await getScopedWorkItem(db, params.orgId, params.workItemId),
-			attempt: existing,
-			resumed: true,
-		};
+		return { workItem: currentWork, attempt: existing, resumed: true };
 	}
-	const currentWork = await getScopedWorkItem(
-		db,
-		params.orgId,
-		params.workItemId,
-	);
 	if (currentWork.handedInAt)
 		throw new WorkFactoryError(
 			"NOT_READY",
@@ -391,16 +396,11 @@ export async function startWorkItemAttempt(
 					externalSessionKey: params.externalSessionKey,
 				})
 			: [];
-	// The lease this admission reaps, resolved before the batch so the retirement
-	// is fenced to an exact row and version. `expiresAt` is immutable for the
-	// life of a lease, so evaluating the boundary against the same `startedAt`
-	// here and inside the batch cannot disagree.
-	const timedOut = await findTimedOutAttempt(db, {
-		orgId: params.orgId,
-		workItemId: params.workItemId,
-		at: startedAt,
-		priceRunnerSample: params.priceRunnerSample,
-	});
+	const timedOut = await priceTimedOutAttempt(
+		elapsed,
+		params.priceRunnerSample,
+	);
+	params.recordPhase?.("lease");
 	const [
 		expireTimedOut,
 		expireTimedOutResources,
@@ -546,6 +546,7 @@ export async function startWorkItemAttempt(
 	// D1 batch is the transaction primitive: expiring the timed-out authority and
 	// acquiring its unique active slot must either both commit or neither commit.
 	let attempt: WorkAttempt | undefined;
+	let updatedWork: WorkItem | undefined;
 	try {
 		const admissionStatements = params.admission?.statements ?? [];
 		// A missing Attempt must abort the batch, including all reservations.
@@ -583,7 +584,10 @@ export async function startWorkItemAttempt(
 				attemptId,
 				at: startedAt,
 			}),
+			selectWork,
 		]);
+		params.recordPhase?.("insertAndEvents");
+		updatedWork = (results.at(-1) as WorkItem[])[0];
 		attempt = (results[4 + admissionStatements.length] as WorkAttempt[])[0];
 	} catch (error) {
 		if (params.metadata?.lane === true)
@@ -621,7 +625,7 @@ export async function startWorkItemAttempt(
 		);
 	}
 	return {
-		workItem: await getScopedWorkItem(db, params.orgId, params.workItemId),
+		workItem: requireScopedWorkItem(updatedWork, params.workItemId),
 		attempt,
 		resumed: false,
 	};

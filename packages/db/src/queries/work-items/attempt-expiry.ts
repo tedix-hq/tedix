@@ -111,6 +111,33 @@ export function unstartedOverdueCheckAttempt(
  *
  * `uniq_work_attempt_active` guarantees at most one row can match.
  */
+export function selectTimedOutAttempt(
+	db: DbQueryClient,
+	params: { orgId: string; workItemId: string; at: string },
+) {
+	const workAttempts = coreTable(db, d1WorkAttempts);
+	return db
+		.select({
+			id: workAttempts.id,
+			admissionId: workAttempts.admissionId,
+			orgId: workAttempts.orgId,
+			workItemId: workAttempts.workItemId,
+			expiresAt: workAttempts.expiresAt,
+			version: workAttempts.version,
+			metadata: workAttempts.metadata,
+		})
+		.from(workAttempts)
+		.where(
+			and(
+				eq(workAttempts.orgId, params.orgId),
+				eq(workAttempts.workItemId, params.workItemId),
+				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+				sql`((${workAttempts.expiresAt} IS NOT NULL AND ${workAttempts.expiresAt} <= ${params.at}) OR ${unstartedOverdueCheckAttempt(db, { orgId: workAttempts.orgId, workItemId: workAttempts.workItemId, runtimeState: workAttempts.runtimeState }, params.at)})`,
+			),
+		)
+		.limit(1);
+}
+
 export async function findTimedOutAttempt(
 	db: DbQueryClient,
 	params: {
@@ -119,40 +146,24 @@ export async function findTimedOutAttempt(
 		at: string;
 		priceRunnerSample: RunnerSamplePricer;
 	},
-): Promise<
-	(TimedOutAttempt & { runnerMetrics: Record<string, JsonValue> | null }) | null
-> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const found =
-		(
-			await db
-				.select({
-					id: workAttempts.id,
-					admissionId: workAttempts.admissionId,
-					orgId: workAttempts.orgId,
-					workItemId: workAttempts.workItemId,
-					expiresAt: workAttempts.expiresAt,
-					version: workAttempts.version,
-					metadata: workAttempts.metadata,
-				})
-				.from(workAttempts)
-				.where(
-					and(
-						eq(workAttempts.orgId, params.orgId),
-						eq(workAttempts.workItemId, params.workItemId),
-						inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
-						sql`((${workAttempts.expiresAt} IS NOT NULL AND ${workAttempts.expiresAt} <= ${params.at}) OR ${unstartedOverdueCheckAttempt(db, { orgId: workAttempts.orgId, workItemId: workAttempts.workItemId, runtimeState: workAttempts.runtimeState }, params.at)})`,
-					),
-				)
-				.limit(1)
-		)[0] ?? null;
+) {
+	const [found] = await selectTimedOutAttempt(db, params);
+	return priceTimedOutAttempt(found, params.priceRunnerSample);
+}
+
+export async function priceTimedOutAttempt(
+	found:
+		| (TimedOutAttempt & { metadata: Record<string, JsonValue> })
+		| undefined,
+	priceRunnerSample: RunnerSamplePricer,
+) {
 	if (!found) return null;
 	const { metadata, ...timedOut } = found;
 	return {
 		...timedOut,
 		runnerMetrics: await priceExpiringSample(
 			{ id: timedOut.id, orgId: timedOut.orgId, metadata },
-			params.priceRunnerSample,
+			priceRunnerSample,
 		),
 	};
 }

@@ -141,8 +141,15 @@ export async function previewWorkAttempt(
 export async function admitWorkAttempt(
 	db: BaseContext["db"],
 	params: AttemptAdmissionParams & { expectedCostUsd?: number | null },
+	options?: {
+		workSnapshot: WorkItem;
+		recordPhase: (phase: "policy" | "forecastEnvelope" | "readiness") => void;
+	},
 ) {
-	await assertWorkAttemptPolicy(db, params);
+	// Direct starts already loaded the Work for access. prepareWorkAdmission
+	// reloads eligibility and checks the version and revision before writing.
+	await assertWorkAttemptPolicy(db, params, options?.workSnapshot);
+	options?.recordPhase("policy");
 	try {
 		await ensureWorkCostAlertEnvelope(db, {
 			orgId: params.workItem.orgId,
@@ -150,7 +157,8 @@ export async function admitWorkAttempt(
 			expectedCostUsd: params.expectedCostUsd ?? null,
 			now: params.now,
 		});
-		return await prepareWorkAdmission(db, {
+		options?.recordPhase("forecastEnvelope");
+		const admission = await prepareWorkAdmission(db, {
 			id: crypto.randomUUID(),
 			orgId: params.workItem.orgId,
 			workItemId: params.workItem.id,
@@ -166,6 +174,8 @@ export async function admitWorkAttempt(
 			leaseTtlMs: params.leaseTtlMs,
 			now: params.now,
 		});
+		options?.recordPhase("readiness");
+		return admission;
 	} catch (error) {
 		if (!(error instanceof WorkAdmissionError)) throw error;
 		const reason = error.message.replace(/^NOT_ELIGIBLE: /, "");

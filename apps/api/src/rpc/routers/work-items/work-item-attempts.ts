@@ -111,6 +111,14 @@ export async function resolveAttemptIdentity(
 
 export const startAttemptProcedure = factoryOs.startAttempt.handler(
 	async ({ input, context }) => {
+		const beganAt = Date.now();
+		let phaseBeganAt = beganAt;
+		const phases: Record<string, number> = {};
+		const recordPhase = (phase: string) => {
+			const now = Date.now();
+			phases[phase] = now - phaseBeganAt;
+			phaseBeganAt = now;
+		};
 		const workItem = await assertWorkItemAccess(context, input.id);
 		const { executor, external } = await resolveAttemptIdentity(
 			context,
@@ -154,6 +162,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 				);
 			}
 		}
+		recordPhase("accessAndIdentity");
 		try {
 			const routedForecast = external
 				? runnerCostForecast(input.metadata)
@@ -175,6 +184,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 				(measured !== null && measured <= Number.MAX_SAFE_INTEGER / 100_000_000
 					? { expectedCostUsd: measured, expectedCostSource: "measured" }
 					: { expectedCostUsd: null, expectedCostSource: "none" });
+			recordPhase("costForecast");
 			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
 			// The pilot store decides who holds the lease before admission runs.
 			const claim = pilot
@@ -193,25 +203,35 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 						}),
 					)
 				: undefined;
+			recordPhase("pilotClaim");
+			const admissionOptions = { workSnapshot: workItem, recordPhase };
 			let admission: Awaited<ReturnType<typeof admitWorkAttempt>> | undefined;
 			let started: Awaited<ReturnType<typeof startWorkItemAttempt>>;
 			try {
 				admission =
 					executor.type === "external_agent"
-						? await admitWorkAttempt(context.db, {
-								workItem,
-								executor,
-								externalSessionKey: external!.externalSessionKey,
-								expectedCostUsd: forecast.expectedCostUsd,
-								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
-								now: startedAt,
-							})
-						: await admitWorkAttempt(context.db, {
-								workItem,
-								executor,
-								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
-								now: startedAt,
-							});
+						? await admitWorkAttempt(
+								context.db,
+								{
+									workItem,
+									executor,
+									externalSessionKey: external!.externalSessionKey,
+									expectedCostUsd: forecast.expectedCostUsd,
+									leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+									now: startedAt,
+								},
+								admissionOptions,
+							)
+						: await admitWorkAttempt(
+								context.db,
+								{
+									workItem,
+									executor,
+									leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+									now: startedAt,
+								},
+								admissionOptions,
+							);
 				// Use the prepared claims: the shared reservations are inserted
 				// only when the start batch commits.
 				if (pilot && claim)
@@ -227,6 +247,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 							expiresAt: admission.expiresAt,
 						}),
 					);
+				recordPhase("pilotReserve");
 				started = await startWorkItemAttempt(context, {
 					orgId: workItem.orgId,
 					workItemId: workItem.id,
@@ -249,6 +270,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 							? toJsonRecord(input.metadata)
 							: undefined,
 					startedAt,
+					recordPhase,
 				});
 			} catch (error) {
 				if (pilot && claim) {
@@ -287,6 +309,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 						expiresAt: started.attempt.expiresAt ?? startedAt,
 					}),
 				);
+			recordPhase("pilotConfirm");
 			if (!input.repository) return started;
 			const repository = await provisionWorkAttemptRepository({
 				artifacts: context.env.ARTIFACTS,
@@ -309,9 +332,15 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 				repository,
 				recordedAt: repository.observedAt,
 			});
+			recordPhase("repository");
 			return { ...started, attempt, repository };
 		} catch (error) {
 			rethrowAttemptWriteError(error);
+		} finally {
+			console.info("work_start_attempt_timing", {
+				durationMs: Date.now() - beganAt,
+				phases,
+			});
 		}
 	},
 );
