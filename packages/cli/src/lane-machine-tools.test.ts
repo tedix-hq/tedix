@@ -516,3 +516,46 @@ test("runner state says the person paused the runners, and when", async () => {
 	);
 	expect(state).not.toContain("offline");
 });
+
+test("runner state reports the push queue's depth, the running train and the last trains", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-runner-queue-"));
+	roots.push(root);
+	const common = join(root, "runner-repos", "source-local", ".git");
+	mkdirSync(join(common, "push-queue"), { recursive: true });
+	const now = Date.now();
+	writeFileSync(
+		join(common, "push-queue", `${now - 90_000}-${process.pid}-a`),
+		"",
+	);
+	writeFileSync(
+		join(common, "push-queue.lock"),
+		JSON.stringify({
+			pid: process.pid,
+			startedAt: now - 40_000,
+			train: true,
+			lanes: ["a", "b"],
+		}),
+	);
+	writeFileSync(
+		join(common, "push-queue-history.jsonl"),
+		[
+			{ startedAt: now - 500_000, finishedAt: now - 400_000, lanes: 1 },
+			{ startedAt: now - 390_000, finishedAt: now - 300_000, lanes: 2 },
+			{ startedAt: now - 290_000, finishedAt: now - 270_000, lanes: 1 },
+			{ startedAt: now - 260_000, finishedAt: now - 200_000, lanes: 3 },
+		]
+			.map((row) => JSON.stringify(row))
+			.join("\n"),
+	);
+	const state = await machineToolHandlers({
+		checkout: root,
+		configDir: root,
+	}).read_runner_state({});
+	expect(state).toContain(
+		"Push queue source-local: 1 waiting, the oldest for 9",
+	);
+	expect(state).toContain("a train of 2 lanes has run for 4");
+	expect(state).toContain(
+		"Last trains, oldest first: 90s (2 lanes), 20s (1 lanes), 60s (3 lanes).",
+	);
+});

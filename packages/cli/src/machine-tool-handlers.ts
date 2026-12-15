@@ -32,6 +32,10 @@ import { cleanStorage, readStorage } from "./storage";
 import { quickStorage } from "./storage-blocks";
 import { resolveCliApiUrl } from "./workspace-resolver";
 import { readRunnersPause } from "./runners-pause";
+import {
+	type PushQueueState,
+	readPushQueues,
+} from "./supervisor-machine-events";
 import { readRunnerDuties, runnersForWork } from "./supervise-runner-records";
 
 const FILE_LINE_LIMIT = 400;
@@ -63,6 +67,29 @@ const FAILURE_EVENTS = [
 	"admissions-held",
 	"restart-held",
 ];
+const ago = (since: string, now: number) =>
+	`${Math.max(0, Math.round((now - Date.parse(since)) / 1000))}s`;
+
+/** One line per repository's push queue: depth, the train running now and the last few trains. */
+function pushQueueLines(queues: PushQueueState[], now: number): string[] {
+	return queues.map((queue) => {
+		const running = queue.holderSince
+			? queue.holderLanes
+				? `a train of ${queue.holderLanes} lanes has run for ${ago(queue.holderSince, now)}`
+				: `a single push has run for ${ago(queue.holderSince, now)}`
+			: "nothing is running";
+		const waiting = queue.oldestWaitingSince
+			? `${queue.waiting} waiting, the oldest for ${ago(queue.oldestWaitingSince, now)}`
+			: `${queue.waiting} waiting`;
+		const last = queue.lastTrains.length
+			? queue.lastTrains
+					.map(({ lanes, seconds }) => `${seconds}s (${lanes} lanes)`)
+					.join(", ")
+			: "none yet";
+		return `Push queue ${queue.repo}: ${waiting}; ${running}. Last trains, oldest first: ${last}.`;
+	});
+}
+
 /** The run steps read_runner_state counts, in the order a run takes them. */
 const RUN_EVENTS = ["routed", "admitted", "settled", "run-failed"] as const;
 const SERVICES = ["api", "mcp", "os"] as const;
@@ -973,7 +1000,12 @@ export function machineToolHandlers(options: {
 			const paused = pause
 				? `Runners are paused by the person since ${pause.pausedAt}. The Mac is awake and answering; no run starts here until they resume.`
 				: undefined;
-			if (!sections.length) return paused ?? "No runners here";
+			const queues = pushQueueLines(
+				readPushQueues(options.configDir, Date.now()),
+				Date.now(),
+			);
+			if (!sections.length)
+				return [paused ?? "No runners here", ...queues].join("\n\n");
 			const total = (event: (typeof RUN_EVENTS)[number]) =>
 				sections.reduce((sum, section) => sum + section.counts[event], 0);
 			const all = new Map<string, number>();
@@ -995,6 +1027,7 @@ export function machineToolHandlers(options: {
 							`All runners, ${focus}, last ${minutes} minutes: ${all.get(focus) ?? 0}`,
 						]
 					: []),
+				...queues,
 				...sections.map((section) => section.text),
 			].join("\n\n");
 		},

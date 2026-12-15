@@ -443,7 +443,7 @@ export function machineTools(input: {
 				}),
 		}),
 		read_machine_runner_state: tool({
-			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, and for the last 30 minutes (or the minutes you give) how many runs were routed, admitted, settled and failed, with each failure's reason. It also counts every dispatcher event by type over that window, such as disk-low holds, and pass event to count one named event (such as disk-low) exactly. Read-only; needs no approval.${about}`,
+			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, the push queue (how many pushes wait, how long the train running now has run and how many lanes it carries, and how long the last three trains took), and for the last 30 minutes (or the minutes you give) how many runs were routed, admitted, settled and failed, with each failure's reason. It also counts every dispatcher event by type over that window, such as disk-low holds, and pass event to count one named event (such as disk-low) exactly. Read-only; needs no approval.${about}`,
 			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_runner_state.extend({
 				machine,
 			}),

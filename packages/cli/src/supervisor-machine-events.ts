@@ -94,10 +94,44 @@ function lastJsonLine(path: string): Record<string, unknown> | null {
 	}
 }
 
+export type PushQueueState = SupervisorMachineEvents["pushQueues"][number] & {
+	/** Lanes in the train running now; null when nothing runs or a single push holds the lock. */
+	holderLanes: number | null;
+	/** The newest finished trains, oldest first. */
+	lastTrains: { lanes: number; seconds: number }[];
+};
+
+const LAST_TRAINS = 3;
+
+function readLastTrains(path: string): PushQueueState["lastTrains"] {
+	const trains: PushQueueState["lastTrains"] = [];
+	try {
+		for (const line of tailLines(path, LAST_TRAINS).split("\n")) {
+			try {
+				const row = JSON.parse(line) as Record<string, unknown>;
+				if (
+					typeof row.startedAt === "number" &&
+					typeof row.finishedAt === "number" &&
+					typeof row.lanes === "number" &&
+					row.finishedAt >= row.startedAt
+				)
+					trains.push({
+						lanes: row.lanes,
+						seconds: Math.round((row.finishedAt - row.startedAt) / 1000),
+					});
+			} catch {}
+		}
+	} catch {}
+	return trains;
+}
+
 /** The `bun run push` queue each runner checkout shares, read without changing it. */
-function pushQueues(env: NodeJS.ProcessEnv, now: number) {
-	const root = join(configDir(env), "runner-repos");
-	const queues: SupervisorMachineEvents["pushQueues"] = [];
+export function readPushQueues(
+	configRoot: string,
+	now: number,
+): PushQueueState[] {
+	const root = join(configRoot, "runner-repos");
+	const queues: PushQueueState[] = [];
 	let repos: string[] = [];
 	try {
 		repos = readdirSync(root).sort();
@@ -153,6 +187,11 @@ function pushQueues(env: NodeJS.ProcessEnv, now: number) {
 						? new Date(train.finishedAt).toISOString()
 						: null,
 				failedGatesLastHour,
+				holderLanes:
+					holderSince && Array.isArray(holder?.lanes)
+						? holder.lanes.length
+						: null,
+				lastTrains: readLastTrains(join(common, "push-queue-history.jsonl")),
 			});
 		} catch {
 			// One unreadable queue must not hide the others.
@@ -173,7 +212,14 @@ export function supervisorMachineEvents(
 			// The log tail may cover less than a day; counts describe what it covers.
 			windowStartedAt: new Date(coveredFrom).toISOString(),
 			...events,
-			pushQueues: pushQueues(env, now),
+			pushQueues: readPushQueues(configDir(env), now).map((queue) => ({
+				repo: queue.repo,
+				waiting: queue.waiting,
+				oldestWaitingSince: queue.oldestWaitingSince,
+				holderSince: queue.holderSince,
+				lastTrainFinishedAt: queue.lastTrainFinishedAt,
+				failedGatesLastHour: queue.failedGatesLastHour,
+			})),
 		};
 	} catch {
 		return undefined;

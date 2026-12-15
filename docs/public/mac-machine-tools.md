@@ -38,7 +38,10 @@ organization. They let a tedi:
   and held runs, and how many runs were routed, admitted, settled and
   failed in the last 30 minutes, with each failure's reason, plus a count of
   every dispatcher event by type, or of one event you name, such as
-  `disk-low`, over any window up to 2 hours;
+  `disk-low`, over any window up to 2 hours; it also shows the queue of
+  pushes waiting to reach main: how many wait, how long the current
+  train has run and how many changes it carries, and how long the last
+  three trains took;
 - check the Mac's load, free memory, swap and free disk
   (`read_health`);
 - compare the commit the api, mcp and os services report on `/health`
