@@ -23,15 +23,15 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createBaseAppFromCatalog } from "@tedix/db/queries/catalog/create-base-app";
-import { connectMcpServer } from "../../../lib/mcp-client";
+import { connectMcpServer } from "../../../lib/mcp-client-scan";
 import type { BaseContext } from "../../orpc";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import { getBySlugRoute } from "./discovery-sync";
 import { createFromEndpointCatalog } from "./source-import";
 import { createBaseAppFromCatalogProcedure } from "./source-reconciliation";
 
-vi.mock("../../../lib/mcp-client", async (load) => ({
-	...(await load<typeof import("../../../lib/mcp-client")>()),
+vi.mock("../../../lib/mcp-client-scan", async (load) => ({
+	...(await load<typeof import("../../../lib/mcp-client-scan")>()),
 	connectMcpServer: vi.fn(),
 }));
 

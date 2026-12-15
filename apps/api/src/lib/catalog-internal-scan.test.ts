@@ -3,7 +3,7 @@ import {
 	createCatalogScanFetch,
 	externalCatalogScanHeaders,
 } from "./catalog-internal-scan";
-import { connectMcpServer } from "./mcp-client";
+import { connectMcpServer } from "./mcp-client-scan";
 
 const token = "platform-scan-token";
 const hostSettings = {

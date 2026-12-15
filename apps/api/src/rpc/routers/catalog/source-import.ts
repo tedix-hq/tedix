@@ -129,7 +129,7 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 			};
 		}
 
-		const { connectMcpServer } = await import("../../../lib/mcp-client");
+		const { connectMcpServer } = await import("../../../lib/mcp-client-scan");
 		const { insertCatalogHealthHistory } =
 			await import("@tedix/db/queries/catalog/health-history");
 		const {

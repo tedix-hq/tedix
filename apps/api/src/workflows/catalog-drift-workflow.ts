@@ -11,7 +11,7 @@ import {
 	createWorkflowRunRecord,
 } from "@tedix/db/queries/workflow-runs";
 import { runCatalogDriftDetection } from "@tedix/db/queries/catalog/maintenance-reports";
-import { listMcpToolsForDrift } from "../lib/mcp-client";
+import { listMcpToolsForDrift } from "../lib/mcp-client-listing";
 
 export type CatalogDriftWorkflowInput = {
 	source?: "cron" | "operator" | "test";

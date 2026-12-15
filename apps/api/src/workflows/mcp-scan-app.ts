@@ -10,11 +10,9 @@ import type {
 	TransportType,
 } from "@tedix/db/schema/catalog";
 import { externalCatalogScanHeaders } from "../lib/catalog-internal-scan";
-import {
-	connectMcpServer,
-	type FetchFn,
-	type McpSkillManifest,
-} from "../lib/mcp-client";
+import type { FetchFn } from "../lib/mcp-client-connect";
+import type { McpSkillManifest } from "../lib/mcp-client-listing";
+import { connectMcpServer } from "../lib/mcp-client-scan";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { exchangeScanClientCredentials } from "./mcp-scan-auth";
 import {

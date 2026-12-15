@@ -16,7 +16,8 @@ import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/sch
 import type { AppAdapter, McpAdapterConfig } from "@tedix/db/schema/adapters";
 import { isMcpConfig } from "@tedix/db/schema/adapters";
 import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
-import { callMcpTool, type FetchFn } from "../lib/mcp-client";
+import { callMcpTool } from "../lib/mcp-client";
+import type { FetchFn } from "../lib/mcp-client-connect";
 import {
 	type AdapterContext,
 	type AdapterResult,

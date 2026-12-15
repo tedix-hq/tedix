@@ -8,7 +8,7 @@ import {
 	type PlatformDomainEnv,
 	platformDomain,
 } from "@tedix/worker-kit/platform-hosts";
-import type { FetchFn, ServiceBindingFetcher } from "./mcp-client";
+import type { FetchFn, ServiceBindingFetcher } from "./mcp-client-connect";
 
 type CatalogScanEnv = PlatformDomainEnv & {
 	MCP_URL?: string;
