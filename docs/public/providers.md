@@ -342,6 +342,30 @@ executor `opencode` with model `key/google/gemini-3.8-flash`. The
 [credits page](./credits-and-billing.md#run-coding-work-on-your-own-bedrock-key)
 has the details for each kind of key.
 
+## Check providers and models from the command line
+
+The Tedix command-line tool can show the same information without opening
+the page:
+
+- `tedix providers list` shows each provider with its id, kind, whether it
+  is on or off, its status and this month's estimated spend. Spend shows for
+  your own keys and gateways; other kinds show `-`. The status (**working**,
+  **error**, **not checked** or **off**) comes only from the last recorded
+  calls, so it can differ from the page, which also reads runner reports.
+- `tedix providers test <id>` makes one short live call through your own key
+  or gateway, the same test as **Test connection** on the page, and prints
+  the model it called and the result. It needs an owner login, and it does
+  not switch the provider on, even when the test passes. Turn it on on the
+  page.
+- `tedix models list` lists the models the chat model picker offers, in the
+  picker's order, with provider, context size, price per million tokens,
+  which one is the default and whether each can run now. Add
+  `--provider <id>`, for example `--provider anthropic`, to show one
+  provider's models.
+
+Add `--json` to any of them for machine-readable output. None of these
+commands ever shows a key.
+
 ## Remove a provider
 
 Choose **Remove…** from the provider's **⋯** menu. Tedix first lists what
