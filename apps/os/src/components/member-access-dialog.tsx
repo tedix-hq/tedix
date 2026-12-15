@@ -38,6 +38,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { browserMcpScopes } from "@tedix/auth/browser-mcp-scopes";
 import { useState } from "react";
+import { Alert } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -50,6 +51,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	capabilityScopesQueryOptions,
 	memberQueryOptions,
@@ -79,6 +81,7 @@ export function MemberAccessDialog({
 	canManage,
 	onSave,
 	isSaving,
+	error,
 }: {
 	member: MemberAccessSubject | null;
 	organizationId: string;
@@ -87,11 +90,13 @@ export function MemberAccessDialog({
 	canManage: boolean;
 	onSave: (memberId: string, permissions: Permission[]) => void;
 	isSaving: boolean;
+	error: unknown;
 }) {
 	if (!member) return null;
 	return (
 		<MemberAccessDialogBody
 			canManage={canManage}
+			error={error}
 			isSaving={isSaving}
 			key={member.id}
 			member={member}
@@ -109,6 +114,7 @@ function MemberAccessDialogBody({
 	canManage,
 	onSave,
 	isSaving,
+	error,
 }: {
 	member: MemberAccessSubject;
 	organizationId: string;
@@ -116,6 +122,7 @@ function MemberAccessDialogBody({
 	canManage: boolean;
 	onSave: (memberId: string, permissions: Permission[]) => void;
 	isSaving: boolean;
+	error: unknown;
 }) {
 	const memberQuery = useQuery(
 		memberQueryOptions({ organizationId, memberId: listedMember.id }),
@@ -260,6 +267,15 @@ function MemberAccessDialogBody({
 						)}
 					</section>
 
+					{error != null ? (
+						<Alert
+							variant="destructive"
+							description={errorMessage(
+								error,
+								"Permissions could not be saved.",
+							)}
+						/>
+					) : null}
 					{canManage ? (
 						<div className="flex justify-end gap-2">
 							<Button onClick={onClose} variant="outline">

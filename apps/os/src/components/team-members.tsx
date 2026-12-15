@@ -579,8 +579,7 @@ function TeamMembersPanelBody({
 	const isCurrentUser = (member: Member) =>
 		normalizedIdentityEmail.length > 0 &&
 		member.email.toLowerCase() === normalizedIdentityEmail;
-	const actionError =
-		roleMutation.error ?? removeMutation.error ?? permissionsMutation.error;
+	const actionError = roleMutation.error ?? removeMutation.error;
 
 	return (
 		<>
@@ -887,10 +886,14 @@ function TeamMembersPanelBody({
 
 			<MemberAccessDialog
 				canManage={canManage}
+				error={permissionsMutation.error}
 				isSaving={permissionsMutation.isPending}
 				member={memberToAudit}
 				organizationId={organizationId}
-				onClose={() => setMemberToAudit(null)}
+				onClose={() => {
+					permissionsMutation.reset();
+					setMemberToAudit(null);
+				}}
 				onSave={(memberId, permissions) =>
 					permissionsMutation.mutate({ memberId, permissions })
 				}
