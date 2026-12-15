@@ -333,10 +333,14 @@ async function runRetentionQuietly(
 		last.summary = summary;
 		const pressure = report.pressure;
 		const key = pressure && pressureKey(pressure);
-		if (pressure && (pressure.expiredRuns || key !== last.pressure)) {
+		if (pressure) {
+			// Every pass under pressure logs its free-space line, so a quiet log
+			// never reads as a stopped timer. The long held-folder line stays deduped.
 			supervisorLog(env, `storage: ${pressureLine(pressure)}`);
-			const held = heldLine(pressure);
-			if (held) supervisorLog(env, `storage: ${held}`);
+			if (pressure.expiredRuns || key !== last.pressure) {
+				const held = heldLine(pressure);
+				if (held) supervisorLog(env, `storage: ${held}`);
+			}
 		}
 		last.pressure = key;
 		return (
@@ -348,7 +352,7 @@ async function runRetentionQuietly(
 			env,
 			`storage: retention pass failed: ${(error as Error).message?.slice(0, 200)}`,
 		);
-		return false;
+		return diskShort(env);
 	} finally {
 		clearInterval(progress);
 	}
