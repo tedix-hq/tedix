@@ -10,12 +10,17 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
 	credentialDirectory,
 	type CredentialStoreOpts,
 } from "./credential-store";
-import { removeIdleFileLock, withFileLockSync } from "./local-file-lock";
+import {
+	removeIdleFileLock,
+	withFileLock,
+	withFileLockSync,
+} from "./local-file-lock";
 import { looksLikeUuid } from "./shared";
 
 export interface SessionScope {
@@ -92,6 +97,24 @@ function path(session: string, options?: CredentialStoreOpts): string {
 		`${createHash("sha256").update(session).digest("hex")}.json`,
 	);
 }
+function parseSessionScopes(text: string, now: number): SessionScope[] {
+	const rows: unknown = JSON.parse(text);
+	if (!Array.isArray(rows)) return [];
+	return rows
+		.filter(
+			(r): r is SessionScope =>
+				r &&
+				NAME.test(r.workspace) &&
+				(r.organization === undefined || NAME.test(r.organization)) &&
+				(r.projectId === undefined || looksLikeUuid(r.projectId)) &&
+				(r.workItemId === undefined || looksLikeUuid(r.workItemId)) &&
+				Number.isFinite(r.at) &&
+				r.at <= now &&
+				now - r.at <= MAX_AGE,
+		)
+		.sort((a, b) => b.at - a.at)
+		.slice(0, 8);
+}
 export function readSessionScopes(
 	session: string | undefined,
 	options?: CredentialStoreOpts,
@@ -99,24 +122,10 @@ export function readSessionScopes(
 ): SessionScope[] {
 	if (!session || !isHostSessionId(session)) return [];
 	try {
-		const rows: unknown = JSON.parse(
+		return parseSessionScopes(
 			readFileSync(path(session, options), "utf8"),
+			now,
 		);
-		if (!Array.isArray(rows)) return [];
-		return rows
-			.filter(
-				(r): r is SessionScope =>
-					r &&
-					NAME.test(r.workspace) &&
-					(r.organization === undefined || NAME.test(r.organization)) &&
-					(r.projectId === undefined || looksLikeUuid(r.projectId)) &&
-					(r.workItemId === undefined || looksLikeUuid(r.workItemId)) &&
-					Number.isFinite(r.at) &&
-					r.at <= now &&
-					now - r.at <= MAX_AGE,
-			)
-			.sort((a, b) => b.at - a.at)
-			.slice(0, 8);
 	} catch {
 		return [];
 	}
@@ -155,6 +164,25 @@ export function pruneSessionScopes(
 	}
 }
 
+function mergeSessionScope(
+	rows: SessionScope[],
+	input: Omit<SessionScope, "at">,
+): SessionScope[] {
+	const same = rows.find(
+		(r) =>
+			r.workspace === input.workspace && r.organization === input.organization,
+	);
+	const update =
+		input.heldUntil === 0 &&
+		same?.workItemId &&
+		same.workItemId !== input.workItemId
+			? { workspace: input.workspace, organization: input.organization }
+			: input;
+	return [
+		{ ...same, ...update, at: Date.now() },
+		...rows.filter((r) => r !== same),
+	].slice(0, 8);
+}
 /** Successful user calls only: hook reads must never reinforce their own scope. */
 export function recordSessionScope(
 	input: Omit<SessionScope, "at">,
@@ -168,28 +196,65 @@ export function recordSessionScope(
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		const file = path(session, options);
 		withFileLockSync(`${file}.lock`, () => {
-			const rows = readSessionScopes(session, options);
-			const same = rows.find(
-				(r) =>
-					r.workspace === input.workspace &&
-					r.organization === input.organization,
+			const next = mergeSessionScope(
+				readSessionScopes(session, options),
+				input,
 			);
-			const update =
-				input.heldUntil === 0 &&
-				same?.workItemId &&
-				same.workItemId !== input.workItemId
-					? { workspace: input.workspace, organization: input.organization }
-					: input;
-			const next = [
-				{ ...same, ...update, at: Date.now() },
-				...rows.filter((r) => r !== same),
-			].slice(0, 8);
 			const temporary = `${file}.${process.pid}.tmp`;
 			writeFileSync(temporary, JSON.stringify(next), { mode: 0o600 });
 			renameSync(temporary, file);
 		});
 		removeIdleFileLock(`${file}.lock`);
 		pruneSessionScopes(options);
+	} catch {
+		/* Correlation is optional; never change command success. */
+	}
+}
+
+/**
+ * recordSessionScope without blocking the event loop. The lease worker renews
+ * every run's lease on one thread; a scope write stuck on a slow disk made
+ * other runs miss their heartbeat deadlines. Never rejects.
+ */
+export async function recordSessionScopeAsync(
+	input: Omit<SessionScope, "at" | "heldUntil"> & { heldUntil: number },
+	env = process.env,
+	options?: CredentialStoreOpts,
+): Promise<void> {
+	const session = scopeSession(env);
+	if (!session || env.TEDIX_HOOK_READ === "1") return;
+	const queuedAt = Date.now();
+	try {
+		const dir = join(credentialDirectory(options), "session-scopes");
+		await mkdir(dir, { recursive: true, mode: 0o700 });
+		const file = path(session, options);
+		await withFileLock(`${file}.lock`, async () => {
+			let rows: SessionScope[] = [];
+			try {
+				rows = parseSessionScopes(await readFile(file, "utf8"), Date.now());
+			} catch {
+				// A missing or unreadable file starts a fresh scope list.
+			}
+			// A settlement or a new Attempt can update scope while this write waits.
+			if (
+				input.heldUntil <= Date.now() ||
+				rows.some(
+					(row) =>
+						row.workspace === input.workspace &&
+						row.organization === input.organization &&
+						row.at >= queuedAt &&
+						(row.workItemId !== input.workItemId || row.heldUntil === 0),
+				)
+			)
+				return;
+			const temporary = `${file}.${process.pid}.tmp`;
+			await writeFile(
+				temporary,
+				JSON.stringify(mergeSessionScope(rows, input)),
+				{ mode: 0o600 },
+			);
+			await rename(temporary, file);
+		});
 	} catch {
 		/* Correlation is optional; never change command success. */
 	}

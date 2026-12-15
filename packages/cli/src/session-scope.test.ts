@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { beginFileLock } from "./local-file-lock";
 import {
 	recordSessionScope,
+	recordSessionScopeAsync,
 	readSessionScopes,
 	scopeFromWorkResult,
 } from "./session-scope";
@@ -131,6 +132,57 @@ test("recording leaves no lock folder and prunes expired scopes and idle locks",
 		expect(names).toContain("b.json.lock");
 		expect(names.some((name) => /^[0-9a-f]{64}\.json$/.test(name))).toBe(true);
 		held.release();
+	} finally {
+		rmSync(configDir, { recursive: true, force: true });
+	}
+});
+
+test("background scope writes serialize without losing a row", async () => {
+	const configDir = mkdtempSync(join(tmpdir(), "scope-async-"));
+	const env = { TEDIX_AGENT_SESSION: `t3:${session}` };
+	const heldUntil = Date.now() + 60_000;
+	try {
+		await Promise.all(
+			["alpha", "beta", "gamma"].map((workspace) =>
+				recordSessionScopeAsync(
+					{
+						workspace,
+						workItemId: "22222222-2222-4222-8222-222222222222",
+						heldUntil,
+					},
+					env,
+					{ configDir },
+				),
+			),
+		);
+		const rows = readSessionScopes(session, { configDir });
+		expect(rows.map((row) => row.workspace).sort()).toEqual([
+			"alpha",
+			"beta",
+			"gamma",
+		]);
+		expect(rows.every((row) => row.heldUntil === heldUntil)).toBe(true);
+	} finally {
+		rmSync(configDir, { recursive: true, force: true });
+	}
+});
+
+test("a queued heartbeat scope write cannot restore a settled lease", async () => {
+	const configDir = mkdtempSync(join(tmpdir(), "scope-async-settled-"));
+	const env = { TEDIX_AGENT_SESSION: `t3:${session}` };
+	const scope = {
+		workspace: "fixture",
+		workItemId: "22222222-2222-4222-8222-222222222222",
+	};
+	try {
+		const renewal = recordSessionScopeAsync(
+			{ ...scope, heldUntil: Date.now() + 60_000 },
+			env,
+			{ configDir },
+		);
+		recordSessionScope({ ...scope, heldUntil: 0 }, env, { configDir });
+		await renewal;
+		expect(readSessionScopes(session, { configDir })[0]?.heldUntil).toBe(0);
 	} finally {
 		rmSync(configDir, { recursive: true, force: true });
 	}

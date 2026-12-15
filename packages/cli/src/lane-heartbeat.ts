@@ -7,7 +7,7 @@ import { CliReadError } from "./hooks/hook-io";
 import { TedixHomeClient } from "./home-client";
 import type { TedixHomeClientOptions } from "./home-client-transport";
 import { connectionNativeBootstrapCache } from "./native-bootstrap-cache";
-import { recordSessionScope } from "./session-scope";
+import { recordSessionScopeAsync } from "./session-scope";
 import { withTimeout } from "./shared";
 import {
 	RUN_CALL_TIMEOUT_MS,
@@ -149,6 +149,9 @@ export function createLaneHeartbeat(
 	);
 	const { workspace, organization } = gateway;
 	const inFlight = new Map<string, Promise<{ expiresAt: string }>>();
+	// Scope only routes this session's hooks. Write it in the background, one
+	// write per Attempt, so a slow disk never delays any run's renewal.
+	const scopeWrites = new Set<string>();
 
 	async function renew(
 		receipt: LeaseReceipt,
@@ -209,8 +212,9 @@ export function createLaneHeartbeat(
 		const expiry = typeof expiresAt === "string" ? Date.parse(expiresAt) : NaN;
 		if (typeof expiresAt !== "string" || !Number.isFinite(expiry))
 			throw new Error("Heartbeat returned no valid lease expiry");
-		if (expiry > Date.now())
-			recordSessionScope(
+		if (expiry > Date.now() && !scopeWrites.has(attemptId)) {
+			scopeWrites.add(attemptId);
+			void recordSessionScopeAsync(
 				{
 					workspace,
 					organization,
@@ -218,7 +222,8 @@ export function createLaneHeartbeat(
 					heldUntil: expiry,
 				},
 				{ TEDIX_AGENT_SESSION: session },
-			);
+			).finally(() => scopeWrites.delete(attemptId));
+		}
 		return { expiresAt };
 	}
 

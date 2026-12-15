@@ -8,6 +8,14 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import {
+	mkdir,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 
 export interface LocalFileLock {
@@ -27,6 +35,32 @@ function alive(pid: number): boolean {
 	}
 }
 
+function parseClaim(text: string): Claim {
+	const claim: Claim = JSON.parse(text);
+	if (
+		!Number.isSafeInteger(claim.pid) ||
+		claim.pid <= 0 ||
+		!Number.isSafeInteger(claim.ticket) ||
+		claim.ticket < 0
+	)
+		throw new Error("Invalid credential lock claim");
+	return claim;
+}
+
+/** Whether another contender's claim is ahead of ours in the bakery order. */
+function blocks(
+	{ name, claim }: { name: string; claim: Claim },
+	id: string,
+	ticket: number,
+): boolean {
+	return (
+		name !== `${id}.json` &&
+		(claim.ticket === 0 ||
+			claim.ticket < ticket ||
+			(claim.ticket === ticket && name < `${id}.json`))
+	);
+}
+
 function readClaims(directory: string): Array<{ name: string; claim: Claim }> {
 	const result: Array<{ name: string; claim: Claim }> = [];
 	for (const name of readdirSync(directory)) {
@@ -34,18 +68,11 @@ function readClaims(directory: string): Array<{ name: string; claim: Claim }> {
 		const claimPath = join(directory, name);
 		let claim: Claim;
 		try {
-			claim = JSON.parse(readFileSync(claimPath, "utf8"));
+			claim = parseClaim(readFileSync(claimPath, "utf8"));
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
 			throw error;
 		}
-		if (
-			!Number.isSafeInteger(claim.pid) ||
-			claim.pid <= 0 ||
-			!Number.isSafeInteger(claim.ticket) ||
-			claim.ticket < 0
-		)
-			throw new Error("Invalid credential lock claim");
 		if (!alive(claim.pid)) {
 			rmSync(claimPath, { force: true });
 			continue;
@@ -130,13 +157,7 @@ export function beginFileLock(directory: string): {
 			1;
 		publish(ticket);
 		const blockers = () =>
-			readClaims(directory).filter(
-				({ name, claim }) =>
-					name !== `${id}.json` &&
-					(claim.ticket === 0 ||
-						claim.ticket < ticket ||
-						(claim.ticket === ticket && name < `${id}.json`)),
-			);
+			readClaims(directory).filter((entry) => blocks(entry, id, ticket));
 		return {
 			release,
 			ready: () => !released && blockers().length === 0,
@@ -169,5 +190,80 @@ export function withFileLockSync<T>(
 		return operation();
 	} finally {
 		lock.release();
+	}
+}
+
+async function readClaimsAsync(
+	directory: string,
+): Promise<Array<{ name: string; claim: Claim }>> {
+	const result: Array<{ name: string; claim: Claim }> = [];
+	for (const name of await readdir(directory)) {
+		if (!name.endsWith(".json")) continue;
+		const claimPath = join(directory, name);
+		let claim: Claim;
+		try {
+			claim = parseClaim(await readFile(claimPath, "utf8"));
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+			throw error;
+		}
+		if (!alive(claim.pid)) {
+			await rm(claimPath, { force: true });
+			continue;
+		}
+		result.push({ name, claim });
+	}
+	return result;
+}
+
+/**
+ * The same lock as withFileLockSync, for a process whose event loop must stay
+ * responsive: file operations run off the main thread and the wait yields.
+ * On a loaded disk one rename can take seconds; the lease worker renewing
+ * every run's lease cannot block on that.
+ */
+export async function withFileLock<T>(
+	directory: string,
+	operation: () => Promise<T>,
+	label = "credential storage",
+): Promise<T> {
+	await mkdir(directory, { recursive: true, mode: 0o700 });
+	const id = `${process.pid}-${randomUUID()}`;
+	const path = join(directory, `${id}.json`);
+	const publish = async (ticket: number) => {
+		const temp = `${path}.tmp`;
+		try {
+			await writeFile(temp, JSON.stringify({ pid: process.pid, ticket }), {
+				mode: 0o600,
+				flag: "wx",
+			});
+			await rename(temp, path);
+		} finally {
+			await rm(temp, { force: true });
+		}
+	};
+	try {
+		await publish(0);
+		const ticket =
+			Math.max(
+				0,
+				...(await readClaimsAsync(directory)).map(({ claim }) => claim.ticket),
+			) + 1;
+		await publish(ticket);
+		const deadline = Date.now() + 10_000;
+		while (
+			(await readClaimsAsync(directory)).some((entry) =>
+				blocks(entry, id, ticket),
+			)
+		) {
+			if (Date.now() >= deadline)
+				throw new Error(
+					`Timed out waiting for ${label} lock; retry the command.`,
+				);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		return await operation();
+	} finally {
+		await rm(path, { force: true });
 	}
 }
