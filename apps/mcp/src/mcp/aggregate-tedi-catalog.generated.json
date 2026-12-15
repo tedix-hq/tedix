@@ -12262,7 +12262,7 @@
 		{
 			"name": "list_work_item_comments",
 			"remoteName": "list_work_item_comments",
-			"description": "Read older comments of one Work Item. Pass commentsNextCursor from the previous page; omit it for the newest page.",
+			"description": "Read older comments of one Work Item. Pass the previous page's commentsNextCursor as cursor; omit cursor for the newest page.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -12272,6 +12272,7 @@
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					},
 					"cursor": {
+						"description": "The commentsNextCursor from the previous page, passed unchanged. Omit it for the newest page.",
 						"type": "object",
 						"properties": {
 							"at": {

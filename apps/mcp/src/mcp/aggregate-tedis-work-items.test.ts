@@ -16,6 +16,15 @@ it("offers every contract relation kind on link_work_items", () => {
 	expect(properties?.metadata?.description).toContain("requiresVerification");
 });
 
+it("names the cursor input of list_work_item_comments", () => {
+	const tool = WORK_ITEM_TOOLS.find(
+		({ name }) => name === "list_work_item_comments",
+	);
+
+	expect(tool?.description).toContain("commentsNextCursor");
+	expect(tool?.description).toContain("as cursor");
+});
+
 it("tells MCP callers to stop after a stale Attempt heartbeat conflict", () => {
 	const heartbeat = WORK_ITEM_TOOLS.find(
 		({ name }) => name === "heartbeat_work_attempt",

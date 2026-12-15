@@ -338,7 +338,9 @@ const WorkItemCommentPageSchema = z.object({
 });
 export const ListWorkItemCommentsInputSchema = z.strictObject({
 	id: z.uuid(),
-	cursor: WorkItemCommentCursorSchema.optional(),
+	cursor: WorkItemCommentCursorSchema.optional().describe(
+		"The commentsNextCursor from the previous page, passed unchanged. Omit it for the newest page.",
+	),
 });
 export const ListWorkItemCommentsResultSchema = WorkItemCommentPageSchema;
 
