@@ -302,7 +302,7 @@ export async function executeTool(
 					toolName: tool.toolId,
 					eventType: "tool_call",
 					success: result.isError ? 0 : 1,
-					errorCode: "",
+					errorCode: event.errorCode ?? "",
 					durationMs: event.durationMs ?? 0,
 					timestamp: event.timestamp,
 					userId: event.userId ?? "",
