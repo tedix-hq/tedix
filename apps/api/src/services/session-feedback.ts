@@ -1,4 +1,3 @@
-import { ORPCError } from "@orpc/server";
 import type { SessionFeedbackCandidate } from "@tedix/api-contract/schemas/agent-session-feedback";
 import { LessonEvidenceSchema } from "@tedix/api-contract/schemas/agent-session-lessons";
 import type { DbClient } from "@tedix/db/client";
@@ -128,6 +127,7 @@ export async function recordSessionFeedback(
 	let comparisonSkipped = false;
 	if (pending.length) {
 		let result: unknown;
+		let failure: string | undefined;
 		try {
 			const raw = await novelty(
 				JSON.stringify({
@@ -140,29 +140,40 @@ export async function recordSessionFeedback(
 			);
 			result = JSON.parse(raw ?? "null");
 		} catch (cause) {
-			if (!(cause instanceof JevMissingRateError))
-				throw new ORPCError("SERVICE_UNAVAILABLE", {
-					message: "Feedback comparison unavailable",
-					cause,
-				});
-			comparisonSkipped = true;
-			result = { novel: pending.map((_, index) => index) };
+			failure =
+				cause instanceof JevMissingRateError
+					? "missing_rate"
+					: cause instanceof SyntaxError
+						? "unparseable_result"
+						: `error:${cause instanceof Error ? cause.name : typeof cause}`;
 		}
 		if (
-			!result ||
-			typeof result !== "object" ||
-			!("novel" in result) ||
-			!Array.isArray(result.novel) ||
-			result.novel.some(
-				(i) => !Number.isInteger(i) || i < 0 || i >= pending.length,
-			)
+			!failure &&
+			(!result ||
+				typeof result !== "object" ||
+				!("novel" in result) ||
+				!Array.isArray(result.novel) ||
+				result.novel.some(
+					(i) => !Number.isInteger(i) || i < 0 || i >= pending.length,
+				))
 		)
-			throw new ORPCError("SERVICE_UNAVAILABLE", {
-				message: "Feedback comparison unavailable",
+			failure = "malformed_result";
+		if (failure) {
+			// Saving feedback must not depend on the comparison; skipped candidates wait for review.
+			console.warn({
+				event: "session_feedback.comparison_skipped",
+				failure,
+				organizationId: scope.organizationId,
+				candidates: pending.length,
 			});
-		novel = result.novel;
-		if ("review" in result && Array.isArray(result.review))
-			review = result.review.filter((i) => Number.isInteger(i));
+			comparisonSkipped = true;
+			novel = pending.map((_, index) => index);
+		} else {
+			const judged = result as { novel: number[]; review?: unknown };
+			novel = judged.novel;
+			if (Array.isArray(judged.review))
+				review = judged.review.filter((i) => Number.isInteger(i));
+		}
 	}
 	for (const candidate of candidates) {
 		const quote = candidate.quote.replace(/\s+/g, " ").trim();

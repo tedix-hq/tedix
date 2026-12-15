@@ -125,3 +125,34 @@ it("keeps feedback the comparison judges unclear for review instead of failing",
 		usePolicy: "requires_user_confirmation",
 	});
 });
+it("saves feedback for review when the comparison throws or returns a malformed result", async () => {
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	for (const [novelty, failure] of [
+		[
+			async () => {
+				throw new TypeError("upstream reset");
+			},
+			"error:TypeError",
+		],
+		[async () => '{"novel":[7]}', "malformed_result"],
+	] as const) {
+		vi.mocked(insertSessionFeedbackLesson).mockClear();
+		const result = await recordSessionFeedback(
+			{} as never,
+			scope,
+			[candidate],
+			novelty,
+		);
+		expect(result.lessons.map((lesson) => lesson.status)).toEqual(["pending"]);
+		expect(
+			vi.mocked(insertSessionFeedbackLesson).mock.calls[0]![1].reviewStatus,
+		).toBe("pending");
+		expect(warn).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				event: "session_feedback.comparison_skipped",
+				failure,
+			}),
+		);
+	}
+	warn.mockRestore();
+});
