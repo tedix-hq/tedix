@@ -17,10 +17,7 @@ import {
 	WorkItemWaitCursorSchema as WorkWaitCursorSchema,
 	WorkWaitResultSchema,
 } from "@tedix/api-contract/schemas/work-wait";
-import {
-	localWorkExecutorReference,
-	laneDispatchModelRequirement,
-} from "@tedix/api-contract/schemas/work-execution";
+import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
 import { type WorkItemComment } from "@tedix/api-contract/schemas/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
@@ -1849,48 +1846,19 @@ export class WorkRunner {
 			retryAt: now + HELD_ITEM_RECHECK_MS,
 		};
 		this.routedReassignmentHolds.set(key, pending);
-		try {
-			await this.reassignIdle(item, from, target, detail, now, "chosen");
-			return {
-				reason: `Work reassigned to ${target}; waiting for the updated assignment`,
-			};
-		} catch (error) {
-			pending.reason = error instanceof Error ? error.message : String(error);
-			if (/not startable|NOT_READY/i.test(pending.reason))
-				pending.retryAt = now + DEFERRED_RETRY_MS;
+		const move = await this.placement.moveIdle(item, target, detail, now);
+		if ("reason" in move) {
+			pending.reason = move.reason;
 			this.log("reassignment-retained", item.id, pending.reason);
 			return pending;
 		}
-	}
-
-	private async reassignIdle(
-		item: DispatchItem,
-		from: string,
-		target: LocalExecutor,
-		detail: string,
-		since: number,
-		reason: "chosen" | "unavailable",
-	) {
-		await this.call([
-			"work",
-			"edit",
-			item.id,
-			"--input",
-			JSON.stringify({
-				executorReference: localWorkExecutorReference(target),
-				expectedWorkItemVersion: item.version,
-				idleReassignment: {
-					fromExecutor: item.executorId ?? from,
-					unavailableSince: new Date(since).toISOString(),
-					minimumIdleMinutes:
-						reason === "chosen" ? 1 : FAILOVER_WAIT_MS / 60_000,
-					reason,
-					detail,
-				},
-			}),
-		]);
-		this.log("reassigned", item.id, `${from} to ${target}: ${detail}`);
-		await this.wakeRunner(item, target);
+		if (!move.alreadyMoved) {
+			this.log("reassigned", item.id, `${from} to ${target}: ${detail}`);
+			await this.wakeRunner(item, target);
+		}
+		return {
+			reason: `Work reassigned to ${target}; waiting for the updated assignment`,
+		};
 	}
 	/**
 	 * Tells the target tool's runner on this machine to check the Work now. It

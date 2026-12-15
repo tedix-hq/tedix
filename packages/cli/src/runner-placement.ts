@@ -43,43 +43,25 @@ import {
 	keepsItsTool,
 	loadNote,
 } from "./lane-dispatch-skips";
+import { readReadinessProjection } from "./lane-dispatch-gateway";
 import type { WorkRunner } from "./runner-serve";
 
 const ROUTING_RETRY_MINUTES = [5, 15, 60] as const;
-/**
- * The server refuses a Clef move with NOT_READY while the Work is held, has a
- * live lease, waits for a person or otherwise cannot move. A new route offer
- * does not change that, so the move is not asked again until the Work itself
- * changes, with a slow recheck for changes the listing does not show. On 14
- * Dec 2026 timed retries still logged 30 such refusals in two hours.
- */
-const REFUSED_MOVE_RECHECK_MINUTES = 360;
-const ASSIGNMENT_FENCE = /assignment preserved/i;
-const REFUSED_MOVE = /\bNOT_READY\b|not startable/i;
+const REFUSED_MOVE = /\bNOT_READY\b|not startable|\bCONFLICT\b/i;
 
 type RoutingHold = {
 	menu: string;
 	failures: number;
 	retryAt: number;
 	noted: boolean;
+	moveRefused?: boolean;
+	/** Legacy refusal flags persisted by older runners. */
 	fenced?: boolean;
-	/** The Work state a refused move was asked on; set only for those holds. */
 	state?: string;
 };
 
-/** What the server checks before moving Work, as far as the listing shows it. */
-function moveState(item: DispatchItem): string {
-	return JSON.stringify([
-		item.version,
-		item.executorType ?? null,
-		item.executorId ?? null,
-		item.dispatchState ?? null,
-		item.disposition,
-		item.startAt ?? null,
-		Boolean(item.activeAttempt),
-		item.handedInAt ?? null,
-		(item as { updatedAt?: string | null }).updatedAt ?? null,
-	]);
+function isMoveRefused(hold: RoutingHold | undefined) {
+	return hold?.moveRefused || hold?.fenced || hold?.state !== undefined;
 }
 
 /**
@@ -110,6 +92,7 @@ export class RunnerToolChoice {
 	private toolChoices?: Map<string, unknown>;
 
 	private routingHolds?: Map<string, RoutingHold>;
+	private readonly pendingMoves = new Set<string>();
 
 	/** Work revisions already told that every tool for them is unavailable. */
 	private limitNotes?: Set<string>;
@@ -301,6 +284,86 @@ export class RunnerToolChoice {
 			: undefined;
 	}
 
+	async moveIdle(
+		item: DispatchItem,
+		executor: LocalExecutor,
+		detail: string,
+		now: number,
+		pick?: RunnerRoutingPick,
+	): Promise<
+		| { item: DispatchItem; alreadyMoved?: true }
+		| { reason: string; refused?: true }
+	> {
+		const key = toolChoiceKey(item);
+		if (isMoveRefused(this.routingHold(item)))
+			return { reason: "Reassignment was refused for this Work revision" };
+		if (this.pendingMoves.has(key))
+			return {
+				reason: "Reassignment is already pending for this Work revision",
+			};
+		this.pendingMoves.add(key);
+		try {
+			const rows = await readReadinessProjection(this.host.call, [item.id]);
+			const row = rows.find(({ workItem }) => workItem.id === item.id);
+			if (!row || row.workItem.version !== item.version)
+				return {
+					reason: "Work changed or was missing during the readiness check",
+				};
+			const { readiness } = row;
+			if (readiness.reassignmentWait || readiness.ready !== true)
+				return {
+					reason:
+						readiness.reassignmentWait ??
+						readiness.reasons?.[0]?.detail ??
+						"Work is not ready for reassignment",
+				};
+
+			const from = item.executorId ?? String(assignedExecutor(item));
+			try {
+				const updated = await this.host.call<DispatchItem>([
+					"work",
+					"edit",
+					item.id,
+					"--input",
+					JSON.stringify({
+						executorReference: localWorkExecutorReference(executor),
+						expectedWorkItemVersion: item.version,
+						idleReassignment: {
+							fromExecutor: from,
+							unavailableSince: new Date(now).toISOString(),
+							minimumIdleMinutes: 1,
+							reason: "chosen",
+							detail,
+							...(pick && { routingPick: pick }),
+						},
+					}),
+				]);
+				return { item: updated };
+			} catch (error) {
+				const reason = `Reassignment from ${from} to ${executor} was refused. ${String(error).slice(0, 500)}`;
+				if (!REFUSED_MOVE.test(String(error))) return { reason };
+				await this.holdRouting(item, "", reason, true);
+				if (/Work executor changed before reassignment/i.test(String(error))) {
+					const fresh = await this.host
+						.call<{ workItem?: DispatchItem }>(["work", "get", item.id])
+						.catch(() => undefined);
+					if (
+						fresh?.workItem?.version === item.version &&
+						assignedExecutor(fresh.workItem) === executor
+					)
+						return { item: fresh.workItem, alreadyMoved: true };
+				}
+				return { reason, refused: true };
+			}
+		} catch (error) {
+			return {
+				reason: `Could not check reassignment readiness: ${String(error).slice(0, 500)}`,
+			};
+		} finally {
+			this.pendingMoves.delete(key);
+		}
+	}
+
 	/**
 	 * The server picks a tool and model from the routes available now. A saved
 	 * choice is reused while eligible, until the Work retries. Returns the
@@ -318,6 +381,11 @@ export class RunnerToolChoice {
 		if (!this.canChooseSettings(item, this.host.policy)) return false;
 		const served = this.projectRunnerExecutors(item);
 		if (served) eligible = eligible.filter((executor) => served.has(executor));
+		const hold = this.routingHold(item);
+		if (isMoveRefused(hold)) {
+			eligible = eligible.filter((executor) => executor === from);
+			if (eligible.length === 0) return null;
+		}
 		const key = toolChoiceKey(item, failedAttemptId);
 		const file = join(this.host.directory, "tool-choices.state");
 		if (!this.toolChoices) {
@@ -506,16 +574,7 @@ export class RunnerToolChoice {
 					),
 				)
 				.digest("hex");
-		const hold = this.routingHold(item);
-		if (
-			!refusedMove &&
-			hold &&
-			now < hold.retryAt &&
-			(hold.state === undefined
-				? hold.menu === menu
-				: hold.state === moveState(item) && (hold.fenced || hold.menu === menu))
-		)
-			return null;
+		if (!refusedMove && hold?.menu === menu && now < hold.retryAt) return null;
 		if (candidates.length === 0) {
 			const reason =
 				(!refusedMove && this.toolsUnavailable(item)?.text) ||
@@ -755,79 +814,26 @@ export class RunnerToolChoice {
 		};
 		let updated: DispatchItem | undefined;
 		if (executor !== from) {
-			const move = (current: DispatchItem) =>
-				this.host.call<DispatchItem>([
-					"work",
-					"edit",
-					item.id,
-					"--input",
-					JSON.stringify({
-						executorReference: localWorkExecutorReference(executor),
-						expectedWorkItemVersion: current.version,
-						idleReassignment: {
-							fromExecutor:
-								current.executorId ?? String(assignedExecutor(current)),
-							unavailableSince: new Date(now).toISOString(),
-							minimumIdleMinutes: 1,
-							reason: "chosen",
-							detail: `${detail} ${receiptLine}`.slice(0, 300),
-							routingPick: pick,
-						},
-					}),
-				]);
-			try {
-				updated = await move(item);
-			} catch (first) {
-				let error = first;
-				// The listing can trail another pass that already moved the Work:
-				// on 11 Dec 2026 18 Work items each logged this refusal and held
-				// routing although their executor had changed seconds earlier.
-				if (/Work executor changed before reassignment/i.test(String(first))) {
-					try {
-						const { workItem: fresh } = await this.host.call<{
-							workItem?: DispatchItem;
-						}>(["work", "get", item.id]);
-						if (fresh && assignedExecutor(fresh) === executor) {
-							this.host.log(
-								"tool-choice",
-								item.id,
-								`${detail}; already moved from ${from} to ${executor}`,
-							);
-							this.host.offers.recordPick(item, executor);
-							remember(pick);
-							return fresh;
-						}
-						if (fresh) updated = await move(fresh);
-					} catch (retry) {
-						error = retry;
-					}
-				}
-				if (!updated) {
-					const refusal = `Reassignment from ${from} to ${executor} was refused. ${String(error).slice(0, 500)}`;
-					if (!REFUSED_MOVE.test(String(error))) {
-						this.host.log("tool-choice-deferred", item.id, refusal);
-						return null;
-					}
-					const assigned = eligible.find((executor) => executor === from);
-					if (assigned) {
-						this.host.log("tool-choice-held", item.id, refusal);
-						return this.chooseTool(
-							item,
-							previous,
-							[assigned],
-							failedAttemptId,
-							{ menu, reason: refusal },
-						);
-					}
-					// holdRouting logs the refusal with its retry time.
-					await this.holdRouting(item, menu, refusal, {
-						fenced: ASSIGNMENT_FENCE.test(String(error)),
-						state: moveState(item),
+			const move = await this.moveIdle(
+				item,
+				executor,
+				`${detail} ${receiptLine}`.slice(0, 300),
+				now,
+				pick,
+			);
+			if ("reason" in move) {
+				const assigned = eligible.find((candidate) => candidate === from);
+				if (move.refused && assigned)
+					return this.chooseTool(item, previous, [assigned], failedAttemptId, {
+						menu,
+						reason: move.reason,
 					});
-					return null;
-				}
+				if (!move.refused)
+					this.host.log("tool-choice-deferred", item.id, move.reason);
+				return null;
 			}
-			if (!updated) return null;
+			if (move.alreadyMoved) return move.item;
+			updated = move.item;
 			await this.host.wakeRunner(item, executor);
 		}
 
@@ -888,7 +894,7 @@ export class RunnerToolChoice {
 		item: DispatchItem,
 		menu: string,
 		reason: string,
-		refused?: { fenced: boolean; state: string },
+		refused = false,
 	) {
 		const previous = this.routingHold(item);
 		const key = toolChoiceKey(item);
@@ -896,33 +902,32 @@ export class RunnerToolChoice {
 			(previous?.failures ?? 0) + 1,
 			ROUTING_RETRY_MINUTES.length,
 		);
-		const retryAt =
-			Date.now() +
-			(refused
-				? REFUSED_MOVE_RECHECK_MINUTES
-				: ROUTING_RETRY_MINUTES[failures - 1]!) *
-				60_000;
+		const retryAt = Date.now() + ROUTING_RETRY_MINUTES[failures - 1]! * 60_000;
 		const hold: RoutingHold = {
 			menu,
 			failures,
 			retryAt,
 			noted: previous?.noted ?? false,
-			...(refused?.fenced ? { fenced: true } : {}),
-			...(refused ? { state: refused.state } : {}),
+			...((refused || isMoveRefused(previous)) && { moveRefused: true }),
 		};
 		const holds = this.routingHolds!;
 		holds.delete(key);
 		holds.set(key, hold);
-		if (holds.size > 1000) holds.delete(holds.keys().next().value!);
+		if (holds.size > 1000) {
+			const oldestRetry = [...holds].find(([, entry]) => !isMoveRefused(entry));
+			if (oldestRetry) holds.delete(oldestRetry[0]);
+		}
 		const prefix = `Routing hold for revision ${item.version}.`;
 		const body = refused
-			? `${prefix} ${reason.slice(0, 1_500)} Routing does not ask to move this Work again until it changes${refused.fenced ? "" : " or the available routes change"}. The hold lifts when an eligible route is selected.`
+			? `${prefix} ${reason} Routing will wait for a new Work revision before requesting another move.`
 			: `${prefix} ${reason.slice(0, 1_500)} Routing will retry at ${new Date(retryAt).toISOString()} or sooner when the available routes change. The hold lifts when an eligible route is selected.`;
 		this.host.log(
 			refused ? "tool-choice-held" : "tool-choice-deferred",
 			item.id,
 			body,
 		);
+		// Record a refusal before reading or writing its Work comment.
+		if (refused) this.saveRoutingHolds(item.id);
 		if (!hold.noted) {
 			try {
 				const detail = await this.host.call<{
@@ -950,13 +955,19 @@ export class RunnerToolChoice {
 				this.host.log("placement-hold-note-failed", item.id, String(error));
 			}
 		}
+		if (!refused || hold.noted) this.saveRoutingHolds(item.id);
+	}
+
+	private saveRoutingHolds(itemId: string) {
 		try {
 			const path = join(this.host.directory, "routing-holds.state");
 			const temporary = `${path}.tmp`;
-			writeFileSync(temporary, JSON.stringify([...holds]), { mode: 0o600 });
+			writeFileSync(temporary, JSON.stringify([...this.routingHolds!]), {
+				mode: 0o600,
+			});
 			renameSync(temporary, path);
 		} catch (error) {
-			this.host.log("placement-hold-save-failed", item.id, String(error));
+			this.host.log("placement-hold-save-failed", itemId, String(error));
 		}
 	}
 

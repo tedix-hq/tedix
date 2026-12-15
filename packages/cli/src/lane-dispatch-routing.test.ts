@@ -11,7 +11,7 @@ import {
 import { recordRouteResult } from "./lane-route-health";
 import { runSessionProcess } from "./session-run";
 import { machineAdmission } from "./scheduler-admission";
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect, it, spyOn } from "bun:test";
 import {
 	mkdtempSync,
 	mkdirSync,
@@ -88,6 +88,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		modelCatalogs: {} as Partial<Record<LocalExecutor, NativeModelCatalog>>,
 		toolChoices: [] as ReturnType<typeof ChooseWorkToolInputSchema.parse>[],
 		purposeBlocked: false,
+		readiness: { ready: true } as {
+			ready: boolean;
+			state?: string;
+			reassignmentWait?: string;
+		},
 		message: "Verified",
 		nativeError: undefined as Error | undefined,
 		workError: undefined as Error | undefined,
@@ -376,7 +381,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 														},
 													],
 												}
-											: { ready: true },
+											: control.readiness,
 									})),
 								};
 				}
@@ -754,7 +759,7 @@ it("checks purpose once per Auto revision, including after a restart", async () 
 	await pass(f.create());
 	expect(f.control.toolChoices.length).toBeGreaterThan(0);
 });
-it("re-reads Work whose executor changed before reassignment instead of holding it", async () => {
+it("re-reads a changed executor without sending a second reassignment", async () => {
 	const refusal = new Error(
 		"MCP tool error: CONFLICT: NOT_READY: Work executor changed before reassignment",
 	);
@@ -770,12 +775,33 @@ it("re-reads Work whose executor changed before reassignment instead of holding 
 		});
 		const dispatcher = f.create();
 		await pass(dispatcher);
-		expect(f.item.executorId).toBe("codex");
-		const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
-		expect(log).not.toContain("was refused");
-		expect(log).not.toContain("Routing hold");
+		expect(f.item.executorId).toBe(alreadyMoved ? "codex" : "any-local");
+		expect(f.control.events.filter((event) => event === "edit")).toHaveLength(
+			1,
+		);
 	}
 });
+it.each([
+	{ ready: false, state: "evaluation_required" },
+	{ ready: false, state: "already_running" },
+	{ ready: true, reassignmentWait: "Reassignment is waiting on a person" },
+])(
+	"checks reassignment readiness before editing Work (%p)",
+	async (readiness) => {
+		const f = fixture();
+		f.control.clefPick = "codex";
+		f.control.readiness = readiness;
+		await pass(f.create());
+		expect(f.control.events).toContain("readiness-projection");
+		expect(f.control.events).not.toContain("edit");
+		f.control.readiness = { ready: true };
+		await pass(f.create());
+		expect(f.control.events.filter((event) => event === "edit")).toHaveLength(
+			1,
+		);
+	},
+);
+
 it("waits for the Work to change after the server keeps its assignment", async () => {
 	const f = fixture();
 	f.control.clefPick = "codex";
@@ -790,11 +816,18 @@ it("waits for the Work to change after the server keeps its assignment", async (
 	const moves = () =>
 		f.control.events.filter((event) => event === "edit").length;
 	expect(moves()).toBe(1);
-	// A changed route offer does not lift the hold; a new revision does.
+	// Neither elapsed time, new listing fields nor a changed menu lift a refusal.
 	fence();
+	f.item.startAt = new Date(Date.now() - 60_000).toISOString();
 	f.control.preflightFailures["claude-code"] = "Signed out";
-	await pass(f.create());
-	expect(moves()).toBe(1);
+	const tomorrow = Date.now() + 24 * 60 * 60_000;
+	const clock = spyOn(Date, "now").mockReturnValue(tomorrow);
+	try {
+		await pass(f.create());
+		expect(moves()).toBe(1);
+	} finally {
+		clock.mockRestore();
+	}
 	const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
 	expect(log).toContain("tool-choice-held");
 	expect(log).not.toContain("tool-choice-deferred");

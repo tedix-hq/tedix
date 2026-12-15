@@ -146,6 +146,21 @@ export function createDispatcherCall({
 	};
 }
 
+export async function readReadinessProjection(
+	call: DispatcherCall,
+	workItemIds: string[],
+) {
+	const { data } = await call<{
+		data: Array<z.infer<typeof WorkItemReadinessProjectionSchema>>;
+	}>([
+		"work",
+		"readiness-projection",
+		"--input",
+		JSON.stringify({ workItemIds, limit: workItemIds.length }),
+	]);
+	return data;
+}
+
 export function pollWorkReads(
 	items: ReadonlyMap<string, DispatchItem>,
 	call: DispatcherCall,
@@ -169,14 +184,7 @@ export function pollWorkReads(
 		},
 	);
 	const readiness = pollProjection(ids, 50, async (workItemIds) => {
-		const { data } = await call<{
-			data: Array<z.infer<typeof WorkItemReadinessProjectionSchema>>;
-		}>([
-			"work",
-			"readiness-projection",
-			"--input",
-			JSON.stringify({ workItemIds, limit: workItemIds.length }),
-		]);
+		const data = await readReadinessProjection(call, workItemIds);
 		for (const row of data) {
 			const item = items.get(row.workItem.id);
 			if (item && item.version === row.workItem.version)
