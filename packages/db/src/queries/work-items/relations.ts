@@ -27,6 +27,7 @@ export interface AddWorkItemRelationParams {
 	relationType: WorkItemRelationType;
 	metadata?: Record<string, JsonValue>;
 	createdAt: string;
+	actor?: WorkActor;
 }
 
 export async function addWorkItemRelation(
@@ -58,13 +59,44 @@ export async function addWorkItemRelation(
 			"NOT_FOUND",
 			"Both relation endpoints must exist in the organization",
 		);
-	const inserted = (
-		await db
-			.insert(relations)
-			.values({ ...params, metadata: params.metadata ?? {} })
-			.onConflictDoNothing()
-			.returning()
-	)[0];
+	const { actor, ...row } = params;
+	const insert = db
+		.insert(relations)
+		.values({ ...row, metadata: row.metadata ?? {} })
+		.onConflictDoNothing()
+		.returning();
+	let inserted: WorkItemRelation | undefined;
+	if (actor) {
+		const events = coreTable(db, workEvents);
+		// The event selects the row just inserted: a repeated relation inserts none.
+		[[inserted]] = await db.batch([
+			insert,
+			db.insert(events).select(
+				db
+					.select({
+						id: sql<string>`${crypto.randomUUID()}`.as("id"),
+						orgId: relations.orgId,
+						workItemId: relations.fromWorkItemId,
+						eventType: sql<string>`'work.relation_added'`.as("event_type"),
+						actorType: sql<typeof actor.type>`${actor.type}`.as("actor_type"),
+						actorId: sql<string>`${actor.id}`.as("actor_id"),
+						actorSessionId: sql<string | null>`${actor.sessionId ?? null}`.as(
+							"actor_session_id",
+						),
+						payload: sql<
+							Record<string, JsonValue>
+						>`${jsonParameter(db, { toWorkItemId: params.toWorkItemId, kind: params.relationType })}`.as(
+							"payload",
+						),
+						occurredAt: sql<string>`${params.createdAt}`.as("occurred_at"),
+					})
+					.from(relations)
+					.where(
+						and(eq(relations.orgId, params.orgId), eq(relations.id, params.id)),
+					),
+			),
+		]);
+	} else inserted = (await insert)[0];
 	if (!inserted) {
 		// The same (from, to, type) relation already exists: return it unchanged.
 		const existing = (

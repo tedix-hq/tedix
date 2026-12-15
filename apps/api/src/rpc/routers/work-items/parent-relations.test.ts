@@ -6,6 +6,7 @@ import type { BaseContext } from "../../orpc";
 import {
 	setParentProcedure,
 	removeRelationProcedure,
+	addRelationProcedure,
 } from "./coordination-git";
 
 const id = "11111111-1111-4111-8111-111111111111";
@@ -55,7 +56,16 @@ function fixture() {
 			signal: undefined,
 			lastEventId: undefined,
 		});
-	return { sqlite, setParent, remove };
+	const add = () =>
+		addRelationProcedure["~orpc"].handler!({
+			input: { id, toWorkItemId: parent, relationType: "blocks" },
+			context,
+			path: [],
+			procedure: addRelationProcedure,
+			signal: undefined,
+			lastEventId: undefined,
+		});
+	return { sqlite, setParent, remove, add };
 }
 
 it("refuses cyclic, cross-org and cancelled parents without changing Work; steward edits retain CAS and an event", async () => {
@@ -134,4 +144,27 @@ it("refuses cross-org relation removal and unrelated members; either endpoint st
 	expect(
 		sqlite.prepare("SELECT event_type, actor_id FROM work_events").all(),
 	).toEqual([{ event_type: "work.relation_removed", actor_id: "user" }]);
+});
+
+it("records one relation_added event with the actor; a repeated add records none", async () => {
+	const { sqlite, add } = fixture();
+	await add();
+	await add();
+	expect(
+		sqlite
+			.prepare(
+				"SELECT work_item_id, event_type, actor_id, payload FROM work_events",
+			)
+			.all(),
+	).toEqual([
+		{
+			work_item_id: id,
+			event_type: "work.relation_added",
+			actor_id: "user",
+			payload: JSON.stringify({ toWorkItemId: parent, kind: "blocks" }),
+		},
+	]);
+	expect(
+		sqlite.prepare("SELECT count(*) AS n FROM work_item_relations").get()?.n,
+	).toBe(1);
 });

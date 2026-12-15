@@ -95,6 +95,7 @@ export const addRelationProcedure = authOs.addRelation.handler(
 				"Related Work Item is out of scope",
 			);
 		}
+		const actor = await verifiedActiveWorkActor(context, workItem.orgId);
 		try {
 			return await addWorkItemRelation(context.db, {
 				id: crypto.randomUUID(),
@@ -107,6 +108,7 @@ export const addRelationProcedure = authOs.addRelation.handler(
 						? undefined
 						: toJsonRecord(input.metadata),
 				createdAt: new Date().toISOString(),
+				actor,
 			});
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
