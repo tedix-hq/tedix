@@ -28,7 +28,11 @@ import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
-import { runFolderSettled, tryRunFolderLock } from "./lane-run-guard";
+import {
+	runFolderSettled,
+	runRecordOpen,
+	tryRunFolderLock,
+} from "./lane-run-guard";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import {
@@ -933,7 +937,12 @@ export async function runRetention({
 		dirs: string[],
 		plannedCompaction: Set<string>,
 	): Promise<number | undefined> => {
-		if (!runFolderSettled(runDir)) return;
+		if (!runFolderSettled(runDir)) {
+			report.protectedRuns.push(
+				`${name}: run is not settled or is retained for retry`,
+			);
+			return;
+		}
 		const skip = new Set(plannedCompaction);
 		const checkouts: { path: string; source: string }[] = [];
 		const stash: string[] = [];
@@ -969,10 +978,21 @@ export async function runRetention({
 				)
 					return;
 			}
-			if (!runFolderSettled(runDir)) return;
+			if (!runFolderSettled(runDir)) {
+				report.protectedRuns.push(
+					`${name}: run is not settled or is retained for retry`,
+				);
+				return;
+			}
 			for (const path of stash) {
 				stashRunFolder(path, name, configDir, now);
 				report.restorePoints++;
+			}
+			if (!runFolderSettled(runDir)) {
+				report.protectedRuns.push(
+					`${name}: run is not settled or is retained for retry`,
+				);
+				return;
 			}
 			const expired = join(runsDir, `${name}.expired-${now}`);
 			renameSync(runDir, expired);
@@ -1087,9 +1107,36 @@ export async function runRetention({
 			progress(`run folder ${name}`);
 			try {
 				if (EXPIRED_SUFFIX.test(name)) {
-					const bytes = await reclaim(runDir, () =>
-						rm(runDir, { recursive: true, force: true }),
-					);
+					const originalName = name.replace(EXPIRED_SUFFIX, "");
+					const originalRun = join(plan.runsDir, originalName);
+					if (
+						apply &&
+						!(lock = tryRunFolderLock(dispatcherDir, originalName.slice(0, 36)))
+					)
+						continue;
+					let protectedReason: string | undefined;
+					let removed = false;
+					const bytes = await reclaim(runDir, async () => {
+						if (apply && runRecordOpen(originalRun)) {
+							protectedReason = "run is not settled or is retained for retry";
+							return;
+						}
+						if (apply && (await pathInUse(runDir))) {
+							protectedReason = "a process still uses it";
+							return;
+						}
+						if (apply && runRecordOpen(originalRun)) {
+							protectedReason = "run is not settled or is retained for retry";
+							return;
+						}
+						await rm(runDir, { recursive: true, force: true });
+						removed = true;
+					});
+					if (apply && !removed) {
+						if (protectedReason)
+							report.protectedRuns.push(`${name}: ${protectedReason}`);
+						continue;
+					}
 					report.expiredRuns++;
 					report.expiredBytes += bytes;
 					continue;
@@ -1188,11 +1235,22 @@ export async function runRetention({
 			}
 			if (outOfTime()) continue;
 			progress(`archive ${name}`);
-			if (await pathInUse(path)) continue;
-			report.archivesBytes += await reclaim(path, () =>
-				rm(path, { recursive: true, force: true }),
-			);
-			report.archivesDeleted++;
+			const lock = apply
+				? tryRunFolderLock(dispatcherDir, runName.slice(0, 36))
+				: undefined;
+			if (apply && !lock) continue;
+			try {
+				const runDir = join(plan.runsDir, runName);
+				if (apply && runRecordOpen(runDir)) continue;
+				if (await pathInUse(path)) continue;
+				if (apply && runRecordOpen(runDir)) continue;
+				report.archivesBytes += await reclaim(path, () =>
+					rm(path, { recursive: true, force: true }),
+				);
+				report.archivesDeleted++;
+			} finally {
+				lock?.release();
+			}
 		}
 	}
 

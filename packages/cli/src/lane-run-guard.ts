@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { beginFileLock } from "./local-file-lock";
-import { isSettlementOutcome, readReceipt } from "./lane-receipts";
+import { awaitsRetry, isSettlementOutcome, readReceipt } from "./lane-receipts";
 
 // Retries can reuse a checkout from an earlier revision of the same Work.
 export function tryRunFolderLock(dispatcher: string, itemId: string) {
@@ -17,10 +17,23 @@ export function tryRunFolderLock(dispatcher: string, itemId: string) {
 
 /** A dead child or an old directory does not mean result validation finished. */
 export function runFolderSettled(runDir: string): boolean {
+	return runRecordState(runDir) === "settled";
+}
+
+/**
+ * A run record still needs this run's files: it is unsettled, awaits
+ * retry, or cannot be read. Archives and expired folders whose receipt was
+ * already pruned have no record left to protect them.
+ */
+export function runRecordOpen(runDir: string): boolean {
+	return runRecordState(runDir) === "open";
+}
+
+function runRecordState(runDir: string): "settled" | "open" | "none" {
 	const name = basename(runDir);
 	const dispatcher = dirname(dirname(runDir));
 	const item = /^([a-f\d-]{36})-\d+$/i.exec(name)?.[1];
-	if (!item) return false;
+	if (!item) return "none";
 	let settled = false;
 	try {
 		for (const file of readdirSync(dispatcher)) {
@@ -30,7 +43,7 @@ export function runFolderSettled(runDir: string): boolean {
 			)
 				continue;
 			const row = readReceipt(join(dispatcher, file));
-			if (row.itemId !== undefined && row.itemId !== item) return false;
+			if (row.itemId !== undefined && row.itemId !== item) return "open";
 			if (
 				file !== `${name}.json` &&
 				!(row.repo && resolve(dirname(row.repo)) === resolve(runDir))
@@ -38,6 +51,7 @@ export function runFolderSettled(runDir: string): boolean {
 				continue;
 			if (
 				row.admissionState === "unknown" ||
+				awaitsRetry(row) ||
 				(row.outcome !== "expired" &&
 					(row.pendingCommitProof !== undefined || row.pendingObservation)) ||
 				!(
@@ -46,11 +60,11 @@ export function runFolderSettled(runDir: string): boolean {
 					(row.phase === "deferred" && isSettlementOutcome(row.outcome))
 				)
 			)
-				return false;
+				return "open";
 			settled = true;
 		}
 	} catch {
-		return false;
+		return "open";
 	}
-	return settled;
+	return settled ? "settled" : "none";
 }

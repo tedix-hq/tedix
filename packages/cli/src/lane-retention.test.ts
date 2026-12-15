@@ -3,6 +3,8 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
+	renameSync,
 	rmSync,
 	utimesSync,
 	writeFileSync,
@@ -13,6 +15,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cleanupLaneWorktree } from "./lane-worktree";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { createRestorePoint, runRetention } from "./lane-retention";
+import { RunMaintenance } from "./lane-run-maintenance";
 import { tryRunFolderLock } from "./lane-run-guard";
 
 /**
@@ -114,6 +117,123 @@ describe("runRetention expiry", () => {
 		} finally {
 			lock.release();
 		}
+	});
+
+	test("keeps a settled checkout while its receipt retains it for retry", async () => {
+		const f = fixture();
+		const runDir = join(f.runsDir, `${ITEM}-1`);
+		const repo = join(runDir, "repo");
+		writeFileSync(
+			join(f.dispatcherDir, `${ITEM}-1.json`),
+			JSON.stringify({
+				phase: "settled",
+				outcome: "failed",
+				retentionSettledAt: Date.now(),
+				repo,
+			}),
+		);
+		const report = await runRetention({
+			env: envOf(f),
+			now: Date.now() + 4 * DAY,
+			freeDiskBytes: () => 0,
+		});
+		expect(report.expiredRuns).toBe(0);
+		expect(existsSync(join(repo, ".git"))).toBe(true);
+		expect(existsSync(runDir)).toBe(true);
+	});
+
+	test("storage cleanup rechecks a retry receipt before deleting an expired folder", async () => {
+		const f = fixture();
+		const runDir = join(f.runsDir, `${ITEM}-1`);
+		const repo = join(runDir, "repo");
+		const expired = `${runDir}.expired-${Date.now() - HOUR}`;
+		renameSync(runDir, expired);
+		writeFileSync(
+			join(f.dispatcherDir, `${ITEM}-1.json`),
+			JSON.stringify({
+				phase: "settled",
+				outcome: "failed",
+				retentionSettledAt: Date.now(),
+				repo,
+			}),
+		);
+		const report = await runRetention({ env: envOf(f) });
+		expect(report.protectedRuns.join()).toContain(
+			"run is not settled or is retained for retry",
+		);
+		expect(existsSync(expired)).toBe(true);
+	});
+
+	test("archive retention rechecks the current receipt before pruning", async () => {
+		const f = fixture();
+		const runDir = join(f.runsDir, `${ITEM}-1`);
+		const repo = join(runDir, "repo");
+		const archive = join(f.dispatcherDir, "archive");
+		mkdirSync(archive);
+		const archived = join(archive, `${ITEM}-1-${Date.now() - 4 * DAY}`);
+		renameSync(runDir, archived);
+		writeFileSync(
+			join(f.dispatcherDir, `${ITEM}-1.json`),
+			JSON.stringify({
+				phase: "settled",
+				outcome: "failed",
+				retentionSettledAt: Date.now(),
+				repo,
+			}),
+		);
+		const report = await runRetention({
+			env: envOf(f),
+			now: Date.now() + 4 * DAY,
+		});
+		expect(report.archivesDeleted).toBe(0);
+		expect(existsSync(archived)).toBe(true);
+	});
+
+	test("supervisor archive cap keeps a run whose receipt retains it for retry", async () => {
+		const f = fixture();
+		const runDir = join(f.runsDir, `${ITEM}-1`);
+		const repo = join(runDir, "repo");
+		const archive = join(f.dispatcherDir, "archive");
+		const archived = join(archive, `${ITEM}-1-1`);
+		mkdirSync(archive);
+		renameSync(runDir, archived);
+		writeFileSync(
+			join(f.dispatcherDir, `${ITEM}-1.json`),
+			JSON.stringify({
+				phase: "settled",
+				outcome: "failed",
+				retentionSettledAt: Date.now(),
+				repo,
+			}),
+		);
+		// Archives whose receipt was already pruned still count toward the cap.
+		for (let index = 0; index < 102; index++)
+			mkdirSync(
+				join(archive, `66666666-7777-4888-8999-000000000000-1-${index + 2}`),
+			);
+		const maintenance = new RunMaintenance(
+			f.dispatcherDir,
+			{ repo: f.source },
+			{
+				cleanup: async () => true,
+				directoryBytes: async () => 0,
+				freeDiskBytes: () => 0,
+				t3Threads: {} as never,
+			},
+			() => {},
+			{
+				running: new Map(),
+				preparing: new Set(),
+				stopping: () => false,
+				scanReceipts: () => ({ receipts: [], blockers: new Map() }),
+				forgetReceipt: () => {},
+			},
+		);
+		await (
+			maintenance as unknown as { trimArchive: () => Promise<void> }
+		).trimArchive();
+		expect(existsSync(archived)).toBe(true);
+		expect(readdirSync(archive)).toHaveLength(101);
 	});
 
 	test("rechecks settlement after the child exits and before deleting a reused checkout", async () => {

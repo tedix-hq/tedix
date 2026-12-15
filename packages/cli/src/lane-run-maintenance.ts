@@ -1,5 +1,9 @@
 import type { RunnerLog } from "./runner-log";
-import { runFolderSettled, tryRunFolderLock } from "./lane-run-guard";
+import {
+	runFolderSettled,
+	runRecordOpen,
+	tryRunFolderLock,
+} from "./lane-run-guard";
 import type { ServeOptions } from "./lane-serve-options";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
@@ -373,15 +377,25 @@ export class RunMaintenance {
 			0,
 			Math.max(0, oldestFirst.length - ARCHIVED_RUNS_KEPT),
 		);
+		let pruned = 0;
 		for (const { name } of excess) {
 			if (this.runs.stopping()) return;
-			await rm(join(archive, name), { recursive: true, force: true });
+			const runName = name.slice(0, name.lastIndexOf("-"));
+			const lock = tryRunFolderLock(this.directory, runName.slice(0, 36));
+			if (!lock) continue;
+			try {
+				if (runRecordOpen(join(this.directory, "runs", runName))) continue;
+				await rm(join(archive, name), { recursive: true, force: true });
+				pruned++;
+			} finally {
+				lock.release();
+			}
 		}
-		if (excess.length)
+		if (pruned)
 			this.log(
 				"archive-trimmed",
 				undefined,
-				`${excess.length} oldest archived run folders deleted; ${ARCHIVED_RUNS_KEPT} kept`,
+				`${pruned} oldest archived run folders deleted; ${ARCHIVED_RUNS_KEPT} kept`,
 			);
 	}
 	/**
