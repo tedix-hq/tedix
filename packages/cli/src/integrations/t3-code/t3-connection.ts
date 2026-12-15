@@ -28,6 +28,33 @@ const silenceTimeout = 90_000;
 const idleClose = 30_000;
 const maxConnectBackoff = 60_000;
 
+/**
+ * Call `expire` once `ms` of this process's own free time has passed without
+ * an answer. A runner busy with its own work can hold its event loop for many
+ * seconds while T3 has already answered; a plain timer then fires first and
+ * blames T3. Here a late tick counts only the time it asked for, and the
+ * final check yields once so an answer that arrived during a stall is read.
+ */
+export function answerDeadline(ms: number, expire: () => void, step = 1_000) {
+	let remaining = ms;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let immediate: ReturnType<typeof setImmediate> | undefined;
+	const arm = () => {
+		const wait = Math.min(step, remaining);
+		const armedAt = Date.now();
+		timer = setTimeout(() => {
+			remaining -= Math.min(Date.now() - armedAt, wait);
+			if (remaining > 0) arm();
+			else immediate = setImmediate(expire);
+		}, wait);
+	};
+	arm();
+	return () => {
+		clearTimeout(timer);
+		if (immediate) clearImmediate(immediate);
+	};
+}
+
 const runId = z.string().max(200);
 /**
  * Shells, monitors and other tasks the provider started in the background and
@@ -78,7 +105,7 @@ function refusal(exit: unknown) {
 type Pending = {
 	resolve: (value: unknown) => void;
 	reject: (error: Error) => void;
-	timer: ReturnType<typeof setTimeout>;
+	cancel: () => void;
 };
 
 export type T3ConnectionDeps = {
@@ -149,11 +176,11 @@ export class T3Connection {
 		clearTimeout(this.idleTimer);
 		try {
 			return await new Promise<unknown>((resolve, reject) => {
-				const timer = setTimeout(() => {
+				const cancel = answerDeadline(requestTimeout, () => {
 					this.pending.delete(id);
 					reject(new T3Slow(tag, requestTimeout));
-				}, requestTimeout);
-				this.pending.set(id, { resolve, reject, timer });
+				});
+				this.pending.set(id, { resolve, reject, cancel });
 				socket.send(
 					JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }),
 				);
@@ -229,12 +256,12 @@ export class T3Connection {
 			const socket = new WebSocket(endpoint, {
 				headers: { Authorization: `Bearer ${token}` },
 			});
-			const opening = setTimeout(() => {
+			const opening = answerDeadline(requestTimeout, () => {
 				socket.close();
 				reject(new T3Unavailable("T3 server did not accept the connection"));
-			}, requestTimeout);
+			});
 			socket.onopen = () => {
-				clearTimeout(opening);
+				opening();
 				this.socket = socket;
 				this.lastFrameAt = Date.now();
 				this.shell.clear();
@@ -254,14 +281,14 @@ export class T3Connection {
 			};
 			socket.onmessage = ({ data }) => this.receive(String(data));
 			socket.onerror = () => {
-				clearTimeout(opening);
+				opening();
 				if (this.socket !== socket) {
 					this.rejected(token);
 					reject(new T3Unavailable("T3 server is unreachable"));
 				}
 			};
 			socket.onclose = () => {
-				clearTimeout(opening);
+				opening();
 				if (this.socket === socket)
 					this.drop("T3 server closed the connection");
 				else reject(new T3Unavailable("T3 server closed the connection"));
@@ -307,7 +334,7 @@ export class T3Connection {
 		const pending = this.pending.get(message.requestId);
 		if (!pending || message._tag !== "Exit") return;
 		this.pending.delete(message.requestId);
-		clearTimeout(pending.timer);
+		pending.cancel();
 		if (message.exit?._tag === "Success") pending.resolve(message.exit.value);
 		else pending.reject(refusal(message.exit));
 	}
@@ -340,7 +367,7 @@ export class T3Connection {
 		this.socket = undefined;
 		this.shellLive = false;
 		for (const [id, pending] of this.pending) {
-			clearTimeout(pending.timer);
+			pending.cancel();
 			pending.reject(new T3Unavailable(reason));
 			this.pending.delete(id);
 		}

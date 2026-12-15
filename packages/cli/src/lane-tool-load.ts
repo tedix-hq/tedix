@@ -52,6 +52,64 @@ export function recordToolPick(
 	);
 }
 
+type LoadReceipt = {
+	itemId?: string;
+	session?: string;
+	phase?: string;
+	outcome?: string;
+	failure?: { category?: string };
+	attemptId?: string;
+	retentionSettledAt?: number;
+	quotaStartedAt?: number;
+	telemetry?: { startedAt?: string; finishedAt?: string };
+	routing?: {
+		at?: string;
+		executor?: string;
+		modelProvider?: string;
+		providerKey?: string;
+		capacityRefused?: boolean;
+	};
+};
+type ParsedReceipt = {
+	stamp: string;
+	modifiedAt: number;
+	receipt: LoadReceipt;
+};
+
+/** Keep only what the load reads, so the cache stays small. */
+function loadFields(row: LoadReceipt): LoadReceipt {
+	return {
+		itemId: row.itemId,
+		session: row.session,
+		phase: row.phase,
+		outcome: row.outcome,
+		failure: row.failure && { category: row.failure.category },
+		attemptId: row.attemptId,
+		retentionSettledAt: row.retentionSettledAt,
+		quotaStartedAt: row.quotaStartedAt,
+		telemetry: row.telemetry && {
+			startedAt: row.telemetry.startedAt,
+			finishedAt: row.telemetry.finishedAt,
+		},
+		routing: row.routing && {
+			at: row.routing.at,
+			executor: row.routing.executor,
+			modelProvider: row.routing.modelProvider,
+			providerKey: row.routing.providerKey,
+			capacityRefused: row.routing.capacityRefused,
+		},
+	};
+}
+
+/**
+ * Receipts parsed by an earlier load, per runner directory, until the file
+ * changes. A runner places each Work Item after reading every runner's
+ * receipts on this Mac (thousands of files); reading them all again for each
+ * item held its event loop for many seconds, and T3 answers that arrived
+ * meanwhile were counted as timeouts.
+ */
+const parsedReceipts = new Map<string, Map<string, ParsedReceipt>>();
+
 /**
  * Each tool's load from this Mac's runner records: runs in progress,
  * starts in preparation, and settled results of the last 14 days. A
@@ -130,28 +188,23 @@ export function readToolLoad(
 			continue;
 		}
 		routeResults.push(...readRouteResults(directory, now));
+		const known = parsedReceipts.get(directory);
+		const seen = new Map<string, ParsedReceipt>();
+		parsedReceipts.set(directory, seen);
 		for (const name of files) {
 			const path = join(directory, name);
 			try {
-				const receipt = JSON.parse(readFileSync(path, "utf8")) as {
-					itemId?: string;
-					version?: number;
-					session?: string;
-					phase?: string;
-					outcome?: string;
-					failure?: { category?: string };
-					attemptId?: string;
-					retentionSettledAt?: number;
-					quotaStartedAt?: number;
-					telemetry?: { startedAt?: string; finishedAt?: string };
-					routing?: {
-						at?: string;
-						executor?: string;
-						modelProvider?: string;
-						providerKey?: string;
-						capacityRefused?: boolean;
+				const stat = statSync(path);
+				const stamp = `${stat.mtimeMs}:${stat.size}`;
+				let entry = known?.get(name);
+				if (entry?.stamp !== stamp)
+					entry = {
+						stamp,
+						modifiedAt: stat.mtimeMs,
+						receipt: loadFields(JSON.parse(readFileSync(path, "utf8"))),
 					};
-				};
+				seen.set(name, entry);
+				const { receipt, modifiedAt } = entry;
 				const executor = (receipt.routing?.executor ??
 					receipt.session?.split(":")[0]) as LocalExecutor;
 				if (!receipt.itemId || !Object.hasOwn(load, executor)) continue;
@@ -173,7 +226,6 @@ export function readToolLoad(
 				if (failed && receipt.failure?.category === "credential_exchange")
 					continue;
 				if (finished || failed) {
-					const modifiedAt = statSync(path).mtimeMs;
 					if (now - modifiedAt > RECENT_MS) continue;
 					// A run refused for capacity is not a model failure. Its provider
 					// limit still feeds the provider backoff below.

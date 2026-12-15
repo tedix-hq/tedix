@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 import { t3AgentIdentity } from "./t3-adapter";
-import { T3Connection, T3Unavailable } from "./t3-connection";
+import { answerDeadline, T3Connection, T3Unavailable } from "./t3-connection";
 import {
 	isCompatibleT3Version,
 	isT3StatementFailure,
@@ -16,6 +16,19 @@ afterEach(() => {
 	for (const dir of dirs.splice(0)) {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+it("does not count time the runner's own loop was blocked against T3", async () => {
+	let expired = false;
+	const cancel = answerDeadline(200, () => (expired = true), 50);
+	// The runner reads its receipts synchronously for longer than the deadline.
+	const busyUntil = Date.now() + 500;
+	while (Date.now() < busyUntil);
+	await new Promise((done) => setTimeout(done, 20));
+	expect(expired).toBe(false);
+	await new Promise((done) => setTimeout(done, 400));
+	expect(expired).toBe(true);
+	cancel();
 });
 
 it("only accepts a terminal response from the run sent by the admitted Attempt", () => {
