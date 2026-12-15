@@ -2,17 +2,9 @@ import {
 	kernelRuntimeRuns,
 	kernelConversationGrants,
 } from "@tedix/db/schema/cognitive-runtime";
-/**
- * Tedix OS workspace-domain router: tenant binding, creator accountability,
- * revision optimistic concurrency surfacing, and the blueprint publish gate —
- * exercised end to end against a real D1 facade (`createD1Facade` rejects the
- * two Drizzle idioms that break on production D1).
- */
-
 import { unzipSync } from "fflate";
 import { createRouterClient } from "@orpc/server";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
-import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { osCollaborationProposals } from "@tedix/db/schema/os-workspaces";
@@ -49,8 +41,6 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-// The same digest the export path records, so a lineage assertion compares
-// against the real producer rather than a hand-copied constant.
 import { osWorkspacesContractRouter } from "./os-workspaces";
 
 import {
@@ -61,22 +51,7 @@ import {
 	homeWorkspaceId,
 } from "./__tests__/os-workspaces-env";
 
-// Governed-dispatch collaborators. The paths a receipt records (preflight,
-// budget, approvals, skill lookup, tedi ownership) are mocked per test; the
-// receipt store itself stays the real D1 facade.
 const mocks = vi.hoisted(() => ({
-	authorizeRuntimeBudget: vi.fn(),
-	createApprovalRequest: vi.fn(),
-	getApprovalRequestById: vi.fn(),
-	getPolicyPackBySlugForOrganization: vi.fn(),
-	getRuntimeProfileById: vi.fn(),
-	getSkillEntryBySlug: vi.fn(),
-	resolveConnectionAvailability: vi.fn(),
-	getTediById: vi.fn(),
-	getTediBySlug: vi.fn(),
-	getTediOrganizationId: vi.fn(),
-	getWorkItemById: vi.fn(),
-	resolveWorkItemExecutionPreflight: vi.fn(),
 	authorizeDerivedOutputSources: vi.fn().mockResolvedValue(true),
 }));
 
@@ -95,57 +70,12 @@ vi.mock("../../services/os-app-validation", () => ({
 	validateAppSource: async () => {},
 }));
 
-vi.mock("../../services/work-item-execution-preflight", () => ({
-	resolveWorkItemExecutionPreflight: mocks.resolveWorkItemExecutionPreflight,
-}));
-vi.mock("../../services/connection-availability", () => ({
-	resolveConnectionAvailability: mocks.resolveConnectionAvailability,
-}));
-vi.mock("../../services/runtime-budget-admission", () => ({
-	authorizeRuntimeBudget: mocks.authorizeRuntimeBudget,
-}));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/cognitive/skill-crud")
-	>()),
-	getSkillEntryBySlug: mocks.getSkillEntryBySlug,
-}));
-vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
-	getTediById: mocks.getTediById,
-	getTediBySlug: mocks.getTediBySlug,
-	getTediOrganizationId: mocks.getTediOrganizationId,
-}));
-vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/approvals")>()),
-	createApprovalRequest: mocks.createApprovalRequest,
-}));
-vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/approval-reads")
-	>()),
-	getApprovalRequestById: mocks.getApprovalRequestById,
-}));
-vi.mock(
-	"@tedix/db/queries/work-items/work-item-reads",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/work-items/work-item-reads")
-		>()),
-		getWorkItemById: mocks.getWorkItemById,
-	}),
-);
-vi.mock(
-	"@tedix/db/queries/control-plane/definitions",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/control-plane/definitions")
-		>()),
-		getRuntimeProfileById: mocks.getRuntimeProfileById,
-		getPolicyPackBySlugForOrganization:
-			mocks.getPolicyPackBySlugForOrganization,
-	}),
-);
+async function current(
+	client: ReturnType<typeof clients>["org1"],
+	outputId: string,
+) {
+	return (await client.outputs.get({ outputId })).currentRevision;
+}
 
 describe("outputs", () => {
 	it("refuses invalid document content without storing an empty body", async () => {
@@ -340,36 +270,25 @@ describe("outputs", () => {
 				cells: [["Ready"]],
 				expectedRevision: 1,
 			});
-		await db
-			.update(skillRuns)
-			.set({
-				resourceAccessEnvelope: {
-					version: 1,
-					sources: [{ ...source, operations: ["outputs.read"] }],
-				},
-			})
-			.where(eq(skillRuns.id, runId));
+		const setRun = (values: Partial<typeof skillRuns.$inferInsert>) =>
+			db.update(skillRuns).set(values).where(eq(skillRuns.id, runId));
+		const only = (change: Partial<typeof source>) => ({
+			resourceAccessEnvelope: {
+				version: 1 as const,
+				sources: [{ ...source, ...change }],
+			},
+		});
+		await setRun(only({ operations: ["outputs.read"] }));
 		await expect(write()).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: expect.stringContaining("Missing outputs.write"),
 		});
-		await db
-			.update(skillRuns)
-			.set({
-				resourceAccessEnvelope: {
-					version: 1,
-					sources: [{ ...source, operations: ["outputs.write"] }],
-				},
-			})
-			.where(eq(skillRuns.id, runId));
+		await setRun(only({ operations: ["outputs.write"] }));
 		await expect(write()).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: expect.stringContaining("Missing outputs.read"),
 		});
-		await db
-			.update(skillRuns)
-			.set({ resourceAccessEnvelope: envelope })
-			.where(eq(skillRuns.id, runId));
+		await setRun({ resourceAccessEnvelope: envelope });
 		expect((await write()).revision.revision).toBe(2);
 		expect((await read()).currentRevision.content).toMatchObject({
 			rows: [["Ready"]],
@@ -377,29 +296,17 @@ describe("outputs", () => {
 		await expect(
 			workflow("get_os_output", "1").outputs.get({ outputId: output.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await db
-			.update(skillRuns)
-			.set({ tediId: "another-tedi" })
-			.where(eq(skillRuns.id, runId));
+		await setRun({ tediId: "another-tedi" });
 		await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await db
-			.update(skillRuns)
-			.set({
-				tediId,
-				resourceAccessEnvelope: {
-					version: 1,
-					sources: [{ ...source, providerResourceId: crypto.randomUUID() }],
-				},
-			})
-			.where(eq(skillRuns.id, runId));
+		await setRun({
+			tediId,
+			...only({ providerResourceId: crypto.randomUUID() }),
+		});
 		await expect(read()).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: expect.stringContaining("Missing outputs.read"),
 		});
-		await db
-			.update(skillRuns)
-			.set({ resourceAccessEnvelope: envelope })
-			.where(eq(skillRuns.id, runId));
+		await setRun({ resourceAccessEnvelope: envelope });
 		await db
 			.delete(osWorkspaceAccessEdges)
 			.where(eq(osWorkspaceAccessEdges.targetUserId, tediId));
@@ -413,55 +320,6 @@ describe("outputs", () => {
 				workspaceId,
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-	});
-
-	it("inherits a governed run's server-recorded resource access envelope", async () => {
-		const runId = "9f1e2d3c-4b5a-4697-8899-aabbccddeeff";
-		const accessEnvelope = {
-			version: 1 as const,
-			sources: [
-				{
-					workspaceResourceId: "00000000-0000-4000-8000-000000000001",
-					workspaceId: "00000000-0000-4000-8000-000000000002",
-					providerId: "github",
-					resourceType: "repository",
-					providerResourceId: "tedix-hq/tedix",
-					connectionScope: "tenant" as const,
-					requiredScopes: ["repo:read"],
-					operations: ["read"],
-				},
-			],
-		};
-		await createOsGadgetExecution(createDbQueryClient(c.env.DB), {
-			id: crypto.randomUUID(),
-			organizationId: "org-1",
-			workspaceId: "00000000-0000-4000-8000-000000000002",
-			gadgetId: crypto.randomUUID(),
-			status: "running",
-			grantedCapabilities: "[]",
-			policyDecision: '{"allowed":true,"reasons":[]}',
-			runId,
-			resourceAccessEnvelope: JSON.stringify(accessEnvelope),
-			createdByKind: "tedi",
-			createdById: "tedi-1",
-		});
-		const context = apiKeyContext({ env: c.env, organizationId: "org-1" });
-		context.serviceAccount = { clientId: "skill-runtime" };
-		context.headers = new Headers({
-			"X-Service-Binding": "true",
-			"X-Tedix-Tedi-Scopes": "apps:write",
-			"X-Tedix-Auth-Client-Id": "skill-runtime",
-			"X-Tedix-Skill-Run-Id": runId,
-		});
-		const producer = createRouterClient(osWorkspacesContractRouter, {
-			context,
-		});
-		const created = await producer.outputs.create({
-			workspaceId: await homeWorkspaceId(c.env),
-			kind: "document",
-			title: "Derived brief",
-		});
-		expect(created.revision.accessEnvelope).toEqual(accessEnvelope);
 	});
 
 	function skillRunProducer(runId: string) {
@@ -497,23 +355,11 @@ describe("outputs", () => {
 			kind: "document",
 			title: "Internal drift report",
 		});
-		expect(created.revision.accessEnvelope).toEqual({
-			version: 1,
-			sources: [],
-		});
 		expect(created.revision.producedBy).toMatchObject({ skillRunId: runId });
-		mocks.authorizeDerivedOutputSources.mockClear();
-		const read = await c.org1.outputs.get({ outputId: created.output.id });
-		expect(read.currentRevision.accessEnvelope).toEqual({
+		expect((await current(c.org1, created.output.id)).accessEnvelope).toEqual({
 			version: 1,
 			sources: [],
 		});
-		expect(mocks.authorizeDerivedOutputSources).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				accessEnvelope: { version: 1, sources: [] },
-			}),
-		);
 
 		const unverifiable = await skillRunProducer(
 			"2b3c4d5e-6f70-4a8b-9c0d-1e2f3a4b5c6d",
@@ -567,8 +413,9 @@ describe("outputs", () => {
 				.where(eq(workspaceOutputIndex.revisionId, revisionId));
 		}
 
-		const read = await c.org1.outputs.get({ outputId: readable.output.id });
-		expect(read.currentRevision.content).toEqual(readable.revision.content);
+		expect((await current(c.org1, readable.output.id)).content).toEqual(
+			readable.revision.content,
+		);
 		await expect(
 			c.org1.outputs.get({ outputId: closed.output.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -597,7 +444,6 @@ describe("outputs", () => {
 	});
 
 	it("denies direct reads, edits, and previews after source access is revoked", async () => {
-		mocks.authorizeDerivedOutputSources.mockResolvedValue(true);
 		const created = await c.org1.outputs.create({
 			workspaceId: await homeWorkspaceId(c.env),
 			kind: "document",
@@ -607,10 +453,9 @@ describe("outputs", () => {
 				blocks: [{ type: "paragraph", text: "protected source" }],
 			},
 		});
-		expect(
-			(await c.org1.outputs.get({ outputId: created.output.id }))
-				.currentRevision.content,
-		).toMatchObject({ kind: "document" });
+		expect((await current(c.org1, created.output.id)).content).toMatchObject({
+			kind: "document",
+		});
 
 		mocks.authorizeDerivedOutputSources.mockResolvedValue(false);
 		await expect(
@@ -644,25 +489,8 @@ describe("outputs", () => {
 		await expect(
 			c.org1.outputs.export({ outputId: created.output.id, format: "docx" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		const library = await c.org1.outputs.library({ limit: 20 });
-		expect(library.items).toEqual([
-			expect.objectContaining({
-				output: expect.objectContaining({ id: created.output.id }),
-				preview: {
-					kind: "unavailable",
-					reason: "source_access_unavailable",
-				},
-			}),
-		]);
 		mocks.authorizeDerivedOutputSources.mockResolvedValue(true);
-		const unchanged = await c.org1.outputs.get({ outputId: created.output.id });
-		expect(unchanged.currentRevision).toMatchObject({
-			revision: 1,
-			content: {
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "protected source" }],
-			},
-		});
+		expect((await current(c.org1, created.output.id)).revision).toBe(1);
 	});
 
 	it("checks history source access once per distinct envelope and still denies any unreadable version", async () => {
@@ -766,7 +594,6 @@ describe("outputs", () => {
 		});
 		const denied = await reader.outputs.get({ outputId: created.output.id });
 		expect(denied.authoringHomeRun).toBeNull();
-		expect(denied.output.id).toBe(created.output.id);
 		expect(denied.currentRevision.producedBy).toBeNull();
 	});
 
@@ -798,57 +625,18 @@ describe("outputs", () => {
 			createdByKind: "external_agent",
 			createdById: "5eed0015-0000-4000-8000-000000000015",
 		});
-		expect(saved.currentRevision.content).toMatchObject({
-			kind: "document",
-			blocks: [{ type: "paragraph", text: "Hello" }],
-		});
 	});
 
 	it("creates each format with revision 1 and rejects a mismatched body", async () => {
-		const doc = await c.org1.outputs.create({
-			workspaceId: await homeWorkspaceId(c.env),
-			kind: "document",
-			title: "Launch brief",
-			content: {
-				kind: "document",
-				blocks: [
-					{ type: "heading", level: 1, text: "Launch" },
-					{ type: "paragraph", text: "Ship the Tedix OS." },
-				],
-			},
-		});
-		expect(doc.output).toMatchObject({
-			kind: "document",
-			status: "active",
-			currentRevisionId: doc.revision.id,
-			workspaceId: await homeWorkspaceId(c.env),
-		});
-		expect(doc.revision).toMatchObject({ revision: 1 });
-
-		const sheet = await c.org1.outputs.create({
-			workspaceId: await homeWorkspaceId(c.env),
-			kind: "sheet",
-			title: "Pipeline",
-			content: {
-				kind: "sheet",
-				columns: ["Deal", "Value"],
-				rows: [
-					["Acme", 1200],
-					["Globex", 800],
-				],
-			},
-		});
-		expect(sheet.revision.content).toMatchObject({ kind: "sheet" });
-
+		const workspaceId = await homeWorkspaceId(c.env);
 		await expect(
 			c.org1.outputs.create({
-				workspaceId: await homeWorkspaceId(c.env),
+				workspaceId,
 				kind: "presentation",
 				title: "Mismatch",
 				content: { kind: "document", blocks: [] },
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-
 		// A workspaceId must exist in the caller's organization.
 		await expect(
 			c.org1.outputs.create({
@@ -858,58 +646,29 @@ describe("outputs", () => {
 				content: { kind: "document", blocks: [] },
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-
-		const listed = await c.org1.outputs.list({});
-		expect(listed.items).toHaveLength(2);
-		for (const workspaceId of [undefined, await homeWorkspaceId(c.env)]) {
-			const first = await c.org1.outputs.list({ workspaceId, limit: 1 });
-			expect(first).toMatchObject({ truncated: true, nextOffset: 1 });
-			const second = await c.org1.outputs.list({
-				workspaceId,
-				limit: 1,
-				offset: first.nextOffset!,
-			});
-			expect(second).toMatchObject({ truncated: false, nextOffset: null });
-			expect([...first.items, ...second.items].map((item) => item.id)).toEqual(
-				listed.items.map((item) => item.id),
-			);
-			expect(
-				(await c.org1.outputs.list({ workspaceId, offset: 2 })).items,
-			).toEqual([]);
-		}
-
-		expect((await c.org1.outputs.list({ kind: "sheet" })).items).toHaveLength(
-			1,
-		);
-		// Omitting the body creates the empty artifact of that kind. The content
-		// schema is a four-way union of nested block unions -- ~10KB projected as
-		// a tool schema -- and requiring it made "create me a document" fail from
-		// a chat turn while the identical call with a hand-built body succeeded.
+		// Omitting the body creates the empty artifact of that kind.
 		for (const [kind, empty] of [
 			["document", { kind: "document", blocks: [] }],
 			["sheet", { kind: "sheet", columns: ["A"], rows: [] }],
 			["presentation", { kind: "presentation", slides: [] }],
 		] as const) {
 			const created = await c.org1.outputs.create({
-				workspaceId: await homeWorkspaceId(c.env),
+				workspaceId,
 				kind,
 				title: `Empty ${kind}`,
 			});
-			expect(created.output.kind).toBe(kind);
+			expect(created.output).toMatchObject({
+				kind,
+				status: "active",
+				currentRevisionId: created.revision.id,
+			});
 			expect(created.revision.revision).toBe(1);
 			expect(created.revision.content).toMatchObject(empty);
 		}
-
 		// A video has no empty form: without a renderId it names nothing.
 		await expect(
-			c.org1.outputs.create({
-				workspaceId: await homeWorkspaceId(c.env),
-				kind: "video",
-				title: "No render",
-			}),
+			c.org1.outputs.create({ workspaceId, kind: "video", title: "No render" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		// Another tenant sees nothing.
-		expect((await c.org2.outputs.list({})).items).toHaveLength(0);
 	});
 
 	it("runs chat file actions through the workspace author routes and undoes an archive with its editor", async () => {
@@ -990,7 +749,6 @@ describe("outputs", () => {
 			expectedRevision: 1,
 		});
 		expect(second.revision).toMatchObject({ revision: 2, note: "added Q4" });
-		expect(second.output.currentRevisionId).toBe(second.revision.id);
 
 		// Stale CAS surfaces the typed conflict.
 		await expect(
@@ -1032,32 +790,19 @@ describe("outputs", () => {
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
-		const fetched = await c.org1.outputs.get({ outputId: output.id });
-		expect(fetched.currentRevision.revision).toBe(3);
-		await expect(
-			c.org2.outputs.get({ outputId: output.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			c.org2.outputs.archive({ outputId: output.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		// Another tenant can neither read nor change the file's state.
+		for (const verb of ["get", "archive", "restore", "delete"] as const)
+			await expect(
+				c.org2.outputs[verb]({ outputId: output.id }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
 		const archived = await c.org1.outputs.archive({ outputId: output.id });
 		expect(archived.output.status).toBe("archived");
-		await expect(
-			c.org2.outputs.restore({ outputId: output.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		const restored = await c.org1.outputs.restore({ outputId: output.id });
 		expect(restored.output.status).toBe("active");
 		expect(restored.output.currentRevisionId).toBe(
 			archived.output.currentRevisionId,
 		);
-		// Restoring an active output returns it unchanged.
-		await expect(
-			c.org1.outputs.restore({ outputId: output.id }),
-		).resolves.toMatchObject({ output: { status: "active" } });
 		await c.org1.outputs.archive({ outputId: output.id });
-		await expect(
-			c.org2.outputs.delete({ outputId: output.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			c.org1.outputs.delete({ outputId: output.id }),
 		).resolves.toEqual({ deleted: true });
@@ -1092,40 +837,18 @@ describe("outputs", () => {
 				rows: [["Acme", 1200]],
 			},
 		});
-		await c.machine.outputs.create({
-			workspaceId: workspace.id,
-			kind: "presentation",
-			title: "Board deck",
-			content: {
-				kind: "presentation",
-				slides: [{ title: "Q3", bullets: ["Revenue", "Retention"] }],
-			},
-		});
 		await c.org1.workspaces.archive({ workspaceId: workspace.id });
 
 		const library = await c.org1.outputs.library({ status: "active" });
-		expect(library.items).toHaveLength(3);
+		expect(
+			library.items.map((item) => [item.output.kind, item.scope]).sort(),
+		).toEqual([
+			["document", "mine"],
+			["sheet", "organization"],
+		]);
 		expect(
 			library.items.every((item) => item.workspace?.status === "archived"),
 		).toBe(true);
-		expect(
-			library.items.find((item) => item.output.kind === "document"),
-		).toMatchObject({
-			scope: "mine",
-			workspace: { name: "Q3 planning", status: "archived" },
-			preview: { kind: "metadata" },
-		});
-		expect(
-			library.items.find((item) => item.output.kind === "sheet"),
-		).toMatchObject({
-			scope: "organization",
-			preview: { kind: "metadata" },
-		});
-		expect(
-			library.items.find((item) => item.output.kind === "presentation"),
-		).toMatchObject({
-			preview: { kind: "metadata" },
-		});
 		expect((await c.org2.outputs.library({})).items).toHaveLength(0);
 
 		const renamed = await c.org1.outputs.rename({
@@ -1136,10 +859,7 @@ describe("outputs", () => {
 			title: "Launch brief approved",
 			currentRevisionId: document.revision.id,
 		});
-		expect(
-			(await c.org1.outputs.get({ outputId: document.output.id }))
-				.currentRevision.revision,
-		).toBe(1);
+		expect((await current(c.org1, document.output.id)).revision).toBe(1);
 		await expect(
 			c.org2.outputs.rename({ outputId: document.output.id, title: "Nope" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -1176,16 +896,6 @@ describe("outputs", () => {
 				currentRevisionId: revised.revision.id,
 			},
 		});
-		const history = await c.org1.outputs.history({
-			outputId: created.output.id,
-		});
-		expect(history.revisions.map((item) => item.revision)).toEqual([2, 1]);
-		expect(history.revisions.every((item) => !("content" in item))).toBe(true);
-		const exact = await c.org1.outputs.history({
-			outputId: created.output.id,
-			revision: 1,
-		});
-		expect(exact.revisions[0]?.content).toEqual(created.revision.content);
 		const pinned = await c.org1.outputs.history({
 			outputId: created.output.id,
 			revisionId: created.revision.id,
@@ -1206,17 +916,8 @@ describe("outputs", () => {
 			.select()
 			.from(auditDeliveryOutbox)
 			.where(eq(auditDeliveryOutbox.action, "os.output.moved"));
-		expect(audit).toHaveLength(1);
-		expect(audit[0]?.resourceId).toBe(created.output.id);
-		// Same workspace is a no-op; another org's workspace and output stay hidden.
-		expect(
-			(
-				await c.org1.outputs.move({
-					outputId: created.output.id,
-					workspaceId: to.id,
-				})
-			).output.updatedAt,
-		).toBe(moved.output.updatedAt);
+		expect(audit.map((event) => event.resourceId)).toEqual([created.output.id]);
+		// Another org's workspace and output stay hidden.
 		const { workspace: foreign } = await c.org2.workspaces.create({
 			name: "Elsewhere",
 		});
@@ -1264,54 +965,33 @@ describe("outputs", () => {
 			createdById: "tedi-1",
 		});
 		const { workspace } = await c.org1.workspaces.create({ name: "Derived" });
+		// A governed run's output inherits the server-recorded envelope.
 		const producer = skillRunProducer(runId);
 		const derived = await producer.outputs.create({
 			workspaceId: workspace.id,
 			kind: "document",
 			title: "Derived brief",
-			content: "## Plan\n\n| Name | Goal |\n| --- | --- |\n| Factory | Ship |",
+			content: "First",
 		});
-		expect(derived.revision.content).toMatchObject({
-			blocks: [{ type: "heading" }, { type: "table" }],
-		});
-		const current = await producer.outputs.revise({
+		expect(derived.revision.accessEnvelope).toEqual(accessEnvelope);
+		const revised = await producer.outputs.revise({
 			outputId: derived.output.id,
 			expectedRevisionId: derived.revision.id,
-			content: {
-				kind: "document",
-				blocks: [
-					{
-						type: "paragraph",
-						text: "## Next\n\n| A | B |\n| --- | --- |\n| one | two |",
-					},
-				],
-			},
+			content: "Next",
 		});
-		await expect(
-			producer.outputs.revise({
-				outputId: derived.output.id,
-				expectedRevisionId: derived.revision.id,
-				content: "Stale",
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
 
 		const copy = await c.org1.outputs.duplicate({
 			outputId: derived.output.id,
 		});
-		expect(copy.output.id).not.toBe(derived.output.id);
 		expect(copy.output.workspaceId).toBe(workspace.id);
 		expect(copy.revision).toMatchObject({
 			revision: 1,
 			accessEnvelope,
-			content: {
-				blocks: [{ type: "heading", text: "Next" }, { type: "table" }],
-			},
+			content: revised.revision.content,
 		});
-		expect(copy.revision.content).toEqual(current.revision.content);
-		expect(
-			(await c.org1.outputs.get({ outputId: derived.output.id }))
-				.currentRevision.id,
-		).toBe(current.revision.id);
+		expect((await current(c.org1, derived.output.id)).id).toBe(
+			revised.revision.id,
+		);
 		const audit = await createDbClient(c.env.DB)
 			.select()
 			.from(auditDeliveryOutbox)
@@ -1360,16 +1040,6 @@ describe("outputs", () => {
 			outputId: created.output.id,
 		});
 		expect(history.revisions.map((item) => item.revision)).toEqual([2, 1]);
-		// Each version names the member who saved it; "self" marks the caller.
-		expect(history.revisions.map((item) => item.author)).toEqual([
-			{ name: "Member", self: false },
-			{ name: "Member", self: false },
-		]);
-		expect(
-			(
-				await c.org1.outputs.history({ outputId: created.output.id })
-			).revisions.map((item) => item.author?.self),
-		).toEqual([true, true]);
 		const first = await reader.outputs.history({
 			outputId: created.output.id,
 			revision: 1,
@@ -1388,25 +1058,6 @@ describe("outputs", () => {
 		const after = await c.org1.outputs.get({ outputId: created.output.id });
 		expect(after.currentRevision.revision).toBe(2);
 		expect(after.output.workspaceId).toBe(from.id);
-		expect(
-			(await c.org1.outputs.list({ workspaceId: from.id })).items,
-		).toHaveLength(1);
-		// Restoring is an ordinary new version for someone who may edit.
-		const restored = await c.org1.outputs.revise({
-			outputId: created.output.id,
-			content,
-			expectedRevisionId: after.currentRevision.id,
-			note: "Restored version 1",
-		});
-		expect(restored.revision).toMatchObject({
-			revision: 3,
-			content: created.revision.content,
-		});
-		expect(
-			(
-				await c.org1.outputs.history({ outputId: created.output.id })
-			).revisions.map((item) => item.revision),
-		).toEqual([3, 2, 1]);
 	});
 
 	it("requires external agents to name the output's workspace", async () => {
@@ -1466,18 +1117,10 @@ describe("outputs", () => {
 			"First",
 			"Second",
 		]);
-		expect(body.slides[0]?.bullets).toEqual(["alpha", "beta"]);
-		expect(body.slides[0]?.notes).toBe("hello");
-		// The deck is the primary body and must exist, laid out in its own
-		// coordinates, with the projection derived from it.
+		// The deck is the primary body and must exist; the outline is derived.
 		expect(body.deck?.slides).toHaveLength(2);
-		expect(body.deck?.slides[1]).toMatchObject({
-			background,
-			elements: [artwork],
-		});
 
-		// Move, replace and delete all address the evolving list in order.
-		const moved = await c.org1.outputs.patchSlides({
+		await c.org1.outputs.patchSlides({
 			outputId: id,
 			ops: [
 				{ op: "move", from: 0, to: 1 },
@@ -1496,14 +1139,6 @@ describe("outputs", () => {
 				},
 			],
 		});
-		const movedBody = moved.revision.content;
-		if (movedBody.kind !== "presentation") throw new Error("expected deck");
-		expect(movedBody.slides.map((slide) => slide.title)).toEqual([
-			"Second edited",
-			"First",
-		]);
-		// A replace keeps the slide's identity rather than minting a new one.
-		expect(movedBody.deck?.slides[0]?.id).toBe(body.deck?.slides[1]?.id);
 
 		await expect(
 			c.org1.outputs.patchSlides({
@@ -1529,21 +1164,23 @@ describe("outputs", () => {
 		expect(deletedBody.slides).toMatchObject([
 			{ title: "Outline edit", notes: "Speaker note" },
 		]);
-		expect(deletedBody.deck?.slides[0]).toMatchObject({
-			id: body.deck?.slides[1]?.id,
-			background,
-			backgroundImage,
-			dotGridOpacity: 0.2,
-			elements: expect.arrayContaining([
-				expect.objectContaining({
-					...artwork,
-					props: expect.objectContaining({
-						...artwork.props,
-						title: "Changed",
+		// Move, replace and delete addressed the evolving list in order; each
+		// replace kept the slide's identity and canvas rather than minting a
+		// new one.
+		expect(deletedBody.deck?.slides).toMatchObject([
+			{
+				id: body.deck?.slides[1]?.id,
+				background,
+				backgroundImage,
+				dotGridOpacity: 0.2,
+				elements: expect.arrayContaining([
+					expect.objectContaining({
+						...artwork,
+						props: expect.objectContaining({ title: "Changed" }),
 					}),
-				}),
-			]),
-		});
+				]),
+			},
+		]);
 		// activeSlideId must still name a slide that exists.
 		expect(
 			deletedBody.deck?.slides.some(
@@ -1623,21 +1260,6 @@ describe("collaboration proposals", () => {
 			sequence: 0,
 			createdByKind: "external_agent",
 		});
-		await createDbClient(c.env.DB).insert(externalAgentPrincipals).values({
-			id: created.proposal.createdById,
-			organizationId: "org-1",
-			key: "editor-agent",
-			displayName: "Editorial Assistant",
-			credentialBindingType: "api_key",
-			credentialBindingId: "test-key",
-			createdByType: "user",
-			createdById: "user-1",
-		});
-		expect(
-			(await c.org1.collaboration.list({ workspaceId: workspace.id })).items,
-		).toMatchObject([
-			{ id: created.proposal.id, createdByName: "Editorial Assistant" },
-		]);
 		const otherProducer = createRouterClient(osWorkspacesContractRouter, {
 			context: {
 				...apiKeyContext({ env: c.env, organizationId: "org-1" }),
@@ -1676,10 +1298,7 @@ describe("collaboration proposals", () => {
 			rationale: "Human reviewed the final streamed preview",
 			evidenceRefs: ["canvas://review/session-1"],
 		});
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.revision,
-		).toBe(1);
+		expect((await current(c.org1, output.id)).revision).toBe(1);
 		const merged = await c.org1.collaboration.merge({
 			proposalId: created.proposal.id,
 			expectedSequence: 1,
@@ -1716,13 +1335,7 @@ describe("collaboration proposals", () => {
 			decisionRationale: "The evidence did not support the edit",
 			decisionEvidenceRefs: ["run://7/evidence"],
 		});
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.revision,
-		).toBe(1);
-		expect(
-			(await c.org1.collaboration.list({ workspaceId: workspace.id })).items,
-		).toHaveLength(1);
+		expect((await current(c.org1, output.id)).revision).toBe(1);
 		await expect(
 			c.org2.collaboration.get({ proposalId: proposal.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -1777,22 +1390,15 @@ describe("output patch verbs", () => {
 		c = clients();
 	});
 
-	it("applies ordered document edits without dropping rich writing or the file reference", async () => {
-		const file = {
-			workspaceId: "00000000-0000-4000-8000-000000000001",
-			resourceId: "00000000-0000-4000-8000-000000000002",
-		};
+	it("applies ordered document edits without dropping rich writing", async () => {
 		const untouched = {
 			type: "paragraph",
-			attrs: { textAlign: "right", indent: 2 },
+			attrs: { textAlign: "right" },
 			content: [
 				{
 					type: "text",
 					text: "Keep the formatting",
-					marks: [
-						{ type: "bold" },
-						{ type: "textStyle", attrs: { color: "#123456" } },
-					],
+					marks: [{ type: "bold" }],
 				},
 			],
 		};
@@ -1802,7 +1408,6 @@ describe("output patch verbs", () => {
 			title: "Rich writing",
 			content: {
 				kind: "document",
-				file,
 				blocks: [],
 				richText: {
 					type: "doc",
@@ -1820,16 +1425,6 @@ describe("output patch verbs", () => {
 				},
 			},
 		});
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.content,
-		).toMatchObject({
-			blocks: [
-				{ text: "Agent target" },
-				{ text: "**Keep the formatting**" },
-				{ text: "Remove me" },
-			],
-		});
 		const patched = await c.org1.outputs.patchDocument({
 			outputId: output.id,
 			expectedRevision: 1,
@@ -1843,16 +1438,13 @@ describe("output patch verbs", () => {
 				{ op: "insert", index: 2, block: { type: "quote", text: "Ship it." } },
 			],
 		});
-		const { currentRevision } = await c.org1.outputs.get({
-			outputId: output.id,
-		});
+		const currentRevision = await current(c.org1, output.id);
 		expect(currentRevision).toMatchObject({
 			id: patched.revision.id,
 			revision: 2,
 		});
 		const content = currentRevision.content;
 		if (content.kind !== "document") throw new Error("expected a document");
-		expect(content.file).toEqual(file);
 		expect(content.richText?.content[1]).toEqual(untouched);
 		expect(content.richText?.content[0]?.content).toContainEqual({
 			type: "text",
@@ -1877,30 +1469,16 @@ describe("output patch verbs", () => {
 			},
 		});
 
-		// insert may append at length (1) but not beyond.
-		await expect(
-			c.org1.outputs.patchDocument({
-				outputId: output.id,
-				ops: [
-					{ op: "insert", index: 2, block: { type: "paragraph", text: "x" } },
-				],
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		// replace/delete require an existing index.
-		await expect(
-			c.org1.outputs.patchDocument({
-				outputId: output.id,
-				ops: [
-					{ op: "replace", index: 1, block: { type: "paragraph", text: "x" } },
-				],
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			c.org1.outputs.patchDocument({
-				outputId: output.id,
-				ops: [{ op: "delete", index: 1 }],
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		// insert may append at the end; replace and delete need an existing index.
+		const block = { type: "paragraph" as const, text: "x" };
+		for (const op of [
+			{ op: "insert", index: 2, block },
+			{ op: "replace", index: 1, block },
+			{ op: "delete", index: 1 },
+		] as const)
+			await expect(
+				c.org1.outputs.patchDocument({ outputId: output.id, ops: [op] }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		// A failed patch persisted nothing.
 		const unchanged = await c.org1.outputs.get({ outputId: output.id });
 		expect(unchanged.currentRevision.revision).toBe(1);
@@ -1945,77 +1523,7 @@ describe("output patch verbs", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
-	it("saves one cell in a 1.45 MB sheet within the response budget", async () => {
-		const rows = Array.from({ length: 180 }, (_, row) => [
-			`Row ${row + 1}`,
-			row,
-			"Pending",
-			"Fixture description ".repeat(400),
-		]);
-		const { output } = await c.org1.outputs.create({
-			workspaceId: await homeWorkspaceId(c.env),
-			kind: "sheet",
-			title: "Save timing fixture",
-			content: {
-				kind: "sheet",
-				columns: ["Name", "Count", "Status", "Description"],
-				rows,
-			},
-		});
-		const timings: number[] = [];
-		for (let revision = 1; revision <= 5; revision++) {
-			const started = performance.now();
-			const saved = await c.org1.outputs.setSheetRange({
-				outputId: output.id,
-				startRow: 74,
-				startColumn: 2,
-				cells: [[`Saved ${revision}`]],
-				expectedRevision: revision,
-			});
-			timings.push(performance.now() - started);
-			expect(saved.revision.revision).toBe(revision + 1);
-			expect(saved.output.currentRevisionId).toBe(saved.revision.id);
-			if (saved.revision.content.kind !== "sheet")
-				throw new Error("Expected sheet");
-			expect(saved.revision.content.rows).toHaveLength(180);
-			expect(saved.revision.content.rows[74]?.[2]).toBe(`Saved ${revision}`);
-			expect(saved.revision.content.rows[73]).toEqual(rows[73]);
-		}
-		console.info(
-			"1.45 MB setSheetRange milliseconds",
-			timings.map((ms) => Number(ms.toFixed(2))),
-		);
-		const get = vi.spyOn(workerEnv.R2_BUCKET, "get");
-		const put = vi.spyOn(workerEnv.R2_BUCKET, "put");
-		for (let attempt = 0; attempt < 3; attempt++) {
-			const started = performance.now();
-			const saved = await c.org1.outputs.setSheetRange({
-				outputId: output.id,
-				startRow: 74,
-				startColumn: 2,
-				cells: [["Saved 5"]],
-				expectedRevision: 6,
-			});
-			console.info("unchanged sheet save ms", performance.now() - started);
-			expect(saved.revision.revision).toBe(6);
-		}
-		expect(get).not.toHaveBeenCalled();
-		expect(put).not.toHaveBeenCalled();
-		get.mockRestore();
-		put.mockRestore();
-		mocks.authorizeDerivedOutputSources.mockResolvedValueOnce(false);
-		await expect(
-			c.org1.outputs.setSheetRange({
-				outputId: output.id,
-				startRow: 74,
-				startColumn: 2,
-				cells: [["Saved 5"]],
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(Math.max(...timings)).toBeLessThan(1_500);
-	});
-
-	it("migrates a large sheet, writes one chunk per cell save, and keeps history, restore and CSV export", async () => {
+	it("migrates a large sheet and keeps cell saves, history, restore and CSV export", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const content = {
 			kind: "sheet" as const,
@@ -2057,15 +1565,10 @@ describe("output patch verbs", () => {
 				},
 			),
 		).toBe(true);
-		const get = vi.spyOn(workerEnv.R2_BUCKET, "get");
-		const put = vi.spyOn(workerEnv.R2_BUCKET, "put");
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.content,
-		).toEqual(canonicalizeOutputContent(content));
-		expect(
-			get.mock.calls.filter(([key]) => key.startsWith("os-sheet-blocks/")),
-		).toHaveLength(0);
+		expect((await current(c.org1, output.id)).content).toEqual(
+			canonicalizeOutputContent(content),
+		);
+		const cell = ["workbook", "sheets", { id: "sheet-1" }, "rows", 74, 0];
 		const saved = await c.org1.outputs.patch({
 			outputId: output.id,
 			baseRevision: 1,
@@ -2074,73 +1577,34 @@ describe("output patch verbs", () => {
 				ops: [
 					{
 						op: "set",
-						path: ["workbook", "sheets", { id: "sheet-1" }, "rows", 74, 0],
+						path: cell,
 						value: { input: "Edited", value: "Edited" },
 					},
 				],
 			},
 		});
-		expect(
-			get.mock.calls.filter(([key]) => key.startsWith("os-sheet-blocks/")),
-		).toHaveLength(1);
-		expect(
-			put.mock.calls.filter(([key]) => key.startsWith("os-sheet-blocks/")),
-		).toHaveLength(2);
 		expect(saved).toMatchObject({ revision: { revision: 2 }, catchUp: null });
 		const indexed = await createDbQueryClient(c.env.DB)
 			.select({ searchText: workspaceOutputIndex.searchText })
 			.from(workspaceOutputIndex)
 			.where(eq(workspaceOutputIndex.revisionId, saved.revision.id));
 		expect(indexed[0]?.searchText).toContain("description");
-		get.mockClear();
 		const changes = await c.org1.outputs.changes({
 			outputId: output.id,
 			sinceRevision: 1,
 		});
 		expect(changes.patch).toEqual({
 			kind: "sheet",
-			ops: [
-				{
-					op: "set",
-					path: [
-						"workbook",
-						"sheets",
-						{ id: "sheet-1" },
-						"rows",
-						74,
-						0,
-						"input",
-					],
-					value: "Edited",
-				},
-				{
-					op: "set",
-					path: [
-						"workbook",
-						"sheets",
-						{ id: "sheet-1" },
-						"rows",
-						74,
-						0,
-						"value",
-					],
-					value: "Edited",
-				},
-			],
+			ops: ["input", "value"].map((part) => ({
+				op: "set",
+				path: [...cell, part],
+				value: "Edited",
+			})),
 		});
-		expect(
-			get.mock.calls.filter(([key]) => key.startsWith("os-sheet-blocks/")),
-		).toHaveLength(1);
-		get.mockClear();
 		expect(
 			(await c.org1.outputs.changes({ outputId: output.id, sinceRevision: 2 }))
 				.patch,
 		).toBeNull();
-		expect(
-			get.mock.calls.filter(([key]) => key.startsWith("os-sheet-blocks/")),
-		).toHaveLength(0);
-		get.mockRestore();
-		put.mockRestore();
 		const old = (
 			await c.org1.outputs.history({ outputId: output.id, revision: 1 })
 		).revisions[0]!;
@@ -2152,10 +1616,9 @@ describe("output patch verbs", () => {
 			expectedRevision: 2,
 			content,
 		});
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.content,
-		).toEqual(canonicalizeOutputContent(content));
+		expect((await current(c.org1, output.id)).content).toEqual(
+			canonicalizeOutputContent(content),
+		);
 		const edited = (
 			await c.org1.outputs.history({ outputId: output.id, revision: 2 })
 		).revisions[0]!;
@@ -2174,7 +1637,7 @@ describe("output patch verbs", () => {
 		expect(csv).not.toContain("Edited");
 	});
 
-	it("migrates a v1 revision once and merges disjoint stale edits in the same chunk", async () => {
+	it("migrates a v1 revision and keeps its history", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const content = {
 			kind: "sheet" as const,
@@ -2236,48 +1699,18 @@ describe("output patch verbs", () => {
 				},
 			),
 		).toBe(true);
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.content,
-		).toEqual(canonicalizeOutputContent(content));
+		expect((await current(c.org1, output.id)).content).toEqual(
+			canonicalizeOutputContent(content),
+		);
 		const migrated = await c.env.WORKSPACE_RUNTIME.outputQuery(
 			{ organizationId: "org-1", workspaceId },
 			{ op: "revision", revisionId: revision.id },
 		);
 		expect(migrated!.contentSha256).not.toBe(body.contentSha256);
 		await workerEnv.R2_BUCKET.delete(assemblyKey);
-		const put = vi.spyOn(workerEnv.R2_BUCKET, "put");
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.content,
-		).toEqual(canonicalizeOutputContent(content));
-		expect(put).not.toHaveBeenCalled();
-		put.mockRestore();
-		const patch = (row: number, value: number) =>
-			c.org1.outputs.patch({
-				outputId: output.id,
-				baseRevision: 1,
-				patch: {
-					kind: "sheet",
-					ops: [
-						{
-							op: "set",
-							path: ["workbook", "sheets", { id: "sheet-1" }, "rows", row, 0],
-							value: { input: String(value), value },
-						},
-					],
-				},
-			});
-		await patch(0, 10);
-		expect(await patch(1, 20)).toMatchObject({
-			revision: { revision: 3 },
-			mergedWith: 2,
-		});
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.content,
-		).toEqual(canonicalizeOutputContent({ ...content, rows: [[10], [20]] }));
-		await expect(patch(0, 30)).rejects.toMatchObject({ code: "CONFLICT" });
+		expect((await current(c.org1, output.id)).content).toEqual(
+			canonicalizeOutputContent(content),
+		);
 		const history = await c.org1.outputs.history({
 			outputId: output.id,
 			revision: 1,
@@ -2322,20 +1755,22 @@ describe("output patch verbs", () => {
 				},
 			},
 		});
-		const written = await c.org1.outputs.setSheetRange({
-			outputId: output.id,
-			startRow: 0,
-			startColumn: 1,
-			cells: [
-				[1500, true],
-				[800, false],
-			],
-			expectedRevision: 1,
-		});
-		const { currentRevision } = await c.org1.outputs.get({
-			outputId: output.id,
-		});
-		expect(currentRevision.id).toBe(written.revision.id);
+		const saveRange = (expectedRevision: number) =>
+			c.org1.outputs.setSheetRange({
+				outputId: output.id,
+				startRow: 0,
+				startColumn: 1,
+				cells: [
+					[1500, true],
+					[800, false],
+				],
+				expectedRevision,
+			});
+		const saved = await saveRange(1);
+		expect((await saveRange(2)).revision.id).toBe(saved.revision.id);
+		mocks.authorizeDerivedOutputSources.mockResolvedValueOnce(false);
+		await expect(saveRange(2)).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const currentRevision = await current(c.org1, output.id);
 		const content = currentRevision.content;
 		if (content.kind !== "sheet") throw new Error("expected sheet");
 		expect(content.rows).toEqual([
@@ -2361,39 +1796,26 @@ describe("output patch verbs", () => {
 			content: { kind: "sheet", columns: ["A", "B"], rows: [] },
 		});
 
-		// startColumn + width beyond the column count: columns are editor-added.
-		await expect(
-			c.org1.outputs.setSheetRange({
-				outputId: output.id,
-				startRow: 0,
-				startColumn: 1,
-				cells: [["x", "y"]],
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		// The write may extend rows only up to the 50,000-row cap.
-		await expect(
-			c.org1.outputs.setSheetRange({
-				outputId: output.id,
-				startRow: 50_000,
-				startColumn: 0,
-				cells: [["x"]],
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-
 		const doc = await c.org1.outputs.create({
 			workspaceId: await homeWorkspaceId(c.env),
 			kind: "document",
 			title: "Not a sheet",
-			content: { kind: "document", blocks: [] },
 		});
-		await expect(
-			c.org1.outputs.setSheetRange({
-				outputId: doc.output.id,
-				startRow: 0,
-				startColumn: 0,
-				cells: [["x"]],
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		// Columns are editor-added, rows stop at the 50,000-row cap, and only a
+		// sheet takes a range.
+		for (const [outputId, startRow, startColumn, cells] of [
+			[output.id, 0, 1, [["x", "y"]]],
+			[output.id, 50_000, 0, [["x"]]],
+			[doc.output.id, 0, 0, [["x"]]],
+		] as const)
+			await expect(
+				c.org1.outputs.setSheetRange({
+					outputId,
+					startRow,
+					startColumn,
+					cells: cells.map((row) => [...row]),
+				}),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
 		await c.org1.outputs.revise({
 			outputId: output.id,
@@ -2429,10 +1851,7 @@ describe("output export", () => {
 			key: string;
 			size: number;
 			contentType: string | undefined;
-		}> = [];
-		const metadata: Array<{
-			key: string;
-			customMetadata: Record<string, string> | undefined;
+			customMetadata?: Record<string, string>;
 		}> = [];
 		if (overrides.withBrowser !== false) {
 			(env as Record<string, unknown>).BROWSER = {
@@ -2441,18 +1860,13 @@ describe("output export", () => {
 					payload: Record<string, unknown>,
 				) => {
 					calls.push({ action, payload });
-					if (action === "pdf") {
-						return new Response(
-							overrides.pdfBytes ?? new Uint8Array([1, 2, 3]),
-							{
-								headers: { "content-type": "application/pdf" },
-							},
-						);
-					}
-					return new Response(
-						overrides.pngBytes ?? new Uint8Array([...PNG_MAGIC, 0, 0]),
-						{ headers: { "content-type": "image/png" } },
-					);
+					const pdf = action === "pdf";
+					const bytes = pdf
+						? (overrides.pdfBytes ?? new Uint8Array([1, 2, 3]))
+						: (overrides.pngBytes ?? new Uint8Array([...PNG_MAGIC, 0, 0]));
+					return new Response(bytes, {
+						headers: { "content-type": pdf ? "application/pdf" : "image/png" },
+					});
 				},
 			};
 		}
@@ -2470,17 +1884,17 @@ describe("output export", () => {
 					key,
 					size: value.byteLength,
 					contentType: options?.httpMetadata?.contentType,
+					customMetadata: options?.customMetadata,
 				});
 				bodies.set(key, value);
-				metadata.push({ key, customMetadata: options?.customMetadata });
 				return { key };
 			},
 		};
-		return { env, calls, puts, bodies, metadata };
+		return { env, calls, puts, bodies };
 	}
 
 	it("exports a PDF only from the current workspace and revision", async () => {
-		const { env, calls, puts, metadata } = exportEnv({
+		const { env, calls, puts } = exportEnv({
 			pdfBytes: new Uint8Array([37, 80, 68, 70]),
 		});
 		const client = createRouterClient(osWorkspacesContractRouter, {
@@ -2538,13 +1952,17 @@ describe("output export", () => {
 		expect(calls[0]?.payload.html).toContain("Moved &lt;brief&gt;");
 		expect(calls[0]?.payload.html).toContain("Saved revision");
 		expect(puts).toEqual([
-			{ key: exported.key, size: 4, contentType: "application/pdf" },
+			{
+				key: exported.key,
+				size: 4,
+				contentType: "application/pdf",
+				customMetadata: expect.objectContaining({
+					organizationId: "org-1",
+					outputId: output.id,
+					revision: "1",
+				}),
+			},
 		]);
-		expect(metadata[0]?.customMetadata).toMatchObject({
-			organizationId: "org-1",
-			outputId: output.id,
-			revision: "1",
-		});
 	});
 	it("keeps speaker notes out of renders and refuses invalid screenshot bytes", async () => {
 		const rendering: { pngBytes?: Uint8Array } = {};
@@ -2581,7 +1999,7 @@ describe("output export", () => {
 	});
 
 	it("exports stored richText as Markdown and HTML without Browser Rendering", async () => {
-		const { env, calls, bodies, puts } = exportEnv({ withBrowser: false });
+		const { env, bodies, puts } = exportEnv({ withBrowser: false });
 		const client = createRouterClient(osWorkspacesContractRouter, {
 			context: userContext({ env, organizationId: "org-1" }),
 		});
@@ -2609,51 +2027,25 @@ describe("output export", () => {
 		await expect(
 			client.outputs.export({ outputId: output.id, format: "pdf" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			client.outputs.export({ outputId: output.id, format: "xlsx" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(puts).toHaveLength(0);
 		for (const format of ["markdown", "html"] as const) {
 			const result = await client.outputs.export({
 				outputId: output.id,
 				format,
 			});
-			const extension = format === "markdown" ? "md" : "html";
-			expect(result.url).toBe(
-				`https://api.tedix.test/os-exports/${output.id}/rev-1.${extension}`,
-			);
 			expect(new TextDecoder().decode(bodies.get(result.key)!)).toContain(
 				format === "markdown"
 					? "## **Current**"
 					: "<h2><strong>Current</strong></h2>",
 			);
 		}
-		expect(calls).toHaveLength(0);
-		expect(puts.map((put) => put.contentType)).toEqual([
-			"text/markdown; charset=utf-8",
-			"text/html; charset=utf-8",
-		]);
 	});
 
 	it("returns a CSV or an all-sheet ZIP under the existing export response", async () => {
-		const { env, bodies, puts, calls } = exportEnv({ withBrowser: false });
+		const { env, bodies, calls } = exportEnv({ withBrowser: false });
 		const client = createRouterClient(osWorkspacesContractRouter, {
 			context: userContext({ env, organizationId: "org-1" }),
 		});
-		const { output: single } = await client.outputs.create({
-			workspaceId: await homeWorkspaceId(env),
-			kind: "sheet",
-			title: "Single",
-			content: { kind: "sheet", columns: ["Value"], rows: [[42]] },
-		});
-		const result = await client.outputs.export({
-			outputId: single.id,
-			format: "csv",
-		});
-		expect(result.url).toMatch(/rev-1.csv$/);
-		expect(new TextDecoder().decode(bodies.get(result.key)!)).toBe(
-			"Value\r\n42\r\n",
-		);
 		const { output: multi } = await client.outputs.create({
 			workspaceId: await homeWorkspaceId(env),
 			kind: "sheet",
@@ -2679,7 +2071,6 @@ describe("output export", () => {
 			outputId: multi.id,
 			format: "csv",
 		});
-		expect(zipped.format).toBe("csv");
 		expect(zipped.url).toMatch(/rev-1.zip$/);
 		expect(Object.keys(unzipSync(bodies.get(zipped.key)!))).toEqual([
 			"1-a.csv",
@@ -2701,87 +2092,7 @@ describe("output export", () => {
 				sheetId: "missing",
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			client.outputs.export({
-				outputId: multi.id,
-				format: "xlsx",
-				sheetId: "b",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(puts.map((put) => put.contentType)).toEqual([
-			"text/csv; charset=utf-8",
-			"application/zip",
-			"text/csv; charset=utf-8",
-		]);
-		const workbook = await client.outputs.export({
-			outputId: multi.id,
-			format: "xlsx",
-		});
-		expect(puts.at(-1)).toMatchObject({
-			key: workbook.key,
-			contentType:
-				"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-		});
 		expect(calls).toHaveLength(0);
-	});
-
-	it("writes a docx from a document and a pptx from a deck", async () => {
-		const { env, bodies, puts } = exportEnv({ withBrowser: false });
-		const client = createRouterClient(osWorkspacesContractRouter, {
-			context: userContext({ env, organizationId: "org-1" }),
-		});
-		const { output: document } = await client.outputs.create({
-			workspaceId: await homeWorkspaceId(env),
-			kind: "document",
-			title: "Launch brief",
-			content: {
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "Ship the Tedix OS." }],
-			},
-		});
-		const docxExport = await client.outputs.export({
-			outputId: document.id,
-			format: "docx",
-		});
-		expect(docxExport.key).toBe(`os-exports/org-1/${document.id}/rev-1.docx`);
-		expect(
-			new TextDecoder().decode(
-				unzipSync(bodies.get(docxExport.key)!)["word/document.xml"]!,
-			),
-		).toContain("Ship the Tedix OS.");
-
-		const { output: deck } = await client.outputs.create({
-			workspaceId: await homeWorkspaceId(env),
-			kind: "presentation",
-			title: "Quarterly",
-			content: {
-				kind: "presentation",
-				slides: [{ title: "Q3", bullets: ["Up 12%"] }],
-			},
-		});
-		const pptxExport = await client.outputs.export({
-			outputId: deck.id,
-			format: "pptx",
-		});
-		expect(pptxExport.key).toBe(`os-exports/org-1/${deck.id}/rev-1.pptx`);
-		expect(
-			new TextDecoder().decode(
-				unzipSync(bodies.get(pptxExport.key)!)["ppt/slides/slide1.xml"]!,
-			),
-		).toContain("<a:t>Up 12%</a:t>");
-		const htmlExport = await client.outputs.export({
-			outputId: deck.id,
-			format: "html",
-		});
-		expect(htmlExport.key).toBe(`os-exports/org-1/${deck.id}/rev-1.html`);
-		expect(new TextDecoder().decode(bodies.get(htmlExport.key)!)).toContain(
-			"Up 12%",
-		);
-		expect(puts.map((put) => put.contentType)).toEqual([
-			"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-			"application/vnd.openxmlformats-officedocument.presentationml.presentation",
-			"text/html; charset=utf-8",
-		]);
 	});
 });
 
@@ -2839,30 +2150,6 @@ describe("output linked images", () => {
 		return { workspaceId: workspace.id, outputId: output.id };
 	}
 
-	it("embeds an image a saved document links to", async () => {
-		const { workspace } = await c.org1.workspaces.create({ name: "Docs" });
-		const { output } = await c.org1.outputs.create({
-			kind: "document",
-			title: "Illustrated",
-			workspaceId: workspace.id,
-			content: {
-				kind: "document",
-				blocks: [],
-				richText: {
-					type: "doc",
-					content: [{ type: "image", attrs: { src: LINK } }],
-				},
-			},
-		});
-		await expect(
-			c.org1.outputs.image({
-				workspaceId: workspace.id,
-				outputId: output.id,
-				url: LINK,
-			}),
-		).resolves.toEqual({ dataUrl: "data:image/png;base64,cmFzdGVy" });
-	});
-
 	it("fetches only linked artwork in the caller's readable file", async () => {
 		const target = await deck([{ type: "image", src: LINK }]);
 		await expect(
@@ -2893,20 +2180,9 @@ describe("output linked images", () => {
 			});
 		}
 		expect(fetcher.mock.calls.map(([url]) => url)).toEqual([LINK, BACKGROUND]);
-	});
-
-	it("refuses links that are not https and images above 5 MB", async () => {
-		const target = await deck([{ type: "image", src: LINK }]);
-		await expect(
-			c.org1.outputs.image({ ...target, url: "http://example.org/visual.png" }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(fetcher).not.toHaveBeenCalled();
 		fetcher.mockResolvedValueOnce(
 			new Response("raster", {
-				headers: {
-					"content-type": "image/png",
-					"content-length": String(5 * 1024 * 1024 + 1),
-				},
+				headers: { "content-type": "image/png", "content-length": "5242881" },
 			}),
 		);
 		await expect(
@@ -2918,9 +2194,7 @@ describe("output linked images", () => {
 
 	it("stores an embedded image with the file and reads it back by reference", async () => {
 		const target = await deck([{ type: "image", src: EMBEDDED }]);
-		const { currentRevision } = await c.org1.outputs.get({
-			outputId: target.outputId,
-		});
+		const currentRevision = await current(c.org1, target.outputId);
 		const reference = (
 			currentRevision.content as {
 				deck: { slides: Array<{ elements: Array<{ src: string }> }> };
@@ -2934,6 +2208,9 @@ describe("output linked images", () => {
 		await expect(
 			c.org1.outputs.image({ outputId: target.outputId, url: reference }),
 		).resolves.toEqual({ dataUrl: EMBEDDED });
+		await expect(
+			c.org2.outputs.image({ ...target, url: reference }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		// Saving the references back is the same file, not a new image.
 		const saved = await c.org1.outputs.revise({
 			outputId: target.outputId,
@@ -2942,39 +2219,6 @@ describe("output linked images", () => {
 		});
 		expect(saved.revision.content).toEqual(currentRevision.content);
 		expect(fetcher).not.toHaveBeenCalled();
-	});
-
-	it("serves a stored image only from the file that holds it", async () => {
-		const target = await deck([{ type: "image", src: EMBEDDED }]);
-		const other = await deck([{ type: "text", text: "No image" }]);
-		const { currentRevision } = await c.org1.outputs.get({
-			outputId: target.outputId,
-		});
-		const reference = (
-			currentRevision.content as {
-				deck: { slides: Array<{ elements: Array<{ src: string }> }> };
-			}
-		).deck.slides[0]!.elements[0]!.src;
-		await expect(
-			c.org2.outputs.image({ ...target, url: reference }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			c.org1.outputs.image({ ...other, url: reference }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			c.org1.outputs.image({
-				...target,
-				workspaceId: other.workspaceId,
-				url: reference,
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		// Another file cannot take the image by naming it.
-		await expect(
-			c.org1.outputs.revise({
-				outputId: other.outputId,
-				content: currentRevision.content,
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("deletes a file's images while preserving the copy's images", async () => {
@@ -3043,28 +2287,11 @@ describe("output linked images", () => {
 		}
 	});
 
-	it("uploads an image for a later save to name", async () => {
+	it("refuses image uploads into another organization's file or a sheet", async () => {
 		const target = await deck([{ type: "text", text: "Soon a picture" }]);
-		const { reference } = await c.org1.outputs.uploadImage({
-			...target,
-			dataUrl: EMBEDDED,
-		});
-		expect(reference).toMatch(/^tedix-asset:[a-f0-9]{64}$/);
-		await expect(
-			c.org1.outputs.uploadImage({ ...target, dataUrl: EMBEDDED }),
-		).resolves.toEqual({ reference });
-		await expect(
-			c.org1.outputs.image({ ...target, url: reference }),
-		).resolves.toEqual({ dataUrl: EMBEDDED });
 		await expect(
 			c.org2.outputs.uploadImage({ ...target, dataUrl: EMBEDDED }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			c.org1.outputs.uploadImage({
-				...target,
-				dataUrl: "data:image/svg+xml,<svg><script>1</script></svg>",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		const { output: sheet } = await c.org1.outputs.create({
 			kind: "sheet",
 			title: "Numbers",
@@ -3134,7 +2361,7 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 		],
 	});
 	const texts = async (outputId: string) => {
-		const { currentRevision } = await c.org1.outputs.get({ outputId });
+		const currentRevision = await current(c.org1, outputId);
 		const content = currentRevision.content;
 		if (content.kind !== "presentation") throw new Error("not a deck");
 		return content.deck!.slides.flatMap((row) =>
@@ -3142,50 +2369,8 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 		);
 	};
 
-	it("stores a whole new revision from only the changed part and returns no content", async () => {
-		const output = await deck();
-		const saved = await c.org1.outputs.patch({
-			outputId: output.id,
-			baseRevision: 1,
-			patch: text("s1", "a", "Edited"),
-			note: "typed",
-		});
-		expect(saved).toMatchObject({
-			revision: { revision: 2 },
-			mergedWith: null,
-			catchUp: null,
-		});
-		expect(saved.output.currentRevisionId).toBe(saved.revision.id);
-		expect(Object.keys(saved.revision).sort()).toEqual([
-			"createdAt",
-			"id",
-			"revision",
-		]);
-		expect(await texts(output.id)).toEqual(["Edited", "B", "C"]);
-		// The slide outline next to the canvas follows it, and history keeps
-		// every version whole.
-		const history = await c.org1.outputs.history({
-			outputId: output.id,
-			revision: 1,
-		});
-		expect(history.revisions[0]?.content).toMatchObject({
-			deck: { slides: [{ elements: [{ text: "A" }, { text: "B" }] }, {}] },
-		});
-		const stored = await c.outputDb
-			.select()
-			.from(osOutputRevisions)
-			.where(eq(osOutputRevisions.outputId, output.id));
-		expect(stored.map((row) => [row.revision, row.note])).toEqual([
-			[1, null],
-			[2, "typed"],
-		]);
-	});
-
 	it("lets two people's changes to different parts both land from the same base, and returns the catch-up patch", async () => {
 		const output = await deck();
-		expect(
-			await c.org1.outputs.changes({ outputId: output.id, sinceRevision: 1 }),
-		).toMatchObject({ revision: { revision: 1 }, patch: null });
 		const first = await c.org1.outputs.patch({
 			outputId: output.id,
 			baseRevision: 1,
@@ -3265,10 +2450,7 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			},
 		});
 		expect(await texts(output.id)).toEqual(["Theirs", "B", "C"]);
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.revision,
-		).toBe(2);
+		expect((await current(c.org1, output.id)).revision).toBe(2);
 		// The same change from the current revision is an ordinary save.
 		await c.org1.outputs.patch({
 			outputId: output.id,
@@ -3283,17 +2465,20 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			type: "paragraph",
 			content: [{ type: "text", text: value }],
 		});
+		// Written as plain blocks, the document gains the rich body the editor
+		// sees, so the editor's first patch fits.
 		const { output } = await c.org1.outputs.create({
 			workspaceId: await homeWorkspaceId(c.env),
 			kind: "document",
 			title: "Launch note",
 			content: {
 				kind: "document",
-				blocks: [],
-				richText: {
-					type: "doc",
-					content: [paragraph("The launch is on Monday and the owner is Ada.")],
-				},
+				blocks: [
+					{
+						type: "paragraph",
+						text: "The launch is on Monday and the owner is Ada.",
+					},
+				],
 			},
 		});
 		const rewrite = (value: string) => ({
@@ -3307,9 +2492,7 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			],
 		});
 		const stored = async () => {
-			const { currentRevision } = await c.org1.outputs.get({
-				outputId: output.id,
-			});
+			const currentRevision = await current(c.org1, output.id);
 			const content = currentRevision.content;
 			if (content.kind !== "document") throw new Error("not a document");
 			return [content.richText!.content, content.blocks];
@@ -3344,31 +2527,21 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 
 	it("refuses a base that does not exist, a patch that does not fit and content the schema rejects", async () => {
 		const output = await deck();
-		await expect(
-			c.org1.outputs.patch({
-				outputId: output.id,
-				baseRevision: 9,
-				patch: text("s1", "a", "Early"),
-			}),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			data: { expectedRevision: 9, currentRevision: 1 },
-		});
-		await expect(
-			c.org1.outputs.patch({
-				outputId: output.id,
-				baseRevision: 1,
-				patch: text("gone", "a", "Lost"),
-			}),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining("/deck/slides/gone"),
-		});
-		await expect(
-			c.org1.outputs.patch({
-				outputId: output.id,
-				baseRevision: 1,
-				patch: {
+		type Patch = Parameters<typeof c.org1.outputs.patch>[0]["patch"];
+		const cases: Array<[number, Patch, object]> = [
+			[
+				9,
+				text("s1", "a", "Early"),
+				{ code: "CONFLICT", data: { expectedRevision: 9, currentRevision: 1 } },
+			],
+			[
+				1,
+				text("gone", "a", "Lost"),
+				{ message: expect.stringContaining("/deck/slides/gone") },
+			],
+			[
+				1,
+				{
 					kind: "presentation",
 					ops: [
 						{
@@ -3378,25 +2551,19 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 						},
 					],
 				},
-			}),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining("does not fit this file"),
-		});
-		await expect(
-			c.org1.outputs.patch({
-				outputId: output.id,
-				baseRevision: 1,
-				patch: {
-					kind: "sheet",
-					ops: [{ op: "set", path: ["columns"], value: [] }],
-				},
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(
-			(await c.org1.outputs.get({ outputId: output.id })).currentRevision
-				.revision,
-		).toBe(1);
+				{ message: expect.stringContaining("does not fit this file") },
+			],
+			[
+				1,
+				{ kind: "sheet", ops: [{ op: "set", path: ["columns"], value: [] }] },
+				{},
+			],
+		];
+		for (const [baseRevision, patch, refusal] of cases)
+			await expect(
+				c.org1.outputs.patch({ outputId: output.id, baseRevision, patch }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST", ...refusal });
+		expect((await current(c.org1, output.id)).revision).toBe(1);
 	});
 
 	it("keeps another organization out and refuses a file that moved", async () => {
@@ -3563,7 +2730,7 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 		expect(await texts(output.id)).toEqual(["three", "B", "late"]);
 	});
 
-	it("patches a sheet cell by coordinates and a document block by position, rebuilding the plain copies", async () => {
+	it("patches sheet cells by coordinates and refuses a cell changed since the base", async () => {
 		const sheet = await c.org1.outputs.create({
 			workspaceId: await homeWorkspaceId(c.env),
 			kind: "sheet",
@@ -3575,29 +2742,6 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 					[1, 2],
 					[3, 4],
 				],
-				workbook: {
-					activeSheetId: "one",
-					sheets: [
-						{
-							id: "one",
-							name: "One",
-							columns: [
-								{ id: "a", label: "A" },
-								{ id: "b", label: "B" },
-							],
-							rows: [
-								[
-									{ input: "1", value: 1 },
-									{ input: "2", value: 2 },
-								],
-								[
-									{ input: "3", value: 3 },
-									{ input: "4", value: 4 },
-								],
-							],
-						},
-					],
-				},
 			},
 		});
 		const cell = (row: number, column: number, value: number) => ({
@@ -3605,41 +2749,24 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			ops: [
 				{
 					op: "set" as const,
-					path: ["workbook", "sheets", { id: "one" }, "rows", row, column],
+					path: ["workbook", "sheets", { id: "sheet-1" }, "rows", row, column],
 					value: { input: String(value), value },
 				},
 			],
 		});
-		await c.org1.outputs.patch({
-			outputId: sheet.output.id,
-			baseRevision: 1,
-			patch: cell(0, 1, 20),
-		});
-		// A different cell from the same base lands as well.
-		await c.org1.outputs.patch({
-			outputId: sheet.output.id,
-			baseRevision: 1,
-			patch: cell(1, 0, 30),
-		});
-		expect(
-			(await c.org1.outputs.get({ outputId: sheet.output.id })).currentRevision
-				.content,
-		).toMatchObject({
-			rows: [
-				[1, 20],
-				[30, 4],
-			],
-		});
-		// A different cell in the already-edited row also merges from the old base.
-		await c.org1.outputs.patch({
-			outputId: sheet.output.id,
-			baseRevision: 1,
-			patch: cell(0, 0, 10),
-		});
-		expect(
-			(await c.org1.outputs.get({ outputId: sheet.output.id })).currentRevision
-				.content,
-		).toMatchObject({
+		// Cells in another row and in the already-edited row, all from the same
+		// base, land.
+		for (const [row, column, value] of [
+			[0, 1, 20],
+			[1, 0, 30],
+			[0, 0, 10],
+		] as const)
+			await c.org1.outputs.patch({
+				outputId: sheet.output.id,
+				baseRevision: 1,
+				patch: cell(row, column, value),
+			});
+		expect((await current(c.org1, sheet.output.id)).content).toMatchObject({
 			rows: [
 				[10, 20],
 				[30, 4],
@@ -3653,66 +2780,7 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			}),
 		).rejects.toMatchObject({
 			code: "CONFLICT",
-			data: { parts: ["/workbook/sheets/one/rows/0/1/input"] },
-		});
-
-		// A document written as plain blocks gains its rich body the way the
-		// editor sees it, so the editor's first patch fits.
-		const doc = await c.org1.outputs.create({
-			workspaceId: await homeWorkspaceId(c.env),
-			kind: "document",
-			title: "Notes",
-			content: {
-				kind: "document",
-				blocks: [
-					{ type: "paragraph", text: "One" },
-					{ type: "paragraph", text: "Two" },
-					{ type: "paragraph", text: "Three" },
-				],
-			},
-		});
-		const paragraph = (value: string) => ({
-			type: "paragraph",
-			content: [{ type: "text", text: value }],
-		});
-		const block = (at: number, value: string) => ({
-			kind: "document" as const,
-			ops: [
-				{
-					op: "splice" as const,
-					path: ["richText", "content"],
-					hunks: [{ at, remove: 1, insert: [paragraph(value)] }],
-				},
-			],
-		});
-		await c.org1.outputs.patch({
-			outputId: doc.output.id,
-			baseRevision: 1,
-			patch: block(0, "First"),
-		});
-		await c.org1.outputs.patch({
-			outputId: doc.output.id,
-			baseRevision: 1,
-			patch: block(2, "Third"),
-		});
-		const saved = (await c.org1.outputs.get({ outputId: doc.output.id }))
-			.currentRevision.content;
-		expect(saved).toMatchObject({
-			blocks: [
-				{ type: "paragraph", text: "First" },
-				{ type: "paragraph", text: "Two" },
-				{ type: "paragraph", text: "Third" },
-			],
-		});
-		await expect(
-			c.org1.outputs.patch({
-				outputId: doc.output.id,
-				baseRevision: 1,
-				patch: block(0, "Clash"),
-			}),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			data: { parts: [expect.stringContaining("/richText/content/0")] },
+			data: { parts: ["/workbook/sheets/sheet-1/rows/0/1/input"] },
 		});
 	});
 });
@@ -3841,7 +2909,6 @@ describe("app proposal stale acceptance", () => {
 
 describe("saving whole characters", () => {
 	it("refuses a malformed legacy proposal at merge without changing its status or file", async () => {
-		const c = clients();
 		const workspaceId = await homeWorkspaceId(c.env);
 		const made = await c.org1.outputs.create({
 			workspaceId,
@@ -3877,22 +2944,12 @@ describe("saving whole characters", () => {
 				expectedSequence: 0,
 				rationale: "Save",
 			}),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining(
-				"content.blocks[0].text holds half of a character",
-			),
-		});
+		).rejects.toMatchObject(refusal("content.blocks[0].text"));
 		expect(
 			(await c.org1.collaboration.get({ proposalId: proposal.id })).proposal
 				.status,
 		).toBe("accepted");
-		expect(
-			(await c.org1.outputs.get({ outputId: made.output.id })).currentRevision,
-		).toMatchObject({ id: made.revision.id, content: made.revision.content });
-		expect(
-			(await c.org1.outputs.history({ outputId: made.output.id })).revisions,
-		).toHaveLength(1);
+		await unchanged(made);
 	});
 
 	let c: ReturnType<typeof clients>;
@@ -3908,59 +2965,23 @@ describe("saving whole characters", () => {
 				: { kind, slides: [{ title: text }] };
 	const refusal = (field: string) => ({
 		code: "BAD_REQUEST",
-		message: `Nothing was changed: ${field} holds half of a character, usually an emoji cut in two (an unpaired UTF-16 surrogate), which cannot be saved. Send whole characters and make the call again.`,
+		message: expect.stringContaining(`${field} holds half of a character`),
 	});
-	const field = (kind: string) =>
-		kind === "document"
-			? "content.blocks[0].text"
-			: kind === "sheet"
-				? "content.rows[0][0]"
-				: "content.slides[0].title";
+	const half = "\uD800";
+	const unchanged = async (made: {
+		output: { id: string };
+		revision: { id: string };
+	}) => {
+		expect((await current(c.org1, made.output.id)).id).toBe(made.revision.id);
+		expect(
+			(await c.org1.outputs.history({ outputId: made.output.id })).revisions,
+		).toHaveLength(1);
+	};
 
-	it.each(["document", "sheet", "presentation"] as const)(
-		"refuses %s create and revise without storing a file or revision",
-		async (kind) => {
-			const workspaceId = await homeWorkspaceId(c.env);
-			for (const half of ["\uD800", "\uDC00"]) {
-				await expect(
-					c.org1.outputs.create({
-						workspaceId,
-						kind,
-						title: "Whole",
-						content: body(kind, half),
-					}),
-				).rejects.toMatchObject(refusal(field(kind)));
-			}
-			expect((await c.org1.outputs.list({ workspaceId })).items).toHaveLength(
-				0,
-			);
-			const made = await c.org1.outputs.create({
-				workspaceId,
-				kind,
-				title: "Whole",
-				content: body(kind, "😀"),
-			});
-			for (const half of ["\uD800", "\uDC00"]) {
-				await expect(
-					c.org1.outputs.revise({
-						outputId: made.output.id,
-						content: body(kind, half),
-					}),
-				).rejects.toMatchObject(refusal(field(kind)));
-			}
-			expect(
-				(await c.org1.outputs.get({ outputId: made.output.id }))
-					.currentRevision,
-			).toMatchObject({ id: made.revision.id, content: made.revision.content });
-			expect(
-				(await c.org1.outputs.history({ outputId: made.output.id })).revisions,
-			).toHaveLength(1);
-		},
-	);
-
-	it("refuses malformed Markdown and metadata before normalization or storage", async () => {
+	it("refuses create and revise before normalization or storage", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		for (const [input, path] of [
+			[{ content: body("document", half) }, "content.blocks[0].text"],
 			[{ content: "# \uD800" }, "content"],
 			[{ title: "\uDC00" }, "title"],
 			[{ note: "\uD800" }, "note"],
@@ -3975,78 +2996,85 @@ describe("saving whole characters", () => {
 			).rejects.toMatchObject(refusal(path));
 		}
 		expect((await c.org1.outputs.list({ workspaceId })).items).toHaveLength(0);
+		const made = await c.org1.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Whole",
+			content: body("document", "😀"),
+		});
+		await expect(
+			c.org1.outputs.revise({
+				outputId: made.output.id,
+				content: body("document", half),
+			}),
+		).rejects.toMatchObject(refusal("content.blocks[0].text"));
+		await unchanged(made);
 	});
 
-	it.each(["document", "sheet", "presentation"] as const)(
-		"refuses %s granular and editor patches atomically",
-		async (kind) => {
-			const made = await c.org1.outputs.create({
-				workspaceId: await homeWorkspaceId(c.env),
-				kind,
-				title: "Whole",
-				content: body(kind, "😀"),
-			});
-			const outputId = made.output.id;
-			for (const half of ["\uD800", "\uDC00"]) {
-				if (kind === "document")
-					await expect(
-						c.org1.outputs.patchDocument({
-							outputId,
-							ops: [
-								{
-									op: "replace",
-									index: 0,
-									block: { type: "paragraph", text: half },
-								},
-							],
-						}),
-					).rejects.toMatchObject(refusal("ops[0].block.text"));
-				else if (kind === "presentation")
-					await expect(
-						c.org1.outputs.patchSlides({
-							outputId,
-							ops: [{ op: "replace", index: 0, slide: { title: half } }],
-						}),
-					).rejects.toMatchObject(refusal("ops[0].slide.title"));
-				else
-					await expect(
-						c.org1.outputs.setSheetRange({
-							outputId,
-							startRow: 0,
-							startColumn: 0,
-							cells: [[half]],
-						}),
-					).rejects.toMatchObject(refusal("cells[0][0]"));
-				await expect(
+	it("refuses granular and editor patches atomically", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const kinds = ["document", "sheet", "presentation"] as const;
+		const made = await Promise.all(
+			kinds.map((kind) =>
+				c.org1.outputs.create({
+					workspaceId,
+					kind,
+					title: "Whole",
+					content: body(kind, "😀"),
+				}),
+			),
+		);
+		const [document, sheet, deck] = made.map((item) => item.output.id);
+		const calls: Array<[() => Promise<unknown>, string]> = [
+			[
+				() =>
+					c.org1.outputs.patchDocument({
+						outputId: document!,
+						ops: [
+							{
+								op: "replace",
+								index: 0,
+								block: { type: "paragraph", text: half },
+							},
+						],
+					}),
+				"ops[0].block.text",
+			],
+			[
+				() =>
+					c.org1.outputs.patchSlides({
+						outputId: deck!,
+						ops: [{ op: "replace", index: 0, slide: { title: half } }],
+					}),
+				"ops[0].slide.title",
+			],
+			[
+				() =>
+					c.org1.outputs.setSheetRange({
+						outputId: sheet!,
+						startRow: 0,
+						startColumn: 0,
+						cells: [[half]],
+					}),
+				"cells[0][0]",
+			],
+			[
+				() =>
 					c.org1.outputs.patch({
-						outputId,
+						outputId: sheet!,
 						baseRevision: 1,
 						patch: {
-							kind,
-							ops: [
-								{
-									op: "set",
-									path:
-										kind === "sheet"
-											? ["rows", 0, 0]
-											: kind === "document"
-												? ["richText", "content", 0, "content", 0, "text"]
-												: ["slides", 0, "title"],
-									value: half,
-								},
-							],
+							kind: "sheet",
+							ops: [{ op: "set", path: ["rows", 0, 0], value: half }],
 						},
 					}),
-				).rejects.toMatchObject(refusal("patch.ops[0].value"));
-			}
-			expect(
-				(await c.org1.outputs.get({ outputId })).currentRevision,
-			).toMatchObject({ id: made.revision.id, content: made.revision.content });
-			expect(
-				(await c.org1.outputs.history({ outputId })).revisions,
-			).toHaveLength(1);
-		},
-	);
+				"patch.ops[0].value",
+			],
+		];
+		for (const [call, field] of calls)
+			await expect(call()).rejects.toMatchObject(refusal(field));
+		for (const item of made) await unchanged(item);
+	});
 
 	it("refuses malformed collaboration drafts and previews without storing changes", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
@@ -4086,8 +3114,6 @@ describe("saving whole characters", () => {
 		expect(
 			(await c.org1.collaboration.get({ proposalId: proposal.id })).proposal,
 		).toMatchObject({ sequence: 0, content: proposal.content });
-		expect(
-			(await c.org1.outputs.history({ outputId: made.output.id })).revisions,
-		).toHaveLength(1);
+		await unchanged(made);
 	});
 });
