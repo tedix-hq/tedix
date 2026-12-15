@@ -7,6 +7,7 @@ import {
 	type MachineToolGrant,
 } from "@tedix/api-contract/schemas/machine-grants";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { KumoSelect } from "@/components/kumo/select";
@@ -45,8 +46,10 @@ function GrantRow({
 	tediName: string;
 }) {
 	const queryClient = useQueryClient();
+	const [confirming, setConfirming] = useState(false);
 	const revoke = useMutation({
 		mutationFn: () => osApi.machines.revokeGrant({ grantId: grant.grantId }),
+		onSuccess: () => setConfirming(false),
 		onSettled: () =>
 			queryClient.invalidateQueries({
 				queryKey: osQuery.machines.listGrants.key(),
@@ -67,20 +70,31 @@ function GrantRow({
 						{relativeTime(grant.expiresAt)}
 					</time>
 				</Text>
-				{revoke.error ? (
-					<Text as="span" role="label" tone="error">
-						{errorMessage(revoke.error)}
-					</Text>
-				) : null}
 			</span>
 			<Button
 				size="sm"
 				variant="secondary"
-				loading={revoke.isPending}
-				onClick={() => revoke.mutate()}
+				aria-label={`Revoke ${grant.rule} for ${tediName} on ${grant.machine}`}
+				onClick={() => {
+					revoke.reset();
+					setConfirming(true);
+				}}
 			>
 				Revoke
 			</Button>
+			<ConfirmDialog
+				open={confirming}
+				onOpenChange={setConfirming}
+				title={`Revoke ${grant.rule}?`}
+				description={`${tediName} will no longer be able to use ${grant.rule} on ${grant.machine} without asking.`}
+				confirmLabel="Revoke"
+				pendingLabel="Revoking…"
+				retryLabel="Try again"
+				destructive
+				isPending={revoke.isPending}
+				error={revoke.error}
+				onConfirm={() => revoke.mutate()}
+			/>
 		</li>
 	);
 }
