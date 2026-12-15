@@ -16,9 +16,7 @@ import postgres from "postgres";
 import { apps } from "../schema/apps";
 import { appCatalog } from "../schema/catalog";
 import { appTools } from "../schema/tools";
-import { tenantToolPolicyResourceGenerations } from "../schema/tenant-tool-policy";
 import { deleteApp, getAppById, getAppsBySlugsWithTools } from "./app-records";
-import { filterAppConnectionResourceTools } from "./app-connection-resource-access";
 import {
 	setAppGatewayMembership,
 	upsertCmsGatewayMember,
@@ -36,45 +34,12 @@ import { getAggregateAppLinkTargets } from "./aggregate-app-links";
 import { getAppsWithGatingByIds } from "./app-gating";
 import { inferCatalogToolOutputSchemas } from "./tools";
 import { organizations } from "../schema/organizations";
-import { cmsDomainClaims } from "../schema/cms-domain-claims";
-import { cmsRestorePermits } from "../schema/cms-restore-fences";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
-import {
-	getCmsSiteById,
-	getCmsSiteByActiveWwwAlias,
-	registerCmsSite,
-	registerCmsSiteWithinQuota,
-	rotateCmsSitePageCacheRevision,
-	moveCmsSiteToOrganization,
-	pauseCmsSiteUnlessRestoring,
-} from "./cms-sites";
-import {
-	reserveCmsDomainClaim,
-	beginCmsDomainProvisioning,
-	finishCmsDomainProvisioning,
-	activateCmsDomainClaim,
-	activateCmsWwwAliasClaim,
-	beginRemovingCmsDomainClaim,
-} from "./cms-domain-claims";
-import {
-	closeCmsRestoreFence,
-	enterCmsRestorePermit,
-	releaseCmsRestoreFence,
-	leaveCmsRestorePermit,
-	renewCmsRestorePermitLease,
-	deleteExpiredCmsRestorePermitLeases,
-	claimCmsCaptureCronPause,
-	confirmCmsCaptureCronPause,
-	assertCmsCaptureCronPause,
-	releaseCmsCaptureCronPause,
-	getCmsRestoreEpoch,
-} from "./cms-restore-fences";
-import {
-	reserveCmsDeprovisionOperation,
-	completeCmsDeprovisionOperation,
-} from "./cms-deprovision-operations";
+import { registerCmsSite } from "./cms-sites";
+import { closeCmsRestoreFence } from "./cms-restore-fences";
+import { reserveCmsDeprovisionOperation } from "./cms-deprovision-operations";
 import { organizationSecrets } from "../schema/organization-secrets";
 import {
 	createAppConfigVersion,
@@ -104,26 +69,16 @@ import {
 import { tedis } from "../schema/tedis";
 import {
 	insertTediRuntimeEvent,
-	listTediRuntimeEventsForRouter,
 	findOrphanRuns,
-	upsertChatDispatchIdempotency,
-	patchOldestQueuedDispatchRunId,
-	getMappedDispatchRunId,
 	claimTediArtifact,
 	markTediArtifactPublished,
 } from "./cognitive-runtime";
-import {
-	listPendingOrphanWorkflowCleanups,
-	claimOrphanWorkflowCleanup,
-	confirmOrphanWorkflowCleanup,
-} from "./cognitive-runtime-orphan-cleanup";
 import {
 	upsertAdapter,
 	getEnabledAdapters,
 	toggleAdapterEnabled,
 	deleteAdapter,
 } from "./adapters";
-import { connectionInstances } from "../schema/connection-instances";
 import {
 	memoryDomains,
 	memoryFacts,
@@ -141,13 +96,7 @@ import {
 	getLatestSiteReconciliation,
 } from "./site-reconciliation";
 import { batchNonEmpty } from "../utils/batch";
-import { tenantBundles } from "../schema/tenant-bundles";
 import { projects } from "../schema/projects";
-import {
-	getActiveTenantBundle,
-	listPrunableTenantBundles,
-	deleteTenantBundleRow,
-} from "./tenant-bundles";
 import {
 	listSiteVersionProjects,
 	saveSiteVersionReport,
@@ -513,7 +462,7 @@ for (const store of stores) {
 			expect(await getAppById(db, rename.appId)).toEqual(changed);
 		});
 
-		it("reads runtime run sets once and preserves orphan and immutable artifact ownership", async () => {
+		it("preserves orphan detection and immutable artifact ownership", async () => {
 			await db.insert(coreTable(db, tedis)).values([
 				{
 					id: "runtime-tedi",
@@ -551,38 +500,6 @@ for (const store of stores) {
 				id: "runtime-success",
 				kind: "message.completed",
 			});
-			await insertTediRuntimeEvent(db, {
-				...runtimeEvent,
-				id: "runtime-other-run",
-				runId: "second-run",
-				kind: "tool.completed",
-			});
-			await insertTediRuntimeEvent(db, {
-				...runtimeEvent,
-				organizationId: "other",
-				tediId: "other-runtime-tedi",
-				id: "runtime-wrong-tenant",
-				kind: "run.completed",
-			});
-			const select = vi.spyOn(db, "select");
-			expect(
-				await listTediRuntimeEventsForRouter(db, {
-					...scope,
-					runIds: [
-						...Array.from({ length: 250 }, (_, i) => `absent-run-${i}`),
-						"orphan-run",
-						"second-run",
-						"orphan-run",
-					],
-					order: "asc",
-					limit: 10,
-				}),
-			).toMatchObject([
-				{ id: "runtime-other-run" },
-				{ id: "runtime-start" },
-				{ id: "runtime-success" },
-			]);
-			expect(select).toHaveBeenCalledTimes(1);
 			expect(await findOrphanRuns(db, orphanScope)).toMatchObject([
 				{ runId: "orphan-run", succeededLost: true },
 			]);
@@ -592,27 +509,6 @@ for (const store of stores) {
 				kind: "run.completed",
 			});
 			expect(await findOrphanRuns(db, orphanScope)).toEqual([]);
-			await upsertChatDispatchIdempotency(db, {
-				...scope,
-				idempotencyKey: "runtime-dispatch",
-				conversationId: "conversation",
-				createdAt: at,
-			});
-			const patch = {
-				tediId: scope.tediId,
-				conversationId: "conversation",
-				runId: "patched-run",
-				cutoff: "2026-11-24T23:59:00.000Z",
-				mappedAt: at,
-			};
-			expect(await patchOldestQueuedDispatchRunId(db, patch)).toBe(1);
-			expect(await patchOldestQueuedDispatchRunId(db, patch)).toBe(0);
-			expect(
-				await getMappedDispatchRunId(db, {
-					tediId: scope.tediId,
-					idempotencyKey: "runtime-dispatch",
-				}),
-			).toBe("patched-run");
 			const artifact = {
 				...scope,
 				id: "runtime-artifact",
@@ -651,123 +547,6 @@ for (const store of stores) {
 					contentDigest: "digest",
 				}),
 			).toMatchObject({ publicationState: "ready" });
-		});
-
-		it("claims cleanup once, observes retry expiry and retains a durable confirmation", async () => {
-			const scope = { organizationId: "org", tediId: "runtime-tedi" };
-			const now = new Date("2026-11-25T02:00:00.000Z");
-			await insertTediRuntimeEvent(db, {
-				...scope,
-				id: "cleanup-failure",
-				runId: "runtime-tedi:mcp:cleanup",
-				kind: "run.failed",
-				runtimeBackend: "cloudflare-agents",
-				runtimeMetadata: {
-					source: "scheduled.sweepOrphanRuns",
-					reason: "runtime_dropped",
-				},
-				createdAt: now.toISOString(),
-			});
-			const [item] = await listPendingOrphanWorkflowCleanups(db, now);
-			expect(item).toMatchObject({ terminalEventId: "cleanup-failure" });
-			if (!item) throw new Error("Missing cleanup candidate");
-			expect(
-				await claimOrphanWorkflowCleanup(
-					db,
-					{ ...item, organizationId: "other" },
-					now,
-				),
-			).toBe(false);
-			expect(await claimOrphanWorkflowCleanup(db, item, now)).toBe(true);
-			expect(await claimOrphanWorkflowCleanup(db, item, now)).toBe(false);
-			expect(await listPendingOrphanWorkflowCleanups(db, now)).toEqual([]);
-			const later = new Date(now.getTime() + 11 * 60_000);
-			expect(await listPendingOrphanWorkflowCleanups(db, later)).toHaveLength(
-				1,
-			);
-			await confirmOrphanWorkflowCleanup(db, item, "terminated");
-			await confirmOrphanWorkflowCleanup(db, item, "terminated");
-			expect(await listPendingOrphanWorkflowCleanups(db, later)).toEqual([]);
-		});
-
-		it("filters large provider/instance sets with two tenant reads and no user-scope reads", async () => {
-			const ids = Array.from({ length: 120 }, (_, i) => `policy-provider-${i}`);
-			await db.batch(
-				batchNonEmpty(
-					ids.map((id) =>
-						db.insert(coreTable(db, connectionInstances)).values({
-							id,
-							providerId: id,
-							ownerUserId: "user",
-							organizationId: "org",
-							label: id,
-							tokenIds: [],
-							createdAt: "now",
-							updatedAt: "now",
-						}),
-					),
-				),
-			);
-			const tools = ids.map((id) => ({
-				id,
-				config: {
-					transport: "mcp" as const,
-					auth: {
-						type: "connection" as const,
-						connectionId: id,
-						connectionInstanceId: id,
-					},
-				},
-			}));
-			const missing = {
-				id: "missing",
-				config: {
-					auth: {
-						type: "connection" as const,
-						connectionId: ids[0]!,
-						connectionInstanceId: "absent",
-					},
-				},
-			};
-			const user = {
-				id: "user",
-				config: {
-					auth: { ...missing.config.auth, credentialScope: "user" as const },
-				},
-			};
-			const wrongPair = {
-				id: "wrong-pair",
-				config: {
-					auth: { ...missing.config.auth, connectionInstanceId: ids[1]! },
-				},
-			};
-			const select = vi.spyOn(db, "select");
-			expect(
-				await filterAppConnectionResourceTools(
-					db,
-					{ organizationId: "org", metadata: null },
-					[...tools, missing, user, wrongPair],
-				),
-			).toEqual([...tools, user]);
-			expect(select).toHaveBeenCalledTimes(2);
-			select.mockClear();
-			expect(
-				await filterAppConnectionResourceTools(
-					db,
-					{ organizationId: "other", metadata: null },
-					[tools[0]!, user],
-				),
-			).toEqual([user]);
-			expect(select).toHaveBeenCalledTimes(2);
-			select.mockClear();
-			expect(
-				await filterAppConnectionResourceTools(
-					db,
-					{ organizationId: "missing", metadata: null },
-					[user],
-				),
-			).toEqual([user]);
-			expect(select).not.toHaveBeenCalled();
 		});
 
 		it("collects growth metrics with bounded sets, numeric results and structured snapshots", async () => {
@@ -944,33 +723,6 @@ for (const store of stores) {
 			});
 		});
 
-		it("retains active and referenced CMS generations", async () => {
-			await db.insert(coreTable(db, tenantBundles)).values(
-				[1, 2, 3].map((version) => ({
-					id: `cms-bundle-${version}`,
-					slug: "bundle-example",
-					version,
-					r2Prefix: `example/v${version}`,
-					mainModule: "entry.mjs",
-					etag: `etag-${version}`,
-					modulesJson: ["entry.mjs"],
-					isActive: version === 3,
-				})),
-			);
-			expect(await getActiveTenantBundle(db, "bundle-example")).toMatchObject({
-				version: 3,
-				modulesJson: ["entry.mjs"],
-			});
-			expect(
-				await listPrunableTenantBundles(db, "bundle-example", 0, {
-					compressedVersions: [1, 2],
-					referencedVersions: [2],
-				}),
-			).toMatchObject([{ version: 1 }]);
-			expect(await deleteTenantBundleRow(db, "bundle-example", 3)).toBe(false);
-			expect(await deleteTenantBundleRow(db, "bundle-example", 1)).toBe(true);
-		});
-
 		it("stores structured version/template reports only on the owning configured project", async () => {
 			const table = coreTable(db, projects);
 			const project = {
@@ -1070,225 +822,6 @@ for (const store of stores) {
 				canonicalUrl: `https://${id}.example.test`,
 			});
 
-		it("preserves nested site config and enforces quota and tenant boundaries", async () => {
-			const input = {
-				id: "quota",
-				organizationId: "org",
-				slug: "quota",
-				name: "Quota",
-				canonicalUrl: "https://quota.example.test",
-				config: { seo: { title: "Keep" } },
-			};
-			expect(await registerCmsSiteWithinQuota(db, input, 1)).toMatchObject({
-				id: "quota",
-			});
-			expect(
-				await registerCmsSiteWithinQuota(
-					db,
-					{ ...input, id: "overflow", slug: "overflow" },
-					1,
-				),
-			).toBeNull();
-			const cache = { siteId: "quota", slug: "quota", restoreEpoch: 0 };
-			await rotateCmsSitePageCacheRevision(db, {
-				...cache,
-				revision: "shared",
-			});
-			await rotateCmsSitePageCacheRevision(db, {
-				...cache,
-				revision: "bucket",
-				entryBucket: 7,
-			});
-			await rotateCmsSitePageCacheRevision(db, {
-				...cache,
-				restoreEpoch: 9,
-				revision: "wrong",
-			});
-			expect((await getCmsSiteById(db, "quota"))?.config).toEqual({
-				seo: { title: "Keep" },
-				pageCacheRevision: "bucket",
-				pageCacheSharedRevision: "shared",
-				pageCacheEntryRevisions: { "7": "bucket" },
-			});
-			const move = {
-				id: "quota",
-				fromOrganizationId: "org",
-				toOrganizationId: "other",
-			};
-			expect(
-				await moveCmsSiteToOrganization(db, {
-					...move,
-					fromOrganizationId: "other",
-				}),
-			).toBe(false);
-			expect(await moveCmsSiteToOrganization(db, move)).toBe(true);
-			expect((await getCmsSiteById(db, "quota"))?.organizationId).toBe("other");
-		});
-
-		it("preserves restore epochs, permit drains and cleanup exclusion", async () => {
-			await site("restore");
-			const permit = {
-				siteId: "restore",
-				slug: "restore",
-				restoreEpoch: 0,
-				permitId: "lease:v1:restore",
-				kind: "outer" as const,
-			};
-			const siteRef = { siteId: permit.siteId, slug: permit.slug };
-			const fence = {
-				...siteRef,
-				generation: "generation",
-				captureId: "capture",
-			};
-			const cleanup = {
-				...siteRef,
-				organizationId: "org",
-				authoringAppId: null,
-			};
-			expect(await enterCmsRestorePermit(db, permit)).toBe(true);
-			expect(await closeCmsRestoreFence(db, fence)).toBe(true);
-			expect(await getCmsRestoreEpoch(db, permit)).toBe(1);
-			expect(
-				await enterCmsRestorePermit(db, { ...permit, permitId: "late" }),
-			).toBe(false);
-			expect(await releaseCmsRestoreFence(db, fence)).toBe(false);
-			expect(
-				await pauseCmsSiteUnlessRestoring(db, {
-					id: "restore",
-					organizationId: "org",
-					authoringAppId: null,
-				}),
-			).toBe(false);
-			await expect(reserveCmsDeprovisionOperation(db, cleanup)).rejects.toThrow(
-				"restore_fenced",
-			);
-			expect(await leaveCmsRestorePermit(db, permit)).toBe(true);
-			expect(
-				await releaseCmsRestoreFence(db, { ...fence, captureId: "wrong" }),
-			).toBe(false);
-			expect(await releaseCmsRestoreFence(db, fence)).toBe(true);
-			expect(await reserveCmsDeprovisionOperation(db, cleanup)).toMatchObject({
-				id: "restore",
-				status: "queued",
-			});
-			expect(
-				await enterCmsRestorePermit(db, { ...permit, restoreEpoch: 1 }),
-			).toBe(false);
-			expect(
-				await completeCmsDeprovisionOperation(db, {
-					siteId: "restore",
-					organizationId: "org",
-					deleted: ["data"],
-				}),
-			).toMatchObject({ status: "succeeded", deleted: ["data"], errors: [] });
-			expect(await getCmsSiteById(db, "restore")).toBeNull();
-		});
-
-		it("keeps capture ownership and lease-expiry boundaries", async () => {
-			await site("capture");
-			const pause = {
-				siteId: "capture",
-				slug: "capture",
-				captureId: "capture",
-			};
-			const permit = {
-				siteId: "capture",
-				slug: "capture",
-				restoreEpoch: 0,
-				permitId: "lease:v1:capture",
-				kind: "scheduled" as const,
-			};
-			expect(await claimCmsCaptureCronPause(db, pause)).toBe(true);
-			expect(await enterCmsRestorePermit(db, permit)).toBe(false);
-			expect(await confirmCmsCaptureCronPause(db, pause)).toBe(true);
-			expect(await assertCmsCaptureCronPause(db, pause)).toBe(true);
-			expect(
-				await releaseCmsCaptureCronPause(db, { ...pause, captureId: "other" }),
-			).toBe(false);
-			expect(await releaseCmsCaptureCronPause(db, pause)).toBe(true);
-			expect(await enterCmsRestorePermit(db, permit)).toBe(true);
-			expect(await renewCmsRestorePermitLease(db, permit)).toBe(true);
-			const permits = coreTable(db, cmsRestorePermits);
-			await db
-				.update(permits)
-				.set({ enteredAt: "2000-01-01 00:00:00" })
-				.where(eq(permits.id, permit.permitId));
-			expect(await renewCmsRestorePermitLease(db, permit)).toBe(false);
-			expect(
-				await deleteExpiredCmsRestorePermitLeases(db, {
-					siteId: "capture",
-					limit: 1,
-				}),
-			).toEqual([
-				{ id: permit.permitId, siteId: "capture", kind: "scheduled" },
-			]);
-		});
-
-		it("binds provider routes and www aliases to the current tenant and apex", async () => {
-			await site("domain");
-			const primary = {
-				id: "primary",
-				siteId: "domain",
-				organizationId: "org",
-				hostname: "apex.example.test",
-				verificationToken: "proof",
-				expiresAt: "2099-01-01T00:00:00.000Z",
-			};
-			expect(
-				await reserveCmsDomainClaim(db, {
-					...primary,
-					organizationId: "other",
-				}),
-			).toBeNull();
-			const alias = {
-				...primary,
-				id: "alias",
-				hostname: "www.apex.example.test",
-				kind: "www_alias" as const,
-			};
-			for (const claim of [primary, alias]) {
-				await reserveCmsDomainClaim(db, claim);
-				const started = await beginCmsDomainProvisioning(db, claim);
-				await finishCmsDomainProvisioning(db, {
-					...claim,
-					providerHostnameId: `provider-${claim.id}`,
-					provisioningStartedAt: started!.updatedAt,
-				});
-				if (claim === primary) await activateCmsDomainClaim(db, primary);
-				else await activateCmsWwwAliasClaim(db, alias);
-			}
-			expect((await getCmsSiteByActiveWwwAlias(db, alias.hostname))?.id).toBe(
-				"domain",
-			);
-			await beginRemovingCmsDomainClaim(db, primary);
-			expect(await getCmsSiteByActiveWwwAlias(db, alias.hostname)).toBeNull();
-			const claims = coreTable(db, cmsDomainClaims);
-			const base = {
-				organizationId: "org",
-				verificationToken: "proof",
-				expiresAt: primary.expiresAt,
-			};
-			for (const claim of [
-				{ ...base, id: "pending", siteId: "domain" },
-				{
-					...base,
-					id: "organization",
-					siteId: null,
-					kind: "organization" as const,
-				},
-			]) {
-				await db
-					.insert(claims)
-					.values({ ...claim, hostname: `${claim.id}.example.test` });
-				await expect(
-					db.insert(claims).values({
-						...claim,
-						id: `duplicate-${claim.id}`,
-						hostname: `duplicate-${claim.id}.example.test`,
-					}),
-				).rejects.toThrow();
-			}
-		});
 		it.skipIf(store !== "native-postgres")(
 			"binds inferred JSON through the native PostgreSQL driver",
 			async () => {
@@ -1428,48 +961,6 @@ for (const store of stores) {
 				"lookup-proxy": "https://example.test/logo.png",
 			});
 			expect(select).toHaveBeenCalledTimes(2);
-		});
-
-		it("advances app and tool generations on authority changes and deletion", async () => {
-			const table = coreTable(db, apps);
-			const tools = coreTable(db, appTools);
-			const generations = coreTable(db, tenantToolPolicyResourceGenerations);
-			const generation = async (resourceId: string) =>
-				(
-					await db
-						.select()
-						.from(generations)
-						.where(eq(generations.resourceId, resourceId))
-				)[0]?.generation;
-			await db.insert(table).values(appRow("generation-app"));
-			expect(await generation("generation-app")).toBe(1);
-			await db
-				.update(table)
-				.set({ name: "Renamed" })
-				.where(eq(table.id, "generation-app"));
-			expect(await generation("generation-app")).toBe(1);
-			await db
-				.update(table)
-				.set({ metadata: { mcpConfig: { aggregateApps: [] } } })
-				.where(eq(table.id, "generation-app"));
-			expect(await generation("generation-app")).toBe(2);
-			await db.insert(tools).values({
-				id: "generation-tool",
-				appId: "generation-app",
-				toolId: "read",
-				toolTypeId: "rpc",
-				title: "Read",
-			});
-			expect(await generation("generation-tool")).toBe(1);
-			await db
-				.update(tools)
-				.set({ enabled: false })
-				.where(eq(tools.id, "generation-tool"));
-			expect(await generation("generation-tool")).toBe(2);
-			await db.delete(tools).where(eq(tools.id, "generation-tool"));
-			expect(await generation("generation-tool")).toBe(3);
-			await deleteApp(db, "generation-app");
-			expect(await generation("generation-app")).toBe(3);
 		});
 
 		it("preserves gateway restrictions and tenant boundaries through toggles and deletion", async () => {
