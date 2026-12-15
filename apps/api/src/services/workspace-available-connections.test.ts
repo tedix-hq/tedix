@@ -7,7 +7,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { userContext } from "../rpc/test-context";
 import { discoverWorkspaceConnections } from "./workspace-available-connections";
 
-vi.mock("../lib/descope-management", () => ({
+vi.mock("../lib/descope-management", async (original) => ({
+	...(await original<typeof import("../lib/descope-management")>()),
 	getDescopeManagement: () => ({
 		management: {
 			outboundApplication: {
