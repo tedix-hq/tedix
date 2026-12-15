@@ -4,10 +4,8 @@ import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-ex
 import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import type { TediCallCost } from "@tedix/db/schema/tedis";
 import { kernelWorkersAiClient } from "../rpc/routers/kernel/workers-ai-client";
-import {
-	matchesGatewayExecution,
-	mapRowToCallCost,
-} from "./gateway-cost-ingestion";
+import { matchesGatewayExecution } from "./gateway-execution-match";
+import { mapRowToCallCost } from "./gateway-provider-call-cost";
 import { settleUnbilledGatewayCosts } from "./billing-metering";
 
 const mocks = vi.hoisted(() => ({

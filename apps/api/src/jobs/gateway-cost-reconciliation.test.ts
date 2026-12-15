@@ -1,6 +1,6 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { AiGatewayLogRow } from "./gateway-cost-ingestion";
+import { AiGatewayLogRow } from "./gateway-log-client";
 import {
 	buildReconciliationRows,
 	reconcileGatewayCostDay,

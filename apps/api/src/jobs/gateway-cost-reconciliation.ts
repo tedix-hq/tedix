@@ -16,7 +16,7 @@ import type {
 import type { BillingSettlementBindings } from "../lib/billing-settlement-mode";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import { hasMaterialGatewayDrift } from "../lib/gateway-reconciliation-threshold";
-import type { AiGatewayLogRow } from "./gateway-cost-ingestion";
+import { AiGatewayLogRow } from "./gateway-log-client";
 
 export type GatewayReconciliationEnv = BillingSettlementBindings &
 	FleetAuthorityEnv & {

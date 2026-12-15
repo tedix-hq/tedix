@@ -7,15 +7,14 @@ import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { AiGatewayLogRow } from "./gateway-log-client";
+import { demoteUnknownAttribution } from "./gateway-cost-attribution";
+import { ingestGatewayLogCosts } from "./gateway-cost-ingestion";
+import { mapRowToCallCost, pricingUsage } from "./gateway-provider-call-cost";
 import {
-	type AiGatewayLogRow,
-	demoteUnknownAttribution,
-	ingestGatewayLogCosts,
-	mapRowToCallCost,
 	matchesGatewayExecution,
 	matchesAuthenticatedGatewayExecution,
-	pricingUsage,
-} from "./gateway-cost-ingestion";
+} from "./gateway-execution-match";
 
 const insertCallCosts = vi.hoisted(() => vi.fn());
 const getExistingGatewayLogIds = vi.hoisted(() => vi.fn());

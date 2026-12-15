@@ -17,7 +17,7 @@ import {
 	getProviderExecutionsByIds,
 } from "@tedix/db/queries/provider-executions";
 import { providerExecutionAttempts } from "@tedix/db/schema/provider-executions";
-import { mapRowToCallCost } from "../../jobs/gateway-cost-ingestion";
+import { mapRowToCallCost } from "../../jobs/gateway-provider-call-cost";
 import { billingProviderCostEvidenceVersions as evidence } from "@tedix/db/schema/billing";
 import { organizations } from "@tedix/db/schema/organizations";
 import {

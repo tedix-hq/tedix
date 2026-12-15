@@ -9,10 +9,8 @@ import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy"
 import { sumProviderKeySpend } from "@tedix/db/queries/billing/provider-key-spend";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
-import {
-	mapRowToCallCost,
-	matchesGatewayExecution,
-} from "../jobs/gateway-cost-ingestion";
+import { mapRowToCallCost } from "../jobs/gateway-provider-call-cost";
+import { matchesGatewayExecution } from "../jobs/gateway-execution-match";
 import type { BaseContext } from "../rpc/orpc";
 import { runtimeEntitlementsContractRouter } from "../rpc/routers/runtime-entitlements";
 import * as encryption from "@tedix/db/utils/secrets-encryption";
