@@ -310,17 +310,31 @@ const CF_API = "https://api.cloudflare.com/client/v4";
 const CF_OBJECT_PAGE = 10_000;
 const CF_TIMEOUT_MS = 10_000;
 
-interface NamespaceCursor {
-	namespaceId: string;
-	objectCursor?: string;
-}
+const CF_NAMESPACE_PAGE_SIZE = 100;
+const CF_NAMESPACE_PAGE_LIMIT = 10;
 
-function parseNamespaceCursor(cursor?: string): NamespaceCursor | null {
-	if (!cursor) return null;
-	const [namespaceId, objectCursor] = cursor.split("|", 2);
-	return namespaceId
-		? { namespaceId, objectCursor: objectCursor || undefined }
-		: null;
+function namespacePageCount(info: unknown, page: number): number | null {
+	if (!isRecord(info) || info.page !== page) return null;
+	const totalPages = info.total_pages;
+	if (
+		typeof totalPages === "number" &&
+		Number.isSafeInteger(totalPages) &&
+		totalPages >= 0
+	)
+		return Math.max(1, totalPages);
+
+	const perPage = info.per_page ?? CF_NAMESPACE_PAGE_SIZE;
+	const totalCount = info.total_count;
+	if (
+		typeof perPage === "number" &&
+		Number.isSafeInteger(perPage) &&
+		perPage > 0 &&
+		typeof totalCount === "number" &&
+		Number.isSafeInteger(totalCount) &&
+		totalCount >= 0
+	)
+		return Math.max(1, Math.ceil(totalCount / perPage));
+	return null;
 }
 
 async function cloudflareGet(
@@ -348,93 +362,109 @@ async function runDurableObjectInventory(
 ): Promise<ProductionReportRun> {
 	const credentials = cloudflareReportCredentials(input.context.env);
 	if (!credentials) throw new Error("Cloudflare report token unavailable");
-	const namespaces: Array<{ id: string; script: string; className: string }> =
-		[];
-	for (let page = 1; page <= 10; page++) {
+	const cursor = input.cursor ?? "";
+	const pageCursor = /^page:(\d+)\|/.exec(cursor);
+	let page = Number(pageCursor?.[1] ?? 1);
+	if (!Number.isSafeInteger(page) || page < 1)
+		throw new Error("Invalid namespace page cursor");
+	const [
+		legacyNamespaceId = "",
+		legacyObjectCursor,
+		resumeNamespaceId = "",
+		resumeCursor,
+	] = cursor.slice(pageCursor?.[0].length ?? 0).split("|", pageCursor ? 4 : 2);
+	let namespaceId = resumeNamespaceId;
+	let resumeObjectCursor = resumeCursor;
+	const rows: ProductionReportRow[] = [];
+	const incomplete = (): ProductionReportRun => ({
+		rows,
+		complete: false,
+		nextCursor: `page:${page}|${legacyNamespaceId}|${legacyObjectCursor ?? ""}|${namespaceId}|${resumeObjectCursor ?? ""}`,
+		store: null,
+	});
+
+	for (let pagesRead = 0; pagesRead < CF_NAMESPACE_PAGE_LIMIT; pagesRead++) {
+		if (Date.now() + CF_TIMEOUT_MS >= input.deadline) return incomplete();
 		const json = await cloudflareGet(
 			credentials,
 			"/workers/durable_objects/namespaces",
-			{ page: String(page), per_page: "100" },
+			{ page: String(page), per_page: String(CF_NAMESPACE_PAGE_SIZE) },
 		);
-		const result = Array.isArray(json.result) ? json.result : [];
-		for (const entry of result)
-			if (isRecord(entry) && typeof entry.id === "string")
-				namespaces.push({
-					id: entry.id,
-					script: typeof entry.script === "string" ? entry.script : "",
-					className: typeof entry.class === "string" ? entry.class : "",
-				});
-		if (result.length < 100) break;
-	}
-	namespaces.sort((a, b) => a.id.localeCompare(b.id));
-	const resume = parseNamespaceCursor(input.cursor);
-	const start = resume
-		? namespaces.findIndex((namespace) => namespace.id >= resume.namespaceId)
-		: 0;
-	const rows: ProductionReportRow[] = [];
-	let nextCursor: string | null = null;
-	for (
-		let index = start < 0 ? namespaces.length : start;
-		index < namespaces.length;
-		index++
-	) {
-		const namespace = namespaces[index]!;
-		let objectCursor =
-			resume && namespace.id === resume.namespaceId
-				? resume.objectCursor
-				: undefined;
-		let objects = 0;
-		let withStorage = 0;
-		let finished = false;
-		while (Date.now() + CF_TIMEOUT_MS < input.deadline) {
-			const json = await cloudflareGet(
-				credentials,
-				`/workers/durable_objects/namespaces/${encodeURIComponent(namespace.id)}/objects`,
-				{
-					limit: String(CF_OBJECT_PAGE),
-					...(objectCursor ? { cursor: objectCursor } : {}),
-				},
-			);
-			const result = Array.isArray(json.result) ? json.result : [];
-			objects += result.length;
-			withStorage += result.filter(
-				(entry) => isRecord(entry) && entry.hasStoredData === true,
-			).length;
-			const info = isRecord(json.result_info) ? json.result_info : null;
-			objectCursor =
-				typeof info?.cursor === "string" && info.cursor
-					? info.cursor
-					: undefined;
-			if (!objectCursor || result.length === 0) {
-				finished = true;
-				break;
+		const pageCount = namespacePageCount(json.result_info, page);
+		if (pageCount === null || page > pageCount || !Array.isArray(json.result))
+			return incomplete();
+
+		// Older cursors mark a position in the first ten pages sorted together by id.
+		const legacyFloor =
+			page <= CF_NAMESPACE_PAGE_LIMIT ? legacyNamespaceId : "";
+		const namespaces = json.result
+			.filter(
+				(entry): entry is Record<string, unknown> & { id: string } =>
+					isRecord(entry) && typeof entry.id === "string",
+			)
+			.filter((entry) => entry.id >= legacyFloor && entry.id >= namespaceId)
+			.sort((a, b) => a.id.localeCompare(b.id));
+		for (const namespace of namespaces) {
+			if (rows.length >= PRODUCTION_REPORT_ROW_LIMIT) {
+				namespaceId = namespace.id;
+				resumeObjectCursor = undefined;
+				return incomplete();
+			}
+			const previousObjectCursor =
+				(namespace.id === namespaceId ? resumeObjectCursor : undefined) ||
+				(namespace.id === legacyFloor ? legacyObjectCursor : undefined);
+			let objectCursor = previousObjectCursor || undefined;
+			let objects = 0;
+			let withStorage = 0;
+			let finished = false;
+			while (Date.now() + CF_TIMEOUT_MS < input.deadline) {
+				const json = await cloudflareGet(
+					credentials,
+					`/workers/durable_objects/namespaces/${encodeURIComponent(namespace.id)}/objects`,
+					{
+						limit: String(CF_OBJECT_PAGE),
+						...(objectCursor ? { cursor: objectCursor } : {}),
+					},
+				);
+				const result = Array.isArray(json.result) ? json.result : [];
+				objects += result.length;
+				withStorage += result.filter(
+					(entry) => isRecord(entry) && entry.hasStoredData === true,
+				).length;
+				const info = isRecord(json.result_info) ? json.result_info : null;
+				objectCursor =
+					typeof info?.cursor === "string" && info.cursor
+						? info.cursor
+						: undefined;
+				if (!objectCursor || result.length === 0) {
+					finished = true;
+					break;
+				}
+			}
+			rows.push({
+				namespaceId: namespace.id,
+				script: typeof namespace.script === "string" ? namespace.script : "",
+				className: typeof namespace.class === "string" ? namespace.class : "",
+				objects,
+				objectsWithStorage: withStorage,
+				partial: !finished || Boolean(previousObjectCursor),
+			});
+			if (!finished) {
+				namespaceId = namespace.id;
+				resumeObjectCursor = objectCursor;
+				return incomplete();
 			}
 		}
-		rows.push({
-			namespaceId: namespace.id,
-			script: namespace.script,
-			className: namespace.className,
-			objects,
-			objectsWithStorage: withStorage,
-			partial:
-				!finished ||
-				Boolean(
-					resume && namespace.id === resume.namespaceId && resume.objectCursor,
-				),
-		});
-		if (!finished) {
-			nextCursor = `${namespace.id}|${objectCursor ?? ""}`;
-			break;
-		}
-		if (
-			rows.length >= PRODUCTION_REPORT_ROW_LIMIT &&
-			index + 1 < namespaces.length
-		) {
-			nextCursor = namespaces[index + 1]!.id;
-			break;
-		}
+
+		if (page === pageCount)
+			return { rows, complete: true, nextCursor: null, store: null };
+
+		page++;
+		namespaceId = "";
+		resumeObjectCursor = undefined;
+		if (rows.length >= PRODUCTION_REPORT_ROW_LIMIT) break;
 	}
-	return { rows, complete: nextCursor === null, nextCursor, store: null };
+	return incomplete();
 }
 
 const RUNNERS: Record<

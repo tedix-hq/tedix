@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
+import { organizations } from "@tedix/db/schema/organizations";
 import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { workAttempts, workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -43,6 +44,12 @@ async function fixture(env: Record<string, string> = {}) {
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade);
 	const now = new Date().toISOString();
+	await db.insert(organizations).values({
+		id: ORG_ID,
+		name: "Report test organization",
+		slug: "report-test",
+		descopeTenantId: "tenant-report-test",
+	});
 	for (const id of [WORK_ID, OTHER_WORK_ID])
 		await db.insert(workItems).values({
 			admissionSpecRevision: "test",
@@ -165,6 +172,71 @@ describe("production reports", () => {
 			eligibleRows: 0,
 			oldestDay: null,
 		});
+	});
+
+	it("resumes namespace listing after the page cap and requires Cloudflare exhaustion metadata", async () => {
+		const { client } = await fixture({
+			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
+			PRODUCTION_REPORT_CF_API_TOKEN: "test-token",
+			CF_ACCOUNT_ID: "test-account",
+		});
+		const namespacePages: number[] = [];
+		let finalPageHasMetadata = false;
+		const fetch = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(async (request) => {
+				const url = new URL(String(request));
+				if (url.pathname.endsWith("/objects"))
+					return Response.json({ success: true, result: [] });
+
+				const page = Number(url.searchParams.get("page"));
+				namespacePages.push(page);
+				const result =
+					page === 1
+						? Array.from({ length: 100 }, (_, index) => ({
+								id: `first-${index}`,
+							}))
+						: [{ id: `namespace-${page}` }];
+				return Response.json({
+					success: true,
+					result,
+					result_info:
+						page < 11
+							? { page, total_pages: 11 }
+							: finalPageHasMetadata
+								? { page, per_page: 100, total_count: 1001 }
+								: { page },
+				});
+			});
+		const input = {
+			reportId: "durable_object_inventory" as const,
+			workItemId: WORK_ID,
+			attemptId: ATTEMPT_ID,
+		};
+		try {
+			const capped = await client.run(input);
+			expect(namespacePages).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+			expect(capped).toMatchObject({
+				complete: false,
+				nextCursor: expect.any(String),
+			});
+			expect(capped.rows.at(-1)?.namespaceId).toBe("namespace-10");
+
+			const cursor = capped.nextCursor!;
+			const unproven = await client.run({ ...input, cursor });
+			expect(unproven).toMatchObject({ complete: false, nextCursor: cursor });
+
+			finalPageHasMetadata = true;
+			const complete = await client.run({ ...input, cursor });
+			expect(namespacePages.slice(10)).toEqual([11, 11]);
+			expect(complete).toMatchObject({
+				complete: true,
+				nextCursor: null,
+				rows: [{ namespaceId: "namespace-11", partial: false }],
+			});
+		} finally {
+			fetch.mockRestore();
+		}
 	});
 
 	it("reads every legacy billing check without a failed statement", async () => {
