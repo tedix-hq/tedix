@@ -449,9 +449,12 @@ async function authenticateForwardedMcpUserJwt(
 		memberRole: member?.role,
 	});
 	if (!forwardedContext) {
+		// Platform scope lets the MCP edge address another organization, but a
+		// forwarded person still needs membership there. Say so plainly: agents
+		// sweeping every organization otherwise retry the whole sweep.
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Forwarded MCP user does not belong to this organization",
+			`You are not a member of organization ${targetOrg.id}. Platform scope does not grant access to an organization you do not belong to; retrying will not help. Omit organizationId to use your own organization.`,
 		);
 	}
 
