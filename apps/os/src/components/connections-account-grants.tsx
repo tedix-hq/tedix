@@ -1,5 +1,5 @@
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
-import { accountLabel as accountDisplayLabel } from "@/components/account-list";
+import { accountLabel as accountDisplayLabel } from "@/components/account-list-model";
 import { ConnectionConsumerGrantsEditor } from "@/components/connection-consumer-grants";
 import { ConnectionResourceLimitsEditor } from "@/components/connection-resource-limits";
 

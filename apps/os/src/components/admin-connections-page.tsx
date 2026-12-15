@@ -38,12 +38,12 @@ import {
 	ConnectionsViewTabs,
 	ConnectionStatusTabs,
 } from "@/components/connections-tabs";
+import { AccountList } from "@/components/account-list";
 import {
-	AccountList,
 	accountLabel as accountDisplayLabel,
 	friendlyProviderName,
 	groupAccounts,
-} from "@/components/account-list";
+} from "@/components/account-list-model";
 import { ProviderAuditPanel } from "@/components/provider-audit-panel";
 import { ConnectionAccountAccess } from "@/components/connection-account-access";
 import {

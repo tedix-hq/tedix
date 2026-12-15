@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ServiceHealth } from "@/components/account-list";
+import type { ServiceHealth } from "@/components/account-list-model";
 import { osDirectReadApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 

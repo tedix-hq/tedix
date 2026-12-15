@@ -18,7 +18,7 @@ import { Text } from "@/components/kumo/text";
 import {
 	accountLabel as accountDisplayLabel,
 	friendlyProviderName,
-} from "@/components/account-list";
+} from "@/components/account-list-model";
 import { ConnectionToolSummary } from "@/components/connection-tool-summary";
 
 export type PendingConnect = ConnectionInventoryRow & {

@@ -1,5 +1,5 @@
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
-import { accountStatus, friendlyProviderName } from "@/components/account-list";
+import { accountStatus, friendlyProviderName } from "@/components/account-list-model";
 import type { ConnectionStatusFilter } from "@/lib/admin-connections-search";
 
 export function connectionInventoryCountLabel(
