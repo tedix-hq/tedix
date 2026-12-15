@@ -17,6 +17,7 @@ import {
 	listTediRuntimeTargetsPage,
 	readLegacyAppMetadataReport,
 	readLegacyBillingRetirementReport,
+	readLegacySkillRunFallbacksReport,
 	readRetentionBacklogReport,
 } from "@tedix/db/queries/production-reports";
 import type { BaseContext } from "../rpc/context";
@@ -98,6 +99,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		title: "Legacy billing retirement evidence",
 		description:
 			"Returns aggregate billing evidence: successful non-tenant token calls ingested without a reservation or wallet hold since 2026-11-23, the unreserved queue's cursor against the ledger head, pre-cutover inference reservations and potential retries, and calls per cost basis in daily rollups.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+	},
+	legacy_skill_run_fallbacks: {
+		title: "Legacy skill run and approval fallbacks",
+		description:
+			"Across the installation: factory workflows still holding the template-v1 slot guard; skill runs fenced only by a REVOKED error marker or missing their skill revision (and how many of those are their skill's latest run); runtime submissions without a phase, and open skill-workflow submissions without a workflow epoch; harness versions without an organization; pending or approved owner tool approvals without a dispatch hash and repo commit approvals without a change fingerprint; whether the commitment-wake checkpoint row exists; and the tedi cron ledger's total and last-24-hour rows. One counting read per table.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
@@ -202,6 +212,18 @@ async function runLegacyBillingRetirement(
 	return {
 		rows: report.rows,
 		complete: report.complete,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+async function runLegacySkillRunFallbacks(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	return {
+		rows: [{ ...(await readLegacySkillRunFallbacksReport(db, input.now)) }],
+		complete: true,
 		nextCursor: null,
 		store: coreStore(db),
 	};
@@ -425,6 +447,7 @@ const RUNNERS: Record<
 	agent_scorecard_query_plan: runScorecardQueryPlan,
 	legacy_app_metadata_shapes: runLegacyAppMetadataShapes,
 	legacy_billing_retirement: runLegacyBillingRetirement,
+	legacy_skill_run_fallbacks: runLegacySkillRunFallbacks,
 };
 
 export async function runProductionReport(

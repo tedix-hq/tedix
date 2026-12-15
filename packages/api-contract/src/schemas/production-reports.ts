@@ -12,6 +12,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"agent_scorecard_query_plan",
 	"legacy_app_metadata_shapes",
 	"legacy_billing_retirement",
+	"legacy_skill_run_fallbacks",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);
