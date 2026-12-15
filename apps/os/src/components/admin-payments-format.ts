@@ -1,5 +1,11 @@
+import type { McpPaymentPolicyMode } from "@tedix/api-contract/schemas/mcp-payments";
 import { formatNumber } from "@/lib/format";
 import { formatDateTime as formatOsDateTime } from "@/lib/time";
+
+export const policyModeLabels: Record<McpPaymentPolicyMode, string> = {
+	enforce: "Blocks payments over the limit",
+	warn: "Warns only",
+};
 
 export function asText(value: unknown): string {
 	return typeof value === "string" ? value : "";

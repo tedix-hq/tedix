@@ -8,6 +8,7 @@ import { useState } from "react";
 import {
 	formatDuration,
 	formatMoney,
+	policyModeLabels,
 } from "@/components/admin-payments-format";
 import {
 	PaymentTediName,
@@ -122,7 +123,10 @@ export function BudgetPoliciesPanel({
 										label="Window"
 										value={`${formatDuration(policy.windowSeconds)}`}
 									/>
-									<PolicyStat label="Mode" value={policy.mode} />
+									<PolicyStat
+										label="Mode"
+										value={policyModeLabels[policy.mode]}
+									/>
 									<PolicyStat
 										label="Budget"
 										value={formatMoney(policy.maxAmount, policy.currency)}

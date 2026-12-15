@@ -9,6 +9,7 @@ import {
 	asText,
 	formatDuration,
 	formatMoney,
+	policyModeLabels,
 } from "@/components/admin-payments-format";
 import { PolicyStat } from "@/components/admin-payments-shared";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
@@ -210,7 +211,7 @@ function EffectivePolicyResult({
 				<Badge variant="outline">{policyScopeLabel(policy)}</Badge>
 			</div>
 			<div className="grid grid-cols-2 gap-2">
-				<PolicyStat label="Mode" value={policy.mode} />
+				<PolicyStat label="Mode" value={policyModeLabels[policy.mode]} />
 				<PolicyStat
 					label="Per payment"
 					value={
