@@ -27,57 +27,31 @@ import type {
 	ConnectionProvider,
 	ConnectionInventoryRow,
 } from "@tedix/api-contract/schemas/connections";
-import { useForm, useStore } from "@tanstack/react-form";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, Plugs } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
-import * as z from "zod";
-import { isImeComposing } from "@/lib/keyboard";
-import { FormInput } from "@/components/forms/form-input";
+import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import {
-	Collapsible,
-	CollapsibleDefaultTrigger,
-	CollapsibleDefaultContent,
-} from "@/components/kumo/collapsible";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/kumo/dialog";
-import { FormField } from "@/components/kumo/forms/form-field";
-import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SearchInput } from "@/components/kumo/search-input";
-import { SensitiveInput } from "@/components/kumo/sensitive-input";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
-
-import { KumoTabs } from "@/components/kumo/tabs";
-import { Text } from "@/components/kumo/text";
+import {
+	ConnectionsViewTabs,
+	ConnectionStatusTabs,
+} from "@/components/connections-tabs";
 import {
 	AccountList,
 	accountLabel as accountDisplayLabel,
-	accountStatus,
 	friendlyProviderName,
 	groupAccounts,
-	type ServiceHealth,
 } from "@/components/account-list";
 import { ProviderAuditPanel } from "@/components/provider-audit-panel";
-import { ConnectionResourceLimitsEditor } from "@/components/connection-resource-limits";
 import { ConnectionAccountAccess } from "@/components/connection-account-access";
-import { ConnectionConsumerGrantsEditor } from "@/components/connection-consumer-grants";
 import {
 	DisconnectConnectionDialog,
 	type DisconnectConnectionTarget,
 } from "@/components/connections-disconnect-dialog";
 import { ListEmpty, ListState } from "@/components/list-state";
-import type {
-	AdminConnectionsSearch,
-	ConnectionStatusFilter,
-} from "@/lib/admin-connections-search";
+import type { AdminConnectionsSearch } from "@/lib/admin-connections-search";
 import {
 	effectiveConnectionScope,
 	startOauthConnect,
@@ -88,51 +62,28 @@ import {
 	useDisconnectConnection,
 } from "@/lib/connections-actions";
 import { connectionAccountMode } from "@tedix/api-contract/utils/connection-account-mode";
-import { osApi, osDirectReadApi } from "@/lib/api";
 import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { NetworkBoundarySection } from "@/components/network-boundary-section";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
-import { buildConnectionsWebMcpTools } from "@/components/connections-webmcp-tools";
-import { ConnectionToolSummary } from "@/components/connection-tool-summary";
+import { useConnectionsWebMcp } from "@/components/use-connections-webmcp";
 import { AddMcpServerDialog } from "@/components/connections-add-mcp-dialog";
 import { CustomProvidersDialog } from "@/components/connections-custom-providers-dialog";
-
-function connectionInventoryCountLabel(
-	shown: number,
-	loaded: number,
-	hasMore: boolean,
-) {
-	return `${shown} of ${hasMore ? `first ${loaded}` : loaded} shown`;
-}
-
-/** Search and status tabs over exact account rows, in either owner scope. */
-function filterAccountRows(
-	rows: ConnectionInventoryRow[],
-	q: string,
-	status: ConnectionStatusFilter,
-) {
-	const query = q.trim().toLowerCase();
-	return rows.filter((row) => {
-		if (
-			query &&
-			!`${row.provider.name} ${friendlyProviderName(row.provider)} ${row.instanceLabel ?? ""}`
-				.toLowerCase()
-				.includes(query)
-		)
-			return false;
-		const kind = accountStatus(row).kind;
-		if (status === "attention") return kind === "attention";
-		if (status === "connected") return kind === "connected";
-		if (status === "not_connected") return kind === "available";
-		if (status === "used") return row.references.length > 0;
-		if (status === "unused")
-			return row.referencesComplete && row.references.length === 0;
-		return true;
-	});
-}
+import { ApiKeyConnectDialog } from "@/components/connections-api-key-dialog";
+import { RenamePersonalAccountDialog } from "@/components/connections-rename-account-dialog";
+import {
+	PendingConnectDialog,
+	type PendingConnect,
+} from "@/components/connections-pending-connect-dialog";
+import {
+	connectionInventoryCountLabel,
+	filterAccountRows,
+} from "@/components/connections-account-filters";
+import { renderAccountGrants } from "@/components/connections-account-grants";
+import { useConnectionAccountMutations } from "@/components/use-connection-account-mutations";
+import { useConnectionServiceHealth } from "@/components/use-connection-service-health";
+import { useConnectionSetupLink } from "@/components/use-connection-setup-link";
 
 export function AdminConnectionsPage({
 	search,
@@ -181,14 +132,9 @@ export function AdminConnectionsPage({
 	/** OS mounts no global toaster; action failures render as an inline alert. */
 	const [reviewedProvider, setReviewedProvider] =
 		useState<ConnectionProvider | null>(null);
-	const [pendingConnect, setPendingConnect] = useState<
-		| (ConnectionInventoryRow & {
-				requestedScopes?: string[];
-				/** Replaces a working credential, so the dialog states the consequence. */
-				reconnect?: boolean;
-		  })
-		| null
-	>(null);
+	const [pendingConnect, setPendingConnect] = useState<PendingConnect | null>(
+		null,
+	);
 	const canConfirmConnect =
 		pendingConnect?.scope === "user" &&
 		pendingConnect.provider.connectionType === "oauth"
@@ -202,70 +148,20 @@ export function AdminConnectionsPage({
 		id: string;
 		initialLabel: string;
 	} | null>(null);
-	const accountMutation = useMutation({
-		mutationFn: async (input: { id: string; label: string }) => {
-			await osApi.connections.renameConnectionInstance({
-				id: input.id,
-				label: input.label.trim(),
-				scope: scope === "organization" ? "tenant" : "user",
-			});
-		},
-		onSuccess: () => {
-			setAccountEditor(null);
-			void queryClient.invalidateQueries({
-				queryKey: osQueryKeys.connections(),
-			});
-		},
-		onError: (error) =>
-			setActionError(errorMessage(error, "Could not save personal account")),
+	const {
+		accountMutation,
+		bindMutation,
+		accessCheckMutation,
+		accountModeMutation,
+		storeApiKeyMutation,
+	} = useConnectionAccountMutations({
+		scope,
+		setActionError,
+		onAccountRenamed: () => setAccountEditor(null),
+		onApiKeySaved: () => setApiKeyFlowAppId(null),
 	});
-	const bindMutation = useMutation({
-		mutationFn: (input: {
-			appId: string;
-			providerId: string;
-			connectionInstanceId: string;
-		}) =>
-			osApi.connections.bindConnectionInstance({
-				...input,
-				scope: scope === "organization" ? "tenant" : "user",
-			}),
-		onSuccess: () => {
-			void queryClient.invalidateQueries({
-				queryKey: osQueryKeys.connections(),
-			});
-		},
-		onError: (error) =>
-			setActionError(errorMessage(error, "Could not bind personal account")),
-	});
-	const accessCheckMutation = useMutation({
-		mutationFn: (input: {
-			id: string;
-			checkEachPersonsAccess: boolean | null;
-		}) => osApi.connections.setConnectionAccessCheck(input),
-		onSuccess: () => {
-			void queryClient.invalidateQueries({
-				queryKey: osQueryKeys.connections(),
-			});
-		},
-		onError: (error) =>
-			setActionError(errorMessage(error, "Could not change the access check")),
-	});
-	const accountModeMutation = useMutation({
-		mutationFn: (input: {
-			appId: string;
-			accountMode: "single" | "multiple";
-		}) => osApi.connections.setProviderAccountMode(input),
-		onSuccess: () => {
-			void queryClient.invalidateQueries({
-				queryKey: osQueryKeys.connections(),
-			});
-		},
-		onError: (error) =>
-			setActionError(errorMessage(error, "Could not change account policy")),
-	});
-	const [serviceHealthByApp, setServiceHealthByApp] = useState<
-		Record<string, ServiceHealth | undefined>
-	>({});
+	const { serviceHealthByApp, handleCheckService } =
+		useConnectionServiceHealth();
 
 	// ---------------------------------------------------------------------------
 	// One list for both owners: filter exact rows, then group by provider.
@@ -290,70 +186,13 @@ export function AdminConnectionsPage({
 	// ---------------------------------------------------------------------------
 	// Review a setup deep link before opening consent or replacing a credential.
 	// ---------------------------------------------------------------------------
-	const autoConnectTriggered = useRef<string | null>(null);
-	useEffect(() => {
-		if (!autoConnectAppId) return;
-		const key = `${autoConnectAppId}:${search.connectionInstanceId ?? ""}:${search.capability ?? ""}:${search.scopes ?? ""}`;
-		if (autoConnectTriggered.current === key) return;
-		const target = inventory.find(
-			(row) =>
-				row.provider.appId === autoConnectAppId &&
-				row.connectionInstanceId === search.connectionInstanceId,
-		);
-		if (!target) return;
-		const capability = target.capabilities?.find(
-			(item) => item.id === search.capability,
-		);
-		if (
-			search.capability &&
-			(!capability ||
-				capability.state === "connected" ||
-				capability.state === "not_supported")
-		)
-			return;
-		const requiredScopes =
-			capability?.requiredScopes ??
-			search.scopes
-				?.split(",")
-				.map((item) => item.trim())
-				.filter(Boolean) ??
-			[];
-		if (
-			!search.capability &&
-			target.connection?.status === "connected" &&
-			requiredScopes.every((item) => target.connection?.scopes.includes(item))
-		)
-			return;
-		autoConnectTriggered.current = key;
-		if (
-			requiredScopes.length > 100 ||
-			requiredScopes.some((item) => item.length > 500)
-		) {
-			setActionError(
-				"The setup link contains too many or invalid permissions. Open the connection and reconnect from its capability list.",
-			);
-			return;
-		}
-		setReviewedProvider(target.provider);
-		setPendingConnect({
-			...target,
-			reconnect: target.accountState === "expired",
-			requestedScopes: requiredScopes.length
-				? [
-						...new Set([
-							...(target.connection?.scopes ?? []),
-							...requiredScopes,
-						]),
-					]
-				: undefined,
-		});
-	}, [
-		autoConnectAppId,
+	useConnectionSetupLink({
+		search,
 		inventory,
-		search.connectionInstanceId,
-		search.capability,
-		search.scopes,
-	]);
+		setActionError,
+		setReviewedProvider,
+		setPendingConnect,
+	});
 
 	// ---------------------------------------------------------------------------
 	// Mutations
@@ -374,25 +213,6 @@ export function AdminConnectionsPage({
 			);
 		}
 	}, [disconnectMutation.isError, disconnectMutation.error]);
-
-	const storeApiKeyMutation = useMutation({
-		mutationFn: (input: {
-			providerId: string;
-			apiKey?: string;
-			credentialFields?: Record<string, string>;
-			tokenScope: "tenant" | "user";
-		}) => osApi.connections.storeApiKey(input),
-		onSuccess: () => {
-			setApiKeyFlowAppId(null);
-			setActionError(null);
-			void queryClient.invalidateQueries({
-				queryKey: osQueryKeys.connections(),
-			});
-		},
-		onError: (error) => {
-			setActionError(errorMessage(error, "Failed to save credential"));
-		},
-	});
 
 	// ---------------------------------------------------------------------------
 	// Connect handler
@@ -472,102 +292,37 @@ export function AdminConnectionsPage({
 			});
 	};
 
-	const handleCheckService = async (appSlugs: string[]) => {
-		setServiceHealthByApp((current) => ({
-			...current,
-			...Object.fromEntries(
-				appSlugs.map((appSlug) => [
-					appSlug,
-					{
-						status: "checking",
-						detail: "",
-						appSlug,
-						toolCount: null,
-					} satisfies ServiceHealth,
-				]),
-			),
-		}));
-		await Promise.all(
-			appSlugs.map(async (appSlug) => {
-				let health: ServiceHealth;
-				try {
-					const result = await osDirectReadApi.mcpHealth.run({
-						appSlug,
-						authStrategy: "auto",
-						tasksExtension: "ignore",
-					});
-					health = {
-						status: result.allPassed ? "healthy" : "unhealthy",
-						detail: result.allPassed
-							? `${result.passCount} protocol checks passed.`
-							: `${result.failCount} of ${result.passCount + result.failCount} protocol checks failed.`,
-						appSlug,
-						toolCount: result.toolCount,
-					};
-				} catch (error) {
-					health = {
-						status: "error",
-						detail: errorMessage(error, "The app service check could not run."),
-						appSlug,
-						toolCount: null,
-					};
-				}
-				setServiceHealthByApp((current) => ({
-					...current,
-					[appSlug]: { ...health, checkedAt: new Date().toISOString() },
-				}));
-			}),
-		);
-	};
-
 	const apiKeyFlowProvider = apiKeyFlowAppId
 		? (providers.find((p) => p.appId === apiKeyFlowAppId) ??
 			(reviewedProvider?.appId === apiKeyFlowAppId ? reviewedProvider : null))
 		: null;
 
-	const webMcpContext = useRef({
-		openReview: (
-			_action: "connect" | "disconnect",
-			_row: ConnectionInventoryRow,
-		): boolean => false,
+	useConnectionsWebMcp(scope, (action, row) => {
+		if (
+			pendingConnect ||
+			disconnectTarget ||
+			apiKeyFlowAppId ||
+			connectingAppId ||
+			disconnectMutation.isPending
+		)
+			return false;
+		const permitted =
+			row.scope === "user" && row.provider.connectionType === "oauth"
+				? canManagePersonalOauthConnections
+				: canManageConnections;
+		if (!permitted) return false;
+		if (action === "connect") {
+			setReviewedProvider(row.provider);
+			setPendingConnect(row);
+		} else
+			setDisconnectTarget({
+				appId: row.provider.appId,
+				providerName: row.provider.name,
+				tokenScope: row.scope,
+				connectionInstanceId: row.connectionInstanceId,
+			});
+		return true;
 	});
-	webMcpContext.current = {
-		openReview: (action, row) => {
-			if (
-				pendingConnect ||
-				disconnectTarget ||
-				apiKeyFlowAppId ||
-				connectingAppId ||
-				disconnectMutation.isPending
-			)
-				return false;
-			const permitted =
-				row.scope === "user" && row.provider.connectionType === "oauth"
-					? canManagePersonalOauthConnections
-					: canManageConnections;
-			if (!permitted) return false;
-			if (action === "connect") {
-				setReviewedProvider(row.provider);
-				setPendingConnect(row);
-			} else
-				setDisconnectTarget({
-					appId: row.provider.appId,
-					providerName: row.provider.name,
-					tokenScope: row.scope,
-					connectionInstanceId: row.connectionInstanceId,
-				});
-			return true;
-		},
-	};
-	useWebMcpTools(
-		"connections",
-		() =>
-			buildConnectionsWebMcpTools({
-				scope,
-				prepare: (action, row) => webMcpContext.current.openReview(action, row),
-			}),
-		[scope],
-	);
 
 	// ---------------------------------------------------------------------------
 	// Render
@@ -658,26 +413,9 @@ export function AdminConnectionsPage({
 				<ProviderAuditPanel />
 			) : null}
 			{scope === "organization" && canManageConnections ? (
-				<KumoTabs
-					className="min-w-0"
-					value={search.view ?? "accounts"}
-					onValueChange={(value) =>
-						onSearchChange({ view: value as AdminConnectionsSearch["view"] })
-					}
-					aria-label="Connections view"
-					size="sm"
-					tabs={[
-						{
-							value: "accounts",
-							label: "Accounts",
-							className: "type-tedix-control",
-						},
-						{
-							value: "access",
-							label: "Account access",
-							className: "type-tedix-control",
-						},
-					]}
+				<ConnectionsViewTabs
+					value={search.view}
+					onChange={(view) => onSearchChange({ view })}
 				/>
 			) : null}
 			{search.view === "access" &&
@@ -710,38 +448,9 @@ export function AdminConnectionsPage({
 					<ListLayout
 						aria-label="Account list"
 						filters={
-							<KumoTabs
-								className="min-w-0"
+							<ConnectionStatusTabs
 								value={statusFilter}
-								onValueChange={(value) =>
-									onSearchChange({
-										status: value as ConnectionStatusFilter,
-									})
-								}
-								aria-label="Account status"
-								size="sm"
-								tabs={[
-									{
-										value: "all",
-										label: "All",
-										className: "type-tedix-control",
-									},
-									{
-										value: "attention",
-										label: "Needs attention",
-										className: "type-tedix-control",
-									},
-									{
-										value: "used",
-										label: "In use",
-										className: "type-tedix-control",
-									},
-									{
-										value: "unused",
-										label: "Unused",
-										className: "type-tedix-control",
-									},
-								]}
+								onChange={(status) => onSearchChange({ status })}
 							/>
 						}
 						toolbar={
@@ -853,33 +562,11 @@ export function AdminConnectionsPage({
 								});
 							}}
 							isSettingAccessCheck={accessCheckMutation.isPending}
-							renderConsumerGrants={
-								scope === "organization"
-									? (row) => (
-											<div className="grid gap-4">
-												<ConnectionConsumerGrantsEditor
-													providerId={row.provider.appId}
-													connectionInstanceId={row.connectionInstanceId}
-													accountLabel={accountDisplayLabel(row)}
-													canManage={canManageConnections}
-												/>
-												<ConnectionResourceLimitsEditor
-													row={row}
-													canManage={canManageConnections}
-												/>
-											</div>
-										)
-									: (row) =>
-											row.scope === "user" ? (
-												<ConnectionConsumerGrantsEditor
-													scope="user"
-													providerId={row.provider.appId}
-													connectionInstanceId={row.connectionInstanceId}
-													accountLabel={accountDisplayLabel(row)}
-													canManage={canManagePersonalOauthConnections}
-												/>
-											) : null
-							}
+							renderConsumerGrants={renderAccountGrants({
+								scope,
+								canManageConnections,
+								canManagePersonalOauthConnections,
+							})}
 							serviceHealth={serviceHealthByApp}
 							onCheckService={handleCheckService}
 						/>
@@ -887,89 +574,21 @@ export function AdminConnectionsPage({
 				</ListState>
 			)}
 
-			<Dialog
-				open={pendingConnect !== null}
-				onOpenChange={(open) => {
-					if (!open) setPendingConnect(null);
+			<PendingConnectDialog
+				pendingConnect={pendingConnect}
+				canConfirmConnect={canConfirmConnect}
+				onCancel={() => setPendingConnect(null)}
+				onContinue={(target) => {
+					setPendingConnect(null);
+					handleConnect(
+						target.provider.appId,
+						target.provider.connectionType,
+						target.scope,
+						target.connectionInstanceId,
+						target.requestedScopes,
+					);
 				}}
-			>
-				<DialogContent>
-					<DialogHeader>
-						<DialogTitle>
-							{pendingConnect?.reconnect ? "Reconnect" : "Connect"}{" "}
-							{pendingConnect
-								? friendlyProviderName(pendingConnect.provider)
-								: null}
-							{pendingConnect?.reconnect ? "?" : null}
-						</DialogTitle>
-						<DialogDescription>
-							{pendingConnect?.scope === "tenant"
-								? "Apps in this organization will use this account."
-								: "Only you will be able to use this account."}{" "}
-							{pendingConnect?.reconnect
-								? pendingConnect.provider.connectionType === "api_key"
-									? "You will enter a new key. It replaces the current key right away, and every app that uses it switches to the new key."
-									: pendingConnect.connectionInstanceId
-										? `Sign in with the original account for ${accountDisplayLabel(pendingConnect)}. This replaces the current sign-in.`
-										: "You will sign in again. The new sign-in replaces the current one right away. If you sign in as a different account, apps use that account from then on."
-								: null}{" "}
-							{pendingConnect?.provider.connectionType === "api_key"
-								? "Nothing changes until you save the key."
-								: "Nothing changes until you finish with the provider."}
-						</DialogDescription>
-					</DialogHeader>
-					{pendingConnect && (
-						<ConnectionToolSummary
-							providerName={friendlyProviderName(pendingConnect.provider)}
-							capabilities={pendingConnect.toolCapabilities}
-							safetyNote
-						/>
-					)}
-					{pendingConnect?.requestedScopes?.length ? (
-						<Collapsible>
-							<CollapsibleDefaultTrigger className="w-fit">
-								Details
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent>
-								<Text role="label" tone="secondary" className="pt-2">
-									OAuth scopes: {pendingConnect.requestedScopes.join(", ")}
-								</Text>
-							</CollapsibleDefaultContent>
-						</Collapsible>
-					) : null}
-					{!canConfirmConnect && (
-						<Alert>
-							<AlertTitle>Setup requires permission</AlertTitle>
-							<AlertDescription>
-								Ask an organization admin to manage this connection or grant you
-								access. Your connection has not changed.
-							</AlertDescription>
-						</Alert>
-					)}
-					<DialogFooter>
-						<Button variant="outline" onClick={() => setPendingConnect(null)}>
-							Cancel
-						</Button>
-						<Button
-							disabled={!canConfirmConnect}
-							onClick={() => {
-								const target = pendingConnect;
-								if (!target) return;
-								setPendingConnect(null);
-								handleConnect(
-									target.provider.appId,
-									target.provider.connectionType,
-									target.scope,
-									target.connectionInstanceId,
-									target.requestedScopes,
-								);
-							}}
-						>
-							Continue
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			/>
 			{apiKeyFlowAppId ? (
 				<ApiKeyConnectDialog
 					key={apiKeyFlowAppId}
@@ -1011,263 +630,5 @@ export function AdminConnectionsPage({
 				}}
 			/>
 		</PageShell>
-	);
-}
-
-const RenameAccountSchema = z.object({
-	label: z.string().trim().min(1, "Enter an account label").max(100),
-});
-
-function RenamePersonalAccountDialog({
-	initialLabel,
-	isPending,
-	onCancel,
-	onSave,
-}: {
-	initialLabel: string;
-	isPending: boolean;
-	onCancel: () => void;
-	onSave: (label: string) => void;
-}) {
-	const form = useZodForm({
-		schema: RenameAccountSchema,
-		defaultValues: { label: initialLabel },
-		validateOn: "submit",
-		onSubmit: ({ value }) => {
-			if (!isPending) onSave(value.label);
-		},
-	});
-	const label = useStore(form.store, (state) => state.values.label);
-
-	return (
-		<Dialog
-			open
-			onOpenChange={(open) => {
-				if (!open) onCancel();
-			}}
-		>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>Rename personal account</DialogTitle>
-					<DialogDescription>
-						Use a label such as Work or Personal. Renaming does not change the
-						signed-in account or share it with your organization.
-					</DialogDescription>
-				</DialogHeader>
-				<form
-					className="space-y-4"
-					onSubmit={(event) => {
-						event.preventDefault();
-						void form.handleSubmit();
-					}}
-				>
-					<FormField form={form} name="label" label="Account label">
-						{(field, meta) => (
-							<FormInput
-								field={field}
-								{...meta}
-								maxLength={100}
-								autoFocus
-								onKeyDown={(event) => {
-									if (event.key === "Enter" && isImeComposing(event)) {
-										event.preventDefault();
-									}
-								}}
-							/>
-						)}
-					</FormField>
-					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							onClick={onCancel}
-							disabled={isPending}
-						>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={!label.trim() || isPending}>
-							Save account
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-function ApiKeyConnectDialog({
-	provider,
-	isPending,
-	onCancel,
-	onSave,
-}: {
-	provider: ConnectionProvider | null;
-	isPending: boolean;
-	onCancel: () => void;
-	onSave: (
-		payload: { apiKey: string } | { credentialFields: Record<string, string> },
-	) => void;
-}) {
-	const inputFields = provider?.credentialProfile?.inputFields ?? [];
-	const hasStructuredFields = inputFields.length > 0;
-	const form = useForm({
-		defaultValues: {
-			apiKey: "",
-			values: inputFields.map((field) => field.defaultValue ?? ""),
-		},
-		onSubmit: ({ value }) => {
-			if (isPending) return;
-			if (hasStructuredFields) {
-				const ready = inputFields.every(
-					(field, index) =>
-						field.required === false || Boolean(value.values[index]?.trim()),
-				);
-				if (!ready) return;
-				onSave({
-					credentialFields: Object.fromEntries(
-						inputFields.map((field, index) => [
-							field.name,
-							value.values[index] ?? "",
-						]),
-					),
-				});
-				return;
-			}
-			const trimmed = value.apiKey.trim();
-			if (!trimmed) return;
-			onSave({ apiKey: trimmed });
-		},
-	});
-	const values = useStore(form.store, (state) => state.values);
-	const hasCredential = hasStructuredFields
-		? inputFields.every(
-				(field, index) =>
-					field.required === false || Boolean(values.values[index]?.trim()),
-			)
-		: Boolean(values.apiKey.trim());
-
-	return (
-		<Dialog
-			open
-			onOpenChange={(open) => {
-				if (!open) onCancel();
-			}}
-		>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>{`Connect ${provider?.name ?? "Service"}`}</DialogTitle>
-					<DialogDescription>
-						The key is encrypted and stored for the selected credential scope.
-					</DialogDescription>
-				</DialogHeader>
-
-				<form
-					className="space-y-4"
-					onSubmit={(event) => {
-						event.preventDefault();
-						void form.handleSubmit();
-					}}
-				>
-					<div className="space-y-4">
-						{hasStructuredFields ? (
-							inputFields.map((inputField, index) => (
-								<FormField
-									key={inputField.name}
-									form={form}
-									name={`values[${index}]`}
-									label={inputField.label}
-									description={inputField.helpText}
-									optional={inputField.required === false}
-								>
-									{(field, meta) =>
-										inputField.type === "text" ? (
-											<FormInput
-												field={field}
-												{...meta}
-												type="text"
-												placeholder={inputField.placeholder}
-												onKeyDown={(event) => {
-													if (event.key === "Enter" && isImeComposing(event)) {
-														event.preventDefault();
-													}
-												}}
-												autoComplete="off"
-												autoFocus={index === 0}
-											/>
-										) : (
-											<SensitiveInput
-												id={meta.id}
-												aria-labelledby={`${meta.id}-label`}
-												aria-invalid={meta.invalid || undefined}
-												aria-describedby={meta.descriptionId}
-												aria-errormessage={meta.errorId}
-												placeholder={inputField.placeholder}
-												value={(field.state.value ?? "") as string}
-												onValueChange={field.handleChange}
-												onKeyDown={(event) => {
-													if (event.key === "Enter" && !isImeComposing(event)) {
-														event.preventDefault();
-														void form.handleSubmit();
-													}
-												}}
-												autoComplete="off"
-												autoFocus={index === 0}
-											/>
-										)
-									}
-								</FormField>
-							))
-						) : (
-							<FormField
-								form={form}
-								name="apiKey"
-								label="API key"
-								description={
-									provider?.credentialProfile?.helpText ??
-									"To use multiple project keys, create a separate connection for each project."
-								}
-							>
-								{(field, meta) => (
-									<SensitiveInput
-										id={meta.id}
-										aria-labelledby={`${meta.id}-label`}
-										aria-invalid={meta.invalid || undefined}
-										aria-describedby={meta.descriptionId}
-										aria-errormessage={meta.errorId}
-										placeholder="Enter your API key..."
-										value={(field.state.value ?? "") as string}
-										onValueChange={field.handleChange}
-										onKeyDown={(event) => {
-											if (event.key === "Enter" && !isImeComposing(event)) {
-												event.preventDefault();
-												void form.handleSubmit();
-											}
-										}}
-										autoComplete="off"
-										autoFocus
-									/>
-								)}
-							</FormField>
-						)}
-						{hasStructuredFields ? (
-							<Text role="body" tone="secondary">
-								{provider?.credentialProfile?.helpText ??
-									"To use multiple project keys, create a separate connection for each project."}
-							</Text>
-						) : null}
-					</div>
-					<DialogFooter>
-						<Button
-							type="submit"
-							className="w-full sm:w-auto"
-							loading={isPending}
-							disabled={isPending || !hasCredential}
-						>
-							Save key
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
 	);
 }
