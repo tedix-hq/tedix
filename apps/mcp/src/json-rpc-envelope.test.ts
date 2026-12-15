@@ -1,0 +1,21 @@
+import { expect, it } from "vite-plus/test";
+import {
+	jsonRpcEnvelopeErrorResponse,
+	jsonRpcEnvelopeResponse,
+} from "./json-rpc-envelope";
+
+it("echoes only string or number ids in fast-path responses", async () => {
+	const ids = [{ a: 1 }, true, "x", 7, undefined];
+	const expected = [null, null, "x", 7, null];
+	for (const [index, id] of ids.entries()) {
+		const envelope = { body: { id } };
+		const error = await jsonRpcEnvelopeErrorResponse(
+			envelope,
+			-32_600,
+			"bad",
+		).json();
+		const success = await jsonRpcEnvelopeResponse(envelope, {}).json();
+		expect(error).toMatchObject({ id: expected[index] });
+		expect(success).toMatchObject({ id: expected[index] });
+	}
+});

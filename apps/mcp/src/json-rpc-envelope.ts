@@ -23,6 +23,12 @@ export interface JsonRpcEnvelope {
 
 type JsonRpcEnvelopeRead = JsonRpcEnvelope | { error: Response } | null;
 
+/** JSON-RPC 2.0 responses may only echo a string or number id. */
+function responseId(body: Record<string, unknown>): string | number | null {
+	const id = body.id;
+	return typeof id === "string" || typeof id === "number" ? id : null;
+}
+
 export function jsonRpcEnvelopeResponse(
 	envelope: JsonRpcEnvelope,
 	result: Record<string, unknown>,
@@ -30,7 +36,7 @@ export function jsonRpcEnvelopeResponse(
 ): Response {
 	const payload = {
 		jsonrpc: "2.0",
-		id: envelope.body.id ?? null,
+		id: responseId(envelope.body),
 		result,
 	};
 	const headers = new Headers(init?.headers);
@@ -120,7 +126,7 @@ export function jsonRpcEnvelopeErrorResponse(
 ): Response {
 	const payload = {
 		jsonrpc: "2.0",
-		id: envelope.body.id ?? null,
+		id: responseId(envelope.body),
 		error: { code, message, ...(data ? { data } : {}) },
 	};
 	return new Response(JSON.stringify(payload), {
@@ -136,14 +142,10 @@ export async function unsupportedProtocolVersionResponse(
 ): Promise<Response> {
 	const envelope = await readJsonRpcEnvelope(request);
 	if (envelope && "error" in envelope) return envelope.error;
-	const requestId = envelope?.body.id;
 	return new Response(
 		JSON.stringify({
 			jsonrpc: "2.0",
-			id:
-				typeof requestId === "string" || typeof requestId === "number"
-					? requestId
-					: null,
+			id: envelope ? responseId(envelope.body) : null,
 			error: {
 				code: -32_022,
 				message: "Unsupported MCP protocol version",
