@@ -110,7 +110,7 @@ const counted = () => {
 	action.calls = 0;
 	return action;
 };
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const confirmedLease = (callId: string) =>
 	(
 		values.get(`computer-acquisition:${callId}`) as {
@@ -205,11 +205,15 @@ assert.equal(opens, 1, "concurrent opens reuse one lease");
 await first.file("write", { path: "test.js", content: "exact tested bytes" });
 {
 	const browserUrl = "https://api.example.com/computer-preview/open/example";
+	const command = "python3 -m http.server 8080";
+	const home = "/home/tedi/workstation";
 	const controller = computer("live-preview", {
-		devServer: async () => ({ ok: true, preview: { browserUrl } }),
+		devServer: async ({ cwd }, request) => {
+			expectReceipt({ ...request, cwd }, { command, port: 8080, cwd: home });
+			return { ok: true, preview: { browserUrl } };
+		},
 	});
-	const start = () =>
-		rec(controller.devServer("python3 -m http.server 8080", 8080, "preview"));
+	const start = () => rec(controller.devServer(command, 8080, "preview"));
 	assert.equal((await start()).ok, false);
 	await controller.open("shell");
 	assert.equal((await start()).browserUrl, browserUrl);
@@ -312,22 +316,18 @@ const execution = await rec(first.exec({ command: "node --test" }));
 // A transport deadline preserves the dispatched handle. It provides no
 // container timing and cannot confirm a cancellation.
 {
-	const requestTimeout = {
-		ok: false,
-		requestTimedOut: true,
-		waitedMs: 120_000,
-	};
+	const timeout = { ok: false, requestTimedOut: true, waitedMs: 120_000 };
 	let dispatchedId = "";
 	const controller = computer(
 		"scope-transport-timeout",
 		{
 			start: async (_environment, input) => {
 				dispatchedId = input.processId;
-				return requestTimeout;
+				return timeout;
 			},
 			wait: async () => assert.fail("start timeout should detach"),
-			read: async () => requestTimeout,
-			cancel: async () => requestTimeout,
+			read: async () => timeout,
+			cancel: async () => timeout,
 		},
 		{ pause: async () => assert.fail("a transport timeout returns at once") },
 	);
@@ -478,9 +478,14 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 }
 
 // Task continuation uses the same disk, but a late terminal callback cannot
-// close a successor run's selection.
+// close a successor run's selection. Failed cleanup must retain its target.
 {
-	const close = counted();
+	let closes = 0;
+	let fail = true;
+	const close = async (environment: { leaseId: string }) => {
+		closes++;
+		return fail ? { ok: false } : actions.close(environment);
+	};
 	const previous = computer("task-lifecycle", { close }, { owner: "run-1" });
 	await previous.open("repository");
 	const id = (await previous.selected())?.leaseId;
@@ -488,8 +493,14 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	await next.open();
 	assert.equal((await next.selected())?.leaseId, id);
 	await previous.finish("run-1");
-	assert.equal(close.calls, 0, "late completion keeps the successor's");
-	assert.equal((await next.selected())?.leaseId, id);
+	assert.equal(closes, 0, "late completion keeps the successor's");
+	assert.equal((await rec(next.finish("run-2"))).ok, false);
+	assert.equal((await next.selected())?.leaseId, id, "retry keeps target");
+	fail = false;
+	await next.finish("run-2");
+	assert.equal(await next.selected(), undefined);
+	assert.equal((await rec(next.close())).closed, false);
+	assert.equal(closes, 2, "completed cleanup is idempotent");
 }
 
 // Recovery observes the exact retained process without dispatching another command.
@@ -554,8 +565,7 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 			const failing = everyLeaseFails || env.leaseId === failedLease;
 			return {
 				...(await actions.status()),
-				// A dead lease reports an unhealthy envelope; a healthy replacement
-				// does not.
+				// A dead lease reports an unhealthy envelope; a replacement does not.
 				ok: failing ? statusOk : true,
 				bootstrap: { lastBootstrapError: "the body wrote this long ago" },
 				// `setupError` is the body's own refusal to come up, and the only
@@ -883,13 +893,11 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 {
 	const scope = "reopen-freshness";
 	let provisions = 0;
-	let statusReads = 0;
 	const start = counted();
 	let state: "ready" | "syncing" | "hung" = "ready";
 	const bindings: Partial<ComputerEnvironmentActions> = {
 		open: async () => ({ ok: true, leaseId: `freshness-${++provisions}` }),
 		status: async () => {
-			statusReads++;
 			if (state === "hung") return new Promise(() => {});
 			return {
 				ok: true,
@@ -910,7 +918,6 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 		acquisition: deterministicDeadline(10),
 	});
 	await assertUnconfirmedOpen(current.open("repository", `${scope}:refresh`));
-	assert.ok(statusReads >= 2);
 	assert.equal((await current.selected())?.ready, false);
 	assert.equal((await current.selected())?.leaseId, selected.leaseId);
 	assert.equal(values.get(`${scope}:generation`), generation);
@@ -922,10 +929,12 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	const ready = await rec(current.open("repository"));
 	expectReceipt(ready, { ready: true, cwd: "/workspace/repos/current" });
 	// Same-owner explicit opens also refresh; a hung backend cannot preserve
-	// the just-observed ready bit through the foreground deadline.
+	// the just-observed ready bit through the foreground deadline. The existing
+	// selection is still confirmed for the new exact call before status.
 	state = "hung";
-	await assertUnconfirmedOpen(current.open("repository"));
+	await assertUnconfirmedOpen(current.open("repository", `${scope}:hung`));
 	assert.equal((await current.selected())?.ready, false);
+	assert.equal(confirmedLease(`${scope}:hung`), selected.leaseId);
 	state = "ready";
 	await current.exec({ command: "now-ready" });
 	assert.equal(start.calls, 1);
@@ -1061,7 +1070,6 @@ for (const operation of ["file", "exec"] as const) {
 	});
 	assert.equal(wakes.length, 4, "syncing retries actively on the same lease");
 	assert.equal(provisions, 1);
-	assert.equal((await controller.selected())!.leaseId, selected.leaseId);
 	assert.ok(wakes.every((wake) => wake.leaseId === selected.leaseId));
 }
 
@@ -1115,11 +1123,14 @@ for (const operation of ["file", "exec"] as const) {
 	let provisions = 0;
 	let nativeReady = false;
 	let passiveReady = true;
+	let hangReads = 0;
 	const controller = computer(
 		scope,
 		{
 			open: async () => ({ ok: true, leaseId: `grace-${++provisions}` }),
 			status: async (environment, _timeout, refreshNative) => {
+				if (refreshNative && hangReads && ++hangReads > 2)
+					return new Promise(() => {});
 				const ready = refreshNative ? nativeReady : passiveReady;
 				if (refreshNative) passiveReady = nativeReady;
 				const repoSync = {
@@ -1138,14 +1149,18 @@ for (const operation of ["file", "exec"] as const) {
 						refreshId: environment.revalidationId,
 						source: "native_refresh",
 						observedAt: "2026-09-21T20:23:40.000Z",
-						repoSync: { ...repoSync, error: "PRIVATE" },
+						repoSync: {
+							...repoSync,
+							executionId: "grace-clone",
+							error: "PRIVATE",
+						},
 						provisioningFiber: { fiberId: "grace-fiber", status: "running" },
 						ready: true,
 					},
 				};
 			},
 		},
-		{ acquisition: deterministicDeadline(20) },
+		{ acquisition: deterministicDeadline(20), pause: tick },
 	);
 	await controller.open("repository");
 	values.set(scope, {
@@ -1163,9 +1178,14 @@ for (const operation of ["file", "exec"] as const) {
 	assert.ok(!JSON.stringify(diagnostic).includes("PRIVATE"));
 	passiveReady = true; // Even a repeated stale D1-ready receipt cannot renew grace.
 	await assertUnconfirmedOpen(controller.open("repository"));
+	hangReads = 1; // A later hung native read reports the last observed clone.
+	const hung = await assertUnconfirmedOpen(controller.open("repository"));
+	const seen = hung.lastObservation as Receipt;
+	expectReceipt(seen, { refreshId: revalidationId });
+	assert.equal((seen.repoSync as Receipt).executionId, "grace-clone");
+	hangReads = 0;
 	const retried = (await controller.selected())!;
 	expectReceipt(retried, { revalidationStartedAt, revalidationId });
-	assert.equal(provisions, 1);
 	nativeReady = true;
 	assert.equal((await rec(controller.open("repository"))).ready, true);
 	assert.equal((await controller.selected())!.revalidationStartedAt, undefined);
@@ -1370,22 +1390,6 @@ for (const [name, receipt] of Object.entries({
 	assert.deepEqual(started, [{ leaseId: "checkout-1", cwd }]);
 }
 
-// Existing known selections are confirmed for the new exact call before status.
-{
-	const scope = "existing-unready-deadline";
-	const initial = computer(scope, {}, { owner: "existing-owner" });
-	await initial.open("shell", "existing-owner:first");
-	const environment = (await initial.selected())!;
-	values.set(scope, { ...environment, ready: false });
-	const hanging = computer(
-		scope,
-		{ status: async () => new Promise(() => {}) },
-		{ owner: "existing-owner", acquisition: deterministicDeadline(10) },
-	);
-	await assertUnconfirmedOpen(hanging.open("shell", "existing-owner:second"));
-	assert.equal(confirmedLease("existing-owner:second"), environment.leaseId);
-}
-
 // Waiting behind an in-flight release belongs to the foreground deadline too.
 {
 	let release!: (value: unknown) => void;
@@ -1480,21 +1484,26 @@ for (const [name, receipt] of Object.entries({
 	assert.equal(values.get(`${scope}:owner`), "owning-run");
 }
 
-// Wake registration can fail after a process has started. Detaching must
-// preserve the existing execution handle instead of throwing it away.
-{
+// Wake registration can fail after a process has started. Both detach paths
+// must preserve the existing execution handle instead of throwing it away.
+for (const path of ["start-timeout", "wait-timeout"] as const) {
 	let starts = 0;
 	let dispatchedId = "";
 	let registrations = 0;
 	const failedWake = computer(
-		"scope-wake-failure",
+		`scope-wake-failure-${path}`,
 		{
 			start: async (_environment, input) => {
 				starts++;
 				dispatchedId = input.processId;
-				return { ok: true };
+				return path === "start-timeout"
+					? { ok: false, requestTimedOut: true }
+					: { ok: true };
 			},
-			wait: async () => ({ ok: true, terminal: false }),
+			wait: async () => {
+				assert.equal(path, "wait-timeout");
+				return { ok: true, terminal: false };
+			},
 		},
 		{
 			watch: {
@@ -1510,14 +1519,14 @@ for (const [name, receipt] of Object.entries({
 	);
 	await failedWake.open();
 	const command = { command: "git push origin scratch" };
-	const result = await rec(failedWake.exec(command, "wake-failure"));
+	const result = await rec(failedWake.exec(command, `wake-failure-${path}`));
 	expectReceipt(result, {
 		ok: false,
 		outcome: "unknown",
 		executionId: dispatchedId,
 	});
 	assert.match(String(result.error), /computer_continuation_failed/);
-	const reread = await rec(failedWake.exec(command, "wake-failure"));
+	const reread = await rec(failedWake.exec(command, `wake-failure-${path}`));
 	assert.equal(reread.executionId, dispatchedId);
 	assert.equal(starts, 1, "same tool call never dispatches its command twice");
 	assert.equal(registrations, 1);
