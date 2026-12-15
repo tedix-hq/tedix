@@ -59,6 +59,23 @@ const counters = {
 	routes: z.record(routeKey, count),
 };
 const hour = z.number().int().nonnegative().multipleOf(RUNNER_HOUR_MS);
+export const RunnerWindowEventSchema = z.enum([
+	"routed",
+	"admitted",
+	"settled",
+	"run-failed",
+]);
+export const RUNNER_MINUTE_MS = 60_000;
+export const MAX_RUNNER_WINDOW_MINUTES = 1440;
+const reasonKey = z.string().regex(/^[\w .:/-]{1,80}$/);
+const MinuteCountsSchema = z.strictObject({
+	events: z.partialRecord(RunnerWindowEventSchema, count),
+	reasons: z
+		.record(reasonKey, count)
+		.refine((value) => Object.keys(value).length <= 9),
+	worktreeLockWaitMs: count.optional(),
+	sourceLockWaitMs: count.optional(),
+});
 export const RunnerThroughputSnapshotSchema = z.strictObject({
 	hour,
 	revision: z.number().int().positive(),
@@ -68,6 +85,9 @@ export const RunnerThroughputSnapshotSchema = z.strictObject({
 		.regex(/^[0-9a-f]+$/),
 	...counters,
 	routes: counters.routes.refine((value) => Object.keys(value).length <= 32),
+	minutes: z
+		.record(z.string().regex(/^(?:[0-9]|[1-5][0-9])$/), MinuteCountsSchema)
+		.optional(),
 });
 export type RunnerThroughputSnapshot = z.infer<
 	typeof RunnerThroughputSnapshotSchema
@@ -88,6 +108,15 @@ export const ListRunnerThroughputInputSchema = z.strictObject({
 		"Machine name as shown in dispatcher health",
 	),
 	hours: z.number().int().min(1).max(48).default(12),
+	windowMinutes: z
+		.number()
+		.int()
+		.min(1)
+		.max(MAX_RUNNER_WINDOW_MINUTES)
+		.optional()
+		.describe(
+			"Also report the last N minutes (for example 15 or 30): routed, admitted, settled and run-failed counts, the most common failure and limit reasons, and the longest worktree and source lock waits at checkout. Counted by whole minute from the machine's runners.",
+		),
 });
 export const RoutePicksReportSchema = z
 	.strictObject({
@@ -108,9 +137,24 @@ export const RoutePicksReportSchema = z
 		"Clef's picks over the same hours, organization-wide: how often it chose the route listed first in the runner's menu (position 1) against later ones, and each route's share. Shadow and repeated requests are not counted.",
 	);
 export type RoutePicksReport = z.infer<typeof RoutePicksReportSchema>;
+export const RunnerWindowReportSchema = z.strictObject({
+	minutes: z.number().int().positive(),
+	since: z.iso.datetime(),
+	until: z.iso.datetime(),
+	events: z.strictObject({
+		routed: count,
+		admitted: count,
+		settled: count,
+		"run-failed": count,
+	}),
+	topReasons: z.array(z.strictObject({ reason: z.string(), count })),
+	maxWorktreeLockWaitSeconds: z.number().nonnegative(),
+	maxSourceLockWaitSeconds: z.number().nonnegative(),
+});
 export const ListRunnerThroughputResultSchema = z.strictObject({
 	machineName: MachineNameSchema,
 	routePicks: RoutePicksReportSchema,
+	window: RunnerWindowReportSchema.optional(),
 	hours: z.array(
 		z.strictObject({
 			hourStartedAt: z.iso.datetime(),

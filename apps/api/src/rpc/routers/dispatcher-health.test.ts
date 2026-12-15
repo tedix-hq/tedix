@@ -388,7 +388,7 @@ describe("dispatcher health router", () => {
 				...context("org-1"),
 				db,
 				user: undefined,
-				organizationId: undefined,
+				organizationId: "org-1",
 				headers: new Headers({
 					"X-Service-Binding": "true",
 					"X-Tedix-Org-Id": "org-1",
@@ -455,6 +455,58 @@ describe("dispatcher health router", () => {
 				},
 			],
 		});
+		const empty = { events: {}, reasons: {} };
+		await runner.reportRunnerThroughput({
+			...first,
+			sourceId: "00000000-0000-4000-8000-000000000004",
+			hours: [
+				{
+					...snapshot,
+					events: {},
+					workTypes: {},
+					routes: {},
+					minutes: {
+						"2": { events: { routed: 1, admitted: 1 }, reasons: {} },
+						"8": {
+							events: { "run-failed": 2 },
+							reasons: { "run-failed: cost limit": 2 },
+							worktreeLockWaitMs: 120_000,
+						},
+					},
+				},
+				{
+					...snapshot,
+					hour: hour - 3_600_000,
+					events: {},
+					workTypes: {},
+					routes: {},
+					minutes: {
+						"10": { events: { settled: 4 }, reasons: {} },
+						"50": {
+							...empty,
+							events: { settled: 1 },
+							worktreeLockWaitMs: 1_775_000,
+						},
+					},
+				},
+			],
+		});
+		const windowed = await tedi.listRunnerThroughput({
+			...input,
+			windowMinutes: 30,
+		});
+		expect(windowed.window).toEqual({
+			minutes: 30,
+			since: "2026-10-30T09:40:00.000Z",
+			until: NOW,
+			events: { routed: 1, admitted: 1, settled: 1, "run-failed": 2 },
+			topReasons: [{ reason: "run-failed: cost limit", count: 2 }],
+			maxWorktreeLockWaitSeconds: 1775,
+			maxSourceLockWaitSeconds: 0,
+		});
+		expect(windowed.hours.map((row) => row.hourStartedAt)).toEqual([
+			"2026-10-30T10:00:00.000Z",
+		]);
 	});
 
 	it("inherits the platform policy until the authenticated owner saves revision one", async () => {

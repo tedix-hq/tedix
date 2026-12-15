@@ -3,7 +3,9 @@ import {
 	RUNNER_AWAKE_MASK_LENGTH,
 	RUNNER_AWAKE_SLOT_MS,
 	RUNNER_HOUR_MS,
+	RUNNER_MINUTE_MS,
 	RunnerEventSchema,
+	RunnerWindowEventSchema,
 	RunnerOutcomeSchema,
 	type RunnerHoldReasonSchema,
 	type RunnerThroughputSnapshot,
@@ -43,6 +45,28 @@ const holdReasons: [HoldReason, RegExp][] = [
 	["capacity", /capacity|quota|limit|paused|unavailable|busy/i],
 ];
 
+const MAX_MINUTE_REASONS = 8;
+const lockWait = (reason: string, lock: "source" | "worktree") => {
+	const seconds = new RegExp(`([\\d.]+) s waiting for the ${lock} lock`).exec(
+		reason,
+	)?.[1];
+	return seconds === undefined ? 0 : Math.round(Number(seconds) * 1000);
+};
+
+/** A short, stable label for why a run failed or was held back by a limit. */
+function reasonLabel(event: string, reason: string) {
+	const limit = /estimated cost limit/i.test(reason)
+		? "cost limit"
+		: /quota|usage limit|rate limit/i.test(reason)
+			? "provider limit"
+			: undefined;
+	if (event === "run-failed")
+		return `${event}: ${limit ?? /^([a-z_]+ at [a-z_]+)/i.exec(reason)?.[1] ?? "other"}`;
+	return limit && (event === "skipped" || event === "deferred")
+		? `${event}: ${limit}`
+		: undefined;
+}
+
 function increment(counts: Record<string, number>, key: string) {
 	counts[key] = (counts[key] ?? 0) + 1;
 }
@@ -78,7 +102,38 @@ export class RunnerThroughput {
 		return bucket;
 	}
 
+	private recordMinute(at: number, event: string, reason = "") {
+		const window = RunnerWindowEventSchema.safeParse(event);
+		const wait =
+			event === "checkout-prepared"
+				? {
+						worktreeLockWaitMs: lockWait(reason, "worktree"),
+						sourceLockWaitMs: lockWait(reason, "source"),
+					}
+				: undefined;
+		const label = reasonLabel(event, reason);
+		if (!window.success && !wait && !label) return;
+		const bucket = this.bucket(at);
+		const key = String(Math.floor((at % RUNNER_HOUR_MS) / RUNNER_MINUTE_MS));
+		const minute = ((bucket.minutes ??= {})[key] ??= {
+			events: {},
+			reasons: {},
+		});
+		if (window.success) increment(minute.events, window.data);
+		if (label) {
+			const known =
+				Object.hasOwn(minute.reasons, label) ||
+				Object.keys(minute.reasons).length < MAX_MINUTE_REASONS;
+			increment(minute.reasons, known ? label : "other");
+		}
+		if (wait)
+			for (const field of ["worktreeLockWaitMs", "sourceLockWaitMs"] as const)
+				minute[field] = Math.max(minute[field] ?? 0, wait[field]);
+	}
+
 	record(at: number, event: string, reason?: string, admission?: Admission) {
+		if (!/macOS dark wake/i.test(reason ?? ""))
+			this.recordMinute(at, event, reason);
 		const kind = RunnerEventSchema.safeParse(
 			event === "request-skipped"
 				? "skipped"

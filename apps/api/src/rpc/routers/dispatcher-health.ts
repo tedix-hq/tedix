@@ -43,7 +43,9 @@ import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy"
 import {
 	RUNNER_AWAKE_SLOT_MS,
 	RUNNER_HOUR_MS,
+	RUNNER_MINUTE_MS,
 	type ListRunnerThroughputResultSchema,
+	type RunnerThroughputSnapshot,
 } from "@tedix/api-contract/schemas/runner-throughput";
 import {
 	readRunnerThroughput,
@@ -971,17 +973,67 @@ function topRunnerReasons(counts: ThroughputHour["skipReasons"]) {
 	);
 }
 
+function reportRunnerWindow(
+	rows: { hour: Date; snapshot: Pick<RunnerThroughputSnapshot, "minutes"> }[],
+	now: number,
+	windowMinutes: number,
+): NonNullable<z.infer<typeof ListRunnerThroughputResultSchema>["window"]> {
+	const since =
+		Math.floor((now - windowMinutes * RUNNER_MINUTE_MS) / RUNNER_MINUTE_MS) *
+		RUNNER_MINUTE_MS;
+	const events = { routed: 0, admitted: 0, settled: 0, "run-failed": 0 };
+	const reasons = new Map<string, number>();
+	let worktreeLockWaitMs = 0;
+	let sourceLockWaitMs = 0;
+	for (const { hour, snapshot } of rows)
+		for (const [key, minute] of Object.entries(snapshot.minutes ?? {})) {
+			const start = hour.getTime() + Number(key) * RUNNER_MINUTE_MS;
+			if (start < since || start > now) continue;
+			for (const [event, count] of Object.entries(minute.events))
+				events[event as keyof typeof events] += count;
+			for (const [reason, count] of Object.entries(minute.reasons))
+				reasons.set(reason, (reasons.get(reason) ?? 0) + count);
+			worktreeLockWaitMs = Math.max(
+				worktreeLockWaitMs,
+				minute.worktreeLockWaitMs ?? 0,
+			);
+			sourceLockWaitMs = Math.max(
+				sourceLockWaitMs,
+				minute.sourceLockWaitMs ?? 0,
+			);
+		}
+	return {
+		minutes: windowMinutes,
+		since: new Date(since).toISOString(),
+		until: new Date(now).toISOString(),
+		events,
+		topReasons: [...reasons]
+			.sort(([a, first], [b, second]) => second - first || a.localeCompare(b))
+			.slice(0, 5)
+			.map(([reason, count]) => ({ reason, count })),
+		maxWorktreeLockWaitSeconds: Math.round(worktreeLockWaitMs / 100) / 10,
+		maxSourceLockWaitSeconds: Math.round(sourceLockWaitMs / 100) / 10,
+	};
+}
+
 export const listRunnerThroughput = os.listRunnerThroughput
 	.use(withAuthorization("tedis:read", "mcp:work.read"))
 	.handler(async ({ context, input }) => {
 		const organizationId = requireOrgId(context);
-		const end = (Math.floor(Date.now() / RUNNER_HOUR_MS) + 1) * RUNNER_HOUR_MS;
-		const [rows, picks] = await Promise.all([
+		const now = Date.now();
+		const end = (Math.floor(now / RUNNER_HOUR_MS) + 1) * RUNNER_HOUR_MS;
+		const hoursSince = end - input.hours * RUNNER_HOUR_MS;
+		const windowSince = input.windowMinutes
+			? Math.floor(
+					(now - input.windowMinutes * RUNNER_MINUTE_MS) / RUNNER_HOUR_MS,
+				) * RUNNER_HOUR_MS
+			: hoursSince;
+		const [allRows, picks] = await Promise.all([
 			readRunnerThroughput(
 				context.db,
 				organizationId,
 				input.machineName,
-				new Date(end - input.hours * RUNNER_HOUR_MS),
+				new Date(Math.min(hoursSince, windowSince)),
 				new Date(end),
 			),
 			listRoutingPicksSince(context.db, {
@@ -990,6 +1042,7 @@ export const listRunnerThroughput = os.listRunnerThroughput
 				limit: 5000,
 			}),
 		]);
+		const rows = allRows.filter(({ hour }) => hour.getTime() >= hoursSince);
 		const byHour = new Map<number, { mask: bigint; result: ThroughputHour }>();
 		for (const { hour, snapshot } of rows) {
 			const time = hour.getTime();
@@ -1020,6 +1073,9 @@ export const listRunnerThroughput = os.listRunnerThroughput
 		return {
 			machineName: input.machineName,
 			routePicks: reportRoutePicks(picks),
+			...(input.windowMinutes
+				? { window: reportRunnerWindow(allRows, now, input.windowMinutes) }
+				: {}),
 			hours: [...byHour.values()].map(({ result, mask }) => ({
 				...result,
 				skipReasons: topRunnerReasons(result.skipReasons),
