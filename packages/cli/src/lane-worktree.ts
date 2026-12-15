@@ -790,6 +790,9 @@ export async function cleanupLaneWorktree(
  */
 const LANE_WORKTREE_LOCK_REASON =
 	"Tedix dispatcher checkout: removed by the dispatcher after it collects proof";
+const LANE_MAIN_REF = "refs/remotes/origin/main";
+const isCommitObjectId = (value: string) =>
+	/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value);
 
 /**
  * While a checkout is being provisioned its UUID-named folder is locked with
@@ -1262,6 +1265,10 @@ async function addLaneWorktree(
 	timeoutMs: number,
 	waited?: LockWaited,
 ) {
+	if (!isCommitObjectId(head))
+		throw new Error(
+			`Refusing to add a worktree: ${LANE_MAIN_REF} did not resolve to a commit`,
+		);
 	// Someone may still remove the registration of a half-made checkout, for
 	// example a cleanup in another process. Git then reports "is not a working
 	// tree" at the move; nothing of ours is left, so prepare a fresh one.
@@ -1430,24 +1437,39 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 		}
 	};
 	const recent = () => (stampAge() ?? Infinity) < SOURCE_REFRESH_REUSE_MS;
-	const current = () =>
-		gitOutput(source, ["rev-parse", "refs/remotes/origin/main"]);
+	const current = async () => {
+		try {
+			const head = await gitOutput(source, [
+				"rev-parse",
+				"--verify",
+				`${LANE_MAIN_REF}^{commit}`,
+			]);
+			return isCommitObjectId(head) ? head : undefined;
+		} catch {
+			return undefined;
+		}
+	};
 	// Another dispatcher fetched moments ago: use origin/main without queuing.
-	if (recent())
-		return { head: await current(), fetched: false, sourceWaitMs: 0 };
+	if (recent()) {
+		const head = await current();
+		if (head) return { head, fetched: false, sourceWaitMs: 0 };
+	}
 	let sourceWaitMs = 0;
 	let sourceHolder: string | undefined;
 	const refresh = await withLaneSourceLock(
 		source,
 		"fetch and merge origin/main",
 		async (): Promise<LaneMainRefresh> => {
-			if (recent())
-				return {
-					head: await current(),
-					fetched: false,
-					sourceWaitMs,
-					sourceHolder,
-				};
+			if (recent()) {
+				const head = await current();
+				if (head)
+					return {
+						head,
+						fetched: false,
+						sourceWaitMs,
+						sourceHolder,
+					};
+			}
 			const originMain = ["origin", "refs/heads/main:refs/remotes/origin/main"];
 			const fetchStarted = Date.now();
 			try {
@@ -1472,6 +1494,10 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 			}
 			const fetchMs = Date.now() - fetchStarted;
 			const fetched = await current();
+			if (!fetched)
+				throw new Error(
+					`Fetch completed but ${LANE_MAIN_REF} did not resolve to a commit`,
+				);
 			writeFileSync(stamp, `${fetched}\n`);
 			// Checkouts start from origin/main, so moving the source's own
 			// files forward is optional. On 14 Dec, 39 of 81 failed setups
@@ -1507,9 +1533,13 @@ async function refreshLaneMain(source: string): Promise<LaneMainRefresh> {
 		},
 	).catch(async (error: unknown): Promise<LaneMainRefresh> => {
 		const ageMs = stampAge();
+		const head = await current();
+		if (!head)
+			throw new Error(
+				`Unable to resolve ${LANE_MAIN_REF} to a commit after fetching origin/main: ${String(error).split("\n")[0]}`,
+				{ cause: error },
+			);
 		if (ageMs === undefined || ageMs >= SOURCE_REFRESH_FALLBACK_MS) throw error;
-		const head = await current().catch(() => undefined);
-		if (!head) throw error;
 		return {
 			head,
 			fetched: false,

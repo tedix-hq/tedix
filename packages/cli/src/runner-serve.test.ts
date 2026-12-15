@@ -2189,6 +2189,23 @@ it("reuses a recent origin/main when the refresh fetch fails", async () => {
 	).rejects.toThrow("missing.git");
 }, 30_000);
 
+it("fetches origin/main again when a recent stamp has no resolvable base", async () => {
+	const { root, repo, git } = gitFixture();
+	const head = git(["rev-parse", "HEAD"]);
+	expect(await provisionLaneWorktree(repo, join(root, "first"))).toBe(
+		join(root, "first"),
+	);
+	git(["update-ref", "-d", "refs/remotes/origin/main"]);
+
+	const logs: string[] = [];
+	const destination = join(root, "recovered");
+	expect(
+		await provisionLaneWorktree(repo, destination, (line) => logs.push(line)),
+	).toBe(destination);
+	expect(git(["rev-parse", "HEAD"], destination)).toBe(head);
+	expect(logs.join("\n")).toContain("origin/main fetched");
+}, 30_000);
+
 it("prepares from the fetched origin/main when the source checkout cannot move", async () => {
 	const { root, repo, git } = gitFixture();
 	const before = git(["rev-parse", "HEAD"]);
