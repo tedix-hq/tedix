@@ -102,14 +102,6 @@ export type DesktopApp =
 	| "devin"
 	| "opencode";
 
-export interface VaultRow {
-	id: "pass-cli" | "op";
-	name: string;
-	found: boolean;
-	signedIn: boolean;
-	account?: string;
-}
-
 export type Reach =
 	| "unchecked"
 	| "checking"
@@ -134,7 +126,6 @@ export interface SetupState {
 	/** This Mac's device link to the organization; absent until linked. */
 	linkedMac?: { name: string; linkedAt: string };
 	tools: ToolRow[];
-	vaults?: VaultRow[];
 	t3Name?: string;
 	report: string;
 	sessionProjects: SessionProject[];
@@ -261,7 +252,6 @@ export type SetupAction =
 	| "sessions-on"
 	| "sessions-off"
 	| "account-sign-in"
-	| "vault-sign-in"
 	| "open-sign-in"
 	| "link-mac";
 

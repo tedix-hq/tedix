@@ -15,7 +15,6 @@ import {
 	isMeteredT3Provider,
 } from "./runner-routing";
 import {
-	organizationOpencodeSetupSchema,
 	type runnerProviderModelSchema,
 	RunnerProviderApiKeySchema,
 	runnerProviderSchema,
@@ -127,8 +126,6 @@ export const organizationRunnerPolicySchema = z.strictObject({
 	workCostAlertHeadroom: z.number().min(1).max(100).optional(),
 	/** Organization supervision rules skill ID or slug loaded by runners unless overridden locally. */
 	rules: z.string().trim().min(1).max(120).optional(),
-	/** Non-secret OpenCode provider catalog and vault secret references synced onto connected machines. */
-	opencodeSetup: organizationOpencodeSetupSchema.optional(),
 	/** Coding providers and their models, keyed by provider instance id. */
 	providers: z
 		.record(z.string().trim().min(1).max(80), runnerProviderSchema)

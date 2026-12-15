@@ -29,7 +29,6 @@ import {
 	sessionProjects,
 	type SessionProject,
 	sessionsChosen,
-	type VaultRow,
 } from "./setup-routing-status";
 import {
 	cancelled,
@@ -73,7 +72,6 @@ import {
 } from "./setup-tools";
 import {
 	configDir,
-	findCommand,
 	lastLine,
 	refreshShellPath,
 	run,
@@ -122,7 +120,6 @@ export interface SetupState {
 	/** This Mac's link to the organization, made with "Link this Mac". */
 	linkedMac?: { name: string; linkedAt: string };
 	tools: ToolRow[];
-	vaults: VaultRow[];
 	t3Name: string;
 	/** What setup found on this Mac, in plain text, for "Copy setup details". */
 	report: string;
@@ -342,7 +339,6 @@ export function setupState(): SetupState {
 				: profile.name,
 		})),
 		tools,
-		vaults: agentStatus && "vaults" in agentStatus ? agentStatus.vaults : [],
 		t3Name: T3_DESKTOP_SPEC.name,
 		report: setupReport(tools),
 		sessionProjects,
@@ -491,7 +487,6 @@ const ACTIONS = [
 	"sessions-on",
 	"sessions-off",
 	"account-sign-in",
-	"vault-sign-in",
 	"open-sign-in",
 	"link-mac",
 ] as const;
@@ -545,7 +540,7 @@ export async function setupAction(
 			return `Linked as ${await linkMac()}.`;
 		});
 	if (action === "open-sign-in") {
-		const pending = ["account", DESKTOP_LINK_TOOL, "run", "vault"].some(
+		const pending = ["account", DESKTOP_LINK_TOOL, "run"].some(
 			(kind) => id.startsWith(`${kind}:`),
 		)
 			? steps[id]
@@ -686,44 +681,6 @@ export async function setupAction(
 			return "";
 		});
 		return;
-	}
-	if (action === "vault-sign-in" && (id === "pass-cli" || id === "op")) {
-		const key = `vault:${id}`;
-		if (steps[key]?.working) return;
-		await step(key, async (say) => {
-			const binary = findCommand(id);
-			if (!binary)
-				throw new Error(
-					`The ${id} command was not found on this Mac. Install it, then try again.`,
-				);
-			say("Finish signing in to your password manager in your browser…");
-			const loginArgs = id === "pass-cli" ? ["login"] : ["signin"];
-			const [file, args] =
-				process.platform === "darwin"
-					? ["/usr/bin/script", ["-q", "/dev/null", binary, ...loginArgs]]
-					: [binary, loginArgs];
-			await must(
-				run(file, args, {
-					onLine: (line) => {
-						const address = line.match(/https:\/\/\S+/)?.[0];
-						if (address) say(address);
-					},
-					onStart: (stop) => {
-						stops[key] = stop;
-					},
-					timeoutMs: 15 * 60_000,
-				}),
-			);
-			if (signedIn && organization()) {
-				say("Syncing team credentials to OpenCode…");
-				await tedix(
-					[...scopeArgs(), "setup", "agents", "sync-opencode", "--json"],
-					{ timeoutMs: 60_000 },
-				).catch(() => undefined);
-			}
-			return "Signed in to your password manager.";
-		});
-		return refreshSetup(true);
 	}
 	if (!tool) return;
 	const { command, desktop } = harnessTarget(tool.id);
@@ -867,13 +824,6 @@ export async function setupAction(
 						`Couldn't enable Tedix connections in ${source}. Check for an app update, then try again.`,
 					);
 			if (tool.id === "opencode") {
-				if (signedIn && organization()) {
-					say("Syncing team providers and credentials to OpenCode…");
-					await tedix(
-						[...scopeArgs(), "setup", "agents", "sync-opencode", "--json"],
-						{ env: probeEnv, timeoutMs: 60_000 },
-					).catch(() => undefined);
-				}
 				say(`Checking that ${source} can see Tedix…`);
 				const state = await checkOpenCode(command, key);
 				if (state === "unknown" && row?.tedix === "missing")

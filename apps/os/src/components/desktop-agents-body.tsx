@@ -6,7 +6,6 @@ import {
 	Code,
 	Cursor,
 	Cube,
-	ShieldCheck,
 	Terminal,
 } from "@phosphor-icons/react";
 import { useState } from "react";
@@ -583,97 +582,6 @@ export function AgentsBody({
 							</span>
 						</SettingsRow>
 					))}
-				</PanelGroup>
-			) : null}
-			{(state.setup.vaults ?? []).some((vault) => vault.found) ? (
-				<PanelGroup title="Shared sign-ins">
-					{(state.setup.vaults ?? [])
-						.filter((vault) => vault.found)
-						.map((vault) => {
-							const stepKey = `vault:${vault.id}`;
-							const ran = state.setup.steps[stepKey];
-							return (
-								<SettingsRow
-									className="items-start sm:items-start"
-									description={
-										<div>
-											<div>
-												{ran?.working ? (
-													<span className="inline-flex items-center gap-1.5">
-														<Loader size="sm" />
-														{ran.working}
-													</span>
-												) : vault.signedIn ? (
-													`Signed in${vault.account ? ` as ${vault.account}` : ""}. Shared team credentials are ready.`
-												) : (
-													"Sign in through your browser so Tedix can load shared team credentials."
-												)}
-											</div>
-											<FailNote
-												api={api}
-												details={ran?.details}
-												error={ran?.error}
-												retry={{
-													type: "setup",
-													action: "vault-sign-in",
-													id: vault.id,
-												}}
-											/>
-										</div>
-									}
-									icon={<ShieldCheck size={18} />}
-									key={vault.id}
-									title={vault.name}
-								>
-									<span className="flex flex-wrap items-center justify-end gap-1.5">
-										{ran?.working ? (
-											<>
-												{ran.address?.startsWith("https://") ? (
-													<PanelButton
-														api={api}
-														desc={{
-															label: "Open sign-in again",
-															kind: "plain",
-															command: {
-																type: "setup",
-																action: "open-sign-in",
-																id: stepKey,
-															},
-															key: `${stepKey}:open`,
-														}}
-													/>
-												) : null}
-												<CancelButton
-													api={api}
-													command={{
-														type: "setup",
-														action: "cancel",
-														id: stepKey,
-													}}
-												/>
-											</>
-										) : vault.signedIn ? (
-											<ReadyMark label="Connected" />
-										) : (
-											<PanelButton
-												api={api}
-												desc={{
-													label: "Sign in",
-													kind: "plain",
-													command: {
-														type: "setup",
-														action: "vault-sign-in",
-														id: vault.id,
-													},
-													pending: "Signing in…",
-													key: `${stepKey}:signin`,
-												}}
-											/>
-										)}
-									</span>
-								</SettingsRow>
-							);
-						})}
 				</PanelGroup>
 			) : null}
 		</>

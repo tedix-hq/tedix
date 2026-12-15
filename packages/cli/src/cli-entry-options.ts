@@ -29,9 +29,6 @@ export function localCommandArgs(argv: string[]): string[] {
 		(contextAction[0] === "learn" && contextAction[1] === "import-memory") ||
 		(contextAction[0] === "setup" &&
 			contextAction[1] === "agents" &&
-			contextAction[2] === "sync-opencode") ||
-		(contextAction[0] === "setup" &&
-			contextAction[1] === "agents" &&
 			contextAction[2] === "context" &&
 			[
 				"bind",

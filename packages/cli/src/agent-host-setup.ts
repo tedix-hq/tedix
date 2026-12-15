@@ -45,48 +45,14 @@ import {
 	opencodeConfigFile,
 	opencodeStatus,
 	setupOpencode,
-	syncOpencodeOrganizationSetup,
 } from "./opencode-config";
-import { resolveStoredCliTarget } from "./organization-target";
-import { readRunnerPolicy } from "./runner-policy-client";
 import { loadT3 } from "./t3";
-import { vaultCliStatuses } from "./vault-cli";
 
 export async function runAgentHostSetup(
 	args: string[],
 	run: HostCommandRunner = runHostCommand,
 	confirm?: (prompt: string) => Promise<boolean>,
 ): Promise<number> {
-	if (args[0] === "sync-opencode") {
-		let workspace = "";
-		let organization = "";
-		let json = false;
-		for (let i = 1; i < args.length; i++) {
-			const arg = args[i]!;
-			if (arg === "--workspace" && args[i + 1]) workspace = args[++i]!;
-			else if (arg === "--organization" && args[i + 1])
-				organization = args[++i]!;
-			else if (arg === "--json") json = true;
-			else throw new Error(`Unknown sync-opencode option: ${arg}`);
-		}
-		const scope = resolveStoredCliTarget({
-			workspace: workspace || undefined,
-			organization: organization || undefined,
-		});
-		const policy = await readRunnerPolicy(scope, process.env);
-		const synced = syncOpencodeOrganizationSetup(
-			policy?.policy.opencodeSetup,
-			process.env,
-		);
-		if (json) console.log(JSON.stringify(synced, null, 2));
-		else
-			console.log(
-				synced.providersUpdated.length || synced.credentialsSynced.length
-					? `OpenCode organization setup synced (${synced.providersUpdated.length} provider(s), ${synced.credentialsSynced.length} credential(s)).`
-					: "No organization OpenCode setup configured.",
-			);
-		return 0;
-	}
 	if (args.includes("--remove")) {
 		const hosts = REMOVABLE_HOSTS.filter((host) => args.includes(`--${host}`));
 		if (
@@ -228,7 +194,6 @@ export async function runAgentHostSetup(
 									]
 								: []),
 						],
-						...(!options.hosts.length ? { vaults: vaultCliStatuses() } : {}),
 					},
 					null,
 					2,

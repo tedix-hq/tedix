@@ -1,6 +1,5 @@
 import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { useState } from "react";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import {
@@ -34,12 +33,6 @@ export function SupervisionDefaultsSection({
 	const savedRules = policy.rules ?? "";
 	const currentRules = rulesDraft ?? savedRules;
 	const rulesDirty = currentRules.trim() !== savedRules;
-	const providerCount = Object.keys(
-		policy.opencodeSetup?.providers ?? {},
-	).length;
-	const secretRefCount = Object.keys(
-		policy.opencodeSetup?.secretRefs ?? {},
-	).length;
 
 	return (
 		<SettingsSection aria-label="Machine supervision">
@@ -153,25 +146,6 @@ export function SupervisionDefaultsSection({
 						</Text>
 					)}
 				</Surface>
-
-				{providerCount > 0 || secretRefCount > 0 ? (
-					<Surface className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-line p-3.5">
-						<div className="grid gap-0.5">
-							<Text as="h4" role="control" weight="medium" tone="strong">
-								Shared OpenCode providers and vault references
-							</Text>
-							<Text as="p" role="caption" tone="secondary">
-								Synced automatically when teammates connect OpenCode or sign in
-								to their password manager in Tedix Desktop.
-							</Text>
-						</div>
-						<Badge variant="secondary">
-							{providerCount} {providerCount === 1 ? "provider" : "providers"} ·{" "}
-							{secretRefCount}{" "}
-							{secretRefCount === 1 ? "vault reference" : "vault references"}
-						</Badge>
-					</Surface>
-				) : null}
 			</SettingsSectionContent>
 		</SettingsSection>
 	);

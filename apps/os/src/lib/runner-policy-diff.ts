@@ -108,12 +108,6 @@ export function diffRunnerPolicies(
 				: `Cleared supervision rules skill (was ${previous.rules})`,
 		);
 	}
-	if (
-		JSON.stringify(previous.opencodeSetup ?? null) !==
-		JSON.stringify(next.opencodeSetup ?? null)
-	) {
-		lines.push("Updated shared OpenCode providers and vault references");
-	}
 
 	// 3. Compare Work model pins
 	const pinKey = (p: { workItemId: string; executor: string }) =>

@@ -148,10 +148,6 @@ provider, Tedix uses the Mac app when its coding tool is ready.
   You don't need it to use Tedix. Choose **Connect** on the T3 row. Tedix adds its
   MCP server to the app's settings, opens the app when needed, and checks that
   at least one agent inside it is ready.
-- **Shared team credentials.** When a supported password manager command-line
-  tool is installed on your Mac, Tedix shows a **Sign in** button so you can
-  sign in through your browser and load your organization's shared model
-  settings without using a terminal.
 
 To let an agent work on your Tedix tasks from this Mac, switch it on in
 **Settings → Agents**. Each app shows its own icon. Which agent takes which

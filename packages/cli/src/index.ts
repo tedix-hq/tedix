@@ -102,7 +102,6 @@ async function main() {
 					!(
 						argv[1] === "agents" &&
 						(argv[2] === "context" ||
-							argv[2] === "sync-opencode" ||
 							flags.includes("--status") ||
 							flags.includes("--sign-ins"))
 					)),

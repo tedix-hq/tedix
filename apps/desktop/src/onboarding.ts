@@ -608,34 +608,6 @@ function screenFor(id: StepId, now: PanelState): Screen {
 		...apps.filter((app) => app.found),
 		...apps.filter((app) => !app.found),
 	].flatMap((app) => app.rows);
-	const vaults = (now.setup.vaults ?? []).filter((item) => item.found);
-	if (vaults.length) rows.push(el("div", "group", "Shared sign-ins"));
-	for (const vault of vaults) {
-		const stepKey = `vault:${vault.id}`;
-		const ran = now.setup.steps[stepKey];
-		rows.push(
-			row({
-				key: stepKey,
-				icon: "shield",
-				title: vault.name,
-				sub: vault.signedIn
-					? `Signed in${vault.account ? ` as ${vault.account}` : ""}. Shared team credentials are ready.`
-					: "Sign in through your browser so Tedix can load shared team credentials.",
-				control: vault.signedIn
-					? done("Connected")
-					: ran?.working && ran.address?.startsWith("https://")
-						? button("Open sign-in again", "plain", () =>
-								act("open-sign-in", stepKey),
-							)
-						: button("Sign in", "plain", () => act("vault-sign-in", vault.id)),
-				working: ran?.working,
-				failed: ran?.error,
-				details: ran?.details,
-				retry: ran?.error ? () => act("vault-sign-in", vault.id) : undefined,
-				cancel: ran?.working ? () => act("cancel", stepKey) : undefined,
-			}),
-		);
-	}
 	// Only a real name: the sign-in may give the email address as the name.
 	const firstName = app.name.includes("@")
 		? ""

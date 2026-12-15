@@ -55,16 +55,8 @@ export const SESSION_TOOLS = [
 	"opencode",
 ];
 
-export interface VaultRow {
-	id: "pass-cli" | "op";
-	name: string;
-	found: boolean;
-	signedIn: boolean;
-	account?: string;
-}
-
 export type AgentStatus =
-	| { hosts: Record<string, Record<string, unknown>>; vaults: VaultRow[] }
+	| { hosts: Record<string, Record<string, unknown>> }
 	| { problem: string };
 export let agentStatus: AgentStatus | undefined;
 
@@ -252,31 +244,12 @@ async function readAgentStatusNow(): Promise<void> {
 	try {
 		const parsed = JSON.parse(result.output) as {
 			hosts?: Record<string, unknown>[];
-			vaults?: unknown[];
 		};
 		if (!Array.isArray(parsed.hosts)) throw new Error("no hosts");
-		const vaults: VaultRow[] = Array.isArray(parsed.vaults)
-			? parsed.vaults
-					.filter(
-						(entry): entry is Record<string, unknown> =>
-							Boolean(entry) && typeof entry === "object",
-					)
-					.filter((entry) => entry.id === "pass-cli" || entry.id === "op")
-					.map((entry) => ({
-						id: entry.id as "pass-cli" | "op",
-						name: String(entry.name ?? entry.id),
-						found: entry.found === true,
-						signedIn: entry.signedIn === true,
-						...(typeof entry.account === "string" && entry.account
-							? { account: entry.account }
-							: {}),
-					}))
-			: [];
 		agentStatus = {
 			hosts: Object.fromEntries(
 				parsed.hosts.map((host) => [String(host.host), host]),
 			),
-			vaults,
 		};
 	} catch {
 		agentStatus = {
