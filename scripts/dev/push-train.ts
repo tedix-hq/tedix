@@ -13,8 +13,10 @@ import { detachedGitEnv } from "../oss/git-env";
 import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { fetchPushMain } from "./push-fetch";
 import {
+	authorizationFailure,
 	pushRejection,
 	refusalSentence,
+	WORK_AUTHORIZATION_GATE,
 	type GateVerdict,
 } from "./push-gate-failure";
 
@@ -401,17 +403,21 @@ export function runTrain(
 				rmSync(journal, { force: true });
 				// The hook already isolated this commit. Do not rediscover it
 				// by making the same failed authorization on each half.
-				const deniedSha = push.err.match(
-					/^pre-push: authorization failed for ([a-f0-9]{40}):/m,
-				)?.[1];
-				const denied = accepted.find(({ sha }) => sha === deniedSha)?.ticket;
+				const authorization = authorizationFailure(push.err);
+				const denied = accepted.find(
+					({ sha }) => sha === authorization?.sha,
+				)?.ticket;
 				if (denied)
 					return {
 						pushed: false,
 						accepted,
 						skipped,
 						denied,
-						verdict: { kind: "change", gate: "Work authorization" },
+						verdict: {
+							kind: "change",
+							gate: WORK_AUTHORIZATION_GATE,
+							detail: authorization!.detail,
+						},
 					};
 				verdict = pushRejection(`${push.out}\n${push.err}`);
 				if (

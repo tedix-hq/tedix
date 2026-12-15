@@ -9,6 +9,7 @@ type Row = Record<string, unknown>;
 type Read = (args: string[]) => unknown;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ZERO = "0".repeat(40);
+const LANE_CREDENTIAL_EXPIRED = /This lane's Tedix credential expired/;
 
 function row(value: unknown): Row {
 	if (!value || typeof value !== "object" || Array.isArray(value))
@@ -204,7 +205,7 @@ function liveReader(root: string) {
 		// answers "not found" or times out, so the read is only refused once
 		// the window ends; the last answer is printed with the refusal. A
 		// successful read that denies the push still refuses at once.
-		const giveUpAt = Date.now() + 180_000;
+		let giveUpAt = Date.now() + 180_000;
 		let args = command;
 		for (let attempt = 1; ; attempt += 1) {
 			const result = spawnSync(
@@ -252,6 +253,11 @@ function liveReader(root: string) {
 				];
 				continue;
 			}
+			// The dispatcher renews a live lane's credential every minute, so an
+			// expired one means its session ended; waiting three minutes for it
+			// only stalls every lane queued behind this train.
+			if (LANE_CREDENTIAL_EXPIRED.test(failure))
+				giveUpAt = Math.min(giveUpAt, Date.now() + 60_000);
 			const pause = Math.min(3_000 * attempt, 15_000);
 			if (Date.now() + pause >= giveUpAt) {
 				const last =
@@ -488,8 +494,12 @@ if (import.meta.main) {
 			: authorizePush(root, updates, reader.read);
 		for (const receipt of receipts) console.error(`pre-push: ${receipt}`);
 	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		// The queue reads this line back into the push result and retry record.
 		console.error(
-			`pre-push: ${error instanceof Error ? error.message : error}`,
+			message.startsWith("authorization failed for ")
+				? `pre-push: ${message}`
+				: `pre-push: Work authorization refused: ${message}`,
 		);
 		process.exit(1);
 	}

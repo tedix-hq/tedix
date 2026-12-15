@@ -77,7 +77,7 @@ export async function runCurrentQueue(): Promise<number> {
 				exitCode = code ?? 1;
 			});
 			console.log(
-				`push: follow this push at ${log}, or check with bun run push --status.`,
+				`push: follow this push at ${log}, or check with bun run push --status. Keep this session open until it prints its result: a push still queued when the session's Work Attempt ends is refused at Work authorization.`,
 			);
 
 			// The caller only follows output. A timeout can kill its process group

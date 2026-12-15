@@ -13,7 +13,34 @@
  */
 
 export type GateFailureKind = "change" | "infrastructure" | "main";
-export type GateVerdict = { kind: GateFailureKind; gate: string };
+export type GateVerdict = {
+	kind: GateFailureKind;
+	gate: string;
+	/** The gate's own one-line reason, when it printed one the queue can read. */
+	detail?: string;
+};
+
+/** The pre-push gate that checks each commit against a live Work Attempt. */
+export const WORK_AUTHORIZATION_GATE = "Work authorization";
+const AUTHORIZATION_FAILURE =
+	/^pre-push: (?:authorization failed for ([a-f0-9]{40}): |Work authorization refused: )(.+)$/m;
+
+/**
+ * The Work authorization gate's refusal in push output: the denied commit
+ * (when a train named one) and the reason, trimmed to one line.
+ */
+export function authorizationFailure(
+	output: string,
+): { sha?: string; detail: string } | null {
+	const match = output.match(AUTHORIZATION_FAILURE);
+	if (!match) return null;
+	const detail = match[2]!
+		.replace(/^Error: /, "")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 400);
+	return { ...(match[1] ? { sha: match[1] } : {}), detail };
+}
 
 const VERDICT_PREFIX = "pre-push-verdict: ";
 
@@ -120,6 +147,14 @@ export const UNNAMED_GATE = "pre-push gates";
 export function pushRejection(output: string): GateVerdict | null {
 	const verdict = parseVerdict(output);
 	if (verdict) return verdict;
+	// The hook authorizes before any gate runs, so no gate line names it.
+	const denied = authorizationFailure(output);
+	if (denied)
+		return {
+			kind: "change",
+			gate: WORK_AUTHORIZATION_GATE,
+			detail: denied.detail,
+		};
 	const gate = failedPushGate(output);
 	return gate === null ? null : { kind: "change", gate };
 }
@@ -135,6 +170,28 @@ export type PushRefusal =
 	| { reason: "main-moving" }
 	| { reason: "secret-scan" };
 
+/** Reasons that mean the lane's Attempt or credential ended before its turn in the queue. */
+const ENDED_ATTEMPT =
+	/credential expired|no current Attempt|requires a live matching Work Attempt|expired during authorization/;
+const BAD_TRAILERS = /trailer/;
+
+/**
+ * Work authorization's refusal with its own reason and the one fix that
+ * reason needs. Most refusals came from lanes that ended their turn while
+ * their push still waited in the queue: the dispatcher then settles the
+ * Attempt and stops renewing the lane credential.
+ */
+function authorizationRefusal(detail: string | undefined): string {
+	const why = detail
+		? `Work authorization denied this change (${detail.replace(/[.;]+$/, "")})`
+		: "Work authorization denied this change";
+	if (detail && ENDED_ATTEMPT.test(detail))
+		return `Push refused: ${why}, because this Work's Attempt or its lane credential was no longer live when the queue reached the change, which happens when the session ends while bun run push is still queued; from a session that holds a live Attempt for this Work, run bun run push again and keep the turn open until it prints "pushed to main" or a refusal.`;
+	if (detail && BAD_TRAILERS.test(detail))
+		return `Push refused: ${why}; end every commit with one trailer paragraph holding exactly one Work-Item and the Agent-Session of the session that holds this Work's Attempt, then run bun run push again.`;
+	return `Push refused: ${why}; fix what it reports, then run bun run push again.`;
+}
+
 /**
  * The one sentence every refused push ends with, written so a runner can copy
  * it onto its Work Item unchanged: what stopped the push and what to do next.
@@ -147,6 +204,8 @@ export function refusalSentence(refusal: PushRefusal): string {
 				return `Push refused: origin/main itself fails ${gate}, so this change is not the cause and is not charged; wait for main to be fixed, then run bun run push again.`;
 			if (refusal.verdict.kind === "infrastructure")
 				return `Push refused: ${gate} timed out or hit a machine error instead of failing an assertion, so the change is not blamed; run bun run push again.`;
+			if (refusal.verdict.gate === WORK_AUTHORIZATION_GATE)
+				return authorizationRefusal(refusal.verdict.detail);
 			if (refusal.verdict.gate === UNNAMED_GATE)
 				return "Push refused: the pre-push hook or the remote rejected this change without naming a gate; fix what the output above reports, then run bun run push again.";
 			return `Push refused: ${gate} failed on this change; fix what it reports, then run bun run push again.`;

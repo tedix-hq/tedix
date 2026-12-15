@@ -12,7 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
-import { selectTrain, sharesHistoryWithMain, tryAcquire } from "./push-queue";
+import { pushRejection } from "./push-gate-failure";
+import {
+	chargeRejection,
+	readRetryHistory,
+	selectTrain,
+	sharesHistoryWithMain,
+	tryAcquire,
+} from "./push-queue";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "push-queue-"));
 
@@ -140,6 +147,27 @@ describe("push queue lock", () => {
 		expect(tryAcquire(file, 1000, () => true)).toBe(true);
 		expect(JSON.parse(readFileSync(file, "utf8")).pid).toBe(process.pid);
 		expect(tryAcquire(file, 2000, () => true)).toBe(false);
+	});
+});
+
+test("a Work authorization refusal keeps the hook's reason in the result and retry record", () => {
+	const file = join(tmp(), "retries.jsonl");
+	const expired = `pre-push: authorization failed for ${"c".repeat(40)}: Error: Tedix work get unavailable after 5 tries (last: {"error":"[tedix] This lane's Tedix credential expired."}); push refused`;
+	const refusal = chargeRejection(file, "lane|work", pushRejection(expired)!);
+	expect(refusal).toContain("credential expired");
+	expect(refusal).toContain("keep the turn open");
+	expect(readRetryHistory(file)[0]).toMatchObject({
+		gate: "Work authorization",
+		detail: expect.stringContaining("credential expired"),
+	});
+	// Outside a train the hook prints the reason without a commit.
+	expect(
+		pushRejection(
+			"pre-push: Work authorization refused: abc: expected exactly one Agent-Session trailer",
+		),
+	).toMatchObject({
+		gate: "Work authorization",
+		detail: "abc: expected exactly one Agent-Session trailer",
 	});
 });
 

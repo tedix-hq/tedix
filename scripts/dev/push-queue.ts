@@ -100,6 +100,8 @@ export type RetryRecord = {
 	at: number;
 	/** Whose failure it was; a record without one predates kinds and counts as "change". */
 	kind?: GateFailureKind;
+	/** The gate's own reason, so a refusal stays explainable after its run folder is gone. */
+	detail?: string;
 };
 
 /**
@@ -208,6 +210,7 @@ export function chargeRejection(
 			result: "failed",
 			at: now,
 			kind: verdict.kind,
+			...(verdict.detail ? { detail: verdict.detail } : {}),
 		});
 	return refusalSentence({ reason: "gate", verdict });
 }
