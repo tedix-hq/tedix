@@ -187,13 +187,17 @@ export function RunnerPolicyPanel({
 	const commitPolicy = (
 		nextPolicy: OrganizationRunnerPolicy,
 		options?: { reason?: string; summary?: string },
+		onSaved?: () => void,
 	) => {
-		saveMutation.mutate({
-			expectedRevision,
-			previous: activePolicy,
-			policy: nextPolicy,
-			...options,
-		});
+		saveMutation.mutate(
+			{
+				expectedRevision,
+				previous: activePolicy,
+				policy: nextPolicy,
+				...options,
+			},
+			{ onSuccess: onSaved },
+		);
 	};
 
 	return (
@@ -324,7 +328,13 @@ export function RunnerPolicyPanel({
 						workTitles={workTitles}
 						canEdit={canEdit}
 						busy={saveMutation.isPending}
-						onAddPin={(pin) => commitPolicy(addWorkModelPin(activePolicy, pin))}
+						onAddPin={(pin, onSaved) =>
+							commitPolicy(
+								addWorkModelPin(activePolicy, pin),
+								undefined,
+								onSaved,
+							)
+						}
 						onRemovePin={(workItemId, executor) =>
 							commitPolicy(
 								removeWorkModelPin(activePolicy, workItemId, executor),
