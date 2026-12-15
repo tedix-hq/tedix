@@ -1,5 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
@@ -21,9 +26,11 @@ import {
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import { ListEmpty, ListState } from "@/components/list-state";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { appListQueryOptions } from "@/lib/query-options/apps";
+import { installedAppsQueryOptions } from "@/lib/query-options/apps";
 import { osQuery } from "@/lib/os-query-options";
 
 export function ProviderIdentityProfiles({
@@ -35,7 +42,14 @@ export function ProviderIdentityProfiles({
 	const profiles = useQuery(
 		osQuery.mcpGovernance.listProviderIdentityProfiles.queryOptions(),
 	);
-	const apps = useQuery(appListQueryOptions(100));
+	// Every installed app, read 100 at a time, so large organizations can
+	// pick apps past the first page.
+	const apps = useInfiniteQuery(installedAppsQueryOptions());
+	useLoadRemainingPages(apps);
+	const appOptions = useMemo(
+		() => apps.data?.pages.flatMap((page) => page.data) ?? [],
+		[apps.data],
+	);
 	const [rootAppId, setRootAppId] = useState("");
 	const toolPreview = useQuery({
 		...osQuery.mcpServer.previewToolScopes.queryOptions({
@@ -100,47 +114,50 @@ export function ProviderIdentityProfiles({
 				Define how to identify the account a connection uses. Saving a check
 				does not run it or enable automatic approval.
 			</Text>
-			{profiles.isError ? (
-				<LoadError
-					title="Account checks could not be loaded"
-					error={profiles.error}
-					onRetry={profiles.refetch}
-					retrying={profiles.isFetching}
-				/>
-			) : profiles.data && profiles.data.items.length === 0 ? (
-				<Text as="p" role="label" tone="secondary">
-					No account checks yet.
-				</Text>
-			) : null}
-			<ul className="m-0 grid list-none gap-2 p-0">
-				{(profiles.data?.items ?? []).map((item) => (
-					<li
-						key={item.id}
-						className="grid gap-1 border-b border-kumo-hairline pb-2"
-					>
-						<span>
-							{item.mount.mountedToolId} ·{" "}
-							{item.revokedAt ? "Revoked" : "Reviewed"}
-						</span>
-						<Text as="span" role="label" tone="secondary">
-							{item.mount.providerId}: check {item.profile.operation} · fields{" "}
-							{item.profile.selectors.map((path) => path.join(".")).join(", ")}{" "}
-							· {item.mount.connectionScope} connection{" "}
-							{item.mount.connectionInstanceId ?? "selected at use"}
-						</Text>
-						{canChange && !item.revokedAt ? (
-							<Button
-								size="sm"
-								variant="ghost"
-								disabled={revoke.isPending}
-								onClick={() => revoke.mutate(item.id)}
-							>
-								Revoke profile
-							</Button>
-						) : null}
-					</li>
-				))}
-			</ul>
+			<ListState
+				query={profiles}
+				label="account checks"
+				isEmpty={(profiles.data?.items.length ?? 0) === 0}
+				rows={2}
+				empty={
+					<ListEmpty
+						title="No account checks yet"
+						description="Saved account checks appear here with the action they protect."
+					/>
+				}
+			>
+				<ul className="m-0 grid list-none gap-2 p-0">
+					{(profiles.data?.items ?? []).map((item) => (
+						<li
+							key={item.id}
+							className="grid gap-1 border-b border-kumo-hairline pb-2"
+						>
+							<span>
+								{item.mount.mountedToolId} ·{" "}
+								{item.revokedAt ? "Revoked" : "Reviewed"}
+							</span>
+							<Text as="span" role="label" tone="secondary">
+								{item.mount.providerId}: check {item.profile.operation} · fields{" "}
+								{item.profile.selectors
+									.map((path) => path.join("."))
+									.join(", ")}{" "}
+								· {item.mount.connectionScope} connection{" "}
+								{item.mount.connectionInstanceId ?? "selected at use"}
+							</Text>
+							{canChange && !item.revokedAt ? (
+								<Button
+									size="sm"
+									variant="ghost"
+									disabled={revoke.isPending}
+									onClick={() => revoke.mutate(item.id)}
+								>
+									Revoke profile
+								</Button>
+							) : null}
+						</li>
+					))}
+				</ul>
+			</ListState>
 			{revoke.error ? (
 				<Text as="p" role="label" tone="error" aria-live="polite">
 					{errorMessage(
@@ -175,9 +192,17 @@ export function ProviderIdentityProfiles({
 						<div className="grid gap-3 px-4 pb-6 sm:px-6">
 							{apps.isError && (
 								<LoadError
-									title="Apps could not be loaded"
+									title={
+										appOptions.length > 0
+											? "Some apps could not be loaded"
+											: "Apps could not be loaded"
+									}
 									error={apps.error}
-									onRetry={apps.refetch}
+									onRetry={() =>
+										apps.isFetchNextPageError
+											? apps.fetchNextPage()
+											: apps.refetch()
+									}
 									retrying={apps.isFetching}
 								/>
 							)}
@@ -193,13 +218,13 @@ export function ProviderIdentityProfiles({
 								<SelectTrigger aria-label="Profile app">
 									<SelectValue placeholder="Choose an app">
 										{rootAppId
-											? (apps.data?.data.find((app) => app.id === rootAppId)
-													?.name ?? "Selected app unavailable")
+											? (appOptions.find((app) => app.id === rootAppId)?.name ??
+												"Selected app unavailable")
 											: null}
 									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
-									{(apps.data?.data ?? []).map((app) => (
+									{appOptions.map((app) => (
 										<SelectItem key={app.id} value={app.id}>
 											{app.name}
 										</SelectItem>

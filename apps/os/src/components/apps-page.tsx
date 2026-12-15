@@ -16,7 +16,7 @@ import {
 } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Banner, BannerAction } from "@/components/kumo/banner";
@@ -44,6 +44,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
 import { toast } from "@/components/kumo/toast";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { AppLogo } from "@/components/app-logo";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import {
 	Collection,
 	SectionDescription,
@@ -784,23 +785,6 @@ export function ConnectionsPanel({
 			)}
 		</div>
 	);
-}
-
-function useLoadRemainingPages({
-	hasNextPage,
-	isFetching,
-	isFetchNextPageError,
-	fetchNextPage,
-}: {
-	hasNextPage: boolean;
-	isFetching: boolean;
-	isFetchNextPageError: boolean;
-	fetchNextPage: () => Promise<unknown>;
-}) {
-	useEffect(() => {
-		if (hasNextPage && !isFetching && !isFetchNextPageError)
-			void fetchNextPage();
-	}, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 }
 
 export function AppsPage({
