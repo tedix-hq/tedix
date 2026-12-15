@@ -27,6 +27,7 @@ import {
 	type CallerCatalogState,
 	catalogToolRows,
 	currentCatalogOrganizationId,
+	needsPlatformOperatorScope,
 } from "./codemode-catalog-authorization";
 
 export type Catalog = Record<string, Record<string, CatalogToolEntry>>;
@@ -89,6 +90,13 @@ export function buildMountedCatalog(
 			);
 			continue;
 		}
+		const callerState: CallerCatalogState = {
+			serverCtx,
+			tool,
+			namespace: ns,
+			describeNativeTool,
+		};
+		if (needsPlatformOperatorScope(callerState)) continue;
 		if (typeof toolOrganizationId === "string" && toolOrganizationId) {
 			namespaceOrganizations.set(ns, toolOrganizationId);
 		}
@@ -141,12 +149,7 @@ export function buildMountedCatalog(
 		};
 		Object.defineProperties(primaryEntry, CALLER_CATALOG_PROPERTIES);
 		Object.defineProperty(primaryEntry, CALLER_CATALOG_STATE, {
-			value: {
-				serverCtx,
-				tool,
-				namespace: ns,
-				describeNativeTool,
-			} satisfies CallerCatalogState,
+			value: callerState,
 		});
 		Object.defineProperty(primaryEntry, SHARED_CATALOG_PROJECTION, {
 			value: projection,

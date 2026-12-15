@@ -385,21 +385,82 @@ it("keeps reviewed endpoint floors and denials identical in native discovery", a
 						mcpConfig: { authMode: "authenticated", enforcePolicies: false },
 					},
 				} as unknown as ServerContext;
+				// A platform-admin-only row is hidden from tenants on both paths.
+				const settle = (result: Promise<unknown>) =>
+					result.then(
+						(value) => ({ value }),
+						(error: Error) => ({ error: error.message }),
+					);
 				expect(
-					await executeCatalogOperation(
-						ctx,
-						{ transport: "catalog", endpoint: "catalog/search" },
-						{ query: "", namespace: "customer" },
+					await settle(
+						executeCatalogOperation(
+							ctx,
+							{ transport: "catalog", endpoint: "catalog/search" },
+							{ query: "", namespace: "customer" },
+						),
 					),
 				).toEqual(
-					await runSearch(buildCatalogProvider(ctx, undefined), "", 10, {
-						namespace: "customer",
-						includeMetadata: true,
-					}),
+					await settle(
+						runSearch(buildCatalogProvider(ctx, undefined), "", 10, {
+							namespace: "customer",
+							includeMetadata: true,
+						}),
+					),
 				);
 			}
 		}
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+it("keeps platform-admin tools out of a tenant caller's discovery", async () => {
+	const loadedTools = new Map<string, AppTool>(
+		["grant_top_up_credits", "list_credits"].map((name) => [
+			`billing__${name}`,
+			tool({
+				toolId: `billing__${name}`,
+				title: name,
+				description: `Account credits: ${name}`,
+				config: { endpoint: `billing/${name}` },
+			}),
+		]),
+	);
+	const providerFor = (scopes: string[]) =>
+		buildCatalogProvider(
+			{
+				appMetadata: {
+					mcpConfig: {
+						toolScopes: {
+							billing__grant_top_up_credits: ["platform:admin"],
+							billing__list_credits: ["mcp:observe.read"],
+						},
+					},
+				},
+				callerIdentity: { authType: "oauth", scopes },
+				loadedTools,
+			} as unknown as ServerContext,
+			undefined,
+		);
+	const callables = (result: CatalogSearchResult) =>
+		result.results.map((row) => [row.callable, row.authorized]);
+
+	const tenant = providerFor(["mcp:catalog.read"]);
+	expect(callables(await runSearch(tenant, "credits"))).toEqual([
+		["billing.list_credits", false],
+	]);
+	await expect(
+		(
+			tenant.tools as Record<string, { execute: (i: unknown) => unknown }>
+		).describe!.execute({ callable: "billing.grant_top_up_credits" }),
+	).rejects.toThrow("is not exposed");
+
+	expect(
+		callables(await runSearch(providerFor(["platform:admin"]), "credits")),
+	).toEqual(
+		expect.arrayContaining([
+			["billing.grant_top_up_credits", true],
+			["billing.list_credits", false],
+		]),
+	);
 });

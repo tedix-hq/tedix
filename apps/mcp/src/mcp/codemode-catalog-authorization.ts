@@ -1,3 +1,4 @@
+import { PLATFORM_OPERATOR_SCOPE } from "@tedix/mcp-shared/auth/scopes";
 import { evaluateMcpToolScopeAuthorization } from "./codemode-auth";
 import {
 	type CatalogPageEntry,
@@ -9,6 +10,7 @@ import {
 	connectPlatformMounts,
 } from "./codemode-connect-platform";
 import { recordFrom } from "./codemode-ui-normalize";
+import { hasPlatformMcpScope } from "./handler-caller-scope";
 import { hasNoFundsRestriction, isNoFundsToolDenied } from "./no-funds-policy";
 import type { createNativeDescriptorLookup } from "./registration/bootstrap";
 import { retiredAliasOf } from "./retired-tool-aliases";
@@ -122,6 +124,20 @@ function catalogAuthorization(state: CallerCatalogState): CatalogAuthorization {
 		};
 	}
 	return state.authorization;
+}
+
+/**
+ * Tenant callers cannot obtain platform administration through consent or
+ * approval, so its tools stay out of their discovery. Calls still reach the
+ * normal scope gate.
+ */
+export function needsPlatformOperatorScope(state: CallerCatalogState): boolean {
+	if (hasPlatformMcpScope(state.serverCtx.callerIdentity)) return false;
+	const decision = catalogAuthorization(state);
+	return (
+		!decision.authorized &&
+		decision.missingScopes.includes(PLATFORM_OPERATOR_SCOPE)
+	);
 }
 
 // Own enumerable getters preserve wire shapes while sharing functions across
