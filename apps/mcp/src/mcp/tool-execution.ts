@@ -36,6 +36,9 @@ import { executeWithHandler } from "./tool-execution-handler";
 import { traceToolExecution } from "./tool-execution-preflight";
 import { readFieldSelectionMetrics } from "./field-selection";
 import { toolRiskAuditMetadata } from "./tool-risk-policy";
+import { createMcpLogger } from "../log";
+
+const log = createMcpLogger("mcp.tool_execution");
 
 /**
  * Tool Execution Module
@@ -110,8 +113,17 @@ export async function executeTool(
 	// Protocol calls are counted by the registration wrapper; inner calls bypass it.
 	if (options.executionId) countToolCall(agent.env, agent.ctx, tool.toolId);
 	if (isDiscoveryShardTool(tool.config)) {
-		if (!agent.loadDiscoveryTool)
-			throw new Error("Discovery schema loader is unavailable");
+		if (!agent.loadDiscoveryTool) {
+			log.error("Discovery schema loader is unavailable", {
+				event: "tool_execution.discovery_loader_unavailable",
+				appId: agent.appId,
+				toolName: tool.toolId,
+				traceId: agent.traceId,
+			});
+			throw new Error(
+				"This tool's schema could not be loaded; retry the call.",
+			);
+		}
 		tool = await agent.loadDiscoveryTool(tool);
 	}
 	if (options.ownerHostSession && agent.callerIdentity) {
@@ -168,8 +180,14 @@ export async function executeTool(
 	}
 
 	if (!toolTypeId) {
+		log.error("Tool has no toolTypeId, so no ToolHandler can run it", {
+			event: "tool_execution.no_handler",
+			appId: agent.appId,
+			toolName: tool.toolId,
+			traceId: agent.traceId,
+		});
 		throw new Error(
-			`Tool "${tool.toolId}" has no registered handler. All tools must have a toolTypeId that maps to a ToolHandler.`,
+			`Tool "${tool.toolId}" is misconfigured and cannot run; ask the app owner to fix its configuration.`,
 		);
 	}
 
