@@ -101,10 +101,64 @@ class PostgresRaw<T> extends QueryPromise<T> {
  * a free one and then fails. With one connection, a single slow or abandoned
  * statement made every other query of its request wait behind it (14 Dec 2026:
  * Clef reads behind a routing aggregate, inserts behind abandoned recall
- * arms). Extra connections open only when queries overlap and close after 5 s
- * idle; Hyperdrive does not limit Worker-side connections.
+ * arms). Extra connections open only when a query has waited
+ * `SCOPE_CONNECTION_SPILL_MS` for a busy one, and close after 5 s idle;
+ * Hyperdrive does not limit Worker-side connections.
  */
 const SCOPE_CONNECTIONS = 3;
+
+/**
+ * How long a query waits for a busy connection before opening another.
+ * pg.Pool binds a query to the connection it opens for it, so an overlap of
+ * two 10 ms reads waited for a new Hyperdrive connection, which sometimes
+ * takes 1-2 s, and the scope's close then waited for it too (15 Dec 2026:
+ * every tedis.get over 2 s).
+ */
+export const SCOPE_CONNECTION_SPILL_MS = 50;
+
+/** A pg.Pool that reuses a soon-free connection before opening another. */
+export class ScopePool extends pg.Pool {
+	readonly #waiting: (() => void)[] = [];
+
+	constructor(config?: pg.PoolConfig) {
+		super(config);
+		// pg.Pool emits this before returning the client to its idle list.
+		this.on("release", () => {
+			const next = this.#waiting.shift();
+			if (next) queueMicrotask(next);
+		});
+	}
+
+	override connect(): Promise<pg.PoolClient>;
+	override connect(callback: Parameters<pg.Pool["connect"]>[0]): void;
+	override connect(...args: unknown[]): Promise<pg.PoolClient> | void {
+		const max = this.options.max ?? SCOPE_CONNECTIONS;
+		const connect = () =>
+			(
+				super.connect as (...a: unknown[]) => Promise<pg.PoolClient> | void
+			).apply(this, args);
+		if (
+			this.idleCount > this.waitingCount ||
+			this.totalCount === 0 ||
+			this.totalCount >= max ||
+			this.ending
+		)
+			return connect();
+		const waited = new Promise<void>((resolve) => {
+			const proceed = () => {
+				clearTimeout(timer);
+				const index = this.#waiting.indexOf(proceed);
+				if (index >= 0) this.#waiting.splice(index, 1);
+				resolve();
+			};
+			const timer = setTimeout(proceed, SCOPE_CONNECTION_SPILL_MS);
+			this.#waiting.push(proceed);
+		});
+		const connected = waited.then<unknown>(() => connect());
+		if (typeof args[0] !== "function")
+			return connected as Promise<pg.PoolClient>;
+	}
+}
 
 export function createPostgresStore(
 	connectionString: string,
@@ -135,7 +189,7 @@ export function createPostgresStore(
 			) as never;
 		}
 	}
-	class ObservedPgPool extends pg.Pool {
+	class ObservedPgPool extends ScopePool {
 		override query(...args: unknown[]): never {
 			const timingStart =
 				stats.firstQueryQueuedMs === undefined
@@ -172,7 +226,7 @@ export function createPostgresStore(
 			) as never;
 		}
 	}
-	const client: pg.Pool = new ObservedPgPool({
+	const client: ScopePool = new ObservedPgPool({
 		connectionString,
 		max: SCOPE_CONNECTIONS,
 		connectionTimeoutMillis: 10_000,
