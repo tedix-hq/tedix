@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import type { CostDrilldownOutput } from "@tedix/api-contract/contracts/org-usage";
 import { BillingCard } from "@/components/billing-card";
 import { CostLedgerTable } from "@/components/cost-ledger-table";
 import { LoadError } from "@/components/kumo/alert";
@@ -29,6 +30,15 @@ const PERIODS: { value: Period; label: string }[] = [
 	{ value: "30d", label: "Last 30 days" },
 ];
 
+const DATA_QUALITY_LABELS: Record<
+	CostDrilldownOutput["dataQuality"]["level"],
+	string
+> = {
+	ok: "Good",
+	warning: "Needs attention",
+	critical: "Serious problems",
+};
+
 interface CostRow {
 	key: string;
 	label: string;
@@ -47,7 +57,7 @@ export function sortByCost<T extends CostRow>(rows: readonly T[]): T[] {
 	);
 }
 
-function RankedTable({
+export function RankedTable({
 	title,
 	nameHeader,
 	rows,
@@ -66,16 +76,24 @@ function RankedTable({
 				</TableRow>
 			</TableHeader>
 			<TableBody>
-				{sortByCost(rows).map((row) => (
-					<TableRow key={row.key}>
-						<TableCell>{row.label}</TableCell>
-						<TableCell>
-							{usd(rowCost(row))}
-							{row.totalCostUsd === null ? " (partial)" : ""}
+				{rows.length === 0 ? (
+					<TableRow>
+						<TableCell colSpan={3} className="text-kumo-subtle">
+							No model cost in this period
 						</TableCell>
-						<TableCell>{formatCount(row.totalTokens)}</TableCell>
 					</TableRow>
-				))}
+				) : (
+					sortByCost(rows).map((row) => (
+						<TableRow key={row.key}>
+							<TableCell>{row.label}</TableCell>
+							<TableCell>
+								{usd(rowCost(row))}
+								{row.totalCostUsd === null ? " (partial)" : ""}
+							</TableCell>
+							<TableCell>{formatCount(row.totalTokens)}</TableCell>
+						</TableRow>
+					))
+				)}
 			</TableBody>
 		</Table>
 	);
@@ -147,7 +165,7 @@ export function CostDrilldownPanel({
 							: ""}
 					</p>
 					<p>
-						Data quality: {data.dataQuality.level}.{" "}
+						Data quality: {DATA_QUALITY_LABELS[data.dataQuality.level]}.{" "}
 						{data.dataQuality.issueRowCount > 0
 							? `${formatCount(data.dataQuality.issueRowCount)} of ${formatCount(data.dataQuality.rowCount)} rows have cost problems.`
 							: "No cost problems found."}
