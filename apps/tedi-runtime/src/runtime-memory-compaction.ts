@@ -419,7 +419,6 @@ export async function runCompaction(
 	} catch (err) {
 		// Ledger emission is best-effort — the cut already succeeded.
 		logTediRuntimeFailure("tedi.runtime.compaction_ledger_emit_failed", err);
-		throw err;
 	}
 	return settle();
 }

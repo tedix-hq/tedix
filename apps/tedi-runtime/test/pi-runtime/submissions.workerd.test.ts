@@ -1190,7 +1190,7 @@ it("uses durable original compaction admission for skipped, modified and uncerta
 	});
 });
 
-it("commits a known compaction summary and its original ledger receipt exactly once", async () => {
+it.each([false, true])("settles cut (ledger fails: %s)", async (fails) => {
 	const ns = (env as unknown as { PI_TEST: DurableObjectNamespace }).PI_TEST;
 	const stub = ns.get(ns.idFromName(crypto.randomUUID()));
 	await runInDurableObject(stub, async (_actual, state) => {
@@ -1229,6 +1229,7 @@ it("commits a known compaction summary and its original ledger receipt exactly o
 				ts: n + 1,
 			});
 		let modelCalls = 0;
+		let ledgerAttempts = 0;
 		const summary = "Known scripted summary preserves the first complete turn.";
 		Object.defineProperty(parent, "name", { value: "known-tedi" });
 		Object.defineProperty(parent, "selfPath", { value: [] });
@@ -1278,6 +1279,8 @@ it("commits a known compaction summary and its original ledger receipt exactly o
 						`runtime-compaction:${operationId}`,
 					)?.stage,
 				).toBe("running");
+				ledgerAttempts++;
+				if (fails) throw new Error("Compaction ledger write failed");
 				const previous =
 					(await state.storage.get<unknown[]>("positive-ledger-receipts")) ??
 					[];
@@ -1324,10 +1327,13 @@ it("commits a known compaction summary and its original ledger receipt exactly o
 			...owner,
 			objectId: state.id.toString(),
 		});
-		expect(terminal.receipt.result).toMatchObject({ compacted: true, summary });
+		expect(terminal.receipt.result).toMatchObject({
+			compacted: true,
+			summary,
+		});
 		expect(
-			await state.storage.get<unknown[]>("positive-ledger-receipts"),
-		).toHaveLength(1);
+			(await state.storage.get<unknown[]>("positive-ledger-receipts")) ?? [],
+		).toHaveLength(fails ? 0 : 1);
 		await parent.onCompactSession({ sessionKey: "known", operationId });
 		adapter.gate.quarantine({
 			operationId: "positive-held-reconciliation",
@@ -1336,9 +1342,10 @@ it("commits a known compaction summary and its original ledger receipt exactly o
 		});
 		await parent.onCompactSession({ sessionKey: "known", operationId });
 		expect(modelCalls).toBe(1);
+		expect(ledgerAttempts).toBe(1);
 		expect(
-			await state.storage.get<unknown[]>("positive-ledger-receipts"),
-		).toHaveLength(1);
+			(await state.storage.get<unknown[]>("positive-ledger-receipts")) ?? [],
+		).toHaveLength(fails ? 0 : 1);
 		expect(
 			state.storage.sql
 				.exec(
