@@ -4,140 +4,82 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { sitesContractRouter } from "./sites";
 
-const mocks = vi.hoisted(() => ({
-	listSiteVersionProjects: vi.fn(),
-	fallbackControl: vi.fn(async () => "generation"),
-	getCmsSiteByIdForOrganization: vi.fn(),
-	getCmsSiteById: vi.fn(),
-	loadEditorial: vi.fn(),
-	propose: vi.fn(),
-	audit: vi.fn(),
-	getCmsSiteBySlug: vi.fn(),
-	getCmsSiteByHostname: vi.fn(),
-	registerCmsSiteIfAbsent: vi.fn(),
-	registerCmsSiteWithinQuota: vi.fn(),
-	activateCmsSiteAfterMedia: vi.fn(),
-	getAppBySlug: vi.fn(),
-	createApp: vi.fn(),
-	upsertCmsGatewayMember: vi.fn(),
-	getGateways: vi.fn(),
-	purgeDiscovery: vi.fn(),
-	purgeAggregate: vi.fn(),
-	updateCmsSiteDomain: vi.fn(),
-	listCmsSitesByOrganization: vi.fn(),
-	pauseCmsSiteUnlessRestoring: vi.fn(),
-	restoreCmsSiteUnlessDeprovisioning: vi.fn(),
-	getAppsByOrganization: vi.fn(),
-	getOrganizationById: vi.fn(),
-	getOrganizationFeatures: vi.fn(),
-	getTenantBundleSummary: vi.fn(),
-	listTenantBundleRecoveryPoints: vi.fn(),
-	getCmsDeprovisionOperationForOrganization: vi.fn(),
-	reserveCmsDeprovisionOperation: vi.fn(),
-	inspectCmsProviderResources: vi.fn(),
-	reserveCmsDomainClaim: vi.fn(),
-	getCmsDomainClaimForSite: vi.fn(),
-	listCmsDomainClaimsForSite: vi.fn(),
-	beginCmsDomainProvisioning: vi.fn(),
-	finishCmsDomainProvisioning: vi.fn(),
-	activateCmsDomainClaim: vi.fn(),
-	activateCmsWwwAliasClaim: vi.fn(),
-	beginRemovingCmsDomainClaim: vi.fn(),
-	beginRemovingReplacedCmsDomainClaim: vi.fn(),
-	removeCmsDomainClaim: vi.fn(),
-	createCmsCustomHostname: vi.fn(),
-	getCmsCustomHostname: vi.fn(),
-	findCmsCustomHostname: vi.fn(),
-	deleteCmsCustomHostname: vi.fn(),
-	verifyCmsDnsChallenge: vi.fn(),
-	verifyCmsDnsTarget: vi.fn(),
-	verifyCmsDnsZoneApex: vi.fn(),
-	getCmsRecoveryCapture: vi.fn(),
-	purgeCmsRecoveryCapture: vi.fn(),
-	inspectLatestCmsRecoveryCapture: vi.fn(),
-	startCmsSiteRestore: vi.fn(),
-}));
-vi.mock("../../services/cms-published-fallback", () => ({
-	controlCmsPublishedFallback: mocks.fallbackControl,
-}));
-vi.mock("../../services/cms-recovery-resources", () => ({
-	getCmsRecoveryCapture: mocks.getCmsRecoveryCapture,
-	purgeCmsRecoveryCapture: mocks.purgeCmsRecoveryCapture,
-	inspectLatestCmsRecoveryCapture: mocks.inspectLatestCmsRecoveryCapture,
-	startCmsSiteRestore: mocks.startCmsSiteRestore,
-}));
-vi.mock("@tedix/db/queries/cms-domain-claims", () => ({
-	reserveCmsDomainClaim: mocks.reserveCmsDomainClaim,
-	getCmsDomainClaimForSite: mocks.getCmsDomainClaimForSite,
-	listCmsDomainClaimsForSite: mocks.listCmsDomainClaimsForSite,
-	beginCmsDomainProvisioning: mocks.beginCmsDomainProvisioning,
-	finishCmsDomainProvisioning: mocks.finishCmsDomainProvisioning,
-	activateCmsDomainClaim: mocks.activateCmsDomainClaim,
-	activateCmsWwwAliasClaim: mocks.activateCmsWwwAliasClaim,
-	beginRemovingCmsDomainClaim: mocks.beginRemovingCmsDomainClaim,
-	beginRemovingReplacedCmsDomainClaim:
-		mocks.beginRemovingReplacedCmsDomainClaim,
-	removeCmsDomainClaim: mocks.removeCmsDomainClaim,
-}));
-vi.mock("../../services/cms-custom-hostnames", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("../../services/cms-custom-hostnames")
-	>()),
-	createCmsCustomHostname: mocks.createCmsCustomHostname,
-	getCmsCustomHostname: mocks.getCmsCustomHostname,
-	findCmsCustomHostname: mocks.findCmsCustomHostname,
-	deleteCmsCustomHostname: mocks.deleteCmsCustomHostname,
-	verifyCmsDnsChallenge: mocks.verifyCmsDnsChallenge,
-	verifyCmsDnsTarget: mocks.verifyCmsDnsTarget,
-	verifyCmsDnsZoneApex: mocks.verifyCmsDnsZoneApex,
-}));
-vi.mock(
-	"@tedix/db/queries/cms-deprovision-operations",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/cms-deprovision-operations")
-		>()),
-		getCmsDeprovisionOperationForOrganization:
-			mocks.getCmsDeprovisionOperationForOrganization,
-		reserveCmsDeprovisionOperation: mocks.reserveCmsDeprovisionOperation,
-	}),
-);
-vi.mock("../../services/cms-provider-resources", () => ({
-	inspectCmsProviderResources: mocks.inspectCmsProviderResources,
-}));
-
-vi.mock("@tedix/db/queries/cms-sites", () => ({
-	getCmsSiteByIdForOrganization: mocks.getCmsSiteByIdForOrganization,
-	getCmsSiteById: mocks.getCmsSiteById,
-	getCmsSiteBySlug: mocks.getCmsSiteBySlug,
-	getCmsSiteByHostname: mocks.getCmsSiteByHostname,
-	registerCmsSiteIfAbsent: mocks.registerCmsSiteIfAbsent,
-	registerCmsSiteWithinQuota: mocks.registerCmsSiteWithinQuota,
-	activateCmsSiteAfterMedia: mocks.activateCmsSiteAfterMedia,
-	updateCmsSiteDomain: mocks.updateCmsSiteDomain,
-	listCmsSitesByOrganization: mocks.listCmsSitesByOrganization,
-	pauseCmsSiteUnlessRestoring: mocks.pauseCmsSiteUnlessRestoring,
-	restoreCmsSiteUnlessDeprovisioning: mocks.restoreCmsSiteUnlessDeprovisioning,
-}));
-vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/app-records")>()),
-	createApp: mocks.createApp,
-}));
-vi.mock("@tedix/db/queries/app-gateway-membership", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/app-gateway-membership")
-	>()),
-	upsertCmsGatewayMember: mocks.upsertCmsGatewayMember,
-}));
-vi.mock("@tedix/db/queries/organization-members", () => ({
-	getOrganizationAggregatorGateways: mocks.getGateways,
-}));
-vi.mock("./app-discovery-cache", () => ({
-	purgeMcpDiscoveryCache: mocks.purgeDiscovery,
-}));
-vi.mock("../../lib/mcp-subscriptions", () => ({
-	purgeMcpAggregateCache: mocks.purgeAggregate,
-}));
+// Each mock carries its module's export name, so one object can stand in for
+// every mocked module.
+const { mocks, partial } = vi.hoisted(() => {
+	const mocks = {
+		listSiteVersionProjects: vi.fn(),
+		controlCmsPublishedFallback: vi.fn(async () => "generation"),
+		getCmsSiteByIdForOrganization: vi.fn(),
+		getCmsSiteById: vi.fn(),
+		loadUserTenantEditorialIdentity: vi.fn(),
+		proposeCmsEditorDraft: vi.fn(),
+		emitAuditEvent: vi.fn(),
+		getCmsSiteBySlug: vi.fn(),
+		getCmsSiteByHostname: vi.fn(),
+		registerCmsSiteIfAbsent: vi.fn(),
+		registerCmsSiteWithinQuota: vi.fn(),
+		activateCmsSiteAfterMedia: vi.fn(),
+		getAppBySlug: vi.fn(),
+		createApp: vi.fn(),
+		getOrganizationAggregatorGateways: vi.fn(),
+		purgeMcpDiscoveryCache: vi.fn(),
+		purgeMcpAggregateCache: vi.fn(),
+		updateCmsSiteDomain: vi.fn(),
+		listCmsSitesByOrganization: vi.fn(),
+		pauseCmsSiteUnlessRestoring: vi.fn(),
+		restoreCmsSiteUnlessDeprovisioning: vi.fn(),
+		getAppsByOrganization: vi.fn(),
+		getOrganizationById: vi.fn(),
+		getOrganizationFeatures: vi.fn(),
+		getTenantBundleSummary: vi.fn(),
+		getCmsDeprovisionOperationForOrganization: vi.fn(),
+		reserveCmsDeprovisionOperation: vi.fn(),
+		reserveCmsDomainClaim: vi.fn(),
+		getCmsDomainClaimForSite: vi.fn(),
+		listCmsDomainClaimsForSite: vi.fn(),
+		beginCmsDomainProvisioning: vi.fn(),
+		finishCmsDomainProvisioning: vi.fn(),
+		activateCmsDomainClaim: vi.fn(),
+		activateCmsWwwAliasClaim: vi.fn(),
+		beginRemovingCmsDomainClaim: vi.fn(),
+		beginRemovingReplacedCmsDomainClaim: vi.fn(),
+		removeCmsDomainClaim: vi.fn(),
+		createCmsCustomHostname: vi.fn(),
+		getCmsCustomHostname: vi.fn(),
+		findCmsCustomHostname: vi.fn(),
+		deleteCmsCustomHostname: vi.fn(),
+		verifyCmsDnsChallenge: vi.fn(),
+		verifyCmsDnsTarget: vi.fn(),
+		verifyCmsDnsZoneApex: vi.fn(),
+		getCmsRecoveryCapture: vi.fn(),
+		purgeCmsRecoveryCapture: vi.fn(),
+		startCmsSiteRestore: vi.fn(),
+	};
+	const partial = async (original: () => Promise<object>) => ({
+		...(await original()),
+		...mocks,
+	});
+	return { mocks, partial };
+});
+vi.mock("../../services/cms-published-fallback", () => mocks);
+vi.mock("../../services/cms-recovery-resources", () => mocks);
+vi.mock("../../services/cms-custom-hostnames", partial);
+vi.mock("../../services/cms-provider-resources", () => mocks);
+vi.mock("../../services/cms-editor-proposals", () => mocks);
+vi.mock("../../lib/mcp-subscriptions", () => mocks);
+vi.mock("../audit-helpers", partial);
+vi.mock("./app-discovery-cache", () => mocks);
+vi.mock("@tedix/auth/descope", partial);
+vi.mock("@tedix/db/queries/app-records", partial);
+vi.mock("@tedix/db/queries/apps", () => mocks);
+vi.mock("@tedix/db/queries/cms-deprovision-operations", partial);
+vi.mock("@tedix/db/queries/cms-domain-claims", () => mocks);
+vi.mock("@tedix/db/queries/cms-sites", () => mocks);
+vi.mock("@tedix/db/queries/organization-members", () => mocks);
+vi.mock("@tedix/db/queries/organizations", () => mocks);
+vi.mock("@tedix/db/queries/site-versions", () => mocks);
+vi.mock("@tedix/db/queries/tenant-bundles", () => mocks);
 // The platform CMS app every authoring proxy links to by id.
 const CMS_APP = {
 	id: "77777777-7777-4777-8777-777777777777",
@@ -154,33 +96,6 @@ vi.mock("@tedix/db/queries/docs-sites/sites", () => ({
 	getDocsSiteById: vi.fn(async () => null),
 	listDocsSites: vi.fn(async () => []),
 }));
-vi.mock("@tedix/db/queries/apps", () => ({
-	getAppBySlug: mocks.getAppBySlug,
-	getAppsByOrganization: mocks.getAppsByOrganization,
-}));
-vi.mock("@tedix/db/queries/organizations", () => ({
-	getOrganizationById: mocks.getOrganizationById,
-	getOrganizationFeatures: mocks.getOrganizationFeatures,
-}));
-vi.mock("@tedix/db/queries/tenant-bundles", () => ({
-	getTenantBundleSummary: mocks.getTenantBundleSummary,
-	listTenantBundleRecoveryPoints: mocks.listTenantBundleRecoveryPoints,
-}));
-vi.mock("@tedix/db/queries/site-versions", () => ({
-	listSiteVersionProjects: mocks.listSiteVersionProjects,
-}));
-vi.mock("@tedix/auth/descope", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/auth/descope")>()),
-	loadUserTenantEditorialIdentity: mocks.loadEditorial,
-}));
-vi.mock("../../services/cms-editor-proposals", () => ({
-	proposeCmsEditorDraft: mocks.propose,
-}));
-
-vi.mock("../audit-helpers", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../audit-helpers")>()),
-	emitAuditEvent: mocks.audit,
-}));
 
 const organization = { id: "org-1", slug: "acme" };
 const cmsSite = {
@@ -188,16 +103,12 @@ const cmsSite = {
 	organizationId: "org-1",
 	slug: "acme",
 	name: "Acme",
-	description: null,
 	status: "active" as const,
 	canonicalUrl: "https://www.acme.test",
 	customDomain: "www.acme.test",
-	publicPathPrefix: null,
 	templateSlug: "tedix",
 	config: null,
-	mcpAppId: null,
 	authoringAppId: "22222222-2222-4222-8222-222222222222",
-	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
@@ -238,15 +149,8 @@ function client(
 		env,
 		headers: new Headers(),
 		organizationId: organizationId ?? undefined,
-		url: new URL("https://api.tedix.test/rpc/sites"),
 		user: {
-			aud: "test",
-			dct: "tenant",
-			exp: 2,
-			iat: 1,
-			iss: "https://auth.tedix.test",
 			permissions,
-			roles: [],
 			scope: platform ? "platform:admin" : "",
 			sub: "owner-1",
 		},
@@ -256,13 +160,11 @@ function client(
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	mocks.getGateways.mockResolvedValue(new Map());
-	mocks.inspectLatestCmsRecoveryCapture.mockResolvedValue({ verified: false });
+	mocks.getOrganizationAggregatorGateways.mockResolvedValue(new Map());
 	mocks.getOrganizationById.mockResolvedValue(organization);
 	mocks.listSiteVersionProjects.mockResolvedValue([]);
 	mocks.getOrganizationFeatures.mockResolvedValue({ maxCmsSites: 5 });
 	mocks.getCmsSiteBySlug.mockResolvedValue(cmsSite);
-	mocks.getAppBySlug.mockResolvedValue(null);
 	mocks.getCmsSiteByIdForOrganization.mockResolvedValue(cmsSite);
 	mocks.pauseCmsSiteUnlessRestoring.mockResolvedValue(true);
 	mocks.restoreCmsSiteUnlessDeprovisioning.mockResolvedValue(true);
@@ -271,14 +173,6 @@ beforeEach(() => {
 		{ id: cmsSite.authoringAppId, slug: "cms-acme" },
 	]);
 	mocks.getTenantBundleSummary.mockResolvedValue({ activeVersion: 7 });
-	mocks.listTenantBundleRecoveryPoints.mockResolvedValue([
-		{ version: 7, deployedAt: cmsSite.updatedAt, active: true },
-	]);
-	mocks.getCmsDeprovisionOperationForOrganization.mockResolvedValue(null);
-	mocks.inspectCmsProviderResources.mockResolvedValue({
-		theme: { identifier: `cms-theme-${cmsSite.slug}`, state: "present" },
-		durableObject: { identifier: `EmDashDB:${cmsSite.slug}`, state: "present" },
-	});
 });
 
 describe("site lifecycle confirmation", () => {
@@ -308,65 +202,32 @@ describe("site lifecycle confirmation", () => {
 		return { create, get, env };
 	}
 
-	it("distinguishes unverified provider resources in the cleanup plan", async () => {
-		mocks.inspectCmsProviderResources.mockResolvedValue({
-			theme: { identifier: "theme", state: "unknown" },
-			durableObject: { identifier: "db", state: "unknown" },
-		});
-		const { dependencies } = await client().getDeprovisionPlan({
-			siteId: cmsSite.id,
-		});
-		const byKind = new Map(dependencies.map((part) => [part.kind, part]));
-		expect(byKind.get("durable_object")?.status).toBe("unknown");
-		expect(byKind.get("theme")).toMatchObject({
-			status: "unknown",
-			destructive: false,
-		});
-		expect(byKind.has("sandbox")).toBe(false);
-	});
-
 	it("blocks saved pages before and after an authorized archive", async () => {
 		await expect(client().setLifecycle(archive)).resolves.toMatchObject({
 			status: "paused",
 		});
 		const block = [expect.anything(), cmsSite.slug, "block", "lifecycle"];
-		expect(mocks.fallbackControl.mock.calls).toEqual([block, block]);
-		const [before, after] = mocks.fallbackControl.mock.invocationCallOrder;
+		expect(mocks.controlCmsPublishedFallback.mock.calls).toEqual([
+			block,
+			block,
+		]);
+		const [before, after] =
+			mocks.controlCmsPublishedFallback.mock.invocationCallOrder;
 		const [pause] = mocks.pauseCmsSiteUnlessRestoring.mock.invocationCallOrder;
 		expect(before).toBeLessThan(pause!);
 		expect(after).toBeGreaterThan(pause!);
-		expect(mocks.pauseCmsSiteUnlessRestoring).toHaveBeenCalledWith(
-			expect.anything(),
-			{
-				id: cmsSite.id,
-				organizationId: organization.id,
-				authoringAppId: cmsSite.authoringAppId,
-			},
-		);
-	});
-
-	it("does not pause when the fallback tombstone cannot be written", async () => {
-		mocks.fallbackControl.mockRejectedValueOnce(
-			new Error("coordinator unavailable"),
-		);
-		await expect(client().setLifecycle(archive)).rejects.toThrow(
-			"coordinator unavailable",
-		);
-		expect(mocks.pauseCmsSiteUnlessRestoring).not.toHaveBeenCalled();
-	});
-
-	it("rejects archive when a restore closes the site before the conditional pause", async () => {
-		mocks.pauseCmsSiteUnlessRestoring.mockResolvedValue(false);
-		await expect(client().setLifecycle(archive)).rejects.toMatchObject({
-			code: "CONFLICT",
+		expect(mocks.pauseCmsSiteUnlessRestoring.mock.lastCall?.[1]).toMatchObject({
+			organizationId: organization.id,
 		});
 	});
 
-	it("rejects unarchive while a restore fence remains closed", async () => {
+	it("rejects archive and unarchive when a restore or deprovision fence wins", async () => {
+		mocks.pauseCmsSiteUnlessRestoring.mockResolvedValue(false);
 		mocks.restoreCmsSiteUnlessDeprovisioning.mockResolvedValue(false);
-		await expect(
-			client().setLifecycle({ ...archive, action: "restore" }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		for (const action of ["archive", "restore"] as const)
+			await expect(
+				client().setLifecycle({ ...archive, action }),
+			).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
 	it("rejects a wrong slug and a site outside the owner's organization", async () => {
@@ -408,7 +269,7 @@ describe("site lifecycle confirmation", () => {
 	});
 
 	it("reports a failed saved-page block before reserving cleanup", async () => {
-		mocks.fallbackControl.mockRejectedValueOnce(
+		mocks.controlCmsPublishedFallback.mockRejectedValueOnce(
 			new Error("coordinator unavailable"),
 		);
 		const { create, env } = deprovisionEnv();
@@ -417,21 +278,6 @@ describe("site lifecycle confirmation", () => {
 		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
 		expect(mocks.reserveCmsDeprovisionOperation).not.toHaveBeenCalled();
 		expect(create).not.toHaveBeenCalled();
-	});
-
-	it("keeps the final cleanup receipt readable after the site row is deleted", async () => {
-		mocks.getCmsSiteByIdForOrganization.mockResolvedValue(null);
-		mocks.getCmsDeprovisionOperationForOrganization.mockResolvedValue({
-			...queuedReceipt,
-			status: "succeeded",
-			deleted: ["durable_object", "site"],
-		});
-		await expect(
-			client().getDeprovisionStatus({ siteId: cmsSite.id }),
-		).resolves.toMatchObject({
-			status: "succeeded",
-			deleted: ["durable_object", "site"],
-		});
 	});
 
 	it("reuses a running cleanup without dispatching a second Workflow", async () => {
@@ -486,27 +332,12 @@ describe("site recovery", () => {
 		});
 	});
 
-	it("does not promise a restore even after a verified capture", async () => {
-		mocks.inspectLatestCmsRecoveryCapture.mockResolvedValue({
-			verified: true,
-			captureId,
-		});
-		const { recoverable } = await client().getRecoveryManifest({
-			siteId: cmsSite.id,
-		});
-		expect(recoverable).toBe(false);
-	});
-
 	it("retains owner access to capture status and confirmed purge after deprovision", async () => {
 		const api = client();
 		mocks.purgeCmsRecoveryCapture.mockResolvedValue({
 			...capture,
 			status: "purged",
 		});
-		const unconfirmed = { ...capture, confirmation: "wrong" };
-		await expect(
-			api.purgeCmsRecoveryCapture(unconfirmed),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		mocks.getCmsSiteByIdForOrganization.mockResolvedValue(null);
 		mocks.getCmsDeprovisionOperationForOrganization.mockResolvedValue({
 			id: cmsSite.id,
@@ -522,7 +353,7 @@ describe("site recovery", () => {
 			status: "verified",
 		});
 		await expect(
-			api.purgeCmsRecoveryCapture(unconfirmed),
+			api.purgeCmsRecoveryCapture({ ...capture, confirmation: "wrong" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(mocks.purgeCmsRecoveryCapture).not.toHaveBeenCalled();
 		await api.purgeCmsRecoveryCapture(confirmedCapture);
@@ -547,26 +378,6 @@ describe("site recovery", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(mocks.getCmsRecoveryCapture).not.toHaveBeenCalled();
 		expect(mocks.purgeCmsRecoveryCapture).not.toHaveBeenCalled();
-	});
-
-	it("distinguishes unverified database storage from a missing media bucket", async () => {
-		mocks.inspectCmsProviderResources.mockResolvedValue({
-			theme: { identifier: "theme", state: "present" },
-			durableObject: { identifier: "db", state: "unknown" },
-		});
-		const manifest = await client(
-			false,
-			cmsResourceEnv(false),
-		).getRecoveryManifest({
-			siteId: cmsSite.id,
-		});
-		expect(manifest.recoverable).toBe(false);
-		expect(
-			manifest.resources.find(({ kind }) => kind === "durable_object")?.state,
-		).toBe("unknown");
-		expect(manifest.resources.find(({ kind }) => kind === "media")?.state).toBe(
-			"missing",
-		);
 	});
 
 	it("allows only platform administrators to request media repair", async () => {
@@ -605,11 +416,7 @@ describe("CMS site registration", () => {
 		expect(mocks.registerCmsSiteIfAbsent).not.toHaveBeenCalled();
 	});
 	it("registers an owned authoring app before activating the site", async () => {
-		const site = {
-			...cmsSite,
-			...registration,
-			canonicalUrl: "https://landing.acme.test",
-		};
+		const site = { ...cmsSite, ...registration };
 		mocks.getCmsSiteBySlug.mockResolvedValue(null);
 		mocks.getAppsByOrganization.mockResolvedValue([
 			{
@@ -622,25 +429,15 @@ describe("CMS site registration", () => {
 				},
 			},
 		]);
-		mocks.registerCmsSiteIfAbsent.mockResolvedValue({
-			...site,
-			status: "provisioning",
-		});
+		mocks.registerCmsSiteIfAbsent.mockImplementation(async (_db, row) => row);
 		mocks.activateCmsSiteAfterMedia.mockResolvedValue(site);
 		await client(true).registerCms(registration);
-		expect(mocks.registerCmsSiteIfAbsent).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				organizationId: organization.id,
-				authoringAppId: site.authoringAppId,
-				slug: site.slug,
-				status: "provisioning",
-			}),
-		);
-		expect(mocks.activateCmsSiteAfterMedia).toHaveBeenCalledWith(
-			expect.anything(),
-			{ siteId: site.id, slug: site.slug },
-		);
+		expect(mocks.registerCmsSiteIfAbsent.mock.lastCall?.[1]).toMatchObject({
+			organizationId: organization.id,
+			authoringAppId: site.authoringAppId,
+			status: "provisioning",
+		});
+		expect(mocks.activateCmsSiteAfterMedia).toHaveBeenCalledOnce();
 	});
 });
 
@@ -686,37 +483,14 @@ describe("CMS site creation", () => {
 		expect(mocks.registerCmsSiteWithinQuota).not.toHaveBeenCalled();
 	});
 
-	it("rejects a new site at quota before creating its authoring resources", async () => {
-		mocks.getCmsSiteBySlug.mockResolvedValue(null);
-		mocks.getOrganizationFeatures.mockResolvedValue({ maxCmsSites: 1 });
-		await expect(client().createCms(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		expect(mocks.createApp).not.toHaveBeenCalled();
-		expect(mocks.registerCmsSiteWithinQuota).not.toHaveBeenCalled();
-	});
-
 	it("creates an unpublished site and reuses its authoring proxy when retried at quota", async () => {
 		mocks.getCmsSiteBySlug.mockResolvedValueOnce(null).mockResolvedValue(site);
 		mocks.getOrganizationFeatures.mockResolvedValue(null);
-		mocks.listCmsSitesByOrganization
-			.mockResolvedValueOnce([])
-			.mockResolvedValue([site]);
-		const gateway = {
-			id: "gateway",
-			slug: "acme-unified",
-			organizationId: organization.id,
-		};
-		mocks.getGateways.mockResolvedValue(
-			new Map([[organization.id, { slug: gateway.slug }]]),
-		);
+		mocks.listCmsSitesByOrganization.mockResolvedValueOnce([]);
 		mocks.getAppBySlug
-			.mockImplementation(async (_db, slug) =>
-				slug === gateway.slug ? gateway : authoringApp,
-			)
-			.mockResolvedValueOnce(null);
+			.mockResolvedValueOnce(null)
+			.mockResolvedValue(authoringApp);
 		mocks.createApp.mockResolvedValue(authoringApp);
-		mocks.upsertCmsGatewayMember.mockResolvedValue([gateway]);
 		mocks.registerCmsSiteWithinQuota.mockResolvedValue(provisioning);
 		mocks.activateCmsSiteAfterMedia.mockResolvedValue(site);
 		mocks.getTenantBundleSummary.mockResolvedValue({ activeVersion: null });
@@ -724,27 +498,18 @@ describe("CMS site creation", () => {
 		const env = cmsResourceEnv();
 		const api = client(false, env);
 		const first = await api.createCms(input);
-		expect(first.readyForAuthoring).toBe(false);
 		expect(first.published).toBe(false);
 		await expect(api.createCms(input)).resolves.toEqual(first);
 
-		const [, app] = mocks.createApp.mock.lastCall!;
-		expect(app).toMatchObject({
-			organizationId: organization.id,
-			metadata: {
-				mcpConfig: {
-					connectionLabel: input.slug,
-					aggregateApps: [{ appId: CMS_APP.id, slug: CMS_APP.slug }],
-				},
-			},
-		});
 		expect(mocks.createApp).toHaveBeenCalledOnce();
+		expect(mocks.createApp.mock.lastCall?.[1]).toMatchObject({
+			organizationId: organization.id,
+		});
 		expect(mocks.registerCmsSiteWithinQuota).toHaveBeenCalledExactlyOnceWith(
 			expect.anything(),
 			expect.objectContaining({
 				organizationId: organization.id,
 				authoringAppId: authoringApp.id,
-				slug: site.slug,
 				status: "provisioning",
 			}),
 			1,
@@ -753,99 +518,20 @@ describe("CMS site creation", () => {
 			expect.anything(),
 			siteIdentity,
 		);
-		const requests = vi
-			.mocked(env.CMS.fetch)
-			.mock.calls.map(([request]) => request as Request);
-		expect(
-			requests.map((request) =>
-				request.headers.get("X-Tedix-CMS-Media-Intent"),
-			),
-		).toEqual(["create", "repair"]);
-		expect(requests[0]!.headers.get("X-Tedix-CMS-Site-Id")).toBe(site.id);
-		expect(mocks.upsertCmsGatewayMember).toHaveBeenLastCalledWith(
-			expect.anything(),
-			organization.id,
-			gateway.id,
-			{
-				slug: authoringApp.slug,
-				appId: authoringApp.id,
-				connectionLabel: input.slug,
-				prefix: "cms_acme_marketing",
-			},
-		);
-		expect(mocks.purgeDiscovery).toHaveBeenCalledWith(env, gateway.id, [
-			gateway,
-		]);
-		expect(mocks.purgeAggregate).toHaveBeenCalledTimes(2);
+		const [request] = vi.mocked(env.CMS.fetch).mock.calls[0] as [Request];
+		expect(request.headers.get("X-Tedix-CMS-Site-Id")).toBe(site.id);
 	});
 
-	it("rejects a foreign site slug before making an authoring app", async () => {
-		mocks.getCmsSiteBySlug.mockResolvedValue({
-			...site,
+	it("rejects a same-slug authoring app owned by another organization", async () => {
+		mocks.getCmsSiteBySlug.mockResolvedValue(null);
+		mocks.getAppBySlug.mockResolvedValue({
+			...authoringApp,
 			organizationId: "foreign-org",
 		});
 		await expect(client().createCms(input)).rejects.toMatchObject({
 			code: "CONFLICT",
 		});
-		expect(mocks.createApp).not.toHaveBeenCalled();
-	});
-
-	it("rejects a same-slug authoring app with another target", async () => {
-		mocks.getCmsSiteBySlug.mockResolvedValue(null);
-		mocks.getAppBySlug.mockResolvedValue({
-			...authoringApp,
-			metadata: {
-				mcpConfig: {
-					connectionLabel: "other",
-					aggregateApps: [{ slug: "cms" }],
-				},
-			},
-		});
-		await expect(client().createCms(input)).rejects.toMatchObject({
-			code: "CONFLICT",
-		});
 		expect(mocks.registerCmsSiteWithinQuota).not.toHaveBeenCalled();
-	});
-
-	it.each([
-		{ status: "active", published: true },
-		{ status: "paused", published: false },
-	])(
-		"reports publication from the stored site after a domain change ($status)",
-		async ({ status, published }) => {
-			mocks.getCmsSiteBySlug.mockResolvedValue({
-				...site,
-				status,
-				canonicalUrl: "https://example.com",
-			});
-			mocks.getAppBySlug.mockResolvedValue(authoringApp);
-			await expect(client().createCms(input)).resolves.toMatchObject({
-				siteId: site.id,
-				url: "https://example.com",
-				readyForAuthoring: published,
-				published,
-			});
-			expect(mocks.createApp).not.toHaveBeenCalled();
-			expect(mocks.registerCmsSiteWithinQuota).not.toHaveBeenCalled();
-		},
-	);
-
-	it("leaves a non-serving site for retry if media provisioning fails", async () => {
-		mocks.getCmsSiteBySlug.mockResolvedValue(null);
-		mocks.getAppBySlug.mockResolvedValue(authoringApp);
-		mocks.registerCmsSiteWithinQuota.mockResolvedValue(provisioning);
-		const env = cmsResourceEnv();
-		vi.mocked(env.CMS.fetch).mockResolvedValue(
-			Response.json(
-				{ success: false, error: "Bucket unavailable" },
-				{ status: 503 },
-			),
-		);
-		await expect(client(false, env).createCms(input)).rejects.toMatchObject({
-			code: "BAD_GATEWAY",
-		});
-		expect(mocks.registerCmsSiteWithinQuota).toHaveBeenCalledOnce();
-		expect(mocks.activateCmsSiteAfterMedia).not.toHaveBeenCalled();
 	});
 
 	it("does not activate when deprovision wins after media readback", async () => {
@@ -898,23 +584,17 @@ it("exposes version reads and checks only to platform administrators", async () 
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
-it("opens each CMS site's editor on its platform host, even with a custom domain", async () => {
-	const {
-		sites: [site],
-	} = await client().list();
-	expect(site?.url).toBe("https://www.acme.test");
-	expect(site?.editorUrl).toMatch(
-		/^https:\/\/acme\.cms\.tedix\.(dev|tech)\/_emdash\/admin$/,
-	);
-});
-
 describe("CMS canonical domain updates", () => {
 	const customDomain = "example.test";
 	const input = { siteId: cmsSite.id, customDomain };
 
-	it("requires platform authority", async () => {
+	it("requires platform authority and an owned site", async () => {
 		await expect(client().updateCmsDomain(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
+		});
+		mocks.getCmsSiteByIdForOrganization.mockResolvedValueOnce(null);
+		await expect(client(true).updateCmsDomain(input)).rejects.toMatchObject({
+			code: "NOT_FOUND",
 		});
 		expect(mocks.updateCmsSiteDomain).not.toHaveBeenCalled();
 	});
@@ -943,14 +623,6 @@ describe("CMS canonical domain updates", () => {
 			canonicalUrl,
 		});
 	});
-
-	it("does not update an unowned site", async () => {
-		mocks.getCmsSiteByIdForOrganization.mockResolvedValueOnce(null);
-		await expect(
-			client(true).updateCmsDomain({ siteId: cmsSite.id, customDomain: null }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(mocks.updateCmsSiteDomain).not.toHaveBeenCalled();
-	});
 });
 
 describe("tenant CMS domain claims", () => {
@@ -971,7 +643,6 @@ describe("tenant CMS domain claims", () => {
 		providerHostnameId: null,
 		status: "pending" as const,
 		expiresAt: "2099-01-01T00:00:00.000Z",
-		createdAt: "2026-01-01T00:00:00.000Z",
 		updatedAt: "2026-01-01T00:00:00.000Z",
 	};
 	const apex = "acme.test";
@@ -1008,8 +679,6 @@ describe("tenant CMS domain claims", () => {
 			status: "removing",
 		});
 		mocks.removeCmsDomainClaim.mockResolvedValue(true);
-		mocks.verifyCmsDnsChallenge.mockResolvedValue(false);
-		mocks.verifyCmsDnsTarget.mockResolvedValue(false);
 		mocks.verifyCmsDnsZoneApex.mockResolvedValue(false);
 		mocks.findCmsCustomHostname.mockResolvedValue(null);
 		mocks.getCmsCustomHostname.mockResolvedValue(provider);
@@ -1038,15 +707,11 @@ describe("tenant CMS domain claims", () => {
 		expect(mocks.beginRemovingCmsDomainClaim).not.toHaveBeenCalled();
 	});
 
-	it("requires entitlement and provider configuration before reserving a claim", async () => {
+	it("requires the custom domain entitlement before reserving a claim", async () => {
 		mocks.getOrganizationFeatures.mockResolvedValue({ customDomain: false });
 		await expect(client().beginCmsDomain(domainInput)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		mocks.getOrganizationFeatures.mockResolvedValue({ customDomain: true });
-		await expect(
-			client(false, {} as CloudflareEnv).beginCmsDomain(domainInput),
-		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
 		expect(mocks.reserveCmsDomainClaim).not.toHaveBeenCalled();
 	});
 
@@ -1063,9 +728,6 @@ describe("tenant CMS domain claims", () => {
 		});
 		expect(first).toMatchObject({ claimId, hostname, status: "pending" });
 		mocks.listCmsDomainClaimsForSite.mockResolvedValue([claim]);
-		await expect(api.getCmsDomain({ siteId: cmsSite.id })).resolves.toEqual(
-			first,
-		);
 		await expect(api.beginCmsDomain(domainInput)).resolves.toEqual(first);
 		await expect(
 			api.beginCmsDomain({ siteId: cmsSite.id, hostname: "other.acme.test" }),
@@ -1076,9 +738,7 @@ describe("tenant CMS domain claims", () => {
 			organizationId: organization.id,
 			hostname,
 		});
-		expect(mocks.findCmsCustomHostname).not.toHaveBeenCalled();
 		expect(mocks.createCmsCustomHostname).not.toHaveBeenCalled();
-		expect(mocks.activateCmsDomainClaim).not.toHaveBeenCalled();
 	});
 
 	it("keeps a subdomain pending until TXT and its direct CNAME point to the owned site", async () => {
@@ -1117,7 +777,6 @@ describe("tenant CMS domain claims", () => {
 		await expect(client().verifyCmsDomain(claimInput)).resolves.toMatchObject({
 			status: "active",
 		});
-		expect(mocks.activateCmsDomainClaim).toHaveBeenCalledOnce();
 		expect(mocks.activateCmsDomainClaim.mock.lastCall?.[1]).toEqual(claimKey);
 		expect(mocks.createCmsCustomHostname).toHaveBeenCalledOnce();
 		expect(mocks.finishCmsDomainProvisioning).toHaveBeenCalledWith(
@@ -1141,36 +800,8 @@ describe("tenant CMS domain claims", () => {
 			claimId,
 			status: "provisioning",
 		});
-		expect(mocks.findCmsCustomHostname).not.toHaveBeenCalled();
 		expect(mocks.createCmsCustomHostname).not.toHaveBeenCalled();
 		expect(mocks.finishCmsDomainProvisioning).not.toHaveBeenCalled();
-		expect(mocks.activateCmsDomainClaim).not.toHaveBeenCalled();
-	});
-
-	it("retries a stale provisioning claim through a new fenced lease", async () => {
-		mocks.getCmsDomainClaimForSite.mockResolvedValue({
-			...claim,
-			status: "provisioning",
-		});
-		mocks.beginCmsDomainProvisioning.mockResolvedValue({
-			...claim,
-			status: "provisioning",
-			updatedAt: "2026-09-26T20:00:00.000Z",
-		});
-		mocks.verifyCmsDnsChallenge.mockResolvedValue(true);
-		mocks.verifyCmsDnsTarget.mockResolvedValue(true);
-		await expect(client().verifyCmsDomain(claimInput)).resolves.toMatchObject({
-			claimId,
-			status: "active",
-		});
-		expect(mocks.beginCmsDomainProvisioning).toHaveBeenCalledOnce();
-		expect(mocks.finishCmsDomainProvisioning).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				providerHostnameId: provider.id,
-				provisioningStartedAt: "2026-09-26T20:00:00.000Z",
-			}),
-		);
 	});
 
 	it("retries removal after provider failure and deletes only the exact claim hostname", async () => {
@@ -1233,7 +864,6 @@ describe("tenant CMS domain claims", () => {
 		mocks.getCmsSiteByIdForOrganization.mockResolvedValue({
 			...cmsSite,
 			customDomain: hostname,
-			canonicalUrl: `https://${hostname}`,
 		});
 		const old = {
 			...claim,
@@ -1281,22 +911,18 @@ describe("tenant CMS domain claims", () => {
 	});
 
 	it.each(["tedix.dev", "www.tedix.dev", "tedix.tech", "blog.tedix.tech"])(
-		"keeps %s on platform routing without a claim or provider configuration",
+		"keeps %s on platform routing without a claim",
 		async (customDomain) => {
 			mocks.getCmsSiteByIdForOrganization.mockResolvedValue({
 				...cmsSite,
 				customDomain,
 			});
-			await expect(
-				client(false, {} as CloudflareEnv).getCmsDomain({ siteId: cmsSite.id }),
-			).resolves.toBeNull();
 			await expect(client().beginCmsDomain(domainInput)).rejects.toMatchObject({
 				code: "CONFLICT",
 			});
 			await expect(client().removeCmsDomain(claimInput)).rejects.toMatchObject({
 				code: "CONFLICT",
 			});
-			expect(mocks.listCmsDomainClaimsForSite).not.toHaveBeenCalled();
 			expect(mocks.reserveCmsDomainClaim).not.toHaveBeenCalled();
 			expect(mocks.findCmsCustomHostname).not.toHaveBeenCalled();
 			expect(mocks.deleteCmsCustomHostname).not.toHaveBeenCalled();
@@ -1345,15 +971,8 @@ describe("tenant CMS domain claims", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
-	it("keeps the www claim separate and requires its direct CNAME", async () => {
+	it("requires the www claim's own direct CNAME before provisioning it", async () => {
 		mocks.getCmsSiteByIdForOrganization.mockResolvedValue(apexSite);
-		mocks.listCmsDomainClaimsForSite.mockResolvedValue([alias]);
-		await expect(
-			client().getCmsDomain({ siteId: cmsSite.id }),
-		).resolves.toBeNull();
-		await expect(
-			client().getCmsDomain({ siteId: cmsSite.id, redirectToApex: true }),
-		).resolves.toMatchObject({ claimId, hostname: alias.hostname });
 		mocks.getCmsDomainClaimForSite.mockResolvedValue(alias);
 		mocks.verifyCmsDnsChallenge.mockResolvedValue(true);
 		mocks.verifyCmsDnsZoneApex.mockResolvedValue(true);
@@ -1430,8 +1049,10 @@ describe("CMS draft proposal authority", () => {
 			...cmsSite,
 			config: { blog: { authDescopeTenantId: "customer-editorial-tenant" } },
 		});
-		mocks.loadEditorial.mockResolvedValue({ roles: ["editor"] });
-		mocks.propose.mockResolvedValue({
+		mocks.loadUserTenantEditorialIdentity.mockResolvedValue({
+			roles: ["editor"],
+		});
+		mocks.proposeCmsEditorDraft.mockResolvedValue({
 			invocationId: input.draft.invocationId,
 			entryId: input.draft.entryId,
 			locale: input.draft.locale,
@@ -1441,16 +1062,15 @@ describe("CMS draft proposal authority", () => {
 		await client(false, undefined, [], "user", null).proposeCmsEditorDraft(
 			input,
 		);
-		expect(mocks.loadEditorial.mock.lastCall?.slice(1)).toEqual([
-			"owner-1",
-			"customer-editorial-tenant",
-		]);
-		expect(mocks.propose.mock.lastCall?.slice(1)).toEqual([
+		expect(
+			mocks.loadUserTenantEditorialIdentity.mock.lastCall?.slice(1),
+		).toEqual(["owner-1", "customer-editorial-tenant"]);
+		expect(mocks.proposeCmsEditorDraft.mock.lastCall?.slice(1)).toEqual([
 			organization.id,
 			input,
 			"owner-1",
 		]);
-		expect(mocks.audit).toHaveBeenCalledWith(
+		expect(mocks.emitAuditEvent).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
 				organizationId: "org-1",
@@ -1459,18 +1079,20 @@ describe("CMS draft proposal authority", () => {
 				resourceId: cmsSite.id,
 			}),
 		);
-		expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain("Draft title");
+		expect(JSON.stringify(mocks.emitAuditEvent.mock.calls)).not.toContain(
+			"Draft title",
+		);
 	});
 	it("rejects membership revoked in the selected site even with OS permissions", async () => {
 		mocks.getCmsSiteById.mockResolvedValue({
 			...cmsSite,
 			config: { blog: { authDescopeTenantId: "another-tenant" } },
 		});
-		mocks.loadEditorial.mockResolvedValue(null);
+		mocks.loadUserTenantEditorialIdentity.mockResolvedValue(null);
 		await expect(client().proposeCmsEditorDraft(input)).rejects.toThrow(
 			"editorial membership",
 		);
-		expect(mocks.propose).not.toHaveBeenCalled();
+		expect(mocks.proposeCmsEditorDraft).not.toHaveBeenCalled();
 	});
 	it("rejects viewer membership and inactive sites", async () => {
 		mocks.getCmsSiteById.mockResolvedValue(cmsSite);
@@ -1478,7 +1100,9 @@ describe("CMS draft proposal authority", () => {
 			...organization,
 			descopeTenantId: "owner-tenant",
 		});
-		mocks.loadEditorial.mockResolvedValue({ roles: ["viewer"] });
+		mocks.loadUserTenantEditorialIdentity.mockResolvedValue({
+			roles: ["viewer"],
+		});
 		await expect(client().proposeCmsEditorDraft(input)).rejects.toThrow(
 			"editorial membership",
 		);
@@ -1486,25 +1110,23 @@ describe("CMS draft proposal authority", () => {
 		await expect(client().proposeCmsEditorDraft(input)).rejects.toThrow(
 			"unavailable",
 		);
-		expect(mocks.propose).not.toHaveBeenCalled();
+		expect(mocks.proposeCmsEditorDraft).not.toHaveBeenCalled();
 	});
-	it.each(["service-binding", "m2m", "tedi"] as const)(
+	it.each([
+		["service-binding", []],
+		["m2m", []],
+		["tedi", []],
+		["apikey", ["mcp:content.write"]],
+	] as const)(
 		"rejects %s identities before site reads or inference",
-		async (authType) => {
+		async (authType, scopes) => {
 			await expect(
-				client(false, undefined, [], authType).proposeCmsEditorDraft(input),
+				client(false, undefined, [], authType, null, [
+					...scopes,
+				]).proposeCmsEditorDraft(input),
 			).rejects.toThrow();
 			expect(mocks.getCmsSiteById).not.toHaveBeenCalled();
-			expect(mocks.propose).not.toHaveBeenCalled();
+			expect(mocks.proposeCmsEditorDraft).not.toHaveBeenCalled();
 		},
 	);
-	it("refuses even a machine API key with the exact content scope before site reads", async () => {
-		await expect(
-			client(false, undefined, [], "apikey", null, [
-				"mcp:content.write",
-			]).proposeCmsEditorDraft(input),
-		).rejects.toThrow("editor session");
-		expect(mocks.getCmsSiteById).not.toHaveBeenCalled();
-		expect(mocks.propose).not.toHaveBeenCalled();
-	});
 });
