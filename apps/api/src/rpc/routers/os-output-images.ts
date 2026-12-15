@@ -1,10 +1,8 @@
 import { getOrganizationProfile } from "@tedix/db/queries/organizations";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import {
-	type OsOutputContent,
-	type OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-output-content";
+import { type OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { type OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { listOsOutputRevisions } from "../../services/workspace-output-storage";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { fetchOsExportImage } from "../../lib/os-export-images";

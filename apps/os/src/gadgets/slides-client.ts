@@ -1,4 +1,4 @@
-import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	OS_DECK_MAX_SLIDES,
 	OS_SLIDE_MAX_ELEMENTS,

@@ -1,7 +1,7 @@
 import type {
 	OsWorkbookCell,
 	OsWorkbookCellFormat,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 
 export interface WorkbookNumberContext {
 	locale?: string;

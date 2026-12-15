@@ -1,13 +1,15 @@
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type {
-	OsOutputContent,
 	OsPresentationCanvasSlide,
 	OsPresentationDeck,
 	OsPresentationElement,
+} from "@tedix/api-contract/schemas/os-output-presentation";
+import type {
 	OsSheetCell,
 	OsWorkbook,
 	OsWorkbookCell,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import {
 	blocksFromRichText,
 	richTextFromBlocks,

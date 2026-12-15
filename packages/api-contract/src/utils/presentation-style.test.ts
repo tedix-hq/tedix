@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { OsPresentationElementSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { OsPresentationElementSchema } from "@tedix/api-contract/schemas/os-output-presentation";
 import { slideElementMarkup, escapeSlideHtml } from "./presentation-style";
 
 const element = OsPresentationElementSchema.parse({

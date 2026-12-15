@@ -2,7 +2,7 @@ import { slideElementGeometry } from "@tedix/api-contract/utils/presentation-sty
 import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
 import { createOutputNodeId } from "@/lib/output-models";
 import {
 	PRESENTATION_HEIGHT,

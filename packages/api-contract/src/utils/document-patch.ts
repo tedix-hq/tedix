@@ -1,13 +1,15 @@
 import { OS_DOCUMENT_MAX_BLOCKS } from "./os-output-limits";
 import { z } from "zod";
 import {
+	OsOutputContentSchema,
+	type OsOutputContent,
+} from "@tedix/api-contract/schemas/os-output-content";
+import {
 	OsDocumentBlockSchema,
 	OsDocumentPatchOpSchema,
-	OsOutputContentSchema,
 	type OsDocumentBlock,
-	type OsOutputContent,
 	type OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-document";
 import { blocksFromRichText } from "./os-document";
 import { normalizeOsOutputInput } from "./os-output-input";
 

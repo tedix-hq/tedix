@@ -1,0 +1,210 @@
+import * as z from "zod";
+import {
+	OS_SHEET_CELL_MAX_LENGTH,
+	OS_SHEET_MAX_COLUMNS,
+	OS_SHEET_MAX_ROWS,
+} from "../utils/os-output-limits";
+import { OsLocaleSchema } from "./user-settings";
+
+export const OsSheetCellSchema = z.union([
+	z.string().max(OS_SHEET_CELL_MAX_LENGTH),
+	z.number(),
+	z.boolean(),
+	z.null(),
+]);
+
+export const OsWorkbookCellFormatSchema = z.object({
+	fontSize: z
+		.number()
+		.int()
+		.min(6)
+		.max(96)
+		.optional()
+		.describe("Cell font size in CSS pixels; omitted for the sheet default"),
+	bold: z
+		.boolean()
+		.optional()
+		.describe("Bold override; omitted for normal weight"),
+	italic: z
+		.boolean()
+		.optional()
+		.describe("Italic override; omitted for roman text"),
+	underline: z
+		.boolean()
+		.optional()
+		.describe("Underline override; omitted when off"),
+	strike: z.boolean().optional().describe("Strike override; omitted when off"),
+	textColor: z
+		.string()
+		.max(32)
+		.optional()
+		.describe("Text color override; omitted for the theme default"),
+	fillColor: z
+		.string()
+		.max(32)
+		.optional()
+		.describe("Cell fill override; omitted for a transparent cell"),
+	horizontalAlign: z
+		.enum(["left", "center", "right"])
+		.optional()
+		.describe(
+			"Horizontal alignment override; omitted for type-aware alignment",
+		),
+	wrap: z
+		.boolean()
+		.optional()
+		.describe("Text wrapping override; omitted when wrapping is off"),
+	numberFormat: z
+		.enum([
+			"automatic",
+			"number",
+			"integer",
+			"text",
+			"datetime",
+			"currency",
+			"percent",
+			"scientific",
+			"date",
+			"time",
+		])
+		.optional()
+		.describe("Number presentation override; omitted for automatic formatting"),
+	decimals: z.number().int().min(0).max(15).optional(),
+});
+
+export const OsWorkbookCellSchema = z.object({
+	/** User-authored literal or formula beginning with `=`. */
+	input: z.string().max(OS_SHEET_CELL_MAX_LENGTH).default(""),
+	/** Deterministic cached display value; recalculated by editors after writes. */
+	value: OsSheetCellSchema.default(null),
+	format: OsWorkbookCellFormatSchema.optional().describe(
+		"Cell-local visual formatting; omitted when the workbook defaults apply",
+	),
+});
+
+export const OsWorkbookColumnSchema = z.object({
+	id: z.string().min(1).max(80),
+	label: z.string().min(1).max(200),
+	width: z.number().int().min(36).max(640).default(120),
+});
+
+export const OsWorkbookChartSchema = z.object({
+	id: z.string().min(1).max(80),
+	type: z.enum(["line", "area", "pie", "stackedBar"]),
+	range: z.string().min(1).max(8_192),
+	title: z.string().max(200).default(""),
+	xAxisTitle: z.string().max(100).default(""),
+	yAxisTitle: z.string().max(100).default(""),
+	legend: z.boolean().default(true),
+	firstRowHeaders: z.boolean().default(false),
+	firstColLabels: z.boolean().default(true),
+	smooth: z.boolean().default(false),
+	x: z.number().int().min(0).max(2_000_000).default(0),
+	y: z.number().int().min(0).max(2_000_000).default(0),
+	width: z.number().int().min(240).max(1_600).default(520),
+	height: z.number().int().min(160).max(1_200).default(320),
+});
+
+export const OsWorkbookPivotSchema = z.object({
+	sourceSheetId: z.string().min(1).max(80),
+	sourceRange: z.string().min(1).max(8_192),
+	rowField: z.string().min(1).max(200),
+	columnField: z.string().max(200).default(""),
+	valueField: z.string().min(1).max(200),
+	aggregate: z.enum(["sum", "count", "average", "min", "max"]).default("sum"),
+	showRowTotals: z.boolean().default(true),
+	showColumnTotals: z.boolean().default(true),
+	filterField: z.string().max(200).default(""),
+	filterValues: z.array(z.string().max(200)).max(500).default([]),
+});
+
+export const OsWorkbookSheetSchema = z.object({
+	id: z.string().min(1).max(80),
+	name: z.string().min(1).max(120),
+	columns: z.array(OsWorkbookColumnSchema).min(1).max(OS_SHEET_MAX_COLUMNS),
+	rows: z
+		.array(z.array(OsWorkbookCellSchema.nullable()).max(OS_SHEET_MAX_COLUMNS))
+		.max(OS_SHEET_MAX_ROWS),
+	charts: z.array(OsWorkbookChartSchema).max(100).optional(),
+	pivot: OsWorkbookPivotSchema.optional(),
+	rowHeights: z
+		.array(z.number().int().min(20).max(600))
+		.max(OS_SHEET_MAX_ROWS)
+		.optional(),
+	frozenRows: z.number().int().min(0).max(OS_SHEET_MAX_ROWS).default(0),
+	frozenColumns: z.number().int().min(0).max(OS_SHEET_MAX_COLUMNS).default(0),
+	filter: z
+		.preprocess(
+			// A filter saved by an earlier editor (header row and hidden values)
+			// becomes the current shape, showing every row.
+			(value) =>
+				value && typeof value === "object" && "headerRow" in value
+					? {
+							row: (value as { headerRow: number }).headerRow,
+							endRow: OS_SHEET_MAX_ROWS - 1,
+							columns: [],
+							criteria: {},
+							rowOrder: [],
+							sort: null,
+						}
+					: value,
+			z.object({
+				row: z
+					.number()
+					.int()
+					.min(0)
+					.max(OS_SHEET_MAX_ROWS)
+					.describe("The header row; the table's rows below it are filtered"),
+				endRow: z
+					.number()
+					.int()
+					.min(0)
+					.max(OS_SHEET_MAX_ROWS)
+					.describe("The table's last row"),
+				columns: z
+					.array(z.number().int().min(0).max(OS_SHEET_MAX_COLUMNS))
+					.max(OS_SHEET_MAX_COLUMNS)
+					.describe("The columns the filter covers; empty for every column"),
+				criteria: z
+					.record(z.string(), z.array(z.string().max(8_194)).max(500))
+					.describe(
+						"Per column (by position), the value tokens that show: n:12, s:text, b:1, e:#N/A, z: for blank, x:__none__ for none. A column without an entry shows everything",
+					),
+				rowOrder: z
+					.array(z.number().int().min(0))
+					.max(OS_SHEET_MAX_ROWS)
+					.default([])
+					.describe("Where each table row began, so a sort can be undone"),
+				sort: z
+					.object({
+						column: z.number().int().min(0).max(OS_SHEET_MAX_COLUMNS),
+						direction: z.enum(["asc", "desc"]),
+					})
+					.nullable()
+					.default(null),
+			}),
+		)
+		.optional()
+		.describe(
+			"A filter everyone sees: table rows whose value in a filtered column is not chosen are not shown. Omitted for no filter",
+		),
+});
+
+export const OsWorkbookSchema = z.object({
+	locale: OsLocaleSchema.optional(),
+	currency: z
+		.string()
+		.regex(/^[A-Z]{3}$/)
+		.optional(),
+	activeSheetId: z.string().min(1).max(80),
+	sheets: z.array(OsWorkbookSheetSchema).min(1).max(32),
+});
+
+export type OsSheetCell = z.infer<typeof OsSheetCellSchema>;
+export type OsWorkbookCellFormat = z.infer<typeof OsWorkbookCellFormatSchema>;
+export type OsWorkbookCell = z.infer<typeof OsWorkbookCellSchema>;
+export type OsWorkbookColumn = z.infer<typeof OsWorkbookColumnSchema>;
+export type OsWorkbookChart = z.infer<typeof OsWorkbookChartSchema>;
+export type OsWorkbookPivot = z.infer<typeof OsWorkbookPivotSchema>;
+export type OsWorkbookSheet = z.infer<typeof OsWorkbookSheetSchema>;
+export type OsWorkbook = z.infer<typeof OsWorkbookSchema>;

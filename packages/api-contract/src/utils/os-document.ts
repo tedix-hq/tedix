@@ -2,12 +2,12 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { OS_DOCUMENT_MAX_BLOCKS } from "@tedix/api-contract/utils/os-output-limits";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type {
 	OsDocumentBlock,
 	OsRichTextDocument,
 	OsRichTextNode,
-	OsOutputContent,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-document";
 
 type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
 

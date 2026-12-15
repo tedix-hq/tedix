@@ -3,7 +3,7 @@ import {
 	OS_SHEET_MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
 import * as z from "zod";
-import { OsDocumentBlockSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { OsDocumentBlockSchema } from "@tedix/api-contract/schemas/os-output-document";
 import {
 	blocksFromRichText,
 	markdownDocument,
@@ -12,10 +12,8 @@ import type { QueryClient } from "@tanstack/react-query";
 // The contract module is pure zod/oRPC metadata — safe at module scope (the
 // import-inertness rule bans only the app-bootstrap modules).
 import { outputsContract } from "@tedix/api-contract/contracts/os-workspaces-outputs";
-import type {
-	OsDocumentBlock,
-	OsOutputContent,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
 import type {
 	WebMcpToolDef,
 	WebMcpToolExecuteOptions,

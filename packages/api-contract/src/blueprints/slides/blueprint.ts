@@ -6,7 +6,7 @@ import {
 import {
 	OsPresentationPatchOpSchema,
 	OsPresentationSlideSchema,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
 import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 
 import { SLIDES_BLUEPRINT_VERSION } from "../../assets/office-editor-versions";

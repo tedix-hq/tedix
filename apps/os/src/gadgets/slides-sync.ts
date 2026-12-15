@@ -1,4 +1,4 @@
-import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
 import { lastingSaveFailure } from "../lib/save-failure";
 import { createOutputSync } from "../lib/output-sync";
 import {

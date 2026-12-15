@@ -2,10 +2,8 @@ import {
 	sheetCsvRows,
 	sheetCsvText,
 } from "@tedix/api-contract/utils/sheet-csv";
-import type {
-	OsOutputContent,
-	OsSheetCell,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook";
 import { createZip } from "./ooxml/zip";
 
 /** Formula-injection-safe CSV (CRLF rows), shared by every CSV export. */

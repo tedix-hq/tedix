@@ -1,7 +1,7 @@
 import type {
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import { cellLabel, functionGroups } from "../lib/sheet-grid";
 import {
 	FUNCTION_HELP,

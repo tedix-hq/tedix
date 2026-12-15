@@ -10,10 +10,8 @@ import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
  * fallback for headless and agent-authored documents that never grew one.
  */
 
-import type {
-	OsOutputContent,
-	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { createZip, relationships, xmlEscape, xmlPart } from "./zip";
 
 type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;

@@ -1,11 +1,11 @@
 import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
 import "./output-views.css";
 import { CaretDown, CaretUp, Table } from "@phosphor-icons/react";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type {
-	OsOutputContent,
 	OsWorkbookCell,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";

@@ -1,7 +1,7 @@
 import type {
 	OsWorkbook,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	cellLabel,

@@ -1,14 +1,16 @@
 import { z } from "zod";
 import {
 	OsOutputContentSchema,
+	type OsOutputContent,
+} from "@tedix/api-contract/schemas/os-output-content";
+import {
 	OsPresentationPatchOpSchema,
 	OsPresentationSlideOutlineSchema,
-	type OsOutputContent,
 	type OsPresentationCanvasSlide,
 	type OsPresentationDeck,
 	type OsPresentationElement,
 	type OsPresentationSlide,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
 
 type Presentation = Extract<OsOutputContent, { kind: "presentation" }>;
 type Outline = z.infer<typeof OsPresentationSlideOutlineSchema>;

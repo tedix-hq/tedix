@@ -3,7 +3,7 @@ import type {
 	OsPresentationDeck,
 	OsPresentationElement,
 	OsPresentationLogo,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	slideArrowEndpoints,
 	slideDeckLogo,

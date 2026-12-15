@@ -1,10 +1,8 @@
 import "./output-views.css";
 import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
 import { documentColorCss } from "@tedix/api-contract/utils/os-document";
-import type {
-	OsOutputContent,
-	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { FileText, PencilSimple } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import {

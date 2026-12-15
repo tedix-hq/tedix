@@ -1,4 +1,4 @@
-import type { OsPresentationElementType } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsPresentationElementType } from "@tedix/api-contract/schemas/os-output-presentation";
 import { OS_SLIDE_MAX_TEXT_CHARS } from "@tedix/api-contract/utils/os-output-limits";
 import type { SlideAlignMode } from "../lib/slide-element-actions";
 import { EDITOR_ICON_CSS, editorIcon, type EditorIcon } from "./editor-icons";

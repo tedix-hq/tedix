@@ -4,10 +4,8 @@ import {
 	type OutputPatch,
 } from "@tedix/api-contract/utils/output-patch";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type {
-	OsOutputContent,
-	OsRichTextDocument,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
 import { blocksFromRichText } from "./doc-engine";
 import { mountDocClient } from "./doc-client";
 import type { DocClientBridge } from "./doc-client-types";

@@ -2,7 +2,7 @@ import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
 	OsPresentationLogo,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
 import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import {
 	slideBackgroundMarkup,

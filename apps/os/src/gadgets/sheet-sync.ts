@@ -1,9 +1,7 @@
 import type { AppRuntimeFormatters } from "@/lib/app-runtime-formatting";
 import type { AppRuntimeFocus } from "../lib/app-runtime-protocol";
-import type {
-	OsOutputContent,
-	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { showEditorSaveStatus } from "./editor-save-status";
 import { createOutputSync } from "../lib/output-sync";
 import type { Coordinate, Bounds } from "../lib/sheet-grid";

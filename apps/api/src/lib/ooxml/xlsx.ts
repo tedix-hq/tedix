@@ -7,13 +7,13 @@
  * that, which is why the export cannot go through Browser Rendering.
  */
 
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type {
-	OsOutputContent,
 	OsSheetCell,
 	OsWorkbookCell,
 	OsWorkbookChart,
 	OsWorkbookCellFormat,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import {
 	workbookExcelNumberFormat,
 	type WorkbookNumberContext,

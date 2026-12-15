@@ -9,12 +9,12 @@
  * the fallback, laid out as a title-and-bullets slide.
  */
 
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type {
-	OsOutputContent,
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
 	OsPresentationTheme,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
 import {
 	createZip,
 	relationships,

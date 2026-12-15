@@ -1,7 +1,7 @@
 import type {
 	OsPresentationCanvasSlide,
 	OsPresentationElement,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
 import { decodeOsExportImage, fetchOsExportImage } from "../os-export-images";
 import { unsafeSvgReason } from "../../services/os-workspace-icon";
 import { xmlEscape } from "./zip";

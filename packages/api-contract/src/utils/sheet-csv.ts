@@ -1,7 +1,7 @@
 import type {
 	OsSheetCell,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 
 export function sheetCsvRows(sheet: OsWorkbookSheet): OsSheetCell[][] {
 	return [

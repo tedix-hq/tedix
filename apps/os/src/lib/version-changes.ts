@@ -1,7 +1,5 @@
-import type {
-	OsDocumentBlock,
-	OsOutputContent,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
 import { diffTokens } from "@/lib/diff/diff-core";
 
 export type VersionChangeLine = {

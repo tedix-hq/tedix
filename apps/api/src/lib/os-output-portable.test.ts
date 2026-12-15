@@ -1,7 +1,5 @@
-import type {
-	OsOutputContent,
-	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { renderOsDocumentMarkdown } from "@tedix/api-contract/utils/os-output-markdown";
 import { renderOsOutputHtml } from "./os-output-html";

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import type {
-	OsOutputContent,
-	OsWorkbookCell,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsWorkbookCell } from "@tedix/api-contract/schemas/os-output-workbook";
 import { blocksFromRichText } from "./os-document";
 import {
 	mergeOutputContent as mergeWith,

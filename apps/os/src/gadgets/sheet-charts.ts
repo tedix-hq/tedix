@@ -2,7 +2,7 @@ import type {
 	OsWorkbook,
 	OsWorkbookChart,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookRangeText } from "@tedix/api-contract/utils/os-workbook-pivot";
 import type { Bounds } from "../lib/sheet-grid";
 import { chartData, chartSvg } from "../lib/workbook-visuals";

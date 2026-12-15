@@ -1,4 +1,4 @@
-import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { cellLabel } from "../lib/sheet-grid";
 import {
 	mergeOutputContent,

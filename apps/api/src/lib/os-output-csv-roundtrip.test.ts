@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import {
 	OsOutputContentSchema,
 	type OsOutputContent,
-	type OsSheetCell,
 } from "@tedix/api-contract/schemas/os-output-content";
+import { type OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook";
 import { unzipSync } from "fflate";
 import { describe, it } from "vite-plus/test";
 import { buildOsSheetCsv } from "./os-output-csv";

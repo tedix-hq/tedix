@@ -1,7 +1,5 @@
-import type {
-	OsOutputContent,
-	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { projectSheet } from "@tedix/api-contract/utils/output-merge";
 import { sha256Hex } from "@tedix/worker-kit/crypto";

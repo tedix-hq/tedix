@@ -1,0 +1,150 @@
+import * as z from "zod";
+import { type JsonValue, JsonValueSchema } from "./common";
+import { WorkspaceFileReferenceSchema } from "./workspace-files";
+
+/** One semantic block of a OS document output. */
+export const OsDocumentBlockSchema = z.discriminatedUnion("type", [
+	z.object({
+		type: z.literal("heading"),
+		level: z.number().int().min(1).max(4),
+		text: z.string().max(2_000),
+	}),
+	z.object({ type: z.literal("paragraph"), text: z.string().max(20_000) }),
+	z.object({
+		type: z.literal("list"),
+		ordered: z.boolean().default(false),
+		items: z.array(z.string().max(2_000)).max(200),
+	}),
+	z.object({
+		type: z.literal("code"),
+		language: z
+			.string()
+			.max(60)
+			.optional()
+			.describe("Display-hint language tag; omitted for plain code"),
+		text: z.string().max(40_000),
+	}),
+	z.object({ type: z.literal("quote"), text: z.string().max(20_000) }),
+	z.object({
+		type: z.literal("table"),
+		headers: z.array(z.string().max(4_000)).min(1).max(64),
+		rows: z.array(z.array(z.string().max(4_000)).max(64)).max(1_000),
+		align: z
+			.array(z.enum(["left", "center", "right"]).nullable())
+			.max(64)
+			.optional(),
+		widths: z.array(z.number().int().min(40).max(2_000)).max(64).optional(),
+	}),
+	z.object({ type: z.literal("divider") }),
+	WorkspaceFileReferenceSchema.extend({ type: z.literal("workspaceFile") }),
+	z.object({ type: z.literal("callout"), text: z.string().max(20_000) }),
+	z.object({
+		type: z.literal("toggle"),
+		summary: z.string().max(2_000),
+		text: z.string().max(20_000),
+	}),
+	z.object({
+		type: z.literal("checklist"),
+		items: z
+			.array(z.object({ text: z.string().max(20_000), checked: z.boolean() }))
+			.max(200),
+	}),
+]);
+
+/**
+ * Tiptap-compatible rich-text JSON. The OS document editor persists this
+ * alongside `blocks`: rich text owns the interactive round-trip while blocks
+ * stay the stable semantic/headless projection used by patchDocument.
+ */
+export interface OsRichTextNode {
+	type: string;
+	attrs?: Record<string, JsonValue>;
+	marks?: Array<{ type: string; attrs?: Record<string, JsonValue> }>;
+	text?: string;
+	content?: OsRichTextNode[];
+}
+
+const OsRichTextMarkSchema = z.object({
+	type: z.string().min(1).max(80),
+	attrs: z
+		.record(z.string(), JsonValueSchema)
+		.optional()
+		.describe(
+			"Mark-specific attributes; omitted when the mark has no parameters",
+		),
+});
+
+export const OsRichTextNodeSchema: z.ZodType<OsRichTextNode> = z.lazy(() =>
+	z.object({
+		type: z.string().min(1).max(80),
+		attrs: z
+			.record(z.string(), JsonValueSchema)
+			.optional()
+			.describe(
+				"Node-specific attributes; omitted for nodes with no parameters",
+			),
+		marks: z
+			.array(OsRichTextMarkSchema)
+			.max(32)
+			.optional()
+			.describe("Inline marks; omitted when text has no formatting"),
+		text: z
+			.string()
+			.max(200_000)
+			.optional()
+			.describe("Text payload; omitted for structural nodes"),
+		content: z
+			.array(OsRichTextNodeSchema)
+			.max(10_000)
+			.optional()
+			.describe("Child nodes; omitted for leaf nodes"),
+	}),
+);
+
+export const OsRichTextDocumentSchema = z.object({
+	type: z.literal("doc"),
+	content: z.array(OsRichTextNodeSchema).max(10_000).default([]),
+});
+
+export const OsDocumentAppearanceSchema = z
+	.object({
+		typeface: z.enum(["sans", "serif", "mono"]).default("sans"),
+		wide: z.boolean().default(false),
+		footer: z
+			.string()
+			.trim()
+			.min(1)
+			.max(200)
+			.regex(/^[^\n\r]*$/, "The page footer is one line")
+			.optional()
+			.describe(
+				"One line printed small at the bottom of every page after the first in a PDF export; omitted for no page footer",
+			),
+	})
+	.strict();
+
+/**
+ * One patch operation over a document output's block list. Operations apply
+ * in order against the evolving list: `insert` accepts indices 0..length
+ * (appending at length), `replace` and `delete` require an existing index.
+ */
+export const OsDocumentPatchOpSchema = z.discriminatedUnion("op", [
+	z.object({
+		op: z.literal("insert"),
+		index: z.number().int().nonnegative(),
+		block: OsDocumentBlockSchema,
+	}),
+	z.object({
+		op: z.literal("replace"),
+		index: z.number().int().nonnegative(),
+		block: OsDocumentBlockSchema,
+	}),
+	z.object({
+		op: z.literal("delete"),
+		index: z.number().int().nonnegative(),
+	}),
+]);
+
+export type OsDocumentBlock = z.infer<typeof OsDocumentBlockSchema>;
+export type OsRichTextDocument = z.infer<typeof OsRichTextDocumentSchema>;
+export type OsDocumentPatchOp = z.infer<typeof OsDocumentPatchOpSchema>;

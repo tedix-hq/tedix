@@ -18,10 +18,8 @@ import {
 } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsCollaborationSourceKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
-import {
-	OsOutputKindSchema,
-	OsSheetCellSchema,
-} from "@tedix/api-contract/schemas/os-output-content";
+import { OsOutputKindSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { OsSheetCellSchema } from "@tedix/api-contract/schemas/os-output-workbook";
 import {
 	OsCreatedByKindSchema,
 	OsCollaborationProposalSchema,

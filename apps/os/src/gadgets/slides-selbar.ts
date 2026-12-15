@@ -1,4 +1,4 @@
-import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
 import { editorIcon } from "./editor-icons";
 import { groupBox } from "./slides-pointer";
 import { hexColor } from "./slides-inspector";

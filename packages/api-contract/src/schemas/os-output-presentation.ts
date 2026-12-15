@@ -1,0 +1,425 @@
+import * as z from "zod";
+import { OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS } from "../utils/os-output-assets";
+import {
+	OS_DECK_MAX_SLIDES,
+	OS_SLIDE_MAX_ELEMENTS,
+	OS_SLIDE_MAX_TEXT_CHARS,
+	OS_SLIDE_MAX_X,
+	OS_SLIDE_MAX_Y,
+	OS_SLIDE_MIN_X,
+	OS_SLIDE_MIN_Y,
+} from "../utils/os-output-limits";
+
+export const OsPresentationElementTypeSchema = z.enum([
+	"title",
+	"subtitle",
+	"text",
+	"bullet",
+	"label",
+	"card",
+	"box",
+	"image",
+	"svg",
+	"divider",
+	"shape",
+	"arrow",
+	"logo",
+	"sectionLabel",
+	"tonePill",
+]);
+
+export const OsPresentationElementPropsSchema = z.object({
+	eyebrow: z.string().max(300).optional(),
+	title: z.string().max(2_000).optional(),
+	body: z.string().max(OS_SLIDE_MAX_TEXT_CHARS).optional(),
+	tone: z
+		.enum(["neutral", "accent", "success", "warning", "danger", "info"])
+		.optional(),
+	highlight: z.array(z.string().min(1).max(300)).max(100).optional(),
+	from: z
+		.object({
+			x: z.number().min(OS_SLIDE_MIN_X).max(OS_SLIDE_MAX_X),
+			y: z.number().min(OS_SLIDE_MIN_Y).max(OS_SLIDE_MAX_Y),
+		})
+		.optional(),
+	to: z
+		.object({
+			x: z.number().min(OS_SLIDE_MIN_X).max(OS_SLIDE_MAX_X),
+			y: z.number().min(OS_SLIDE_MIN_Y).max(OS_SLIDE_MAX_Y),
+		})
+		.optional(),
+	label: z.string().max(300).optional(),
+	dashed: z.boolean().optional(),
+	strokeWidth: z.number().min(0.5).max(24).optional(),
+	color: z.string().max(32).optional(),
+	kind: z.enum(["rectangle", "ellipse"]).default("rectangle").optional(),
+	radius: z.number().min(0).max(600).optional(),
+	compact: z.boolean().optional(),
+	autoHeight: z
+		.boolean()
+		.optional()
+		.describe(
+			"Text that grows or shrinks with its content; `height` then records the last measured height. Omitted for a fixed height",
+		),
+	topStripe: z
+		.boolean()
+		.optional()
+		.describe("A card's colored stripe along its top edge; omitted for none"),
+	focalPoint: z
+		.object({
+			x: z.number().min(0).max(1),
+			y: z.number().min(0).max(1),
+		})
+		.optional()
+		.describe(
+			"The point of an image or SVG that stays in view inside its frame, as a 0-1 fraction from the top-left; omitted for centered",
+		),
+});
+export type OsPresentationElementProps = z.infer<
+	typeof OsPresentationElementPropsSchema
+>;
+
+export const OsPresentationElementSchema = z.object({
+	id: z.string().min(1).max(80),
+	type: OsPresentationElementTypeSchema,
+	x: z
+		.number()
+		.min(OS_SLIDE_MIN_X)
+		.max(OS_SLIDE_MAX_X)
+		.describe(
+			"Left edge on the 1200-wide slide; up to 100 past either edge lets an element bleed off the slide",
+		),
+	y: z
+		.number()
+		.min(OS_SLIDE_MIN_Y)
+		.max(OS_SLIDE_MAX_Y)
+		.describe(
+			"Top edge on the 675-high slide; up to 100 past either edge lets an element bleed off the slide",
+		),
+	width: z
+		.number()
+		.min(1)
+		.max(OS_SLIDE_MAX_X - OS_SLIDE_MIN_X),
+	height: z
+		.number()
+		.min(1)
+		.max(OS_SLIDE_MAX_Y - OS_SLIDE_MIN_Y),
+	text: z
+		.string()
+		.max(OS_SLIDE_MAX_TEXT_CHARS)
+		.optional()
+		.describe(
+			"Visible or accessible text; omitted for purely graphical elements",
+		),
+	src: z
+		.string()
+		.max(OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS)
+		.optional()
+		.describe(
+			"Image source: an https link, a `tedix-asset:<sha256>` reference to an image stored with the file, or an embedded data:image URL, which a save stores with the file and replaces with its reference. Omitted for non-image elements",
+		),
+	props: OsPresentationElementPropsSchema.optional(),
+	style: z
+		.object({
+			fontFamily: z
+				.string()
+				.max(120)
+				.optional()
+				.describe("Font override; omitted for the presentation default"),
+			fontSize: z
+				.number()
+				.min(8)
+				.max(180)
+				.optional()
+				.describe("Font size override; omitted for the element-type default"),
+			fontWeight: z
+				.enum(["light", "normal", "medium", "semibold", "bold"])
+				.optional()
+				.describe("Font weight override; omitted for the element-type default"),
+			lineHeight: z
+				.number()
+				.positive()
+				.optional()
+				.describe(
+					"Line height multiplier; omitted for the font-size-based default",
+				),
+			letterSpacing: z
+				.number()
+				.optional()
+				.describe(
+					"Letter spacing in pixels on the 1200-wide canvas; omitted for normal spacing",
+				),
+			padding: z
+				.number()
+				.min(0)
+				.max(200)
+				.optional()
+				.describe("Inner padding in canvas pixels; omitted for no padding"),
+			verticalAlign: z
+				.enum(["top", "middle", "bottom"])
+				.optional()
+				.describe("Vertical text alignment; omitted for top alignment"),
+			color: z
+				.string()
+				.max(32)
+				.optional()
+				.describe("Foreground color override; omitted for the slide default"),
+			background: z
+				.string()
+				.max(512)
+				.optional()
+				.describe("Element background override; omitted for transparent"),
+			borderColor: z
+				.string()
+				.max(32)
+				.optional()
+				.describe("Border color override; omitted when no border is drawn"),
+			borderWidth: z
+				.number()
+				.min(0)
+				.max(24)
+				.optional()
+				.describe("Border width override; omitted when no border is drawn"),
+			borderStyle: z
+				.enum(["solid", "dashed", "dotted"])
+				.optional()
+				.describe("Border pattern; omitted for solid when a border is drawn"),
+			borderRadius: z
+				.number()
+				.min(0)
+				.max(200)
+				.optional()
+				.describe("Corner radius override; omitted for square corners"),
+			textAlign: z
+				.enum(["left", "center", "right"])
+				.optional()
+				.describe("Text alignment override; omitted for left alignment"),
+			opacity: z
+				.number()
+				.min(0)
+				.max(1)
+				.optional()
+				.describe("Element opacity override; omitted for fully opaque"),
+			rotation: z
+				.number()
+				.min(-360)
+				.max(360)
+				.optional()
+				.describe("Rotation in degrees; omitted for no rotation"),
+			fit: z
+				.enum(["contain", "cover"])
+				.optional()
+				.describe(
+					"How an image or SVG fills its box: cover crops to fill; omitted for contain",
+				),
+		})
+		.default({}),
+});
+
+export const OsPresentationCanvasSlideSchema = z.object({
+	id: z.string().min(1).max(80),
+	name: z.string().min(1).max(200),
+	layout: z
+		.enum(["blank", "title", "title-content", "two-column", "four-card"])
+		.default("blank"),
+	background: z.string().max(2_000).default("#ffffff"),
+	backgroundImage: z
+		.string()
+		.max(OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS)
+		.optional()
+		.describe(
+			"Background image, in the same forms as an element's image source; omitted for none",
+		),
+	dotGridOpacity: z.number().min(0).max(1).optional(),
+	insetSurface: z
+		.object({
+			color: z.string().max(32).default("#ffffff"),
+			inset: z.number().min(0).max(200).default(24),
+			radius: z.number().min(0).max(200).default(8),
+		})
+		.optional(),
+	elements: z
+		.array(OsPresentationElementSchema)
+		.max(OS_SLIDE_MAX_ELEMENTS)
+		.default([]),
+	notes: z
+		.string()
+		.max(OS_SLIDE_MAX_TEXT_CHARS)
+		.optional()
+		.describe("Speaker notes; omitted when the author added none"),
+});
+
+/** All the text one slide carries: its elements' text and its notes. */
+export function presentationSlideTextLength(slide: {
+	elements?: ReadonlyArray<{
+		text?: string;
+		props?: {
+			eyebrow?: string;
+			title?: string;
+			body?: string;
+			label?: string;
+			highlight?: readonly string[];
+		};
+	}>;
+	notes?: string;
+}): number {
+	let total = slide.notes?.length ?? 0;
+	for (const element of slide.elements ?? []) {
+		const props = element.props;
+		total +=
+			(element.text?.length ?? 0) +
+			(props?.eyebrow?.length ?? 0) +
+			(props?.title?.length ?? 0) +
+			(props?.body?.length ?? 0) +
+			(props?.label?.length ?? 0);
+		for (const item of props?.highlight ?? []) total += item.length;
+	}
+	return total;
+}
+
+/**
+ * Deck-level typography: the font stacks a whole deck falls back to, named the
+ * way PowerPoint's theme splits them — one for titles, one for everything
+ * else. An element's own `style.fontFamily` always wins over these.
+ */
+export const OsPresentationThemeSchema = z
+	.object({
+		headingFont: z
+			.string()
+			.max(120)
+			.optional()
+			.describe(
+				"CSS font stack applied to title and subtitle elements; omitted for the presentation default",
+			),
+		bodyFont: z
+			.string()
+			.max(120)
+			.optional()
+			.describe(
+				"CSS font stack applied to every other text element; omitted for the presentation default",
+			),
+	})
+	.strict();
+
+/** A logo drawn in one corner of every slide. */
+export const OsPresentationLogoSchema = z
+	.object({
+		src: z
+			.string()
+			.max(OS_OUTPUT_EMBEDDED_IMAGE_MAX_CHARS)
+			.describe(
+				"Logo image: an https link, a `tedix-asset:<sha256>` reference or an embedded data:image URL, stored with the file on save",
+			),
+		position: z
+			.enum(["top-left", "top-right", "bottom-left", "bottom-right"])
+			.default("top-right"),
+		showOnCover: z
+			.boolean()
+			.default(false)
+			.describe("Whether the first slide shows the logo too"),
+		alt: z.string().max(300).optional(),
+	})
+	.strict();
+export type OsPresentationLogo = z.infer<typeof OsPresentationLogoSchema>;
+
+export const OsPresentationDeckSchema = z.object({
+	width: z.literal(1_200).default(1_200),
+	height: z.literal(675).default(675),
+	activeSlideId: z.string().min(1).max(80),
+	theme: OsPresentationThemeSchema.optional().describe(
+		"Deck-level font defaults shared by every slide; omitted for the presentation default",
+	),
+	logo: OsPresentationLogoSchema.optional().describe(
+		"A logo in one corner of every slide; omitted for none",
+	),
+	slides: z
+		.array(
+			OsPresentationCanvasSlideSchema.refine(
+				(slide) =>
+					presentationSlideTextLength(slide) <= OS_SLIDE_MAX_TEXT_CHARS,
+				`A slide holds at most ${OS_SLIDE_MAX_TEXT_CHARS} characters of text in all`,
+			),
+		)
+		.max(OS_DECK_MAX_SLIDES),
+});
+
+/** An outline is laid out automatically unless the agent supplies canvas overrides. */
+export const OsPresentationSlideOutlineSchema = z.object({
+	title: z.string().min(1).max(300),
+	bullets: z.array(z.string().max(2_000)).max(30).default([]),
+	canvas: z
+		.object({
+			layout: OsPresentationCanvasSlideSchema.shape.layout.unwrap().optional(),
+			background: OsPresentationCanvasSlideSchema.shape.background
+				.unwrap()
+				.optional(),
+			backgroundImage: OsPresentationCanvasSlideSchema.shape.backgroundImage,
+			dotGridOpacity: OsPresentationCanvasSlideSchema.shape.dotGridOpacity,
+			insetSurface: OsPresentationCanvasSlideSchema.shape.insetSurface,
+			elements: z
+				.array(OsPresentationElementSchema)
+				.max(OS_SLIDE_MAX_ELEMENTS)
+				.optional(),
+		})
+		.optional()
+		.describe(
+			"Optional visual slide overrides, including elements and backgrounds; omitted for automatic outline layout",
+		),
+	notes: z
+		.string()
+		.max(OS_SLIDE_MAX_TEXT_CHARS)
+		.optional()
+		.describe(
+			"Speaker notes; omitted when the caller has none to set, matching OsPresentationSlideSchema. A replace that omits it clears the slide notes.",
+		),
+});
+
+/**
+ * One patch operation over a presentation output's slide list. Operations
+ * apply in order against the evolving list: `insert` accepts indices
+ * 0..length (appending at length); `replace`, `delete` and `move` require
+ * existing indices.
+ */
+export const OsPresentationPatchOpSchema = z.discriminatedUnion("op", [
+	z.object({
+		op: z.literal("insert"),
+		index: z.number().int().nonnegative(),
+		slide: OsPresentationSlideOutlineSchema,
+	}),
+	z.object({
+		op: z.literal("replace"),
+		index: z.number().int().nonnegative(),
+		slide: OsPresentationSlideOutlineSchema,
+	}),
+	z.object({
+		op: z.literal("delete"),
+		index: z.number().int().nonnegative(),
+	}),
+	z.object({
+		op: z.literal("move"),
+		from: z.number().int().nonnegative(),
+		to: z.number().int().nonnegative(),
+	}),
+]);
+
+/** One slide of a OS presentation output. */
+export const OsPresentationSlideSchema = z.object({
+	title: z.string().max(300),
+	bullets: z.array(z.string().max(2_000)).max(30).default([]),
+	notes: z
+		.string()
+		.max(OS_SLIDE_MAX_TEXT_CHARS)
+		.optional()
+		.describe("Speaker notes; omitted when the author added none"),
+});
+
+export type OsPresentationSlide = z.infer<typeof OsPresentationSlideSchema>;
+export type OsPresentationElementType = z.infer<
+	typeof OsPresentationElementTypeSchema
+>;
+export type OsPresentationElement = z.infer<typeof OsPresentationElementSchema>;
+export type OsPresentationCanvasSlide = z.infer<
+	typeof OsPresentationCanvasSlideSchema
+>;
+export type OsPresentationDeck = z.infer<typeof OsPresentationDeckSchema>;
+export type OsPresentationTheme = z.infer<typeof OsPresentationThemeSchema>;

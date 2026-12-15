@@ -23,7 +23,7 @@ import {
 	retryResourceProjection,
 } from "../../services/workspace-resource-storage";
 import { getOsWorkspaceResource as getResourceListCopy } from "@tedix/db/queries/os-workspaces/resources";
-import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

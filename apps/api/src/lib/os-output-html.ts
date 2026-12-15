@@ -29,12 +29,14 @@ import type {
 	OsOutput,
 	OsOutputContent,
 	OsOutputRevision,
+} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import type {
 	OsPresentationElement,
 	OsPresentationSlide,
 	OsPresentationTheme,
-	OsRichTextNode,
-	OsSheetCell,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
+import type { OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook";
 
 // Keep the browser network boundary narrower than arbitrary tenant image URLs.
 const OS_EXPORT_REQUEST_PATTERNS = [

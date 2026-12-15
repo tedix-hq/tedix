@@ -3,7 +3,7 @@ import type {
 	OsPresentationDeck,
 	OsPresentationElement,
 	OsPresentationElementType,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
 import { slideElementGeometry } from "@tedix/api-contract/utils/presentation-style";
 import {
 	OS_SLIDE_MAX_X,

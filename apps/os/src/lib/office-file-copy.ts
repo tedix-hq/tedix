@@ -1,9 +1,9 @@
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
 import type {
-	OsDocumentBlock,
-	OsOutputContent,
 	OsWorkbookCell,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import {
 	OS_DECK_MAX_SLIDES,

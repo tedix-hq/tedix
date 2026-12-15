@@ -1,10 +1,10 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type {
 	OsDocumentBlock,
-	OsOutputContent,
 	OsRichTextNode,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-document";
 
 type Node = {
 	type: string;

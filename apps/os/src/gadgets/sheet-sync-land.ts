@@ -1,7 +1,7 @@
 import type {
 	OsWorkbook,
 	OsWorkbookSheet,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
 	createLandedChanges,

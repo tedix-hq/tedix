@@ -1,7 +1,7 @@
 import type {
 	OsPresentationElement,
 	OsPresentationElementType,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
 import { createOutputNodeId } from "@/lib/output-models";
 
 /** Each further element of the same type lands this much lower and to the right. */

@@ -1,7 +1,5 @@
-import type {
-	OsOutputContent,
-	OsWorkbookCell,
-} from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsWorkbookCell } from "@tedix/api-contract/schemas/os-output-workbook";
 
 export type StagedOutputMarks = {
 	blocks?: ReadonlySet<number>;

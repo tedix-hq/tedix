@@ -7,7 +7,7 @@ import {
 import {
 	OsDocumentBlockSchema,
 	OsDocumentPatchOpSchema,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-document";
 import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 
 import { DOC_BLUEPRINT_VERSION } from "../../assets/office-editor-versions";

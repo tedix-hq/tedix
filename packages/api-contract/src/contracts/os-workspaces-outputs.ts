@@ -7,8 +7,6 @@ import { FactoryCardPendingRevisionSchema } from "../schemas/card-revisions";
 import { AcknowledgeDependentsSchema } from "../schemas/common";
 import { OsCreatedByKindSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import {
-	OsDocumentPatchOpSchema,
-	OsPresentationPatchOpSchema,
 	OsOutputContentInputSchema,
 	OsOutputContentSchema,
 	OsOutputExportFormatSchema,
@@ -21,8 +19,10 @@ import {
 	OsOutputRevisionSchema,
 	OsOutputSchema,
 	OsOutputStatusSchema,
-	OsSheetCellSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
+import { OsDocumentPatchOpSchema } from "@tedix/api-contract/schemas/os-output-document";
+import { OsPresentationPatchOpSchema } from "@tedix/api-contract/schemas/os-output-presentation";
+import { OsSheetCellSchema } from "@tedix/api-contract/schemas/os-output-workbook";
 import { OsOutputLibraryItemSchema } from "../schemas/os-workspaces";
 import {
 	revisionConflictErrors,

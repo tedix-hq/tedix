@@ -1,9 +1,7 @@
 import { env, waitUntil } from "cloudflare:workers";
 import { ORPCError } from "@orpc/server";
-import {
-	OsOutputContentSchema,
-	type OsSheetCell,
-} from "@tedix/api-contract/schemas/os-output-content";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { type OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import {
 	applyOutputPatch,

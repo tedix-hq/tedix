@@ -1,12 +1,14 @@
 import type { JsonValue } from "../schemas/common";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import type {
 	OsDocumentBlock,
-	OsOutputContent,
+	OsRichTextDocument,
+} from "@tedix/api-contract/schemas/os-output-document";
+import type {
 	OsPresentationDeck,
 	OsPresentationSlide,
-	OsRichTextDocument,
-	OsWorkbook,
-} from "@tedix/api-contract/schemas/os-output-content";
+} from "@tedix/api-contract/schemas/os-output-presentation";
+import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
 import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
 
 /**

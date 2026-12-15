@@ -1,4 +1,4 @@
-import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
 import {
 	mergeOutputContent,
 	type OutputMergePreference,
