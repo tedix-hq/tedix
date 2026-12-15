@@ -1,6 +1,26 @@
 import { expect, test } from "bun:test";
 import { buildQuery, compactRow, filterGatewayEvents } from "./logs.ts";
 
+test("keeps safe context source failure diagnostics in compact logs", () => {
+	const source = {
+		component: "tedi-runtime-context",
+		event: "tedi.context.source_failed",
+		source: "memory_recall",
+		operation: "query",
+		exception: { type: "Error", cause: { type: "TypeError" } },
+		messageClass: ["timed out"],
+	};
+	const row = JSON.parse(compactRow({ source, timestamp: 0 }));
+	expect(row).toMatchObject({
+		event: "tedi.context.source_failed",
+		source: "memory_recall",
+		operation: "query",
+		exceptionType: "Error",
+		messageClass: ["timed out"],
+	});
+	expect(row).not.toHaveProperty("exception");
+});
+
 test("keeps the method, path, and status on API warnings without response metadata", () => {
 	const source = {
 		event: "tedix.api.error",

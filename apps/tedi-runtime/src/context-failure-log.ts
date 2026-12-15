@@ -1,5 +1,6 @@
 import type { ContextSegmentId } from "@tedix/context-core/context-catalog";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { runtimeFailureClasses } from "./runtime-failure-log";
 
 type ContextFailureEvent =
 	| "tedi.context.addendum_failed"
@@ -48,6 +49,7 @@ export function logTediContextFailure(
 		event,
 		...fields,
 		exception: exceptionTopology(error),
+		...runtimeFailureClasses(error),
 	});
 }
 

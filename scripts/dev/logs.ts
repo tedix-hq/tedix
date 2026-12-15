@@ -325,6 +325,16 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					messageClass: source.messageClass,
 				}
 			: {}),
+		...(source.component === "tedi-runtime-context"
+			? {
+					source: source.source,
+					operation: source.operation,
+					block: source.block,
+					exceptionType: (source.exception as { type?: string } | undefined)
+						?.type,
+					messageClass: source.messageClass,
+				}
+			: {}),
 		...(source.event === "tedix.api.error" || source.event === "tedix.mcp.error"
 			? {
 					httpStatus:

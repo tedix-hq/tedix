@@ -52,14 +52,23 @@ try {
 			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
 		},
 	]);
-	logTediSourceFailure("memory_recall", "query", failure, "error");
+	logTediSourceFailure(
+		"memory_recall",
+		"query",
+		new Error(`Query timed out: ${secret}`, { cause: failure }),
+		"error",
+	);
 	assert.deepEqual(errors.pop(), [
 		{
 			component: "tedi-runtime-context",
 			event: "tedi.context.source_failed",
 			source: "memory_recall",
 			operation: "query",
-			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
+			exception: {
+				type: "Error",
+				cause: { type: "UnknownThrown", cause: { type: "TypeError" } },
+			},
+			messageClass: ["timed out"],
 		},
 	]);
 
