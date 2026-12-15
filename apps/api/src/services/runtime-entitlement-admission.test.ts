@@ -1,3 +1,4 @@
+import { RPCHandler } from "@orpc/server/fetch";
 import * as coreStoreScope from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
 import {
@@ -12,6 +13,8 @@ import {
 	mapRowToCallCost,
 	matchesGatewayExecution,
 } from "../jobs/gateway-cost-ingestion";
+import type { BaseContext } from "../rpc/orpc";
+import { runtimeEntitlementsContractRouter } from "../rpc/routers/runtime-entitlements";
 import * as encryption from "@tedix/db/utils/secrets-encryption";
 import {
 	modelCatalogConfig,
@@ -328,7 +331,7 @@ describe("provider execution admission", () => {
 		).toMatchObject({ allowed: false });
 		expect(mocks.insert).not.toHaveBeenCalled();
 	});
-	it("matching retry retains its ID and deadline; expired retry fails", async () => {
+	it("recovers from a replay read failure without changing the original ID or deadline", async () => {
 		const input = {
 			plane: "organization_kernel" as const,
 			db: {} as never,
@@ -337,9 +340,11 @@ describe("provider execution admission", () => {
 			nowMs: now,
 		};
 		const first = await authorizeRuntimeInference(input);
+		mocks.find.mockRejectedValueOnce(new Error("database unavailable"));
 		expect(
 			await authorizeRuntimeInference({ ...input, nowMs: now + 1000 }),
 		).toEqual(first);
+		expect(mocks.insert).toHaveBeenCalledOnce();
 		await expect(
 			authorizeRuntimeInference({ ...input, nowMs: now + 600000 }),
 		).rejects.toThrow(/expired/);
@@ -920,22 +925,47 @@ describe("native admission owning D1 guard", () => {
 	});
 });
 
-describe("workspace-object admission read failures", () => {
-	it("fails closed when the replay read throws", async () => {
-		const error = new Error("database unavailable");
-		mocks.find.mockRejectedValue(error);
-		await expect(
-			authorizeRuntimeInference({
-				plane: "workspace_object",
-				db: {} as never,
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-				request: request("managed"),
-			}),
-		).rejects.toBe(error);
-		expect(mocks.find).toHaveBeenCalledTimes(1);
-		expect(mocks.budget).not.toHaveBeenCalled();
-		expect(mocks.insert).not.toHaveBeenCalled();
-	});
+describe("runtime inference replay read failures over RPC", () => {
+	it.each(["rejects", "stalls"])(
+		"returns 503 within 3 s when the replay read %s twice",
+		async (failure) => {
+			const { input, wallet } = await nativeFixture("managed");
+			if (failure === "rejects")
+				mocks.find.mockRejectedValue(new Error("private database detail"));
+			else mocks.find.mockImplementation(() => new Promise(() => {}));
+			const handler = new RPCHandler(runtimeEntitlementsContractRouter);
+			const rpc = new Request("https://api.tedix.test/authorizeInference", {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					"X-Service-Binding": "true",
+				},
+				body: JSON.stringify({ json: input.request }),
+			});
+			const startedAt = performance.now();
+			const result = await handler.handle(rpc, {
+				context: {
+					db: input.db,
+					env: input.env,
+					headers: rpc.headers,
+				} as BaseContext,
+			});
+			expect(performance.now() - startedAt).toBeLessThan(3_000);
+			expect(result.response?.status).toBe(503);
+			expect(await result.response?.json()).toMatchObject({
+				json: {
+					defined: true,
+					code: "SERVICE_UNAVAILABLE",
+					message:
+						"Inference admission replay read unavailable; retry shortly.",
+				},
+			});
+			expect(mocks.find).toHaveBeenCalledTimes(2);
+			expect(mocks.budget).not.toHaveBeenCalled();
+			expect(mocks.insert).not.toHaveBeenCalled();
+			expect(wallet.live()).toBe(0);
+		},
+	);
 });
 
 it("managed retry replays its wallet hold, stays linked and cannot promote legacy provenance", async () => {

@@ -1,3 +1,4 @@
+import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { EmbeddedUsageAttributionSchema } from "@tedix/api-contract/schemas/embedded-usage-attribution";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
@@ -70,6 +71,39 @@ export type InferenceProviderSource = {
 	afterTenant: boolean;
 	gatewayBaseUrl?: string;
 };
+
+const REPLAY_READ_ATTEMPT_TIMEOUT_MS = 1_000;
+
+async function readProviderExecutionReplay(
+	...args: Parameters<typeof findProviderExecutionAdmission>
+) {
+	async function attempt() {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			return await Promise.race([
+				findProviderExecutionAdmission(...args),
+				new Promise<never>((_, reject) => {
+					timer = setTimeout(
+						() => reject(new Error("Provider execution replay read timed out")),
+						REPLAY_READ_ATTEMPT_TIMEOUT_MS,
+					);
+				}),
+			]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	try {
+		// Both attempts are read-only. An unavailable read cannot prove absence.
+		return await attempt().catch(() => attempt());
+	} catch (cause) {
+		throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+			message: "Inference admission replay read unavailable; retry shortly.",
+			cause,
+		});
+	}
+}
 
 export async function authorizeRuntimeInference(
 	input: {
@@ -184,7 +218,7 @@ export async function authorizeRuntimeInference(
 		const residencyDb =
 			input.env.CORE_STORE || "DB" in input.env ? coreDb(input.env) : input.db;
 		// Residency and grant failures take precedence over a parallel replay-read failure.
-		const existingRead = findProviderExecutionAdmission(
+		const existingRead = readProviderExecutionReplay(
 			input.db,
 			input.request.organizationId,
 			input.request.idempotencyKey,
@@ -468,7 +502,7 @@ export async function authorizeRuntimeInference(
 			enterPhase("replay_guard_read");
 			if (
 				prepared &&
-				!(await findProviderExecutionAdmission(
+				!(await readProviderExecutionReplay(
 					input.db,
 					candidate.organizationId,
 					candidate.idempotencyKey,
