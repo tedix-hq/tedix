@@ -19,6 +19,7 @@ import type { ExecutorBudgets } from "./scheduler-pacing";
 import {
 	hostedAgentAdapters,
 	loadT3,
+	type T3ProjectRow,
 	type T3Status,
 	type T3ThreadRow,
 } from "./t3";
@@ -107,10 +108,12 @@ export interface RunnerDeps {
 	preflight?: Parameters<typeof cachedExecutorPreflight>[2];
 	discoverLocalModelServers: typeof discoverLocalModelServers;
 	t3Probe: () => Promise<T3Status>;
-	/** The local T3 host's threads, read and archived for run cleanup. */
+	/** The local T3 host's threads and projects, tidied after runs end. */
 	t3Threads: {
 		list(): Promise<T3ThreadRow[]>;
 		archive(threadId: string): Promise<void>;
+		listProjects(): Promise<T3ProjectRow[]>;
+		removeProject(projectId: string): Promise<void>;
 	};
 	prepareHostedSession: (
 		executor: LocalExecutor,
@@ -261,6 +264,18 @@ export const defaultDeps: RunnerDeps = {
 			if (!host.archiveThread)
 				throw new Error("This T3 adapter cannot archive threads");
 			await host.archiveThread(threadId);
+		},
+		async listProjects() {
+			const host = await loadT3();
+			if (!host.listProjects)
+				throw new Error("This T3 adapter cannot list projects");
+			return host.listProjects();
+		},
+		async removeProject(projectId) {
+			const host = await loadT3();
+			if (!host.removeProject)
+				throw new Error("This T3 adapter cannot remove projects");
+			await host.removeProject(projectId);
 		},
 	},
 	prepareHostedSession: async (executor, options, wait) => {

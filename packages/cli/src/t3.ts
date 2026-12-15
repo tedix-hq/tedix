@@ -58,6 +58,15 @@ export interface T3Adapter extends AgentAdapter {
 	listThreads?(): Promise<T3ThreadRow[]>;
 	/** Archive keeps the transcript; an archived thread is done. */
 	archiveThread?(threadId: string): Promise<void>;
+	/** Projects, each with the folder it is rooted in. */
+	listProjects?(): Promise<T3ProjectRow[]>;
+	/** Removes a project without threads; its folder stays. */
+	removeProject?(projectId: string): Promise<void>;
+}
+
+export interface T3ProjectRow {
+	id: string;
+	workspaceRoot: string;
 }
 
 export interface T3ThreadRow {

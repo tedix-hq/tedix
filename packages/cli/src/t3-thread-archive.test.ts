@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { Receipt } from "./lane-receipts";
-import { archiveEndedT3Threads } from "./t3-thread-archive";
+import {
+	archiveEndedT3Threads,
+	removeRunT3Projects,
+} from "./t3-thread-archive";
 
 const root = "/home/runner/.tedix/dispatchers";
 const directory = `${root}/own`;
@@ -106,5 +109,37 @@ describe("archiveEndedT3Threads", () => {
 			remaining: 0,
 		});
 		expect([...refused]).toEqual(["t1"]);
+	});
+});
+
+describe("removeRunT3Projects", () => {
+	test("removes only projects rooted in run folders no run uses", async () => {
+		const removed: string[] = [];
+		const refused = new Set<string>();
+		const result = await removeRunT3Projects(
+			{
+				listProjects: async () => [
+					{ id: "ended", workspaceRoot: run(1) },
+					{ id: "preparing", workspaceRoot: run(5) },
+					{ id: "has-threads", workspaceRoot: run(2) },
+					{ id: "gone-elsewhere", workspaceRoot: `${root}/x/runs/f/repo` },
+					{ id: "kept-elsewhere", workspaceRoot: `${root}/y/runs/g/repo` },
+					{ id: "runner-repo", workspaceRoot: "/home/runner/source" },
+				],
+				removeProject: async (id) => {
+					if (id === "has-threads") throw new Error("Project is not empty");
+					removed.push(id);
+				},
+			},
+			{
+				directory,
+				holdsWork: (id) => id === work(5),
+				refused,
+				exists: (path) => path.includes("/y/"),
+			},
+		);
+		expect(removed).toEqual(["ended", "gone-elsewhere"]);
+		expect([...refused]).toEqual(["has-threads"]);
+		expect(result).toEqual({ removed: 2, remaining: 0 });
 	});
 });

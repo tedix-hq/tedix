@@ -33,7 +33,10 @@ import {
 	alive,
 	staleFolder,
 } from "./lane-worktree";
-import { archiveEndedT3Threads } from "./t3-thread-archive";
+import {
+	archiveEndedT3Threads,
+	removeRunT3Projects,
+} from "./t3-thread-archive";
 
 /**
  * How often a runner sweeps `runs/` for settled checkouts and enforces the
@@ -64,6 +67,7 @@ export class RunMaintenance {
 	private t3ThreadSweepDue = true;
 	private t3ThreadSweep: Promise<void> | undefined;
 	private readonly t3ThreadsRefused = new Set<string>();
+	private readonly t3ProjectsRefused = new Set<string>();
 	private runsSweepChanged?: Set<string>;
 	/** Measured run directory sizes, kept across restarts in `run-sizes.state`. */
 	private runSizes: Record<
@@ -805,6 +809,7 @@ export class RunMaintenance {
 	 * Archive the T3 threads of ended runs, so the T3 host's store stops growing
 	 * with every run. Runs after a run ends, and in batches for an older backlog.
 	 * Archiving keeps each transcript; the T3 host hides the thread from its list.
+	 * The same sweep removes projects an older runner registered for run folders.
 	 */
 	private sweepT3Threads(retained: Receipt[]) {
 		if (this.t3ThreadSweep || this.runs.stopping()) return;
@@ -813,20 +818,35 @@ export class RunMaintenance {
 		const since = Date.now() - this.t3ThreadsSweptAt;
 		if (!this.t3ThreadSweepDue && since < T3_THREAD_SWEEP_INTERVAL_MS) return;
 		this.t3ThreadSweepDue = false;
+		const holdsWork = (itemId: string) =>
+			this.runs.running.has(itemId) || this.runs.preparing.has(itemId);
 		this.t3ThreadSweep = archiveEndedT3Threads(this.deps.t3Threads, {
 			directory: this.directory,
 			receipts: retained,
-			holdsWork: (itemId) =>
-				this.runs.running.has(itemId) || this.runs.preparing.has(itemId),
+			holdsWork,
 			refused: this.t3ThreadsRefused,
 		})
-			.then(({ archived, remaining }) => {
+			.then(async ({ archived, remaining: threadsLeft }) => {
 				if (archived)
 					this.log(
 						"t3-threads-archived",
 						undefined,
-						`${archived} ended runs' threads archived; ${remaining} remain`,
+						`${archived} ended runs' threads archived; ${threadsLeft} remain`,
 					);
+				const projects = await removeRunT3Projects(this.deps.t3Threads, {
+					directory: this.directory,
+					holdsWork,
+					refused: this.t3ProjectsRefused,
+				});
+				if (projects.removed)
+					this.log(
+						"t3-projects-removed",
+						undefined,
+						`${projects.removed} ended run folders' projects removed; ${projects.remaining} remain`,
+					);
+				return threadsLeft + projects.remaining;
+			})
+			.then((remaining) => {
 				// Work off a backlog a batch a minute instead of every ten.
 				if (remaining)
 					this.t3ThreadsSweptAt =

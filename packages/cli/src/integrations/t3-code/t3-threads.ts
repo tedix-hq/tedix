@@ -3,15 +3,13 @@ import {
 	type t3OptionsSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { randomUUID } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { laneChildEnv } from "../../lane-child-env";
-import { laneCommand } from "../../lane-command";
 import { T3Unavailable } from "./t3-connection";
 import {
 	connection,
 	isT3StatementFailure,
-	requestTimeout,
 	t3Cli,
 	t3Endpoint,
 	t3Rpc,
@@ -148,6 +146,41 @@ export async function readT3Thread(threadId: string, messages?: number) {
 	}
 }
 
+/**
+ * The main checkout of the repository a worktree belongs to, read from its
+ * `.git` link. Git itself is not run: under load `git worktree list` missed
+ * its deadline and the run folder was registered as a project instead.
+ */
+export function mainCheckout(worktree: string) {
+	const root = realpathSync(worktree);
+	const dotGit = join(root, ".git");
+	if (statSync(dotGit).isDirectory()) return root;
+	const link = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
+	if (!link) throw new Error(`${root} is not a Git checkout`);
+	const gitDir = resolve(root, link);
+	let common = gitDir;
+	try {
+		common = resolve(
+			gitDir,
+			readFileSync(join(gitDir, "commondir"), "utf8").trim(),
+		);
+	} catch {
+		// Only a linked worktree's Git directory names a common one.
+	}
+	// A bare repository or a separate Git directory has no checkout to register.
+	if (basename(common) !== ".git")
+		throw new Error(`No main checkout found for ${root}`);
+	return realpathSync(dirname(common));
+}
+
+function sameFolder(path: string, root: string) {
+	try {
+		return realpathSync(path) === root;
+	} catch {
+		return false;
+	}
+}
+
 /** Allocate an idle thread. The CLI's thread start immediately prompts the model. */
 export async function createT3LaneThread(
 	worktree: string,
@@ -183,36 +216,25 @@ export async function createT3LaneThread(
 				})
 				.parse(shell).snapshot.projects;
 		};
-		const git = await laneCommand(
-			"git",
-			["worktree", "list", "--porcelain", "-z"],
-			{
-				cwd: worktree,
-				env: laneChildEnv(),
-				timeout: requestTimeout,
-			},
-		);
-		const checkoutList = git.stdout
-			.split("\0")
-			.filter((line) => line.startsWith("worktree "))
-			.map((line) => line.slice("worktree ".length))
-			.filter(existsSync)
-			.map((path) => realpathSync(path));
-		const checkouts = new Set(checkoutList);
-		const findProject = (projects: Awaited<ReturnType<typeof readProjects>>) =>
-			projects.find(
-				(row) =>
-					existsSync(row.workspaceRoot) &&
-					checkouts.has(realpathSync(row.workspaceRoot)),
-			);
-		let project = findProject(await readProjects());
+		// Lanes run in linked worktrees of one runner repository, so every run
+		// shares the project of that repository's main checkout. A run folder is
+		// never registered: it is removed after its run.
+		const root = mainCheckout(worktree);
+		const find = (projects: Awaited<ReturnType<typeof readProjects>>) =>
+			projects.find((row) => sameFolder(row.workspaceRoot, root));
+		let project = find(await readProjects());
 		if (!project) {
-			const primaryRoot = checkoutList[0] ?? realpathSync(worktree);
-			await t3Cli(["project", "add", primaryRoot]).catch(() => undefined);
-			project = findProject(await readProjects());
+			let refusal = "";
+			try {
+				await t3Cli(["project", "add", root]);
+			} catch (error) {
+				if (error instanceof T3Unavailable) throw error;
+				refusal = `: ${String(error instanceof Error ? error.message : error).slice(0, 300)}`;
+			}
+			project = find(await readProjects());
+			if (!project)
+				throw new Error(`T3 Code did not add ${root} as a project${refusal}`);
 		}
-		if (!project)
-			throw new Error("Add this repository as a project in T3 Code");
 		await t3Rpc(
 			endpoint,
 			"orchestration.launchThread",
@@ -342,6 +364,30 @@ export async function listT3Threads() {
 			},
 		];
 	});
+}
+
+/** Every project and the folder it is rooted in. */
+export async function listT3Projects() {
+	return z
+		.object({
+			snapshot: z.object({
+				projects: z.array(z.object({ id, workspaceRoot: z.string() })),
+			}),
+		})
+		.parse(
+			await t3Rpc(
+				await t3Endpoint(),
+				"orchestration.subscribeShell",
+				{},
+				"snapshot",
+			),
+		)
+		.snapshot.projects.map(({ id, workspaceRoot }) => ({ id, workspaceRoot }));
+}
+
+/** Without `--force`, T3 refuses a project that still has threads. */
+export async function removeT3Project(projectId: string) {
+	await t3Cli(["project", "remove", id.parse(projectId)]);
 }
 
 /**
