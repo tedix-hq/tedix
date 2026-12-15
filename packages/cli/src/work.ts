@@ -612,11 +612,13 @@ export function nearestWorkVerbs(input: string, max = 3): string[] {
 	return (
 		workVerbNames()
 			.map((verb) => ({ verb, d: editDistance(lowered, verb) }))
-			// Within 2 edits, or a prefix/substring guess like `stat` → nothing vs
-			// `comm` → comment. The threshold keeps "xyz" from matching anything.
+			// Within 2 edits (3 for verbs of 7+ letters, so `comit` finds
+			// `comment`), or a prefix guess like `comm` → comment. The threshold
+			// keeps "xyz" from matching anything.
 			.filter(
 				({ verb, d }) =>
-					d <= 2 || (lowered.length >= 3 && verb.startsWith(lowered)),
+					d <= (verb.length >= 7 ? 3 : 2) ||
+					(lowered.length >= 3 && verb.startsWith(lowered)),
 			)
 			.sort((a, b) => a.d - b.d)
 			.slice(0, max)
@@ -651,9 +653,19 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 		),
 	});
 	const [verb, rest] = firstToken(args ?? "");
-	if (!verb || verb === "help") {
+	if (!verb) {
 		console.log(workUsage());
-		return verb ? 0 : 1;
+		return 1;
+	}
+	if (verb === "help") {
+		const [topic] = firstToken(rest);
+		if (topic && !(Object.hasOwn(VERBS, topic) || topic === "help")) {
+			const nearest = nearestWorkVerbs(topic);
+			const hint = nearest.length ? ` Did you mean ${nearest.join(", ")}?` : "";
+			throw new Error(`Unknown work verb "${topic}".${hint}`);
+		}
+		console.log(workUsage(topic === "help" ? undefined : topic || undefined));
+		return 0;
 	}
 	const [id, text] = firstToken(rest);
 	ctx.errorWorkItemId = /^[0-9a-f-]{36}$/i.test(id) ? id : undefined;

@@ -560,6 +560,18 @@ test("work find reports when matches were cut at the limit", async () => {
 	expect(text.out.join("\n")).toContain("Showing 2 of 5 matches");
 });
 
+describe("work help <verb>", () => {
+	test("prints one verb's usage and suggests a near verb for a typo", async () => {
+		const { ctx } = makeContext();
+		const page = await capture("help comment", ctx);
+		expect(page.code).toBe(0);
+		expect(page.out[0]).toStartWith("Usage: tedix work comment");
+		await expect(capture("help comit", ctx)).rejects.toThrow(
+			"Did you mean comment",
+		);
+	});
+});
+
 describe("work comment mutations", () => {
 	const commentId = "existing-comment";
 
