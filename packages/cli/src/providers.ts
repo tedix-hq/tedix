@@ -4,6 +4,10 @@ import {
 	testProviderKeyResultSchema,
 	testRunnerGatewayResultSchema,
 } from "@tedix/api-contract/schemas/runner-provider-io";
+import {
+	effectiveProviders,
+	orderedProviders,
+} from "@tedix/api-contract/utils/runner-providers";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format";
 import { parseRunnerPolicyResult } from "./runner-policy-client";
@@ -17,9 +21,10 @@ export function providersUsage(): string {
 	return `tedix providers list [--json]
 tedix providers test <id> [--json]
 
-list shows each provider of the organization as a table: id, name, kind, on or off, status and
-this month's estimated spend (own keys and gateways; other kinds show "-"). It says so when
-there are none.
+list shows providers in the same order as the Providers page, including any the
+organization inherits from Tedix. The table shows id, name, kind, on or off, status
+and this month's estimated spend (own keys and gateways; other kinds show "-").
+It says so when there are no providers.
 test makes one short live call through an own-key or gateway provider, the same test as the
 Providers page, and prints the model it called and the result. Keys are never shown.
 Status uses the last recorded calls only; the Providers page also reads runner reports.
@@ -50,7 +55,7 @@ async function call<T>(
 const clean = (value: string | null | undefined) =>
 	stripControlChars(value ?? "");
 
-async function readPolicyProviders(ctx: NativeToolContext) {
+async function readPolicy(ctx: NativeToolContext) {
 	const raw = await callConfiguredNativeTool(
 		ctx,
 		"dispatcher.get_runner_policy",
@@ -58,7 +63,7 @@ async function readPolicyProviders(ctx: NativeToolContext) {
 	);
 	const normalized = normalizeCodeResult(raw);
 	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));
-	return parseRunnerPolicyResult(normalized.value)?.policy.providers ?? {};
+	return parseRunnerPolicyResult(normalized.value)?.policy;
 }
 
 type Spend = z.infer<typeof providerKeySpendResultSchema>["providers"][number];
@@ -119,7 +124,7 @@ export async function runProvidersCommand(
 			(verb === "test" && args.length !== 1)
 		)
 			throw new Error(providersUsage());
-		const providers = await readPolicyProviders(ctx);
+		const policy = await readPolicy(ctx);
 
 		if (verb === "list") {
 			const spend = await call(
@@ -129,7 +134,11 @@ export async function runProvidersCommand(
 				providerKeySpendResultSchema,
 			);
 			const byId = new Map(spend.providers.map((p) => [p.providerId, p]));
-			const rows = Object.entries(providers).map(([id, provider]) => {
+			const providers = orderedProviders(
+				effectiveProviders(policy),
+				policy?.sourceOrder,
+			);
+			const rows = providers.map(([id, provider]) => {
 				const used = byId.get(id);
 				return {
 					id,
@@ -149,7 +158,7 @@ export async function runProvidersCommand(
 		}
 
 		const id = args[0]!;
-		const provider = providers[id];
+		const provider = policy?.providers?.[id];
 		if (!provider)
 			throw new Error(`No provider "${clean(id)}" in this organization`);
 		let result: TestOutcome;
