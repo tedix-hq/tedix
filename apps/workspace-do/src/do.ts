@@ -1,32 +1,9 @@
-import { createWorkspaceTurnReads } from "./workspace-turn-reads";
-import { createWorkspaceAlarm } from "./workspace-alarm";
-import { createWorkspaceDataPorts } from "./workspace-data-ports";
-import { createWorkspaceBindings } from "./workspace-bindings";
-import { createWorkspaceStagedCalls } from "./workspace-staged-calls";
-import { createWorkspaceApprovals } from "./workspace-approvals";
-import type {
-	HandOff,
-	TurnPolicy,
-	WorkspaceCodeRun,
-} from "./workspace-binding-call";
-import { createWorkspaceConversationMove } from "./workspace-conversation-move";
-import { createWorkspaceConversations } from "./workspace-conversations";
-import { createWorkspaceConversationWork } from "./workspace-conversation-work";
-import { createWorkspaceRunReports } from "./workspace-run-reports";
-import { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
-import { createWorkspaceOwnerStorePilots } from "./workspace-owner-store-pilots";
-import { createWorkspaceOutputQuery } from "./workspace-output-query";
-import { createWorkspaceMessageQueue } from "./workspace-message-queue";
-import { createWorkspaceTurnIntake } from "./workspace-turn-intake";
-import { createWorkspaceOutputProjection } from "./workspace-output-projection";
-import {
-	createWorkspaceActivity,
-	type WorkspaceUsage,
-} from "./workspace-activity";
-import type { TurnRow } from "./workspace-chat-rows";
-import { createWorkspacePersonChats } from "./workspace-person-chats";
-import { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type { ActivityPageInput, ApprovalResult } from "./workspace-rpc";
+import { readWorkspaceSchemaVersion } from "./workspace-schema";
+import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
+import { isAgentBrowserTurn } from "./workspace-plan";
+import { SANDBOX_TIMEOUT_MS } from "./sandbox";
+import { admittedBackgroundModel } from "./workspace-turn-models";
 import type {
 	AgentBrowserChatOperation,
 	AgentBrowserChatRuntime,
@@ -46,17 +23,8 @@ import type {
 	WorkspaceListAppOperations,
 	WorkspaceRunAppOperation,
 } from "@tedix/api-contract/schemas/workspace-app-operation";
-import {
-	checkGadgetExecutionReceiptPilot,
-	copyGadgetExecutionBody,
-	gadgetExecutionOutputKey,
-	readGadgetExecutionBody,
-} from "./gadget-execution-archive";
-import { checkGadgetStatePilot } from "./gadget-state-pilot";
-import {
-	migrateWorkspaceSchema,
-	readWorkspaceSchemaVersion,
-} from "./workspace-schema";
+import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-drill";
+import type { Message } from "@earendil-works/pi-ai";
 import type {
 	ConversationAddress,
 	ConversationMetadata,
@@ -71,40 +39,8 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
 import type { ChangeRecordQuery } from "./adapters";
 import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
-import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-drill";
-import type { Message } from "@earendil-works/pi-ai";
 import type { ConversationProjection } from "./conversation-projection";
-import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
-import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
-import {
-	readCurrentWorkspaceOutput,
-	type WorkspaceCurrentOutput,
-} from "./app-output-read";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
-import {
-	executeWorkspaceSkillCollaboration,
-	importWorkspaceSkillCollaboration,
-	readWorkspaceSkillCollaborationSource,
-	type SkillCollaborationOperation,
-	type SkillCollaborationQuery,
-	type SkillCollaborationResult,
-} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
-import {
-	executeOutputQuery,
-	type OutputQuery,
-	type OutputQueryResult,
-	type OutputTransferResult,
-	type DocumentTransfer,
-	type DocumentTransferPackage,
-} from "@tedix/db/queries/durable-sqlite/output-rpc";
-import { initializeWorkspaceDirectory } from "@tedix/db/queries/durable-sqlite/os-outputs";
-import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
-import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import {
-	ensureOsWorkspaceResource,
-	findOsWorkspaceTenantResource,
-} from "@tedix/db/queries/os-workspaces/resources";
-import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
 import type { FeedOwnerReadout } from "./feed-owner-store";
 import type { CalendarOwnerReadout } from "./calendar-owner-store";
 import {
@@ -116,953 +52,170 @@ import type {
 	PersonalHomeOwner,
 	PersonalHomeRows,
 } from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
-import {
-	conversationParticipants,
-	type PersonChat,
-	type PersonChatsOwner,
-	type PersonChatsSnapshot,
+import type {
+	PersonChat,
+	PersonChatsOwner,
+	PersonChatsSnapshot,
 } from "./person-chats";
 import type { ChangeRecord } from "@tedix/agent-governance/types";
-import { SqlAccountabilityAdapter, SqlComplianceAdapter } from "./adapters";
 import { type ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { StagedChanges } from "./staged-changes";
-import { type AccountService } from "./accounts";
+import type { AccountService } from "./accounts";
 import type { MachineService } from "./machine";
-import { type RunnerTurnPort } from "./runner-model";
 import type { PersonService } from "./person";
 import type { ChatDestinationService } from "./chat";
-import { type TediGuestService } from "./tedi";
-import {
-	type GuestBrowserViewer,
-	type GuestTurnScope,
-} from "@tedix/api-contract/schemas/tedi-guest-turn";
-import { SqlMemoryAdapter } from "./memory-adapter";
-import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
-import { callFailureText } from "./call-failure";
-import type { CreatedApp } from "./data-port";
-import { type FetchFn } from "./web";
-import { type WorkspaceImageAttachment } from "./attachments";
-import {
-	boundedEventText,
-	EVENT_INPUT_CHARS,
-	SqlEventLedger,
-} from "./event-ledger";
-import { SqlActivityRecords } from "./activity-records";
-import type {
-	ActorKind,
-	TurnRequest,
-	WorkspaceEnv,
-	WorkspaceScope,
-} from "./env";
-import { workspaceLog, type WorkspaceLogFields } from "./log";
+import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { BackgroundModelRoute, ModelPort } from "./model";
-import type { WorkspaceStorage } from "./runtime";
-import {
-	COMPATIBILITY_DATE,
-	createLoaderSandbox,
-	SANDBOX_TIMEOUT_MS,
-} from "./sandbox";
-import { type AddedMessage, type TurnProgress } from "./turn-loop";
+import type { RunnerTurnPort } from "./runner-model";
+import type { TurnPlan } from "./workspace-plan";
 import type { AgentRunReport } from "./run-report";
-import {
-	type ConversationSummary,
-	type WaitingApproval,
-	stepFailure,
-	type WireControlFrame,
-	type WireEvent,
-} from "./wire";
-import { createWorkspaceSocket } from "./workspace-socket";
-import {
-	type GuestProfile,
-	createWorkspaceTurnPolicy,
-} from "./workspace-turn-policy";
-import {
-	isAgentBrowserTurn,
-	type TurnPlan,
-	createWorkspacePlan,
-} from "./workspace-plan";
-import { createWorkspaceTurnExecution } from "./workspace-turn-execute";
-import type { LoopEvent, CodeRunEffects } from "./workspace-turn-loop";
-import {
-	admittedBackgroundModel,
-	createWorkspaceTurnModels,
-} from "./workspace-turn-models";
-import { createWorkspaceTurnRecords } from "./workspace-turn-records";
-const KEEPALIVE_MS = 60_000;
-
-/** Thin `WorkspaceStorage` over the object's synchronous SQLite and KV. */
-function sqlStorage(storage: DurableObjectStorage): WorkspaceStorage {
-	return {
-		exec<T>(sql: string, ...params: unknown[]) {
-			return storage.sql
-				.exec(sql, ...(params as SqlStorageValue[]))
-				.toArray() as T[];
-		},
-		run(sql: string, ...params: unknown[]) {
-			storage.sql.exec(sql, ...(params as SqlStorageValue[]));
-		},
-		get<T>(key: string) {
-			return storage.kv.get<T>(key);
-		},
-		put<T>(key: string, value: T) {
-			storage.kv.put(key, value);
-		},
-		delete(key: string) {
-			storage.kv.delete(key);
-		},
-		deleteKeysWithPrefix(prefix: string) {
-			for (const [key] of storage.kv.list({ prefix })) storage.kv.delete(key);
-		},
-	};
-}
+import type { AddedMessage, TurnProgress } from "./turn-loop";
+import type { ConversationSummary, WireEvent } from "./wire";
+import type { FetchFn } from "./web";
+import type { CreatedApp } from "./data-port";
+import type { WorkspaceCurrentOutput } from "./app-output-read";
+import type { WorkspaceUsage } from "./workspace-activity";
+import type { TurnRow } from "./workspace-chat-rows";
+import type { CodeRunEffects, LoopEvent } from "./workspace-turn-loop";
+import type {
+	SkillCollaborationOperation,
+	SkillCollaborationQuery,
+	SkillCollaborationResult,
+} from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
+import type {
+	OutputQuery,
+	OutputQueryResult,
+	OutputTransferResult,
+	DocumentTransfer,
+	DocumentTransferPackage,
+} from "@tedix/db/queries/durable-sqlite/output-rpc";
+import { wireWorkspaceDo, type WorkspaceServices } from "./workspace-do-wiring";
 
 export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
-	readonly #sandbox = createLoaderSandbox(this.env.LOADER, COMPATIBILITY_DATE);
-	readonly #store: WorkspaceStorage;
-	readonly #memory: SqlMemoryAdapter;
-	readonly #events: SqlEventLedger;
-	readonly #ledger: SqlAccountabilityAdapter;
-	readonly #activityRecords: SqlActivityRecords;
-	readonly #compliance: SqlComplianceAdapter;
-	/** Each conversation's staged changes; see `staged-changes.ts`. */
-	readonly #staged: StagedChanges;
-	/**
-	 * Decisions still being applied, each resolving when it lands, so a second
-	 * decision on the same request can wait and report what the first did.
-	 */
-	readonly #deciding = new Map<string, Promise<void>>();
-	#pushSerial: Promise<void> = Promise.resolve();
-	/** What each running turn may do; see `#turnPolicy`. */
-	readonly #turnPolicies = new Map<string, TurnPolicy>();
-	/** The default tedi's profile, fetched before its turn started. */
-	readonly #guestProfiles = new Map<string, GuestProfile>();
-	readonly #running = new Map<string, AbortController>();
-	/** Applies during a model turn can satisfy a wait it has yet to declare. */
-	readonly #stagedReceipts = new Map<string, Map<string, string>>();
-	/** The code run each running turn is waiting for; no entry between runs. */
-	readonly #codeRuns = new Map<string, WorkspaceCodeRun>();
-	/** Views each running turn has put in its answer. */
-	readonly #viewsShown = new Map<string, number>();
-	readonly #toolImagesShown = new Map<string, number>();
-	/** The organization's gateway app slug, looked up on its first view. */
-	#viewApp: { organizationId: string; slug: string } | null = null;
-	readonly #waiters = new Map<string, Array<() => void>>();
-
-	readonly #alarm: ReturnType<typeof createWorkspaceAlarm>;
-	readonly #dataPorts: ReturnType<typeof createWorkspaceDataPorts>;
-	readonly #transfers: ReturnType<typeof createWorkspaceOutputTransfers>;
-
-	readonly #personChats: ReturnType<typeof createWorkspacePersonChats>;
-
-	readonly #activity: ReturnType<typeof createWorkspaceActivity>;
-
-	readonly #projection: ReturnType<typeof createWorkspaceOutputProjection>;
-
-	readonly #queue: ReturnType<typeof createWorkspaceMessageQueue>;
-
-	readonly #moves: ReturnType<typeof createWorkspaceConversationMove>;
-
-	readonly #conversations: ReturnType<typeof createWorkspaceConversations>;
-
-	readonly #runReports: ReturnType<typeof createWorkspaceRunReports>;
-
-	readonly #chatSchedules: ReturnType<typeof createWorkspaceChatSchedules>;
-
-	readonly #outputQuery: ReturnType<typeof createWorkspaceOutputQuery>;
-
-	readonly #ownerStorePilots: ReturnType<
-		typeof createWorkspaceOwnerStorePilots
-	>;
-
-	readonly #conversationWork: ReturnType<
-		typeof createWorkspaceConversationWork
-	>;
-
-	readonly #approvals: ReturnType<typeof createWorkspaceApprovals>;
-
-	readonly #stagedCalls: ReturnType<typeof createWorkspaceStagedCalls>;
-
-	readonly #bindingCalls: ReturnType<typeof createWorkspaceBindings>;
-
-	readonly #socket: ReturnType<typeof createWorkspaceSocket>;
-	readonly #policy: ReturnType<typeof createWorkspaceTurnPolicy>;
-	readonly #turnReads: ReturnType<typeof createWorkspaceTurnReads>;
-	readonly #turnIntake: ReturnType<typeof createWorkspaceTurnIntake>;
-	readonly #turnPlanning: ReturnType<typeof createWorkspacePlan>;
-	readonly #turnModels: ReturnType<typeof createWorkspaceTurnModels>;
-	readonly #turnRecords: ReturnType<typeof createWorkspaceTurnRecords>;
-	readonly #turnExecution: ReturnType<typeof createWorkspaceTurnExecution>;
+	/** The object's services, built once by `wireWorkspaceDo`. */
+	readonly #svc: WorkspaceServices;
 
 	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
 		super(ctx, env, tenantStoreDefinition);
-		this.#store = sqlStorage(ctx.storage);
-		ctx.storage.transactionSync(() => migrateWorkspaceSchema(this.#store));
-		this.#memory = new SqlMemoryAdapter(this.#store);
-		this.#activityRecords = new SqlActivityRecords(this.#store);
-		this.#events = new SqlEventLedger(this.#store, (event) => {
-			this.#activity.recordConversationActivity(event);
-			if (
-				event.type === "turn.started" ||
-				(event.type === "approval.requested" && !event.automatic)
-			) {
-				const pushDueAt = Date.now() + 1_000;
-				if (!this.#store.get<string>("pending-activity-push")) {
-					this.#store.put("activity-push-queued-at", Date.now());
-					this.#store.put("activity-push-due-at", pushDueAt);
-				}
-				this.#store.put("pending-activity-push", crypto.randomUUID());
-				this.#store.put("activity-push-through-seq", event.seq);
-				workspaceLog.info("Workspace activity push scheduled", {
-					event: "workspace.activity_push_scheduled",
-					latestSeq: event.seq,
-					...this.#diagnostics(),
-				});
-				trackWorkspaceWaitUntil(this.ctx, this.#scheduleAlarm(pushDueAt));
-			}
-			// Home lists each participant's chats; they change with these.
-			const listed =
-				event.type === "turn.started" ||
-				event.type === "turn.finished" ||
-				event.type === "conversation.updated";
-			if (listed)
-				this.#personChats.markPersonChats(
-					conversationParticipants(this.#store, event.conversationId),
-				);
-			this.#pushSerial = this.#pushSerial.then(() => this.#push(event));
-			trackWorkspaceWaitUntil(this.ctx, this.#pushSerial);
-			// Unread badges and chat notifications read the activity feed. A
-			// post, a finished turn and a question go there now instead of
-			// waiting for the next keepalive alarm.
-			if (
-				event.type === "turn.started" ||
-				event.type === "turn.finished" ||
-				event.type === "approval.requested" ||
-				event.type === "agent_run.ended" ||
-				event.type === "agent_run.question" ||
-				event.type === "reminder.posted"
-			)
-				trackWorkspaceWaitUntil(this.ctx, this.#activity.flushActivity());
-			else if (listed) this.#personChats.flushPersonChatsSoon();
-		});
-		const productSha = this.env.GIT_SHA;
-		this.#ledger = new SqlAccountabilityAdapter(
-			this.#store,
-			productSha &&
-				!/^(unknown|configured-via-private-overlay)$/.test(productSha)
-				? { productSha }
-				: {},
-		);
-		this.#compliance = new SqlComplianceAdapter(this.#store, {
-			writesNeedApproval: true,
-		});
-		this.#staged = new StagedChanges(this.#store);
-		this.#dataPorts = createWorkspaceDataPorts({
-			env,
-			store: this.#store,
-			events: this.#events,
-			staged: this.#staged,
-			db: () => this.db as TenantStoreDb,
-			turn: this.#turn.bind(this),
-			accountService: () => this.accountService(),
-			publishAppDraft: (input) => this.publishAppDraft(input),
-			discardAppDraft: (input) => this.discardAppDraft(input),
-			listAppOperations: (input) => this.listAppOperations(input),
-			runAppOperation: (input) => this.runAppOperation(input),
-			initializeOutputs: this.#initializeOutputs.bind(this),
-			commitOutput: (scope, outputId, write) =>
-				this.#projection.commitOutput(scope, outputId, write),
-			writeOutputs: (write) => this.#projection.writeOutputs(write),
-		});
-		this.#conversations = createWorkspaceConversations({
-			env,
-			ctx,
-			store: this.#store,
-			events: this.#events,
-			bindScope: this.bindScope.bind(this),
-			diagnostics: this.#diagnostics.bind(this),
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			titleModelFor: (plan) => this.titleModelFor(plan),
-			markPersonChats: (userIds) => this.#personChats.markPersonChats(userIds),
-			flushPersonChatsSoon: () => this.#personChats.flushPersonChatsSoon(),
-			afterPushes: (work) => {
-				this.#pushSerial = this.#pushSerial.then(work);
-				trackWorkspaceWaitUntil(this.ctx, this.#pushSerial);
-			},
-		});
-		const workspace = {
-			env,
-			ctx,
-			store: this.#store,
-			bindScope: this.bindScope.bind(this),
-		};
-		this.#chatSchedules = createWorkspaceChatSchedules({
-			env,
-			ctx,
-			store: this.#store,
-			events: this.#events,
-			keepaliveMs: KEEPALIVE_MS,
-			bindScope: this.bindScope.bind(this),
-			diagnostics: this.#diagnostics.bind(this),
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			conversationRow: this.#conversations.conversationRow,
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			sendTurn: this.sendTurn.bind(this),
-		});
-		this.#runReports = createWorkspaceRunReports({
-			ctx,
-			store: this.#store,
-			events: this.#events,
-			running: this.#running,
-			bindScope: this.bindScope.bind(this),
-			diagnostics: this.#diagnostics.bind(this),
-			turn: this.#turn.bind(this),
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			ensureConversation: this.#conversations.ensureConversation,
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			sendTurn: this.sendTurn.bind(this),
-			execute: this.#execute.bind(this),
-			configuredModels: () => this.configuredModels(),
-			personChatModelRef: () => this.personChatModelRef(),
-		});
-		this.#conversationWork = createWorkspaceConversationWork({
-			...workspace,
-			events: this.#events,
-			turn: this.#turn.bind(this),
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			conversationRow: this.#conversations.conversationRow,
-			onlyOpenableBy: this.#onlyOpenableBy.bind(this),
-			tenantDataPort: this.#dataPorts.tenantDataPort,
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			subscribeConversationToWork: (link) =>
-				this.subscribeConversationToWork(link),
-			sendTurn: this.sendTurn.bind(this),
-		});
-		this.#projection = createWorkspaceOutputProjection({
-			...workspace,
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			projectOutput: this.projectOutput.bind(this),
-			initializeOutputs: this.#initializeOutputs.bind(this),
+		this.#svc = wireWorkspaceDo(ctx, env, {
 			db: this.db as TenantStoreDb,
-			staged: this.#staged,
-			browserSocketSession: this.#browserSocketSession.bind(this),
-			turn: this.#turn.bind(this),
-			tenantDataPort: this.#dataPorts.tenantDataPort,
-			diagnostics: this.#diagnostics.bind(this),
-			control: this.#control.bind(this),
-			keepaliveMs: KEEPALIVE_MS,
-			outputTransfers: () => this.#transfers.outputTransfers(),
-			flushActivity: () => this.#activity.flushActivity(),
-		});
-		this.#activity = createWorkspaceActivity({
-			...workspace,
-			activityRecords: this.#activityRecords,
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			pushActivity: this.pushActivity.bind(this),
-			ledger: this.#ledger,
-			projectAction: this.projectAction.bind(this),
-			projectEvent: this.projectEvent.bind(this),
-			projectUsage: this.projectUsage.bind(this),
-			turn: this.#turn.bind(this),
-			queuedMessage: (id) => this.#queue.queuedMessage(id),
-			keepaliveMs: KEEPALIVE_MS,
-			flushPersonChats: () => this.#personChats.flushPersonChats(),
-		});
-		this.#personChats = createWorkspacePersonChats({
-			...workspace,
-			serializeActivity: this.#activity.serializeActivity,
-			conversationTediId: this.#conversations.conversationTediId,
-		});
-		this.#outputQuery = createWorkspaceOutputQuery({
-			...workspace,
-			db: this.db as TenantStoreDb,
-			activityRecords: this.#activityRecords,
-			projection: this.#projection,
-			initializeOutputs: this.#initializeOutputs.bind(this),
-			outputTransfers: () => this.#transfers.outputTransfers(),
-		});
-		this.#ownerStorePilots = createWorkspaceOwnerStorePilots({
-			...workspace,
-			writeOutputs: this.#projection.writeOutputs,
-		});
-		this.#transfers = createWorkspaceOutputTransfers({
-			...workspace,
-			initializeOutputs: this.#initializeOutputs.bind(this),
-			writeOutputs: this.#projection.writeOutputs,
-			db: this.db as TenantStoreDb,
+			bindScope: this.bindScope.bind(this),
 			importRowsSync: this.importRowsSync.bind(this),
-			serializeOutput: this.#projection.serializeOutput,
-			pendingOutputProjections: this.#projection.pendingOutputProjections,
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			keepaliveMs: KEEPALIVE_MS,
-			published: this.#projection.published,
-		});
-
-		this.#queue = createWorkspaceMessageQueue({
-			store: this.#store,
-			events: this.#events,
-			ctx,
-			bindScope: this.bindScope.bind(this),
 			turn: this.#turn.bind(this),
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			sendTurn: this.sendTurn.bind(this),
-			diagnostics: this.#diagnostics.bind(this),
-		});
-
-		this.#moves = createWorkspaceConversationMove({
-			...workspace,
-			running: this.#running,
-			deciding: this.#deciding,
-			db: this.db as TenantStoreDb,
-			diagnostics: this.#diagnostics.bind(this),
-			transferOutput: this.transferOutput.bind(this),
-			removeConversation: this.#conversations.removeConversation,
-			personChats: this.#personChats,
-			announceConversation: this.#conversations.announceConversation,
-			events: this.#events,
-			conversationTediId: this.#conversations.conversationTediId,
-		});
-
-		this.#approvals = createWorkspaceApprovals({
-			...workspace,
-			turn: this.#turn.bind(this),
-			expireStaged: (...args) => this.#stagedCalls.expireStaged(...args),
-			deciding: this.#deciding,
-			staged: this.#staged,
-			queue: this.#queue,
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			stagedReceipts: this.#stagedReceipts,
-			accountService: this.accountService.bind(this),
-			stagedReady: (...args) => this.#stagedCalls.stagedReady(...args),
-			turnPolicy: this.#turnPolicy.bind(this),
-			machineService: this.machineService.bind(this),
-			compliance: this.#compliance,
-			events: this.#events,
-			invokeBinding: (...args) => this.#bindingCalls.invokeBinding(...args),
-		});
-
-		this.#stagedCalls = createWorkspaceStagedCalls({
-			...workspace,
-			turn: this.#turn.bind(this),
-			codeRuns: this.#codeRuns,
-			invokeBinding: (...args) => this.#bindingCalls.invokeBinding(...args),
-			workspaceFileAction: this.workspaceFileAction.bind(this),
-			staged: this.#staged,
-			events: this.#events,
-			bindings: (...args) => this.#bindingCalls.bindings(...args),
-			queue: this.#queue,
-			deciding: this.#deciding,
-			tenantDataPort: this.#dataPorts.tenantDataPort,
-		});
-
-		this.#bindingCalls = createWorkspaceBindings({
-			...workspace,
-			dataPort: this.#dataPorts.dataPort,
-			turn: this.#turn.bind(this),
-			codeRuns: this.#codeRuns,
-			events: this.#events,
-			machineService: this.machineService.bind(this),
-			running: this.#running,
-			followFile: this.#followFile.bind(this),
-			memory: this.#memory,
-			workspaceFileAction: this.workspaceFileAction.bind(this),
-			linkConversationWork: this.#conversationWork.linkConversationWork,
-			turnConnections: this.#dataPorts.turnConnections,
-			accountService: this.accountService.bind(this),
-			onlyOpenableBy: this.#onlyOpenableBy.bind(this),
-			personService: this.personService.bind(this),
-			guestTurn: this.#guestTurn.bind(this),
-			browserViewer: this.#browserViewer.bind(this),
-			mayHandOff: this.#mayHandOff.bind(this),
-			handOffTarget: this.#handOffTarget.bind(this),
-			chatDestinationService: this.chatDestinationService.bind(this),
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			conversationRow: this.#conversations.conversationRow,
-			compliance: this.#compliance,
-			ledger: this.#ledger,
-			activity: this.#activity,
-			webFetch: this.webFetch.bind(this),
-			viewsShown: this.#viewsShown,
-			toolImagesShown: this.#toolImagesShown,
-			viewAppSlug: this.#viewAppSlug.bind(this),
-			turnPolicy: this.#turnPolicy.bind(this),
-			stagedCalls: this.#stagedCalls,
-			diagnostics: this.#diagnostics.bind(this),
-			knownAppDraft: this.#dataPorts.knownAppDraft,
-			approvals: this.#approvals,
-			keepaliveMs: KEEPALIVE_MS,
-		});
-		this.#turnReads = createWorkspaceTurnReads({
-			...workspace,
-			events: this.#events,
-			queue: this.#queue,
-			conversations: this.#conversations,
-			waiters: this.#waiters,
-			turn: this.#turn.bind(this),
-			sendTurn: this.sendTurn.bind(this),
-			listConversationTurnIds: this.listConversationTurnIds.bind(this),
-		});
-		this.#socket = createWorkspaceSocket({
-			diagnostics: this.#diagnostics.bind(this),
-			renameConversation: this.renameConversation.bind(this),
-			pinConversation: this.#conversations.pinConversation,
-			archiveConversation: this.archiveConversation.bind(this),
-			deleteConversation: this.deleteConversation.bind(this),
-			activity: this.#activity,
-			personChats: this.#personChats,
-			env,
-			ctx,
-			bindScope: this.bindScope.bind(this),
-			store: this.#store,
 			sendTurn: this.sendTurn.bind(this),
 			awaitTurn: this.awaitTurn.bind(this),
+			cancelTurn: this.cancelTurn.bind(this),
 			readChangeRecords: this.readChangeRecords.bind(this),
 			readEvents: this.readEvents.bind(this),
-			conversationRecipientTurn: this.#conversations.conversationRecipientTurn,
-			approvals: this.#approvals,
+			renameConversation: this.renameConversation.bind(this),
+			archiveConversation: this.archiveConversation.bind(this),
+			deleteConversation: this.deleteConversation.bind(this),
 			decideApprovals: this.decideApprovals.bind(this),
-			sendCommandRules: this.#sendCommandRules.bind(this),
-			trackWork: this.#conversationWork.trackWork,
-			cancelTurn: this.cancelTurn.bind(this),
-			queue: this.#queue,
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			projection: this.#projection,
-			events: this.#events,
-			withTurnAuthors: this.#turnReads.withTurnAuthors,
 			setApprovalMode: this.setApprovalMode.bind(this),
-			approvalDefaults: this.#approvalDefaults.bind(this),
-			localChatModels: this.#localChatModels.bind(this),
-			refreshModelCatalog: this.refreshModelCatalog.bind(this),
-			listConversations: this.#conversations.listConversations,
-			waitingApprovals: this.#waitingApprovals.bind(this),
-			configuredModels: this.configuredModels.bind(this),
-			pickedApprovalMode: this.#pickedApprovalMode.bind(this),
-			onlyOpenableBy: this.#onlyOpenableBy.bind(this),
-			deciding: this.#deciding,
-			turn: this.#turn.bind(this),
-		});
-		this.#policy = createWorkspaceTurnPolicy({
-			env,
-			turnPolicies: this.#turnPolicies,
-			store: this.#store,
-			control: this.#control.bind(this),
-			ctx,
-			bindScope: this.bindScope.bind(this),
-			conversationRow: this.#conversations.conversationRow,
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			turn: this.#turn.bind(this),
-			events: this.#events,
-			diagnostics: this.#diagnostics.bind(this),
-			guestProfiles: this.#guestProfiles,
-			sendTurn: this.sendTurn.bind(this),
-		});
-		this.#turnModels = createWorkspaceTurnModels({
-			events: this.#events,
-			ctx,
-			turn: this.#turn.bind(this),
-			env,
-			configuredModels: this.configuredModels.bind(this),
-			backgroundModelRoute: this.backgroundModelRoute.bind(this),
-			backgroundModel: this.backgroundModel.bind(this),
-			runnerTurnPort: this.runnerTurnPort.bind(this),
-		});
-		this.#turnRecords = createWorkspaceTurnRecords({
-			store: this.#store,
-			events: this.#events,
-			ctx,
-			turn: this.#turn.bind(this),
-		});
-		this.#turnExecution = createWorkspaceTurnExecution({
-			store: this.#store,
-			events: this.#events,
-			running: this.#running,
-			diagnostics: this.#diagnostics.bind(this),
-			ctx,
-			turn: this.#turn.bind(this),
-			env,
-			models: this.#turnModels,
-			records: this.#turnRecords,
-			modelFor: this.modelFor.bind(this),
-			plan: this.#plan.bind(this),
-			sandbox: this.#sandbox,
+			listConversationTurnIds: this.listConversationTurnIds.bind(this),
+			transferOutput: this.transferOutput.bind(this),
 			startCodeRun: this.startCodeRun.bind(this),
 			endCodeRun: this.endCodeRun.bind(this),
-			codeTimeoutMs: this.codeTimeoutMs.bind(this),
 			takeQueuedMessages: this.takeQueuedMessages.bind(this),
-			approvals: this.#approvals,
-			showOpenAppDrafts: this.#dataPorts.showOpenAppDrafts,
-			nameConversation: this.#conversations.nameConversation,
-			learnFromTurn: this.#learnFromTurn.bind(this),
-			queueRunReportRetry: this.#runReports.queueRunReportRetry,
-			forgetBrowserView: this.#forgetBrowserView.bind(this),
-			stagedReceipts: this.#stagedReceipts,
-			codeRuns: this.#codeRuns,
-			forgetTurnConnections: this.#dataPorts.forgetTurnConnections,
-			viewsShown: this.#viewsShown,
-			toolImagesShown: this.#toolImagesShown,
-			turnPolicies: this.#turnPolicies,
-			waiters: this.#waiters,
-			startHandOff: this.#startHandOff.bind(this),
-			queue: this.#queue,
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			hasPendingWorkReports: this.#conversationWork.hasPendingWorkReports,
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-		});
-		this.#turnPlanning = createWorkspacePlan({
-			env,
-			ctx,
-			guestTurn: this.#guestTurn.bind(this),
-			events: this.#events,
-			diagnostics: this.#diagnostics.bind(this),
-			store: this.#store,
-			turn: this.#turn.bind(this),
-			dataPort: this.#dataPorts.dataPort,
-			staged: this.#staged,
-			modelCatalogEntries: this.#turnModels.modelCatalogEntries,
-			takeGuestProfile: this.#takeGuestProfile.bind(this),
-			guestProfile: this.#guestProfile.bind(this),
-			guestCatalog: this.#guestCatalog.bind(this),
-			memory: this.#memory,
-			turnPolicy: this.#turnPolicy.bind(this),
-		});
-		this.#turnIntake = createWorkspaceTurnIntake({
-			...workspace,
-			events: this.#events,
-			queue: this.#queue,
-			chatSchedules: this.#chatSchedules,
-			conversations: this.#conversations,
-			guestProfiles: this.#guestProfiles,
-			running: this.#running,
-			keepaliveMs: KEEPALIVE_MS,
-			turn: this.#turn.bind(this),
-			runningTurnIn: this.#runningTurnIn.bind(this),
-			defaultAnswerer: this.#policy.defaultAnswerer,
-			defaultTediProfile: this.#policy.defaultTediProfile,
-			privateTo: this.#policy.privateTo,
+			subscribeConversationToWork: this.subscribeConversationToWork.bind(this),
+			pushActivity: this.pushActivity.bind(this),
+			projectUsage: this.projectUsage.bind(this),
+			projectEvent: this.projectEvent.bind(this),
+			projectAction: this.projectAction.bind(this),
+			projectOutput: this.projectOutput.bind(this),
 			refreshModelCatalog: this.refreshModelCatalog.bind(this),
 			configuredModels: this.configuredModels.bind(this),
 			personChatModelRef: this.personChatModelRef.bind(this),
-			localChatModels: this.#localChatModels.bind(this),
-			dataPort: this.#dataPorts.dataPort,
-			continuationPrompt: this.#turnPlanning.continuationPrompt,
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			execute: this.#execute.bind(this),
+			webFetch: this.webFetch.bind(this),
+			accountService: this.accountService.bind(this),
+			machineService: this.machineService.bind(this),
+			personService: this.personService.bind(this),
+			chatDestinationService: this.chatDestinationService.bind(this),
+			workspaceFileAction: this.workspaceFileAction.bind(this),
+			publishAppDraft: this.publishAppDraft.bind(this),
+			discardAppDraft: this.discardAppDraft.bind(this),
+			listAppOperations: this.listAppOperations.bind(this),
+			runAppOperation: this.runAppOperation.bind(this),
+			modelFor: this.modelFor.bind(this),
+			titleModelFor: this.titleModelFor.bind(this),
+			backgroundModelRoute: this.backgroundModelRoute.bind(this),
+			backgroundModel: this.backgroundModel.bind(this),
+			runnerTurnPort: this.runnerTurnPort.bind(this),
+			codeTimeoutMs: this.codeTimeoutMs.bind(this),
 		});
-		this.#alarm = createWorkspaceAlarm({
-			...workspace,
-			events: this.#events,
-			running: this.#running,
-			codeRuns: this.#codeRuns,
-			turnPolicies: this.#turnPolicies,
-			waiters: this.#waiters,
-			activity: this.#activity,
-			activityRecords: this.#activityRecords,
-			chatSchedules: this.#chatSchedules,
-			conversationWork: this.#conversationWork,
-			ledger: this.#ledger,
-			projection: this.#projection,
-			queue: this.#queue,
-			runReports: this.#runReports,
-			transfers: this.#transfers,
-			keepaliveMs: KEEPALIVE_MS,
-			diagnostics: this.#diagnostics.bind(this),
-			forgetBrowserView: this.#forgetBrowserView.bind(this),
-			forgetTurnConnections: this.#dataPorts.forgetTurnConnections,
-			showOpenAppDrafts: this.#dataPorts.showOpenAppDrafts,
-			scheduleAlarm: this.#scheduleAlarm.bind(this),
-			turn: this.#turn.bind(this),
-		});
-		const scope = this.#store.get<WorkspaceScope>("activity-scope");
-		let interrupted = 0;
-		for (const row of this.#store.exec<TurnRow>(
-			"SELECT * FROM turns WHERE status = 'running'",
-		)) {
-			interrupted += 1;
-			if (!scope || !this.#resumeInterruptedTurn(scope, row))
-				this.#alarm.stopTurn(row, "interrupted", "failed");
-		}
-		// Repeated wakes with sockets attached and no line after them mean the
-		// object is being reset rather than hibernated.
-		workspaceLog.info("Workspace object woke", {
-			event: "workspace.woke",
-			...this.#diagnostics(() => ({ latestSeq: this.#events.latestSeq() })),
-			interrupted,
-		});
-	}
-
-	#resumeInterruptedTurn(scope: WorkspaceScope, row: TurnRow): boolean {
-		return this.#turnExecution.resumeInterruptedTurn(scope, row);
+		this.#svc.wake();
 	}
 
 	/** Internal schema metadata only; no tenant data or scope binding. */
 	readOwnSchemaVersion() {
 		return {
 			objectId: this.ctx.id.toString(),
-			...readWorkspaceSchemaVersion(this.#store),
+			...readWorkspaceSchemaVersion(this.#svc.store),
 		};
 	}
 
-	/** Counts for a diagnostic line; never chat or file content. */
-	#diagnostics(more?: () => Partial<WorkspaceLogFields>) {
-		const objectId = this.ctx.id.toString();
-		try {
-			const turns: Record<string, number> = {};
-			for (const row of this.#store.exec<{ status: string; total: number }>(
-				"SELECT status, COUNT(*) AS total FROM turns GROUP BY status",
-			))
-				turns[row.status] = row.total;
-			return {
-				objectId,
-				workspaceId:
-					this.#store.get<WorkspaceScope>("activity-scope")?.workspaceId,
-				sockets: this.ctx.getWebSockets().length,
-				turns,
-				...more?.(),
-			};
-		} catch {
-			// A line about a failure must not fail on the same storage.
-			return { objectId };
-		}
-	}
-
 	// ------------------------------------------------------------------ RPC
-
-	/** Set when the store's workspace directory was initialized; it then owns its files. */
-	#ownsOutputs(): boolean {
-		return this.#store.get("output-authority") === "object";
-	}
 
 	/**
 	 * Local demo only: seed files and fill in missing resource bindings.
 	 * A restart keeps edits made in the demo.
 	 */
-	async seedLocalDemo(
+	seedLocalDemo(
 		scope: WorkspaceScope,
 		tables: Record<string, TenantStoreImportRow[]>,
 	): Promise<{ seeded: boolean }> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			if (this.env.ENVIRONMENT !== "development")
-				throw new Error("Demo seeding runs only in local development");
-			this.bindScope(scope);
-			const seeded = !this.#ownsOutputs();
-			await this.#initializeOutputs(scope);
-			const outputIds = (tables.os_outputs ?? []).map((row) => String(row.id));
-			await this.#projection.writeOutputs(async () => {
-				if (seeded) {
-					this.ctx.storage.transactionSync(() => {
-						for (const [table, rows] of Object.entries(tables))
-							this.importRowsSync(scope, {
-								batchId: `local-demo:${table}`,
-								table,
-								rows,
-							});
-					});
-					for (const outputId of outputIds)
-						await this.#projection.markOutputPending(scope, outputId);
-				}
-
-				const owner = this.db as TenantStoreDb;
-				const core = coreQueryDb(this.env);
-				for (const outputId of outputIds) {
-					const output = await executeOutputQuery(owner, scope, {
-						op: "get",
-						outputId,
-					});
-					if (output?.status !== "active") continue;
-					// Keep the D1 seed's resource identity and slot in the store
-					// that editor attachment reads.
-					const resource = await findOsWorkspaceTenantResource(core, {
-						...scope,
-						providerId: "tedix",
-						resourceType: "output",
-						providerResourceId: outputId,
-					});
-					if (resource) await ensureOsWorkspaceResource(owner, resource);
-				}
-			});
-			if (seeded)
-				await this.#projection.serializePublish(() =>
-					this.#projection.flushOutputProjections(outputIds),
-				);
-			return { seeded };
-		});
+		return this.#svc.outputAdmin.seedLocalDemo(scope, tables);
 	}
 
-	async rehearseStorageRecovery(
+	rehearseStorageRecovery(
 		scope: WorkspaceScope,
 		phase: WorkspaceRecoveryDrillPhase,
 		agentId: string,
 		drillId: string,
 	) {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			const { runWorkspaceRecoveryDrill, workspaceRecoveryScope } =
-				await import("./workspace-recovery-drill");
-			const fixture = await workspaceRecoveryScope(
-				scope.organizationId,
-				agentId,
-				drillId,
-			);
-			if (scope.workspaceId !== fixture.workspaceId) {
-				throw new Error("Recovery drill requires a reserved fixture");
-			}
-			this.bindScope(scope);
-			return runWorkspaceRecoveryDrill({
-				ctx: this.ctx,
-				db: this.db as TenantStoreDb,
-				env: this.env,
-				scope,
-				phase,
-				agentId,
-				copyExecution: (id, output) =>
-					this.copyGadgetExecutionOutput(scope, id, output),
-				readExecution: (id, sha256) =>
-					this.readGadgetExecutionOutput(scope, id, sha256),
-				readChangeHints: (target, after) => {
-					this.bindScope(target);
-					return this.#events.changeHints(after);
-				},
-				replayChangeHints: (expectedHead, hints) =>
-					this.#events.replayChangeHints(expectedHead, hints),
-				pilotExecutionReceipt: (phase, gadgetId, executionId) =>
-					this.#projection.writeOutputs(() =>
-						checkGadgetExecutionReceiptPilot({
-							storage: this.ctx.storage,
-							db: coreQueryDb(this.env),
-							bucket: this.env.R2_BUCKET,
-							scope,
-							phase,
-							gadgetId,
-							executionId,
-							environment: this.env.ENVIRONMENT,
-						}),
-					),
-				pilotGadgetState: (phase, gadgetId) =>
-					this.#projection.writeOutputs(() =>
-						checkGadgetStatePilot({
-							storage: this.ctx.storage,
-							scope,
-							phase,
-							gadgetId,
-						}),
-					),
-				restart: () => this.ctx.abort(),
-			});
-		});
+		return this.#svc.outputAdmin.rehearseStorageRecovery(
+			scope,
+			phase,
+			agentId,
+			drillId,
+		);
 	}
 
-	async copyGadgetExecutionOutput(
+	copyGadgetExecutionOutput(
 		scope: WorkspaceScope,
 		executionId: string,
 		output: string,
 	) {
-		this.bindScope(scope);
-		const { sha256, bytes } = await copyGadgetExecutionBody(
-			this.env.R2_BUCKET,
+		return this.#svc.outputAdmin.copyGadgetExecutionOutput(
 			scope,
 			executionId,
 			output,
 		);
-		this.#store.put(
-			`gadget-execution-output:${executionId}:${sha256}`,
-			gadgetExecutionOutputKey(scope, executionId, sha256),
-		);
-		return {
-			executionId,
-			sha256,
-			bytes,
-		};
 	}
 
-	async readGadgetExecutionOutput(
+	readGadgetExecutionOutput(
 		scope: WorkspaceScope,
 		executionId: string,
 		sha256: string,
 	) {
-		this.bindScope(scope);
-		return readGadgetExecutionBody(
-			this.env.R2_BUCKET,
+		return this.#svc.outputAdmin.readGadgetExecutionOutput(
 			scope,
 			executionId,
 			sha256,
 		);
 	}
 
-	async #initializeOutputs(scope: WorkspaceScope): Promise<void> {
-		if (this.#ownsOutputs()) return;
-		await this.#projection.serializeOutput(async () => {
-			if (this.#ownsOutputs()) return;
-			const workspace = await getOsWorkspace(coreQueryDb(this.env), scope);
-			if (!workspace) throw new Error("Workspace directory is missing");
-			this.ctx.storage.transactionSync(() => {
-				initializeWorkspaceDirectory(this.db as TenantStoreDb, workspace);
-				this.#store.put("output-authority", "object");
-			});
-		});
-	}
-
-	async workspaceSkillCollaboration<K extends SkillCollaborationOperation>(
+	workspaceSkillCollaboration<K extends SkillCollaborationOperation>(
 		scope: WorkspaceScope,
 		query: SkillCollaborationQuery<K>,
 	): Promise<SkillCollaborationResult<K>> {
-		return withWorkspaceCoreStore<SkillCollaborationResult<K>>(
-			this.env,
-			this.ctx,
-			async () => {
-				this.bindScope(scope);
-				await this.#initializeOutputs(scope);
-				return this.#projection.writeOutputs(async () => {
-					const owner = this.db as TenantStoreDb;
-					const source = coreQueryDb(this.env);
-					const operation = query as SkillCollaborationQuery;
-					if (
-						operation.operation === "setShareGrants" &&
-						operation.grants.length
-					) {
-						const link = await getScopedOsShareLink(source, operation.params);
-						if (
-							!link ||
-							link.revokedAt ||
-							link.disabledAt ||
-							link.resourceType !== "gadget" ||
-							link.resourceId !== operation.params.gadgetId ||
-							link.role !== "use" ||
-							link.access !== "anyone_with_link" ||
-							link.policyMaxRole === "viewer" ||
-							(link.expiresAt && Date.parse(link.expiresAt) <= Date.now())
-						)
-							throw new Error(
-								"Share link is no longer eligible for skill reads",
-							);
-					}
-					const authorityKey = "workspace-skill-collaboration-owner";
-					if (this.#store.get(authorityKey))
-						return executeWorkspaceSkillCollaboration<K>(owner, scope, query);
-
-					if (
-						this.env.WORKSPACE_SKILL_COLLABORATION_PILOT !==
-						`${scope.organizationId}/${scope.workspaceId}`
-					)
-						return executeWorkspaceSkillCollaboration<K>(source, scope, query);
-
-					const snapshot = await readWorkspaceSkillCollaborationSource(
-						source,
-						scope,
-					);
-					this.ctx.storage.transactionSync(() => {
-						importWorkspaceSkillCollaboration(owner, snapshot);
-						this.#store.put(authorityKey, true);
-					});
-					return executeWorkspaceSkillCollaboration<K>(owner, scope, query);
-				});
-			},
-		);
+		return this.#svc.outputAdmin.workspaceSkillCollaboration(scope, query);
 	}
 
 	outputQuery<K extends OutputQuery["op"]>(
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,
 	): Promise<OutputQueryResult<K>> {
-		return this.#outputQuery.outputQuery(scope, query);
+		return this.#svc.outputQuery.outputQuery(scope, query);
 	}
 
 	/**
@@ -1070,46 +223,33 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 * verified and hydrated beside the object, so the app host does not relay
 	 * the same composition through the API. Read-only; the caller authorizes.
 	 */
-	async readCurrentWorkspaceOutput(
+	readCurrentWorkspaceOutput(
 		scope: WorkspaceScope,
 		outputId: string,
 	): Promise<WorkspaceCurrentOutput | undefined> {
-		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
-			this.bindScope(scope);
-			await this.#initializeOutputs(scope);
-			return readCurrentWorkspaceOutput(
-				{
-					tenant: this.db as TenantStoreDb,
-					bucket: this.env.R2_BUCKET,
-					rebody: (input) =>
-						this.outputQuery(scope, { op: "rebody", ...input }),
-				},
-				scope,
-				outputId,
-			);
-		});
+		return this.#svc.outputAdmin.readCurrentWorkspaceOutput(scope, outputId);
 	}
 
 	prepareDocumentTransfer(
 		scope: WorkspaceScope,
 		transfer: DocumentTransfer,
 	): Promise<DocumentTransferPackage> {
-		return this.#transfers.prepareDocumentTransfer(scope, transfer);
+		return this.#svc.transfers.prepareDocumentTransfer(scope, transfer);
 	}
 
 	importDocumentTransfer(
 		scope: WorkspaceScope,
 		payload: DocumentTransferPackage,
 	) {
-		return this.#transfers.importDocumentTransfer(scope, payload);
+		return this.#svc.transfers.importDocumentTransfer(scope, payload);
 	}
 
 	confirmDocumentTransfer(scope: WorkspaceScope, transfer: DocumentTransfer) {
-		return this.#transfers.confirmDocumentTransfer(scope, transfer);
+		return this.#svc.transfers.confirmDocumentTransfer(scope, transfer);
 	}
 
 	removeDocumentTransfer(scope: WorkspaceScope, transfer: DocumentTransfer) {
-		return this.#transfers.removeDocumentTransfer(scope, transfer);
+		return this.#svc.transfers.removeDocumentTransfer(scope, transfer);
 	}
 
 	transferOutput(
@@ -1117,7 +257,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		outputId: string,
 		targetWorkspaceId: string,
 	): Promise<OutputTransferResult> {
-		return this.#transfers.transferOutput(scope, outputId, targetWorkspaceId);
+		return this.#svc.transfers.transferOutput(
+			scope,
+			outputId,
+			targetWorkspaceId,
+		);
 	}
 
 	completeOutputTransfer(
@@ -1125,7 +269,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		outputId: string,
 		transferId: string,
 	) {
-		return this.#transfers.completeOutputTransfer(scope, outputId, transferId);
+		return this.#svc.transfers.completeOutputTransfer(
+			scope,
+			outputId,
+			transferId,
+		);
 	}
 
 	/**
@@ -1144,7 +292,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		seq: number;
 		queued?: true;
 	}> {
-		return this.#turnIntake.sendTurn(scope, input, displayText);
+		return this.#svc.turnIntake.sendTurn(scope, input, displayText);
 	}
 
 	async cancelTurn(
@@ -1152,14 +300,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		turnId: string,
 		replyThroughSeq?: number,
 	): Promise<boolean> {
-		return this.#alarm.cancelTurn(scope, turnId, replyThroughSeq);
+		return this.#svc.alarm.cancelTurn(scope, turnId, replyThroughSeq);
 	}
 
 	/** Called by the Work change signal object for an exact, registered link. */
 	deliverConversationWorkChanges(
 		link: ConversationWorkLink,
 	): Promise<"linked" | "more" | "gone"> {
-		return this.#conversationWork.deliverConversationWorkChanges(link);
+		return this.#svc.conversationWork.deliverConversationWorkChanges(link);
 	}
 
 	protected async subscribeConversationToWork(
@@ -1176,7 +324,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		report: AgentRunReport,
 	): Promise<{ turnId: string } | null> {
-		return this.#runReports.reportAgentRun(scope, report);
+		return this.#svc.runReports.reportAgentRun(scope, report);
 	}
 
 	/** Live replay: events after a cursor, one conversation or the whole object. */
@@ -1188,7 +336,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			limit?: number;
 		} = {},
 	): WireEvent[] {
-		return this.#turnReads.readEvents(scope, input);
+		return this.#svc.turnReads.readEvents(scope, input);
 	}
 
 	/** History paging for one conversation: the newest events before a cursor. */
@@ -1197,34 +345,34 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		conversationId: string,
 		input: { before?: number | null; limit?: number } = {},
 	): WireEvent[] {
-		return this.#turnReads.readLedger(scope, conversationId, input);
+		return this.#svc.turnReads.readLedger(scope, conversationId, input);
 	}
 
 	listConversations(scope: WorkspaceScope): ConversationSummary[] {
 		this.bindScope(scope);
-		return this.#conversations.listConversations(
-			this.#events.usageByConversation(),
+		return this.#svc.conversations.listConversations(
+			this.#svc.events.usageByConversation(),
 		);
 	}
 
 	listPersonSchedules(scope: WorkspaceScope, userId: string) {
-		return this.#chatSchedules.listPersonSchedules(scope, userId);
+		return this.#svc.chatSchedules.listPersonSchedules(scope, userId);
 	}
 
 	cancelPersonSchedule(scope: WorkspaceScope, userId: string, id: string) {
-		return this.#chatSchedules.cancelPersonSchedule(scope, userId, id);
+		return this.#svc.chatSchedules.cancelPersonSchedule(scope, userId, id);
 	}
 
 	syncFeedOwnerStore(
 		scope: WorkspaceScope,
 	): Promise<FeedOwnerReadout | "disabled"> {
-		return this.#ownerStorePilots.syncFeedOwnerStore(scope);
+		return this.#svc.ownerStorePilots.syncFeedOwnerStore(scope);
 	}
 
 	syncCalendarOwnerStore(
 		scope: WorkspaceScope,
 	): Promise<CalendarOwnerReadout | "disabled"> {
-		return this.#ownerStorePilots.syncCalendarOwnerStore(scope);
+		return this.#svc.ownerStorePilots.syncCalendarOwnerStore(scope);
 	}
 
 	readKernelConversationProjection(
@@ -1236,7 +384,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			includePolicy?: boolean;
 		},
 	): Promise<ConversationProjection | "disabled" | null> {
-		return this.#ownerStorePilots.readKernelConversationProjection(
+		return this.#svc.ownerStorePilots.readKernelConversationProjection(
 			scope,
 			input,
 		);
@@ -1248,40 +396,45 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		key: string,
 		rows: PersonalHomeRows[Kind],
 	): PersonalHomeRows[Kind] {
-		return this.#personChats.refreshPersonalHomePage(owner, kind, key, rows);
+		return this.#svc.personChats.refreshPersonalHomePage(
+			owner,
+			kind,
+			key,
+			rows,
+		);
 	}
 
 	recordPersonChats(
 		owner: PersonChatsOwner,
 		snapshot: PersonChatsSnapshot,
 	): boolean {
-		return this.#personChats.recordPersonChats(owner, snapshot);
+		return this.#svc.personChats.recordPersonChats(owner, snapshot);
 	}
 
 	listPersonChats(owner: PersonChatsOwner, limit = 100): PersonChat[] {
-		return this.#personChats.listPersonChats(owner, limit);
+		return this.#svc.personChats.listPersonChats(owner, limit);
 	}
 
 	forgetPersonChatWorkspace(owner: PersonChatsOwner, workspaceId: string) {
-		return this.#personChats.forgetPersonChatWorkspace(owner, workspaceId);
+		return this.#svc.personChats.forgetPersonChatWorkspace(owner, workspaceId);
 	}
 
 	personChatSequence(owner: PersonChatsOwner, workspaceId: string): number {
-		return this.#personChats.personChatSequence(owner, workspaceId);
+		return this.#svc.personChats.personChatSequence(owner, workspaceId);
 	}
 
 	rebuildPersonChats(
 		scope: WorkspaceScope,
 		previousUserIds: string[] = [],
 	): Promise<void> {
-		return this.#personChats.rebuildPersonChats(scope, previousUserIds);
+		return this.#svc.personChats.rebuildPersonChats(scope, previousUserIds);
 	}
 
 	conversationRedirect(
 		scope: WorkspaceScope,
 		id: string,
 	): ConversationAddress | null {
-		return this.#moves.conversationRedirect(scope, id);
+		return this.#svc.moves.conversationRedirect(scope, id);
 	}
 
 	moveConversation(
@@ -1289,7 +442,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		id: string,
 		targetWorkspaceId: string,
 	): Promise<ConversationMoveResult> {
-		return this.#moves.moveConversation(scope, id, targetWorkspaceId);
+		return this.#svc.moves.moveConversation(scope, id, targetWorkspaceId);
 	}
 
 	conversationImportCursor(
@@ -1297,7 +450,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		transfer: ConversationTransfer,
 		table: ConversationTransferTable,
 	): number {
-		return this.#moves.conversationImportCursor(scope, transfer, table);
+		return this.#svc.moves.conversationImportCursor(scope, transfer, table);
 	}
 
 	importConversationPage(
@@ -1307,7 +460,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		after: number,
 		rows: ConversationTransferRow[],
 	): number {
-		return this.#moves.importConversationPage(
+		return this.#svc.moves.importConversationPage(
 			scope,
 			transfer,
 			table,
@@ -1322,7 +475,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		metadata: ConversationMetadata,
 		compaction?: string,
 	): void {
-		return this.#moves.finishConversationImport(
+		return this.#svc.moves.finishConversationImport(
 			scope,
 			transfer,
 			metadata,
@@ -1331,15 +484,18 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	hasConversation(scope: WorkspaceScope, conversationId: string): boolean {
-		return this.#conversations.hasConversation(scope, conversationId);
+		return this.#svc.conversations.hasConversation(scope, conversationId);
 	}
 
 	listConversationTurnIds(scope: WorkspaceScope, conversationId: string) {
-		return this.#conversations.listConversationTurnIds(scope, conversationId);
+		return this.#svc.conversations.listConversationTurnIds(
+			scope,
+			conversationId,
+		);
 	}
 
 	readTurn(scope: WorkspaceScope, turnId: string) {
-		return this.#turnReads.readTurn(scope, turnId);
+		return this.#svc.turnReads.readTurn(scope, turnId);
 	}
 
 	async agentBrowserChat(
@@ -1347,32 +503,32 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		sessionId: string,
 		operation: AgentBrowserChatOperation,
 	): ReturnType<AgentBrowserChatRuntime["agentBrowserChat"]> {
-		return this.#turnReads.agentBrowserChat(scope, sessionId, operation);
+		return this.#svc.turnReads.agentBrowserChat(scope, sessionId, operation);
 	}
 
 	/** Resolve when the turn is no longer running, or after `timeoutMs`. */
 	async awaitTurn(scope: WorkspaceScope, turnId: string, timeoutMs: number) {
-		return this.#turnReads.awaitTurn(scope, turnId, timeoutMs);
+		return this.#svc.turnReads.awaitTurn(scope, turnId, timeoutMs);
 	}
 
 	exportChangeRecords(
 		scope: WorkspaceScope,
 		query: OsWorkspaceChangeRecordsQuery,
 	): Promise<OsWorkspaceChangeRecordsExport> {
-		return this.#activity.exportChangeRecords(scope, query);
+		return this.#svc.activity.exportChangeRecords(scope, query);
 	}
 
 	/** The workspace's memory as a portable bundle; the api checks who may export. */
 	exportMemory(scope: WorkspaceScope) {
 		this.bindScope(scope);
-		return exportMemoryBundle(this.#memory);
+		return exportMemoryBundle(this.#svc.memory);
 	}
 
 	readChangeRecords(
 		scope: WorkspaceScope,
 		query: ChangeRecordQuery = {},
 	): Promise<ChangeRecord[]> {
-		return this.#activity.readChangeRecords(scope, query);
+		return this.#svc.activity.readChangeRecords(scope, query);
 	}
 
 	/** The inverse of a successful chat file action, in this workspace only. */
@@ -1381,7 +537,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		approvalId: string,
 	): WorkspaceFileUndo | undefined {
 		this.bindScope(scope);
-		return this.#store.get<WorkspaceFileUndo>(`file-action-undo:${approvalId}`);
+		return this.#svc.store.get<WorkspaceFileUndo>(
+			`file-action-undo:${approvalId}`,
+		);
 	}
 
 	readMessages(
@@ -1390,7 +548,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		limit = 200,
 	): Message[] {
 		this.bindScope(scope);
-		return this.#history(conversationId, limit);
+		return this.#svc.turnPlanning.history(conversationId, limit);
 	}
 
 	decideApproval(
@@ -1404,7 +562,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			likeThis?: boolean;
 		},
 	): Promise<ApprovalResult> {
-		return this.#approvals.decideApproval(scope, input);
+		return this.#svc.approvals.decideApproval(scope, input);
 	}
 
 	decideApprovals(
@@ -1417,36 +575,29 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			alwaysAllow?: true;
 		},
 	): Promise<ApprovalResult[]> {
-		return this.#approvals.decideApprovals(scope, input);
-	}
-
-	#runningTurnIn(conversationId: string): TurnRow | undefined {
-		return this.#store.exec<TurnRow>(
-			"SELECT * FROM turns WHERE conversation_id = ? AND status = 'running' LIMIT 1",
-			conversationId,
-		)[0];
+		return this.#svc.approvals.decideApprovals(scope, input);
 	}
 
 	takeQueuedMessages(scope: WorkspaceScope, turnId: string): AddedMessage[] {
-		return this.#queue.takeQueuedMessages(scope, turnId);
+		return this.#svc.queue.takeQueuedMessages(scope, turnId);
 	}
 
 	renameConversation(
 		scope: WorkspaceScope,
 		input: { conversationId: string; title: string },
 	): void {
-		this.#conversations.renameConversation(scope, input);
+		this.#svc.conversations.renameConversation(scope, input);
 	}
 
 	archiveConversation(
 		scope: WorkspaceScope,
 		input: { conversationId: string; archived: boolean },
 	): void {
-		this.#conversations.archiveConversation(scope, input);
+		this.#svc.conversations.archiveConversation(scope, input);
 	}
 
 	deleteConversation(scope: WorkspaceScope, conversationId: string): void {
-		this.#conversations.deleteConversation(scope, conversationId);
+		this.#svc.conversations.deleteConversation(scope, conversationId);
 	}
 
 	callBinding(
@@ -1459,7 +610,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			args: unknown[];
 		},
 	): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
-		return this.#stagedCalls.callBinding(scope, input);
+		return this.#svc.stagedCalls.callBinding(scope, input);
 	}
 
 	/** Facet callback: messages a turn running elsewhere has finished. */
@@ -1471,7 +622,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.bindScope(scope);
 		const turn = this.#turn(turnId);
 		if (!turn || turn.status !== "running") return;
-		this.#saveProgress(turn.conversation_id, turnId, progress);
+		this.#svc.turnRecords.saveProgress(turn.conversation_id, turnId, progress);
 	}
 
 	/**
@@ -1489,12 +640,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		if (turn && isAgentBrowserTurn(turn.actor_kind, turn.actor_id))
 			throw new Error("This test chat can only write a reply.");
 		// A run's report carries the run's own words: it may not act on them.
-		if (this.#runReports.reportsRun(turnId))
+		if (this.#svc.runReports.reportsRun(turnId))
 			throw new Error(
 				"This reply only reports on the run: it cannot run code. Write the report.",
 			);
 		if (turn?.status === "running")
-			this.#codeRuns.set(turnId, {
+			this.#svc.codeRuns.set(turnId, {
 				id: runId,
 				supportsImages,
 				files: [],
@@ -1509,9 +660,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		runId: string,
 	): Promise<CodeRunEffects | undefined> {
 		this.bindScope(scope);
-		const run = this.#codeRuns.get(turnId);
+		const run = this.#svc.codeRuns.get(turnId);
 		if (run?.id !== runId) return;
-		this.#codeRuns.delete(turnId);
+		this.#svc.codeRuns.delete(turnId);
 		return {
 			files: await Promise.all(run.files.map((read) => read())),
 			imageAttachments: run.imageAttachments,
@@ -1527,15 +678,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.bindScope(scope);
 		const turn = this.#turn(turnId);
 		if (!turn) return;
-		this.#emitLoopEvent(turn.conversation_id, turnId, event);
+		this.#svc.turnRecords.emitLoopEvent(turn.conversation_id, turnId, event);
 	}
 
 	override async fetch(request: Request): Promise<Response> {
-		return this.#socket.fetch(request);
+		return this.#svc.socket.fetch(request);
 	}
 
 	override webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
-		return this.#socket.webSocketMessage(ws, message);
+		return this.#svc.socket.webSocketMessage(ws, message);
 	}
 
 	override webSocketClose(
@@ -1544,160 +695,63 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		_reason: string,
 		wasClean: boolean,
 	) {
-		return this.#socket.webSocketClose(ws, code, _reason, wasClean);
+		return this.#svc.socket.webSocketClose(ws, code, _reason, wasClean);
 	}
 
 	override webSocketError(_ws: WebSocket, error: unknown) {
-		return this.#socket.webSocketError(_ws, error);
+		return this.#svc.socket.webSocketError(_ws, error);
 	}
 
 	override async alarm(alarmInfo?: AlarmInvocationInfo) {
-		return this.#alarm.alarm(alarmInfo);
-	}
-
-	// ------------------------------------------------------------- internals
-
-	async #scheduleAlarm(due: number) {
-		await this.ctx.storage.transaction(async (storage) => {
-			const alarm = await storage.getAlarm();
-			if (alarm === null || alarm > due) await storage.setAlarm(due);
-		});
+		return this.#svc.alarm.alarm(alarmInfo);
 	}
 
 	protected pushActivity(scope: WorkspaceScope) {
-		return this.#activity.pushActivity(scope);
+		return this.#svc.activity.pushActivity(scope);
 	}
 
 	protected projectUsage(
 		scope: WorkspaceScope,
 		counts: WorkspaceUsage,
 	): Promise<void> {
-		return this.#activity.projectUsage(scope, counts);
+		return this.#svc.activity.projectUsage(scope, counts);
 	}
 
 	protected projectEvent(event: WorkspaceChangeInput): Promise<void> {
-		return this.#activity.projectEvent(event);
+		return this.#svc.activity.projectEvent(event);
 	}
 
 	protected projectAction(
 		scope: WorkspaceScope,
 		record: ChangeRecord,
 	): Promise<void> {
-		return this.#activity.projectAction(scope, record);
+		return this.#svc.activity.projectAction(scope, record);
 	}
 
 	replayActivity(scope: WorkspaceScope, input: ActivityPageInput = {}) {
-		return this.#activity.replayActivity(scope, input);
+		return this.#svc.activity.replayActivity(scope, input);
 	}
 
 	reconcileActivity(scope: WorkspaceScope, input: ActivityPageInput = {}) {
-		return this.#activity.reconcileActivity(scope, input);
+		return this.#svc.activity.reconcileActivity(scope, input);
 	}
 
 	refreshOutputProjection(
 		scope: WorkspaceScope,
 		outputId: string,
 	): Promise<void> {
-		return this.#projection.refreshOutputProjection(scope, outputId);
+		return this.#svc.projection.refreshOutputProjection(scope, outputId);
 	}
 
 	protected projectOutput(scope: WorkspaceScope, outputId: string) {
-		return this.#projection.projectOutput(scope, outputId);
-	}
-
-	#control(ws: WebSocket, frame: WireControlFrame) {
-		return this.#socket.control(ws, frame);
-	}
-
-	#forgetBrowserView(conversationId: string, turnId: string) {
-		return this.#socket.forgetBrowserView(conversationId, turnId);
-	}
-
-	#browserSocketSession(
-		ws: WebSocket,
-		senderId: string,
-		conversationId: string,
-	) {
-		return this.#socket.browserSocketSession(ws, senderId, conversationId);
-	}
-
-	#browserViewer(
-		scope: WorkspaceScope,
-		senderId: string,
-		turnId: string,
-		conversationId: string,
-		approvalRequestId?: string,
-	): GuestBrowserViewer {
-		return this.#socket.browserViewer(
-			scope,
-			senderId,
-			turnId,
-			conversationId,
-			approvalRequestId,
-		);
-	}
-
-	#push(event: WireEvent) {
-		return this.#socket.push(event);
+		return this.#svc.projection.projectOutput(scope, outputId);
 	}
 
 	#turn(turnId: string): TurnRow | undefined {
-		return this.#store.exec<TurnRow>(
+		return this.#svc.store.exec<TurnRow>(
 			"SELECT * FROM turns WHERE turn_id = ?",
 			turnId,
 		)[0];
-	}
-
-	#history(conversationId: string, limit: number): Message[] {
-		return this.#turnPlanning.history(conversationId, limit);
-	}
-
-	async #followFile(
-		turnId: string,
-		conversationId: string,
-		machine: string,
-		read: (active: () => boolean) => Promise<string>,
-	): Promise<string> {
-		const stepId = crypto.randomUUID();
-		const startedAt = Date.now();
-
-		this.#events.append(conversationId, {
-			type: "step.started",
-			turnId,
-			stepId,
-			tool: "machine.read",
-			kind: "read",
-			label: `Waiting for ${machine} to return the file. Check the computer for a folder access request.`,
-		});
-		try {
-			const result = await read(
-				() => this.#running.get(turnId)?.signal.aborted === false,
-			);
-			this.#events.append(conversationId, {
-				type: "step.finished",
-				turnId,
-				stepId,
-				status: "ok",
-				durationMs: Date.now() - startedAt,
-				result: boundedEventText(result, EVENT_INPUT_CHARS),
-			});
-			return result;
-		} catch (error) {
-			const message = callFailureText(error);
-			this.#events.append(conversationId, {
-				type: "step.finished",
-				turnId,
-				stepId,
-				status: "error",
-				durationMs: Date.now() - startedAt,
-				...stepFailure(message),
-			});
-			return message;
-		}
-	}
-
-	#emitLoopEvent(conversationId: string, turnId: string, event: LoopEvent) {
-		return this.#turnRecords.emitLoopEvent(conversationId, turnId, event);
 	}
 
 	/** How long a turn waits for one code run; a test shortens it. */
@@ -1705,160 +759,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return SANDBOX_TIMEOUT_MS;
 	}
 
-	#pickedApprovalMode(conversationId: string, userId: string) {
-		return this.#policy.pickedApprovalMode(conversationId, userId);
-	}
-
-	#approvalDefaults(scope: WorkspaceScope, userId: string) {
-		return this.#policy.approvalDefaults(scope, userId);
-	}
-
-	#sendCommandRules(ws: WebSocket, userId: string) {
-		return this.#policy.sendCommandRules(ws, userId);
-	}
-
 	/** Remembers a person's approval mode for one conversation. */
 	setApprovalMode(
 		scope: WorkspaceScope,
 		input: { conversationId: string; userId: string; mode: ApprovalMode },
 	) {
-		return this.#policy.setApprovalMode(scope, input);
-	}
-
-	/**
-	 * What one turn may do, refreshed when its approval mode changes. Only a
-	 * signed-in person's own message uses their mode and their computer; a turn an app, a tedi, a
-	 * schedule or anyone else started asks every time and reaches no computer.
-	 */
-	#turnPolicy(scope: WorkspaceScope, turnId: string) {
-		return this.#policy.turnPolicy(scope, turnId);
-	}
-
-	#takeGuestProfile(turnId: string): GuestProfile | undefined {
-		return this.#policy.takeGuestProfile(turnId);
-	}
-
-	#guestProfile(
-		scope: WorkspaceScope,
-		tediId: string,
-		userText: string,
-		actorKind: ActorKind,
-		personaOnly: boolean,
-	): Promise<GuestProfile> {
-		return this.#policy.guestProfile(
-			scope,
-			tediId,
-			userText,
-			actorKind,
-			personaOnly,
-		);
-	}
-
-	/**
-	 * Whether this turn may hand the conversation on: a person sent it, not
-	 * from an app, and it was not itself handed over, so a message is handed
-	 * at most once.
-	 */
-	#mayHandOff(turnId: string): boolean {
-		return this.#policy.mayHandOff(turnId);
-	}
-
-	/**
-	 * The tedi, named or by id, that answers next: one the sender may pick,
-	 * the same rule as a picked tedi. Throws a refusal otherwise.
-	 */
-	#handOffTarget(
-		scope: WorkspaceScope,
-		senderId: string,
-		fromTediId: string | null,
-		tedi: string,
-	): Promise<Omit<HandOff, "note">> {
-		return this.#policy.handOffTarget(scope, senderId, fromTediId, tedi);
-	}
-
-	/** The handed tedi answers the person's message in a turn of its own. */
-	#startHandOff(
-		scope: WorkspaceScope,
-		conversationId: string,
-		turnId: string,
-		input: TurnRequest,
-		handOff: HandOff,
-	) {
-		return this.#policy.startHandOff(
-			scope,
-			conversationId,
-			turnId,
-			input,
-			handOff,
-		);
-	}
-
-	/**
-	 * Who a guest tedi's own skills and tools serve on this turn, read live,
-	 * or null when the turn may not use them: only a turn a signed-in person
-	 * sent to a tedi they may pick, not one an app, a tedi, a schedule or a
-	 * share link started. `othersCanOpen` is the memory rule's test, negated.
-	 */
-	async #guestTurn(
-		scope: WorkspaceScope,
-		turnId: string,
-	): Promise<{ scope: GuestTurnScope; service: TediGuestService } | null> {
-		return this.#policy.guestTurn(scope, turnId);
-	}
-
-	/** The guest tedi's skills and tool groups for its prompt, or null. */
-	async #guestCatalog(scope: WorkspaceScope, turnId: string) {
-		return this.#policy.guestCatalog(scope, turnId);
-	}
-
-	/**
-	 * Hand a finished guest-tedi turn to the tedi so it learns from it. Runs
-	 * after the reply was sent; the tedi's object decides whether it learns.
-	 */
-	#learnFromTurn(
-		scope: WorkspaceScope,
-		turnId: string,
-		reply: { text: string; model?: string },
-	) {
-		return this.#turnPlanning.learnFromTurn(scope, turnId, reply);
-	}
-
-	/**
-	 * Views load through the organization's own gateway app: the MCP host
-	 * refuses a person's session for an app of another organization.
-	 */
-	async #viewAppSlug(organizationId: string): Promise<string> {
-		if (this.#viewApp?.organizationId === organizationId)
-			return this.#viewApp.slug;
-		const gateway = (
-			await getOrganizationAggregatorGateways(coreDb(this.env), [
-				organizationId,
-			])
-		).get(organizationId);
-		if (!gateway)
-			throw new Error(
-				"This organization has no app gateway to show views; answer in text instead",
-			);
-		this.#viewApp = { organizationId, slug: gateway.slug };
-		return gateway.slug;
-	}
-
-	/**
-	 * Every request in the workspace still waiting for a person, oldest first,
-	 * as each was announced. A chat shows them all, whichever conversation
-	 * asked.
-	 */
-	#waitingApprovals(): WaitingApproval[] {
-		return this.#turnPlanning.waitingApprovals();
-	}
-
-	#plan(
-		scope: WorkspaceScope,
-		turnId: string,
-		conversationId: string,
-		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
-	): Promise<TurnPlan> {
-		return this.#turnPlanning.plan(scope, turnId, conversationId, input);
+		return this.#svc.policy.setApprovalMode(scope, input);
 	}
 
 	/**
@@ -1866,16 +772,16 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	 * enabled providers, at most once a minute.
 	 */
 	protected refreshModelCatalog(organizationId: string): Promise<void> {
-		return this.#turnModels.refreshModelCatalog(organizationId);
+		return this.#svc.turnModels.refreshModelCatalog(organizationId);
 	}
 
 	protected configuredModels() {
-		return this.#turnModels.configuredModels();
+		return this.#svc.turnModels.configuredModels();
 	}
 
 	/** The default for a person's chat: the organization's choice, else the platform's. */
 	protected personChatModelRef(): string | undefined {
-		return this.#turnModels.personChatModelRef();
+		return this.#svc.turnModels.personChatModelRef();
 	}
 
 	/** Outbound fetch for `web.fetch`; a test subclass serves fixed pages. */
@@ -1952,26 +858,21 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return api.runWorkspaceAppOperation(input);
 	}
 
-	/** Whether nobody but this person can open the workspace, read live. */
-	#onlyOpenableBy(scope: WorkspaceScope, userId: string) {
-		return this.#policy.onlyOpenableBy(scope, userId);
-	}
-
 	/** The model a turn streams from; a test subclass returns a scripted one. */
 	protected modelFor(plan: TurnPlan): ModelPort {
-		return this.#turnModels.modelFor(plan);
+		return this.#svc.turnModels.modelFor(plan);
 	}
 
 	/** The model that names a new conversation; null skips naming. */
 	protected titleModelFor(plan: TurnPlan): Promise<ModelPort | null> {
-		return this.#turnModels.titleModelFor(plan);
+		return this.#svc.turnModels.titleModelFor(plan);
 	}
 
 	/** The organization's background model; a test subclass supplies its own policy. */
 	protected backgroundModelRoute(
 		organizationId: string,
 	): Promise<BackgroundModelRoute | null> {
-		return this.#turnModels.backgroundModelRoute(organizationId);
+		return this.#svc.turnModels.backgroundModelRoute(organizationId);
 	}
 
 	/** The organization's background model, admitted; a test subclass returns a scripted one. */
@@ -1982,41 +883,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return admittedBackgroundModel(this.env, plan, route);
 	}
 
-	#localChatModels(scope: WorkspaceScope, userId: string) {
-		return this.#turnModels.localChatModels(scope, userId);
-	}
-
 	/** Asks the sender's own computer to answer; a test subclass returns a scripted one. */
 	protected runnerTurnPort(plan: TurnPlan): RunnerTurnPort {
-		return this.#turnModels.runnerTurnPort(plan);
-	}
-
-	#execute(
-		scope: WorkspaceScope,
-		turnId: string,
-		conversationId: string,
-		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
-		controller: AbortController,
-		explicitModelPick = false,
-		resumeStep?: number,
-	) {
-		return this.#turnExecution.execute(
-			scope,
-			turnId,
-			conversationId,
-			input,
-			controller,
-			explicitModelPick,
-			resumeStep,
-		);
-	}
-
-	/** Store a turn's progress at once, so a stop or crash keeps it. */
-	#saveProgress(
-		conversationId: string,
-		turnId: string,
-		progress: TurnProgress,
-	) {
-		return this.#turnRecords.saveProgress(conversationId, turnId, progress);
+		return this.#svc.turnModels.runnerTurnPort(plan);
 	}
 }
