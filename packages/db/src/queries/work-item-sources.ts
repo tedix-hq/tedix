@@ -294,6 +294,7 @@ export async function listWorkItemSources(
  *
  * Report-only in effect: rows move `current|changed → missing` and start the
  * grace clock. Nothing is destroyed, and a later attach revives them.
+ * With `dryRun`, returns the count that would be marked and updates nothing.
  */
 export async function markMissingSources(
 	db: DbClient,
@@ -304,6 +305,7 @@ export async function markMissingSources(
 		seenExternalIds: string[];
 		now: string;
 	},
+	options: { dryRun?: boolean } = {},
 ): Promise<{ marked: number }> {
 	const conditions = [
 		eq(workItemSources.orgId, params.orgId),
@@ -330,7 +332,9 @@ export async function markMissingSources(
 	const missingIds = attached
 		.filter((row) => !seen.has(row.externalId))
 		.map((row) => row.id);
-	if (missingIds.length === 0) return { marked: 0 };
+	if (missingIds.length === 0 || options.dryRun) {
+		return { marked: missingIds.length };
+	}
 
 	let marked = 0;
 	for (const idChunk of chunkForBoundParams(missingIds, SEEN_ID_CHUNK)) {
@@ -354,24 +358,15 @@ export async function markMissingSources(
 	return { marked };
 }
 
-/**
- * Tombstone sources that have stayed missing past the grace period.
- *
- * Deliberately a second, delayed step rather than tombstoning on first miss: a
- * revoked OAuth token or a transient provider error makes every source look
- * deleted at once, and an eager sweep would tombstone an entire engagement's
- * context on one bad run.
- */
-export async function tombstoneMissingSources(
-	db: DbClient,
-	params: {
-		orgId: string;
-		now: string;
-		graceHours?: number;
-		provider?: string;
-		projectId?: string;
-	},
-): Promise<{ tombstoned: string[] }> {
+type TombstoneMissingSourcesParams = {
+	orgId: string;
+	now: string;
+	graceHours?: number;
+	provider?: string;
+	projectId?: string;
+};
+
+function tombstoneCandidateWhere(params: TombstoneMissingSourcesParams) {
 	const graceMs =
 		(params.graceHours ?? DEFAULT_TOMBSTONE_GRACE_HOURS) * 3_600_000;
 	const cutoff = new Date(Date.parse(params.now) - graceMs).toISOString();
@@ -387,7 +382,33 @@ export async function tombstoneMissingSources(
 	if (params.projectId) {
 		conditions.push(eq(workItemSources.projectId, params.projectId));
 	}
+	return and(...conditions);
+}
 
+/** Read-only preview of `tombstoneMissingSources`: the ids it would tombstone. */
+export async function listTombstoneCandidateSources(
+	db: DbClient,
+	params: TombstoneMissingSourcesParams,
+): Promise<{ tombstoned: string[] }> {
+	const rows = await db
+		.select({ id: workItemSources.id })
+		.from(workItemSources)
+		.where(tombstoneCandidateWhere(params));
+	return { tombstoned: rows.map((r) => r.id) };
+}
+
+/**
+ * Tombstone sources that have stayed missing past the grace period.
+ *
+ * Deliberately a second, delayed step rather than tombstoning on first miss: a
+ * revoked OAuth token or a transient provider error makes every source look
+ * deleted at once, and an eager sweep would tombstone an entire engagement's
+ * context on one bad run.
+ */
+export async function tombstoneMissingSources(
+	db: DbClient,
+	params: TombstoneMissingSourcesParams,
+): Promise<{ tombstoned: string[] }> {
 	const rows = await db
 		.update(workItemSources)
 		.set({
@@ -395,7 +416,7 @@ export async function tombstoneMissingSources(
 			tombstonedAt: params.now,
 			updatedAt: params.now,
 		})
-		.where(and(...conditions))
+		.where(tombstoneCandidateWhere(params))
 		.returning({
 			id: workItemSources.id,
 			workItemId: workItemSources.workItemId,

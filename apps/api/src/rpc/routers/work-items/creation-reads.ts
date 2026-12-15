@@ -45,6 +45,7 @@ import {
 	WorkItemSourceError,
 	attachWorkItemSource,
 	getSourceFreshness,
+	listTombstoneCandidateSources,
 	listWorkItemSources,
 	markMissingSources,
 	tombstoneMissingSources,
@@ -996,11 +997,31 @@ export const reconcileWorkItemSourcesProcedure =
 		// the safe way to check a connector's output before letting it mark an
 		// engagement's context missing.
 		if (input.dryRun) {
-			const freshness = await getSourceFreshness(context.db, {
-				orgId,
-				projectId: input.projectId,
-			});
-			return { markedMissing: 0, tombstoned: [], dryRun: true, freshness };
+			const [{ marked }, { tombstoned }, freshness] = await Promise.all([
+				markMissingSources(
+					context.db,
+					{
+						orgId,
+						provider: input.provider,
+						projectId: input.projectId,
+						seenExternalIds: input.seenExternalIds,
+						now,
+					},
+					{ dryRun: true },
+				),
+				listTombstoneCandidateSources(context.db, {
+					orgId,
+					provider: input.provider,
+					projectId: input.projectId,
+					graceHours: input.graceHours,
+					now,
+				}),
+				getSourceFreshness(context.db, {
+					orgId,
+					projectId: input.projectId,
+				}),
+			]);
+			return { markedMissing: marked, tombstoned, dryRun: true, freshness };
 		}
 
 		const { marked } = await markMissingSources(context.db, {

@@ -5,6 +5,7 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	attachWorkItemSource,
 	getSourceFreshness,
+	listTombstoneCandidateSources,
 	listWorkItemSources,
 	markMissingSources,
 	tombstoneMissingSources,
@@ -222,6 +223,42 @@ describe("reconciliation ladder", () => {
 		});
 		expect(withEvidence.total).toBe(1);
 		expect(withEvidence.data[0]?.tombstonedAt).toBe(T5);
+	});
+
+	it("previews a sweep in dry run without changing any row", async () => {
+		const { db, sqlite } = fixture();
+		await attach(db);
+		await attach(db, { id: "s2", externalId: "page-2" });
+		await attach(db, { id: "s3", externalId: "page-3" });
+		await markMissingSources(db, {
+			orgId: ORG,
+			provider: "notion",
+			seenExternalIds: ["page-1", "page-2"],
+			now: T0,
+		});
+		const snapshot = () =>
+			sqlite.prepare("SELECT * FROM work_item_sources ORDER BY id").all();
+		const before = snapshot();
+
+		const { marked } = await markMissingSources(
+			db,
+			{
+				orgId: ORG,
+				provider: "notion",
+				seenExternalIds: ["page-1"],
+				now: T5,
+			},
+			{ dryRun: true },
+		);
+		const { tombstoned } = await listTombstoneCandidateSources(db, {
+			orgId: ORG,
+			provider: "notion",
+			now: T5,
+		});
+
+		expect(marked).toBe(1);
+		expect(tombstoned).toEqual(["s3"]);
+		expect(snapshot()).toEqual(before);
 	});
 
 	it("chunks a wide seen-set without dropping the exclusion", async () => {
