@@ -96,9 +96,18 @@ class PostgresRaw<T> extends QueryPromise<T> {
 		return this.mapResult(result);
 	}
 }
+/**
+ * Connections one scope may open for each driver. A query waits up to 10 s for
+ * a free one and then fails. With one connection, a single slow or abandoned
+ * statement made every other query of its request wait behind it (14 Dec 2026:
+ * Clef reads behind a routing aggregate, inserts behind abandoned recall
+ * arms). Extra connections open only when queries overlap and close after 5 s
+ * idle; Hyperdrive does not limit Worker-side connections.
+ */
+const SCOPE_CONNECTIONS = 3;
+
 export function createPostgresStore(
 	connectionString: string,
-	poolSize: 1 | 3,
 	firstQueryTimingStart?: number,
 ) {
 	// Per request: Hyperdrive owns pooling. Ordinary queries use node-postgres,
@@ -165,7 +174,7 @@ export function createPostgresStore(
 	}
 	const client: pg.Pool = new ObservedPgPool({
 		connectionString,
-		max: poolSize,
+		max: SCOPE_CONNECTIONS,
 		connectionTimeoutMillis: 10_000,
 		idleTimeoutMillis: 5_000,
 		Client: CountingPgClient,
@@ -184,7 +193,7 @@ export function createPostgresStore(
 		batchSql = postgres(connectionString, {
 			prepare: false,
 			fetch_types: false,
-			max: 1,
+			max: SCOPE_CONNECTIONS,
 			connect_timeout: 10,
 			idle_timeout: 5,
 			types: {

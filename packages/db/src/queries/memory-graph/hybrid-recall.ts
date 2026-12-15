@@ -231,6 +231,32 @@ async function selectLexicalTerms(
 		.map(({ term }) => term);
 }
 
+/**
+ * Run one recall statement within `budgetMs` on Postgres. Recall callers stop
+ * waiting at their budget, but the statement kept running and held the
+ * request's connection: on 14 Dec 2026 abandoned recall arms ran for 11 s and
+ * the search's own follow-up writes timed out waiting for a connection. The
+ * setting lasts only for this atomic batch. D1 and unbudgeted calls run as is.
+ */
+async function withinBudget<T>(
+	db: DbQueryClient,
+	query: Parameters<DbQueryClient["batch"]>[0][number] & PromiseLike<T[]>,
+	budgetMs: number | undefined,
+): Promise<T[]> {
+	if (budgetMs === undefined || coreStore(db) !== "postgres")
+		return await query;
+	if (budgetMs <= 0) return [];
+	const [, rows] = await db.batch([
+		db
+			.select({ timeout: sql<string>`timeout` })
+			.from(
+				sql`set_config('statement_timeout', ${String(Math.max(1, Math.ceil(budgetMs)))}, true) AS timeout`,
+			),
+		query,
+	]);
+	return rows as T[];
+}
+
 function tsTerms(terms: string[]): SQL {
 	return sql`to_tsquery('simple', ${terms.map((term) => "'" + term.replaceAll("'", "''") + "'").join(" | ")})`;
 }
@@ -303,16 +329,7 @@ async function samplePostgresLexicalMatches(
 		})
 		.from(sample);
 	try {
-		if (budgetMs === undefined) return (await matches).map(({ mask }) => mask);
-		const [, rows] = await db.batch([
-			db
-				.select({ timeout: sql<string>`timeout` })
-				.from(
-					sql`set_config('statement_timeout', ${String(Math.max(1, Math.ceil(budgetMs)))}, true) AS timeout`,
-				),
-			matches,
-		]);
-		return rows.map(({ mask }) => mask);
+		return (await withinBudget(db, matches, budgetMs)).map(({ mask }) => mask);
 	} catch {
 		return undefined;
 	}
@@ -538,19 +555,7 @@ export async function lexicalRecall(
 				.where(eligible(db, scope))
 				.orderBy(desc(sql.identifier("lexical_score")), memoryFacts.id)
 				.limit(40);
-			if (remainingMs === undefined) return await ranked;
-			if (remainingMs <= 0) return [];
-			// The caller discards late results. End the statement on Postgres too.
-			// The setting lasts only for this atomic batch on the pooled connection.
-			const [, rows] = await db.batch([
-				db
-					.select({ timeout: sql<string>`timeout` })
-					.from(
-						sql`set_config('statement_timeout', ${String(Math.ceil(remainingMs))}, true) AS timeout`,
-					),
-				ranked,
-			]);
-			return rows;
+			return withinBudget(db, ranked, remainingMs);
 		};
 		if (parsed.length < 2) return search(parsed, budgetMs);
 		const matches = await samplePostgresLexicalMatches(
@@ -626,6 +631,7 @@ export async function graphRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
 	query: string,
+	budgetMs?: number,
 ): Promise<RecallCandidate[]> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	scope = { ...scope, ...normalizeTenantScope(scope) };
@@ -716,7 +722,8 @@ export async function graphRecall(
 				or(eq(e.sourceFactId, seeds.factId), eq(e.targetFactId, seeds.factId)),
 			),
 	);
-	return (
+	return withinBudget(
+		db,
 		db
 			.with(seeds)
 			.select({
@@ -727,7 +734,8 @@ export async function graphRecall(
 			// bound-params: matched is a subquery, not a bound list.
 			.where(and(eligible(db, scope), inArray(memoryFacts.id, matched)))
 			.orderBy(desc(memoryFacts.confidence), memoryFacts.id)
-			.limit(40)
+			.limit(40),
+		budgetMs,
 	);
 }
 
@@ -856,6 +864,7 @@ export async function temporalRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
 	query: string,
+	budgetMs?: number,
 ): Promise<RecallCandidate[]> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	scope = { ...scope, ...normalizeTenantScope(scope) };
@@ -893,26 +902,31 @@ export async function temporalRecall(
 				UNION SELECT id FROM memory_facts WHERE organization_id = ${scope.organizationId}
 				AND ${inWindow(sql`valid_to`)}
 				)`;
-	return db
-		.select({
-			factId: sql<string>`${memoryFacts.id}`.as("temporal_fact_id"),
-			score: decay.as("temporal_score"),
-		})
-		.from(factLookup(db))
-		.where(and(eligible(db, scope), candidates))
-		.orderBy(desc(decay), memoryFacts.id)
-		.limit(40);
+	return withinBudget(
+		db,
+		db
+			.select({
+				factId: sql<string>`${memoryFacts.id}`.as("temporal_fact_id"),
+				score: decay.as("temporal_score"),
+			})
+			.from(factLookup(db))
+			.where(and(eligible(db, scope), candidates))
+			.orderBy(desc(decay), memoryFacts.id)
+			.limit(40),
+		budgetMs,
+	);
 }
 
 export async function hydrateRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
 	ids: string[],
+	budgetMs?: number,
 ): Promise<Array<MemoryFact & { replacesFactIds: string[] }>> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	scope = { ...scope, ...normalizeTenantScope(scope) };
 	if (!ids.length) return [];
-	const rows = await db
+	const select = db
 		.select({
 			...prefixedColumns(memoryFacts, "fact"),
 			replacesFactIds: sql<string>`(
@@ -931,6 +945,7 @@ export async function hydrateRecall(
 		// even for one ID. Keep ownership/lifecycle predicates on a PK lookup.
 		.from(factLookup(db))
 		.where(and(eligible(db, scope), anyIds(db, memoryFacts.id, ids)));
+	const rows = await withinBudget(db, select, budgetMs);
 	return filterEvidenceBackedLessons(db, scope, rows);
 }
 export async function fallbackRecall(

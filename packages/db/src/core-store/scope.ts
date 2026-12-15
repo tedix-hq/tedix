@@ -91,7 +91,6 @@ export async function withCoreStore<T>(
 	 * itself instead of the shorter request or socket scope that launched it.
 	 */
 	fresh = false,
-	poolSize: 1 | 3 = 1,
 	/** Request ingress timestamp when the caller needs first-query timing. */
 	firstQueryTimingStart?: number,
 ): Promise<T> {
@@ -106,7 +105,7 @@ export async function withCoreStore<T>(
 	// A nested scope (an entrypoint wrapping serveFetch, say) reuses the open
 	// client instead of holding a second one for the same request.
 	if (!fresh && storage.getStore()) return await fn();
-	const store = await createCoreStore(env, poolSize, firstQueryTimingStart);
+	const store = await createCoreStore(env, firstQueryTimingStart);
 	// Audit and telemetry history stays in the LOGS_DB partitions.
 	configureLogStore(store.db, env, [], postgresClientView(store.db));
 	// Audit writes queue on the core outbox, drained to the organization log
@@ -140,7 +139,6 @@ export async function withCoreStore<T>(
 				label: label ?? null,
 				queries,
 				wallMs,
-				poolSize,
 				...(requestWallMs !== undefined && {
 					requestWallMs,
 					firstQueryQueuedMs: store.stats?.firstQueryQueuedMs,

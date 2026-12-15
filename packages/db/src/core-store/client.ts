@@ -73,7 +73,6 @@ export interface CoreStoreStats {
 
 export async function createCoreStore(
 	env: CoreStoreEnv,
-	poolSize: 1 | 3 = 1,
 	firstQueryTimingStart?: number,
 ): Promise<{
 	db: DbClient;
@@ -94,5 +93,5 @@ export async function createCoreStore(
 			"CORE_STORE=postgres requires CORE_HYPERDRIVE or CORE_DATABASE_URL",
 		);
 	const { createPostgresStore } = await import("./postgres");
-	return createPostgresStore(connectionString, poolSize, firstQueryTimingStart);
+	return createPostgresStore(connectionString, firstQueryTimingStart);
 }

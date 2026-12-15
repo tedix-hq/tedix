@@ -153,8 +153,16 @@ export async function recallMemoryFacts(
 			armBudget,
 			[],
 		),
-		boundRecall(() => graphRecall(db, params, params.query), armBudget, []),
-		boundRecall(() => temporalRecall(db, params, params.query), armBudget, []),
+		boundRecall(
+			() => graphRecall(db, params, params.query, armBudget),
+			armBudget,
+			[],
+		),
+		boundRecall(
+			() => temporalRecall(db, params, params.query, armBudget),
+			armBudget,
+			[],
+		),
 	]);
 	if (missingIndex) {
 		const rows = await boundRecall(
@@ -175,14 +183,16 @@ export async function recallMemoryFacts(
 	const fused = fuseRecall({ lexical, graph, temporal });
 	// Hydrate all arm candidates before taking the rerank shortlist: private,
 	// cross-tenant or expired semantic IDs cannot displace eligible candidates.
+	const hydrateBudget = Math.min(300, left());
 	const facts = await boundRecall(
 		() =>
 			hydrateRecall(
 				db,
 				params,
 				fused.map((item) => item.factId),
+				hydrateBudget,
 			),
-		Math.min(300, left()),
+		hydrateBudget,
 		[],
 	);
 	const byId = new Map(facts.map((fact) => [fact.id, fact]));

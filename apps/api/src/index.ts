@@ -75,16 +75,6 @@ const loadApp = (): Promise<AppModule> => {
 	return appModule;
 };
 
-function requestCorePoolSize(env: CloudflareEnv, pathname: string): 1 | 3 {
-	// Let independent usage reads overlap instead of making them all wait
-	// behind the same aggregate query on a single connection.
-	if (pathname === "/rpc/billing/getAgentUsage") return 3;
-	return env.CORE_ATTENTION_POOL_CANARY === "1" &&
-		pathname.startsWith("/rpc/attention/")
-		? 3
-		: 1;
-}
-
 function tediReadTimingStart(method: string, pathname: string) {
 	return method === "POST" &&
 		(pathname === "/rpc/tedis/get" ||
@@ -159,7 +149,6 @@ async function serveFetch(
 				TRACKED_CLOSE_DELAY_MS,
 				`${request.method} ${pathname}`,
 				false,
-				requestCorePoolSize(env, pathname),
 				firstQueryTimingStart,
 			),
 		{
@@ -343,7 +332,6 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			TRACKED_CLOSE_DELAY_MS,
 			`internal ${request.method} ${pathname}`,
 			false,
-			requestCorePoolSize(this.env, pathname),
 			firstQueryTimingStart,
 		);
 	}

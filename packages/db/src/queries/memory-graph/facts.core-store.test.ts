@@ -519,6 +519,17 @@ for (const store of ["d1", "postgres"] as const)
 					])
 				).map((r) => r.id),
 			).toEqual(["recall-private"]);
+			// A budget runs each arm in a statement_timeout batch on Postgres;
+			// rows must map exactly as the plain statement's do.
+			expect(await graphRecall(db, scope, "ocean", 5_000)).toEqual(
+				await graphRecall(db, scope, "ocean"),
+			);
+			expect(await temporalRecall(db, scope, "2026-11-26", 5_000)).toEqual(
+				await temporalRecall(db, scope, "2026-11-26"),
+			);
+			expect(await hydrateRecall(db, scope, ["recall-current"], 5_000)).toEqual(
+				await hydrateRecall(db, scope, ["recall-current"]),
+			);
 			await recordRecallAccess(db, scope, [
 				"recall-current",
 				"recall-current",
