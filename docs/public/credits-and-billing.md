@@ -305,6 +305,38 @@ and pay-as-you-go spend still counts toward its monthly cap, so no purchased
 credit is counted twice. The audit history records who reset it, the reason,
 and what was cleared. Organization owners and admins cannot do this.
 
+### Limit resets
+
+Tedix can give your organization limit resets, each with an expiry date. You
+see them in **Billing → Limit resets**: **Available** shows how many you have
+and when each one expires, and **History** lists each **Reset received**,
+**Reset used** and **Reset expired** from the past 30 days. With none, it
+says "No resets right now. When you get one, it shows up here with its expiry
+date."
+
+To use a reset as an owner or admin, for example when work stopped at the
+monthly credit limit:
+
+1. Open **Billing → Limit resets**.
+2. Choose **Use reset**.
+
+Tedix uses the oldest reset you have. Like the platform reset above, it gives
+back this month's included credits and sets every tedi's and member's usage to
+0, so new work runs right away. Credit packs already used stay used, and
+pay-as-you-go spend still counts toward its cap. A reset is never used on its
+own, and an expired reset cannot be used. The audit history records who used
+it and what was cleared. Agents connected to Tedix can use one with the
+`use_usage_reset` tool, even while the organization is out of credits, and
+list resets with `list_usage_resets`.
+
+Tedix platform admins grant a reset from the organization's **Billing → Limit
+resets** with **Grant reset**: pick the last day it can be used and, if you
+like, a reason. Agents with platform administration can call
+`grant_usage_reset` with `organizationId` and `expiresAt`. A reset can expire
+at most a year after it is granted. A platform admin signed in to Tedix OS is
+recognized from their Tedix account, so **Grant reset** and the platform
+**Reset usage** appear for them without a separate sign-in.
+
 A cap can only lower what one tedi or person may use. It never adds credits to
 your organization, and it cannot be higher than your organization's credits
 for the month. A member top-up only raises how far that member can go inside

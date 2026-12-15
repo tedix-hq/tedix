@@ -1209,6 +1209,34 @@ export const billingMemberCreditTopUps = sqliteTable(
 	],
 );
 
+/**
+ * A usage reset a Tedix platform admin grants an organization. An owner or
+ * admin uses it before it expires to restore the period's included credits;
+ * it is never used automatically. `resetId` names the usage reset it ran.
+ */
+export const billingUsageResetGrants = sqliteTable(
+	"billing_usage_reset_grants",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		grantedBy: text("granted_by").notNull(),
+		grantedAt: text("granted_at").notNull(),
+		expiresAt: text("expires_at").notNull(),
+		reason: text("reason"),
+		usedAt: text("used_at"),
+		usedBy: text("used_by"),
+		resetId: text("reset_id"),
+	},
+	(table) => [
+		index("idx_billing_usage_reset_grants_org").on(
+			table.organizationId,
+			table.expiresAt,
+		),
+	],
+);
+
 export const CREDIT_NOTICE_DELIVERY_CHANNELS = ["deck", "email"] as const;
 export type CreditNoticeDeliveryChannel =
 	(typeof CREDIT_NOTICE_DELIVERY_CHANNELS)[number];

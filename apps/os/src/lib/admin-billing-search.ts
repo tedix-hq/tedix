@@ -11,6 +11,7 @@ export type AdminBillingSection =
 	| "plan"
 	| "credit-packs"
 	| "limits"
+	| "limit-resets"
 	| "invoices";
 
 export type AdminBillingSearch = {
@@ -35,6 +36,7 @@ export function validateAdminBillingSearch(
 		tab === "plan" ||
 		tab === "credit-packs" ||
 		tab === "limits" ||
+		tab === "limit-resets" ||
 		tab === "invoices"
 	) {
 		return { checkout, tab };

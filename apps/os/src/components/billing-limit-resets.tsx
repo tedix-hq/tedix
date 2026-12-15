@@ -1,0 +1,263 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import type { UsageResets } from "@tedix/api-contract/schemas/billing";
+import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
+import { formatResetDate } from "@/components/billing-credit-usage";
+import { LoadError } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@/components/kumo/dialog";
+import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@/components/kumo/tabs";
+import { Text } from "@/components/kumo/text";
+import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
+import {
+	billingOverviewQueryOptions,
+	billingUsageResetsQueryOptions,
+} from "@/lib/query-options/billing";
+
+const HISTORY_LABELS: Record<UsageResets["history"][number]["kind"], string> = {
+	received: "Reset received",
+	used: "Reset used",
+	expired: "Reset expired",
+};
+
+/**
+ * Usage limit resets the organization received from Tedix. An owner or admin
+ * uses one to restore the month's included credits; none is used on its own.
+ */
+export function BillingLimitResets({
+	platformAdmin = false,
+}: {
+	platformAdmin?: boolean;
+}) {
+	const resets = useQuery(billingUsageResetsQueryOptions());
+	const queryClient = useQueryClient();
+	const use = useMutation({
+		mutationFn: () => osApi.billing.useUsageReset({}),
+		onSuccess: async (result) => {
+			queryClient.setQueryData(
+				billingUsageResetsQueryOptions().queryKey,
+				result.resets,
+			);
+			await queryClient.invalidateQueries({
+				queryKey: billingOverviewQueryOptions().queryKey,
+			});
+		},
+		onError: () =>
+			queryClient.invalidateQueries({
+				queryKey: billingUsageResetsQueryOptions().queryKey,
+			}),
+	});
+	const available = resets.data?.available ?? [];
+	return (
+		<BillingCard
+			title="Limit resets"
+			description="A reset gives your organization this month's included credits again and sets every tedi's and member's usage back to 0. Credit packs already used stay used. Resets are never used automatically."
+			actions={platformAdmin ? <GrantUsageReset /> : undefined}
+		>
+			{resets.isPending ? (
+				<BillingCardSkeleton label="Loading limit resets" />
+			) : resets.isError ? (
+				<LoadError
+					title="Limit resets could not be loaded"
+					error={resets.error}
+					onRetry={() => void resets.refetch()}
+				/>
+			) : (
+				<Tabs defaultValue="available">
+					<TabsList aria-label="Limit resets" variant="filter">
+						<TabsTrigger value="available">
+							Available {available.length}
+						</TabsTrigger>
+						<TabsTrigger value="history">History</TabsTrigger>
+					</TabsList>
+					<TabsContent value="available" className="grid gap-3 pt-2">
+						{available.length === 0 ? (
+							<Text tone="secondary">
+								No resets right now. When you get one, it shows up here with its
+								expiry date.
+							</Text>
+						) : (
+							<>
+								<ul className="grid gap-2">
+									{available.map((reset) => (
+										<li
+											key={reset.id}
+											className="flex flex-wrap items-center justify-between gap-2"
+										>
+											<Text>
+												Expires {formatResetDate(reset.expiresAt, true)}
+											</Text>
+											{reset.reason && (
+												<Text tone="secondary">{reset.reason}</Text>
+											)}
+										</li>
+									))}
+								</ul>
+								<div>
+									<Button
+										disabled={use.isPending}
+										loading={use.isPending}
+										onClick={() => use.mutate()}
+									>
+										Use reset
+									</Button>
+								</div>
+							</>
+						)}
+						{use.isError && (
+							<Text tone="error">
+								{errorMessage(use.error, "The reset could not be used")}
+							</Text>
+						)}
+						{use.isSuccess && (
+							<Text tone="success">
+								Reset used. This month's included credits are available again.
+							</Text>
+						)}
+					</TabsContent>
+					<TabsContent value="history" className="pt-2">
+						{resets.data.history.length === 0 ? (
+							<Text tone="secondary">No resets in the past 30 days.</Text>
+						) : (
+							<ul className="grid gap-2">
+								{resets.data.history.map((event) => (
+									<li
+										key={`${event.kind}:${event.resetId}`}
+										className="flex flex-wrap items-center justify-between gap-2"
+									>
+										<Text>{HISTORY_LABELS[event.kind]}</Text>
+										<Text tone="secondary">
+											{formatResetDate(event.at, true)}
+										</Text>
+									</li>
+								))}
+							</ul>
+						)}
+					</TabsContent>
+				</Tabs>
+			)}
+		</BillingCard>
+	);
+}
+
+function defaultExpiry(): string {
+	const date = new Date(Date.now() + 30 * 86_400_000);
+	return date.toISOString().slice(0, 10);
+}
+
+/** Tedix platform admins: give this organization one reset with an expiry. */
+function GrantUsageReset() {
+	const [open, setOpen] = useState(false);
+	const [expires, setExpires] = useState(defaultExpiry);
+	const [reason, setReason] = useState("");
+	const expiresId = useId();
+	const reasonId = useId();
+	const queryClient = useQueryClient();
+	const mutation = useMutation({
+		mutationFn: () =>
+			osApi.billing.grantUsageReset({
+				// The reset lasts through the chosen day, UTC.
+				expiresAt: `${expires}T23:59:59.000Z`,
+				reason: reason.trim() || undefined,
+			}),
+		onSuccess: (result) => {
+			queryClient.setQueryData(
+				billingUsageResetsQueryOptions().queryKey,
+				result,
+			);
+			setOpen(false);
+		},
+	});
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (mutation.isPending) return;
+				if (next) {
+					mutation.reset();
+					setExpires(defaultExpiry());
+					setReason("");
+				}
+				setOpen(next);
+			}}
+		>
+			<DialogTrigger render={<Button variant="outline" />}>
+				Grant reset
+			</DialogTrigger>
+			<DialogContent>
+				<form
+					className="grid gap-4"
+					onSubmit={(event) => {
+						event.preventDefault();
+						mutation.mutate();
+					}}
+				>
+					<DialogHeader>
+						<DialogTitle>Grant a limit reset</DialogTitle>
+						<DialogDescription>
+							Gives this organization one reset. Its owners and admins can use
+							it until it expires to get this month's included credits back.
+						</DialogDescription>
+					</DialogHeader>
+					<div className="grid gap-2">
+						<Label htmlFor={expiresId}>Expires after</Label>
+						<Input
+							id={expiresId}
+							type="date"
+							required
+							value={expires}
+							onChange={(event) => setExpires(event.target.value)}
+						/>
+					</div>
+					<div className="grid gap-2">
+						<Label htmlFor={reasonId}>Reason (optional)</Label>
+						<Input
+							id={reasonId}
+							value={reason}
+							maxLength={500}
+							onChange={(event) => setReason(event.target.value)}
+						/>
+					</div>
+					{mutation.isError && (
+						<Text tone="error">
+							{errorMessage(mutation.error, "The reset could not be granted")}
+						</Text>
+					)}
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={mutation.isPending}
+							onClick={() => setOpen(false)}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							disabled={mutation.isPending || !expires}
+							loading={mutation.isPending}
+						>
+							Grant reset
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}

@@ -742,6 +742,59 @@ export const ResetCreditUsageInputSchema = z
 	});
 export type ResetCreditUsageInput = z.infer<typeof ResetCreditUsageInputSchema>;
 
+export const GrantUsageResetInputSchema = z
+	.object({
+		organizationId: z
+			.string()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"The organization that receives the reset; defaults to the current organization",
+			),
+		expiresAt: z.iso
+			.datetime({ offset: true })
+			.describe(
+				"When the reset expires, ISO 8601; in the future and at most a year ahead",
+			),
+		reason: z.string().max(500).optional(),
+	})
+	.strict();
+export type GrantUsageResetInput = z.infer<typeof GrantUsageResetInputSchema>;
+
+export const UseUsageResetInputSchema = z
+	.object({ reason: z.string().max(500).optional() })
+	.strict();
+export type UseUsageResetInput = z.infer<typeof UseUsageResetInputSchema>;
+
+export const UsageResetSchema = z.object({
+	id: z.string(),
+	grantedAt: z.string(),
+	expiresAt: z.string(),
+	reason: z.string().nullable(),
+	usedAt: z.string().nullable(),
+	status: z.enum(["available", "used", "expired"]),
+});
+
+export const UsageResetHistoryEventSchema = z.object({
+	kind: z.enum(["received", "used", "expired"]),
+	at: z.string(),
+	resetId: z.string(),
+});
+
+export const UsageResetsSchema = z.object({
+	/** Usable resets, the next one to be used first. */
+	available: z.array(UsageResetSchema),
+	/** Received, used and expired events from the past 30 days, newest first. */
+	history: z.array(UsageResetHistoryEventSchema),
+});
+export type UsageResets = z.infer<typeof UsageResetsSchema>;
+
+export const UseUsageResetResponseSchema = z.object({
+	resets: UsageResetsSchema,
+	credits: BillingCreditsSchema,
+});
+
 export const SetPayAsYouGoInputSchema = z
 	.object({
 		enabled: z.boolean(),

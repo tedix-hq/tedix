@@ -2706,6 +2706,33 @@ export const billingUsageReservations = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const billingUsageResetGrants = pgTable(
+	"billing_usage_reset_grants",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		grantedBy: text("granted_by").notNull(),
+		grantedAt: text("granted_at").notNull(),
+		expiresAt: text("expires_at").notNull(),
+		reason: text("reason"),
+		usedAt: text("used_at"),
+		usedBy: text("used_by"),
+		resetId: text("reset_id"),
+	},
+	(t) => [
+		index("idx_billing_usage_reset_grants_org").on(
+			t["organizationId"],
+			t["expiresAt"],
+		),
+		foreignKey({
+			name: "billing_usage_reset_grants_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const capabilityLinks = pgTable(
 	"capability_links",
 	{
@@ -16339,6 +16366,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(billingUsagePeriods), billingUsagePeriods],
 	[getTableName(billingUsageQuarantines), billingUsageQuarantines],
 	[getTableName(billingUsageReservations), billingUsageReservations],
+	[getTableName(billingUsageResetGrants), billingUsageResetGrants],
 	[getTableName(capabilityLinks), capabilityLinks],
 	[getTableName(chatDispatchIdempotency), chatDispatchIdempotency],
 	[getTableName(cmsCaptureCronPauses), cmsCaptureCronPauses],

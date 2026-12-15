@@ -42,23 +42,30 @@ describe("own-organization billing scope resolution", () => {
 		}
 	});
 
-	it.each(["billing", "tedix"])(
-		"requires organization settings administration for the usage reset RPC in %s",
-		(namespace) => {
-			expect(
-				resolveMcpToolRequiredScopes(
-					{
-						toolId: "tedix__reset_credit_usage",
-						toolTypeId: "rpc",
-						config: { endpoint: "billing/resetCreditUsage", transport: "rpc" },
-						annotations: { readOnlyHint: false, destructiveHint: true },
+	it.each([
+		["billing", "reset_credit_usage", "resetCreditUsage", "mcp:settings.admin"],
+		["tedix", "reset_credit_usage", "resetCreditUsage", "mcp:settings.admin"],
+		["billing", "use_usage_reset", "useUsageReset", "mcp:settings.admin"],
+		["tedix", "use_usage_reset", "useUsageReset", "mcp:settings.admin"],
+		["tedix", "list_usage_resets", "listUsageResets", "mcp:billing.read"],
+		["tedix", "grant_usage_reset", "grantUsageReset", "platform:admin"],
+	])("scopes %s %s", (namespace, toolId, endpoint, scope) => {
+		expect(
+			resolveMcpToolRequiredScopes(
+				{
+					toolId: `tedix__${toolId}`,
+					toolTypeId: "rpc",
+					config: { endpoint: `billing/${endpoint}`, transport: "rpc" },
+					annotations: {
+						readOnlyHint: toolId.startsWith("list_"),
+						destructiveHint: false,
 					},
-					namespace,
-					tenantAggregateConfig,
-				),
-			).toEqual(["mcp:settings.admin"]);
-		},
-	);
+				},
+				namespace,
+				tenantAggregateConfig,
+			),
+		).toEqual([scope]);
+	});
 
 	it("keeps credit grants and overrides on the platform-admin fallback", () => {
 		for (const tool of ["grant_top_up_credits", "set_account_credits"])

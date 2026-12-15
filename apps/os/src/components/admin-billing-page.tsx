@@ -51,6 +51,12 @@ const BillingCreditCaps = lazy(() =>
 	})),
 );
 
+const BillingLimitResets = lazy(() =>
+	import("@/components/billing-limit-resets").then((module) => ({
+		default: module.BillingLimitResets,
+	})),
+);
+
 const ResetOrganizationUsage = lazy(() =>
 	import("@/components/billing-organization-reset").then((module) => ({
 		default: module.ResetOrganizationUsage,
@@ -345,6 +351,7 @@ function AdminBillingBody({
 						<TabsTrigger value="plan">Plan</TabsTrigger>
 						<TabsTrigger value="credit-packs">Credit packs</TabsTrigger>
 						<TabsTrigger value="limits">Limits</TabsTrigger>
+						<TabsTrigger value="limit-resets">Limit resets</TabsTrigger>
 						<TabsTrigger value="invoices">Invoices</TabsTrigger>
 					</TabsList>
 				}
@@ -374,6 +381,11 @@ function AdminBillingBody({
 							payAsYouGo={overview.data.credits.payAsYouGo}
 						/>
 						<BillingCreditCaps credits={overview.data.credits} />
+					</Suspense>
+				</TabsContent>
+				<TabsContent value="limit-resets">
+					<Suspense fallback={<BillingPagePending title="Limit resets" />}>
+						<BillingLimitResets platformAdmin={platformAdmin} />
 					</Suspense>
 				</TabsContent>
 				<TabsContent value="invoices">

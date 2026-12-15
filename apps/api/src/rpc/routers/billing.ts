@@ -47,6 +47,11 @@ import {
 	revokeHistoricalFreshDecisionContract,
 	revokeHistoricalFreshExecutionContract,
 } from "./billing/provider-spend";
+import {
+	grantUsageResetContract,
+	listUsageResetsContract,
+	useUsageResetContract,
+} from "./billing/usage-resets";
 import { os } from "./billing/shared";
 
 export const billingContractRouter = os.router({
@@ -74,6 +79,9 @@ export const billingContractRouter = os.router({
 	setCreditCaps: setCreditCapsContract,
 	topUpMember: topUpMemberContract,
 	resetCreditUsage: resetCreditUsageContract,
+	grantUsageReset: grantUsageResetContract,
+	listUsageResets: listUsageResetsContract,
+	useUsageReset: useUsageResetContract,
 	setPayAsYouGo: setPayAsYouGoContract,
 	setAccountCredits: setAccountCreditsContract,
 	recordVoiceProviderUsage: recordVoiceProviderUsageContract,

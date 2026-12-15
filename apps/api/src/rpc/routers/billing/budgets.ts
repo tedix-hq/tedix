@@ -19,12 +19,12 @@ import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { withAuthorization } from "../../orpc-authorization";
 import { type BaseContext, withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
-import { boundWalletRpc } from "../../../lib/wallet-rpc";
 import {
 	os,
 	requireOrganizationBillingAuthority,
 	requirePlatformBillingAuthority,
 	readBillingCredits,
+	refreshCreditWallet,
 	requireCreditPool,
 } from "./shared";
 
@@ -210,15 +210,7 @@ async function resetOrganizationUsage(
 			message: "The billing period changed; re-read usage and retry",
 		});
 	}
-	// The wallet caches the pool for a minute; without this the next call
-	// could still be refused.
-	await boundWalletRpc(context.env)
-		?.wallet(organizationId, "refresh", {})
-		.catch((error: unknown) =>
-			console.error("[billing] wallet refresh after usage reset failed", {
-				exception: error instanceof Error ? error.name : typeof error,
-			}),
-		);
+	await refreshCreditWallet(context, organizationId);
 	return readBillingCredits(
 		context,
 		organizationId,

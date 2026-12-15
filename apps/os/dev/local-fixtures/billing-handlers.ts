@@ -26,6 +26,37 @@ import {
 } from "./core";
 import { state } from "./state";
 
+const usageResetGrants: Array<{
+	id: string;
+	grantedAt: string;
+	expiresAt: string;
+	reason: string | null;
+	usedAt: string | null;
+}> = [];
+
+function usageResetsView() {
+	const now = new Date().toISOString();
+	const resets = usageResetGrants.map((row) => ({
+		...row,
+		status: row.usedAt
+			? ("used" as const)
+			: row.expiresAt > now
+				? ("available" as const)
+				: ("expired" as const),
+	}));
+	return {
+		available: resets.filter((reset) => reset.status === "available"),
+		history: resets
+			.flatMap((reset) => [
+				{ kind: "received" as const, at: reset.grantedAt, resetId: reset.id },
+				...(reset.usedAt
+					? [{ kind: "used" as const, at: reset.usedAt, resetId: reset.id }]
+					: []),
+			])
+			.reverse(),
+	};
+}
+
 export const billingHandlers: Record<string, (input: never) => unknown> = {
 	"tediUsage/getCallCosts": (input: {
 		tediId: string;
@@ -395,6 +426,34 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 			row.topUpCredits += input.credits;
 		}
 		return structuredClone(creditUsage);
+	},
+	"billing/listUsageResets": () => usageResetsView(),
+	"billing/grantUsageReset": (input: {
+		expiresAt: string;
+		reason?: string;
+	}) => {
+		usageResetGrants.push({
+			id: crypto.randomUUID(),
+			grantedAt: new Date().toISOString(),
+			expiresAt: new Date(input.expiresAt).toISOString(),
+			reason: input.reason ?? null,
+			usedAt: null,
+		});
+		return usageResetsView();
+	},
+	"billing/useUsageReset": () => {
+		const now = new Date().toISOString();
+		const grant = usageResetGrants.find(
+			(row) => !row.usedAt && row.expiresAt > now,
+		);
+		if (!grant) throw new RpcError("CONFLICT", "No usage reset is available");
+		grant.usedAt = now;
+		for (const row of [...creditUsage.tedis, ...creditUsage.members])
+			row.usedCredits = 0;
+		creditUsage.usedCredits -=
+			creditUsage.includedCredits - creditUsage.remainingIncludedCredits;
+		creditUsage.remainingIncludedCredits = creditUsage.includedCredits;
+		return { resets: usageResetsView(), credits: structuredClone(creditUsage) };
 	},
 	"billing/resetCreditUsage": (input: {
 		subjectKind: "tedi" | "member" | "organization";

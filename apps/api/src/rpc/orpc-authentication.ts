@@ -382,6 +382,11 @@ export async function authenticateUserJwt(
 			context.userRole = userRole;
 		}
 	}
+	if (!localDemoUser) {
+		const { applyLivePlatformAdminRole } =
+			await import("../lib/live-platform-role");
+		await applyLivePlatformAdminRole(context);
+	}
 	// On a local install the owner's own Mac runs tasks through harnesses such
 	// as Claude Code. With no MCP edge in that path, the owner names one of its
 	// own owner-host Agent-Sessions directly, under the same checks the edge uses.

@@ -2496,6 +2496,10 @@
 		{
 			"name": "20261215115219_work_item_comments_page_index/migration.sql",
 			"sha256": "967441a33f9c9324c47d98ca9121163b029b237c5c49613ce187abc22cf9e3b4"
+		},
+		{
+			"name": "20261215194645_usage-reset-grants/migration.sql",
+			"sha256": "a864aedfd0584141e3bf369d46d35261c0a8a96925db29b94bcb18d6ab465d44"
 		}
 	]
 }

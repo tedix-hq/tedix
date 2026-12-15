@@ -57,6 +57,10 @@ import {
 	SetCreditCapsInputSchema,
 	SetPayAsYouGoInputSchema,
 	ResetCreditUsageInputSchema,
+	GrantUsageResetInputSchema,
+	UsageResetsSchema,
+	UseUsageResetInputSchema,
+	UseUsageResetResponseSchema,
 	TopUpMemberCreditsInputSchema,
 	CloudflareCostsInputSchema,
 	CloudflareCostsResponseSchema,
@@ -346,6 +350,38 @@ export const billingContract = oc
 			})
 			.input(ResetCreditUsageInputSchema)
 			.output(BillingCreditsSchema),
+
+		grantUsageReset: oc
+			.route({
+				method: "POST",
+				path: "/usage-reset-grants",
+				summary: "Grant a usage reset",
+				description:
+					"Tedix platform admins only: give an organization one usage reset that expires at expiresAt. The organization's owners and admins see it under Billing → Limit resets and can use it before it expires to restore the month's included credits. Resets are never used automatically. Call once per reset.",
+			})
+			.input(GrantUsageResetInputSchema)
+			.output(UsageResetsSchema),
+
+		listUsageResets: oc
+			.route({
+				method: "GET",
+				path: "/usage-reset-grants",
+				summary: "List usage resets",
+				description:
+					"The organization's usage resets: available resets with their expiry dates, and history (reset received, used or expired) from the past 30 days.",
+			})
+			.output(UsageResetsSchema),
+
+		useUsageReset: oc
+			.route({
+				method: "POST",
+				path: "/usage-reset-grants/use",
+				summary: "Use a usage reset",
+				description:
+					"Organization owner/admin: use the organization's oldest available usage reset. It resets the whole organization's usage this period (organization, every tedi and every member), so an organization stopped at its monthly credit limit can run its next call right away. It restores the plan's included credits only: purchased top-ups already used stay used and pay-as-you-go spend stays counted against its cap. Refused when no unexpired reset is available. Written to the audit log with the usage it cleared.",
+			})
+			.input(UseUsageResetInputSchema)
+			.output(UseUsageResetResponseSchema),
 
 		setPayAsYouGo: oc
 			.route({

@@ -52,6 +52,14 @@ vi.mock("@tedix/db/queries/billing/credit-top-ups", async (importOriginal) => ({
 	setPayAsYouGo: creditStorage.setPayAsYouGo,
 }));
 
+const usageResetStorage = vi.hoisted(() => ({
+	insertUsageResetGrant: vi.fn(),
+	listUsageResetGrants: vi.fn(),
+}));
+vi.mock(
+	"@tedix/db/queries/billing/usage-reset-grants",
+	() => usageResetStorage,
+);
 const rateStorage = vi.hoisted(() => ({ list: vi.fn(), publish: vi.fn() }));
 vi.mock("@tedix/db/queries/billing/provider-model-rates", () => ({
 	listProviderModelRates: rateStorage.list,
@@ -373,6 +381,89 @@ describe("organization usage reset authority", () => {
 				periodStart: "2026-12-01T00:00:00.000Z",
 				reason: "limit hit",
 				actor: { id: "platform-human", type: "user" },
+			}),
+		);
+	});
+});
+
+describe("usage reset grant authority", () => {
+	const expiresAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
+	beforeEach(() => {
+		usageResetStorage.insertUsageResetGrant.mockReset();
+		usageResetStorage.listUsageResetGrants.mockReset();
+		usageResetStorage.listUsageResetGrants.mockResolvedValue([]);
+		creditStorage.resetOrganizationCreditUsage.mockReset();
+		creditStorage.resetOrganizationCreditUsage.mockResolvedValue(null);
+		creditStorage.getCreditPoolSnapshot.mockReset();
+		creditStorage.getCreditPoolSnapshot.mockResolvedValue({
+			periodStart: "2026-12-01T00:00:00.000Z",
+		});
+	});
+	it("refuses a grant from a tenant owner without platform admin", async () => {
+		await expect(
+			createRouterClient(billingContractRouter, {
+				context: context(["billing:manage"], true),
+			}).grantUsageReset({ expiresAt }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(usageResetStorage.insertUsageResetGrant).not.toHaveBeenCalled();
+	});
+	it("lets a platform admin grant a reset to another organization", async () => {
+		const ctx = context(["billing:manage"], true);
+		ctx.user = {
+			sub: "platform-human",
+			permissions: ["billing:manage"],
+			roles: ["platform-admin"],
+		};
+		const other = "7a11c0de-0000-4000-8000-000000000077";
+		await createRouterClient(billingContractRouter, {
+			context: ctx,
+		}).grantUsageReset({ organizationId: other, expiresAt });
+		expect(
+			usageResetStorage.insertUsageResetGrant,
+		).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.objectContaining({
+				organizationId: other,
+				grantedBy: "platform-human",
+				expiresAt,
+			}),
+		);
+	});
+	it("refuses use by a member or a tedi", async () => {
+		const member = { ...context(["billing:manage"], true), userRole: "member" };
+		const tedi = {
+			...context(["billing:write"]),
+			authType: "tedi",
+			apiKey: undefined,
+			user: { sub: "tedi-principal", permissions: [], roles: [] },
+			tediScopes: ["billing:write"],
+			tediId: "d3b0f0a2-51f6-4a7e-9a36-2a8f1f0b1f11",
+		};
+		for (const ctx of [member, tedi])
+			await expect(
+				createRouterClient(billingContractRouter, {
+					context: ctx as BaseContext,
+				}).useUsageReset({}),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(creditStorage.resetOrganizationCreditUsage).not.toHaveBeenCalled();
+	});
+	it("lets an owner use a reset only through a grant claim", async () => {
+		await expect(
+			createRouterClient(billingContractRouter, {
+				context: context(["billing:manage"], true),
+			}).useUsageReset({}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining("No usage reset is available"),
+		});
+		expect(
+			creditStorage.resetOrganizationCreditUsage,
+		).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.objectContaining({
+				organizationId,
+				useGrant: true,
+				actor: { id: "owner", type: "user" },
 			}),
 		);
 	});

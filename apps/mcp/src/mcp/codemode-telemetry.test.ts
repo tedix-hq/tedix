@@ -391,7 +391,7 @@ describe("Code Mode tail telemetry", () => {
 		expect(executeToolMock).not.toHaveBeenCalled();
 	});
 
-	it("runs only the organization usage reset while credits are used up", async () => {
+	it("runs only the organization usage resets while credits are used up", async () => {
 		executeToolMock.mockResolvedValue({
 			content: [],
 			structuredContent: { ok: true },
@@ -404,21 +404,35 @@ describe("Code Mode tail telemetry", () => {
 			config: { transport: "rpc", endpoint: "billing/resetCreditUsage" },
 			annotations: { readOnlyHint: false, destructiveHint: false },
 		});
+		const useReset = tool({
+			toolId: "billing__use_usage_reset",
+			config: { transport: "rpc", endpoint: "billing/useUsageReset" },
+			annotations: { readOnlyHint: false, destructiveHint: false },
+		});
+		const grantReset = tool({
+			toolId: "billing__grant_usage_reset",
+			config: { transport: "rpc", endpoint: "billing/grantUsageReset" },
+			annotations: { readOnlyHint: false, destructiveHint: false },
+		});
 		const ctx = makeServerCtx(
 			new Map([
 				["test__soft_fail", tool()],
 				[reset.toolId, reset],
+				[useReset.toolId, useReset],
+				[grantReset.toolId, grantReset],
 			]),
 		);
 		ctx.appMetadata!.mcpConfig!.toolScopes = {
 			soft_fail: [],
 			reset_credit_usage: [],
+			use_usage_reset: [],
+			grant_usage_reset: [],
 		};
 		Object.assign(ctx, {
 			callerIdentity: {
 				userId: "user-uuid",
 				authType: "user",
-				scopes: ["mcp:settings.admin"],
+				scopes: ["mcp:settings.admin", "platform:admin"],
 			},
 		});
 		Object.assign(ctx.env, {
@@ -445,14 +459,21 @@ describe("Code Mode tail telemetry", () => {
 		);
 		const call = registered.get("code")!;
 
-		const allowed = await call({
-			invocation: {
+		for (const invocation of [
+			{
 				callable: "billing.reset_credit_usage",
 				args: { subjectKind: "organization" },
 			},
-		});
-		expect(allowed.isError).not.toBe(true);
-		expect(executeToolMock).toHaveBeenCalledTimes(1);
+			{ callable: "billing.use_usage_reset", args: {} },
+			{
+				callable: "billing.grant_usage_reset",
+				args: { expiresAt: "2027-01-31T00:00:00.000Z" },
+			},
+		]) {
+			const allowed = await call({ invocation });
+			expect(allowed.isError).not.toBe(true);
+		}
+		expect(executeToolMock).toHaveBeenCalledTimes(3);
 		expect(walletRoutes).toEqual([]);
 
 		for (const input of [
@@ -469,7 +490,7 @@ describe("Code Mode tail telemetry", () => {
 			expect(refused.isError).toBe(true);
 			expect(JSON.stringify(refused)).toContain("monthly_credit_limit_reached");
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(1);
+		expect(executeToolMock).toHaveBeenCalledTimes(3);
 		expect(walletRoutes).toEqual(["charge", "charge", "charge"]);
 	});
 });

@@ -24,6 +24,7 @@ import { getMembersByOrganization } from "@tedix/db/queries/organization-members
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { type BaseContext } from "../../orpc";
+import { boundWalletRpc } from "../../../lib/wallet-rpc";
 
 export const os = implement(billingContract).$context<BaseContext>();
 
@@ -238,4 +239,21 @@ export function billingOrganization(context: BaseContext): string {
 		throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 	}
 	return context.organizationId;
+}
+
+/**
+ * The wallet caches the pool for a minute; after a usage reset, drop it so
+ * the next call is not still refused.
+ */
+export async function refreshCreditWallet(
+	context: BaseContext,
+	organizationId: string,
+): Promise<void> {
+	await boundWalletRpc(context.env)
+		?.wallet(organizationId, "refresh", {})
+		.catch((error: unknown) =>
+			console.error("[billing] wallet refresh after usage reset failed", {
+				exception: error instanceof Error ? error.name : typeof error,
+			}),
+		);
 }

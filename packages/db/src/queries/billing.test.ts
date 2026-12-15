@@ -31,6 +31,7 @@ import {
 	billingUsagePeriods,
 	billingUsageQuarantines,
 	billingUsageReservations,
+	billingUsageResetGrants,
 	stripeWebhookEvents,
 } from "../schema/billing";
 import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
@@ -46,6 +47,10 @@ import {
 	resetOrganizationCreditUsage,
 	setCreditCaps,
 } from "./billing/credit-limits";
+import {
+	insertUsageResetGrant,
+	listUsageResetGrants,
+} from "./billing/usage-reset-grants";
 import { getCreditPoolSnapshot } from "./billing/credit-pool";
 import {
 	grantTopUpCredits,
@@ -139,6 +144,7 @@ function setup(onPrepare?: (query: string) => void) {
 		billingCreditNotices,
 		billingMemberCreditNotices,
 		billingMemberCreditTopUps,
+		billingUsageResetGrants,
 		billingCreditMeterOutbox,
 		stripeWebhookEvents,
 		billingProviderReconciliations,
@@ -522,6 +528,63 @@ describe("organization credit pool", () => {
 			reason: "Limit reached during launch",
 			cleared: { includedCredits: 100 },
 		});
+	});
+
+	it("uses the oldest unexpired usage reset grant in the reset batch", async () => {
+		const { db, sqlite, now } = setup();
+		insertReservation(sqlite, "first");
+		await settle(db, "first", 800_000);
+		const grant = (id: string, grantedAt: string, expiresAt: string) =>
+			insertUsageResetGrant(db, {
+				id,
+				organizationId: "org-1",
+				grantedBy: "platform-admin-1",
+				grantedAt,
+				expiresAt,
+				reason: null,
+			});
+		await grant(
+			"expired",
+			"2026-07-01T00:00:00.000Z",
+			"2026-07-20T00:00:00.000Z",
+		);
+		await grant(
+			"newer",
+			"2026-07-26T00:00:00.000Z",
+			"2026-08-30T00:00:00.000Z",
+		);
+		await grant(
+			"older",
+			"2026-07-25T00:00:00.000Z",
+			"2026-08-30T00:00:00.000Z",
+		);
+		const use = (id: string) =>
+			resetOrganizationCreditUsage(db, {
+				id,
+				organizationId: "org-1",
+				periodStart: PERIOD_START,
+				actor: { id: "owner-1", type: "user" },
+				now,
+				useGrant: true,
+			});
+		expect(await use("first-use")).toMatchObject({ includedCredits: 100 });
+		expect(await creditPool(db, now)).toMatchObject({ includedUsedCredits: 0 });
+		expect(await use("second-use")).not.toBeNull();
+		// Only the expired grant is left, and it cannot be used.
+		expect(await use("third-use")).toBeNull();
+		const rows = await listUsageResetGrants(db, {
+			organizationId: "org-1",
+			since: "2026-06-27T00:00:00.000Z",
+		});
+		expect(
+			Object.fromEntries(rows.map((row) => [row.id, row.resetId])),
+		).toEqual({ older: "first-use", newer: "second-use", expired: null });
+		expect(
+			sqlite.prepare("SELECT id FROM audit_events ORDER BY id").all(),
+		).toEqual([
+			{ id: "billing-credit-usage-reset:first-use" },
+			{ id: "billing-credit-usage-reset:second-use" },
+		]);
 	});
 
 	it("records each organization credit notice at the first threshold crossing", async () => {

@@ -1,0 +1,274 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "697715e5-a42f-4be0-b2e2-8d0500ead8ff",
+	"prevIds": ["12221336-9079-4a6a-8bc3-a02fdfdbb83e"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "billing_usage_reset_grants"],
+			"writes": [
+				"s|tbl|public.billing_usage_reset_grants",
+				"n|tbl|public.billing_usage_reset_grants",
+				"e|tbl|public.billing_usage_reset_grants",
+				"n|rel|public.billing_usage_reset_grants",
+				"n|type|public.billing_usage_reset_grants",
+				"n|rel|public.billing_usage_reset_grants_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_usage_reset_grants",
+				"idx_billing_usage_reset_grants_org"
+			],
+			"writes": [
+				"s|idx|public.idx_billing_usage_reset_grants_org",
+				"n|idx|public.idx_billing_usage_reset_grants_org",
+				"e|idx|public.idx_billing_usage_reset_grants_org",
+				"n|rel|public.idx_billing_usage_reset_grants_org"
+			],
+			"reads": [
+				"n|tbl|public.billing_usage_reset_grants",
+				"n|sch|public",
+				"n|col|public.billing_usage_reset_grants.organization_id",
+				"n|col|public.billing_usage_reset_grants.expires_at"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "billing_usage_reset_grants"],
+			"writes": [
+				"s|fk|public.billing_usage_reset_grants.billing_usage_reset_grants_organization_id_organizations_id_fk",
+				"n|fk|public.billing_usage_reset_grants.billing_usage_reset_grants_organization_id_organizations_id_fk",
+				"e|fk|public.billing_usage_reset_grants.billing_usage_reset_grants_organization_id_organizations_id_fk",
+				"n|con|public.billing_usage_reset_grants.billing_usage_reset_grants_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.billing_usage_reset_grants",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.billing_usage_reset_grants.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "billing_usage_reset_grants",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "granted_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "granted_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "expires_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "reason",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "used_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "used_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "reset_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "idx_billing_usage_reset_grants_org",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "expires_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "billing_usage_reset_grants_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reset_grants",
+				"name": "billing_usage_reset_grants_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

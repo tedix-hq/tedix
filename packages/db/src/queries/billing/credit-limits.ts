@@ -6,7 +6,7 @@
 
 import { auditWriteTable, readAuditEventById } from "../audit-delivery";
 import type { CreditNoticeThreshold } from "@tedix/api-contract/utils/credit-pricing";
-import { and, asc, eq, exists, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { epochTimestamp, jsonParameter } from "../../core-store/dialect";
@@ -17,6 +17,7 @@ import {
 	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
 	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
 	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
+	billingUsageResetGrants as schemaBillingUsageResetGrants,
 } from "../../schema/billing";
 
 export interface CreditNoticeRow {
@@ -543,6 +544,11 @@ export interface ResetOrganizationCreditUsageInput {
 	reason?: string | null;
 	actor: { id: string; type: string };
 	now: string;
+	/**
+	 * Use the organization's oldest unused, unexpired usage reset grant. The
+	 * reset lands only if that grant is claimed in the same batch.
+	 */
+	useGrant?: boolean;
 }
 
 export interface OrganizationCreditUsageReset {
@@ -597,6 +603,7 @@ export async function resetOrganizationCreditUsage(
 	const notices = coreTable(db, schemaBillingCreditNotices);
 	const memberNotices = coreTable(db, schemaBillingMemberCreditNotices);
 	const auditEvents = auditWriteTable(db);
+	const grants = coreTable(db, schemaBillingUsageResetGrants);
 	const period = and(
 		eq(totals.organizationId, input.organizationId),
 		eq(totals.periodStart, input.periodStart),
@@ -650,12 +657,26 @@ export async function resetOrganizationCreditUsage(
 		eq(billingAccounts.organizationId, input.organizationId),
 		eq(billingAccounts.periodStart, input.periodStart),
 	);
-	const stillCurrent = exists(
+	const periodStillCurrent = exists(
 		db
 			.select({ one: sql`1` })
 			.from(billingAccounts)
 			.where(periodIsCurrent),
 	);
+	const grantClaimed = exists(
+		db
+			.select({ one: sql`1` })
+			.from(grants)
+			.where(
+				and(
+					eq(grants.organizationId, input.organizationId),
+					eq(grants.resetId, input.id),
+				),
+			),
+	);
+	const stillCurrent = input.useGrant
+		? and(periodStillCurrent, grantClaimed)!
+		: periodStillCurrent;
 	const auditId = `billing-credit-usage-reset:${input.id}`;
 	const metadata = {
 		subjectKind: "organization",
@@ -663,8 +684,34 @@ export async function resetOrganizationCreditUsage(
 		previousUsedCredits: aiCut + codeRunCut + serviceCut,
 		cleared,
 		reason: input.reason ?? null,
+		usageResetGrant: input.useGrant === true,
 	};
-	await db.batch([
+	const claimGrant = db
+		.update(grants)
+		.set({ usedAt: input.now, usedBy: input.actor.id, resetId: input.id })
+		.where(
+			and(
+				// bound-params: a subquery, not a caller-supplied list.
+				inArray(
+					grants.id,
+					db
+						.select({ id: grants.id })
+						.from(grants)
+						.where(
+							and(
+								eq(grants.organizationId, input.organizationId),
+								isNull(grants.usedAt),
+								gt(grants.expiresAt, input.now),
+							),
+						)
+						.orderBy(asc(grants.grantedAt), asc(grants.id))
+						.limit(1),
+				),
+				isNull(grants.usedAt),
+				periodStillCurrent,
+			),
+		);
+	const reset = [
 		db
 			.insert(auditEvents)
 			.select(
@@ -689,7 +736,11 @@ export async function resetOrganizationCreditUsage(
 						),
 					})
 					.from(billingAccounts)
-					.where(periodIsCurrent),
+					.where(
+						input.useGrant
+							? and(periodIsCurrent, grantClaimed)
+							: periodIsCurrent,
+					),
 			)
 			.onConflictDoNothing(),
 		db
@@ -737,7 +788,8 @@ export async function resetOrganizationCreditUsage(
 					stillCurrent,
 				),
 			),
-	]);
+	] as const;
+	await (input.useGrant ? db.batch([claimGrant, ...reset]) : db.batch(reset));
 	const saved = await readAuditEventById(db, input.organizationId, auditId);
 	if (!saved) return null;
 	return cleared;

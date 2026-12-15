@@ -1756,6 +1756,23 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "billing_usage_reset_grants",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"granted_by": "value",
+			"granted_at": "value",
+			"expires_at": "value",
+			"reason": "value",
+			"used_at": "value",
+			"used_by": "value",
+			"reset_id": "value"
+		}
+	},
+	{
 		"table": "cms_deprovision_operations",
 		"keys": [
 			"id"

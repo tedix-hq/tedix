@@ -194,26 +194,42 @@ function createExecutionRefs(): CodeModeExecutionRefs {
 	};
 }
 
-/** A direct call of the usage reset for a whole organization. */
-function resetsOrganizationCreditUsage(
+/** Usage resets that lift an organization's monthly credit limit. */
+const LIMIT_LIFTING_ENDPOINTS = new Set([
+	"billing/grantUsageReset",
+	"billing/useUsageReset",
+]);
+
+/**
+ * A direct call that lifts an organization's credit limit: the whole
+ * organization usage reset, granting a usage reset or using one.
+ */
+function liftsOrganizationCreditLimit(
 	serverCtx: ServerContext,
 	namespaceOverrides: Record<string, string> | undefined,
 	callable: string,
 	args: string,
 ): boolean {
-	const owners = [...serverCtx.loadedTools].filter(
-		([toolId, tool]) =>
-			projectedToolIdentity(toolId, tool, namespaceOverrides).ownerKey ===
-			callable,
-	);
+	const endpoints = [...serverCtx.loadedTools]
+		.filter(
+			([toolId, tool]) =>
+				projectedToolIdentity(toolId, tool, namespaceOverrides).ownerKey ===
+				callable,
+		)
+		.map(([, tool]) =>
+			tool.config?.transport === "rpc" &&
+			typeof tool.config.endpoint === "string"
+				? tool.config.endpoint
+				: undefined,
+		);
+	if (endpoints.length === 0) return false;
 	if (
-		owners.length === 0 ||
-		!owners.every(
-			([, tool]) =>
-				tool.config?.transport === "rpc" &&
-				tool.config.endpoint === "billing/resetCreditUsage",
+		endpoints.every(
+			(endpoint) => endpoint && LIMIT_LIFTING_ENDPOINTS.has(endpoint),
 		)
 	)
+		return true;
+	if (!endpoints.every((endpoint) => endpoint === "billing/resetCreditUsage"))
 		return false;
 	try {
 		const [input] = JSON.parse(args) as unknown[];
@@ -927,10 +943,10 @@ export async function registerCodeModeTools(
 										providers,
 									});
 						// Lifting an organization's credit limit must work at the limit;
-						// the API admits only platform admins to this reset.
+						// the API still decides who may reset, grant or use a reset.
 						if (
 							direct &&
-							resetsOrganizationCreditUsage(
+							liftsOrganizationCreditLimit(
 								serverCtx,
 								namespaceOverrides,
 								direct.callable,
