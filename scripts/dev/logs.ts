@@ -185,6 +185,17 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					generationAttempt: source.generationAttempt,
 				}
 			: {}),
+		...(source.message === "commitment.wake.failed"
+			? {
+					step: source.step,
+					failures: source.failures,
+					cause: source.cause,
+				}
+			: {}),
+		...(typeof source.message === "string" &&
+		source.message.startsWith("[App Catalog Sync]")
+			? { exception: source.exception }
+			: {}),
 		...(source.event === "aggregate.prefetch_failed"
 			? { reason: source.reason, appCount: source.appCount }
 			: {}),

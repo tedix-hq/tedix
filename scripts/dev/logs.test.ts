@@ -213,3 +213,27 @@ test("keeps the reason and exception type on skill ranking failures", () => {
 		exception: { type: "Error", cause: { type: "Error" } },
 	});
 });
+
+test("keeps the failed step and cause on commitment wake failures", () => {
+	const source = {
+		message: "commitment.wake.failed",
+		level: "warn",
+		step: "dispatch",
+		failures: 2,
+		cause: { type: "DrizzleQueryError", cause: { type: "Error" } },
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
+
+test("keeps the exception topology on App Catalog Sync failures", () => {
+	const source = {
+		message: "[App Catalog Sync] Vector page 20600 failed after retries",
+		level: "error",
+		exception: { type: "Error", cause: { type: "UnknownThrown" } },
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
