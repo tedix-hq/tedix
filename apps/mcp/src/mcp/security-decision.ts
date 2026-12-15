@@ -1,3 +1,4 @@
+import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
 import { getApiClient } from "../lib/api-client";
 import { gateDecisionMetadata } from "./gate-decision";
 import {
@@ -68,7 +69,7 @@ function shouldAuditMcpAccessDenial(
 
 const SAFE_OPERATION_ID = /^[A-Za-z0-9_.:/-]{1,200}$/;
 
-function safeOperationId(value: unknown): string | undefined {
+export function safeOperationId(value: unknown): string | undefined {
 	return typeof value === "string" && SAFE_OPERATION_ID.test(value)
 		? value
 		: undefined;
@@ -88,7 +89,7 @@ async function readRequestEnvelope(request: Request): Promise<{
 	}
 
 	try {
-		const body = (await request.clone().json()) as unknown;
+		const body = await readBoundedJson(request);
 		const record =
 			typeof body === "object" && body !== null && !Array.isArray(body)
 				? (body as Record<string, unknown>)

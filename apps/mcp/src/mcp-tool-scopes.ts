@@ -2,6 +2,7 @@ import {
 	resolveMcpToolRequiredScopes,
 	resolveMcpToolNamespace,
 } from "@tedix/mcp-shared/auth/tool-scopes";
+import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
 import {
 	isNativeCatalogTool,
 	NATIVE_CATALOG_REQUIRED_SCOPES,
@@ -30,7 +31,7 @@ export async function extractRequiredScopes(
 	}
 
 	try {
-		const parsed = (await request.clone().json()) as unknown;
+		const parsed = await readBoundedJson(request);
 		// [security] A JSON-RPC array previously returned `undefined` here, which
 		// resolves no required scopes and skips the request-level gate entirely.
 		// It was unreachable only because `StatelessMcpTransport` rejects arrays

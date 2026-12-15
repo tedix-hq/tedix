@@ -55,6 +55,7 @@ import { formatGatewayAuthResponse } from "./gateway-auth-error";
 import { stripRedundantApiKeyHeader } from "./auth-helpers";
 import { resolveRequestHostname } from "./hostname";
 import { createMcpLogger } from "./log";
+import { safeOperationId } from "./mcp/security-decision";
 import { scrubSensitiveLogText } from "./mcp/handler-log-redaction";
 import { handleExternalAgentSessionExchange } from "./external-agent-session";
 import { type PoppyDoorTraffic } from "./poppy-door-traffic";
@@ -200,9 +201,8 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 }
 
 function logOperationId(value: unknown): string | undefined {
-	return typeof value === "string" && /^[A-Za-z0-9_.:/-]{1,200}$/.test(value)
-		? scrubSensitiveLogText(value)
-		: undefined;
+	const id = safeOperationId(value);
+	return id === undefined ? undefined : scrubSensitiveLogText(id);
 }
 
 async function readMcpFailureFields(request: Request) {

@@ -1,6 +1,7 @@
 import type { JSONRPCMessage } from "@modelcontextprotocol/server";
 import { SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { decodeMcpHeaderValue } from "./mcp-param-headers";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
@@ -22,9 +23,6 @@ import {
 export const ERR_HEADER_MISMATCH = -32_020;
 export const ERR_MISSING_REQUIRED_CLIENT_CAPABILITY = -32_021;
 export const ERR_UNSUPPORTED_PROTOCOL_VERSION = -32_022;
-/** Match the official TypeScript SDK HTTP-entry default (2.2.0). */
-const MAX_MCP_REQUEST_BODY_BYTES = 4 * 1024 * 1024;
-
 /**
  * Bounded read for the hand-rolled transport path. Simple mounts delegate body
  * parsing to the official SDK; extension-shaped mounts must enforce the same
@@ -34,7 +32,7 @@ export async function readBoundedRequestBody(
 	request: Pick<Request, "headers" | "body">,
 ): Promise<{ tooLarge: true } | { tooLarge: false; text: string }> {
 	if (
-		Number(request.headers.get("content-length")) > MAX_MCP_REQUEST_BODY_BYTES
+		Number(request.headers.get("content-length")) > MCP_REQUEST_BODY_MAX_BYTES
 	) {
 		return { tooLarge: true };
 	}
@@ -48,13 +46,29 @@ export async function readBoundedRequestBody(
 			const { done, value } = await reader.read();
 			if (done) break;
 			received += value.byteLength;
-			if (received > MAX_MCP_REQUEST_BODY_BYTES) return { tooLarge: true };
+			if (received > MCP_REQUEST_BODY_MAX_BYTES) {
+				// Cancelling a cloned (teed) branch can wait for the original
+				// body, which remains unread until routing finishes.
+				void reader.cancel().catch(() => {});
+				return { tooLarge: true };
+			}
 			text += decoder.decode(value, { stream: true });
 		}
 	} finally {
 		reader.releaseLock();
 	}
 	return { tooLarge: false, text: text + decoder.decode() };
+}
+
+/**
+ * Parse a clone of the request body as JSON through the bounded reader. Throws
+ * when the body is too large or not valid JSON, like `request.json()` does for
+ * a malformed body.
+ */
+export async function readBoundedJson(request: Request): Promise<unknown> {
+	const body = await readBoundedRequestBody(request.clone());
+	if (body.tooLarge) throw new Error("MCP request body too large");
+	return JSON.parse(body.text);
 }
 
 export const MCP_SUPPORTED_PROTOCOL_VERSIONS = [
@@ -166,7 +180,7 @@ export function requestBodyTooLargeResponse(
 	return rpcError(
 		413,
 		-32_000,
-		`Payload Too Large: Request body must not exceed ${MAX_MCP_REQUEST_BODY_BYTES} bytes`,
+		`Payload Too Large: Request body must not exceed ${MCP_REQUEST_BODY_MAX_BYTES} bytes`,
 		cors,
 	);
 }

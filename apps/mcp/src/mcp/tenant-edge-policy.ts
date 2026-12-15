@@ -1,6 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
+import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
 import type { MultiOrgMcpSelection } from "../human-mcp-grant";
 import type { ResolvedApp } from "../resolution";
 import type { ServerContext } from "./server-context";
@@ -20,7 +21,7 @@ export async function isTenantPolicyEdgeAdmission(input: {
 	toolScopes?: Record<string, string[]>;
 }): Promise<boolean> {
 	try {
-		const body = await input.request.clone().json();
+		const body = await readBoundedJson(input.request);
 		if (
 			!isRecord(body) ||
 			body.method !== "tools/call" ||

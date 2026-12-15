@@ -5,6 +5,7 @@ import {
 } from "@tedix/mcp-shared/protocol";
 import {
 	MCP_SUPPORTED_PROTOCOL_VERSIONS,
+	readBoundedRequestBody,
 	validateModernProtocolHeaders,
 } from "@tedix/mcp-shared/transport-protocol";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -84,39 +85,9 @@ export async function readJsonRpcEnvelope(
 	request: Request,
 ): Promise<JsonRpcEnvelopeRead> {
 	try {
-		const clone = request.clone();
-		if (
-			Number(clone.headers.get("content-length")) > MCP_REQUEST_BODY_MAX_BYTES
-		) {
-			return { error: requestBodyTooLargeResponse() };
-		}
-		if (!clone.body) return null;
-		const reader = clone.body.getReader();
-		const chunks: Uint8Array[] = [];
-		let received = 0;
-		try {
-			for (;;) {
-				const { done, value } = await reader.read();
-				if (done) break;
-				received += value.byteLength;
-				if (received > MCP_REQUEST_BODY_MAX_BYTES) {
-					// Cancelling a cloned (teed) branch can wait for the original
-					// body, which remains unread until routing finishes.
-					void reader.cancel().catch(() => {});
-					return { error: requestBodyTooLargeResponse() };
-				}
-				chunks.push(value);
-			}
-		} finally {
-			reader.releaseLock();
-		}
-		const bytes = new Uint8Array(received);
-		let offset = 0;
-		for (const chunk of chunks) {
-			bytes.set(chunk, offset);
-			offset += chunk.byteLength;
-		}
-		const body = JSON.parse(new TextDecoder().decode(bytes));
+		const read = await readBoundedRequestBody(request.clone());
+		if (read.tooLarge) return { error: requestBodyTooLargeResponse() };
+		const body = JSON.parse(read.text);
 		if (isRecord(body)) {
 			return { body };
 		}
