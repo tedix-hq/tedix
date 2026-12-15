@@ -1324,6 +1324,38 @@ describe("work run command lifecycle", () => {
 		expect(fixture.attemptStore.get(ATTEMPT_KEY)).toBe("replacement");
 	});
 
+	test("a refused heartbeat reports a structured lease-lost error with --json", async () => {
+		const fixture = makeContext(
+			{
+				command: [process.execPath, "-e", "await Bun.sleep(900)"],
+				note: "Command result",
+			},
+			undefined,
+			(source) => {
+				if (source.includes("start_work_attempt"))
+					return {
+						attempt: {
+							id: ATTEMPT,
+							expiresAt: new Date(Date.now() + 600).toISOString(),
+						},
+					};
+				if (source.includes("heartbeat_work_attempt"))
+					return { code: "FORBIDDEN", status: 403, message: "lease refused" };
+				return { id: ITEM };
+			},
+			{ json: true },
+		);
+		const result = await capture(`run ${ITEM}`, fixture.ctx);
+		expect(result.code).toBe(WORK_EXIT_FAIL);
+		const failures = result.out.filter((line) => line.includes('"error"'));
+		expect(failures).toHaveLength(1);
+		const body = JSON.parse(failures[0]!);
+		expect(body.reason).toBe("lease_lost");
+		expect(body.nextCommands).toContain(`tedix work context ${ITEM}`);
+		expect(body.nextCommands).toContain(`tedix work start ${ITEM}`);
+		expect(fixture.sources.join(" ")).not.toContain("settle_work_attempt");
+	});
+
 	test("stale renewal kills the command before it can write its result", async () => {
 		const directory = mkdtempSync(join(tmpdir(), "work-run-"));
 		const marker = join(directory, "finished");

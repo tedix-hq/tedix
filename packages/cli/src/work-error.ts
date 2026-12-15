@@ -24,7 +24,7 @@ export function workErrorDetails(error: BoardError, id?: string) {
 	} else if (!id || error.message.startsWith("Unknown work verb")) {
 		nextCommands = ["tedix work --help"];
 	} else if (
-		/stale_attempt|invalid_lease|attempt_expired|attempt_not_cached/i.test(
+		/stale_attempt|invalid_lease|lease_lost|attempt_expired|attempt_not_cached/i.test(
 			reason,
 		)
 	) {

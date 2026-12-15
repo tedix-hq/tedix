@@ -2,15 +2,11 @@ import { spawn } from "node:child_process";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { errorText } from "./format";
 import { createLeaseRenewer, isAttemptConflict } from "./lease-renewer";
-import {
-	cachedAttemptId,
-	withSession,
-	workAttemptKey,
-	WORK_EXIT_FAIL,
-} from "./work-identity";
+import { cachedAttemptId, withSession, workAttemptKey } from "./work-identity";
 import { workComplete, workSettle, workStart } from "./work-lifecycle";
 import { boardCall, nativeCommands } from "./work-native";
 import { resolveWorkItemId } from "./work-list-queries";
+import { fail } from "./work-render";
 import type { WorkContext } from "./work";
 
 export async function workRun(ctx: WorkContext, id: string): Promise<number> {
@@ -144,8 +140,11 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 	await renewer.done;
 	if (thrown !== undefined) throw thrown;
 	if (failure) {
-		console.error(failure);
-		return WORK_EXIT_FAIL;
+		return fail(
+			{ ...ctx, errorWorkItemId: id },
+			{ reason: "lease_lost", message: failure },
+			failure,
+		);
 	}
 	resetDeadline();
 	const outcome = interrupted
