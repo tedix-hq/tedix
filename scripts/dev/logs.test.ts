@@ -63,6 +63,53 @@ test("keeps JWT failure reason and client label in compact logs", () => {
 	);
 });
 
+test("keeps page counts on wake console messages and identifies individual receipts", () => {
+	const counts = {
+		deferred: 0,
+		runStateUnavailable: 1,
+		budgetExhausted: 0,
+		windowsProcessed: 1,
+	};
+	const receipt = {
+		message: "commitment.wake.receipt",
+		id: "wake-example",
+		dueAt: "2026-12-15T05:30:00.000Z",
+		outcome: "ack",
+		...counts,
+	};
+	const catchup = {
+		message: "commitment.wake.catchup",
+		scheduledTime: Date.parse(receipt.dueAt),
+		...counts,
+	};
+	for (const source of [receipt, catchup]) {
+		expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+			source,
+		);
+	}
+});
+
+test("keeps claims audit fields without copying token values", () => {
+	const audit = {
+		event: "auth.claims_audit",
+		surface: "api",
+		expectedAudiences: ["api"],
+		expectedIssuer: "example-project",
+		actualIssuer: "other-project",
+		wouldRejectAudience: false,
+		wouldRejectIssuer: true,
+		wouldReject: true,
+		passedOnlyViaProjectId: false,
+		missingAudienceClaim: true,
+	};
+	const source = { ...audit, token: "fixture-token" };
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toEqual({
+		time: new Date(0).toISOString(),
+		...audit,
+		actualAudiences: [],
+	});
+});
+
 test("keeps the step name so cache budget errors can be counted by step", () => {
 	const source = {
 		event: "step_budget.exceeded",

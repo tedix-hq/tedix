@@ -198,6 +198,42 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					cliVersion: source.cliVersion,
 				}
 			: {}),
+		...(source.event === "auth.claims_audit"
+			? {
+					surface: source.surface,
+					expectedAudiences: source.expectedAudiences,
+					// Cloudflare can omit an empty array from the log record.
+					actualAudiences:
+						source.actualAudiences ??
+						(source.missingAudienceClaim === true ? [] : undefined),
+					expectedIssuer: source.expectedIssuer,
+					actualIssuer: source.actualIssuer,
+					wouldRejectAudience: source.wouldRejectAudience,
+					wouldRejectIssuer: source.wouldRejectIssuer,
+					wouldReject: source.wouldReject,
+					passedOnlyViaProjectId: source.passedOnlyViaProjectId,
+					missingAudienceClaim: source.missingAudienceClaim,
+				}
+			: {}),
+		...(source.message === "commitment.wake.receipt" ||
+		source.message === "commitment.wake.catchup"
+			? {
+					id: source.id,
+					dueAt: source.dueAt,
+					scheduledTime: source.scheduledTime,
+					remindersClosed: source.remindersClosed,
+					observed: source.observed,
+					dispatched: source.dispatched,
+					deduplicated: source.deduplicated,
+					deferred: source.deferred,
+					runStateUnavailable: source.runStateUnavailable,
+					retried: source.retried,
+					failed: source.failed,
+					windowsSkippedMaxAge: source.windowsSkippedMaxAge,
+					windowsProcessed: source.windowsProcessed,
+					budgetExhausted: source.budgetExhausted,
+				}
+			: {}),
 		phase: source.phase,
 		...(source.event === "aggregate.l2_read_timeout"
 			? { reason: source.reason, payloadBytes: source.payloadBytes }
