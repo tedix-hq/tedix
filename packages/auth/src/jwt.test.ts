@@ -57,6 +57,32 @@ describe("OAuth client token detection", () => {
 	});
 });
 
+describe("computeClaimsAudit", () => {
+	const audit = { surface: "mcp:edge", expected: ["P_example"] };
+	const issuerFor = (project: string) =>
+		`https://api.descope.com/v1/apps/agentic/${project}/RS_connect`;
+
+	it("accepts a Descope app issuer of the configured project", () => {
+		expect(
+			computeClaimsAudit(
+				audit,
+				{ iss: issuerFor("P_example"), aud: "P_example" },
+				"P_example",
+			),
+		).toMatchObject({ wouldRejectIssuer: false, wouldReject: false });
+	});
+
+	it("flags a Descope app issuer of another project", () => {
+		expect(
+			computeClaimsAudit(
+				audit,
+				{ iss: issuerFor("P_other"), aud: "P_example" },
+				"P_example",
+			),
+		).toMatchObject({ wouldRejectIssuer: true, wouldReject: true });
+	});
+});
+
 describe("reportClaimsAudit", () => {
 	it("logs each flagged finding once an hour and never a clean token", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

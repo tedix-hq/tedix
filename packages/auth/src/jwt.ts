@@ -366,7 +366,8 @@ function audienceList(raw: unknown): string[] {
  * Pure: what would audience and issuer enforcement have done for this token?
  *
  * Compare the audience to this surface's expectations and the issuer to
- * the canonical project ID. The caller preserves the original app issuer.
+ * the canonical project ID. The caller preserves the original app issuer;
+ * a Descope app issuer of the same project counts as expected.
  *
  * A token with no `aud` at all is NOT counted as a rejection — Tedix's own
  * session JWTs are not guaranteed to carry one (that is project-level JWT
@@ -385,7 +386,8 @@ export function computeClaimsAudit(
 	);
 	const actualIssuer = typeof claims.iss === "string" ? claims.iss : "";
 	const wouldRejectAudience = actualAudiences.length > 0 && !satisfiesExpected;
-	const wouldRejectIssuer = actualIssuer !== projectId;
+	const wouldRejectIssuer =
+		actualIssuer !== projectId && !isProjectAppIssuer(actualIssuer, projectId);
 	return {
 		surface: audit.surface,
 		expectedAudiences: audit.expected,
@@ -616,4 +618,13 @@ export function isDescopeAppIssuer(issuer: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/** A Descope app issuer such as `/v1/apps/agentic/<project>/<app>` of this project. */
+function isProjectAppIssuer(issuer: string, projectId: string): boolean {
+	if (!isDescopeAppIssuer(issuer)) return false;
+	return new URL(issuer).pathname
+		.slice("/v1/apps/".length)
+		.split("/")
+		.includes(projectId);
 }

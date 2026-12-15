@@ -264,7 +264,10 @@ export interface ClaimsAuditEvent {
 	expectedIssuer: string;
 	/** The original Descope app issuer or the SDK-normalized project issuer. */
 	actualIssuer: string;
-	/** The measured issuer differs from the expected project ID. */
+	/**
+	 * The measured issuer is neither the expected project ID nor a Descope
+	 * app issuer (`/v1/apps/...`) of that project.
+	 */
 	wouldRejectIssuer: boolean;
 	/** Headline: either strict check would have rejected this token. */
 	wouldReject: boolean;
