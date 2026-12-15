@@ -14,7 +14,7 @@ import { fileGatewayCooldown } from "../gateway-cooldown";
 import { harnessOf } from "./agent-status";
 import { readCache, readRecallCache, writeCache } from "./context-cache";
 import { hostEvent, insideRoot, PROFILE, type HookDeps } from "./hook-io";
-import { repoSlug } from "./prompt-context";
+import { repoSlug } from "./prompt-context-boundary";
 
 /** No path, command or brief text leaves the local matcher. */
 export async function recallForSituation(

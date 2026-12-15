@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workToolCall } from "./decision-capture";
 import type { JsonObject } from "./hook-io";
-import { branchTopics, repoSlug, runPromptContext } from "./prompt-context";
+import { runPromptContext } from "./prompt-context";
+import { branchTopics, repoSlug } from "./prompt-context-boundary";
 
 /** Checks for fresh context, tenant fences and prompt privacy. */
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";

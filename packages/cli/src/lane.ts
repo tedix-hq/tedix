@@ -3,7 +3,7 @@ import { runSessionProcess, sessionRunUsage } from "./session-run";
 import { createHash } from "node:crypto";
 import { briefRepository } from "@tedix/context-core/situational-recall";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { repoSlug } from "./hooks/prompt-context";
+import { repoSlug } from "./hooks/prompt-context-boundary";
 import { spawnSync } from "node:child_process";
 import {
 	mkdirSync,

@@ -22,10 +22,10 @@ import {
 import { repositoryName } from "./decision-capture";
 import {
 	gatewayCode,
-	openRequestLines,
 	workBoundaryCode,
 	workBoundaryLine,
-} from "./prompt-context";
+} from "./prompt-context-boundary";
+import { openRequestLines } from "./prompt-context-requests";
 import { needsYou } from "./needs-you";
 import {
 	type HookDeps,
