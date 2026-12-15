@@ -1,10 +1,19 @@
 import type { TediObservabilitySnapshot } from "@tedix/api-contract/schemas/analytics";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import type { TediObservabilityRuntimeRow } from "@tedix/db/queries/cognitive-runtime";
+import { insertAuditEvent } from "@tedix/db/queries/audit";
+import {
+	listTediObservabilityRows,
+	type TediObservabilityRuntimeRow,
+} from "@tedix/db/queries/cognitive-runtime";
+import { listSkillRetrievalUtility } from "@tedix/db/queries/skill-retrieval-utility";
 import {
 	getTediById,
 	getTediByIdForOrganization,
 } from "@tedix/db/queries/tedis";
+import { toJsonRecord } from "@tedix/db/utils/json";
+import { auditActor } from "../audit-helpers";
+import { AUTHZ } from "../orpc-authorization";
+import { authedAnalyticsOs } from "./analytics/implementer";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 
@@ -192,3 +201,122 @@ export function projectTediObservability(input: {
 		auditReceiptId: input.auditReceiptId,
 	};
 }
+
+export const getTediObservabilitySnapshotProcedure =
+	authedAnalyticsOs.getTediObservabilitySnapshot
+		.use(AUTHZ.analyticsRead)
+		.handler(async ({ input, context }) => {
+			const from = new Date(input.from);
+			const to = new Date(input.to);
+			if (
+				to.getTime() <= from.getTime() ||
+				to.getTime() - from.getTime() > OBSERVABILITY_MAX_WINDOW_MS
+			) {
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Observability window must be positive and no longer than 24 hours",
+				);
+			}
+			const tedi = await requireObservabilityTediAccess(context, input.tediId);
+			const rows = await listTediObservabilityRows(context.db, {
+				organizationId: tedi.organizationId,
+				tediId: input.tediId,
+				from: from.toISOString(),
+				to: to.toISOString(),
+				limit: input.limit,
+			});
+			const receiptId = crypto.randomUUID();
+			const actor = auditActor(context);
+			await insertAuditEvent(context.db, {
+				id: receiptId,
+				organizationId: tedi.organizationId,
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: "observability.snapshot.read",
+				resourceType: "tedi",
+				resourceId: input.tediId,
+				metadata: toJsonRecord({
+					from: from.toISOString(),
+					to: to.toISOString(),
+					limit: input.limit,
+					runtimeEventCount: rows.runtimeEvents.length,
+					auditEventCount: rows.auditEvents.length,
+					truncated: rows.runtimeTruncated || rows.auditTruncated,
+					...actor.actorMetadata,
+				}),
+				ipAddress: context.headers.get("CF-Connecting-IP"),
+				userAgent: context.headers.get("User-Agent"),
+			});
+			return projectTediObservability({
+				tediId: input.tediId,
+				from: from.toISOString(),
+				to: to.toISOString(),
+				runtimeEvents: rows.runtimeEvents,
+				auditEvents: rows.auditEvents,
+				truncated: rows.runtimeTruncated || rows.auditTruncated,
+				auditReceiptId: receiptId,
+			});
+		});
+
+export const getSkillRetrievalUtilityProcedure =
+	authedAnalyticsOs.getSkillRetrievalUtility
+		.use(AUTHZ.analyticsRead)
+		.handler(async ({ input, context }) => {
+			const from = new Date(input.from);
+			const to = new Date(input.to);
+			if (
+				to.getTime() <= from.getTime() ||
+				to.getTime() - from.getTime() > OBSERVABILITY_MAX_WINDOW_MS
+			) {
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Skill utility window must be positive and no longer than 24 hours",
+				);
+			}
+			const tedi = await requireObservabilityTediAccess(context, input.tediId);
+			const result = await listSkillRetrievalUtility(context.db, {
+				organizationId: tedi.organizationId,
+				tediId: input.tediId,
+				from: from.toISOString(),
+				to: to.toISOString(),
+				limit: input.limit,
+			});
+			const auditReceiptId = crypto.randomUUID();
+			const actor = auditActor(context);
+			await insertAuditEvent(context.db, {
+				id: auditReceiptId,
+				organizationId: tedi.organizationId,
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: "skill.retrieval_utility.read",
+				resourceType: "tedi",
+				resourceId: input.tediId,
+				metadata: toJsonRecord({
+					from: from.toISOString(),
+					to: to.toISOString(),
+					limit: input.limit,
+					rowCount: result.rows.length,
+					truncated: result.truncated,
+					...actor.actorMetadata,
+				}),
+				ipAddress: context.headers.get("CF-Connecting-IP"),
+				userAgent: context.headers.get("User-Agent"),
+			});
+			return {
+				tediId: input.tediId,
+				from: from.toISOString(),
+				to: to.toISOString(),
+				source: "tenant_d1" as const,
+				truncated: result.truncated,
+				metrics: {
+					injected: result.rows.length,
+					verifiedSuccess: result.rows.filter((row) => row.status === "success")
+						.length,
+					verifiedFailure: result.rows.filter((row) => row.status === "failure")
+						.length,
+					unknown: result.rows.filter((row) => row.status === "unknown").length,
+				},
+				rows: result.rows,
+				auditReceiptId,
+			};
+		});

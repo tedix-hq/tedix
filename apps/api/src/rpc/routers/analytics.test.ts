@@ -479,6 +479,7 @@ describe("tedi observability snapshot", () => {
 	});
 
 	it("allows an analytics-scoped tedi to read only its own snapshot", async () => {
+		mocks.getOrganizationById.mockResolvedValue({ id: ORG_ID });
 		const context = createContext();
 		context.user = undefined;
 		context.authType = undefined;
