@@ -175,13 +175,14 @@ describe("Production ConversationFacet on native Pi", () => {
 			requestId: null,
 		});
 	});
-	it("reuses the owned tools-off answer at the configured ceiling, including replay", async () => {
+	it("reuses tools-off answers at the configured ceiling across replay and streaming", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		await agent.setup("tool");
 		await agent.enableFacetTool();
 		const turn = await agent.turn("ceiling", { maxSteps: 1 });
 		expect(turn.result.stopReason).toBe("step_ceiling");
 		expect(turn.result.assistantText).toContain("Partial results above");
+		expect(turn.result.assistantText).toContain("owned answer 1");
 		const view = await inspect(agent);
 		expect(view.stats).toMatchObject({
 			requests: 1,
@@ -190,19 +191,13 @@ describe("Production ConversationFacet on native Pi", () => {
 			receipts: 1,
 		});
 		expect(view.stats.toolChoices).toEqual([{ type: "none" }]);
-		expect(turn.result.assistantText).toContain("owned answer 1");
 		const replay = await agent.turn("ceiling", { maxSteps: 1 });
 		expect(replay.result).toEqual(turn.result);
 		expect((await inspect(agent)).stats.requests).toBe(1);
-		const next = await agent.turn("next-ceiling", { maxSteps: 1 });
-		expect(next.result.assistantText).toContain("owned answer 2");
-		expect((await inspect(agent)).stats.requests).toBe(2);
-	});
-	it("streams the step-limit notice when the owned answer needs no closing report", async () => {
-		const agent = await fixture(crypto.randomUUID());
-		await agent.setup("tool");
-		await agent.enableFacetTool();
-		const stream = await agent.streamTurn("stream-ceiling", false, 1);
+
+		// Padded provider text must match the normalized answer without another request.
+		await agent.setup("padded");
+		const stream = await agent.streamTurn("next-ceiling", false, 1);
 		const { frames } = parseFacetStreamFrames(
 			await new Response(stream).text(),
 		);
@@ -212,14 +207,10 @@ describe("Production ConversationFacet on native Pi", () => {
 			budgetName: "step_ceiling",
 			text: expect.stringContaining("raise the tedi's per-turn step limit"),
 		});
-		expect((await inspect(agent)).stats.requests).toBe(1);
-	});
-	it("compares tools-off text with the owned-answer whitespace normalization", async () => {
-		const agent = await fixture(crypto.randomUUID());
-		await agent.setup("padded");
-		const turn = await agent.turn("padded", { maxSteps: 1 });
-		expect(turn.result.assistantText).toContain("owned answer 1");
-		expect((await inspect(agent)).stats.requests).toBe(1);
+		expect(frames.at(-1)).toMatchObject({
+			text: expect.stringContaining("owned answer 2"),
+		});
+		expect((await inspect(agent)).stats.requests).toBe(2);
 	});
 	it.each(["empty", "truncated"] as const)(
 		"retains the salvage report when the tools-off response is %s",
@@ -284,12 +275,15 @@ describe("Production ConversationFacet on native Pi", () => {
 		);
 		expect((await inspect(agent)).stats.requests).toBe(0);
 	});
-	it("pauses before effects and approval resumes exactly one native tool", async () => {
+	it("pauses before effects and resumes the approval stream with exactly one native tool effect", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		await agent.setup("tool");
 		const running = agent.turn("approved", { approval: true });
 		const approval = await waitForApproval(agent);
 		expect((await inspect(agent)).stats.effects).toBe(0);
+		const stream = await agent.resumeConfiguredConversationTurn("approved");
+		expect(stream).not.toBeNull();
+		const frames = stream ? new Response(stream).text() : Promise.resolve("");
 		await agent.resolveToolApproval({
 			userId: "fixture-user",
 			approvalId: approval.approvalId,
@@ -297,6 +291,13 @@ describe("Production ConversationFacet on native Pi", () => {
 		});
 		const answer = await running;
 		expect(answer.result.assistantText).toContain("owned answer");
+		const wire = await frames;
+		expect(wire).toContain("data-pi-snapshot");
+		expect(wire).toContain("tool-approval-request");
+		expect(parseFacetStreamFrames(wire).frames.at(-1)).toMatchObject({
+			kind: "done",
+			text: answer.result.assistantText,
+		});
 		expect((await inspect(agent)).stats).toMatchObject({
 			requests: 2,
 			effects: 1,
@@ -370,13 +371,13 @@ describe("Production ConversationFacet on native Pi", () => {
 	});
 });
 
-it("native compaction preserves exact protected head tool groups, last20 and repeated context", async () => {
+it("native compaction preserves the protected head, whole boundary tool group and repeated last20 context", async () => {
 	const agent = await fixture(crypto.randomUUID());
 	await agent.setup("tool");
 	await agent.enableFacetTool();
 	await agent.turn("head");
 	await agent.setup("text");
-	await agent.seedCompactionEntries();
+	await agent.seedCompactionEntries(32, 0, true);
 	expect(await agent.seedReadEvidenceFixture()).toBe(true);
 	await agent.compactFixture();
 	expect(JSON.parse(await agent.staleReadEvidenceFixture())).toMatchObject({
@@ -386,11 +387,16 @@ it("native compaction preserves exact protected head tool groups, last20 and rep
 	const first = JSON.stringify((await inspect(agent)).stats.prompts.at(-1));
 	expect(first.includes("input head")).toBe(true);
 	expect(first.includes("fixture-call:head")).toBe(true);
-	for (let index = 12; index < 32; index++)
+	expect(first).toContain("retained-row-10:");
+	// The tool call and result replace rows 11 and 12 in this fixture.
+	expect(first.split("boundary-call").length - 1).toBe(2);
+	for (let index = 13; index < 32; index++)
 		expect(first.split(`retained-row-${index}:`).length - 1).toBe(1);
 	const summary = await agent.summaryFixture();
 	expect(summary).not.toContain("input head");
 	expect(summary).not.toContain("fixture-call:head");
+	expect(summary).not.toContain("boundary-call");
+	expect(summary).not.toContain("retained-row-10:");
 	expect(summary).not.toContain("retained-row-31:");
 	await agent.seedCompactionEntries(32, 32);
 	await agent.compactFixture();
@@ -420,50 +426,6 @@ it("native generation compacts oversized imported history before provider dispat
 	expect(prompt.includes("retained-row-255:")).toBe(true);
 	expect(prompt.includes("Fixture retained summary")).toBe(true);
 });
-it("native compaction retains the whole tool turn crossing the last20 boundary", async () => {
-	const agent = await fixture(crypto.randomUUID());
-	await agent.setup("tool");
-	await agent.enableFacetTool();
-	await agent.turn("head");
-	await agent.setup("text");
-	await agent.seedCompactionEntries(32, 0, true);
-	await agent.compactFixture();
-	await agent.turn("after-boundary");
-	const prompt = JSON.stringify((await inspect(agent)).stats.prompts.at(-1));
-	expect(prompt).toContain("retained-row-10:");
-	expect(prompt.split("boundary-call").length - 1).toBe(2);
-	const summary = await agent.summaryFixture();
-	expect(summary).not.toContain("boundary-call");
-	expect(summary).not.toContain("retained-row-10:");
-});
-it("resumed native snapshot observes approval and drains the owned receipt", async () => {
-	const agent = await fixture(crypto.randomUUID());
-	await agent.setup("tool");
-	const first = agent.turn("resume", { approval: true });
-	const approval = await waitForApproval(agent);
-	const stream = await agent.resumeConfiguredConversationTurn("resume");
-	expect(stream).not.toBeNull();
-	const frames = stream ? new Response(stream).text() : Promise.resolve("");
-	await agent.resolveToolApproval({
-		userId: "fixture-user",
-		approvalId: approval.approvalId,
-		approved: true,
-	});
-	const result = await first;
-	const wire = await frames;
-	expect(wire).toContain("data-pi-snapshot");
-	expect(wire).toContain("tool-approval-request");
-	const parsed = wire
-		.trim()
-		.split("\n")
-		.map((line) => JSON.parse(line) as { kind: string; text?: string });
-	expect(parsed.at(-1)).toMatchObject({
-		kind: "done",
-		text: result.result.assistantText,
-	});
-	expect((await inspect(agent)).stats.effects).toBe(1);
-});
-
 it("approval survives eviction without a duplicated effect or provider receipt", async () => {
 	const name = crypto.randomUUID();
 	const agent = await fixture(name);
