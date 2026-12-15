@@ -38,7 +38,7 @@ const OrganizationPortfolioApp = lazy(() =>
 	})),
 );
 const WorkCasesPage = lazy(() =>
-	import("./work-cases-pages").then((m) => ({ default: m.WorkCasesPage })),
+	import("./work-cases-list").then((m) => ({ default: m.WorkCasesPage })),
 );
 
 const TAB_LABELS: Record<WorkTab, string> = {

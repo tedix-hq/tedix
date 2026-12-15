@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { WorkCasePage, WorkCasePending } from "@/components/work-cases-pages";
+import { WorkCasePage, WorkCasePending } from "@/components/work-case-detail";
 import { workCaseSearch } from "@/lib/work-route-search";
 
 export const Route = createFileRoute("/_session/_tenant/work/cases/$caseId")({
