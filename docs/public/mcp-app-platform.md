@@ -341,12 +341,13 @@ when the gateway offers it and falls back to polling otherwise.
 Every Code Mode organization gateway offers two built-in tools:
 `search_native_tools` (`catalog/search`) and `get_native_tool_schema`
 (`catalog/describe`). The `tedix work` commands use them to find Work tools in
-one call. The gateway builds both from code, so nobody needs to add them to an
-app, and stored tools with `transport: "catalog"` are ignored. Search accepts query, namespace,
+one call. Only these built-ins use the `catalog` transport; the gateway ignores
+stored tools with `transport: "catalog"`. Search accepts query, namespace,
 bounded paging, and schema inclusion options; describe accepts an exact
-`namespace.tool` callable. These operations use the same request-local tool discovery as Code Mode
-without creating a separate isolated tool runner. Discovery reports whether
-a tool is authorized to run; it does not grant permission.
+`namespace.tool` callable. These operations use the same request-local tool
+discovery as Code Mode without creating a separate isolated tool runner.
+Discovery reports whether a tool is authorized to run; it does not grant
+permission.
 
 In Code Mode, `discover.describe("namespace.tool")` returns the full input
 schema, description and annotations. Output schemas are omitted by default to
@@ -370,6 +371,3 @@ async-task replay and executable code inputs are refused. Arbitrary Code Mode
 programs still run in a fresh, anonymous, isolated environment with no ambient
 network access. Native catalog calls can still use the existing discovery API
 and ranking services.
-
-Configured catalog rows use the shared strict search or describe input declaration.
-They require capability-map mode (`enforcePolicies: false`); policy-mode rows do not expose this transport.

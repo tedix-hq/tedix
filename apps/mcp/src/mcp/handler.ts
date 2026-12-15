@@ -62,16 +62,15 @@ import { executeCodeTransport } from "./handler-code-transport";
 /**
  * Tool Handler
  *
- * The universal handler for all config-driven MCP tools.
- * Configured entirely from D1 — no code deploys needed.
+ * The universal handler for D1-configured and built-in MCP tools.
  *
- * Supports six transports:
+ * Supports seven transports:
  * - "rpc": POST to {API_URL}/rpc/{endpoint} with oRPC body format (internal)
  * - "rest": {method} to {API_URL}/v1/{endpoint} (internal)
  * - "external": {method} to {baseUrl}/{endpoint} with credential injection from Descope Token Vault
  * - "mcp": Direct stateless call to upstream MCP server via Streamable HTTP
  * - "code": Execute stored JavaScript in a Dynamic Worker sandbox (globalOutbound: null)
- * - "catalog": Request-local, configuration-backed discovery without a sandbox
+ * - "catalog": Built-in, request-local discovery without a sandbox
  * - "projection": Built-in compositions through request-owned authorized readers
  *
  * Auth: Internal transports use service binding (API_SERVICE).
