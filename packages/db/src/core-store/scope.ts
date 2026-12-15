@@ -157,10 +157,21 @@ export async function withCoreStore<T>(
 					let settled = -1;
 					while (settled !== background.length && Date.now() < deadline) {
 						settled = background.length;
-						await Promise.race([
-							Promise.allSettled(background),
-							sleep(Math.max(0, deadline - Date.now())),
-						]);
+						let timer: ReturnType<typeof setTimeout> | undefined;
+						try {
+							await Promise.race([
+								Promise.allSettled(background),
+								new Promise<void>((resolve) => {
+									timer = setTimeout(
+										resolve,
+										Math.max(0, deadline - Date.now()),
+									);
+								}),
+							]);
+						} finally {
+							// A losing deadline still counts toward Worker invocation wall time.
+							if (timer !== undefined) clearTimeout(timer);
+						}
 					}
 					notes.flush();
 					await sleep(graceMs);
