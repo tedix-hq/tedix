@@ -657,6 +657,36 @@ tedix work cancel <id> --reason "No longer needed"
 Run `tedix work --help` for the other verbs, such as `priority`, `parent`,
 `relate`, `recheck`, `not-before`, `readiness` and `show`.
 
+### Open Work in Tedix OS
+
+`tedix open` takes you from the terminal to a Work Item or a run page in Tedix
+OS. It has three forms:
+
+```bash
+tedix open <work-item-id>
+tedix open work <work-item-id>
+tedix open run <run-id>
+```
+
+The first two do the same thing. A Work Item needs its full id. The page opens
+in the Tedix app when it is installed on this computer. Otherwise it opens in
+your browser.
+
+Add `--print` to print the page address and not open anything. Use it over SSH,
+in a script, or when you want to paste the link into a message.
+
+The organization comes from `--organization <org>`, or from the
+`TEDIX_ORGANIZATION` environment variable when the flag is missing. With
+neither, `os.tedix.dev` opens the page in the organization you used last. To
+use a different Tedix OS, such as one running on your computer, set
+`TEDIX_OS_URL` to its address, for example `http://localhost:3001`.
+
+For example, print the link to a Work Item in the `acme` organization:
+
+```bash
+tedix open work 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d --organization acme --print
+```
+
 ### Message or stop a running agent
 
 When an agent is working on a Work Item, its owner or steward can send it a
