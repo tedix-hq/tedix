@@ -32,6 +32,10 @@ import {
 	type Tool,
 	UnsupportedProtocolVersionError,
 } from "@modelcontextprotocol/client";
+import {
+	boundMcpResponse,
+	ResponseTooLargeError,
+} from "@tedix/mcp-shared/bounded-mcp-response";
 import { resolveInputRequestsDeterministic } from "@tedix/mcp-shared/elicitation-fill";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
@@ -267,6 +271,7 @@ interface UpstreamCallTarget {
 
 function upstreamTransport(
 	call: UpstreamCallTarget,
+	responseLimit: AbortController,
 ): StreamableHTTPClientTransport {
 	// A 2025-era upstream may pin its session to a backend with a cookie.
 	let cookie: string | undefined;
@@ -289,7 +294,9 @@ function upstreamTransport(
 					: call.signal,
 			});
 			cookie = responseCookies(response.headers) ?? cookie;
-			return response;
+			// The SDK may consume SSE in the background or swallow HTTP error
+			// body read failures. Abort its pending request in either case.
+			return boundMcpResponse(response, (error) => responseLimit.abort(error));
 		},
 	});
 }
@@ -318,19 +325,21 @@ async function connectUpstreamClient(
 	call: UpstreamCallTarget & { modernOnly: boolean },
 	requestOptions: { signal: AbortSignal; timeout: number },
 	key: string,
+	responseLimit: AbortController,
 ): Promise<Client> {
 	const prior = call.modernOnly ? FIRST_PARTY_MODERN : rememberedEra(key);
 	let client = newClient();
 	try {
-		await client.connect(upstreamTransport(call), {
+		await client.connect(upstreamTransport(call, responseLimit), {
 			...requestOptions,
 			...(prior ? { prior } : {}),
 		});
 	} catch (error) {
-		if (prior || call.signal.aborted || !isProbeOutage(error)) throw error;
+		if (prior || requestOptions.signal.aborted || !isProbeOutage(error))
+			throw error;
 		await client.close().catch(() => {});
 		client = newClient();
-		await client.connect(upstreamTransport(call), {
+		await client.connect(upstreamTransport(call, responseLimit), {
 			...requestOptions,
 			prior: { kind: "legacy" },
 		});
@@ -404,22 +413,26 @@ export async function prepareUpstreamIdentityProbe(input: {
 		toolName: input.profile.operation,
 		args: {},
 	};
-	const options = { signal: input.signal, timeout: input.timeoutMs };
+	const responseLimit = new AbortController();
+	const options = {
+		signal: AbortSignal.any([input.signal, responseLimit.signal]),
+		timeout: input.timeoutMs,
+	};
 	const prior = input.modernOnly
 		? FIRST_PARTY_MODERN
 		: rememberedEra(eraKey(input.url));
 	let client = newClient();
 	try {
 		try {
-			await client.connect(upstreamTransport(call), {
+			await client.connect(upstreamTransport(call, responseLimit), {
 				...options,
 				...(prior ? { prior } : {}),
 			});
 		} catch (error) {
-			if (prior || input.signal.aborted || !isProbeOutage(error)) return null;
+			if (prior || options.signal.aborted || !isProbeOutage(error)) return null;
 			await client.close().catch(() => {});
 			client = newClient();
-			await client.connect(upstreamTransport(call), {
+			await client.connect(upstreamTransport(call, responseLimit), {
 				...options,
 				prior: { kind: "legacy" },
 			});
@@ -493,11 +506,20 @@ async function callUpstreamMcpToolOnce(
 		};
 	}
 	const key = eraKey(call.url);
-	const requestOptions = { signal: call.signal, timeout: call.timeoutMs };
+	const responseLimit = new AbortController();
+	const requestOptions = {
+		signal: AbortSignal.any([call.signal, responseLimit.signal]),
+		timeout: call.timeoutMs,
+	};
 	let stage: "connect" | "call" = "connect";
 	let client: Client | undefined;
 	try {
-		client = await connectUpstreamClient(call, requestOptions, key);
+		client = await connectUpstreamClient(
+			call,
+			requestOptions,
+			key,
+			responseLimit,
+		);
 		const connected = client;
 		stage = "call";
 		const modern = connected.getProtocolEra() === "modern";
@@ -637,6 +659,7 @@ async function callUpstreamMcpToolOnce(
 			}
 			inputRequired = readInputRequiredResult(result);
 		}
+		responseLimit.signal.throwIfAborted();
 		if (isGoogleMcp(call.url) && result.isError) {
 			const failure = googleProviderFailure(
 				result.structuredContent ?? {
@@ -658,6 +681,9 @@ async function callUpstreamMcpToolOnce(
 		}
 		return { ok: true, era, result };
 	} catch (error) {
+		const limitError: unknown = responseLimit.signal.reason;
+		if (limitError instanceof ResponseTooLargeError)
+			return { ok: false, status: 502, error: limitError.message };
 		if (error instanceof IdentityProbeRejected)
 			return {
 				ok: false,
@@ -800,10 +826,19 @@ export async function callUpstreamMcpTask(
 	params: Record<string, unknown>,
 ): Promise<UpstreamTaskOutcome> {
 	const key = eraKey(call.url);
-	const requestOptions = { signal: call.signal, timeout: call.timeoutMs };
+	const responseLimit = new AbortController();
+	const requestOptions = {
+		signal: AbortSignal.any([call.signal, responseLimit.signal]),
+		timeout: call.timeoutMs,
+	};
 	let client: Client | undefined;
 	try {
-		client = await connectUpstreamClient(call, requestOptions, key);
+		client = await connectUpstreamClient(
+			call,
+			requestOptions,
+			key,
+			responseLimit,
+		);
 		const era: UpstreamProtocolEra =
 			client.getProtocolEra() === "modern"
 				? "modern_2026"
@@ -828,8 +863,12 @@ export async function callUpstreamMcpTask(
 			LOOSE_RESULT_SCHEMA,
 			requestOptions,
 		)) as Record<string, unknown>;
+		responseLimit.signal.throwIfAborted();
 		return { ok: true, era, result };
 	} catch (error) {
+		const limitError: unknown = responseLimit.signal.reason;
+		if (limitError instanceof ResponseTooLargeError)
+			return { ok: false, status: 502, error: limitError.message };
 		// A JSON-RPC error answering tasks/* says nothing about the era.
 		if (!(error instanceof ProtocolError)) upstreamEras.delete(key);
 		if (error instanceof ProtocolError) {

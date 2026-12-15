@@ -1,5 +1,6 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { boundMcpResponse } from "@tedix/mcp-shared/bounded-mcp-response";
 import {
 	readToolConfigExtension,
 	readToolConfigStringArray,
@@ -358,6 +359,7 @@ export async function parseExternalResponse(
 	response: Response,
 	config: ToolConfig,
 ): Promise<unknown> {
+	response = await boundMcpResponse(response);
 	const contentType = response.headers.get("content-type") ?? "";
 	const normalizedType = normalizedContentType(contentType);
 	const responseMode = config.responseMode ?? "auto";

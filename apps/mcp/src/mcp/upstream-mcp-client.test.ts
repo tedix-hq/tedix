@@ -1,4 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { MAX_MCP_RESPONSE_BYTES } from "@tedix/mcp-shared/bounded-mcp-response";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import {
 	afterEach,
@@ -188,6 +189,39 @@ describe("reviewed upstream identity probes", () => {
 describe("MCP transport against real upstream servers", () => {
 	beforeEach(() => resetUpstreamEraCache());
 	afterEach(() => vi.unstubAllGlobals());
+
+	it.each([
+		{ contentType: "text/event-stream", status: 200 },
+		{ contentType: "application/json", status: 200 },
+		{ contentType: "text/plain", status: 403 },
+	])(
+		"surfaces the response limit for $contentType HTTP $status",
+		async ({ contentType, status }) => {
+			const cancel = vi.fn();
+			const exchanges = serveUpstream(async (request) => {
+				const { method } = (await request.clone().json()) as { method: string };
+				if (method !== "tools/call") return serveLegacyV1(request);
+				return new Response(
+					new ReadableStream({
+						pull(controller) {
+							controller.enqueue(new Uint8Array(MAX_MCP_RESPONSE_BYTES + 1));
+						},
+						cancel,
+					}),
+					{ status, headers: { "Content-Type": contentType } },
+				);
+			});
+
+			expect(await callEcho("oversized")).toMatchObject({
+				status: 502,
+				data: { error: expect.stringContaining("Response too large") },
+			});
+			expect(cancel).toHaveBeenCalledOnce();
+			expect(exchanges.filter(({ rpc }) => rpc === "tools/call")).toHaveLength(
+				1,
+			);
+		},
+	);
 
 	it("negotiates a 2025-era SDK v1 server once, then skips the probe", async () => {
 		// The shape of every released 2025-era upstream (Emdash included).

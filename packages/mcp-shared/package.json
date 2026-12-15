@@ -17,6 +17,7 @@
 		"./auth/tool-scopes": "./src/auth/tool-scopes.ts",
 		"./auth/types": "./src/auth/types.ts",
 		"./bounded-list": "./src/bounded-list.ts",
+		"./bounded-mcp-response": "./src/bounded-mcp-response.ts",
 		"./catalog-projection": "./src/catalog-projection.ts",
 		"./codemode": "./src/codemode.ts",
 		"./compact-types": "./src/compact-types.ts",

@@ -28,7 +28,7 @@ import type {
 	StandardSchemaV1,
 } from "@modelcontextprotocol/client";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { boundMcpResponse } from "./bounded-mcp-response";
+import { boundMcpResponse } from "@tedix/mcp-shared/bounded-mcp-response";
 import {
 	type BoundedMcpList,
 	collectBoundedMcpList,

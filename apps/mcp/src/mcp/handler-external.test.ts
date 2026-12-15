@@ -1,4 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { MAX_MCP_RESPONSE_BYTES } from "@tedix/mcp-shared/bounded-mcp-response";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { type ToolExecutionContext, ToolHandler } from "./handler";
 import { fetchTediConnectionToken } from "./handler-connection-credentials";
@@ -76,6 +77,43 @@ describe("external gateway timeout retries", () => {
 			expect(providerFetch).toHaveBeenCalledTimes(2);
 		},
 	);
+});
+
+describe("external response size limit", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("cancels a streamed binary provider response before base64 encoding", async () => {
+		const cancel = vi.fn();
+		vi.stubGlobal(
+			"fetch",
+			async () =>
+				new Response(
+					new ReadableStream({
+						pull(controller) {
+							controller.enqueue(new Uint8Array(MAX_MCP_RESPONSE_BYTES + 1));
+						},
+						cancel,
+					}),
+					{ headers: { "Content-Type": "application/octet-stream" } },
+				),
+		);
+
+		const result = await new ToolHandler().execute(
+			{},
+			ctx({
+				transport: "external",
+				method: "GET",
+				baseUrl: "https://provider.example/api",
+				endpoint: "download",
+			}),
+		);
+
+		expect(result).toMatchObject({
+			status: 502,
+			data: { error: expect.stringContaining("Response too large") },
+		});
+		expect(cancel).toHaveBeenCalledOnce();
+	});
 });
 
 describe("external embedded delegation dispatch", () => {

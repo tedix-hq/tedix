@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	boundMcpResponse,
 	MAX_MCP_RESPONSE_BYTES,
-} from "./bounded-mcp-response";
+} from "@tedix/mcp-shared/bounded-mcp-response";
 
 describe("upstream MCP memory bound", () => {
 	it("cancels advertised oversized bodies without reading them", async () => {
@@ -11,7 +11,7 @@ describe("upstream MCP memory bound", () => {
 			headers: { "Content-Length": String(MAX_MCP_RESPONSE_BYTES + 1) },
 		});
 		await expect(boundMcpResponse(response)).rejects.toThrow(
-			"MCP response exceeds",
+			"Response too large",
 		);
 		expect(cancel).toHaveBeenCalledOnce();
 	});
@@ -33,7 +33,7 @@ describe("upstream MCP memory bound", () => {
 				),
 			);
 			await expect(response.arrayBuffer()).rejects.toThrow(
-				"MCP response exceeds",
+				"Response too large",
 			);
 			expect(cancel).toHaveBeenCalledOnce();
 			expect(chunks).toBeLessThanOrEqual(6);
