@@ -3,7 +3,7 @@ import type { WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
 
 const attempts = vi.hoisted(() => ({ list: vi.fn(), admission: vi.fn() }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
 	attemptSessionEditedWork: vi.fn().mockResolvedValue(false),
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({

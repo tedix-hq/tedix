@@ -7,11 +7,9 @@ import { installCoreChangeSink } from "../../core-store/work-change";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { workInteractions } from "../../schema/work-factory";
-import {
-	heartbeatWorkItemAttempt,
-	settleWorkItemAttempt,
-	startWorkItemAttempt,
-} from "./attempts";
+import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { startWorkItemAttempt } from "./attempts";
 import {
 	cancelWorkItem,
 	completeWorkItem,

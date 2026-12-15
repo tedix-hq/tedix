@@ -29,7 +29,7 @@ import {
 	isWorkAttemptHistorySettled,
 	workAttemptStepQueries,
 } from "./attempt-step-archive";
-import { getAuthoritativeWorkItemAttempt } from "./attempts";
+import { getAuthoritativeWorkItemAttempt } from "./attempt-authority";
 import {
 	ACTIVE_ATTEMPT_STATES,
 	RUN_STOP_HOLD_REASON,

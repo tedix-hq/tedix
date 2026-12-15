@@ -60,6 +60,8 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/work-items/attempts")
 	>()),
 	startWorkItemAttempt: mocks.start,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-heartbeat", () => ({
 	heartbeatWorkItemAttempt: mocks.heartbeat,
 }));
 vi.mock("@tedix/db/queries/work-items/resources", async (importOriginal) => ({

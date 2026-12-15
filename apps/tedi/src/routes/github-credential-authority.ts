@@ -1,7 +1,7 @@
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { getWorkstationLeaseBundle } from "@tedix/db/queries/workstation-lease-bundle";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { Hono } from "hono";

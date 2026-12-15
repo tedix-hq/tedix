@@ -13,7 +13,7 @@ vi.mock("@tedix/db/client", () => ({
 vi.mock("@tedix/db/queries/workstation-lease-bundle", () => ({
 	getWorkstationInspectionAuthority: mocks.getAuthority,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.getAttempt,
 }));
 vi.mock("../../workstation/computer-body", () => ({

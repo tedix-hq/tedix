@@ -109,37 +109,50 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => {
 				return { workItem, attempt, resumed: false };
 			},
 		),
-		settleWorkItemAttempt: vi.fn(
-			async (
-				db: unknown,
-				input: {
-					attemptId: string;
-					outcome: "succeeded" | "failed" | "cancelled";
-					settledAt?: string;
-					summary?: string;
-				},
-			) => {
-				const fake = db as { workAttemptRows: WorkAttemptRow[] };
-				const attempt = fake.workAttemptRows.find(
-					(row) => row.id === input.attemptId,
-				);
-				if (!attempt)
-					throw new Error(`Missing Work attempt ${input.attemptId}`);
-				attempt.outcome = input.outcome;
-				attempt.runtimeState =
-					input.outcome === "succeeded"
-						? "finished"
-						: input.outcome === "failed"
-							? "failed"
-							: "cancelled";
-				attempt.finishedAt = input.settledAt ?? new Date().toISOString();
-				attempt.summary = input.summary ?? null;
-				attempt.version += 1;
-				return attempt;
-			},
-		),
 	};
 });
+
+vi.mock(
+	"@tedix/db/queries/work-items/attempt-settlement",
+	async (importOriginal) => {
+		const original =
+			await importOriginal<
+				typeof import("@tedix/db/queries/work-items/attempt-settlement")
+			>();
+		return {
+			...original,
+			settleWorkItemAttempt: vi.fn(
+				async (
+					db: unknown,
+					input: {
+						attemptId: string;
+						outcome: "succeeded" | "failed" | "cancelled";
+						settledAt?: string;
+						summary?: string;
+					},
+				) => {
+					const fake = db as { workAttemptRows: WorkAttemptRow[] };
+					const attempt = fake.workAttemptRows.find(
+						(row) => row.id === input.attemptId,
+					);
+					if (!attempt)
+						throw new Error(`Missing Work attempt ${input.attemptId}`);
+					attempt.outcome = input.outcome;
+					attempt.runtimeState =
+						input.outcome === "succeeded"
+							? "finished"
+							: input.outcome === "failed"
+								? "failed"
+								: "cancelled";
+					attempt.finishedAt = input.settledAt ?? new Date().toISOString();
+					attempt.summary = input.summary ?? null;
+					attempt.version += 1;
+					return attempt;
+				},
+			),
+		};
+	},
+);
 
 vi.mock("@tedix/db/queries/work-items/evidence", async (importOriginal) => ({
 	...(await importOriginal<

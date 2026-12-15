@@ -26,7 +26,7 @@ vi.mock("@tedix/db/queries/capabilities", () => ({
 vi.mock("@tedix/db/queries/control-plane/definitions", () => ({
 	getPolicyPackBySlugForOrganization: mocks.policy,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.attempt,
 }));
 vi.mock("../../../lib/fleet-authority", () => ({

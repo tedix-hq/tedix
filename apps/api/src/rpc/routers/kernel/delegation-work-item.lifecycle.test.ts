@@ -38,12 +38,15 @@ vi.mock(
 		listWorkItemAttempts: mocks.listWorkItemAttempts,
 	}),
 );
-vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/attempts")
-	>()),
-	settleWorkItemAttempt: mocks.settleWorkItemAttempt,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/attempt-settlement",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/attempt-settlement")
+		>()),
+		settleWorkItemAttempt: mocks.settleWorkItemAttempt,
+	}),
+);
 vi.mock("@tedix/db/queries/work-items/comments", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/work-items/comments")

@@ -126,7 +126,7 @@ export async function pilotAttemptHeartbeat(
 			attemptId: input.attemptId,
 		});
 		const { heartbeatWorkItemAttempt } =
-			await import("@tedix/db/queries/work-items/attempts");
+			await import("@tedix/db/queries/work-items/attempt-heartbeat");
 		const attempt = await heartbeatWorkItemAttempt(db, input);
 		if (attempt.expiresAt) {
 			const lease = readLease(sql, input.workItemId);
@@ -153,7 +153,7 @@ async function replaySettlement(
 ) {
 	type Receipt = Awaited<
 		ReturnType<
-			typeof import("@tedix/db/queries/work-items/attempts").settleWorkItemAttempt
+			typeof import("@tedix/db/queries/work-items/attempt-settlement").settleWorkItemAttempt
 		>
 	>;
 	const identity = stableStringify({
@@ -266,7 +266,7 @@ export async function pilotAttemptSettle(
 			attemptId: input.attemptId,
 		});
 		const { settleWorkItemAttempt } =
-			await import("@tedix/db/queries/work-items/attempts");
+			await import("@tedix/db/queries/work-items/attempt-settlement");
 		const settled = await settleWorkItemAttempt(db, input);
 		// The shared store has charged once; record the receipt and end the
 		// lease together. A crash before this write is recovered by the shared

@@ -3,7 +3,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { pauseWorkItemAttempt, resumeWorkItemAttempt } from "./attempt-pause";
-import { heartbeatWorkItemAttempt } from "./attempts";
+import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 
 const NOW = "2026-10-01T00:00:00.000Z";
 const PAUSED_AT = "2026-10-01T00:10:00.000Z";

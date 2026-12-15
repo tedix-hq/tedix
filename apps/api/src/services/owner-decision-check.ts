@@ -14,7 +14,7 @@ import {
 	getUserConfig,
 	upsertUserConfig,
 } from "@tedix/db/queries/user-configs";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
 import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-steps";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";

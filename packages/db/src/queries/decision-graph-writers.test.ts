@@ -11,10 +11,8 @@ import {
 import { ensureProvisionalPromotionApprovalRequest } from "@tedix/db/queries/provisional-outcomes";
 import { instantiateOsBlueprint } from "./os-workspaces/instantiate";
 import { saveOutbound } from "./work-items/outbound";
-import {
-	startWorkItemAttempt,
-	settleWorkItemAttempt,
-} from "./work-items/attempts";
+import { settleWorkItemAttempt } from "./work-items/attempt-settlement";
+import { startWorkItemAttempt } from "./work-items/attempts";
 import type { OutboundState } from "@tedix/api-contract/schemas/outbound";
 import { countBlocked, getDecisionContext } from "./decision-graph";
 import { createFact, createFacts, updateFact } from "./memory-graph/facts";

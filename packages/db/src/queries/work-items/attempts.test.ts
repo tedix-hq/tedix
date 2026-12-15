@@ -8,7 +8,7 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	buildWorkAttemptSettlementMetadata,
 	workAttemptCallerMetadata,
-} from "./attempts";
+} from "./attempt-settlement-metadata";
 import { listLatestWorkAttemptSummaries } from "@tedix/db/queries/work-items/attempt-reads";
 import {
 	recordWorkAttemptRepository,

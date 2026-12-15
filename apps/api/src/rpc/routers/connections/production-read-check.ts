@@ -1,6 +1,6 @@
 import { hasActiveCapabilityLink } from "@tedix/db/queries/capabilities";
 import { getPolicyPackBySlugForOrganization } from "@tedix/db/queries/control-plane/definitions";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { z } from "zod";

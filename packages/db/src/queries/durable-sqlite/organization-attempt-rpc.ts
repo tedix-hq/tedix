@@ -1,7 +1,5 @@
-import type {
-	heartbeatWorkItemAttempt,
-	settleWorkItemAttempt,
-} from "../work-items/attempts";
+import type { heartbeatWorkItemAttempt } from "../work-items/attempt-heartbeat";
+import type { settleWorkItemAttempt } from "../work-items/attempt-settlement";
 
 /** Who asks for a lease; the same identity the shared store fences on. */
 export type OrganizationAttemptIdentity = {

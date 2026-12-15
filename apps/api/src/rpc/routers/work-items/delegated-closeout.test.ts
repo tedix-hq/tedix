@@ -39,7 +39,7 @@ vi.mock("../work-items-principal", () => ({ assertTediAccess: mocks.tedi }));
 vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	listWorkItemAttempts: mocks.attempts,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.coordinator,
 }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({

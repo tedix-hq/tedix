@@ -284,7 +284,7 @@ export async function assertEvaluationWork(
 		if (work?.disposition !== "accepted")
 			throw new Error("Evaluation Work is not accepted");
 		const { getAuthoritativeWorkItemAttempt } =
-			await import("@tedix/db/queries/work-items/attempts");
+			await import("@tedix/db/queries/work-items/attempt-authority");
 		await getAuthoritativeWorkItemAttempt(db, {
 			orgId,
 			workItemId: admission.workItemId,

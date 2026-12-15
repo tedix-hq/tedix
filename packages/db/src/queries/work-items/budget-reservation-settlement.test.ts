@@ -20,11 +20,9 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 import { WorkAdmissionSpecificationError } from "./admissions";
 import { replaceWorkAdmissionSpecification } from "./admission-specifications";
-import {
-	heartbeatWorkItemAttempt,
-	settleWorkItemAttempt,
-	startWorkItemAttempt,
-} from "./attempts";
+import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { startWorkItemAttempt } from "./attempts";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { listWorkBudgetEnvelopes } from "./budgets";
 

@@ -21,11 +21,9 @@ import {
 	ListWorkAttemptCliProjectionResultSchema,
 } from "@tedix/api-contract/schemas/work-cli-projections";
 import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
-import {
-	getAuthoritativeWorkItemAttempt,
-	heartbeatWorkItemAttempt,
-	settleWorkItemAttempt,
-} from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
+import { heartbeatWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-heartbeat";
+import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import {
 	getRecordedWorkItemAttempt,
 	listWorkItemAttemptPages,

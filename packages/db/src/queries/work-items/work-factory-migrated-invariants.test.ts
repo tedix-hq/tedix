@@ -31,11 +31,9 @@ import {
 } from "../os-approval-rules";
 import { createDbClient } from "../../client";
 import { createApprovalRequest, resolveApprovalRequest } from "../approvals";
-import {
-	heartbeatWorkItemAttempt,
-	startWorkItemAttempt,
-	settleWorkItemAttempt,
-} from "./attempts";
+import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { startWorkItemAttempt } from "./attempts";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import {
 	createWorkBudgetEnvelope,

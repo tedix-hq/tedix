@@ -1,4 +1,5 @@
-import { settleWorkItemAttempt, startWorkItemAttempt } from "./attempts";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { startWorkItemAttempt } from "./attempts";
 import { previewWorkAdmission } from "./admission-record";
 import { settleRecoveredRepositoryShipObservations } from "../repository-observer";
 import { readFileSync } from "node:fs";

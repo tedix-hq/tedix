@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/utils/runner-providers";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { awsSessionCredentials } from "../../../services/provider-key-session";
 import { createError, ErrorCodes } from "../../orpc";

@@ -49,7 +49,7 @@ import {
 	respondToWorkInteraction,
 } from "@tedix/db/queries/work-items/interaction-responses";
 import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
-import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 
 const now = "2026-12-01T12:00:00.000Z";
 const orgId = "interaction-pilot";

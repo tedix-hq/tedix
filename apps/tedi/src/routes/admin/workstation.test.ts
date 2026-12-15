@@ -93,7 +93,7 @@ vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
 vi.mock("@tedix/db/client", () => ({
 	createDbClient: dbMocks.createDbClient,
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
 	getAuthoritativeWorkItemAttempt:
 		authorityMocks.getAuthoritativeWorkItemAttempt,
 }));

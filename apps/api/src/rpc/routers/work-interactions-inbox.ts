@@ -41,7 +41,7 @@ import {
 	verifiedActiveWorkActor,
 } from "./work-items-principal";
 import { requireOwnerAdminWorkReader } from "./work-items/policy-helpers";
-import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import {
 	readOs,
 	writeOs,

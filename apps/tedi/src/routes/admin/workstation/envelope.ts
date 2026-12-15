@@ -25,7 +25,7 @@ import {
 } from "@tedix/db/queries/workstation-lease-bundle";
 import { updateWorkstationLeaseBodyGeneration } from "@tedix/db/queries/workstation-release";
 import { recordWorkstationLeaseBodyInstance } from "@tedix/db/queries/workstation-readiness";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import {
 	type WorkstationState,

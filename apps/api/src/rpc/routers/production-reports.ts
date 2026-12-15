@@ -5,7 +5,7 @@ import {
 	PRODUCTION_REPORT_ROW_LIMIT,
 } from "@tedix/api-contract/schemas/production-reports";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {

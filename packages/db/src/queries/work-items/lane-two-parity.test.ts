@@ -39,11 +39,9 @@ import {
 	listWorkAttemptSteps,
 	sendWorkAttemptMessage,
 } from "./attempt-steps";
-import {
-	heartbeatWorkItemAttempt,
-	settleWorkItemAttempt,
-	startWorkItemAttempt,
-} from "./attempts";
+import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { startWorkItemAttempt } from "./attempts";
 import {
 	listLiveWorkAttemptHolders,
 	listWorkItemAttempts,

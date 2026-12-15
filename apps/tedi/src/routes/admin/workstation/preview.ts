@@ -8,7 +8,7 @@ import {
 	type WorkstationSession,
 } from "@tedix/api-contract/schemas/workstation";
 import { updateWorkstationSessionMetadata } from "@tedix/db/queries/workstation-lease-bundle";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../../../core-store";

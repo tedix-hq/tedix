@@ -12,7 +12,7 @@ import {
 	listWorkAttemptSteps,
 	sendWorkAttemptMessage,
 } from "@tedix/db/queries/work-items/attempt-steps";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import { AGENT_RUN_SCREENSHOT_CLAIM } from "@tedix/api-contract/schemas/work-agent-runs";
 import { findWorkToolApprovalWait } from "@tedix/db/queries/work-items/tool-approval-wait";

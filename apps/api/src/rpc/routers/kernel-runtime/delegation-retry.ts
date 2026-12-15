@@ -15,7 +15,7 @@ import {
 	stringFromPayload,
 	withTimeout,
 } from "../kernel/runtime-shared";
-import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import { getWorkAttemptRepositoryAdmission } from "@tedix/db/queries/work-items/attempt-repository";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";

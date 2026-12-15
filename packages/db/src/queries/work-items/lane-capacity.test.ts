@@ -15,11 +15,9 @@ import {
 	evaluateAndRecordWorkAdmission,
 	previewWorkAdmission,
 } from "./admission-record";
-import {
-	startWorkItemAttempt,
-	heartbeatWorkItemAttempt,
-	settleWorkItemAttempt,
-} from "./attempts";
+import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { startWorkItemAttempt } from "./attempts";
 import type { LaneExecutionPolicy } from "@tedix/api-contract/schemas/lane-execution";
 import { grantLaneAttempt } from "./lane-attempt-grants";
 

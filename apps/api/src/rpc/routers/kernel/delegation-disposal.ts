@@ -8,7 +8,7 @@ import {
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
-import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
 import {
 	cancelWorkItem,

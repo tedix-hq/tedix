@@ -18,7 +18,7 @@ vi.mock("../work-items-principal", () => ({
 	verifiedExternalAgent: mocks.external,
 	assertTediAccess: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/work-items/attempts", () => ({
+vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.authoritative,
 }));
 vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({

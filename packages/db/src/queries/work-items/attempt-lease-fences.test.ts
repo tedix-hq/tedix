@@ -29,11 +29,9 @@ import {
 	hasWorkAttemptReadGrant,
 	replaceWorkAdmissionSpecification,
 } from "./admission-specifications";
-import {
-	heartbeatWorkItemAttempt,
-	settleWorkItemAttempt,
-	startWorkItemAttempt,
-} from "./attempts";
+import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { startWorkItemAttempt } from "./attempts";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import {
 	findTimedOutAttempt,

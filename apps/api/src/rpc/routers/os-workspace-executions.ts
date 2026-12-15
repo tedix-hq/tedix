@@ -1,4 +1,4 @@
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { verifiedExternalAgent } from "./work-items-principal";

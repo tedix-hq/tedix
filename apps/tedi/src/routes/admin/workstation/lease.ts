@@ -4,7 +4,7 @@ import { canonicalCommit } from "@tedix/db/queries/git-commit-aliases";
 import { startCheckoutOperation } from "../../../workstation/checkout-lock";
 import { WorkstationBootstrapReadinessSchema } from "@tedix/api-contract/schemas/workstation";
 
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import type { Context } from "hono";
 import { workstationEgressPolicySummary } from "../../../runtime/workstation-egress";

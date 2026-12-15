@@ -14,7 +14,7 @@ import {
 import { KernelRequestPolicySchema } from "@tedix/api-contract/schemas/kernel-request";
 import { getActiveOrganizationPolicyPack } from "@tedix/db/queries/kernel-runtime-support";
 import { getWorkItemCommentById } from "@tedix/db/queries/work-items/comments";
-import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempts";
+import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import type { NativeStewardCloseoutFence } from "@tedix/db/queries/work-items/crud";
 import { findRepositoryPushObservations } from "@tedix/db/queries/repository-observer";
 import { readConfiguredRepositoryDelivery } from "../../../kernel/request-target-readers";

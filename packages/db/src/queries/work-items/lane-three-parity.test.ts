@@ -1,4 +1,4 @@
-import { settleWorkItemAttempt } from "./attempts";
+import { settleWorkItemAttempt } from "./attempt-settlement";
 import { deriveWorkItemReadiness } from "./readiness";
 import { hasLaneResultHold } from "./readiness-details";
 import {

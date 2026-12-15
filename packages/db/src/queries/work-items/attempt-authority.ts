@@ -1,0 +1,156 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { coreTable } from "../../core-store/client";
+import { jsonRead } from "../../core-store/dialect";
+import type { DbQueryClient } from "../../query-client";
+import {
+	type WorkAttempt,
+	workAttempts as d1WorkAttempts,
+} from "../../schema/work-items";
+import {
+	ACTIVE_ATTEMPT_STATES,
+	WorkFactoryError,
+	type WorkExecutor,
+} from "./factory-state";
+
+async function findAuthoritativeWorkItemAttempt(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		attemptId?: string;
+		executor?: WorkExecutor;
+		sessionId?: string;
+		externalSessionKey?: string;
+		at?: string;
+	},
+) {
+	const at = params.at ?? new Date().toISOString();
+	const workAttempts = coreTable(db, d1WorkAttempts);
+	return (
+		await db
+			.select()
+			.from(workAttempts)
+			.where(
+				and(
+					params.attemptId === undefined
+						? undefined
+						: eq(workAttempts.id, params.attemptId),
+					eq(workAttempts.orgId, params.orgId),
+					eq(workAttempts.workItemId, params.workItemId),
+					params.executor
+						? eq(workAttempts.executorType, params.executor.type)
+						: undefined,
+					params.executor
+						? eq(workAttempts.executorId, params.executor.id)
+						: undefined,
+					params.sessionId
+						? eq(workAttempts.executorSessionId, params.sessionId)
+						: undefined,
+					params.externalSessionKey
+						? eq(workAttempts.externalSessionKey, params.externalSessionKey)
+						: undefined,
+					inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+					sql`${workAttempts.expiresAt} > ${at}`,
+					sql`NOT EXISTS (SELECT 1 FROM work_attempts successor WHERE successor.org_id=${workAttempts.orgId} AND successor.work_item_id=${workAttempts.workItemId} AND successor.attempt_number>${workAttempts.attemptNumber})`,
+				),
+			)
+			.limit(1)
+	)[0];
+}
+
+export async function hasAuthoritativeExternalWorkItemAttempt(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		executorId: string;
+		sessionId: string;
+		externalSessionKey: string;
+	},
+): Promise<boolean> {
+	if (!params.executorId || !params.sessionId || !params.externalSessionKey)
+		return false;
+	return Boolean(
+		await findAuthoritativeWorkItemAttempt(db, {
+			orgId: params.orgId,
+			workItemId: params.workItemId,
+			executor: { type: "external_agent", id: params.executorId },
+			sessionId: params.sessionId,
+			externalSessionKey: params.externalSessionKey,
+		}),
+	);
+}
+
+export async function getAuthoritativeWorkItemAttempt(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		attemptId: string;
+		executor?: WorkExecutor;
+		sessionId?: string;
+		externalSessionKey?: string;
+		at?: string;
+	},
+): Promise<WorkAttempt> {
+	const attempt = params.attemptId
+		? await findAuthoritativeWorkItemAttempt(db, params)
+		: undefined;
+	if (!attempt)
+		throw new WorkFactoryError(
+			"STALE_ATTEMPT",
+			`Attempt ${params.attemptId} is no longer authoritative`,
+		);
+	if (
+		attempt.executorType === "external_agent" &&
+		(!params.externalSessionKey ||
+			params.externalSessionKey !== attempt.externalSessionKey)
+	) {
+		throw new WorkFactoryError(
+			"STALE_ATTEMPT",
+			"External attempt session fence does not match",
+		);
+	}
+	return attempt;
+}
+
+export function sameSessionWorkEdits(
+	db: DbQueryClient,
+	attempt: WorkAttempt,
+	fromVersion: number,
+	toVersion: number,
+) {
+	const version = jsonRead(
+		db,
+		sql`edit.payload`,
+		["workItemVersion"],
+		"number",
+	);
+	return sql<boolean>`(${attempt.executorType === "external_agent"}
+		AND ${attempt.executorSessionId !== null}
+		AND ${attempt.metadata.dispatchVersion === fromVersion}
+		AND ${toVersion > fromVersion}
+		AND (SELECT count(DISTINCT ${version}) FROM work_events edit
+			WHERE edit.org_id = ${attempt.orgId} AND edit.work_item_id = ${attempt.workItemId}
+			AND edit.event_type = 'work.specification_updated'
+			AND edit.actor_type = 'external_agent' AND edit.actor_id = ${attempt.executorId}
+			AND edit.actor_session_id = ${attempt.executorSessionId}
+			AND ${version} > ${fromVersion} AND ${version} <= ${toVersion}
+		) = ${toVersion - fromVersion})`;
+}
+
+export async function attemptSessionEditedWork(
+	db: DbQueryClient,
+	attempt: WorkAttempt,
+	fromVersion: number,
+	toVersion: number,
+) {
+	const [row] = await db
+		.select({
+			owned: sameSessionWorkEdits(db, attempt, fromVersion, toVersion).as(
+				"owned",
+			),
+		})
+		.from(sql`(SELECT 1) AS revision_fence`);
+	return Boolean(row?.owned);
+}
