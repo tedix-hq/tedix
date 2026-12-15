@@ -149,6 +149,42 @@ describe("reconciliation ladder", () => {
 		expect(late.tombstoned).toEqual(["s1"]);
 	});
 
+	it("tombstones only the requested project's overdue missing sources", async () => {
+		const { db, sqlite } = fixture();
+		sqlite
+			.prepare(
+				"INSERT INTO projects (id, org_id, key, name, status, created_at) VALUES (?,?,?,?,?,?)",
+			)
+			.run("proj-other", ORG, "OTHER", "other", "active", T0);
+		await attach(db);
+		await attach(db, {
+			id: "s2",
+			projectId: "proj-other",
+			externalId: "page-2",
+		});
+		await markMissingSources(db, {
+			orgId: ORG,
+			provider: "notion",
+			seenExternalIds: [],
+			now: T0,
+		});
+
+		const { tombstoned } = await tombstoneMissingSources(db, {
+			orgId: ORG,
+			provider: "notion",
+			projectId: PROJECT,
+			now: T5,
+		});
+		expect(tombstoned).toEqual(["s1"]);
+
+		const all = await listWorkItemSources(db, {
+			orgId: ORG,
+			includeTombstoned: true,
+		});
+		const states = Object.fromEntries(all.data.map((r) => [r.id, r.state]));
+		expect(states).toEqual({ s1: "tombstoned", s2: "missing" });
+	});
+
 	it("revives a tombstoned source that reappears upstream", async () => {
 		const { db } = fixture();
 		await attach(db);

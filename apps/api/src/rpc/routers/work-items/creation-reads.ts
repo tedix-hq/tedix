@@ -1013,6 +1013,7 @@ export const reconcileWorkItemSourcesProcedure =
 		const { tombstoned } = await tombstoneMissingSources(context.db, {
 			orgId,
 			provider: input.provider,
+			projectId: input.projectId,
 			graceHours: input.graceHours,
 			now,
 		});

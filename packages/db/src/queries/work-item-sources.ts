@@ -369,6 +369,7 @@ export async function tombstoneMissingSources(
 		now: string;
 		graceHours?: number;
 		provider?: string;
+		projectId?: string;
 	},
 ): Promise<{ tombstoned: string[] }> {
 	const graceMs =
@@ -382,6 +383,9 @@ export async function tombstoneMissingSources(
 	];
 	if (params.provider) {
 		conditions.push(eq(workItemSources.provider, params.provider));
+	}
+	if (params.projectId) {
+		conditions.push(eq(workItemSources.projectId, params.projectId));
 	}
 
 	const rows = await db
