@@ -215,9 +215,9 @@ export function ConnectionsPanel({
 			{manage ? (
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle>Gateway connections</SectionTitle>
+						<SectionTitle>Connected accounts</SectionTitle>
 						<SectionDescription>
-							Credentials currently available to installed apps.
+							Accounts your installed apps can use.
 						</SectionDescription>
 					</SectionHeading>
 					{connections.data ? (
@@ -227,7 +227,7 @@ export function ConnectionsPanel({
 			) : (
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<SectionEyebrow
-						title="MCP gateway connections"
+						title="Connected accounts"
 						count={connections.data ? shownConnections.length : undefined}
 					/>
 					{catalogAction ? (
@@ -264,7 +264,7 @@ export function ConnectionsPanel({
 				empty={<ConnectionsEmpty />}
 			>
 				{manage ? (
-					<Collection aria-label="Gateway connections">
+					<Collection aria-label="Connected accounts">
 						{connectionRows}
 					</Collection>
 				) : (
@@ -282,8 +282,8 @@ export function ConnectionsPanel({
 					<KumoLink href="/account/connections">
 						Manage all connections
 					</KumoLink>{" "}
-					— connect your OAuth providers; organization admins can also manage
-					shared credentials and API keys.
+					— connect your accounts; organization admins can also manage shared
+					credentials and API keys.
 				</Text>
 			)}
 			{manage && (
