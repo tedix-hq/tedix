@@ -451,8 +451,13 @@ export function formatLaneResultValidationError(error: unknown): string {
 const LANE_RESULT_PREFIX = "TEDIX_LANE_RESULT";
 const MAX_LANE_RESULT_LINE = 6000;
 
+function separateAttachedLaneResult(message: string): string {
+	return message.replace(/\.(?=TEDIX_LANE_RESULT \{)/g, ".\n");
+}
+
 /** Bound the reply for telemetry without cutting off its result declaration. */
 export function boundLaneResultMessage(message: string): string {
+	message = separateAttachedLaneResult(message);
 	const limit = 24_000;
 	if (message.length <= limit) return message;
 	const prose: string[] = [];
@@ -472,7 +477,7 @@ export function parseLaneResult(
 	warn = console.warn,
 	admitted?: AdmittedFence,
 ): LaneResultDeclaration | undefined {
-	const lines = message
+	const lines = separateAttachedLaneResult(message)
 		.split("\n")
 		.filter((line) => line.startsWith(LANE_RESULT_PREFIX));
 	if (!lines.length) return;

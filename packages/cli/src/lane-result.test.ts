@@ -82,6 +82,26 @@ function interaction() {
 }
 
 describe("structured lane results", () => {
+	it("accepts a Check result attached to the preceding sentence", () => {
+		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
+		const version = `commits ${"a".repeat(40)}`;
+		const result = {
+			...base,
+			outcome: "review_verdict",
+			verdict: "fail",
+			coversVersion: version,
+		} as const;
+		const message = `The review found a defect.TEDIX_LANE_RESULT ${JSON.stringify(result)}`;
+		expect(validateCheckResult(parseLaneResult(message), version)).toEqual(
+			result,
+		);
+		expect(() =>
+			parseLaneResult(
+				`${message}\nTEDIX_LANE_RESULT ${JSON.stringify(result)}`,
+			),
+		).toThrow("one bounded");
+	});
+
 	it("rejects settlement fields for a different declared outcome", () => {
 		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
 		const reply = JSON.stringify({
