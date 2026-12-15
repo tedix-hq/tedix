@@ -154,8 +154,9 @@ export function workRunStatus(
 	if (attempt?.outcome === "cancelled") return `Stopped${when}`;
 	if (attempt?.outcome === "landed_unverified")
 		return `Landed, not verified${when}`;
-	if (attempt?.outcome && attempt.outcome !== "expired")
-		return `Finished${when}: ${attempt.outcome}`;
+	if (attempt?.outcome === "failed") return `Failed${when}`;
+	if (attempt?.outcome === "rejected") return `Rejected${when}`;
+	if (attempt?.outcome === "succeeded") return `Finished${when}`;
 	if (run.steps.at(-1)?.kind === "finished") return `Finished${when}`;
 	const lastUpdate = attempt?.heartbeatAt ?? last;
 	return `Stopped reporting${lastUpdate ? `, last update ${relativeTime(lastUpdate, now)}` : ""}`;
