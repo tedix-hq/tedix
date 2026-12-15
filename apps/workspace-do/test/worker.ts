@@ -32,21 +32,11 @@ import type { TurnPlan } from "../src/workspace-plan";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
-import {
-	type BackgroundModelRoute,
-	backgroundWorkspaceModel,
-	type ModelPort,
-} from "../src/model";
-import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
-import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import { type BackgroundModelRoute, type ModelPort } from "../src/model";
 import { CONTINUE_AFTER_REVIEW_TOOL, RUN_CODE_TOOL } from "../src/prompt";
 import type { AccountService } from "../src/accounts";
 import type { MachineService } from "../src/machine";
 import type { PersonService } from "../src/person";
-import type {
-	WorkspaceChatDriveInput,
-	WorkspaceChatDriveResult,
-} from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { WorkspacePersonMemoryInput } from "@tedix/api-contract/schemas/workspace-person-memory";
 import type {
 	WorkspaceMachineInput,
@@ -148,12 +138,6 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		this.#projectionFailures = 1;
 	}
 
-	/** Hold every file publish for `ms`, like a slow shared database. */
-	async delayProjections(scope: WorkspaceScope, ms: number) {
-		this.bindScope(scope);
-		await this.ctx.storage.put("test:projectionDelayMs", ms);
-	}
-
 	failActionProjection(scope: WorkspaceScope, when: "before" | "after") {
 		this.bindScope(scope);
 		this.#actionFailure = when;
@@ -194,8 +178,6 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 			this.#projectionFailures -= 1;
 			throw new Error("Injected projection outage");
 		}
-		const delay = await this.ctx.storage.get<number>("test:projectionDelayMs");
-		if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
 		return super.projectOutput(scope, outputId);
 	}
 
@@ -205,68 +187,9 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		this.#script = steps;
 	}
 
-	#background: {
-		catalog: ModelCatalogConfig;
-		policy?: OrganizationRunnerPolicy;
-		title: string;
-	} | null = null;
-	#backgroundCalls: Array<{ modelId: string; turnModelId?: string }> = [];
-
-	/**
-	 * Choose background models from this catalog and runner policy, and answer
-	 * every background call with `title`. Without it, no background model runs.
-	 */
-	scriptBackgroundModel(
-		scope: WorkspaceScope,
-		choice: {
-			catalog: ModelCatalogConfig;
-			policy?: OrganizationRunnerPolicy;
-			title: string;
-		},
-	) {
-		this.bindScope(scope);
-		this.#background = choice;
-	}
-
-	/** The background model calls so far, with the model of the turn they followed. */
-	readBackgroundCalls(scope: WorkspaceScope) {
-		this.bindScope(scope);
-		return this.#backgroundCalls;
-	}
-
+	// Workspace tests never run a background model.
 	protected override async backgroundModelRoute(): Promise<BackgroundModelRoute | null> {
-		if (!this.#background) return null;
-		// A deployment with Tedix's AI Gateway, which own-key models run through.
-		return backgroundWorkspaceModel(
-			{
-				...this.env,
-				AI_GATEWAY_ACCOUNT_ID: "fictional-account",
-				AI_GATEWAY_LLM_ID: "fictional-gateway",
-				CF_AI_GATEWAY_TOKEN: "fictional-token",
-			},
-			this.#background.catalog,
-			this.#background.policy,
-		);
-	}
-
-	protected override backgroundModel(
-		plan: TurnPlan,
-		route: BackgroundModelRoute,
-	): ModelPort {
-		const model = scriptedModel(
-			[{ text: this.#background?.title ?? "" }],
-			route.modelId,
-		);
-		return {
-			...model,
-			stream: (context, options) => {
-				this.#backgroundCalls.push({
-					modelId: route.modelId,
-					turnModelId: plan.modelId,
-				});
-				return model.stream(context, options);
-			},
-		};
+		return null;
 	}
 
 	failNextModelCall(scope: WorkspaceScope, message: string) {
@@ -316,29 +239,10 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		return this.#accountCalls;
 	}
 
-	#driveResponses: WorkspaceChatDriveResult[] = [];
-	#driveCalls: WorkspaceChatDriveInput[] = [];
-
-	scriptDriveReads(
-		scope: WorkspaceScope,
-		responses: WorkspaceChatDriveResult[],
-	) {
-		this.bindScope(scope);
-		this.#driveResponses = responses;
-	}
-
-	readDriveCalls(scope: WorkspaceScope) {
-		this.bindScope(scope);
-		return this.#driveCalls;
-	}
-
 	protected override accountService(): AccountService {
 		return {
-			readLinkedDrive: async (input) => {
-				this.#driveCalls.push(input);
-				const result = this.#driveResponses.shift();
-				if (!result) throw new Error("Unexpected Drive read");
-				return result;
+			readLinkedDrive: async () => {
+				throw new Error("Unexpected Drive read");
 			},
 			readLinkedAccount: async (input) => {
 				this.#accountCalls.push(input);

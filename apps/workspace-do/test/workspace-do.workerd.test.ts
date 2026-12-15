@@ -30,7 +30,6 @@ import {
 	osWorkspaceResources,
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
-	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
 import { createOsGadgetExecution } from "@tedix/db/queries/os-workspaces/executions";
 import {
@@ -403,10 +402,7 @@ test.each([
 			scope,
 			"List my reminders here.",
 			"export default (env) => env.chat.listSchedules()",
-			{
-				conversationId,
-				tediId,
-			},
+			{ conversationId, tediId },
 		);
 		expectMatch(await ws.readEvents(scope, { conversationId }), {
 			type: "step.finished",
@@ -702,9 +698,7 @@ test.each(["sheets", "presentations"] as const)(
 			"Staged gadget edit",
 		);
 		expect(await current()).toBe(saved);
-		expect(await decide(staged!.approvalId)).toEqual({
-			applied: true,
-		});
+		expect(await decide(staged!.approvalId)).toEqual({ applied: true });
 		expectMatch(await events(), {
 			type: "approval.executed",
 			status: "applied",
@@ -1281,9 +1275,7 @@ test("individual file approvals reuse creates in their continuations without dup
 					reply: "After approval I'll check that the files can be reopened.",
 				},
 			],
-			{
-				conversationId: started.conversationId,
-			},
+			{ conversationId: started.conversationId },
 		);
 		// Simulate the model repeating every create, including files still
 		// waiting and files already approved. Changed content must not replace them.
@@ -1511,9 +1503,7 @@ test("staged Doc edits stay private and publish together at the pinned base", as
 		approvalId: card!.approvalId,
 	});
 	expect(await current()).toBe("rev-doc");
-	expect(await decide(card!.approvalId)).toEqual({
-		applied: true,
-	});
+	expect(await decide(card!.approvalId)).toEqual({ applied: true });
 	const after = await ws.readEvents(scope, {
 		conversationId: id,
 		after: before.at(-1)!.seq,
@@ -2217,9 +2207,7 @@ test("a machine file read reaches the original turn as its addressed tedi after 
 		ws,
 		own,
 		"Read the README on Studio.",
-		{
-			tediId: "tedi1",
-		},
+		{ tediId: "tedi1" },
 	);
 	await expectFinished(ws, own, turnId, "Read it.");
 	const events = await ws.readEvents(own, { conversationId });
@@ -2227,9 +2215,7 @@ test("a machine file read reaches the original turn as its addressed tedi after 
 		events.filter(
 			(event) => event.type === "step.finished" && event.turnId === turnId,
 		),
-		{
-			result: expect.stringContaining("# Example"),
-		},
+		{ result: expect.stringContaining("# Example") },
 	);
 	expect(ofType(events, "turn.started")).toHaveLength(1);
 	expect(await ws.readMachineCalls(own)).toEqual([
@@ -2409,10 +2395,7 @@ describe("a guest tedi's own skills and tools", () => {
 				const [reminder] = await chat.listSchedules();
 				return chat.cancelSchedule({ id: reminder.id });
 			}`,
-			{
-				conversationId,
-				tediId: "tedi1",
-			},
+			{ conversationId, tediId: "tedi1" },
 		);
 		const events = await ws.readEvents(own, { conversationId });
 		const card = events.find(
@@ -2565,14 +2548,8 @@ describe("a guest tedi's own skills and tools", () => {
 				Array.from({ length: 3 }, () => [conversationId, turnId]),
 			);
 			expect(views.map((frame) => frame.view)).toEqual([
-				{
-					host: "example.com",
-					url: "https://live.browser.run/ui/view?tab=1",
-				},
-				{
-					host: "example.org",
-					url: "https://live.browser.run/ui/view?tab=2",
-				},
+				{ host: "example.com", url: "https://live.browser.run/ui/view?tab=1" },
+				{ host: "example.org", url: "https://live.browser.run/ui/view?tab=2" },
 				null,
 			]);
 			expect(JSON.stringify(await events())).not.toContain("live.browser.run");
@@ -2673,6 +2650,29 @@ describe("a guest tedi's own skills and tools", () => {
 	});
 });
 
+test("a workspace approval resumes the held web read, which fetches only once approved", async () => {
+	const { ws, run, chatEvents, decide, finished } = workspaceChat(scope);
+	const { conversationId } = await run(
+		"Read the prices",
+		'export default ({ web }) => web.fetch("https://example.com/prices")',
+	);
+	const [request] = ofType(
+		await chatEvents(conversationId),
+		"approval.requested",
+	);
+	expect(await ws.webFetchCount(scope)).toBe(0);
+	await ws.scriptModel(scope, [{ text: "Read the price." }]);
+	const receipt = await decide(request!.approvalId);
+	expect(receipt.applied).toBe(true);
+	await finished(receipt.turnId!);
+	expectMatch(await chatEvents(conversationId), {
+		type: "turn.started",
+		turnId: receipt.turnId,
+		text: expect.stringContaining("Team plan costs 12 euros a month."),
+	});
+	expect(await ws.webFetchCount(scope)).toBe(1);
+});
+
 test("filing a Work Item stages it; a comment on it depends on it, and rejecting it rejects the comment", async () => {
 	await testEnv.DB.prepare(ddl(workItemComments)).run();
 	const { ws, run, chatEvents, decide } = workspaceChat(scope);
@@ -2710,10 +2710,7 @@ test("filing a Work Item stages it; a comment on it depends on it, and rejecting
 	// The comment cannot land before the item it is on.
 	expect(await decide(comment.approvalId)).toMatchObject({
 		applied: false,
-		stopped: {
-			reason: "failed",
-			error: expect.stringContaining("first"),
-		},
+		stopped: { reason: "failed", error: expect.stringContaining("first") },
 	});
 	// Rejecting the item rejects the comment with it, flagged.
 	const rejected = await decide(create.approvalId, "deny");
@@ -2875,9 +2872,7 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 			{ code: 'export default async (env) => env.work.link("w1")' },
 			{ text: "Linked." },
 		],
-		{
-			tediId: "tedi1",
-		},
+		{ tediId: "tedi1" },
 	);
 	const { conversationId } = started;
 	await runDurableObjectAlarm(ws);
@@ -3296,11 +3291,7 @@ test.each([false, true])(
 			call: {
 				machine: "Studio",
 				tool: "dispatch_work_item",
-				input: {
-					workItemId: run.workItemId,
-					projectId,
-					executor: "any-local",
-				},
+				input: { workItemId: run.workItemId, projectId, executor: "any-local" },
 			},
 		});
 		await fixtureSql(
@@ -3398,9 +3389,7 @@ test("with a tedi answering in the person's own workspace, the board covers ever
 				board: await env.work.listOpen(),
 				run: await env.work.startRun({ title: "Fix it", brief: "Fix it", doneWhen: "Fixed", executor: "codex" }).then(() => "started", (error) => error.message),
 			})`,
-		{
-			tediId: "tedi1",
-		},
+		{ tediId: "tedi1" },
 	);
 	const { board, run } = (await codeReturn(ws, own, sent.conversationId)) as {
 		board: {
@@ -3620,9 +3609,7 @@ describe("handing the conversation to a tedi", () => {
 					await trim(doc);
 					return env.chat.handTo({ tedi: "Builder", message: "Review the budget." });
 				}`,
-			{
-				tediId: "writer",
-			},
+			{ tediId: "writer" },
 		);
 		const read = () => conversationEvents(ws, own, first.conversationId);
 		const handed = await handedTurn({ own, ws, first, read });
@@ -4353,68 +4340,77 @@ test("an unsupported socket model is rejected before a conversation or turn is w
 	).toEqual([]);
 });
 
-test("merged activity replay pages both streams and rebuilds the same rows after the projection is lost", async () => {
-	const mergedScope = { ...scope, workspaceId: crypto.randomUUID() };
-	await createDbQueryClient(testEnv.DB).insert(osWorkspaces).values({
-		id: mergedScope.workspaceId,
-		organizationId: mergedScope.organizationId,
-		name: "Merged replay",
-		visibility: "org",
-		createdByKind: "user",
-		createdById: "u1",
-	});
-	const ws = workspace(mergedScope);
-	const { turnId } = await runCode(
-		ws,
-		mergedScope,
-		"Private question secret-marker",
-		"export default async (env) => env.work.listOpen()",
-	);
-	await ws.retryProjections(mergedScope);
-	const snapshot = async () =>
-		(
-			await fixtureSql(
-				"SELECT change_record_id, kind, actor_kind, actor_id, summary FROM workspace_activity WHERE workspace_id = ? ORDER BY change_record_id",
-				mergedScope.workspaceId,
-			).all()
-		).results;
-	const before = await snapshot();
-	expect(before.length).toBeGreaterThan(2);
-	await fixtureSql(
-		"DELETE FROM workspace_activity WHERE workspace_id = ?",
-		mergedScope.workspaceId,
-	).run();
-	const first = await ws.reconcileActivity(mergedScope, {
-		source: "merged",
-		limit: 1_000,
-	});
-	expect(first.coverage).toBe("recorded_activity");
-	expect(first.missing).toHaveLength(before.length);
-	// Small pages walk both streams once each; the cursor never repeats a record.
-	let cursor: { actions: number; events: number } | undefined;
-	let published = 0;
-	for (let page = 0; page < 20; page += 1) {
-		const result = await ws.replayActivity(mergedScope, {
-			source: "merged",
-			limit: 2,
-			cursor,
+test.each(["before", "after"] as const)(
+	"after a %s action publication failure, retry publishes it once as its actor and merged replay rebuilds the same rows",
+	async (when) => {
+		const mergedScope = await newWorkspaceScope();
+		const ws = workspace(mergedScope);
+		await ws.failActionProjection(mergedScope, when);
+		await scriptTool(
+			ws,
+			mergedScope,
+			"export default async (env) => env.work.listOpen()",
+			"Read the Work list.",
+		);
+		const { turnId } = await ws.sendTurn(mergedScope, {
+			actorId: "u1",
+			actorKind: "external_agent",
+			text: "Private question secret-marker",
 		});
-		if (result.published === 0) break;
-		published += result.published;
-		cursor = result.cursor;
-	}
-	expect(published).toBe(before.length);
-	expect(
-		(
-			await ws.reconcileActivity(mergedScope, {
-				source: "merged",
-				limit: 1_000,
-			})
-		).missing,
-	).toEqual([]);
-	expect(await snapshot()).toEqual(before);
-	expect(JSON.stringify(await snapshot())).not.toContain("secret-marker");
-});
+		await expectFinished(ws, mergedScope, turnId);
+		const [record, ...more] = await ws.readChangeRecords(mergedScope);
+		expect(more).toEqual([]);
+		// The conversation an agent opened names that agent as its starter.
+		expect((await ws.listConversations(mergedScope))[0]?.startedBy).toEqual({
+			kind: "agent",
+			id: "u1",
+		});
+		if (when === "before")
+			expect((await ws.reconcileActivity(mergedScope)).missing).toEqual([
+				record!.id,
+			]);
+		await ws.retryProjections(mergedScope);
+		const snapshot = async () =>
+			(
+				await fixtureSql(
+					"SELECT change_record_id, kind, actor_kind, actor_id, summary FROM workspace_activity WHERE workspace_id = ? ORDER BY change_record_id",
+					mergedScope.workspaceId,
+				).all()
+			).results;
+		const before = await snapshot();
+		expect(before.filter((row) => row.change_record_id === record!.id)).toEqual(
+			[expect.objectContaining({ kind: "run", actor_kind: "external_agent" })],
+		);
+		expect(before.length).toBeGreaterThan(2);
+		await fixtureSql(
+			"DELETE FROM workspace_activity WHERE workspace_id = ?",
+			mergedScope.workspaceId,
+		).run();
+		const merged = { source: "merged", limit: 1_000 } as const;
+		const first = await ws.reconcileActivity(mergedScope, merged);
+		expect(first.coverage).toBe("recorded_activity");
+		expect(first.missing).toHaveLength(before.length);
+		// Small pages walk both streams once each; the cursor never repeats a record.
+		let cursor: { actions: number; events: number } | undefined;
+		let published = 0;
+		for (let page = 0; page < 20; page += 1) {
+			const result = await ws.replayActivity(mergedScope, {
+				...merged,
+				limit: 2,
+				cursor,
+			});
+			if (result.published === 0) break;
+			published += result.published;
+			cursor = result.cursor;
+		}
+		expect(published).toBe(before.length);
+		expect((await ws.reconcileActivity(mergedScope, merged)).missing).toEqual(
+			[],
+		);
+		expect(await snapshot()).toEqual(before);
+		expect(JSON.stringify(await snapshot())).not.toContain("secret-marker");
+	},
+);
 
 test("clears a save's search text when the save stores no revision, and keeps it for a publish still owed", async () => {
 	const ws = workspace();
@@ -4732,11 +4728,7 @@ test("moves a workspace chat with its history, tedi and created outputs after a 
 		"reference.txt",
 		"text/plain",
 		fileText,
-		{
-			mimeValidated: true,
-			chatOnly: true,
-			chatReady: true,
-		},
+		{ mimeValidated: true, chatOnly: true, chatReady: true },
 	);
 	const { turnId, conversationId } = await runFinishedTurn(
 		from,
@@ -5091,10 +5083,7 @@ describe("stopped, failed and interrupted turns", () => {
 			ws,
 			scope,
 			"Run the check and explain the result.",
-			{
-				tediId: "tedi1",
-				modelId: "faux",
-			},
+			{ tediId: "tedi1", modelId: "faux" },
 		);
 		const readEvents = (stub: Stub) =>
 			conversationEvents(stub, scope, turn.conversationId);
@@ -5189,9 +5178,7 @@ describe("stopped, failed and interrupted turns", () => {
 			scope,
 			"Continue",
 			[{ text: "Already written; done." }],
-			{
-				conversationId: turn.conversationId,
-			},
+			{ conversationId: turn.conversationId },
 		);
 	});
 });
@@ -5751,9 +5738,7 @@ describe("chat goes on while changes wait for approval", () => {
 			waitingScope,
 			"What else is open?",
 			[{ text: "The removal is still waiting." }],
-			{
-				conversationId: first.conversationId,
-			},
+			{ conversationId: first.conversationId },
 		);
 		const prompt = (await ws.readSystemPrompts(waitingScope)).at(-1) ?? "";
 		expect(prompt).toContain("<waiting_for_approval");
@@ -5796,9 +5781,7 @@ describe("chat goes on while changes wait for approval", () => {
 			ws,
 			waitingScope,
 			"Meanwhile, summarise the plan",
-			{
-				conversationId: first.conversationId,
-			},
+			{ conversationId: first.conversationId },
 		);
 		const decided = await decideAsSender(
 			ws,
@@ -6326,10 +6309,7 @@ describe("managing conversations", () => {
 			title: "Launch plan",
 			pinnedAt: expect.any(String),
 		});
-		const owner = {
-			organizationId: privateScope.organizationId,
-			userId: "u1",
-		};
+		const owner = { organizationId: privateScope.organizationId, userId: "u1" };
 		const index = durableObjectStubByName(
 			testEnv.WORKSPACE,
 			testEnv,
@@ -6426,10 +6406,7 @@ describe("managing conversations", () => {
 		viewer.send({ ...frame, conversationId });
 		await viewer.got({ type: "error", code: "access_denied" });
 		expect(await ws.listConversations(privateScope)).toEqual([
-			expect.objectContaining({
-				id: conversationId,
-				title: "Plan the launch",
-			}),
+			expect.objectContaining({ id: conversationId, title: "Plan the launch" }),
 		]);
 	});
 });
@@ -6903,14 +6880,7 @@ test("recovers gadget code from retained source for both current and pinned revi
 });
 
 test("keeps a document placement plan through eviction and a changed candidate list", async () => {
-	const empty = { ...scope, workspaceId: "placement-owner" };
-	await createDbQueryClient(testEnv.DB).insert(osWorkspaces).values({
-		id: empty.workspaceId,
-		organizationId: empty.organizationId,
-		name: "Placement owner",
-		createdByKind: "user",
-		createdById: "u1",
-	});
+	const empty = await newWorkspaceScope();
 	const ws = workspace(empty);
 	await ws.outputQuery(empty, { op: "initialize" });
 	const documents = [
@@ -7329,9 +7299,7 @@ describe("approval modes and computer access", () => {
 			ws,
 			own,
 			"Read the prices, then save the plan.",
-			{
-				conversationId: first,
-			},
+			{ conversationId: first },
 		);
 		await vi.waitFor(async () => {
 			expectMatch(await ws.readEvents(own, { conversationId: first }), {
@@ -7363,14 +7331,32 @@ describe("approval modes and computer access", () => {
 		const edit = (text: string) =>
 			`export default async env => { const doc = await env.documents.read({outputId:"out-doc"}); return env.documents.edit({outputId:doc.id,expectedRevision:doc.revision,ops:[{op:"insert",index:0,block:{type:"paragraph",text:${JSON.stringify(text)}}}]}).catch(e => e.message); }`;
 		const send = async (code: string, conversationId?: string) => {
-			const sent = await runCode(ws, own, "Edit the doc", code, {
-				...(conversationId ? { conversationId } : {}),
-			});
+			const options = conversationId ? { conversationId } : {};
+			const sent = await runCode(ws, own, "Edit the doc", code, options);
 			return {
 				...sent,
 				results: await toolResults(ws, own, sent.conversationId),
 			};
 		};
+		// Staging checks the revision too: a stale edit fails inside the turn,
+		// the model is told and nothing is left waiting.
+		const stale = await send(
+			`export default async (env) => env.outputs.revise({ outputId: "out-doc", expectedRevision: 0, content: { kind: "document", blocks: [] } })`,
+		);
+		expect(stale.results).toContain("revision_conflict");
+		const staleEvents = await conversationEvents(ws, own, stale.conversationId);
+		expect(staleEvents.some((e) => e.type.startsWith("approval."))).toBe(false);
+		expectMatch(staleEvents, {
+			type: "step.finished",
+			status: "error",
+			detail: expect.stringContaining("revision_conflict"),
+		});
+		expect(
+			(await ws.listConversations(own)).find(
+				(row) => row.id === stale.conversationId,
+			)?.pendingApprovals ?? 0,
+		).toBe(0);
+		expect(await revision()).toBe(before);
 		// "Ask for changes" is the private default: the edit stages.
 		const staged = await send(edit("Staged line"));
 		const [requested] = ofType(
