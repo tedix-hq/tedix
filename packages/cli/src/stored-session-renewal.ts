@@ -141,7 +141,25 @@ export async function inDarkWake(): Promise<boolean> {
 		encoding: "utf8",
 		timeout: 2_000,
 	});
-	return state.status === 0 && !/\bGraphics\b/.test(state.stdout);
+	if (state.status !== 0 || /\bGraphics\b/.test(state.stdout)) return false;
+	// A display that went dark on a Mac that cannot sleep also lacks Graphics.
+	// The supervisor holds a sleep assertion, which only applies on AC power.
+	const [assertions, power] = await Promise.all([
+		laneCommand("/usr/bin/pmset", ["-g", "assertions"], {
+			encoding: "utf8",
+			timeout: 2_000,
+		}),
+		laneCommand("/usr/bin/pmset", ["-g", "ps"], {
+			encoding: "utf8",
+			timeout: 2_000,
+		}),
+	]);
+	const sleepPrevented =
+		assertions.status === 0 &&
+		/^\s*PreventSystemSleep\s+[1-9]/m.test(assertions.stdout) &&
+		power.status === 0 &&
+		/AC Power/.test(power.stdout);
+	return !sleepPrevented;
 }
 
 function hasRenewalNetwork(input: Parameters<FetchLike>[0]): boolean {

@@ -407,7 +407,25 @@ export async function launchRunAgent(
 			laneState.restoringSession = false;
 			runner.log("session-restored", item.id, receipt.session);
 			if (savedResult) return;
-		} else leaseExpiry = adoptedExpiry!;
+		} else {
+			leaseExpiry = adoptedExpiry!;
+			// Preparing the session can outlast the lease read before it
+			// (5 minutes) while the kept lease went on renewing. Ask again
+			// instead of trusting the old horizon; a refused renewal means the
+			// lease really ended and the Work is admitted again.
+			if (!(leaseExpiry > Date.now())) {
+				leaseExpiry = await runner.leases
+					.renewRun(receipt)
+					.then(({ expiresAt }) => Date.parse(expiresAt))
+					.catch((error: unknown) => {
+						if (receipt.leaseRejected)
+							throw new RestartResumeFallback(
+								"its Attempt lease ended while the session was prepared",
+							);
+						throw error;
+					});
+			}
+		}
 	} else {
 		started = await runner.admission.startAttempt({
 			item,
