@@ -163,7 +163,13 @@ export let endpointCache:
 	| { url: URL; version: string; at: number; key: string }
 	| undefined;
 
-/** Re-read T3's advertised server each minute; the CLI check is cached longer. */
+let resolving: { key: string; read: Promise<void> } | undefined;
+
+/**
+ * Re-read T3's advertised server each minute; the CLI check is cached longer.
+ * Preparations that start together share one check instead of each spawning
+ * the T3 CLI against a busy T3.
+ */
 export async function t3Endpoint() {
 	const key = JSON.stringify([t3Command(), process.env.T3CODE_HOME]);
 	if (
@@ -171,10 +177,19 @@ export async function t3Endpoint() {
 		endpointCache.key !== key ||
 		Date.now() - endpointCache.at > 60_000
 	) {
-		const resolved = await resolveT3Endpoint(key);
-		endpointCache = { ...resolved, at: Date.now(), key };
+		if (resolving?.key !== key) {
+			const read = resolveT3Endpoint(key)
+				.then((resolved) => {
+					endpointCache = { ...resolved, at: Date.now(), key };
+				})
+				.finally(() => {
+					if (resolving?.read === read) resolving = undefined;
+				});
+			resolving = { key, read };
+		}
+		await resolving.read;
 	}
-	return new URL(endpointCache.url);
+	return new URL(endpointCache!.url);
 }
 
 /** Shared by every thread this process drives, with one bearer; see T3Connection. */

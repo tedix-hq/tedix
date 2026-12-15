@@ -1,11 +1,20 @@
 import { afterEach, expect, it } from "bun:test";
-import { rmSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { t3AgentIdentity } from "./t3-adapter";
 import { answerDeadline, T3Connection, T3Unavailable } from "./t3-connection";
 import {
 	isCompatibleT3Version,
 	isT3StatementFailure,
 	t3CliFailure,
+	t3Endpoint,
 } from "./t3-endpoint";
 import { t3TurnResult } from "./t3-run-result";
 import type { T3ThreadState } from "./t3-schemas";
@@ -253,4 +262,37 @@ it("reuses one T3 bearer across reconnects and drops it only when T3 rejects it"
 		server.stop(true);
 	}
 	expect(revoked).toEqual(["token-2"]);
+});
+
+it("runs one T3 version check for preparations that start together", async () => {
+	const root = mkdtempSync(join(tmpdir(), "t3-endpoint-"));
+	dirs.push(root);
+	mkdirSync(join(root, "userdata"));
+	writeFileSync(
+		join(root, "userdata", "server-runtime.json"),
+		JSON.stringify({
+			origin: "http://127.0.0.1:3773",
+			serverVersion: "0.1.16",
+		}),
+	);
+	const cli = join(root, "t3");
+	writeFileSync(
+		cli,
+		`#!/bin/sh\necho x >> "${root}/calls"\nsleep 0.3\necho 0.1.16\n`,
+		{ mode: 0o755 },
+	);
+	const saved = [process.env.T3CODE_HOME, process.env.T3CODE_CLI_PATH];
+	process.env.T3CODE_HOME = root;
+	process.env.T3CODE_CLI_PATH = cli;
+	try {
+		await Promise.all([t3Endpoint(), t3Endpoint(), t3Endpoint()]);
+		expect(
+			readFileSync(join(root, "calls"), "utf8").trim().split("\n"),
+		).toEqual(["x"]);
+	} finally {
+		if (saved[0] === undefined) delete process.env.T3CODE_HOME;
+		else process.env.T3CODE_HOME = saved[0];
+		if (saved[1] === undefined) delete process.env.T3CODE_CLI_PATH;
+		else process.env.T3CODE_CLI_PATH = saved[1];
+	}
 });
