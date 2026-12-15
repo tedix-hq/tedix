@@ -53,4 +53,23 @@ describe("gateway authority read cache", () => {
 		});
 		expect(fetch).toHaveBeenCalledTimes(2);
 	});
+
+	it("does not replay a provider timeout to a request whose read never ran", async () => {
+		const fetch = vi.fn(async () =>
+			Response.json({
+				json: { allowed: false, reason: "provider_timeout", organizations: [] },
+			}),
+		);
+		const cached = gatewayReadBinding({ fetch });
+		const path = "organizations/verifyMultiOrgMcpGrant";
+		const reason = async () =>
+			(
+				(await (await cached.fetch(request(path))).json()) as {
+					json: { reason: string };
+				}
+			).json.reason;
+		expect(await reason()).toBe("provider_timeout");
+		expect(await reason()).toBe("provider_unavailable");
+		expect(fetch).toHaveBeenCalledOnce();
+	});
 });

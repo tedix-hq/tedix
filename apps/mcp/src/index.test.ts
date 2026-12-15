@@ -432,7 +432,7 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 
 it.each([
 	["grant_store_busy", 429],
-	["provider_timeout", 504],
+	["provider_timeout", 503],
 ] as const)(
 	"backs off %s without issuing an OAuth challenge",
 	async (reason, status) => {
@@ -467,6 +467,7 @@ it.each([
 		);
 		expect(response.status).toBe(status);
 		expect(response.headers.get("Retry-After")).toBe("5");
+		expect(response.headers.get("X-Tedix-Grant-Reason")).toBe(reason);
 		expect(response.headers.has("WWW-Authenticate")).toBe(false);
 		expect(await response.json()).toMatchObject({ reason });
 		expect(fetch).toHaveBeenCalledTimes(1);

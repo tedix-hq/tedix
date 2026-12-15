@@ -37,6 +37,21 @@ function grantOutcome(body: string): "allowed" | "unavailable" | "other" {
 	return "other";
 }
 
+/**
+ * A kept grant answer replayed to a later request: that request's provider
+ * read never ran, so it did not time out. It still backs off as unavailable.
+ */
+function replayedGrantBody(body: string): string {
+	try {
+		const parsed = JSON.parse(body);
+		if (parsed?.json?.reason !== "provider_timeout") return body;
+		parsed.json.reason = "provider_unavailable";
+		return JSON.stringify(parsed);
+	} catch {
+		return body;
+	}
+}
+
 /** How long one answer may serve later callers; 0 keeps nothing. */
 function retention(path: string, status: number, body: string): number {
 	if (path !== GRANT_PATH) return status >= 200 && status < 300 ? TTL_MS : 0;
@@ -54,7 +69,7 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 	if (existing) return existing;
 	const entries = new Map<
 		string,
-		{ expiresAt: number; pending: Promise<CachedResponse> }
+		{ expiresAt: number; pending: Promise<CachedResponse>; settled?: true }
 	>();
 	const cached: FetcherLike = {
 		async fetch(request) {
@@ -78,6 +93,7 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 				.join("");
 			const now = Date.now();
 			let entry = entries.get(key);
+			const replay = entry?.settled === true && entry.expiresAt > now;
 			if (!entry || entry.expiresAt <= now) {
 				const pending = Promise.resolve()
 					.then(async (): Promise<CachedResponse> => {
@@ -87,7 +103,10 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 						return {
 							body,
 							status: response.status,
-							headers: [...response.headers],
+							// A replayed body may differ in length; see replayedGrantBody.
+							headers: [...response.headers].filter(
+								([name]) => name !== "content-length",
+							),
 							ttlMs,
 						};
 					})
@@ -97,9 +116,11 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 							if (response.ttlMs <= 0) entries.delete(key);
 							// Give the unavailable answer its retry window after it arrives. Authority reads
 							// still expire from request start and grants are never retained.
-							else
+							else {
 								current.expiresAt =
 									(path === GRANT_PATH ? Date.now() : started) + response.ttlMs;
+								current.settled = true;
+							}
 						}
 						return response;
 					})
@@ -117,10 +138,15 @@ export function gatewayReadBinding(binding: FetcherLike): FetcherLike {
 			}
 			const response = await entry.pending;
 			// Separate response bodies prevent one request consuming another caller's result.
-			return new Response(response.body, {
-				status: response.status,
-				headers: response.headers,
-			});
+			return new Response(
+				replay && path === GRANT_PATH
+					? replayedGrantBody(response.body)
+					: response.body,
+				{
+					status: response.status,
+					headers: response.headers,
+				},
+			);
 		},
 	};
 	bindings.set(binding, cached);

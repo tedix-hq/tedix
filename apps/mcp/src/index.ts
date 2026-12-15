@@ -299,6 +299,7 @@ async function fetchWithCorrelation(
 			httpStatus: response.status,
 			method,
 			path,
+			grantReason: logOperationId(response.headers.get("X-Tedix-Grant-Reason")),
 		};
 		if (mcpRequest) {
 			// A rejected upload may still be arriving. Return the response promptly.

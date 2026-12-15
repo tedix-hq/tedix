@@ -51,6 +51,11 @@ export async function validateHumanMcpSelection(
 /**
  * Temporary grant failures ask the caller to retry without signing in again.
  * Policy denials do not start OAuth.
+ *
+ * A timeout is a 503 like any other unavailable check, never a 504: the API
+ * gives provider reads two seconds because a stalled read did not recover in
+ * ten either, and clients resend a 503 `human_mcp_grant_unavailable` on their
+ * own. The reason tells the cases apart.
  */
 export function humanMcpGrantFailureResponse(
 	result: Extract<HumanMcpSelectionResult, { ok: false }>,
@@ -63,16 +68,12 @@ export function humanMcpGrantFailureResponse(
 				status: 401,
 				headers: {
 					"WWW-Authenticate": buildWwwAuthenticate(hostname, "invalid_token"),
+					"X-Tedix-Grant-Reason": result.reason,
 				},
 			},
 		);
 	}
-	const unavailableStatus =
-		result.reason === "provider_timeout"
-			? 504
-			: result.reason === "grant_store_busy"
-				? 429
-				: 503;
+	const unavailableStatus = result.reason === "grant_store_busy" ? 429 : 503;
 	return Response.json(
 		result.unavailable
 			? {
@@ -93,7 +94,11 @@ export function humanMcpGrantFailureResponse(
 				},
 		{
 			status: result.unavailable ? unavailableStatus : 403,
-			headers: result.unavailable ? { "Retry-After": "5" } : undefined,
+			headers: {
+				// Read by the edge's `tedix.mcp.error` log event.
+				"X-Tedix-Grant-Reason": result.reason,
+				...(result.unavailable ? { "Retry-After": "5" } : {}),
+			},
 		},
 	);
 }
@@ -272,9 +277,17 @@ export async function resolveHumanMcpSelection(
 			: "grant_check_failed",
 		failureKind,
 	});
-	// The API was unreachable or failed: the grant was not judged.
+	// The API was unreachable, failed or outlived this request's budget: the
+	// grant was not judged.
 	if (!decision)
-		return { ok: false, unavailable: true, reason: "grant_check_failed" };
+		return {
+			ok: false,
+			unavailable: true,
+			reason:
+				failureKind === "timeout"
+					? "grant_check_timeout"
+					: "grant_check_failed",
+		};
 	if (!decision.allowed) {
 		const { reason } = decision;
 		if (
