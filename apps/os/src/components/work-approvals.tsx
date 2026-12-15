@@ -1,6 +1,7 @@
 import { Check } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import type { ApprovalsView } from "@/lib/work-home-search";
 import { ActivityAutoApproval } from "@/components/activity-auto-approval";
 import { ActivityHistory } from "@/components/activity-history";
 import {
@@ -33,12 +34,6 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
-import {
-	Tabs,
-	TabsContent,
-	TabsList,
-	TabsTrigger,
-} from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import {
@@ -58,16 +53,17 @@ import { MutationError } from "./work-operations-shared";
 import { WorkStartCards, type WorkStartRow } from "./work-start-approval-cards";
 import { WorkStartHistory } from "./work-start-approval-history";
 
-type ApprovalsTab = "needs-you" | "auto" | "history";
-
 export function WorkApprovalsPage({
 	focusProposalId,
 	focusApprovalId,
 	filter,
 	onFilterChange,
+	view = "waiting",
 }: {
 	focusProposalId?: string;
 	focusApprovalId?: string;
+	/** Which part shows; the Work toolbar picks it and the URL keeps it. */
+	view?: ApprovalsView;
 	/** The tedi and tool the list is narrowed to (carried in the URL). */
 	filter?: ApprovalFilter;
 	onFilterChange?: (filter: ApprovalFilter) => void;
@@ -83,49 +79,19 @@ export function WorkApprovalsPage({
 			: null;
 	const visibilityRef = usePushConversation<HTMLDivElement>(visibilityKey);
 	const inbox = useApprovalInbox({ focusApprovalId, showExpired: true });
-	const { workStartPending, count: waiting } = inbox;
-	const [tab, setTab] = useState<ApprovalsTab>("needs-you");
+	const { workStartPending } = inbox;
 	return (
 		<div ref={visibilityRef} className="grid min-w-0 gap-4">
-			<Tabs
-				className="gap-0"
-				onValueChange={(value) => setTab(value as ApprovalsTab)}
-				value={tab}
-			>
-				<TabsList aria-label="Approvals" variant="line">
-					<TabsTrigger className="px-2!" value="needs-you">
-						Waiting
-						{waiting > 0 ? (
-							<Badge className="ml-1.5 tabular-nums" variant="secondary">
-								{waiting}
-							</Badge>
-						) : null}
-					</TabsTrigger>
-					<TabsTrigger className="px-2!" value="auto">
-						Automatic rules
-					</TabsTrigger>
-					<TabsTrigger className="px-2!" value="history">
-						History
-					</TabsTrigger>
-				</TabsList>
-				<TabsContent className="pt-4" value="needs-you">
-					<NeedsYou
-						inbox={inbox}
-						workStartPending={workStartPending}
-						focusProposalId={focusProposalId}
-						focusApprovalId={focusApprovalId}
-						filter={activeFilter}
-						onFilterChange={changeFilter}
-					/>
-				</TabsContent>
-				<TabsContent className="pt-2 pb-28 md:pb-16" value="auto">
+			{view === "auto" ? (
+				<div className="pt-2 pb-28 md:pb-16">
 					<Text as="p" className="m-0 pb-1" role="body" tone="secondary">
 						Choose what can run without asking each time. Existing permissions
 						and safeguards still apply.
 					</Text>
 					<ActivityAutoApproval canChange={inbox.canDecide} />
-				</TabsContent>
-				<TabsContent className="pt-2 pb-28 md:pb-16" value="history">
+				</div>
+			) : view === "history" ? (
+				<div className="pt-2 pb-28 md:pb-16">
 					<ActivityHistory
 						canRetry={inbox.canDecide}
 						tediNames={inbox.tediNames}
@@ -134,8 +100,17 @@ export function WorkApprovalsPage({
 						<ApprovalProvenanceHistory />
 					</div>
 					<WorkStartHistory />
-				</TabsContent>
-			</Tabs>
+				</div>
+			) : (
+				<NeedsYou
+					inbox={inbox}
+					workStartPending={workStartPending}
+					focusProposalId={focusProposalId}
+					focusApprovalId={focusApprovalId}
+					filter={activeFilter}
+					onFilterChange={changeFilter}
+				/>
+			)}
 		</div>
 	);
 }

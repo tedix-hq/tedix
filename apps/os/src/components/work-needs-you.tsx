@@ -32,7 +32,9 @@ import { defaultWorkApps, useWorkApps } from "@/lib/use-work-apps";
 import { plainAskerName } from "@/lib/plain-decision-text";
 import { interactionSubject } from "@/lib/work-interaction-display";
 import {
+	APPROVALS_VIEWS,
 	NEEDS_YOU_TYPES,
+	type ApprovalsView,
 	workHref,
 	type NeedsYouType,
 	type WorkHomeSearch,
@@ -81,6 +83,12 @@ type NeedsYouRow = {
 	at: string | null;
 	href: string;
 	blockedWorkItems?: { id: string; title: string }[];
+};
+
+const APPROVALS_VIEW_LABELS: Record<ApprovalsView, string> = {
+	waiting: "Waiting",
+	auto: "Automatic rules",
+	history: "History",
 };
 
 const SORT_LABELS = { recent: "Most recent", blocked: "Most Work blocked" };
@@ -351,6 +359,10 @@ export function WorkNeedsYou({
 			]),
 		) as Record<NeedsYouType, string>),
 	};
+	const approvalsViews: Record<ApprovalsView, string> = {
+		...APPROVALS_VIEW_LABELS,
+		waiting: `Waiting${count(list.counts.approvals)}`,
+	};
 	return (
 		<ListLayout
 			toolbarProps={{
@@ -385,6 +397,36 @@ export function WorkNeedsYou({
 							))}
 						</SelectContent>
 					</Select>
+					{type === "approvals" ? (
+						<Select
+							value={search.approvals ?? "waiting"}
+							items={approvalsViews}
+							onValueChange={(value) => {
+								if (!value) return;
+								navigate({
+									tab: "needs-you",
+									type: "approvals",
+									...(value === "auto" || value === "history"
+										? { approvals: value }
+										: {}),
+								});
+							}}
+						>
+							<SelectTrigger
+								aria-label="Approvals view"
+								className="w-full lg:w-48"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{APPROVALS_VIEWS.map((value) => (
+									<SelectItem key={value} value={value}>
+										{approvalsViews[value]}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					) : null}
 					{!type ? (
 						<Select
 							value={sort}
@@ -412,6 +454,7 @@ export function WorkNeedsYou({
 					<WorkApprovalsPage
 						focusProposalId={search.proposal}
 						focusApprovalId={search.approval}
+						view={search.approvals ?? "waiting"}
 						filter={{ tedi: search.tedi, tool: search.tool }}
 						onFilterChange={(next) =>
 							navigate({

@@ -1,7 +1,14 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
+import { workHomeSearch } from "@/lib/work-home-search";
 import { WorkNeedsYou } from "./work-needs-you";
+
+vi.mock("./work-approvals", () => ({
+	WorkApprovalsPage: ({ view }: { view?: string }) => (
+		<div data-testid="approvals-page">{view}</div>
+	),
+}));
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -68,6 +75,72 @@ it("links the Work held by each question and sorts by the number of items", asyn
 				link.getAttribute("href"),
 			),
 		).toEqual(["/work/items/second", "/work/items/third"]);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
+
+it("picks the Approvals part from the toolbar and keeps it in the Work URL", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const navigate = vi.fn();
+	const list = {
+		rows: [],
+		counts: { decisions: 0, approvals: 3, questions: 0, proposed: 0 },
+		total: 3,
+		more: false,
+		ready: true,
+		failed: false,
+		retry: () => {},
+	};
+	try {
+		await act(async () => {
+			root.render(
+				<WorkNeedsYou
+					search={workHomeSearch({ tab: "needs-you", type: "approvals" })}
+					navigate={navigate}
+					list={list}
+				/>,
+			);
+		});
+		expect(host.querySelector('[role="tablist"]')).toBeNull();
+		const picker = host.querySelector<HTMLElement>(
+			'[aria-label="Approvals view"]',
+		)!;
+		expect(picker.textContent).toContain("Waiting 3");
+		await act(async () => picker.click());
+		const option = Array.from(
+			document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+		).find((element) => element.textContent === "History")!;
+		await act(async () => option.click());
+		expect(navigate).toHaveBeenCalledWith({
+			tab: "needs-you",
+			type: "approvals",
+			approvals: "history",
+		});
+		const reloaded = workHomeSearch({
+			tab: "needs-you",
+			type: "approvals",
+			approvals: "history",
+		});
+		expect(reloaded.approvals).toBe("history");
+		expect(workHomeSearch({ approvals: "bogus" }).approvals).toBeUndefined();
+		await act(async () => {
+			root.render(
+				<WorkNeedsYou search={reloaded} navigate={navigate} list={list} />,
+			);
+		});
+		await vi.waitFor(() =>
+			expect(
+				host.querySelector('[data-testid="approvals-page"]')?.textContent,
+			).toBe("history"),
+		);
+		expect(
+			host.querySelector<HTMLElement>('[aria-label="Approvals view"]')!
+				.textContent,
+		).toContain("History");
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();

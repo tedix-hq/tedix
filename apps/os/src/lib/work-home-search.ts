@@ -29,6 +29,10 @@ export const NEEDS_YOU_TYPES = [
 ] as const;
 export type NeedsYouType = (typeof NEEDS_YOU_TYPES)[number];
 
+/** The parts of Approvals. Without one it shows what is waiting. */
+export const APPROVALS_VIEWS = ["waiting", "auto", "history"] as const;
+export type ApprovalsView = (typeof APPROVALS_VIEWS)[number];
+
 /** The lists under Planned. Without one it shows all work. */
 export const PLANNED_VIEWS = ["projects", "goals", "groups"] as const;
 export type PlannedView = (typeof PLANNED_VIEWS)[number];
@@ -39,6 +43,8 @@ export type WorkHomeSearch = {
 	tab?: WorkTab;
 	type?: NeedsYouType;
 	plan?: PlannedView;
+	/** Approvals: waiting (default), automatic rules or history. */
+	approvals?: Exclude<ApprovalsView, "waiting">;
 	/** Approvals: the proposal or runtime approval a link opens. */
 	proposal?: string;
 	approval?: string;
@@ -93,6 +99,7 @@ export function workHomeSearch(
 		tab: oneOf(WORK_TABS, search.tab),
 		type: oneOf(NEEDS_YOU_TYPES, search.type),
 		plan: oneOf(PLANNED_VIEWS, search.plan),
+		approvals: oneOf(["auto", "history"] as const, search.approvals),
 		proposal: id(search.proposal),
 		approval: id(search.approval),
 		tedi: shortText(search.tedi),
