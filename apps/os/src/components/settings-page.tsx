@@ -9,6 +9,7 @@ import { SETTINGS_PAGES, type SettingsPageId } from "@/lib/os-settings-pages";
 import type {
 	OrganizationPermission,
 	OsCallerAuthority,
+	OsPurposeStatus,
 	OsUserPreferences,
 	OsUserPreferencesState,
 } from "@tedix/api-contract/schemas/user-settings";
@@ -270,6 +271,14 @@ const ROLE_SUMMARIES: Record<string, string> = {
 	viewer: "You can view this organization's work, but you can't make changes.",
 };
 
+const CHARTER_STATUS_LABELS: Record<
+	NonNullable<OsPurposeStatus["charter"]>["status"],
+	string
+> = {
+	active: "Current",
+	superseded: "Replaced",
+};
+
 function joinPhrases(phrases: readonly string[]): string {
 	if (phrases.length <= 2) return phrases.join(" and ");
 	return `${phrases.slice(0, -1).join(", ")}, and ${phrases.at(-1)}`;
@@ -489,7 +498,7 @@ function OperationalContextSection({
 							context.data.purpose.access === "restricted"
 								? "Your role cannot read the charter. This is a permission boundary, not an empty charter."
 								: context.data.purpose.charter
-									? `Version ${context.data.purpose.charter.version} · ${context.data.purpose.charter.status} · review due ${absoluteTime(
+									? `Version ${context.data.purpose.charter.version} · ${CHARTER_STATUS_LABELS[context.data.purpose.charter.status]} · review due ${absoluteTime(
 											context.data.purpose.charter.reviewDueAt,
 										)}`
 									: "No charter written for this organization yet."
