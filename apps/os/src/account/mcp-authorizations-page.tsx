@@ -20,6 +20,7 @@ import { Text } from "@/components/kumo/text";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { toast } from "@/components/kumo/toast";
 import { ConsentPermissionGroups } from "./consent-permission-groups";
 import { normalizeConsentPermissions } from "@/shared/consent-permissions";
 
@@ -248,8 +249,11 @@ export function McpAuthorizationsPage() {
 				clientId: item.clientId,
 				expectedRevision: item.revision,
 			}),
-		onSuccess: async () => {
+		onSuccess: async (_result, item) => {
 			setDisableOpen(false);
+			toast.success(
+				`Tedix access disabled for ${authorizationClientName(item)}`,
+			);
 			await queryClient.invalidateQueries({
 				queryKey: accountQuery.organizations.listMcpAuthorizations.key(),
 			});
@@ -267,8 +271,9 @@ export function McpAuthorizationsPage() {
 				clientId: item.clientId,
 				revision: item.revision,
 			}),
-		onSuccess: async () => {
+		onSuccess: async (_result, item) => {
 			setRevokeOpen(false);
+			toast.success(`Ended the ${signInClientName(item)} sign-in`);
 			await Promise.all([
 				queryClient.invalidateQueries({
 					queryKey: accountQuery.organizations.listMcpSignIns.key(),
