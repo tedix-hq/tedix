@@ -165,6 +165,7 @@ import {
 import { DoSkillRetrievalCorpusStore } from "./skill-retrieval-corpus-store-do";
 import type { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
 import { type WorkflowDispatchContext } from "./workflow-start-watchdog";
+import { logStorageResetsAtEntries } from "./storage-reset-log";
 import { workstationProvisioningRecoveryInput } from "./workstation-provisioning";
 import { WORKSTATION_PROVISION_FIBER_NAME } from "./workstation-provisioning-attempt";
 import { type WorkstationTurnContext } from "./workstation-turn-context";
@@ -1585,3 +1586,9 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		);
 	}
 }
+
+// Cloudflare's storage-reset error names no object; see storage-reset-log.ts.
+logStorageResetsAtEntries(AgentTediDO, "AgentTediDO", (tedi) => ({
+	tediId: tedi.state.tediId,
+	slug: tedi.state.slug,
+}));

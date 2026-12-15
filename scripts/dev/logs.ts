@@ -392,6 +392,17 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					messageClass: source.messageClass,
 				}
 			: {}),
+		...(source.event === "tedi.runtime.storage_reset"
+			? {
+					doClass: source.doClass,
+					entry: source.entry,
+					objectId: source.objectId,
+					tediId: source.tediId,
+					slug: source.slug,
+					facetName: source.facetName,
+					reference: source.reference,
+				}
+			: {}),
 		...(source.component === "tedi-runtime-context"
 			? {
 					source: source.source,

@@ -54,6 +54,7 @@ import { type SelectedConversationModelIdentity } from "./turn-model-attribution
 import { FacetTurnGate } from "./facet-turn-gate";
 import { TurnHeapProxy } from "./turn-heap-proxy";
 import { type AigMetadata, type AzureChatEnv } from "./llm";
+import { logStorageResetsAtEntries } from "./storage-reset-log";
 import { type FacetTurnUsage } from "./step-telemetry";
 import { type FinalReportStop } from "./facet-turn-stop";
 import {
@@ -779,3 +780,8 @@ export class ConversationFacet extends PiAgent<
 		});
 	}
 }
+
+logStorageResetsAtEntries(ConversationFacet, "ConversationFacet", (facet) => ({
+	tediId: facet.state.aigMetadata?.tediId,
+	facetName: facet.name,
+}));
