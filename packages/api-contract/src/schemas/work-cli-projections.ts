@@ -58,6 +58,10 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 		.uuid()
 		.optional()
 		.describe("Only Work Items attached to this epic."),
+	parentWorkItemId: z
+		.uuid()
+		.optional()
+		.describe("Only the direct children of this Work Item."),
 	objectiveId: z.uuid().optional(),
 	workClass: WorkItemClassSchema.optional(),
 	executor: WorkExecutorSchema.optional(),

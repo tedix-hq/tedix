@@ -689,6 +689,18 @@ test("work list does not hide why blocked items cannot start", async () => {
 	]);
 });
 
+test("work list --parent asks the board for that Work Item's direct children", async () => {
+	const parent = "88888888-8888-4888-8888-888888888888";
+	const { ctx, sources } = makeContext({ parent }, undefined, () => ({
+		view: "board",
+		data: [boardRow({})],
+		pagination: { limit: 20, offset: 0, total: 1, hasMore: false },
+	}));
+	await capture("list", ctx);
+	expect(sources).toHaveLength(1);
+	expect(sources[0]).toContain(`"parentWorkItemId":"${parent}"`);
+});
+
 describe("work create", () => {
 	const epic = "44444444-4444-4444-8444-444444444444";
 	const project = "55555555-5555-4555-8555-555555555555";

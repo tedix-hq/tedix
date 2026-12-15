@@ -1053,6 +1053,7 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 				workKind: input.workKind,
 				projectId: input.projectId,
 				epicId: input.epicId,
+				parentWorkItemId: input.parentWorkItemId,
 				objectiveId: input.objectiveId,
 				workClass: input.workClass,
 				executor: input.executor,

@@ -1038,7 +1038,42 @@ describe("bounded CLI projections", () => {
 		expect(cloud.view).toBe("board");
 		expect(cloud.data.map((row) => row.id)).toEqual([cloudId]);
 	});
-	it("filters, pages and counts board rows by readiness in an area, goal or work group", async () => {
+	it("lists only the direct children of a parent Work Item, in pages", async () => {
+		const id = (n: number) => `00000000-0000-4000-8000-00000000004${n}`;
+		const [parent, first, second, grandchild, other] = [1, 2, 3, 4, 5].map(id);
+		for (const row of [parent, first, second, grandchild, other])
+			seed({ id: row });
+		sql("UPDATE work_items SET parent_work_item_id = ? WHERE id IN (?, ?)").run(
+			parent,
+			first,
+			second,
+		);
+		sql("UPDATE work_items SET parent_work_item_id = ? WHERE id = ?").run(
+			first,
+			grandchild,
+		);
+
+		const c = projectionClient();
+		const page = await c.listCliProjection({
+			view: "board",
+			parentWorkItemId: parent,
+			limit: 1,
+		});
+		expect(page.data).toHaveLength(1);
+		expect(page.pagination).toMatchObject({ total: 2, hasMore: true });
+		const rest = await c.listCliProjection({
+			view: "board",
+			parentWorkItemId: parent,
+			limit: 1,
+			offset: 1,
+		});
+		expect([...page.data, ...rest.data].map((row) => row.id).sort()).toEqual([
+			first,
+			second,
+		]);
+		expect(rest.pagination).toMatchObject({ total: 2, hasMore: false });
+	});
+	it("filters board rows by readiness in an area, goal or work group", async () => {
 		fileable();
 		const id = (n: number) => `00000000-0000-4000-8000-00000000003${n}`;
 		const [inArea, inGoal, outside, deferred, older] = [1, 2, 3, 4, 5].map(id);

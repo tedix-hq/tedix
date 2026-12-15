@@ -364,8 +364,8 @@ Ledger (historical rows on in-flight items stay readable; nothing reviews them):
   evidence <id> [--claim-key <key>] [--disposition <value>] [--limit <n>] [--cursor <cursor>]
 
 Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
-                [--project <id>] [--epic <id>] [--objective <id>] [--executor <exec>]
-                [--search <term>] [--offset <n>]
+                [--project <id>] [--epic <id>] [--parent <id>] [--objective <id>]
+                [--executor <exec>] [--search <term>] [--offset <n>]
                 [--changed-since <iso>] [--changed-until <iso>] [--readiness ready|not-ready]
            · find <query> [--project <id>] [--disposition <value>] [--kind <kind>] [--limit <n>]
            · portfolio [--json] (health and open and ready Work counts by area)

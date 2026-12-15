@@ -402,6 +402,11 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 			throw new Error("work list --epic requires the canonical epic UUID");
 		base.epicId = epicId;
 	}
+	const parent = ctx.work.parent?.trim();
+	if (parent !== undefined) {
+		if (!parent) throw new Error("work list --parent requires a Work Item id");
+		base.parentWorkItemId = await resolveWorkItemId(ctx, parent);
+	}
 	const offset = ctx.work.offset?.trim();
 	if (offset) {
 		const parsed = Number(offset);
