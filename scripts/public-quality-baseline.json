@@ -9,7 +9,7 @@
 		"apps/api/src/lib/ops-alert-egress.ts\tconfig-hardcoded-email",
 		"apps/api/src/lib/tool-evaluator.ts\tconfig-hardcoded-model-id",
 		"apps/api/src/openapi-document.ts\tconfig-hardcoded-product-host",
-		"apps/api/src/rpc/routers/tedi-email.ts\tconfig-hardcoded-email",
+		"apps/api/src/rpc/routers/tedi-email-send.ts\tconfig-hardcoded-email",
 		"apps/api/src/services/agent-session-request-ledger.ts\tconfig-hardcoded-model-id",
 		"apps/api/src/services/decision-edit-preference.ts\tconfig-hardcoded-model-id",
 		"apps/api/src/services/feed-outcome-summary.ts\tconfig-hardcoded-model-id",
