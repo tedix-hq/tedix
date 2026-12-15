@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import {
 	copyFileSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	rmSync,
@@ -25,6 +26,7 @@ import {
 	createMachineToolsLoop,
 	type MachineToolClaimInput,
 } from "./machine-tools-loop";
+import { formatShipOwed } from "./ship-plan";
 import { RUNNERS_FILE } from "./supervise-runners";
 
 const roots: string[] = [];
@@ -289,6 +291,62 @@ test("a paused machine runs no call and records who asked", async () => {
 		["after-resume", true],
 	]);
 	expect(audits[0]?.requestedBy).toEqual({ type: "tedi", id: "tedi-1" });
+});
+
+test("machine storage reports by area and cleans eligible folders with write tools", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-machine-storage-"));
+	roots.push(root);
+	const stale = join(
+		root,
+		"dispatchers",
+		"runner",
+		"runs",
+		"old.expired-1700000000000",
+	);
+	mkdirSync(stale, { recursive: true });
+	writeFileSync(join(stale, "junk"), "x".repeat(4096));
+	const options = {
+		checkout: root,
+		configDir: root,
+		env: { TEDIX_CONFIG_DIR: root },
+	};
+	const readOnly = machineToolHandlers(options);
+	expect(readOnly.clean_storage).toBeUndefined();
+	const storage = JSON.parse(await readOnly.read_storage({}));
+	expect(storage).toMatchObject({
+		areas: [{ name: "dispatchers", files: 1 }],
+		partial: false,
+	});
+	const writable = machineToolHandlers({ ...options, write: true });
+	expect(
+		(await answerMachineToolCall(writable, "clean_storage", { path: root })).ok,
+	).toBe(false);
+	expect(existsSync(stale)).toBe(true);
+	const result = await answerMachineToolCall(writable, "clean_storage", {});
+	expect(result.ok && JSON.parse(result.result)).toMatchObject({
+		expiredRuns: 1,
+		dryRun: false,
+	});
+	expect(existsSync(stale)).toBe(false);
+});
+
+test("Ship owed counts describe the plan even when raw commit lag differs", () => {
+	const current = "a".repeat(40);
+	const plan = {
+		head: "b".repeat(40),
+		lags: [
+			{ surface: "os", commitsBehind: 19, owed: [] },
+			{ surface: "api", owed: [{ sha: current }] },
+			{ surface: "mcp", unreadable: "No baseline", owed: [] },
+			{ surface: "tedi-runtime" },
+		],
+	};
+	const report = formatShipOwed(plan, current, "https://example.test/plan");
+	expect(report).toContain("Current owed counts are unknown.");
+	expect(report).toContain("os: owed=0");
+	expect(report).toContain("api: owed=1");
+	expect(report).toContain("mcp: owed=unknown");
+	expect(report).toContain("tedi-runtime: owed=unknown");
 });
 
 test("runner state counts the window's runs and names each failure's reason", async () => {

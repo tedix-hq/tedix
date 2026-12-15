@@ -21,6 +21,13 @@ import {
 	answerChatTurnWithLocalModel,
 } from "./machine-chat-turn";
 import { alive } from "./machine-tools-identity";
+import {
+	formatShipOwed,
+	ghApiBytes,
+	readCertifiedShipPlan,
+	shipReceiptsRepository,
+} from "./ship-plan";
+import { cleanStorage, readStorage } from "./storage";
 import { resolveCliApiUrl } from "./workspace-resolver";
 import { readRunnerDuties, runnersForWork } from "./supervise-runners";
 
@@ -120,7 +127,8 @@ export function machineToolHandlers(options: {
 }): Record<(typeof MACHINE_READ_TOOL_NAMES)[number], MachineToolHandler> &
 	Partial<Record<StoredMachineToolName, MachineToolHandler>> {
 	const { checkout } = options;
-	const base = laneChildEnv(options.env ?? process.env);
+	const env = options.env ?? process.env;
+	const base = laneChildEnv(env);
 	const gitEnv = {
 		...base,
 		GIT_LITERAL_PATHSPECS: "1",
@@ -390,7 +398,6 @@ export function machineToolHandlers(options: {
 
 	/** The commit each Tedix service reports on /health, against main. */
 	async function deployedCommits(): Promise<string> {
-		const env = options.env ?? process.env;
 		const api = new URL(resolveCliApiUrl(env.TEDIX_API_URL));
 		const main = await mainCommit();
 		const rows = await Promise.all(
@@ -423,6 +430,35 @@ export function machineToolHandlers(options: {
 		return [`main: ${main.slice(0, 10)}`, ...rows].join("\n");
 	}
 
+	async function shipOwed(): Promise<string> {
+		const shipRepo = shipReceiptsRepository(await repositoryName(), env);
+		if (!shipRepo)
+			throw new Error("No Ship repository is known for this checkout");
+		const main = await mainCommit();
+		const signal = AbortSignal.timeout(45_000);
+		const receipt = await readCertifiedShipPlan(
+			checkout,
+			shipRepo,
+			[],
+			async (path) => {
+				signal.throwIfAborted();
+				const result = await laneCommand("gh", ["api", path], {
+					cwd: checkout,
+					env: ghEnv,
+					signal,
+					timeout: 15_000,
+					maxBuffer: 1024 * 1024,
+				});
+				if (result.status !== 0) throw failure("Ship plan lookup", result);
+				return JSON.parse(result.stdout);
+			},
+			(path) => ghApiBytes(path, { cwd: checkout, env: ghEnv, signal }),
+			main,
+		);
+		if ("reason" in receipt) throw new Error(receipt.reason);
+		return formatShipOwed(receipt.plan, main, receipt.runUrl);
+	}
+
 	const home = machineHome({
 		home: options.home ?? homedir(),
 		configDir: options.configDir,
@@ -453,6 +489,14 @@ export function machineToolHandlers(options: {
 		...(options.write
 			? {
 					...workspaces.handlers,
+					async clean_storage() {
+						const report = await cleanStorage(env, options.configDir);
+						if (report.errors.length)
+							throw new Error(
+								`Storage cleanup reclaimed ${report.reclaimedBytes} bytes and reported errors: ${report.errors.join("; ")}`,
+							);
+						return JSON.stringify(report);
+					},
 					list_folder: (input: MachineToolInput) =>
 						home.listFolder(String(input.path)),
 					...(supportsMachineImageRead
@@ -799,6 +843,10 @@ export function machineToolHandlers(options: {
 		read_health: machineHealth,
 
 		read_deployed_commits: deployedCommits,
+		read_ship_owed: shipOwed,
+		async read_storage() {
+			return JSON.stringify(await readStorage(env, options.configDir));
+		},
 
 		async run_local_chat_turn(input, context) {
 			return answerChatTurnWithLocalModel(

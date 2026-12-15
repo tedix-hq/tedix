@@ -41,14 +41,16 @@ describe("tedix storage", () => {
 			join(dir, "retention.json"),
 			JSON.stringify({ logMaxMB: 0.001, logKeepFiles: 1 }),
 		);
-		// Retention visits only run folders with a receipt; this one settled
-		// just now, so it is neither compacted nor expired, only rotated.
-		const fresh = "11111111-2222-4333-8444-555555555555-1";
-		writeFileSync(
-			join(dir, "dispatchers", "runner", `${fresh}.json`),
-			JSON.stringify({ phase: "settled", retentionSettledAt: Date.now() }),
+		// A fresh archive exercises run-log rotation without depending on the
+		// host's free disk, which can expire settled run folders early.
+		const attempt = join(
+			dir,
+			"dispatchers",
+			"runner",
+			"archive",
+			`fresh-${Date.now()}`,
+			"attempt",
 		);
-		const attempt = join(runs, fresh, "attempt");
 		mkdirSync(attempt, { recursive: true });
 		const logs = [join(dir, "supervisor.log"), join(attempt, "stdout-0.log")];
 		for (const log of logs) {

@@ -540,9 +540,9 @@ interface Machine {
    * input by tool: read_file {path, startLine?, endLine?, workspace?, folder?} where path is inside the selected
    * location, on main if omitted, or under the home folder ("~/..."); list_folder {path} under the home folder;
    * search_code {pattern, pathPrefix?, maxResults?, workspace?};
-   * list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?} (literal test name, file or revision); read_runner_state {minutes?}; read_health {}; read_deployed_commits {};
+   * list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?} (literal test name, file or revision); read_runner_state {minutes?}; read_health {}; read_deployed_commits {}; read_ship_owed {}; read_storage {};
    * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content};
-   * edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
+   * clean_storage {} runs Tedix retention with approval; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
    * push_branch {workspace?, folder?, commit, branch, remote};
    * read_command_output {callId}; stop_command {callId}.
    * Waits a short while. status "pending" or "claimed" means the machine has not answered: read it later.

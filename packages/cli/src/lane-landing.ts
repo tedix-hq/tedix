@@ -3,16 +3,16 @@ import * as z from "zod";
 import { githubRepository, type LaneResultDeclaration } from "./lane-result";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import {
-	existsSync,
-	mkdtempSync,
-	readFileSync,
-	readdirSync,
-	writeFileSync,
-} from "node:fs";
-import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import {
+	ghApiBytes,
+	readCertifiedShipPlan,
+	ShipPlanLagSchema,
+	shipReceiptsRepository,
+	ShipRunSchema,
+	shipWorkflowId,
+} from "./ship-plan";
 import { laneChildEnv } from "./lane-child-env";
 import {
 	restoreDependencySeeds,
@@ -255,14 +255,6 @@ const ghApiJson = async (path: string): Promise<unknown> =>
 		).stdout,
 	);
 
-const ShipRunSchema = z.object({
-	id: z.number().int().positive(),
-	name: z.string(),
-	status: z.string(),
-	conclusion: z.string().nullable(),
-	head_branch: z.string(),
-	head_sha: FullSha,
-});
 const CompareSchema = z.object({
 	status: z.enum(["ahead", "identical", "behind", "diverged"]),
 });
@@ -278,21 +270,6 @@ async function assertOnTargetMain(
 	);
 	if (status !== "ahead" && status !== "identical")
 		throw new Error(`${ancestor} is not on ${target} main`);
-}
-
-/** The id of the target repository's Ship workflow, when it has one. */
-async function shipWorkflowId(
-	target: string,
-	api: (path: string) => Promise<unknown>,
-): Promise<number | undefined> {
-	const { workflows } = z
-		.object({
-			workflows: z.array(
-				z.object({ id: z.number().int().positive(), name: z.string() }),
-			),
-		})
-		.parse(await api(`repos/${target}/actions/workflows?per_page=100`));
-	return workflows.find((workflow) => workflow.name === "Ship")?.id;
 }
 
 /**
@@ -381,212 +358,6 @@ const releaseSurfaces = new Set(
 		(service) => !shipSurfaceNames[service],
 	),
 );
-
-const SHIP_PLAN_MAX_BYTES = 4 * 1024 * 1024;
-
-const ghApiBytes = async (path: string): Promise<Uint8Array> =>
-	(
-		await promisify(execFile)("gh", ["api", path], {
-			encoding: "buffer",
-			timeout: 30_000,
-			maxBuffer: SHIP_PLAN_MAX_BYTES,
-		})
-	).stdout;
-
-const ShipPlanArtifactSchema = z.object({
-	id: z.number().int().positive(),
-	name: z.string(),
-	expired: z.boolean().optional(),
-	size_in_bytes: z.number().int().nonnegative(),
-});
-
-const ShipPlanLagSchema = z.object({
-	surface: z.string().min(1),
-	deployedSha: z.string().nullable().optional(),
-	commitsBehind: z.number().int().nonnegative().nullable().optional(),
-	unreadable: z.string().nullable().optional(),
-	contractsBehind: z.array(z.string()).optional(),
-	owed: z
-		.array(
-			z.object({
-				sha: z.string(),
-				subject: z.string().optional(),
-				why: z.string().optional(),
-			}),
-		)
-		.optional(),
-});
-
-const ShipPlanSchema = z.object({
-	head: FullSha,
-	lags: z.array(ShipPlanLagSchema),
-});
-
-function shipReceiptsRepository(
-	source: string | undefined,
-): string | undefined {
-	const configured = process.env.TEDIX_LANE_SHIP_REPOSITORY?.trim();
-	if (configured) {
-		const parsed = /^[\w.-]+\/[\w.-]+$/.test(configured)
-			? configured
-			: githubRepository(configured);
-		if (!parsed) return undefined;
-		if (
-			source &&
-			parsed.split("/")[0]!.toLowerCase() !==
-				source.split("/")[0]!.toLowerCase()
-		)
-			return undefined;
-		return parsed;
-	}
-	if (source?.toLowerCase() === "tedix-hq/tedix")
-		return "tedix-hq/tedix-cloud-ops";
-	return undefined;
-}
-
-async function readZipEntryText(
-	bytes: Uint8Array,
-	entry: string,
-): Promise<string | undefined> {
-	const dir = mkdtempSync(join(tmpdir(), "tedix-ship-plan-"));
-	try {
-		const archive = join(dir, "plan.zip");
-		writeFileSync(archive, bytes);
-		const { stdout } = await promisify(execFile)(
-			"unzip",
-			["-p", archive, entry],
-			{
-				encoding: "utf8",
-				timeout: 5_000,
-				maxBuffer: SHIP_PLAN_MAX_BYTES,
-			},
-		);
-		return stdout;
-	} catch {
-		return undefined;
-	} finally {
-		await rm(dir, { recursive: true, force: true });
-	}
-}
-
-async function readCertifiedShipPlan(
-	repo: string,
-	shipRepo: string,
-	commits: string[],
-	api: (path: string) => Promise<unknown>,
-	readApiBytes: (path: string) => Promise<Uint8Array>,
-): Promise<
-	{ runUrl: string; plan: z.infer<typeof ShipPlanSchema> } | { reason: string }
-> {
-	let workflowId: number | undefined;
-	try {
-		workflowId = await shipWorkflowId(shipRepo, api);
-	} catch (error) {
-		return {
-			reason: `failed to query ${shipRepo} Ship workflow (${String(error)})`,
-		};
-	}
-	if (workflowId === undefined)
-		return { reason: `${shipRepo} has no Ship workflow` };
-	let runs: z.infer<typeof ShipRunSchema>[];
-	try {
-		runs = z
-			.object({ workflow_runs: z.array(ShipRunSchema) })
-			.parse(
-				await api(
-					`repos/${shipRepo}/actions/workflows/${workflowId}/runs?branch=main&status=success&per_page=10`,
-				),
-			).workflow_runs;
-	} catch (error) {
-		return {
-			reason: `failed to list ${shipRepo} Ship runs (${String(error)})`,
-		};
-	}
-	let inspectedPlans = 0;
-	for (const run of runs) {
-		if (
-			run.status !== "completed" ||
-			run.conclusion !== "success" ||
-			run.head_branch !== "main"
-		)
-			continue;
-		let artifacts: z.infer<typeof ShipPlanArtifactSchema>[];
-		try {
-			artifacts = z
-				.object({ artifacts: z.array(ShipPlanArtifactSchema) })
-				.parse(
-					await api(
-						`repos/${shipRepo}/actions/runs/${run.id}/artifacts?name=ship-plan&per_page=10`,
-					),
-				).artifacts;
-		} catch {
-			continue;
-		}
-		const artifact = artifacts.find(
-			(item) =>
-				item.name === "ship-plan" &&
-				!item.expired &&
-				item.size_in_bytes > 0 &&
-				item.size_in_bytes <= SHIP_PLAN_MAX_BYTES,
-		);
-		if (!artifact) continue;
-		inspectedPlans++;
-		let rawPlan: string | undefined;
-		try {
-			const bytes = await readApiBytes(
-				`repos/${shipRepo}/actions/artifacts/${artifact.id}/zip`,
-			);
-			rawPlan = await readZipEntryText(bytes, "lag.json");
-		} catch {
-			rawPlan = undefined;
-		}
-		if (!rawPlan) continue;
-		let parsed: ReturnType<typeof ShipPlanSchema.safeParse>;
-		try {
-			parsed = ShipPlanSchema.safeParse(JSON.parse(rawPlan));
-		} catch {
-			continue;
-		}
-		if (!parsed.success) continue;
-		const plan = parsed.data;
-		if (
-			!(await gitSucceeds(repo, ["cat-file", "-e", `${plan.head}^{commit}`])) ||
-			!(await gitSucceeds(repo, [
-				"merge-base",
-				"--is-ancestor",
-				plan.head,
-				"refs/remotes/origin/main",
-			]))
-		)
-			continue;
-		let coversAll = true;
-		for (const commit of commits) {
-			if (
-				!(await gitSucceeds(repo, [
-					"merge-base",
-					"--is-ancestor",
-					commit,
-					plan.head,
-				]))
-			) {
-				coversAll = false;
-				break;
-			}
-		}
-		if (coversAll)
-			return {
-				runUrl: `https://github.com/${shipRepo}/actions/runs/${run.id}`,
-				plan,
-			};
-		if (inspectedPlans >= 5) break;
-	}
-	return {
-		reason:
-			inspectedPlans > 0
-				? `no successful ${shipRepo} Ship plan covers ${commits.join(", ")}`
-				: `no readable ship-plan artifact on recent successful ${shipRepo} Ship runs`,
-	};
-}
 
 async function isSurfaceCertifiedNotOwed(
 	repo: string,

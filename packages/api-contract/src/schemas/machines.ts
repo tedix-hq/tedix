@@ -39,6 +39,8 @@ export const MACHINE_CALLS_PENDING_MESSAGE = "calls_pending";
 export const MACHINE_CLAIM_CALLS_MESSAGE = "claim_calls";
 /** A claimed call that has no result after this time fails. */
 export const MACHINE_TOOL_CALL_ANSWER_WINDOW_MS = 120_000;
+/** A cleanup may take several minutes to finish a retention pass. */
+export const MACHINE_STORAGE_CLEAN_ANSWER_WINDOW_MS = 10 * 60_000;
 /** A file open can wait for the person to answer a macOS folder access prompt. */
 export const MACHINE_FILE_ANSWER_WINDOW_MS = 10 * 60_000;
 export const MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS = 120;
@@ -80,6 +82,8 @@ export const MACHINE_READ_TOOL_NAMES = [
 	"read_runner_state",
 	"read_health",
 	"read_deployed_commits",
+	"read_ship_owed",
+	"read_storage",
 	"dispatch_work_item",
 ] as const;
 /**
@@ -92,6 +96,7 @@ export const MACHINE_HOME_TOOL_NAMES = ["list_folder", "read_image"] as const;
 export const MACHINE_WRITE_TOOL_NAMES = [
 	"open_workspace",
 	"close_workspace",
+	"clean_storage",
 	"write_file",
 	"edit_file",
 	"apply_patch",
@@ -144,6 +149,7 @@ export function machineCallClaimWindowMs(tool: StoredMachineToolName) {
 }
 export const HOME_MACHINE_WRITE_ACTION = "machine.home_write";
 export const HOME_MACHINE_WRITE_TOOLS = [
+	"clean_storage",
 	"write_file",
 	"edit_file",
 	"apply_patch",
@@ -381,6 +387,9 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 	}),
 	read_health: z.strictObject({}),
 	read_deployed_commits: z.strictObject({}),
+	read_ship_owed: z.strictObject({}),
+	read_storage: z.strictObject({}),
+	clean_storage: z.strictObject({}),
 	list_folder: z.strictObject({ path: HomePathSchema }),
 	read_image: z.strictObject({ path: HomePathSchema }),
 	dispatch_work_item: z.strictObject({
@@ -614,7 +623,7 @@ export const RequestMachineToolCallInputSchema = z.object({
 		.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 		.default({})
 		.describe(
-			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {minutes?} counts runs routed, admitted, settled and failed with failure reasons; read_health {} reads load, free memory, swap and free disk; read_deployed_commits {} compares the api, mcp and os deployed commits with main; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. A tedi needs approval for push_branch {workspace?, folder?, commit, branch, remote}.",
+			"The tool's input: read_file {path, startLine?, endLine?, workspace?, folder?}; search_code {pattern, pathPrefix?, maxResults?, workspace?}; find_files {pattern, pathPrefix?, maxResults?, workspace?} matches a filename glob; list_commits {path?, limit?}; read_commit {sha}; read_ci_runs {sha?, limit?}; read_ci_job_log {jobId, contains?}; read_runner_state {minutes?} counts runs routed, admitted, settled and failed with failure reasons; read_health {} reads load, free memory, swap and free disk; read_deployed_commits {} compares the api, mcp and os deployed commits with main; read_ship_owed {} reads owed counts from the latest readable successful Ship plan; read_storage {} reports Tedix disk use by area; dispatch_work_item {workItemId, projectId, executor} wakes the runner to check one Work Item. On a machine that accepts the write tools: clean_storage {} runs the Tedix retention pass; list_folder {path} lists a folder under the owner's home folder, such as ~/Downloads, and read_file also takes such a path; read_image {path} previews a Mac image under the owner's home folder; open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content}; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; apply_patch {workspace, patch} applies a unified Git diff; run_command {command, workspace?, folder?, timeoutSeconds?, background?} runs in the home folder unless a workspace or approved folder is given; read_command_output {callId} and stop_command {callId} take the original command's call ID. A tedi needs approval for push_branch {workspace?, folder?, commit, branch, remote}.",
 		),
 });
 

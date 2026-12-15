@@ -41,6 +41,9 @@ organization. They let a tedi:
   (`read_health`);
 - compare the commit the api, mcp and os services report on `/health`
   with main (`read_deployed_commits`);
+- read how many changes Ship's latest readable successful plan says each
+  surface is owed (`read_ship_owed`);
+- see Tedix disk use by area (`read_storage`);
 - wake the Mac's runner to check one Work Item (`dispatch_work_item`).
 
 Repository reads use the Git checkout the runner keeps for your organization.
@@ -55,6 +58,7 @@ them. They let a tedi:
 - write or edit a file, or apply a patch (`write_file`, `edit_file`,
   `apply_patch`);
 - push a branch from its work folder (`push_branch`);
+- run the Tedix storage cleanup pass (`clean_storage`) with approval;
 - run a command, read its output and stop it (`run_command`,
   `read_command_output`, `stop_command`).
 

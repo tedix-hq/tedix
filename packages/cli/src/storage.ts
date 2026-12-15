@@ -90,6 +90,43 @@ function reclaimedBytes(report: RetentionReport): number {
 	);
 }
 
+export async function cleanStorage(
+	env: NodeJS.ProcessEnv,
+	configDir: string,
+	dryRun = false,
+) {
+	const report = await runRetention({
+		env,
+		configDir,
+		apply: !dryRun,
+		deadline: Date.now() + CLEAN_BUDGET_MS,
+	});
+	if (!dryRun)
+		supervisorLog(env, `storage: tedix storage clean ${summaryLine(report)}`);
+	return { ...report, dryRun, reclaimedBytes: reclaimedBytes(report) };
+}
+
+export async function readStorage(
+	env: NodeJS.ProcessEnv,
+	configDir: string,
+	full = false,
+) {
+	const { areas, total, unwalked, partial } = full
+		? measureStorage(configDir)
+		: await quickStorage(configDir, {
+				unwalked: REGENERABLE_DIRECTORIES,
+				deadline: Date.now() + REPORT_BUDGET_MS,
+			});
+	return {
+		root: configDir,
+		total,
+		areas,
+		unwalkedRegenerable: unwalked,
+		partial,
+		retention: readRetentionConfig(env, configDir),
+	};
+}
+
 export async function runStorageCommand(args: string[]): Promise<number> {
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(storageUsage);
@@ -116,59 +153,24 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 	const env = { ...process.env };
 	const configDir = tedixConfigDir(env);
 	if (clean) {
-		const report = await runRetention({
-			env,
-			configDir,
-			apply: !dryRun,
-			deadline: Date.now() + CLEAN_BUDGET_MS,
-		});
-		if (!dryRun)
-			supervisorLog(env, `storage: tedix storage clean ${summaryLine(report)}`);
+		const report = await cleanStorage(env, configDir, dryRun);
 		if (json) {
-			console.log(
-				JSON.stringify(
-					{
-						...report,
-						dryRun,
-						reclaimedBytes: reclaimedBytes(report),
-					},
-					null,
-					2,
-				),
-			);
+			console.log(JSON.stringify(report, null, 2));
 		} else {
 			for (const line of reportLines(report)) console.log(line);
 			console.log(
-				`${dryRun ? "would reclaim" : "reclaimed"} ${formatBytes(reclaimedBytes(report))}`,
+				`${dryRun ? "would reclaim" : "reclaimed"} ${formatBytes(report.reclaimedBytes)}`,
 			);
 		}
 		return report.errors.length ? 1 : 0;
 	}
 	const full = args.includes("--full");
-	const { areas, total, unwalked, partial } = full
-		? measureStorage(configDir)
-		: await quickStorage(configDir, {
-				unwalked: REGENERABLE_DIRECTORIES,
-				deadline: Date.now() + REPORT_BUDGET_MS,
-			});
-	const config = readRetentionConfig(env, configDir);
+	const report = await readStorage(env, configDir, full);
 	if (json) {
-		console.log(
-			JSON.stringify(
-				{
-					root: configDir,
-					total,
-					areas,
-					unwalkedRegenerable: unwalked,
-					partial,
-					retention: config,
-				},
-				null,
-				2,
-			),
-		);
+		console.log(JSON.stringify(report, null, 2));
 		return 0;
 	}
+	const { areas, total, unwalkedRegenerable: unwalked, partial } = report;
 	console.log(`Tedix storage under ${configDir}`);
 	console.log(
 		full

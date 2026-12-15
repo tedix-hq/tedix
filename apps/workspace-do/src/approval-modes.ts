@@ -101,7 +101,7 @@ export function toolAlwaysAsks(tool: string): boolean {
  */
 function machineCallDestroys(call: unknown): boolean {
 	const { tool, input } = (call ?? {}) as { tool?: unknown; input?: unknown };
-	if (tool === "close_workspace") return true;
+	if (tool === "close_workspace" || tool === "clean_storage") return true;
 	const { command, workspace } = (input ?? {}) as {
 		command?: unknown;
 		workspace?: unknown;

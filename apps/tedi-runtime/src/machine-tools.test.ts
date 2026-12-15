@@ -82,6 +82,8 @@ const NAMES = [
 	"read_machine_runner_state",
 	"read_machine_health",
 	"read_machine_deployed_commits",
+	"read_machine_ship_owed",
+	"read_machine_storage",
 	"read_machine_tool_result",
 ];
 assert.deepEqual(Object.keys(build().tools), NAMES);
@@ -89,11 +91,14 @@ assert.deepEqual(Object.keys(build().tools), NAMES);
 // A run Home delegated gets the command and status tools and no file or
 // workspace tool.
 assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
+	"clean_machine_storage",
 	"list_machines",
 	"read_machine_command_output",
 	"read_machine_deployed_commits",
 	"read_machine_health",
 	"read_machine_runner_state",
+	"read_machine_ship_owed",
+	"read_machine_storage",
 	"read_machine_tool_result",
 	"run_machine_command",
 	"stop_machine_command",
@@ -120,6 +125,23 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		(pending as { approvalRequestId?: string }).approvalRequestId,
 		callId,
 	);
+}
+
+// Storage cleanup uses a fixed write call, including when Home delegates it.
+{
+	const readOnly = build();
+	assert.equal("clean_machine_storage" in readOnly.tools, false);
+	await readOnly.run("read_machine_storage", { machine: "Studio" });
+	await readOnly.run("read_machine_ship_owed", { machine: "Studio" });
+	assert.deepEqual(readOnly.requests, [
+		{ machine: "Studio", tool: "read_storage", input: {} },
+		{ machine: "Studio", tool: "read_ship_owed", input: {} },
+	]);
+	const delegated = build({ write: "commands" });
+	await delegated.run("clean_machine_storage", { machine: "Studio" });
+	assert.deepEqual(delegated.requests, [
+		{ machine: "Studio", tool: "clean_storage", input: {} },
+	]);
 }
 
 // A completed image is native model media whether it arrived immediately or by call ID.
@@ -366,6 +388,8 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 				"read_machine_health",
 				"read_machine_runner_state",
 				"read_machine_deployed_commits",
+				"read_machine_ship_owed",
+				"read_machine_storage",
 				"read_machine_tool_result",
 			].includes(name),
 			name,

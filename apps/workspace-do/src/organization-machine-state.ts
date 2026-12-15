@@ -3,6 +3,7 @@ import {
 	MACHINE_COMMAND_ANSWER_WINDOW_MS,
 	MACHINE_FILE_ANSWER_WINDOW_MS,
 	MACHINE_LOCAL_CHAT_TURN_TOOL,
+	MACHINE_STORAGE_CLEAN_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 	MACHINE_TOOL_ERROR_MAX_CHARS,
@@ -176,6 +177,9 @@ export function settleOverdue(
 	const fileDeadline = new Date(
 		Date.parse(at) - MACHINE_FILE_ANSWER_WINDOW_MS,
 	).toISOString();
+	const storageDeadline = new Date(
+		Date.parse(at) - MACHINE_STORAGE_CLEAN_ANSWER_WINDOW_MS,
+	).toISOString();
 	const chatTurnDeadline = new Date(
 		Date.parse(at) - MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
 	).toISOString();
@@ -190,6 +194,7 @@ export function settleOverdue(
 			(status = 'pending' AND expires_at <= ?)
 			OR (status = 'claimed' AND claimed_at <= CASE
 				WHEN tool = 'run_command' THEN ?
+				WHEN tool = 'clean_storage' THEN ?
 				WHEN tool IN ('read_file', 'read_image') THEN ?
 				WHEN tool IN ('run_chat_turn', 'run_local_chat_turn') THEN ?
 				ELSE ? END))`,
@@ -198,6 +203,7 @@ export function settleOverdue(
 		key,
 		at,
 		commandDeadline,
+		storageDeadline,
 		fileDeadline,
 		chatTurnDeadline,
 		answerDeadline,

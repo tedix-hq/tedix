@@ -122,7 +122,7 @@ export async function machineWorkspaceFolder(
 }
 
 export interface MachineWorkspaces {
-	handlers: Record<WriteToolName, Handler>;
+	handlers: Record<Exclude<WriteToolName, "clean_storage">, Handler>;
 	/** The folder of an open workspace; throws when there is none. */
 	folder(id: string): Promise<string>;
 	/** The path of a file inside a workspace; refuses a link that leaves it. */
