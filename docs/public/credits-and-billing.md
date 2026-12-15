@@ -14,9 +14,9 @@ visibility: public
 
 Tedix Cloud measures all usage in Tedix credits. You can see how many credits
 your organization has used this month, buy more when you need them, and set
-monthly caps so one tedi or one person cannot use them all. To start, open
-**Billing** in Tedix OS and choose the **Usage** tab. Only organization owners
-can open Billing.
+monthly caps so one tedi or one person cannot use them all. In **Settings**,
+choose **Billing** to see **Monthly credit usage**. Only organization owners
+can manage billing.
 
 Tedix Cloud is an invited beta. See [Release status](./release-status.md) for
 what is available today.
@@ -43,7 +43,7 @@ Billing shows how many credits each of these used this month.
 ## Included allowances for runs and storage
 
 Your plan also includes monthly allowances for three meters, sized by how many
-agents your organization has. **Billing → Usage** shows
+agents your organization has. **Billing → Overview → Included allowances** shows
 each meter's included amount, how much you have used, and any credits charged.
 While a meter is inside its allowance it costs nothing; beyond it, usage draws
 credits at these rates:
@@ -76,8 +76,8 @@ use do not carry over to the next month.
 
 ## Buy credit packs
 
-If you need more credits, buy a credit pack in **Billing → Usage → Buy credit
-packs**. Packs are one-time purchases:
+Open **Billing → Credit packs**. Under **Buy credit packs**, find the pack
+you want and choose **Buy** beside its price. Packs are one-time purchases:
 
 | Pack           | Price |
 | -------------- | ----- |
@@ -94,8 +94,8 @@ expire soonest.
 ## Notices at 80% and 100%
 
 Tedix tells you once each month when your organization has used 80% of its
-included credits, and again at 100%. You see the notice at the top of
-**Billing → Usage**.
+included credits, and again at 100%. The notice appears under **Monthly credit
+usage** at the top of **Billing**.
 
 ## What happens when credits run out
 
@@ -241,7 +241,7 @@ your credits run out, and the extra credits cost €0.01 each.
 
 To turn it on:
 
-1. Open **Billing** and choose the **Subscription** tab.
+1. Open **Billing → Limits**.
 2. Under **Pay-as-you-go**, turn on **Keep working past my credits**.
 3. Enter a monthly cap in euros, for example €50. That allows up to 5,000
    extra credits a month.
@@ -253,19 +253,20 @@ credit pack.
 
 ## Caps for each tedi and member
 
-**Billing → Usage → Usage by tedi and member** shows how many credits each
-tedi and each member used this month. An owner can set a monthly cap for any
-of them:
+Open **Billing → Limits**. Under **Monthly credit caps**, choose **Tedis** or
+**Members**, then search by name. **Credits used** shows how many credits each
+tedi or member has used this month. To set a cap:
 
-1. Find the tedi or member.
+1. Choose **Edit** in the tedi's or member's row.
 2. Enter the cap in credits, for example 2,000.
-3. Choose **Save**.
+3. Choose **Save cap**.
 
 When a tedi reaches its cap, that tedi pauses until next month; your other
 tedis keep working. When a member reaches their cap, work they start pauses
 until next month. Leave the field empty to remove the cap.
 
-An owner can also set a **Default member cap**. It applies to every member who
+With **Members** selected, choose **Set default member cap** (or **Default cap**
+if one is already set), enter the cap and choose **Save default**. It applies to every member who
 has no cap of their own, so new members are covered without one entry per
 person. A member's own cap replaces the default for that member.
 
@@ -273,17 +274,21 @@ At 80% and 100% of a member's cap, the member and the organization's owners
 and admins get an alert. When a member is capped, an owner can give them more
 room for the rest of the month without changing the cap itself:
 
-1. Find the member in **Usage by tedi and member**.
+1. In **Billing → Limits → Monthly credit caps**, choose **Members** and find the member by name.
 2. Choose **Top up** and enter the extra credits, for example 500.
-3. Choose **Save**.
+3. Choose **Top up** to confirm.
 
-The top-up applies right away and lasts until the billing month resets. Each
-top-up is listed next to the member with the credits added, so you can see who
-was topped up; the change is recorded in the organization's audit history with
-the owner who made it.
+The top-up applies right away and lasts until the billing month resets. The
+member's row shows the total top-up beside their cap. The organization's audit
+history records who made the change.
 
-An owner or admin can also start a tedi's or a member's month over. In
-**Usage by tedi and member**, choose **Reset usage** next to them and confirm.
+To reset one member's usage as an owner:
+
+1. Open **Billing → Limits** and find **Monthly credit caps**.
+2. Choose **Members** and search for the member by name. For a tedi, choose **Tedis** instead.
+3. If **Credits used** is greater than zero, choose **Reset usage** in that row.
+   Check the name in the dialog, then choose **Reset usage** again to confirm.
+
 Their credits used this month go back to 0, so a tedi or member stopped by its
 cap can work again right away. The reset adds no credits: your organization's
 used and remaining credits stay the same. Each reset is recorded in the
@@ -298,14 +303,10 @@ change the number of credits included in an Enterprise contract.
 
 ## Where else you see credits
 
-Outside **Billing › Usage**, Tedix shows usage as a percentage of this month's
-credits: your plan's included credits plus any credit-pack credits for the
-month. For example, "23% used this month". Exact credit counts appear only on
-the Billing › Usage page.
-
-- **Usage** in the account menu shows the percentage used this month.
-- The **Usage** page shows what agent runs cost by model, project and
-  provider, each plan's limits, and your budgets. See
+- **Usage** in the account menu shows the percentage of this month's credits
+  used, for example "23% used this month". This includes plan and credit-pack credits.
+- In **Settings**, choose **Usage** in the **Billing** group to see what agent
+  runs cost by model, project and provider, each plan's limits, and your budgets. See
   [Read the Usage page](./usage.md).
 - Home shows what share of this month's credits each conversation used once
   its work is finished. You see it if you can view billing.
