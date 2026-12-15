@@ -133,6 +133,28 @@ function logRedriven(entry: LedgerOutboxEntry, via: "flush" | "sweep"): void {
 	);
 }
 
+/**
+ * Cloudflare retired this object (deploy or memory limit) while the write was
+ * in flight. Nothing more can be stored or sent from this isolate; the turn is
+ * re-entered on a fresh one and durable rows are swept there. Logged apart
+ * from genuine storage or API failures so those stay visible.
+ */
+const ISOLATE_RESET_CLASSES: ReadonlySet<string> = new Set([
+	"reset because its code was updated",
+	"exceeded its memory limit",
+	"storage caused object to be reset",
+]);
+
+function failureLog(
+	error: unknown,
+	failed: string,
+	interrupted: string,
+): { _tr: string; messageClass?: string[]; exceptionNames?: string[] } {
+	const classes = runtimeFailureClasses(error);
+	const reset = classes.messageClass?.some((c) => ISOLATE_RESET_CLASSES.has(c));
+	return { _tr: reset ? interrupted : failed, ...classes };
+}
+
 function rpcStatus(error: unknown): { status?: number } {
 	try {
 		const status = (error as { status?: unknown } | null)?.status;
@@ -467,7 +489,11 @@ export class RuntimeEventOutbox {
 		} catch (error) {
 			console.warn(
 				JSON.stringify({
-					_tr: "ledger_outbox_persist_failed",
+					...failureLog(
+						error,
+						"ledger_outbox_persist_failed",
+						"ledger_outbox_persist_interrupted",
+					),
 					component: "tedi-runtime",
 					tediId: event.tediId,
 					runId: event.runId,
@@ -477,7 +503,6 @@ export class RuntimeEventOutbox {
 							? "not_queued"
 							: "background_without_durability",
 					exception: exceptionTopology(error),
-					...runtimeFailureClasses(error),
 				}),
 			);
 			throw error;
@@ -676,7 +701,11 @@ export class RuntimeEventOutbox {
 		} catch (err) {
 			console.warn(
 				JSON.stringify({
-					_tr: "ledger_outbox_background_publish_failed",
+					...failureLog(
+						err,
+						"ledger_outbox_background_publish_failed",
+						"ledger_outbox_background_publish_interrupted",
+					),
 					component: "tedi-runtime",
 					kind: event.kind,
 					tediId: event.tediId,
@@ -684,7 +713,6 @@ export class RuntimeEventOutbox {
 					durable,
 					...rpcStatus(err),
 					exception: exceptionTopology(err),
-					...runtimeFailureClasses(err),
 				}),
 			);
 			if (durable) await this.deps.scheduleRedrive().catch(() => {});

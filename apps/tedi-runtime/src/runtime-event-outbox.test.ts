@@ -247,7 +247,8 @@ function harness(
 	assert.equal(h.storage.rows.size, 1, "diagnostics do not discard evidence");
 }
 
-// Report both lanes' storage failures without logging raw messages.
+// Report both lanes' storage failures without logging raw messages. An
+// isolate reset is logged apart from a genuine storage failure.
 {
 	const secret = "private-token-from-storage";
 	const failure = new Error(secret, {
@@ -255,9 +256,7 @@ function harness(
 			`Durable Object reset because its code was updated. ${secret}`,
 		),
 	});
-	const terminalFailure = new Error(
-		`Durable Object's isolate exceeded its memory limit and was reset. ${secret}`,
-	);
+	const terminalFailure = new Error(`SQLITE_BUSY ${secret}`);
 	const h = harness(null);
 	const put = h.storage.put.bind(h.storage);
 	h.storage.put = async <T>(
@@ -289,12 +288,16 @@ function harness(
 	assert.ok(!lines.some((line) => line.includes(secret)));
 	const failures = lines
 		.map((line) => JSON.parse(line))
-		.filter((line) => line._tr === "ledger_outbox_persist_failed");
+		.filter((line) => line._tr.startsWith("ledger_outbox_persist_"));
 	assert.deepEqual(
-		failures.map((line) => [line.kind, line.delivery]),
+		failures.map((line) => [line._tr, line.kind, line.delivery]),
 		[
-			["tool.completed", "background_without_durability"],
-			["run.failed", "not_queued"],
+			[
+				"ledger_outbox_persist_interrupted",
+				"tool.completed",
+				"background_without_durability",
+			],
+			["ledger_outbox_persist_failed", "run.failed", "not_queued"],
 		],
 	);
 	assert.ok(failures.every((log) => log.runId === "storage-run"));
@@ -302,7 +305,7 @@ function harness(
 	assert.deepEqual(failures[0].messageClass, [
 		"reset because its code was updated",
 	]);
-	assert.deepEqual(failures[1].messageClass, ["exceeded its memory limit"]);
+	assert.deepEqual(failures[1].messageClass, ["SQLITE_BUSY"]);
 }
 
 // 3. Observational entries give up after their (short) budget with the
