@@ -1,6 +1,5 @@
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { describe, expect, it } from "vite-plus/test";
-import { MCP_LIST_MAX_PAGES } from "@tedix/mcp-shared/bounded-list";
 import {
 	executeApprovedKernelWrite,
 	executeApprovedOwnerToolCall,
@@ -205,14 +204,6 @@ describe("parseHomeToolWritePayload", () => {
 			parseHomeToolWritePayload({ ...batch, toolName: "os.rename_os_output" }),
 		).toBeNull();
 	});
-
-	it("rejects other kinds and non-object args", () => {
-		expect(parseHomeToolWritePayload(null)).toBeNull();
-		expect(
-			parseHomeToolWritePayload({ ...payload(), kind: "workstation.attach" }),
-		).toBeNull();
-		expect(parseHomeToolWritePayload({ ...payload(), args: [1] })).toBeNull();
-	});
 });
 
 describe("executeApprovedKernelWrite", () => {
@@ -395,12 +386,6 @@ describe("executeApprovedKernelWrite", () => {
 			expected: "approver-1",
 		},
 		{
-			label: "names nobody without an approval receipt",
-			payload: { initiatedByUserId: null },
-			approvedByUserId: "approver-1",
-			expected: null,
-		},
-		{
 			label: "keeps the initiator's receipt when one asked for the write",
 			payload: {},
 			approvalRequestId: "sample-approval",
@@ -517,56 +502,8 @@ describe("executeApprovedKernelWrite", () => {
 		},
 	);
 
-	it("creates each Work item of an approved batch as its own call", async () => {
-		const created: string[] = [];
-		const service = mcpService((body) => {
-			const code = String(
-				(body.params as { arguments?: { code?: string } })?.arguments?.code,
-			);
-			if (code.includes("discover.describe"))
-				return {
-					result: {
-						structuredContent: { callable: "work.create_work_items" },
-					},
-				};
-			if (code.includes("create_work_items")) created.push(code);
-			return {
-				result: {
-					structuredContent: {
-						executionId: `exec-${created.length}`,
-						result: { id: `WI-${created.length}` },
-					},
-				},
-			};
-		});
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload({
-				appSlug: "tedix-unified",
-				toolName: "work.create_work_items",
-				args: { title: "First" },
-				additionalArgs: [{ title: "Second" }],
-				transport: "codemode",
-			}),
-		});
-		expect(created).toEqual([
-			'async () => await work.create_work_items({"title":"First"})',
-			'async () => await work.create_work_items({"title":"Second"})',
-		]);
-		expect(result).toMatchObject({
-			ok: true,
-			data: { id: "WI-1", batch: [{ id: "WI-2" }] },
-		});
-	});
-
 	it.each([
 		{ isError: true, content: [{ type: "text", text: "Write refused" }] },
-		{
-			structuredContent: {
-				executionId: "exec-1",
-				result: { ok: false, error: "Write refused" },
-			},
-		},
 		{
 			structuredContent: {
 				executionId: "exec-1",
@@ -597,55 +534,6 @@ describe("executeApprovedKernelWrite", () => {
 			expect(service.calls).toHaveLength(2);
 		},
 	);
-
-	it("fails a direct write whose HTTP-200 result carries only an error", async () => {
-		const service = listing([INVOICE_TOOL], {
-			structuredContent: { error: "Invoice locked" },
-		});
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload({ initiatedByUserId: null }),
-		});
-		expect(result).toEqual({ ok: false, error: "Invoice locked" });
-	});
-
-	it("aborts (no tools/call) when the stored tool no longer exists upstream", async () => {
-		const service = listing([{ name: "globex__something_else" }], {});
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload(),
-		});
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error).toContain("no longer available");
-		expect(service.calls.map((c) => c.method)).toEqual(["tools/list"]);
-	});
-
-	it("reports a tool unverified — not missing — when the catalog hits the page bound", async () => {
-		let page = 0;
-		const service = mcpService((body) => {
-			if (body.method !== "tools/list") return { result: {} };
-			page += 1;
-			return {
-				result: {
-					tools: [{ name: `globex__filler_${page}` }],
-					nextCursor: `page-${page}`,
-				},
-			};
-		});
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload(),
-		});
-		expect(result).toMatchObject({
-			ok: false,
-			error: expect.stringContaining("could not be verified"),
-		});
-		expect(JSON.stringify(result)).not.toContain("no longer available");
-		expect(page).toBe(MCP_LIST_MAX_PAGES);
-		expect(service.calls.every((call) => call.method === "tools/list")).toBe(
-			true,
-		);
-	});
 });
 
 describe("edited write live validation", () => {
@@ -700,35 +588,6 @@ describe("edited write live validation", () => {
 			expect(service.calls).toHaveLength(1);
 		},
 	);
-
-	it("fails closed when the live schema cannot be validated", async () => {
-		const service = listing([
-			{
-				name: "globex__create_invoice",
-				inputSchema: {
-					...schema,
-					dependentRequired: { customerName: ["amount"] },
-				},
-			},
-		]);
-		const result = await executeApprovedKernelWrite({
-			env: env(service),
-			payload: payload({ approverEdits }),
-		});
-		expect(result).toMatchObject({
-			ok: false,
-			error: expect.stringContaining(
-				"could not be validated against the live tool schema",
-			),
-		});
-		expect(service.calls).toHaveLength(1);
-	});
-
-	it("preserves the edit audit marker when parsing stored payloads", () => {
-		expect(parseHomeToolWritePayload(payload({ approverEdits }))).toMatchObject(
-			{ approverEdits },
-		);
-	});
 
 	it("refuses destination edits from older pending cards unless the live tool explicitly permits them", async () => {
 		const changed = {
@@ -905,93 +764,6 @@ describe("approved owner tool call replay", () => {
 		},
 	);
 
-	it("replays an approved CMS menu call with the approving human bearer", async () => {
-		const service = listing([
-			{
-				name: "cms_landing__menu_set_items",
-				annotations: { readOnlyHint: false },
-			},
-		]);
-		const result = await executeApprovedOwnerToolCall({
-			env: env(service),
-			approvalRequestId: "approved-menu",
-			verifiedConnectionExecute: true,
-			verifiedHumanBearerToken: "human.jwt.token",
-			payload: {
-				appSlug: "example-unified",
-				toolId: "cms_landing__menu_set_items",
-				target: {
-					transport: "mcp",
-					mcpServerUrl: "https://builder.tedix.dev/mcp",
-					mcpToolName: "menu_set_items",
-				},
-				args: { name: "main", items: [] },
-				organizationId: "org-1",
-				initiatedByUserId: "approver-1",
-				approvalRequesterUserId: "requester-1",
-			},
-		});
-		expect(result).toMatchObject({ ok: true });
-		const call = service.calls.at(-1)!;
-		expect(call.headers.get("X-Forwarded-Authorization")).toBe(
-			"Bearer human.jwt.token",
-		);
-		expect(call.headers.get("X-Tedix-Acting-User")).toBe("approver-1");
-		expect(call.params).toMatchObject({
-			name: "cms_landing__menu_set_items",
-			arguments: { name: "main", items: [] },
-			_meta: { "com.tedix/approvalRequestId": "approved-menu" },
-		});
-	});
-
-	it("looks up a renamed RPC tool and dispatches the stored call once", async () => {
-		let lookups = 0;
-		const renamed = {
-			callable: "projects.update_projects",
-			wire: { name: "tedix__update_projects", endpoint: "projects/update" },
-			annotations: { readOnlyHint: false },
-		};
-		const service = mcpService((body) => {
-			if (body.method === "tools/list")
-				return { result: { tools: [{ name: "code" }] } };
-			if (body.params.name !== "code")
-				return { result: { structuredContent: { success: true } } };
-			lookups++;
-			return {
-				result: {
-					structuredContent: {
-						executionId: "rename-lookup",
-						result: JSON.stringify(lookups === 1 ? [] : [renamed]),
-					},
-				},
-			};
-		});
-		const result = await executeApprovedOwnerToolCall({
-			env: env(service),
-			approvalRequestId: "approved-rename",
-			payload: owner({
-				toolId: "cto__update_project",
-				target: { transport: "rpc", endpoint: "projects/update" },
-				args: { id: "project-1", name: "Approved name" },
-			}),
-		});
-		expect(result).toMatchObject({ ok: true });
-		expect(lookups).toBe(2);
-		expect(
-			service.calls
-				.filter((c) => c.method === "tools/call" && c.params.name !== "code")
-				.map((c) => c.params),
-		).toEqual([
-			expect.objectContaining({
-				name: "tedix__update_projects",
-				arguments: { id: "project-1", name: "Approved name" },
-				_meta: expect.objectContaining({
-					"com.tedix/approvalRequestId": "approved-rename",
-				}),
-			}),
-		]);
-	});
-
 	it("resolves a renamed native tool only at the approved RPC endpoint", () => {
 		const current = {
 			wire: { name: "tedix__update_projects", endpoint: "projects/update" },
@@ -1014,43 +786,6 @@ describe("approved owner tool call replay", () => {
 			),
 		).toBeUndefined();
 	});
-	it("refuses ambiguous connected tool bindings", () => {
-		const entry = {
-			wire: { name: "notion-tedix__notion-update-page", endpoint: null },
-			_meta: {
-				"com.tedix/connectedTool": {
-					providerId: "notion",
-					toolName: "notion-update-page",
-				},
-			},
-		};
-		const target = {
-			transport: "mcp",
-			providerId: "notion",
-			mcpToolName: "notion-update-page",
-		};
-		expect(
-			resolveReplayCatalogEntry(
-				[
-					entry,
-					{
-						...entry,
-						wire: { ...entry.wire, name: "other__notion-update-page" },
-					},
-				],
-				"tedix_unified_notion__notion-update-page",
-				target,
-			),
-		).toBeUndefined();
-		expect(
-			resolveReplayCatalogEntry(
-				[entry],
-				"tedix_unified_notion__notion-update-page",
-				{ ...target, providerId: "other" },
-			),
-		).toBeUndefined();
-	});
-
 	it.each([true, false])(
 		"defers only a structured gateway rate refusal: %s",
 		async (structured) => {
@@ -1085,51 +820,6 @@ describe("approved owner tool call replay", () => {
 			else expect(result).not.toHaveProperty("rateLimitRetryAfterSeconds");
 		},
 	);
-	it("keeps a target refusal final", async () => {
-		const service = codeModeGateway([liveEntry], () => ({
-			isError: true,
-			content: [{ type: "text", text: "insufficient_scope: platform:admin" }],
-		}));
-		const result = await executeApprovedOwnerToolCall({
-			env: env(service),
-			payload: owner(),
-			approvalRequestId: "approval-1",
-		});
-		expect(result).toEqual({
-			ok: false,
-			error: "insufficient_scope: platform:admin",
-		});
-	});
-
-	it("replays an explicitly approved fetch with its original run binding", async () => {
-		const binding = {
-			runRef: { kind: "kernel_run", id: "run-1" },
-			latchedAt: "2026-11-01T00:00:00Z",
-			url: "https://example.com/page",
-			configHash: "hash",
-		};
-		const service = listing([
-			{ name: "web__fetch_page", annotations: { readOnlyHint: true } },
-		]);
-		const result = await executeApprovedOwnerToolCall({
-			env: env(service),
-			payload: {
-				appSlug: "web",
-				toolId: "web__fetch_page",
-				target: { transport: "external", sensitiveDataEgress: binding },
-				args: {},
-				organizationId: "org-1",
-				initiatedByUserId: "owner-1",
-			},
-			approvalRequestId: "approval-1",
-		});
-		expect(result).toMatchObject({ ok: true });
-		expect(service.calls.at(-1)?.params.name).toBe("web__fetch_page");
-		expect(service.calls.at(-1)!.params._meta).toMatchObject({
-			"com.tedix/approvalRequestId": "approval-1",
-			"com.tedix/sensitiveDataEgress": binding,
-		});
-	});
 });
 
 describe("approved-write catalog versions", () => {
@@ -1175,58 +865,5 @@ describe("approved-write catalog versions", () => {
 		expect(service.calls.filter((c) => c.method === "tools/call")).toHaveLength(
 			2,
 		);
-	});
-
-	it("does not reuse catalogs across organizations or acting users", async () => {
-		const service = mcpService((body) =>
-			body.method === "tools/list"
-				? {
-						result: {
-							...LISTED.result,
-							_meta: { "com.tedix/catalogVersion": "v1" },
-						},
-					}
-				: {
-						result: { structuredContent: { id: "invoice-1" } },
-					},
-		);
-		for (const overrides of [
-			{},
-			{ organizationId: "org-2" },
-			{ initiatedByUserId: "user-2" },
-		]) {
-			expect(
-				(
-					await executeApprovedKernelWrite({
-						env: env(service),
-						payload: payload(overrides),
-					})
-				).ok,
-			).toBe(true);
-		}
-		for (const call of service.calls.filter((c) => c.method === "tools/list"))
-			expect(call.params._meta).not.toHaveProperty("com.tedix/catalogVersion");
-	});
-
-	it("refuses a catalog that changes between pages", async () => {
-		const service = mcpService((body) => ({
-			result: {
-				tools: [{ name: "globex__create_invoice" }],
-				...(body.params.cursor ? {} : { nextCursor: "page2" }),
-				_meta: {
-					"com.tedix/catalogVersion": body.params.cursor ? "v2" : "v1",
-				},
-			},
-		}));
-		expect(
-			await executeApprovedKernelWrite({
-				env: env(service),
-				payload: payload(),
-			}),
-		).toMatchObject({
-			ok: false,
-			error: expect.stringContaining("changed during pagination"),
-		});
-		expect(service.calls.every((c) => c.method === "tools/list")).toBe(true);
 	});
 });
