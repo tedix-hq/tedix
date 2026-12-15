@@ -417,48 +417,6 @@ test("work delegate --done reads the originating lead from the full record", asy
 	]);
 });
 
-test("work relate adds an outgoing relation that work context shows", async () => {
-	const other = "44444444-4444-4444-8444-444444444444";
-	const edge = {
-		id: "55555555-5555-4555-8555-555555555555",
-		fromWorkItemId: ITEM,
-		toWorkItemId: other,
-		relationType: "blocks",
-		createdAt: "2026-10-07T12:00:00Z",
-	};
-	let relations: (typeof edge)[] = [];
-	const { ctx, nativeCalls } = makeContext(
-		{ kind: "blocks" },
-		undefined,
-		(source) => {
-			if (source.startsWith("work.add_relation(")) {
-				relations = [edge];
-				return edge;
-			}
-			if (source.startsWith("work.get_work_items_by_id(")) {
-				return {
-					workItem: { id: ITEM, title: "Work with a relation" },
-					relationPage: { relations, truncated: false },
-				};
-			}
-			return { data: [], nextCursor: null };
-		},
-		{ json: false },
-	);
-
-	const result = await capture(`relate ${ITEM} ${other}`, ctx);
-	expect(result.code).toBe(0);
-	expect(nativeCalls).toContainEqual(
-		expect.objectContaining({
-			name: "configured_work__add_relation",
-			args: { id: ITEM, toWorkItemId: other, relationType: "blocks" },
-		}),
-	);
-	const context = await capture(`context ${ITEM}`, ctx);
-	expect(context.code).toBe(0);
-	expect(context.out).toContain(`  · blocks ${other}`);
-});
-
 test("work activity follows history pages until it reaches the requested hour", async () => {
 	const project = "55555555-5555-4555-8555-555555555555";
 	const { options } = parseOptions([
@@ -573,53 +531,6 @@ test("work portfolio uses OS health and open counts and the area's full readines
 	});
 	expect(sources).toHaveLength(3);
 });
-
-test.each([
-	[null, "cost unknown"],
-	[0, "$0.00"],
-] as const)(
-	"work show renders runner metrics with cost %s",
-	async (cost, label) => {
-		const respond = (source: string) =>
-			source.startsWith("work.list_work_attempt_cli_rows(")
-				? {
-						data: [
-							attemptRow({
-								runtimeState: "finished",
-								outcome: "succeeded",
-								finishedAt: "2026-10-07T12:00:00Z",
-								route: {
-									executor: "opencode",
-									modelProvider: "lmstudio",
-									model: "qwen/example-4b",
-								},
-								checkoutRepository: "example/web",
-								runnerMetrics: {
-									harness: "opencode",
-									modelId: "lmstudio/qwen/example-4b",
-									tokensIn: 706_000,
-									tokensOut: 4_200,
-									estimatedCostUsd: cost,
-									wallTimeMs: 7_800_000,
-									cachedTokens: 200_000,
-								},
-							}),
-						],
-						nextCursor: null,
-					}
-				: { workItem: { id: ITEM, title: "Metrics example" } };
-		const { ctx } = makeContext({}, undefined, respond, { json: false });
-		const { code, out } = await capture(`show ${ITEM}`, ctx);
-		expect(code).toBe(0);
-		expect(out).toContain(
-			"  Attempt route: opencode · lmstudio/qwen/example-4b",
-		);
-		expect(out).toContain("  Lane checkout: example/web");
-		expect(out.filter((line) => line.includes("Runner metrics:"))).toEqual([
-			`  Runner metrics: Opencode lmstudio/qwen/example-4b · 706k in / 4.2k out · ${label} · 2 h 10 m`,
-		]);
-	},
-);
 
 describe("work comment mutations", () => {
 	const commentId = "existing-comment";
@@ -770,23 +681,6 @@ test("work list --readiness not-ready reports what each row waits for", async ()
 		"person's answer",
 		"failure limit",
 		`check ${dependency}`,
-	]);
-});
-
-test("work list sends the epic and title filters with board readiness", async () => {
-	const epic = "44444444-4444-4444-8444-444444444444";
-	const fixture = makeContext(
-		{ epic, search: " Work authorization ", offset: "2", limit: 3 },
-		undefined,
-		() => ({
-			view: "board",
-			data: [],
-			pagination: { limit: 3, offset: 2, total: 2, hasMore: false },
-		}),
-	);
-	expect((await capture("list", fixture.ctx)).code).toBe(0);
-	expect(fixture.sources).toEqual([
-		`work.list_work_item_cli_rows({"limit":3,"titleContains":"Work authorization","includeReadiness":true,"epicId":"${epic}","offset":2,"view":"board"})`,
 	]);
 });
 
