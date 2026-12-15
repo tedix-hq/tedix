@@ -56,6 +56,14 @@ map on demand and caches the serialized document for the life of the isolate.
   at runtime, so `routers.billing.getPlan` is `undefined` despite typechecking.
   Import the router module directly, as `createRouterClient` call sites do.
 
+A new isolate also gates its first request on the Postgres schema check. Run
+that check inside the request's `withCoreStore` scope, so it reuses the
+request's connection instead of opening and closing a second one, and start
+loading `./worker-app` before awaiting it so the two overlap. Requests that
+reach a fresh isolate while it starts wait behind the first one's CPU, which
+shows as a 300–1000 ms wall time with almost no CPU. `core_schema_checked`
+logs `checkMs`.
+
 Keep the floor honest, but do not mistake it for the latency budget: a warm
 authenticated request spends little CPU and most of its wall time in serialized
 round trips to the D1 primary. Measure cold-start evaluation separately from

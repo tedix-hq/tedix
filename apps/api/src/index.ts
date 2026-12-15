@@ -130,8 +130,8 @@ async function serveFetch(
 	}
 	// Report schema readiness without evaluating the app graph. The separate
 	// /health/skill-runtime route still checks the runtime service binding.
-	const issue = await postgresSchemaIssue(env, ctx);
 	if (request.method === "GET" && pathname === "/health") {
+		const issue = await postgresSchemaIssue(env, ctx);
 		// deployedSha is the unauthenticated answer to "is my commit live".
 		// Deploy job conclusions are not: a superseded deploy exits 0 having
 		// shipped nothing, so green means "ran", not "shipped".
@@ -149,13 +149,13 @@ async function serveFetch(
 			{ status: issue ? 503 : 200, headers: { "Cache-Control": "no-store" } },
 		);
 	}
-	if (issue) return Response.json(issue, { status: 503 });
+	// Start evaluating the app while the schema check waits on Postgres.
+	const appReady = loadApp();
+	appReady.catch(() => {});
 	const [
-		{ default: handlers },
 		{ withD1Ledger },
 		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
 	] = await Promise.all([
-		loadApp(),
 		import("@tedix/db/slow-query"),
 		import("@tedix/db/core-store/scope"),
 	]);
@@ -164,7 +164,15 @@ async function serveFetch(
 		() =>
 			withCoreStore(
 				env,
-				() => handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork)),
+				async () => {
+					// Inside the scope, the check shares the request's connection.
+					const [issue, { default: handlers }] = await Promise.all([
+						postgresSchemaIssue(env, ctx),
+						appReady,
+					]);
+					if (issue) return Response.json(issue, { status: 503 });
+					return handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork));
+				},
 				(promise) => ctx.waitUntil(promise),
 				// Tedi reads and runtime events schedule background work only through the
 				// tracked context.
@@ -350,14 +358,19 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			pathname === "/release-manifest.json"
 		)
 			return serveFetch(request, this.env, this.ctx);
-		const issue = await postgresSchemaIssue(this.env, this.ctx);
-		if (issue) return Response.json(issue, { status: 503 });
+		// Evaluate the app while the schema check waits on Postgres.
+		if (!pathname.startsWith("/__internal/")) loadApp().catch(() => {});
 		const { withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS } =
 			await import("@tedix/db/core-store/scope");
 		const ctx = tracked(this.ctx, trackCoreStoreWork);
 		return withCoreStore(
 			this.env,
-			() => this.serveInternalFetch(request, ctx),
+			async () => {
+				// Inside the scope, the check shares the request's connection.
+				const issue = await postgresSchemaIssue(this.env, this.ctx);
+				if (issue) return Response.json(issue, { status: 503 });
+				return this.serveInternalFetch(request, ctx);
+			},
 			(promise) => this.ctx.waitUntil(promise),
 			// Catalog details, Tedi reads and runtime events schedule background work
 			// only through the tracked context.

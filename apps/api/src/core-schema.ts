@@ -27,7 +27,10 @@ export async function postgresSchemaIssue(
 	return schemaCheck;
 }
 
+// Run inside the request's `withCoreStore` scope, the ledger read uses that
+// scope's connection, so a new isolate opens one Postgres connection, not two.
 async function checkSchema(env: CoreStoreEnv): Promise<SchemaIssue | null> {
+	const startedAt = Date.now();
 	try {
 		const [{ coreQueryDb, withCoreStore }, { readAppliedPostgresMigrations }] =
 			await Promise.all([
@@ -46,6 +49,7 @@ async function checkSchema(env: CoreStoreEnv): Promise<SchemaIssue | null> {
 		console.info({
 			event: "core_schema_checked",
 			migration: latestRequiredCoreMigration,
+			checkMs: Date.now() - startedAt,
 		});
 		return null;
 	} catch (error) {
