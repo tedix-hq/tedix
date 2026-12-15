@@ -126,6 +126,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			| undefined,
 		launches: [] as string[][],
 		events: [] as string[],
+		comments: [] as string[],
 		t3Providers: ["example"],
 		t3Resume: undefined as string | undefined,
 		t3Admissions: [] as Array<{
@@ -350,6 +351,8 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					};
 					response = structuredClone(target);
 				}
+				if (verb === "comment")
+					control.comments.push(args[args.indexOf("--body") + 1]!);
 				if (verb === "get")
 					response = { workItem: itemById(args[6]), comments: [] };
 				if (verb === "attempts")
@@ -783,6 +786,26 @@ it("re-reads a changed executor without sending a second reassignment", async ()
 		expect(f.control.events.filter((event) => event === "edit")).toHaveLength(
 			1,
 		);
+	}
+});
+it("leaves one 'Clef chose' comment when a pick moves Work, and keeps the note when it does not", async () => {
+	for (const pick of ["codex", "any-local"] as const) {
+		const f = fixture();
+		f.control.clefPick = pick === "any-local" ? undefined : pick;
+		f.control.completeOnSettle = true;
+		await pass(f.create());
+		const detail = (f.item.metadata?.idleReassignment as { detail?: string })
+			?.detail;
+		const chosen = [detail ?? "", ...f.control.comments].filter((text) =>
+			text.includes("Clef chose"),
+		);
+		if (pick === "codex") {
+			expect(detail).not.toContain("Clef chose");
+			expect(chosen).toHaveLength(1);
+		}
+		expect(
+			f.control.comments.filter((text) => text.includes("Runner choice:")),
+		).toHaveLength(1);
 	}
 });
 it.each([

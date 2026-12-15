@@ -344,7 +344,10 @@ export class WorkRunner {
 	 */
 	private postedChoices = new Map<
 		string,
-		Pick<WorkItemComment, "body" | "createdAt">
+		Pick<WorkItemComment, "body" | "createdAt"> & {
+			note?: string;
+			version?: number;
+		}
 	>();
 	private revisionSkips = new Map<
 		string,

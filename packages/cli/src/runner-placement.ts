@@ -878,7 +878,7 @@ export class RunnerToolChoice {
 			const move = await this.moveIdle(
 				item,
 				executor,
-				`${detail} ${receiptLine}`.slice(0, 300),
+				`${decider}'s pick is recorded in the routing note that follows.`,
 				now,
 				pick,
 			);
@@ -912,17 +912,26 @@ export class RunnerToolChoice {
 						confidence: answer.confidence,
 						selectionConfidence: answer.selectionConfidence,
 					})}`;
-		this.host.postedChoices.delete(item.id);
-		this.host.postedChoices.set(item.id, { body, createdAt: receipt.at });
-		if (this.host.postedChoices.size > 200)
-			this.host.postedChoices.delete(
-				this.host.postedChoices.keys().next().value!,
-			);
-		await this.host
-			.call(["work", "comment", item.id, "--body", body])
-			.catch((error) =>
-				this.host.log("pick-note-failed", item.id, String(error)),
-			);
+		const last = this.host.postedChoices.get(item.id);
+		const repeat = last?.note === detail && last.version === item.version;
+		if (!repeat) {
+			this.host.postedChoices.delete(item.id);
+			this.host.postedChoices.set(item.id, {
+				body,
+				createdAt: receipt.at,
+				note: detail,
+				version: item.version,
+			});
+			if (this.host.postedChoices.size > 200)
+				this.host.postedChoices.delete(
+					this.host.postedChoices.keys().next().value!,
+				);
+			await this.host
+				.call(["work", "comment", item.id, "--body", body])
+				.catch((error) =>
+					this.host.log("pick-note-failed", item.id, String(error)),
+				);
+		}
 		this.host.log(
 			"tool-choice",
 			item.id,
