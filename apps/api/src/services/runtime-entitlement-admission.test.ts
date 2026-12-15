@@ -155,24 +155,50 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 describe("provider execution admission", () => {
-	it("checks residency on the selected Postgres store when no D1 binding exists", async () => {
+	it("checks residency on the selected store and again during budget admission", async () => {
 		const selected = {} as DbClient;
-		vi.spyOn(coreStoreScope, "coreDb").mockReturnValue(selected);
-		await expect(
-			authorizeRuntimeInference({
-				plane: "organization_kernel",
-				db: {} as DbClient,
+		const cases = [
+			{
+				name: "a residency change during budget admission",
+				env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
+				residency: [null, { policy: { revision: 2 } }],
+				expected: { allowed: false, code: "residency_policy_unavailable" },
+			},
+			{
+				name: "the selected Postgres store when no D1 binding exists",
 				env: {
 					CORE_STORE: "postgres",
 					TEDIX_BILLING_SETTLEMENT_MODE: "external",
 				},
-				request: request("external"),
-				nowMs: now,
-			}),
-		).resolves.toMatchObject({ allowed: true });
-		expect(authorizeDataResidency).toHaveBeenCalledWith(
-			expect.objectContaining({ db: selected }),
-		);
+				store: selected,
+				expected: { allowed: true },
+			},
+		];
+		for (const row of cases) {
+			for (const decision of row.residency ?? []) {
+				vi.mocked(authorizeDataResidency).mockResolvedValueOnce(
+					decision as never,
+				);
+			}
+			if (row.store) {
+				vi.spyOn(coreStoreScope, "coreDb").mockReturnValue(row.store);
+			}
+			await expect(
+				authorizeRuntimeInference({
+					plane: "organization_kernel",
+					db: {} as DbClient,
+					env: row.env,
+					request: request("external"),
+					nowMs: now,
+				}),
+				row.name,
+			).resolves.toMatchObject(row.expected);
+			if (row.store) {
+				expect(authorizeDataResidency, row.name).toHaveBeenCalledWith(
+					expect.objectContaining({ db: row.store }),
+				);
+			}
+		}
 	});
 	it("returns the governed Azure rate for the admitted identity and input band", async () => {
 		mocks.rate.mockResolvedValueOnce({
@@ -277,23 +303,6 @@ describe("provider execution admission", () => {
 			undefined,
 		);
 	});
-	it("rejects a residency change during budget admission", async () => {
-		vi.mocked(authorizeDataResidency)
-			.mockResolvedValueOnce(null)
-			.mockResolvedValueOnce({ policy: { revision: 2 } } as never);
-		const result = await authorizeRuntimeInference({
-			plane: "organization_kernel",
-			db: {} as never,
-			env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
-			request: request("external"),
-			nowMs: now,
-		});
-		expect(result).toMatchObject({
-			allowed: false,
-			code: "residency_policy_unavailable",
-		});
-	});
-
 	it("does not grant admission when the managed batch produced no receipt", async () => {
 		mocks.budget.mockResolvedValue({
 			allowed: true,
@@ -347,43 +356,7 @@ describe("provider execution admission", () => {
 			authorizeRuntimeInference({ ...input, nowMs: now + 600000 }),
 		).rejects.toThrow(/expired/);
 	});
-	it("refuses an organization endpoint that is not a Providers gateway", async () => {
-		// A model-route capability hop names the org's endpoint directly; it would
-		// skip the gateway's base URL pin, monthly limit and fallback rules.
-		await expect(
-			authorizeRuntimeInference({
-				plane: "organization_kernel" as const,
-				db: {} as never,
-				env: {
-					TEDIX_BILLING_SETTLEMENT_MODE: "external",
-					SECRETS_MASTER_KEY: "secret",
-				},
-				request: {
-					...request("external"),
-					execution: {
-						provider: "tenant" as const,
-						requestModel: "azure/chat",
-						gatewayAccountId: null,
-						gatewayId: null,
-						transportKind: "direct-https" as const,
-						apiKind: "tenant-chat" as const,
-						providerResource: null,
-						providerOrigin: "https://gateway.example.com",
-						deployment: "litellm-chat",
-					},
-					metadata: { modelRouteRevisionId: "route-rev-1" },
-				},
-				nowMs: now,
-			}),
-		).resolves.toMatchObject({
-			allowed: false,
-			code: "model_route_unavailable",
-		});
-		expect(mocks.gateway).not.toHaveBeenCalled();
-		expect(mocks.budget).not.toHaveBeenCalled();
-		expect(mocks.insert).not.toHaveBeenCalled();
-	});
-	describe("an EU-only organization's gateway", () => {
+	it("refuses an organization endpoint outside a verified Providers gateway", async () => {
 		const tenantRoute = (origin: string, deployment = "litellm-chat") => ({
 			provider: "tenant" as const,
 			requestModel: "azure/chat",
@@ -406,52 +379,76 @@ describe("provider execution admission", () => {
 			expiresAt: "2026-12-01T00:00:00.000Z",
 			enabled: true,
 		});
-		const admit = (
-			execution: ReturnType<typeof tenantRoute>,
-			metadata: Record<string, unknown> = {},
-		) =>
-			authorizeRuntimeInference({
-				plane: "organization_kernel" as const,
-				db: {} as never,
-				env: {
-					TEDIX_BILLING_SETTLEMENT_MODE: "external",
-					SECRETS_MASTER_KEY: "secret",
-				},
-				request: {
-					...request("external"),
-					idempotencyKey: crypto.randomUUID(),
-					execution,
-					metadata: { residencyModality: "text", ...metadata },
-				},
-				nowMs: now,
-			});
-		beforeEach(() => {
-			mocks.residencyPolicy.mockResolvedValue({ mode: "eu", revision: 3 });
+		const gateway = {
+			...tenantRoute("https://llm.example.com", "openai/gpt-6-mini"),
+			requestModel: "gateway/acme/openai/gpt-6-mini",
+		};
+		mocks.gateway.mockResolvedValue({
+			kind: "key",
+			providerKeyId: "gateway/acme",
+			apiKey: "gateway-key",
+			identity: gateway,
 		});
-		it("refuses the organization's gateway at an unverified endpoint", async () => {
-			const gateway = {
-				...tenantRoute("https://llm.example.com", "openai/gpt-6-mini"),
-				requestModel: "gateway/acme/openai/gpt-6-mini",
-			};
-			mocks.gateway.mockResolvedValue({
-				kind: "key",
-				providerKeyId: "gateway/acme",
-				apiKey: "gateway-key",
-				identity: gateway,
-			});
-			mocks.residencyPool.mockResolvedValue([
-				euMember({ ...gateway, providerOrigin: "https://llm.eu.example.com" }),
-			]);
-			await expect(admit(gateway)).resolves.toMatchObject({
-				allowed: false,
-				code: "eu_provider_route_required",
-			});
-			mocks.residencyPool.mockResolvedValue([euMember(gateway)]);
-			await expect(admit(gateway)).resolves.toMatchObject({
-				allowed: true,
-				providerKeyId: "gateway/acme",
-			});
-		});
+		const euOnly = { mode: "eu", revision: 3 };
+		const cases = [
+			{
+				// A model-route capability hop names the org's endpoint directly; it
+				// would skip the gateway's base URL pin, monthly limit and fallback rules.
+				name: "a model-route hop to an endpoint that is not a gateway",
+				residency: null,
+				pool: [],
+				execution: tenantRoute("https://gateway.example.com"),
+				metadata: { modelRouteRevisionId: "route-rev-1" },
+				expected: { allowed: false, code: "model_route_unavailable" },
+				untouched: [mocks.gateway, mocks.budget, mocks.insert],
+			},
+			{
+				name: "an EU-only gateway at an unverified endpoint",
+				residency: euOnly,
+				pool: [
+					euMember({
+						...gateway,
+						providerOrigin: "https://llm.eu.example.com",
+					}),
+				],
+				execution: gateway,
+				metadata: { residencyModality: "text" },
+				expected: { allowed: false, code: "eu_provider_route_required" },
+			},
+			{
+				name: "an EU-only gateway at its verified endpoint",
+				residency: euOnly,
+				pool: [euMember(gateway)],
+				execution: gateway,
+				metadata: { residencyModality: "text" },
+				expected: { allowed: true, providerKeyId: "gateway/acme" },
+			},
+		];
+		for (const row of cases) {
+			mocks.residencyPolicy.mockResolvedValue(row.residency);
+			mocks.residencyPool.mockResolvedValue(row.pool);
+			await expect(
+				authorizeRuntimeInference({
+					plane: "organization_kernel" as const,
+					db: {} as never,
+					env: {
+						TEDIX_BILLING_SETTLEMENT_MODE: "external",
+						SECRETS_MASTER_KEY: "secret",
+					},
+					request: {
+						...request("external"),
+						idempotencyKey: crypto.randomUUID(),
+						execution: row.execution,
+						metadata: row.metadata,
+					},
+					nowMs: now,
+				}),
+				row.name,
+			).resolves.toMatchObject(row.expected);
+			for (const mock of row.untouched ?? []) {
+				expect(mock, row.name).not.toHaveBeenCalled();
+			}
+		}
 	});
 	it("rejects cross-account replay of the admission key", async () => {
 		const input = {
@@ -474,7 +471,7 @@ describe("provider execution admission", () => {
 	});
 });
 
-describe("Tedix-account-only retrieval calls", () => {
+describe("kernel authority and Tedix-account-only calls", () => {
 	const searchRequest = {
 		...request("external"),
 		source: "system" as const,
@@ -519,52 +516,65 @@ describe("Tedix-account-only retrieval calls", () => {
 		expect(mocks.budget.mock.calls[0]![0].tenantPaid).toBe(false);
 	});
 
-	it("ignores the flag outside the in-API kernel", async () => {
-		mocks.providerKey.mockResolvedValueOnce(ownKey);
-		const decision = await authorizeRuntimeInference({
-			plane: "workspace_object",
-			db: {} as DbClient,
-			env: {
-				TEDIX_BILLING_SETTLEMENT_MODE: "external",
-				SECRETS_MASTER_KEY: "secret",
-			},
-			request: searchRequest,
-			nowMs: now,
-		});
-		expect(mocks.providerKey).toHaveBeenCalledOnce();
-		expect(decision).toMatchObject({
-			allowed: true,
-			providerKeyId: "workers-ai-own",
-		});
-	});
-});
-
-describe("server-owned inference caller plane", () => {
-	it("does not infer kernel authority from a remote request source", async () => {
-		await expect(
-			authorizeRuntimeInference({
-				db: {} as never,
-				env: {
-					TEDIX_BILLING_SETTLEMENT_MODE: "external",
-					SECRETS_MASTER_KEY: "secret",
+	it("grants kernel authority only to the server-owned in-API kernel plane", async () => {
+		mocks.providerKey.mockResolvedValue(ownKey);
+		const env = {
+			TEDIX_BILLING_SETTLEMENT_MODE: "external",
+			SECRETS_MASTER_KEY: "secret",
+		};
+		const cases = [
+			{
+				name: "a remote request source claiming the kernel",
+				input: {
+					plane: "remote_runtime",
+					env,
+					request: { ...request("external"), originToken: "invalid" },
+					nowMs: now,
 				},
-				plane: "remote_runtime",
-				request: { ...request("external"), originToken: "invalid" },
-				nowMs: now,
-			}),
-		).rejects.toThrow(/signature/);
-		expect(mocks.find).not.toHaveBeenCalled();
-		expect(mocks.budget).not.toHaveBeenCalled();
-	});
-	it("rejects absent server authority even when source is kernel", async () => {
-		await expect(
-			authorizeRuntimeInference({
-				db: {} as never,
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
-				request: request("external"),
-			} as never),
-		).rejects.toThrow(/server-owned/);
-		expect(mocks.find).not.toHaveBeenCalled();
+				rejects: /signature/,
+				untouched: [mocks.find, mocks.budget],
+			},
+			{
+				name: "a kernel source with no server-owned plane",
+				input: {
+					env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
+					request: request("external"),
+				},
+				rejects: /server-owned/,
+				untouched: [mocks.find],
+			},
+			{
+				name: "the Tedix-account-only flag outside the in-API kernel",
+				input: {
+					plane: "workspace_object",
+					env,
+					request: searchRequest,
+					nowMs: now,
+				},
+				resolves: { allowed: true, providerKeyId: "workers-ai-own" },
+				calledOnce: [mocks.providerKey],
+			},
+		];
+		for (const row of cases) {
+			for (const mock of [mocks.find, mocks.budget, mocks.providerKey]) {
+				mock.mockClear();
+			}
+			const decision = authorizeRuntimeInference({
+				db: {} as DbClient,
+				...row.input,
+			} as never);
+			if (row.rejects) {
+				await expect(decision, row.name).rejects.toThrow(row.rejects);
+			} else {
+				await expect(decision, row.name).resolves.toMatchObject(row.resolves);
+			}
+			for (const mock of row.untouched ?? []) {
+				expect(mock, row.name).not.toHaveBeenCalled();
+			}
+			for (const mock of row.calledOnce ?? []) {
+				expect(mock, row.name).toHaveBeenCalledOnce();
+			}
+		}
 	});
 });
 
