@@ -50,11 +50,12 @@ export async function deliverProviderSpendNotices(
 					organizationId,
 					since,
 				});
-				const thresholds = ([80, 100] as const).filter((percent) =>
-					percent === 100
-						? costUsd >= limit
-						: costUsd + Number.EPSILON * limit >= limit * 0.8,
-				);
+				const thresholds =
+					costUsd >= limit
+						? ([100] as const)
+						: costUsd + Number.EPSILON * limit >= limit * 0.8
+							? ([80] as const)
+							: ([] as const);
 				if (!thresholds.length) continue;
 				const recipients = await listNoticeAdminUserIds(db, organizationId);
 				if (!recipients.length) continue;
