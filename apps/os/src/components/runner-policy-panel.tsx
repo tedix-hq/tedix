@@ -13,13 +13,13 @@ import {
 	LoadError,
 } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { Link } from "@/components/kumo/link";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ClefAndFallbackSection } from "@/components/runner-clef-fallback";
 import { WorkModelPinsSection } from "@/components/runner-model-pins";
 import { PolicyHistorySection } from "@/components/runner-policy-history";
-import { ProvidersSection } from "@/components/runner-providers-section";
 import { SupervisionDefaultsSection } from "@/components/runner-supervision-defaults";
 import {
 	CellEditorDialog,
@@ -34,7 +34,6 @@ import { osQuery } from "@/lib/os-query-options";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 import {
 	TIER_LABELS,
-	toggleDirectRunner,
 	updateOrganizationSupervisionSettings,
 } from "@/lib/runner-policy";
 import { diffRunnerPolicies } from "@/lib/runner-policy-diff";
@@ -45,6 +44,7 @@ import {
 	removeWorkModelPin,
 	updateTierProviderCell,
 } from "@/lib/runner-policy-tiers";
+import { settingsPagePath } from "@/lib/os-settings-pages";
 import { absoluteTime } from "@/lib/time";
 import {
 	isRevisionConflict,
@@ -271,14 +271,10 @@ export function RunnerPolicyPanel({
 							retrying={healthQuery.isFetching}
 						/>
 					)}
-					<ProvidersSection
-						providers={providers}
-						canEdit={canEdit}
-						busy={saveMutation.isPending}
-						onToggleDirect={(executor, enabled) =>
-							commitPolicy(toggleDirectRunner(activePolicy, executor, enabled))
-						}
-					/>
+					<Text as="p" role="caption" tone="secondary">
+						To turn a provider on or off or check its status, go to{" "}
+						<Link href={settingsPagePath("models")}>Providers</Link>.
+					</Text>
 
 					<TierProviderGridSection
 						policy={activePolicy}

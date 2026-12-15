@@ -21,7 +21,7 @@ export const SETTINGS_PAGES = {
 	routing: {
 		label: "Routing",
 		description:
-			"Choose which AI providers and models your organization uses, and what to try when one is unavailable.",
+			"Decide which agent handles each kind of task, and what to try when one is unavailable.",
 	},
 	models: {
 		label: "Providers",

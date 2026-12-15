@@ -8,7 +8,6 @@ import {
 	type RunnerProviderKind,
 } from "@tedix/api-contract/schemas/runner-providers";
 import {
-	type LocalExecutor,
 	type RoutingTier,
 	type RunnerModelChoice,
 } from "@tedix/api-contract/schemas/runner-routing";
@@ -44,22 +43,6 @@ export const EFFORT_LABELS: Record<string, string> = {
 	xhigh: "Extra high",
 	max: "Max",
 };
-
-export function toggleDirectRunner(
-	policy: OrganizationRunnerPolicy,
-	executor: LocalExecutor,
-	enabled: boolean,
-): OrganizationRunnerPolicy {
-	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
-	if (enabled) {
-		if (!cloned.runners.includes(executor)) {
-			cloned.runners.push(executor);
-		}
-	} else {
-		cloned.runners = cloned.runners.filter((r) => r !== executor);
-	}
-	return organizationRunnerPolicySchema.parse(cloned);
-}
 
 export function updateOrganizationSupervisionSettings(
 	policy: OrganizationRunnerPolicy,
