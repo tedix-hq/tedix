@@ -267,14 +267,13 @@ describe("workspace app operation discovery and invocation", () => {
 		);
 		expect(fetch).not.toHaveBeenCalled();
 	});
-	it("requires machine write access for invocation while permitting discovery with read access", async () => {
-		const { env, router, fetch } = await fixture({ operations: [operation] });
+	it("requires machine write access for invocation while permitting discovery without code", async () => {
+		const { env, router, fetch, db } = await fixture({
+			operations: [operation],
+		});
 		const reader = createRouterClient(router, {
 			context: apiKeyContext({ env, scopes: ["apps:read"] }),
 		});
-		expect((await reader.listOperations(scope)).operations).toEqual([
-			operation,
-		]);
 		const { session } = await reader.open(scope);
 		await expectErrorCode(
 			reader.invokeOperation({
@@ -285,6 +284,17 @@ describe("workspace app operation discovery and invocation", () => {
 			}),
 			"FORBIDDEN",
 		);
+		// Discovery reads only the manifest; an older one declares no operations.
+		await db
+			.delete(osGadgetCode)
+			.where(eq(osGadgetCode.revisionId, revisionId));
+		const discovered = (operations: unknown[]) => ({ revisionId, operations });
+		expect(await reader.listOperations(scope)).toEqual(discovered([operation]));
+		await db
+			.update(osGadgetRevisions)
+			.set({ manifest: JSON.stringify(manifest) })
+			.where(eq(osGadgetRevisions.id, revisionId));
+		expect(await reader.listOperations(scope)).toEqual(discovered([]));
 		expect(fetch).not.toHaveBeenCalled();
 	});
 	it("rejects cross-organization discovery and stale revision calls", async () => {
@@ -1317,15 +1327,9 @@ describe("app chat drafts", () => {
 				expectedRevisionId,
 				content: { manifest, files: { ...appFiles, ...added } },
 			});
-		const draft = await save(revisionId, {
-			"notes.txt": "Added in draft",
-		});
-		const waiting = await save(revisionId, {
-			"waiting.txt": "Waiting",
-		});
-		const overlap = await save(revisionId, {
-			"notes.txt": "Different notes",
-		});
+		const draft = await save(revisionId, { "notes.txt": "Added in draft" });
+		const waiting = await save(revisionId, { "waiting.txt": "Waiting" });
+		const overlap = await save(revisionId, { "notes.txt": "Different notes" });
 		const accepted = await f.client.acceptEdit({
 			...scope,
 			proposalId: draft.proposal.id,
@@ -1388,7 +1392,6 @@ describe("app chat drafts", () => {
 			f.client.proposeEdit(f.input),
 		]);
 		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-		expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
 		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(1);
 		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 	});
@@ -1709,13 +1712,14 @@ describe("Code drafts and rebasing", () => {
 			"CONFLICT",
 		);
 	});
-	it("shows overlapping file and manifest edits as conflicts", async () => {
+	it("shows overlapping file and manifest edits, then publishes the resolved revision", async () => {
 		const f = await draftFixture();
 		const withTag = (tag: string) => ({
 			...manifest,
 			config: { version: 1, settings: { tags: [tag] } },
 		});
-		await seedMainline(f.db, withTag("Main"), {
+		const changedManifest = withTag("Main");
+		await seedMainline(f.db, changedManifest, {
 			...appFiles,
 			"client.js": "main",
 		});
@@ -1727,6 +1731,27 @@ describe("Code drafts and rebasing", () => {
 		expect(merged.files["client.js"]).toContain("<<<<<<< Draft\ndraft");
 		expect(merged.files["client.js"]).toContain("=======\nmain");
 		expect(merged.manifest).toContain(">>>>>>> Mainline");
+		const saved = await f.client.saveDraft({
+			...f.draft,
+			expectedRevisionId: previewId,
+			content: {
+				manifest: changedManifest,
+				files: { ...f.content.files, "client.js": "resolved" },
+			},
+		});
+		const decision = {
+			proposalId: f.proposal.id,
+			expectedSequence: saved.proposal.sequence,
+			rationale: "Reviewed conflict resolution",
+			evidenceRefs: [],
+		};
+		await f.collaboration.accept(decision);
+		const applied = await f.collaboration.merge(decision);
+		expect(applied.revision.revision).toBe(3);
+		expect((await f.client.open(scope)).revisionId).toBe(applied.revision.id);
+		expect((await revisionFiles(f.db, applied.revision.id))["client.js"]).toBe(
+			"resolved",
+		);
 	});
 	it("never applies unresolved markers from a producer preview", async () => {
 		const f = await draftFixture();
@@ -1929,24 +1954,28 @@ describe("owner-host app collaboration provenance", () => {
 			userId,
 		});
 		const content = { manifest, files: appFiles };
-		return {
-			...f,
-			context,
-			content,
-			client: createRouterClient(f.router, { context }),
-			collaboration: createRouterClient(osCollaborationProcedures, { context }),
-		};
-	}
-	it("records the verified session as producer while keeping user accountability", async () => {
-		const f = await ownerHostFixture();
-		const input = {
+		const client = createRouterClient(f.router, { context });
+		const draft = { ...scope, expectedRevisionId: revisionId, content };
+		const attested = {
 			workspaceId,
 			documentType: "gadget" as const,
 			documentId: gadgetId,
 			sourceKind: "agent_session" as const,
 			sourceId: sessionId,
-			content: f.content,
+			content,
 		};
+		return {
+			...f,
+			content,
+			attested,
+			client,
+			saveDraft: () => client.saveDraft(draft),
+			collaboration: createRouterClient(osCollaborationProcedures, { context }),
+		};
+	}
+	it("records the verified session as producer while keeping user accountability", async () => {
+		const f = await ownerHostFixture();
+		const input = f.attested;
 		const { proposal } = await f.collaboration.create(input);
 		const producer = {
 			sourceKind: "agent_session",
@@ -1962,11 +1991,7 @@ describe("owner-host app collaboration provenance", () => {
 			f.collaboration.create({ ...input, sourceId: previewId }),
 			"FORBIDDEN",
 		);
-		const saved = await f.client.saveDraft({
-			...scope,
-			expectedRevisionId: revisionId,
-			content: f.content,
-		});
+		const saved = await f.saveDraft();
 		await expect(f.client.proposeEdit(draftEdit)).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("Multiple pending"),
@@ -1991,39 +2016,18 @@ describe("owner-host app collaboration provenance", () => {
 		});
 		context.headers.set(OWNER_HOST_SESSION_HEADER, sessionId);
 		const client = createRouterClient(osCollaborationProcedures, { context });
-		await expectErrorCode(
-			client.create({
-				workspaceId,
-				documentType: "gadget",
-				documentId: gadgetId,
-				sourceKind: "agent_session",
-				sourceId: sessionId,
-				content: f.content,
-			}),
-			"FORBIDDEN",
-		);
+		await expectErrorCode(client.create(f.attested), "FORBIDDEN");
 		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(0);
 	});
 	it("does not grant a validated owner-host user the builder role", async () => {
 		const f = await ownerHostFixture("user-2");
-		await expectErrorCode(
-			f.client.saveDraft({
-				...scope,
-				expectedRevisionId: revisionId,
-				content: f.content,
-			}),
-			"FORBIDDEN",
-		);
+		await expectErrorCode(f.saveDraft(), "FORBIDDEN");
 		await expectErrorCode(f.client.proposeEdit(draftEdit), "FORBIDDEN");
 		expect(await f.db.select().from(osCollaborationProposals)).toHaveLength(0);
 	});
 	it("attributes room edits to the verified host session, separately from the human", async () => {
 		const f = await ownerHostFixture();
-		const { proposal } = await f.client.saveDraft({
-			...scope,
-			expectedRevisionId: revisionId,
-			content: f.content,
-		});
+		const { proposal } = await f.saveDraft();
 		const actors: Array<{ kind: string; key: string }> = [];
 		f.env.APP_DRAFT_ROOM = {
 			idFromName: (name: string) => name,
@@ -2119,18 +2123,7 @@ describe("app edits from a delegated tedi", () => {
 					}),
 				} as typeof f.context,
 			});
-		const input = {
-			...scope,
-			expectedRevisionId: revisionId,
-			edits: [
-				{
-					path: "server.js",
-					before: "export class App {}",
-					after: "export class App { loading() { return false; } }",
-				},
-			],
-		};
-		return { ...f, tedi, input };
+		return { ...f, tedi, input: draftEdit };
 	}
 
 	it.each([
@@ -2289,6 +2282,10 @@ describe("workspace app live Work board reads", () => {
 		expect(receipts).toMatchObject([
 			{ createdByKind: "service", createdById: "key-1" },
 		]);
+		for (const view of ["progress", "ship"])
+			expect(
+				await f.internal.capability({ ...read, args: { view, projectId } }),
+			).toMatchObject({ project: { id: projectId } });
 		const { session: otherSession } = await machine.open(scope);
 		for (const denied of [
 			request(session),
@@ -2341,6 +2338,11 @@ describe("workspace app live Work board reads", () => {
 			.where(eq(projects.id, projectId));
 		await expectErrorCode(f.readBoard(), "FORBIDDEN");
 		expect(await f.db.select().from(osGadgetExecutions)).toHaveLength(1);
+		// A bound board slot granting only another operation still refuses Work reads.
+		const outputsOnly = await boardFixture([
+			{ slot: "board", operations: ["outputs.read"] },
+		]);
+		await expectErrorCode(outputsOnly.readBoard(), "FORBIDDEN");
 	});
 
 	it("counts the bound area's Work and returns only open decisions for the signed-in reader", async () => {
@@ -2557,18 +2559,16 @@ describe("workspace app live Work board reads", () => {
 			evidenceUrl: "https://example.com/ship",
 			now: pushedAt,
 		};
-		await settleRecoveredRepositoryShipObservations(f.db, {
-			...ship,
-			surface: "os",
-			green: false,
-			occurredAt: "2026-12-04T10:00:00.000Z",
-		});
-		await settleRecoveredRepositoryShipObservations(f.db, {
-			...ship,
-			surface: "all",
-			green: true,
-			occurredAt: "2026-12-04T10:05:00.000Z",
-		});
+		for (const [surface, green, occurredAt] of [
+			["os", false, "2026-12-04T10:00:00.000Z"],
+			["all", true, "2026-12-04T10:05:00.000Z"],
+		] as const)
+			await settleRecoveredRepositoryShipObservations(f.db, {
+				...ship,
+				surface,
+				green,
+				occurredAt,
+			});
 
 		expect(await f.readBoard({ view: "ship", projectId })).toMatchObject({
 			pushes: [
