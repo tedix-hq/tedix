@@ -61,12 +61,12 @@ vi.mock("@/lib/webmcp/use-webmcp-tools", () => ({
 	},
 }));
 
+const { AdminApiKeysPage } = await import("./admin-api-keys-page");
 const {
-	AdminApiKeysPage,
 	CREATE_API_KEY_STEP_UP_INTENT,
 	DEFAULT_KEY_SCOPES,
 	ROTATE_API_KEY_STEP_UP_INTENT,
-} = await import("./admin-api-keys-page");
+} = await import("./admin-api-keys-model");
 const q = await import("@/lib/query-options/admin");
 
 const ORG = "org-1";
