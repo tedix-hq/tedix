@@ -71,7 +71,7 @@ export async function runAppsCommand(
 		const ref = ${JSON.stringify(app)};
 		const range = ${JSON.stringify(range)};
 		const found = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)
-			? await apps.get_app({ id: ref })
+			? await apps.get_app({ appId: ref })
 			: await apps.get_app_by_slug({ slug: ref });
 		if (!found?.id) throw new Error("No app found for " + ref);
 		const [summary, breakdown] = await Promise.all([

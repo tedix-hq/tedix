@@ -32,6 +32,14 @@ const MAX_KEY_NAME_LENGTH = 40;
 const UUID_HINT_SUFFIX =
 	'must be a full UUID; resolve a short id with list_work_item_cli_rows({ view: "board", idPrefix })';
 
+/** UUID fields whose id comes from somewhere other than the Work board. */
+const UUID_FIELD_HINTS = new Map([
+	[
+		"appId",
+		"appId must be the app's UUID (the id field from list_apps); for a slug call get_app_by_slug({ slug })",
+	],
+]);
+
 /** A standard-schema issue path is `(PropertyKey | { key: PropertyKey })[]`. */
 type IssuePathSegment = PropertyKey | { readonly key: PropertyKey };
 /**
@@ -178,7 +186,8 @@ function tooBigMaximum(issue: SchemaIssue): string | null {
 function hintForIssue(issue: SchemaIssue): string | null {
 	const field = lastPathKey(issue.path);
 	const message = typeof issue.message === "string" ? issue.message : "";
-	if (field && message.includes("UUID")) return `${field} ${UUID_HINT_SUFFIX}`;
+	if (field && message.includes("UUID"))
+		return UUID_FIELD_HINTS.get(field) ?? `${field} ${UUID_HINT_SUFFIX}`;
 	if (
 		field === "limit" &&
 		(issue.code === "too_big" || /too big/i.test(message))

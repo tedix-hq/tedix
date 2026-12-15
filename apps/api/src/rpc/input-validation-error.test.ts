@@ -56,6 +56,20 @@ describe("describeValidationIssues hints", () => {
 		expect(described).toContain("received keys: [token]");
 	});
 
+	it("points a missing or malformed appId at list_apps, not the Work board", () => {
+		const described = describeValidationIssues([
+			{
+				code: "invalid_type",
+				expected: "string",
+				path: ["appId"],
+				message: "App ID must be a valid UUID",
+			},
+		]);
+		expect(described).toContain("list_apps");
+		expect(described).toContain("get_app_by_slug");
+		expect(described).not.toContain("list_work_item_cli_rows");
+	});
+
 	it("caps the description at 300 characters and clips long key names", () => {
 		const described = describeValidationIssues([
 			{
