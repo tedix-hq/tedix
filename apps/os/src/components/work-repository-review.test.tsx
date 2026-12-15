@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { absoluteTime } from "@/lib/time";
 
 const mocks = vi.hoisted(() => ({
 	read: vi.fn(),
@@ -92,7 +93,7 @@ function attempt(): {
 		},
 	};
 }
-async function mount(value = attempt()) {
+async function mount(value = attempt(), initialOpen = false) {
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -100,7 +101,11 @@ async function mount(value = attempt()) {
 	await act(async () =>
 		root!.render(
 			<QueryClientProvider client={client}>
-				<WorkRepositoryReview workItemId={work} attempt={value} />
+				<WorkRepositoryReview
+					workItemId={work}
+					attempt={value}
+					initialOpen={initialOpen}
+				/>
 			</QueryClientProvider>,
 		),
 	);
@@ -113,6 +118,50 @@ afterEach(async () => {
 	vi.clearAllMocks();
 });
 describe("retained repository result", () => {
+	it("shows Not reviewed for a result without review evidence", async () => {
+		mocks.read.mockResolvedValue({ entries: [] });
+		await mount(attempt(), true);
+		const records = host.querySelector('[aria-label="Run records"]');
+		expect(records?.textContent).toContain("Review: Not reviewed");
+		expect(records?.querySelector("time")).toBeNull();
+	});
+
+	it("formats review, push and deployment dates while retaining their exact instants", async () => {
+		const value = attempt();
+		const reviewedAt = "2026-11-03T17:30:00.000Z";
+		const mergedAt = "2026-11-03T18:00:00.000Z";
+		const observedAt = "2026-11-03T19:00:00.000Z";
+		value.metadata.repositoryLifecycle = {
+			version: 1,
+			headRevision: head,
+			review: { status: "approved", reviewedAt, evidenceRef: "review" },
+			merge: {
+				status: "merged",
+				canonicalLedger: "github_main",
+				repository: "example/repo",
+				commitSha: head,
+				mergedAt,
+			},
+			deployment: {
+				status: "deployed",
+				surface: "OS",
+				revision: head,
+				evidenceRef: "deployment",
+				observedAt,
+			},
+		};
+		mocks.read.mockResolvedValue({ entries: [] });
+		await mount(value, true);
+		const records = host.querySelector('[aria-label="Run records"]');
+		expect(records?.textContent).toContain("Review: Approved");
+		expect(records?.textContent).not.toMatch(/_|T\d\d:/);
+		for (const timestamp of [reviewedAt, mergedAt, observedAt]) {
+			expect(
+				records?.querySelector(`time[datetime="${timestamp}"]`)?.textContent,
+			).toBe(absoluteTime(timestamp));
+		}
+	});
+
 	it("keeps the same candidate editor mounted when its Attempt settles", async () => {
 		mocks.candidateMounts = 0;
 		const value = attempt();
