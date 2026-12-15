@@ -30,7 +30,7 @@ export function countToolCall(
 			if (!response.ok) throw new Error(`Counter status ${response.status}`);
 		} catch (error) {
 			// Counting must not turn a successful provider action into a retry.
-			log.error("Tool call counter unavailable", {
+			log.warn("Tool call counter unavailable", {
 				event: "mcp.tool_counts.failed",
 				resourceKey: day,
 				error: contentFreeMcpException(error),
@@ -46,7 +46,10 @@ export async function handleToolCallCounts(
 ): Promise<Response> {
 	const path = new URL(request.url).pathname;
 	if (path === "/tool-counts/increment") {
-		const { toolName } = (await request.json()) as { toolName?: unknown };
+		const body = (await request.json().catch(() => null)) as {
+			toolName?: unknown;
+		} | null;
+		const toolName = body?.toolName;
 		if (typeof toolName !== "string" || !toolName || toolName.length > 1024)
 			return Response.json({ error: "Invalid tool name" }, { status: 400 });
 		const key = `${COUNTER_PREFIX}${toolName}`;
