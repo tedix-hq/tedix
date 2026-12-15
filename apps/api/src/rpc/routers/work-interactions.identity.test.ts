@@ -148,6 +148,20 @@ const workSource = {
 	],
 };
 
+const deletionCard = {
+	subject: "Delete the paused copy?",
+	prompt: "Delete before it resumes?",
+	metadata: {
+		sessionId: "00000000-0000-4000-8000-000000000009",
+		...workSource,
+	},
+};
+
+const openIds = async (client: Client) =>
+	(await client.listInbox({ states: ["open"] })).data.map(
+		(row) => row.request.id,
+	);
+
 describe("Work interaction canonical actor projections", () => {
 	it("lets a private workspace answer only its owner's current, ordinary requests", async () => {
 		const { sqlite, owner } = fixture();
@@ -304,8 +318,7 @@ describe("Work interaction canonical actor projections", () => {
 				.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
 				.run(WORK_ITEM_ID);
 			sqlite.exec("PRAGMA query_only = ON");
-			const inbox = await target.listInbox({ states: ["open"] });
-			expect(inbox.data.map((row) => row.request.id)).toContain(request.id);
+			expect(await openIds(target)).toContain(request.id);
 		} finally {
 			sqlite.close();
 		}
@@ -382,11 +395,7 @@ describe("Work interaction canonical actor projections", () => {
 				],
 			},
 		});
-		const openIds = async () =>
-			(await target.listInbox({ states: ["open"] })).data.map(
-				(row) => row.request.id,
-			);
-		expect(await openIds()).toContain(request.id);
+		expect(await openIds(target)).toContain(request.id);
 		// The vendor approves credits after the card is displayed; the resource can stay running.
 		const after = "2026-10-21T19:35:00.000Z";
 		sqlite
@@ -394,7 +403,7 @@ describe("Work interaction canonical actor projections", () => {
 				"UPDATE tedi_email_threads SET last_message_at=?,updated_at=? WHERE id=?",
 			)
 			.run(after, after, "credit-thread");
-		expect(await openIds()).not.toContain(request.id);
+		expect(await openIds(target)).not.toContain(request.id);
 		expect((await target.get({ requestId: request.id })).canRespond).toBe(
 			false,
 		);
@@ -410,43 +419,42 @@ describe("Work interaction canonical actor projections", () => {
 		).toEqual([]);
 	});
 
-	it("keeps a card with new Work comments visible and requires reviewing them before answering", async () => {
+	it("keeps a card with new Work comments in the inbox, requires reviewing them before answering, and warns delivery about later ones", async () => {
 		const { sqlite, owner, target } = fixture();
-		const request = await ask(owner, { metadata: workSource });
+		const request = await ask(owner, deletionCard);
+		const comment = (id: string, body: string, at: string) =>
+			sqlite
+				.prepare(
+					"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES (?,?,?,'user',?,?)",
+				)
+				.run(id, ORG_ID, WORK_ITEM_ID, body, at);
 		const through = new Date(
 			Date.parse(request.requestedAt) + 1000,
 		).toISOString();
-		sqlite
-			.prepare(
-				"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('new-fact',?,?,'user','The audience has changed.',?)",
-			)
-			.run(ORG_ID, WORK_ITEM_ID, through);
-		expect((await target.get({ requestId: request.id })).canRespond).toBe(true);
-		await expect(target.respond(answer(request, "Keep it"))).rejects.toThrow(
+		comment("new-fact", "The audience has changed.", through);
+		const detail = () => target.get({ requestId: request.id });
+		const keep = answer(request, "Keep it");
+		expect(await openIds(target)).toContain(request.id);
+		expect((await detail()).canRespond).toBe(true);
+		await expect(target.respond(keep)).rejects.toThrow(
 			"There is a newer note on the linked task since this was asked.",
 		);
-		expect((await target.get({ requestId: request.id })).effectiveState).toBe(
-			"open",
+		expect((await detail()).effectiveState).toBe("open");
+		await target.respond({ ...keep, reviewedChangesThrough: through });
+		expect((await detail()).effectiveState).toBe("resolved");
+		comment(
+			"credits",
+			"Credits renewed; production is live.",
+			new Date(Date.now() + 1000).toISOString(),
 		);
-		await target.respond({
-			...answer(request, "Keep it"),
-			reviewedChangesThrough: through,
-		});
-		expect((await target.get({ requestId: request.id })).effectiveState).toBe(
-			"resolved",
-		);
+		const [delivery] = (await target.listUndelivered({})).data;
+		expect(delivery?.body).toContain("Do not act on the earlier answer");
+		expect(delivery?.body).toContain("production is live");
 	});
 
 	it("keeps a replacement review card out of the asking session's delivery feed", async () => {
 		const { sqlite, other, target } = fixture();
-		const request = await ask(other, {
-			subject: "Delete the paused copy?",
-			prompt: "Delete before it resumes?",
-			metadata: {
-				sessionId: "00000000-0000-4000-8000-000000000009",
-				...workSource,
-			},
-		});
+		const request = await ask(other, deletionCard);
 		await target.respond(answer(request));
 		sqlite
 			.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
