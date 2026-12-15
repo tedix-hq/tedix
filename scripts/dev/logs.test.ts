@@ -1,6 +1,19 @@
 import { expect, test } from "bun:test";
 import { buildQuery, compactRow, filterGatewayEvents } from "./logs.ts";
 
+test("keeps the method, path, and status on API warnings without response metadata", () => {
+	const source = {
+		event: "tedix.api.error",
+		message: "[API] request failed",
+		method: "POST",
+		path: "/rpc/work/get",
+		httpStatus: 403,
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
+		source,
+	);
+});
+
 test("keeps JWT failure reason and client label in compact logs", () => {
 	const source = {
 		event: "jwt.validation_failed",

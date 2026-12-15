@@ -318,7 +318,14 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					messageClass: source.messageClass,
 				}
 			: {}),
-		httpStatus: event.$workers?.event?.response?.status,
+		...(source.event === "tedix.api.error"
+			? {
+					httpStatus:
+						source.httpStatus ?? event.$workers?.event?.response?.status,
+					method: source.method,
+					path: source.path,
+				}
+			: { httpStatus: event.$workers?.event?.response?.status }),
 		message:
 			event.$workers?.outcome === "exception" && error
 				? error.errorMessage

@@ -32,6 +32,12 @@ export function registerCorsAndLimits(app: Hono<{ Bindings: CloudflareEnv }>) {
 			console.warn("[API] request failed", {
 				event: "tedix.api.error",
 				traceId,
+				method: c.req.method,
+				// Share links carry a secret in the path itself.
+				path: c.req.path.replace(
+					/^\/os-shared\/[\w-]{43}\/?$/,
+					"/os-shared/:token",
+				),
 				httpStatus: c.res.status,
 			});
 	});
