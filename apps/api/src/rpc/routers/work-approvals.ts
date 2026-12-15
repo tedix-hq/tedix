@@ -2,10 +2,7 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import type * as z from "zod";
 
 import { WorkPrincipalTypeSchema } from "@tedix/api-contract/schemas/work-item-fields";
-import {
-	getWorkAdmissionSpecification,
-	getWorkAdmissionSpecifications,
-} from "@tedix/db/queries/work-items/admission-specifications";
+import { getWorkAdmissionSpecifications } from "@tedix/db/queries/work-items/admission-specifications";
 import { implement } from "@orpc/server";
 import { workApprovalsContract } from "@tedix/api-contract/contracts/work-approvals";
 import { noteWorkItemChange } from "@tedix/db/core-store/work-change";
@@ -417,21 +414,25 @@ const listAuditProcedure = readOs.listAudit.handler(
 			limit: input.limit,
 			observedAt,
 		});
+		const specifications = await getWorkAdmissionSpecifications(context.db, {
+			orgId,
+			workItemIds: page.data.map((row) => row.workItem.id),
+		});
 		return {
-			data: await Promise.all(
-				page.data.map(async (row) => ({
+			data: page.data.map((row) => {
+				const admissionSpecification = specifications.get(row.workItem.id);
+				if (!admissionSpecification)
+					throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
+				return {
 					proposal: proposalOutput(row.proposal),
 					effectiveStatus: row.effectiveStatus,
 					canDecide: false,
 					decision:
 						row.decision.id === null ? null : decisionOutput(row.decision),
 					workItem: row.workItem,
-					admissionSpecification: await getWorkAdmissionSpecification(
-						context.db,
-						{ orgId, workItemId: row.workItem.id },
-					),
-				})),
-			),
+					admissionSpecification,
+				};
+			}),
 			nextCursor: page.nextCursor,
 			hasMore: page.hasMore,
 			observedAt,
