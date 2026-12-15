@@ -141,7 +141,7 @@ function AccountOrganizationsRoute() {
 				</div>
 			) : directoryFailed ? (
 				<LoadError
-					title="Could not load your workspaces"
+					title="Could not load your organizations"
 					error={organizations.error ?? directory.error}
 					onRetry={() => {
 						refetchOnboardingState();
@@ -151,7 +151,7 @@ function AccountOrganizationsRoute() {
 				/>
 			) : preparationError ? (
 				<LoadError
-					title="Could not prepare your workspace"
+					title="Could not prepare your organization"
 					error={preparationError}
 					onRetry={refetchOnboardingState}
 				/>
