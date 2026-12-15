@@ -1,4 +1,3 @@
-import { requireUnrestrictedModelEgress } from "../services/unrouted-model-egress";
 /**
  * McpToolTestWorkflow - Cloudflare Workflow for testing MCP tools
  *
@@ -48,6 +47,7 @@ import {
 	validateToolOutput,
 } from "../lib/test-input-generator";
 import { generateSmartTestInput } from "../lib/tool-evaluator";
+import { configuredKernelRouteModel } from "../rpc/routers/kernel/llm";
 import {
 	groupToolTestTargets,
 	splitToolTestsIntoBatches,
@@ -68,7 +68,7 @@ export interface McpToolTestWorkflowParams {
 	maxAgeHours?: number;
 	/** Timeout per tool test in ms (default: 15000) */
 	timeout?: number;
-	/** Test type: programmatic (free) or ai_eval (uses Workers AI) */
+	/** Test type: programmatic (free) or ai_eval (uses the platform organization's Providers) */
 	testType?: "programmatic" | "ai_eval";
 	/** Only test tools from healthy apps */
 	healthyAppsOnly?: boolean;
@@ -380,33 +380,38 @@ export class McpToolTestWorkflow extends WorkflowEntrypoint<
 		let testInput: Record<string, unknown>;
 		let aiPrompt: string | undefined;
 		let aiInputTokens = 0;
+		let inputModelRef: string | undefined;
 
-		if (testType === "ai_eval" && this.env.AI) {
-			// Use AI to generate smart test input
+		if (testType === "ai_eval") {
+			// The platform organization's Providers pick one fixed model in its
+			// source order, background model and hidden-model policy; the call then
+			// passes billing admission (residency on the final route, the
+			// provider's spend limit) and records its payer. A refusal keeps the
+			// deterministic input, never another route.
 			try {
 				if (!platformOrgId)
 					throw new Error(
 						"Tool model evaluation requires organization attribution",
 					);
-				await requireUnrestrictedModelEgress(
-					coreDb(this.env),
-					platformOrgId,
-					"Tool model evaluation",
-				);
-				const aiResult = await generateSmartTestInput(
-					this.env.AI as Parameters<typeof generateSmartTestInput>[0],
-					{
-						name: tool.toolName,
-						description: tool.description || undefined,
-						inputSchema: tool.inputSchema || undefined,
-					},
-					{ gatewayId: this.env.AI_GATEWAY_LLM_ID },
-				);
+				const selected = await configuredKernelRouteModel(this.env, {
+					organizationId: platformOrgId,
+					source: "evaluation",
+					runId: workflowId,
+					sessionKey: `tool-test:${workflowId}:${tool.id}`,
+				});
+				if (!selected) throw new Error("No evaluation model admitted");
+				const aiResult = await generateSmartTestInput(selected, {
+					name: tool.toolName,
+					description: tool.description || undefined,
+					inputSchema: tool.inputSchema || undefined,
+				});
 				testInput = aiResult.input;
-				aiPrompt = aiResult.prompt;
 				aiInputTokens = aiResult.tokensUsed;
+				if (aiResult.modelGenerated) {
+					aiPrompt = aiResult.prompt;
+					inputModelRef = selected.modelRef;
+				}
 			} catch {
-				// Fall back to programmatic
 				testInput = generateTestInput(tool.inputSchema);
 			}
 		} else {
@@ -525,9 +530,7 @@ export class McpToolTestWorkflow extends WorkflowEntrypoint<
 			inputUsed: testInput,
 			outputReceived,
 			outputValid: validation.valid,
-			aiModel:
-				qualityModel ??
-				(aiPrompt ? "@cf/meta/llama-3.3-70b-instruct-fp8-fast" : undefined),
+			aiModel: qualityModel ?? inputModelRef,
 			aiPromptUsed: aiPrompt,
 			aiOutputQualityScore: aiQualityScore,
 			aiTokensUsed:

@@ -22,6 +22,11 @@ vi.mock("../lib/mcp-client", () => ({ callMcpTool: evaluationMocks.call }));
 vi.mock("../lib/tool-evaluator", () => ({
 	generateSmartTestInput: evaluationMocks.generate,
 }));
+vi.mock("../rpc/routers/kernel/llm", () => ({
+	configuredKernelRouteModel: vi
+		.fn()
+		.mockResolvedValue({ model: {}, attempts: [], modelRef: "test/model" }),
+}));
 import { McpToolTestWorkflow } from "./tool-test-workflow";
 import type { KernelExecutionAttempt } from "../rpc/routers/kernel/gateway-attribution";
 
@@ -30,6 +35,7 @@ it("uses Jev by default for ai_eval and retains actual usage on rejected judgmen
 		input: { id: "o1" },
 		prompt: "generated",
 		tokensUsed: 8,
+		modelGenerated: true,
 	});
 	evaluationMocks.call.mockResolvedValue({
 		success: true,
@@ -49,7 +55,7 @@ it("uses Jev by default for ai_eval and retains actual usage on rejected judgmen
 		},
 	);
 	const workflow = Object.create(McpToolTestWorkflow.prototype);
-	workflow.env = { DB: {}, AI: {}, AI_GATEWAY_LLM_ID: "gateway" };
+	workflow.env = { DB: {} };
 	const result = await workflow.testTool(
 		{
 			id: "tool-id",

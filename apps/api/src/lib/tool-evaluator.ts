@@ -1,12 +1,13 @@
 /**
  * AI-Powered Tool Evaluator
  *
- * Uses Cloudflare Workers AI to:
- * - Generate realistic test inputs for MCP tools
- * - Evaluate tool selection accuracy (measures "tool ergonomics")
- * - Score tool description clarity
+ * Generates realistic test inputs for MCP tools on a model the caller already
+ * admitted from an organization's Providers (`admitEvaluationModel`); this
+ * module never picks a model, route or payer itself.
  */
 
+import { generateText, type LanguageModel } from "ai";
+import type { KernelExecutionAttempt } from "../rpc/routers/kernel/gateway-attribution";
 import { safeErrorMetadata, safeTextMetadata } from "./safe-log-metadata";
 
 // JSON Schema type (simplified for MCP tools)
@@ -21,111 +22,23 @@ export interface JSONSchema {
 	[key: string]: unknown;
 }
 
-// Cloudflare Workers AI binding type (compatible with CloudflareEnv.AI)
-type Ai = {
-	run(
-		model: string,
-		input: {
-			messages: Array<{ role: string; content: string }>;
-			max_tokens?: number;
-			temperature?: number;
-		},
-		requestOptions?: {
-			gateway?: { id: string; metadata?: Record<string, string> };
-		},
-	): Promise<{ response?: string } & Record<string, unknown>>;
-};
-
-export interface ToolEvaluatorAiContext {
-	gatewayId?: string;
+export interface ToolEvaluatorModel {
+	model: LanguageModel;
+	/** Execution attempts the admitted model transport records, with reported usage. */
+	attempts: readonly KernelExecutionAttempt[];
 }
 
-// Generative model for smart test-input construction; semantic scoring uses Jev.
-const AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-
-// Default timeout for AI calls (30 seconds)
+// Default timeout for the model call (30 seconds)
 const AI_TIMEOUT_MS = 30_000;
 
-// Approximate token estimation (rough: ~4 chars per token)
-function estimateTokens(text: string | undefined | null): number {
-	if (!text) return 0;
-	return Math.ceil(text.length / 4);
-}
-
-/**
- * Helper to run AI with timeout and error handling
- */
-async function runAiWithTimeout(
-	ai: Ai,
-	messages: Array<{ role: string; content: string }>,
-	maxTokens: number,
-	context?: ToolEvaluatorAiContext,
-): Promise<{ response: string | null; tokensUsed: number }> {
-	const inputTokens = estimateTokens(
-		messages.map((m) => m.content || "").join("\n"),
+function reportedTokens(attempts: readonly KernelExecutionAttempt[]): number {
+	return attempts.reduce(
+		(sum, attempt) =>
+			sum +
+			(attempt.usage?.inputTokens ?? 0) +
+			(attempt.usage?.outputTokens ?? 0),
+		0,
 	);
-
-	let timeoutId: ReturnType<typeof setTimeout> | undefined;
-	try {
-		const result = await Promise.race([
-			ai.run(
-				AI_MODEL,
-				{ messages, max_tokens: maxTokens },
-				context?.gatewayId
-					? {
-							gateway: {
-								id: context.gatewayId,
-								metadata: { surface: "tool-evaluator" },
-							},
-						}
-					: undefined,
-			),
-			new Promise<never>((_, reject) => {
-				timeoutId = setTimeout(
-					() => reject(new Error("AI timeout")),
-					AI_TIMEOUT_MS,
-				);
-			}),
-		]);
-
-		const response = result?.response ?? null;
-		const outputTokens = response ? estimateTokens(response) : 0;
-		const usage = result.usage as
-			| {
-					prompt_tokens?: number;
-					completion_tokens?: number;
-					total_tokens?: number;
-			  }
-			| undefined;
-		const reportedTotal =
-			usage?.total_tokens ??
-			(typeof usage?.prompt_tokens === "number" &&
-			typeof usage?.completion_tokens === "number"
-				? usage.prompt_tokens + usage.completion_tokens
-				: undefined);
-
-		return {
-			response,
-			tokensUsed:
-				typeof reportedTotal === "number" &&
-				Number.isFinite(reportedTotal) &&
-				reportedTotal >= 0
-					? reportedTotal
-					: inputTokens + outputTokens,
-		};
-	} catch (error) {
-		const prompt = messages.map((message) => message.content || "").join("\n");
-		console.error("[ToolEvaluator] AI call failed", {
-			model: AI_MODEL,
-			messageCount: messages.length,
-			prompt: await safeTextMetadata(prompt),
-			maxTokens,
-			error: await safeErrorMetadata(error),
-		});
-		return { response: null, tokensUsed: inputTokens };
-	} finally {
-		clearTimeout(timeoutId);
-	}
 }
 
 /**
@@ -169,24 +82,23 @@ function parseJsonResponse<T>(response: string | null): T | null {
 export interface GenerateSmartTestInputResult {
 	input: Record<string, unknown>;
 	prompt: string;
+	/** Usage the provider reported for the attempts that were sent. */
 	tokensUsed: number;
+	/** True when the admitted model produced the input, false for the deterministic fallback. */
+	modelGenerated: boolean;
 }
 
 /**
- * Generate realistic test inputs for an MCP tool using AI
- *
- * @param ai - Cloudflare Workers AI binding
- * @param tool - Tool definition with name, description, and input schema
- * @returns Generated test input, the prompt used, and token usage
+ * Generate realistic test inputs for an MCP tool with an admitted model. A
+ * failed or unparsable call returns the deterministic schema-based input.
  */
 export async function generateSmartTestInput(
-	ai: Ai,
+	selected: ToolEvaluatorModel,
 	tool: {
 		name: string;
 		description?: string;
 		inputSchema?: JSONSchema;
 	},
-	context?: ToolEvaluatorAiContext,
 ): Promise<GenerateSmartTestInputResult> {
 	const systemPrompt =
 		"Generate a realistic test input for an MCP tool. Return ONLY valid JSON that matches the schema. Use realistic values that a real user might provide. Do not include any explanation or markdown - just the JSON object.";
@@ -197,25 +109,37 @@ Schema: ${JSON.stringify(tool.inputSchema || { type: "object", properties: {} },
 
 Generate a realistic test input:`;
 
-	const { response, tokensUsed } = await runAiWithTimeout(
-		ai,
-		[
-			{ role: "system", content: systemPrompt },
-			{ role: "user", content: userPrompt },
-		],
-		500,
-		context,
-	);
+	let response: string | null = null;
+	try {
+		const result = await generateText({
+			model: selected.model,
+			instructions: systemPrompt,
+			prompt: userPrompt,
+			maxOutputTokens: 500,
+			maxRetries: 0,
+			abortSignal: AbortSignal.timeout(AI_TIMEOUT_MS),
+		});
+		response = result.text || null;
+	} catch (error) {
+		console.error("[ToolEvaluator] Model call failed", {
+			messageCount: 2,
+			prompt: await safeTextMetadata(`${systemPrompt}\n${userPrompt}`),
+			maxTokens: 500,
+			error: await safeErrorMetadata(error),
+		});
+	}
 
-	const input = parseJsonResponse<Record<string, unknown>>(response);
+	const parsed = parseJsonResponse<Record<string, unknown>>(response);
+	const modelGenerated =
+		typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
 
 	return {
-		input:
-			typeof input === "object" && input !== null && !Array.isArray(input)
-				? input
-				: generateFallbackInput(tool.inputSchema),
+		input: modelGenerated
+			? (parsed as Record<string, unknown>)
+			: generateFallbackInput(tool.inputSchema),
 		prompt: userPrompt,
-		tokensUsed,
+		tokensUsed: reportedTokens(selected.attempts),
+		modelGenerated,
 	};
 }
 
