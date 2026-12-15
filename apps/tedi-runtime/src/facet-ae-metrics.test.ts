@@ -5,6 +5,7 @@
  * emission is fail-soft (never throws into a turn).
  */
 import assert from "node:assert/strict";
+import { BillingAdmissionError } from "./billing-reservation-client";
 import { facetRunnerProbe, tediDo } from "../test/tedi-do";
 
 // --- emission is fail-soft behind an optional binding ---
@@ -190,6 +191,49 @@ for (const { resetAt, retrySucceeds, submissionId } of [
 		);
 	} finally {
 		console.warn = warn;
+	}
+}
+
+// A billing denial is a policy outcome: the turn failure logs at warn, not error.
+{
+	const logged: [string, unknown][] = [];
+	const probe = facetRunnerProbe({
+		fields: {
+			async subAgent() {
+				return {
+					completedTurnCount: () => 1,
+					async runConfiguredConversationTurn() {
+						throw new BillingAdmissionError(
+							"monthly_credit_limit_reached",
+							"Inference blocked by billing policy: monthly_credit_limit_reached",
+						);
+					},
+				};
+			},
+		},
+	});
+	const { warn, error } = console;
+	console.warn = (event: unknown) => logged.push(["warn", event]);
+	console.error = (event: unknown) => logged.push(["error", event]);
+	try {
+		const result = await probe.agent.runConversationFacetTurn({
+			...conversationInput,
+			surface: "mcp",
+		});
+		assert.ok(result.turnError);
+		assert.deepEqual(
+			logged
+				.filter(
+					([, event]) =>
+						(event as { event?: string })?.event ===
+						"tedi.facet.conversation_turn_failed",
+				)
+				.map(([level]) => level),
+			["warn"],
+		);
+	} finally {
+		console.warn = warn;
+		console.error = error;
 	}
 }
 

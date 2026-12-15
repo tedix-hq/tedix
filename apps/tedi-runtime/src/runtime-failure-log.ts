@@ -422,7 +422,8 @@ export function logTediFacetBudgetStop(
 	budgetName: FacetBudgetName | RuntimeEntitlementDenialCode,
 	origin: FacetBudgetStopOrigin,
 ): void {
-	console.error({
+	// Used-up credits are an expected policy outcome, not a runtime fault.
+	console[reason === "billing_policy_denied" ? "warn" : "error"]({
 		component: "tedi-runtime",
 		event: "tedi.facet.budget_stopped",
 		surface,

@@ -248,7 +248,8 @@ try {
 		},
 	]);
 	logTediFacetBillingBudgetStop("sse", "monthly_credit_limit_reached", origin);
-	assert.deepEqual(errors.pop(), [
+	assert.equal(errors.length, 0);
+	assert.deepEqual(warnings.pop(), [
 		{
 			component: "tedi-runtime",
 			event: "tedi.facet.budget_stopped",
@@ -261,6 +262,7 @@ try {
 	]);
 	logTediFacetBillingBudgetStop("sse", "provider_key_unavailable", origin);
 	assert.equal(errors.length, 0);
+	assert.equal(warnings.length, 0);
 	logTediRuntimeDiagnostic("tedi.runtime.turn_mirror_unavailable");
 	assert.deepEqual(JSON.parse(warnings.pop()?.[0] as string), {
 		_tr: "mirror_skipped",

@@ -56,6 +56,7 @@ import { inferenceSource } from "./inference-guardrails";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
 import { generationForSurface, type ModelPolicySurface } from "./model-policy";
 import { isDurableObjectDeploymentResetError } from "./durable-object-recovery";
+import { billingPolicyDenialCode } from "./billing-reservation-client";
 import {
 	type ConversationTurnStage,
 	logTediConversationTurnFailure,
@@ -347,7 +348,10 @@ export const facetConversationTurns = {
 			logTediConversationTurnFailure(
 				error,
 				stage,
-				isDurableObjectDeploymentResetError(error) ? "warn" : "error",
+				isDurableObjectDeploymentResetError(error) ||
+					billingPolicyDenialCode(error) !== null
+					? "warn"
+					: "error",
 			);
 			this.emitFacetTurnDatapoint({
 				surface: input.surface,
