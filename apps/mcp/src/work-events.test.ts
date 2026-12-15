@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { pollEvent } from "./work-events";
+import { eventArguments, pollEvent } from "./work-events";
 
 const ORG_A = "10000000-0000-4000-8000-00000000000a";
 const ORG_B = "10000000-0000-4000-8000-00000000000b";
@@ -215,5 +215,32 @@ describe("events/poll over the Work ledger", () => {
 				cursor: null,
 			}),
 		).rejects.toMatchObject({ code: -32024 });
+	});
+});
+
+describe("eventArguments", () => {
+	it("names the allowed values and unexpected keys", () => {
+		expect(() =>
+			eventArguments("work.interaction.responded", {
+				organization_id: ORG_A,
+				responder_type: "bot",
+			}),
+		).toThrow(
+			expect.objectContaining({
+				code: -32602,
+				message: expect.stringContaining("user, tedi, external_agent"),
+			}),
+		);
+		expect(() =>
+			eventArguments("work.item.state_changed", {
+				organization_id: ORG_A,
+				bogus_key: "x",
+			}),
+		).toThrow(
+			expect.objectContaining({
+				code: -32602,
+				message: expect.stringContaining("bogus_key"),
+			}),
+		);
 	});
 });

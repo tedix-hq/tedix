@@ -438,54 +438,75 @@ const ARGUMENT_KEYS = {
 	[SKILL_RUN_FAILED_EVENT]: ["organization_id", "tedi_id", "skill_id"],
 } as const satisfies Record<PollableEventName, readonly string[]>;
 
+type ArgumentValidator = {
+	expected: string;
+	accepts: (entry: string) => boolean;
+	lowercase: boolean;
+};
+
+const UUID_ARGUMENT: ArgumentValidator = {
+	expected: "a UUID",
+	accepts: (entry) => UUID.test(entry),
+	lowercase: true,
+};
+
+const freeText = (expected: string): ArgumentValidator => ({
+	expected,
+	accepts: () => true,
+	lowercase: false,
+});
+
+const oneOf = (...values: string[]): ArgumentValidator => ({
+	expected: `one of ${values.join(", ")}`,
+	accepts: (entry) => values.includes(entry),
+	lowercase: false,
+});
+
+/** Keys not listed here must be UUIDs. */
+const ARGUMENT_VALIDATORS: Record<string, ArgumentValidator> = {
+	responder_type: oneOf("user", "tedi", "external_agent"),
+	author_type: oneOf("user", "tedi", "external_agent", "system"),
+	kind: oneOf("question", "input", "handoff", "coordination"),
+	approver_id: freeText("an id of 1 to 128 characters"),
+	executor_id: freeText("an id of 1 to 128 characters"),
+	target_id: freeText("an id of 1 to 128 characters"),
+	agent_session_key: freeText("a key of 1 to 128 characters"),
+	conversation_id: freeText("an id of 1 to 128 characters"),
+};
+
 export function eventArguments(
 	name: PollableEventName,
 	value: unknown,
 ): Record<string, string> & { organization_id: string } {
 	const allowed: readonly string[] = ARGUMENT_KEYS[name];
-	if (
-		!isRecord(value) ||
-		Object.keys(value).some((key) => !allowed.includes(key)) ||
-		typeof value.organization_id !== "string" ||
-		!UUID.test(value.organization_id)
-	)
+	if (!isRecord(value))
 		throw InteractionEventError.invalidParams(
-			"Arguments must match the event inputSchema",
+			"Arguments must be an object matching the event inputSchema",
+		);
+	const unexpected = Object.keys(value).filter((key) => !allowed.includes(key));
+	if (unexpected.length > 0)
+		throw InteractionEventError.invalidParams(
+			`Unexpected argument${unexpected.length > 1 ? "s" : ""}: ${unexpected.join(", ")}. Allowed: ${allowed.join(", ")}`,
+		);
+	if (value.organization_id === undefined)
+		throw InteractionEventError.invalidParams(
+			"Missing organization_id: expected a UUID",
 		);
 	const result: Record<string, string> = {};
 	for (const key of allowed) {
 		const entry = value[key];
 		if (entry === undefined) continue;
+		const validator = ARGUMENT_VALIDATORS[key] ?? UUID_ARGUMENT;
 		if (
 			typeof entry !== "string" ||
 			entry.length === 0 ||
 			entry.length > 128 ||
-			(key === "responder_type"
-				? !["user", "tedi", "external_agent"].includes(entry)
-				: key === "author_type"
-					? !["user", "tedi", "external_agent", "system"].includes(entry)
-					: key === "kind"
-						? !["question", "input", "handoff", "coordination"].includes(entry)
-						: key !== "approver_id" &&
-							key !== "executor_id" &&
-							key !== "target_id" &&
-							key !== "agent_session_key" &&
-							key !== "conversation_id" &&
-							!UUID.test(entry))
+			!validator.accepts(entry)
 		)
-			throw InteractionEventError.invalidParams(`Invalid ${key}`);
-		result[key] = [
-			"approver_id",
-			"executor_id",
-			"target_id",
-			"author_type",
-			"responder_type",
-			"kind",
-			"agent_session_key",
-			"conversation_id",
-		].includes(key)
-			? entry
-			: entry.toLowerCase();
+			throw InteractionEventError.invalidParams(
+				`Invalid ${key}: expected ${validator.expected}`,
+			);
+		result[key] = validator.lowercase ? entry.toLowerCase() : entry;
 	}
 	return result as Record<string, string> & { organization_id: string };
 }
