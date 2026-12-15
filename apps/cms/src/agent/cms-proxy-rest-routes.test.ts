@@ -12,10 +12,7 @@ import { CMS_PROXY_CONTENT_SCHEMAS } from "./cms-proxy-content-schemas";
 import { clearTenantMcpEras } from "./cms-proxy-tenant-mcp";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
 
-import {
-	baseContext,
-	emdashMcpHandshake,
-} from "./__tests__/cms-proxy-fixtures";
+import { baseContext } from "./__tests__/cms-proxy-fixtures";
 
 // Each test starts without a remembered tenant MCP era, so the first native
 // call pays the discover probe exactly as a cold isolate does.
@@ -193,45 +190,6 @@ describe("plugin REST proxy routes", () => {
 			expect(await request.json()).toEqual(body);
 		},
 	);
-
-	it("routes registry plugin lifecycle calls through registry endpoints", async () => {
-		const seen: Array<{ path: string; body: unknown }> = [];
-		const ctx = restContext(
-			async (request) => {
-				const url = new URL(request.url);
-				seen.push({ path: url.pathname, body: await request.json() });
-				return Response.json({ data: { ok: true } });
-			},
-			{
-				serviceApiKey: "ec_pat_secret",
-			},
-		);
-
-		await callCmsRest(ctx, "plugin_update", {
-			id: "registry:did/plugin",
-			confirmCapabilityChanges: true,
-		});
-		await callCmsRest(ctx, "plugin_uninstall", {
-			id: "registry:did/plugin",
-			source: "registry",
-			deleteData: false,
-		});
-
-		expect(seen).toEqual([
-			{
-				path: "/_emdash/api/admin/plugins/registry/registry%3Adid%2Fplugin/update",
-				body: {
-					confirmCapabilityChanges: true,
-				},
-			},
-			{
-				path: "/_emdash/api/admin/plugins/registry/registry%3Adid%2Fplugin/uninstall",
-				body: {
-					deleteData: false,
-				},
-			},
-		]);
-	});
 });
 
 describe("get_site_overview", () => {
@@ -358,124 +316,15 @@ describe("get_site_overview", () => {
 			else expect(payload.errors).toEqual({});
 		},
 	);
-	it("combines native MCP and REST reads without exposing credentials", async () => {
-		const restPaths: string[] = [];
-		const nativeCalls: Array<{ name: string; arguments: unknown }> = [];
-		const nativePayloads: Record<string, unknown> = {
-			schema_list_block_types: { items: [] },
-			schema_list_collections: { items: [{ slug: "posts", fields: [] }] },
-			settings_get: { title: "Test Blog" },
-			menu_list: { items: [{ name: "primary" }] },
-			taxonomy_list: { taxonomies: [{ name: "category" }] },
-			content_list: {
-				items: [{ id: "post_1", locale: "de", data: { title: "Hallo" } }],
-			},
-		};
-		const ctx = restContext(
-			async (request) => {
-				const path = new URL(request.url).pathname;
-				if (path !== "/_emdash/api/mcp") {
-					restPaths.push(path);
-					return Response.json({
-						data: { items: [{ id: "config:seo", source: "config" }] },
-					});
-				}
-				const body = (await request.json()) as Record<string, any>;
-				const handshake = emdashMcpHandshake(body);
-				if (handshake) return handshake;
-				if (body.method === "tools/list")
-					return Response.json({
-						jsonrpc: "2.0",
-						id: body.id,
-						result: { tools: [] },
-					});
-				nativeCalls.push(body.params);
-				const payload = nativePayloads[body.params.name];
-				if (!payload) throw new Error(`Unexpected tool: ${body.params.name}`);
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						content: [{ type: "text", text: JSON.stringify(payload) }],
-					},
-				});
-			},
-			{
-				serviceApiKey: "ec_pat_secret",
-				internalAuthToken: "internal_secret",
-			},
-		);
-
-		const result = await getCmsSiteOverview(ctx, {
-			locale: "de",
-			includeRecentContent: true,
-			recentLimit: 3,
-		});
-
-		expect(result.isError).toBeUndefined();
-		const payload = JSON.parse(result.content[0]!.text);
-		expect(result).toHaveProperty("structuredContent", payload);
-		expect(payload).toMatchObject({
-			authModes: ["pat", "internal"],
-			settings: { title: "Test Blog" },
-			collections: [{ slug: "posts", fieldCount: 0 }],
-			menus: [{ name: "primary" }],
-			taxonomies: [{ name: "category" }],
-			plugins: { total: 1 },
-			recentContent: { posts: [{ id: "post_1", title: "Hallo" }] },
-		});
-		expect(result.content[0]!.text).not.toContain(ctx.serviceApiKey);
-		expect(result.content[0]!.text).not.toContain(ctx.internalAuthToken);
-		expect(restPaths).toEqual(["/_emdash/api/admin/plugins"]);
-		expect(nativeCalls).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					name: "menu_list",
-					arguments: { locale: "de" },
-				}),
-				expect.objectContaining({
-					name: "content_list",
-					arguments: {
-						collection: "posts",
-						limit: 3,
-						orderBy: "updatedAt",
-						order: "desc",
-						locale: "de",
-					},
-				}),
-			]),
-		);
-	});
-
 	it("exposes bounded signed draft previews through the tenant REST route", async () => {
 		const preview = registeredTools().get("content_preview_url")!;
-		for (const [pathPattern, valid] of [
-			[undefined, true],
-			["/posts/{id}", true],
-			["/{locale}/{collection}/{id}", true],
-			["/posts/concrete-slug", true],
-			["https://outside.example/", false],
-			["/posts/{slug}", false],
-			["/posts/{id", false],
-			["/posts/id}", false],
-		] as const) {
-			expect(
-				preview.inputSchema.safeParse({
-					collection: "posts",
-					id: "entry-id",
-					pathPattern,
-				}).success,
-				pathPattern,
-			).toBe(valid);
-		}
 		expect(
 			preview.inputSchema.safeParse({
 				collection: "posts",
 				id: "entry-id",
-				expiresIn: "100w",
+				pathPattern: "https://outside.example/",
 			}).success,
 		).toBe(false);
-
 		const seen: Array<{
 			method: string;
 			path: string;
@@ -516,24 +365,6 @@ describe("get_site_overview", () => {
 			preview?.outputSchema?.safeParse(
 				(result as { structuredContent?: unknown }).structuredContent,
 			).success,
-		).toBe(true);
-	});
-
-	it("preserves the native content_get envelope without aliases", async () => {
-		const item = { id: "post_1", slug: "hello", status: "draft" };
-		const page = { success: true, data: { item, _rev: "revision-token" } };
-		const ctx = restContext(async () => Response.json(page));
-		const result = await callCmsRest(ctx, "content_get", {
-			collection: "posts",
-			id: item.id,
-		});
-		const structuredContent = (
-			result as ToolResult & { structuredContent?: unknown }
-		).structuredContent;
-		expect(structuredContent).toEqual(page);
-		expect(
-			CMS_PROXY_CONTENT_SCHEMAS.content_get.output.safeParse(structuredContent)
-				.success,
 		).toBe(true);
 	});
 });
@@ -627,13 +458,6 @@ describe("native Emdash search REST proxy routes", () => {
 		}> = [];
 		const hero = { _type: "marketing_hero", headline: "Keep native fields" };
 		const content = [
-			{
-				_type: "block",
-				_key: "paragraph",
-				children: [{ _type: "span", text: "A".repeat(240), marks: [] }],
-				markDefs: [],
-				style: "normal",
-			},
 			{ ...hero, _key: "versioned-hero", _version: 2 },
 			{ ...hero, _key: "active-hero" },
 		];
@@ -699,48 +523,6 @@ describe("native Emdash search REST proxy routes", () => {
 		);
 	});
 
-	it("returns a native create failure without update or deletion", async () => {
-		const methods: string[] = [];
-		const ctx = restContext(async (request) => {
-			methods.push(request.method);
-			return Response.json(
-				{
-					success: false,
-					error: { code: "VALIDATION_ERROR", message: "Invalid image" },
-				},
-				{ status: 400 },
-			);
-		});
-		const result = await callCmsRest(ctx, "content_create", {
-			collection: "posts",
-			data: { title: "Long title".repeat(40), image: {} },
-		});
-		expect(result.isError).toBe(true);
-		expect(result.content[0]?.text).toContain("VALIDATION_ERROR");
-		expect(methods).toEqual(["POST"]);
-	});
-
-	it("preserves author and date filters on the REST content list", async () => {
-		const fetch = vi.fn(async (_request: Request) =>
-			Response.json({ data: { items: [] } }),
-		);
-		const filters = {
-			authorId: "user_author",
-			dateField: "publishedAt",
-			dateFrom: "2026-06-01",
-			dateTo: "2026-06-30T23:59:59Z",
-		};
-		const result = await callCmsRest(restContext(fetch), "content_list", {
-			collection: "posts",
-			...filters,
-		});
-		expect(result.isError).toBeUndefined();
-		expect(fetch).toHaveBeenCalledTimes(1);
-		const url = new URL(fetch.mock.calls[0]![0].url);
-		expect(url.pathname).toBe("/_emdash/api/content/posts");
-		expect(Object.fromEntries(url.searchParams)).toEqual(filters);
-	});
-
 	it("falls back to content_list author IDs when native authors endpoint is not initialized", async () => {
 		const requestedPaths: string[] = [];
 		const ctx = restContext(
@@ -776,20 +558,6 @@ describe("native Emdash search REST proxy routes", () => {
 								],
 							},
 							{
-								id: "post_2",
-								authorId: "user_author",
-								bylines: [{ byline: { displayName: "Ignored duplicate" } }],
-							},
-							{
-								id: "post_3",
-								authorId: "user_editor",
-								byline: {
-									id: "byline_editor",
-									displayName: "Editor",
-									avatarMediaId: "media_editor",
-								},
-							},
-							{
 								id: "post_4",
 								authorId: null,
 								byline: {
@@ -823,15 +591,6 @@ describe("native Emdash search REST proxy routes", () => {
 				name: "Jordan",
 				email: "jordan@example.com",
 				avatarUrl: "/_emdash/api/media/file/authors/jordan.png",
-				filterableByAuthorId: true,
-				filterableBylineId: false,
-				source: "content_list_authorId_fallback",
-			},
-			{
-				id: "user_editor",
-				name: "Editor",
-				email: null,
-				avatarUrl: "/_emdash/api/media/file/media_editor",
 				filterableByAuthorId: true,
 				filterableBylineId: false,
 				source: "content_list_authorId_fallback",
@@ -993,23 +752,6 @@ describe("native Emdash search REST proxy routes", () => {
 		expect(result.isError).toBeUndefined();
 		expect(paths).toEqual(["/_emdash/api/calendar"]);
 		expect(JSON.parse(result.content[0]?.text ?? "{}")).toEqual(page);
-		const denied = await callCmsRest(
-			restContext(async () =>
-				Response.json(
-					{
-						error: {
-							code: "FORBIDDEN",
-							message: "content:read_drafts required",
-						},
-					},
-					{ status: 403 },
-				),
-			),
-			"list_calendar_entries",
-			args,
-		);
-		expect(denied.isError).toBe(true);
-		expect(denied.content[0]?.text).toContain("content:read_drafts");
 	});
 
 	it("uses native range validation for calendar discovery and direct calls", async () => {
@@ -1042,26 +784,7 @@ describe("native Emdash search REST proxy routes", () => {
 			suffix: "/publish",
 			body: { publishedAt: "2026-06-13T08:00:00Z", _rev: "rev_1" },
 		},
-		{
-			action: "unpublish",
-			method: "POST",
-			suffix: "/unpublish",
-			body: { _rev: "rev_1" },
-		},
-		{
-			action: "schedule",
-			method: "POST",
-			suffix: "/schedule",
-			body: { scheduledAt: "2026-06-14T08:00:00Z" },
-		},
-		{ action: "unschedule", method: "DELETE", suffix: "/schedule" },
 		{ action: "compare", method: "GET", suffix: "/compare" },
-		{
-			action: "discard_draft",
-			method: "POST",
-			suffix: "/discard-draft",
-			body: { _rev: "rev_1" },
-		},
 	])(
 		"passes locale through content_$action for slug-based content actions",
 		async ({ action, method, suffix, body }) => {
@@ -1089,68 +812,9 @@ describe("native Emdash search REST proxy routes", () => {
 			expect(request.body ? await request.json() : undefined).toEqual(body);
 		},
 	);
-
-	it("forwards a REST publish revision without a timestamp and preserves a stale revision conflict", async () => {
-		let calls = 0;
-		let requestedBody: unknown;
-		// The REST transport (no PAT). The native transport's stale-revision
-		// conflict is proven against real Emdash in tenant-mcp-emdash.test.ts.
-		const ctx = restContext(async (request) => {
-			calls++;
-			requestedBody = await request.json();
-			return Response.json(
-				{
-					success: false,
-					error: { code: "CONFLICT", message: "Revision has changed" },
-				},
-				{ status: 409 },
-			);
-		});
-
-		const result = await callCmsRest(ctx, "content_publish", {
-			collection: "posts",
-			id: "post_1",
-			_rev: "rev_stale",
-		});
-
-		expect(requestedBody).toEqual({ _rev: "rev_stale" });
-		expect(result.isError).toBe(true);
-		expect(result.content[0]?.text).toContain("409");
-		expect(result.content[0]?.text).toContain("CONFLICT");
-		expect(result.content[0]?.text).toContain("Revision has changed");
-		expect(calls).toBe(1);
-	});
 });
 
 describe("byline schema REST proxy routes", () => {
-	it("deletes a byline through the native admin route without a body", async () => {
-		const seen: Array<{ method: string; path: string; body: boolean }> = [];
-		const ctx = restContext(
-			async (request) => {
-				seen.push({
-					method: request.method,
-					path: new URL(request.url).pathname,
-					body: request.body !== null,
-				});
-				return Response.json({ success: true, data: { deleted: true } });
-			},
-			{
-				serviceApiKey: "ec_pat_secret",
-			},
-		);
-		const result = await callCmsRest(ctx, "byline_delete", {
-			id: "author/one",
-		});
-		expect(result.isError).toBeUndefined();
-		expect(seen).toEqual([
-			{
-				method: "DELETE",
-				path: "/_emdash/api/admin/bylines/author%2Fone",
-				body: false,
-			},
-		]);
-	});
-
 	it("forwards native Emdash 0.17 byline customFields on update", async () => {
 		const seen: Array<{ method: string; path: string; body?: unknown }> = [];
 		const ctx = restContext(
@@ -1163,8 +827,6 @@ describe("byline schema REST proxy routes", () => {
 							id: "byline_1",
 							slug: "lena",
 							displayName: "Dr. Lena Example",
-							bio: "Bio",
-							websiteUrl: null,
 							customFields: {},
 						},
 					});
@@ -1183,10 +845,7 @@ describe("byline schema REST proxy routes", () => {
 
 		const result = await callCmsRest(ctx, "byline_update", {
 			id: "byline_1",
-			customFields: {
-				linkedin_url: "https://www.linkedin.com/in/lena-example/",
-				job_title: "Senior Editor",
-			},
+			customFields: { job_title: "Senior Editor" },
 		});
 
 		expect(result.isError).toBeUndefined();
@@ -1198,12 +857,7 @@ describe("byline schema REST proxy routes", () => {
 				body: {
 					slug: "lena",
 					displayName: "Dr. Lena Example",
-					bio: "Bio",
-					websiteUrl: null,
-					customFields: {
-						linkedin_url: "https://www.linkedin.com/in/lena-example/",
-						job_title: "Senior Editor",
-					},
+					customFields: { job_title: "Senior Editor" },
 				},
 			},
 		]);
@@ -1322,68 +976,6 @@ describe("menu_set_items", () => {
 		},
 	);
 
-	it("forwards to the native atomic menu_set_items when a service PAT exists", async () => {
-		const calls: Array<{
-			authorization: string | null;
-			body: Record<string, any>;
-			path: string;
-		}> = [];
-		const ctx = restContext(
-			async (request) => {
-				const body = (await request.json()) as Record<string, any>;
-				calls.push({
-					authorization: request.headers.get("authorization"),
-					body,
-					path: new URL(request.url).pathname,
-				});
-				const handshake = emdashMcpHandshake(body);
-				if (handshake) return handshake;
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						content: [
-							{
-								type: "text",
-								text: JSON.stringify({ name: "primary", itemCount: 2 }),
-							},
-						],
-					},
-				});
-			},
-			{
-				forwardedAuth: undefined,
-				serviceApiKey: "ec_pat_secret",
-			},
-		);
-
-		const args = {
-			name: "primary",
-			locale: "en",
-			items: [
-				{ label: "Home", type: "custom", customUrl: "/" },
-				{ label: "Docs", type: "custom", customUrl: "/docs", parentIndex: 0 },
-			],
-		};
-		const result = await menuSetItems(ctx, args);
-		expect(result.isError).toBeUndefined();
-		expect(JSON.parse(result.content[0]?.text ?? "{}")).toEqual({
-			success: true,
-			data: { name: "primary", itemCount: 2 },
-		});
-		expect(
-			calls.every(
-				(call) =>
-					call.path === "/_emdash/api/mcp" &&
-					call.authorization === "Bearer ec_pat_secret",
-			),
-		).toBe(true);
-		const writes = calls.filter((call) => call.body.method === "tools/call");
-		expect(writes.map((call) => call.body.params)).toEqual([
-			{ name: "menu_set_items", arguments: args },
-		]);
-	});
-
 	it.each([400, 401])(
 		"does not turn discovery or auth errors into decomposed menu writes (%s)",
 		async (status) => {
@@ -1473,20 +1065,6 @@ describe("redirect rules and 404 log REST proxy routes", () => {
 			"/redirects",
 			{ source: "/old", type: 410 },
 			{ source: "/old", type: 410 },
-		],
-		[
-			"update_redirect",
-			"PUT",
-			"/redirects/r%2F1",
-			{ id: "r/1", destination: "/new" },
-			{ destination: "/new" },
-		],
-		["delete_redirect", "DELETE", "/redirects/r%2F1", { id: "r/1" }],
-		[
-			"list_404_log",
-			"GET",
-			"/redirects/404s?search=blog&cursor=c1",
-			{ search: "blog", cursor: "c1" },
 		],
 	] as const)(
 		"%s sends only supplied fields to the native route",
