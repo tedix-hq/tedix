@@ -40,6 +40,32 @@ try {
 		},
 	]);
 
+	logTediRuntimeFailure(
+		"tedi.runtime.agent_error",
+		new TypeError(privateText, {
+			cause: new Error(`timed out: ${privateText}`),
+		}),
+	);
+	assert.deepEqual(warnings.pop(), [
+		{
+			component: "tedi-runtime",
+			event: "tedi.runtime.agent_error",
+			errorName: "TypeError",
+			messageClass: ["timed out"],
+			exception: { type: "TypeError", cause: { type: "Error" } },
+		},
+	]);
+	logTediRuntimeFailure("tedi.runtime.agent_error", failure);
+	assert.deepEqual(warnings.pop(), [
+		{
+			component: "tedi-runtime",
+			event: "tedi.runtime.agent_error",
+			errorName: "UnknownThrown",
+			messageClass: ["unclassified"],
+			exception: { type: "UnknownThrown", cause: { type: "TypeError" } },
+		},
+	]);
+
 	logTediConversationTurnFailure(
 		new Error(`${privateText}: context_length_exceeded`, {
 			cause: new Error(`no such column: ${privateText}`),

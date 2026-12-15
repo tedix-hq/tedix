@@ -157,8 +157,9 @@ export function runtimeFailureClasses(error: unknown): {
 	const texts: string[] = [];
 	const names: string[] = [];
 	let current: unknown = error;
-	for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+	for (let depth = 0; depth < 4; depth++) {
 		try {
+			if (!(current instanceof Error)) break;
 			texts.push(String(current.message));
 			if (SAFE_FAILURE_NAMES.has(current.name)) names.push(current.name);
 			current = current.cause;
@@ -196,13 +197,20 @@ export function logTediRuntimeFailure(
 ): void {
 	const retryable =
 		event === "tedi.runtime.websocket_error" ? retryableFlag(error) : undefined;
+	const classes = runtimeFailureClasses(error);
 	return console[level]({
 		component: "tedi-runtime",
 		event,
 		...details,
 		...(retryable !== undefined ? { retryable } : {}),
 		exception: exceptionTopology(error),
-		...runtimeFailureClasses(error),
+		...classes,
+		...(event === "tedi.runtime.agent_error"
+			? {
+					errorName: failureName(error),
+					messageClass: classes.messageClass ?? ["unclassified"],
+				}
+			: {}),
 	});
 }
 
