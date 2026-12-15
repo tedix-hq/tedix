@@ -321,7 +321,11 @@ function AdminOrganizationBody({
 				</Suspense>
 
 				<Suspense fallback={<LoadingArea className="h-24" />}>
-					<OrganizationSignInsSection organizationId={organization.id} />
+					<OrganizationSignInsSection
+						organizationId={organization.id}
+						organizationName={organization.name}
+						descopeTenantId={organization.descopeTenantId}
+					/>
 				</Suspense>
 			</div>
 

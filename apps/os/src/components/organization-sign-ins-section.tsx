@@ -26,6 +26,7 @@ import {
 import { CopyableId } from "@/components/kumo/page-shell";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
+import { allMyOrganizationsQueryOptions } from "@/account/query-options";
 import { osApi } from "@/lib/api";
 import { organizationSignInsQueryOptions } from "@/lib/query-options/admin";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -67,12 +68,38 @@ function signInDetails(row: OrganizationMcpSignIn) {
 	].join(" · ");
 }
 
+function organizationList(
+	tenantIds: readonly string[],
+	names: Record<string, string>,
+) {
+	if (tenantIds.length === 0) return "None";
+	const named = tenantIds.flatMap((id) => (names[id] ? [names[id]] : []));
+	const unnamed = tenantIds.length - named.length;
+	if (unnamed > 0)
+		named.push(
+			unnamed === 1 ? "1 other organization" : `${unnamed} other organizations`,
+		);
+	return named.join(", ");
+}
+
 export function OrganizationSignInsSection({
 	organizationId,
+	organizationName,
+	descopeTenantId,
 }: {
 	organizationId: string;
+	organizationName?: string;
+	descopeTenantId?: string | null;
 }) {
 	const queryClient = useQueryClient();
+	const myOrganizations = useQuery(allMyOrganizationsQueryOptions());
+	const organizationNames: Record<string, string> = Object.fromEntries(
+		(myOrganizations.data?.data ?? []).flatMap((org) =>
+			org.descopeTenantId ? [[org.descopeTenantId, org.organizationName]] : [],
+		),
+	);
+	if (descopeTenantId && organizationName)
+		organizationNames[descopeTenantId] = organizationName;
 	const [error, setError] = useState<string | null>(null);
 	const signIns = useQuery(organizationSignInsQueryOptions(organizationId));
 	const revoke = useMutation({
@@ -173,7 +200,10 @@ export function OrganizationSignInsSection({
 												) : null}
 												<span className="block">
 													Organizations:{" "}
-													{row.selectedTenantIds.join(", ") || "None"}
+													{organizationList(
+														row.selectedTenantIds,
+														organizationNames,
+													)}
 												</span>
 											</>
 										}
