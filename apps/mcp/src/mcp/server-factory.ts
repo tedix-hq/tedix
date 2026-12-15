@@ -120,7 +120,10 @@ export interface CachedAppData {
 	defaultCallableTedis?: ServerContext["defaultCallableTedis"];
 }
 
-const appContextCache = new Map<string, CachedAppData>();
+const appContextCache = new Map<
+	string,
+	{ data: CachedAppData; source?: AppContextPreload }
+>();
 const appContextInFlight = new Map<string, Promise<CachedAppData>>();
 const CACHE_TTL_MS = 60_000;
 const MAX_APP_CONTEXT_CACHE_ENTRIES = 500;
@@ -227,11 +230,14 @@ function buildCachedAppData(
 	};
 }
 
-function cacheAppContext(entry: CachedAppData): CachedAppData {
+function cacheAppContext(
+	entry: CachedAppData,
+	source?: AppContextPreload,
+): CachedAppData {
 	setBoundedCacheEntry(
 		appContextCache,
 		entry.app.id,
-		entry,
+		{ data: entry, source },
 		MAX_APP_CONTEXT_CACHE_ENTRIES,
 	);
 	return entry;
@@ -275,11 +281,20 @@ export async function getAppContext(
 	preload?: AppContextPreload,
 ): Promise<CachedAppData> {
 	const cached = appContextCache.get(appId);
-	if (cached && cached.expiresAt > Date.now()) return cached;
-
-	if (preload?.app.id === appId) {
+	const source = preload?.app.id === appId ? preload : undefined;
+	// Routing supplies the current app snapshot. A cached projection for the
+	// same app ID may have been built from an earlier version of its tools.
+	if (
+		cached &&
+		cached.data.expiresAt > Date.now() &&
+		(!source || cached.source === source)
+	) {
+		return cached.data;
+	}
+	if (source) {
 		return cacheAppContext(
-			buildCachedAppData(preload, Date.now() + CACHE_TTL_MS),
+			buildCachedAppData(source, Date.now() + CACHE_TTL_MS),
+			source,
 		);
 	}
 

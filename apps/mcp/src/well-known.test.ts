@@ -16,6 +16,7 @@ const { getApiClient, getBySlugWithTools, listByApp } = vi.hoisted(() => {
 });
 
 vi.mock("./lib/api-client", () => ({ getApiClient }));
+import { purgeAppResolutionCacheKeys } from "./resolution";
 import { handleWellKnown } from "./well-known";
 
 function createEnv() {
@@ -32,6 +33,9 @@ function createEnv() {
 }
 
 const HOST = "acme.mcp.tedix.tech";
+beforeEach(() =>
+	purgeAppResolutionCacheKeys(createEnv(), ["mcp-subdomain:acme"]),
+);
 const oauthUrl = new URL(
 	"https://acme.mcp.tedix.tech/.well-known/oauth-protected-resource/mcp",
 );
@@ -179,6 +183,7 @@ describe("OAuth metadata scope advertisement", () => {
 
 		const res = await handleWellKnown(oauthUrl, HOST, createEnv());
 		expect(res?.status).toBe(200);
+		expect(getBySlugWithTools).toHaveBeenCalledOnce();
 		const body = (await res?.json()) as { scopes_supported: string[] };
 
 		expect(body.scopes_supported).toEqual([

@@ -166,6 +166,7 @@ export async function handlePublicRoutes(
 	url: URL,
 	hostname: string,
 	env: CloudflareEnv,
+	ctx: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response | undefined> {
 	const baseMcpOrigin = env.MCP_URL;
 
@@ -240,7 +241,7 @@ export async function handlePublicRoutes(
 		url.pathname === "/favicon.ico" &&
 		(request.method === "GET" || request.method === "HEAD")
 	) {
-		return handleFavicon(hostname, env);
+		return handleFavicon(hostname, env, ctx);
 	}
 
 	// authz: public — the MCP Server Card is a static, credential-free
@@ -249,13 +250,13 @@ export async function handlePublicRoutes(
 		url.pathname === "/mcp/server-card" &&
 		(request.method === "GET" || request.method === "HEAD")
 	) {
-		return handleServerCard(hostname, env);
+		return handleServerCard(hostname, env, ctx);
 	}
 
 	// Step 1: Handle .well-known routes
 	// authz: public — OAuth/MCP discovery documents are spec-mandated unauthenticated.
 	if (url.pathname.startsWith("/.well-known/")) {
-		const wellKnownResponse = await handleWellKnown(url, hostname, env);
+		const wellKnownResponse = await handleWellKnown(url, hostname, env, ctx);
 		if (wellKnownResponse) {
 			return wellKnownResponse;
 		}

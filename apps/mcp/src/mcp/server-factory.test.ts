@@ -46,6 +46,7 @@ import {
 	buildServerContext,
 	type CachedAppData,
 	extractCallerIdentity,
+	getAppContext,
 } from "./server-factory";
 import { __resetSkillSnapshotCache } from "./skill-snapshot-cache";
 
@@ -128,6 +129,22 @@ function createExecutionContext(): ExecutionContext {
 		passThroughOnException: vi.fn(),
 	} as unknown as ExecutionContext;
 }
+
+it("rebuilds the projected tool catalog when routing provides a new app snapshot", async () => {
+	const app = { id: "app-versioned", slug: "versioned", name: "Versioned" };
+	const first = { app, tools: [] };
+	const next = { app: { ...app, description: "Updated" }, tools: [] };
+	const env = {} as CloudflareEnv;
+
+	const before = await getAppContext(app.id, app.slug, env, first);
+	await expect(getAppContext(app.id, app.slug, env, first)).resolves.toBe(
+		before,
+	);
+	const after = await getAppContext(app.id, app.slug, env, next);
+	expect(after.app.description).toBe(next.app.description);
+	expect(after.tools).toBe(next.tools);
+	await expect(getAppContext(app.id, app.slug, env, next)).resolves.toBe(after);
+});
 
 describe("extractCallerIdentity — trusted workflow provenance", () => {
 	it("ignores workflow trust headers on non-service identities", () => {

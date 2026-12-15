@@ -139,6 +139,7 @@ const worker = {
 			url,
 			hostname,
 			env,
+			ctx,
 		);
 		if (publicResponse) return publicResponse;
 

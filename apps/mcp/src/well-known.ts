@@ -27,7 +27,7 @@ import {
 	renderSkillMarkdown,
 	type SkillDocumentEntry,
 } from "./mcp/skill-document";
-import type { AppData } from "./resolution";
+import { resolveAppBySlug, type AppData, type ResolvedApp } from "./resolution";
 import { mcpPlatformHosts } from "./platform-hosts";
 import {
 	isRetryableUpstreamError,
@@ -43,9 +43,11 @@ export async function lookupAppByHostname(
 	hostnameInfo: HostnameInfo,
 	hostname: string,
 	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<{
 	app: AppData | null;
 	challengeToken: string | null;
+	resolved?: ResolvedApp | null;
 	/** True when the lookup failed because apps/api was transiently unavailable
 	 * (vs. a genuine not-found). Lets callers return 503 instead of 404. */
 	upstreamUnavailable?: boolean;
@@ -71,48 +73,21 @@ export async function lookupAppByHostname(
 					challengeToken: null,
 				};
 			}
-			if (env.DEFAULT_APP_SLUG) {
-				const slugResult = await client.apps.getBySlugWithTools({
-					slug: env.DEFAULT_APP_SLUG,
-				});
-				if (slugResult.app) {
-					return {
-						app: {
-							id: slugResult.app.id,
-							name: slugResult.app.name,
-							slug: slugResult.app.slug,
-							domain: slugResult.app.primaryDomain,
-							organizationId: slugResult.app.organizationId,
-							visibility: slugResult.app.visibility,
-							logoUrl: slugResult.app.logoUrl,
-							openaiChallengeToken: slugResult.app.openaiChallengeToken,
-						},
-						challengeToken: slugResult.app.openaiChallengeToken ?? null,
-					};
-				}
-			}
-			return { app: null, challengeToken: null };
 		}
 
-		if (hostnameInfo.type === "subdomain" && hostnameInfo.appSlug) {
-			const result = await client.apps.getBySlugWithTools({
-				slug: hostnameInfo.appSlug,
-			});
-			if (result.app) {
-				return {
-					app: {
-						id: result.app.id,
-						name: result.app.name,
-						slug: result.app.slug,
-						domain: result.app.primaryDomain,
-						organizationId: result.app.organizationId,
-						visibility: result.app.visibility,
-						logoUrl: result.app.logoUrl,
-						openaiChallengeToken: result.app.openaiChallengeToken,
-					},
-					challengeToken: result.app.openaiChallengeToken ?? null,
-				};
-			}
+		const slug =
+			hostnameInfo.type === "base_domain"
+				? env.DEFAULT_APP_SLUG
+				: hostnameInfo.type === "subdomain"
+					? hostnameInfo.appSlug
+					: undefined;
+		if (slug) {
+			const resolved = await resolveAppBySlug(slug, env, ctx);
+			return {
+				app: resolved?.app ?? null,
+				challengeToken: resolved?.app.openaiChallengeToken ?? null,
+				resolved,
+			};
 		}
 
 		if (hostnameInfo.type === "custom" && hostnameInfo.customDomain) {
@@ -120,9 +95,14 @@ export async function lookupAppByHostname(
 				domain: hostnameInfo.customDomain,
 			});
 			if (domainResult.app) {
-				const slugResult = await client.apps.getBySlugWithTools({
-					slug: domainResult.app.slug,
-				});
+				const slugResult = await resolveAppBySlug(
+					domainResult.app.slug,
+					env,
+					ctx,
+				);
+				if (slugResult && slugResult.app.id !== domainResult.app.id) {
+					return { app: null, challengeToken: null };
+				}
 				return {
 					app: {
 						id: domainResult.app.id,
@@ -131,10 +111,11 @@ export async function lookupAppByHostname(
 						domain: domainResult.app.domain,
 						organizationId: domainResult.app.organizationId,
 						visibility: domainResult.app.visibility,
-						logoUrl: slugResult.app?.logoUrl ?? null,
-						openaiChallengeToken: slugResult.app?.openaiChallengeToken,
+						logoUrl: slugResult?.app.logoUrl ?? null,
+						openaiChallengeToken: slugResult?.app.openaiChallengeToken,
 					},
-					challengeToken: slugResult.app?.openaiChallengeToken ?? null,
+					challengeToken: slugResult?.app.openaiChallengeToken ?? null,
+					resolved: slugResult,
 				};
 			}
 		}
@@ -163,15 +144,16 @@ export async function handleWellKnown(
 	url: URL,
 	hostname: string,
 	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response | null> {
 	const path = url.pathname;
 
 	if (path === "/.well-known/openai-apps-challenge") {
-		return handleOpenAIChallenge(hostname, env);
+		return handleOpenAIChallenge(hostname, env, ctx);
 	}
 
 	if (path === "/.well-known/agent-skills/index.json") {
-		return handlePublicSkillIndex(hostname, env);
+		return handlePublicSkillIndex(hostname, env, undefined, ctx);
 	}
 	const skillPath = path.match(
 		/^\/\.well-known\/agent-skills\/([^/]+)\/SKILL\.md$/,
@@ -182,6 +164,7 @@ export async function handleWellKnown(
 				hostname,
 				env,
 				decodeURIComponent(skillPath[1]!),
+				ctx,
 			);
 		} catch (error) {
 			if (!(error instanceof URIError)) throw error;
@@ -192,7 +175,7 @@ export async function handleWellKnown(
 	// RFC 9728: clients derive the metadata URL by inserting /.well-known/oauth-protected-resource
 	// between the host and the resource path. For /mcp this becomes /.well-known/oauth-protected-resource/mcp.
 	if (isProtectedResourcePath(path)) {
-		return handleOAuthMetadata(hostname, env);
+		return handleOAuthMetadata(hostname, env, ctx);
 	}
 
 	return null;
@@ -211,9 +194,10 @@ const REGISTRY_NAME = /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/;
 export async function handleServerCard(
 	hostname: string,
 	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response> {
 	const { app, mcpConfig, description, upstreamUnavailable } =
-		await resolveAppMcpConfig(hostname, env);
+		await resolveAppMcpConfig(hostname, env, ctx);
 	if (upstreamUnavailable) return upstreamUnavailableResponse();
 	const name = mcpConfig?.registryName;
 	if (!app || typeof name !== "string" || !REGISTRY_NAME.test(name)) {
@@ -280,9 +264,10 @@ export async function handlePublicSkillIndex(
 	hostname: string,
 	env: CloudflareEnv,
 	skillSlug?: string,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response> {
 	const { hostnameInfo, app, mcpConfig, tools, upstreamUnavailable } =
-		await resolveAppMcpConfig(hostname, env);
+		await resolveAppMcpConfig(hostname, env, ctx);
 	if (upstreamUnavailable) return upstreamUnavailableResponse();
 
 	if (hostnameInfo.type === "base_domain" && !app) {
@@ -422,10 +407,11 @@ export async function handlePublicSkillIndex(
 async function handleOpenAIChallenge(
 	hostname: string,
 	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response> {
 	const hostnameInfo = extractAppFromHostname(hostname, env);
 	const { app, challengeToken, upstreamUnavailable } =
-		await lookupAppByHostname(hostnameInfo, hostname, env);
+		await lookupAppByHostname(hostnameInfo, hostname, env, ctx);
 
 	// A transient apps/api outage must not look like a permanently-absent app:
 	// return 503 + Retry-After so the verifier retries instead of treating the
@@ -483,11 +469,13 @@ async function handleOpenAIChallenge(
 export async function handleFavicon(
 	hostname: string,
 	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response> {
 	const { app, upstreamUnavailable } = await lookupAppByHostname(
 		extractAppFromHostname(hostname, env),
 		hostname,
 		env,
+		ctx,
 	);
 	if (!app && upstreamUnavailable) return upstreamUnavailableResponse();
 	const logoUrl = app?.logoUrl;
@@ -514,6 +502,7 @@ export async function handleFavicon(
 async function resolveAppMcpConfig(
 	hostname: string,
 	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<{
 	hostnameInfo: HostnameInfo;
 	app: AppData | null;
@@ -524,7 +513,7 @@ async function resolveAppMcpConfig(
 	upstreamUnavailable?: boolean;
 }> {
 	const hostnameInfo = extractAppFromHostname(hostname, env);
-	const lookup = await lookupAppByHostname(hostnameInfo, hostname, env);
+	const lookup = await lookupAppByHostname(hostnameInfo, hostname, env, ctx);
 	const { app } = lookup;
 
 	let tools: AppTool[] = [];
@@ -533,16 +522,14 @@ async function resolveAppMcpConfig(
 	const mcpConfig = app
 		? await (async () => {
 				try {
-					const client = getApiClient({
-						serviceFetch: env.API_SERVICE,
-						headers: { "X-Tedix-Tedi-Scopes": "apps:read" },
-					});
-					const result = await client.apps.getBySlugWithTools({
-						slug: app.slug,
-					});
-					tools = result.tools ?? [];
-					description = result.app?.description;
-					return (result.app?.metadata as AppMetadata | null)?.mcpConfig;
+					const result =
+						lookup.resolved === undefined
+							? await resolveAppBySlug(app.slug, env, ctx)
+							: lookup.resolved;
+					if (result?.app.id !== app.id) return undefined;
+					tools = result?.tools ?? [];
+					description = result?.app.description;
+					return result?.metadata?.mcpConfig;
 				} catch (error) {
 					// App resolved but its mcpConfig fetch failed transiently — flag
 					// so OAuth metadata returns 503 rather than a misleading 404.
@@ -643,9 +630,10 @@ export function normalizeAdvertisedScopeNames(
 async function handleOAuthMetadata(
 	hostname: string,
 	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response> {
 	const { hostnameInfo, app, mcpConfig, tools, upstreamUnavailable } =
-		await resolveAppMcpConfig(hostname, env);
+		await resolveAppMcpConfig(hostname, env, ctx);
 
 	// Don't let a transient apps/api outage make a configured OAuth server briefly
 	// advertise no auth (404). Return 503 + Retry-After so clients retry discovery.

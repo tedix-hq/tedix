@@ -4,9 +4,12 @@ import {
 	resolveAppFromHostname,
 } from "./resolution";
 
-const getBySlugWithTools = vi.hoisted(() => vi.fn());
+const { getByDomain, getBySlugWithTools } = vi.hoisted(() => ({
+	getByDomain: vi.fn(),
+	getBySlugWithTools: vi.fn(),
+}));
 vi.mock("./lib/api-client", () => ({
-	getApiClient: () => ({ apps: { getBySlugWithTools } }),
+	getApiClient: () => ({ apps: { getByDomain, getBySlugWithTools } }),
 }));
 
 afterEach(() => {
@@ -24,52 +27,92 @@ function backgroundTasks() {
 	};
 }
 
-it("resolves immediately while a cold or expired epoch refresh is pending", async () => {
+it("shares the cold app load and reuses it until the epoch changes", async () => {
 	vi.useFakeTimers();
 	const host = { type: "subdomain", appSlug: "slow-fence" } as const;
 	const headers = Promise.withResolvers<null>();
+	const firstApp = Promise.withResolvers<{ app: { id: string } }>();
 	const body = Promise.withResolvers<{ epoch: string }>();
+	const epochKey = "app-resolution-epoch/v1/mcp-subdomain%3Aslow-fence";
 	const get = vi
-		.fn()
-		.mockReturnValueOnce(headers.promise)
-		.mockResolvedValueOnce(null)
-		.mockResolvedValueOnce({ json: () => body.promise })
-		.mockResolvedValue(null);
+		.fn(async (key: string) => {
+			if (key !== epochKey) return null;
+			return { json: () => body.promise };
+		})
+		.mockReturnValueOnce(headers.promise);
 	const put = vi.fn();
 	const env = { AGGREGATE_CACHE: { get, put } } as unknown as CloudflareEnv;
 	const ctx = backgroundTasks();
 	const resolve = () => resolveAppFromHostname(host, env, ctx);
 	getBySlugWithTools
-		.mockResolvedValueOnce({ app: { id: "cold" } })
-		.mockResolvedValueOnce({ app: { id: "concurrent" } })
+		.mockReturnValueOnce(firstApp.promise)
 		.mockResolvedValueOnce({ app: { id: "cached" } })
 		.mockResolvedValue({ app: { id: "updated" } });
 
 	const cold = Promise.all([resolve(), resolve()]);
 	await vi.advanceTimersByTimeAsync(0);
+	expect(get).toHaveBeenCalledExactlyOnceWith(epochKey);
+	expect(getBySlugWithTools).toHaveBeenCalledOnce();
+	firstApp.resolve({ app: { id: "cold" } });
 	await expect(cold).resolves.toMatchObject([
 		{ app: { id: "cold" } },
-		{ app: { id: "concurrent" } },
+		{ app: { id: "cold" } },
 	]);
-	expect(get).toHaveBeenCalledExactlyOnceWith(
-		"app-resolution-epoch/v1/mcp-subdomain%3Aslow-fence",
-	);
 	expect(put).not.toHaveBeenCalled();
 	headers.resolve(null);
 	await ctx.drain();
 
-	await expect(resolve()).resolves.toMatchObject({ app: { id: "cached" } });
+	await expect(Promise.all([resolve(), resolve()])).resolves.toMatchObject([
+		{ app: { id: "cached" } },
+		{ app: { id: "cached" } },
+	]);
 	await vi.advanceTimersByTimeAsync(3_000);
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "cached" } });
+	expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
 	await vi.advanceTimersByTimeAsync(2_000);
-	await expect(resolve()).resolves.toMatchObject({ app: { id: "updated" } });
-	expect(get).toHaveBeenCalledTimes(3);
-	expect(put).toHaveBeenCalledOnce();
+	await expect(Promise.all([resolve(), resolve()])).resolves.toMatchObject([
+		{ app: { id: "updated" } },
+		{ app: { id: "updated" } },
+	]);
+	expect(getBySlugWithTools).toHaveBeenCalledTimes(3);
 	body.resolve({ epoch: "next" });
 	await ctx.drain();
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "updated" } });
+	await expect(resolve()).resolves.toMatchObject({ app: { id: "updated" } });
 	await ctx.drain();
+	expect(getBySlugWithTools).toHaveBeenCalledTimes(4);
+	expect(put).toHaveBeenCalledTimes(2);
 	expect(JSON.parse(put.mock.calls.at(-1)![1]).epoch).toBe("next");
+});
+
+it("shares the slug snapshot with custom hosts and rejects a reassigned slug", async () => {
+	const env = {} as CloudflareEnv;
+	const hostname = {
+		type: "custom",
+		customDomain: "custom.example.com",
+	} as const;
+	const subdomain = { type: "subdomain", appSlug: "aliased" } as const;
+	getByDomain.mockResolvedValue({
+		app: { id: "aliased-id", slug: "aliased", domain: "custom.example.com" },
+	});
+	getBySlugWithTools.mockResolvedValue({
+		app: { id: "aliased-id", slug: "aliased", primaryDomain: null },
+		tools: [{ id: "tool-id" }],
+	});
+
+	const [custom, standard] = await Promise.all([
+		resolveAppFromHostname(hostname, env),
+		resolveAppFromHostname(subdomain, env),
+	]);
+	expect(custom?.app.domain).toBe("custom.example.com");
+	expect(custom?.tools).toEqual(standard?.tools);
+	expect(await resolveAppFromHostname(hostname, env)).toEqual(custom);
+	expect(getByDomain).toHaveBeenCalledOnce();
+	expect(getBySlugWithTools).toHaveBeenCalledOnce();
+
+	await purgeAppResolutionCacheKeys(env, ["mcp-subdomain:aliased"]);
+	getBySlugWithTools.mockResolvedValue({ app: { id: "different-id" } });
+	await expect(resolveAppFromHostname(hostname, env)).resolves.toBeNull();
 });
 
 it("rejects a late epoch refresh and snapshot write after a purge", async () => {

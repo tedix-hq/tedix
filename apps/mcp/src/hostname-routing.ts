@@ -27,8 +27,11 @@ import {
 	mcpRateLimitResponse,
 } from "./middleware/rate-limit";
 import { handlePreviewRequest } from "./preview";
-import type { ResolvedApp } from "./resolution";
-import { resolveAppFromHostname } from "./resolution";
+import {
+	resolveAppBySlug,
+	resolveAppFromHostname,
+	type ResolvedApp,
+} from "./resolution";
 import {
 	isRetryableUpstreamError,
 	upstreamUnavailableResponse,
@@ -512,13 +515,9 @@ export async function routeByHostname({
 					);
 				}
 
-				let fullResult: Awaited<
-					ReturnType<typeof client.apps.getBySlugWithTools>
-				>;
+				let resolvedApp: ResolvedApp | null;
 				try {
-					fullResult = await client.apps.getBySlugWithTools({
-						slug: domainResult.app.slug,
-					});
+					resolvedApp = await resolveAppBySlug(domainResult.app.slug, env, ctx);
 				} catch (error) {
 					log.error("Custom domain app metadata load failed", {
 						event: "router.custom_domain_metadata_failed",
@@ -538,8 +537,7 @@ export async function routeByHostname({
 						{ status: 502, headers: { "Content-Type": "application/json" } },
 					);
 				}
-				const fullApp = fullResult.app;
-				if (!fullApp) {
+				if (!resolvedApp || resolvedApp.app.id !== domainResult.app.id) {
 					log.error("Custom domain app metadata missing", {
 						event: "router.custom_domain_metadata_missing",
 						serverHost: hostname,
@@ -554,34 +552,6 @@ export async function routeByHostname({
 						{ status: 502, headers: { "Content-Type": "application/json" } },
 					);
 				}
-				const metadata =
-					(fullApp?.metadata as ResolvedApp["metadata"] | null) ?? null;
-
-				const resolvedApp: ResolvedApp = {
-					app: {
-						id: fullApp.id,
-						slug: fullApp.slug,
-						name: fullApp.name,
-						domain: fullApp.primaryDomain,
-						organizationId: fullApp.organizationId,
-						description: fullApp.description ?? null,
-						logoUrl: fullApp.logoUrl ?? null,
-						customMcpDomain: fullApp.customMcpDomain ?? null,
-						openaiChallengeToken: fullApp.openaiChallengeToken ?? null,
-						openaiAppId: fullApp.openaiAppId ?? null,
-						appStoreStatus: fullApp.appStoreStatus ?? null,
-						visibility: fullApp.visibility,
-						discoveryStatus: fullApp.discoveryStatus ?? null,
-						metadata,
-					},
-					metadata,
-					tools: fullResult.tools ?? [],
-					catalogMcp: fullResult.catalogMcp ?? null,
-					catalogResources: fullResult.catalogResources ?? [],
-					catalogResourceTemplates: fullResult.catalogResourceTemplates ?? [],
-					catalogPrompts: fullResult.catalogPrompts ?? [],
-				};
-
 				const rateLimit = await checkMcpRequestRateLimit(
 					env,
 					resolvedApp.app.id,
@@ -674,14 +644,9 @@ export async function routeByHostname({
 			}
 
 			try {
-				const client = getApiClient({
-					serviceFetch: env.API_SERVICE,
-				});
-				const result = await client.apps.getBySlugWithTools({
-					slug: defaultAppSlug,
-				});
+				const result = await resolveAppBySlug(defaultAppSlug, env, ctx);
 
-				if (result.app) {
+				if (result) {
 					if (isDev) {
 						console.log(
 							`[MCP Router] >>> Stateless MCP for default app: ${result.app.slug} (${result.app.id})`,
@@ -693,11 +658,11 @@ export async function routeByHostname({
 							id: result.app.id,
 							slug: result.app.slug,
 							name: result.app.name,
-							domain: result.app.primaryDomain,
+							domain: result.app.domain,
 							organizationId: result.app.organizationId,
 							visibility: result.app.visibility,
 						},
-						metadata: (result.app.metadata as any) ?? null,
+						metadata: result.metadata,
 						tools: result.tools ?? [],
 					};
 

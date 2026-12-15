@@ -104,7 +104,9 @@ const APP_RESOLUTION_WEDGE_EVICT_MS = 30_000;
 function appResolutionR2Key(cacheKey: string): string {
 	// Keys are short and already opaque (`mcp-subdomain:<slug>` /
 	// `custom:<domain>`); encode so a domain cannot escape the prefix.
-	return `app-resolution/v1/${encodeURIComponent(cacheKey)}`;
+	// Older gateways expect a full app and tool list at v1 custom keys.
+	const version = cacheKey.startsWith("custom:") ? "v2" : "v1";
+	return `app-resolution/${version}/${encodeURIComponent(cacheKey)}`;
 }
 
 function appResolutionEpochR2Key(cacheKey: string): string {
@@ -228,7 +230,10 @@ export async function purgeAppResolutionCacheKeys(
 		);
 	}
 	// Detach any pre-purge refresh before waiting for older resolvers.
-	for (const key of keys) resolutionEpochs.delete(key);
+	for (const key of keys) {
+		resolutionEpochs.delete(key);
+		appResolutionInFlight.delete(`${key}\nepoch-unavailable`);
+	}
 	await Promise.allSettled(
 		keys.flatMap((key) =>
 			[...appResolutionInFlight.entries()]
@@ -388,6 +393,14 @@ async function serveStaleResolutionOrThrow(
 	throw error;
 }
 
+export function resolveAppBySlug(
+	slug: string,
+	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
+): Promise<ResolvedApp | null> {
+	return resolveAppFromHostname({ type: "subdomain", appSlug: slug }, env, ctx);
+}
+
 export async function resolveAppFromHostname(
 	hostnameInfo: HostnameInfo,
 	env: CloudflareEnv,
@@ -397,12 +410,29 @@ export async function resolveAppFromHostname(
 		return null;
 	}
 
+	const snapshot = await resolveHostnameSnapshot(hostnameInfo, env, ctx);
+	if (hostnameInfo.type !== "custom" || !snapshot) return snapshot;
+
+	// Cache the domain binding under its own epoch. Every hostname for the app
+	// uses the slug snapshot for the full app and tool list.
+	const resolved = await resolveAppBySlug(snapshot.app.slug, env, ctx);
+	if (!resolved) return snapshot;
+	if (resolved.app.id !== snapshot.app.id) return null;
+	return resolved.app.domain === null
+		? { ...resolved, app: { ...resolved.app, domain: snapshot.app.domain } }
+		: resolved;
+}
+
+async function resolveHostnameSnapshot(
+	hostnameInfo: HostnameInfo,
+	env: CloudflareEnv,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
+): Promise<ResolvedApp | null> {
 	const cacheKey =
 		hostnameInfo.type === "subdomain"
 			? `mcp-subdomain:${hostnameInfo.appSlug ?? "unknown"}`
 			: `custom:${hostnameInfo.customDomain ?? "unknown"}`;
-	// Only an epoch known before the load can fence it. A cold or expired
-	// marker sends this request straight to the API without filling either tier.
+	// A failed marker read permits a live lookup but cannot authorize cache use.
 	const epoch = currentResolutionEpoch(env, cacheKey, ctx);
 	const canUseCache = epoch !== undefined;
 	const cached = appResolutionCache.get(cacheKey);
@@ -413,7 +443,21 @@ export async function resolveAppFromHostname(
 	}
 	const loadKey = canUseCache
 		? `${cacheKey}\nepoch:${epoch ?? "legacy"}`
-		: `${cacheKey}\nepoch-unavailable:${crypto.randomUUID()}`;
+		: `${cacheKey}\nepoch-unavailable`;
+	const pending = appResolutionInFlight.get(loadKey);
+	const joinOptions = {
+		step: "app_resolution_join",
+		budgetMs: 8_000,
+		resource: cacheKey,
+	};
+	if (pending) {
+		return joinInFlightLoad(
+			appResolutionInFlight,
+			loadKey,
+			pending,
+			joinOptions,
+		);
+	}
 
 	const client = getApiClient({
 		serviceFetch: env.API_SERVICE,
@@ -474,35 +518,10 @@ export async function resolveAppFromHostname(
 					});
 					if (!domainResult.app) return null;
 
-					const fullResult = await client.apps.getBySlugWithTools({
-						slug: domainResult.app.slug,
-					});
-					const fullApp = fullResult.app;
-					const metadata = (fullApp?.metadata as AppMetadata | null) ?? null;
 					return {
-						tools: fullResult.tools ?? [],
-						app: {
-							id: fullApp?.id ?? domainResult.app.id,
-							name: fullApp?.name ?? domainResult.app.name,
-							slug: fullApp?.slug ?? domainResult.app.slug,
-							domain: fullApp?.primaryDomain ?? domainResult.app.domain,
-							organizationId:
-								fullApp?.organizationId ?? domainResult.app.organizationId,
-							description: fullApp?.description ?? null,
-							logoUrl: fullApp?.logoUrl ?? null,
-							customMcpDomain: fullApp?.customMcpDomain ?? null,
-							openaiChallengeToken: fullApp?.openaiChallengeToken ?? null,
-							openaiAppId: fullApp?.openaiAppId ?? null,
-							appStoreStatus: fullApp?.appStoreStatus ?? null,
-							visibility: fullApp?.visibility ?? domainResult.app.visibility,
-							discoveryStatus: fullApp?.discoveryStatus ?? null,
-							metadata,
-						},
-						metadata: metadata ?? null,
-						catalogMcp: fullResult.catalogMcp ?? null,
-						catalogResources: fullResult.catalogResources ?? [],
-						catalogResourceTemplates: fullResult.catalogResourceTemplates ?? [],
-						catalogPrompts: fullResult.catalogPrompts ?? [],
+						app: domainResult.app,
+						metadata: null,
+						tools: [],
 					};
 				}
 				return null;
@@ -510,18 +529,27 @@ export async function resolveAppFromHostname(
 			{ operation: "resolve_app", resource: cacheKey },
 		);
 
-	// `servedFromDurable` is load-bearing, not bookkeeping: writing R2 after an L2
-	// hit would reset `cachedAt` on every read, so the entry would keep refreshing
-	// itself and never expire — apps/api would never be consulted again and a tool
-	// edit could never propagate. Only a live resolve may write.
-	let servedFromDurable = false;
 	const resolver = (async (): Promise<ResolvedApp | null> => {
-		const durable = await fromDurable();
-		if (durable !== undefined) {
-			servedFromDurable = true;
-			return durable;
+		try {
+			const durable = await fromDurable();
+			const resolved = durable ?? (await runLive());
+			if (
+				canUseCache &&
+				(!env.AGGREGATE_CACHE ||
+					resolutionEpochs.get(cacheKey)?.epoch === epoch)
+			) {
+				setCachedResolvedApp(cacheKey, resolved, epoch);
+				// Only live, epoch-checked results may reset the R2 snapshot age.
+				if (ctx && resolved && durable === undefined) {
+					ctx.waitUntil(
+						writeAppResolutionR2(env, cacheKey, resolved, epoch, ctx),
+					);
+				}
+			}
+			return resolved;
+		} catch (error) {
+			return serveStaleResolutionOrThrow(env, cacheKey, epoch, error);
 		}
-		return runLive();
 	})();
 
 	// Wedge eviction: if the resolver somehow never settles despite its inner
@@ -532,29 +560,14 @@ export async function resolveAppFromHostname(
 		wedgeEvictMs: APP_RESOLUTION_WEDGE_EVICT_MS,
 		resource: cacheKey,
 	});
-	try {
-		const resolved = await joinInFlightLoad(
-			appResolutionInFlight,
-			loadKey,
-			resolver,
-			{
-				step: "app_resolution_join",
-				budgetMs: APP_RESOLUTION_WEDGE_EVICT_MS,
-				resource: cacheKey,
-			},
-		);
-		if (canUseCache) setCachedResolvedApp(cacheKey, resolved, epoch);
-		// Only live, epoch-checked positive results may seed L2. Callers without
-		// a request lifetime for background work warm L1 alone.
-		if (ctx && canUseCache && resolved && !servedFromDurable) {
-			ctx.waitUntil(writeAppResolutionR2(env, cacheKey, resolved, epoch, ctx));
-		}
-		return resolved;
-	} catch (error) {
-		return serveStaleResolutionOrThrow(env, cacheKey, epoch, error);
-	}
-	// No finally-delete here: trackInFlightLoad owns eviction (on settle and on
-	// wedge timeout).
+	// The requests joining this load cannot keep its service-binding I/O alive.
+	// Keep the originating request alive if its client disconnects.
+	const result = joinInFlightLoad(appResolutionInFlight, loadKey, resolver, {
+		...joinOptions,
+		budgetMs: APP_RESOLUTION_WEDGE_EVICT_MS,
+	});
+	ctx?.waitUntil(result.catch(() => {}));
+	return result;
 }
 
 // =============================================================================
