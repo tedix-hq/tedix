@@ -7,6 +7,8 @@ import {
 	stopFictionalAcpAgents,
 } from "./acp-agent.test-support";
 import { AgentRuntime } from "./agent-runtime";
+import type { AgentSessionSnapshot } from "./agent-adapter";
+import { prepareLaneAgent } from "./lane-agent";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 import { openCodeAdapter, openCodeExportUsage } from "./opencode-agent-adapter";
 const dirs: string[] = [];
@@ -188,54 +190,98 @@ it("loads a gateway token only into the child and preserves an environment overr
 	).toBeUndefined();
 });
 
-it("never sends a pending brief again after a restart and fails the unobserved turn", async () => {
+it("loads an interrupted OpenCode turn and checkpoints one continuation in the same session", async () => {
 	const dir = fixture();
-	const agent = openCodeAgent(dir, "");
-	const open = {
-		cwd: dir,
-		model: "fictional/model",
-		settings: {},
-		resume: {
-			version: 1 as const,
-			sessionId: id,
-			cwd: dir,
-			model: "fictional/model",
-			settings: {},
+	const executable = openCodeAgent(
+		dir,
+		`if (text.startsWith("The runner restarted")) {
+			update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Recovered answer' } });
+			reply({ stopReason: 'end_turn' });
+		} else {
+			update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Partial answer' } });
+		}`,
+	);
+	const openLane = () =>
+		prepareLaneAgent(
+			"opencode",
+			dir,
+			executable.executable,
+			"fictional/model",
+			id,
+		);
+	let saved: AgentSessionSnapshot["pending"];
+	let pid: number;
+	const run = {
+		text: "brief",
+		canContinue: () => true,
+		checkpoint: (snapshot: AgentSessionSnapshot) => {
+			saved = snapshot.pending;
+		},
+		onStarted() {},
+		hooks: {
+			env: {},
+			onSpawn: (value: number) => {
+				pid = value;
+			},
+			onLine() {},
+			onNotification() {},
+			onStderr() {},
 		},
 	};
-	const before = openCodeAdapter({ executable: agent.executable });
-	const first = await new AgentRuntime(before).openSession(open);
-	await first.startTurn({ text: "brief", marker: "delivered" });
-	await first.close();
-	// The runner's process ends, and with it the ACP process that ran the turn.
-	await before.shutdown();
 
-	const after = openCodeAdapter({ executable: agent.executable });
+	const first = (await openLane()).agent;
 	try {
-		const resumed = await new AgentRuntime(after).openSession({
-			...open,
-			resume: { ...open.resume, pending: { marker: "delivered" } },
+		await first.turn({
+			...run,
+			hooks: {
+				...run.hooks,
+				onEvent(event) {
+					if (event.type === "message") process.kill(-pid, "SIGKILL");
+				},
+			},
 		});
-		expect(await resumed.recover("delivered")).toBe("delivered");
-		for await (const event of resumed.events)
-			if (event.type === "turn_terminal") {
-				expect(event).toMatchObject({
-					status: "failed",
-					failure: { retryable: false },
-				});
-				break;
-			}
-		await resumed.close();
-		const other = await new AgentRuntime(after).openSession({
-			...open,
-			resume: { ...open.resume, pending: { marker: "never-sent" } },
-		});
-		expect(await other.recover("never-sent")).toBe("unknown");
-		await other.close();
 	} finally {
-		await after.shutdown();
+		await first.close();
 	}
-	expect(agent.count("sends")).toBe(1);
+	expect(executable.count("sends")).toBe(1);
+	expect(saved?.turnId).toBeDefined();
+
+	const second = (await openLane()).agent;
+	try {
+		const result = await second.turn({
+			...run,
+			pending: saved,
+			checkpoint(snapshot) {
+				if (!snapshot.pending?.turnId) {
+					expect(snapshot.pending?.replayed).toBe(true);
+					expect(executable.count("sends")).toBe(1);
+				}
+				run.checkpoint(snapshot);
+			},
+		});
+		expect(result.event.status).toBe("completed");
+		expect(result.message).toBe("Recovered answer");
+		expect(saved?.replayed).toBe(true);
+	} finally {
+		await second.close();
+	}
+
+	const third = (await openLane()).agent;
+	try {
+		await expect(third.turn({ ...run, pending: saved })).rejects.toThrow(
+			"the brief was not sent again",
+		);
+	} finally {
+		await third.close();
+	}
+	expect(executable.count("sends")).toBe(2);
+	expect(executable.count("setups")).toBe(0);
+	expect(
+		executable
+			.calls()
+			.filter((call) => call.method === "session/prompt")
+			.map((call) => call.params.sessionId),
+	).toEqual([id, id]);
 });
 
 it("keeps every process of a runner run on the run's own OpenCode database", async () => {

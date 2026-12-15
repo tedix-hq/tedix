@@ -292,7 +292,10 @@ export class AgentRuntime<Probe extends AgentProbe = AgentProbe> {
 			throw new Error("Agent does not support steering an active turn");
 		await checkpoint({
 			...session.snapshot(),
-			pending: { marker: turn.marker },
+			pending: {
+				marker: turn.marker,
+				...(turn.replayed && { replayed: true }),
+			},
 		});
 		this.pendingTurns.set(session, turn.marker);
 		const state = this.sessionState.get(session) ?? { active: false };

@@ -169,18 +169,34 @@ export async function prepareLaneAgent(
 			hooks = input.hooks;
 			runtime.watchSession(session, hooks.stall);
 			let marker = input.pending?.marker ?? randomUUID();
-			const start = (text: string) =>
+			const start = (text: string, replayed?: true) =>
 				runtime.startTurn(
 					session,
-					{ text, marker, outputSchema: input.outputSchema },
+					{ text, marker, replayed, outputSchema: input.outputSchema },
 					async (snapshot) => input.checkpoint(snapshot),
 				);
 			try {
 				if (input.pending) {
 					const delivery = await runtime.read(() =>
-						session.recover(marker, input.pending?.turnId),
+						session.recover(
+							marker,
+							input.pending?.turnId,
+							input.pending?.replayed,
+						),
 					);
-					if (delivery !== "delivered")
+					if (
+						delivery === "resend" &&
+						!input.pending.replayed &&
+						input.canContinue?.()
+					) {
+						marker = randomUUID();
+						await start(
+							`The runner restarted during the request below. Continue it in this session. Check what already happened before repeating any action, and return the requested final result.
+
+${input.text}`,
+							true,
+						);
+					} else if (delivery !== "delivered")
 						throw new Error(
 							"Native agent delivery is unconfirmed; the brief was not sent again",
 						);

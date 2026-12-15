@@ -293,18 +293,17 @@ function laneSession(
 			confirmStallSafe: async () =>
 				(await inner?.session.confirmStallSafe?.()) ?? false,
 		}),
-		async recover(marker, turnId) {
-			const session = inner
-				? await ready()
-				: await ready(
-						base.pending?.marker === marker
-							? base.pending
-							: {
-									marker,
-									...(turnId && { turnId }),
-								},
-					);
-			return session.recover(marker, turnId);
+		async recover(marker, turnId, replayed) {
+			const session = await ready(
+				base.pending?.marker === marker
+					? base.pending
+					: {
+							marker,
+							...(turnId && { turnId }),
+							...(replayed && { replayed }),
+						},
+			);
+			return session.recover(marker, turnId, replayed);
 		},
 		snapshot: () => {
 			const pending = inner?.session.snapshot().pending ?? base.pending;

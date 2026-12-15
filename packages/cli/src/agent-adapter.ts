@@ -117,7 +117,7 @@ export interface AgentSessionSnapshot {
 	cwd: string;
 	model?: string;
 	settings: Record<string, string | boolean>;
-	pending?: { marker: string; turnId?: string };
+	pending?: { marker: string; turnId?: string; replayed?: true };
 }
 
 export interface AgentOpenSession {
@@ -133,6 +133,8 @@ export interface AgentOpenSession {
 export interface AgentTurn {
 	text: string;
 	marker: string;
+	/** A continuation sent after loading an interrupted turn. */
+	replayed?: true;
 	outputSchema?: object;
 }
 
@@ -155,11 +157,12 @@ export interface AgentSession {
 	turnProcessId?(): number | undefined;
 	/** True only when the provider confirms the active turn has no open work. */
 	confirmStallSafe?(): Promise<boolean>;
-	/** unknown is not permission to send again. */
+	/** Only "resend" authorizes the caller to checkpoint and send a continuation. */
 	recover(
 		marker: string,
 		turnId?: string,
-	): Promise<"delivered" | "absent" | "unknown">;
+		replayed?: true,
+	): Promise<"delivered" | "absent" | "unknown" | "resend">;
 	snapshot(): AgentSessionSnapshot;
 	close(): Promise<void>;
 }

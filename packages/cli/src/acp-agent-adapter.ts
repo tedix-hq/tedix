@@ -61,7 +61,7 @@ interface Opened {
 	active: boolean;
 	interrupted: boolean;
 	seen: Set<string>;
-	/** Markers whose turn this process ran or already reported as lost. */
+	/** Markers whose turn this process ran. */
 	reported: Set<string>;
 	approve: boolean;
 	tools: Map<
@@ -543,8 +543,9 @@ export class AcpAgentAdapter implements AgentAdapter {
 			))
 				opened.seen.add(Buffer.from(match[1]!, "base64url").toString("utf8"));
 		}
+		// Loaded history may contain partial answers and tool calls from earlier turns.
 		const turnId = opened.snapshot.pending?.turnId;
-		if (!turnId) return;
+		if (!opened.active || !turnId) return;
 		if (
 			type === "agent_message_chunk" &&
 			content.type === "text" &&
@@ -696,7 +697,11 @@ export class AcpAgentAdapter implements AgentAdapter {
 				if (opened.active)
 					throw new Error("ACP does not support steering an active turn");
 				const turnId = randomUUID();
-				opened.snapshot.pending = { marker: turn.marker, turnId };
+				opened.snapshot.pending = {
+					marker: turn.marker,
+					turnId,
+					...(turn.replayed && { replayed: true }),
+				};
 				opened.active = true;
 				opened.interrupted = false;
 				opened.tools.clear();
@@ -742,31 +747,14 @@ export class AcpAgentAdapter implements AgentAdapter {
 						marker: opened.snapshot.pending!.marker,
 					})),
 			}),
-			recover: async (marker) => {
-				if (
-					opened.snapshot.pending?.marker !== marker ||
-					(!opened.active && !opened.seen.has(marker))
-				)
-					return "unknown";
-				if (!opened.active && !opened.reported.has(marker)) {
-					// A load replayed this prompt, but the process that ran it is gone.
-					opened.reported.add(marker);
-					const turnId = (opened.snapshot.pending.turnId ??= randomUUID());
-					opened.events.push({ type: "turn_started", marker, turnId });
-					opened.events.push({ type: "session_status", status: "running" });
-					opened.events.push({
-						type: "turn_terminal",
-						turnId,
-						status: "failed",
-						failure: agentFailure(
-							new Error(
-								"The ACP turn ended with its previous process before Tedix saw its result",
-							),
-							"turn",
-						),
-					});
-				}
-				return "delivered";
+			recover: async (marker, _turnId, replayed) => {
+				const pending = opened.snapshot.pending;
+				if (pending?.marker !== marker) return "unknown";
+				if (opened.active) return "delivered";
+				if (!opened.seen.has(marker)) return "unknown";
+				if (opened.reported.has(marker)) return "delivered";
+				// Loading history confirms delivery, but ACP does not replay the prompt response.
+				return pending.replayed || replayed ? "unknown" : "resend";
 			},
 			snapshot: () => structuredClone(opened.snapshot),
 			close: async () => {
