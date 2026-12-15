@@ -774,8 +774,10 @@ an unnamed guest's calls and writes use the name `Guest`.
 ### Files and manifest
 
 Set `entry: "tedix:runtime/v1"`. `revise_os_gadget` takes `files` separately
-from `manifest`; `get_os_gadget_code` reads them back for the current or a named
-revision. A server entry (`server.js` or `server.ts`) and a browser entry
+from `manifest`. To read the saved files, look for `gadgets_get_code` in Code
+Mode. It calls `osWorkspaces/gadgets/getCode`. Pass `workspaceId` and
+`gadgetId` to read the current revision, or add `revisionId` to read an earlier
+one. A server entry (`server.js` or `server.ts`) and a browser entry
 (`client.js`, `client.ts` or `client.tsx`) are required. All files together may
 be up to 1,800,000 bytes, with no limit on how many. Other names are lowercase,
 single-segment `.js`, `.ts`, `.tsx`, `.json` or `.txt`, plus the exact optional
