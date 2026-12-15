@@ -16,6 +16,7 @@ const log = createMcpLogger("mcp.router");
  */
 const userTediCache = new Map<string, { tediId: string; expiresAt: number }>();
 const USER_TEDI_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const ROSTER_PAGE_SIZE = 100;
 
 /**
  * Resolve the primary tedi for a human user in an organization.
@@ -43,27 +44,43 @@ export async function resolvePrimaryTedi(
 			serviceFetch: env.API_SERVICE,
 			orgId: organizationId,
 		});
-		const data = await client.tedis.list({ limit: 50 });
-		const tedis = data.data ?? [];
-		if (tedis.length === 0) return null;
-
+		// Read every page of active tedis: the roster is sorted by slug, so the
+		// person's own tedi can sit anywhere in it. Stop once it is found.
 		// Resolution strategy:
-		// 1. Personal tedi owned by this user (ownerUserId match)
-		// 2. Org-scoped tedi (shared identity for the organization)
-		const personalTedi = tedis.find(
-			(t) =>
-				(t.descopeUserId === descopeUserId ||
-					t.ownerUserId === descopeUserId) &&
-				t.status === "active",
-		);
-		const orgTedi = tedis.find(
-			(t) => t.scope === "organization" && t.status === "active",
-		);
+		// 1. Personal tedi owned by this user (descopeUserId/ownerUserId match)
+		// 2. First org-scoped tedi (shared identity for the organization)
+		type RosterTedi = Awaited<
+			ReturnType<typeof client.tedis.list>
+		>["data"][number];
+		let personalTedi: RosterTedi | undefined;
+		let orgTedi: RosterTedi | undefined;
+		let seen = 0;
+		for (let offset = 0; ;) {
+			const page = await client.tedis.list({
+				limit: ROSTER_PAGE_SIZE,
+				offset,
+				status: "active",
+			});
+			const tedis = page.data ?? [];
+			seen += tedis.length;
+			personalTedi = tedis.find(
+				(t) =>
+					(t.descopeUserId === descopeUserId ||
+						t.ownerUserId === descopeUserId) &&
+					t.status === "active",
+			);
+			if (personalTedi) break;
+			orgTedi ??= tedis.find(
+				(t) => t.scope === "organization" && t.status === "active",
+			);
+			if (!page.pagination?.hasMore || tedis.length === 0) break;
+			offset += tedis.length;
+		}
 
 		const resolved = personalTedi ?? orgTedi;
 		if (!resolved) {
 			console.warn(
-				`[resolvePrimaryTedi] No tedi found for user=${descopeUserId} in org=${organizationId}. Tedis: ${tedis.length}, checked descopeUserId/ownerUserId match.`,
+				`[resolvePrimaryTedi] No tedi found for user=${descopeUserId} in org=${organizationId}. Tedis: ${seen}, checked descopeUserId/ownerUserId match.`,
 			);
 			return null;
 		}
