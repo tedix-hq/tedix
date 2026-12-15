@@ -98,6 +98,7 @@ import { type UnavailableRunner } from "./lane-idle";
 import {
 	type WorkAttempt,
 	RestartResumeFallback,
+	RestartSessionLost,
 	runnerFailure,
 	type Receipt,
 	notBeforeRetryAt,
@@ -138,7 +139,12 @@ import {
 	latestLeaseAttempt,
 } from "./lane-dispatch-calls";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
-import { alive, retainedCheckout, evictedLaneRef } from "./lane-worktree";
+import {
+	alive,
+	checkoutProgress,
+	retainedCheckout,
+	evictedLaneRef,
+} from "./lane-worktree";
 import { RunnerToolChoice } from "./runner-placement";
 import { RunnerOffers } from "./runner-offers";
 import { RunnerLeases, leaseWritesStopped } from "./runner-leases";
@@ -2417,6 +2423,26 @@ export class WorkRunner {
 						);
 				}
 				this.leases.rejectLease(receipt);
+				return;
+			}
+			if (error instanceof RestartSessionLost && laneState.admitted) {
+				// Ends as interrupted, not failed: the next Attempt reuses this
+				// checkout and reads this note as the earlier Attempt's result.
+				receipt.interrupted = true;
+				receipt.outcome = "expired";
+				const progress = receipt.repo
+					? await checkoutProgress(receipt.repo, receipt.baseCommit)
+					: "";
+				receipt.note = [
+					error.message + ".",
+					`Checkout: ${receipt.repo}.`,
+					progress,
+					"Read this Work's latest progress comments before continuing.",
+				]
+					.filter(Boolean)
+					.join(" ")
+					.slice(0, 1800);
+				this.log("restart-session-lost", candidate.id, receipt.note);
 				return;
 			}
 			if (error instanceof RunnerStoppingError && laneState.admitted) {

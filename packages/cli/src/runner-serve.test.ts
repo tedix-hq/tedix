@@ -1793,6 +1793,105 @@ describe("dispatcher admission", () => {
 		await replacement.drain();
 		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
 	});
+	it("continues a run whose session was lost in a restart in the same checkout, with its commits", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		f.control.uniqueAttempts = true;
+		f.control.heartbeatExpiry = true;
+		const git = (repo: string, ...args: string[]) =>
+			spawnSync("git", ["-C", repo, ...args], {
+				encoding: "utf8",
+			}).stdout.trim();
+		const checkouts: string[] = [];
+		f.deps.provision = (_source, destination) => {
+			checkouts.push(destination);
+			mkdirSync(destination, { recursive: true });
+			git(destination, "init", "-q");
+			git(
+				destination,
+				"-c",
+				"user.name=t",
+				"-c",
+				"user.email=t@example.test",
+				"commit",
+				"-q",
+				"--allow-empty",
+				"-m",
+				"Base",
+			);
+			return destination;
+		};
+		f.deps.baseCommit = (repo) => git(repo, "rev-parse", "HEAD");
+		const recall = f.deps.recall!;
+		let runner!: ReturnType<typeof f.restart>;
+		f.deps.recall = async (...args) => {
+			runner.stop();
+			return recall(...args);
+		};
+		runner = f.restart();
+		await runner.tick();
+		await runner.drain();
+		const path = join(f.dir, `${item(1).id}-2.json`);
+		const saved = JSON.parse(readFileSync(path, "utf8"));
+		expect(saved).toMatchObject({ phase: "admitted", firstTurnPending: true });
+		writeFileSync(join(saved.repo, "change.txt"), "work\n");
+		git(saved.repo, "add", "change.txt");
+		git(
+			saved.repo,
+			"-c",
+			"user.name=t",
+			"-c",
+			"user.email=t@example.test",
+			"commit",
+			"-q",
+			"-m",
+			"Fictional change before the restart",
+		);
+
+		f.deps.recall = recall;
+		f.control.history.data = [
+			{
+				id: saved.attemptId,
+				externalSessionKey: saved.session,
+				outcome: null,
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		const thread = f.deps.thread!;
+		f.deps.thread = async (...args) => {
+			if (args[3]) throw new Error("Claude session not found");
+			return thread(...args);
+		};
+		const replacement = f.restart();
+		await replacement.tick();
+		await replacement.drain();
+		const settle = f.events.find((e) => e.verb === "settle")!.args;
+		expect(settle[settle.indexOf("--outcome") + 1]).toBe("expired");
+		const note = settle[settle.indexOf("--note") + 1]!;
+		expect(note).toContain("Fictional change before the restart");
+		expect(note).toContain("change.txt");
+		const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+		expect(log).toContain('"event":"restart-session-lost"');
+		expect(log).not.toContain("clean retry");
+
+		f.control.history.data = [
+			{
+				id: saved.attemptId,
+				externalSessionKey: saved.session,
+				outcome: "expired",
+				summary: note,
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		await replacement.tick();
+		await until(() => f.releases.length === 1);
+		expect(checkouts).toEqual([saved.repo]);
+		expect(f.briefs[0]).toContain(`Reuse the retained worktree ${saved.repo}`);
+		expect(f.briefs[0]).toContain("Fictional change before the restart");
+		f.releases[0]!();
+		await replacement.drain();
+	});
 	it("reads the Attempt limit once per Work version and checks again after a grant", async () => {
 		const { dispatcher, items, events, dir, control } = fixture();
 		items.splice(2);

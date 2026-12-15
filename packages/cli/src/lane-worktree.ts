@@ -826,6 +826,39 @@ export async function gitOutput(repo: string, args: string[]): Promise<string> {
 	return result.stdout.trim();
 }
 
+/**
+ * What an interrupted run left in its checkout since `baseCommit`: its
+ * commits and changed files, committed or not. The next session there reads
+ * it in its brief. Empty when Git cannot say.
+ */
+export async function checkoutProgress(
+	repo: string,
+	baseCommit: string | undefined,
+): Promise<string> {
+	// Git otherwise searches parent folders and reports their history.
+	if (!baseCommit || !existsSync(join(repo, ".git"))) return "";
+	const list = (lines: string, limit: number) => {
+		const rows = lines ? lines.split("\n") : [];
+		return rows.length > limit
+			? [...rows.slice(0, limit), `and ${rows.length - limit} more`]
+			: rows;
+	};
+	try {
+		const [commits, changed, untracked] = await Promise.all([
+			gitOutput(repo, ["log", "--format=%h %s", `${baseCommit}..HEAD`]),
+			gitOutput(repo, ["diff", "--name-only", baseCommit]),
+			gitOutput(repo, ["ls-files", "--others", "--exclude-standard"]),
+		]);
+		const files = list([changed, untracked].filter(Boolean).join("\n"), 30);
+		return [
+			`Commits since ${baseCommit.slice(0, 12)}: ${list(commits, 20).join("; ") || "none"}.`,
+			`Changed files, committed or not: ${files.join(", ") || "none"}.`,
+		].join(" ");
+	} catch {
+		return "";
+	}
+}
+
 export async function laneCommitChanges(repo: string, commits: string[]) {
 	if (!commits.length) return null;
 	try {

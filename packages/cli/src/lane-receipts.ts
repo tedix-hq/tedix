@@ -123,6 +123,18 @@ export class RestartResumeFallback extends Error {
 		);
 	}
 }
+/**
+ * A run left by a stopped runner whose agent session is gone but whose
+ * checkout is still there. A new session needs a new identity and so a new
+ * Attempt; that Attempt continues in the same checkout, with its commits.
+ */
+export class RestartSessionLost extends Error {
+	constructor(reason: string) {
+		super(
+			`The agent session was lost when the runner restarted: ${reason}. This Attempt ends; the next one starts a new session in the same checkout and continues from its work`,
+		);
+	}
+}
 
 interface RunnerFailure {
 	category:

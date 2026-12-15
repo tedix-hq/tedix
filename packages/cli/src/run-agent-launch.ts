@@ -29,6 +29,7 @@ import {
 } from "./dispatcher-health";
 import {
 	RestartResumeFallback,
+	RestartSessionLost,
 	retainsInterruptedWork,
 	receiptCostMicros,
 } from "./lane-receipts";
@@ -136,9 +137,12 @@ export async function launchRunAgent(
 								return prepareThread(previousSession);
 							})
 							.catch((error: unknown) => {
-								throw new RestartResumeFallback(
-									`session ${adopted.session} could not be resumed (${String(error).slice(0, 300)})`,
-								);
+								const reason = `session ${adopted.session} could not be resumed (${String(error).slice(0, 300)})`;
+								// A session another process still holds may still be
+								// writing to the checkout.
+								throw isDevinSessionBusy(error)
+									? new RestartResumeFallback(reason)
+									: new RestartSessionLost(reason);
 							})
 					: previousSession
 						? resumeThenFresh(async () => {
@@ -285,7 +289,7 @@ export async function launchRunAgent(
 		runner.log("session-busy", item.id, laneState.sessionRecovery);
 	let resumed = thread.thread.id === previousSession;
 	if (adopted && !resumed)
-		throw new RestartResumeFallback(
+		throw new RestartSessionLost(
 			`session ${adopted.session} was replaced by ${executor}:${thread.thread.id}`,
 		);
 	const resumingInterrupted =
