@@ -258,6 +258,7 @@ export async function workFind(
 		...projectArg(ctx.work.project),
 		...(disposition ? { disposition } : {}),
 		...listEnumArg(
+			"work find",
 			"--kind",
 			WorkItemKindSchema.options,
 			ctx.work.kind,
@@ -333,6 +334,7 @@ function workListExecutorFilter(executor: string | undefined) {
 
 /** One `work list` enum filter; a typo must error, not silently widen the page. */
 function listEnumArg(
+	verb: "work find" | "work list",
 	flag: string,
 	values: readonly string[],
 	value: string | undefined,
@@ -342,7 +344,7 @@ function listEnumArg(
 	const trimmed = value.trim();
 	if (!values.includes(trimmed))
 		throw new Error(
-			`work list ${flag} must be one of ${values.join("|")}, got "${value}"`,
+			`${verb} ${flag} must be one of ${values.join("|")}, got "${value}"`,
 		);
 	return { [arg]: trimmed };
 }
@@ -371,6 +373,7 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 	if (titleContains === "")
 		throw new Error("work list --search requires a non-blank term");
 	const { readiness } = listEnumArg(
+		"work list",
 		"--readiness",
 		["ready", "not-ready"],
 		ctx.work.readiness,
@@ -383,12 +386,14 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 		...(disposition ? { disposition } : {}),
 		...projectArg(project),
 		...listEnumArg(
+			"work list",
 			"--kind",
 			WorkItemKindSchema.options,
 			ctx.work.kind,
 			"workKind",
 		),
 		...listEnumArg(
+			"work list",
 			"--class",
 			WorkItemClassSchema.options,
 			ctx.work.workClass,

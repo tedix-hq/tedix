@@ -844,6 +844,15 @@ describe("canonical work lifecycle", () => {
 	});
 
 	test.each([
+		["find foo", "work find --kind must be one of"],
+		["list", "work list --kind must be one of"],
+	])("names the verb in the %s --kind error", async (args, message) => {
+		const { ctx, sources } = makeContext({ kind: "nope" });
+		await expect(runWork(args, ctx)).rejects.toThrow(message);
+		expect(sources).toHaveLength(0);
+	});
+
+	test.each([
 		["find foo", { offset: "20" }, "--offset is only valid with work list"],
 		[`cancel ${ITEM}`, { noDeliver: true }, "--no-deliver is only valid with"],
 		[`show ${ITEM}`, { via: "chat" }, "--via is only valid with work delegate"],
