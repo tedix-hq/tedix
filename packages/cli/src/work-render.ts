@@ -53,6 +53,7 @@ export function fail(
 		)
 			for (const command of details.nextCommands)
 				console.error(`Next: ${command}`);
+		if (details.hint) console.error(`Hint: ${details.hint}`);
 	}
 	return WORK_EXIT_FAIL;
 }

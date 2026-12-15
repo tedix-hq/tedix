@@ -524,7 +524,8 @@ nothing was sent) · 2 conflict, stale attempt, rejected evidence, or board erro
 refused the call or it failed). work run returns its command's exit code when that fails.
 With --json, every failure (exit 1 or 2) prints one object on stdout:
 {"error":{"message","reason",…},"message","reason","nextCommands":[…]}. Read reason to
-tell causes apart.
+tell causes apart. nextCommands holds only runnable tedix commands; a conflict also carries "hint"
+with the retry advice.
 `;
 }
 

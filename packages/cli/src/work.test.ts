@@ -1208,13 +1208,15 @@ describe("canonical board errors and credentials", () => {
 					currentWorkItemVersion: currentVersion,
 					changes: [{ changedFields: ["description"] }],
 				},
-				nextCommands: [
-					`tedix work get ${ITEM}`,
-					expect.stringContaining(
-						`--expected-work-item-version ${currentVersion}`,
-					),
-				],
+				nextCommands: [`tedix work get ${ITEM}`],
+				hint: expect.stringContaining(
+					`--expected-work-item-version ${currentVersion}`,
+				),
 			},
+			nextCommands: [`tedix work get ${ITEM}`],
+			hint: expect.stringContaining(
+				`--expected-work-item-version ${currentVersion}`,
+			),
 		});
 	});
 

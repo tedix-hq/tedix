@@ -14,6 +14,7 @@ export function workErrorReason(error: unknown): string | undefined {
 export function workErrorDetails(error: BoardError, id?: string) {
 	const reason = workErrorReason(error) ?? "WORK_ERROR";
 	let nextCommands: string[];
+	let hint: string | undefined;
 	if (
 		/verified external-agent session/i.test(error.message) ||
 		/identity|session_required/i.test(reason)
@@ -35,14 +36,17 @@ export function workErrorDetails(error: BoardError, id?: string) {
 		typeof error.data?.currentWorkItemVersion === "number"
 	) {
 		const currentVersion = error.data?.currentWorkItemVersion;
-		nextCommands = [
-			`tedix work get ${id}`,
-			`Re-read once, then retry once with --expected-work-item-version ${currentVersion} and updated changes; do not resend the same request.`,
-		];
+		nextCommands = [`tedix work get ${id}`];
+		hint = `Re-read once, then retry once with --expected-work-item-version ${currentVersion} and updated changes; do not resend the same request.`;
 	} else {
 		nextCommands = [`tedix work readiness ${id}`, `tedix work context ${id}`];
 	}
-	return { reason, message: error.message, nextCommands };
+	return {
+		reason,
+		message: error.message,
+		nextCommands,
+		...(hint ? { hint } : {}),
+	};
 }
 
 /** The one `--json` failure shape for every `tedix work` error, local or server. */
