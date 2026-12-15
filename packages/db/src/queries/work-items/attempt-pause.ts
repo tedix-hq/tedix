@@ -34,8 +34,8 @@ import {
  */
 export const PAUSED_ATTEMPT_RUNTIME_STATE = "waiting" as const;
 
-export const DEFAULT_ATTEMPT_PAUSE_HOLD_MS = 24 * 60 * 60_000;
-export const MAX_ATTEMPT_PAUSE_HOLD_MS = 7 * 24 * 60 * 60_000;
+const DEFAULT_ATTEMPT_PAUSE_HOLD_MS = 24 * 60 * 60_000;
+const MAX_ATTEMPT_PAUSE_HOLD_MS = 7 * 24 * 60 * 60_000;
 
 export type WorkAttemptPause = {
 	pausedAt: string;
@@ -45,7 +45,7 @@ export type WorkAttemptPause = {
 	resumedAt?: string;
 };
 
-export function readWorkAttemptPause(
+function readWorkAttemptPause(
 	attempt: Pick<WorkAttempt, "metadata">,
 ): WorkAttemptPause | null {
 	const pause = attempt.metadata.pause;
@@ -59,7 +59,7 @@ export function readWorkAttemptPause(
 }
 
 /** True for an Attempt that is paused now (not one that resumed). */
-export function isPausedWorkAttempt(
+function isPausedWorkAttempt(
 	attempt: Pick<WorkAttempt, "runtimeState" | "metadata">,
 ) {
 	return (

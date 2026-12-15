@@ -85,7 +85,7 @@ const RESPONSE_KINDS_BY_REQUEST_KIND: Record<
  * resolved and that is how; null otherwise. Such a question still takes the
  * asked user's correction (a non-resolving answer naming it).
  */
-export async function autoReplyToCorrect(
+async function autoReplyToCorrect(
 	db: DbQueryClient,
 	request: Pick<
 		WorkInteraction,

@@ -11,7 +11,7 @@ import {
 } from "../../schema/work-items";
 import { selectedStoredColumns } from "./factory-state";
 
-export function deliveryRepairSourceIntent(workItemId: string) {
+function deliveryRepairSourceIntent(workItemId: string) {
 	return `dispatcher-repair:${workItemId}`;
 }
 

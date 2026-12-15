@@ -727,7 +727,7 @@ export async function getReplyDraftLeaderboard(
 }
 
 /** The tedi response an auto-delivered draft became, or null. */
-export async function getAutoReplyResponse(
+async function getAutoReplyResponse(
 	db: DbQueryClient,
 	p: { orgId: string; interactionId: string; draftId: string },
 ): Promise<WorkInteractionResponse | null> {

@@ -181,7 +181,7 @@ function taskFeatureMatch(
  * approval that completes its Work raises it to a full success; a send-back,
  * failed Check or rework drops it to none.
  */
-export const SELF_REPORTED_WEIGHT = 0.5;
+const SELF_REPORTED_WEIGHT = 0.5;
 
 /** Counts and usage for routing, excluding failures outside the model's control. */
 export async function summarizeRoutingOutcomes(

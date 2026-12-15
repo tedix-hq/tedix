@@ -163,7 +163,7 @@ function computeAgingScore(createdAtMs: number | null, nowMs: number): number {
 	);
 }
 
-export function boundSchedulerFactChunks<T>(
+function boundSchedulerFactChunks<T>(
 	chunks: readonly (readonly T[])[],
 	cap: number,
 ): { rows: T[]; truncated: boolean } {
