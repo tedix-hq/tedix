@@ -1,7 +1,6 @@
 import { serviceBindingFetch } from "@tedix/api-client/internal";
 import {
 	APP_SOURCE_VALIDATION_VERSION,
-	APP_SOURCE_VALIDATION_VERSION_HEADER,
 	AppRuntimeConfigSchema,
 	AppRuntimeFilesSchema,
 } from "@tedix/api-contract/schemas/os-app-runtime";
@@ -32,19 +31,12 @@ export async function validateAppSource(
 			}),
 		},
 	);
-	// An older runtime rejects syntaxVersion as an unknown field. Distinguish
-	// that deployment mismatch from an actual syntax or dry-load diagnostic.
-	if (
-		response.headers.get(APP_SOURCE_VALIDATION_VERSION_HEADER) ===
-		String(APP_SOURCE_VALIDATION_VERSION)
-	) {
-		if (response.ok) return;
-		if (response.status === 400)
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				(await response.text()).slice(0, 4000),
-			);
-	}
+	if (response.ok) return;
+	if (response.status === 400)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			(await response.text()).slice(0, 4000),
+		);
 	throw createError(
 		ErrorCodes.BAD_GATEWAY,
 		"App validation unavailable; source was not saved",
