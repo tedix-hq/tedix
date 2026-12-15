@@ -1,3 +1,4 @@
+import cliNativeEndpoints from "@tedix/api-contract/assets/cli-native-endpoints.v1.json";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -582,6 +583,15 @@ test("work comments pages full comment bodies with their ids and authors", async
 		total: 3,
 		nextCursor: null,
 	});
+});
+
+test("every typed CLI endpoint is on the native allowlist", () => {
+	const allowlist = new Set(cliNativeEndpoints.nativeDirectEndpoints);
+	expect(
+		Object.values(WORK_NATIVE_ENDPOINTS)
+			.filter((endpoint) => !allowlist.has(endpoint))
+			.sort(),
+	).toEqual([]);
 });
 
 test("work activity does not omit later pages or include events older than --since", async () => {
