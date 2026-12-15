@@ -18,7 +18,7 @@ import {
 import {
 	BrowserLoginSessionSchema,
 	BrowserTakeoverStatusSchema,
-} from "../schemas/tedi";
+} from "../schemas/tedi-browser-policy";
 import { ApprovalEditsInputSchema } from "../schemas/approval-edits";
 import { ApprovalRequestIdSchema } from "../schemas/approval-request-id";
 

@@ -2,9 +2,11 @@ import {
 	BROWSER_SESSION_KEEP_ALIVE_MAX_MS,
 	BROWSER_SESSION_KEEP_ALIVE_MIN_MS,
 	BrowserHostnamePatternSchema,
+} from "@tedix/api-contract/schemas/tedi-browser-policy";
+import {
 	ToolPolicySchema,
 	type ToolPolicy,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-config";
 import { useEffect, useMemo, useState } from "react";
 import * as z from "zod";
 import { FormInput } from "@/components/forms/form-input";

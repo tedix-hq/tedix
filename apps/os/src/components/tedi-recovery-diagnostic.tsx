@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { TediRuntimeRecoveryDiagnosticResponse } from "@tedix/api-contract/schemas/tedi";
+import type { TediRuntimeRecoveryDiagnosticResponse } from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {

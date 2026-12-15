@@ -1,8 +1,8 @@
+import { type BrowserHostnamePolicy } from "@tedix/api-contract/schemas/tedi-browser-policy";
 import {
-	type BrowserHostnamePolicy,
 	type TediBudgets,
 	type ToolPolicy,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-config";
 import { type WebSearchPolicy } from "@tedix/api-contract/schemas/web-search";
 import { type HarnessLoopPolicy } from "@tedix/context-core/harness-version";
 import { type HttpPlatformClient } from "./brain/platform-client";

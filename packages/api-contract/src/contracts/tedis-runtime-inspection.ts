@@ -10,14 +10,16 @@ import {
 	TediIdParamSchema,
 	TediRuntimeStatusSchema,
 	TediScheduleListResponseSchema,
+	TediWakeResponseSchema,
+} from "../schemas/tedi";
+import {
 	TediRuntimeOutboxDiagnosticResponseSchema,
 	TediRuntimeRecoveryQuerySchema,
 	TediRuntimeRecoveryDiagnosticResponseSchema,
 	TelegramSecretPilotPhaseSchema,
 	TelegramSecretPilotReceiptSchema,
 	PrivateDelegationCheckReceiptSchema,
-	TediWakeResponseSchema,
-} from "../schemas/tedi";
+} from "../schemas/tedi-runtime-diagnostics";
 
 export function createTedisRuntimeInspectionProcedures() {
 	return {

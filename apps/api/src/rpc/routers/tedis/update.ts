@@ -1,5 +1,5 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { canManageBrowserEgress } from "@tedix/api-contract/schemas/tedi";
+import { canManageBrowserEgress } from "@tedix/api-contract/schemas/tedi-browser-policy";
 import { upsertTediInferencePolicy } from "@tedix/db/queries/billing/inference-policies";
 import {
 	getRuntimeProfileById,

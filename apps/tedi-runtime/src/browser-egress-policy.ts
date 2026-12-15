@@ -1,7 +1,7 @@
 import {
 	browserAllowedHostnames,
 	type BrowserHostnamePolicy,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-browser-policy";
 
 export type BrowserEgressDecision =
 	| { decision: "allow"; hostname: string }

@@ -1,7 +1,7 @@
 import {
 	ToolPolicySchema,
 	type ToolPolicy,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-config";
 import { Switch } from "@/components/kumo/switch";
 
 export function BrowserConsoleSignIn({

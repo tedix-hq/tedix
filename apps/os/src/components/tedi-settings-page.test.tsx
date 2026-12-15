@@ -2,7 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { ToolPolicySettingsForm } from "./tedi-tool-policy-form";
-import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi";
+import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

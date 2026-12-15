@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import type { BrowserHostnamePolicy } from "@tedix/api-contract/schemas/tedi";
+import type { BrowserHostnamePolicy } from "@tedix/api-contract/schemas/tedi-browser-policy";
 import type {
 	Browser,
 	ListableBrowserSessionStore,

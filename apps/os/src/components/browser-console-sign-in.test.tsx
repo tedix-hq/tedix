@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi";
+import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
 import { BrowserConsoleSignIn } from "./browser-console-sign-in";
 
 (

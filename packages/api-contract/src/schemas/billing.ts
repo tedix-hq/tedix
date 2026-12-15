@@ -6,7 +6,10 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
 import { RunnerPlanUsageSchema } from "./runner-plan-usage";
-import { CutoverInspectionHopSchema, type CutoverInspectionHop } from "./tedi";
+import {
+	CutoverInspectionHopSchema,
+	type CutoverInspectionHop,
+} from "./tedi-runtime-diagnostics";
 
 // =============================================================================
 // BILLING SCHEMAS

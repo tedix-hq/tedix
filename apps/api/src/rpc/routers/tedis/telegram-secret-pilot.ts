@@ -11,7 +11,7 @@
 import {
 	TelegramSecretPilotRuntimeReceiptSchema,
 	type TelegramSecretPilotReceipt,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 import {
 	deleteTediSecret,
 	getTediSecret,

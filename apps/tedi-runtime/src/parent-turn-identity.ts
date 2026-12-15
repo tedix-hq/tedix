@@ -6,11 +6,13 @@ import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/mcp-analytics";
 import {
 	type BrowserHostnamePolicy,
 	BrowserHostnamePolicySchema,
+} from "@tedix/api-contract/schemas/tedi-browser-policy";
+import {
 	type TediBudgets,
 	TediBudgetsSchema,
 	type ToolPolicy,
 	ToolPolicySchema,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-config";
 import {
 	type WebSearchPolicy,
 	WebSearchPolicySchema,

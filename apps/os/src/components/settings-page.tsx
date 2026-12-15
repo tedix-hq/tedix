@@ -12,7 +12,7 @@ import type {
 	OsUserPreferences,
 	OsUserPreferencesState,
 } from "@tedix/api-contract/schemas/user-settings";
-import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi";
+import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi-config";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { Desktop, Moon, SignOut, Sun } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

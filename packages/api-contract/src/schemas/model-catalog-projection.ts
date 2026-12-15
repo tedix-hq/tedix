@@ -54,7 +54,7 @@ import {
 } from "./model-catalog";
 import { ChatModelPresentationSchema } from "./model-catalog-preferences";
 import { ModelsDevProviderIdSchema } from "./models-dev";
-import { AiGatewayModelTierSchema } from "./tedi";
+import { AiGatewayModelTierSchema } from "./tedi-config";
 
 // =============================================================================
 // EXPLANATION SHAPE

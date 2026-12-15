@@ -1,7 +1,7 @@
 import {
 	type TediBudgets,
 	TediBudgetsSchema,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-config";
 
 /** Resolve stored overrides; usage limits are monthly credits held by billing. */
 export function resolveTediBudgets(stored: unknown): TediBudgets {

@@ -3,7 +3,7 @@ import {
 	TediRuntimeRecoveryDiagnosticResponseSchema,
 	TediRuntimeRecoveryFailureResponseSchema,
 	type TediRuntimeRecoveryDiagnosticResponse,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 import { agentAdminFetch, type AgentAdminFetchFailure } from "./runtime-admin";
 import { assertPlatformAdminOrServiceBinding } from "./rebind";
 import {

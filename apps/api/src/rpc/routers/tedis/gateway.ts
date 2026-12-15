@@ -7,7 +7,7 @@ import type {
 	EmbeddedTurnQuotaPolicy,
 } from "@tedix/api-contract/schemas/embedded-widget-access";
 import type { HostDelegation } from "@tedix/api-contract/schemas/host-delegation";
-import type { TediSendMessageResponse } from "@tedix/api-contract/schemas/tedi";
+import type { TediSendMessageResponse } from "@tedix/api-contract/schemas/tedi-sessions";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 /**
  * Tedis Router - runtime messaging.

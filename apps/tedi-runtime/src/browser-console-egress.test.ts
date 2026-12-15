@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import {
-	TEDIX_CONSOLE_SIGN_IN_HOSTNAMES,
-	ToolPolicySchema,
-} from "@tedix/api-contract/schemas/tedi";
+import { TEDIX_CONSOLE_SIGN_IN_HOSTNAMES } from "@tedix/api-contract/schemas/tedi-browser-policy";
+import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
 import {
 	browserEgressDecision,
 	persistentBrowserEgress,

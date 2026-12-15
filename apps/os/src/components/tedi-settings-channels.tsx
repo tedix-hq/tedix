@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import * as z from "zod";
-import type { ChannelsConfig } from "@tedix/api-contract/schemas/tedi";
+import type { ChannelsConfig } from "@tedix/api-contract/schemas/tedi-config";
 import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import { Button } from "@/components/kumo/button";

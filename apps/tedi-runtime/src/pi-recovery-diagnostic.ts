@@ -8,7 +8,7 @@ import {
 	TediRuntimeRecoveryQuerySchema,
 	type TediRuntimeRecoveryDiagnosticResponse,
 	type TediRuntimeRecoveryFailureCode,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 
 /** Only a known code crosses the admin boundary; any other message stays private. */
 export function piRecoveryFailureCode(

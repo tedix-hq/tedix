@@ -1,7 +1,7 @@
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
 import { projectPiRecovery } from "./pi-recovery-diagnostic";
-import { TediRuntimeRecoveryQuerySchema } from "@tedix/api-contract/schemas/tedi";
+import { TediRuntimeRecoveryQuerySchema } from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 import {
 	ROOT_CONVERSATION_ID,
 	type Conversation,

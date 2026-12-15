@@ -6,7 +6,7 @@ import {
 import { DecisionModelSchema } from "@tedix/api-contract/schemas/jev";
 import { PLATFORM_RETRIEVAL_MODELS } from "@tedix/api-contract/schemas/retrieval-models";
 import { JEV_DIRECT_MODEL } from "@tedix/workers-ai/jev";
-import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi";
+import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi-config";
 
 export interface EffectiveAiGatewayAdmissionPolicy {
 	organization?: AiGatewayAdmissionPolicy;

@@ -1,4 +1,4 @@
-import { PrivateDelegationCheckRuntimeRequestSchema } from "@tedix/api-contract/schemas/tedi";
+import { PrivateDelegationCheckRuntimeRequestSchema } from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 import { secureEqual } from "@tedix/worker-kit/request-auth";
 import type { DoSqlRunner } from "./brain-bridge-do";
 import { DoDelegationStateStore } from "./delegation-state-store-do";

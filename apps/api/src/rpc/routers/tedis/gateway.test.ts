@@ -1,7 +1,7 @@
 import { call, os } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { issueGatewayBrowserToken } from "@tedix/auth/gateway-browser-token";
-import { TediSendMessageResponseSchema } from "@tedix/api-contract/schemas/tedi";
+import { TediSendMessageResponseSchema } from "@tedix/api-contract/schemas/tedi-sessions";
 import type { BaseContext } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import {

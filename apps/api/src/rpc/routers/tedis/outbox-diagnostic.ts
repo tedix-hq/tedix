@@ -3,7 +3,7 @@
 import {
 	TediRuntimeOutboxDiagnosticResponseSchema,
 	type TediRuntimeOutboxDiagnosticResponse,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
 import { agentAdminFetch } from "./runtime-admin";
 import { assertPlatformAdminOrServiceBinding } from "./rebind";
 import {

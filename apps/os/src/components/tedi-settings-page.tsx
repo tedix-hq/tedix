@@ -19,7 +19,7 @@ import { TediConsoleAccess } from "./tedi-console-access";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { TediAppAssignmentRole } from "@tedix/api-contract/schemas/tedi-app-assignments";
-import { canManageBrowserEgress } from "@tedix/api-contract/schemas/tedi";
+import { canManageBrowserEgress } from "@tedix/api-contract/schemas/tedi-browser-policy";
 import { BrowserConsoleSignIn } from "@/components/browser-console-sign-in";
 import { ToolPolicySettingsForm } from "@/components/tedi-tool-policy-form";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -27,7 +27,7 @@ import type {
 	QuietHours,
 	SelfImprovementPolicy,
 	TediBudgets,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-config";
 import { ArrowsClockwise, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import type * as z from "zod";

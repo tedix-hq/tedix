@@ -1,6 +1,6 @@
 /** D1-owned effective inference-admission policies. */
 
-import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi";
+import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi-config";
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";

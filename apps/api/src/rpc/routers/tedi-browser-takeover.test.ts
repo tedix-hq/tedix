@@ -1,10 +1,8 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import {
-	canManageBrowserEgress,
-	ToolPolicySchema,
-} from "@tedix/api-contract/schemas/tedi";
+import { canManageBrowserEgress } from "@tedix/api-contract/schemas/tedi-browser-policy";
+import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
 
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(),

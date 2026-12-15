@@ -10,7 +10,7 @@ import type { EmbeddedUsageAttribution } from "@tedix/api-contract/schemas/embed
  */
 
 import type { AgentRequestProposal } from "@tedix/api-contract/schemas/agent-requests";
-import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi";
+import type { AiGatewayAdmissionPolicy } from "@tedix/api-contract/schemas/tedi-config";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql } from "drizzle-orm";
 import {

@@ -6,6 +6,8 @@ import {
 	TediChannelConfigSchema,
 	TediChannelConfigUpdateResponseSchema,
 	TediIdParamSchema,
+} from "../schemas/tedi";
+import {
 	TediSendMessageResponseSchema,
 	TediSessionDeleteResponseSchema,
 	TediSessionKeySchema,
@@ -13,7 +15,7 @@ import {
 	TediSessionStatePatchSchema,
 	TediSessionStateSchema,
 	TediSessionsBulkDeleteResponseSchema,
-} from "../schemas/tedi";
+} from "../schemas/tedi-sessions";
 
 export function createTedisChannelsSessionsProcedures() {
 	return {

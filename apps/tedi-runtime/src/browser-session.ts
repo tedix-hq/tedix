@@ -3,7 +3,7 @@ import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-run
 import type {
 	BrowserHostnamePolicy,
 	BrowserSessionPolicy,
-} from "@tedix/api-contract/schemas/tedi";
+} from "@tedix/api-contract/schemas/tedi-browser-policy";
 import {
 	Browser,
 	type BrowserBinding,

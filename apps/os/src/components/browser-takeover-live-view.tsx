@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { BrowserTakeoverStatusSchema } from "@tedix/api-contract/schemas/tedi";
+import { BrowserTakeoverStatusSchema } from "@tedix/api-contract/schemas/tedi-browser-policy";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";

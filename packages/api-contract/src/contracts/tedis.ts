@@ -25,17 +25,10 @@ import {
 	AddCustomDomainInputSchema,
 	CreateTediInputSchema,
 	CustomDomainSchema,
-	IngestRuntimeProjectionInputSchema,
-	ListCallableTedisBySlugsInputSchema,
-	ListCallableTedisBySlugsResponseSchema,
-	ListTediRuntimeMetaBySlugsInputSchema,
-	ListTediRuntimeMetaBySlugsResponseSchema,
 	TediIdParamSchema,
-	TediIngestProjectionResponseSchema,
 	TediModelPolicyResponseSchema,
 	TediRepairResponseSchema,
 	TediRotateAccessKeyResponseSchema,
-	TediRuntimeProjectionResponseSchema,
 	TediSchema,
 	TediRosterSortSchema,
 	TediStatusSchema,
@@ -44,6 +37,17 @@ import {
 	UpdateTediGovernanceResponseSchema,
 	UpdateTediInputSchema,
 } from "../schemas/tedi";
+import {
+	ListCallableTedisBySlugsInputSchema,
+	ListCallableTedisBySlugsResponseSchema,
+	ListTediRuntimeMetaBySlugsInputSchema,
+	ListTediRuntimeMetaBySlugsResponseSchema,
+} from "../schemas/tedi-runtime-meta";
+import {
+	IngestRuntimeProjectionInputSchema,
+	TediIngestProjectionResponseSchema,
+	TediRuntimeProjectionResponseSchema,
+} from "../schemas/tedi-runtime-projection";
 import { DelegationProfileSchema } from "./earned-delegation";
 import { CronExecutionSchema } from "./flywheel-health";
 import { GrowthSnapshotMetricsSchema } from "./growth-snapshots";
