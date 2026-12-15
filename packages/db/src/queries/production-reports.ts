@@ -396,7 +396,7 @@ export async function readLegacyAppMetadataReport(
  * (e079543c7f). A bare day compares correctly against both ISO timestamps and
  * SQLite's `CURRENT_TIMESTAMP` form, so a bound never splits the cutover day.
  */
-const WALLET_CUTOVER_DAY = "2026-11-23";
+export const WALLET_CUTOVER_DAY = "2026-11-23";
 
 export type LegacyBillingReportRow = Record<
 	string,

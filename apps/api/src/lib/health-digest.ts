@@ -22,6 +22,10 @@ import type {
 	getRecentProviderAttributionHealth,
 	getRecentProviderPricingHealth,
 } from "@tedix/db/queries/billing/health";
+import type {
+	listUnreservedTokenCallGroups,
+	readUnreservedTokenCallTotals,
+} from "@tedix/db/queries/billing/unreserved-token-calls";
 import type { DbClient } from "@tedix/db/client";
 import type { BillingGatewayReconciliationRow } from "@tedix/db/schema/billing-gateway-reconciliations";
 import type { listGraphProjectionConsumerHealth } from "@tedix/db/queries/graph-projection/backlog";
@@ -784,6 +788,40 @@ async function collectHealthConditions(
 }
 
 const PRICING_CONDITION_KEY = "provider-pricing-incomplete";
+const UNRESERVED_CONDITION_KEY = "billing-unreserved-unexplained";
+
+/**
+ * Successful token calls in the last 24h with no wallet hold and no declared
+ * reason to be free (see `unreserved-token-calls.ts` for the reasons).
+ */
+function unreservedTokenCallConditions(
+	totals: Awaited<ReturnType<typeof readUnreservedTokenCallTotals>>,
+	groups: Awaited<ReturnType<typeof listUnreservedTokenCallGroups>>["groups"],
+): HealthCondition[] {
+	if (totals.undeclaredCalls === 0) return [];
+	const examples = groups
+		.filter((group) => !group.declaredFree)
+		.slice(0, 3)
+		.map((group) =>
+			`${group.source} ${group.sessionType} ${group.provider ?? "unknown"} ${group.admission} (${group.calls})`
+				.replace(/[\p{Cc}\p{Cf}<>&]/gu, "")
+				.slice(0, 160),
+		)
+		.join("; ");
+	return [
+		{
+			key: UNRESERVED_CONDITION_KEY,
+			severity: "P2",
+			bucketRank:
+				totals.undeclaredCalls >= 1000
+					? 3
+					: totals.undeclaredCalls >= 100
+						? 2
+						: 1,
+			detail: `${totals.undeclaredCalls} successful token calls in the last 24h have no wallet hold and no declared reason to be free (${totals.declaredFreeCalls} more were declared free). ${examples}. Report unreserved_token_calls has the full breakdown.`,
+		},
+	];
+}
 
 /** Bounded diagnostic text, never raw metadata or high-cardinality alert keys. */
 function providerPricingHealthConditions(
@@ -933,6 +971,28 @@ export async function runPlatformHealthDigest(
 			},
 		);
 	}
+	let unreservedQuerySucceeded = false;
+	try {
+		const { listUnreservedTokenCallGroups, readUnreservedTokenCallTotals } =
+			await import("@tedix/db/queries/billing/unreserved-token-calls");
+		// created_at is stored as `YYYY-MM-DD HH:MM:SS`; compare in that form.
+		const storedTime = (ms: number) =>
+			new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+		const window = {
+			sinceInclusive: storedTime(nowMs - 24 * 60 * 60 * 1000),
+			untilExclusive: storedTime(nowMs),
+		};
+		const totals = await readUnreservedTokenCallTotals(db, window);
+		const { groups } = totals.undeclaredCalls
+			? await listUnreservedTokenCallGroups(db, window, { limit: 20 })
+			: { groups: [] };
+		conditions.push(...unreservedTokenCallConditions(totals, groups));
+		unreservedQuerySucceeded = true;
+	} catch (error) {
+		console.error("[health-digest] unreserved token call query failed", {
+			exception: safeExceptionTopology(error),
+		});
+	}
 	let gatewayReconciliation: BillingGatewayReconciliationRow[] = [];
 	let gatewayReconciliationQuerySucceeded = false;
 	try {
@@ -972,6 +1032,8 @@ export async function runPlatformHealthDigest(
 					verifiedCloudflareCostKeys.has(state.conditionKey)) &&
 				(pricingQuerySucceeded ||
 					state.conditionKey !== PRICING_CONDITION_KEY) &&
+				(unreservedQuerySucceeded ||
+					state.conditionKey !== UNRESERVED_CONDITION_KEY) &&
 				(attributionQuerySucceeded || !attributionKey(state.conditionKey)) &&
 				(gatewayReconciliationQuerySucceeded ||
 					!gatewayReconciliationKey(state.conditionKey)),

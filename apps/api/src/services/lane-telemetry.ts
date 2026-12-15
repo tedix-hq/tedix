@@ -395,7 +395,9 @@ export async function distillLaneLesson(
 	const unavailable = { lesson: null, lessonStatus: "unavailable" as const };
 	if (!telemetry.finishedAt || !telemetry.finalMessage) return unavailable;
 	const raw = await runDistillModel(
-		organizationModelEnv(context.env, context.db, owner.organizationId),
+		organizationModelEnv(context.env, context.db, owner.organizationId, {
+			billWorkersAiSurface: "lane-lesson",
+		}),
 		JSON.stringify({
 			finalMessage: telemetry.finalMessage,
 			corrections: telemetry.corrections,

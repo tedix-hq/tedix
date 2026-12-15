@@ -19,7 +19,13 @@ import {
 	readLegacyBillingRetirementReport,
 	readLegacySkillRunFallbacksReport,
 	readRetentionBacklogReport,
+	WALLET_CUTOVER_DAY,
 } from "@tedix/db/queries/production-reports";
+import {
+	listUnreservedTokenCallGroups,
+	listUnreservedTokenCallOrganizations,
+	readUnreservedTokenCallTotals,
+} from "@tedix/db/queries/billing/unreserved-token-calls";
 import type { BaseContext } from "../rpc/context";
 import { agentAdminFetch } from "../rpc/routers/tedis/runtime-admin";
 
@@ -108,6 +114,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		title: "Legacy skill run and approval fallbacks",
 		description:
 			"Across the installation: factory workflows still holding the template-v1 slot guard; skill runs fenced only by a REVOKED error marker or missing their skill revision (and how many of those are their skill's latest run); runtime submissions without a phase, and open skill-workflow submissions without a workflow epoch; harness versions without an organization; pending or approved owner tool approvals without a dispatch hash and repo commit approvals without a change fingerprint; whether the commitment-wake checkpoint row exists; and the tedi cron ledger's total and last-24-hour rows. One counting read per table.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+	},
+	unreserved_token_calls: {
+		title: "Token calls without a wallet hold",
+		description:
+			"Successful non-tenant token calls ingested since 2026-11-23 without a reservation or wallet hold, split into calls declared free and unexplained calls. Declared free: the admission settled externally (the organization pays the provider) or with billing disabled; the organization's own key or account paid (runner Attempts, provider tests, speech, skills, document conversion, the Bedrock meter); a document conversion Cloudflare does not charge; or a Vertex call on Tedix's credential recorded as usage evidence. Unexplained: no execution record, a missing execution record, or a managed execution whose call lost its hold. Returns totals, up to 120 groups by source, session type, provider and admission, and up to 60 organizations with the most unexplained calls.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,
@@ -212,6 +227,39 @@ async function runLegacyBillingRetirement(
 	return {
 		rows: report.rows,
 		complete: report.complete,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+async function runUnreservedTokenCalls(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const window = { sinceInclusive: WALLET_CUTOVER_DAY };
+	const rows: ProductionReportRow[] = [];
+	const totals = await readUnreservedTokenCallTotals(db, window);
+	rows.push({ check: "totals", ...totals });
+	if (Date.now() >= input.deadline)
+		return { rows, complete: false, nextCursor: null, store: coreStore(db) };
+	const paths = await listUnreservedTokenCallGroups(db, window, {
+		limit: 120,
+	});
+	rows.push(...paths.groups.map((group) => ({ check: "by_path", ...group })));
+	if (Date.now() >= input.deadline)
+		return { rows, complete: false, nextCursor: null, store: coreStore(db) };
+	const orgs = await listUnreservedTokenCallOrganizations(db, window, {
+		limit: 60,
+	});
+	rows.push(
+		...orgs.organizations.map((org) => ({ check: "by_organization", ...org })),
+	);
+	return {
+		rows,
+		complete:
+			Date.now() < input.deadline &&
+			paths.totalGroups <= paths.groups.length &&
+			orgs.totalOrganizations <= orgs.organizations.length,
 		nextCursor: null,
 		store: coreStore(db),
 	};
@@ -478,6 +526,7 @@ const RUNNERS: Record<
 	legacy_app_metadata_shapes: runLegacyAppMetadataShapes,
 	legacy_billing_retirement: runLegacyBillingRetirement,
 	legacy_skill_run_fallbacks: runLegacySkillRunFallbacks,
+	unreserved_token_calls: runUnreservedTokenCalls,
 };
 
 export async function runProductionReport(

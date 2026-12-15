@@ -372,6 +372,9 @@ function nonnegInt(value: number | null | undefined): number | undefined {
 		: undefined;
 }
 
+/** Ledger id of Vertex calls on Tedix's own credential; never billed to the organization. */
+export const VERTEX_DIRECT_GATEWAY_ID = "vertex-direct";
+
 /**
  * One `tedi_call_costs` row per dispatched Vertex call. Rows are usage
  * evidence, never customer-billed usage: they carry no `executionId`, so the
@@ -416,8 +419,10 @@ export function buildVertexCallCostRow(
 		id: crypto.randomUUID(),
 		tediId: input.tediId ?? null,
 		orgId: input.orgId,
-		gatewayLogId: input.gatewayLogId ?? `vertex-direct:${crypto.randomUUID()}`,
-		gatewayId: "vertex-direct",
+		gatewayLogId:
+			input.gatewayLogId ??
+			`${VERTEX_DIRECT_GATEWAY_ID}:${crypto.randomUUID()}`,
+		gatewayId: VERTEX_DIRECT_GATEWAY_ID,
 		snapshotAt: input.snapshotAt ?? new Date().toISOString(),
 		model: input.model,
 		provider: "google-vertex",
