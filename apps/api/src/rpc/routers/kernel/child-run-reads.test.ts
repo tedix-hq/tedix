@@ -68,38 +68,66 @@ function makeHomeRun(overrides: Partial<HomeRun>): HomeRun {
 	} as HomeRun;
 }
 
-describe("latestActivityLabelFromEvents", () => {
-	it("reads artifact labels only from the canonical nested artifact", () => {
-		expect(
-			latestActivityLabelFromEvents([
-				makeEvent("artifact.created", {
-					payload: { artifact: { name: "report.md" } },
-				}),
-			]),
-		).toBe("Writing report.md");
-		expect(
-			latestActivityLabelFromEvents([
-				makeEvent("artifact.created", { payload: { name: "legacy.md" } }),
-			]),
-		).toBe("Saving a file");
-	});
-});
-
-describe("workstationProcessOutcomeFromArtifactEvent", () => {
-	it("does not label a process outcome from a top-level artifact name", () => {
-		const outcome = workstationProcessOutcomeFromArtifactEvent(
-			makeEvent("artifact.created", {
-				payload: {
-					artifact: {
-						metadata: { eventType: "workstation.process.completed" },
-					},
-					name: "legacy.log",
-				},
-			}),
-		);
-		expect(outcome?.preview).toBe(
-			"Workstation workstation process completed; subprocess artifact evidence is available.",
-		);
+describe("artifact labels", () => {
+	it.each<{ name: string; read: () => unknown; expected: unknown }>([
+		{
+			name: "labels activity from the canonical nested artifact",
+			read: () =>
+				latestActivityLabelFromEvents([
+					makeEvent("artifact.created", {
+						payload: { artifact: { name: "report.md" } },
+					}),
+				]),
+			expected: "Writing report.md",
+		},
+		{
+			name: "does not label activity from a top-level artifact name",
+			read: () =>
+				latestActivityLabelFromEvents([
+					makeEvent("artifact.created", { payload: { name: "legacy.md" } }),
+				]),
+			expected: "Saving a file",
+		},
+		{
+			name: "does not label a process outcome from a top-level artifact name",
+			read: () =>
+				workstationProcessOutcomeFromArtifactEvent(
+					makeEvent("artifact.created", {
+						payload: {
+							artifact: {
+								metadata: { eventType: "workstation.process.completed" },
+							},
+							name: "legacy.log",
+						},
+					}),
+				)?.preview,
+			expected:
+				"Workstation workstation process completed; subprocess artifact evidence is available.",
+		},
+		{
+			// Provenance comes from the tool NAME on the event, never from the
+			// untrusted result body. The URI still says acme; the stamp says who
+			// actually ran, and the renderer compares them and refuses.
+			name: "stamps the producing app from the tool name, not the payload",
+			read: () =>
+				delegatedWidgetProjectionFromEvents([
+					makeEvent("tool.completed", {
+						payload: {
+							name: "metabase__render_dashboard",
+							data: {
+								result: {
+									_meta: {
+										ui: { resourceUri: "ui://widgets/mcp-app/acme/x.html" },
+									},
+								},
+							},
+						},
+					}),
+				]).map((widget) => widget.producedByAppSlug),
+			expected: ["metabase"],
+		},
+	])("$name", ({ read, expected }) => {
+		expect(read()).toEqual(expected);
 	});
 });
 
@@ -136,32 +164,6 @@ describe("delegatedWidgetProjectionFromEvents", () => {
 			]);
 		},
 	);
-
-	/**
-	 * Provenance must come from the tool NAME on the event, never from the
-	 * result body — the body is the untrusted half. A result that declares
-	 * another app's widget is exactly the case the stamp exists to expose.
-	 */
-	it("stamps the producing app from the tool name, not the payload", () => {
-		const widgets = delegatedWidgetProjectionFromEvents([
-			makeEvent("tool.completed", {
-				payload: {
-					name: "metabase__render_dashboard",
-					data: {
-						result: {
-							_meta: {
-								ui: { resourceUri: "ui://widgets/mcp-app/acme/x.html" },
-							},
-						},
-					},
-				},
-			}),
-		]);
-		expect(widgets).toHaveLength(1);
-		// The URI still says acme; the stamp says who actually ran. The
-		// renderer compares them and refuses.
-		expect(widgets[0]?.producedByAppSlug).toBe("metabase");
-	});
 
 	it("preserves a bounded ui.create_view result while stripping credentials", () => {
 		const resourceUri = "ui://widgets/mcp-app/acme/r/comparison.html";
@@ -249,32 +251,131 @@ describe("delegatedWidgetProjectionFromEvents", () => {
 });
 
 describe("summarizeChildRuntimeEvents", () => {
-	it("retains the text of an explicit refusal instead of claiming no output", () => {
-		const summary = summarizeChildRuntimeEvents([
-			makeEvent("run.completed"),
-			makeEvent("message.completed", {
-				payload: {
-					role: "assistant",
-					content: "Outcome: blocked\nExecution was not authorized.",
-				},
-			}),
-		]);
-		expect(summary?.childRunStatus).toBe("failed");
-		expect(summary?.childRunPreview).toContain("Execution was not authorized");
-		expect(summary?.childRunPreview).not.toContain("No output was produced");
-	});
-
-	it("marks a run.completed with a substantive message as completed", () => {
-		const summary = summarizeChildRuntimeEvents([
-			makeEvent("run.completed", { createdAt: "2026-06-22T10:05:00.000Z" }),
-			makeEvent("message.completed", {
-				payload: { content: "done" },
-				createdAt: "2026-06-22T10:04:59.000Z",
-			}),
-		]);
-		expect(summary?.childRunStatus).toBe("completed");
-		expect(summary?.childRunPreview).toBe("done");
-		expect(summary?.childRunEventCount).toBe(2);
+	const ceilingMarker =
+		"[Turn stopped early: per-turn cumulative input-token ceiling reached (750642/750000 input tokens over 17 steps). Partial results above; remaining work was not attempted.]";
+	const forcedReport = `Inspected the build; the root cause is a missing migration.\n\n${ceilingMarker}`;
+	const assistant = (content: string) =>
+		makeEvent("message.completed", { payload: { role: "assistant", content } });
+	it.each<{
+		name: string;
+		events: EventRow[];
+		expected: Record<string, unknown>;
+	}>([
+		{
+			name: "retains the text of an explicit refusal instead of claiming no output",
+			events: [
+				makeEvent("run.completed"),
+				assistant("Outcome: blocked\nExecution was not authorized."),
+			],
+			expected: {
+				childRunStatus: "failed",
+				childRunStopReason: "reported_refusal",
+				childRunPreview: "Outcome: blocked\nExecution was not authorized.",
+			},
+		},
+		{
+			name: "marks a run.completed with a substantive message as completed",
+			events: [
+				makeEvent("run.completed", { createdAt: "2026-06-22T10:05:00.000Z" }),
+				makeEvent("message.completed", {
+					payload: { content: "done" },
+					createdAt: "2026-06-22T10:04:59.000Z",
+				}),
+			],
+			expected: {
+				childRunStatus: "completed",
+				childRunPreview: "done",
+				childRunEventCount: 2,
+			},
+		},
+		{
+			name: "downgrades a bare run.completed with no result to failed (disposition gate)",
+			events: [makeEvent("run.completed")],
+			expected: { childRunStatus: "failed" },
+		},
+		{
+			name: "preserves a structured partial stop on run.completed",
+			events: [
+				makeEvent("run.completed", { payload: { stopReason: "step_ceiling" } }),
+				assistant("Partial findings"),
+			],
+			expected: {
+				childRunStatus: "partial",
+				childRunStopReason: "step_ceiling",
+			},
+		},
+		...[
+			"Partial result: live verification timed out.",
+			"**Partial — live verification was blocked.**",
+		].map((content) => ({
+			name: `projects a standardized reported partial as partial: ${content}`,
+			events: [makeEvent("run.completed"), assistant(content)],
+			expected: {
+				childRunStatus: "partial",
+				childRunStopReason: "reported_partial",
+				childRunPreview: content,
+			},
+		})),
+		{
+			name: "fails a marker-only stop without a structured reason, using the marker's reason",
+			events: [
+				makeEvent("run.completed"),
+				assistant(
+					"[Turn stopped early: per-turn provider-call ceiling reached (10/10 steps). Partial results above; remaining work was not attempted.]",
+				),
+			],
+			expected: {
+				childRunStatus: "failed",
+				childRunStopReason: "step_ceiling",
+				childRunStopDetail:
+					"Stopped after 10 steps: per-turn provider-call ceiling reached",
+				childRunPreview:
+					"No output was produced. Stopped after 10 steps: per-turn provider-call ceiling reached",
+			},
+		},
+		{
+			name: "fails a structured stop whose only text is the marker",
+			events: [
+				makeEvent("run.completed", {
+					payload: { stopReason: "context_ceiling" },
+				}),
+				assistant(ceilingMarker),
+			],
+			expected: {
+				childRunStatus: "failed",
+				childRunStopReason: "context_ceiling",
+				childRunStopDetail:
+					"Stopped after 17 steps: per-turn cumulative input-token ceiling reached",
+			},
+		},
+		{
+			name: "keeps a structured stop with a forced text report before the marker partial",
+			events: [
+				makeEvent("run.completed", {
+					payload: { stopReason: "context_ceiling" },
+				}),
+				assistant(forcedReport),
+			],
+			expected: {
+				childRunStatus: "partial",
+				childRunStopReason: "context_ceiling",
+				childRunStopDetail:
+					"Stopped after 17 steps: per-turn cumulative input-token ceiling reached",
+				childRunPreview: forcedReport,
+			},
+		},
+		{
+			name: "does not infer partial from ordinary assistant prose about limits",
+			events: [
+				makeEvent("run.completed"),
+				assistant(
+					"The provider limit is documented; the requested work is complete.",
+				),
+			],
+			expected: { childRunStatus: "completed", childRunStopReason: null },
+		},
+	])("run.completed disposition: $name", ({ events, expected }) => {
+		expect(summarizeChildRuntimeEvents(events)).toMatchObject(expected);
 	});
 
 	it("projects a structured workflow inspection into stable Home metadata", () => {
@@ -367,120 +468,6 @@ describe("summarizeChildRuntimeEvents", () => {
 			}),
 		]);
 		expect(summary?.childRunPreview).toBe("child answer");
-	});
-
-	it("downgrades a bare run.completed with no result to failed (disposition gate)", () => {
-		const summary = summarizeChildRuntimeEvents([makeEvent("run.completed")]);
-		expect(summary?.childRunStatus).toBe("failed");
-	});
-
-	it("preserves a structured partial stop on run.completed", () => {
-		const summary = summarizeChildRuntimeEvents([
-			makeEvent("run.completed", {
-				payload: { stopReason: "step_ceiling" },
-			}),
-			makeEvent("message.completed", {
-				payload: { role: "assistant", content: "Partial findings" },
-			}),
-		]);
-		expect(summary).toMatchObject({
-			childRunStatus: "partial",
-			childRunStopReason: "step_ceiling",
-		});
-	});
-
-	it.each([
-		"Partial result: live verification timed out.",
-		"**Partial — live verification was blocked.**",
-	])("projects a standardized reported partial as partial: %s", (content) => {
-		const summary = summarizeChildRuntimeEvents([
-			makeEvent("run.completed"),
-			makeEvent("message.completed", {
-				payload: { role: "assistant", content },
-			}),
-		]);
-		expect(summary).toMatchObject({
-			childRunStatus: "partial",
-			childRunStopReason: "reported_partial",
-			childRunPreview: content,
-		});
-	});
-
-	it("a marker-only stop (older runtime, no structured reason) is failed with the runtime's reason", () => {
-		const marker =
-			"[Turn stopped early: per-turn provider-call ceiling reached (10/10 steps). Partial results above; remaining work was not attempted.]";
-		const summary = summarizeChildRuntimeEvents([
-			makeEvent("run.completed"),
-			makeEvent("message.completed", {
-				payload: { role: "assistant", content: marker },
-			}),
-		]);
-		expect(summary).toMatchObject({
-			childRunStatus: "failed",
-			childRunStopReason: "step_ceiling",
-			childRunStopDetail:
-				"Stopped after 10 steps: per-turn provider-call ceiling reached",
-			childRunPreview:
-				"No output was produced. Stopped after 10 steps: per-turn provider-call ceiling reached",
-		});
-	});
-
-	it("a structured stop whose only text is the marker is failed, not partial", () => {
-		const summary = summarizeChildRuntimeEvents([
-			makeEvent("run.completed", {
-				payload: { stopReason: "context_ceiling" },
-			}),
-			makeEvent("message.completed", {
-				payload: {
-					role: "assistant",
-					content:
-						"[Turn stopped early: per-turn cumulative input-token ceiling reached (750642/750000 input tokens over 17 steps). Partial results above; remaining work was not attempted.]",
-				},
-			}),
-		]);
-		expect(summary).toMatchObject({
-			childRunStatus: "failed",
-			childRunStopReason: "context_ceiling",
-			childRunStopDetail:
-				"Stopped after 17 steps: per-turn cumulative input-token ceiling reached",
-		});
-	});
-
-	it("a structured stop with a forced text report before the marker (newer runtime) is partial", () => {
-		const content =
-			"Inspected the build; the root cause is a missing migration.\n\n[Turn stopped early: per-turn cumulative input-token ceiling reached (750642/750000 input tokens over 17 steps). Partial results above; remaining work was not attempted.]";
-		const summary = summarizeChildRuntimeEvents([
-			makeEvent("run.completed", {
-				payload: { stopReason: "context_ceiling" },
-			}),
-			makeEvent("message.completed", {
-				payload: { role: "assistant", content },
-			}),
-		]);
-		expect(summary).toMatchObject({
-			childRunStatus: "partial",
-			childRunStopReason: "context_ceiling",
-			childRunStopDetail:
-				"Stopped after 17 steps: per-turn cumulative input-token ceiling reached",
-			childRunPreview: content,
-		});
-	});
-
-	it("does not infer partial from ordinary assistant prose about limits", () => {
-		const summary = summarizeChildRuntimeEvents([
-			makeEvent("run.completed"),
-			makeEvent("message.completed", {
-				payload: {
-					role: "assistant",
-					content:
-						"The provider limit is documented; the requested work is complete.",
-				},
-			}),
-		]);
-		expect(summary).toMatchObject({
-			childRunStatus: "completed",
-			childRunStopReason: null,
-		});
 	});
 
 	it.each(["tool.started", "tool.completed", "tool.failed", "step.completed"])(
