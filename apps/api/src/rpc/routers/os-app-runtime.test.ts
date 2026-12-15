@@ -2,7 +2,7 @@ import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { createOsOutput } from "../../services/os-workspace-outputs";
-import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration";
+import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { createRouterClient } from "@orpc/server";

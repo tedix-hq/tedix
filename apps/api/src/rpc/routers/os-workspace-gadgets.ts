@@ -38,7 +38,7 @@ import {
 	updateOsGadget,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { osGadgetCodeSha256 } from "@tedix/db/queries/os-workspaces/gadget-code";
-import { catchUpOsAppDrafts } from "@tedix/db/queries/os-workspaces/collaboration";
+import { catchUpOsAppDrafts } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
 	appRuntimeCodeLength,

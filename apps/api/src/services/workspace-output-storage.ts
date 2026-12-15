@@ -1,4 +1,4 @@
-import type { CommitCollaborationOutputParams } from "@tedix/db/queries/os-workspaces/collaboration";
+import type { CommitCollaborationOutputParams } from "@tedix/db/queries/os-workspaces/collaboration-merge";
 import { env, waitUntil } from "cloudflare:workers";
 import type { TenantScope } from "@tedix/db/tenant-scope";
 import type {

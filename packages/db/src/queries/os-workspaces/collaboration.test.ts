@@ -5,17 +5,17 @@ import { createDbQueryClient } from "../../query-client";
 import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import { schemaDdl } from "../../test/schema-ddl";
 import { createD1Facade } from "../../test/d1-facade";
+import { countOsAppDraftsFromElsewhere } from "./collaboration-app-edit";
 import {
-	countOsAppDraftsFromElsewhere,
 	createOsCollaborationProposal,
-	decideOsCollaborationProposal,
 	getOsCollaborationProposal,
 	listOsCollaborationProposals,
-	mergeOsCollaborationProposal as mergeProposal,
-	splitGadgetProposalContent,
 	updateOsCollaborationProposalPreview,
 	takeOverOsAppDraft,
 } from "./collaboration";
+import { decideOsCollaborationProposal } from "./collaboration-decision";
+import { mergeOsCollaborationProposal as mergeProposal } from "./collaboration-catch-up";
+import { splitGadgetProposalContent } from "./collaboration-merge";
 
 import { createDurableSqliteFixture } from "../../test/durable-sqlite-fixture";
 import { createTenantStoreDb } from "../durable-sqlite/tenant-store";

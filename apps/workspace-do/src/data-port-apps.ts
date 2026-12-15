@@ -41,9 +41,11 @@ import { z } from "zod";
 import {
 	countOsAppDraftsFromElsewhere,
 	getOsAppEditDraft,
+	proposeOsAppFileEdits,
+} from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
+import {
 	getOsCollaborationProposal,
 	listOsCollaborationProposals,
-	proposeOsAppFileEdits,
 	takeOverOsAppDraft,
 } from "@tedix/db/queries/os-workspaces/collaboration";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";

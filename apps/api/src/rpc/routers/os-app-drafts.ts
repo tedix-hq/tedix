@@ -15,9 +15,9 @@ import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import {
 	getOsCollaborationProposal,
 	rebaseOsAppDraft,
-	proposeOsAppFileEdits,
 	createOsCollaborationProposal,
 } from "@tedix/db/queries/os-workspaces/collaboration";
+import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import { env } from "cloudflare:workers";
 import { mapCollaborationProposal } from "./os-workspaces-shared";
 import {

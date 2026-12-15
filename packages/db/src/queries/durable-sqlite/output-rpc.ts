@@ -3,7 +3,7 @@ import {
 	type ResourceQuery,
 	type ResourceQueryResult,
 } from "./workspace-resource-rpc";
-import type { CommitCollaborationOutputParams } from "../os-workspaces/collaboration";
+import type { CommitCollaborationOutputParams } from "../os-workspaces/collaboration-merge";
 import type { OsWorkspaceScopeParams } from "../os-workspaces/workspaces";
 import type {
 	NewOsOutputRow,

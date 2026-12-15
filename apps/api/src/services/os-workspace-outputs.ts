@@ -16,10 +16,8 @@ import {
 } from "@tedix/db/queries/os-workspaces/instantiate";
 import { env } from "cloudflare:workers";
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
-import {
-	getOsCollaborationProposal,
-	mergeOsCollaborationProposal as mergeProposal,
-} from "@tedix/db/queries/os-workspaces/collaboration";
+import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
+import { mergeOsCollaborationProposal as mergeProposal } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import {
 	hydrateOutputRevision,
 	readOutputRevisionStorage,

@@ -39,12 +39,12 @@ import {
 import { applyOsBlueprintUpgrade } from "./upgrade";
 import {
 	createOsCollaborationProposal,
-	decideOsCollaborationProposal,
 	getOsCollaborationProposal,
 	listOsIdsWithCollaborationProposals,
-	mergeOsCollaborationProposal,
 	updateOsCollaborationProposalPreview,
 } from "./collaboration";
+import { decideOsCollaborationProposal } from "./collaboration-decision";
+import { mergeOsCollaborationProposal } from "./collaboration-catch-up";
 import { userConfigs } from "../../schema/user-configs";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";

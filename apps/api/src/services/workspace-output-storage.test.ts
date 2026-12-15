@@ -16,9 +16,9 @@ import {
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import {
 	createOsCollaborationProposal,
-	mergeOsCollaborationProposal,
 	getOsCollaborationProposal,
 } from "@tedix/db/queries/os-workspaces/collaboration";
+import { mergeOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import * as d1Outputs from "../../test/shared-output-fixture";
 import {
 	osWorkspaces,

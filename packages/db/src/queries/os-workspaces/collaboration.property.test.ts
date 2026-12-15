@@ -17,11 +17,11 @@ import { mergeOsOutputProposal } from "../durable-sqlite/os-outputs";
 import { createTenantStoreDb } from "../durable-sqlite/tenant-store";
 import {
 	createOsCollaborationProposal,
-	decideOsCollaborationProposal,
 	getOsCollaborationProposal,
-	mergeOsCollaborationProposal,
 	updateOsCollaborationProposalPreview,
 } from "./collaboration";
+import { decideOsCollaborationProposal } from "./collaboration-decision";
+import { mergeOsCollaborationProposal } from "./collaboration-catch-up";
 
 const actions = [
 	"edit",

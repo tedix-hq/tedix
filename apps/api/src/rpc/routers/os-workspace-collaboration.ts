@@ -30,13 +30,15 @@ import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-age
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
 import {
 	catchUpOsAppDrafts,
+	mergeOsCollaborationProposal as mergeGadgetProposal,
+} from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
+import {
 	createOsCollaborationProposal,
-	decideOsCollaborationProposal,
 	getOsCollaborationProposal,
 	listOsCollaborationProposals,
-	mergeOsCollaborationProposal as mergeGadgetProposal,
 	updateOsCollaborationProposalPreview,
 } from "@tedix/db/queries/os-workspaces/collaboration";
+import { decideOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration-decision";
 import {
 	mergeOsCollaborationProposal,
 	getOsOutputRevision,

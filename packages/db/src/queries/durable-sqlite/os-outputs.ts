@@ -2,7 +2,7 @@
 
 import { and, desc, eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import type { CommitCollaborationOutputParams } from "../os-workspaces/collaboration";
+import type { CommitCollaborationOutputParams } from "../os-workspaces/collaboration-merge";
 import {
 	type OsWorkspaceRow,
 	osWorkspaces,

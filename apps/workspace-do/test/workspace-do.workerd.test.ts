@@ -85,11 +85,11 @@ import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { EVENT_PAGE_CHARS } from "../src/event-ledger";
 import {
 	getOsAppEditDraft,
-	getOsCollaborationProposal,
-	decideOsCollaborationProposal,
-	mergeOsCollaborationProposal,
 	proposeOsAppFileEdits,
-} from "@tedix/db/queries/os-workspaces/collaboration";
+} from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
+import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
+import { decideOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration-decision";
+import { mergeOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import { createOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadgets";
 import {
 	gadgetPilotBodyKeys,
