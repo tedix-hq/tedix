@@ -34,6 +34,7 @@ export async function selectSkillsWithJev(input: {
 		topK: 40,
 	});
 	if (candidates.length <= baseline.length) return baseline;
+	const startedAt = Date.now();
 	try {
 		const response = await input.rank({
 			runId: input.runId,
@@ -58,6 +59,7 @@ export async function selectSkillsWithJev(input: {
 					reason: "invalid_id_list",
 					returned: ids.length,
 					expected: candidates.length,
+					elapsedMs: Date.now() - startedAt,
 				});
 			return baseline;
 		}
@@ -67,6 +69,7 @@ export async function selectSkillsWithJev(input: {
 			event: "jev.skill_ranking_failed",
 			reason: rankingFailureReason(error),
 			exception: exceptionTopology(error),
+			elapsedMs: Date.now() - startedAt,
 		});
 		return baseline;
 	}

@@ -243,6 +243,30 @@ test("keeps the reason and exception type on skill ranking failures", () => {
 	});
 });
 
+test("keeps per-block durations on context addenda and the wait on ranking failures", () => {
+	const addenda = {
+		event: "tedi.context.addenda",
+		durationMs: 10229,
+		blocks: [
+			{ name: "brainDigest", status: "empty", durationMs: 0 },
+			{ name: "retrievedSkills", status: "empty", durationMs: 10058 },
+		],
+	};
+	expect(
+		JSON.parse(compactRow({ source: addenda, timestamp: 0 })),
+	).toMatchObject({ blocks: ["brainDigest:0", "retrievedSkills:10058"] });
+	const invalid = {
+		event: "jev.skill_ranking_invalid",
+		reason: "invalid_id_list",
+		returned: 1,
+		expected: 6,
+		elapsedMs: 900,
+	};
+	expect(
+		JSON.parse(compactRow({ source: invalid, timestamp: 0 })),
+	).toMatchObject(invalid);
+});
+
 test("keeps the failed step and cause on commitment wake failures", () => {
 	const source = {
 		message: "commitment.wake.failed",

@@ -260,29 +260,37 @@ export const facetMcpPrepare = {
 					}
 				: null;
 		// Memory and skill recall need only the platform client and the turn's
-		// telemetry binding; they run while the preflight checks the tool schemas.
-		const addendaStartedAt = Date.now();
-		const addendaPromise = input.toolsOnly
-			? null
-			: this.cognitiveAddenda(
-					input.sessionKey,
-					input.userMessage,
-					turnBinding,
-					Boolean(input.executionRestriction),
-					input.homeWorkOrder === true,
-					Boolean(input.personChatConversationId),
-				);
-		addendaPromise?.catch(() => undefined);
-		// Read beside the addenda so it adds no wait of its own. Trusted turns
-		// only; see `coreMemoryPromptBlock`.
-		const coreMemoryPromise = input.toolsOnly
-			? ""
-			: coreMemoryPromptBlock({
-					trust: input.trust ?? "trusted",
-					sessionKey: input.sessionKey,
-					tediId: this.state.tediId,
-					getPlatform: () => this.getPlatformClient(),
-				});
+		// telemetry binding. Building the tool surface below is synchronous and
+		// can hold the isolate for seconds; a recall started before it has its
+		// request timeouts expire while nothing is dispatched. Start early only
+		// when the preflight awaits the network and recall can overlap it.
+		let addendaStartedAt = Date.now();
+		const startAddenda = () => {
+			addendaStartedAt = Date.now();
+			const addenda = input.toolsOnly
+				? null
+				: this.cognitiveAddenda(
+						input.sessionKey,
+						input.userMessage,
+						turnBinding,
+						Boolean(input.executionRestriction),
+						input.homeWorkOrder === true,
+						Boolean(input.personChatConversationId),
+					);
+			addenda?.catch(() => undefined);
+			// Read beside the addenda so it adds no wait of its own. Trusted turns
+			// only; see `coreMemoryPromptBlock`.
+			const coreMemory = input.toolsOnly
+				? ""
+				: coreMemoryPromptBlock({
+						trust: input.trust ?? "trusted",
+						sessionKey: input.sessionKey,
+						tediId: this.state.tediId,
+						getPlatform: () => this.getPlatformClient(),
+					});
+			return { addenda, coreMemory };
+		};
+		let recall = preflightRequired ? startAddenda() : null;
 		const preflightStartedAt = Date.now();
 		const requiredSchemas = preflightRequired
 			? await preflightDelegationTools(input.capabilityPlan, async (code) => {
@@ -614,9 +622,10 @@ export const facetMcpPrepare = {
 				system: "",
 				turnBinding,
 			};
+		recall ??= startAddenda();
 		const [addenda, coreMemory] = await Promise.all([
-			addendaPromise ?? "",
-			coreMemoryPromise,
+			recall.addenda ?? "",
+			recall.coreMemory,
 		]);
 		const addendaMs = Date.now() - addendaStartedAt;
 		console.log("[mcp-facet] turn setup", {

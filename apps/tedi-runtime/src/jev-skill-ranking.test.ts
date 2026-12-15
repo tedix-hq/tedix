@@ -78,7 +78,13 @@ try {
 } finally {
 	console.warn = originalWarn;
 }
-assert.deepEqual(warnings, [
+const withoutElapsed = (rows: unknown[][]) =>
+	rows.map(([row]) => {
+		const { elapsedMs, ...rest } = row as { elapsedMs: unknown };
+		assert.equal(typeof elapsedMs, "number");
+		return [rest];
+	});
+assert.deepEqual(withoutElapsed(warnings), [
 	[
 		{
 			event: "jev.skill_ranking_failed",
@@ -117,7 +123,7 @@ try {
 } finally {
 	console.warn = originalWarn;
 }
-assert.deepEqual(counted, [
+assert.deepEqual(withoutElapsed(counted), [
 	[
 		{
 			event: "jev.skill_ranking_invalid",

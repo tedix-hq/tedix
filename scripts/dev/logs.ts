@@ -284,10 +284,24 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					payloadBytes: source.payloadBytes,
 				}
 			: {}),
-		...(source.event === "jev.skill_ranking_failed"
+		...(source.event === "jev.skill_ranking_failed" ||
+		source.event === "jev.skill_ranking_invalid"
 			? {
 					reason: source.reason,
 					exception: source.exception,
+					elapsedMs: source.elapsedMs,
+					returned: source.returned,
+					expected: source.expected,
+				}
+			: {}),
+		...(source.event === "tedi.context.addenda"
+			? {
+					blocks: Array.isArray(source.blocks)
+						? source.blocks.map(
+								(block: { name?: string; durationMs?: number }) =>
+									`${block.name}:${block.durationMs}`,
+							)
+						: undefined,
 				}
 			: {}),
 		...(source.event === "d1.retention.call_cost_settlement"
