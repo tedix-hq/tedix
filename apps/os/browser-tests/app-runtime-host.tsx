@@ -9,10 +9,8 @@ import {
 	addAppRuntimeError,
 	EMPTY_APP_RUNTIME_ERROR_LOG,
 } from "../src/lib/app-runtime-protocol";
-import {
-	buildAppRuntimeDocument,
-	handleAppRuntimeCall,
-} from "../src/lib/app-runtime-host";
+import { buildAppRuntimeDocument } from "../src/lib/app-runtime-document";
+import { handleAppRuntimeCall } from "../src/lib/app-runtime-host";
 import { createAppRuntimeServerCall } from "../src/lib/app-runtime-session";
 import { osApi, osAppRuntimeCall } from "../src/lib/api";
 

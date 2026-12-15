@@ -10,6 +10,27 @@ export const APP_RUNTIME_OUTPUTS_CHANGED_METHOD = "tedix/outputs-changed";
 export const APP_RUNTIME_TRANSLATE_TEXT_METHOD = "tedix/translate-text";
 export const APP_RUNTIME_TRANSLATION_METHOD = "tedix/translation";
 export const APP_RUNTIME_LANGUAGE_METHOD = "tedix/language";
+/** Host to app: translate the visible text (`target`) or show the original (`target: null`). */
+export const APP_RUNTIME_TRANSLATE_METHOD = "tedix/translate";
+/** Host to app: name the language of the text the app shows. */
+export const APP_RUNTIME_DETECT_LANGUAGE_METHOD = "tedix/detect-language";
+export interface AppRuntimeTranslateParams {
+	/** BCP 47 code of the app's own text. */
+	source: string;
+	/** Target language, or null to restore the original text. */
+	target: string | null;
+	/** Fixed wording for whole texts, keyed by the trimmed original. */
+	glossary?: Record<string, string>;
+	/** The host holds a translator and answers `tedix/translate-text`. */
+	host?: boolean;
+}
+
+export type AppRuntimeTranslationStatus =
+	| { state: "downloading"; progress: number }
+	| { state: "translating" | "translated"; language: string }
+	| { state: "original" }
+	| { state: "unavailable"; detail?: string };
+
 export const APP_RUNTIME_FOCUS_METHOD = "tedix/focus";
 export const APP_RUNTIME_NAVIGATE_METHOD = "tedix/navigate";
 

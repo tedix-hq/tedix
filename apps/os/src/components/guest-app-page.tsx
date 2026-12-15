@@ -29,9 +29,9 @@ import { Text } from "@/components/kumo/text";
 import {
 	type AppRuntimeContext,
 	type AppRuntimeDraft,
-	buildAppRuntimeDocument,
 	handleAppRuntimeCall,
 } from "@/lib/app-runtime-host";
+import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
 import { createAppRuntimeServerCall } from "@/lib/app-runtime-session";
 import { useAppRuntimeTranslation } from "@/lib/app-runtime-translation";
 import { followDeviceTheme } from "@/lib/theme";

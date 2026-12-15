@@ -8,15 +8,15 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { appRuntimeContextFromManifest } from "./app-runtime-context";
+import { buildAppRuntimeDocument } from "./app-runtime-document";
 import {
-	appRuntimeContextFromManifest,
-	buildAppRuntimeDocument,
 	handleAppRuntimeCall,
-	requestAppRuntimeExport,
 	type AppRuntimeContext,
 	type AppRuntimeHostDeps,
 	type AppRuntimeDraft,
 } from "./app-runtime-host";
+import { requestAppRuntimeExport } from "./app-runtime-download";
 import { APP_RUNTIME_EXPORT_RESULT_METHOD } from "./app-runtime-protocol";
 
 const outputId = "aaaaaaaa-0000-4000-8000-000000000001";

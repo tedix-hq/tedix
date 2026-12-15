@@ -86,10 +86,10 @@ import { AppLoading, EditorOpening } from "@/components/app-loading";
 import {
 	appRuntimeContextFromManifest,
 	appRuntimeSettings,
-	buildAppRuntimeDocument,
-	handleAppRuntimeCall,
-	requestAppRuntimeExport,
-} from "@/lib/app-runtime-host";
+} from "@/lib/app-runtime-context";
+import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
+import { handleAppRuntimeCall } from "@/lib/app-runtime-host";
+import { requestAppRuntimeExport } from "@/lib/app-runtime-download";
 import {
 	appRuntimeCodeQueryOptions,
 	appClientErrorStatusQueryOptions,

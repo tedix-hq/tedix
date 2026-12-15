@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { buildAppRuntimeDocument } from "./app-runtime-host";
+import { buildAppRuntimeDocument } from "./app-runtime-document";
 import {
 	APP_RUNTIME_THEME_PLACEHOLDER,
 	withAppRuntimeTheme,

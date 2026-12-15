@@ -7,7 +7,7 @@ import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activit
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { useId, useState } from "react";
 import { osApi } from "@/lib/api";
-import { appRuntimeSettings } from "@/lib/app-runtime-host";
+import { appRuntimeSettings } from "@/lib/app-runtime-context";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {

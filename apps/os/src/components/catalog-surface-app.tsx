@@ -55,10 +55,8 @@ import {
 	TabsTrigger,
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
-import {
-	buildAppRuntimeDocument,
-	outputIdForSlot,
-} from "@/lib/app-runtime-host";
+import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
+import { outputIdForSlot } from "@/lib/app-runtime-slots";
 import {
 	outputDetailQueryOptions,
 	workspaceResourcesQueryOptions,

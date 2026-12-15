@@ -17,7 +17,7 @@ import {
 	MAC_SETUP_LINES,
 	thisComputer,
 } from "@/lib/this-computer";
-import { buildAppRuntimeDocument } from "@/lib/app-runtime-host";
+import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import {

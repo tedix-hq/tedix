@@ -7,10 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
 import { CanvasPresence } from "@/components/canvas-presence";
 import { AppLoading } from "@/components/app-loading";
-import {
-	buildAppRuntimeDocument,
-	handleAppRuntimeCall,
-} from "@/lib/app-runtime-host";
+import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
+import { handleAppRuntimeCall } from "@/lib/app-runtime-host";
 import { createAppRuntimeServerCall } from "@/lib/app-runtime-session";
 import {
 	LoadError,

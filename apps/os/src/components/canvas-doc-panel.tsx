@@ -58,7 +58,7 @@ import { AppRuntimePreview } from "@/components/app-runtime-panel";
 import { KeepAliveSlot } from "@/components/keep-alive";
 import { WorkspaceThemeButton } from "@/components/app-theme-button";
 import { AppTranslateButton } from "@/components/app-translate-button";
-import { appRuntimeSettings } from "@/lib/app-runtime-host";
+import { appRuntimeSettings } from "@/lib/app-runtime-context";
 import { useAppRuntimeTranslation } from "@/lib/app-runtime-translation";
 import { useWorkspaceGadgetTheme } from "@/lib/theme";
 import {

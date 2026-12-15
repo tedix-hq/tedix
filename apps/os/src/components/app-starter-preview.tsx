@@ -5,10 +5,8 @@ import type { OsAppStarterApp } from "@tedix/api-contract/utils/os-app-starter";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
 import { CatalogSurfaceApp } from "@/components/catalog-surface-app";
 import { Text } from "@/components/kumo/text";
-import {
-	appRuntimeContextFromManifest,
-	buildAppRuntimeDocument,
-} from "@/lib/app-runtime-host";
+import { appRuntimeContextFromManifest } from "@/lib/app-runtime-context";
+import { buildAppRuntimeDocument } from "@/lib/app-runtime-document";
 import type { AppRuntimeHostResult } from "@/lib/app-runtime-protocol";
 import {
 	starterCatalogSurface,
