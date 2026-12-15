@@ -2,6 +2,7 @@ import type {
 	RankSkillsInput,
 	RankSkillsOutput,
 } from "@tedix/api-contract/schemas/jev";
+import { RpcCallError } from "@tedix/api-client/internal";
 import {
 	selectRetrievedSkillCandidates,
 	selectRetrievedSkills,
@@ -50,14 +51,30 @@ export async function selectSkillsWithJev(input: {
 			ids.length !== candidates.length ||
 			new Set(ids).size !== ids.length ||
 			ids.some((id) => !byId.has(id))
-		)
+		) {
+			if (ids)
+				console.warn({
+					event: "jev.skill_ranking_invalid",
+					reason: "invalid_id_list",
+					returned: ids.length,
+					expected: candidates.length,
+				});
 			return baseline;
+		}
 		return ids.slice(0, baseline.length).map((id) => byId.get(id)!);
 	} catch (error) {
 		console.warn({
 			event: "jev.skill_ranking_failed",
+			reason: rankingFailureReason(error),
 			exception: exceptionTopology(error),
 		});
 		return baseline;
 	}
+}
+
+function rankingFailureReason(error: unknown): string {
+	if (error instanceof RpcCallError) return `route_http_${error.status}`;
+	if (error instanceof Error && /timed out/.test(error.message))
+		return "timeout";
+	return "unknown";
 }

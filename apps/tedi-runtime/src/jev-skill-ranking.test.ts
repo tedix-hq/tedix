@@ -82,9 +82,55 @@ assert.deepEqual(warnings, [
 	[
 		{
 			event: "jev.skill_ranking_failed",
+			reason: "unknown",
 			exception: { type: "Error", cause: { type: "TypeError" } },
 		},
 	],
 ]);
 assert(!JSON.stringify(warnings).includes("provider-token-sensitive"));
 assert(!JSON.stringify(warnings).includes("private-query-sensitive"));
+
+const counted: unknown[][] = [];
+console.warn = (...values: unknown[]) => {
+	counted.push(values);
+};
+try {
+	await selectSkillsWithJev({
+		...base,
+		rank: async () => ({
+			skillIds: ["foreign"],
+			executionAttempts: [],
+			usagePersistence: "not_dispatched",
+		}),
+	});
+	await selectSkillsWithJev({
+		...base,
+		rank: async () => {
+			throw new Error(
+				"RPC cognitiveRuntime/rankSkills timed out after 10000ms",
+				{
+					cause: new Error("RPC cognitiveRuntime/rankSkills timed out"),
+				},
+			);
+		},
+	});
+} finally {
+	console.warn = originalWarn;
+}
+assert.deepEqual(counted, [
+	[
+		{
+			event: "jev.skill_ranking_invalid",
+			reason: "invalid_id_list",
+			returned: 1,
+			expected: 6,
+		},
+	],
+	[
+		{
+			event: "jev.skill_ranking_failed",
+			reason: "timeout",
+			exception: { type: "Error", cause: { type: "Error" } },
+		},
+	],
+]);
