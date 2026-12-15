@@ -34,9 +34,9 @@ import {
 	type LedgerModel,
 	type LedgerProcessingModel,
 	workersAiLedgerModel,
-	observeAgentSessionRequests,
 	processAgentSessionEvents,
 } from "./agent-session-request-ledger";
+import { observeAgentSessionRequests } from "./agent-session-ledger-recording";
 import { requestIntakeInput } from "@tedix/context-core/request-ledger";
 
 const billing = vi.hoisted(() => {
