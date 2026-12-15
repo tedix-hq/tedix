@@ -389,7 +389,7 @@ function ChatModelsEditor({
 												Display name
 											</Text>
 											<Input
-												aria-label={`Display name for ${model.ref}`}
+												aria-label={`Display name for ${model.label}`}
 												value={presentations[model.ref]?.displayName ?? ""}
 												placeholder={model.label}
 												maxLength={CHAT_MODEL_DISPLAY_NAME_LIMIT}
@@ -408,7 +408,7 @@ function ChatModelsEditor({
 												Note
 											</Text>
 											<Input
-												aria-label={`Note for ${model.ref}`}
+												aria-label={`Note for ${model.label}`}
 												value={presentations[model.ref]?.note ?? ""}
 												maxLength={CHAT_MODEL_NOTE_LIMIT}
 												disabled={save.isPending}
@@ -452,7 +452,8 @@ function ChatModelsEditor({
 			{save.isSuccess && <Text role="label">Chat models saved.</Text>}
 			<div className="flex flex-wrap gap-2">
 				<Button
-					disabled={save.isPending || !validation.success}
+					disabled={!validation.success}
+					loading={save.isPending}
 					onClick={() => {
 						if (validation.success) save.mutate(validation.data);
 					}}

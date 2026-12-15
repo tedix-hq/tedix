@@ -67,6 +67,13 @@ it("filters chat model rows by search and provider without changing their order 
 				search.dispatchEvent(new Event("input", { bubbles: true }));
 			});
 		};
+		const labelled = (text: string) =>
+			Array.from(host.querySelectorAll("input[aria-label]")).filter((input) =>
+				input.getAttribute("aria-label")!.includes(text),
+			);
+		expect(labelled("Display name for Example Mini")).toHaveLength(1);
+		expect(labelled("Note for Example Mini")).toHaveLength(1);
+		expect(labelled("openai/example-mini")).toHaveLength(0);
 		await enterSearch(" MINI ");
 		expect(rows()).toEqual(["Show Example Mini", "Show Other Mini"]);
 		const provider = host.querySelector<HTMLButtonElement>(
