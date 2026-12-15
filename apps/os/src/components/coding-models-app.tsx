@@ -22,6 +22,7 @@ import {
 } from "@tedix/api-contract/utils/runner-providers";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import { Sheet, SheetContent } from "@/components/kumo/sheet";
 import { Surface } from "@/components/kumo/surface";
 import {
@@ -626,6 +627,11 @@ export function CodingModelsApp() {
 		};
 	});
 	const selected = rows.find(({ id }) => id === details.id);
+	// Runner-reported model servers arrive with the health read, so wait for it.
+	const unknownLinkedId =
+		details.open && details.id && !selected && !healthQuery.isPending
+			? details.id
+			: null;
 	const limitProvider = limitFor.id ? providers[limitFor.id] : undefined;
 	const removingProvider = removing.id ? providers[removing.id] : undefined;
 	const removalUses =
@@ -686,6 +692,30 @@ export function CodingModelsApp() {
 						</>
 					}
 				>
+					{unknownLinkedId && (
+						<Alert
+							variant="warning"
+							action={
+								<Button
+									variant="ghost"
+									size="sm"
+									onClick={() =>
+										setDetails((state) => ({ ...state, open: false }))
+									}
+								>
+									Dismiss
+								</Button>
+							}
+						>
+							<AlertTitle>
+								That provider is not in this organization's list
+							</AlertTitle>
+							<AlertDescription>
+								No provider is named {unknownLinkedId}. The link may be old or
+								mistyped.
+							</AlertDescription>
+						</Alert>
+					)}
 					{message && (
 						<Alert variant="destructive">
 							<AlertTitle>Not saved</AlertTitle>

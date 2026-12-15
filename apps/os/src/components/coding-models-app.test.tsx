@@ -198,6 +198,50 @@ it("names the chat default and requires confirmation of every use before removal
 	}
 });
 
+it("tells the person when a provider link names a provider the organization does not have", async () => {
+	const previousUrl = location.href;
+	history.replaceState(null, "", "/account/settings/models?provider=nope");
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": {
+			current: { revision: 1, policy: platformRunnerPolicy },
+		},
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"routingMode.get": { canEdit: false },
+		"userSettings.getContext": {},
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain(
+				"That provider is not in this organization's list",
+			);
+		});
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		history.replaceState(null, "", previousUrl);
+		vi.unstubAllGlobals();
+	}
+});
+
 it("lets an admin add a second Bedrock row with its own secret, name and models", async () => {
 	const firstId = "key/aws-bedrock";
 	const first = {
