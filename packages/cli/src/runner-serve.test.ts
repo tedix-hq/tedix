@@ -2797,6 +2797,84 @@ describe("push conflict recovery", () => {
 });
 
 describe("push recovery when the final result is missing", () => {
+	it.each(["passed", "failed"] as const)(
+		"keeps the Attempt open for a queued push that later %s",
+		async (terminalState) => {
+			const f = fixture();
+			f.items.splice(1);
+			const work = f.items[0]!;
+			work.workKind = "coding";
+			const repo = join(f.dir, "checkout");
+			f.deps.provision = () => {
+				mkdirSync(repo, { recursive: true });
+				return repo;
+			};
+			f.control.declareCompleted = false;
+			f.control.finalMessage = "Claude exited without a result";
+			f.control.telemetryOutcome = "failed";
+			f.control.exitCode = 1;
+			f.control.duringTurn = () => {
+				const start = f.events.find((event) => event.verb === "start")!;
+				f.control.history.data = [
+					{
+						id: "fictional-attempt",
+						externalSessionKey: start.env.TEDIX_AGENT_SESSION,
+						metadata: { dispatchVersion: work.version },
+						expiresAt: new Date(Date.now() + 300_000).toISOString(),
+					},
+				];
+			};
+			f.control.recoveryPush = async () => {
+				throw new Error("Must not replace an existing push ticket");
+			};
+			let state: "pending" | typeof terminalState = "pending";
+			const id = "1234-5678";
+			const refusal = refusalSentence({ reason: "conflict" });
+			f.deps.inspectPush = async (_repo, workId, session) => {
+				expect(workId).toBe(work.id);
+				expect(session).toBe(
+					String(f.control.history.data[0]?.externalSessionKey),
+				);
+				return { id, state, refusal: state === "failed" ? refusal : undefined };
+			};
+			const dispatcher = f.restart();
+			await dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			f.releases[0]!();
+			await dispatcher.drain();
+			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+			expect(f.events.some((event) => event.verb === "heartbeat")).toBe(true);
+			expect(f.control.cleanups).toBe(0);
+			const path = join(f.dir, `${work.id}-${work.version}.json`);
+			const waiting = JSON.parse(readFileSync(path, "utf8"));
+			expect(waiting).toMatchObject({
+				phase: "settling",
+				waitingForLanding: id,
+			});
+
+			state = terminalState;
+			if (state === "passed") f.control.commits = ["c".repeat(40)];
+			writeFileSync(path, JSON.stringify({ ...waiting, recheckAt: 0 }));
+			const restarted = f.restart();
+			await restarted.tick();
+			await restarted.drain();
+			const settlements = f.events.filter((event) => event.verb === "settle");
+			expect(settlements).toHaveLength(1);
+			const settle = settlements[0]!;
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
+				state === "passed" ? "landed_unverified" : "failed",
+			);
+			if (state === "failed") {
+				expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
+					refusal,
+				);
+				expect(settle.input?.metadata).toMatchObject({
+					failureCategory: "push_conflict",
+				});
+			}
+		},
+	);
+
 	it.each([
 		{ message: "Error: Codex app-server closed", lands: true },
 		{

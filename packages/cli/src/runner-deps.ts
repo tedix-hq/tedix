@@ -71,6 +71,7 @@ import {
 	existingLaneCommits,
 	installLaneDependencies,
 	canPushRetainedLane,
+	inspectLanePush,
 	pushRetainedLane,
 } from "./lane-landing";
 import { cli } from "./lane-dispatch-calls";
@@ -177,6 +178,7 @@ export interface RunnerDeps {
 	landedDeployments: typeof landedDeployments;
 	unpushedCommits: typeof unpushedLaneCommits;
 	canPushRetained: typeof canPushRetainedLane;
+	inspectPush: typeof inspectLanePush;
 	pushRetained: typeof pushRetainedLane;
 	verifyExisting: typeof verifyExistingLaneResult;
 	verifyRepository: (
@@ -360,6 +362,7 @@ export const defaultDeps: RunnerDeps = {
 	landedDeployments,
 	unpushedCommits: unpushedLaneCommits,
 	canPushRetained: canPushRetainedLane,
+	inspectPush: inspectLanePush,
 	pushRetained: pushRetainedLane,
 	verifyExisting: verifyExistingLaneResult,
 	verifyRepository: verifyRepositoryLaneResult,

@@ -134,6 +134,47 @@ export class RunnerSettlement {
 		// Revisit before the five-minute Attempt lease can lapse between retries.
 		receipt.recheckAt =
 			Date.now() + (receipt.settlementRetries === 1 ? 60_000 : 2 * 60_000);
+		const push =
+			receipt.attemptId &&
+			receipt.repo &&
+			receipt.session &&
+			!receipt.repoFree &&
+			!receipt.localBranchArtifact &&
+			!receipt.settlementRevisionConflict &&
+			(receipt.outcome === "failed" || receipt.outcome === "succeeded")
+				? await this.host.deps.inspectPush(
+						receipt.repo,
+						receipt.itemId,
+						receipt.session,
+					)
+				: undefined;
+		if (push?.state === "pending") {
+			// The hook checks the live Attempt again after the gates. Keep this
+			// receipt in settling and the checkout intact until the worker exits.
+			if (receipt.waitingForLanding !== push.id)
+				this.host.log(
+					"waiting-for-landing",
+					receipt.itemId,
+					`Push ticket ${push.id}`,
+				);
+			receipt.waitingForLanding = push.id;
+			receipt.recheckAt = Date.now() + 60_000;
+			this.host.save(path, receipt);
+			try {
+				await this.host.leases.renewRun(receipt);
+			} catch (error) {
+				if (!receipt.leaseRejected)
+					this.host.log(
+						"landing-heartbeat-deferred",
+						receipt.itemId,
+						String(error),
+					);
+			}
+			return;
+		}
+		delete receipt.waitingForLanding;
+		// A ticket already owns this delivery, even if its follower left no result.
+		if (push) delete receipt.missingResultPush;
 		if (
 			receipt.pendingCommitProof !== undefined &&
 			!(await verifyPendingCommitProof(this.host, receipt, path, lease))
@@ -174,6 +215,19 @@ export class RunnerSettlement {
 				return;
 		}
 		if (receipt.outcome === "failed") {
+			if (push?.refusal) {
+				receipt.note = `${push.refusal} ${receipt.note ?? ""}`.slice(0, 1800);
+				receipt.failure = {
+					category: push.refusal.startsWith(
+						"Push refused: this change conflicts",
+					)
+						? "push_conflict"
+						: "runner_error",
+					step: "push",
+					source: "runner",
+					detail: push.refusal,
+				};
+			}
 			if (
 				!receipt.repoFree &&
 				!receipt.localBranchArtifact &&

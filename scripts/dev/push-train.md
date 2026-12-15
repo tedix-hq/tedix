@@ -68,11 +68,17 @@ fallback costs one failed batch gate plus the halving runs described above.
 
 ## Waiting sessions
 
-If the command times out while waiting, the push stays in the queue. Run
-`bun run push --status` from the same checkout to check whether its current
-commit is on `origin/main`. The command fetches main first and exits successfully
-when the commit is there. If the commit is still missing, open the log path
-printed by the command to see whether the push is waiting, running, or refused.
+If the command times out while waiting, the worker keeps its place in the queue.
+Use `bun run push --detach` to return once the worker has registered its ticket.
+Run `bun run push --status <ticket-id>` from any worktree of the repository.
+It exits `2` while waiting, `0` when the push or dry run passed, and `1` on a
+refusal, interruption, or unknown ticket. The ticket result and its log are in
+the shared Git directory and remain readable after the submitting checkout
+is removed. The dispatcher keeps an admitted Attempt open while its ticket
+is active and checks landing on `origin/main` before settling it.
+
+Without a ticket ID, `bun run push --status` fetches main and checks whether the
+current checkout's commit is on `origin/main`.
 
 The lock records the running train's tickets, and every lock hold appends its
 duration to `<git-common-dir>/push-queue-history.jsonl` (last 50 kept). A

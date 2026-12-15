@@ -23,123 +23,170 @@ import {
 
 const tmp = () => mkdtempSync(join(tmpdir(), "push-queue-"));
 
-test("a killed push caller leaves its queued commit to rebase and land", async () => {
-	const root = tmp();
-	const remote = join(root, "origin.git");
-	const cwd = join(root, "work");
-	const env = detachedGitEnv({ ...process.env, TEDIX_DEVIN_HEADLESS: "1" });
-	delete env.TEDIX_PUSH_QUEUE_SNAPSHOT;
-	const git = (...args: string[]) =>
-		execFileSync("git", args, {
-			cwd,
-			env,
-			encoding: "utf8",
-			stdio: "pipe",
-		}).trim();
-	const status = () =>
-		spawnSync(process.execPath, ["run", "push", "--status"], {
-			cwd,
-			env,
-			encoding: "utf8",
-		});
-	const lock = join(cwd, ".git", "push-queue.lock");
-	const log = join(cwd, ".git", "tedix-push.log");
-	const waitForLog = async (message: string) => {
-		const deadline = Date.now() + 5000;
-		while (Date.now() < deadline) {
-			if (existsSync(log) && readFileSync(log, "utf8").includes(message))
+test.each([
+	{ scenario: "a killed foreground caller", detach: false, refused: false },
+	{ scenario: "an explicitly detached push", detach: true, refused: true },
+])(
+	"$scenario leaves a readable ticket result",
+	async ({ detach, refused }) => {
+		const root = tmp();
+		const remote = join(root, "origin.git");
+		const cwd = join(root, "work");
+		const env = detachedGitEnv({ ...process.env, TEDIX_DEVIN_HEADLESS: "1" });
+		delete env.TEDIX_PUSH_QUEUE_SNAPSHOT;
+		const git = (...args: string[]) =>
+			execFileSync("git", args, {
+				cwd,
+				env,
+				encoding: "utf8",
+				stdio: "pipe",
+			}).trim();
+		const status = (id?: string) =>
+			spawnSync(
+				process.execPath,
+				["run", "push", "--status", ...(id ? [id] : [])],
+				{
+					cwd,
+					env,
+					encoding: "utf8",
+				},
+			);
+		const lock = join(cwd, ".git", "push-queue.lock");
+		const log = join(cwd, ".git", "tedix-push.log");
+		const pointer = join(cwd, ".git", "tedix-push-ticket");
+		const waitForLog = async (message: string) => {
+			const deadline = Date.now() + 5000;
+			while (Date.now() < deadline) {
+				if (existsSync(log) && readFileSync(log, "utf8").includes(message))
+					return;
+				await Bun.sleep(50);
+			}
+			throw new Error(
+				existsSync(log) ? readFileSync(log, "utf8") : "Push log missing",
+			);
+		};
+		try {
+			mkdirSync(cwd);
+			git("init", "--bare", remote);
+			git("init", "-b", "main");
+			git("config", "user.name", "Test");
+			git("config", "user.email", "test@example.com");
+			git("config", "core.hooksPath", ".git/hooks");
+			for (const file of [
+				"dev/push-authorization.ts",
+				"dev/push-bootstrap.ts",
+				"dev/push-fetch.ts",
+				"dev/push-gate-failure.ts",
+				"dev/push-queue.ts",
+				"dev/push-ticket.ts",
+				"dev/push-train.ts",
+				"ci/push-range-selection.mjs",
+				"oss/git-env.ts",
+			]) {
+				const target = join(cwd, "scripts", file);
+				mkdirSync(dirname(target), { recursive: true });
+				copyFileSync(join(import.meta.dir, "..", file), target);
+			}
+			writeFileSync(
+				join(cwd, "package.json"),
+				JSON.stringify({
+					scripts: { push: "bun scripts/dev/push-queue.ts" },
+				}),
+			);
+			git("add", ".");
+			git("commit", "-m", "Queue base");
+			git("remote", "add", "origin", remote);
+			git("push", "origin", "main");
+			const nextMain = git(
+				"commit-tree",
+				"HEAD^{tree}",
+				"-p",
+				"HEAD",
+				"-m",
+				"Main advanced",
+			);
+			git("push", "origin", `${nextMain}:main`);
+			writeFileSync(join(cwd, "change.txt"), "queued change\n");
+			git("add", "change.txt");
+			git("commit", "-m", "Queued change");
+			const original = git("rev-parse", "HEAD");
+			writeFileSync(
+				join(cwd, ".git", "hooks", "pre-push"),
+				`#!/bin/sh\ntouch .git/gate-ran\nexit ${refused ? 1 : 0}\n`,
+				{ mode: 0o755 },
+			);
+
+			writeFileSync(
+				lock,
+				JSON.stringify({ pid: process.pid, startedAt: Date.now() }),
+			);
+			if (detach) {
+				const detached = spawnSync(
+					process.execPath,
+					["run", "push", "--detach"],
+					{
+						cwd,
+						env,
+						encoding: "utf8",
+						timeout: 5000,
+					},
+				);
+				expect(detached.status).toBe(0);
+				expect(detached.stdout).toContain(
+					`--status ${readFileSync(pointer, "utf8")}`,
+				);
+			} else {
+				const caller = spawn(process.execPath, ["run", "push"], {
+					cwd,
+					env,
+					detached: true,
+					stdio: "ignore",
+				});
+				const exited = new Promise((done) => caller.once("exit", done));
+				await waitForLog("waiting ahead of you");
+				expect(status().stdout).toContain(`${original} is not on origin/main`);
+				process.kill(-caller.pid!, "SIGTERM");
+				await exited;
+			}
+			const id = readFileSync(pointer, "utf8");
+			const waiting = status(id);
+			expect(waiting.status).toBe(2);
+			expect(waiting.stdout).toContain("waiting for landing");
+			expect(git("--git-dir", remote, "rev-parse", "main")).toBe(nextMain);
+			rmSync(lock);
+			const deadline = Date.now() + 5000;
+			let result = status(id);
+			while (result.status === 2 && Date.now() < deadline) {
+				await Bun.sleep(50);
+				result = status(id);
+			}
+			expect(existsSync(join(cwd, ".git", "gate-ran"))).toBe(true);
+			rmSync(log);
+			if (refused) {
+				expect(result.status).toBe(1);
+				expect(result.stderr).toContain("Push refused:");
+				expect(status(id).stderr).toBe(result.stderr);
+				expect(git("--git-dir", remote, "rev-parse", "main")).toBe(nextMain);
 				return;
-			await Bun.sleep(50);
-		}
-		throw new Error(
-			existsSync(log) ? readFileSync(log, "utf8") : "Push log missing",
-		);
-	};
-	try {
-		mkdirSync(cwd);
-		git("init", "--bare", remote);
-		git("init", "-b", "main");
-		git("config", "user.name", "Test");
-		git("config", "user.email", "test@example.com");
-		git("config", "core.hooksPath", ".git/hooks");
-		for (const file of [
-			"dev/push-authorization.ts",
-			"dev/push-bootstrap.ts",
-			"dev/push-fetch.ts",
-			"dev/push-gate-failure.ts",
-			"dev/push-queue.ts",
-			"dev/push-train.ts",
-			"ci/push-range-selection.mjs",
-			"oss/git-env.ts",
-		]) {
-			const target = join(cwd, "scripts", file);
-			mkdirSync(dirname(target), { recursive: true });
-			copyFileSync(join(import.meta.dir, "..", file), target);
-		}
-		writeFileSync(
-			join(cwd, "package.json"),
-			JSON.stringify({
-				scripts: { push: "bun scripts/dev/push-queue.ts" },
-			}),
-		);
-		git("add", ".");
-		git("commit", "-m", "Queue base");
-		git("remote", "add", "origin", remote);
-		git("push", "origin", "main");
-		const nextMain = git(
-			"commit-tree",
-			"HEAD^{tree}",
-			"-p",
-			"HEAD",
-			"-m",
-			"Main advanced",
-		);
-		git("push", "origin", `${nextMain}:main`);
-		writeFileSync(join(cwd, "change.txt"), "queued change\n");
-		git("add", "change.txt");
-		git("commit", "-m", "Queued change");
-		const original = git("rev-parse", "HEAD");
-		writeFileSync(
-			join(cwd, ".git", "hooks", "pre-push"),
-			"#!/bin/sh\ntouch .git/gate-ran\n",
-			{ mode: 0o755 },
-		);
+			}
 
-		writeFileSync(
-			lock,
-			JSON.stringify({ pid: process.pid, startedAt: Date.now() }),
-		);
-		const caller = spawn(process.execPath, ["run", "push"], {
-			cwd,
-			env,
-			detached: true,
-			stdio: "ignore",
-		});
-		const exited = new Promise((done) => caller.once("exit", done));
-		await waitForLog("waiting ahead of you");
-		const waiting = status();
-		expect(waiting.status).toBe(1);
-		expect(waiting.stdout).toContain(`${original} is not on origin/main`);
-		process.kill(-caller.pid!, "SIGTERM");
-		await exited;
-		expect(git("--git-dir", remote, "rev-parse", "main")).toBe(nextMain);
-		rmSync(lock);
-		await waitForLog("pushed to main");
-
-		const landed = git("rev-parse", "HEAD");
-		expect(landed).not.toBe(original);
-		expect(git("--git-dir", remote, "rev-parse", "main")).toBe(landed);
-		expect(git("--git-dir", remote, "show", "main:change.txt")).toBe(
-			"queued change",
-		);
-		expect(existsSync(join(cwd, ".git", "gate-ran"))).toBe(true);
-		const confirmed = status();
-		expect(confirmed.status).toBe(0);
-		expect(confirmed.stdout).toContain(`${landed} is on origin/main`);
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-}, 15000);
+			const landed = git("rev-parse", "HEAD");
+			expect(landed).not.toBe(original);
+			expect(result.status).toBe(0);
+			expect(result.stdout).toContain(`pushed to main at ${landed}`);
+			expect(git("--git-dir", remote, "rev-parse", "main")).toBe(landed);
+			expect(git("--git-dir", remote, "show", "main:change.txt")).toBe(
+				"queued change",
+			);
+			const confirmed = status();
+			expect(confirmed.status).toBe(0);
+			expect(confirmed.stdout).toContain(`${landed} is on origin/main`);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	},
+	15000,
+);
 
 describe("push queue lock", () => {
 	test("first caller takes the lock; a second is refused while the holder lives", () => {

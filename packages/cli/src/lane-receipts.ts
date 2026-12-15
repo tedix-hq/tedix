@@ -302,6 +302,7 @@ export interface Receipt {
 	/** Persist the push decision before running it so settlement retries only recheck proof. */
 	missingResultPush?: "pending" | "attempted";
 	missingResultPushRefusal?: string;
+	waitingForLanding?: string;
 	/** Why the last finished run left `unpushedCommits` off origin/main. */
 	unpushedReason?: string;
 	/** The earlier Attempt whose checkout `repo` names, while this try has none. */

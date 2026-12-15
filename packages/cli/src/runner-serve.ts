@@ -1983,7 +1983,9 @@ export class WorkRunner {
 			return held("waiting for the cleanup of its retained run folder");
 		if (this.preparing.has(itemId) || !latest?.attemptId)
 			return held("preparing; no Attempt admitted yet");
-		const local = `Attempt ${latest.attemptId} ${latest.phase}${latest.outcome ? ` ${latest.outcome}` : ""}`;
+		const local = latest.waitingForLanding
+			? `Attempt ${latest.attemptId} waiting for landing (push ticket ${latest.waitingForLanding})`
+			: `Attempt ${latest.attemptId} ${latest.phase}${latest.outcome ? ` ${latest.outcome}` : ""}`;
 		if (latest.pid && alive(latest.pid))
 			return held(`${local}, process ${latest.pid} alive`);
 		const key = `held:${itemId}:${latest.attemptId}`;

@@ -21,6 +21,11 @@ import {
 import { tedixConfigDir } from "./lane-retention";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
+import {
+	pushTicketRefusal,
+	pushTicketState,
+	readPushTicket,
+} from "../../../scripts/dev/push-ticket";
 import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import { parseOptions } from "./options";
@@ -33,6 +38,49 @@ import {
 } from "./lane-worktree";
 
 export const MAX_PUSH_CONFLICT_FOLLOW_UPS = 2;
+
+/** Read only tickets owned by this run. Git ancestry is still checked separately. */
+export async function inspectLanePush(
+	repo: string,
+	workItemId: string,
+	session: string,
+) {
+	if (!existsSync(join(repo, ".git"))) return;
+	const [common, pointer] = (
+		await gitOutput(repo, [
+			"rev-parse",
+			"--path-format=absolute",
+			"--git-common-dir",
+			"--git-path",
+			"tedix-push-ticket",
+		])
+	).split("\n");
+	if (!common || !pointer) return;
+	let id: string;
+	try {
+		id = readFileSync(pointer, "utf8").trim();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+		throw error;
+	}
+	const ticket = readPushTicket(common, id);
+	if (
+		!ticket ||
+		ticket.dryRun ||
+		ticket.work !== workItemId ||
+		ticket.session !== session
+	)
+		return;
+	const state = pushTicketState(ticket);
+	return {
+		id,
+		state,
+		refusal:
+			state === "failed" || state === "interrupted"
+				? pushTicketRefusal(common, ticket)
+				: undefined,
+	};
+}
 
 /** The single-sentence refusal printed by the push queue and train. */
 export function isPushConflict(
@@ -58,14 +106,18 @@ export const DeploymentSchema = z.object({ url: z.url(), sha: FullSha });
  */
 export function laneLandingBrief(repo: string): string {
 	let push = "push your commits to origin main";
+	let queueHelp = "";
 	try {
 		const scripts: unknown = JSON.parse(
 			readFileSync(join(repo, "package.json"), "utf8"),
 		).scripts;
 		if (isRecord(scripts) && typeof scripts.push === "string")
 			push = `run \`${existsSync(join(repo, "bun.lock")) ? "bun" : "npm"} run push\`, which runs the pre-push checks and puts your commits on main`;
+		if (existsSync(join(repo, "scripts/dev/push-ticket.ts")))
+			queueHelp =
+				" Use `bun run push --detach` when you cannot wait for the queue, and `bun run push --status <ticket-id>` to check its result. If the ticket is still pending, end with outcome=incomplete and name the ticket as waiting for landing; the dispatcher will keep the Attempt open.";
 	} catch {}
-	return `To land a change in this repository: run the type-check and the focused tests of what you changed, then ${push}. Do not run a whole workspace's or the whole repository's test suite locally unless this task asks for it. Run the type-check, tests and push in the foreground; never end a turn while a background command or monitor you started is still running, because the run settles when your turn ends. The push can wait in a queue for tens of minutes: keep the turn open until it prints that it pushed or why it was refused, because your Attempt and its credential end with the turn and a push still queued then is refused at Work authorization. If your command times out, the push keeps its place in the queue; follow the log it named until it finishes. If the push is refused, do not wait and do not keep retrying: copy its one-sentence reason into a comment on this Work and end the turn. The dispatcher can send a follow-up for a push conflict. If your commits are not on origin/main, end with outcome=incomplete and that sentence as remaining. If the change is on main and only a later check is open, end with outcome=landed_unverified. If the work was already on origin/main before you started, change nothing and name those commits in existingCommits: if they are already deployed (or no deploy is owed) and you verified the live outcome with Attempt evidence (\`work submit-evidence <id> --claim-key verification --evidence-kind test_report --evidence <uri>\` cited in evidenceRefs), end with outcome=completed and existingCommits; otherwise end with outcome=landed_unverified, existingCommits and unverified. If the accepted result instead lands in another repository under the same GitHub owner, add repositoryProof with repository and commitSha. Include runId and workflowName if known. Settlement verifies target-main ancestry and the latest run of the successful workflow.\n`;
+	return `To land a change in this repository: run the type-check and the focused tests of what you changed, then ${push}.${queueHelp} Do not run a whole workspace's or the whole repository's test suite locally unless this task asks for it. Run the type-check, tests and push in the foreground; never end a turn while a background command or monitor you started is still running, because the run settles when your turn ends. The push can wait in a queue for tens of minutes: keep the turn open until it prints that it pushed or why it was refused, because your Attempt and its credential end with the turn and a push still queued then is refused at Work authorization. If your command times out, the push keeps its place in the queue; follow the log it named until it finishes. If the push is refused, do not wait and do not keep retrying: copy its one-sentence reason into a comment on this Work and end the turn. The dispatcher can send a follow-up for a push conflict. If your commits are not on origin/main, end with outcome=incomplete and that sentence as remaining. If the change is on main and only a later check is open, end with outcome=landed_unverified. If the work was already on origin/main before you started, change nothing and name those commits in existingCommits: if they are already deployed (or no deploy is owed) and you verified the live outcome with Attempt evidence (\`work submit-evidence <id> --claim-key verification --evidence-kind test_report --evidence <uri>\` cited in evidenceRefs), end with outcome=completed and existingCommits; otherwise end with outcome=landed_unverified, existingCommits and unverified. If the accepted result instead lands in another repository under the same GitHub owner, add repositoryProof with repository and commitSha. Include runId and workflowName if known. Settlement verifies target-main ancestry and the latest run of the successful workflow.\n`;
 }
 
 /**
@@ -808,10 +860,10 @@ export async function pushRetainedLane(repo: string, env: NodeJS.ProcessEnv) {
 			maxBuffer: 16 * 1024 * 1024,
 		});
 	} catch (error) {
-		const stderr = (error as { stderr?: string }).stderr;
+		const { stdout, stderr } = error as { stdout?: string; stderr?: string };
 		return (
-			stderr
-				?.split("\n")
+			`${stdout ?? ""}\n${stderr ?? ""}`
+				.split("\n")
 				.find((line) => line.startsWith("Push refused:"))
 				?.slice(0, 400) || "The runner's push command failed."
 		);

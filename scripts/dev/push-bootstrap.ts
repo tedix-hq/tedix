@@ -1,6 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
 	closeSync,
+	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	openSync,
@@ -10,6 +12,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { fetchPushMain } from "./push-fetch";
+import { readPushTicket } from "./push-ticket";
 
 /** Pin the queue and its imports to one fetched main snapshot, keeping the lane's cwd. */
 export async function runCurrentQueue(): Promise<number> {
@@ -40,6 +43,7 @@ export async function runCurrentQueue(): Promise<number> {
 	const snapshots = join(common, "push-code");
 	mkdirSync(snapshots, { recursive: true });
 	const snapshot = mkdtempSync(join(snapshots, "queue-"));
+	let spawned = false;
 	try {
 		const archive = spawnSync("git", ["archive", sha, "scripts"], {
 			maxBuffer: 32 * 1024 * 1024,
@@ -50,6 +54,9 @@ export async function runCurrentQueue(): Promise<number> {
 			input: archive.stdout,
 		});
 		if (unpack.status !== 0) throw new Error("could not unpack current queue");
+		const detach = process.argv.includes("--detach");
+		if (detach && !existsSync(join(snapshot, "scripts/dev/push-ticket.ts")))
+			throw new Error("The fetched queue does not yet support --detach");
 		console.log(
 			`push: queue logic from ${candidate ? "committed candidate" : "origin/main"} ${sha.slice(0, 12)}.`,
 		);
@@ -58,16 +65,24 @@ export async function runCurrentQueue(): Promise<number> {
 		const fd = openSync(temporaryLog, "a+", 0o600);
 		try {
 			// A later invocation gets its own file, even if this one is still writing.
-			renameSync(temporaryLog, log);
+			const latestLog = join(snapshot, "latest.log");
+			linkSync(temporaryLog, latestLog);
+			renameSync(latestLog, log);
+			const arrival = process.argv.includes("--priority") ? 0 : Date.now();
 			const worker = spawn(
 				process.execPath,
 				[join(snapshot, "scripts/dev/push-queue.ts"), ...process.argv.slice(2)],
 				{
 					detached: true,
 					stdio: ["ignore", fd, fd],
-					env: { ...process.env, TEDIX_PUSH_QUEUE_SNAPSHOT: sha },
+					env: {
+						...process.env,
+						TEDIX_PUSH_QUEUE_SNAPSHOT: sha,
+						TEDIX_PUSH_QUEUE_ARRIVAL: String(arrival),
+					},
 				},
 			);
+			spawned = worker.pid !== undefined;
 			let exitCode: number | undefined;
 			worker.once("error", (error) => {
 				console.error(error.message);
@@ -76,6 +91,18 @@ export async function runCurrentQueue(): Promise<number> {
 			worker.once("exit", (code) => {
 				exitCode = code ?? 1;
 			});
+			const id = `${arrival}-${worker.pid}`;
+			if (detach) {
+				while (exitCode === undefined && !readPushTicket(common, id))
+					await Bun.sleep(100);
+				if (readPushTicket(common, id)) {
+					console.log(
+						`push: queued ticket ${id}; check with bun run push --status ${id}.`,
+					);
+					worker.unref();
+					return 0;
+				}
+			}
 			console.log(
 				`push: follow this push at ${log}, or check with bun run push --status. Keep this session open until it prints its result: a push still queued when the session's Work Attempt ends is refused at Work authorization.`,
 			);
@@ -101,6 +128,8 @@ export async function runCurrentQueue(): Promise<number> {
 			closeSync(fd);
 		}
 	} finally {
-		rmSync(snapshot, { recursive: true, force: true });
+		// After spawn only the worker owns its code snapshot, even if the
+		// client detaches or loses its output stream before it sees a ticket.
+		if (!spawned) rmSync(snapshot, { recursive: true, force: true });
 	}
 }

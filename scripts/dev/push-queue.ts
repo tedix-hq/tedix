@@ -7,7 +7,7 @@
  * the race to main, wasting a full gate run each time. This takes a lock in the
  * repository's common git dir (shared by every worktree), and only while
  * holding it fetches, rebases onto origin/main and runs a plain
- * `git push origin HEAD:main`, so the pre-push hook runs every gate as usual.
+ * `git push origin <rebased-sha>:main`, so the pre-push hook runs every gate as usual.
  * If the push still loses to a push made from another machine, it rebases and
  * retries up to twice. Waiting sessions block in arrival order. When multiple
  * compatible tickets wait, push-train.ts integrates up to MAX_TRAIN_LANES of
@@ -32,12 +32,16 @@
  *
  *   bun run push              # queue, rebase, gate, push
  *   bun run push --dry-run    # same, but `git push --dry-run` (gates still run)
+ *   bun run push --detach     # return as soon as the worker queues the ticket
+ *   bun run push --status ID  # check a ticket's result
  *   bun run push --status     # check whether this checkout's commit is on main
  */
 
 import { spawn, spawnSync } from "node:child_process";
 import {
 	existsSync,
+	fstatSync,
+	linkSync,
 	mkdirSync,
 	openSync,
 	readdirSync,
@@ -54,6 +58,17 @@ import { runCurrentQueue } from "./push-bootstrap";
 import { serveLaneAuthorization } from "./push-authorization";
 import { fetchPushMain } from "./push-fetch";
 import {
+	atomicWrite,
+	isAlive,
+	pushTicketLog,
+	pushTicketRefusal,
+	pushTicketState,
+	readPushTicket,
+	validPushTicket,
+	writePushTicket,
+	type PushTicket,
+} from "./push-ticket";
+import {
 	pushRejection,
 	refusalSentence,
 	type GateFailureKind,
@@ -69,6 +84,7 @@ import {
 	runTrain,
 	snapshotLane,
 	type Lane,
+	type TrainResult,
 } from "./push-train";
 
 const POLL_MS = 2000;
@@ -267,16 +283,6 @@ export function waitNote({
 	return `${place}. Estimated start in ~${minutes(start)}, done in ~${minutes(start + median)} (recent lock holds: ${minutes(median)} median).`;
 }
 
-export function isAlive(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		// EPERM: the process exists but belongs to someone else.
-		return (error as NodeJS.ErrnoException).code === "EPERM";
-	}
-}
-
 export function isStale(
 	holder: Holder | null,
 	alive: (pid: number) => boolean = isAlive,
@@ -388,7 +394,10 @@ function fetchAndRebase(expectedMain?: string): boolean {
 	return false;
 }
 
-function pushOnce(dryRun: boolean): {
+function pushOnce(
+	head: string,
+	dryRun: boolean,
+): {
 	outcome: "pushed" | "main-moved" | "failed";
 	/** Null: preflight never loaded, so no gate judged the change. */
 	verdict?: GateVerdict | null;
@@ -397,7 +406,7 @@ function pushOnce(dryRun: boolean): {
 		"push",
 		...(dryRun ? ["--dry-run"] : []),
 		"origin",
-		"HEAD:main",
+		`${head}:main`,
 	];
 	const push = git(args);
 	if (push.out) console.log(push.out);
@@ -405,7 +414,7 @@ function pushOnce(dryRun: boolean): {
 	if (push.ok) return { outcome: "pushed" };
 	// Gates or the remote said no. It was a race only if main moved past us.
 	git(["fetch", "--quiet", "origin", "main"]);
-	return git(["merge-base", "--is-ancestor", "origin/main", "HEAD"]).ok
+	return git(["merge-base", "--is-ancestor", "origin/main", head]).ok
 		? { outcome: "failed", verdict: pushRejection(`${push.out}\n${push.err}`) }
 		: { outcome: "main-moved" };
 }
@@ -456,10 +465,10 @@ async function main() {
 		throw new Error("--expect-main needs an exact SHA");
 	const commonDir = resolve(git(["rev-parse", "--git-common-dir"]).out);
 	const snapshot = resolve(import.meta.dir, "../..");
-	if (
+	const bootstrapped =
 		dirname(snapshot) === join(commonDir, "push-code") &&
-		basename(snapshot).startsWith("queue-")
-	)
+		basename(snapshot).startsWith("queue-");
+	if (bootstrapped)
 		process.once("exit", () =>
 			rmSync(snapshot, { recursive: true, force: true }),
 		);
@@ -470,7 +479,12 @@ async function main() {
 	const lockFile = join(commonDir, "push-queue.lock");
 	mkdirSync(queueDir, { recursive: true });
 	// Zero is understood by existing clients; priority never preempts the holder.
-	const arrival = process.argv.includes("--priority") ? 0 : Date.now();
+	const launchArrival = process.env.TEDIX_PUSH_QUEUE_ARRIVAL;
+	const arrival = process.argv.includes("--priority")
+		? 0
+		: launchArrival && /^\d+$/.test(launchArrival)
+			? Number(launchArrival)
+			: Date.now();
 	const ticket = join(queueDir, `${arrival}-${process.pid}`);
 	// A sandboxed lane cannot integrate or clean peer worktrees.
 	const lane =
@@ -484,13 +498,17 @@ async function main() {
 	const resultTicket = join(resultsDir, ticket.slice(queueDir.length + 1));
 	if (lane?.branch === null)
 		serveLaneAuthorization(lane, basename(ticket), lockFile);
-	writeFileSync(ticket, lane ? JSON.stringify(lane) : "", { mode: 0o600 });
-
 	const historyFile = join(commonDir, "push-queue-history.jsonl");
-	const ticketName = ticket.slice(queueDir.length + 1);
+	const ticketName = basename(ticket);
 	let held = false;
 	let heldAt = 0;
 	let heldLanes = 0;
+	let landedSha: string | undefined;
+	const finishTrain = (result: TrainResult): never => {
+		if (result.code === 0 && !dryRun) landedSha = result.sha;
+		rmSync(resultFile(resultTicket), { force: true });
+		process.exit(finishLane(lane, result, dryRun));
+	};
 	const release = () => {
 		rmSync(ticket, { force: true });
 		if (held && readHolder(lockFile)?.pid === process.pid) {
@@ -511,14 +529,45 @@ async function main() {
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
 		process.on(signal, () => process.exit(130));
 
+	writeFileSync(ticket, lane ? JSON.stringify(lane) : "", { mode: 0o600 });
+	if (bootstrapped) {
+		const trailer = (key: string) =>
+			git(["log", "-1", `--format=%(trailers:key=${key},valueonly)`, head.out])
+				.out;
+		const receipt: PushTicket = {
+			id: ticketName,
+			head: head.out,
+			work: trailer("Work-Item"),
+			session: trailer("Agent-Session"),
+			dryRun,
+		};
+		const log = launchArrival
+			? join(snapshot, "push.log")
+			: resolve(git(["rev-parse", "--git-path", "tedix-push.log"]).out);
+		// Older clients moved the log before spawning. Check that its latest-log
+		// path still names this worker's output before retaining a hard link.
+		const file = statSync(log, { throwIfNoEntry: false });
+		const output = fstatSync(1);
+		if (file?.dev === output.dev && file.ino === output.ino)
+			linkSync(log, pushTicketLog(commonDir, ticketName));
+		atomicWrite(
+			resolve(git(["rev-parse", "--git-path", "tedix-push-ticket"]).out),
+			ticketName,
+		);
+		writePushTicket(commonDir, receipt);
+		process.once("exit", (exitCode) =>
+			writePushTicket(commonDir, { ...receipt, exitCode, landedSha }),
+		);
+		console.log(
+			`push: ticket ${ticketName}; check with bun run push --status ${ticketName}.`,
+		);
+	}
+
 	let lastKey = "";
 	let lastPrinted = 0;
 	while (true) {
 		const result = readResult(resultTicket);
-		if (result) {
-			rmSync(resultFile(resultTicket), { force: true });
-			process.exit(finishLane(lane, result, dryRun));
-		}
+		if (result) finishTrain(result);
 		const tickets = liveTickets(queueDir);
 		const ahead = tickets.indexOf(ticketName);
 		if (ahead === 0 && tryAcquire(lockFile)) break;
@@ -545,10 +594,7 @@ async function main() {
 	heldAt = Date.now();
 	if (lane) recoverTrainResults(process.cwd(), commonDir);
 	const recovered = readResult(resultTicket);
-	if (recovered) {
-		rmSync(resultFile(resultTicket), { force: true });
-		process.exit(finishLane(lane, recovered, dryRun));
-	}
+	if (recovered) finishTrain(recovered);
 	if (
 		git(["rev-parse", "HEAD"]).out !== head.out ||
 		git(["symbolic-ref", "--quiet", "HEAD"]).out !== branch
@@ -603,8 +649,7 @@ async function main() {
 		}
 		const result = readResult(resultTicket);
 		if (!result) throw new Error("train did not return this lane's result");
-		rmSync(resultFile(resultTicket), { force: true });
-		process.exit(finishLane(lane, result, dryRun));
+		finishTrain(result);
 	}
 	rmSync(ticket, { force: true });
 	heldLanes = 1;
@@ -614,8 +659,11 @@ async function main() {
 
 	for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
 		if (!fetchAndRebase(expectedMain)) process.exit(1);
-		const outcome = pushOnce(dryRun);
+		const rebased = git(["rev-parse", "HEAD"]);
+		if (!rebased.ok) throw new Error(rebased.err);
+		const outcome = pushOnce(rebased.out, dryRun);
 		if (outcome.outcome === "pushed") {
+			if (!dryRun) landedSha = rebased.out;
 			recordRetry(retryFile, {
 				key,
 				gate: "pass",
@@ -649,7 +697,29 @@ async function main() {
 	process.exit(1);
 }
 
-function pushStatus(): number {
+function pushStatus(id?: string): number {
+	if (id !== undefined) {
+		const common = resolve(git(["rev-parse", "--git-common-dir"]).out);
+		const ticket = readPushTicket(common, id);
+		if (!ticket) {
+			console.error(
+				validPushTicket(id)
+					? `push: unknown ticket ${id}.`
+					: "push: invalid ticket ID.",
+			);
+			return 1;
+		}
+		const state = pushTicketState(ticket);
+		if (state === "failed" || state === "interrupted") {
+			console.error(pushTicketRefusal(common, ticket));
+			console.error(`push: log: ${pushTicketLog(common, id)}`);
+			return 1;
+		}
+		console.log(
+			`push: ticket ${id} ${state === "pending" ? "is waiting for landing" : ticket.dryRun ? "passed its dry run" : `pushed to main${ticket.landedSha ? ` at ${ticket.landedSha}` : ""}`}; log: ${pushTicketLog(common, id)}`,
+		);
+		return state === "pending" ? 2 : 0;
+	}
 	const head = git(["rev-parse", "HEAD"]);
 	if (!head.ok) throw new Error(head.err);
 	const fetch = fetchPushMain();
@@ -673,8 +743,14 @@ function pushStatus(): number {
 }
 
 if (import.meta.main) {
-	if (process.argv.includes("--status")) process.exit(pushStatus());
+	const status = process.argv.indexOf("--status");
+	if (status !== -1) process.exit(pushStatus(process.argv[status + 1]));
 	if (!process.env.TEDIX_PUSH_QUEUE_SNAPSHOT)
 		process.exit(await runCurrentQueue());
-	await main();
+	try {
+		await main();
+	} catch (error) {
+		console.error(error);
+		process.exit(1);
+	}
 }
