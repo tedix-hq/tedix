@@ -267,7 +267,7 @@ describe("workspaces", () => {
 		).toBe(saved.workspace.id);
 	});
 
-	it("creates, updates, reads, and archives inside the caller's organization only", async () => {
+	it("creates, updates, reads, archives, and restores inside the caller's organization only", async () => {
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Operations",
 			description: "ops hub",
@@ -311,35 +311,16 @@ describe("workspaces", () => {
 			status: "active",
 		});
 
-		const archived = await c.org1.workspaces.archive({
-			workspaceId: workspace.id,
-		});
-		expect(archived.workspace.status).toBe("archived");
-		await c.org1.workspacePreferences.setFavorite({
-			workspaceId: workspace.id,
-			favorite: true,
-		});
-		await expect(
-			c.org2.workspaces.delete({ workspaceId: workspace.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			c.org1.workspaces.delete({ workspaceId: workspace.id }),
-		).resolves.toEqual({ deleted: true });
-		await expect(
-			c.org1.workspaces.get({ workspaceId: workspace.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect((await c.org1.workspacePreferences.list({})).items).toHaveLength(0);
-	});
-
-	it("restores an archived workspace with its gadgets and outputs intact", async () => {
-		const { workspace } = await c.org1.workspaces.create({ name: "Revived" });
 		const { output } = await c.org1.outputs.create({
 			workspaceId: workspace.id,
 			kind: "document",
 			title: "Kept draft",
 			content: { kind: "document", blocks: [] },
 		});
-		await c.org1.workspaces.archive({ workspaceId: workspace.id });
+		const archived = await c.org1.workspaces.archive({
+			workspaceId: workspace.id,
+		});
+		expect(archived.workspace.status).toBe("archived");
 		expect(
 			(await c.org1.workspaces.list({ status: "archived" })).items.map(
 				({ id }) => id,
@@ -354,7 +335,7 @@ describe("workspaces", () => {
 		});
 		expect(restored.workspace).toMatchObject({
 			id: workspace.id,
-			name: "Revived",
+			name: "Operations Center",
 			status: "active",
 		});
 		expect(
@@ -373,34 +354,83 @@ describe("workspaces", () => {
 		).resolves.toMatchObject({ workspace: { status: "active" } });
 	});
 
-	it("refuses to permanently delete an active workspace", async () => {
-		const { workspace } = await c.org1.workspaces.create({ name: "Active" });
-		await expect(
-			c.org1.workspaces.delete({ workspaceId: workspace.id }),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: "Archive this workspace before you delete it permanently.",
-		});
-	});
-
 	// Apps go by the D1 foreign-key cascade, which the DB query test covers;
 	// this harness runs SQLite with foreign keys off.
-	it("permanently deletes a workspace with its documents", async () => {
-		const { workspace } = await c.org1.workspaces.create({ name: "Test" });
+	it("deletes an archived workspace and its documents while protecting collaboration evidence", async () => {
+		const { workspace } = await c.org1.workspaces.create({
+			name: "Ready to delete",
+		});
 		const { output } = await c.org1.outputs.create({
 			workspaceId: workspace.id,
 			kind: "document",
 			title: "Kept notes",
 			content: { kind: "document", blocks: [] },
 		});
+		await expect(
+			c.org1.workspaces.delete({ workspaceId: workspace.id }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: "Archive this workspace before you delete it permanently.",
+		});
 		await c.org1.workspaces.archive({ workspaceId: workspace.id });
-
+		await c.org1.workspacePreferences.setFavorite({
+			workspaceId: workspace.id,
+			favorite: true,
+		});
+		await expect(
+			c.org2.workspaces.delete({ workspaceId: workspace.id }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			c.org1.workspaces.delete({ workspaceId: workspace.id }),
 		).resolves.toEqual({ deleted: true });
 		await expect(
 			c.org1.outputs.get({ outputId: output.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			c.org1.workspaces.get({ workspaceId: workspace.id }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect((await c.org1.workspacePreferences.list({})).items).toHaveLength(0);
+
+		const { workspace: reviewedWorkspace } = await c.org1.workspaces.create({
+			name: "Reviewed",
+		});
+		const { output: reviewedOutput } = await c.org1.outputs.create({
+			workspaceId: reviewedWorkspace.id,
+			kind: "document",
+			title: "Reviewed draft",
+			content: { kind: "document", blocks: [] },
+		});
+		await c.machineAgent.collaboration.create({
+			workspaceId: reviewedWorkspace.id,
+			documentType: "output",
+			documentId: reviewedOutput.id,
+			sourceKind: "agent_session",
+			sourceId: "codex:session-1",
+			content: { kind: "document", blocks: [] },
+		});
+		await expect(
+			c.org1.outputs.archive({ outputId: reviewedOutput.id }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await c.org1.outputs.archive({
+			outputId: reviewedOutput.id,
+			acknowledgeDependents: ["proposals:open"],
+		});
+		await c.org1.workspaces.archive({
+			workspaceId: reviewedWorkspace.id,
+			acknowledgeDependents: ["proposals:open"],
+		});
+
+		await expect(
+			c.org1.outputs.delete({ outputId: reviewedOutput.id }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			c.org1.workspaces.delete({ workspaceId: reviewedWorkspace.id }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining(
+				"Tedix keeps those suggestions as a record of who changed what",
+			),
+		});
 	});
 
 	it.each(["active", "paused"] as const)(
@@ -486,47 +516,6 @@ describe("workspaces", () => {
 		},
 	);
 
-	it("preserves retained collaboration evidence during permanent deletion", async () => {
-		const { workspace } = await c.org1.workspaces.create({ name: "Reviewed" });
-		const { output } = await c.org1.outputs.create({
-			workspaceId: workspace.id,
-			kind: "document",
-			title: "Reviewed draft",
-			content: { kind: "document", blocks: [] },
-		});
-		await c.machineAgent.collaboration.create({
-			workspaceId: workspace.id,
-			documentType: "output",
-			documentId: output.id,
-			sourceKind: "agent_session",
-			sourceId: "codex:session-1",
-			content: { kind: "document", blocks: [] },
-		});
-		await expect(
-			c.org1.outputs.archive({ outputId: output.id }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		await c.org1.outputs.archive({
-			outputId: output.id,
-			acknowledgeDependents: ["proposals:open"],
-		});
-		await c.org1.workspaces.archive({
-			workspaceId: workspace.id,
-			acknowledgeDependents: ["proposals:open"],
-		});
-
-		await expect(
-			c.org1.outputs.delete({ outputId: output.id }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			c.org1.workspaces.delete({ workspaceId: workspace.id }),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining(
-				"Tedix keeps those suggestions as a record of who changed what",
-			),
-		});
-	});
-
 	it("maps the per-org unique name to CONFLICT and truncates lists", async () => {
 		await c.org1.workspaces.create({ name: "Operations" });
 		await expect(
@@ -562,7 +551,7 @@ describe("workspaces", () => {
 });
 
 describe("Workspace resources", () => {
-	it("creates and edits unique resource slots with tenant and stale-edit fences", async () => {
+	it("manages resource slots and connection bindings within tenant and owner boundaries", async () => {
 		const c = clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Resources" });
 		const selection = {
@@ -579,7 +568,19 @@ describe("Workspace resources", () => {
 			selection,
 			slot: "opportunities",
 		});
-		expect(resource.slot).toBe("opportunities");
+		expect(resource).toMatchObject({
+			organizationId: "org-1",
+			workspaceId: workspace.id,
+			providerResourceId: selection.providerResourceId,
+			status: "active",
+			slot: "opportunities",
+		});
+		await expect(
+			c.org2.resources.get({
+				workspaceId: workspace.id,
+				resourceId: resource.id,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			c.org1.resources.create({
 				workspaceId: workspace.id,
@@ -648,6 +649,14 @@ describe("Workspace resources", () => {
 				slot: null,
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(removed.resource.status).toBe("removed");
+		expect(
+			await c.org1.resources.list({
+				workspaceId: workspace.id,
+				status: "removed",
+				limit: 50,
+			}),
+		).toMatchObject({ items: [{ id: manual.id }], truncated: false });
 		const again = {
 			workspaceId: workspace.id,
 			selection: {
@@ -667,6 +676,106 @@ describe("Workspace resources", () => {
 		await expect(c.org1.resources.create(again)).rejects.toMatchObject({
 			code: "CONFLICT",
 		});
+
+		const personalSelection = {
+			providerId: "google-drive",
+			connectionScope: "user" as const,
+			connectionInstanceId: "00000000-0000-4000-8000-000000000003",
+			requiredScopes: ["drive.readonly"],
+			resourceType: "file",
+			providerResourceId: "file-a",
+			name: "File",
+			metadata: {},
+		};
+		const { resource: personalResource } = await c.org1.resources.create({
+			workspaceId: workspace.id,
+			selection: personalSelection,
+		});
+		expect(personalResource).toMatchObject({
+			personalOwnerUserId: "user-1",
+			connectionInstanceId: personalSelection.connectionInstanceId,
+		});
+		expect(personalResource.providerAccess).toEqual({
+			canRead: true,
+			canWrite: false,
+		});
+		const writable = await c.org1.resources.create({
+			workspaceId: workspace.id,
+			selection: {
+				...personalSelection,
+				providerResourceId: "folder-2",
+				resourceType: "folder",
+				providerAccess: { canRead: true, canWrite: true },
+			},
+		});
+		expect(writable.resource.providerAccess).toEqual({
+			canRead: true,
+			canWrite: true,
+		});
+		const other = createRouterClient(osWorkspacesContractRouter, {
+			context: userContext({
+				env: c.env,
+				organizationId: "org-1",
+				sub: "other-user",
+			}),
+		});
+		await expect(
+			other.resources.create({
+				workspaceId: workspace.id,
+				selection: { ...personalSelection, providerResourceId: "file-b" },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			c.machine.resources.create({
+				workspaceId: workspace.id,
+				selection: { ...personalSelection, providerResourceId: "file-c" },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+		const rebindInput = {
+			workspaceId: workspace.id,
+			resourceId: personalResource.id,
+			expectedUpdatedAt: personalResource.updatedAt,
+			connectionScope: "tenant" as const,
+		};
+		const readerContext = userContext({
+			env: c.env,
+			organizationId: "org-1",
+			sub: "reader-1",
+		});
+		const reader = createRouterClient(osWorkspacesContractRouter, {
+			context: {
+				...readerContext,
+				user: { ...readerContext.user!, permissions: ["os:read"] },
+			},
+		});
+		await expect(reader.resources.rebind(rebindInput)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(c.org2.resources.rebind(rebindInput)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		const rebound = await c.org1.resources.rebind(rebindInput);
+		expect(rebound.resource).toMatchObject({
+			id: personalResource.id,
+			workspaceId: workspace.id,
+			providerId: "google-drive",
+			providerResourceId: personalSelection.providerResourceId,
+			resourceType: "file",
+			connectionScope: "tenant",
+			requiredScopes: ["drive.readonly"],
+		});
+		await expect(c.org1.resources.rebind(rebindInput)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		const scoped = await c.org1.resources.rebind({
+			...rebindInput,
+			expectedUpdatedAt: rebound.resource.updatedAt,
+			requiredScopes: ["https://www.googleapis.com/auth/drive.readonly"],
+		});
+		expect(scoped.resource.requiredScopes).toEqual([
+			"https://www.googleapis.com/auth/drive.readonly",
+		]);
 	});
 
 	it("verifies exact calendar existence, ACL and scopes instead of accepting caller metadata", async () => {
@@ -739,181 +848,6 @@ describe("Workspace resources", () => {
 		vi.mocked(namedVault.fetchNamedConnection).mockRestore();
 		vi.mocked(calendarAccounts.resolveCalendarAdapter).mockRestore();
 		vi.mocked(calendarAccounts.supportedCalendarAccounts).mockRestore();
-	});
-
-	it("binds a personal resource to its authenticated owner and refuses another user's slot", async () => {
-		const c = clients();
-		const { workspace } = await c.org1.workspaces.create({
-			name: "Exact account",
-		});
-		const selection = {
-			providerId: "google-drive",
-			connectionScope: "user" as const,
-			connectionInstanceId: "00000000-0000-4000-8000-000000000003",
-			resourceType: "file",
-			providerResourceId: "file-a",
-			name: "File",
-			metadata: {},
-		};
-		const { resource } = await c.org1.resources.create({
-			workspaceId: workspace.id,
-			selection,
-		});
-		expect(resource).toMatchObject({
-			personalOwnerUserId: "user-1",
-			connectionInstanceId: selection.connectionInstanceId,
-		});
-		expect(resource.providerAccess).toEqual({ canRead: true, canWrite: false });
-		const writable = await c.org1.resources.create({
-			workspaceId: workspace.id,
-			selection: {
-				...selection,
-				providerResourceId: "folder-2",
-				resourceType: "folder",
-				providerAccess: { canRead: true, canWrite: true },
-			},
-		});
-		expect(writable.resource.providerAccess).toEqual({
-			canRead: true,
-			canWrite: true,
-		});
-		const other = createRouterClient(osWorkspacesContractRouter, {
-			context: userContext({
-				env: c.env,
-				organizationId: "org-1",
-				sub: "other-user",
-			}),
-		});
-		await expect(
-			other.resources.create({
-				workspaceId: workspace.id,
-				selection: { ...selection, providerResourceId: "file-b" },
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			c.machine.resources.create({
-				workspaceId: workspace.id,
-				selection: { ...selection, providerResourceId: "file-c" },
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("rebinds the connection requirement while preserving exact object identity and author authority", async () => {
-		const c = clients();
-		const { workspace } = await c.org1.workspaces.create({ name: "CSF" });
-		const { resource } = await c.org1.resources.create({
-			workspaceId: workspace.id,
-			selection: {
-				providerId: "google-drive",
-				connectionScope: "user",
-				connectionInstanceId: "00000000-0000-4000-8000-000000000003",
-				requiredScopes: ["drive.readonly"],
-				resourceType: "file",
-				providerResourceId: "drive-file-123",
-				name: "CSF",
-				metadata: {},
-			},
-		});
-		const input = {
-			workspaceId: workspace.id,
-			resourceId: resource.id,
-			expectedUpdatedAt: resource.updatedAt,
-			connectionScope: "tenant" as const,
-		};
-		const reader = createRouterClient(osWorkspacesContractRouter, {
-			context: {
-				...userContext({
-					env: c.env,
-					organizationId: "org-1",
-					sub: "reader-1",
-				}),
-				user: {
-					...userContext({
-						env: c.env,
-						organizationId: "org-1",
-						sub: "reader-1",
-					}).user!,
-					permissions: ["os:read"],
-				},
-			},
-		});
-		await expect(reader.resources.rebind(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		await expect(c.org2.resources.rebind(input)).rejects.toMatchObject({
-			code: "NOT_FOUND",
-		});
-		const rebound = await c.org1.resources.rebind(input);
-		expect(rebound.resource).toMatchObject({
-			id: resource.id,
-			workspaceId: workspace.id,
-			providerId: "google-drive",
-			providerResourceId: "drive-file-123",
-			resourceType: "file",
-			connectionScope: "tenant",
-			requiredScopes: ["drive.readonly"],
-		});
-		await expect(c.org1.resources.rebind(input)).rejects.toMatchObject({
-			code: "CONFLICT",
-		});
-		const scoped = await c.org1.resources.rebind({
-			...input,
-			expectedUpdatedAt: rebound.resource.updatedAt,
-			requiredScopes: ["https://www.googleapis.com/auth/drive.readonly"],
-		});
-		expect(scoped.resource.requiredScopes).toEqual([
-			"https://www.googleapis.com/auth/drive.readonly",
-		]);
-	});
-
-	it("keeps provider references tenant-scoped and preserves removed evidence", async () => {
-		const c = clients();
-		const { workspace } = await c.org1.workspaces.create({ name: "Resources" });
-		const { resource } = await c.org1.resources.create({
-			workspaceId: workspace.id,
-			selection: {
-				providerId: "github",
-				connectionScope: "tenant",
-				requiredScopes: ["contents:read"],
-				resourceType: "repository",
-				providerResourceId: "tedix-hq/tedix",
-				name: "Product repository",
-				metadata: { url: "https://github.com/tedix-hq/tedix" },
-			},
-		});
-		expect(resource).toMatchObject({
-			organizationId: "org-1",
-			workspaceId: workspace.id,
-			providerResourceId: "tedix-hq/tedix",
-			status: "active",
-		});
-		await expect(
-			c.org2.resources.get({
-				workspaceId: workspace.id,
-				resourceId: resource.id,
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-
-		const renamed = await c.org1.resources.rename({
-			workspaceId: workspace.id,
-			resourceId: resource.id,
-			name: "Primary repository",
-			expectedUpdatedAt: resource.updatedAt,
-		});
-		expect(renamed.resource.name).toBe("Primary repository");
-		const removed = await c.org1.resources.remove({
-			workspaceId: workspace.id,
-			resourceId: resource.id,
-			expectedUpdatedAt: renamed.resource.updatedAt,
-		});
-		expect(removed.resource.status).toBe("removed");
-		expect(
-			await c.org1.resources.list({
-				workspaceId: workspace.id,
-				status: "removed",
-				limit: 50,
-			}),
-		).toMatchObject({ items: [{ id: resource.id }], truncated: false });
 	});
 });
 
