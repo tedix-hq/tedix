@@ -14,7 +14,7 @@ import type {
 	WorkspaceScope,
 } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
-import { defaultWorkspaceModelId } from "./model";
+import { defaultWorkspaceModelId } from "./model-catalog";
 import type { WorkspaceStorage } from "./runtime";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { createWorkspaceChatSchedules } from "./workspace-chat-schedules";

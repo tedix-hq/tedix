@@ -28,8 +28,7 @@ import {
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { createWorkspaceActivity } from "../src/workspace-activity";
 import { withWorkspaceCoreStore } from "../src/core-store";
-import { turnPricingIdentity } from "../src/model";
-import { priceTurn } from "../src/pricing";
+import { priceTurn, turnPricingIdentity } from "../src/pricing";
 import { workspaceSessionAccess } from "../src/session-access";
 
 vi.mock("cloudflare:workers", () => ({

@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
-import { turnPricingIdentity } from "./model";
-import { priceTurn } from "./pricing";
+import { priceTurn, turnPricingIdentity } from "./pricing";
 
 const env = {
 	AI_GATEWAY_ACCOUNT_ID: "acct-example",

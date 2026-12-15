@@ -1,6 +1,6 @@
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
-import type { WorkspaceModelEnv } from "./model";
+import type { WorkspaceModelEnv } from "./model-support";
 
 /** Bindings this worker runs with; `worker-configuration.d.ts` is the generated truth. */
 export type WorkspaceEnv = Cloudflare.Env &

@@ -20,7 +20,7 @@ Read `README.md` first. Rules that are easy to break:
   to D1. Core rows (apps, Work, tedis) use the `DB` binding. The object never
   reads another workspace's rows.
 - Worker startup is capped at 1 s of CPU (Cloudflare 10021). Load the OpenAI
-  SDK only through pi-ai's `*.lazy` providers (`src/model.ts`), and check
+  SDK only through pi-ai's `*.lazy` providers (`src/model-*.ts`), and check
   import changes with `npx wrangler check startup`.
 - Use `test:unit` for pure behavior and `test:workers` for Durable Object
   authority, workspace isolation, or storage behavior. Use the workspace

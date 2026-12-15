@@ -22,14 +22,13 @@ import { apiInferenceAdmission } from "./admission";
 import { withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
+import { createWorkspaceModel, type ModelPort } from "./model";
 import {
 	backgroundWorkspaceModel,
 	type BackgroundModelRoute,
 	catalogWorkspaceModels,
-	createWorkspaceModel,
-	type ModelPort,
 	type WorkspaceModelChoice,
-} from "./model";
+} from "./model-catalog";
 import { type RunnerTurnPort, runnerTurnModel } from "./runner-model";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { TurnPlan } from "./workspace-plan";

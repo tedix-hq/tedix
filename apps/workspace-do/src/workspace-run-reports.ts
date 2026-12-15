@@ -3,7 +3,10 @@ import { workLinkKey } from "./conversation-work";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
-import { defaultWorkspaceModelId, type WorkspaceModelChoice } from "./model";
+import {
+	defaultWorkspaceModelId,
+	type WorkspaceModelChoice,
+} from "./model-catalog";
 import {
 	type AgentRunReport,
 	isRunReportOverload,

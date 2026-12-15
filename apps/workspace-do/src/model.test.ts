@@ -15,17 +15,17 @@ import type {
 	ReleaseInferenceReservationInput,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { InferenceAdmissionPort } from "./admission";
+import { createWorkspaceModel } from "./model";
+import { createAzureGatewayModel } from "./model-azure";
 import {
 	backgroundWorkspaceModel,
 	catalogWorkspaceModels,
 	configuredWorkspaceModels,
-	createAzureGatewayModel,
-	createWorkspaceModel,
 	defaultWorkspaceModelId,
-	turnPricingIdentity,
 	usesMemberRunnerForWorkspaceTurn,
-	type WorkspaceModelEnv,
-} from "./model";
+} from "./model-catalog";
+import type { WorkspaceModelEnv } from "./model-support";
+import { turnPricingIdentity } from "./pricing";
 
 const EXECUTION_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -354,7 +354,7 @@ test("background calls use only the organization's admitted background model", (
 });
 
 test("the model catalog exposes only a fully configured supported deployment", async () => {
-	const { configuredWorkspaceModels } = await import("./model");
+	const { configuredWorkspaceModels } = await import("./model-catalog");
 	expect(configuredWorkspaceModels({})).toEqual([]);
 	expect(
 		configuredWorkspaceModels({

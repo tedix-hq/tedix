@@ -44,7 +44,7 @@ import type {
 	WireEvent,
 } from "./wire";
 import type { WorkspaceDO } from "./do";
-import type { WorkspaceModelChoice } from "./model";
+import type { WorkspaceModelChoice } from "./model-catalog";
 
 /** Client frame types a diagnostic line may name; anything else is "unknown". */
 const FRAME_TYPES = new Set([

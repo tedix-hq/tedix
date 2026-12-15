@@ -50,7 +50,7 @@ import type { WorkspaceStorage } from "./runtime";
 import { type WaitingApproval, stepLabel } from "./wire";
 import type { GuestProfile } from "./workspace-turn-policy";
 import type { TenantDataPort } from "./data-port-tenant";
-import { ownKeyWorkersAiEntry } from "./model";
+import { ownKeyWorkersAiEntry } from "./model-workers-ai";
 
 export function isAgentBrowserTurn(actorKind: ActorKind, actorId: string) {
 	return (

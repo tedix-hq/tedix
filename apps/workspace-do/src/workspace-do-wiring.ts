@@ -74,7 +74,8 @@ import type {
 	WorkspaceScope,
 } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
-import type { BackgroundModelRoute, ModelPort } from "./model";
+import type { ModelPort } from "./model";
+import type { BackgroundModelRoute } from "./model-catalog";
 import type { WorkspaceStorage } from "./runtime";
 import { COMPATIBILITY_DATE, createLoaderSandbox } from "./sandbox";
 import type { WaitingApproval, WireControlFrame } from "./wire";

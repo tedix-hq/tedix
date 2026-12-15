@@ -1,0 +1,241 @@
+import type { Model } from "@earendil-works/pi-ai";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import {
+	type localModelConfig,
+	localModelFetch,
+	localModelRef,
+} from "@tedix/api-contract/schemas/local-model";
+import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
+import {
+	gatewayExecutionIdentity,
+	localModelExecutionIdentity,
+	type ProviderExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
+import {
+	tapGatewayUsage,
+	type GatewayCallUsage,
+} from "@tedix/workers-ai/customer-gateway";
+import {
+	admittedProviderFetch,
+	type AdmittedCall,
+	type InferenceAdmissionPort,
+	type InferenceRefusedError,
+	type WorkspaceModelCall,
+} from "./admission";
+import type { ModelPort } from "./model";
+import { requestContext } from "./model-support";
+
+const completions = openAICompletionsApi();
+
+export function createLocalModel(
+	call: WorkspaceModelCall,
+	admission: InferenceAdmissionPort,
+	local: NonNullable<ReturnType<typeof localModelConfig>>,
+	localId: string,
+): ModelPort {
+	return createCompletionsModel({
+		call,
+		admission,
+		id: localModelRef(localId),
+		execution: localModelExecutionIdentity(local.baseUrl, localId),
+		send: (request) => localModelFetch(local.baseUrl, local.apiKey)(request),
+		noRetries: true,
+		model: {
+			id: localId,
+			name: localId,
+			api: "openai-completions",
+			provider: "local-openai",
+			baseUrl: local.baseUrl,
+			input: ["text"],
+			reasoning: false,
+			contextWindow: 32_768,
+			maxTokens: 8_192,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			compat: {
+				supportsStore: false,
+				supportsDeveloperRole: false,
+				supportsLongCacheRetention: false,
+				supportsUsageInStreaming: false,
+				supportsStrictMode: false,
+				maxTokensField: "max_tokens",
+			},
+		},
+	});
+}
+
+/**
+ * A model on the organization's own gateway (Settings > Providers > Your
+ * gateway): OpenAI Chat Completions sent straight to the gateway with the key
+ * admission hands out per call, so the gateway's own logs show the call. Its
+ * usage is recorded against the gateway's spend limit; no credits move.
+ */
+export function createGatewayModel(
+	call: WorkspaceModelCall,
+	admission: InferenceAdmissionPort,
+	ref: string,
+	baseUrl: string,
+): ModelPort {
+	const base = baseUrl.replace(/\/+$/, "");
+	const blocked = modelRouteTargetBlockReason(`${base}/chat/completions`);
+	if (blocked) throw new Error(blocked);
+	// `gateway/<name>/<the gateway's model id>`
+	const model = ref.split("/").slice(2).join("/");
+	const execution = gatewayExecutionIdentity({ ref, baseUrl: base, model });
+	return createCompletionsModel({
+		call,
+		admission,
+		id: ref,
+		execution,
+		send: async (request, admitted) => {
+			const started = Date.now();
+			const response = await fetch(request);
+			const record = (usage: GatewayCallUsage | null, success: boolean) =>
+				void admission
+					.recordGatewayUsage({
+						organizationId: call.organizationId,
+						executionId: admitted.executionId,
+						usage,
+						success,
+						occurredAt: new Date(started).toISOString(),
+						callDurationMs: Date.now() - started,
+					})
+					.catch(() => {
+						// The reply stands; the spend view misses this call.
+					});
+			if (!response.ok) {
+				record(null, false);
+				return response;
+			}
+			return tapGatewayUsage(response, (usage) => record(usage, true));
+		},
+		noRetries: false,
+		model: {
+			id: model,
+			name: model,
+			api: "openai-completions",
+			provider: "gateway",
+			baseUrl: base,
+			input: ["text"],
+			reasoning: false,
+			contextWindow: 128_000,
+			maxTokens: 8_192,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			compat: {
+				supportsStore: false,
+				supportsDeveloperRole: false,
+				supportsLongCacheRetention: false,
+				supportsUsageInStreaming: true,
+				supportsStrictMode: false,
+				maxTokensField: "max_tokens",
+			},
+		},
+	});
+}
+
+/**
+ * Workers AI chat models take `content` as a string: gpt-oss answers
+ * `400 Bad input` for a list of text parts or a null assistant content.
+ * https://developers.cloudflare.com/workers-ai/models/gpt-oss-120b/
+ */
+async function withStringContent(request: Request): Promise<Request> {
+	const body = (await request.json()) as {
+		messages?: Array<{ content?: unknown }>;
+	};
+	for (const message of body.messages ?? []) {
+		const { content } = message;
+		if (content === null || content === undefined) message.content = "";
+		else if (
+			Array.isArray(content) &&
+			content.every((part) => part?.type === "text")
+		)
+			message.content = content.map((part) => part.text).join("\n");
+	}
+	return new Request(request, { body: JSON.stringify(body) });
+}
+
+export function createCompletionsModel({
+	call,
+	admission,
+	id,
+	execution,
+	send,
+	noRetries,
+	model,
+}: {
+	call: WorkspaceModelCall;
+	admission: InferenceAdmissionPort;
+	id: string;
+	execution: ProviderExecutionIdentity;
+	send: (request: Request, admitted: AdmittedCall) => Promise<Response>;
+	noRetries: boolean;
+	model: Model<"openai-completions">;
+}): ModelPort {
+	let responseMetadata: { model?: string; usageReported: boolean } = {
+		usageReported: false,
+	};
+	let refusal: InferenceRefusedError | null = null;
+	return {
+		id,
+		contextWindow: model.contextWindow,
+		maxOutputTokens: model.maxTokens,
+		responseMetadata: () => responseMetadata,
+		admissionRefusal: () => refusal?.message ?? null,
+		stream(context, options) {
+			responseMetadata = { usageReported: false };
+			refusal = null;
+			const maxTokens = options?.maxTokens ?? model.maxTokens;
+			return completions.streamSimple(model, requestContext(context), {
+				// The transport supplies credentials, if needed.
+				apiKey: "transport-managed",
+				maxRetries: noRetries ? 0 : undefined,
+				signal: options?.signal,
+				maxTokens,
+				onProviderStreamEvent(data) {
+					const event = data as {
+						model?: unknown;
+						usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+						choices?: Array<{
+							usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+						}>;
+					};
+					if (typeof event.model === "string")
+						responseMetadata.model = event.model;
+					for (const usage of [
+						event.usage,
+						...(event.choices ?? []).map((choice) => choice.usage),
+					]) {
+						if (
+							usage &&
+							[usage.prompt_tokens, usage.completion_tokens].every(
+								(count) =>
+									typeof count === "number" &&
+									Number.isFinite(count) &&
+									count >= 0,
+							)
+						)
+							responseMetadata.usageReported = true;
+					}
+				},
+				async fetch(input, init) {
+					// The SDK retries a failed fetch; a refusal stands for the stream.
+					if (refusal) throw refusal;
+					const request = await withStringContent(new Request(input, init));
+					request.headers.delete("authorization");
+					request.headers.delete("api-key");
+					request.headers.delete("x-api-key");
+					return admittedProviderFetch({
+						admission,
+						call,
+						execution,
+						request,
+						maxOutputTokens: maxTokens,
+						send,
+						onRefused: (error) => {
+							refusal = error;
+						},
+					});
+				},
+			});
+		},
+	};
+}
