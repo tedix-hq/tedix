@@ -274,7 +274,12 @@ export function toInternalResolveResult(
 	result: UpstreamAppWithTools,
 ): InternalResolveResult {
 	if (!result.app) {
-		console.warn(`[upstream-internal] App not found for slug: ${upstreamSlug}`);
+		log.warn("Aggregate source app not found", {
+			event: "aggregate.source_app_not_found",
+			appSlug: upstreamSlug,
+			outcome: "invalid",
+			reason: "app_not_found",
+		});
 		return emptyInternalResolveResult();
 	}
 	const resolvedApp = result.app;

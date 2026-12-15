@@ -21,7 +21,7 @@ import {
 import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@tedix/mcp-shared/transport-protocol";
 import { extractAppFromHostname, type HostnameInfo } from "./hostname";
 import { getApiClient } from "./lib/api-client";
-import { createMcpLogger } from "./log";
+import { contentFreeMcpException, createMcpLogger } from "./log";
 import {
 	renderSkillIndexEntry,
 	renderSkillMarkdown,
@@ -576,10 +576,12 @@ async function loadDescopeSupportedScopes(params: {
 		);
 		return scopes.length > 0 ? [...new Set(scopes)].sort() : null;
 	} catch (error) {
-		console.warn(
-			"[well-known] Failed to load Descope AIH scopes; falling back to D1 metadata",
-			error instanceof Error ? error.message : error,
-		);
+		log.warn("Failed to load Descope AIH scopes; falling back to D1 metadata", {
+			event: "well_known.aih_scopes_failed",
+			outcome: "unavailable",
+			reason: "aih_discovery_failed",
+			error: contentFreeMcpException(error),
+		});
 		return null;
 	}
 }
