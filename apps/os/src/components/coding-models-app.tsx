@@ -331,7 +331,39 @@ export function CodingModelsApp() {
 		queryClient.invalidateQueries({
 			queryKey: osQuery.secrets.list.key(),
 		});
-	/** Store the key, test it live, then save the provider (off when the test fails). */
+	/** Delete secrets by id; a failed delete never hides the result that led here. */
+	const dropSecrets = async (ids: string[]) => {
+		if (!organizationId) return;
+		for (const secretId of ids)
+			try {
+				await osApi.secrets.delete({ organizationId, secretId });
+			} catch {
+				// The save outcome matters more; a leftover shows in the secrets list.
+			}
+		await refreshSecrets();
+	};
+	/** Delete the named secrets that no provider of `after` still reads. */
+	const dropReplacedSecrets = async (
+		names: string[],
+		after: OrganizationRunnerPolicy,
+	) => {
+		const inUse = new Set(
+			Object.values(effectiveProviders(after)).flatMap((provider) => [
+				providerSecret(provider),
+				...Object.values(provider.gateway?.headerSecretRefs ?? {}),
+			]),
+		);
+		await dropSecrets(
+			secrets
+				.filter((s) => names.includes(s.name) && !inUse.has(s.name))
+				.map((s) => s.id),
+		);
+	};
+	/**
+	 * Store the key, test it live, then save the provider (off when the test
+	 * fails). A replacement goes to a new secret; the current key stays until
+	 * the new one passes.
+	 */
 	const saveKey = async (input: {
 		name: string;
 		settings: ProviderKeySettings;
@@ -347,22 +379,32 @@ export function CodingModelsApp() {
 		const { instance } = keyDialog;
 		const id =
 			replacement?.id ?? `${providerKeyId(input.settings.vendor)}-${instance}`;
-		const secretRef =
-			existing?.secretRef ?? providerKeyInstanceSecretName(instance);
 		const apiKey = RunnerProviderApiKeySchema.parse({
 			...input.settings,
-			secretRef,
+			secretRef: providerKeyInstanceSecretName(instance),
 		});
-		await osApi.secrets.set({
+		const written = await osApi.secrets.set({
 			organizationId,
-			name: secretRef,
+			name: apiKey.secretRef,
 			value: input.secret,
 		});
 		await refreshSecrets();
-		const result = await osApi.dispatcherHealth.testProviderKey({
-			apiKey,
-			model: input.model,
-		});
+		let result: Awaited<
+			ReturnType<typeof osApi.dispatcherHealth.testProviderKey>
+		>;
+		try {
+			result = await osApi.dispatcherHealth.testProviderKey({
+				apiKey,
+				model: input.model,
+			});
+		} catch (error) {
+			await dropSecrets([written.id]);
+			throw error;
+		}
+		if (replacement && !result.ok) {
+			await dropSecrets([written.id]);
+			return result;
+		}
 		let next = setProviderKey(policy, {
 			id,
 			name: input.name,
@@ -377,16 +419,24 @@ export function CodingModelsApp() {
 			(!existing || input.settings.vendor === "google")
 		)
 			next = addCustomModel(next, id, result.model);
-		await save.mutateAsync({
-			previous: policy,
-			reason: replacement ? `Replaced key for ${id}` : undefined,
-			policy: next,
-		});
+		try {
+			await save.mutateAsync({
+				previous: policy,
+				reason: replacement ? `Replaced key for ${id}` : undefined,
+				policy: next,
+			});
+		} catch (error) {
+			await dropSecrets([written.id]);
+			throw error;
+		}
+		if (existing) await dropReplacedSecrets([existing.secretRef], next);
 		return result;
 	};
 	/**
 	 * Store the gateway's key, list its models and test one call, then save the
-	 * gateway (off when the test fails) with the model that answered.
+	 * gateway (off when the test fails) with the model that answered. A
+	 * replacement goes to new secrets; the current key stays until the new one
+	 * passes.
 	 */
 	const saveGateway = async (input: {
 		name: string;
@@ -402,16 +452,18 @@ export function CodingModelsApp() {
 		if (!gatewayDialog?.replacing && providers[id])
 			throw new Error(`A provider named ${input.name.trim()} already exists.`);
 		const existing = providers[id]?.gateway;
+		const instance = crypto.randomUUID();
 		const secretRef = existing
-			? gatewaySecretRef(existing)
+			? providerKeyInstanceSecretName(instance)
 			: gatewaySecretName(id);
+		const headerName = (header: string) =>
+			existing
+				? `${gatewayHeaderSecretName(id, header)}_${instance.slice(0, 8).toUpperCase()}`
+				: gatewayHeaderSecretName(id, header);
 		// Entered headers replace the list; none entered keeps the saved one.
 		const headerSecretRefs = input.headers.length
 			? Object.fromEntries(
-					input.headers.map((header) => [
-						header.name,
-						gatewayHeaderSecretName(id, header.name),
-					]),
+					input.headers.map((header) => [header.name, headerName(header.name)]),
 				)
 			: providers[id]?.gateway?.headerSecretRefs;
 		const gateway = {
@@ -420,33 +472,68 @@ export function CodingModelsApp() {
 				: { ...input.settings, keySecretRef: secretRef }),
 			...(headerSecretRefs ? { headerSecretRefs } : {}),
 		};
-		for (const header of input.headers)
-			await osApi.secrets.set({
-				organizationId,
-				name: gatewayHeaderSecretName(id, header.name),
-				value: header.value,
-			});
-		await osApi.secrets.set({
-			organizationId,
-			name: secretRef,
-			value: input.secret,
-		});
-		await refreshSecrets();
-		const result = await osApi.dispatcherHealth.testRunnerGateway({
-			gateway,
-			...(input.model ? { model: input.model } : {}),
-		});
-		await save.mutateAsync({
-			previous: policy,
-			reason: listed[id] ? `Replaced key for ${id}` : undefined,
-			policy: setGatewayProvider(policy, {
-				id,
-				name: input.name,
+		const written: string[] = [];
+		let result: Awaited<
+			ReturnType<typeof osApi.dispatcherHealth.testRunnerGateway>
+		>;
+		try {
+			for (const header of input.headers)
+				written.push(
+					(
+						await osApi.secrets.set({
+							organizationId,
+							name: headerName(header.name),
+							value: header.value,
+						})
+					).id,
+				);
+			written.push(
+				(
+					await osApi.secrets.set({
+						organizationId,
+						name: secretRef,
+						value: input.secret,
+					})
+				).id,
+			);
+			await refreshSecrets();
+			result = await osApi.dispatcherHealth.testRunnerGateway({
 				gateway,
-				enabled: result.call.ok,
-				models: result.call.model ? [result.call.model] : [],
-			}),
+				...(input.model ? { model: input.model } : {}),
+			});
+		} catch (error) {
+			await dropSecrets(written);
+			throw error;
+		}
+		if (existing && !result.call.ok) {
+			await dropSecrets(written);
+			return { id, test: result };
+		}
+		const next = setGatewayProvider(policy, {
+			id,
+			name: input.name,
+			gateway,
+			enabled: result.call.ok,
+			models: result.call.model ? [result.call.model] : [],
 		});
+		try {
+			await save.mutateAsync({
+				previous: policy,
+				reason: listed[id] ? `Replaced key for ${id}` : undefined,
+				policy: next,
+			});
+		} catch (error) {
+			await dropSecrets(written);
+			throw error;
+		}
+		if (existing)
+			await dropReplacedSecrets(
+				[
+					gatewaySecretRef(existing),
+					...Object.values(existing.headerSecretRefs ?? {}),
+				],
+				next,
+			);
 		return { id, test: result };
 	};
 	/** Remove the provider first, so no call reads a key that is being deleted. */

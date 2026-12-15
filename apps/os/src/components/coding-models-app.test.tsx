@@ -464,3 +464,137 @@ it("says why the key hint is not shown instead of Hidden", async () => {
 		vi.unstubAllGlobals();
 	}
 });
+
+async function replaceKey(test: {
+	ok: boolean;
+	model?: string;
+	error?: string;
+}) {
+	const providerId = "key/anthropic";
+	let policy: OrganizationRunnerPolicy = {
+		...platformRunnerPolicy,
+		providers: {
+			[providerId]: {
+				kind: "api_key",
+				name: "Anthropic",
+				enabled: true,
+				billing: "Your own key",
+				apiKey: { vendor: "anthropic", secretRef: "PROVIDER_OLD_KEY" },
+				efforts: [],
+				models: {},
+			},
+		},
+	};
+	let stored = [{ id: "secret-old", name: "PROVIDER_OLD_KEY", hint: "…old1" }];
+	api.reads = {
+		"dispatcherHealth.getRunnerPolicy": () => ({
+			current: { revision: 1, policy },
+		}),
+		"dispatcherHealth.setRunnerPolicy": (input: {
+			policy: OrganizationRunnerPolicy;
+		}) => {
+			policy = input.policy;
+			return { revision: 2, policy };
+		},
+		"dispatcherHealth.list": { data: [] },
+		"dispatcherHealth.getProviderKeySpend": { providers: [] },
+		"dispatcherHealth.testProviderKey": () => ({ model: null, ...test }),
+		"userSettings.getContext": {
+			organization: { id: "org-test" },
+			authority: { authType: "user", role: "admin" },
+		},
+		"routingMode.get": { canEdit: true },
+		"modelCatalog.listProviderModels": { models: [] },
+		"modelCatalog.list": { models: [] },
+		"secrets.list": () => ({ data: stored }),
+		"secrets.set": (input: { name: string }) => {
+			const item = {
+				id: `secret-${input.name}`,
+				name: input.name,
+				hint: "…new9",
+			};
+			stored = [...stored.filter((s) => s.name !== input.name), item];
+			return item;
+		},
+		"secrets.delete": (input: { secretId: string }) => {
+			stored = stored.filter((s) => s.id !== input.secretId);
+			return { success: true };
+		},
+	};
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const get = async (selector: string, label?: string) =>
+		vi.waitFor(() => {
+			const element = [
+				...document.querySelectorAll<HTMLElement>(selector),
+			].find((node) => !label || node.textContent?.trim().startsWith(label));
+			expect(element).toBeDefined();
+			return element!;
+		});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CodingModelsApp />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () =>
+			(await get('button[aria-label="Actions for Anthropic"]')).click(),
+		);
+		await act(async () =>
+			(await get('[role="menuitem"]', "Replace key")).click(),
+		);
+		const input = await get('input[aria-label="API key"]');
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, "sk-ant-new-value");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => (await get("button", "Save and test")).click());
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toMatch(/Test call (passed|failed)/),
+		);
+		return {
+			provider: policy.providers?.[providerId],
+			secrets: stored.map((s) => s.name),
+			text: document.body.textContent ?? "",
+		};
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+}
+
+it("keeps the working key and provider on when a replacement key fails its test", async () => {
+	const { provider, secrets, text } = await replaceKey({
+		ok: false,
+		error: "Invalid key",
+	});
+	expect(text).toContain("Test call failed; your current key is unchanged");
+	expect(provider).toMatchObject({
+		enabled: true,
+		apiKey: { secretRef: "PROVIDER_OLD_KEY" },
+	});
+	expect(secrets).toEqual(["PROVIDER_OLD_KEY"]);
+});
+
+it("switches to the replacement key and deletes the old secret when its test passes", async () => {
+	const { provider, secrets } = await replaceKey({
+		ok: true,
+		model: "claude-example",
+	});
+	const ref = provider?.apiKey?.secretRef;
+	expect(provider?.enabled).toBe(true);
+	expect(ref).toMatch(/^PROVIDER_[A-F0-9]{32}_KEY$/);
+	expect(secrets).toEqual([ref]);
+});

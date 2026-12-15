@@ -294,12 +294,18 @@ export function ProviderKeyDialog({
 					{result && (
 						<Alert variant={result.ok ? "default" : "destructive"}>
 							<AlertTitle>
-								{result.ok ? "Test call passed" : "Test call failed"}
+								{result.ok
+									? "Test call passed"
+									: replacing
+										? "Test call failed; your current key is unchanged"
+										: "Test call failed"}
 							</AlertTitle>
 							<AlertDescription>
 								{result.ok
 									? `${result.model ?? "The model"} answered. The key is saved and on.`
-									: `${result.error ?? "The vendor refused the call."} The key is saved but off until a test passes.`}
+									: replacing
+										? (result.error ?? "The vendor refused the call.")
+										: `${result.error ?? "The vendor refused the call."} The key is saved but off until a test passes.`}
 							</AlertDescription>
 						</Alert>
 					)}

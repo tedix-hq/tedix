@@ -147,14 +147,15 @@ export function ProviderGatewayDialog({
 		}
 		onOpenChange(next);
 	};
-	const listed = saved
-		? [
-				...new Set([
-					...(saved.test.call.model ? [saved.test.call.model] : []),
-					...saved.test.models,
-				]),
-			]
-		: [];
+	const listed =
+		saved && (saved.test.call.ok || !replacing)
+			? [
+					...new Set([
+						...(saved.test.call.model ? [saved.test.call.model] : []),
+						...saved.test.models,
+					]),
+				]
+			: [];
 	const needle = filter.trim().toLowerCase();
 	const matching = needle
 		? listed.filter((model) => model.toLowerCase().includes(needle))
@@ -338,19 +339,27 @@ export function ProviderGatewayDialog({
 					<div className="grid gap-4">
 						<Alert variant={saved.test.call.ok ? "default" : "destructive"}>
 							<AlertTitle>
-								{saved.test.call.ok ? "Test call passed" : "Test call failed"}
+								{saved.test.call.ok
+									? "Test call passed"
+									: replacing
+										? "Test call failed; your current key is unchanged"
+										: "Test call failed"}
 							</AlertTitle>
 							<AlertDescription>
 								{saved.test.call.ok
 									? `${saved.test.call.model ?? "The model"} answered. The gateway is saved and on.`
-									: `${saved.test.call.error ?? "The gateway refused the call."} The gateway is saved but off until a test passes.`}
+									: replacing
+										? (saved.test.call.error ?? "The gateway refused the call.")
+										: `${saved.test.call.error ?? "The gateway refused the call."} The gateway is saved but off until a test passes.`}
 							</AlertDescription>
 						</Alert>
-						<Text role="caption" tone="secondary">
-							{saved.test.models.length
-								? `The gateway lists ${saved.test.models.length} models. Pick the ones chat offers; you can add more by id later.`
-								: `${saved.test.modelsError ?? "The gateway lists no models."} Add model ids on the provider card.`}
-						</Text>
+						{(saved.test.call.ok || !replacing) && (
+							<Text role="caption" tone="secondary">
+								{saved.test.models.length
+									? `The gateway lists ${saved.test.models.length} models. Pick the ones chat offers; you can add more by id later.`
+									: `${saved.test.modelsError ?? "The gateway lists no models."} Add model ids on the provider card.`}
+							</Text>
+						)}
 						{listed.length > MODELS_SHOWN && (
 							<Input
 								size="sm"
