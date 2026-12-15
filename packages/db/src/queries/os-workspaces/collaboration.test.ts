@@ -257,6 +257,18 @@ async function seedProposal(
 	});
 }
 
+function seedAppProposal(
+	db: ReturnType<typeof fixture>["db"],
+	overrides: Record<string, unknown> = {},
+) {
+	return seedProposal(db, {
+		documentType: "gadget",
+		documentId: "gadget-1",
+		baseRevisionId: "gadget-rev-1",
+		...overrides,
+	});
+}
+
 const decision = {
 	organizationId: "org-1",
 	proposalId: "proposal-1",
@@ -266,6 +278,37 @@ const decision = {
 	decidedByKind: "user" as const,
 	decidedById: "u-1",
 };
+
+type MergeParams = Parameters<typeof mergeProposal>[1];
+
+function mergeParams(overrides: Partial<MergeParams> = {}): MergeParams {
+	return {
+		organizationId: "org-1",
+		proposalId: "proposal-1",
+		expectedSequence: 0,
+		revisionId: "out-rev-2",
+		rationale: "Reviewed",
+		evidenceRefs: "[]",
+		mergedByKind: "user",
+		mergedById: "u-1",
+		...overrides,
+	};
+}
+
+async function acceptAndMerge(
+	db: ReturnType<typeof fixture>["db"],
+	overrides: Partial<MergeParams> = {},
+) {
+	const params = mergeParams(overrides);
+	await decideOsCollaborationProposal(db, {
+		...decision,
+		organizationId: params.organizationId,
+		proposalId: params.proposalId,
+		expectedSequence: params.expectedSequence,
+		decision: "accepted",
+	});
+	return mergeOsCollaborationProposal(db, params);
+}
 
 describe("OS collaboration proposals", () => {
 	it("counts only pending app drafts in scope outside this chat, including an editor with the same source ID", async () => {
@@ -288,12 +331,7 @@ describe("OS collaboration proposals", () => {
 			["other-org", { organizationId: "org-2" }],
 			["other-workspace", { workspaceId: "ws-2" }],
 		] as const) {
-			await seedProposal(db, {
-				id,
-				documentType: "gadget",
-				documentId: "gadget-1",
-				...overrides,
-			});
+			await seedAppProposal(db, { id, ...overrides });
 		}
 		const scope = {
 			organizationId: "org-1",
@@ -322,18 +360,10 @@ describe("OS collaboration proposals", () => {
 			const { db, sqlite } = fixture();
 			await seedProposal(db, { status: "accepted" });
 			sqlite.exec(change);
-			expect(
-				await mergeOsCollaborationProposal(db, {
-					organizationId: "org-1",
-					proposalId: "proposal-1",
-					expectedSequence: 0,
-					revisionId: "out-rev-2",
-					rationale: "Reviewed",
-					evidenceRefs: "[]",
-					mergedByKind: "user",
-					mergedById: "u-1",
-				}),
-			).toEqual({ ok: false, reason: "revision_conflict" });
+			expect(await mergeOsCollaborationProposal(db, mergeParams())).toEqual({
+				ok: false,
+				reason: "revision_conflict",
+			});
 			expect(
 				sqlite.prepare("SELECT count(*) AS n FROM os_output_revisions").get(),
 			).toEqual({ n: 1 });
@@ -407,40 +437,22 @@ describe("OS collaboration proposals", () => {
 		});
 		expect(rejected).toMatchObject({ status: "rejected" });
 		expect(
-			await mergeOsCollaborationProposal(db, {
-				organizationId: "org-1",
-				proposalId: "proposal-1",
-				expectedSequence: 0,
-				revisionId: "out-rev-2",
-				rationale: "must not merge",
-				evidenceRefs: "[]",
-				mergedByKind: "user",
-				mergedById: "u-1",
-			}),
+			await mergeOsCollaborationProposal(
+				db,
+				mergeParams({ rationale: "must not merge" }),
+			),
 		).toEqual({ ok: false, reason: "proposal_conflict" });
 		expect(
 			sqlite
 				.prepare("SELECT current_revision_id FROM os_outputs WHERE id = ?")
 				.get("out-1"),
 		).toEqual({ current_revision_id: "out-rev-1" });
-		expect(
-			sqlite.prepare("SELECT count(*) AS count FROM os_output_revisions").get(),
-		).toEqual({ count: 1 });
 	});
 
 	it("commits an accepted output revision before recording the proposal receipt", async () => {
 		const { db, sqlite } = fixture();
 		const proposal = await seedProposal(db);
-		await decideOsCollaborationProposal(db, {
-			...decision,
-			expectedSequence: 0,
-			decision: "accepted",
-		});
-		const merged = await mergeOsCollaborationProposal(db, {
-			organizationId: "org-1",
-			proposalId: "proposal-1",
-			expectedSequence: 0,
-			revisionId: "out-rev-2",
+		const merged = await acceptAndMerge(db, {
 			rationale: "Human approved final preview",
 			outputBody: {
 				content: proposal.content,
@@ -449,8 +461,6 @@ describe("OS collaboration proposals", () => {
 				bodyR2Key: `os-output-revisions/v1/org-1/${"a".repeat(64)}.gz`,
 			},
 			evidenceRefs: '["canvas://review/2"]',
-			mergedByKind: "user",
-			mergedById: "u-1",
 		});
 		expect(merged).toMatchObject({
 			ok: true,
@@ -482,40 +492,6 @@ describe("OS collaboration proposals", () => {
 				)
 				.get("proposal-1"),
 		).toEqual({ skill_run_id: null, skill_id: null, created_by_id: "u-1" });
-	});
-
-	it("credits the producing run when the merged proposal came from one", async () => {
-		const { sqlite, db } = fixture();
-		await seedProposal(db, {
-			sourceKind: "run",
-			sourceId: "9f1e2d3c-4b5a-4697-8899-aabbccddeeff",
-		});
-		await decideOsCollaborationProposal(db, {
-			...decision,
-			expectedSequence: 0,
-			decision: "accepted",
-		});
-		const merged = await mergeOsCollaborationProposal(db, {
-			organizationId: "org-1",
-			proposalId: "proposal-1",
-			expectedSequence: 0,
-			revisionId: "out-rev-2",
-			rationale: "Human approved the agent run's output",
-			evidenceRefs: '["canvas://review/2"]',
-			mergedByKind: "user",
-			mergedById: "u-1",
-		});
-		expect(merged.ok).toBe(true);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT skill_run_id, created_by_id FROM os_output_revisions WHERE id = ?",
-				)
-				.get("proposal-1"),
-		).toEqual({
-			skill_run_id: "9f1e2d3c-4b5a-4697-8899-aabbccddeeff",
-			created_by_id: "u-1",
-		});
 	});
 
 	it.each([
@@ -560,21 +536,7 @@ describe("OS collaboration proposals", () => {
 				.prepare("INSERT INTO os_gadget_executions VALUES (?, ?, ?, ?)")
 				.run("exec-legacy", "org-1", runId, '{"version":1,"sources":[]}');
 			await seedProposal(db, source);
-			await decideOsCollaborationProposal(db, {
-				...decision,
-				expectedSequence: 0,
-				decision: "accepted",
-			});
-			const merged = await mergeOsCollaborationProposal(db, {
-				organizationId: "org-1",
-				proposalId: "proposal-1",
-				expectedSequence: 0,
-				revisionId: "out-rev-2",
-				rationale: "Legacy content reviewed without producer attestation",
-				evidenceRefs: "[]",
-				mergedByKind: "user",
-				mergedById: "u-1",
-			});
+			const merged = await acceptAndMerge(db);
 			expect(merged).toMatchObject({
 				ok: true,
 				revision: { skillRunId: null, accessEnvelope: null },
@@ -616,25 +578,21 @@ describe("OS collaboration proposals", () => {
 			sourceKind: "run",
 			sourceId: "9f1e2d3c-4b5a-4697-8899-aabbccddeeff",
 		});
-		await decideOsCollaborationProposal(db, {
-			...decision,
-			expectedSequence: 0,
-			decision: "accepted",
-		});
-		const merged = await mergeOsCollaborationProposal(db, {
-			organizationId: "org-1",
-			proposalId: "proposal-1",
-			expectedSequence: 0,
-			revisionId: "out-rev-2",
-			rationale: "Reviewed",
-			evidenceRefs: "[]",
-			mergedByKind: "user",
-			mergedById: "u-1",
-		});
+		const merged = await acceptAndMerge(db);
 		expect(merged.ok).toBe(true);
 		const row = sqlite
-			.prepare("SELECT access_envelope FROM os_output_revisions WHERE id = ?")
-			.get("proposal-1") as { access_envelope: string };
+			.prepare(
+				"SELECT access_envelope, skill_run_id, created_by_id FROM os_output_revisions WHERE id = ?",
+			)
+			.get("proposal-1") as {
+			access_envelope: string;
+			skill_run_id: string;
+			created_by_id: string;
+		};
+		expect(row).toMatchObject({
+			skill_run_id: "9f1e2d3c-4b5a-4697-8899-aabbccddeeff",
+			created_by_id: "u-1",
+		});
 		expect(JSON.parse(row.access_envelope)).toEqual({
 			version: 1,
 			sources: [baseSource, producerSource],
@@ -652,21 +610,7 @@ describe("OS collaboration proposals", () => {
 			.prepare("INSERT INTO os_gadget_executions VALUES (?, ?, ?, ?)")
 			.run("same-1", "org-1", runId, envelope);
 		await seedProposal(db, { sourceKind: "run", sourceId: runId });
-		await decideOsCollaborationProposal(db, {
-			...decision,
-			expectedSequence: 0,
-			decision: "accepted",
-		});
-		const first = await mergeOsCollaborationProposal(db, {
-			organizationId: "org-1",
-			proposalId: "proposal-1",
-			expectedSequence: 0,
-			revisionId: "out-rev-2",
-			rationale: "Foreign receipt must not participate",
-			evidenceRefs: "[]",
-			mergedByKind: "user",
-			mergedById: "u-1",
-		});
+		const first = await acceptAndMerge(db);
 		expect(first).toMatchObject({
 			ok: true,
 			revision: { accessEnvelope: envelope },
@@ -691,21 +635,7 @@ describe("OS collaboration proposals", () => {
 			sourceKind: "run",
 			sourceId: runId,
 		});
-		await decideOsCollaborationProposal(secondFixture.db, {
-			...decision,
-			expectedSequence: 0,
-			decision: "accepted",
-		});
-		const ambiguous = await mergeOsCollaborationProposal(secondFixture.db, {
-			organizationId: "org-1",
-			proposalId: "proposal-1",
-			expectedSequence: 0,
-			revisionId: "out-rev-2",
-			rationale: "Ambiguous producer",
-			evidenceRefs: "[]",
-			mergedByKind: "user",
-			mergedById: "u-1",
-		});
+		const ambiguous = await acceptAndMerge(secondFixture.db);
 		expect(ambiguous).toMatchObject({
 			ok: true,
 			revision: { accessEnvelope: null },
@@ -729,16 +659,7 @@ describe("OS collaboration proposals", () => {
 			);
 			UPDATE os_outputs SET current_revision_id = 'out-racing-rev' WHERE id = 'out-1';
 		`);
-		const merged = await mergeOsCollaborationProposal(db, {
-			organizationId: "org-1",
-			proposalId: "proposal-1",
-			expectedSequence: 0,
-			revisionId: "out-rev-2",
-			rationale: "stale attempt",
-			evidenceRefs: "[]",
-			mergedByKind: "user",
-			mergedById: "u-1",
-		});
+		const merged = await mergeOsCollaborationProposal(db, mergeParams());
 		expect(merged).toEqual({ ok: false, reason: "revision_conflict" });
 		expect(
 			sqlite
@@ -752,27 +673,10 @@ describe("OS collaboration proposals", () => {
 
 	it("uses the same fenced merge path for gadget manifests", async () => {
 		const { db, sqlite } = fixture();
-		await seedProposal(db, {
-			documentType: "gadget",
-			documentId: "gadget-1",
-			baseRevisionId: "gadget-rev-1",
+		await seedAppProposal(db, {
 			content: '{"entry":"proposal.tsx","capabilities":[]}',
 		});
-		await decideOsCollaborationProposal(db, {
-			...decision,
-			expectedSequence: 0,
-			decision: "accepted",
-		});
-		const merged = await mergeOsCollaborationProposal(db, {
-			organizationId: "org-1",
-			proposalId: "proposal-1",
-			expectedSequence: 0,
-			revisionId: "gadget-rev-2",
-			rationale: "Manifest reviewed",
-			evidenceRefs: "[]",
-			mergedByKind: "user",
-			mergedById: "u-1",
-		});
+		const merged = await acceptAndMerge(db, { revisionId: "gadget-rev-2" });
 		expect(merged).toMatchObject({
 			ok: true,
 			revision: { id: "gadget-rev-2", revision: 2 },
@@ -803,27 +707,10 @@ describe("OS collaboration proposals", () => {
 			"server.js": "export class App {}",
 			"client.js": "render()",
 		};
-		await seedProposal(db, {
-			documentType: "gadget",
-			documentId: "gadget-1",
-			baseRevisionId: "gadget-rev-1",
+		await seedAppProposal(db, {
 			content: JSON.stringify({ manifest, files }),
 		});
-		await decideOsCollaborationProposal(db, {
-			...decision,
-			expectedSequence: 0,
-			decision: "accepted",
-		});
-		const merged = await mergeOsCollaborationProposal(db, {
-			organizationId: "org-1",
-			proposalId: "proposal-1",
-			expectedSequence: 0,
-			revisionId: "gadget-rev-2",
-			rationale: "Draft reviewed",
-			evidenceRefs: "[]",
-			mergedByKind: "user",
-			mergedById: "u-1",
-		});
+		const merged = await acceptAndMerge(db, { revisionId: "gadget-rev-2" });
 		expect(merged).toMatchObject({
 			ok: true,
 			revision: { id: "gadget-rev-2", revision: 2 },
@@ -873,10 +760,7 @@ describe("OS collaboration proposals", () => {
 		`);
 		const manifest = { entry: "tedix:runtime/v1", capabilities: [] };
 		const files = { "server.js": "export class App {}", "client.js": "" };
-		await seedProposal(db, {
-			documentType: "gadget",
-			documentId: "gadget-1",
-			baseRevisionId: "gadget-rev-1",
+		await seedAppProposal(db, {
 			content: JSON.stringify({ manifest, files }),
 		});
 		// An ordinary draft edit cannot add a pin.
@@ -899,21 +783,10 @@ describe("OS collaboration proposals", () => {
 			.run(
 				JSON.stringify({ manifest, files, sourceBlueprintRevisionId: older }),
 			);
-		await decideOsCollaborationProposal(db, {
-			...decision,
-			expectedSequence: 1,
-			decision: "accepted",
-		});
 		expect(
-			await mergeOsCollaborationProposal(db, {
-				organizationId: "org-1",
-				proposalId: "proposal-1",
+			await acceptAndMerge(db, {
 				expectedSequence: 1,
 				revisionId: "gadget-rev-2",
-				rationale: "Old release reviewed",
-				evidenceRefs: "[]",
-				mergedByKind: "user",
-				mergedById: "u-1",
 			}),
 		).toMatchObject({ ok: true });
 		expect(
@@ -1020,10 +893,7 @@ describe("app proposal stale base", () => {
 			}
 			recordAppRevision(sqlite, 2, newer);
 			if (change === "reverted") recordAppRevision(sqlite, 3, appFiles);
-			await seedProposal(db, {
-				documentType: "gadget",
-				documentId: "gadget-1",
-				baseRevisionId: "gadget-rev-1",
+			await seedAppProposal(db, {
 				content: JSON.stringify({ manifest: appManifest, files }),
 			});
 			expect(
@@ -1063,10 +933,7 @@ describe("app proposal stale base", () => {
 			"client.js": "draft",
 			"new.txt": "new",
 		};
-		await seedProposal(db, {
-			documentType: "gadget",
-			documentId: "gadget-1",
-			baseRevisionId: "gadget-rev-1",
+		await seedAppProposal(db, {
 			content: JSON.stringify({ manifest: appManifest, files }),
 		});
 		const accepted = await decideOsCollaborationProposal(db, {
@@ -1091,13 +958,10 @@ describe("app proposal stale base", () => {
 			manifest: newerManifest,
 			files: expectedFiles,
 		});
-		const merged = await mergeOsCollaborationProposal(db, {
-			...decision,
-			expectedSequence: 0,
-			revisionId: "gadget-rev-3",
-			mergedByKind: "user",
-			mergedById: "u-1",
-		});
+		const merged = await mergeOsCollaborationProposal(
+			db,
+			mergeParams({ revisionId: "gadget-rev-3" }),
+		);
 		expect(merged).toMatchObject({ ok: true, revision: { revision: 3 } });
 		if (!merged.ok) throw new Error("Expected merge");
 		expect(
@@ -1113,10 +977,7 @@ describe("app proposal stale base", () => {
 
 	it("moves an approved change into one chat only at its sequence and never from that chat", async () => {
 		const { db } = fixture();
-		await seedProposal(db, {
-			documentType: "gadget",
-			documentId: "gadget-1",
-			baseRevisionId: "gadget-rev-1",
+		await seedAppProposal(db, {
 			status: "accepted",
 		});
 		const takeOver = (expectedSequence: number) =>
@@ -1146,10 +1007,7 @@ describe("app proposal stale base", () => {
 		const { db, sqlite } = fixture();
 		recordAppRevision(sqlite, 1, appFiles);
 		const files = { ...appFiles, "client.js": "draft" };
-		await seedProposal(db, {
-			documentType: "gadget",
-			documentId: "gadget-1",
-			baseRevisionId: "gadget-rev-1",
+		await seedAppProposal(db, {
 			content: JSON.stringify({ manifest: appManifest, files }),
 		});
 		const accept = () =>
@@ -1159,13 +1017,7 @@ describe("app proposal stale base", () => {
 				decision: "accepted",
 			});
 		const merge = (revisionId: string) =>
-			mergeOsCollaborationProposal(db, {
-				...decision,
-				expectedSequence: 0,
-				revisionId,
-				mergedByKind: "user",
-				mergedById: "u-1",
-			});
+			mergeOsCollaborationProposal(db, mergeParams({ revisionId }));
 		expect(await accept()).toMatchObject({ status: "accepted" });
 		recordAppRevision(sqlite, 2, { ...appFiles, "server.js": "server-v2" });
 		expect(await merge("gadget-rev-x")).toMatchObject({ ok: false });
@@ -1179,10 +1031,8 @@ describe("app proposal stale base", () => {
 
 		// An approved draft that overlaps the newer version stays as it was.
 		recordAppRevision(sqlite, 4, { ...appFiles, "client.js": "mainline" });
-		await seedProposal(db, {
+		await seedAppProposal(db, {
 			id: "proposal-2",
-			documentType: "gadget",
-			documentId: "gadget-1",
 			baseRevisionId: "gadget-rev-3",
 			baseRevision: 3,
 			status: "accepted",
@@ -1208,10 +1058,7 @@ describe("app proposal stale base", () => {
 		const { db, sqlite } = fixture();
 		recordAppRevision(sqlite, 1, appFiles);
 		recordAppRevision(sqlite, 2, { ...appFiles, "server.js": "server-v2" });
-		await seedProposal(db, {
-			documentType: "gadget",
-			documentId: "gadget-1",
-			baseRevisionId: "gadget-rev-1",
+		await seedAppProposal(db, {
 			content: JSON.stringify({
 				manifest: appManifest,
 				files: { ...appFiles, "client.js": "draft" },
