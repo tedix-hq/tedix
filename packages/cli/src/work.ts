@@ -156,7 +156,11 @@ export interface WorkOptions {
 	executorTedi?: string;
 	/** `accept`: plain-language done-looks-like, written into the contract. */
 	doneWhen?: string;
-	/** `settle`: succeeded|landed_unverified|waiting_on_user|failed|cancelled|expired. */
+	/**
+	 * `settle`: succeeded|landed_unverified|waiting_on_user|failed|rejected|cancelled|expired.
+	 * `rejected` means the run finished but its result was not accepted;
+	 * `failed` means the run itself broke.
+	 */
 	outcome?: string;
 	/** `settle`: repeatable `--commit <sha>`; each is resolved locally. */
 	commit?: string[];
@@ -335,7 +339,8 @@ Lifecycle:
           executor and start a new Attempt — the launcher's authority never transfers)
   run <id> [--note <result text>] [--commit <sha> ...] -- <command> [args...]
   heartbeat <id> [--watch [seconds]]
-  settle <id> --outcome succeeded|landed_unverified|waiting_on_user|failed|cancelled|expired [--note <summary>]
+  settle <id> --outcome succeeded|landed_unverified|waiting_on_user|failed|rejected|cancelled|expired [--note <summary>]
+              (rejected: the run finished but its result was not accepted; failed: the run itself broke)
               [--review-policy none|check|review|approval]
               [--commit <sha> ...]
   complete <id> [--note "<reason for completing checked Work>"]
