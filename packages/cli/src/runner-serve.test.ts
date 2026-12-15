@@ -1547,6 +1547,34 @@ describe("dispatcher admission", () => {
 		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("failed");
 		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
+	// Work 7fb79539 (Dec 2026): Claude ended its turn while its background
+	// type-check ran, and the run settled as agent_gave_up.
+	it("continues a turn that ended on a pending background task", async () => {
+		const f = fixture({ executor: "claude-code" });
+		f.items.splice(1);
+		f.control.declareCompleted = false;
+		f.control.finalMessage =
+			"The type-check is still running; I'll continue when it reports back.";
+		const sessions: string[] = [];
+		f.control.duringTurn = (sessionKey) => {
+			sessions.push(sessionKey);
+		};
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		f.releases[0]!();
+		await until(() => f.releases.length === 2);
+		expect(f.briefs[1]).toContain("wait for it in the foreground");
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		f.control.declareCompleted = true;
+		f.control.finalMessage = "Type-check passed.";
+		f.releases[1]!();
+		await f.dispatcher.drain();
+		expect(new Set(sessions).size).toBe(1);
+		const settle = f.events.find((event) => event.verb === "settle")!;
+		expect(settle.args[settle.args.indexOf("--outcome") + 1]).not.toBe(
+			"failed",
+		);
+	});
 	it("settles a prefixed lane result with note and summary as prose", async () => {
 		const f = fixture({ executor: "claude-code" });
 		f.items.splice(1);

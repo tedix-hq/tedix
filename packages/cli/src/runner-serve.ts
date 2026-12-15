@@ -2286,6 +2286,7 @@ export class WorkRunner {
 						pendingTurnEnd,
 						pushConflictFollowUps: adopted.pushConflictFollowUps,
 						resultCorrectionRequested: adopted.resultCorrectionRequested,
+						unfinishedTurnFollowUp: adopted.unfinishedTurnFollowUp,
 						answerBeforeResultCorrection: adopted.answerBeforeResultCorrection,
 						tediTurn: adopted.tediTurn,
 						...(adopted.session?.startsWith("t3:")

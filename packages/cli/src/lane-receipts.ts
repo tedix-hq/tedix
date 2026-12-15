@@ -306,6 +306,7 @@ export interface Receipt {
 	laneResult?: LaneResult;
 	pushConflictFollowUps?: number;
 	resultCorrectionRequested?: boolean;
+	unfinishedTurnFollowUp?: boolean;
 	answerBeforeResultCorrection?: string;
 	resultFormatError?: boolean;
 	decisionResponseId?: string;
