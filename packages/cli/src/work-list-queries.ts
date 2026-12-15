@@ -170,6 +170,18 @@ const MIN_ID_PREFIX = 6;
 /** Soft cap on `find` results so a broad title match stays bounded. */
 const FIND_MAX_RESULTS = 30;
 
+/** The canonical list tools accept limit 1–100; check it before any call. */
+export function workLimit(
+	ctx: WorkContext,
+	verb: string,
+	fallback: number,
+): number {
+	const limit = ctx.work.limit ?? fallback;
+	if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+		throw new Error(`work ${verb} --limit requires an integer from 1 to 100`);
+	return limit;
+}
+
 /**
  * True when `token` is neither a full UUID nor obvious garbage, but a plausible
  * work-item id PREFIX we should resolve org-wide: ≥6 hex chars, optionally
@@ -246,9 +258,7 @@ export async function workFind(
 			"work find requires a <query> (an ID prefix or search words)",
 		);
 	}
-	const limit = ctx.work.limit ?? FIND_MAX_RESULTS;
-	if (!Number.isInteger(limit) || limit < 1 || limit > 100)
-		throw new Error("work find --limit requires an integer from 1 to 100");
+	const limit = workLimit(ctx, "find", FIND_MAX_RESULTS);
 	const disposition = ctx.work.disposition;
 	if (disposition && !WorkItemDispositionSchema.safeParse(disposition).success)
 		throw new Error(

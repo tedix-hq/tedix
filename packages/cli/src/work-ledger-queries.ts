@@ -5,7 +5,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";
 import type { BoardResult } from "./work-identity";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId, workLimit } from "./work-list-queries";
 import { boardCall } from "./work-native";
 import {
 	fail,
@@ -18,14 +18,6 @@ import {
 
 /** Bounded cursor ledgers use the exact native CLI projections. */
 const LEDGER_DEFAULT_LIMIT = 25;
-const LEDGER_MAX_LIMIT = 100;
-
-function ledgerLimit(requested: number | undefined): number {
-	if (typeof requested !== "number" || !Number.isFinite(requested)) {
-		return LEDGER_DEFAULT_LIMIT;
-	}
-	return Math.min(LEDGER_MAX_LIMIT, Math.max(1, Math.trunc(requested)));
-}
 
 function parseLedgerCursor(command: string, value: string | undefined) {
 	if (value === undefined) return undefined;
@@ -100,7 +92,7 @@ export async function workEvidence(
 		disposition = parsed.data;
 	}
 	const cursor = parseLedgerCursor("evidence", ctx.work.cursor);
-	const limit = ledgerLimit(ctx.work.limit);
+	const limit = workLimit(ctx, "evidence", LEDGER_DEFAULT_LIMIT);
 	const resolvedId = await resolveWorkItemId(ctx, id);
 	const call = await listLedgerPage(
 		ctx,
@@ -145,7 +137,7 @@ export async function workAttempts(
 ): Promise<number> {
 	if (!id) throw new Error("work attempts requires a work item id");
 	const cursor = parseLedgerCursor("attempts", ctx.work.cursor);
-	const limit = ledgerLimit(ctx.work.limit);
+	const limit = workLimit(ctx, "attempts", LEDGER_DEFAULT_LIMIT);
 	const resolvedId = await resolveWorkItemId(ctx, id);
 	const call = await listLedgerPage(
 		ctx,
@@ -221,7 +213,7 @@ export async function workEvents(
 	id: string,
 ): Promise<number> {
 	if (!id) throw new Error("work events requires a work item id");
-	const limit = ledgerLimit(ctx.work.limit);
+	const limit = workLimit(ctx, "events", LEDGER_DEFAULT_LIMIT);
 	const resolvedId = await resolveWorkItemId(ctx, id);
 	const cursor = ctx.work.cursor?.trim();
 	let afterSequence: number | undefined;

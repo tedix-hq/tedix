@@ -4,7 +4,7 @@ import { mutationCallable, withSession } from "./work-identity";
 import { boardCall } from "./work-native";
 import { fail, ok, itemsFromList } from "./work-render";
 import { getWorkItem, renderWorkItemReadError } from "./work-queries";
-import { resolveWorkItemId, projectArg } from "./work-list-queries";
+import { resolveWorkItemId, projectArg, workLimit } from "./work-list-queries";
 import { parseObjectArgument } from "./option-values";
 import type { WorkContext } from "./work";
 import { agentTraits } from "./agent-traits";
@@ -22,17 +22,9 @@ interface StructuredFactoryVerb {
 	) => Record<string, unknown>;
 }
 
-/** The canonical list tools accept limit 1–100; check it before any call. */
-function listLimit(ctx: WorkContext, verb: string, fallback: number): number {
-	const limit = ctx.work.limit ?? fallback;
-	if (!Number.isInteger(limit) || limit < 1 || limit > 100)
-		throw new Error(`work ${verb} --limit requires an integer from 1 to 100`);
-	return limit;
-}
-
 /** The interaction inbox for the CLI returns at most 5 rows. */
 function interactionListLimit(ctx: WorkContext): number {
-	const limit = listLimit(ctx, "interaction-list", 5);
+	const limit = workLimit(ctx, "interaction-list", 5);
 	if (limit <= 5) return limit;
 	console.error(
 		`work interaction-list returns at most 5 rows; using --limit 5 instead of ${limit}.`,
@@ -183,13 +175,13 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"approval-list": {
 		tool: "list_work_approvals",
 		write: false,
-		defaultInput: (ctx) => ({ limit: listLimit(ctx, "approval-list", 50) }),
+		defaultInput: (ctx) => ({ limit: workLimit(ctx, "approval-list", 50) }),
 	},
 	"approval-audit-list": {
 		tool: "list_work_approval_audit",
 		write: false,
 		defaultInput: (ctx) => ({
-			limit: listLimit(ctx, "approval-audit-list", 50),
+			limit: workLimit(ctx, "approval-audit-list", 50),
 		}),
 	},
 	"approval-propose": { tool: "propose_work_approval", write: true },
@@ -207,14 +199,14 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		tool: "list_work_interaction_audit",
 		write: false,
 		defaultInput: (ctx) => ({
-			limit: listLimit(ctx, "interaction-audit-list", 50),
+			limit: workLimit(ctx, "interaction-audit-list", 50),
 		}),
 	},
 	"interaction-outbox-list": {
 		tool: "list_work_interaction_outbox",
 		write: false,
 		defaultInput: (ctx) => ({
-			limit: listLimit(ctx, "interaction-outbox-list", 50),
+			limit: workLimit(ctx, "interaction-outbox-list", 50),
 		}),
 	},
 	"interaction-get": {
@@ -260,7 +252,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		tool: "list_undelivered_work_interaction_responses",
 		write: false,
 		defaultInput: (ctx) => ({
-			limit: listLimit(ctx, "interaction-undelivered", 50),
+			limit: workLimit(ctx, "interaction-undelivered", 50),
 		}),
 	},
 	"interaction-ack": { tool: "ack_work_interaction_delivery", write: true },
@@ -287,13 +279,13 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"resource-list": {
 		tool: "list_work_resource_pools",
 		write: false,
-		defaultInput: (ctx) => ({ limit: listLimit(ctx, "resource-list", 50) }),
+		defaultInput: (ctx) => ({ limit: workLimit(ctx, "resource-list", 50) }),
 	},
 	"resource-put": { tool: "put_work_resource_pool", write: true },
 	"budget-list": {
 		tool: "list_work_budget_envelopes",
 		write: false,
-		defaultInput: (ctx) => ({ limit: listLimit(ctx, "budget-list", 50) }),
+		defaultInput: (ctx) => ({ limit: workLimit(ctx, "budget-list", 50) }),
 	},
 	"budget-put": { tool: "put_work_budget_envelope", write: true },
 	fleet: {
@@ -305,7 +297,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		tool: "plan_work_execution_clusters",
 		write: false,
 		defaultInput: (ctx) => ({
-			limit: listLimit(ctx, "clusters", 100),
+			limit: workLimit(ctx, "clusters", 100),
 			candidateLimit: 10,
 			maxParallelism: 8,
 		}),
@@ -314,7 +306,7 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		tool: "list_ready_work",
 		write: false,
 		defaultInput: (ctx) => ({
-			limit: listLimit(ctx, "scheduler", 20),
+			limit: workLimit(ctx, "scheduler", 20),
 			candidateLimit: 200,
 		}),
 	},

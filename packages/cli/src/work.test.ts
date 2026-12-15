@@ -1489,6 +1489,20 @@ describe("native Work transport", () => {
 		]);
 	});
 
+	test("ledger verbs reject an out-of-range --limit before any board call", async () => {
+		for (const [verb, limit] of [
+			["attempts", 500],
+			["evidence", 0],
+			["events", 1.5],
+		] as const) {
+			const { ctx, sources } = makeContext({ limit });
+			await expect(capture(`${verb} ${ITEM}`, ctx)).rejects.toThrow(
+				`work ${verb} --limit requires an integer from 1 to 100`,
+			);
+			expect(sources).toEqual([]);
+		}
+	});
+
 	test("refuses Work writes when the native gateway context or catalog cannot be trusted", async () => {
 		for (const scenario of [
 			"null",
