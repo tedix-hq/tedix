@@ -1,4 +1,5 @@
 import { GetAgentScorecardResultSchema } from "@tedix/api-contract/schemas/work-agent-metrics";
+import { WorkEvidenceDispositionSchema } from "@tedix/api-contract/schemas/work-evidence";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { stripControlChars } from "./terminal";
@@ -81,24 +82,23 @@ export async function listLedgerPage(
 	};
 }
 
-const EVIDENCE_DISPOSITIONS = [
-	"pending",
-	"accepted",
-	"rejected",
-	"superseded",
-] as const;
-
 /** `evidence` — read a Work Item's evidence ledger. */
 export async function workEvidence(
 	ctx: WorkContext,
 	id: string,
 ): Promise<number> {
 	if (!id) throw new Error("work evidence requires a work item id");
-	const disposition = ctx.work.disposition?.trim();
-	if (disposition && !EVIDENCE_DISPOSITIONS.includes(disposition as never)) {
-		throw new Error(
-			`work evidence --disposition must be one of ${EVIDENCE_DISPOSITIONS.join("|")}`,
-		);
+	const requestedDisposition = ctx.work.disposition?.trim();
+	let disposition: string | undefined;
+	if (requestedDisposition) {
+		const parsed =
+			WorkEvidenceDispositionSchema.safeParse(requestedDisposition);
+		if (!parsed.success) {
+			throw new Error(
+				`work evidence --disposition must be one of ${WorkEvidenceDispositionSchema.options.join("|")}`,
+			);
+		}
+		disposition = parsed.data;
 	}
 	const cursor = parseLedgerCursor("evidence", ctx.work.cursor);
 	const limit = ledgerLimit(ctx.work.limit);
