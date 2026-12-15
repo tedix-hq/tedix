@@ -451,9 +451,11 @@ export async function enforceMcpAccess(params: {
 					};
 				}
 			} else if (authType === "service" && isDev) {
-				console.log(
-					`[MCP Auth] Service binding accessing scope-restricted tool (scopes: ${requiredScopes.join(", ")})`,
-				);
+				log.info("Service binding accessing scope-restricted tool", {
+					event: "router.service_scope_restricted_tool",
+					authType: "service",
+					requiredScopes,
+				});
 			}
 		}
 	}

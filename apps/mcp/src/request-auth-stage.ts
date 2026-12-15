@@ -39,6 +39,9 @@ import type { ResolvedApp } from "./resolution";
 import { resolveAppFromHostname } from "./resolution";
 import type { HostnameInfo } from "./hostname";
 import type { requestPhaseTimings } from "./mcp/phase-timings";
+import { createMcpLogger } from "./log";
+
+const log = createMcpLogger("mcp.auth");
 
 export interface RequestAuthState {
 	request: Request;
@@ -521,7 +524,10 @@ export async function authenticateRequest(
 				markAuth("client");
 
 				if (tediClaimError) {
-					console.warn(`[MCP Auth] ${tediClaimError}`);
+					log.warn("Invalid tedi JWT claims", {
+						event: "auth.tedi_claims_invalid",
+						reason: tediClaimError,
+					});
 				}
 
 				if (

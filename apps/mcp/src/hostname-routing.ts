@@ -302,29 +302,40 @@ export async function routeByHostname({
 			request.headers.get("x-tedix-auth-user-id") &&
 			app.organizationId
 		) {
+			const userId = request.headers.get("x-tedix-auth-user-id")!;
 			const resolvedTediId = await resolvePrimaryTedi(
 				env,
-				request.headers.get("x-tedix-auth-user-id")!,
+				userId,
 				app.organizationId,
 			);
 			if (resolvedTediId) {
 				const headers = new Headers(request.headers);
 				headers.set("x-tedix-auth-tedi-id", resolvedTediId);
 				request = new Request(request, { headers, signal: request.signal });
-				console.log(`[MCP Auth] Resolved user→tedi: ${resolvedTediId}`);
+				log.info("Resolved user to tedi", {
+					event: "router.user_tedi_resolved",
+					userId,
+					organizationId: app.organizationId,
+					tediId: resolvedTediId,
+				});
 			} else {
-				console.warn(
-					`[MCP Auth] Failed to resolve tediId for user=${request.headers.get("x-tedix-auth-user-id")} org=${app.organizationId}`,
-				);
+				log.warn("Failed to resolve tedi for user", {
+					event: "router.user_tedi_unresolved",
+					userId,
+					organizationId: app.organizationId,
+				});
 			}
 		} else if (
 			!bindHumanToTedi &&
 			!request.headers.get("x-tedix-auth-tedi-id") &&
 			request.headers.get("x-tedix-auth-user-id")
 		) {
-			console.log(
-				`[MCP Auth] Human principal (bindHumanToTedi=false): user=${request.headers.get("x-tedix-auth-user-id")} acts as themselves on ${app.slug}`,
-			);
+			log.info("Human principal acts as themselves (bindHumanToTedi=false)", {
+				event: "router.human_principal",
+				userId: request.headers.get("x-tedix-auth-user-id")!,
+				organizationId: app.organizationId,
+				appSlug: app.slug,
+			});
 			logAuthAccessTiming();
 		}
 
