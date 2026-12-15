@@ -41,4 +41,21 @@ describe("resolvePrimaryTedi", () => {
 		).resolves.toBe("tedi-own");
 		expect(list).toHaveBeenCalledTimes(2);
 	});
+	it("evicts the oldest user after 200 resolutions within the cache lifetime", async () => {
+		list.mockReset();
+		list.mockResolvedValue({
+			data: [{ id: "shared", status: "active", scope: "organization" }],
+		});
+		const resolve = (user: number) =>
+			resolvePrimaryTedi(env, `user-${user}`, "org-bounded");
+
+		for (let user = 0; user <= 200; user++) {
+			await resolve(user);
+		}
+		await resolve(1);
+		await resolve(200);
+		expect(list).toHaveBeenCalledTimes(201);
+		expect(await resolve(0)).toBe("shared");
+		expect(list).toHaveBeenCalledTimes(202);
+	});
 });

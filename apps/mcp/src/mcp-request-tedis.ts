@@ -1,4 +1,5 @@
 import { getApiClient } from "./lib/api-client";
+import { setBoundedExpiringCacheEntry } from "./lib/bounded-cache";
 import { withStepBudget } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import type { AggregateTediEntry } from "./mcp/aggregate-tedis";
@@ -16,6 +17,7 @@ const log = createMcpLogger("mcp.router");
  */
 const userTediCache = new Map<string, { tediId: string; expiresAt: number }>();
 const USER_TEDI_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const USER_TEDI_CACHE_MAX_ENTRIES = 200;
 const ROSTER_PAGE_SIZE = 100;
 
 /**
@@ -85,19 +87,12 @@ export async function resolvePrimaryTedi(
 			return null;
 		}
 
-		// Cache the result
-		userTediCache.set(cacheKey, {
-			tediId: resolved.id,
-			expiresAt: Date.now() + USER_TEDI_CACHE_TTL_MS,
-		});
-
-		// Evict expired entries
-		if (userTediCache.size > 200) {
-			const now = Date.now();
-			for (const [key, value] of userTediCache) {
-				if (value.expiresAt <= now) userTediCache.delete(key);
-			}
-		}
+		setBoundedExpiringCacheEntry(
+			userTediCache,
+			cacheKey,
+			{ tediId: resolved.id, expiresAt: Date.now() + USER_TEDI_CACHE_TTL_MS },
+			USER_TEDI_CACHE_MAX_ENTRIES,
+		);
 
 		return resolved.id;
 	} catch (error) {
