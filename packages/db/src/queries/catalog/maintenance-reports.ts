@@ -18,7 +18,10 @@ import { resolveDriftReport, saveDriftReport } from "./drift-reports";
 import { checkCatalogIntegrity } from "@tedix/db/queries/catalog/catalog-integrity";
 import { syncCatalogToolsToApp } from "./sync-tools-to-app";
 import { shouldProjectCatalogToolsFromBaseApp } from "./tool-source-policy";
-import { checkUpstreamDrift } from "./upstream-drift";
+import {
+	checkUpstreamDrift,
+	type ListCatalogUpstreamTools,
+} from "./upstream-drift";
 import { reportUnclassifiedWriteCapability } from "./write-capability";
 
 type CatalogDriftCandidate = {
@@ -804,6 +807,7 @@ export type RunCatalogDriftOptions = {
 
 export async function runCatalogDriftDetection(
 	db: DbClient,
+	listUpstreamTools: ListCatalogUpstreamTools,
 	options: RunCatalogDriftOptions = {},
 ) {
 	const limit = options.limit ?? 50;
@@ -865,7 +869,11 @@ export async function runCatalogDriftDetection(
 
 	for (const catalogApp of toCheck) {
 		try {
-			const result = await checkUpstreamDrift(db, catalogApp.id);
+			const result = await checkUpstreamDrift(
+				db,
+				catalogApp.id,
+				listUpstreamTools,
+			);
 			const hasDrift =
 				result.addedTools > 0 ||
 				result.removedTools > 0 ||

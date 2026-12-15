@@ -3,9 +3,81 @@ import { MCP_LIST_MAX_PAGES } from "@tedix/mcp-shared/bounded-list";
 import {
 	callMcpTool,
 	connectMcpServer,
+	listMcpToolsForDrift,
 	requestMcpMethod,
 	resetMcpEraCache,
 } from "./mcp-client";
+
+it("reads all catalog drift pages through a session-based Streamable HTTP server", async () => {
+	const calls: string[] = [];
+	const protocolVersion = "2025-06-18";
+	const sessionId = "catalog-test-session";
+	const schema = { type: "object" };
+	const firstTool = { name: "list_entries", inputSchema: schema };
+	const secondTool = { name: "read_entry", inputSchema: schema };
+	const fetchFn = async (_url: string, init?: RequestInit) => {
+		const headers = new Headers(init?.headers);
+		if (init?.method === "DELETE") {
+			calls.push("DELETE");
+			expect(headers.get("Mcp-Session-Id")).toBe(sessionId);
+			expect(headers.get("MCP-Protocol-Version")).toBe(protocolVersion);
+			return new Response(null, { status: 204 });
+		}
+		const { id, method, params } = JSON.parse(String(init?.body));
+		calls.push(method);
+		expect(headers.get("Accept")).toBe("application/json, text/event-stream");
+		const reply = (result: object) => ({ jsonrpc: "2.0", id, result });
+
+		switch (method) {
+			case "server/discover":
+				return new Response(null, { status: 406 });
+			case "initialize":
+				expect(headers.get("Mcp-Session-Id")).toBeNull();
+				return Response.json(
+					reply({
+						protocolVersion,
+						capabilities: { tools: {} },
+						serverInfo: { name: "fictional-catalog", version: "1.0.0" },
+					}),
+					{ headers: { "Mcp-Session-Id": sessionId } },
+				);
+			case "notifications/initialized":
+				expect(headers.get("Mcp-Session-Id")).toBe(sessionId);
+				expect(headers.get("MCP-Protocol-Version")).toBe(protocolVersion);
+				expect(id).toBeUndefined();
+				return new Response(null, { status: 202 });
+			case "tools/list":
+				expect(headers.get("Mcp-Session-Id")).toBe(sessionId);
+				expect(headers.get("MCP-Protocol-Version")).toBe(protocolVersion);
+				if (params.cursor === "next") {
+					return Response.json(reply({ tools: [secondTool] }));
+				}
+				return new Response(
+					`: keep-alive\r\n\r\nevent: message\r\ndata: ${JSON.stringify(
+						reply({
+							tools: [firstTool],
+							nextCursor: "next",
+						}),
+					)}\r\n\r\n`,
+					{ headers: { "Content-Type": "text/event-stream; charset=utf-8" } },
+				);
+			default:
+				throw new Error(`Unexpected MCP method ${method}`);
+		}
+	};
+
+	await expect(
+		listMcpToolsForDrift("https://provider.example/mcp", fetchFn),
+	).resolves.toEqual({ kind: "listed", tools: [firstTool, secondTool] });
+	expect(calls).toEqual([
+		"server/discover",
+		"initialize",
+		"notifications/initialized",
+		"tools/list",
+		"tools/list",
+		"DELETE",
+	]);
+});
 
 it("negotiates an older event provider's version when discovery returns HTTP 500", async () => {
 	const calls: string[] = [];

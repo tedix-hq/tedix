@@ -37,6 +37,7 @@ vi.mock("./sync-tools-to-app", () => ({ syncCatalogToolsToApp: vi.fn() }));
 
 const NOW = "2026-10-20T12:00:00.000Z";
 const databases: DatabaseSync[] = [];
+const listUpstreamTools = vi.fn();
 
 afterEach(() => {
 	for (const sqlite of databases.splice(0)) sqlite.close();
@@ -656,7 +657,7 @@ describe("runCatalogDriftDetection", () => {
 			await seedCandidate(db, "fictional-drift");
 			await seedBase(db, "fictional-drift");
 			vi.mocked(checkUpstreamDrift).mockResolvedValue(drift(driftType));
-			const report = await runCatalogDriftDetection(db);
+			const report = await runCatalogDriftDetection(db, listUpstreamTools);
 			expect(report).toEqual({
 				checked: 1,
 				candidates: 1,
@@ -692,7 +693,7 @@ describe("runCatalogDriftDetection", () => {
 		await seedCandidate(db, "fictional-manual");
 		await seedBase(db, "fictional-manual");
 		vi.mocked(checkUpstreamDrift).mockResolvedValue(drift("schema_changed"));
-		const disabled = await runCatalogDriftDetection(db, {
+		const disabled = await runCatalogDriftDetection(db, listUpstreamTools, {
 			autoSync: false,
 		});
 		expect(disabled).toMatchObject({
@@ -704,7 +705,7 @@ describe("runCatalogDriftDetection", () => {
 		vi.mocked(checkUpstreamDrift).mockResolvedValue(
 			drift("manual_review" as ToolDriftReportItem["driftType"]),
 		);
-		const manual = await runCatalogDriftDetection(db);
+		const manual = await runCatalogDriftDetection(db, listUpstreamTools);
 		expect(manual).toMatchObject({ reportsSaved: 1, autoSyncs: 0 });
 		expect(syncCatalogToolsToApp).not.toHaveBeenCalled();
 		expect(await db.select().from(upstreamDriftReports)).toEqual([
@@ -738,9 +739,11 @@ describe("runCatalogDriftDetection", () => {
 			sourceAppId: "opted-in",
 		});
 		vi.mocked(checkUpstreamDrift).mockResolvedValue(drift("metadata_changed"));
-		expect(await runCatalogDriftDetection(db)).toMatchObject({
-			autoSyncs: 1,
-		});
+		expect(await runCatalogDriftDetection(db, listUpstreamTools)).toMatchObject(
+			{
+				autoSyncs: 1,
+			},
+		);
 		expect(syncCatalogToolsToApp).toHaveBeenCalledExactlyOnceWith(
 			db,
 			expect.objectContaining({
@@ -759,7 +762,9 @@ describe("runCatalogDriftDetection", () => {
 			await seedBase(db, "fictional-default");
 			sqlite.prepare("UPDATE apps SET metadata = ?").run(metadata);
 			vi.mocked(checkUpstreamDrift).mockResolvedValue(drift("new_upstream"));
-			expect(await runCatalogDriftDetection(db)).toMatchObject({
+			expect(
+				await runCatalogDriftDetection(db, listUpstreamTools),
+			).toMatchObject({
 				autoSyncs: 1,
 			});
 			expect(syncCatalogToolsToApp).toHaveBeenCalledWith(
@@ -780,30 +785,36 @@ describe("runCatalogDriftDetection", () => {
 		await seedCandidate(db, "disabled", { status: "DISABLED" });
 		await seedCatalog(db, "endpointless");
 		await seedCandidate(db, "requires-auth", { healthStatus: "requires_auth" });
-		expect(await runCatalogDriftDetection(db, { limit: 1 })).toMatchObject({
+		expect(
+			await runCatalogDriftDetection(db, listUpstreamTools, { limit: 1 }),
+		).toMatchObject({
 			checked: 1,
 			candidates: 1,
 		});
 		expect(checkUpstreamDrift).toHaveBeenCalledExactlyOnceWith(
 			db,
 			"z-with-base",
+			listUpstreamTools,
 		);
 		vi.mocked(checkUpstreamDrift).mockClear();
 		expect(
-			await runCatalogDriftDetection(db, {
+			await runCatalogDriftDetection(db, listUpstreamTools, {
 				catalogAppId: "a-without-base",
 			}),
 		).toMatchObject({ checked: 1, candidates: 1 });
 		expect(checkUpstreamDrift).toHaveBeenCalledExactlyOnceWith(
 			db,
 			"a-without-base",
+			listUpstreamTools,
 		);
 		vi.mocked(checkUpstreamDrift).mockClear();
-		expect(await runCatalogDriftDetection(db)).toMatchObject({
-			checked: 2,
-			candidates: 3,
-			reportsSaved: 0,
-		});
+		expect(await runCatalogDriftDetection(db, listUpstreamTools)).toMatchObject(
+			{
+				checked: 2,
+				candidates: 3,
+				reportsSaved: 0,
+			},
+		);
 		expect(checkUpstreamDrift).toHaveBeenCalledTimes(2);
 		expect(await db.select().from(upstreamDriftReports)).toEqual([]);
 	});
@@ -815,11 +826,13 @@ describe("runCatalogDriftDetection", () => {
 			toolSource: "openapi",
 		});
 		vi.mocked(checkUpstreamDrift).mockResolvedValue(drift("schema_changed"));
-		expect(await runCatalogDriftDetection(db)).toMatchObject({
-			checked: 1,
-			reportsSaved: 1,
-			autoSyncs: 0,
-		});
+		expect(await runCatalogDriftDetection(db, listUpstreamTools)).toMatchObject(
+			{
+				checked: 1,
+				reportsSaved: 1,
+				autoSyncs: 0,
+			},
+		);
 		expect(syncCatalogToolsToApp).not.toHaveBeenCalled();
 	});
 
@@ -839,7 +852,7 @@ describe("runCatalogDriftDetection", () => {
 			};
 		});
 		vi.mocked(syncCatalogToolsToApp).mockRejectedValue("Fictional sync failed");
-		const report = await runCatalogDriftDetection(db);
+		const report = await runCatalogDriftDetection(db, listUpstreamTools);
 		expect(report).toMatchObject({
 			checked: 3,
 			reportsSaved: 2,

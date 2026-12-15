@@ -1,8 +1,3 @@
-/**
- * App Catalog Queries — Upstream drift detection.
- * Split from catalog.ts (mechanical move; bodies unchanged).
- */
-
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, isNull } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -29,35 +24,35 @@ import {
 	type ToolMetadataSnapshot,
 } from "./tool-source-policy";
 
-// =============================================================================
-// UPSTREAM DRIFT DETECTION
-// =============================================================================
+type UpstreamTool = {
+	name: string;
+	title?: unknown;
+	description?: string;
+	inputSchema?: unknown;
+	outputSchema?: unknown;
+	icons?: unknown;
+	execution?: unknown;
+	annotations?: unknown;
+	_meta?: unknown;
+};
+
+export type ListCatalogUpstreamTools = (
+	url: string,
+) => Promise<
+	| { kind: "listed"; tools: UpstreamTool[] }
+	| { kind: "requires_auth" }
+	| { kind: "http_error"; status: number }
+	| { kind: "mcp_error" }
+>;
 
 /**
- * Check upstream drift for a catalog app by connecting live to its MCP endpoint.
- *
- * Steps:
- * 1. Fetch the catalog app and its MCP endpoint
- * 2. Fetch current app_catalog_mcp_tools snapshot for this catalog app
- * 3. Connect live to the upstream MCP server and call tools/list
- * 4. Compare live tools vs snapshot (new, removed, schema, description, metadata)
- * 5. Update app_catalog_mcp_tools snapshot in-place
- * 6. Return drift summary
- *
- * Graceful failure: if upstream returns 401/auth error → healthStatus "requires_auth", skip.
- * If connection fails entirely → log and skip.
- *
- * Boundary exception: packages/db owns this single outbound tools/list probe as
- * a documented exception to the schema/queries-only rule (the fetch is
- * interleaved with the snapshot reads/upserts around it). Relocate it to the
- * apps/api caller if a second network call site appears in packages/db, or if
- * negotiated/SSE upstreams are needed — the bare response.json() here cannot
- * parse SSE-only or modern-only upstreams, so those log "connection failed"
- * and under-report drift.
+ * Compare the caller's complete upstream tool list with the catalog snapshot.
+ * Skip snapshot updates on failure and record when the upstream requires auth.
  */
 export async function checkUpstreamDrift(
 	db: Database,
 	catalogAppId: string,
+	listUpstreamTools: ListCatalogUpstreamTools,
 ): Promise<{
 	addedTools: number;
 	removedTools: number;
@@ -89,75 +84,9 @@ export async function checkUpstreamDrift(
 		return empty;
 	}
 
-	// 2. Fetch current snapshot from app_catalog_mcp_tools
-	const snapshot = await getCatalogMcpTools(db, catalogAppId, {
-		includeRemoved: true,
-	});
-	const snapshotByName = new Map(snapshot.map((t) => [t.toolName, t]));
-
-	// 3. Connect live to upstream MCP server
-	let liveTools: Array<{
-		name: string;
-		title?: string;
-		description?: string;
-		inputSchema?: unknown;
-		outputSchema?: unknown;
-		icons?: unknown;
-		execution?: unknown;
-		annotations?: unknown;
-		_meta?: unknown;
-	}>;
+	let result: Awaited<ReturnType<ListCatalogUpstreamTools>>;
 	try {
-		const response = await fetch(upstreamUrl, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "tools/list",
-				params: {},
-			}),
-		});
-
-		if (response.status === 401 || response.status === 403) {
-			// Auth-required server — update healthStatus and skip
-			await db
-				.update(appCatalog)
-				.set({
-					healthStatus: "requires_auth",
-					mcpMetadata: jsonWrite(
-						db,
-						appCatalog.mcpMetadata,
-						["lastScannedAt"],
-						new Date().toISOString(),
-					),
-				})
-				.where(eq(appCatalog.id, catalogAppId));
-			console.log(
-				`[checkUpstreamDrift] ${catalogApp.name}: requires auth, skipping`,
-			);
-			return empty;
-		}
-
-		if (!response.ok) {
-			console.warn(
-				`[checkUpstreamDrift] ${catalogApp.name}: upstream returned ${response.status}, skipping`,
-			);
-			return empty;
-		}
-
-		const json = (await response.json()) as {
-			result?: { tools?: unknown[] };
-			error?: unknown;
-		};
-		if (json.error) {
-			console.warn(
-				`[checkUpstreamDrift] ${catalogApp.name}: MCP error response, skipping`,
-			);
-			return empty;
-		}
-
-		liveTools = (json.result?.tools ?? []) as typeof liveTools;
+		result = await listUpstreamTools(upstreamUrl);
 	} catch (err) {
 		console.warn(
 			`[checkUpstreamDrift] ${catalogApp.name}: connection failed:`,
@@ -166,6 +95,44 @@ export async function checkUpstreamDrift(
 		return empty;
 	}
 
+	if (result.kind === "requires_auth") {
+		await db
+			.update(appCatalog)
+			.set({
+				healthStatus: "requires_auth",
+				mcpMetadata: jsonWrite(
+					db,
+					appCatalog.mcpMetadata,
+					["lastScannedAt"],
+					new Date().toISOString(),
+				),
+			})
+			.where(eq(appCatalog.id, catalogAppId));
+		console.log(
+			`[checkUpstreamDrift] ${catalogApp.name}: requires auth, skipping`,
+		);
+		return empty;
+	}
+
+	if (result.kind === "http_error") {
+		console.warn(
+			`[checkUpstreamDrift] ${catalogApp.name}: upstream returned ${result.status}, skipping`,
+		);
+		return empty;
+	}
+
+	if (result.kind === "mcp_error") {
+		console.warn(
+			`[checkUpstreamDrift] ${catalogApp.name}: MCP error response, skipping`,
+		);
+		return empty;
+	}
+
+	const liveTools = result.tools;
+	const snapshot = await getCatalogMcpTools(db, catalogAppId, {
+		includeRemoved: true,
+	});
+	const snapshotByName = new Map(snapshot.map((t) => [t.toolName, t]));
 	const liveToolsByName = new Map(liveTools.map((t) => [t.name, t]));
 	const now = new Date().toISOString();
 

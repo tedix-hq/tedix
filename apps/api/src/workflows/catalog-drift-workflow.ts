@@ -11,6 +11,7 @@ import {
 	createWorkflowRunRecord,
 } from "@tedix/db/queries/workflow-runs";
 import { runCatalogDriftDetection } from "@tedix/db/queries/catalog/maintenance-reports";
+import { listMcpToolsForDrift } from "../lib/mcp-client";
 
 export type CatalogDriftWorkflowInput = {
 	source?: "cron" | "operator" | "test";
@@ -42,7 +43,7 @@ export class CatalogDriftWorkflow extends WorkflowEntrypoint<
 
 		try {
 			const result = await step.do("check upstream catalog drift", async () =>
-				runCatalogDriftDetection(db, {
+				runCatalogDriftDetection(db, listMcpToolsForDrift, {
 					limit: payload.limit ?? 50,
 					catalogAppId: payload.catalogAppId,
 					autoSync: payload.autoSync ?? true,

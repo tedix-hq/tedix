@@ -308,6 +308,7 @@ interface McpSession {
 	connect(options: { timeout: number; prior?: PriorDiscovery }): Promise<void>;
 	/** Run one request, surfacing an auth refusal as {@link AuthRequiredError}. */
 	run<T>(operation: () => Promise<T>): Promise<T>;
+	terminate(): Promise<void>;
 	close(): Promise<void>;
 }
 
@@ -427,6 +428,7 @@ async function createMcpSession(
 				}
 			}),
 		run,
+		terminate: () => transport.terminateSession().catch(() => {}),
 		close: () => client.close().catch(() => {}),
 	};
 }
@@ -739,6 +741,7 @@ function listMethod<T>(
 	field: string,
 	timeout: number,
 	parse: (value: unknown) => T = (value) => value as T,
+	requireItems = false,
 ): Promise<BoundedMcpList<T>> {
 	return collectBoundedMcpList<T>(async (cursor) => {
 		const result = await session.run(() =>
@@ -749,11 +752,71 @@ function listMethod<T>(
 			),
 		);
 		const items = result[field];
+		if (requireItems && !Array.isArray(items)) {
+			throw new Error(`Invalid ${method} result: expected a ${field} array`);
+		}
 		return {
 			items: Array.isArray(items) ? items.map(parse) : undefined,
 			nextCursor: result.nextCursor,
 		};
 	});
+}
+
+function parseDriftTool(value: unknown) {
+	if (!isRecord(value) || typeof value.name !== "string" || !value.name) {
+		throw new Error("Invalid tools/list entry: expected a tool name");
+	}
+	const { name, description } = value;
+	if (description !== undefined && typeof description !== "string") {
+		throw new Error("Invalid tools/list entry: expected a string description");
+	}
+	return { ...value, name, description };
+}
+
+/** Read the complete tool catalog in one session before drift can remove tools. */
+export async function listMcpToolsForDrift(
+	endpoint: string,
+	fetchFn: FetchFn = defaultFetch,
+) {
+	const timeout = 15_000;
+	const deadline = AbortSignal.timeout(timeout);
+	const session = await createMcpSession(endpoint, {
+		fetchFn: (url, init) =>
+			fetchFn(url, {
+				...init,
+				signal: init?.signal
+					? AbortSignal.any([init.signal, deadline])
+					: deadline,
+			}),
+	});
+
+	try {
+		await session.connect({ timeout });
+		const { items, truncated } = await listMethod(
+			session,
+			"tools/list",
+			"tools",
+			timeout,
+			parseDriftTool,
+			true,
+		);
+		if (truncated) throw new Error("Upstream tools/list was incomplete");
+		return { kind: "listed", tools: items } as const;
+	} catch (error) {
+		if (error instanceof AuthRequiredError) {
+			return { kind: "requires_auth" } as const;
+		}
+		if (error instanceof session.sdk.SdkHttpError) {
+			return { kind: "http_error", status: error.status } as const;
+		}
+		if (error instanceof session.sdk.ProtocolError) {
+			return { kind: "mcp_error" } as const;
+		}
+		throw error;
+	} finally {
+		await session.terminate();
+		await session.close();
+	}
 }
 
 async function settleMcpList<T>(
