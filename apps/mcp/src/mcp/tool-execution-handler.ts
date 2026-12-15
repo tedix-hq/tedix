@@ -189,6 +189,7 @@ export async function executeWithHandler(
 		| "first_success"
 		| "parallel_all"
 		| undefined;
+	const annotations = resolveToolAnnotations(tool);
 
 	const ctx: ToolExecutionContext<ToolConfig> = {
 		signal,
@@ -213,12 +214,8 @@ export async function executeWithHandler(
 		toolId: tool.toolId,
 		callable: `${resolveMcpToolNamespace(tool, agent.appMetadata?.mcpConfig?.codeModeNamespaces as Record<string, string> | undefined)}.${sanitizeToolName(tool.toolId.includes("__") ? tool.toolId.split("__").slice(1).join("__") : tool.toolId)}`,
 		toolInputSchema: tool.inputSchema,
-		readOnlyHint:
-			resolveToolAnnotations({
-				annotations: tool.annotations,
-				writeCapability: tool.writeCapability ?? null,
-				meta: tool.meta,
-			})?.readOnlyHint === true,
+		readOnlyHint: annotations?.readOnlyHint === true,
+		idempotentHint: annotations?.idempotentHint === true,
 		requestId: crypto.randomUUID(),
 		traceId: agent.traceId,
 		tracestate: agent.tracestate,

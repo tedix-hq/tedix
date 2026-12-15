@@ -702,13 +702,12 @@ export async function executeExternalTransport(
 			console.log(`[external-handler] ${method} ${url}`);
 		}
 
-		// Retry transient upstream-unreachable failures: gateway/connection
-		// codes where the request did not reach the origin (502/504 + the
-		// Cloudflare tunnel family 520-524). Common when an external origin
-		// sits behind a flaky tunnel. Safe to replay because the origin never
-		// processed the request; 4xx and 500 are not retried (they won't
-		// recover / may have taken effect).
+		// Retry eligible gateway failures at most twice. After a 504 or 524,
+		// the origin may already have processed the call, so retry only if
+		// the catalog declares the tool read-only or idempotent.
 		const RETRYABLE_UPSTREAM = new Set([502, 504, 520, 521, 522, 523, 524]);
+		const canRetryTimeout =
+			ctx.readOnlyHint === true || ctx.idempotentHint === true;
 		// A run's public egress (including approval replay) gets one attempt.
 		const singleFetch =
 			ctx.publicEgress === true &&
@@ -726,6 +725,11 @@ export async function executeExternalTransport(
 			attempt < 2 && !singleFetch && RETRYABLE_UPSTREAM.has(response.status);
 			attempt++
 		) {
+			if (
+				!canRetryTimeout &&
+				(response.status === 504 || response.status === 524)
+			)
+				break;
 			if (isDev) {
 				console.log(
 					`[external-handler] ${url} → ${response.status}, retry ${attempt + 1}/2`,

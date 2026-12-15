@@ -26,6 +26,58 @@ function ctx(
 	};
 }
 
+describe("external gateway timeout retries", () => {
+	afterEach(() => {
+		globalThis.fetch = originalFetch;
+	});
+
+	it.each([504, 524])(
+		"returns a %i without replaying an undeclared POST",
+		async (status) => {
+			const providerFetch = vi.fn(async () =>
+				Response.json({ error: "timeout" }, { status }),
+			);
+			globalThis.fetch = providerFetch as typeof fetch;
+			const result = await new ToolHandler().execute(
+				{ idempotentHint: true },
+				ctx({
+					transport: "external",
+					baseUrl: "https://provider.example",
+					endpoint: "messages",
+				}),
+			);
+			expect(result.status).toBe(status);
+			expect(providerFetch).toHaveBeenCalledTimes(1);
+		},
+	);
+
+	it.each([
+		{ status: 504, readOnlyHint: true },
+		{ status: 524, idempotentHint: true },
+	])(
+		"retries a $status for a replayable POST",
+		async ({ status, ...hints }) => {
+			const providerFetch = vi
+				.fn(async () => Response.json({ ok: true }))
+				.mockResolvedValueOnce(Response.json({ error: "timeout" }, { status }));
+			globalThis.fetch = providerFetch as typeof fetch;
+			const result = await new ToolHandler().execute(
+				{},
+				{
+					...ctx({
+						transport: "external",
+						baseUrl: "https://provider.example",
+						endpoint: "messages",
+					}),
+					...hints,
+				},
+			);
+			expect(result.status).toBe(200);
+			expect(providerFetch).toHaveBeenCalledTimes(2);
+		},
+	);
+});
+
 describe("external embedded delegation dispatch", () => {
 	afterEach(() => {
 		globalThis.fetch = originalFetch;

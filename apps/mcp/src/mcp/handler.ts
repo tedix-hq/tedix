@@ -174,8 +174,9 @@ export interface ToolExecutionContext<TConfig = unknown> {
 	 * `Mcp-Param-*` request headers on 2026-07-28-negotiated upstream calls.
 	 */
 	toolInputSchema?: Record<string, unknown>;
-	/** Trusted catalog annotation; caller arguments cannot enable retries. */
+	/** Trusted catalog annotations for retries. */
 	readOnlyHint?: boolean;
+	idempotentHint?: boolean;
 
 	/** Unique request ID for tracing */
 	requestId: string;

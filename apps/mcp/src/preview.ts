@@ -17,6 +17,7 @@ import {
 	parseAdapterScope,
 	type ToolConfig,
 } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { createToolHandler, type ToolExecutionContext } from "./mcp/handler";
 import {
 	type CachedAppData,
@@ -100,6 +101,10 @@ export async function handlePreviewRequest(
 		| "first_success"
 		| "parallel_all"
 		| undefined;
+	const externalAnnotations =
+		toolConfig.transport === "external"
+			? resolveToolAnnotations(tool)
+			: undefined;
 	const ctx: ToolExecutionContext<ToolConfig> = {
 		appId: cachedData.app.id,
 		app: cachedData.app,
@@ -107,6 +112,8 @@ export async function handlePreviewRequest(
 		env,
 		config: toolConfig,
 		toolId: tool.toolId,
+		readOnlyHint: externalAnnotations?.readOnlyHint,
+		idempotentHint: externalAnnotations?.idempotentHint,
 		requestId: crypto.randomUUID(),
 		adapterScope,
 		resultStrategy,
