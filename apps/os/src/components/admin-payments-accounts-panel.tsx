@@ -1,8 +1,10 @@
 import { Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { PaymentList } from "@/components/admin-payments-shared";
-import { shortId } from "@/components/admin-payments-format";
+import {
+	PaymentList,
+	PaymentTediName,
+} from "@/components/admin-payments-shared";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -76,12 +78,12 @@ export function PaymentAccountsPanel({
 								</Badge>
 							</div>
 							<Text role="label" tone="secondary" className="wrap-anywhere">
-								{[
-									account.appSlug,
-									account.tediId && `Agent ${shortId(account.tediId)}`,
-								]
-									.filter(Boolean)
-									.join(" · ") || "Organization"}
+								{account.appSlug}
+								{account.appSlug && account.tediId ? " · " : null}
+								{account.tediId ? (
+									<PaymentTediName tediId={account.tediId} />
+								) : null}
+								{account.appSlug || account.tediId ? null : "Organization"}
 							</Text>
 							<Text role="label" tone="secondary" className="wrap-anywhere">
 								{account.asset} · {account.network}

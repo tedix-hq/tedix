@@ -5,6 +5,8 @@ import { LoadError } from "@/components/kumo/alert";
 import { Empty, EmptyDescription } from "@/components/kumo/empty";
 import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
+import { shortId } from "@/components/admin-payments-format";
+import { useTediNames } from "@/lib/use-tedi-names";
 
 export function PaymentList<Row extends { id: string }>({
 	query,
@@ -59,4 +61,10 @@ export function PolicyStat({ label, value }: { label: string; value: string }) {
 			</Text>
 		</div>
 	);
+}
+
+/** A tedi's name, or its short ID until the name is known; the full ID is the tooltip. */
+export function PaymentTediName({ tediId }: { tediId: string }) {
+	const name = useTediNames()[tediId];
+	return <span title={tediId}>{name ?? shortId(tediId)}</span>;
 }

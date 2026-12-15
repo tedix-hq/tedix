@@ -8,9 +8,11 @@ import { useState } from "react";
 import {
 	formatDuration,
 	formatMoney,
-	shortId,
 } from "@/components/admin-payments-format";
-import { PolicyStat } from "@/components/admin-payments-shared";
+import {
+	PaymentTediName,
+	PolicyStat,
+} from "@/components/admin-payments-shared";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -103,7 +105,12 @@ export function BudgetPoliciesPanel({
 										</Text>
 										<Text role="label" tone="secondary" truncate>
 											{policy.appSlug ?? "All apps"}
-											{policy.tediId ? ` · ${shortId(policy.tediId)}` : ""}
+											{policy.tediId ? (
+												<>
+													{" · "}
+													<PaymentTediName tediId={policy.tediId} />
+												</>
+											) : null}
 										</Text>
 									</div>
 									<Badge variant={policy.enabled ? "success" : "outline"}>

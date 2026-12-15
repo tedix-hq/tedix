@@ -5,8 +5,8 @@ import { type ReactNode, useState } from "react";
 import {
 	formatDateTime,
 	formatMoney,
-	shortId,
 } from "@/components/admin-payments-format";
+import { PaymentTediName } from "@/components/admin-payments-shared";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
@@ -77,7 +77,12 @@ export function PaymentEventsTable({
 										</Text>
 										<Text role="label" tone="secondary" className="break-words">
 											{event.appSlug}
-											{event.tediId ? ` · ${shortId(event.tediId)}` : ""}
+											{event.tediId ? (
+												<>
+													{" · "}
+													<PaymentTediName tediId={event.tediId} />
+												</>
+											) : null}
 										</Text>
 									</div>
 									<StatusBadge event={event} />
@@ -170,7 +175,12 @@ export function PaymentEventsTable({
 										<Text weight="medium">{event.toolId}</Text>
 										<Text role="label" tone="secondary">
 											{event.appSlug}
-											{event.tediId ? ` · ${shortId(event.tediId)}` : ""}
+											{event.tediId ? (
+												<>
+													{" · "}
+													<PaymentTediName tediId={event.tediId} />
+												</>
+											) : null}
 										</Text>
 									</TableCell>
 									<TableCell className="whitespace-nowrap">
