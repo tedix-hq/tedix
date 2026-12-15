@@ -328,7 +328,7 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		name: "heartbeat_work_attempt",
 		remoteName: "heartbeat_work_attempt",
 		description:
-			"A CONFLICT (STALE_ATTEMPT) response is terminal for this Attempt: stop this run immediately and never call this heartbeat again for it. Read the Work Item before requesting a new Attempt.",
+			"Renew the lease of the caller's active fenced Attempt; a run must call this periodically while it works so the Attempt does not go stale. A CONFLICT (STALE_ATTEMPT) response is terminal for this Attempt: stop this run immediately and never call this heartbeat again for it. Read the Work Item before requesting a new Attempt.",
 		inputSchema: HEARTBEAT_ATTEMPT_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "workItems/heartbeatAttempt",
