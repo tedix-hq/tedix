@@ -145,12 +145,33 @@ describe("runRetention expiry", () => {
 	test("keeps a checkout claimed by a retry before it replaces the settled receipt", async () => {
 		const f = fixture();
 		const lock = tryRunFolderLock(f.dispatcherDir, ITEM)!;
+		// A run folder without a receipt is held as well, and named.
+		mkdirSync(join(f.runsDir, `${ITEM}-9`, "task"), { recursive: true });
 		try {
 			const report = await runRetention({
 				env: envOf(f),
 				freeDiskBytes: () => 0,
 			});
 			expect(report.expiredRuns).toBe(0);
+			// The supervisor logs what keeps the disk short instead of only
+			// "expired 0" again.
+			expect(
+				report.pressure?.held?.map(({ name, reason, detail }) => ({
+					name,
+					reason,
+					detail,
+				})),
+			).toEqual(
+				expect.arrayContaining([
+					{
+						name: `${ITEM}-1`,
+						reason: "protected",
+						detail: "another process holds its run lock",
+					},
+					{ name: `${ITEM}-9`, reason: "unsettled", detail: "no receipt" },
+				]),
+			);
+			expect(report.pressure?.held?.[0]?.bytes).toBeGreaterThan(0);
 			expect(existsSync(join(f.runsDir, `${ITEM}-1`, "repo", ".git"))).toBe(
 				true,
 			);

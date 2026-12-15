@@ -28,7 +28,11 @@ import {
 import { cp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
+import {
+	diskUsageYielding,
+	quickStorage,
+	StorageBlocks,
+} from "./storage-blocks";
 import {
 	runFolderSettled,
 	runRecordOpen,
@@ -800,6 +804,26 @@ function stashRunFolder(
 	utimesSync(target, new Date(now), new Date(now));
 }
 
+/** Why the disk pressure pass left a run folder in place. */
+export type HeldReason =
+	| "live"
+	| "protected"
+	| "unsettled"
+	| "error"
+	| "deferred";
+
+export interface HeldRunFolder {
+	/** The runner's dispatcher folder name. */
+	runner: string;
+	name: string;
+	reason: HeldReason;
+	/** The protection, the receipt phase or the error. */
+	detail?: string;
+	bytes: number;
+	/** Of `bytes`, what node_modules, dist and the like hold, once fully measured. */
+	regenerableBytes?: number;
+}
+
 export interface RetentionReport {
 	compactedDirs: number;
 	compactedBytes: number;
@@ -822,6 +846,13 @@ export interface RetentionReport {
 		target: number;
 		expiredRuns: number;
 		expiredBytes: number;
+		/**
+		 * Set when the target was not reached: every run folder the pass
+		 * kept, largest first. `heldPartial` means measuring stopped early and
+		 * the bytes are a lower bound.
+		 */
+		held?: HeldRunFolder[];
+		heldPartial?: boolean;
 	};
 	/** Folders left for the next pass because the time budget ran out. */
 	deferred: number;
@@ -831,6 +862,8 @@ export interface RetentionReport {
 
 /** Disk pressure expiry frees space until this much is free above the floor. */
 export const PRESSURE_HEADROOM_BYTES = 50_000_000_000;
+/** How long a pass that missed its target spends measuring what it kept. */
+const HELD_MEASURE_MS = 120_000;
 
 function statfsFreeBytes(path: string): number {
 	const stats = statfsSync(path);
@@ -869,6 +902,11 @@ export interface RetentionOptions {
 	deadline?: number;
 	/** Called with the step the pass is starting, for progress logs. */
 	progress?: (step: string) => void;
+	/**
+	 * Whether to measure the run folders a pass that missed its pressure
+	 * target kept; a caller that would not log them skips the walk.
+	 */
+	measureHeld?: (pressure: NonNullable<RetentionReport["pressure"]>) => boolean;
 }
 
 interface RunnerPlan {
@@ -988,6 +1026,7 @@ export async function runRetention({
 	freeDiskBytes = statfsFreeBytes,
 	deadline = Number.POSITIVE_INFINITY,
 	progress = () => {},
+	measureHeld = () => true,
 }: RetentionOptions = {}): Promise<RetentionReport> {
 	const config = readRetentionConfig(env, configDir);
 	const report: RetentionReport = {
@@ -1056,9 +1095,9 @@ export async function runRetention({
 	};
 	/**
 	 * Saves a restore point for what each checkout holds uniquely, then
-	 * removes the run folder. Returns the bytes freed, or undefined when a
-	 * checkout must be kept. Under `pressure` a checkout kept for a retry
-	 * goes too; the retry restores the saved work.
+	 * removes the run folder. Returns the bytes freed, or why it was kept.
+	 * Under `pressure` a checkout kept for a retry goes too; the retry
+	 * restores the saved work.
 	 */
 	const expireRun = async (
 		runsDir: string,
@@ -1067,15 +1106,14 @@ export async function runRetention({
 		dirs: string[],
 		plannedCompaction: Set<string>,
 		pressure = false,
-	): Promise<number | undefined> => {
+	): Promise<number | { kept: string }> => {
+		const unconfirmed = { kept: "run is not settled or is retained for retry" };
 		const settled = () => {
 			if (runFolderSettled(runDir, pressure)) return true;
-			report.protectedRuns.push(
-				`${name}: run is not settled or is retained for retry`,
-			);
+			report.protectedRuns.push(`${name}: ${unconfirmed.kept}`);
 			return false;
 		};
-		if (!settled()) return;
+		if (!settled()) return unconfirmed;
 		const skip = new Set(plannedCompaction);
 		const checkouts: { path: string; source: string }[] = [];
 		const stash: string[] = [];
@@ -1099,26 +1137,27 @@ export async function runRetention({
 		const estimate = apply ? 0 : await measure(runDir, skip);
 		if (apply) {
 			for (const { path, source } of checkouts) {
+				let kept = `${basename(path)}: the checkout must be kept`;
 				if (
 					!(await removeExpiredCheckout(
 						path,
 						source,
-						(reason) =>
-							report.protectedRuns.push(
-								`${name}: ${basename(path)}: ${reason}`,
-							),
+						(reason) => {
+							kept = `${basename(path)}: ${reason}`;
+							report.protectedRuns.push(`${name}: ${kept}`);
+						},
 						inUseCheckout,
 						pressure,
 					))
 				)
-					return;
+					return { kept };
 			}
-			if (!settled()) return;
+			if (!settled()) return unconfirmed;
 			for (const path of stash) {
 				stashRunFolder(path, name, configDir, now);
 				report.restorePoints++;
 			}
-			if (!settled()) return;
+			if (!settled()) return unconfirmed;
 			const expired = join(runsDir, `${name}.expired-${now}`);
 			renameSync(runDir, expired);
 			await rm(expired, { recursive: true, force: true });
@@ -1134,17 +1173,40 @@ export async function runRetention({
 		runDir: string;
 		settledAt: number;
 	}[] = [];
+	/** Run folders the pressure pass keeps, by path, and why. */
+	const pressureKept = new Map<
+		string,
+		{ runsDir: string; name: string; reason: HeldReason; detail?: string }
+	>();
 	for (const dispatcherDir of runners) {
 		const plan = planRunner(dispatcherDir);
 		for (const name of runDirectories(plan.runsDir)) {
 			const runDir = join(plan.runsDir, name);
-			if (
-				EXPIRED_SUFFIX.test(name) ||
-				plan.liveNames.has(name) ||
-				plan.liveRunDirs.has(resolve(runDir))
-			)
+			if (EXPIRED_SUFFIX.test(name)) continue;
+			const receipt = plan.receipts.get(name);
+			const keep = (reason: HeldReason, detail?: string) =>
+				pressureKept.set(runDir, {
+					runsDir: plan.runsDir,
+					name,
+					reason,
+					detail,
+				});
+			if (plan.liveNames.has(name) || plan.liveRunDirs.has(resolve(runDir))) {
+				// A receipt left in a live phase by a process that is gone keeps
+				// its folder too; say so, it is the case an operator can act on.
+				keep(
+					"live",
+					[
+						receipt?.phase && `phase ${receipt.phase}`,
+						receipt?.pid !== undefined &&
+							(alive(receipt.pid) ? "process running" : "process gone"),
+					]
+						.filter(Boolean)
+						.join(", ") || undefined,
+				);
 				continue;
-			const settledAt = pressureSettledTime(plan.receipts.get(name));
+			}
+			const settledAt = pressureSettledTime(receipt);
 			if (settledAt !== undefined)
 				pressureCandidates.push({
 					runsDir: plan.runsDir,
@@ -1152,6 +1214,13 @@ export async function runRetention({
 					runDir,
 					settledAt,
 				});
+			else
+				keep(
+					"unsettled",
+					receipt
+						? `phase ${receipt.phase ?? "unknown"}${receipt.outcome ? `, outcome ${receipt.outcome}` : ""}`
+						: "no receipt",
+				);
 		}
 	}
 	/** Run folders the pressure pass already expired (planned, in a dry run). */
@@ -1172,7 +1241,7 @@ export async function runRetention({
 		const free = () => freeNow() + planned();
 		const freeBefore = free();
 		if (freeBefore >= target) return;
-		const pressure = {
+		const pressure: NonNullable<RetentionReport["pressure"]> = {
 			freeBefore,
 			freeAfter: freeBefore,
 			target,
@@ -1184,16 +1253,24 @@ export async function runRetention({
 		for (const { runsDir, name, runDir } of pressureCandidates) {
 			if (pressure.freeAfter >= target) break;
 			let lock;
-			if (outOfTime()) continue;
+			const keep = (reason: HeldReason, detail: string) =>
+				pressureKept.set(runDir, { runsDir, name, reason, detail });
+			if (outOfTime()) {
+				keep("deferred", "time budget reached");
+				continue;
+			}
 			progress(`expiring ${name} under disk pressure`);
 			try {
 				if (
 					apply &&
 					!(lock = tryRunFolderLock(dirname(runsDir), name.slice(0, 36)))
-				)
+				) {
+					keep("protected", "another process holds its run lock");
 					continue;
+				}
 				if (await pathInUse(runDir)) {
 					report.protectedRuns.push(`${name}: a process still uses it`);
+					keep("protected", "a process still uses it");
 					continue;
 				}
 				const bytes = await expireRun(
@@ -1204,19 +1281,77 @@ export async function runRetention({
 					new Set(),
 					true,
 				);
-				if (bytes === undefined) continue;
+				if (typeof bytes !== "number") {
+					keep("protected", bytes.kept);
+					continue;
+				}
 				relieved.add(runDir);
 				pressure.expiredRuns++;
 				pressure.expiredBytes += bytes;
 			} catch (error) {
-				report.errors.push(
-					`${name}: ${(error as Error).message?.slice(0, 200)}`,
-				);
+				const message = (error as Error).message?.slice(0, 200);
+				report.errors.push(`${name}: ${message}`);
+				keep("error", message);
 			} finally {
 				lock?.release();
 			}
 			pressure.freeAfter = free();
 		}
+		if (pressure.freeAfter >= target) return;
+		const kept = [...pressureKept].map(
+			([runDir, { runsDir, name, reason, detail }]) => ({
+				runDir,
+				folder: {
+					runner: basename(dirname(runsDir)),
+					name,
+					reason,
+					...(detail ? { detail } : {}),
+					bytes: 0,
+				} as HeldRunFolder,
+			}),
+		);
+		pressure.held = kept.map(({ folder }) => folder);
+		if (!measureHeld(pressure)) return;
+		progress("measuring what disk pressure could not expire");
+		const started = Date.now();
+		const byRunsDir = new Map<string, Set<string>>();
+		for (const { runsDir, name } of pressureKept.values())
+			byRunsDir.set(runsDir, (byRunsDir.get(runsDir) ?? new Set()).add(name));
+		/**
+		 * Two walks: one that counts regenerable folders without entering them
+		 * gives every run folder a floor within seconds, then a full walk, which
+		 * took a minute for 158 GiB of run folders, fills in as much as the
+		 * budget allows.
+		 */
+		const walk = async (unwalked: ReadonlySet<string>, deadline: number) => {
+			const sizes = new Map<string, { bytes: number; partial?: boolean }>();
+			for (const [runsDir, names] of byRunsDir)
+				for (const area of (
+					await quickStorage(runsDir, { unwalked, deadline, only: names })
+				).areas)
+					sizes.set(join(runsDir, area.name), area);
+			return sizes;
+		};
+		const floor = await walk(
+			REGENERABLE_DIRECTORIES,
+			started + HELD_MEASURE_MS / 4,
+		);
+		const full = await walk(new Set(), started + HELD_MEASURE_MS);
+		let partial = false;
+		for (const { runDir, folder } of kept) {
+			const base = floor.get(runDir);
+			const all = full.get(runDir);
+			if (all && !all.partial) {
+				folder.bytes = all.bytes;
+				if (base && !base.partial)
+					folder.regenerableBytes = Math.max(0, all.bytes - base.bytes);
+				continue;
+			}
+			partial = true;
+			folder.bytes = Math.max(base?.bytes ?? 0, all?.bytes ?? 0);
+		}
+		pressure.held.sort((a, b) => b.bytes - a.bytes);
+		pressure.heldPartial = partial;
 	};
 	// Oldest settled runs go first when the disk is short: a sweep over every
 	// run folder can take longer than the disk has.

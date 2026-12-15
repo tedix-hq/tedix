@@ -6,6 +6,7 @@ import {
 	REGENERABLE_DIRECTORIES,
 	runRetention,
 	tedixConfigDir,
+	type HeldReason,
 	type RetentionReport,
 } from "./lane-retention";
 import { measureStorage, quickStorage } from "./storage-blocks";
@@ -39,7 +40,10 @@ When free disk falls within 50 GB of the 50 GB runner floor, settled run
 folders expire early, oldest first and before anything else, until that
 headroom is back; this includes checkouts kept for a retry, whose retry
 restores the saved work. Unpushed work is kept as a restore point the same way.
-Passes then repeat every 10 minutes and log the free disk each time.
+Passes then repeat every 10 minutes. A pass that cannot reach the headroom
+logs what the run folders it kept hold, by reason (live, protected,
+no settled receipt, error, not reached), with the largest of them; a pass
+that frees nothing and finds the same folders logs nothing new.
 
 Thresholds: ~/.tedix/retention.json — compactAfterHours, expireAfterDays,
 idleDays, restoreKeepDays, logMaxMB, logKeepFiles, archiveDays.`;
@@ -62,6 +66,68 @@ function pressureLine(
 	return `disk pressure: expired ${pressure.expiredRuns} settled run folder${pressure.expiredRuns === 1 ? "" : "s"} early (${formatBytes(pressure.expiredBytes)}); free ${formatBytes(pressure.freeBefore)} -> ${formatBytes(pressure.freeAfter)}, target ${formatBytes(pressure.target)}`;
 }
 
+const HELD_LABELS: [HeldReason, string][] = [
+	["live", "live"],
+	["protected", "protected"],
+	["unsettled", "no settled receipt"],
+	["error", "error"],
+	["deferred", "not reached"],
+];
+/** Largest kept run folders the held summary names. */
+const HELD_LARGEST = 5;
+
+/**
+ * One line naming what keeps disk pressure from its target: bytes per reason
+ * the pass kept run folders for, then the largest of them.
+ */
+function heldLine(
+	pressure: NonNullable<RetentionReport["pressure"]>,
+): string | undefined {
+	const held = pressure.held;
+	if (!held) return;
+	const sum = (folders: typeof held) =>
+		folders.reduce((total, folder) => total + folder.bytes, 0);
+	const groups: string[] = [];
+	for (const [reason, label] of HELD_LABELS) {
+		const folders = held.filter((folder) => folder.reason === reason);
+		if (!folders.length) continue;
+		const why = new Map<string, number>();
+		for (const { detail } of folders)
+			if (detail) why.set(detail, (why.get(detail) ?? 0) + 1);
+		const details = [...why]
+			.map(([detail, count]) => (count > 1 ? `${count}x ${detail}` : detail))
+			.join("; ");
+		groups.push(
+			`${label} ${folders.length} (${formatBytes(sum(folders))}${details ? `: ${details}` : ""})`,
+		);
+	}
+	const largest = held
+		.slice(0, HELD_LARGEST)
+		.map(
+			(folder) =>
+				`${folder.runner}/${folder.name} ${formatBytes(folder.bytes)} ${folder.reason}${folder.detail ? ` (${folder.detail})` : ""}`,
+		);
+	const short = formatBytes(Math.max(0, pressure.target - pressure.freeAfter));
+	const regenerable = held.reduce(
+		(total, folder) => total + (folder.regenerableBytes ?? 0),
+		0,
+	);
+	return `disk pressure: ${short} short of the target; kept run folders hold ${pressure.heldPartial ? "at least " : ""}${formatBytes(sum(held))}${regenerable ? ` (${formatBytes(regenerable)} in node_modules, dist and the like)` : ""}${groups.length ? `: ${groups.join(", ")}` : ""}${largest.length ? `; largest: ${largest.join(", ")}` : ""}`;
+}
+
+/** Lines that stay identical while a pressured pass changes nothing. */
+function pressureKey(
+	pressure: NonNullable<RetentionReport["pressure"]>,
+): string {
+	return [
+		pressureLine(pressure),
+		...(pressure.held ?? []).map(
+			(folder) =>
+				`${folder.runner}/${folder.name} ${folder.reason} ${folder.detail ?? ""}`,
+		),
+	].join("\n");
+}
+
 function reportLines(report: RetentionReport): string[] {
 	const lines = [
 		`compacted ${report.compactedDirs} regenerable folder${report.compactedDirs === 1 ? "" : "s"} (${formatBytes(report.compactedBytes)})`,
@@ -72,7 +138,11 @@ function reportLines(report: RetentionReport): string[] {
 		`pruned ${report.restorePointsPruned} expired restore point${report.restorePointsPruned === 1 ? "" : "s"}`,
 		`pruned ${report.evictedRefsPruned} expired evicted-work ref${report.evictedRefsPruned === 1 ? "" : "s"}`,
 	];
-	if (report.pressure) lines.push(pressureLine(report.pressure));
+	if (report.pressure) {
+		lines.push(pressureLine(report.pressure));
+		const held = heldLine(report.pressure);
+		if (held) lines.push(held);
+	}
 	if (report.deferred)
 		lines.push(
 			`left ${report.deferred} folder${report.deferred === 1 ? "" : "s"} for the next pass (time budget reached)`,
@@ -215,8 +285,17 @@ const PASS_BUDGET_MS = 20 * 60_000;
 /** A running pass logs where it is this often. */
 const PROGRESS_INTERVAL_MS = 10 * 60_000;
 
+/** What the last pass logged, so an unchanged pass stays quiet. */
+interface PassLog {
+	summary?: string;
+	pressure?: string;
+}
+
 /** True when disk pressure remains after the pass. */
-async function runRetentionQuietly(env: NodeJS.ProcessEnv): Promise<boolean> {
+async function runRetentionQuietly(
+	env: NodeJS.ProcessEnv,
+	last: PassLog = {},
+): Promise<boolean> {
 	const started = Date.now();
 	let step = "starting";
 	const progress = setInterval(
@@ -234,20 +313,33 @@ async function runRetentionQuietly(env: NodeJS.ProcessEnv): Promise<boolean> {
 			progress: (next) => {
 				step = next;
 			},
+			// Measuring kept run folders walks them; only for a line it logs.
+			measureHeld: (pressure) =>
+				pressure.expiredRuns > 0 || pressureKey(pressure) !== last.pressure,
 		});
+		const freed = reclaimedBytes(report) > 0 || report.expiredRuns > 0;
+		const summary = summaryLine(report);
 		if (
-			report.compactedDirs ||
-			report.expiredRuns ||
-			report.rotatedFiles ||
-			report.archivesDeleted ||
-			report.restorePointsPruned ||
-			report.evictedRefsPruned ||
-			report.deferred ||
-			report.errors.length
+			(report.compactedDirs ||
+				report.expiredRuns ||
+				report.rotatedFiles ||
+				report.archivesDeleted ||
+				report.restorePointsPruned ||
+				report.evictedRefsPruned ||
+				report.deferred ||
+				report.errors.length) &&
+			(freed || summary !== last.summary)
 		)
-			supervisorLog(env, `storage: ${summaryLine(report)}`);
-		if (report.pressure)
-			supervisorLog(env, `storage: ${pressureLine(report.pressure)}`);
+			supervisorLog(env, `storage: ${summary}`);
+		last.summary = summary;
+		const pressure = report.pressure;
+		const key = pressure && pressureKey(pressure);
+		if (pressure && (pressure.expiredRuns || key !== last.pressure)) {
+			supervisorLog(env, `storage: ${pressureLine(pressure)}`);
+			const held = heldLine(pressure);
+			if (held) supervisorLog(env, `storage: ${held}`);
+		}
+		last.pressure = key;
 		return (
 			report.pressure !== undefined &&
 			report.pressure.freeAfter < report.pressure.target
@@ -277,6 +369,7 @@ export function startRetention(
 	let running = false;
 	let lastStart = 0;
 	let pressured = false;
+	const logged: PassLog = {};
 	const schedule = () => {
 		if (running || stopped) return;
 		clearTimeout(timer);
@@ -291,7 +384,7 @@ export function startRetention(
 		running = true;
 		lastStart = Date.now();
 		try {
-			pressured = await runRetentionQuietly(env);
+			pressured = await runRetentionQuietly(env, logged);
 		} finally {
 			running = false;
 			schedule();

@@ -335,11 +335,19 @@ export async function quickStorage(
 		unwalked,
 		deadline,
 		width = 32,
-	}: { unwalked: ReadonlySet<string>; deadline: number; width?: number },
+		only,
+	}: {
+		unwalked: ReadonlySet<string>;
+		deadline: number;
+		width?: number;
+		/** Measure only these entries of `root`. */
+		only?: ReadonlySet<string>;
+	},
 ): Promise<StorageMeasurement> {
 	let names: string[];
 	try {
 		names = await readdir(root);
+		if (only) names = names.filter((name) => only.has(name));
 	} catch {
 		return measurement([]);
 	}
