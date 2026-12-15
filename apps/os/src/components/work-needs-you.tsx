@@ -40,7 +40,7 @@ import {
 import { WorkRoleApp } from "./work-role-app";
 
 const WorkApprovalsPage = lazy(() =>
-	import("./work-approvals-page").then((m) => ({
+	import("./work-approvals").then((m) => ({
 		default: m.WorkApprovalsPage,
 	})),
 );

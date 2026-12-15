@@ -1,0 +1,297 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
+import { ChatCircle, Check, Pulse, X } from "@phosphor-icons/react";
+import { useState } from "react";
+import type { ApprovalListItem } from "@/components/approval-inbox";
+import { ApprovalManifestReview } from "@/components/approval-manifest";
+import { BrowserTakeoverLiveView } from "@/components/browser-takeover-live-view";
+import { resolutionNote } from "@/components/chat-approval-card";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { CodeBlock } from "@/components/kumo/code";
+import {
+	Collapsible,
+	CollapsibleDefaultTrigger,
+	CollapsibleDefaultContent,
+} from "@/components/kumo/collapsible";
+import { IconFrame } from "@/components/kumo/icon-frame";
+import { Link } from "@/components/kumo/link";
+import { SectionActions } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
+import { MachineApprovalReview } from "@/components/machine-approval-review";
+import { absoluteTime, relativeTime } from "@/lib/time";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { EntityAvatar } from "@/shared/entity-avatar";
+import { expiryLabel } from "./approval-expiry";
+
+const SOON_MS = 3 * 3_600_000;
+
+export function ApprovalCard({
+	row,
+	busy,
+	focused = false,
+	onDecide,
+	onRefresh,
+}: {
+	row: readonly ApprovalListItem[];
+	busy: boolean;
+	focused?: boolean;
+	onDecide: (choice: "approved" | "rejected") => void;
+	onRefresh: () => void;
+}) {
+	const item = row[0]!;
+	const repeats = row.length;
+	const [linkedOpen, setLinkedOpen] = useState(false);
+	const machineWriteId =
+		item.actionType === HOME_MACHINE_WRITE_ACTION &&
+		item.target.plane === "runtime"
+			? item.target.approvalId
+			: null;
+	const title = sanitizeUntrustedText(item.title);
+	const expiresAt = item.expiresAt;
+	const soon =
+		expiresAt !== null && Date.parse(expiresAt) - Date.now() < SOON_MS;
+	const who = item.tedi ? sanitizeUntrustedText(item.tedi.name) : "an agent";
+	return (
+		<li
+			aria-label={title}
+			className="grid gap-3 p-4 data-focused-approval:ring-2 data-focused-approval:ring-inset data-focused-approval:ring-kumo-brand"
+			data-approval-card=""
+			data-focused-approval={focused ? "true" : undefined}
+		>
+			<SectionActions>
+				<Badge variant="secondary">
+					{item.resolution?.kind === "recording"
+						? "Recording decision"
+						: item.resolution?.kind === "finish"
+							? "Decision incomplete"
+							: "Waiting for approval"}
+				</Badge>
+				{item.chip.tone === "error" ? (
+					<Badge variant="error">{item.chip.label}</Badge>
+				) : null}
+				{expiresAt ? (
+					<Badge
+						title={`Expires ${absoluteTime(expiresAt)}`}
+						variant={soon ? "warning" : "outline"}
+					>
+						<time dateTime={expiresAt}>{expiryLabel(expiresAt)}</time>
+					</Badge>
+				) : null}
+				{repeats > 1 ? (
+					<Badge variant="outline">{repeats} identical</Badge>
+				) : null}
+			</SectionActions>
+			<div className="flex min-w-0 items-start gap-3">
+				{item.tedi ? (
+					<EntityAvatar
+						className="mt-0.5 size-8 shrink-0"
+						id={item.tedi.id}
+						kind="tedi"
+						name={item.tedi.name}
+					/>
+				) : (
+					<IconFrame aria-hidden appearance="fill" size="sm" className="mt-0.5">
+						<Pulse size={16} />
+					</IconFrame>
+				)}
+				<div className="grid min-w-0 flex-1 gap-1">
+					<Text as="h3" className="m-0 break-words" role="body" tone="strong">
+						{title}
+					</Text>
+					{item.details.length > 0 ? (
+						<Text as="p" className="m-0 break-words" role="label">
+							{sanitizeUntrustedText(item.details.join(" · "))}
+						</Text>
+					) : null}
+					<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle type-tedix-label">
+						<span className="min-w-0 break-words">
+							Asked by {who}
+							{item.where ? ` in ${sanitizeUntrustedText(item.where)}` : ""}
+						</span>
+						{item.requestedAt ? (
+							<time
+								dateTime={item.requestedAt}
+								title={absoluteTime(item.requestedAt)}
+							>
+								{relativeTime(item.requestedAt)}
+							</time>
+						) : null}
+					</div>
+				</div>
+			</div>
+			<MachineApprovalReview
+				payload={
+					item.raw && typeof item.raw === "object" && !Array.isArray(item.raw)
+						? (item.raw as Record<string, unknown>).payload
+						: null
+				}
+			/>
+			<Text as="p" className="m-0" role="body">
+				<span className="text-kumo-subtle">If you approve: </span>
+				{item.ifApproved}
+			</Text>
+			<Text as="p" className="m-0" role="label" tone="secondary">
+				Tedix suggests:{" "}
+				<strong className="font-medium text-kumo-default">
+					{item.recommendation === "approved" ? "approve" : "reject"}
+				</strong>
+				. {item.recommendationReason}
+			</Text>
+			{item.actionType === "browser.live_view_takeover" &&
+			item.target.plane === "runtime" ? (
+				<BrowserTakeoverLiveView approvalId={item.target.approvalId} />
+			) : null}
+			{item.resolution ? (
+				<Text
+					as="p"
+					className="m-0"
+					data-approval-resolution={item.resolution.kind}
+					role="label"
+					tone="secondary"
+				>
+					{resolutionNote(item.resolution)}
+				</Text>
+			) : null}
+			<SectionActions>
+				{machineWriteId ? (
+					<Button onClick={() => setLinkedOpen(true)}>
+						Review machine write
+					</Button>
+				) : (
+					<ApprovalCardActions
+						busy={busy}
+						item={item}
+						onDecide={onDecide}
+						onRefresh={onRefresh}
+						repeats={repeats}
+					/>
+				)}
+				{item.conversationId ? (
+					<Link
+						className="inline-flex min-h-9 items-center gap-1.5 px-2 type-tedix-control"
+						href={`/chat?conversation=${encodeURIComponent(item.conversationId)}`}
+					>
+						<ChatCircle aria-hidden size={14} />
+						Ask the tedi
+					</Link>
+				) : null}
+			</SectionActions>
+			{machineWriteId && (linkedOpen || focused) ? (
+				<ApprovalManifestReview
+					approvalRequestIds={[machineWriteId]}
+					onClose={() => {
+						setLinkedOpen(false);
+						onRefresh();
+					}}
+				/>
+			) : null}
+			<Collapsible>
+				<CollapsibleDefaultTrigger className="group/disclosure w-fit text-kumo-subtle">
+					Details
+				</CollapsibleDefaultTrigger>
+				<CollapsibleDefaultContent>
+					<dl className="m-0 mt-2 grid gap-2 type-tedix-label">
+						{[
+							["What it does", item.what],
+							["If you reject", item.ifRejected],
+							["Why it is waiting", item.technical ?? item.chip.label],
+						].map(([label, text]) => (
+							<div className="grid gap-0.5" key={label}>
+								<dt className="text-kumo-subtle">{label}</dt>
+								<dd className="m-0 break-words text-kumo-default">
+									{sanitizeUntrustedText(text ?? "")}
+								</dd>
+							</div>
+						))}
+					</dl>
+					{item.raw ? (
+						<CodeBlock
+							className="mt-2 max-h-64 overflow-auto"
+							code={JSON.stringify(item.raw, null, 2)}
+							lang="json"
+							showCopyButton
+						/>
+					) : null}
+					{item.target.plane === "runtime" && !machineWriteId ? (
+						<div className="mt-2 grid gap-2">
+							{linkedOpen ? (
+								<ApprovalManifestReview
+									approvalRequestIds={[item.target.approvalId]}
+									onClose={() => setLinkedOpen(false)}
+								/>
+							) : (
+								<Button
+									className="w-fit"
+									onClick={() => setLinkedOpen(true)}
+									size="sm"
+									variant="ghost"
+								>
+									Check linked requests
+								</Button>
+							)}
+						</div>
+					) : null}
+				</CollapsibleDefaultContent>
+			</Collapsible>
+		</li>
+	);
+}
+
+/**
+ * Only actions the server accepts: Retry (a re-read) while a decision is being
+ * recorded, the one recorded decision when it did not finish, otherwise both.
+ */
+function ApprovalCardActions({
+	item,
+	repeats,
+	busy,
+	onDecide,
+	onRefresh,
+}: {
+	item: ApprovalListItem;
+	repeats: number;
+	busy: boolean;
+	onDecide: (choice: "approved" | "rejected") => void;
+	onRefresh: () => void;
+}) {
+	const resolution = item.resolution;
+	if (resolution?.kind === "recording")
+		return (
+			<Button disabled={busy} onClick={onRefresh} variant="secondary">
+				Retry
+			</Button>
+		);
+	if (resolution?.kind === "finish") {
+		const approve = resolution.decision === "approve";
+		return (
+			<Button
+				disabled={busy}
+				icon={approve ? <Check size={14} /> : <X size={14} />}
+				loading={busy}
+				onClick={() => onDecide(approve ? "approved" : "rejected")}
+			>
+				{approve ? "Finish approval" : "Finish rejection"}
+			</Button>
+		);
+	}
+	return (
+		<>
+			<Button
+				disabled={busy}
+				icon={<Check size={14} />}
+				loading={busy}
+				onClick={() => onDecide("approved")}
+			>
+				{repeats > 1 ? `Approve all ${repeats}` : "Approve"}
+			</Button>
+			<Button
+				disabled={busy}
+				icon={<X size={14} />}
+				onClick={() => onDecide("rejected")}
+				variant="secondary"
+			>
+				{repeats > 1 ? `Reject all ${repeats}` : "Reject"}
+			</Button>
+		</>
+	);
+}
