@@ -198,11 +198,13 @@ function createExecutionRefs(): CodeModeExecutionRefs {
 const LIMIT_LIFTING_ENDPOINTS = new Set([
 	"billing/grantUsageReset",
 	"billing/useUsageReset",
+	"billing/listUsageResets",
 ]);
 
 /**
  * A direct call that lifts an organization's credit limit: the whole
- * organization usage reset, granting a usage reset or using one.
+ * organization usage reset, listing, granting or using a usage reset.
+ * On Connect, `tedix.<tool>` resolves to the selected organization's mount.
  */
 function liftsOrganizationCreditLimit(
 	serverCtx: ServerContext,
@@ -210,6 +212,24 @@ function liftsOrganizationCreditLimit(
 	callable: string,
 	args: string,
 ): boolean {
+	let input: unknown;
+	try {
+		[input] = JSON.parse(args) as unknown[];
+	} catch {
+		return false;
+	}
+	const mounts = connectPlatformMounts(serverCtx);
+	if (mounts && callable.startsWith(`${CONNECT_PLATFORM_NAMESPACE}.`)) {
+		const wrapped =
+			isRecord(input) && Object.hasOwn(input, "args") ? input : undefined;
+		try {
+			const { namespace } = mounts.resolve(wrapped?.organization);
+			callable = `${namespace}${callable.slice(CONNECT_PLATFORM_NAMESPACE.length)}`;
+		} catch {
+			return false;
+		}
+		if (wrapped) input = wrapped.args;
+	}
 	const endpoints = [...serverCtx.loadedTools]
 		.filter(
 			([toolId, tool]) =>
@@ -231,16 +251,7 @@ function liftsOrganizationCreditLimit(
 		return true;
 	if (!endpoints.every((endpoint) => endpoint === "billing/resetCreditUsage"))
 		return false;
-	try {
-		const [input] = JSON.parse(args) as unknown[];
-		return (
-			typeof input === "object" &&
-			input !== null &&
-			(input as { subjectKind?: unknown }).subjectKind === "organization"
-		);
-	} catch {
-		return false;
-	}
+	return isRecord(input) && input.subjectKind === "organization";
 }
 
 // =============================================================================

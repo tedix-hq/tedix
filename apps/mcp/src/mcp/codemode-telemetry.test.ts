@@ -492,6 +492,82 @@ describe("Code Mode tail telemetry", () => {
 		}
 		expect(executeToolMock).toHaveBeenCalledTimes(3);
 		expect(walletRoutes).toEqual(["charge", "charge", "charge"]);
+
+		// On Connect, `tedix.*` forwards to the selected organization's mount.
+		const mounted = (name: string, endpoint: string, readOnlyHint = false) =>
+			tool({
+				toolId: `acme_unified_tedix__${name}`,
+				config: {
+					transport: "rpc",
+					endpoint,
+					_aggregateNamespace: "acme_unified_tedix",
+					_multiOrgOrganizationId: "org-acme",
+				},
+				annotations: { readOnlyHint, destructiveHint: false },
+			});
+		const connectTools = [
+			mounted("list_usage_resets", "billing/listUsageResets", true),
+			mounted("grant_usage_reset", "billing/grantUsageReset"),
+			mounted("use_usage_reset", "billing/useUsageReset"),
+			mounted("soft_fail", "test/softFail"),
+		];
+		const acme = {
+			organizationId: "org-acme",
+			descopeTenantId: "tenant-acme",
+			gatewaySlug: "acme-unified",
+		};
+		Object.assign(ctx, {
+			appSlug: "connect",
+			loadedTools: new Map(connectTools.map((row) => [row.toolId, row])),
+			callerIdentity: {
+				userId: "user-uuid",
+				authType: "oauth",
+				scopes: ["mcp:settings.admin", "platform:admin"],
+				verifiedMultiOrgOrganizations: [acme],
+				connectDefaultOrganization: acme,
+			},
+		});
+		Object.assign(ctx.env, {
+			API_SERVICE: { fetch: async () => Response.json({}) },
+		});
+		ctx.appMetadata!.mcpConfig!.multiOrgConsent = true;
+		ctx.appMetadata!.mcpConfig!.toolScopes = {
+			soft_fail: [],
+			list_usage_resets: [],
+			use_usage_reset: [],
+			grant_usage_reset: [],
+		};
+		registered.clear();
+		await registerCodeModeTools(
+			{
+				registerTool: (name: string, _config: unknown, handler: any) =>
+					registered.set(name, handler),
+			} as never,
+			ctx,
+		);
+		const connectCall = registered.get("code")!;
+		for (const invocation of [
+			{ callable: "tedix.list_usage_resets", args: {} },
+			{
+				callable: "tedix.grant_usage_reset",
+				args: {
+					organization: "acme",
+					args: { expiresAt: "2027-01-31T00:00:00.000Z" },
+				},
+			},
+			{ callable: "tedix.use_usage_reset", args: {} },
+		]) {
+			const allowed = await connectCall({ invocation });
+			expect(allowed.isError).not.toBe(true);
+		}
+		expect(executeToolMock).toHaveBeenCalledTimes(6);
+		expect(walletRoutes).toHaveLength(3);
+		const refused = await connectCall({
+			invocation: { callable: "tedix.soft_fail", args: {} },
+		});
+		expect(JSON.stringify(refused)).toContain("monthly_credit_limit_reached");
+		expect(walletRoutes).toHaveLength(4);
+		expect(executeToolMock).toHaveBeenCalledTimes(6);
 	});
 });
 
