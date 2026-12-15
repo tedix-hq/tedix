@@ -53,9 +53,10 @@ security issue privately to [security@tedix.dev](mailto:security@tedix.dev).
 
 The CLI ships versioned `cli-v*` releases. Each CLI change on product `main`
 that passes its tests is released on its own, usually within minutes; the
-release tag identifies the tested source used for the build. A supervised
-standalone install picks up the new version within about a minute of its
-publication. There are no nightly, candidate, or long-term-support channels.
+release tag identifies the tested source used for the build. On a supervised
+standalone install, the host agent checks for a new version once an hour, so it
+can take up to an hour to pick up a release; `tedix update` installs a release
+right away. There are no nightly, candidate, or long-term-support channels.
 
 Tedix Cloud builds from product `main` plus private operational configuration:
 credentials, live account settings, and runbooks. Public source does not
