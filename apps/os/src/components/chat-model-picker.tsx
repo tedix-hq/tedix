@@ -74,7 +74,7 @@ export function ChatModelPicker({
 	formatLabel?: (label: string) => string;
 	/** models.dev models; each row shows its context size and price when listed. */
 	catalog?: readonly ModelsDevModel[];
-	/** Refs this person starred; they are listed first under "Favourites". */
+	/** Refs this person starred; they are listed first under "Favorites". */
 	favorites?: readonly string[];
 	onToggleFavorite?: (ref: string) => void;
 	/** Models of a provider that cannot run now (for example over its spend limit), with why. */
@@ -142,8 +142,8 @@ export function ChatModelPicker({
 					<DropdownMenuItem
 						aria-label={
 							starred
-								? `Remove ${name} from favourites`
-								: `Add ${name} to favourites`
+								? `Remove ${name} from favorites`
+								: `Add ${name} to favorites`
 						}
 						className="min-w-8 shrink-0 justify-center max-sm:min-w-11 coarse:min-w-11"
 						onClick={() => onToggleFavorite(model.ref)}
@@ -200,7 +200,7 @@ export function ChatModelPicker({
 						>
 							{favoriteChoices.length > 0 && (
 								<DropdownMenuGroup>
-									<DropdownMenuLabel>Favourites</DropdownMenuLabel>
+									<DropdownMenuLabel>Favorites</DropdownMenuLabel>
 									{favoriteChoices.map(renderChoice)}
 								</DropdownMenuGroup>
 							)}
