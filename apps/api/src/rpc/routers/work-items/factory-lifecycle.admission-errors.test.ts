@@ -202,25 +202,72 @@ function readiness(context: Partial<BaseContext> = {}) {
 	});
 }
 
+const heartbeatAttemptId = "22222222-2222-4222-8222-222222222222";
+
+function heartbeat() {
+	return heartbeatAttemptProcedure["~orpc"].handler!({
+		input: { id: workItem.id, attemptId: heartbeatAttemptId },
+		context: {
+			db: {},
+			env: {},
+			organizationId: workItem.orgId,
+		} as BaseContext,
+		path: ["workItems", "heartbeatAttempt"],
+		procedure: heartbeatAttemptProcedure,
+		signal: undefined,
+		lastEventId: undefined,
+	});
+}
+
+it("renews using the verified executor and scoped Attempt without reading Work", async () => {
+	const executor = {
+		type: "external_agent",
+		id: "agent-1",
+		sessionId: "session-1",
+	};
+	mocks.external.mockResolvedValue({
+		executor,
+		externalSessionKey: "t3:session-1",
+	});
+	const renewed = { id: heartbeatAttemptId };
+	mocks.heartbeat.mockResolvedValue(renewed);
+
+	expect(await heartbeat()).toBe(renewed);
+	expect(mocks.heartbeat).toHaveBeenCalledWith(
+		{},
+		expect.objectContaining({
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+			attemptId: heartbeatAttemptId,
+			executor,
+			sessionId: executor.sessionId,
+			externalSessionKey: "t3:session-1",
+		}),
+	);
+	expect(mocks.access).not.toHaveBeenCalled();
+});
+
 it("returns a terminal conflict for the exact stale heartbeat", async () => {
-	const attemptId = "22222222-2222-4222-8222-222222222222";
+	mocks.external.mockResolvedValue({
+		executor: { type: "external_agent", id: "agent-1", sessionId: "session-1" },
+		externalSessionKey: "t3:session-1",
+	});
 	mocks.heartbeat.mockRejectedValue(
 		new WorkFactoryError("STALE_ATTEMPT", "expired"),
 	);
-	await expect(
-		heartbeatAttemptProcedure["~orpc"].handler!({
-			input: { id: workItem.id, attemptId },
-			context: { db: {}, env: {}, tediId: "tedi-1" } as BaseContext,
-			path: ["workItems", "heartbeatAttempt"],
-			procedure: heartbeatAttemptProcedure,
-			signal: undefined,
-			lastEventId: undefined,
-		}),
-	).rejects.toMatchObject({
+	await expect(heartbeat()).rejects.toMatchObject({
 		code: "CONFLICT",
-		data: { reason: "STALE_ATTEMPT", attemptId, retryable: false },
+		data: {
+			reason: "STALE_ATTEMPT",
+			attemptId: heartbeatAttemptId,
+			retryable: false,
+		},
 		message: expect.stringMatching(/no longer current.*stop.*do not retry/i),
 	});
+	expect(mocks.access).toHaveBeenCalledWith(
+		expect.objectContaining({ organizationId: workItem.orgId }),
+		workItem.id,
+	);
 });
 
 describe("verified executor readiness", () => {

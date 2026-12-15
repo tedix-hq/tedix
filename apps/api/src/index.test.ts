@@ -27,6 +27,7 @@ const h = vi.hoisted(() => ({
 	accessChecks: 0,
 	candidateAccessChecks: 0,
 	identityInvalidations: 0,
+	appBackground: undefined as Promise<void> | undefined,
 	readAppliedPostgresMigrations: vi.fn(async () => [
 		...REQUIRED_CORE_MIGRATIONS,
 	]),
@@ -63,8 +64,9 @@ vi.mock("./worker-app", async () => {
 	h.evaluations++;
 	return {
 		default: {
-			fetch: (request: Request) =>
-				new Response("from worker-app", {
+			fetch: (request: Request, _env: CloudflareEnv, ctx: ExecutionContext) => {
+				if (h.appBackground) ctx.waitUntil(h.appBackground);
+				return new Response("from worker-app", {
 					status: 418,
 					headers: {
 						"X-Seen-Principal":
@@ -74,7 +76,8 @@ vi.mock("./worker-app", async () => {
 						"X-Seen-Service-Binding":
 							request.headers.get("X-Service-Binding") ?? "absent",
 					},
-				}),
+				});
+			},
 		},
 	};
 });
@@ -338,11 +341,38 @@ describe("Postgres schema readiness", () => {
 			waitUntil: (promise: Promise<unknown>) => background.push(promise),
 		} as ExecutionContext;
 		return {
-			fetch: (path: string) =>
-				worker.fetch(new Request(`https://api.tedix.dev${path}`), env, ctx),
+			fetch: (path: string, method = "GET") =>
+				worker.fetch(
+					new Request(`https://api.tedix.dev${path}`, { method }),
+					env,
+					ctx,
+				),
 			background,
 		};
 	}
+
+	it("closes a heartbeat's store as soon as its tracked work settles", async () => {
+		const { fetch, background } = await freshPostgresWorker();
+		const work = Promise.withResolvers<void>();
+		vi.useFakeTimers();
+		h.appBackground = work.promise;
+		try {
+			await fetch("/rpc/workItems/heartbeatAttempt", "POST");
+			let closed = false;
+			const cleanup = background.at(-1)!.then(() => (closed = true));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(closed).toBe(false);
+
+			work.resolve();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(closed).toBe(true);
+			await cleanup;
+		} finally {
+			work.resolve();
+			h.appBackground = undefined;
+			vi.useRealTimers();
+		}
+	});
 
 	it("shares the cold check with concurrent health probes and warm requests", async () => {
 		const { fetch, background } = await freshPostgresWorker();

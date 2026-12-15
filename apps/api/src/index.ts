@@ -83,6 +83,11 @@ function tediReadTimingStart(method: string, pathname: string) {
 		: undefined;
 }
 
+function isWorkAttemptHeartbeat(method: string, pathname: string) {
+	// Heartbeat awaits the lease write. Request waitUntil work is tracked.
+	return method === "POST" && pathname === "/rpc/workItems/heartbeatAttempt";
+}
+
 async function serveFetch(
 	request: Request,
 	env: CloudflareEnv,
@@ -146,7 +151,9 @@ async function serveFetch(
 				env,
 				() => handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork)),
 				(promise) => ctx.waitUntil(promise),
-				TRACKED_CLOSE_DELAY_MS,
+				isWorkAttemptHeartbeat(request.method, pathname)
+					? 0
+					: TRACKED_CLOSE_DELAY_MS,
 				`${request.method} ${pathname}`,
 				false,
 				firstQueryTimingStart,
@@ -334,7 +341,9 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 			() => this.serveInternalFetch(request, ctx),
 			(promise) => this.ctx.waitUntil(promise),
 			// This catalog read schedules its cache fill through the tracked context.
-			catalogDetail ? 0 : TRACKED_CLOSE_DELAY_MS,
+			catalogDetail || isWorkAttemptHeartbeat(request.method, pathname)
+				? 0
+				: TRACKED_CLOSE_DELAY_MS,
 			`internal ${request.method} ${pathname}`,
 			false,
 			firstQueryTimingStart,

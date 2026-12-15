@@ -462,15 +462,17 @@ export const grantLaneAttemptProcedure = authOs
 
 export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 	async ({ input, context }) => {
-		const workItem = await assertWorkItemAccess(context, input.id);
-		const { executor, external } = await resolveAttemptIdentity(
-			context,
-			workItem.orgId,
-		);
+		const startedAt = Date.now();
 		try {
+			const orgId = requireOrgId(context);
+			const { executor, external } = await resolveAttemptIdentity(
+				context,
+				orgId,
+			);
+			const authenticatedAt = Date.now();
 			const heartbeat = {
-				orgId: workItem.orgId,
-				workItemId: workItem.id,
+				orgId,
+				workItemId: input.id,
 				attemptId: input.attemptId,
 				executor,
 				sessionId:
@@ -481,13 +483,28 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 				costMicros: input.costMicros,
 				runnerSample: input.runnerSample,
 			};
-			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
-			return pilot
+			const pilot = organizationAttemptPilot(context.env, orgId);
+			// Both routes end in the scoped renewal. Its composite Work Item FK
+			// guarantees the returned Attempt belongs to this organization's Work.
+			const attempt = pilot
 				? unwrapOrganizationAttempt(
 						await pilot.organizationAttemptHeartbeat(heartbeat),
 					)
 				: await heartbeatWorkItemAttempt(context.db, heartbeat);
+			const finishedAt = Date.now();
+			const handlerMs = finishedAt - startedAt;
+			if (handlerMs >= 200 || Math.random() < 0.05)
+				console.info({
+					event: "work_attempt_heartbeat_timing",
+					phase: pilot ? "organization" : "shared",
+					executorAuthMs: authenticatedAt - startedAt,
+					fencedRenewalMs: finishedAt - authenticatedAt,
+					handlerMs,
+				});
+			return attempt;
 		} catch (error) {
+			// Keep the existing missing-Work and wrong-organization errors.
+			await assertWorkItemAccess(context, input.id);
 			if (error instanceof WorkFactoryError && error.code === "STALE_ATTEMPT")
 				throw createErrorWithData(
 					ErrorCodes.CONFLICT,

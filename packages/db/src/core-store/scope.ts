@@ -174,7 +174,7 @@ export async function withCoreStore<T>(
 						}
 					}
 					notes.flush();
-					await sleep(graceMs);
+					if (graceMs > 0) await sleep(graceMs);
 				})().finally(() => {
 					notes.flush();
 					return store.close();
