@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { answerDeadline } from "./answer-deadline";
 
 /** A command owns its process group. Cancellation cannot leave a model child running. */
 export function agentProcess(
@@ -29,7 +30,7 @@ export function agentProcess(
 		let size = 0;
 		let failure: NodeJS.ErrnoException | undefined;
 		let escalation: ReturnType<typeof setTimeout> | undefined;
-		let deadline: ReturnType<typeof setTimeout> | undefined;
+		let cancelDeadline: (() => void) | undefined;
 		let closed:
 			| { status: number | null; signal: NodeJS.Signals | null }
 			| undefined;
@@ -51,7 +52,7 @@ export function agentProcess(
 		};
 		const finish = () => {
 			if (!closed || escalation) return;
-			clearTimeout(deadline);
+			cancelDeadline?.();
 			options.signal?.removeEventListener("abort", abort);
 			resolve({
 				...closed,
@@ -89,7 +90,9 @@ export function agentProcess(
 		child.stdin.on("error", () => {});
 		child.stdin.end(options.input);
 		if (options.timeoutMs !== undefined)
-			deadline = setTimeout(() => stop("ETIMEDOUT"), options.timeoutMs);
+			cancelDeadline = answerDeadline(options.timeoutMs, () =>
+				stop("ETIMEDOUT"),
+			);
 		options.signal?.addEventListener("abort", abort, { once: true });
 		if (options.signal?.aborted) abort();
 	});

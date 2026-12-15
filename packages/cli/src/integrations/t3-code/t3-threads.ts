@@ -429,7 +429,7 @@ export async function listT3Projects() {
 			await t3Rpc(
 				await t3Endpoint(),
 				"orchestration.subscribeShell",
-				{},
+				{ omitOlderSettled: true },
 				"snapshot",
 			),
 		)

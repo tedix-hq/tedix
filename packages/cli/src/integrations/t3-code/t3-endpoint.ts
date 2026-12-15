@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import { laneChildEnv } from "../../lane-child-env";
 import { agentProcess } from "../../agent-process";
-import { answerDeadline, T3Connection, T3Slow, T3Unavailable } from "./t3-connection";
+import { answerDeadline } from "../../answer-deadline";
+import { T3Connection, T3Slow, T3Unavailable } from "./t3-connection";
 import { sessionSchema } from "./t3-schemas";
 
 export const minimumT3Version = "0.1.13";
