@@ -27,7 +27,6 @@ import type {
 } from "@tedix/api-contract/schemas/billing-wallet";
 import {
 	commitUnsettledBillableGatewayScan,
-	scanUnreservedGatewayCalls,
 	listUnrecordedProviderUsageCalls,
 	scanUnsettledBillableGatewayCalls,
 } from "@tedix/db/queries/platform-job-storage";
@@ -38,7 +37,6 @@ import { getStripe } from "../lib/stripe";
 
 const SETTLEMENT_BATCH_SIZE = 500;
 const PROVIDER_USAGE_BATCH_SIZE = 100;
-const UNRESERVED_QUARANTINE_BATCH_SIZE = 5_000;
 const STRIPE_OUTBOX_BATCH_SIZE = 100;
 const STRIPE_LEASE_MS = 5 * 60 * 1_000;
 
@@ -398,63 +396,6 @@ export async function settleUnbilledGatewayCosts(
 				? 1
 				: 0,
 		errorSummaries,
-	};
-}
-
-export interface UnreservedBillingQuarantineResult {
-	selected: number;
-	quarantined: number;
-	remainingAtLeast: number;
-}
-
-/**
- * Classify unreserved Gateway rows outside the 15-minute
- * ingestion/settlement hot path. The bounded daily batch lets the permanent
- * quarantine converge without repeatedly scanning unreserved history on every
- * Gateway poll.
- */
-export async function quarantineUnreservedGatewayCosts(
-	db: DbClient,
-	limit = UNRESERVED_QUARANTINE_BATCH_SIZE,
-): Promise<UnreservedBillingQuarantineResult> {
-	const batchSize = Math.max(
-		1,
-		Math.min(UNRESERVED_QUARANTINE_BATCH_SIZE, Math.floor(limit)),
-	);
-	const now = new Date().toISOString();
-	const scan = await scanUnreservedGatewayCalls(db, {
-		limit: batchSize,
-		now,
-	});
-	const unreservedRows = scan.calls.map(({ call }) => call);
-	const quarantined = await recordBillingUsageQuarantines(
-		db,
-		unreservedRows.map((call) => ({
-			gatewayLogId: call.gatewayLogId,
-			organizationId: call.orgId,
-			reason: "missing_reservation" as const,
-			sourceSnapshotAt: call.snapshotAt,
-			metadata: {
-				model: call.model,
-				provider: call.provider,
-				inputTokens: call.inputTokens,
-				outputTokens: call.outputTokens,
-				providerCostMicros:
-					call.estimatedCostUsd === null
-						? null
-						: Math.max(0, Math.round(call.estimatedCostUsd * 1_000_000)),
-			},
-			createdAt: now,
-		})),
-	);
-
-	// A failed write throws before this CAS: the next run retries the same range.
-	await commitUnsettledBillableGatewayScan(db, scan, { failedRowids: [], now });
-	return {
-		selected: unreservedRows.length,
-		quarantined,
-		remainingAtLeast:
-			unreservedRows.length === batchSize || scan.moreAbove ? 1 : 0,
 	};
 }
 

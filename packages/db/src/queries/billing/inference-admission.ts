@@ -24,7 +24,7 @@
  *   a denial is still a denial with the same code. Only wasted reads, never a
  *   different answer.
  *
- * Managed admission also batches the reservation replay and pricing reads.
+ * Managed admission also batches the plan read its credit estimate needs.
  * Both plan joins select uniquely named outputs for D1's object-row results.
  */
 
@@ -42,14 +42,11 @@ import {
 	tediOwnershipQuery,
 } from "./inference-policies";
 
-import {
-	buildBillingReservationPreflightStatements,
-	type BillingReservationPreflight,
-	type BillingReservationPreflightInput,
-} from "./reservations";
+import { billingPlanStatement } from "./reservations";
 
 export interface InferenceAdmissionReads {
-	reservationPreflight?: BillingReservationPreflight;
+	/** Present only when requested: the plan a managed hold is priced from. */
+	billingPlan?: { id: string; creditFx: unknown };
 	entitlement: RuntimeEntitlementResult | null;
 	/**
 	 * Null exactly when the entitlement is null, matching what the serial
@@ -62,7 +59,7 @@ export async function getInferenceAdmissionReads(
 	db: DbClient,
 	organizationId: string,
 	tediId?: string | null,
-	reservation?: Omit<BillingReservationPreflightInput, "organizationId">,
+	options: { billingPlan?: boolean } = {},
 ): Promise<InferenceAdmissionReads> {
 	const entitlementStatement = runtimeEntitlementQuery(db, organizationId);
 	const organizationStatement = inferencePolicyQuery(
@@ -73,67 +70,48 @@ export async function getInferenceAdmissionReads(
 	);
 	// A null tediId means "organization scope only". Batching the tedi reads
 	// anyway would send a statement whose parameter does not exist.
-	const preflightStatements = reservation
-		? buildBillingReservationPreflightStatements(db, {
-				organizationId,
-				...reservation,
-			})
+	const planStatements = options.billingPlan
+		? ([billingPlanStatement(db, organizationId)] as const)
 		: ([] as const);
-	const [
-		entitlementRows,
-		organizationRows,
-		tediRows,
-		tediPolicyRows,
-		existing,
-		plans,
-	] =
+	const [entitlementRows, organizationRows, tediRows, tediPolicyRows, plans] =
 		tediId == null
 			? await db
 					.batch([
 						entitlementStatement,
 						organizationStatement,
-						...preflightStatements,
+						...planStatements,
 					])
 					.then(
-						([entitlement, organization, existing, plans]) =>
-							[entitlement, organization, [], [], existing, plans] as const,
+						([entitlement, organization, plans]) =>
+							[entitlement, organization, [], [], plans] as const,
 					)
 			: await db.batch([
 					entitlementStatement,
 					organizationStatement,
 					tediOwnershipQuery(db, organizationId, tediId),
 					inferencePolicyQuery(db, organizationId, "tedi", tediId),
-					...preflightStatements,
+					...planStatements,
 				]);
-	const preflight = reservation
-		? {
-				reservationPreflight: {
-					organizationId,
-					...reservation,
-					existing: existing?.[0],
-					plan: plans?.[0],
-				},
-			}
-		: {};
+	const plan = options.billingPlan ? { billingPlan: plans?.[0] } : {};
 
 	const entitlement = runtimeEntitlementFromRow(entitlementRows[0]);
-	if (!entitlement) return { entitlement: null, policies: null, ...preflight };
+	if (!entitlement) return { entitlement: null, policies: null, ...plan };
 
 	const organization = organizationInferencePolicy(organizationRows[0]);
 	if (tediId == null)
 		return {
 			entitlement,
 			policies: { organization, tediFound: true },
-			...preflight,
+			...plan,
 		};
 	if (!tediRows[0])
 		return {
 			entitlement,
 			policies: { organization, tediFound: false },
-			...preflight,
+			...plan,
 		};
 	return {
-		...preflight,
+		...plan,
 		entitlement,
 		policies: {
 			organization,

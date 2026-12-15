@@ -21,11 +21,10 @@ import {
 	commitUnsettledBillableGatewayScan,
 	getGatewayLogIngestionCursor,
 	listUnrecordedProviderUsageCalls,
-	scanUnreservedGatewayCalls,
 	scanUnsettledBillableGatewayCalls,
 } from "./platform-job-storage";
 
-it("watermarks legacy quarantine independently, includes late rows and rejects stale commits", async () => {
+it("watermarks settlement in bounded windows, includes late rows and rejects stale commits", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		sqlite.exec("PRAGMA foreign_keys = OFF;");
@@ -49,34 +48,29 @@ it("watermarks legacy quarantine independently, includes late rows and rejects s
 				},
 			}),
 		);
-		const insert = (
-			id: string,
-			reservation: string | null = null,
-			provider: string | null = null,
-		) =>
+		const insert = (id: string, reservation: string | null = "hold-example") =>
 			sqlite
 				.prepare(
-					"INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, org_id, billing_reservation_id, snapshot_at, model, provider, success) VALUES (?, ?, 'gateway-example', 'org-example', ?, '2020-01-01', 'model', ?, 1)",
+					"INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, org_id, billing_reservation_id, snapshot_at, model, success) VALUES (?, ?, 'gateway-example', 'org-example', ?, '2020-01-01', 'model', 1)",
 				)
-				.run(id, id, reservation, provider);
+				.run(id, id, reservation);
 		const at = "2026-10-22T00:00:00.000Z";
 		const read = (now = at) =>
-			scanUnreservedGatewayCalls(db, { limit: 2, now, scanWindow: 3 });
-		insert("legacy-1");
-		insert("reserved", "reservation-example");
-		// An organization-key call bills 0 credits without a reservation.
-		insert("tenant-paid", null, "tenant");
+			scanUnsettledBillableGatewayCalls(db, { limit: 2, now, scanWindow: 3 });
+		insert("held-1");
+		// A call without a reservation or wallet hold is never settled.
+		insert("unreserved", null);
 		const first = await read();
 		expect(first.mode).toBe("full");
 		expect(first.calls.map(({ call }) => call.gatewayLogId)).toEqual([
-			"legacy-1",
+			"held-1",
 		]);
 		await recordBillingUsageQuarantines(
 			db,
 			first.calls.map(({ call }) => ({
 				gatewayLogId: call.gatewayLogId,
 				organizationId: call.orgId,
-				reason: "missing_reservation",
+				reason: "invalid_attribution",
 				sourceSnapshotAt: call.snapshotAt,
 				createdAt: at,
 			})),
@@ -87,14 +81,6 @@ it("watermarks legacy quarantine independently, includes late rows and rejects s
 				now: at,
 			}),
 		).toBe(true);
-		const reserved = await scanUnsettledBillableGatewayCalls(db, {
-			limit: 2,
-			now: at,
-		});
-		expect(reserved.mode).toBe("full");
-		expect(reserved.calls.map(({ call }) => call.gatewayLogId)).toEqual([
-			"reserved",
-		]);
 		insert("late");
 		const late = await read();
 		const plan = sqlite
@@ -104,7 +90,7 @@ it("watermarks legacy quarantine independently, includes late rows and rejects s
 		expect(plan).toEqual(
 			expect.arrayContaining([
 				expect.stringMatching(
-					/SEARCH tedi_call_costs USING INDEX idx_call_costs_billing_reservation \(billing_reservation_id=\? AND rowid>\? AND rowid<\?\)/,
+					/SEARCH tedi_call_costs USING INTEGER PRIMARY KEY \(rowid>\? AND rowid<\?\)/,
 				),
 			]),
 		);
@@ -125,14 +111,14 @@ it("watermarks legacy quarantine independently, includes late rows and rejects s
 				now: at,
 			}),
 		).toBe(false);
-		for (let i = 0; i < 8; i++) insert(`reserved-${i}`, "reservation-example");
+		for (let i = 0; i < 8; i++) insert(`unreserved-${i}`, null);
 		const window = await read();
 		expect(window.throughRowid - window.expected!.afterRowid).toBe(3);
 		expect(window.moreAbove).toBe(true);
 		expect(window.calls).toEqual([]);
 		expect((await read("2026-10-23T00:00:00.000Z")).mode).toBe("incremental");
 		// Historical recovery uses bounded pages without delaying new calls.
-		insert("another-legacy");
+		insert("another-held");
 		const recovered = new Set<string>();
 		for (let page = 0; page < 8; page++) {
 			if (page === 3) insert("new-during-backstop");
@@ -157,7 +143,7 @@ it("watermarks legacy quarantine independently, includes late rows and rejects s
 			).toBe(true);
 		}
 		expect([...recovered].sort()).toEqual([
-			"another-legacy",
+			"another-held",
 			"late",
 			"new-during-backstop",
 		]);

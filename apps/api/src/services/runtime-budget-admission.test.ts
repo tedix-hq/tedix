@@ -102,7 +102,7 @@ beforeEach(() => {
 			organization: { dailyTokenLimit: 20_000 },
 			tediFound: true,
 		}),
-		reservationPreflight: { existing: undefined, plan },
+		billingPlan: plan,
 	});
 	mocks.estimateAiCredits.mockReturnValue(3);
 	mocks.insertExecution.mockResolvedValue({ meta: { changes: 1 } });
@@ -169,7 +169,7 @@ describe("runtime entitlement inference admission", () => {
 				{},
 				"org-1",
 				"tedi-1",
-				{ idempotencyKey: "inference:test", executionGuard: undefined },
+				{ billingPlan: true },
 			);
 			expect(mocks.estimateAiCredits).toHaveBeenCalledWith(
 				{},
@@ -221,34 +221,6 @@ describe("runtime entitlement inference admission", () => {
 			// The fence may already be written (it runs beside the hold); no hold
 			// exists, so nothing is released.
 			expect(mocks.wallet).toHaveBeenCalledTimes(1);
-		},
-	);
-
-	it.each([
-		["reserved and unexpired", "reserved", "2026-08-02T12:05:00.000Z", true],
-		["reserved but expired", "reserved", "2026-08-02T11:00:00.000Z", false],
-	] as const)(
-		"replays a pre-wallet D1 reservation that is %s without holding again",
-		async (_label, status, expiresAt, allowed) => {
-			mocks.getInferenceAdmissionReads.mockResolvedValueOnce({
-				...admissionReads(entitlement, { organization: {}, tediFound: true }),
-				reservationPreflight: {
-					existing: { id: "legacy-1", status, expiresAt, credits: 4 },
-					plan,
-				},
-			});
-			const result = await authorizeRuntimeBudget({
-				db: {} as never,
-				env: managedEnv,
-				request: request("managed"),
-				nowMs,
-			});
-			expect(result).toMatchObject(
-				allowed
-					? { allowed: true, reservationId: "legacy-1", estimatedCredits: 4 }
-					: { allowed: false, code: "monthly_credit_limit_reached" },
-			);
-			expect(mocks.wallet).not.toHaveBeenCalled();
 		},
 	);
 

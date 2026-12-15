@@ -47,21 +47,11 @@ vi.mock("@tedix/db/queries/platform-job-storage", () => {
 		}),
 		commitUnsettledBillableGatewayScan: storageMocks.commitScan,
 		listUnrecordedProviderUsageCalls: async () => next(),
-		scanUnreservedGatewayCalls: async () => ({
-			queue: "legacy",
-			mode: "incremental",
-			expected: null,
-			limit: 500,
-			throughRowid: 0,
-			moreAbove: false,
-			calls: next().map((call, i) => ({ rowid: i + 1, call })),
-		}),
 	};
 });
 
 import {
 	drainStripeMeterOutbox,
-	quarantineUnreservedGatewayCosts,
 	settleUnbilledGatewayCosts,
 } from "./billing-metering";
 
@@ -253,27 +243,6 @@ describe("settleUnbilledGatewayCosts", () => {
 			}),
 		]);
 		error.mockRestore();
-	});
-});
-
-describe("quarantineUnreservedGatewayCosts", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		billingMocks.recordBillingUsageQuarantines.mockImplementation(
-			async (_db, rows: unknown[]) => rows.length,
-		);
-	});
-
-	it("holds the watermark when quarantine persistence fails", async () => {
-		billingMocks.recordBillingUsageQuarantines.mockRejectedValueOnce(
-			new Error("write failed"),
-		);
-		await expect(
-			quarantineUnreservedGatewayCosts(
-				fakeDb([{ call: call("legacy-example", null) }]) as never,
-			),
-		).rejects.toThrow("write failed");
-		expect(storageMocks.commitScan).not.toHaveBeenCalled();
 	});
 });
 

@@ -4,7 +4,6 @@ import {
 	billingAccounts,
 	billingInferencePolicies,
 	billingPlanVersions,
-	billingUsageReservations,
 	organizations,
 	tedis,
 } from "@tedix/db/schema";
@@ -26,7 +25,6 @@ function setup() {
 			billingPlanVersions,
 			billingAccounts,
 			billingInferencePolicies,
-			billingUsageReservations,
 		),
 	);
 	sqlite.exec(`
@@ -54,13 +52,13 @@ function setup() {
 }
 
 describe("batched inference admission reads", () => {
-	it("includes scoped tedi policy and reservation reads in one batch", async () => {
+	it("includes scoped tedi policy and plan reads in one batch", async () => {
 		const { db } = setup();
 		const reads = await getInferenceAdmissionReads(db, "org-1", "tedi-1", {
-			idempotencyKey: "tedi-inference",
+			billingPlan: true,
 		});
 		expect(reads.policies).toMatchObject({ tediFound: true });
-		expect(reads.reservationPreflight?.plan?.id).toBe("plan-1");
+		expect(reads.billingPlan?.id).toBe("plan-1");
 	});
 
 	it("reports an organization with no billing account as unentitled", async () => {

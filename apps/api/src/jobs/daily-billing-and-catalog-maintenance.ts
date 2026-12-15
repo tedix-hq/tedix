@@ -1,6 +1,6 @@
 /// <reference path="../../worker-configuration.d.ts" />
 /**
- * 2am UTC billing quarantine + catalog sync log maintenance.
+ * 2am UTC cost rollups + catalog sync log maintenance.
  */
 
 export async function runDailyBillingAndCatalogMaintenance(
@@ -11,29 +11,6 @@ export async function runDailyBillingAndCatalogMaintenance(
 	const { coreDb } = await import("@tedix/db/core-store/scope");
 	const db = coreDb(env);
 
-	// Keep historical classification independent from catalog maintenance so
-	// an unrelated 2am failure cannot starve backlog convergence.
-	let legacySelected = 0;
-	let legacyQuarantined = 0;
-	try {
-		const { quarantineUnreservedGatewayCosts } =
-			await import("./billing-metering");
-		const unreserved = await quarantineUnreservedGatewayCosts(db);
-		legacySelected = unreserved.selected;
-		legacyQuarantined = unreserved.quarantined;
-		console.log(
-			`[Scheduled] Legacy billing quarantine: selected=${unreserved.selected} quarantined=${unreserved.quarantined} remainingAtLeast=${unreserved.remainingAtLeast}`,
-		);
-	} catch (unreservedQuarantineError) {
-		console.warn(
-			"[Scheduled] Legacy billing quarantine failed (non-fatal):",
-			unreservedQuarantineError instanceof Error
-				? unreservedQuarantineError.message
-				: String(unreservedQuarantineError),
-		);
-	}
-
-	// Runs after the quarantine above so rows it reclassifies roll up fresh.
 	const costRollups = await rebuildClosedCostRollups(db);
 
 	let staleSyncsFailed = 0;
@@ -65,8 +42,6 @@ export async function runDailyBillingAndCatalogMaintenance(
 	}
 	return {
 		catalogTotalsChecked: 1,
-		legacySelected,
-		legacyQuarantined,
 		costRollupDaysBuilt: costRollups.built,
 		costRollupDaysFailed: costRollups.failed,
 		staleSyncsFailed,

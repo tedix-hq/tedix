@@ -42,12 +42,10 @@ export interface UnsettledGatewayCall {
 	call: TediCallCost;
 }
 
-function pendingGatewayCall(unreserved = false) {
+function pendingGatewayCall() {
 	return and(
 		isNotNull(tediCallCosts.orgId),
-		unreserved
-			? isNull(tediCallCosts.billingReservationId)
-			: isNotNull(tediCallCosts.billingReservationId),
+		isNotNull(tediCallCosts.billingReservationId),
 		// Organization-key calls bill zero credits with no reservation by design.
 		or(isNull(tediCallCosts.provider), ne(tediCallCosts.provider, "tenant")),
 		isNull(tediCallCosts.usageKind),
@@ -61,7 +59,6 @@ async function selectUnsettledBillableGatewayCalls(
 	db: DbClient,
 	limit: number,
 	range: { afterRowid: number; throughRowid: number },
-	unreserved = false,
 ): Promise<UnsettledGatewayCall[]> {
 	const rowid = callRowid(db);
 	return db
@@ -79,7 +76,7 @@ async function selectUnsettledBillableGatewayCalls(
 			and(
 				gt(rowid, range.afterRowid),
 				lte(rowid, range.throughRowid),
-				pendingGatewayCall(unreserved),
+				pendingGatewayCall(),
 			),
 		)
 		.orderBy(asc(rowid))
@@ -270,15 +267,12 @@ function readSettlementSample(db: DbClient, filter: SQL) {
 }
 
 const UNSETTLED_GATEWAY_CURSOR = "unsettled_gateway_calls";
-const UNRESERVED_GATEWAY_CURSOR = "legacy_unreserved_gateway_calls";
 /** Most rowids one incremental tick may walk past the watermark. */
 const UNSETTLED_GATEWAY_SCAN_WINDOW = 20_000;
 /** Time between completed historical recovery passes. */
 const UNSETTLED_GATEWAY_FULL_SWEEP_MS = 24 * 60 * 60 * 1_000;
 
 export interface UnsettledGatewayCallScan {
-	/** Set only on the unreserved queue; absent on the reserved-token settlement queue. */
-	queue?: "legacy";
 	/** `full` starts a paged backstop at rowid zero; `incremental` continues it. */
 	mode: "full" | "incremental";
 	/** Cursor observed before reading; the commit applies only on top of it. */
@@ -314,27 +308,6 @@ export async function scanUnsettledBillableGatewayCalls(
 		fullSweepMs?: number;
 	},
 ): Promise<UnsettledGatewayCallScan> {
-	return scanGatewayCalls(db, options, false);
-}
-
-/** Unreserved token rows use their own watermark; provider receipts stay excluded. */
-export async function scanUnreservedGatewayCalls(
-	db: DbClient,
-	options: Parameters<typeof scanUnsettledBillableGatewayCalls>[1],
-): Promise<UnsettledGatewayCallScan> {
-	// This job runs daily, so a daily backstop would never use its watermark.
-	return scanGatewayCalls(
-		db,
-		{ fullSweepMs: 7 * UNSETTLED_GATEWAY_FULL_SWEEP_MS, ...options },
-		true,
-	);
-}
-
-async function scanGatewayCalls(
-	db: DbClient,
-	options: Parameters<typeof scanUnsettledBillableGatewayCalls>[1],
-	unreserved: boolean,
-): Promise<UnsettledGatewayCallScan> {
 	const scanWindow = options.scanWindow ?? UNSETTLED_GATEWAY_SCAN_WINDOW;
 	const fullSweepMs = options.fullSweepMs ?? UNSETTLED_GATEWAY_FULL_SWEEP_MS;
 	const [cursor] = await db
@@ -343,12 +316,7 @@ async function scanGatewayCalls(
 			fullSweepAt: billingSettlementCursors.fullSweepAt,
 		})
 		.from(billingSettlementCursors)
-		.where(
-			eq(
-				billingSettlementCursors.name,
-				unreserved ? UNRESERVED_GATEWAY_CURSOR : UNSETTLED_GATEWAY_CURSOR,
-			),
-		)
+		.where(eq(billingSettlementCursors.name, UNSETTLED_GATEWAY_CURSOR))
 		.limit(1);
 	// Read the head before the batch: a row inserted after this point gets a
 	// higher rowid, so it is never behind the cursor this scan commits.
@@ -364,14 +332,11 @@ async function scanGatewayCalls(
 	const restart = !expected || expected.afterRowid > headRowid;
 	const afterRowid = restart ? 0 : expected.afterRowid;
 	const throughRowid = Math.min(headRowid, afterRowid + scanWindow);
-	const calls = await selectUnsettledBillableGatewayCalls(
-		db,
-		options.limit,
-		{ afterRowid, throughRowid },
-		unreserved,
-	);
+	const calls = await selectUnsettledBillableGatewayCalls(db, options.limit, {
+		afterRowid,
+		throughRowid,
+	});
 	const scan: UnsettledGatewayCallScan = {
-		...(unreserved ? { queue: "legacy" as const } : {}),
 		mode: restart ? "full" : "incremental",
 		expected,
 		limit: options.limit,
@@ -389,11 +354,7 @@ async function scanGatewayCalls(
 		})
 		.from(billingSettlementCursors)
 		.where(
-			eq(
-				billingSettlementCursors.name,
-				(unreserved ? UNRESERVED_GATEWAY_CURSOR : UNSETTLED_GATEWAY_CURSOR) +
-					":backstop",
-			),
+			eq(billingSettlementCursors.name, `${UNSETTLED_GATEWAY_CURSOR}:backstop`),
 		)
 		.limit(1);
 	const sweepAt = backstopCursor?.fullSweepAt ?? expected.fullSweepAt;
@@ -405,19 +366,16 @@ async function scanGatewayCalls(
 			: (backstopCursor?.afterRowid ?? 0);
 	const sweepThrough = Math.min(headRowid, sweepAfter + scanWindow);
 	const backstop: UnsettledGatewayCallScan = {
-		...(unreserved ? { queue: "legacy" as const } : {}),
 		isBackstop: true,
 		mode: backstopCursor?.fullSweepAt === "" ? "incremental" : "full",
 		expected: backstopCursor ?? null,
 		limit: options.limit,
 		throughRowid: sweepThrough,
 		moreAbove: sweepThrough < headRowid,
-		calls: await selectUnsettledBillableGatewayCalls(
-			db,
-			options.limit,
-			{ afterRowid: sweepAfter, throughRowid: sweepThrough },
-			unreserved,
-		),
+		calls: await selectUnsettledBillableGatewayCalls(db, options.limit, {
+			afterRowid: sweepAfter,
+			throughRowid: sweepThrough,
+		}),
 	};
 	return {
 		...scan,
@@ -457,9 +415,7 @@ export async function commitUnsettledBillableGatewayScan(
 		return backstopCommitted && currentCommitted;
 	}
 	const cursorName =
-		(scan.queue === "legacy"
-			? UNRESERVED_GATEWAY_CURSOR
-			: UNSETTLED_GATEWAY_CURSOR) + (scan.isBackstop ? ":backstop" : "");
+		UNSETTLED_GATEWAY_CURSOR + (scan.isBackstop ? ":backstop" : "");
 	const complete = scan.calls.length < scan.limit;
 	const examined = complete
 		? scan.throughRowid

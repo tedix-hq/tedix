@@ -29,12 +29,6 @@ import {
 import type { NewProviderExecutionAttemptRow } from "../../schema/provider-executions";
 import { computeCostMicros } from "../../utils/model-pricing";
 import {
-	buildProviderExecutionInsertStatement,
-	type ProviderExecutionAdmissionGuard,
-	providerExecutionGuardPredicate,
-	providerExecutionRetryPredicate,
-} from "../provider-executions";
-import {
 	type CreditPoolSnapshot,
 	type CreditRefusalCode,
 	buildCreditCapacitySelect,
@@ -173,46 +167,11 @@ export async function getBillingReservationFreshness(
 	return { maxCreatedAt: rows[0]?.maxCreatedAt ?? null };
 }
 
-export interface BillingReservationPreflightInput {
-	organizationId: string;
-	idempotencyKey: string;
-	executionGuard?: ProviderExecutionAdmissionGuard;
-}
-
-export interface BillingReservationPreflight extends BillingReservationPreflightInput {
-	existing: BillingUsageReservation | undefined;
-	plan: { id: string; creditFx: unknown } | undefined;
-}
-
-/** Compose fresh replay and pricing reads into the caller's admission batch. */
-export function buildBillingReservationPreflightStatements(
-	db: DbClient,
-	input: BillingReservationPreflightInput,
-) {
+/** The organization's plan and its pinned credit rate, for pricing a hold. */
+export function billingPlanStatement(db: DbClient, organizationId: string) {
 	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	const billingPlanVersions = coreTable(db, schemaBillingPlanVersions);
-	const billingUsageReservations = coreTable(
-		db,
-		schemaBillingUsageReservations,
-	);
-	// Scoped by organization as well as key: an unscoped read could hand one
-	// organization another's reservation and admit without reserving anything.
-	const existingStatement = db
-		.select()
-		.from(billingUsageReservations)
-		.where(
-			and(
-				eq(billingUsageReservations.idempotencyKey, input.idempotencyKey),
-				eq(billingUsageReservations.organizationId, input.organizationId),
-				input.executionGuard
-					? sql`EXISTS (WITH __provider_replay(billing_reservation_id) AS MATERIALIZED
- (SELECT billing_reservation_id FROM provider_execution_attempts WHERE ${providerExecutionRetryPredicate(input.executionGuard, db)})
- SELECT 1 FROM __provider_replay WHERE billing_reservation_id=billing_usage_reservations.id)`
-					: undefined,
-			),
-		)
-		.limit(1);
-	const planStatement = db
+	return db
 		.select({
 			id: billingPlanVersions.id,
 			creditFx: billingPlanVersions.creditFx,
@@ -222,9 +181,8 @@ export function buildBillingReservationPreflightStatements(
 			billingPlanVersions,
 			eq(billingAccounts.planVersionId, billingPlanVersions.id),
 		)
-		.where(eq(billingAccounts.organizationId, input.organizationId))
+		.where(eq(billingAccounts.organizationId, organizationId))
 		.limit(1);
-	return [existingStatement, planStatement] as const;
 }
 
 /**
@@ -416,7 +374,6 @@ export async function prepareAiCreditEstimate(
 export async function reserveBillingUsage(
 	db: DbClient,
 	input: {
-		preflight?: BillingReservationPreflight;
 		id: string;
 		organizationId: string;
 		tediId?: string | null;
@@ -454,17 +411,21 @@ export async function reserveBillingUsage(
 			"Estimated billing tokens must be non-negative safe integers; zero requires explicit credits",
 		);
 
-	const preflight = input.preflight;
-	if (
-		preflight &&
-		(preflight.organizationId !== input.organizationId ||
-			preflight.idempotencyKey !== input.idempotencyKey)
-	)
-		throw new Error("Reservation preflight scope mismatch");
-	// Caller-owned preflight comes from this admission's policy batch, never a cache.
-	const [existing, plans] = preflight
-		? [[preflight.existing], [preflight.plan]]
-		: await db.batch(buildBillingReservationPreflightStatements(db, input));
+	// Scoped by organization as well as key: an unscoped read could hand one
+	// organization another's reservation and admit without reserving anything.
+	const [existing, plans] = await db.batch([
+		db
+			.select()
+			.from(billingUsageReservations)
+			.where(
+				and(
+					eq(billingUsageReservations.idempotencyKey, input.idempotencyKey),
+					eq(billingUsageReservations.organizationId, input.organizationId),
+				),
+			)
+			.limit(1),
+		billingPlanStatement(db, input.organizationId),
+	]);
 	const plan = plans[0];
 	const subject = { tediId: input.tediId, userId: input.userId };
 	const snapshot = () =>

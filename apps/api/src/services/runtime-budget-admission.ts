@@ -184,17 +184,12 @@ async function decideRuntimeBudget(input: {
 	const {
 		entitlement,
 		policies: policySources,
-		reservationPreflight,
+		billingPlan: plan,
 	} = await getInferenceAdmissionReads(
 		input.db,
 		input.request.organizationId,
 		input.request.tediId,
-		mode === "managed" && !input.preflightOnly
-			? {
-					idempotencyKey: input.request.idempotencyKey,
-					executionGuard: input.executionGuard,
-				}
-			: undefined,
+		{ billingPlan: mode === "managed" && !input.preflightOnly },
 	);
 	readMs = Date.now() - readAt;
 	if (creditsOffRead && unwrap(await creditsOffRead)) {
@@ -294,30 +289,6 @@ async function decideRuntimeBudget(input: {
 		};
 	}
 	const reserveAt = Date.now();
-	const now = new Date(nowMs).toISOString();
-	const legacy = reservationPreflight?.existing;
-	if (legacy) {
-		// A D1 reservation from before the wallet: replay it, never renew it.
-		reserveMs = Date.now() - reserveAt;
-		const live =
-			(legacy.status === "reserved" && legacy.expiresAt > now) ||
-			legacy.status === "settled";
-		done(live ? "allowed_replay" : "monthly_credit_limit_reached");
-		if (!live)
-			return {
-				allowed: false,
-				code: "monthly_credit_limit_reached",
-				entitlement,
-			};
-		return {
-			allowed: true,
-			settlementMode: mode,
-			reservationId: legacy.id,
-			expiresAt: legacy.expiresAt,
-			estimatedCredits: legacy.credits,
-		};
-	}
-	const plan = reservationPreflight?.plan;
 	if (!plan) {
 		done("billing_not_configured");
 		return { allowed: false, code: "billing_not_configured", entitlement };
