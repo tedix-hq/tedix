@@ -83,7 +83,8 @@ does not deploy the complete product.
 
 For interactive OS provisioning, declare `OS_URL`, `SESSION_BROKER_URL`,
 `DESCOPE_BASE_URL`, and `DESCOPE_PROJECT_ID` in the manifest's OS worker `vars`
-and in one `apps/session-broker/wrangler.jsonc` worker. The broker and Descope
+and in the `vars` of one worker whose `sourceConfig` is
+`apps/session-broker/cloudflare.config.ts`. The broker and Descope
 origins must match and differ from the OS origin. URL values must be canonical
 HTTPS origins without ports, credentials, paths, queries, or fragments.
 The provisioning path supports one OS worker and one broker worker; several OS
