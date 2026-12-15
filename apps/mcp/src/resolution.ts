@@ -120,48 +120,61 @@ async function refreshResolutionEpoch(
 	startedAt: number,
 ): Promise<void> {
 	let r2HeadersMs: number | undefined;
+	// No request awaits this refresh, so it has no step budget. Its timer also
+	// counts time the isolate spends on a CPU-heavy surface build in the same
+	// request (15 Dec 2026). Past the budget, let the next request probe again
+	// and report the read as slow; a late result still updates its own entry.
+	let slow = false;
+	const slowTimer = setTimeout(() => {
+		slow = true;
+		entry.refreshAt = 0;
+		log.warn("App resolution epoch read is slow", {
+			event: "cache_read.slow",
+			step: "app_resolution_epoch_read",
+			thresholdMs: CACHE_TIER_BUDGET_MS,
+			r2HeadersMs,
+			resourceKey: cacheKey,
+		});
+	}, CACHE_TIER_BUDGET_MS);
 	try {
-		const epoch = await withStepBudget(
-			"app_resolution_epoch_read",
-			CACHE_TIER_BUDGET_MS,
-			(async () => {
-				const object = await bucket.get(appResolutionEpochR2Key(cacheKey));
-				r2HeadersMs = Date.now() - startedAt;
-				if (!object) return null;
-				const metadataEpoch = object.customMetadata?.epoch;
-				if (metadataEpoch) {
-					void object.body.cancel().catch(() => {});
-					return metadataEpoch;
-				}
+		const object = await bucket.get(appResolutionEpochR2Key(cacheKey));
+		r2HeadersMs = Date.now() - startedAt;
+		let epoch: string | null = null;
+		if (object) {
+			const metadataEpoch = object.customMetadata?.epoch;
+			if (metadataEpoch) {
+				void object.body.cancel().catch(() => {});
+				epoch = metadataEpoch;
+			} else {
 				const value = (await object.json()) as { epoch?: unknown };
 				if (typeof value?.epoch !== "string")
 					throw new Error("Invalid app resolution epoch");
-				return value.epoch;
-			})(),
-			cacheKey,
-			"warn",
-		);
+				epoch = value.epoch;
+			}
+		}
 		// Update only this read's entry. A purge or replacement detaches it,
 		// so a late R2 response cannot republish an obsolete epoch.
 		entry.epoch = epoch;
 		entry.expiresAt = startedAt + APP_RESOLUTION_EPOCH_TTL_MS;
-		if (Math.random() < 0.1) {
+		if (slow || Math.random() < 0.1) {
 			log.info("App resolution epoch read completed", {
 				event: "cache_read.completed",
 				step: "app_resolution_epoch_read",
 				durationMs: Date.now() - startedAt,
 				r2HeadersMs,
 				outcome: "ok",
+				reason: slow ? "slow" : undefined,
 			});
 		}
 	} catch (error) {
 		entry.refreshAt = 0;
-		if (error instanceof StepBudgetExceededError) return;
 		log.warn("App resolution epoch read failed", {
 			event: "resolution.epoch_read_failed",
 			outcome: "unavailable",
 			error: contentFreeMcpException(error),
 		});
+	} finally {
+		clearTimeout(slowTimer);
 	}
 }
 

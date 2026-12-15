@@ -315,7 +315,7 @@ export async function hydrateMcpRequestCatalog({
 	// Release warm full schemas before reading and decoding the compact index.
 	if (useDiscoveryIndex) releaseAggregateSchemaCaches();
 	const activation = useDiscoveryIndex
-		? await readAggregateActivationEpoch(env)
+		? await readAggregateActivationEpoch(env, ctx)
 		: undefined;
 	// Emit before loading graphs: an exceededMemory kill never reaches the
 	// aggregate summary. Counts identify the branch without recording programs.

@@ -13,9 +13,82 @@ function isValidAggregateActivationEpoch(value: string): boolean {
 	return Boolean(match && match[0] === value);
 }
 
+type ActivationEpoch = { value: string; cacheable: boolean };
+
+/**
+ * Isolates reuse a confirmed marker for five seconds from the start of its
+ * read and refresh it in the background halfway through. Every discovery
+ * request used to await its own R2 read; a slow one cost the request 2.5 s.
+ * A failed or slow read is never cached, so callers still fail closed.
+ */
+const AGGREGATE_ACTIVATION_EPOCH_TTL_MS = 5_000;
+interface ActivationEpochState {
+	value?: string;
+	expiresAt: number;
+	refreshAt: number;
+	generation: number;
+	pending?: Promise<ActivationEpoch>;
+}
+const activationEpochStates = new WeakMap<object, ActivationEpochState>();
+
+function activationEpochState(env: CloudflareEnv): ActivationEpochState | null {
+	const binding =
+		("AGGREGATE_CACHE" in env && env.AGGREGATE_CACHE) || env.AGGREGATE_EPOCH_KV;
+	if (!binding) return null;
+	let state = activationEpochStates.get(binding);
+	if (!state) {
+		state = { expiresAt: 0, refreshAt: 0, generation: 0 };
+		activationEpochStates.set(binding, state);
+	}
+	return state;
+}
+
+function loadActivationEpoch(
+	env: CloudflareEnv,
+	state: ActivationEpochState,
+): Promise<ActivationEpoch> {
+	if (state.pending) return state.pending;
+	const startedAt = Date.now();
+	const generation = state.generation;
+	const pending = readAggregateActivationEpochUncached(env)
+		.then((result) => {
+			if (result.cacheable && state.generation === generation) {
+				state.value = result.value;
+				state.expiresAt = startedAt + AGGREGATE_ACTIVATION_EPOCH_TTL_MS;
+				state.refreshAt = startedAt + AGGREGATE_ACTIVATION_EPOCH_TTL_MS / 2;
+			}
+			return result;
+		})
+		.finally(() => {
+			if (state.pending === pending) state.pending = undefined;
+		});
+	state.pending = pending;
+	return pending;
+}
+
 export async function readAggregateActivationEpoch(
 	env: CloudflareEnv,
-): Promise<{ value: string; cacheable: boolean }> {
+	ctx?: Pick<ExecutionContext, "waitUntil">,
+): Promise<ActivationEpoch> {
+	const state = activationEpochState(env);
+	if (!state) return readAggregateActivationEpochUncached(env);
+	const now = Date.now();
+	if (state.value !== undefined && now < state.expiresAt) {
+		if (ctx && now >= state.refreshAt && !state.pending) {
+			ctx.waitUntil(loadActivationEpoch(env, state).catch(() => {}));
+		}
+		return { value: state.value, cacheable: true };
+	}
+	const result = await loadActivationEpoch(env, state);
+	// Callers that joined a failed read must not share its fallback generation.
+	return result.cacheable
+		? result
+		: { value: `unavailable:${crypto.randomUUID()}`, cacheable: false };
+}
+
+async function readAggregateActivationEpochUncached(
+	env: CloudflareEnv,
+): Promise<ActivationEpoch> {
 	if (env.AGGREGATE_EPOCH_KV) {
 		try {
 			const value = await withStepBudget(
@@ -79,6 +152,25 @@ export async function readAggregateActivationEpoch(
 }
 
 export async function writeAggregateActivationEpoch(
+	env: CloudflareEnv,
+	activationEpoch: string,
+): Promise<void> {
+	try {
+		await writeAggregateActivationMarkers(env, activationEpoch);
+	} finally {
+		// Discard this isolate's marker and any read that started before the
+		// write, so the next reader here reads the new generation. Other isolates
+		// follow within the TTL.
+		const state = activationEpochState(env);
+		if (state) {
+			state.generation += 1;
+			state.value = undefined;
+			state.pending = undefined;
+		}
+	}
+}
+
+async function writeAggregateActivationMarkers(
 	env: CloudflareEnv,
 	activationEpoch: string,
 ): Promise<void> {

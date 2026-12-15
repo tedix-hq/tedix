@@ -235,7 +235,7 @@ async function aggregateAndPrefixToolsCached(
 	// Worker versions do not change D1 tool contracts. Reuse durable snapshots
 	// across deploys; projection activation still fences changed tool schemas.
 	const activationState =
-		activation ?? (await readAggregateActivationEpoch(env));
+		activation ?? (await readAggregateActivationEpoch(env, ctx));
 	const activationEpoch = activationState.value;
 	if (capturePolicyMountPath && activationState.cacheable)
 		throw new Error("Policy mount provenance requires a fresh traversal");
