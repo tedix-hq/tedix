@@ -689,7 +689,7 @@ For example, print the link to a Work Item in the `acme` organization:
 tedix open work 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d --organization acme --print
 ```
 
-### Message or stop a running agent
+### Message, pause, resume, or stop a running agent
 
 When an agent is working on a Work Item, its owner or steward can send it a
 follow-up or stop it from the terminal, as on the Work page in Tedix OS:
@@ -706,6 +706,20 @@ records the run as cancelled; `--reason` is saved as a comment on the Work
 Item. Anyone else gets a plain refusal, and so does a run that has already
 ended, apart from an answer to the question it left open. Add `--json` to
 print the stored message.
+
+To put work on hold, run `tedix work pause`. The Work Item's owner or
+steward, or the agent doing the work, can pause the run. A pause keeps the
+agent's checkout (its local copy of the files) and session.
+
+```bash
+tedix work pause <id> [--reason <why>] [--expected-work-item-version <n>]
+tedix work resume <id>
+```
+
+Use `--reason` to record why you paused. Use `--expected-work-item-version`
+to pause only if the Work Item is still at the version you specify.
+Run `tedix work resume` from the same agent session to continue. Tedix
+refuses to resume if the Work Item changed after the pause.
 
 ## Set an organization logo
 
