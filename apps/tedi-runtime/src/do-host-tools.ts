@@ -1,6 +1,8 @@
 import { AgentTediDOCognitionMethods } from "./do-host-cognition";
 import { type ActiveTurnBinding } from "./runtime-state";
 import { runtimeRepository } from "./runtime-repository";
+import { runtimeRepositoryCommits } from "./runtime-repository-commits";
+import { runtimeRepositoryArtifacts } from "./runtime-repository-artifacts";
 import { runtimeToolAuthority } from "./runtime-tool-authority";
 import { runtimeWorkstation } from "./runtime-workstation";
 import type { FiberInspection } from "agents";
@@ -308,26 +310,30 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		prefix?: string;
 		limit?: number;
 	}): Promise<unknown> {
-		return runtimeRepository.listArtifactFilesTool.call(
+		return runtimeRepositoryArtifacts.listArtifactFilesTool.call(
 			this.repositoryHost(),
 			input,
 		);
 	}
 
 	protected async readArtifactFileTool(
-		input: Parameters<typeof runtimeRepository.readArtifactFileTool>[0],
+		input: Parameters<
+			typeof runtimeRepositoryArtifacts.readArtifactFileTool
+		>[0],
 	) {
-		return runtimeRepository.readArtifactFileTool.call(
+		return runtimeRepositoryArtifacts.readArtifactFileTool.call(
 			this.repositoryHost(),
 			input,
 		);
 	}
 
 	protected async writeArtifactFileTool(
-		input: Parameters<typeof runtimeRepository.writeArtifactFileTool>[0],
+		input: Parameters<
+			typeof runtimeRepositoryArtifacts.writeArtifactFileTool
+		>[0],
 		runId: string | null | undefined,
 	) {
-		return runtimeRepository.writeArtifactFileTool.call(
+		return runtimeRepositoryArtifacts.writeArtifactFileTool.call(
 			this.repositoryHost(),
 			input,
 			runId,
@@ -335,11 +341,13 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	}
 
 	protected async workspaceSnapshotTool(
-		input: Parameters<typeof runtimeRepository.workspaceSnapshotTool>[0],
+		input: Parameters<
+			typeof runtimeRepositoryArtifacts.workspaceSnapshotTool
+		>[0],
 		computer: ScopedComputerWorkspace,
 		runId: string | null | undefined,
 	) {
-		return runtimeRepository.workspaceSnapshotTool.call(
+		return runtimeRepositoryArtifacts.workspaceSnapshotTool.call(
 			this.repositoryHost(),
 			input,
 			computer,
@@ -351,7 +359,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		computer: ScopedComputerWorkspace,
 		runId: string | null | undefined,
 	): ToolSet {
-		return runtimeRepository.artifactRepoAiTools.call(
+		return runtimeRepositoryArtifacts.artifactRepoAiTools.call(
 			this.repositoryHost(),
 			computer,
 			runId,
@@ -359,10 +367,10 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	}
 
 	protected async recordArtifactTool(
-		input: Parameters<typeof runtimeRepository.recordArtifactTool>[0],
+		input: Parameters<typeof runtimeRepositoryArtifacts.recordArtifactTool>[0],
 		turnCtx: ActiveTurnBinding | null,
 	) {
-		return runtimeRepository.recordArtifactTool.call(
+		return runtimeRepositoryArtifacts.recordArtifactTool.call(
 			this.repositoryHost(),
 			input,
 			turnCtx,
@@ -403,10 +411,12 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	}
 
 	protected async repoCommitProposeTool(
-		input: Parameters<typeof runtimeRepository.repoCommitProposeTool>[0],
-		computer: Parameters<typeof runtimeRepository.repoCommitProposeTool>[1],
+		input: Parameters<typeof runtimeRepositoryCommits.repoCommitProposeTool>[0],
+		computer: Parameters<
+			typeof runtimeRepositoryCommits.repoCommitProposeTool
+		>[1],
 	) {
-		return runtimeRepository.repoCommitProposeTool.call(
+		return runtimeRepositoryCommits.repoCommitProposeTool.call(
 			this.repositoryHost(),
 			input,
 			computer,
@@ -414,13 +424,13 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	}
 
 	protected async drainPendingRepoCommits(): Promise<void> {
-		return runtimeRepository.drainPendingRepoCommits.call(
+		return runtimeRepositoryCommits.drainPendingRepoCommits.call(
 			this.repositoryHost(),
 		);
 	}
 
 	protected async recordRepoCommitDrainedEvent(row: RepoCommitRow) {
-		return runtimeRepository.recordRepoCommitDrainedEvent.call(
+		return runtimeRepositoryCommits.recordRepoCommitDrainedEvent.call(
 			this.repositoryHost(),
 			row,
 		);
@@ -430,7 +440,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		approvalRequestId?: string;
 		executionLedgerId?: string;
 	}): Promise<unknown> {
-		return runtimeRepository.repoCommitDrainTool.call(
+		return runtimeRepositoryCommits.repoCommitDrainTool.call(
 			this.repositoryHost(),
 			input,
 		);
@@ -440,7 +450,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		approvalRequestId?: string;
 		executionLedgerId?: string;
 	}): Promise<unknown> {
-		return runtimeRepository.repoCommitStatusTool.call(
+		return runtimeRepositoryCommits.repoCommitStatusTool.call(
 			this.repositoryHost(),
 			input,
 		);

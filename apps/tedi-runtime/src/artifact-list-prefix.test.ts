@@ -28,7 +28,8 @@ mock.module("./artifacts-git", () => ({
 		return { repoFound: true, cloneOk: true, files };
 	},
 }));
-const { runtimeRepository } = await import("./runtime-repository");
+const { runtimeRepositoryArtifacts } =
+	await import("./runtime-repository-artifacts");
 
 const calls: R2ListOptions[] = [];
 const tools = createDeliverableArtifactTools({
@@ -71,7 +72,9 @@ for (const prefix of [
 	const expected = { ok: false, error: "prefix must be a safe object path" };
 	assert.deepEqual(await execute(schema.parse({ prefix }), options), expected);
 	assert.deepEqual(
-		await runtimeRepository.listArtifactFilesTool.call(host, { prefix }),
+		await runtimeRepositoryArtifacts.listArtifactFilesTool.call(host, {
+			prefix,
+		}),
 		expected,
 	);
 }
@@ -91,10 +94,13 @@ for (const [prefix, normalized] of [
 		prefix: `tedi-example/artifacts/${normalized}`,
 		limit: 3,
 	});
-	const result = (await runtimeRepository.listArtifactFilesTool.call(host, {
-		prefix,
-		limit: 3,
-	})) as { prefix: string; files: string[] };
+	const result = (await runtimeRepositoryArtifacts.listArtifactFilesTool.call(
+		host,
+		{
+			prefix,
+			limit: 3,
+		},
+	)) as { prefix: string; files: string[] };
 	assert.equal(result.prefix, normalized);
 	assert.deepEqual(
 		result.files,
