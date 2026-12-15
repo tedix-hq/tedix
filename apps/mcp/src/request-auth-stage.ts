@@ -34,6 +34,7 @@ import {
 	recordExternalAgentValidation,
 } from "./external-agent-validation";
 import { recordMcpAccessDenial } from "./mcp/security-decision";
+import { isReadOnlyToolCall } from "./read-only-tool-call";
 import type { ResolvedApp } from "./resolution";
 import { resolveAppFromHostname } from "./resolution";
 import type { HostnameInfo } from "./hostname";
@@ -547,6 +548,8 @@ export async function authenticateRequest(
 							multiOrganization: config?.multiOrgConsent === true,
 							targetOrganization:
 								request.headers.get("X-Tedix-Organization") ?? undefined,
+							isReadOnlyCall: () =>
+								isReadOnlyToolCall(request, earlyResolvedApp),
 						},
 					);
 					markAuth("grant");

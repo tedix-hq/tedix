@@ -32,7 +32,31 @@ type HumanMcpSelectionConfig = {
 	multiOrganization?: boolean;
 	/** Explicit organization routing target; loads that membership only. */
 	targetOrganization?: string;
+	/**
+	 * Resolves true only for a call to a tool known to be read-only. It lets a
+	 * provider timeout fall back to a recent allow for the same grant; a write
+	 * keeps failing closed.
+	 */
+	isReadOnlyCall?: () => Promise<boolean>;
 };
+
+/** How long an earlier allow may stand in for a timed-out check of a read. */
+const GRANT_FALLBACK_MAX_AGE_MS = 5 * 60_000;
+const GRANT_FALLBACK_MAX_ENTRIES = 200;
+const lastAllowedSelections = new Map<
+	string,
+	{ at: number; selection: MultiOrgMcpSelection }
+>();
+
+function rememberAllowedSelection(
+	key: string,
+	selection: MultiOrgMcpSelection,
+): void {
+	lastAllowedSelections.delete(key);
+	lastAllowedSelections.set(key, { at: Date.now(), selection });
+	while (lastAllowedSelections.size > GRANT_FALLBACK_MAX_ENTRIES)
+		lastAllowedSelections.delete(lastAllowedSelections.keys().next().value!);
+}
 
 /**
  * Accept only a human token for this one resource, then resolve its signed
@@ -229,6 +253,7 @@ export async function resolveHumanMcpSelection(
 			? { targetOrganization: config.targetOrganization }
 			: {}),
 	};
+	const grantKey = JSON.stringify([config.audience, input]);
 	const started = Date.now();
 	const deadline = started + HUMAN_MCP_GRANT_BUDGET_MS;
 	let attempts = 0;
@@ -290,6 +315,23 @@ export async function resolveHumanMcpSelection(
 		};
 	if (!decision.allowed) {
 		const { reason } = decision;
+		if (reason === "provider_timeout" && config.isReadOnlyCall) {
+			const recent = lastAllowedSelections.get(grantKey);
+			if (
+				recent &&
+				Date.now() - recent.at <= GRANT_FALLBACK_MAX_AGE_MS &&
+				(await config.isReadOnlyCall())
+			) {
+				recordHumanMcpGrantCheck(env, {
+					clientId: input.clientId,
+					durationMs: Date.now() - started,
+					attempts,
+					outcome: "allowed",
+					failureKind: "provider_timeout_cached_allow",
+				});
+				return { ok: true, selection: recent.selection };
+			}
+		}
 		if (
 			reason === "provider_unavailable" ||
 			reason === "provider_timeout" ||
@@ -323,13 +365,12 @@ export async function resolveHumanMcpSelection(
 		effectiveScopes.some((scope) => !scopes.includes(scope))
 	)
 		return invalid("scope_missing");
-	return {
-		ok: true,
-		selection: {
-			consentRevision,
-			organizations: decision.organizations,
-			effectiveScopes,
-			allowedTools: decision.allowedTools ?? null,
-		},
+	const selection: MultiOrgMcpSelection = {
+		consentRevision,
+		organizations: decision.organizations,
+		effectiveScopes,
+		allowedTools: decision.allowedTools ?? null,
 	};
+	rememberAllowedSelection(grantKey, selection);
+	return { ok: true, selection };
 }

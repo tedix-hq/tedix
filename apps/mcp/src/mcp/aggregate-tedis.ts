@@ -29,6 +29,34 @@ const TURN_TOOLS = FULL_TEDI_TOOLS.filter(
 
 export type { AggregateTediEntry } from "./aggregate-tedis-shared";
 
+let readOnlyTediSpecNames: Set<string> | undefined;
+
+/**
+ * Whether a `<namespace>__<tool>` name is an aggregate tedi tool whose every
+ * catalog spec of that name is declared read-only. Anything unknown is not.
+ */
+export function isReadOnlyTediToolId(toolId: string): boolean {
+	if (!readOnlyTediSpecNames) {
+		const specs = [
+			...FULL_TEDI_TOOLS,
+			...COLLABORATION_TOOLS,
+			...SKILL_WORKFLOW_TOOLS,
+		];
+		const writers = new Set(
+			specs
+				.filter((spec) => spec.annotations?.readOnlyHint !== true)
+				.map((spec) => spec.name),
+		);
+		readOnlyTediSpecNames = new Set(
+			specs.map((spec) => spec.name).filter((name) => !writers.has(name)),
+		);
+	}
+	const separator = toolId.indexOf("__");
+	return (
+		separator > 0 && readOnlyTediSpecNames.has(toolId.slice(separator + 2))
+	);
+}
+
 export function buildTediCodeInvocation(
 	remoteName: string,
 	params: Record<string, unknown>,

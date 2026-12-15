@@ -502,6 +502,72 @@ it.each([
 	},
 );
 
+it("answers a timed-out grant check for a read from a recent allow, never for a write", async () => {
+	const grant =
+		await vi.importActual<typeof import("./human-mcp-grant")>(
+			"./human-mcp-grant",
+		);
+	const audience = "https://connect.mcp.tedix.dev/mcp";
+	const payload = {
+		sub: "fixture-cache-user",
+		iss: "https://auth.example.test",
+		exp: 2000000000,
+		aud: audience,
+		token_type: "access_token",
+		azp: "fixture-client",
+		dci: "fixture-consent",
+		scope: "mcp:apps.read",
+	};
+	const organizations = [
+		{
+			organizationId: "fixture-org",
+			descopeTenantId: "fixture-tenant",
+			gatewaySlug: "fixture",
+		},
+	];
+	let answer: object = {
+		allowed: true,
+		consentRevision: "fixture-revision",
+		organizations,
+		effectiveScopes: ["mcp:apps.read"],
+	};
+	const fetch = vi.fn(async () => Response.json({ json: answer }));
+	const env = createEnv({ API_SERVICE: { fetch } });
+	const resolve = (isReadOnlyCall: () => Promise<boolean>) =>
+		grant.resolveHumanMcpSelection(payload, env, {
+			audience,
+			mcpServerId: "fixture-resource",
+			multiOrganization: true,
+			isReadOnlyCall,
+		});
+	expect((await resolve(async () => true)).ok).toBe(true);
+
+	answer = { allowed: false, reason: "provider_timeout", organizations: [] };
+	const read = await resolve(async () => true);
+	expect(read).toMatchObject({
+		ok: true,
+		selection: { consentRevision: "fixture-revision", organizations },
+	});
+
+	const write = await resolve(async () => false);
+	if (write.ok) throw new Error("A write used a cached grant");
+	const response = grant.humanMcpGrantFailureResponse(
+		write,
+		new URL(audience).hostname,
+	);
+	expect(response.status).toBe(503);
+	expect(response.headers.get("Retry-After")).toBe("5");
+
+	const now = Date.now();
+	const clock = vi.spyOn(Date, "now").mockReturnValue(now + 6 * 60_000);
+	try {
+		const stale = await resolve(async () => true);
+		expect(stale).toMatchObject({ ok: false, reason: "provider_timeout" });
+	} finally {
+		clock.mockRestore();
+	}
+});
+
 describe("human MCP consent scope ceiling", () => {
 	it("denies an admin tool when the refreshed token exceeds the stored consent", async () => {
 		resolveGateway.mockResolvedValue({

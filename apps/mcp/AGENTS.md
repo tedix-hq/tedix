@@ -161,6 +161,11 @@ Explicit fresh-authority checks and federated workload validation bypass this
 cache. Policy or membership changes can take up to ten seconds to reach ordinary
 gateway reads; execution-time authorization and audit writes remain separate.
 
+The human grant check (`src/human-mcp-grant.ts`) keeps the last allowed decision
+per grant, 200 entries. Only a `provider_timeout` on a `tools/call` of a tool known
+to be read-only (`src/read-only-tool-call.ts`) may use it, and only for five
+minutes; writes and every other failure still return 503/403.
+
 ## Sensitive-data latch
 
 `src/mcp/sensitive-data-latch.ts` records a sensitive read on the calling
