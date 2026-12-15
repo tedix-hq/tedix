@@ -110,6 +110,7 @@ export function WorkRowReviewCard({
 					</Text>
 					{spec.rows.map((row, index) => {
 						const answer = answers[row.row];
+						const confirmed = answer?.verdict === "confirmed";
 						const corrected = answer?.verdict === "corrected";
 						return (
 							<Surface
@@ -125,14 +126,13 @@ export function WorkRowReviewCard({
 								<Text tone="secondary">{row.proposal}</Text>
 								<div className="flex items-center gap-2">
 									<Button
-										variant={
-											answer?.verdict === "confirmed" ? "default" : "outline"
-										}
+										variant={confirmed ? "default" : "outline"}
 										size="sm"
+										aria-pressed={confirmed}
 										onClick={() =>
 											set(
 												row.row,
-												answer?.verdict === "confirmed"
+												confirmed
 													? null
 													: { verdict: "confirmed", correction: "" },
 											)
@@ -143,6 +143,7 @@ export function WorkRowReviewCard({
 									<Button
 										variant={corrected ? "default" : "outline"}
 										size="sm"
+										aria-pressed={corrected}
 										onClick={() =>
 											set(
 												row.row,
@@ -157,6 +158,9 @@ export function WorkRowReviewCard({
 								</div>
 								{corrected && (
 									<Input
+										aria-label={decisionText(
+											`Correction for ${index + 1}. ${row.label}`,
+										)}
 										value={answer.correction}
 										placeholder={decisionText("Type the correction")}
 										onChange={(event) =>

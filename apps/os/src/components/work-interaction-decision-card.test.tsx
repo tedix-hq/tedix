@@ -184,6 +184,64 @@ it("opens the original lane ask instead of offering a misleading Yes", async () 
 	expect(host.textContent).not.toContain("Grants access and resumes testing.");
 });
 
+it("exposes row review toggle state and distinguishes correction inputs for repeated labels", async () => {
+	client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	const rowReviewPreview = {
+		...preview,
+		latestDraft: null,
+		request: {
+			...preview.request,
+			metadata: {
+				schema: "tedix.row-review.v1",
+				rowReview: {
+					sheet: { outputId: preview.request.id, title: "Orders", revision: 1 },
+					columns: { status: "Status", correction: "Correction" },
+					rows: [
+						{ row: 3, label: "Supplier", proposal: "Tuesday" },
+						{ row: 8, label: "Supplier", proposal: "Friday" },
+					],
+				},
+			},
+		},
+	};
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<WorkInteractionDecisionCard
+					requestId={preview.request.id}
+					preview={rowReviewPreview}
+				/>
+			</QueryClientProvider>,
+		),
+	);
+
+	const buttons = host.querySelectorAll<HTMLButtonElement>(
+		"[data-row-review-row] button",
+	);
+	const pressed = () =>
+		Array.from(buttons, (button) => button.getAttribute("aria-pressed"));
+	expect(pressed()).toEqual(["false", "false", "false", "false"]);
+	await act(async () => buttons[0]!.click());
+	expect(pressed()).toEqual(["true", "false", "false", "false"]);
+	await act(async () => {
+		buttons[1]!.click();
+		buttons[3]!.click();
+	});
+	expect(pressed()).toEqual(["false", "true", "false", "true"]);
+	expect(
+		[...host.querySelectorAll("[data-row-review-row] input")].map((input) =>
+			input.getAttribute("aria-label"),
+		),
+	).toEqual(["Correction for 1. Supplier", "Correction for 2. Supplier"]);
+	await act(async () => buttons[1]!.click());
+	expect(pressed()).toEqual(["false", "false", "false", "true"]);
+});
+
 it("retains the last successful detail and typed answer when a refresh fails, then recovers", async () => {
 	client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
