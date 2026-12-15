@@ -40,6 +40,7 @@ import { admitCodeRun } from "./billing/credit-consumption";
 import {
 	grantMemberCreditTopUp,
 	listCreditNotices,
+	listActiveTopUpPacks,
 	listCreditSubjectUsage,
 	listMemberCreditTopUps,
 	resetCreditSubjectUsage,
@@ -556,6 +557,18 @@ describe("organization credit pool", () => {
 		]);
 	});
 
+	it("sells only the newest active version of a top-up pack", async () => {
+		const { db, sqlite, now } = setup();
+		sqlite.exec(`INSERT INTO billing_top_up_pack_versions (
+			id, pack_key, version, status, name, currency, price_micros, credits,
+			valid_months, stripe_environment, stripe_lookup_key, effective_at, created_at
+		) SELECT 'pack-' || v, 'credits-1000', v, 'active', 'Pack', 'eur', 1, 1000,
+			12, 'live', 'price-' || v, '${now}', '${now}' FROM (SELECT 1 v UNION SELECT 2)`);
+		const live = { stripeEnvironment: "live", now } as const;
+		const packs = await listActiveTopUpPacks(db, live);
+		expect(packs.map((pack) => pack.stripeLookupKey)).toEqual(["price-2"]);
+	});
+
 	describe("Workers AI calls without a governed rate", () => {
 		const WORKERS_AI_SCOPE = '["workers-ai","account-1"]';
 		function autoExecution(allowedModels: string[]) {
@@ -592,21 +605,16 @@ describe("organization credit pool", () => {
 				[now, UNPRICED_WORKERS_AI_HOLD_CREDITS],
 				[effectiveFrom, 20],
 			] as const) {
-				const decision = await reserve(db, at, {
+				const hold = await reserve(db, at, {
 					now: at,
 					provider: "workers-ai",
 					model,
 					deploymentScope: WORKERS_AI_SCOPE,
 				});
-				expect(decision).toMatchObject({
-					allowed: true,
-					reservation: { credits },
-				});
+				expect(hold).toMatchObject({ allowed: true, reservation: { credits } });
 			}
-			const unpriced = await reserve(db, "unpriced", {
-				model: "unknown-model",
-			});
-			expect(unpriced).toMatchObject({
+			const unknown = { model: "unknown-model" };
+			expect(await reserve(db, "unpriced", unknown)).toMatchObject({
 				allowed: false,
 				code: "pricing_unavailable",
 			});
@@ -643,15 +651,10 @@ describe("organization credit pool", () => {
 describe("billing admission and settlement", () => {
 	it("scopes Stripe customers by environment and refuses rebinding", async () => {
 		const { db, now } = setup();
-		const live = await getBillingEntitlementByStripeCustomerId(
-			db,
-			"cus_1",
-			"live",
-		);
-		expect(live?.account.organizationId).toBe("org-1");
-		expect(
-			await getBillingEntitlementByStripeCustomerId(db, "cus_1", "test"),
-		).toBeNull();
+		const byCustomer = (environment: "live" | "test") =>
+			getBillingEntitlementByStripeCustomerId(db, "cus_1", environment);
+		expect((await byCustomer("live"))?.account.organizationId).toBe("org-1");
+		expect(await byCustomer("test")).toBeNull();
 		const link = (stripeCustomerId: string) =>
 			linkBillingAccountStripeCustomerIfUnbound(db, {
 				organizationId: "org-1",
@@ -759,7 +762,7 @@ describe("billing admission and settlement", () => {
 		const oldEvent = {
 			eventId: "evt-old",
 			eventType: "invoice.paid",
-			entityKey: "sub-1",
+			entityKey: "invoice:in_1",
 			eventCreatedAt: 100,
 			now,
 			leaseExpiresAt,
@@ -789,6 +792,7 @@ describe("billing admission and settlement", () => {
 			...oldEvent,
 			eventId: "evt-new",
 			eventType: "customer.subscription.deleted",
+			entityKey: "sub:sub_1",
 			eventCreatedAt: 200,
 		});
 		const projection = {
@@ -805,7 +809,8 @@ describe("billing admission and settlement", () => {
 		expect(await applyStripeBillingWebhook(db, newer.event, projection)).toBe(
 			"applied",
 		);
-		expect(await hasNewerProcessedStripeWebhookEvent(db, oldEvent)).toBe(true);
+		const sameSub = { ...oldEvent, entityKey: "sub:sub_1" };
+		expect(await hasNewerProcessedStripeWebhookEvent(db, sameSub)).toBe(true);
 		const features = sqlite.prepare(
 			"SELECT features, updated_at FROM organizations WHERE id='org-1'",
 		);
@@ -998,12 +1003,9 @@ describe("billing reservation query budgets", () => {
 		const { db, sqlite, now } = setup((sql) => {
 			query = sql;
 		});
-		for (let index = 0; index < 503; index++) {
+		for (let index = 0; index < 503; index++)
 			insertReservation(sqlite, `expired-${index}`);
-		}
-		sqlite
-			.prepare("UPDATE billing_usage_reservations SET expires_at=?")
-			.run(now);
+		sqlite.exec(`UPDATE billing_usage_reservations SET expires_at='${now}'`);
 		insertReservation(sqlite, "live");
 		insertReservation(sqlite, "settled", 0, "settled");
 		expect(await expireBillingReservations(db, now)).toBe(500);
@@ -1014,13 +1016,10 @@ describe("billing reservation query budgets", () => {
 		expect(plan).not.toContain("SCAN billing_usage_reservations");
 		expect(await expireBillingReservations(db, now)).toBe(3);
 		expect(await expireBillingReservations(db, now)).toBe(0);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT id, status FROM billing_usage_reservations WHERE status!='expired' ORDER BY id",
-				)
-				.all(),
-		).toEqual([
+		const remaining = sqlite.prepare(
+			"SELECT id, status FROM billing_usage_reservations WHERE status!='expired' ORDER BY id",
+		);
+		expect(remaining.all()).toEqual([
 			{ id: "live", status: "reserved" },
 			{ id: "settled", status: "settled" },
 		]);
