@@ -74,6 +74,7 @@ export const ShipPlanLagSchema = z.object({
 
 const ShipPlanSchema = z.object({
 	head: FullSha,
+	measuredAt: z.string().optional(),
 	lags: z.array(ShipPlanLagSchema),
 });
 
@@ -125,6 +126,54 @@ async function readZipEntryText(
 	}
 }
 
+/**
+ * The ship-plan a Ship run uploaded: undefined when it has none (yet), null
+ * when its artifact cannot be read.
+ */
+async function readRunPlan(
+	shipRepo: string,
+	runId: number,
+	api: (path: string) => Promise<unknown>,
+	readApiBytes: (path: string) => Promise<Uint8Array>,
+): Promise<z.infer<typeof ShipPlanSchema> | null | undefined> {
+	let artifacts: z.infer<typeof ShipPlanArtifactSchema>[];
+	try {
+		artifacts = z
+			.object({ artifacts: z.array(ShipPlanArtifactSchema) })
+			.parse(
+				await api(
+					`repos/${shipRepo}/actions/runs/${runId}/artifacts?name=ship-plan&per_page=10`,
+				),
+			).artifacts;
+	} catch {
+		return undefined;
+	}
+	const artifact = artifacts.find(
+		(item) =>
+			item.name === "ship-plan" &&
+			!item.expired &&
+			item.size_in_bytes > 0 &&
+			item.size_in_bytes <= SHIP_PLAN_MAX_BYTES,
+	);
+	if (!artifact) return undefined;
+	let rawPlan: string | undefined;
+	try {
+		const bytes = await readApiBytes(
+			`repos/${shipRepo}/actions/artifacts/${artifact.id}/zip`,
+		);
+		rawPlan = await readZipEntryText(bytes, "lag.json");
+	} catch {
+		rawPlan = undefined;
+	}
+	if (!rawPlan) return null;
+	try {
+		const parsed = ShipPlanSchema.safeParse(JSON.parse(rawPlan));
+		return parsed.success ? parsed.data : null;
+	} catch {
+		return null;
+	}
+}
+
 export async function readCertifiedShipPlan(
 	repo: string,
 	shipRepo: string,
@@ -167,45 +216,10 @@ export async function readCertifiedShipPlan(
 			run.head_branch !== "main"
 		)
 			continue;
-		let artifacts: z.infer<typeof ShipPlanArtifactSchema>[];
-		try {
-			artifacts = z
-				.object({ artifacts: z.array(ShipPlanArtifactSchema) })
-				.parse(
-					await api(
-						`repos/${shipRepo}/actions/runs/${run.id}/artifacts?name=ship-plan&per_page=10`,
-					),
-				).artifacts;
-		} catch {
-			continue;
-		}
-		const artifact = artifacts.find(
-			(item) =>
-				item.name === "ship-plan" &&
-				!item.expired &&
-				item.size_in_bytes > 0 &&
-				item.size_in_bytes <= SHIP_PLAN_MAX_BYTES,
-		);
-		if (!artifact) continue;
+		const plan = await readRunPlan(shipRepo, run.id, api, readApiBytes);
+		if (plan === undefined) continue;
 		inspectedPlans++;
-		let rawPlan: string | undefined;
-		try {
-			const bytes = await readApiBytes(
-				`repos/${shipRepo}/actions/artifacts/${artifact.id}/zip`,
-			);
-			rawPlan = await readZipEntryText(bytes, "lag.json");
-		} catch {
-			rawPlan = undefined;
-		}
-		if (!rawPlan) continue;
-		let parsed: ReturnType<typeof ShipPlanSchema.safeParse>;
-		try {
-			parsed = ShipPlanSchema.safeParse(JSON.parse(rawPlan));
-		} catch {
-			continue;
-		}
-		if (!parsed.success) continue;
-		const plan = parsed.data;
+		if (!plan) continue;
 		if (
 			!(await gitSucceeds(repo, ["cat-file", "-e", `${plan.head}^{commit}`])) ||
 			!(await gitSucceeds(repo, [
@@ -245,21 +259,180 @@ export async function readCertifiedShipPlan(
 	};
 }
 
-/** The plan measures what Ship saw at its recorded head and deployed baselines. */
-export function formatShipOwed(
-	plan: z.infer<typeof ShipPlanSchema>,
+const ShipSurfacesSchema = z.object({
+	bootstrap: z
+		.object({
+			publicBootstrapCommit: z.string().optional(),
+			privateShas: z.array(z.string()).optional(),
+			rewrittenShas: z.record(z.string(), z.string()).optional(),
+		})
+		.optional(),
+	surfaces: z.record(
+		z.string(),
+		z.object({
+			paths: z.array(z.string()),
+			health: z.string().optional(),
+			shaField: z.string().optional(),
+		}),
+	),
+});
+type ShipSurfaces = z.infer<typeof ShipSurfacesSchema>;
+
+/** Ship's surface list on the ship repository's main: health URLs and input paths. */
+export async function readShipSurfaces(
+	shipRepo: string,
+	api: (path: string) => Promise<unknown>,
+): Promise<ShipSurfaces> {
+	const file = z
+		.object({ content: z.string(), encoding: z.literal("base64") })
+		.parse(
+			await api(
+				`repos/${shipRepo}/contents/configuration/surfaces.json?ref=main`,
+			),
+		);
+	return ShipSurfacesSchema.parse(
+		JSON.parse(Buffer.from(file.content, "base64").toString("utf8")),
+	);
+}
+
+/** The plan of the newest Ship run on main that uploaded one, finished or not. */
+export async function readLatestShipPlan(
+	shipRepo: string,
+	api: (path: string) => Promise<unknown>,
+	readApiBytes: (path: string) => Promise<Uint8Array>,
+): Promise<
+	| {
+			plan: z.infer<typeof ShipPlanSchema>;
+			runUrl: string;
+			status: string;
+	  }
+	| undefined
+> {
+	const workflowId = await shipWorkflowId(shipRepo, api);
+	if (workflowId === undefined) return undefined;
+	const { workflow_runs: runs } = z
+		.object({ workflow_runs: z.array(ShipRunSchema) })
+		.parse(
+			await api(
+				`repos/${shipRepo}/actions/workflows/${workflowId}/runs?branch=main&per_page=5`,
+			),
+		);
+	for (const run of runs) {
+		const plan = await readRunPlan(shipRepo, run.id, api, readApiBytes);
+		if (plan)
+			return {
+				plan,
+				runUrl: `https://github.com/${shipRepo}/actions/runs/${run.id}`,
+				status: run.conclusion ?? run.status,
+			};
+	}
+	return undefined;
+}
+
+/** Maps a private or rewritten deployed commit to its public product commit, as Ship does. */
+export function publicDeployedSha(
+	sha: string,
+	bootstrap: ShipSurfaces["bootstrap"],
+): string {
+	const rewritten = bootstrap?.rewrittenShas?.[sha];
+	if (rewritten) return rewritten;
+	return bootstrap?.publicBootstrapCommit &&
+		bootstrap.privateShas?.includes(sha)
+		? bootstrap.publicBootstrapCommit
+		: sha;
+}
+
+const surfaceGlob = (glob: string) =>
+	new RegExp(
+		`^${glob
+			.replace(/[.+^${}()|[\]\\]/g, "\\$&")
+			.replace(/\*\*\//g, "\0")
+			.replace(/\*\*/g, "\u0001")
+			.replace(/\*/g, "[^/]*")
+			.replace(/\?/g, "[^/]")
+			.replace(/\0/g, "(?:.*/)?")
+			.replace(/\u0001/g, ".*")}$`,
+	);
+
+/** Ship's path rule: some include glob matches and no `!` glob does. */
+export function surfacePathMatcher(globs: string[]): (path: string) => boolean {
+	const includes = globs
+		.filter((glob) => !glob.startsWith("!"))
+		.map(surfaceGlob);
+	const excludes = globs
+		.filter((glob) => glob.startsWith("!"))
+		.map((glob) => surfaceGlob(glob.slice(1)));
+	return (path) =>
+		includes.some((glob) => glob.test(path)) &&
+		!excludes.some((glob) => glob.test(path));
+}
+
+/** The git log arguments whose output parseCommitFiles reads. */
+export const COMMIT_FILES_LOG_ARGS = [
+	"log",
+	"-z",
+	"--name-only",
+	"--diff-merges=first-parent",
+	"--no-renames",
+	"--format=%x01%H",
+];
+
+export function parseCommitFiles(
+	stdout: string,
+): Array<{ sha: string; files: string[] }> {
+	return stdout
+		.split("\x01")
+		.filter(Boolean)
+		.map((block) => {
+			const [sha = "", ...files] = block.split("\0");
+			return {
+				sha: sha.trim(),
+				files: files.map((file) => file.replace(/^\n/, "")).filter(Boolean),
+			};
+		});
+}
+
+/** Commits with no file list count as owed, never as shipped, as Ship counts them. */
+export function owedCommits(
+	commits: Array<{ sha: string; files: string[] }>,
+	paths: string[],
+): string[] {
+	const matches = surfacePathMatcher(paths);
+	return commits
+		.filter(({ files }) => files.length === 0 || files.some(matches))
+		.map(({ sha }) => sha);
+}
+
+export type LiveShipOwed = {
+	surface: string;
+	deployedSha?: string;
+	source?: string;
+	owed?: number;
+	note?: string;
+};
+
+export function formatLiveShipOwed(
 	main: string,
-	runUrl: string,
+	rows: LiveShipOwed[],
+	latest?: {
+		plan: { head: string; measuredAt?: string };
+		runUrl: string;
+		status: string;
+	},
 ): string {
 	return [
-		`Ship plan at ${plan.head} (machine main ${main})`,
-		...(plan.head === main
-			? []
-			: ["This plan predates machine main. Current owed counts are unknown."]),
-		...plan.lags.map(
-			({ surface, owed, unreadable }) =>
-				`${surface}: owed=${unreadable || !owed ? "unknown" : owed.length}`,
+		`Owed per surface for machine main ${main}: commits after each surface's deployed commit that touch its paths in Ship's surfaces.json. Ship's own plan may owe fewer, as it deploys only changed build inputs.`,
+		...rows.map(({ surface, deployedSha, source, owed, note }) =>
+			[
+				`${surface}: owed=${owed ?? "unknown"}`,
+				deployedSha
+					? ` (deployed ${deployedSha.slice(0, 10)}, from ${source})`
+					: "",
+				note ? ` ${note}` : "",
+			].join(""),
 		),
-		runUrl,
+		latest
+			? `Newest Ship plan: ${latest.status}, head ${latest.plan.head.slice(0, 10)}${latest.plan.measuredAt ? `, measured ${latest.plan.measuredAt}` : ""}, ${latest.runUrl}`
+			: "No readable Ship plan on recent Ship runs.",
 	].join("\n");
 }

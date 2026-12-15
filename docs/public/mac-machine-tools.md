@@ -46,8 +46,9 @@ organization. They let a tedi:
   (`read_health`);
 - compare the commit the api, mcp and os services report on `/health`
   with main (`read_deployed_commits`);
-- read how many changes Ship's latest readable successful plan says each
-  surface is owed (`read_ship_owed`);
+- count how many commits each Ship surface owes main, from the commit it
+  reports as deployed over that surface's paths, even while a Ship runs
+  (`read_ship_owed`);
 - see Tedix disk use by area, and run folders by state (running, deferred,
   settling, settled) with bytes (`read_storage`);
 - wake the Mac's runner to check one Work Item (`dispatch_work_item`).

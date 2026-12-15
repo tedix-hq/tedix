@@ -26,7 +26,7 @@ import {
 	createMachineToolsLoop,
 	type MachineToolClaimInput,
 } from "./machine-tools-loop";
-import { formatShipOwed } from "./ship-plan";
+import { owedCommits, parseCommitFiles } from "./ship-plan";
 import { RUNNERS_FILE } from "./supervise-runner-records";
 
 const roots: string[] = [];
@@ -380,23 +380,21 @@ test("machine storage reports by area and cleans eligible folders with write too
 	expect(existsSync(stale)).toBe(false);
 });
 
-test("Ship owed counts describe the plan even when raw commit lag differs", () => {
-	const current = "a".repeat(40);
-	const plan = {
-		head: "b".repeat(40),
-		lags: [
-			{ surface: "os", commitsBehind: 19, owed: [] },
-			{ surface: "api", owed: [{ sha: current }] },
-			{ surface: "mcp", unreadable: "No baseline", owed: [] },
-			{ surface: "tedi-runtime" },
-		],
-	};
-	const report = formatShipOwed(plan, current, "https://example.test/plan");
-	expect(report).toContain("Current owed counts are unknown.");
-	expect(report).toContain("os: owed=0");
-	expect(report).toContain("api: owed=1");
-	expect(report).toContain("mcp: owed=unknown");
-	expect(report).toContain("tedi-runtime: owed=unknown");
+test("Ship owed counts commits touching a surface's paths, as Ship's path rule does", () => {
+	const sha = (n: number) => String(n).repeat(40);
+	const log = [
+		`\x01${sha(1)}\0\napps/api/src/a.ts\0apps/api/src/a.test.ts\0`,
+		`\x01${sha(2)}\0\napps/api/src/b.test.ts\0docs/x.md\0`,
+		`\x01${sha(3)}\0\nbun.lock\0`,
+		`\x01${sha(4)}\0`,
+		`\x01${sha(5)}\0\napps/os/src/c.ts\0`,
+	].join("");
+	const owed = owedCommits(parseCommitFiles(log), [
+		"bun.lock",
+		"apps/api/**",
+		"!apps/api/**/*.test.ts",
+	]);
+	expect(owed).toEqual([sha(1), sha(3), sha(4)]);
 });
 
 test("runner state counts the window's runs and names each failure's reason", async () => {

@@ -456,12 +456,12 @@ export function machineTools(input: {
 			execute: ({ machine }) => call(machine, "read_health", {}),
 		}),
 		read_machine_deployed_commits: tool({
-			description: `Read the commit the api, mcp and os services report as deployed on their /health endpoints, compared with main as the machine sees it: on main, how many commits behind, or not on main. Use read_machine_ship_owed for what Ship planned to deploy. Read-only; needs no approval.${about}`,
+			description: `Read the commit the api, mcp and os services report as deployed on their /health endpoints, compared with main as the machine sees it: on main, how many commits behind, or not on main. Use read_machine_ship_owed for every Ship surface's owed commits. Read-only; needs no approval.${about}`,
 			inputSchema: z.strictObject({ machine }),
 			execute: ({ machine }) => call(machine, "read_deployed_commits", {}),
 		}),
 		read_machine_ship_owed: tool({
-			description: `Read Ship's owed deploy count per surface from its latest readable successful plan for this repository. Check the plan head and machine main in the result. Read-only; needs no approval.${about}`,
+			description: `Read how many commits each Ship surface owes main right now: commits after the commit the surface reports as deployed (its /health, else the newest Ship plan, even one still running) that touch the surface's paths in Ship's surfaces.json. Also names the newest Ship plan. Read-only; needs no approval.${about}`,
 			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_ship_owed.extend({
 				machine,
 			}),
