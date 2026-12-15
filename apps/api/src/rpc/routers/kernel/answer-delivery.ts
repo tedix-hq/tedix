@@ -1,7 +1,7 @@
 /**
  * Kernel — deterministic answer delivery chunker.
  *
- * `answer_in_home` answers stream from the planner's single `streamObject`
+ * `answer_in_home` answers stream from the planner's single streaming
  * pass (`route-planner.ts` → `onAnswerDelta`): those deltas ARE the answer,
  * so there is no second LLM pass over them. Every OTHER route's
  * operator-facing text is RENDERED by code (delegation acknowledgements,

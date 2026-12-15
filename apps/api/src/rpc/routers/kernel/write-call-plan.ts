@@ -4,10 +4,11 @@ import {
 	jsonSchema,
 	type LanguageModel,
 	NoObjectGeneratedError,
+	Output,
 } from "ai";
 import { applyInputSchemaDefaults } from "@tedix/mcp-shared/schema-normalization";
 import * as z from "zod";
-import { objectSpanTelemetry, tracedAi } from "../../../lib/traced-ai";
+import { generatedOutput, tracedAi } from "../../../lib/traced-ai";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { flatAbortSignal } from "./llm-guard";
 import { planDocumentCreate } from "./document-create-plan";
@@ -266,160 +267,164 @@ export async function planWriteCall(args: {
 		isWorkCreateTool(args.tools[0]!.name);
 	let invalidArgumentFields: string[] = [];
 	try {
-		const generate = (repairFields: string[] = []) =>
-			tracedAi.generateObject({
-				model: args.model,
-				schema: jsonSchema<z.infer<typeof WriteCallPlanSchema>>(
-					{
-						type: "object",
-						properties: {
-							toolName: {
-								type: "string",
-								enum: [...args.tools.map((tool) => tool.name), NO_WRITE_TOOL],
-							},
-							args: {
-								anyOf: [argumentSchema, { type: "null" }],
-							},
-							reasoning: { type: ["string", "null"] },
-							declineReason: {
-								type: ["string", "null"],
-								enum: [...PLANNER_DECLINE_CODES, null],
-							},
-							...(batchable
-								? {
-										additionalArgs: {
-											anyOf: [
-												{
-													type: "array",
-													items: argumentSchema,
-													maxItems: MAX_ADDITIONAL_WORK_ITEMS,
-												},
-												{ type: "null" },
-											],
-										},
-									}
-								: {}),
+		const output = Output.object({
+			schema: jsonSchema<z.infer<typeof WriteCallPlanSchema>>(
+				{
+					type: "object",
+					properties: {
+						toolName: {
+							type: "string",
+							enum: [...args.tools.map((tool) => tool.name), NO_WRITE_TOOL],
 						},
-						required: ["toolName", "args", "reasoning"],
-						additionalProperties: false,
-						...(toolDefs && !args.selectionOnly ? { $defs: toolDefs } : {}),
+						args: {
+							anyOf: [argumentSchema, { type: "null" }],
+						},
+						reasoning: { type: ["string", "null"] },
+						declineReason: {
+							type: ["string", "null"],
+							enum: [...PLANNER_DECLINE_CODES, null],
+						},
+						...(batchable
+							? {
+									additionalArgs: {
+										anyOf: [
+											{
+												type: "array",
+												items: argumentSchema,
+												maxItems: MAX_ADDITIONAL_WORK_ITEMS,
+											},
+											{ type: "null" },
+										],
+									},
+								}
+							: {}),
 					},
-					{
-						validate: (value) => {
-							const result = WriteCallPlanSchema.safeParse(value);
-							if (
-								result.success &&
-								!args.selectionOnly &&
-								result.data.args &&
-								typeof result.data.args === "object" &&
-								!Array.isArray(result.data.args) &&
-								args.tools.some((tool) => tool.name === result.data.toolName)
-							) {
-								invalidArgumentFields = [];
-								const checked = validateProposedCall(
-									{
-										toolName: result.data.toolName,
-										args: normalizeOsSheetCellAddress(
-											args.content,
-											result.data.toolName,
-											fillMissing(result.data.args as Record<string, unknown>),
-										),
-									},
-									args.tools,
-									args.paramDefaults,
-									(fields) => {
-										invalidArgumentFields = fields;
-									},
-								);
-								if (!checked)
+					required: ["toolName", "args", "reasoning"],
+					additionalProperties: false,
+					...(toolDefs && !args.selectionOnly ? { $defs: toolDefs } : {}),
+				},
+				{
+					validate: (value) => {
+						const result = WriteCallPlanSchema.safeParse(value);
+						if (
+							result.success &&
+							!args.selectionOnly &&
+							result.data.args &&
+							typeof result.data.args === "object" &&
+							!Array.isArray(result.data.args) &&
+							args.tools.some((tool) => tool.name === result.data.toolName)
+						) {
+							invalidArgumentFields = [];
+							const checked = validateProposedCall(
+								{
+									toolName: result.data.toolName,
+									args: normalizeOsSheetCellAddress(
+										args.content,
+										result.data.toolName,
+										fillMissing(result.data.args as Record<string, unknown>),
+									),
+								},
+								args.tools,
+								args.paramDefaults,
+								(fields) => {
+									invalidArgumentFields = fields;
+								},
+							);
+							if (!checked)
+								return {
+									success: false,
+									error: new Error(
+										`Invalid write input fields: ${JSON.stringify(invalidArgumentFields)}`,
+									),
+								};
+							for (const [index, extra] of (
+								(batchable ? result.data.additionalArgs : null) ?? []
+							).entries()) {
+								const valid =
+									batchable &&
+									index < MAX_ADDITIONAL_WORK_ITEMS &&
+									extra &&
+									typeof extra === "object" &&
+									!Array.isArray(extra) &&
+									validateProposedCall(
+										{
+											toolName: result.data.toolName,
+											args: fillMissing(extra as Record<string, unknown>),
+										},
+										args.tools,
+										args.paramDefaults,
+										(fields) => {
+											invalidArgumentFields = fields.map(
+												(field) => `additionalArgs.${index}.${field}`,
+											);
+										},
+									);
+								if (!valid)
 									return {
 										success: false,
 										error: new Error(
-											`Invalid write input fields: ${JSON.stringify(invalidArgumentFields)}`,
+											`Invalid additional Work item ${index + 1}: ${JSON.stringify(invalidArgumentFields)}`,
 										),
 									};
-								for (const [index, extra] of (
-									(batchable ? result.data.additionalArgs : null) ?? []
-								).entries()) {
-									const valid =
-										batchable &&
-										index < MAX_ADDITIONAL_WORK_ITEMS &&
-										extra &&
-										typeof extra === "object" &&
-										!Array.isArray(extra) &&
-										validateProposedCall(
-											{
-												toolName: result.data.toolName,
-												args: fillMissing(extra as Record<string, unknown>),
-											},
-											args.tools,
-											args.paramDefaults,
-											(fields) => {
-												invalidArgumentFields = fields.map(
-													(field) => `additionalArgs.${index}.${field}`,
-												);
-											},
-										);
-									if (!valid)
-										return {
-											success: false,
-											error: new Error(
-												`Invalid additional Work item ${index + 1}: ${JSON.stringify(invalidArgumentFields)}`,
-											),
-										};
-								}
 							}
-							return result.success
-								? { success: true, value: result.data }
-								: { success: false, error: result.error };
-						},
-					},
-				),
-				instructions: args.selectionOnly
-					? `${SYSTEM_PROMPT}\nThis pass selects the tool only. Return its toolName (or NONE), args: {}, and one short reason. Do not construct arguments yet; a separate pass uses the selected tool's complete schema.`
-					: SYSTEM_PROMPT,
-				telemetry: objectSpanTelemetry(
-					"kernel.write_proposal",
-					args.span ?? {},
-				),
-				prompt:
-					buildUserPrompt({
-						conversationId: args.conversationId,
-						editTarget: args.editTarget,
-						editReference: args.editReference,
-						openWorkRequests: args.openWorkRequests,
-						workProjects: args.workProjects,
-						earlierRequests: args.earlierRequests,
-						content: args.content,
-						capability: args.capability,
-						tools: args.tools,
-						paramDefaults: args.paramDefaults,
-					}) +
-					(repairFields.length
-						? `
-The previous plan failed the exact tool input schema at these field paths: ${JSON.stringify(repairFields)}. Correct those fields and return the complete plan. Do not omit required nested state.`
-						: ""),
-				maxOutputTokens: MAX_OUTPUT_TOKENS,
-				// Provider strict schemas cannot express arbitrary MCP optional fields.
-				// The complete selected input contract is validated before any approval.
-				providerOptions: {
-					cloudflareAutoRouter: {
-						strictJsonSchema: false,
-						reasoningEffort: "low",
-					},
-					openai: { strictJsonSchema: false, reasoningEffort: "low" },
-					azure: {
-						strictJsonSchema: false,
-						reasoningEffort: "low",
+						}
+						return result.success
+							? { success: true, value: result.data }
+							: { success: false, error: result.error };
 					},
 				},
-				// Flat abort: a stalled write pass never settles and never throws; the
-				// timeout makes it reject → the catch returns null (no heuristic write).
-				abortSignal,
-				maxRetries: 1,
-				// GPT-5 reasoning models do not support temperature; omit.
-			});
-		const result = await generate().catch((error) => {
+			),
+		});
+		const generate = async (repairFields: string[] = []) =>
+			generatedOutput(
+				await tracedAi.generateText({
+					model: args.model,
+					output,
+					instructions: args.selectionOnly
+						? `${SYSTEM_PROMPT}\nThis pass selects the tool only. Return its toolName (or NONE), args: {}, and one short reason. Do not construct arguments yet; a separate pass uses the selected tool's complete schema.`
+						: SYSTEM_PROMPT,
+					runtimeContext: args.span ?? {},
+					telemetry: { functionId: "kernel.write_proposal" },
+					prompt:
+						buildUserPrompt({
+							conversationId: args.conversationId,
+							editTarget: args.editTarget,
+							editReference: args.editReference,
+							openWorkRequests: args.openWorkRequests,
+							workProjects: args.workProjects,
+							earlierRequests: args.earlierRequests,
+							content: args.content,
+							capability: args.capability,
+							tools: args.tools,
+							paramDefaults: args.paramDefaults,
+						}) +
+						(repairFields.length
+							? `
+The previous plan failed the exact tool input schema at these field paths: ${JSON.stringify(repairFields)}. Correct those fields and return the complete plan. Do not omit required nested state.`
+							: ""),
+					maxOutputTokens: MAX_OUTPUT_TOKENS,
+					// Provider strict schemas cannot express arbitrary MCP optional fields.
+					// The complete selected input contract is validated before any approval.
+					providerOptions: {
+						cloudflareAutoRouter: {
+							strictJsonSchema: false,
+							reasoningEffort: "low",
+						},
+						openai: { strictJsonSchema: false, reasoningEffort: "low" },
+						azure: {
+							strictJsonSchema: false,
+							reasoningEffort: "low",
+						},
+					},
+					// Flat abort: a stalled write pass never settles and never throws; the
+					// timeout makes it reject → the catch returns null (no heuristic write).
+					abortSignal,
+					maxRetries: 1,
+					// GPT-5 reasoning models do not support temperature; omit.
+				}),
+				output,
+			);
+		const plan = await generate().catch((error) => {
 			if (
 				!NoObjectGeneratedError.isInstance(error) ||
 				error.finishReason === "length" ||
@@ -430,7 +435,6 @@ The previous plan failed the exact tool input schema at these field paths: ${JSO
 			// provider mutation has been proposed or executed at this point.
 			return generate(invalidArgumentFields);
 		});
-		const plan = result.object;
 		if (!plan.toolName || plan.toolName === NO_WRITE_TOOL) {
 			args.onFailure?.(
 				plan.reasoning?.trim()

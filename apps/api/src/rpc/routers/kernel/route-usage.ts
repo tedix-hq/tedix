@@ -129,7 +129,7 @@ function numOrNull(value: unknown): number | null {
 }
 
 /**
- * Map an AI SDK `generateObject` `usage` object onto the bounded
+ * Map an AI SDK `usage` object onto the bounded
  * {@link KernelRouteUsage} shape from its detailed-token fields. Fully
  * defensive: any missing field → `null`.
  */

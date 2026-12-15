@@ -2,7 +2,7 @@ import {
 	modelCatalogEntry,
 	modelCatalogConfig,
 } from "@tedix/api-contract/test/model-catalog";
-import { generateObject, generateText } from "ai";
+import { generateText, Output } from "ai";
 import { z } from "zod";
 import { planKernelRoute } from "./route-planner";
 /**
@@ -381,9 +381,9 @@ describe("operation-scoped attempt observations", () => {
 			);
 			if (!selected) throw new Error("Expected model");
 			const operation = selected.forOperation();
-			await generateObject({
+			await generateText({
 				model: operation.model,
-				schema: z.object({ ok: z.boolean() }),
+				output: Output.object({ schema: z.object({ ok: z.boolean() }) }),
 				prompt: "one",
 				maxRetries: 0,
 			});
@@ -476,13 +476,14 @@ describe("operation-scoped attempt observations", () => {
 		);
 		if (!selected) throw new Error("Expected model");
 		const operation = selected.forOperation();
-		const result = await generateObject({
+		const result = await generateText({
 			model: operation.model,
-			schema: z.object({ ok: z.boolean() }),
+			output: Output.object({ schema: z.object({ ok: z.boolean() }) }),
 			prompt: "Check the request and give the final result.",
+			include: { responseBody: true },
 			maxRetries: 0,
 		});
-		expect(result.object).toEqual({ ok: true });
+		expect(result.output).toEqual({ ok: true });
 		expect(result.response.body).toMatchObject({ output });
 		expect(result.usage.inputTokens).toBe(3);
 		expect(result.usage.outputTokens).toBe(4);
@@ -498,9 +499,9 @@ describe("operation-scoped attempt observations", () => {
 	it("isolates sequential and concurrent operations sharing one selection", async () => {
 		const { model } = selected(['{"ok":true}', '{"ok":true}', '{"ok":true}']);
 		const first = model.forOperation();
-		await generateObject({
+		await generateText({
 			model: first.model,
-			schema: z.object({ ok: z.boolean() }),
+			output: Output.object({ schema: z.object({ ok: z.boolean() }) }),
 			prompt: "one",
 			maxRetries: 0,
 		});
@@ -508,9 +509,9 @@ describe("operation-scoped attempt observations", () => {
 			third = model.forOperation();
 		await Promise.all(
 			[second, third].map((operation) =>
-				generateObject({
+				generateText({
 					model: operation.model,
-					schema: z.object({ ok: z.boolean() }),
+					output: Output.object({ schema: z.object({ ok: z.boolean() }) }),
 					prompt: "next",
 					maxRetries: 0,
 				}),
@@ -535,9 +536,9 @@ describe("operation-scoped attempt observations", () => {
 		const { model } = selected(["invalid"]);
 		const operation = model.forOperation();
 		await expect(
-			generateObject({
+			generateText({
 				model: operation.model,
-				schema: z.object({ ok: z.boolean() }),
+				output: Output.object({ schema: z.object({ ok: z.boolean() }) }),
 				prompt: "one",
 				maxRetries: 0,
 			}),

@@ -56,7 +56,7 @@ const EMPTY_CONTEXT: KernelContext = {
 
 /**
  * Build a fully offline language model whose single `doGenerate` returns the
- * given object serialized as the JSON `generateObject` expects. No network,
+ * given object serialized as the JSON the buffered route pass expects. No network,
  * no Azure — deterministic.
  */
 function objectModel(object: unknown): MockLanguageModelV3 {
@@ -126,8 +126,8 @@ describe("planKernelRoute", () => {
 				content: "look at the image",
 				context,
 				model,
-				// Providing `onAnswerDelta` selects the single streamObject pass;
-				// omitting it keeps the non-streaming generateObject pass.
+				// Providing `onAnswerDelta` selects the single streaming route pass;
+				// omitting it keeps the buffered generateText pass.
 				...(streaming ? { onAnswerDelta: () => {} } : {}),
 			});
 			const prompt = (
@@ -547,7 +547,7 @@ function routeStream(
 
 const FALLBACK_DECISION: KernelRouteDecision = {
 	routeKind: "answer_in_home",
-	rationale: "fallback from generateObject",
+	rationale: "fallback from the buffered route pass",
 	risk: "low",
 	confidence: 0.8,
 	effortClass: "single_read",
@@ -650,17 +650,17 @@ async function settlesWithin<T>(
 }
 
 describe("planKernelRoute — stall guards (intermittent-wedge fix)", () => {
-	it("non-streaming: a stalled generateObject settles to null at the flat bound (not a hang)", async () => {
+	it("non-streaming: a stalled buffered route pass settles to null at the flat bound (not a hang)", async () => {
 		const result = await settlesWithin(
 			planKernelRoute({
 				content: "what's our status?",
 				context: EMPTY_CONTEXT,
 				model: stallingGenerateModel(),
-				// No env / no onAnswerDelta → the generateObject fallback path.
+				// No env / no onAnswerDelta → the buffered route path.
 				generationTimeoutMs: 60,
 			}).catch((error: unknown) => error),
 			800,
-			"stalled generateObject",
+			"stalled buffered route pass",
 		);
 		// Both bounded attempts exhausted; the turn owner schedules redrive.
 		expect(result).toBeNull();
@@ -730,7 +730,7 @@ describe("operator cancellation", () => {
 					abortSignal: controller.signal,
 				}),
 				800,
-				"operator-aborted generateObject",
+				"operator-aborted buffered route pass",
 			);
 			expect(result).toBeNull();
 			expect(model.doGenerateCalls).toHaveLength(1);
@@ -743,7 +743,7 @@ describe("operator cancellation", () => {
 		}
 	});
 
-	it("streaming: an operator abort mid-stream settles null and does NOT fall through to generateObject", async () => {
+	it("streaming: an operator abort mid-stream settles null and does NOT fall through to the buffered route pass", async () => {
 		const model = new MockLanguageModelV3({
 			doStream: async ({ abortSignal }) => ({
 				stream: stalledStream(abortSignal),
@@ -759,13 +759,13 @@ describe("operator cancellation", () => {
 				abortSignal: controller.signal,
 			}),
 			800,
-			"operator-aborted streamObject",
+			"operator-aborted route stream",
 		);
 		await new Promise((r) => setTimeout(r, 10));
 		controller.abort();
 		const result = await pending;
 		expect(result).toBeNull();
-		// The decisive assertion: generateObject was never invoked — an operator
+		// The decisive assertion: the buffered route pass was never invoked — an operator
 		// abort must not fall through to a second (also-doomed-to-abort) pass.
 		expect(model.doGenerateCalls.length).toBe(0);
 	});

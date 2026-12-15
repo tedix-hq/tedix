@@ -49,7 +49,7 @@ export const KERNEL_STREAM_IDLE_TIMEOUT_MS = 50_000;
 
 /** Idle-abort handle for a streaming LLM pass. */
 export interface IdleAbort {
-	/** The signal to hand to `streamObject` / `streamText` as `abortSignal`. */
+	/** The signal to hand to `streamText` as `abortSignal`. */
 	readonly signal: AbortSignal;
 	/** Re-arm the idle deadline — call on each stream chunk (progress). */
 	reset(): void;

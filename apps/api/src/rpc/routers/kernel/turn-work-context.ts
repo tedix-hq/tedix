@@ -75,7 +75,7 @@ export interface KernelTurnProgress {
 	phase?: KernelTurnPhase;
 	/**
 	 * Optional answer token delta — the streaming-answer variant. Emitted by the
-	 * planner's single `streamObject` pass (answer_in_home) and the deterministic
+	 * planner's single streaming route pass (answer_in_home) and the deterministic
 	 * delivery chunker, so the Tedix OS can render the answer progressively
 	 * instead of as one block. Delivery only: the durable run row keeps the final
 	 * answer. Coarse milestones omit it.

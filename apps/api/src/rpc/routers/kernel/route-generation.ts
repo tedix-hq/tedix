@@ -1,5 +1,14 @@
-import { jsonSchema, zodSchema } from "ai";
+import {
+	type DeepPartial,
+	jsonSchema,
+	Output,
+	type OutputInterface,
+	type Schema,
+	zodSchema,
+} from "ai";
 import type * as z from "zod";
+import type { RouteChoice } from "./route-decision";
+import { routeDetailsSchema } from "./route-decision-writer";
 import {
 	KernelRouteDecisionSchema,
 	normalizeRouteDecisionCandidate,
@@ -123,3 +132,33 @@ export const kernelRouteGenerationSchema = jsonSchema<
 			: { success: false, error: parsed.error };
 	},
 });
+
+type RouteGeneration = KernelRouteDecision & {
+	details?: Partial<KernelRouteDecision> | null;
+};
+
+/**
+ * The structured output for a route pass: the compact route, or the details of
+ * an already chosen route. A response that fails to parse or validate is
+ * parsed once more with the presentation text around its JSON removed.
+ */
+export function routeOutput(
+	routeChoice?: RouteChoice,
+): OutputInterface<RouteGeneration, DeepPartial<RouteGeneration>, never> {
+	const schema: Schema<RouteGeneration> = routeChoice
+		? routeDetailsSchema(routeChoice)
+		: kernelRouteGenerationSchema;
+	const output = Output.object({ schema });
+	return {
+		...output,
+		async parseCompleteOutput(options, context) {
+			try {
+				return await output.parseCompleteOutput(options, context);
+			} catch (error) {
+				const text = await repairRouteDecisionText(options);
+				if (text === null) throw error;
+				return output.parseCompleteOutput({ text }, context);
+			}
+		},
+	};
+}

@@ -1,14 +1,12 @@
 import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it } from "vite-plus/test";
-import { tracedAi } from "../../../lib/traced-ai";
-import {
-	kernelRouteGenerationSchema,
-	repairRouteDecisionText,
-} from "./route-generation";
+import { generatedOutput, tracedAi } from "../../../lib/traced-ai";
+import { repairRouteDecisionText, routeOutput } from "./route-generation";
 
 async function generate(value: unknown, text = JSON.stringify(value)) {
-	return (
-		await tracedAi.generateObject({
+	const output = routeOutput();
+	return generatedOutput(
+		await tracedAi.generateText({
 			model: new MockLanguageModelV3({
 				doGenerate: async () => ({
 					finishReason: "stop",
@@ -17,12 +15,12 @@ async function generate(value: unknown, text = JSON.stringify(value)) {
 					content: [{ type: "text", text }],
 				}),
 			}),
-			schema: kernelRouteGenerationSchema,
-			repairText: repairRouteDecisionText,
+			output,
 			prompt: "Route the request.",
 			maxRetries: 0,
-		})
-	).object;
+		}),
+		output,
+	);
 }
 
 const details = {

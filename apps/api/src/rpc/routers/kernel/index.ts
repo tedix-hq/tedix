@@ -149,7 +149,7 @@ export interface KernelResult {
 	 */
 	delegation?: HomeDelegationEvidence | null;
 	/**
-	 * Token usage of the route planner's single `generateObject` pass — the one
+	 * Token usage of the route planner's single route pass — the one
 	 * LLM call the kernel makes per turn. The turn body threads this into the
 	 * kernel `bodyExecutionResult.usage`/`cost` so those fields populate instead
 	 * of defaulting null. Absent when the planner fell back (model null / threw).
@@ -533,7 +533,7 @@ export async function runKernel(args: {
 
 	// History rides on the assembled context into planKernelRoute — which is also
 	// the answer pass: an answer_in_home route's "answer" text is produced by
-	// the same generateObject call, so plant-and-recall works with no second
+	// the same route call, so plant-and-recall works with no second
 	// model pass. Fail-soft: a history-fetch error inside assembleHomeContext
 	// degrades to an empty history, never failing the turn.
 	// Agent Memory supplies candidate IDs; assembleHomeContext rehydrates and
@@ -778,7 +778,7 @@ export async function runKernel(args: {
 		}
 	}
 
-	// Whether the single-pass streamObject route actually delivered answer
+	// Whether the single-pass streaming route actually delivered answer
 	// deltas. It only emits for partials whose routeKind is answer_in_home, so a
 	// decision the post-verdict guard downgraded to answer_in_home (or any
 	// non-answer route) reaches the delivery block below with nothing streamed.
@@ -827,7 +827,7 @@ export async function runKernel(args: {
 		organizationId,
 		gatewayContext,
 		abortSignal,
-		// Forward answer deltas from the single streamObject pass directly into
+		// Forward answer deltas from the single streaming route pass directly into
 		// the onProgress channel — the streamed deltas are the delivered answer.
 		onAnswerDelta: (delta: string) => {
 			try {
@@ -1165,7 +1165,7 @@ export async function runKernel(args: {
 
 	// Progressive delivery for every route the planner did not already stream
 	// (otherwise a delegate_tedi turn shows nothing until the terminal patch).
-	//   - answer_in_home: the single streamObject pass already emitted the
+	//   - answer_in_home: the single streaming route pass already emitted the
 	//     answer deltas — unless the post-verdict guard downgraded the decision
 	//     after the stream, in which case nothing was emitted and the rendered
 	//     text is delivered deterministically below.

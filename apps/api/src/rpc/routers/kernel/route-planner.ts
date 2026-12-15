@@ -6,7 +6,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { NoObjectGeneratedError } from "ai";
 import { ZodError } from "zod";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { objectSpanTelemetry, tracedAi } from "../../../lib/traced-ai";
+import { generatedOutput, tracedAi } from "../../../lib/traced-ai";
 import { type HomeAttachmentPart, homeModelPrompt } from "./attachment-content";
 import { billingPolicyDenialCode } from "./billing-reservation";
 import type { KernelContext } from "./context-assembly";
@@ -28,16 +28,14 @@ import {
 	type RouteDecisionObservation,
 } from "./route-decision";
 import {
-	routeDetailsSchema,
 	routeDetailsInstruction,
 	routeWriterContext,
 	ROUTE_DETAILS_PROMPT_VERSION,
 } from "./route-decision-writer";
 import {
-	kernelRouteGenerationSchema,
 	MAX_OUTPUT_TOKENS,
-	repairRouteDecisionText,
 	ROUTE_PROVIDER_OPTIONS,
+	routeOutput,
 } from "./route-generation";
 import { hedgedRouteStream } from "./route-hedging";
 import {
@@ -119,7 +117,7 @@ export type PlanKernelRouteResult = StampedKernelRouteDecision & {
 	traceInput: KernelRouteTraceInput;
 	/**
 	 * Single-hedge record of the streaming route pass (null on the buffered
-	 * `generateObject` path). Stamped into run metadata as `kernelRouteHedge`.
+	 * `generateText` path). Stamped into run metadata as `kernelRouteHedge`.
 	 */
 	hedge: KernelRouteHedge | null;
 	recovery?: "invalid_route_decision" | "invalid_route_details";
@@ -149,10 +147,10 @@ export interface KernelRouteHedge {
 /**
  * Arguments for {@link planKernelRoute}.
  *
- * With `onAnswerDelta`, every model uses a single `streamObject` pass:
+ * With `onAnswerDelta`, every model uses a single structured `streamText` pass:
  * answer-field deltas are emitted incrementally as the model produces them
  * (held back until routeKind is known), and the final validated decision is
- * obtained via `await result.object`. Malformed decisions get one same-schema
+ * obtained via `await result.output`. Malformed decisions get one same-schema
  * re-ask (streamed for Auto), then a tool-free answer_in_home fallback.
  * Provider failures, admission denials and cancellation retain their cause.
  * Every inference attempt remains metered.
@@ -173,7 +171,7 @@ export type PlanKernelRouteArgs = {
 	/** Worker configuration for caller attribution. */
 	env?: KernelEnv | null;
 	/**
-	 * Token-delta sink for the single `streamObject` pass, on fixed models and
+	 * Token-delta sink for the single streaming pass, on fixed models and
 	 * the Auto Router alike. The Auto Router streams a tool-free answer only
 	 * when the route pass produced none.
 	 * Fail-soft: a sink error never breaks the provider stream.
@@ -192,12 +190,12 @@ export type PlanKernelRouteArgs = {
 	 */
 	onRationaleDelta?: (delta: string) => void;
 	/**
-	 * Idle bound (ms) for the `streamObject` pass — reset on every chunk. Defaults
+	 * Idle bound (ms) for the streaming pass — reset on every chunk. Defaults
 	 * to the generous production constant; tests inject a tiny value.
 	 */
 	streamIdleMs?: number;
 	/**
-	 * Flat bound (ms) for the `generateObject` pass. Defaults to the
+	 * Flat bound (ms) for the buffered `generateText` pass. Defaults to the
 	 * generous production constant; tests inject a tiny value.
 	 */
 	generationTimeoutMs?: number;
@@ -649,18 +647,17 @@ async function planKernelRouteUnguarded(
 			context.history,
 		);
 		const requestTrace = azureTraceInput(model, modelPrompt);
-		const result = await tracedAi.generateObject({
+		const output = routeOutput(args.routeChoice);
+		const result = await tracedAi.generateText({
 			model: model.model,
-			schema: args.routeChoice
-				? routeDetailsSchema(args.routeChoice)
-				: kernelRouteGenerationSchema,
-			repairText: repairRouteDecisionText,
+			output,
 			instructions: SYSTEM_PROMPT,
-			telemetry: objectSpanTelemetry("kernel.route_plan", span),
+			runtimeContext: span,
+			telemetry: { functionId: "kernel.route_plan" },
 			...modelPrompt,
 			maxOutputTokens: MAX_OUTPUT_TOKENS,
 			providerOptions: ROUTE_PROVIDER_OPTIONS,
-			// Flat abort: a stalled generateObject never settles and never throws;
+			// Flat abort: a stalled request never settles and never throws;
 			// the timeout rejects while preserving the selected route.
 			// Combined with the operator abort signal so a mid-turn cancel actually
 			// stops this call instead of running to completion unattended.
@@ -671,7 +668,7 @@ async function planKernelRouteUnguarded(
 			// with a warning), so we omit it.
 		});
 		return {
-			...result.object,
+			...(await generatedOutput(result, output)),
 			routerVersion: await getRouterVersion(
 				args.routeChoice
 					? `${SYSTEM_PROMPT}\n${ROUTE_DETAILS_PROMPT_VERSION}`

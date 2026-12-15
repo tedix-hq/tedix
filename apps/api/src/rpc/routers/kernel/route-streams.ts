@@ -1,6 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { objectSpanTelemetry, tracedAi } from "../../../lib/traced-ai";
+import { tracedAi } from "../../../lib/traced-ai";
 import { type HomeAttachmentPart, homeModelPrompt } from "./attachment-content";
 import type { KernelContext } from "./context-assembly";
 import { kernelSpanContext } from "./gateway-attribution";
@@ -13,14 +13,12 @@ import {
 import type { RouteChoice } from "./route-decision";
 import {
 	routeDetailsInstruction,
-	routeDetailsSchema,
 	ROUTE_DETAILS_PROMPT_VERSION,
 } from "./route-decision-writer";
 import {
-	kernelRouteGenerationSchema,
 	MAX_OUTPUT_TOKENS,
-	repairRouteDecisionText,
 	ROUTE_PROVIDER_OPTIONS,
+	routeOutput,
 } from "./route-generation";
 import { awaitWithSettleBound, HedgeLostError } from "./route-hedging";
 import type {
@@ -85,7 +83,7 @@ export async function streamRoutePlan(args: {
 	/** Idle-abort guard — reset on each partial; aborts only on a stall. */
 	idle: IdleAbort;
 	/**
-	 * The signal actually handed to `streamObject`. Defaults to `idle.signal`;
+	 * The signal actually handed to `streamText`. Defaults to `idle.signal`;
 	 * callers combine it with an operator abort signal via `AbortSignal.any`
 	 * so a mid-stream cancel stops the request without disturbing the idle
 	 * timer's own bookkeeping (`idle.reset()`/`idle.timedOut` still track the
@@ -119,14 +117,15 @@ export async function streamRoutePlan(args: {
 		context.history,
 	);
 	const requestTrace = azureTraceInput(model, modelPrompt);
-	const result = tracedAi.streamObject({
+	// streamText reports a provider error through onError and still settles its
+	// output from the text so far; the provider error is the cause to keep.
+	const streamFailure: { error?: unknown } = {};
+	const result = tracedAi.streamText({
 		model: model.model,
-		schema: args.routeChoice
-			? routeDetailsSchema(args.routeChoice)
-			: kernelRouteGenerationSchema,
-		repairText: repairRouteDecisionText,
+		output: routeOutput(args.routeChoice),
 		instructions: SYSTEM_PROMPT,
-		telemetry: objectSpanTelemetry("kernel.route_plan.stream", args.span),
+		runtimeContext: args.span,
+		telemetry: { functionId: "kernel.route_plan.stream" },
 		...modelPrompt,
 		maxOutputTokens: MAX_OUTPUT_TOKENS,
 		providerOptions: ROUTE_PROVIDER_OPTIONS,
@@ -135,6 +134,7 @@ export async function streamRoutePlan(args: {
 		// The SDK default logs every stream error; a request aborted because it
 		// lost the hedge race is an expected outcome, not one.
 		onError: ({ error }) => {
+			if (!("error" in streamFailure)) streamFailure.error = error;
 			if (!(error instanceof HedgeLostError))
 				console.error("[kernel.route-planner] model stream error", {
 					exception: safeExceptionTopology(error),
@@ -153,7 +153,7 @@ export async function streamRoutePlan(args: {
 	let emittedRationalePrefix = "";
 	let partials = 0;
 
-	for await (const partial of result.partialObjectStream) {
+	for await (const partial of result.partialOutputStream) {
 		partials += 1;
 		// Forward progress — re-arm the idle deadline so a healthy slow stream
 		// never aborts; only a stalled one does.
@@ -204,19 +204,20 @@ export async function streamRoutePlan(args: {
 		}
 	}
 
-	// Await object first: if the stream produced no valid object this rejects
+	// Await the output first: if the stream produced no valid object this rejects
 	// and propagates to the caller without another inference pass.
 	// Settle bound: a body that errors mid-stream (vs closing early) never emits
-	// a finish chunk, so the SDK leaves `result.object` permanently unsettled —
+	// a finish chunk, so the SDK leaves `result.output` permanently unsettled —
 	// and the idle guard cannot help because the request is already over. The
 	// stream is complete at this point, so the object either settles promptly or
 	// never will; bound the wait and let the bound reject as a stream-content
 	// failure rather than leaving the turn running indefinitely.
-	let object: Awaited<typeof result.object>;
+	let object: Awaited<typeof result.output>;
 	try {
+		if ("error" in streamFailure) throw streamFailure.error;
 		object = await awaitWithSettleBound(
-			result.object,
-			"[kernel] route streamObject object never settled after stream end",
+			result.output,
+			"[kernel] route stream output never settled after stream end",
 		);
 	} catch (error) {
 		if (partials === 0) throw new EmptyRouteStreamError(error);

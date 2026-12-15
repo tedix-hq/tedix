@@ -56,7 +56,7 @@ export const RoutePlanSchema = z.object({
 		),
 });
 
-// Azure/OpenAI strict structured output (`generateObject`) requires EVERY
+// Azure/OpenAI strict structured output (`Output.object`) requires EVERY
 // property to appear in `required` and forbids numeric/string constraint
 // keywords (minimum, maximum, minLength, …). So: optional fields use
 // `.nullable()` (present-but-null) instead of `.optional()`, and we keep
@@ -69,7 +69,7 @@ export const KernelRouteDecisionSchema = z.object({
 			"the single best route for handling this request from the Home conversation",
 		),
 	// Keep answer immediately after routeKind. The production single-pass
-	// streamObject path can forward answer deltas only once this property begins;
+	// streaming path can forward answer deltas only once this property begins;
 	// putting planner metadata first adds its generation time directly to the
 	// operator's blank-screen latency. Strict structured output preserves schema
 	// property order, so this ordering is part of the streaming UX contract.

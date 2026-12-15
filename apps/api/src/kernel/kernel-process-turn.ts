@@ -83,7 +83,7 @@ export const kernelTurn = {
 				this["setState"]({ ...this.state, activeTurn });
 			},
 		});
-		// Streaming-answer accumulator: each `progress.answerDelta` (from the planner's streamObject pass / the delivery
+		// Streaming-answer accumulator: each `progress.answerDelta` (from the planner's streaming route pass / the delivery
 		// chunker) is appended so the throttled (≥1s coalesced) push always carries the full answer-so-far — a coalesced push
 		// must not drop intermediate deltas. boundKernelActiveTurn caps the retained progress length. The durable run row
 		// keeps the final answer; this accumulator is never persisted.

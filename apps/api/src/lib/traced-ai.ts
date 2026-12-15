@@ -20,6 +20,7 @@
 
 import { wrapAISDK } from "agents/observability/ai";
 import * as aiSdk from "ai";
+import { NoOutputGeneratedError, type OutputInterface } from "ai";
 
 /**
  * The wrapped namespace, exported whole rather than as destructured functions.
@@ -33,18 +34,48 @@ export const tracedAi = wrapAISDK(aiSdk, {
 });
 
 /**
- * Span identity for the OBJECT-shaped calls.
+ * Span identity for the remaining `generateObject` calls outside the kernel.
  *
- * `generateObject`/`streamObject` carry no `runtimeContext` parameter in AI SDK
- * v7 — only the text calls take the generic. v7 also dropped `metadata` from
- * the TelemetryOptions TYPE while the value is still read at runtime, and
+ * `generateObject` carries no `runtimeContext` parameter in AI SDK v7 — only
+ * the text calls take the generic. v7 also dropped `metadata` from the
+ * TelemetryOptions TYPE while the value is still read at runtime, and
  * `wrapAISDK` looks there FIRST for agent identity, so identity travels as
- * telemetry metadata for these two. The cast preserves runtime metadata
- * while satisfying the narrower v7 public type.
+ * telemetry metadata. The cast preserves runtime metadata while satisfying the
+ * narrower v7 public type. Text calls pass `runtimeContext` instead.
  */
 export function objectSpanTelemetry(
 	functionId: string,
 	span: Record<string, string>,
 ): { functionId: string } {
 	return { functionId, metadata: span } as unknown as { functionId: string };
+}
+
+/**
+ * The structured output of a `generateText` call with an `output` setting.
+ *
+ * `generateText` skips parsing when the model stopped early without text (for
+ * example at its output limit) and then reports `NoOutputGeneratedError`.
+ * Parsing the empty text instead raises `NoObjectGeneratedError` with the
+ * finish reason, which is how callers recognise an invalid response.
+ */
+export async function generatedOutput<OUTPUT>(
+	result: {
+		readonly output: OUTPUT;
+		readonly text: string;
+	} & Parameters<OutputInterface<OUTPUT>["parseCompleteOutput"]>[1],
+	output: OutputInterface<OUTPUT>,
+): Promise<OUTPUT> {
+	try {
+		return result.output;
+	} catch (error) {
+		if (!NoOutputGeneratedError.isInstance(error)) throw error;
+		return output.parseCompleteOutput(
+			{ text: result.text },
+			{
+				response: result.response,
+				usage: result.usage,
+				finishReason: result.finishReason,
+			},
+		);
+	}
 }

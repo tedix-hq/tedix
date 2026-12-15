@@ -106,7 +106,7 @@ export function hedgedRouteStream(input: {
 	): HedgeLaneState => {
 		const idle = withIdleAbort(
 			input.streamIdleMs,
-			`[kernel] route streamObject${lane === "hedge" ? " (hedge)" : ""}`,
+			`[kernel] route stream${lane === "hedge" ? " (hedge)" : ""}`,
 		);
 		const controller = new AbortController();
 		const startedAt = Date.now();

@@ -1453,7 +1453,7 @@ describe("planKernelWriteProposal — onDecline reporting (fail-soft is not fail
 	it("a stalled write pass settles to null at the flat bound (not a hang)", async () => {
 		// The provider lists tools fine; the WRITE LLM pass then stalls (opens,
 		// never yields, never closes). Without the flat-timeout guard the awaited
-		// generateObject would wedge the turn forever.
+		// write request would wedge the turn forever.
 		const service = mcpService(globexProvider);
 		const stallModel = new MockLanguageModelV3({
 			doGenerate: async ({ abortSignal }) => {
