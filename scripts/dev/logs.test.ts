@@ -152,3 +152,17 @@ test("keeps decision card face failure and retry diagnostics", () => {
 		source,
 	);
 });
+
+test("keeps the reason and exception type on skill ranking failures", () => {
+	const source = {
+		event: "jev.skill_ranking_failed",
+		level: "warn",
+		reason: "timeout",
+		exception: { type: "Error", cause: { type: "Error" } },
+	};
+	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject({
+		event: "jev.skill_ranking_failed",
+		reason: "timeout",
+		exception: { type: "Error", cause: { type: "Error" } },
+	});
+});

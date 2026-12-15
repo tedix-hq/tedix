@@ -215,6 +215,12 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					payloadBytes: source.payloadBytes,
 				}
 			: {}),
+		...(source.event === "jev.skill_ranking_failed"
+			? {
+					reason: source.reason,
+					exception: source.exception,
+				}
+			: {}),
 		...(source.event === "d1.retention.call_cost_settlement"
 			? {
 					runId: source.runId,
