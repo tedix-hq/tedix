@@ -14,6 +14,7 @@ import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
 import {
 	MoreInfo,
 	hasOwnCredential,
+	type KeyHint,
 	providerSecret,
 	providerUse,
 	type ProviderSpend,
@@ -39,12 +40,13 @@ export function OverviewTab({
 	live,
 	spend,
 	spendState,
-	hint,
+	keyHint,
 	test,
 	canEdit,
 	busy,
 	catalog,
 	onCodingWork,
+	onReplace,
 	onEfforts,
 	onAddModels,
 }: {
@@ -53,12 +55,13 @@ export function OverviewTab({
 	live: ProviderSummary | undefined;
 	spend: ProviderSpend | undefined;
 	spendState: QueryState;
-	hint: string | null;
+	keyHint: KeyHint;
 	test: ProviderTestRun | null;
 	canEdit: boolean;
 	busy: boolean;
 	catalog: ModelsDevModel[];
 	onCodingWork?: () => void;
+	onReplace?: () => void;
 	onEfforts: (efforts: string[]) => void;
 	onAddModels: (slugs: string[]) => void;
 }) {
@@ -95,9 +98,11 @@ export function OverviewTab({
 				<Fact term="Used for">{usedFor}</Fact>
 				{secret && (
 					<Fact term="Key">
-						<Text as="span" tone="mono">
-							{hint ?? "Hidden"}
-						</Text>
+						<KeyFact
+							keyHint={keyHint}
+							onReplace={canEdit ? onReplace : undefined}
+							busy={busy}
+						/>
 						<MoreInfo label="Where the key is stored">
 							Stored as the organization secret {secret}. Tedix shows only its
 							last characters.
@@ -213,6 +218,48 @@ export function OverviewTab({
 			</dl>
 		</div>
 	);
+}
+
+function KeyFact({
+	keyHint,
+	onReplace,
+	busy,
+}: {
+	keyHint: KeyHint;
+	onReplace?: () => void;
+	busy: boolean;
+}) {
+	switch (keyHint.state) {
+		case "hint":
+			return (
+				<Text as="span" tone="mono">
+					{keyHint.hint ?? "Stored"}
+				</Text>
+			);
+		case "loading":
+			return <span>Loading…</span>;
+		case "unavailable":
+			return <span>Could not load</span>;
+		case "not_permitted":
+			return <span>Only owners and admins see the hint</span>;
+		case "missing":
+			return (
+				<>
+					<Badge variant="warning">Missing</Badge>
+					<span>Calls fail until you replace the key.</span>
+					{onReplace && (
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={busy}
+							onClick={onReplace}
+						>
+							Replace key
+						</Button>
+					)}
+				</>
+			);
+	}
 }
 
 /** How a person signs a machine back in to each agent's plan; Tedix never holds these logins. */

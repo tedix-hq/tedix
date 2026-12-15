@@ -88,6 +88,11 @@ export type QueryState = {
 	isError: boolean;
 };
 
+/** What the viewer can see of a provider's stored key. */
+export type KeyHint =
+	| { state: "loading" | "unavailable" | "not_permitted" | "missing" }
+	| { state: "hint"; hint: string | null };
+
 /** A small "i" button that shows a secondary fact in a popover. */
 export function MoreInfo({
 	label,

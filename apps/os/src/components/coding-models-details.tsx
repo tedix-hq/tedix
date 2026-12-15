@@ -17,6 +17,7 @@ import {
 import { type ModelLimitsAndPrices } from "@/lib/runner-policy-provider-edits";
 import { type ProviderSummary } from "@/lib/runner-policy-providers-read";
 import {
+	type KeyHint,
 	type ProviderSpend,
 	type ProviderTestRun,
 	type QueryState,
@@ -39,7 +40,7 @@ export function ProviderDetails({
 	status,
 	spend,
 	spendState,
-	hint,
+	keyHint,
 	catalog,
 	catalogState,
 	test,
@@ -62,7 +63,7 @@ export function ProviderDetails({
 	status: ProviderStatus;
 	spend: ProviderSpend | undefined;
 	spendState: QueryState;
-	hint: string | null;
+	keyHint: KeyHint;
 	/** models.dev models of this provider's vendor. */
 	catalog: ModelsDevModel[];
 	catalogState: QueryState;
@@ -140,12 +141,13 @@ export function ProviderDetails({
 						live={live}
 						spend={spend}
 						spendState={spendState}
-						hint={hint}
+						keyHint={keyHint}
 						test={test}
 						canEdit={canEdit}
 						busy={busy}
 						catalog={catalog}
 						onCodingWork={actions.onCodingWork}
+						onReplace={actions.onReplace}
 						onEfforts={onEfforts}
 						onAddModels={onAddModels}
 					/>

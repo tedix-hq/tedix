@@ -370,3 +370,97 @@ it("lets an admin add a second Bedrock row with its own secret, name and models"
 		vi.unstubAllGlobals();
 	}
 });
+
+it("says why the key hint is not shown instead of Hidden", async () => {
+	const previousUrl = location.href;
+	history.replaceState(
+		null,
+		"",
+		"/account/settings/models?provider=key%2Faws-bedrock",
+	);
+	const policy: OrganizationRunnerPolicy = {
+		...platformRunnerPolicy,
+		providers: {
+			"key/aws-bedrock": {
+				kind: "api_key",
+				name: "Bedrock US",
+				enabled: true,
+				billing: "Your own key",
+				apiKey: {
+					vendor: "aws-bedrock",
+					region: "us-east-1",
+					secretRef: "US_KEY",
+				},
+				efforts: [],
+				models: { "us.amazon.nova-micro-v1:0": {} },
+			},
+		},
+	};
+	const keyFact = async (role: string, secrets: unknown) => {
+		api.reads = {
+			"dispatcherHealth.getRunnerPolicy": { current: { revision: 1, policy } },
+			"dispatcherHealth.list": { data: [] },
+			"dispatcherHealth.getProviderKeySpend": { providers: [] },
+			"modelCatalog.listProviderModels": { models: [] },
+			"modelCatalog.list": { models: [] },
+			"routingMode.get": { canEdit: role === "admin" },
+			"userSettings.getContext": {
+				organization: { id: "org-test" },
+				authority: { authType: "user", role },
+			},
+			"secrets.list": secrets,
+		};
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const find = (selector: string, text: string) =>
+			[...document.querySelectorAll<HTMLElement>(selector)].find(
+				(node) => node.textContent?.trim() === text,
+			);
+		try {
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<CodingModelsApp />
+					</QueryClientProvider>,
+				),
+			);
+			const overview = await vi.waitFor(() => {
+				const tab = find('[role="dialog"] [role="tab"]', "Overview");
+				expect(tab).toBeDefined();
+				return tab!;
+			});
+			await act(async () => overview.click());
+			const fact = await vi.waitFor(() => {
+				const term = find('[role="dialog"] dt', "Key");
+				expect(term).toBeDefined();
+				return term!.nextElementSibling as HTMLElement;
+			});
+			await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+			return { fact, replace: find("button", "Replace key") };
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			host.remove();
+		}
+	};
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		const missing = await keyFact("admin", { data: [] });
+		expect(missing.fact.textContent).toContain("Missing");
+		expect(missing.replace).toBeDefined();
+		const member = await keyFact("member", { data: [] });
+		expect(member.fact.textContent).toContain(
+			"Only owners and admins see the hint",
+		);
+		const pending = await keyFact("admin", () => new Promise(() => {}));
+		expect(pending.fact.textContent).toContain("Loading…");
+		expect(pending.fact.textContent).not.toContain("Hidden");
+	} finally {
+		history.replaceState(null, "", previousUrl);
+		vi.unstubAllGlobals();
+	}
+});

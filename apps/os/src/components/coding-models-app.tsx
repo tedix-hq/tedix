@@ -97,6 +97,7 @@ import {
 	catalogForProvider,
 	errorText,
 	hasOwnCredential,
+	type KeyHint,
 	offersCodingWork,
 	providerSecret,
 	type ProviderSpend,
@@ -317,9 +318,14 @@ export function CodingModelsApp() {
 			: undefined;
 	const checkFor = (id: string) =>
 		spendQuery.data?.checks?.find((check) => check.providerId === id);
-	const hintFor = (provider: RunnerProvider) => {
+	const keyFor = (provider: RunnerProvider): KeyHint => {
+		if (!context) return { state: "loading" };
+		if (!canImport) return { state: "not_permitted" };
+		if (secretsQuery.isError) return { state: "unavailable" };
+		if (secretsQuery.isPending) return { state: "loading" };
 		const name = providerSecret(provider);
-		return name ? (secrets.find((s) => s.name === name)?.hint ?? null) : null;
+		const secret = secrets.find((s) => s.name === name);
+		return secret ? { state: "hint", hint: secret.hint } : { state: "missing" };
 	};
 	const refreshSecrets = () =>
 		queryClient.invalidateQueries({
@@ -789,7 +795,7 @@ export function CodingModelsApp() {
 							tab={details.tab}
 							onTab={(tab) => setDetails((state) => ({ ...state, tab }))}
 							live={summaries.get(selected.id)}
-							hint={hintFor(selected.provider)}
+							keyHint={keyFor(selected.provider)}
 							catalog={catalogForProvider(catalogModels, selected.provider)}
 							catalogState={catalogQuery}
 							test={test?.id === selected.id ? test : null}
