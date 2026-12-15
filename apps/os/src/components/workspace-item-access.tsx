@@ -5,6 +5,7 @@ import type {
 	OsShareLink,
 } from "@tedix/api-contract/contracts/os-shares";
 import type { OsCollaborator } from "@tedix/api-contract/schemas/os-collaborators";
+import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { ShareLinksPanel } from "@/components/share-links-panel";
@@ -45,12 +46,22 @@ export function ItemLinks(props: {
 		...outputDetailQueryOptions(item.id),
 		enabled: item.type === "output",
 	});
+	const itemQuery = item.type === "gadget" ? gadget : output;
 	return (
 		<div className="grid gap-4" data-share-open-item>
 			<Text role="label" tone="secondary" className="m-0">
 				A link to this {props.noun} alone, without the rest of the workspace.
 			</Text>
-			{item.type === "gadget" && gadget.data ? (
+			{itemQuery.isError ? (
+				<LoadError
+					title={`This ${props.noun} could not be loaded`}
+					error={itemQuery.error}
+					onRetry={() => void itemQuery.refetch()}
+					retrying={itemQuery.isFetching}
+				/>
+			) : itemQuery.isPending ? (
+				<LoadingArea className="h-16" size="base" />
+			) : item.type === "gadget" && gadget.data ? (
 				<ShareLinksPanel
 					resourceType="gadget"
 					resourceId={gadget.data.gadget.id}
@@ -63,9 +74,7 @@ export function ItemLinks(props: {
 					noun={props.noun}
 					currentRevisionId={output.data.currentRevision.id}
 				/>
-			) : (
-				<LoadingArea className="h-16" size="base" />
-			)}
+			) : null}
 			<ItemAccess
 				workspaceId={props.workspaceId}
 				visibility={props.visibility}
