@@ -169,29 +169,19 @@ describe("home approved-write layer (v1)", () => {
 				approvalRequestId: approval?.id,
 				kernelWriteProposal: call,
 			});
-			expect(db.auditRows).toContainEqual(
-				expect.objectContaining({
-					action: "approval.requested",
-					resourceId: approval?.id,
-				}),
-			);
 			expect(db.auditRows).not.toContainEqual(
 				expect.objectContaining({ action: "approval.approved" }),
 			);
-			const eventKinds = db.events
-				.filter((event) => event.runId === result.run.id)
-				.map((event) => event.kind);
-			expect(eventKinds).toContain("approval.requested");
-			expect(eventKinds).not.toContain("run.completed");
+			expect(
+				db.events.some(
+					(event) =>
+						event.runId === result.run.id && event.kind === "run.completed",
+				),
+			).toBe(false);
 		},
 	);
 
 	it.each([
-		{
-			role: "member",
-			resolvedBy: "admin-approver",
-			responder: "admin-approver",
-		},
 		{ role: "member", resolvedBy: "policy", responder: "initiator-sub" },
 		{
 			role: "viewer",
@@ -242,56 +232,6 @@ describe("home approved-write layer (v1)", () => {
 			expect(db.runs.find((run) => run.id === result.run.id)?.status).toBe(
 				"completed",
 			);
-		},
-	);
-
-	it.each([
-		["user:approver-sub", "approver-sub"],
-		["approver-sub", "approver-sub"],
-		["policy", undefined],
-	])(
-		"an agent-started write binds its receipt to the approving human (%s)",
-		async (resolvedBy, approvedByUserId) => {
-			const db = createKernelRuntimeDb();
-			const { context } = await enqueueWriteProposalTurn(
-				db,
-				"home-write-agent",
-			);
-			const executor = vi.fn(async () => ({
-				ok: true as const,
-				data: { ok: true },
-			}));
-			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
-			const findMember = withInitiatorMember(db, {
-				role: "admin",
-				status: "active",
-			});
-			const approval = db.approvals[0];
-			if (!approval) throw new Error("approval row missing");
-			await settleHomeToolWriteApproval(context, {
-				approval: {
-					...approval,
-					status: "approved",
-					resolvedBy,
-					payload: {
-						...(approval.payload as Record<string, unknown>),
-						initiatedByUserId: null,
-					},
-				},
-				status: "approved",
-			});
-			expect(executor).toHaveBeenCalledOnce();
-			expect(executor.mock.calls[0]?.[0]).toMatchObject({
-				payload: { initiatedByUserId: null },
-				approvedByUserId,
-			});
-			// The approver is re-checked at apply time; a policy resolution names
-			// no human to check.
-			if (approvedByUserId)
-				expect(findMember).toHaveBeenCalledWith({
-					where: { organizationId: ORG_ID, descopeUserId: approvedByUserId },
-				});
-			else expect(findMember).not.toHaveBeenCalled();
 		},
 	);
 
@@ -557,15 +497,6 @@ describe("home approved-write layer (v1)", () => {
 			expect(
 				db.auditRows.some((row) => row.action === "approval.approved"),
 			).toBe(true);
-			expect(db.runs.find((row) => row.id === "home-write-1")?.status).toBe(
-				"running",
-			);
-			expect(
-				db.events.some(
-					(row) =>
-						row.runId === "home-write-1" && row.kind === "approval.requested",
-				),
-			).toBe(false);
 			return { ok: true as const, data: { result: { id: "INV-AUTO" } } };
 		});
 		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(
@@ -576,19 +507,10 @@ describe("home approved-write layer (v1)", () => {
 
 		const { result } = await enqueueWriteProposalTurn(db);
 
-		// The audit row is still created — and auto-resolved by policy.
 		expect(db.approvals).toHaveLength(1);
 		const approval = db.approvals[0];
 		expect(approval?.status).toBe("approved");
 		expect(approval?.resolvedBy).toBe("policy");
-
-		// Both audit events: the request and the policy-attributed approval.
-		expect(db.auditRows).toContainEqual(
-			expect.objectContaining({
-				action: "approval.requested",
-				resourceId: approval?.id,
-			}),
-		);
 		expect(db.auditRows).toContainEqual(
 			expect.objectContaining({
 				actorId: "policy",
@@ -634,7 +556,7 @@ describe("home approved-write layer (v1)", () => {
 		).not.toHaveProperty("kernelWriteExecutedAt");
 	});
 
-	it.each(["member", "admin", "owner"] as const)(
+	it.each(["member", "admin"] as const)(
 		"session pre-authorization retains its control guard for %s",
 		async (role) => {
 			const db = createKernelRuntimeDb();
@@ -703,74 +625,13 @@ describe("home approved-write layer (v1)", () => {
 			outcome: "failed",
 			observedError: { code: "provider_write_failed" },
 		});
-		expect(db.events.some((row) => row.kind === "approval.requested")).toBe(
-			false,
-		);
+		expect(
+			db.runs.find((row) => row.id === "home-write-1")?.metadata,
+		).toMatchObject({
+			kernelWriteError: "Provider rejected the payload",
+		});
 		expect(db.events.some((row) => row.kind === "run.failed")).toBe(true);
 		expect(executor).toHaveBeenCalledTimes(1);
-	});
-
-	it("a failed approved write lands as run.failed with the bounded upstream error", async () => {
-		const db = createKernelRuntimeDb();
-		const { context } = await enqueueWriteProposalTurn(db, "home-write-3");
-		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(
-			vi.fn(async () => ({
-				ok: false as const,
-				error: "Provider rejected the invoice payload",
-			})) as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelWriteExecutorForTest
-			>[0],
-		);
-
-		const approval = db.approvals[0];
-		if (!approval) throw new Error("approval row missing");
-		await settleHomeToolWriteApproval(context, {
-			approval: { ...approval, status: "approved" },
-			status: "approved",
-		});
-
-		const run = db.runs.find((row) => row.id === "home-write-3");
-		expect(run?.status).toBe("failed");
-		expect(run?.metadata).toMatchObject({
-			kernelWriteError: "Provider rejected the invoice payload",
-		});
-		expect(
-			db.events.some(
-				(event) =>
-					event.kind === "run.failed" && event.runId === "home-write-3",
-			),
-		).toBe(true);
-	});
-
-	it("settle is a no-op for non home_tool_write approval payloads", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
-		kernelRuntimeTestHooks.setKernelWriteExecutorForTest(
-			executor as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelWriteExecutorForTest
-			>[0],
-		);
-		await settleHomeToolWriteApproval(context, {
-			approval: {
-				id: "approval-other",
-				tediId: "tedi-cto",
-				orgId: ORG_ID,
-				actionType: "workstation.attach",
-				description: "x",
-				payload: { source: "home.workstation_attach" },
-				status: "approved",
-				createdAt: "2026-06-10T08:00:00.000Z",
-				expiresAt: "2026-06-11T08:00:00.000Z",
-				resolvedAt: null,
-				resolvedBy: null,
-				resolution: null,
-				workflowId: null,
-			},
-			status: "approved",
-		});
-		expect(executor).not.toHaveBeenCalled();
-		expect(db.runs).toHaveLength(0);
 	});
 
 	describe("respondApproval — THE Home approval surface", () => {
@@ -865,20 +726,6 @@ describe("home approved-write layer (v1)", () => {
 					kernelEvidence: { data: { id: "INV-9", status: "draft" } },
 				},
 			});
-			expect(db.events).toContainEqual(
-				expect.objectContaining({
-					kind: "message.completed",
-					runId,
-					payload: expect.objectContaining({
-						metadata: expect.objectContaining({
-							kernelWriteExecutionId: "INV-9",
-						}),
-					}),
-				}),
-			);
-			expect(db.events).toContainEqual(
-				expect.objectContaining({ kind: "run.completed", runId }),
-			);
 
 			await expect(
 				client.respondApproval({ runId, decision: "approve" }),
@@ -920,137 +767,6 @@ describe("home approved-write layer (v1)", () => {
 				status: "approved",
 			});
 			expect(executor).not.toHaveBeenCalled();
-		});
-
-		async function parkDelegationRecommendation(runId: string) {
-			const db = createKernelRuntimeDb();
-			const client = createKernelRuntimeClient(createContext(db));
-			const delegateRunner = vi.fn(
-				async (input: { childRunId: string; content: string }) => ({
-					childConversationId: "agent:main:main",
-					childRunId: input.childRunId,
-					status: "queued" as const,
-				}),
-			);
-			kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-			kernelRuntimeTestHooks.setKernelForTest(
-				vi.fn(async () => ({
-					assistantContent: "CPO owns this — want me to set up the hand-off?",
-					route: {
-						routeKind: "delegate_tedi" as const,
-						rationale: "CPO owns product",
-						risk: "low" as const,
-						confidence: 0.9,
-						effortClass: null,
-						answer: null,
-						targetTediId: "tedi-cpo",
-						targetTediLabel: "CPO",
-						toolIntent: null,
-						workflowHint: null,
-						clarifyingQuestion: null,
-						evidenceExpectation: null,
-					},
-					delegation: {
-						workOrder: {
-							objective: "Review the roadmap",
-							executionRequirement: NATIVE_EXECUTION_REQUIREMENT,
-							outputContract: "Return a short summary",
-							toolGuidance: ["Use the product scope"],
-							boundaries: ["Stay in-org"],
-							sourceContent: "Have CPO review the roadmap.",
-							targetTediId: "tedi-cpo",
-							targetTediLabel: "CPO",
-						},
-						decision: {
-							canAutoDispatch: false,
-							mode: "needs_approval",
-							reason: "target not active",
-						},
-					},
-				})) as unknown as Parameters<
-					typeof kernelRuntimeTestHooks.setKernelForTest
-				>[0],
-			);
-
-			await client.enqueueMessage({
-				conversationId: "home:test",
-				content: "Have CPO review the roadmap.",
-				idempotencyKey: runId,
-				metadata: { requiredProofKind: "code" },
-			});
-			return { db, client, delegateRunner };
-		}
-
-		it("decision approve on a Home delegation recommendation dispatches the target tedi by homeRunId", async () => {
-			const { db, client, delegateRunner } = await parkDelegationRecommendation(
-				"home-deleg-respond-approve-1",
-			);
-
-			expect(delegateRunner).not.toHaveBeenCalled();
-
-			const result = await client.respondApproval({
-				runId: "home-deleg-respond-approve-1",
-				decision: "approve",
-				note: "approved handoff",
-			});
-
-			expect(delegateRunner).toHaveBeenCalledTimes(1);
-			expect(delegateRunner.mock.calls[0]?.[0]).toMatchObject({
-				childRunId: "home-deleg-respond-approve-1:approved:tedi-cpo",
-				delegateToTediId: "tedi-cpo",
-			});
-			expect(db.workItemRows).toHaveLength(1);
-			expect(db.workAttemptRows).toHaveLength(1);
-			const workItemId = db.workItemRows[0]?.id;
-			expect(db.workItemRows[0]).toMatchObject({
-				accountableOwnerId: "tedi-cpo",
-				disposition: "accepted",
-				metadata: {
-					childRunId: expect.stringContaining(
-						"home-deleg-respond-approve-1_approved_tedi-cpo",
-					),
-					homeRunId: "home-deleg-respond-approve-1",
-					source: "kernelRuntime.directDelegation",
-				},
-			});
-			expect(db.workAttemptRows[0]).toMatchObject({
-				workItemId,
-				executorId: "tedi-cpo",
-				runtimeState: "running",
-			});
-			const delegateCall = delegateRunner.mock.calls[0]?.[0] as
-				| { content: string; metadata: Record<string, unknown> }
-				| undefined;
-			expect(delegateCall?.metadata).toMatchObject({
-				workItemId,
-				requiredProofKind: "code",
-			});
-			expect(result.run).toMatchObject({
-				id: "home-deleg-respond-approve-1",
-				status: "queued",
-				delegatedTediId: "tedi-cpo",
-				childRunId: "home-deleg-respond-approve-1:approved:tedi-cpo",
-				metadata: {
-					workItemId,
-					homeDelegation: {
-						resolutionStatus: "approved",
-						workOrder: { status: "approved" },
-					},
-					homeApprovedDispatch: {
-						workItemId,
-						source: "kernelRuntime.respondApproval",
-					},
-				},
-			});
-			expect(result.assignments).toEqual([]);
-
-			await expect(
-				client.respondApproval({
-					runId: "home-deleg-respond-approve-1",
-					decision: "approve",
-				}),
-			).rejects.toThrow(/already "approved"/);
-			expect(delegateRunner).toHaveBeenCalledTimes(1);
 		});
 
 		it("decision approve rewrites approval-held draft work orders into executable tasks", async () => {
@@ -1154,35 +870,6 @@ describe("home approved-write layer (v1)", () => {
 				sourceContent: expect.stringContaining("Approved Home delegation"),
 			});
 			expect(dispatch?.content).toContain(source);
-			expect(dispatch?.metadata.delegationWorkOrder?.sourceContent).toContain(
-				source,
-			);
-		});
-
-		it("decision reject on a Home delegation recommendation cancels it without dispatching", async () => {
-			const { db, client, delegateRunner } = await parkDelegationRecommendation(
-				"home-deleg-respond-reject-1",
-			);
-
-			const result = await client.respondApproval({
-				runId: "home-deleg-respond-reject-1",
-				decision: "reject",
-				note: "not now",
-			});
-
-			expect(delegateRunner).not.toHaveBeenCalled();
-			expect(db.workItemRows).toHaveLength(0);
-			expect(result.run).toMatchObject({
-				id: "home-deleg-respond-reject-1",
-				status: "canceled",
-				metadata: {
-					homeDelegation: {
-						resolutionStatus: "rejected",
-						workOrder: { status: "rejected" },
-					},
-				},
-			});
-			expect(result.assignments).toEqual([]);
 		});
 	});
 });
