@@ -83,3 +83,24 @@ actions still need [approval](./approval-settings.md).
 2. In the account's actions menu, choose **Disconnect**, then confirm
    **Disconnect**. Tools that rely on that connection stop working until
    the account is connected again.
+
+## Check connections from the command line
+
+The [Tedix CLI](./cli.md) can list the same connections and the events they
+deliver. Add `--json` to any of these for a script.
+
+| Command                                    | What it does                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------- |
+| `tedix connections list`                   | List your apps and accounts with status, apps using each and last use         |
+| `tedix connections accounts`               | List organization accounts with last use and agent and skill access (admins)  |
+| `tedix connections accounts --stale`       | Show only accounts with no recorded use, or none in over 30 days              |
+| `tedix events list`                        | List event subscriptions (calendar, GitHub, Gmail, Slack, MCP) and health     |
+| `tedix events show <subscription-id>`      | Show one subscription's status, last notification, dispatch and error         |
+| `tedix events disable <subscription-id>`   | Stop delivery and unsubscribe; asks first unless you add `--yes`              |
+| `tedix events reconcile <subscription-id>` | Queue a calendar re-sync; asks first unless you add `--yes`                   |
+| `tedix events webhook set <https-url>`     | Send your Tedix events to a webhook; `tedix events webhook delete` removes it |
+
+Reading subscriptions needs settings write access. `disable` and `reconcile`
+need settings admin access. `events webhook set` reads the receiver's signing
+secret from `TEDIX_EVENT_WEBHOOK_SECRET`; run `tedix events --help` for the
+supported event names.
