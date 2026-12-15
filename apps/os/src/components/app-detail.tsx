@@ -54,7 +54,7 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { WidgetFrame } from "@/components/widget-frame";
-import { sentenceCase, formatCount, formatPercentPoints } from "@/lib/format";
+import { formatCount, formatPercentPoints } from "@/lib/format";
 import {
 	appAdaptersListQueryOptions,
 	appAnalyticsRange,
@@ -194,8 +194,26 @@ function clampWidgetFrameHeight(px: number): number {
 
 export interface ToolChipSpec {
 	label: string;
+	/** Plain-language explanation shown as the badge's tooltip. */
+	description: string;
 	tone: "read" | "write" | "destructive" | "neutral";
 }
+
+const READ_CHIP: ToolChipSpec = {
+	label: "Read",
+	description: "Only reads data and does not change anything.",
+	tone: "read",
+};
+const WRITE_CHIP: ToolChipSpec = {
+	label: "Write",
+	description: "Can create or update data.",
+	tone: "write",
+};
+const DESTRUCTIVE_CHIP: ToolChipSpec = {
+	label: "Destructive",
+	description: "Can delete or overwrite data.",
+	tone: "destructive",
+};
 
 /**
  * read/write/destructive chips derived from MCP tool annotations. Chips are
@@ -207,31 +225,53 @@ function toolAnnotationChips(
 	if (!annotations) return [];
 	const chips: ToolChipSpec[] = [];
 	if (annotations.readOnlyHint === true) {
-		chips.push({ label: "read", tone: "read" });
+		chips.push(READ_CHIP);
 	} else if (annotations.readOnlyHint === false) {
 		chips.push(
-			annotations.destructiveHint === true
-				? { label: "destructive", tone: "destructive" }
-				: { label: "write", tone: "write" },
+			annotations.destructiveHint === true ? DESTRUCTIVE_CHIP : WRITE_CHIP,
 		);
 	} else if (annotations.destructiveHint === true) {
-		chips.push({ label: "destructive", tone: "destructive" });
+		chips.push(DESTRUCTIVE_CHIP);
 	}
 	if (annotations.idempotentHint === true) {
-		chips.push({ label: "idempotent", tone: "neutral" });
+		chips.push({
+			label: "Safe to repeat",
+			description: "Running it again with the same input has no extra effect.",
+			tone: "neutral",
+		});
 	}
 	if (annotations.openWorldHint === true) {
-		chips.push({ label: "open world", tone: "neutral" });
+		chips.push({
+			label: "Reaches outside services",
+			description: "Can contact services or websites outside Tedix.",
+			tone: "neutral",
+		});
 	}
 	return chips;
 }
 
 function toolChips(tool: AppTool): ToolChipSpec[] {
 	const chips = toolAnnotationChips(tool.annotations);
-	if (tool.authRequired) chips.push({ label: "auth", tone: "neutral" });
-	if (isWidgetTool(tool)) chips.push({ label: "widget", tone: "neutral" });
+	if (tool.authRequired) {
+		chips.push({
+			label: "Needs sign-in",
+			description: "You must connect an account before this tool can run.",
+			tone: "neutral",
+		});
+	}
+	if (isWidgetTool(tool)) {
+		chips.push({
+			label: "Widget",
+			description: "Shows an interactive view alongside its result.",
+			tone: "neutral",
+		});
+	}
 	if (tool.enabled === false) {
-		chips.push({ label: "disabled", tone: "neutral" });
+		chips.push({
+			label: "Disabled",
+			description: "Turned off for this app, so agents cannot use it.",
+			tone: "neutral",
+		});
 	}
 	return chips;
 }
@@ -269,8 +309,12 @@ const TOOL_CHIP_VARIANTS: Record<ToolChipSpec["tone"], BadgeVariant> = {
 
 function ToolChip({ chip }: { chip: ToolChipSpec }) {
 	return (
-		<Badge variant={TOOL_CHIP_VARIANTS[chip.tone]} data-tone={chip.tone}>
-			{sentenceCase(chip.label)}
+		<Badge
+			variant={TOOL_CHIP_VARIANTS[chip.tone]}
+			data-tone={chip.tone}
+			title={chip.description}
+		>
+			{chip.label}
 		</Badge>
 	);
 }
