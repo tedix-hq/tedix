@@ -209,18 +209,23 @@ it("returns only the supervising tedi's current local result and scoped screensh
 it("lets only the opted-in project lead route and resolve routine proposals", async () => {
 	const { sqlite, runtimeClient } = fixture();
 	sqlite
-		.prepare("UPDATE projects SET lead_tedi_id = ?, metadata = ? WHERE id = ?")
-		.run(
-			STARTER_TEDI_ID,
+		.prepare("UPDATE projects SET lead_tedi_id = ? WHERE id = ?")
+		.run(STARTER_TEDI_ID, PROJECT_ID);
+	const setTriageMetadata = sqlite.prepare(
+		"UPDATE projects SET metadata = ? WHERE id = ?",
+	);
+	const grantExecutors = (executors: string[]) =>
+		setTriageMetadata.run(
 			JSON.stringify({
 				workTriage: {
 					version: 1,
 					tediId: STARTER_TEDI_ID,
-					executors: ["codex"],
+					executors,
 				},
 			}),
 			PROJECT_ID,
 		);
+	grantExecutors(["codex"]);
 	// Refile the fixture task as an unowned, unfiled proposal at version 1.
 	sqlite.exec(`DELETE FROM work_items WHERE id='${WORK_ITEM_ID}';
 		INSERT INTO work_items(id,org_id,title,description,work_kind,disposition,steward_type,steward_id,admission_spec_revision,created_at)
@@ -239,6 +244,11 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 		projectId: PROJECT_ID,
 		expectedWorkItemVersion: 1,
 		executorReference: { type: "external_agent" as const, id: "codex" },
+	};
+	const triageAccept = {
+		id: WORK_ITEM_ID,
+		expectedWorkItemVersion: 2,
+		doneLooksLike: "The test passes",
 	};
 	await expect(starter.listTriage({})).resolves.toMatchObject({
 		routingProjects: [
@@ -268,19 +278,26 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	await expect(starter.accept(acceptance)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
-	const triageAccept = {
-		id: WORK_ITEM_ID,
-		expectedWorkItemVersion: 2,
-		doneLooksLike: "The test passes",
-	};
 	await expect(bystander.acceptTriage(triageAccept)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
+	setTriageMetadata.run("{}", PROJECT_ID);
+	await expect(starter.acceptTriage(triageAccept)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		message: expect.stringContaining("Allow lead to triage"),
+	});
+	grantExecutors(["devin"]);
+	await expect(starter.acceptTriage(triageAccept)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		message: expect.stringContaining("list_work_triage"),
+	});
+	grantExecutors(["codex"]);
 	await expect(
 		starter.acceptTriage({ ...triageAccept, expectedWorkItemVersion: 1 }),
 	).rejects.toMatchObject({ code: "CONFLICT" });
 	await expect(starter.acceptTriage(triageAccept)).resolves.toMatchObject({
 		disposition: "accepted",
+		acceptanceContract: { doneLooksLike: "The test passes" },
 	});
 
 	sqlite

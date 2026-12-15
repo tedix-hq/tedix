@@ -97,16 +97,22 @@ const triageReadOs = authOs.use(
 export const acceptTriageProcedure = triageWriteOs.acceptTriage.handler(
 	async ({ input, context }) => {
 		const item = await assertWorkItemAccess(context, input.id);
-		const triage =
-			item.projectId &&
-			item.accountableOwnerId &&
-			item.executorType === "external_agent"
-				? await workTriageAuthority(context, item, item.projectId)
-				: undefined;
-		if (!triage || !triage.grant.executors.some((id) => id === item.executorId))
+		const triage = item.projectId
+			? await workTriageAuthority(context, item, item.projectId)
+			: undefined;
+		if (!triage)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Project triage acceptance requires a routed routine proposal and an approved executor",
+				"Only the project lead tedi can accept routine proposals under the project Work triage grant (workTriage). An organization owner can enable it in the project’s Automatic triage settings with “Allow lead to triage.”",
+			);
+		if (
+			!item.accountableOwnerId ||
+			item.executorType !== "external_agent" ||
+			!triage.grant.executors.some((id) => id === item.executorId)
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"The project Work triage grant is active. Route the proposal with update_work_item_specification using an executor listed for this project by list_work_triage, then retry acceptance with the updated Work Item version. If an executor is already assigned, the grant must permit that executor.",
 			);
 		const acceptanceContract = {
 			version: 1 as const,
