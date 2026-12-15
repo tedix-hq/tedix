@@ -194,24 +194,37 @@ function createExecutionRefs(): CodeModeExecutionRefs {
 	};
 }
 
-/** Usage resets that lift an organization's monthly credit limit. */
-const LIMIT_LIFTING_ENDPOINTS = new Set([
-	"billing/grantUsageReset",
-	"billing/useUsageReset",
+/** Billing reads and writes that recover an organization at its credit limit. */
+const CREDIT_RECOVERY_ENDPOINTS = new Set([
+	"billing/getOverview",
 	"billing/listUsageResets",
+	"billing/useUsageReset",
+	"billing/grantUsageReset",
+	"billing/createTopUpCheckout",
+	"billing/setPayAsYouGo",
+	"billing/grantTopUpCredits",
+	"billing/setAccountCredits",
+	"billing/assignInternalPlan",
+	"billing/correctBillingPeriod",
 ]);
 
 /**
- * A direct call that lifts an organization's credit limit: the whole
- * organization usage reset, listing, granting or using a usage reset.
+ * A direct call that needs no credits: discovery, the runtime identity
+ * read, or a billing call that reads or lifts the organization's credit
+ * limit, including the whole-organization usage reset.
  * On Connect, `tedix.<tool>` resolves to the selected organization's mount.
  */
-function liftsOrganizationCreditLimit(
+function skipsCreditAdmission(
 	serverCtx: ServerContext,
 	namespaceOverrides: Record<string, string> | undefined,
 	callable: string,
 	args: string,
 ): boolean {
+	if (
+		callable.startsWith("discover.") ||
+		callable === `${CODEMODE_NAMESPACE}.__runtime`
+	)
+		return true;
 	let input: unknown;
 	try {
 		[input] = JSON.parse(args) as unknown[];
@@ -245,7 +258,7 @@ function liftsOrganizationCreditLimit(
 	if (endpoints.length === 0) return false;
 	if (
 		endpoints.every(
-			(endpoint) => endpoint && LIMIT_LIFTING_ENDPOINTS.has(endpoint),
+			(endpoint) => endpoint && CREDIT_RECOVERY_ENDPOINTS.has(endpoint),
 		)
 	)
 		return true;
@@ -953,11 +966,11 @@ export async function registerCodeModeTools(
 										},
 										providers,
 									});
-						// Lifting an organization's credit limit must work at the limit;
-						// the API still decides who may reset, grant or use a reset.
+						// Discovery and billing recovery must work at the credit limit;
+						// the API still decides who may read billing or lift the limit.
 						if (
 							direct &&
-							liftsOrganizationCreditLimit(
+							skipsCreditAdmission(
 								serverCtx,
 								namespaceOverrides,
 								direct.callable,

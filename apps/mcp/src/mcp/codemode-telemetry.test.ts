@@ -391,7 +391,7 @@ describe("Code Mode tail telemetry", () => {
 		expect(executeToolMock).not.toHaveBeenCalled();
 	});
 
-	it("runs only the organization usage resets while credits are used up", async () => {
+	it("runs only discovery and billing recovery while credits are used up", async () => {
 		executeToolMock.mockResolvedValue({
 			content: [],
 			structuredContent: { ok: true },
@@ -414,12 +414,26 @@ describe("Code Mode tail telemetry", () => {
 			config: { transport: "rpc", endpoint: "billing/grantUsageReset" },
 			annotations: { readOnlyHint: false, destructiveHint: false },
 		});
+		const recovery = (
+			[
+				["get_billing_overview", "billing/getOverview"],
+				["create_top_up_checkout", "billing/createTopUpCheckout"],
+				["set_pay_as_you_go", "billing/setPayAsYouGo"],
+			] as const
+		).map(([name, endpoint]) =>
+			tool({
+				toolId: `billing__${name}`,
+				config: { transport: "rpc", endpoint },
+				annotations: { readOnlyHint: false, destructiveHint: false },
+			}),
+		);
 		const ctx = makeServerCtx(
 			new Map([
 				["test__soft_fail", tool()],
 				[reset.toolId, reset],
 				[useReset.toolId, useReset],
 				[grantReset.toolId, grantReset],
+				...recovery.map((row) => [row.toolId, row] as const),
 			]),
 		);
 		ctx.appMetadata!.mcpConfig!.toolScopes = {
@@ -427,6 +441,9 @@ describe("Code Mode tail telemetry", () => {
 			reset_credit_usage: [],
 			use_usage_reset: [],
 			grant_usage_reset: [],
+			get_billing_overview: [],
+			create_top_up_checkout: [],
+			set_pay_as_you_go: [],
 		};
 		Object.assign(ctx, {
 			callerIdentity: {
@@ -469,11 +486,31 @@ describe("Code Mode tail telemetry", () => {
 				callable: "billing.grant_usage_reset",
 				args: { expiresAt: "2027-01-31T00:00:00.000Z" },
 			},
+			{ callable: "billing.get_billing_overview", args: {} },
+			{
+				callable: "billing.create_top_up_checkout",
+				args: { packKey: "credits-1000" },
+			},
 		]) {
 			const allowed = await call({ invocation });
 			expect(allowed.isError).not.toBe(true);
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(3);
+		// Pay-as-you-go spends money, so it still asks for approval.
+		const payg = await call({
+			invocation: {
+				callable: "billing.set_pay_as_you_go",
+				args: { enabled: true, monthlyCapMicros: 1 },
+			},
+		});
+		expect(JSON.stringify(payg)).not.toContain("monthly_credit_limit_reached");
+		for (const code of [
+			'async () => discover.search("billing")',
+			"async () => codemode.__runtime()",
+		]) {
+			const allowed = await call({ code });
+			expect(allowed.isError, JSON.stringify(allowed)).not.toBe(true);
+		}
+		expect(executeToolMock).toHaveBeenCalledTimes(5);
 		expect(walletRoutes).toEqual([]);
 
 		for (const input of [
@@ -489,8 +526,11 @@ describe("Code Mode tail telemetry", () => {
 			const refused = await call(input);
 			expect(refused.isError).toBe(true);
 			expect(JSON.stringify(refused)).toContain("monthly_credit_limit_reached");
+			expect(JSON.stringify(refused)).toContain(
+				"billing.create_top_up_checkout",
+			);
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(3);
+		expect(executeToolMock).toHaveBeenCalledTimes(5);
 		expect(walletRoutes).toEqual(["charge", "charge", "charge"]);
 
 		// On Connect, `tedix.*` forwards to the selected organization's mount.
@@ -560,14 +600,14 @@ describe("Code Mode tail telemetry", () => {
 			const allowed = await connectCall({ invocation });
 			expect(allowed.isError).not.toBe(true);
 		}
-		expect(executeToolMock).toHaveBeenCalledTimes(6);
+		expect(executeToolMock).toHaveBeenCalledTimes(8);
 		expect(walletRoutes).toHaveLength(3);
 		const refused = await connectCall({
 			invocation: { callable: "tedix.soft_fail", args: {} },
 		});
 		expect(JSON.stringify(refused)).toContain("monthly_credit_limit_reached");
 		expect(walletRoutes).toHaveLength(4);
-		expect(executeToolMock).toHaveBeenCalledTimes(6);
+		expect(executeToolMock).toHaveBeenCalledTimes(8);
 	});
 });
 
