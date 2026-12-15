@@ -54,7 +54,7 @@ import {
 	type WorkActor,
 	type WorkExecutor,
 } from "./factory-state";
-import { buildHandInStatements } from "./hand-in";
+import { buildHandInStatements } from "./hand-in-statements";
 import { unacknowledgedOwnerUpdates } from "./owner-updates";
 import { completeWorkWaitingOnUnrequiredChecks } from "./production-verification";
 import { chooseHandInReview } from "./review-level";
