@@ -5,16 +5,30 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import type { MemoryEntitySchema } from "@tedix/api-contract/contracts/memory-entities";
+import type {
+	MemoryEntityResolutionDecisionSchema,
+	MemoryEntitySchema,
+} from "@tedix/api-contract/contracts/memory-entities";
 import type { z } from "zod";
 import { LoadError } from "@/components/kumo/alert";
-import { Badge } from "@/components/kumo/badge";
+import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osQuery } from "@/lib/os-query-options";
 
 type Entity = z.infer<typeof MemoryEntitySchema>;
+
+const DELETED_ENTITY = "Deleted entity";
+
+const MERGE_STATUS: Record<
+	z.infer<typeof MemoryEntityResolutionDecisionSchema>["status"],
+	{ label: string; variant: BadgeVariant }
+> = {
+	proposed: { label: "Proposed", variant: "secondary" },
+	accepted: { label: "Merged", variant: "primary" },
+	rejected: { label: "Rejected", variant: "error" },
+};
 
 function MergeCandidate({
 	source,
@@ -192,10 +206,12 @@ export function MemoryEntityMergeReview({
 				<ul className="m-0 grid list-none gap-2 p-0">
 					{decisions.map(({ decision, currentEntity, candidateEntity }) => (
 						<li key={decision.id} className="flex flex-wrap items-center gap-2">
-							<Badge>{decision.status}</Badge>
+							<Badge variant={MERGE_STATUS[decision.status].variant}>
+								{MERGE_STATUS[decision.status].label}
+							</Badge>
 							<Text className="wrap-anywhere">
-								{currentEntity?.displayName ?? decision.sourceEntityId} →{" "}
-								{candidateEntity?.displayName ?? decision.targetEntityId}
+								{currentEntity?.displayName ?? DELETED_ENTITY} →{" "}
+								{candidateEntity?.displayName ?? DELETED_ENTITY}
 							</Text>
 							<Text role="caption" tone="secondary">
 								{decision.rationale}
