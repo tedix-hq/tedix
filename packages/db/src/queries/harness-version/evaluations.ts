@@ -217,7 +217,9 @@ export async function getEvalSummaryForVersion(
 /**
  * Insert one eval result. Conflict-do-nothing on `id` so a retried emission
  * (the eval runner emits via durable retries) is idempotent. Callers pass a
- * stable `id` (e.g. `her_{harnessVersionId}_{lane}_{runId}`).
+ * stable `id` (e.g. `her_{harnessVersionId}_{lane}_{runId}`). A retry stamps a
+ * new `createdAt`, so the read-back match ignores it; changed content still
+ * conflicts.
  */
 export async function recordEvalResult(
 	db: DbQueryClient,
@@ -286,8 +288,7 @@ export async function recordEvalResult(
 		persisted.passed === result.passed &&
 		persisted.lane === (result.lane ?? null) &&
 		persisted.taskSetId === (result.taskSetId ?? null) &&
-		sameJson(persisted.metadata, expectedMetadata) &&
-		persisted.createdAt === result.createdAt
+		sameJson(persisted.metadata, expectedMetadata)
 	);
 }
 
@@ -368,8 +369,7 @@ export async function recordEvalRun(
 		persisted.meanScore === run.meanScore &&
 		persisted.eligible === run.eligible &&
 		sameJson(persisted.report, run.report ?? null) &&
-		sameJson(persisted.metadata, expectedMetadata) &&
-		persisted.createdAt === run.createdAt
+		sameJson(persisted.metadata, expectedMetadata)
 	);
 }
 

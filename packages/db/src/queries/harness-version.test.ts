@@ -259,6 +259,29 @@ describe("harness eval ownership boundary", () => {
 		expect(await recordEvalResult(db, result)).toBe(true);
 	});
 
+	it("accepts a queue retry that stamps a new createdAt", async () => {
+		const { db } = ownershipFixture();
+		const owned = {
+			harnessVersionId: "hv-1",
+			tediId: "tedi-1",
+			orgId: "org-1",
+		} as const;
+		expect(await recordEvalResult(db, evalResult(owned))).toBe(true);
+		expect(
+			await recordEvalResult(
+				db,
+				evalResult({ ...owned, createdAt: "2026-05-31T00:00:09.000Z" }),
+			),
+		).toBe(true);
+		expect(await recordEvalRun(db, evalRun())).toBe(true);
+		expect(
+			await recordEvalRun(
+				db,
+				evalRun({ createdAt: "2026-09-22T00:00:09.000Z" }),
+			),
+		).toBe(true);
+	});
+
 	it("rejects an eval-run retry whose unpersisted score changed", async () => {
 		const { db, sqlite } = ownershipFixture();
 		expect(await recordEvalRun(db, evalRun())).toBe(true);
@@ -327,6 +350,30 @@ describe("harness eval ownership boundary", () => {
 				)
 				.get(),
 		).toEqual({ tedi_id: "tedi-1", artifact_ids: '["victim"]' });
+	});
+
+	it("merges a same-tedi re-emission after a harness version bump", async () => {
+		const { db, sqlite } = ownershipFixture();
+		expect(await recordTraceBundle(db, traceBundle())).toBe(true);
+		expect(
+			await recordTraceBundle(
+				db,
+				traceBundle({ harnessVersionId: "hv-legacy", artifactIds: ["a-1"] }),
+			),
+		).toBe(true);
+		expect(
+			await recordTraceBundle(
+				db,
+				traceBundle({ runId: "other-run", artifactIds: ["unrelated"] }),
+			),
+		).toBe(false);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT harness_version_id, artifact_ids FROM trace_bundles WHERE id = 'bundle-1'",
+				)
+				.get(),
+		).toEqual({ harness_version_id: "hv-1", artifact_ids: '["a-1"]' });
 	});
 
 	it("lets only one ownership tuple claim a concurrently reused trace id", async () => {

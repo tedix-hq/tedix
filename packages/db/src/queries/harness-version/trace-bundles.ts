@@ -350,11 +350,13 @@ export async function recordTraceBundle(
 		.where(eq(table.id, bundle.id))
 		.limit(1);
 	const existing = existingRows[0];
+	// The ledger mirror and learning trace emit the same run's bundle. Allow
+	// both writes for the same tedi, org, and run and keep the first version.
 	if (
 		existing &&
 		(existing.tediId !== bundle.tediId ||
 			existing.orgId !== (bundle.orgId ?? null) ||
-			existing.harnessVersionId !== bundle.harnessVersionId)
+			existing.runId !== bundle.runId)
 	) {
 		return false;
 	}
@@ -388,7 +390,7 @@ export async function recordTraceBundle(
 				.select({
 					tediId: table.tediId,
 					orgId: table.orgId,
-					harnessVersionId: table.harnessVersionId,
+					runId: table.runId,
 				})
 				.from(table)
 				.where(eq(table.id, bundle.id))
@@ -397,7 +399,7 @@ export async function recordTraceBundle(
 		return (
 			persisted?.tediId === bundle.tediId &&
 			persisted.orgId === (bundle.orgId ?? null) &&
-			persisted.harnessVersionId === bundle.harnessVersionId
+			persisted.runId === bundle.runId
 		);
 	}
 
@@ -421,7 +423,6 @@ export async function recordTraceBundle(
 				existing.artifactIds,
 				bundle.artifactIds,
 			),
-			harnessVersionId: existing.harnessVersionId || bundle.harnessVersionId,
 			evalResultId: existing.evalResultId ?? bundle.evalResultId ?? null,
 			bundleUri: existing.bundleUri ?? bundle.bundleUri ?? null,
 			outcome: existing.outcome ?? bundle.outcome ?? null,
@@ -437,7 +438,6 @@ export async function recordTraceBundle(
 			and(
 				eq(table.id, bundle.id),
 				eq(table.tediId, bundle.tediId),
-				eq(table.harnessVersionId, bundle.harnessVersionId),
 				bundle.orgId ? eq(table.orgId, bundle.orgId) : isNull(table.orgId),
 			),
 		);
