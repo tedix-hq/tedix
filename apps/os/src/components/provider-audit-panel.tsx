@@ -1,19 +1,26 @@
-import type { AuditConnectionProviderSettingsOutput } from "@tedix/api-contract/schemas/connections";
 import { useMutation } from "@tanstack/react-query";
+import type { AuditConnectionProviderSettingsOutput } from "@tedix/api-contract/schemas/connections";
 import {
 	Alert,
 	AlertDescription,
 	AlertTitle,
 	LoadError,
 } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { providerAuditMutationOptions } from "@/lib/query-options/connections";
 
+const severityDisplay = {
+	critical: { label: "Critical", variant: "error", rank: 0 },
+	warning: { label: "Warning", variant: "warning", rank: 1 },
+	info: { label: "Info", variant: "info", rank: 2 },
+} as const;
+
 /** Checks provider settings (scopes, redirect and endpoint URLs) on demand. */
 export function ProviderAuditPanel() {
 	const audit = useMutation(providerAuditMutationOptions());
-	const result: AuditConnectionProviderSettingsOutput | undefined = audit.data;
+	const result = audit.data;
 	return (
 		<section aria-label="Provider setup audit" className="space-y-3">
 			<div className="flex items-center justify-between gap-3">
@@ -38,26 +45,55 @@ export function ProviderAuditPanel() {
 					onRetry={() => audit.mutate()}
 				/>
 			) : null}
-			{result && result.issues.length === 0 ? (
+			{result ? <ProviderAuditResults result={result} /> : null}
+		</section>
+	);
+}
+
+function ProviderAuditResults({
+	result,
+}: {
+	result: AuditConnectionProviderSettingsOutput;
+}) {
+	const { summary } = result;
+	const providerNames = new Map(
+		result.apps.map(({ appId, name }) => [appId, name]),
+	);
+	const issues = result.issues.toSorted(
+		(a, b) =>
+			severityDisplay[a.severity].rank - severityDisplay[b.severity].rank,
+	);
+	return (
+		<>
+			<Text tone="secondary">
+				{summary.critical} critical · {summary.warning} warning · {summary.info}{" "}
+				info
+			</Text>
+			{issues.length === 0 ? (
 				<Alert>
 					<AlertTitle>No problems found</AlertTitle>
 					<AlertDescription>
-						Checked {result.summary.total} providers.
+						Checked {summary.total} providers.
 					</AlertDescription>
 				</Alert>
-			) : null}
-			{result && result.issues.length > 0 ? (
+			) : (
 				<ul className="space-y-2" aria-label="Audit findings">
-					{result.issues.map((issue) => (
-						<li key={`${issue.appId}:${issue.code}`}>
-							<Text weight="semibold">
-								{issue.appId} · {issue.severity}
-							</Text>
-							<Text tone="secondary">{issue.message}</Text>
-						</li>
-					))}
+					{issues.map((issue) => {
+						const { label, variant } = severityDisplay[issue.severity];
+						return (
+							<li key={`${issue.appId}:${issue.code}`}>
+								<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+									<Text weight="semibold">
+										{providerNames.get(issue.appId) ?? issue.appId}
+									</Text>
+									<Badge variant={variant}>{label}</Badge>
+								</div>
+								<Text tone="secondary">{issue.message}</Text>
+							</li>
+						);
+					})}
 				</ul>
-			) : null}
-		</section>
+			)}
+		</>
 	);
 }
