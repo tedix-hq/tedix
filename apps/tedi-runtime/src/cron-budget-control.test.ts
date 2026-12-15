@@ -82,6 +82,7 @@ assert.equal(
 	const impl: string[] = [];
 	const logs: Array<Record<string, unknown>> = [];
 	let creditChecks = 0;
+	let creditsRestored = false;
 	let releaseChecks!: () => void;
 	const checksHeld = new Promise<void>((resolve) => {
 		releaseChecks = resolve;
@@ -92,11 +93,13 @@ assert.equal(
 				creditChecks += 1;
 				await checksHeld;
 				return Response.json({
-					json: {
-						allowed: false,
-						code: "monthly_credit_limit_reached",
-						message: "Credits and caps renew on August 1, 2026 (UTC).",
-					},
+					json: creditsRestored
+						? { allowed: true }
+						: {
+								allowed: false,
+								code: "monthly_credit_limit_reached",
+								message: "Credits and caps renew on August 1, 2026 (UTC).",
+							},
 				});
 			},
 		},
@@ -113,6 +116,8 @@ assert.equal(
 			sessionRepo: { findTurnByIdempotencyKey: () => null },
 			async runFacetWorkflowTurnImpl(input: { runId: string }) {
 				impl.push(input.runId);
+				if (creditsRestored)
+					return { text: "Done.", stopReason: "stop", toolCalls: [] };
 				throw new BillingAdmissionError(
 					"monthly_credit_limit_reached",
 					`${reason} — Credits renew on August 1, 2026 (UTC).`,
@@ -154,18 +159,19 @@ assert.equal(
 				/monthly_credit_limit_reached — Credits and caps renew/,
 			);
 		}
-		// Inside the pause no credit check runs; after it, the check refuses again.
+		// Inside the pause the credit check still answers, with its own renewal
+		// text; after it lapses, the check refuses again.
 		await assert.rejects(
 			first.runFacetWorkflowTurn(wake("tedi-1", "wake-4")),
-			/^Error: Paused until .* monthly_credit_limit_reached/,
+			/monthly_credit_limit_reached — Credits and caps renew/,
 		);
-		assert.equal(creditChecks, 3);
+		assert.equal(creditChecks, 4);
 		clock = now + BUDGET_PAUSE_MS;
 		await assert.rejects(
 			first.runFacetWorkflowTurn(wake("tedi-1", "wake-5")),
 			/monthly_credit_limit_reached/,
 		);
-		assert.equal(creditChecks, 4);
+		assert.equal(creditChecks, 5);
 		await assert.rejects(
 			first.runFacetWorkflowTurn({
 				...wake("tedi-1", "person-1"),
@@ -174,12 +180,24 @@ assert.equal(
 			}),
 			/monthly_credit_limit_reached/,
 		);
+		// A usage reset or top-up restores credits inside the pause: the next
+		// wake lifts it and runs.
+		creditsRestored = true;
+		clock += 60_000;
+		assert.ok(activeBudgetPause(first.ctx.storage.kv, clock));
+		const resumed = await first.runFacetWorkflowTurn(wake("tedi-1", "wake-6"));
+		assert.equal(resumed.text, "Done.");
+		assert.equal(activeBudgetPause(first.ctx.storage.kv, clock), null);
 	} finally {
 		Date.now = originalNow;
 		console.error = originalError;
 		console.warn = originalWarn;
 	}
-	assert.deepEqual(impl, ["person-1"], "only the person's turn opened a facet");
+	assert.deepEqual(
+		impl,
+		["person-1", "wake-6"],
+		"only the person's turn opened a facet until credits were restored",
+	);
 	assert.deepEqual(
 		logs.map(({ event, trigger, tediRef }) => ({ event, trigger, tediRef })),
 		[

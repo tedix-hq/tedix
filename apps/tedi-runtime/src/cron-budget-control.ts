@@ -98,6 +98,17 @@ export function activeBudgetPause(
 	return stored && shouldSuppressCronForBudget(stored, nowMs) ? stored : null;
 }
 
+/**
+ * Whether a pause came from a monthly credit limit, which the turn credit
+ * check can confirm lifted: a usage reset, top-up, pay-as-you-go or a new
+ * period restores credits before the pause would expire. Other denials keep
+ * their pause until it lapses.
+ */
+export function isMonthlyLimitPause(pause: CronBudgetSuppression): boolean {
+	const code = /billing policy: ([a-z_]+)/.exec(pause.reason)?.[1];
+	return code !== undefined && MONTHLY_LIMIT_CODES.has(code);
+}
+
 const BUDGET_STOP_LOGGED_STORAGE_KEY = "governance:budget-stop-logged-at";
 
 /**

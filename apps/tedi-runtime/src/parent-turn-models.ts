@@ -6,8 +6,10 @@ import {
 	buildCronBudgetSuppression,
 	CRON_BUDGET_SUPPRESSION_STORAGE_KEY,
 	type CronBudgetSuppression,
+	isMonthlyLimitPause,
 	shouldSuppressCronForBudget,
 } from "./cron-budget-control";
+import { readTurnCredits } from "./billing-reservation-client";
 import {
 	DEFAULT_TEDI_MODEL_POLICY,
 	modelOverrideForSurface,
@@ -30,7 +32,8 @@ const MODEL_POLICY_FETCH_TIMEOUT_MS = 20_000;
 export const parentTurnModels = {
 	/**
 	 * Whether scheduled turns are paused after a billing-policy denial. The
-	 * marker is durable across hibernation and lapses after `BUDGET_PAUSE_MS`.
+	 * marker is durable across hibernation and lapses after `BUDGET_PAUSE_MS`,
+	 * or as soon as the credit check finds a monthly limit's credits restored.
 	 */
 	async cronBudgetSuppression(
 		this: RuntimeParentTurnsHost,
@@ -38,7 +41,19 @@ export const parentTurnModels = {
 		const stored = await this.ctx.storage
 			.get<CronBudgetSuppression>(CRON_BUDGET_SUPPRESSION_STORAGE_KEY)
 			.catch(() => undefined);
-		if (stored && shouldSuppressCronForBudget(stored, Date.now()))
+		const orgId = identityValue(this.state.orgId);
+		const tediId = identityValue(this.state.tediId);
+		if (
+			stored &&
+			shouldSuppressCronForBudget(stored, Date.now()) &&
+			!(
+				isMonthlyLimitPause(stored) &&
+				orgId &&
+				tediId &&
+				(await readTurnCredits(this.env, { organizationId: orgId, tediId })) ===
+					"allowed"
+			)
+		)
 			return stored;
 		if (stored) {
 			await this.ctx.storage

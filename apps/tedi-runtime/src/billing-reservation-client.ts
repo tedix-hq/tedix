@@ -563,14 +563,15 @@ export async function recordGatewayUsage(
 }
 
 /**
- * The monthly-limit refusal a background turn of this tedi would meet, read
- * before its facet opens; null when it may run. Fails open: when the check
- * cannot answer, the turn's own paid calls are still admitted one by one.
+ * Whether a background turn of this tedi can still be paid, read before its
+ * facet opens: `"allowed"`, the monthly-limit refusal it would meet, or null
+ * when the check cannot answer. Callers fail open on null: the turn's own
+ * paid calls are still admitted one by one.
  */
-export async function readTurnCreditRefusal(
+export async function readTurnCredits(
 	env: Pick<BillingReservationEnv, "API_SERVICE">,
 	input: { organizationId: string; tediId: string },
-): Promise<BillingAdmissionError | null> {
+): Promise<"allowed" | BillingAdmissionError | null> {
 	if (!env.API_SERVICE) return null;
 	const reply = await callRpc<unknown>(
 		"runtimeEntitlements/checkTurnCredits",
@@ -585,7 +586,8 @@ export async function readTurnCreditRefusal(
 	const parsed = CheckTurnCreditsResponseSchema.safeParse(
 		record && "json" in record ? record.json : record,
 	);
-	if (!parsed.success || parsed.data.allowed) return null;
+	if (!parsed.success) return null;
+	if (parsed.data.allowed) return "allowed";
 	return new BillingAdmissionError(
 		parsed.data.code,
 		`${BILLING_POLICY_DENIED_MESSAGE}${parsed.data.code} — ${parsed.data.message}`,

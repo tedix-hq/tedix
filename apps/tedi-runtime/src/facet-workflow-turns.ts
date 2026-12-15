@@ -23,11 +23,13 @@ import { type FacetBudgetStopReason } from "./conversation-facet";
 import {
 	activeBudgetPause,
 	claimBudgetStopLog,
+	CRON_BUDGET_SUPPRESSION_STORAGE_KEY,
+	isMonthlyLimitPause,
 	recordMonthlyLimitPause,
 } from "./cron-budget-control";
 import {
 	billingPolicyDeniedWorkflowResult,
-	readTurnCreditRefusal,
+	readTurnCredits,
 } from "./billing-reservation-client";
 import { cronFacetToolSurface } from "./cron-tool-surface";
 import { cronTurnMaxSteps, facetTurnFailureReason } from "./cron-turn-outcome";
@@ -204,23 +206,35 @@ export const facetWorkflowTurns = {
 				};
 				// While a monthly limit refuses this tedi, a turn no person started
 				// ends here with the same credits-used-up answer, before a facet
-				// opens or a model call is reserved: first on this tedi's pause,
-				// then on the organization's credits, which every tedi shares.
+				// opens or a model call is reserved: on the organization's
+				// credits, which every tedi shares, then on this tedi's pause. A
+				// monthly-limit pause lifts as soon as the check finds credits
+				// restored, so a usage reset or top-up takes effect at once.
 				if (origin.trigger !== "person") {
-					const pause = activeBudgetPause(this.ctx.storage.kv, Date.now());
-					const refusal = pause
-						? new Error(
-								`Paused until ${new Date(pause.resetAtMs).toISOString()} after ${pause.reason}`,
-							)
-						: this.state.orgId && this.state.tediId
-							? await readTurnCreditRefusal(this.env, {
+					const kv = this.ctx.storage.kv;
+					const pause = activeBudgetPause(kv, Date.now());
+					const credits =
+						this.state.orgId &&
+						this.state.tediId &&
+						(!pause || isMonthlyLimitPause(pause))
+							? await readTurnCredits(this.env, {
 									organizationId: this.state.orgId,
 									tediId: this.state.tediId,
 								})
 							: null;
+					if (pause && credits === "allowed")
+						kv.delete(CRON_BUDGET_SUPPRESSION_STORAGE_KEY);
+					const refusal =
+						credits instanceof Error
+							? credits
+							: pause && credits !== "allowed"
+								? new Error(
+										`Paused until ${new Date(pause.resetAtMs).toISOString()} after ${pause.reason}`,
+									)
+								: null;
 					if (refusal) {
-						recordMonthlyLimitPause(this.ctx.storage.kv, refusal, Date.now());
-						logBudgetRefusal(this.ctx.storage.kv, refusal, origin);
+						recordMonthlyLimitPause(kv, refusal, Date.now());
+						logBudgetRefusal(kv, refusal, origin);
 						throw refusal;
 					}
 				}
