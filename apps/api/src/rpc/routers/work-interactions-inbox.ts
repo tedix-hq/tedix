@@ -22,7 +22,10 @@ import {
 	listDeckSourceObjectivesAndWorkFacts,
 } from "@tedix/db/queries/work-items/deck-sweep";
 import { listWorkItemTitlesByShortIds } from "@tedix/db/queries/work-items/work-item-reads";
-import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import {
+	getWorkInteraction,
+	getWorkInteractions,
+} from "@tedix/db/queries/work-items/interactions";
 import {
 	listWorkInteractionInbox,
 	listWorkInteractionInboxEnrichment,
@@ -591,11 +594,16 @@ export const listUndeliveredProcedure = readOs.listUndelivered.handler(
 			host: input.host,
 			limit: input.limit,
 		});
+		const requests = new Map(
+			(
+				await getWorkInteractions(context.db, {
+					orgId,
+					interactionIds: rows.map((row) => row.interactionId),
+				})
+			).map((request) => [request.id, request]),
+		);
 		for (const row of rows) {
-			const request = await getWorkInteraction(context.db, {
-				orgId,
-				interactionId: row.interactionId,
-			});
+			const request = requests.get(row.interactionId);
 			const changed =
 				request &&
 				(await recheckDecisionAction(context.db, request, observedAt));

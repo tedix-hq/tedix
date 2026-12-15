@@ -349,6 +349,25 @@ export async function getWorkInteraction(
 	);
 }
 
+/** Several requests in one select; IDs that do not exist in the organization are absent. */
+export async function getWorkInteractions(
+	db: DbQueryClient,
+	p: { orgId: string; interactionIds: string[] },
+) {
+	const interactionIds = [...new Set(p.interactionIds)];
+	if (interactionIds.length === 0) return [];
+	const workInteractions = coreTable(db, d1WorkInteractions);
+	return db
+		.select(interactionColumns(db))
+		.from(workInteractions)
+		.where(
+			and(
+				eq(workInteractions.orgId, p.orgId),
+				anyIds(db, workInteractions.id, interactionIds),
+			),
+		);
+}
+
 /** Canonical state only, including cards that no longer appear in the open inbox. */
 export function listWorkInteractionRecipientStates(
 	db: DbQueryClient,
