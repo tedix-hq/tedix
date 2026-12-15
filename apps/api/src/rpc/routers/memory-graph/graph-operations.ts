@@ -36,14 +36,6 @@ import {
 import { requireOrgId } from "../../org-scope";
 import { searchFacts } from "@tedix/db/queries/memory-graph/fact-search";
 import {
-	assemble,
-	audit,
-	expertise,
-	listDomainsProcedure,
-	search,
-	stats,
-} from "./retrieval-learning";
-import {
 	gapsDetect,
 	gapsList,
 	gapsReport,
@@ -1189,18 +1181,6 @@ export const optimizeExecute = authed.optimize.execute
 // =============================================================================
 // ROUTER EXPORT
 // =============================================================================
-
-export const searchRoute = skipOutputValidation(search);
-
-export const auditRoute = skipOutputValidation(audit);
-
-export const listDomainsRoute = skipOutputValidation(listDomainsProcedure);
-
-export const expertiseRoute = skipOutputValidation(expertise);
-
-export const statsRoute = skipOutputValidation(stats);
-
-export const assembleRoute = skipOutputValidation(assemble);
 
 export const gapsRoute = {
 	detect: gapsDetect,

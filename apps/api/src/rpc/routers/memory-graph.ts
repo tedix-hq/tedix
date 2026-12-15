@@ -8,19 +8,21 @@ import {
  * Capability handlers and shared policy live in ./memory-graph/.
  */
 import {
-	assembleRoute,
-	auditRoute,
-	expertiseRoute,
 	gapsRoute,
 	graphRoute,
 	healthRoute,
-	listDomainsRoute,
 	optimizeRoute,
-	searchRoute,
-	statsRoute,
 } from "./memory-graph/graph-operations";
+import { search, audit } from "./memory-graph/memory-search";
+import { learn } from "./memory-graph/memory-learn";
+import { reflect } from "./memory-graph/memory-reflect";
+import {
+	assemble,
+	expertise,
+	listDomainsRoute,
+	stats,
+} from "./memory-graph/memory-insights";
 import { ask } from "./memory-graph/ask";
-import { learn, reflect } from "./memory-graph/retrieval-learning";
 import { healthFindings } from "./memory-graph/gaps-health";
 import {
 	promote,
@@ -47,20 +49,20 @@ export const memoryGraphContractRouter = memoryGraphOs.router({
 	ask,
 	listObservations,
 	consolidateObservations,
-	search: searchRoute,
-	audit: auditRoute,
+	search,
+	audit,
 	learn,
 	reflect,
 	listDomains: listDomainsRoute,
-	expertise: expertiseRoute,
+	expertise,
 	promote,
 	review,
 	listRevisions,
 	listRecentRevisions,
 	rollbackRevision,
 	reindex,
-	stats: statsRoute,
-	assemble: assembleRoute,
+	stats,
+	assemble,
 	gaps: gapsRoute,
 	health: healthRoute,
 	healthFindings,

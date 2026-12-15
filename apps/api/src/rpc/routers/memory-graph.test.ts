@@ -20,7 +20,7 @@ import { installOrganizationLogFixture } from "../../../test/organization-log-fi
 import type { BaseContext } from "../orpc";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { learningFeedbackContractRouter } from "./learning-feedback";
-import { learn } from "./memory-graph/retrieval-learning";
+import { learn } from "./memory-graph/memory-learn";
 import {
 	review,
 	listRevisions,
