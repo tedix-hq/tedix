@@ -792,16 +792,51 @@ export const WorkItemSourceSchema = z.object({
 
 export const AttachWorkItemSourceInputSchema = z
 	.object({
-		projectId: z.uuid().optional(),
-		workItemId: z.uuid().optional(),
-		provider: z.string().min(1).max(100),
-		externalId: z.string().min(1).max(500),
-		kind: WorkItemSourceKindSchema.optional(),
-		externalUrl: z.string().max(2000).optional(),
-		title: z.string().max(500).optional(),
-		/** Caller-computed digest of the source content. Opaque to the platform. */
-		contentHash: z.string().max(200).optional(),
-		metadata: JsonRecordSchema.optional(),
+		projectId: z
+			.uuid()
+			.optional()
+			.describe(
+				"Project to attach the source to. Required if workItemId is omitted.",
+			),
+		workItemId: z
+			.uuid()
+			.optional()
+			.describe(
+				"Work Item to attach the source to. Required if projectId is omitted.",
+			),
+		provider: z
+			.string()
+			.min(1)
+			.max(100)
+			.describe("Name of the provider that owns the source."),
+		externalId: z
+			.string()
+			.min(1)
+			.max(500)
+			.describe("Stable ID of the source within its provider."),
+		kind: WorkItemSourceKindSchema.optional().describe(
+			"Type of external source.",
+		),
+		externalUrl: z
+			.string()
+			.max(2000)
+			.optional()
+			.describe("URL for opening the source at its provider."),
+		title: z
+			.string()
+			.max(500)
+			.optional()
+			.describe("Display title of the source."),
+		contentHash: z
+			.string()
+			.max(200)
+			.optional()
+			.describe(
+				"Caller-computed digest of the source content. Tedix compares it for changes without interpreting it.",
+			),
+		metadata: JsonRecordSchema.optional().describe(
+			"Additional attributes of the source; omit the source content.",
+		),
 	})
 	.refine((v) => Boolean(v.projectId || v.workItemId), {
 		message: "A source must attach to a project, a work item, or both.",
@@ -815,12 +850,30 @@ export const AttachWorkItemSourceResultSchema = z.object({
 });
 
 export const ListWorkItemSourcesInputSchema = z.object({
-	projectId: z.uuid().optional(),
-	workItemId: z.uuid().optional(),
-	provider: z.string().max(100).optional(),
-	includeTombstoned: z.boolean().optional(),
-	limit: z.number().int().min(1).max(500).optional(),
-	offset: z.number().int().min(0).optional(),
+	projectId: z.uuid().optional().describe("Filter by the attached project."),
+	workItemId: z.uuid().optional().describe("Filter by the attached Work Item."),
+	provider: z
+		.string()
+		.max(100)
+		.optional()
+		.describe("Filter by source provider name."),
+	includeTombstoned: z
+		.boolean()
+		.optional()
+		.describe("Include tombstoned sources, which are excluded by default."),
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(500)
+		.optional()
+		.describe("Maximum sources to return per page (default 100, maximum 500)."),
+	offset: z
+		.number()
+		.int()
+		.min(0)
+		.optional()
+		.describe("Number of matching sources to skip (default 0)."),
 });
 export type ListWorkItemSourcesInput = z.infer<
 	typeof ListWorkItemSourcesInputSchema
@@ -843,18 +896,36 @@ export const ListWorkItemSourcesResultSchema = z.object({
 });
 
 export const ReconcileWorkItemSourcesInputSchema = z.object({
-	provider: z.string().min(1).max(100),
-	projectId: z.uuid().optional(),
-	/**
-	 * Every external id the sweep observed for this provider (and project, when
-	 * scoped). Anything currently attached and absent from this list is marked
-	 * missing — this is the delete detection.
-	 */
-	seenExternalIds: z.array(z.string().max(500)).max(2000),
-	/** Hours a source may stay missing before it is tombstoned. */
-	graceHours: z.number().int().min(1).max(720).optional(),
-	/** Preview the sweep without writing. */
-	dryRun: z.boolean().optional(),
+	provider: z
+		.string()
+		.min(1)
+		.max(100)
+		.describe("Name of the source provider being reconciled."),
+	projectId: z
+		.uuid()
+		.optional()
+		.describe("Limit the search for newly missing sources to this project."),
+	seenExternalIds: z
+		.array(z.string().max(500))
+		.max(2000)
+		.describe(
+			"Every external ID seen for this provider and, if specified, project (maximum 2000 IDs). Omitted sources are marked missing. Skip reconciliation if the full set cannot be supplied.",
+		),
+	graceHours: z
+		.number()
+		.int()
+		.min(1)
+		.max(720)
+		.optional()
+		.describe(
+			"Hours a source may stay missing before it is tombstoned (default 72; pass 168 for one week).",
+		),
+	dryRun: z
+		.boolean()
+		.optional()
+		.describe(
+			"Return current freshness without marking or tombstoning sources.",
+		),
 });
 export type ReconcileWorkItemSourcesInput = z.infer<
 	typeof ReconcileWorkItemSourcesInputSchema
