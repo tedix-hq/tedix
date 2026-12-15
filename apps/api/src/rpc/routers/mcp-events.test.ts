@@ -8,8 +8,9 @@ import { RecordMcpEventWebhookDeliveryInputSchema } from "@tedix/api-contract/sc
 import { workInteractions } from "@tedix/db/schema/work-factory";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import * as consumerGrants from "./connections/consumer-grant-resolution";
 import { mcpEventsContractRouter } from "./mcp-events";
 
 function fixture() {
@@ -261,6 +262,8 @@ describe("MCP webhook result fencing over RPC", () => {
 });
 
 describe("MCP upstream provider events", () => {
+	afterEach(() => vi.restoreAllMocks());
+
 	function upstreamFixture(userSub = "member-robin") {
 		const sqlite = createMigratedSqlite();
 		sqlite.exec(
@@ -377,6 +380,50 @@ describe("MCP upstream provider events", () => {
 				},
 			],
 		});
+	});
+
+	it("checks only matching subscriptions when polling by id or event name", async () => {
+		const { client, insertSub } = upstreamFixture();
+		insertSub("sub-open", { name: "vendor.alert" });
+		insertSub("sub-same-name", {
+			name: "vendor.alert",
+			provider: "provider-2",
+		});
+		insertSub("sub-other", { name: "other.event", provider: "provider-3" });
+		const checkGrant = vi.spyOn(
+			consumerGrants,
+			"enforceConnectionConsumerGrants",
+		);
+
+		await client().pollUpstreamProviderEvents({ subscriptionId: "sub-open" });
+		expect(checkGrant).toHaveBeenCalledTimes(1);
+		expect(checkGrant).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ providerId: "provider-open" }),
+		);
+
+		checkGrant.mockClear();
+		await client().pollUpstreamProviderEvents({ eventName: "vendor.alert" });
+		expect(checkGrant).toHaveBeenCalledTimes(2);
+	});
+
+	it("returns NOT_FOUND for an unknown or inaccessible subscription id", async () => {
+		const { client, insertSub, db } = upstreamFixture();
+		insertSub("sub-locked", { provider: "provider-locked" });
+		await setConnectionConsumerGrants(db, "org-maple", "provider-locked", {
+			mode: "selected",
+			tediIds: [],
+			skills: [],
+		});
+
+		for (const subscriptionId of ["sub-missing", "sub-locked"]) {
+			await expect(
+				client().pollUpstreamProviderEvents({ subscriptionId }),
+			).rejects.toMatchObject({
+				code: "NOT_FOUND",
+				message: "Upstream provider event subscription not found",
+			});
+		}
 	});
 
 	it("re-checks access at delivery and replays only untrusted payloads", async () => {

@@ -556,11 +556,15 @@ export async function pruneProviderEvents(
 /**
  * The org's live `mcp_events` subscriptions — the upstream event types its
  * connected apps currently ingest. Consumer-grant filtering happens in the
- * caller; this returns every non-disabled row for the organization.
+ * caller; this returns non-disabled rows matching the requested filters.
  */
 export async function listMcpProviderEventSubscriptions(
 	db: DbQueryClient,
 	organizationId: string,
+	{
+		eventName,
+		subscriptionId,
+	}: { eventName?: string; subscriptionId?: string } = {},
 ) {
 	return db
 		.select({
@@ -578,6 +582,12 @@ export async function listMcpProviderEventSubscriptions(
 				eq(subscriptions.organizationId, organizationId),
 				eq(subscriptions.adapter, "mcp_events"),
 				ne(subscriptions.status, "disabled"),
+				eventName !== undefined
+					? eq(subscriptions.resourceKey, eventName)
+					: undefined,
+				subscriptionId !== undefined
+					? eq(subscriptions.id, subscriptionId)
+					: undefined,
 			),
 		)
 		.limit(200);

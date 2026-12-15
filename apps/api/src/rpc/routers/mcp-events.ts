@@ -385,10 +385,12 @@ const upstreamReadOs = authenticatedOs.use(
 async function grantedUpstreamSubscriptions(
 	context: BaseContext,
 	organizationId: string,
+	filters?: { eventName?: string; subscriptionId?: string },
 ) {
 	const rows = await listMcpProviderEventSubscriptions(
 		context.db,
 		organizationId,
+		filters,
 	);
 	const granted: typeof rows = [];
 	for (const row of rows) {
@@ -436,11 +438,17 @@ const pollUpstreamProviderEventsProcedure =
 	upstreamReadOs.pollUpstreamProviderEvents.handler(
 		async ({ input, context }) => {
 			const orgId = requireOrgId(context, "Upstream provider events");
-			let subs = await grantedUpstreamSubscriptions(context, orgId);
-			if (input.eventName)
-				subs = subs.filter((row) => row.resourceKey === input.eventName);
-			if (input.subscriptionId)
-				subs = subs.filter((row) => row.id === input.subscriptionId);
+			const { eventName, subscriptionId } = input;
+			const subs = await grantedUpstreamSubscriptions(context, orgId, {
+				eventName,
+				subscriptionId,
+			});
+			// Treat inaccessible subscriptions as missing so IDs cannot reveal them.
+			if (subscriptionId !== undefined && subs.length === 0)
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					"Upstream provider event subscription not found",
+				);
 			const subscriptionIds = subs.map((row) => row.id);
 			if (input.after == null)
 				return {
