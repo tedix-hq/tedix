@@ -415,7 +415,7 @@ Run in progress (owner or steward only; --json prints the stored message):
               takes only an answer to its open question.
   stop <id> [--reason <why>]   ends the agent and settles the Attempt as cancelled;
               --reason is saved as a comment on the Work Item.
-  pause <id> [--reason <why>] [--expected-version <n>]   pauses the running Attempt;
+  pause <id> [--reason <why>] [--expected-work-item-version <n>]   pauses the running Attempt;
               it keeps its checkout and session and does not count as a failed run.
               Its own agent may also pause it.
   resume <id>   the paused Attempt's own session continues it on the same Work

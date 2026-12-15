@@ -226,7 +226,7 @@ export async function workPause(ctx: WorkContext, id: string): Promise<number> {
 	id = await resolveWorkItemId(ctx, id);
 	const expected = ctx.work.expectedVersion?.trim();
 	if (expected && !/^[1-9]\d*$/.test(expected))
-		throw new Error("--expected-version must be a positive integer");
+		throw new Error("--expected-work-item-version must be a positive integer");
 	const attemptId = cachedAttemptId(ctx, id) ?? undefined;
 	const call = await boardCall(ctx, callable, {
 		id,
