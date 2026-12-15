@@ -204,7 +204,7 @@ export function UsageTab({
 			{provider.kind === "tedix_included"
 				? "Billed to your Tedix credits. See Usage in the sidebar for totals."
 				: provider.kind === "subscription"
-					? "Your plan's allowance shows here once a runner reports it."
+					? "Your plan's allowance shows here once one of your computers reports it."
 					: "Runs on your own machines; Tedix does not bill or count these calls."}
 		</Text>
 	);

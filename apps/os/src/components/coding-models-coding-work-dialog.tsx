@@ -30,7 +30,7 @@ export function CodingWorkDialog({
 						Use {name ?? "this provider"} for coding Work?
 					</AlertDialogTitle>
 					<AlertDialogDescription>
-						A runner working on a Work Item routed here gets its temporary
+						A computer working on a Work Item routed here gets its temporary
 						credential without asking you each time. The provider must stay on,
 						list the model and stay under its spend limit. You can turn this off
 						again from the menu.

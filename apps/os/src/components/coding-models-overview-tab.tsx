@@ -197,11 +197,11 @@ export function OverviewTab({
 				{onCodingWork && (
 					<Fact term="Coding Work">
 						{provider.useForCodingWork
-							? "Runners get its credential without asking"
+							? "Computers get its credential without asking"
 							: "Each run asks you to approve its credential"}
 						<MoreInfo label="About coding Work">
 							{provider.useForCodingWork
-								? `A runner working on a Work Item routed to ${provider.name} gets its temporary credential without asking you each time. Change this from the menu.`
+								? `A computer working on a Work Item routed to ${provider.name} gets its temporary credential without asking you each time. Change this from the menu.`
 								: `Each coding run routed to ${provider.name} asks you to approve its temporary credential. Choose Use for coding Work in the menu to decide once.`}
 						</MoreInfo>
 					</Fact>
@@ -324,7 +324,7 @@ function MachineList({
 			<span>
 				No machine reports this right now.{" "}
 				{provider.kind === "local"
-					? "Tedix only reads what runners report."
+					? "Tedix only reads what your computers report."
 					: "Tedix never holds these logins."}
 			</span>
 		);

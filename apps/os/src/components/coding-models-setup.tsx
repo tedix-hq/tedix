@@ -68,7 +68,7 @@ export function AddProviderMenu({
 							<MenuChoice
 								onClick={() => onTemplate("subscription")}
 								title="Subscription"
-								detail="A Codex, Claude, Devin or Antigravity plan signed in on a runner."
+								detail="A Codex, Claude, Devin or Antigravity plan signed in on one of your computers."
 							/>
 							<MenuChoice
 								onClick={() => onTemplate("local")}
@@ -133,7 +133,7 @@ export function AddProviderDialog({
 					<DialogDescription>
 						{form.kind === "local"
 							? "OpenCode runs the model on your own machines. Pick where it gets its model and give it a name."
-							: "Runners sign in to the plan on your machines; Tedix never holds the login. Pick the plan and give it a name."}
+							: "Your computers sign in to the plan; Tedix never holds the login. Pick the plan and give it a name."}
 					</DialogDescription>
 				</DialogHeader>
 				<SetupForm key={form.kind} {...form} />

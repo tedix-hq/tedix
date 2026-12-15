@@ -243,8 +243,8 @@ export function ModelsTab({
 					title="No models yet"
 					description={
 						canEdit
-							? "Add one by its id below, or start a runner on a Mac that reports them."
-							: "Start a runner on a Mac that reports them, or ask an owner to add one."
+							? "Add one by its id below, or connect a computer that reports them."
+							: "Connect a computer that reports them, or ask an owner to add one."
 					}
 				/>
 			) : matching.length === 0 ? (
@@ -499,7 +499,7 @@ function ModelRow({
 						</WithTooltip>
 					)}
 					{reported && (
-						<WithTooltip label="A runner reports this model on its machine.">
+						<WithTooltip label="One of your computers reports this model.">
 							<span className="inline-flex cursor-default">
 								<Badge variant="secondary">Reported</Badge>
 							</span>

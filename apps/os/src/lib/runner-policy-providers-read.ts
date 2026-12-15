@@ -217,7 +217,7 @@ function collectLiveProvidersFromHealth(
 		if (report.stale || !report.running) continue;
 		const executor =
 			report.executor === "any-local"
-				? "Any local runner"
+				? "Any computer"
 				: formatProviderName(report.executor);
 		const machineName = report.machineName ?? report.reporterId;
 		const source = `${machineName} (${executor})`;
