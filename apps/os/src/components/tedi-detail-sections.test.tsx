@@ -1,0 +1,186 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+
+const api = vi.hoisted(() => ({
+	listAgentRuns: vi.fn(),
+	listSessionStates: vi.fn(),
+	listArtifacts: vi.fn(),
+	getArtifact: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({
+	osApi: {
+		workItems: { listAgentRuns: api.listAgentRuns },
+		tedis: { listSessionStates: api.listSessionStates },
+		cognitiveRuntime: {
+			listArtifacts: api.listArtifacts,
+			getArtifact: api.getArtifact,
+		},
+	},
+}));
+vi.mock("@/lib/tedi-permissions", () => ({ useCanManageTedis: () => false }));
+vi.mock("@/components/kumo/link-provider", () => ({
+	OsRouterLink: ({
+		to,
+		params,
+		search,
+		children,
+	}: {
+		to: string;
+		params?: Record<string, string>;
+		search?: Record<string, string>;
+		children?: ReactNode;
+	}) => (
+		<a
+			href={
+				to.replace(/\$(\w+)/g, (_, key: string) => params?.[key] ?? "") +
+				(search?.conversation ? `?conversation=${search.conversation}` : "")
+			}
+		>
+			{children}
+		</a>
+	),
+}));
+
+import { TediAgentRuns } from "./tedi-agent-runs";
+import { TediArtifacts } from "./tedi-artifacts";
+import { TediSessions } from "./tedi-sessions";
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TEDI_ID = "00000000-0000-4000-8000-000000000001";
+const RUN_ID = "00000000-0000-4000-8000-0000000000aa";
+const CHAT_ID = "ws:00000000-0000-4000-8000-0000000000bb:conv-1";
+
+async function render(ui: ReactNode) {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>{ui}</QueryClientProvider>,
+		),
+	);
+	return {
+		host,
+		cleanup: () => {
+			act(() => root.unmount());
+			host.remove();
+		},
+	};
+}
+
+it("shows loading rows, then an empty state with a next action for each section", async () => {
+	api.listAgentRuns.mockResolvedValue({ runs: [], windowDays: 7 });
+	api.listSessionStates.mockResolvedValue({ states: [] });
+	api.listArtifacts.mockResolvedValue({ artifacts: [] });
+	const { host, cleanup } = await render(
+		<>
+			<TediAgentRuns tediId={TEDI_ID} />
+			<TediSessions tediId={TEDI_ID} />
+			<TediArtifacts tediId={TEDI_ID} />
+		</>,
+	);
+	try {
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("No runs yet");
+			expect(host.textContent).toContain("No sessions yet");
+			expect(host.textContent).toContain("No artifacts yet");
+		});
+		expect(host.textContent).not.toContain("Loading");
+		expect(
+			[...host.querySelectorAll("a")].filter(
+				(a) => a.textContent === "Open chat",
+			),
+		).toHaveLength(3);
+	} finally {
+		cleanup();
+	}
+});
+
+it("shows skeleton rows while a section loads", async () => {
+	api.listAgentRuns.mockReturnValue(new Promise(() => {}));
+	api.listSessionStates.mockReturnValue(new Promise(() => {}));
+	api.listArtifacts.mockReturnValue(new Promise(() => {}));
+	const { host, cleanup } = await render(
+		<>
+			<TediAgentRuns tediId={TEDI_ID} />
+			<TediSessions tediId={TEDI_ID} />
+			<TediArtifacts tediId={TEDI_ID} />
+		</>,
+	);
+	try {
+		for (const label of ["runs", "sessions", "artifacts"]) {
+			expect(
+				host.querySelector(`[role="status"][aria-label="Loading ${label}"]`),
+			).not.toBeNull();
+		}
+		expect(host.textContent).not.toContain("Loading");
+	} finally {
+		cleanup();
+	}
+});
+
+it("links an artifact to its run, keeps IDs behind copy buttons and closes metadata", async () => {
+	const artifact = {
+		id: "00000000-0000-4000-8000-0000000000cc",
+		tediId: TEDI_ID,
+		runId: RUN_ID,
+		conversationId: CHAT_ID,
+		kind: "document",
+		name: "Report",
+		createdAt: "2026-12-10T12:00:00.000Z",
+		metadata: { secretKey: "value" },
+	};
+	api.listArtifacts.mockResolvedValue({ artifacts: [artifact] });
+	api.getArtifact.mockResolvedValue({ artifact });
+	const { host, cleanup } = await render(<TediArtifacts tediId={TEDI_ID} />);
+	try {
+		await vi.waitFor(() => expect(host.textContent).toContain("Report"));
+		expect(host.querySelector(`a[href="/work/runs/${RUN_ID}"]`)).not.toBeNull();
+		expect(host.textContent).not.toContain(RUN_ID);
+
+		const open = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Report",
+		);
+		await act(async () => open?.click());
+		await vi.waitFor(() =>
+			expect(
+				host.querySelector('button[aria-label="Copy run ID"]'),
+			).not.toBeNull(),
+		);
+		expect(
+			host.querySelector('button[aria-label="Copy conversation ID"]'),
+		).not.toBeNull();
+		const trigger = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Metadata",
+		);
+		expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+		expect(host.textContent).not.toContain("secretKey");
+	} finally {
+		cleanup();
+	}
+});
+
+it("shows a session's title and keeps its key behind a copy button", async () => {
+	api.listSessionStates.mockResolvedValue({
+		states: [{ sessionKey: "agent:main:abc123", title: null, pinnedAt: null }],
+	});
+	const { host, cleanup } = await render(<TediSessions tediId={TEDI_ID} />);
+	try {
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Untitled session"),
+		);
+		expect(
+			host.querySelector('button[aria-label="Copy session key"]'),
+		).not.toBeNull();
+	} finally {
+		cleanup();
+	}
+});

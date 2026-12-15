@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { CopyableId } from "@/components/kumo/page-shell";
+import { OsRouterLink } from "@/components/kumo/link-provider";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
@@ -95,124 +97,129 @@ export function TediSessions({ tediId }: { tediId: string }) {
 			<Text role="body" weight="semibold">
 				Sessions
 			</Text>
-			{list.isPending && <Text role="label">Loading sessions…</Text>}
-			{list.isError && (
-				<LoadError
-					title="Sessions could not be loaded"
-					error={list.error}
-					onRetry={() => void list.refetch()}
-				/>
-			)}
-			{list.data && sessions.length === 0 && (
-				<Text role="label" tone="secondary">
-					No sessions yet.
-				</Text>
-			)}
-			<ul className="grid gap-2">
-				{sessions.map((state) => {
-					const label = state.title ?? state.sessionKey;
-					return (
-						<li
-							key={state.sessionKey}
-							className="flex flex-wrap items-center gap-2"
-						>
-							{editing?.sessionKey === state.sessionKey ? (
-								<form
-									className="flex flex-wrap items-center gap-2"
-									onSubmit={(event) => {
-										event.preventDefault();
-										const title = editing.draft.trim();
-										if (title) {
-											update.mutate({
-												sessionKey: state.sessionKey,
-												title,
-											});
-										}
-									}}
-								>
-									<Input
-										size="sm"
-										aria-label={`Session title for ${label}`}
-										value={editing.draft}
-										maxLength={80}
-										autoFocus
-										onChange={(event) =>
-											setEditing({
-												sessionKey: state.sessionKey,
-												draft: event.target.value,
-											})
-										}
-									/>
-									<Button
-										type="submit"
-										variant="outline"
-										size="sm"
-										loading={update.isPending}
-									>
-										Save
-									</Button>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={() => setEditing(null)}
-									>
-										Cancel
-									</Button>
-									{update.isError && (
-										<Text role="label">{errorMessage(update.error)}</Text>
-									)}
-								</form>
-							) : (
-								<>
-									<Text role="label" className="break-all">
-										{state.pinnedAt ? "📌 " : ""}
-										{label}
-									</Text>
-									<Button
-										variant="outline"
-										size="sm"
-										aria-label={`Rename session ${label}`}
-										onClick={() => {
-											update.reset();
-											setEditing({
-												sessionKey: state.sessionKey,
-												draft: label,
-											});
+			<ListState
+				query={list}
+				label="sessions"
+				isEmpty={sessions.length === 0}
+				empty={
+					<ListEmpty
+						title="No sessions yet"
+						description="A session starts when someone chats with this tedi. Open a chat to start one."
+						action={
+							<OsRouterLink to="/chat" search={{}} className="underline">
+								Open chat
+							</OsRouterLink>
+						}
+					/>
+				}
+			>
+				<ul className="grid gap-2">
+					{sessions.map((state) => {
+						const label = state.title ?? "Untitled session";
+						return (
+							<li
+								key={state.sessionKey}
+								className="flex flex-wrap items-center gap-2"
+							>
+								{editing?.sessionKey === state.sessionKey ? (
+									<form
+										className="flex flex-wrap items-center gap-2"
+										onSubmit={(event) => {
+											event.preventDefault();
+											const title = editing.draft.trim();
+											if (title) {
+												update.mutate({
+													sessionKey: state.sessionKey,
+													title,
+												});
+											}
 										}}
 									>
-										Rename
-									</Button>
-									<Button
-										variant="outline"
-										size="sm"
-										aria-label={`${state.pinnedAt ? "Unpin" : "Pin"} session ${label}`}
-										onClick={() =>
-											update.mutate({
-												sessionKey: state.sessionKey,
-												pinned: !state.pinnedAt,
-											})
-										}
-									>
-										{state.pinnedAt ? "Unpin" : "Pin"}
-									</Button>
-								</>
-							)}
-							<Button
-								variant="outline"
-								size="sm"
-								aria-label={`Delete session ${label}`}
-								onClick={() => {
-									remove.reset();
-									setTarget({ sessionKey: state.sessionKey, label });
-								}}
-							>
-								Delete
-							</Button>
-						</li>
-					);
-				})}
-			</ul>
+										<Input
+											size="sm"
+											aria-label={`Session title for ${label}`}
+											value={editing.draft}
+											maxLength={80}
+											autoFocus
+											onChange={(event) =>
+												setEditing({
+													sessionKey: state.sessionKey,
+													draft: event.target.value,
+												})
+											}
+										/>
+										<Button
+											type="submit"
+											variant="outline"
+											size="sm"
+											loading={update.isPending}
+										>
+											Save
+										</Button>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => setEditing(null)}
+										>
+											Cancel
+										</Button>
+										{update.isError && (
+											<Text role="label">{errorMessage(update.error)}</Text>
+										)}
+									</form>
+								) : (
+									<>
+										<Text role="label" className="break-words">
+											{state.pinnedAt ? "📌 " : ""}
+											{label}
+										</Text>
+										<CopyableId value={state.sessionKey} label="session key" />
+										<Button
+											variant="outline"
+											size="sm"
+											aria-label={`Rename session ${label}`}
+											onClick={() => {
+												update.reset();
+												setEditing({
+													sessionKey: state.sessionKey,
+													draft: label,
+												});
+											}}
+										>
+											Rename
+										</Button>
+										<Button
+											variant="outline"
+											size="sm"
+											aria-label={`${state.pinnedAt ? "Unpin" : "Pin"} session ${label}`}
+											onClick={() =>
+												update.mutate({
+													sessionKey: state.sessionKey,
+													pinned: !state.pinnedAt,
+												})
+											}
+										>
+											{state.pinnedAt ? "Unpin" : "Pin"}
+										</Button>
+									</>
+								)}
+								<Button
+									variant="outline"
+									size="sm"
+									aria-label={`Delete session ${label}`}
+									onClick={() => {
+										remove.reset();
+										setTarget({ sessionKey: state.sessionKey, label });
+									}}
+								>
+									Delete
+								</Button>
+							</li>
+						);
+					})}
+				</ul>
+			</ListState>
 			{canManage && (
 				<div
 					className="grid gap-2"

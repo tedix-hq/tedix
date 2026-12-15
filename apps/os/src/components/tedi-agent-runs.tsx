@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import type { AgentRun } from "@tedix/api-contract/schemas/work-agent-runs";
-import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Text } from "@/components/kumo/text";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { osQuery } from "@/lib/os-query-options";
 
 const STATE_LABEL: Record<AgentRun["state"], string> = {
@@ -30,57 +30,60 @@ export function TediAgentRuns({ tediId }: { tediId: string }) {
 			<Text role="body" weight="semibold">
 				Runs
 			</Text>
-			{list.isPending && <Text role="label">Loading runs…</Text>}
-			{list.isError && (
-				<LoadError
-					title="Runs could not be loaded"
-					error={list.error}
-					onRetry={() => void list.refetch()}
-				/>
-			)}
-			{list.data && list.data.runs.length === 0 && (
-				<Text role="label" tone="secondary">
-					This tedi has not started any runs in the last {list.data.windowDays}{" "}
-					days.
-				</Text>
-			)}
-			<ul className="grid gap-3">
-				{list.data?.runs.map((run) => {
-					const conversation = chatSearch(run.chatId);
-					return (
-						<li key={run.workItemId} className="grid gap-1">
-							<div className="flex flex-wrap items-center gap-2">
-								<Badge variant="secondary">{STATE_LABEL[run.state]}</Badge>
-								<OsRouterLink
-									to="/work/items/$workItemId"
-									params={{ workItemId: run.workItemId }}
-									className="underline"
-								>
-									{run.title || "Agent run"}
-								</OsRouterLink>
-								{conversation ? (
+			<ListState
+				query={list}
+				label="runs"
+				isEmpty={list.data?.runs.length === 0}
+				empty={
+					<ListEmpty
+						title="No runs yet"
+						description={`This tedi has not started any runs in the last ${list.data?.windowDays} days. Ask it to do something in a chat and its runs appear here.`}
+						action={
+							<OsRouterLink to="/chat" search={{}} className="underline">
+								Open chat
+							</OsRouterLink>
+						}
+					/>
+				}
+			>
+				<ul className="grid gap-3">
+					{list.data?.runs.map((run) => {
+						const conversation = chatSearch(run.chatId);
+						return (
+							<li key={run.workItemId} className="grid gap-1">
+								<div className="flex flex-wrap items-center gap-2">
+									<Badge variant="secondary">{STATE_LABEL[run.state]}</Badge>
 									<OsRouterLink
-										to="/chat"
-										search={{ conversation }}
+										to="/work/items/$workItemId"
+										params={{ workItemId: run.workItemId }}
 										className="underline"
 									>
-										Chat
+										{run.title || "Agent run"}
 									</OsRouterLink>
-								) : null}
-							</div>
-							<Text role="label" tone="secondary" className="break-words">
-								{run.lastStep
-									? `Newest step (${run.lastStep.kind}): ${run.lastStep.text}`
-									: "No steps yet"}
-								{run.pendingFollowUps
-									? ` · ${run.pendingFollowUps} follow-up${run.pendingFollowUps === 1 ? "" : "s"} not applied`
-									: ""}
-								{run.reason ? ` · ${run.reason.detail}` : ""}
-							</Text>
-						</li>
-					);
-				})}
-			</ul>
+									{conversation ? (
+										<OsRouterLink
+											to="/chat"
+											search={{ conversation }}
+											className="underline"
+										>
+											Chat
+										</OsRouterLink>
+									) : null}
+								</div>
+								<Text role="label" tone="secondary" className="break-words">
+									{run.lastStep
+										? `Newest step (${run.lastStep.kind}): ${run.lastStep.text}`
+										: "No steps yet"}
+									{run.pendingFollowUps
+										? ` · ${run.pendingFollowUps} follow-up${run.pendingFollowUps === 1 ? "" : "s"} not applied`
+										: ""}
+									{run.reason ? ` · ${run.reason.detail}` : ""}
+								</Text>
+							</li>
+						);
+					})}
+				</ul>
+			</ListState>
 		</section>
 	);
 }

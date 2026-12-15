@@ -3,9 +3,59 @@ import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import { OsRouterLink } from "@/components/kumo/link-provider";
+import { CopyableId } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
+import { ListEmpty, ListState } from "@/components/list-state";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
+
+/** The chat an artifact came from can be opened only when /chat knows its id. */
+function chatSearch(conversationId: string | undefined): string | null {
+	return conversationId && /^(home:|ws:)/.test(conversationId)
+		? conversationId
+		: null;
+}
+
+/** Where an artifact came from, as a link to its run or chat when one opens. */
+function ArtifactSource({
+	runId,
+	conversationId,
+}: {
+	runId?: string;
+	conversationId?: string;
+}) {
+	const conversation = chatSearch(conversationId);
+	if (runId) {
+		return (
+			<OsRouterLink
+				to="/work/runs/$runId"
+				params={{ runId }}
+				className="underline"
+			>
+				Open run
+			</OsRouterLink>
+		);
+	}
+	if (conversation) {
+		return (
+			<OsRouterLink to="/chat" search={{ conversation }} className="underline">
+				Open chat
+			</OsRouterLink>
+		);
+	}
+	return (
+		<Text role="label" tone="secondary">
+			{conversationId ? "Chat not available" : "No run or chat"}
+		</Text>
+	);
+}
 
 /** Read-only view of one recorded artifact: what it is and where it came from. */
 function ArtifactDetail({
@@ -33,7 +83,11 @@ function ArtifactDetail({
 					Close
 				</Button>
 			</div>
-			{query.isPending && <Text role="label">Loading artifact…</Text>}
+			{query.isPending && (
+				<div role="status" aria-busy="true" aria-label="Loading artifact">
+					<ListSkeleton rows={3} rowClassName="h-6" />
+				</div>
+			)}
 			{query.isError && (
 				<LoadError
 					title="Artifact could not be loaded"
@@ -49,9 +103,21 @@ function ArtifactDetail({
 						{artifact.sizeBytes != null && (
 							<div>Size: {artifact.sizeBytes} bytes</div>
 						)}
-						{artifact.runId && <div>Run: {artifact.runId}</div>}
+						<div className="flex flex-wrap items-center gap-2">
+							Source:{" "}
+							<ArtifactSource
+								runId={artifact.runId}
+								conversationId={artifact.conversationId}
+							/>
+						</div>
+						{artifact.runId && (
+							<CopyableId value={artifact.runId} label="run ID" />
+						)}
 						{artifact.conversationId && (
-							<div>Conversation: {artifact.conversationId}</div>
+							<CopyableId
+								value={artifact.conversationId}
+								label="conversation ID"
+							/>
 						)}
 						{artifact.uri && (
 							<div className="break-all">Location: {artifact.uri}</div>
@@ -59,9 +125,14 @@ function ArtifactDetail({
 						<div>Created: {absoluteTime(artifact.createdAt)}</div>
 					</dl>
 					{artifact.metadata ? (
-						<pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">
-							{JSON.stringify(artifact.metadata, null, 2)}
-						</pre>
+						<Collapsible>
+							<CollapsibleDefaultTrigger>Metadata</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								<pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">
+									{JSON.stringify(artifact.metadata, null, 2)}
+								</pre>
+							</CollapsibleDefaultContent>
+						</Collapsible>
 					) : (
 						<Text role="label" tone="secondary">
 							No stored details beyond the fields above.
@@ -86,51 +157,53 @@ export function TediArtifacts({ tediId }: { tediId: string }) {
 			<Text role="body" weight="semibold">
 				Artifacts
 			</Text>
-			{list.isPending && <Text role="label">Loading artifacts…</Text>}
-			{list.isError && (
-				<LoadError
-					title="Artifacts could not be loaded"
-					error={list.error}
-					onRetry={() => void list.refetch()}
-				/>
-			)}
-			{list.data && list.data.artifacts.length === 0 && (
-				<Text role="label" tone="secondary">
-					This tedi has not produced any artifacts yet.
-				</Text>
-			)}
-			<ul className="grid gap-2">
-				{list.data?.artifacts.map((artifact) => (
-					<li key={artifact.id} className="grid gap-1">
-						<div className="flex flex-wrap items-center gap-2">
-							<Badge variant="secondary">{artifact.kind}</Badge>
-							<Button
-								size="xs"
-								variant="outline"
-								onClick={() => setOpenId(artifact.id)}
-							>
-								{artifact.name}
-							</Button>
-							<Text role="label" tone="secondary">
-								{artifact.runId
-									? `Run ${artifact.runId}`
-									: artifact.conversationId
-										? `Conversation ${artifact.conversationId}`
-										: "No run or conversation"}
-								{" · "}
-								{absoluteTime(artifact.createdAt)}
-							</Text>
-						</div>
-						{openId === artifact.id && (
-							<ArtifactDetail
-								tediId={tediId}
-								artifactId={artifact.id}
-								onClose={() => setOpenId(null)}
-							/>
-						)}
-					</li>
-				))}
-			</ul>
+			<ListState
+				query={list}
+				label="artifacts"
+				isEmpty={list.data?.artifacts.length === 0}
+				empty={
+					<ListEmpty
+						title="No artifacts yet"
+						description="Files and reports this tedi produces are saved here. Ask it for one in a chat."
+						action={
+							<OsRouterLink to="/chat" search={{}} className="underline">
+								Open chat
+							</OsRouterLink>
+						}
+					/>
+				}
+			>
+				<ul className="grid gap-2">
+					{list.data?.artifacts.map((artifact) => (
+						<li key={artifact.id} className="grid gap-1">
+							<div className="flex flex-wrap items-center gap-2">
+								<Badge variant="secondary">{artifact.kind}</Badge>
+								<Button
+									size="xs"
+									variant="outline"
+									onClick={() => setOpenId(artifact.id)}
+								>
+									{artifact.name}
+								</Button>
+								<ArtifactSource
+									runId={artifact.runId}
+									conversationId={artifact.conversationId}
+								/>
+								<Text role="label" tone="secondary">
+									{absoluteTime(artifact.createdAt)}
+								</Text>
+							</div>
+							{openId === artifact.id && (
+								<ArtifactDetail
+									tediId={tediId}
+									artifactId={artifact.id}
+									onClose={() => setOpenId(null)}
+								/>
+							)}
+						</li>
+					))}
+				</ul>
+			</ListState>
 		</section>
 	);
 }
