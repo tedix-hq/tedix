@@ -21,6 +21,7 @@ import type {
 	ToolSchemaSource,
 } from "@tedix/api-contract/schemas/tools";
 
+import { RESULT_STRATEGY_VALUES } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	TOOL_EXECUTION_TASK_SUPPORT_VALUES,
 	TOOL_SCHEMA_DIALECT_VALUES,
@@ -138,7 +139,7 @@ export const appTools = sqliteTable(
 		// - "first_success": Execute in order, return first successful result
 		// - "merge": Execute all, merge and deduplicate results
 		resultStrategy: text("result_strategy", {
-			enum: ["parallel_all", "first_success", "merge"],
+			enum: RESULT_STRATEGY_VALUES,
 		}).default("merge"),
 
 		// Widget Output Configuration
@@ -297,7 +298,6 @@ export const appTools = sqliteTable(
 		index("idx_app_tools_app_enabled").on(table.appId, table.enabled),
 		index("idx_app_tools_app_review").on(table.appId, table.reviewState),
 		index("idx_app_tools_app_sort").on(table.appId, table.sortOrder),
-		// NOTE: No index on computed `layout` until Drizzle/D1 supports it reliably.
 	],
 );
 
