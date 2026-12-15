@@ -1,6 +1,7 @@
 import { AgentTediDOCognitionMethods } from "./do-host-cognition";
 import { type ActiveTurnBinding } from "./runtime-state";
 import { runtimeRepository } from "./runtime-repository";
+import { runtimeRepositoryCommitPropose } from "./runtime-repository-commit-propose";
 import { runtimeRepositoryCommits } from "./runtime-repository-commits";
 import { runtimeRepositoryArtifacts } from "./runtime-repository-artifacts";
 import { runtimeToolAuthority } from "./runtime-tool-authority";
@@ -411,12 +412,14 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	}
 
 	protected async repoCommitProposeTool(
-		input: Parameters<typeof runtimeRepositoryCommits.repoCommitProposeTool>[0],
+		input: Parameters<
+			typeof runtimeRepositoryCommitPropose.repoCommitProposeTool
+		>[0],
 		computer: Parameters<
-			typeof runtimeRepositoryCommits.repoCommitProposeTool
+			typeof runtimeRepositoryCommitPropose.repoCommitProposeTool
 		>[1],
 	) {
-		return runtimeRepositoryCommits.repoCommitProposeTool.call(
+		return runtimeRepositoryCommitPropose.repoCommitProposeTool.call(
 			this.repositoryHost(),
 			input,
 			computer,
