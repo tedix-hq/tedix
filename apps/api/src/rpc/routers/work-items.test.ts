@@ -939,7 +939,7 @@ describe("Work Item router collaboration ledgers", () => {
 		const to = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 		seed({ id: ITEM });
 		seed({ id: to });
-		const c = client();
+		const c = client("owner");
 		const input = {
 			id: ITEM,
 			toWorkItemId: to,
