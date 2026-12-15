@@ -103,6 +103,25 @@ export function providersTable(rows: ProviderListRow[]): string {
 	);
 }
 
+export function unknownProviderMessage(
+	id: string,
+	providers: Record<
+		string,
+		{ kind: string; gateway?: unknown; apiKey?: unknown }
+	>,
+): string {
+	const testable = Object.entries(providers)
+		.filter(
+			([, provider]) =>
+				(provider.kind === "gateway" && provider.gateway) || provider.apiKey,
+		)
+		.map(([providerId]) => clean(providerId));
+	const listed = testable.length
+		? `Testable providers: ${testable.join(", ")}`
+		: "There are no testable providers.";
+	return `No provider "${clean(id)}" in this organization. ${listed}`;
+}
+
 interface TestOutcome {
 	status: string;
 	ok: boolean;
@@ -160,7 +179,7 @@ export async function runProvidersCommand(
 		const id = args[0]!;
 		const provider = policy?.providers?.[id];
 		if (!provider)
-			throw new Error(`No provider "${clean(id)}" in this organization`);
+			throw new Error(unknownProviderMessage(id, policy?.providers ?? {}));
 		let result: TestOutcome;
 		if (provider.kind === "gateway" && provider.gateway) {
 			const model = Object.keys(provider.models).find(

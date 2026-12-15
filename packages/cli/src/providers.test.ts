@@ -6,6 +6,7 @@ import {
 import {
 	providersTable,
 	runProvidersCommand,
+	unknownProviderMessage,
 	type ProvidersCommandContext,
 } from "./providers";
 import * as workNative from "./work-native";
@@ -98,4 +99,22 @@ test("providers list puts sources named in sourceOrder first", async () => {
 	);
 	const { providers } = JSON.parse(output) as { providers: { id: string }[] };
 	expect(providers.map(({ id }) => id)).toEqual(["tedi", "cursor", "codex"]);
+});
+
+test("an unknown provider ID lists the testable providers, or says there are none", () => {
+	expect(
+		unknownProviderMessage("nope", {
+			own: { kind: "api", apiKey: "k" },
+			gw: { kind: "gateway", gateway: "openrouter" },
+			sub: { kind: "subscription" },
+			hollow: { kind: "gateway" },
+		}),
+	).toBe(
+		'No provider "nope" in this organization. Testable providers: own, gw',
+	);
+	expect(
+		unknownProviderMessage("nope", { sub: { kind: "subscription" } }),
+	).toBe(
+		'No provider "nope" in this organization. There are no testable providers.',
+	);
 });
