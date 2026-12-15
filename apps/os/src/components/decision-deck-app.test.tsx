@@ -124,7 +124,9 @@ vi.mock("./work-interaction-decision-card", () => ({
 		return (
 			<>
 				<p>Live request {requestId}</p>
-				<p data-face-title>{face?.presentation?.title}</p>
+				<p data-face-title data-card-density={face?.preferences?.density}>
+					{face?.presentation?.title}
+				</p>
 				<p>{proposer.project}</p>
 				<button onClick={onNext}>Skip linked preview</button>
 				<textarea
@@ -166,6 +168,7 @@ async function mount(
 	input: {
 		rows?: ReturnType<typeof WorkInteractionInboxRowSchema.parse>[];
 		budget?: number;
+		cardLayout?: "compact" | "full";
 	} = {},
 ) {
 	client = new QueryClient({
@@ -291,6 +294,7 @@ async function mount(
 						version: 1,
 						examples: DECISION_DECK_EXAMPLES,
 						dailyAttentionBudget: input.budget,
+						cardLayout: input.cardLayout,
 					})}
 				/>
 			</QueryClientProvider>,
@@ -406,6 +410,32 @@ it("closes automatic reminders only after confirmation and refreshes the Inbox",
 		expect(host.querySelector("[data-deck-reminders]")).toBeNull();
 	});
 	expect(host.textContent).toContain(`Live request ${decision.request.id}`);
+});
+
+it("uses the organization's card layout until the person saves their own", async () => {
+	const decision = linkedRow(
+		"11111111-1111-4111-8111-111111111111",
+		"Supplier review",
+	);
+	await mount({ rows: [decision], cardLayout: "compact" });
+	const density = () =>
+		host.querySelector("[data-face-title]")?.getAttribute("data-card-density");
+	expect(density()).toBe("compact");
+
+	await act(async () => {
+		client.setQueryData(
+			userPreferencesQueryOptions().queryKey,
+			(current) =>
+				current && {
+					...current,
+					preferences: {
+						...current.preferences,
+						decisionCards: { density: "full" as const },
+					},
+				},
+		);
+	});
+	await vi.waitFor(() => expect(density()).toBe("full"));
 });
 
 it("does not substitute another card when the linked request is not actionable for this person", async () => {

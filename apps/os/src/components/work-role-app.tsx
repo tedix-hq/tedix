@@ -1,5 +1,7 @@
 import { ConfiguredApp } from "@/components/configured-app";
+import { WorkAppearance } from "@/components/work-appearance";
 import { defaultWorkApps, useWorkApps } from "@/lib/use-work-apps";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import "./feed-deck.css";
 
 /**
@@ -9,18 +11,30 @@ import "./feed-deck.css";
  */
 export function WorkRoleApp({ role }: { role: "deck" | "feed" }) {
 	const { apps, pending, failed, truncated, retry } = useWorkApps();
+	const installed = apps.find((app) => app.role === role);
+	const complete = !pending && !failed && !truncated;
+	const fallback = defaultWorkApps[role];
+	const permissions = useOsOperationalContext().data?.authority.permissions;
+	const canCustomize =
+		permissions?.includes("settings:manage") ||
+		(permissions?.includes("os:admin") && permissions.includes("os:author"));
 	return (
-		<ConfiguredApp
-			lookup={{
-				installed: apps.find((app) => app.role === role),
-				complete: !pending && !failed && !truncated,
-				pending,
-				retry,
-			}}
-			fallback={defaultWorkApps[role]}
-			failureTitle={
-				role === "deck" ? "Decisions unavailable" : "Updates unavailable"
-			}
-		/>
+		<>
+			{canCustomize &&
+				(installed
+					? installed.manifest.entry === fallback.entry
+					: complete) && (
+					<div className="flex justify-end">
+						<WorkAppearance key={role} role={role} installed={installed} />
+					</div>
+				)}
+			<ConfiguredApp
+				lookup={{ installed, complete, pending, retry }}
+				fallback={fallback}
+				failureTitle={
+					role === "deck" ? "Decisions unavailable" : "Updates unavailable"
+				}
+			/>
+		</>
 	);
 }

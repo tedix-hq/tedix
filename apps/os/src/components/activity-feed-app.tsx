@@ -20,6 +20,7 @@ export interface ActivityFeedNavigation {
 
 export function ActivityFeedApp(props: {
 	config: ActivityFeedConfig;
+	postsPerPage?: number;
 	navigation?: ActivityFeedNavigation;
 }) {
 	return (

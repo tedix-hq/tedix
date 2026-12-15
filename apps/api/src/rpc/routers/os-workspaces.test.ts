@@ -1316,6 +1316,30 @@ describe("Work app entry", () => {
 			),
 		).toEqual([shared.gadget.id]);
 
+		// A member who has already loaded Work gets the new default on reload.
+		const workPage = { limit: 100, organizationOnly: true };
+		const before = await other.gadgets.workApps(workPage);
+		expect(before.items.map((row) => row.gadget.id)).toEqual([
+			shared.gadget.id,
+		]);
+		const current = before.items.find(
+			(row) => row.gadget.id === shared.gadget.id,
+		)!.currentRevision;
+		await c.org1.gadgets.revise({
+			workspaceId: shared.workspace.id,
+			gadgetId: shared.gadget.id,
+			expectedRevision: current.revision,
+			manifest: {
+				...current.manifest,
+				config: { ...current.manifest.config, cardLayout: "compact" },
+			},
+		});
+		const reloaded = await other.gadgets.workApps(workPage);
+		expect(
+			reloaded.items.find((row) => row.gadget.id === shared.gadget.id)
+				?.currentRevision.manifest.config?.cardLayout,
+		).toBe("compact");
+
 		// A sidebar page finds its app even when other Work apps fill the page.
 		const computers = await install(c.org1, "Computers", "org");
 		await c.org1.gadgets.revise({

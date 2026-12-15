@@ -225,26 +225,22 @@ const workApps = readOs.gadgets.workApps.handler(async ({ input, context }) => {
 	const { resolveOsWorkspaceViewer } =
 		await import("../../services/os-workspace-visibility");
 	const viewer = await resolveOsWorkspaceViewer(context);
+	const db = queryDb(context);
+	const organizationId = requireOrgId(context);
+	// Shared Work navigation needs current revisions after admins save settings.
 	const rows =
-		input.sidebar || input.entry || input.projectDashboardsInWorkspace
-			? await listOsWorkApps(
-					queryDb(context),
-					requireOrgId(context),
-					viewer,
-					input.limit + 1,
-					{
-						sidebar: input.sidebar,
-						entry: input.entry,
-						workspaceId: input.projectDashboardsInWorkspace,
-						projectDashboards: !!input.projectDashboardsInWorkspace,
-					},
-				)
-			: await readWorkApps(
-					queryDb(context),
-					requireOrgId(context),
-					viewer,
-					input.limit + 1,
-				);
+		input.organizationOnly ||
+		input.sidebar ||
+		input.entry ||
+		input.projectDashboardsInWorkspace
+			? await listOsWorkApps(db, organizationId, viewer, input.limit + 1, {
+					sidebar: input.sidebar,
+					entry: input.entry,
+					workspaceId: input.projectDashboardsInWorkspace,
+					projectDashboards: !!input.projectDashboardsInWorkspace,
+					organizationOnly: input.organizationOnly,
+				})
+			: await readWorkApps(db, organizationId, viewer, input.limit + 1);
 	return {
 		items: rows.slice(0, input.limit).map((row) => ({
 			gadget: mapGadget(row.gadget),

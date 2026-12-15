@@ -537,7 +537,17 @@ function InstalledApp({
 	if (entry === ACTIVITY_FEED_ENTRY) {
 		const config = ActivityFeedConfigSchema.safeParse(manifest.config);
 		if (config.success)
-			return <ActivityFeedApp config={config.data} navigation={activityFeed} />;
+			return (
+				<ActivityFeedApp
+					config={config.data}
+					postsPerPage={
+						typeof manifest.config?.pageSize === "number"
+							? config.data.pageSize
+							: undefined
+					}
+					navigation={activityFeed}
+				/>
+			);
 	}
 	if (entry === WORK_MAP_ENTRY) {
 		const config = WorkMapConfigSchema.safeParse(manifest.config);

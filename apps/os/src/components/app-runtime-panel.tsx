@@ -1067,7 +1067,13 @@ export function AppRuntimeSandbox({
 	}
 	const resolvedWork = workManifest && {
 		...workManifest,
-		config: { ...workManifest.config, ...workOptions },
+		config: {
+			...workManifest.config,
+			...workOptions,
+			...(workManifest.config?.cardLayout
+				? { cardLayout: workManifest.config.cardLayout }
+				: {}),
+		},
 	};
 	const workView = catalogSurface ? (
 		<Suspense fallback={<AppLoading />}>

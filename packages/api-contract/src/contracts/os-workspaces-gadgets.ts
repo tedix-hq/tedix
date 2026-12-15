@@ -81,6 +81,10 @@ export const gadgetsContract = oc.router({
 		.input(
 			z.strictObject({
 				limit: listLimitSchema,
+				organizationOnly: z
+					.boolean()
+					.optional()
+					.describe("Only apps in workspaces shared with the organization."),
 				entry: z
 					.string()
 					.trim()

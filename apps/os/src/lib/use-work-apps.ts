@@ -80,8 +80,11 @@ export function useInstalledApp(entry: string, enabled: boolean) {
 }
 
 /** One viewer-scoped read replaces workspace → list → revision waterfalls. */
-export function useWorkApps() {
-	const query = useQuery({ ...workAppsQueryOptions(), ...workRefreshOptions });
+export function useWorkApps(organizationOnly = true) {
+	const query = useQuery({
+		...workAppsQueryOptions(organizationOnly),
+		...workRefreshOptions,
+	});
 	const apps = (query.data?.items ?? [])
 		.map(workApp)
 		.sort(

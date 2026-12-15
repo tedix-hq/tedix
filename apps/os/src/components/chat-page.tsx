@@ -149,7 +149,7 @@ export function ChatPage() {
 }
 
 function DesktopChat() {
-	const { apps } = useWorkApps();
+	const { apps } = useWorkApps(false);
 	const [showSessions, setShowSessions] = useState(false);
 	const sessions = apps.find(
 		(app) =>

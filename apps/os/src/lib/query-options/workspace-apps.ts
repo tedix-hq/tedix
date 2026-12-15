@@ -10,8 +10,13 @@ import type {
 } from "@tedix/api-contract/schemas/os-gadgets";
 import { osQuery, type ClientInput } from "@/lib/os-query-options";
 
-export const workAppsQueryOptions = () =>
-	osQuery.osWorkspaces.gadgets.workApps.queryOptions({ input: { limit: 100 } });
+export const workAppsQueryOptions = (organizationOnly = true) =>
+	osQuery.osWorkspaces.gadgets.workApps.queryOptions({
+		input: {
+			limit: 100,
+			...(organizationOnly ? { organizationOnly: true } : {}),
+		},
+	});
 
 export const installedAppQueryOptions = (entry: string) =>
 	osQuery.osWorkspaces.gadgets.workApps.queryOptions({

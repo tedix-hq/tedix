@@ -715,6 +715,7 @@ export async function listOsWorkApps(
 		sidebar?: string;
 		entry?: string;
 		projectDashboards?: boolean;
+		organizationOnly?: boolean;
 	} = {},
 ) {
 	const { workspaceId, sidebar, entry } = filter;
@@ -766,6 +767,9 @@ export async function listOsWorkApps(
 				eq(osGadgets.status, "active"),
 				workspaceId ? eq(osGadgets.workspaceId, workspaceId) : undefined,
 				eq(osWorkspaces.status, "active"),
+				filter.organizationOnly
+					? eq(osWorkspaces.visibility, "org")
+					: undefined,
 				osWorkspaceVisibleToPredicate(viewer, db),
 				projectDashboard,
 				entry ? eq(jsonRead(db, manifest, ["entry"]), entry) : undefined,

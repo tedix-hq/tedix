@@ -95,9 +95,11 @@ import { ActivityRunningNow } from "./activity-running-now";
 
 export function FocusFeed({
 	config,
+	postsPerPage,
 	navigation,
 }: {
 	config: ActivityFeedConfig;
+	postsPerPage?: number;
 	navigation?: ActivityFeedNavigation;
 }) {
 	const cache = useQueryClient();
@@ -171,7 +173,9 @@ export function FocusFeed({
 			? { ...storedPrefs, projectIds: [] }
 			: storedPrefs;
 	const [pages, setPages] = useState(1);
-	const postLimit = pages * (config.postsPerPage ?? 6);
+	const postLimit =
+		pages *
+		(postsPerPage ?? (overview ? (config.postsPerPage ?? 6) : Infinity));
 	const events = useMemo(
 		() => [
 			...new Map(
@@ -394,10 +398,16 @@ export function FocusFeed({
 			(!item.workItemId || !seenWork.has(item.workItemId)),
 	);
 	if (question) posts.splice(Math.min(posts.length, 2), 0, question);
+	const visibleUpdates = updates.slice(0, postLimit);
+	const updateCount = overview
+		? posts.length
+		: timeline
+			? chronological.length
+			: updates.length;
 	const visible = overview
 		? posts.slice(0, postLimit)
 		: timeline
-			? chronological.map((i) => ({
+			? chronological.slice(0, postLimit).map((i) => ({
 					...i,
 					score: 0,
 					unseen: false,
@@ -406,7 +416,7 @@ export function FocusFeed({
 				}))
 			: [
 					...needs,
-					...updates,
+					...visibleUpdates,
 					...(heldOpen ? waiting : []),
 					...(handledOpen ? handled : []),
 				];
@@ -920,11 +930,6 @@ export function FocusFeed({
 						{!loading && !failed && !visible.length && (
 							<Text>No updates yet.</Text>
 						)}
-						{posts.length > postLimit && (
-							<Button variant="ghost" onClick={() => setPages((n) => n + 1)}>
-								More updates
-							</Button>
-						)}
 					</>
 				) : filter === "stalled" ? (
 					visible.length > 0 && causes(visible)
@@ -932,7 +937,7 @@ export function FocusFeed({
 					days(visible)
 				) : (
 					<>
-						{days([...needs, ...updates], true)}
+						{days([...needs, ...visibleUpdates], true)}
 						{!needs.length && !updates.length && !loading && (
 							<Text tone="secondary">{OS_COPY.feed.timeline.nothingNew}</Text>
 						)}
@@ -964,6 +969,11 @@ export function FocusFeed({
 						)}
 					</>
 				)}
+				{updateCount > postLimit && (
+					<Button variant="ghost" onClick={() => setPages((n) => n + 1)}>
+						More updates
+					</Button>
+				)}
 			</div>
 			{loading && !failed && !items.length && (
 				<Text>{OS_COPY.feed.timeline.opening}</Text>
@@ -977,7 +987,10 @@ export function FocusFeed({
 				<Button
 					variant="ghost"
 					className="focus-more"
-					onClick={() => setRequest((r) => r + 1)}
+					onClick={() => {
+						if (postsPerPage !== undefined) setPages((n) => n + 1);
+						setRequest((r) => r + 1);
+					}}
 					disabled={loading}
 				>
 					{OS_COPY.feed.timeline.earlier}
