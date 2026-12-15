@@ -484,6 +484,22 @@ for (const store of ["d1", "postgres"] as const)
 				executorId: "gardener",
 			});
 			expect(
+				(
+					await listLiveWorkAttemptHolders(db, {
+						orgId: "orchard",
+						workItemIds: ["task"],
+					})
+				).get("task")?.attemptId,
+			).toBe("attempt");
+			expect(
+				(
+					await listLiveWorkAttemptHolders(db, {
+						orgId: "orchard",
+						workItemIds: ["unstarted"],
+					})
+				).size,
+			).toBe(0);
+			expect(
 				await getWorkApprovalProposal(db, {
 					orgId: "orchard",
 					proposalId: "missing",

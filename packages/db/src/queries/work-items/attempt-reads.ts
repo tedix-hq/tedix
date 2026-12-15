@@ -7,6 +7,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import { chunkForBoundParams } from "../../utils/batch";
 import {
 	type WorkAttempt,
 	type WorkAttemptOutcome,
@@ -362,7 +363,58 @@ export type LiveWorkAttemptHolder = {
 };
 
 /**
+ * Live Attempt rows for one org, newest first. `chunk` limits them to those
+ * Work Items; each caller passes at most 50 ids (D1 bound-parameter ceiling).
+ */
+function selectLiveAttemptRows(
+	db: DbQueryClient,
+	orgId: string,
+	limit: number,
+	chunk?: string[],
+) {
+	const workAttempts = coreTable(db, d1WorkAttempts);
+	return (
+		db
+			.select({
+				workItemId: workAttempts.workItemId,
+				attemptId: workAttempts.id,
+				executorType: workAttempts.executorType,
+				executorId: workAttempts.executorId,
+				externalSessionKey: workAttempts.externalSessionKey,
+				startedAt: workAttempts.startedAt,
+				heartbeatAt: workAttempts.heartbeatAt,
+				expiresAt: workAttempts.expiresAt,
+			})
+			.from(workAttempts)
+			.where(
+				and(
+					eq(workAttempts.orgId, orgId),
+					inArray(workAttempts.runtimeState, [
+						...LIVE_WORK_ATTEMPT_RUNTIME_STATES,
+					]),
+					chunk ? inArray(workAttempts.workItemId, chunk) : undefined,
+				),
+			)
+			// `+started_at` keeps the planner off idx_work_attempt_org_started, which
+			// it otherwise picks for the sort and then walks every Attempt the
+			// organization ever made (17k rows read per call on 7 Nov). With no index
+			// for the sort it filters through idx_work_attempt_org_state_started and
+			// sorts the few live rows (39 read). Postgres orders the text column.
+			.orderBy(
+				coreStore(db) === "postgres"
+					? desc(workAttempts.startedAt)
+					: sql`+${workAttempts.startedAt} desc`,
+			)
+			.limit(limit)
+	);
+}
+
+/**
  * Who currently holds each Work Item in this org, keyed by work item id.
+ *
+ * Pass `workItemIds` (the page being shown) so the read covers only those
+ * items. Without it the read is org-wide and capped by `limit`, so items
+ * outside the newest live Attempts show no holder.
  *
  * Deliberately a SEPARATE query rather than a join onto the list page. Two
  * reasons, both load-bearing: D1 batch results are object rows and collapse
@@ -379,41 +431,17 @@ export type LiveWorkAttemptHolder = {
  */
 export async function listLiveWorkAttemptHolders(
 	db: DbQueryClient,
-	params: { orgId: string; limit?: number },
+	params: { orgId: string; limit?: number; workItemIds?: readonly string[] },
 ): Promise<Map<string, LiveWorkAttemptHolder>> {
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 200), 1), 500);
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const rows = await db
-		.select({
-			workItemId: workAttempts.workItemId,
-			attemptId: workAttempts.id,
-			executorType: workAttempts.executorType,
-			executorId: workAttempts.executorId,
-			externalSessionKey: workAttempts.externalSessionKey,
-			startedAt: workAttempts.startedAt,
-			heartbeatAt: workAttempts.heartbeatAt,
-			expiresAt: workAttempts.expiresAt,
-		})
-		.from(workAttempts)
-		.where(
-			and(
-				eq(workAttempts.orgId, params.orgId),
-				inArray(workAttempts.runtimeState, [
-					...LIVE_WORK_ATTEMPT_RUNTIME_STATES,
-				]),
-			),
-		)
-		// `+started_at` keeps the planner off idx_work_attempt_org_started, which
-		// it otherwise picks for the sort and then walks every Attempt the
-		// organization ever made (17k rows read per call on 7 Nov). With no index
-		// for the sort it filters through idx_work_attempt_org_state_started and
-		// sorts the few live rows (39 read). Postgres orders the text column.
-		.orderBy(
-			coreStore(db) === "postgres"
-				? desc(workAttempts.startedAt)
-				: sql`+${workAttempts.startedAt} desc`,
-		)
-		.limit(limit);
+	const rowSets = params.workItemIds
+		? await Promise.all(
+				chunkForBoundParams([...new Set(params.workItemIds)], 50).map((chunk) =>
+					selectLiveAttemptRows(db, params.orgId, limit, chunk),
+				),
+			)
+		: [await selectLiveAttemptRows(db, params.orgId, limit)];
+	const rows = rowSets.flat();
 	const holders = new Map<string, LiveWorkAttemptHolder>();
 	for (const row of rows) {
 		// Ordered newest first, so the first row for an item is the current one.

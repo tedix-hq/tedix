@@ -1095,7 +1095,10 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 				),
 				pagination,
 			});
-		const holders = await listLiveWorkAttemptHolders(context.db, { orgId });
+		const holders = await listLiveWorkAttemptHolders(context.db, {
+			orgId,
+			workItemIds: page.data.map((row) => row.id),
+		});
 		return ListWorkCliProjectionResultSchema.parse({
 			view: input.view,
 			data: page.data.map((row) => {

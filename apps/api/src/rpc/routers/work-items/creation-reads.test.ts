@@ -3,6 +3,7 @@ import type { BaseContext } from "../../orpc";
 import {
 	getByIdProcedure,
 	getManyProcedure,
+	listCliProjectionProcedure,
 	listProcedure,
 } from "./creation-reads";
 
@@ -113,4 +114,76 @@ it("keeps the run blocker visible without publishing its internal request id", a
 			runBlock: blocker,
 		});
 	expect(item.metadata.runBlock.interactionId).toBe(interactionId);
+});
+
+it("reads live holders only for the page's Work Items, so a row outside the newest 200 keeps its activeAttempt", async () => {
+	const orgId = "org-acme";
+	const liveAttempts = Array.from({ length: 250 }, (_, index) => ({
+		workItemId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+		attemptId: `attempt-${index}`,
+		executorType: "tedi",
+		executorId: `gardener-${index}`,
+		agentSession: `session-${index}`,
+	}));
+	mocks.listHolders.mockImplementation(
+		async (
+			_db: unknown,
+			params: { workItemIds?: string[]; limit?: number },
+		) => {
+			const scoped = params.workItemIds
+				? liveAttempts.filter((attempt) =>
+						params.workItemIds?.includes(attempt.workItemId),
+					)
+				: liveAttempts;
+			const holders = new Map();
+			for (const attempt of scoped.slice(0, params.limit ?? 200))
+				if (!holders.has(attempt.workItemId))
+					holders.set(attempt.workItemId, {
+						attemptId: attempt.attemptId,
+						executorType: attempt.executorType,
+						executorId: attempt.executorId,
+						agentSession: attempt.agentSession,
+					});
+			return holders;
+		},
+	);
+	const oldest = liveAttempts[249]!;
+	const row = {
+		id: oldest.workItemId,
+		orgId,
+		workKind: "coding",
+		disposition: "accepted",
+		riskLevel: "low",
+		priority: "normal",
+		title: "Oldest live Work",
+		projectId: "00000000-0000-4000-8000-000000000999",
+		createdAt: "2026-12-01T12:00:00.000Z",
+		landedAt: null,
+	};
+	mocks.listPage.mockResolvedValue({
+		data: [row],
+		total: 250,
+		readiness: new Map(),
+	});
+
+	const result = await listCliProjectionProcedure["~orpc"].handler!({
+		input: { view: "board", limit: 50, offset: 0 },
+		context: { organizationId: orgId } as BaseContext,
+		path: ["workItems", "listCliProjection"],
+		procedure: listCliProjectionProcedure,
+		signal: undefined,
+		lastEventId: undefined,
+	});
+
+	expect(mocks.listHolders.mock.calls[0]?.[1]).toEqual({
+		orgId,
+		workItemIds: [oldest.workItemId],
+	});
+	expect(result.data[0]).toMatchObject({
+		id: oldest.workItemId,
+		activeAttempt: {
+			agentSession: "session-249",
+			executorId: "gardener-249",
+		},
+	});
 });
