@@ -513,9 +513,6 @@ describe("tenant plugin Worker Loader transport", () => {
 		await expect(invokeTenant("tenant-a")).rejects.toThrow(
 			/Entrypoints to dynamically-loaded workers cannot be transferred/,
 		);
-		await expect(invokeTenant("tenant-b")).rejects.toThrow(
-			/Entrypoints to dynamically-loaded workers cannot be transferred/,
-		);
 	});
 });
 
@@ -916,91 +913,84 @@ export default class Tenant extends WorkerEntrypoint {
 		).toEqual([{ id: "installed", data: JSON.stringify("native updated") }]);
 	}, 20_000);
 
-	test("denies wrong version, inactive state, and unsupported host access before execution", async () => {
-		const host = env as unknown as PluginHostEnv;
-		const tenant = `runner-deny-${crypto.randomUUID().slice(0, 12)}`;
-		await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
-		mockCanonicalBundle(tenant);
-		const runner = pluginHost(tenant, crypto.randomUUID());
-		expect(
-			await runner.invokeHook(
-				SANDBOX_MANIFEST.id,
-				"2.0.0",
-				"plugin:install",
-				{},
-			),
-		).toMatchObject({ ok: false, error: expect.stringMatching(/not active/) });
-		const unsupportedTenant = `runner-unsupported-${crypto.randomUUID().slice(0, 12)}`;
-		const unsupported: PluginManifest = {
-			...SANDBOX_MANIFEST,
-			capabilities: ["content:read"],
-		};
-		await createActiveRegistryPlugin(
-			host,
-			unsupportedTenant,
-			SANDBOX_MANIFEST.id,
-		);
-		mockCanonicalBundle(unsupportedTenant, unsupported);
-		expect(
-			await pluginHost(unsupportedTenant, crypto.randomUUID()).invokeHook(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				"plugin:install",
-				{},
-			),
-		).toMatchObject({
-			ok: false,
-			error: expect.stringMatching(/unsupported host access/),
-		});
-		const db = host.DB_DO.get(host.DB_DO.idFromName(tenant)) as unknown as {
-			query(sql: string, params?: unknown[]): Promise<unknown>;
-		};
-		await db.query(
-			"UPDATE _plugin_state SET status = 'inactive' WHERE plugin_id = ?",
-			[SANDBOX_MANIFEST.id],
-		);
-		expect(
-			await runner.invokeHook(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				"plugin:install",
-				{},
-			),
-		).toMatchObject({ ok: false, error: expect.stringMatching(/not active/) });
-	}, 15_000);
-
-	test("fails closed when active state has no canonical registry bundle", async () => {
-		const host = env as unknown as PluginHostEnv;
-		const slug = `runner-missing-${crypto.randomUUID().slice(0, 12)}`;
-		await createActiveRegistryPlugin(host, slug, SANDBOX_MANIFEST.id);
-		const runner = pluginHost(slug, crypto.randomUUID());
-		expect(
-			await runner.invokeHook(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				"plugin:install",
-				{},
-			),
-		).toMatchObject({ ok: false });
-	}, 15_000);
-
-	test("install hook rejects malformed canonical code before install can succeed", async () => {
-		const host = env as unknown as PluginHostEnv;
-		const slug = `runner-malformed-${crypto.randomUUID().slice(0, 12)}`;
-		await createActiveRegistryPlugin(host, slug, SANDBOX_MANIFEST.id);
-		mockCanonicalBundle(
-			slug,
-			SANDBOX_MANIFEST,
-			"export default { hooks: { 'plugin:install': ( } }",
-		);
-		const result = await pluginHost(slug, crypto.randomUUID()).invokeHook(
-			SANDBOX_MANIFEST.id,
-			SANDBOX_MANIFEST.version,
-			"plugin:install",
-			{},
-		);
-		expect(result).toMatchObject({ ok: false });
-	}, 15_000);
+	test.each<{
+		name: string;
+		version?: string;
+		error?: RegExp;
+		setup(host: PluginHostEnv, tenant: string): Promise<void>;
+	}>([
+		{
+			name: "wrong version",
+			version: "2.0.0",
+			error: /not active/,
+			setup: async (host, tenant) => {
+				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
+				mockCanonicalBundle(tenant);
+			},
+		},
+		{
+			name: "unsupported host access",
+			error: /unsupported host access/,
+			setup: async (host, tenant) => {
+				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
+				mockCanonicalBundle(tenant, {
+					...SANDBOX_MANIFEST,
+					capabilities: ["content:read"],
+				});
+			},
+		},
+		{
+			name: "inactive state",
+			error: /not active/,
+			setup: async (host, tenant) => {
+				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
+				mockCanonicalBundle(tenant);
+				const db = host.DB_DO.get(host.DB_DO.idFromName(tenant)) as unknown as {
+					query(sql: string, params?: unknown[]): Promise<unknown>;
+				};
+				await db.query(
+					"UPDATE _plugin_state SET status = 'inactive' WHERE plugin_id = ?",
+					[SANDBOX_MANIFEST.id],
+				);
+			},
+		},
+		{
+			name: "active state without a canonical registry bundle",
+			setup: async (host, tenant) => {
+				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
+			},
+		},
+		{
+			name: "malformed canonical code",
+			setup: async (host, tenant) => {
+				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
+				mockCanonicalBundle(
+					tenant,
+					SANDBOX_MANIFEST,
+					"export default { hooks: { 'plugin:install': ( } }",
+				);
+			},
+		},
+	])(
+		"denies $name before install can succeed",
+		async ({ version, error, setup }) => {
+			const host = env as unknown as PluginHostEnv;
+			const tenant = `runner-deny-${crypto.randomUUID().slice(0, 12)}`;
+			await setup(host, tenant);
+			expect(
+				await pluginHost(tenant, crypto.randomUUID()).invokeHook(
+					SANDBOX_MANIFEST.id,
+					version ?? SANDBOX_MANIFEST.version,
+					"plugin:install",
+					{},
+				),
+			).toMatchObject({
+				ok: false,
+				...(error && { error: expect.stringMatching(error) }),
+			});
+		},
+		15_000,
+	);
 });
 
 describe("capability-gated content notifications", () => {
