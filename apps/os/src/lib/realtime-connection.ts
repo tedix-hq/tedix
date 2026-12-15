@@ -31,7 +31,7 @@
  *   implementation would drift from it invisibly.
  * - IT DOES NOT own the `/collab` socket. Canvas documents ride a
  *   different (OT) protocol against a hibernating Durable Object with its own
- *   backoff (`lib/use-collab-doc.ts`); folding it in here would buy nothing and
+ *   backoff (`lib/collab-session.ts`); folding it in here would buy nothing and
  *   break its hibernation. That socket is explicitly out of scope.
  */
 

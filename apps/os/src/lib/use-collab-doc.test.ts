@@ -1,12 +1,12 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	type CollabDocCanonical,
-	useCollabDoc,
-	type UseCollabDocInput,
-	type UseCollabDocResult,
-} from "./use-collab-doc";
+import type {
+	CollabDocCanonical,
+	UseCollabDocInput,
+	UseCollabDocResult,
+} from "./collab-doc-types";
+import { useCollabDoc } from "./use-collab-doc";
 import {
 	COLLAB_DOC_PATH,
 	type CollabCanonicalStamp,

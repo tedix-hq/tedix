@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { UseCollabDocResult } from "@/lib/use-collab-doc";
+import type { UseCollabDocResult } from "@/lib/collab-doc-types";
 const h = vi.hoisted(() => ({
 	read: vi.fn(),
 	input: vi.fn(),

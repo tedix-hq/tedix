@@ -405,7 +405,7 @@ const STREAM_GONE_MESSAGE =
  *
  * And it does not promise delivery: `capacity` implies an unacknowledged submission, so this alert
  * and `UNACKNOWLEDGED_COMMIT_MESSAGE` (in `@/components/canvas-doc-panel`) render at the same time
- * and must agree — there is no offline log (`@/lib/use-collab-doc`), so a disconnect before the
+ * and must agree — there is no offline log (`@/lib/collab-session`), so a disconnect before the
  * acknowledgement loses the edits. See `decisions/ot-authority.md`.
  */
 export const CAPACITY_MESSAGE =

@@ -429,7 +429,7 @@ import type { OtBlockedState } from "@/collab/ot/client";
 import type { OtEditSession } from "@/collab/ot/edit-session";
 import { COLLAB_DOC_PATH } from "@/collab/protocol";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
-import type { CollabCommitBasis } from "@/lib/use-collab-doc";
+import type { CollabCommitBasis } from "@/lib/collab-doc-types";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

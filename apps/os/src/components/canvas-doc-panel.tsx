@@ -85,11 +85,11 @@ import {
 } from "@/lib/query-options/workspace-apps";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { canvasGadgetsQueryOptions } from "@/lib/query-options/workspaces";
-import {
-	type CollabCommitBasis,
-	type CollabDocCanonical,
-	useCollabDoc,
-} from "@/lib/use-collab-doc";
+import type {
+	CollabCommitBasis,
+	CollabDocCanonical,
+} from "@/lib/collab-doc-types";
+import { useCollabDoc } from "@/lib/use-collab-doc";
 import { workspaceAppReadme } from "@/lib/workspace-apps";
 import { LoadingArea } from "@/components/loading-area";
 import { EditorOpening } from "@/components/app-loading";
@@ -155,7 +155,7 @@ import { EditorOpening } from "@/components/app-loading";
  * the room is saving, and one round trip later Commit is live again. See `commitDisabled`.
  *
  * And it does not promise the room will GET them, because it cannot. There is no offline log (see
- * `@/lib/use-collab-doc`): if the socket dies before the acknowledgement, the client goes with it
+ * `@/lib/collab-session`): if the socket dies before the acknowledgement, the client goes with it
  * and these exact edits are gone. The earlier wording — "as soon as the room has them" — asserted
  * an outcome the transport does not guarantee, and the reconnect that discarded them raised the
  * warning below to say the opposite. Name the condition instead, so the two surfaces agree.

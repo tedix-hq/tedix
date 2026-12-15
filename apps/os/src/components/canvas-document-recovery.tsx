@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import type { CollabRecoveryResult } from "@/lib/use-collab-doc";
+import type { CollabRecoveryResult } from "@/lib/collab-doc-types";
 
 /**
  * The choice a draft faces when a newer version was saved under it: load the

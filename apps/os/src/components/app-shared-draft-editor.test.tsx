@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
-import type { UseCollabDocResult } from "@/lib/use-collab-doc";
+import type { UseCollabDocResult } from "@/lib/collab-doc-types";
 import {
 	afterEach,
 	beforeEach,
