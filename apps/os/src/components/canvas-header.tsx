@@ -16,7 +16,13 @@ import {
 	WORKSPACE_CHAT_PANE_ID,
 	type canvasColumnView,
 } from "./canvas-layout-state";
-import type { SetStateAction, Dispatch, ReactNode } from "react";
+import {
+	useEffect,
+	useRef,
+	type SetStateAction,
+	type Dispatch,
+	type ReactNode,
+} from "react";
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
 import type { useWorkspacePresence } from "@/lib/workspace-presence";
 import type { CanvasDocSelection } from "@/lib/canvas-search";
@@ -34,18 +40,37 @@ function WorkspaceBreadcrumbTitle({
 	renaming: boolean;
 	onRenameChange: (renaming: boolean) => void;
 }) {
+	const title = useRef<HTMLSpanElement>(null);
+	const restoreFocus = useRef(false);
+	useEffect(() => {
+		if (renaming || !restoreFocus.current) return;
+		restoreFocus.current = false;
+		title.current?.focus();
+	}, [renaming]);
 	return renaming ? (
 		<WorkspaceItemRenameInput
 			item={item}
 			workspaceId={workspaceId}
-			onFinish={() => onRenameChange(false)}
+			onFinish={(restore) => {
+				restoreFocus.current = restore;
+				onRenameChange(false);
+			}}
 		/>
 	) : (
 		<span
+			ref={title}
 			className="block max-w-full truncate"
 			title={item.title}
+			role="button"
+			aria-label={`Rename ${item.title}`}
 			tabIndex={0}
 			onDoubleClick={() => onRenameChange(true)}
+			onKeyDown={(event) => {
+				if (event.key === "Enter" || event.key === "F2") {
+					event.preventDefault();
+					onRenameChange(true);
+				}
+			}}
 		>
 			{item.title}
 		</span>
