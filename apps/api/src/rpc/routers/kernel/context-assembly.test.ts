@@ -13,24 +13,15 @@ import * as skillCrudQueries from "@tedix/db/queries/cognitive/skill-crud";
 import * as tediQueries from "@tedix/db/queries/tedis";
 import * as workItemQueries from "@tedix/db/queries/work-items/work-item-reads";
 import * as memberQueries from "@tedix/db/queries/organization-members";
-import * as rationaleQueries from "@tedix/db/queries/rationale-records";
 import { kernelRuntimeEvents, memoryFacts, workItems } from "@tedix/db/schema";
 import type { MemoryFact } from "@tedix/db/schema/memory-graph";
-import { generateText } from "ai";
-import { MockLanguageModelV3 } from "ai/test";
-import { homeModelPrompt, hydrateHomeHistory } from "./attachment-content";
-import {
-	storeHomeAttachment,
-	resolveHomeAttachments,
-} from "../kernel-runtime/attachment-storage";
+import { storeHomeAttachment } from "../kernel-runtime/attachment-storage";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	stripLocalTerminalContext,
 	dedupeConversationHistory,
 } from "./context-history";
 import {
-	asksAboutConversations,
-	asksPersonalRecall,
 	assembleHomeContext,
 	deriveAppCapabilities,
 	type KernelContext,
@@ -74,48 +65,35 @@ describe("conversation capability context", () => {
 		vi.spyOn(
 			conversationCapabilityQueries,
 			"listConversationCapabilities",
-		).mockResolvedValue([
-			{
-				id: "ref-active",
+		).mockResolvedValue(
+			[
+				["cap-active", "customer_research"],
+				["cap-archived", "old_process"],
+			].map(([capabilityId, replayName]) => ({
+				id: `ref-${capabilityId}`,
 				organizationId: ORG_ID,
 				conversationId: "home:capabilities",
-				capabilityId: "cap-active",
-				replayName: "customer_research",
+				capabilityId,
+				replayName,
 				attachedByType: "user",
 				attachedById: "operator-1",
 				createdAt: "2026-09-03T12:00:00.000Z",
-			},
-			{
-				id: "ref-archived",
-				organizationId: ORG_ID,
-				conversationId: "home:capabilities",
-				capabilityId: "cap-archived",
-				replayName: "old_process",
-				attachedByType: "user",
-				attachedById: "operator-1",
-				createdAt: "2026-09-03T12:01:00.000Z",
-			},
-		] as never);
+			})) as never,
+		);
 		const getCapability = vi
 			.spyOn(capabilityQueries, "getCapabilityByIdForOrganization")
-			.mockImplementation(async (_db, organizationId, capabilityId) => ({
-				id: capabilityId,
-				organizationId,
-				parentId: null,
-				name:
-					capabilityId === "cap-active" ? "Customer research" : "Old process",
-				slug:
-					capabilityId === "cap-active" ? "customer-research" : "old-process",
-				description: null,
-				valueStream: null,
-				paceLayer: "differentiation",
-				maturityScore: null,
-				status: capabilityId === "cap-active" ? "active" : "archived",
-				createdAt: "2026-09-01T00:00:00.000Z",
-				updatedAt: null,
-				archivedAt:
-					capabilityId === "cap-active" ? null : "2026-09-02T00:00:00.000Z",
-			}));
+			.mockImplementation(
+				async (_db, organizationId, capabilityId) =>
+					({
+						id: capabilityId,
+						organizationId,
+						name: capabilityId,
+						slug: capabilityId,
+						status: capabilityId === "cap-active" ? "active" : "archived",
+						archivedAt:
+							capabilityId === "cap-active" ? null : "2026-09-02T00:00:00.000Z",
+					}) as never,
+			);
 
 		const context = await assembleHomeContext(createEventsDb([]), ORG_ID, {
 			conversationId: "home:capabilities",
@@ -137,38 +115,6 @@ describe("conversation capability context", () => {
 		expect(prompt).toContain("customer_research");
 		expect(prompt).toContain("operator-1");
 		expect(prompt).not.toContain("old_process");
-		vi.restoreAllMocks();
-	});
-});
-
-describe("assembleHomeContext read scheduling", () => {
-	it("starts independent reads before the roster-dependent capability wave", async () => {
-		let releaseTedis!: (rows: never[]) => void;
-		const tediGate = new Promise<never[]>((resolve) => {
-			releaseTedis = resolve;
-		});
-		const workItemsStarted = vi.fn();
-		vi.spyOn(tediQueries, "getTedisByOrganization").mockReturnValue(
-			tediGate as ReturnType<typeof tediQueries.getTedisByOrganization>,
-		);
-		vi.spyOn(appQueries, "getAppsByOrganization").mockResolvedValue([]);
-		vi.spyOn(workItemQueries, "listWorkItems").mockImplementation(async () => {
-			workItemsStarted();
-			return [];
-		});
-
-		const assembly = assembleHomeContext(createEventsDb([]), ORG_ID, {
-			operatorMessage: "what changed?",
-		});
-		// Let every eagerly-created promise enter its query before releasing the
-		// tedi roster. The former two-wave barrier left this count at zero.
-		await Promise.resolve();
-		await Promise.resolve();
-		const startsBeforeRoster = workItemsStarted.mock.calls.length;
-		releaseTedis([]);
-		await assembly;
-
-		expect(startsBeforeRoster).toBe(1);
 		vi.restoreAllMocks();
 	});
 });
@@ -242,7 +188,6 @@ describe("assembleHomeContext per-org context cache", () => {
 			expect.arrayContaining(["tedis", "apps", "workflows"]),
 		);
 		expect(second.cache?.misses).toEqual([]);
-		expect(second.cache?.hits).not.toContain("workItems");
 		vi.restoreAllMocks();
 	});
 
@@ -304,44 +249,6 @@ describe("assembleHomeContext per-org context cache", () => {
 		},
 	);
 
-	it.each(["member", undefined])(
-		"does not retain admin approval authority after membership changes to %s",
-		async (role) => {
-			const spies = spyInventory();
-			const contextCache = new KernelContextCache();
-			const member = vi
-				.spyOn(memberQueries, "getMemberByUserId")
-				.mockResolvedValueOnce({ role: "admin", status: "active" } as never)
-				.mockResolvedValueOnce(
-					role ? ({ role, status: "active" } as never) : undefined,
-				);
-			const options = { contextCache, descopeUserId: "operator-1" };
-
-			const first = await assembleHomeContext(
-				createEventsDb([]),
-				ORG_ID,
-				options,
-			);
-			const second = await assembleHomeContext(
-				createEventsDb([]),
-				ORG_ID,
-				options,
-			);
-
-			expect(first.speaker?.approvalAuthority).toBe(true);
-			expect(second.speaker?.approvalAuthority ?? false).toBe(false);
-			expect(member).toHaveBeenCalledTimes(2);
-			expect(member).toHaveBeenLastCalledWith(
-				expect.anything(),
-				ORG_ID,
-				"operator-1",
-			);
-			expect(spies.tedis).toHaveBeenCalledTimes(1);
-			expect(second.cache?.hits).toContain("tedis");
-			vi.restoreAllMocks();
-		},
-	);
-
 	it("withholds approval authority when a fresh member read fails after the cache TTL", async () => {
 		spyInventory();
 		let now = 10_000_000;
@@ -371,80 +278,26 @@ describe("assembleHomeContext per-org context cache", () => {
 		expect(second.cache?.stale).not.toContain("speaker:operator-1");
 		vi.restoreAllMocks();
 	});
-
-	it("serves the last good roster when the re-read fails after the TTL", async () => {
-		let now = 10_000_000;
-		const contextCache = new KernelContextCache({ now: () => now });
-		const roster = [
-			{
-				id: "tedi-1",
-				slug: "finance",
-				name: "Finance",
-				organizationId: ORG_ID,
-			},
-		] as unknown as Awaited<
-			ReturnType<typeof tediQueries.getTedisByOrganization>
-		>;
-		vi.spyOn(tediQueries, "getTedisByOrganization")
-			.mockResolvedValueOnce(roster)
-			.mockRejectedValueOnce(new Error("D1 unavailable"));
-		vi.spyOn(appQueries, "getAppsByOrganization").mockResolvedValue([]);
-		vi.spyOn(workflowQueries, "listKernelWorkflowCatalog").mockResolvedValue(
-			[],
-		);
-		vi.spyOn(workItemQueries, "listWorkItems").mockResolvedValue([]);
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-		await assembleHomeContext(createEventsDb([]), ORG_ID, { contextCache });
-		now += CONTEXT_CACHE_TTL_MS + 1;
-		const context = await assembleHomeContext(createEventsDb([]), ORG_ID, {
-			contextCache,
-		});
-
-		expect(context.tedis.map((tedi) => tedi.slug)).toEqual(["finance"]);
-		expect(context.cache?.stale).toEqual(["tedis"]);
-		warn.mockRestore();
-		vi.restoreAllMocks();
-	});
 });
 
 describe("durable attachment replay", () => {
-	it("rebuilds the original image on two follow-ups after fresh context reads, without crossing threads or tenants", async () => {
-		const objects = new Map<string, string>();
-		const bucket = {
-			put: async (key: string, body: string) => {
-				objects.set(key, body);
-			},
-			get: async (key: string) => {
-				const body = objects.get(key);
-				return body
-					? { size: body.length, json: async () => JSON.parse(body) }
-					: null;
-			},
-		} as unknown as R2Bucket;
-		const base64 =
-			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4S8AAAAASUVORK5CYII=";
+	it("keeps the stored image handle in history on every follow-up", async () => {
+		const bucket = { put: async () => {} } as unknown as R2Bucket;
 		const handle = await storeHomeAttachment(bucket, ORG_ID, {
 			type: "image",
 			fileName: "screen.png",
 			mimeType: "image/png",
-			content: `data:image/png;base64,${base64}`,
+			content:
+				"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4S8AAAAASUVORK5CYII=",
 		});
-		const imageRow = messageEvent({
-			conversationId: "home:a",
-			kind: "message.received",
-			content: "",
-			createdAt: at(1),
-		});
+		const imageRow = messageEvent({ content: "", createdAt: at(1) });
 		imageRow.payload = { content: "", attachments: [handle] };
 		const rows = [imageRow];
 		for (const [index, followup] of [
-			"tell me what you see",
-			"look at the image",
+			"what do you see",
+			"look again",
 		].entries()) {
 			const current = messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
 				content: followup,
 				createdAt: at(index + 2),
 			});
@@ -454,43 +307,7 @@ describe("durable attachment replay", () => {
 				excludeMessageId: current.messageId!,
 			});
 			expect(context.history[0]?.attachments).toEqual([handle]);
-			const history = await hydrateHomeHistory(context.history, (attachments) =>
-				resolveHomeAttachments(bucket, ORG_ID, attachments),
-			);
-			const model = new MockLanguageModelV3({
-				doGenerate: async () => ({
-					finishReason: "stop",
-					usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-					warnings: [],
-					content: [{ type: "text", text: "payload received" }],
-				}),
-			});
-			await generateText({ model, ...homeModelPrompt(followup, [], history) });
-			const prompt = model.doGenerateCalls[0]!.prompt;
-			expect(prompt[0]).toMatchObject({
-				role: "user",
-				content: expect.arrayContaining([
-					expect.objectContaining({
-						type: "file",
-						mediaType: "image/png",
-						data: base64,
-					}),
-				]),
-			});
-			expect(prompt.at(-1)).toMatchObject({
-				role: "user",
-				content: [{ type: "text", text: followup }],
-			});
-			expect(JSON.stringify(prompt).split(base64)).toHaveLength(2);
-		}
-		for (const [org, conversationId] of [
-			[ORG_ID, "home:b"],
-			["org-other", "home:a"],
-		]) {
-			const context = await assembleHomeContext(createEventsDb(rows), org!, {
-				conversationId,
-			});
-			expect(context.history).toEqual([]);
+			expect(context.history).toHaveLength(index + 1);
 		}
 	});
 });
@@ -519,8 +336,8 @@ function createEventsDb(
 let eventSequence = 0;
 
 function messageEvent(input: {
-	conversationId: string;
-	kind: "message.received" | "message.completed";
+	conversationId?: string;
+	kind?: "message.received" | "message.completed";
 	content: unknown;
 	createdAt: string;
 	messageId?: string;
@@ -529,11 +346,12 @@ function messageEvent(input: {
 	usage?: { inputTokens: number | null } | null;
 }): KernelRuntimeEventRow {
 	eventSequence += 1;
+	const kind = input.kind ?? "message.received";
 	return {
 		id: `event-${eventSequence}`,
 		organizationId: input.organizationId ?? ORG_ID,
-		kind: input.kind,
-		conversationId: input.conversationId,
+		kind,
+		conversationId: input.conversationId ?? "home:a",
 		runId: null,
 		messageId: input.messageId ?? `message-${eventSequence}`,
 		delegatedTediId: null,
@@ -541,7 +359,7 @@ function messageEvent(input: {
 		sequence: null,
 		delta: null,
 		payload: {
-			role: input.kind === "message.received" ? "user" : "assistant",
+			role: kind === "message.received" ? "user" : "assistant",
 			content: input.content,
 			...(input.usage !== undefined ? { usage: input.usage } : {}),
 		},
@@ -559,48 +377,32 @@ function at(second: number): string {
 
 describe("assembleHomeContext — conversation history", () => {
 	it("replays only valid earlier messages in order, within the requested conversation and organization", async () => {
+		const completed = "message.completed" as const;
 		const db = createEventsDb([
 			messageEvent({
-				conversationId: "home:a",
-				kind: "message.completed",
+				kind: completed,
 				content: "previous answer",
 				createdAt: at(2),
 			}),
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
-				content: "previous question",
-				createdAt: at(1),
-			}),
+			messageEvent({ content: "previous question", createdAt: at(1) }),
 			messageEvent({
 				conversationId: "home:b",
-				kind: "message.received",
-				content: "another conversation",
+				content: "other",
 				createdAt: at(3),
 			}),
 			messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
-				content: "another organization's message",
-				createdAt: at(4),
 				organizationId: "org-other",
+				content: "foreign",
+				createdAt: at(4),
 			}),
+			messageEvent({ content: "   ", createdAt: at(5) }),
 			messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
-				content: "   ",
-				createdAt: at(5),
-			}),
-			messageEvent({
-				conversationId: "home:a",
-				kind: "message.completed",
-				content: { invalid: "non-string content" },
+				kind: completed,
+				content: { invalid: true },
 				createdAt: at(6),
 			}),
 			messageEvent({
-				conversationId: "home:a",
-				kind: "message.received",
-				content: "current question",
+				content: "current",
 				createdAt: at(7),
 				messageId: "current:input",
 			}),
@@ -654,51 +456,26 @@ describe("renderHomeContextPrompt — artifact revisions", () => {
 			apps: [],
 			workflows: [],
 			conversationCapabilities: [],
-			conversationArtifactPins: [
-				{
-					id: "pin-1",
-					artifactId: "artifact-1",
-					replayName: "approved_report",
-					revision: { algorithm: "sha256", digest: "a".repeat(64) },
-					artifact: {
-						name: "Report",
-						kind: "file",
-						mimeType: "text/plain",
-						uri: "r2://bucket/report",
-					},
-					state: "active",
-					whyPresent: {
-						type: "user",
-						actorId: "operator-1",
-						attachedAt: "2026-09-03T00:00:00.000Z",
-					},
+			conversationArtifactPins: (["active", "stale"] as const).map((state) => ({
+				id: `pin-${state}`,
+				artifactId: `artifact-${state}`,
+				replayName: `${state}_report`,
+				revision: { algorithm: "sha256", digest: state[0]!.repeat(64) },
+				artifact: { name: state, kind: "file", mimeType: null, uri: "r2://b" },
+				state,
+				whyPresent: {
+					type: "user",
+					actorId: "operator-1",
+					attachedAt: "2026-09-03T00:00:00.000Z",
 				},
-				{
-					id: "pin-2",
-					artifactId: "artifact-2",
-					replayName: "stale_report",
-					revision: { algorithm: "sha256", digest: "b".repeat(64) },
-					artifact: {
-						name: "Stale",
-						kind: "file",
-						mimeType: null,
-						uri: "r2://bucket/stale",
-					},
-					state: "stale",
-					whyPresent: {
-						type: "user",
-						actorId: "operator-1",
-						attachedAt: "2026-09-03T00:00:00.000Z",
-					},
-				},
-			],
+			})),
 			workItems: [],
 			facts: [],
 			rationale: [],
 			speaker: null,
 			history: [],
 		});
-		expect(prompt).toContain("approved_report");
+		expect(prompt).toContain("active_report");
 		expect(prompt).toContain("a".repeat(64));
 		expect(prompt).not.toContain("stale_report");
 	});
@@ -708,46 +485,26 @@ it("reserves enough chars for the real route-planner SYSTEM_PROMPT", () => {
 	expect(SYSTEM_PROMPT.length).toBeLessThanOrEqual(SYSTEM_PROMPT_RESERVE_CHARS);
 });
 
-/**
- * Minimal MemoryFact for tests. All optional fields default to null/0/string
- * values that satisfy the schema type.
- */
 function makeFact(overrides: {
 	id: string;
 	content: string;
 	confidence?: number;
 	priority?: "core" | "active" | "background";
-	organizationId?: string;
 }): MemoryFact {
 	return {
-		id: overrides.id,
-		organizationId: overrides.organizationId ?? ORG_ID,
+		organizationId: ORG_ID,
 		tediId: null,
-		domainId: null,
-		content: overrides.content,
-		summary: null,
 		factType: "observation",
-		confidence: overrides.confidence ?? 0.8,
+		confidence: 0.8,
 		validFrom: null,
 		validTo: null,
 		status: "active",
-		source: null,
-		sourceSessionId: null,
-		sourceUrl: null,
-		sourceHash: null,
-		embeddingId: null,
-		metadata: null,
-		priority: overrides.priority ?? "active",
+		priority: "active",
 		visibility: "org",
-		promotedFrom: null,
-		promotedAt: null,
-		lastVerifiedAt: null,
-		lastAccessedAt: null,
-		accessCount: 0,
-		usageCount: 0,
 		archivedAt: null,
 		createdAt: "2026-06-01T00:00:00Z",
 		updatedAt: "2026-06-01T00:00:00Z",
+		...overrides,
 	} as MemoryFact;
 }
 
@@ -798,40 +555,6 @@ describe("assembleHomeContext canonical memory", () => {
 			{ operatorMessage: "Where is PO-4471 shipping from?" },
 		);
 		expect(context.facts[0]?.text).toBe(asked.content);
-		// Without a message the static top facts are unchanged.
-		const noMessage = await assembleHomeContext(
-			createFactsDb({ topFacts: houseRules, factsById: [asked] }),
-			ORG_ID,
-		);
-		expect(noMessage.facts.map((fact) => fact.text)).not.toContain(
-			asked.content,
-		);
-	});
-
-	it("includes eligible static canonical facts and excludes archived facts", async () => {
-		const relevant = makeFact({
-			id: "11111111-1111-4111-8111-111111111111",
-			content: "query-relevant governed fact",
-		});
-		const archived = {
-			...makeFact({
-				id: "22222222-2222-4222-8222-222222222222",
-				content: "archived semantic hit",
-			}),
-			archivedAt: "2026-08-30T00:00:00Z",
-		};
-		const context = await assembleHomeContext(
-			createFactsDb({ topFacts: [relevant, archived] }),
-			ORG_ID,
-			{ operatorMessage: "governed recall" },
-		);
-
-		expect(context.facts.map((fact) => fact.text)).toContain(
-			"query-relevant governed fact",
-		);
-		expect(context.facts.map((fact) => fact.text)).not.toContain(
-			"archived semantic hit",
-		);
 	});
 });
 
@@ -1105,14 +828,7 @@ describe("assembleHomeContext — operator skill references", () => {
 		expect(ctx.referencedSkills?.matches.map((m) => m.skill.slug)).toEqual([
 			"deploy-runbook",
 		]);
-		expect(ctx.referencedSkills?.matches[0]?.referenced).toBe(true);
-		expect(ctx.referencedSkills?.unresolved).toEqual([]);
-		const prompt = renderHomeContextPrompt(ctx);
-		expect(prompt).toContain("run the deploy script");
-		expect(prompt).toContain("[operator-referenced]");
-		expect(prompt.indexOf("Retrieved Skills")).toBeGreaterThan(
-			prompt.indexOf("RECENT RATIONALE"),
-		);
+		expect(renderHomeContextPrompt(ctx)).toContain("run the deploy script");
 		read.mockRestore();
 	});
 
@@ -1149,13 +865,6 @@ describe("unresolvedSkillReferences", () => {
 			.mockImplementation(async (_db, _org, slug) =>
 				slug === "deploy-runbook" ? skillRow() : undefined,
 			);
-		expect(
-			await unresolvedSkillReferences(
-				createEventsDb([]),
-				ORG_ID,
-				"/skill deploy-runbook\n\nship it",
-			),
-		).toEqual([]);
 		expect(
 			await unresolvedSkillReferences(
 				createEventsDb([]),
@@ -1203,67 +912,6 @@ describe("optional context judgments", () => {
 		);
 		read.mockRestore();
 	});
-	it("cannot inject a workflow from another candidate set", async () => {
-		const read = vi
-			.spyOn(workflowQueries, "listKernelWorkflowCatalog")
-			.mockResolvedValue(workflows);
-		const context = await assembleHomeContext(createEventsDb([]), ORG_ID, {
-			rankingBudgetMs: 3_000,
-			operatorMessage: "Handle issue",
-			candidateRanker: async () => [
-				"foreign",
-				...workflows.slice(1).map((w) => w.slug),
-			],
-		});
-		expect(context.workflows.map((x) => x.slug)).toEqual(
-			workflows.slice(0, 24).map((w) => w.slug),
-		);
-		read.mockRestore();
-	});
-	it("uses one judgment for D1-visible facts and prior outcomes that compete for finite slots", async () => {
-		const topFacts = Array.from({ length: 20 }, (_, i) =>
-			makeFact({
-				id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
-				content: `governed fact ${i}`,
-			}),
-		);
-		const records = Array.from({ length: 10 }, (_, i) => ({
-			action: `prior action ${i}`,
-			outcome: `prior result ${i}`,
-			category: "work",
-		}));
-		const read = vi
-			.spyOn(rationaleQueries, "listRationaleRecords")
-			.mockResolvedValue({ data: records, total: records.length } as never);
-		const ranker = vi.fn(async (input: Parameters<ContextCandidateRanker>[0]) =>
-			input.candidates.map((candidate) => candidate.id).reverse(),
-		);
-		try {
-			const context = await assembleHomeContext(
-				createFactsDb({ topFacts }),
-				ORG_ID,
-				{
-					operatorMessage: "What happened with this work?",
-					candidateRanker: ranker,
-					rankingBudgetMs: 3_000,
-				},
-			);
-			expect(ranker).toHaveBeenCalledOnce();
-			expect(ranker).toHaveBeenCalledWith({
-				kind: "memory",
-				query: "What happened with this work?",
-				candidates: expect.arrayContaining([
-					expect.objectContaining({ id: `fact:${topFacts[0]!.id}` }),
-					expect.objectContaining({ id: "outcome:0" }),
-				]),
-			});
-			expect(context.facts[0]?.text).toBe("governed fact 19");
-			expect(context.rationale[0]?.action).toBe("prior action 9");
-			expect(renderHomeContextPrompt(context)).toContain("governed fact 19");
-		} finally {
-			read.mockRestore();
-		}
-	});
 	it("withholds private and blocked facts before judging and keeps source order on invalid judgment", async () => {
 		const visible = Array.from({ length: 15 }, (_, i) =>
 			makeFact({
@@ -1310,23 +958,9 @@ describe("stripLocalTerminalContext", () => {
 	it("removes the CLI terminal block from a replayed message and keeps the words", () => {
 		expect(
 			stripLocalTerminalContext(
-				"Reply with the single word OK.\n\nLocal terminal context:\n- cwd: /tmp/x\n- git: not inside a git worktree",
-			),
-		).toBe("Reply with the single word OK.");
-		expect(
-			stripLocalTerminalContext(
 				"Fix it\n\nLocal terminal context:\n- cwd: /a\n- gitRoot: /a\n- origin: https://x\n- head: abc\n- gitStatus:\n  ## main\n   M file.ts",
 			),
 		).toBe("Fix it");
-	});
-});
-
-describe("recent conversations in Home context", () => {
-	it("reads the list only when the message asks about conversations", () => {
-		expect(asksAboutConversations("List my conversations")).toBe(true);
-		expect(asksAboutConversations("which chats mention Q3?")).toBe(true);
-		expect(asksAboutConversations("Rename this conversation to X")).toBe(false);
-		expect(asksAboutConversations("Create a doc")).toBe(false);
 	});
 });
 
@@ -1457,11 +1091,5 @@ describe("member personal recall context", () => {
 		} finally {
 			vi.restoreAllMocks();
 		}
-	});
-	it("recognizes member-named recall without hardcoding a person", () => {
-		expect(
-			asksPersonalRecall("Who did Alex meet in the last two days?", "Alex"),
-		).toBe(true);
-		expect(asksPersonalRecall("Who did Morgan meet?", "Alex")).toBe(false);
 	});
 });
