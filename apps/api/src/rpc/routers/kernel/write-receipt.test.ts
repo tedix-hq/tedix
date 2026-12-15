@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
+import { kernelWriteCardContent } from "./write-card";
 import {
 	renderKernelWriteReceipt,
 	kernelOutputReceipt,
 	boundKernelWriteEvidence,
-	kernelWriteCardContent,
-} from "./write-approval-settlement";
+} from "./write-receipt";
 
 const id = "7c0723ef-fed7-4482-9454-4716ddfd5879";
 

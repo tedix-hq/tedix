@@ -69,7 +69,7 @@ import { normalizeRuntime } from "../kernel/run-store";
 import { registerCanceledParentChildStopper } from "../kernel/run-store-reconciliation";
 import { planKernelWriteProposal } from "../kernel/write-proposal";
 import { runKernel } from "../kernel";
-import { setKernelWriteExecutorForTest } from "../kernel/write-approval-settlement";
+import { setKernelWriteExecutorForTest } from "../kernel/write-executor-hooks";
 import { transcribeAudioAttachment } from "@tedix/voice/stt";
 
 export const kernelRuntimeOs = implement(

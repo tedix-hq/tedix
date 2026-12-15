@@ -9,11 +9,11 @@ import {
 	type KernelTurnWorkDeps,
 	type KernelTurnWorkInput,
 } from "./turn-work-context";
-import {
-	kernelWriteSummary,
-	type DirectKernelWriteInput,
-	type executeDirectKernelWrite,
-} from "./write-approval-settlement";
+import { kernelWriteSummary } from "./write-card";
+import type {
+	DirectKernelWriteInput,
+	executeDirectKernelWrite,
+} from "./write-direct";
 import { aggregateTurnUsage } from "./turn-usage";
 import { type KernelExecutionAttempt } from "./gateway-attribution";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";

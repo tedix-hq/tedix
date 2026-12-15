@@ -4,10 +4,8 @@ import {
 	type KernelTurnWorkDeps,
 	type KernelTurnWorkInput,
 } from "./turn-work-context";
-import {
-	kernelWriteSummary,
-	type DirectKernelWriteInput,
-} from "./write-approval-settlement";
+import { kernelWriteSummary } from "./write-card";
+import type { DirectKernelWriteInput } from "./write-direct";
 import { type KernelExecutionAttempt } from "./gateway-attribution";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {

@@ -15,7 +15,7 @@ import {
 	approvingUserId,
 	parseHomeToolWritePayload,
 } from "./kernel/write-executor";
-import { initiatingAgentMayStillAct } from "./kernel/write-approval-settlement";
+import { initiatingAgentMayStillAct } from "./kernel/write-initiator-access";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";

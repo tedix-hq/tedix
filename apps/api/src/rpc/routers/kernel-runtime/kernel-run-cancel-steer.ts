@@ -23,7 +23,7 @@ import {
 } from "../kernel/run-store-normalization";
 import { insertKernelRuntimeEvent } from "../kernel/run-store";
 import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconciliation";
-import { cancelPendingHomeRunApprovals } from "../kernel/write-approval-settlement";
+import { cancelPendingHomeRunApprovals } from "../kernel/write-approval-cancel";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 import { requestRunAbort } from "../../../kernel/runtime-submission-bridge";

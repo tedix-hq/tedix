@@ -2,7 +2,7 @@ import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests";
 import * as kernelRequestSource from "../../../kernel/request-home-source";
 import { afterEach, vi } from "vite-plus/test";
 import { kernelRuntimeTestHooks } from ".././kernel-runtime/policy-normalization";
-import { setKernelToolResultRetainerForTest } from ".././kernel/write-approval-settlement";
+import { setKernelToolResultRetainerForTest } from ".././kernel/write-executor-hooks";
 import {
 	type WorkItemRow,
 	type WorkAttemptRow,

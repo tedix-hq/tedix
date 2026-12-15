@@ -1,7 +1,7 @@
 import type {
 	DirectKernelWriteInput,
 	executeDirectKernelWrite,
-} from "./write-approval-settlement";
+} from "./write-direct";
 import type { KernelHistoryCheckpoint } from "./context-compaction";
 import type { HomeInventorySnapshot } from "../../../kernel/inventory-snapshot";
 import type { KernelContextCache } from "../../../kernel/context-cache";

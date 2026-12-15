@@ -31,13 +31,15 @@ import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import type { WorkflowConfirmDispatcher } from "../kernel/workflow-confirm";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import {
+	homeToolWriteApprovalRequestId,
+	resolveKernelFallbackTediId,
+} from "../kernel/write-approval-ids";
+import { settleHomeToolWriteApproval } from "../kernel/write-approval-settlement";
+import { kernelWriteCardContent } from "../kernel/write-card";
+import {
 	autoResolveKernelWriteApproval,
 	executeDirectKernelWrite,
-	homeToolWriteApprovalRequestId,
-	kernelWriteCardContent,
-	resolveKernelFallbackTediId,
-	settleHomeToolWriteApproval,
-} from "../kernel/write-approval-settlement";
+} from "../kernel/write-direct";
 import { buildAutoDelegationDispatcher } from "../kernel/auto-dispatch";
 import {
 	buildInternalServiceBindingContext,

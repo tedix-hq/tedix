@@ -14,7 +14,7 @@ import { getTediById } from "@tedix/db/queries/tedis";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { recordTediSubmissionStarted } from "../../../kernel/runtime-submission-bridge";
-import { resolveKernelFallbackTediId } from "../kernel/write-approval-settlement";
+import { resolveKernelFallbackTediId } from "../kernel/write-approval-ids";
 import {
 	WATCH_CHECK_TOOL,
 	WATCH_OPEN_WINDOW_HOURS,
