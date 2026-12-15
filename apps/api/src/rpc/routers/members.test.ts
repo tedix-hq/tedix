@@ -11,7 +11,7 @@ import {
 	assertCanAssignRole,
 	assertCanManageTarget,
 	effectiveMemberRole,
-} from "./members";
+} from "../../lib/member-roles";
 import type { BaseContext } from "../orpc";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";

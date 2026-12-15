@@ -4,7 +4,7 @@ import {
 	assertCanAssignRole,
 	assertCanManageTarget,
 	memberRoleRank,
-} from "./members";
+} from "../../lib/member-roles";
 
 const ctx = (role: string | null): BaseContext =>
 	({ userRole: role }) as unknown as BaseContext;

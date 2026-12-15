@@ -26,7 +26,7 @@ import { assertReadableControlPlaneRecord } from "./control-plane-access";
 import {
 	assertInvitationAddressedToCaller,
 	assertInvitationLinkTarget,
-} from "./members";
+} from "../../lib/member-roles";
 import { requireBillingOrganization } from "./org-usage";
 import { requireOrganizationAccess } from "./organizations-base";
 
