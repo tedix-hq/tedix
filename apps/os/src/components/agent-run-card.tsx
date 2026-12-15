@@ -18,10 +18,7 @@ import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
-import {
-	attemptModel,
-	attemptUsageSoFar,
-} from "@/components/work-dashboard-app";
+import { attemptModel, attemptUsageSoFar } from "@/lib/work-dashboard-metrics";
 import { ChatCard } from "@/components/workspace-chat-card";
 import {
 	useWorkItemRun,
