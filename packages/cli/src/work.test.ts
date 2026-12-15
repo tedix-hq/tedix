@@ -843,6 +843,24 @@ describe("canonical work lifecycle", () => {
 		expect(sources).toHaveLength(0);
 	});
 
+	test("unrelate reports a relation that did not exist and exits non-zero", async () => {
+		const respond = () => ({ removed: false });
+		const human = makeContext({ kind: "blocks" }, undefined, respond, {
+			json: false,
+		});
+		const result = await capture(`unrelate ${ITEM} ${ATTEMPT}`, human.ctx);
+		expect(result.code).toBe(WORK_EXIT_FAIL);
+		expect(result.err.join("\n")).toContain(
+			`No blocks relation from ${ITEM} to ${ATTEMPT}`,
+		);
+		expect(result.out.join("\n")).not.toContain("Removed");
+
+		const json = makeContext({ kind: "blocks" }, undefined, respond);
+		const jsonResult = await capture(`unrelate ${ITEM} ${ATTEMPT}`, json.ctx);
+		expect(jsonResult.code).toBe(WORK_EXIT_FAIL);
+		expect(JSON.parse(jsonResult.out[0]!)).toEqual({ removed: false });
+	});
+
 	test.each([
 		["find foo", "work find --kind must be one of"],
 		["list", "work list --kind must be one of"],

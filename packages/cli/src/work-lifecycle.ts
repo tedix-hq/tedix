@@ -33,6 +33,7 @@ import {
 	withSession,
 	workExecutorArg,
 	workExecutorReferenceArg,
+	WORK_EXIT_FAIL,
 } from "./work-identity";
 import {
 	createLeaseRenewer,
@@ -936,6 +937,14 @@ export async function workUnrelate(
 		kind: kind.data,
 	});
 	if (call.error) return fail(ctx, call.error, call.error.message);
+	if (isRecord(call.value) && call.value.removed === false) {
+		if (ctx.json) console.log(JSON.stringify(call.value));
+		else
+			console.error(
+				`No ${kind.data} relation from ${id} to ${relatedWorkItemId}.`,
+			);
+		return WORK_EXIT_FAIL;
+	}
 	return ok(ctx, call.value, () =>
 		console.log(
 			`Removed ${kind.data} relation from ${id} to ${relatedWorkItemId}.`,
