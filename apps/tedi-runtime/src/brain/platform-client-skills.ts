@@ -4,6 +4,9 @@ import type {
 } from "@tedix/api-contract/schemas/jev";
 import type { PlatformClientRequest } from "./platform-client";
 
+/** Route p99 measured 7.4s (max 9.4s) on 2026-12-15; a 6s budget timed out about 3% of calls. */
+const SKILL_RANKING_TIMEOUT_MS = 10_000;
+
 export interface SkillSearchEntry {
 	id: string;
 	title: string;
@@ -162,7 +165,7 @@ export const skillsMethods = {
 			"cognitiveRuntime",
 			"rankSkills",
 			{ ...input, tediId: this.tediId },
-			6000,
+			SKILL_RANKING_TIMEOUT_MS,
 		);
 	},
 
