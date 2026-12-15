@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
@@ -8,7 +9,7 @@ import { externalAgentPrincipals } from "../../schema/external-agent-identity";
 import {
 	recordStaleLanes,
 	notifyStoppedLanes,
-	readLaneState,
+	readLaneStates,
 } from "./lane-lifecycle";
 import { agentSessionRequests } from "../../schema/agent-session-requests";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
@@ -20,6 +21,16 @@ import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads"
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";
 const expiry = "2026-10-17T12:05:00.000Z";
+async function laneStateOf(
+	db: DbQueryClient,
+	orgId: string,
+	attemptId: string,
+	now: string,
+) {
+	return (
+		(await readLaneStates(db, orgId, [attemptId], now)).get(attemptId) ?? null
+	);
+}
 async function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	// Seeds write and move Attempts and asks directly; admission, sessions and
@@ -350,14 +361,10 @@ it("derives lane state from canonical time, asks and the owner's ledger", async 
 	sqlite.exec(
 		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member','org-example','subject','user-example','user@example.test','active')",
 	);
-	expect(await readLaneState(db, "other-org", "attempt", start)).toBeNull();
-	expect(await readLaneState(db, "org-example", "attempt", start)).toBe(
-		"ready",
-	);
-	expect(await readLaneState(db, "org-example", "attempt", stale)).toBe(
-		"stale",
-	);
-	expect(await readLaneState(db, "org-example", "attempt", expiry)).toBe(
+	expect(await laneStateOf(db, "other-org", "attempt", start)).toBeNull();
+	expect(await laneStateOf(db, "org-example", "attempt", start)).toBe("ready");
+	expect(await laneStateOf(db, "org-example", "attempt", stale)).toBe("stale");
+	expect(await laneStateOf(db, "org-example", "attempt", expiry)).toBe(
 		"failed",
 	);
 	await db.insert(workInteractions).values({
@@ -373,7 +380,7 @@ it("derives lane state from canonical time, asks and the owner's ledger", async 
 		targetId: "user-example",
 		createdAt: start,
 	});
-	expect(await readLaneState(db, "org-example", "attempt", start)).toBe(
+	expect(await laneStateOf(db, "org-example", "attempt", start)).toBe(
 		"needs-human",
 	);
 	sqlite.exec("UPDATE work_interactions SET status='resolved'");
@@ -391,19 +398,15 @@ it("derives lane state from canonical time, asks and the owner's ledger", async 
 		sourceKey: "example-message",
 		statusChangedAt: start,
 	});
-	expect(await readLaneState(db, "org-example", "attempt", start)).toBe(
-		"ready",
-	);
+	expect(await laneStateOf(db, "org-example", "attempt", start)).toBe("ready");
 	sqlite.exec("UPDATE agent_session_requests SET user_id='user-example'");
-	expect(await readLaneState(db, "org-example", "attempt", start)).toBe(
+	expect(await laneStateOf(db, "org-example", "attempt", start)).toBe(
 		"blocked",
 	);
 	sqlite.exec(
 		"UPDATE agent_session_requests SET status='done'; UPDATE work_attempts SET runtime_state='finished',outcome='succeeded',finished_at='2026-10-17T12:01:00.000Z'",
 	);
-	expect(await readLaneState(db, "org-example", "attempt", expiry)).toBe(
-		"done",
-	);
+	expect(await laneStateOf(db, "org-example", "attempt", expiry)).toBe("done");
 });
 
 it.each(["active", "retired", "foreign"])(

@@ -29,7 +29,7 @@ import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/re
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc-authorization";
 import { authOs } from "./policy-helpers";
-import { readLaneState } from "@tedix/db/queries/work-items/lane-lifecycle";
+import { readLaneStates } from "@tedix/db/queries/work-items/lane-lifecycle";
 
 const projectionOs = authOs.use(
 	withAuthorization(
@@ -118,31 +118,34 @@ export const listAttemptProjectionProcedure =
 			limit: input.limit,
 		});
 		const now = new Date().toISOString();
+		const orgId = requireOrgId(context);
+		const laneStates =
+			input.includeLaneState === false
+				? undefined
+				: await readLaneStates(
+						context.db,
+						orgId,
+						page.data.flatMap((row) =>
+							row.attempt.metadata.lane === true ? [row.attempt.id] : [],
+						),
+						now,
+					);
 		return {
 			...page,
-			data: await Promise.all(
-				page.data.map(async (row) => ({
-					...row,
-					attempt: {
-						...row.attempt,
-						runtimeState: presentedAttemptRuntimeState(
-							row.attempt.runtimeState,
-						),
-						summary: boundAttemptProjectionSummary(row.attempt.summary),
-					},
-					laneState:
-						input.includeLaneState === false
-							? undefined
-							: row.attempt.metadata.lane === true
-								? await readLaneState(
-										context.db,
-										requireOrgId(context),
-										row.attempt.id,
-										now,
-									)
-								: null,
-				})),
-			),
+			data: page.data.map((row) => ({
+				...row,
+				attempt: {
+					...row.attempt,
+					runtimeState: presentedAttemptRuntimeState(row.attempt.runtimeState),
+					summary: boundAttemptProjectionSummary(row.attempt.summary),
+				},
+				laneState:
+					input.includeLaneState === false
+						? undefined
+						: row.attempt.metadata.lane === true
+							? (laneStates?.get(row.attempt.id) ?? null)
+							: null,
+			})),
 		};
 	});
 

@@ -14,13 +14,24 @@ import { externalAgentPrincipals } from "../../schema/external-agent-identity";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import {
 	notifyStoppedLanes,
-	readLaneState,
+	readLaneStates,
 	recordStaleLanes,
 } from "./lane-lifecycle";
 
 const start = "2026-10-17T12:00:00.000Z";
 const stale = "2026-10-17T12:02:30.000Z";
 const expiry = "2026-10-17T12:05:00.000Z";
+
+async function laneStateOf(
+	db: DbQueryClient,
+	orgId: string,
+	attemptId: string,
+	now: string,
+) {
+	return (
+		(await readLaneStates(db, orgId, [attemptId], now)).get(attemptId) ?? null
+	);
+}
 
 // The lane sweep's JSON flags, midpoint math and JSON writes run on both stores.
 for (const store of ["d1", "postgres"] as const)
@@ -86,10 +97,10 @@ for (const store of ["d1", "postgres"] as const)
 		afterAll(() => close?.());
 
 		it("records a stale lane once and notifies its next mover", async () => {
-			expect(await readLaneState(db, "org-example", "attempt", start)).toBe(
+			expect(await laneStateOf(db, "org-example", "attempt", start)).toBe(
 				"ready",
 			);
-			expect(await readLaneState(db, "org-example", "attempt", stale)).toBe(
+			expect(await laneStateOf(db, "org-example", "attempt", stale)).toBe(
 				"stale",
 			);
 			expect(await recordStaleLanes(db, "2026-10-17T12:02:29.000Z")).toBe(0);

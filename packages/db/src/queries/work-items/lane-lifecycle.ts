@@ -46,19 +46,28 @@ function instant(db: object, value: SQLWrapper | string): SQL {
 		: sql`julianday(${value})`;
 }
 
-export async function readLaneState(
+export type LaneState =
+	| "ready"
+	| "needs-human"
+	| "blocked"
+	| "stale"
+	| "failed"
+	| "done";
+
+export async function readLaneStates(
 	db: DbQueryClient,
 	orgId: string,
-	attemptId: string,
+	attemptIds: readonly string[],
 	now: string,
-) {
+): Promise<Map<string, LaneState | null>> {
+	const states = new Map<string, LaneState | null>();
+	if (attemptIds.length === 0) return states;
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workItems = coreTable(db, d1WorkItems);
-	const [row] = await db
+	const rows = await db
 		.select({
-			state: sql<
-				"ready" | "needs-human" | "blocked" | "stale" | "failed" | "done" | null
-			>`CASE
+			attemptId: sql<string>`${workAttempts.id}`.as("attempt_id"),
+			state: sql<LaneState | null>`CASE
 		WHEN NOT coalesce(${isLane(db, workAttempts.metadata)}, FALSE) THEN NULL
 		WHEN ${workAttempts.outcome} IN ('failed','expired','cancelled') OR ${workAttempts.expiresAt} <= ${now} AND ${workAttempts.outcome} IS NULL THEN 'failed'
 		WHEN ${workAttempts.outcome} IS NULL AND ${workAttempts.runtimeState} <> 'waiting' AND ${instant(db, now)} >= (${instant(db, workAttempts.heartbeatAt)} + ${instant(db, workAttempts.expiresAt)}) / 2 THEN 'stale'
@@ -76,9 +85,14 @@ export async function readLaneState(
 				eq(workItems.id, workAttempts.workItemId),
 			),
 		)
-		.where(and(eq(workAttempts.orgId, orgId), eq(workAttempts.id, attemptId)))
-		.limit(1);
-	return row?.state ?? null;
+		.where(
+			and(
+				eq(workAttempts.orgId, orgId),
+				anyIds(db, workAttempts.id, attemptIds),
+			),
+		);
+	for (const row of rows) states.set(row.attemptId, row.state);
+	return states;
 }
 
 /** N is half the server-issued lease; expiry at 2N remains the Work fence. */
