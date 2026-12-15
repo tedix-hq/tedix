@@ -42,14 +42,23 @@ describe("own-organization billing scope resolution", () => {
 		}
 	});
 
-	it("keeps the usage reset on organization settings authority, not platform admin", () => {
-		expect(
-			resolve("reset_credit_usage", {
-				readOnlyHint: false,
-				destructiveHint: true,
-			}),
-		).toEqual(["mcp:settings.admin"]);
-	});
+	it.each(["billing", "tedix"])(
+		"requires organization settings administration for the usage reset RPC in %s",
+		(namespace) => {
+			expect(
+				resolveMcpToolRequiredScopes(
+					{
+						toolId: "tedix__reset_credit_usage",
+						toolTypeId: "rpc",
+						config: { endpoint: "billing/resetCreditUsage", transport: "rpc" },
+						annotations: { readOnlyHint: false, destructiveHint: true },
+					},
+					namespace,
+					tenantAggregateConfig,
+				),
+			).toEqual(["mcp:settings.admin"]);
+		},
+	);
 
 	it("keeps credit grants and overrides on the platform-admin fallback", () => {
 		for (const tool of ["grant_top_up_credits", "set_account_credits"])
