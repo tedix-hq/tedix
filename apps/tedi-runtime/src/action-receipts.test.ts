@@ -49,20 +49,18 @@ assert.match(
 	/After every write or action, read the exact target back/,
 );
 assert.match(AGENT_RUNTIME_PROMPT, /Work comments from skill workflows/);
-assert.doesNotMatch(
-	appendActionReceipts("Done. Everything was published.", [
-		{ ...receipt, verified: false },
+const stoppedAnswer =
+	"Two checks passed.\n\n[Turn stopped early: delegated tool-call budget reached (12/12). Partial results above; remaining work was not attempted.]";
+assert.equal(
+	appendActionReceipts(stoppedAnswer, [
+		{
+			...receipt,
+			verified: false,
+			url: null,
+			state: "verification unavailable",
+		},
 	]),
-	/Everything was published/,
-);
-const stoppedWithUnverified = appendActionReceipts(
-	"Done. Everything was published.\n\n[Turn stopped early: delegated tool-call budget reached (12/12). Partial results above; remaining work was not attempted.]",
-	[{ ...receipt, verified: false }],
-);
-assert.doesNotMatch(stoppedWithUnverified, /Everything was published/);
-assert.match(
-	stoppedWithUnverified,
-	/\n\n\[Turn stopped early: delegated tool-call budget reached \(12\/12\)\. .*\]$/,
+	`${stoppedAnswer}\n\nwork.add_work_item_comment: unverified; verification unavailable; actor: tedi:worker-1.`,
 );
 assert.deepEqual(collectActionReceipts("not JSON", "tedix_mcp_code"), []);
 assert.deepEqual(

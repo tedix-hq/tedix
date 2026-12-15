@@ -70,15 +70,7 @@ export function appendActionReceipts(
 			receipt,
 		]),
 	);
-	const unverified = receipts.some((receipt) => !receipt.verified);
-	const summary = unverified
-		? "I could not verify every action. The receipts show what is confirmed."
-		: text;
-	// The runtime's stop notice is not a claim; Home reads it to say why a turn ended.
-	const stopNotice = unverified
-		? text.match(/^\[Turn stopped early: .*\]$/m)?.[0]
-		: undefined;
-	return [summary, ...[...unique.values()].map(renderActionReceipt), stopNotice]
+	return [text, ...Array.from(unique.values(), renderActionReceipt)]
 		.filter(Boolean)
 		.join("\n\n");
 }

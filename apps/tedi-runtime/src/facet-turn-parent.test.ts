@@ -143,8 +143,7 @@ for (const stream of [false, true]) {
 }
 
 {
-	// The facet returns only model prose; the parent's trusted receipt still
-	// reaches the canonical answer, and usage and Work attribution carry over.
+	// Mixed verification results must preserve the facet's full answer.
 	const probe = facetRunnerProbe({ usage: { totalTokens: 42 } });
 	await probe.agent.actionReceiptJournal.record({
 		id: "write-1",
@@ -161,6 +160,14 @@ for (const stream of [false, true]) {
 					state: "accepted",
 					checkedAt: "2026-10-16T12:00:00.000Z",
 				},
+				{
+					operation: "work.add_work_item_comment",
+					actor: "tedi:orion",
+					verified: false,
+					url: null,
+					state: "verification unavailable",
+					checkedAt: "2026-10-16T12:00:00.000Z",
+				},
 			],
 		},
 	});
@@ -168,11 +175,11 @@ for (const stream of [false, true]) {
 		...facetInput,
 		workItemId: "work-1",
 	});
-	assert.match(
-		result.assistantText,
-		/https:\/\/os.example.test\/work\/items\/scratch#comment-note/,
-	);
-	assert.match(result.assistantText, /actor: tedi:orion\.$/);
+	assert.deepEqual(result.assistantText.split("\n\n"), [
+		"answer",
+		"orion.work_item_comment: checked; accepted; https://os.example.test/work/items/scratch#comment-note; actor: tedi:orion.",
+		"work.add_work_item_comment: unverified; verification unavailable; actor: tedi:orion.",
+	]);
 	assert.deepEqual(result.usage, { totalTokens: 42 });
 	assert.deepEqual(
 		(probe.configs[0]!.aigMetadata as { correlation: unknown }).correlation,
