@@ -27,7 +27,7 @@ import {
 import {
 	getLatestWorkApprovalPosition,
 	listRequestedWorkApprovalEvents,
-} from "@tedix/db/queries/work-items/approvals";
+} from "@tedix/db/queries/work-items/approval-reads";
 import {
 	getWorkEventHeadSequence,
 	listWorkLifecycleEvents,

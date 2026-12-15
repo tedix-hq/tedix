@@ -14,7 +14,7 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemsByIds: mocks.work,
 	listWorkItemsPage: mocks.owned,
 }));
-vi.mock("@tedix/db/queries/work-items/approvals", () => ({
+vi.mock("@tedix/db/queries/work-items/approval-reads", () => ({
 	listTaskMemoryApprovals: mocks.approvals,
 }));
 vi.mock("@tedix/db/queries/approval-reads", () => ({

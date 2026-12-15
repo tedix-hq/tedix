@@ -14,7 +14,7 @@ import {
 import {
 	getLatestWorkApprovalPosition,
 	listRequestedWorkApprovalEvents,
-} from "./work-items/approvals";
+} from "./work-items/approval-reads";
 import {
 	getLatestWorkCommentPosition,
 	listWorkCommentEvents,

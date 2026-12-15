@@ -22,7 +22,7 @@ import {
 	getWorkItemBySourceIntentId,
 	listWorkItems,
 } from "@tedix/db/queries/work-items/work-item-reads";
-import { recordGivenWorkRiskApproval } from "@tedix/db/queries/work-items/approvals";
+import { recordGivenWorkRiskApproval } from "@tedix/db/queries/work-items/risk-approvals";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";

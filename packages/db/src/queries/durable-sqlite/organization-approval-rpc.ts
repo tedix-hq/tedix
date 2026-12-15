@@ -1,6 +1,6 @@
+import type { listWorkApprovalInbox } from "../work-items/approval-reads";
 import type {
 	DecideWorkApprovalParams,
-	listWorkApprovalInbox,
 	readWorkApprovalReceipt,
 } from "../work-items/approvals";
 import type { WorkControlError } from "../work-items/factory-validation";

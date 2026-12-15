@@ -14,11 +14,8 @@ import {
 	resolveCanonicalWorkParties,
 } from "../external-agent-identity/canonical-party";
 import { evaluateAndRecordWorkAdmission } from "./admission-record";
-import {
-	decideWorkApproval,
-	listWorkApprovalInbox,
-	proposeWorkApproval,
-} from "./approvals";
+import { listWorkApprovalInbox } from "./approval-reads";
+import { decideWorkApproval, proposeWorkApproval } from "./approvals";
 import { deriveWorkItemReadiness } from "./readiness";
 
 const NOW = "2026-08-20T00:30:00.000Z";

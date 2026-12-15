@@ -19,7 +19,7 @@ import {
 } from "../../schema/work-items";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { WORK_ADMISSION_APPROVAL_ACTION } from "./admission-approval-policy";
-import { ensureWorkRiskApproval, workRunnerOwnerIds } from "./approvals";
+import { ensureWorkRiskApproval, workRunnerOwnerIds } from "./risk-approvals";
 import {
 	laneDispatchHasNoSettledResult,
 	laneLatestTaskFailure,

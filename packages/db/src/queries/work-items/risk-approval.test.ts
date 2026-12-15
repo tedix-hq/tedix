@@ -9,11 +9,9 @@ import { tedis } from "../../schema/tedis";
 import { policyPacks } from "../../schema/control-plane";
 import { deriveWorkItemReadiness } from "./readiness";
 import { evaluateAndRecordWorkAdmission } from "./admission-record";
-import {
-	ensureWorkRiskApproval,
-	decideWorkApproval,
-	listWorkApprovalInbox,
-} from "./approvals";
+import { listWorkApprovalInbox } from "./approval-reads";
+import { decideWorkApproval } from "./approvals";
+import { ensureWorkRiskApproval } from "./risk-approvals";
 
 const now = "2026-10-20T12:00:00.000Z";
 describe("automatic risk approvals", () => {

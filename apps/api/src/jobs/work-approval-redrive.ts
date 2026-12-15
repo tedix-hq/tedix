@@ -7,7 +7,7 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import {
 	listPendingTediWorkApprovals,
 	type PendingTediWorkApproval,
-} from "@tedix/db/queries/work-items/approvals";
+} from "@tedix/db/queries/work-items/approval-reads";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 
 /**

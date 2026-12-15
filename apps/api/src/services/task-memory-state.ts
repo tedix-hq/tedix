@@ -11,7 +11,7 @@ import {
 	getWorkItemsByIds,
 	listWorkItemsPage,
 } from "@tedix/db/queries/work-items/work-item-reads";
-import { listTaskMemoryApprovals } from "@tedix/db/queries/work-items/approvals";
+import { listTaskMemoryApprovals } from "@tedix/db/queries/work-items/approval-reads";
 import { getApprovalRequestsByIds } from "@tedix/db/queries/approval-reads";
 import { searchFactsWithVisibility } from "@tedix/db/queries/memory-graph/fact-search";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";

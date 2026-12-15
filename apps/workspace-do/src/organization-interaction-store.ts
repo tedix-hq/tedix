@@ -355,7 +355,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		this.#requirePilot(input.orgId);
 		const sql = this.#store(input.orgId);
 		const { listWorkApprovalInbox } =
-			await import("@tedix/db/queries/work-items/approvals");
+			await import("@tedix/db/queries/work-items/approval-reads");
 		const page = await this.#withShared((db) =>
 			listWorkApprovalInbox(db, input),
 		);

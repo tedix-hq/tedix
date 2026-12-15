@@ -27,7 +27,7 @@ import {
 	WORK_ADMISSION_APPROVAL_ACTION,
 	type WorkAdmissionApprovalDecision,
 } from "./admission-approval-policy";
-import { buildWorkRiskApprovalsStatement } from "./approvals";
+import { buildWorkRiskApprovalsStatement } from "./risk-approvals";
 import {
 	laneDispatchHasNoSettledResult,
 	laneLatestTaskFailure,

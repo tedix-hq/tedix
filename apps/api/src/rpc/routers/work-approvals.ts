@@ -10,9 +10,11 @@ import { implement } from "@orpc/server";
 import { workApprovalsContract } from "@tedix/api-contract/contracts/work-approvals";
 import { noteWorkItemChange } from "@tedix/db/core-store/work-change";
 import {
-	decideWorkApproval,
 	getWorkApprovalProposal,
 	listWorkApprovalInbox,
+} from "@tedix/db/queries/work-items/approval-reads";
+import {
+	decideWorkApproval,
 	proposeWorkApproval,
 } from "@tedix/db/queries/work-items/approvals";
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";

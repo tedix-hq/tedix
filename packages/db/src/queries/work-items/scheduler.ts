@@ -15,7 +15,7 @@ import {
 	ownerWorkApprovalIsCurrent,
 	ownerWorkDelegation,
 } from "./planning-approval";
-import { ensureWorkRiskApproval } from "./approvals";
+import { ensureWorkRiskApproval } from "./risk-approvals";
 import { and, asc, desc, eq, ne, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";

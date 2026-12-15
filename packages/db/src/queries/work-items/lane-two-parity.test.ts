@@ -27,7 +27,7 @@ import {
 	workItemComments,
 	workItems,
 } from "../../schema/work-items";
-import { getWorkApprovalProposal } from "./approvals";
+import { getWorkApprovalProposal } from "./approval-reads";
 import { reassignIdleWork } from "./idle-reassignment";
 import { prepareWorkAdmission, previewWorkAdmission } from "./admission-record";
 import { deriveWorkItemReadiness } from "./readiness";

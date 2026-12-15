@@ -11,10 +11,8 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
  * The approver's decision is carried out by `./delegation-agent-decision`.
  */
 
-import {
-	getWorkApprovalProposal,
-	proposeWorkApproval,
-} from "@tedix/db/queries/work-items/approvals";
+import { getWorkApprovalProposal } from "@tedix/db/queries/work-items/approval-reads";
+import { proposeWorkApproval } from "@tedix/db/queries/work-items/approvals";
 import {
 	acceptWorkItem,
 	createWorkItem,
