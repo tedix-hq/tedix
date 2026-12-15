@@ -2590,7 +2590,7 @@ describe("workspace app live Work board reads", () => {
 
 	it("reads each surface's deployed commit live and reports a silent one as unknown", async () => {
 		const f = await boardFixture();
-		const [api, os] = ["a".repeat(40), "b".repeat(40)];
+		const [api, os, tedi] = ["a".repeat(40), "b".repeat(40), "c".repeat(40)];
 		// Workers throws on `redirect: "error"`; a read using it never reaches
 		// the endpoint, so both fakes reject it the same way.
 		const workersRedirect = (init?: RequestInit) => {
@@ -2606,6 +2606,15 @@ describe("workspace app live Work board reads", () => {
 					return new Response("down", { status: 503 });
 				},
 			},
+			TEDI_SERVICE: {
+				fetch: async (_url: string, init?: RequestInit) => {
+					workersRedirect(init);
+					return Response.json({
+						deployedSha: tedi,
+						runtimeDeployedSha: "not-a-sha",
+					});
+				},
+			},
 		});
 		const osFetch = vi
 			.spyOn(globalThis, "fetch")
@@ -2615,11 +2624,17 @@ describe("workspace app live Work board reads", () => {
 			});
 		try {
 			expect(await f.readBoard({ view: "deployment" })).toMatchObject({
-				surfaces: expect.arrayContaining([
-					expect.objectContaining({ surface: "api", sha: api }),
-					expect.objectContaining({ surface: "os", sha: os }),
-					expect.objectContaining({ surface: "mcp", sha: null }),
-				]),
+				surfaces: [
+					{ surface: "api", sha: api },
+					{ surface: "os", sha: os },
+					{
+						surface: "mcp",
+						url: "https://mcp.example.test/health",
+						sha: null,
+					},
+					{ surface: "tedi", url: null, sha: tedi },
+					{ surface: "tedi-runtime", url: null, sha: null },
+				],
 			});
 		} finally {
 			osFetch.mockRestore();
