@@ -6,7 +6,7 @@ import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { listPendingDelegationRuns } from "./kernel-run-reads";
-import { readLatestRunAwaitingDelegationApproval } from "./kernel-run-turns";
+import { readLatestRunAwaitingDelegationApproval } from "./kernel-run-lookups";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

@@ -24,7 +24,11 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { createError, ErrorCodes } from "../../orpc";
 import { predictAgentRunId } from "./runtime-shared";
-import { parseApprovedHomeDelegationResumeScope, beginApprovedHomeDelegationResumeDispatch, recordApprovedHomeDelegationResumeDispatch } from "@tedix/db/queries/kernel-run-turns";
+import {
+	parseApprovedHomeDelegationResumeScope,
+	beginApprovedHomeDelegationResumeDispatch,
+	recordApprovedHomeDelegationResumeDispatch,
+} from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";

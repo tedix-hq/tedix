@@ -16,15 +16,19 @@ import {
 	transitionKernelRuntimeRunStatus,
 } from "./kernel-run-updates";
 import {
-	beginApprovedHomeDelegationResumeDispatch,
-	recordApprovedHomeDelegationResumeDispatch,
-	claimApprovedHomeDelegationResume,
 	compareAndTouchKernelRuntimeRun,
 	markHomeDelegationResolutionAdmissionFailed,
+} from "./kernel-delegation-resolution-claims";
+import {
+	claimApprovedHomeDelegationResume,
+	type ClaimApprovedHomeDelegationResumeParams,
+} from "./kernel-home-delegation-resume-claim";
+import {
+	beginApprovedHomeDelegationResumeDispatch,
+	recordApprovedHomeDelegationResumeDispatch,
 	parseApprovedHomeDelegationResumeScope,
 	recordApprovedHomeDelegationResumeStopOutcome,
-	type ClaimApprovedHomeDelegationResumeParams,
-} from "./kernel-run-turns";
+} from "./kernel-home-delegation-resume-dispatch";
 
 const oldStartedAt = "2026-11-03T09:00:00.000Z";
 

@@ -6,7 +6,7 @@ import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	claimApprovedHomeDelegationResume,
 	type ApprovedHomeDelegationApprovalEventSet,
-} from "@tedix/db/queries/kernel-run-turns";
+} from "@tedix/db/queries/kernel-home-delegation-resume-claim";
 import {
 	listKernelRuntimeEvents,
 	type KernelRuntimeEvent,

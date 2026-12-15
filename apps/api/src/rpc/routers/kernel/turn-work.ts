@@ -42,7 +42,7 @@ import {
 	decideKernelWriteApproval,
 	type KernelWriteApprovalDecision,
 } from "@tedix/api-contract/utils/kernel-write-approval";
-import { readLatestRunAwaitingDelegationApproval } from "@tedix/db/queries/kernel-run-turns";
+import { readLatestRunAwaitingDelegationApproval } from "@tedix/db/queries/kernel-run-lookups";
 import { createKernelTurnStageTimings } from "../../../kernel/turn-stage-timings";
 import {
 	type BillingPolicyDenialCode,

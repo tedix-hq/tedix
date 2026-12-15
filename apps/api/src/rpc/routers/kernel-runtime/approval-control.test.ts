@@ -8,7 +8,7 @@ import {
 } from "@tedix/db/schema/cognitive-runtime";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { eq } from "drizzle-orm";
-import * as runQueries from "@tedix/db/queries/kernel-run-turns";
+import * as runQueries from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
 import { workstationDispatchIdentity } from "../kernel/workstation-dispatch";
 import { predictAgentRunId } from "../kernel/runtime-shared";
 import { workItems, workAttempts } from "@tedix/db/schema/work-items";

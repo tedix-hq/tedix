@@ -7,7 +7,7 @@ import {
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
 import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
-import { readPendingWorkflowHint } from "@tedix/db/queries/kernel-run-turns";
+import { readPendingWorkflowHint } from "@tedix/db/queries/kernel-run-lookups";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { WorkflowDispatchResult } from "./workflow-confirm";
 

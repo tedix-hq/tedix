@@ -6,7 +6,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import { transitionKernelRuntimeRunStatus } from "./kernel-run-updates";
-import { compareAndTouchKernelRuntimeRun } from "./kernel-run-turns";
+import { compareAndTouchKernelRuntimeRun } from "./kernel-delegation-resolution-claims";
 
 const READ_AT = "2026-09-26T10:00:01.000Z";
 

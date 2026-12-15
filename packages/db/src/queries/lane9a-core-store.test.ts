@@ -35,16 +35,20 @@ import {
 	updateKernelRuntimeRunForOrg,
 } from "./kernel-run-updates";
 import {
-	beginApprovedHomeDelegationResumeDispatch,
-	claimApprovedHomeDelegationResume,
-	compareAndTouchKernelRuntimeRun,
 	findKernelRuntimeRunForOutputRevision,
 	readLatestRunAwaitingDelegationApproval,
 	readPendingWorkflowHint,
+} from "./kernel-run-lookups";
+import { compareAndTouchKernelRuntimeRun } from "./kernel-delegation-resolution-claims";
+import {
+	claimApprovedHomeDelegationResume,
+	type ClaimApprovedHomeDelegationResumeParams,
+} from "./kernel-home-delegation-resume-claim";
+import {
+	beginApprovedHomeDelegationResumeDispatch,
 	recordApprovedHomeDelegationResumeDispatch,
 	recordApprovedHomeDelegationResumeStopOutcome,
-	type ClaimApprovedHomeDelegationResumeParams,
-} from "./kernel-run-turns";
+} from "./kernel-home-delegation-resume-dispatch";
 
 const at = "2026-11-20T12:00:00.000Z";
 const later = "2026-11-20T12:05:00.000Z";

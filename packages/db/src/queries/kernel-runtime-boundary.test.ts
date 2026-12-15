@@ -27,8 +27,13 @@ import {
 	insertTediRuntimeEvent,
 	listTediRuntimeEventsForRouter,
 } from "./cognitive-runtime";
-import { findKernelRuntimeRunByChild, getKernelRuntimeRun, listKernelRuntimeRunMetadata, listKernelRuntimeRuns } from "./kernel-run-reads";
-import { findKernelRuntimeRunForOutputRevision } from "./kernel-run-turns";
+import {
+	findKernelRuntimeRunByChild,
+	getKernelRuntimeRun,
+	listKernelRuntimeRunMetadata,
+	listKernelRuntimeRuns,
+} from "./kernel-run-reads";
+import { findKernelRuntimeRunForOutputRevision } from "./kernel-run-lookups";
 import { updateKernelRuntimeRunForOrg } from "./kernel-run-updates";
 
 function fixture(): { db: DbClient; sqlite: DatabaseSync } {

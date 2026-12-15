@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { schemaDdl } from "../test/schema-ddl";
-import { staleDelegationResolutionTakeoverGuard } from "./kernel-run-turns";
+import { staleDelegationResolutionTakeoverGuard } from "./kernel-delegation-resolution-claims";
 import { QueryBuilder } from "drizzle-orm/sqlite-core";
 
 it("indexes run Work and delegated tedi metadata and fixes takeover paths in SQL", () => {

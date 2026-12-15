@@ -10,11 +10,16 @@ import {
 } from "./workstation-dispatch";
 
 const resumeEffects = vi.hoisted(() => ({ begin: vi.fn(), record: vi.fn() }));
-vi.mock("@tedix/db/queries/kernel-run-turns", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/kernel-run-turns")>()),
-	beginApprovedHomeDelegationResumeDispatch: resumeEffects.begin,
-	recordApprovedHomeDelegationResumeDispatch: resumeEffects.record,
-}));
+vi.mock(
+	"@tedix/db/queries/kernel-home-delegation-resume-dispatch",
+	async (original) => ({
+		...(await original<
+			typeof import("@tedix/db/queries/kernel-home-delegation-resume-dispatch")
+		>()),
+		beginApprovedHomeDelegationResumeDispatch: resumeEffects.begin,
+		recordApprovedHomeDelegationResumeDispatch: resumeEffects.record,
+	}),
+);
 vi.mock("@tedix/db/queries/kernel-run-updates", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/kernel-run-updates")>()),
 	// These tests own the adapter/query contract; real D1 marker preservation is tested by the query owner.

@@ -21,8 +21,20 @@ import {
 } from "../kernel/delegation-work-item";
 import { directDelegationDispatchContent } from "../kernel/delegation-dispatch-staleness";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { compareAndTouchKernelRuntimeRun, markHomeDelegationResolutionAdmissionFailed, parseApprovedHomeDelegationResumeScope, beginApprovedHomeDelegationResumeDispatch, recordApprovedHomeDelegationResumeDispatch, recordApprovedHomeDelegationResumeStopOutcome } from "@tedix/db/queries/kernel-run-turns";
-import { updateKernelRuntimeRunForOrg, transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
+import {
+	compareAndTouchKernelRuntimeRun,
+	markHomeDelegationResolutionAdmissionFailed,
+} from "@tedix/db/queries/kernel-delegation-resolution-claims";
+import {
+	parseApprovedHomeDelegationResumeScope,
+	beginApprovedHomeDelegationResumeDispatch,
+	recordApprovedHomeDelegationResumeDispatch,
+	recordApprovedHomeDelegationResumeStopOutcome,
+} from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
+import {
+	updateKernelRuntimeRunForOrg,
+	transitionKernelRuntimeRunStatus,
+} from "@tedix/db/queries/kernel-run-updates";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { renderDelegationWorkOrderMessage } from "../kernel/delegation-work-order";
 import {
