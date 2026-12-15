@@ -646,16 +646,11 @@ export function rethrowWorkItemWriteError(error: unknown): never {
 		if (
 			code === "STALE_ATTEMPT" ||
 			code === "ATTEMPT_PAUSED" ||
-			code === "EVIDENCE_CONFLICT" ||
 			code === "NOT_READY"
 		) {
 			throw createError(ErrorCodes.CONFLICT, error.message);
 		}
-		if (
-			code === "ACCEPTANCE_REQUIRED" ||
-			code === "EVIDENCE_REQUIRED" ||
-			code === "INDEPENDENT_REVIEW_REQUIRED"
-		) {
+		if (code === "ACCEPTANCE_REQUIRED") {
 			throw createError(ErrorCodes.UNPROCESSABLE_CONTENT, error.message);
 		}
 	}

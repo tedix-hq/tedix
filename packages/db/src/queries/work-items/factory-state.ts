@@ -61,10 +61,7 @@ export class WorkFactoryError extends Error {
 			| "INVALID_INPUT"
 			| "STALE_ATTEMPT"
 			| "ATTEMPT_PAUSED"
-			| "ACCEPTANCE_REQUIRED"
-			| "EVIDENCE_REQUIRED"
-			| "INDEPENDENT_REVIEW_REQUIRED"
-			| "EVIDENCE_CONFLICT",
+			| "ACCEPTANCE_REQUIRED",
 		message: string,
 	) {
 		super(`${code}: ${message}`);
