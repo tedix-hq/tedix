@@ -193,6 +193,7 @@ export interface RunnerDeps {
 		destination: string,
 		evict?: boolean | "terminal",
 		refused?: (reason: string) => void,
+		stopped?: (summary: string) => void,
 	) => boolean | Promise<boolean>;
 	/**
 	 * Allocated bytes under a run directory. Share the allocation scan to
@@ -336,13 +337,20 @@ export const defaultDeps: RunnerDeps = {
 	writeLaneCredential: writeLaneExternalAgentCredential,
 	waitForIdentity: waitForLaneProcessIdentity,
 	darkWake: inDarkWake,
-	cleanup: (source, destination, evict, refused) =>
-		cleanupLaneWorktree(source, destination, undefined, evict, refused, () =>
-			createRestorePoint(
-				destination,
-				basename(dirname(destination)),
-				tedixConfigDir(process.env),
-			),
+	cleanup: (source, destination, evict, refused, stopped) =>
+		cleanupLaneWorktree(
+			source,
+			destination,
+			undefined,
+			evict,
+			refused,
+			() =>
+				createRestorePoint(
+					destination,
+					basename(dirname(destination)),
+					tedixConfigDir(process.env),
+				),
+			stopped,
 		),
 	directoryBytes: async (path, seen) =>
 		(await diskUsageYielding(path, seen)).bytes,

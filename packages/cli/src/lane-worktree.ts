@@ -20,6 +20,7 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { beginFileLock } from "./local-file-lock";
 import { runFolderSettled } from "./lane-run-guard";
+import { stopRunFolderProcesses } from "./lane-run-processes";
 import { leaseMayBeLive } from "./lane-dispatch-skips";
 import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import { tedixConfigDir } from "./lane-retention-config";
@@ -306,86 +307,6 @@ async function laneWorktreeInUse(destination: string): Promise<boolean> {
 	}
 }
 
-/**
- * Stops the dev servers and watchers an ended run left behind in its run
- * folder. They outlive the agent, are re-parented to init, and otherwise keep
- * a stale checkout "in use" forever: one runner held 45 GB this way. Only
- * processes whose parent is init and their descendants are stopped; when any
- * other process uses the folder, nothing is stopped. True when one was.
- */
-async function stopLeakedRunProcesses(destination: string): Promise<boolean> {
-	try {
-		const root = realpathSync(dirname(destination));
-		const listing = await promisify(execFile)(
-			"ps",
-			["-axo", "pid=,ppid=,command="],
-			{ encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024 },
-		);
-		const rows = listing.stdout.split("\n").flatMap((line) => {
-			const match = line.match(/^\s*(\d+)\s+(\d+)\s(.*)$/);
-			return match
-				? [
-						{
-							pid: Number(match[1]),
-							ppid: Number(match[2]),
-							command: match[3]!,
-						},
-					]
-				: [];
-		});
-		const inside = (row: (typeof rows)[number]) => {
-			if (row.command.includes(root)) return true;
-			try {
-				const cwd = kernelProcessCwd(row.pid);
-				return cwd === root || !!cwd?.startsWith(`${root}${sep}`);
-			} catch {
-				return false;
-			}
-		};
-		const leaked = new Set(
-			rows
-				.filter(
-					(row) => row.ppid === 1 && row.pid !== process.pid && inside(row),
-				)
-				.map((row) => row.pid),
-		);
-		for (let added = leaked.size > 0; added;) {
-			added = false;
-			for (const row of rows)
-				if (!leaked.has(row.pid) && leaked.has(row.ppid)) {
-					leaked.add(row.pid);
-					added = true;
-				}
-		}
-		if (!leaked.size || rows.some((row) => !leaked.has(row.pid) && inside(row)))
-			return false;
-		const signal = (pid: number, name: NodeJS.Signals) => {
-			try {
-				process.kill(pid, name);
-			} catch {}
-		};
-		const running = (pid: number) => {
-			try {
-				process.kill(pid, 0);
-				return true;
-			} catch (error) {
-				return (error as NodeJS.ErrnoException).code !== "ESRCH";
-			}
-		};
-		for (const pid of leaked) signal(pid, "SIGTERM");
-		for (
-			let waited = 0;
-			waited < 5000 && [...leaked].some(running);
-			waited += 250
-		)
-			await new Promise((done) => setTimeout(done, 250));
-		for (const pid of leaked) if (running(pid)) signal(pid, "SIGKILL");
-		return true;
-	} catch {
-		return false;
-	}
-}
-
 /** How long a folder Git cannot read is kept before eviction deletes it. */
 const STALE_CHECKOUT_MS = 60 * 60_000;
 
@@ -540,6 +461,7 @@ export async function cleanupLaneWorktree(
 	evict: boolean | "terminal" | "pressure" = false,
 	refused: (reason: string) => void = () => {},
 	preserve?: () => Promise<unknown>,
+	stopped?: (summary: string) => void,
 ): Promise<boolean> {
 	let failure = "";
 	const canRemove = () => {
@@ -549,6 +471,16 @@ export async function cleanupLaneWorktree(
 		return false;
 	};
 	if (!canRemove()) return false;
+	// Dev servers and watchers an ended run left behind keep its folder "in use".
+	if (inUse === laneWorktreeInUse) {
+		const leaked = await stopRunFolderProcesses(dirname(destination));
+		if (leaked.length)
+			stopped?.(
+				`stopped ${leaked.length} process(es) left in ${dirname(destination)}: ${leaked
+					.map(({ pid, command }) => `${pid} ${command}`)
+					.join("; ")}`,
+			);
+	}
 	const run = async (repo: string, args: string[], timeout = 10_000) => {
 		try {
 			return await promisify(execFile)("git", ["-C", repo, ...args], {
@@ -595,16 +527,7 @@ export async function cleanupLaneWorktree(
 			),
 		};
 	};
-	// Eviction of a stale checkout first stops what an ended run leaked.
-	const stillInUse = async () =>
-		(await inUse(destination)) &&
-		!(
-			evict &&
-			inUse === laneWorktreeInUse &&
-			staleFolder(destination) &&
-			(await stopLeakedRunProcesses(destination)) &&
-			!(await inUse(destination))
-		);
+	const stillInUse = () => inUse(destination);
 	if (!existsSync(destination)) {
 		const registered = await registration();
 		// A lock someone else placed keeps its registration.

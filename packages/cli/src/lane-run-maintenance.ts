@@ -170,6 +170,10 @@ export class RunMaintenance {
 			then?.(reason);
 		};
 	}
+	private noteStopped(itemId: string) {
+		return (summary: string) =>
+			this.log("run-processes-stopped", itemId, summary);
+	}
 	/**
 	 * Whether a cleanup of this path may run now. Saying yes books the next
 	 * try, later after each refusal; a successful cleanup forgets the path.
@@ -276,6 +280,7 @@ export class RunMaintenance {
 					repo,
 					evict,
 					this.noteRefusal(run, refused),
+					this.noteStopped(itemId),
 				)
 			)
 				this.log("worktree-cleaned", itemId, repo);
@@ -316,6 +321,7 @@ export class RunMaintenance {
 					repo,
 					evict,
 					this.noteRefusal(repo, refused),
+					this.noteStopped(itemId),
 				)
 			) {
 				this.cleanupAfter.delete(repo);
@@ -974,6 +980,7 @@ export class RunMaintenance {
 				receipt.repo!,
 				isSettlementOutcome(receipt.outcome) ? "terminal" : retained,
 				this.noteRefusal(receipt.repo!, refused),
+				this.noteStopped(receipt.itemId),
 			)
 		) {
 			this.refusals.delete(receipt.repo!);
