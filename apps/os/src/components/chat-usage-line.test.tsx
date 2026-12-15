@@ -7,7 +7,13 @@ import { myCreditsQueryOptions } from "@/lib/query-options/billing";
 import { ConversationUsageRing } from "./chat-usage-line";
 
 vi.mock("@/lib/use-os-preferences", () => ({
-	useOsOperationalContext: () => ({ data: { authority: { permissions: [] } } }),
+	useOsOperationalContext: () => ({
+		isSuccess: true,
+		data: {
+			authority: { permissions: [] },
+			panelAccess: { myCredits: true, agentSessions: false },
+		},
+	}),
 }));
 
 it("shows usage and renewal in chat for a member without a credit cap or billing access", async () => {
