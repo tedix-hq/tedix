@@ -230,7 +230,7 @@ export function ChatMessageBubble({
 									variant="outline"
 									render={
 										<Link
-											href={`/admin/connections?status=used&connect=${readFailure.connectProviderId}`}
+											href={`/admin/connections?status=used&connect=${encodeURIComponent(readFailure.connectProviderId)}`}
 										/>
 									}
 								>

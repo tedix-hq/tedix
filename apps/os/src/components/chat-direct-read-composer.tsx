@@ -186,7 +186,7 @@ function DirectReadComposer({
 											variant="outline"
 											render={
 												<Link
-													href={`/admin/connections?status=used&connect=${selectedTool.connectProviderId}`}
+													href={`/admin/connections?status=used&connect=${encodeURIComponent(selectedTool.connectProviderId)}`}
 												/>
 											}
 										>
