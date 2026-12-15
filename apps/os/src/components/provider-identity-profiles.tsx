@@ -148,10 +148,12 @@ export function ProviderIdentityProfiles({
 								<Button
 									size="sm"
 									variant="ghost"
+									aria-label={`Revoke account check for ${item.mount.mountedToolId} (${item.mount.connectionScope} connection ${item.mount.connectionInstanceId ?? "selected at use"})`}
+									loading={revoke.isPending && revoke.variables === item.id}
 									disabled={revoke.isPending}
 									onClick={() => revoke.mutate(item.id)}
 								>
-									Revoke profile
+									Revoke account check
 								</Button>
 							) : null}
 						</li>
@@ -215,7 +217,7 @@ export function ProviderIdentityProfiles({
 									setSafe(false);
 								}}
 							>
-								<SelectTrigger aria-label="Profile app">
+								<SelectTrigger aria-label="App for account check">
 									<SelectValue placeholder="Choose an app">
 										{rootAppId
 											? (appOptions.find((app) => app.id === rootAppId)?.name ??
@@ -324,7 +326,7 @@ export function ProviderIdentityProfiles({
 										disabled={!safe || create.isPending}
 										onClick={() => create.mutate()}
 									>
-										Save reviewed profile
+										Save account check
 									</Button>
 								</div>
 							) : null}
