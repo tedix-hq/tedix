@@ -332,6 +332,26 @@ function clip(text: string, max: number): string {
 	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+function inputFieldNotes(property: unknown): string {
+	if (!isRecord(property)) return "";
+	const { minimum, maximum, maxItems, format, description } = property;
+	const notes: string[] = [];
+	if (typeof minimum === "number" && typeof maximum === "number") {
+		notes.push(`${minimum}-${maximum}.`);
+	} else if (typeof minimum === "number") {
+		notes.push(`Min: ${minimum}.`);
+	} else if (typeof maximum === "number") {
+		notes.push(`Max: ${maximum}.`);
+	}
+	if (typeof maxItems === "number") notes.push(`Max items: ${maxItems}.`);
+	if (typeof format === "string" && format) notes.push(`Format: ${format}.`);
+	if (typeof description === "string" && description) notes.push(description);
+	if (property.default !== undefined) {
+		notes.push(`Default: ${clip(JSON.stringify(property.default) ?? "", 80)}`);
+	}
+	return clip(notes.join(" "), MAX_FIELD_DOC_CHARS);
+}
+
 function inputDeclaration(inputSchema: unknown): string[] {
 	const schema = isRecord(inputSchema) ? inputSchema : {};
 	const properties = isRecord(schema.properties) ? schema.properties : {};
@@ -351,15 +371,8 @@ function inputDeclaration(inputSchema: unknown): string[] {
 	for (const name of ordered) {
 		const property = properties[name];
 		const field: string[] = [];
-		const description = isRecord(property) ? property.description : undefined;
-		const notes = [
-			typeof description === "string" ? description : "",
-			isRecord(property) && property.default !== undefined
-				? `Default: ${clip(JSON.stringify(property.default) ?? "", 80)}`
-				: "",
-		].filter(Boolean);
-		if (notes.length)
-			field.push(...jsDoc(clip(notes.join(" "), MAX_FIELD_DOC_CHARS), "  "));
+		const notes = inputFieldNotes(property);
+		if (notes) field.push(...jsDoc(notes, "  "));
 		const type = fittedSchemaType(property, MAX_FIELD_TYPE_CHARS, schema);
 		field.push(
 			`  ${propertyKey(name)}${required.has(name) ? "" : "?"}: ${type};`,
