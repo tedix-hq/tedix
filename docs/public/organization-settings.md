@@ -11,6 +11,7 @@ read_when:
   - Inviting people, changing a member's role or removing a member
   - Setting your organization's colors and fonts in Tedix OS
   - Checking what an owner can change that an admin cannot
+  - Listing members, roles, role templates or rules with the Tedix CLI
 visibility: public
 ---
 
@@ -94,6 +95,48 @@ You cannot change your own role or remove yourself, and nobody can change or
 remove an owner from this list. To add another owner, contact
 [Tedix support](./support.md). An organization always keeps at least one
 owner.
+
+### Check members, roles and rules from the command line
+
+The [Tedix CLI](./cli.md) can read the same member and role information, and
+your organization's rules, from a terminal. Add `--json` to any command for
+machine-readable output.
+
+`tedix members` is read-only and needs organization admin access
+(`mcp:settings`). A login without it is refused.
+
+```bash
+tedix members list --limit 50   # each member's ID, role, status and email
+tedix members get <member-id>   # one member in full
+tedix members roles             # the assignable roles and what each allows
+tedix members scopes            # MCP scopes and which are admin-only
+tedix members permissions       # permissions an admin can add to a member
+```
+
+`tedix roles` works with role templates. A role template sets a tedi's
+persona, tags and standing objectives. It does not give the tedi any
+permissions.
+
+```bash
+tedix roles list                     # your organization's and platform templates
+tedix roles copy <template>          # copy a platform template into your organization
+tedix roles apply <template> <tedi-id>
+```
+
+`copy` needs an owner or admin. `apply` needs delegation governance access,
+and a person may have to approve it: the command then prints the approval
+link. Both ask you to confirm first; `--yes` skips the question.
+
+`tedix rules` reads the team rules and your own personal rules that agents
+get at the start of each session. It needs `mcp:memory`.
+
+```bash
+tedix rules list --limit 20   # each rule's state, origin, scope and revision
+tedix rules get <rule-id>     # one rule with its reason, source and earlier revisions
+```
+
+Approving, adding or retiring a rule happens in Tedix OS, in
+[Brain → Rules](./brain.md).
 
 ## Set your organization's appearance
 
