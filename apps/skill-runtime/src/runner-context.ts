@@ -1,4 +1,4 @@
-import type { FactoryRunContext } from "@tedix/db/queries/factories";
+import type { FactoryRunContext } from "@tedix/db/queries/factories/build-state";
 import type { CapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import type { ArtifactBridge, ArtifactBridgeProps } from "./artifacts";
 import type { EvidenceBridge, EvidenceBridgeProps } from "./evidence";

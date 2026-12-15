@@ -14,7 +14,7 @@ import {
 	AppRuntimeTriggerSchema,
 	appTriggerEnabled,
 } from "@tedix/api-contract/schemas/os-app-runtime";
-import { listFactoryHealth } from "./factories";
+import { listFactoryHealth } from "./factories/health";
 
 export async function listAutomationInventory(
 	db: DbQueryClient,

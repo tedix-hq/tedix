@@ -2,7 +2,7 @@ import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-sch
 import { skillScheduleFiresDaily } from "@tedix/api-contract/utils/cron-schedule";
 import { eq } from "drizzle-orm";
 import { parse as parseYaml } from "yaml";
-import type { FactoryRunContext } from "../factories";
+import type { FactoryRunContext } from "../factories/build-state";
 import type { DbClient } from "../../client";
 import { appTools } from "../../schema/tools";
 import {

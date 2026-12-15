@@ -48,7 +48,7 @@ import {
 import { workItemSources as d1WorkItemSources } from "../schema/work-item-sources";
 import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../schema/workspace-feed";
 import { chunkForBoundParams } from "../utils/batch";
-import { readFactoryBinding } from "./factories";
+import { readFactoryBinding } from "./factories/binding";
 
 /** A row lifecycle operation that consults dependents before it runs. */
 export type RowDependentTargetKind =

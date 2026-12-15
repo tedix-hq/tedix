@@ -55,8 +55,10 @@ vi.mock("@tedix/db/queries/skill-schedules", async (importOriginal) => ({
 import { skillsContractRouter } from "./cognitive";
 import { archiveFactoryProcedure } from "./project-factories";
 
-vi.mock("@tedix/db/queries/factories", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/factories")>()),
+vi.mock("@tedix/db/queries/factories/health", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/factories/health")
+	>()),
 	listFactoryHealth: mocks.listFactoryHealth,
 }));
 

@@ -18,7 +18,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	renewFactoryHealthPurpose,
 	resolveFactoryRunContext,
-} from "@tedix/db/queries/factories";
+} from "@tedix/db/queries/factories/build-state";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { loadPinnedFactoryContext } from "./factory-context";
 import type { WorkflowStep } from "cloudflare:workers";

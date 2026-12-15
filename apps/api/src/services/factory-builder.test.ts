@@ -1,7 +1,7 @@
 import { CreateFactoryInputSchema } from "@tedix/api-contract/schemas/factories";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
-import type { FactoryBuildState } from "@tedix/db/queries/factories";
+import type { FactoryBuildState } from "@tedix/db/queries/factories/build-state";
 import { describe, expect, it } from "vite-plus/test";
 import { buildFactory, type FactoryStore } from "./factory-builder";
 

@@ -30,10 +30,8 @@ import {
 	listActiveProjectsForOrganization,
 } from "@tedix/db/queries/projects";
 import type { Project } from "@tedix/db/schema/projects";
-import {
-	factoryTimestampMs,
-	listFactoryHealth,
-} from "@tedix/db/queries/factories";
+import { listFactoryHealth } from "@tedix/db/queries/factories/health";
+import { factoryTimestampMs } from "@tedix/db/queries/factories/verdict";
 import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";

@@ -15,10 +15,8 @@ import { skillsImprove } from "./cognitive-skill-authoring";
 import { setFactoryScheduleEnabled } from "../../services/factory-lifecycle";
 import { projectsContract } from "@tedix/api-contract/contracts/projects";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
-import {
-	listFactoryHealth,
-	loadFactoryBuildState,
-} from "@tedix/db/queries/factories";
+import { loadFactoryBuildState } from "@tedix/db/queries/factories/build-state";
+import { listFactoryHealth } from "@tedix/db/queries/factories/health";
 import {
 	getOsOutput,
 	listOsOutputs,

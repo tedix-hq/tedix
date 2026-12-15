@@ -1,4 +1,4 @@
-import type { FactoryRunContext } from "@tedix/db/queries/factories";
+import type { FactoryRunContext } from "@tedix/db/queries/factories/build-state";
 import { recordArtifactOnceForRun } from "./artifact-immutability";
 import { getSkillRunArtifactInlineContent } from "./db";
 

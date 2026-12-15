@@ -17,11 +17,11 @@ import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-worksp
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	type FactoryBinding,
-	type FactoryBuildState,
 	factoryBindingMetadata,
 	factoryHealthIntentId,
 	readFactoryBinding,
-} from "@tedix/db/queries/factories";
+} from "@tedix/db/queries/factories/binding";
+import type { FactoryBuildState } from "@tedix/db/queries/factories/build-state";
 import {
 	factoryTitle,
 	type RenderedFactoryLane,

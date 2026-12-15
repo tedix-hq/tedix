@@ -31,7 +31,7 @@ import {
 	listWorkProjectHealthJudgments,
 } from "@tedix/db/queries/work-items/health";
 import { FACTORY_HEALTH_DEFAULT_RUNS } from "@tedix/api-contract/schemas/factories";
-import { listFactoryHealth } from "@tedix/db/queries/factories";
+import { listFactoryHealth } from "@tedix/db/queries/factories/health";
 import { listFactoryScoreboard } from "@tedix/db/queries/factory-scoreboard";
 import {
 	archiveProject,
