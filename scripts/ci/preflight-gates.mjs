@@ -839,19 +839,41 @@ for (const [index, gate] of active.entries()) {
 		finishProgress(gate.name, "failed (precondition)", started);
 		continue;
 	}
-	const result = spawnSync(gate.cmd[0], gate.cmd.slice(1), {
-		cwd: gate.cwd ?? repoRoot,
-		stdio: "pipe",
-		encoding: "utf8",
-		env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
-		// Node's 1 MiB default kills a whole suite mid-run once its output
-		// grows past it (packages/cli prints ~1.4 MB) and reports a failure
-		// with no failing test.
-		maxBuffer: 64 * 1024 * 1024,
-	});
-	const output = stripAnsi(
+	const run = () =>
+		spawnSync(gate.cmd[0], gate.cmd.slice(1), {
+			cwd: gate.cwd ?? repoRoot,
+			stdio: "pipe",
+			encoding: "utf8",
+			env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+			// Node's 1 MiB default kills a whole suite mid-run once its output
+			// grows past it (packages/cli prints ~1.4 MB) and reports a failure
+			// with no failing test.
+			maxBuffer: 64 * 1024 * 1024,
+		});
+	let result = run();
+	let output = stripAnsi(
 		`${result.stdout ?? ""}${result.stderr ?? ""}`,
 	).trimEnd();
+	if (
+		result.status !== 0 &&
+		gate.name === "procedure parity API registries and MCP scope coverage" &&
+		gateFailureKind({
+			output,
+			signal: result.signal,
+			spawnFailed: result.error !== undefined,
+		}) === "infrastructure"
+	) {
+		// Loading API-router module graphs in the parity test's beforeAll is its
+		// slow setup step. Retry one transient machine failure; assertions never
+		// retry, and a second infrastructure failure still blocks the push.
+		console.error(
+			"pre-push: transient gate infrastructure failure; retrying once before refusing.",
+		);
+		result = run();
+		output = stripAnsi(
+			`${result.stdout ?? ""}${result.stderr ?? ""}`,
+		).trimEnd();
+	}
 	// A missing script is not a failure for the per-workspace type-check sweep.
 	if (gate.optional && /Script not found|Missing script/i.test(output)) {
 		finishProgress(gate.name, "skipped (script missing)", started);

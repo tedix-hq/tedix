@@ -2,13 +2,15 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 
 const root = resolve(import.meta.dir, "../..");
@@ -184,5 +186,95 @@ describe("ops overlay", () => {
 		expect(result.stderr).toContain(`${path}: missing Ops-Overlay`);
 		expect(git("remote")).toBe("");
 		expect(git("branch", "--show-current")).toBe("scratch/unpaired-config");
+	});
+});
+
+describe("procedure parity infrastructure retry", () => {
+	const script = resolve(import.meta.dir, "preflight-gates.mjs");
+	const realNode = execFileSync("which", ["node"], {
+		encoding: "utf8",
+	}).trim();
+
+	function check(apiOutcomes: string[]) {
+		const root = mkdtempSync(join(tmpdir(), "procedure-parity-retry-"));
+		try {
+			execFileSync("git", ["init", "-q"], { cwd: root });
+			const bin = join(root, "bin");
+			mkdirSync(bin);
+			const calls = join(root, "api-calls");
+			writeFileSync(calls, "0\n");
+			writeFileSync(
+				join(bin, "bun"),
+				`#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (!args.includes("apps/api")) process.exit(0);
+const calls = Number(fs.readFileSync(process.env.PREFLIGHT_API_CALLS, "utf8") || "0") + 1;
+fs.writeFileSync(process.env.PREFLIGHT_API_CALLS, String(calls));
+const outcomes = JSON.parse(process.env.PREFLIGHT_API_OUTCOMES);
+const outcome = outcomes[calls - 1] || "pass";
+if (outcome === "timeout") {
+  console.log("(fail) API router load");
+  console.log("HookTimeoutError: Hook timed out in 120000ms");
+  process.exit(1);
+}
+if (outcome === "assertion") {
+  console.log("(fail) API registry assertion");
+  console.log("AssertionError: registry mismatch");
+  process.exit(1);
+}
+`,
+				{ mode: 0o755 },
+			);
+			const result = spawnSync(
+				process.execPath,
+				[
+					script,
+					"--local-fast",
+					"--files",
+					"scripts/ci/preflight-profiles.mjs",
+				],
+				{
+					cwd: root,
+					encoding: "utf8",
+					env: {
+						...process.env,
+						CI: "1",
+						PATH: `${bin}:${dirname(realNode)}:${process.env.PATH}`,
+						PREFLIGHT_API_CALLS: calls,
+						PREFLIGHT_API_OUTCOMES: JSON.stringify(apiOutcomes),
+					},
+				},
+			);
+			return {
+				status: result.status,
+				stdout: result.stdout ?? "",
+				stderr: result.stderr ?? "",
+				apiCalls: existsSync(calls)
+					? Number(readFileSync(calls, "utf8") || "0")
+					: 0,
+			};
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}
+
+	test("retries one API parity timeout and accepts a passing retry", () => {
+		const result = check(["timeout", "pass"]);
+		expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+		expect(result.apiCalls).toBe(2);
+		expect(result.stderr).toContain("retrying once before refusing");
+	});
+
+	test("stops after one retry when the API parity gate times out twice", () => {
+		const result = check(["timeout", "timeout", "pass"]);
+		expect(result.status).toBe(1);
+		expect(result.apiCalls).toBe(2);
+	});
+
+	test("does not retry an API parity assertion failure", () => {
+		const result = check(["assertion", "pass"]);
+		expect(result.status).toBe(1);
+		expect(result.apiCalls).toBe(1);
 	});
 });

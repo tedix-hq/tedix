@@ -112,7 +112,9 @@ beforeAll(async () => {
 			bundledCatalog,
 		};
 	});
-}, 120_000);
+	// Loading the lazy API-router module graphs is the slow setup step. Shared
+	// runners need more headroom than the default two-minute hook bound.
+}, 300_000);
 
 describe("contract/router parity", () => {
 	it("implements exactly every declared procedure with its input and output schemas", () => {
