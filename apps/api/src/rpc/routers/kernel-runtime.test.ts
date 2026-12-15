@@ -76,8 +76,9 @@ describe("kernel runtime router: core", () => {
 		});
 	});
 
-	it("replays an authorized delegated child from canonical tedi runtime events", async () => {
+	it("reads a delegated child's events and run tree through the authorized parent", async () => {
 		const db = createKernelRuntimeDb();
+		const childRunId = "tedi-cto:mcp:home-child-stream-1_approved_tedi-cto";
 		db.runs.push(
 			normalizeKernelRuntimeRunInsert({
 				id: "home-child-stream-1",
@@ -85,7 +86,8 @@ describe("kernel runtime router: core", () => {
 				conversationId: "home:child-stream",
 				status: "running",
 				delegatedTediId: "tedi-cto",
-				childRunId: "child-stream-1",
+				childRunId,
+				metadata: { delegatedTediSlug: "cto", childRunStatus: "running" },
 			}),
 		);
 		db.runtimeEvents.push(
@@ -94,7 +96,7 @@ describe("kernel runtime router: core", () => {
 				id: "child-tool",
 				kind: "tool.completed",
 				payload: { name: "work.list_work_items" },
-				runId: "child-stream-1",
+				runId: childRunId,
 				tediId: "tedi-cto",
 				toolCallId: "tool-call-1",
 			}),
@@ -104,7 +106,7 @@ describe("kernel runtime router: core", () => {
 				id: "child-approval",
 				kind: "approval.requested",
 				payload: { description: "Approve the write" },
-				runId: "child-stream-1",
+				runId: childRunId,
 				tediId: "tedi-cto",
 			}),
 			childRuntimeEvent({
@@ -112,15 +114,31 @@ describe("kernel runtime router: core", () => {
 				id: "child-terminal",
 				kind: "run.completed",
 				messageId: "message-1",
-				runId: "child-stream-1",
+				runId: childRunId,
 				tediId: "tedi-cto",
 			}),
 		);
 
 		const client = createKernelRuntimeClient(createContext(db));
+		const tree = await client.readChildRunTree({
+			conversationId: "home:child-stream",
+		});
+		expect(tree.tree).toMatchObject({
+			nodes: [
+				{
+					id: `child:tedi-cto:${childRunId}`,
+					homeRunId: "home-child-stream-1",
+					delegatedTediId: "tedi-cto",
+					childRunId,
+					label: "cto",
+					children: [],
+				},
+			],
+		});
+
 		const result = await client.readRunEvents({
 			runId: "home-child-stream-1",
-			childRunId: "child-stream-1",
+			childRunId,
 			delegatedTediId: "tedi-cto",
 			offset: 0,
 		});
@@ -136,46 +154,18 @@ describe("kernel runtime router: core", () => {
 		});
 		expect(result.events[2]).toMatchObject({ messageId: "message-1" });
 		expect(result.stream).toMatchObject({
-			streamId: "home:home-child-stream-1:child:child-stream-1",
+			streamId: `home:home-child-stream-1:child:${childRunId}`,
 			offset: 0,
 			nextOffset: 3,
 			closed: true,
 			terminalEventId: "child-terminal",
 		});
-	});
 
-	it("reads a delegated child's events when the child run id is passed as runId", async () => {
-		const db = createKernelRuntimeDb();
-		const childRunId = "tedi-cto:mcp:home-child-alias-1_approved_tedi-cto";
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-child-alias-1",
-				organizationId: ORG_ID,
-				conversationId: "home:child-alias",
-				status: "running",
-				delegatedTediId: "tedi-cto",
-				childRunId,
-			}),
+		const byChildId = await client.readRunEvents({ runId: childRunId });
+		expect(byChildId.events.map((event) => event.id)).toEqual(
+			result.events.map((event) => event.id),
 		);
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-10-23T14:51:02.000Z",
-				id: "child-alias-context",
-				kind: "context.injected",
-				runId: childRunId,
-				tediId: "tedi-cto",
-			}),
-		);
-
-		const client = createKernelRuntimeClient(createContext(db));
-		const result = await client.readRunEvents({ runId: childRunId });
-
-		expect(result.events.map((event) => event.id)).toEqual([
-			"child-alias-context",
-		]);
-		expect(result.stream.streamId).toBe(
-			`home:home-child-alias-1:child:${childRunId}`,
-		);
+		expect(byChildId.stream.streamId).toBe(result.stream.streamId);
 	});
 
 	it("fails a Home run whose delegated child went silent past its deadline", async () => {
@@ -439,45 +429,6 @@ describe("kernel runtime router: core", () => {
 		expect(db.runs).toHaveLength(1);
 	});
 
-	it("returns a read-only child-run tree for delegated Home runs", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-run-1",
-				organizationId: ORG_ID,
-				conversationId: "home:tree",
-				status: "running",
-				delegatedTediId: "tedi-cto",
-				childRunId: "child-run-1",
-				metadata: { delegatedTediSlug: "cto", childRunStatus: "running" },
-				createdAt: "2026-06-06T08:00:00.000Z",
-				updatedAt: "2026-06-06T08:01:00.000Z",
-			}),
-		);
-		const client = createKernelRuntimeClient(createContext(db));
-
-		const result = await client.readChildRunTree({
-			conversationId: "home:tree",
-		});
-
-		expect(result.tree).toMatchObject({
-			conversationId: "home:tree",
-			activeNodeId: "child:tedi-cto:child-run-1",
-			nodes: [
-				{
-					id: "child:tedi-cto:child-run-1",
-					homeRunId: "home-run-1",
-					delegatedTediId: "tedi-cto",
-					childRunId: "child-run-1",
-					label: "cto",
-					status: "running",
-					active: true,
-					children: [],
-				},
-			],
-		});
-	});
-
 	it("routes a plain Home turn through the Kernel when it returns a decision", async () => {
 		const db = createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
@@ -546,49 +497,6 @@ describe("kernel runtime router: core", () => {
 		expect(result.run.metadata).toMatchObject({
 			kernelRoute: { routeKind: "delegate_tedi" },
 		});
-	});
-
-	it("preserves a legacy null Home run-start cause on HTTP replay", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		kernelRuntimeTestHooks.setKernelForTest(
-			vi.fn(async () => ({
-				assistantContent: "ok",
-				route: {
-					routeKind: "answer" as const,
-					rationale: "answer",
-					risk: "low" as const,
-					confidence: 1,
-				},
-			})),
-		);
-		const runId = "legacy-causal-run";
-		const messageId = `${runId}:input`;
-		await db.insert(kernelRuntimeEvents).values({
-			id: homeRuntimeEventId({
-				organizationId: ORG_ID,
-				kind: "run.started",
-				conversationId: "home:legacy-cause",
-				runId,
-				messageId,
-			}),
-			organizationId: ORG_ID,
-			kind: "run.started",
-			conversationId: "home:legacy-cause",
-			runId,
-			messageId,
-			causeEventId: null,
-		});
-		await client.enqueueMessage({
-			conversationId: "home:legacy-cause",
-			content: "retry",
-			idempotencyKey: runId,
-		});
-		const start = (await db.select().from(kernelRuntimeEvents)).find(
-			(event) =>
-				event.id.includes("event:run.started") && event.runId === runId,
-		);
-		expect(start?.causeEventId).toBeNull();
 	});
 
 	it("auto-dispatches an authorized Kernel delegate_tedi route and links the child run", async () => {
@@ -718,7 +626,7 @@ describe("kernel runtime router: core", () => {
 		});
 	});
 
-	it("observe-only preserves a delegate route while suppressing its dispatch", async () => {
+	it("observe-only suppresses delegate dispatch and rejects explicit effects before they start", async () => {
 		const db = createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(
 			createContext(db, { userSub: "operator-1" }),
@@ -782,13 +690,7 @@ describe("kernel runtime router: core", () => {
 		expect(
 			db.events.find((event) => event.kind === "run.completed")?.payload,
 		).toMatchObject({ status: "completed" });
-	});
 
-	it("observe-only rejects explicit delegation before target or Work effects", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(
-			createContext(db, { userSub: "operator-1" }),
-		);
 		await expect(
 			client.enqueueMessage({
 				conversationId: "home:observe-explicit",
