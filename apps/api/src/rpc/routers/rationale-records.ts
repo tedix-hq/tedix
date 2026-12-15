@@ -13,15 +13,10 @@ import { requireOrgId } from "../org-scope";
  */
 
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import {
-	extractFactIdsFromEvidence,
-	hasFactEvidence,
-} from "@tedix/api-contract/utils/fact-evidence";
+import { extractFactIdsFromEvidence } from "@tedix/api-contract/utils/fact-evidence";
 import { implement } from "@orpc/server";
 import { rationaleRecordsContract } from "@tedix/api-contract/contracts/rationale-records";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { recordFactAccess } from "@tedix/db/queries/memory-graph/facts";
-import { searchFactsWithVisibility } from "@tedix/db/queries/memory-graph/fact-search";
 import {
 	createOptimizationSignal,
 	findOpenOptimizationSignal,
@@ -38,12 +33,10 @@ import {
 	getRecentCompletedByCategory,
 	getRecentFailedByCategory,
 	listRationaleRecords,
-	updateRationaleEvidence,
 } from "@tedix/db/queries/rationale-records";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
-	type EvidencePayload,
 	emitFactFeedbackForOutcome,
 	parseEvidencePayload,
 } from "../../services/brain-feedback";
@@ -51,10 +44,6 @@ import {
 	processGateGraduation,
 	resolveEpisodeComplexity,
 } from "../../services/mission-os";
-import {
-	buildRationaleEvidenceQuery,
-	mergeAutoCitedFactEvidence,
-} from "../../services/rationale-evidence";
 import { episodeTraceId } from "../episode-trace";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import {
@@ -202,89 +191,6 @@ export function deriveWriteAndCloseProofRef(input: {
 	return undefined;
 }
 
-async function enrichRationaleEvidenceWithMemory(
-	context: BaseContext,
-	input: {
-		tediId: string;
-		orgId: string;
-		action: string;
-		rationale: string;
-		category: string;
-		evidence: unknown;
-	},
-): Promise<Record<string, unknown>> {
-	const parsed = parseEvidencePayload(input.evidence);
-	if (hasFactEvidence(parsed)) return parsed;
-
-	const query = buildRationaleEvidenceQuery(input);
-	if (query.length < 24) return parsed;
-
-	try {
-		const results = await searchFactsWithVisibility(context.db, {
-			organizationId: input.orgId,
-			visibilityTediId: input.tediId,
-			limit: 5,
-			minConfidence: 0.35,
-		});
-		const citations = results
-			.filter((result) => result.confidence >= 0.58)
-			.slice(0, 3)
-			.map((result) => ({
-				factId: result.id,
-				score: Math.round(result.confidence * 1000) / 1000,
-				source: result.source ?? null,
-				domainName: null,
-			}));
-		if (citations.length === 0) return parsed;
-
-		const accessUpdates = Promise.all(
-			citations.map((citation) =>
-				recordFactAccess(
-					context.db,
-					{ organizationId: requireOrgId(context) },
-					citation.factId,
-				).catch(() => {}),
-			),
-		);
-		context.waitUntil?.(accessUpdates);
-		return mergeAutoCitedFactEvidence(parsed, citations, query);
-	} catch (err) {
-		if (context.env.ENVIRONMENT === "development") {
-			console.warn("[RationaleCreate] Memory evidence enrichment failed", {
-				exception: safeExceptionTopology(err),
-			});
-		}
-		return parsed;
-	}
-}
-
-async function ensureRationaleEvidenceForOutcome(
-	context: BaseContext,
-	record: {
-		id: string;
-		tediId: string;
-		orgId: string;
-		action: string;
-		rationale: string;
-		category: string;
-		evidence: unknown;
-	},
-): Promise<EvidencePayload> {
-	const parsed = parseEvidencePayload(record.evidence);
-	if (hasFactEvidence(parsed)) return parsed;
-
-	const enriched = await enrichRationaleEvidenceWithMemory(context, record);
-	if (!hasFactEvidence(enriched)) return parsed;
-
-	const updated = await updateRationaleEvidence(
-		context.db,
-		record.id,
-		record.orgId,
-		toJsonRecord(enriched),
-	);
-	return parseEvidencePayload(updated?.evidence ?? enriched);
-}
-
 function emitDecisionCompletedRuntimeEvent(
 	context: BaseContext,
 	completed: {
@@ -353,16 +259,15 @@ const createProcedure = authOs.create
 					key: input.idempotencyKey,
 				})
 			: crypto.randomUUID();
-		const enrichedEvidence = await enrichRationaleEvidenceWithMemory(
-			context,
-			input,
-		);
+		// Evidence is what the caller cited; the runtime runs its own targeted
+		// memory search first. An org-wide fact sort here stalled writes 5-20 s.
+		const parsedEvidence = parseEvidencePayload(input.evidence);
 		const evidence = input.idempotencyKey
 			? {
-					...enrichedEvidence,
+					...parsedEvidence,
 					rationaleIdempotencyKey: input.idempotencyKey,
 				}
-			: enrichedEvidence;
+			: parsedEvidence;
 		const createInput = {
 			id,
 			tediId: input.tediId,
@@ -681,7 +586,7 @@ const completeProcedure = authOs.complete
 				`Cannot complete record with status "${existing.outcomeStatus}"`,
 			);
 		}
-		const evidence = await ensureRationaleEvidenceForOutcome(context, existing);
+		const evidence = parseEvidencePayload(existing.evidence);
 		// Proof gate: completeRationaleRecord resolves a proof-less
 		// `success` claim to `unverified`. All downstream success-gated effects
 		// key on the RESOLVED status (`completed.outcomeStatus`), never the claim.

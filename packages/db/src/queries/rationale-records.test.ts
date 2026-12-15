@@ -31,10 +31,9 @@ import {
 	resolveOutcomeStatusForProof,
 	skillWorkflowDispatchOutcome,
 	skillWorkflowToolCallRefs,
-	updateRationaleEvidence,
 } from "./rationale-records";
 
-it("only completes, updates evidence, and deletes within the record's organization", async () => {
+it("only completes and deletes within the record's organization", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		sqlite.exec(schemaDdl({ foreignKeys: false }, tediRationaleRecords));
@@ -47,14 +46,10 @@ it("only completes, updates evidence, and deletes within the record's organizati
 			outcomeStatus: "partial" as const,
 			completedAt: "2026-11-02",
 		};
-		const evidence = { source: "review" };
 		const original = await getRationaleRecordById(db, "record");
 
 		await expect(
 			completeRationaleRecord(db, "record", "other-org", completion),
-		).resolves.toBeUndefined();
-		await expect(
-			updateRationaleEvidence(db, "record", "other-org", evidence),
 		).resolves.toBeUndefined();
 		await expect(
 			deleteRationaleRecord(db, "record", "other-org"),
@@ -66,9 +61,6 @@ it("only completes, updates evidence, and deletes within the record's organizati
 		await expect(
 			completeRationaleRecord(db, "record", "owner-org", completion),
 		).resolves.toMatchObject(completion);
-		await expect(
-			updateRationaleEvidence(db, "record", "owner-org", evidence),
-		).resolves.toMatchObject({ evidence });
 		await expect(
 			deleteRationaleRecord(db, "record", "owner-org"),
 		).resolves.toBe(true);

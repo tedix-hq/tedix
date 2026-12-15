@@ -23,6 +23,7 @@ import {
 	learningPassStatus,
 	learningStageDeadline,
 	runLearningStage,
+	TRACE_BUNDLE_RESERVE_MS,
 } from "./learning-stages";
 import {
 	createTurnLearningTelemetry,
@@ -287,17 +288,21 @@ export async function runBridgeTurnInner(
 		// records `timed_out` in `telemetry.stages` instead of burning the
 		// pass's 25s cap. Rationale, crystallizer, task promotion and the
 		// turn-summary artifact are independent and run in parallel; the trace
-		// bundle needs their ids and runs after them.
+		// bundle needs their ids and runs after them, in time they leave free.
 		const stageContext = {
 			signal,
 			deadlineAt,
 			strict: Boolean(this.runtimeAdmission()),
 			telemetry,
 		};
+		const parallelStageContext = {
+			...stageContext,
+			deadlineAt: deadlineAt - TRACE_BUNDLE_RESERVE_MS,
+		};
 		const [rationaleResult, , , artifactId] = await Promise.all([
 			// Rationale bridging uses the full observer set even when fact writes
 			// dedupe, and invalidates counter-evidenced compiled directives.
-			runLearningStage(stageContext, "rationale", (stageSignal) =>
+			runLearningStage(parallelStageContext, "rationale", (stageSignal) =>
 				runRationaleBridge({
 					newObservations: rationaleObservations,
 					platform: platformFor(stageSignal),
@@ -324,28 +329,32 @@ export async function runBridgeTurnInner(
 			// detect patterns recurring ACROSS turns against the rolling buffer
 			// and promote them to draft/improved muscle-memory skills. DO SQLite
 			// backs the per-pattern dedup, so it is idempotent.
-			runLearningStage(stageContext, "crystallizer", async (stageSignal) => {
-				const crystalStore = this.getCrystallizationStore();
-				crystalStore.bufferObservations(
-					parsed.observations,
-					payload.assistant.ts,
-				);
-				const crystallized = await runCrystallization({
-					observations: crystalStore.loadBufferedObservations(),
-					platform: platformFor(stageSignal),
-					stateStore: crystalStore,
-				});
-				if (crystallized > 0) {
-					console.log(
-						`[isolate-crystallizer] crystallized=${crystallized} tedi=${this.state.slug}`,
+			runLearningStage(
+				parallelStageContext,
+				"crystallizer",
+				async (stageSignal) => {
+					const crystalStore = this.getCrystallizationStore();
+					crystalStore.bufferObservations(
+						parsed.observations,
+						payload.assistant.ts,
 					);
-				}
-			}),
+					const crystallized = await runCrystallization({
+						observations: crystalStore.loadBufferedObservations(),
+						platform: platformFor(stageSignal),
+						stateStore: crystalStore,
+					});
+					if (crystallized > 0) {
+						console.log(
+							`[isolate-crystallizer] crystallized=${crystallized} tedi=${this.state.slug}`,
+						);
+					}
+				},
+			),
 			// Promote confirmed task intents through the canonical Work Items API.
 			// The local store keeps promotion idempotent; provider sync is separate.
 			parsed.taskIntents && parsed.taskIntents.length > 0
 				? runLearningStage(
-						stageContext,
+						parallelStageContext,
 						"task_promotion",
 						async (stageSignal) => {
 							const promotion = await promoteWorkItems({
@@ -368,7 +377,7 @@ export async function runBridgeTurnInner(
 			// Turn-summary artifact: persist the Observer's structured output as
 			// a durable TediArtifact bound to the turn's STABLE runId, under the
 			// slug-prefixed conversation id every other isolate emitter uses.
-			runLearningStage(stageContext, "artifact", (stageSignal) =>
+			runLearningStage(parallelStageContext, "artifact", (stageSignal) =>
 				recordTurnSummaryArtifact({
 					signal: stageSignal,
 					platform: platformFor(stageSignal),

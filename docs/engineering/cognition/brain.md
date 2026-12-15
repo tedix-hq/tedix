@@ -106,9 +106,9 @@ projection into profiles `org-<orgId>` and `org-<orgId>-tedi-<tediId>`.
   session-only context; direct MCP gets only explicit memory calls.
 - A private fact is reachable only by its owning tedi, including in dedup
   scans; a read without tedi identity sees only `org`/`shared` visibility.
-- A rationale arriving without fact references gets bounded auto-citations
-  (`apps/api/src/services/rationale-evidence.ts`). Citation-rate metrics count
-  only explicit fact-id keys, not generic `sources`.
+- A rationale record keeps only the evidence its writer cites; the runtime
+  runs one targeted memory search per turn before writing. Citation-rate
+  metrics count only explicit fact-id keys, not generic `sources`.
 
 ## Neo4j projection
 

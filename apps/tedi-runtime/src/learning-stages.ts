@@ -18,10 +18,15 @@ export const LEARNING_SETTLE_MARGIN_MS = 1_000;
 const MIN_STAGE_BUDGET_MS = 500;
 
 /**
+ * The parallel stages stop this long before the deadline so the trace bundle,
+ * which runs after them, always keeps time to start.
+ */
+export const TRACE_BUNDLE_RESERVE_MS = 2_000;
+
+/**
  * Per-stage caps for the optional projections. They run after the essential
  * observer -> fact bridge, and each is also capped by what remains of the pass.
- * Rationale gets the most: it does a MemoryGraph search (two recall model
- * calls, p50 ~6s) before its record write.
+ * Rationale gets the most: it does a memory search and then its record writes.
  */
 export const OPTIONAL_LEARNING_STAGE_BUDGET_MS = {
 	rationale: 12_000,

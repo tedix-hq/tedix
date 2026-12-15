@@ -578,29 +578,6 @@ export async function createRationaleRecordIdempotent(
 }
 
 /**
- * Update the evidence JSON column on a rationale record
- */
-export async function updateRationaleEvidence(
-	db: DbClient,
-	id: string,
-	orgId: string,
-	evidence: Record<string, JsonValue>,
-): Promise<TediRationaleRecord | undefined> {
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
-	const results = await db
-		.update(tediRationaleRecords)
-		.set({ evidence })
-		.where(
-			and(
-				eq(tediRationaleRecords.id, id),
-				eq(tediRationaleRecords.orgId, orgId),
-			),
-		)
-		.returning();
-	return results[0];
-}
-
-/**
  * Delete a rationale record by ID within its organization.
  * Returns true if a row was deleted, false if no row matched.
  */
