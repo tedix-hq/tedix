@@ -40,6 +40,9 @@ const D1_SCHEMA_ERROR =
 	/^(?:(?:no such (?:column|table)|(?:UNIQUE|NOT NULL) constraint failed): [\w$.]+(?:, [\w$.]+)*|(?:FOREIGN KEY|CHECK) constraint failed|Column not found \([\w$.]+\))(?: at offset \d+)?$/i;
 const D1_INFRA_ERROR =
 	/^(?:D1 DB is overloaded(?:\. Please try again later\.)?|D1 DB storage operation exceeded timeout|database is locked|database reset|internal error|Network connection lost|query timed out|storage caused object to be reset|reset because its code was updated)$/i;
+// Hyperdrive's own errors carry SQLSTATE 58000 and fixed texts without data.
+const HYPERDRIVE_ERROR =
+	/^(?:Internal error\.?|Failed to acquire a connection from the pool\.?|Timed out while waiting for an open slot in the pool\.?|Server connection attempt failed: [a-z_]+)$/i;
 const DB_IDENTIFIER = /^[a-z_][\w$.]{0,127}$/i;
 const PG_POOL_WAIT_TIMEOUT = "timeout exceeded when trying to connect";
 const PG_CONNECT_TIMEOUT = "Connection terminated due to connection timeout";
@@ -58,7 +61,9 @@ function diagnostics(error: unknown, timedOut: boolean) {
 			return { dbMessage: "Postgres connect timed out" };
 		if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) {
 			const safeMessage =
-				PG_PARAMETER_ERROR.test(message) || PG_SCHEMA_ERROR.test(message);
+				PG_PARAMETER_ERROR.test(message) ||
+				PG_SCHEMA_ERROR.test(message) ||
+				(code === "58000" && HYPERDRIVE_ERROR.test(message));
 			const invalidInput =
 				code === "22P02" && PG_INVALID_INPUT.exec(message)?.[0];
 			const parameter =
@@ -137,15 +142,20 @@ export function logQueryFailure(
 	});
 }
 
-/** A query that never reached Postgres is being retried on a fresh connection. */
-export function logConnectRetry(driverMessage: string): void {
-	logger.warn("[DB] query retried after a connection timeout", {
+/** A query is being retried on a fresh connection after a connection-level error. */
+export function logConnectRetry(error: unknown, text?: string): void {
+	const message = error instanceof Error ? error.message : undefined;
+	logger.warn("[DB] query retried after a connection error", {
 		event: "db.query.connect_retried",
 		operation: "postgres.query",
-		dbMessage:
-			driverMessage === PG_CONNECT_TIMEOUT
-				? "Postgres connect timed out"
-				: "Postgres queue wait timed out",
+		...(message === PG_CONNECT_TIMEOUT || message === PG_POOL_WAIT_TIMEOUT
+			? {
+					dbMessage:
+						message === PG_CONNECT_TIMEOUT
+							? "Postgres connect timed out"
+							: "Postgres queue wait timed out",
+				}
+			: { query: queryShape(text), ...diagnostics(error, false) }),
 	});
 }
 

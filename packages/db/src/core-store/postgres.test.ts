@@ -1,8 +1,33 @@
 import { EventEmitter } from "node:events";
-import { expect, it } from "vite-plus/test";
-import { SCOPE_CONNECTION_SPILL_MS, ScopePool } from "./postgres";
+import { expect, it, vi } from "vite-plus/test";
+import {
+	queryWithConnectRetry,
+	SCOPE_CONNECTION_SPILL_MS,
+	ScopePool,
+} from "./postgres";
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+it("resends a SELECT once after a Hyperdrive 58000 error, never a write", async () => {
+	const hyperdrive = () =>
+		Object.assign(new Error("Failed to acquire a connection from the pool."), {
+			code: "58000",
+		});
+	const read = vi
+		.fn()
+		.mockRejectedValueOnce(hyperdrive())
+		.mockResolvedValueOnce({ rows: [["pack"]] });
+	await expect(
+		queryWithConnectRetry(read, "SELECT CAST(pp.definition AS text)"),
+	).resolves.toEqual({ rows: [["pack"]] });
+	expect(read).toHaveBeenCalledTimes(2);
+
+	const write = vi.fn().mockRejectedValue(hyperdrive());
+	await expect(
+		queryWithConnectRetry(write, "UPDATE tedis SET status = $1"),
+	).rejects.toMatchObject({ code: "58000" });
+	expect(write).toHaveBeenCalledTimes(1);
+});
 
 function fakePool() {
 	const connections: FakeClient[] = [];

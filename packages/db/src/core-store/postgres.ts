@@ -119,6 +119,57 @@ const NEVER_SENT = new Set([
 	"timeout exceeded when trying to connect",
 	"Connection terminated due to connection timeout",
 ]);
+/**
+ * Connection-level failures after the query may have been sent: Hyperdrive's
+ * own errors (SQLSTATE 58000, e.g. it could not get an origin connection),
+ * connection exceptions (class 08) and server shutdown (57P01-57P03), or a
+ * socket dropped mid-query. Only a plain SELECT is resent after one.
+ */
+const CONNECTION_LOST = new Set([
+	"Connection terminated unexpectedly",
+	"Client has encountered a connection error and is not queryable",
+]);
+const READ_ONLY = /^\s*select\b/i;
+
+function isConnectionLevel(error: unknown): boolean {
+	if (!(error instanceof Error)) return false;
+	const code = (error as { code?: unknown }).code;
+	return (
+		CONNECTION_LOST.has(error.message) ||
+		(typeof code === "string" &&
+			(code === "58000" || code.startsWith("08") || /^57P0[123]$/.test(code)))
+	);
+}
+
+/**
+ * Run a query, retrying it once when it never reached Postgres (on a fresh
+ * connection), or when a SELECT failed at the connection level. Logs the
+ * failure only after the retry also fails.
+ */
+export async function queryWithConnectRetry<T>(
+	attempt: () => Promise<T>,
+	text: string | undefined,
+): Promise<T> {
+	try {
+		return await attempt();
+	} catch (error) {
+		const retry =
+			error instanceof Error &&
+			(NEVER_SENT.has(error.message) ||
+				(READ_ONLY.test(text ?? "") && isConnectionLevel(error)));
+		if (!retry) {
+			logQueryFailure(error, "postgres.query", { text });
+			throw error;
+		}
+		logConnectRetry(error, text);
+	}
+	try {
+		return await attempt();
+	} catch (error) {
+		logQueryFailure(error, "postgres.query", { text, attempt: 2 });
+		throw error;
+	}
+}
 
 /**
  * How long a query waits for a busy connection before opening another.
@@ -223,20 +274,14 @@ export function createPostgresStore(
 				};
 				return run.apply(this, args) as never;
 			}
-			const result = run
-				.apply(this, args)
-				.catch((error: unknown) => {
-					if (!(error instanceof Error && NEVER_SENT.has(error.message)))
-						throw error;
-					logConnectRetry(error.message);
-					return run.apply(this, args);
-				})
-				.catch((error: unknown) => {
-					if (timingStart !== undefined)
-						stats.firstQuerySettledMs = Date.now() - timingStart;
-					logQueryFailure(error, "postgres.query", { text });
-					throw error;
-				});
+			const result = queryWithConnectRetry(
+				() => run.apply(this, args),
+				text,
+			).catch((error: unknown) => {
+				if (timingStart !== undefined)
+					stats.firstQuerySettledMs = Date.now() - timingStart;
+				throw error;
+			});
 			return (
 				timingStart === undefined
 					? result
