@@ -135,28 +135,47 @@ export async function renderPlanningSync(input: unknown) {
 		import.meta.dir,
 		"../../apps/skill-runtime/examples/planning-board-sync",
 	);
-	const [document, workflow] = await Promise.all([
-		readFile(`${directory}/SKILL.md`, "utf8"),
-		readFile(`${directory}/scripts/workflow.ts`, "utf8"),
-	]);
-	const marker = "const CONFIG = /* PLANNING_SYNC_CONFIG */ {};";
-	if (workflow.split(marker).length !== 2)
-		throw new Error("Workflow configuration marker changed");
+	const document = await readFile(`${directory}/SKILL.md`, "utf8");
 	const content = document
 		.replace("name: planning-board-sync", `name: ${config.boardKey}`)
 		.replace("    notion:", `    ${config.notionNamespace}:`);
 	const manifest = parseCapabilityManifest(content);
 	if (manifest.schedule?.enabled)
 		throw new Error("Rendered skills must start with their schedule disabled");
+	// The native runtime loads one workflow source file.
+	const build = await Bun.build({
+		entrypoints: [`${directory}/scripts/workflow.ts`],
+		format: "esm",
+		plugins: [
+			{
+				name: "pin-planning-sync-config",
+				setup(builder) {
+					builder.onLoad({ filter: /\/workflow\.ts$/ }, async ({ path }) => {
+						const workflow = await readFile(path, "utf8");
+						const marker = "const CONFIG = /* PLANNING_SYNC_CONFIG */ {};";
+						if (workflow.split(marker).length !== 2)
+							throw new Error("Workflow configuration marker changed");
+						return {
+							contents: workflow.replace(
+								marker,
+								() => `const CONFIG = ${JSON.stringify(config)};`,
+							),
+							loader: "ts",
+						};
+					});
+				},
+			},
+		],
+	});
+	const [workflow] = build.outputs;
+	if (!build.success || !workflow || build.outputs.length !== 1)
+		throw new Error("Expected one bundled planning sync workflow");
 	return {
 		title: "Shared planning board sync",
 		tediId: config.ownerTediId,
 		content,
 		files: {
-			"scripts/workflow.ts": workflow.replace(
-				marker,
-				`const CONFIG = ${JSON.stringify(config)};`,
-			),
+			"scripts/workflow.ts": await workflow.text(),
 		},
 		visibility: "org",
 		lifecycleState: "draft",

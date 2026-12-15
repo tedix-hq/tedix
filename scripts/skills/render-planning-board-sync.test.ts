@@ -1,5 +1,10 @@
 import { expect, it } from "bun:test";
-import { PlanningSyncConfigSchema } from "./render-planning-board-sync";
+import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import { validateWorkflowSource } from "@tedix/db/queries/cognitive/skill-validation";
+import {
+	PlanningSyncConfigSchema,
+	renderPlanningSync,
+} from "./render-planning-board-sync";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const config = {
@@ -57,4 +62,24 @@ it("rejects arbitrary signal writers and embedded credentials", () => {
 		PlanningSyncConfigSchema.safeParse({ ...config, reportOutputId: id })
 			.success,
 	).toBe(false);
+});
+
+it("renders one self-contained native workflow with the board config pinned", async () => {
+	const draft = await renderPlanningSync(config);
+	const path = "scripts/workflow.ts";
+	expect(Object.keys(draft.files)).toEqual([path]);
+	const source = draft.files[path];
+	expect(
+		validateWorkflowSource(
+			source,
+			path,
+			parseCapabilityManifest(draft.content),
+		),
+	).toEqual([]);
+	const { default: workflow } = await import(
+		`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
+	);
+	await expect(workflow.run({}, {}, {})).rejects.toThrow(
+		"Native workflow run identity is required",
+	);
 });

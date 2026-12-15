@@ -108,7 +108,8 @@ Set `notionNamespace` to the exact provider namespace returned by discovery.
 The renderer pins it into both the manifest and the workflow configuration.
 
 `bun scripts/skills/render-planning-board-sync.ts CONFIG.json ASSETS.json`
-validates the configuration and renders a draft with scheduling disabled. Record
+validates the configuration and bundles the workflow and its helper modules
+into `scripts/workflow.ts` in a draft with scheduling disabled. Record
 the returned assets through the discovered `record_skills` schema; verify its
 owner, pinned source, provider bindings and manifest before activation. Link the
 skill to its Workspace as a `tedix` / `skill` resource. Activate the reviewed
