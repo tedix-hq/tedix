@@ -80,6 +80,23 @@ export async function extractMcpToolCallName(
 		return undefined;
 	}
 }
+
+/**
+ * A JSON-RPC notification (no `id`) such as `notifications/roots/list_changed`.
+ * Without a caller the gateway drops it, so it needs no OAuth challenge.
+ */
+async function isJsonRpcNotification(request: Request): Promise<boolean> {
+	const contentType = request.headers.get("Content-Type") ?? "";
+	if (request.method !== "POST" || !contentType.includes("application/json"))
+		return false;
+	const body = await readJsonRpcBody(request);
+	return (
+		typeof body?.method === "string" &&
+		body.method.startsWith("notifications/") &&
+		!("id" in body)
+	);
+}
+
 export async function enforceMcpAccess(params: {
 	request: Request;
 	hostname: string;
@@ -89,7 +106,11 @@ export async function enforceMcpAccess(params: {
 	/** Only populated by the per-request live multi-org grant verifier. */
 	multiOrgSelection?: MultiOrgMcpSelection | null;
 	isDev: boolean;
-}): Promise<{ response: Response; reason: McpAccessDenialReason } | null> {
+}): Promise<{
+	response: Response;
+	/** Null when the gateway answered without denying anything. */
+	reason: McpAccessDenialReason | null;
+} | null> {
 	const {
 		request,
 		hostname,
@@ -142,6 +163,12 @@ export async function enforceMcpAccess(params: {
 		(mcpAuthMode === "authenticated" || mcpAuthMode === "proxy-target") &&
 		!request.headers.get("x-tedix-auth-type")
 	) {
+		// Streamable HTTP answers an accepted notification with 202 and no body.
+		// Clients such as Antigravity send them before they hold a token; a 401
+		// here starts no sign-in and only repeats the challenge.
+		if (await isJsonRpcNotification(request)) {
+			return { response: new Response(null, { status: 202 }), reason: null };
+		}
 		const advertisedScopes = collectAdvertisedScopes({
 			mcpConfig: metadata?.mcpConfig,
 			tools: tools.map((tool) => ({

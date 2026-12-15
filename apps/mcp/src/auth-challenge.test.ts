@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vite-plus/test";
 import { enforceMcpAccess } from "./mcp-access";
 
-function unauthenticated(mcpConfig: Record<string, unknown>) {
+function unauthenticated(
+	mcpConfig: Record<string, unknown>,
+	body?: Record<string, unknown>,
+) {
 	return enforceMcpAccess({
 		request: new Request("https://gateway.example.test/mcp", {
 			method: "POST",
+			...(body
+				? {
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify(body),
+					}
+				: {}),
 		}),
 		hostname: "gateway.example.test",
 		resolvedApp: {
@@ -40,6 +49,21 @@ describe("unauthenticated MCP challenge", () => {
 		expect(denial?.response.headers.get("WWW-Authenticate")).toBe(
 			'Bearer resource_metadata="https://gateway.example.test/.well-known/oauth-protected-resource"',
 		);
+	});
+
+	it("accepts an anonymous notification without a challenge, but not a request", async () => {
+		const notification = await unauthenticated(
+			{},
+			{ jsonrpc: "2.0", method: "notifications/roots/list_changed" },
+		);
+		expect(notification?.response.status).toBe(202);
+		expect(notification?.reason).toBeNull();
+		const request = await unauthenticated(
+			{},
+			{ jsonrpc: "2.0", id: 1, method: "notifications/roots/list_changed" },
+		);
+		expect(request?.response.status).toBe(401);
+		expect(request?.reason).toBe("authentication_required");
 	});
 });
 

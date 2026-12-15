@@ -259,14 +259,15 @@ export async function routeByHostname({
 				}),
 			);
 			if (accessError) {
-				await recordMcpAccessDenial({
-					request,
-					resolvedApp,
-					env,
-					ctx,
-					reason: accessError.reason,
-					httpStatus: accessError.response.status,
-				});
+				if (accessError.reason)
+					await recordMcpAccessDenial({
+						request,
+						resolvedApp,
+						env,
+						ctx,
+						reason: accessError.reason,
+						httpStatus: accessError.response.status,
+					});
 				return accessError.response;
 			}
 		}
@@ -582,14 +583,15 @@ export async function routeByHostname({
 					}),
 				);
 				if (accessError) {
-					await recordMcpAccessDenial({
-						request,
-						resolvedApp,
-						env,
-						ctx,
-						reason: accessError.reason,
-						httpStatus: accessError.response.status,
-					});
+					if (accessError.reason)
+						await recordMcpAccessDenial({
+							request,
+							resolvedApp,
+							env,
+							ctx,
+							reason: accessError.reason,
+							httpStatus: accessError.response.status,
+						});
 					return accessError.response;
 				}
 
@@ -696,14 +698,15 @@ export async function routeByHostname({
 						}),
 					);
 					if (accessError) {
-						await recordMcpAccessDenial({
-							request,
-							resolvedApp,
-							env,
-							ctx,
-							reason: accessError.reason,
-							httpStatus: accessError.response.status,
-						});
+						if (accessError.reason)
+							await recordMcpAccessDenial({
+								request,
+								resolvedApp,
+								env,
+								ctx,
+								reason: accessError.reason,
+								httpStatus: accessError.response.status,
+							});
 						return accessError.response;
 					}
 
