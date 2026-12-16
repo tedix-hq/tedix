@@ -89,6 +89,31 @@ describe("cloudflare billable usage ingestion", () => {
 		expect(recordBillingProviderReconciliation).not.toHaveBeenCalled();
 	});
 
+	it("returns a failure when the billing API hangs past the timeout", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				(_url: string, init?: RequestInit) =>
+					new Promise<Response>((_resolve, reject) => {
+						init?.signal?.addEventListener("abort", () =>
+							reject(init.signal?.reason),
+						);
+					}),
+			),
+		);
+
+		const started = Date.now();
+		const result = await ingestCloudflareBillableUsage(db, env, {
+			...options,
+			fetchTimeoutMs: 50,
+		});
+
+		expect(Date.now() - started).toBeLessThan(2_000);
+		expect(result.failure).toBeTruthy();
+		expect(result.reconciled).toBe(0);
+		expect(recordBillingProviderReconciliation).not.toHaveBeenCalled();
+	});
+
 	it("treats an empty window as a broken window, not as zero spend", async () => {
 		// The failure this encodes: a 7-day lookback returned `success: true`
 		// with zero rows for most of every month, because the API keys on the

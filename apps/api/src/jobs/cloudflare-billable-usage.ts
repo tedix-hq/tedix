@@ -50,6 +50,9 @@ export type BillableUsageTickEnv = BillingSettlementBindings &
 
 const CF_API_BASE = "https://api.cloudflare.com/client/v4";
 
+/** A stalled billing API must fail the tick, not hang it. */
+const BILLABLE_USAGE_FETCH_TIMEOUT_MS = 30_000;
+
 /**
  * The fields we use from Cloudflare's FOCUS-aligned billable-usage rows.
  */
@@ -224,7 +227,7 @@ export async function ingestCloudflareBillableUsage(
 		CF_ACCOUNT_ID?: string;
 		CF_BILLING_TOKEN?: string;
 	},
-	options: { from: string; to: string; now: string },
+	options: { from: string; to: string; now: string; fetchTimeoutMs?: number },
 ): Promise<BillableUsageIngestionResult> {
 	const empty: BillableUsageIngestionResult = {
 		reconciled: 0,
@@ -253,6 +256,9 @@ export async function ingestCloudflareBillableUsage(
 				CF_BILLING_TOKEN: env.CF_BILLING_TOKEN,
 			},
 			{ from: options.from, to: options.to },
+			AbortSignal.timeout(
+				options.fetchTimeoutMs ?? BILLABLE_USAGE_FETCH_TIMEOUT_MS,
+			),
 		);
 	} catch (err) {
 		return {
