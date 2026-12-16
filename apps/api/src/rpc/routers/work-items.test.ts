@@ -21,7 +21,7 @@ import {
 	WorkItemSchema,
 } from "@tedix/api-contract/schemas/work-items";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { BaseContext } from "../orpc";
+import { type BaseContext, logProcedureCall } from "../orpc";
 import { workItemsContractRouter } from "./work-items";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 
@@ -329,6 +329,30 @@ describe("Work Item router canonical specification reads and writes", () => {
 				),
 			);
 	});
+	it("logs the union branch and field when getById rejects a malformed id", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const workClient = createRouterClient(
+				{ workItems: workItemsContractRouter },
+				{ context: context(), interceptors: [logProcedureCall] },
+			);
+			await expect(
+				workClient.workItems.getById({ id: "not-an-id" }),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			expect(warn.mock.calls[0]?.[1]).toMatchObject({
+				validationIssues: [
+					{ path: "[0].id[0]", code: "invalid_format" },
+					{ path: "[0].id[1]", code: "invalid_format" },
+					{ path: "[1].id", code: "invalid_value" },
+					{ path: "[1].nativeStewardCloseout", code: "invalid_type" },
+				],
+			});
+			expect(JSON.stringify(warn.mock.calls)).not.toContain("not-an-id");
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it("gives an Attempt ID hint only for the caller's organization", async () => {
 		const ownAttempt = "a1000000-0000-4000-8000-000000000001";
 		const foreignAttempt = "a1000000-0000-4000-8000-000000000002";

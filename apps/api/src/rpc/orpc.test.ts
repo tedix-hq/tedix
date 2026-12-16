@@ -1,4 +1,4 @@
-import { call, os } from "@orpc/server";
+import { call, os, ValidationError } from "@orpc/server";
 import { extractJwtScopes, isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	afterEach,
@@ -894,6 +894,41 @@ describe("logProcedureCall", () => {
 				attributes: { "tedix.orpc.procedure": "apps.list" },
 			},
 		]);
+	});
+
+	it("caps flattened validation issues and omits nested messages and values", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const privateValue = "private-validation-value";
+		const schema = z.object({
+			items: z.union([
+				z.array(z.uuid({ error: privateValue })),
+				z.array(z.string().min(100)),
+			]),
+		});
+		const { error } = schema.safeParse(
+			{ items: Array.from({ length: 12 }, () => privateValue) },
+			{ reportInput: true },
+		);
+		await expect(
+			fail(
+				"apps.create",
+				createError(
+					ErrorCodes.BAD_REQUEST,
+					"Input validation failed",
+					new ValidationError({
+						message: "Input validation failed",
+						issues: error!.issues,
+					}),
+				),
+			),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(warn.mock.calls[0]?.[1]).toMatchObject({
+			validationIssues: Array.from({ length: 10 }, (_, index) => ({
+				path: `items[0].${index}`,
+				code: "invalid_format",
+			})),
+		});
+		expect(JSON.stringify(warn.mock.calls)).not.toContain(privateValue);
 	});
 
 	it.each([

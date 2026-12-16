@@ -439,23 +439,44 @@ export function skipOutputValidation<T>(procedure: T): T {
 }
 
 /**
- * Field paths and codes of a schema validation failure (no values), so an
- * "Output validation failed" names the field that broke the contract.
+ * Log only paths and codes. Each `[n]` identifies a Zod union alternative,
+ * and the ten-entry limit applies across all branches after expansion.
  */
 function validationIssuePaths(error: unknown): {
 	validationIssues?: { path: string; code: string }[];
 } {
 	const issues = (error as { cause?: { issues?: unknown } })?.cause?.issues;
 	if (!Array.isArray(issues)) return {};
-	return {
-		validationIssues: issues.slice(0, 10).map((issue) => {
-			const { path, code } = issue as { path?: unknown[]; code?: unknown };
-			return {
-				path: Array.isArray(path)
-					? path.map((part) => String(part).slice(0, 60)).join(".")
-					: "",
-				code: String(code ?? "").slice(0, 40),
+	const limit = 10;
+	const validationIssues: { path: string; code: string }[] = [];
+	function collect(branchIssues: unknown[], prefix: string) {
+		for (const issue of branchIssues) {
+			if (validationIssues.length >= limit) return;
+			const { path, code, errors } = issue as {
+				path?: unknown[];
+				code?: unknown;
+				errors?: unknown;
 			};
-		}),
-	};
+			const field = Array.isArray(path)
+				? path.map((part) => String(part).slice(0, 60)).join(".")
+				: "";
+			const qualifiedPath =
+				prefix && field ? `${prefix}.${field}` : prefix || field;
+			if (code === "invalid_union" && Array.isArray(errors)) {
+				const before = validationIssues.length;
+				for (const [index, branch] of errors.entries()) {
+					if (validationIssues.length >= limit) return;
+					if (Array.isArray(branch))
+						collect(branch, `${qualifiedPath}[${index}]`);
+				}
+				if (validationIssues.length > before) continue;
+			}
+			validationIssues.push({
+				path: qualifiedPath,
+				code: String(code ?? "").slice(0, 40),
+			});
+		}
+	}
+	collect(issues, "");
+	return { validationIssues };
 }
