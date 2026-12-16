@@ -11,6 +11,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ZERO = "0".repeat(40);
 const LANE_CREDENTIAL_EXPIRED = /This lane's Tedix credential expired/;
 const LANE_RUN_ENDED = /This lane's run has ended/;
+// Outlasts the 15-minute exchange stalls seen on the runner Mac.
+const LANE_RENEWAL_WAIT_MS = 20 * 60_000;
 
 function row(value: unknown): Row {
 	if (!value || typeof value !== "object" || Array.isArray(value))
@@ -207,6 +209,7 @@ function liveReader(root: string) {
 		// the window ends; the last answer is printed with the refusal. A
 		// successful read that denies the push still refuses at once.
 		let giveUpAt = Date.now() + 180_000;
+		let renewalWaitEnds: number | undefined;
 		let args = command;
 		for (let attempt = 1; ; attempt += 1) {
 			const result = spawnSync(
@@ -254,11 +257,14 @@ function liveReader(root: string) {
 				];
 				continue;
 			}
-			// The dispatcher renews a live lane's credential every minute, so an
-			// expired one means its session ended; waiting three minutes for it
-			// only stalls every lane queued behind this train.
-			if (LANE_CREDENTIAL_EXPIRED.test(failure))
-				giveUpAt = Math.min(giveUpAt, Date.now() + 60_000);
+			// The CLI says "expired" only while the dispatcher still tries to
+			// renew this lane, which a slow exchange can delay for many minutes.
+			// Keep the lane's place instead of refusing a live run's push; once
+			// the dispatcher stops renewing, the CLI reports the run ended.
+			if (LANE_CREDENTIAL_EXPIRED.test(failure)) {
+				renewalWaitEnds ??= Date.now() + LANE_RENEWAL_WAIT_MS;
+				giveUpAt = Math.max(giveUpAt, renewalWaitEnds);
+			}
 			// A credential unrenewed for minutes belongs to a stopped run, whose
 			// command can outlive it in this queue; no wait revives it.
 			if (LANE_RUN_ENDED.test(failure)) giveUpAt = Date.now();

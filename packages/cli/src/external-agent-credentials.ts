@@ -18,12 +18,14 @@ import {
 	discardExternalAgentCredential,
 	externalAgentProfileSlot,
 	laneAgentStoreActive,
+	markLaneRenewalAttempt,
 	principalServesSession,
 	profileNamesOrganization,
 	readExternalAgentCredential,
 	readExternalAgentCredentialEntry,
 	readExternalAgentCredentialUsableUntil,
 	readExternalAgentProfile,
+	readLaneRenewalAttemptAt,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
 	storedSessionByKey,
@@ -337,9 +339,11 @@ async function issueSessionCredential(
 
 /**
  * The dispatcher renews a live lane's credential minutes before it lapses
- * and retries a failed renewal within half a minute. One unrenewed for
- * longer belongs to a run the dispatcher stopped, for example after its
- * Attempt's lease expired while the agent's command kept running.
+ * and keeps retrying a failed renewal, recording each try in the lane store.
+ * Slow exchanges can hold a live lane's credential lapsed for many minutes.
+ * Only a lane both unrenewed and untried for longer belongs to a run the
+ * dispatcher stopped, for example after its Attempt's lease expired while
+ * the agent's command kept running.
  */
 const LANE_CREDENTIAL_ABANDONED_MS = 5 * 60_000;
 
@@ -354,7 +358,11 @@ function laneCredentialError(
 		stored,
 	);
 	const lapsedMs = usableUntil === undefined ? 0 : Date.now() - usableUntil;
-	if (lapsedMs > LANE_CREDENTIAL_ABANDONED_MS)
+	const triedAt = readLaneRenewalAttemptAt();
+	const renewing =
+		triedAt !== undefined &&
+		Date.now() - triedAt <= LANE_CREDENTIAL_ABANDONED_MS;
+	if (lapsedMs > LANE_CREDENTIAL_ABANDONED_MS && !renewing)
 		return new Error(
 			`[tedix] This lane's run has ended: its Tedix credential has not been renewed for ${Math.round(lapsedMs / 60_000)} min. Stop retrying with this lane's store.`,
 		);
@@ -419,6 +427,7 @@ export async function writeLaneExternalAgentCredential(options: {
 		);
 	// A renewal may wait out one exchange rate-limit window; the remaining
 	// lifetime it requires covers that wait.
+	markLaneRenewalAttempt(options.storeDir);
 	const credential = await issueSessionCredential(
 		slot,
 		profile,

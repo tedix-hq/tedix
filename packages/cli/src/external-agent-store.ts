@@ -1123,6 +1123,41 @@ export function readExternalAgentCredentialUsableUntil(
 	return cached && credentialUsableUntil(cached);
 }
 
+const LANE_RENEWAL_ATTEMPT_FILE = "lane-renewal-attempted-at";
+
+/**
+ * The dispatcher records each renewal it starts for a lane, even one that
+ * fails, so the lane can tell a renewal delayed by a slow exchange from a
+ * run the dispatcher stopped.
+ */
+export function markLaneRenewalAttempt(storeDir: string, at = Date.now()) {
+	mkdirSync(storeDir, { recursive: true, mode: 0o700 });
+	const path = join(storeDir, LANE_RENEWAL_ATTEMPT_FILE);
+	const temp = `${path}.${randomUUID()}.tmp`;
+	try {
+		writeFileSync(temp, String(at), { mode: 0o600, flag: "wx" });
+		renameSync(temp, path);
+	} finally {
+		rmSync(temp, { force: true });
+	}
+}
+
+export function readLaneRenewalAttemptAt(
+	options?: ExternalAgentStoreOptions,
+): number | undefined {
+	try {
+		const at = Number(
+			readFileSync(
+				join(resolveStoreDir(options), LANE_RENEWAL_ATTEMPT_FILE),
+				"utf8",
+			),
+		);
+		return Number.isFinite(at) && at > 0 ? at : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 export function writeExternalAgentCredential(
 	workspace: string,
 	profile: StoredExternalAgentProfile,

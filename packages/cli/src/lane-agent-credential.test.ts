@@ -26,6 +26,7 @@ import {
 import { CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE } from "./external-agent-session-exchange";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import {
+	markLaneRenewalAttempt,
 	readExternalAgentProfile,
 	writeExternalAgentCredential,
 	writeExternalAgentProfile,
@@ -256,8 +257,14 @@ describe("lane credential handoff", () => {
 		await expect(auth.credentialProvider!()).rejects.toThrow(
 			"credential expired",
 		);
-		// Unrenewed for minutes, the run was stopped; the push gate stops waiting.
+		// A dispatcher still trying to renew keeps a live lane waiting, not ended.
 		setSystemTime(new Date(now + 800_000));
+		markLaneRenewalAttempt(lane, now + 700_000);
+		await expect(auth.credentialProvider!()).rejects.toThrow(
+			"credential expired",
+		);
+		// Unrenewed and untried for minutes, the run was stopped; the push gate stops waiting.
+		setSystemTime(new Date(now + 1_100_000));
 		await expect(auth.credentialProvider!()).rejects.toThrow(
 			"This lane's run has ended",
 		);
