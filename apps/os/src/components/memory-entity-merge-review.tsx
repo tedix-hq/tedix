@@ -15,6 +15,7 @@ import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery } from "@/lib/os-query-options";
 
 type Entity = z.infer<typeof MemoryEntitySchema>;
@@ -154,14 +155,13 @@ export function MemoryEntityMergeReview({
 		);
 	return (
 		<div className="grid gap-4">
-			<Text role="caption" tone="secondary" className="wrap-anywhere">
-				Entity ID {entity.id}
-			</Text>
 			{entity.status === "active" && (
 				<section aria-label="Possible duplicates" className="grid gap-2">
 					<Text weight="medium">Possible duplicates</Text>
 					{candidates.isPending && (
-						<Text aria-live="polite">Checking for possible duplicates…</Text>
+						<div role="status" aria-label="Loading possible duplicates">
+							<ListSkeleton rows={2} rowClassName="h-20" />
+						</div>
 					)}
 					{candidates.isError && (
 						<LoadError
@@ -190,7 +190,9 @@ export function MemoryEntityMergeReview({
 			<section aria-label="Merge history" className="grid gap-2">
 				<Text weight="medium">Merge history</Text>
 				{history.isPending && (
-					<Text aria-live="polite">Loading merge history…</Text>
+					<div role="status" aria-label="Loading merge history">
+						<ListSkeleton rows={2} rowClassName="h-6" />
+					</div>
 				)}
 				{history.isError && (
 					<LoadError

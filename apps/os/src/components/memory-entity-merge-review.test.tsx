@@ -3,14 +3,15 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { listEntityMergeHistory } = vi.hoisted(() => ({
+const { listCandidates, listEntityMergeHistory } = vi.hoisted(() => ({
+	listCandidates: vi.fn().mockResolvedValue({ candidates: [] }),
 	listEntityMergeHistory: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		memoryEntities: {
 			listEntityMergeHistory,
-			listCandidates: vi.fn().mockResolvedValue({ candidates: [] }),
+			listCandidates,
 		},
 	},
 }));
@@ -61,6 +62,47 @@ function proposal(
 		candidateEntity,
 	};
 }
+
+it("shows skeleton rows in both pending sections without exposing the entity ID", async () => {
+	listCandidates.mockReturnValueOnce(Promise.withResolvers<never>().promise);
+	listEntityMergeHistory.mockReturnValueOnce(
+		Promise.withResolvers<never>().promise,
+	);
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const client = new QueryClient();
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<MemoryEntityMergeReview
+						entity={{
+							...entity(ids.entity, "Ada"),
+							entityType: "person",
+							status: "active",
+						}}
+						dismissed={new Set()}
+						onDismiss={() => {}}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		for (const section of ["Possible duplicates", "Merge history"]) {
+			expect(
+				host.querySelectorAll(
+					`section[aria-label="${section}"] [data-slot="skeleton"]`,
+				),
+			).toHaveLength(2);
+		}
+		expect(host.textContent).not.toContain(ids.entity);
+		expect(host.textContent).not.toMatch(
+			/Checking for possible duplicates|Loading merge history/,
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
+});
 
 it("shows readable merge statuses and 'Deleted entity' for entities that no longer load", async () => {
 	listEntityMergeHistory.mockResolvedValue({
