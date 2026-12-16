@@ -59,7 +59,7 @@ vi.mock("@/components/app-tedi-assignments", () => ({
 vi.mock("@/components/app-effective-config", () => ({
 	AppEffectiveConfig: () => null,
 }));
-vi.mock("@/components/app-detail", () => ({
+vi.mock("@/components/app-widget-preview", () => ({
 	mcpEndpointUrl: () => "https://example.com/mcp",
 }));
 vi.mock("@/components/kumo/toast", () => ({

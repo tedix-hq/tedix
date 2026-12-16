@@ -30,7 +30,7 @@ import { AppConfigVersions } from "@/components/app-config-versions";
 import { AppEffectiveConfig } from "@/components/app-effective-config";
 import { AppImageUpload } from "@/components/app-image-upload";
 import { SecretAdapterUsage } from "@/components/app-adapter-secret-usage";
-import { mcpEndpointUrl } from "@/components/app-detail";
+import { mcpEndpointUrl } from "@/components/app-widget-preview";
 import { sentenceCase } from "@/lib/format";
 import {
 	AlertDialog,

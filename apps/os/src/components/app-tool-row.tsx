@@ -1,13 +1,30 @@
 import { Fragment, useId, useState } from "react";
 import type { QueryKey } from "@tanstack/react-query";
+import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
+import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	ArrowDown,
+	ArrowSquareOut,
 	ArrowUp,
 	CaretDown,
 	CaretRight,
+	Eye,
+	EyeSlash,
 	TrashSimple,
+	Wrench,
 } from "@phosphor-icons/react";
-import { Badge } from "@/components/kumo/badge";
+import {
+	buildWidgetPreviewUrl,
+	DEFAULT_WIDGET_ORIGIN,
+	isWidgetTool,
+	WidgetFrameBoundary,
+	WidgetHostOnlyPanel,
+	WidgetPreviewFrame,
+	widgetResourceUri,
+} from "@/components/app-widget-preview";
+import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { IconFrame } from "@/components/kumo/icon-frame";
+import { WidgetFrame } from "@/components/widget-frame";
 import { Button } from "@/components/kumo/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Switch } from "@/components/kumo/switch";
@@ -286,5 +303,260 @@ export function ToolRow({
 			</TableRow>
 			{expanded && <ToolDetail tool={tool} id={detailId} />}
 		</Fragment>
+	);
+}
+
+export interface ToolChipSpec {
+	label: string;
+	/** Plain-language explanation shown as the badge's tooltip. */
+	description: string;
+	tone: "read" | "write" | "destructive" | "neutral";
+}
+
+const READ_CHIP: ToolChipSpec = {
+	label: "Read",
+	description: "Only reads data and does not change anything.",
+	tone: "read",
+};
+const WRITE_CHIP: ToolChipSpec = {
+	label: "Write",
+	description: "Can create or update data.",
+	tone: "write",
+};
+const DESTRUCTIVE_CHIP: ToolChipSpec = {
+	label: "Destructive",
+	description: "Can delete or overwrite data.",
+	tone: "destructive",
+};
+
+/**
+ * read/write/destructive chips derived from MCP tool annotations. Chips are
+ * evidence-based: absent hints render nothing rather than guessed defaults.
+ */
+function toolAnnotationChips(
+	annotations: ToolAnnotations | null,
+): ToolChipSpec[] {
+	if (!annotations) return [];
+	const chips: ToolChipSpec[] = [];
+	if (annotations.readOnlyHint === true) {
+		chips.push(READ_CHIP);
+	} else if (annotations.readOnlyHint === false) {
+		chips.push(
+			annotations.destructiveHint === true ? DESTRUCTIVE_CHIP : WRITE_CHIP,
+		);
+	} else if (annotations.destructiveHint === true) {
+		chips.push(DESTRUCTIVE_CHIP);
+	}
+	if (annotations.idempotentHint === true) {
+		chips.push({
+			label: "Safe to repeat",
+			description: "Running it again with the same input has no extra effect.",
+			tone: "neutral",
+		});
+	}
+	if (annotations.openWorldHint === true) {
+		chips.push({
+			label: "Reaches outside services",
+			description: "Can contact services or websites outside Tedix.",
+			tone: "neutral",
+		});
+	}
+	return chips;
+}
+
+function toolChips(tool: AppTool): ToolChipSpec[] {
+	const chips = toolAnnotationChips(tool.annotations);
+	if (tool.authRequired) {
+		chips.push({
+			label: "Needs sign-in",
+			description: "You must connect an account before this tool can run.",
+			tone: "neutral",
+		});
+	}
+	if (isWidgetTool(tool)) {
+		chips.push({
+			label: "Widget",
+			description: "Shows an interactive view alongside its result.",
+			tone: "neutral",
+		});
+	}
+	if (tool.enabled === false) {
+		chips.push({
+			label: "Disabled",
+			description: "Turned off for this app, so agents cannot use it.",
+			tone: "neutral",
+		});
+	}
+	return chips;
+}
+
+export function sortTools(tools: AppTool[]): AppTool[] {
+	return [...tools].sort((a, b) => {
+		const orderA = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+		const orderB = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+		if (orderA !== orderB) return orderA - orderB;
+		return a.toolId.localeCompare(b.toolId);
+	});
+}
+
+const APP_OVERVIEW_TOOL_PREVIEW_LIMIT = 5;
+
+/** Take a bounded preview after canonical sorting; Tools owns the full inventory. */
+export function appOverviewToolPreview(tools: AppTool[]): AppTool[] {
+	return tools.slice(0, APP_OVERVIEW_TOOL_PREVIEW_LIMIT);
+}
+
+/**
+ * Annotation-chip tones as tinted Kumo Badge variants: read is informational,
+ * write warns, destructive is danger, and evidence-free hints stay outlined.
+ */
+const TOOL_CHIP_VARIANTS: Record<ToolChipSpec["tone"], BadgeVariant> = {
+	read: "info",
+	write: "warning",
+	destructive: "error",
+	neutral: "outline",
+};
+
+function ToolChip({ chip }: { chip: ToolChipSpec }) {
+	return (
+		<Badge
+			variant={TOOL_CHIP_VARIANTS[chip.tone]}
+			data-tone={chip.tone}
+			title={chip.description}
+		>
+			{chip.label}
+		</Badge>
+	);
+}
+
+export function AppToolRow({
+	tool,
+	appSlug,
+	widgetHostOrigin = DEFAULT_WIDGET_ORIGIN,
+	defaultPreviewOpen = false,
+	showDescription = true,
+}: {
+	tool: AppTool;
+	appSlug: string;
+	widgetHostOrigin?: string;
+	/** Keep inventory rows descriptive; bounded overview previews stay scannable. */
+	showDescription?: boolean;
+	/**
+	 * Initial expansion state. Rows stay collapsed by default; static test
+	 * renders cannot click the toggle, so tests open the row through this.
+	 */
+	defaultPreviewOpen?: boolean;
+}) {
+	const [previewOpen, setPreviewOpen] = useState(defaultPreviewOpen);
+	const widget = isWidgetTool(tool);
+	const resourceUri = widget ? widgetResourceUri(appSlug, tool) : null;
+	const previewUrl = widget
+		? buildWidgetPreviewUrl(widgetHostOrigin, appSlug, tool)
+		: null;
+	const chips = toolChips(tool);
+	return (
+		<li className="flex flex-col gap-2.5 px-4 py-3 hover:bg-kumo-tint">
+			<div className="flex items-start gap-3">
+				<IconFrame>
+					<Wrench size={18} />
+				</IconFrame>
+				<span className="grid min-w-0 flex-1 gap-1">
+					<Text
+						as="strong"
+						role="body"
+						weight="medium"
+						tone="default"
+						className="truncate tracking-[-0.2px]"
+					>
+						{tool.toolId}
+					</Text>
+					{tool.title && tool.title !== tool.toolId && (
+						<Text
+							as="span"
+							role="label"
+							tone="secondary"
+							className="tracking-[-0.1px]"
+						>
+							{tool.title}
+						</Text>
+					)}
+					{showDescription && tool.description && (
+						<Text
+							as="span"
+							role="label"
+							tone="secondary"
+							className="hidden tracking-[-0.1px] sm:line-clamp-2"
+						>
+							{tool.description}
+						</Text>
+					)}
+					{chips.length > 0 && (
+						<span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+							{chips.map((chip) => (
+								<ToolChip key={chip.label} chip={chip} />
+							))}
+						</span>
+					)}
+				</span>
+				{widget && (
+					<Button
+						variant="outline"
+						size="sm"
+						className="ml-auto shrink-0"
+						aria-expanded={previewOpen}
+						onClick={() => setPreviewOpen((open) => !open)}
+						icon={previewOpen ? <EyeSlash size={14} /> : <Eye size={14} />}
+					>
+						{previewOpen ? "Hide preview" : "Preview"}
+					</Button>
+				)}
+			</div>
+			{widget && previewOpen && resourceUri && (
+				<div className="grid gap-2">
+					{/*
+					 * Primary path: the LIVE session-gated MCP Apps mount. WidgetFrame
+					 * owns resources/read via /api/widgets/resource, the sandbox-proxy
+					 * bridge, and /api/widgets/mcp proxying. If its renderer throws,
+					 * containment degrades this row to the anonymous preview iframe when
+					 * the spec is URL-embeddable, else the honest host-only panel.
+					 */}
+					<WidgetFrameBoundary
+						fallback={
+							previewUrl ? (
+								<WidgetPreviewFrame
+									url={previewUrl}
+									title={`${tool.toolId} anonymous widget preview`}
+								/>
+							) : (
+								<WidgetHostOnlyPanel resourceUri={resourceUri} />
+							)
+						}
+					>
+						<WidgetFrame
+							appSlug={appSlug}
+							resourceUri={resourceUri}
+							title={`${tool.toolId} widget`}
+						/>
+					</WidgetFrameBoundary>
+					{previewUrl && (
+						<Button
+							variant="link"
+							size="xs"
+							className="w-fit"
+							icon={<ArrowSquareOut size={13} />}
+							render={
+								<a
+									href={previewUrl}
+									target="_blank"
+									rel="noreferrer noopener"
+								/>
+							}
+						>
+							Open anonymous preview
+						</Button>
+					)}
+				</div>
+			)}
+		</li>
 	);
 }

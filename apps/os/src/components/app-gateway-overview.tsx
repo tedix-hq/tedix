@@ -41,11 +41,11 @@ import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { AppOverviewPage } from "@/components/app-detail";
 import {
-	AppOverviewPage,
 	mcpEndpointHost,
 	mcpEndpointUrl,
-} from "@/components/app-detail";
+} from "@/components/app-widget-preview";
 import { osApi, osDirectReadApi } from "@/lib/api";
 import { useSmallImage } from "@/shared/hosted-image";
 import {
