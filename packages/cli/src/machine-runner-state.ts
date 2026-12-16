@@ -22,6 +22,13 @@ const START_WINDOW_MS = 15 * 60_000;
 const LOG_TAIL_BYTES = 5 * 1024 * 1024;
 /** Event types listed for a runner when the caller names none. */
 const EVENT_TYPES_SHOWN = 25;
+/** Grouped reasons shown for the named event, per runner and across runners. */
+const RUNNER_REASONS = 5;
+const ALL_REASONS = 8;
+const REASON_CHARS = 160;
+/** Newest log lines returned per log for a needle, and each line's length. */
+const NEEDLE_LINES = 50;
+const NEEDLE_LINE_CHARS = 300;
 const FAILURE_EVENTS = [
 	"lease-expired",
 	"heartbeat-failed",
@@ -87,17 +94,79 @@ async function readTail(
 	}
 }
 
+/** Reads a log and, when the window reaches back past its first line, the generation it rotated to. */
+async function readLogWindow(
+	path: string,
+	since: number,
+	timeOf: (line: string) => number,
+) {
+	const current = await readTail(path);
+	const lines = current.text.split("\n");
+	let rotated: Awaited<ReturnType<typeof readTail>> | undefined;
+	const first = lines.map(timeOf).find((at) => !Number.isNaN(at));
+	if (first === undefined || first > since) {
+		rotated = await readTail(`${path}.1`);
+		if (rotated.found) lines.unshift(...rotated.text.split("\n"));
+	}
+	return { lines, current, rotated };
+}
+
+/** Log lines inside the window that contain the needle, newest last. */
+function matchingLines(
+	lines: string[],
+	needle: string,
+	since: number,
+	timeOf: (line: string) => number,
+) {
+	return lines
+		.filter((line) => line.includes(needle) && timeOf(line) >= since)
+		.slice(-NEEDLE_LINES)
+		.map((line) => line.slice(0, NEEDLE_LINE_CHARS));
+}
+
+const dispatcherTime = (line: string) => {
+	const row = parseJson(line);
+	if (!isRecord(row) || typeof row.at !== "string") return Number.NaN;
+	return Date.parse(row.at);
+};
+const supervisorTime = (line: string) =>
+	Date.parse(line.slice(0, line.indexOf(" ")));
+
+/** A reason with its ids and numbers masked, so repeats of one cause group together. */
+const reasonKey = (reason: string) =>
+	(
+		reason
+			.replace(
+				/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+				"<id>",
+			)
+			.replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,}\b/gi, "<id>")
+			.replace(/\d+(?:\.\d+)?/g, "N") || "no reason recorded"
+	).slice(0, REASON_CHARS);
+
+type Reasons = Map<string, { count: number; latest: string }>;
+const reasonLines = (reasons: Reasons, limit: number, indent: string) =>
+	[...reasons]
+		.sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+		.slice(0, limit)
+		.map(
+			([reason, { count, latest }]) =>
+				`${indent}x${count}, latest ${latest.slice(11, 16)}Z: ${reason}`,
+		);
+
 type RunCounts = Record<(typeof RUN_EVENTS)[number], number>;
 async function runnerSection(
 	base: NodeJS.ProcessEnv,
 	directory: string,
 	windowMs: number,
 	focus?: string,
+	needle?: string,
 ): Promise<
 	| {
 			text: string;
 			counts: RunCounts;
 			types: Map<string, number>;
+			reasons: Reasons;
 	  }
 	| undefined
 > {
@@ -191,21 +260,14 @@ async function runnerSection(
 	const since = Date.now() - windowMs;
 	const types = new Map<string, number>();
 	const focusTimes: string[] = [];
+	const reasons: Reasons = new Map();
 	// The window may reach back past the last rotation of the log.
-	const current = await readTail(join(directory, "dispatcher.log"));
-	const lines = current.text.split("\n");
+	const { lines, current, rotated } = await readLogWindow(
+		join(directory, "dispatcher.log"),
+		since,
+		dispatcherTime,
+	);
 	let oldest = Number.POSITIVE_INFINITY;
-	const timeOf = (line: string) => {
-		const row = parseJson(line);
-		if (!isRecord(row) || typeof row.at !== "string") return Number.NaN;
-		return Date.parse(row.at);
-	};
-	let rotated: Awaited<ReturnType<typeof readTail>> | undefined;
-	const first = lines.map(timeOf).find((at) => !Number.isNaN(at));
-	if (first === undefined || first > since) {
-		rotated = await readTail(join(directory, "dispatcher.log.1"));
-		if (rotated.found) lines.unshift(...rotated.text.split("\n"));
-	}
 	for (const line of lines) {
 		const row = parseJson(line);
 		if (!isRecord(row) || typeof row.event !== "string") continue;
@@ -215,7 +277,14 @@ async function runnerSection(
 		const reason = String(row.reason ?? "").replace(/\s+/g, " ");
 		const event = row.event as (typeof RUN_EVENTS)[number];
 		types.set(row.event, (types.get(row.event) ?? 0) + 1);
-		if (row.event === focus) focusTimes.push(String(row.at).slice(11, 16));
+		if (row.event === focus) {
+			focusTimes.push(String(row.at).slice(11, 16));
+			const key = reasonKey(reason);
+			reasons.set(key, {
+				count: (reasons.get(key)?.count ?? 0) + 1,
+				latest: String(row.at),
+			});
+		}
 		if (RUN_EVENTS.includes(event)) counts[event] += 1;
 		if (event === "settled")
 			outcomes.set(
@@ -264,7 +333,18 @@ async function runnerSection(
 		...(focus
 			? [
 					`  ${focus}${partial}: ${types.get(focus) ?? 0}${focusTimes.length ? ` (first ${focusTimes[0]}Z, last ${focusTimes.at(-1)}Z)` : ""}`,
+					...(reasons.size ? [`  ${focus} top reasons:`] : []),
+					...reasonLines(reasons, RUNNER_REASONS, "    "),
 				]
+			: []),
+		...(needle
+			? (() => {
+					const found = matchingLines(lines, needle, since, dispatcherTime);
+					return [
+						`  dispatcher.log lines containing "${needle}"${partial}: ${found.length ? `${found.length}${found.length === NEEDLE_LINES ? " newest" : ""}` : "none"}`,
+						...found.map((line) => `    ${line}`),
+					];
+				})()
 			: []),
 		`  Other failure events: ${
 			[...events]
@@ -275,7 +355,7 @@ async function runnerSection(
 				.join("; ") || "none"
 		}`,
 	].join("\n");
-	return { text, counts, types };
+	return { text, counts, types, reasons };
 }
 
 /** The state of every runner on this machine, as the read_runner_state tool reports it. */
@@ -286,6 +366,8 @@ export async function readRunnerState(
 	const base = laneChildEnv(env);
 	const minutes = Number(input.minutes ?? DEFAULT_WINDOW_MINUTES);
 	const focus = typeof input.event === "string" ? input.event : undefined;
+	const needle =
+		typeof input.needle === "string" && input.needle ? input.needle : undefined;
 	const root = join(configDir, "dispatchers");
 	const names = await readdir(root).catch(() => [] as string[]);
 	const sections = (
@@ -293,10 +375,31 @@ export async function readRunnerState(
 			names
 				.sort()
 				.map((name) =>
-					runnerSection(base, join(root, name), minutes * 60_000, focus),
+					runnerSection(
+						base,
+						join(root, name),
+						minutes * 60_000,
+						focus,
+						needle,
+					),
 				),
 		)
 	).flatMap((section) => section ?? []);
+	const supervisor = needle
+		? await (async () => {
+				const since = Date.now() - minutes * 60_000;
+				const { lines } = await readLogWindow(
+					join(configDir, "supervisor.log"),
+					since,
+					supervisorTime,
+				);
+				const found = matchingLines(lines, needle, since, supervisorTime);
+				return [
+					`supervisor.log lines containing "${needle}", last ${minutes} minutes: ${found.length || "none"}`,
+					...found.map((line) => `  ${line}`),
+				].join("\n");
+			})()
+		: undefined;
 	const pause = readRunnersPause(configDir);
 	const paused = pause
 		? `Runners are paused by the person since ${pause.pausedAt}. The Mac is awake and answering; no run starts here until they resume.`
@@ -306,13 +409,26 @@ export async function readRunnerState(
 		Date.now(),
 	);
 	if (!sections.length)
-		return [paused ?? "No runners here", ...queues].join("\n\n");
+		return [
+			paused ?? "No runners here",
+			...queues,
+			...(supervisor ? [supervisor] : []),
+		].join("\n\n");
 	const total = (event: (typeof RUN_EVENTS)[number]) =>
 		sections.reduce((sum, section) => sum + section.counts[event], 0);
 	const all = new Map<string, number>();
-	for (const { types } of sections)
+	const reasons: Reasons = new Map();
+	for (const { types, reasons: own } of sections) {
 		for (const [event, count] of types)
 			all.set(event, (all.get(event) ?? 0) + count);
+		for (const [reason, { count, latest }] of own) {
+			const seen = reasons.get(reason);
+			reasons.set(reason, {
+				count: (seen?.count ?? 0) + count,
+				latest: seen && seen.latest > latest ? seen.latest : latest,
+			});
+		}
+	}
 	return [
 		...(paused ? [paused] : []),
 		`All runners, last ${minutes} minutes: ${RUN_EVENTS.map((event) => `${event} ${total(event)}`).join(", ")}`,
@@ -325,10 +441,15 @@ export async function readRunnerState(
 		}`,
 		...(focus
 			? [
-					`All runners, ${focus}, last ${minutes} minutes: ${all.get(focus) ?? 0}`,
+					[
+						`All runners, ${focus}, last ${minutes} minutes: ${all.get(focus) ?? 0}`,
+						...(reasons.size ? [`Top ${focus} reasons:`] : []),
+						...reasonLines(reasons, ALL_REASONS, "  "),
+					].join("\n"),
 				]
 			: []),
 		...queues,
+		...(supervisor ? [supervisor] : []),
 		...sections.map((section) => section.text),
 	].join("\n\n");
 }

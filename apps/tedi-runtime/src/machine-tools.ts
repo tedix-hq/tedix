@@ -443,12 +443,12 @@ export function machineTools(input: {
 				}),
 		}),
 		read_machine_runner_state: tool({
-			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, the push queue (how many pushes wait, how long the train running now has run and how many lanes it carries, and how long the last three trains took), and for the last 30 minutes (or the minutes you give) how many runs were routed, admitted, settled and failed, with each failure's reason. It also counts every dispatcher event by type over that window, such as disk-low holds, and pass event to count one named event (such as disk-low) exactly. Read-only; needs no approval.${about}`,
+			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, the push queue (how many pushes wait, how long the train running now has run and how many lanes it carries, and how long the last three trains took), and for the last 30 minutes (or the minutes you give) how many runs were routed, admitted, settled and failed, with each failure's reason. It also counts every dispatcher event by type over that window, such as disk-low holds. Pass event to count one named event (such as skipped, checkout-held or disk-low) exactly, with its top reasons grouped per runner and across runners, so you can see why runners defer or skip work. Pass needle to get up to 50 of the newest dispatcher.log and supervisor.log lines in the window that contain that text, such as a Work Item id. Read-only; needs no approval.${about}`,
 			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_runner_state.extend({
 				machine,
 			}),
-			execute: ({ machine, minutes, event }) =>
-				call(machine, "read_runner_state", { minutes, event }),
+			execute: ({ machine, minutes, event, needle }) =>
+				call(machine, "read_runner_state", { minutes, event, needle }),
 		}),
 		read_machine_health: tool({
 			description: `Read a machine's load averages, free memory, swap use and free disk space. Read-only; needs no approval.${about}`,

@@ -464,29 +464,42 @@ test("runner state counts any event by type across a rotated log, and run folder
 		join(runner, "health-source.json"),
 		JSON.stringify({ executor: "opencode" }),
 	);
-	const line = (minutes: number, event: string) =>
+	const line = (minutes: number, event: string, reason?: string) =>
 		JSON.stringify({
 			at: new Date(Date.now() - minutes * 60_000).toISOString(),
 			event,
+			reason,
 		});
 	writeFileSync(
 		join(runner, "dispatcher.log.1"),
-		[line(40, "disk-low"), line(28, "disk-low"), line(27, "disk-low")].join(
-			"\n",
-		),
+		[
+			line(40, "disk-low"),
+			line(28, "disk-low", "free 9 GB below 10 GB"),
+			line(27, "disk-low"),
+		].join("\n"),
 	);
 	writeFileSync(
 		join(runner, "dispatcher.log"),
 		[
-			line(20, "disk-low"),
-			line(5, "disk-low"),
+			line(20, "disk-low", "free 3 GB below 10 GB"),
+			line(5, "disk-low", "checkout held for 1a2b3c4d"),
 			line(4, "heartbeat-failed"),
 		].join("\n"),
+	);
+	writeFileSync(
+		join(root, "supervisor.log"),
+		`${new Date(Date.now() - 60_000).toISOString()} runners: a1 checkout held for 1a2b3c4d\n`,
 	);
 	const handlers = machineToolHandlers({ checkout: root, configDir: root });
 	const state = await handlers.read_runner_state({ event: "disk-low" });
 	expect(state).toContain("All runners, disk-low, last 30 minutes: 4");
 	expect(state).toContain("events by type: disk-low 4, heartbeat-failed 1");
+	expect(state).toMatch(/x2, latest \d\d:\d\dZ: free N GB below N GB/);
+	expect(state).toContain("checkout held for <id>");
+	const found = await handlers.read_runner_state({ needle: "1a2b3c4d" });
+	expect(found).toContain('dispatcher.log lines containing "1a2b3c4d": 1');
+	expect(found).toContain('supervisor.log lines containing "1a2b3c4d"');
+	expect(found).toContain("runners: a1 checkout held for 1a2b3c4d");
 	const storage = JSON.parse(await handlers.read_storage({}));
 	const folders = storage.runFolders as {
 		byState: Array<{ state: string; folders: number; bytes: number }>;
