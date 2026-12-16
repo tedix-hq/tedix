@@ -3,7 +3,9 @@ import * as coreStoreScope from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
 import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
+	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
 	providerDeploymentScope,
+	workersAiKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { sumProviderKeySpend } from "@tedix/db/queries/billing/provider-key-spend";
@@ -306,6 +308,52 @@ describe("provider execution admission", () => {
 			}),
 			undefined,
 		);
+	});
+	it("runs Workers AI on the organization's own key without Tedix's Cloudflare account", async () => {
+		const placeholder = {
+			...execution,
+			provider: "workers-ai" as const,
+			requestModel: "@cf/fixture/model",
+			gatewayAccountId: WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
+			gatewayId: null,
+			transportKind: "workers-ai-binding" as const,
+			apiKind: "workers-ai-chat" as const,
+			providerResource: null,
+			providerOrigin: null,
+			deployment: null,
+		};
+		const admit = () =>
+			authorizeRuntimeInference({
+				plane: "organization_kernel",
+				db: {} as never,
+				env: {
+					TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+					SECRETS_MASTER_KEY: "master",
+				},
+				request: { ...request("managed"), execution: placeholder },
+				nowMs: now,
+			});
+		mocks.providerKey.mockResolvedValueOnce({ kind: "none" });
+		await expect(admit()).resolves.toMatchObject({
+			allowed: false,
+			code: "provider_key_unavailable",
+		});
+		expect(mocks.budget).not.toHaveBeenCalled();
+		mocks.providerKey.mockResolvedValueOnce({
+			kind: "key",
+			providerKeyId: "key/workers-ai",
+			apiKey: "fixture-tenant-token",
+			identity: workersAiKeyExecutionIdentity({
+				account: "tenantaccount1",
+				model: "@cf/fixture/model",
+			}),
+		});
+		await expect(admit()).resolves.toMatchObject({
+			allowed: true,
+			tenantPaid: true,
+			providerKeyId: "key/workers-ai",
+			providerExecution: { providerResource: "tenantaccount1" },
+		});
 	});
 	it("does not grant admission when the managed batch produced no receipt", async () => {
 		mocks.budget.mockResolvedValue({

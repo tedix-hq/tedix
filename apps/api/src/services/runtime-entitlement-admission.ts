@@ -20,6 +20,7 @@ import type {
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	AZURE_ORGANIZATION_KEY_RESOURCE,
+	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
 	bedrockExecutionIdentity,
 	freezeProviderExecutionIdentity,
 	gatewayProviderOfRef,
@@ -355,6 +356,18 @@ export async function authorizeRuntimeInference(
 				code: "provider_key_unavailable",
 				message:
 					"Azure OpenAI models run here only on your organization's own Azure OpenAI key. An organization owner can add one on Settings > Providers.",
+				entitlement: null,
+			};
+		// Likewise Workers AI without Tedix's account.
+		if (
+			identity.provider === "workers-ai" &&
+			identity.gatewayAccountId === WORKERS_AI_ORGANIZATION_KEY_ACCOUNT
+		)
+			return {
+				allowed: false,
+				code: "provider_key_unavailable",
+				message:
+					"This Workers AI model runs here only on your organization's own Cloudflare Workers AI key. An organization owner can add one on Settings > Providers.",
 				entitlement: null,
 			};
 		const resolvePlatformBedrock =

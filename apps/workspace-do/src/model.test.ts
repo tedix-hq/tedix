@@ -1190,8 +1190,8 @@ const ownKeyChats = [
 	},
 	{
 		provider: "Workers AI",
-		// Only the platform account that names the call; no `AI`, no gateway.
-		env: { AI_GATEWAY_ACCOUNT_ID: "fixture-account" },
+		// No platform account, `AI` binding or gateway.
+		env: {},
 		modelId: "@cf/fixture/own-key",
 		ownKey: true,
 		respond: workersAiResponse,
@@ -1219,6 +1219,7 @@ const ownKeyChats = [
 			provider: "workers-ai",
 			requestModel: "@cf/fixture/own-key",
 			transportKind: "workers-ai-binding",
+			gatewayAccountId: "-organization-key",
 		},
 		url: "https://api.cloudflare.com/client/v4/accounts/tenantaccount1/ai/v1/chat/completions",
 		expectHeaders: (headers: Headers) => {
@@ -1280,6 +1281,15 @@ test.each(ownKeyChats)(
 					}),
 				]),
 			).toEqual([{ id: "@cf/fixture/own-key", label: "Own key" }]);
+			// A Tedix-paid model still needs Tedix's own transport.
+			expect(() =>
+				createWorkspaceModel(
+					row.env,
+					attribution,
+					admitted.port,
+					"@cf/fixture/tedix",
+				),
+			).toThrow("not configured");
 			expect(usage).toEqual([
 				expect.objectContaining({
 					organizationId: "fixture-org",

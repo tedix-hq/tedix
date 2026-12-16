@@ -398,6 +398,15 @@ export function vendorKeyExecutionIdentity(input: {
 	});
 }
 
+/**
+ * The Cloudflare account a Workers AI call names before admission when this
+ * deployment has no Tedix account of its own. Admission replaces it with the
+ * account of the organization's Workers AI key (Settings > Providers) and
+ * refuses the call when there is none. Cloudflare account ids are hexadecimal,
+ * so no real account answers to it.
+ */
+export const WORKERS_AI_ORGANIZATION_KEY_ACCOUNT = "-organization-key";
+
 /** Cloudflare's API origin: an organization's own Workers AI key calls it directly. */
 export const WORKERS_AI_KEY_ORIGIN = "https://api.cloudflare.com";
 

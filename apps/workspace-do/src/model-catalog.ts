@@ -126,9 +126,7 @@ function runnableWorkspaceModelId(
 					? Boolean(bedrockKeyTransport(env))
 					: entry.provider === "gateway"
 						? Boolean(entry.gatewayBaseUrl)
-						: runnable.has(id) ||
-							(ownKeyWorkersAiEntry(entry) &&
-								Boolean(configured(env.AI_GATEWAY_ACCOUNT_ID)));
+						: runnable.has(id) || ownKeyWorkersAiEntry(entry);
 	return runs ? id : null;
 }
 

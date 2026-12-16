@@ -1,6 +1,9 @@
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
-import { ProviderExecutionIdentitySchema } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	ProviderExecutionIdentitySchema,
+	WORKERS_AI_ORGANIZATION_KEY_ACCOUNT,
+} from "@tedix/api-contract/schemas/provider-execution";
 import { resolveAiGatewayTransport } from "@tedix/workers-ai/gateway-transport";
 import {
 	callWorkersAi,
@@ -39,7 +42,7 @@ function workersAiTransport(env: WorkspaceModelEnv) {
 /**
  * A Workers AI model the organization's own key pays (Settings > Providers).
  * Admission moves its calls to the key's Cloudflare account, so it runs
- * without Tedix's Workers AI binding or gateway on this deployment.
+ * without Tedix's Workers AI binding, gateway or account on this deployment.
  */
 export function ownKeyWorkersAiEntry(
 	entry: Pick<ModelCatalogEntry, "provider" | "modelId" | "payer"> | undefined,
@@ -132,12 +135,7 @@ export function createWorkersAiModel(
 ): ModelPort {
 	const transport = workersAiTransport(env);
 	const direct = !transport && directWorkersAiConfigured(env);
-	// An own key needs no Tedix route, only the account that names the call.
-	if (
-		!transport &&
-		!direct &&
-		!(ownKey && configured(env.AI_GATEWAY_ACCOUNT_ID))
-	)
+	if (!transport && !direct && !ownKey)
 		throw new Error("Workers AI transport is not configured");
 	// Admission sends an own-key call itself; this sends the rest.
 	const send = transport
@@ -154,7 +152,11 @@ export function createWorkersAiModel(
 	const execution = ProviderExecutionIdentitySchema.parse({
 		provider: "workers-ai",
 		requestModel: modelId,
-		gatewayAccountId: configured(env.AI_GATEWAY_ACCOUNT_ID) ?? null,
+		// Without Tedix's account, an own-key call names a placeholder that
+		// admission replaces with the key's account, or refuses.
+		gatewayAccountId:
+			configured(env.AI_GATEWAY_ACCOUNT_ID) ??
+			(ownKey ? WORKERS_AI_ORGANIZATION_KEY_ACCOUNT : null),
 		gatewayId: configured(env.AI_GATEWAY_LLM_ID) ?? null,
 		transportKind: transport
 			? transport.kind === "binding"
