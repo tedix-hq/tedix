@@ -17,7 +17,7 @@ import {
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";
 import {
-	hasWorkspaceActionProjection,
+	listProjectedWorkspaceActionIds,
 	publishWorkspaceAction,
 } from "@tedix/db/queries/workspace-feed/action-publication";
 import {
@@ -441,6 +441,14 @@ export function createWorkspaceActivity(host: Host) {
 		return { items, cursor: next };
 	}
 
+	async function missingProjections(scope: WorkspaceScope, ids: string[]) {
+		const projected = await listProjectedWorkspaceActionIds(
+			coreQueryDb(host.env),
+			{ ...scope, changeRecordIds: ids },
+		);
+		return ids.filter((id) => !projected.has(id));
+	}
+
 	async function reconcileActivity(
 		scope: WorkspaceScope,
 		input: ActivityPageInput = {},
@@ -449,20 +457,14 @@ export function createWorkspaceActivity(host: Host) {
 			host.bindScope(scope);
 			if (input.source === "merged") {
 				const page = await mergedActivityPage(input);
-				const missing: string[] = [];
-				for (const item of page.items) {
-					const id =
+				const missing = await missingProjections(
+					scope,
+					page.items.map((item) =>
 						item.stream === "actions"
 							? item.record.id
-							: item.record.event.changeRecordId;
-					if (
-						!(await hasWorkspaceActionProjection(coreQueryDb(host.env), {
-							...scope,
-							changeRecordId: id,
-						}))
-					)
-						missing.push(id);
-				}
+							: item.record.event.changeRecordId,
+					),
+				);
 				return {
 					checked: page.items.length,
 					missing,
@@ -478,16 +480,10 @@ export function createWorkspaceActivity(host: Host) {
 							id: record.event.changeRecordId,
 						}))
 					: await host.ledger.list(input);
-			const missing: string[] = [];
-			for (const record of records) {
-				if (
-					!(await hasWorkspaceActionProjection(coreQueryDb(host.env), {
-						...scope,
-						changeRecordId: record.id,
-					}))
-				)
-					missing.push(record.id);
-			}
+			const missing = await missingProjections(
+				scope,
+				records.map((record) => record.id),
+			);
 			return {
 				checked: records.length,
 				missing,

@@ -1,4 +1,8 @@
-import { publishWorkspaceAction } from "./action-publication";
+import {
+	listProjectedWorkspaceActionIds,
+	publishWorkspaceAction,
+	WORKSPACE_ACTION_PROJECTION_CHUNK,
+} from "./action-publication";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -367,6 +371,49 @@ for (const store of ["d1", "postgres"] as const) {
 				actorKind: "external_agent",
 				changeRecordId: "action-1",
 			});
+		});
+
+		it("checks a full page of action projections with one query per chunk", async () => {
+			const db = await fixture();
+			const projected = ["action-1", "action-2"];
+			for (const [index, id] of projected.entries())
+				await publishWorkspaceAction(
+					db,
+					event(index + 1, {
+						kind: "run",
+						id,
+						changeRecordId: id,
+						summary: {
+							action: {
+								resource: "output",
+								operation: "revise",
+								outcome: "applied",
+								surface: "workspace_object",
+								traceId: `turn-${id}`,
+							},
+						},
+					}),
+				);
+			const ids = [
+				...projected,
+				...Array.from({ length: 998 }, (_, index) => `missing-${index}`),
+			];
+			const select = vi.spyOn(db, "selectDistinct");
+			const found = await listProjectedWorkspaceActionIds(db, {
+				...scope,
+				changeRecordIds: ids,
+			});
+			expect(select).toHaveBeenCalledTimes(
+				Math.ceil(ids.length / WORKSPACE_ACTION_PROJECTION_CHUNK),
+			);
+			expect([...found].sort()).toEqual(projected);
+			expect(
+				await listProjectedWorkspaceActionIds(db, {
+					organizationId: ORG,
+					workspaceId: "other",
+					changeRecordIds: ids,
+				}),
+			).toEqual(new Set());
 		});
 
 		it("excludes orphaned workspace scopes and keeps equal timestamp/sequence pages complete", async () => {
