@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	admitPortableWebMcpProfile,
 	publicPortableWebMcpInputSchema,
+	resolveProviderRouteAssertion,
 } from "./portable-webmcp-profile";
 
 const profile = {
@@ -232,5 +233,90 @@ describe("publicPortableWebMcpInputSchema", () => {
 			required: ["limit"],
 			additionalProperties: false,
 		});
+	});
+});
+
+describe("authenticated provider route assertion", () => {
+	const boundRead = {
+		...profile.routes[0]!.tools[0]!,
+		callable: "acme_staging.orders_get",
+		name: "get_order",
+		bind: { orderId: "$context.params.orderId" },
+	};
+	const boundWrite = {
+		...boundRead,
+		callable: "acme_staging.orders_update",
+		name: "update_order",
+		bind: { orderId: "$context.entity.id" },
+		annotations: { readOnlyHint: false as const },
+		action: {
+			prepareCallable: "acme_staging.orders_preview_update",
+			convergeCallable: "acme_staging.orders_get_after_update",
+			confirmationTitle: "Update this order?",
+			confirmationLabel: "Update order",
+			prepareFields: ["orderId"],
+			convergeFields: ["orderId"],
+		},
+	};
+	const routed = {
+		version: 1 as const,
+		routes: [
+			{ id: "orders", match: { pathname: "/orders" }, tools: [boundRead] },
+			{
+				id: "order_detail",
+				match: { pathname: "/orders/:orderId", routeKey: "order-detail" },
+				tools: [boundRead, boundWrite],
+			},
+		],
+	};
+	const assertion = {
+		routeId: "order_detail",
+		pathname: "/orders/42",
+		routeKey: "order-detail",
+		params: { orderId: "42" },
+		entity: { type: "order", id: "42" },
+	};
+
+	it("signs one route and target for bound reads and confirmed actions", () => {
+		const result = resolveProviderRouteAssertion(routed, assertion);
+		expect(result?.profile.routes.map((route) => route.id)).toEqual([
+			"order_detail",
+		]);
+		expect(result?.signedRoute.bindings).toEqual({
+			"acme_staging.orders_get": { orderId: "42" },
+			"acme_staging.orders_update": { orderId: "42" },
+			"acme_staging.orders_preview_update": { orderId: "42" },
+			"acme_staging.orders_get_after_update": { orderId: "42" },
+		});
+	});
+
+	it.each([
+		{ ...assertion, routeId: "orders" },
+		{ ...assertion, pathname: "/orders/43", entity: undefined },
+		{ ...assertion, routeKey: "another" },
+		{ ...assertion, params: { orderId: "43" } },
+		{ ...assertion, pathname: "//orders/42" },
+		{ ...assertion, pathname: "/orders/42?orderId=43" },
+	])("denies mismatched route or missing target %#", (attempt) => {
+		expect(resolveProviderRouteAssertion(routed, attempt)).toBeNull();
+	});
+
+	it("denies a confirmed action projection that drops its signed target", () => {
+		const unsafe = {
+			...routed,
+			routes: [
+				{
+					...routed.routes[1]!,
+					tools: [
+						boundRead,
+						{
+							...boundWrite,
+							action: { ...boundWrite.action, prepareFields: [] },
+						},
+					],
+				},
+			],
+		};
+		expect(resolveProviderRouteAssertion(unsafe, assertion)).toBeNull();
 	});
 });

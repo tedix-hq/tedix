@@ -1,7 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import { resolveProviderRouteAssertion } from "../../../services/portable-webmcp-profile";
 
 const mocks = vi.hoisted(() => ({
 	resolve: vi.fn(),
@@ -120,91 +119,6 @@ const portableProfile = {
 	],
 };
 
-describe("authenticated provider route assertion", () => {
-	const boundRead = {
-		...portableProfile.routes[0]!.tools[0]!,
-		callable: "acme_staging.orders_get",
-		name: "get_order",
-		bind: { orderId: "$context.params.orderId" },
-	};
-	const boundWrite = {
-		...boundRead,
-		callable: "acme_staging.orders_update",
-		name: "update_order",
-		bind: { orderId: "$context.entity.id" },
-		annotations: { readOnlyHint: false as const },
-		action: {
-			prepareCallable: "acme_staging.orders_preview_update",
-			convergeCallable: "acme_staging.orders_get_after_update",
-			confirmationTitle: "Update this order?",
-			confirmationLabel: "Update order",
-			prepareFields: ["orderId"],
-			convergeFields: ["orderId"],
-		},
-	};
-	const routed = {
-		version: 1 as const,
-		routes: [
-			{ id: "orders", match: { pathname: "/orders" }, tools: [boundRead] },
-			{
-				id: "order_detail",
-				match: { pathname: "/orders/:orderId", routeKey: "order-detail" },
-				tools: [boundRead, boundWrite],
-			},
-		],
-	};
-	const assertion = {
-		routeId: "order_detail",
-		pathname: "/orders/42",
-		routeKey: "order-detail",
-		params: { orderId: "42" },
-		entity: { type: "order", id: "42" },
-	};
-
-	it("signs one route and target for bound reads and confirmed actions", () => {
-		const result = resolveProviderRouteAssertion(routed, assertion);
-		expect(result?.profile.routes.map((route) => route.id)).toEqual([
-			"order_detail",
-		]);
-		expect(result?.signedRoute.bindings).toEqual({
-			"acme_staging.orders_get": { orderId: "42" },
-			"acme_staging.orders_update": { orderId: "42" },
-			"acme_staging.orders_preview_update": { orderId: "42" },
-			"acme_staging.orders_get_after_update": { orderId: "42" },
-		});
-	});
-
-	it.each([
-		{ ...assertion, routeId: "orders" },
-		{ ...assertion, pathname: "/orders/43", entity: undefined },
-		{ ...assertion, routeKey: "another" },
-		{ ...assertion, params: { orderId: "43" } },
-		{ ...assertion, pathname: "//orders/42" },
-		{ ...assertion, pathname: "/orders/42?orderId=43" },
-	])("denies mismatched route or missing target %#", (attempt) => {
-		expect(resolveProviderRouteAssertion(routed, attempt)).toBeNull();
-	});
-
-	it("denies a confirmed action projection that drops its signed target", () => {
-		const unsafe = {
-			...routed,
-			routes: [
-				{
-					...routed.routes[1]!,
-					tools: [
-						boundRead,
-						{
-							...boundWrite,
-							action: { ...boundWrite.action, prepareFields: [] },
-						},
-					],
-				},
-			],
-		};
-		expect(resolveProviderRouteAssertion(unsafe, assertion)).toBeNull();
-	});
-});
-
 const installation = {
 	id: INSTALLATION,
 	providerOrganizationId: PROVIDER_ORG,
@@ -230,7 +144,10 @@ function context(scopes = ["embedded:session"]): BaseContext {
 		},
 		authType: "apikey",
 		db: {} as BaseContext["db"],
-		env: { ENVIRONMENT: "test" } as unknown as CloudflareEnv,
+		env: {
+			ENVIRONMENT: "test",
+			TEDI_R2_BUCKET: { put: async () => null },
+		} as unknown as CloudflareEnv,
 		headers: new Headers(),
 		organizationId: PROVIDER_ORG,
 		rateLimiter: {} as RateLimit,
@@ -346,6 +263,7 @@ describe("provider embedded session exchange", () => {
 		await expect(
 			client().createEmbeddedProviderSession(input()),
 		).resolves.toMatchObject({
+			analyticsEnabled: false,
 			installationId: INSTALLATION,
 			workspaceId: WORKSPACE,
 		});
@@ -388,6 +306,36 @@ describe("provider embedded session exchange", () => {
 			sessions.createEmbeddedProviderSession(input("8042")),
 		).rejects.toThrow(/No active embedded Tedi installation/);
 		expect(mocks.issue).not.toHaveBeenCalled();
+	});
+
+	it("gives a host without a route assertion the admitted tools and the provider's analytics opt-in", async () => {
+		mocks.getOrganization.mockResolvedValue({
+			id: PROVIDER_ORG,
+			metadata: {
+				tediWidget: { webMcpProfile: portableProfile, analyticsEnabled: true },
+			},
+		});
+		mocks.portableAdmissions.mockResolvedValue([
+			{ toolId: "orders_list", writeCapability: "read" },
+		]);
+		await expect(
+			client().createEmbeddedProviderSession(input()),
+		).resolves.toMatchObject({ analyticsEnabled: true });
+		expectIssuedWith({
+			webMcpProfile: portableProfile,
+			portableRoute: undefined,
+		});
+	});
+
+	it("still creates a session when a published profile names unavailable tools", async () => {
+		withProvenance({
+			portableWebMcp: { revision: 5, profile: portableProfile },
+		});
+		await expect(
+			client().createEmbeddedProviderSession(input()),
+		).resolves.toMatchObject({ installationId: INSTALLATION });
+		expect(mocks.issue).toHaveBeenCalledTimes(1);
+		expect(mocks.issue.mock.lastCall?.[2].webMcpProfile).toBeUndefined();
 	});
 
 	it("passes only the authenticated provider's asserted route to session signing", async () => {
@@ -474,6 +422,38 @@ describe("provider embedded session exchange", () => {
 			"acme_staging.orders_list (not mounted on the installation gateway)",
 		);
 		expect(mocks.publishPortableProfile).not.toHaveBeenCalled();
+	});
+
+	it("publishes an admitted profile and converges the installation gateway", async () => {
+		mocks.portableAdmissions.mockResolvedValue([
+			{ toolId: "orders_list", writeCapability: "read" },
+		]);
+		mocks.publishPortableProfile.mockResolvedValue({
+			installationId: INSTALLATION,
+			revision: 1,
+			profile: portableProfile,
+		});
+		await expect(
+			client(["apps:write"]).publishPortableWebMcpProfile({
+				installationId: INSTALLATION,
+				expectedRevision: 0,
+				profile: portableProfile,
+				changeSummary: "Initial routes",
+			}),
+		).resolves.toMatchObject({ revision: 1 });
+		expect(mocks.publishPortableProfile).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				providerOrganizationId: PROVIDER_ORG,
+				installationId: INSTALLATION,
+				expectedRevision: 0,
+				profile: portableProfile,
+			}),
+		);
+		expect(mocks.ensureGateway).toHaveBeenCalledWith(
+			expect.anything(),
+			installation,
+		);
 	});
 
 	it("lists only admitted read-only catalog tools", async () => {
