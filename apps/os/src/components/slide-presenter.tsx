@@ -109,7 +109,11 @@ export function SlidePresenter({
 			handleKeyRef.current(event);
 		};
 		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
+		return () => {
+			window.removeEventListener("keydown", onKey);
+			if (document.fullscreenElement)
+				void document.exitFullscreen?.().catch(() => {});
+		};
 	}, []);
 	if (!slide) return null;
 	return (
@@ -144,7 +148,11 @@ export function SlidePresenter({
 					<Button
 						size="sm"
 						variant="secondary"
-						onClick={() => document.documentElement.requestFullscreen?.()}
+						onClick={() => {
+							void document.documentElement
+								.requestFullscreen?.()
+								.catch(() => {});
+						}}
 					>
 						<ArrowsOut size={14} /> Full screen
 					</Button>
