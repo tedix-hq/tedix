@@ -159,8 +159,8 @@ export const appAdaptersContract = oc
 			.input(
 				z.object({
 					appId: z.uuid(),
-					limit: z.coerce.number().default(50),
-					offset: z.coerce.number().default(0),
+					limit: z.coerce.number().int().min(1).max(100).default(50),
+					offset: z.coerce.number().int().min(0).default(0),
 				}),
 			)
 			.output(

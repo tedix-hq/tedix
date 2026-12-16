@@ -86,7 +86,7 @@ export const listAppAdapters = readAppAdaptersOs.list
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const { db } = context;
-		const { appId, limit = 20, offset = 0 } = input;
+		const { appId, limit, offset } = input;
 
 		const orgId = context.organizationId;
 		await requireAppForOrg(db, orgId, appId);
