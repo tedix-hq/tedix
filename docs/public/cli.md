@@ -33,8 +33,9 @@ binary includes Bun and its runtime dependencies. You do not need access to the
 Tedix source repository or a local Bun installation for gateway operations.
 To run the product locally, clone the repository and run `bun run-local`; see
 [Getting started](./getting-started.md). The optional `tedix setup` and
-`tedix dev` commands wrap that launcher and need Bun and Node.js 22+ for
-Wrangler. Inside a checkout, `tedix setup` uses it. Elsewhere it clones the
+`tedix dev` commands wrap that launcher and need Bun and Node.js 22.23.4+,
+24.22+, or 26.12+ within those majors on `PATH` (real Node, not a Bun shim).
+Inside a checkout, `tedix setup` uses it. Elsewhere it clones the
 `cli-v<version>` source release that matches your CLI, so it works only for a
 CLI version with a published source release. `tedix setup --yes` selects
 offline mode; `tedix dev` resumes the saved installation from anywhere. Local
