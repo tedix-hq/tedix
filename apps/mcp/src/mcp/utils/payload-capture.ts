@@ -288,7 +288,9 @@ export function capturePayloadRecord(
 					"Content-Type": "application/json",
 				},
 				body: JSON.stringify([record]),
-			}).then((response) => {
+				signal: AbortSignal.timeout(5_000),
+			}).then(async (response) => {
+				await response.body?.cancel();
 				if (!response.ok) throw new Error("Payload capture unavailable");
 			}),
 		ctx?.waitUntil?.bind(ctx),
