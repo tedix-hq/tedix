@@ -23,6 +23,7 @@ import {
 	type ApiKeyDraft,
 } from "@/components/api-keys-webmcp-tools";
 import {
+	API_KEY_ENVIRONMENT_LABELS,
 	type ApiKeyFilter,
 	CREATE_API_KEY_STEP_UP_INTENT,
 	type CreateKeyDraft,
@@ -112,8 +113,8 @@ const STATUS_FILTER_ITEMS = [
 ];
 const ENVIRONMENT_FILTER_ITEMS = [
 	{ value: "", label: "All environments" },
-	{ value: "test", label: "Test" },
-	{ value: "live", label: "Live" },
+	{ value: "test", label: API_KEY_ENVIRONMENT_LABELS.test },
+	{ value: "live", label: API_KEY_ENVIRONMENT_LABELS.live },
 ];
 
 export function AdminApiKeysPage({

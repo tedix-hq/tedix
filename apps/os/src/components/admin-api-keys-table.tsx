@@ -23,6 +23,7 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Text } from "@/components/kumo/text";
 import {
+	API_KEY_ENVIRONMENT_LABELS,
 	apiKeyStatusVariant,
 	type KeyAction,
 	keyTimestampLabel,
@@ -112,7 +113,7 @@ function ApiKeyPreviewCell({ apiKey }: { apiKey: ApiKey }) {
 function ApiKeyEnvironmentCell({ apiKey }: { apiKey: ApiKey }) {
 	return (
 		<Badge variant={apiKey.environment === "live" ? "primary" : "secondary"}>
-			{apiKey.environment ?? "test"}
+			{API_KEY_ENVIRONMENT_LABELS[apiKey.environment ?? "test"]}
 		</Badge>
 	);
 }

@@ -19,6 +19,7 @@ import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
 import type { ApiKeyDraft } from "@/components/api-keys-webmcp-tools";
 import {
+	API_KEY_ENVIRONMENT_LABELS,
 	apiKeyExpirationDateLabel,
 	apiKeyExpirationDateToIso,
 	CREATE_API_KEY_STEP_UP_INTENT,
@@ -161,7 +162,9 @@ export function CreateKeyDialog({
 						<Surface className="grid min-w-0 gap-3 p-4">
 							<Text weight="medium">Review token summary</Text>
 							<Text>Name: {values.name}</Text>
-							<Text>Environment: {values.environment}</Text>
+							<Text>
+								Environment: {API_KEY_ENVIRONMENT_LABELS[values.environment]}
+							</Text>
 							<Text>
 								Permissions:{" "}
 								{values.scopes
@@ -200,8 +203,12 @@ export function CreateKeyDialog({
 								<FormField form={form} name="environment" label="Environment">
 									{(field, meta) => (
 										<FormSelect field={field} {...meta}>
-											<SelectItem value="test">Test</SelectItem>
-											<SelectItem value="live">Live</SelectItem>
+											<SelectItem value="test">
+												{API_KEY_ENVIRONMENT_LABELS.test}
+											</SelectItem>
+											<SelectItem value="live">
+												{API_KEY_ENVIRONMENT_LABELS.live}
+											</SelectItem>
 										</FormSelect>
 									)}
 								</FormField>

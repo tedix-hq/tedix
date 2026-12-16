@@ -157,6 +157,11 @@ export function expiringKeysSummary(
 	return `${parts.join("; ")}.`;
 }
 
+export const API_KEY_ENVIRONMENT_LABELS = {
+	test: "Test",
+	live: "Live",
+} as const satisfies Record<"test" | "live", string>;
+
 export type ApiKeyFilter = {
 	status?: "active" | "revoked" | "expired";
 	environment?: "test" | "live";

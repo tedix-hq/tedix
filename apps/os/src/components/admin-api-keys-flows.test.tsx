@@ -180,6 +180,8 @@ describe("API key creation", () => {
 			name.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await page.click(page.button("Continue to summary"));
+		expect(dialog.textContent).toContain("Environment: Test");
+		expect(dialog.textContent).not.toContain("Environment: test");
 		await page.click(page.button("Create token"));
 
 		const created = h.calls.find(
