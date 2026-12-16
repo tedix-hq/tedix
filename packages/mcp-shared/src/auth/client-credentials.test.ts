@@ -33,4 +33,23 @@ describe("exchangeClientCredentials", () => {
 		});
 		expect(fetchFn).not.toHaveBeenCalled();
 	});
+
+	it("returns ok: false when the token endpoint never responds", async () => {
+		let signal: AbortSignal | undefined;
+		const fetchFn = vi.fn((_url: string, init?: RequestInit) => {
+			signal = init?.signal ?? undefined;
+			return new Promise<Response>(() => {});
+		});
+
+		const started = Date.now();
+		const result = await exchangeClientCredentials(
+			CRED,
+			"https://auth.example.com/token",
+			{ fetchFn, timeoutMs: 50 },
+		);
+
+		expect(result).toEqual({ ok: false, error: "Token exchange timed out" });
+		expect(Date.now() - started).toBeLessThan(1000);
+		expect(signal?.aborted).toBe(true);
+	});
 });

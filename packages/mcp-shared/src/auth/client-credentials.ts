@@ -33,7 +33,12 @@ export interface ExchangeClientCredentialsOptions {
 	fetchFn?: (url: string, init?: RequestInit) => Promise<Response>;
 	/** SSRF options for the token URL (e.g. `{ allowHttp: true }` in dev). */
 	ssrf?: ValidateUrlOptions;
+	/** Abort the token request after this many milliseconds. Default 10000. */
+	timeoutMs?: number;
 }
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+const TIMEOUT_ERROR = "Token exchange timed out";
 
 function basicCredential(credential: ClientCredential): string {
 	return typeof credential === "string"
@@ -61,17 +66,29 @@ export async function exchangeClientCredentials(
 		options.fetchFn ??
 		((url: string, init?: RequestInit) => globalThis.fetch(url, init));
 	const grantType = options.grantType ?? "client_credentials";
+	const signal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+	// Also race the abort so a fetchFn that ignores the signal cannot hang us.
+	const aborted = new Promise<never>((_, reject) => {
+		signal.addEventListener("abort", () => reject(signal.reason), {
+			once: true,
+		});
+	});
+	aborted.catch(() => {});
 
 	try {
-		const resp = await fetchFn(tokenUrl, {
-			method: "POST",
-			headers: {
-				Authorization: `Basic ${btoa(basicCredential(credential))}`,
-				"Content-Type": "application/x-www-form-urlencoded",
-			},
-			body: `grant_type=${encodeURIComponent(grantType)}`,
-			redirect: "manual",
-		});
+		const resp = await Promise.race([
+			fetchFn(tokenUrl, {
+				method: "POST",
+				headers: {
+					Authorization: `Basic ${btoa(basicCredential(credential))}`,
+					"Content-Type": "application/x-www-form-urlencoded",
+				},
+				body: `grant_type=${encodeURIComponent(grantType)}`,
+				redirect: "manual",
+				signal,
+			}),
+			aborted,
+		]);
 
 		if (!resp.ok) {
 			const body = await resp.text().catch(() => "");
@@ -104,6 +121,9 @@ export async function exchangeClientCredentials(
 			},
 		};
 	} catch (err) {
+		if (signal.aborted) {
+			return { ok: false, error: TIMEOUT_ERROR };
+		}
 		return {
 			ok: false,
 			error: `Token exchange error: ${err instanceof Error ? err.message : String(err)}`,
