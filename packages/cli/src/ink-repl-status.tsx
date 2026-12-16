@@ -6,7 +6,7 @@
 
 import { Box, type DOMElement, Text } from "ink";
 import type { RefObject } from "react";
-import { formatDuration } from "./format";
+import { formatDuration } from "./format-colors";
 import { InkLivePanel } from "./ink-live-panel";
 import { type ActivityDisplayMode, FRAMES, type RunState } from "./live-panel";
 import { MESSAGE_QUEUE_LIMIT } from "./message-queue";

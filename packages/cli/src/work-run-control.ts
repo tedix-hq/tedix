@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { dim, errorText, green } from "./format";
+import { dim, green } from "./format-colors";
+import { errorText } from "./format-trace-inspect";
 import { isRateLimitError, rateLimitRetryAfterMs } from "./home-rate-limit";
 import { transientReadFailure } from "./read-retry";
 import { provisionAttemptWorktree } from "./worktree-adapter";

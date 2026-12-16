@@ -2,7 +2,7 @@ import {
 	DataResidencyPolicySchema,
 	ResidencyProviderSchema,
 } from "@tedix/api-contract/schemas/data-residency";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import {
 	type GatewayProjectionClient,
 	readGatewayProjection,

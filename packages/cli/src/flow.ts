@@ -49,15 +49,8 @@ import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { readFileSync } from "node:fs";
 import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-manifest";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
-import {
-	cyan,
-	dim,
-	errorText,
-	formatDuration,
-	green,
-	red,
-	yellow,
-} from "./format";
+import { cyan, dim, formatDuration, green, red, yellow } from "./format-colors";
+import { errorText } from "./format-trace-inspect";
 import { innerToolError, toolErrorEnvelope } from "./gateway-projection";
 import type { ColorMode } from "./terminal";
 import type { TedixHomeClient } from "./home-client";

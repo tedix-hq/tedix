@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/contracts/capabilities";
 import type * as z from "zod";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";
 import { stripControlChars } from "./terminal";
 import type { NativeToolContext } from "./work";

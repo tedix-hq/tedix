@@ -12,7 +12,7 @@ import {
 	setCurrentWorkspace,
 } from "./credential-store";
 import { logoutMessage, logoutWorkspace } from "./oauth-revoke";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { TedixHomeClient } from "./home-client";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import {

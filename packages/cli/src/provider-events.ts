@@ -3,7 +3,7 @@ import * as z from "zod";
 import { ProviderEventStatusSchema } from "@tedix/api-contract/schemas/provider-events";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { eventWebhookUsage } from "./events";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";
 import { callConfiguredNativeTool } from "./work-native";
 import type { NativeToolContext } from "./work";

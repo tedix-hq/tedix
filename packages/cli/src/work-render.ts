@@ -3,7 +3,7 @@ import {
 	WorkAttemptCliRouteSchema,
 } from "@tedix/api-contract/schemas/work-cli-projections";
 import { ListWorkItemRelationsResultSchema } from "@tedix/api-contract/schemas/work-item-graph";
-import { cyan, dim, green, red, yellow } from "./format";
+import { cyan, dim, green, red, yellow } from "./format-colors";
 import { type ColorMode, stripControlChars } from "./terminal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkActivityEvent } from "@tedix/api-contract/schemas/work-activity";

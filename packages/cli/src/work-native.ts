@@ -36,7 +36,7 @@ import {
 } from "@tedix/api-contract/schemas/mcp-native-transport";
 import * as z from "zod";
 import { normalizeCodeResult } from "./code-result";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { workErrorReason } from "./work-error";
 import {
 	boundedWorkWrite,

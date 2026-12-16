@@ -9,7 +9,8 @@ import {
 	type FlowContext,
 	runFlowCommand,
 } from "./flow";
-import { cyan, dim, errorText, green, red } from "./format";
+import { cyan, dim, green, red } from "./format-colors";
+import { errorText } from "./format-trace-inspect";
 import {
 	readGatewayProjection,
 	rowsFrom,

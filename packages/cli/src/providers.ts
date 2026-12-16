@@ -9,7 +9,7 @@ import {
 	orderedProviders,
 } from "@tedix/api-contract/utils/runner-providers";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { parseRunnerPolicyResult } from "./runner-policy-client";
 import { parseServerResponse } from "./server-response";
 import { stripControlChars } from "./terminal";

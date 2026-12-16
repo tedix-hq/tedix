@@ -18,12 +18,10 @@ import {
 import { createAnswerStream } from "./answer-stream";
 import type { CommandContext, HomeOps } from "./commands";
 import { streamHomeRunEvents } from "./events";
-import {
-	errorText,
-	type InspectBundle,
-	resolveColorMode,
-	summaryAnswerText,
-} from "./format";
+import { summaryAnswerText } from "./format";
+import { resolveColorMode } from "./format-colors";
+import { type InspectBundle } from "./format-payloads";
+import { errorText } from "./format-trace-inspect";
 import { renderMarkdown } from "./markdown";
 import {
 	type HomeRunSummary,

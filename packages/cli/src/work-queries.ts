@@ -10,7 +10,7 @@ import {
 import { WorkItemRiskLevelSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { WorkListReadinessCountsSchema } from "@tedix/api-contract/schemas/work-readiness";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { dim, green } from "./format";
+import { dim, green } from "./format-colors";
 import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";
 import { workTaskContract } from "./work-checkpoint";

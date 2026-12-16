@@ -7,7 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/organization";
 import { OrganizationPermissionSchema } from "@tedix/api-contract/schemas/user-settings";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";
 import { stripControlChars } from "./terminal";
 import { callConfiguredNativeTool } from "./work-native";

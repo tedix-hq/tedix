@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import {
 	type GatewayProjectionClient,
 	readGatewayProjection,

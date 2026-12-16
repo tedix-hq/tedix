@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { cyan, dim, green } from "./format";
+import { cyan, dim, green } from "./format-colors";
 import type { WorkContext } from "./work";
 import { boardCall } from "./work-native";
 import { resolveWorkItemId } from "./work-list-queries";

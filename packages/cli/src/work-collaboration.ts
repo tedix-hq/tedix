@@ -1,5 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { green } from "./format";
+import { green } from "./format-colors";
 import {
 	WORK_EXIT_FAIL,
 	type BoardError,

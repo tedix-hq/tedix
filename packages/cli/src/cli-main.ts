@@ -14,7 +14,7 @@ import { findTopLevelCommand } from "./command-registry";
 import { readWorkspaceCredentials } from "./credential-store";
 import { parseMcpCallRequest } from "./mcp-call";
 import { runPoppyCommand } from "./poppy";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
 import { resetTerminalModes } from "./interrupt";

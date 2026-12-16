@@ -6,7 +6,7 @@ import {
 	type RoleTemplate,
 } from "@tedix/api-contract/contracts/role-templates";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";
 import { callConfiguredNativeTool } from "./work-native";
 import type { NativeToolContext } from "./work";

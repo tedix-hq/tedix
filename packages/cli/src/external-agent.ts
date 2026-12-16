@@ -24,7 +24,7 @@ import {
 	removeExternalAgentSession,
 	writeExternalAgentProfile,
 } from "./external-agent-profile-slots";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import { resolveCliTarget } from "./organization-target";
 import {

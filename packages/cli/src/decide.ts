@@ -8,7 +8,7 @@ import {
 } from "@tedix/api-contract/schemas/agent-decisions";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import type { NativeToolContext } from "./work";
 import { resolveAgentSession } from "./work-identity";
 import { boardErrorFromValue } from "./work-native";

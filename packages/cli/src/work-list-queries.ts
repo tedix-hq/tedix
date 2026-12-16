@@ -4,7 +4,7 @@ import {
 	WorkItemKindSchema,
 } from "@tedix/api-contract/schemas/work-item-fields";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { dim } from "./format";
+import { dim } from "./format-colors";
 import type { WorkContext } from "./work";
 import { parseWorkDate } from "./work-date";
 import {

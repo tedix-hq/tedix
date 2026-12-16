@@ -7,7 +7,7 @@ import {
 	AUDIT_EXPORT_TRUNCATED_MARKER,
 } from "@tedix/api-contract/schemas/audit";
 import { sheetCsvText } from "@tedix/api-contract/utils/sheet-csv";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import {
 	readGatewayProjection,
 	type GatewayProjectionClient,

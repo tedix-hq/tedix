@@ -14,7 +14,7 @@ import { runDecideCommand } from "./decide";
 import { findCommand, reportSendResult } from "./commands";
 import { runFlowCommand } from "./flow";
 import { type parseMcpCallRequest, runMcpCall } from "./mcp-call";
-import { resolveColorMode } from "./format";
+import { resolveColorMode } from "./format-colors";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import type { TedixHomeClient } from "./home-client";
 import { runSkillCommand } from "./skill";

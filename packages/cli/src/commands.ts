@@ -2,19 +2,16 @@ import type { TerminalOutput } from "./format";
 import { normalizeCodeResult } from "./code-result";
 import { streamHomeRunEvents } from "./events";
 import type { ColorMode } from "./terminal";
+import { dim, green, yellow } from "./format-colors";
+import { emitEventNdjson, renderEventPretty } from "./format-events";
 import {
-	dim,
-	emitEventNdjson,
-	green,
 	type InspectBundle,
 	type InspectViewOptions,
-	printInspectBundle,
 	printReadPayload,
 	formatSummary,
 	printUnknownPayload,
-	renderEventPretty,
-	yellow,
-} from "./format";
+} from "./format-payloads";
+import { printInspectBundle } from "./format-trace-inspect";
 import type { HomeRunSummary } from "./home-payload";
 import type { TedixHomeClient } from "./home-client";
 import {

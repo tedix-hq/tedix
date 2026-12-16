@@ -1,6 +1,6 @@
 import { StatusSpinner } from "./activity";
 import { type CommandContext, formatSendResult } from "./commands";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import type { TedixHomeClient } from "./home-client";
 import {
 	type HomeRunSummary,

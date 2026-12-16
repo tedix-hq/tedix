@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { createLeaseRenewer, isAttemptConflict } from "./lease-renewer";
 import { cachedAttemptId, withSession, workAttemptKey } from "./work-identity";
 import { workStart } from "./work-run-control";

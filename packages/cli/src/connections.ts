@@ -5,7 +5,7 @@ import {
 	STALE_ACCOUNT_DAYS,
 } from "@tedix/api-contract/schemas/connection-account-access";
 import * as z from "zod";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import {
 	callGatewayTool,
 	readGatewayProjection,

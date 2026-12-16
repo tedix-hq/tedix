@@ -2,7 +2,7 @@ import { PromoteHarnessVersionOutputSchema } from "@tedix/api-contract/contracts
 import { HarnessVersionSchema } from "@tedix/api-contract/schemas/harness-version";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { z } from "zod";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import {
 	callGatewayTool,
 	readGatewayProjection,

@@ -1,5 +1,5 @@
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import type { TedixHomeClient } from "./home-client";
 
 export type GatewayProjectionClient = Pick<TedixHomeClient, "runCode">;

@@ -15,7 +15,7 @@ import {
 } from "@tedix/api-contract/schemas/work-interactions";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";
 import { callConfiguredNativeTool } from "./work-native";
 import { expiresToIso } from "./work-queries";

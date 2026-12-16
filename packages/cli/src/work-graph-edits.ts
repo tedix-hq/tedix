@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/work-item-record";
 import { WorkItemRiskLevelSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { readFileSync } from "node:fs";
-import { green } from "./format";
+import { green } from "./format-colors";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { parseWorkDate } from "./work-date";
 import {

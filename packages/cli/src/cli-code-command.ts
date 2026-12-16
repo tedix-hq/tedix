@@ -52,7 +52,7 @@ async function runDirectCode(
 	} catch (error) {
 		const [{ codeDiscoveryErrorMessage }, { errorText }] = await Promise.all([
 			import("./code-result"),
-			import("./format"),
+			import("./format-trace-inspect"),
 		]);
 		throw new Error(codeDiscoveryErrorMessage(errorText(error), target), {
 			cause: error,

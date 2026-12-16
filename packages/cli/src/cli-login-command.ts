@@ -16,7 +16,7 @@ import {
 	type WorkspaceCredential,
 	writeWorkspaceCredentials,
 } from "./credential-store";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { DEFAULT_TEDIX_MCP_URL, TedixHomeClient } from "./home-client";
 import {
 	beginSdkOAuthLogin,

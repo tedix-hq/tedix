@@ -1,4 +1,4 @@
-import { green, yellow } from "./format";
+import { green, yellow } from "./format-colors";
 import { postComment } from "./work-collaboration";
 import { oauthHarnessGuard, resolveAgentSession } from "./work-identity";
 import { resolveWorkItemId } from "./work-list-queries";

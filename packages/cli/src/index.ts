@@ -187,7 +187,7 @@ if (import.meta.main) {
 	// Parsing can fail before options exist; literal arguments cannot choose output.
 	const argv = process.argv.slice(2);
 	main().catch(async (error) => {
-		const { errorText } = await import("./format");
+		const { errorText } = await import("./format-trace-inspect");
 		const rawMessage = errorText(error);
 		const message = rawMessage.includes('"organization_target_invalid"')
 			? (await import("./organization-target")).cliTargetError(

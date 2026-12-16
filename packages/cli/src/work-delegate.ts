@@ -4,7 +4,7 @@ import {
 	forgetDelegations,
 	recordDelegation,
 } from "./delegation-ledger";
-import { green } from "./format";
+import { green } from "./format-colors";
 import { workTaskContract } from "./work-checkpoint";
 import { postComment } from "./work-collaboration";
 import {

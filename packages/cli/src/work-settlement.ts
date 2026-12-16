@@ -2,7 +2,8 @@ import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-at
 import { WorkItemPrioritySchema } from "@tedix/api-contract/schemas/work-item-record";
 import { WorkItemReviewPolicySchema } from "@tedix/api-contract/schemas/work-item-verification";
 import { resolveCommitFlag } from "./local-context";
-import { errorText, green } from "./format";
+import { green } from "./format-colors";
+import { errorText } from "./format-trace-inspect";
 import { isAttemptConflict } from "./lease-renewer";
 import { SETTLE_SEND_BUDGET_MS } from "./shared";
 import { cleanupAttemptWorktrees } from "./worktree-adapter";

@@ -1,6 +1,6 @@
 import { StatusSpinner } from "./activity";
 import { parseHomeMessagesPayload } from "./conversation-poller";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { askHomeOnce } from "./home-submission";
 import {
 	type InkReplState,

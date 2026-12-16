@@ -1,5 +1,6 @@
 import { FLOW_EXIT_FAIL } from "./flow";
-import { cyan, dim, errorText } from "./format";
+import { cyan, dim } from "./format-colors";
+import { errorText } from "./format-trace-inspect";
 import {
 	readGatewayProjection,
 	rowsFrom,

@@ -24,7 +24,7 @@ import {
 	resolveCodeResult,
 	truncationErrorMessage,
 } from "./code-result";
-import { printUnknownPayload } from "./format";
+import { printUnknownPayload } from "./format-payloads";
 import type { TedixHomeClient } from "./home-client";
 import {
 	type AuthResolution,

@@ -1,5 +1,5 @@
 import { runStatusWatch } from "./status-watch";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import type { TedixHomeClient } from "./home-client";
 import { type CliOptions } from "./shared";

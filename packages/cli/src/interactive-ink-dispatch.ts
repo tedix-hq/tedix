@@ -7,7 +7,7 @@ import {
 	listWorkspaces,
 	setCurrentWorkspace,
 } from "./credential-store";
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import {
 	type HomeRunSummary,
 	isPendingHomeApproval,

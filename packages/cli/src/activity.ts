@@ -1,13 +1,13 @@
+import { routeKind } from "./format";
 import {
 	cyan,
 	dim,
 	formatDuration,
 	green,
 	red,
-	routeKind,
 	statusColor,
 	yellow,
-} from "./format";
+} from "./format-colors";
 import type { HomeRunEvent, HomeRunSummary } from "./home-payload";
 import { stringValue } from "./home-payload";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

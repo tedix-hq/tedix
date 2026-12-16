@@ -12,7 +12,8 @@ import {
 	ConversationPoller,
 	parseHomeMessagesPayload,
 } from "./conversation-poller";
-import { type TerminalOutput, errorText } from "./format";
+import type { TerminalOutput } from "./format";
+import { errorText } from "./format-trace-inspect";
 import { InFlightRegistry } from "./inflight";
 import { InkReplBridge } from "./ink-bridge";
 import { dispatchInkLine } from "./interactive-ink-dispatch";

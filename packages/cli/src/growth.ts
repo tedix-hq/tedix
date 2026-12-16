@@ -1,4 +1,4 @@
-import { errorText } from "./format";
+import { errorText } from "./format-trace-inspect";
 import {
 	readGatewayProjection,
 	type GatewayProjectionClient,

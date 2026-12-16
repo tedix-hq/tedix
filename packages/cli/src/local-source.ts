@@ -57,16 +57,14 @@ export function readLocalInstallation(
 		)
 			throw new Error("invalid registration");
 		const args = value.runnerArgs;
-		if (
-			!(
-				args.length === 0 ||
-				((args.length === 2 ||
-					(args.length === 3 &&
-						/^--ai-gateway=[a-z0-9][a-z0-9-]{0,63}$/.test(args[2]!))) &&
-					args[0] === "--inference=workers-ai" &&
-					/^--workers-ai-account=[a-f\d]{32}$/i.test(args[1]!))
-			)
-		)
+		if (!(
+			args.length === 0 ||
+			((args.length === 2 ||
+				(args.length === 3 &&
+					/^--ai-gateway=[a-z0-9][a-z0-9-]{0,63}$/.test(args[2]!))) &&
+				args[0] === "--inference=workers-ai" &&
+				/^--workers-ai-account=[a-f\d]{32}$/i.test(args[1]!))
+		))
 			throw new Error("invalid mode");
 		if (findSourceRoot(value.root) !== value.root)
 			throw new Error("source directory is missing");

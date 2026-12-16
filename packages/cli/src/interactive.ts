@@ -23,7 +23,9 @@ import {
 	composeMultiline,
 	expandFileMentions,
 } from "./composer";
-import { dim, errorText, printUnknownPayload } from "./format";
+import { dim } from "./format-colors";
+import { printUnknownPayload } from "./format-payloads";
+import { errorText } from "./format-trace-inspect";
 import type { ColorMode } from "./terminal";
 import { DEFAULT_TEDIX_MCP_URL, type TedixHomeClient } from "./home-client";
 import {
