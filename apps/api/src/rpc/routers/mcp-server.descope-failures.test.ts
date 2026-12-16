@@ -35,7 +35,11 @@ vi.mock("../../lib/provider-facts-cache", () => ({
 	updateMcpServerRegistration: mocks.updateMcpServerRegistration,
 }));
 
-import { mcpServerContractRouter } from "./mcp-server";
+import {
+	adoptResourceProcedure,
+	registerProcedure,
+	syncScopesProcedure,
+} from "./mcp-server-procedures";
 
 const ORG_ID = "org-1";
 const APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
@@ -56,7 +60,14 @@ function makeClient(env: Record<string, unknown> = {}) {
 		apiKey: { id: "key-1", scopes: ["apps:write", "platform:admin"] },
 		waitUntil: () => {},
 	} as unknown as BaseContext;
-	return createRouterClient(mcpServerContractRouter, { context });
+	return createRouterClient(
+		{
+			adoptResource: adoptResourceProcedure,
+			register: registerProcedure,
+			syncScopes: syncScopesProcedure,
+		},
+		{ context },
+	);
 }
 
 function stubApp(mcpConfig?: Record<string, unknown>) {

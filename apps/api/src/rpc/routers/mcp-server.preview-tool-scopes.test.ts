@@ -58,7 +58,7 @@ vi.mock("@tedix/db/queries/tools", async (importOriginal) => {
 	};
 });
 
-import { mcpServerContractRouter } from "./mcp-server";
+import { previewToolScopesProcedure } from "./mcp-server-scopes";
 
 const ORG_ID = "org-1";
 const APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
@@ -139,7 +139,10 @@ function makeClient() {
 		waitUntil: () => {},
 	} as unknown as BaseContext;
 
-	return createRouterClient(mcpServerContractRouter, { context });
+	return createRouterClient(
+		{ previewToolScopes: previewToolScopesProcedure },
+		{ context },
+	);
 }
 
 function stubApp(metadata: unknown, tools: ToolOverrides[]) {
