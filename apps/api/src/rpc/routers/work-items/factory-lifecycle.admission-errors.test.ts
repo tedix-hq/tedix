@@ -135,11 +135,9 @@ vi.mock("./attempt-admission", async (importOriginal) => ({
 	previewWorkAttempt: mocks.preview,
 }));
 
-import {
-	grantLaneAttemptProcedure,
-	heartbeatAttemptProcedure,
-	startAttemptProcedure,
-} from "./work-item-attempts";
+import { heartbeatAttemptProcedure } from "./attempt-heartbeat-settle";
+import { startAttemptProcedure } from "./attempt-start";
+import { grantLaneAttemptProcedure } from "./work-item-attempts";
 import { replaceAdmissionSpecificationProcedure } from "./factory-lifecycle";
 import { appendAttemptStepsProcedure } from "./attempt-steps";
 import { submitEvidenceProcedure } from "./work-item-evidence";

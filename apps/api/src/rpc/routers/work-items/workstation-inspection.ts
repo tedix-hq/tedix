@@ -17,7 +17,7 @@ import {
 	withAuthorization,
 } from "../../orpc-authorization";
 import { createError, createErrorWithData, ErrorCodes } from "../../orpc";
-import { resolveAttemptIdentity } from "./work-item-attempts";
+import { resolveAttemptIdentity } from "./attempt-start";
 import {
 	assertWorkItemAccess,
 	authOs,

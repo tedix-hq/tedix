@@ -39,7 +39,7 @@ vi.mock("./attempt-admission", async (importOriginal) => ({
 	admitWorkAttempt: mocks.admit,
 }));
 
-import { startAttemptProcedure } from "./work-item-attempts";
+import { startAttemptProcedure } from "./attempt-start";
 
 const workItem = {
 	id: "11111111-1111-4111-8111-111111111111",

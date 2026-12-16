@@ -14,7 +14,7 @@ import {
 import { awsSessionCredentials } from "../../../services/provider-key-session";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
-import { resolveAttemptIdentity } from "./work-item-attempts";
+import { resolveAttemptIdentity } from "./attempt-start";
 import {
 	assertWorkItemAccess,
 	authOs,

@@ -34,7 +34,7 @@ import {
 	putBudgetEnvelopeProcedure,
 	putResourcePoolProcedure,
 } from "./work-resource-pools";
-import { settleAttemptProcedure } from "./work-item-attempts";
+import { settleAttemptProcedure } from "./attempt-heartbeat-settle";
 
 const { session } = vi.hoisted(() => ({ session: vi.fn() }));
 const native = vi.hoisted(() => ({

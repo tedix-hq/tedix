@@ -74,12 +74,16 @@ import { updateSpecificationProcedure } from "./work-items/work-item-update-spec
 import { getReadinessProcedure } from "./work-items/work-item-readiness";
 import {
 	heartbeatAttemptProcedure,
+	settleAttemptProcedure,
+} from "./work-items/attempt-heartbeat-settle";
+import {
 	pauseAttemptProcedure,
 	resumeAttemptProcedure,
+} from "./work-items/attempt-pause-resume";
+import { listAttemptsProcedure } from "./work-items/attempt-list";
+import { startAttemptProcedure } from "./work-items/attempt-start";
+import {
 	listAttemptCliProjectionProcedure,
-	listAttemptsProcedure,
-	settleAttemptProcedure,
-	startAttemptProcedure,
 	grantLaneAttemptProcedure,
 } from "./work-items/work-item-attempts";
 import {

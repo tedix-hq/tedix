@@ -1,0 +1,60 @@
+import {
+	canonicalSettlementMetadata,
+	createCommitResolver,
+	settlementCommitShas,
+} from "@tedix/db/queries/git-commit-aliases";
+import {
+	normalizeNativeStewardCloseoutInput,
+	assertNativeStewardCloseout,
+} from "./delegated-closeout";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
+import { presentedAttemptRuntimeState } from "@tedix/db/queries/work-items/attempt-pause";
+import {
+	assertWorkItemAccess,
+	resolveWorkItemId,
+	factoryOs,
+} from "./policy-helpers";
+
+export const listAttemptsProcedure = factoryOs.listAttempts.handler(
+	async ({ input, context }) => {
+		const request =
+			input.nativeStewardCloseout !== undefined
+				? normalizeNativeStewardCloseoutInput({
+						nativeStewardCloseout: input.nativeStewardCloseout,
+					})
+				: { id: input.id, nativeStewardCloseout: undefined };
+		if (request.nativeStewardCloseout)
+			await assertNativeStewardCloseout(context, {
+				id: request.id,
+				nativeStewardCloseout: request.nativeStewardCloseout,
+			});
+		const workItem = await assertWorkItemAccess(
+			context,
+			await resolveWorkItemId(context, request.id),
+		);
+		const cursor = "cursor" in input ? input.cursor : undefined;
+		const resolver = createCommitResolver(context.db);
+		return listWorkItemAttempts(context.db, {
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+			cursor: cursor ? { startedAt: cursor.at, id: cursor.id } : undefined,
+			limit: "limit" in input ? input.limit : 1,
+		}).then(async (page) => {
+			await resolver.resolveMany(
+				page.data.flatMap((row) => settlementCommitShas(row.metadata)),
+			);
+			return {
+				data: await Promise.all(
+					page.data.map(async (row) => ({
+						...row,
+						runtimeState: presentedAttemptRuntimeState(row.runtimeState),
+						metadata: await canonicalSettlementMetadata(resolver, row.metadata),
+					})),
+				),
+				nextCursor: page.nextCursor
+					? { at: page.nextCursor.startedAt, id: page.nextCursor.id }
+					: null,
+			};
+		});
+	},
+);
