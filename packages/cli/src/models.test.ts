@@ -45,7 +45,9 @@ test("models list warns when the pricing call fails and keeps the model rows", a
 	const output = await runModelsCommand(client, ["list"], { json: false });
 	expect(output).toContain("openai/a");
 	expect(output).toContain("—");
-	expect(output).toEndWith("Prices and context sizes could not be loaded.");
+	expect(output).toEndWith(
+		"Prices and context sizes from models.dev could not be loaded.",
+	);
 
 	const json = await runModelsCommand(client, ["list"], { json: true });
 	expect(JSON.parse(json)).toMatchObject({
@@ -123,6 +125,48 @@ test("chat model rows match the picker: hidden and plainly denied models are lef
 		unavailableReason: "Over $5 this month",
 		contextTokens: null,
 	});
+});
+
+test("chat model rows show Bedrock inference-profile prices and configured gateway context", () => {
+	const bedrockModelId = "anthropic.claude-sonnet-4-20250514-v1:0";
+	const bedrockRef = `aws-bedrock/us.${bedrockModelId}`;
+	const gatewayRef = "gateway/team/custom-model";
+	const rows = chatModelRows(
+		{
+			models: [
+				model(bedrockRef),
+				model(gatewayRef, {
+					modelId: "team/custom-model",
+					contextTokens: 64000,
+				}),
+			],
+			routing: { modelRef: bedrockRef },
+		} as never,
+		[
+			{
+				provider: "aws-bedrock",
+				modelId: bedrockModelId,
+				contextTokens: 200000,
+				inputUsdPerMillion: 3,
+				outputUsdPerMillion: 15,
+			} as never,
+		],
+	);
+
+	expect(rows).toMatchObject([
+		{
+			ref: bedrockRef,
+			contextTokens: 200000,
+			inputUsdPerMillion: 3,
+			outputUsdPerMillion: 15,
+		},
+		{
+			ref: gatewayRef,
+			contextTokens: 64000,
+			inputUsdPerMillion: null,
+			outputUsdPerMillion: null,
+		},
+	]);
 });
 
 test("the table says which filter emptied it and abbreviates context sizes", () => {

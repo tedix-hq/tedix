@@ -1,4 +1,7 @@
-import { formatContextTokens } from "@tedix/api-contract/utils/models-dev";
+import {
+	formatContextTokens,
+	indexModelsDev,
+} from "@tedix/api-contract/utils/models-dev";
 import type { ModelCatalogProjection } from "@tedix/api-contract/schemas/model-catalog-projection";
 import type { ModelsDevCatalog } from "@tedix/api-contract/schemas/models-dev";
 import { ModelProviderIdSchema } from "@tedix/api-contract/schemas/model-catalog";
@@ -18,8 +21,8 @@ export function modelsHelp(): string {
 		"        List the models the chat model picker offers, in the picker's order, with provider,",
 		"        context size, price in US dollars per million tokens, whether the model is the default,",
 		"        and whether it can run now (with the reason when it cannot).",
-		"        Context and price come from the models.dev snapshot and show — where Tedix has none.",
-		"        If prices and context sizes could not be loaded, --json returns",
+		"        Prices come from models.dev. Context uses the configured size if models.dev has none.",
+		"        Missing values show —. If the models.dev snapshot could not be loaded, --json returns",
 		"        { models: [...], pricingUnavailable: true } instead of the usual array.",
 	].join("\n");
 }
@@ -47,9 +50,7 @@ export function chatModelRows(
 	projection: ModelCatalogProjection,
 	pricing: ModelsDevCatalog["models"],
 ): ChatModelRow[] {
-	const priced = new Map(
-		pricing.map((model) => [`${model.provider}/${model.modelId}`, model]),
-	);
+	const priced = indexModelsDev(pricing);
 	const offered = projection.models.filter(
 		(model) =>
 			model.selectable &&
@@ -63,12 +64,12 @@ export function chatModelRows(
 		offered.find((model) => model.allowed)?.ref ??
 		null;
 	return offered.map((model: CatalogModel) => {
-		const price = priced.get(model.ref);
+		const price = priced.get(model.provider, model.modelId);
 		return {
 			ref: model.ref,
 			label: model.label,
 			provider: model.provider,
-			contextTokens: price?.contextTokens ?? null,
+			contextTokens: price?.contextTokens ?? model.contextTokens ?? null,
 			inputUsdPerMillion: price?.inputUsdPerMillion ?? null,
 			outputUsdPerMillion: price?.outputUsdPerMillion ?? null,
 			default: model.ref === defaultRef,
@@ -171,6 +172,6 @@ export async function runModelsCommand(
 	}
 	const tableOutput = renderRows(rows, options.provider);
 	return pricingUnavailable
-		? `${tableOutput}\nPrices and context sizes could not be loaded.`
+		? `${tableOutput}\nPrices and context sizes from models.dev could not be loaded.`
 		: tableOutput;
 }
