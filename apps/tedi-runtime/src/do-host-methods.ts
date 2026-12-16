@@ -1,5 +1,6 @@
 import { AgentTediDOTurnMethods } from "./do-host-turns";
 import { runtimeChannels } from "./runtime-channels";
+import { runtimeEmailChannel } from "./runtime-email-channel";
 import {
 	confirmLegacyOrphanScheduleRemoval,
 	durableObjectReference,
@@ -263,9 +264,12 @@ export abstract class AgentTediDOHostMethods extends AgentTediDOTurnMethods {
 	}
 
 	protected async completeEmailTurn(
-		input: Parameters<typeof runtimeChannels.completeEmailTurn>[0],
+		input: Parameters<typeof runtimeEmailChannel.completeEmailTurn>[0],
 	) {
-		return runtimeChannels.completeEmailTurn.call(this.channelsHost(), input);
+		return runtimeEmailChannel.completeEmailTurn.call(
+			this.channelsHost(),
+			input,
+		);
 	}
 
 	protected async streamChatTurn(

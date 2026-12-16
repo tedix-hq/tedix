@@ -2,7 +2,7 @@ import { AgentTediDOToolGroups } from "./do-tool-groups";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { recordMaintenanceScheduleError } from "./runtime-diagnostics";
 import type { EditableCronWake } from "./editable-cron-jobs";
-import { runtimeChannels } from "./runtime-channels";
+import { runtimeEmailChannel } from "./runtime-email-channel";
 import { cleanupOrphanSchedules } from "./orphan-schedules";
 import { type CronFireOutcome, type CronFireRow } from "./runtime-cron";
 import { onCronFire } from "./cron-fire";
@@ -230,7 +230,7 @@ export abstract class AgentTediDOLifecycle extends AgentTediDOToolGroups {
 	async onEmail(email: AgentEmail): Promise<void> {
 		return withCoreStore(
 			this.env,
-			() => runtimeChannels.onEmail.call(this.channelsHost(), email),
+			() => runtimeEmailChannel.onEmail.call(this.channelsHost(), email),
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
