@@ -4,7 +4,7 @@
  * Scores one or more tedi judges against a hand-labelled gold set.
  *
  * Uses the production prompt and verdict resolver, including the verbatim-span
- * check, through `runEntailmentJudge` from `evidence-judge`. Prompt changes must
+ * check, through `runEntailmentJudge` from `evidence-entailment`. Prompt changes must
  * bump `JUDGE_PROMPT_VERSION`.
  *
  * The gold loader, the blind `run_tedi_turn` judge transport, and the scorer
@@ -27,7 +27,7 @@ import {
 	JUDGE_PROMPT_VERSION,
 	type ResolvedEntailment,
 	runEntailmentJudge,
-} from "../src/evidence-judge";
+} from "../src/evidence-entailment";
 import {
 	askJudgeViaMcp,
 	loadGold,

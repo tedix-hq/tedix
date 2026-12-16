@@ -69,7 +69,7 @@ export function isEphemeralSessionKey(sessionKey: string | undefined): boolean {
  * `evidence:judge:{runId}:{claimIds}`.
  *
  * Single source of truth, shared by the producer (`apps/skill-runtime/src/
- * evidence.ts` → `createMcpJudge`) and every consumer that must recognize the
+ * evidence-judge.ts` → `createMcpJudge`) and every consumer that must recognize the
  * turn (`apps/tedi-runtime`). If the two ever drifted apart, the judge would
  * silently regain its memory — see {@link isBlindVerificationSession}.
  */

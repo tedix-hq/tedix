@@ -41,7 +41,7 @@ import {
 	resolveSkillWorkflowMcpGateway,
 	skillRunEnvironmentMatches,
 } from "./db";
-import { enforceGroundingPolicy } from "./evidence";
+import { enforceGroundingPolicy } from "./evidence-items";
 import { fullyRefusedWorkflowStep } from "./workflow-call-outcome";
 import {
 	EVIDENCE_SCRAPE_NAMESPACE,

@@ -20,7 +20,7 @@ import {
 	buildJudgePrompt,
 	type EntailmentJudgeItem,
 	type EntailmentVerdict,
-} from "../src/evidence-judge";
+} from "../src/evidence-entailment";
 import type { GoldItem } from "./judge-gold-types";
 export type { GoldItem } from "./judge-gold-types";
 

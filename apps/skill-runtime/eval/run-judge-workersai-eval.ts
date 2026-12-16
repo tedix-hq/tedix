@@ -26,7 +26,7 @@ import {
 	JUDGE_PROMPT_VERSION,
 	type ResolvedEntailment,
 	runEntailmentJudge,
-} from "../src/evidence-judge";
+} from "../src/evidence-entailment";
 import {
 	loadGold,
 	parseVerdictReply,

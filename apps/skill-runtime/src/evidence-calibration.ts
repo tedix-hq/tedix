@@ -11,7 +11,10 @@ import {
 	type JudgeStats,
 	PASSAGE_WINDOW_CHARS,
 } from "./evidence-core";
-import type { EntailmentJudgeItem, ResolvedEntailment } from "./evidence-judge";
+import type {
+	EntailmentJudgeItem,
+	ResolvedEntailment,
+} from "./evidence-entailment";
 
 // ---------------------------------------------------------------------------
 // Judge calibration — measuring the DEPLOYED judge, not re-implementing it.

@@ -32,7 +32,7 @@ import {
 } from "./cognitive-addenda";
 
 // ── The producer's key shape ─────────────────────────────────────────────────
-// `createMcpJudge` (apps/skill-runtime/src/evidence.ts) mints exactly this:
+// `createMcpJudge` (apps/skill-runtime/src/evidence-judge.ts) mints exactly this:
 //   `${EVIDENCE_JUDGE_SESSION_PREFIX}${runId}:${claimIds.join(",")}`
 const RUN_ID = "01JCB4Q9V4Z1J8B3N2K6X7Y5T0";
 const JUDGE_SESSION_KEY = `${EVIDENCE_JUDGE_SESSION_PREFIX}${RUN_ID}:claim-1,claim-2`;

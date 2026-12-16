@@ -35,7 +35,7 @@ import {
 	runEntailmentJudge,
 	sealedVerdict,
 	verifyJudgeSpan,
-} from "../src/evidence-judge";
+} from "../src/evidence-entailment";
 import { DISPATCH_SHIM, DISPATCH_SHIM_VERSION } from "../src/runner";
 
 // ---------------------------------------------------------------------------
