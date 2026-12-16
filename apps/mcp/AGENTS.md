@@ -166,6 +166,11 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
   epoch + source + selection as `internalToolCache`), so snapshot
   revalidations and cold isolates do not reload every schema row from D1.
   A traversal that needs fresh rows passes `cacheable: false` and bypasses it.
+- An aggregate surface past its two-minute L1 TTL is still served by its
+  isolate until ten minutes after its snapshot was built (the L2 hard TTL),
+  while one background load per isolate refreshes it after the response. In-flight
+  loads are not shared across requests, so concurrent callers of an expired
+  key each parsed a snapshot and missed the pre-tool deadline (16 Dec 2026).
 
 App resolution (`src/resolution.ts`) never makes a request wait on apps/api
 for an app it already holds. A request with no confirmed epoch waits up to six

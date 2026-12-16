@@ -294,6 +294,33 @@ describe("aggregate snapshot memory", () => {
 		expect(r2.bucket.put).not.toHaveBeenCalled();
 	});
 
+	it("serves an expired L1 copy at once until the L2 hard TTL, refreshing after the response", async () => {
+		const loadRoot = () =>
+			aggregateAndPrefixTools(
+				[{ slug: "source", prefix: "source" }],
+				env,
+				new Set(),
+				ctx,
+				"root",
+				activation,
+			);
+		const first = await loadRoot();
+		await settleBackground();
+		vi.setSystemTime(Date.now() + AGGREGATE_SURFACE_CACHE_TTL_MS + 1);
+		colo.cache.match.mockClear();
+		expect(await loadRoot()).toBe(first);
+		expect(colo.cache.match).not.toHaveBeenCalled();
+		await settleBackground();
+		expect(colo.cache.match).toHaveBeenCalled();
+
+		// Past the snapshot's hard TTL the request reads the durable tiers itself.
+		vi.setSystemTime(Date.now() + 600_000);
+		colo.cache.match.mockClear();
+		await loadRoot();
+		expect(colo.cache.match).toHaveBeenCalled();
+		await settleBackground();
+	});
+
 	describe("snapshot serialization", () => {
 		it("streams the exact JSON that older snapshot generations hash", async () => {
 			const surface = {

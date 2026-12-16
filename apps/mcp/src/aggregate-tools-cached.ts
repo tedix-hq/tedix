@@ -1,5 +1,8 @@
 import { readAggregateActivationEpoch } from "./aggregate-activation-epoch";
-import { revalidateAggregate } from "./aggregate-revalidation";
+import {
+	aggregateForegroundReady,
+	revalidateAggregate,
+} from "./aggregate-revalidation";
 import {
 	aggregateSurfaceCache,
 	aggregateSurfaceInFlight,
@@ -20,9 +23,50 @@ import type {
 	AggregatedMcpSurface,
 } from "./aggregate-types";
 import { trackInFlightLoad } from "./lib/step-budget";
+import { contentFreeMcpException, createMcpLogger } from "./log";
 import { isOrganizationMountNamespace } from "./mcp/aggregate-namespaces";
 
+const log = createMcpLogger("mcp.router");
+
 const AGGREGATE_LOAD_WEDGE_EVICT_MS = 45_000;
+
+// Keys whose expired L1 copy is being refreshed, with the refresh start time.
+const aggregateRefreshInFlight = new Map<string, number>();
+
+/**
+ * Refresh one expired L1 surface after this request's response. One refresh
+ * per isolate at a time, like revalidation: each can hold a second graph. A
+ * refresh that never settles stops blocking others after the wedge window.
+ */
+function refreshExpiredAggregateSurface(
+	cacheKey: string,
+	ctx: ExecutionContext,
+	load: () => Promise<AggregatedMcpSurface>,
+): void {
+	const now = Date.now();
+	for (const [key, startedAt] of aggregateRefreshInFlight)
+		if (now - startedAt > AGGREGATE_LOAD_WEDGE_EVICT_MS)
+			aggregateRefreshInFlight.delete(key);
+	if (aggregateRefreshInFlight.size > 0) return;
+	aggregateRefreshInFlight.set(cacheKey, now);
+	ctx.waitUntil(
+		(async () => {
+			try {
+				await aggregateForegroundReady(ctx);
+				await load();
+			} catch (error) {
+				log.warn("Aggregate surface refresh failed", {
+					event: "aggregate.refresh_failed",
+					outcome: "unavailable",
+					error: contentFreeMcpException(error),
+				});
+			} finally {
+				if (aggregateRefreshInFlight.get(cacheKey) === now)
+					aggregateRefreshInFlight.delete(cacheKey);
+			}
+		})(),
+	);
+}
 
 export async function aggregateAndPrefixToolsCached(
 	entries: AggregateAppEntry[],
@@ -102,13 +146,19 @@ export async function aggregateAndPrefixToolsCached(
 		return cached.result;
 	}
 
-	const loadPromise = (async () => {
+	const startLoad = async (): Promise<AggregatedMcpSurface> => {
 		// L2 (durable, cross-isolate) before the expensive live rebuild.
 		const l2 = cacheSnapshot
 			? await readAggregateL2(cacheKey, { reuse: cached, ctx })
 			: null;
 		if (l2) {
-			rememberAggregateSurface(cacheKey, l2.surface, retain, l2.generation);
+			rememberAggregateSurface(
+				cacheKey,
+				l2.surface,
+				retain,
+				l2.generation,
+				l2.cachedAt,
+			);
 			if (l2.stale) {
 				// Stale-while-revalidate: serve now, refresh in the background.
 				const job = revalidateAggregate(
@@ -145,7 +195,13 @@ export async function aggregateAndPrefixToolsCached(
 					})
 				: null;
 		if (l3) {
-			rememberAggregateSurface(cacheKey, l3.surface, retain, l3.generation);
+			rememberAggregateSurface(
+				cacheKey,
+				l3.surface,
+				retain,
+				l3.generation,
+				l3.cachedAt,
+			);
 			if (l3.stale) {
 				const job = revalidateAggregate(
 					cacheKey,
@@ -184,7 +240,13 @@ export async function aggregateAndPrefixToolsCached(
 		if (!cacheSnapshot) return result;
 		if (!result.degraded) {
 			const snapshot = serializeAggregateSnapshot(result);
-			rememberAggregateSurface(cacheKey, result, retain, snapshot.generation);
+			rememberAggregateSurface(
+				cacheKey,
+				result,
+				retain,
+				snapshot.generation,
+				snapshot.cachedAt,
+			);
 			// Persist only the composed root in R2 to limit concurrent writes.
 			const writes = Promise.all([
 				writeAggregateL2(cacheKey, snapshot, ctx),
@@ -251,7 +313,19 @@ export async function aggregateAndPrefixToolsCached(
 			return expired.surface;
 		}
 		return result;
-	})();
+	};
+
+	// An expired copy within its stale ceiling is served at once while one
+	// background load refreshes it after the response. In-flight loads are not
+	// shared across requests, so every concurrent caller of an expired key
+	// otherwise read and parsed its own snapshot, past the pre-tool deadline.
+	if (cached && ctx && cached.servableUntil > Date.now()) {
+		touchAggregateSurface(cacheKey);
+		refreshExpiredAggregateSurface(cacheKey, ctx, startLoad);
+		return cached.result;
+	}
+
+	const loadPromise = startLoad();
 
 	// Wedge eviction: if the load somehow never settles despite every await
 	// inside it being budgeted, drop it from the dedupe map so the next request

@@ -9,7 +9,6 @@ import type {
 } from "./aggregate-types";
 import { internalToolCache } from "./aggregate-internal-tools";
 import { writeAggregateActivationEpoch } from "./aggregate-activation-epoch";
-import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
 import {
 	createAggregateCacheKeyHash,
 	hashAggregateCacheKey,
@@ -26,6 +25,11 @@ const log = createMcpLogger("mcp.router");
 export type AggregateSurfaceCacheEntry = {
 	result: AggregatedMcpSurface;
 	expiresAt: number;
+	/**
+	 * Past `expiresAt` and before this, the isolate serves the entry while one
+	 * background load refreshes it. Bounded by the snapshot's age, as L2 is.
+	 */
+	servableUntil: number;
 	/** Content hash of the serialized snapshot this object was built from. */
 	generation?: string;
 };
@@ -62,30 +66,39 @@ export const aggregateSurfaceInFlight = new Map<
 export const MAX_AGGREGATE_SURFACE_RETAINED_ROWS = 6_000;
 export const AGGREGATE_SURFACE_CACHE_TTL_MS = 120_000;
 
-/** Release expired entries, including keys never read again. */
+/** Release entries past their stale ceiling, including keys never read again. */
 export function pruneAggregateSurfaceCache(now = Date.now()): void {
-	pruneExpiredCacheEntries(aggregateSurfaceCache, now);
+	for (const [key, entry] of aggregateSurfaceCache) {
+		if (Math.max(entry.expiresAt, entry.servableUntil) <= now)
+			aggregateSurfaceCache.delete(key);
+	}
 }
 
 /**
  * Retain a surface in L1. Nested graphs under a cached root are not retained:
  * the root already holds their tools. Transient index builders also release
  * nested graphs, so visiting organizations cannot retain the whole selection.
+ * `cachedAt` is when the snapshot was built; an expired entry stays servable
+ * until the L2 hard TTL from then, so no copy is served older than L2 allows.
  */
 export function rememberAggregateSurface(
 	cacheKey: string,
 	result: AggregatedMcpSurface,
 	retain: boolean,
 	generation?: string,
+	cachedAt?: number,
 ) {
 	if (!retain) return;
 	pruneAggregateSurfaceCache();
 	// Delete first so a rewritten key lands in the newest (most recently used)
 	// position.
 	aggregateSurfaceCache.delete(cacheKey);
+	const expiresAt = Date.now() + AGGREGATE_SURFACE_CACHE_TTL_MS;
 	aggregateSurfaceCache.set(cacheKey, {
 		result,
-		expiresAt: Date.now() + AGGREGATE_SURFACE_CACHE_TTL_MS,
+		expiresAt,
+		servableUntil:
+			cachedAt === undefined ? expiresAt : cachedAt + AGGREGATE_L2_HARD_TTL_MS,
 		...(generation ? { generation } : {}),
 	});
 	// Newest last: release least recently used graphs until the row budget
@@ -270,6 +283,8 @@ type AggregateL2Read = {
 	surface: AggregatedMcpSurface;
 	stale: boolean;
 	generation?: string;
+	/** When the snapshot was built. */
+	cachedAt: number;
 	/** True when the in-memory `reuse` object was returned without parsing. */
 	reused: boolean;
 };
@@ -385,6 +400,7 @@ function toTierRead(
 	return {
 		surface,
 		stale: age >= AGGREGATE_SURFACE_CACHE_TTL_MS,
+		cachedAt: read.cachedAt,
 		...(read.generation ? { generation: read.generation } : {}),
 		reused: read.reused,
 	};

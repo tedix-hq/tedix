@@ -108,6 +108,7 @@ export async function revalidateAggregate(
 				rebuilt.surface,
 				retain,
 				snapshot.generation,
+				snapshot.cachedAt,
 			);
 			const l2Write = writeAggregateL2(cacheKey, snapshot, ctx);
 			// The freshness probe for unchanged snapshots was timing out
