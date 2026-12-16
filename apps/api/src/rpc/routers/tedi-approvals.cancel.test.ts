@@ -27,6 +27,13 @@ vi.mock("@tedix/db/queries/audit", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/audit")>()),
 	insertAuditEvent: mocks.insertAuditEvent,
 }));
+vi.mock("../../services/learning-interaction-recorder", () => ({
+	recordObservedLearningInteraction: vi.fn(),
+}));
+vi.mock("./kernel/write-approval-settlement", () => ({
+	settleHomeToolWriteApproval: vi.fn(),
+	signalApprovalWorkflow: vi.fn(),
+}));
 
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 
@@ -70,5 +77,35 @@ describe("tediApprovals.cancel", () => {
 			code: "CONFLICT",
 		});
 		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
+	});
+
+	it("records the cancelling tedi as resolver and audit actor", async () => {
+		mocks.getApprovalRequestById.mockResolvedValue(approval("pending"));
+		mocks.resolveApprovalRequest.mockImplementation(
+			async (_db, id, update) => ({
+				...approval(update.status),
+				id,
+				actionType: "send_email",
+				description: "Send the weekly update",
+				payload: {},
+				createdAt: "2026-12-16T00:00:00.000Z",
+				expiresAt: "2026-12-17T00:00:00.000Z",
+				resolvedAt: "2026-12-16T01:00:00.000Z",
+				resolvedBy: update.resolvedBy,
+				resolution: update.resolution,
+				workflowId: null,
+			}),
+		);
+		const result = await client().cancel({ id: APPROVAL_ID });
+		expect(result.resolvedBy).toBe("tedi-1");
+		expect(mocks.resolveApprovalRequest).toHaveBeenCalledWith(
+			expect.anything(),
+			APPROVAL_ID,
+			expect.objectContaining({ status: "cancelled", resolvedBy: "tedi-1" }),
+		);
+		expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ actorId: "tedi-1", actorType: "tedi" }),
+		);
 	});
 });

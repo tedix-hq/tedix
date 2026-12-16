@@ -593,7 +593,8 @@ const cancelProcedure = tediOs.cancel.handler(async ({ input, context }) => {
 		);
 	}
 
-	const cancelledBy = context.user?.sub ?? context.authType ?? "unknown";
+	// The ownership check above proves context.tediId equals the requester.
+	const cancelledBy = existing.tediId;
 
 	const cancelled = await resolveApprovalRequest(context.db, input.id, {
 		status: "cancelled",
@@ -629,7 +630,7 @@ const cancelProcedure = tediOs.cancel.handler(async ({ input, context }) => {
 	await insertAuditEvent(context.db, {
 		organizationId: existing.orgId,
 		actorId: cancelledBy,
-		actorType: context.authType === "service-binding" ? "service" : "user",
+		actorType: "tedi",
 		action: runtimeApprovalAuditAction({ status: "cancelled" }),
 		resourceType: "approval_request",
 		resourceId: input.id,
