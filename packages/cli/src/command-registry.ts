@@ -216,7 +216,8 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "hooks",
-		argHint: "<session-start|prompt-context|capture-stop|capture-reply|status>",
+		argHint:
+			"<situational-recall|session-start|prompt-context|capture-stop|capture-reply|await-input|status>",
 		surface: "mixed",
 		summary: "Run a Tedix plugin hook for Claude Code or Codex",
 		mutability: "mixed",

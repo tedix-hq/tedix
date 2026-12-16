@@ -239,7 +239,7 @@ the exact unsupported requirement when a compatible CLI workflow is needed.
   through each host manager while preserving existing local marketplace sources.
   Skills and the optional hooks come with the plugin; each host retains its own
   OAuth and hook trust steps.
-- **Plugin hooks** (`src/hooks/`) — `tedix hooks <session-start|prompt-context|capture-stop|capture-reply|status>`
+- **Plugin hooks** (`src/hooks/`) — `tedix hooks <situational-recall|session-start|prompt-context|capture-stop|capture-reply|await-input|status>`
   runs the plugin's host lifecycle hooks from the event JSON on stdin, so the
   plugin ships no scripts. `scripts/package-plugin.ts` builds its review ZIPs.
   `prompt-context` runs its gateway, organization and answer reads together
