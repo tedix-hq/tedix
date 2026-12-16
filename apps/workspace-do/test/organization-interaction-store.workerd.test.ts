@@ -4,6 +4,7 @@ import type { WorkInteraction } from "@tedix/db/schema/work-factory";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { beforeEach, expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
+import { pilotAttemptHeartbeat } from "../src/interaction-store-attempts";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
@@ -805,6 +806,43 @@ test("parallel claims yield one fence, stale callers fail, and an expired lease 
 			heartbeatAt: "2026-12-01T12:06:30.000Z",
 		}),
 	).toEqual(stale);
+});
+
+test("a heartbeat for a non-current Attempt is refused before the shared store opens", async () => {
+	const owner = store(orgId);
+	const held = await claimConfirmed(owner, "beat-gate");
+	const beat = { leaseTtlMs: 60_000, heartbeatAt: "2026-12-01T12:01:00.000Z" };
+	await runInDurableObject(owner, async (_instance, state) => {
+		let shared = 0;
+		const host = {
+			requirePilot: () => {},
+			store: () => state.storage.sql,
+			serialized: <T>(operation: () => Promise<T>) => operation(),
+			withShared: async <T>(
+				operation: (db: ReturnType<typeof createDbQueryClient>) => Promise<T>,
+			) => {
+				shared += 1;
+				const db = createDbQueryClient(env.DB);
+				return operation(db);
+			},
+			transactionSync: <T>(operation: () => T) =>
+				state.storage.transactionSync(operation),
+		};
+		expect(
+			await pilotAttemptHeartbeat(host, {
+				...heldBy("beat-gate", "older-attempt", lease.executorId),
+				...beat,
+			}),
+		).toEqual(stale);
+		expect(shared).toBe(0);
+
+		const renewed = await pilotAttemptHeartbeat(host, {
+			...heldBy("beat-gate", held.attemptId, lease.executorId),
+			...beat,
+		});
+		expect(renewed).toMatchObject({ ok: { id: held.attemptId } });
+		expect(shared).toBe(1);
+	});
 });
 
 test("a settlement is written once, including after its organization receipt was lost", async () => {

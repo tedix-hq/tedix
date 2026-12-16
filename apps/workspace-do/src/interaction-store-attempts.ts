@@ -39,25 +39,35 @@ import type { InteractionStorePilotHost } from "./organization-interaction-store
 /**
  * Run one lease operation and return a refusal as data, so a stale or
  * lost claim never breaks the object's input gate. Unknown failures throw.
+ * A local `precheck` that refuses answers before the shared store is opened.
  */
 async function attemptCall<T>(
 	host: InteractionStorePilotHost,
 	orgId: string,
 	operation: (sql: SqlStorage, db: DbQueryClient) => Promise<T>,
+	precheck?: (sql: SqlStorage) => void,
 ): Promise<OrganizationAttemptResult<T>> {
 	host.requirePilot(orgId);
 	const sql = host.store(orgId);
-	return host.serialized(() =>
-		host.withShared(async (db) => {
+	const refusal = (error: unknown) => {
+		const detail = attemptErrorDetail(error);
+		if (!detail) throw error;
+		return { error: detail };
+	};
+	return host.serialized(async () => {
+		try {
+			precheck?.(sql);
+		} catch (error) {
+			return refusal(error);
+		}
+		return host.withShared(async (db) => {
 			try {
 				return { ok: await operation(sql, db) };
 			} catch (error) {
-				const detail = attemptErrorDetail(error);
-				if (!detail) throw error;
-				return { error: detail };
+				return refusal(error);
 			}
-		}),
-	);
+		});
+	});
 }
 
 /** First claim wins the fence; every other parallel claim is refused. */
@@ -116,7 +126,7 @@ export async function pilotAttemptHeartbeat(
 	host: InteractionStorePilotHost,
 	input: OrganizationAttemptHeartbeatInput,
 ): ReturnType<OrganizationAttemptRuntime["organizationAttemptHeartbeat"]> {
-	return attemptCall(host, input.orgId, async (sql, db) => {
+	const assertHolder = (sql: SqlStorage) =>
 		assertCurrentHolder(sql, {
 			executorType: input.executor.type,
 			executorId: input.executor.id,
@@ -125,18 +135,29 @@ export async function pilotAttemptHeartbeat(
 			workItemId: input.workItemId,
 			attemptId: input.attemptId,
 		});
-		const { heartbeatWorkItemAttempt } =
-			await import("@tedix/db/queries/work-items/attempt-heartbeat");
-		const attempt = await heartbeatWorkItemAttempt(db, input);
-		if (attempt.expiresAt) {
-			const lease = readLease(sql, input.workItemId);
-			extendLease(sql, input.workItemId, input.attemptId, attempt.expiresAt);
-			// Reservations follow the lease: a live holder keeps counting.
-			if (lease?.attempt_id === input.attemptId)
-				extendResources(sql, input.workItemId, lease.fence, attempt.expiresAt);
-		}
-		return attempt;
-	});
+	return attemptCall(
+		host,
+		input.orgId,
+		async (sql, db) => {
+			const { heartbeatWorkItemAttempt } =
+				await import("@tedix/db/queries/work-items/attempt-heartbeat");
+			const attempt = await heartbeatWorkItemAttempt(db, input);
+			if (attempt.expiresAt) {
+				const lease = readLease(sql, input.workItemId);
+				extendLease(sql, input.workItemId, input.attemptId, attempt.expiresAt);
+				// Reservations follow the lease: a live holder keeps counting.
+				if (lease?.attempt_id === input.attemptId)
+					extendResources(
+						sql,
+						input.workItemId,
+						lease.fence,
+						attempt.expiresAt,
+					);
+			}
+			return attempt;
+		},
+		assertHolder,
+	);
 }
 
 /**
