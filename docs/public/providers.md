@@ -46,10 +46,17 @@ The kinds are:
 | **Plan on a runner**    | A Codex, Claude, Devin or Antigravity plan signed in on a runner machine                              | Your plan               |
 | **On your machines**    | OpenCode with a model server on your own computers                                                    | Nobody; it runs locally |
 
-The status next to each provider says whether it works: **Working**,
-**Error**, **Not ready**, **Off**, or **Check pending** while Tedix waits
-for its scheduled connection check. Hover over the status to see what it is
-based on.
+The status next to each provider says whether it works:
+
+- **Working**: the last check or call succeeded.
+- **Error**: the last check or call failed.
+- **Not ready**: the provider is on, but its connection is not set up yet.
+- **Off**: the provider is turned off, so chat and coding skip it.
+- **Check pending**: Tedix is waiting for the provider's scheduled connection check.
+- **Spend limit reached**: this month's estimated spend has hit the limit, so calls are blocked until the UTC month resets or the limit is raised.
+- **Not checked**: the provider is on, but no recent check or call shows whether it works.
+
+Hover over the status to see what it is based on.
 
 Chat and coding use only providers that are on and models that are not
 hidden. When more than one provider can serve a call, Tedix tries them from
