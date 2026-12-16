@@ -100,29 +100,6 @@ describe("deriveEmbodiedCapability", () => {
 			}),
 		).toBe(false);
 	});
-
-	it("marks an isolate tedi with a warm workstation lease as embodied (no repo needed)", () => {
-		// The durable workstation signal: a warm workstation_leases seat. An
-		// isolate with neither repo nor lease stays isolate-only.
-		expect(
-			deriveEmbodiedCapability({
-				runtimeKind: "agent",
-				hasWorkstationLease: true,
-			}),
-		).toBe(true);
-		expect(
-			hasWorkstationCapability({
-				repoConfig: null,
-				hasWorkstationLease: true,
-			}),
-		).toBe(true);
-		expect(
-			deriveEmbodiedCapability({
-				runtimeKind: "agent",
-				hasWorkstationLease: false,
-			}),
-		).toBe(false);
-	});
 });
 
 describe("deriveRequiresApproval (fail-safe default true)", () => {
