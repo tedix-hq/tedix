@@ -11,12 +11,56 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { formatCount, formatUsdMicros } from "@/lib/format";
+import { chatProviderName } from "@/lib/model-selection";
 import { costLedgerQueryOptions } from "@/lib/query-options/billing";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 type Period = "24h" | "7d" | "30d";
 
 const usd = (value: number) => formatUsdMicros(Math.round(value * 1_000_000));
+
+const SOURCE_KINDS: Record<string, string> = {
+	voice: "Voice",
+	"voice-stt": "Speech to text",
+	"voice-tts": "Text to speech",
+	runner: "Runner",
+};
+
+function sourceKind(kind: string) {
+	const known = SOURCE_KINDS[kind];
+	if (known) return known;
+	const words = kind.replace(/[-_]+/g, " ").trim();
+	return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** The vendor name of a provider id such as `key/aws-bedrock-europe`. */
+function providerName(providerId: string) {
+	const [prefix, rest = ""] = providerId.split(/\/(.*)/s);
+	const name = prefix === "key" || prefix === "gateway" ? rest : providerId;
+	const parts = name.split("-");
+	for (let end = parts.length; end > 0; end--) {
+		const vendor = parts.slice(0, end).join("-");
+		const label = chatProviderName(vendor);
+		if (label !== vendor) return prefix === "key" ? `${label} key` : label;
+	}
+	return prefix === "key" ? `${name} key` : name;
+}
+
+/** A readable name for a call's source, such as `key/azure-openai:voice`. */
+export function costSourceLabel(source: string) {
+	const [origin = "", kind] = source.split(/:(.*)/s);
+	const name =
+		origin === "ai-gateway-log"
+			? "AI Gateway"
+			: origin.includes("/")
+				? providerName(origin)
+				: sourceKind(origin);
+	return kind ? `${name} · ${sourceKind(kind)}` : name;
+}
+
+export function CostSourceCell({ source }: { source: string }) {
+	return <TableCell title={source}>{costSourceLabel(source)}</TableCell>;
+}
 
 function isTimeout(error: unknown): boolean {
 	const record = error as { code?: unknown; message?: unknown } | null;
@@ -101,7 +145,7 @@ export function CostLedgerTable({
 												row.tediName
 											)}
 										</TableCell>
-										<TableCell>{row.source}</TableCell>
+										<CostSourceCell source={row.source} />
 										<TableCell>{row.model}</TableCell>
 										<TableCell>
 											{row.estimatedCostUsd === null
