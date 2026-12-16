@@ -14,6 +14,7 @@ import { listSetupToolsForOrganization } from "@tedix/db/queries/tools";
 import {
 	applyMcpPortalOnlyRule,
 	buildMcpPortalOnlyRulePlan,
+	CloudflareGatewayError,
 	reconcileMcpGatewayDetections,
 	type ApprovedMcpDestination,
 } from "../../services/mcp-network-security";
@@ -257,11 +258,23 @@ export const mcpNetworkSecurityContractRouter = os.router({
 					"No tenant-scoped Cloudflare credential is connected",
 				);
 			}
-			const applied = await applyMcpPortalOnlyRule({
-				accountId: config.cloudflareAccountId,
-				token: credential.accessToken,
-				plan,
-			});
+			let applied: Awaited<ReturnType<typeof applyMcpPortalOnlyRule>>;
+			try {
+				applied = await applyMcpPortalOnlyRule({
+					accountId: config.cloudflareAccountId,
+					token: credential.accessToken,
+					plan,
+				});
+			} catch (error) {
+				if (!(error instanceof CloudflareGatewayError)) throw error;
+				throw createError(
+					error.timedOut
+						? ErrorCodes.SERVICE_UNAVAILABLE
+						: ErrorCodes.BAD_GATEWAY,
+					error.message,
+					error,
+				);
+			}
 			await insertAuditEvent(context.db, {
 				organizationId: input.organizationId,
 				actorId: context.user?.sub ?? "user",

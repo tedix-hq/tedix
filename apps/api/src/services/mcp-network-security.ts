@@ -3,6 +3,7 @@ import type {
 	McpGatewayRulePlan,
 	McpNetworkControlConfig,
 } from "@tedix/api-contract/schemas/mcp-network-security";
+import * as z from "zod";
 
 export interface ApprovedMcpDestination {
 	appSlug: string;
@@ -152,15 +153,21 @@ export function reconcileMcpGatewayDetections(input: {
 	};
 }
 
-interface CloudflareRule {
-	id: string;
-	name: string;
-}
+const CLOUDFLARE_GATEWAY_TIMEOUT_MS = 10_000;
+const cloudflareRuleIdSchema = z.object({ id: z.string().min(1) });
+const cloudflareRuleSchema = cloudflareRuleIdSchema.extend({
+	name: z.string(),
+});
 
-interface CloudflareEnvelope<T> {
-	success: boolean;
-	result: T;
-	errors?: Array<{ message?: string }>;
+export class CloudflareGatewayError extends Error {
+	constructor(
+		message: string,
+		readonly timedOut = false,
+		options?: ErrorOptions,
+	) {
+		super(message, options);
+		this.name = "CloudflareGatewayError";
+	}
 }
 
 async function cloudflareRequest<T>(input: {
@@ -168,31 +175,53 @@ async function cloudflareRequest<T>(input: {
 	token: string;
 	path: string;
 	method: "GET" | "POST" | "PUT";
+	resultSchema: z.ZodType<T>;
 	body?: unknown;
 	fetchImpl?: typeof fetch;
 }): Promise<T> {
-	const response = await (input.fetchImpl ?? fetch)(
-		`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(input.accountId)}/gateway/rules${input.path}`,
-		{
+	const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(input.accountId)}/gateway/rules${input.path}`;
+	const body = JSON.stringify(input.body);
+	const signal = AbortSignal.timeout(CLOUDFLARE_GATEWAY_TIMEOUT_MS);
+	let response: Response;
+	let payload: unknown;
+	try {
+		response = await (input.fetchImpl ?? fetch)(url, {
 			method: input.method,
 			headers: {
 				Authorization: `Bearer ${input.token}`,
 				"Content-Type": "application/json",
 			},
-			...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }),
-		},
-	);
-	const envelope = (await response.json()) as CloudflareEnvelope<T>;
-	if (!response.ok || !envelope.success) {
-		const detail = envelope.errors
-			?.map((error) => error.message)
-			.filter(Boolean)
-			.join("; ");
-		throw new Error(
-			`Cloudflare Gateway rule request failed (${response.status})${detail ? `: ${detail}` : ""}`,
+			body,
+			signal,
+		});
+		if (response.ok) {
+			payload = await response.json();
+		}
+	} catch (cause) {
+		throw new CloudflareGatewayError(
+			signal.aborted
+				? "Cloudflare Gateway rule request timed out"
+				: "Could not read the Cloudflare Gateway rule response",
+			signal.aborted,
+			{ cause },
 		);
 	}
-	return envelope.result;
+	if (!response.ok) {
+		void response.body?.cancel().catch(() => {});
+		throw new CloudflareGatewayError(
+			`Cloudflare Gateway rule request failed (HTTP ${response.status})`,
+		);
+	}
+
+	const envelope = z
+		.object({ success: z.literal(true), result: input.resultSchema })
+		.safeParse(payload);
+	if (!envelope.success) {
+		throw new CloudflareGatewayError(
+			"Cloudflare Gateway did not return a successful rule response",
+		);
+	}
+	return envelope.data.result;
 }
 
 export async function applyMcpPortalOnlyRule(input: {
@@ -201,19 +230,21 @@ export async function applyMcpPortalOnlyRule(input: {
 	plan: McpGatewayRulePlan;
 	fetchImpl?: typeof fetch;
 }): Promise<{ created: boolean; ruleId: string }> {
-	const rules = await cloudflareRequest<CloudflareRule[]>({
+	const rules = await cloudflareRequest({
 		accountId: input.accountId,
 		token: input.token,
 		path: "",
 		method: "GET",
+		resultSchema: z.array(cloudflareRuleSchema),
 		fetchImpl: input.fetchImpl,
 	});
 	const existing = rules.find((rule) => rule.name === input.plan.name);
-	const result = await cloudflareRequest<CloudflareRule>({
+	const result = await cloudflareRequest({
 		accountId: input.accountId,
 		token: input.token,
 		path: existing ? `/${encodeURIComponent(existing.id)}` : "",
 		method: existing ? "PUT" : "POST",
+		resultSchema: cloudflareRuleIdSchema,
 		body: {
 			...input.plan,
 			description:
