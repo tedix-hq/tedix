@@ -71,6 +71,7 @@ decision with the work.
 
 - [Install the CLI](./cli.md) and [check your Cloud connection](./learning-paths/first-connection.md)
 - [Track agent sessions by project](./sessions-per-project.md)
+- [See your agent sessions, stop a run or change a task's owner on the Agents page](./agents-page.md)
 - [See your computers, their agents and shared limits](./computers.md)
 - [Let tedis read and change files on your Mac](./mac-machine-tools.md)
 - [Install and manage apps for your organization](./apps.md)
