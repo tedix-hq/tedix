@@ -27,6 +27,21 @@ const STATE_VARIANT: Record<string, BadgeVariant> = {
 	disabled: "outline",
 };
 
+const STATE_LABEL: Record<string, string> = {
+	healthy: "On time",
+	running: "Running",
+	failed: "Failed",
+	stale: "Late",
+	missing: "Not seen",
+	disabled: "Off",
+};
+
+const RUN_STATUS_LABEL: Record<string, string> = {
+	running: "Running",
+	success: "Succeeded",
+	failure: "Failed",
+};
+
 /** Read-only freshness table for API maintenance schedules (platform admins). */
 export function AdminScheduleHealth() {
 	const health = useQuery(
@@ -70,12 +85,12 @@ export function AdminScheduleHealth() {
 								</TableCell>
 								<TableCell>
 									<Badge variant={STATE_VARIANT[job.state] ?? "secondary"}>
-										{job.state}
+										{STATE_LABEL[job.state] ?? job.state}
 									</Badge>
 								</TableCell>
 								<TableCell>
 									{job.latest
-										? `${job.latest.status} · ${relativeTime(job.latest.startedAt)}`
+										? `${RUN_STATUS_LABEL[job.latest.status] ?? job.latest.status} · ${relativeTime(job.latest.startedAt)}`
 										: "Never"}
 								</TableCell>
 								<TableCell>
