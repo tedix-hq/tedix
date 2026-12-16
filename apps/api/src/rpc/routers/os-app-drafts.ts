@@ -17,7 +17,11 @@ import {
 	rebaseOsAppDraft,
 	createOsCollaborationProposal,
 } from "@tedix/db/queries/os-workspaces/collaboration";
-import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
+import {
+	OsAppDraftConflictError,
+	OsAppEditMatchError,
+	proposeOsAppFileEdits,
+} from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import { env } from "cloudflare:workers";
 import { mapCollaborationProposal } from "./os-workspaces-shared";
 import {
@@ -367,10 +371,11 @@ export const proposeEdit = author.proposeEdit.handler(
 			);
 		} catch (error) {
 			if (error instanceof ORPCError) throw error;
-			throw createError(
-				ErrorCodes.CONFLICT,
-				error instanceof Error ? error.message : "App draft changed",
-			);
+			if (error instanceof OsAppEditMatchError)
+				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+			if (error instanceof OsAppDraftConflictError)
+				throw createError(ErrorCodes.CONFLICT, error.message);
+			throw error;
 		}
 
 		const organization = await getOrganizationProfile(

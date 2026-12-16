@@ -14,6 +14,14 @@ import {
 	updateOsCollaborationProposalPreview,
 } from "./collaboration";
 
+export class OsAppDraftConflictError extends Error {
+	override name = "OsAppDraftConflictError";
+}
+
+export class OsAppEditMatchError extends Error {
+	override name = "OsAppEditMatchError";
+}
+
 export interface AppEditSource {
 	organizationId: string;
 	workspaceId: string;
@@ -67,12 +75,12 @@ export async function getOsAppEditDraft(
 		limit: 2,
 	});
 	if (rows.length > 1)
-		throw new Error(
+		throw new OsAppDraftConflictError(
 			"Multiple pending app drafts; review them before editing again",
 		);
 	const row = rows[0];
 	if (row && row.sourceAttestationVersion !== 1)
-		throw new Error("App draft source is not attested");
+		throw new OsAppDraftConflictError("App draft source is not attested");
 	return row;
 }
 
@@ -102,12 +110,16 @@ export async function proposeOsAppFileEdits(
 			pending.id !== input.proposalId ||
 			pending.sequence !== input.expectedSequence)
 	)
-		throw new Error("App draft changed; read it again before editing");
+		throw new OsAppDraftConflictError(
+			"App draft changed; read it again before editing",
+		);
 	if (
 		!pending &&
 		(input.proposalId !== undefined || input.expectedSequence !== undefined)
 	)
-		throw new Error("App draft changed; read it again before editing");
+		throw new OsAppDraftConflictError(
+			"App draft changed; read it again before editing",
+		);
 	const content = pending
 		? OsAppDraftContentSchema.parse(JSON.parse(pending.content))
 		: input.content;
@@ -122,7 +134,9 @@ export async function proposeOsAppFileEdits(
 				text === undefined ||
 				text.split(edit.before).length !== 2
 			)
-				throw new Error("App edit must match exactly once in the current file");
+				throw new OsAppEditMatchError(
+					"App edit must match exactly once in the current file",
+				);
 			files[edit.path] = text.replace(edit.before, () => edit.after);
 		} else files[edit.path] = edit.after;
 	}
@@ -138,7 +152,9 @@ export async function proposeOsAppFileEdits(
 			content: JSON.stringify(updated),
 		});
 		if (!row)
-			throw new Error("App draft changed; read it again before editing");
+			throw new OsAppDraftConflictError(
+				"App draft changed; read it again before editing",
+			);
 		return row;
 	}
 	// Competing first edits use the same id, so one must re-read instead of creating two drafts.
@@ -155,7 +171,9 @@ export async function proposeOsAppFileEdits(
 		},
 	);
 	if (previous && ["open", "accepted"].includes(previous.status))
-		throw new Error("App draft changed; read it again before editing");
+		throw new OsAppDraftConflictError(
+			"App draft changed; read it again before editing",
+		);
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
 		new TextEncoder().encode(
@@ -195,6 +213,8 @@ export async function proposeOsAppFileEdits(
 		.onConflictDoNothing()
 		.returning();
 	if (!created)
-		throw new Error("App draft changed; read it again before editing");
+		throw new OsAppDraftConflictError(
+			"App draft changed; read it again before editing",
+		);
 	return created;
 }

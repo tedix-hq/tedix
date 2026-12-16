@@ -1457,6 +1457,14 @@ describe("app chat drafts", () => {
 		expect(await f.db.select().from(osGadgetRevisions)).toHaveLength(1);
 	});
 
+	it("surfaces database failures from proposeEdit as internal errors", async () => {
+		const f = await chatFixture();
+		f.sqlite.exec("DROP TABLE os_collaboration_proposals");
+		const error = await f.client.proposeEdit(f.input).catch((e: unknown) => e);
+		expect(error).toMatchObject({ name: "DrizzleQueryError" });
+		expect(error).not.toHaveProperty("code", "CONFLICT");
+	});
+
 	it("dispatches only the pinned draft without changing mainline", async () => {
 		const f = await chatFixture({
 			config: {
@@ -1517,7 +1525,7 @@ describe("app chat drafts", () => {
 				...f.input,
 				edits: [{ path: "server.js", before: "missing", after: "x" }],
 			}),
-			"CONFLICT",
+			"BAD_REQUEST",
 		);
 		const { proposal } = await f.client.proposeEdit(f.input);
 		const reader = createRouterClient(f.router, {

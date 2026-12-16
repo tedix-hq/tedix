@@ -586,7 +586,7 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 			const source = files[edit.path];
 			if (source === undefined || source.split(edit.before).length !== 2)
 				throw new RpcError(
-					"CONFLICT",
+					"BAD_REQUEST",
 					"App edit must match exactly once in the current file",
 				);
 			files[edit.path] = source.replace(edit.before, () => edit.after);
