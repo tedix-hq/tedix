@@ -12,6 +12,8 @@
  * keeps the quoted lesson.
  */
 
+import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
+
 const DISTILL_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** Follows long instructions and cites well; 128k context. */
 export const MAP_REDUCE_MODEL = "@cf/openai/gpt-oss-120b";
@@ -330,7 +332,9 @@ export async function runDistillModel(
 					: {}),
 			},
 		) as Promise<unknown>;
-		call.catch(() => undefined);
+		// A call cut at its timeout still writes its billing records; keep the
+		// request's Postgres client open until it settles.
+		trackCoreStoreWork(call.then(undefined, () => undefined));
 		const outcome = await Promise.race([
 			call,
 			new Promise<"timeout">((resolve) => {

@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { trackCoreStoreWork } from "../core-store/scope";
 import {
 	D1ReadTimeoutError,
 	isTransientD1ReadError,
 	withTransientD1ReadRetry,
 } from "./d1-retry";
+
+vi.mock("../core-store/scope", () => ({ trackCoreStoreWork: vi.fn() }));
 
 describe("bounded D1 read recovery", () => {
 	afterEach(() => {
@@ -109,6 +112,18 @@ describe("bounded D1 read recovery", () => {
 		await vi.runAllTimersAsync();
 		expect(read).toHaveBeenCalledTimes(1);
 		expect(vi.getTimerCount()).toBe(0);
+	});
+	it("keeps the request's store open for a read cut at its timeout", async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const read = vi.fn(() => new Promise<string>(() => {}));
+		const result = withTransientD1ReadRetry("identity", read, {
+			timeoutMs: 100,
+		});
+		const assertion = expect(result).rejects.toBeInstanceOf(D1ReadTimeoutError);
+		await vi.advanceTimersByTimeAsync(100);
+		await assertion;
+		expect(trackCoreStoreWork).toHaveBeenCalledTimes(1);
 	});
 	it("serves a caller's last known value instead of a timeout", async () => {
 		vi.useFakeTimers();

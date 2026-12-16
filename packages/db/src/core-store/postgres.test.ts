@@ -30,6 +30,16 @@ it("resends a SELECT once after a Hyperdrive 58000 error, never a write", async 
 	expect(write).toHaveBeenCalledTimes(1);
 });
 
+it("does not resend a query once its pool closed", async () => {
+	const read = vi
+		.fn()
+		.mockRejectedValue(new Error("timeout exceeded when trying to connect"));
+	await expect(
+		queryWithConnectRetry(read, "SELECT 1", () => false),
+	).rejects.toThrow("timeout exceeded when trying to connect");
+	expect(read).toHaveBeenCalledTimes(1);
+});
+
 function fakePool(connectMs: (index: number) => number = () => 5) {
 	const connections: FakeClient[] = [];
 	class FakeClient extends EventEmitter {

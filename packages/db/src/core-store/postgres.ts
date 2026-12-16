@@ -149,11 +149,14 @@ function isConnectionLevel(error: unknown): boolean {
 export async function queryWithConnectRetry<T>(
 	attempt: () => Promise<T>,
 	text: string | undefined,
+	/** False once the pool closed: a resend would only fail on the ended pool. */
+	canRetry: () => boolean = () => true,
 ): Promise<T> {
 	try {
 		return await attempt();
 	} catch (error) {
 		const retry =
+			canRetry() &&
 			error instanceof Error &&
 			(NEVER_SENT.has(error.message) ||
 				(READ_ONLY.test(text ?? "") && isConnectionLevel(error)));
@@ -340,6 +343,7 @@ export function createPostgresStore(
 			const result = queryWithConnectRetry(
 				() => run.apply(this, args),
 				text,
+				() => !this.ending,
 			).catch((error: unknown) => {
 				if (timingStart !== undefined)
 					stats.firstQuerySettledMs = Date.now() - timingStart;

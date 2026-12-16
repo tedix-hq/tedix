@@ -1,8 +1,11 @@
+import { trackCoreStoreWork } from "../core-store/scope";
 import {
 	hasLoggedQueryFailure,
 	logQueryFailure,
 	logQueryFallbackServed,
 } from "./query-failure";
+
+const noop = () => undefined;
 
 function errorMessages(value: unknown): string[] {
 	const seen = new Set<unknown>();
@@ -95,12 +98,13 @@ export async function withTransientD1ReadRetry<T>(
 	for (let attempt = 1; attempt <= attempts; attempt += 1) {
 		try {
 			let timer: ReturnType<typeof setTimeout> | undefined;
+			let pending: Promise<T> | undefined;
 			try {
 				const remaining = deadline - Date.now();
 				if (remaining <= 0) throw new D1ReadTimeoutError();
 				return await (Number.isFinite(remaining)
 					? Promise.race([
-							read(),
+							(pending = read()),
 							new Promise<never>((_, reject) => {
 								timer = setTimeout(
 									() => reject(new D1ReadTimeoutError()),
@@ -109,6 +113,12 @@ export async function withTransientD1ReadRetry<T>(
 							}),
 						])
 					: read());
+			} catch (error) {
+				// The abandoned read keeps running (its own connect retry too); the
+				// request's Postgres client stays open until it settles.
+				if (error instanceof D1ReadTimeoutError && pending)
+					trackCoreStoreWork(pending.then(noop, noop));
+				throw error;
 			} finally {
 				if (timer !== undefined) clearTimeout(timer);
 			}
