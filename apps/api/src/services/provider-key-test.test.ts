@@ -115,6 +115,26 @@ describe("failed key tests", () => {
 		expect(pulled).toBeLessThan(16);
 	});
 
+	it("does not follow a redirect from the AWS STS call", async () => {
+		const fetch = vi.fn(
+			async () =>
+				new Response(null, {
+					status: 302,
+					headers: { location: "https://example.com/" },
+				}),
+		);
+		vi.stubGlobal("fetch", fetch);
+		const result = await testProviderKey({
+			apiKey: { vendor: "aws-bedrock", secretRef: "K" },
+			secret: `${"TESTKEYID".repeat(2)}:${"secretvalue".repeat(3)}`,
+		});
+		expect(result.ok).toBe(false);
+		expect(fetch).toHaveBeenCalledExactlyOnceWith(
+			expect.any(URL),
+			expect.objectContaining({ redirect: "manual" }),
+		);
+	});
+
 	it("reports a 429 as rate_limited, not unreachable", async () => {
 		vi.stubGlobal(
 			"fetch",

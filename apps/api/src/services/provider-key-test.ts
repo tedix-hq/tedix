@@ -218,6 +218,7 @@ async function awsAccount(
 		method: "POST",
 		headers: signed.headers,
 		body,
+		redirect: "manual",
 		signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
 	});
 	const text = await readTextPrefix(response, MAX_ERROR_BYTES);
