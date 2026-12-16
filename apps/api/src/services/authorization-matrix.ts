@@ -23,7 +23,7 @@ export const OBJECT_AUTHORIZATION_REVIEWS: ObjectAuthorizationReview[] = [
 		endpoint: "tediAppAssignments/listFgaRelationsByApp",
 		authority: "tenant_object",
 		objectCheck:
-			"apps/api/src/rpc/routers/tedi-app-assignments.ts: listFgaRelationsByApp checks app.organizationId before querying Descope",
+			"apps/api/src/rpc/routers/assignment-reads.ts: listFgaRelationsByApp checks app.organizationId before querying Descope",
 		negativeTest:
 			"apps/api/src/rpc/routers/tedi-app-assignments.fga-relations.test.ts: refuses an app outside the caller's organization before querying Descope",
 	},
@@ -31,7 +31,7 @@ export const OBJECT_AUTHORIZATION_REVIEWS: ObjectAuthorizationReview[] = [
 		endpoint: "tediAppAssignments/listFgaRelationsByTedi",
 		authority: "tenant_object",
 		objectCheck:
-			"apps/api/src/rpc/routers/tedi-app-assignments.ts: listFgaRelationsByTedi checks tedi.organizationId and withholds foreign app identifiers",
+			"apps/api/src/rpc/routers/assignment-reads.ts: listFgaRelationsByTedi checks tedi.organizationId and withholds foreign app identifiers",
 		negativeTest:
 			"apps/api/src/rpc/routers/tedi-app-assignments.fga-relations.test.ts: refuses a tedi outside the caller's organization before querying Descope",
 	},

@@ -82,6 +82,7 @@ vi.mock("@tedix/db/queries/tedis", async (importOriginal) => {
 	return { ...actual, getTediById: mocks.getTediById };
 });
 
+import { reconcileManagedByTedi } from "./assignment-managed";
 import { tediAppAssignmentsContractRouter } from "./tedi-app-assignments";
 
 const ORG_ID = "3f4d1c7a-8b2e-4f61-9a0d-5c6e7f8a9b01";
@@ -545,9 +546,12 @@ describe("reconcileManagedByTedi surfaces every AIH client sync it attempted", (
 		]);
 		mocks.getAssignedAppRoles.mockResolvedValue({ [APP_ID]: "operator" });
 		mocks.ensureTediAihClientForApp.mockResolvedValue(CREATED_SYNC);
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
+		const client = createRouterClient(
+			{ reconcileManagedByTedi },
+			{
+				context: context(),
+			},
+		);
 
 		const result = await client.reconcileManagedByTedi({
 			tediId: TEDI_ID,

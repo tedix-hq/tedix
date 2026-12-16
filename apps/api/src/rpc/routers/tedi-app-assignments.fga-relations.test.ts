@@ -62,7 +62,10 @@ vi.mock("@tedix/db/queries/tedis", async (importOriginal) => {
 	};
 });
 
-import { tediAppAssignmentsContractRouter } from "./tedi-app-assignments";
+import {
+	listFgaRelationsByApp,
+	listFgaRelationsByTedi,
+} from "./assignment-reads";
 
 const ORG_ID = "3f4d1c7a-8b2e-4f61-9a0d-5c6e7f8a9b01";
 const FOREIGN_ORG_ID = "8a7b6c5d-4e3f-4a2b-9c8d-7e6f5a4b3c2d";
@@ -93,9 +96,10 @@ function context(): BaseContext {
 }
 
 function client() {
-	return createRouterClient(tediAppAssignmentsContractRouter, {
-		context: context(),
-	});
+	return createRouterClient(
+		{ listFgaRelationsByApp, listFgaRelationsByTedi },
+		{ context: context() },
+	);
 }
 
 const ACTIVE_TEDI = {
