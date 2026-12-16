@@ -1,6 +1,13 @@
 /// <reference types="bun-types" />
 import { afterAll, expect, mock, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdtempSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SetupHost } from "./setup";
@@ -184,6 +191,26 @@ function begin() {
 	waitForLogin();
 	return setupAction("run-tasks", "codex", host);
 }
+
+test("a truncated settings temp file leaves the previous settings readable", () => {
+	const path = join(folder, "settings.json");
+	const temp = `${path}.tmp`;
+	const previous = {
+		organization: "org_example",
+		repo: join(folder, "project"),
+	};
+	saveSettings(previous);
+	expect(statSync(path).mode & 0o777).toBe(0o600);
+
+	writeFileSync(temp, '{"organization":');
+	chmodSync(temp, 0o644);
+	expect(settings()).toEqual(previous);
+
+	saveSettings({ appearance: "dark" });
+	expect(settings()).toEqual({ ...previous, appearance: "dark" });
+	expect(statSync(path).mode & 0o777).toBe(0o600);
+	expect(existsSync(temp)).toBe(false);
+});
 
 test("one task-enable action waits for authorization then installs and starts without a folder choice", async () => {
 	const enabling = begin();

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { app } from "electron";
@@ -53,7 +53,13 @@ export function settings(): Settings {
 	}
 }
 export function saveSettings(change: Settings): void {
-	writeFileSync(settingsFile(), JSON.stringify({ ...settings(), ...change }));
+	const path = settingsFile();
+	const temp = `${path}.tmp`;
+	writeFileSync(temp, JSON.stringify({ ...settings(), ...change }), {
+		mode: 0o600,
+	});
+	chmodSync(temp, 0o600);
+	renameSync(temp, path);
 }
 
 export const steps: Record<string, StepRun> = {};
