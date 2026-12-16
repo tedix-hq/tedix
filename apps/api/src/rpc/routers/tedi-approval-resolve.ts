@@ -16,7 +16,7 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
 import { resolveToolCatalogApprovalRequest } from "@tedix/db/queries/tool-review-approvals";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { type AuditActorType, insertAuditEvent } from "@tedix/db/queries/audit";
 import { SKILL_DRAFT_PROMOTION_ACTION } from "@tedix/api-contract/schemas/cognitive";
 import { settleApprovedSkillDraftPromotion } from "./skill-draft-promotion";
 import type { TediApprovalRequest as DbApprovalRequest } from "@tedix/db/schema/approvals";
@@ -230,7 +230,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 			await insertAuditEvent(context.db, {
 				organizationId,
 				actorId: resolvedBy,
-				actorType: context.authType === "service-binding" ? "service" : "user",
+				actorType: approvalAuditActorType(context.authType),
 				action: runtimeApprovalAuditAction({ status: "rejected" }),
 				resourceType: "approval_request",
 				resourceId: rejected.id,
@@ -342,7 +342,7 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 			await insertAuditEvent(context.db, {
 				organizationId,
 				actorId: resolvedBy,
-				actorType: context.authType === "service-binding" ? "service" : "user",
+				actorType: approvalAuditActorType(context.authType),
 				action: runtimeApprovalAuditAction({ status: "approved" }),
 				resourceType: "approval_request",
 				resourceId: approved.id,
@@ -386,13 +386,20 @@ export const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 		};
 	});
 
-/**
- * Resolve an approval request (approve or reject)
- */
+function approvalAuditActorType(
+	authType: BaseContext["authType"],
+): AuditActorType {
+	if (authType === "service-binding") return "service";
+	if (authType === "apikey") return "api_key";
+	return authType ?? "anonymous";
+}
+
+/** Resolve an approval request's deciding principal (approve or reject). */
 export function resolveApprovalPrincipal(
 	context: Pick<
 		BaseContext,
 		| "authType"
+		| "apiKey"
 		| "gatewayEndUserId"
 		| "browserAgentSeat"
 		| "tediId"
@@ -487,6 +494,9 @@ export function resolveApprovalPrincipal(
 		return `user:${context.user.sub}`;
 	}
 	if (context.gatewayEndUserId) return `user:${context.gatewayEndUserId}`;
+	if (context.authType === "tedi" && context.tediId)
+		return `tedi:${context.tediId}`;
+	if (context.authType === "apikey" && context.apiKey) return context.apiKey.id;
 	return context.user?.sub ?? context.authType ?? "unknown";
 }
 
@@ -691,8 +701,7 @@ export const resolveProcedure = authedOs.resolve
 			organizationId: orgId ?? existing.orgId,
 			actorId: resolvedBy,
 			actorType:
-				delegated?.actorType ??
-				(context.authType === "service-binding" ? "service" : "user"),
+				delegated?.actorType ?? approvalAuditActorType(context.authType),
 			action: runtimeApprovalAuditAction({ status: input.status }),
 			resourceType: "approval_request",
 			resourceId: input.id,

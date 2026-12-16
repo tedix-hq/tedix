@@ -278,9 +278,9 @@ describe("a tedi deciding its own approval request", () => {
 				own,
 			),
 		).toBe("human-1");
-		expect(() =>
-			resolveApprovalPrincipal({ authType: "tedi", tediId: "tedi-2" }, own),
-		).not.toThrow();
+		expect(
+			resolveApprovalPrincipal({ authType: "tedi", tediId: "T2" }, own),
+		).toBe("tedi:T2");
 	});
 
 	it("keeps the embedded chat's relayed person and its own confirmations", () => {

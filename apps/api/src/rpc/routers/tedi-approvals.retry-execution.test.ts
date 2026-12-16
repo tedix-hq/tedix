@@ -34,6 +34,22 @@ const mocks = vi.hoisted(() => ({
 	getOrganizationById: vi.fn(),
 	executor: vi.fn(),
 }));
+vi.mock("@tedix/auth/jwt", async (load) => {
+	const jwt = await load<typeof import("@tedix/auth/jwt")>();
+	return {
+		...jwt,
+		validateToken: async (...args: Parameters<typeof jwt.validateToken>) => {
+			if (args[0] !== "tedi-test-token") return jwt.validateToken(...args);
+			if (!args[1].allowTediJwt) throw new Error("Expected tedi JWT auth");
+			return {
+				entityType: "tedi",
+				tediId: "T2",
+				descopeUserId: "tedi-user-2",
+				tedixRuntimeApiScopes: ["mcp:memory.admin"],
+			};
+		},
+	};
+});
 vi.mock("@tedix/db/queries/audit", () => ({
 	insertAuditEvent: mocks.insertAuditEvent,
 }));
@@ -80,7 +96,7 @@ function createFixture() {
 }
 type Fixture = ReturnType<typeof createFixture>;
 
-const { userContext } = bindTestContexts({
+const { apiKeyContext, userContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/tediApprovals/retryExecution",
 	user: { permissions: ["settings:manage"], sub: "admin-2" },
 });
@@ -150,6 +166,53 @@ beforeEach(() => {
 	setOwnerToolExecutorForTest(mocks.executor);
 });
 afterEach(() => setOwnerToolExecutorForTest(null));
+
+describe("tediApprovals.resolve machine attribution", () => {
+	it.each([
+		{ actorType: "tedi", actorId: "tedi:T2" },
+		{ actorType: "api_key", actorId: "key-1" },
+	])(
+		"records the $actorType resolver in the decision and audit",
+		async ({ actorType, actorId }) => {
+			const { db, env } = createFixture();
+			await createApprovalRequest(db, {
+				id: APPROVAL_ID,
+				orgId: "org-1",
+				tediId: "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d",
+				actionType: "tool_write",
+				description: "Write a record",
+				payload: { kind: "tool_write" },
+				createdAt: new Date().toISOString(),
+				expiresAt: FUTURE,
+			});
+			const context =
+				actorType === "tedi"
+					? {
+							db,
+							env,
+							organizationId: "org-1",
+							headers: new Headers({ Authorization: "Bearer tedi-test-token" }),
+							url: new URL("https://api.tedix.test/rpc/tediApprovals/resolve"),
+						}
+					: apiKeyContext({ db, env, scopes: ["mcp:memory.admin"] });
+			const { resolve } = createRouterClient(tediApprovalsContractRouter, {
+				context,
+			});
+			const result = await resolve({ id: APPROVAL_ID, status: "rejected" });
+
+			expect(result.resolvedBy).toBe(actorId);
+			expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
+				db,
+				expect.objectContaining({
+					action: "approval.rejected",
+					resourceId: APPROVAL_ID,
+					actorId,
+					actorType,
+				}),
+			);
+		},
+	);
+});
 
 describe("tediApprovals.resolve workflow start", () => {
 	it.each([true, false])(
