@@ -16,6 +16,7 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
 type Entity = z.infer<typeof MemoryEntitySchema>;
@@ -60,7 +61,7 @@ function MergeCandidate({
 		},
 		onError: (error) =>
 			toast.error("Could not propose the merge", {
-				description: error.message,
+				description: errorMessage(error),
 			}),
 	});
 
@@ -68,13 +69,13 @@ function MergeCandidate({
 		<li className="grid gap-1">
 			<Text className="wrap-anywhere">{target.displayName}</Text>
 			<Text role="caption" tone="secondary" className="wrap-anywhere">
-				{match} · {target.id}
+				{match}
 			</Text>
 			<div className="flex flex-wrap gap-2">
 				<Button
 					size="sm"
 					disabled={proposal.isPending || proposal.isSuccess}
-					aria-label={`Propose merge into ${target.displayName} (${target.id})`}
+					aria-label={`Propose merge into ${target.displayName}`}
 					onClick={() =>
 						proposal.mutate({
 							operation: "merge_entities",

@@ -3,15 +3,26 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { listCandidates, listEntityMergeHistory } = vi.hoisted(() => ({
+const {
+	listCandidates,
+	listEntityMergeHistory,
+	proposeResolution,
+	toastError,
+} = vi.hoisted(() => ({
 	listCandidates: vi.fn().mockResolvedValue({ candidates: [] }),
 	listEntityMergeHistory: vi.fn(),
+	proposeResolution: vi.fn(),
+	toastError: vi.fn(),
+}));
+vi.mock("@/components/kumo/toast", () => ({
+	toast: { success: vi.fn(), error: toastError },
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		memoryEntities: {
 			listEntityMergeHistory,
 			listCandidates,
+			proposeResolution,
 		},
 	},
 }));
@@ -156,6 +167,51 @@ it("shows readable merge statuses and 'Deleted entity' for entities that no long
 		expect(host.textContent).not.toContain(ids.source);
 		expect(host.textContent).not.toContain(ids.target);
 		expect(host.textContent).not.toMatch(/accepted|\bproposed\b|\brejected\b/);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});
+
+it("shows only the match reason and plain failure text when a merge proposal fails without a message", async () => {
+	listEntityMergeHistory.mockResolvedValue({ proposals: [], nextCursor: null });
+	listCandidates.mockResolvedValueOnce({
+		candidates: [
+			{ entity: entity(ids.target, "Ada L."), matchedBy: "canonical" },
+		],
+	});
+	proposeResolution.mockRejectedValueOnce(new Error(""));
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<MemoryEntityMergeReview
+						entity={entity(ids.entity, "Ada") as never}
+						dismissed={new Set()}
+						onDismiss={() => {}}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("Exact name");
+		});
+		expect(host.textContent).not.toContain(ids.target);
+		const button = [...host.querySelectorAll("button")].find((b) =>
+			b.textContent?.includes("Propose merge into this entity"),
+		);
+		await act(async () => button?.click());
+		await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+		expect(toastError).toHaveBeenCalledWith("Could not propose the merge", {
+			description: "The request failed.",
+		});
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();
