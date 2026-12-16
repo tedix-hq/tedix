@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { prefetchWorkspacesRoute } from "@/lib/os-route-loaders";
 import { ListPending } from "@/routes/-pending";
 import { WorkspaceLibraryPage } from "@/components/workspace-library-page";
 
@@ -9,7 +8,12 @@ export const Route = createFileRoute("/_session/_tenant/workspaces")({
 		search.view === "archived" ? { view: "archived" } : {},
 	// Warm the query on link intent. The page owns loading and retry on entry.
 	loader: ({ context, preload }) =>
-		preload ? prefetchWorkspacesRoute(context.queryClient) : undefined,
+		preload
+			? import("@/lib/workspace-route-loaders").then(
+					({ prefetchWorkspacesRoute }) =>
+						prefetchWorkspacesRoute(context.queryClient),
+				)
+			: undefined,
 	component: WorkspacesRoute,
 	pendingComponent: ListPending,
 });

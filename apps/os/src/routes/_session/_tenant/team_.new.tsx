@@ -3,7 +3,6 @@ import * as z from "zod";
 import type { CreateTediChannel } from "@/components/create-tedi-form";
 import { CreateTediPage } from "@/components/create-tedi-page";
 import { OsRouteError } from "@/components/os-route-boundaries";
-import { prefetchCreateTediRoute } from "@/lib/os-route-loaders";
 import { DetailPending } from "@/routes/-pending";
 
 const searchSchema = z.object({
@@ -15,7 +14,10 @@ const searchSchema = z.object({
 export const Route = createFileRoute("/_session/_tenant/team_/new")({
 	validateSearch: searchSchema,
 	loaderDeps: ({ search }) => search,
-	loader: ({ context }) => prefetchCreateTediRoute(context.queryClient),
+	loader: ({ context }) =>
+		import("@/lib/tedi-route-loaders").then(({ prefetchCreateTediRoute }) =>
+			prefetchCreateTediRoute(context.queryClient),
+		),
 	component: CreateTediRoute,
 	pendingComponent: DetailPending,
 	errorComponent: OsRouteError,

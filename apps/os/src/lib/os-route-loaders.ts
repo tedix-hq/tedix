@@ -1,21 +1,3 @@
-import { notFound } from "@tanstack/react-router";
-
-const UUID_ROUTE_PARAM =
-	/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function isUuidRouteParam(value: unknown): value is string {
-	return typeof value === "string" && UUID_ROUTE_PARAM.test(value);
-}
-
-export function optionalUuidSearchParam(value: unknown): string | undefined {
-	return isUuidRouteParam(value) ? value : undefined;
-}
-
-export function requireUuidRouteParam(value: string): string {
-	if (!isUuidRouteParam(value)) throw notFound();
-	return value;
-}
-
 type Loaders = typeof import("./os-route-loaders-impl");
 type LoaderName = {
 	[K in keyof Loaders]: K extends `prefetch${string}Route` ? K : never;
@@ -31,32 +13,6 @@ function demandLoaded<K extends LoaderName>(name: K): Loaders[K] {
 		})) as Loaders[K];
 }
 
-export const prefetchCanvasRoute = demandLoaded("prefetchCanvasRoute");
-export const prefetchOutputRoute = demandLoaded("prefetchOutputRoute");
-export const prefetchHomeExecutionRoute = demandLoaded(
-	"prefetchHomeExecutionRoute",
-);
-export const prefetchWorkspacesRoute = demandLoaded("prefetchWorkspacesRoute");
-export const prefetchOutputsRoute = demandLoaded("prefetchOutputsRoute");
-export const prefetchTeamRoute = demandLoaded("prefetchTeamRoute");
-export const prefetchCreateTediRoute = demandLoaded("prefetchCreateTediRoute");
-export const prefetchTediDetailRoute = demandLoaded("prefetchTediDetailRoute");
-export const prefetchTediAuthorityRoute = demandLoaded(
-	"prefetchTediAuthorityRoute",
-);
-export const prefetchTediTelemetryRoute = demandLoaded(
-	"prefetchTediTelemetryRoute",
-);
-export const prefetchTediLearningRoute = demandLoaded(
-	"prefetchTediLearningRoute",
-);
-export const prefetchTediMemoryRoute = demandLoaded("prefetchTediMemoryRoute");
-export const prefetchTediMailboxRoute = demandLoaded(
-	"prefetchTediMailboxRoute",
-);
-export const prefetchTediSettingsRoute = demandLoaded(
-	"prefetchTediSettingsRoute",
-);
 export const prefetchAdminApiKeysRoute = demandLoaded(
 	"prefetchAdminApiKeysRoute",
 );
@@ -94,16 +50,4 @@ export const prefetchSidebarAppRoute = demandLoaded("prefetchSidebarAppRoute");
 export const prefetchCatalogRoute = demandLoaded("prefetchCatalogRoute");
 export const prefetchCatalogDetailRoute = demandLoaded(
 	"prefetchCatalogDetailRoute",
-);
-export const prefetchAppDetailRoute = demandLoaded("prefetchAppDetailRoute");
-export const prefetchAppOverviewRoute = demandLoaded(
-	"prefetchAppOverviewRoute",
-);
-export const prefetchAppAnalyticsRoute = demandLoaded(
-	"prefetchAppAnalyticsRoute",
-);
-export const prefetchAppContentRoute = demandLoaded("prefetchAppContentRoute");
-export const prefetchAppToolsRoute = demandLoaded("prefetchAppToolsRoute");
-export const prefetchAppSettingsRoute = demandLoaded(
-	"prefetchAppSettingsRoute",
 );

@@ -3,7 +3,6 @@ import {
 	OutputDetailPage,
 	OutputDetailPending,
 } from "@/components/output-detail";
-import { prefetchOutputRoute } from "@/lib/os-route-loaders";
 import { READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
 
 export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
@@ -15,7 +14,9 @@ export const Route = createFileRoute("/_session/_tenant/outputs_/$outputId")({
 			? { view: READ_ONLY_OUTPUT_VIEW }
 			: {},
 	loader: ({ context, params }) =>
-		prefetchOutputRoute(context.queryClient, params.outputId),
+		import("@/lib/workspace-route-loaders").then(({ prefetchOutputRoute }) =>
+			prefetchOutputRoute(context.queryClient, params.outputId),
+		),
 	component: OutputDetailPage,
 	pendingComponent: OutputDetailPending,
 });

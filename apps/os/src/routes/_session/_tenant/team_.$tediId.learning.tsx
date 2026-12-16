@@ -7,7 +7,6 @@ import {
 	SKILL_WORKSHOP_ENTRY,
 	WorkspaceAppRenderer,
 } from "@/components/workspace-app-renderer";
-import { prefetchTediLearningRoute } from "@/lib/os-route-loaders";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useInstalledApp } from "@/lib/use-work-apps";
 import {
@@ -19,7 +18,9 @@ export const Route = createFileRoute(
 	"/_session/_tenant/team_/$tediId/learning",
 )({
 	loader: ({ context, params }) =>
-		prefetchTediLearningRoute(context.queryClient, params.tediId),
+		import("@/lib/tedi-route-loaders").then(({ prefetchTediLearningRoute }) =>
+			prefetchTediLearningRoute(context.queryClient, params.tediId),
+		),
 	component: LearningRoute,
 });
 

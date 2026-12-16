@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { TeamPage } from "@/components/team-page";
-import { prefetchTeamRoute } from "@/lib/os-route-loaders";
 import { validateTeamSearch } from "@/lib/team-tabs";
 import { ListPending } from "@/routes/-pending";
 
@@ -14,7 +13,10 @@ export const Route = createFileRoute("/_session/_tenant/team")({
 		sort: search.sort,
 		order: search.order,
 	}),
-	loader: ({ context, deps }) => prefetchTeamRoute(context.queryClient, deps),
+	loader: ({ context, deps }) =>
+		import("@/lib/tedi-route-loaders").then(({ prefetchTeamRoute }) =>
+			prefetchTeamRoute(context.queryClient, deps),
+		),
 	component: TeamRoute,
 	pendingComponent: ListPending,
 });

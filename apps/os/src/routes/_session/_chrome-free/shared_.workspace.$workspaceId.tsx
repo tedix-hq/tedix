@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SharedWorkspacePage } from "@/components/shared-workspace-page";
-import { requireUuidRouteParam } from "@/lib/os-route-loaders";
+import { requireUuidRouteParam } from "@/lib/route-params";
 import { DetailPending } from "@/routes/-pending";
 
 export const Route = createFileRoute(

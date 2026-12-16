@@ -16,10 +16,7 @@ import {
 import { useMediaQuery } from "@/lib/use-media-query";
 import { validateWorkspaceSearch } from "@/lib/canvas-search";
 import { shouldRenderOrganizationLauncher } from "@/lib/os-layout-routing";
-import {
-	prefetchCanvasRoute,
-	requireUuidRouteParam,
-} from "@/lib/os-route-loaders";
+import { requireUuidRouteParam } from "@/lib/route-params";
 import { CanvasPending } from "@/routes/-pending";
 import { osApi } from "@/lib/api";
 import {
@@ -71,7 +68,10 @@ export const Route = createFileRoute(
 	loader: async ({ context, deps, params }) => {
 		const workspaceId = requireUuidRouteParam(params.workspaceId);
 		if (deps.phoneChat) return;
-		return prefetchCanvasRoute(context.queryClient, workspaceId);
+		return import("@/lib/workspace-route-loaders").then(
+			({ prefetchCanvasRoute }) =>
+				prefetchCanvasRoute(context.queryClient, workspaceId),
+		);
 	},
 	component: WorkspaceRoute,
 	pendingComponent: CanvasPending,
