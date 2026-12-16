@@ -7,21 +7,48 @@
 import { coreDb } from "@tedix/db/core-store/scope";
 import { type DbClient } from "@tedix/db/client";
 import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
-import { listRecentlyActiveTedis } from "@tedix/db/queries/tedi-memory";
+import {
+	countReflectionTedis,
+	listReflectionTedis,
+} from "@tedix/db/queries/tedi-memory";
 import type { TediHostEnv } from "../lib/platform-hosts";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	deliverMemoryReflection,
-	memoryReflectionEnabled,
 	quietConversations,
 	REFLECTION_LOOKBACK_MS,
 	reflectionText,
 } from "../services/tedi-memory-reflection";
 
 const TEDIS_PER_TICK = 40;
+const TICK_MS = 10 * 60_000;
 const EVENTS_PER_TEDI = 80;
 const RUN_BUDGET_MS = 30_000;
 const ORGANIZATION_PAGE_SIZE = 50;
+
+/**
+ * One tick's slice of the tedis that reflection applies to. Each tick moves a
+ * window of `TEDIS_PER_TICK` along the id-ordered list, wrapping at the end, so
+ * every tedi comes up within ceil(total / TEDIS_PER_TICK) ticks. The window
+ * position comes from the clock, so no state has to be stored between ticks.
+ */
+async function tedisForTick(db: DbClient, now: number) {
+	const since = new Date(now - REFLECTION_LOOKBACK_MS).toISOString();
+	const total = await countReflectionTedis(db, { since });
+	if (total === 0) return [];
+	const offset = (Math.floor(now / TICK_MS) * TEDIS_PER_TICK) % total;
+	const page = await listReflectionTedis(db, {
+		since,
+		limit: TEDIS_PER_TICK,
+		offset,
+	});
+	const wrapped = Math.min(TEDIS_PER_TICK - page.length, offset);
+	if (wrapped <= 0) return page;
+	return [
+		...page,
+		...(await listReflectionTedis(db, { since, limit: wrapped })),
+	];
+}
 
 export async function reflectOnQuietConversations(input: {
 	db: DbClient;
@@ -31,18 +58,11 @@ export async function reflectOnQuietConversations(input: {
 }): Promise<Record<string, number>> {
 	const { db, now } = input;
 	const deadline = Date.now() + RUN_BUDGET_MS;
-	const counts = { tedis: 0, off: 0, turns: 0, deduplicated: 0, failed: 0 };
-	const tedis = await listRecentlyActiveTedis(db, {
-		since: new Date(now - REFLECTION_LOOKBACK_MS).toISOString(),
-		limit: TEDIS_PER_TICK,
-	});
+	const counts = { tedis: 0, turns: 0, deduplicated: 0, failed: 0 };
+	const tedis = await tedisForTick(db, now);
 	counts.tedis = tedis.length;
 	for (const tedi of tedis) {
 		if (Date.now() >= deadline) break;
-		if (!memoryReflectionEnabled(tedi.runtimeOverrides)) {
-			counts.off++;
-			continue;
-		}
 		try {
 			const events = await listTediRuntimeEventsForRouter(db, {
 				organizationId: tedi.orgId,
