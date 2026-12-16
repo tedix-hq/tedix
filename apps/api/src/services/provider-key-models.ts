@@ -109,9 +109,17 @@ export async function listProviderKeyModels(input: {
 				/^(?:text-embedding|whisper|tts|dall-e|gpt-image|chatgpt-image|sora|text-moderation|omni-moderation|gpt-(?:audio|realtime))(?:-|$)/;
 			const specialized4o =
 				/^gpt-4o(?:-mini)?-(?:audio|realtime|transcribe|tts)(?:-|$)/;
+			// These only work on /v1/completions; own-key chat uses Responses.
+			const completionsOnly =
+				/^(?:babbage|davinci)-\d+$|^gpt-3\.5-turbo-instruct(?:-|$)/;
 			return data
 				.map((model) => model.id)
-				.filter((id) => !nonChatFamily.test(id) && !specialized4o.test(id));
+				.filter(
+					(id) =>
+						!nonChatFamily.test(id) &&
+						!specialized4o.test(id) &&
+						!completionsOnly.test(id),
+				);
 		}
 		case "aws-bedrock": {
 			const credentials = parseAwsKeySecret(secret);

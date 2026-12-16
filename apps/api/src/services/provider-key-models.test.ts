@@ -31,6 +31,10 @@ it("keeps OpenAI chat models and drops known non-chat families", async () => {
 		"gpt-4o-mini-tts",
 		"gpt-audio-mini",
 		"gpt-realtime",
+		"babbage-002",
+		"davinci-002",
+		"gpt-3.5-turbo-instruct",
+		"gpt-3.5-turbo-instruct-0914",
 	];
 	const fetchImpl = vi.fn(async () =>
 		json({ data: [...chatModels, ...nonChatModels].map((id) => ({ id })) }),
