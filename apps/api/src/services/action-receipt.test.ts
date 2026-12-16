@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+	actionReadbackPlan,
 	verifyAction,
 	renderActionReceipt,
 } from "@tedix/api-contract/utils/action-receipt";
@@ -113,5 +114,32 @@ describe("verified action receipts", () => {
 		});
 		expect(reads).toBe(0);
 		expect(receipt.verified).toBe(false);
+	});
+	it("plans a Work Item read for Work Item writes only", () => {
+		expect(
+			actionReadbackPlan(
+				"work.add_work_item_comment",
+				{ id: "work-1" },
+				{ id: "comment-1" },
+				"workItems/addComment",
+			),
+		).toMatchObject({
+			readEndpoint: "workItems/getById",
+			args: { id: "work-1" },
+		});
+		for (const [operation, endpoint] of [
+			["work.create_work_case", "workItems/createCase"],
+			["work.update_work_case", "workItems/updateCase"],
+			["work.reopen_epic", "workItems/reopenCase"],
+			["work.move_epic", "workItems/moveCase"],
+			["work.put_work_resource_pool", "workItems/putResourcePool"],
+			["work.put_work_budget_envelope", "workItems/putBudgetEnvelope"],
+		] as const) {
+			for (const ep of [endpoint, undefined]) {
+				expect(
+					actionReadbackPlan(operation, {}, { id: "case-1" }, ep),
+				).toBeNull();
+			}
+		}
 	});
 });

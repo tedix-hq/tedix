@@ -15,6 +15,19 @@ export const ACTION_RECEIPT_META_KEY = "tedix/actionReceipt";
 export const ACTION_RECEIPT_INSTRUCTION =
 	"After every write or action, read the exact target back through an authorized read tool. End your reply with a short receipt: what changed, the full object URL (including a sheet range or Work comment when applicable), its actual read-back state, and the authenticated actor. Use actionReceipts and completionEvidence when supplied. A successful tool return, queued run, or approval is not verified completion. If read-back is unavailable, say verification is unavailable and do not claim success or repeat the write. This also applies to Work comments from skill workflows.";
 
+/** workItems/* writes whose result is a Case, pool or envelope, not a Work Item. */
+const NON_WORK_ITEM_WRITES = new Set([
+	"workItems/createCase",
+	"workItems/updateCase",
+	"workItems/reopenCase",
+	"workItems/moveCase",
+	"workItems/addCaseComment",
+	"workItems/putResourcePool",
+	"workItems/putBudgetEnvelope",
+]);
+const NON_WORK_ITEM_TOOLS =
+	/^(create_work_case|update_work_case|reopen_epic|move_epic|add_work_case_comment|put_work_resource_pool|put_work_budget_envelope)$/;
+
 /** Only explicit resource contracts select a read; never guess a provider tool. */
 export function actionReadbackPlan(
 	operation: string,
@@ -193,7 +206,9 @@ export function actionReadbackPlan(
 	}
 	if (
 		(/work_item/.test(name) || endpoint?.startsWith("workItems/")) &&
-		!/^(get|list|find|search|preview)_/.test(name)
+		!/^(get|list|find|search|preview)_/.test(name) &&
+		!(endpoint && NON_WORK_ITEM_WRITES.has(endpoint)) &&
+		!NON_WORK_ITEM_TOOLS.test(name)
 	) {
 		const id =
 			data?.workItemId ??
