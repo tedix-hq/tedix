@@ -452,10 +452,24 @@ const importOpenCodeGateways = os.importOpenCodeGateways
 				});
 			const suffix = crypto.randomUUID().replaceAll("-", "").toUpperCase();
 			const keySecretRef = `${id.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_KEY_${suffix}`;
+			// A gateway goes live only after its own test call passes, as for the
+			// dialogs; a failed or refused test saves it turned off.
+			const tested = await probeGateway({
+				baseUrl,
+				apiKey: key,
+				model: Object.keys(models)[0],
+				guard: providerTestGuard({
+					db: context.db,
+					env: context.env,
+					organizationId,
+					providers,
+					providerId: null,
+				}),
+			}).catch(() => null);
 			providers[id] = {
 				name,
 				kind: "gateway",
-				enabled: true,
+				enabled: tested?.call.ok === true,
 				billing: "Your own gateway: it bills you, Tedix adds no fee",
 				gateway: { type: "openai-compatible", baseUrl, keySecretRef },
 				efforts: [],

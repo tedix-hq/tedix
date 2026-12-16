@@ -115,7 +115,10 @@ beforeEach(() => {
 		.mockImplementation(async (_db: unknown, value: typeof row) => value);
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
 
 describe("dispatcher health router", () => {
 	it("lists all Anthropic pages using only the owner's saved provider key", async () => {
@@ -739,7 +742,7 @@ describe("dispatcher health router", () => {
 		expect(gatewayMocks.getOrgSecret).not.toHaveBeenCalled();
 	});
 
-	it("imports a gateway as an admin with its listed models and encrypted key", async () => {
+	it("imports a gateway as an admin with its listed models and encrypted key, on only when its test passes", async () => {
 		const base = context("org-1");
 		const masterKey = btoa("s".repeat(32));
 		const client = createRouterClient(dispatcherHealthContractRouter, {
@@ -753,6 +756,12 @@ describe("dispatcher health router", () => {
 				user: { ...base.user!, permissions: ["settings:manage"] },
 			} as BaseContext,
 		});
+		const models = {
+			"openai/gpt-5-mini": {
+				limit: { context: 400_000, output: 128_000 },
+				cost: { input: 0.25, output: 2 },
+			},
+		};
 		const input = {
 			expectedRevision: 0,
 			gateways: [
@@ -760,15 +769,22 @@ describe("dispatcher health router", () => {
 					name: "OpenRouter",
 					baseUrl: "https://openrouter.ai/api/v1",
 					key: "test-import-key",
-					models: {
-						"openai/gpt-5-mini": {
-							limit: { context: 400_000, output: 128_000 },
-							cost: { input: 0.25, output: 2 },
-						},
-					},
+					models,
+				},
+				{
+					name: "Broken",
+					baseUrl: "https://broken.example.com/v1",
+					key: "wrong-import-key",
+					models,
 				},
 			],
 		};
+		const fetch = vi.fn<typeof globalThis.fetch>(async (url) =>
+			new URL(String(url)).host === "broken.example.com"
+				? new Response("denied", { status: 401 })
+				: Response.json({ data: [{ id: "openai/gpt-5-mini" }] }),
+		);
+		vi.stubGlobal("fetch", fetch);
 		runnerPolicy.listRunnerPolicyRevisions.mockReset().mockResolvedValue([]);
 		runnerPolicy.appendRunnerPolicyRevision
 			.mockReset()
@@ -807,9 +823,15 @@ describe("dispatcher health router", () => {
 			},
 			models: input.gateways[0]!.models,
 		});
+		expect(saved.policy.providers?.["gateway/broken"]).toMatchObject({
+			kind: "gateway",
+			enabled: false,
+			gateway: { baseUrl: input.gateways[1]!.baseUrl },
+		});
 		expect(JSON.stringify(saved)).not.toContain(input.gateways[0]!.key);
 		const { newSecrets } =
 			runnerPolicy.appendRunnerPolicyRevision.mock.calls[0]![1];
+		expect(newSecrets).toHaveLength(2);
 		expect(newSecrets).toMatchObject([
 			{
 				name:
@@ -818,6 +840,7 @@ describe("dispatcher health router", () => {
 						: undefined,
 				hint: "...-key",
 			},
+			{},
 		]);
 		expect(
 			await decryptSecret(masterKey, "org-1", newSecrets[0].encryptedValue),
