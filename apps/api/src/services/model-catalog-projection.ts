@@ -12,6 +12,7 @@ import {
 	enabledChatProviders,
 	gatewayForModelRef,
 	organizationModelCatalog,
+	providerKeyCandidates,
 	providerKeyFor,
 } from "@tedix/api-contract/utils/runner-providers";
 import {
@@ -140,9 +141,11 @@ type SpendQuery = ReturnType<typeof providerKeySpendAttribution>;
 /**
  * Refs whose own key or gateway reached its monthly spend limit: the same
  * rule and spend read as admission, so the picker names what a send would
- * refuse. Providers without a limit are not read.
+ * refuse. Admission falls through to the next key of a vendor after a spend
+ * refusal, so a model is blocked only when every key that could run it is at
+ * or over its limit. Providers without a limit are not read.
  */
-async function providersOverSpendLimit(input: {
+export async function providersOverSpendLimit(input: {
 	db: DbClient;
 	organizationId: string;
 	providers: RunnerProviders;
@@ -166,20 +169,24 @@ async function providersOverSpendLimit(input: {
 	const blocked = new Map<string, { detail: string }>();
 	await Promise.all(
 		input.entries.map(async (entry) => {
-			let owner: { id: string; name: string; limit?: number };
-			let query: SpendQuery;
+			type Owner = { id: string; name: string; limit?: number };
+			let owners: Array<{ owner: Owner; query: SpendQuery }>;
 			const gateway = gatewayForModelRef(input.providers, entry.ref);
 			if (gateway) {
-				owner = {
-					id: gateway.id,
-					name: gateway.provider.name,
-					limit: gateway.provider.monthlySpendLimitUsd,
-				};
-				query = {
-					provider: "tenant",
-					providerResource: null,
-					gatewayProviderId: gateway.id,
-				};
+				owners = [
+					{
+						owner: {
+							id: gateway.id,
+							name: gateway.provider.name,
+							limit: gateway.provider.monthlySpendLimitUsd,
+						},
+						query: {
+							provider: "tenant",
+							providerResource: null,
+							gatewayProviderId: gateway.id,
+						},
+					},
+				];
 			} else if (
 				entry.provider === "aws-bedrock" ||
 				entry.provider === "azure-openai" ||
@@ -188,26 +195,43 @@ async function providersOverSpendLimit(input: {
 				entry.provider === "google" ||
 				(entry.provider === "workers-ai" && entry.modelId.startsWith("@cf/"))
 			) {
-				const found = providerKeyFor(
+				owners = providerKeyCandidates(
 					input.providers,
 					entry.provider,
 					entry.modelId,
-				);
-				const key = found?.provider.apiKey;
-				if (!found || !key) return;
-				owner = {
-					id: found.id,
-					name: found.provider.name,
-					limit: found.provider.monthlySpendLimitUsd,
-				};
-				query = providerKeySpendAttribution(input.providers, found.id, key);
-			} else return;
-			if (owner.limit === undefined) return;
-			const costUsd = await spent(owner.id, query);
-			if (costUsd >= owner.limit)
-				blocked.set(entry.ref, {
-					detail: `${owner.name} reached its monthly spend limit of ${usd(owner.limit)}: ${usd(costUsd)} spent since ${since.slice(0, 10)}. An organization owner can raise or remove the limit on Settings > Providers.`,
+				).flatMap((found) => {
+					const key = found.provider.apiKey;
+					return key
+						? [
+								{
+									owner: {
+										id: found.id,
+										name: found.provider.name,
+										limit: found.provider.monthlySpendLimitUsd,
+									},
+									query: providerKeySpendAttribution(
+										input.providers,
+										found.id,
+										key,
+									),
+								},
+							]
+						: [];
 				});
+			} else return;
+			if (!owners.length) return;
+			const over: Array<{ owner: Owner & { limit: number }; costUsd: number }> =
+				[];
+			for (const { owner, query } of owners) {
+				if (owner.limit === undefined) return;
+				const costUsd = await spent(owner.id, query);
+				if (costUsd < owner.limit) return;
+				over.push({ owner: { ...owner, limit: owner.limit }, costUsd });
+			}
+			const { owner, costUsd } = over[0]!;
+			blocked.set(entry.ref, {
+				detail: `${owner.name} reached its monthly spend limit of ${usd(owner.limit)}: ${usd(costUsd)} spent since ${since.slice(0, 10)}. An organization owner can raise or remove the limit on Settings > Providers.`,
+			});
 		}),
 	);
 	return blocked;
