@@ -1,0 +1,319 @@
+import {
+	WorkListSkeleton,
+	WorkReadFailure,
+	WorkEmpty,
+} from "@/components/work-surface-primitives";
+import {
+	interactionContextLabel,
+	interactionSubject,
+} from "@/lib/work-interaction-display";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@/components/kumo/link";
+import { DataTable, type TableColumn } from "@/components/kumo/data-table";
+import {
+	PageSection,
+	SectionDescription,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
+import { sentenceCase } from "@/lib/format";
+import {
+	workInteractionsQueryOptions,
+	workUrgentInteractionsQueryOptions,
+} from "@/lib/query-options/work-operations";
+import {
+	useEpicOptions,
+	useProjectOptions,
+} from "@/components/work-form-pickers";
+import { workPrincipalTooltip } from "@/lib/work-display";
+import { NeedsYouNowSection } from "@/components/needs-you-now-section";
+import type { WorkQuestionsView } from "@/components/work-interactions-filters";
+import {
+	EarlierTurnsToggle,
+	RequestRowMenu,
+	requestHref,
+	requestRowActions,
+	requestRowActionsLabel,
+	requestRows,
+	requestSender,
+	requestStatus,
+	useExpandedGroups,
+	type InteractionRow,
+} from "@/components/request-rows";
+import {
+	namedWorkPrincipal,
+	useWorkPrincipalNames,
+	useCursorPaging,
+	PageControls,
+} from "./work-operations-shared";
+
+export function WorkInteractionsList({
+	search,
+	paging,
+}: {
+	search: WorkQuestionsView;
+	paging: ReturnType<typeof useCursorPaging<{ at: string; id: string }>>;
+}) {
+	const listView = search.view;
+	const groups = useExpandedGroups();
+	const interactionOptions = workInteractionsQueryOptions(
+		paging.cursor,
+		listView,
+		search.state === "open" ? ["open"] : undefined,
+	);
+	const query = useQuery(interactionOptions);
+	const urgentQuery = useQuery({
+		...workUrgentInteractionsQueryOptions(),
+		enabled: listView === "inbox",
+	});
+	const queueRows = query.data?.data ?? [];
+	const closedIds = new Set(
+		queueRows
+			.filter((row) => row.effectiveState !== "open")
+			.map((row) => row.request.id),
+	);
+	const urgentRows =
+		listView === "inbox"
+			? (urgentQuery.data?.data ?? []).filter(
+					(row) =>
+						row.effectiveState === "open" && !closedIds.has(row.request.id),
+				)
+			: [];
+	const urgentIds = new Set(urgentRows.map((row) => row.request.id));
+	const visibleRows = queueRows.filter((row) => !urgentIds.has(row.request.id));
+	const names = useWorkPrincipalNames(
+		(queueRows[0] ?? urgentRows[0])?.request.orgId,
+	);
+	const epicOptions = useEpicOptions();
+	const projectOptions = useProjectOptions();
+	const currentRows = visibleRows.filter(
+		(row) => row.effectiveState !== "expired",
+	);
+	const expiredRows = visibleRows.filter(
+		(row) => row.effectiveState === "expired",
+	);
+	const toTableRows = (rows: InteractionRow[]) =>
+		requestRows(rows, groups, listView === "inbox").map(
+			({ row, earlierCount }) => {
+				const { request, effectiveState, workItem, responseCount } = row;
+				const sender = requestSender(row, names);
+				const context = (
+					<Text as="p" role="label" tone="secondary" className="break-words">
+						{interactionContextLabel(request, {
+							workItemTitle: workItem?.title,
+							epicTitle: epicOptions.options.find(
+								(option) => option.value === request.caseId,
+							)?.label,
+							projectName: projectOptions.options.find(
+								(option) => option.value === request.projectId,
+							)?.label,
+						})}{" "}
+						· {sentenceCase(request.kind)}
+					</Text>
+				);
+				const target = (
+					<span
+						title={workPrincipalTooltip(
+							request.requestedFromType,
+							request.requestedFromId,
+							names,
+						)}
+					>
+						{namedWorkPrincipal(
+							request.requestedFromType,
+							request.requestedFromId,
+							names,
+						)}
+					</span>
+				);
+				const toggle = (
+					<EarlierTurnsToggle
+						count={earlierCount}
+						expanded={groups.isExpanded(request.id)}
+						onToggle={() => groups.toggle(request.id)}
+					/>
+				);
+				return {
+					row,
+					context,
+					target,
+					toggle,
+					sender,
+					responseCount,
+					state: requestStatus(request, effectiveState),
+				};
+			},
+		);
+	const columns: TableColumn<ReturnType<typeof toTableRows>[number]>[] = [
+		{
+			header: "Request",
+			cellClassName: "whitespace-normal",
+			accessor: ({ row, context, toggle }) => (
+				<>
+					<Link variant="record" href={requestHref(row.request.id)}>
+						{interactionSubject(row.request)}
+					</Link>
+					{context}
+					{toggle}
+				</>
+			),
+		},
+		{ header: "State", accessor: "state" },
+		{ header: "From", accessor: "sender" },
+		{ header: "Target", accessor: "target" },
+		{ header: "Responses", accessor: "responseCount" },
+	];
+	const requestTable = (rows: InteractionRow[], label: string) => (
+		<DataTable
+			data={toTableRows(rows)}
+			columns={columns}
+			rowKey={({ row }) => row.request.id}
+			rowActions={({ row }) => requestRowActions(row)}
+			rowActionsLabel={({ row }) => requestRowActionsLabel(row)}
+			scrollLabel={label}
+			collectionItem={({
+				row,
+				context,
+				target,
+				toggle,
+				sender,
+				responseCount,
+				state,
+			}) => (
+				<li
+					className="grid min-w-0 gap-1 px-3 py-2"
+					data-mobile-interaction-row
+				>
+					<div className="flex min-w-0 items-center justify-between gap-2">
+						<Link
+							variant="record"
+							href={requestHref(row.request.id)}
+							className="flex min-h-11 min-w-0 flex-1 items-center py-1 font-medium leading-snug"
+						>
+							<span className="line-clamp-2 break-words">
+								{interactionSubject(row.request)}
+							</span>
+						</Link>
+						{state}
+						<RequestRowMenu row={row} />
+					</div>
+					{context}
+					<Text as="p" role="label" tone="secondary" className="truncate">
+						From {sender} · To {target} ·{" "}
+						{responseCount === 1 ? "1 response" : `${responseCount} responses`}
+					</Text>
+					{toggle}
+				</li>
+			)}
+		/>
+	);
+	const activeView =
+		listView === "inbox"
+			? {
+					title: "Assigned to me",
+					description:
+						"Requests addressed to you. Open a record to review or respond.",
+				}
+			: listView === "outbox"
+				? {
+						title: "Requested by me",
+						description:
+							"Requests you sent. Open a record to see the recipient and any response.",
+					}
+				: {
+						title: "Organization requests",
+						description:
+							search.state === "open"
+								? "Open requests across your organization. Check the recipient to see who can respond."
+								: "Requests across your organization, including past responses.",
+					};
+	return (
+		<>
+			{listView === "inbox" && urgentQuery.isError && (
+				<WorkReadFailure
+					title="Urgent requests unavailable"
+					error={urgentQuery.error}
+					onRetry={() => urgentQuery.refetch()}
+					retrying={urgentQuery.isFetching}
+				/>
+			)}
+			<NeedsYouNowSection rows={urgentRows} names={names} />
+			<PageSection aria-labelledby="interaction-queue-title">
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle id="interaction-queue-title">
+							{activeView.title}
+						</SectionTitle>
+						<SectionDescription>{activeView.description}</SectionDescription>
+					</SectionHeading>
+				</SectionHeader>
+				{query.isPending ? (
+					<WorkListSkeleton />
+				) : query.isError ? (
+					<WorkReadFailure
+						title="Requests unavailable"
+						error={query.error}
+						onRetry={() => query.refetch()}
+						retrying={query.isFetching}
+					/>
+				) : visibleRows.length === 0 ? (
+					<WorkEmpty
+						title={
+							listView === "inbox"
+								? urgentRows.length
+									? "No other requests assigned to you"
+									: "Nothing assigned to you"
+								: listView === "outbox"
+									? "No requests from you"
+									: search.state === "open"
+										? "No open organization requests"
+										: "No organization requests"
+						}
+						description={
+							listView === "inbox" && search.state === "all"
+								? "Open Requested by me to see requests you sent."
+								: listView !== "outbox" && search.state === "open"
+									? "Choose All to see past requests."
+									: "Choose Ask for input to send a request."
+						}
+					/>
+				) : (
+					<>
+						{currentRows.length > 0 && requestTable(currentRows, "Requests")}
+						{expiredRows.length > 0 && (
+							<>
+								<Text as="h3" role="section">
+									Expired requests
+								</Text>
+								{requestTable(expiredRows, "Expired requests")}
+							</>
+						)}
+					</>
+				)}
+				{query.data?.hasMore ? (
+					<PageControls
+						label="request"
+						hasPrevious={paging.hasPrevious}
+						hasNext={Boolean(query.data.nextCursor)}
+						onPrevious={paging.reset}
+						onBack={paging.previous}
+						onNext={() => {
+							if (query.data?.nextCursor) paging.next(query.data.nextCursor);
+						}}
+					/>
+				) : paging.hasPrevious ? (
+					<PageControls
+						label="request"
+						hasPrevious
+						hasNext={false}
+						onPrevious={paging.reset}
+						onBack={paging.previous}
+						onNext={() => undefined}
+					/>
+				) : null}
+			</PageSection>
+		</>
+	);
+}

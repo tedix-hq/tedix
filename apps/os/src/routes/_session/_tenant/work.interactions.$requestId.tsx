@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
 	WorkInteractionPage,
 	WorkInteractionPending,
-} from "@/components/work-interactions-pages";
+} from "@/components/work-interaction-page";
 
 export const Route = createFileRoute(
 	"/_session/_tenant/work/interactions/$requestId",
