@@ -18,7 +18,7 @@ import {
 	workspaceSessionAllowed,
 } from "./session-access";
 import { toTurnUsage } from "./turn-loop";
-import { turnFailure } from "./wire";
+import { turnFailure } from "./turn-failure";
 import type { createWorkspaceApprovals } from "./workspace-approvals";
 import type {
 	HandOff,

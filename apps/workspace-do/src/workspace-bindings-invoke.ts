@@ -40,7 +40,8 @@ import {
 	fileWriteAppliesAtOnce,
 	ownOutputEditAppliesAtOnce,
 } from "./auto-approval";
-import { stepFailure, stepLabel, stepSummary } from "./wire";
+import { stepLabel, stepSummary } from "./step-labels";
+import { stepFailure } from "./turn-failure";
 
 export function createWorkspaceBindingInvoker(
 	host: WorkspaceBindingHost,

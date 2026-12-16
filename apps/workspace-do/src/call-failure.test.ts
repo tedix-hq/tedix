@@ -5,7 +5,7 @@ import {
 	halfCharacterPath,
 	unsavableTextError,
 } from "./call-failure";
-import { stepFailure, turnFailure } from "./wire";
+import { stepFailure, turnFailure } from "./turn-failure";
 
 test("finds half of a character anywhere in a call's arguments", () => {
 	expect(

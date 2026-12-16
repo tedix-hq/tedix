@@ -4,7 +4,7 @@ import {
 	type SqlEventLedger,
 } from "./event-ledger";
 import { callFailureText } from "./call-failure";
-import { stepFailure } from "./wire";
+import { stepFailure } from "./turn-failure";
 
 /**
  * Waits for a file a person's computer returns for a turn. The step is shown

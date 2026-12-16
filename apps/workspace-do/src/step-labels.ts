@@ -1,0 +1,278 @@
+import { isWorkspaceFileAction } from "./file-actions";
+import { tediSchedulerAction } from "./approval-modes";
+
+/**
+ * The tool a tedi called in plain words: `mail.search_messages` → "mail search
+ * messages". The name is model-authored, so only letters and digits survive.
+ */
+function tediToolName(input: unknown): string | null {
+	const tool = (input as { tool?: unknown } | null | undefined)?.tool;
+	if (typeof tool !== "string") return null;
+	const words = tool
+		.slice(0, 80)
+		.split(/[^A-Za-z0-9]+/)
+		.filter(Boolean)
+		.map((word) => word.toLowerCase());
+	return words.length ? words.join(" ") : null;
+}
+
+/** What a create call is making, by name: "the sheet Trip budget". */
+function createdThing(binding: string, input: unknown): string | null {
+	if (binding !== "apps" && binding !== "outputs") return null;
+	if (typeof input !== "object" || input === null) return null;
+	const { title, name, content } = input as Record<string, unknown>;
+	const named = binding === "apps" ? name : title;
+	if (typeof named !== "string" || !named.trim()) return null;
+	const kind =
+		binding === "apps" ? "app" : (content as { kind?: unknown } | null)?.kind;
+	const noun =
+		typeof kind === "string" &&
+		["app", "document", "sheet", "presentation"].includes(kind)
+			? kind
+			: "file";
+	return `the ${noun} ${named.trim().slice(0, 80)}`;
+}
+
+/**
+ * What a finished step found, shown under its label, for reads whose empty
+ * result would otherwise look like success: "Read 10 of your memories",
+ * "No memories matched 'harbor'".
+ */
+export function stepSummary(
+	binding: string,
+	method: string,
+	input: unknown,
+	value: unknown,
+): string | undefined {
+	if (binding === "machine" && method === "call")
+		return readOnlyCommandSummary(input, value);
+	if (binding === "chat" && method === "cancelSchedule")
+		return "Chat schedule cancelled";
+	if (binding === "tedi" && method === "call") {
+		const status = (value as { status?: unknown } | null)?.status;
+		if (status === "ok" && tediSchedulerAction(input) === "remove")
+			return "Reminder cancelled";
+		if (status === "ok") return "Returned a result";
+		if (status === "needsApproval") return "Waiting for approval";
+		return undefined;
+	}
+	if (binding !== "person" || method !== "memory" || !Array.isArray(value))
+		return undefined;
+	const query = (input as { query?: unknown } | null | undefined)?.query;
+	const words =
+		typeof query === "string" && query.trim()
+			? query.trim().slice(0, 60)
+			: null;
+	if (value.length === 0)
+		return words ? `No memories matched '${words}'` : "No memories found";
+	const count = `${value.length} of your memories`;
+	return words ? `Read ${count} about '${words}'` : `Read ${count}`;
+}
+
+/**
+ * A command that ran without asking because it only reads. The command
+ * itself stays in the step's detail.
+ */
+function readOnlyCommandSummary(input: unknown, value: unknown) {
+	const result = value as { ranAs?: unknown; status?: unknown } | null;
+	if (result?.ranAs !== "read") return undefined;
+	const call = input as { machine?: unknown; input?: unknown } | null;
+	const command = (call?.input as { command?: unknown } | null)?.command;
+	if (typeof command !== "string") return undefined;
+	const where =
+		typeof call?.machine === "string" ? call.machine.slice(0, 80) : "this Mac";
+	// The machine answers on its own: it may refuse, fail or not answer yet.
+	switch (result.status) {
+		case "done":
+			return `Ran a read-only command on ${where}`;
+		case "failed":
+			return `${where} refused or failed a read-only command`;
+		case "expired":
+			return `${where} did not pick up a read-only command`;
+		default:
+			return `Sent a read-only command to ${where}`;
+	}
+}
+
+/**
+ * Plain labels for the steps a turn takes, by binding and method. With the
+ * call's input, a create step names what it makes.
+ */
+export function stepLabel(
+	binding: string,
+	method: string,
+	input?: unknown,
+	/** An app step's declared effect; a step that only reads is not a change. */
+	appStepEffect?: "read" | "write",
+): { label: string; kind: "read" | "write" } {
+	const table: Record<string, Record<string, string>> = {
+		outputs: {
+			rename: "Renaming a file",
+			archive: "Archiving a file",
+			restore: "Restoring a file",
+			move: "Moving a file",
+			duplicate: "Duplicating a file",
+			list: "Listing documents and sheets",
+			get: "Reading a document or sheet",
+			viewImage: "Viewing an image",
+			readFileText: "Reading part of an uploaded file",
+			searchFileText: "Searching an uploaded file",
+			create: "Creating a new output",
+			revise: "Saving a new revision",
+		},
+		documents: {
+			read: "Reading a document",
+			replace: "Saving a document revision",
+			edit: "Editing document blocks",
+		},
+		sheets: {
+			read: "Reading a sheet",
+			replace: "Saving a sheet revision",
+			edit: "Editing sheet cells",
+		},
+		presentations: {
+			read: "Reading slides",
+			replace: "Saving a presentation revision",
+			edit: "Editing slides",
+		},
+		apps: {
+			rename: "Renaming an app",
+			archive: "Archiving an app",
+			restore: "Restoring an app",
+			list: "Looking up the workspace's apps",
+			access: "Checking app access",
+			getCode: "Reading app code",
+			versions: "Listing app versions",
+			readFile: "Reading an app file",
+			grep: "Searching app files",
+			create: "Creating a new app",
+			allowRead: "Letting an app read workspace files",
+			registerSchedule: "Registering a scheduled run",
+			editFile: "Editing an app draft",
+			publishDraft: "Publishing an app draft",
+			waitingChanges: "Listing waiting app changes",
+			takeOver: "Taking over an app change",
+			discardDraft: "Discarding this chat's app draft",
+			writeFile: "Writing an app draft file",
+			restoreVersion: "Staging an earlier app version",
+			operations: "Looking up an app's steps",
+			run: "Running an app step",
+		},
+		resources: {
+			rename: "Renaming a workspace resource",
+			remove: "Removing a workspace resource",
+			setWorkspaceIcon: "Setting the workspace icon",
+			list: "Checking connections",
+			listDriveFiles: "Listing a connected Drive folder",
+			readDriveFile: "Reading a connected Drive file",
+			available: "Finding available connections",
+			requestLink: "Proposing workspace connections",
+			requestConnection: "Asking for a connected account",
+		},
+		accounts: {
+			list: "Checking connected accounts",
+			describe: "Checking available account actions",
+			read: "Reading from a connected account",
+			write: "Proposing a connected account change",
+		},
+		views: { show: "Showing a view" },
+		web: { fetch: "Reading a web page" },
+		person: { memory: "Reading your personal memory" },
+		chat: {
+			remind: "Setting a chat reminder",
+			scheduleTask: "Scheduling a chat task",
+			listSchedules: "Checking chat schedules",
+			cancelSchedule: "Cancelling a chat schedule",
+			handTo: "Handing the conversation to a tedi",
+			destinations: "Checking where this chat could move",
+			proposeMove: "Proposing a workspace for this chat",
+		},
+		tedi: {
+			list: "Looking up the tedi's skills and tools",
+			describe: "Reading a tool's arguments",
+			call: "Using the tedi's tool",
+		},
+		machine: {
+			list: "Finding computers",
+			call: "Using a machine",
+			read: "Reading a machine's answer",
+		},
+		memory: {
+			read: "Reading the workspace memory",
+			list: "Looking through the workspace memory",
+			history: "Reading the history of a memory",
+			write: "Saving to the workspace memory",
+			review: "Reviewing a saved memory",
+			rollback: "Restoring an earlier memory",
+		},
+		work: {
+			list: "Reading Work items",
+			listInteractions: "Reading your Work requests",
+			respondInteraction: "Answering a Work request",
+			listOpen: "Reading open Work items",
+			link: "Linking a Work Item",
+			offer: "Offering to track this as Work",
+			get: "Reading a Work item",
+			runs: "Reading what is running",
+			factoryHealth: "Reading factory run history",
+			runnerHealth: "Reading dispatcher health and Work readiness",
+			comment: "Commenting on a Work item",
+			accept: "Accepting a Work item",
+			create: "Filing a Work Item",
+			listProjects: "Listing projects",
+			startRun: "Starting a run",
+			readRun: "Reading a coding run",
+			sendRunMessage: "Sending a follow-up to the run",
+			stopRun: "Stopping a coding run",
+		},
+	};
+	const write =
+		(binding === "chat" && method === "cancelSchedule") ||
+		isWorkspaceFileAction(binding, method) ||
+		(binding === "apps" &&
+			[
+				"editFile",
+				"writeFile",
+				"restoreVersion",
+				"takeOver",
+				"discardDraft",
+				"publishDraft",
+				"registerSchedule",
+				"allowRead",
+				...(appStepEffect === "read" ? [] : ["run"]),
+			].includes(method)) ||
+		(binding === "work" &&
+			[
+				"startRun",
+				"sendRunMessage",
+				"stopRun",
+				"comment",
+				"accept",
+				"respondInteraction",
+			].includes(method)) ||
+		method === "create" ||
+		method === "revise" ||
+		(["documents", "sheets", "presentations"].includes(binding) &&
+			(method === "replace" || method === "edit"));
+	const created = method === "create" ? createdThing(binding, input) : null;
+	const tediTool =
+		binding === "tedi" && method === "call" ? tediToolName(input) : null;
+	if (tediTool) {
+		switch (tediSchedulerAction(input)) {
+			case "add":
+				return { label: "Setting a reminder", kind: "write" };
+			case "remove":
+				return { label: "Cancelling a reminder", kind: "write" };
+			case "list":
+				return { label: "Listing reminders in this chat", kind: "read" };
+		}
+	}
+	return {
+		label: created
+			? `Creating ${created}`
+			: tediTool
+				? `Using ${tediTool}`
+				: (table[binding]?.[method] ?? "Using a workspace tool"),
+		kind: write ? "write" : "read",
+	};
+}

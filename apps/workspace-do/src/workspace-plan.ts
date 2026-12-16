@@ -47,7 +47,8 @@ import {
 	RUN_CODE_TOOL,
 } from "./prompt";
 import type { WorkspaceStorage } from "./runtime";
-import { type WaitingApproval, stepLabel } from "./wire";
+import { stepLabel } from "./step-labels";
+import type { WaitingApproval } from "./wire";
 import type { GuestProfile } from "./workspace-turn-policy";
 import type { TenantDataPort } from "./data-port-tenant";
 import { ownKeyWorkersAiEntry } from "./model-workers-ai";

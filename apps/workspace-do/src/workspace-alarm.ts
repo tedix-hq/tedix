@@ -5,7 +5,7 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
-import { turnFailure } from "./wire";
+import { turnFailure } from "./turn-failure";
 import type { createWorkspaceActivity } from "./workspace-activity";
 import type { TurnPolicy, WorkspaceCodeRun } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
