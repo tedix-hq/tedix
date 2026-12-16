@@ -1,3 +1,13 @@
+import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
+import { addCustomModel } from "@tedix/api-contract/utils/runner-providers";
+import { addProvider } from "@/lib/runner-policy-provider-edits";
+import {
+	type GatewaySettings,
+	ProviderGatewayDialog,
+} from "@/components/provider-gateway-dialog";
+import { ProviderOpenCodeImportDialog } from "@/components/provider-opencode-import-dialog";
+import { AddProviderDialog } from "./coding-models-setup";
+import type { CodingModels } from "./use-coding-models";
 import type { RunnerProviderApiKey } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	type ApiKeyVendor,
@@ -390,5 +400,139 @@ export function ProviderKeyDialog({
 				</form>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+export function useCodingModelAddDialog() {
+	const [importing, setImporting] = useState(false);
+	const [adding, setAdding] = useState<{
+		open: boolean;
+		kind: "subscription" | "local";
+	}>({ open: false, kind: "subscription" });
+	const [keyDialog, setKeyDialog] = useState<{
+		replacing?: { id: string; name: string; settings: ProviderKeySettings };
+	} | null>(null);
+	const [gatewayDialog, setGatewayDialog] = useState<{
+		replacing?: {
+			id: string;
+			name: string;
+			headerNames?: string[];
+			settings: GatewaySettings;
+		};
+	} | null>(null);
+	const replace = (id: string, provider: RunnerProvider) => {
+		if (provider?.gateway) {
+			const gateway = provider.gateway;
+			setGatewayDialog({
+				replacing: {
+					id,
+					name: provider.name,
+					headerNames: Object.keys(gateway.headerSecretRefs ?? {}),
+					settings:
+						gateway.type === "cloudflare-ai-gateway"
+							? {
+									type: gateway.type,
+									accountId: gateway.accountId,
+									gatewayId: gateway.gatewayId,
+								}
+							: { type: gateway.type, baseUrl: gateway.baseUrl },
+				},
+			});
+		} else if (provider?.apiKey) {
+			const { secretRef: _ref, ...settings } = provider.apiKey;
+			setKeyDialog({
+				replacing: { id, name: provider.name, settings },
+			});
+		}
+	};
+
+	return {
+		importing,
+		setImporting,
+		adding,
+		setAdding,
+		keyDialog,
+		setKeyDialog,
+		gatewayDialog,
+		setGatewayDialog,
+		replace,
+		closeTemplate: () => setAdding((state) => ({ ...state, open: false })),
+	};
+}
+
+export function CodingModelAddDialog({
+	models,
+	dialogs,
+}: {
+	models: CodingModels;
+	dialogs: ReturnType<typeof useCodingModelAddDialog>;
+}) {
+	const {
+		importing,
+		setImporting,
+		adding,
+		setAdding,
+		keyDialog,
+		setKeyDialog,
+		gatewayDialog,
+		setGatewayDialog,
+	} = dialogs;
+	const {
+		policy,
+		save,
+		commit,
+		catalogModels,
+		providers,
+		saveKey,
+		saveGateway,
+		importGateways,
+	} = models;
+	return (
+		<>
+			{keyDialog && (
+				<ProviderKeyDialog
+					open
+					replacing={keyDialog.replacing?.settings}
+					initialName={keyDialog.replacing?.name}
+					onOpenChange={(open) => {
+						if (!open) setKeyDialog(null);
+					}}
+					onSave={(input) => saveKey(input, keyDialog.replacing)}
+				/>
+			)}
+			{gatewayDialog && (
+				<ProviderGatewayDialog
+					open
+					replacing={gatewayDialog.replacing}
+					onOpenChange={(open) => {
+						if (!open) setGatewayDialog(null);
+					}}
+					onSave={(input) => saveGateway(input, gatewayDialog.replacing)}
+					onModels={async (id, models) => {
+						await save.mutateAsync({
+							previous: policy,
+							policy: models.reduce(
+								(next, model) => addCustomModel(next, id, model),
+								policy,
+							),
+						});
+					}}
+				/>
+			)}
+			<AddProviderDialog
+				open={adding.open}
+				kind={adding.kind}
+				onOpenChange={(open) => setAdding((state) => ({ ...state, open }))}
+				busy={save.isPending}
+				onAdd={(input) => commit(() => addProvider(policy, input).policy)}
+				catalogModels={catalogModels}
+			/>
+			<ProviderOpenCodeImportDialog
+				open={importing}
+				onOpenChange={setImporting}
+				existingIds={Object.keys(providers)}
+				onSave={importGateways}
+			/>
+		</>
 	);
 }

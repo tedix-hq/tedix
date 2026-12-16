@@ -35,7 +35,7 @@ vi.mock("@/lib/api", () => {
 const { CodingModelsApp } = await import("./coding-models-app");
 const { UsageTab } = await import("./coding-models-usage-tab");
 const { OverviewTab } = await import("./coding-models-overview-tab");
-const { ProviderKeyDialog } = await import("./provider-key-dialog");
+const { ProviderKeyDialog } = await import("./coding-model-add-dialog");
 const { ProviderGatewayDialog } = await import("./provider-gateway-dialog");
 
 const input = (label: string) =>
