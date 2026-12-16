@@ -6,6 +6,7 @@
  */
 
 import { createRouterClient } from "@orpc/server";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { createDbClient } from "@tedix/db/client";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
@@ -71,6 +72,8 @@ async function seedApproval(
 		id: string;
 		orgId?: string;
 		actionType?: string;
+		payload?: Parameters<typeof createApprovalRequest>[1]["payload"];
+		createdAt?: string;
 		expiresAt?: string;
 	},
 ) {
@@ -80,8 +83,8 @@ async function seedApproval(
 		orgId: overrides.orgId ?? "org-1",
 		actionType: overrides.actionType ?? "cron_job",
 		description: "Approve the action",
-		payload: { kind: "test" },
-		createdAt: "2026-08-15T10:00:00.000Z",
+		payload: overrides.payload ?? { kind: "test" },
+		createdAt: overrides.createdAt ?? "2026-08-15T10:00:00.000Z",
 		expiresAt: overrides.expiresAt ?? FUTURE,
 	});
 }
@@ -270,6 +273,60 @@ describe("verb matrix", () => {
 });
 
 describe("apply sweep", () => {
+	it.each<{
+		card: string;
+		actionType: string;
+		payload: Parameters<typeof createApprovalRequest>[1]["payload"];
+	}>([
+		{
+			card: "stale tool catalog",
+			actionType: "mcp.tool_catalog_change",
+			payload: {
+				appId: "removed-app",
+				reviewBatchId: "old-batch",
+				expectedCount: 1,
+			},
+		},
+		{
+			card: "another owner's machine write",
+			actionType: HOME_MACHINE_WRITE_ACTION,
+			payload: { approverUserId: "other-user" },
+		},
+	])(
+		"skips a matching $card card and resolves the next one",
+		async ({ actionType, payload }) => {
+			const fixture = createFixture();
+			const { org1 } = clients(fixture);
+			const skippedId = "11111111-1111-4111-8111-111111111111";
+			const eligibleId = "22222222-2222-4222-8222-222222222222";
+			await seedApproval(fixture, { id: eligibleId });
+			await seedApproval(fixture, {
+				id: skippedId,
+				actionType,
+				payload,
+				createdAt: "2026-08-16T10:00:00.000Z", // Sweeps process newest first.
+			});
+			const { rule: skippedRule } = await org1.create({
+				actionKind: actionType,
+			});
+			const { rule: eligibleRule } = await org1.create({
+				actionKind: "cron_job",
+			});
+
+			await expect(org1.apply()).resolves.toEqual({
+				resolved: 1,
+				skipped: 1,
+				ruleMatches: [{ approvalId: eligibleId, ruleId: eligibleRule.id }],
+			});
+			expect((await approvalRow(fixture, skippedId))?.status).toBe("pending");
+			expect((await approvalRow(fixture, eligibleId))?.status).toBe("approved");
+			expect(
+				(await org1.list()).items.find((rule) => rule.id === skippedRule.id)
+					?.lastUsedAt,
+			).toBeNull();
+		},
+	);
+
 	it("resolves matching pending approvals through the canonical path, org-scoped", async () => {
 		const fixture = createFixture();
 		const c = clients(fixture);
@@ -332,6 +389,7 @@ describe("apply sweep", () => {
 		// Idempotent: a second sweep finds nothing left to resolve.
 		await expect(c.org1.apply()).resolves.toEqual({
 			resolved: 0,
+			skipped: 0,
 			ruleMatches: [],
 		});
 	});
@@ -490,6 +548,7 @@ describe("exact standing tool rules", () => {
 		await c.org1.create({ actionKind: "deploy" });
 		expect(await c.org1.apply()).toEqual({
 			resolved: 1,
+			skipped: 0,
 			ruleMatches: [
 				{
 					approvalId: "11111111-1111-4111-8111-111111111111",

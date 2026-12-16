@@ -173,6 +173,8 @@ export const osApprovalRulesContract = oc
 				z.object({
 					/** How many approvals this sweep actually resolved. */
 					resolved: z.number().int().nonnegative(),
+					/** Rule matches whose resolution returned BAD_REQUEST, CONFLICT, or FORBIDDEN. */
+					skipped: z.number().int().nonnegative(),
 					/** The approval→rule pairing for every resolution in this sweep. */
 					ruleMatches: z.array(OsApprovalRuleMatchSchema),
 				}),

@@ -269,7 +269,7 @@ const applyProcedure = manageRules.apply
 			limit: APPLY_SWEEP_LIMIT,
 		});
 		if (pending.data.length === 0) {
-			return { resolved: 0, ruleMatches: [] };
+			return { resolved: 0, skipped: 0, ruleMatches: [] };
 		}
 
 		const { rules } = await getOrganizationApprovalPolicy(
@@ -277,7 +277,7 @@ const applyProcedure = manageRules.apply
 			organizationId,
 		);
 		if (rules.length === 0) {
-			return { resolved: 0, ruleMatches: [] };
+			return { resolved: 0, skipped: 0, ruleMatches: [] };
 		}
 
 		// The canonical resolution procedure. Imported dynamically so the
@@ -286,14 +286,14 @@ const applyProcedure = manageRules.apply
 		const { tediApprovalsContractRouter } = await import("./tedi-approvals");
 
 		const ruleMatches: OsApprovalRuleMatch[] = [];
+		let skipped = 0;
 		for (const approval of pending.data) {
 			const rule = matchingApprovalRule(approval, rules);
 			if (!rule) continue;
 			try {
 				// The SAME resolution path a human resolve uses — pending→resolved CAS,
 				// audit event, Home tool-write settlement, learning signal — never a
-				// parallel write. Its middleware runs against this caller's context,
-				// which the `manageRules` guard above already proved sufficient.
+				// parallel write. The resolver still enforces card-specific authority.
 				await call(
 					tediApprovalsContractRouter.resolve,
 					{
@@ -304,10 +304,15 @@ const applyProcedure = manageRules.apply
 					{ context },
 				);
 			} catch (error) {
-				// Idempotency: an approval that resolved or expired between the listing
-				// and this call fails the canonical path's pending/TTL checks as
-				// BAD_REQUEST — skip it cleanly instead of failing the sweep.
-				if (error instanceof ORPCError && error.code === "BAD_REQUEST") {
+				// A card can be stale, already resolved, expired, or require a
+				// different approver. Keep sweeping the remaining matches.
+				if (
+					error instanceof ORPCError &&
+					(error.code === ErrorCodes.BAD_REQUEST ||
+						error.code === ErrorCodes.CONFLICT ||
+						error.code === ErrorCodes.FORBIDDEN)
+				) {
+					skipped++;
 					continue;
 				}
 				throw error;
@@ -316,7 +321,7 @@ const applyProcedure = manageRules.apply
 			await recordRuleUse(queryDb(context), organizationId, rule.id);
 		}
 
-		return { resolved: ruleMatches.length, ruleMatches };
+		return { resolved: ruleMatches.length, skipped, ruleMatches };
 	});
 
 export const osApprovalRulesContractRouter = rulesOs.router({
