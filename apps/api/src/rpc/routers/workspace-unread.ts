@@ -1,4 +1,4 @@
-import { implement } from "@orpc/server";
+import { implement, ORPCError } from "@orpc/server";
 import { env } from "cloudflare:workers";
 import { workspaceUnreadContract } from "@tedix/api-contract/contracts/workspace-unread";
 import type {
@@ -139,8 +139,15 @@ async function visibleWorkspace(
 ): Promise<OsWorkspaceRow | null> {
 	try {
 		return await requireWorkspace(context, workspaceId);
-	} catch {
-		return null;
+	} catch (error) {
+		if (
+			error instanceof ORPCError &&
+			(error.code === ErrorCodes.NOT_FOUND ||
+				error.code === ErrorCodes.FORBIDDEN)
+		) {
+			return null;
+		}
+		throw error;
 	}
 }
 

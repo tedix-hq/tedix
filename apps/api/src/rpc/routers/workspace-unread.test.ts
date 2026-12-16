@@ -39,7 +39,7 @@ afterEach(() => {
 	for (const sqlite of databases.splice(0)) sqlite.close();
 });
 
-function setup() {
+function setup(onPrepare?: (sql: string) => void) {
 	const sqlite = new DatabaseSync(":memory:");
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
@@ -58,13 +58,16 @@ function setup() {
 		),
 	);
 	const queries: string[] = [];
-	const d1 = createD1Facade({
-		prepare: (sql) => {
-			queries.push(sql);
-			return sqlite.prepare(sql);
+	const d1 = createD1Facade(
+		{
+			prepare: (sql) => {
+				queries.push(sql);
+				return sqlite.prepare(sql);
+			},
+			exec: (sql) => sqlite.exec(sql),
 		},
-		exec: (sql) => sqlite.exec(sql),
-	});
+		{ onPrepare },
+	);
 	const db = createDbClient(d1);
 	const client = (userId = "person-a", organizationId = "org-a") =>
 		createRouterClient(workspaceUnreadRouter, {
@@ -473,6 +476,26 @@ describe("workspace unread API", () => {
 		});
 	});
 
+	it("rejects unread reads when the workspace lookup fails unexpectedly", async () => {
+		const failure = new Error("Workspace lookup timed out");
+		const { client, db, event } = setup((sql) => {
+			if (sql.includes('from "os_workspaces"')) throw failure;
+		});
+		await workspaces(db);
+		await saveWorkspaceReadMarker(
+			db,
+			{ organizationId: "org-a", userId: "person-a" },
+			WS,
+			{ floor: 0, chat: 0, chats: {}, files: {} },
+		);
+		await event(WS, { kind: "output", actorId: "person-b", entityId: FILE });
+
+		await expect(client().summary({})).rejects.toMatchObject({
+			cause: failure,
+		});
+		await expect(client().list({})).rejects.toMatchObject({ cause: failure });
+	});
+
 	it("never reports a workspace the person can no longer see, and refuses machine callers", async () => {
 		const { client, db, event } = setup();
 		await workspaces(db);
@@ -486,7 +509,11 @@ describe("workspace unread API", () => {
 			PRIVATE,
 			{ floor: 0, chat: 0, chats: {}, files: {} },
 		);
-		await event(PRIVATE, { kind: "run", actorId: "person-b" });
+		await event(PRIVATE, {
+			kind: "output",
+			actorId: "person-b",
+			entityId: FILE,
+		});
 		expect(await client().summary({})).toEqual({ total: 0, workspaces: [] });
 		const machine = createRouterClient(workspaceUnreadRouter, {
 			context: apiKeyContext({ db, scopes: ["apps:read"] }),
