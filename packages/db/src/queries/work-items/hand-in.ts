@@ -511,14 +511,29 @@ export async function recordOverdueWorkReviews(
 		.orderBy(asc(items.reviewDueAt), asc(items.id))
 		.limit(100);
 	for (const item of overdue) {
-		const check =
-			item.reviewWorkItemId &&
+		const checkId = item.reviewWorkItemId;
+		let check: WorkItem | null = null;
+		if (
+			checkId &&
 			workReviewPolicy(item) === "check" &&
 			!awaitsEscalatedReviewDecision(item)
-				? await getScopedWorkItem(db, orgId, item.reviewWorkItemId).catch(
-						() => null,
-					)
-				: null;
+		) {
+			try {
+				check = await getScopedWorkItem(db, orgId, checkId);
+			} catch (error) {
+				if (!(
+					error instanceof WorkFactoryError && error.code === "NOT_FOUND"
+				)) {
+					console.warn("[overdue-work-reviews] Check read failed", {
+						orgId,
+						workItemId: item.id,
+						checkId,
+						errorName: error instanceof Error ? error.name : typeof error,
+					});
+					continue;
+				}
+			}
+		}
 		let action = "";
 		if (
 			check?.disposition === "accepted" &&

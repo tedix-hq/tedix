@@ -778,6 +778,47 @@ describe("Work review on hand-in", () => {
 		expect((await original()).reviewDueAt).toBe(reviewDueAt);
 	});
 
+	it("logs a failed overdue Check read and retries the notice on the next sweep", async () => {
+		const { db, checkId } = await handedInCheck({ startAttempt: false });
+		const due = "2026-10-03T00:00:00.000Z";
+		const select = db.select.bind(db);
+		const read = vi
+			.spyOn(db, "select")
+			.mockImplementationOnce(() => select())
+			.mockImplementationOnce(() => {
+				throw new Error("Check read failed");
+			});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await recordOverdueWorkReviews(db, "org", due);
+			expect(warn).toHaveBeenCalledWith(
+				"[overdue-work-reviews] Check read failed",
+				{ orgId: "org", workItemId: "work", checkId, errorName: "Error" },
+			);
+			expect(await commentBodies(db, "work")).not.toContainEqual(
+				expect.stringMatching(/^Review overdue/),
+			);
+			await recordOverdueWorkReviews(db, "org", due);
+			expect(await commentBodies(db, "work")).toContainEqual(
+				expect.stringMatching(/^Review overdue.* The Check /),
+			);
+		} finally {
+			read.mockRestore();
+			warn.mockRestore();
+		}
+	});
+
+	it("writes the overdue notice when the linked Check is missing", async () => {
+		const { db, checkId } = await handedInCheck({ startAttempt: false });
+		await db.delete(workItems).where(eq(workItems.id, checkId));
+
+		await recordOverdueWorkReviews(db, "org", "2026-10-03T00:00:00.000Z");
+
+		expect(await commentBodies(db, "work")).toContainEqual(
+			expect.stringMatching(/^Review overdue/),
+		);
+	});
+
 	it("keeps a Check waiting for an independent release until that surface is published", async () => {
 		// Check a29f534c re-ran on every API/MCP/OS deploy while it waited for Tedix for Mac.
 		const { settleCheck, children, db } = await handedInCheck();
