@@ -767,6 +767,21 @@ export const UseUsageResetInputSchema = z
 	.strict();
 export type UseUsageResetInput = z.infer<typeof UseUsageResetInputSchema>;
 
+export const ListUsageResetsInputSchema = z
+	.object({
+		organizationId: z
+			.string()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"Platform admins only: the organization whose resets to list; defaults to the current organization",
+			),
+	})
+	.strict()
+	.optional();
+export type ListUsageResetsInput = z.infer<typeof ListUsageResetsInputSchema>;
+
 export const UsageResetSchema = z.object({
 	id: z.string(),
 	grantedAt: z.string(),

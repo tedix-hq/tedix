@@ -105,7 +105,8 @@ export const ListWaitlistResponseSchema = z.object({
 export type ListWaitlistResponse = z.infer<typeof ListWaitlistResponseSchema>;
 
 /**
- * Input for setting a user's waitlist status.
+ * Input for setting a user's waitlist status. The refine checks one user
+ * identifier; the anyOf states that requirement to MCP clients.
  */
 export const UpdateWaitlistStatusInputSchema = WaitlistUserRefSchema.extend({
 	status: WaitlistStatusSchema.describe(
@@ -116,7 +117,12 @@ export const UpdateWaitlistStatusInputSchema = WaitlistUserRefSchema.extend({
 		.max(500)
 		.optional()
 		.describe("Optional note recorded in the audit trail."),
-});
+})
+	.refine((reference) => Boolean(reference.userId || reference.loginId), {
+		message: "Provide userId or loginId to identify the user",
+		path: ["userId"],
+	})
+	.meta({ anyOf: [{ required: ["userId"] }, { required: ["loginId"] }] });
 export type UpdateWaitlistStatusInput = z.infer<
 	typeof UpdateWaitlistStatusInputSchema
 >;

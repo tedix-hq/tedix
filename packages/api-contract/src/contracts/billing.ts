@@ -58,6 +58,7 @@ import {
 	SetPayAsYouGoInputSchema,
 	ResetCreditUsageInputSchema,
 	GrantUsageResetInputSchema,
+	ListUsageResetsInputSchema,
 	UsageResetsSchema,
 	UseUsageResetInputSchema,
 	UseUsageResetResponseSchema,
@@ -368,8 +369,9 @@ export const billingContract = oc
 				path: "/usage-reset-grants",
 				summary: "List usage resets",
 				description:
-					"The organization's usage resets: available resets with their expiry dates, and history (reset received, used or expired) from the past 30 days.",
+					"The organization's usage resets: available resets with their expiry dates, and history (reset received, used or expired) from the past 30 days. Platform admins can pass organizationId to read another organization's resets.",
 			})
+			.input(ListUsageResetsInputSchema)
 			.output(UsageResetsSchema),
 
 		useUsageReset: oc

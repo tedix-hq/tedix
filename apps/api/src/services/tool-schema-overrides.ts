@@ -162,6 +162,23 @@ export const SITE_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"sites/moveCms": "move_cms_site",
 };
 
+/**
+ * Platform-admin endpoints whose verb does not reveal that they cannot be
+ * undone: a hard purge, a paused email address, a rejected waitlist user,
+ * deleted OAuth clients and rewritten commit ids. Destructive makes MCP ask
+ * for confirmDestructive before it runs them.
+ */
+export const PLATFORM_ADMIN_KIND_OVERRIDES: Record<
+	string,
+	"read" | "write" | "destructive"
+> = {
+	"tedis/decommission": "destructive",
+	"tediEmail/provisionAddress": "destructive",
+	"waitlist/updateWaitlistStatus": "destructive",
+	"descopeAih/repairDevtoolDcrClients": "destructive",
+	"repositoryObserver/rewriteCommitAliases": "destructive",
+};
+
 export const SITE_KIND_OVERRIDES: Record<
 	string,
 	"read" | "write" | "destructive"

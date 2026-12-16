@@ -75,6 +75,7 @@ export type ListTenantMembershipsResponse = z.infer<
 	typeof ListTenantMembershipsResponseSchema
 >;
 
+/** The refine checks one identifier; the anyOf states it to MCP clients. */
 export const RemoveTenantMembershipInputSchema = z
 	.object({
 		...TenantMembershipUserRefShape,
@@ -91,7 +92,8 @@ export const RemoveTenantMembershipInputSchema = z
 	.refine((reference) => Boolean(reference.userId || reference.loginId), {
 		message: "Provide userId or loginId to identify the user",
 		path: ["userId"],
-	});
+	})
+	.meta({ anyOf: [{ required: ["userId"] }, { required: ["loginId"] }] });
 export type RemoveTenantMembershipInput = z.infer<
 	typeof RemoveTenantMembershipInputSchema
 >;

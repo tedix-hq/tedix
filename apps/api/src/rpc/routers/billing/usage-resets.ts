@@ -104,8 +104,12 @@ export const listUsageResetsContract = os.listUsageResets
 	.use(withAuth)
 	.use(withFleetAuthority)
 	.use(withAuthorization("billing:read", "billing:read"))
-	.handler(async ({ context }) => {
-		const { organizationId } = context;
+	.handler(async ({ context, input }) => {
+		const requested = input?.organizationId;
+		if (requested && requested !== context.organizationId) {
+			requirePlatformBillingAuthority(context);
+		}
+		const organizationId = requested ?? context.organizationId;
 		if (!organizationId) {
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}

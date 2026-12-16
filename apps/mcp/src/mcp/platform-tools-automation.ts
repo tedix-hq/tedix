@@ -151,7 +151,7 @@ export const AUTOMATION_TOOLS = [
 	{
 		toolId: "provision_tedi_email_address",
 		endpoint: "tediEmail/provisionAddress",
-		kind: "write",
+		kind: "destructive",
 	},
 
 	// Async platform workflows and schema projection.

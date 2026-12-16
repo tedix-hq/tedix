@@ -181,7 +181,7 @@ export const CATALOG_TOOLS = [
 	{
 		toolId: "repair_descope_devtool_dcr_clients",
 		endpoint: "descopeAih/repairDevtoolDcrClients",
-		kind: "write",
+		kind: "destructive",
 		description:
 			"Repair/tag/scope devtool DCR clients such as Codex on a Descope AIH MCP server. Defaults to dryRun=true; pass dryRun=false to mutate client scopes/tags.",
 	},
