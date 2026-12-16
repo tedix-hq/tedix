@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { ModelProviderIdSchema } from "./model-catalog";
 import { LocalExecutorSchema as executorSchema } from "./local-executor";
+import { modelRouteTargetBlockReason } from "./model-route";
 
 const modelTokenLimitsSchema = z.strictObject({
 	context: z.number().int().positive().optional(),
@@ -179,11 +180,23 @@ export const gatewayHeaderSecretRefsSchema = z
 		"A header name appears twice",
 	);
 
-/** Keys stay in organization secrets, so the address may not carry one. */
-export const gatewayBaseUrlSchema = httpsUrlSchema.refine((value) => {
-	const url = URL.parse(value);
-	return url && !url.username && !url.password && !url.search && !url.hash;
-}, "Use an HTTPS address without credentials, query parameters or a fragment");
+/**
+ * Keys stay in organization secrets, so the address may not carry one. Calls
+ * refuse private, local and Tedix hosts, so saving refuses them too.
+ */
+export const gatewayBaseUrlSchema = httpsUrlSchema
+	.refine((value) => {
+		const url = URL.parse(value);
+		return url && !url.username && !url.password && !url.search && !url.hash;
+	}, "Use an HTTPS address without credentials, query parameters or a fragment")
+	.superRefine((value, ctx) => {
+		const blocked = modelRouteTargetBlockReason(value);
+		if (blocked)
+			ctx.addIssue({
+				code: "custom",
+				message: `${blocked.charAt(0).toUpperCase()}${blocked.slice(1)}`,
+			});
+	});
 
 export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 	z.strictObject({

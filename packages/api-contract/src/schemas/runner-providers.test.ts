@@ -32,6 +32,22 @@ describe("RunnerProviderGatewaySchema", () => {
 			);
 		}
 	});
+
+	it("refuses addresses that calls would refuse", () => {
+		for (const [baseUrl, message] of [
+			["https://10.0.0.1/v1", "IP literal hosts are not allowed"],
+			["https://foo.internal/v1", "Local-style hostnames are not allowed"],
+			["https://localhost/v1", "Localhost is not allowed"],
+			[
+				"https://api.tedix.dev/v1",
+				"Tedix platform hosts cannot be model routes",
+			],
+		] as const) {
+			const result = gateway(baseUrl);
+			expect(result.success, baseUrl).toBe(false);
+			expect(result.error?.issues[0]?.message, baseUrl).toBe(message);
+		}
+	});
 });
 
 describe("setRunnerPolicyInputSchema size limits", () => {

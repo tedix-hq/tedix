@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { ProviderGatewayDialog } from "./provider-gateway-dialog";
 
-it("refuses a keyed address or reserved or extra headers before any secret is written", async () => {
+it("refuses a keyed or blocked address or reserved or extra headers before any secret is written", async () => {
 	const onSave = vi.fn();
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -34,17 +34,26 @@ it("refuses a keyed address or reserved or extra headers before any secret is wr
 		);
 		await type("Name", "Example");
 		await type("API key", "example-key");
-		for (const address of [
-			"https://user:secret@gateway.example.com/v1",
-			"https://gateway.example.com/v1?api_key=secret",
-			"https://gateway.example.com/v1#secret",
-		]) {
+		for (const [address, message] of [
+			[
+				"https://user:secret@gateway.example.com/v1",
+				"Use an HTTPS address without credentials, query parameters or a fragment",
+			],
+			[
+				"https://gateway.example.com/v1?api_key=secret",
+				"Use an HTTPS address without credentials, query parameters or a fragment",
+			],
+			[
+				"https://gateway.example.com/v1#secret",
+				"Use an HTTPS address without credentials, query parameters or a fragment",
+			],
+			["https://10.0.0.1/v1", "IP literal hosts are not allowed"],
+			["https://foo.internal/v1", "Local-style hostnames are not allowed"],
+		] as const) {
 			await type("Address", address);
 			const form = document.querySelector("form")!;
 			await act(async () => form.requestSubmit());
-			expect(document.body.textContent).toContain(
-				"Use an HTTPS address without credentials, query parameters or a fragment",
-			);
+			expect(document.body.textContent, address).toContain(message);
 		}
 		await type("Address", "https://gateway.example.com/v1");
 		for (const [headers, message] of [
