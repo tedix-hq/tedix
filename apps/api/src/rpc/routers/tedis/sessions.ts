@@ -118,16 +118,31 @@ const MAIN_SESSION_RE = /(^|:)agent:main:main$/;
 const BULK_DELETE_CAP = 500;
 
 /**
+ * Splits a caller `idPattern` into case-insensitive literal substrings
+ * separated by `|`. The caller never supplies a regex, so there is nothing to
+ * backtrack. Returns null when no literal remains (an empty literal would
+ * match every conversation).
+ */
+export function parseIdPatternLiterals(idPattern: string): string[] | null {
+	const literals = idPattern
+		.split("|")
+		.map((part) => part.trim().toLowerCase())
+		.filter((part) => part.length > 0);
+	return literals.length > 0 ? [...new Set(literals)] : null;
+}
+
+/**
  * Pure selection for {@link deleteSessionsProcedure}: an explicit `sessionKeys`
- * list wins (deduped); otherwise filter the enumerated `conversations` by a
- * pre-compiled id `pattern` and/or an ISO `cutoffIso` (last activity strictly
- * older than the cutoff). The canonical `agent:main:main` session is ALWAYS
- * removed from the result, even if explicitly listed or matched.
+ * list wins (deduped); otherwise filter the enumerated `conversations` by id
+ * `pattern` (lowercased literal substrings, any may match) and/or an ISO
+ * `cutoffIso` (last activity strictly older than the cutoff). The canonical
+ * `agent:main:main` session is ALWAYS removed from the result, even if
+ * explicitly listed or matched.
  */
 export function selectBulkDeleteTargets(input: {
 	sessionKeys?: string[];
 	conversations: Array<{ id: string; lastActivityIso: string | null }>;
-	pattern: RegExp | null;
+	pattern: string[] | null;
 	cutoffIso: string | null;
 }): string[] {
 	let matched: string[];
@@ -136,7 +151,12 @@ export function selectBulkDeleteTargets(input: {
 	} else {
 		matched = input.conversations
 			.filter((c) => typeof c.id === "string" && c.id.length > 0)
-			.filter((c) => (input.pattern ? input.pattern.test(c.id) : true))
+			.filter((c) => {
+				const { pattern } = input;
+				if (!pattern) return true;
+				const id = c.id.toLowerCase();
+				return pattern.some((literal) => id.includes(literal));
+			})
 			.filter((c) =>
 				input.cutoffIso ? (c.lastActivityIso ?? "") < input.cutoffIso : true,
 			)
@@ -155,14 +175,13 @@ export const deleteSessionsProcedure = authedTedisOs.deleteSessions
 		// Resolve the target session keys: an explicit list wins; otherwise
 		// enumerate the tedi's conversations from the ledger and filter by
 		// id-pattern and/or age. The org filter keeps this strictly in-tenant.
-		let pattern: RegExp | null = null;
+		let pattern: string[] | null = null;
 		if (input.idPattern) {
-			try {
-				pattern = new RegExp(input.idPattern, "i");
-			} catch {
+			pattern = parseIdPatternLiterals(input.idPattern);
+			if (!pattern) {
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
-					"idPattern is not a valid regular expression",
+					"idPattern must contain at least one non-empty literal",
 				);
 			}
 		}

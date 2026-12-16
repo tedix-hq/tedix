@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
 	deleteRuntimeSessionForTedi,
+	parseIdPatternLiterals,
 	selectBulkDeleteTargets,
 } from "./sessions";
 
@@ -75,7 +76,7 @@ describe("selectBulkDeleteTargets", () => {
 	it("filters by id pattern and never matches the main session", () => {
 		const out = selectBulkDeleteTargets({
 			conversations: convos,
-			pattern: /codex|claude/i,
+			pattern: parseIdPatternLiterals("Codex|claude"),
 			cutoffIso: null,
 		});
 		expect(out.sort()).toEqual(
@@ -88,7 +89,7 @@ describe("selectBulkDeleteTargets", () => {
 	it("combines pattern AND age, with the main-session guard always on", () => {
 		const out = selectBulkDeleteTargets({
 			conversations: convos,
-			pattern: /codex|claude|agent:main:main/i,
+			pattern: parseIdPatternLiterals("codex|claude|agent:main:main"),
 			cutoffIso: "2026-06-09T00:00:00.000Z",
 		});
 		// pattern would catch the main sessions, but the hard guard drops them;
@@ -96,5 +97,25 @@ describe("selectBulkDeleteTargets", () => {
 		expect(out.sort()).toEqual(
 			["echo:claude-health-probe", "echo:codex-live-tool"].sort(),
 		);
+	});
+
+	it("treats regex syntax as literal text and returns quickly", () => {
+		const hostile = [
+			...convos,
+			{ id: `echo:${"a".repeat(50_000)}!`, lastActivityIso: null },
+		];
+		const pattern = parseIdPatternLiterals("(a+)+$");
+		const started = performance.now();
+		const out = selectBulkDeleteTargets({
+			conversations: hostile,
+			pattern,
+			cutoffIso: null,
+		});
+		expect(performance.now() - started).toBeLessThan(500);
+		expect(out).toEqual([]);
+	});
+
+	it("rejects an idPattern with no literal so it cannot match everything", () => {
+		expect(parseIdPatternLiterals("| |")).toBeNull();
 	});
 });

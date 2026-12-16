@@ -124,8 +124,9 @@ export function createTedisChannelsSessionsProcedures() {
 				TediIdParamSchema.extend({
 					// Explicit target session keys. Takes precedence over the filter.
 					sessionKeys: z.array(TediSessionKeySchema).max(500).optional(),
-					// Case-insensitive regex matched against each conversation id
-					// (used when sessionKeys is omitted). e.g. "codex|claude|smoke".
+					// Case-insensitive literal substrings separated by "|", matched
+					// against each conversation id (used when sessionKeys is omitted).
+					// e.g. "codex|claude|smoke". Not a regular expression.
 					idPattern: z.string().min(1).max(200).optional(),
 					// Only match conversations whose last activity is older than N days.
 					olderThanDays: z.number().int().positive().max(3650).optional(),
