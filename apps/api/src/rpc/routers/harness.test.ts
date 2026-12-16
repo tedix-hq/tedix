@@ -343,6 +343,32 @@ describe("harness RPC ownership effects", () => {
 		},
 	);
 
+	test("rejects ensureActiveHarnessVersion stamped with another organization", async () => {
+		const { userContext, sqlite } = routeFixture();
+		onTestFinished(() => sqlite.close());
+		const client = createRouterClient(harnessContractRouter, {
+			context: userContext,
+		});
+		await expect(
+			client.ensureActiveHarnessVersion({
+				tediId: "tedi-target",
+				orgId: "org-other",
+				components: { directives: "h1" },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(
+			sqlite
+				.prepare("SELECT COUNT(*) AS n FROM harness_versions WHERE tedi_id = ?")
+				.get("tedi-target"),
+		).toEqual({ n: 1 });
+
+		const { version } = await client.ensureActiveHarnessVersion({
+			tediId: "tedi-target",
+			components: { directives: "h1" },
+		});
+		expect(version.orgId).toBe("org-target");
+	});
+
 	test("forces the canonical organization on an accepted eval result", async () => {
 		const { userContext, sqlite } = routeFixture();
 		const client = createRouterClient(harnessContractRouter, {

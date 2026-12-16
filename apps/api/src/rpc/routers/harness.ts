@@ -494,7 +494,13 @@ export const harnessContractRouter = harnessOs.router({
 				input.tediId,
 				HARNESS_TEDI_ACCESS,
 			);
-			const orgId = input.orgId ?? tedi.organizationId;
+			if (input.orgId != null && input.orgId !== tedi.organizationId) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Harness version organization does not match this tedi",
+				);
+			}
+			const orgId = tedi.organizationId;
 
 			const active = await getActiveHarnessVersion(context.db, input.tediId);
 			// The trace-safety policy in force is part of the version's identity:
