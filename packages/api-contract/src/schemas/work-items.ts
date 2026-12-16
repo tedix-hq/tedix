@@ -339,7 +339,7 @@ const WorkItemCommentPageSchema = z.object({
 		),
 });
 export const ListWorkItemCommentsInputSchema = z.strictObject({
-	id: z.uuid(),
+	id: WorkItemIdOrPrefixSchema,
 	cursor: WorkItemCommentCursorSchema.optional().describe(
 		"The commentsNextCursor from the previous page, passed unchanged. Omit it for the newest page.",
 	),
@@ -1011,7 +1011,7 @@ export const GetWorkItemInputSchema = z.union([
 export const ListWorkItemAttemptsInputSchema = z.union([
 	z.object({
 		nativeStewardCloseout: z.never().optional(),
-		id: z.uuid(),
+		id: WorkItemIdOrPrefixSchema,
 		cursor: WorkFactoryProjectionCursorSchema.optional().describe(
 			"Opaque attempt-ledger cursor; omit to read the newest bounded page.",
 		),

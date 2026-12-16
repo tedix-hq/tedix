@@ -788,7 +788,7 @@ export const listCommentsProcedure = authOs.listComments
 	.handler(async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(
 			context,
-			input.id.toLowerCase(),
+			await resolveWorkItemId(context, input.id),
 		);
 		const { comments, commentsNextCursor } = await listWorkItemCommentPage(
 			context.db,

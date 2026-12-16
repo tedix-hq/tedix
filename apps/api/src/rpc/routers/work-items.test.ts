@@ -305,15 +305,29 @@ describe("Work Item router canonical specification reads and writes", () => {
 		expect((await client().getById({ id: "ABCDEF01" })).workItem.id).toBe(
 			first,
 		);
-		await expect(client().getById({ id: "ffffffff" })).rejects.toThrow(
-			"No Work Item",
+		expect((await client().listAttempts({ id: "abcdef01" })).data).toEqual([]);
+		expect((await client().listComments({ id: "abcdef01" })).comments).toEqual(
+			[],
 		);
+		for (const procedure of [
+			"getById",
+			"listAttempts",
+			"listComments",
+		] as const)
+			await expect(client()[procedure]({ id: "ffffffff" })).rejects.toThrow(
+				"No Work Item",
+			);
 		sql("UPDATE work_items SET org_id = ? WHERE id = ?").run(ORG_ID, second);
-		await expect(client().getById({ id: "abcdef01" })).rejects.toThrow(
-			new RegExp(
-				`Ambiguous Work prefix.*(?:${first}.*${second}|${second}.*${first})`,
-			),
-		);
+		for (const procedure of [
+			"getById",
+			"listAttempts",
+			"listComments",
+		] as const)
+			await expect(client()[procedure]({ id: "abcdef01" })).rejects.toThrow(
+				new RegExp(
+					`Ambiguous Work prefix.*(?:${first}.*${second}|${second}.*${first})`,
+				),
+			);
 	});
 	it("gives an Attempt ID hint only for the caller's organization", async () => {
 		const ownAttempt = "a1000000-0000-4000-8000-000000000001";

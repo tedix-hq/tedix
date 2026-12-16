@@ -57,6 +57,7 @@ import {
 import {
 	assertWorkItemAccess,
 	authOs,
+	resolveWorkItemId,
 	requireOwnerAdminWorkItemAuthor,
 	workItemStewardActor,
 	ownAttemptCompletionProblem,
@@ -850,7 +851,10 @@ export const listAttemptsProcedure = factoryOs.listAttempts.handler(
 				id: request.id,
 				nativeStewardCloseout: request.nativeStewardCloseout,
 			});
-		const workItem = await assertWorkItemAccess(context, request.id);
+		const workItem = await assertWorkItemAccess(
+			context,
+			await resolveWorkItemId(context, request.id),
+		);
 		const cursor = "cursor" in input ? input.cursor : undefined;
 		const resolver = createCommitResolver(context.db);
 		return listWorkItemAttempts(context.db, {
