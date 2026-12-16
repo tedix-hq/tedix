@@ -264,8 +264,10 @@ const mineSessionLessonsProcedure = writeOs.mineSessionLessons.handler(
 					exception: safeExceptionTopology(error),
 				});
 			}
-		const { mineLearningFeed, clefLessonRouter } =
+		const { mineLearningFeed } =
 			await import("../../services/learning-feed-miner");
+		const { clefLessonRouter } =
+			await import("../../services/learning-feed-routing");
 		const { modelLessonDistiller, LEARNING_MODEL_SURFACES } =
 			await import("../../services/lesson-distiller");
 		const run = mineLearningFeed(context.db, {

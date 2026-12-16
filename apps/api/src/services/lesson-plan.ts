@@ -7,7 +7,7 @@ import {
 	listCurrentLearningFeedLessons,
 } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
-import { isReplaceableLesson } from "./learning-feed-miner";
+import { isReplaceableLesson } from "./learning-feed-lessons";
 import {
 	DECISION_SURFACES,
 	rec,

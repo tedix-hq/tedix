@@ -56,7 +56,6 @@ import { backgroundOrganizationMemoryRecorder } from "./organization-memory-bind
 import { managedRuleTexts, sameRule } from "./lesson-rules";
 import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import type { LessonEvidence } from "@tedix/api-contract/schemas/agent-session-lessons";
 import type { DbClient } from "@tedix/db/client";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
@@ -88,18 +87,36 @@ import {
 import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
-import { AUTO_REPLY_FOLLOW_CLASSES } from "@tedix/db/queries/work-items/reply-drafts";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	DECISION_CAPTURE_LEARNING_SURFACE,
 	learningScopeSlug,
 } from "./decision-learning-signal";
-import { AGENT_SESSION_IMPORT_LEARNING_SURFACE } from "./agent-session-decision-import";
+import {
+	buildDecisionLessons,
+	clip,
+	type DecisionLessonDraft,
+	evidenceIdsOf,
+	FACT_CHARS,
+	groupKey,
+	isReplaceableLesson,
+	type LearningFeedFactMetadata,
+	learningFeedTopicKey,
+	type Meta,
+	ownerOf,
+	rec,
+	scopeOf,
+	text,
+} from "./learning-feed-lessons";
+import {
+	type LessonRouter,
+	type LessonRouting,
+	routeCandidates,
+} from "./learning-feed-routing";
 import {
 	buildBrainWriteQualityEnvelope,
 	mergeBrainWriteMetadata,
 } from "./brain-write-quality";
-import { type ClefModelId, type ClefQuestion, runClef } from "../lib/clef";
 import { DISTILL_VERSION, type LessonDistiller } from "./lesson-distiller";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
@@ -110,74 +127,14 @@ const LOOKBACK_DAYS = 30;
 const EVENT_SCAN_LIMIT = 300;
 const MAX_FACTS_PER_RUN = 20;
 const MAX_PROPOSALS_PER_RUN = 5;
-const ITEMS_PER_FACT = 5;
-const FACT_CHARS = 1500;
-/** Shorter answers ("yes", "go on") teach only together with their question. */
-const MIN_DECISION_CHARS = 24;
-const MIN_DECISIONS_PER_FACT = 2;
 const MISTAKE_MIN_OCCURRENCES = 3;
 /** A learned lesson with no supporting decision for this long is archived. */
 const STALE_DAYS = 90;
-const STRONG_KINDS = new Set(["edited", "manually_replaced"]);
-/** Clef probability a tedi must reach before a lesson enters its brain. */
-export const ROUTE_THRESHOLD = 0.75;
-const ROUTE_MODEL: ClefModelId = "@cf/cloudflare/clef-flash";
-const ROUTE_MAX_TEDIS = 12;
-const ROUTE_NONE = "none";
-/** Live decision capture and historic session imports teach alike. */
-const DECISION_SURFACES = [
-	DECISION_CAPTURE_LEARNING_SURFACE,
-	AGENT_SESSION_IMPORT_LEARNING_SURFACE,
-	"activity_feed",
-];
 const OPEN_PROPOSAL_STATUSES = new Set([
 	"proposed",
 	"evaluating",
 	"ready_for_review",
 ]);
-
-export interface LearningFeedScope {
-	repo: string;
-	harness: string;
-	topic: string;
-}
-
-/** Shape of `memory_facts.metadata.learningFeed` written by this miner. */
-export interface LearningFeedFactMetadata {
-	version: 1;
-	/** `prefer_avoid` when a draft correction is included, else `decision`. */
-	kind: "prefer_avoid" | "decision";
-	scope: LearningFeedScope;
-	evidenceEventIds: string[];
-	/** Personal-scope ids (users) whose decisions the fact was learned from. */
-	learnedFromUserIds: string[];
-	/** The user a personal lesson belongs to; null for an org-wide lesson. */
-	ownerUserId: string | null;
-	/** How the owning tedi was chosen; absent when routing was not attempted. */
-	routing?: LessonRouting;
-	/** Active without review; the miner may supersede or archive it. */
-	autoConfirmed?: true;
-	evidence?: LessonEvidence;
-	signalCounts: Record<string, number>;
-	lastEventAt: string;
-	/** Distiller version whose rules the content is; absent for quotes. */
-	distilled?: number;
-}
-
-export interface LessonRouting {
-	status: "routed" | "personal" | "unavailable";
-	tediId: string | null;
-	probability: number | null;
-	/** The tedi Clef chose, even below the threshold; null for "none". */
-	choiceTediId: string | null;
-	model: ClefModelId;
-}
-
-/** Chooses the tedi that owns a lesson, or none. Injected in tests. */
-export type LessonRouter = (
-	lesson: DecisionLessonDraft,
-	tedis: Tedi[],
-) => Promise<LessonRouting>;
 
 export interface LearningFeedResult {
 	decisionEventsScanned: number;
@@ -190,362 +147,6 @@ export interface LearningFeedResult {
 	budgetHit: boolean;
 	/** What "unused" meant for this run, including the read-tracking caveat. */
 	note: string;
-}
-
-type Meta = Record<string, unknown>;
-
-function rec(value: unknown): Meta {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Meta)
-		: {};
-}
-
-function text(value: unknown): string {
-	return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
-}
-
-function clip(value: string, max: number): string {
-	return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
-}
-
-function learningFeedTopicKey(
-	scope: LearningFeedScope,
-	ownerUserId: string | null = null,
-): string {
-	const base = `learning-feed:decision:${scope.repo}:${scope.harness}:${scope.topic}`;
-	return ownerUserId ? `${base}:user:${ownerUserId}` : base;
-}
-
-/** The user whose decision this is, or null for a non-personal event. */
-function ownerOf(event: LearningInteractionEventRow): string | null {
-	return event.scopeKind === "personal" && event.scopeId ? event.scopeId : null;
-}
-
-function groupKey(event: LearningInteractionEventRow): string {
-	return learningFeedTopicKey(scopeOf(event), ownerOf(event));
-}
-
-function scopeOf(event: LearningInteractionEventRow): LearningFeedScope {
-	const scope = rec(rec(event.metadata).scope);
-	// An imported session's topic is only its reply type (continue, question,
-	// ...), and a person works the same way in either host: learn one lesson
-	// per subject, the repository, so a rule is stated once.
-	if (event.surface === AGENT_SESSION_IMPORT_LEARNING_SURFACE)
-		return {
-			repo: learningScopeSlug(text(scope.repo)),
-			harness: "general",
-			topic: "general",
-		};
-	return {
-		repo: learningScopeSlug(text(scope.repo)),
-		harness: learningScopeSlug(text(scope.harness)),
-		topic: learningScopeSlug(text(scope.topic)),
-	};
-}
-
-const PLAIN_YES =
-	/^\s*(yes|yep|yeah|sure|ok(?:ay)?|do it|go ahead|approved?|confirmed|make it happen)\b/i;
-const PLAIN_NO =
-	/^\s*(no|nope|not now|not yet|don'?t|do not|stop|skip|cancel|hold off)\b/i;
-const ASK_CHARS = 260;
-
-/** The question the agent closed its turn with: the last line that asks one. */
-function askedQuestion(tail: unknown): string | null {
-	if (typeof tail !== "string") return null;
-	const ask = tail
-		.split(/\r?\n/)
-		.map((line) => line.replace(/\s+/g, " ").trim())
-		.findLast((line) => line.includes("?"));
-	if (!ask) return null;
-	return ask.length > ASK_CHARS ? `…${ask.slice(-(ASK_CHARS - 1))}` : ask;
-}
-
-/** One line of a lesson, or null when the event teaches nothing alone. */
-function decisionLessonLine(
-	event: LearningInteractionEventRow,
-): { line: string; strong: boolean } | null {
-	const meta = rec(event.metadata);
-	const answer = text(meta.answer);
-	if (!answer) return null;
-	const question = text(rec(meta.question).tail);
-	const context = rec(meta.decisionContext);
-	const whyNow = text(context.whyNow);
-	const waiting = text(context.costOfWaiting);
-	const contextual =
-		whyNow || waiting
-			? ` Context: ${clip([whyNow, waiting].filter(Boolean).join("; "), 240)}.`
-			: "";
-	if (STRONG_KINDS.has(event.eventKind)) {
-		const draft = text(rec(meta.draft).body);
-		const avoid = draft ? ` Avoid: "${clip(draft, 200)}".` : "";
-		return {
-			line: `Prefer: "${clip(answer, 260)}".${avoid}${contextual}`,
-			strong: true,
-		};
-	}
-	if (
-		["accepted", "rejected"].includes(event.eventKind) &&
-		["os-decision-card", "os-outbound-card"].includes(text(meta.answerSource))
-	) {
-		const feedback = text(meta.feedbackText);
-		return {
-			line: `${event.eventKind === "accepted" ? "Approved this suggestion" : "Rejected this suggestion"}: "${clip(answer, 260)}".${feedback ? ` Feedback: "${clip(feedback, 260)}".` : ""}${contextual}`,
-			strong: Boolean(feedback),
-		};
-	}
-	if (event.eventKind !== "answered") return null;
-	const replyClass = text(meta.replyClass);
-	if (
-		answer.length < MIN_DECISION_CHARS ||
-		(AUTO_REPLY_FOLLOW_CLASSES as readonly string[]).includes(replyClass)
-	) {
-		// The reply says little; the question it answers holds the decision.
-		const ask = askedQuestion(rec(meta.question).tail);
-		if (!ask) return null;
-		const said = ` (replied "${clip(answer, 80)}")`;
-		if (PLAIN_NO.test(answer))
-			return { line: `Declined: "${ask}"${said}.`, strong: false };
-		if (PLAIN_YES.test(answer))
-			return { line: `Approved: "${ask}"${said}.`, strong: false };
-		// A short choice between offered options ("the second one first").
-		if (answer.length >= MIN_DECISION_CHARS || !/\S\s+\S/.test(answer))
-			return null;
-		return {
-			line: `Decided: "${answer}" (agent asked: "${ask}").`,
-			strong: false,
-		};
-	}
-	const asked = question ? ` (agent asked: "${clip(question, 160)}")` : "";
-	return { line: `Decided: "${clip(answer, 260)}"${asked}.`, strong: false };
-}
-
-export interface DecisionLessonDraft {
-	scope: LearningFeedScope;
-	content: string;
-	metadata: LearningFeedFactMetadata;
-}
-
-/**
- * Build one lesson per scope from events not already covered by a reviewed
- * fact. Pure: grouping, filtering and wording are deterministic.
- */
-export function buildDecisionLessons(
-	events: LearningInteractionEventRow[],
-	coveredEventIds: ReadonlySet<string> = new Set(),
-): DecisionLessonDraft[] {
-	const groups = new Map<string, LearningInteractionEventRow[]>();
-	for (const event of events) {
-		if (!DECISION_SURFACES.includes(event.surface)) continue;
-		if (coveredEventIds.has(event.id)) continue;
-		const key = groupKey(event);
-		groups.set(key, [...(groups.get(key) ?? []), event]);
-	}
-	const lessons: DecisionLessonDraft[] = [];
-	for (const group of groups.values()) {
-		const ordered = [...group].sort((a, b) =>
-			b.occurredAt.localeCompare(a.occurredAt),
-		);
-		const scope = scopeOf(ordered[0]!);
-		const signalCounts: Record<string, number> = {};
-		for (const event of ordered)
-			signalCounts[event.eventKind] = (signalCounts[event.eventKind] ?? 0) + 1;
-		const lines: Array<{
-			line: string;
-			strong: boolean;
-			event: LearningInteractionEventRow;
-		}> = [];
-		for (const event of ordered) {
-			const lesson = decisionLessonLine(event);
-			if (lesson) lines.push({ ...lesson, event });
-		}
-		const strong = lines.filter((l) => l.strong);
-		if (strong.length === 0 && lines.length < MIN_DECISIONS_PER_FACT) continue;
-		// Corrections first: they are the strongest signal.
-		const chosen = [...strong, ...lines.filter((l) => !l.strong)].slice(
-			0,
-			ITEMS_PER_FACT,
-		);
-		const where = scope.repo === "general" ? "" : ` in ${scope.repo}`;
-		const header = `Lessons from user decisions${where} (${scope.harness}, ${scope.topic}):`;
-		const content = clip(
-			[header, ...chosen.map((l) => `- ${l.line}`)].join("\n"),
-			FACT_CHARS,
-		);
-		lessons.push({
-			scope,
-			content,
-			metadata: {
-				version: 1,
-				kind: strong.length > 0 ? "prefer_avoid" : "decision",
-				scope,
-				evidenceEventIds: chosen.map((line) => line.event.id),
-				learnedFromUserIds: [
-					...new Set(
-						ordered
-							.filter((e) => e.scopeKind === "personal")
-							.map((e) => e.scopeId),
-					),
-				],
-				ownerUserId: ownerOf(ordered[0]!),
-				signalCounts,
-				lastEventAt: ordered[0]!.occurredAt,
-			},
-		});
-	}
-	return lessons;
-}
-
-/**
- * The miner's own lesson (pending from before auto-confirmation, or
- * auto-confirmed) that no person has reviewed since: safe to replace.
- */
-export function isReplaceableLesson(fact: {
-	reviewStatus: string | null;
-	metadata: unknown;
-}): boolean {
-	const meta = rec(fact.metadata);
-	if (rec(meta.memoryLifecycle).lastReview) return false;
-	// Retired for not reducing corrections (`lesson-effectiveness.ts`):
-	// settled like a person's archive, so it is not learned again.
-	if (rec(meta.learningFeed).retired) return false;
-	return (
-		fact.reviewStatus === "pending" ||
-		(fact.reviewStatus === "confirmed" &&
-			rec(meta.learningFeed).autoConfirmed === true)
-	);
-}
-
-function evidenceIdsOf(metadata: unknown): string[] {
-	const ids = rec(rec(metadata).learningFeed).evidenceEventIds;
-	return Array.isArray(ids)
-		? ids.filter((id): id is string => typeof id === "string")
-		: [];
-}
-
-function tediCriterion(tedi: Tedi): string {
-	const tags = (tedi.tags ?? []).filter((t) => typeof t === "string");
-	const persona = text(tedi.personality ?? "");
-	return clip(
-		[
-			`${tedi.displayName ?? tedi.name} (${tedi.slug})`,
-			tags.length ? `tags: ${tags.join(", ")}` : "",
-			persona ? `role: ${persona}` : "",
-		]
-			.filter(Boolean)
-			.join("; "),
-		400,
-	);
-}
-
-/**
- * Tedis that may receive a lesson: the organization's live, org-scoped
- * workers, plus the owner's own personal tedi. Never another user's personal
- * tedi, never another organization's.
- */
-export function routeCandidates(
-	tedis: Tedi[],
-	orgId: string,
-	ownerUserId: string | null,
-): Tedi[] {
-	return tedis
-		.filter(
-			(t) =>
-				t.organizationId === orgId &&
-				!t.retiredAt &&
-				(t.scope === "organization" ||
-					(ownerUserId !== null && t.ownerUserId === ownerUserId)),
-		)
-		.slice(0, ROUTE_MAX_TEDIS);
-}
-
-/**
- * Pure decision step: the chosen tedi when Clef's choice is a candidate at or
- * above ROUTE_THRESHOLD, else personal.
- */
-function routingFromChoice(
-	choice: { choice: string; probabilities: Record<string, number> } | null,
-	optionToTedi: ReadonlyMap<string, string>,
-): LessonRouting {
-	if (!choice)
-		return {
-			status: "unavailable",
-			tediId: null,
-			probability: null,
-			choiceTediId: null,
-			model: ROUTE_MODEL,
-		};
-	const probability = choice.probabilities[choice.choice] ?? 0;
-	const tediId = optionToTedi.get(choice.choice) ?? null;
-	return tediId && probability >= ROUTE_THRESHOLD
-		? {
-				status: "routed",
-				tediId,
-				probability,
-				choiceTediId: tediId,
-				model: ROUTE_MODEL,
-			}
-		: {
-				status: "personal",
-				tediId: null,
-				probability,
-				choiceTediId: tediId,
-				model: ROUTE_MODEL,
-			};
-}
-
-/**
- * The tedi among `tedis` that clearly owns a subject: Clef decides from the
- * tedis' own names, tags and personality, never a hardcoded roster. Below
- * ROUTE_THRESHOLD, or on any model failure, no tedi owns it. Shared by lesson
- * routing and reply-draft routing.
- */
-export async function routeToOwningTedi(
-	env: Parameters<typeof runClef>[0],
-	input: {
-		tedis: Tedi[];
-		instructions: string;
-		state: Record<string, unknown>;
-		surface: string;
-	},
-): Promise<LessonRouting> {
-	const optionToTedi = new Map<string, string>();
-	const criteria: Record<string, string> = {};
-	input.tedis.forEach((tedi, index) => {
-		optionToTedi.set(`t${index + 1}`, tedi.id);
-		criteria[`t${index + 1}`] = tediCriterion(tedi);
-	});
-	criteria[ROUTE_NONE] =
-		"No single worker clearly owns this: personal, cross-cutting or unclear";
-	const question: ClefQuestion = {
-		type: "choice",
-		instructions: input.instructions,
-		criteria,
-	};
-	const result = await runClef(env, {
-		modelId: ROUTE_MODEL,
-		state: input.state,
-		questions: { owner: question },
-		surface: input.surface,
-	});
-	const answer = result.ok ? result.answers.owner : undefined;
-	return routingFromChoice(
-		answer?.type === "choice" ? answer : null,
-		optionToTedi,
-	);
-}
-
-/** Clef-backed router. Any model failure leaves the lesson personal. */
-export function clefLessonRouter(
-	env: Parameters<typeof runClef>[0],
-): LessonRouter {
-	return (lesson, tedis) =>
-		routeToOwningTedi(env, {
-			tedis,
-			instructions:
-				"A person made these decisions while working with an AI agent. Which AI worker's area of responsibility (for example engineering, finance, marketing) do they clearly belong to? Choose none unless one worker plainly owns the subject.",
-			state: { lesson: lesson.content, scope: lesson.scope },
-			surface: "learning-feed-routing",
-		});
 }
 
 async function writeDecisionLessons(

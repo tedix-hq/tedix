@@ -49,7 +49,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../rpc/orpc";
 import { DECISION_CAPTURE_LEARNING_SURFACE } from "./decision-learning-signal";
 import { observedLearningActor } from "./learning-interaction-recorder";
-import { isReplaceableLesson } from "./learning-feed-miner";
+import { isReplaceableLesson } from "./learning-feed-lessons";
 import {
 	correctionSubjects,
 	isMinedLesson,

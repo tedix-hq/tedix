@@ -38,7 +38,7 @@
 import type { DbClient } from "@tedix/db/client";
 import { holdLessonForRedistillation } from "@tedix/db/queries/memory-graph/agent-lessons";
 import type { WorkflowStepConfig } from "cloudflare:workers";
-import { isReplaceableLesson } from "./learning-feed-miner";
+import { isReplaceableLesson } from "./learning-feed-lessons";
 import { LEARNING_MODEL_SURFACES, type DistillEnv } from "./lesson-distiller";
 import {
 	type ChunkReply,

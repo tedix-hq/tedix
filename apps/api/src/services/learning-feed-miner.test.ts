@@ -73,12 +73,9 @@ import {
 import { getTedisByOrganization } from "@tedix/db/queries/tedis";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import type { Tedi } from "@tedix/db/schema/tedis";
-import {
-	buildDecisionLessons,
-	type LessonRouter,
-	mineLearningFeed,
-	routeCandidates,
-} from "./learning-feed-miner";
+import { buildDecisionLessons } from "./learning-feed-lessons";
+import { mineLearningFeed } from "./learning-feed-miner";
+import { type LessonRouter, routeCandidates } from "./learning-feed-routing";
 
 const db = {} as DbClient;
 

@@ -52,10 +52,8 @@ import { searchFacts } from "@tedix/db/queries/memory-graph/fact-search";
 import { getFactById } from "@tedix/db/queries/memory-graph/facts";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedis";
 import { mineHomeOperatorDecisions } from "../services/home-reflection-producer";
-import {
-	clefLessonRouter,
-	mineLearningFeed,
-} from "../services/learning-feed-miner";
+import { mineLearningFeed } from "../services/learning-feed-miner";
+import { clefLessonRouter } from "../services/learning-feed-routing";
 import { gradeRecentKernelRoutes } from "../services/kernel-route-eval";
 import { retireIneffectiveLessons } from "../services/lesson-effectiveness";
 import {

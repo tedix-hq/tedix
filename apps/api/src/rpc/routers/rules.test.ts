@@ -13,7 +13,7 @@ import {
 	organizationMemoryWriter,
 	storeOrganizationMemoryReview,
 } from "../../services/organization-memory-binding";
-import { isReplaceableLesson } from "../../services/learning-feed-miner";
+import { isReplaceableLesson } from "../../services/learning-feed-lessons";
 import { selectSessionLessons } from "./agent-session-lessons";
 import type { BaseContext } from "../orpc";
 import { rulesContractRouter } from "./rules";

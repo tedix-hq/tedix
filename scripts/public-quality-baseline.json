@@ -13,7 +13,7 @@
 		"apps/api/src/services/agent-session-request-ledger.ts\tconfig-hardcoded-model-id",
 		"apps/api/src/services/decision-edit-preference.ts\tconfig-hardcoded-model-id",
 		"apps/api/src/services/feed-outcome-summary.ts\tconfig-hardcoded-model-id",
-		"apps/api/src/services/learning-feed-miner.ts\tconfig-hardcoded-model-id",
+		"apps/api/src/services/learning-feed-routing.ts\tconfig-hardcoded-model-id",
 		"apps/api/src/services/lesson-distiller.ts\tconfig-hardcoded-model-id",
 		"apps/api/src/services/request-ledger-verifier.ts\tconfig-hardcoded-model-id",
 		"apps/api/src/services/situational-recall.ts\tconfig-hardcoded-model-id",

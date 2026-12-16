@@ -599,7 +599,7 @@ async function owningDraftTediId(
 }> {
 	try {
 		const { routeCandidates, routeToOwningTedi } =
-			await import("../../services/learning-feed-miner");
+			await import("../../services/learning-feed-routing");
 		const [tedis, denied] = await Promise.all([
 			getTedisByOrganization(context.db, params.orgId),
 			tedisDeniedReplyDraftWrite(context, params.orgId),

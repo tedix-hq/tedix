@@ -6,7 +6,7 @@ import { invalidateFact } from "@tedix/db/queries/memory-graph/fact-lifecycle";
 import { createFact, updateFact } from "@tedix/db/queries/memory-graph/facts";
 import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { isReplaceableLesson } from "./learning-feed-miner";
+import { isReplaceableLesson } from "./learning-feed-lessons";
 import {
 	DISTILL_VERSION,
 	type DistillEnv,
