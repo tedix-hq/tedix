@@ -1,7 +1,7 @@
 /**
  * Ops Alert State queries — read/persist the platform-health digest's
  * notification memory. See ../schema/ops-alert-state.ts and
- * apps/api/src/lib/health-digest.ts.
+ * apps/api/src/lib/health-digest-state.ts (reconcile) and health-digest.ts (run).
  */
 
 import { and, eq, sql } from "drizzle-orm";

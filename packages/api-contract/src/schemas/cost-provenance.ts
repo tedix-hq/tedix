@@ -225,7 +225,7 @@ export const COST_INGESTION_INTERVAL_MINUTES = 15;
 
 /**
  * Staleness ladder in hours, matching the platform health digest's
- * `LEDGER_STALE_BUCKETS_HOURS` (`apps/api/src/lib/health-digest.ts`) so the OS
+ * `LEDGER_STALE_BUCKETS_HOURS` (`apps/api/src/lib/health-digest-state.ts`) so the OS
  * never disagrees with the pager about what "dark" means. `cost-ledger-dark`
  * pages P1 above 6h.
  */

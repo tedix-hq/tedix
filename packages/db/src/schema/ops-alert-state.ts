@@ -9,7 +9,8 @@
  * single mechanism that keeps an alert digest trustworthy over months. State
  * lives in D1 (not a cron DO's memory) so it survives daily runs and restarts.
  *
- * Consumer: apps/api/src/lib/health-digest.ts.
+ * Consumers: apps/api/src/lib/health-digest-state.ts (reconcile) and
+ * health-digest.ts (persist).
  */
 
 import { sql } from "drizzle-orm";
