@@ -26,7 +26,7 @@ export function keyActionTitle(action: KeyAction | null): string {
 
 export function keyActionDescription(action: KeyAction | null): string {
 	if (action?.type === "rotate") {
-		return "The current key will stop working immediately. You must update every service that uses it.";
+		return "The current key keeps working for 24 hours. Update every service that uses it before then. If the key may have leaked, revoke it instead.";
 	}
 	if (action?.type === "revoke") {
 		return "This key will stop working immediately. You can delete the record afterward.";

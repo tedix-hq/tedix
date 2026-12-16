@@ -48,11 +48,14 @@ script or service should access.
 ## Rotate or revoke a key
 
 To replace an active key, open its row's actions menu and choose **Rotate**,
-then **Rotate key**. Verify your identity if prompted. Have the services
-that use the key ready to switch: the confirmation warns that the current
-key will stop working immediately. Copy the new key before closing the
-dialog, update each service's secret, and check that each service can make
-its usual request with the replacement.
+then **Rotate key**. Verify your identity if prompted. The current key
+keeps working for 24 hours after you rotate, so services can switch
+without an outage. Copy the new key before closing the dialog, update each
+service's secret within those 24 hours, and check that each service can
+make its usual request with the replacement.
+
+Rotating does not cut off a leaked key: anyone holding it can keep using
+it for 24 hours. If a key may have leaked, choose **Revoke** instead.
 
 If a key is no longer needed or may have leaked, choose **Revoke** in its
 row's actions menu, then **Revoke key**. Revoking stops the key from
