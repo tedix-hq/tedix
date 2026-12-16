@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { tediEmailTrustedRecipientsQueryOptions } from "@/lib/query-options/tedis";
-import { TrustedRecipientsCard } from "./tedi-mailbox";
+import { TrustedRecipientsCard } from "./mailbox-trusted-recipients";
 
 const { listTrustedRecipients, revokeTrustedRecipient } = vi.hoisted(() => ({
 	listTrustedRecipients: vi.fn(),
