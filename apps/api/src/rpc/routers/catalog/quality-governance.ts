@@ -44,10 +44,12 @@ import {
 	TenantMcpInstallResult,
 	tenantCatalogOs,
 	fleetCatalogOs,
+} from "./policy-quality";
+import {
 	queueOpenApiSyncWorkflow,
 	requireOpenApiImportAccess,
-	sanitizeNamespace,
-} from "./policy-quality";
+} from "./catalog-openapi-sync";
+import { sanitizeNamespace } from "./catalog-aggregate-apps";
 import { CATALOG_APP_INVENTORY_METHODS } from "./install-scan";
 import { installTenantMcpAppFromCatalog } from "./catalog-install";
 import {

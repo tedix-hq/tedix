@@ -45,19 +45,23 @@ import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import {
 	BaseAppSummary,
 	browseCatalogOs,
-	calculateCatalogInstallability,
-	calculateCatalogQuality,
-	calculateDiscoverability,
 	fleetCatalogOs,
 	listBaseAppsForCatalogApps,
-	normalizeOutputJsonSchema,
-	normalizeToolJsonSchema,
+} from "./policy-quality";
+import { calculateCatalogInstallability } from "./catalog-installability";
+import {
+	calculateCatalogQuality,
+	calculateDiscoverability,
 	publicCategories,
 	publicCategory,
 	publicLogoUrl,
 	sanitizePublicText,
 	syncLogSourceLabel,
-} from "./policy-quality";
+} from "./catalog-quality";
+import {
+	normalizeOutputJsonSchema,
+	normalizeToolJsonSchema,
+} from "./catalog-openapi-sync";
 import { runClaudeRegistrySync } from "./claude-registry-sync";
 import {
 	isSupportedCatalogR2Path,

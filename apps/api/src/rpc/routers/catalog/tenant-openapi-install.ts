@@ -9,7 +9,7 @@ import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getTrustedMcpHostAppContext } from "../../mcp-host-context";
 import { parse as parseYaml } from "yaml";
-import { mcpConfigRecord, metadataRecord } from "./policy-quality";
+import { mcpConfigRecord, metadataRecord } from "./catalog-installability";
 
 export function parseOpenApiSpecText(text: string): unknown {
 	const trimmed = text.trim();

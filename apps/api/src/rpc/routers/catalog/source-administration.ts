@@ -24,18 +24,20 @@ import {
 	deleteCatalogApp as deleteCatalogSearchItem,
 } from "@tedix/db/vector/catalog";
 import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
+import { calculateCatalogInstallability } from "./catalog-installability";
 import {
-	calculateCatalogInstallability,
 	calculateCatalogQuality,
 	calculateDiscoverability,
-	fleetCatalogOs,
-	normalizeOutputJsonSchema,
-	normalizeToolJsonSchema,
 	publicCategories,
 	publicCategory,
 	publicLogoUrl,
 	sanitizePublicText,
-} from "./policy-quality";
+} from "./catalog-quality";
+import { fleetCatalogOs } from "./policy-quality";
+import {
+	normalizeOutputJsonSchema,
+	normalizeToolJsonSchema,
+} from "./catalog-openapi-sync";
 
 export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 	.use(AUTHZ.catalogWrite)

@@ -23,19 +23,23 @@ import { purgeMcpAggregateCache } from "../../../lib/mcp-subscriptions";
 import { updateApp } from "@tedix/db/queries/app-records";
 import {
 	detachAggregateAppEntries,
-	TenantMcpInstallInput,
-	TenantMcpInstallResult,
-	calculateCatalogInstallability,
-	getCatalogBaseApp,
-	isLocalCatalogOwner,
-	mcpConfigRecord,
 	mergeNamespaceToolScopes,
-	metadataRecord,
 	readAggregateApps,
 	readNamespaceToolScopes,
 	removeNamespaceToolScopes,
 	sanitizeNamespace,
 	upsertAggregateAppEntry,
+} from "./catalog-aggregate-apps";
+import {
+	calculateCatalogInstallability,
+	mcpConfigRecord,
+	metadataRecord,
+} from "./catalog-installability";
+import {
+	TenantMcpInstallInput,
+	TenantMcpInstallResult,
+	getCatalogBaseApp,
+	isLocalCatalogOwner,
 } from "./policy-quality";
 import { tenantConnectionHandoffUrl } from "./tenant-install-handoff";
 import { resolveTenantMcpTargetAggregator } from "./tenant-openapi-install";

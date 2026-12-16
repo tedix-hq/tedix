@@ -22,7 +22,8 @@ import {
 import { syncCatalogAppFromStore } from "@tedix/db/queries/catalog/upsert-sync";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/health-metrics";
-import { fleetCatalogOs, normalizeToolJsonSchema } from "./policy-quality";
+import { fleetCatalogOs } from "./policy-quality";
+import { normalizeToolJsonSchema } from "./catalog-openapi-sync";
 
 /**
  * Create an official catalog listing from an MCP scan or supplied definitions.

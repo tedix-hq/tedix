@@ -3,7 +3,7 @@ import {
 	type AggregateAppEntry,
 	detachAggregateAppEntries,
 	upsertAggregateAppEntry,
-} from "./policy-quality";
+} from "./catalog-aggregate-apps";
 
 /** Gateway entries link installed apps by id; slug is only a display name. */
 const MAIL_ID = "40000000-0000-4000-8000-000000000001";

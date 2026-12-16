@@ -24,12 +24,11 @@ import { syncCatalogToolsToApp } from "@tedix/db/queries/catalog/sync-tools-to-a
 import {
 	fleetCatalogOs,
 	getCatalogBaseApp,
-	hasAggregateAppOverlay,
 	pushReconcileStage,
-	queueOpenApiSyncWorkflow,
-	stageData,
-	summarizeBaseApp,
 } from "./policy-quality";
+import { hasAggregateAppOverlay } from "./catalog-aggregate-apps";
+import { queueOpenApiSyncWorkflow } from "./catalog-openapi-sync";
+import { stageData, summarizeBaseApp } from "./catalog-installability";
 import { CATALOG_APP_INVENTORY_METHODS } from "./install-scan";
 import {
 	propagationChangedAppIds,

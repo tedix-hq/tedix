@@ -19,11 +19,11 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import {
 	browseCatalogOs,
-	calculateCatalogInstallability,
 	tenantCatalogOs,
 	fleetCatalogOs,
 	getCatalogBaseApp,
 } from "./policy-quality";
+import { calculateCatalogInstallability } from "./catalog-installability";
 import {
 	installTenantMcpAppFromCatalog,
 	installTenantMcpAppsFromCatalog,
