@@ -61,10 +61,15 @@ export async function shapeCodeModeResultWithHandle(
 			input.options,
 		);
 	} catch (error) {
-		console.warn(
-			"[MCP] Code Mode result handle store failed; returning truncation envelope:",
-			error instanceof Error ? error.message : String(error),
-		);
+		const errorMessage = error instanceof Error ? error.message : String(error);
+		// R2 binding errors report their numeric code at the end of the message.
+		const code = /\((\d+)\)$/.exec(errorMessage)?.[1];
+		console.warn({
+			message:
+				"[MCP] Code Mode result handle store failed; returning truncation envelope",
+			errorMessage,
+			errorCode: code === undefined ? null : Number(code),
+		});
 		return shaped;
 	}
 }

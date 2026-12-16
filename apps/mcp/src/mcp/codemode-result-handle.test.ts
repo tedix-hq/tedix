@@ -1,5 +1,4 @@
-import { selectResponseFields } from "./field-selection";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
 import {
 	codeModeResultOwner,
@@ -9,19 +8,18 @@ import { shapeCodeModeResultWithHandle } from "./codemode-results";
 import type { ServerContext } from "./server-context";
 
 const EXECUTION_ID = "2f6c1e6e-6b1e-4b7e-9c6e-3f1a2b3c4d5e";
+const R2_INTERNAL_ERROR = "put: Internal error (10043)";
 
 class FakeBucket {
 	objects = new Map<
 		string,
 		{ body: string; customMetadata?: Record<string, string> }
 	>();
-	failPut = false;
 	async put(
 		key: string,
 		body: string,
 		options?: { customMetadata?: Record<string, string> },
 	) {
-		if (this.failPut) throw new Error("r2 unavailable");
 		this.objects.set(key, { body, customMetadata: options?.customMetadata });
 	}
 	async get(key: string) {
@@ -78,6 +76,65 @@ async function readResult(
 }
 
 describe("Code Mode result handles", () => {
+	it("returns a readable handle after retrying a transient R2 write failure", async () => {
+		const bucket = new FakeBucket();
+		const put = vi
+			.spyOn(bucket, "put")
+			.mockRejectedValueOnce(new Error(R2_INTERNAL_ERROR));
+		const producer = serverCtx({
+			bucket,
+			organizationId: "org_a",
+			userId: "u1",
+		});
+		const result = oversizedPage();
+
+		expect(
+			await shapeCodeModeResultWithHandle(result, {
+				store: createCodeModeResultStore(
+					producer.env,
+					codeModeResultOwner(producer),
+				),
+				executionId: EXECUTION_ID,
+			}),
+		).toMatchObject({ __tedix_result_handle: true, handle: EXECUTION_ID });
+		expect(put).toHaveBeenCalledTimes(2);
+		expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
+		expect(
+			await readResult(producer, { handle: EXECUTION_ID, path: "data[399]" }),
+		).toMatchObject({ complete: true, value: result.data[399] });
+	});
+
+	it("returns the truncation envelope and logs the error code if the retry fails", async () => {
+		const bucket = new FakeBucket();
+		const put = vi
+			.spyOn(bucket, "put")
+			.mockRejectedValue(new Error(R2_INTERNAL_ERROR));
+		const producer = serverCtx({
+			bucket,
+			organizationId: "org_a",
+			userId: "u1",
+		});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		try {
+			expect(
+				await shapeCodeModeResultWithHandle(oversizedPage(), {
+					store: createCodeModeResultStore(
+						producer.env,
+						codeModeResultOwner(producer),
+					),
+					executionId: EXECUTION_ID,
+				}),
+			).toMatchObject({ __tedix_truncated: true });
+			expect(put).toHaveBeenCalledTimes(2);
+			expect(warn).toHaveBeenCalledWith(
+				expect.objectContaining({ errorCode: 10043 }),
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it("refuses a handle from another organization or another user", async () => {
 		const bucket = new FakeBucket();
 		const producer = serverCtx({

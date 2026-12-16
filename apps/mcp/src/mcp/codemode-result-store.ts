@@ -1,7 +1,7 @@
 /**
  * Short-lived store for over-budget Code Mode results.
  *
- * An oversized `code` result is written once to the already-bound
+ * An oversized `code` result is written to the already-bound
  * `AGGREGATE_CACHE` R2 bucket under the producing organization and
  * executionId, and the model receives a handle envelope instead of a lossy
  * truncation. `discover.read_result` pages it back. A handle resolves only for
@@ -12,6 +12,7 @@
 import { type ServerContext } from "./server-context";
 
 export const CODEMODE_RESULT_HANDLE_TTL_MS = 30 * 60_000;
+const PUT_RETRY_DELAY_MS = 50;
 const KEY_PREFIX = "codemode-results/v1";
 const HANDLE_PATTERN =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,10 +78,19 @@ export function createCodeModeResultStore(
 	return {
 		async put(executionId, serialized) {
 			const expiresAt = new Date(now() + ttlMs).toISOString();
-			await bucket.put(resultKey(owner, executionId), serialized, {
+			const key = resultKey(owner, executionId);
+			const metadata = {
 				httpMetadata: { contentType: "application/json" },
 				customMetadata: { principal: owner.principal, expiresAt },
-			});
+			};
+			try {
+				await bucket.put(key, serialized, metadata);
+			} catch {
+				await new Promise<void>((resolve) =>
+					setTimeout(resolve, PUT_RETRY_DELAY_MS),
+				);
+				await bucket.put(key, serialized, metadata);
+			}
 			return { expiresAt };
 		},
 		async get(handle) {
