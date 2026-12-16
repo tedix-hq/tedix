@@ -187,6 +187,52 @@ it("keeps the section and its Link skill button when the read fails, and retries
 	}
 });
 
+describe("unlinking a skill", () => {
+	const dialogButton = (label: string) =>
+		[...document.body.querySelectorAll("[role=alertdialog] button")].find(
+			(button) => button.textContent?.trim() === label,
+		) as HTMLButtonElement | undefined;
+
+	it("asks first, and Cancel makes no unlink call", async () => {
+		mocks.list.mockResolvedValue({ items: [schedule(null)] });
+		const view = await mount();
+		try {
+			await act(async () => view.button("Unlink")!.click());
+			await settle();
+			expect(document.body.textContent).toContain(
+				"The skill and its schedule stay, but they stop running for this workspace.",
+			);
+			expect(mocks.unlink).not.toHaveBeenCalled();
+			await act(async () => dialogButton("Cancel")!.click());
+			await settle();
+			expect(mocks.unlink).not.toHaveBeenCalled();
+		} finally {
+			await view.close();
+		}
+	});
+
+	it("unlinks once the person confirms", async () => {
+		mocks.list
+			.mockResolvedValueOnce({ items: [schedule(null)] })
+			.mockResolvedValue({ items: [] });
+		mocks.unlink.mockResolvedValue({});
+		const view = await mount();
+		try {
+			await act(async () => view.button("Unlink")!.click());
+			await settle();
+			expect(mocks.unlink).not.toHaveBeenCalled();
+			await act(async () => dialogButton("Unlink")!.click());
+			await settle();
+			expect(mocks.unlink).toHaveBeenCalledWith({
+				workspaceId: WORKSPACE_ID,
+				skillId: "skill-inbox",
+			});
+		} finally {
+			await view.close();
+		}
+	});
+});
+
 describe("pausing a schedule", () => {
 	it("pauses a running schedule and resumes it again", async () => {
 		mocks.list

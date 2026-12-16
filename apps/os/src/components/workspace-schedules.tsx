@@ -12,6 +12,7 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -308,9 +309,11 @@ function UnlinkSkillButton({
 	workspaceId: string;
 }) {
 	const queryClient = useQueryClient();
+	const [confirming, setConfirming] = useState(false);
 	const unlink = useMutation({
 		mutationFn: () =>
 			osApi.osWorkspaces.schedules.unlink({ workspaceId, skillId }),
+		onSettled: () => setConfirming(false),
 		onSuccess: () =>
 			Promise.all([
 				queryClient.invalidateQueries({
@@ -329,10 +332,21 @@ function UnlinkSkillButton({
 				icon={<LinkBreak aria-hidden size={14} />}
 				aria-label={`Unlink ${name} from this workspace`}
 				disabled={unlink.isPending}
-				onClick={() => unlink.mutate()}
+				onClick={() => setConfirming(true)}
 			>
 				Unlink
 			</Button>
+			<ConfirmDialog
+				open={confirming}
+				onOpenChange={setConfirming}
+				title={`Unlink ${name} from this workspace?`}
+				description="The skill and its schedule stay, but they stop running for this workspace."
+				confirmLabel="Unlink"
+				pendingLabel="Unlinking…"
+				destructive
+				isPending={unlink.isPending}
+				onConfirm={() => unlink.mutate()}
+			/>
 			{unlink.isError && (
 				<Text as="p" role="label" tone="error" className="m-0">
 					{errorMessage(
