@@ -22,10 +22,8 @@ import {
 	mergeCallCostAnalyticsEvents,
 	type CallCostAnalyticsEvent,
 } from "@tedix/api-contract/schemas/call-cost-analytics";
-import type {
-	DailySpendRate,
-	ProviderSpendWindowTotals,
-} from "@tedix/db/queries/tedi-usage";
+import type { ProviderSpendWindowTotals } from "@tedix/db/queries/tedi-usage";
+import type { DailySpendRate } from "@tedix/db/queries/tedi-usage-spend";
 import { escapeSql, queryAE, toAEDatetime } from "./analytics-engine-query";
 
 const B = CALL_COST_ANALYTICS_BLOB;

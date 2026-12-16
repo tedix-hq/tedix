@@ -5,7 +5,7 @@ import { createDbClient, type DbClient } from "../client";
 import { tediCallCosts } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { getCallCostBreakdowns, getCallCostTotals } from "./tedi-usage";
+import { getCallCostBreakdowns, getCallCostTotals } from "./tedi-usage-reports";
 
 describe("getCallCostBreakdowns", () => {
 	it("adds up to the totals however many rows the window holds", async () => {

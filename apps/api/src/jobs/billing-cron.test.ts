@@ -31,7 +31,7 @@ vi.mock("@tedix/db/queries/billing/meters", async (importOriginal) => ({
 	>()),
 	listBillingAccountsForMeterSettlement: mocks.listMeterAccounts,
 }));
-vi.mock("@tedix/db/queries/tedi-usage", () => ({
+vi.mock("@tedix/db/queries/tedi-usage-spend", () => ({
 	getCostLedgerFreshness: async () => ({ maxSnapshotAt: null }),
 }));
 vi.mock("./gateway-cost-ingestion", () => ({

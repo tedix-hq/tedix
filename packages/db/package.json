@@ -548,6 +548,8 @@
 		"./queries/platform-job-storage": "./src/queries/platform-job-storage.ts",
 		"./queries/home-reflection": "./src/queries/home-reflection.ts",
 		"./queries/tedi-usage": "./src/queries/tedi-usage.ts",
+		"./queries/tedi-usage-reports": "./src/queries/tedi-usage-reports.ts",
+		"./queries/tedi-usage-spend": "./src/queries/tedi-usage-spend.ts",
 		"./queries/ops-alert-state": "./src/queries/ops-alert-state.ts",
 		"./queries/users": "./src/queries/users.ts",
 		"./queries/user-configs": "./src/queries/user-configs.ts",

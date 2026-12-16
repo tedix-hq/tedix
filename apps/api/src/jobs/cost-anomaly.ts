@@ -11,7 +11,8 @@ export async function runCostAnomalyCheck(
 	console.log(`[Scheduled] Running cost anomaly check (${runId})`);
 	try {
 		const { coreDb } = await import("@tedix/db/core-store/scope");
-		const { getDailySpendRate } = await import("@tedix/db/queries/tedi-usage");
+		const { getDailySpendRate } =
+			await import("@tedix/db/queries/tedi-usage-spend");
 		const { listOrganizations } =
 			await import("@tedix/db/queries/organizations");
 		const { getTedisByOrganization } = await import("@tedix/db/queries/tedis");

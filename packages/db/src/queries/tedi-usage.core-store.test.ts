@@ -3,7 +3,8 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { createPGliteFacade } from "../test/pglite-facade";
-import { getCallCosts, getDailySpendRate, insertCallCosts } from "./tedi-usage";
+import { getCallCosts, insertCallCosts } from "./tedi-usage";
+import { getDailySpendRate } from "./tedi-usage-spend";
 
 // Postgres-only shapes: the store's extra `sequence` column and boolean sums.
 describe("tedi call cost reads on Postgres", () => {

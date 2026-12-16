@@ -26,7 +26,7 @@ import { createDbClient, type DbClient } from "../client";
 import { tediCallCosts } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { getDailySpendRate } from "./tedi-usage";
+import { getDailySpendRate } from "./tedi-usage-spend";
 
 function fixture(): { db: DbClient; sqlite: DatabaseSync } {
 	const sqlite = new DatabaseSync(":memory:");

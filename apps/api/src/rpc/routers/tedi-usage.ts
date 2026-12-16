@@ -12,12 +12,12 @@ import {
 
 import { implement } from "@orpc/server";
 import { tediUsageContract } from "@tedix/api-contract/contracts/tedi-usage";
+import { getCallCosts } from "@tedix/db/queries/tedi-usage";
 import {
 	getCallCostBreakdowns,
 	getCallCostHistory,
-	getCallCosts,
 	getCallCostTotals,
-} from "@tedix/db/queries/tedi-usage";
+} from "@tedix/db/queries/tedi-usage-reports";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { getUserToolCallMetrics } from "../../lib/analytics-engine";
 import {

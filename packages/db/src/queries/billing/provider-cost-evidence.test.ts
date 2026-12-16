@@ -24,7 +24,8 @@ import {
 	billingUsageQuarantines,
 	billingUsageCharges,
 } from "../../schema/billing-usage";
-import { getCallCosts, getDailySpendRate } from "../tedi-usage";
+import { getCallCosts } from "../tedi-usage";
+import { getDailySpendRate } from "../tedi-usage-spend";
 import {
 	deleteD1RetentionRows,
 	filterD1RetentionReferencedRows,

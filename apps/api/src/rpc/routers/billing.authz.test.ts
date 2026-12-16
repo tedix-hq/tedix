@@ -11,7 +11,7 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { RPCHandler } from "@orpc/server/fetch";
 import { BillingConflictError } from "@tedix/db/queries/billing/credit-top-ups";
 import * as billingDashboard from "@tedix/db/queries/billing/dashboard";
-import * as callCosts from "@tedix/db/queries/tedi-usage";
+import * as callCosts from "@tedix/db/queries/tedi-usage-reports";
 import * as attemptOutcomes from "@tedix/db/queries/work-items/attempt-outcomes";
 import * as runnerUsage from "@tedix/db/queries/work-items/work-cost-queries";
 import * as dispatcherHealth from "@tedix/db/queries/work-items/dispatcher-health";

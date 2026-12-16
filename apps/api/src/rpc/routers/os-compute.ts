@@ -45,9 +45,9 @@ import {
 } from "@tedix/db/queries/runtime-entitlements";
 import {
 	getOrgCallCostProvenanceGroups,
-	getOrgCostLedgerFreshness,
 	type OrgCallCostProvenanceGroup,
-} from "@tedix/db/queries/tedi-usage";
+} from "@tedix/db/queries/tedi-usage-reports";
+import { getOrgCostLedgerFreshness } from "@tedix/db/queries/tedi-usage-spend";
 import { CLOUDFLARE_CREDENTIAL_CONDITION_KEY } from "../../lib/cloudflare-credential-health";
 import { resolveAiGatewayAdmissionPolicy } from "../../services/ai-gateway-admission-policy";
 import { buildModelCatalogProjection } from "../../services/model-catalog-projection";

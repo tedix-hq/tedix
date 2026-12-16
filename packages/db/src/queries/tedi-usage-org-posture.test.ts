@@ -20,11 +20,11 @@ import { createDbClient, type DbClient } from "../client";
 import { tediCallCosts } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { getOrgCallCostProvenanceGroups } from "./tedi-usage-reports";
 import {
 	getCostLedgerFreshness,
-	getOrgCallCostProvenanceGroups,
 	getOrgCostLedgerFreshness,
-} from "./tedi-usage";
+} from "./tedi-usage-spend";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER_ORG = "22222222-2222-4222-8222-222222222222";

@@ -14,7 +14,7 @@ import {
 } from "@tedix/db/queries/work-items/work-cost-queries";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health";
 import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
-import { getOrgCallCostProvenanceGroups } from "@tedix/db/queries/tedi-usage";
+import { getOrgCallCostProvenanceGroups } from "@tedix/db/queries/tedi-usage-reports";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";

@@ -167,7 +167,7 @@ export async function collectHealthConditions(
 	// 1. Cost-ledger ingestion darkness (P1) — row freshness, never dollars.
 	try {
 		const { getCostLedgerFreshness } =
-			await import("@tedix/db/queries/tedi-usage");
+			await import("@tedix/db/queries/tedi-usage-spend");
 		const freshness = await getCostLedgerFreshness(db, nowMs);
 		if (freshness.count30d > 0 && freshness.maxSnapshotAt) {
 			const hoursStale =
@@ -340,7 +340,7 @@ export async function collectHealthConditions(
 	//    dark and nothing else here would catch it. Row freshness, not dollars.
 	try {
 		const { getRuntimeLedgerFreshness } =
-			await import("@tedix/db/queries/tedi-usage");
+			await import("@tedix/db/queries/tedi-usage-spend");
 		const rt = await getRuntimeLedgerFreshness(db, nowMs);
 		// count7d floor guards a trivially-seeded/empty deployment from paging.
 		if (rt.count7d > 100 && rt.maxCreatedAt) {
