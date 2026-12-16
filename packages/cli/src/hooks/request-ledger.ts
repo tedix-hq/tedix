@@ -38,7 +38,8 @@ import { isAbsolute, join } from "node:path";
 import { isScheduledLedgerPrompt } from "@tedix/context-core/request-ledger";
 import { humanText, scrub, typedRemainder } from "../learn-import";
 import { asciiJson, harnessOf } from "./agent-status";
-import { bindingFor, redact, repositoryName } from "./decision-capture";
+import { bindingFor, repositoryName } from "./decision-capture-calls";
+import { redact } from "./decision-capture-redact";
 import { referencedCommitEvidence } from "./referenced-commits";
 import { AGENT_IDENTITY_ENV } from "../shared";
 import {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workToolCall } from "./decision-capture";
+import { workToolCall } from "./decision-capture-calls";
 import type { JsonObject } from "./hook-io";
 import { runPromptContext } from "./prompt-context";
 import { branchTopics, repoSlug } from "./prompt-context-boundary";

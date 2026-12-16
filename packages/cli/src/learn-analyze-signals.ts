@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { redact } from "./hooks/decision-capture";
+import { redact } from "./hooks/decision-capture-redact";
 import {
 	humanText,
 	parseClaudeSession,

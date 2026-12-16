@@ -14,7 +14,7 @@ import {
 	draftStatusPath,
 	peek,
 	sessionPath,
-} from "./hooks/decision-capture";
+} from "./hooks/decision-capture-state";
 import { type JsonObject, UUID } from "./hooks/hook-io";
 import { configDir } from "./supervise-drivers";
 

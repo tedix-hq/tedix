@@ -6,7 +6,7 @@ import { unwrapToolResult } from "../home-payload";
 import { scrub } from "../learn-import";
 import { cacheDir } from "./context-cache";
 import { contextHash } from "./context-delivery";
-import { redact } from "./decision-capture";
+import { redact } from "./decision-capture-redact";
 import {
 	isObject,
 	readOrganizationContext,

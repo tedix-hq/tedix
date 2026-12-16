@@ -5,13 +5,13 @@ import {
 	claimHookAnswers,
 	undeliveredAnswers,
 } from "./answer-delivery";
+import type { Binding } from "./decision-capture-calls";
 import {
-	type Binding,
 	captureStatePath,
 	claim,
 	peek,
 	questionPath,
-} from "./decision-capture";
+} from "./decision-capture-state";
 import { type HookDeps, type JsonObject, isObject, UUID } from "./hook-io";
 
 /** Request ledger rows named to the agent. */

@@ -19,7 +19,7 @@ import {
 	readDelivery,
 	writeDelivery,
 } from "./context-delivery";
-import { repositoryName } from "./decision-capture";
+import { repositoryName } from "./decision-capture-calls";
 import {
 	gatewayCode,
 	workBoundaryCode,

@@ -12,7 +12,7 @@ import { readAuthStatus } from "./auth-resolve";
 import { pruneStatusFiles } from "./hooks/agent-status";
 import { codexQueuePath } from "./hooks/answer-delivery";
 import { AWAIT_DRAFT_MAX_MS, AWAIT_MAX_MS } from "./hooks/await-input";
-import { peek } from "./hooks/decision-capture";
+import { peek } from "./hooks/decision-capture-state";
 import { cliRead, type ReadJson } from "./hooks/hook-io";
 import { beginFileLock } from "./local-file-lock";
 import { parseOptions } from "./options";

@@ -10,19 +10,23 @@ import {
 	undeliveredAnswers,
 } from "./answer-delivery";
 import {
-	autoDeliveryPath,
 	type Binding,
 	bindingFor,
-	captureStatePath,
-	DECLINE_MARKER,
-	draftStatusPath,
-	type InteractionDetail,
-	interactionDetail,
-	peek,
 	recordDraftDelivered,
 	workTool,
+} from "./decision-capture-calls";
+import {
+	type InteractionDetail,
+	interactionDetail,
+} from "./decision-capture-detail";
+import { DECLINE_MARKER } from "./decision-capture-redact";
+import {
+	autoDeliveryPath,
+	captureStatePath,
+	draftStatusPath,
+	peek,
 	writeState,
-} from "./decision-capture";
+} from "./decision-capture-state";
 import { AGENT_IDENTITY_ENV } from "../shared";
 import {
 	CAPTURE_EVENT_LIMIT,

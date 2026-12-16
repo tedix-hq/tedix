@@ -13,12 +13,14 @@ import {
 	ackAnswers,
 	type Binding,
 	bindingFor,
+	workTool,
+} from "./hooks/decision-capture-calls";
+import {
 	captureStatePath,
 	type DeliveryVia,
 	peek,
 	questionPath,
-	workTool,
-} from "./hooks/decision-capture";
+} from "./hooks/decision-capture-state";
 import type { ReadJson } from "./hooks/hook-io";
 import { CLI_VERSION } from "./shared";
 import type { HostAgentDeps } from "./host-agent";

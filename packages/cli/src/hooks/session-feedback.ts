@@ -15,7 +15,8 @@ import { humanText, scrub } from "../learn-import";
 import { localFeedbackModel } from "../learn-analyze-models";
 import { harnessOf } from "./agent-status";
 import { normalizeGitOrigin } from "../agent-context-git";
-import { bindingFor, redact } from "./decision-capture";
+import { bindingFor } from "./decision-capture-calls";
+import { redact } from "./decision-capture-redact";
 import { AGENT_IDENTITY_ENV } from "../shared";
 import {
 	CAPTURE_EVENT_LIMIT,

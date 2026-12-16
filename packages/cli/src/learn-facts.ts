@@ -15,7 +15,7 @@ import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { createInterface } from "node:readline";
-import { redact } from "./hooks/decision-capture";
+import { redact } from "./hooks/decision-capture-redact";
 import { commandHead, errorLine } from "./learn-analyze-signals";
 import { humanText, scrub, textParts } from "./learn-import";
 

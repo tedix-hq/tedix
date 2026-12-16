@@ -15,10 +15,10 @@ import {
 } from "./hooks/await-input";
 import {
 	bindingFor,
-	interactionDetail,
-	peek,
 	recordDraftDelivered,
-} from "./hooks/decision-capture";
+} from "./hooks/decision-capture-calls";
+import { interactionDetail } from "./hooks/decision-capture-detail";
+import { peek } from "./hooks/decision-capture-state";
 import type { HostAgent } from "./host-agent";
 import {
 	answerAction,

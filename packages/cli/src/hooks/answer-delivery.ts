@@ -15,16 +15,14 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { beginFileLock } from "../local-file-lock";
+import { type Binding, ackAnswers, workTool } from "./decision-capture-calls";
 import {
-	type Binding,
-	ackAnswers,
 	rememberDelivered,
 	claim,
 	peek,
 	questionPath,
-	workTool,
 	writeState,
-} from "./decision-capture";
+} from "./decision-capture-state";
 import type { HookDeps } from "./hook-io";
 import { retryRead } from "../read-retry";
 

@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DETACHED } from "./agent-status";
-import { runDecisionCapture, workToolCall } from "./decision-capture";
+import { runDecisionCapture } from "./decision-capture";
+import { workToolCall } from "./decision-capture-calls";
 import type { JsonObject } from "./hook-io";
 
 /** Checks for opt-in decision capture: pairing, redaction, opt-in and fail-silent behaviour. */

@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workToolCall } from "./hooks/decision-capture";
+import { workToolCall } from "./hooks/decision-capture-calls";
 import type { JsonObject } from "./hooks/hook-io";
 import { HostAgent } from "./host-agent";
 import { leadRunner } from "./supervise-lead";

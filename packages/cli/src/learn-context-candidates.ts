@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { redact } from "./hooks/decision-capture";
+import { redact } from "./hooks/decision-capture-redact";
 import { scrub, type SessionFile } from "./learn-import";
 import type { RunModel } from "./learn-analyze-models";
 
