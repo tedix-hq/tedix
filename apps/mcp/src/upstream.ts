@@ -49,6 +49,7 @@ interface UpstreamRetryOptions {
 	operation?: string;
 	resource?: string;
 	timeoutMs?: number;
+	maxAttempts?: number;
 }
 
 class UpstreamTimeoutError extends Error {
@@ -157,7 +158,8 @@ export async function withUpstreamRetry<T>(
 ): Promise<T> {
 	let lastError: unknown;
 	const timeoutMs = options.timeoutMs ?? UPSTREAM_ATTEMPT_TIMEOUT_MS;
-	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+	const maxAttempts = options.maxAttempts ?? MAX_ATTEMPTS;
+	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 		try {
 			return await withUpstreamAttemptTimeout(
 				Promise.resolve().then(fn),
@@ -175,7 +177,7 @@ export async function withUpstreamRetry<T>(
 					budgetMs: timeoutMs,
 				});
 			}
-			if (attempt >= MAX_ATTEMPTS || !isRetryableUpstreamError(error)) {
+			if (attempt >= maxAttempts || !isRetryableUpstreamError(error)) {
 				throw error;
 			}
 			await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));

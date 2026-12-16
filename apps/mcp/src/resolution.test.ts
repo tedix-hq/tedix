@@ -113,6 +113,31 @@ it("serves a stale snapshot to a cold isolate and stops using it once a purge ro
 	await expect(next).resolves.toMatchObject({ app: { id: "after-purge" } });
 });
 
+it("serves the snapshot to a cold isolate whose epoch read takes seconds", async () => {
+	vi.useFakeTimers();
+	const host = { type: "subdomain", appSlug: "slow-epoch" } as const;
+	const { bucket, objects } = memoryBucket();
+	objects.set(
+		"app-resolution/v1/mcp-subdomain%3Aslow-epoch",
+		JSON.stringify({
+			cachedAt: Date.now(),
+			app: { app: { id: "snapshot" } },
+			epoch: null,
+		}),
+	);
+	const get = bucket.get.getMockImplementation()!;
+	bucket.get.mockImplementation(async (key) => {
+		if (key.startsWith("app-resolution-epoch/"))
+			await new Promise((resolve) => setTimeout(resolve, 5_000));
+		return get(key);
+	});
+	const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
+	const cold = resolveAppFromHostname(host, env, backgroundTasks());
+	await vi.advanceTimersByTimeAsync(5_000);
+	await expect(cold).resolves.toMatchObject({ app: { id: "snapshot" } });
+	expect(getBySlugWithTools).not.toHaveBeenCalled();
+});
+
 it("shares the slug snapshot with custom hosts and rejects a reassigned slug", async () => {
 	const env = {} as CloudflareEnv;
 	const hostname = {

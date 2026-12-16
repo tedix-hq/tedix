@@ -168,10 +168,12 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
   A traversal that needs fresh rows passes `cacheable: false` and bypasses it.
 
 App resolution (`src/resolution.ts`) never makes a request wait on apps/api
-for an app it already holds. A request with no confirmed epoch waits up to one
-second for the epoch read already in flight, then uses the isolate copy or the
+for an app it already holds. A request with no confirmed epoch waits up to six
+seconds for the epoch read already in flight (still less than a cold apps/api
+lookup), then uses the isolate copy or the
 R2 snapshot. A copy past its one-minute TTL but under ten minutes old, on the
-current epoch, is served while one shared live lookup replaces it. A purge rolls
+current epoch, is served while one shared live lookup replaces it; that
+background lookup makes one 25-second attempt instead of two 12-second ones. A purge rolls
 the epoch and ends use of the old copy at once. Only a host with no usable copy
 resolves live.
 

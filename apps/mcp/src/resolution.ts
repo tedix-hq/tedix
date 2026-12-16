@@ -87,9 +87,17 @@ const APP_RESOLUTION_EPOCH_TTL_MS = 5_000;
  * A request that finds no confirmed epoch waits this long for the read already in
  * flight rather than resolving the app live. Without it every cold isolate and
  * every host idle for five seconds paid a full apps/api round trip, which took
- * 20 s while apps/api was busy.
+ * 20 s while apps/api was busy. A busy new isolate took up to 5.4 s for that
+ * read (16 Dec 2026), and a cold apps/api lookup takes 8–14 s, so the wait stays
+ * below a live lookup and never costs more than resolving live would.
  */
-const APP_RESOLUTION_EPOCH_WAIT_MS = 1_000;
+const APP_RESOLUTION_EPOCH_WAIT_MS = 6_000;
+/**
+ * No request waits on a background refresh, so give it one attempt that
+ * outlasts a cold apps/api isolate. A retry after the 12 s request deadline
+ * only started a second cold lookup and logged both as timeouts.
+ */
+const APP_RESOLUTION_REFRESH_TIMEOUT_MS = 25_000;
 const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
 const appResolutionCache = new Map<string, CachedResolvedApp>();
@@ -235,7 +243,8 @@ async function confirmedResolutionEpoch(
 ): Promise<string | null | undefined> {
 	const epoch = currentResolutionEpoch(env, cacheKey, ctx);
 	if (epoch !== undefined) return epoch;
-	const pending = resolutionEpochs.get(cacheKey)?.pending;
+	const waited = resolutionEpochs.get(cacheKey);
+	const pending = waited?.pending;
 	if (!pending) return undefined;
 	await withStepBudget(
 		"app_resolution_epoch_wait",
@@ -244,8 +253,10 @@ async function confirmedResolutionEpoch(
 		cacheKey,
 	).catch(() => {});
 	// A purge detaches the entry; a failed or late read leaves it unconfirmed.
+	// The read just finished, so its epoch is current for this request even
+	// when it took longer than the epoch TTL measured from its start.
 	const entry = resolutionEpochs.get(cacheKey);
-	return entry && entry.expiresAt > Date.now() ? entry.epoch : undefined;
+	return entry === waited ? entry.epoch : undefined;
 }
 
 /**
@@ -525,7 +536,7 @@ async function resolveHostnameSnapshot(
 	// A thunk, not an eagerly-started promise. `withUpstreamRetry` is async, so
 	// calling it fires the request immediately — which would hit apps/api on every
 	// resolve and make the L2 read pointless.
-	const runLive = () => {
+	const runLive = (retry?: { timeoutMs: number; maxAttempts: number }) => {
 		const client = getApiClient({
 			serviceFetch: env.API_SERVICE,
 			headers: { "X-Tedix-Tedi-Scopes": "apps:read" },
@@ -577,7 +588,7 @@ async function resolveHostnameSnapshot(
 				}
 				return null;
 			},
-			{ operation: "resolve_app", resource: cacheKey },
+			{ operation: "resolve_app", resource: cacheKey, ...retry },
 		);
 	};
 
@@ -606,7 +617,10 @@ async function resolveHostnameSnapshot(
 	// ends the snapshot's use at once.
 	const refreshInBackground = () => {
 		if (!ctx || appResolutionInFlight.has(refreshKey)) return;
-		const refresh = runLive().then(
+		const refresh = runLive({
+			timeoutMs: APP_RESOLUTION_REFRESH_TIMEOUT_MS,
+			maxAttempts: 1,
+		}).then(
 			(resolved) => {
 				publish(resolved, Date.now(), true);
 				return resolved;
