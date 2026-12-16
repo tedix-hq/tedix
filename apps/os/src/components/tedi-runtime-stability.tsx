@@ -5,6 +5,7 @@ import {
 	SectionDescription,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 import { formatDateTime } from "@/lib/time";
@@ -72,14 +73,27 @@ export function TediRuntimeStability({ tediId }: { tediId: string }) {
 				"Slowest delay (ms)": stability.eventLoop.delayMaxMs,
 				"Typical worst delay, 99th percentile (ms)":
 					stability.eventLoop.delayP99Ms,
-				"Share of time busy": stability.eventLoop.elu,
+				"Share of time busy":
+					stability.eventLoop.elu === undefined
+						? undefined
+						: `${Math.round(stability.eventLoop.elu * 100)}%`,
 			}
 		: undefined;
 
 	return (
 		<PageSection aria-labelledby="tedi-runtime-title">
 			<SectionTitle id="tedi-runtime-title">Runtime</SectionTitle>
-			{query.isPending && <Text role="label">Loading runtime checks…</Text>}
+			{query.isPending && (
+				<div
+					role="status"
+					aria-label="Loading runtime checks"
+					className="grid gap-3"
+				>
+					<Skeleton className="h-4 w-48 max-w-full" aria-hidden="true" />
+					<Skeleton className="h-10" aria-hidden="true" />
+					<Skeleton className="h-10" aria-hidden="true" />
+				</div>
+			)}
 			{query.isError && (
 				<LoadError
 					title="Runtime checks could not be loaded"
