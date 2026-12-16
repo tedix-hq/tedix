@@ -50,10 +50,8 @@ import {
 } from "./billing-reservation";
 import { renderHeldDelegationLine } from "./delegation-approver";
 import type { runKernel } from "./index";
-import {
-	type KernelWriteProposalDeclined,
-	renderWriteDeclined,
-} from "./write-proposal";
+import type { KernelWriteProposalDeclined } from "./write-proposal";
+import { renderWriteDeclined } from "./write-proposal-declines";
 import { correctWriteRoute } from "./write-tool-intent";
 import { organizationGatewayApp } from "./organization-gateway-app";
 import { runTurnDelegationPhase } from "./turn-delegation-phase";

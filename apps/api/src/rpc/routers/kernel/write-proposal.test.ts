@@ -17,11 +17,11 @@ import { MockLanguageModelV3 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { KernelRouteDecision } from "./route-schema";
 import {
-	clearWriteCatalogCacheForTests,
 	planKernelWriteProposal,
-	renderWriteDeclined,
 	type WriteProposalEnv,
 } from "./write-proposal";
+import { clearWriteCatalogCacheForTests } from "./write-proposal-catalog";
+import { renderWriteDeclined } from "./write-proposal-declines";
 
 /**
  * Approved-write proposal planner tests (v1). Stubs `MCP_SERVICE.fetch` to

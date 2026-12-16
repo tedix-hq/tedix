@@ -7,7 +7,7 @@ import {
 } from "./route-response";
 import type { KernelRouteDecision } from "./route-schema";
 import type { KernelWriteProposalDeclined } from "./write-proposal";
-import { renderWriteDeclined } from "./write-proposal";
+import { renderWriteDeclined } from "./write-proposal-declines";
 
 /**
  * Pure-router contract: renderRouteResponse for a delegate_tedi route must

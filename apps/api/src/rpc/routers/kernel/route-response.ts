@@ -8,7 +8,7 @@ import {
 import { guardKernelRouteDecision } from "./delegation-intent";
 import type { KernelRouteDecision } from "./route-schema";
 import type { KernelWriteProposalDeclined } from "./write-proposal";
-import { renderWriteDeclined } from "./write-proposal";
+import { renderWriteDeclined } from "./write-proposal-declines";
 
 export interface HomeDelegationEvidence {
 	workOrder: DelegationWorkOrder;
