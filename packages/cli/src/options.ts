@@ -89,7 +89,7 @@ const commandOptions: Record<string, string[]> = {
 	session: ["--session-transcript", "--lane-transcript"],
 	usage: ["--period", "--tedi", "--source", "--model"],
 	models: ["--provider"],
-	output: ["--kind", "--format", "--revision"],
+	output: ["--kind", "--format", "--revision", "--sheet"],
 	connections: ["--stale"],
 	deck: ["--until"],
 	events: ["--yes"],
@@ -240,7 +240,8 @@ export function parseOptions(argv: string[]): {
 		}
 		switch (arg) {
 			case "--format":
-			case "--revision": {
+			case "--revision":
+			case "--sheet": {
 				if (command !== "output")
 					throw unknownOptionError(
 						command ?? "help",
@@ -249,6 +250,7 @@ export function parseOptions(argv: string[]): {
 					);
 				const value = requireValue(arg, args[++index]);
 				if (arg === "--format") options.outputFormat = value;
+				else if (arg === "--sheet") options.outputSheet = value;
 				else options.outputRevision = readNumberOption(arg, value);
 				break;
 			}

@@ -374,6 +374,7 @@ export async function dispatchGatewayCommand({
 			await showOutput(
 				(callable, input) => callConfiguredNativeTool(ctx, callable, input),
 				outputRequest,
+				(message) => process.stderr.write(message),
 			),
 		);
 		return;

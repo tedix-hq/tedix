@@ -9,12 +9,13 @@ import { parseServerResponse } from "./server-response";
 import { type CliOptions, looksLikeUuid } from "./shared";
 
 export const OUTPUT_SHOW_USAGE =
-	"tedix output show <id> [--format md|csv|json] [--revision <n>]";
+	"tedix output show <id> [--format md|csv|json] [--revision <n>] [--sheet <name|n>]";
 
 interface OutputShowRequest {
 	outputId: string;
 	format?: "md" | "csv" | "json";
 	revision?: number;
+	sheet?: string;
 }
 
 export function parseOutputShow(options: CliOptions): OutputShowRequest {
@@ -32,10 +33,13 @@ export function parseOutputShow(options: CliOptions): OutputShowRequest {
 		throw new Error("--format must be md, csv, or json");
 	if (options.json && format !== "json")
 		throw new Error("--json requires --format json when a format is specified");
+	if (options.outputSheet !== undefined && format === "json")
+		throw new Error("--sheet cannot be used with --format json");
 	return {
 		outputId: outputId.toLowerCase(),
 		format,
 		revision: options.outputRevision,
+		sheet: options.outputSheet,
 	};
 }
 
@@ -48,7 +52,8 @@ const OutputHistorySchema = z.object({
 
 export async function showOutput(
 	call: (callable: string, input: Record<string, unknown>) => Promise<unknown>,
-	{ outputId, format, revision }: OutputShowRequest,
+	{ outputId, format, revision, sheet }: OutputShowRequest,
+	warn: (message: string) => void = () => {},
 ): Promise<string> {
 	const saved =
 		revision === undefined
@@ -79,8 +84,23 @@ export async function showOutput(
 	if (selectedFormat === "json") return JSON.stringify(saved, null, 2) + "\n";
 	if (selectedFormat === "md" && content.kind === "document")
 		return renderOsDocumentMarkdown(content);
-	if (selectedFormat === "csv" && content.kind === "sheet")
-		return sheetCsvText(sheetCsvRows(content.workbook.sheets[0]!));
+	if (selectedFormat === "csv" && content.kind === "sheet") {
+		const { sheets } = content.workbook;
+		const picked =
+			sheet === undefined
+				? sheets[0]
+				: (sheets.find((candidate) => candidate.name === sheet) ??
+					(/^\d+$/.test(sheet) ? sheets[Number(sheet) - 1] : undefined));
+		if (!picked)
+			throw new Error(
+				`No sheet "${sheet}". Sheets: ${sheets.map((s, i) => `${i + 1} ${s.name}`).join(", ")}`,
+			);
+		if (sheet === undefined && sheets.length > 1)
+			warn(
+				`Showing sheet 1 of ${sheets.length} (${picked.name}); use --sheet <name|n> for another or --format json for all sheets\n`,
+			);
+		return sheetCsvText(sheetCsvRows(picked));
+	}
 	throw new Error(
 		`--format ${selectedFormat} is unavailable for ${content.kind} Outputs. Use --format json.`,
 	);

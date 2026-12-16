@@ -36,6 +36,7 @@ export function outputUsage(): string {
 		`  ${OUTPUT_SHOW_USAGE}`,
 		"        Print the latest saved revision unless --revision selects another.",
 		"        Documents default to Markdown and sheets to CSV of their first tab.",
+		"        --sheet <name|n> picks another tab; a stderr note says when tabs are left out.",
 		"        Use JSON for the full structured revision, including all sheet tabs.",
 	].join("\n");
 }

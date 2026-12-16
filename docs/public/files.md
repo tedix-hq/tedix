@@ -149,11 +149,15 @@ the command to choose a login profile.
 Print one file:
 
 ```sh
-tedix output show <id> [--format md|csv|json] [--revision <n>]
+tedix output show <id> [--format md|csv|json] [--revision <n>] [--sheet <name|n>]
 ```
 
 - **Default format:** a document prints as Markdown and a sheet prints as CSV
   of its first tab. Slides print as JSON.
+- **Other tabs:** add `--sheet <name|n>` to print a different tab as CSV, by
+  name or by position (1 is the first tab). When a sheet has more than one tab
+  and you do not pick one, the command prints a note on stderr saying which
+  tab it showed.
 - **Older versions:** the command prints the latest saved version. Add
   `--revision <n>` to print an older one. Version numbers are the ones shown
   in **Version history**.

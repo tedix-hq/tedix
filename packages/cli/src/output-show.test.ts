@@ -94,12 +94,58 @@ test("prints an exact earlier sheet revision and preserves all tabs in JSON", as
 			],
 		};
 	};
-	expect(await showOutput(read, showArgs("--revision", "1"))).toBe(
-		'Label\r\n"A, B"\r\n\'=2+2\r\n',
+	const notices: string[] = [];
+	expect(
+		await showOutput(read, showArgs("--revision", "1"), (m) => notices.push(m)),
+	).toBe('Label\r\n"A, B"\r\n\'=2+2\r\n');
+	expect(notices).toHaveLength(1);
+	expect(notices[0]).toContain("Showing sheet 1 of 2 (First)");
+	notices.length = 0;
+	const secondTab = await showOutput(
+		read,
+		showArgs("--revision", "1", "--sheet", "2"),
+		(m) => notices.push(m),
 	);
+	expect(secondTab).toBe('Label\r\n"A, B"\r\n\'=2+2\r\n');
+	expect(notices).toEqual([]);
 	const json = await showOutput(
 		read,
 		showArgs("--format", "json", "--revision", "1"),
 	);
 	expect(JSON.parse(json).content.workbook.sheets).toHaveLength(2);
+});
+
+test("--sheet picks a tab by name or position and rejects unknown tabs", async () => {
+	const tab = (id: string, name: string, value: string) => ({
+		id,
+		name,
+		columns: [{ id: "a", label: "Label" }],
+		rows: [[{ value }]],
+	});
+	const read = async () => ({
+		currentRevision: {
+			...revision,
+			content: {
+				kind: "sheet",
+				rows: [],
+				columns: [],
+				workbook: {
+					activeSheetId: "one",
+					sheets: [tab("one", "Q1", "first"), tab("two", "Q2", "second")],
+				},
+			},
+		},
+	});
+	expect(await showOutput(read, showArgs("--sheet", "Q2"))).toBe(
+		"Label\r\nsecond\r\n",
+	);
+	expect(await showOutput(read, showArgs("--sheet", "1"))).toBe(
+		"Label\r\nfirst\r\n",
+	);
+	await expect(showOutput(read, showArgs("--sheet", "3"))).rejects.toThrow(
+		"No sheet",
+	);
+	expect(() => showArgs("--format", "json", "--sheet", "2")).toThrow(
+		"--sheet cannot be used",
+	);
 });
