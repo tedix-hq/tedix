@@ -17,8 +17,9 @@
  * every call; revocation and rotation take effect at once.
  *
  * A broken override — unparsable policy, a target the shared egress checks
- * refuse, a missing or unreleasable credential, an unavailable control
- * plane — stops the call. There is no silent platform fallback.
+ * refuse, a missing or refused credential — stops the call (502). A read
+ * that throws, times out or answers 5xx stops it as unavailable (503).
+ * There is no silent platform fallback.
  */
 import { toolGatewayTargetBlockReason } from "@tedix/api-contract/schemas/tool-gateway";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -29,6 +30,9 @@ import { credentialDelegationHeaders } from "./handler-connection-credentials";
 import type { ToolExecutionContext } from "./handler";
 
 const log = createMcpLogger("mcp.tool_gateway");
+
+/** Each control-plane read gets this long before the call stops as unavailable. */
+export const TOOL_GATEWAY_READ_TIMEOUT_MS = 5_000;
 
 /** The pinned org gateway a single call routed through. */
 export interface ToolGatewayAppliedRoute {
@@ -105,7 +109,7 @@ export async function resolveOrgToolGateway(
 		ctx.env,
 		"mcpGovernance/resolveToolGateway",
 		{ organizationId },
-		{ headers },
+		{ headers, timeoutMs: TOOL_GATEWAY_READ_TIMEOUT_MS },
 	).catch((error: unknown) => {
 		log.error("Tool gateway policy read threw", {
 			event: "tool_gateway.policy_lookup_exception",
@@ -160,7 +164,7 @@ export async function resolveOrgToolGateway(
 		ctx.env,
 		"connections/resolveToolGatewaySecret",
 		{ organizationId, revisionId: gateway.revisionId },
-		{ headers },
+		{ headers, timeoutMs: TOOL_GATEWAY_READ_TIMEOUT_MS },
 	).catch((error: unknown) => {
 		log.error("Tool gateway credential read threw", {
 			event: "tool_gateway.credential_lookup_exception",
@@ -175,6 +179,13 @@ export async function resolveOrgToolGateway(
 		isRecord(secret.data) && typeof secret.data.credential === "string"
 			? secret.data.credential
 			: null;
+	// A thrown or 5xx read is a control-plane outage, not a broken override.
+	if (secret.status === 0 || secret.status >= 500) {
+		return {
+			kind: "unavailable",
+			reason: `gateway credential read answered ${secret.status}`,
+		};
+	}
 	if (secret.status < 200 || secret.status >= 300 || !credential) {
 		return {
 			kind: "broken",
@@ -182,7 +193,9 @@ export async function resolveOrgToolGateway(
 			reason:
 				secret.status === 403
 					? "gateway credential not authorized for this organization"
-					: `gateway credential unavailable (${secret.status || "empty"})`,
+					: secret.status >= 300
+						? `gateway credential refused (${secret.status})`
+						: "gateway credential is missing",
 		};
 	}
 	return { kind: "ready", gateway: { ...gateway, credential } };

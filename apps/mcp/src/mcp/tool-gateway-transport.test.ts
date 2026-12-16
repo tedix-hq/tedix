@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { ToolExecutionContext } from "./handler";
-import type { ToolGatewayRouteState } from "./tool-gateway";
+import {
+	TOOL_GATEWAY_READ_TIMEOUT_MS,
+	type ToolGatewayRouteState,
+} from "./tool-gateway";
 type UpstreamReply =
 	| {
 			ok: true;
@@ -29,23 +32,32 @@ vi.mock("./upstream-mcp-client", () => ({
 import { executeMcpTransport } from "./handler-mcp-transport";
 import { gatewayChangeContext } from "./gateway-adapters";
 
+type SecretReply = { body: unknown; status?: number } | "throw" | "hang";
+
 /**
  * API_SERVICE routes by RPC path: the policy read answers `policy`, the
- * pinned secret release answers `secret` (or a status).
+ * pinned secret release answers `secret` (a status, a throw, or no answer
+ * until the request is aborted).
  */
-function apiFetchStub(
-	policy: unknown,
-	secret: { body: unknown; status?: number },
-) {
+function apiFetchStub(policy: unknown, secret: SecretReply) {
 	return vi.fn(async (input: unknown, init?: RequestInit) => {
-		const url =
+		const request =
 			input instanceof Request
-				? input.url
-				: new Request(input as string | URL, init).url;
+				? input
+				: new Request(input as string | URL, init);
+		const url = request.url;
 		if (url.includes("mcpGovernance/resolveToolGateway"))
 			return Response.json({ json: policy });
-		if (url.includes("connections/resolveToolGatewaySecret"))
+		if (url.includes("connections/resolveToolGatewaySecret")) {
+			if (secret === "throw") throw new Error("binding reset");
+			if (secret === "hang")
+				return new Promise<Response>((_, reject) => {
+					request.signal.addEventListener("abort", () =>
+						reject(request.signal.reason),
+					);
+				});
 			return Response.json({ json: secret.body }, { status: secret.status });
+		}
 		return Response.json({ json: {} });
 	});
 }
@@ -58,10 +70,7 @@ const GATEWAY = {
 	version: 3,
 };
 
-function gatewayContext(
-	policy: unknown,
-	secret: { body: unknown; status?: number },
-) {
+function gatewayContext(policy: unknown, secret: SecretReply) {
 	const toolGateway: ToolGatewayRouteState = {};
 	const ctx = {
 		appId: "app",
@@ -107,5 +116,49 @@ describe("organization tool gateway routing", () => {
 		);
 		expect(upstreamCall).not.toHaveBeenCalled();
 		expect(toolGateway.applied).toBeUndefined();
+	});
+
+	it.each([
+		["a missing credential", { body: {} }],
+		["a refused credential", { body: { error: "gone" }, status: 404 }],
+	] as const)("treats %s as a broken gateway", async (_label, secret) => {
+		const { ctx } = gatewayContext({ gateway: GATEWAY }, secret);
+		const result = await executeMcpTransport({}, ctx, config, {
+			fetchConnectionToken: vi.fn(),
+		});
+		expect(result.status).toBe(502);
+		expect(upstreamCall).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["a 503 credential read", { body: { error: "down" }, status: 503 }],
+		["a thrown credential read", "throw"],
+	] as const)("reports %s as unavailable", async (_label, secret) => {
+		const { ctx, toolGateway } = gatewayContext({ gateway: GATEWAY }, secret);
+		const result = await executeMcpTransport({}, ctx, config, {
+			fetchConnectionToken: vi.fn(),
+		});
+		expect(result.status).toBe(503);
+		expect(String((result.data as { error?: string }).error)).toMatch(
+			/resolution failed/i,
+		);
+		expect(upstreamCall).not.toHaveBeenCalled();
+		expect(toolGateway.applied).toBeUndefined();
+	});
+
+	it("stops a credential read that never answers as unavailable", async () => {
+		vi.useFakeTimers();
+		try {
+			const { ctx } = gatewayContext({ gateway: GATEWAY }, "hang");
+			const pending = executeMcpTransport({}, ctx, config, {
+				fetchConnectionToken: vi.fn(),
+			});
+			await vi.advanceTimersByTimeAsync(TOOL_GATEWAY_READ_TIMEOUT_MS);
+			const result = await pending;
+			expect(result.status).toBe(503);
+			expect(upstreamCall).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
