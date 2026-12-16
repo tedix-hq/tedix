@@ -63,15 +63,6 @@ export const PaginationSchema = z.strictObject({
 export type PaginationInput = z.infer<typeof PaginationSchema>;
 
 /**
- * Boolean that also accepts the "true"/"false" strings of a REST query.
- * z.coerce.boolean() is wrong here: it turns "false" into true.
- */
-export const QueryBooleanSchema = z.union([
-	z.boolean(),
-	z.enum(["true", "false"]).transform((v) => v === "true"),
-]);
-
-/**
  * Pagination metadata for responses
  */
 export const PaginationMetaSchema = z.object({
