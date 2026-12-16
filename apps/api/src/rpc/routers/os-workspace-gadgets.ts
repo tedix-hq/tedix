@@ -582,6 +582,9 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 					.filter((resource) => resource.slot)
 					.map((resource) => [resource.slot, resource]),
 			);
+			let personalDelegationRows:
+				| Promise<Awaited<ReturnType<typeof getPersonalResourceDelegation>>[]>
+				| undefined;
 			for (const grant of declaredResourceGrants) {
 				const resource = resourcesBySlot.get(grant.slot);
 				if (!resource) {
@@ -592,7 +595,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 					try {
 						if (typeof executable === "string")
 							throw baseErrorConstructors.BAD_REQUEST({ message: executable });
-						const rows = await Promise.all(
+						personalDelegationRows ??= Promise.all(
 							input.resourceDelegationIds.map((id) =>
 								getPersonalResourceDelegation(context.db, {
 									organizationId: orgId,
@@ -600,6 +603,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 								}),
 							),
 						);
+						const rows = await personalDelegationRows;
 						const matching = rows.filter(
 							(row) =>
 								row?.resourceId === resource.id &&

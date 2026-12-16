@@ -11,6 +11,9 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { env as workerEnv } from "cloudflare:workers";
 import { retainGadgetExecutionBodies } from "../../services/os-gadget-execution-body-store";
 import { recordRunArtifact } from "@tedix/db/queries/skill-run-artifacts";
+import * as personalDelegations from "@tedix/db/queries/personal-resource-delegations";
+import * as osWorkspaceResources from "@tedix/db/queries/os-workspaces/resources";
+import * as delegationAuthority from "../../services/personal-resource-delegation-authority";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // The same digest the export path records, so a lineage assertion compares
 // against the real producer rather than a hand-copied constant.
@@ -506,6 +509,110 @@ describe("governed gadget dispatch", () => {
 		});
 		expect(stillMissing.execution.status).toBe("denied");
 		expect(dispatches).toHaveLength(0);
+	});
+
+	it("reads each personal delegation once per dispatch, not once per grant", async () => {
+		const { env, dispatches } = governedEnv();
+		const client = governedClient(env);
+		const seeded = await seedRunnableGadget(
+			client,
+			{
+				entry: "lead-triage",
+				skillSlug: "inbox-triage",
+				capabilities: [],
+				resourceGrants: [
+					{ slot: "repo_a", operations: ["read"] },
+					{ slot: "repo_b", operations: ["read"] },
+					{ slot: "repo_c", operations: ["read"] },
+				],
+			},
+			"Personal delegation reads",
+		);
+		const connectionInstanceId = "00000000-0000-4000-8000-000000000004";
+		const resourceIds = [1, 2, 3].map(
+			(n) => `20000000-0000-4000-8000-00000000000${n}`,
+		);
+		const delegationIds = [1, 2, 3, 4, 5].map(
+			(n) => `30000000-0000-4000-8000-00000000000${n}`,
+		);
+		const unboundResourceId = "20000000-0000-4000-8000-0000000000ff";
+		// Delegations 4 and 5 bind a resource that no grant declares.
+		const rows = new Map(
+			delegationIds.map((id, index) => [
+				id,
+				{
+					id,
+					organizationId: "org-1",
+					resourceId: index < 3 ? resourceIds[index] : unboundResourceId,
+					workspaceId: seeded.workspaceId,
+					tediId: TEDI_ID,
+					skillId: SKILL.id,
+					ownerUserId: "user-1",
+					providerId: "github",
+					resourceType: "repository",
+					providerResourceId: `repo-${index}`,
+					connectionInstanceId,
+					requiredScopes: ["read"],
+					operations: ["read"],
+					toolIds: ["list_repos"],
+					revokedAt: null,
+				},
+			]),
+		);
+		const resourceSpy = vi
+			.spyOn(osWorkspaceResources, "listOsWorkspaceResources")
+			.mockResolvedValue(
+				resourceIds.map((id, index) => ({
+					id,
+					workspaceId: seeded.workspaceId,
+					organizationId: "org-1",
+					slot: `repo_${"abc"[index]}`,
+					status: "active",
+					connectionScope: "user",
+					personalOwnerUserId: "user-1",
+					connectionInstanceId,
+					providerId: "github",
+					resourceType: "repository",
+					providerResourceId: `repo-${index}`,
+					name: `repo ${index}`,
+					requiredScopes: '["read"]',
+				})) as never,
+			);
+		const readSpy = vi
+			.spyOn(personalDelegations, "getPersonalResourceDelegation")
+			.mockImplementation((async (_db: unknown, { id }: { id: string }) =>
+				rows.get(id)) as never);
+		const validateSpy = vi
+			.spyOn(delegationAuthority, "validatePersonalRunSources")
+			.mockResolvedValue(undefined as never);
+
+		try {
+			const { execution } = await client.gadgets.run({
+				...seeded,
+				tediId: TEDI_ID,
+				resourceDelegationIds: delegationIds,
+				idempotencyKey: "personal-delegation-reads",
+			});
+
+			expect(readSpy).toHaveBeenCalledTimes(delegationIds.length);
+			expect(execution.status).toBe("queued");
+			expect(dispatches).toHaveLength(1);
+			const stored = await env.DB.prepare(
+				"SELECT resource_access_envelope AS envelope FROM os_gadget_executions WHERE id = ?",
+			)
+				.bind(execution.id)
+				.first<{ envelope: string }>();
+			const sources = JSON.parse(stored!.envelope).sources as Array<{
+				delegationId: string;
+			}>;
+			expect(sources.map((source) => source.delegationId)).toEqual(
+				delegationIds.slice(0, 3),
+			);
+		} finally {
+			resourceSpy.mockRestore();
+			readSpy.mockRestore();
+			validateSpy.mockRestore();
+		}
 	});
 
 	it("settles a dispatched receipt from run evidence at read time", async () => {
