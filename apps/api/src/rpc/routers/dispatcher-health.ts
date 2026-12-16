@@ -202,7 +202,7 @@ const policyHistory = os.listRunnerPolicyRevisions
 			revisions: await listRunnerPolicyRevisions(
 				context.db,
 				organizationId,
-				20,
+				input.limit,
 				input.beforeRevision,
 			),
 		};

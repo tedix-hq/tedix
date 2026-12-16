@@ -256,12 +256,15 @@ export const machineHandlers: Record<string, (input: never) => unknown> = {
 	}),
 	"dispatcherHealth/listRunnerPolicyRevisions": (input?: {
 		beforeRevision?: number;
+		limit?: number;
 	}) => ({
-		revisions: sampleRunnerPolicyRevisions.filter((r) =>
-			input?.beforeRevision === undefined
-				? true
-				: r.revision < input.beforeRevision,
-		),
+		revisions: sampleRunnerPolicyRevisions
+			.filter((r) =>
+				input?.beforeRevision === undefined
+					? true
+					: r.revision < input.beforeRevision,
+			)
+			.slice(0, input?.limit ?? 20),
 	}),
 	"dispatcherHealth/setRunnerPolicy": (input: {
 		expectedRevision: number;

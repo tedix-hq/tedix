@@ -534,6 +534,41 @@ describe("dispatcher health router", () => {
 		await expect(client.listRunnerPolicyRevisions({})).resolves.toEqual({
 			revisions: [],
 		});
+		expect(runnerPolicy.listRunnerPolicyRevisions).toHaveBeenLastCalledWith(
+			expect.anything(),
+			"org-1",
+			20,
+			undefined,
+		);
+		await client.listRunnerPolicyRevisions({ limit: 5 });
+		expect(runnerPolicy.listRunnerPolicyRevisions).toHaveBeenLastCalledWith(
+			expect.anything(),
+			"org-1",
+			5,
+			undefined,
+		);
+		await expect(
+			client.listRunnerPolicyRevisions({ limit: 51 }),
+		).rejects.toMatchObject({
+			cause: {
+				issues: [
+					expect.objectContaining({
+						message: "limit must be between 1 and 50",
+					}),
+				],
+			},
+		});
+		await expect(
+			client.listRunnerPolicyRevisions({ limit: 0 }),
+		).rejects.toMatchObject({
+			cause: {
+				issues: [
+					expect.objectContaining({
+						message: "limit must be between 1 and 50",
+					}),
+				],
+			},
+		});
 		const input = {
 			expectedRevision: 0,
 			policy: {

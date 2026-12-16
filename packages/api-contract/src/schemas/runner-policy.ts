@@ -437,6 +437,12 @@ export const getRunnerPolicyResultSchema = z.object({
 });
 export const listRunnerPolicyRevisionsInputSchema = z.strictObject({
 	beforeRevision: z.number().int().positive().optional(),
+	limit: z
+		.number()
+		.int("limit must be an integer from 1 to 50")
+		.min(1, "limit must be between 1 and 50")
+		.max(50, "limit must be between 1 and 50")
+		.default(20),
 });
 export const listRunnerPolicyRevisionsResultSchema = z.object({
 	revisions: z.array(runnerPolicyRevisionSchema),
