@@ -114,6 +114,10 @@ const ONBOARDING = {
 	slug: "acme-studio",
 };
 const FORCE_DELETE = { organizationId: ORGANIZATION_ID, force: true };
+const mcpApp = (id: string, descopeResourceId: string) => ({
+	id,
+	metadata: { mcpConfig: { descopeResourceId } },
+});
 const providerFailure = (errorCode: string, errorDescription?: string) => ({
 	ok: false,
 	error: { errorCode, errorDescription },
@@ -226,23 +230,14 @@ describe("organizations.completeOsOnboarding", () => {
 			const context = platformAdminContext();
 			const org = await mocks.getOrganizationById();
 			if (alreadyRetired) org.metadata = { retiredAt: "2026-01-01T00:00:00Z" };
-			const apps = [
-				{
-					id: "app-one",
-					metadata: { mcpConfig: { descopeResourceId: "MS-one" } },
-				},
-				{
-					id: "app-two",
-					metadata: { mcpConfig: { descopeResourceId: "MS-two" } },
-				},
+			let apps = [
+				mcpApp("app-one", "MS-one"),
+				mcpApp("app-two", "MS-two"),
 				{ id: "app-local", metadata: null },
 			];
 			mocks.getAppsByOrganization.mockImplementation(async () => [...apps]);
 			mocks.deleteApp.mockImplementation(async (_db, id) => {
-				apps.splice(
-					apps.findIndex((app) => app.id === id),
-					1,
-				);
+				apps = apps.filter((app) => app.id !== id);
 				return true;
 			});
 			const client = await clientFor(context);
@@ -286,10 +281,7 @@ describe("organizations.completeOsOnboarding", () => {
 		"keeps retirement retryable after %s cleanup fails",
 		async (failure) => {
 			mocks.getAppsByOrganization.mockResolvedValue([
-				{
-					id: "app-one",
-					metadata: { mcpConfig: { descopeResourceId: "MS-one" } },
-				},
+				mcpApp("app-one", "MS-one"),
 			]);
 			const unavailable = new Error("cleanup unavailable");
 			if (failure === "list")
@@ -311,15 +303,16 @@ describe("organizations.completeOsOnboarding", () => {
 				success: true,
 			});
 			expect(mocks.retireOrganization).toHaveBeenCalledOnce();
+			if (failure === "workspace")
+				expect(
+					mocks.deleteOrganizationWorkspaceDocuments,
+				).toHaveBeenCalledTimes(2);
 		},
 	);
 
 	it("retries a failed D1 deletion after the provider entry is already absent", async () => {
 		mocks.getAppsByOrganization.mockResolvedValue([
-			{
-				id: "app-one",
-				metadata: { mcpConfig: { descopeResourceId: "MS-one" } },
-			},
+			mcpApp("app-one", "MS-one"),
 		]);
 		mocks.deleteApp.mockRejectedValueOnce(new Error("D1 unavailable"));
 		const client = await clientFor(platformAdminContext());
@@ -392,6 +385,12 @@ describe("organizations.completeOsOnboarding", () => {
 			expect.anything(),
 			ORGANIZATION_ID,
 			{ kind: "user", id: "user-1" },
+		);
+		expect(mocks.autoProvisionFirstTedi.mock.calls[0]?.[2]).toBe(
+			ORGANIZATION_ID,
+		);
+		expect(mocks.ensureOrganizationUnifiedGateway.mock.calls[0]?.[2]).toEqual(
+			expect.objectContaining({ organizationId: ORGANIZATION_ID }),
 		);
 		expect(mocks.emitAuditEvent).toHaveBeenCalledWith(
 			expect.anything(),
