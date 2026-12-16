@@ -356,21 +356,20 @@ describe("verified executor readiness", () => {
 	});
 
 	it.each([
-		["resource_blocked", "failed"],
-		["evaluation_required", "unknown"],
-	])(
-		"retains %s and represents unevaluated actor gates honestly",
-		async (code, evaluation) => {
-			const reason = "Canonical evaluator withheld execution";
-			mocks.preview.mockResolvedValue({ rejection: { code, reason } });
-			const result = await readiness({ tediId: "tedi-1" });
-			expect(result).toMatchObject({ ready: false, state: code });
-			expect(result.gates.find((g) => g.gate === "resources")).toMatchObject({
-				evaluation,
-				detail: reason,
-			});
-		},
-	);
+		["budget_blocked", "budget", "failed"],
+		["resource_blocked", "resources", "failed"],
+		["evaluation_required", "resources", "unknown"],
+		["task_contract_blocked", "task_contract", "failed"],
+	])("reports %s on the %s gate", async (code, gate, evaluation) => {
+		const reason = "Canonical evaluator withheld execution";
+		mocks.preview.mockResolvedValue({ rejection: { code, reason } });
+		const result = await readiness({ tediId: "tedi-1" });
+		expect(result).toMatchObject({ ready: false, state: code });
+		expect(result.gates.find((g) => g.gate === gate)).toMatchObject({
+			evaluation,
+			detail: reason,
+		});
+	});
 });
 
 describe("startAttempt admission rejections", () => {
