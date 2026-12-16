@@ -897,11 +897,16 @@ it("explains when the key hint is unavailable and lets the user retry a failed l
 	}
 });
 
-async function replaceKey(test: {
-	ok: boolean;
-	model?: string;
-	error?: string;
-}) {
+async function replaceKey(
+	test: {
+		ok: boolean;
+		model?: string;
+		error?: string;
+	},
+	{ newerRevisionDuringTest = false } = {},
+) {
+	let serverRevision = 1;
+	const sentRevisions: number[] = [];
 	const providerId = "key/anthropic";
 	let policy: OrganizationRunnerPolicy = {
 		...platformRunnerPolicy,
@@ -920,17 +925,32 @@ async function replaceKey(test: {
 	let stored = [{ id: "secret-old", name: "PROVIDER_OLD_KEY", hint: "…old1" }];
 	api.reads = {
 		"dispatcherHealth.getRunnerPolicy": () => ({
-			current: { revision: 1, policy },
+			current: { revision: serverRevision, policy },
 		}),
 		"dispatcherHealth.setRunnerPolicy": (input: {
+			expectedRevision: number;
 			policy: OrganizationRunnerPolicy;
 		}) => {
+			sentRevisions.push(input.expectedRevision);
+			if (input.expectedRevision !== serverRevision)
+				throw Object.assign(new Error("Revision conflict"), {
+					code: "CONFLICT",
+				});
 			policy = input.policy;
-			return { revision: 2, policy };
+			serverRevision += 1;
+			return { revision: serverRevision, policy };
 		},
 		"dispatcherHealth.list": { data: [] },
 		"dispatcherHealth.getProviderKeySpend": { providers: [] },
-		"dispatcherHealth.testProviderKey": () => ({ model: null, ...test }),
+		"dispatcherHealth.testProviderKey": async () => {
+			if (newerRevisionDuringTest) {
+				// Another admin saves while the key test runs; the page refetches.
+				serverRevision += 1;
+				await client.invalidateQueries();
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+			return { model: null, ...test };
+		},
 		"userSettings.getContext": {
 			organization: { id: "org-test" },
 			authority: { authType: "user", role: "admin" },
@@ -992,9 +1012,12 @@ async function replaceKey(test: {
 		});
 		await act(async () => (await get("button", "Save and test")).click());
 		await vi.waitFor(() =>
-			expect(document.body.textContent).toMatch(/Test call (passed|failed)/),
+			expect(document.body.textContent).toMatch(
+				/Test call (passed|failed)|Revision conflict/,
+			),
 		);
 		return {
+			sentRevisions,
 			provider: policy.providers?.[providerId],
 			secrets: stored.map((s) => s.name),
 			text: document.body.textContent ?? "",
@@ -1029,6 +1052,17 @@ it("switches to the replacement key and deletes the old secret when its test pas
 	expect(provider?.enabled).toBe(true);
 	expect(ref).toMatch(/^PROVIDER_[A-F0-9]{32}_KEY$/);
 	expect(secrets).toEqual([ref]);
+});
+
+it("does not overwrite a newer revision that arrives while a replacement key is tested", async () => {
+	const { sentRevisions, provider, secrets, text } = await replaceKey(
+		{ ok: true, model: "claude-example" },
+		{ newerRevisionDuringTest: true },
+	);
+	expect(sentRevisions).toEqual([1]);
+	expect(text).toContain("Revision conflict");
+	expect(provider?.apiKey?.secretRef).toBe("PROVIDER_OLD_KEY");
+	expect(secrets).toEqual(["PROVIDER_OLD_KEY"]);
 });
 
 it("lets an administrator add an own key, including after a failed test and a retry", async () => {

@@ -382,6 +382,7 @@ export function CodingModelsApp() {
 	}): Promise<ProviderKeyTest> => {
 		if (!organizationId || !keyDialog)
 			throw new Error("The organization is still loading.");
+		const expectedRevision = current?.revision ?? 0;
 		const replacement = keyDialog.replacing;
 		// Each attempt gets its own instance. A new key's id and secret share it,
 		// which is the pairing the server checks for an administrator, and a retry
@@ -437,6 +438,7 @@ export function CodingModelsApp() {
 				previous: policy,
 				reason: replacement ? `Replaced key for ${id}` : undefined,
 				policy: next,
+				expectedRevision,
 			});
 		} catch (error) {
 			await dropSecrets([written.id]);
@@ -459,6 +461,7 @@ export function CodingModelsApp() {
 		model?: string;
 	}): Promise<{ id: string; test: GatewayTest }> => {
 		if (!organizationId) throw new Error("The organization is still loading.");
+		const expectedRevision = current?.revision ?? 0;
 		const id =
 			gatewayDialog?.replacing?.id ?? gatewayProviderId(input.name) ?? "";
 		if (!id) throw new Error("Name the gateway with letters or digits.");
@@ -534,6 +537,7 @@ export function CodingModelsApp() {
 				previous: policy,
 				reason: listed[id] ? `Replaced key for ${id}` : undefined,
 				policy: next,
+				expectedRevision,
 			});
 		} catch (error) {
 			await dropSecrets(written);
@@ -605,6 +609,7 @@ export function CodingModelsApp() {
 	const runTest = (id: string) => {
 		const provider = providers[id];
 		if (!provider) return;
+		const expectedRevision = current?.revision ?? 0;
 		setTest({ id, running: true });
 		const call = async () => {
 			if (provider.kind === "gateway" && provider.gateway) {
@@ -623,6 +628,7 @@ export function CodingModelsApp() {
 							id,
 							true,
 						),
+						expectedRevision,
 					});
 				}
 				return {
