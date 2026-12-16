@@ -316,7 +316,11 @@ export function registerPlatformTools(
 						.string()
 						.min(1)
 						.describe("Peer tedi slug or id (must be in your organization)."),
-					text: z.string().min(1).describe("Message to deliver to the peer."),
+					text: z
+						.string()
+						.min(1)
+						.max(20_000)
+						.describe("Message to deliver to the peer."),
 					session_key: z
 						.string()
 						.min(1)
