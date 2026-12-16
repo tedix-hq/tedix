@@ -70,7 +70,7 @@ import {
 	resolveRevisionAccessEnvelope,
 	canReadDerivedRevision,
 	filterReadableListedOutputs,
-	requireDerivedRevisionAccess,
+	requireDerivedRevisionsAccess,
 	readVisibleOutputRevision,
 } from "./os-output-access";
 import {
@@ -360,8 +360,7 @@ const outputsHistory = readOs.outputs.history.handler(
 					limit: 50,
 					beforeRevision: input.beforeRevision,
 				});
-		for (const revision of rows)
-			await requireDerivedRevisionAccess(context, revision);
+		await requireDerivedRevisionsAccess(context, rows);
 		const { factoryCardRevisionRequests } =
 			await import("../../services/factory-card-revisions");
 		const newest =

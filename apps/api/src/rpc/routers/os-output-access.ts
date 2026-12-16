@@ -140,10 +140,31 @@ export async function requireDerivedRevisionAccess(
 	revision: Omit<OsOutputRevisionRow, "content">,
 	message = "Output source access is unavailable",
 ): Promise<void> {
-	if (!(await canReadDerivedRevision(context, revision))) {
-		throw createErrorWithData(ErrorCodes.FORBIDDEN, message, {
-			retryable: false,
-		});
+	await requireDerivedRevisionsAccess(context, [revision], message);
+}
+
+/** Like `requireDerivedRevisionAccess`, checking each distinct source set once. */
+export async function requireDerivedRevisionsAccess(
+	context: BaseContext,
+	revisions: Omit<OsOutputRevisionRow, "content">[],
+	message = "Output source access is unavailable",
+): Promise<void> {
+	const distinct = new Map<string, RevisionAccess>();
+	for (const revision of revisions) {
+		const stored = parseDerivedAccessEnvelope(revision.accessEnvelope);
+		const key = JSON.stringify(
+			stored
+				? [revision.organizationId, stored]
+				: [revision.organizationId, null, revision.skillRunId],
+		);
+		if (!distinct.has(key)) distinct.set(key, revision);
+	}
+	for (const revision of distinct.values()) {
+		if (!(await canReadDerivedRevision(context, revision))) {
+			throw createErrorWithData(ErrorCodes.FORBIDDEN, message, {
+				retryable: false,
+			});
+		}
 	}
 }
 

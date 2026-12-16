@@ -609,6 +609,60 @@ describe("outputs", () => {
 		});
 	});
 
+	it("checks history source access once per distinct envelope and still denies any unreadable version", async () => {
+		const created = await c.org1.outputs.create({
+			workspaceId: await homeWorkspaceId(c.env),
+			kind: "document",
+			title: "Long history",
+			content: "Version 1",
+		});
+		let expectedRevisionId = created.revision.id;
+		for (let version = 2; version <= 50; version++) {
+			const revised = await c.org1.outputs.revise({
+				outputId: created.output.id,
+				content: `Version ${version}`,
+				expectedRevisionId,
+			});
+			expectedRevisionId = revised.revision.id;
+		}
+		mocks.authorizeDerivedOutputSources.mockClear();
+		const history = await c.org1.outputs.history({
+			outputId: created.output.id,
+		});
+		expect(history.revisions).toHaveLength(50);
+		expect(mocks.authorizeDerivedOutputSources).toHaveBeenCalledTimes(1);
+
+		const sourced = {
+			version: 1,
+			sources: [
+				{
+					workspaceResourceId: "00000000-0000-4000-8000-000000000001",
+					workspaceId: "00000000-0000-4000-8000-000000000002",
+					providerId: "github",
+					resourceType: "repository",
+					providerResourceId: "example/repository",
+					connectionScope: "tenant",
+					requiredScopes: ["repo:read"],
+					operations: ["read"],
+				},
+			],
+		};
+		await c.outputDb
+			.update(osOutputRevisions)
+			.set({ accessEnvelope: JSON.stringify(sourced) })
+			.where(eq(osOutputRevisions.id, created.revision.id));
+		mocks.authorizeDerivedOutputSources
+			.mockClear()
+			.mockImplementation(
+				async (_context, input: { accessEnvelope: { sources: unknown[] } }) =>
+					input.accessEnvelope.sources.length === 0,
+			);
+		await expect(
+			c.org1.outputs.history({ outputId: created.output.id }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.authorizeDerivedOutputSources).toHaveBeenCalledTimes(2);
+	});
+
 	it("reveals a Home authoring link only with conversation read access", async () => {
 		const created = await c.org1.outputs.create({
 			workspaceId: await homeWorkspaceId(c.env),
