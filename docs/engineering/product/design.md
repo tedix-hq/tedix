@@ -245,8 +245,10 @@ in-flow sticky chrome inside its own scroller uses local `z-10` or below.
 - **Keep `isolate` on the Select positioner.** With `alignItemWithTrigger` Base
   UI drops the transform, and `isolation: isolate` is what contains its sticky
   scroll buttons.
-- Dialog mounts into an isolated portal host (`kumo/layer-portal.ts`) so nested
-  anchored controls sit above it without call-site z-indexes.
+- Dialog runs on Kumo's `LayerDialog` (`components/kumo/dialog.tsx`). Its
+  backdrop and viewport share the overlay rung, so a dialog opened from a Sheet
+  (the same rung, earlier in the DOM) sits above it without call-site
+  z-indexes.
 
 ### Colors
 
