@@ -42,6 +42,42 @@ const descope = tool({
 });
 
 describe("effect-based gateway approval", () => {
+	it("lets a tedi read Cloudflare telemetry but not delete without approval", async () => {
+		const ctx = context();
+		(ctx as { callerIdentity: unknown }).callerIdentity = {
+			authType: "tedi",
+			tediId: "tedi-cto",
+			organizationId: "org-1",
+		};
+		const execute = {
+			...tool({
+				transport: "mcp",
+				mcpToolName: "execute",
+				auth: { type: "connection", connectionId: "cloudflare" },
+			}),
+			meta: {
+				"com.tedix/policy": {
+					riskTier: "high_impact_write",
+					blastRadius: "multi_tenant",
+				},
+			},
+		} as AppTool;
+		const call = (method: string, path: string) =>
+			requireDestructiveToolApproval(ctx, execute, execute.annotations, {
+				args: {
+					code: `async () => cloudflare.request({ method: "${method}", path: \`${path}\` })`,
+				},
+			});
+		expect(
+			await call(
+				"POST",
+				"/accounts/${accountId}/workers/observability/telemetry/query",
+			),
+		).toBeNull();
+		const refused = await call("DELETE", "/zones/z/dns_records/r");
+		expect(refused?.isError).toBe(true);
+	});
+
 	describe("platform replay of an owner approval", () => {
 		function replayContext(approved: boolean) {
 			const ctx = context();

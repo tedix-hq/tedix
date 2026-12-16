@@ -2,13 +2,13 @@ import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-
 import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
 import {
 	builtinToolPolicyMetadata,
-	reviewedConnectedEffect,
 	humanReservedActionClasses,
 	isWorkItemPurposeRepairCall,
 } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { type ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
 import { resolveToolRiskPolicy } from "./tool-risk-policy";
+import { reviewedConnectedCallEffect } from "./connected-call-effect";
 import {
 	type ApprovalContext,
 	type ApprovalTool,
@@ -88,7 +88,7 @@ export function classifyApproval(
 		isWorkItemPurposeRepairCall(options?.args);
 	const reviewedEffect =
 		tool.config?.transport === "mcp"
-			? reviewedConnectedEffect({
+			? reviewedConnectedCallEffect({
 					providerId: connectedProviderId(tool),
 					toolName:
 						typeof tool.config.mcpToolName === "string"

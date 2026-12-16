@@ -1,8 +1,8 @@
 import { gateDecisionMetadata } from "./gate-decision";
 import { gatewayAuthError } from "../gateway-auth-error";
-import { reviewedConnectedEffect } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
+import { reviewedConnectedCallEffect } from "./connected-call-effect";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { tediToolCeilingDenial } from "../tedi-tool-ceiling";
 import { delegatedWorkToolDenied } from "@tedix/auth/delegated-mcp-token";
@@ -70,7 +70,7 @@ export function resolveCodeModeInnerToolScopes(
 		return [...NATIVE_CATALOG_REQUIRED_SCOPES];
 	const effect =
 		tool.config?.transport === "mcp"
-			? reviewedConnectedEffect({
+			? reviewedConnectedCallEffect({
 					providerId: connectedProviderId(tool),
 					toolName:
 						typeof tool.config.mcpToolName === "string"
