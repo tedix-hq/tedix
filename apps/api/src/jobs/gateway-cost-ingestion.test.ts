@@ -7,7 +7,10 @@ import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { AiGatewayLogRow } from "./gateway-log-client";
+import {
+	type AiGatewayLogRow,
+	GATEWAY_LOG_PAGE_TIMEOUT_MS,
+} from "./gateway-log-client";
 import { demoteUnknownAttribution } from "./gateway-cost-attribution";
 import { ingestGatewayLogCosts } from "./gateway-cost-ingestion";
 import { mapRowToCallCost, pricingUsage } from "./gateway-provider-call-cost";
@@ -425,6 +428,30 @@ describe("ingestGatewayLogCosts — cursor holds on total write failure", () => 
 		);
 		expect(production?.failure).toMatch(/cursor held for retry/);
 		expect(state.upserts).toHaveLength(0);
+	});
+
+	it("surfaces a hung page as the gateway's failure within the page timeout", async () => {
+		const timeout = vi.spyOn(AbortSignal, "timeout");
+		timeout.mockImplementation(() => AbortSignal.abort(new Error("timed out")));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				(_url: string, init: RequestInit) =>
+					new Promise((_resolve, reject) => {
+						init.signal?.addEventListener("abort", () =>
+							reject(init.signal?.reason),
+						);
+						if (init.signal?.aborted) reject(init.signal.reason);
+					}),
+			),
+		);
+		const state: CursorDbState = { upserts: [] };
+
+		const results = await ingestGatewayLogCosts(cursorDb(state), env);
+		expect(timeout).toHaveBeenCalledWith(GATEWAY_LOG_PAGE_TIMEOUT_MS);
+		expect(results[0]).toMatchObject({ ingested: 0, failure: "timed out" });
+		expect(state.upserts).toHaveLength(0);
+		timeout.mockRestore();
 	});
 
 	it("holds the cursor and surfaces a failure when every row write fails", async () => {

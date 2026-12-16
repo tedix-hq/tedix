@@ -16,7 +16,10 @@ import type {
 import type { BillingSettlementBindings } from "../lib/billing-settlement-mode";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import { hasMaterialGatewayDrift } from "../lib/gateway-reconciliation-threshold";
-import { AiGatewayLogRow } from "./gateway-log-client";
+import {
+	AiGatewayLogRow,
+	GATEWAY_LOG_PAGE_TIMEOUT_MS,
+} from "./gateway-log-client";
 
 export type GatewayReconciliationEnv = BillingSettlementBindings &
 	FleetAuthorityEnv & {
@@ -74,7 +77,10 @@ async function fetchGatewayDayLogs(
 		});
 		const res = await fetch(
 			`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/ai-gateway/gateways/${encodeURIComponent(gatewayId)}/logs?${query}`,
-			{ headers: { Authorization: `Bearer ${env.CF_AI_GATEWAY_TOKEN}` } },
+			{
+				headers: { Authorization: `Bearer ${env.CF_AI_GATEWAY_TOKEN}` },
+				signal: AbortSignal.timeout(GATEWAY_LOG_PAGE_TIMEOUT_MS),
+			},
 		);
 		if (!res.ok) throw new Error(`AI Gateway logs returned HTTP ${res.status}`);
 		const body = (await res.json()) as {

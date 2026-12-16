@@ -3,6 +3,9 @@ const CF_API_BASE = "https://api.cloudflare.com/client/v4";
 /** 50 rows/page is the observed max `per_page` for the Logs API. */
 export const PER_PAGE = 50;
 
+/** One stalled page must fail the read instead of holding the cron. */
+export const GATEWAY_LOG_PAGE_TIMEOUT_MS = 15_000;
+
 export interface AiGatewayLogRow {
 	path?: string;
 	request_type?: string;
@@ -61,15 +64,22 @@ export async function fetchLogsPage(
 	});
 	const res = await fetch(
 		`${CF_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/ai-gateway/gateways/${gatewayId}/logs?${query.toString()}`,
-		{ headers: authHeaders(env) },
+		{
+			headers: authHeaders(env),
+			signal: AbortSignal.timeout(GATEWAY_LOG_PAGE_TIMEOUT_MS),
+		},
 	);
+	if (!res.ok)
+		throw new Error(
+			`AI Gateway logs fetch failed for ${gatewayId} page ${page}: HTTP ${res.status}`,
+		);
 	const body = (await res.json()) as AiGatewayLogsResponse;
-	if (!res.ok || !body.success) {
+	if (!body.success) {
 		const detail = body.errors
 			?.map((e) => `${e.code}: ${e.message}`)
 			.join("; ");
 		throw new Error(
-			`AI Gateway logs fetch failed for ${gatewayId} page ${page}: ${detail || res.status}`,
+			`AI Gateway logs fetch failed for ${gatewayId} page ${page}: ${detail || "unsuccessful response"}`,
 		);
 	}
 	return body;

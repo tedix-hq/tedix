@@ -1,6 +1,9 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { AiGatewayLogRow } from "./gateway-log-client";
+import {
+	AiGatewayLogRow,
+	GATEWAY_LOG_PAGE_TIMEOUT_MS,
+} from "./gateway-log-client";
 import {
 	buildReconciliationRows,
 	reconcileGatewayCostDay,
@@ -106,6 +109,28 @@ describe("reconcileGatewayCostDay", () => {
 			"HTTP 403",
 		);
 		expect(replaceGatewayReconciliationDay).not.toHaveBeenCalled();
+	});
+	it("fails within the page timeout when a page hangs", async () => {
+		const timeout = vi.spyOn(AbortSignal, "timeout");
+		timeout.mockImplementation(() => AbortSignal.abort(new Error("timed out")));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				(_url: string, init: RequestInit) =>
+					new Promise((_resolve, reject) => {
+						init.signal?.addEventListener("abort", () =>
+							reject(init.signal?.reason),
+						);
+						if (init.signal?.aborted) reject(init.signal.reason);
+					}),
+			),
+		);
+		await expect(reconcileGatewayCostDay(db, env, params)).rejects.toThrow(
+			"timed out",
+		);
+		expect(timeout).toHaveBeenCalledWith(GATEWAY_LOG_PAGE_TIMEOUT_MS);
+		expect(replaceGatewayReconciliationDay).not.toHaveBeenCalled();
+		timeout.mockRestore();
 	});
 	it.each([
 		{ success: false, result: [] },
