@@ -172,6 +172,13 @@ export function runOpen(
 	const write = deps.write ?? ((line) => console.log(line));
 	const error = deps.error ?? ((line) => console.error(line));
 	const target = parseOpenTarget(args);
+	if (
+		options.organization !== undefined &&
+		!organizationSlug(options.organization)
+	) {
+		error("--organization must be an organization slug or org_<slug> id");
+		return 1;
+	}
 	const origin = osOrigin(options.organization ?? env.TEDIX_ORGANIZATION, env);
 	const page = osPageUrl(target, origin);
 	if (options.print) {
