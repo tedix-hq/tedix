@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MembershipDivergence } from "@tedix/api-contract/schemas/organization";
+import { LoadError } from "@/components/kumo/alert";
 import {
 	Card,
 	CardContent,
@@ -7,8 +8,8 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/kumo/card";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
-import { errorMessage } from "@/lib/orpc-error";
 import { membershipReconciliationQueryOptions } from "@/lib/query-options/admin";
 
 /** Members in D1 that Descope lacks, and Descope users D1 lacks. */
@@ -45,11 +46,25 @@ export function MembershipReconciliationSummary({
 			</CardHeader>
 			<CardContent>
 				{query.isPending ? (
-					<Text tone="secondary">Checking membership…</Text>
+					<div
+						role="status"
+						aria-label="Checking membership"
+						className="grid grid-cols-3 gap-4"
+					>
+						{[0, 1, 2].map((index) => (
+							<div key={index} aria-hidden="true" className="space-y-2">
+								<Skeleton className="h-4 w-28 max-w-full" />
+								<Skeleton className="h-6 w-8" />
+							</div>
+						))}
+					</div>
 				) : query.isError ? (
-					<Text tone="error">
-						Membership check unavailable: {errorMessage(query.error)}
-					</Text>
+					<LoadError
+						title="Membership check unavailable"
+						error={query.error}
+						onRetry={() => query.refetch()}
+						retrying={query.isFetching}
+					/>
 				) : (
 					<Body report={query.data} />
 				)}
