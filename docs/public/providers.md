@@ -349,7 +349,9 @@ limit. Choose **Use for coding Work** again to turn it off.
 A Work Item reaches a provider through a route or a model pin, for example
 executor `opencode` with model `key/google/gemini-3.8-flash`. The
 [credits page](./credits-and-billing.md#run-coding-work-on-your-own-bedrock-key)
-has the details for each kind of key.
+has the details for each kind of key. The [Coding models guide](./coding-models.md)
+walks through adding and removing a model for coding agents and what an
+administrator must allow.
 
 ## Check providers and models from the command line
 

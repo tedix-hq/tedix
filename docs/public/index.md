@@ -95,6 +95,7 @@ decision with the work.
 - [Check credits, plans and usage](./credits-and-billing.md)
 - [Read the Usage page: runs, models and cost](./usage.md)
 - [Add your own model keys, gateways and spend limits](./providers.md)
+- [Choose the models coding agents may use](./coding-models.md)
 - [Contact support](./support.md)
 
 ## Read these docs as an agent
