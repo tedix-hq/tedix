@@ -8,6 +8,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { installOrganizationLogFixture } from "../../../../test/organization-log-fixture";
+import { deliverWorkAttemptStepPush } from "../../../services/work-coding-push";
 import type { BaseContext } from "../../orpc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -35,6 +36,9 @@ vi.mock("@tedix/db/queries/kernel-run-reads", async (original) => ({
 vi.mock("../kernel-runtime/run-steering", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	controlHomeRunSteering: native.steer,
+}));
+vi.mock("../../../services/work-coding-push", () => ({
+	deliverWorkAttemptStepPush: vi.fn(),
 }));
 
 const org = "11111111-1111-4111-8111-111111111111";
@@ -283,6 +287,41 @@ describe("run log and steering", () => {
 				.prepare("SELECT count(*) AS count FROM work_attempt_messages")
 				.get()?.count,
 		).toBe(1);
+	});
+
+	it("warns when step push delivery fails without failing the append", async () => {
+		const { sqlite, tedi } = fixture();
+		sqlite
+			.prepare(
+				"UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'owner' WHERE id = ?",
+			)
+			.run(work);
+		const error = new Error("push transport unavailable");
+		vi.mocked(deliverWorkAttemptStepPush).mockRejectedValueOnce(error);
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const background: Promise<unknown>[] = [];
+		const context = {
+			...tedi("runner"),
+			waitUntil: (task: Promise<unknown>) => {
+				background.push(task);
+			},
+		};
+
+		await expect(
+			call(appendAttemptStepsProcedure, context, {
+				id: work,
+				attemptId: attempt,
+				steps: [
+					{ seq: 0, at: 1, kind: "file_change", text: "Updated guide.md" },
+				],
+			}),
+		).resolves.toMatchObject({ accepted: 1 });
+		expect(background).toHaveLength(1);
+		await Promise.all(background);
+		expect(warn).toHaveBeenCalledWith("work_attempt_step_push_failed", {
+			attemptId: attempt,
+			error: error.message,
+		});
 	});
 
 	it("delivers an owner's follow-up to the runner and shows it in the log", async () => {

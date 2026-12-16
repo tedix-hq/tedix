@@ -140,7 +140,12 @@ export const appendAttemptStepsProcedure = runnerOs.appendAttemptSteps.handler(
 							steps: input.steps,
 						}),
 					)
-					.catch(() => {});
+					.catch((error) => {
+						console.warn("work_attempt_step_push_failed", {
+							attemptId: input.attemptId,
+							error: error instanceof Error ? error.message : String(error),
+						});
+					});
 				context.waitUntil?.(push);
 			}
 			const asked = input.steps.filter((step) => step.kind === "question");
