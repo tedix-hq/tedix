@@ -22,6 +22,9 @@ import {
 	emitMcpAuditEvent,
 } from "./utils/analytics";
 import { toolRiskAuditMetadata } from "./tool-risk-policy";
+import { codeModeAnalyticsSessionId } from "./caller-identity";
+import type { CodeModeExecutionRefs } from "./codemode-execution";
+import { ownerHostAuditMetadata } from "./owner-host-session";
 
 export function callerOrganizationMetadata(
 	serverCtx: ServerContext,
@@ -127,6 +130,136 @@ export function writeCodeModeAnalytics(
 			),
 		serverCtx.ctx.waitUntil.bind(serverCtx.ctx),
 	);
+}
+
+export function createCodeModeExecutionTelemetry({
+	serverCtx,
+	organizationId,
+	executionRefs,
+	executionId,
+	execStart,
+	waitUntil,
+	executionMode,
+	code,
+	catalogSize,
+	exposedToolCount,
+	namespaceCount,
+}: {
+	serverCtx: ServerContext;
+	organizationId: ServerContext["app"]["organizationId"];
+	executionRefs: CodeModeExecutionRefs;
+	executionId: string;
+	execStart: number;
+	waitUntil: ExecutionContext["waitUntil"];
+	executionMode: "structured" | "javascript";
+	code: string;
+	catalogSize: ReturnType<typeof codeModeCatalogSize> | undefined;
+	exposedToolCount: number;
+	namespaceCount: number;
+}) {
+	return (
+		success: boolean,
+		failure?: string,
+		resultMetrics?: {
+			resultChars: number;
+			resultTokensApprox: number;
+			resultTruncated: boolean;
+		},
+	) => {
+		// The database boundary has the useful cause. The Drizzle wrapper
+		// may carry SQL and values even after crossing the sandbox as text.
+		const errorMsg = failure?.includes("Failed query:")
+			? "Database query failed"
+			: failure;
+		const durationMs = Date.now() - execStart;
+		const toolCount = executionRefs.rpcCallCount;
+		const accessedNamespaceCount = executionRefs.rpcNamespaces.size;
+		const discoverCalls = executionRefs.discoverCalls;
+		const discoverParameterRequests = executionRefs.discoverParameterRequests;
+		const discoverResultChars = executionRefs.discoverResultChars;
+		writeCodeModeLog(() =>
+			console.log(
+				JSON.stringify({
+					_cm: "exec",
+					...codeModeTailContext(serverCtx, executionId),
+					toolCount,
+					namespaceCount: accessedNamespaceCount,
+					totalDurationMs: durationMs,
+					executionMode: executionMode,
+					codeLength: code.length,
+					// Cost-shape telemetry: what the model
+					// actually re-reads, and how it discovered. Without these payload
+					// amplification is invisible server-side.
+					discoverCalls,
+					discoverParameterRequests,
+					discoverResultChars,
+					workerLoads: executionRefs.workerLoads,
+					// Spreading undefined is a no-op, so no fallback object needed.
+					...resultMetrics,
+					success,
+					...(errorMsg && { error: errorMsg.slice(0, 200) }),
+				}),
+			),
+		);
+		writeCodeModeAnalytics(serverCtx, {
+			eventType: "exec",
+			appId: serverCtx.appId,
+			appSlug: serverCtx.appSlug,
+			organizationId,
+			toolName: "code",
+			errorCode: errorMsg?.slice(0, 200),
+			sessionId: codeModeAnalyticsSessionId(serverCtx.callerIdentity),
+			userId: serverCtx.callerIdentity?.userId,
+			tediId: serverCtx.callerIdentity?.tediId,
+			authType: serverCtx.callerIdentity?.authType,
+			executionId,
+			traceId: serverCtx.traceId,
+			durationMs,
+			codeLength: code.length,
+			toolCount,
+			namespaceCount: accessedNamespaceCount,
+			discoverCalls,
+			discoverParameterRequests,
+			discoverResultChars,
+			workerLoads: executionRefs.workerLoads,
+			...catalogSize,
+			resultChars: resultMetrics?.resultChars,
+			resultTokensApprox: resultMetrics?.resultTokensApprox,
+			resultTruncated: resultMetrics?.resultTruncated,
+			success,
+		});
+
+		const event: McpEvent = {
+			timestamp: new Date().toISOString(),
+			eventType: "code_exec",
+			appId: serverCtx.appId,
+			appSlug: serverCtx.appSlug,
+			organizationId,
+			toolName: "code",
+			traceId: serverCtx.traceId,
+			executionId,
+			userId: serverCtx.callerIdentity?.userId,
+			tediId: serverCtx.callerIdentity?.tediId,
+			clientId: serverCtx.callerIdentity?.clientId,
+			authType: serverCtx.callerIdentity?.authType,
+			durationMs,
+			success,
+			toolInputSize: code.length,
+			...(errorMsg && { errorMessage: errorMsg.slice(0, 500) }),
+			metadata: {
+				...buildCallerAuditMetadata(serverCtx.callerIdentity),
+				...(serverCtx.personalAgentSession
+					? personalAgentAuditMetadata(serverCtx.personalAgentSession)
+					: {}),
+				...ownerHostAuditMetadata(executionRefs.ownerHostSession),
+				...callerOrganizationMetadata(serverCtx),
+				toolCount: exposedToolCount,
+				namespaceCount,
+			},
+		};
+		trackMcpEvent(serverCtx.env, event);
+		emitMcpAuditEvent(serverCtx.env, event, waitUntil);
+	};
 }
 
 export function emitCodeModeAuthorizationDenied(
