@@ -396,4 +396,35 @@ const noDurable = async (): Promise<TediSessionDurableState> => ({
 	db.close();
 }
 
+// The recent window and the compaction probe read an index, not every stored
+// message body: a turn reads them several times and the log is never pruned.
+{
+	const db = new DatabaseSync(":memory:");
+	const queries: string[] = [];
+	new TediSessionRepo({
+		storage: recordingStorage(db, queries),
+		readDurable: noDurable,
+	}).listTurns();
+	const reads = queries.filter(
+		(query) =>
+			/^select /i.test(query) &&
+			/from "session_entries"/i.test(query) &&
+			/"type" = \?/i.test(query),
+	);
+	assert.ok(reads.length >= 2, "window and compaction reads were issued");
+	for (const query of reads) {
+		const placeholders = Array<string | number>(
+			query.match(/\?/g)?.length ?? 0,
+		).fill(1);
+		const plan = db
+			.prepare(`EXPLAIN QUERY PLAN ${query}`)
+			.all(...placeholders) as Array<{ detail: string }>;
+		assert.ok(
+			plan.every((step) => !/^SCAN session_entries/.test(step.detail)),
+			`${query} scans the table: ${plan.map((step) => step.detail).join("; ")}`,
+		);
+	}
+	db.close();
+}
+
 console.log("session-repo.test.ts: all assertions passed");

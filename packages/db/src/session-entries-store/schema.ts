@@ -33,6 +33,8 @@ export const sessionEntries = sqliteTable(
 	},
 	(table) => [
 		index("idx_session_entries_key_ts").on(table.sessionKey, table.ts),
+		/** Serves the newest-first recent window and the compaction probe without a table scan. */
+		index("idx_session_entries_type_ts").on(table.type, table.ts),
 		uniqueIndex("uq_session_entries_key_idem")
 			.on(table.sessionKey, table.idempotencyKey)
 			.where(sql`${table.idempotencyKey} IS NOT NULL`),

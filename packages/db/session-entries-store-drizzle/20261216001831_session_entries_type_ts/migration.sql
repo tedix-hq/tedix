@@ -1,0 +1,1 @@
+CREATE INDEX `idx_session_entries_type_ts` ON `session_entries` (`type`,`ts`);
