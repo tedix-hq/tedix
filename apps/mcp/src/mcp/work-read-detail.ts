@@ -111,7 +111,7 @@ const detailSchema = {
 	type: ["string", "null"],
 	enum: ["compact", "full", "summary", null],
 	description:
-		'Work reads are compact by default. Null uses the default. "summary" and unrecognized detail hints select compact. Pass "full" for the original response, including Work event payloads.',
+		'Work reads default to "compact". Null uses the default. "summary" also selects compact. Pass "full" for the original response, including Work event payloads.',
 };
 
 export function workReadSourceOutputSchema(tool: AppTool) {
