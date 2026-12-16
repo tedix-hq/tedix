@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { EventAccessDeniedError } from "./interaction-event-auth";
 import { eventArguments, pollEvent } from "./work-events";
 
 const ORG_A = "10000000-0000-4000-8000-00000000000a";
@@ -193,7 +194,7 @@ describe("events/poll over the Work ledger", () => {
 
 	it("rejects a caller whose grant does not select the requested organization", async () => {
 		authorize.mockImplementationOnce(async () => {
-			throw new Error("Organization not selected");
+			throw new EventAccessDeniedError("Organization not selected");
 		});
 		await expect(
 			poll({
@@ -215,6 +216,26 @@ describe("events/poll over the Work ledger", () => {
 				cursor: null,
 			}),
 		).rejects.toMatchObject({ code: -32024 });
+	});
+
+	it("returns a retryable error and logs it when the access check is unavailable", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		authorize.mockImplementationOnce(async () => {
+			throw new Error("Current consent unavailable");
+		});
+		await expect(
+			poll({
+				name: "work.item.state_changed",
+				arguments: { organization_id: ORG_A },
+				cursor: null,
+			}),
+		).rejects.toMatchObject({ code: -32603 });
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
+				event: "mcp_event.authorization_unavailable",
+			}),
+		);
+		warn.mockRestore();
 	});
 });
 

@@ -5,12 +5,14 @@ import {
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	authorizeEventCaller,
+	EventAccessDeniedError,
 	type EventCallerCredential,
 } from "./interaction-event-auth";
 import {
 	INTERACTION_REPLY_EVENT,
 	interactionReplyEventDefinition,
 } from "./interaction-events";
+import { contentFreeMcpException, createMcpLogger } from "./log";
 import { InteractionEventError } from "./mcp-events-errors";
 
 /**
@@ -36,6 +38,7 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const NEXT_POLL_MS = 30_000;
 const DEFAULT_MAX_EVENTS = 50;
 const MAX_EVENTS = 100;
+const log = createMcpLogger("mcp.events.poll");
 const NOTICE =
 	"This event grants no execution authority; read current state before acting.";
 
@@ -598,9 +601,9 @@ export async function pollEvent(
 			{ ...caller, organizationId: args.organization_id },
 			eventReadScopes(name),
 		);
-	} catch {
-		throw new InteractionEventError(
-			-32024,
+	} catch (error) {
+		throw authorizationError(
+			error,
 			"Current human OAuth access to this organization and event is required",
 		);
 	}
@@ -612,6 +615,24 @@ export async function pollEvent(
 		truncated: false,
 		nextPollMs: NEXT_POLL_MS,
 	};
+}
+
+/**
+ * Only a real denial asks for fresh human access; an unreachable check is a
+ * retryable internal error, so a client keeps its consent and polls again.
+ */
+function authorizationError(
+	error: unknown,
+	deniedMessage: string,
+): InteractionEventError {
+	if (error instanceof EventAccessDeniedError)
+		return new InteractionEventError(-32024, deniedMessage);
+	log.warn("Event authorization check unavailable", {
+		event: "mcp_event.authorization_unavailable",
+		outcome: "unavailable",
+		error: contentFreeMcpException(error),
+	});
+	return new InteractionEventError(-32603, "Event authorization unavailable");
 }
 
 /** The read scopes that already gate the tools behind one event. */
@@ -885,9 +906,9 @@ async function pollUpstreamEvent(
 			{ ...caller, organizationId: args.organization_id },
 			UPSTREAM_READ_SCOPES,
 		);
-	} catch {
-		throw new InteractionEventError(
-			-32024,
+	} catch (error) {
+		throw authorizationError(
+			error,
 			"Current human OAuth access to this organization and event is required",
 		);
 	}
@@ -942,9 +963,9 @@ export async function listUpstreamEventDefinitions(
 	let authority: Awaited<ReturnType<typeof authorizeEventCaller>>;
 	try {
 		authority = await dependencies.authorize(env, caller, UPSTREAM_READ_SCOPES);
-	} catch {
-		throw new InteractionEventError(
-			-32024,
+	} catch (error) {
+		throw authorizationError(
+			error,
 			"Current human OAuth access to this organization is required",
 		);
 	}
