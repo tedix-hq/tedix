@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { osApi } from "@/lib/api";
 import { osQuery, type ClientInput } from "@/lib/os-query-options";
 
@@ -149,6 +150,10 @@ export const modelCatalogQueryOptions = (tediId?: string) =>
 	osQuery.modelCatalog.list.queryOptions({
 		input: { includeDenied: true, ...(tediId ? { tediId } : {}) },
 	});
+
+/** Whether a value can name a tedi; tedis.get rejects anything else. */
+export const isTediId = (value: string | null | undefined): value is string =>
+	z.uuid().safeParse(value).success;
 
 export const tediDetailQueryOptions = (tediId: string) =>
 	osQuery.tedis.get.queryOptions({ input: { tediId } });

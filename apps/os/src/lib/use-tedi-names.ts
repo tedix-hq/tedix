@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { osQuery } from "@/lib/os-query-options";
 import {
+	isTediId,
 	tediDetailQueryOptions,
 	tediNamesQueryOptions,
 } from "@/lib/query-options/tedis";
@@ -111,7 +112,7 @@ export function useTediName(tediId: string | null): string | undefined {
 	const listed = tediId ? names[tediId] : undefined;
 	const read = useQuery({
 		...tediDetailQueryOptions(tediId ?? ""),
-		enabled: tediId !== null && roster.isSuccess && listed === undefined,
+		enabled: isTediId(tediId) && roster.isSuccess && listed === undefined,
 		staleTime: 60_000,
 	});
 	return (

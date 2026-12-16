@@ -465,6 +465,7 @@ export async function prefetchTediAuthorityRoute(
 	queryClient: QueryClient,
 	tediId: string,
 ) {
+	if (!isUuidRouteParam(tediId)) return;
 	await Promise.allSettled([
 		queryClient.ensureQueryData(earnedDelegationProfileQueryOptions(tediId)),
 		queryClient.ensureQueryData(tediPermissionsQueryOptions(tediId)),
@@ -475,6 +476,7 @@ export async function prefetchTediTelemetryRoute(
 	queryClient: QueryClient,
 	tediId: string,
 ) {
+	if (!isUuidRouteParam(tediId)) return;
 	await Promise.allSettled([
 		queryClient.ensureQueryData(
 			runtimeEventsQueryOptions({
@@ -500,6 +502,7 @@ export async function prefetchTediLearningRoute(
 	queryClient: QueryClient,
 	tediId: string,
 ) {
+	if (!isUuidRouteParam(tediId)) return;
 	await Promise.allSettled([
 		queryClient.ensureQueryData(tediExpertiseQueryOptions(tediId)),
 		queryClient.ensureQueryData(latestGrowthSnapshotQueryOptions(tediId)),
@@ -514,6 +517,7 @@ export async function prefetchTediMemoryRoute(
 	queryClient: QueryClient,
 	tediId: string,
 ) {
+	if (!isUuidRouteParam(tediId)) return;
 	await Promise.allSettled([
 		queryClient.ensureQueryData(tediCoreMemoryQueryOptions(tediId)),
 		queryClient.ensureQueryData(tediKnowledgeMapQueryOptions(tediId, 2, 60)),
@@ -523,8 +527,8 @@ export async function prefetchTediMemoryRoute(
 
 /**
  * Warm the mailbox reads without holding first paint on them. No read decides
- * this route — the parent already rejected a param whose shape cannot name a
- * tedi, and every mailbox card renders its own pending/error/retry state.
+ * this route — a param whose shape cannot name a tedi is skipped here (child
+ * loaders run alongside the parent's slug redirect), and every mailbox card renders its own pending/error/retry state.
  * Awaiting the three independent reads parked first paint on the SLOWEST of
  * them, retry ladder included; prefetching keeps the requests in flight
  * against the exact cache entries the surface subscribes to.
@@ -533,6 +537,7 @@ export function prefetchTediMailboxRoute(
 	queryClient: QueryClient,
 	tediId: string,
 ) {
+	if (!isUuidRouteParam(tediId)) return;
 	void queryClient.prefetchQuery(tediDetailQueryOptions(tediId));
 	void queryClient.prefetchQuery(tediEmailAddressesQueryOptions(tediId));
 	void queryClient.prefetchQuery(tediEmailInboxQueryOptions(tediId, "open"));
@@ -542,6 +547,7 @@ export async function prefetchTediSettingsRoute(
 	queryClient: QueryClient,
 	tediId: string,
 ) {
+	if (!isUuidRouteParam(tediId)) return;
 	const context = await queryClient
 		.ensureQueryData(operationalContextQueryOptions())
 		.catch(() => undefined);

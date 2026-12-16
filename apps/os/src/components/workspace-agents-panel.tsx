@@ -20,7 +20,7 @@ import {
 	skillRunsQueryOptions,
 	skillDetailQueryOptions,
 } from "@/lib/query-options/skills";
-import { tediDetailQueryOptions } from "@/lib/query-options/tedis";
+import { isTediId, tediDetailQueryOptions } from "@/lib/query-options/tedis";
 import {
 	workspaceCollaboratorsQueryOptions,
 	workspaceDetailQueryOptions,
@@ -118,7 +118,12 @@ export function WorkspaceAgentsPanel({
 			),
 		]),
 	];
-	const profiles = useQueries({ queries: tediIds.map(tediDetailQueryOptions) });
+	const profiles = useQueries({
+		queries: tediIds.map((id) => ({
+			...tediDetailQueryOptions(id),
+			enabled: isTediId(id),
+		})),
+	});
 	const tedis = new Map<string, WorkspaceTedi>(
 		tediIds.map((id, at) => {
 			const profile = profiles[at]?.data;
