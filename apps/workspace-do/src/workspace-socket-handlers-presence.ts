@@ -1,0 +1,320 @@
+import { RpcTarget } from "cloudflare:workers";
+import { withWorkspaceCoreStore } from "./core-store";
+import { capApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
+import {
+	GuestBrowserViewSchema,
+	type GuestBrowserView,
+	type GuestBrowserViewer,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { CommandRules } from "./command-rules";
+import { sumUsageTotals } from "./event-ledger";
+import type { WorkspaceScope } from "./env";
+import {
+	type WorkspaceAccess,
+	type WorkspaceSession,
+	workspaceSessionAccess,
+	workspaceSessionAllowed,
+} from "./session-access";
+import { workspaceLog } from "./log";
+import type { BrowserViewFrame, WireControlFrame, WireEvent } from "./wire";
+import { control } from "./workspace-socket-frames";
+import type { WorkspaceSocketHost } from "./workspace-socket-host";
+
+export function createPresenceHandlers(host: WorkspaceSocketHost) {
+	/** Live preview links are sender-only and never enter the event ledger. */
+	const browserViews = new Map<
+		string,
+		{
+			callId: string;
+			senderId: string;
+			isActive: () => boolean;
+			frame: BrowserViewFrame;
+		}
+	>();
+
+	function closeDenied(ws: WebSocket, where: string) {
+		workspaceLog.warn("Workspace chat socket closed by its object", {
+			event: "workspace.socket_denied",
+			where,
+			reason: "access_denied",
+			closeCode: 1008,
+			...host.diagnostics(),
+		});
+		ws.close(1008, "Workspace access denied");
+	}
+
+	/**
+	 * The access read failed, not the person's access: close with "try again
+	 * later" and no error, so the chat reconnects by itself and replays.
+	 */
+	function closeRetry(ws: WebSocket, where: string) {
+		workspaceLog.warn("Workspace chat socket closed to retry", {
+			event: "workspace.socket_retry",
+			where,
+			closeCode: 1013,
+			...host.diagnostics(),
+		});
+		ws.close(1013, "Try again later");
+	}
+
+	/** Closes a socket the check did not allow, for the reason it gave. */
+	function closeNotAllowed(
+		ws: WebSocket,
+		access: WorkspaceAccess,
+		where: string,
+	) {
+		if (access === "unknown") closeRetry(ws, where);
+		else closeDenied(ws, where);
+	}
+
+	/**
+	 * Answer a subscribe with one bounded page of the ledger. A socket with a
+	 * cursor gets the events after it, oldest first, and `replay.more` while
+	 * events remain; it asks again from that cursor. A socket without a cursor
+	 * has folded nothing: it gets the newest page of its conversation and pages
+	 * backwards with `read_ledger`, and one that follows no conversation needs
+	 * no replay at all. Both callers have checked current access in this
+	 * invocation, before passing the authenticated session here.
+	 */
+	async function subscribe(
+		ws: WebSocket,
+		session: WorkspaceSession,
+		conversationId: string | null,
+		cursor: number | null,
+		accessMs: number,
+	) {
+		const startedAt = Date.now();
+		const { scope } = session;
+		host.bindScope(scope);
+		ws.serializeAttachment({ ...session, conversationId });
+		const viewerId = session.actorKind === "user" ? session.actorId : null;
+		// Read before the cursor below, so nothing lands in between.
+		const [approvalDefaults, localModels] = await Promise.all([
+			viewerId && conversationId
+				? host.approvalDefaults(scope, viewerId).catch(() => null)
+				: null,
+			viewerId ? host.localChatModels(scope, viewerId) : [],
+			host.refreshModelCatalog(scope.organizationId),
+		]);
+		const latest = host.events.latestSeq();
+		const usage = host.events.usageByConversation();
+		const workspaceUsage = sumUsageTotals(usage.values());
+		control(ws, {
+			type: "hello",
+			cursor: latest,
+			serverTime: new Date().toISOString(),
+			conversations: host.listConversations(usage),
+			archived: host.listConversations(usage, true),
+			waiting: host.waitingApprovals(),
+			models: [...host.configuredModels(), ...localModels],
+			...(workspaceUsage ? { usage: workspaceUsage } : {}),
+			...(approvalDefaults && viewerId && conversationId
+				? {
+						approvalMode: {
+							conversationId,
+							mode: capApprovalMode(
+								host.pickedApprovalMode(conversationId, viewerId) ??
+									approvalDefaults.mode,
+								approvalDefaults.highest,
+							),
+							highest: approvalDefaults.highest,
+						},
+					}
+				: {}),
+			...(viewerId && session.scopes === null
+				? { commandRules: new CommandRules(host.store).list(viewerId) }
+				: {}),
+			...(viewerId ? { viewerId } : {}),
+		});
+		const helloMs = Date.now() - startedAt + accessMs;
+		const page =
+			cursor !== null
+				? host.events.replayPage(cursor, conversationId)
+				: conversationId
+					? host.events.historyPage(conversationId, null, 1_000)
+					: { events: [], more: false };
+		let replayEvents = 0;
+		let replayBytes = 0;
+		// A cursor replay streams the events it owes one by one. The opening
+		// history of a chat is one ledger.page frame, not up to 1,000 frames.
+		const history = cursor === null && conversationId !== null;
+		if (history) {
+			const frame = JSON.stringify({
+				type: "ledger.page",
+				conversationId,
+				events: page.events.map((event) => host.withTurnAuthors(event)),
+				hasMore: page.more,
+			} satisfies WireControlFrame);
+			replayEvents = page.events.length;
+			replayBytes = frame.length;
+			ws.send(frame);
+		} else {
+			for (const event of page.events) {
+				const frame = JSON.stringify(host.withTurnAuthors(event));
+				replayEvents += 1;
+				replayBytes += frame.length;
+				ws.send(frame);
+			}
+		}
+		const last = page.events.at(-1)?.seq;
+		if (cursor !== null && page.more && last !== undefined) {
+			control(ws, { type: "replay.more", cursor: last, conversationId });
+		} else {
+			control(ws, { type: "caught_up", cursor: latest, conversationId });
+			const browser = conversationId && browserViews.get(conversationId);
+			if (
+				browser &&
+				viewerId === browser.senderId &&
+				(await host.onlyOpenableBy(scope, viewerId).catch(() => false)) &&
+				browserViews.get(conversationId) === browser &&
+				browser.isActive() &&
+				browserSocketSession(ws, viewerId, conversationId)
+			) {
+				control(ws, browser.frame);
+			}
+		}
+		workspaceLog.info("Workspace chat socket subscribed", {
+			event: "workspace.subscribed",
+			accessMs,
+			helloMs,
+			cursor: cursor ?? undefined,
+			latestSeq: latest,
+			replayEvents,
+			replayBytes,
+			replayMore: page.more,
+			...host.diagnostics(),
+		});
+		// Refresh Home's chat list after sending the conversation's opening frames.
+		if (viewerId) {
+			host.personChats.markPersonChats([viewerId]);
+			host.personChats.flushPersonChatsSoon();
+		}
+	}
+
+	function forgetBrowserView(conversationId: string, turnId: string) {
+		if (browserViews.get(conversationId)?.frame.turnId === turnId)
+			browserViews.delete(conversationId);
+	}
+
+	function browserSocketSession(
+		ws: WebSocket,
+		senderId: string,
+		conversationId: string,
+	) {
+		const session = ws.deserializeAttachment() as
+			| (WorkspaceSession & { conversationId?: string | null })
+			| null;
+		return session?.actorKind === "user" &&
+			session.scopes === null &&
+			session.actorId === senderId &&
+			session.conversationId === conversationId
+			? session
+			: null;
+	}
+
+	function browserViewer(
+		scope: WorkspaceScope,
+		senderId: string,
+		turnId: string,
+		conversationId: string,
+		approvalRequestId?: string,
+	): GuestBrowserViewer {
+		const callId = crypto.randomUUID();
+		const isActive = () =>
+			approvalRequestId
+				? host.deciding.has(approvalRequestId)
+				: host.turn(turnId)?.status === "running";
+		const show = async (value: GuestBrowserView | null) => {
+			const view =
+				value === null ? null : GuestBrowserViewSchema.safeParse(value).data;
+			if (view === undefined) return;
+			if (view !== null) {
+				if (!(await host.onlyOpenableBy(scope, senderId)) || !isActive())
+					return;
+			} else if (browserViews.get(conversationId)?.callId !== callId) {
+				return;
+			}
+			const frame: BrowserViewFrame = {
+				type: "browser.view",
+				conversationId,
+				turnId,
+				view,
+			};
+			if (view === null) browserViews.delete(conversationId);
+			else
+				browserViews.set(conversationId, {
+					callId,
+					senderId,
+					isActive,
+					frame,
+				});
+			await Promise.all(
+				host.ctx.getWebSockets().map(async (ws) => {
+					const session = browserSocketSession(ws, senderId, conversationId);
+					if (
+						!session ||
+						!(await workspaceSessionAllowed(host.env, session)) ||
+						!browserSocketSession(ws, senderId, conversationId)
+					)
+						return;
+					// Skip a frame replaced while we checked socket access.
+					const current = browserViews.get(conversationId);
+					if (view === null ? current !== undefined : current?.frame !== frame)
+						return;
+					if (view !== null && !isActive()) return;
+					control(ws, frame);
+				}),
+			);
+		};
+		const publish = (view: GuestBrowserView | null) =>
+			withWorkspaceCoreStore(host.env, host.ctx, () => show(view));
+		return new (class extends RpcTarget {
+			show(view: GuestBrowserView | null) {
+				return publish(view);
+			}
+		})();
+	}
+
+	async function push(event: WireEvent) {
+		const frame = JSON.stringify(event);
+		for (const ws of host.ctx.getWebSockets()) {
+			const attachment = ws.deserializeAttachment() as
+				| (WorkspaceSession & { conversationId?: string | null })
+				| null;
+			const access = await workspaceSessionAccess(host.env, attachment);
+			if (access !== "allowed") {
+				// Closed either way: a socket that missed this event replays it
+				// from its cursor when it reconnects.
+				closeNotAllowed(ws, access, "push");
+				continue;
+			}
+			// A request that waits for a person, and its decision, reach every
+			// open chat: the workspace owes the answer, whichever chat asked.
+			if (
+				attachment?.conversationId &&
+				attachment.conversationId !== event.conversationId &&
+				!(
+					(event.type === "approval.requested" ||
+						event.type === "approval.decided") &&
+					!event.automatic
+				)
+			)
+				continue;
+			try {
+				ws.send(frame);
+			} catch {
+				/* a closed socket is dropped by the runtime */
+			}
+		}
+	}
+	return {
+		closeDenied,
+		closeRetry,
+		closeNotAllowed,
+		subscribe,
+		forgetBrowserView,
+		browserSocketSession,
+		browserViewer,
+		push,
+	};
+}

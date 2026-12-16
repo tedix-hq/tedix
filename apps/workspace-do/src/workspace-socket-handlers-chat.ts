@@ -1,0 +1,263 @@
+import { respondingTediId } from "./workspace-chat-rows";
+import type { WorkspaceChatAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
+import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
+import { CommandRules } from "./command-rules";
+import type { WorkspaceScope } from "./env";
+import { assertWorkspaceGuestTedi } from "./session-access";
+import type { ClientFrame } from "./wire";
+import { control } from "./workspace-socket-frames";
+import type {
+	WorkspaceSocketAttachment,
+	WorkspaceSocketHost,
+} from "./workspace-socket-host";
+
+export function createChatHandlers(host: WorkspaceSocketHost) {
+	async function changeChatConversation(
+		scope: WorkspaceScope,
+		action: WorkspaceChatAction,
+	): Promise<Response> {
+		try {
+			switch (action.type) {
+				case "rename":
+					host.renameConversation(scope, action);
+					break;
+				case "pin":
+					host.pinConversation(scope, action);
+					break;
+				case "archive":
+					host.archiveConversation(scope, action);
+					break;
+				case "delete":
+					host.deleteConversation(scope, action.conversationId);
+					break;
+			}
+		} catch (error) {
+			const message = error instanceof Error ? error.message : "";
+			if (
+				message === "Unknown conversation" ||
+				message === "This conversation is being moved" ||
+				message === "Stop the reply before you delete this conversation"
+			) {
+				return new Response(message, { status: 409 });
+			}
+			throw error;
+		}
+		// Let the recent-chats read see the change after this response. Failed
+		// index writes stay queued in the workspace's existing retry path.
+		await host.activity.serializeActivity(() =>
+			host.personChats.flushPersonChats(),
+		);
+		return new Response(null, { status: 204 });
+	}
+
+	function searchConversations(scope: WorkspaceScope, url: URL): Response {
+		host.bindScope(scope);
+		const search = url.searchParams.get("search")?.trim();
+		if (!search || search.length > 200)
+			return new Response("Invalid search", { status: 400 });
+		const matches = host.store.exec<{
+			id: string;
+			title: string | null;
+			updatedAt: string;
+			pinnedAt: string | null;
+			body: string;
+		}>(
+			`
+                    WITH visible AS (
+                      SELECT e.conversation_id, e.seq, coalesce(json_extract(e.body,'$.displayText'),json_extract(e.body,'$.text')) AS body
+                      FROM events e WHERE e.type IN ('turn.started','message.read','assistant.done')
+                    )
+                    SELECT c.id,c.title,c.updated_at AS updatedAt,c.pinned_at AS pinnedAt,v.body,max(v.seq) AS latest
+                    FROM visible v JOIN conversations c ON c.id=v.conversation_id
+                    WHERE c.archived_at IS NULL AND instr(lower(v.body),lower(?)) > 0
+                      AND (SELECT actor_kind FROM turns WHERE conversation_id=c.id ORDER BY started_at LIMIT 1)='user'
+                    GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 100
+                `,
+			search,
+		);
+		return Response.json(
+			matches.map(({ id, title, updatedAt, pinnedAt, body }) => ({
+				id,
+				title,
+				updatedAt,
+				pinnedAt,
+				match: matchingChatSentence(body, search),
+			})),
+			{ headers: { "Cache-Control": "private, no-store" } },
+		);
+	}
+
+	async function sendTurn(
+		ws: WebSocket,
+		attachment: WorkspaceSocketAttachment,
+		frame: Extract<ClientFrame, { type: "send_turn" }>,
+	) {
+		const { scope } = attachment;
+		const inheritRecipient =
+			!frame.tediId &&
+			frame.answerer !== "agent" &&
+			typeof frame.fromAppId !== "string";
+		const recipient =
+			inheritRecipient && frame.conversationId
+				? host.conversationRecipientTurn(frame.conversationId)
+				: undefined;
+		const tediId =
+			frame.tediId ?? (recipient ? respondingTediId(recipient) : null);
+		await assertWorkspaceGuestTedi(host.env, attachment, tediId ?? undefined);
+		const started = await host.sendTurn(scope, {
+			turnId: frame.clientTurnId,
+			...(typeof frame.retryOfTurnId === "string"
+				? { retryOfTurnId: frame.retryOfTurnId }
+				: {}),
+			...(typeof frame.continueOfTurnId === "string"
+				? { continueOfTurnId: frame.continueOfTurnId }
+				: {}),
+			conversationId: frame.conversationId,
+			actorId: attachment.actorId,
+			actorKind: "user",
+			text: frame.text,
+			modelId: frame.modelId,
+			attachments: frame.attachments,
+			focus: frame.focus,
+			...(tediId ? { tediId } : {}),
+			...(inheritRecipient && !recipient ? { defaultTedi: true } : {}),
+			...(typeof frame.fromAppId === "string" &&
+			/^[0-9a-f-]{36}$/i.test(frame.fromAppId)
+				? { fromAppId: frame.fromAppId }
+				: {}),
+		});
+		control(ws, {
+			type: "turn.accepted",
+			clientTurnId: frame.clientTurnId,
+			turnId: started.turnId,
+			conversationId: started.conversationId,
+		});
+	}
+
+	async function decideApprovals(
+		ws: WebSocket,
+		attachment: WorkspaceSocketAttachment,
+		frame: Extract<
+			ClientFrame,
+			{ type: "decide_approval" | "decide_approvals" }
+		>,
+	) {
+		const { scope } = attachment;
+		const alwaysAllow =
+			frame.type === "decide_approval" && frame.alwaysAllow === true;
+		if (
+			alwaysAllow &&
+			(frame.type !== "decide_approval" ||
+				attachment.actorKind !== "user" ||
+				attachment.scopes !== null ||
+				frame.decision !== "approve" ||
+				frame.likeThis)
+		)
+			throw new Error("Choose Always allow on the command card in the app.");
+		const approvalIds =
+			frame.type === "decide_approval"
+				? [
+						frame.approvalId,
+						...(frame.likeThis && frame.decision === "approve"
+							? host.approvals.approveAllLike(
+									frame.approvalId,
+									attachment.actorId,
+								)
+							: []),
+					]
+				: frame.approvalIds;
+		const results = await host.decideApprovals(scope, {
+			approvalIds,
+			decision: frame.decision,
+			by: attachment.actorId,
+			...(alwaysAllow ? { alwaysAllow: true as const } : {}),
+			...(frame.type === "decide_approval" && frame.note
+				? { note: frame.note }
+				: {}),
+		});
+		// Tell the person who decided how far it got: what their own
+		// decision changed, and where and why it stopped.
+		const at = results.findIndex((result) => result.stopped);
+		const stop = results[at]?.stopped;
+		if (alwaysAllow) host.sendCommandRules(ws, attachment.actorId);
+		control(ws, {
+			type: "approvals.decided",
+			...(frame.runId ? { runId: frame.runId } : {}),
+			decision: frame.decision,
+			total: results.length,
+			done: results.filter(
+				(result) => !result.alreadyDecided && !result.left && !result.stopped,
+			).length,
+			alreadyDecided: results.filter((result) => result.alreadyDecided).length,
+			...(stop ? { stopped: { approvalId: approvalIds[at]!, ...stop } } : {}),
+		});
+	}
+
+	async function cancelTurn(
+		scope: WorkspaceScope,
+		frame: Extract<ClientFrame, { type: "cancel_turn" }>,
+	) {
+		await host.cancelTurn(
+			scope,
+			frame.turnId,
+			typeof frame.replyThroughSeq === "number" &&
+				Number.isSafeInteger(frame.replyThroughSeq) &&
+				frame.replyThroughSeq >= 0
+				? frame.replyThroughSeq
+				: undefined,
+		);
+	}
+
+	async function changeQueuedMessage(
+		attachment: WorkspaceSocketAttachment,
+		frame: Extract<ClientFrame, { type: "change_queued_message" }>,
+	) {
+		if (
+			host.queue.changeQueuedMessage(attachment, frame) &&
+			!host.runningTurnIn(frame.conversationId)
+		)
+			await host.scheduleAlarm(Date.now());
+	}
+
+	function removeCommandRule(
+		ws: WebSocket,
+		attachment: WorkspaceSocketAttachment,
+		frame: Extract<ClientFrame, { type: "remove_command_rule" }>,
+	) {
+		if (attachment.actorKind !== "user" || attachment.scopes !== null)
+			throw new Error("Remove saved command rules in the app.");
+		if (typeof frame.ruleId !== "string")
+			throw new Error("Name a saved command rule.");
+		new CommandRules(host.store).remove(attachment.actorId, frame.ruleId);
+		host.sendCommandRules(ws, attachment.actorId);
+	}
+
+	async function setApprovalMode(
+		ws: WebSocket,
+		attachment: WorkspaceSocketAttachment,
+		frame: Extract<ClientFrame, { type: "set_approval_mode" }>,
+	) {
+		if (attachment.actorKind !== "user")
+			throw new Error("Choose an approval mode in the app.");
+		control(ws, {
+			type: "approval_mode",
+			conversationId: frame.conversationId,
+			...(await host.setApprovalMode(attachment.scope, {
+				conversationId: frame.conversationId,
+				userId: attachment.actorId,
+				mode: frame.mode,
+			})),
+		});
+	}
+
+	return {
+		changeChatConversation,
+		searchConversations,
+		sendTurn,
+		decideApprovals,
+		cancelTurn,
+		changeQueuedMessage,
+		removeCommandRule,
+		setApprovalMode,
+	};
+}
