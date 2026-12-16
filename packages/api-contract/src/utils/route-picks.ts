@@ -30,15 +30,19 @@ function distinctPicks(rows: readonly RoutePickRow[]) {
 	});
 }
 
-/** How many picks each model got, keyed by `routeShareKey`. */
-export function countModelPicks(rows: readonly RoutePickRow[]) {
+/**
+ * How many picks each model got, keyed by `routeShareKey`, from picks counted
+ * per chosen executor and model. Routes on different providers of one model
+ * add up.
+ */
+export function countModelPicks(
+	rows: readonly { tool: string | null; model: string | null; picks: number }[],
+) {
 	const counts = new Map<string, number>();
-	for (const { detail } of distinctPicks(rows)) {
-		const chosen = detail!.scoring?.choices.find(
-			({ key }) => key === detail!.chosenKey,
-		);
-		const key = chosen ? routeShareKey(chosen) : `route:${detail!.chosenKey!}`;
-		counts.set(key, (counts.get(key) ?? 0) + 1);
+	for (const { tool, model, picks } of rows) {
+		if (!model && !tool) continue;
+		const key = routeShareKey({ tool: tool ?? "", model });
+		counts.set(key, (counts.get(key) ?? 0) + picks);
 	}
 	return counts;
 }

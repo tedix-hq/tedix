@@ -186,6 +186,58 @@ export async function listRoutingPicksSince(
 	return withinStatementBudget(db, query, params.budgetMs);
 }
 
+/**
+ * Clef's picks since a time, counted per chosen executor and model. Reads the
+ * counts instead of up to 5,000 decision rows with their full detail. As in
+ * `reportRoutePicks`, a Work revision and retry counts once (its newest ask)
+ * and a shadow request not at all.
+ */
+export async function countRoutingPicksByRoute(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		since: string;
+		/** Postgres cancels the read at this budget instead of leaving it running. */
+		budgetMs?: number;
+	},
+) {
+	const decisions = coreTable(db, d1RoutingDecisions);
+	const pickKey = sql<string>`case when ${decisions.workItemId} is null then ${decisions.id} else ${decisions.workItemId} || ':' || coalesce(${decisions.workVersion} || '', '') || ':' || coalesce(${jsonRead(db, decisions.detail, ["afterAttemptId"])}, '') end`;
+	const latest = db
+		.select({
+			tool: sql<string | null>`${decisions.executor}`.as("pick_tool"),
+			model: sql<
+				string | null
+			>`${jsonRead(db, decisions.detail, ["selectedModel"])}`.as("pick_model"),
+			recency:
+				sql<number>`row_number() over (partition by ${pickKey} order by ${decisions.createdAt} desc, ${decisions.id} desc)`.as(
+					"pick_recency",
+				),
+		})
+		.from(decisions)
+		.where(
+			and(
+				eq(decisions.organizationId, params.organizationId),
+				eq(decisions.status, "ok"),
+				or(isNull(decisions.decider), eq(decisions.decider, "Clef")),
+				gte(decisions.createdAt, params.since),
+				sql`${jsonRead(db, decisions.detail, ["chosenKey"])} is not null`,
+				sql`${jsonRead(db, decisions.detail, ["shadow"], "boolean")} is not true`,
+			),
+		)
+		.as("latest_picks");
+	const query = db
+		.select({
+			tool: latest.tool,
+			model: latest.model,
+			picks: sql<number>`count(*)`.mapWith(Number).as("pick_count"),
+		})
+		.from(latest)
+		.where(eq(latest.recency, 1))
+		.groupBy(latest.tool, latest.model);
+	return withinStatementBudget(db, query, params.budgetMs);
+}
+
 export async function listRoutingHistory(
 	db: DbQueryClient,
 	input: {

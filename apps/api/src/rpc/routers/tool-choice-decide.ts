@@ -2,7 +2,7 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkAttempt, WorkItemKind } from "@tedix/db/schema/work-items";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { listRoutingPicksSince } from "@tedix/db/queries/routing-mode";
+import { countRoutingPicksByRoute } from "@tedix/db/queries/routing-mode";
 import { countModelPicks } from "@tedix/api-contract/utils/route-picks";
 import type { RoutingProfile } from "@tedix/api-contract/schemas/routing-profile";
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
@@ -209,10 +209,9 @@ export async function decideTool(
 			? undefined
 			: byEvidenceDeadline(
 					"recentPicks",
-					listRoutingPicksSince(context.db, {
+					countRoutingPicksByRoute(context.db, {
 						organizationId,
 						since: new Date(now - ROUTE_SHARE_WINDOW_MS).toISOString(),
-						limit: 5000,
 						budgetMs: evidenceBudgetMs(),
 					}).then(countModelPicks, (error) => {
 						console.warn(

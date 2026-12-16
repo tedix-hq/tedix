@@ -6,6 +6,7 @@ import {
 	getLatestWorkflowRunRecordsByTypes,
 } from "../queries/workflow-runs";
 import {
+	countRoutingPicksByRoute,
 	insertRoutingDecision,
 	listRoutingHistory,
 	readRoutingModeScopes,
@@ -423,4 +424,79 @@ for (const store of ["d1", "postgres"] as const)
 				]);
 				expect(data[0]?.decisionIds.toSorted()).toEqual(["pick-a", "pick-b"]);
 			}, 30_000);
+
+		it("counts Clef picks per route, once per Work revision and never shadows", async () => {
+			const organizationId = "picks-org";
+			await seedOrganization(db, organizationId);
+			const detail = (
+				selectedModel: string | null,
+				extra: Record<string, unknown> = {},
+			) => ({
+				selectedModel,
+				effort: null,
+				chosenKey: "route.0",
+				afterAttemptId: null,
+				scoring: null,
+				probabilities: null,
+				menu: [],
+				...extra,
+			});
+			const row = (
+				id: string,
+				workItemId: string | null,
+				executor: string,
+				createdAt: string,
+				routeDetail: ReturnType<typeof detail>,
+				workVersion = 1,
+			) => ({
+				id,
+				organizationId,
+				workItemId,
+				workVersion,
+				workTitle: "Example",
+				mode: "quality" as const,
+				modeSource: "organization" as const,
+				status: "ok" as const,
+				executor,
+				offered: [executor],
+				model: "clef",
+				latencyMs: 1,
+				createdAt,
+				detail: routeDetail,
+			});
+			const at = (minute: number) =>
+				`2026-12-16T12:${String(minute).padStart(2, "0")}:00.000Z`;
+			for (const decision of [
+				row("a1", "w1", "t3", at(1), detail("opus")),
+				// The runner asked again while the Work waited: the newest ask counts.
+				row("a2", "w1", "t3", at(2), detail("sonnet")),
+				// A retry after a failed attempt is its own pick.
+				row("a3", "w1", "t3", at(3), detail("sonnet", { afterAttemptId: "x" })),
+				row("a4", "w2", "codex", at(4), detail(null)),
+				row("a5", "w3", "t3", at(5), detail("sonnet", { shadow: true })),
+				row("a6", null, "t3", at(6), detail("sonnet")),
+				row("a7", "w4", "t3", at(0), detail("sonnet")),
+				{
+					...row("a8", "w5", "t3", at(7), detail("sonnet")),
+					decider: "Jev" as const,
+				},
+				{
+					...row("a9", "w6", "t3", at(8), detail("sonnet")),
+					status: "unavailable" as const,
+				},
+			])
+				await insertRoutingDecision(db, decision);
+			const counts = await countRoutingPicksByRoute(db, {
+				organizationId,
+				since: at(1),
+			});
+			expect(
+				counts.toSorted((a, b) =>
+					`${a.tool}${a.model}`.localeCompare(`${b.tool}${b.model}`),
+				),
+			).toEqual([
+				{ tool: "codex", model: null, picks: 1 },
+				{ tool: "t3", model: "sonnet", picks: 3 },
+			]);
+		}, 30_000);
 	});

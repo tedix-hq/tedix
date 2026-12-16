@@ -108,25 +108,10 @@ describe("a model's share of recent picks", () => {
 			});
 		const picks = (rows: [string, number][]) =>
 			countModelPicks(
-				rows.flatMap(([key, count]) =>
-					Array.from({ length: count }, (_, index) => ({
-						id: `${key}-${index}`,
-						workItemId: `${key}-${index}`,
-						workVersion: 1,
-						detail: {
-							chosenKey: key,
-							scoring: {
-								chosen: key,
-								choices: ordered.map((choice) => ({
-									...choice,
-									attempts: 0,
-									measured: false,
-								})),
-								summary: "",
-							},
-						},
-					})),
-				),
+				rows.map(([key, count]) => {
+					const choice = ordered.find((route) => route.key === key)!;
+					return { tool: choice.tool, model: choice.model, picks: count };
+				}),
 			);
 		expect(
 			score(
@@ -266,12 +251,12 @@ describe("menu order against picks", () => {
 				detail: { ...decision("3", "b").detail, shadow: true },
 			},
 		];
-		expect(countModelPicks(rows)).toEqual(
-			new Map([
-				["model:opus", 2],
-				["tool:codex", 1],
-			]),
-		);
+		expect(
+			reportRoutePicks(rows).routes.map(({ route, picks }) => [route, picks]),
+		).toEqual([
+			["claude-code opus", 2],
+			["codex", 1],
+		]);
 	});
 
 	it("reports where picks stood in the menu", () => {
