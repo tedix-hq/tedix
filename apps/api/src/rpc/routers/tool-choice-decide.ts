@@ -157,6 +157,14 @@ export async function decideTool(
 			if (!cut.includes(step)) cut.push(step);
 			context.waitUntil?.(read.catch(() => undefined));
 		});
+	// Postgres can cancel a read at its statement budget (57014) before the
+	// deadline cut fires; it gets the read's fallback, never a failed choice.
+	const evidenceUnavailable =
+		<F>(read: string, fallback: F) =>
+		(error: unknown) => {
+			console.warn(`${read} unavailable`, safeExceptionTopology(error));
+			return fallback;
+		};
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
 	const viewerUserId =
 		context.authType === "user" ? context.user?.sub : undefined;
@@ -227,7 +235,7 @@ export async function decideTool(
 			checks:
 				workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
 			budgetMs: evidenceBudgetMs(),
-		}),
+		}).catch(evidenceUnavailable("routing outcome summary", [])),
 		[],
 	);
 	mark("outcomes");
@@ -253,7 +261,7 @@ export async function decideTool(
 									: "exclude",
 						features,
 						budgetMs: evidenceBudgetMs(),
-					}),
+					}).catch(evidenceUnavailable("matched routing outcomes", undefined)),
 					undefined,
 				)
 			: undefined;

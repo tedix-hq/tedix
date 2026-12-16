@@ -1,9 +1,8 @@
 import type { TaskFeatures } from "@tedix/api-contract/schemas/task-features";
 import {
 	and,
-	desc,
 	eq,
-	exists,
+	getTableName,
 	gte,
 	inArray,
 	lte,
@@ -184,6 +183,14 @@ function taskFeatureMatch(
  */
 const SELF_REPORTED_WEIGHT = 0.5;
 
+type RoutingEvidence = "verified" | "self_reported" | "failed";
+
+const SUCCESS_CREDIT: Record<RoutingEvidence, number> = {
+	verified: 1,
+	self_reported: SELF_REPORTED_WEIGHT,
+	failed: 0,
+};
+
 /** Counts and usage for routing, excluding failures outside the model's control. */
 export async function summarizeRoutingOutcomes(
 	db: DbQueryClient,
@@ -205,25 +212,31 @@ export async function summarizeRoutingOutcomes(
 	const cost = observedCostMicros(db, outcomes);
 	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
 	const events = coreTable(db, d1WorkEvents);
+	// Correlated references name their table: without a join, Drizzle may
+	// render a bare "attempt_id", which inside the subquery means its own column.
+	const outer = (column: { name: string }) =>
+		sql`${sql.identifier(getTableName(outcomes))}.${sql.identifier(column.name)}`;
 	// `|| ''` keeps the planner on the per-item event index instead
 	// of walking the organization's events of that type or time range.
 	const laterEvent = (type: string, extra?: SQL) =>
 		sql`exists (select 1 from ${events} later_event
-			where later_event.org_id = ${outcomes.orgId}
-				and later_event.work_item_id = ${outcomes.workItemId}
+			where later_event.org_id = ${outer(outcomes.orgId)}
+				and later_event.work_item_id = ${outer(outcomes.workItemId)}
 				and later_event.event_type || '' = ${type}
-				and later_event.occurred_at || '' >= ${outcomes.finishedAt}
+				and later_event.occurred_at || '' >= ${outer(outcomes.finishedAt)}
 				and later_event.occurred_at || '' <= ${params.until}
 				${extra ? sql`and ${extra}` : sql``})`;
 	// A landing is refuted when a person sent it back, a Check failed it or a
 	// later Attempt reworked it, and confirmed when its Work completed through
 	// a Check, review or approval. Until then it is only self-reported.
-	const evidence = sql`(case
+	// It is a grouping key so each row's event lookups run once; inside several
+	// aggregates Postgres ran them once per aggregate.
+	const evidence = sql<RoutingEvidence>`(case
 		when ${outcomes.reworkedAt} is not null then 'failed'
 		when ${outcomes.outcome} = 'succeeded' then 'verified'
 		when ${outcomes.outcome} <> 'landed_unverified' then 'failed'
 		when exists (select 1 from ${events} sent_back
-			where sent_back.attempt_id = ${outcomes.attemptId}
+			where sent_back.attempt_id = ${outer(outcomes.attemptId)}
 				and sent_back.event_type = 'work.hand_in_sent_back'
 				and sent_back.occurred_at <= ${params.until}) then 'failed'
 		when ${laterEvent("work.review_failed")} then 'failed'
@@ -232,7 +245,6 @@ export async function summarizeRoutingOutcomes(
 			sql`${jsonRead(db, sql`later_event.payload`, ["verification", "method"])} in ('check', 'review', 'approval')`,
 		)} then 'verified'
 		else 'self_reported' end)`;
-	const successCredit = sql`(case ${evidence} when 'verified' then 1.0 when 'self_reported' then ${sql.raw(String(SELF_REPORTED_WEIGHT))} else 0 end)`;
 	const ageDays =
 		coreStore(db) === "postgres"
 			? sql`extract(epoch from (${params.until}::timestamptz - ${outcomes.finishedAt}::timestamptz))::double precision / 86400`
@@ -266,35 +278,58 @@ export async function summarizeRoutingOutcomes(
 				),
 			),
 		);
-	const group = [
-		outcomes.workKind,
-		outcomes.tool,
-		outcomes.model,
-		outcomes.effort,
-		provider,
-	];
-	const { viewerUserId } = params;
+	const { viewerUserId, checks } = params;
+	// The Work row is read by key as a scalar subquery. As an EXISTS or a join,
+	// Postgres took the feature filter for about one row and scanned every Work
+	// Item once per outcome (24 s for 13k outcomes); it never turns a scalar
+	// subquery into a join, so each row is one unique-index lookup.
+	const itemKey = and(
+		eq(items.orgId, outcomes.orgId),
+		eq(items.id, outcomes.workItemId),
+	);
+	const reviewStep = sql`coalesce(${db
+		.select({
+			step: sql`${jsonRead(db, items.metadata, ["reviewStep"])}`.as(
+				"item_review_step",
+			),
+		})
+		.from(items)
+		.where(itemKey)}, '')`;
+	const where = and(
+		eq(outcomes.orgId, params.orgId),
+		gte(outcomes.finishedAt, params.since),
+		lte(outcomes.finishedAt, params.until),
+		notInArray(outcomes.outcome, ["cancelled", "expired"]),
+		or(
+			notInArray(outcomes.outcome, ["failed", "rejected"]),
+			notExists(infrastructureFailure),
+		),
+		params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
+		params.features
+			? taskFeatureMatch(db, outcomes, params.features)
+			: undefined,
+		checks === "only" ? sql`${reviewStep} = 'check'` : undefined,
+		checks === "exclude" ? sql`${reviewStep} <> 'check'` : undefined,
+		viewerUserId
+			? sql`${db
+					.select({ one: sql`1`.as("viewer_item") })
+					.from(items)
+					.where(and(itemKey, personalWorkFeedPredicate(db, viewerUserId)))
+					.limit(1)} is not null`
+			: undefined,
+	);
 	const query = db
 		.select({
+			workKind: outcomes.workKind,
 			tool: outcomes.tool,
 			model: outcomes.model,
 			effort: outcomes.effort,
 			provider: sql<string | null>`${provider}`.as("g_provider_key"),
+			evidence: evidence.as("g_evidence"),
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
-			verifiedSuccesses:
-				sql<number>`sum(case when ${evidence} = 'verified' then 1 else 0 end)`
-					.mapWith(Number)
-					.as("g_verified_successes"),
-			selfReportedSuccesses:
-				sql<number>`sum(case when ${evidence} = 'self_reported' then 1 else 0 end)`
-					.mapWith(Number)
-					.as("g_self_reported_successes"),
 			weightedAttempts: sql<number>`sum(${weight})`
 				.mapWith(Number)
 				.as("g_weighted_attempts"),
-			weightedSuccesses: sql<number>`sum(${successCredit} * ${weight})`
-				.mapWith(Number)
-				.as("g_weighted_successes"),
 			costMicros: sql<number>`coalesce(sum(${cost}), 0)`
 				.mapWith(Number)
 				.as("g_cost_micros"),
@@ -309,56 +344,94 @@ export async function summarizeRoutingOutcomes(
 				.as("g_tokens_out"),
 		})
 		.from(outcomes)
-		.where(
-			and(
-				eq(outcomes.orgId, params.orgId),
-				gte(outcomes.finishedAt, params.since),
-				lte(outcomes.finishedAt, params.until),
-				notInArray(outcomes.outcome, ["cancelled", "expired"]),
-				or(
-					notInArray(outcomes.outcome, ["failed", "rejected"]),
-					notExists(infrastructureFailure),
-				),
-				params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
-				params.features
-					? taskFeatureMatch(db, outcomes, params.features)
-					: undefined,
-				params.checks
-					? (params.checks === "only" ? exists : notExists)(
-							db
-								.select({ id: items.id })
-								.from(items)
-								.where(
-									and(
-										eq(items.orgId, outcomes.orgId),
-										eq(items.id, outcomes.workItemId),
-										eq(jsonRead(db, items.metadata, ["reviewStep"]), "check"),
-									),
-								),
-						)
-					: undefined,
-				viewerUserId
-					? exists(
-							db
-								.select({ id: items.id })
-								.from(items)
-								.where(
-									and(
-										eq(items.orgId, outcomes.orgId),
-										eq(items.id, outcomes.workItemId),
-										personalWorkFeedPredicate(db, viewerUserId),
-									),
-								),
-						)
-					: undefined,
-			),
-		)
-		.groupBy(...group)
-		.orderBy(desc(sql`count(*)`), ...group)
-		.limit(200);
+		.where(where)
+		.groupBy(
+			outcomes.workKind,
+			outcomes.tool,
+			outcomes.model,
+			outcomes.effort,
+			provider,
+			// The output name: a repeated expression gets new bound parameters,
+			// and Postgres would not match it to the selected one.
+			sql`${sql.identifier("g_evidence")}`,
+		);
 	const rows = await withinStatementBudget(db, query, params.budgetMs);
-	return rows.map((row) => ({
-		...row,
-		successes: row.verifiedSuccesses + row.selfReportedSuccesses,
-	}));
+	const routes = new Map<
+		string,
+		{
+			workKind: string;
+			tool: string | null;
+			model: string | null;
+			effort: string | null;
+			provider: string | null;
+			attempts: number;
+			verifiedSuccesses: number;
+			selfReportedSuccesses: number;
+			weightedAttempts: number;
+			weightedSuccesses: number;
+			costMicros: number;
+			pricedAttempts: number;
+			tokensIn: number;
+			tokensOut: number;
+		}
+	>();
+	for (const row of rows) {
+		const key = JSON.stringify([
+			row.workKind,
+			row.tool,
+			row.model,
+			row.effort,
+			row.provider,
+		]);
+		const route = routes.get(key) ?? {
+			workKind: row.workKind,
+			tool: row.tool,
+			model: row.model,
+			effort: row.effort,
+			provider: row.provider,
+			attempts: 0,
+			verifiedSuccesses: 0,
+			selfReportedSuccesses: 0,
+			weightedAttempts: 0,
+			weightedSuccesses: 0,
+			costMicros: 0,
+			pricedAttempts: 0,
+			tokensIn: 0,
+			tokensOut: 0,
+		};
+		route.attempts += row.attempts;
+		if (row.evidence === "verified") route.verifiedSuccesses += row.attempts;
+		if (row.evidence === "self_reported")
+			route.selfReportedSuccesses += row.attempts;
+		route.weightedAttempts += row.weightedAttempts;
+		route.weightedSuccesses +=
+			(SUCCESS_CREDIT[row.evidence] ?? 0) * row.weightedAttempts;
+		route.costMicros += row.costMicros;
+		route.pricedAttempts += row.pricedAttempts;
+		route.tokensIn += row.tokensIn;
+		route.tokensOut += row.tokensOut;
+		routes.set(key, route);
+	}
+	return [...routes.values()]
+		.sort(
+			(a, b) =>
+				b.attempts - a.attempts ||
+				compareNullable(a.workKind, b.workKind) ||
+				compareNullable(a.tool, b.tool) ||
+				compareNullable(a.model, b.model) ||
+				compareNullable(a.effort, b.effort) ||
+				compareNullable(a.provider, b.provider),
+		)
+		.slice(0, 200)
+		.map(({ workKind: _workKind, ...route }) => ({
+			...route,
+			successes: route.verifiedSuccesses + route.selfReportedSuccesses,
+		}));
+}
+
+function compareNullable(a: string | null, b: string | null) {
+	if (a === b) return 0;
+	if (a === null) return 1;
+	if (b === null) return -1;
+	return a < b ? -1 : 1;
 }

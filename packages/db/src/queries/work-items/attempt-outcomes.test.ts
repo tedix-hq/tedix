@@ -799,7 +799,7 @@ describe("attempt outcome records", () => {
 
 	it("credits a landing below a verified success until a Check confirms or fails it", async () => {
 		const { sqlite, db } = fixture();
-		for (const id of ["confirmed", "refuted", "pending"]) {
+		for (const id of ["confirmed", "refuted", "sent-back", "pending"]) {
 			seed(sqlite, id);
 			await run(db, id);
 		}
@@ -816,7 +816,7 @@ describe("attempt outcome records", () => {
 			row.selfReportedSuccesses,
 		];
 		const before = await summary();
-		expect(counts(before)).toEqual([3, 3, 0, 3]);
+		expect(counts(before)).toEqual([4, 4, 0, 4]);
 		expect(before.weightedSuccesses).toBeCloseTo(before.weightedAttempts / 2);
 		const event = sqlite.prepare(
 			"INSERT INTO work_events (id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES (?,'org',?,?,'system','check',?,'2026-10-01T14:00:00.000Z')",
@@ -824,10 +824,16 @@ describe("attempt outcome records", () => {
 		const check = '{"verification":{"method":"check"}}';
 		event.run("passed", "confirmed", "work.completed", check);
 		event.run("failed", "refuted", "work.review_failed", "{}");
+		// A send-back refutes only its own Attempt's landing.
+		sqlite.exec(
+			"INSERT INTO work_events (id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,payload,occurred_at) SELECT 'returned','org','sent-back',attempt_id,'work.hand_in_sent_back','user','approver','{}','2026-10-01T14:00:00.000Z' FROM work_attempt_outcomes WHERE work_item_id = 'sent-back'",
+		);
 		const after = await summary();
-		expect(counts(after)).toEqual([3, 2, 1, 1]);
-		// One full and one half success out of three equally weighted results.
-		expect(after.weightedSuccesses).toBeCloseTo(after.weightedAttempts / 2);
+		expect(counts(after)).toEqual([4, 2, 1, 1]);
+		// One full and one half success out of four equally weighted results.
+		expect(after.weightedSuccesses).toBeCloseTo(
+			(after.weightedAttempts * 1.5) / 4,
+		);
 	});
 
 	it("matches routing results on the task features Clef recorded, and only those", async () => {

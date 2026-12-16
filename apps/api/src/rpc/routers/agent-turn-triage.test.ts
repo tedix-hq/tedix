@@ -1190,3 +1190,36 @@ it("records the task features on the routing decision and falls back when no res
 		featureEvidence: "all-outcomes",
 	});
 });
+
+it("chooses without outcomes when Postgres cancels the summary at its budget", async () => {
+	// Production: Postgres cancelled the summary (57014) before the deadline
+	// cut, and the rejection failed chooseTool with a 500.
+	const { context } = routingSetup();
+	const cancelled = Object.assign(
+		new Error("canceling statement due to statement timeout"),
+		{ name: "PostgresError", code: "57014" },
+	);
+	vi.mocked(summarizeRoutingOutcomes)
+		.mockClear()
+		.mockRejectedValueOnce(cancelled)
+		.mockRejectedValueOnce(cancelled);
+	vi.mocked(extractWorkTaskFeatures).mockResolvedValueOnce({
+		difficulty: "hard",
+		area: "api",
+		size: "large",
+	});
+	const result = await client(context).chooseTool({
+		title: "Add an example route",
+		workKind: "coding",
+		tools: [
+			threadTool([
+				{ model: "codex/example", options: { reasoningEffort: "low" } },
+			]),
+		],
+	});
+	expect(vi.mocked(summarizeRoutingOutcomes)).toHaveBeenCalledTimes(2);
+	expect(result).toMatchObject({
+		status: "ok",
+		selectedModel: "codex/example",
+	});
+});
