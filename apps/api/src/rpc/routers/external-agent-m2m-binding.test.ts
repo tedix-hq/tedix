@@ -13,10 +13,8 @@ import { validateToken } from "@tedix/auth/jwt";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
 import { verifyExternalAgentWorkloadGrant } from "@tedix/auth/workload-identity";
 import { createDbClient } from "@tedix/db/client";
-import {
-	listPendingExternalAgentProviderCleanup,
-	listReapableExternalAgentMcpCredentials,
-} from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import { listPendingExternalAgentProviderCleanup } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import { listReapableExternalAgentMcpCredentials } from "@tedix/db/queries/external-agent-identity/mcp-credential-reaping";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
 import { principalIdentities } from "@tedix/db/schema/principal-identities";

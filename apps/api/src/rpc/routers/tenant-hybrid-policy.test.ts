@@ -93,6 +93,12 @@ vi.mock(
 	async (load) => ({
 		...(await load<object>()),
 		resolveAuthorizedExternalAgentMcpSession: mocks.activeMachine,
+	}),
+);
+vi.mock(
+	"@tedix/db/queries/external-agent-identity/mcp-credential-reads",
+	async (load) => ({
+		...(await load<object>()),
 		listMachinePolicyInventoryCandidates: mocks.machineInventory,
 	}),
 );

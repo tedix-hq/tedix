@@ -117,7 +117,8 @@ export async function runExternalAgentMcpClientReaperTick(
 		listReapableExternalAgentMcpCredentials,
 		markExternalAgentMcpCredentialCleanupAttempted,
 		markExternalAgentMcpCredentialsReaped,
-	} = await import("@tedix/db/queries/external-agent-identity/mcp-credentials");
+	} =
+		await import("@tedix/db/queries/external-agent-identity/mcp-credential-reaping");
 
 	const db = coreDb(env);
 	const aihEnv = requireAihEnv(env);

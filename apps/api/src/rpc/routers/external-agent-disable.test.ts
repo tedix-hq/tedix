@@ -20,10 +20,12 @@ import {
 import {
 	acquireExternalAgentMcpIssuanceLease,
 	recordExternalAgentMcpCredentialUnderLease,
-	resolveAuthorizedExternalAgentMcpSession,
+} from "@tedix/db/queries/external-agent-identity/mcp-credential-leases";
+import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import {
 	listReapableExternalAgentMcpCredentials,
 	markExternalAgentMcpCredentialsReaped,
-} from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+} from "@tedix/db/queries/external-agent-identity/mcp-credential-reaping";
 import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({ remove: vi.fn() }));
 vi.mock("@tedix/auth/aih-client", async (load) => ({

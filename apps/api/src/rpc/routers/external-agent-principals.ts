@@ -13,8 +13,8 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import {
 	listPendingExternalAgentProviderCleanup,
 	finishExternalAgentProviderCleanup,
-	markExternalAgentMcpCredentialsReaped,
 } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import { markExternalAgentMcpCredentialsReaped } from "@tedix/db/queries/external-agent-identity/mcp-credential-reaping";
 import {
 	createExternalAgentPrincipal,
 	disableExternalAgentPrincipal,

@@ -21,12 +21,14 @@ import {
 } from "./external-agent-identity/knowledge-lifecycle";
 import {
 	acquireExternalAgentMcpIssuanceLease,
-	listActiveExternalAgentMcpCredentials,
-	markExternalAgentMcpCredentialCleanupAttempted,
 	refreshExternalAgentMcpCredentialUnderLease,
-	recordExternalAgentMcpCredential,
 	recordExternalAgentMcpCredentialUnderLease,
 	releaseExternalAgentMcpIssuanceLease,
+} from "./external-agent-identity/mcp-credential-leases";
+import { listActiveExternalAgentMcpCredentials } from "./external-agent-identity/mcp-credential-reads";
+import { markExternalAgentMcpCredentialCleanupAttempted } from "./external-agent-identity/mcp-credential-reaping";
+import {
+	recordExternalAgentMcpCredential,
 	resolveAuthorizedExternalAgentMcpSession,
 	revokeExternalAgentMcpCredential,
 } from "./external-agent-identity/mcp-credentials";

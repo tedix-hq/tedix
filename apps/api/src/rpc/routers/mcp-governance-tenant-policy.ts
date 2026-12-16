@@ -3,10 +3,8 @@ import {
 	listTenantToolPolicies as listTenantToolPoliciesQuery,
 	listDeletedTenantPolicyFences as listDeletedTenantPolicyFencesQuery,
 } from "@tedix/db/queries/tenant-tool-policy";
-import {
-	resolveAuthorizedExternalAgentMcpSession,
-	listMachinePolicyInventoryCandidates,
-} from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import { listMachinePolicyInventoryCandidates } from "@tedix/db/queries/external-agent-identity/mcp-credential-reads";
 import { requireOrgId } from "../org-scope";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { createError, ErrorCodes } from "../orpc";

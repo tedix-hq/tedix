@@ -4,13 +4,13 @@ import { createDbClient } from "../../client";
 import { externalAgentBindingCleanup } from "../../schema/external-agent-identity";
 import { createD1Facade } from "../../test/d1-facade";
 import { tableDdl } from "../../test/schema-ddl";
+import { listActiveExternalAgentMcpCredentialsForSession } from "./mcp-credential-reads";
 import {
-	listActiveExternalAgentMcpCredentialsForSession,
 	listHeldExternalAgentSessionClients,
 	listReapableExternalAgentMcpCredentials,
 	markExternalAgentMcpCredentialCleanupAttempted,
 	markExternalAgentMcpCredentialsReaped,
-} from "./mcp-credentials";
+} from "./mcp-credential-reaping";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

@@ -38,14 +38,16 @@ import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import {
 	acquireExternalAgentMcpIssuanceLease,
-	markExternalAgentMcpCredentialsReaped,
-	recordExternalAgentMcpCredential,
-	listActiveExternalAgentMcpCredentials,
 	refreshExternalAgentMcpCredentialUnderLease,
 	recordExternalAgentMcpCredentialUnderLease,
 	releaseExternalAgentMcpIssuanceLease,
+} from "@tedix/db/queries/external-agent-identity/mcp-credential-leases";
+import { markExternalAgentMcpCredentialsReaped } from "@tedix/db/queries/external-agent-identity/mcp-credential-reaping";
+import {
+	recordExternalAgentMcpCredential,
 	revokeExternalAgentMcpCredential,
 } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import { listActiveExternalAgentMcpCredentials } from "@tedix/db/queries/external-agent-identity/mcp-credential-reads";
 import {
 	consumeExternalAgentExchangeBudget,
 	resolveActiveExternalAgentSession,

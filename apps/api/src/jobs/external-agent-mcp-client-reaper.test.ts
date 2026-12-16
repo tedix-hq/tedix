@@ -23,12 +23,15 @@ vi.mock("@tedix/auth/aih-client", () => ({
 	searchDescopeMcpServerClients: searchClients,
 	loadAllDescopeMcpServers: loadServers,
 }));
-vi.mock("@tedix/db/queries/external-agent-identity/mcp-credentials", () => ({
-	listHeldExternalAgentSessionClients: listHeld,
-	listReapableExternalAgentMcpCredentials: listReapable,
-	markExternalAgentMcpCredentialsReaped: markReaped,
-	markExternalAgentMcpCredentialCleanupAttempted: markAttempted,
-}));
+vi.mock(
+	"@tedix/db/queries/external-agent-identity/mcp-credential-reaping",
+	() => ({
+		listHeldExternalAgentSessionClients: listHeld,
+		listReapableExternalAgentMcpCredentials: listReapable,
+		markExternalAgentMcpCredentialsReaped: markReaped,
+		markExternalAgentMcpCredentialCleanupAttempted: markAttempted,
+	}),
+);
 
 const env = {
 	DESCOPE_PROJECT_ID: "p",

@@ -48,13 +48,15 @@ import {
 import { resolveOwnerHostSession } from "./external-agent-identity/owner-host-sessions";
 import { recordVerifiedExternalAgentMcpExecution } from "./external-agent-identity/mcp-executions";
 import { resolveCanonicalWorkParties } from "./external-agent-identity/canonical-party";
+import { acquireExternalAgentMcpIssuanceLease } from "./external-agent-identity/mcp-credential-leases";
 import {
-	acquireExternalAgentMcpIssuanceLease,
 	recordExternalAgentMcpCredential,
 	listPendingExternalAgentProviderCleanup,
+} from "./external-agent-identity/mcp-credentials";
+import {
 	listReapableExternalAgentMcpCredentials,
 	markExternalAgentMcpCredentialsReaped,
-} from "./external-agent-identity/mcp-credentials";
+} from "./external-agent-identity/mcp-credential-reaping";
 import { recordExternalAgentReviewEvidence } from "./external-agent-identity/review-evidence";
 import { getExternalAgentContextualReputation } from "./external-agent-identity/contextual-reputation";
 import {

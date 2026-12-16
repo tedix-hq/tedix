@@ -7,10 +7,8 @@ import {
 	endExternalAgentSession,
 	recordExternalAgentKnowledgeDisposition,
 } from "@tedix/db/queries/external-agent-identity/knowledge-lifecycle";
-import {
-	listActiveExternalAgentMcpCredentialsForSession,
-	revokeExternalAgentMcpCredential,
-} from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import { listActiveExternalAgentMcpCredentialsForSession } from "@tedix/db/queries/external-agent-identity/mcp-credential-reads";
+import { revokeExternalAgentMcpCredential } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import {
 	getOwnerUserExternalAgentPrincipal,
 	OWNER_USER_BINDING_TYPE,
