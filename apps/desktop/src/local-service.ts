@@ -261,7 +261,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	child.stdout.pipe(log, { end: false });
 	child.stderr.pipe(log, { end: false });
 	child.once("close", () => {
-		log.end();
+		if (!log.writableEnded) log.end();
 		processOwner = undefined;
 		ready = false;
 		activeInference = undefined;
@@ -303,8 +303,17 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 			clearTimeout(timeout);
 			child.stdout.off("data", read);
 			child.stderr.off("data", keepOutput);
-			if (error) reject(error);
-			else resolve();
+			if (error) {
+				reject(error);
+				return;
+			}
+			child.stdout.unpipe(log);
+			child.stderr.unpipe(log);
+			log.end();
+			// Keep draining the pipes so runtime output cannot block the child.
+			child.stdout.resume();
+			child.stderr.resume();
+			resolve();
 		}
 		let output = "";
 		function keepOutput(chunk: Buffer) {
