@@ -2,7 +2,6 @@ import type {
 	ListWorkAttemptStepsResult,
 	WorkAttemptMessage,
 	WorkAttemptStep,
-	WorkAttemptStepKind,
 } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { memo, useEffect, useRef, useState } from "react";
@@ -26,6 +25,7 @@ import {
 } from "@/lib/query-options/work";
 import { pollingBackoff } from "@/lib/polling-backoff";
 import { absoluteTime, relativeTime, formatDateTime } from "@/lib/time";
+import { STEP_LABEL } from "@/lib/work-step-label";
 
 /**
  * What the task page's Run section and the chat's run card share: how a run
@@ -36,19 +36,6 @@ import { absoluteTime, relativeTime, formatDateTime } from "@/lib/time";
 const RUN_REFRESH_MS = 3_000;
 
 const NO_OWN_MESSAGES: ReadonlySet<string> = new Set();
-
-const STEP_LABEL: Record<WorkAttemptStepKind, string> = {
-	started: "Started",
-	message: "Message",
-	command: "Command",
-	tool: "Tool",
-	file_change: "File change",
-	error: "Error",
-	follow_up: "Follow-up",
-	question: "Question",
-	stopped: "Stopped",
-	finished: "Finished",
-};
 
 /** The fields of the newest Attempt the status line reads. */
 export type WorkRunAttempt = {

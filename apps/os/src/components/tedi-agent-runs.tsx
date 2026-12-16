@@ -5,6 +5,7 @@ import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { osQuery } from "@/lib/os-query-options";
+import { STEP_LABEL } from "@/lib/work-step-label";
 
 const STATE_LABEL: Record<AgentRun["state"], string> = {
 	waiting_for_runner: "Waiting for a computer",
@@ -72,7 +73,7 @@ export function TediAgentRuns({ tediId }: { tediId: string }) {
 								</div>
 								<Text role="label" tone="secondary" className="break-words">
 									{run.lastStep
-										? `Newest step (${run.lastStep.kind}): ${run.lastStep.text}`
+										? `Newest step (${STEP_LABEL[run.lastStep.kind]}): ${run.lastStep.text}`
 										: "No steps yet"}
 									{run.pendingFollowUps
 										? ` · ${run.pendingFollowUps} follow-up${run.pendingFollowUps === 1 ? "" : "s"} not applied`
