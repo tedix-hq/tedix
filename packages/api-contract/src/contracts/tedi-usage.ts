@@ -13,6 +13,7 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
+import { QueryBooleanSchema } from "../schemas/common";
 import { TediIdParamSchema } from "../schemas/tedi";
 
 const TokenTotalsSchema = z.object({
@@ -252,7 +253,7 @@ export const tediUsageContract = oc
 			.input(
 				TediIdParamSchema.extend({
 					period: z.enum(["live", "24h", "7d", "30d"]).default("7d"),
-					includeRecommendations: z.boolean().default(true),
+					includeRecommendations: QueryBooleanSchema.default(true),
 				}),
 			)
 			.output(TediUsageOutputSchema),

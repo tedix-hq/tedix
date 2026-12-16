@@ -14,6 +14,7 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
+import { QueryBooleanSchema } from "../schemas/common";
 
 const OrgUsagePeriodSchema = z.enum(["24h", "7d", "30d"]);
 const OrgUsageWindowSchema = z
@@ -492,8 +493,8 @@ export const orgUsageContract = oc
 					tediId: z.string().optional(),
 					source: z.string().optional(),
 					model: z.string().optional(),
-					includeUnattributed: z.boolean().default(true),
-					sessionLimit: z.number().int().min(1).max(500).default(50),
+					includeUnattributed: QueryBooleanSchema.default(true),
+					sessionLimit: z.coerce.number().int().min(1).max(500).default(50),
 				}),
 			)
 			.output(CostDrilldownOutputSchema),
@@ -519,8 +520,8 @@ export const orgUsageContract = oc
 					tediId: z.string().optional(),
 					source: z.string().optional(),
 					model: z.string().optional(),
-					includeUnattributed: z.boolean().default(true),
-					limit: z.number().int().min(1).max(1000).default(200),
+					includeUnattributed: QueryBooleanSchema.default(true),
+					limit: z.coerce.number().int().min(1).max(1000).default(200),
 				}),
 			)
 			.output(BillingLedgerOutputSchema),
