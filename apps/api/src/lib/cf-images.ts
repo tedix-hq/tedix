@@ -12,7 +12,13 @@
  * delivery hash that appears in every imagedelivery.net URL.
  */
 
+import { createUnavailableError } from "../rpc/orpc";
+
 const IMAGES_API_BASE = "https://api.cloudflare.com/client/v4";
+
+/** Metadata calls; uploads and imports move more data and get longer. */
+const API_TIMEOUT_MS = 15_000;
+const TRANSFER_TIMEOUT_MS = 30_000;
 
 interface CfImagesEnv {
 	CF_ACCOUNT_ID: string;
@@ -31,6 +37,29 @@ interface CfApiResponse<T> {
 
 function authHeaders(env: CfImagesEnv): HeadersInit {
 	return { Authorization: `Bearer ${env.CF_IMAGES_TOKEN}` };
+}
+
+/**
+ * Run one Images API call under a deadline that covers the response body too.
+ * A stalled Images API surfaces as SERVICE_UNAVAILABLE instead of hanging the
+ * request until the Worker limit.
+ */
+async function withDeadline<T>(
+	action: string,
+	timeoutMs: number,
+	run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+	try {
+		return await run(AbortSignal.timeout(timeoutMs));
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "TimeoutError") {
+			throw createUnavailableError(
+				"cf_images_timeout",
+				`Cloudflare Images ${action} timed out`,
+			);
+		}
+		throw error;
+	}
 }
 
 async function readCfJson<T>(res: Response, action: string): Promise<T> {
@@ -65,11 +94,13 @@ export async function requestDirectUpload(
 		form.set("metadata", JSON.stringify(opts.metadata));
 	}
 
-	const res = await fetch(
-		`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v2/direct_upload`,
-		{ method: "POST", headers: authHeaders(env), body: form },
-	);
-	return readCfJson<{ id: string; uploadURL: string }>(res, "direct_upload");
+	return withDeadline("direct_upload", API_TIMEOUT_MS, async (signal) => {
+		const res = await fetch(
+			`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v2/direct_upload`,
+			{ method: "POST", headers: authHeaders(env), body: form, signal },
+		);
+		return readCfJson<{ id: string; uploadURL: string }>(res, "direct_upload");
+	});
 }
 
 /**
@@ -97,11 +128,13 @@ export async function uploadImageBytes(
 		form.set("metadata", JSON.stringify(opts.metadata));
 	}
 
-	const res = await fetch(
-		`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1`,
-		{ method: "POST", headers: authHeaders(env), body: form },
-	);
-	return readCfJson<{ id: string }>(res, "upload");
+	return withDeadline("upload", TRANSFER_TIMEOUT_MS, async (signal) => {
+		const res = await fetch(
+			`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1`,
+			{ method: "POST", headers: authHeaders(env), body: form, signal },
+		);
+		return readCfJson<{ id: string }>(res, "upload");
+	});
 }
 
 /**
@@ -121,11 +154,17 @@ export async function importImageFromUrl(
 		form.set("metadata", JSON.stringify(opts.metadata));
 	}
 
-	const res = await fetch(
-		`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1`,
-		{ method: "POST", headers: authHeaders(env), body: form },
+	return withDeadline(
+		"import from url",
+		TRANSFER_TIMEOUT_MS,
+		async (signal) => {
+			const res = await fetch(
+				`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1`,
+				{ method: "POST", headers: authHeaders(env), body: form, signal },
+			);
+			return readCfJson<{ id: string }>(res, "import from url");
+		},
 	);
-	return readCfJson<{ id: string }>(res, "import from url");
 }
 
 /** Fetch image details — used to confirm a Direct Creator Upload actually landed. */
@@ -137,16 +176,18 @@ export async function getCfImage(
 	uploaded: string;
 	meta?: Record<string, string>;
 } | null> {
-	const res = await fetch(
-		`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1/${imageId}`,
-		{ method: "GET", headers: authHeaders(env) },
-	);
-	if (res.status === 404) return null;
-	return readCfJson<{
-		id: string;
-		uploaded: string;
-		meta?: Record<string, string>;
-	}>(res, "get image");
+	return withDeadline("get image", API_TIMEOUT_MS, async (signal) => {
+		const res = await fetch(
+			`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1/${imageId}`,
+			{ method: "GET", headers: authHeaders(env), signal },
+		);
+		if (res.status === 404) return null;
+		return readCfJson<{
+			id: string;
+			uploaded: string;
+			meta?: Record<string, string>;
+		}>(res, "get image");
+	});
 }
 
 /** Delete an image and purge all its variants from cache. Idempotent on 404. */
@@ -154,12 +195,14 @@ export async function deleteCfImage(
 	env: CfImagesEnv,
 	imageId: string,
 ): Promise<void> {
-	const res = await fetch(
-		`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1/${imageId}`,
-		{ method: "DELETE", headers: authHeaders(env) },
-	);
-	if (res.status === 404) return;
-	await readCfJson<unknown>(res, "delete image");
+	await withDeadline("delete image", API_TIMEOUT_MS, async (signal) => {
+		const res = await fetch(
+			`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1/${imageId}`,
+			{ method: "DELETE", headers: authHeaders(env), signal },
+		);
+		if (res.status === 404) return;
+		await readCfJson<unknown>(res, "delete image");
+	});
 }
 
 /** Build a public delivery URL: imagedelivery.net/<hash>/<id>/<variant>. */
