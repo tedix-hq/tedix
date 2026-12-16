@@ -1,6 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
+import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app-mcp-config";
 import { readMcpToolSignInRequired } from "../../../lib/mcp-tool-sign-in";
 import { withAuthorization } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";

@@ -12,7 +12,7 @@ import type {
 	AppCapabilities,
 	TenantMcpBinding,
 	Vertical,
-} from "@tedix/api-contract/schemas/app";
+} from "@tedix/api-contract/schemas/app-mcp-config";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ExtractionConfigExpanded as AppExtractionConfig } from "@tedix/api-contract/schemas/extraction-config";
 import type { WidgetConfig } from "@tedix/api-contract/schemas/widget";

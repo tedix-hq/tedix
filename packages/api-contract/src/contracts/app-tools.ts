@@ -10,7 +10,10 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import * as z from "zod";
-import { AppToolPendingReviewsSchema, AppToolSchema } from "../schemas/app";
+import {
+	AppToolPendingReviewsSchema,
+	AppToolSchema,
+} from "@tedix/api-contract/schemas/app-tools";
 import {
 	AppIdParamSchema,
 	JsonValueSchema,

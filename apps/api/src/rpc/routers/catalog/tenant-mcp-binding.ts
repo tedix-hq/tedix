@@ -1,6 +1,6 @@
 import { discoverMcpConnectionProvider } from "@tedix/auth/connection-discovery";
 import { assertPinnedIssuerMatches } from "@tedix/auth/oauth-iss";
-import type { TenantMcpBinding } from "@tedix/api-contract/schemas/app";
+import type { TenantMcpBinding } from "@tedix/api-contract/schemas/app-mcp-config";
 import { readAppMcpConfig } from "@tedix/db/queries/catalog/tool-source-policy";
 import {
 	getConnectionProviderIssuerPin,

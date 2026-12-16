@@ -13,10 +13,8 @@ import type {
 	RegisteredResource,
 	RegisteredTool,
 } from "@modelcontextprotocol/server";
-import type {
-	AppCapabilities,
-	AppMetadata,
-} from "@tedix/api-contract/schemas/app";
+import type { AppMetadata } from "@tedix/api-contract/schemas/app";
+import type { AppCapabilities } from "@tedix/api-contract/schemas/app-mcp-config";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	CatalogueTransportCallback,

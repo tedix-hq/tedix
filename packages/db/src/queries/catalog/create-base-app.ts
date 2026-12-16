@@ -3,7 +3,7 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
-import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
+import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app-mcp-config";
 import { and, eq, isNull } from "drizzle-orm";
 import { apps as schemaApps } from "../../schema/apps";
 import { coreTable } from "../../core-store/client";

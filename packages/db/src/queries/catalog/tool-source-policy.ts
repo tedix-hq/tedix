@@ -28,7 +28,7 @@ import type {
 } from "../../schema/catalog";
 import type { appTools } from "../../schema/index";
 import { toJsonRecord } from "../../utils/json";
-import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app";
+import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export type Database = DbClient;
@@ -44,7 +44,7 @@ export class CatalogProxyAppToolMutationError extends Error {
 
 interface AppMcpConfigLike {
 	tenantMcpEndpointRequired?: boolean;
-	tenantMcpBinding?: import("@tedix/api-contract/schemas/app").TenantMcpBinding;
+	tenantMcpBinding?: import("@tedix/api-contract/schemas/app-mcp-config").TenantMcpBinding;
 	autoSync?: boolean;
 	connectionProviderId?: string;
 	connectionScope?: ConnectionScope;

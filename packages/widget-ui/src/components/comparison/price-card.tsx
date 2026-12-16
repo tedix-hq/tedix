@@ -68,7 +68,7 @@ import {
 	getCurrencySymbol,
 } from "../../lib/price-utils";
 import { cn } from "../../lib/utils";
-import type { Vertical } from "@tedix/api-contract/schemas/app";
+import type { Vertical } from "@tedix/api-contract/schemas/app-mcp-config";
 import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/schemas/layout";
 import { Badge } from "../badge";
 import { Button } from "../button";

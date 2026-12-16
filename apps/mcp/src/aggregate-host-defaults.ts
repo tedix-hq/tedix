@@ -1,4 +1,4 @@
-import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app";
+import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import type { AggregateAppEntry } from "./aggregate-types";
 
 /**

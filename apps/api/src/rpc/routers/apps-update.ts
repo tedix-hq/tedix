@@ -1,7 +1,7 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { implement } from "@orpc/server";
 import { appsContract } from "@tedix/api-contract/contracts/apps";
-import { McpConfigSchema } from "@tedix/api-contract/schemas/app";
+import { McpConfigSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import { deleteMcpServerRegistration } from "../../lib/provider-facts-cache";
 import { syncDeclaredConnectionScopes } from "../../services/connection-scope-sync";
 import { isPlatformPrincipal } from "@tedix/auth/types";

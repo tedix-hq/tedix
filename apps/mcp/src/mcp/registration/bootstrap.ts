@@ -27,7 +27,7 @@ import {
 	connectionInfoOutputSchema,
 	getInfoOutputSchema,
 } from "./get-info-schema";
-import { BootstrapInfoSchema } from "@tedix/api-contract/schemas/app";
+import { BootstrapInfoSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import {
 	McpNativeBootstrapSchema,
 	McpNativeDescriptorSchema,

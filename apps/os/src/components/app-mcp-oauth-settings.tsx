@@ -14,7 +14,8 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm, useStore } from "@tanstack/react-form";
-import type { AppMetadata, AppTool } from "@tedix/api-contract/schemas/app";
+import type { AppMetadata } from "@tedix/api-contract/schemas/app";
+import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import {
 	getMcpAppAssignmentConfig,
 	type McpAppAssignmentConfig,

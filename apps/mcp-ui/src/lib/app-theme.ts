@@ -18,7 +18,7 @@ import {
 	type RouterContractClient,
 } from "@tedix/api-client/client";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
-import type { AppBranding } from "@tedix/api-contract/schemas/app";
+import type { AppBranding } from "@tedix/api-contract/schemas/app-content-config";
 import {
 	mapAppBrandingToProfile,
 	type WidgetThemePayload,

@@ -1,6 +1,6 @@
 import { providerWidgetAllowsTedi } from "@tedix/api-contract/schemas/embedded-widget-access";
 import { ORPCError } from "@orpc/server";
-import { McpConfigSchema } from "@tedix/api-contract/schemas/app";
+import { McpConfigSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import {
 	buildTedixMcpResourceUri,
 	reconcileTedixMcpOwnershipTags,

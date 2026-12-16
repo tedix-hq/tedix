@@ -38,7 +38,8 @@ Import from specific schema files (no barrel imports):
 
 ```typescript
 // CORRECT: Direct path imports
-import { AppSchema, VerticalSchema } from "@tedix/api-contract/schemas/app";
+import { AppSchema } from "@tedix/api-contract/schemas/app";
+import { VerticalSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import {
 	PaginationSchema,
 	AppIdParamSchema,

@@ -1,6 +1,6 @@
 import { isNonEmptySpec } from "@json-render/core";
 import { useEffect, useState } from "react";
-import { SidebarAppSchema } from "@tedix/api-contract/schemas/app";
+import { SidebarAppSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { TedixRenderer } from "../json-render/TedixRenderer";
 import { callHostTool, useWidgetToolInfo } from "../lib/widget-host-hooks";

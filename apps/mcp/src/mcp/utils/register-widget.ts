@@ -21,7 +21,7 @@ import type {
 	StandardSchemaWithJSON,
 	ToolAnnotations,
 } from "@modelcontextprotocol/server";
-import type { AppTool } from "@tedix/api-contract/schemas/app";
+import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import {
 	McpAppPermissionsSchema,
 	type McpAppPermissions,

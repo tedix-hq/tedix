@@ -15,7 +15,7 @@ import { checkSecretEgress } from "./handler-egress";
 import { buildRpcToolRequest } from "./handler-rpc-request";
 import { recordWorkflowReturnedReferences } from "./workflow-returned-references";
 import { readToolConfigExtension } from "./tool-config-extensions";
-import type { AppCapabilities } from "@tedix/api-contract/schemas/app";
+import type { AppCapabilities } from "@tedix/api-contract/schemas/app-mcp-config";
 import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
 import type { ProviderIdentityProbeProfile } from "./provider-identity-probe";
 import {

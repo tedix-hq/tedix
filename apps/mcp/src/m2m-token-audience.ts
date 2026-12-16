@@ -1,4 +1,4 @@
-import { M2mAudiencePolicySchema } from "@tedix/api-contract/schemas/app";
+import { M2mAudiencePolicySchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import { parseTedixMcpAudience } from "@tedix/auth/aih-audiences";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import { hasResourceAudience } from "@tedix/auth/resource-audience";

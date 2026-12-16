@@ -21,7 +21,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheck } from "@phosphor-icons/react";
-import type { AppTool } from "@tedix/api-contract/schemas/app";
+import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	parseToolPolicyMetadata,

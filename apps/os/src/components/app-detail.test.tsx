@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
-import type { AppTool } from "@tedix/api-contract/schemas/app";
+import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import { AppToolRow, WidgetPreviewFrame } from "./app-detail";
 
 it("labels tool badges in plain words with an explanation", () => {

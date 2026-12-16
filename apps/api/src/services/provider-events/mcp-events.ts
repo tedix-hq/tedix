@@ -12,7 +12,7 @@
  * wrapped as inert untrusted data, admitted against the subscription's hourly
  * wake budget, and only then queued for the normal skill dispatch outbox.
  */
-import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app";
+import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/app-mcp-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ProviderEventChannelRow } from "@tedix/db/schema/provider-events";
 import {

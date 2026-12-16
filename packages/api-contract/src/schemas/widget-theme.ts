@@ -11,7 +11,7 @@
  */
 
 import * as z from "zod";
-import type { AppBranding } from "./app";
+import type { AppBranding } from "@tedix/api-contract/schemas/app-content-config";
 import { JsonValueSchema } from "./common";
 
 // =============================================================================

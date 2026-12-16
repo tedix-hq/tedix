@@ -11,19 +11,21 @@ import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
 	ActivateAppConfigVersionInputSchema,
-	AppBrandingSchema,
-	AppByDomainSchema,
 	AppConfigVersionSchema,
 	AppListItemSchema,
 	AppSchema,
-	AppWithToolsSchema,
-	AppPolicyMountMetadataSchema,
 	CreateAppConfigVersionInputSchema,
 	CreateAppInputSchema,
-	McpConfigSchema,
 	PublishAppConfigVersionInputSchema,
 	UpdateAppInputSchema,
-} from "../schemas/app";
+} from "@tedix/api-contract/schemas/app";
+import { AppBrandingSchema } from "@tedix/api-contract/schemas/app-content-config";
+import { McpConfigSchema } from "@tedix/api-contract/schemas/app-mcp-config";
+import {
+	AppByDomainSchema,
+	AppWithToolsSchema,
+	AppPolicyMountMetadataSchema,
+} from "@tedix/api-contract/schemas/app-tools";
 import {
 	RelinkConnectionProviderInputSchema,
 	RelinkConnectionProviderOutputSchema,

@@ -11,10 +11,8 @@
  * @module @tedix/mcp/mcp/server-factory
  */
 import type { McpServer } from "@modelcontextprotocol/server";
-import type {
-	AppCapabilities,
-	AppMetadata,
-} from "@tedix/api-contract/schemas/app";
+import type { AppMetadata } from "@tedix/api-contract/schemas/app";
+import type { AppCapabilities } from "@tedix/api-contract/schemas/app-mcp-config";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { resolvedMcpServerInfo } from "../json-rpc-envelope";
 import { toolResponseTimeoutMs } from "../tool-response-timeout";

@@ -3,7 +3,7 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
-import type { TenantMcpBinding } from "@tedix/api-contract/schemas/app";
+import type { TenantMcpBinding } from "@tedix/api-contract/schemas/app-mcp-config";
 import { and, eq, isNull } from "drizzle-orm";
 import { apps as schemaApps } from "../../schema/index";
 import { coreTable } from "../../core-store/client";

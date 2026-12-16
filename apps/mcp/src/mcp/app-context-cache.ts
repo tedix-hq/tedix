@@ -4,10 +4,8 @@
  *
  * @module @tedix/mcp/mcp/app-context-cache
  */
-import type {
-	AppCapabilities,
-	AppMetadata,
-} from "@tedix/api-contract/schemas/app";
+import type { AppMetadata } from "@tedix/api-contract/schemas/app";
+import type { AppCapabilities } from "@tedix/api-contract/schemas/app-mcp-config";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
 import type {
 	AppTool,

@@ -2,7 +2,8 @@
  * MCP Worker — App resolution and caching
  */
 
-import type { AppMetadata, AppTool } from "@tedix/api-contract/schemas/app";
+import type { AppMetadata } from "@tedix/api-contract/schemas/app";
+import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import type { HostnameInfo } from "./hostname";
 import { getApiClient } from "./lib/api-client";
 import { setBoundedCacheEntry } from "./lib/bounded-cache";

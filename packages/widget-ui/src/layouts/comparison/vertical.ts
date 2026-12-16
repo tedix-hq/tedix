@@ -1,5 +1,5 @@
 import type { PriceCardProps } from "../../components/comparison/price-card";
-import type { Vertical } from "@tedix/api-contract/schemas/app";
+import type { Vertical } from "@tedix/api-contract/schemas/app-mcp-config";
 
 export type ComparisonVertical =
 	| "ecommerce"

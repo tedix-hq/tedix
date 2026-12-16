@@ -1,4 +1,4 @@
-import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app";
+import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import { type ApiClient, getApiClient } from "./lib/api-client";
 import type { InternalResolveResult } from "./aggregate-types";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";

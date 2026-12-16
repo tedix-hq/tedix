@@ -17,7 +17,7 @@ import {
 	McpUiToolMetaSchema,
 } from "@modelcontextprotocol/ext-apps";
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
-import type { AppTool } from "@tedix/api-contract/schemas/app";
+import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
 	MCP_TASKS_EXTENSION,
