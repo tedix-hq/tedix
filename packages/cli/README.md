@@ -505,7 +505,8 @@ headers are refused.
 The CLI keeps seven days of local HTTP request counts in
 `~/.tedix/mcp-traffic/YYYY-MM-DD.ndjson` (or under `TEDIX_CONFIG_DIR`).
 Each row records the UTC time, HTTP method and component: `supervisor`,
-`dispatcher`, `runner-heartbeat`, `runner-steps`, `hook:<name>`, or `cli` for other calls.
+`dispatcher`, `runner-heartbeat`, `runner-steps`, `runner-report`, `machine-tools`,
+`lane`, `hook:<name>`, or `cli` for other calls.
 New rows also record `rpcMethod` and `target` from the MCP routing headers,
 when present. Group by these fields to find repeated catalog or Work calls;
 older rows without them still count toward the component's total.
