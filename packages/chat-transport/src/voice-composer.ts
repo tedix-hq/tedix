@@ -19,6 +19,8 @@ export type VoiceComposerErrorCode =
 	| "connection_timeout"
 	| "transcription_timeout"
 	| "empty_transcript"
+	| "recording_too_large"
+	| "credits_used_up"
 	| "service_unavailable";
 
 export type VoiceComposerEventName =
@@ -393,6 +395,37 @@ export function appendVoiceTranscript(
 const failure = (code: VoiceComposerErrorCode) =>
 	Object.assign(new Error(code), { voiceComposerErrorCode: code });
 
+const CREDIT_REFUSAL_CODES = new Set([
+	"entitlement_not_configured",
+	"entitlement_inactive",
+	"entitlement_period_inactive",
+	"billing_not_configured",
+	"subscription_inactive",
+	"billing_period_inactive",
+	"monthly_credit_limit_reached",
+	"tedi_monthly_credit_cap_reached",
+	"member_monthly_credit_cap_reached",
+	"work_budget_exhausted",
+	"provider_spend_limit_reached",
+	"tedix_credits_off",
+]);
+
+/** Maps a refused transcription reply (413, or 403 with a credit code) to an error that keeps its reason. */
+export function voiceTranscriptionHttpFailure(
+	status: number,
+	payload: unknown,
+): Error {
+	if (status === 413) return failure("recording_too_large");
+	const code = (payload as { code?: unknown } | null)?.code;
+	if (
+		status === 403 &&
+		typeof code === "string" &&
+		CREDIT_REFUSAL_CODES.has(code)
+	)
+		return failure("credits_used_up");
+	return new Error("Voice transcription failed");
+}
+
 export function voiceComposerErrorCode(value: unknown): VoiceComposerErrorCode {
 	const explicit = (value as { voiceComposerErrorCode?: unknown } | null)
 		?.voiceComposerErrorCode;
@@ -443,5 +476,9 @@ export function voiceComposerErrorMessage(
 		return "Transcription took too long. Try again.";
 	if (code === "empty_transcript")
 		return "No speech was detected. Try speaking again.";
+	if (code === "recording_too_large")
+		return "That recording is too large to transcribe. Record a shorter message and try again.";
+	if (code === "credits_used_up")
+		return "Your Tedix credits are used up, so voice input can't transcribe right now. An organization owner can add credits in Billing.";
 	return "Voice input is temporarily unavailable. Try again.";
 }

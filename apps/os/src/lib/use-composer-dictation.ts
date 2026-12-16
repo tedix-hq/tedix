@@ -4,6 +4,7 @@ import {
 	type VoiceComposerEvent,
 	type VoiceRecording,
 	type VoiceComposerSnapshot,
+	voiceTranscriptionHttpFailure,
 	VOICE_WAVE_BAR_COUNT,
 } from "@tedix/chat-transport/voice-composer";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -48,7 +49,10 @@ async function transcribeVoiceRecording(
 			body,
 		},
 	);
-	if (!response.ok) throw new Error("Voice transcription failed");
+	if (!response.ok) {
+		const refusal = await response.json().catch(() => null);
+		throw voiceTranscriptionHttpFailure(response.status, refusal);
+	}
 	const payload = (await response.json()) as { text?: unknown };
 	if (typeof payload.text !== "string" || !payload.text.trim())
 		throw new Error("No speech was detected");
