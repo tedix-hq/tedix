@@ -14,11 +14,15 @@ const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	status: vi.fn(),
 	activate: vi.fn(),
+	grants: vi.fn(async () => [] as unknown[]),
+	revoke: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		calendarCoordinator: {
-			...mocks,
+			list: () => mocks.list(),
+			status: (input: unknown) => mocks.status(input),
+			activate: (input: unknown) => mocks.activate(input),
 			supportedAccounts: async () => [],
 		},
 		osWorkspaces: { resources: { list: async () => ({ items: [] }) } },
@@ -27,7 +31,10 @@ vi.mock("@/lib/api", () => ({
 			listByOrg: async () => ({ entries: [] }),
 			get: async () => ({ entry: null }),
 		},
-		personalResourceDelegations: { list: async () => [] },
+		personalResourceDelegations: {
+			list: () => mocks.grants(),
+			revoke: (input: unknown) => mocks.revoke(input),
+		},
 	},
 }));
 
@@ -160,3 +167,52 @@ it.each(["not_installed", "needs_attention"])(
 		}
 	},
 );
+
+it("shows a readable grant expiry and revokes only after confirmation", async () => {
+	const expiresAt = "2026-12-24T09:30:00.000Z";
+	mocks.list.mockReset().mockResolvedValue([]);
+	mocks.grants
+		.mockReset()
+		.mockResolvedValue([
+			{ id: "grant", workspaceId: WORKSPACE, resourceId: RESOURCE, expiresAt },
+		]);
+	mocks.revoke.mockReset().mockResolvedValue({});
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	document.body.appendChild(host);
+	const root = createRoot(host);
+	const button = (label: string) =>
+		Array.from(document.querySelectorAll("button")).find(
+			(candidate) => candidate.textContent === label,
+		);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceCalendarCoordinator workspaceId={WORKSPACE} />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => expect(button("Revoke access")).toBeDefined());
+		expect(host.textContent).not.toContain(expiresAt);
+		expect(
+			host.querySelector(`time[datetime="${expiresAt}"]`)?.textContent,
+		).toMatch(/2026/);
+		await act(async () => button("Revoke access")!.click());
+		await vi.waitFor(() =>
+			expect(
+				document.querySelector('[role="alertdialog"]')?.textContent,
+			).toContain("Revoke access to Calendar access?"),
+		);
+		expect(mocks.revoke).not.toHaveBeenCalled();
+		const confirm = document.querySelector<HTMLButtonElement>(
+			'[role="alertdialog"] button:last-of-type',
+		)!;
+		await act(async () => confirm.click());
+		expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith({ id: "grant" });
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});

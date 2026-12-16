@@ -21,6 +21,8 @@ import {
 	CardTitle,
 } from "@/components/kumo/card";
 import { Checkbox } from "@/components/kumo/checkbox";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { absoluteTime } from "@/lib/time";
 import { DateTimePicker } from "@/components/kumo/date-picker";
 import { Input } from "@/components/kumo/input";
 import {
@@ -69,6 +71,11 @@ export function WorkspaceCalendarCoordinator({
 	const [dirty, setDirty] = useState(false);
 	const [plan, setPlan] = useState<Plan | null>(null);
 	const [undoReviewed, setUndoReviewed] = useState(false);
+	const [revoking, setRevoking] = useState<{
+		id: string;
+		name: string;
+	} | null>(null);
+	const [revokeOpen, setRevokeOpen] = useState(false);
 	const [deliveryModes, setDeliveryModes] = useState<
 		Record<string, "push" | "poll">
 	>({});
@@ -442,26 +449,54 @@ export function WorkspaceCalendarCoordinator({
 						Personal access could not be checked. Activation is unavailable.
 					</Text>
 				)}
-				{relevantGrants.map((grant) => (
-					<div
-						key={grant.id}
-						className="flex flex-wrap items-center justify-between gap-2"
-					>
-						<Text as="p" tone="secondary">
-							{resources.find((resource) => resource.id === grant.resourceId)
-								?.name ?? "Calendar access"}{" "}
-							· expires {grant.expiresAt}
-						</Text>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={busy}
-							onClick={() => revoke.mutate(grant.id)}
+				{relevantGrants.map((grant) => {
+					const name =
+						resources.find((resource) => resource.id === grant.resourceId)
+							?.name ?? "Calendar access";
+					return (
+						<div
+							key={grant.id}
+							className="flex flex-wrap items-center justify-between gap-2"
 						>
-							Revoke access
-						</Button>
-					</div>
-				))}
+							<Text as="p" tone="secondary">
+								{name} · expires{" "}
+								<time dateTime={grant.expiresAt}>
+									{absoluteTime(grant.expiresAt)}
+								</time>
+							</Text>
+							<Button
+								type="button"
+								variant="outline"
+								disabled={busy}
+								onClick={() => {
+									revoke.reset();
+									setRevoking({ id: grant.id, name });
+									setRevokeOpen(true);
+								}}
+							>
+								Revoke access
+							</Button>
+						</div>
+					);
+				})}
+				<ConfirmDialog
+					open={revokeOpen}
+					onOpenChange={setRevokeOpen}
+					title={`Revoke access to ${revoking?.name ?? "this calendar"}?`}
+					description="Calendar coordination stops using this calendar until you grant access again."
+					confirmLabel="Revoke access"
+					pendingLabel="Revoking…"
+					retryLabel="Try again"
+					destructive
+					isPending={revoke.isPending}
+					error={revoke.error}
+					onConfirm={() => {
+						if (!revoking) return;
+						revoke.mutate(revoking.id, {
+							onSuccess: () => setRevokeOpen(false),
+						});
+					}}
+				/>
 				<Text as="p" role="label">
 					4. Preview and enable
 				</Text>
