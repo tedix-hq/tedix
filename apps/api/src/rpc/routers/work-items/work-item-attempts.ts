@@ -1,5 +1,8 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import {
+	logAttemptMetadataShape,
+	safeExceptionTopology,
+} from "../../../lib/safe-log-metadata";
 import {
 	canonicalSettlementMetadata,
 	createCommitResolver,
@@ -113,6 +116,7 @@ export async function resolveAttemptIdentity(
 
 export const startAttemptProcedure = factoryOs.startAttempt.handler(
 	async ({ input, context }) => {
+		logAttemptMetadataShape("startAttempt", input.metadata);
 		const beganAt = Date.now();
 		let phaseBeganAt = beganAt;
 		const phases: Record<string, number> = {};
@@ -558,6 +562,7 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 
 export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 	async ({ input, context }) => {
+		logAttemptMetadataShape("settleAttempt", input.metadata);
 		const workItem = await assertWorkItemAccess(context, input.id);
 		const { executor, external } = await resolveAttemptIdentity(
 			context,

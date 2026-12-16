@@ -53,6 +53,49 @@ export function safeExceptionTopology(error: unknown): ExceptionTopology {
 	return project(serializeException(error));
 }
 
+/**
+ * Counts only, never keys or values. Nodes, keys and depth are counted the
+ * way BoundedJsonObjectSchema counts them, so logged maxima size its limits.
+ */
+export function jsonShapeMetrics(value: Record<string, unknown>) {
+	let keys = 0,
+		nodes = 0,
+		maxDepth = 0;
+	const depths = new WeakMap<object, number>([[value, 0]]);
+	const json = JSON.stringify(value, function (key, child) {
+		const depth = (depths.get(this) ?? 0) + 1;
+		nodes++;
+		if (depth > maxDepth) maxDepth = depth;
+		if (key && !Array.isArray(this)) keys++;
+		if (child && typeof child === "object") depths.set(child, depth);
+		return child;
+	});
+	return {
+		topLevelKeys: Object.keys(value).length,
+		keys,
+		nodes,
+		maxDepth,
+		bytes: new TextEncoder().encode(json).byteLength,
+	};
+}
+
+/** Logs the shape of runner Attempt metadata to size its input budget. */
+export function logAttemptMetadataShape(
+	procedure: "startAttempt" | "settleAttempt" | "submitEvidence",
+	metadata: Record<string, unknown> | undefined,
+) {
+	if (!metadata) return;
+	try {
+		console.info({
+			event: "work_attempt_metadata_shape",
+			procedure,
+			...jsonShapeMetrics(metadata),
+		});
+	} catch {
+		// Measurement must never fail the request.
+	}
+}
+
 const SAFE_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 export async function safeTextMetadata(value: string) {

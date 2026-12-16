@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as z from "zod";
 import {
+	jsonShapeMetrics,
 	safeErrorClassification,
 	safeErrorMetadata,
 	safeExceptionTopology,
@@ -74,5 +75,22 @@ describe("safeErrorClassification", () => {
 		expect(
 			safeErrorClassification({ message: "malformed JSON secret" }),
 		).toEqual({});
+	});
+});
+
+describe("jsonShapeMetrics", () => {
+	it("counts shape without retaining keys or values", () => {
+		const shape = jsonShapeMetrics({
+			secretKey: "sk_live_value",
+			nested: { list: [1, { deep: true }] },
+		});
+		expect(shape).toEqual({
+			topLevelKeys: 2,
+			keys: 4,
+			nodes: 7,
+			maxDepth: 5,
+			bytes: 65,
+		});
+		expect(JSON.stringify(shape)).not.toMatch(/secretKey|sk_live|deep/);
 	});
 });

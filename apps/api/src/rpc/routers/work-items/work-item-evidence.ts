@@ -35,6 +35,7 @@ import {
 } from "@tedix/api-contract/schemas/work-agent-runs";
 import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
 import type { BaseContext } from "../../orpc";
+import { logAttemptMetadataShape } from "../../../lib/safe-log-metadata";
 
 export type WorkActor = {
 	type: "user" | "tedi" | "external_agent" | "team" | "system";
@@ -63,6 +64,7 @@ async function resolveActor(
 
 export const submitEvidenceProcedure = factoryOs.submitEvidence.handler(
 	async ({ input, context }) => {
+		logAttemptMetadataShape("submitEvidence", input.metadata);
 		const workItem = await assertWorkItemAccess(context, input.id);
 		const actor = await resolveActor(context, workItem.orgId);
 		const external =
