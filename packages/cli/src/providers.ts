@@ -29,7 +29,8 @@ test makes one short live call through an own-key or gateway provider, the same 
 Providers page, and prints the model it called and the result. Keys are never shown.
 Status is "spend limit reached" at or over the monthly limit, else the latest scheduled
 check, else the last recorded calls; the Providers page also reads runner reports.
-test needs an owner login and does not switch a provider on.`;
+Owners can test gateways and any own key; admins can test only own keys added on
+the Providers page. test does not switch a provider on.`;
 }
 
 export interface ProvidersCommandContext extends NativeToolContext {
