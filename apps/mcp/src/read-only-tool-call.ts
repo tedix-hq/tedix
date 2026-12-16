@@ -1,7 +1,6 @@
+import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
 import { isReadOnlyTediToolId } from "./mcp/aggregate-tedis";
 import type { ResolvedApp } from "./resolution";
-
-const MAX_BODY_CHARS = 1_000_000;
 
 /**
  * True only for a single JSON-RPC `tools/call` naming a tool known to be a
@@ -15,9 +14,7 @@ export async function isReadOnlyToolCall(
 	if (request.method !== "POST") return false;
 	let message: unknown;
 	try {
-		const text = await request.clone().text();
-		if (text.length > MAX_BODY_CHARS) return false;
-		message = JSON.parse(text);
+		message = await readBoundedJson(request);
 	} catch {
 		return false;
 	}
