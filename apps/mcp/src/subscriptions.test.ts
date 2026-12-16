@@ -200,3 +200,92 @@ describe("McpSubscriptionDurableObject — task publish isolation", () => {
 		}
 	});
 });
+
+describe("McpSubscriptionDurableObject — task polling", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	const taskResponse = (taskId: string, status: string) =>
+		Response.json({
+			jsonrpc: "2.0",
+			id: "x",
+			result: {
+				taskId,
+				status,
+				createdAt: "2026-01-01T00:00:00.000Z",
+				lastUpdatedAt: "2026-01-01T00:00:01Z",
+				ttlMs: null,
+				...(status === "completed" ? { result: { ok: true } } : {}),
+			},
+		});
+
+	const openPolling = async (taskIds: string[]) => {
+		const durableObject = new McpSubscriptionDurableObject(
+			{} as DurableObjectState,
+			{} as CloudflareEnv,
+		);
+		const response = await durableObject.fetch(
+			makeSubscriptionRequest({
+				requestId: "sub-poll",
+				params: { notifications: { taskIds } },
+			}),
+		);
+		const reader = response.body?.getReader();
+		if (!reader) throw new Error("missing response body");
+		return reader;
+	};
+
+	it("starts no new poll round while the previous one is still in flight", async () => {
+		vi.useFakeTimers();
+		let calls = 0;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(() => {
+				calls++;
+				return new Promise<Response>(() => {});
+			}),
+		);
+		const reader = await openPolling(["task-1"]);
+		try {
+			await vi.advanceTimersByTimeAsync(0);
+			expect(calls).toBe(1);
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(calls).toBe(1);
+		} finally {
+			await reader.cancel().catch(() => undefined);
+		}
+	});
+
+	it("does not fetch a task again once it is terminal", async () => {
+		vi.useFakeTimers();
+		const fetched: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_url: string, init?: RequestInit) => {
+				const body = JSON.parse(String(init?.body ?? "{}")) as {
+					params?: { taskId?: string };
+				};
+				const taskId = body.params?.taskId ?? "unknown";
+				fetched.push(taskId);
+				return taskResponse(
+					taskId,
+					taskId === "task-done" ? "completed" : "working",
+				);
+			}),
+		);
+		const reader = await openPolling(["task-done", "task-live"]);
+		try {
+			await vi.advanceTimersByTimeAsync(0);
+			expect(fetched).toEqual(["task-done", "task-live"]);
+			await vi.advanceTimersByTimeAsync(5_000);
+			expect(fetched.filter((id) => id === "task-done")).toHaveLength(1);
+			expect(fetched.filter((id) => id === "task-live").length).toBeGreaterThan(
+				1,
+			);
+		} finally {
+			await reader.cancel().catch(() => undefined);
+		}
+	});
+});

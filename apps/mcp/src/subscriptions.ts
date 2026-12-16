@@ -245,6 +245,7 @@ type ActiveSubscription = {
 	terminalTaskIds: Set<string>;
 	keepaliveTimer?: ReturnType<typeof setInterval>;
 	taskPollTimer?: ReturnType<typeof setInterval>;
+	taskPollInFlight: boolean;
 	closed: boolean;
 };
 
@@ -618,6 +619,7 @@ export class McpSubscriptionDurableObject {
 					controller,
 					latestTaskFingerprints: new Map(),
 					terminalTaskIds: new Set(),
+					taskPollInFlight: false,
 					closed: false,
 				};
 				this.#subscriptions.set(id, subscription);
@@ -642,23 +644,30 @@ export class McpSubscriptionDurableObject {
 					) {
 						return;
 					}
-					for (const taskId of filter.taskIds) {
-						if (subscription.closed) return;
-						try {
-							const state = await this.fetchTaskState(
-								input,
-								requestMeta,
-								taskId,
-							);
-							if (state) await this.emitTaskState(subscription, state);
-						} catch (error) {
-							log.warn("MCP subscription task poll failed", {
-								event: "mcp.subscription.task_poll_failed",
-								taskId,
-								outcome: "unavailable",
-								error: contentFreeMcpException(error),
-							});
+					if (subscription.taskPollInFlight) return;
+					subscription.taskPollInFlight = true;
+					try {
+						for (const taskId of filter.taskIds) {
+							if (subscription.closed) return;
+							if (subscription.terminalTaskIds.has(taskId)) continue;
+							try {
+								const state = await this.fetchTaskState(
+									input,
+									requestMeta,
+									taskId,
+								);
+								if (state) await this.emitTaskState(subscription, state);
+							} catch (error) {
+								log.warn("MCP subscription task poll failed", {
+									event: "mcp.subscription.task_poll_failed",
+									taskId,
+									outcome: "unavailable",
+									error: contentFreeMcpException(error),
+								});
+							}
 						}
+					} finally {
+						subscription.taskPollInFlight = false;
 					}
 				};
 
