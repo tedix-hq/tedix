@@ -76,17 +76,16 @@ try {
 		});
 
 		await agent.onStart();
+		while (scheduled.length) await Promise.all(scheduled.splice(0));
 		assert.equal(reads.length, 3, "startup and its background work can read");
 		if (CORE_STORE === "postgres") {
-			assert.equal(new Set(reads).size, 1, "startup shares one scoped client");
-			assert.throws(() => coreQueryDb(env), /requires a withCoreStore scope/);
 			assert.equal(
-				scheduled.length,
+				new Set(reads).size,
 				2,
-				"background work and close use waitUntil",
+				"recovery has its own scoped client",
 			);
+			assert.throws(() => coreQueryDb(env), /requires a withCoreStore scope/);
 		}
-		await Promise.all(scheduled.splice(0));
 		reads.length = 0;
 
 		const response = await agent.onRequest(

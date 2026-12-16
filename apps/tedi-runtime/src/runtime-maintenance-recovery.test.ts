@@ -82,10 +82,11 @@ await assert.rejects(
 for (const canonical of [false, true]) {
 	let resumed = 0;
 	let poppyRecovered = 0;
+	const maintenance = Promise.withResolvers<boolean>();
 	const pending: Promise<unknown>[] = [];
 	const agent = tediDo({
 		async ensureIdentity() {},
-		maintenance: { ensure: async () => canonical },
+		maintenance: { ensure: () => maintenance.promise },
 		poppy: {
 			async recover() {
 				poppyRecovered++;
@@ -102,7 +103,13 @@ for (const canonical of [false, true]) {
 		},
 	});
 	await agent.onStart();
-	await Promise.all(pending);
+	assert.equal(
+		poppyRecovered,
+		0,
+		"startup returns while maintenance is pending",
+	);
+	maintenance.resolve(canonical);
+	while (pending.length) await Promise.all(pending.splice(0));
 	assert.equal(poppyRecovered, 1, "startup recovers Company Agent work");
 	assert.equal(
 		resumed,
@@ -123,7 +130,11 @@ try {
 	unconfigured.ensureIdentity = async () => {};
 	unconfigured.maintenance = { ensure: async () => false };
 	unconfigured.nativeTelegram = async () => null;
+	const pending: Promise<unknown>[] = [];
+	unconfigured.ctx.waitUntil = (promise: Promise<unknown>) =>
+		pending.push(promise);
 	await Reflect.apply(AgentTediDO.prototype.onStart, unconfigured, []);
+	while (pending.length) await Promise.all(pending.splice(0));
 	assert.deepEqual(queries, [
 		"SELECT name FROM sqlite_master WHERE name='poppy_requests'",
 	]);

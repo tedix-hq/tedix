@@ -290,17 +290,27 @@ export class AgentTediDO extends AgentTediDOHostMethods {
 		this.lifecycle.use(this.tediBrowser);
 	}
 	override async onStart(): Promise<void> {
-		return withCoreStore(
+		await withCoreStore(
 			this.env,
-			async () => {
-				await this.ensureIdentity();
-				if (await this.maintenance.ensure())
-					this.ctx.waitUntil(this.eventOutbox.ensureRedrive());
-				const telegram = await this.nativeTelegram();
-				if (telegram) this.ctx.waitUntil(telegram.recoverPending());
-				await this.poppy.recover();
-			},
+			() => this.ensureIdentity(),
 			(promise) => this.ctx.waitUntil(promise),
+		);
+		// The Agents startup gate blocks all incoming RPCs. Recovery can wait
+		// on storage and scheduling, but it is not needed to serve a turn.
+		this.ctx.waitUntil(
+			withCoreStore(
+				this.env,
+				async () => {
+					if (await this.maintenance.ensure())
+						this.ctx.waitUntil(this.eventOutbox.ensureRedrive());
+					const telegram = await this.nativeTelegram();
+					if (telegram) this.ctx.waitUntil(telegram.recoverPending());
+					await this.poppy.recover();
+				},
+				(promise) => this.ctx.waitUntil(promise),
+			).catch((error) =>
+				logTediRuntimeFailure("tedi.runtime.startup_recovery_failed", error),
+			),
 		);
 	}
 	async onParentMaintenance(
