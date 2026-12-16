@@ -332,11 +332,12 @@ export async function processCommitmentWakePage(
 				: await bounded(() => getCommitmentWakeCursor(db, window.after));
 		// Page membership must stay fixed across retries, even after earlier windows finish.
 		const limit = MAX_COMMITMENT_CHANGES_PER_RUN;
-		const changes = await bounded(() =>
+		const changes = await bounded((signal) =>
 			listCommitmentChanges(db, window.after, window.through, env.ENVIRONMENT, {
 				limit,
 				cursor,
 				source,
+				signal,
 			}),
 		);
 		if (observed + changes.length > MAX_COMMITMENT_CHANGES_PER_RUN) {

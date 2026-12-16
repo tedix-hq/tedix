@@ -369,6 +369,8 @@ export async function listCommitmentChanges(
 			CommitmentWakeDueRow,
 			"orgId" | "sourceKind" | "sourceId" | "changeKey"
 		> & { id?: string };
+		/** Stops before the next query once the caller has given up on the read. */
+		signal?: AbortSignal;
 	},
 ): Promise<CommitmentChange[]> {
 	const limit = page ? Math.max(1, Math.min(100, Math.floor(page.limit))) : 100;
@@ -732,6 +734,7 @@ export async function listCommitmentChanges(
 			][index]!.includes(source.sourceKind)
 		)
 			continue;
+		page?.signal?.throwIfAborted();
 		groups.push(
 			await db.all<CommitmentChange>(
 				sql`SELECT * FROM (${statement}) AS page ${pageFilter} ORDER BY ${binary(db, columns.changedAt)}, ${binary(db, columns.key)}, ${binary(db, columns.tediId)} LIMIT ${limit}`,
@@ -745,6 +748,7 @@ export async function listCommitmentChanges(
 				source.sourceKind
 		)
 			continue;
+		page?.signal?.throwIfAborted();
 		const changes = builder.as("changes");
 		groups.push(
 			await db

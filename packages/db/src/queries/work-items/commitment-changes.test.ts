@@ -68,6 +68,50 @@ describe("member commitment changes", () => {
 		).toEqual([]);
 	});
 
+	it("sends no query after the caller gives up on a slow first statement", async () => {
+		const { sqlite } = fixture();
+		const facade = createD1Facade(sqlite);
+		let executed = 0;
+		let started!: () => void;
+		const firstStarted = new Promise<void>((resolve) => (started = resolve));
+		let release!: () => void;
+		const firstHeld = new Promise<void>((resolve) => (release = resolve));
+		const prepare = facade.prepare.bind(facade);
+		facade.prepare = (query) => {
+			const statement = prepare(query);
+			const raw = statement.raw.bind(statement);
+			const all = statement.all.bind(statement);
+			const hold = async () => {
+				if (executed++ > 0) return;
+				started();
+				await firstHeld;
+			};
+			return Object.assign(statement, {
+				raw: async (...args: Parameters<typeof raw>) => {
+					await hold();
+					return raw(...args);
+				},
+				all: async () => {
+					await hold();
+					return all();
+				},
+			}) as typeof statement;
+		};
+		const controller = new AbortController();
+		const read = listCommitmentChanges(
+			createDbClient(facade),
+			after,
+			through,
+			"production",
+			{ limit: 100, cursor: null, signal: controller.signal },
+		);
+		await firstStarted;
+		controller.abort();
+		release();
+		await expect(read).rejects.toThrow();
+		expect(executed).toBe(1);
+	});
+
 	it("returns an overdue member interaction and deadline, excluding resolved interactions", async () => {
 		const { sqlite, db } = fixture();
 		sqlite.exec(`UPDATE work_items SET accepted_at='${after}', deadline='${due}';
