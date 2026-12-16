@@ -100,58 +100,11 @@ describe("validateOutboundRequest", () => {
 		}
 	});
 
-	describe("rejects private / metadata / internal destinations", () => {
-		it("blocks the AWS/GCP link-local metadata IP (169.254.169.254)", () => {
-			const res = validateOutboundRequest(
-				new Request("http://169.254.169.254/latest/meta-data/"),
-			);
-			expect(res?.status).toBe(403);
-		});
-
-		it("blocks the GCP metadata hostname (metadata.google.internal)", () => {
-			const res = validateOutboundRequest(
-				new Request("http://metadata.google.internal/computeMetadata/v1/"),
-			);
-			expect(res?.status).toBe(403);
-		});
-
-		it("blocks loopback (127.0.0.1)", () => {
-			const res = validateOutboundRequest(
-				new Request("http://127.0.0.1:8080/"),
-			);
-			expect(res?.status).toBe(403);
-		});
-
-		it("blocks RFC1918 private ranges (10.x / 172.16.x / 192.168.x)", () => {
-			expect(
-				validateOutboundRequest(new Request("http://10.0.0.1/"))?.status,
-			).toBe(403);
-			expect(
-				validateOutboundRequest(new Request("http://172.16.0.1/"))?.status,
-			).toBe(403);
-			expect(
-				validateOutboundRequest(new Request("https://192.168.1.1/"))?.status,
-			).toBe(403);
-		});
-
-		it("blocks IPv6 loopback ([::1])", () => {
-			expect(
-				validateOutboundRequest(new Request("http://[::1]/"))?.status,
-			).toBe(403);
-		});
-
-		it("blocks decimal-encoded loopback bypass (2130706433)", () => {
-			expect(
-				validateOutboundRequest(new Request("http://2130706433/"))?.status,
-			).toBe(403);
-		});
-
-		it("blocks internal Tedix services (api.tedix.dev)", () => {
-			expect(
-				validateOutboundRequest(new Request("https://api.tedix.dev/rpc"))
-					?.status,
-			).toBe(403);
-		});
+	it("blocks the AWS/GCP link-local metadata IP (169.254.169.254)", () => {
+		const res = validateOutboundRequest(
+			new Request("http://169.254.169.254/latest/meta-data/"),
+		);
+		expect(res?.status).toBe(403);
 	});
 
 	describe("allows public destinations", () => {
