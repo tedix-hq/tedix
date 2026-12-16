@@ -1376,6 +1376,28 @@ describe("related prior answers", () => {
 		return decisions.find((row) => row.interactionId === "mine")?.decision;
 	};
 
+	// 441a642e7b: running this lookup on every shared inbox read overloaded production D1.
+	it("keeps the related-answer lookup out of shared inbox reads", async () => {
+		const { sqlite } = fixture();
+		const queries: string[] = [];
+		const db = createDbQueryClient(
+			createD1Facade(sqlite, { onPrepare: (query) => queries.push(query) }),
+		);
+		const readsHistory = () =>
+			queries.some((q) => q.includes("work_interaction_decision_history"));
+		await listWorkInteractionInbox(db, {
+			orgId: "org",
+			targetType: "tedi",
+			targetId: "cto",
+			observedAt: NOW,
+			states: ["open"],
+		});
+		expect(readsHistory()).toBe(false);
+		await decisionFor(db);
+		expect(readsHistory()).toBe(true);
+		sqlite.close();
+	});
+
 	it("returns the latest resolved related answer only within the same tenant and recipient", async () => {
 		const { sqlite, db } = fixture();
 		// Seeds resolved history and flips it directly, bypassing the live response guards.
