@@ -12,7 +12,7 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 
 import assert from "node:assert/strict";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
-import { RepoTreeTruncatedError, RepoUnsafeRefError } from "./repo-api";
+import { RepoTreeTruncatedError, RepoUnsafeRefError } from "./repo-errors";
 import {
 	mapRepoError,
 	parseRepoUrl,

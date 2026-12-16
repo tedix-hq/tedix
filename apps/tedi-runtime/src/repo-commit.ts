@@ -29,7 +29,7 @@ import {
 	RepoTimeoutError,
 	RepoUnsafeRefError,
 	RepoStaleRevisionError,
-} from "./repo-api";
+} from "./repo-errors";
 import { REPO_COMMIT_SUMMARY_PATH_CAP } from "./repo-commit-fence";
 
 export { classifyRepoCommitRisk, REPO_COMMIT_WRITE_KIND };

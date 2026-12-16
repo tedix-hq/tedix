@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import {
-	commitRepoChanges,
-	readRepoRevisionExpectation,
-	RepoStaleRevisionError,
-} from "./repo-api";
+import { RepoStaleRevisionError } from "./repo-errors";
+import { readRepoRevisionExpectation } from "./repo-reads";
+import { commitRepoChanges } from "./repo-writes";
 import {
 	readReviewedRepoBase,
 	executeRepoCommitFromLedger,

@@ -16,7 +16,6 @@ import {
 import type { RepoConfig } from "@tedix/db/schema/tedis";
 import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import {
-	loadRepoFilesResult,
 	RepoAuthError,
 	RepoNotFoundError,
 	RepoRateLimitError,
@@ -25,7 +24,8 @@ import {
 	RepoSelectionTooLargeError,
 	RepoTreeTruncatedError,
 	RepoUnsafeRefError,
-} from "./repo-api";
+} from "./repo-errors";
+import { loadRepoFilesResult } from "./repo-reads";
 import { withTimeout } from "./with-timeout";
 
 export const REPO_LOAD_MAX_FILES = 200;

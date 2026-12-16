@@ -8,11 +8,6 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import {
-	commitRepoChanges,
-	ghFetchResponse,
-	ghWrite,
-	loadRepoFilesResult,
-	openPullRequest,
 	RepoAuthError,
 	RepoNotFoundError,
 	RepoRateLimitError,
@@ -21,10 +16,16 @@ import {
 	RepoTimeoutError,
 	RepoTreeTruncatedError,
 	RepoUnsafeRefError,
-	readRepoBlob,
-	repoPathSelected,
+} from "./repo-errors";
+import { ghFetchResponse } from "./repo-github-fetch";
+import { loadRepoFilesResult, readRepoBlob } from "./repo-reads";
+import { repoPathSelected } from "./repo-selection";
+import {
+	commitRepoChanges,
+	ghWrite,
+	openPullRequest,
 	utf8ToBase64,
-} from "./repo-api";
+} from "./repo-writes";
 import {
 	BROAD_MONOREPO_PATHS,
 	monorepoTree,
@@ -591,7 +592,7 @@ for (const [status, message] of [
 	assert.equal(blobs.length, 0, "directory path skipped — no blobs returned");
 
 	// resolvePathsViaContents returns skippedDirectories directly
-	const { resolvePathsViaContents } = await import("./repo-api");
+	const { resolvePathsViaContents } = await import("./repo-reads");
 	mockFetch((url) => {
 		if (url.includes("/contents/src")) {
 			return jsonResponse([

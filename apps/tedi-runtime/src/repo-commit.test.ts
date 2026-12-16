@@ -21,7 +21,7 @@ import {
 	RepoSecondaryRateLimitError,
 	RepoTimeoutError,
 	RepoUnsafeRefError,
-} from "./repo-api";
+} from "./repo-errors";
 import {
 	buildRepoCommitPayload,
 	classifyRepoCommitRisk,

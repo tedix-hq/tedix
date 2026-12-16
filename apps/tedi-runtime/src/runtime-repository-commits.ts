@@ -10,7 +10,7 @@ import { buildRunId } from "./ledger-mirror";
 import {
 	commitRepoChanges as repoApiCommitChanges,
 	openPullRequest as repoApiOpenPullRequest,
-} from "./repo-api";
+} from "./repo-writes";
 import {
 	executeRepoCommitFromLedger,
 	REPO_COMMIT_WRITE_KIND,

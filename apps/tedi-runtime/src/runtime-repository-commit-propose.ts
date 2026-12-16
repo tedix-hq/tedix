@@ -16,11 +16,8 @@ import {
 } from "@tedix/db/queries/tedi-runtime-bootstrap";
 import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import { ScopedComputerWorkspace } from "./computer-workspace-scope";
-import {
-	readRepoRevisionExpectation,
-	RepoStaleRevisionError,
-	RepoTimeoutError,
-} from "./repo-api";
+import { RepoStaleRevisionError, RepoTimeoutError } from "./repo-errors";
+import { readRepoRevisionExpectation } from "./repo-reads";
 import {
 	buildRepoCommitPayload,
 	classifyRepoCommitRisk,
