@@ -835,19 +835,31 @@ export function buildNamespaceGroups(
 		// Retired aliases stay callable but never appear in generated types.
 		Object.defineProperty(group.schemas, safeName, {
 			enumerable: retiredAliasOf(tool) === undefined,
-			get: () => ({
-				description: tool.description ?? toolId,
-				inputSchema: {
-					type: "object" as const,
-					properties: (withFieldSelectionSchema(
-						withConnectorAccountSchema(
-							tool,
-							withDestructiveApprovalSchema(tool, resolveWireAnnotations(tool)),
-						),
-					).properties ??
-						{}) as JsonSchemaToolDescriptors[string]["inputSchema"]["properties"],
-				},
-			}),
+			get: () => {
+				const schema = withFieldSelectionSchema(
+					withConnectorAccountSchema(
+						tool,
+						withDestructiveApprovalSchema(tool, resolveWireAnnotations(tool)),
+					),
+				);
+				type InputSchema = JsonSchemaToolDescriptors[string]["inputSchema"];
+				return {
+					description: tool.description ?? toolId,
+					inputSchema: {
+						type: "object" as const,
+						properties: (schema.properties ?? {}) as InputSchema["properties"],
+						// Properties may $ref shared definitions, e.g. recursive JSON params.
+						...(isRecord(schema.$defs)
+							? { $defs: schema.$defs as InputSchema["$defs"] }
+							: {}),
+						...(isRecord(schema.definitions)
+							? {
+									definitions: schema.definitions as InputSchema["definitions"],
+								}
+							: {}),
+					},
+				};
+			},
 		});
 	}
 

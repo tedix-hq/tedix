@@ -5,6 +5,8 @@ import {
 	withLegacyNamespaceAliases,
 } from "./codemode-namespace-groups";
 import type { AppTool, ServerContext } from "./server-context";
+import { jsonSchemaToInputSchema } from "./utils/schema";
+import type { ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
 
 function row(toolId: string, endpoint: string): AppTool {
 	return {
@@ -116,5 +118,40 @@ describe("platform product namespaces in Code Mode", () => {
 		await expect(
 			tools.describe!.execute({ callable: "agent.list_tedis" }),
 		).rejects.toThrow("not exposed");
+	});
+
+	it("keeps shared definitions that projected properties reference", () => {
+		const runner = row("tedix__run_workflow", "skills/runWorkflow");
+		runner.inputSchema = {
+			type: "object",
+			$defs: {
+				json: {
+					anyOf: [
+						{ type: "string" },
+						{ type: "object", additionalProperties: { $ref: "#/$defs/json" } },
+					],
+				},
+			},
+			properties: {
+				params: {
+					type: "object",
+					additionalProperties: { $ref: "#/$defs/json" },
+				},
+			},
+		} as AppTool["inputSchema"];
+		const groups = buildNamespaceGroups(
+			{
+				...context,
+				loadedTools: new Map([[runner.toolId, runner]]),
+			} as ServerContext,
+			undefined,
+			{} as never,
+		);
+		const schema = groups.get("skills")!.schemas.run_workflow!.inputSchema;
+		const checked = jsonSchemaToInputSchema(schema as ToolJsonSchema, {
+			toolId: "skills.run_workflow",
+			lenient: false,
+		})["~standard"].validate({ params: { mode: { nested: "report" } } });
+		expect(checked).not.toHaveProperty("issues");
 	});
 });
