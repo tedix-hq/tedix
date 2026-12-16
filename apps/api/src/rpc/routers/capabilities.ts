@@ -98,7 +98,7 @@ const createProcedure = manageOs.create.handler(async ({ input, context }) => {
 	const existing = await getCapabilityBySlug(context.db, orgId, slug);
 	if (existing) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Capability slug "${slug}" already exists in this organization`,
 		);
 	}
@@ -133,7 +133,7 @@ const updateProcedure = manageOs.update.handler(async ({ input, context }) => {
 		);
 		if (bySlug && bySlug.id !== existing.id) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`Capability slug "${input.slug}" already exists in this organization`,
 			);
 		}
@@ -151,7 +151,7 @@ const updateProcedure = manageOs.update.handler(async ({ input, context }) => {
 			updatedAt: new Date().toISOString(),
 		});
 		if (!updated) {
-			throw createError(ErrorCodes.BAD_REQUEST, "Failed to update capability");
+			throw createError(ErrorCodes.NOT_FOUND, "Capability not found");
 		}
 		return updated;
 	} catch (error) {
