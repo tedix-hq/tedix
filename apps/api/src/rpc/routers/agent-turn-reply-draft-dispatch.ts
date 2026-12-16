@@ -36,7 +36,6 @@ import {
 	type AgentReplyDeliveryGateResult,
 	type AgentReplyDraftDelivery,
 	type AgentReplyDraftIneligibleReason,
-	type AgentTurnAttentionKind,
 	type AgentTurnTriagePolicy,
 	type AgentTurnSteeringPolicy,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
@@ -45,7 +44,6 @@ import {
 	AutomationEventSchema,
 } from "@tedix/api-contract/schemas/automation-events";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { getSkillEntryForMcp } from "@tedix/db/queries/cognitive/skill-crud";
 import { getChatDispatchMappingByIdempotencyKey } from "@tedix/db/queries/kernel-runtime-events";
 import {
 	getTediByIdForOrganization,
@@ -54,10 +52,6 @@ import {
 import { listLearningInteractions } from "@tedix/db/queries/learning-feedback";
 import { learnedClassDelivery } from "@tedix/api-contract/utils/decision-class-policy";
 import { listWorkAgentSessions } from "@tedix/db/queries/work-agent-sessions";
-import {
-	getWorkItemById,
-	listWorkItems,
-} from "@tedix/db/queries/work-items/work-item-reads";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import {
@@ -67,10 +61,8 @@ import {
 	getReplyDraftLeaderboard,
 	insertReplyDraft,
 } from "@tedix/db/queries/work-items/reply-drafts";
-import type { WorkItem } from "@tedix/db/schema/work-items";
 import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
 import { readReplyDraftLevels } from "../../services/reply-draft-career";
-import { buildReplyDraftExamplesBlock } from "../../services/reply-draft-examples";
 import { evaluateReplyDraftGate } from "../../services/reply-draft-gate";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
@@ -86,13 +78,18 @@ import {
 	type InteractionRow,
 	isOffTrack,
 	oneLine,
-	PROMPT_TEXT_LIMIT,
 	readPolicyStateFor,
 	recordedAskProbability,
 	recordedLabel,
 	steeringOf,
 	steeringVerdict,
 } from "./agent-turn-attention";
+import {
+	replyDraftBoard,
+	replyDraftExamples,
+	replyDraftSkill,
+	renderReplyDraftPrompt,
+} from "./agent-turn-reply-draft-prompt";
 
 const os = implement(agentTurnTriageContract).$context<BaseContext>();
 const readOs = os.use(withAuth).use(AUTHZ.messagingRead);
@@ -110,9 +107,6 @@ const draftWriteOs = os.use(withAuth).use(
 );
 
 const REPLY_DRAFT_SOURCE = "reply-draft";
-const PEER_SESSION_LIMIT = 10;
-const BOARD_ITEM_LIMIT = 10;
-const SKILL_TEXT_LIMIT = 6_000;
 /** Drafting turns per question: the first plus two re-requests. */
 export const REPLY_DRAFT_MAX_ATTEMPTS = 3;
 /** A re-request may start a new attempt once the previous dispatch is this old. */
@@ -133,7 +127,7 @@ export const REPLY_DRAFT_OWNER_TIMEOUT_S = 25;
 export const REPLY_DRAFT_ROUTE_THRESHOLD = 0.5;
 
 /** The tedi that drafts first: the classifier's pick, when sure enough. */
-export function replyDraftOwnerFrom(routing: {
+function replyDraftOwnerFrom(routing: {
 	choiceTediId: string | null;
 	probability: number | null;
 }): string | null {
@@ -149,7 +143,7 @@ export function replyDraftOwnerFrom(routing: {
  * user-targeted decision-capture question whose triage succeeded as `later`
  * with no urgent labels. Untriaged or unavailable triage is never drafted.
  */
-export function replyDraftQuestionIneligibility(
+function replyDraftQuestionIneligibility(
 	row: InteractionRow,
 	observedAt: string,
 ): AgentReplyDraftIneligibleReason | null {
@@ -288,199 +282,6 @@ async function drafterTurnModel(
 	}
 }
 
-type BoardItem = Pick<
-	WorkItem,
-	"id" | "title" | "description" | "disposition" | "priority" | "projectId"
->;
-
-/**
- * The board context a drafting turn needs, read server-side so the tedi makes
- * no reads of its own: the linked Work Item and up to
- * {@link BOARD_ITEM_LIMIT} accepted Work Items of the question's project.
- */
-export function renderReplyDraftBoard(params: {
-	linked: BoardItem | null;
-	projectId: string | null;
-	accepted: readonly BoardItem[];
-}): string {
-	const lines: string[] = [];
-	const { linked } = params;
-	if (linked) {
-		lines.push(
-			`Linked Work Item ${linked.id} [${linked.disposition}, ${linked.priority}]: ${oneLine(linked.title, 200)}`,
-		);
-		if (linked.description?.trim()) {
-			lines.push(`  ${oneLine(linked.description, 600)}`);
-		}
-	} else {
-		lines.push("Linked Work Item: none");
-	}
-	if (!params.projectId) {
-		lines.push("Accepted project Work Items: no project");
-		return lines.join("\n");
-	}
-	const accepted = params.accepted
-		.filter((item) => item.id !== linked?.id)
-		.slice(0, BOARD_ITEM_LIMIT);
-	lines.push(`Accepted Work Items of project ${params.projectId}:`);
-	if (accepted.length === 0) lines.push("- none");
-	for (const item of accepted) {
-		lines.push(`- ${item.id} [${item.priority}]: ${oneLine(item.title, 160)}`);
-	}
-	return lines.join("\n");
-}
-
-/** Render one immutable published drafting-prompt snapshot. */
-export function renderReplyDraftPrompt(
-	defaults: AgentTurnDefaults,
-	params: {
-		request: Pick<
-			InteractionRow,
-			"id" | "subject" | "prompt" | "workItemId" | "projectId"
-		>;
-		sessions: ReadonlyArray<{ label: string; state: string; summary: string }>;
-		skillSlug?: string;
-		/** The drafting skill's body, read server-side; absent when unavailable. */
-		skillContent?: string | null;
-		/** The rendered board block ({@link renderReplyDraftBoard}). */
-		board?: string;
-		turnTypeChoices?: readonly string[];
-		/** The user's past replies block; placed at `{{examples}}`, else after the sessions. */
-		examples?: string;
-		/** Whether the turn asks the user for something; omitted when not judged. */
-		attention?: AgentTurnAttentionKind | null;
-		/** The steering instruction of an off-track turn; replaces the turn kind. */
-		steer?: string | null;
-	},
-): string {
-	const prompt =
-		params.request.prompt.length > PROMPT_TEXT_LIMIT
-			? `${params.request.prompt.slice(0, PROMPT_TEXT_LIMIT)}\n[truncated]`
-			: params.request.prompt;
-	const sessions =
-		params.sessions.length > 0
-			? params.sessions
-					.slice(0, PEER_SESSION_LIMIT)
-					.map(
-						(session) =>
-							`- ${oneLine(session.label || "(unlabelled)", 80)} [${session.state}]: ${oneLine(session.summary, 240)}`,
-					)
-					.join("\n")
-			: "- none reported";
-	const values: Record<string, string> = {
-		requestId: params.request.id,
-		subject: oneLine(params.request.subject, 300),
-		workItemId: params.request.workItemId ?? "none",
-		projectId: params.request.projectId ?? "none",
-		prompt,
-		sessions,
-		board: params.board?.trim() || "unavailable; draft from the question alone",
-		skill: renderSkillBlock(params.skillSlug, params.skillContent),
-		turnKind:
-			params.steer ??
-			(params.attention ? defaults.attention.turnKind[params.attention] : ""),
-		turnTypeChoices: params.turnTypeChoices?.length
-			? params.turnTypeChoices.join(", ")
-			: "a short label you choose, such as approval, continue, status, correction",
-	};
-	const examples = params.examples ?? "";
-	const lines = defaults.replyDraft.lines;
-	const placed = lines.some((line) => line.includes("{{examples}}"));
-	const anchor = placed
-		? -1
-		: lines.findIndex((line) => line.includes("{{sessions}}"));
-	return lines
-		.flatMap((line, index) => {
-			const rendered = line.replace(/\{\{(\w+)\}\}/g, (match, key: string) =>
-				key === "examples"
-					? examples
-					: key in values
-						? (values[key] as string)
-						: match,
-			);
-			return index === anchor && examples
-				? [rendered, "", examples]
-				: [rendered];
-		})
-		.concat(anchor === -1 && !placed && examples ? ["", examples] : [])
-		.join("\n");
-}
-
-function renderSkillBlock(
-	slug: string | undefined,
-	content: string | null | undefined,
-): string {
-	if (!slug) return "(No drafting skill is configured.)";
-	const body = content?.trim();
-	if (!body) {
-		return `(The drafting skill "${slug}" is unavailable; use the style below.)`;
-	}
-	const bounded =
-		body.length > SKILL_TEXT_LIMIT
-			? `${body.slice(0, SKILL_TEXT_LIMIT)}\n[truncated]`
-			: body;
-	return `Drafting skill "${slug}"; follow it where it differs from the style below:\n<<<\n${bounded}\n>>>`;
-}
-
-/** The board block for a drafting prompt; a read failure drafts without it. */
-async function replyDraftBoard(
-	context: BaseContext,
-	orgId: string,
-	request: InteractionRow,
-): Promise<string> {
-	try {
-		const listAccepted = (projectId: string | null) =>
-			projectId
-				? listWorkItems(context.db, {
-						orgId,
-						projectId,
-						disposition: "accepted",
-						limit: BOARD_ITEM_LIMIT + 1,
-					})
-				: Promise.resolve([]);
-		const readLinked = request.workItemId
-			? getWorkItemById(context.db, request.workItemId, orgId)
-			: Promise.resolve(null);
-		// The question's own project lets both reads run at once; otherwise the
-		// project comes from the linked Work Item.
-		const [linked, known] = await Promise.all([
-			readLinked,
-			listAccepted(request.projectId),
-		]);
-		const projectId = request.projectId ?? linked?.projectId ?? null;
-		const accepted = request.projectId ? known : await listAccepted(projectId);
-		return renderReplyDraftBoard({ linked, projectId, accepted });
-	} catch (error) {
-		console.warn("reply-draft board unavailable", {
-			requestId: request.id,
-			exception: safeExceptionTopology(error),
-		});
-		return "";
-	}
-}
-
-/** The drafting skill's body as the drafting tedi may read it, else null. */
-async function replyDraftSkill(
-	context: BaseContext,
-	orgId: string,
-	params: { slug: string | undefined; tediId: string },
-): Promise<string | null> {
-	if (!params.slug) return null;
-	try {
-		const entry = await getSkillEntryForMcp(context.db, orgId, {
-			slug: params.slug,
-			tediId: params.tediId,
-		});
-		return entry && entry.lifecycleState !== "archived" ? entry.content : null;
-	} catch (error) {
-		console.warn("reply-draft skill unavailable", {
-			slug: params.slug,
-			exception: safeExceptionTopology(error),
-		});
-		return null;
-	}
-}
-
 /** Seconds until the owner timeout, counted from the request; at least 1. */
 function replyDraftFallbackDelaySeconds(
 	requestedAtMs: number,
@@ -491,7 +292,7 @@ function replyDraftFallbackDelaySeconds(
 }
 
 /** Dispatch key of a question's drafting attempt; attempt 1 keeps the original key. */
-export function replyDraftDispatchKey(requestId: string, attempt: number) {
+function replyDraftDispatchKey(requestId: string, attempt: number) {
 	return attempt <= 1
 		? `reply-draft:${requestId}`
 		: `reply-draft:${requestId}:${attempt}`;
@@ -695,28 +496,6 @@ async function dispatchReplyDraftTurn(
 	);
 }
 
-/** The examples block for a drafting prompt; a read failure drafts without it. */
-async function replyDraftExamples(
-	context: BaseContext,
-	policy: AgentTurnTriagePolicy,
-	params: { orgId: string; targetUserId: string; request: InteractionRow },
-): Promise<string> {
-	const { examples } = policy.drafting;
-	if (!examples.enabled) return "";
-	try {
-		return await buildReplyDraftExamplesBlock(context.db, {
-			...params,
-			count: examples.count,
-		});
-	} catch (error) {
-		console.warn("reply-draft examples unavailable", {
-			requestId: params.request.id,
-			exception: safeExceptionTopology(error),
-		});
-		return "";
-	}
-}
-
 async function requireInteraction(
 	context: BaseContext,
 	orgId: string,
@@ -741,7 +520,7 @@ async function requireInteraction(
  * prompt and the draft body. Anything else, including a gate model failure,
  * is `review`. `gate` is the gate audit, null when the gate was not reached.
  */
-export async function decideReplyDraftDelivery(
+async function decideReplyDraftDelivery(
 	context: Pick<BaseContext, "db" | "env">,
 	params: {
 		policy: AgentTurnTriagePolicy;
