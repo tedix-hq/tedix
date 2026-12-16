@@ -124,27 +124,39 @@ async function requireAttemptSessionScope(
 	context: BaseContext,
 	input: { workItemId?: string; attemptId?: string },
 ): Promise<AgentSessionActivityScope> {
-	const forbidden = createError(
-		ErrorCodes.FORBIDDEN,
-		"Work session events require the caller's active admitted Attempt on that Work Item",
-	);
-	if (!input.workItemId || !input.attemptId) throw forbidden;
+	if (!input.workItemId || !input.attemptId)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Reading a runner's session events needs both workItemId and attemptId; only one was given",
+		);
+	const { attemptId } = input;
 	const organizationId = requireOrgId(context);
 	const agent = await verifiedExternalAgent(context, organizationId);
-	if (!agent) throw forbidden;
+	if (!agent)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			`Attempt ${attemptId} cannot read session events: the caller is not a verified external agent`,
+		);
 	try {
 		const attempt = await getAuthoritativeWorkItemAttempt(context.db, {
 			orgId: organizationId,
 			workItemId: input.workItemId,
-			attemptId: input.attemptId,
+			attemptId,
 			executor: agent.executor,
 			sessionId: agent.executor.sessionId,
 			externalSessionKey: agent.externalSessionKey,
 		});
-		if (!attempt.admissionId) throw forbidden;
+		if (!attempt.admissionId)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				`Attempt ${attemptId} cannot read session events: it has no admission`,
+			);
 	} catch (error) {
 		if (error instanceof WorkFactoryError && error.code === "STALE_ATTEMPT")
-			throw forbidden;
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				`Attempt ${attemptId} cannot read session events: it is not the caller's active Attempt on that Work Item`,
+			);
 		throw error;
 	}
 	return {

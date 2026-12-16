@@ -528,7 +528,12 @@ describe("stored session event owner read", () => {
 	});
 
 	it("lets a Check runner read only sessions linked to the Work it checks", async () => {
-		const { db, tediClient } = fixture();
+		const { db, sqlite, tediClient } = fixture();
+		sqlite
+			.prepare(
+				"INSERT INTO organizations (id, name, slug) VALUES (?, 'Example', 'example')",
+			)
+			.run(ORG_ID);
 		const now = new Date().toISOString();
 		const checked = "33333333-3333-4333-8333-333333333331";
 		const check = "33333333-3333-4333-8333-333333333332";
@@ -661,23 +666,48 @@ describe("stored session event owner read", () => {
 			"codex:grace-host",
 		]);
 		expect(page.coverage.days.map((day) => day.eventCount)).toEqual([2]);
-		for (const refused of [
-			{ workItemId: unrelated, attemptId },
-			{ workItemId: check },
-			{ workItemId: check, attemptId: "44444444-4444-4444-8444-444444444449" },
-		])
-			await expect(read(refused)).rejects.toMatchObject({ code: "FORBIDDEN" });
-		runner.agent.mockResolvedValue({
-			...agent,
-			executor: { ...agent.executor, sessionId: "another-session" },
+		const missing = await read({ workItemId: check }).catch((e) => e);
+		expect(missing).toMatchObject({ code: "BAD_REQUEST" });
+		expect(missing.message).toContain("only one was given");
+		const stale = await read({ workItemId: unrelated, attemptId }).catch(
+			(e) => e,
+		);
+		expect(stale).toMatchObject({ code: "FORBIDDEN" });
+		expect(stale.message).toContain(`Attempt ${attemptId}`);
+		expect(stale.message).toContain("not the caller's active Attempt");
+		const unadmittedId = "44444444-4444-4444-8444-444444444445";
+		await db.insert(workAttempts).values({
+			id: unadmittedId,
+			orgId: ORG_ID,
+			workItemId: unrelated,
+			executorType: "external_agent",
+			executorId: "checker",
+			executorSessionId: "checker-session",
+			externalSessionKey: "claude-code:checker-host",
+			runtimeState: "running",
+			attemptNumber: 1,
+			startedAt: now,
+			heartbeatAt: now,
+			expiresAt: new Date(Date.now() + 600_000).toISOString(),
 		});
-		await expect(read({ workItemId: check, attemptId })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		const unadmitted = await read({
+			workItemId: unrelated,
+			attemptId: unadmittedId,
+		}).catch((e) => e);
+		expect(unadmitted).toMatchObject({ code: "FORBIDDEN" });
+		expect(unadmitted.message).toContain(`Attempt ${unadmittedId}`);
+		expect(unadmitted.message).toContain("no admission");
 		runner.agent.mockResolvedValue(null);
-		await expect(read({ workItemId: check, attemptId })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		const unverified = await read({ workItemId: check, attemptId }).catch(
+			(e) => e,
+		);
+		expect(unverified).toMatchObject({ code: "FORBIDDEN" });
+		expect(unverified.message).toContain(`Attempt ${attemptId}`);
+		expect(unverified.message).toContain("not a verified external agent");
+		expect(
+			new Set([missing, stale, unadmitted, unverified].map((e) => e.message))
+				.size,
+		).toBe(4);
 	});
 });
 
