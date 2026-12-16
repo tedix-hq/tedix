@@ -38,7 +38,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { browserMcpScopes } from "@tedix/auth/browser-mcp-scopes";
 import { useState } from "react";
-import { Alert } from "@/components/kumo/alert";
+import { Alert, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -49,6 +49,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { errorMessage } from "@/lib/orpc-error";
@@ -333,13 +334,18 @@ function CapabilityScopesSection({
 				member connects gets only the scopes they approve for it.
 			</Text>
 			{scopesQuery.isPending ? (
-				<Text role="body" tone="secondary">
-					Loading capability scopes…
-				</Text>
+				<Skeleton
+					aria-label="Loading capability scopes"
+					className="h-16"
+					role="status"
+				/>
 			) : scopesQuery.isError ? (
-				<Text role="body" tone="error">
-					Capability scopes could not be loaded.
-				</Text>
+				<LoadError
+					title="Capability scopes could not be loaded."
+					error={scopesQuery.error}
+					onRetry={() => scopesQuery.refetch()}
+					retrying={scopesQuery.isFetching}
+				/>
 			) : scopes.length === 0 ? (
 				<Text role="body" tone="secondary">
 					These permissions grant no capability scopes.
