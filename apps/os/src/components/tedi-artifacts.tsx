@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import type { TediArtifactKind } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -13,8 +14,21 @@ import { CopyableId } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { formatBytes } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime } from "@/lib/time";
+
+const KIND_LABELS: Record<TediArtifactKind, string> = {
+	file: "File",
+	image: "Image",
+	document: "Document",
+	spreadsheet: "Spreadsheet",
+	presentation: "Presentation",
+	widget: "Widget",
+	log: "Log",
+	link: "Link",
+	other: "Other",
+};
 
 /** The chat an artifact came from can be opened only when /chat knows its id. */
 function chatSearch(conversationId: string | undefined): string | null {
@@ -98,10 +112,10 @@ function ArtifactDetail({
 			{artifact && (
 				<>
 					<dl className="grid gap-1 text-sm">
-						<div>Kind: {artifact.kind}</div>
+						<div>Kind: {KIND_LABELS[artifact.kind]}</div>
 						{artifact.mimeType && <div>Type: {artifact.mimeType}</div>}
 						{artifact.sizeBytes != null && (
-							<div>Size: {artifact.sizeBytes} bytes</div>
+							<div>Size: {formatBytes(artifact.sizeBytes)}</div>
 						)}
 						<div className="flex flex-wrap items-center gap-2">
 							Source:{" "}
@@ -177,7 +191,7 @@ export function TediArtifacts({ tediId }: { tediId: string }) {
 					{list.data?.artifacts.map((artifact) => (
 						<li key={artifact.id} className="grid gap-1">
 							<div className="flex flex-wrap items-center gap-2">
-								<Badge variant="secondary">{artifact.kind}</Badge>
+								<Badge variant="secondary">{KIND_LABELS[artifact.kind]}</Badge>
 								<Button
 									size="xs"
 									variant="outline"

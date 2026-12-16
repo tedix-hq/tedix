@@ -195,6 +195,7 @@ it("links an artifact to its run, keeps IDs behind copy buttons and closes metad
 		conversationId: CHAT_ID,
 		kind: "document",
 		name: "Report",
+		sizeBytes: 1_258_291,
 		createdAt: "2026-12-10T12:00:00.000Z",
 		metadata: { secretKey: "value" },
 	};
@@ -205,6 +206,7 @@ it("links an artifact to its run, keeps IDs behind copy buttons and closes metad
 		await vi.waitFor(() => expect(host.textContent).toContain("Report"));
 		expect(host.querySelector(`a[href="/work/runs/${RUN_ID}"]`)).not.toBeNull();
 		expect(host.textContent).not.toContain(RUN_ID);
+		expect(host.textContent).toContain("Document");
 
 		const open = [...host.querySelectorAll("button")].find(
 			(button) => button.textContent === "Report",
@@ -215,6 +217,8 @@ it("links an artifact to its run, keeps IDs behind copy buttons and closes metad
 				host.querySelector('button[aria-label="Copy run ID"]'),
 			).not.toBeNull(),
 		);
+		expect(host.textContent).toContain("Kind: Document");
+		expect(host.textContent).toContain("Size: 1.2 MB");
 		expect(
 			host.querySelector('button[aria-label="Copy conversation ID"]'),
 		).not.toBeNull();
