@@ -9,6 +9,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
@@ -71,6 +72,15 @@ export function ArchiveSkillsDialog({
 		details[index]?.data?.usedBy?.some((user) => user.blocksArchive),
 	);
 	const archivable = ids.filter((id) => !inUse.includes(id));
+	const retrying = details.some(
+		(detail) => detail.isError && detail.isFetching,
+	);
+	const retryFailed = () => {
+		for (const detail of details) {
+			if (detail.isError) void detail.refetch();
+		}
+	};
+	const checked = !checking && !failedCheck;
 	const archive = useMutation({
 		mutationFn: () =>
 			osApi.skills.archiveMany({ skills: archivable.map((id) => ({ id })) }),
@@ -93,21 +103,42 @@ export function ArchiveSkillsDialog({
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>
-						Archive {archivable.length}{" "}
-						{archivable.length === 1 ? "skill" : "skills"}?
+						{checked
+							? `Archive ${archivable.length} ${archivable.length === 1 ? "skill" : "skills"}?`
+							: "Archive skills?"}
 					</DialogTitle>
 					<DialogDescription>
 						Archived skills can be restored later. To see them, set Show to
 						Including archived.
 					</DialogDescription>
 				</DialogHeader>
-				{checking ? <Text role="body">Checking what uses them…</Text> : null}
-				{failedCheck ? (
-					<Text as="p" role="body" aria-live="polite">
-						Couldn’t check every skill. Close this and try again.
-					</Text>
+				{checking ? (
+					<div
+						role="status"
+						aria-label="Checking what uses the selected skills"
+						className="flex flex-col gap-2"
+					>
+						{ids.slice(0, 4).map((id) => (
+							<Skeleton key={id} className="h-5 w-3/4" />
+						))}
+					</div>
 				) : null}
-				{!checking && !failedCheck ? (
+				{failedCheck && !checking ? (
+					<div className="flex flex-col items-start gap-2">
+						<Text as="p" role="body" aria-live="polite">
+							Couldn’t check every skill.
+						</Text>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={retrying}
+							onClick={retryFailed}
+						>
+							Try again
+						</Button>
+					</div>
+				) : null}
+				{checked ? (
 					<>
 						{archivable.length > 0 ? (
 							<ul
@@ -161,7 +192,11 @@ export function ArchiveSkillsDialog({
 						}
 						onClick={() => archive.mutate()}
 					>
-						{archive.isPending ? "Archiving…" : `Archive ${archivable.length}`}
+						{archive.isPending
+							? "Archiving…"
+							: checked
+								? `Archive ${archivable.length}`
+								: "Archive"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
