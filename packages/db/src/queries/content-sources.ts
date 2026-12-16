@@ -7,6 +7,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { anyIds, changedRows } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
+import { apps as d1Apps, type App } from "../schema/apps";
 import {
 	contentSourceDocuments as d1ContentSourceDocuments,
 	contentSources as d1ContentSources,
@@ -15,6 +16,44 @@ import {
 	type NewContentSourceDocument,
 	type NewContentSource,
 } from "../schema/content-sources";
+import { prefixedColumns } from "../utils/select";
+
+type AppWithContentSources = Pick<App, "id" | "name" | "slug" | "metadata"> & {
+	sources: ContentSource[];
+};
+
+export async function listAppsWithContentSources(
+	db: DbQueryClient,
+	appId?: string,
+): Promise<AppWithContentSources[]> {
+	const apps = coreTable(db, d1Apps);
+	const contentSources = coreTable(db, d1ContentSources);
+	const rows = await db
+		.select({
+			app: {
+				id: apps.id,
+				name: apps.name,
+				slug: apps.slug,
+				metadata: apps.metadata,
+			},
+			source: prefixedColumns(contentSources, "source"),
+		})
+		.from(contentSources)
+		.innerJoin(apps, eq(contentSources.appId, apps.id))
+		.where(appId ? eq(contentSources.appId, appId) : undefined)
+		.orderBy(contentSources.appId, desc(contentSources.createdAt));
+
+	const byApp = new Map<string, AppWithContentSources>();
+	for (const { app, source } of rows) {
+		const existing = byApp.get(app.id);
+		if (existing) {
+			existing.sources.push(source);
+		} else {
+			byApp.set(app.id, { ...app, sources: [source] });
+		}
+	}
+	return [...byApp.values()];
+}
 
 /**
  * List all content sources for an app

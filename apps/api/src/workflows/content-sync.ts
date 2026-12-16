@@ -20,10 +20,9 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import {
-	listContentSources,
+	listAppsWithContentSources,
 	updateContentSourceIngestStatus,
 } from "@tedix/db/queries/content-sources";
-import { getAllApps } from "@tedix/db/queries/apps";
 import type { ContentSource } from "@tedix/db/schema";
 
 // ============================================================================
@@ -186,12 +185,11 @@ export class ContentSyncWorkflow extends WorkflowEntrypoint<
 	): Promise<GetAppsStepResult> {
 		const db = coreDb(this.env);
 
-		// Get all apps
-		const allApps = await getAllApps(db, { appId: specificAppId });
+		const apps = await listAppsWithContentSources(db, specificAppId);
 
 		const result: AppToSync[] = [];
 
-		for (const app of allApps) {
+		for (const app of apps) {
 			const metadata = getAppMetadataJson(app);
 			const syncInterval = metadata?.contentConfig?.syncInterval ?? "daily";
 
@@ -203,15 +201,11 @@ export class ContentSyncWorkflow extends WorkflowEntrypoint<
 				continue;
 			}
 
-			// Get sources from D1 table
-			const sources = await listContentSources(db, app.id);
-			if (sources.length === 0) continue;
-
 			result.push({
 				appId: app.id,
 				appName: app.name,
 				appSlug: app.slug,
-				sources,
+				sources: app.sources,
 				syncInterval,
 			});
 		}

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
 	createContentSource,
 	deleteContentSource,
+	listAppsWithContentSources,
 	listContentSourceDocumentsByObjectKeys,
 	updateContentSourceDocumentProjection,
 	upsertContentSourceDocument,
@@ -489,6 +490,61 @@ for (const store of ["d1", "postgres"] as const)
 					?.connectionConsumerGrants;
 				expect(replayed?.["provider-app:"]?.tediIds).toEqual([tediId]);
 			});
+		});
+
+		it("loads only apps with content sources and groups their newest sources first", async () => {
+			await seedOrganization(db, "sync-org");
+			const metadata = { contentConfig: { syncInterval: "weekly" as const } };
+			await db.insert(coreTable(db, apps)).values(
+				["sync-app-a", "sync-app-b", "sync-app-empty"].map((id) => ({
+					id,
+					organizationId: "sync-org",
+					name: id,
+					slug: id,
+					metadata,
+				})),
+			);
+			const older = await createContentSource(db, {
+				id: "sync-older",
+				appId: "sync-app-a",
+				sourceType: "website",
+				sourceUrl: "https://example.test/older",
+				createdAt: "2026-11-01T00:00:00.000Z",
+			});
+			const newer = await createContentSource(db, {
+				...older,
+				id: "sync-newer",
+				sourceUrl: "https://example.test/newer",
+				createdAt: now,
+			});
+			const other = await createContentSource(db, {
+				...older,
+				id: "sync-other",
+				appId: "sync-app-b",
+			});
+			const appA = {
+				id: "sync-app-a",
+				name: "sync-app-a",
+				slug: "sync-app-a",
+				metadata,
+				sources: [newer, older],
+			};
+			expect(await listAppsWithContentSources(db)).toEqual([
+				appA,
+				{
+					...appA,
+					id: "sync-app-b",
+					name: "sync-app-b",
+					slug: "sync-app-b",
+					sources: [other],
+				},
+			]);
+			expect(await listAppsWithContentSources(db, "sync-app-b")).toEqual([
+				expect.objectContaining({ id: "sync-app-b", sources: [other] }),
+			]);
+			expect(await listAppsWithContentSources(db, "sync-app-empty")).toEqual(
+				[],
+			);
 		});
 
 		it("fences app content and resets stale search projections", async () => {

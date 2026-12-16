@@ -383,24 +383,6 @@ export async function getAppsByOrganization(
 }
 
 // ============================================================================
-// Full App Listing
-// ============================================================================
-
-/**
- * Get all apps, optionally filtered by ID.
- * Used by workflows that need to iterate over all apps (e.g., content sync).
- */
-export async function getAllApps(
-	db: DbClient,
-	opts?: { appId?: string },
-): Promise<App[]> {
-	if (opts?.appId) {
-		return db.query.apps.findMany({ where: { id: opts.appId } });
-	}
-	return db.query.apps.findMany();
-}
-
-// ============================================================================
 // Inherited Logos
 // ============================================================================
 
