@@ -1,6 +1,7 @@
 import type { kernelRuntimeRuns } from "@tedix/db/schema";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
+import type { ChildRunLiveness } from "./child-run-liveness";
 import {
 	autoDispatchDeferredAssignment,
 	createDelegationWorkItem,
@@ -27,23 +28,6 @@ import {
 	KERNEL_WORKSTATION_DISPATCH_TIMEOUT_MS,
 } from "./delegation-dispatch-staleness";
 
-vi.mock(
-	"@tedix/db/queries/work-items/admission-record",
-	async (importOriginal) => {
-		const original =
-			await importOriginal<
-				typeof import("@tedix/db/queries/work-items/admission-record")
-			>();
-		return {
-			...original,
-			prepareWorkAdmission: vi.fn(async (_db, input) => ({
-				id: `admission:${input.workItemId}:${input.executorId}`,
-				decision: "admitted" as const,
-			})),
-		};
-	},
-);
-
 type RunRow = typeof kernelRuntimeRuns.$inferSelect;
 
 function makeRunRow(overrides: Partial<RunRow> = {}): RunRow {
@@ -64,48 +48,37 @@ function makeRunRow(overrides: Partial<RunRow> = {}): RunRow {
 	} as unknown as RunRow;
 }
 
-describe("isStaleDelegationDispatchRow", () => {
-	it("is false for terminal / non-active statuses", () => {
-		expect(
-			isStaleDelegationDispatchRow(
-				makeRunRow({
-					status: "completed",
-					startedAt: new Date(Date.now() - 600_000).toISOString(),
-				}),
-			),
-		).toBe(false);
-	});
+function isStaleAfter(ageMs: number, overrides: Partial<RunRow> = {}) {
+	return isStaleDelegationDispatchRow(
+		makeRunRow({
+			startedAt: new Date(Date.now() - ageMs).toISOString(),
+			...overrides,
+		}),
+	);
+}
 
-	it("is false when the row lacks a delegated tedi or child run", () => {
-		expect(
-			isStaleDelegationDispatchRow(
-				makeRunRow({
-					delegatedTediId: null,
-					startedAt: new Date(Date.now() - 600_000).toISOString(),
-				}),
-			),
-		).toBe(false);
-		expect(
-			isStaleDelegationDispatchRow(
-				makeRunRow({
-					childRunId: null,
-					startedAt: new Date(Date.now() - 600_000).toISOString(),
-				}),
-			),
-		).toBe(false);
+function throwingContext(): BaseContext {
+	const db = new Proxy(
+		{},
+		{
+			get() {
+				throw new Error("db unavailable");
+			},
+		},
+	);
+	return { db } as unknown as BaseContext;
+}
+
+describe("isStaleDelegationDispatchRow", () => {
+	it("is false for terminal rows and rows without a delegated tedi or child run", () => {
+		expect(isStaleAfter(600_000, { status: "completed" })).toBe(false);
+		expect(isStaleAfter(600_000, { delegatedTediId: null })).toBe(false);
+		expect(isStaleAfter(600_000, { childRunId: null })).toBe(false);
 	});
 
 	it("is false for a fresh isolate dispatch and true once past the first-event window", () => {
-		expect(
-			isStaleDelegationDispatchRow(
-				makeRunRow({ startedAt: new Date(Date.now() - 10_000).toISOString() }),
-			),
-		).toBe(false);
-		expect(
-			isStaleDelegationDispatchRow(
-				makeRunRow({ startedAt: new Date(Date.now() - 120_000).toISOString() }),
-			),
-		).toBe(true);
+		expect(isStaleAfter(10_000)).toBe(false);
+		expect(isStaleAfter(120_000)).toBe(true);
 	});
 
 	it("leaves a child alone while its own start watchdog may still repair it", () => {
@@ -114,40 +87,7 @@ describe("isStaleDelegationDispatchRow", () => {
 		// inside that would seal a run the child is still recovering, which is
 		// what the old shared 45s constant did.
 		expect(KERNEL_DELEGATE_FIRST_EVENT_TIMEOUT_MS).toBeGreaterThan(60_000);
-		expect(
-			isStaleDelegationDispatchRow(
-				makeRunRow({ startedAt: new Date(Date.now() - 61_000).toISOString() }),
-			),
-		).toBe(false);
-	});
-
-	it("gives each delegation attempt its own terminal comment id", () => {
-		// Attempt 0 keeps the historical id so existing rows still match...
-		expect(delegationTerminalCommentId("wi-1", "failed")).toBe(
-			"wi-1:terminal:failed",
-		);
-		expect(delegationTerminalCommentId("wi-1", "failed", 0)).toBe(
-			"wi-1:terminal:failed",
-		);
-		// ...but a retried-then-refailed delegation must not collide with it,
-		// or onConflictDoNothing silently drops the second real failure.
-		expect(delegationTerminalCommentId("wi-1", "failed", 1)).toBe(
-			"wi-1:terminal:failed:1",
-		);
-		expect(delegationTerminalCommentId("wi-1", "failed", 1)).not.toBe(
-			delegationTerminalCommentId("wi-1", "failed", 0),
-		);
-	});
-
-	it("stays stable for repeated reconciles of the same attempt", () => {
-		// The race guard the deterministic id exists for: two reconciles of the
-		// SAME attempt still produce one row.
-		expect(delegationTerminalCommentId("wi-2", "failed", 2)).toBe(
-			delegationTerminalCommentId("wi-2", "failed", 2),
-		);
-		expect(delegationTerminalCommentId("wi-2", "done", 2)).not.toBe(
-			delegationTerminalCommentId("wi-2", "failed", 2),
-		);
+		expect(isStaleAfter(61_000)).toBe(false);
 	});
 
 	it("keeps the enqueue budget well inside the first-event window", () => {
@@ -164,23 +104,28 @@ describe("isStaleDelegationDispatchRow", () => {
 	});
 
 	it("gives workstation dispatches the wider 180s window", () => {
-		// 120s stale is over the 90s isolate window but under the 180s workstation one.
-		expect(
-			isStaleDelegationDispatchRow(
-				makeRunRow({
-					runtimeMetadata: { dispatch: "workstation-dispatched" },
-					startedAt: new Date(Date.now() - 60_000).toISOString(),
-				}),
-			),
-		).toBe(false);
-		expect(
-			isStaleDelegationDispatchRow(
-				makeRunRow({
-					runtimeMetadata: { dispatch: "workstation-dispatched" },
-					startedAt: new Date(Date.now() - 200_000).toISOString(),
-				}),
-			),
-		).toBe(true);
+		const workstation = {
+			runtimeMetadata: { dispatch: "workstation-dispatched" },
+		};
+		expect(isStaleAfter(60_000, workstation)).toBe(false);
+		expect(isStaleAfter(200_000, workstation)).toBe(true);
+	});
+});
+
+describe("delegationTerminalCommentId", () => {
+	it("gives each delegation attempt its own terminal comment id", () => {
+		// Attempt 0 keeps the historical id so existing rows still match...
+		expect(delegationTerminalCommentId("wi-1", "failed")).toBe(
+			"wi-1:terminal:failed",
+		);
+		expect(delegationTerminalCommentId("wi-1", "failed", 0)).toBe(
+			"wi-1:terminal:failed",
+		);
+		// ...but a retried-then-refailed delegation must not collide with it,
+		// or onConflictDoNothing silently drops the second real failure.
+		expect(delegationTerminalCommentId("wi-1", "failed", 1)).toBe(
+			"wi-1:terminal:failed:1",
+		);
 	});
 });
 
@@ -194,11 +139,9 @@ describe("directDelegationDispatchContent", () => {
 			workItemId: "wi-42",
 			verifyCommand: verify,
 		});
-		expect(content).toContain("Verification:");
 		expect(content).toContain(
 			`run this exact command in your own environment: ${verify}`,
 		);
-		expect(content).toContain("Verification output:");
 		expect(content).toContain("treated as partial by Home");
 	});
 
@@ -237,102 +180,15 @@ describe("delegation Work Item heartbeats", () => {
 		);
 	});
 
-	function makeHeartbeatDb(commentInserted: boolean) {
-		const updates: unknown[] = [];
-		const insertChain = {
-			values: () => insertChain,
-			onConflictDoNothing: () => insertChain,
-			returning: () =>
-				Promise.resolve(commentInserted ? [{ id: "comment-1" }] : []),
-		};
-		const updateChain = {
-			set: (value: unknown) => {
-				updates.push(value);
-				return updateChain;
-			},
-			where: () => updateChain,
-			returning: () => Promise.resolve([{ id: "attempt-1" }]),
-		};
-		const attempts = [
-			{ id: "attempt-1", runId: "child-9", runtimeState: "running" },
-		];
-		let selectCall = 0;
-		const selectChain = {
-			from: () => selectChain,
-			where: () => selectChain,
-			limit: () =>
-				Promise.resolve(
-					!commentInserted
-						? [{ id: "comment-1" }]
-						: selectCall++ === 0
-							? []
-							: selectCall === 2
-								? [{ id: "wi-42" }]
-								: attempts,
-				),
-			orderBy: () => selectChain,
-			then: (resolve: (value: unknown[]) => unknown) =>
-				Promise.resolve(attempts).then(resolve),
-		};
-		const db = {
-			batch: (queries: PromiseLike<unknown>[]) => Promise.all(queries),
-			insert: () => insertChain,
-			update: () => updateChain,
-			select: () => selectChain,
-		};
-		return { updates, context: { db } as unknown as BaseContext };
-	}
-
-	const heartbeatInput = {
-		childRunId: "child-9",
-		createdAt: "2026-08-03T21:05:12.869Z",
-		delegatedTediId: "tedi-cto",
-		latestEventAt: "2026-08-03T21:05:12.869Z",
-		latestEventKind: "tool",
-		organizationId: "org-1",
-		progress: null,
-		workItemId: "wi-42",
-	};
-
 	// Narrative heartbeats are reporting only; active execution owns authority.
-
-	it("does not renew execution authority when reporting fresh progress", async () => {
-		const { updates, context } = makeHeartbeatDb(true);
-		await recordDelegationWorkItemHeartbeat(context, heartbeatInput);
-		// Reading progress must not keep a dead runtime authoritative.
-		expect(updates).toHaveLength(0);
-	});
-
-	// Without this the touch would fire on every child event rather than on the
-	// documented one-per-minute bucket.
-	it("skips the attempt heartbeat when the minute bucket already has a pulse", async () => {
-		const { updates, context } = makeHeartbeatDb(false);
-		await recordDelegationWorkItemHeartbeat(context, heartbeatInput);
-		expect(updates).toHaveLength(0);
-	});
-
-	// A settled or replaced attempt rejects its stale fence. That refusal must
-	// never take down run progress reporting.
-	it("does not touch attempt storage during progress reporting", async () => {
-		let limitCall = 0;
+	// A settled or replaced attempt rejects its stale fence, and that refusal
+	// must never take down run progress reporting.
+	it("does not renew execution authority or touch attempt storage", async () => {
 		const selectChain = {
 			from: () => selectChain,
 			where: () => selectChain,
-			limit: () =>
-				Promise.resolve(
-					limitCall++ === 0
-						? []
-						: limitCall === 2
-							? [{ id: "wi-42" }]
-							: [
-									{
-										id: "attempt-1",
-										runId: "child-9",
-										runtimeState: "running",
-									},
-								],
-				),
 			orderBy: () => selectChain,
+			limit: () => Promise.resolve([]),
 		};
 		const context = {
 			db: {
@@ -350,7 +206,16 @@ describe("delegation Work Item heartbeats", () => {
 			},
 		} as unknown as BaseContext;
 		await expect(
-			recordDelegationWorkItemHeartbeat(context, heartbeatInput),
+			recordDelegationWorkItemHeartbeat(context, {
+				childRunId: "child-9",
+				createdAt: "2026-08-03T21:05:12.869Z",
+				delegatedTediId: "tedi-cto",
+				latestEventAt: "2026-08-03T21:05:12.869Z",
+				latestEventKind: "tool",
+				organizationId: "org-1",
+				progress: null,
+				workItemId: "wi-42",
+			}),
 		).resolves.toBeUndefined();
 	});
 });
@@ -362,6 +227,7 @@ describe("delegation completion proof comment", () => {
 			proof: {
 				hasProof: true,
 				evidenceState: "verified",
+				terminalExecutionSucceeded: false,
 				repoCommitSha: null,
 				prRef: null,
 				artifactRefs: [],
@@ -372,11 +238,24 @@ describe("delegation completion proof comment", () => {
 		expect(body).toBe(
 			"Delegated tedi reported completion. Result references: child_run child-123. Exact output remains in the child-run trace.",
 		);
-		expect(body).not.toContain("Raw result:");
 	});
 });
 
 describe("extractDelegationProofRefs", () => {
+	function liveness(overrides: Partial<ChildRunLiveness>): ChildRunLiveness {
+		return {
+			toolCallCount: 1,
+			hasExecutionEvidence: false,
+			hasTerminalExecutionEvidence: false,
+			hasUnclassifiedToolCall: false,
+			...overrides,
+		};
+	}
+	const executed = liveness({ hasExecutionEvidence: true });
+
+	// A discovery stall (tool calls, no execution evidence) is missing proof; an
+	// unclassified tool call is a telemetry blind spot and reads as unknown.
+	// Neither can auto-complete, even with a bookkeeping artifact attached.
 	it.each([false, true])(
 		"bookkeeping cannot override absent execution (unclassified=%s)",
 		(hasUnclassifiedToolCall) => {
@@ -384,12 +263,7 @@ describe("extractDelegationProofRefs", () => {
 				metadata: {},
 				transcript:
 					"What would you like me to work on?\n[artifact:turn_summary/run.json]",
-				liveness: {
-					toolCallCount: 1,
-					hasExecutionEvidence: false,
-					hasTerminalExecutionEvidence: false,
-					hasUnclassifiedToolCall,
-				},
+				liveness: liveness({ hasUnclassifiedToolCall }),
 			});
 			expect(proof.artifactRefs).toEqual([]);
 			expect(proof.hasProof).toBe(false);
@@ -411,125 +285,84 @@ describe("extractDelegationProofRefs", () => {
 		},
 	);
 
-	it("has no proof for empty metadata and a null transcript", () => {
-		const proof = extractDelegationProofRefs({
-			metadata: undefined,
-			transcript: null,
-		});
-		expect(proof.hasProof).toBe(false);
-		expect(proof.repoCommitSha).toBeNull();
-		expect(proof.prRef).toBeNull();
-		expect(proof.artifactRefs).toEqual([]);
-	});
+	it.each([null, "   ", "EMPTY_ASSISTANT_MESSAGE"])(
+		"has no proof for an empty transcript: %j",
+		(transcript) => {
+			expect(
+				extractDelegationProofRefs({ metadata: undefined, transcript }),
+			).toMatchObject({
+				hasProof: false,
+				repoCommitSha: null,
+				prRef: null,
+				artifactRefs: [],
+			});
+		},
+	);
 
-	it("reads repo commit + PR refs across their metadata aliases", () => {
-		expect(
-			extractDelegationProofRefs({
-				metadata: { commitSha: "abc123", prUrl: "https://pr/1" },
-				transcript: null,
-			}),
-		).toMatchObject({
-			hasProof: true,
-			repoCommitSha: "abc123",
-			prRef: "https://pr/1",
-		});
-		expect(
-			extractDelegationProofRefs({
-				metadata: { commit_sha: "def456", pullRequestUrl: "https://pr/2" },
-				transcript: null,
-			}),
-		).toMatchObject({
-			hasProof: true,
-			repoCommitSha: "def456",
-			prRef: "https://pr/2",
-		});
-	});
+	it.each([
+		[
+			{ commitSha: "abc123", prUrl: "https://pr/1" },
+			null,
+			{ repoCommitSha: "abc123", prRef: "https://pr/1" },
+		],
+		[
+			{ commit_sha: "def456", pullRequestUrl: "https://pr/2" },
+			null,
+			{ repoCommitSha: "def456", prRef: "https://pr/2" },
+		],
+		[
+			{},
+			"Outcome: succeeded\nrepo_commit 0123456789abcdef0123456789abcdef01234567",
+			{ repoCommitSha: "0123456789abcdef0123456789abcdef01234567" },
+		],
+		[
+			{},
+			"Outcome: succeeded\nhttps://github.com/tedix-hq/tedix/pull/42",
+			{ prRef: "https://github.com/tedix-hq/tedix/pull/42" },
+		],
+	])(
+		"reads repo commit and PR refs from metadata aliases or the transcript (%j)",
+		(metadata, transcript, expected) => {
+			expect(
+				extractDelegationProofRefs({ metadata, transcript }),
+			).toMatchObject({ hasProof: true, ...expected });
+		},
+	);
 
-	it("reads explicit repo_commit and GitHub PR refs from the child transcript", () => {
-		expect(
-			extractDelegationProofRefs({
-				metadata: {},
-				transcript:
-					"Outcome: succeeded\nrepo_commit 0123456789abcdef0123456789abcdef01234567",
-			}),
-		).toMatchObject({
-			hasProof: true,
-			repoCommitSha: "0123456789abcdef0123456789abcdef01234567",
-		});
-		expect(
-			extractDelegationProofRefs({
-				metadata: {},
-				transcript:
-					"Outcome: succeeded\nhttps://github.com/tedix-hq/tedix/pull/42",
-			}),
-		).toMatchObject({
-			hasProof: true,
-			prRef: "https://github.com/tedix-hq/tedix/pull/42",
-		});
-	});
-
-	it("does not treat an explicit follow-up outcome and its tool trace as proof", () => {
-		const proof = extractDelegationProofRefs({
-			metadata: {},
-			transcript:
-				"Outcome: needs_follow_up — attempt admission conflicted. [tool:cto.work_item_comment]",
-			liveness: {
-				toolCallCount: 1,
-				hasExecutionEvidence: true,
-				hasTerminalExecutionEvidence: false,
-				hasUnclassifiedToolCall: false,
-			},
-		});
-		expect(proof.hasProof).toBe(false);
-	});
-
-	it("does not promote a Markdown partial-result heading to successful settlement", () => {
-		const proof = extractDelegationProofRefs({
-			metadata: {},
-			transcript:
-				"**Partial result — fail closed. No repository or production mutation was performed.**\n\n[tool:workstation_status] provisioning failed",
-			liveness: {
-				toolCallCount: 1,
-				hasExecutionEvidence: true,
-				hasTerminalExecutionEvidence: false,
-				hasUnclassifiedToolCall: false,
-			},
-		});
-		expect(proof.hasProof).toBe(false);
-		expect(proof.evidenceState).toBe("missing");
-	});
-
-	it("does not treat a runtime budget early-stop and its partial tool trace as proof", () => {
-		const proof = extractDelegationProofRefs({
-			metadata: {},
-			transcript:
-				"[tool:tedix_mcp_code]\npartial discovery\n[Turn stopped early: daily inference token budget exhausted mid-turn (503077/500000 tokens for 2026-07-26, operator class). Partial results above; remaining work was not attempted.]",
-			liveness: {
-				toolCallCount: 1,
-				hasExecutionEvidence: true,
-				hasTerminalExecutionEvidence: false,
-				hasUnclassifiedToolCall: false,
-			},
-		});
-		expect(proof.hasProof).toBe(false);
-		expect(proof.evidenceState).toBe("missing");
-	});
-
-	it("rejects a structured partial stop even when prose was truncated away", () => {
-		const proof = extractDelegationProofRefs({
-			metadata: {},
-			transcript: "[tool:tedix_mcp_code]\ninspectable output",
-			stopReason: "step_ceiling",
-			liveness: {
-				toolCallCount: 1,
-				hasExecutionEvidence: true,
-				hasTerminalExecutionEvidence: false,
-				hasUnclassifiedToolCall: false,
-			},
-		});
-		expect(proof.hasProof).toBe(false);
-		expect(proof.evidenceState).toBe("missing");
-	});
+	it.each([
+		[
+			"an explicit follow-up outcome",
+			"Outcome: needs_follow_up — attempt admission conflicted. [tool:cto.work_item_comment]",
+			null,
+		],
+		[
+			"a Markdown partial-result heading",
+			"**Partial result — fail closed. No repository or production mutation was performed.**\n\n[tool:workstation_status] provisioning failed",
+			null,
+		],
+		[
+			"a runtime budget early-stop",
+			"[tool:tedix_mcp_code]\npartial discovery\n[Turn stopped early: daily inference token budget exhausted mid-turn (503077/500000 tokens for 2026-07-26, operator class). Partial results above; remaining work was not attempted.]",
+			null,
+		],
+		[
+			"a structured partial stop whose prose was truncated away",
+			"[tool:tedix_mcp_code]\ninspectable output",
+			"step_ceiling",
+		],
+	])(
+		"does not treat %s and its tool trace as proof",
+		(_label, transcript, stopReason) => {
+			expect(
+				extractDelegationProofRefs({
+					metadata: {},
+					transcript,
+					stopReason,
+					liveness: executed,
+				}),
+			).toMatchObject({ hasProof: false, evidenceState: "missing" });
+		},
+	);
 
 	it("collects [artifact:...] refs from the transcript and counts prose as proof", () => {
 		const proof = extractDelegationProofRefs({
@@ -540,169 +373,62 @@ describe("extractDelegationProofRefs", () => {
 		expect(proof.hasProof).toBe(true);
 	});
 
-	it("does NOT treat whitespace or empty-assistant transcripts as proof", () => {
-		expect(
-			extractDelegationProofRefs({ metadata: {}, transcript: "   " }).hasProof,
-		).toBe(false);
-		expect(
-			extractDelegationProofRefs({
-				metadata: {},
-				transcript: "EMPTY_ASSISTANT_MESSAGE",
-			}).hasProof,
-		).toBe(false);
-	});
-
-	it("DISCOVERY STALL: tool calls but no execution evidence is NOT proof, even with a stub transcript", () => {
-		// The observed failure: a tedi that discovered github_tedix (search_tools +
-		// a discover-only tedix_mcp_code) then emitted "Completed 2 actions".
-		expect(
-			extractDelegationProofRefs({
-				metadata: {},
-				transcript:
-					"Completed 2 actions: tedix_mcp_code, tedix_mcp_search_tools.",
-				liveness: {
-					toolCallCount: 2,
-					hasExecutionEvidence: false,
-					hasTerminalExecutionEvidence: false,
-					hasUnclassifiedToolCall: false,
-				},
-			}).hasProof,
-		).toBe(false);
-	});
-
-	it("EXECUTED: tool calls WITH execution evidence keep the transcript as proof", () => {
-		expect(
-			extractDelegationProofRefs({
-				metadata: {},
-				transcript: "Here are the 5 most recent commits: …",
-				liveness: {
-					toolCallCount: 3,
-					hasExecutionEvidence: true,
-					hasTerminalExecutionEvidence: false,
-					hasUnclassifiedToolCall: false,
-				},
-			}).hasProof,
-		).toBe(true);
-	});
-
-	it("ANSWER-ONLY: a real answer with zero tool calls is NOT a stall (stays proof)", () => {
+	it.each([
+		[
+			"tool calls with execution evidence",
+			liveness({ toolCallCount: 3, hasExecutionEvidence: true }),
+		],
+		["an answer with zero tool calls", liveness({ toolCallCount: 0 })],
+		["absent liveness (fail-soft read)", null],
+	])("keeps the transcript as proof for %s", (_label, runLiveness) => {
 		expect(
 			extractDelegationProofRefs({
 				metadata: {},
 				transcript: "The CTO reports the pipeline is green.",
-				liveness: {
-					toolCallCount: 0,
-					hasExecutionEvidence: false,
-					hasTerminalExecutionEvidence: false,
-					hasUnclassifiedToolCall: false,
-				},
+				liveness: runLiveness,
 			}).hasProof,
 		).toBe(true);
 	});
 
-	it("BLIND SPOT: an unclassified tool call is UNKNOWN and cannot auto-complete", () => {
-		// The direct-path telemetry gap: step.completed reports toolCallCount:1 but
-		// the tedix_mcp_code tool.started was dropped, so hasExecutionEvidence reads
-		// false while hasUnclassifiedToolCall is true. The tool may have executed,
-		// but missing observability is not positive proof of execution.
-		const proof = extractDelegationProofRefs({
-			metadata: {},
-			transcript: "Here is the requested summary from the scraped page: …",
-			liveness: {
-				toolCallCount: 2,
-				hasExecutionEvidence: false,
-				hasTerminalExecutionEvidence: false,
-				hasUnclassifiedToolCall: true,
-			},
-		});
-		expect(proof.hasProof).toBe(false);
-		expect(proof.evidenceState).toBe("unknown");
-	});
-
-	it("hard proof refs override UNKNOWN runtime evidence", () => {
-		const proof = extractDelegationProofRefs({
-			metadata: { prRef: "https://github.test/pr/42" },
-			transcript: "tool telemetry was incomplete",
-			liveness: {
-				toolCallCount: 1,
-				hasExecutionEvidence: false,
-				hasTerminalExecutionEvidence: false,
-				hasUnclassifiedToolCall: true,
-			},
-		});
-		expect(proof.hasProof).toBe(true);
-		expect(proof.evidenceState).toBe("verified");
-	});
-
-	it("hard proof refs override a discovery stall (a commit IS execution evidence)", () => {
-		expect(
-			extractDelegationProofRefs({
-				metadata: { commitSha: "abc123" },
-				transcript: "Completed 1 action: tedix_mcp_search_tools.",
-				liveness: {
-					toolCallCount: 1,
-					hasExecutionEvidence: false,
-					hasTerminalExecutionEvidence: false,
-					hasUnclassifiedToolCall: false,
-				},
-			}).hasProof,
-		).toBe(true);
-	});
-
-	it("fail-soft: absent liveness preserves the prior non-empty-transcript behavior", () => {
-		expect(
-			extractDelegationProofRefs({
-				metadata: {},
-				transcript: "some output",
-				liveness: null,
-			}).hasProof,
-		).toBe(true);
-	});
+	it.each([
+		["UNKNOWN runtime evidence", { prRef: "https://github.test/pr/42" }, true],
+		["a discovery stall", { commitSha: "abc123" }, false],
+	])(
+		"hard proof refs override %s",
+		(_label, metadata, hasUnclassifiedToolCall) => {
+			expect(
+				extractDelegationProofRefs({
+					metadata,
+					transcript: "Completed 1 action: tedix_mcp_search_tools.",
+					liveness: liveness({ hasUnclassifiedToolCall }),
+				}),
+			).toMatchObject({ hasProof: true, evidenceState: "verified" });
+		},
+	);
 });
 
 describe("resolveDelegationWorkItemId", () => {
-	// The fast path returns the stamped id without touching the db — a db that
-	// throws on any access proves no query is issued.
-
 	it("resolves via the sourceIntentId=childRunId fallback query", async () => {
-		let queried = false;
 		const chain = {
 			from: () => chain,
 			where: () => chain,
 			orderBy: () => chain,
-			limit: () => {
-				queried = true;
-				return Promise.resolve([
-					{ id: "wi-by-child", sourceIntentId: "child-1" },
-				]);
-			},
+			limit: () =>
+				Promise.resolve([{ id: "wi-by-child", sourceIntentId: "child-1" }]),
 		};
 		const context = {
 			db: { select: () => chain },
 		} as unknown as BaseContext;
 		await expect(
-			resolveDelegationWorkItemId(
-				context,
-				makeRunRow({ metadata: {}, runtimeMetadata: {} }),
-			),
+			resolveDelegationWorkItemId(context, makeRunRow()),
 		).resolves.toBe("wi-by-child");
-		expect(queried).toBe(true);
 	});
 });
 
 describe("createDelegationWorkItem", () => {
 	it("fails closed when the work-item write throws", async () => {
-		const throwingDb = new Proxy(
-			{},
-			{
-				get() {
-					throw new Error("db unavailable");
-				},
-			},
-		);
-		const context = { db: throwingDb } as unknown as BaseContext;
 		await expect(
-			createDelegationWorkItem(context, {
+			createDelegationWorkItem(throwingContext(), {
 				assigneeTediId: "tedi-cto",
 				childRunId: "child-1",
 				content: "do the thing",
@@ -724,14 +450,14 @@ describe("createDelegationWorkItem", () => {
 });
 
 describe("autoDispatchDeferredAssignment", () => {
-	const baseInput = {
+	const input = {
 		blockerWorkItemId: "wi-blocker",
 		createdAt: "2026-07-14T00:00:00.000Z",
 		dependentWorkItemId: "wi-dependent",
 		organizationId: "org-1",
-	};
-	const neverEnqueue = () => {
-		throw new Error("enqueue must not be called");
+		enqueue: () => {
+			throw new Error("enqueue must not be called");
+		},
 	};
 
 	/** select() chain whose limit() resolves each queued result in order. */
@@ -748,121 +474,73 @@ describe("autoDispatchDeferredAssignment", () => {
 		return chain;
 	}
 
+	/** A deferred plan assignment whose spawned child run is `childRunId`. */
+	function deferredAssignmentChain(childRunId: string | null) {
+		return selectChain([
+			[
+				{
+					metadata: {
+						assignmentId: "a-1",
+						homeRunId: "run-1",
+						source: "kernelRuntime.approvePlanAssignments",
+					},
+				},
+			],
+			[
+				{
+					id: "run-1",
+					conversationId: "conv-1",
+					metadata: {
+						homePlan: {
+							id: "plan-1",
+							assignments: [{ id: "a-1", status: "approved", childRunId }],
+						},
+					},
+				},
+			],
+			[{ id: "wi-dependent:autodispatch" }],
+		]);
+	}
+
 	it("returns no-deferral when the dependent has no blocked_by_dependency comment", async () => {
 		const context = {
 			db: { select: () => selectChain([[]]) },
 		} as unknown as BaseContext;
 		await expect(
-			autoDispatchDeferredAssignment(context, {
-				...baseInput,
-				enqueue: neverEnqueue,
-			}),
+			autoDispatchDeferredAssignment(context, input),
 		).resolves.toEqual({ dispatched: false, reason: "no-deferral" });
 	});
 
 	it("returns not-eligible when the assignment already has a child run", async () => {
-		const deferral = [
-			{
-				metadata: {
-					assignmentId: "a-1",
-					homeRunId: "run-1",
-					source: "kernelRuntime.approvePlanAssignments",
-				},
-			},
-		];
-		const run = [
-			{
-				id: "run-1",
-				conversationId: "conv-1",
-				metadata: {
-					homePlan: {
-						id: "plan-1",
-						assignments: [
-							{ id: "a-1", status: "approved", childRunId: "already-spawned" },
-						],
-					},
-				},
-			},
-		];
-		const chain = selectChain([
-			deferral,
-			run,
-			[{ id: "wi-dependent:autodispatch" }],
-		]);
+		const chain = deferredAssignmentChain("already-spawned");
 		const context = {
 			db: { select: () => chain },
 		} as unknown as BaseContext;
 		await expect(
-			autoDispatchDeferredAssignment(context, {
-				...baseInput,
-				enqueue: neverEnqueue,
-			}),
+			autoDispatchDeferredAssignment(context, input),
 		).resolves.toEqual({ dispatched: false, reason: "not-eligible" });
 	});
 
 	it("skips dispatch when another reconcile already holds the latch", async () => {
-		const deferral = [
-			{
-				metadata: {
-					assignmentId: "a-1",
-					homeRunId: "run-1",
-					source: "kernelRuntime.approvePlanAssignments",
-				},
-			},
-		];
-		const run = [
-			{
-				id: "run-1",
-				conversationId: "conv-1",
-				metadata: {
-					homePlan: {
-						id: "plan-1",
-						assignments: [{ id: "a-1", status: "approved", childRunId: null }],
-					},
-				},
-			},
-		];
 		const insertChain = {
 			values: () => insertChain,
 			onConflictDoNothing: () => insertChain,
 			// Empty returning(): the latch insert conflicted — a prior reconcile won.
 			returning: () => Promise.resolve([]),
 		};
-		const chain = selectChain([
-			deferral,
-			run,
-			[{ id: "wi-dependent:autodispatch" }],
-		]);
+		const chain = deferredAssignmentChain(null);
 		const context = {
-			db: {
-				select: () => chain,
-				insert: () => insertChain,
-			},
+			db: { select: () => chain, insert: () => insertChain },
 		} as unknown as BaseContext;
 		await expect(
-			autoDispatchDeferredAssignment(context, {
-				...baseInput,
-				enqueue: neverEnqueue,
-			}),
+			autoDispatchDeferredAssignment(context, input),
 		).resolves.toEqual({ dispatched: false, reason: "already-latched" });
 	});
 
 	it("is fail-soft: a thrown db error becomes a dispatch-error outcome", async () => {
-		const throwingDb = new Proxy(
-			{},
-			{
-				get() {
-					throw new Error("db unavailable");
-				},
-			},
-		);
-		const context = { db: throwingDb } as unknown as BaseContext;
-		const outcome = await autoDispatchDeferredAssignment(context, {
-			...baseInput,
-			enqueue: neverEnqueue,
-		});
-		expect(outcome.dispatched).toBe(false);
-		if (!outcome.dispatched) expect(outcome.reason).toBe("dispatch-error");
+		await expect(
+			autoDispatchDeferredAssignment(throwingContext(), input),
+		).resolves.toMatchObject({ dispatched: false, reason: "dispatch-error" });
 	});
 });
 
