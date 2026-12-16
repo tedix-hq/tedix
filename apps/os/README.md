@@ -176,20 +176,31 @@ The SPA bakes its public identity into the bundle at build time and has **no
 Tedix Cloud default**. `dev/build-config.ts` resolves each value in this order
 and fails the build, naming the missing variables, when none applies:
 
-| Variable                         | Meaning                              | Local-lane sentinel          |
-| -------------------------------- | ------------------------------------ | ---------------------------- |
-| `TEDIX_BUILD_API_URL`            | Direct API origin for bearer calls   | `http://localhost:3030/api`  |
-| `TEDIX_BUILD_DESCOPE_PROJECT_ID` | Descope project of this installation | `local-development-disabled` |
-| `TEDIX_BUILD_DESCOPE_BASE_URL`   | Descope base URL (auth host)         | `http://127.0.0.1:9`         |
+| Variable                         | Meaning                                | Local-lane sentinel          |
+| -------------------------------- | -------------------------------------- | ---------------------------- |
+| `TEDIX_BUILD_API_URL`            | Direct API origin for bearer calls     | `http://localhost:3030/api`  |
+| `TEDIX_BUILD_DESCOPE_PROJECT_ID` | Descope project of this installation   | `local-development-disabled` |
+| `TEDIX_BUILD_DESCOPE_BASE_URL`   | Descope base URL (auth host)           | `http://127.0.0.1:9`         |
+| `TEDIX_BUILD_OS_URL`             | Canonical HTTPS origin of this OS      | `https://os.tedix.dev`       |
+| `TEDIX_BUILD_SESSION_BROKER_URL` | Canonical HTTPS origin of session auth | `https://auth.tedix.dev`     |
 
 1. The `TEDIX_BUILD_*` environment variable, when set.
 2. The sentinel above, only in the isolated local lane (`bun run-local`, which
    sets `TEDIX_BUILD_LOCAL_DEMO_ENABLED=true`) and the fixture dev server.
 3. The text bindings of `cloudflare.config.ts` for the build mode (`API_URL`,
-   `DESCOPE_PROJECT_ID`, `DESCOPE_BASE_URL`), the same non-secret Worker
-   config `src/worker.ts` runs on. This is how a plain production
-   `bun run build` gets its values. The checked-in config carries the
-   `configured-via-private-overlay` placeholder, which counts as unset.
+   `DESCOPE_PROJECT_ID`, `DESCOPE_BASE_URL`, `OS_URL`, `SESSION_BROKER_URL`),
+   the same non-secret Worker config `src/worker.ts` runs on. This is how a
+   plain production `bun run build` gets its values. The checked-in config
+   carries the `configured-via-private-overlay` placeholder, which counts as
+   unset.
+4. The managed origins, `https://os.tedix.dev` for `OS_URL` and
+   `https://auth.tedix.dev` for `SESSION_BROKER_URL`, only when the resolved
+   `DESCOPE_BASE_URL` is `https://auth.tedix.dev`.
+
+Outside the local lane, `OS_URL` and `SESSION_BROKER_URL` must be canonical
+HTTPS origins (no port, path or credentials) that differ from each other.
+`SESSION_BROKER_URL` must equal `DESCOPE_BASE_URL`, and the two managed origins
+cannot be mixed with custom ones.
 
 `TEDIX_BUILD_DESCOPE_STYLE_ID` stays optional and env-only; empty means the
 project default.
