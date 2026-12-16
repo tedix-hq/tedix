@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
+import { humanize, sentenceCase } from "@/lib/format";
 import {
 	catalogRecentChangesQueryOptions,
 	catalogSyncLogsQueryOptions,
@@ -35,14 +38,22 @@ function RecentChanges() {
 	const query = useQuery(catalogRecentChangesQueryOptions());
 	const rows = query.data?.changes ?? [];
 	return (
-		<section aria-labelledby="catalog-recent-changes-heading" className="mt-4">
+		<section
+			aria-labelledby="catalog-recent-changes-heading"
+			aria-busy={query.isPending}
+			className="mt-4"
+		>
 			<Text as="h3" id="catalog-recent-changes-heading" weight="semibold">
 				Recent changes
 			</Text>
 			{query.isError ? (
-				<Message>Recent changes could not be loaded.</Message>
+				<LoadError
+					title="Recent changes could not be loaded"
+					onRetry={() => query.refetch()}
+					retrying={query.isFetching}
+				/>
 			) : query.isPending ? (
-				<Message>Loading recent changes…</Message>
+				<ListSkeleton />
 			) : rows.length === 0 ? (
 				<Message>No catalog changes recorded yet.</Message>
 			) : (
@@ -69,7 +80,7 @@ function RecentChanges() {
 										: ""}
 								</Text>
 							</div>
-							<Badge variant="outline">{change.changeType}</Badge>
+							<Badge variant="outline">{sentenceCase(change.changeType)}</Badge>
 						</li>
 					))}
 				</Collection>
@@ -82,14 +93,22 @@ function SyncRuns() {
 	const query = useQuery(catalogSyncLogsQueryOptions());
 	const rows = query.data?.logs ?? [];
 	return (
-		<section aria-labelledby="catalog-sync-runs-heading" className="mt-4">
+		<section
+			aria-labelledby="catalog-sync-runs-heading"
+			aria-busy={query.isPending}
+			className="mt-4"
+		>
 			<Text as="h3" id="catalog-sync-runs-heading" weight="semibold">
 				Sync runs
 			</Text>
 			{query.isError ? (
-				<Message>Sync runs could not be loaded.</Message>
+				<LoadError
+					title="Sync runs could not be loaded"
+					onRetry={() => query.refetch()}
+					retrying={query.isFetching}
+				/>
 			) : query.isPending ? (
-				<Message>Loading sync runs…</Message>
+				<ListSkeleton />
 			) : rows.length === 0 ? (
 				<Message>No sync runs recorded yet.</Message>
 			) : (
@@ -101,8 +120,8 @@ function SyncRuns() {
 						>
 							<div className="min-w-0">
 								<Text as="span" role="label">
-									{log.syncType}
-									{log.source ? ` · ${log.source}` : ""}
+									{log.syncType === "r2" ? "R2" : sentenceCase(log.syncType)}
+									{log.source ? ` · ${humanize(log.source)}` : ""}
 								</Text>
 								<Text as="p" role="caption" tone="secondary" className="m-0">
 									{relativeTime(log.startedAt)} · {counts(log)}
@@ -119,7 +138,7 @@ function SyncRuns() {
 								) : null}
 							</div>
 							<Badge variant={log.error ? "error" : "outline"}>
-								{log.status ?? "unknown"}
+								{sentenceCase(log.status ?? "unknown")}
 							</Badge>
 						</li>
 					))}
