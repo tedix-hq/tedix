@@ -6,6 +6,9 @@ import {
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import type { NewProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
+import { createRouterClient } from "@orpc/server";
+import type { BaseContext } from "../rpc/orpc";
+import { ask } from "../rpc/routers/memory-graph/ask";
 import { probeAeoQuery } from "./aeo-probe";
 import { proposeCmsEditorDraft } from "./cms-editor-proposals";
 import type { KernelEnv } from "../rpc/routers/kernel/llm";
@@ -18,7 +21,9 @@ const mocks = vi.hoisted(() => ({
 	spend: vi.fn(),
 	usage: vi.fn(),
 	residencyPolicy: vi.fn(),
+	recall: vi.fn(),
 }));
+vi.mock("./memory-hybrid-recall", () => ({ recallMemoryFacts: mocks.recall }));
 vi.mock("../lib/traced-ai", async () => ({
 	tracedAi: { generateObject: (await import("ai")).generateObject },
 	objectSpanTelemetry: () => ({ functionId: "cms.editor_proposal" }),
@@ -117,7 +122,11 @@ const policy = (sourceOrder: string[]): OrganizationRunnerPolicy => ({
 	...platformRunnerPolicy,
 	providers: {
 		"workers-ai": platformRunnerPolicy.providers!["workers-ai"]!,
-		"gateway/example": { ...gatewayProvider, efforts: [] },
+		"gateway/example": {
+			...gatewayProvider,
+			efforts: [],
+			models: { "openai/gpt-4o-mini": {} },
+		},
 	},
 	sourceOrder,
 });
@@ -283,4 +292,76 @@ it("refuses a hidden AEO model even when explicitly requested", async () => {
 	expect(gateway).not.toHaveBeenCalled();
 	expect(workers).not.toHaveBeenCalled();
 	expect(mocks.budget).not.toHaveBeenCalled();
+});
+
+const brainContext = {
+	authType: "user",
+	db: {} as BaseContext["db"],
+	env,
+	headers: new Headers(),
+	organizationId: "owner-org",
+	url: new URL("https://api.tedix.test/rpc/memoryGraph/ask"),
+	user: { sub: "brain-reader", permissions: ["tedis:read"], roles: [] },
+} as unknown as BaseContext;
+const brainFact = {
+	id: "fact-staging",
+	content: "Validate releases in staging.",
+};
+
+it("answers Brain questions with citations on the organization's own gateway", async () => {
+	mocks.policy.mockResolvedValue({
+		...policy(["gateway/example", "workers-ai"]),
+		backgroundModelRef: "gateway/example/openai/gpt-4o-mini",
+	});
+	mocks.recall.mockResolvedValue([{ fact: brainFact }]);
+	gateway.mockImplementation(async () =>
+		Response.json({
+			choices: [
+				{
+					message: {
+						role: "assistant",
+						content: JSON.stringify({
+							answer: "Validate in staging.",
+							factIds: [brainFact.id],
+						}),
+					},
+					finish_reason: "stop",
+				},
+			],
+			usage: { prompt_tokens: 20, completion_tokens: 10 },
+		}),
+	);
+	await expect(
+		createRouterClient(ask, { context: brainContext })({
+			question: "Where do we validate?",
+		}),
+	).resolves.toEqual({
+		answer: "Validate in staging.",
+		citations: [{ factId: brainFact.id, excerpt: brainFact.content }],
+	});
+	expect(workers).not.toHaveBeenCalled();
+	const [url, init] = gateway.mock.calls[0]!;
+	expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
+	expect(JSON.parse(init.body).response_format.type).toBe("json_schema");
+	expect(mocks.insert.mock.calls[0]![1]).toMatchObject({
+		organizationId: "owner-org",
+		providerKeyId: "gateway/example",
+		settlementMode: "external",
+	});
+});
+
+it("sends no memory excerpts when Providers denies the Brain answer", async () => {
+	mocks.recall.mockResolvedValue([{ fact: brainFact }]);
+	mocks.policy.mockResolvedValue({
+		...policy(["gateway/example"]),
+		backgroundModelRef: "gateway/example/openai/gpt-4o-mini",
+	});
+	mocks.spend.mockResolvedValue({ costUsd: 1 });
+	await expect(
+		createRouterClient(ask, { context: brainContext })({
+			question: "Where do we validate?",
+		}),
+	).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+	expect(gateway).not.toHaveBeenCalled();
+	expect(workers).not.toHaveBeenCalled();
 });
