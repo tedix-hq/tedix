@@ -873,7 +873,7 @@ export const memoryGraphContract = base.router({
 					domain: z.string().optional(),
 					severity: GapSeveritySchema.optional(),
 					tediId: z.string().optional(),
-					limit: z.number().optional(),
+					limit: z.number().int().min(1).max(100).optional(),
 				}),
 			)
 			.output(z.object({ gaps: z.array(FactSchema) })),
@@ -1574,7 +1574,7 @@ export const memoryGraphContract = base.router({
 						.describe(
 							"Filter by status (queued/exploring/completed/deferred for curiosity, detected/proposed/approved/executing/completed/dismissed for optimization)",
 						),
-					limit: z.number().optional(),
+					limit: z.number().int().min(1).max(100).optional(),
 				}),
 			)
 			.output(

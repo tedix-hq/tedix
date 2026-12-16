@@ -9,6 +9,8 @@ import {
 	memoryFacts,
 	memoryEdges,
 	memoryDomains,
+	tediCuriosityQueue,
+	tediOptimizationSignals,
 } from "@tedix/db/schema/memory-graph";
 import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
 import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
@@ -29,12 +31,52 @@ import {
 	promote,
 } from "./memory-graph/review-lifecycle";
 import { opine } from "./memory-graph/review-reasoning";
-import { gapsDetect, gapsResolve } from "./memory-graph/gaps-health";
+import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
+import { optimizeBacklog } from "./memory-graph/optimize-operations";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	resolveMemoryFactOwnership,
 	resolveMemoryFactReviewUpdates,
 } from "./memory-graph/policy-operations";
+
+it("validates list limits for memory gaps and the optimization backlog", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(
+		schemaDdl(memoryFacts, tediCuriosityQueue, tediOptimizationSignals),
+	);
+	const client = createRouterClient(
+		{ gapsList, optimizeBacklog },
+		{
+			context: {
+				db: createDbClient(createD1Facade(sqlite)),
+				organizationId: "00000000-0000-4000-8000-000000000501",
+				authType: "user",
+				userId: "reader",
+				user: { sub: "reader", permissions: ["tedis:read"] },
+				headers: new Headers(),
+				env: { ENVIRONMENT: "test" } as CloudflareEnv,
+				url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+			} as BaseContext,
+		},
+	);
+
+	for (const limit of [-1, 0, 1.5, 101, 10000]) {
+		await expect(client.gapsList({ limit })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+		await expect(client.optimizeBacklog({ limit })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+	}
+	for (const input of [{}, { limit: 1 }, { limit: 100 }]) {
+		await expect(client.gapsList(input)).resolves.toEqual({ gaps: [] });
+		await expect(client.optimizeBacklog(input)).resolves.toEqual({
+			curiosityItems: [],
+			optimizationSignals: [],
+		});
+	}
+});
 
 describe("resolveMemoryFactOwnership", () => {
 	it("uses the forwarded unified-gateway tedi id for tedi-scoped memory", () => {
