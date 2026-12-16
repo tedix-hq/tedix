@@ -23,4 +23,25 @@ describe("critical-only autonomy v1", () => {
 			decideAutonomousAction({ risk: "low", content: "Research" }).autoApprove,
 		).toBe(false);
 	});
+
+	it.each([
+		[
+			"Review the open Work board and post a summary. Escalate to the owner only: money, legal, identity, credential revokes, production deletions.",
+			true,
+		],
+		[
+			"Triage the queue. Escalate only: money, legal, identity, deletions",
+			true,
+		],
+		["Delete the production database", false],
+		["Escalate to the owner: delete the production database.", false],
+		["Escalate only: money. Then pay the supplier invoice.", false],
+	])(
+		"rates the requested action, not an escalation list: %s",
+		(content, autoApprove) => {
+			expect(
+				decideAutonomousAction({ policy, risk: "low", content }).autoApprove,
+			).toBe(autoApprove);
+		},
+	);
 });

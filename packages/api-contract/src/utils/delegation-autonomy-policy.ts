@@ -183,6 +183,34 @@ function withoutNegatedObjectLists(content: string): string {
 	});
 }
 
+// "Escalate to the owner only: money, legal, identity, production deletions"
+// lists what the tedi must hand back instead of doing; it asks for none of it.
+// Only short noun members qualify: a member led by an action verb ("Escalate
+// to the owner: delete the database") stays subject to the gate.
+const escalationListPattern =
+	/\bescalat(?:e|ions?)\b(?:\s+(?:to|with)\s+(?:the\s+)?[\w.@'’-]+)?(?:\s+only)?(?:\s*:\s*|\s+(?:only\s+)?(?:for|on|about)\s+)([^.;!?\r\n]{1,400}?)(?=\s*(?:[.;!?\r\n]|$))/gi;
+const escalationMemberPattern = /^[a-z][\w'’/-]*(?:\s+[a-z][\w'’/-]*){0,3}$/i;
+const actionVerbLead = new RegExp(
+	`^(?:${[...criticalActions.negatedVerbs, ...criticalActions.negatedListVerbs, ...objectListPolicy.additionalVerbs].join("|")}|drop|destroy|purge|trash|transfer|refund|charge|buy|grant|revoke|rotate|sign|accept|execute|remove|invite|set|configure|repair|raise|increase|lower|issue|settle|void)\\b`,
+	"i",
+);
+
+export function withoutEscalationLists(content: string): string {
+	return content.replace(escalationListPattern, (clause, list: string) => {
+		const members = list
+			.split(/\s*,\s*|\s+(?:or|and|nor)\s+/i)
+			.map((member) => member.replace(/^(?:or|and)\s+/i, "").trim())
+			.filter(Boolean);
+		return members.length > 0 &&
+			members.every(
+				(member) =>
+					escalationMemberPattern.test(member) && !actionVerbLead.test(member),
+			)
+			? " "
+			: clause;
+	});
+}
+
 // A request that declares its effect is a draft creates or edits a record a
 // human still has to finalize; the classes that describe the finalized effect
 // (payment, external message, publication) do not apply to the draft itself.
@@ -308,7 +336,7 @@ export function humanReservedActionClasses(content: string): string[] {
 	// A read-only comparison can describe a paid option without authorizing it.
 	// Strip only the cost description; positive payment/spend instructions survive.
 	const unquoted = withoutKnowledgeQuestions(
-		withoutQuotedCommitSubjects(content),
+		withoutEscalationLists(withoutQuotedCommitSubjects(content)),
 	);
 	const actionContent = (
 		/^\s*(?:research|compare|evaluate)\b/i.test(unquoted) &&
