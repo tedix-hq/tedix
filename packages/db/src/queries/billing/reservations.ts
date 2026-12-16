@@ -22,7 +22,6 @@ import {
 	billingPlanVersions as schemaBillingPlanVersions,
 } from "../../schema/billing";
 import {
-	type BillingReservationStatus,
 	type BillingUsageReservation,
 	type BillingUsageSource,
 	anyBillingReservation,
@@ -90,33 +89,6 @@ export async function getVoiceBillingReservation(
 		)
 		.limit(1);
 	return row ?? null;
-}
-
-export async function listBillingUsageReservations(
-	db: DbClient,
-	params: {
-		organizationId: string;
-		status?: BillingReservationStatus;
-		limit?: number;
-	},
-): Promise<BillingUsageReservation[]> {
-	const billingUsageReservations = coreTable(
-		db,
-		schemaBillingUsageReservations,
-	);
-	return db
-		.select()
-		.from(billingUsageReservations)
-		.where(
-			and(
-				eq(billingUsageReservations.organizationId, params.organizationId),
-				params.status
-					? eq(billingUsageReservations.status, params.status)
-					: undefined,
-			),
-		)
-		.orderBy(desc(billingUsageReservations.createdAt))
-		.limit(params.limit ?? 100);
 }
 
 export type BillingReservationDecision =

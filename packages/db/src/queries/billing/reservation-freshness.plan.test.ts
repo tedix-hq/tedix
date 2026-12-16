@@ -2,10 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import {
-	getBillingReservationFreshness,
-	listBillingUsageReservations,
-} from "./reservations";
+import { getBillingReservationFreshness } from "./reservations";
 
 const NEWEST = "idx_billing_reservation_newest";
 const DAY = 24 * 60 * 60_000;
@@ -154,7 +151,7 @@ describe.each<{ statistics: Statistics }>([
 	});
 
 	it("holds every reservation in the index and offers it to no other read", async () => {
-		const { sqlite, db, plans, explain } = fixture(statistics);
+		const { sqlite, explain } = fixture(statistics);
 		const count = (query: string) => Number(sqlite.prepare(query).get()?.total);
 		expect(
 			count(
@@ -162,14 +159,12 @@ describe.each<{ statistics: Statistics }>([
 			),
 		).toBe(count("SELECT COUNT(*) AS total FROM billing_usage_reservations"));
 
-		await listBillingUsageReservations(db, { organizationId: "org-1" });
-		await listBillingUsageReservations(db, {
-			organizationId: "org-1",
-			status: "reserved",
-			limit: 5,
-		});
-		expect(plans).toHaveLength(2);
-		for (const plan of plans) expect(plan).not.toContain(NEWEST);
+		// Organization-scoped listings, newest first, with and without a status.
+		for (const query of [
+			"SELECT * FROM billing_usage_reservations WHERE organization_id = ? ORDER BY created_at DESC LIMIT ?",
+			"SELECT * FROM billing_usage_reservations WHERE organization_id = ? AND status = ? ORDER BY created_at DESC LIMIT ?",
+		])
+			expect(explain(query)).not.toContain(NEWEST);
 		// SQLite refuses a partial index whose condition the query does not
 		// state, so this cannot change with the statistics. A comparison with
 		// a parameter or with another constant does not state it.

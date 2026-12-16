@@ -13,7 +13,6 @@ import {
 	getBillingReservationFreshness,
 	getBillingReservationTokenEstimates,
 	getVoiceBillingReservation,
-	listBillingUsageReservations,
 	releaseBillingReservation,
 	reserveBillingUsage,
 } from "./reservations";
@@ -115,14 +114,10 @@ for (const store of ["d1", "postgres"] as const)
 				}),
 			).resolves.toMatchObject({ metadata: input.metadata });
 			expect(
-				await listBillingUsageReservations(db, {
-					organizationId: "org-example",
-				}),
-			).toHaveLength(1);
-			expect(
 				await getBillingReservationTokenEstimates(db, [
 					"hold",
 					"hold",
+					"replay",
 					...Array.from({ length: 150 }, (_, i) => `missing-${i}`),
 				]),
 			).toEqual([
