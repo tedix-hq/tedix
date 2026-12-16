@@ -11,6 +11,12 @@ import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "../client";
 import * as billing from "../schema/billing";
+import * as billingCostRollups from "../schema/billing-cost-rollups";
+import * as billingCredits from "../schema/billing-credits";
+import * as billingGatewayReconciliations from "../schema/billing-gateway-reconciliations";
+import * as billingProviderCosts from "../schema/billing-provider-costs";
+import * as billingServiceCredits from "../schema/billing-service-credits";
+import * as billingUsage from "../schema/billing-usage";
 import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -65,9 +71,17 @@ async function setup() {
 	);
 	sqlite.exec(
 		schemaDdl(
-			...(Object.values(billing).filter((value) =>
-				is(value, SQLiteTable),
-			) as SQLiteTable[]),
+			...([
+				billing,
+				billingCredits,
+				billingUsage,
+				billingProviderCosts,
+				billingCostRollups,
+				billingServiceCredits,
+				billingGatewayReconciliations,
+			]
+				.flatMap((module) => Object.values(module))
+				.filter((value) => is(value, SQLiteTable)) as SQLiteTable[]),
 		),
 	);
 	const migration = readFileSync(
