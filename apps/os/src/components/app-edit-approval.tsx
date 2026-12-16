@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { LoadingArea } from "@/components/loading-area";
 import { ProposalDiff } from "@/components/canvas-proposals";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -44,7 +45,25 @@ function useBaseRevision(workspaceId: string, edit: AppEditRequest) {
 		...appRuntimeCodeQueryOptions(workspaceId, edit.appId, base?.id),
 		enabled: !!base,
 	});
-	return { live, base, files: code.data?.code?.files ?? null };
+	const files = code.data?.code?.files ?? null;
+	const failed = [detail, revisions, code].find((query) => query.isError);
+	const missingBase =
+		!failed &&
+		((detail.isSuccess && !live) ||
+			(revisions.isSuccess && !base) ||
+			(code.isSuccess && !files));
+	return {
+		live,
+		base,
+		files,
+		error: failed?.error ?? null,
+		missingBase,
+		retry: () => {
+			for (const query of [detail, revisions, code]) {
+				if (query.isError) void query.refetch();
+			}
+		},
+	};
 }
 
 /** What the edit changes, file by file, in plain words. */
@@ -55,7 +74,10 @@ export function AppEditDiff({
 	workspaceId: string;
 	edit: AppEditRequest;
 }) {
-	const { base, files } = useBaseRevision(workspaceId, edit);
+	const { base, files, error, missingBase, retry } = useBaseRevision(
+		workspaceId,
+		edit,
+	);
 	const changes = useMemo(
 		() =>
 			base && files
@@ -66,6 +88,20 @@ export function AppEditDiff({
 				: null,
 		[base, files, edit.files],
 	);
+	if (error)
+		return (
+			<LoadError
+				title="This change could not be loaded"
+				error={error}
+				onRetry={retry}
+			/>
+		);
+	if (missingBase)
+		return (
+			<Text as="p" role="label" tone="secondary" className="m-0">
+				The original version is unavailable for comparison.
+			</Text>
+		);
 	if (!changes)
 		return (
 			<LoadingArea
@@ -85,7 +121,9 @@ export function AppEditDiff({
 			{changes.map((change) => (
 				<div key={change.path} className="grid min-w-0 gap-1">
 					<div className="flex min-w-0 flex-wrap items-center gap-2">
-						<code className="truncate text-sm">{change.path}</code>
+						<code className="truncate text-sm" title={change.path}>
+							{change.path}
+						</code>
 						<Badge variant="secondary">{KIND_LABEL[change.kind]}</Badge>
 					</div>
 					<ProposalDiff

@@ -418,7 +418,9 @@ export function AppDraftCard({
 									data-app-draft-file={change.path}
 								>
 									<div className="flex min-w-0 flex-wrap items-center gap-2">
-										<code className="truncate text-sm">{change.path}</code>
+										<code className="truncate text-sm" title={change.path}>
+											{change.path}
+										</code>
 										<Badge variant={CHANGE_VARIANT[change.kind]}>
 											{CHANGE_LABEL[change.kind]}
 										</Badge>
