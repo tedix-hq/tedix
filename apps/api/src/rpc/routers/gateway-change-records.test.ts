@@ -292,7 +292,7 @@ describe("owner and admin read of gateway change records", () => {
 	}
 
 	it("returns only the caller's organization's records", async () => {
-		const { sqlite, member } = await ledger();
+		const { member } = await ledger();
 		const own = await member(ORG_A, "owner-a")(DAY);
 		expect(own).toMatchObject({
 			from: "2026-11-18T00:00:00.000Z",
@@ -321,6 +321,19 @@ describe("owner and admin read of gateway change records", () => {
 			});
 	});
 
+	it("tells an owner where archived records are, and no other organization", async () => {
+		const { member, store } = await ledger();
+		const archive = { archivedBefore: DAY.until, manifestKeys: ["day.json"] };
+		const value = { count: 0, records: [], ...archive };
+		vi.spyOn(store.runtime, "organizationLogRange").mockResolvedValueOnce({
+			status: "live",
+			value,
+		});
+		expect(await member(ORG_A, "owner-a")(DAY)).toMatchObject(value);
+		const other = await member(ORG_B, "owner-b")(DAY);
+		expect(other).not.toHaveProperty("archivedBefore");
+	});
+
 	it("refuses everyone but an active owner or admin", async () => {
 		const { member, machine } = await ledger();
 		for (const refused of [
@@ -343,7 +356,7 @@ describe("owner and admin read of gateway change records", () => {
 	});
 
 	it("counts the whole range whatever the page, and ends the range before until", async () => {
-		const { sqlite, member } = await ledger();
+		const { member } = await ledger();
 		const read = member(ORG_A, "owner-a");
 		const first = await read({ ...DAY, limit: 3 });
 		expect(first).toMatchObject({ count: 4, nextAfterSequence: 4 });
@@ -377,7 +390,7 @@ describe("owner and admin read of gateway change records", () => {
 	});
 
 	it("filters by resource and actor, in the count as well as the page", async () => {
-		const { sqlite, member } = await ledger();
+		const { member } = await ledger();
 		const read = member(ORG_A, "owner-a");
 		const byResource = await read({ ...DAY, resource: "tool:send_example" });
 		expect(byResource.count).toBe(1);
@@ -545,21 +558,12 @@ describe("verifying an export offline", () => {
 
 	it("gives checkpoints only to an owner or admin of the organization", async () => {
 		const { audit } = await sealedLedger();
-		const checkpoints = (
-			organizationId: string,
-			sub: string,
-			input: Record<string, unknown> = {},
-		) =>
-			audit(organizationId, sub).listGatewayChangeRecordCheckpoints(
-				input as Record<string, never>,
-			);
+		const checkpoints = (organizationId: string, sub: string, input = {}) =>
+			audit(organizationId, sub).listGatewayChangeRecordCheckpoints(input);
 		const own = await checkpoints(ORG_B, "owner-b");
 		expect(own.checkpoints.length).toBeGreaterThan(0);
-		expect(
-			own.checkpoints.every(
-				(checkpoint) => checkpoint.organizationId === ORG_B,
-			),
-		).toBe(true);
+		for (const checkpoint of own.checkpoints)
+			expect(checkpoint.organizationId).toBe(ORG_B);
 		for (const [organizationId, sub] of [
 			[ORG_A, "member-a"],
 			[ORG_A, "owner-b"],
