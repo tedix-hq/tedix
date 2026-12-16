@@ -15,7 +15,7 @@ const workStatusWords: Record<string, string> = {
 export function workStatusDetail(detail: string): string {
 	return detail
 		.replace(/\b([Aa])n (?=attempt\b)/gi, "$1 ")
-		.replace(/\s+with work attempt-grant [\w-]+(?=\.|$)/g, "")
+		.replace(/\s+with (?:tedix )?work attempt-grant [\w-]+(?=\.|$)/g, "")
 		.replace(/\bmaxAttempts\b/g, "the run limit")
 		.replace(
 			/\b(?:attempts?|executors?|lanes?|disposition|evidence)\b/gi,

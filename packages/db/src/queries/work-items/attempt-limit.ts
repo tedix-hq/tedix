@@ -211,7 +211,7 @@ export function workAttemptLimitReason(
 			(!Number.isInteger(cap) || cap < 1 || cap > (factory ? 5 : 20))) ||
 		(factory && cap === null)
 	)
-		return "Invalid Attempt retry limit; the owner must set a valid maxAttempts in the Work specification.";
+		return `Invalid Attempt retry limit; the owner must set maxAttempts to a whole number from 1 to ${factory ? 5 : 20} in the Work specification.`;
 	if (
 		!factory &&
 		item.executorType === "external_agent" &&
@@ -220,7 +220,7 @@ export function workAttemptLimitReason(
 		return laneTaskFailureHold(item.id, latestTaskFailureId);
 	return factory
 		? "Factory Attempt retry limit exhausted; the owner must create replacement factory Work."
-		: `Attempt retry limit${cap === null ? "" : ` (${cap})`} exhausted; the owner must grant one extra Attempt with work attempt-grant ${item.id}.`;
+		: `Attempt retry limit${cap === null ? "" : ` (${cap})`} exhausted; the owner must grant one extra Attempt with tedix work attempt-grant ${item.id}.`;
 }
 
 export function laneTaskFailureHold(

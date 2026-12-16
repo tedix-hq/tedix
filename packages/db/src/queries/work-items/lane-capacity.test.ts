@@ -589,7 +589,7 @@ describe("shared lane admission on migrated D1", () => {
 		await f.settle(attempt, "failed", { metadata: agentFailure });
 		const failed = attempt.id;
 		expect((await f.admit("one", "-exhausted")).rejectionReason).toBe(
-			"Attempt retry limit (1) exhausted; the owner must grant one extra Attempt with work attempt-grant one.",
+			"Attempt retry limit (1) exhausted; the owner must grant one extra Attempt with tedix work attempt-grant one.",
 		);
 		const recorded = await grant(failed);
 		expect(recorded).toMatchObject({ attemptId: failed, workItemId: "one" });
