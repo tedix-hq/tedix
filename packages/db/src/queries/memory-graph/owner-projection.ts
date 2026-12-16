@@ -1,12 +1,4 @@
-import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import type { MemoryOwnerScope } from "@tedix/api-contract/schemas/memory-graph";
 import type { DbClient } from "../../client";
-import {
-	authorizeMemoryOwner,
-	memoryStoreName,
-	type MemoryOwnerAccess,
-} from "../../tenant-store/memory-owner";
-import type { TenantStore } from "../../tenant-store/store";
 import { readGraphEdgeBackfillPage } from "../graph-projection/hydration";
 import {
 	acquireGraphProjectionLease,
@@ -84,8 +76,6 @@ async function hydrateChange(db: DbClient, event: GraphProjectionOutboxEvent) {
 	}
 }
 
-type Change = Awaited<ReturnType<typeof hydrateChange>>;
-
 async function readRebuildEdges(
 	db: DbClient,
 	organizationId: string,
@@ -105,14 +95,6 @@ async function readRebuildEdges(
 	);
 	return { ...page, facts };
 }
-
-type OwnerProjectionResults = {
-	acquire: boolean;
-	release: void;
-	batch: { cursor: number; through: number; changes: Change[] };
-	checkpoint: boolean;
-	edges: Awaited<ReturnType<typeof readRebuildEdges>>;
-};
 
 const BATCH_SIZE = 32;
 
@@ -162,24 +144,4 @@ export async function executeOwnerProjection(
 		default:
 			throw new Error("Unknown owner projection operation");
 	}
-}
-
-/** Internal operator port. Source selection is explicit and has no shared-store fallback. */
-export async function queryOwnerProjection<
-	K extends keyof OwnerProjectionResults,
->(
-	config: { namespace: DurableObjectNamespace<TenantStore>; env: unknown },
-	requested: Extract<MemoryOwnerScope, { kind: "organization" }>,
-	access: MemoryOwnerAccess,
-	operation: OwnerProjectionOperation & { kind: K },
-): Promise<OwnerProjectionResults[K]> {
-	const owner = authorizeMemoryOwner(requested, access);
-	const store = durableObjectStubByName(
-		config.namespace,
-		config.env,
-		memoryStoreName(owner),
-	);
-	return store.ownedMemoryProjection(owner, operation) as Promise<
-		OwnerProjectionResults[K]
-	>;
 }

@@ -8,7 +8,7 @@ import { tenantStoreStub } from "../../tenant-store/router";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { memoryStoreName } from "../../tenant-store/memory-owner";
 import { backfillFactSearch } from "./hybrid-recall";
-import { queryOwnerProjection } from "./owner-projection";
+import type { executeOwnerProjection } from "./owner-projection";
 import { createTenantMemoryClient } from "./tenant-store";
 import {
 	queryMemory,
@@ -305,11 +305,14 @@ describe("memory TenantStore RPC in workerd", () => {
 			);
 		});
 		const acquire = (token: string) =>
-			queryOwnerProjection(config, owner, access, { kind: "acquire", token });
+			stub.ownedMemoryProjection(owner, { kind: "acquire", token });
 		const batch = (token: string) =>
-			queryOwnerProjection(config, owner, access, { kind: "batch", token });
+			stub.ownedMemoryProjection(owner, { kind: "batch", token });
 		expect(await acquire("interrupted")).toBe(true);
-		const first = await batch("interrupted");
+		const first = (await batch("interrupted")) as Extract<
+			Awaited<ReturnType<typeof executeOwnerProjection>>,
+			{ changes: unknown }
+		>;
 		expect(first.cursor).toBe(0);
 		expect(first.changes.map((change) => change.event.entityId)).toEqual([
 			"source",
@@ -317,10 +320,8 @@ describe("memory TenantStore RPC in workerd", () => {
 			"edge",
 		]);
 		const change = first.changes.find((row) => row.kind === "edge");
-		const rebuilt = await queryOwnerProjection(config, owner, access, {
-			kind: "edges",
-		});
-		expect(rebuilt.rows).toEqual([change?.row]);
+		const rebuilt = await stub.ownedMemoryProjection(owner, { kind: "edges" });
+		expect(rebuilt).toHaveProperty("rows", [change?.row]);
 		expect(change?.facts).toContainEqual(source);
 		expect(await acquire("retry")).toBe(false);
 		// Expire the original lease as if the consumer died before delivery.
@@ -332,7 +333,7 @@ describe("memory TenantStore RPC in workerd", () => {
 		expect(await acquire("retry")).toBe(true);
 		expect(await batch("retry")).toEqual(first);
 		const checkpoint = (token: string) =>
-			queryOwnerProjection(config, owner, access, {
+			stub.ownedMemoryProjection(owner, {
 				kind: "checkpoint",
 				token,
 				from: first.cursor,
