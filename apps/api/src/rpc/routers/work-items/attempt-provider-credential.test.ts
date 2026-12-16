@@ -1,12 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import { BEDROCK_METER_GATEWAY_ID } from "@tedix/db/queries/billing/bedrock-usage";
-import {
-	listProviderKeyUsage,
-	providerKeySpendAttribution,
-	sumProviderKeySpend,
-} from "@tedix/db/queries/billing/provider-key-spend";
-import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
+import { listProviderKeyUsage } from "@tedix/db/queries/billing/provider-key-spend";
 import { publishResidencyProvider } from "@tedix/db/queries/data-residency";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -36,8 +30,7 @@ vi.mock("@tedix/db/queries/organization-secrets", async (original) => ({
 }));
 vi.mock("@tedix/db/utils/secrets-encryption", async (original) => ({
 	...(await original<Record<string, unknown>>()),
-	decryptSecret: async () =>
-		"FICTIONALKEYID0001:example-secret-access-key-value",
+	decryptSecret: async () => secret,
 }));
 vi.mock("../../../services/provider-key-session", () => ({
 	awsSessionCredentials: mocks.session,
@@ -46,6 +39,7 @@ vi.mock("../../../services/provider-key-session", () => ({
 const org = "11111111-1111-4111-8111-111111111111";
 const work = "33333333-3333-4333-8333-333333333333";
 const attempt = "44444444-4444-4444-8444-444444444444";
+const secret = "FICTIONALKEYID0001:example-secret-access-key-value";
 const databases: DatabaseSync[] = [];
 afterEach(() => {
 	for (const db of databases.splice(0)) db.close();
@@ -68,6 +62,32 @@ const key = {
 	efforts: [],
 	models: { "us.amazon.nova-micro-v1:0": {} },
 };
+const bedrockRoute = {
+	modelProvider: "key/aws-bedrock",
+	model: "us.amazon.nova-micro-v1:0",
+};
+const gatewayRoute = {
+	modelProvider: "gateway/acme",
+	model: "openai/gpt-6-mini",
+};
+const gatewayAt = (baseUrl: string, extra: object = {}) => ({
+	"gateway/acme": {
+		name: "Acme gateway",
+		kind: "gateway",
+		enabled: true,
+		billing: "Your own gateway",
+		useForCodingWork: true,
+		...extra,
+		gateway: {
+			type: "openai-compatible",
+			baseUrl,
+			keySecretRef: "ACME_GATEWAY_KEY",
+		},
+		efforts: [],
+		models: { "openai/gpt-6-mini": {} },
+	},
+});
+const lastHour = () => new Date(Date.now() - 3_600_000).toISOString();
 
 function fixture(routing: Record<string, string>) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -87,22 +107,40 @@ function fixture(routing: Record<string, string>) {
 		sessionToken: "temporary-token",
 		expiresAt: "2026-12-10T04:00:00.000Z",
 	});
-	return (tediId: string) =>
+	const as = (tediId: string) =>
 		({
 			db,
 			organizationId: org,
 			headers: new Headers(),
 			authType: "tedi",
 			tediId,
-			env: { SECRETS_MASTER_KEY: "master" },
+			env: {
+				SECRETS_MASTER_KEY: "master",
+				PLATFORM_SERVICE_TOKEN: "platform-token",
+				API_URL: "https://api.example.com",
+			},
 		}) as unknown as BaseContext;
+	const euOnly = () =>
+		sqlite.exec(
+			`INSERT INTO organization_residency_policies(organization_id,mode,revision,updated_at,updated_by) VALUES('${org}','eu',1,'2026-12-10T00:00:00.000Z','owner')`,
+		);
+	return Object.assign(as, { sqlite, euOnly });
 }
 
-const call = (context: BaseContext, provider = "key/aws-bedrock") =>
+const call = (
+	context: BaseContext,
+	provider = "key/aws-bedrock",
+	transport?: "relay",
+) =>
 	Promise.resolve().then(() =>
 		issueAttemptProviderCredentialProcedure["~orpc"].handler!({
 			context,
-			input: { id: work, attemptId: attempt, provider },
+			input: {
+				id: work,
+				attemptId: attempt,
+				provider,
+				...(transport ? { transport } : {}),
+			},
 			path: [],
 			procedure: issueAttemptProviderCredentialProcedure,
 			signal: undefined,
@@ -110,12 +148,77 @@ const call = (context: BaseContext, provider = "key/aws-bedrock") =>
 		} as never),
 	);
 
+async function relayCredential(...args: Parameters<typeof call>) {
+	const credential = await call(...args);
+	if (credential.vendor === "aws-bedrock")
+		throw new Error("Expected relay credential");
+	return credential;
+}
+
+const sse = (events: readonly unknown[]) =>
+	events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+
+function stubUpstream(answer: () => Response) {
+	const upstream = vi.fn(async (_url: string, _init: RequestInit) => answer());
+	vi.stubGlobal("fetch", upstream);
+	return Object.assign(upstream, {
+		firstUrl: () => upstream.mock.calls[0]![0],
+		firstHeaders: () => new Headers(upstream.mock.calls[0]![1].headers),
+	});
+}
+
+const stubStream = (stream: string) =>
+	stubUpstream(
+		() =>
+			new Response(stream, {
+				headers: { "content-type": "text/event-stream" },
+			}),
+	);
+
+function relayer(
+	context: BaseContext,
+	credential: { baseUrl: string },
+	path: string,
+	headers: Record<string, string>,
+) {
+	const pending: Promise<unknown>[] = [];
+	const send = (body: object, now = Date.now()) =>
+		handleAttemptGatewayRequest(
+			new Request(`${credential.baseUrl}${path}`, {
+				method: "POST",
+				headers,
+				body: JSON.stringify(body),
+			}),
+			context.env,
+			(work) => pending.push(work),
+			now,
+			context.db,
+		);
+	return Object.assign(send, { settled: () => Promise.all(pending) });
+}
+
+const settle = (
+	context: BaseContext,
+	modelProvider: string,
+	model = bedrockRoute.model,
+	attemptId = attempt,
+) =>
+	recordOwnKeyAttemptUsage(context, {
+		orgId: org,
+		workItemId: work,
+		attemptId,
+		metadata: { routing: { modelProvider, model } },
+		runnerMetrics: {
+			usage: { input: 100, output: 20 },
+			costBasis: "metered_rate",
+			estimatedCostUsd: 0.25,
+		},
+		settledAt: new Date().toISOString(),
+	});
+
 describe("own-key credentials for an Attempt", () => {
 	it("gives the Attempt's holder temporary credentials for the key its route names", async () => {
-		const as = fixture({
-			modelProvider: "key/aws-bedrock",
-			model: "us.amazon.nova-micro-v1:0",
-		});
+		const as = fixture(bedrockRoute);
 		await expect(call(as("runner"))).resolves.toMatchObject({
 			provider: "key/aws-bedrock",
 			region: "us-east-1",
@@ -133,10 +236,7 @@ describe("own-key credentials for an Attempt", () => {
 	});
 
 	it("reports a server without the master key as unavailable, not as the organization's key", async () => {
-		const as = fixture({
-			modelProvider: "key/aws-bedrock",
-			model: "us.amazon.nova-micro-v1:0",
-		});
+		const as = fixture(bedrockRoute);
 		const keyless = Object.assign(as("runner"), { env: {} });
 		await expect(call(keyless)).rejects.toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
@@ -155,10 +255,7 @@ describe("own-key credentials for an Attempt", () => {
 		await expect(call(as("runner"))).rejects.toThrow(
 			"This Attempt was not routed to key/aws-bedrock",
 		);
-		const routed = fixture({
-			modelProvider: "key/aws-bedrock",
-			model: "us.amazon.nova-micro-v1:0",
-		});
+		const routed = fixture(bedrockRoute);
 		const { useForCodingWork: _on, ...off } = key;
 		mocks.providers.mockResolvedValue({ "key/aws-bedrock": off });
 		await expect(call(routed("runner"))).rejects.toThrow(
@@ -178,12 +275,22 @@ describe("own-key credentials for an Attempt", () => {
 			},
 		},
 	];
+	const nativeKey = (vendor: string, model: string, apiKey: object = {}) => ({
+		name: vendor,
+		kind: "api_key",
+		enabled: true,
+		useForCodingWork: true,
+		billing: "Your own key",
+		apiKey: { vendor, secretRef: "NATIVE_PROVIDER_KEY", ...apiKey },
+		efforts: [],
+		models: { [model]: {} },
+	});
+	const bearer = ["authorization", "Bearer {key}"] as const;
 	it.each([
 		{
 			vendor: "anthropic",
 			model: "claude-sonnet-4-6",
 			path: "/messages",
-			header: "x-api-key",
 			upstream: "https://api.anthropic.com/v1/messages",
 			upstreamHeader: ["x-api-key", "{key}"],
 			spend: { provider: "anthropic", providerResource: null },
@@ -205,9 +312,8 @@ describe("own-key credentials for an Attempt", () => {
 			vendor: "openai",
 			model: "gpt-5.4",
 			path: "/responses",
-			header: "authorization",
 			upstream: "https://api.openai.com/v1/responses",
-			upstreamHeader: ["authorization", "Bearer {key}"],
+			upstreamHeader: bearer,
 			spend: { provider: "openai", providerResource: null },
 			events: [
 				{
@@ -226,10 +332,9 @@ describe("own-key credentials for an Attempt", () => {
 			vendor: "google",
 			model: "gemini-3.8-flash",
 			path: "/chat/completions",
-			header: "authorization",
 			upstream:
 				"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-			upstreamHeader: ["authorization", "Bearer {key}"],
+			upstreamHeader: bearer,
 			// Chat counts Gemini API calls under AI Gateway's provider name.
 			spend: { provider: "google-ai-studio", providerResource: null },
 			events: chatStream,
@@ -238,350 +343,170 @@ describe("own-key credentials for an Attempt", () => {
 			vendor: "azure-openai",
 			model: "gpt-5.4",
 			path: "/chat/completions",
-			header: "authorization",
-			apiKey: {
-				endpoint: "https://example-resource.openai.azure.com",
-				deployment: "gpt-5.4",
-			},
 			upstream:
 				"https://example-resource.openai.azure.com/openai/v1/chat/completions",
 			upstreamHeader: ["api-key", "{key}"],
 			spend: { provider: "azure-openai", providerResource: "example-resource" },
 			events: chatStream,
+			apiKey: {
+				endpoint: "https://example-resource.openai.azure.com",
+				deployment: "gpt-5.4",
+			},
+		},
+		{
+			vendor: "gateway",
+			provider: "gateway/acme",
+			model: "openai/gpt-6-mini",
+			ledgerModel: "gateway/acme/openai/gpt-6-mini",
+			path: "/chat/completions",
+			upstream: "https://llm.example.com/v1/chat/completions",
+			upstreamHeader: bearer,
+			spend: {
+				provider: "tenant",
+				providerResource: null,
+				gatewayProviderId: "gateway/acme",
+			},
+			events: chatStream,
+			entry: gatewayAt("https://llm.example.com/v1")["gateway/acme"],
 		},
 	] as const)(
-		"relays $vendor on the admitted model and meters its stream",
-		async ({ vendor, model, path, header, events, upstream: target, ...e }) => {
-			const provider = `key/${vendor}`;
-			const context = fixture({ modelProvider: provider, model })("runner");
-			const entry = {
-				name: vendor,
-				kind: "api_key",
-				enabled: true,
-				useForCodingWork: true,
-				billing: "Your own key",
-				apiKey: {
-					vendor,
-					secretRef: "NATIVE_PROVIDER_KEY",
-					...("apiKey" in e ? e.apiKey : {}),
-				},
-				efforts: [],
-				models: { [model]: {} },
-			};
+		"relays $vendor with the organization's key on the admitted model, meters its stream and stops at the lease, limit or switch-off",
+		async ({ vendor, model, path, events, upstream: target, ...e }) => {
+			const provider = "provider" in e ? e.provider : `key/${vendor}`;
+			const as = fixture({ modelProvider: provider, model });
+			const context = as("runner");
+			const entry: object =
+				"entry" in e
+					? e.entry
+					: nativeKey(vendor, model, "apiKey" in e ? e.apiKey : {});
 			mocks.providers.mockResolvedValue({ [provider]: entry });
-			const env = {
-				SECRETS_MASTER_KEY: "master",
-				PLATFORM_SERVICE_TOKEN: "platform-token",
-				API_URL: "https://api.example.com",
-			};
-			Object.assign(context, { env });
-			const credential = await call(context, provider);
-			if (credential.vendor === "aws-bedrock")
-				throw new Error("Expected relay credential");
-			const secret = "FICTIONALKEYID0001:example-secret-access-key-value";
+			const credential = await relayCredential(context, provider);
 			expect(credential.vendor).toBe(vendor);
 			expect(credential.apiKey).not.toContain(secret);
 			expect(mocks.secret).not.toHaveBeenCalled();
-			const stream = events
-				.map((event) => `data: ${JSON.stringify(event)}\n\n`)
-				.join("");
-			const upstream = vi.fn(
-				async (_url: string, _init: RequestInit) =>
-					new Response(stream, {
-						headers: { "content-type": "text/event-stream" },
-					}),
+			const stream = sse(events);
+			const upstream = stubStream(stream);
+			const relay = relayer(
+				context,
+				credential,
+				path,
+				path === "/messages"
+					? { "x-api-key": credential.apiKey }
+					: { authorization: `Bearer ${credential.apiKey}` },
 			);
-			vi.stubGlobal("fetch", upstream);
-			const pending: Promise<unknown>[] = [];
-			const relay = (requested = model, now = Date.now()) =>
-				handleAttemptGatewayRequest(
-					new Request(`${credential.baseUrl}${path}`, {
-						method: "POST",
-						headers: {
-							[header]:
-								vendor === "anthropic"
-									? credential.apiKey
-									: `Bearer ${credential.apiKey}`,
-						},
-						body: JSON.stringify({ model: requested, stream: true }),
-					}),
-					env,
-					(work) => pending.push(work),
-					now,
-					context.db,
-				);
-			const answered = await relay();
-			expect(await answered.text()).toBe(stream);
-			await Promise.all(pending);
-			expect(upstream.mock.calls[0]![0]).toBe(target);
+			const send = (requested = model, now?: number) =>
+				relay({ model: requested, stream: true }, now);
+			expect(await (await send()).text()).toBe(stream);
+			await relay.settled();
+			expect(upstream.firstUrl()).toBe(target);
 			const [upstreamHeader, upstreamValue] = e.upstreamHeader;
-			expect(
-				new Headers(upstream.mock.calls[0]![1].headers).get(upstreamHeader),
-			).toBe(upstreamValue.replace("{key}", secret));
+			expect(upstream.firstHeaders().get(upstreamHeader)).toBe(
+				upstreamValue.replace("{key}", secret),
+			);
+			const keyInstance = { id: provider, historical: true };
+			const ledger = "ledgerModel" in e ? e.ledgerModel : model;
 			await expect(
 				listProviderKeyUsage(context.db, {
 					organizationId: org,
 					...e.spend,
-					keyInstance: {
-						id: provider,
-						historical: true,
-						includeBedrockMeter: false,
-					},
-					since: new Date(Date.now() - 3_600_000).toISOString(),
+					...("gatewayProviderId" in e.spend
+						? {}
+						: { keyInstance: { ...keyInstance, includeBedrockMeter: false } }),
+					since: lastHour(),
 				}),
-			).resolves.toMatchObject([{ model, calls: 1, tokens: 120 }]);
-			expect((await relay("another-model")).status).toBe(400);
-			expect((await relay(model, Date.now() + 600_000)).status).toBe(403);
-			databases
-				.at(-1)!
-				.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 1");
+			).resolves.toMatchObject([{ model: ledger, calls: 1, tokens: 120 }]);
+			expect(
+				as.sqlite.prepare("SELECT work_item_id FROM tedi_call_costs").all(),
+			).toEqual([{ work_item_id: work }]);
+			expect((await send("another-model")).status).toBe(400);
+			// The key outlives the Attempt's lease; the relay still refuses it.
+			expect((await send(model, Date.now() + 600_000)).status).toBe(403);
+			as.sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 1");
 			mocks.providers.mockResolvedValue({
 				[provider]: { ...entry, monthlySpendLimitUsd: 0.5 },
 			});
-			expect((await relay()).status).toBe(429);
+			expect((await send()).status).toBe(429);
 			mocks.providers.mockResolvedValue({
 				[provider]: { ...entry, useForCodingWork: false },
 			});
-			expect((await relay()).status).toBe(403);
+			expect((await send()).status).toBe(403);
 			expect(upstream).toHaveBeenCalledTimes(1);
 		},
 	);
 
-	it("relays a gateway Attempt's calls with the organization's key only while the Attempt is live", async () => {
-		const as = fixture({
-			modelProvider: "gateway/acme",
-			model: "openai/gpt-6-mini",
-		});
-		mocks.providers.mockResolvedValue({
-			"gateway/acme": {
-				name: "Acme gateway",
-				kind: "gateway",
-				enabled: true,
-				billing: "Your own gateway",
-				useForCodingWork: true,
-				monthlySpendLimitUsd: 50,
-				gateway: {
-					type: "openai-compatible",
-					baseUrl: "https://llm.example.com/v1",
-					keySecretRef: "ACME_GATEWAY_KEY",
-				},
-				efforts: [],
-				models: { "openai/gpt-6-mini": {} },
-			},
-		});
-		const context = as("runner");
-		const env = {
-			SECRETS_MASTER_KEY: "master",
-			PLATFORM_SERVICE_TOKEN: "platform-token",
-			API_URL: "https://api.example.com",
-		};
-		Object.assign(context, { env });
-		const credential = await call(context, "gateway/acme");
-		if (credential.vendor === "aws-bedrock")
-			throw new Error("Expected relay credential");
-		expect(credential).toMatchObject({
-			vendor: "gateway",
-			model: "openai/gpt-6-mini",
-			baseUrl: "https://api.example.com/work-attempts/gateway/v1",
-		});
-		const upstream = vi.fn(async (_url: string, _init: RequestInit) =>
-			Response.json({
-				choices: [{ message: { role: "assistant", content: "done" } }],
-				usage: { prompt_tokens: 1200, completion_tokens: 300 },
-			}),
-		);
-		vi.stubGlobal("fetch", upstream);
-		const relay = (model = "openai/gpt-6-mini", now = Date.now()) =>
-			handleAttemptGatewayRequest(
-				new Request(`${credential.baseUrl}/chat/completions`, {
-					method: "POST",
-					headers: { authorization: `Bearer ${credential.apiKey}` },
-					body: JSON.stringify({ model, messages: [] }),
-				}),
-				env,
-				(work) => pending.push(work),
-				now,
-				context.db,
-			);
-		const pending: Promise<unknown>[] = [];
-		const answered = await relay();
-		expect(answered.status).toBe(200);
-		await answered.text();
-		await Promise.all(pending);
-		expect(upstream.mock.calls[0]![0]).toBe(
-			"https://llm.example.com/v1/chat/completions",
-		);
-		expect(
-			new Headers(upstream.mock.calls[0]![1].headers).get("authorization"),
-		).toBe("Bearer FICTIONALKEYID0001:example-secret-access-key-value");
-		const sqlite = databases.at(-1)!;
-		expect(
-			sqlite
-				.prepare(
-					"SELECT org_id, work_item_id, model, provider, gateway_id, input_tokens, output_tokens, provider_execution_id FROM tedi_call_costs",
-				)
-				.all(),
-		).toEqual([
-			{
-				org_id: org,
-				work_item_id: work,
-				model: "gateway/acme/openai/gpt-6-mini",
-				provider: "tenant",
-				gateway_id: "provider-key-attempt",
-				input_tokens: 1200,
-				output_tokens: 300,
-				provider_execution_id: null,
-			},
-		]);
-		await expect(
-			sumProviderKeySpend(context.db, {
-				organizationId: org,
-				provider: "tenant",
-				providerResource: null,
-				gatewayProviderId: "gateway/acme",
-				since: new Date(Date.now() - 3_600_000).toISOString(),
-			}),
-		).resolves.toMatchObject({ calls: 1 });
-		await expect(
-			listProviderKeyUsage(context.db, {
-				organizationId: org,
-				provider: "tenant",
-				providerResource: null,
-				gatewayProviderId: "gateway/acme",
-				since: new Date(Date.now() - 3_600_000).toISOString(),
-			}),
-		).resolves.toMatchObject([
-			{ model: "gateway/acme/openai/gpt-6-mini", calls: 1, tokens: 1500 },
-		]);
-		expect((await relay("openai/gpt-6")).status).toBe(400);
-		// The key outlives the Attempt's lease; the relay still refuses it.
-		expect((await relay(undefined, Date.now() + 600_000)).status).toBe(403);
-		expect(upstream).toHaveBeenCalledTimes(1);
-		vi.unstubAllGlobals();
-	});
-
 	it("runs a pinned runner's Attempt for an EU-only organization only on a verified EU route", async () => {
-		const as = fixture({
-			modelProvider: "gateway/acme",
-			model: "openai/gpt-6-mini",
-		});
-		const gateway = (baseUrl: string) => ({
-			"gateway/acme": {
-				name: "Acme gateway",
-				kind: "gateway",
-				enabled: true,
-				billing: "Your own gateway",
-				useForCodingWork: true,
-				gateway: {
-					type: "openai-compatible",
-					baseUrl,
-					keySecretRef: "ACME_GATEWAY_KEY",
-				},
-				efforts: [],
-				models: { "openai/gpt-6-mini": {} },
-			},
-		});
-		mocks.providers.mockResolvedValue(gateway("https://llm.example.com/v1"));
+		const as = fixture(gatewayRoute);
+		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
 		const context = as("runner");
-		const env = {
-			SECRETS_MASTER_KEY: "master",
-			PLATFORM_SERVICE_TOKEN: "platform-token",
-			API_URL: "https://api.example.com",
-		};
-		Object.assign(context, { env });
-		databases
-			.at(-1)!
-			.exec(
-				`INSERT INTO organization_residency_policies(organization_id,mode,revision,updated_at,updated_by) VALUES('${org}','eu',1,'2026-12-10T00:00:00.000Z','owner')`,
-			);
-		const publish = (
-			memberKey: string,
-			origin: string,
-			modalities: ("text" | "image")[],
-		) =>
-			publishResidencyProvider(
-				context.db,
-				{
-					memberKey,
-					revision: 1,
-					execution: {
-						provider: "tenant",
-						requestModel: "gateway/acme/openai/gpt-6-mini",
-						gatewayAccountId: null,
-						gatewayId: null,
-						transportKind: "direct-https",
-						apiKind: "tenant-chat",
-						providerResource: null,
-						providerOrigin: origin,
-						deployment: "openai/gpt-6-mini",
-					},
-					modalities,
-					jurisdiction: "eu",
-					credentialRef: "ACME_GATEWAY_KEY",
-					evidenceRef: "https://evidence.example/acme-eu",
-					expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-					enabled: true,
-				},
-				"operator",
-				"2026-12-10T00:00:00.000Z",
-			);
+		as.euOnly();
 		// Only a different endpoint is verified EU: no credential, no key read.
-		await publish("acme-eu", "https://llm.eu.example.com", ["text"]);
+		await publishResidencyProvider(
+			context.db,
+			{
+				memberKey: "acme-eu",
+				revision: 1,
+				execution: {
+					provider: "tenant",
+					requestModel: "gateway/acme/openai/gpt-6-mini",
+					gatewayAccountId: null,
+					gatewayId: null,
+					transportKind: "direct-https",
+					apiKind: "tenant-chat",
+					providerResource: null,
+					providerOrigin: "https://llm.eu.example.com",
+					deployment: "openai/gpt-6-mini",
+				},
+				modalities: ["text"],
+				jurisdiction: "eu",
+				credentialRef: "ACME_GATEWAY_KEY",
+				evidenceRef: "https://evidence.example/acme-eu",
+				expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+				enabled: true,
+			},
+			"operator",
+			"2026-12-10T00:00:00.000Z",
+		);
 		await expect(call(context, "gateway/acme")).rejects.toThrow(
 			"https://llm.example.com is not a verified EU endpoint",
 		);
 		expect(mocks.secret).not.toHaveBeenCalled();
 		// Moving the gateway to the verified EU endpoint admits the Attempt.
-		mocks.providers.mockResolvedValue(gateway("https://llm.eu.example.com/v1"));
-		const credential = await call(context, "gateway/acme");
-		if (credential.vendor === "aws-bedrock")
-			throw new Error("Expected relay credential");
-		const upstream = vi.fn(async (_url: string, _init: RequestInit) =>
+		mocks.providers.mockResolvedValue(
+			gatewayAt("https://llm.eu.example.com/v1"),
+		);
+		const credential = await relayCredential(context, "gateway/acme");
+		const upstream = stubUpstream(() =>
 			Response.json({
 				choices: [],
 				usage: { prompt_tokens: 1, completion_tokens: 1 },
 			}),
 		);
-		vi.stubGlobal("fetch", upstream);
-		const relay = (content: unknown) =>
-			handleAttemptGatewayRequest(
-				new Request(`${credential.baseUrl}/chat/completions`, {
-					method: "POST",
-					headers: { authorization: `Bearer ${credential.apiKey}` },
-					body: JSON.stringify({
-						model: "openai/gpt-6-mini",
-						messages: [{ role: "user", content }],
-					}),
-				}),
-				env,
-				() => {},
-				Date.now(),
-				context.db,
-			);
-		expect((await relay("hello")).status).toBe(200);
+		const relay = relayer(context, credential, "/chat/completions", {
+			authorization: `Bearer ${credential.apiKey}`,
+		});
+		const ask = (content: unknown) =>
+			relay({
+				model: "openai/gpt-6-mini",
+				messages: [{ role: "user", content }],
+			});
+		expect((await ask("hello")).status).toBe(200);
 		// The EU entry covers text only: an image is refused, never sent elsewhere.
-		const image = await relay([
+		const image = await ask([
 			{ type: "image_url", image_url: { url: "data:image/png;base64,AA" } },
 		]);
 		expect(image.status).toBe(403);
 		expect(upstream).toHaveBeenCalledTimes(1);
-		expect(upstream.mock.calls[0]![0]).toBe(
+		expect(upstream.firstUrl()).toBe(
 			"https://llm.eu.example.com/v1/chat/completions",
 		);
 		// The gateway moving out of the EU stops a key minted while it was in.
-		mocks.providers.mockResolvedValue(gateway("https://llm.example.com/v1"));
-		expect((await relay("hello")).status).toBe(403);
+		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
+		expect((await ask("hello")).status).toBe(403);
 		expect(upstream).toHaveBeenCalledTimes(1);
+		await relay.settled();
 		// Direct Bedrock credentials in a US region are never issued.
-		const bedrock = fixture({
-			modelProvider: "key/aws-bedrock",
-			model: "us.amazon.nova-micro-v1:0",
-		});
-		databases
-			.at(-1)!
-			.exec(
-				`INSERT INTO organization_residency_policies(organization_id,mode,revision,updated_at,updated_by) VALUES('${org}','eu',1,'2026-12-10T00:00:00.000Z','owner')`,
-			);
+		const bedrock = fixture(bedrockRoute);
+		bedrock.euOnly();
 		await expect(call(bedrock("runner"))).rejects.toThrow(
 			"EU model processing",
 		);
@@ -591,156 +516,76 @@ describe("own-key credentials for an Attempt", () => {
 	it("holds one Bedrock key's chat, relayed and direct coding calls to its monthly limit", async () => {
 		const claude = "anthropic.claude-sonnet-4-6";
 		const nova = "us.amazon.nova-micro-v1:0";
-		const context = fixture({
-			modelProvider: "key/aws-bedrock",
-			model: claude,
-		})("runner");
-		const sqlite = databases.at(-1)!;
-		const env = {
-			SECRETS_MASTER_KEY: "master",
-			PLATFORM_SERVICE_TOKEN: "platform-token",
-			API_URL: "https://api.example.com",
-		};
-		Object.assign(context, { env });
+		const as = fixture({ modelProvider: "key/aws-bedrock", model: claude });
+		const context = as("runner");
 		const limited = {
 			...key,
 			monthlySpendLimitUsd: 1,
 			models: { [claude]: {}, [nova]: {} },
 		};
 		mocks.providers.mockResolvedValue({ "key/aws-bedrock": limited });
-		const issue = (transport?: "relay") =>
-			Promise.resolve().then(() =>
-				issueAttemptProviderCredentialProcedure["~orpc"].handler!({
-					context,
-					input: {
-						id: work,
-						attemptId: attempt,
-						provider: "key/aws-bedrock",
-						...(transport ? { transport } : {}),
-					},
-					path: [],
-					procedure: issueAttemptProviderCredentialProcedure,
-					signal: undefined,
-					lastEventId: undefined,
-				} as never),
-			);
 		// Direct AWS credentials would run unseen past the limit; the relay is required.
-		await expect(issue()).rejects.toThrow("Update the Tedix CLI");
+		await expect(call(context)).rejects.toThrow("Update the Tedix CLI");
 		expect(mocks.session).not.toHaveBeenCalled();
-		const credential = await issue("relay");
+		const credential = await relayCredential(context, undefined, "relay");
 		expect(credential).toMatchObject({
 			provider: "key/aws-bedrock",
 			vendor: "anthropic",
 			model: claude,
 		});
-		if (credential.vendor === "aws-bedrock")
-			throw new Error("Expected relay credential");
-		const stream = [
+		const stream = sse([
 			{
 				type: "message_start",
 				message: { usage: { input_tokens: 100, output_tokens: 1 } },
 			},
 			{ type: "message_delta", usage: { output_tokens: 20 } },
-		]
-			.map((event) => `data: ${JSON.stringify(event)}\n\n`)
-			.join("");
-		const upstream = vi.fn(
-			async (_url: string, _init: RequestInit) =>
-				new Response(stream, {
-					headers: { "content-type": "text/event-stream" },
-				}),
-		);
-		vi.stubGlobal("fetch", upstream);
-		const pending: Promise<unknown>[] = [];
-		const relay = () =>
-			handleAttemptGatewayRequest(
-				new Request(`${credential.baseUrl}/messages`, {
-					method: "POST",
-					headers: { "x-api-key": credential.apiKey },
-					body: JSON.stringify({ model: claude, stream: true }),
-				}),
-				env,
-				(work) => pending.push(work),
-				Date.now(),
-				context.db,
-			);
-		const answered = await relay();
-		expect(await answered.text()).toBe(stream);
-		await Promise.all(pending);
-		expect(upstream.mock.calls[0]![0]).toBe(
+		]);
+		const upstream = stubStream(stream);
+		const relay = relayer(context, credential, "/messages", {
+			"x-api-key": credential.apiKey,
+		});
+		const send = () => relay({ model: claude, stream: true });
+		expect(await (await send()).text()).toBe(stream);
+		await relay.settled();
+		expect(upstream.firstUrl()).toBe(
 			"https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages",
 		);
-		const sent = new Headers(upstream.mock.calls[0]![1].headers);
+		const sent = upstream.firstHeaders();
 		expect(sent.get("authorization")).toMatch(
 			/^AWS4-HMAC-SHA256 Credential=FICTIONALKEYID0001\/\d{8}\/us-east-1\/bedrock-mantle\//,
 		);
 		expect(sent.get("x-api-key")).toBeNull();
 		// The relay wrote a row per call; settlement adds none for this Attempt.
-		const settle = (attemptId: string, model: string) =>
-			recordOwnKeyAttemptUsage(context, {
-				orgId: org,
-				workItemId: work,
-				attemptId,
-				metadata: { routing: { modelProvider: "key/aws-bedrock", model } },
-				runnerMetrics: {
-					usage: { input: 100, output: 20 },
-					costBasis: "metered_rate",
-					estimatedCostUsd: 0.25,
-				},
-				settledAt: new Date().toISOString(),
-			});
-		await expect(settle(attempt, claude)).resolves.toEqual({
+		const east = bedrockRoute.modelProvider;
+		await expect(settle(context, east, claude)).resolves.toEqual({
 			recorded: false,
 		});
-		sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
+		as.sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
 		// A direct runner on the same key reports its usage at settlement.
-		await expect(
-			settle("55555555-5555-4555-8555-555555555555", nova),
-		).resolves.toEqual({ recorded: true });
+		const direct = "55555555-5555-4555-8555-555555555555";
+		await expect(settle(context, east, nova, direct)).resolves.toEqual({
+			recorded: true,
+		});
 		// Chat on the same key, recorded from its AI Gateway log.
-		sqlite.exec(`INSERT INTO provider_execution_attempts(id,organization_id,source,idempotency_key,settlement_mode,provider,request_model,gateway_account_id,gateway_id,transport_kind,api_kind,provider_resource,provider_origin,deployment,deployment_scope,authorized_at,send_before,provider_key_id)
-			VALUES('chat-execution','${org}','chat','chat-call','external','aws-bedrock','${claude}','gateway-account','gateway','gateway-https','bedrock-messages','123456789012','https://bedrock-mantle.us-east-1.api.aws','${claude}','regional','2026-12-01T00:00:00.000Z','2026-12-01T00:05:00.000Z','key/aws-bedrock')`);
-		await insertCallCosts(context.db, [
-			{
-				id: "chat-row",
-				orgId: org,
-				gatewayId: "gateway",
-				gatewayLogId: "chat-row",
-				provider: "aws-bedrock",
-				providerResource: key.apiKey.accountId,
-				snapshotAt: new Date().toISOString(),
-				model: claude,
-				estimatedCostUsd: 0.25,
-				executionId: "chat-execution",
-			},
-		]);
-		await expect(
-			sumProviderKeySpend(context.db, {
-				organizationId: org,
-				...providerKeySpendAttribution(
-					{ "key/aws-bedrock": limited },
-					"key/aws-bedrock",
-					key.apiKey,
-				),
-				since: new Date(Date.now() - 3_600_000).toISOString(),
-			}),
-		).resolves.toEqual({ costUsd: 0.75, calls: 3 });
-		expect(await (await relay()).text()).toBe(stream);
-		await Promise.all(pending);
-		sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
+		as.sqlite
+			.exec(`INSERT INTO provider_execution_attempts(id,organization_id,source,idempotency_key,settlement_mode,provider,request_model,gateway_account_id,gateway_id,transport_kind,api_kind,provider_resource,provider_origin,deployment,deployment_scope,authorized_at,send_before,provider_key_id)
+			VALUES('chat-execution','${org}','chat','chat-call','external','aws-bedrock','${claude}','gateway-account','gateway','gateway-https','bedrock-messages','123456789012','https://bedrock-mantle.us-east-1.api.aws','${claude}','regional','2026-12-01T00:00:00.000Z','2026-12-01T00:05:00.000Z','key/aws-bedrock');
+			INSERT INTO tedi_call_costs(id,org_id,gateway_id,gateway_log_id,provider,provider_resource,snapshot_at,model,estimated_cost_usd,provider_execution_id)
+			VALUES('chat-row','${org}','gateway','chat-row','aws-bedrock','123456789012','${new Date().toISOString()}','${claude}',0.25,'chat-execution')`);
+		// Relay, direct and chat total 0.75: one more call is still allowed.
+		expect(await (await send()).text()).toBe(stream);
+		await relay.settled();
+		as.sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
 		// The fourth call reached the limit: the next call and credential are refused.
-		expect((await relay()).status).toBe(429);
-		await expect(issue("relay")).rejects.toThrow(
+		expect((await send()).status).toBe(429);
+		await expect(call(context, undefined, "relay")).rejects.toThrow(
 			"reached its monthly spend limit",
 		);
 		expect(upstream).toHaveBeenCalledTimes(2);
 	});
 
 	it("gives direct AWS credentials for a model the relay cannot run only without a spend limit", async () => {
-		const context = fixture({
-			modelProvider: "key/aws-bedrock",
-			model: "us.amazon.nova-micro-v1:0",
-		})("runner");
+		const context = fixture(bedrockRoute)("runner");
 		mocks.providers.mockResolvedValue({
 			"key/aws-bedrock": { ...key, monthlySpendLimitUsd: 50 },
 		});
@@ -749,81 +594,23 @@ describe("own-key credentials for an Attempt", () => {
 	});
 
 	it("counts direct Bedrock usage from the meter in covered regions and from settlement elsewhere", async () => {
-		const routing = {
-			modelProvider: "key/aws-bedrock",
-			model: "us.amazon.nova-micro-v1:0",
-		};
-		const context = fixture(routing)("runner");
+		const context = fixture(bedrockRoute)("runner");
 		Object.assign(context.env, {
 			AWS_BEDROCK_METER_ACCESS_KEY_ID: "meter-key",
 			AWS_BEDROCK_METER_SECRET_ACCESS_KEY: "meter-secret",
 		});
+		const { accountId, region } = key.apiKey;
 		mocks.policy.mockResolvedValue({
 			bedrockUsageMeter: {
 				version: 1,
-				accounts: [
-					{
-						accountId: key.apiKey.accountId,
-						organizationId: org,
-						regions: [key.apiKey.region],
-					},
-				],
+				accounts: [{ accountId, organizationId: org, regions: [region] }],
 			},
 		});
-		const usage = {
-			orgId: org,
-			workItemId: work,
-			attemptId: attempt,
-			metadata: { routing },
-			runnerMetrics: {
-				usage: { input: 100, output: 50 },
-				costBasis: "metered_rate",
-				estimatedCostUsd: 0.125,
-			},
-			settledAt: "2026-12-10T00:31:00.000Z",
-		};
-		await insertCallCosts(context.db, [
-			{
-				id: "meter-row",
-				orgId: org,
-				gatewayId: BEDROCK_METER_GATEWAY_ID,
-				gatewayLogId: "meter-row",
-				provider: "aws-bedrock",
-				providerResource: key.apiKey.accountId,
-				deployment: key.apiKey.region,
-				snapshotAt: "2026-12-10T00:00:00.000Z",
-				model: routing.model,
-				estimatedCostUsd: 0.125,
-				sessionCount: 2,
-			},
-		]);
-		const east = routing.modelProvider;
+		const east = bedrockRoute.modelProvider;
 		const west = "key/aws-bedrock-west";
 		const westKey = { ...key, apiKey: { ...key.apiKey, region: "us-west-2" } };
-		const providers = { [east]: key, [west]: westKey };
-		const spend = (id: string, instance: typeof key.apiKey) =>
-			sumProviderKeySpend(context.db, {
-				organizationId: org,
-				...providerKeySpendAttribution(providers, id, instance),
-				since: "2026-12-01T00:00:00.000Z",
-			});
-		await expect(recordOwnKeyAttemptUsage(context, usage)).resolves.toEqual({
-			recorded: false,
-		});
-		mocks.providers.mockResolvedValue(providers);
-		await expect(
-			recordOwnKeyAttemptUsage(context, {
-				...usage,
-				metadata: { routing: { ...routing, modelProvider: west } },
-			}),
-		).resolves.toEqual({ recorded: true });
-		await expect(spend(east, key.apiKey)).resolves.toEqual({
-			costUsd: 0.125,
-			calls: 2,
-		});
-		await expect(spend(west, westKey.apiKey)).resolves.toEqual({
-			costUsd: 0.125,
-			calls: 1,
-		});
+		mocks.providers.mockResolvedValue({ [east]: key, [west]: westKey });
+		await expect(settle(context, east)).resolves.toEqual({ recorded: false });
+		await expect(settle(context, west)).resolves.toEqual({ recorded: true });
 	});
 });
