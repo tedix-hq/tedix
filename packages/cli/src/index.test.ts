@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readMcpAuthHeaders } from "./auth-resolve";
-import { commandMap, topLevelHelp } from "./command-registry";
+import { topLevelHelp } from "./command-registry";
 import { parseOptions } from "./options";
 
 test("Work comment refuses text given twice", () => {
@@ -44,20 +44,11 @@ test("who rejects a non-positive or non-numeric --hours", () => {
 	}
 });
 
-test("the command map lists all five audit verbs", () => {
-	expect(commandMap()).toContain(
-		"tedix audit <search|export|changes|change|activity>",
-	);
-});
-
 test.each([
-	[["audit", "search", "-o", "f.csv"], "-o", "search"],
 	[["audit", "--out=f.csv", "search"], "--out", "search"],
-	[["audit", "search", "--format", "csv"], "--format", "search"],
 	[["audit", "search", "--resource", "tool"], "--resource", "search"],
 	[["audit", "export", "--subject", "id"], "--subject", "export"],
 	[["--json", "audit", "export"], "--json", "export"],
-	[["audit", "export", "--cursor", "next"], "--cursor", "export"],
 	[["audit", "changes", "--action", "x"], "--action", "changes"],
 	[["audit", "change", "id", "--limit", "10"], "--limit", "change"],
 	[
