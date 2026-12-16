@@ -16,7 +16,7 @@ import {
 	externalAgentSessionWorkspaces,
 	readExternalAgentProfile,
 	writeExternalAgentProfile,
-} from "./external-agent-store";
+} from "./external-agent-profile-slots";
 import { setProcessTableReader } from "./host-ancestry";
 import type { WorkAttemptStore } from "./work-attempt-store";
 

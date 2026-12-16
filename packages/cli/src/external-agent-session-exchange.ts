@@ -9,11 +9,13 @@ import {
 } from "./external-agent-exchange-pacing";
 import { type FetchLike, mintAihClientToken } from "./external-agent-gateway";
 import {
-	removeExternalAgentSession,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
-	writeExternalAgentCredential,
 } from "./external-agent-store";
+import {
+	removeExternalAgentSession,
+	writeExternalAgentCredential,
+} from "./external-agent-profile-slots";
 import { withTimeout } from "./shared";
 import { resolveAgentSession } from "./work-identity";
 

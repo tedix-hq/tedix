@@ -35,7 +35,7 @@ import {
 	sessionRefreshDeferralMessage,
 } from "./stored-session-renewal";
 import type { AuthResolution, CliOptions } from "./shared";
-import { externalAgentSessionWorkspaces } from "./external-agent-store";
+import { externalAgentSessionWorkspaces } from "./external-agent-profile-slots";
 import { resolveAgentSession } from "./work-identity";
 import { sessionWorkspaceDrift } from "./workspace-binding";
 import { storedLoginHealth } from "./stored-login-health";

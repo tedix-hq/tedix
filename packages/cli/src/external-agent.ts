@@ -13,15 +13,17 @@ import {
 } from "./external-agent-gateway";
 import { localPrincipalDisplayName } from "./external-agent-session-start";
 import {
+	type StoredExternalAgentProfile,
+	type StoredExternalAgentSession,
+} from "./external-agent-store";
+import {
 	externalAgentProfileSlot,
 	profileNamesOrganization,
 	profileSlotFamily,
 	readExternalAgentProfile,
 	removeExternalAgentSession,
-	type StoredExternalAgentProfile,
-	type StoredExternalAgentSession,
 	writeExternalAgentProfile,
-} from "./external-agent-store";
+} from "./external-agent-profile-slots";
 import { errorText } from "./format";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import { resolveCliTarget } from "./organization-target";

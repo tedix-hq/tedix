@@ -30,7 +30,7 @@ import {
 	readExternalAgentProfile,
 	writeExternalAgentCredential,
 	writeExternalAgentProfile,
-} from "./external-agent-store";
+} from "./external-agent-profile-slots";
 
 const dirs: string[] = [];
 const saved = {

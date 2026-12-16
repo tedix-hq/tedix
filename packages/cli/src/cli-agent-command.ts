@@ -1,4 +1,4 @@
-import { migrateExternalAgentStore } from "./external-agent-store";
+import { migrateExternalAgentStore } from "./external-agent-profile-slots";
 import { resolveStoredLoginAuth } from "./auth-resolve";
 import { readWorkspaceCredentials } from "./credential-store";
 import {

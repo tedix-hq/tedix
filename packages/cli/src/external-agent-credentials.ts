@@ -15,9 +15,13 @@ import {
 	type SessionExchangeOptions,
 } from "./external-agent-session-exchange";
 import {
+	laneAgentStoreActive,
+	type StoredExternalAgentProfile,
+	type StoredExternalAgentSession,
+} from "./external-agent-store";
+import {
 	discardExternalAgentCredential,
 	externalAgentProfileSlot,
-	laneAgentStoreActive,
 	markLaneRenewalAttempt,
 	principalServesSession,
 	profileNamesOrganization,
@@ -26,13 +30,11 @@ import {
 	readExternalAgentCredentialUsableUntil,
 	readExternalAgentProfile,
 	readLaneRenewalAttemptAt,
-	type StoredExternalAgentProfile,
-	type StoredExternalAgentSession,
 	storedSessionByKey,
 	withExternalAgentCredentialLock,
 	writeExternalAgentCredential,
 	writeExternalAgentProfile,
-} from "./external-agent-store";
+} from "./external-agent-profile-slots";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import {
 	cliTargetError,

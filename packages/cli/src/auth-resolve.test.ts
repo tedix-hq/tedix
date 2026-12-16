@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeExternalAgentProfile } from "./external-agent-store";
+import { writeExternalAgentProfile } from "./external-agent-profile-slots";
 import { printAuthStatus, resolveAuth } from "./auth-resolve";
 import { resolveStoredLoginAuth } from "./auth-resolve";
 

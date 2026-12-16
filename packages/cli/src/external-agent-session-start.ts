@@ -29,23 +29,25 @@ import {
 	storedSession,
 } from "./external-agent-session-exchange";
 import {
+	localExternalAgentMachineKey,
+	type StoredAihClient,
+	type StoredExternalAgentProfile,
+	type StoredExternalAgentSession,
+	withExternalAgentStartLock,
+} from "./external-agent-store";
+import {
 	clearBootstrapApproval,
 	externalAgentProfileSlot,
-	localExternalAgentMachineKey,
 	principalServesSession,
 	profileNamesOrganization,
 	readBootstrapApproval,
 	readExternalAgentProfile,
 	removeExternalAgentSession,
-	type StoredAihClient,
-	type StoredExternalAgentProfile,
-	type StoredExternalAgentSession,
 	storedSessionByKey,
-	withExternalAgentStartLock,
 	writeBootstrapApproval,
 	writeExternalAgentProfile,
 	writeExternalAgentSession,
-} from "./external-agent-store";
+} from "./external-agent-profile-slots";
 import type { TedixHomeClient } from "./home-client";
 import { nearestHostHarness } from "./host-ancestry";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";

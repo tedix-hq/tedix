@@ -74,7 +74,7 @@ export async function prepareDevinLane(
 			import("./devin-work-bridge"),
 			import("./devin-work-result"),
 			import("./devin-config"),
-			import("./external-agent-store"),
+			import("./external-agent-profile-slots"),
 		]);
 		if (!reusingAcp)
 			await writeDevinGitIdentity(

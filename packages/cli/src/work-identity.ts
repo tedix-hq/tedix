@@ -10,7 +10,7 @@ import {
 	ownHarnessSessionKey,
 	readExternalAgentProfile,
 	storedSessionByKey,
-} from "./external-agent-store";
+} from "./external-agent-profile-slots";
 import { nearestHostHarness } from "./host-ancestry";
 import type { WorkAttemptKey } from "./work-attempt-store";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

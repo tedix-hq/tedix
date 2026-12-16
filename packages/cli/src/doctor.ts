@@ -7,7 +7,7 @@ import {
 } from "./auth-resolve";
 import { readWorkspaceCredentials } from "./credential-store";
 import { readCachedAgentAuth } from "./external-agent-credentials";
-import { externalAgentStorePath } from "./external-agent-store";
+import { externalAgentStorePath } from "./external-agent-store-io";
 import { TedixHomeClient } from "./home-client";
 import { decodeJwtPayload } from "./jwt-payload";
 import { builtInExecutors } from "./lane-routing";

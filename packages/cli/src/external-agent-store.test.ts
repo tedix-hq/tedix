@@ -18,7 +18,7 @@ import {
 	writeExternalAgentProfile,
 	writeExternalAgentSession,
 	storedSessionByKey,
-} from "./external-agent-store";
+} from "./external-agent-profile-slots";
 
 const dirs: string[] = [];
 
@@ -172,8 +172,10 @@ describe("external-agent concurrent storage", () => {
 	test("independent processes preserve simultaneous workspace and session writes", async () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);
-		const modulePath = new URL("./external-agent-store.ts", import.meta.url)
-			.pathname;
+		const modulePath = new URL(
+			"./external-agent-profile-slots.ts",
+			import.meta.url,
+		).pathname;
 		const profile = concurrentProfile();
 		writeExternalAgentProfile("connect", profile, { configDir });
 		const workers = Array.from({ length: 4 }, (_, n) => {
