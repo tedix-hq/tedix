@@ -1,6 +1,7 @@
 import { ArrowSquareOut, Plugs } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { friendlyProviderName } from "@/components/account-list-model";
 import { usableLogoUrl } from "@/lib/app-icon";
 import { Badge } from "@/components/kumo/badge";
@@ -39,6 +40,8 @@ export function WorkspaceSourceCards({
 	const queryClient = useQueryClient();
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [removing, setRemoving] = useState<WorkspaceSource | null>(null);
+	const [removeOpen, setRemoveOpen] = useState(false);
 	const isWorkspaceFile = (source: WorkspaceSource) =>
 		source.providerId === "tedix" && source.resourceType === "file";
 	async function openFile(source: WorkspaceSource) {
@@ -68,6 +71,7 @@ export function WorkspaceSourceCards({
 			await queryClient.invalidateQueries({
 				queryKey: workspaceResourcesQueryOptions(workspaceId).queryKey,
 			});
+			setRemoveOpen(false);
 		} catch {
 			setError(`Could not remove ${source.name}.`);
 		} finally {
@@ -83,136 +87,158 @@ export function WorkspaceSourceCards({
 		(providers.data?.data ?? []).map((provider) => [provider.appId, provider]),
 	);
 	return (
-		<ul
-			aria-label="Connected sources"
-			className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3"
-		>
-			{sources.map((source) => {
-				const provider = providerById.get(source.providerId);
-				const providerName = provider
-					? friendlyProviderName(provider)
-					: sourceLabel(source.providerId);
-				const logo =
-					source.providerId === "tedix"
-						? TEDIX_LOGO
-						: usableLogoUrl(provider?.logoUrl ?? null);
-				const target = sourceTarget(source);
-				return (
-					<li key={source.id} className="min-w-0">
-						<Surface
-							tier="panel"
-							render={
-								<article
-									aria-label={source.name}
-									data-workspace-source={source.id}
-								/>
-							}
-							className="flex h-full min-w-0 flex-col gap-3 p-3"
-						>
-							<div className="flex min-w-0 items-start gap-3">
-								{logo ? (
-									<img
-										src={logo}
-										alt=""
-										className="size-10 shrink-0 rounded-lg border border-kumo-hairline bg-kumo-base object-contain p-1.5"
+		<>
+			<ul
+				aria-label="Connected sources"
+				className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3"
+			>
+				{sources.map((source) => {
+					const provider = providerById.get(source.providerId);
+					const providerName = provider
+						? friendlyProviderName(provider)
+						: sourceLabel(source.providerId);
+					const logo =
+						source.providerId === "tedix"
+							? TEDIX_LOGO
+							: usableLogoUrl(provider?.logoUrl ?? null);
+					const target = sourceTarget(source);
+					return (
+						<li key={source.id} className="min-w-0">
+							<Surface
+								tier="panel"
+								render={
+									<article
+										aria-label={source.name}
+										data-workspace-source={source.id}
 									/>
-								) : (
-									<span
-										aria-hidden
-										className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-kumo-hairline bg-kumo-fill text-kumo-subtle"
-									>
-										<Plugs size={18} />
-									</span>
-								)}
-								<div className="grid min-w-0 flex-1 gap-1">
-									<Text
-										as="h3"
-										role="body"
-										tone="strong"
-										weight="medium"
-										className="m-0 line-clamp-2 wrap-anywhere"
-										title={source.name}
-									>
-										{source.name}
-									</Text>
-									<Text
-										as="p"
-										role="label"
-										tone="secondary"
-										className="m-0 truncate"
-										title={sourceOrigin(source, providerName)}
-									>
-										{sourceOrigin(source, providerName)}
-									</Text>
+								}
+								className="flex h-full min-w-0 flex-col gap-3 p-3"
+							>
+								<div className="flex min-w-0 items-start gap-3">
+									{logo ? (
+										<img
+											src={logo}
+											alt=""
+											className="size-10 shrink-0 rounded-lg border border-kumo-hairline bg-kumo-base object-contain p-1.5"
+										/>
+									) : (
+										<span
+											aria-hidden
+											className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-kumo-hairline bg-kumo-fill text-kumo-subtle"
+										>
+											<Plugs size={18} />
+										</span>
+									)}
+									<div className="grid min-w-0 flex-1 gap-1">
+										<Text
+											as="h3"
+											role="body"
+											tone="strong"
+											weight="medium"
+											className="m-0 line-clamp-2 wrap-anywhere"
+											title={source.name}
+										>
+											{source.name}
+										</Text>
+										<Text
+											as="p"
+											role="label"
+											tone="secondary"
+											className="m-0 truncate"
+											title={sourceOrigin(source, providerName)}
+										>
+											{sourceOrigin(source, providerName)}
+										</Text>
+									</div>
 								</div>
-							</div>
-							<div className="mt-auto flex min-w-0 items-center justify-between gap-2">
-								<Badge className="shrink-0" variant="secondary">
-									{sourceTypeLabel(source.resourceType)}
-								</Badge>
-								{target?.kind === "file" ? (
-									<Button
-										size="sm"
-										variant="ghost"
-										aria-label={`Open ${source.name}`}
-										disabled={busy === source.id}
-										onClick={() => void openFile(source)}
-									>
-										Open
-									</Button>
-								) : target?.kind === "output" ? (
-									<Button
-										size="sm"
-										variant="ghost"
-										aria-label={`Open ${source.name}`}
-										onClick={() => onOpenOutput(target.outputId)}
-									>
-										Open
-									</Button>
-								) : target?.kind === "link" ? (
-									<Button
-										size="sm"
-										variant="ghost"
-										aria-label={`Open ${source.name}`}
-										render={
-											target.external ? (
-												<a
-													href={target.href}
-													target="_blank"
-													rel="noreferrer"
-												/>
-											) : (
-												<a href={target.href} />
-											)
-										}
-									>
-										Open
-										{target.external ? (
-											<ArrowSquareOut aria-hidden size={14} />
-										) : null}
-									</Button>
-								) : null}
-								{isWorkspaceFile(source) ? (
-									<Button
-										size="sm"
-										variant="ghost"
-										aria-label={`Remove ${source.name}`}
-										disabled={busy === source.id}
-										onClick={() => void removeSource(source)}
-									>
-										Remove
-									</Button>
-								) : null}
-							</div>
-						</Surface>
-					</li>
-				);
-			})}
-			{error ? (
-				<Text as="p" role="label" tone="error" className="m-0">
-					{error}
-				</Text>
-			) : null}
-		</ul>
+								<div className="mt-auto flex min-w-0 items-center justify-between gap-2">
+									<Badge className="shrink-0" variant="secondary">
+										{sourceTypeLabel(source.resourceType)}
+									</Badge>
+									{target?.kind === "file" ? (
+										<Button
+											size="sm"
+											variant="ghost"
+											aria-label={`Open ${source.name}`}
+											disabled={busy === source.id}
+											onClick={() => void openFile(source)}
+										>
+											Open
+										</Button>
+									) : target?.kind === "output" ? (
+										<Button
+											size="sm"
+											variant="ghost"
+											aria-label={`Open ${source.name}`}
+											onClick={() => onOpenOutput(target.outputId)}
+										>
+											Open
+										</Button>
+									) : target?.kind === "link" ? (
+										<Button
+											size="sm"
+											variant="ghost"
+											aria-label={`Open ${source.name}`}
+											render={
+												target.external ? (
+													<a
+														href={target.href}
+														target="_blank"
+														rel="noreferrer"
+													/>
+												) : (
+													<a href={target.href} />
+												)
+											}
+										>
+											Open
+											{target.external ? (
+												<ArrowSquareOut aria-hidden size={14} />
+											) : null}
+										</Button>
+									) : null}
+									{isWorkspaceFile(source) ? (
+										<Button
+											size="sm"
+											variant="ghost"
+											aria-label={`Remove ${source.name}`}
+											disabled={busy === source.id}
+											onClick={() => {
+												setError(null);
+												setRemoving(source);
+												setRemoveOpen(true);
+											}}
+										>
+											Remove
+										</Button>
+									) : null}
+								</div>
+							</Surface>
+						</li>
+					);
+				})}
+				{error && !removeOpen ? (
+					<Text as="p" role="label" tone="error" className="m-0">
+						{error}
+					</Text>
+				) : null}
+			</ul>
+			<ConfirmDialog
+				open={removeOpen}
+				onOpenChange={(open) => {
+					setRemoveOpen(open);
+					if (!open) setError(null);
+				}}
+				title={`Remove “${removing?.name ?? ""}”?`}
+				description="This removes the file from this workspace's connected sources."
+				confirmLabel="Remove"
+				pendingLabel="Removing…"
+				retryLabel="Try again"
+				destructive
+				isPending={removing !== null && busy === removing.id}
+				error={error}
+				onConfirm={() => removing && void removeSource(removing)}
+			/>
+		</>
 	);
 }
