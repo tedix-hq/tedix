@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/components/kumo/alert";
+import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	PageSection,
 	SectionDescription,
@@ -53,9 +54,9 @@ export function BrainSharedKnowledge() {
 				</SectionDescription>
 			</SectionHeading>
 			{query.isPending && (
-				<Text role="body" tone="secondary">
-					<span role="status">Loading shared knowledge…</span>
-				</Text>
+				<div role="status" aria-label="Loading shared knowledge">
+					<ListSkeleton rows={4} rowClassName="h-10" />
+				</div>
 			)}
 			{query.isError && (
 				<LoadError

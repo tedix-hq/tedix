@@ -5,6 +5,22 @@ import { osQuery } from "@/lib/os-query-options";
 import { tediNamesQueryOptions } from "@/lib/query-options/tedis";
 import { BrainSharedKnowledge } from "./brain-shared-knowledge";
 
+it("shows labelled skeleton rows while the report is pending", () => {
+	const view = document.createElement("div");
+	view.innerHTML = renderToStaticMarkup(
+		<QueryClientProvider client={new QueryClient()}>
+			<BrainSharedKnowledge />
+		</QueryClientProvider>,
+	);
+
+	expect(
+		view.querySelector(
+			'[role="status"][aria-label="Loading shared knowledge"]',
+		),
+	).not.toBeNull();
+	expect(view.textContent).not.toContain("Loading shared knowledge…");
+});
+
 it("shows skill use and fact citations by owner, with directional peer runs", () => {
 	const client = new QueryClient();
 	client.setQueryData<unknown>(
