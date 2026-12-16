@@ -20,7 +20,7 @@ import { organizationMembers } from "../../schema/organization-members";
 import { addWorkItemComment } from "./comments";
 import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import { settleWorkItemAttempt } from "./attempt-settlement";
-import { completeWorkItem } from "./crud";
+import { completeWorkItem } from "./work-item-complete";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { respondToWorkInteraction } from "./interaction-responses";
 

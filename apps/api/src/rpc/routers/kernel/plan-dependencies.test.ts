@@ -1,7 +1,7 @@
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createDbClient, type DbClient } from "@tedix/db/client";
-import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { workItems } from "@tedix/db/schema/work-items";
 import { eq } from "drizzle-orm";
 import {

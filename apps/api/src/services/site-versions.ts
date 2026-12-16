@@ -17,7 +17,7 @@ import {
 	listSiteVersionProjects,
 	saveSiteVersionReport,
 } from "@tedix/db/queries/site-versions";
-import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,

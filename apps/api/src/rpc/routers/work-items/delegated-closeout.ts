@@ -15,7 +15,7 @@ import { KernelRequestPolicySchema } from "@tedix/api-contract/schemas/kernel-re
 import { getActiveOrganizationPolicyPack } from "@tedix/db/queries/kernel-runtime-support";
 import { getWorkItemCommentById } from "@tedix/db/queries/work-items/comments";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
-import type { NativeStewardCloseoutFence } from "@tedix/db/queries/work-items/crud";
+import type { NativeStewardCloseoutFence } from "@tedix/db/queries/work-items/work-item-complete";
 import { findRepositoryPushObservations } from "@tedix/db/queries/repository-push-observations";
 import { readConfiguredRepositoryDelivery } from "../../../kernel/request-target-readers";
 import { guardedFetch } from "@tedix/ssrf-guard";
@@ -29,7 +29,7 @@ import {
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
-import { completeWorkItem } from "@tedix/db/queries/work-items/crud";
+import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";

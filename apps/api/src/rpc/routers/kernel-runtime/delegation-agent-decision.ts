@@ -14,7 +14,7 @@ import {
 } from "@tedix/api-contract/utils/delegation-resolution-claim";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-run-updates";
-import { cancelWorkItem } from "@tedix/db/queries/work-items/crud";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";
 import {

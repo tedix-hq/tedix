@@ -11,7 +11,7 @@ import {
 } from "@tedix/api-contract/utils/routing-calibration";
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { cancelWorkItem } from "@tedix/db/queries/work-items/crud";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import {
 	insertRoutingCalibrationAdjustment,
 	listCurrentRoutingCalibrationAdjustments,

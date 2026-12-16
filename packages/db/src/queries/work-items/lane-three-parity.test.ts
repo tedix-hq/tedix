@@ -57,12 +57,10 @@ import {
 	workCases,
 	workCaseItems,
 } from "../../schema/work-factory";
-import {
-	createWorkItem,
-	acceptWorkItem,
-	completeWorkItem,
-	cancelWorkItem,
-} from "./crud";
+import { createWorkItem } from "./work-item-create";
+import { acceptWorkItem } from "./work-item-accept";
+import { completeWorkItem } from "./work-item-complete";
+import { cancelWorkItem } from "./work-item-cancel";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import {
 	getWorkItemById,

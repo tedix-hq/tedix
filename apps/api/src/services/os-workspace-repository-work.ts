@@ -1,10 +1,8 @@
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import {
-	acceptWorkItem,
-	createWorkItem,
-} from "@tedix/db/queries/work-items/crud";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
 import { getProjectById } from "@tedix/db/queries/projects";

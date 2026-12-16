@@ -13,10 +13,8 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 
 import { getWorkApprovalProposal } from "@tedix/db/queries/work-items/approval-reads";
 import { proposeWorkApproval } from "@tedix/db/queries/work-items/approvals";
-import {
-	acceptWorkItem,
-	createWorkItem,
-} from "@tedix/db/queries/work-items/crud";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,

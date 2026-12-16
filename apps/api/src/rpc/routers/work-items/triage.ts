@@ -11,7 +11,7 @@ import {
 	snoozeProposedWorkItem,
 } from "@tedix/db/queries/work-items/triage";
 import { listProjects } from "@tedix/db/queries/projects";
-import { acceptWorkItem } from "@tedix/db/queries/work-items/crud";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 import { withOrg } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";

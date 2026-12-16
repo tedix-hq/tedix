@@ -1,4 +1,4 @@
-import { acceptWorkItem } from "@tedix/db/queries/work-items/crud";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertActiveWorkItemOwner,

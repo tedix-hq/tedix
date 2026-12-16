@@ -298,7 +298,7 @@ export const workItems = sqliteTable(
 		 * Parent node in the work hierarchy. Deliberately TEXT with NO db FK:
 		 * a db-level self-FK would force drizzle to recreate `work_items`, a
 		 * destructive table rebuild. Parent integrity is enforced at the query layer
-		 * (`queries/work-items/crud.ts` and `hierarchy.ts`: existence, same-org,
+		 * (`queries/work-items/hierarchy.ts`: existence, same-org,
 		 * containment, and cycle checks).
 		 */
 		parentWorkItemId: text("parent_work_item_id"),

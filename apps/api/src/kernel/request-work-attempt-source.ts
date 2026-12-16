@@ -18,7 +18,7 @@ import {
 	transitionKernelRequest,
 } from "@tedix/db/queries/kernel-requests";
 import { findRepositoryPushObservations } from "@tedix/db/queries/repository-push-observations";
-import { completeWorkItem } from "@tedix/db/queries/work-items/crud";
+import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getActiveOrganizationPolicyPack } from "@tedix/db/queries/kernel-runtime-support";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";

@@ -15,7 +15,7 @@ import {
 	workItems as d1WorkItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";
-import { cancelWorkItem } from "./crud";
+import { cancelWorkItem } from "./work-item-cancel";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import {
 	getScopedWorkItem,

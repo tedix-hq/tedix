@@ -13,7 +13,7 @@ import {
 	workItemCreationActor,
 } from "./creation-actor";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
-import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemBySourceIntentId,
 	getWorkItemsByIds,

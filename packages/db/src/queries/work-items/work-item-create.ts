@@ -1,0 +1,257 @@
+import { coreTable } from "../../core-store/client";
+import { jsonRead } from "../../core-store/dialect";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { type WorkItemReviewPolicy } from "@tedix/api-contract/schemas/work-items";
+import { and, eq, ne, sql } from "drizzle-orm";
+import type { DbQueryClient } from "../../query-client";
+import {
+	type WorkItem,
+	type WorkItemAccountabilityPrincipalType,
+	type WorkItemClass,
+	type WorkItemKind,
+	type WorkItemPriority,
+	type WorkItemRiskLevel,
+	workEvents,
+	workItems,
+	workItemStoredColumns,
+} from "../../schema/work-items";
+import { normalizeWorkItemRow } from "./normalization";
+import {
+	defaultWorkReviewPolicy,
+	normalizeWorkReviewPolicy,
+} from "@tedix/db/queries/work-items/work-review-policy";
+import { resolveWorkItemSteward } from "./stewardship";
+import {
+	appendOpenShipAlert,
+	shipRunRepository,
+	shipStepScope,
+} from "./ship-alerts";
+import { selectedStoredColumns, type WorkActor } from "./factory-state";
+import { announceCommittedWorkItemChange } from "../../core-store/work-change";
+import { workAssignmentPayload } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
+
+export interface CreateWorkItemParams {
+	id: string;
+	orgId: string;
+	/** Supplied by authenticated ingress, never from request metadata. */
+	createdBy?: WorkActor;
+	title: string;
+	description?: string;
+	workKind?: WorkItemKind;
+	riskLevel?: WorkItemRiskLevel;
+	reviewPolicy?: WorkItemReviewPolicy;
+	approvalReviewerId?: string;
+	requiredCapabilities?: string[];
+	requiredAuthorities?: string[];
+	accountableOwnerType?: WorkItemAccountabilityPrincipalType;
+	accountableOwnerId?: string;
+	stewardType?: WorkItemAccountabilityPrincipalType;
+	stewardId?: string;
+	priority?: WorkItemPriority;
+	objectiveId?: string;
+	workClass?: WorkItemClass;
+	purposeExceptionExpiresAt?: string;
+	projectId?: string;
+	parentWorkItemId?: string;
+	executorType?: "human" | "tedi" | "external_agent" | "team" | "organization";
+	executorId?: string;
+	dispatchState?: "held" | "ready";
+	delegationDepth?: number;
+	maxAttempts?: number;
+	rootWorkItemId?: string;
+	rootGoal?: string;
+	budgetShareMicros?: number;
+	sourceSessionKey?: string;
+	sourceIntentId?: string;
+	dueDate?: string;
+	deadline?: string;
+	startAt?: string;
+	durationDays?: number;
+	provenance?: Record<string, JsonValue>;
+	metadata?: Record<string, JsonValue>;
+	createdAt: string;
+}
+
+export async function createWorkItem(
+	db: DbQueryClient,
+	params: CreateWorkItemParams,
+): Promise<WorkItem> {
+	const storeWorkEvents = coreTable(db, workEvents);
+	const storeWorkItems = coreTable(db, workItems);
+	const stewardship = await resolveWorkItemSteward(db, params);
+	const metadata = params.metadata;
+	if (
+		params.workKind === "incident" &&
+		(metadata?.source === "cloud-ops-ship" ||
+			metadata?.source === "cloud-ops-postdeploy-smoke") &&
+		typeof metadata.failedJob === "string" &&
+		typeof metadata.productSha === "string" &&
+		typeof metadata.runUrl === "string"
+	) {
+		const repository = shipRunRepository(metadata.runUrl);
+		if (repository) {
+			const existing = await appendOpenShipAlert(db, {
+				orgId: params.orgId,
+				scope: and(
+					shipStepScope(db, repository),
+					sql`${jsonRead(db, storeWorkItems.metadata, ["failedJob"])} = ${metadata.failedJob}`,
+				),
+				sha: metadata.productSha,
+				runUrl: metadata.runUrl,
+				now: params.createdAt,
+				metadata,
+			});
+			if (existing) return normalizeWorkItemRow(existing);
+		}
+	}
+	const { createdBy, approvalReviewerId, ...values } = params;
+	// Unspecified review keeps the normal escalation rules; only a human can opt out.
+	const storedMetadata = { ...params.metadata };
+	delete storedMetadata.reviewSkippedByUser;
+	delete storedMetadata.ownerAdoptedDelegation;
+	if (createdBy?.type === "user" && params.reviewPolicy === "none")
+		storedMetadata.reviewSkippedByUser = true;
+	const insert = db
+		.insert(storeWorkItems)
+		.values({
+			...values,
+			...stewardship,
+			disposition: "proposed",
+			workKind: params.workKind ?? "other",
+			riskLevel: params.riskLevel ?? "medium",
+			reviewPolicy:
+				normalizeWorkReviewPolicy(params.reviewPolicy) ??
+				defaultWorkReviewPolicy(params.riskLevel),
+			reviewerId: approvalReviewerId,
+			reviewerType: approvalReviewerId ? "user" : undefined,
+			requiredCapabilities: params.requiredCapabilities ?? [],
+			requiredAuthorities: params.requiredAuthorities ?? [],
+			admissionSpecRevision: crypto.randomUUID(),
+			priority: params.priority ?? "normal",
+			provenance: params.provenance ?? {},
+			metadata: storedMetadata,
+		})
+		.returning(selectedStoredColumns(db, workItems, workItemStoredColumns));
+	const rows = createdBy
+		? (
+				await db.batch([
+					insert,
+					db.insert(storeWorkEvents).values({
+						id: crypto.randomUUID(),
+						orgId: params.orgId,
+						workItemId: params.id,
+						eventType: "work.created",
+						actorType: createdBy.type,
+						actorId: createdBy.id,
+						actorSessionId: createdBy.sessionId,
+						payload: {
+							workItemVersion: 1,
+							priority: { from: null, to: params.priority ?? "normal" },
+							// Work created with an executor is also `work.item.assigned`.
+							...(params.executorType && params.executorId
+								? workAssignmentPayload({
+										type: params.executorType,
+										id: params.executorId,
+									})
+								: {}),
+						},
+						occurredAt: params.createdAt,
+					}),
+				])
+			)[0]
+		: await insert;
+	const row = rows[0];
+	if (!row) throw new Error("Work Item insert returned no row");
+	if (createdBy) announceCommittedWorkItemChange(row.orgId, row.id);
+	return normalizeWorkItemRow(row);
+}
+
+/** Uncapped goal-loop counts with a bounded operator-facing outstanding preview. */
+export async function getGoalLoopWorkItemSnapshot(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		objectiveId: string;
+		outstandingPreviewLimit?: number;
+	},
+): Promise<{
+	total: number;
+	doneCount: number;
+	outstandingCount: number;
+	outstandingIds: string[];
+}> {
+	const storeWorkItems = coreTable(db, workItems);
+	const previewLimit = Math.max(
+		0,
+		Math.min(Math.trunc(params.outstandingPreviewLimit ?? 100), 500),
+	);
+	const scoped = db.$with("scoped").as(
+		db
+			.select({
+				id: storeWorkItems.id,
+				disposition: storeWorkItems.disposition,
+				createdAt: storeWorkItems.createdAt,
+			})
+			.from(storeWorkItems)
+			.where(
+				and(
+					eq(storeWorkItems.orgId, params.orgId),
+					eq(storeWorkItems.objectiveId, params.objectiveId),
+				),
+			),
+	);
+	const counts = db.$with("counts").as(
+		db
+			.select({
+				total: sql<unknown>`COUNT(*)`.as("total"),
+				doneCount:
+					sql<unknown>`COALESCE(SUM(CASE WHEN ${scoped.disposition} = 'completed' THEN 1 ELSE 0 END), 0)`.as(
+						"done_count",
+					),
+				outstandingCount:
+					sql<unknown>`COALESCE(SUM(CASE WHEN ${scoped.disposition} != 'completed' THEN 1 ELSE 0 END), 0)`.as(
+						"outstanding_count",
+					),
+			})
+			.from(scoped),
+	);
+	const outstandingPreview = db
+		.$with("outstanding_preview")
+		.as(
+			db
+				.select({ id: scoped.id })
+				.from(scoped)
+				.where(ne(scoped.disposition, "completed"))
+				.orderBy(scoped.createdAt, scoped.id)
+				.limit(previewLimit),
+		);
+	const rows = await db
+		.with(scoped, counts, outstandingPreview)
+		.select({
+			total: sql<unknown>`${counts.total}`.as("total"),
+			doneCount: sql<unknown>`${counts.doneCount}`.as("doneCount"),
+			outstandingCount: sql<unknown>`${counts.outstandingCount}`.as(
+				"outstandingCount",
+			),
+			outstandingId: sql<string | null>`${outstandingPreview.id}`.as(
+				"outstandingId",
+			),
+		})
+		.from(counts)
+		.leftJoin(outstandingPreview, sql`1 = 1`)
+		.orderBy(outstandingPreview.id);
+	const totals = rows[0] ?? {
+		total: 0,
+		doneCount: 0,
+		outstandingCount: 0,
+		outstandingId: null,
+	};
+	return {
+		total: Number(totals.total),
+		doneCount: Number(totals.doneCount),
+		outstandingCount: Number(totals.outstandingCount),
+		outstandingIds: rows.flatMap((row) =>
+			row.outstandingId ? [row.outstandingId] : [],
+		),
+	};
+}

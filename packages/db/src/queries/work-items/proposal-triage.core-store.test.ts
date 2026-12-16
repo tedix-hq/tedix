@@ -7,7 +7,7 @@ import { workInteractions } from "../../schema/work-factory";
 import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 import { createMigratedStore } from "../../test/migrated-stores";
 import { chunkForBoundParams } from "../../utils/batch";
-import { acceptWorkItem } from "./crud";
+import { acceptWorkItem } from "./work-item-accept";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	PROPOSAL_DIGEST_SCHEMA,

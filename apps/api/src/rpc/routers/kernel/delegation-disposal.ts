@@ -10,10 +10,8 @@ import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
-import {
-	cancelWorkItem,
-	completeWorkItem,
-} from "@tedix/db/queries/work-items/crud";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
+import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";

@@ -13,7 +13,7 @@ import {
 	listCmsTemplateUpstreamProjects,
 	saveCmsTemplateUpstreamReport,
 } from "@tedix/db/queries/cms-template-upstream";
-import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,

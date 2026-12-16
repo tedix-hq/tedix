@@ -4,7 +4,7 @@ import { createDbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema/organization-members";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { acceptWorkItem } from "./crud";
+import { acceptWorkItem } from "./work-item-accept";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { workCheckRequirement } from "./review-level";

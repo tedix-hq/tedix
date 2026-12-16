@@ -24,7 +24,7 @@ import {
 	findSpentCreditBudget,
 	listWorkBudgetEnvelopes,
 } from "@tedix/db/queries/work-items/budgets";
-import { acceptWorkItem } from "@tedix/db/queries/work-items/crud";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import {
 	createWorkInteraction,

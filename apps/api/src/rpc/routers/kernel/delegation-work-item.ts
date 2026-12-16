@@ -12,11 +12,9 @@ import {
 	addWorkItemCommentIfAbsent,
 	getOldestWorkItemCommentBySource,
 } from "@tedix/db/queries/work-items/comments";
-import {
-	acceptWorkItem,
-	cancelWorkItem,
-	createWorkItem,
-} from "@tedix/db/queries/work-items/crud";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,

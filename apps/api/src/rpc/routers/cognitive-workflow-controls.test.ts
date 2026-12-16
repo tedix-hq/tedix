@@ -90,13 +90,24 @@ vi.mock(
 	}),
 );
 
-vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/crud")
-	>()),
-	createWorkItem: mocks.createWorkItem,
-	updateWorkItem: mocks.updateWorkItem,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-create",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-create")
+		>()),
+		createWorkItem: mocks.createWorkItem,
+	}),
+);
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-specification",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-specification")
+		>()),
+		updateWorkItem: mocks.updateWorkItem,
+	}),
+);
 vi.mock(
 	"@tedix/db/queries/work-items/work-item-reads",
 	async (importOriginal) => ({

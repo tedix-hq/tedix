@@ -7,7 +7,7 @@ import {
 	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import { cancelWorkItem } from "./crud";
+import { cancelWorkItem } from "./work-item-cancel";
 import { WorkFactoryError } from "./factory-state";
 
 /** Recorded as the `work.cancelled` event's `reason`. */

@@ -12,7 +12,10 @@ import { policyPacks } from "../../schema/control-plane";
 import { tediCronExecutions } from "../../schema/cron-executions";
 import { tedis } from "../../schema/tedis";
 import { workItems } from "../../schema/work-items";
-import { createWorkItem, type CreateWorkItemParams } from "../work-items/crud";
+import {
+	createWorkItem,
+	type CreateWorkItemParams,
+} from "../work-items/work-item-create";
 import { workItemPurposeFor } from "../work-items/purpose";
 import {
 	COGNITIVE_SKILL_SLUGS,

@@ -6,7 +6,7 @@ import type {
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
-import { cancelWorkItem } from "@tedix/db/queries/work-items/crud";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { homeRunStatusFromPlanStatus } from "../kernel/home-plan";
 import { insertKernelRuntimeEvent } from "../kernel/run-store";

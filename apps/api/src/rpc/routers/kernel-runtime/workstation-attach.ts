@@ -16,7 +16,7 @@ import {
 	stringFromPayload,
 } from "../kernel/runtime-shared";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { cancelWorkItem } from "@tedix/db/queries/work-items/crud";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { insertKernelRuntimeEvent } from "../kernel/run-store";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";

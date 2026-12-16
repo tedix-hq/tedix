@@ -14,7 +14,7 @@ import {
 	listRequestFilings,
 	recordRequestFiling,
 } from "@tedix/db/queries/request-filings";
-import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemById,
 	getWorkItemBySourceIntentId,

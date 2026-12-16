@@ -4,7 +4,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
 import { workAttempts } from "@tedix/db/schema/work-items";
-import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import type { BaseContext } from "../../orpc";
 import { settleAttemptProcedure } from "./attempt-heartbeat-settle";
 

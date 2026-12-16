@@ -2,7 +2,7 @@ import {
 	getSupportConfiguration,
 	ensureSupportProject,
 } from "@tedix/db/queries/support";
-import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import {
 	redactSupportText,

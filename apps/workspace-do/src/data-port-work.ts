@@ -35,10 +35,8 @@ import { factoryTimestampMs } from "@tedix/db/queries/factories/verdict";
 import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";
-import {
-	acceptWorkItem,
-	createWorkItem,
-} from "@tedix/db/queries/work-items/crud";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemById,
 	listOpenWorkItemsAcrossProjects,

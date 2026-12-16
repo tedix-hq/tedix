@@ -25,9 +25,11 @@ vi.mock(
 		resolveAuthorizedExternalAgentMcpSession: session,
 	}),
 );
-vi.mock("@tedix/db/queries/work-items/crud", async (original) => {
+vi.mock("@tedix/db/queries/work-items/work-item-create", async (original) => {
 	const actual =
-		await original<typeof import("@tedix/db/queries/work-items/crud")>();
+		await original<
+			typeof import("@tedix/db/queries/work-items/work-item-create")
+		>();
 	return {
 		...actual,
 		createWorkItem: (...args: Parameters<typeof actual.createWorkItem>) => {

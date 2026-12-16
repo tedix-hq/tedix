@@ -4,7 +4,7 @@ import {
 	WorkItemProjectError,
 	WorkItemPurposeError,
 } from "@tedix/db/queries/work-items/purpose";
-import { cancelWorkItem } from "@tedix/db/queries/work-items/crud";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { restoreWorkItemFiling } from "@tedix/db/queries/work-items/work-item-specification";
 import {
 	decideEscalatedWorkReview,

@@ -10,7 +10,7 @@ import {
 } from "../../schema/work-items";
 import { coreStore, jsonWrite } from "../../core-store/dialect";
 import { getRunnerChecks, listRunnerPolicyOrgs } from "../runner-policy";
-import { createWorkItem } from "./crud";
+import { createWorkItem } from "./work-item-create";
 import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
 import { awaitsEscalatedReviewDecision } from "./hand-in";
 import { getWorkRunBlockWait } from "./run-block-waits";

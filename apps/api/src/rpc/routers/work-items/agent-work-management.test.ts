@@ -16,7 +16,7 @@ import {
 } from "@tedix/api-contract/schemas/work-attempts";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { workAdmissions } from "@tedix/db/schema/work-factory";
-import { createWorkItem } from "@tedix/db/queries/work-items/crud";
+import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemById,
 	listWorkItemsPage,

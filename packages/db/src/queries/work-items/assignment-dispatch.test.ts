@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { acceptWorkItem } from "./crud";
+import { acceptWorkItem } from "./work-item-accept";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { hasActivePurposeContext } from "./purpose";
 

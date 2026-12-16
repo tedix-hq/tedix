@@ -60,12 +60,15 @@ vi.mock(
 		getWorkItemById: completion.get,
 	}),
 );
-vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/crud")
-	>()),
-	completeWorkItem: completion.complete,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-complete",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-complete")
+		>()),
+		completeWorkItem: completion.complete,
+	}),
+);
 vi.mock("../../../services/learning-interaction-recorder", () => ({
 	recordObservedLearningInteraction: vi.fn(),
 }));

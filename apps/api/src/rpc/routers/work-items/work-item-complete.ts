@@ -4,7 +4,7 @@ import {
 	prepareNativeStewardCloseout,
 } from "./delegated-closeout";
 import { recordObservedLearningInteraction } from "../../../services/learning-interaction-recorder";
-import { completeWorkItem } from "@tedix/db/queries/work-items/crud";
+import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { completeLandedWork } from "@tedix/db/queries/work-items/production-verification";
 import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";

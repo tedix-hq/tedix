@@ -1,6 +1,6 @@
 import { proposeWorkApproval, decideWorkApproval } from "./approvals";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import type { NativeStewardCloseoutFence } from "./crud";
+import type { NativeStewardCloseoutFence } from "./work-item-complete";
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { installCoreChangeSink } from "../../core-store/work-change";
@@ -9,11 +9,9 @@ import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
-import {
-	cancelWorkItem,
-	completeWorkItem,
-	getGoalLoopWorkItemSnapshot,
-} from "./crud";
+import { cancelWorkItem } from "./work-item-cancel";
+import { completeWorkItem } from "./work-item-complete";
+import { getGoalLoopWorkItemSnapshot } from "./work-item-create";
 import {
 	getWorkItemBySourceIntentId,
 	listWorkItemsPage,

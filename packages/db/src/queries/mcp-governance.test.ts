@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { projects } from "../schema/projects";
-import { acceptWorkItem } from "./work-items/crud";
+import { acceptWorkItem } from "./work-items/work-item-accept";
 import { workAttempts, workEvents, workItems } from "../schema/work-items";
 import { createD1Facade, type SyncSqliteDatabase } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";

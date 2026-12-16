@@ -15,7 +15,7 @@ import {
 	addWorkItemCommentIfAbsent,
 	getWorkItemCommentById,
 } from "@tedix/db/queries/work-items/comments";
-import { acceptWorkItem } from "@tedix/db/queries/work-items/crud";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import type { BaseContext } from "../../orpc";

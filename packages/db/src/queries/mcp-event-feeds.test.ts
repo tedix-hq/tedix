@@ -25,11 +25,9 @@ import {
 	getLatestWorkInteractionPosition,
 	listRequestedWorkInteractionEvents,
 } from "./work-items/interaction-event-feed";
-import {
-	acceptWorkItem,
-	cancelWorkItem,
-	completeWorkItem,
-} from "./work-items/crud";
+import { acceptWorkItem } from "./work-items/work-item-accept";
+import { cancelWorkItem } from "./work-items/work-item-cancel";
+import { completeWorkItem } from "./work-items/work-item-complete";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import {
 	getWorkEventHeadSequence,

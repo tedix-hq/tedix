@@ -3,7 +3,8 @@ import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { cancelWorkItem, completeWorkItem } from "./crud";
+import { cancelWorkItem } from "./work-item-cancel";
+import { completeWorkItem } from "./work-item-complete";
 import { cancelWorkInteraction } from "./interaction-transitions";
 import { respondToWorkInteraction } from "./interaction-responses";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";

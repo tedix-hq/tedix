@@ -10,7 +10,7 @@ import {
 	listPurposeCharterRevisions,
 } from "./organization-purpose";
 import { createObjective } from "./tedi-objectives";
-import { createWorkItem } from "./work-items/crud";
+import { createWorkItem } from "./work-items/work-item-create";
 
 function fixture(): DbClient {
 	return createDbClient(

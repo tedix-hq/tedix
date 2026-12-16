@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createWorkItem } from "./crud";
+import { createWorkItem } from "./work-item-create";
 import { isWorkItemCreator } from "./specification-access";
 
 function fixture() {

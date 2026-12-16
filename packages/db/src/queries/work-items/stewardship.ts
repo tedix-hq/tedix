@@ -6,7 +6,7 @@ import { organizations as d1Organizations } from "../../schema/organizations";
 import { projects as d1Projects } from "../../schema/projects";
 import { tedis as d1Tedis } from "../../schema/tedis";
 import { workItems as d1WorkItems } from "../../schema/work-items";
-import type { CreateWorkItemParams } from "./crud";
+import type { CreateWorkItemParams } from "./work-item-create";
 
 /** Defaults confer stewardship only; admission and acceptance remain separate. */
 export async function resolveWorkItemSteward(

@@ -12,7 +12,7 @@ import {
 	ProjectPurposeError,
 	updateProject,
 } from "./projects";
-import { createWorkItem } from "./work-items/crud";
+import { createWorkItem } from "./work-items/work-item-create";
 
 /**
  * Projects — CRUD + rollup against a REAL in-memory SQLite

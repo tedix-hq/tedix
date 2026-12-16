@@ -3,7 +3,7 @@ import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organiza
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createWorkItem } from "./crud";
+import { createWorkItem } from "./work-item-create";
 import { resolveDecisionSteward } from "./stewardship";
 
 const orgId = "fictional-org";

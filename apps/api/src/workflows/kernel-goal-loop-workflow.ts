@@ -48,7 +48,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
 import { type DbClient } from "@tedix/db/client";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
-import { getGoalLoopWorkItemSnapshot } from "@tedix/db/queries/work-items/crud";
+import { getGoalLoopWorkItemSnapshot } from "@tedix/db/queries/work-items/work-item-create";
 import { type BaseContext, createContext } from "../rpc/orpc";
 import {
 	type GoalLoopEvaluator,

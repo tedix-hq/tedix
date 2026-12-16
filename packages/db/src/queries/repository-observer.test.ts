@@ -1,7 +1,7 @@
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { fileURLToPath } from "node:url";
 import { coreTable } from "../core-store/client";
-import { createWorkItem } from "./work-items/crud";
+import { createWorkItem } from "./work-items/work-item-create";
 import {
 	getWorkItemById,
 	listWorkItemsPage,

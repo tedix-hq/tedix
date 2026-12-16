@@ -12,7 +12,7 @@ import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { grantConversationSessionPolicy } from "@tedix/db/queries/conversation-session-policies";
 import { delegationSessionScopeKey } from "../kernel/session-policy";
-import { cancelWorkItem } from "@tedix/db/queries/work-items/crud";
+import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { deriveApprovalAuthority } from "../kernel/context-app-capabilities";
 import {
 	agentReviewIsPending,

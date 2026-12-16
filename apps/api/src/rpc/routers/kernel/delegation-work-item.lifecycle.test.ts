@@ -53,13 +53,24 @@ vi.mock("@tedix/db/queries/work-items/comments", async (importOriginal) => ({
 	>()),
 	addWorkItemCommentIfAbsent: mocks.addWorkItemCommentIfAbsent,
 }));
-vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/crud")
-	>()),
-	cancelWorkItem: mocks.cancelWorkItem,
-	completeWorkItem: mocks.completeWorkItem,
-}));
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-cancel",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-cancel")
+		>()),
+		cancelWorkItem: mocks.cancelWorkItem,
+	}),
+);
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-complete",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-complete")
+		>()),
+		completeWorkItem: mocks.completeWorkItem,
+	}),
+);
 vi.mock(
 	"@tedix/db/queries/work-items/work-item-reads",
 	async (importOriginal) => ({

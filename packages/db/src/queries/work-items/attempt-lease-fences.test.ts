@@ -36,7 +36,7 @@ import {
 	selectTimedOutAttempt,
 	sweepElapsedWorkAttempts,
 } from "@tedix/db/queries/work-items/attempt-expiry";
-import { completeWorkItem } from "./crud";
+import { completeWorkItem } from "./work-item-complete";
 import { readWorkItemReadiness } from "./readiness";
 import { respondToWorkInteraction } from "./interaction-responses";
 import { submitWorkItemEvidence } from "./evidence";

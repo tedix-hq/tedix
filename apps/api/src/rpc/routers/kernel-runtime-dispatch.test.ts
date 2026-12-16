@@ -208,18 +208,21 @@ vi.mock("@tedix/db/queries/work-items/projections", async (importOriginal) => ({
 	),
 }));
 
-vi.mock("@tedix/db/queries/work-items/crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/work-items/crud")
-	>()),
-	completeWorkItem: vi.fn(async (db: unknown, input: Record<string, any>) => {
-		const fake = db as { workItemRows: WorkItemRow[] };
-		const item = fake.workItemRows.find((row) => row.id === input.workItemId);
-		if (!item) throw new Error(`Missing Work Item ${input.workItemId}`);
-		item.disposition = "completed";
-		return item;
+vi.mock(
+	"@tedix/db/queries/work-items/work-item-complete",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/work-items/work-item-complete")
+		>()),
+		completeWorkItem: vi.fn(async (db: unknown, input: Record<string, any>) => {
+			const fake = db as { workItemRows: WorkItemRow[] };
+			const item = fake.workItemRows.find((row) => row.id === input.workItemId);
+			if (!item) throw new Error(`Missing Work Item ${input.workItemId}`);
+			item.disposition = "completed";
+			return item;
+		}),
 	}),
-}));
+);
 
 describe("kernel enqueue response budget", () => {
 	it("charges pre-DO work against the total in-band budget", () => {
