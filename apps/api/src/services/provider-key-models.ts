@@ -23,6 +23,12 @@ const googlePage = z.object({
 const bedrockModels = z.object({
 	modelSummaries: z.array(z.object({ modelId: z.string() })),
 });
+const bedrockProfiles = z.object({
+	inferenceProfileSummaries: z
+		.array(z.object({ inferenceProfileId: z.string() }))
+		.default([]),
+	nextToken: z.string().nullish(),
+});
 
 export async function listProviderKeyModels(input: {
 	apiKey: RunnerProviderApiKey;
@@ -85,19 +91,40 @@ export async function listProviderKeyModels(input: {
 			const domain = region.startsWith("cn-")
 				? "amazonaws.com.cn"
 				: "amazonaws.com";
-			const signed = await new AwsV4Signer({
-				url: `https://bedrock.${region}.${domain}/foundation-models`,
-				method: "GET",
-				...credentials,
-				region,
-				service: "bedrock",
-			}).sign();
+			const sign = (path: string, query?: Record<string, string>) => {
+				const url = new URL(`https://bedrock.${region}.${domain}${path}`);
+				for (const [name, value] of Object.entries(query ?? {}))
+					url.searchParams.set(name, value);
+				return new AwsV4Signer({
+					url: url.href,
+					method: "GET",
+					...credentials,
+					region,
+					service: "bedrock",
+				}).sign();
+			};
+			const signed = await sign("/foundation-models");
 			const { modelSummaries } = await read(
 				signed.url,
 				signed.headers,
 				bedrockModels,
 			);
-			return modelSummaries.map((model) => model.modelId);
+			const ids = modelSummaries.map((model) => model.modelId);
+			const cursors = new Set<string>();
+			let token: string | undefined;
+			while (true) {
+				const request = await sign(
+					"/inference-profiles",
+					token ? { nextToken: token } : undefined,
+				);
+				const page = await read(request.url, request.headers, bedrockProfiles);
+				for (const profile of page.inferenceProfileSummaries)
+					ids.push(profile.inferenceProfileId);
+				if (!page.nextToken) return [...new Set(ids)];
+				if (cursors.has(page.nextToken)) throw unavailable();
+				cursors.add(page.nextToken);
+				token = page.nextToken;
+			}
 		}
 		case "anthropic":
 		case "google": {
