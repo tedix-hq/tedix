@@ -4,6 +4,7 @@ import type { WorkAttemptCloseoutResultSchema } from "@tedix/api-contract/schema
 import type * as z from "zod";
 import { recordDispatcherCompletion } from "./dispatcher-health-record";
 import { CliReadError } from "./hooks/hook-io";
+import { laneChildEnv } from "./lane-child-env";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import { isPushConflict } from "./lane-landing";
 import {
@@ -53,7 +54,7 @@ export class RunnerSettlement {
 	 * The turn renewed the lane's isolated credential; once it ends, only this
 	 * keeps the queued push able to pass Work authorization after its gates.
 	 */
-	private renewQueuedPushCredential(receipt: Receipt) {
+	private queuedPushCredential(receipt: Receipt) {
 		const { attemptId, session } = receipt;
 		if (!attemptId || !session) return;
 		const storeDir = join(
@@ -89,7 +90,44 @@ export class RunnerSettlement {
 			this.queuedPushCredentials.set(attemptId, entry);
 		}
 		entry.receipt = receipt;
-		void entry.renewal.tick();
+		return { storeDir, renewal: entry.renewal };
+	}
+
+	private async queueRetainedPush(
+		receipt: Receipt,
+		path: string,
+		repo: string,
+		session: string,
+	) {
+		if (!(await this.host.deps.canPushRetained(repo, receipt.itemId, session)))
+			return;
+		await this.host.leases.renewRun(receipt);
+		await this.host.proof.checkResultFence(receipt);
+		const credential = this.queuedPushCredential(receipt);
+		await credential?.renewal.ensure();
+		if (leaseWritesStopped(receipt)) return;
+		const scope = this.host.options.scope;
+		receipt.missingResultPush = "attempted";
+		this.host.save(path, receipt);
+		const refusal = await this.host.deps.pushRetained(repo, {
+			...laneChildEnv(this.host.ownerEnv),
+			TEDIX_WORK_ID: receipt.itemId,
+			TEDIX_AGENT_SESSION: session,
+			TEDIX_EXTERNAL_AGENT: receipt.executorKey,
+			TEDIX_WORKSPACE: scope[scope.indexOf("--workspace") + 1],
+			TEDIX_ORGANIZATION: scope[scope.indexOf("--organization") + 1],
+			TEDIX_LANE_AGENT_STORE: credential?.storeDir,
+		});
+		const push = await this.host.deps.inspectPush(
+			repo,
+			receipt.itemId,
+			session,
+		);
+		receipt.missingResultPushRefusal =
+			refusal ??
+			(!push ? "The runner's push did not register a ticket." : undefined);
+		this.host.save(path, receipt);
+		return push;
 	}
 
 	private recordRouteResult(receipt: Receipt) {
@@ -137,6 +175,7 @@ export class RunnerSettlement {
 				this.host.log("settlement-refused", receipt.itemId, error.message);
 				delete receipt.laneResult;
 				delete receipt.pendingCommitProof;
+				delete receipt.missingResultPush;
 				await this.settleRun(receipt, lease);
 				return;
 			}
@@ -153,6 +192,7 @@ export class RunnerSettlement {
 			receipt.note = `${error.message}. Checkout and original result log retained. ${receipt.note ?? ""}`;
 			delete receipt.laneResult;
 			delete receipt.pendingCommitProof;
+			delete receipt.missingResultPush;
 			await this.settleRun(receipt, lease);
 		} finally {
 			lease.stop();
@@ -185,20 +225,33 @@ export class RunnerSettlement {
 		// Revisit before the five-minute Attempt lease can lapse between retries.
 		receipt.recheckAt =
 			Date.now() + (receipt.settlementRetries === 1 ? 60_000 : 2 * 60_000);
-		const push =
+		const { repo, session } = receipt;
+		let push: Awaited<ReturnType<SettlementHost["deps"]["inspectPush"]>>;
+		if (
 			receipt.attemptId &&
-			receipt.repo &&
-			receipt.session &&
+			repo &&
+			session &&
 			!receipt.repoFree &&
 			!receipt.localBranchArtifact &&
 			!receipt.settlementRevisionConflict &&
 			(receipt.outcome === "failed" || receipt.outcome === "succeeded")
-				? await this.host.deps.inspectPush(
-						receipt.repo,
-						receipt.itemId,
-						receipt.session,
+		) {
+			push = await this.host.deps.inspectPush(repo, receipt.itemId, session);
+			if (!push && receipt.missingResultPush === "pending") {
+				try {
+					push = await this.queueRetainedPush(receipt, path, repo, session);
+				} catch (error) {
+					if (
+						error instanceof LaneResultRevisionError ||
+						error instanceof LaneResultRefusedError
 					)
-				: undefined;
+						throw error;
+					this.host.log("landing-deferred", receipt.itemId, String(error));
+					this.host.save(path, receipt);
+					return;
+				}
+			}
+		}
 		if (push?.state === "pending") {
 			// The hook checks the live Attempt again after the gates. Keep this
 			// receipt in settling and the checkout intact until the worker exits.
@@ -211,7 +264,7 @@ export class RunnerSettlement {
 			receipt.waitingForLanding = push.id;
 			receipt.recheckAt = Date.now() + 60_000;
 			this.host.save(path, receipt);
-			this.renewQueuedPushCredential(receipt);
+			void this.queuedPushCredential(receipt)?.renewal.tick();
 			try {
 				await this.host.leases.renewRun(receipt);
 			} catch (error) {
@@ -227,7 +280,14 @@ export class RunnerSettlement {
 		delete receipt.waitingForLanding;
 		if (receipt.attemptId) this.queuedPushCredentials.delete(receipt.attemptId);
 		// A ticket already owns this delivery, even if its follower left no result.
-		if (push) delete receipt.missingResultPush;
+		if (push || receipt.missingResultPush === "attempted")
+			await this.host.recordUnpushedCommits(receipt);
+		delete receipt.missingResultPush;
+		const pushRefusal = push ? push.refusal : receipt.missingResultPushRefusal;
+		if (pushRefusal) {
+			receipt.missingResultPushRefusal = pushRefusal;
+			receipt.outcome = "failed";
+		}
 		if (
 			receipt.pendingCommitProof !== undefined &&
 			!(await verifyPendingCommitProof(this.host, receipt, path, lease))
@@ -268,17 +328,17 @@ export class RunnerSettlement {
 				return;
 		}
 		if (receipt.outcome === "failed") {
-			if (push?.refusal) {
-				receipt.note = `${push.refusal} ${receipt.note ?? ""}`.slice(0, 1800);
+			if (pushRefusal) {
+				receipt.note = `${pushRefusal} ${receipt.note ?? ""}`.slice(0, 1800);
 				receipt.failure = {
-					category: push.refusal.startsWith(
+					category: pushRefusal.startsWith(
 						"Push refused: this change conflicts",
 					)
 						? "push_conflict"
 						: "runner_error",
 					step: "push",
 					source: "runner",
-					detail: push.refusal,
+					detail: pushRefusal,
 				};
 			}
 			if (

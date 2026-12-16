@@ -67,7 +67,8 @@ export function recordUnlandedCommits(receipt: Receipt): string {
 	}
 	const result = receipt.laneResult;
 	const reason =
-		result?.outcome === "incomplete"
+		receipt.missingResultPushRefusal ??
+		(result?.outcome === "incomplete"
 			? result.remaining
 			: result?.outcome === "deferred"
 				? result.reason
@@ -75,8 +76,7 @@ export function recordUnlandedCommits(receipt: Receipt): string {
 					? result.unverified
 					: receipt.outcome === "expired"
 						? "The runner lost contact before it pushed."
-						: (receipt.missingResultPushRefusal ??
-							"The run ended without saying why.");
+						: "The run ended without saying why.");
 	receipt.unpushedReason = /[.!?]$/.test(reason) ? reason : `${reason}.`;
 	return `Unlanded: ${commits.length} commit${commits.length === 1 ? " is" : "s are"} not on origin/main (${commits.slice(0, 5).join(", ")}${commits.length > 5 ? ` and ${commits.length - 5} more` : ""}), kept in ${receipt.repo}. Reason: ${receipt.unpushedReason}\n`;
 }

@@ -868,7 +868,11 @@ export async function installLaneDependencies(repo: string) {
 	} catch {}
 }
 
-export async function canPushRetainedLane(repo: string, workItemId: string) {
+export async function canPushRetainedLane(
+	repo: string,
+	workItemId: string,
+	session: string,
+) {
 	if (!existsSync(join(repo, ".git")) || !existsSync(join(repo, "bun.lock")))
 		return false;
 	if (
@@ -877,7 +881,7 @@ export async function canPushRetainedLane(repo: string, workItemId: string) {
 	)
 		return false;
 	const commits = await unpushedLaneCommits(repo);
-	for (const sha of commits) {
+	for (const [index, sha] of commits.entries()) {
 		const trailers = (
 			await gitOutput(repo, [
 				"show",
@@ -885,18 +889,23 @@ export async function canPushRetainedLane(repo: string, workItemId: string) {
 				"--format=%(trailers:only,unfold)",
 				sha,
 			])
-		)
-			.split("\n")
-			.filter((line) => /^Work-Item:/i.test(line));
-		if (trailers.length !== 1 || trailers[0] !== `Work-Item: ${workItemId}`)
+		).split("\n");
+		const work = trailers.filter((line) => /^Work-Item:/i.test(line));
+		if (work.length !== 1 || work[0] !== `Work-Item: ${workItemId}`)
 			return false;
+		// The queue identifies its ticket by the tip's session trailer.
+		if (index === 0) {
+			const agents = trailers.filter((line) => /^Agent-Session:/i.test(line));
+			if (agents.length !== 1 || agents[0] !== `Agent-Session: ${session}`)
+				return false;
+		}
 	}
 	return commits.length > 0;
 }
 
 export async function pushRetainedLane(repo: string, env: NodeJS.ProcessEnv) {
 	try {
-		await promisify(execFile)("bun", ["run", "push"], {
+		await promisify(execFile)("bun", ["run", "push", "--detach"], {
 			cwd: repo,
 			env: detachedGitEnv(env),
 			maxBuffer: 16 * 1024 * 1024,

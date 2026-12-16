@@ -365,33 +365,6 @@ export async function recoverLandedCommits(
 				receipt.itemId,
 				receipt.baseCommit,
 			);
-			if (
-				receipt.outcome === "failed" &&
-				receipt.missingResultPush === "pending" &&
-				!receipt.laneResult &&
-				receipt.repo === workCommitsRepo &&
-				(await host.deps.canPushRetained(workCommitsRepo, receipt.itemId))
-			) {
-				await host.proof.checkResultFence(receipt);
-				receipt.missingResultPush = "attempted";
-				host.save(path, receipt);
-				receipt.missingResultPushRefusal = await host.deps.pushRetained(
-					workCommitsRepo,
-					{
-						...host.ownerEnv,
-						TEDIX_WORK_ID: receipt.itemId,
-						TEDIX_AGENT_SESSION: receipt.session,
-					},
-				);
-				host.save(path, receipt);
-				landed = await host.deps.workCommits(
-					workCommitsRepo,
-					receipt.itemId,
-					receipt.baseCommit,
-				);
-			}
-			if (receipt.missingResultPush === "attempted")
-				await host.recordUnpushedCommits(receipt);
 		} catch (error) {
 			host.log("settlement-proof-deferred", receipt.itemId, String(error));
 			host.save(path, receipt);

@@ -2864,7 +2864,7 @@ describe("push conflict recovery", () => {
 	);
 });
 
-describe("push recovery when the final result is missing", () => {
+describe("push recovery after an agent turn ends", () => {
 	it.each(["passed", "failed"] as const)(
 		"keeps the Attempt open for a queued push that later %s",
 		async (terminalState) => {
@@ -2964,15 +2964,18 @@ describe("push recovery when the final result is missing", () => {
 	);
 
 	it.each([
-		{ message: "Error: Codex app-server closed", lands: true },
+		{ message: "Committed the fix locally.", exit: 0, lands: true },
+		{ message: "Ready to push.", exit: 0, lands: true, incomplete: true },
+		{ message: "Error: Codex app-server closed", exit: 1, lands: true },
 		{
 			message:
 				"Claude exited without a result: killed with SIGKILL, usually by the system for memory (signal SIGKILL); last stderr: none",
+			exit: 1,
 			lands: false,
 		},
 	])(
-		"checks main after one push for '$message'",
-		async ({ message, lands }) => {
+		"settles from the runner's queue ticket for '$message'",
+		async ({ message, exit, lands, incomplete }) => {
 			const f = fixture();
 			f.items.splice(1);
 			const work = f.items[0]!;
@@ -2985,8 +2988,14 @@ describe("push recovery when the final result is missing", () => {
 			};
 			f.control.finalMessage = message;
 			f.control.declareCompleted = false;
-			f.control.telemetryOutcome = "failed";
-			f.control.exitCode = 1;
+			if (incomplete)
+				f.control.codexResultFile = JSON.stringify({
+					...completedResult(work),
+					outcome: "incomplete",
+					remaining: "The committed change still needs to land.",
+				});
+			f.control.telemetryOutcome = exit === 0 ? "succeeded" : "failed";
+			f.control.exitCode = exit;
 			f.control.unpushedCommits = [original];
 			f.control.duringTurn = () => {
 				const start = f.events.find((event) => event.verb === "start")!;
@@ -3001,19 +3010,39 @@ describe("push recovery when the final result is missing", () => {
 			};
 			let pushes = 0;
 			const refusal = "Push refused: this change conflicts with origin/main.";
+			const id = "1234-5678";
+			let state: "pending" | "passed" | "failed" = "pending";
+			f.deps.inspectPush = async () =>
+				pushes
+					? { id, state, refusal: state === "failed" ? refusal : undefined }
+					: undefined;
 			f.control.recoveryPush = async (repo, env) => {
 				expect(env.TEDIX_WORK_ID).toBe(work.id);
+				expect(env.TEDIX_AGENT_SESSION).toBe(
+					String(f.control.history.data[0]?.externalSessionKey),
+				);
 				expect(repo).toContain(work.id);
 				pushes++;
-				if (!lands) return refusal;
-				f.control.commits = [rebased];
-				f.control.unpushedCommits = [];
 			};
 			const dispatcher = f.restart();
 			await dispatcher.tick();
 			await until(() => f.releases.length === 1);
 			f.releases[0]!();
 			await dispatcher.drain();
+			expect(pushes).toBe(1);
+			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+			const path = join(f.dir, `${work.id}-${work.version}.json`);
+			const receipt = JSON.parse(readFileSync(path, "utf8"));
+			expect(receipt.waitingForLanding).toBe(id);
+			state = lands ? "passed" : "failed";
+			if (lands) {
+				f.control.commits = [rebased];
+				f.control.unpushedCommits = [];
+			}
+			writeFileSync(path, JSON.stringify({ ...receipt, recheckAt: 0 }));
+			const restarted = f.restart();
+			await restarted.tick();
+			await restarted.drain();
 			expect(pushes).toBe(1);
 			const settle = f.events.find((event) => event.verb === "settle")!;
 			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
@@ -3039,6 +3068,7 @@ describe("push recovery when the final result is missing", () => {
 	it("requires clean local commits belonging to the Work Item", async () => {
 		const { repo, git } = gitFixture();
 		const workId = item().id;
+		const session = "local:fictional";
 		writeFileSync(join(repo, "bun.lock"), "");
 		git(["add", "bun.lock"]);
 		git([
@@ -3048,11 +3078,12 @@ describe("push recovery when the final result is missing", () => {
 			"-m",
 			"Work change",
 			"-m",
-			`Work-Item: ${workId}`,
+			`Work-Item: ${workId}\nAgent-Session: ${session}`,
 		]);
-		expect(await canPushRetainedLane(repo, workId)).toBe(true);
+		expect(await canPushRetainedLane(repo, workId, session)).toBe(true);
+		expect(await canPushRetainedLane(repo, workId, "local:other")).toBe(false);
 		writeFileSync(join(repo, "bun.lock"), "uncommitted");
-		expect(await canPushRetainedLane(repo, workId)).toBe(false);
+		expect(await canPushRetainedLane(repo, workId, session)).toBe(false);
 		git(["restore", "bun.lock"]);
 		git([
 			"-c",
@@ -3062,7 +3093,7 @@ describe("push recovery when the final result is missing", () => {
 			"-m",
 			"Unrelated change",
 		]);
-		expect(await canPushRetainedLane(repo, workId)).toBe(false);
+		expect(await canPushRetainedLane(repo, workId, session)).toBe(false);
 	});
 });
 

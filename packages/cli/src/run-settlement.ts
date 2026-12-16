@@ -864,21 +864,6 @@ export async function settleRun(
 		receipt.interrupted = true;
 	if (receipt.interrupted) receipt.outcome = "expired";
 	const finalMessage = turnMessage();
-	if (
-		landsSource &&
-		!run.stop &&
-		!receipt.interrupted &&
-		!receipt.approvalWait &&
-		!receipt.limitState?.reason &&
-		!providerFault &&
-		!receipt.routing?.capacityRefused &&
-		(!executorTraits.schemaResult || !existsSync(last)) &&
-		/^(?:(?:Error: )?(?:Codex app-server closed|Claude exited without a result(?:: [^\n]*)?|Native agent disconnected before reporting its result)|No final message)?$/.test(
-			finalMessage.trim(),
-		)
-	) {
-		receipt.missingResultPush = "pending";
-	}
 	receipt.transportInterrupted =
 		exit !== 0 &&
 		!executorTraits.ignoresTransportDisconnectText &&
@@ -930,10 +915,11 @@ export async function settleRun(
 		laneState.failureStep = "result_validation";
 		let declaration: LaneResultDeclaration | undefined;
 		try {
-			declaration = readDeclaration(finalMessage, (warning) =>
-				runner.log("session-result-warning", item.id, warning),
-			);
-			if (executorTraits.schemaResult)
+			if (!(landsSource && executorTraits.schemaResult && !existsSync(last)))
+				declaration = readDeclaration(finalMessage, (warning) =>
+					runner.log("session-result-warning", item.id, warning),
+				);
+			if (executorTraits.schemaResult && declaration)
 				receipt.pendingCommitProof = `${finalMessage}\n${JSON.stringify(declaration)}`;
 			if (!declaration) {
 				receipt.resultFormatError = receipt.resultCorrectionRequested;
@@ -983,5 +969,29 @@ export async function settleRun(
 			receipt.outcome = "failed";
 			receipt.note = `Accepted outcome incomplete: ${result.remaining}. ${receipt.note}`;
 		}
+	}
+	const result = receipt.laneResult;
+	if (
+		landsSource &&
+		!run.stop &&
+		!receipt.interrupted &&
+		!receipt.approvalWait &&
+		!receipt.limitState?.reason &&
+		!providerFault &&
+		!receipt.routing?.capacityRefused &&
+		(!result ||
+			(result.outcome === "incomplete" &&
+				!result.remaining.trimStart().startsWith("Push refused:")) ||
+			((result.outcome === "completed" ||
+				result.outcome === "landed_unverified") &&
+				!result.existingCommits?.length &&
+				!result.repositoryProof)) &&
+		(exit === 0 ||
+			((!executorTraits.schemaResult || !existsSync(last)) &&
+				/^(?:(?:Error: )?(?:Codex app-server closed|Claude exited without a result(?:: [^\n]*)?|Native agent disconnected before reporting its result)|No final message)?$/.test(
+					finalMessage.trim(),
+				)))
+	) {
+		receipt.missingResultPush = "pending";
 	}
 }
