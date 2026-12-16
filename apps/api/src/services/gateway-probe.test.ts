@@ -94,6 +94,21 @@ describe("probeGateway", () => {
 		expect(cancel).toHaveBeenCalledOnce();
 	});
 
+	it("reports an HTTP 429 chat call as rate_limited", async () => {
+		const limited = await probeGateway({
+			baseUrl: "https://llm.example.com/v1",
+			apiKey: "sk-secret",
+			model: "m",
+			fetchImpl: async (url) =>
+				String(url).endsWith("/models")
+					? json({}, 404)
+					: json({ error: "slow down" }, 429),
+		});
+		expect(limited.status).toBe("rate_limited");
+		expect(limited.call.ok).toBe(false);
+		expect(limited.call.error).toContain("HTTP 429");
+	});
+
 	it("cuts off oversized usage responses without failing a successful chat", async () => {
 		const { response, pull, cancel } = streamedResponse([
 			'{"usage":{"prompt_tokens":9,"completion_tokens":2}}'.padEnd(

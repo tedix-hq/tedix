@@ -20,9 +20,11 @@ const tinyChat = (model: string) => ({
 	max_tokens: 16,
 });
 
-/** 401/403 mean the key is refused; anything else that fails means no usable answer. */
-const failedStatus = (http: number): Status =>
-	http === 401 || http === 403 ? "auth_failed" : "unreachable";
+/** 401/403 mean the key is refused, 429 a throttled gateway; anything else that fails means no usable answer. */
+const failedStatus = (http: number): Status => {
+	if (http === 401 || http === 403) return "auth_failed";
+	return http === 429 ? "rate_limited" : "unreachable";
+};
 
 const short = (text: string) => text.replace(/\s+/g, " ").slice(0, 300);
 
