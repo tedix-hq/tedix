@@ -368,6 +368,9 @@ vi.mock("@/components/workspace-resources-panel", () => ({
 	WorkspaceResourcesPanel: ({ workspaceId }: { workspaceId: string }) => (
 		<div data-workspace-resources-panel={workspaceId}>Workspace resources</div>
 	),
+}));
+
+vi.mock("@/components/workspace-resource-labels", () => ({
 	availabilityLabel: () => "App connected",
 }));
 

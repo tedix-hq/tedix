@@ -17,7 +17,7 @@ import type { AppRuntimeTrigger } from "@tedix/api-contract/schemas/os-app-runti
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { SectionEyebrow } from "@/components/section-eyebrow";
-import { availabilityLabel } from "@/components/workspace-resources-panel";
+import { availabilityLabel } from "@/components/workspace-resource-labels";
 import { WorkspaceListRow } from "@/components/workspace-list-row";
 import { osApi } from "@/lib/api";
 import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
