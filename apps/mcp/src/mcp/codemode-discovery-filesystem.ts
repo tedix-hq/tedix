@@ -130,7 +130,7 @@ export function buildFilesystemTools(
 	};
 	const lsTool = {
 		description:
-			'List the catalog like directories. discover.ls() or discover.ls("/") lists namespaces with tool counts; discover.ls("work") (or "/work") lists that namespace\'s tools with one-line descriptions. Returns { path, entries: [{ name, kind: "namespace" | "tool", path, tools?, description?, authorized? }] }. Optional { path, limit, offset }.',
+			'List the catalog like directories. discover.ls() or discover.ls("/") lists namespaces with tool counts; discover.ls("work") (or "/work") lists that namespace\'s tools with one-line descriptions. Returns { path, entries: [{ name, kind: "namespace" | "tool", path, tools?, callable?, description? }], total }: namespace entries carry tools (the tool count); tool entries carry callable and description; total is the number of entries before limit/offset. Entries do not report authorization: use discover.search for authorized and missingScopes. Optional { path, limit, offset }.',
 		execute: async (input: unknown) => {
 			const record = recordFrom(input);
 			const raw =
