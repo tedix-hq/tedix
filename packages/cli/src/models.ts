@@ -22,7 +22,8 @@ export function modelsHelp(): string {
 		"        List the models the chat model picker offers, in the picker's order, with provider,",
 		"        context size, price in US dollars per million tokens, whether the model is the default,",
 		"        and whether it can run now (with the reason when it cannot).",
-		"        Prices come from models.dev. Context uses the configured size if models.dev has none.",
+		"        Prices come from models.dev, or the organization's gateway price when models.dev has none.",
+		"        Context uses the configured size, then models.dev.",
 		"        Missing values show —. If the models.dev snapshot could not be loaded, --json returns",
 		"        { models: [...], pricingUnavailable: true } instead of the usual array.",
 	].join("\n");
@@ -65,12 +66,18 @@ export function chatModelRows(
 		offered.find((model) => model.allowed)?.ref ??
 		null;
 	return offered.map((model: CatalogModel) => {
-		const price = priced.get(model.provider, model.modelId);
+		const source = model.modelsDev ?? model;
+		const listed = priced.get(source.provider, source.modelId);
+		// Like the picker, use a listed price only when it has both halves.
+		const price =
+			listed?.inputUsdPerMillion != null && listed.outputUsdPerMillion != null
+				? listed
+				: model.gatewayPrice;
 		return {
 			ref: model.ref,
 			label: model.label,
 			provider: model.provider,
-			contextTokens: price?.contextTokens ?? model.contextTokens ?? null,
+			contextTokens: model.contextTokens ?? listed?.contextTokens ?? null,
 			inputUsdPerMillion: price?.inputUsdPerMillion ?? null,
 			outputUsdPerMillion: price?.outputUsdPerMillion ?? null,
 			default: model.ref === defaultRef,

@@ -169,6 +169,49 @@ test("chat model rows show Bedrock inference-profile prices and configured gatew
 	]);
 });
 
+test("chat model rows price gateway routes and Azure deployments from their catalog identity, then the gateway price", () => {
+	const rows = chatModelRows(
+		{
+			models: [
+				model("gateway/team/sonnet", {
+					modelId: "team/sonnet",
+					modelsDev: { provider: "anthropic", modelId: "claude-sonnet-4" },
+				}),
+				model("gateway/team/custom", {
+					modelId: "team/custom",
+					gatewayPrice: { inputUsdPerMillion: 0.5, outputUsdPerMillion: 1.5 },
+				}),
+				model("azure/prod-gpt", {
+					modelsDev: { provider: "azure-openai", modelId: "gpt-4o" },
+				}),
+			],
+			routing: { modelRef: "gateway/team/sonnet" },
+		} as never,
+		[
+			{
+				provider: "anthropic",
+				modelId: "claude-sonnet-4",
+				contextTokens: 200000,
+				inputUsdPerMillion: 3,
+				outputUsdPerMillion: 15,
+			},
+			{
+				provider: "azure-openai",
+				modelId: "gpt-4o",
+				contextTokens: 128000,
+				inputUsdPerMillion: 2.5,
+				outputUsdPerMillion: 10,
+			},
+		] as never,
+	);
+
+	expect(rows).toMatchObject([
+		{ contextTokens: 200000, inputUsdPerMillion: 3, outputUsdPerMillion: 15 },
+		{ contextTokens: null, inputUsdPerMillion: 0.5, outputUsdPerMillion: 1.5 },
+		{ contextTokens: 128000, inputUsdPerMillion: 2.5, outputUsdPerMillion: 10 },
+	]);
+});
+
 test("the table says which filter emptied it and abbreviates context sizes", () => {
 	expect(renderRows([], "openai")).toBe(
 		"No chat models from openai are offered.",
