@@ -2944,6 +2944,49 @@ describe("output linked images", () => {
 		).resolves.toEqual({ dataUrl: EMBEDDED });
 	});
 
+	it("rejects new image uploads at the file cap without writing and accepts repeats", async () => {
+		const { MAX_OUTPUT_IMAGES, outputAssetKey } =
+			await import("../../services/os-output-assets");
+		const target = await deck([{ type: "text", text: "Nearly full" }]);
+		const scope = { organizationId: "org-1", outputId: target.outputId };
+		const bucket = workerEnv.R2_BUCKET;
+		// A file that predates the quota already holds all but one of its images.
+		for (let index = 0; index < MAX_OUTPUT_IMAGES - 1; index++) {
+			const digest = index.toString(16).padStart(64, "0");
+			await bucket.put(outputAssetKey(scope, digest), new ArrayBuffer(1));
+		}
+		const dataUrls = [EMBEDDED, "data:image/png;base64,REVG"];
+		const uploads = await Promise.allSettled(
+			dataUrls.map((dataUrl) =>
+				c.org1.outputs.uploadImage({ ...target, dataUrl }),
+			),
+		);
+		const winner = uploads.findIndex((upload) => upload.status === "fulfilled");
+		expect(winner).toBeGreaterThanOrEqual(0);
+		expect(uploads[1 - winner]).toMatchObject({
+			status: "rejected",
+			reason: { code: "BAD_REQUEST" },
+		});
+
+		const put = vi.spyOn(bucket, "put");
+		try {
+			await expect(
+				c.org1.outputs.uploadImage({
+					...target,
+					dataUrl: dataUrls[1 - winner]!,
+				}),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			await expect(
+				c.org1.outputs.uploadImage({ ...target, dataUrl: dataUrls[winner]! }),
+			).resolves.toEqual(
+				expect.objectContaining({ reference: expect.any(String) }),
+			);
+			expect(put).not.toHaveBeenCalled();
+		} finally {
+			put.mockRestore();
+		}
+	});
+
 	it("uploads an image for a later save to name", async () => {
 		const target = await deck([{ type: "text", text: "Soon a picture" }]);
 		const { reference } = await c.org1.outputs.uploadImage({

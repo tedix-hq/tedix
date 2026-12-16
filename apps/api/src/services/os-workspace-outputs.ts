@@ -43,7 +43,7 @@ import { sheetBlockManifest } from "@tedix/workspace-feed/sheet-blocks";
 const INLINE_BODY_OFFLOADED = "";
 
 type OutputStorageBucket = OutputBodyBucket &
-	Pick<OutputAssetBucket, "put" | "head">;
+	Pick<OutputAssetBucket, "get" | "put" | "head" | "list">;
 
 /** Every new revision passes here, so one file cannot grow without bound. */
 function requireStorableBody(content: string) {

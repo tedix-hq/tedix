@@ -80,8 +80,11 @@ export class WorkflowEntrypoint {
 		this.env = env;
 	}
 }
-const outputBodies = new Map<string, ArrayBuffer>();
-const outputBodyTypes = new Map<string, string | undefined>();
+const outputBodies = new Map<
+	string,
+	{ bytes: ArrayBuffer; contentType?: string; etag: string }
+>();
+let nextOutputBodyEtag = 0;
 export const env = {
 	DB: createD1Facade(storageLedger),
 	TEDI_R2_BUCKET_NAME: "test-tedi-artifacts",
@@ -92,30 +95,54 @@ export const env = {
 		async put(
 			key: string,
 			value: ArrayBuffer,
-			options?: { httpMetadata?: { contentType?: string } },
+			options?: {
+				httpMetadata?: { contentType?: string };
+				onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
+			},
 		) {
-			outputBodies.set(key, value.slice(0));
-			outputBodyTypes.set(key, options?.httpMetadata?.contentType);
+			const etag = outputBodies.get(key)?.etag;
+			const condition = options?.onlyIf;
+			if (condition?.etagMatches && condition.etagMatches !== etag) return null;
+			if (condition?.etagDoesNotMatch === "*" && etag !== undefined)
+				return null;
+			outputBodies.set(key, {
+				bytes: value.slice(0),
+				contentType: options?.httpMetadata?.contentType,
+				etag: String(++nextOutputBodyEtag),
+			});
 			return {};
 		},
 		async get(key: string) {
-			const bytes = outputBodies.get(key);
-			return bytes
+			const object = outputBodies.get(key);
+			return object
 				? {
-						arrayBuffer: async () => bytes.slice(0),
-						httpMetadata: { contentType: outputBodyTypes.get(key) },
+						etag: object.etag,
+						arrayBuffer: async () => object.bytes.slice(0),
+						httpMetadata: { contentType: object.contentType },
 					}
 				: null;
 		},
 		async head(key: string) {
 			return outputBodies.has(key) ? { key } : null;
 		},
-		async list(options: { prefix: string }) {
+		async list({
+			prefix,
+			limit = 1000,
+			cursor,
+		}: {
+			prefix: string;
+			limit?: number;
+			cursor?: string;
+		}) {
+			const keys = [...outputBodies.keys()]
+				.filter((key) => key.startsWith(prefix) && (!cursor || key > cursor))
+				.sort();
+			const page = keys.slice(0, limit);
+			const truncated = keys.length > page.length;
 			return {
-				objects: [...outputBodies.keys()]
-					.filter((key) => key.startsWith(options.prefix))
-					.map((key) => ({ key })),
-				truncated: false,
+				objects: page.map((key) => ({ key })),
+				truncated,
+				cursor: truncated ? page.at(-1) : undefined,
 			};
 		},
 		async delete(keys: string[]) {

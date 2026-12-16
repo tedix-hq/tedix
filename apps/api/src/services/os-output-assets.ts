@@ -23,13 +23,17 @@ import { decodeOsExportImage } from "../lib/os-export-images";
 
 export interface OutputAssetBucket {
 	get(key: string): Promise<{
+		etag: string;
 		arrayBuffer(): Promise<ArrayBuffer>;
 		httpMetadata?: { contentType?: string };
 	} | null>;
 	put(
 		key: string,
 		value: ArrayBuffer,
-		options?: { httpMetadata?: { contentType?: string } },
+		options?: {
+			httpMetadata?: { contentType?: string };
+			onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
+		},
 	): Promise<unknown>;
 	head(key: string): Promise<unknown>;
 	list(options: { prefix: string; cursor?: string; limit?: number }): Promise<{
@@ -69,11 +73,77 @@ function refuse(message: string): never {
 	throw new ORPCError("BAD_REQUEST", { message });
 }
 
+export const MAX_OUTPUT_IMAGES = 100;
+const IMAGE_QUOTA_KEY = "quota";
+const quotaEncoder = new TextEncoder();
+const quotaDecoder = new TextDecoder();
+
+type OutputAssetWriter = Pick<
+	OutputAssetBucket,
+	"get" | "head" | "list" | "put"
+>;
+
+/** Count images that were stored before the quota existed, stopping at the cap. */
+async function listExistingDigests(
+	bucket: Pick<OutputAssetBucket, "list">,
+	prefix: string,
+	quotaKey: string,
+) {
+	const digests: string[] = [];
+	let cursor: string | undefined;
+	while (true) {
+		const page = await bucket.list({
+			prefix,
+			cursor,
+			limit: MAX_OUTPUT_IMAGES,
+		});
+		for (const { key } of page.objects) {
+			if (key !== quotaKey) digests.push(key.slice(prefix.length));
+		}
+		if (!page.truncated || digests.length >= MAX_OUTPUT_IMAGES) return digests;
+		if (!page.cursor)
+			throw new Error("Output asset list is missing its cursor");
+		cursor = page.cursor;
+	}
+}
+
+/**
+ * Reserve a digest before writing its bytes. The conditional quota update
+ * prevents concurrent Workers from claiming the same last slot. If an image
+ * PUT fails, its reservation stays available for a retry of that digest.
+ */
+async function reserveOutputImage(
+	bucket: OutputAssetWriter,
+	prefix: string,
+	digest: string,
+) {
+	const key = `${prefix}${IMAGE_QUOTA_KEY}`;
+	for (let attempt = 0; attempt < 12; attempt++) {
+		const quota = await bucket.get(key);
+		const digests: string[] = quota
+			? JSON.parse(quotaDecoder.decode(await quota.arrayBuffer()))
+			: await listExistingDigests(bucket, prefix, key);
+		if (digests.includes(digest)) return;
+		if (digests.length >= MAX_OUTPUT_IMAGES)
+			refuse(
+				`This file can store at most ${MAX_OUTPUT_IMAGES} distinct images.`,
+			);
+		const value = quotaEncoder.encode(JSON.stringify([...digests, digest]));
+		const stored = await bucket.put(key, value.buffer, {
+			onlyIf: quota ? { etagMatches: quota.etag } : { etagDoesNotMatch: "*" },
+		});
+		if (stored !== null) return;
+	}
+	throw new ORPCError("SERVICE_UNAVAILABLE", {
+		message: "Too many images are being uploaded to this file. Try again.",
+	});
+}
+
 /** Store one embedded image as an asset of the file and return its reference. */
 export async function storeOutputAsset(
 	scope: OutputAssetScope,
 	dataUrl: string,
-	bucket: Pick<OutputAssetBucket, "put"> = env.R2_BUCKET,
+	bucket: OutputAssetWriter = env.R2_BUCKET,
 ): Promise<string> {
 	let image: ReturnType<typeof decodeOsExportImage>;
 	try {
@@ -89,18 +159,17 @@ export async function storeOutputAsset(
 		);
 	const sha256 = await sha256Hex(image.bytes);
 	const key = outputAssetKey(scope, sha256);
-	if (!known.has(key)) {
+	if (!(await bucket.head(key))) {
+		const writer = fencedOrganizationBucket(bucket, scope.organizationId);
+		await reserveOutputImage(writer, outputAssetPrefix(scope), sha256);
 		const bytes = new Uint8Array(image.bytes.byteLength);
 		bytes.set(image.bytes);
-		await fencedOrganizationBucket(bucket, scope.organizationId).put(
-			key,
-			bytes.buffer,
-			{
-				httpMetadata: { contentType: image.type },
-			},
-		);
-		remember(key);
+		await writer.put(key, bytes.buffer, {
+			httpMetadata: { contentType: image.type },
+			onlyIf: { etagDoesNotMatch: "*" },
+		});
 	}
+	remember(key);
 	return outputAssetReference(sha256);
 }
 
@@ -162,7 +231,7 @@ export async function parseOutputContentWithImages(
 export async function externalizeOutputAssets(
 	scope: OutputAssetScope,
 	content: string,
-	bucket: Pick<OutputAssetBucket, "put" | "head"> = env.R2_BUCKET,
+	bucket: OutputAssetWriter = env.R2_BUCKET,
 ): Promise<string> {
 	if (!content.includes("data:") && !content.includes("tedix-asset:"))
 		return content;
@@ -207,7 +276,9 @@ export async function deleteOutputAssets(
 			throw new Error("Output asset list escaped the file prefix");
 		if (keys.length) await bucket.delete(keys);
 		for (const key of keys) known.delete(key);
-		removed += keys.length;
+		removed += keys.filter(
+			(key) => key !== `${prefix}${IMAGE_QUOTA_KEY}`,
+		).length;
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
 	return removed;

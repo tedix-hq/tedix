@@ -37,9 +37,8 @@ function fixture() {
 	// Evidence resolution reads through the default Worker binding, so the
 	// writers under test share the stubbed `cloudflare:workers` bucket.
 	const bucket = {
-		put: vi.fn((key: string, bytes: ArrayBuffer) =>
-			env.R2_BUCKET.put(key, bytes),
-		),
+		...env.R2_BUCKET,
+		put: vi.fn(env.R2_BUCKET.put),
 		get: vi.fn((key: string) => env.R2_BUCKET.get(key)),
 	};
 	return {

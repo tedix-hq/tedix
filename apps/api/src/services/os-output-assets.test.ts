@@ -8,7 +8,11 @@ import {
 } from "./os-output-assets";
 
 function bucket() {
-	const objects = new Map<string, { bytes: ArrayBuffer; type?: string }>();
+	const objects = new Map<
+		string,
+		{ bytes: ArrayBuffer; etag: string; type?: string }
+	>();
+	let nextEtag = 0;
 	return {
 		objects,
 		async put(
@@ -16,12 +20,17 @@ function bucket() {
 			bytes: ArrayBuffer,
 			options?: { httpMetadata?: { contentType?: string } },
 		) {
-			objects.set(key, { bytes, type: options?.httpMetadata?.contentType });
+			objects.set(key, {
+				bytes,
+				etag: String(++nextEtag),
+				type: options?.httpMetadata?.contentType,
+			});
 		},
 		async get(key: string) {
 			const object = objects.get(key);
 			return object
 				? {
+						etag: object.etag,
 						arrayBuffer: async () => object.bytes,
 						httpMetadata: { contentType: object.type },
 					}
@@ -84,13 +93,7 @@ describe("images stored with a file", () => {
 		const other = scope();
 		const reference = await storeOutputAsset(file, picture(5).dataUrl, store);
 		const body = deck({ image: reference });
-		// A second isolate has not seen the write: it asks the store.
-		expect(
-			await externalizeOutputAssets(file, body, {
-				put: store.put,
-				head: store.head,
-			}),
-		).toBe(body);
+		expect(await externalizeOutputAssets(file, body, store)).toBe(body);
 		await expect(
 			externalizeOutputAssets(other, body, store),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -146,8 +149,13 @@ describe("images stored with a file", () => {
 		await storeOutputAsset(file, picture(9).dataUrl, store);
 		const reference = await storeOutputAsset(kept, picture(8).dataUrl, store);
 		expect(await deleteOutputAssets(file, store)).toBe(2);
-		expect([...store.objects.keys()]).toEqual([
-			`os-output-assets/v1/org-1/${kept.outputId}/${reference.slice(12)}`,
-		]);
+		expect(
+			[...store.objects.keys()].every((key) =>
+				key.startsWith(`os-output-assets/v1/org-1/${kept.outputId}/`),
+			),
+		).toBe(true);
+		expect(await readOutputAsset(kept, reference, store)).toBe(
+			picture(8).dataUrl,
+		);
 	});
 });
