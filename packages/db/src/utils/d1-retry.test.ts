@@ -110,6 +110,27 @@ describe("bounded D1 read recovery", () => {
 		expect(read).toHaveBeenCalledTimes(1);
 		expect(vi.getTimerCount()).toBe(0);
 	});
+	it("serves a caller's last known value instead of a timeout", async () => {
+		vi.useFakeTimers();
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const read = vi.fn(() => new Promise<string>(() => {}));
+		const served = withTransientD1ReadRetry("identity", read, {
+			timeoutMs: 100,
+			onTimeout: () => "last",
+		});
+		await vi.advanceTimersByTimeAsync(100);
+		await expect(served).resolves.toBe("last");
+		expect(JSON.stringify(error.mock.calls)).not.toContain("timed out");
+		const missing = withTransientD1ReadRetry("identity", read, {
+			timeoutMs: 100,
+			onTimeout: () => undefined,
+		});
+		const assertion =
+			expect(missing).rejects.toBeInstanceOf(D1ReadTimeoutError);
+		await vi.advanceTimersByTimeAsync(100);
+		await assertion;
+	});
 	it("does not retry nontransient failures and handles cyclic causes", async () => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		const error = new Error("constraint failed");

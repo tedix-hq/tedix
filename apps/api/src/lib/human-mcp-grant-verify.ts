@@ -732,6 +732,12 @@ async function judgeLedger(
 				attempts: touchDue ? 1 : 2,
 				delayMs: 50 + Math.floor(Math.random() * 50),
 				timeoutMs: GRANT_FINALIZE_BUDGET_MS,
+				// This request already read the exact active grant from the
+				// primary; a stalled re-check serves that answer, not a busy deny.
+				onTimeout: () =>
+					active && !pending && !fromReplica
+						? (ledger.current ?? undefined)
+						: undefined,
 			},
 		);
 	} catch (error) {

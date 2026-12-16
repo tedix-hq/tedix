@@ -12,7 +12,10 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createContext } from "./context";
 import {
 	hedgeIdentityRead,
+	LAST_IDENTITY_MAX_AGE_MS,
 	PRIMARY_IDENTITY_HEDGE_MS,
+	recallIdentity,
+	rememberIdentity,
 	resolvePrimaryUserIdentity,
 } from "./primary-user-identity";
 
@@ -148,6 +151,28 @@ it("answers from a replica while the primary stalls, but never trusts a replica'
 		expect(settled).toBe(false);
 		answerPrimary(undefined);
 		await expect(waiting).resolves.toBeUndefined();
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it("recalls a recent identity only until it expires or a fresh read finds none", () => {
+	vi.useFakeTimers();
+	try {
+		const input = {
+			organizationIdentity: { issuer: "fictional", subject: "tenant-a" },
+			userIdentity: { issuer: "fictional", subject: "user-a" },
+		} as unknown as Parameters<typeof rememberIdentity>[0];
+		const identity = { organizationId: "org-a" } as unknown as Parameters<
+			typeof rememberIdentity
+		>[1];
+		rememberIdentity(input, identity);
+		expect(recallIdentity(input)).toBe(identity);
+		rememberIdentity(input, undefined);
+		expect(recallIdentity(input)).toBeUndefined();
+		rememberIdentity(input, identity);
+		vi.advanceTimersByTime(LAST_IDENTITY_MAX_AGE_MS + 1);
+		expect(recallIdentity(input)).toBeUndefined();
 	} finally {
 		vi.useRealTimers();
 	}

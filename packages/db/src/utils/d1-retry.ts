@@ -1,4 +1,8 @@
-import { hasLoggedQueryFailure, logQueryFailure } from "./query-failure";
+import {
+	hasLoggedQueryFailure,
+	logQueryFailure,
+	logQueryFallbackServed,
+} from "./query-failure";
 
 function errorMessages(value: unknown): string[] {
 	const seen = new Set<unknown>();
@@ -66,7 +70,16 @@ export function isTransientD1ReadError(value: unknown): boolean {
 export async function withTransientD1ReadRetry<T>(
 	label: string,
 	read: () => Promise<T>,
-	options: { attempts?: number; delayMs?: number; timeoutMs?: number } = {},
+	options: {
+		attempts?: number;
+		delayMs?: number;
+		timeoutMs?: number;
+		/**
+		 * A recently read value to serve when the read times out. Returning
+		 * undefined keeps the timeout an error.
+		 */
+		onTimeout?: () => T | undefined;
+	} = {},
 ): Promise<T> {
 	const attempts = Math.max(1, options.attempts ?? 2);
 	const delayMs = Math.max(0, options.delayMs ?? 150);
@@ -108,6 +121,17 @@ export async function withTransientD1ReadRetry<T>(
 				attempt >= attempts ||
 				Date.now() + delayMs >= deadline
 			) {
+				const fallback =
+					error instanceof D1ReadTimeoutError
+						? options.onTimeout?.()
+						: undefined;
+				if (fallback !== undefined) {
+					logQueryFallbackServed(label, {
+						elapsedMs: Date.now() - startedAt,
+						attempt,
+					});
+					return fallback;
+				}
 				if (options.timeoutMs !== undefined && !hasLoggedQueryFailure(error))
 					logQueryFailure(error, label, {
 						elapsedMs: Date.now() - startedAt,

@@ -33,7 +33,11 @@ import {
 	getPersonalOrganization,
 } from "@tedix/db/queries/organizations";
 import { resolvePrincipalIdentity } from "@tedix/db/queries/principal-identities";
-import { resolvePrimaryUserIdentity } from "./primary-user-identity";
+import {
+	recallIdentity,
+	rememberIdentity,
+	resolvePrimaryUserIdentity,
+} from "./primary-user-identity";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { agentReviewProjectId } from "../services/agent-review-config";
@@ -252,19 +256,34 @@ export async function authenticateUserJwt(
 	if (tenantId && payload.sub) {
 		try {
 			const identityStartedAt = performance.now();
+			const identityInput = {
+				organizationIdentity: descopeTenantIdentity(payload, tenantId),
+				userIdentity: descopeUserIdentityForContext(context, payload),
+				reviewProjectId: agentReviewProjectId(context.env),
+			};
+			let servedLastIdentity = false;
 			const identity = await withTransientD1ReadRetry(
 				"auth.user_tenant_context",
-				() =>
-					resolvePrimaryUserIdentity(context, {
-						organizationIdentity: descopeTenantIdentity(payload, tenantId),
-						userIdentity: descopeUserIdentityForContext(context, payload),
-						reviewProjectId: agentReviewProjectId(context.env),
-					}),
+				() => resolvePrimaryUserIdentity(context, identityInput),
 				// D1 answers "overloaded" while a heavy statement runs, for
 				// several seconds at a time. Spread the tries across the
 				// budget instead of giving up after 350 ms.
-				{ attempts: 5, delayMs: 1_000, timeoutMs: 5_000 },
+				{
+					attempts: 5,
+					delayMs: 1_000,
+					timeoutMs: 5_000,
+					onTimeout: () => {
+						const last = recallIdentity(identityInput);
+						servedLastIdentity = last !== undefined;
+						return last;
+					},
+				},
 			);
+			if (servedLastIdentity)
+				(context.serverTiming ??= []).push(
+					'auth-identity-source;desc="last-known"',
+				);
+			else rememberIdentity(identityInput, identity);
 			(context.serverTiming ??= []).push(
 				`auth-identity;dur=${(performance.now() - identityStartedAt).toFixed(1)}`,
 			);

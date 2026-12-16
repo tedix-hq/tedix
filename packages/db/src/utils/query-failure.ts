@@ -201,6 +201,18 @@ export function logQueryFailure(
 	});
 }
 
+/** A read ran past its budget and the caller served its last known value instead. */
+export function logQueryFallbackServed(
+	operation: string,
+	fields: { elapsedMs: number; attempt: number },
+): void {
+	logger.warn("[DB] read over budget; served last known value", {
+		event: "db.query.fallback_served",
+		operation,
+		...fields,
+	});
+}
+
 /** A query is being retried on a fresh connection after a connection-level error. */
 export function logConnectRetry(error: unknown, text?: string): void {
 	const message = error instanceof Error ? error.message : undefined;
