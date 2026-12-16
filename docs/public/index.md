@@ -54,6 +54,7 @@ decision with the work.
 - [Answer questions and review decisions in Needs you](./needs-you.md)
 - [Review reply suggestions from a shared link](./shared-reviews.md)
 - [Work through the Decision deck one card at a time](./decision-deck.md)
+- [Read the Office app: requests, totals and your notebook](./office-app.md)
 - [Add and manage tedis on the Team page](./team.md)
 - [Set up a tedi's email address and read its inbox](./tedi-mailbox.md)
 - [See what your agents know in Brain](./brain.md)
