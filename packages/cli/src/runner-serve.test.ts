@@ -2920,6 +2920,26 @@ describe("push recovery when the final result is missing", () => {
 				waitingForLanding: id,
 			});
 
+			// The queued push authorizes with the lane's isolated store, which
+			// the ended turn no longer renews.
+			const store = join(
+				f.dir,
+				"runs",
+				`${work.id}-${work.version}`,
+				`${waiting.attemptId}-agent`,
+			);
+			mkdirSync(store, { recursive: true });
+			const renewals: string[] = [];
+			f.deps.writeLaneCredential = async (input) => {
+				renewals.push(`${input.sessionKey}:${input.storeDir}`);
+				return { principalKey: "fictional", expiresAt: 0, usableUntil: 0 };
+			};
+			writeFileSync(path, JSON.stringify({ ...waiting, recheckAt: 0 }));
+			const waitingAgain = f.restart();
+			await waitingAgain.tick();
+			await waitingAgain.drain();
+			expect(renewals).toEqual([`${waiting.session}:${store}`]);
+
 			state = terminalState;
 			if (state === "passed") f.control.commits = ["c".repeat(40)];
 			writeFileSync(path, JSON.stringify({ ...waiting, recheckAt: 0 }));

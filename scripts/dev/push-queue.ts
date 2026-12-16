@@ -55,7 +55,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { runCurrentQueue } from "./push-bootstrap";
-import { serveLaneAuthorization } from "./push-authorization";
+import { checkQueuedLane, serveLaneAuthorization } from "./push-authorization";
+import { pushesToCanonicalRepo } from "../ci/push-range-selection.mjs";
 import { fetchPushMain } from "./push-fetch";
 import {
 	atomicWrite,
@@ -75,6 +76,7 @@ import {
 	type GateVerdict,
 } from "./push-gate-failure";
 import {
+	admitTrainLanes,
 	finishLane,
 	laneUnchanged,
 	readLane,
@@ -630,25 +632,32 @@ async function main() {
 			} satisfies Holder),
 		);
 		console.log(`push: lock held; forming train of ${train.length} lanes.`);
-		const published = runTrain(
-			process.cwd(),
-			commonDir,
-			train.map((entry) => ({
-				...entry,
-				result: join(resultsDir, entry.file.slice(queueDir.length + 1)),
-			})),
-			{
-				onFailure: (cwd, verdict) =>
-					chargeRejection(retryFile, ticketKey(cwd), verdict),
-				onPass: (cwd) =>
-					recordRetry(retryFile, {
-						key: ticketKey(cwd),
-						gate: "pass",
-						result: "passed",
-						at: Date.now(),
-					}),
-			},
-		);
+		const hooks = {
+			onFailure: (cwd: string, verdict: GateVerdict) =>
+				chargeRejection(retryFile, ticketKey(cwd), verdict),
+			onPass: (cwd: string) =>
+				recordRetry(retryFile, {
+					key: ticketKey(cwd),
+					gate: "pass",
+					result: "passed",
+					at: Date.now(),
+				}),
+		};
+		let tickets = train.map((entry) => ({
+			...entry,
+			result: join(resultsDir, entry.file.slice(queueDir.length + 1)),
+		}));
+		// The hook authorizes only pushes to the canonical repository.
+		if (
+			pushesToCanonicalRepo(git(["remote", "get-url", "--push", "origin"]).out)
+		)
+			tickets = await admitTrainLanes(
+				tickets,
+				(entry) =>
+					checkQueuedLane(process.cwd(), basename(entry.file), entry.lane),
+				hooks,
+			);
+		const published = runTrain(process.cwd(), commonDir, tickets, hooks);
 		if (published) {
 			startDailyWorktreeGc(commonDir);
 		}

@@ -4,6 +4,7 @@ import type { WorkAttemptCloseoutResultSchema } from "@tedix/api-contract/schema
 import type * as z from "zod";
 import { recordDispatcherCompletion } from "./dispatcher-health-record";
 import { CliReadError } from "./hooks/hook-io";
+import { laneCredentialRenewal } from "./lane-credential-renewal";
 import { isPushConflict } from "./lane-landing";
 import {
 	boundedTelemetryTools,
@@ -41,6 +42,55 @@ const OWNER_UPDATE_SUBJECT = "Acknowledge the owner update before closeout";
 
 export class RunnerSettlement {
 	constructor(private readonly host: SettlementHost) {}
+
+	/** Lane credential renewals for runs whose push is still queued, by Attempt. */
+	private readonly queuedPushCredentials = new Map<
+		string,
+		{ receipt: Receipt; renewal: ReturnType<typeof laneCredentialRenewal> }
+	>();
+
+	/**
+	 * The turn renewed the lane's isolated credential; once it ends, only this
+	 * keeps the queued push able to pass Work authorization after its gates.
+	 */
+	private renewQueuedPushCredential(receipt: Receipt) {
+		const { attemptId, session } = receipt;
+		if (!attemptId || !session) return;
+		const storeDir = join(
+			this.host.directory,
+			"runs",
+			`${receipt.itemId}-${receipt.version}`,
+			`${attemptId}-agent`,
+		);
+		if (!existsSync(storeDir)) return;
+		const scope = this.host.options.scope;
+		let entry = this.queuedPushCredentials.get(attemptId);
+		if (!entry) {
+			const renewing: { receipt: Receipt } = { receipt };
+			entry = Object.assign(renewing, {
+				renewal: laneCredentialRenewal(
+					() =>
+						this.host.deps.writeLaneCredential({
+							workspace: scope[scope.indexOf("--workspace") + 1]!,
+							organization: scope[scope.indexOf("--organization") + 1]!,
+							sessionKey: session,
+							principalKey: receipt.executorKey,
+							storeDir,
+						}),
+					() => !leaseWritesStopped(renewing.receipt),
+					(error) =>
+						this.host.log(
+							"landing-credential-renewal-failed",
+							receipt.itemId,
+							String(error),
+						),
+				),
+			});
+			this.queuedPushCredentials.set(attemptId, entry);
+		}
+		entry.receipt = receipt;
+		void entry.renewal.tick();
+	}
 
 	private recordRouteResult(receipt: Receipt) {
 		const now = Date.now();
@@ -161,6 +211,7 @@ export class RunnerSettlement {
 			receipt.waitingForLanding = push.id;
 			receipt.recheckAt = Date.now() + 60_000;
 			this.host.save(path, receipt);
+			this.renewQueuedPushCredential(receipt);
 			try {
 				await this.host.leases.renewRun(receipt);
 			} catch (error) {
@@ -174,6 +225,7 @@ export class RunnerSettlement {
 			return;
 		}
 		delete receipt.waitingForLanding;
+		if (receipt.attemptId) this.queuedPushCredentials.delete(receipt.attemptId);
 		// A ticket already owns this delivery, even if its follower left no result.
 		if (push) delete receipt.missingResultPush;
 		if (

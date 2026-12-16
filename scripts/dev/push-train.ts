@@ -229,6 +229,53 @@ const rejectLane = (
 	hooks?.onFailure(cwd, verdict) ??
 	refusalSentence({ reason: "gate", verdict });
 
+type LaneAdmission = { denied?: string; late?: true };
+
+/**
+ * Before a train's gates, every joining lane's own process authorizes its
+ * commit, all at once. A refused lane fails here instead of after the gates,
+ * where its refusal would re-gate the rest. A lane without an answer in time
+ * keeps its queue place for a later train. The holder authorizes itself in
+ * the hook before any gate runs.
+ */
+export async function admitTrainLanes(
+	tickets: TrainTicket[],
+	check: (ticket: TrainTicket) => Promise<LaneAdmission>,
+	retryHooks?: RetryHooks,
+): Promise<TrainTicket[]> {
+	const [holder, ...peers] = tickets;
+	if (!holder) return [];
+	const answers = await Promise.all(
+		peers.map((ticket): Promise<LaneAdmission> =>
+			ticket.lane.authSocket ? check(ticket) : Promise.resolve({}),
+		),
+	);
+	const admitted = [holder];
+	peers.forEach((ticket, index) => {
+		const { denied, late } = answers[index]!;
+		const name = basename(ticket.file);
+		if (denied !== undefined) {
+			console.log(
+				`push: left ${name} out of this train; Work authorization refused it before the gates.`,
+			);
+			writeResult(ticket.result, {
+				code: 1,
+				message: rejectLane(retryHooks, ticket.lane.cwd, {
+					kind: "change",
+					gate: WORK_AUTHORIZATION_GATE,
+					detail: denied.replace(/\s+/g, " ").trim().slice(0, 400),
+				}),
+			});
+			rmSync(ticket.file, { force: true });
+		} else if (late)
+			console.log(
+				`push: left ${name} out of this train; its authorization did not answer in time, so it keeps its place.`,
+			);
+		else admitted.push(ticket);
+	});
+	return admitted;
+}
+
 /**
  * One normal push/hook per candidate. A lane that conflicts or fails the
  * per-commit scan is left out and retried alone after the rest; a rejected

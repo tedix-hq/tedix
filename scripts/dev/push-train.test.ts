@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import {
+	admitTrainLanes,
 	readResult,
 	recoverTrainResults,
 	runTrain,
@@ -175,6 +176,41 @@ describe("push train with real repositories and hooks", () => {
 		expect(
 			git(f.remote, "ls-tree", "--name-only", "main").split("\n"),
 		).not.toContain("red");
+	}, 20_000);
+
+	test("a lane whose credential ended is dropped before the gates, a late one keeps its place", async () => {
+		const f = fixture(4);
+		for (const ticket of f.tickets.slice(1))
+			ticket.lane.authSocket = `/tmp/${ticket.lane.head}.sock`;
+		const [, ended, late] = f.tickets;
+		const failures: string[] = [];
+		const admitted = await admitTrainLanes(
+			f.tickets,
+			async (ticket) =>
+				ticket === ended
+					? {
+							denied:
+								'Tedix work get unavailable after 1 tries (last: "This lane\'s run has ended")',
+						}
+					: ticket === late
+						? { late: true }
+						: {},
+			{
+				onFailure: (cwd, verdict) => {
+					failures.push(`${cwd}:${verdict.gate}`);
+					return "charged";
+				},
+				onPass: () => {},
+			},
+		);
+		expect(admitted).toEqual([f.tickets[0]!, f.tickets[3]!]);
+		expect(failures).toEqual([`${ended!.lane.cwd}:Work authorization`]);
+		expect(readResult(ended!.result)).toEqual({ code: 1, message: "charged" });
+		expect(existsSync(ended!.file)).toBe(false);
+		expect(readResult(late!.result)).toBeNull();
+		expect(existsSync(late!.file)).toBe(true);
+		expect(runTrain(f.repo, f.common, admitted)).toBe(true);
+		expect(f.gates()).toBe(1);
 	}, 20_000);
 
 	trainTest(

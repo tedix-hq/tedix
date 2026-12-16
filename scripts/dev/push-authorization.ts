@@ -95,7 +95,9 @@ export function authorizePush(
 	now = Date.now,
 	peers = new Map<string, PeerInputs>(),
 ): string[] {
-	const local = actor(row(read(["auth", "status", "--json"])));
+	// A train's peers answer for themselves; read this process's login only
+	// for a commit it authorizes.
+	let local: ReturnType<typeof actor> | undefined;
 	const receipts: string[] = [];
 	const expiries: number[] = [];
 	for (const update of updates) {
@@ -146,7 +148,7 @@ export function authorizePush(
 				const peer = peers.get(sha);
 				const { personal, loginId, identity, currentSession } = peer
 					? actor(peer.auth)
-					: local;
+					: (local ??= actor(row(read(["auth", "status", "--json"]))));
 				const { work, attempt } = peer ?? currentWork(read, workId);
 				// Stored-login reads use the selected organization and its Work access rules.
 				const matchesExecutor = personal
@@ -410,6 +412,77 @@ export function serveLaneAuthorization(
 	}
 }
 
+/** Asks a queued lane's own process for its authorization, as the hook does. */
+async function laneInputs(
+	lane: { head: string; authSocket?: string },
+	ticket: string,
+	after: string,
+	reader: ReturnType<typeof liveReader>,
+	signal?: AbortSignal,
+): Promise<PeerInputs> {
+	if (typeof lane.authSocket !== "string")
+		throw new Error("Push train session mismatch");
+	const response = await fetch(`http://localhost/${after}`, {
+		unix: lane.authSocket,
+		headers: {
+			workspace: reader.workspace,
+			organization: reader.organization,
+		},
+		redirect: "error",
+		signal,
+	});
+	if (!response.ok) throw new Error(await response.text());
+	const result = row(await response.json());
+	if (
+		result.ticket !== ticket ||
+		result.head !== lane.head ||
+		result.after !== after
+	)
+		throw new Error("Invalid push train authorization");
+	return {
+		auth: row(result.auth),
+		work: row(result.work),
+		attempt: row(result.attempt),
+	};
+}
+
+/** Long enough for a live lane's reads through a database stall. */
+const ADMISSION_ANSWER_MS = 4 * 60_000;
+
+/**
+ * Before a train's gates: whether a queued lane's own process still
+ * authorizes its unchanged commit. `late` means it did not answer in time.
+ */
+export async function checkQueuedLane(
+	root: string,
+	ticket: string,
+	lane: { head: string; base: string; authSocket?: string },
+	timeoutMs = ADMISSION_ANSWER_MS,
+): Promise<{ denied?: string; late?: true }> {
+	try {
+		const reader = liveReader(root);
+		const inputs = await laneInputs(
+			lane,
+			ticket,
+			lane.head,
+			reader,
+			AbortSignal.timeout(timeoutMs),
+		);
+		authorizePush(
+			root,
+			[{ ref: "refs/heads/main", before: lane.base, after: lane.head }],
+			reader.read,
+			Date.now,
+			new Map([[lane.head, inputs]]),
+		);
+		return {};
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "TimeoutError")
+			return { late: true };
+		return { denied: error instanceof Error ? error.message : String(error) };
+	}
+}
+
 /** Git's update determines the exact commits. The queue only routes each
  * authorization to its submitting process, afresh on both hook passes. */
 async function authorizeTrain(
@@ -455,27 +528,7 @@ async function authorizeTrain(
 					trailer(root, sha, "Agent-Session") !== lane.agentSession
 				)
 					throw new Error("Push train session mismatch");
-				const response = await fetch(`http://localhost/${sha}`, {
-					unix: lane.authSocket,
-					headers: {
-						workspace: reader.workspace,
-						organization: reader.organization,
-					},
-					redirect: "error",
-				});
-				if (!response.ok) throw new Error(await response.text());
-				const result = row(await response.json());
-				if (
-					result.ticket !== ticket ||
-					result.head !== lane.head ||
-					result.after !== sha
-				)
-					throw new Error("Invalid push train authorization");
-				inputs.set(sha, {
-					auth: row(result.auth),
-					work: row(result.work),
-					attempt: row(result.attempt),
-				});
+				inputs.set(sha, await laneInputs(lane, ticket, sha, reader));
 			} catch (error) {
 				throw deniedCommit(sha, error);
 			}

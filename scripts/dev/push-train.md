@@ -9,7 +9,10 @@ order, retaining their messages, authors and provenance trailers.
 
 Clean, detached runner worktrees with one commit can share a train across
 sessions. Each waiting process checks its own cherry-pick and authorizes it
-through its own CLI before and after the shared gates. The hook contacts it
+through its own CLI before and after the shared gates. When the train forms,
+every joining lane is first asked at once to authorize its own commit; a lane
+refused then fails before any gate, and one that does not answer within four
+minutes keeps its queue place for a later train. The hook contacts it
 over a private local socket. Credentials stay with the submitting process.
 Other tickets need the same known session as the holder. A ticket without a
 known session pushes alone.
