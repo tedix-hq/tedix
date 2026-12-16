@@ -46,6 +46,7 @@ decision with the work.
 - [Chat with Home and tedis, attach files and answer approvals](./chat.md)
 - [Keep chats, files and apps together in a workspace](./workspaces.md)
 - [Start and share workspaces with templates](./workspace-templates.md)
+- [Attach repositories, files and accounts to a workspace](./workspace-resources.md)
 - [Open, version, share and export files in Files](./files.md)
 - [Organize goals, projects and tasks](./how-work-is-organized.md)
 - [Track a result with work groups](./work-groups.md)
