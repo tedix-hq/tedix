@@ -89,16 +89,28 @@ describe("platform product namespaces in Code Mode", () => {
 		);
 	});
 
-	it("describes a retired callable through its product noun", async () => {
+	it("answers released CLIs that search and describe a retired namespace", async () => {
 		const provider = buildCatalogProvider(context, undefined);
 		const tools = provider.tools as Record<
 			string,
 			{ execute: (input: unknown) => Promise<unknown> }
 		>;
+		const search = (await tools.search!.execute({
+			query: "get_agent_session_lessons",
+			namespace: "agent",
+			limit: 100,
+			includeOutputSchema: true,
+		})) as { results: Array<{ callable: string }> };
+		expect(search.results.map((row) => row.callable)).toEqual([
+			"agent.get_agent_session_lessons",
+		]);
 		expect(
 			await tools.describe!.execute({
 				callable: "agent.get_agent_session_lessons",
 			}),
-		).toMatchObject({ callable: "tedis.get_agent_session_lessons" });
+		).toMatchObject({ callable: "agent.get_agent_session_lessons" });
+		await expect(
+			tools.describe!.execute({ callable: "agent.list_tedis" }),
+		).rejects.toThrow("not exposed");
 	});
 });

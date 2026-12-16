@@ -22,8 +22,13 @@ import { withDestructiveApprovalSchema } from "./destructive-approval-schema";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 import { toolApprovalMetadata } from "./tool-risk-policy";
 import {
+	PLATFORM_NAMESPACE_MERGES,
+	platformRouterRoot,
+} from "@tedix/api-contract/utils/platform-namespaces";
+import {
 	CALLER_CATALOG_PROPERTIES,
 	CALLER_CATALOG_STATE,
+	type CallerCatalogEntry,
 	type CallerCatalogState,
 	catalogToolRows,
 	currentCatalogOrganizationId,
@@ -228,6 +233,34 @@ export function buildMountedCatalog(
 			);
 		}
 	}
+	// Released CLIs and stored programs still name retired platform namespaces
+	// (`dispatcher.get_runner_policy`). Their rows are the product noun's rows
+	// from that router, labeled with the old callable so exact-match checks hold.
+	const legacyCatalogs = new Map<
+		string,
+		Record<string, CatalogToolEntry> | undefined
+	>();
+	const legacyCatalogFor = (root: string) => {
+		if (catalog[root] || !Object.hasOwn(PLATFORM_NAMESPACE_MERGES, root))
+			return undefined;
+		if (legacyCatalogs.has(root)) return legacyCatalogs.get(root);
+		const rows = Object.create(null) as Record<string, CatalogToolEntry>;
+		for (const [name, entry] of Object.entries(
+			catalog[PLATFORM_NAMESPACE_MERGES[root]!] ?? {},
+		)) {
+			const tool = (entry as Partial<CallerCatalogEntry>)[CALLER_CATALOG_STATE]
+				?.tool;
+			if (!tool || platformRouterRoot(tool) !== root) continue;
+			rows[name] = Object.defineProperties({} as CatalogToolEntry, {
+				...Object.getOwnPropertyDescriptors(entry),
+				callable: { value: `${root}.${name}`, enumerable: true },
+				namespace: { value: root, enumerable: true },
+			});
+		}
+		const legacy = Object.keys(rows).length > 0 ? rows : undefined;
+		legacyCatalogs.set(root, legacy);
+		return legacy;
+	};
 	const entryFor = (callable: string, organization?: unknown) => {
 		const { namespace, tool } = splitCallable(callable);
 		if (
@@ -243,7 +276,8 @@ export function buildMountedCatalog(
 		return (
 			catalog[namespace]?.[tool] ??
 			platformAliases.get(namespace)?.[tool] ??
-			retiredAliases.get(namespace)?.[tool]
+			retiredAliases.get(namespace)?.[tool] ??
+			legacyCatalogFor(namespace)?.[tool]
 		);
 	};
 	return {
@@ -252,6 +286,7 @@ export function buildMountedCatalog(
 		platformMounts,
 		platformAliases,
 		retiredAliases,
+		legacyCatalogFor,
 		policyHidden,
 		quarantinedByNamespace,
 		preferredTediNamespace,

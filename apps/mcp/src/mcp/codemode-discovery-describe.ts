@@ -1,4 +1,3 @@
-import { PLATFORM_NAMESPACE_MERGES } from "@tedix/api-contract/utils/platform-namespaces";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -152,14 +151,7 @@ export function buildDiscoveryDescribe(
 				Object.hasOwn(record ?? {}, "organization")
 					? platformMounts.resolve(record?.organization).organization
 					: undefined;
-			// A retired platform namespace (`agent.get_…`) resolves to the product
-			// noun that absorbed it, for released CLIs and stored programs.
-			const merged = Object.hasOwn(PLATFORM_NAMESPACE_MERGES, ns)
-				? PLATFORM_NAMESPACE_MERGES[ns]
-				: undefined;
-			const meta =
-				entryFor(callable, organization) ??
-				(merged && !catalog[ns] ? entryFor(`${merged}.${tool}`) : undefined);
+			const meta = entryFor(callable, organization);
 			if (!meta) {
 				if (policyHidden.has(callable)) {
 					throw new Error(

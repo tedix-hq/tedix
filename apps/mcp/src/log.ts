@@ -70,6 +70,8 @@ export type McpLogFields = {
 	contentType: string;
 	/** Constructor name of a caught error, without its message or stack. */
 	errorClass: string;
+	/** Fixed phrase a failure message matched (`mcpFailureClass`), never the message. */
+	messageClass: string;
 	/** Wall-clock duration of the operation. */
 	durationMs: number;
 	/** Time for the R2 epoch lookup to return metadata or report a miss. */
@@ -204,4 +206,59 @@ export function contentFreeMcpException(error: unknown): ContentFreeException {
 		}),
 	});
 	return redact(serializeException(error));
+}
+
+/**
+ * Fixed phrases a handler failure is grouped by. Only the matched phrase is
+ * logged, never the message that contained it.
+ */
+const MCP_FAILURE_PHRASES = [
+	"Unknown namespace",
+	"not exposed in the current gateway catalog",
+	"Catalog operation unavailable",
+	"Hook source unavailable",
+	"Discovery schema loader is unavailable",
+	"unknown keys",
+	"timed out",
+	"exceeded timeout",
+	"aborted",
+	"Network connection lost",
+	"fetch failed",
+	"Too many subrequests",
+	"exceeded its memory limit",
+	"Maximum call stack size exceeded",
+	"D1_ERROR",
+	"SQLITE_BUSY",
+	"no such column",
+	"no such table",
+	"rate limit",
+	"Unexpected token",
+	"Cannot read properties of",
+	"is not a function",
+] as const;
+
+/** The thrown class and a fixed message class, for grouping failures in logs. */
+export function mcpFailureClass(error: unknown): {
+	errorClass: string;
+	messageClass: string;
+} {
+	const texts: string[] = [];
+	let current: unknown = error;
+	for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+		texts.push(String(current.message));
+		current = current.cause;
+	}
+	const haystack = texts.join("\n").toLowerCase();
+	return {
+		errorClass:
+			error instanceof Error
+				? error.constructor?.name || "Error"
+				: error === null
+					? "null"
+					: typeof error,
+		messageClass:
+			MCP_FAILURE_PHRASES.find((phrase) =>
+				haystack.includes(phrase.toLowerCase()),
+			) ?? "unclassified",
+	};
 }

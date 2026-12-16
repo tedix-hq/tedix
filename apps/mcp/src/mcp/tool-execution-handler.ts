@@ -16,7 +16,11 @@ import { hasNoFundsRestriction } from "./no-funds-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import type { ToolGatewayRouteState } from "./tool-gateway";
-import { contentFreeMcpException, createMcpLogger } from "../log";
+import {
+	contentFreeMcpException,
+	createMcpLogger,
+	mcpFailureClass,
+} from "../log";
 import {
 	parseAdapterScope,
 	type ResultStrategy,
@@ -392,6 +396,7 @@ function shapeToolError(
 		...(errorDetail
 			? { reason: errorDetail.code, status: errorDetail.status }
 			: {}),
+		...mcpFailureClass(error),
 		error: contentFreeMcpException(error),
 	});
 

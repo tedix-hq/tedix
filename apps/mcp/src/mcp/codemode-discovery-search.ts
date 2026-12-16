@@ -47,6 +47,7 @@ export function buildDiscoverySearch(
 		platformMounts,
 		platformAliases,
 		retiredAliases,
+		legacyCatalogFor,
 		preferredTediNamespace,
 		namespaceOrganizations,
 		defaultOrganization,
@@ -124,13 +125,17 @@ export function buildDiscoverySearch(
 			// Freshness reads every row; the snapshot is fixed per build,
 			// so the result is computed once and shared across calls.
 			freshnessMeta ??= catalogFreshnessMeta(catalog, catalogBuiltAt);
+			const legacyCatalog =
+				namespaceFilter && !catalog[namespaceFilter]
+					? legacyCatalogFor(namespaceFilter)
+					: undefined;
 			// A namespace filter is either honored or explicitly rejected —
 			// never silently ignored (agents cannot distinguish a dropped
 			// argument from an empty catalog). This throws rather than
 			// returning an annotated empty page because expando props on the
 			// result array (_meta and friends) are stripped at the sandbox
 			// RPC boundary — an error is the only rejection the caller sees.
-			if (namespaceFilter && !catalog[namespaceFilter]) {
+			if (namespaceFilter && !catalog[namespaceFilter] && !legacyCatalog) {
 				const nearest = nearestCatalogNamespaces(namespaceFilter, catalog)
 					.slice(0, 3)
 					.map((entry) => entry.namespace)
@@ -154,7 +159,9 @@ export function buildDiscoverySearch(
 			const filteredCatalog = unfiltered
 				? catalog
 				: Object.fromEntries(
-						Object.entries(catalog)
+						Object.entries(
+							legacyCatalog ? { [namespaceFilter!]: legacyCatalog } : catalog,
+						)
 							.filter(([ns]) => !namespaceFilter || ns === namespaceFilter)
 							.map(([ns, tools]) => [
 								ns,

@@ -70,7 +70,9 @@ noun there; never ship a singular/plural pair or a namespace of a few tools.
 Authorization keeps reading the router root, so a merge never changes a scope
 fallback, a gateway `toolScopes` key or the delegated-token Work fence. A
 retired root stays callable through `withLegacyNamespaceAliases` (hidden from
-discovery) for released CLIs and stored skills. `audit` and `rationale` stay
+discovery) for released CLIs and stored skills; `discover.search` with that
+namespace and `discover.describe` answer with the old callable, because
+released CLIs match rows by exact callable. `audit` and `rationale` stay
 separate because stored skill manifests declare them.
 
 ## Every tool states its class
