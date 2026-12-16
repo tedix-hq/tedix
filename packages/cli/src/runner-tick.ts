@@ -3,14 +3,9 @@ import { existsSync } from "node:fs";
 import { policyExecutors } from "./lane-routing";
 import { recordDispatcherSkips } from "./dispatcher-health-record";
 import { type DispatcherSkipObservation } from "./dispatcher-health-source";
-import {
-	type WorkAttempt,
-	type Receipt,
-	readReceipt,
-	hasSettledOutcome,
-	attemptEnded,
-	orphanStopNote,
-} from "./lane-receipts";
+import { readReceipt, orphanStopNote } from "./lane-receipt-io";
+import type { WorkAttempt, Receipt } from "./lane-receipts";
+import { hasSettledOutcome, attemptEnded } from "./lane-retry-state";
 import {
 	type DispatchItem,
 	assignedExecutor,

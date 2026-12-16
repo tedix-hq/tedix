@@ -7,13 +7,13 @@ import { CliReadError } from "./hooks/hook-io";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import { isPushConflict } from "./lane-landing";
+import { laneDeferralAt } from "./lane-receipt-schema";
 import {
 	boundedTelemetryTools,
-	isSettlementOutcome,
-	laneDeferralAt,
 	type Receipt,
 	receiptCostMicros,
 } from "./lane-receipts";
+import { isSettlementOutcome } from "./lane-retry-state";
 import {
 	LaneResultRefusedError,
 	LaneResultRevisionError,

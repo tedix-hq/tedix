@@ -35,16 +35,16 @@ import { closeAcpLaneState } from "./acp-lane-session";
 import { parseCodexProviderApprovalRequest } from "./lane-provider-requests";
 import { TurnEndFollowUpReadError } from "./lane-steps";
 import { CliReadError } from "./hooks/hook-io";
+import { readLaneReceipts } from "./lane-receipt-io";
 import {
-	type WorkAttempt,
 	MAX_FOLLOW_UP_TURNS,
 	QUESTION_WAIT_MS,
 	QUESTION_WAIT_POLL_MS,
 	turnAwaitsAnswer,
 	MAX_TURN_END_READ_RETRIES,
 	runnerFailure,
-	readLaneReceipts,
-} from "./lane-receipts";
+} from "./lane-receipt-schema";
+import type { WorkAttempt } from "./lane-receipts";
 import { MAX_PUSH_CONFLICT_FOLLOW_UPS, isPushConflict } from "./lane-landing";
 import { runSessionTurn } from "./runner-session";
 import type { runSettlementHost } from "./runner-run-hosts";

@@ -3,16 +3,17 @@ import { toolAvailability } from "./scheduler-placement-command";
 import { reapLaneProcess } from "./lane-process-recovery";
 import { type LocalExecutor } from "./lane-routing";
 import {
-	type WorkAttempt,
-	type Receipt,
+	readOpenCodeTerminalEvidence,
+	orphanStopNote,
+} from "./lane-receipt-io";
+import type { WorkAttempt, Receipt } from "./lane-receipts";
+import {
 	hasSettledOutcome,
 	isSettlementOutcome,
-	readOpenCodeTerminalEvidence,
 	attemptEnded,
 	resumableAfterRestart,
 	receiptSessionExecutor,
-	orphanStopNote,
-} from "./lane-receipts";
+} from "./lane-retry-state";
 import { alive } from "./lane-processes";
 import type { tickTakeoverHost } from "./runner-tick";
 

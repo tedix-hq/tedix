@@ -22,17 +22,19 @@ import {
 	type DispatcherSkipObservation,
 } from "./dispatcher-health-source";
 import {
-	type Receipt,
 	isSharedDeferral,
 	savedAdmissionReasons,
 	isNotBeforeDeferral,
 	missingExecutorCapability,
 	admissionRetryAt,
-	readReceipt,
+} from "./lane-deferrals";
+import { readReceipt } from "./lane-receipt-io";
+import type { Receipt } from "./lane-receipts";
+import {
 	hasSettledOutcome,
 	hasRetiredQuestion,
 	nativePreparationTimedOut,
-} from "./lane-receipts";
+} from "./lane-retry-state";
 import {
 	type QueueReadiness,
 	type DispatchItem,

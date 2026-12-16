@@ -3,7 +3,8 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { agentProcess } from "./agent-process";
 import { AgentUnavailable } from "./agent-unavailable";
-import { isSettlementOutcome, type Receipt } from "./lane-receipts";
+import type { Receipt } from "./lane-receipts";
+import { isSettlementOutcome } from "./lane-retry-state";
 import { gitOutput } from "./lane-git";
 import type { T3ProjectRow, T3ThreadRow } from "./t3";
 

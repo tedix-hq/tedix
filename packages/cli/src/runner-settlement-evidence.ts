@@ -5,7 +5,8 @@ import type * as z from "zod";
 import { CliReadError } from "./hooks/hook-io";
 import { type DeploymentSchema, LaneCommitFetchError } from "./lane-landing";
 import { LaneLocalBranchProofReadError } from "./lane-local-branch-proof";
-import { type Receipt, runnerFailure } from "./lane-receipts";
+import { runnerFailure } from "./lane-receipt-schema";
+import type { Receipt } from "./lane-receipts";
 import { LaneOutcomeReadError } from "./lane-result";
 import {
 	LaneResultRefusedError,

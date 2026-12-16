@@ -9,11 +9,8 @@ import { allowanceForRouting, nearLimitFor } from "./scheduler-pacing";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import { dispatcherReporterId } from "./dispatcher-health";
 import { type ToolLoad } from "./lane-tool-load";
-import {
-	type WorkAttempt,
-	type Receipt,
-	isSharedDeferral,
-} from "./lane-receipts";
+import { isSharedDeferral } from "./lane-deferrals";
+import type { WorkAttempt, Receipt } from "./lane-receipts";
 import {
 	type QueueReadiness,
 	type PollWorkReads,

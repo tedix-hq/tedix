@@ -1,7 +1,8 @@
 import { readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { beginFileLock } from "./local-file-lock";
-import { awaitsRetry, isSettlementOutcome, readReceipt } from "./lane-receipts";
+import { readReceipt } from "./lane-receipt-io";
+import { awaitsRetry, isSettlementOutcome } from "./lane-retry-state";
 import { alive, type EndedReceiptTime } from "./lane-retention-runs";
 
 // Retries can reuse a checkout from an earlier revision of the same Work.

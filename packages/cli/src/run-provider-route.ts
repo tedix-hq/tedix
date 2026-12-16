@@ -38,14 +38,12 @@ import { hasUsageLimits } from "./lane-limits";
 import { isMissingAgentSession } from "./lease-renewer";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import {
-	laneDeferralAt,
-	RestartResumeFallback,
 	notBeforeRetryAt,
 	isSharedDeferral,
 	ownerRenewalNote,
-	attemptEnded,
-	receiptSessionExecutor,
-} from "./lane-receipts";
+} from "./lane-deferrals";
+import { laneDeferralAt, RestartResumeFallback } from "./lane-receipt-schema";
+import { attemptEnded, receiptSessionExecutor } from "./lane-retry-state";
 import {
 	type QueueReadiness,
 	type DispatchItem,

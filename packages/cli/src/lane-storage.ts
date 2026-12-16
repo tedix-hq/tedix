@@ -1,11 +1,9 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { recordDispatcherReliability } from "./dispatcher-health-record";
-import {
-	type Receipt,
-	readLaneReceipts,
-	hasRetryCheckout,
-} from "./lane-receipts";
+import { readLaneReceipts } from "./lane-receipt-io";
+import type { Receipt } from "./lane-receipts";
+import { hasRetryCheckout } from "./lane-retry-state";
 import { type DispatchItem, requiredRepository } from "./lane-dispatch-skips";
 import type { WorkRunner } from "./work-runner";
 

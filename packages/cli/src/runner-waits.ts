@@ -13,7 +13,8 @@ import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
-import { type Receipt, hasSettledOutcome } from "./lane-receipts";
+import type { Receipt } from "./lane-receipts";
+import { hasSettledOutcome } from "./lane-retry-state";
 import {
 	type DispatchItem,
 	dispatchPlan,

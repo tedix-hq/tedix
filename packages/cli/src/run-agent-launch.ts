@@ -30,9 +30,9 @@ import {
 import {
 	RestartResumeFallback,
 	RestartSessionLost,
-	retainsInterruptedWork,
-	receiptCostMicros,
-} from "./lane-receipts";
+} from "./lane-receipt-schema";
+import { receiptCostMicros } from "./lane-receipts";
+import { retainsInterruptedWork } from "./lane-retry-state";
 import { serialCalls } from "./lane-dispatch-calls";
 import { leaseWritesStopped } from "./runner-leases";
 import {

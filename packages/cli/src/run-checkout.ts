@@ -16,7 +16,7 @@ import { AgentTurnUnconfirmedError } from "./lane-session";
 import { laneAgentExecutable } from "./lane-agent";
 import { AgentUnavailable, whileAgentUnavailable } from "./agent-unavailable";
 import { UUID_RE } from "./work-identity";
-import { RestartResumeFallback } from "./lane-receipts";
+import { RestartResumeFallback } from "./lane-receipt-schema";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
 import { retainedLaneWorktree } from "./lane-retained-checkout";
 import { sharesHistoryWithMain, laneCheckoutInterrupted } from "./lane-git";

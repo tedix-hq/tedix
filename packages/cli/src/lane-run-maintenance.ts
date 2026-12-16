@@ -19,14 +19,14 @@ import {
 import { rm } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { StorageBlocks } from "./storage-blocks";
+import type { Receipt } from "./lane-receipts";
 import {
-	type Receipt,
 	hasSettledOutcome,
 	retainsInterruptedWork,
 	awaitsRetry,
 	isSettlementOutcome,
 	hasRetiredQuestion,
-} from "./lane-receipts";
+} from "./lane-retry-state";
 import type { RunnerDeps } from "./runner-deps";
 import {
 	DEFAULT_LANE_CHECKOUT_CAP_BYTES,

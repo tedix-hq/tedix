@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { policyExecutors } from "./lane-routing";
-import { readReceipt } from "./lane-receipts";
+import { readReceipt } from "./lane-receipt-io";
 import {
 	type DispatchItem,
 	coordinatorSkip,

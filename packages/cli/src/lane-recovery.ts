@@ -22,20 +22,26 @@ import {
 import { reapLaneProcess } from "./lane-process-recovery";
 import { recordDispatcherCompletion } from "./dispatcher-health-record";
 import {
-	type WorkAttempt,
+	type OpenCodeTerminalEvidence,
+	readOpenCodeTerminalEvidence,
+} from "./lane-receipt-io";
+import {
 	MAX_TURN_END_READ_RETRIES,
 	laneDeferralAt,
 	runnerFailure,
+} from "./lane-receipt-schema";
+import {
+	type WorkAttempt,
 	type Receipt,
-	isSettlementOutcome,
 	undeclaredResultClaimsScopeDone,
-	type OpenCodeTerminalEvidence,
-	readOpenCodeTerminalEvidence,
+} from "./lane-receipts";
+import {
+	isSettlementOutcome,
 	attemptEnded,
 	resumableAfterRestart,
 	receiptSessionExecutor,
 	needsLeaseAfterRestart,
-} from "./lane-receipts";
+} from "./lane-retry-state";
 import { type DispatchItem, leaseMayBeLive } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
 import { alive } from "./lane-processes";

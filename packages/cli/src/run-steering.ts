@@ -31,7 +31,7 @@ import {
 	MAX_FOLLOW_UP_TURNS,
 	TURN_INTERRUPT_TIMEOUT_MS,
 	turnInterruptSignal,
-} from "./lane-receipts";
+} from "./lane-receipt-schema";
 import {
 	type DispatchItem,
 	routingLabels,

@@ -14,18 +14,18 @@ import { createLeaseWatch } from "./lane-leases";
 import { type LaneProviderRequestBridge } from "./lane-provider-requests";
 import { createRunStepLog } from "./lane-steps";
 import { CliReadError } from "./hooks/hook-io";
+import { notBeforeRetryAt, admissionRetryAt } from "./lane-deferrals";
 import {
-	type WorkAttempt,
 	RestartResumeFallback,
 	RestartSessionLost,
 	runnerFailure,
-	type Receipt,
-	notBeforeRetryAt,
-	admissionRetryAt,
+} from "./lane-receipt-schema";
+import type { WorkAttempt, Receipt } from "./lane-receipts";
+import {
 	retainsInterruptedWork,
 	isSettlementOutcome,
 	attemptEnded,
-} from "./lane-receipts";
+} from "./lane-retry-state";
 import { type PollWorkReads, type DispatchItem } from "./lane-dispatch-skips";
 import { checkoutProgress } from "./lane-git";
 import { retainedCheckout } from "./lane-retained-checkout";

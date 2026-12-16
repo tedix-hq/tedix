@@ -5,7 +5,8 @@ import {
 	normalizeT3ThreadId,
 } from "./integrations/t3-code/t3-threads";
 import { cli, recentLeaseAttempts } from "./lane-dispatch-calls";
-import { attemptEnded, type WorkAttempt } from "./lane-receipts";
+import type { WorkAttempt } from "./lane-receipts";
+import { attemptEnded } from "./lane-retry-state";
 import {
 	alive,
 	liveReceipt,

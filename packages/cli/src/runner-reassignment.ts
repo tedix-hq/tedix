@@ -9,7 +9,8 @@ import { policyExecutors, type LocalExecutor } from "./lane-routing";
 import { routeLocalWork } from "./scheduler-placement";
 import { runnerOnMenu } from "./runner-policy-client";
 import { runnersForWork } from "./supervise-runner-records";
-import { type Receipt, hasLandedUnverifiedResult } from "./lane-receipts";
+import { hasLandedUnverifiedResult } from "./lane-deferrals";
+import type { Receipt } from "./lane-receipts";
 import {
 	type PollWorkReads,
 	type DispatchItem,

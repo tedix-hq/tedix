@@ -5,12 +5,9 @@ import {
 	type DispatcherSkipObservation,
 } from "./dispatcher-health-source";
 import { idleReason } from "./lane-idle";
-import {
-	type Receipt,
-	laneNotBefore,
-	laneHoldReason,
-	hasSettledOutcome,
-} from "./lane-receipts";
+import { laneNotBefore, laneHoldReason } from "./lane-deferrals";
+import type { Receipt } from "./lane-receipts";
+import { hasSettledOutcome } from "./lane-retry-state";
 import { type DispatchItem, dispatchSkip } from "./lane-dispatch-skips";
 import { alive } from "./lane-processes";
 import type { tickDeliveryHost } from "./runner-tick";
