@@ -8,7 +8,10 @@ import {
 import { getAgentByName } from "agents";
 import { describe, expect, it } from "vite-plus/test";
 import type { SessionMessage } from "agents/sessions";
-import type { PiConversationFixture, ConversationStats } from "./worker";
+import type {
+	ConversationStats,
+	PiConversationFixture,
+} from "./conversation-fixture";
 import {
 	assertAiRequestSize,
 	AiRequestTooLargeError,
@@ -712,7 +715,7 @@ describe("Production tool-free facets on native Pi", () => {
 				);
 				const view = JSON.parse(await agent.inspectToolFree()) as {
 					conversationId: number;
-					stats: import("./worker").ToolFreeStats;
+					stats: import("./tool-free-fixtures").ToolFreeStats;
 					history: SessionMessage[];
 				};
 				expect(view.conversationId).toBe(1);
