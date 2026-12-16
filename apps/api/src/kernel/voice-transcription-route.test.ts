@@ -17,6 +17,8 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { Hono } from "hono";
+import { registerKernelRoutes } from "../http/kernel-routes";
 import { handleKernelVoiceTranscription } from "./voice-transcription-route";
 import { mintKernelWsToken } from "./ws-token";
 const transcribe = vi.hoisted(() => vi.fn());
@@ -111,7 +113,7 @@ async function upload(file?: File) {
 describe("voice transcription", () => {
 	it("denies a token minted before seat suspension before parsing audio", async () => {
 		const request = await upload(new File(["audio"], "clip.webm"));
-		const parse = vi.spyOn(request, "formData");
+		const read = vi.spyOn(request.body!, "getReader");
 		await suspendBrowserAgentSeat(createDbClient(env.DB), {
 			organizationId: ORG,
 			memberId: "seat",
@@ -120,20 +122,20 @@ describe("voice transcription", () => {
 		expect((await handleKernelVoiceTranscription(request, env)).status).toBe(
 			403,
 		);
-		expect(parse).not.toHaveBeenCalled();
+		expect(read).not.toHaveBeenCalled();
 		expect(transcribe).not.toHaveBeenCalled();
 	});
 	it.each([
-		"DELETE FROM organization_members WHERE id = 'seat'",
-		"DROP TABLE organization_members",
-	])("denies unavailable membership authority: %s", async (change) => {
+		["DELETE FROM organization_members WHERE id = 'seat'", 403],
+		["DROP TABLE organization_members", 503],
+	])("denies unavailable membership authority: %s", async (change, status) => {
 		const request = await upload(new File(["audio"], "clip.webm"));
-		const parse = vi.spyOn(request, "formData");
+		const read = vi.spyOn(request.body!, "getReader");
 		sqlite.exec(change);
 		expect((await handleKernelVoiceTranscription(request, env)).status).toBe(
-			403,
+			status,
 		);
-		expect(parse).not.toHaveBeenCalled();
+		expect(read).not.toHaveBeenCalled();
 		expect(transcribe).not.toHaveBeenCalled();
 	});
 	it("authenticates before parsing or forwarding audio", async () => {
@@ -147,8 +149,59 @@ describe("voice transcription", () => {
 		).toBe(401);
 		expect(transcribe).not.toHaveBeenCalled();
 	});
+	const app = new Hono<{ Bindings: CloudflareEnv }>();
+	registerKernelRoutes(app);
+
+	it.each(["declared", "streamed", "understated"])(
+		"rejects an oversized %s body before parsing the form",
+		async (sizeSource) => {
+			const { headers } = await upload();
+			if (sizeSource === "declared")
+				headers.set("content-length", String(26 * 1024 * 1024));
+			if (sizeSource === "understated") headers.set("content-length", "1");
+
+			const chunk = new Uint8Array(1024 * 1024);
+			let chunksSent = 0;
+			const cancel = vi.fn();
+			const init: RequestInit & { duplex: "half" } = {
+				method: "POST",
+				headers,
+				duplex: "half",
+				body: new ReadableStream<Uint8Array>(
+					{
+						pull(controller) {
+							chunksSent++;
+							controller.enqueue(chunk);
+							if (chunksSent === 30) controller.close();
+						},
+						cancel,
+					},
+					{ highWaterMark: 0 },
+				),
+			};
+			const request = new Request(URL, init);
+			const requestParse = vi.spyOn(Request.prototype, "formData");
+			const responseParse = vi.spyOn(Response.prototype, "formData");
+			onTestFinished(() => {
+				requestParse.mockRestore();
+				responseParse.mockRestore();
+			});
+
+			const response = await app.fetch(request, env);
+			expect(response.status).toBe(413);
+			expect(await response.json()).toEqual({
+				error: "Audio recording is too large",
+			});
+			expect(requestParse).not.toHaveBeenCalled();
+			expect(responseParse).not.toHaveBeenCalled();
+			expect(transcribe).not.toHaveBeenCalled();
+			expect(chunksSent).toBe(sizeSource === "declared" ? 0 : 26);
+			if (sizeSource !== "declared") expect(cancel).toHaveBeenCalledOnce();
+		},
+	);
+
 	it("uses canonical authenticated organization for gateway metadata", async () => {
-		const response = await handleKernelVoiceTranscription(
+		const response = await app.fetch(
 			await upload(new File(["audio"], "clip.webm", { type: "audio/webm" })),
 			env,
 		);

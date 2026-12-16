@@ -3,10 +3,19 @@ import {
 	VoiceCreditRefusal,
 } from "../services/voice-billing";
 import { encodeBase64Audio, transcribeAudioAttachment } from "@tedix/voice/stt";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { authenticateKernelEdge } from "./edge-auth";
 import { logKernelVoiceFailure } from "./kernel-voice-log";
 
 const MAX_DICTATION_BYTES = 25 * 1024 * 1024;
+const MAX_DICTATION_BODY_BYTES = MAX_DICTATION_BYTES + 8 * 1024; // Multipart headers and boundaries.
+
+function audioTooLarge() {
+	return Response.json(
+		{ error: "Audio recording is too large" },
+		{ status: 413 },
+	);
+}
 
 export async function handleKernelVoiceTranscription(
 	request: Request,
@@ -16,18 +25,18 @@ export async function handleKernelVoiceTranscription(
 	if (!auth.ok) return auth.response;
 	let form: FormData;
 	try {
-		form = await request.formData();
+		const body = await readBytesCapped(request, MAX_DICTATION_BODY_BYTES);
+		if (body === null) return audioTooLarge();
+		form = await new Response(body, {
+			headers: { "content-type": request.headers.get("content-type") ?? "" },
+		}).formData();
 	} catch {
 		return Response.json({ error: "Invalid audio upload" }, { status: 400 });
 	}
 	const file = form.get("file");
 	if (!(file instanceof File) || file.size === 0)
 		return Response.json({ error: "Audio file is required" }, { status: 400 });
-	if (file.size > MAX_DICTATION_BYTES)
-		return Response.json(
-			{ error: "Audio recording is too large" },
-			{ status: 413 },
-		);
+	if (file.size > MAX_DICTATION_BYTES) return audioTooLarge();
 	try {
 		const result = await transcribeAudioAttachment(
 			env as unknown as Parameters<typeof transcribeAudioAttachment>[0],
