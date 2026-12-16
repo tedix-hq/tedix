@@ -5,6 +5,7 @@ import type {
 	OsWorkspaceSchedulePersonalRead,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -44,7 +45,6 @@ export function WorkspaceSchedules({ workspaceId }: { workspaceId: string }) {
 	const query = useQuery(workspaceSchedulesQueryOptions(workspaceId));
 	const [linking, setLinking] = useState(false);
 	const items = query.data?.items ?? [];
-	if (query.isError) return null;
 	return (
 		<section
 			aria-label="Skills and schedules"
@@ -66,6 +66,14 @@ export function WorkspaceSchedules({ workspaceId }: { workspaceId: string }) {
 				}
 			/>
 			{query.isPending && <ListSkeleton rows={1} rowClassName="h-20" />}
+			{query.isError && (
+				<LoadError
+					title="Skills and schedules could not be loaded"
+					error={query.error}
+					onRetry={() => void query.refetch()}
+					retrying={query.isFetching}
+				/>
+			)}
 			{query.data && items.length === 0 && (
 				<Empty
 					appearance="quiet"

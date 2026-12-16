@@ -166,6 +166,27 @@ it("leaves the session grant absent until the owner presses the named tedi butto
 	}
 });
 
+it("keeps the section and its Link skill button when the read fails, and retries", async () => {
+	mocks.list
+		.mockRejectedValueOnce(new Error("schedules unavailable"))
+		.mockResolvedValue({ items: [schedule(null)] });
+	const view = await mount();
+	try {
+		expect(view.node.textContent).toContain("Skills and schedules");
+		expect(view.node.textContent).toContain(
+			"Skills and schedules could not be loaded",
+		);
+		expect(view.button("Link skill")).toBeDefined();
+		await act(async () => view.button("Retry")!.click());
+		await settle();
+		expect(mocks.list).toHaveBeenCalledTimes(2);
+		expect(view.node.textContent).toContain("Inbox cards");
+		expect(view.node.textContent).not.toContain("could not be loaded");
+	} finally {
+		await view.close();
+	}
+});
+
 describe("pausing a schedule", () => {
 	it("pauses a running schedule and resumes it again", async () => {
 		mocks.list
