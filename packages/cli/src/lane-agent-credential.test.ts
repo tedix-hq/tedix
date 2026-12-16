@@ -256,6 +256,11 @@ describe("lane credential handoff", () => {
 		await expect(auth.credentialProvider!()).rejects.toThrow(
 			"credential expired",
 		);
+		// Unrenewed for minutes, the run was stopped; the push gate stops waiting.
+		setSystemTime(new Date(now + 800_000));
+		await expect(auth.credentialProvider!()).rejects.toThrow(
+			"This lane's run has ended",
+		);
 		chmodSync(join(host, "external-agents.json"), 0o600);
 	});
 

@@ -121,6 +121,18 @@ function readCredential(
 	binding: string,
 	options?: ExternalAgentStoreOptions,
 ): CachedAgentCredential | undefined {
+	const credential = readStoredCredential(workspace, binding, options);
+	return credential && credentialUsableUntil(credential) > Date.now()
+		? credential
+		: undefined;
+}
+
+/** The stored credential for this binding, usable or not. */
+function readStoredCredential(
+	workspace: string,
+	binding: string,
+	options?: ExternalAgentStoreOptions,
+): CachedAgentCredential | undefined {
 	let value: unknown;
 	try {
 		value = JSON.parse(
@@ -154,9 +166,7 @@ function readCredential(
 			? { validUntil: value.validUntil }
 			: {}),
 	};
-	return credentialUsableUntil(credential) > Date.now()
-		? credential
-		: undefined;
+	return credential;
 }
 
 function writeCredential(
@@ -1094,6 +1104,23 @@ export function readExternalAgentCredentialEntry(
 		cached.binding === credentialBinding(profile, session)
 		? cached
 		: undefined;
+}
+
+/** When this session's stored credential stopped being usable, even if long past. */
+export function readExternalAgentCredentialUsableUntil(
+	workspace: string,
+	profile: StoredExternalAgentProfile,
+	session: StoredExternalAgentSession,
+	options?: ExternalAgentStoreOptions,
+): number | undefined {
+	const store = readStore(options);
+	workspace = store.profileAliases?.[workspace] ?? workspace;
+	const cached = readStoredCredential(
+		workspace,
+		credentialBinding(profile, session),
+		options,
+	);
+	return cached && credentialUsableUntil(cached);
 }
 
 export function writeExternalAgentCredential(

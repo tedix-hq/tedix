@@ -22,6 +22,7 @@ import {
 	profileNamesOrganization,
 	readExternalAgentCredential,
 	readExternalAgentCredentialEntry,
+	readExternalAgentCredentialUsableUntil,
 	readExternalAgentProfile,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
@@ -250,10 +251,7 @@ async function issueSessionCredential(
 		cached.validUntil - Date.now() > options.reuseValidCredentialForMs
 	)
 		return cached;
-	if (laneAgentStoreActive())
-		throw new Error(
-			"[tedix] This lane's Tedix credential expired. The dispatcher renews it before expiry. Retry shortly, and report a stalled dispatcher if it stays expired.",
-		);
+	if (laneAgentStoreActive()) throw laneCredentialError(slot, profile, stored);
 	const timeoutMs = options.sessionExchangeTimeoutMs ?? 30_000;
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
 		throw new Error(
@@ -335,6 +333,34 @@ async function issueSessionCredential(
 			});
 		throw error;
 	}
+}
+
+/**
+ * The dispatcher renews a live lane's credential minutes before it lapses
+ * and retries a failed renewal within half a minute. One unrenewed for
+ * longer belongs to a run the dispatcher stopped, for example after its
+ * Attempt's lease expired while the agent's command kept running.
+ */
+const LANE_CREDENTIAL_ABANDONED_MS = 5 * 60_000;
+
+function laneCredentialError(
+	slot: string,
+	profile: StoredExternalAgentProfile,
+	stored: StoredExternalAgentSession,
+): Error {
+	const usableUntil = readExternalAgentCredentialUsableUntil(
+		slot,
+		profile,
+		stored,
+	);
+	const lapsedMs = usableUntil === undefined ? 0 : Date.now() - usableUntil;
+	if (lapsedMs > LANE_CREDENTIAL_ABANDONED_MS)
+		return new Error(
+			`[tedix] This lane's run has ended: its Tedix credential has not been renewed for ${Math.round(lapsedMs / 60_000)} min. Stop retrying with this lane's store.`,
+		);
+	return new Error(
+		"[tedix] This lane's Tedix credential expired. The dispatcher renews it before expiry. Retry shortly, and report a stalled dispatcher if it stays expired.",
+	);
 }
 
 /**

@@ -10,6 +10,7 @@ type Read = (args: string[]) => unknown;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ZERO = "0".repeat(40);
 const LANE_CREDENTIAL_EXPIRED = /This lane's Tedix credential expired/;
+const LANE_RUN_ENDED = /This lane's run has ended/;
 
 function row(value: unknown): Row {
 	if (!value || typeof value !== "object" || Array.isArray(value))
@@ -258,6 +259,9 @@ function liveReader(root: string) {
 			// only stalls every lane queued behind this train.
 			if (LANE_CREDENTIAL_EXPIRED.test(failure))
 				giveUpAt = Math.min(giveUpAt, Date.now() + 60_000);
+			// A credential unrenewed for minutes belongs to a stopped run, whose
+			// command can outlive it in this queue; no wait revives it.
+			if (LANE_RUN_ENDED.test(failure)) giveUpAt = Date.now();
 			const pause = Math.min(3_000 * attempt, 15_000);
 			if (Date.now() + pause >= giveUpAt) {
 				const last =
