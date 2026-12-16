@@ -1,3 +1,4 @@
+import { LoadError } from "@/components/kumo/alert";
 import { SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
@@ -18,7 +19,7 @@ export function AgentValidationReliabilityApp({
 		context?.organization.id === organizationId &&
 		context.authority.permissions.includes("analytics:read");
 	const [range] = useState(appAnalyticsRange);
-	const { data, isPending, isError } = useQuery({
+	const { data, isPending, error, refetch, isRefetching } = useQuery({
 		...osQuery.analytics.getExternalAgentValidationSlo.queryOptions({
 			input: range,
 		}),
@@ -35,7 +36,14 @@ export function AgentValidationReliabilityApp({
 		>
 			{isPending ? (
 				<LoadingArea label="Loading validation metrics" />
-			) : isError || !data || data.status === "query_unavailable" ? (
+			) : error ? (
+				<LoadError
+					title="Validation metrics couldn't be loaded"
+					error={error}
+					onRetry={refetch}
+					retrying={isRefetching}
+				/>
+			) : !data || data.status === "query_unavailable" ? (
 				<Text as="p" tone="secondary">
 					Validation metrics are temporarily unavailable.
 				</Text>
