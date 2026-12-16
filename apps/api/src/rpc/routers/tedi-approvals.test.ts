@@ -1,11 +1,92 @@
+import { createRouterClient } from "@orpc/server";
 import { approverEditedPayload } from "../../services/approval-edits";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { canCancelOwnApproval } from "./tedi-approvals";
+import {
+	canCancelOwnApproval,
+	tediApprovalsContractRouter,
+} from "./tedi-approvals";
 import { normalizeProvisionalOutcome } from "./tedi-provisional-outcomes";
 import { resolveApprovalPrincipal } from "./tedi-approval-resolve";
 import { signalApprovalWorkflow } from "./kernel/write-approval-settlement";
 import { isApprovedProvisionalPromotion } from "../../services/provisional-outcome-promotion";
+
+const mocks = vi.hoisted(() => ({
+	getApprovalRequestById: vi.fn(),
+	resolveApprovalRequest: vi.fn(),
+}));
+
+vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/approval-reads")
+	>()),
+	getApprovalRequestById: mocks.getApprovalRequestById,
+}));
+vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/approvals")>()),
+	resolveApprovalRequest: mocks.resolveApprovalRequest,
+}));
+
+describe("tediApprovals.resolve stale requests", () => {
+	const request = {
+		id: "019d0000-0000-7000-8000-000000000001",
+		orgId: "org-1",
+		tediId: "tedi-1",
+		actionType: "tool_write",
+		description: "Approve a tool call",
+		payload: {},
+		status: "pending",
+		expiresAt: "2099-01-01T00:00:00.000Z",
+	};
+
+	function resolve() {
+		const client = createRouterClient(tediApprovalsContractRouter, {
+			context: {
+				authType: "apikey",
+				apiKey: {
+					id: "key",
+					organizationId: request.orgId,
+					scopes: ["mcp:memory.admin"],
+				},
+				organizationId: request.orgId,
+				db: {},
+				env: { ENVIRONMENT: "test" },
+				headers: new Headers(),
+				url: new URL("https://api.tedix.test/rpc/tediApprovals/resolve"),
+				rateLimiter: { limit: vi.fn(async () => ({ success: true })) },
+			} as unknown as BaseContext,
+		});
+		return client.resolve({ id: request.id, status: "approved" });
+	}
+
+	beforeEach(() => {
+		mocks.getApprovalRequestById.mockReset().mockResolvedValue(request);
+		mocks.resolveApprovalRequest.mockReset().mockResolvedValue(undefined);
+	});
+
+	it.each([
+		["already approved", { status: "approved" }],
+		[
+			"past its expiry while still pending",
+			{ expiresAt: "2000-01-01T00:00:00.000Z" },
+		],
+	])(
+		"returns CONFLICT without updating a request that is %s",
+		async (_, overrides) => {
+			mocks.getApprovalRequestById.mockResolvedValue({
+				...request,
+				...overrides,
+			});
+			await expect(resolve()).rejects.toMatchObject({ code: "CONFLICT" });
+			expect(mocks.resolveApprovalRequest).not.toHaveBeenCalled();
+		},
+	);
+
+	it("returns CONFLICT when a concurrent decision wins the update", async () => {
+		await expect(resolve()).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(mocks.resolveApprovalRequest).toHaveBeenCalledOnce();
+	});
+});
 
 describe("tedi approval cancellation ownership", () => {
 	it("allows only the requesting tedi identity", () => {

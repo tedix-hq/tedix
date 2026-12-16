@@ -74,7 +74,7 @@ function assertApprovalStillPending(input: {
 	const timeout = resolveRuntimeApprovalTimeout(input);
 	if (!timeout.expired) return;
 	throw createError(
-		ErrorCodes.BAD_REQUEST,
+		ErrorCodes.CONFLICT,
 		`This approval request has expired; timeout policy defaulted to deny (${timeout.reason})`,
 	);
 }
@@ -546,7 +546,7 @@ export const resolveProcedure = authedOs.resolve
 				);
 			}
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				`Cannot resolve request with status "${observed.status}"`,
 			);
 		}
@@ -688,7 +688,7 @@ export const resolveProcedure = authedOs.resolve
 				);
 			}
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Failed to resolve request. It may have already been resolved.",
 			);
 		}
