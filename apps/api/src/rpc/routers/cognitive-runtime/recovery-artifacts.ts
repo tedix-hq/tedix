@@ -3,13 +3,15 @@ import type { BaseContext } from "../../orpc";
 import type { DbClient } from "@tedix/db/client";
 import {
 	type OrphanRunCandidate as DbOrphanRunCandidate,
-	type TediRuntimeEventRow,
 	findOrphanRuns as findOrphanRunsQuery,
 	insertOrphanTerminalEvent,
-	listTediRunConversationHints,
+} from "@tedix/db/queries/tedi-orphan-runs";
+import {
+	type TediRuntimeEventRow,
 	listTediRuntimeEventsForRouter,
 	updateTediRuntimeEventPayload,
-} from "@tedix/db/queries/cognitive-runtime";
+} from "@tedix/db/queries/tedi-runtime-events";
+import { listTediRunConversationHints } from "@tedix/db/queries/tedi-conversations";
 import type {
 	RunTerminalReason,
 	TediRuntimeEvent,

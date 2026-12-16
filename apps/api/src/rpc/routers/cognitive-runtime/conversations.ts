@@ -10,7 +10,7 @@ import {
 	isTediConversationDeleted,
 	listTediConversationIndexRows,
 	listTediConversationTranscriptRows,
-} from "@tedix/db/queries/cognitive-runtime";
+} from "@tedix/db/queries/tedi-conversations";
 import {
 	authed,
 	conversationMatchesInput,

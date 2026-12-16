@@ -24,7 +24,7 @@ import {
 	insertTediRuntimeEvent,
 	listTediRuntimeEventsForRouter,
 	type TediRuntimeEventInsert,
-} from "./cognitive-runtime";
+} from "./tedi-runtime-events";
 
 const TEDI_ID = "tedi-1";
 const RUN_ID = "tedi-1:mcp:delegate-1";

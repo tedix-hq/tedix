@@ -16,7 +16,7 @@ import {
 	listRecentAnalyticsAuditActivity,
 } from "./analytics-audit";
 import { insertAuditEvent, searchAuditEvents } from "./audit";
-import { listTediObservabilityRows } from "./cognitive-runtime";
+import { listTediObservabilityRows } from "./tedi-observability";
 
 const ORG = "org-fictional-lighthouse";
 const TEDI = "tedi-example";

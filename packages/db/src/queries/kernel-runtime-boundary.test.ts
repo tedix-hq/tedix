@@ -26,7 +26,7 @@ import {
 import {
 	insertTediRuntimeEvent,
 	listTediRuntimeEventsForRouter,
-} from "./cognitive-runtime";
+} from "./tedi-runtime-events";
 import {
 	findKernelRuntimeRunByChild,
 	getKernelRuntimeRun,

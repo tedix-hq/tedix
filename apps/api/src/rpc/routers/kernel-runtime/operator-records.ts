@@ -10,7 +10,7 @@ import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getPersonalRequestConsent } from "@tedix/db/queries/personal-request-consent";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
-import { insertTediRuntimeEvent } from "@tedix/db/queries/cognitive-runtime";
+import { insertTediRuntimeEvent } from "@tedix/db/queries/tedi-runtime-events";
 import { resolveKernelConversationAccess } from "../../../kernel/conversation-access";
 import { requireOrgId, requireTediRequestIdentity } from "../../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";

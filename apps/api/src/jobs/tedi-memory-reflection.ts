@@ -6,7 +6,7 @@
 
 import { coreDb } from "@tedix/db/core-store/scope";
 import { type DbClient } from "@tedix/db/client";
-import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/cognitive-runtime";
+import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
 import { listRecentlyActiveTedis } from "@tedix/db/queries/tedi-memory";
 import type { TediHostEnv } from "../lib/platform-hosts";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

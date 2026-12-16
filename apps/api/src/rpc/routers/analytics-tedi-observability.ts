@@ -4,7 +4,7 @@ import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {
 	listTediObservabilityRows,
 	type TediObservabilityRuntimeRow,
-} from "@tedix/db/queries/cognitive-runtime";
+} from "@tedix/db/queries/tedi-observability";
 import { listSkillRetrievalUtility } from "@tedix/db/queries/skill-retrieval-utility";
 import {
 	getTediById,

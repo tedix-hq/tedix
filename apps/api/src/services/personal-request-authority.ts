@@ -20,7 +20,7 @@ import {
 	fetchConnectionTokenByScopes,
 } from "@tedix/auth/connections";
 import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runtime-events";
-import { insertTediRuntimeEvent } from "@tedix/db/queries/cognitive-runtime";
+import { insertTediRuntimeEvent } from "@tedix/db/queries/tedi-runtime-events";
 import { getDescopeManagement } from "../lib/descope-management";
 import { fetchNamedConnection } from "../rpc/routers/connections/policy-resolution";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";

@@ -1,7 +1,5 @@
-import {
-	patchOldestQueuedDispatchRunId,
-	upsertChatDispatchIdempotency,
-} from "@tedix/db/queries/cognitive-runtime";
+import { patchOldestQueuedDispatchRunId } from "@tedix/db/queries/cognitive-runtime";
+import { upsertChatDispatchIdempotency } from "@tedix/db/queries/chat-dispatch";
 import { nowIso, serviceAuthed } from "./events-policy";
 
 export const writeDispatchIdempotencyRoute =

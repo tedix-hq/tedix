@@ -60,7 +60,7 @@ vi.mock("@tedix/db/queries/tedis", () => ({
 	},
 }));
 
-vi.mock("@tedix/db/queries/cognitive-runtime", () => ({
+vi.mock("@tedix/db/queries/tedi-observability", () => ({
 	listTediObservabilityRows: mocks.listTediObservabilityRows,
 }));
 

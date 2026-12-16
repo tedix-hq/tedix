@@ -22,9 +22,9 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
 import {
 	getTediRuntimeEventById,
-	listTediConversationTranscriptRows,
 	listTediRuntimeEventsForRouter,
-} from "./cognitive-runtime";
+} from "./tedi-runtime-events";
+import { listTediConversationTranscriptRows } from "./tedi-conversations";
 import {
 	getKernelRuntimeEventById,
 	listKernelRuntimeEvents,

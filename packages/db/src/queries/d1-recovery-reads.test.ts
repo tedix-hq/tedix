@@ -4,7 +4,7 @@ import { createDbClient } from "../client";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { findOrphanRuns } from "./cognitive-runtime";
+import { findOrphanRuns } from "./tedi-orphan-runs";
 import { sweepStaleFailedDelegationWorkItems } from "./work-items/stale-delegation-sweep";
 
 const migration = "20261116000545_d1_recovery_read_indexes";

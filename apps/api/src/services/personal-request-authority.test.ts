@@ -61,7 +61,7 @@ vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
 vi.mock("@tedix/db/queries/kernel-runtime-events", () => ({
 	insertKernelRuntimeEventIfAbsent: mocks.homeEvent,
 }));
-vi.mock("@tedix/db/queries/cognitive-runtime", () => ({
+vi.mock("@tedix/db/queries/tedi-runtime-events", () => ({
 	insertTediRuntimeEvent: mocks.tediEvent,
 }));
 const input = {

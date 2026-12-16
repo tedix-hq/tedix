@@ -1,0 +1,141 @@
+import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { getLogStores, type DbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { auditEvents as schemaAuditEvents } from "../schema/audit-events";
+import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
+import { tedis as schemaTedis } from "../schema/tedis";
+import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
+import {
+	compareCreatedAtId,
+	mergeLogStoreRows,
+	readLogStores,
+} from "../utils/log-store";
+import { searchAuditEvents } from "./audit";
+import { auditDeliveryBindings } from "./audit-delivery-context";
+import type { TediRuntimeEventRow } from "./tedi-runtime-events";
+
+export type TediObservabilityRuntimeRow = Pick<
+	TediRuntimeEventRow,
+	"id" | "kind" | "runId" | "traceId" | "payload" | "createdAt"
+>;
+
+export interface TediObservabilityAuditRow {
+	id: string;
+	action: string;
+	resourceType: string;
+	resourceId: string | null;
+	timestamp: Date;
+}
+
+export async function listTediObservabilityRows(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		tediId: string;
+		from: string;
+		to: string;
+		limit: number;
+	} & TenantScope,
+): Promise<{
+	runtimeEvents: TediObservabilityRuntimeRow[];
+	auditEvents: TediObservabilityAuditRow[];
+	runtimeTruncated: boolean;
+	auditTruncated: boolean;
+}> {
+	const auditEvents = coreTable(db, schemaAuditEvents);
+	const tedis = coreTable(db, schemaTedis);
+	input = { ...input, ...normalizeTenantScope(input) };
+	const rowLimit = input.limit + 1;
+	const stores = getLogStores(db);
+	const readRuntimeRows = (store: DbClient) => {
+		const tediRuntimeEvents = coreTable(store, schemaTediRuntimeEvents);
+		return store
+			.select({
+				id: tediRuntimeEvents.id,
+				kind: tediRuntimeEvents.kind,
+				runId: tediRuntimeEvents.runId,
+				traceId: tediRuntimeEvents.traceId,
+				payload: tediRuntimeEvents.payload,
+				createdAt: tediRuntimeEvents.createdAt,
+			})
+			.from(tediRuntimeEvents)
+			.where(
+				and(
+					eq(tediRuntimeEvents.organizationId, input.organizationId),
+					eq(tediRuntimeEvents.tediId, input.tediId),
+					gte(tediRuntimeEvents.createdAt, input.from),
+					lte(tediRuntimeEvents.createdAt, input.to),
+				),
+			)
+			.orderBy(desc(tediRuntimeEvents.createdAt), desc(tediRuntimeEvents.id))
+			.limit(rowLimit);
+	};
+	const [runtimePages, auditRows] = await Promise.all([
+		readLogStores(
+			db,
+			async (store) => await readRuntimeRows(store),
+			input,
+		).then((pages) => pages ?? readRuntimeRows(db).then((rows) => [rows])),
+		db
+			.select({
+				id: auditEvents.id,
+				action: auditEvents.action,
+				resourceType: auditEvents.resourceType,
+				resourceId: auditEvents.resourceId,
+				timestamp: auditEvents.timestamp,
+			})
+			.from(auditEvents)
+			.innerJoin(
+				tedis,
+				and(
+					eq(tedis.id, input.tediId),
+					eq(tedis.organizationId, input.organizationId),
+				),
+			)
+			.where(
+				and(
+					eq(auditEvents.organizationId, input.organizationId),
+					eq(auditEvents.actorType, "tedi"),
+					eq(auditEvents.actorId, input.tediId),
+					gte(auditEvents.timestamp, new Date(input.from)),
+					lte(auditEvents.timestamp, new Date(input.to)),
+				),
+			)
+			.orderBy(desc(auditEvents.timestamp), desc(auditEvents.id))
+			.limit(rowLimit),
+	]);
+	const runtimeRows = mergeLogStoreRows(runtimePages, {
+		compare: compareCreatedAtId("desc"),
+		limit: rowLimit,
+	});
+	if (stores || auditDeliveryBindings(db)) {
+		// Only main holds `tedis`; establish ownership before reading audit partitions.
+		const [owner] = await db
+			.select({ id: tedis.id })
+			.from(tedis)
+			.where(
+				and(
+					eq(tedis.id, input.tediId),
+					eq(tedis.organizationId, input.organizationId),
+				),
+			)
+			.limit(1);
+		if (owner) {
+			const page = await searchAuditEvents(db, {
+				organizationId: input.organizationId,
+				actorId: input.tediId,
+				actorType: "tedi",
+				startDate: input.from,
+				endDate: input.to,
+				limit: rowLimit,
+			});
+			auditRows.splice(0, auditRows.length, ...page.data);
+		}
+	}
+	return {
+		runtimeEvents: runtimeRows.slice(0, input.limit),
+		auditEvents: auditRows.slice(0, input.limit),
+		runtimeTruncated: runtimeRows.length > input.limit,
+		auditTruncated: auditRows.length > input.limit,
+	};
+}

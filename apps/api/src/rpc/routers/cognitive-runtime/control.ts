@@ -20,11 +20,11 @@ import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
 import { getProvisioningConfig } from "../tedis/helpers";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { listTediApprovalRequests } from "@tedix/db/queries/cognitive-runtime";
 import {
-	listTediApprovalRequests,
 	updateChatDispatchRunId,
 	upsertChatDispatchIdempotency,
-} from "@tedix/db/queries/cognitive-runtime";
+} from "@tedix/db/queries/chat-dispatch";
 import { predictAgentRunId } from "../kernel/runtime-shared";
 import {
 	recordTediSubmissionStarted,

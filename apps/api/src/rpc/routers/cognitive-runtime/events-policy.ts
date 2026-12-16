@@ -19,14 +19,16 @@ import {
 import {
 	type TediApprovalRequestRow,
 	type TediArtifactRow,
+	enqueueKernelChildWake,
+	getMappedDispatchRunId,
+} from "@tedix/db/queries/cognitive-runtime";
+import {
 	type TediRuntimeEventInsert,
 	type TediRuntimeEventKind,
 	type TediRuntimeEventRow,
-	enqueueKernelChildWake,
-	getMappedDispatchRunId,
 	getTediRuntimeEventById,
 	insertTediRuntimeEvent,
-} from "@tedix/db/queries/cognitive-runtime";
+} from "@tedix/db/queries/tedi-runtime-events";
 import {
 	encodeRuntimeEventCursor,
 	type TediArtifact,

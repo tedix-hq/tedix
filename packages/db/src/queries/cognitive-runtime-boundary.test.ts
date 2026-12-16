@@ -23,21 +23,23 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	claimTediArtifact,
 	enqueueKernelChildWake,
-	findOrphanRuns,
-	getLatestTediConversationCompactionEvent,
 	getMappedDispatchRunId,
 	getTediArtifact,
-	insertTediRuntimeEvent,
-	isTediConversationDeleted,
 	listTediApprovalRequests,
 	listTediArtifacts,
-	listTediConversationIndexRows,
-	listTediConversationTranscriptRows,
-	listTediObservabilityRows,
 	markTediArtifactPublished,
 	patchOldestQueuedDispatchRunId,
-	upsertChatDispatchIdempotency,
 } from "./cognitive-runtime";
+import { findOrphanRuns } from "./tedi-orphan-runs";
+import {
+	getLatestTediConversationCompactionEvent,
+	isTediConversationDeleted,
+	listTediConversationIndexRows,
+	listTediConversationTranscriptRows,
+} from "./tedi-conversations";
+import { insertTediRuntimeEvent } from "./tedi-runtime-events";
+import { listTediObservabilityRows } from "./tedi-observability";
+import { upsertChatDispatchIdempotency } from "./chat-dispatch";
 
 function fixture(): { db: DbClient; sqlite: DatabaseSync } {
 	const sqlite = new DatabaseSync(":memory:");

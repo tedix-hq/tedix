@@ -5,10 +5,8 @@ import {
 	WORKFLOW_TEDI_TASK_SIGNATURE_CONTEXT,
 } from "@tedix/api-contract/schemas/cognitive";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	isTediConversationDeleted,
-	listTediRuntimeEventsForRouter,
-} from "@tedix/db/queries/cognitive-runtime";
+import { isTediConversationDeleted } from "@tedix/db/queries/tedi-conversations";
+import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
 import { runEventsToTaskState } from "@tedix/mcp-shared/tasks";
 import {
 	deriveHkdfHmacKey,

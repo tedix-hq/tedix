@@ -23,9 +23,12 @@ vi.mock("@tedix/db/queries/skill-run-artifacts", async (load) => ({
 	...(await load<typeof import("@tedix/db/queries/skill-run-artifacts")>()),
 	getRunArtifact: mocks.artifact,
 }));
-vi.mock("@tedix/db/queries/cognitive-runtime", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/cognitive-runtime")>()),
+vi.mock("@tedix/db/queries/tedi-runtime-events", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/tedi-runtime-events")>()),
 	listTediRuntimeEventsForRouter: mocks.events,
+}));
+vi.mock("@tedix/db/queries/tedi-conversations", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/tedi-conversations")>()),
 	isTediConversationDeleted: mocks.deleted,
 }));
 vi.mock("@tedix/db/queries/tedis", async (load) => ({

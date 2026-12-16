@@ -67,9 +67,9 @@ import {
 	listAppsReferencingConnectionProvider,
 } from "./app-reference-maintenance";
 import { tedis } from "../schema/tedis";
+import { insertTediRuntimeEvent } from "./tedi-runtime-events";
+import { findOrphanRuns } from "./tedi-orphan-runs";
 import {
-	insertTediRuntimeEvent,
-	findOrphanRuns,
 	claimTediArtifact,
 	markTediArtifactPublished,
 } from "./cognitive-runtime";

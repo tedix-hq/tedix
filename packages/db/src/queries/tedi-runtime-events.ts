@@ -1,0 +1,239 @@
+import {
+	type SQL,
+	and,
+	asc,
+	desc,
+	eq,
+	getColumns,
+	gte,
+	inArray,
+	sql,
+} from "drizzle-orm";
+import type { DbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { anyIds, coreStore } from "../core-store/dialect";
+import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
+import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
+import {
+	compareCreatedAtId,
+	mergeLogStoreRows,
+	readLogStoresAndArchives,
+} from "../utils/log-store";
+
+export type TediRuntimeEventRow = typeof schemaTediRuntimeEvents.$inferSelect;
+export type TediRuntimeEventInsert =
+	typeof schemaTediRuntimeEvents.$inferInsert;
+export type TediRuntimeEventKind = TediRuntimeEventInsert["kind"];
+export type TediRuntimeEventCursor = Pick<
+	TediRuntimeEventRow,
+	"createdAt" | "id"
+>;
+
+export async function insertTediRuntimeEvent(
+	db: DbClient,
+	input: TediRuntimeEventInsert & TenantScope,
+): Promise<TediRuntimeEventRow | null> {
+	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
+	input = { ...input, ...normalizeTenantScope(input) };
+	const metadataTraceId = input.runtimeMetadata?.traceId;
+	const [row] = await db
+		.insert(tediRuntimeEvents)
+		.values({
+			...input,
+			traceId:
+				input.traceId ??
+				(typeof metadataTraceId === "string" ? metadataTraceId : undefined),
+		})
+		.onConflictDoNothing({ target: tediRuntimeEvents.id })
+		.returning();
+	return row ?? null;
+}
+
+export async function getTediRuntimeEventById(
+	db: DbClient,
+	scope: TenantScope & { tediId?: string },
+	id: string,
+): Promise<TediRuntimeEventRow | null> {
+	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
+	scope = { ...scope, ...normalizeTenantScope(scope) };
+	const pages = await readLogStoresAndArchives(
+		db,
+		async (store) => {
+			const row = await getTediRuntimeEventById(store, scope, id);
+			return row ? [row] : [];
+		},
+		{
+			readArchive: async (source) => {
+				const page = await source.readPage<TediRuntimeEventRow>({
+					table: "tedi_runtime_events",
+					ownerId: scope.organizationId,
+					limit: 1000,
+					order: "desc",
+				});
+				return page.rows.filter(
+					(row) =>
+						row.id === id && (!scope.tediId || row.tediId === scope.tediId),
+				);
+			},
+		},
+	);
+	if (pages) return mergeLogStoreRows(pages, { limit: 1 })[0] ?? null;
+	const [row] = await db
+		.select()
+		.from(tediRuntimeEvents)
+		.where(
+			and(
+				eq(tediRuntimeEvents.id, id),
+				eq(tediRuntimeEvents.organizationId, scope.organizationId),
+				scope.tediId ? eq(tediRuntimeEvents.tediId, scope.tediId) : undefined,
+			),
+		)
+		.limit(1);
+	return row ?? null;
+}
+
+export async function updateTediRuntimeEventPayload(
+	db: DbClient,
+	input: {
+		id: string;
+		payload: TediRuntimeEventInsert["payload"];
+	} & TenantScope,
+): Promise<TediRuntimeEventRow | null> {
+	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
+	input = { ...input, ...normalizeTenantScope(input) };
+	const [row] = await db
+		.update(tediRuntimeEvents)
+		.set({ payload: input.payload })
+		.where(
+			and(
+				eq(tediRuntimeEvents.id, input.id),
+				eq(tediRuntimeEvents.organizationId, input.organizationId),
+			),
+		)
+		.returning();
+	return row ?? null;
+}
+
+export async function listTediRuntimeEventsForRouter(
+	db: DbClient,
+	input: {
+		tediId: string;
+		conversationId?: string;
+		runId?: string;
+		runIds?: string[];
+		kind?: TediRuntimeEventKind;
+		kinds?: TediRuntimeEventKind[];
+		before?: TediRuntimeEventCursor;
+		/** Only events created at or after this ISO time; bounds the index scan. */
+		since?: string;
+		order?: "asc" | "desc";
+		limit?: number;
+	} & TenantScope,
+): Promise<TediRuntimeEventRow[]> {
+	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
+	input = { ...input, ...normalizeTenantScope(input) };
+	if (input.runIds?.length === 0 || input.kinds?.length === 0) return [];
+	// Both stores and archives apply the same `before` cursor; the merged set is re-limited.
+	const pages = await readLogStoresAndArchives(
+		db,
+		(store) => listTediRuntimeEventsForRouter(store, input),
+		{
+			to: input.before?.createdAt,
+			from: input.since,
+			readArchive: async (source) => {
+				const page = await source.readPage<TediRuntimeEventRow>({
+					table: "tedi_runtime_events",
+					ownerId: input.organizationId,
+					from: input.since,
+					to: input.before?.createdAt,
+					cursor: input.before
+						? `${input.before.createdAt}\u0000${input.before.id}`
+						: undefined,
+					limit: input.limit ?? 500,
+					order: input.order ?? "desc",
+				});
+				return page.rows.filter(
+					(row) =>
+						row.tediId === input.tediId &&
+						(!input.conversationId ||
+							row.conversationId === input.conversationId) &&
+						(!input.runId || row.runId === input.runId) &&
+						(!input.runIds ||
+							(row.runId !== null && input.runIds.includes(row.runId))) &&
+						(!input.kind || row.kind === input.kind) &&
+						(!input.kinds || input.kinds.includes(row.kind)),
+				);
+			},
+		},
+	);
+	if (pages)
+		return mergeLogStoreRows(pages, {
+			compare: input.order ? compareCreatedAtId(input.order) : undefined,
+			limit: input.limit,
+		});
+	// D1 can choose a broad tedi/kind or organization scan when ORDER BY and
+	// LIMIT dominate the estimate. Pin the selective prefix for scoped reads.
+	let source: typeof tediRuntimeEvents | SQL = tediRuntimeEvents;
+	if (coreStore(db) === "d1") {
+		if (input.runId && input.kind && input.order) {
+			source = sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_org_run_kind_cursor`;
+		} else if (input.runId || input.runIds) {
+			source =
+				input.kind || (input.kinds && !input.order)
+					? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_kind_created`
+					: sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_created`;
+		} else if (input.conversationId && input.kind) {
+			source = sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_conversation_kind_cursor`;
+		}
+	}
+	const conditions = [
+		eq(tediRuntimeEvents.organizationId, input.organizationId),
+		eq(tediRuntimeEvents.tediId, input.tediId),
+		...(input.conversationId
+			? [eq(tediRuntimeEvents.conversationId, input.conversationId)]
+			: []),
+		...(input.runId ? [eq(tediRuntimeEvents.runId, input.runId)] : []),
+		...(input.runIds
+			? [anyIds(db, tediRuntimeEvents.runId, [...new Set(input.runIds)])]
+			: []),
+		...(input.kind ? [eq(tediRuntimeEvents.kind, input.kind)] : []),
+		...(input.kinds
+			? [
+					// bound-params: kinds is a subset of the closed TediRuntimeEventKind enum
+					inArray(tediRuntimeEvents.kind, input.kinds),
+				]
+			: []),
+		...(input.since ? [gte(tediRuntimeEvents.createdAt, input.since)] : []),
+		...(input.before
+			? [
+					sql`(${tediRuntimeEvents.createdAt}, ${tediRuntimeEvents.id}) < (${input.before.createdAt}, ${input.before.id})`,
+				]
+			: []),
+	];
+	const base = db
+		.select(
+			Object.fromEntries(
+				Object.entries(getColumns(tediRuntimeEvents)).map(([key, column]) => [
+					key,
+					sql`${column}`.mapWith(column),
+				]),
+			) as {
+				[Key in keyof TediRuntimeEventRow]: SQL<TediRuntimeEventRow[Key]>;
+			},
+		)
+		.from(source)
+		.where(and(...conditions));
+	const ordered =
+		input.order === "asc"
+			? base.orderBy(
+					asc(tediRuntimeEvents.createdAt),
+					asc(tediRuntimeEvents.id),
+				)
+			: input.order === "desc"
+				? base.orderBy(
+						desc(tediRuntimeEvents.createdAt),
+						desc(tediRuntimeEvents.id),
+					)
+				: base;
+	return input.limit === undefined ? ordered : ordered.limit(input.limit);
+}

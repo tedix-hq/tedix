@@ -8,7 +8,7 @@ import {
 	type TediLivenessVerdict,
 	type TediRuntimeStatus,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
-import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/cognitive-runtime";
+import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
 import { getProvisioningConfig } from "../tedis/helpers";
 import {
 	authed,

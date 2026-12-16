@@ -9,7 +9,7 @@ import {
 } from "@tedix/api-contract/utils/runtime-identity";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { isTransientD1ReadError } from "@tedix/db/utils/d1-retry";
-import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/cognitive-runtime";
+import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
 import { listTediRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import { ensureCommitmentFollowup } from "../services/tedi-context-wake";
 import {

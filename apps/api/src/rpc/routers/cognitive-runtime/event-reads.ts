@@ -4,7 +4,7 @@ import {
 	type TediRuntimeEventKind,
 	type TediRuntimeEventRow,
 	listTediRuntimeEventsForRouter,
-} from "@tedix/db/queries/cognitive-runtime";
+} from "@tedix/db/queries/tedi-runtime-events";
 
 /** Read the newest canonical event for one run/kind without normalizing it. */
 export async function findRuntimeEventRow(
