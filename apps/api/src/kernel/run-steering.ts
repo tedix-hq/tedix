@@ -19,6 +19,7 @@ export class HomeRunSteering {
 		private readonly storage: {
 			get<T>(key: string): T | undefined;
 			put<T>(key: string, value: T): void;
+			delete(key: string): boolean;
 		},
 	) {}
 	control(input: RuntimeRunSteeringInput): RunSteeringMessage[] {
@@ -29,6 +30,7 @@ export class HomeRunSteering {
 			const withdrawn = messages
 				.filter((message) => message.status === "queued")
 				.map((message) => ({ ...message, status: "withdrawn" as const }));
+			if (withdrawn.length === 0) return [];
 			this.storage.put(
 				key,
 				messages.map((message) =>
@@ -57,6 +59,11 @@ export class HomeRunSteering {
 		this.storage.put(key, next);
 		return next.map(visible);
 	}
+
+	release(runId: string): void {
+		this.storage.delete(`home-run-steering:${runId}`);
+	}
+
 	/**
 	 * Queued follow-ups for the planner. One a signed-in person sent is
 	 * returned as written; any other is fenced as outside text.

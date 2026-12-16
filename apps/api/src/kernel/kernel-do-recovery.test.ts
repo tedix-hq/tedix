@@ -8,6 +8,7 @@ import {
 } from "vite-plus/test";
 import type { KernelWakeCursor } from "@tedix/db/queries/kernel-do-storage";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
+import { HomeRunSteering } from "./run-steering";
 
 const { body, startKernelTurn, wakeStorage, readPersonalHomePage } = vi.hoisted(
 	() => ({
@@ -267,6 +268,12 @@ async function fixture(kv = new Map()) {
 	const pending: Promise<unknown>[] = [];
 	const maintenance = vi.fn(async () => undefined);
 	const end = vi.fn(async () => undefined);
+	const storage = {
+		get: kv.get.bind(kv),
+		put: kv.set.bind(kv),
+		delete: kv.delete.bind(kv),
+	};
+	const runSteering = new HomeRunSteering(storage);
 	const fake = Object.assign(
 		Object.create(KernelDOv4.prototype) as KernelDOv4,
 		{
@@ -288,18 +295,13 @@ async function fixture(kv = new Map()) {
 				holdAfterSettle: vi.fn(),
 			}),
 			turnAbortControllers: new Map(),
+			runSteering,
 			afterTurnMaintenance: maintenance,
 			onTurnEnded: vi.fn(async () => undefined),
 			cancelSchedule: vi.fn(async () => undefined),
 			ctx: {
 				waitUntil: (promise: Promise<unknown>) => pending.push(promise),
-				storage: {
-					kv: {
-						get: kv.get.bind(kv),
-						put: kv.set.bind(kv),
-						delete: kv.delete.bind(kv),
-					},
-				},
+				storage: { kv: storage },
 			},
 		},
 	);
@@ -317,8 +319,43 @@ async function fixture(kv = new Map()) {
 		maintenance,
 		pending,
 		end,
+		input,
+		runSteering,
 	};
 }
+
+describe("planner steering cleanup", () => {
+	it.each(["completed", "failed", "canceled"])(
+		"keeps steering for a redrive and deletes it after the run is %s",
+		async (status) => {
+			const kv = new Map<string, unknown>();
+			const { invoke, input, runSteering, end } = await fixture(kv);
+			const key = `home-run-steering:${input.runId}`;
+			runSteering.control({
+				action: "enqueue",
+				runId: input.runId,
+				sessionKey: input.conversationId,
+				id: "follow-up",
+				content: "Check the latest numbers",
+				sentByPerson: true,
+			});
+
+			body.mockResolvedValueOnce({ run: { status: "queued" } });
+			await invoke();
+			expect(kv.has(key)).toBe(true);
+
+			body.mockImplementationOnce(async ({ readSteering }) => {
+				expect(await readSteering()).toEqual(["Check the latest numbers"]);
+				return { run: { status } };
+			});
+			end.mockImplementationOnce(async () => {
+				expect(kv.has(key)).toBe(true);
+			});
+			await expect(invoke()).resolves.toMatchObject({ run: { status } });
+			expect(kv.has(key)).toBe(false);
+		},
+	);
+});
 
 describe("planner exception recovery scheduling", () => {
 	beforeEach(() => {

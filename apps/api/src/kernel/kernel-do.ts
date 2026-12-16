@@ -308,6 +308,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 	 */
 	async cancelTurn(runId: string): Promise<boolean> {
 		return withStore(this.env, this.ctx, async () => {
+			this.runSteering.release(runId);
 			return abortKernelTurn(this.turnAbortControllers, runId);
 		});
 	}
@@ -359,6 +360,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 					now,
 				});
 				if (!updated) return; // already settled — watchdog lost the race
+				this.runSteering.release(runId);
 				await submissionBridge.settleKernelSubmission(context.db, {
 					runId,
 					organizationId,

@@ -353,6 +353,7 @@ describe("kernel runtime router: core", () => {
 			put: <T>(key: string, value: T) => {
 				values.set(key, value);
 			},
+			delete: (key) => values.delete(key),
 		});
 		const control = vi.fn(
 			async (input: Parameters<HomeRunSteering["control"]>[0]) =>
@@ -995,6 +996,7 @@ describe("kernel runtime router: core", () => {
 			put: <T>(key: string, value: T) => {
 				values.set(key, value);
 			},
+			delete: (key) => values.delete(key),
 		});
 		Object.assign(context.env, {
 			KERNEL: {

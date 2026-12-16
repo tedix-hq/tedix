@@ -457,6 +457,14 @@ export const kernelTurn = {
 				// the turn ends. onTurnEnded is fail-soft (never throws).
 				this["ctx"].waitUntil(this.onTurnEnded(input.conversationId));
 				await endTurn(true);
+				const status = result?.run?.status;
+				if (
+					status === "completed" ||
+					status === "failed" ||
+					status === "canceled"
+				) {
+					this["runSteering"].release(input.runId);
+				}
 				// Late stage marks (after the terminal write took its snapshot) ride on the in-memory result only: the enqueue
 				// response shows where the time after `completedAt` went; the run row is never rewritten.
 				stageTimings.mark("doEnded");
