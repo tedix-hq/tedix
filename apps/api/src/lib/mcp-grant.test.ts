@@ -8,7 +8,11 @@ import {
 	revokeHumanMcpConsent,
 	stageHumanMcpConsent,
 } from "./human-mcp-consent";
-import { verifyHumanMcpGrant } from "./human-mcp-grant-verify";
+import {
+	clearLastGrantSnapshots,
+	LAST_GRANT_SNAPSHOT_MAX_AGE_MS,
+	verifyHumanMcpGrant,
+} from "./human-mcp-grant-verify";
 import {
 	disableHumanMcpAuthorization,
 	listHumanMcpAuthorizations,
@@ -173,6 +177,7 @@ vi.mock("@tedix/auth/client", () => ({
 // Cases change provider answers between calls; each starts with no kept facts.
 beforeEach(() => {
 	forgetHumanMcpProviderFacts();
+	clearLastGrantSnapshots();
 });
 
 const orgIds = [
@@ -666,6 +671,43 @@ describe("verifyHumanMcpGrant", () => {
 			await vi.advanceTimersByTimeAsync(1_250);
 			expect(mocks.finalizeMcpConsentGrant).toHaveBeenCalledTimes(1);
 			expect(await decision).toMatchObject({ allowed: true });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("serves the last allowed snapshot only while the ledger read times out", async () => {
+		const stall = () =>
+			mocks.getMcpConsentGrant.mockImplementation(() => new Promise(() => {}));
+		vi.useFakeTimers();
+		try {
+			const timedOut = async () => {
+				const decision = verifyGrant();
+				await vi.advanceTimersByTimeAsync(5_000 + 1_250);
+				return decision;
+			};
+			expect((await verifyGrant()).allowed).toBe(true);
+			const real = mocks.getMcpConsentGrant.getMockImplementation();
+			stall();
+			expect(await timedOut()).toMatchObject({ allowed: true });
+			// Past the bounded age, the timeout is a refusal again.
+			vi.advanceTimersByTime(LAST_GRANT_SNAPSHOT_MAX_AGE_MS + 1);
+			expect(await timedOut()).toMatchObject({
+				allowed: false,
+				reason: "provider_unavailable",
+			});
+			// A fresh read that ends access drops the kept snapshot.
+			mocks.getMcpConsentGrant.mockImplementation(real!);
+			expect((await verifyGrant()).allowed).toBe(true);
+			mocks.getMcpConsentSelection.mockResolvedValue(
+				selection({ status: "revoked" }),
+			);
+			expect((await verifyGrant()).allowed).toBe(false);
+			stall();
+			expect(await timedOut()).toMatchObject({
+				allowed: false,
+				reason: "provider_unavailable",
+			});
 		} finally {
 			vi.useRealTimers();
 		}

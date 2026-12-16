@@ -60,6 +60,58 @@ const PROVIDER_BUDGET_MS = 2_000;
 const PROVIDER_ATTEMPT = { timeoutMs: 700, minAttemptMs: 500 } as const;
 const GRANT_FINALIZE_BUDGET_MS = 1_250;
 
+type GrantSnapshot = NonNullable<
+	Awaited<ReturnType<typeof getMcpConsentVerificationState>>
+>;
+
+/**
+ * How long a snapshot that allowed a grant may stand in for a primary read
+ * that cannot answer. A stalled D1 minute used to refuse every Connect call.
+ */
+export const LAST_GRANT_SNAPSHOT_MAX_AGE_MS = 5 * 60_000;
+const LAST_GRANT_SNAPSHOT_MAX_ENTRIES = 1_000;
+const lastGrantSnapshots = new Map<
+	string,
+	{ snapshot: GrantSnapshot; narrowed: boolean; at: number }
+>();
+
+function grantSnapshotKey(input: VerifySignedHumanMcpGrantInput) {
+	return JSON.stringify([
+		input.descopeUserId,
+		input.mcpServerId,
+		input.clientId,
+		input.consentRevision,
+		input.selectedTenantIds,
+		input.targetOrganization ?? null,
+	]);
+}
+
+function recallGrantSnapshot(key: string) {
+	const entry = lastGrantSnapshots.get(key);
+	if (!entry) return undefined;
+	if (Date.now() - entry.at > LAST_GRANT_SNAPSHOT_MAX_AGE_MS) {
+		lastGrantSnapshots.delete(key);
+		return undefined;
+	}
+	return entry;
+}
+
+function rememberGrantSnapshot(
+	key: string,
+	snapshot: GrantSnapshot,
+	narrowed: boolean,
+) {
+	lastGrantSnapshots.delete(key);
+	lastGrantSnapshots.set(key, { snapshot, narrowed, at: Date.now() });
+	if (lastGrantSnapshots.size > LAST_GRANT_SNAPSHOT_MAX_ENTRIES)
+		lastGrantSnapshots.delete(lastGrantSnapshots.keys().next().value!);
+}
+
+/** Test seam: isolates keep snapshots across requests, test files do not. */
+export function clearLastGrantSnapshots() {
+	lastGrantSnapshots.clear();
+}
+
 function providerFactsKey(
 	input: Pick<
 		VerifySignedHumanMcpGrantInput,
@@ -109,6 +161,7 @@ export async function verifyHumanMcpGrant(
 	let decision: HumanMcpGrantDecision | undefined;
 	const route = {
 		replica: false,
+		lastKnown: false,
 		snapshotReads: 0,
 		membershipsLoaded: 0,
 		broadFallback: false,
@@ -141,10 +194,11 @@ export async function verifyHumanMcpGrant(
 			options.replicaDb,
 			route,
 		);
-		// A replica may not have a consent made moments ago, so it can only
-		// confirm access. Any refusal stays a retryable "unavailable".
+		// A replica may not have a consent made moments ago, and a last known
+		// snapshot may be minutes old, so either can only confirm access. Any
+		// refusal stays a retryable "unavailable".
 		if (
-			route.replica &&
+			(route.replica || route.lastKnown) &&
 			!decision.allowed &&
 			decision.reason !== "grant_store_busy" &&
 			decision.reason !== "provider_timeout"
@@ -159,7 +213,11 @@ export async function verifyHumanMcpGrant(
 				_tr: "mcp_grant_timing",
 				total_ms: Date.now() - started,
 				...stages,
-				d1: route.replica ? "replica" : "primary",
+				d1: route.lastKnown
+					? "last_known"
+					: route.replica
+						? "replica"
+						: "primary",
 				inherited,
 				organizations: signed?.selectedTenantIds.length ?? 0,
 				explicit_target: input.targetOrganization !== undefined,
@@ -285,6 +343,7 @@ async function verifyHumanMcpGrantStages(
 	replicaDb: (() => DbClient) | undefined,
 	route: {
 		replica: boolean;
+		lastKnown: boolean;
 		snapshotReads: number;
 		membershipsLoaded: number;
 		broadFallback: boolean;
@@ -295,6 +354,9 @@ async function verifyHumanMcpGrantStages(
 	// No match (or an ambiguous one) reads the whole selection once more, so
 	// every refusal stays what it was.
 	let narrowed = input.targetOrganization !== undefined;
+	// Only a read D1 could not answer (timeout or transient overload) may be
+	// replaced by the last known snapshot; any other failure stays a refusal.
+	let unanswerableOnly = true;
 	const readLedger = async (from: DbClient, label: string) => {
 		const read = async (targetOrganization: string | undefined) => {
 			route.snapshotReads++;
@@ -307,7 +369,14 @@ async function verifyHumanMcpGrantStages(
 					selectedTenantIds: input.selectedTenantIds,
 					...(targetOrganization === undefined ? {} : { targetOrganization }),
 				}),
-			).catch(() => undefined);
+			).catch((error: unknown) => {
+				if (
+					!(error instanceof D1ReadTimeoutError) &&
+					!isTransientD1ReadError(error)
+				)
+					unanswerableOnly = false;
+				return undefined;
+			});
 			route.membershipsLoaded += state?.memberships.length ?? 0;
 			return state;
 		};
@@ -324,7 +393,10 @@ async function verifyHumanMcpGrantStages(
 	// behind) keeps existing installations working instead of refusing every
 	// call. Only an allow can come from it, and it never writes: see
 	// `verifyHumanMcpGrant` and `judgeLedger`.
+	const snapshotKey = grantSnapshotKey(input);
 	let ledger = await readLedger(db, "snapshot");
+	const fresh = ledger !== undefined;
+	if (fresh) lastGrantSnapshots.delete(snapshotKey);
 	if (ledger === undefined && replicaDb) {
 		const replica = replicaDb();
 		ledger = await readLedger(replica, "snapshot_replica");
@@ -332,6 +404,19 @@ async function verifyHumanMcpGrantStages(
 			db = replica;
 			route.replica = true;
 			mark("replica");
+		}
+	}
+	if (ledger === undefined && unanswerableOnly) {
+		// This isolate allowed this exact grant from the primary within the
+		// last few minutes. Serve that snapshot rather than refuse while D1
+		// stalls; the provider is still asked and the final grant check still
+		// runs, and a refusal from it stays "unavailable" (see above).
+		const last = recallGrantSnapshot(snapshotKey);
+		if (last) {
+			ledger = { ...last.snapshot, touchDue: false };
+			narrowed = last.narrowed;
+			route.lastKnown = true;
+			mark("last_known");
 		}
 	}
 	if (ledger === undefined) return deny("provider_unavailable");
@@ -405,7 +490,7 @@ async function verifyHumanMcpGrantStages(
 	const appId = facts.appId;
 	const liveTenants = facts.liveTenants;
 
-	return judgeLedger(
+	const decision = await judgeLedger(
 		db,
 		input,
 		resource,
@@ -420,6 +505,9 @@ async function verifyHumanMcpGrantStages(
 		route.replica,
 		narrowed,
 	);
+	if (fresh && decision.allowed)
+		rememberGrantSnapshot(snapshotKey, ledger, narrowed);
+	return decision;
 }
 
 type ProviderFactsResult =
