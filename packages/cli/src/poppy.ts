@@ -152,9 +152,16 @@ export async function runPoppyCommand(
 						"keygen needs --client-id <url> for the public metadata document.",
 					);
 				const privateJwk = await generatePersonalAgentSigningKey();
-				writeFileSync(keyFile, `${JSON.stringify(privateJwk, null, 2)}\n`, {
-					mode: 0o600,
-				});
+				try {
+					writeFileSync(keyFile, `${JSON.stringify(privateJwk, null, 2)}\n`, {
+						flag: "wx",
+						mode: 0o600,
+					});
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "EEXIST")
+						fail(`Agent key file "${keyFile}" already exists.`);
+					throw error;
+				}
 				const client = createPersonalAgentClient({
 					clientId: poppy.clientId,
 					signingKey: privateJwk,
