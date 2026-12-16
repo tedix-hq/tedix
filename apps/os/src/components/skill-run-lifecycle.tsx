@@ -40,6 +40,27 @@ export function SkillRunPauseResume({
 	return null;
 }
 
+const STEP_KIND_LABELS: Record<SkillWorkflowStep["kind"], string> = {
+	attempt: "Attempt",
+	rollback: "Rollback",
+	tool_call: "Tool call",
+	sleep: "Sleep",
+	sleep_until: "Sleep until",
+	wait_for_event: "Wait for event",
+	other: "Other",
+};
+
+const STEP_STATUS_LABELS: Record<
+	NonNullable<SkillWorkflowStep["status"]>,
+	string
+> = {
+	started: "Started",
+	succeeded: "Succeeded",
+	failed: "Failed",
+	waiting: "Waiting",
+	resolved: "Resolved",
+};
+
 function SkillRunStepRecordsList({
 	steps,
 }: {
@@ -57,8 +78,8 @@ function SkillRunStepRecordsList({
 				<li key={step.path}>
 					<Text as="span">{step.name}</Text>{" "}
 					<Text as="span" tone="secondary">
-						{step.kind}
-						{step.status ? ` · ${step.status}` : ""}
+						{STEP_KIND_LABELS[step.kind]}
+						{step.status ? ` · ${STEP_STATUS_LABELS[step.status]}` : ""}
 					</Text>
 				</li>
 			))}
